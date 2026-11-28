@@ -111,6 +111,8 @@ export interface PlayerEntity {
   readonly tacticPoints: number;
   readonly autoRecruit?: boolean;
   readonly autoHeal?: boolean;
+  readonly autoAbandonLowest?: boolean;
+  readonly maxRoads?: number;
   readonly officers?: Partial<Record<OfficerRole, string>>;
   readonly dailyTaxCount?: number;
   readonly lastTaxDate?: string | null;
@@ -155,6 +157,7 @@ export interface HexTileEntity {
   readonly cityId: string | null;
   readonly garrisonPower: number;
   readonly buildingType?: TileBuildingType;
+  readonly isRoad?: boolean;
 }
 
 export interface CityDonationBountyEntity {

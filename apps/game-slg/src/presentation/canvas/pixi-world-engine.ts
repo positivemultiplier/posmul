@@ -303,14 +303,20 @@ export class PixiWorldEngine {
       if (owner) {
         const col = parseHexColor(owner.colorHex);
         const verts = getHexVertices(x, y, HEX_SIZE - 0.8);
-        tg.poly(verts.flatMap((v) => [v.x, v.y]), true).fill({ color: col, alpha: 0.16 });
+        if (tile.isRoad) {
+          // 도로 타일: 부드러운 황금 가도 채움 + 인접 아군 도로와 연결선
+          tg.poly(verts.flatMap((v) => [v.x, v.y]), true).fill({ color: 0xe8cfa0, alpha: 0.18 });
+          tg.poly(verts.flatMap((v) => [v.x, v.y]), true).stroke({ width: 1.5, color: col, alpha: 0.72 });
+        } else {
+          tg.poly(verts.flatMap((v) => [v.x, v.y]), true).fill({ color: col, alpha: 0.19 });
+        }
 
         const myGroup = tile.ownerAllianceId ?? tile.ownerPlayerId;
         for (let i = 0; i < 6; i++) {
           const d = HEX_DIRECTIONS[i];
           if (!d) continue;
           const nGroup = ownerGroupByCoord.get(`${tile.q + d.dq},${tile.r + d.dr}`);
-          if (nGroup !== myGroup) {
+          if (nGroup !== myGroup && !tile.isRoad) {
             const edge = DIR_TO_EDGE[i];
             if (!edge) continue;
             const p1 = verts[edge[0]];
@@ -400,6 +406,11 @@ export class PixiWorldEngine {
 
     if (this.gridGraphics) {
       this.gridGraphics.alpha = camera.zoom < 0.65 ? 0.0 : Math.min(1, (camera.zoom - 0.65) * 2.2);
+    }
+    // 줌아웃(< 0.72) 시 개별 토지 점령색을 은은히 숨기고 권역 세력색과 교대, 줌인 시 개별 토지 선명 표시
+    if (this.layerTerritory) {
+      this.layerTerritory.alpha =
+        camera.zoom < 0.72 ? Math.max(0.08, (camera.zoom - 0.5) / 0.22) : 1.0;
     }
   }
 

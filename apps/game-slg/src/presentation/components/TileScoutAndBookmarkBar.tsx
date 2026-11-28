@@ -156,3 +156,28 @@ export function FieldStructuresBar({
     </div>
   );
 }
+
+/** 원거리 자동 도로 개척 안내 + 영지 만석 저레벨 자동 교체 예고 배너 */
+export function TileRoadAndReplaceNotice({
+  roadStepCount,
+  autoReplaceVictim,
+}: {
+  readonly roadStepCount: number;
+  readonly autoReplaceVictim: HexTileEntity | null;
+}) {
+  if (roadStepCount <= 0 && !autoReplaceVictim) return null;
+  return (
+    <div className="space-y-1 text-[11px]">
+      {roadStepCount > 0 && (
+        <div className="rounded-[2px] border border-amber-400/55 bg-amber-950/45 px-2.5 py-1.5 font-semibold text-amber-200">
+          자동 도로 개척 경로: 중간 {roadStepCount}칸에 도로를 자동으로 채우며 즉시 출진합니다! (식량 {roadStepCount * 30})
+        </div>
+      )}
+      {autoReplaceVictim && (
+        <div className="rounded-[2px] border border-sky-400/50 bg-sky-950/45 px-2.5 py-1.5 text-sky-200">
+          영지 만석 · 점령 성공 시 가장 낮은 <strong>Lv.{autoReplaceVictim.resourceLevel} ({autoReplaceVictim.q},{autoReplaceVictim.r})</strong> 토지가 자동 교체됩니다.
+        </div>
+      )}
+    </div>
+  );
+}

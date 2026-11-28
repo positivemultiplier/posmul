@@ -176,6 +176,7 @@ const RecallSquadSchema = z.object({
 const UpdateQolSettingsSchema = z.object({
   autoRecruit: z.boolean().optional(),
   autoHeal: z.boolean().optional(),
+  autoAbandonLowest: z.boolean().optional(),
   squadId: z.string().uuid().optional(),
   autoReturn: z.boolean().optional(),
   autoRefill: z.boolean().optional(),
@@ -203,6 +204,7 @@ export async function recallSquadAction(input: {
 export async function updateQolSettingsAction(input: {
   autoRecruit?: boolean;
   autoHeal?: boolean;
+  autoAbandonLowest?: boolean;
   squadId?: string;
   autoReturn?: boolean;
   autoRefill?: boolean;
@@ -217,6 +219,7 @@ export async function updateQolSettingsAction(input: {
       userId: actor.userId,
       autoRecruit: parsed.data.autoRecruit,
       autoHeal: parsed.data.autoHeal,
+      autoAbandonLowest: parsed.data.autoAbandonLowest,
       squadId: parsed.data.squadId,
       autoReturn: parsed.data.autoReturn,
       autoRefill: parsed.data.autoRefill,

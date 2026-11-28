@@ -26,7 +26,7 @@ import { estimateBattleOdds, FORMATION_SPECS } from "@/domain/services/synergy-a
 import { soundEngine } from "../assets/sound-engine";
 import type { CreateRallyInput } from "./ChronicleAndBossModal";
 import { TileBossCard } from "./TileBossCard";
-import { FieldStructuresBar, TileBookmarkButton, TileScoutCard } from "./TileScoutAndBookmarkBar";
+import { FieldStructuresBar, TileBookmarkButton, TileRoadAndReplaceNotice, TileScoutCard } from "./TileScoutAndBookmarkBar";
 
 interface TileInspectorSheetProps {
   readonly tile: HexTileEntity;
@@ -39,6 +39,8 @@ interface TileInspectorSheetProps {
   readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
   readonly season: SeasonConfig;
   readonly isPending: boolean;
+  readonly roadStepCount?: number;
+  readonly autoReplaceVictim?: HexTileEntity | null;
   readonly onDispatchMarch: (squadId: string, q: number, r: number, autoReturn?: boolean) => void;
   readonly onRecallSquad?: (squadId: string) => void;
   readonly onFieldSupply?: (squadId: string) => void;
@@ -73,16 +75,8 @@ const TERRAIN_KR: Record<string, string> = {
 };
 
 export function TileInspectorSheet({
-  tile,
-  allTiles,
-  city,
-  boss,
-  owner,
-  myPlayer,
-  mySquads,
-  myGenerals,
-  season,
-  isPending,
+  tile, allTiles = [], city, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
+  roadStepCount = 0, autoReplaceVictim = null,
   onDispatchMarch, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onCreateRally, onTileAction, onAbandonTile, onClose,
 }: TileInspectorSheetProps) {
   const dispatchableSquads = mySquads.filter(
@@ -175,6 +169,7 @@ export function TileInspectorSheet({
             <span className="rounded-[2px] bg-[#222B36] px-1.5 py-0.5 font-mono text-[10px] text-[#C4D0DC]">
               ({tile.q}, {tile.r})
             </span>
+            {tile.isRoad && <span className="rounded-[2px] border border-[#F0D395]/65 bg-[#312816] px-1.5 py-0.5 text-[10px] font-bold text-[#FDE68A]">도로</span>}
             {tile.buildingType === "FORT" && <span className="rounded-[2px] border border-amber-400/50 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">전진 막사</span>}
             {tile.buildingType === "WATCHTOWER" && <span className="rounded-[2px] border border-amber-400/50 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">화살탑</span>}
             {tile.buildingType === "BARRICADE" && <span className="rounded-[2px] border border-indigo-400/50 bg-indigo-950/60 px-1.5 py-0.5 text-[10px] font-bold text-indigo-200">거마책</span>}
@@ -385,6 +380,8 @@ export function TileInspectorSheet({
                 <span>점령 후 자동 귀환 (끄면 현지 주둔 · 연쇄 개척)</span>
               </label>
 
+              <TileRoadAndReplaceNotice roadStepCount={roadStepCount} autoReplaceVictim={autoReplaceVictim} />
+
               <button
                 type="button"
                 disabled={isPending || !activeSquad}
@@ -392,7 +389,7 @@ export function TileInspectorSheet({
                 className="flex w-full items-center justify-center gap-2 rounded-[2px] bg-[#A3362C] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#BE3E32] disabled:opacity-50"
               >
                 <Swords className="h-4 w-4" />
-                {city ? "기부 성채 공성 출진" : dispatchOrigin?.isGarrisoned ? "주둔지 연쇄 개척 출진" : "인접 영토 개척 출진"}
+                {city ? "기부 성채 공성 출진" : roadStepCount > 0 ? `도로 ${roadStepCount}칸 자동 연결 + 개척 출진` : dispatchOrigin?.isGarrisoned ? "주둔지 연쇄 개척 출진" : "인접 영토 개척 출진"}
                 {estSeconds !== null ? ` (${estSeconds}초)` : ""}
               </button>
 

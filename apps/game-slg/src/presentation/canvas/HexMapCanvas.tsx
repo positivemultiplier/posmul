@@ -56,6 +56,7 @@ interface HexMapCanvasProps {
   readonly worldBosses?: ReadonlyArray<WorldBossEntity>;
   readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
   readonly garrisonedSquads?: ReadonlyArray<GarrisonedSquadMarker>;
+  readonly previewRoadSteps?: ReadonlyArray<{ readonly q: number; readonly r: number }>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
   readonly focusCoord: { readonly q: number; readonly r: number; readonly nonce: number } | null;
   readonly highlightedTileKeys: ReadonlySet<string>;
@@ -95,6 +96,7 @@ export function HexMapCanvas({
   worldBosses = EMPTY_WORLD_BOSSES,
   activeRallies = EMPTY_ACTIVE_RALLIES,
   garrisonedSquads = EMPTY_GARRISONED_SQUADS,
+  previewRoadSteps,
   selectedCoord,
   focusCoord,
   highlightedTileKeys,
@@ -150,6 +152,7 @@ export function HexMapCanvas({
     worldBosses,
     activeRallies,
     garrisonedSquads,
+    previewRoadSteps,
     selectedCoord,
     highlightedTileKeys,
     showTileLevels,
@@ -165,6 +168,7 @@ export function HexMapCanvas({
     worldBosses,
     activeRallies,
     garrisonedSquads,
+    previewRoadSteps,
     selectedCoord,
     highlightedTileKeys,
     showTileLevels,
@@ -362,6 +366,7 @@ export function HexMapCanvas({
         worldBosses: latest.worldBosses,
         activeRallies: latest.activeRallies,
         garrisonedSquads: latest.garrisonedSquads,
+        previewRoadSteps: latest.previewRoadSteps,
         selectedCoord: latest.selectedCoord,
         highlightedTileKeys: latest.highlightedTileKeys,
         showTileLevels: latest.showTileLevels,

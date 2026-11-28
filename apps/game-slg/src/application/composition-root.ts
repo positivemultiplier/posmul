@@ -79,6 +79,7 @@ export function createGameContainer() {
     marchRepo,
     marchRepo,
     socialBossRepo,
+    deepRepo,
     donationBridge,
     predictionBridge
   );

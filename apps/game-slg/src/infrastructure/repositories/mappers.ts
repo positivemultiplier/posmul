@@ -111,6 +111,8 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
     tacticPoints: Number(row.tactic_points ?? 600),
     autoRecruit: Boolean(row.auto_recruit ?? false),
     autoHeal: Boolean(row.auto_heal ?? false),
+    autoAbandonLowest: row.auto_abandon_lowest ?? true,
+    maxRoads: Number(row.max_roads ?? 16),
     officers: row.officers && typeof row.officers === "object" ? row.officers : {},
     dailyTaxCount: Number(row.daily_tax_count ?? 0),
     lastTaxDate: row.last_tax_date ?? null,
@@ -181,6 +183,7 @@ export function mapTile(row: DbHexTileRow): HexTileEntity {
     cityId: row.city_id,
     garrisonPower: row.garrison_power,
     buildingType: row.building_type ?? "NONE",
+    isRoad: Boolean(row.is_road ?? false),
   };
 }
 

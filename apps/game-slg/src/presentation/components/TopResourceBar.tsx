@@ -14,6 +14,7 @@ interface TopResourceBarProps {
   readonly season: SeasonConfig;
   readonly player: PlayerEntity | null;
   readonly ownedTileCount: number;
+  readonly roadCount?: number;
   readonly squads?: ReadonlyArray<SquadEntity>;
   readonly showTileLevels?: boolean;
   readonly showSupplyRange?: boolean;
@@ -32,6 +33,7 @@ export function TopResourceBar({
   season,
   player,
   ownedTileCount,
+  roadCount = 0,
   squads = [],
   showTileLevels = true,
   showSupplyRange = true,
@@ -91,7 +93,7 @@ export function TopResourceBar({
           </div>
           <p className="text-[11px] text-bronze-300/80">
             {player
-              ? `${player.nickname} · 영토 ${ownedTileCount}/${player.fameMaxTiles} · 예비병 ${player.reserveTroops.toLocaleString()}`
+              ? `${player.nickname} · 영지 ${ownedTileCount}/${player.fameMaxTiles} · 도로 ${roadCount}/${player.maxRoads ?? 16} · 예비병 ${player.reserveTroops.toLocaleString()}`
               : "관전 모드 (로그인 후 군주 생성)"}
           </p>
         </div>

@@ -179,6 +179,7 @@ export class SupabaseDeepGameplayRepository implements IDeepGameplayRepository {
     readonly playerId: string;
     readonly autoRecruit?: boolean;
     readonly autoHeal?: boolean;
+    readonly autoAbandonLowest?: boolean;
     readonly squadId?: string | null;
     readonly autoReturn?: boolean;
     readonly autoRefill?: boolean;
@@ -191,8 +192,41 @@ export class SupabaseDeepGameplayRepository implements IDeepGameplayRepository {
       p_squad_id: params.squadId ?? null,
       p_auto_return: params.autoReturn ?? null,
       p_auto_refill: params.autoRefill ?? null,
+      p_auto_abandon_lowest: params.autoAbandonLowest ?? null,
     });
     if (error) throw new Error(error.message);
+  }
+
+  async paveRoadPathAtomic(params: {
+    readonly playerId: string;
+    readonly coords: ReadonlyArray<{ readonly q: number; readonly r: number }>;
+  }): Promise<{ readonly pavedCount: number; readonly foodSpent: number }> {
+    const db = getGameAdminClient();
+    const { data, error } = await db.schema("vertical_game").rpc("rpc_pave_road_path_atomic", {
+      p_player_id: params.playerId,
+      p_coords: params.coords,
+    });
+    if (error) throw new Error(error.message);
+    const payload = (data ?? {}) as { paved_count?: number; food_spent?: number };
+    return {
+      pavedCount: Number(payload.paved_count ?? 0),
+      foodSpent: Number(payload.food_spent ?? 0),
+    };
+  }
+
+  async autoAbandonLowestTileIfFullAtomic(params: {
+    readonly playerId: string;
+    readonly excludeQ: number;
+    readonly excludeR: number;
+  }): Promise<{ readonly abandoned: boolean }> {
+    const db = getGameAdminClient();
+    const { data, error } = await db.schema("vertical_game").rpc("rpc_auto_abandon_lowest_tile_if_full", {
+      p_player_id: params.playerId,
+      p_exclude_q: params.excludeQ,
+      p_exclude_r: params.excludeR,
+    });
+    if (error) throw new Error(error.message);
+    return { abandoned: Boolean(((data ?? {}) as { abandoned?: boolean }).abandoned) };
   }
 
   async scoutTileAtomic(params: {

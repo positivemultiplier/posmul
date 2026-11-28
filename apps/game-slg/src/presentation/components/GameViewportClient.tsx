@@ -5,30 +5,16 @@ import { Compass, Crown } from "lucide-react";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import {
-  abandonTileAction,
-  configureSquadAction,
-  createAllianceAction,
-  dispatchMarchAction,
-  equipItemAction,
-  getWorldSnapshotAction,
-  joinAllianceAction,
-  joinSeasonAction,
-  leaveAllianceAction,
-  recruitTroopsAction,
-  setPolicyAction,
-  upgradeBuildingAction,
-  upgradeGeneralAction,
+  abandonTileAction, configureSquadAction, createAllianceAction, dispatchMarchAction, equipItemAction,
+  getWorldSnapshotAction, joinAllianceAction, joinSeasonAction, leaveAllianceAction, recruitTroopsAction,
+  setPolicyAction, upgradeBuildingAction, upgradeGeneralAction,
 } from "@/app/actions/game.actions";
 import type { PolicyCode } from "@/domain/entities/game-models";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
+import { countOwnedTilesAndRoads, findAutoRoadPath, findLowestAbandonableTile } from "@/domain/services/road-and-region-policy";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import { soundEngine } from "../assets/sound-engine";
-import {
-  HexMapCanvas,
-  type AtmosphereMode,
-  type GarrisonedSquadMarker,
-  type ViewportTileBounds,
-} from "../canvas/HexMapCanvas";
+import { HexMapCanvas, type AtmosphereMode, type GarrisonedSquadMarker, type ViewportTileBounds } from "../canvas/HexMapCanvas";
 import { useCoreGameActions } from "../hooks/useCoreGameActions";
 import { useSocialActions } from "../hooks/useSocialActions";
 import { useSprint5Actions } from "../hooks/useSprint5Actions";
@@ -161,10 +147,30 @@ export function GameViewportClient({
       });
   }, [snapshot.mySquads, snapshot.myGenerals]);
 
-  const ownedTileCount = useMemo(() => {
-    if (!snapshot.myPlayer) return 0;
-    return snapshot.tiles.filter((t) => t.ownerPlayerId === snapshot.myPlayer?.id).length;
-  }, [snapshot.tiles, snapshot.myPlayer]);
+  const { territoryCount: ownedTileCount, roadCount } = useMemo(
+    () => countOwnedTilesAndRoads(snapshot.tiles, snapshot.myPlayer?.id),
+    [snapshot.tiles, snapshot.myPlayer?.id]
+  );
+
+  const previewRoadSteps = useMemo(() => {
+    if (!snapshot.myPlayer || !selectedCoord) return [];
+    const target = tileMap.get(`${selectedCoord.q},${selectedCoord.r}`);
+    if (!target || target.ownerPlayerId === snapshot.myPlayer.id) return [];
+    const friendly = new Set<string>();
+    for (const t of snapshot.tiles) {
+      if (t.ownerPlayerId === snapshot.myPlayer.id || (snapshot.myPlayer.allianceId && t.ownerAllianceId === snapshot.myPlayer.allianceId)) {
+        friendly.add(`${t.q},${t.r}`);
+      }
+    }
+    const res = findAutoRoadPath({ allTiles: snapshot.tiles, friendlyTileKeys: friendly, targetQ: target.q, targetR: target.r });
+    return res.reachable ? res.roadSteps : [];
+  }, [snapshot.myPlayer, snapshot.tiles, selectedCoord, tileMap]);
+
+  const autoReplaceVictim = useMemo(() => {
+    if (!snapshot.myPlayer || !(snapshot.myPlayer.autoAbandonLowest ?? true)) return null;
+    if (ownedTileCount < snapshot.myPlayer.fameMaxTiles) return null;
+    return findLowestAbandonableTile({ allTiles: snapshot.tiles, player: snapshot.myPlayer, squads: snapshot.mySquads });
+  }, [snapshot.myPlayer, snapshot.tiles, snapshot.mySquads, ownedTileCount]);
 
   const { claimableChronicles, aliveBossCount } = useMemo(() => {
     const evaluated = evaluateChronicles({
@@ -211,6 +217,7 @@ export function GameViewportClient({
         myPlayerId={snapshot.myPlayer?.id ?? null}
         activeMarches={snapshot.activeMarches}
         garrisonedSquads={garrisonedSquads}
+        previewRoadSteps={previewRoadSteps}
         worldBosses={snapshot.worldBosses}
         activeRallies={snapshot.activeRallies}
         selectedCoord={selectedCoord}
@@ -233,6 +240,7 @@ export function GameViewportClient({
           season={snapshot.season}
           player={snapshot.myPlayer}
           ownedTileCount={ownedTileCount}
+          roadCount={roadCount}
           squads={snapshot.mySquads}
           showTileLevels={showTileLevels}
           showSupplyRange={showSupplyRange}
@@ -378,6 +386,8 @@ export function GameViewportClient({
             myGenerals={snapshot.myGenerals}
             season={snapshot.season}
             isPending={isPending}
+            roadStepCount={previewRoadSteps.length}
+            autoReplaceVictim={selectedTile.cityId ? null : autoReplaceVictim}
             onDispatchMarch={(squadId, q, r, autoReturn) =>
               runAction(
                 () => dispatchMarchAction({ squadId, targetQ: q, targetR: r, autoReturn }),
@@ -453,12 +463,8 @@ export function GameViewportClient({
         onEquipItem={(equipmentId, pgId) => runAction(() => equipItemAction({ equipmentId, pgId }), pgId ? "장수 보물을 장착했습니다." : "장수 보물을 해제했습니다.", () => soundEngine.playFanfare(false))}
         onGachaPull={handleGachaPull}
         onFreeGachaPull={handleFreeGachaPull}
-        onCreateAlliance={(p) =>
-          runAction(() => createAllianceAction(p), `[${p.tag}] ${p.name} 연맹이 창설되었습니다!`)
-        }
-        onJoinAlliance={(allianceId) =>
-          runAction(() => joinAllianceAction({ allianceId }), "연맹에 가입했습니다! 연맹원 영토 연지가 공유됩니다.")
-        }
+        onCreateAlliance={(p) => runAction(() => createAllianceAction(p), `[${p.tag}] ${p.name} 연맹이 창설되었습니다!`)}
+        onJoinAlliance={(allianceId) => runAction(() => joinAllianceAction({ allianceId }), "연맹에 가입했습니다! 연맹원 영토 연지가 공유됩니다.")}
         onLeaveAlliance={() => runAction(() => leaveAllianceAction(), "연맹에서 탈퇴했습니다.")}
         onClaimChronicle={handleClaimChronicle}
         onAttackBoss={handleAttackBoss}
@@ -466,23 +472,13 @@ export function GameViewportClient({
         onJoinRally={handleJoinRally}
         onFocusCoord={(q, r) => focusMap(q, r)}
         onJoinSeason={(nickname) =>
-          runAction(
-            () => joinSeasonAction({ nickname }),
-            `${nickname} 군주님, 중원 쟁패에 합류하셨습니다!`,
-            (data) => {
-              setModal("NONE");
-              if (data.myPlayer) focusMap(data.myPlayer.homeQ, data.myPlayer.homeR);
-            }
-          )
+          runAction(() => joinSeasonAction({ nickname }), `${nickname} 군주님, 중원 쟁패에 합류하셨습니다!`, (data) => {
+            setModal("NONE");
+            if (data.myPlayer) focusMap(data.myPlayer.homeQ, data.myPlayer.homeR);
+          })
         }
-        onAuthSuccess={() => {
-          setIsAuth(true);
-          window.location.reload();
-        }}
-        onCloseCastle={() => {
-          setCastleDefaultTab("CASTLE");
-          setModal("NONE");
-        }}
+        onAuthSuccess={() => { setIsAuth(true); window.location.reload(); }}
+        onCloseCastle={() => { setCastleDefaultTab("CASTLE"); setModal("NONE"); }}
         onCloseModal={() => setModal("NONE")}
       />
     </div>

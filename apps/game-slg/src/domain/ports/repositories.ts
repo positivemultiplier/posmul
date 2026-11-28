@@ -188,10 +188,20 @@ export interface IDeepGameplayRepository {
     readonly playerId: string;
     readonly autoRecruit?: boolean;
     readonly autoHeal?: boolean;
+    readonly autoAbandonLowest?: boolean;
     readonly squadId?: string | null;
     readonly autoReturn?: boolean;
     readonly autoRefill?: boolean;
   }): Promise<void>;
+  paveRoadPathAtomic(params: {
+    readonly playerId: string;
+    readonly coords: ReadonlyArray<{ readonly q: number; readonly r: number }>;
+  }): Promise<{ readonly pavedCount: number; readonly foodSpent: number }>;
+  autoAbandonLowestTileIfFullAtomic(params: {
+    readonly playerId: string;
+    readonly excludeQ: number;
+    readonly excludeR: number;
+  }): Promise<{ readonly abandoned: boolean }>;
   scoutTileAtomic(params: {
     readonly playerId: string;
     readonly q: number;

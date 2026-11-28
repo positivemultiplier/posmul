@@ -1,0 +1,176 @@
+import type { CityEntity, HexTileEntity, PlayerEntity } from "@/domain/entities/game-models";
+import { getRegionCodeForCoord } from "@/domain/services/road-and-region-policy";
+import { HexCoord } from "@/domain/value-objects/hex-coord";
+import type { WorldCameraState } from "./pixi-world-engine";
+
+function traceHex(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const ang = (Math.PI / 180) * (60 * i - 30);
+    const px = cx + r * Math.cos(ang);
+    const py = cy + r * Math.sin(ang);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+/**
+ * 줌아웃(camera.zoom < 0.72) 전략 세력도 오버레이:
+ * - 성채를 점령한 군주/연맹의 세력 색상으로 해당 성채 권역(산맥·황하·장강으로 구획된 5대 주) 전체를 물들여 표현!
+ * - 줌인 시(>= 0.72)에는 투명도 0으로 자연스레 사라져 개별 토지 점령 색과 교대한다.
+ */
+export function drawMacroCityRegionColors(params: {
+  readonly ctx: CanvasRenderingContext2D;
+  readonly hexSize: number;
+  readonly camera: WorldCameraState;
+  readonly tiles: ReadonlyArray<HexTileEntity>;
+  readonly cities: ReadonlyArray<CityEntity>;
+  readonly players: ReadonlyArray<PlayerEntity>;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+}): void {
+  const { ctx, hexSize, camera, tiles, cities, players, minX, maxX, minY, maxY } = params;
+  if (camera.zoom >= 0.72) return;
+
+  const macroAlpha = Math.max(0, Math.min(1, (0.72 - camera.zoom) / 0.18));
+  const playersById = new Map(players.map((p) => [p.id, p]));
+  const colorByRegion = new Map<string, string>();
+  const ownerNameByRegion = new Map<string, string>();
+
+  for (const city of cities) {
+    if (!city.ownerPlayerId) continue;
+    const owner = playersById.get(city.ownerPlayerId);
+    if (!owner) continue;
+    colorByRegion.set(city.code, owner.colorHex);
+    ownerNameByRegion.set(city.code, owner.nickname);
+  }
+
+  ctx.save();
+  for (const tile of tiles) {
+    if (tile.terrain === "MOUNTAIN" || tile.terrain === "RIVER") continue;
+    const { x, y } = new HexCoord(tile.q, tile.r).toPixel(hexSize);
+    if (x < minX || x > maxX || y < minY || y > maxY) continue;
+
+    const regionCode = getRegionCodeForCoord(tile.q, tile.r);
+    const regionColor = colorByRegion.get(regionCode);
+    if (!regionColor) continue;
+
+    traceHex(ctx, x, y, hexSize + 0.5);
+    ctx.fillStyle = regionColor;
+    ctx.globalAlpha = 0.34 * macroAlpha;
+    ctx.fill();
+  }
+
+  // 점령된 성채 위에 권역 지배 군주 명패 추가 강조
+  ctx.globalAlpha = macroAlpha;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const city of cities) {
+    const ownerName = ownerNameByRegion.get(city.code);
+    const regionColor = colorByRegion.get(city.code);
+    if (!ownerName || !regionColor) continue;
+    const { x, y } = new HexCoord(city.centerQ, city.centerR).toPixel(hexSize);
+    if (x < minX || x > maxX || y < minY || y > maxY) continue;
+
+    const label = `${ownerName} 지배권`;
+    ctx.font = "800 13px sans-serif";
+    const w = Math.max(82, Math.ceil(ctx.measureText(label).width) + 18);
+    ctx.fillStyle = "rgba(10, 15, 22, 0.88)";
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, y + 26, w, 20, 4);
+    ctx.fill();
+    ctx.strokeStyle = regionColor;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = "#FEF3C7";
+    ctx.fillText(label, x, y + 36);
+  }
+  ctx.restore();
+}
+
+/**
+ * 줌인(>= 0.72) 전용: 도로 타일(isRoad) 미니 표식 + 자동 도로 개척 예정 경로 미리보기
+ */
+export function drawRoadsAndPreviewPath(params: {
+  readonly ctx: CanvasRenderingContext2D;
+  readonly hexSize: number;
+  readonly camera: WorldCameraState;
+  readonly tiles: ReadonlyArray<HexTileEntity>;
+  readonly previewRoadSteps?: ReadonlyArray<{ readonly q: number; readonly r: number }>;
+  readonly selectedCoord: { readonly q: number; readonly r: number } | null;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+  readonly nowMs: number;
+}): void {
+  const { ctx, hexSize, camera, tiles, previewRoadSteps, selectedCoord, minX, maxX, minY, maxY, nowMs } = params;
+  if (camera.zoom < 0.7) return;
+
+  ctx.save();
+  // 1. 기존 도로 타일 작은 [도] 배지
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "800 9px sans-serif";
+  for (const tile of tiles) {
+    if (!tile.isRoad || !tile.ownerPlayerId) continue;
+    const { x, y } = new HexCoord(tile.q, tile.r).toPixel(hexSize);
+    if (x < minX || x > maxX || y < minY || y > maxY) continue;
+
+    ctx.fillStyle = "rgba(28, 24, 15, 0.82)";
+    ctx.beginPath();
+    ctx.roundRect(x - 10, y + 8, 20, 12, 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(232, 207, 160, 0.85)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = "#FDE68A";
+    ctx.fillText("도로", x, y + 14.3);
+  }
+
+  // 2. 원거리 선택 시 자동 도로 개척 예정 경로 미리보기 (반짝이는 황금 점선 + 번호 마커)
+  if (previewRoadSteps && previewRoadSteps.length > 0 && selectedCoord) {
+    const pts = [
+      ...previewRoadSteps.map((s) => new HexCoord(s.q, s.r).toPixel(hexSize)),
+      new HexCoord(selectedCoord.q, selectedCoord.r).toPixel(hexSize),
+    ];
+    const pulse = 0.65 + 0.35 * Math.sin(nowMs / 240);
+
+    ctx.strokeStyle = `rgba(250, 204, 21, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 3.2;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i]!;
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    for (let i = 0; i < previewRoadSteps.length; i++) {
+      const p = pts[i]!;
+      traceHex(ctx, p.x, p.y, hexSize - 3);
+      ctx.fillStyle = "rgba(250, 204, 21, 0.16)";
+      ctx.fill();
+      ctx.strokeStyle = "#FACC15";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.fillStyle = "#18140C";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#FDE047";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = "#FEF08A";
+      ctx.font = "900 10px monospace";
+      ctx.fillText(String(i + 1), p.x, p.y + 0.5);
+    }
+  }
+  ctx.restore();
+}

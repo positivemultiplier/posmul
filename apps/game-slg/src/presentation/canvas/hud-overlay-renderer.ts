@@ -1,30 +1,12 @@
-import type {
-  AllianceRallyEntity,
-  CityEntity,
-  HexTileEntity,
-  MarchEntity,
-  PlayerEntity,
-  WorldBossEntity,
-} from "@/domain/entities/game-models";
+import type { AllianceRallyEntity, CityEntity, HexTileEntity, MarchEntity, PlayerEntity, WorldBossEntity } from "@/domain/entities/game-models";
 import { getRemainingHoldSeconds } from "@/domain/services/city-siege-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
-import {
-  drawAllianceRallyMarkers,
-  drawWorldBossMarkers,
-} from "./boss-rally-overlay";
-import {
-  drawGarrisonedSquadMarkers,
-  drawRematchStandbyMarker,
-  type GarrisonedSquadMarker,
-} from "./garrison-rematch-overlay";
+import { drawAllianceRallyMarkers, drawWorldBossMarkers } from "./boss-rally-overlay";
+import { drawGarrisonedSquadMarkers, drawRematchStandbyMarker, type GarrisonedSquadMarker } from "./garrison-rematch-overlay";
 import { drawTileBattleClash } from "./hex-city-models";
+import { drawMacroCityRegionColors, drawRoadsAndPreviewPath } from "./macro-region-and-road-overlay";
 import type { WorldCameraState } from "./pixi-world-engine";
-import {
-  drawAtmosphereLighting,
-  drawBattlefieldParticles,
-  drawStrategicMacroOverlay,
-  type AtmosphereMode,
-} from "./world-atmosphere-overlay";
+import { drawAtmosphereLighting, drawBattlefieldParticles, drawStrategicMacroOverlay, type AtmosphereMode } from "./world-atmosphere-overlay";
 
 const HEX_SIZE = 34;
 const ISO_Y = 0.86;
@@ -108,6 +90,7 @@ export interface RenderTopOverlayParams {
   readonly worldBosses?: ReadonlyArray<WorldBossEntity>;
   readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
   readonly garrisonedSquads?: ReadonlyArray<GarrisonedSquadMarker>;
+  readonly previewRoadSteps?: ReadonlyArray<{ readonly q: number; readonly r: number }>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
   readonly highlightedTileKeys: ReadonlySet<string>;
   readonly showTileLevels: boolean;
@@ -135,6 +118,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     worldBosses = EMPTY_WORLD_BOSSES,
     activeRallies = EMPTY_ACTIVE_RALLIES,
     garrisonedSquads = EMPTY_GARRISONED_SQUADS,
+    previewRoadSteps,
     selectedCoord,
     highlightedTileKeys,
     showTileLevels,
@@ -152,6 +136,10 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   const maxX = (width / 2 - camera.x) / camera.zoom + margin;
   const minY = (-height / 2 - camera.y) / (camera.zoom * ISO_Y) - margin;
   const maxY = (height / 2 - camera.y) / (camera.zoom * ISO_Y) + margin;
+
+  // 0. 줌아웃 성채 권역 세력색 오버레이 + 줌인 도로 마커 & 자동 도로 개척 경로 미리보기
+  drawMacroCityRegionColors({ ctx, hexSize: HEX_SIZE, camera, tiles, cities, players, minX, maxX, minY, maxY });
+  drawRoadsAndPreviewPath({ ctx, hexSize: HEX_SIZE, camera, tiles, previewRoadSteps, selectedCoord, minX, maxX, minY, maxY, nowMs });
 
   // 1. 주(州) 지역명 워터마크 (전략 줌아웃 모드에서는 금빛 고지도 대지명으로 교대)
   if (camera.zoom >= 0.62) {

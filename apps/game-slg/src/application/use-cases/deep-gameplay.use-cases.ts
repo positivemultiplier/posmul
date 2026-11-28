@@ -196,6 +196,7 @@ export class UpdateQolSettingsUseCase {
     readonly userId: string;
     readonly autoRecruit?: boolean;
     readonly autoHeal?: boolean;
+    readonly autoAbandonLowest?: boolean;
     readonly squadId?: string | null;
     readonly autoReturn?: boolean;
     readonly autoRefill?: boolean;
@@ -205,6 +206,7 @@ export class UpdateQolSettingsUseCase {
       playerId,
       autoRecruit: params.autoRecruit,
       autoHeal: params.autoHeal,
+      autoAbandonLowest: params.autoAbandonLowest,
       squadId: params.squadId,
       autoReturn: params.autoReturn,
       autoRefill: params.autoRefill,

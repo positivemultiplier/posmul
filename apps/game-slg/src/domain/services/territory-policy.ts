@@ -29,11 +29,23 @@ export function validateMarchTarget(params: {
   readonly targetTile: HexTileEntity;
   readonly friendlyTileKeys: ReadonlySet<string>;
   readonly ownedTileCount: number;
+  readonly allowAutoRoad?: boolean;
+  readonly canAutoReplaceLowest?: boolean;
   readonly defenderPlayer?: PlayerEntity | null;
   readonly season: SeasonConfig;
   readonly now: Date;
 }): { readonly ok: true; readonly staminaCost: number } | { readonly ok: false; readonly reason: string } {
-  const { player, targetTile, friendlyTileKeys, ownedTileCount, defenderPlayer, season, now } = params;
+  const {
+    player,
+    targetTile,
+    friendlyTileKeys,
+    ownedTileCount,
+    allowAutoRoad = false,
+    canAutoReplaceLowest = false,
+    defenderPlayer,
+    season,
+    now,
+  } = params;
 
   if (!isPassableTerrain(targetTile.terrain)) {
     return { ok: false, reason: "산맥이나 강은 행군할 수 없습니다. 관문을 통해 우회하세요." };
@@ -53,15 +65,15 @@ export function validateMarchTarget(params: {
     .neighbors()
     .some((neighbor) => friendlyTileKeys.has(neighbor.key()));
 
-  if (!hasAdjacentFriendly) {
+  if (!hasAdjacentFriendly && !allowAutoRoad) {
     return {
       ok: false,
       reason: "인접 영토(연지) 규칙: 본인 또는 연맹 영토와 맞닿은 타일에만 출진할 수 있습니다.",
     };
   }
 
-  // 일반 자원지 점령 시 영토 상한(명성) 체크
-  if (!targetTile.cityId && ownedTileCount >= player.fameMaxTiles) {
+  // 일반 자원지 점령 시 영토 상한(명성) 체크 (자동 저레벨 교체가 가능하면 출진 허용!)
+  if (!targetTile.cityId && ownedTileCount >= player.fameMaxTiles && !canAutoReplaceLowest) {
     return {
       ok: false,
       reason: `영토 상한(${player.fameMaxTiles}칸)에 도달했습니다. 군왕전을 증축하거나 기존 타일을 정리하세요.`,

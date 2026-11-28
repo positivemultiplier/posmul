@@ -67,6 +67,8 @@ export interface DbPlayerRow {
   tactic_points?: number | null;
   auto_recruit?: boolean;
   auto_heal?: boolean;
+  auto_abandon_lowest?: boolean;
+  max_roads?: number | null;
   officers?: Partial<Record<OfficerRole, string>> | null;
   daily_tax_count?: number | null;
   last_tax_date?: string | null;
@@ -110,6 +112,7 @@ export interface DbHexTileRow {
   city_id: string | null;
   garrison_power: number;
   building_type?: TileBuildingType | null;
+  is_road?: boolean | null;
 }
 
 export interface DbBountyRow {

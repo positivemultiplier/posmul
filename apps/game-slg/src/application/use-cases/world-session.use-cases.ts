@@ -67,6 +67,7 @@ export class ResolvePendingEventsUseCase {
     private readonly marchRepo: IMarchRepository,
     private readonly citySiegeRepo: ICitySiegeRepository,
     private readonly socialBossRepo: ISocialAndBossRepository,
+    private readonly deepRepo: IDeepGameplayRepository,
     private readonly donationBridge: IDonationBridgePort,
     private readonly predictionBridge: IPredictionBridgePort
   ) {}
@@ -187,6 +188,14 @@ export class ResolvePendingEventsUseCase {
 
       if (!res.alreadyResolved) {
         resolvedMarches += 1;
+        // 일반 토지 점령 시 영지 상한을 넘겼다면 낮은 레벨 토지 1칸 자동 교체
+        if (res.captured && !tile.cityId) {
+          await this.deepRepo.autoAbandonLowestTileIfFullAtomic({
+            playerId: march.playerId,
+            excludeQ: tile.q,
+            excludeR: tile.r,
+          });
+        }
       }
     }
 

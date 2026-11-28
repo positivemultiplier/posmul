@@ -17,6 +17,10 @@ import type { FormationType } from "@/domain/services/synergy-and-formation";
 import { canAttackCity } from "@/domain/services/city-siege-policy";
 import { getSquadDispatchOrigin } from "@/domain/services/qol-and-rematch";
 import {
+  findAutoRoadPath,
+  findLowestAbandonableTile,
+} from "@/domain/services/road-and-region-policy";
+import {
   calculateOfficerBonusPct,
   getAllianceTechBonuses,
   getRecruitDiscountMultiplier,
@@ -186,9 +190,20 @@ export class DispatchMarchUseCase {
     for (const t of tiles) {
       const isMine = t.ownerPlayerId === player.id;
       const isAlly = Boolean(player.allianceId && t.ownerAllianceId === player.allianceId);
-      if (isMine) ownedCount += 1;
+      if (isMine && !t.isRoad) ownedCount += 1;
       if (isMine || isAlly) friendlyKeys.add(`${t.q},${t.r}`);
     }
+
+    const roadPath = findAutoRoadPath({
+      allTiles: tiles,
+      friendlyTileKeys: friendlyKeys,
+      targetQ: targetTile.q,
+      targetR: targetTile.r,
+    });
+    const autoReplaceVictim =
+      (player.autoAbandonLowest ?? true)
+        ? findLowestAbandonableTile({ allTiles: tiles, player, squads })
+        : null;
 
     const defenderPlayer = targetTile.ownerPlayerId
       ? await this.playerRepo.findById(targetTile.ownerPlayerId)
@@ -200,12 +215,22 @@ export class DispatchMarchUseCase {
       targetTile,
       friendlyTileKeys: friendlyKeys,
       ownedTileCount: ownedCount,
+      allowAutoRoad: roadPath.reachable && roadPath.roadSteps.length > 0,
+      canAutoReplaceLowest: Boolean(autoReplaceVictim),
       defenderPlayer,
       season,
       now,
     });
     if (!validation.ok) {
       throw new Error(validation.reason);
+    }
+
+    // 원거리 목표일 경우 경로상 무주지 일반 타일에 자동 도로 개척 실행
+    if (roadPath.roadSteps.length > 0) {
+      await this.deepRepo.paveRoadPathAtomic({
+        playerId: player.id,
+        coords: roadPath.roadSteps,
+      });
     }
 
     if (targetTile.cityId) {

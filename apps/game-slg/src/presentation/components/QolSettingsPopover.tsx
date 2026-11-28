@@ -8,6 +8,7 @@ import { soundEngine } from "../assets/sound-engine";
 export interface QolUpdatePayload {
   readonly autoRecruit?: boolean;
   readonly autoHeal?: boolean;
+  readonly autoAbandonLowest?: boolean;
   readonly squadId?: string;
   readonly autoReturn?: boolean;
   readonly autoRefill?: boolean;
@@ -58,6 +59,7 @@ export function QolSettingsPopover({
 
   const autoHeal = player.autoHeal ?? false;
   const autoRecruit = player.autoRecruit ?? false;
+  const autoAbandonLowest = player.autoAbandonLowest ?? true;
 
   return (
     <div ref={rootRef} className="relative">
@@ -129,6 +131,23 @@ export function QolSettingsPopover({
                 <div>
                   <span className="font-semibold text-[#FFF7E2]">자동 예비병 징병</span>
                   <p className="text-[10px] text-[#9EB0C4]">자원 여유 시 최대 +500명씩 자동 징병</p>
+                </div>
+              </label>
+
+              <label className="flex cursor-pointer items-start gap-2 rounded-[2px] border border-[#3E4C5C]/70 bg-[#151C24] px-2.5 py-2 hover:border-[#BDA06E]/60">
+                <input
+                  type="checkbox"
+                  disabled={isPending}
+                  checked={autoAbandonLowest}
+                  onChange={(e) => {
+                    soundEngine.playClick();
+                    onUpdateQol({ autoAbandonLowest: e.target.checked });
+                  }}
+                  className="mt-0.5 h-3.5 w-3.5 accent-[#DFC186]"
+                />
+                <div>
+                  <span className="font-semibold text-[#FFF7E2]">영지 만석 시 저레벨 토지 자동 교체</span>
+                  <p className="text-[10px] text-[#9EB0C4]">영지가 꽉 찼을 때 가장 낮은 Lv 토지를 자동 포기</p>
                 </div>
               </label>
             </div>
