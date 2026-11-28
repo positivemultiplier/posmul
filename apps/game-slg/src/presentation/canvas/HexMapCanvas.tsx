@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import type {
+  AllianceRallyEntity,
   CityEntity,
   HexTileEntity,
   MarchEntity,
   PlayerEntity,
+  WorldBossEntity,
 } from "@/domain/entities/game-models";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { renderTopWorldOverlay } from "./hud-overlay-renderer";
@@ -13,6 +15,8 @@ import { PixiWorldEngine, type WorldCameraState } from "./pixi-world-engine";
 
 const HEX_SIZE = 34;
 const ISO_Y = 0.86;
+const EMPTY_WORLD_BOSSES: ReadonlyArray<WorldBossEntity> = [];
+const EMPTY_ACTIVE_RALLIES: ReadonlyArray<AllianceRallyEntity> = [];
 
 export interface ViewportTileBounds {
   readonly minQ: number;
@@ -27,6 +31,8 @@ interface HexMapCanvasProps {
   readonly players: ReadonlyArray<PlayerEntity>;
   readonly myPlayerId: string | null;
   readonly activeMarches: ReadonlyArray<MarchEntity>;
+  readonly worldBosses?: ReadonlyArray<WorldBossEntity>;
+  readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
   readonly focusCoord: { readonly q: number; readonly r: number; readonly nonce: number } | null;
   readonly highlightedTileKeys: ReadonlySet<string>;
@@ -38,7 +44,7 @@ interface HexMapCanvasProps {
 
 /**
  * PixiJS v8 WebGL (Layer 1~4: 연속 대지·페더링 오브젝트·병합 국경선·멀티타일 성채)
- * + Pass 5 Retina 2D 오버레이 (최상단 명패·레벨·검색 핑·3단계 왕복 행군·교전)
+ * + Pass 5 Retina 2D 오버레이 (최상단 명패·레벨·검색 핑·맵 보스·연맹 집결·3단계 왕복 행군·교전)
  */
 export function HexMapCanvas({
   tiles,
@@ -46,6 +52,8 @@ export function HexMapCanvas({
   players,
   myPlayerId,
   activeMarches,
+  worldBosses = EMPTY_WORLD_BOSSES,
+  activeRallies = EMPTY_ACTIVE_RALLIES,
   selectedCoord,
   focusCoord,
   highlightedTileKeys,
@@ -192,6 +200,8 @@ export function HexMapCanvas({
         players,
         myPlayerId,
         activeMarches,
+        worldBosses,
+        activeRallies,
         selectedCoord,
         highlightedTileKeys,
         showTileLevels,
@@ -211,6 +221,8 @@ export function HexMapCanvas({
     players,
     myPlayerId,
     activeMarches,
+    worldBosses,
+    activeRallies,
     selectedCoord,
     highlightedTileKeys,
     showTileLevels,

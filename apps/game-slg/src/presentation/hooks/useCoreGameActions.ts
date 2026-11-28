@@ -1,0 +1,154 @@
+"use client";
+
+import type { TransitionStartFunction } from "react";
+import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
+import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
+import {
+  claimQuestRewardAction,
+  freeDailyGachaAction,
+  gachaRecruitAction,
+  healWoundedAction,
+  marketTradeAction,
+  runExpeditionAction,
+  tileActionAction,
+} from "@/app/actions/game.actions";
+import type { GachaBannerId } from "@/domain/services/gacha-policy";
+import { soundEngine } from "../assets/sound-engine";
+
+interface UseCoreGameActionsParams {
+  readonly startTransition: TransitionStartFunction;
+  readonly setSnapshot: (next: WorldSnapshotDto) => void;
+  readonly setLastPull: (pull: GachaPullResponseDto) => void;
+  readonly setLastExpedition: (exp: { readonly title: string; readonly description: string }) => void;
+  readonly showToast: (type: "ok" | "err", text: string) => void;
+}
+
+/** 등용 · 패업임무 · 의관치료 · 시장교역 · 탐방 · 타일작전 공통 서버 액션 핸들러 훅 */
+export function useCoreGameActions({
+  startTransition,
+  setSnapshot,
+  setLastPull,
+  setLastExpedition,
+  showToast,
+}: UseCoreGameActionsParams) {
+  const runAction = (
+    fn: () => Promise<
+      | { readonly ok: true; readonly data: WorldSnapshotDto }
+      | { readonly ok: false; readonly error: string }
+    >,
+    okMsg: string,
+    onSuccess?: (data: WorldSnapshotDto) => void
+  ) => {
+    startTransition(async () => {
+      const res = await fn();
+      if (res.ok) {
+        setSnapshot(res.data);
+        onSuccess?.(res.data);
+        showToast("ok", okMsg);
+      } else {
+        showToast("err", res.error);
+      }
+    });
+  };
+
+  const handleGachaPull = (rolls: 1 | 5, bannerId: GachaBannerId) => {
+    startTransition(async () => {
+      const res = await gachaRecruitAction({ rolls, bannerId });
+      if (res.ok) {
+        setSnapshot(res.data.snapshot);
+        setLastPull(res.data.pull);
+        const top = res.data.pull.items.some((i) => i.general.rarity >= 5);
+        showToast("ok", top ? "축하합니다! 5★ 명장을 등용했습니다!" : `${rolls}회 명장 등용을 완료했습니다.`);
+      } else showToast("err", res.error);
+    });
+  };
+
+  const handleFreeGachaPull = (bannerId: GachaBannerId) => {
+    startTransition(async () => {
+      const res = await freeDailyGachaAction({ bannerId });
+      if (res.ok) {
+        setSnapshot(res.data.snapshot);
+        setLastPull(res.data.pull);
+        showToast("ok", "무료 일일 명장 등용 완료!");
+      } else showToast("err", res.error);
+    });
+  };
+
+  const handleClaimQuest = (questId: string) => {
+    startTransition(async () => {
+      const res = await claimQuestRewardAction({ questId });
+      if (res.ok) {
+        setSnapshot(res.data.snapshot);
+        soundEngine.playFanfare(true);
+        showToast("ok", `패업 보상 수령! (${res.data.rewardSummary})`);
+      } else showToast("err", res.error);
+    });
+  };
+
+  const handleHealWounded = (amount: number) => {
+    startTransition(async () => {
+      const res = await healWoundedAction({ amount });
+      if (res.ok) {
+        setSnapshot(res.data.snapshot);
+        soundEngine.playFanfare(false);
+        showToast(
+          "ok",
+          `의관 치료 완료: 부상병 ${res.data.healed.toLocaleString()}명 복귀 (식량 -${res.data.foodSpent.toLocaleString()})`
+        );
+      } else showToast("err", res.error);
+    });
+  };
+
+  const handleTileAction = (params: {
+    q: number;
+    r: number;
+    action: "SWEEP" | "TUNTIAN" | "BUILD_FORT";
+    squadId?: string | null;
+  }) => {
+    startTransition(async () => {
+      const res = await tileActionAction(params);
+      if (res.ok) {
+        setSnapshot(res.data.snapshot);
+        soundEngine.playFanfare(false);
+        showToast("ok", res.data.summary);
+      } else showToast("err", res.error);
+    });
+  };
+
+  const handleMarketTrade = (params: {
+    sellType: "FOOD" | "WOOD" | "IRON" | "STONE";
+    buyType: "FOOD" | "WOOD" | "IRON" | "STONE";
+    sellAmount: number;
+  }) => {
+    startTransition(async () => {
+      const res = await marketTradeAction(params);
+      if (res.ok) {
+        setSnapshot(res.data.snapshot);
+        showToast("ok", `시장 교역 완료! (${res.data.sold.toLocaleString()} → ${res.data.bought.toLocaleString()})`);
+      } else showToast("err", res.error);
+    });
+  };
+
+  const handleRunExpedition = () => {
+    startTransition(async () => {
+      const res = await runExpeditionAction();
+      if (res.ok) {
+        setSnapshot(res.data.snapshot);
+        setLastExpedition({ title: res.data.title, description: res.data.description });
+        soundEngine.playFanfare(true);
+        showToast("ok", `탐방: ${res.data.title}`);
+      } else showToast("err", res.error);
+    });
+  };
+
+  return {
+    runAction,
+    handleGachaPull,
+    handleFreeGachaPull,
+    handleClaimQuest,
+    handleHealWounded,
+    handleTileAction,
+    handleMarketTrade,
+    handleRunExpedition,
+  };
+}

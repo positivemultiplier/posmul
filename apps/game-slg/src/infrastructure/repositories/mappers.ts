@@ -66,6 +66,7 @@ export interface DbPlayerRow {
   buildings_json: Record<string, number> | null;
   gacha_pity_count?: number;
   claimed_quests?: string[] | null;
+  claimed_chronicles?: string[] | null;
   last_free_summon_at?: string | null;
   policy_code?: PolicyCode | null;
   last_expedition_at?: string | null;
@@ -295,6 +296,7 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
     buildings,
     gachaPityCount: Number(row.gacha_pity_count ?? 0),
     claimedQuests: Array.isArray(row.claimed_quests) ? row.claimed_quests : [],
+    claimedChronicles: Array.isArray(row.claimed_chronicles) ? row.claimed_chronicles : [],
     lastFreeSummonAt: row.last_free_summon_at ?? null,
     policyCode: row.policy_code ?? "FARM_ARMY",
     lastExpeditionAt: row.last_expedition_at ?? null,

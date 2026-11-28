@@ -1,6 +1,8 @@
 import type {
   AllianceEntity,
+  AllianceRallyEntity,
   BattleReportEntity,
+  ChatMessageEntity,
   CityEntity,
   GeneralEntity,
   HexTileEntity,
@@ -10,6 +12,7 @@ import type {
   PlayerGeneralEntity,
   SeasonConfig,
   SquadEntity,
+  WorldBossEntity,
 } from "@/domain/entities/game-models";
 import type {
   ICitySiegeRepository,
@@ -17,6 +20,7 @@ import type {
   IGameWorldRepository,
   IMarchRepository,
   IPlayerRepository,
+  ISocialAndBossRepository,
 } from "@/domain/ports/repositories";
 import type { IDonationBridgePort, IPredictionBridgePort } from "@/domain/ports/posmul-bridges";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
@@ -32,6 +36,9 @@ export interface WorldSnapshotDto {
   readonly players: PlayerEntity[];
   readonly allGenerals: GeneralEntity[];
   readonly activeMarches: MarchEntity[];
+  readonly worldBosses: WorldBossEntity[];
+  readonly chatMessages: ChatMessageEntity[];
+  readonly activeRallies: AllianceRallyEntity[];
   readonly myPlayer: PlayerEntity | null;
   readonly myGenerals: PlayerGeneralEntity[];
   readonly mySquads: SquadEntity[];
@@ -42,13 +49,14 @@ export interface WorldSnapshotDto {
 
 const FACTION_PALETTE = ["#2E8B75", "#D97706", "#7C3AED", "#0EA5E9", "#EC4899", "#84CC16"];
 
-/** 도착한 행군과 수성 완료 성채를 서버 권위로 일괄 정산하는 유스케이스 */
+/** 도착한 행군과 수성 완료 성채, 만료 연맹 집결을 서버 권위로 일괄 정산하는 유스케이스 */
 export class ResolvePendingEventsUseCase {
   constructor(
     private readonly worldRepo: IGameWorldRepository,
     private readonly playerRepo: IPlayerRepository,
     private readonly marchRepo: IMarchRepository,
     private readonly citySiegeRepo: ICitySiegeRepository,
+    private readonly socialBossRepo: ISocialAndBossRepository,
     private readonly donationBridge: IDonationBridgePort,
     private readonly predictionBridge: IPredictionBridgePort
   ) {}
@@ -165,6 +173,9 @@ export class ResolvePendingEventsUseCase {
       }
     }
 
+    // 만료된 연맹 공성·토벌 집결 일제 정산
+    await this.socialBossRepo.resolveDueRallies(seasonId);
+
     // 살아있는 중원: 90초 쿨다운으로 AI 군웅 3세력 능동 영토 확장 틱 실행
     await this.worldRepo.runAiFactionTick(seasonId);
 
@@ -179,6 +190,7 @@ export class GetWorldSnapshotUseCase {
     private readonly playerRepo: IPlayerRepository,
     private readonly marchRepo: IMarchRepository,
     private readonly deepRepo: IDeepGameplayRepository,
+    private readonly socialBossRepo: ISocialAndBossRepository,
     private readonly resolver: ResolvePendingEventsUseCase
   ) {}
 
@@ -188,27 +200,29 @@ export class GetWorldSnapshotUseCase {
       throw new Error("활성화된 시즌이 없습니다.");
     }
 
-    // 도착한 행군과 수성 완료 성채를 최신 상태로 동기화
+    // 도착한 행군과 수성 완료 성채, 만료 연맹 집결을 최신 상태로 동기화
     await this.resolver.execute(season.id);
 
-    const [tiles, cities, alliances, players, allGenerals, activeMarches] = await Promise.all([
-      this.worldRepo.getTilesBySeason(season.id),
-      this.worldRepo.getCitiesBySeason(season.id),
-      this.worldRepo.getAlliancesBySeason(season.id),
-      this.worldRepo.getAllPlayersInSeason(season.id),
-      this.worldRepo.getAllGenerals(),
-      this.marchRepo.getActiveMarches(season.id),
-    ]);
+    const [tiles, cities, alliances, players, allGenerals, activeMarches, worldBosses, activeRallies] =
+      await Promise.all([
+        this.worldRepo.getTilesBySeason(season.id),
+        this.worldRepo.getCitiesBySeason(season.id),
+        this.worldRepo.getAlliancesBySeason(season.id),
+        this.worldRepo.getAllPlayersInSeason(season.id),
+        this.worldRepo.getAllGenerals(),
+        this.marchRepo.getActiveMarches(season.id),
+        this.socialBossRepo.getWorldBosses(season.id),
+        this.socialBossRepo.getActiveRallies(season.id),
+      ]);
 
     const myPlayer = userId ? players.find((p) => p.userId === userId) ?? null : null;
-    const [myGenerals, mySquads, myEquipments, myBattleReports] = myPlayer
-      ? await Promise.all([
-          this.playerRepo.getPlayerGenerals(myPlayer.id),
-          this.playerRepo.getPlayerSquads(myPlayer.id),
-          this.deepRepo.getPlayerEquipments(myPlayer.id),
-          this.marchRepo.getRecentBattleReports(myPlayer.id, 15),
-        ])
-      : [[], [], [], []];
+    const [chatMessages, myGenerals, mySquads, myEquipments, myBattleReports] = await Promise.all([
+      this.socialBossRepo.getRecentChatMessages(season.id, myPlayer?.allianceId ?? null, 40),
+      myPlayer ? this.playerRepo.getPlayerGenerals(myPlayer.id) : Promise.resolve([]),
+      myPlayer ? this.playerRepo.getPlayerSquads(myPlayer.id) : Promise.resolve([]),
+      myPlayer ? this.deepRepo.getPlayerEquipments(myPlayer.id) : Promise.resolve([]),
+      myPlayer ? this.marchRepo.getRecentBattleReports(myPlayer.id, 15) : Promise.resolve([]),
+    ]);
 
     return {
       season,
@@ -218,6 +232,9 @@ export class GetWorldSnapshotUseCase {
       players,
       allGenerals,
       activeMarches,
+      worldBosses,
+      chatMessages,
+      activeRallies,
       myPlayer,
       myGenerals,
       mySquads,

@@ -8,6 +8,7 @@ import { SupabaseDeepGameplayRepository } from "@/infrastructure/repositories/su
 import { SupabaseGameWorldRepository } from "@/infrastructure/repositories/supabase-game-world.repository";
 import { SupabaseMarchRepository } from "@/infrastructure/repositories/supabase-march.repository";
 import { SupabasePlayerRepository } from "@/infrastructure/repositories/supabase-player.repository";
+import { SupabaseSocialBossRepository } from "@/infrastructure/repositories/supabase-social-boss.repository";
 import {
   ConfigureSquadUseCase,
   DispatchMarchUseCase,
@@ -31,6 +32,13 @@ import {
   ManageAllianceUseCase,
 } from "./use-cases/progression.use-cases";
 import {
+  AttackWorldBossUseCase,
+  ClaimChronicleUseCase,
+  CreateRallyUseCase,
+  JoinRallyUseCase,
+  PostChatMessageUseCase,
+} from "./use-cases/social-boss.use-cases";
+import {
   GetWorldSnapshotUseCase,
   JoinSeasonUseCase,
   ResolvePendingEventsUseCase,
@@ -45,6 +53,7 @@ export function createGameContainer() {
   const playerRepo = new SupabasePlayerRepository();
   const marchRepo = new SupabaseMarchRepository();
   const deepRepo = new SupabaseDeepGameplayRepository();
+  const socialBossRepo = new SupabaseSocialBossRepository();
   const authPort = new SupabaseAuthAdapter();
   const economyPort = new Phase1EconomyStubAdapter();
   const predictionBridge = new Phase1PredictionStubAdapter();
@@ -55,6 +64,7 @@ export function createGameContainer() {
     playerRepo,
     marchRepo,
     marchRepo,
+    socialBossRepo,
     donationBridge,
     predictionBridge
   );
@@ -67,6 +77,7 @@ export function createGameContainer() {
       playerRepo,
       marchRepo,
       deepRepo,
+      socialBossRepo,
       resolvePendingEvents
     ),
     joinSeason: new JoinSeasonUseCase(worldRepo, playerRepo),
@@ -86,6 +97,11 @@ export function createGameContainer() {
     setPolicy: new SetPolicyUseCase(worldRepo, playerRepo, deepRepo),
     healWounded: new HealWoundedUseCase(worldRepo, playerRepo, deepRepo),
     equipItem: new EquipItemUseCase(worldRepo, playerRepo, deepRepo),
+    postChatMessage: new PostChatMessageUseCase(worldRepo, playerRepo, socialBossRepo),
+    attackWorldBoss: new AttackWorldBossUseCase(worldRepo, playerRepo, socialBossRepo),
+    claimChronicle: new ClaimChronicleUseCase(worldRepo, playerRepo, socialBossRepo),
+    createRally: new CreateRallyUseCase(worldRepo, playerRepo, socialBossRepo),
+    joinRally: new JoinRallyUseCase(worldRepo, playerRepo, socialBossRepo),
     resolvePendingEvents,
   };
 }

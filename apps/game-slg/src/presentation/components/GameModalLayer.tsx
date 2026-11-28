@@ -11,6 +11,11 @@ import { AllianceModal } from "./AllianceModal";
 import { AuthOnboardingModal } from "./AuthOnboardingModal";
 import { BattleReportModal } from "./BattleReportModal";
 import { CastleInteriorModal } from "./CastleInteriorModal";
+import {
+  ChronicleAndBossModal,
+  type ChronicleModalTab,
+  type CreateRallyInput,
+} from "./ChronicleAndBossModal";
 import { DonationSiegeModal } from "./DonationSiegeModal";
 import { RecruitTavernModal } from "./RecruitTavernModal";
 import { SquadBarracksModal } from "./SquadBarracksModal";
@@ -22,6 +27,7 @@ export type ActiveModal =
   | "TAVERN"
   | "ALLIANCE"
   | "DONATION"
+  | "CHRONICLE"
   | "REPORTS"
   | "AUTH";
 
@@ -33,6 +39,7 @@ interface GameModalLayerProps {
   readonly actorEmail: string | null;
   readonly isPending: boolean;
   readonly castleDefaultTab: "CASTLE" | "MARKET" | "POLICY";
+  readonly chronicleDefaultTab: ChronicleModalTab;
   readonly lastExpedition: { readonly title: string; readonly description: string } | null;
   readonly lastPull: GachaPullResponseDto | null;
   readonly onUpgradeBuilding: (buildingKey: BuildingKey) => void;
@@ -69,14 +76,18 @@ interface GameModalLayerProps {
   readonly onCreateAlliance: (params: { name: string; tag: string; bannerColor: string }) => void;
   readonly onJoinAlliance: (allianceId: string) => void;
   readonly onLeaveAlliance: () => void;
-  readonly onFocusCity: (q: number, r: number) => void;
+  readonly onClaimChronicle: (chapterId: string) => void;
+  readonly onAttackBoss: (bossId: string, squadId: string) => void;
+  readonly onCreateRally: (input: CreateRallyInput) => void;
+  readonly onJoinRally: (rallyId: string, squadId: string) => void;
+  readonly onFocusCoord: (q: number, r: number) => void;
   readonly onJoinSeason: (nickname: string) => void;
   readonly onAuthSuccess: () => void;
   readonly onCloseCastle: () => void;
   readonly onCloseModal: () => void;
 }
 
-/** 게임 뷰포트 모달 레이어 (내성 · 군영 · 등용 · 연맹 · 기부공성 · 전투전보 · 인증) */
+/** 게임 뷰포트 모달 레이어 (내성 · 군영 · 등용 · 연맹 · 기부공성 · 천하대세/보스 · 전보 · 인증) */
 export function GameModalLayer({
   modal,
   snapshot,
@@ -85,6 +96,7 @@ export function GameModalLayer({
   actorEmail,
   isPending,
   castleDefaultTab,
+  chronicleDefaultTab,
   lastExpedition,
   lastPull,
   onUpgradeBuilding,
@@ -101,7 +113,11 @@ export function GameModalLayer({
   onCreateAlliance,
   onJoinAlliance,
   onLeaveAlliance,
-  onFocusCity,
+  onClaimChronicle,
+  onAttackBoss,
+  onCreateRally,
+  onJoinRally,
+  onFocusCoord,
   onJoinSeason,
   onAuthSuccess,
   onCloseCastle,
@@ -171,7 +187,27 @@ export function GameModalLayer({
         <DonationSiegeModal
           cities={snapshot.cities}
           playersById={playersById}
-          onFocusCity={onFocusCity}
+          onFocusCity={onFocusCoord}
+          onClose={onCloseModal}
+        />
+      )}
+
+      {modal === "CHRONICLE" && (
+        <ChronicleAndBossModal
+          tiles={snapshot.tiles}
+          cities={snapshot.cities}
+          alliances={snapshot.alliances}
+          bosses={snapshot.worldBosses}
+          rallies={snapshot.activeRallies}
+          myPlayer={snapshot.myPlayer}
+          mySquads={snapshot.mySquads}
+          defaultTab={chronicleDefaultTab}
+          isPending={isPending}
+          onClaimChronicle={onClaimChronicle}
+          onAttackBoss={onAttackBoss}
+          onCreateRally={onCreateRally}
+          onJoinRally={onJoinRally}
+          onFocusCoord={onFocusCoord}
           onClose={onCloseModal}
         />
       )}

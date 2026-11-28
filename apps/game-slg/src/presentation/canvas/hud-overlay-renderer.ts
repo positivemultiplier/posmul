@@ -1,16 +1,24 @@
 import type {
+  AllianceRallyEntity,
   CityEntity,
   HexTileEntity,
   MarchEntity,
   PlayerEntity,
+  WorldBossEntity,
 } from "@/domain/entities/game-models";
 import { getRemainingHoldSeconds } from "@/domain/services/city-siege-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
+import {
+  drawAllianceRallyMarkers,
+  drawWorldBossMarkers,
+} from "./boss-rally-overlay";
 import { drawTileBattleClash } from "./hex-city-models";
 import type { WorldCameraState } from "./pixi-world-engine";
 
 const HEX_SIZE = 34;
 const ISO_Y = 0.86;
+const EMPTY_WORLD_BOSSES: ReadonlyArray<WorldBossEntity> = [];
+const EMPTY_ACTIVE_RALLIES: ReadonlyArray<AllianceRallyEntity> = [];
 
 const PROVINCE_LABELS: ReadonlyArray<{
   readonly q: number;
@@ -85,6 +93,8 @@ export interface RenderTopOverlayParams {
   readonly players: ReadonlyArray<PlayerEntity>;
   readonly myPlayerId: string | null;
   readonly activeMarches: ReadonlyArray<MarchEntity>;
+  readonly worldBosses?: ReadonlyArray<WorldBossEntity>;
+  readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
   readonly highlightedTileKeys: ReadonlySet<string>;
   readonly showTileLevels: boolean;
@@ -93,9 +103,9 @@ export interface RenderTopOverlayParams {
 
 /**
  * Pass 5 최상단 Retina 2D 오버레이 렌더러 (PixiJS WebGL 지형/성채 위에 별도 레이어로 그림)
- * - 성채 명패·본성 명패가 아래 타일에 덮여 잘리는 Z-Order 버그 100% 원천 차단!
+ * - 성채 명패·본성 명패·맵 보스·연맹 집결이 아래 타일에 덮여 잘리는 Z-Order 버그 100% 원천 차단!
  * - 스마트 LOD 토지 레벨 숫자(자원지에만 표시, 평야 숫자 도배 제거)
- * - 토지 검색 황금 레이더 핑 · 선택 타일 · 3단계 왕복 행군(출진 → 실시간 교전 → 2배속 고속 귀환)
+ * - 토지 검색 황금 레이더 핑 · 선택 타일 · 중원 보스 & 연맹 집결 · 3단계 왕복 행군(출진 → 실시간 교전 → 2배속 고속 귀환)
  */
 export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   const {
@@ -108,6 +118,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     players,
     myPlayerId,
     activeMarches,
+    worldBosses = EMPTY_WORLD_BOSSES,
+    activeRallies = EMPTY_ACTIVE_RALLIES,
     selectedCoord,
     highlightedTileKeys,
     showTileLevels,
@@ -300,6 +312,12 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.textBaseline = "middle";
     ctx.fillText(tag, x, y + HEX_SIZE * 0.54 + 9);
   }
+
+  // 6-1. 최상단 중원 맵 보스 4종 마커 (오라 · 진홍 배지 · HP바 · 부활 타이머)
+  drawWorldBossMarkers(ctx, HEX_SIZE, worldBosses, minX, maxX, minY, maxY, nowMs);
+
+  // 6-2. 최상단 연맹 공성 집결 소집 마커 (황금+크림슨 펄스 링 · 상단 집결 배지)
+  drawAllianceRallyMarkers(ctx, HEX_SIZE, activeRallies, minX, maxX, minY, maxY, nowMs);
 
   // 7. 3단계 왕복 행군 (출진 → 실시간 쌍검 교전 → 2배속 고속 귀환)
   for (const march of activeMarches) {

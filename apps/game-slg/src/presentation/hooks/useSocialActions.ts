@@ -1,0 +1,103 @@
+"use client";
+
+import type { TransitionStartFunction } from "react";
+import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
+import {
+  attackWorldBossAction,
+  claimChronicleAction,
+  createRallyAction,
+  joinRallyAction,
+  postChatMessageAction,
+} from "@/app/actions/social.actions";
+import { getEquipmentByCode } from "@/domain/services/equipment-catalog";
+import { soundEngine } from "../assets/sound-engine";
+import type { CreateRallyInput } from "../components/ChronicleAndBossModal";
+
+interface UseSocialActionsParams {
+  readonly startTransition: TransitionStartFunction;
+  readonly setSnapshot: (next: WorldSnapshotDto) => void;
+  readonly showToast: (type: "ok" | "err", text: string) => void;
+}
+
+/** 채팅 · 중원 보스 토벌 · 천하대세 보상 · 연맹 집결 5종 서버 액션 핸들러 훅 */
+export function useSocialActions({
+  startTransition,
+  setSnapshot,
+  showToast,
+}: UseSocialActionsParams) {
+  const handleSendChat = (channel: "WORLD" | "ALLIANCE", message: string) => {
+    startTransition(async () => {
+      const res = await postChatMessageAction({ channel, message });
+      if (res.ok) {
+        setSnapshot(res.data);
+      } else {
+        showToast("err", res.error);
+      }
+    });
+  };
+
+  const handleAttackBoss = (bossId: string, squadId: string) => {
+    startTransition(async () => {
+      const res = await attackWorldBossAction({ bossId, squadId });
+      if (res.ok) {
+        setSnapshot(res.data.snapshot);
+        soundEngine.playFanfare(res.data.defeated);
+        const rewardSpec = getEquipmentByCode(res.data.rewardItemCode);
+        const dropNote =
+          res.data.defeated && rewardSpec
+            ? ` · 전설 보물 [${rewardSpec.name}] 획득!`
+            : "";
+        showToast("ok", `${res.data.summary}${dropNote}`);
+      } else {
+        showToast("err", res.error);
+      }
+    });
+  };
+
+  const handleClaimChronicle = (chapterId: string) => {
+    startTransition(async () => {
+      const res = await claimChronicleAction({ chapterId });
+      if (res.ok) {
+        setSnapshot(res.data.snapshot);
+        soundEngine.playFanfare(true);
+        showToast("ok", `천하대세 보상 수령! (${res.data.summary})`);
+      } else {
+        showToast("err", res.error);
+      }
+    });
+  };
+
+  const handleCreateRally = (input: CreateRallyInput) => {
+    startTransition(async () => {
+      const res = await createRallyAction(input);
+      if (res.ok) {
+        setSnapshot(res.data);
+        soundEngine.playWarDrum();
+        showToast("ok", `[${input.targetName}] 연맹 집결이 소집되었습니다! (+15% 합동 공격)`);
+      } else {
+        showToast("err", res.error);
+      }
+    });
+  };
+
+  const handleJoinRally = (rallyId: string, squadId: string) => {
+    startTransition(async () => {
+      const res = await joinRallyAction({ rallyId, squadId });
+      if (res.ok) {
+        setSnapshot(res.data);
+        soundEngine.playWarDrum();
+        showToast("ok", "연맹 집결군에 합류했습니다!");
+      } else {
+        showToast("err", res.error);
+      }
+    });
+  };
+
+  return {
+    handleSendChat,
+    handleAttackBoss,
+    handleClaimChronicle,
+    handleCreateRally,
+    handleJoinRally,
+  };
+}

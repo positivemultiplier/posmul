@@ -21,6 +21,7 @@ export type TileBuildingType = "NONE" | "FORT" | "TUNTIAN";
 export type PolicyCode = "FARM_ARMY" | "STRONG_ARMY" | "FORTIFY" | "EXPEDITION";
 export type EquipmentSlot = "WEAPON" | "MOUNT" | "BOOK";
 export type StatusEffectCode = "BURN" | "CONFUSE" | "DISARM" | "WEAKEN" | "SHIELD" | "REGEN";
+export type ChatChannel = "WORLD" | "ALLIANCE" | "SYSTEM";
 
 export interface PlayerEquipmentEntity {
   readonly id: string;
@@ -66,6 +67,7 @@ export interface PlayerEntity {
   readonly buildings: Record<BuildingKey, number>;
   readonly gachaPityCount: number;
   readonly claimedQuests: string[];
+  readonly claimedChronicles?: string[];
   readonly lastFreeSummonAt: string | null;
   readonly policyCode: PolicyCode;
   readonly lastExpeditionAt: string | null;
@@ -238,4 +240,52 @@ export interface BattleReportEntity {
   readonly rounds: BattleRoundLog[];
   readonly summary: string;
   readonly createdAt: string;
+}
+
+export interface ChatMessageEntity {
+  readonly id: string;
+  readonly seasonId: string;
+  readonly channel: ChatChannel;
+  readonly allianceId: string | null;
+  readonly senderPlayerId: string | null;
+  readonly senderNickname: string;
+  readonly senderTag: string | null;
+  readonly message: string;
+  readonly createdAt: string;
+}
+
+export interface WorldBossEntity {
+  readonly id: string;
+  readonly seasonId: string;
+  readonly code: string;
+  readonly name: string;
+  readonly title: string;
+  readonly level: number;
+  readonly q: number;
+  readonly r: number;
+  readonly currentHp: number;
+  readonly maxHp: number;
+  readonly rewardItemCode: string;
+  readonly status: "ALIVE" | "DEFEATED";
+  readonly respawnAt: string | null;
+  readonly lastKillerName: string | null;
+}
+
+export interface AllianceRallyEntity {
+  readonly id: string;
+  readonly seasonId: string;
+  readonly allianceId: string;
+  readonly allianceTag: string;
+  readonly leaderPlayerId: string;
+  readonly leaderNickname: string;
+  readonly targetQ: number;
+  readonly targetR: number;
+  readonly targetName: string;
+  readonly targetBossId: string | null;
+  readonly targetCityId: string | null;
+  readonly launchesAt: string;
+  readonly status: "GATHERING" | "LAUNCHED" | "RESOLVED" | "CANCELLED";
+  readonly totalTroops: number;
+  readonly memberCount: number;
+  readonly memberPlayerIds: string[];
 }

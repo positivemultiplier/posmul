@@ -1,6 +1,8 @@
 import type {
   AllianceEntity,
+  AllianceRallyEntity,
   BattleReportEntity,
+  ChatMessageEntity,
   CityEntity,
   GeneralEntity,
   HexTileEntity,
@@ -12,6 +14,7 @@ import type {
   PolicyCode,
   SeasonConfig,
   SquadEntity,
+  WorldBossEntity,
 } from "../entities/game-models";
 import type { BuildingKey, ResourceValues } from "../value-objects/resource-bundle";
 import type { TroopType } from "../value-objects/troop-type";
@@ -170,4 +173,51 @@ export interface IDeepGameplayRepository {
     readonly equipmentId: string;
     readonly pgId: string | null;
   }): Promise<{ readonly action: string }>;
+}
+
+export interface ISocialAndBossRepository {
+  getRecentChatMessages(
+    seasonId: string,
+    allianceId: string | null,
+    limit: number
+  ): Promise<ChatMessageEntity[]>;
+  postChatMessage(params: {
+    readonly playerId: string;
+    readonly channel: "WORLD" | "ALLIANCE";
+    readonly message: string;
+  }): Promise<void>;
+  getWorldBosses(seasonId: string): Promise<WorldBossEntity[]>;
+  attackWorldBossAtomic(params: {
+    readonly playerId: string;
+    readonly bossId: string;
+    readonly squadId: string;
+  }): Promise<{
+    readonly damage: number;
+    readonly defeated: boolean;
+    readonly rewardItemCode: string | null;
+    readonly summary: string;
+  }>;
+  claimChronicleAtomic(params: {
+    readonly playerId: string;
+    readonly chapterId: string;
+    readonly gold: number;
+    readonly tacticPoints: number;
+    readonly troops: number;
+  }): Promise<void>;
+  getActiveRallies(seasonId: string): Promise<AllianceRallyEntity[]>;
+  createRallyAtomic(params: {
+    readonly playerId: string;
+    readonly squadId: string;
+    readonly targetQ: number;
+    readonly targetR: number;
+    readonly targetName: string;
+    readonly targetBossId?: string | null;
+    readonly targetCityId?: string | null;
+  }): Promise<{ readonly rallyId: string }>;
+  joinRallyAtomic(params: {
+    readonly playerId: string;
+    readonly rallyId: string;
+    readonly squadId: string;
+  }): Promise<void>;
+  resolveDueRallies(seasonId: string): Promise<{ readonly resolvedCount: number }>;
 }

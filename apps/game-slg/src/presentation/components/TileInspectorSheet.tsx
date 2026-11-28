@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Castle, Compass, Flag, Gift, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
+import { Castle, Compass, Flag, Gift, ShieldAlert, Skull, Sprout, Swords, Trash2, X } from "lucide-react";
 import type {
   CityEntity,
   HexTileEntity,
@@ -9,21 +9,25 @@ import type {
   PlayerGeneralEntity,
   SeasonConfig,
   SquadEntity,
+  WorldBossEntity,
 } from "@/domain/entities/game-models";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { calculateMarchDurationSeconds } from "@/domain/services/territory-policy";
 import { getRemainingHoldSeconds } from "@/domain/services/city-siege-policy";
+import { getEquipmentByCode } from "@/domain/services/equipment-catalog";
 import {
   calculateMarchMorale,
   getMoraleCombatMultiplier,
 } from "@/domain/services/morale-and-wounded";
 import { estimateBattleOdds, FORMATION_SPECS } from "@/domain/services/synergy-and-formation";
+import type { CreateRallyInput } from "./ChronicleAndBossModal";
 
 interface TileInspectorSheetProps {
   readonly tile: HexTileEntity;
   readonly allTiles?: ReadonlyArray<HexTileEntity>;
   readonly city: CityEntity | null;
+  readonly boss?: WorldBossEntity | null;
   readonly owner: PlayerEntity | null;
   readonly myPlayer: PlayerEntity | null;
   readonly mySquads: ReadonlyArray<SquadEntity>;
@@ -31,6 +35,8 @@ interface TileInspectorSheetProps {
   readonly season: SeasonConfig;
   readonly isPending: boolean;
   readonly onDispatchMarch: (squadId: string, q: number, r: number) => void;
+  readonly onAttackBoss?: (bossId: string, squadId: string) => void;
+  readonly onCreateRally?: (input: CreateRallyInput) => void;
   readonly onTileAction: (params: {
     q: number;
     r: number;
@@ -57,6 +63,7 @@ export function TileInspectorSheet({
   tile,
   allTiles,
   city,
+  boss,
   owner,
   myPlayer,
   mySquads,
@@ -64,6 +71,8 @@ export function TileInspectorSheet({
   season,
   isPending,
   onDispatchMarch,
+  onAttackBoss,
+  onCreateRally,
   onTileAction,
   onAbandonTile,
   onClose,
@@ -159,6 +168,71 @@ export function TileInspectorSheet({
           <X className="h-4 w-4" />
         </button>
       </div>
+
+      {/* 중원 월드 보스 카드 */}
+      {boss && boss.status === "ALIVE" && (() => {
+        const hpPct = Math.max(0, Math.min(100, Math.round((boss.currentHp / Math.max(1, boss.maxHp)) * 100)));
+        const rewardSpec = getEquipmentByCode(boss.rewardItemCode);
+        return (
+          <div className="mt-3 rounded-[2px] border border-[#A3362C]/75 bg-gradient-to-b from-[#2A171B] to-[#1A1418] p-3">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-bold text-rose-200">
+                <Skull className="h-3.5 w-3.5 text-rose-400" />
+                Lv.{boss.level} {boss.name} · {boss.title}
+              </span>
+              <span className="font-mono text-[10px] font-bold text-rose-300">{hpPct}%</span>
+            </div>
+            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-[1px] bg-[#110D10]">
+              <div
+                className="h-full bg-gradient-to-r from-[#9E2E26] to-[#EB6B5E] transition-all"
+                style={{ width: `${hpPct}%` }}
+              />
+            </div>
+            <div className="mt-1.5 flex items-center justify-between text-[10px] text-[#D7C4C6]">
+              <span className="font-mono">
+                HP {boss.currentHp.toLocaleString()} / {boss.maxHp.toLocaleString()}
+              </span>
+              <span className="text-[#F0D395]">
+                드랍: {rewardSpec ? `${rewardSpec.rarity}★ ${rewardSpec.name}` : boss.rewardItemCode}
+              </span>
+            </div>
+            {myPlayer && activeSquad && (onAttackBoss || onCreateRally) && (
+              <div className="mt-2.5 flex gap-1.5">
+                {onAttackBoss && (
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => onAttackBoss(boss.id, activeSquad.id)}
+                    className="flex flex-1 items-center justify-center gap-1 rounded-[2px] bg-[#A3362C] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#BE3E32] disabled:opacity-45"
+                  >
+                    <Swords className="h-3.5 w-3.5" />
+                    보스 토벌 출격
+                  </button>
+                )}
+                {myPlayer.allianceId && onCreateRally && (
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() =>
+                      onCreateRally({
+                        squadId: activeSquad.id,
+                        targetQ: tile.q,
+                        targetR: tile.r,
+                        targetName: boss.name,
+                        targetBossId: boss.id,
+                      })
+                    }
+                    className="tactics-btn-gold flex flex-1 items-center justify-center gap-1 rounded-[2px] px-3 py-1.5 text-xs font-bold disabled:opacity-45"
+                  >
+                    <Flag className="h-3.5 w-3.5" />
+                    연맹 집결 소집
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {city?.bounty && (
         <div className="mt-3 rounded-[2px] border border-[#DFC186]/45 bg-[#2A2418]/75 p-3">
@@ -283,6 +357,26 @@ export function TileInspectorSheet({
                 {city ? "기부 성채 공성 출진" : "인접 영토 개척 출진"}
                 {estSeconds !== null ? ` (${estSeconds}초)` : ""}
               </button>
+
+              {city && myPlayer.allianceId && onCreateRally && activeSquad && (
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() =>
+                    onCreateRally({
+                      squadId: activeSquad.id,
+                      targetQ: tile.q,
+                      targetR: tile.r,
+                      targetName: city.name,
+                      targetCityId: city.id,
+                    })
+                  }
+                  className="tactics-btn-gold flex w-full items-center justify-center gap-1.5 rounded-[2px] px-4 py-2 text-xs font-bold disabled:opacity-45"
+                >
+                  <Flag className="h-3.5 w-3.5" />
+                  연맹 공성 집결 소집 (+15% 합동 공격)
+                </button>
+              )}
             </>
           ) : (
             <div className="flex items-center gap-2 rounded-[2px] bg-[#141A22] p-2.5 text-xs text-amber-300">

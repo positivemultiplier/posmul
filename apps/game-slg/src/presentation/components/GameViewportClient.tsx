@@ -1,38 +1,36 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
-import { Compass } from "lucide-react";
+import { Compass, Crown } from "lucide-react";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import {
   abandonTileAction,
-  claimQuestRewardAction,
   configureSquadAction,
   createAllianceAction,
   dispatchMarchAction,
   equipItemAction,
-  freeDailyGachaAction,
-  gachaRecruitAction,
   getWorldSnapshotAction,
-  healWoundedAction,
   joinAllianceAction,
   joinSeasonAction,
   leaveAllianceAction,
-  marketTradeAction,
   recruitTroopsAction,
-  runExpeditionAction,
   setPolicyAction,
-  tileActionAction,
   upgradeBuildingAction,
   upgradeGeneralAction,
 } from "@/app/actions/game.actions";
 import type { PolicyCode } from "@/domain/entities/game-models";
-import type { GachaBannerId } from "@/domain/services/gacha-policy";
+import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import { soundEngine } from "../assets/sound-engine";
 import { HexMapCanvas, type ViewportTileBounds } from "../canvas/HexMapCanvas";
+import { useCoreGameActions } from "../hooks/useCoreGameActions";
+import { useSocialActions } from "../hooks/useSocialActions";
+import { useWorldRealtime } from "../hooks/useWorldRealtime";
 import { ActiveMarchesHud } from "./ActiveMarchesHud";
 import { BottomCommandDock } from "./BottomCommandDock";
+import { ChatDrawerWidget } from "./ChatDrawerWidget";
+import type { ChronicleModalTab } from "./ChronicleAndBossModal";
 import { GameModalLayer, type ActiveModal } from "./GameModalLayer";
 import { MinimapOverlay } from "./MinimapOverlay";
 import { QuestAndRankHud } from "./QuestAndRankHud";
@@ -66,6 +64,7 @@ export function GameViewportClient({
     initialAuth && !initialSnapshot.myPlayer ? "AUTH" : "NONE"
   );
   const [castleDefaultTab, setCastleDefaultTab] = useState<"CASTLE" | "MARKET" | "POLICY">("CASTLE");
+  const [chronicleDefaultTab, setChronicleDefaultTab] = useState<ChronicleModalTab>("CHRONICLE");
   const [lastExpedition, setLastExpedition] = useState<{ readonly title: string; readonly description: string } | null>(null);
   const [lastPull, setLastPull] = useState<GachaPullResponseDto | null>(null);
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -85,6 +84,14 @@ export function GameViewportClient({
     if (res.ok) setSnapshot(res.data);
   }, []);
 
+  // Supabase Realtime 구독 (채팅·보스·연맹집결·행군 변경 시 450ms 디바운스 동기화)
+  useWorldRealtime({
+    seasonId: snapshot.season.id,
+    onWorldEvent: () => {
+      void refreshWorld();
+    },
+  });
+
   // 작전(출진/교전/귀환) 중 2초 고속 폴링 · 로그인 평시 6초 · 관전 모드 15초
   const hasActiveMarches = snapshot.activeMarches.length > 0;
   const hasMyPlayer = Boolean(snapshot.myPlayer);
@@ -95,6 +102,31 @@ export function GameViewportClient({
     }, intervalMs);
     return () => window.clearInterval(id);
   }, [refreshWorld, hasActiveMarches, hasMyPlayer]);
+
+  const {
+    runAction,
+    handleGachaPull,
+    handleFreeGachaPull,
+    handleClaimQuest,
+    handleHealWounded,
+    handleTileAction,
+    handleMarketTrade,
+    handleRunExpedition,
+  } = useCoreGameActions({
+    startTransition,
+    setSnapshot,
+    setLastPull,
+    setLastExpedition,
+    showToast,
+  });
+
+  const {
+    handleSendChat,
+    handleAttackBoss,
+    handleClaimChronicle,
+    handleCreateRally,
+    handleJoinRally,
+  } = useSocialActions({ startTransition, setSnapshot, showToast });
 
   const playersById = useMemo(
     () => new Map(snapshot.players.map((p) => [p.id, p])),
@@ -108,16 +140,43 @@ export function GameViewportClient({
     () => new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t])),
     [snapshot.tiles]
   );
+  const bossByCoord = useMemo(
+    () => new Map(snapshot.worldBosses.map((b) => [`${b.q},${b.r}`, b])),
+    [snapshot.worldBosses]
+  );
 
   const ownedTileCount = useMemo(() => {
     if (!snapshot.myPlayer) return 0;
     return snapshot.tiles.filter((t) => t.ownerPlayerId === snapshot.myPlayer?.id).length;
   }, [snapshot.tiles, snapshot.myPlayer]);
 
+  const { claimableChronicles, aliveBossCount } = useMemo(() => {
+    const evaluated = evaluateChronicles({
+      tiles: snapshot.tiles,
+      cities: snapshot.cities,
+      alliances: snapshot.alliances,
+      bosses: snapshot.worldBosses,
+      claimedChronicles: snapshot.myPlayer?.claimedChronicles ?? [],
+    });
+    return {
+      claimableChronicles: evaluated.filter((c) => c.canClaim).length,
+      aliveBossCount: snapshot.worldBosses.filter((b) => b.status === "ALIVE").length,
+    };
+  }, [
+    snapshot.tiles,
+    snapshot.cities,
+    snapshot.alliances,
+    snapshot.worldBosses,
+    snapshot.myPlayer?.claimedChronicles,
+  ]);
+
+  const chronicleBadgeCount = claimableChronicles > 0 ? claimableChronicles : aliveBossCount;
+
   const selectedTile = selectedCoord
     ? tileMap.get(`${selectedCoord.q},${selectedCoord.r}`) ?? null
     : null;
   const selectedCity = selectedTile?.cityId ? citiesById.get(selectedTile.cityId) ?? null : null;
+  const selectedBoss = selectedTile ? bossByCoord.get(`${selectedTile.q},${selectedTile.r}`) ?? null : null;
   const selectedOwner = selectedTile?.ownerPlayerId
     ? playersById.get(selectedTile.ownerPlayerId) ?? null
     : null;
@@ -127,77 +186,10 @@ export function GameViewportClient({
     setSelectedCoord({ q, r });
   };
 
-  const runAction = (
-    fn: () => Promise<{ readonly ok: true; readonly data: WorldSnapshotDto } | { readonly ok: false; readonly error: string }>,
-    okMsg: string,
-    onSuccess?: (data: WorldSnapshotDto) => void
-  ) => {
-    startTransition(async () => {
-      const res = await fn();
-      if (res.ok) {
-        setSnapshot(res.data);
-        onSuccess?.(res.data);
-        showToast("ok", okMsg);
-      } else {
-        showToast("err", res.error);
-      }
-    });
-  };
-
-  const handleGachaPull = (rolls: 1 | 5, bannerId: GachaBannerId) => {
-    startTransition(async () => {
-      const res = await gachaRecruitAction({ rolls, bannerId });
-      if (res.ok) {
-        setSnapshot(res.data.snapshot);
-        setLastPull(res.data.pull);
-        const top = res.data.pull.items.some((i) => i.general.rarity >= 5);
-        showToast("ok", top ? "축하합니다! 5★ 명장을 등용했습니다!" : `${rolls}회 명장 등용을 완료했습니다.`);
-      } else {
-        showToast("err", res.error);
-      }
-    });
-  };
-
-  const handleFreeGachaPull = (bannerId: GachaBannerId) => {
-    startTransition(async () => {
-      const res = await freeDailyGachaAction({ bannerId });
-      if (res.ok) {
-        setSnapshot(res.data.snapshot);
-        setLastPull(res.data.pull);
-        showToast("ok", "무료 일일 명장 등용 완료!");
-      } else {
-        showToast("err", res.error);
-      }
-    });
-  };
-
-  const handleClaimQuest = (questId: string) => {
-    startTransition(async () => {
-      const res = await claimQuestRewardAction({ questId });
-      if (res.ok) {
-        setSnapshot(res.data.snapshot);
-        soundEngine.playFanfare(true);
-        showToast("ok", `패업 보상 수령! (${res.data.rewardSummary})`);
-      } else {
-        showToast("err", res.error);
-      }
-    });
-  };
-
-  const handleHealWounded = (amount: number) => {
-    startTransition(async () => {
-      const res = await healWoundedAction({ amount });
-      if (res.ok) {
-        setSnapshot(res.data.snapshot);
-        soundEngine.playFanfare(false);
-        showToast(
-          "ok",
-          `의관 치료 완료: 부상병 ${res.data.healed.toLocaleString()}명 복귀 (식량 -${res.data.foodSpent.toLocaleString()})`
-        );
-      } else {
-        showToast("err", res.error);
-      }
-    });
+  const openChronicleModal = (tab?: ChronicleModalTab) => {
+    soundEngine.playClick();
+    setChronicleDefaultTab(tab ?? (claimableChronicles > 0 ? "CHRONICLE" : "BOSS"));
+    setModal("CHRONICLE");
   };
 
   return (
@@ -208,6 +200,8 @@ export function GameViewportClient({
         players={snapshot.players}
         myPlayerId={snapshot.myPlayer?.id ?? null}
         activeMarches={snapshot.activeMarches}
+        worldBosses={snapshot.worldBosses}
+        activeRallies={snapshot.activeRallies}
         selectedCoord={selectedCoord}
         focusCoord={focusCoord}
         highlightedTileKeys={highlightedTileKeys}
@@ -269,8 +263,23 @@ export function GameViewportClient({
         />
       </div>
 
-      {/* 우측 하단 탐방 퀵 버튼 + 유형·레벨별 토지 검색 팝업 */}
+      {/* 우측 하단 천하·보스 & 탐방 퀵 버튼 + 토지 검색 팝업 */}
       <div className="pointer-events-none fixed bottom-20 right-3 z-20 flex flex-col items-end gap-2">
+        <button
+          type="button"
+          onClick={() => openChronicleModal()}
+          title="천하대세 · 중원 보스 · 연맹 집결"
+          className="pointer-events-auto relative flex h-11 w-11 flex-col items-center justify-center rounded-[3px] border border-[#DFC186]/75 bg-[#1B232D]/95 text-[#F0D395] shadow-lg backdrop-blur-md transition hover:border-[#F0D395] hover:bg-[#26313E]"
+        >
+          <Crown className="h-4 w-4" />
+          <span className="mt-0.5 text-[8px] font-black leading-none">천하·보스</span>
+          {chronicleBadgeCount > 0 && (
+            <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#C93B32] px-1 font-mono text-[9px] font-black text-white shadow">
+              {chronicleBadgeCount}
+            </span>
+          )}
+        </button>
+
         {snapshot.myPlayer && (
           <button
             type="button"
@@ -298,6 +307,14 @@ export function GameViewportClient({
         />
       </div>
 
+      {/* 실시간 세계 · 동맹 채팅 위젯 */}
+      <ChatDrawerWidget
+        messages={snapshot.chatMessages}
+        myPlayer={snapshot.myPlayer}
+        isPending={isPending}
+        onSendMessage={handleSendChat}
+      />
+
       {/* 토스트 알림 */}
       {toast && (
         <div
@@ -318,6 +335,7 @@ export function GameViewportClient({
             tile={selectedTile}
             allTiles={snapshot.tiles}
             city={selectedCity}
+            boss={selectedBoss}
             owner={selectedOwner}
             myPlayer={snapshot.myPlayer}
             mySquads={snapshot.mySquads}
@@ -334,16 +352,15 @@ export function GameViewportClient({
                 }
               )
             }
-            onTileAction={(p) =>
-              startTransition(async () => {
-                const res = await tileActionAction(p);
-                if (res.ok) {
-                  setSnapshot(res.data.snapshot);
-                  soundEngine.playFanfare(false);
-                  showToast("ok", res.data.summary);
-                } else showToast("err", res.error);
-              })
-            }
+            onAttackBoss={(bossId, squadId) => {
+              handleAttackBoss(bossId, squadId);
+              setSelectedCoord(null);
+            }}
+            onCreateRally={(input) => {
+              handleCreateRally(input);
+              setSelectedCoord(null);
+            }}
+            onTileAction={handleTileAction}
             onAbandonTile={(q, r) =>
               runAction(
                 () => abandonTileAction({ q, r }),
@@ -359,6 +376,7 @@ export function GameViewportClient({
       <BottomCommandDock
         hasPlayer={Boolean(snapshot.myPlayer)}
         reportCount={snapshot.myBattleReports.length}
+        chronicleBadgeCount={chronicleBadgeCount}
         onOpenCastle={() => {
           setCastleDefaultTab("CASTLE");
           setModal("CASTLE");
@@ -366,6 +384,7 @@ export function GameViewportClient({
         onOpenSquad={() => setModal("SQUAD")}
         onOpenTavern={() => setModal("TAVERN")}
         onOpenDonation={() => setModal("DONATION")}
+        onOpenChronicle={() => openChronicleModal()}
         onOpenAlliance={() => setModal("ALLIANCE")}
         onOpenReports={() => setModal("REPORTS")}
         onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
@@ -380,6 +399,7 @@ export function GameViewportClient({
         actorEmail={initialActorEmail}
         isPending={isPending}
         castleDefaultTab={castleDefaultTab}
+        chronicleDefaultTab={chronicleDefaultTab}
         lastExpedition={lastExpedition}
         lastPull={lastPull}
         onUpgradeBuilding={(buildingKey: BuildingKey) =>
@@ -389,26 +409,8 @@ export function GameViewportClient({
           runAction(() => recruitTroopsAction({ amount }), `예비병 ${amount.toLocaleString()}명을 징병했습니다.`, () => soundEngine.playWarDrum())
         }
         onHealWounded={handleHealWounded}
-        onMarketTrade={(p) =>
-          startTransition(async () => {
-            const res = await marketTradeAction(p);
-            if (res.ok) {
-              setSnapshot(res.data.snapshot);
-              showToast("ok", `시장 교역 완료! (${res.data.sold.toLocaleString()} → ${res.data.bought.toLocaleString()})`);
-            } else showToast("err", res.error);
-          })
-        }
-        onRunExpedition={() =>
-          startTransition(async () => {
-            const res = await runExpeditionAction();
-            if (res.ok) {
-              setSnapshot(res.data.snapshot);
-              setLastExpedition({ title: res.data.title, description: res.data.description });
-              soundEngine.playFanfare(true);
-              showToast("ok", `탐방: ${res.data.title}`);
-            } else showToast("err", res.error);
-          })
-        }
+        onMarketTrade={handleMarketTrade}
+        onRunExpedition={handleRunExpedition}
         onSetPolicy={(policyCode: PolicyCode) =>
           runAction(() => setPolicyAction({ policyCode }), "군주 치세 정책이 변경되었습니다.")
         }
@@ -434,7 +436,11 @@ export function GameViewportClient({
           runAction(() => joinAllianceAction({ allianceId }), "연맹에 가입했습니다! 연맹원 영토 연지가 공유됩니다.")
         }
         onLeaveAlliance={() => runAction(() => leaveAllianceAction(), "연맹에서 탈퇴했습니다.")}
-        onFocusCity={(q, r) => focusMap(q, r)}
+        onClaimChronicle={handleClaimChronicle}
+        onAttackBoss={handleAttackBoss}
+        onCreateRally={handleCreateRally}
+        onJoinRally={handleJoinRally}
+        onFocusCoord={(q, r) => focusMap(q, r)}
         onJoinSeason={(nickname) =>
           runAction(
             () => joinSeasonAction({ nickname }),
