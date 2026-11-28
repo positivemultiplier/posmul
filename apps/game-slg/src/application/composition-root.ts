@@ -9,6 +9,7 @@ import { SupabaseGameWorldRepository } from "@/infrastructure/repositories/supab
 import { SupabaseMarchRepository } from "@/infrastructure/repositories/supabase-march.repository";
 import { SupabasePlayerRepository } from "@/infrastructure/repositories/supabase-player.repository";
 import { SupabaseSocialBossRepository } from "@/infrastructure/repositories/supabase-social-boss.repository";
+import { SupabaseSprint6Repository } from "@/infrastructure/repositories/supabase-sprint6.repository";
 import {
   ConfigureSquadUseCase,
   DispatchMarchUseCase,
@@ -49,6 +50,7 @@ import {
   ScoutTileUseCase,
   UpdateAllianceNoticeUseCase,
 } from "./use-cases/sprint5-depth.use-cases";
+import { Sprint6MegaUseCases } from "./use-cases/sprint6-mega.use-cases";
 import {
   GetWorldSnapshotUseCase,
   JoinSeasonUseCase,
@@ -65,6 +67,7 @@ export function createGameContainer() {
   const marchRepo = new SupabaseMarchRepository();
   const deepRepo = new SupabaseDeepGameplayRepository();
   const socialBossRepo = new SupabaseSocialBossRepository();
+  const sprint6Repo = new SupabaseSprint6Repository();
   const authPort = new SupabaseAuthAdapter();
   const economyPort = new Phase1EconomyStubAdapter();
   const predictionBridge = new Phase1PredictionStubAdapter();
@@ -122,6 +125,7 @@ export function createGameContainer() {
     donateAllianceTech: new DonateAllianceTechUseCase(worldRepo, playerRepo, deepRepo),
     updateAllianceNotice: new UpdateAllianceNoticeUseCase(worldRepo, playerRepo, deepRepo),
     saveBookmarks: new SaveBookmarksUseCase(worldRepo, playerRepo, deepRepo),
+    sprint6: new Sprint6MegaUseCases(worldRepo, playerRepo, sprint6Repo),
     resolvePendingEvents,
   };
 }

@@ -109,39 +109,50 @@ interface FieldStructuresBarProps {
   readonly tile: HexTileEntity;
   readonly isPending: boolean;
   readonly onBuildStructure: (action: "BUILD_WATCHTOWER" | "BUILD_BARRICADE") => void;
+  readonly onRelocateCapital?: (q: number, r: number) => void;
 }
 
-/** 야전 전략 축성물 2종(화살탑 · 거마책) 건설 바 */
+/** 야전 전략 축성물 2종(화살탑 · 거마책) 건설 + 본성 천도 바 */
 export function FieldStructuresBar({
   tile,
   isPending,
   onBuildStructure,
+  onRelocateCapital,
 }: FieldStructuresBarProps) {
   return (
-    <div className="grid grid-cols-2 gap-1.5">
-      <button
-        type="button"
-        disabled={isPending || tile.buildingType === "WATCHTOWER"}
-        onClick={() => onBuildStructure("BUILD_WATCHTOWER")}
-        className="flex items-center justify-center gap-1.5 rounded-[2px] border border-amber-400/50 bg-amber-950/40 px-2 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-900/45 disabled:opacity-40"
-      >
-        <Target className="h-3.5 w-3.5" />
-        <span>
-          {tile.buildingType === "WATCHTOWER" ? "화살탑 완공" : "화살탑 (인접+12%)"}
-        </span>
-      </button>
+    <div className="space-y-1.5">
+      <div className="grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          disabled={isPending || tile.buildingType === "WATCHTOWER"}
+          onClick={() => onBuildStructure("BUILD_WATCHTOWER")}
+          className="flex items-center justify-center gap-1.5 rounded-[2px] border border-amber-400/50 bg-amber-950/40 px-2 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-900/45 disabled:opacity-40"
+        >
+          <Target className="h-3.5 w-3.5" />
+          <span>{tile.buildingType === "WATCHTOWER" ? "화살탑 완공" : "화살탑 (인접+12%)"}</span>
+        </button>
 
-      <button
-        type="button"
-        disabled={isPending || tile.buildingType === "BARRICADE"}
-        onClick={() => onBuildStructure("BUILD_BARRICADE")}
-        className="flex items-center justify-center gap-1.5 rounded-[2px] border border-indigo-400/50 bg-indigo-950/45 px-2 py-1.5 text-[11px] font-bold text-indigo-200 hover:bg-indigo-900/45 disabled:opacity-40"
-      >
-        <Shield className="h-3.5 w-3.5" />
-        <span>
-          {tile.buildingType === "BARRICADE" ? "거마책 완공" : "거마책 (방어+35%)"}
-        </span>
-      </button>
+        <button
+          type="button"
+          disabled={isPending || tile.buildingType === "BARRICADE"}
+          onClick={() => onBuildStructure("BUILD_BARRICADE")}
+          className="flex items-center justify-center gap-1.5 rounded-[2px] border border-indigo-400/50 bg-indigo-950/45 px-2 py-1.5 text-[11px] font-bold text-indigo-200 hover:bg-indigo-900/45 disabled:opacity-40"
+        >
+          <Shield className="h-3.5 w-3.5" />
+          <span>{tile.buildingType === "BARRICADE" ? "거마책 완공" : "거마책 (방어+35%)"}</span>
+        </button>
+      </div>
+
+      {onRelocateCapital && (
+        <button
+          type="button"
+          disabled={isPending}
+          onClick={() => onRelocateCapital(tile.q, tile.r)}
+          className="flex w-full items-center justify-center gap-1.5 rounded-[2px] border border-[#DFC186]/50 bg-[#2A2317] px-3 py-1.5 text-[11px] font-bold text-[#F0D395] hover:bg-[#3A301F] disabled:opacity-45"
+        >
+          이 좌표로 본성 천도(遷都) · 식/목/석 1,500 · 금 300
+        </button>
+      )}
     </div>
   );
 }

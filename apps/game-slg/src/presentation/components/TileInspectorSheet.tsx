@@ -41,6 +41,8 @@ interface TileInspectorSheetProps {
   readonly isPending: boolean;
   readonly onDispatchMarch: (squadId: string, q: number, r: number, autoReturn?: boolean) => void;
   readonly onRecallSquad?: (squadId: string) => void;
+  readonly onFieldSupply?: (squadId: string) => void;
+  readonly onRelocateCapital?: (q: number, r: number) => void;
   readonly onScoutTile?: (q: number, r: number) => void;
   readonly onToggleBookmark?: (
     current: ReadonlyArray<MapBookmark>,
@@ -81,7 +83,7 @@ export function TileInspectorSheet({
   myGenerals,
   season,
   isPending,
-  onDispatchMarch, onRecallSquad, onScoutTile, onToggleBookmark, onAttackBoss, onCreateRally, onTileAction, onAbandonTile, onClose,
+  onDispatchMarch, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onCreateRally, onTileAction, onAbandonTile, onClose,
 }: TileInspectorSheetProps) {
   const dispatchableSquads = mySquads.filter(
     (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
@@ -211,18 +213,27 @@ export function TileInspectorSheet({
               <span className="font-bold text-emerald-200">
                 [현지 주둔] {sq.name} · {sq.troopsCount.toLocaleString()}명
               </span>
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={() => {
-                  soundEngine.playClick();
-                  onRecallSquad(sq.id);
-                }}
-                className="tactics-btn-gold flex items-center gap-1 rounded-[2px] px-2.5 py-1 text-[11px] font-bold disabled:opacity-45"
-              >
-                <RotateCcw className="h-3 w-3" />
-                주둔 부대 본성으로 2x 고속 귀환
-              </button>
+              <div className="flex items-center gap-1.5">
+                {onFieldSupply && sq.troopsCount < sq.maxTroops && (
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => onFieldSupply(sq.id)}
+                    className="rounded-[2px] border border-emerald-400/60 bg-emerald-950/70 px-2 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-900/70 disabled:opacity-45"
+                  >
+                    현지 보급 (식400)
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => { soundEngine.playClick(); onRecallSquad(sq.id); }}
+                  className="tactics-btn-gold flex items-center gap-1 rounded-[2px] px-2.5 py-1 text-[11px] font-bold disabled:opacity-45"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  2x 귀환
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -468,7 +479,7 @@ export function TileInspectorSheet({
               <span className="text-[9px] font-normal text-sky-300/80">출진 1.65배</span>
             </button>
           </div>
-          <FieldStructuresBar tile={tile} isPending={isPending} onBuildStructure={(action) => onTileAction({ q: tile.q, r: tile.r, action })} />
+          <FieldStructuresBar tile={tile} isPending={isPending} onBuildStructure={(action) => onTileAction({ q: tile.q, r: tile.r, action })} onRelocateCapital={onRelocateCapital} />
 
           <button
             type="button"

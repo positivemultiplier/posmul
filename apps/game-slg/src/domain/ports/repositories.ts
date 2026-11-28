@@ -1,10 +1,13 @@
 import type {
+  AcademyTechKey,
   AllianceEntity,
   AllianceRallyEntity,
   AllianceTechKey,
   BattleReportEntity,
   ChatMessageEntity,
   CityEntity,
+  DiplomacyStance,
+  EquipmentSlot,
   GeneralEntity,
   HexTileEntity,
   MapBookmark,
@@ -271,4 +274,53 @@ export interface ISocialAndBossRepository {
     readonly squadId: string;
   }): Promise<void>;
   resolveDueRallies(seasonId: string): Promise<{ readonly resolvedCount: number }>;
+}
+
+/** Sprint 6 10대 정통 SLG 심화 시스템 전용 리포지토리 포트 */
+export interface ISprint6MegaRepository {
+  relocateCapitalAtomic(params: { readonly playerId: string; readonly targetQ: number; readonly targetR: number }): Promise<{ readonly summary: string }>;
+  activatePeaceShieldAtomic(params: { readonly playerId: string; readonly hours: number; readonly goldCost: number }): Promise<{ readonly summary: string }>;
+  claimMailAtomic(params: { readonly playerId: string; readonly mailId: string }): Promise<{ readonly summary: string }>;
+  dailyCheckinAtomic(params: {
+    readonly playerId: string;
+    readonly todayStr: string;
+    readonly gold: number;
+    readonly food: number;
+    readonly wood: number;
+    readonly iron: number;
+    readonly stone: number;
+    readonly tp: number;
+    readonly troops: number;
+    readonly rewardItemCode?: string | null;
+    readonly rewardItemSlot?: EquipmentSlot | null;
+    readonly rewardItemRarity?: number;
+  }): Promise<{ readonly summary: string }>;
+  forgeOrEnhanceEquipmentAtomic(params: {
+    readonly playerId: string;
+    readonly mode: "FORGE" | "ENHANCE" | "DISMANTLE";
+    readonly equipmentId?: string | null;
+    readonly itemCode?: string | null;
+    readonly slot?: EquipmentSlot | null;
+    readonly rarity?: number;
+  }): Promise<{ readonly summary: string }>;
+  setAllianceDiplomacyAtomic(params: {
+    readonly playerId: string;
+    readonly targetAllianceId: string;
+    readonly stance: DiplomacyStance;
+  }): Promise<{ readonly summary: string }>;
+  trainGeneralExpAtomic(params: { readonly playerId: string; readonly pgId: string }): Promise<{ readonly summary: string }>;
+  researchAcademyTechAtomic(params: { readonly playerId: string; readonly techKey: AcademyTechKey }): Promise<{ readonly summary: string }>;
+  emergencyDraftOrFieldSupplyAtomic(params: {
+    readonly playerId: string;
+    readonly mode: "EMERGENCY_DRAFT" | "FIELD_SUPPLY";
+    readonly todayStr: string;
+    readonly squadId?: string | null;
+  }): Promise<{ readonly summary: string }>;
+  buyMeritShopAtomic(params: {
+    readonly playerId: string;
+    readonly itemId: string;
+    readonly meritCost: number;
+    readonly rewardItemCode?: string | null;
+    readonly rewardItemSlot?: EquipmentSlot | null;
+  }): Promise<{ readonly summary: string }>;
 }

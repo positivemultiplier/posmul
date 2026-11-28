@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Flag, LogOut, PlusCircle, Shield, Trophy, Users, X } from "lucide-react";
-import type { AllianceEntity, AllianceTechKey, PlayerEntity } from "@/domain/entities/game-models";
+import type { AllianceEntity, AllianceTechKey, DiplomacyStance, PlayerEntity } from "@/domain/entities/game-models";
+import { AllianceDiplomacyPanel } from "./AllianceDiplomacyPanel";
 import { AllianceTechPanel } from "./AllianceTechPanel";
 
 interface AllianceModalProps {
@@ -18,6 +19,7 @@ interface AllianceModalProps {
     amount: number;
   }) => void;
   readonly onUpdateNotice?: (notice: string) => void;
+  readonly onSetDiplomacy?: (targetAllianceId: string, stance: DiplomacyStance) => void;
   readonly onClose: () => void;
 }
 
@@ -32,6 +34,7 @@ export function AllianceModal({
   onLeave,
   onDonateTech,
   onUpdateNotice,
+  onSetDiplomacy,
   onClose,
 }: AllianceModalProps) {
   const [name, setName] = useState("");
@@ -104,6 +107,15 @@ export function AllianceModal({
                 isPending={isPending}
                 onDonateTech={onDonateTech}
                 onUpdateNotice={onUpdateNotice}
+              />
+            )}
+            {onSetDiplomacy && (
+              <AllianceDiplomacyPanel
+                myAlliance={myAlliance}
+                otherAlliances={alliances.filter((a) => a.id !== myAlliance.id)}
+                isLeader={myAlliance.leaderPlayerId === player.id}
+                isPending={isPending}
+                onSetDiplomacy={onSetDiplomacy}
               />
             )}
             </>

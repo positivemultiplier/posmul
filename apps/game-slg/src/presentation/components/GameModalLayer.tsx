@@ -17,9 +17,11 @@ import {
   type CreateRallyInput,
 } from "./ChronicleAndBossModal";
 import { DonationSiegeModal } from "./DonationSiegeModal";
+import { MailCheckinMeritModal } from "./MailCheckinMeritModal";
 import { RecruitTavernModal } from "./RecruitTavernModal";
 import { SeasonRankingModal } from "./SeasonRankingModal";
 import { SquadBarracksModal } from "./SquadBarracksModal";
+import type { Sprint6ActionHandlers } from "../hooks/useSprint6Actions";
 
 export type ActiveModal =
   | "NONE"
@@ -31,6 +33,7 @@ export type ActiveModal =
   | "CHRONICLE"
   | "RANKING"
   | "REPORTS"
+  | "WELFARE"
   | "AUTH";
 
 interface GameModalLayerProps {
@@ -40,7 +43,8 @@ interface GameModalLayerProps {
   readonly isAuth: boolean;
   readonly actorEmail: string | null;
   readonly isPending: boolean;
-  readonly castleDefaultTab: "CASTLE" | "OFFICERS" | "MARKET" | "POLICY";
+  readonly castleDefaultTab: "CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY";
+  readonly sprint6: Sprint6ActionHandlers;
   readonly chronicleDefaultTab: ChronicleModalTab;
   readonly lastExpedition: { readonly title: string; readonly description: string } | null;
   readonly lastPull: GachaPullResponseDto | null;
@@ -107,6 +111,7 @@ export function GameModalLayer({
   actorEmail,
   isPending,
   castleDefaultTab,
+  sprint6,
   chronicleDefaultTab,
   lastExpedition,
   lastPull,
@@ -146,17 +151,21 @@ export function GameModalLayer({
           season={snapshot.season}
           player={snapshot.myPlayer}
           generals={snapshot.myGenerals}
+          equipments={snapshot.myEquipments}
           isPending={isPending}
           defaultTab={castleDefaultTab}
           lastExpedition={lastExpedition}
           onUpgradeBuilding={onUpgradeBuilding}
           onRecruitTroops={onRecruitTroops}
+          onEmergencyDraft={sprint6.handleEmergencyDraft}
           onHealWounded={onHealWounded}
           onMarketTrade={onMarketTrade}
           onRunExpedition={onRunExpedition}
           onSetPolicy={onSetPolicy}
           onCollectTax={onCollectTax}
           onAssignOfficer={onAssignOfficer}
+          onResearchAcademy={sprint6.handleResearchAcademy}
+          onForgeOrEnhance={sprint6.handleForgeOrEnhance}
           onClose={onCloseCastle}
         />
       )}
@@ -173,6 +182,7 @@ export function GameModalLayer({
           onUpgradeGeneral={onUpgradeGeneral}
           onEquipItem={onEquipItem}
           onAwakenOrUpgradeTactic={onAwakenOrUpgradeTactic}
+          onTrainGeneralExp={sprint6.handleTrainGeneralExp}
           onClose={onCloseModal}
         />
       )}
@@ -201,6 +211,19 @@ export function GameModalLayer({
           onLeave={onLeaveAlliance}
           onDonateTech={onDonateAllianceTech}
           onUpdateNotice={onUpdateAllianceNotice}
+          onSetDiplomacy={sprint6.handleSetDiplomacy}
+          onClose={onCloseModal}
+        />
+      )}
+
+      {modal === "WELFARE" && snapshot.myPlayer && (
+        <MailCheckinMeritModal
+          player={snapshot.myPlayer}
+          isPending={isPending}
+          onClaimMail={sprint6.handleClaimMail}
+          onDailyCheckin={sprint6.handleDailyCheckin}
+          onBuyMeritShop={sprint6.handleBuyMeritShop}
+          onActivatePeaceShield={sprint6.handleActivatePeaceShield}
           onClose={onCloseModal}
         />
       )}

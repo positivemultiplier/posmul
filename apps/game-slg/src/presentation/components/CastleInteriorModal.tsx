@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ArrowRightLeft, Building2, Compass, Crown, HeartPulse, Users, X } from "lucide-react";
-import type { OfficerRole, PlayerEntity, PlayerGeneralEntity, PolicyCode, SeasonConfig } from "@/domain/entities/game-models";
+import type { AcademyTechKey, EquipmentSlot, OfficerRole, PlayerEntity, PlayerEquipmentEntity, PlayerGeneralEntity, PolicyCode, SeasonConfig } from "@/domain/entities/game-models";
 import { getHealWoundedFoodCost } from "@/domain/services/morale-and-wounded";
 import { getExpeditionCooldownSeconds, POLICY_SPECS } from "@/domain/services/policy-and-tactics";
 import {
@@ -12,27 +12,28 @@ import {
   type BuildingKey,
 } from "@/domain/value-objects/resource-bundle";
 import { soundEngine } from "../assets/sound-engine";
+import { AcademyTechPanel, BlacksmithForgePanel } from "./AcademyAndForgePanel";
 import { OfficersAndTaxPanel } from "./OfficersAndTaxPanel";
 
 interface CastleInteriorModalProps {
   readonly season: SeasonConfig;
   readonly player: PlayerEntity;
   readonly generals?: ReadonlyArray<PlayerGeneralEntity>;
+  readonly equipments?: ReadonlyArray<PlayerEquipmentEntity>;
   readonly isPending: boolean;
-  readonly defaultTab?: "CASTLE" | "OFFICERS" | "MARKET" | "POLICY";
+  readonly defaultTab?: "CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY";
   readonly lastExpedition?: { readonly title: string; readonly description: string } | null;
   readonly onUpgradeBuilding: (key: BuildingKey) => void;
   readonly onRecruitTroops: (amount: number) => void;
+  readonly onEmergencyDraft?: () => void;
   readonly onHealWounded: (amount: number) => void;
-  readonly onMarketTrade: (params: {
-    sellType: "FOOD" | "WOOD" | "IRON" | "STONE";
-    buyType: "FOOD" | "WOOD" | "IRON" | "STONE";
-    sellAmount: number;
-  }) => void;
+  readonly onMarketTrade: (params: { sellType: "FOOD" | "WOOD" | "IRON" | "STONE"; buyType: "FOOD" | "WOOD" | "IRON" | "STONE"; sellAmount: number }) => void;
   readonly onRunExpedition: () => void;
   readonly onSetPolicy: (policyCode: PolicyCode) => void;
   readonly onCollectTax?: () => void;
   readonly onAssignOfficer?: (role: OfficerRole, pgId: string | null) => void;
+  readonly onResearchAcademy?: (techKey: AcademyTechKey) => void;
+  readonly onForgeOrEnhance?: (params: { mode: "FORGE" | "ENHANCE" | "DISMANTLE"; equipmentId?: string | null; slot?: EquipmentSlot | null }) => void;
   readonly onClose: () => void;
 }
 
@@ -63,23 +64,11 @@ const TRADE_RESOURCES: ReadonlyArray<{
 ];
 
 export function CastleInteriorModal({
-  season,
-  player,
-  generals = [],
-  isPending,
-  defaultTab = "CASTLE",
-  lastExpedition,
-  onUpgradeBuilding,
-  onRecruitTroops,
-  onHealWounded,
-  onMarketTrade,
-  onRunExpedition,
-  onSetPolicy,
-  onCollectTax,
-  onAssignOfficer,
-  onClose,
+  season, player, generals = [], equipments = [], isPending, defaultTab = "CASTLE", lastExpedition,
+  onUpgradeBuilding, onRecruitTroops, onEmergencyDraft, onHealWounded, onMarketTrade, onRunExpedition,
+  onSetPolicy, onCollectTax, onAssignOfficer, onResearchAcademy, onForgeOrEnhance, onClose,
 }: CastleInteriorModalProps) {
-  const [tab, setTab] = useState<"CASTLE" | "OFFICERS" | "MARKET" | "POLICY">(defaultTab);
+  const [tab, setTab] = useState<"CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">(defaultTab);
   const [selectedKey, setSelectedKey] = useState<BuildingKey>("hall");
   const [sellType, setSellType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("WOOD");
   const [buyType, setBuyType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("IRON");
@@ -105,8 +94,10 @@ export function CastleInteriorModal({
                 [
                   { id: "CASTLE", label: "증축·징병" },
                   { id: "OFFICERS", label: "관직·징세" },
-                  { id: "MARKET", label: "시장 교역" },
-                  { id: "POLICY", label: "탐방·치세정책" },
+                  { id: "ACADEMY", label: "태학연구" },
+                  { id: "FORGE", label: "대장간" },
+                  { id: "MARKET", label: "시장" },
+                  { id: "POLICY", label: "탐방·정책" },
                 ] as const
               ).map((t) => (
                 <button
@@ -220,6 +211,17 @@ export function CastleInteriorModal({
                         </button>
                       );
                     })}
+                    {onEmergencyDraft && (
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={onEmergencyDraft}
+                        title="하루 3회 · 금화 150으로 예비병 +600 즉시 소집"
+                        className="tactics-btn-gold rounded-[2px] px-3 py-1.5 text-xs font-bold disabled:opacity-45"
+                      >
+                        긴급동원 +600
+                      </button>
+                    )}
                   </div>
                 </div>
               </section>
@@ -305,6 +307,12 @@ export function CastleInteriorModal({
               onCollectTax={onCollectTax}
               onAssignOfficer={onAssignOfficer}
             />
+          )}
+          {tab === "ACADEMY" && onResearchAcademy && (
+            <AcademyTechPanel player={player} isPending={isPending} onResearchAcademy={onResearchAcademy} />
+          )}
+          {tab === "FORGE" && onForgeOrEnhance && (
+            <BlacksmithForgePanel equipments={equipments} isPending={isPending} onForgeOrEnhance={onForgeOrEnhance} />
           )}
 
           {tab === "MARKET" && (

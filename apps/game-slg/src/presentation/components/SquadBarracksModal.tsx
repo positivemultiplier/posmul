@@ -49,6 +49,7 @@ interface SquadBarracksModalProps {
   }) => void;
   readonly onEquipItem?: (equipmentId: string, pgId: string | null) => void;
   readonly onAwakenOrUpgradeTactic?: (pgId: string, mode: "AWAKEN" | "UPGRADE_TACTIC") => void;
+  readonly onTrainGeneralExp?: (pgId: string) => void;
   readonly onClose: () => void;
 }
 
@@ -68,7 +69,7 @@ export function SquadBarracksModal({
   allGenerals,
   equipments = [],
   isPending,
-  onSaveSquad, onUpgradeGeneral, onEquipItem, onAwakenOrUpgradeTactic, onClose,
+  onSaveSquad, onUpgradeGeneral, onEquipItem, onAwakenOrUpgradeTactic, onTrainGeneralExp, onClose,
 }: SquadBarracksModalProps) {
   const [viewMode, setViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING">("SQUAD");
   const [selectedId, setSelectedId] = useState<string>(squads[0]?.id ?? "");
@@ -185,6 +186,7 @@ export function SquadBarracksModal({
               onUpgradeGeneral={onUpgradeGeneral}
               onEquipItem={onEquipItem}
               onAwakenOrUpgradeTactic={onAwakenOrUpgradeTactic}
+              onTrainGeneralExp={onTrainGeneralExp}
               onBack={() => setViewMode("SQUAD")}
             />
           ) : (

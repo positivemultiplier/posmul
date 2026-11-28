@@ -68,13 +68,20 @@ export function validateMarchTarget(params: {
     };
   }
 
-  // 타 유저 초보자 48시간 보호막 체크
+  // 타 유저 초보자 48시간 보호막 / 면전패(휴전 보호막) 체크
   if (
     defenderPlayer &&
     defenderPlayer.factionType === "USER" &&
     new Date(defenderPlayer.newbieShieldUntil).getTime() > now.getTime()
   ) {
     return { ok: false, reason: "상대 군주가 초보자 보호막(48시간) 상태입니다." };
+  }
+  if (
+    defenderPlayer &&
+    defenderPlayer.peaceShieldUntil &&
+    new Date(defenderPlayer.peaceShieldUntil).getTime() > now.getTime()
+  ) {
+    return { ok: false, reason: "상대 군주가 면전패(휴전 보호막) 상태라 침공할 수 없습니다." };
   }
 
   // 야간 보호(00:00~08:00 KST): 테스트 배속(10x) 시즌은 체력 2배 경고만, 정식(1x) 시즌은 성채 공성 제한

@@ -36,6 +36,7 @@ interface GeneralTrainingPanelProps {
   }) => void;
   readonly onEquipItem?: (equipmentId: string, pgId: string | null) => void;
   readonly onAwakenOrUpgradeTactic?: (pgId: string, mode: "AWAKEN" | "UPGRADE_TACTIC") => void;
+  readonly onTrainGeneralExp?: (pgId: string) => void;
   readonly onBack: () => void;
 }
 
@@ -53,6 +54,7 @@ export function GeneralTrainingPanel({
   onUpgradeGeneral,
   onEquipItem,
   onAwakenOrUpgradeTactic,
+  onTrainGeneralExp,
   onBack,
 }: GeneralTrainingPanelProps) {
   const [selectedPgId, setSelectedPgId] = useState<string>(generals[0]?.id ?? "");
@@ -192,6 +194,16 @@ export function GeneralTrainingPanel({
                   ? "전법 연성 MAX 달성"
                   : `전법 Lv.${(current.tacticLevel ?? 1) + 1} 연성 (전법점 ${getTacticUpgradeCost(current.tacticLevel ?? 1)})`}
               </button>
+              {onTrainGeneralExp && (
+                <button
+                  type="button"
+                  disabled={isPending || current.level >= 50}
+                  onClick={() => onTrainGeneralExp(current.id)}
+                  className="w-full rounded-[2px] border border-sky-400/55 bg-sky-950/60 py-1.5 text-[11px] font-bold text-sky-200 hover:bg-sky-900/65 disabled:opacity-40"
+                >
+                  병서 훈련소 (EXP +550 · 식600·금120)
+                </button>
+              )}
             </div>
           )}
         </div>

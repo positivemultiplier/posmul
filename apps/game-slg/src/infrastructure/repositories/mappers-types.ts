@@ -1,9 +1,12 @@
 import type {
+  AcademyTechKey,
   AllianceTechKey,
   BattleOutcome,
   BattleRoundLog,
   CityStatus,
+  DiplomacyStance,
   EquipmentSlot,
+  MailItemEntity,
   MapBookmark,
   MarchActionType,
   OfficerRole,
@@ -69,6 +72,14 @@ export interface DbPlayerRow {
   last_tax_date?: string | null;
   scouted_tiles?: Record<string, ScoutReportEntry> | null;
   bookmarks?: MapBookmark[] | null;
+  peace_shield_until?: string | null;
+  checkin_streak?: number | null;
+  last_checkin_date?: string | null;
+  academy_tech?: Partial<Record<AcademyTechKey, number>> | null;
+  merit_points?: number | null;
+  emergency_draft_count?: number | null;
+  last_draft_date?: string | null;
+  mailbox?: MailItemEntity[] | null;
   last_synced_at: string;
   newbie_shield_until: string;
 }
@@ -84,6 +95,7 @@ export interface DbAllianceRow {
   notice?: string | null;
   tech_levels?: Partial<Record<AllianceTechKey, number>> | null;
   tech_exp?: Partial<Record<AllianceTechKey, number>> | null;
+  diplomacy?: Record<string, Exclude<DiplomacyStance, "NEUTRAL">> | null;
 }
 
 export interface DbHexTileRow {
@@ -185,6 +197,7 @@ export interface DbPlayerEquipmentRow {
   item_code: string;
   slot: EquipmentSlot;
   rarity: number;
+  enhance_level?: number | null;
   equipped_pg_id: string | null;
   obtained_from: string;
 }

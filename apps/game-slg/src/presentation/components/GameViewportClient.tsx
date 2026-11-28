@@ -32,6 +32,7 @@ import {
 import { useCoreGameActions } from "../hooks/useCoreGameActions";
 import { useSocialActions } from "../hooks/useSocialActions";
 import { useSprint5Actions } from "../hooks/useSprint5Actions";
+import { useSprint6Actions } from "../hooks/useSprint6Actions";
 import { useWorldRealtime } from "../hooks/useWorldRealtime";
 import { ActiveMarchesHud } from "./ActiveMarchesHud";
 import { BottomCommandDock } from "./BottomCommandDock";
@@ -70,7 +71,7 @@ export function GameViewportClient({
   const [modal, setModal] = useState<ActiveModal>(
     initialAuth && !initialSnapshot.myPlayer ? "AUTH" : "NONE"
   );
-  const [castleDefaultTab, setCastleDefaultTab] = useState<"CASTLE" | "OFFICERS" | "MARKET" | "POLICY">("CASTLE");
+  const [castleDefaultTab, setCastleDefaultTab] = useState<"CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">("CASTLE");
   const [chronicleDefaultTab, setChronicleDefaultTab] = useState<ChronicleModalTab>("CHRONICLE");
   const [lastExpedition, setLastExpedition] = useState<{ readonly title: string; readonly description: string } | null>(null);
   const [lastPull, setLastPull] = useState<GachaPullResponseDto | null>(null);
@@ -134,6 +135,7 @@ export function GameViewportClient({
   const { handleSendChat, handleAttackBoss, handleClaimChronicle, handleCreateRally, handleJoinRally, handleRecallSquad, handleUpdateQol } =
     useSocialActions({ startTransition, setSnapshot, showToast });
   const s5 = useSprint5Actions({ startTransition, setSnapshot, showToast });
+  const s6 = useSprint6Actions({ startTransition, setSnapshot, showToast });
 
   const playersById = useMemo(() => new Map(snapshot.players.map((p) => [p.id, p])), [snapshot.players]);
   const citiesById = useMemo(() => new Map(snapshot.cities.map((c) => [c.id, c])), [snapshot.cities]);
@@ -239,6 +241,7 @@ export function GameViewportClient({
           onUpdateQol={handleUpdateQol}
           onJumpToCoord={focusMap}
           onSaveBookmarks={s5.handleSaveBookmarks}
+          onOpenWelfare={() => setModal("WELFARE")}
           onOpenAuth={() => setModal("AUTH")}
           onOpenRanking={() => setModal("RANKING")}
         />
@@ -385,6 +388,8 @@ export function GameViewportClient({
               )
             }
             onRecallSquad={handleRecallSquad}
+            onFieldSupply={s6.handleFieldSupply}
+            onRelocateCapital={(q, r) => { s6.handleRelocateCapital(q, r); setSelectedCoord(null); }}
             onScoutTile={s5.handleScoutTile}
             onToggleBookmark={s5.handleToggleBookmark}
             onAttackBoss={(bossId, squadId) => { handleAttackBoss(bossId, squadId); setSelectedCoord(null); }}
@@ -422,6 +427,7 @@ export function GameViewportClient({
         actorEmail={initialActorEmail}
         isPending={isPending}
         castleDefaultTab={castleDefaultTab}
+        sprint6={s6}
         chronicleDefaultTab={chronicleDefaultTab}
         lastExpedition={lastExpedition}
         lastPull={lastPull}

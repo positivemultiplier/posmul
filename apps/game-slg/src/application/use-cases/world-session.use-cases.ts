@@ -33,6 +33,10 @@ import {
   getAllianceTechBonuses,
   getScoutAdvantageMultiplier,
 } from "@/domain/services/slg-depth-systems";
+import {
+  getAcademyCombatBonuses,
+  getDiplomacyAttackMultiplier,
+} from "@/domain/services/slg-mega-systems";
 
 export interface WorldSnapshotDto {
   readonly season: SeasonConfig;
@@ -137,11 +141,18 @@ export class ResolvePendingEventsUseCase {
         attackerAllianceId: atkPlayer?.allianceId ?? null,
       });
       let allianceSiegeMult = 1.0;
-      if (atkPlayer?.allianceId && tile.cityId) {
+      let diplomacyAtkMult = 1.0;
+      if (atkPlayer?.allianceId) {
         const allAlliances = await this.worldRepo.getAlliancesBySeason(seasonId);
         const atkAlliance = allAlliances.find((a) => a.id === atkPlayer.allianceId);
-        allianceSiegeMult = getAllianceTechBonuses(atkAlliance?.techLevels).siegeDamageMultiplier;
+        if (tile.cityId) {
+          allianceSiegeMult = getAllianceTechBonuses(atkAlliance?.techLevels).siegeDamageMultiplier;
+        }
+        if (tile.ownerAllianceId && atkAlliance?.diplomacy) {
+          diplomacyAtkMult = getDiplomacyAttackMultiplier(atkAlliance.diplomacy[tile.ownerAllianceId]);
+        }
       }
+      const academyBonus = getAcademyCombatBonuses(atkPlayer?.academyTech);
 
       const seed = Array.from(march.id).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 17);
       const battle = simulateBattle({
@@ -152,7 +163,8 @@ export class ResolvePendingEventsUseCase {
           formation: squad.formation,
           policyCode: atkPlayer?.policyCode ?? "FARM_ARMY",
           morale,
-          externalOffenseMult: scoutMult * structMods.attackerWatchtowerMult,
+          externalOffenseMult: scoutMult * structMods.attackerWatchtowerMult * academyBonus.offenseMult * diplomacyAtkMult,
+          externalDefenseMult: academyBonus.defenseMult,
           externalSiegeMult: allianceSiegeMult,
           troops: Math.max(100, squad.troopsCount),
           generals: squadGenerals,

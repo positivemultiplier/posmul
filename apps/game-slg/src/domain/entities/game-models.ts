@@ -25,6 +25,23 @@ export type ChatChannel = "WORLD" | "ALLIANCE" | "SYSTEM";
 export type OfficerRole = "FOOD" | "WOOD" | "IRON" | "STONE" | "RECRUIT" | "TAX";
 export type AllianceTechKey = "production" | "march_speed" | "siege" | "territory";
 export type BookmarkKind = "ALLY" | "ENEMY" | "RESOURCE" | "RALLY";
+export type AcademyTechKey = "farming" | "warehouse" | "command" | "offense" | "defense" | "medicine";
+export type DiplomacyStance = "ALLY" | "NAP" | "WAR" | "NEUTRAL";
+
+export interface MailItemEntity {
+  readonly id: string;
+  readonly title: string;
+  readonly body: string;
+  readonly gold?: number;
+  readonly food?: number;
+  readonly wood?: number;
+  readonly iron?: number;
+  readonly stone?: number;
+  readonly tacticPoints?: number;
+  readonly troops?: number;
+  readonly claimed: boolean;
+  readonly createdAt: string;
+}
 
 export interface ScoutReportEntry {
   readonly troopType: TroopType;
@@ -49,6 +66,7 @@ export interface PlayerEquipmentEntity {
   readonly itemCode: string;
   readonly slot: EquipmentSlot;
   readonly rarity: number;
+  readonly enhanceLevel?: number;
   readonly equippedPgId: string | null;
   readonly obtainedFrom: string;
 }
@@ -98,6 +116,14 @@ export interface PlayerEntity {
   readonly lastTaxDate?: string | null;
   readonly scoutedTiles?: Record<string, ScoutReportEntry>;
   readonly bookmarks?: ReadonlyArray<MapBookmark>;
+  readonly peaceShieldUntil?: string | null;
+  readonly checkinStreak?: number;
+  readonly lastCheckinDate?: string | null;
+  readonly academyTech?: Record<AcademyTechKey, number>;
+  readonly meritPoints?: number;
+  readonly emergencyDraftCount?: number;
+  readonly lastDraftDate?: string | null;
+  readonly mailbox?: ReadonlyArray<MailItemEntity>;
   readonly lastSyncedAt: string;
   readonly newbieShieldUntil: string;
 }
@@ -114,6 +140,7 @@ export interface AllianceEntity {
   readonly notice?: string;
   readonly techLevels?: Record<AllianceTechKey, number>;
   readonly techExp?: Record<AllianceTechKey, number>;
+  readonly diplomacy?: Record<string, Exclude<DiplomacyStance, "NEUTRAL">>;
 }
 
 export interface HexTileEntity {

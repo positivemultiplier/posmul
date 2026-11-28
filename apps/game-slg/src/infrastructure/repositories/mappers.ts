@@ -116,6 +116,21 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
     lastTaxDate: row.last_tax_date ?? null,
     scoutedTiles: row.scouted_tiles && typeof row.scouted_tiles === "object" ? row.scouted_tiles : {},
     bookmarks: Array.isArray(row.bookmarks) ? row.bookmarks : [],
+    peaceShieldUntil: row.peace_shield_until ?? null,
+    checkinStreak: Number(row.checkin_streak ?? 0),
+    lastCheckinDate: row.last_checkin_date ?? null,
+    academyTech: {
+      farming: Number(row.academy_tech?.farming ?? 0),
+      warehouse: Number(row.academy_tech?.warehouse ?? 0),
+      command: Number(row.academy_tech?.command ?? 0),
+      offense: Number(row.academy_tech?.offense ?? 0),
+      defense: Number(row.academy_tech?.defense ?? 0),
+      medicine: Number(row.academy_tech?.medicine ?? 0),
+    },
+    meritPoints: Number(row.merit_points ?? 0),
+    emergencyDraftCount: Number(row.emergency_draft_count ?? 0),
+    lastDraftDate: row.last_draft_date ?? null,
+    mailbox: Array.isArray(row.mailbox) ? row.mailbox : [],
     lastSyncedAt: row.last_synced_at,
     newbieShieldUntil: row.newbie_shield_until,
   };
@@ -149,6 +164,7 @@ export function mapAlliance(row: DbAllianceRow, memberCount: number): AllianceEn
     notice: row.notice ?? "",
     techLevels,
     techExp,
+    diplomacy: row.diplomacy && typeof row.diplomacy === "object" ? row.diplomacy : {},
   };
 }
 
@@ -269,6 +285,7 @@ export function mapPlayerEquipment(row: DbPlayerEquipmentRow): PlayerEquipmentEn
     itemCode: row.item_code,
     slot: row.slot,
     rarity: row.rarity,
+    enhanceLevel: Number(row.enhance_level ?? 0),
     equippedPgId: row.equipped_pg_id,
     obtainedFrom: row.obtained_from,
   };
