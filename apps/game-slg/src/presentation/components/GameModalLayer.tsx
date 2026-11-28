@@ -2,7 +2,7 @@
 
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
-import type { PlayerEntity, PolicyCode } from "@/domain/entities/game-models";
+import type { AllianceTechKey, OfficerRole, PlayerEntity, PolicyCode } from "@/domain/entities/game-models";
 import type { GachaBannerId } from "@/domain/services/gacha-policy";
 import type { FormationType } from "@/domain/services/synergy-and-formation";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
@@ -40,7 +40,7 @@ interface GameModalLayerProps {
   readonly isAuth: boolean;
   readonly actorEmail: string | null;
   readonly isPending: boolean;
-  readonly castleDefaultTab: "CASTLE" | "MARKET" | "POLICY";
+  readonly castleDefaultTab: "CASTLE" | "OFFICERS" | "MARKET" | "POLICY";
   readonly chronicleDefaultTab: ChronicleModalTab;
   readonly lastExpedition: { readonly title: string; readonly description: string } | null;
   readonly lastPull: GachaPullResponseDto | null;
@@ -54,6 +54,15 @@ interface GameModalLayerProps {
   }) => void;
   readonly onRunExpedition: () => void;
   readonly onSetPolicy: (policyCode: PolicyCode) => void;
+  readonly onCollectTax: () => void;
+  readonly onAssignOfficer: (role: OfficerRole, pgId: string | null) => void;
+  readonly onAwakenOrUpgradeTactic: (pgId: string, mode: "AWAKEN" | "UPGRADE_TACTIC") => void;
+  readonly onDonateAllianceTech: (params: {
+    techKey: AllianceTechKey;
+    resourceType: "FOOD" | "WOOD" | "IRON" | "STONE";
+    amount: number;
+  }) => void;
+  readonly onUpdateAllianceNotice: (notice: string) => void;
   readonly onSaveSquad: (params: {
     squadId: string;
     troopType: TroopType;
@@ -107,6 +116,11 @@ export function GameModalLayer({
   onMarketTrade,
   onRunExpedition,
   onSetPolicy,
+  onCollectTax,
+  onAssignOfficer,
+  onAwakenOrUpgradeTactic,
+  onDonateAllianceTech,
+  onUpdateAllianceNotice,
   onSaveSquad,
   onUpgradeGeneral,
   onEquipItem,
@@ -131,6 +145,7 @@ export function GameModalLayer({
         <CastleInteriorModal
           season={snapshot.season}
           player={snapshot.myPlayer}
+          generals={snapshot.myGenerals}
           isPending={isPending}
           defaultTab={castleDefaultTab}
           lastExpedition={lastExpedition}
@@ -140,6 +155,8 @@ export function GameModalLayer({
           onMarketTrade={onMarketTrade}
           onRunExpedition={onRunExpedition}
           onSetPolicy={onSetPolicy}
+          onCollectTax={onCollectTax}
+          onAssignOfficer={onAssignOfficer}
           onClose={onCloseCastle}
         />
       )}
@@ -155,6 +172,7 @@ export function GameModalLayer({
           onSaveSquad={onSaveSquad}
           onUpgradeGeneral={onUpgradeGeneral}
           onEquipItem={onEquipItem}
+          onAwakenOrUpgradeTactic={onAwakenOrUpgradeTactic}
           onClose={onCloseModal}
         />
       )}
@@ -181,6 +199,8 @@ export function GameModalLayer({
           onCreate={onCreateAlliance}
           onJoin={onJoinAlliance}
           onLeave={onLeaveAlliance}
+          onDonateTech={onDonateAllianceTech}
+          onUpdateNotice={onUpdateAllianceNotice}
           onClose={onCloseModal}
         />
       )}

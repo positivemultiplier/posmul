@@ -278,7 +278,7 @@ export async function leaveAllianceAction(): Promise<ActionResult<WorldSnapshotD
 export async function tileActionAction(input: {
   q: number;
   r: number;
-  action: "SWEEP" | "TUNTIAN" | "BUILD_FORT";
+  action: "SWEEP" | "TUNTIAN" | "BUILD_FORT" | "BUILD_WATCHTOWER" | "BUILD_BARRICADE";
   squadId?: string | null;
 }): Promise<ActionResult<{ readonly summary: string; readonly snapshot: WorldSnapshotDto }>> {
   try {
@@ -286,7 +286,7 @@ export async function tileActionAction(input: {
       .object({
         q: z.number().int().min(0).max(39),
         r: z.number().int().min(0).max(39),
-        action: z.enum(["SWEEP", "TUNTIAN", "BUILD_FORT"]),
+        action: z.enum(["SWEEP", "TUNTIAN", "BUILD_FORT", "BUILD_WATCHTOWER", "BUILD_BARRICADE"]),
         squadId: z.string().uuid().nullable().optional(),
       })
       .safeParse(input);

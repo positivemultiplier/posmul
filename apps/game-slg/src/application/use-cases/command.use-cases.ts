@@ -17,6 +17,11 @@ import type { FormationType } from "@/domain/services/synergy-and-formation";
 import { canAttackCity } from "@/domain/services/city-siege-policy";
 import { getSquadDispatchOrigin } from "@/domain/services/qol-and-rematch";
 import {
+  calculateOfficerBonusPct,
+  getAllianceTechBonuses,
+  getRecruitDiscountMultiplier,
+} from "@/domain/services/slg-depth-systems";
+import {
   calculateMarchDurationSeconds,
   validateMarchTarget,
 } from "@/domain/services/territory-policy";
@@ -65,7 +70,21 @@ export class RecruitTroopsUseCase {
     if (!player) throw new Error("먼저 시즌에 군주를 생성해 주세요.");
 
     const safeAmount = Math.max(100, Math.min(2000, Math.floor(params.amount)));
-    const cost = getRecruitTroopsCost(safeAmount);
+    const baseCost = getRecruitTroopsCost(safeAmount);
+    let discountMult = 1.0;
+    const recruitOfficerPgId = player.officers?.RECRUIT;
+    if (recruitOfficerPgId) {
+      const pGenerals = await this.playerRepo.getPlayerGenerals(player.id);
+      const pg = pGenerals.find((g) => g.id === recruitOfficerPgId);
+      discountMult = getRecruitDiscountMultiplier(calculateOfficerBonusPct(pg));
+    }
+    const cost = {
+      food: Math.round(baseCost.food * discountMult),
+      wood: Math.round(baseCost.wood * discountMult),
+      iron: Math.round(baseCost.iron * discountMult),
+      stone: Math.round(baseCost.stone * discountMult),
+      gold: Math.round(baseCost.gold * discountMult),
+    };
     await this.playerRepo.syncAndSpendResourcesAtomic({
       playerId: player.id,
       cost,
@@ -208,11 +227,17 @@ export class DispatchMarchUseCase {
     );
     const policySpeedMult = player.policyCode === "EXPEDITION" ? 1.2 : 1.0;
     const fortMult = hasNearbyFort ? 1.65 : 1.0;
+    let allianceSpeedMult = 1.0;
+    if (player.allianceId) {
+      const alliances = await this.worldRepo.getAlliancesBySeason(season.id);
+      const myAlliance = alliances.find((a) => a.id === player.allianceId);
+      allianceSpeedMult = getAllianceTechBonuses(myAlliance?.techLevels).marchSpeedMultiplier;
+    }
     const durationSec = calculateMarchDurationSeconds(
       origin,
       target,
       squad.troopType,
-      season.speedMultiplier * policySpeedMult * fortMult
+      season.speedMultiplier * policySpeedMult * fortMult * allianceSpeedMult
     );
     const arrivesAt = new Date(now.getTime() + durationSec * 1000).toISOString();
 

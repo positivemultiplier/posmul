@@ -10,6 +10,11 @@ import type {
 } from "@/domain/entities/game-models";
 import { getEquipmentByCode, sumEquipmentBonuses } from "@/domain/services/equipment-catalog";
 import { getGeneralStatPoints } from "@/domain/services/policy-and-tactics";
+import {
+  AWAKEN_MIN_LEVEL,
+  getTacticUpgradeCost,
+  MAX_TACTIC_LEVEL,
+} from "@/domain/services/slg-depth-systems";
 import { TACTICS_CATALOG } from "@/domain/services/tactics-catalog";
 import { soundEngine } from "../assets/sound-engine";
 import { EQUIPMENT_SLOT_META, formatEquipmentStats } from "./EquipmentSlotBadges";
@@ -30,6 +35,7 @@ interface GeneralTrainingPanelProps {
     addSpeed: number;
   }) => void;
   readonly onEquipItem?: (equipmentId: string, pgId: string | null) => void;
+  readonly onAwakenOrUpgradeTactic?: (pgId: string, mode: "AWAKEN" | "UPGRADE_TACTIC") => void;
   readonly onBack: () => void;
 }
 
@@ -46,6 +52,7 @@ export function GeneralTrainingPanel({
   isPending,
   onUpgradeGeneral,
   onEquipItem,
+  onAwakenOrUpgradeTactic,
   onBack,
 }: GeneralTrainingPanelProps) {
   const [selectedPgId, setSelectedPgId] = useState<string>(generals[0]?.id ?? "");
@@ -149,8 +156,44 @@ export function GeneralTrainingPanel({
 
       {/* 선택 장수 상세 육성 보드 */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-        <div className="mx-auto w-32 sm:col-span-4 sm:w-full">
+        <div className="mx-auto w-32 space-y-2 sm:col-span-4 sm:w-full">
           <TacticsHeroCard general={current.general} level={current.level} stars={current.stars} owned />
+
+          {/* 장수 각성 & 전법 연성 (Lv.1~10) */}
+          {onAwakenOrUpgradeTactic && (
+            <div className="space-y-1.5 rounded-[2px] border border-[#DFC186]/50 bg-[#171E28] p-2.5 text-[11px]">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#F0D395]">
+                  {current.isAwakened ? "황금 각성 완료 (+12%)" : "장수 각성"}
+                </span>
+                <span className="font-mono text-[10px] text-[#C4D0DC]">
+                  전법 Lv.{current.tacticLevel ?? 1}/{MAX_TACTIC_LEVEL}
+                </span>
+              </div>
+              {!current.isAwakened && (
+                <button
+                  type="button"
+                  disabled={isPending || current.level < AWAKEN_MIN_LEVEL}
+                  onClick={() => onAwakenOrUpgradeTactic(current.id, "AWAKEN")}
+                  className="tactics-btn-gold w-full rounded-[2px] py-1.5 text-[11px] font-bold disabled:opacity-40"
+                >
+                  {current.level < AWAKEN_MIN_LEVEL
+                    ? `Lv.${AWAKEN_MIN_LEVEL} 달성 시 각성 가능`
+                    : "각성 실행 (금 1000 · 전법 200)"}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={isPending || (current.tacticLevel ?? 1) >= MAX_TACTIC_LEVEL}
+                onClick={() => onAwakenOrUpgradeTactic(current.id, "UPGRADE_TACTIC")}
+                className="w-full rounded-[2px] border border-emerald-400/55 bg-emerald-950/60 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-900/65 disabled:opacity-40"
+              >
+                {(current.tacticLevel ?? 1) >= MAX_TACTIC_LEVEL
+                  ? "전법 연성 MAX 달성"
+                  : `전법 Lv.${(current.tacticLevel ?? 1) + 1} 연성 (전법점 ${getTacticUpgradeCost(current.tacticLevel ?? 1)})`}
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="space-y-3 sm:col-span-8">

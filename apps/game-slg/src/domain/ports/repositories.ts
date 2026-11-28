@@ -1,17 +1,21 @@
 import type {
   AllianceEntity,
   AllianceRallyEntity,
+  AllianceTechKey,
   BattleReportEntity,
   ChatMessageEntity,
   CityEntity,
   GeneralEntity,
   HexTileEntity,
+  MapBookmark,
   MarchActionType,
   MarchEntity,
+  OfficerRole,
   PlayerEntity,
   PlayerEquipmentEntity,
   PlayerGeneralEntity,
   PolicyCode,
+  ScoutReportEntry,
   SeasonConfig,
   SquadEntity,
   WorldBossEntity,
@@ -136,7 +140,7 @@ export interface IDeepGameplayRepository {
     readonly playerId: string;
     readonly q: number;
     readonly r: number;
-    readonly action: "SWEEP" | "TUNTIAN" | "BUILD_FORT";
+    readonly action: "SWEEP" | "TUNTIAN" | "BUILD_FORT" | "BUILD_WATCHTOWER" | "BUILD_BARRICADE";
     readonly squadId?: string | null;
   }): Promise<{ readonly summary: string }>;
   upgradeGeneralAtomic(params: {
@@ -184,6 +188,41 @@ export interface IDeepGameplayRepository {
     readonly squadId?: string | null;
     readonly autoReturn?: boolean;
     readonly autoRefill?: boolean;
+  }): Promise<void>;
+  scoutTileAtomic(params: {
+    readonly playerId: string;
+    readonly q: number;
+    readonly r: number;
+    readonly scoutEntry: ScoutReportEntry;
+  }): Promise<void>;
+  collectTaxAtomic(params: {
+    readonly playerId: string;
+    readonly goldReward: number;
+    readonly todayStr: string;
+  }): Promise<{ readonly goldGained: number; readonly dailyTaxCount: number }>;
+  assignOfficerAtomic(params: {
+    readonly playerId: string;
+    readonly role: OfficerRole;
+    readonly pgId: string | null;
+  }): Promise<void>;
+  awakenOrUpgradeTacticAtomic(params: {
+    readonly playerId: string;
+    readonly pgId: string;
+    readonly mode: "AWAKEN" | "UPGRADE_TACTIC";
+  }): Promise<{ readonly summary: string }>;
+  donateAllianceTechAtomic(params: {
+    readonly playerId: string;
+    readonly techKey: AllianceTechKey;
+    readonly resourceType: "FOOD" | "WOOD" | "IRON" | "STONE";
+    readonly amount: number;
+  }): Promise<{ readonly summary: string; readonly leveledUp: boolean }>;
+  updateAllianceNoticeAtomic(params: {
+    readonly playerId: string;
+    readonly notice: string;
+  }): Promise<void>;
+  saveBookmarksAtomic(params: {
+    readonly playerId: string;
+    readonly bookmarks: ReadonlyArray<MapBookmark>;
   }): Promise<void>;
 }
 

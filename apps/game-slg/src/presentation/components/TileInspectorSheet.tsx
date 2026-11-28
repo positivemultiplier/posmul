@@ -3,8 +3,10 @@
 import { useMemo, useState } from "react";
 import { Castle, Compass, Flag, Gift, RotateCcw, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
 import type {
+  BookmarkKind,
   CityEntity,
   HexTileEntity,
+  MapBookmark,
   PlayerEntity,
   PlayerGeneralEntity,
   SeasonConfig,
@@ -24,6 +26,7 @@ import { estimateBattleOdds, FORMATION_SPECS } from "@/domain/services/synergy-a
 import { soundEngine } from "../assets/sound-engine";
 import type { CreateRallyInput } from "./ChronicleAndBossModal";
 import { TileBossCard } from "./TileBossCard";
+import { FieldStructuresBar, TileBookmarkButton, TileScoutCard } from "./TileScoutAndBookmarkBar";
 
 interface TileInspectorSheetProps {
   readonly tile: HexTileEntity;
@@ -38,12 +41,17 @@ interface TileInspectorSheetProps {
   readonly isPending: boolean;
   readonly onDispatchMarch: (squadId: string, q: number, r: number, autoReturn?: boolean) => void;
   readonly onRecallSquad?: (squadId: string) => void;
+  readonly onScoutTile?: (q: number, r: number) => void;
+  readonly onToggleBookmark?: (
+    current: ReadonlyArray<MapBookmark>,
+    target: { q: number; r: number; label: string; kind: BookmarkKind }
+  ) => void;
   readonly onAttackBoss?: (bossId: string, squadId: string) => void;
   readonly onCreateRally?: (input: CreateRallyInput) => void;
   readonly onTileAction: (params: {
     q: number;
     r: number;
-    action: "SWEEP" | "TUNTIAN" | "BUILD_FORT";
+    action: "SWEEP" | "TUNTIAN" | "BUILD_FORT" | "BUILD_WATCHTOWER" | "BUILD_BARRICADE";
     squadId?: string | null;
   }) => void;
   readonly onAbandonTile: (q: number, r: number) => void;
@@ -73,13 +81,7 @@ export function TileInspectorSheet({
   myGenerals,
   season,
   isPending,
-  onDispatchMarch,
-  onRecallSquad,
-  onAttackBoss,
-  onCreateRally,
-  onTileAction,
-  onAbandonTile,
-  onClose,
+  onDispatchMarch, onRecallSquad, onScoutTile, onToggleBookmark, onAttackBoss, onCreateRally, onTileAction, onAbandonTile, onClose,
 }: TileInspectorSheetProps) {
   const dispatchableSquads = mySquads.filter(
     (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
@@ -171,34 +173,35 @@ export function TileInspectorSheet({
             <span className="rounded-[2px] bg-[#222B36] px-1.5 py-0.5 font-mono text-[10px] text-[#C4D0DC]">
               ({tile.q}, {tile.r})
             </span>
-            {tile.buildingType === "FORT" && (
-              <span className="rounded-[2px] border border-amber-400/50 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
-                전진 요새
-              </span>
-            )}
-            {tile.buildingType === "TUNTIAN" && (
-              <span className="rounded-[2px] border border-emerald-400/50 bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
-                둔전 활성
-              </span>
-            )}
+            {tile.buildingType === "FORT" && <span className="rounded-[2px] border border-amber-400/50 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">전진 막사</span>}
+            {tile.buildingType === "WATCHTOWER" && <span className="rounded-[2px] border border-amber-400/50 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">화살탑</span>}
+            {tile.buildingType === "BARRICADE" && <span className="rounded-[2px] border border-indigo-400/50 bg-indigo-950/60 px-1.5 py-0.5 text-[10px] font-bold text-indigo-200">거마책</span>}
+            {tile.buildingType === "TUNTIAN" && <span className="rounded-[2px] border border-emerald-400/50 bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">둔전 활성</span>}
           </div>
           <p className="mt-0.5 text-xs text-[#AEB9C6]">
             소유: {owner ? owner.nickname : "무주지 (중립)"} · 수비 전투력 {tile.garrisonPower.toLocaleString()}
-            {!isMyTile && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && (
-              <span className="ml-1.5 text-[#DFC186]">
-                · 추천 상성: {tile.cityId ? "기병/공성" : "궁병"}
-              </span>
-            )}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-0.5">
+          {myPlayer && onToggleBookmark && (
+            <TileBookmarkButton
+              q={tile.q}
+              r={tile.r}
+              defaultLabel={city ? city.name : `${TERRAIN_KR[tile.terrain] ?? tile.terrain} Lv.${tile.resourceLevel}`}
+              defaultKind={city ? "RALLY" : isMyTile ? "ALLY" : owner ? "ENEMY" : "RESOURCE"}
+              bookmarks={myPlayer.bookmarks ?? []}
+              isPending={isPending}
+              onToggleBookmark={onToggleBookmark}
+            />
+          )}
+          <button type="button" onClick={onClose} className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
+      {myPlayer && !isMyTile && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && onScoutTile && (
+        <TileScoutCard tile={tile} scoutEntry={myPlayer.scoutedTiles?.[`${tile.q},${tile.r}`]} isPending={isPending} onScoutTile={onScoutTile} />
+      )}
 
       {/* 현재 타일 현지 주둔 부대 고속 귀환 배너 */}
       {garrisonedHere.length > 0 && onRecallSquad && (
@@ -461,10 +464,11 @@ export function TileInspectorSheet({
               className="flex flex-col items-center gap-1 rounded-[2px] border border-sky-400/50 bg-sky-950/50 px-2 py-2 text-[11px] font-bold text-sky-200 hover:bg-sky-900/50 disabled:opacity-40"
             >
               <Castle className="h-4 w-4" />
-              <span>{tile.buildingType === "FORT" ? "요새 완공" : "전진 요새"}</span>
+              <span>{tile.buildingType === "FORT" ? "막사 완공" : "전진 막사"}</span>
               <span className="text-[9px] font-normal text-sky-300/80">출진 1.65배</span>
             </button>
           </div>
+          <FieldStructuresBar tile={tile} isPending={isPending} onBuildStructure={(action) => onTileAction({ q: tile.q, r: tile.r, action })} />
 
           <button
             type="button"

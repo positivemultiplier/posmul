@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Flag, LogOut, PlusCircle, Shield, Trophy, Users, X } from "lucide-react";
-import type { AllianceEntity, PlayerEntity } from "@/domain/entities/game-models";
+import type { AllianceEntity, AllianceTechKey, PlayerEntity } from "@/domain/entities/game-models";
+import { AllianceTechPanel } from "./AllianceTechPanel";
 
 interface AllianceModalProps {
   readonly player: PlayerEntity;
@@ -11,6 +12,12 @@ interface AllianceModalProps {
   readonly onCreate: (params: { name: string; tag: string; bannerColor: string }) => void;
   readonly onJoin: (allianceId: string) => void;
   readonly onLeave: () => void;
+  readonly onDonateTech?: (params: {
+    techKey: AllianceTechKey;
+    resourceType: "FOOD" | "WOOD" | "IRON" | "STONE";
+    amount: number;
+  }) => void;
+  readonly onUpdateNotice?: (notice: string) => void;
   readonly onClose: () => void;
 }
 
@@ -23,6 +30,8 @@ export function AllianceModal({
   onCreate,
   onJoin,
   onLeave,
+  onDonateTech,
+  onUpdateNotice,
   onClose,
 }: AllianceModalProps) {
   const [name, setName] = useState("");
@@ -57,6 +66,7 @@ export function AllianceModal({
 
         <div className="space-y-4 overflow-y-auto p-4">
           {myAlliance ? (
+            <>
             <div className="rounded-xl border border-imperial-gold/45 bg-imperial-gold/10 p-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
@@ -87,6 +97,16 @@ export function AllianceModal({
                 </button>
               </div>
             </div>
+            {onDonateTech && onUpdateNotice && (
+              <AllianceTechPanel
+                alliance={myAlliance}
+                isLeader={myAlliance.leaderPlayerId === player.id}
+                isPending={isPending}
+                onDonateTech={onDonateTech}
+                onUpdateNotice={onUpdateNotice}
+              />
+            )}
+            </>
           ) : (
             <form
               onSubmit={(e) => {

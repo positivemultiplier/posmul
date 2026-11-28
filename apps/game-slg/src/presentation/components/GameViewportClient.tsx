@@ -31,6 +31,7 @@ import {
 } from "../canvas/HexMapCanvas";
 import { useCoreGameActions } from "../hooks/useCoreGameActions";
 import { useSocialActions } from "../hooks/useSocialActions";
+import { useSprint5Actions } from "../hooks/useSprint5Actions";
 import { useWorldRealtime } from "../hooks/useWorldRealtime";
 import { ActiveMarchesHud } from "./ActiveMarchesHud";
 import { BottomCommandDock } from "./BottomCommandDock";
@@ -69,7 +70,7 @@ export function GameViewportClient({
   const [modal, setModal] = useState<ActiveModal>(
     initialAuth && !initialSnapshot.myPlayer ? "AUTH" : "NONE"
   );
-  const [castleDefaultTab, setCastleDefaultTab] = useState<"CASTLE" | "MARKET" | "POLICY">("CASTLE");
+  const [castleDefaultTab, setCastleDefaultTab] = useState<"CASTLE" | "OFFICERS" | "MARKET" | "POLICY">("CASTLE");
   const [chronicleDefaultTab, setChronicleDefaultTab] = useState<ChronicleModalTab>("CHRONICLE");
   const [lastExpedition, setLastExpedition] = useState<{ readonly title: string; readonly description: string } | null>(null);
   const [lastPull, setLastPull] = useState<GachaPullResponseDto | null>(null);
@@ -132,6 +133,7 @@ export function GameViewportClient({
 
   const { handleSendChat, handleAttackBoss, handleClaimChronicle, handleCreateRally, handleJoinRally, handleRecallSquad, handleUpdateQol } =
     useSocialActions({ startTransition, setSnapshot, showToast });
+  const s5 = useSprint5Actions({ startTransition, setSnapshot, showToast });
 
   const playersById = useMemo(() => new Map(snapshot.players.map((p) => [p.id, p])), [snapshot.players]);
   const citiesById = useMemo(() => new Map(snapshot.cities.map((c) => [c.id, c])), [snapshot.cities]);
@@ -235,6 +237,8 @@ export function GameViewportClient({
           onToggleTileLevels={() => setShowTileLevels((v) => !v)}
           onToggleSupplyRange={() => setShowSupplyRange((v) => !v)}
           onUpdateQol={handleUpdateQol}
+          onJumpToCoord={focusMap}
+          onSaveBookmarks={s5.handleSaveBookmarks}
           onOpenAuth={() => setModal("AUTH")}
           onOpenRanking={() => setModal("RANKING")}
         />
@@ -381,22 +385,12 @@ export function GameViewportClient({
               )
             }
             onRecallSquad={handleRecallSquad}
-            onAttackBoss={(bossId, squadId) => {
-              handleAttackBoss(bossId, squadId);
-              setSelectedCoord(null);
-            }}
-            onCreateRally={(input) => {
-              handleCreateRally(input);
-              setSelectedCoord(null);
-            }}
+            onScoutTile={s5.handleScoutTile}
+            onToggleBookmark={s5.handleToggleBookmark}
+            onAttackBoss={(bossId, squadId) => { handleAttackBoss(bossId, squadId); setSelectedCoord(null); }}
+            onCreateRally={(input) => { handleCreateRally(input); setSelectedCoord(null); }}
             onTileAction={handleTileAction}
-            onAbandonTile={(q, r) =>
-              runAction(
-                () => abandonTileAction({ q, r }),
-                `(${q}, ${r}) 영토를 포기했습니다.`,
-                () => setSelectedCoord(null)
-              )
-            }
+            onAbandonTile={(q, r) => runAction(() => abandonTileAction({ q, r }), `(${q}, ${r}) 영토를 포기했습니다.`, () => setSelectedCoord(null))}
             onClose={() => setSelectedCoord(null)}
           />
         </div>
@@ -440,22 +434,15 @@ export function GameViewportClient({
         onHealWounded={handleHealWounded}
         onMarketTrade={handleMarketTrade}
         onRunExpedition={handleRunExpedition}
-        onSetPolicy={(policyCode: PolicyCode) =>
-          runAction(() => setPolicyAction({ policyCode }), "군주 치세 정책이 변경되었습니다.")
-        }
-        onSaveSquad={(params) =>
-          runAction(() => configureSquadAction(params), "부대 편성 및 전술 진형이 저장되었습니다.")
-        }
-        onUpgradeGeneral={(params) =>
-          runAction(() => upgradeGeneralAction(params), "장수 전법 장착 및 능력치 배분이 적용되었습니다.")
-        }
-        onEquipItem={(equipmentId, pgId) =>
-          runAction(
-            () => equipItemAction({ equipmentId, pgId }),
-            pgId ? "장수 보물을 장착했습니다." : "장수 보물을 해제했습니다.",
-            () => soundEngine.playFanfare(false)
-          )
-        }
+        onSetPolicy={(policyCode: PolicyCode) => runAction(() => setPolicyAction({ policyCode }), "군주 치세 정책이 변경되었습니다.")}
+        onCollectTax={s5.handleCollectTax}
+        onAssignOfficer={s5.handleAssignOfficer}
+        onAwakenOrUpgradeTactic={s5.handleAwakenOrUpgradeTactic}
+        onDonateAllianceTech={s5.handleDonateAllianceTech}
+        onUpdateAllianceNotice={s5.handleUpdateAllianceNotice}
+        onSaveSquad={(params) => runAction(() => configureSquadAction(params), "부대 편성 및 전술 진형이 저장되었습니다.")}
+        onUpgradeGeneral={(params) => runAction(() => upgradeGeneralAction(params), "장수 전법 장착 및 능력치 배분이 적용되었습니다.")}
+        onEquipItem={(equipmentId, pgId) => runAction(() => equipItemAction({ equipmentId, pgId }), pgId ? "장수 보물을 장착했습니다." : "장수 보물을 해제했습니다.", () => soundEngine.playFanfare(false))}
         onGachaPull={handleGachaPull}
         onFreeGachaPull={handleFreeGachaPull}
         onCreateAlliance={(p) =>

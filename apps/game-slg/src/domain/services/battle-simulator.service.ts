@@ -17,6 +17,7 @@ import {
   getMoraleCombatMultiplier,
 } from "./morale-and-wounded";
 import { evaluateEquippedTacticEffect, POLICY_SPECS } from "./policy-and-tactics";
+import { getGeneralAwakenAndTacticBonus } from "./slg-depth-systems";
 import {
   evaluateSquadSynergies,
   FORMATION_SPECS,
@@ -29,6 +30,9 @@ export interface BattleUnitInput {
   readonly formation?: FormationType;
   readonly policyCode?: PolicyCode;
   readonly morale?: number;
+  readonly externalOffenseMult?: number;
+  readonly externalDefenseMult?: number;
+  readonly externalSiegeMult?: number;
   readonly troops: number;
   readonly generals: ReadonlyArray<{
     readonly level: number;
@@ -36,6 +40,8 @@ export interface BattleUnitInput {
     readonly bonusIntellect?: number;
     readonly bonusLeadership?: number;
     readonly bonusSpeed?: number;
+    readonly isAwakened?: boolean;
+    readonly tacticLevel?: number;
     readonly equippedTactics?: ReadonlyArray<string>;
     readonly equipmentCodes?: ReadonlyArray<string>;
     readonly general: GeneralEntity;
@@ -182,11 +188,11 @@ function computeUnitPower(unit: BattleUnitInput): ComputedPower {
 
   if (unit.generals.length === 0) {
     return {
-      offense: 55 * form.offenseMult * moraleMult,
-      defense: 50 * form.defenseMult * moraleMult,
+      offense: 55 * form.offenseMult * moraleMult * (unit.externalOffenseMult ?? 1),
+      defense: 50 * form.defenseMult * moraleMult * (unit.externalDefenseMult ?? 1),
       speed: 60,
       skillRateBonus: 0,
-      siegeBonus: form.siegeMult,
+      siegeBonus: form.siegeMult * (unit.externalSiegeMult ?? 1),
       morale,
       synergyNames: [],
       equippedTactics: [],
@@ -211,16 +217,18 @@ function computeUnitPower(unit: BattleUnitInput): ComputedPower {
   for (const member of unit.generals) {
     const g = member.general;
     const eqBonus = sumEquipmentBonuses(member.equipmentCodes ?? []);
+    const awBonus = getGeneralAwakenAndTacticBonus({ isAwakened: member.isAwakened, tacticLevel: member.tacticLevel });
     const effMight = g.might + (member.bonusMight ?? 0) + eqBonus.mightBonus;
     const effInt = g.intellect + (member.bonusIntellect ?? 0) + eqBonus.intellectBonus;
     const effLead = g.leadership + (member.bonusLeadership ?? 0) + eqBonus.leadershipBonus;
     const effSpd = g.speed + (member.bonusSpeed ?? 0) + eqBonus.speedBonus;
-    const lvBonus = 1 + (member.level - 1) * 0.035;
+    const lvBonus = (1 + (member.level - 1) * 0.035) * awBonus.statMultiplier;
     const apt = getAptitudeMultiplier(g.aptitudes[unit.troopType] ?? "B");
 
-    offenseSum += (Math.max(effMight, effInt) * 0.75 + effLead * 0.25) * apt * lvBonus;
+    offenseSum += (Math.max(effMight, effInt) * 0.75 + effLead * 0.25) * apt * lvBonus * awBonus.tacticPowerMultiplier;
     defenseSum += (effLead * 0.7 + effInt * 0.3) * apt * lvBonus;
     speedSum += effSpd * lvBonus;
+    tacticSkillBonus += awBonus.tacticRateBonus;
 
     for (const tac of member.equippedTactics ?? []) {
       equippedTactics.push(tac);
@@ -242,17 +250,19 @@ function computeUnitPower(unit: BattleUnitInput): ComputedPower {
       synOff *
       (1 + tacticOffBonus) *
       policy.offenseMult *
-      moraleMult,
+      moraleMult *
+      (unit.externalOffenseMult ?? 1),
     defense:
       (defenseSum / count) *
       form.defenseMult *
       synDef *
       (1 + tacticDefBonus) *
       policyDef *
-      moraleMult,
+      moraleMult *
+      (unit.externalDefenseMult ?? 1),
     speed: speedSum / count,
     skillRateBonus: synSkill + tacticSkillBonus,
-    siegeBonus: form.siegeMult * synSiege,
+    siegeBonus: form.siegeMult * synSiege * (unit.externalSiegeMult ?? 1),
     morale,
     synergyNames: synergies.map((s) => s.title),
     equippedTactics,

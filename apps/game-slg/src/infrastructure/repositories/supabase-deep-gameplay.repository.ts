@@ -1,15 +1,22 @@
-import type { PlayerEquipmentEntity, PolicyCode } from "@/domain/entities/game-models";
+import type {
+  AllianceTechKey,
+  MapBookmark,
+  OfficerRole,
+  PlayerEquipmentEntity,
+  PolicyCode,
+  ScoutReportEntry,
+} from "@/domain/entities/game-models";
 import type { IDeepGameplayRepository } from "@/domain/ports/repositories";
 import { getGameAdminClient } from "../supabase/admin";
 import { mapPlayerEquipment, type DbPlayerEquipmentRow } from "./mappers";
 
-/** 소탕 · 둔전 · 전진 요새 · 장수 전법/스탯 · 시장 교역 · 탐방 · 치세 정책 인프라 어댑터 */
+/** 소탕 · 둔전 · 야전 축성 · 장수 육성 · 시장 교역 · 탐방 · 치세 · Sprint 5 심화 인프라 어댑터 */
 export class SupabaseDeepGameplayRepository implements IDeepGameplayRepository {
   async runTileActionAtomic(params: {
     readonly playerId: string;
     readonly q: number;
     readonly r: number;
-    readonly action: "SWEEP" | "TUNTIAN" | "BUILD_FORT";
+    readonly action: "SWEEP" | "TUNTIAN" | "BUILD_FORT" | "BUILD_WATCHTOWER" | "BUILD_BARRICADE";
     readonly squadId?: string | null;
   }): Promise<{ readonly summary: string }> {
     const db = getGameAdminClient();
@@ -184,6 +191,116 @@ export class SupabaseDeepGameplayRepository implements IDeepGameplayRepository {
       p_squad_id: params.squadId ?? null,
       p_auto_return: params.autoReturn ?? null,
       p_auto_refill: params.autoRefill ?? null,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async scoutTileAtomic(params: {
+    readonly playerId: string;
+    readonly q: number;
+    readonly r: number;
+    readonly scoutEntry: ScoutReportEntry;
+  }): Promise<void> {
+    const db = getGameAdminClient();
+    const { error } = await db.schema("vertical_game").rpc("rpc_scout_tile_atomic", {
+      p_player_id: params.playerId,
+      p_q: params.q,
+      p_r: params.r,
+      p_scout_json: params.scoutEntry,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async collectTaxAtomic(params: {
+    readonly playerId: string;
+    readonly goldReward: number;
+    readonly todayStr: string;
+  }): Promise<{ readonly goldGained: number; readonly dailyTaxCount: number }> {
+    const db = getGameAdminClient();
+    const { data, error } = await db.schema("vertical_game").rpc("rpc_collect_tax_atomic", {
+      p_player_id: params.playerId,
+      p_gold_reward: params.goldReward,
+      p_today_str: params.todayStr,
+    });
+    if (error) throw new Error(error.message);
+    const payload = (data ?? {}) as { gold_gained?: number; daily_tax_count?: number };
+    return {
+      goldGained: Number(payload.gold_gained ?? params.goldReward),
+      dailyTaxCount: Number(payload.daily_tax_count ?? 1),
+    };
+  }
+
+  async assignOfficerAtomic(params: {
+    readonly playerId: string;
+    readonly role: OfficerRole;
+    readonly pgId: string | null;
+  }): Promise<void> {
+    const db = getGameAdminClient();
+    const { error } = await db.schema("vertical_game").rpc("rpc_assign_officer_atomic", {
+      p_player_id: params.playerId,
+      p_role: params.role,
+      p_pg_id: params.pgId,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async awakenOrUpgradeTacticAtomic(params: {
+    readonly playerId: string;
+    readonly pgId: string;
+    readonly mode: "AWAKEN" | "UPGRADE_TACTIC";
+  }): Promise<{ readonly summary: string }> {
+    const db = getGameAdminClient();
+    const { data, error } = await db.schema("vertical_game").rpc("rpc_awaken_or_upgrade_tactic_atomic", {
+      p_player_id: params.playerId,
+      p_pg_id: params.pgId,
+      p_mode: params.mode,
+    });
+    if (error) throw new Error(error.message);
+    const payload = (data ?? {}) as { summary?: string };
+    return { summary: payload.summary ?? "강화가 완료되었습니다." };
+  }
+
+  async donateAllianceTechAtomic(params: {
+    readonly playerId: string;
+    readonly techKey: AllianceTechKey;
+    readonly resourceType: "FOOD" | "WOOD" | "IRON" | "STONE";
+    readonly amount: number;
+  }): Promise<{ readonly summary: string; readonly leveledUp: boolean }> {
+    const db = getGameAdminClient();
+    const { data, error } = await db.schema("vertical_game").rpc("rpc_donate_alliance_tech_atomic", {
+      p_player_id: params.playerId,
+      p_tech_key: params.techKey,
+      p_resource_type: params.resourceType,
+      p_amount: params.amount,
+    });
+    if (error) throw new Error(error.message);
+    const payload = (data ?? {}) as { summary?: string; leveled_up?: boolean };
+    return {
+      summary: payload.summary ?? "연맹 기술 기부가 완료되었습니다.",
+      leveledUp: Boolean(payload.leveled_up ?? false),
+    };
+  }
+
+  async updateAllianceNoticeAtomic(params: {
+    readonly playerId: string;
+    readonly notice: string;
+  }): Promise<void> {
+    const db = getGameAdminClient();
+    const { error } = await db.schema("vertical_game").rpc("rpc_update_alliance_notice_atomic", {
+      p_player_id: params.playerId,
+      p_notice: params.notice,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async saveBookmarksAtomic(params: {
+    readonly playerId: string;
+    readonly bookmarks: ReadonlyArray<MapBookmark>;
+  }): Promise<void> {
+    const db = getGameAdminClient();
+    const { error } = await db.schema("vertical_game").rpc("rpc_save_bookmarks_atomic", {
+      p_player_id: params.playerId,
+      p_bookmarks_json: params.bookmarks,
     });
     if (error) throw new Error(error.message);
   }

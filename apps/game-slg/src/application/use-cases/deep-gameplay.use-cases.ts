@@ -28,7 +28,7 @@ export class TileActionUseCase {
     readonly userId: string;
     readonly q: number;
     readonly r: number;
-    readonly action: "SWEEP" | "TUNTIAN" | "BUILD_FORT";
+    readonly action: "SWEEP" | "TUNTIAN" | "BUILD_FORT" | "BUILD_WATCHTOWER" | "BUILD_BARRICADE";
     readonly squadId?: string | null;
   }): Promise<{ readonly summary: string }> {
     const playerId = await resolveMyPlayerId(this.worldRepo, this.playerRepo, params.userId);

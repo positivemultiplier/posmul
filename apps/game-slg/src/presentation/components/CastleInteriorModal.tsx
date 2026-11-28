@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ArrowRightLeft, Building2, Compass, Crown, HeartPulse, Users, X } from "lucide-react";
-import type { PlayerEntity, PolicyCode, SeasonConfig } from "@/domain/entities/game-models";
+import type { OfficerRole, PlayerEntity, PlayerGeneralEntity, PolicyCode, SeasonConfig } from "@/domain/entities/game-models";
 import { getHealWoundedFoodCost } from "@/domain/services/morale-and-wounded";
 import { getExpeditionCooldownSeconds, POLICY_SPECS } from "@/domain/services/policy-and-tactics";
 import {
@@ -12,12 +12,14 @@ import {
   type BuildingKey,
 } from "@/domain/value-objects/resource-bundle";
 import { soundEngine } from "../assets/sound-engine";
+import { OfficersAndTaxPanel } from "./OfficersAndTaxPanel";
 
 interface CastleInteriorModalProps {
   readonly season: SeasonConfig;
   readonly player: PlayerEntity;
+  readonly generals?: ReadonlyArray<PlayerGeneralEntity>;
   readonly isPending: boolean;
-  readonly defaultTab?: "CASTLE" | "MARKET" | "POLICY";
+  readonly defaultTab?: "CASTLE" | "OFFICERS" | "MARKET" | "POLICY";
   readonly lastExpedition?: { readonly title: string; readonly description: string } | null;
   readonly onUpgradeBuilding: (key: BuildingKey) => void;
   readonly onRecruitTroops: (amount: number) => void;
@@ -29,6 +31,8 @@ interface CastleInteriorModalProps {
   }) => void;
   readonly onRunExpedition: () => void;
   readonly onSetPolicy: (policyCode: PolicyCode) => void;
+  readonly onCollectTax?: () => void;
+  readonly onAssignOfficer?: (role: OfficerRole, pgId: string | null) => void;
   readonly onClose: () => void;
 }
 
@@ -61,6 +65,7 @@ const TRADE_RESOURCES: ReadonlyArray<{
 export function CastleInteriorModal({
   season,
   player,
+  generals = [],
   isPending,
   defaultTab = "CASTLE",
   lastExpedition,
@@ -70,9 +75,11 @@ export function CastleInteriorModal({
   onMarketTrade,
   onRunExpedition,
   onSetPolicy,
+  onCollectTax,
+  onAssignOfficer,
   onClose,
 }: CastleInteriorModalProps) {
-  const [tab, setTab] = useState<"CASTLE" | "MARKET" | "POLICY">(defaultTab);
+  const [tab, setTab] = useState<"CASTLE" | "OFFICERS" | "MARKET" | "POLICY">(defaultTab);
   const [selectedKey, setSelectedKey] = useState<BuildingKey>("hall");
   const [sellType, setSellType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("WOOD");
   const [buyType, setBuyType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("IRON");
@@ -97,6 +104,7 @@ export function CastleInteriorModal({
               {(
                 [
                   { id: "CASTLE", label: "증축·징병" },
+                  { id: "OFFICERS", label: "관직·징세" },
                   { id: "MARKET", label: "시장 교역" },
                   { id: "POLICY", label: "탐방·치세정책" },
                 ] as const
@@ -287,6 +295,16 @@ export function CastleInteriorModal({
                 );
               })()}
             </>
+          )}
+
+          {tab === "OFFICERS" && onCollectTax && onAssignOfficer && (
+            <OfficersAndTaxPanel
+              player={player}
+              generals={generals}
+              isPending={isPending}
+              onCollectTax={onCollectTax}
+              onAssignOfficer={onAssignOfficer}
+            />
           )}
 
           {tab === "MARKET" && (

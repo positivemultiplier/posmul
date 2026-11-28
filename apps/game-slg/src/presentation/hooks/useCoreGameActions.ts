@@ -102,7 +102,7 @@ export function useCoreGameActions({
   const handleTileAction = (params: {
     q: number;
     r: number;
-    action: "SWEEP" | "TUNTIAN" | "BUILD_FORT";
+    action: "SWEEP" | "TUNTIAN" | "BUILD_FORT" | "BUILD_WATCHTOWER" | "BUILD_BARRICADE";
     squadId?: string | null;
   }) => {
     startTransition(async () => {

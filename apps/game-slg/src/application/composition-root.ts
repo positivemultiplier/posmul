@@ -41,6 +41,15 @@ import {
   PostChatMessageUseCase,
 } from "./use-cases/social-boss.use-cases";
 import {
+  AssignOfficerUseCase,
+  AwakenOrUpgradeTacticUseCase,
+  CollectTaxUseCase,
+  DonateAllianceTechUseCase,
+  SaveBookmarksUseCase,
+  ScoutTileUseCase,
+  UpdateAllianceNoticeUseCase,
+} from "./use-cases/sprint5-depth.use-cases";
+import {
   GetWorldSnapshotUseCase,
   JoinSeasonUseCase,
   ResolvePendingEventsUseCase,
@@ -106,6 +115,13 @@ export function createGameContainer() {
     claimChronicle: new ClaimChronicleUseCase(worldRepo, playerRepo, socialBossRepo),
     createRally: new CreateRallyUseCase(worldRepo, playerRepo, socialBossRepo),
     joinRally: new JoinRallyUseCase(worldRepo, playerRepo, socialBossRepo),
+    scoutTile: new ScoutTileUseCase(worldRepo, playerRepo, deepRepo),
+    collectTax: new CollectTaxUseCase(worldRepo, playerRepo, deepRepo),
+    assignOfficer: new AssignOfficerUseCase(worldRepo, playerRepo, deepRepo),
+    awakenOrUpgradeTactic: new AwakenOrUpgradeTacticUseCase(worldRepo, playerRepo, deepRepo),
+    donateAllianceTech: new DonateAllianceTechUseCase(worldRepo, playerRepo, deepRepo),
+    updateAllianceNotice: new UpdateAllianceNoticeUseCase(worldRepo, playerRepo, deepRepo),
+    saveBookmarks: new SaveBookmarksUseCase(worldRepo, playerRepo, deepRepo),
     resolvePendingEvents,
   };
 }

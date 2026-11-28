@@ -27,6 +27,12 @@ import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { simulateBattle } from "@/domain/services/battle-simulator.service";
 import { isCityHoldReadyToConfirm } from "@/domain/services/city-siege-policy";
 import { calculateMarchMorale } from "@/domain/services/morale-and-wounded";
+import {
+  evaluateFieldStructureCombatModifiers,
+  generateDeterministicGarrisonInfo,
+  getAllianceTechBonuses,
+  getScoutAdvantageMultiplier,
+} from "@/domain/services/slg-depth-systems";
 
 export interface WorldSnapshotDto {
   readonly season: SeasonConfig;
@@ -110,10 +116,32 @@ export class ResolvePendingEventsUseCase {
           bonusIntellect: pg.bonusIntellect ?? 0,
           bonusLeadership: pg.bonusLeadership ?? 0,
           bonusSpeed: pg.bonusSpeed ?? 0,
+          isAwakened: pg.isAwakened ?? false,
+          tacticLevel: pg.tacticLevel ?? 1,
           equippedTactics: [pg.equippedTactic1, pg.equippedTactic2].filter((t): t is string => Boolean(t)),
           equipmentCodes: [pg.weaponCode, pg.mountCode, pg.bookCode].filter((c): c is string => Boolean(c)),
           general: pg.general,
         }));
+
+      const garrisonInfo = generateDeterministicGarrisonInfo({ seasonId, tile });
+      const scoutEntry = atkPlayer?.scoutedTiles?.[`${tile.q},${tile.r}`] ?? null;
+      const scoutMult = getScoutAdvantageMultiplier({
+        scoutEntry,
+        attackerTroop: squad.troopType,
+        nowMs: now.getTime(),
+      });
+      const structMods = evaluateFieldStructureCombatModifiers({
+        allTiles: cachedTiles,
+        targetTile: tile,
+        attackerPlayerId: march.playerId,
+        attackerAllianceId: atkPlayer?.allianceId ?? null,
+      });
+      let allianceSiegeMult = 1.0;
+      if (atkPlayer?.allianceId && tile.cityId) {
+        const allAlliances = await this.worldRepo.getAlliancesBySeason(seasonId);
+        const atkAlliance = allAlliances.find((a) => a.id === atkPlayer.allianceId);
+        allianceSiegeMult = getAllianceTechBonuses(atkAlliance?.techLevels).siegeDamageMultiplier;
+      }
 
       const seed = Array.from(march.id).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 17);
       const battle = simulateBattle({
@@ -124,12 +152,15 @@ export class ResolvePendingEventsUseCase {
           formation: squad.formation,
           policyCode: atkPlayer?.policyCode ?? "FARM_ARMY",
           morale,
+          externalOffenseMult: scoutMult * structMods.attackerWatchtowerMult,
+          externalSiegeMult: allianceSiegeMult,
           troops: Math.max(100, squad.troopsCount),
           generals: squadGenerals,
         },
         defender: {
-          name: tile.cityId ? "성채 수비군" : `Lv.${tile.resourceLevel} 자원지 수비대`,
-          troopType: tile.cityId ? "SHIELD" : "SPEAR",
+          name: garrisonInfo.defenderName,
+          troopType: garrisonInfo.troopType,
+          externalDefenseMult: structMods.defenderBarricadeMult,
           troops: Math.max(80, tile.garrisonPower),
           generals: [],
         },

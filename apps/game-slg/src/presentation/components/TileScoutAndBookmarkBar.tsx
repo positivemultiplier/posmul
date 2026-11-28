@@ -1,0 +1,147 @@
+"use client";
+
+import { Bookmark, Eye, Shield, Target } from "lucide-react";
+import type {
+  BookmarkKind,
+  HexTileEntity,
+  MapBookmark,
+  ScoutReportEntry,
+} from "@/domain/entities/game-models";
+import { isScoutReportValid } from "@/domain/services/slg-depth-systems";
+import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
+import { soundEngine } from "../assets/sound-engine";
+
+interface TileScoutCardProps {
+  readonly tile: HexTileEntity;
+  readonly scoutEntry: ScoutReportEntry | null | undefined;
+  readonly isPending: boolean;
+  readonly onScoutTile: (q: number, r: number) => void;
+}
+
+/** 적/중립 타일 정찰 파견 및 수비군 병종·추천 카운터 보고 카드 */
+export function TileScoutCard({ tile, scoutEntry, isPending, onScoutTile }: TileScoutCardProps) {
+  const valid = isScoutReportValid(scoutEntry);
+
+  return (
+    <div className="mt-2 rounded-[2px] border border-sky-400/40 bg-[#131C26]/95 p-2.5 text-xs">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 font-bold text-sky-200">
+          <Eye className="h-3.5 w-3.5 text-sky-300" />
+          {valid ? "첩보 정찰 보고 (24시간 유효)" : "미정찰 지역 (적 병종 미확인)"}
+        </span>
+        <button
+          type="button"
+          disabled={isPending}
+          onClick={() => {
+            soundEngine.playClick();
+            onScoutTile(tile.q, tile.r);
+          }}
+          className="rounded-[2px] border border-sky-400/60 bg-sky-950/70 px-2.5 py-0.5 text-[10px] font-bold text-sky-200 hover:bg-sky-900/70 disabled:opacity-45"
+        >
+          {valid ? "재정찰 (식량 50)" : "정찰 파견 (식량 50)"}
+        </button>
+      </div>
+
+      {valid && scoutEntry ? (
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+          <span className="text-[#DCE6F0]">
+            수비군: <strong className="text-white">{scoutEntry.defenderName}</strong> ·{" "}
+            <span className="font-bold text-amber-300">{TROOP_LABELS[scoutEntry.troopType]}</span>
+          </span>
+          <span className="rounded-[2px] border border-emerald-400/55 bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+            추천 카운터: {TROOP_LABELS[scoutEntry.counterTroop]} (+8% 기습)
+          </span>
+        </div>
+      ) : (
+        <p className="mt-1 text-[10px] text-[#9EB0C4]">
+          정찰을 보내 수비 병종을 파악하고 추천 상성 부대로 출진하면 전투 시 기습 보너스(+8%)를 받습니다.
+        </p>
+      )}
+    </div>
+  );
+}
+
+interface TileBookmarkButtonProps {
+  readonly q: number;
+  readonly r: number;
+  readonly defaultLabel: string;
+  readonly defaultKind: BookmarkKind;
+  readonly bookmarks: ReadonlyArray<MapBookmark>;
+  readonly isPending: boolean;
+  readonly onToggleBookmark: (
+    current: ReadonlyArray<MapBookmark>,
+    target: { q: number; r: number; label: string; kind: BookmarkKind }
+  ) => void;
+}
+
+/** 타일 헤더 원클릭 전략 좌표 북마크 토글 버튼 */
+export function TileBookmarkButton({
+  q,
+  r,
+  defaultLabel,
+  defaultKind,
+  bookmarks,
+  isPending,
+  onToggleBookmark,
+}: TileBookmarkButtonProps) {
+  const isSaved = bookmarks.some((b) => b.q === q && b.r === r);
+  return (
+    <button
+      type="button"
+      disabled={isPending}
+      onClick={() => {
+        soundEngine.playClick();
+        onToggleBookmark(bookmarks, { q, r, label: defaultLabel, kind: defaultKind });
+      }}
+      title={isSaved ? "좌표 북마크 해제" : "전략 좌표 북마크 저장"}
+      className={`rounded p-1 transition ${
+        isSaved
+          ? "bg-[#3A301D] text-[#F0D395]"
+          : "text-[#9EB0C4] hover:bg-[#2B3746] hover:text-[#F0D395]"
+      }`}
+    >
+      <Bookmark className={`h-4 w-4 ${isSaved ? "fill-[#F0D395]" : ""}`} />
+    </button>
+  );
+}
+
+interface FieldStructuresBarProps {
+  readonly tile: HexTileEntity;
+  readonly isPending: boolean;
+  readonly onBuildStructure: (action: "BUILD_WATCHTOWER" | "BUILD_BARRICADE") => void;
+}
+
+/** 야전 전략 축성물 2종(화살탑 · 거마책) 건설 바 */
+export function FieldStructuresBar({
+  tile,
+  isPending,
+  onBuildStructure,
+}: FieldStructuresBarProps) {
+  return (
+    <div className="grid grid-cols-2 gap-1.5">
+      <button
+        type="button"
+        disabled={isPending || tile.buildingType === "WATCHTOWER"}
+        onClick={() => onBuildStructure("BUILD_WATCHTOWER")}
+        className="flex items-center justify-center gap-1.5 rounded-[2px] border border-amber-400/50 bg-amber-950/40 px-2 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-900/45 disabled:opacity-40"
+      >
+        <Target className="h-3.5 w-3.5" />
+        <span>
+          {tile.buildingType === "WATCHTOWER" ? "화살탑 완공" : "화살탑 (인접+12%)"}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        disabled={isPending || tile.buildingType === "BARRICADE"}
+        onClick={() => onBuildStructure("BUILD_BARRICADE")}
+        className="flex items-center justify-center gap-1.5 rounded-[2px] border border-indigo-400/50 bg-indigo-950/45 px-2 py-1.5 text-[11px] font-bold text-indigo-200 hover:bg-indigo-900/45 disabled:opacity-40"
+      >
+        <Shield className="h-3.5 w-3.5" />
+        <span>
+          {tile.buildingType === "BARRICADE" ? "거마책 완공" : "거마책 (방어+35%)"}
+        </span>
+      </button>
+    </div>
+  );
+}

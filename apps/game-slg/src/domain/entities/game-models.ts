@@ -17,11 +17,30 @@ export type ResourceKind = "FOOD" | "WOOD" | "IRON" | "STONE" | "GOLD";
 export type CityStatus = "LOCKED" | "OPEN" | "HOLDING" | "DONATED";
 export type MarchActionType = "OCCUPY" | "SIEGE" | "REINFORCE" | "RETURN" | "REMATCH";
 export type BattleOutcome = "VICTORY" | "DEFEAT" | "DRAW";
-export type TileBuildingType = "NONE" | "FORT" | "TUNTIAN";
+export type TileBuildingType = "NONE" | "FORT" | "TUNTIAN" | "WATCHTOWER" | "BARRICADE";
 export type PolicyCode = "FARM_ARMY" | "STRONG_ARMY" | "FORTIFY" | "EXPEDITION";
 export type EquipmentSlot = "WEAPON" | "MOUNT" | "BOOK";
 export type StatusEffectCode = "BURN" | "CONFUSE" | "DISARM" | "WEAKEN" | "SHIELD" | "REGEN";
 export type ChatChannel = "WORLD" | "ALLIANCE" | "SYSTEM";
+export type OfficerRole = "FOOD" | "WOOD" | "IRON" | "STONE" | "RECRUIT" | "TAX";
+export type AllianceTechKey = "production" | "march_speed" | "siege" | "territory";
+export type BookmarkKind = "ALLY" | "ENEMY" | "RESOURCE" | "RALLY";
+
+export interface ScoutReportEntry {
+  readonly troopType: TroopType;
+  readonly defenderName: string;
+  readonly garrisonPower: number;
+  readonly counterTroop: TroopType;
+  readonly scoutedAt: string;
+}
+
+export interface MapBookmark {
+  readonly id: string;
+  readonly q: number;
+  readonly r: number;
+  readonly label: string;
+  readonly kind: BookmarkKind;
+}
 
 export interface PlayerEquipmentEntity {
   readonly id: string;
@@ -74,6 +93,11 @@ export interface PlayerEntity {
   readonly tacticPoints: number;
   readonly autoRecruit?: boolean;
   readonly autoHeal?: boolean;
+  readonly officers?: Partial<Record<OfficerRole, string>>;
+  readonly dailyTaxCount?: number;
+  readonly lastTaxDate?: string | null;
+  readonly scoutedTiles?: Record<string, ScoutReportEntry>;
+  readonly bookmarks?: ReadonlyArray<MapBookmark>;
   readonly lastSyncedAt: string;
   readonly newbieShieldUntil: string;
 }
@@ -87,6 +111,9 @@ export interface AllianceEntity {
   readonly leaderPlayerId: string | null;
   readonly totalDonatedKrw: number;
   readonly memberCount: number;
+  readonly notice?: string;
+  readonly techLevels?: Record<AllianceTechKey, number>;
+  readonly techExp?: Record<AllianceTechKey, number>;
 }
 
 export interface HexTileEntity {
@@ -174,6 +201,8 @@ export interface PlayerGeneralEntity {
   readonly weaponCode?: string | null;
   readonly mountCode?: string | null;
   readonly bookCode?: string | null;
+  readonly isAwakened?: boolean;
+  readonly tacticLevel?: number;
   readonly general: GeneralEntity;
 }
 
