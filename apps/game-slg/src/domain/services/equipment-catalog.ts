@@ -14,6 +14,7 @@ export interface EquipmentSpec {
   readonly intellectBonus: number;
   readonly leadershipBonus: number;
   readonly speedBonus: number;
+  readonly iconUrl: string;
   readonly passiveDesc: string;
 }
 
@@ -35,6 +36,7 @@ export const EQUIPMENT_CATALOG: ReadonlyArray<EquipmentSpec> = [
     intellectBonus: 0,
     leadershipBonus: 5,
     speedBonus: 2,
+    iconUrl: "/assets/items/QINGLONG_BLADE.jpg?v=1",
     passiveDesc: "관우의 신병기. 무력과 통솔을 크게 끌어올려 전선 돌파력을 극대화합니다.",
   },
   {
@@ -46,6 +48,7 @@ export const EQUIPMENT_CATALOG: ReadonlyArray<EquipmentSpec> = [
     intellectBonus: 0,
     leadershipBonus: 2,
     speedBonus: 3,
+    iconUrl: "/assets/items/FANGTIAN_HALBERD.jpg?v=1",
     passiveDesc: "여포의 무쌍 화극. 압도적 무력과 선공 속도로 적 주력을 유린합니다.",
   },
   {
@@ -57,6 +60,7 @@ export const EQUIPMENT_CATALOG: ReadonlyArray<EquipmentSpec> = [
     intellectBonus: 3,
     leadershipBonus: 3,
     speedBonus: 0,
+    iconUrl: "/assets/items/YITIAN_SWORD.jpg?v=1",
     passiveDesc: "조조의 패왕 검. 무력·지력·통솔을 고르게 보강하는 균형형 명검입니다.",
   },
   {
@@ -68,6 +72,7 @@ export const EQUIPMENT_CATALOG: ReadonlyArray<EquipmentSpec> = [
     intellectBonus: 0,
     leadershipBonus: 3,
     speedBonus: 1,
+    iconUrl: "/assets/items/ZHANGBA_SPEAR.jpg?v=1",
     passiveDesc: "장비의 애용 장창. 돌격 돌파력과 근접 파괴력을 한층 강화합니다.",
   },
   {
@@ -79,6 +84,7 @@ export const EQUIPMENT_CATALOG: ReadonlyArray<EquipmentSpec> = [
     intellectBonus: 13,
     leadershipBonus: 4,
     speedBonus: 2,
+    iconUrl: "/assets/items/FEATHER_FAN.jpg?v=1",
     passiveDesc: "제갈량의 학우 부채. 책략 위력과 전술 지휘력을 극한으로 높입니다.",
   },
 
@@ -92,6 +98,7 @@ export const EQUIPMENT_CATALOG: ReadonlyArray<EquipmentSpec> = [
     intellectBonus: 0,
     leadershipBonus: 2,
     speedBonus: 14,
+    iconUrl: "/assets/items/RED_HARE.jpg?v=1",
     passiveDesc: "천하 제일의 명마. 압도적 기동력으로 전장 선공권을 장악합니다.",
   },
   {
@@ -103,6 +110,7 @@ export const EQUIPMENT_CATALOG: ReadonlyArray<EquipmentSpec> = [
     intellectBonus: 3,
     leadershipBonus: 6,
     speedBonus: 10,
+    iconUrl: "/assets/items/DILU_HORSE.jpg?v=1",
     passiveDesc: "유비를 구한 신마. 기동력과 통솔을 높여 부대 생존력을 끌어올립니다.",
   },
   {
@@ -114,6 +122,7 @@ export const EQUIPMENT_CATALOG: ReadonlyArray<EquipmentSpec> = [
     intellectBonus: 0,
     leadershipBonus: 2,
     speedBonus: 9,
+    iconUrl: "/assets/items/RED_HARE.jpg?v=1",
     passiveDesc: "그림자조차 따르지 못하는 준마. 빠른 선제 타격 기회를 열어줍니다.",
   },
   {
@@ -125,6 +134,7 @@ export const EQUIPMENT_CATALOG: ReadonlyArray<EquipmentSpec> = [
     intellectBonus: 2,
     leadershipBonus: 3,
     speedBonus: 6,
+    iconUrl: "/assets/items/DILU_HORSE.jpg?v=1",
     passiveDesc: "조조의 애마. 안정적인 기동력과 지휘 균형을 동시에 제공합니다.",
   },
   {
@@ -136,6 +146,7 @@ export const EQUIPMENT_CATALOG: ReadonlyArray<EquipmentSpec> = [
     intellectBonus: 0,
     leadershipBonus: 1,
     speedBonus: 5,
+    iconUrl: "/assets/items/DILU_HORSE.jpg?v=1",
     passiveDesc: "잘 조련된 중원 군마. 기본 행군 속도와 선공력을 보강합니다.",
   },
 
@@ -149,6 +160,7 @@ export const EQUIPMENT_CATALOG: ReadonlyArray<EquipmentSpec> = [
     intellectBonus: 8,
     leadershipBonus: 8,
     speedBonus: 2,
+    iconUrl: "/assets/items/ART_OF_WAR.jpg?v=1",
     passiveDesc: "병가의 최고 경전. 지력과 통솔을 동시에 극대화해 전황을 지배합니다.",
   },
   {
@@ -160,6 +172,7 @@ export const EQUIPMENT_CATALOG: ReadonlyArray<EquipmentSpec> = [
     intellectBonus: 12,
     leadershipBonus: 3,
     speedBonus: 4,
+    iconUrl: "/assets/items/TAIPING_SCROLL.jpg?v=1",
     passiveDesc: "신비한 도술 비급. 책략 위력과 전술 전개 속도를 대폭 끌어올립니다.",
   },
   {
@@ -171,6 +184,7 @@ export const EQUIPMENT_CATALOG: ReadonlyArray<EquipmentSpec> = [
     intellectBonus: 6,
     leadershipBonus: 5,
     speedBonus: 0,
+    iconUrl: "/assets/items/ART_OF_WAR.jpg?v=1",
     passiveDesc: "조조가 편찬한 실전 병법서. 전술 이해도와 부대 통솔력을 높입니다.",
   },
   {
@@ -182,6 +196,7 @@ export const EQUIPMENT_CATALOG: ReadonlyArray<EquipmentSpec> = [
     intellectBonus: 5,
     leadershipBonus: 6,
     speedBonus: 1,
+    iconUrl: "/assets/items/ART_OF_WAR.jpg?v=1",
     passiveDesc: "태공망의 고대 병서. 공수 균형 잡힌 안정적인 지휘력을 부여합니다.",
   },
   {
@@ -193,6 +208,7 @@ export const EQUIPMENT_CATALOG: ReadonlyArray<EquipmentSpec> = [
     intellectBonus: 3,
     leadershipBonus: 3,
     speedBonus: 0,
+    iconUrl: "/assets/items/TAIPING_SCROLL.jpg?v=1",
     passiveDesc: "초급 장수를 위한 진법 입문서. 기초 지력과 통솔을 보강합니다.",
   },
 ];
@@ -219,6 +235,11 @@ export function getEquipmentByCode(code: string | null | undefined): EquipmentSp
   if (!code) return null;
   const canonical = EQUIPMENT_CODE_ALIASES[code] ?? code;
   return EQUIPMENT_BY_CODE.get(canonical) ?? null;
+}
+
+/** 보물 코드로 실사 아이콘 URL 조회 (미존재 시 null) */
+export function getEquipmentIconUrl(code: string | null | undefined): string | null {
+  return getEquipmentByCode(code)?.iconUrl ?? null;
 }
 
 /**

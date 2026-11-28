@@ -53,6 +53,14 @@ const PROP_URLS: Readonly<Record<Exclude<TerrainType, "PLAIN">, string>> = {
   CITY: "/assets/map/props/CITY.png?v=1",
 };
 
+type FieldStructureKey = "FORT" | "WATCHTOWER" | "BARRICADE";
+
+const FORTIFICATION_URLS: Readonly<Record<FieldStructureKey, string>> = {
+  FORT: "/assets/map/props/FORT.png?v=1",
+  WATCHTOWER: "/assets/map/props/WATCHTOWER.png?v=1",
+  BARRICADE: "/assets/map/props/BARRICADE.png?v=1",
+};
+
 function parseHexColor(hex: string): number {
   const clean = hex.replace("#", "");
   const num = Number.parseInt(clean, 16);
@@ -86,6 +94,7 @@ export class PixiWorldEngine {
   private layerStructures: PIXI.Container | null = null;
   private groundTexture: PIXI.Texture | null = null;
   private propTextures: Partial<Record<Exclude<TerrainType, "PLAIN">, PIXI.Texture>> = {};
+  private structureTextures: Partial<Record<FieldStructureKey, PIXI.Texture>> = {};
   private destroyed = false;
   private initialized = false;
 
@@ -114,13 +123,23 @@ export class PixiWorldEngine {
 
     this.app = app;
 
-    const [groundTex, ...propEntries] = await Promise.all([
+    const [groundTex, propEntries, fortEntries] = await Promise.all([
       PIXI.Assets.load<PIXI.Texture>("/assets/map/ground-seamless.jpg?v=1").catch(() => null),
-      ...(Object.entries(PROP_URLS) as Array<[Exclude<TerrainType, "PLAIN">, string]>).map(
-        async ([key, url]) => {
-          const tex = await PIXI.Assets.load<PIXI.Texture>(url).catch(() => null);
-          return [key, tex] as const;
-        }
+      Promise.all(
+        (Object.entries(PROP_URLS) as Array<[Exclude<TerrainType, "PLAIN">, string]>).map(
+          async ([key, url]) => {
+            const tex = await PIXI.Assets.load<PIXI.Texture>(url).catch(() => null);
+            return [key, tex] as const;
+          }
+        )
+      ),
+      Promise.all(
+        (Object.entries(FORTIFICATION_URLS) as Array<[FieldStructureKey, string]>).map(
+          async ([key, url]) => {
+            const tex = await PIXI.Assets.load<PIXI.Texture>(url).catch(() => null);
+            return [key, tex] as const;
+          }
+        )
       ),
     ]);
 
@@ -132,6 +151,9 @@ export class PixiWorldEngine {
     this.groundTexture = groundTex;
     for (const [k, tex] of propEntries) {
       if (tex) this.propTextures[k] = tex;
+    }
+    for (const [k, tex] of fortEntries) {
+      if (tex) this.structureTextures[k] = tex;
     }
 
     const world = new PIXI.Container();
@@ -381,18 +403,20 @@ export class PixiWorldEngine {
         this.layerStructures.addChild(sprite);
       }
 
-      // 유저가 건설한 전진 요새(FORT) 석조 보루 시각화
-      const fortTex = this.propTextures.PASS ?? cityTex;
+      // 유저가 건설한 야전 축성물 3종 (전진 막사 FORT / 화살탑 WATCHTOWER / 거마책 BARRICADE) 전용 스프라이트 시각화
       for (const tile of tiles) {
-        if (tile.buildingType !== "FORT" || tile.cityId) continue;
+        if (tile.cityId) continue;
+        const bt = tile.buildingType;
+        if (bt !== "FORT" && bt !== "WATCHTOWER" && bt !== "BARRICADE") continue;
+        const tex = this.structureTextures[bt] ?? this.propTextures.PASS ?? cityTex;
         const { x, y } = new HexCoord(tile.q, tile.r).toPixel(HEX_SIZE);
-        const sprite = new PIXI.Sprite(fortTex);
-        sprite.anchor.set(0.5, 0.56);
+        const sprite = new PIXI.Sprite(tex);
+        sprite.anchor.set(0.5, 0.58);
         sprite.x = x;
-        sprite.y = y - 4;
-        const scale = (HEX_SIZE * 1.95) / fortTex.width;
+        sprite.y = y - (bt === "WATCHTOWER" ? 7 : 3);
+        const diameter = bt === "FORT" ? HEX_SIZE * 2.05 : bt === "WATCHTOWER" ? HEX_SIZE * 1.95 : HEX_SIZE * 1.78;
+        const scale = diameter / tex.width;
         sprite.scale.set(scale);
-        sprite.tint = 0xf4dca4;
         this.layerStructures.addChild(sprite);
       }
     }

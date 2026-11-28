@@ -251,16 +251,24 @@ export function GeneralTrainingPanel({
                         )}
                       </div>
 
-                      <div className="mt-1.5 min-h-[30px]">
+                      <div className="mt-1.5 min-h-[34px]">
                         {activeSpec ? (
-                          <>
-                            <p className="truncate text-[11px] font-bold text-[#FFF7E2]">
-                              {activeSpec.name}
-                            </p>
-                            <p className="truncate font-mono text-[10px] text-[#DFC186]">
-                              {formatEquipmentStats(activeSpec)}
-                            </p>
-                          </>
+                          <div className="flex items-center gap-2">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={activeSpec.iconUrl}
+                              alt={activeSpec.name}
+                              className="h-8 w-8 shrink-0 rounded-[2px] border border-[#DFC186]/55 bg-[#0F141B] object-cover"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-[11px] font-bold text-[#FFF7E2]">
+                                {activeSpec.name}
+                              </p>
+                              <p className="truncate font-mono text-[10px] text-[#DFC186]">
+                                {formatEquipmentStats(activeSpec)}
+                              </p>
+                            </div>
+                          </div>
                         ) : (
                           <p className="text-[10px] text-[#7D8E9E]">미장착</p>
                         )}

@@ -6,7 +6,7 @@ import type { MapBookmark, PlayerEntity, SeasonConfig, SquadEntity } from "@/dom
 import { computeSyncedResources } from "@/domain/services/resource-sync.service";
 import { getPeaceShieldRemainingSeconds } from "@/domain/services/slg-mega-systems";
 import { isNightShieldActive } from "@/domain/services/territory-policy";
-import { soundEngine } from "../assets/sound-engine";
+import { soundEngine, type BgmTrackMode } from "../assets/sound-engine";
 import { BookmarkQuickDrawer } from "./BookmarkQuickDrawer";
 import { QolSettingsPopover, type QolUpdatePayload } from "./QolSettingsPopover";
 
@@ -49,7 +49,7 @@ export function TopResourceBar({
 }: TopResourceBarProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [muted, setMuted] = useState<boolean>(false);
-  const [bgmOn, setBgmOn] = useState<boolean>(false);
+  const [bgmMode, setBgmMode] = useState<BgmTrackMode>("OFF");
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -158,16 +158,20 @@ export function TopResourceBar({
           )}
           <button
             type="button"
-            onClick={() => setBgmOn(soundEngine.toggleBgm())}
-            title={bgmOn ? "삼국지 BGM 정지" : "삼국지 오케스트라 BGM 재생"}
+            onClick={() => setBgmMode(soundEngine.cycleBgmMode())}
+            title="오케스트라 BGM 전환 (심포니 ↔ 전장 군악 ↔ 정지)"
             className={`flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-bold transition ${
-              bgmOn
-                ? "border-imperial-gold/70 bg-imperial-gold/20 text-imperial-gold"
-                : "border-bronze-500/30 bg-ink-900 text-bronze-300 hover:border-imperial-gold/50"
+              bgmMode === "PEACE"
+                ? "border-imperial-gold/75 bg-imperial-gold/20 text-imperial-gold"
+                : bgmMode === "WAR"
+                  ? "border-red-400/80 bg-red-950/65 text-red-200"
+                  : "border-bronze-500/30 bg-ink-900 text-bronze-300 hover:border-imperial-gold/50"
             }`}
           >
-            <Music className={`h-3.5 w-3.5 ${bgmOn ? "animate-pulse" : ""}`} />
-            <span className="hidden sm:inline">{bgmOn ? "BGM ON" : "BGM"}</span>
+            <Music className={`h-3.5 w-3.5 ${bgmMode !== "OFF" ? "animate-pulse" : ""}`} />
+            <span className="hidden sm:inline">
+              {bgmMode === "PEACE" ? "심포니" : bgmMode === "WAR" ? "군악" : "BGM"}
+            </span>
           </button>
           <button
             type="button"

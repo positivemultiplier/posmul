@@ -158,20 +158,30 @@ export function BlacksmithForgePanel({ equipments, isPending, onForgeOrEnhance }
               const goldCost = (enh + 1) * 180;
               return (
                 <div key={eq.id} className="flex items-center justify-between gap-2 rounded-[2px] border border-[#4A5B6E]/65 bg-[#151C24] p-2.5">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-[10px] font-bold text-[#F0D395]">{eq.rarity}★</span>
-                      <span className="truncate text-xs font-bold text-[#FFF7E2]">
-                        {spec?.name ?? eq.itemCode} {enh > 0 ? `+${enh}` : ""}
-                      </span>
-                      {eq.equippedPgId && (
-                        <span className="rounded bg-emerald-950/70 px-1 py-0.5 text-[9px] font-bold text-emerald-300">장착중</span>
-                      )}
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    {spec?.iconUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={spec.iconUrl}
+                        alt={spec.name}
+                        className="h-10 w-10 shrink-0 rounded-[2px] border border-[#DFC186]/55 bg-[#0F141B] object-cover"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-[10px] font-bold text-[#F0D395]">{eq.rarity}★</span>
+                        <span className="truncate text-xs font-bold text-[#FFF7E2]">
+                          {spec?.name ?? eq.itemCode} {enh > 0 ? `+${enh}` : ""}
+                        </span>
+                        {eq.equippedPgId && (
+                          <span className="rounded bg-emerald-950/70 px-1 py-0.5 text-[9px] font-bold text-emerald-300">장착중</span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 truncate font-mono text-[10px] text-[#AEB9C6]">
+                        {spec ? formatEquipmentStats(spec) : eq.slot}
+                        {enh > 0 && ` (제련 +${enh * 15}%)`}
+                      </p>
                     </div>
-                    <p className="mt-0.5 truncate font-mono text-[10px] text-[#AEB9C6]">
-                      {spec ? formatEquipmentStats(spec) : eq.slot}
-                      {enh > 0 && ` (제련 +${enh * 15}%)`}
-                    </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     <button
