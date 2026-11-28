@@ -173,6 +173,18 @@ export interface IDeepGameplayRepository {
     readonly equipmentId: string;
     readonly pgId: string | null;
   }): Promise<{ readonly action: string }>;
+  recallSquadAtomic(params: {
+    readonly playerId: string;
+    readonly squadId: string;
+  }): Promise<{ readonly action: string }>;
+  updateQolSettingsAtomic(params: {
+    readonly playerId: string;
+    readonly autoRecruit?: boolean;
+    readonly autoHeal?: boolean;
+    readonly squadId?: string | null;
+    readonly autoReturn?: boolean;
+    readonly autoRefill?: boolean;
+  }): Promise<void>;
 }
 
 export interface ISocialAndBossRepository {

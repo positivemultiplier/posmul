@@ -151,4 +151,40 @@ export class SupabaseDeepGameplayRepository implements IDeepGameplayRepository {
       action: payload.action ?? (params.pgId ? "EQUIPPED" : "UNEQUIPPED"),
     };
   }
+
+  async recallSquadAtomic(params: {
+    readonly playerId: string;
+    readonly squadId: string;
+  }): Promise<{ readonly action: string }> {
+    const db = getGameAdminClient();
+    const { data, error } = await db.schema("vertical_game").rpc("rpc_recall_squad_atomic", {
+      p_player_id: params.playerId,
+      p_squad_id: params.squadId,
+    });
+    if (error) throw new Error(error.message);
+    const payload = (data ?? {}) as { immediate_idle?: boolean };
+    return {
+      action: payload.immediate_idle ? "IDLE" : "RETURNING",
+    };
+  }
+
+  async updateQolSettingsAtomic(params: {
+    readonly playerId: string;
+    readonly autoRecruit?: boolean;
+    readonly autoHeal?: boolean;
+    readonly squadId?: string | null;
+    readonly autoReturn?: boolean;
+    readonly autoRefill?: boolean;
+  }): Promise<void> {
+    const db = getGameAdminClient();
+    const { error } = await db.schema("vertical_game").rpc("rpc_update_qol_settings_atomic", {
+      p_player_id: params.playerId,
+      p_auto_recruit: params.autoRecruit ?? null,
+      p_auto_heal: params.autoHeal ?? null,
+      p_squad_id: params.squadId ?? null,
+      p_auto_return: params.autoReturn ?? null,
+      p_auto_refill: params.autoRefill ?? null,
+    });
+    if (error) throw new Error(error.message);
+  }
 }

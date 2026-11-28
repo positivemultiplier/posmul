@@ -123,7 +123,7 @@ export class SupabaseMarchRepository implements IMarchRepository, ICitySiegeRepo
       .update({ status: "MARCHING", updated_at: new Date().toISOString() })
       .eq("id", params.squadId)
       .eq("player_id", params.playerId)
-      .eq("status", "IDLE");
+      .in("status", ["IDLE", "GARRISONED"]);
 
     if (squadErr) throw new Error(`부대 출진 상태 전환 실패: ${squadErr.message}`);
 

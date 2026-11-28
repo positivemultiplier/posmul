@@ -26,6 +26,7 @@ import { soundEngine } from "../assets/sound-engine";
 import {
   HexMapCanvas,
   type AtmosphereMode,
+  type GarrisonedSquadMarker,
   type ViewportTileBounds,
 } from "../canvas/HexMapCanvas";
 import { useCoreGameActions } from "../hooks/useCoreGameActions";
@@ -126,29 +127,34 @@ export function GameViewportClient({
     return () => window.clearInterval(id);
   }, [refreshWorld, hasActiveMarches, hasMyPlayer]);
 
-  const {
-    runAction,
-    handleGachaPull,
-    handleFreeGachaPull,
-    handleClaimQuest,
-    handleHealWounded,
-    handleTileAction,
-    handleMarketTrade,
-    handleRunExpedition,
-  } = useCoreGameActions({ startTransition, setSnapshot, setLastPull, setLastExpedition, showToast });
+  const { runAction, handleGachaPull, handleFreeGachaPull, handleClaimQuest, handleHealWounded, handleTileAction, handleMarketTrade, handleRunExpedition } =
+    useCoreGameActions({ startTransition, setSnapshot, setLastPull, setLastExpedition, showToast });
 
-  const {
-    handleSendChat,
-    handleAttackBoss,
-    handleClaimChronicle,
-    handleCreateRally,
-    handleJoinRally,
-  } = useSocialActions({ startTransition, setSnapshot, showToast });
+  const { handleSendChat, handleAttackBoss, handleClaimChronicle, handleCreateRally, handleJoinRally, handleRecallSquad, handleUpdateQol } =
+    useSocialActions({ startTransition, setSnapshot, showToast });
 
   const playersById = useMemo(() => new Map(snapshot.players.map((p) => [p.id, p])), [snapshot.players]);
   const citiesById = useMemo(() => new Map(snapshot.cities.map((c) => [c.id, c])), [snapshot.cities]);
   const tileMap = useMemo(() => new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t])), [snapshot.tiles]);
   const bossByCoord = useMemo(() => new Map(snapshot.worldBosses.map((b) => [`${b.q},${b.r}`, b])), [snapshot.worldBosses]);
+
+  const garrisonedSquads = useMemo<ReadonlyArray<GarrisonedSquadMarker>>(() => {
+    const pgById = new Map(snapshot.myGenerals.map((pg) => [pg.id, pg]));
+    return snapshot.mySquads
+      .filter((sq) => sq.status === "GARRISONED" && sq.currentQ !== null && sq.currentR !== null)
+      .map((sq) => {
+        const cmd = sq.commanderPgId ? pgById.get(sq.commanderPgId) : null;
+        return {
+          id: sq.id,
+          name: sq.name,
+          q: sq.currentQ as number,
+          r: sq.currentR as number,
+          troopsCount: sq.troopsCount,
+          commanderName: cmd?.general.name ?? null,
+          commanderPortraitUrl: cmd?.general.portraitUrl ?? null,
+        };
+      });
+  }, [snapshot.mySquads, snapshot.myGenerals]);
 
   const ownedTileCount = useMemo(() => {
     if (!snapshot.myPlayer) return 0;
@@ -167,13 +173,7 @@ export function GameViewportClient({
       claimableChronicles: evaluated.filter((c) => c.canClaim).length,
       aliveBossCount: snapshot.worldBosses.filter((b) => b.status === "ALIVE").length,
     };
-  }, [
-    snapshot.tiles,
-    snapshot.cities,
-    snapshot.alliances,
-    snapshot.worldBosses,
-    snapshot.myPlayer?.claimedChronicles,
-  ]);
+  }, [snapshot.tiles, snapshot.cities, snapshot.alliances, snapshot.worldBosses, snapshot.myPlayer?.claimedChronicles]);
 
   const chronicleBadgeCount = claimableChronicles > 0 ? claimableChronicles : aliveBossCount;
 
@@ -205,6 +205,7 @@ export function GameViewportClient({
         players={snapshot.players}
         myPlayerId={snapshot.myPlayer?.id ?? null}
         activeMarches={snapshot.activeMarches}
+        garrisonedSquads={garrisonedSquads}
         worldBosses={snapshot.worldBosses}
         activeRallies={snapshot.activeRallies}
         selectedCoord={selectedCoord}
@@ -227,6 +228,13 @@ export function GameViewportClient({
           season={snapshot.season}
           player={snapshot.myPlayer}
           ownedTileCount={ownedTileCount}
+          squads={snapshot.mySquads}
+          showTileLevels={showTileLevels}
+          showSupplyRange={showSupplyRange}
+          isPending={isPending}
+          onToggleTileLevels={() => setShowTileLevels((v) => !v)}
+          onToggleSupplyRange={() => setShowSupplyRange((v) => !v)}
+          onUpdateQol={handleUpdateQol}
           onOpenAuth={() => setModal("AUTH")}
           onOpenRanking={() => setModal("RANKING")}
         />
@@ -247,7 +255,9 @@ export function GameViewportClient({
         <ActiveMarchesHud
           marches={snapshot.activeMarches}
           myPlayerId={snapshot.myPlayer?.id ?? null}
+          isPending={isPending}
           onFocusCoord={(q, r) => focusMap(q, r)}
+          onRecallSquad={handleRecallSquad}
         />
       </div>
 
@@ -266,8 +276,10 @@ export function GameViewportClient({
           squads={snapshot.mySquads}
           myGenerals={snapshot.myGenerals}
           activeMarches={snapshot.activeMarches}
+          isPending={isPending}
           onFocusCoord={(q, r) => focusMap(q, r)}
           onOpenSquadModal={() => setModal("SQUAD")}
+          onRecallSquad={handleRecallSquad}
         />
       </div>
 
@@ -358,9 +370,9 @@ export function GameViewportClient({
             myGenerals={snapshot.myGenerals}
             season={snapshot.season}
             isPending={isPending}
-            onDispatchMarch={(squadId, q, r) =>
+            onDispatchMarch={(squadId, q, r, autoReturn) =>
               runAction(
-                () => dispatchMarchAction({ squadId, targetQ: q, targetR: r }),
+                () => dispatchMarchAction({ squadId, targetQ: q, targetR: r, autoReturn }),
                 `(${q}, ${r}) 목표로 출진했습니다!`,
                 () => {
                   soundEngine.playWarDrum();
@@ -368,6 +380,7 @@ export function GameViewportClient({
                 }
               )
             }
+            onRecallSquad={handleRecallSquad}
             onAttackBoss={(bossId, squadId) => {
               handleAttackBoss(bossId, squadId);
               setSelectedCoord(null);

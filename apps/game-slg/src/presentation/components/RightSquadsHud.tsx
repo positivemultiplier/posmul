@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { RotateCcw } from "lucide-react";
 import type { MarchEntity, PlayerGeneralEntity, SquadEntity } from "@/domain/entities/game-models";
 import { soundEngine } from "../assets/sound-engine";
 
@@ -8,20 +9,24 @@ interface RightSquadsHudProps {
   readonly squads: ReadonlyArray<SquadEntity>;
   readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
   readonly activeMarches: ReadonlyArray<MarchEntity>;
+  readonly isPending?: boolean;
   readonly onFocusCoord: (q: number, r: number) => void;
   readonly onOpenSquadModal: () => void;
+  readonly onRecallSquad?: (squadId: string) => void;
 }
 
 /**
- * 스크린샷 우측 상단 스타일: 내 부대 1~3 주장 장수 원형 얼굴 퀵슬롯 HUD
- * - 부대별 상태(대기 / 출진 / 교전 / 귀환) + 하단 녹색 병력 게이지
+ * 우측 상단 내 부대 1~3 주장 원형 얼굴 퀵슬롯 HUD
+ * - 부대별 상태(대기 / 주둔 / 출진 / 교전 / 연전 / 귀환) + 병력 바 + 주둔/연전 즉시 귀환 버튼
  */
 export function RightSquadsHud({
   squads,
   myGenerals,
   activeMarches,
+  isPending = false,
   onFocusCoord,
   onOpenSquadModal,
+  onRecallSquad,
 }: RightSquadsHudProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
@@ -42,12 +47,19 @@ export function RightSquadsHud({
         const march = marchBySquadId.get(sq.id);
         const troopsPct = sq.maxTroops > 0 ? Math.min(100, Math.round((sq.troopsCount / sq.maxTroops) * 100)) : 0;
 
+        const isRematch = march?.actionType === "REMATCH";
+        const isGarrisoned = !march && sq.status === "GARRISONED";
+        const canRecall = Boolean(onRecallSquad && (isGarrisoned || isRematch));
+
         let badgeLabel = "대기";
         let badgeTone = "bg-[#25303D] text-[#C4D0DC] border-[#536478]";
         if (march) {
           const isReturn = march.actionType === "RETURN";
           const battleEndsMs = march.battleEndsAt ? new Date(march.battleEndsAt).getTime() : 0;
-          if (isReturn && nowMs < battleEndsMs) {
+          if (isRematch) {
+            badgeLabel = "연전";
+            badgeTone = "bg-red-900/95 text-red-100 border-red-400 animate-pulse";
+          } else if (isReturn && nowMs < battleEndsMs) {
             badgeLabel = "교전";
             badgeTone = "bg-red-900/95 text-red-100 border-red-400 animate-pulse";
           } else if (isReturn) {
@@ -57,53 +69,86 @@ export function RightSquadsHud({
             badgeLabel = "출진";
             badgeTone = "bg-sky-900/95 text-sky-200 border-sky-400";
           }
+        } else if (isGarrisoned) {
+          badgeLabel = "주둔";
+          badgeTone = "bg-emerald-950/95 text-[#F0D395] border-emerald-400/80";
         }
 
         return (
-          <button
-            key={sq.id}
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              if (march) {
-                onFocusCoord(march.actionType === "RETURN" ? march.originQ : march.targetQ, march.actionType === "RETURN" ? march.originR : march.targetR);
-              } else {
-                onOpenSquadModal();
-              }
-            }}
-            title={`${sq.name} (${sq.troopsCount.toLocaleString()}/${sq.maxTroops.toLocaleString()})`}
-            className="group relative flex flex-col items-center"
-          >
-            <div className="relative h-12 w-12 overflow-hidden rounded-full border-2 border-[#DFC186] bg-[#171F28] shadow-[0_4px_14px_rgba(0,0,0,0.75)] transition group-hover:scale-105">
-              {commander?.general.portraitUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={commander.general.portraitUrl}
-                  alt={commander.general.name}
-                  className="h-full w-full object-cover object-top"
-                />
-              ) : (
-                <span className="flex h-full w-full items-center justify-center text-xs font-bold text-[#DFC186]">
-                  {commander ? commander.general.name.slice(0, 1) : `${sq.slotIndex}군`}
-                </span>
-              )}
-            </div>
-
-            {/* 상태 미니 배지 */}
-            <span
-              className={`-mt-2 z-10 rounded-[2px] border px-1.5 py-0.5 text-[9px] font-bold shadow ${badgeTone}`}
+          <div key={sq.id} className="flex flex-col items-center">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                if (march) {
+                  onFocusCoord(
+                    march.actionType === "RETURN" ? march.originQ : march.targetQ,
+                    march.actionType === "RETURN" ? march.originR : march.targetR
+                  );
+                } else if (isGarrisoned) {
+                  onFocusCoord(sq.currentQ, sq.currentR);
+                } else {
+                  onOpenSquadModal();
+                }
+              }}
+              title={`${sq.name} (${sq.troopsCount.toLocaleString()}/${sq.maxTroops.toLocaleString()})${isGarrisoned ? ` · 주둔 (${sq.currentQ}, ${sq.currentR})` : ""}`}
+              className="group relative flex flex-col items-center"
             >
-              {badgeLabel}
-            </span>
-
-            {/* 병력 녹색 바 */}
-            <div className="mt-0.5 h-1.5 w-11 overflow-hidden rounded-full border border-black/80 bg-[#12171E]">
               <div
-                className="h-full bg-gradient-to-r from-emerald-500 to-lime-400 transition-all"
-                style={{ width: `${troopsPct}%` }}
-              />
-            </div>
-          </button>
+                className={`relative h-12 w-12 overflow-hidden rounded-full border-2 bg-[#171F28] shadow-[0_4px_14px_rgba(0,0,0,0.75)] transition group-hover:scale-105 ${
+                  isRematch
+                    ? "border-red-400"
+                    : isGarrisoned
+                      ? "border-emerald-400"
+                      : "border-[#DFC186]"
+                }`}
+              >
+                {commander?.general.portraitUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={commander.general.portraitUrl}
+                    alt={commander.general.name}
+                    className="h-full w-full object-cover object-top"
+                  />
+                ) : (
+                  <span className="flex h-full w-full items-center justify-center text-xs font-bold text-[#DFC186]">
+                    {commander ? commander.general.name.slice(0, 1) : `${sq.slotIndex}군`}
+                  </span>
+                )}
+              </div>
+
+              {/* 상태 미니 배지 */}
+              <span
+                className={`-mt-2 z-10 rounded-[2px] border px-1.5 py-0.5 text-[9px] font-bold shadow ${badgeTone}`}
+              >
+                {badgeLabel}
+              </span>
+
+              {/* 병력 녹색 바 */}
+              <div className="mt-0.5 h-1.5 w-11 overflow-hidden rounded-full border border-black/80 bg-[#12171E]">
+                <div
+                  className="h-full bg-gradient-to-r from-emerald-500 to-lime-400 transition-all"
+                  style={{ width: `${troopsPct}%` }}
+                />
+              </div>
+            </button>
+
+            {canRecall && onRecallSquad && (
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => {
+                  soundEngine.playClick();
+                  onRecallSquad(sq.id);
+                }}
+                title="본성으로 2x 고속 귀환"
+                className="mt-1 flex items-center gap-0.5 rounded-[2px] border border-[#BDA06E]/60 bg-[#18202A]/95 px-1.5 py-0.5 text-[9px] font-bold text-[#F0D395] shadow hover:border-[#F0D395] hover:bg-[#26313E] disabled:opacity-45"
+              >
+                <RotateCcw className="h-2.5 w-2.5" />
+                귀환
+              </button>
+            )}
+          </div>
         );
       })}
     </div>

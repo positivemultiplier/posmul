@@ -15,7 +15,7 @@ export type TerrainType =
 
 export type ResourceKind = "FOOD" | "WOOD" | "IRON" | "STONE" | "GOLD";
 export type CityStatus = "LOCKED" | "OPEN" | "HOLDING" | "DONATED";
-export type MarchActionType = "OCCUPY" | "SIEGE" | "REINFORCE" | "RETURN";
+export type MarchActionType = "OCCUPY" | "SIEGE" | "REINFORCE" | "RETURN" | "REMATCH";
 export type BattleOutcome = "VICTORY" | "DEFEAT" | "DRAW";
 export type TileBuildingType = "NONE" | "FORT" | "TUNTIAN";
 export type PolicyCode = "FARM_ARMY" | "STRONG_ARMY" | "FORTIFY" | "EXPEDITION";
@@ -72,6 +72,8 @@ export interface PlayerEntity {
   readonly policyCode: PolicyCode;
   readonly lastExpeditionAt: string | null;
   readonly tacticPoints: number;
+  readonly autoRecruit?: boolean;
+  readonly autoHeal?: boolean;
   readonly lastSyncedAt: string;
   readonly newbieShieldUntil: string;
 }
@@ -190,6 +192,8 @@ export interface SquadEntity {
   readonly status: "IDLE" | "MARCHING" | "GARRISONED";
   readonly currentQ: number;
   readonly currentR: number;
+  readonly autoReturn?: boolean;
+  readonly autoRefill?: boolean;
 }
 
 export interface MarchEntity {
@@ -210,6 +214,7 @@ export interface MarchEntity {
   readonly commanderName?: string | null;
   readonly commanderPortraitUrl?: string | null;
   readonly commanderRarity?: number | null;
+  readonly rematchCount?: number;
 }
 
 export interface BattleRoundLog {

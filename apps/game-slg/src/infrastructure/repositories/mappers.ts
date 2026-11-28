@@ -1,25 +1,8 @@
 import type {
-  AllianceEntity,
-  BattleOutcome,
-  BattleReportEntity,
-  BattleRoundLog,
-  CityDonationBountyEntity,
-  CityEntity,
-  CityStatus,
-  EquipmentSlot,
-  GeneralEntity,
-  HexTileEntity,
-  MarchActionType,
-  MarchEntity,
-  PlayerEntity,
-  PlayerEquipmentEntity,
-  PlayerGeneralEntity,
-  PolicyCode,
-  ResourceKind,
-  SeasonConfig,
-  SquadEntity,
-  TerrainType,
-  TileBuildingType,
+  AllianceEntity, BattleOutcome, BattleReportEntity, BattleRoundLog, CityDonationBountyEntity,
+  CityEntity, CityStatus, EquipmentSlot, GeneralEntity, HexTileEntity, MarchActionType, MarchEntity,
+  PlayerEntity, PlayerEquipmentEntity, PlayerGeneralEntity, PolicyCode, ResourceKind, SeasonConfig,
+  SquadEntity, TerrainType, TileBuildingType,
 } from "@/domain/entities/game-models";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import type { TroopType } from "@/domain/value-objects/troop-type";
@@ -71,6 +54,8 @@ export interface DbPlayerRow {
   policy_code?: PolicyCode | null;
   last_expedition_at?: string | null;
   tactic_points?: number | null;
+  auto_recruit?: boolean;
+  auto_heal?: boolean;
   last_synced_at: string;
   newbie_shield_until: string;
 }
@@ -201,6 +186,8 @@ export interface DbSquadRow {
   status: "IDLE" | "MARCHING" | "GARRISONED";
   current_q: number;
   current_r: number;
+  auto_return?: boolean;
+  auto_refill?: boolean;
 }
 
 export interface DbMarchRow {
@@ -218,6 +205,7 @@ export interface DbMarchRow {
   arrives_at: string;
   status: "MARCHING" | "RESOLVED" | "CANCELLED";
   battle_outcome?: BattleOutcome | null;
+  rematch_count?: number;
 }
 
 export interface DbBattleReportRow {
@@ -301,6 +289,8 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
     policyCode: row.policy_code ?? "FARM_ARMY",
     lastExpeditionAt: row.last_expedition_at ?? null,
     tacticPoints: Number(row.tactic_points ?? 600),
+    autoRecruit: Boolean(row.auto_recruit ?? false),
+    autoHeal: Boolean(row.auto_heal ?? false),
     lastSyncedAt: row.last_synced_at,
     newbieShieldUntil: row.newbie_shield_until,
   };
@@ -455,6 +445,8 @@ export function mapSquad(row: DbSquadRow): SquadEntity {
     status: row.status,
     currentQ: row.current_q,
     currentR: row.current_r,
+    autoReturn: row.auto_return ?? true,
+    autoRefill: row.auto_refill ?? true,
   };
 }
 
@@ -474,6 +466,7 @@ export function mapMarch(row: DbMarchRow): MarchEntity {
     arrivesAt: row.arrives_at,
     status: row.status,
     battleOutcome: row.battle_outcome ?? null,
+    rematchCount: Number(row.rematch_count ?? 0),
   };
 }
 

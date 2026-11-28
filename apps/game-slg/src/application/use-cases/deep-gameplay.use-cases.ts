@@ -163,3 +163,51 @@ export class EquipItemUseCase {
     });
   }
 }
+
+/** 현지 주둔 / 연속 전투 대치 부대 즉시 철수 유스케이스 */
+export class RecallSquadUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository,
+    private readonly deepRepo: IDeepGameplayRepository
+  ) {}
+
+  async execute(params: {
+    readonly userId: string;
+    readonly squadId: string;
+  }): Promise<{ readonly action: string }> {
+    const playerId = await resolveMyPlayerId(this.worldRepo, this.playerRepo, params.userId);
+    return this.deepRepo.recallSquadAtomic({
+      playerId,
+      squadId: params.squadId,
+    });
+  }
+}
+
+/** 편의 자동화(QoL: 자동 징병 · 자동 치료 · 자동 귀환 · 자동 병력 보충) 설정 저장 유스케이스 */
+export class UpdateQolSettingsUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository,
+    private readonly deepRepo: IDeepGameplayRepository
+  ) {}
+
+  async execute(params: {
+    readonly userId: string;
+    readonly autoRecruit?: boolean;
+    readonly autoHeal?: boolean;
+    readonly squadId?: string | null;
+    readonly autoReturn?: boolean;
+    readonly autoRefill?: boolean;
+  }): Promise<void> {
+    const playerId = await resolveMyPlayerId(this.worldRepo, this.playerRepo, params.userId);
+    await this.deepRepo.updateQolSettingsAtomic({
+      playerId,
+      autoRecruit: params.autoRecruit,
+      autoHeal: params.autoHeal,
+      squadId: params.squadId,
+      autoReturn: params.autoReturn,
+      autoRefill: params.autoRefill,
+    });
+  }
+}

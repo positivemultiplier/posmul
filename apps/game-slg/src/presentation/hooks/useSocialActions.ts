@@ -8,10 +8,13 @@ import {
   createRallyAction,
   joinRallyAction,
   postChatMessageAction,
+  recallSquadAction,
+  updateQolSettingsAction,
 } from "@/app/actions/social.actions";
 import { getEquipmentByCode } from "@/domain/services/equipment-catalog";
 import { soundEngine } from "../assets/sound-engine";
 import type { CreateRallyInput } from "../components/ChronicleAndBossModal";
+import type { QolUpdatePayload } from "../components/QolSettingsPopover";
 
 interface UseSocialActionsParams {
   readonly startTransition: TransitionStartFunction;
@@ -97,11 +100,39 @@ export function useSocialActions({
     });
   };
 
+  const handleRecallSquad = (squadId: string) => {
+    startTransition(async () => {
+      const res = await recallSquadAction({ squadId });
+      if (res.ok) {
+        setSnapshot(res.data);
+        soundEngine.playClick();
+        showToast("ok", "부대가 2배속으로 본성으로 귀환합니다!");
+      } else {
+        showToast("err", res.error);
+      }
+    });
+  };
+
+  const handleUpdateQol = (input: QolUpdatePayload) => {
+    startTransition(async () => {
+      const res = await updateQolSettingsAction(input);
+      if (res.ok) {
+        setSnapshot(res.data);
+        soundEngine.playClick();
+        showToast("ok", "편의 자동화 설정이 저장되었습니다.");
+      } else {
+        showToast("err", res.error);
+      }
+    });
+  };
+
   return {
     handleSendChat,
     handleAttackBoss,
     handleClaimChronicle,
     handleCreateRally,
     handleJoinRally,
+    handleRecallSquad,
+    handleUpdateQol,
   };
 }

@@ -168,3 +168,61 @@ export async function joinRallyAction(input: {
     return { ok: false, error: toErrorMessage(err) };
   }
 }
+
+const RecallSquadSchema = z.object({
+  squadId: z.string().uuid(),
+});
+
+const UpdateQolSettingsSchema = z.object({
+  autoRecruit: z.boolean().optional(),
+  autoHeal: z.boolean().optional(),
+  squadId: z.string().uuid().optional(),
+  autoReturn: z.boolean().optional(),
+  autoRefill: z.boolean().optional(),
+});
+
+export async function recallSquadAction(input: {
+  squadId: string;
+}): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = RecallSquadSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: "철수할 부대 정보가 올바르지 않습니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    await container.recallSquad.execute({
+      userId: actor.userId,
+      squadId: parsed.data.squadId,
+    });
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function updateQolSettingsAction(input: {
+  autoRecruit?: boolean;
+  autoHeal?: boolean;
+  squadId?: string;
+  autoReturn?: boolean;
+  autoRefill?: boolean;
+}): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = UpdateQolSettingsSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: "자동화 설정 입력값이 올바르지 않습니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    await container.updateQolSettings.execute({
+      userId: actor.userId,
+      autoRecruit: parsed.data.autoRecruit,
+      autoHeal: parsed.data.autoHeal,
+      squadId: parsed.data.squadId,
+      autoReturn: parsed.data.autoReturn,
+      autoRefill: parsed.data.autoRefill,
+    });
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}

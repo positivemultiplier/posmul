@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Castle, Compass, Flag, Gift, ShieldAlert, Skull, Sprout, Swords, Trash2, X } from "lucide-react";
+import { Castle, Compass, Flag, Gift, RotateCcw, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
 import type {
   CityEntity,
   HexTileEntity,
@@ -15,13 +15,15 @@ import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { calculateMarchDurationSeconds } from "@/domain/services/territory-policy";
 import { getRemainingHoldSeconds } from "@/domain/services/city-siege-policy";
-import { getEquipmentByCode } from "@/domain/services/equipment-catalog";
 import {
   calculateMarchMorale,
   getMoraleCombatMultiplier,
 } from "@/domain/services/morale-and-wounded";
+import { getSquadDispatchOrigin } from "@/domain/services/qol-and-rematch";
 import { estimateBattleOdds, FORMATION_SPECS } from "@/domain/services/synergy-and-formation";
+import { soundEngine } from "../assets/sound-engine";
 import type { CreateRallyInput } from "./ChronicleAndBossModal";
+import { TileBossCard } from "./TileBossCard";
 
 interface TileInspectorSheetProps {
   readonly tile: HexTileEntity;
@@ -34,7 +36,8 @@ interface TileInspectorSheetProps {
   readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
   readonly season: SeasonConfig;
   readonly isPending: boolean;
-  readonly onDispatchMarch: (squadId: string, q: number, r: number) => void;
+  readonly onDispatchMarch: (squadId: string, q: number, r: number, autoReturn?: boolean) => void;
+  readonly onRecallSquad?: (squadId: string) => void;
   readonly onAttackBoss?: (bossId: string, squadId: string) => void;
   readonly onCreateRally?: (input: CreateRallyInput) => void;
   readonly onTileAction: (params: {
@@ -71,20 +74,48 @@ export function TileInspectorSheet({
   season,
   isPending,
   onDispatchMarch,
+  onRecallSquad,
   onAttackBoss,
   onCreateRally,
   onTileAction,
   onAbandonTile,
   onClose,
 }: TileInspectorSheetProps) {
-  const idleSquads = mySquads.filter((s) => s.status === "IDLE" && s.commanderPgId && s.troopsCount >= 100);
-  const [selectedSquadId, setSelectedSquadId] = useState<string>(idleSquads[0]?.id ?? "");
+  const dispatchableSquads = mySquads.filter(
+    (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
+  );
+  const [selectedSquadId, setSelectedSquadId] = useState<string>(dispatchableSquads[0]?.id ?? "");
+  const [autoReturnOverride, setAutoReturnOverride] = useState<{
+    readonly squadId: string;
+    readonly value: boolean;
+  } | null>(null);
 
-  const activeSquad = idleSquads.find((s) => s.id === selectedSquadId) ?? idleSquads[0] ?? null;
+  const activeSquad =
+    dispatchableSquads.find((s) => s.id === selectedSquadId) ?? dispatchableSquads[0] ?? null;
+
+  const autoReturn =
+    activeSquad && autoReturnOverride?.squadId === activeSquad.id
+      ? autoReturnOverride.value
+      : (activeSquad?.autoReturn ?? true);
+
+  const garrisonedHere = useMemo(
+    () =>
+      mySquads.filter(
+        (s) => s.status === "GARRISONED" && s.currentQ === tile.q && s.currentR === tile.r
+      ),
+    [mySquads, tile.q, tile.r]
+  );
+
+  const dispatchOrigin = useMemo(() => {
+    if (!myPlayer) return null;
+    if (activeSquad) return getSquadDispatchOrigin(activeSquad, myPlayer);
+    return { q: myPlayer.homeQ, r: myPlayer.homeR, isGarrisoned: false };
+  }, [activeSquad, myPlayer]);
+
   const estSeconds =
-    myPlayer && activeSquad
+    myPlayer && activeSquad && dispatchOrigin
       ? calculateMarchDurationSeconds(
-          new HexCoord(myPlayer.homeQ, myPlayer.homeR),
+          new HexCoord(dispatchOrigin.q, dispatchOrigin.r),
           new HexCoord(tile.q, tile.r),
           activeSquad.troopType,
           season.speedMultiplier * (myPlayer.policyCode === "EXPEDITION" ? 1.2 : 1.0)
@@ -92,12 +123,12 @@ export function TileInspectorSheet({
       : null;
 
   const { marchDistance, expectedMorale, moraleMultiplier } = useMemo(() => {
-    if (!myPlayer) {
+    if (!myPlayer || !dispatchOrigin) {
       return { marchDistance: 0, expectedMorale: 100, moraleMultiplier: 1 };
     }
     const targetCoord = new HexCoord(tile.q, tile.r);
-    const homeCoord = new HexCoord(myPlayer.homeQ, myPlayer.homeR);
-    const dist = homeCoord.distanceTo(targetCoord);
+    const originCoord = new HexCoord(dispatchOrigin.q, dispatchOrigin.r);
+    const dist = originCoord.distanceTo(targetCoord);
     const hasNearbyFort = Boolean(
       allTiles?.some(
         (t) =>
@@ -112,7 +143,7 @@ export function TileInspectorSheet({
       expectedMorale: morale,
       moraleMultiplier: getMoraleCombatMultiplier(morale),
     };
-  }, [myPlayer, allTiles, tile.q, tile.r]);
+  }, [myPlayer, dispatchOrigin, allTiles, tile.q, tile.r]);
 
   const scout = useMemo(() => {
     if (!activeSquad) return null;
@@ -169,70 +200,43 @@ export function TileInspectorSheet({
         </button>
       </div>
 
+      {/* 현재 타일 현지 주둔 부대 고속 귀환 배너 */}
+      {garrisonedHere.length > 0 && onRecallSquad && (
+        <div className="mt-3 space-y-1.5 rounded-[2px] border border-emerald-400/50 bg-emerald-950/35 p-2.5">
+          {garrisonedHere.map((sq) => (
+            <div key={sq.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-emerald-200">
+                [현지 주둔] {sq.name} · {sq.troopsCount.toLocaleString()}명
+              </span>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => {
+                  soundEngine.playClick();
+                  onRecallSquad(sq.id);
+                }}
+                className="tactics-btn-gold flex items-center gap-1 rounded-[2px] px-2.5 py-1 text-[11px] font-bold disabled:opacity-45"
+              >
+                <RotateCcw className="h-3 w-3" />
+                주둔 부대 본성으로 2x 고속 귀환
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* 중원 월드 보스 카드 */}
-      {boss && boss.status === "ALIVE" && (() => {
-        const hpPct = Math.max(0, Math.min(100, Math.round((boss.currentHp / Math.max(1, boss.maxHp)) * 100)));
-        const rewardSpec = getEquipmentByCode(boss.rewardItemCode);
-        return (
-          <div className="mt-3 rounded-[2px] border border-[#A3362C]/75 bg-gradient-to-b from-[#2A171B] to-[#1A1418] p-3">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-bold text-rose-200">
-                <Skull className="h-3.5 w-3.5 text-rose-400" />
-                Lv.{boss.level} {boss.name} · {boss.title}
-              </span>
-              <span className="font-mono text-[10px] font-bold text-rose-300">{hpPct}%</span>
-            </div>
-            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-[1px] bg-[#110D10]">
-              <div
-                className="h-full bg-gradient-to-r from-[#9E2E26] to-[#EB6B5E] transition-all"
-                style={{ width: `${hpPct}%` }}
-              />
-            </div>
-            <div className="mt-1.5 flex items-center justify-between text-[10px] text-[#D7C4C6]">
-              <span className="font-mono">
-                HP {boss.currentHp.toLocaleString()} / {boss.maxHp.toLocaleString()}
-              </span>
-              <span className="text-[#F0D395]">
-                드랍: {rewardSpec ? `${rewardSpec.rarity}★ ${rewardSpec.name}` : boss.rewardItemCode}
-              </span>
-            </div>
-            {myPlayer && activeSquad && (onAttackBoss || onCreateRally) && (
-              <div className="mt-2.5 flex gap-1.5">
-                {onAttackBoss && (
-                  <button
-                    type="button"
-                    disabled={isPending}
-                    onClick={() => onAttackBoss(boss.id, activeSquad.id)}
-                    className="flex flex-1 items-center justify-center gap-1 rounded-[2px] bg-[#A3362C] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#BE3E32] disabled:opacity-45"
-                  >
-                    <Swords className="h-3.5 w-3.5" />
-                    보스 토벌 출격
-                  </button>
-                )}
-                {myPlayer.allianceId && onCreateRally && (
-                  <button
-                    type="button"
-                    disabled={isPending}
-                    onClick={() =>
-                      onCreateRally({
-                        squadId: activeSquad.id,
-                        targetQ: tile.q,
-                        targetR: tile.r,
-                        targetName: boss.name,
-                        targetBossId: boss.id,
-                      })
-                    }
-                    className="tactics-btn-gold flex flex-1 items-center justify-center gap-1 rounded-[2px] px-3 py-1.5 text-xs font-bold disabled:opacity-45"
-                  >
-                    <Flag className="h-3.5 w-3.5" />
-                    연맹 집결 소집
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        );
-      })()}
+      {boss && (
+        <TileBossCard
+          boss={boss}
+          tile={tile}
+          myPlayer={myPlayer}
+          activeSquad={activeSquad}
+          isPending={isPending}
+          onAttackBoss={onAttackBoss}
+          onCreateRally={onCreateRally}
+        />
+      )}
 
       {city?.bounty && (
         <div className="mt-3 rounded-[2px] border border-[#DFC186]/45 bg-[#2A2418]/75 p-3">
@@ -261,16 +265,21 @@ export function TileInspectorSheet({
 
       {/* 적/중립 타일 출진 */}
       {myPlayer && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && !isMyTile && (
-        <div className="mt-3 space-y-2.5 border-t border-[#4A5B6E]/45 pt-3">
-          {idleSquads.length > 0 ? (
+        <div className="mt-3 space-y-2 border-t border-[#4A5B6E]/45 pt-3">
+          {dispatchableSquads.length > 0 ? (
             <>
               <select
                 value={activeSquad?.id ?? ""}
-                onChange={(e) => setSelectedSquadId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSelectedSquadId(nextId);
+                  setAutoReturnOverride(null);
+                }}
                 className="w-full rounded-[2px] border border-[#536478] bg-[#141A22] px-3 py-2 text-xs text-white"
               >
-                {idleSquads.map((s) => (
+                {dispatchableSquads.map((s) => (
                   <option key={s.id} value={s.id}>
+                    {s.status === "GARRISONED" ? "[주둔] " : ""}
                     {s.name} ({TROOP_LABELS[s.troopType]} · {FORMATION_SPECS[s.formation ?? "BALANCED"].name} · {s.troopsCount.toLocaleString()}명)
                   </option>
                 ))}
@@ -320,14 +329,14 @@ export function TileInspectorSheet({
               )}
 
               {/* 출진 전 예상 사기(Morale) 배지 */}
-              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-[2px] border border-[#4A5B6E]/60 bg-[#141A22]/90 px-2.5 py-2 text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-[2px] border border-[#4A5B6E]/60 bg-[#141A22]/90 px-2.5 py-1.5 text-[11px]">
                 <span className="flex items-center gap-1.5 font-semibold text-[#C8D4E0]">
                   <Flag className="h-3.5 w-3.5 text-[#DFC186]" />
                   <span>
                     예상 사기 <strong className="font-mono text-[#FFF7E2]">{expectedMorale}%</strong>
                   </span>
                   <span className="font-mono text-[10px] text-[#9EB0C4]">
-                    (거리 {marchDistance}칸 · 전투력 ×{moraleMultiplier.toFixed(2)})
+                    ({dispatchOrigin?.isGarrisoned ? "주둔지 " : ""}거리 {marchDistance}칸 · ×{moraleMultiplier.toFixed(2)})
                   </span>
                 </span>
                 <span
@@ -347,14 +356,29 @@ export function TileInspectorSheet({
                 </span>
               </div>
 
+              {/* 점령 후 자동 귀환 / 현지 주둔 체크박스 */}
+              <label className="flex cursor-pointer items-center gap-2 rounded-[2px] border border-[#435263]/70 bg-[#151C24] px-2.5 py-1.5 text-[11px] text-[#E4ECF4] hover:border-[#BDA06E]/65">
+                <input
+                  type="checkbox"
+                  checked={autoReturn}
+                  onChange={(e) => {
+                    if (!activeSquad) return;
+                    soundEngine.playClick();
+                    setAutoReturnOverride({ squadId: activeSquad.id, value: e.target.checked });
+                  }}
+                  className="h-3.5 w-3.5 accent-[#DFC186]"
+                />
+                <span>점령 후 자동 귀환 (끄면 현지 주둔 · 연쇄 개척)</span>
+              </label>
+
               <button
                 type="button"
                 disabled={isPending || !activeSquad}
-                onClick={() => activeSquad && onDispatchMarch(activeSquad.id, tile.q, tile.r)}
+                onClick={() => activeSquad && onDispatchMarch(activeSquad.id, tile.q, tile.r, autoReturn)}
                 className="flex w-full items-center justify-center gap-2 rounded-[2px] bg-[#A3362C] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#BE3E32] disabled:opacity-50"
               >
                 <Swords className="h-4 w-4" />
-                {city ? "기부 성채 공성 출진" : "인접 영토 개척 출진"}
+                {city ? "기부 성채 공성 출진" : dispatchOrigin?.isGarrisoned ? "주둔지 연쇄 개척 출진" : "인접 영토 개척 출진"}
                 {estSeconds !== null ? ` (${estSeconds}초)` : ""}
               </button>
 
@@ -381,24 +405,24 @@ export function TileInspectorSheet({
           ) : (
             <div className="flex items-center gap-2 rounded-[2px] bg-[#141A22] p-2.5 text-xs text-amber-300">
               <ShieldAlert className="h-4 w-4 shrink-0" />
-              출진 가능한 대기 부대가 없습니다. [군영]에서 병력을 배치해 주세요.
+              출진 가능한 대기·주둔 부대가 없습니다. [군영]에서 병력을 배치해 주세요.
             </div>
           )}
         </div>
       )}
 
-      {/* ★ 내 점령 영토 4대 정통 전술 명령: 소탕(EXP) · 둔전(자원수확) · 전진 요새 · 포기 ★ */}
+      {/* 내 점령 영토 4대 정통 전술 명령 */}
       {isMyTile && !tile.cityId && !isMyHome && (
         <div className="mt-3 space-y-2.5 border-t border-[#4A5B6E]/45 pt-3">
-          {idleSquads.length > 0 && (
+          {dispatchableSquads.length > 0 && (
             <select
               value={activeSquad?.id ?? ""}
               onChange={(e) => setSelectedSquadId(e.target.value)}
               className="w-full rounded-[2px] border border-[#536478] bg-[#141A22] px-2.5 py-1.5 text-xs text-white"
             >
-              {idleSquads.map((s) => (
+              {dispatchableSquads.map((s) => (
                 <option key={s.id} value={s.id}>
-                  소탕 부대: {s.name} ({s.troopsCount.toLocaleString()}명)
+                  소탕 부대: {s.status === "GARRISONED" ? "[주둔] " : ""}{s.name} ({s.troopsCount.toLocaleString()}명)
                 </option>
               ))}
             </select>

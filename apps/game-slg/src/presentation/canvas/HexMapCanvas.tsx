@@ -10,11 +10,12 @@ import type {
   WorldBossEntity,
 } from "@/domain/entities/game-models";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
+import type { GarrisonedSquadMarker } from "./garrison-rematch-overlay";
 import { renderTopWorldOverlay } from "./hud-overlay-renderer";
 import { PixiWorldEngine, type WorldCameraState } from "./pixi-world-engine";
 import type { AtmosphereMode } from "./world-atmosphere-overlay";
 
-export type { AtmosphereMode };
+export type { AtmosphereMode, GarrisonedSquadMarker };
 
 const HEX_SIZE = 34;
 const ISO_Y = 0.86;
@@ -25,6 +26,7 @@ const CAMERA_LERP = 0.16;
 const VIEWPORT_THROTTLE_MS = 150;
 const EMPTY_WORLD_BOSSES: ReadonlyArray<WorldBossEntity> = [];
 const EMPTY_ACTIVE_RALLIES: ReadonlyArray<AllianceRallyEntity> = [];
+const EMPTY_GARRISONED_SQUADS: ReadonlyArray<GarrisonedSquadMarker> = [];
 
 export interface ViewportTileBounds {
   readonly minQ: number;
@@ -53,6 +55,7 @@ interface HexMapCanvasProps {
   readonly activeMarches: ReadonlyArray<MarchEntity>;
   readonly worldBosses?: ReadonlyArray<WorldBossEntity>;
   readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
+  readonly garrisonedSquads?: ReadonlyArray<GarrisonedSquadMarker>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
   readonly focusCoord: { readonly q: number; readonly r: number; readonly nonce: number } | null;
   readonly highlightedTileKeys: ReadonlySet<string>;
@@ -91,6 +94,7 @@ export function HexMapCanvas({
   activeMarches,
   worldBosses = EMPTY_WORLD_BOSSES,
   activeRallies = EMPTY_ACTIVE_RALLIES,
+  garrisonedSquads = EMPTY_GARRISONED_SQUADS,
   selectedCoord,
   focusCoord,
   highlightedTileKeys,
@@ -145,6 +149,7 @@ export function HexMapCanvas({
     activeMarches,
     worldBosses,
     activeRallies,
+    garrisonedSquads,
     selectedCoord,
     highlightedTileKeys,
     showTileLevels,
@@ -159,6 +164,7 @@ export function HexMapCanvas({
     activeMarches,
     worldBosses,
     activeRallies,
+    garrisonedSquads,
     selectedCoord,
     highlightedTileKeys,
     showTileLevels,
@@ -355,6 +361,7 @@ export function HexMapCanvas({
         activeMarches: latest.activeMarches,
         worldBosses: latest.worldBosses,
         activeRallies: latest.activeRallies,
+        garrisonedSquads: latest.garrisonedSquads,
         selectedCoord: latest.selectedCoord,
         highlightedTileKeys: latest.highlightedTileKeys,
         showTileLevels: latest.showTileLevels,

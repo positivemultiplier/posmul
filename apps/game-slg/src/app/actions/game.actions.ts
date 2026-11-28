@@ -35,6 +35,7 @@ const DispatchMarchSchema = z.object({
   squadId: z.string().uuid(),
   targetQ: z.number().int().min(0).max(39),
   targetR: z.number().int().min(0).max(39),
+  autoReturn: z.boolean().optional(),
 });
 
 const BannerEnum = z.enum(["STANDARD", "WARRIOR_PICKUP", "STRATEGIST_PICKUP"]);
@@ -142,6 +143,7 @@ export async function dispatchMarchAction(input: {
   squadId: string;
   targetQ: number;
   targetR: number;
+  autoReturn?: boolean;
 }): Promise<ActionResult<WorldSnapshotDto>> {
   try {
     const parsed = DispatchMarchSchema.safeParse(input);

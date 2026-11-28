@@ -1,5 +1,6 @@
 import type { MarchEntity, SquadEntity } from "@/domain/entities/game-models";
 import type {
+  IDeepGameplayRepository,
   IGameWorldRepository,
   IMarchRepository,
   IPlayerRepository,
@@ -14,6 +15,7 @@ import {
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import type { FormationType } from "@/domain/services/synergy-and-formation";
 import { canAttackCity } from "@/domain/services/city-siege-policy";
+import { getSquadDispatchOrigin } from "@/domain/services/qol-and-rematch";
 import {
   calculateMarchDurationSeconds,
   validateMarchTarget,
@@ -115,12 +117,13 @@ export class ConfigureSquadUseCase {
   }
 }
 
-/** 타일 개척 / 기부 성채 공성 출진 유스케이스 */
+/** 타일 개척 / 기부 성채 공성 출진 유스케이스 (현지 주둔 연쇄 출진 및 자동 귀환 토글 지원) */
 export class DispatchMarchUseCase {
   constructor(
     private readonly worldRepo: IGameWorldRepository,
     private readonly playerRepo: IPlayerRepository,
-    private readonly marchRepo: IMarchRepository
+    private readonly marchRepo: IMarchRepository,
+    private readonly deepRepo: IDeepGameplayRepository
   ) {}
 
   async execute(params: {
@@ -128,6 +131,7 @@ export class DispatchMarchUseCase {
     readonly squadId: string;
     readonly targetQ: number;
     readonly targetR: number;
+    readonly autoReturn?: boolean;
   }): Promise<MarchEntity> {
     const season = await this.worldRepo.getActiveSeason();
     if (!season) throw new Error("활성 시즌이 없습니다.");
@@ -143,10 +147,20 @@ export class DispatchMarchUseCase {
 
     const squad = squads.find((s) => s.id === params.squadId);
     if (!squad) throw new Error("부대를 찾을 수 없습니다.");
-    if (squad.status !== "IDLE") throw new Error("이미 행군 중인 부대입니다.");
+    if (squad.status !== "IDLE" && squad.status !== "GARRISONED") {
+      throw new Error("이미 행군 중인 부대입니다.");
+    }
     if (!squad.commanderPgId) throw new Error("부대 주장을 먼저 배치해야 출진할 수 있습니다.");
     if (squad.troopsCount < 100) throw new Error("최소 100명 이상의 병력이 배치되어야 출진합니다.");
     if (!targetTile) throw new Error("유효하지 않은 목표 좌표입니다.");
+
+    if (params.autoReturn !== undefined && params.autoReturn !== (squad.autoReturn ?? true)) {
+      await this.deepRepo.updateQolSettingsAtomic({
+        playerId: player.id,
+        squadId: squad.id,
+        autoReturn: params.autoReturn,
+      });
+    }
 
     const friendlyKeys = new Set<string>();
     let ownedCount = 0;
@@ -183,7 +197,8 @@ export class DispatchMarchUseCase {
       }
     }
 
-    const origin = new HexCoord(player.homeQ, player.homeR);
+    const dispatchOrigin = getSquadDispatchOrigin(squad, player);
+    const origin = new HexCoord(dispatchOrigin.q, dispatchOrigin.r);
     const target = new HexCoord(targetTile.q, targetTile.r);
     const hasNearbyFort = tiles.some(
       (t) =>

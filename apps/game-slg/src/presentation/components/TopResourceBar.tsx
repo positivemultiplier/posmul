@@ -2,15 +2,23 @@
 
 import { useEffect, useState } from "react";
 import { Coins, Compass, Flame, Hammer, Mountain, Music, Shield, Trophy, Volume2, VolumeX, Wheat } from "lucide-react";
-import type { PlayerEntity, SeasonConfig } from "@/domain/entities/game-models";
+import type { PlayerEntity, SeasonConfig, SquadEntity } from "@/domain/entities/game-models";
 import { computeSyncedResources } from "@/domain/services/resource-sync.service";
 import { isNightShieldActive } from "@/domain/services/territory-policy";
 import { soundEngine } from "../assets/sound-engine";
+import { QolSettingsPopover, type QolUpdatePayload } from "./QolSettingsPopover";
 
 interface TopResourceBarProps {
   readonly season: SeasonConfig;
   readonly player: PlayerEntity | null;
   readonly ownedTileCount: number;
+  readonly squads?: ReadonlyArray<SquadEntity>;
+  readonly showTileLevels?: boolean;
+  readonly showSupplyRange?: boolean;
+  readonly isPending?: boolean;
+  readonly onToggleTileLevels?: () => void;
+  readonly onToggleSupplyRange?: () => void;
+  readonly onUpdateQol?: (input: QolUpdatePayload) => void;
   readonly onOpenAuth: () => void;
   readonly onOpenRanking?: () => void;
 }
@@ -19,6 +27,13 @@ export function TopResourceBar({
   season,
   player,
   ownedTileCount,
+  squads = [],
+  showTileLevels = true,
+  showSupplyRange = true,
+  isPending = false,
+  onToggleTileLevels,
+  onToggleSupplyRange,
+  onUpdateQol,
   onOpenAuth,
   onOpenRanking,
 }: TopResourceBarProps) {
@@ -69,6 +84,18 @@ export function TopResourceBar({
           <ResourceChip icon={<Hammer className="h-3.5 w-3.5 text-sky-400" />} label="철광" value={liveRes.iron} />
           <ResourceChip icon={<Mountain className="h-3.5 w-3.5 text-stone-300" />} label="석재" value={liveRes.stone} />
           <ResourceChip icon={<Coins className="h-3.5 w-3.5 text-imperial-gold" />} label="금화" value={liveRes.gold} />
+          {player && onUpdateQol && onToggleTileLevels && onToggleSupplyRange && (
+            <QolSettingsPopover
+              player={player}
+              squads={squads}
+              showTileLevels={showTileLevels}
+              showSupplyRange={showSupplyRange}
+              isPending={isPending}
+              onToggleTileLevels={onToggleTileLevels}
+              onToggleSupplyRange={onToggleSupplyRange}
+              onUpdateQol={onUpdateQol}
+            />
+          )}
           {onOpenRanking && (
             <button
               type="button"

@@ -12,6 +12,11 @@ import {
   drawAllianceRallyMarkers,
   drawWorldBossMarkers,
 } from "./boss-rally-overlay";
+import {
+  drawGarrisonedSquadMarkers,
+  drawRematchStandbyMarker,
+  type GarrisonedSquadMarker,
+} from "./garrison-rematch-overlay";
 import { drawTileBattleClash } from "./hex-city-models";
 import type { WorldCameraState } from "./pixi-world-engine";
 import {
@@ -25,6 +30,7 @@ const HEX_SIZE = 34;
 const ISO_Y = 0.86;
 const EMPTY_WORLD_BOSSES: ReadonlyArray<WorldBossEntity> = [];
 const EMPTY_ACTIVE_RALLIES: ReadonlyArray<AllianceRallyEntity> = [];
+const EMPTY_GARRISONED_SQUADS: ReadonlyArray<GarrisonedSquadMarker> = [];
 
 const PROVINCE_LABELS: ReadonlyArray<{
   readonly q: number;
@@ -101,6 +107,7 @@ export interface RenderTopOverlayParams {
   readonly activeMarches: ReadonlyArray<MarchEntity>;
   readonly worldBosses?: ReadonlyArray<WorldBossEntity>;
   readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
+  readonly garrisonedSquads?: ReadonlyArray<GarrisonedSquadMarker>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
   readonly highlightedTileKeys: ReadonlySet<string>;
   readonly showTileLevels: boolean;
@@ -127,6 +134,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     activeMarches,
     worldBosses = EMPTY_WORLD_BOSSES,
     activeRallies = EMPTY_ACTIVE_RALLIES,
+    garrisonedSquads = EMPTY_GARRISONED_SQUADS,
     selectedCoord,
     highlightedTileKeys,
     showTileLevels,
@@ -329,6 +337,9 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   // 6-2. 최상단 연맹 공성 집결 소집 마커 (황금+크림슨 펄스 링 · 상단 집결 배지)
   drawAllianceRallyMarkers(ctx, HEX_SIZE, activeRallies, minX, maxX, minY, maxY, nowMs);
 
+  // 6-2b. 현지 주둔 부대(GARRISONED) 주장 얼굴 + 이중 방패 링 마커
+  drawGarrisonedSquadMarkers(ctx, HEX_SIZE, garrisonedSquads, getCachedPortrait, minX, maxX, minY, maxY);
+
   // 6-3. 전장 시네마틱 파티클 (공성 성채 화염 불티/연기 · 행군 말발굽 먼지 구름)
   drawBattlefieldParticles({
     ctx,
@@ -351,11 +362,19 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     const endMs = new Date(march.arrivesAt).getTime();
     const isMine = march.playerId === myPlayerId;
     const isReturn = march.actionType === "RETURN";
+    const isRematch = march.actionType === "REMATCH";
     const portraitImg = getCachedPortrait(march.commanderPortraitUrl);
 
-    if (isReturn && nowMs < battleEndsMs) {
+    if ((isReturn || isRematch) && nowMs < battleEndsMs) {
       const clashProgress = Math.max(0, Math.min(1, (nowMs - startMs) / Math.max(1, battleEndsMs - startMs)));
-      drawTileBattleClash({ ctx, x: originPx.x, y: originPx.y, march, portraitImg, progress: clashProgress, nowMs });
+      const clashPx = isRematch ? targetPx : originPx;
+      drawTileBattleClash({ ctx, x: clashPx.x, y: clashPx.y, march, portraitImg, progress: clashProgress, nowMs });
+      continue;
+    }
+
+    if (isRematch) {
+      const remainSec = Math.max(0, Math.ceil((endMs - nowMs) / 1000));
+      drawRematchStandbyMarker(ctx, targetPx.x, targetPx.y, march, portraitImg, remainSec, nowMs);
       continue;
     }
 
