@@ -1,16 +1,24 @@
 "use client";
 
-import { useState } from "react";
-import { BookMarked, Plus, RotateCcw, Sparkles } from "lucide-react";
-import type { PlayerEntity, PlayerGeneralEntity } from "@/domain/entities/game-models";
+import { useMemo, useState } from "react";
+import { BookMarked, BookOpen, Crown, Plus, RotateCcw, Sparkles, Sword, Wind } from "lucide-react";
+import type {
+  EquipmentSlot,
+  PlayerEntity,
+  PlayerEquipmentEntity,
+  PlayerGeneralEntity,
+} from "@/domain/entities/game-models";
+import { getEquipmentByCode, sumEquipmentBonuses } from "@/domain/services/equipment-catalog";
 import { getGeneralStatPoints } from "@/domain/services/policy-and-tactics";
 import { TACTICS_CATALOG } from "@/domain/services/tactics-catalog";
 import { soundEngine } from "../assets/sound-engine";
+import { EQUIPMENT_SLOT_META, formatEquipmentStats } from "./EquipmentSlotBadges";
 import { TacticsHeroCard } from "./TacticsHeroCard";
 
 interface GeneralTrainingPanelProps {
   readonly player: PlayerEntity;
   readonly generals: ReadonlyArray<PlayerGeneralEntity>;
+  readonly equipments?: ReadonlyArray<PlayerEquipmentEntity>;
   readonly isPending: boolean;
   readonly onUpgradeGeneral: (params: {
     pgId: string;
@@ -21,19 +29,23 @@ interface GeneralTrainingPanelProps {
     addLeadership: number;
     addSpeed: number;
   }) => void;
+  readonly onEquipItem?: (equipmentId: string, pgId: string | null) => void;
   readonly onBack: () => void;
 }
 
 /**
  * 장수 실전 육성 패널:
+ * - 보물 3슬롯(무기·명마·병서) 즉시 장착/해제
  * - 보조 전법 2슬롯 장착/교체 (전법점 120 소모, 8라운드 전투 시뮬레이터 100% 실전 반영)
  * - 레벨업·각성 자유 스탯 포인트 배분 (무력/지력/통솔/속도)
  */
 export function GeneralTrainingPanel({
   player,
   generals,
+  equipments = [],
   isPending,
   onUpgradeGeneral,
+  onEquipItem,
   onBack,
 }: GeneralTrainingPanelProps) {
   const [selectedPgId, setSelectedPgId] = useState<string>(generals[0]?.id ?? "");
@@ -45,6 +57,11 @@ export function GeneralTrainingPanel({
   const [addIntellect, setAddIntellect] = useState(0);
   const [addLeadership, setAddLeadership] = useState(0);
   const [addSpeed, setAddSpeed] = useState(0);
+
+  const generalNameById = useMemo(
+    () => new Map(generals.map((pg) => [pg.id, pg.general.name])),
+    [generals]
+  );
 
   const selectHero = (pg: PlayerGeneralEntity) => {
     soundEngine.playClick();
@@ -70,6 +87,12 @@ export function GeneralTrainingPanel({
     bonusSpeed: current.bonusSpeed ?? 0,
   });
 
+  const equipBonus = sumEquipmentBonuses([
+    current.weaponCode,
+    current.mountCode,
+    current.bookCode,
+  ]);
+
   const pendingAdd = addMight + addIntellect + addLeadership + addSpeed;
   const availPts = Math.max(0, ptSummary.remainingPoints - pendingAdd);
 
@@ -77,14 +100,23 @@ export function GeneralTrainingPanel({
   if (tactic1 && tactic1 !== (current.equippedTactic1 ?? "")) tpCost += 120;
   if (tactic2 && tactic2 !== (current.equippedTactic2 ?? "")) tpCost += 120;
 
+  const currentSlotCode: Record<EquipmentSlot, string | null | undefined> = {
+    WEAPON: current.weaponCode,
+    MOUNT: current.mountCode,
+    BOOK: current.bookCode,
+  };
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between border-b border-[#BDA06E]/30 pb-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <BookMarked className="h-4 w-4 text-[#DFC186]" />
-          <span className="text-xs font-bold text-[#EFE7D6]">장수 전법 장착 · 능력치 배분</span>
+          <span className="text-xs font-bold text-[#EFE7D6]">장수 보물 · 전법 · 능력치 육성</span>
           <span className="rounded-[2px] border border-[#DFC186]/50 bg-[#2B251A] px-2 py-0.5 font-mono text-[11px] font-bold text-[#F0D395]">
             전법점 {player.tacticPoints.toLocaleString()}
+          </span>
+          <span className="rounded-[2px] border border-[#536478]/70 bg-[#1B232D] px-2 py-0.5 font-mono text-[11px] text-[#C8D4E0]">
+            보유 보물 {equipments.length}점
           </span>
         </div>
         <button
@@ -122,6 +154,100 @@ export function GeneralTrainingPanel({
         </div>
 
         <div className="space-y-3 sm:col-span-8">
+          {/* 보물 3슬롯 (무기 · 명마 · 병서) 실전 장착 */}
+          <div className="space-y-2 rounded-[2px] border border-[#BDA06E]/45 bg-[#151C24] p-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="flex items-center gap-1.5 font-bold text-[#F0D395]">
+                <Crown className="h-3.5 w-3.5 text-[#DFC186]" />
+                보물 3슬롯 장착 (무기 · 명마 · 병서)
+              </span>
+              <span className="text-[10px] text-[#9EB0C4]">선택 즉시 실전 스탯 반영</span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {EQUIPMENT_SLOT_META.map((meta) => {
+                const slotItems = equipments.filter((e) => e.slot === meta.slot);
+                const equippedEntity =
+                  slotItems.find((e) => e.equippedPgId === current.id) ?? null;
+                const activeCode = equippedEntity?.itemCode ?? currentSlotCode[meta.slot];
+                const activeSpec = getEquipmentByCode(activeCode);
+                const Icon =
+                  meta.slot === "WEAPON" ? Sword : meta.slot === "MOUNT" ? Wind : BookOpen;
+
+                return (
+                  <div
+                    key={meta.slot}
+                    className="flex flex-col justify-between rounded-[2px] border border-[#3E4C5C] bg-[#1A222C] p-2"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-bold ${meta.badgeTone}`}
+                        >
+                          <Icon className="h-3 w-3" />
+                          {meta.label}
+                        </span>
+                        {activeSpec && (
+                          <span className="font-mono text-[10px] font-bold text-[#F0D395]">
+                            {activeSpec.rarity}★
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-1.5 min-h-[30px]">
+                        {activeSpec ? (
+                          <>
+                            <p className="truncate text-[11px] font-bold text-[#FFF7E2]">
+                              {activeSpec.name}
+                            </p>
+                            <p className="truncate font-mono text-[10px] text-[#DFC186]">
+                              {formatEquipmentStats(activeSpec)}
+                            </p>
+                          </>
+                        ) : (
+                          <p className="text-[10px] text-[#7D8E9E]">미장착</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <select
+                      disabled={isPending || !onEquipItem || slotItems.length === 0}
+                      value={equippedEntity?.id ?? ""}
+                      onChange={(e) => {
+                        if (!onEquipItem) return;
+                        const nextId = e.target.value;
+                        soundEngine.playClick();
+                        if (!nextId) {
+                          if (equippedEntity) onEquipItem(equippedEntity.id, null);
+                          return;
+                        }
+                        onEquipItem(nextId, current.id);
+                      }}
+                      className="mt-2 w-full rounded-[2px] border border-[#536478] bg-[#131920] px-1.5 py-1 text-[10px] text-[#EFE7D6] disabled:opacity-45"
+                    >
+                      <option value="">
+                        {slotItems.length === 0 ? "보유 보물 없음" : "-- 장착 해제 --"}
+                      </option>
+                      {slotItems.map((item) => {
+                        const spec = getEquipmentByCode(item.itemCode);
+                        const holderName =
+                          item.equippedPgId && item.equippedPgId !== current.id
+                            ? generalNameById.get(item.equippedPgId) ?? "타 장수"
+                            : null;
+                        return (
+                          <option key={item.id} value={item.id}>
+                            [{item.rarity}★] {spec?.name ?? item.itemCode}
+                            {holderName ? ` (${holderName})` : ""}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           {/* 보조 전법 2슬롯 장착 */}
           <div className="space-y-2 rounded-[2px] border border-[#4A5B6E]/60 bg-[#151C24] p-3">
             <div className="flex items-center justify-between text-xs">
@@ -172,10 +298,38 @@ export function GeneralTrainingPanel({
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               {[
-                { label: "무력", base: current.general.might, bonus: current.bonusMight ?? 0, add: addMight, set: setAddMight },
-                { label: "지력", base: current.general.intellect, bonus: current.bonusIntellect ?? 0, add: addIntellect, set: setAddIntellect },
-                { label: "통솔", base: current.general.leadership, bonus: current.bonusLeadership ?? 0, add: addLeadership, set: setAddLeadership },
-                { label: "속도", base: current.general.speed, bonus: current.bonusSpeed ?? 0, add: addSpeed, set: setAddSpeed },
+                {
+                  label: "무력",
+                  base: current.general.might,
+                  bonus: current.bonusMight ?? 0,
+                  eq: equipBonus.mightBonus,
+                  add: addMight,
+                  set: setAddMight,
+                },
+                {
+                  label: "지력",
+                  base: current.general.intellect,
+                  bonus: current.bonusIntellect ?? 0,
+                  eq: equipBonus.intellectBonus,
+                  add: addIntellect,
+                  set: setAddIntellect,
+                },
+                {
+                  label: "통솔",
+                  base: current.general.leadership,
+                  bonus: current.bonusLeadership ?? 0,
+                  eq: equipBonus.leadershipBonus,
+                  add: addLeadership,
+                  set: setAddLeadership,
+                },
+                {
+                  label: "속도",
+                  base: current.general.speed,
+                  bonus: current.bonusSpeed ?? 0,
+                  eq: equipBonus.speedBonus,
+                  add: addSpeed,
+                  set: setAddSpeed,
+                },
               ].map((s) => (
                 <div
                   key={s.label}
@@ -184,6 +338,7 @@ export function GeneralTrainingPanel({
                   <div>
                     <span className="text-[#AEB9C6]">{s.label} </span>
                     <span className="font-mono font-bold text-[#FFF7E2]">{s.base + s.bonus}</span>
+                    {s.eq > 0 && <span className="ml-1 font-mono text-[10px] text-[#DFC186]">+{s.eq}</span>}
                     {s.add > 0 && <span className="ml-1 font-mono text-emerald-300">+{s.add}</span>}
                   </div>
                   <button
@@ -201,7 +356,13 @@ export function GeneralTrainingPanel({
 
           <button
             type="button"
-            disabled={isPending || (tpCost === 0 && pendingAdd === 0 && tactic1 === (current.equippedTactic1 ?? "") && tactic2 === (current.equippedTactic2 ?? ""))}
+            disabled={
+              isPending ||
+              (tpCost === 0 &&
+                pendingAdd === 0 &&
+                tactic1 === (current.equippedTactic1 ?? "") &&
+                tactic2 === (current.equippedTactic2 ?? ""))
+            }
             onClick={() =>
               onUpgradeGeneral({
                 pgId: current.id,

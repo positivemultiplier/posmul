@@ -1,6 +1,7 @@
-import type { PolicyCode } from "@/domain/entities/game-models";
+import type { PlayerEquipmentEntity, PolicyCode } from "@/domain/entities/game-models";
 import type { IDeepGameplayRepository } from "@/domain/ports/repositories";
 import { getGameAdminClient } from "../supabase/admin";
+import { mapPlayerEquipment, type DbPlayerEquipmentRow } from "./mappers";
 
 /** 소탕 · 둔전 · 전진 요새 · 장수 전법/스탯 · 시장 교역 · 탐방 · 치세 정책 인프라 어댑터 */
 export class SupabaseDeepGameplayRepository implements IDeepGameplayRepository {
@@ -101,5 +102,53 @@ export class SupabaseDeepGameplayRepository implements IDeepGameplayRepository {
       p_policy_code: params.policyCode,
     });
     if (error) throw new Error(error.message);
+  }
+
+  async getPlayerEquipments(playerId: string): Promise<PlayerEquipmentEntity[]> {
+    const db = getGameAdminClient();
+    const { data, error } = await db
+      .schema("vertical_game")
+      .from("player_equipments")
+      .select("*")
+      .eq("player_id", playerId)
+      .order("rarity", { ascending: false })
+      .order("created_at", { ascending: false });
+    if (error) throw new Error(`보유 보물 조회 실패: ${error.message}`);
+    return ((data ?? []) as DbPlayerEquipmentRow[]).map(mapPlayerEquipment);
+  }
+
+  async healWoundedAtomic(params: {
+    readonly playerId: string;
+    readonly amount: number;
+  }): Promise<{ readonly healed: number; readonly foodSpent: number }> {
+    const db = getGameAdminClient();
+    const { data, error } = await db.schema("vertical_game").rpc("rpc_heal_wounded_atomic", {
+      p_player_id: params.playerId,
+      p_amount: params.amount,
+    });
+    if (error) throw new Error(error.message);
+    const payload = (data ?? {}) as { healed?: number; food_spent?: number };
+    return {
+      healed: Number(payload.healed ?? 0),
+      foodSpent: Number(payload.food_spent ?? 0),
+    };
+  }
+
+  async equipItemAtomic(params: {
+    readonly playerId: string;
+    readonly equipmentId: string;
+    readonly pgId: string | null;
+  }): Promise<{ readonly action: string }> {
+    const db = getGameAdminClient();
+    const { data, error } = await db.schema("vertical_game").rpc("rpc_equip_item_atomic", {
+      p_player_id: params.playerId,
+      p_equipment_id: params.equipmentId,
+      p_pg_id: params.pgId,
+    });
+    if (error) throw new Error(error.message);
+    const payload = (data ?? {}) as { action?: string };
+    return {
+      action: payload.action ?? (params.pgId ? "EQUIPPED" : "UNEQUIPPED"),
+    };
   }
 }

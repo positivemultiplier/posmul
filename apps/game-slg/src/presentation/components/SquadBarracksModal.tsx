@@ -5,6 +5,7 @@ import { BookOpen, ScrollText, Shield, Sparkles, Swords, X } from "lucide-react"
 import type {
   GeneralEntity,
   PlayerEntity,
+  PlayerEquipmentEntity,
   PlayerGeneralEntity,
   SquadEntity,
 } from "@/domain/entities/game-models";
@@ -15,6 +16,7 @@ import {
 import { getRecommendedSubTactics } from "@/domain/services/tactics-catalog";
 import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
+import { EquipmentSlotBadges } from "./EquipmentSlotBadges";
 import { FormationStagePanel } from "./FormationStagePanel";
 import { GeneralTrainingPanel } from "./GeneralTrainingPanel";
 import { HeroAndTacticsCodex } from "./HeroAndTacticsCodex";
@@ -25,6 +27,7 @@ interface SquadBarracksModalProps {
   readonly squads: ReadonlyArray<SquadEntity>;
   readonly generals: ReadonlyArray<PlayerGeneralEntity>;
   readonly allGenerals: ReadonlyArray<GeneralEntity>;
+  readonly equipments?: ReadonlyArray<PlayerEquipmentEntity>;
   readonly isPending: boolean;
   readonly onSaveSquad: (params: {
     squadId: string;
@@ -44,6 +47,7 @@ interface SquadBarracksModalProps {
     addLeadership: number;
     addSpeed: number;
   }) => void;
+  readonly onEquipItem?: (equipmentId: string, pgId: string | null) => void;
   readonly onClose: () => void;
 }
 
@@ -61,9 +65,11 @@ export function SquadBarracksModal({
   squads,
   generals,
   allGenerals,
+  equipments = [],
   isPending,
   onSaveSquad,
   onUpgradeGeneral,
+  onEquipItem,
   onClose,
 }: SquadBarracksModalProps) {
   const [viewMode, setViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING">("SQUAD");
@@ -176,8 +182,10 @@ export function SquadBarracksModal({
             <GeneralTrainingPanel
               player={player}
               generals={generals}
+              equipments={equipments}
               isPending={isPending}
               onUpgradeGeneral={onUpgradeGeneral}
+              onEquipItem={onEquipItem}
               onBack={() => setViewMode("SQUAD")}
             />
           ) : (
@@ -377,22 +385,14 @@ export function SquadBarracksModal({
                             </div>
                           </div>
 
-                          {/* 병서(두루마리) 3슬롯 미니 아이콘 */}
-                          <div className="mt-2 grid grid-cols-3 gap-1">
-                            {[
-                              "from-[#8C6A2E] to-[#4E3814] border-[#DFC186]/70",
-                              "from-[#6A3E7D] to-[#3A1F47] border-[#C59AE0]/60",
-                              "from-[#2F6A73] to-[#1A3D42] border-[#7FD1DC]/60",
-                            ].map((tone, i) => (
-                              <div
-                                key={i}
-                                className={`flex h-6 items-center justify-center rounded-[2px] border bg-gradient-to-b ${pg ? tone : "border-[#3C4A59] from-[#1E2630] to-[#151B22] opacity-45"
-                                  }`}
-                              >
-                                <ScrollText className="h-3 w-3 text-[#FFF4D6]/85" />
-                              </div>
-                            ))}
-                          </div>
+                          {/* 보물 3슬롯 (무기·명마·병서) 미니 인디케이터 */}
+                          <EquipmentSlotBadges
+                            pg={pg}
+                            onOpenTraining={() => {
+                              soundEngine.playClick();
+                              setViewMode("TRAINING");
+                            }}
+                          />
                         </div>
                       );
                     })}
@@ -450,7 +450,7 @@ export function SquadBarracksModal({
                         className="flex items-center gap-1.5 rounded-[2px] border border-[#DFC186]/55 bg-[#2A2418] px-3 py-2 text-xs font-semibold text-[#F0D395] hover:bg-[#383020]"
                       >
                         <ScrollText className="h-3.5 w-3.5 text-[#DFC186]" />
-                        전법·스탯 육성
+                        보물·전법 육성
                       </button>
                       <button
                         type="button"

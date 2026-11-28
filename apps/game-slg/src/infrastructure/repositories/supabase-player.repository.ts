@@ -188,6 +188,16 @@ export class SupabasePlayerRepository implements IPlayerRepository {
         },
       ]);
 
+    // 5. 신규 군주 스타터 보물 3종(의천검 · 중원 준마 · 병법입문) 지급
+    await db
+      .schema("vertical_game")
+      .from("player_equipments")
+      .insert([
+        { season_id: params.seasonId, player_id: player.id, item_code: "YITIAN_SWORD", slot: "WEAPON", rarity: 4, obtained_from: "STARTER" },
+        { season_id: params.seasonId, player_id: player.id, item_code: "WAR_STEED", slot: "MOUNT", rarity: 3, obtained_from: "STARTER" },
+        { season_id: params.seasonId, player_id: player.id, item_code: "BASIC_TACTICS", slot: "BOOK", rarity: 3, obtained_from: "STARTER" },
+      ]);
+
     return player;
   }
 

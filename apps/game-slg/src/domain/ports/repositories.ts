@@ -7,6 +7,7 @@ import type {
   MarchActionType,
   MarchEntity,
   PlayerEntity,
+  PlayerEquipmentEntity,
   PlayerGeneralEntity,
   PolicyCode,
   SeasonConfig,
@@ -159,4 +160,14 @@ export interface IDeepGameplayRepository {
     readonly playerId: string;
     readonly policyCode: PolicyCode;
   }): Promise<void>;
+  getPlayerEquipments(playerId: string): Promise<PlayerEquipmentEntity[]>;
+  healWoundedAtomic(params: {
+    readonly playerId: string;
+    readonly amount: number;
+  }): Promise<{ readonly healed: number; readonly foodSpent: number }>;
+  equipItemAtomic(params: {
+    readonly playerId: string;
+    readonly equipmentId: string;
+    readonly pgId: string | null;
+  }): Promise<{ readonly action: string }>;
 }

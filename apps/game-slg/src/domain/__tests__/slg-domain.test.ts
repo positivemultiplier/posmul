@@ -11,7 +11,18 @@ import {
   isNightShieldActive,
   validateMarchTarget,
 } from "../services/territory-policy";
-import { simulateBattle } from "../services/battle-simulator.service";
+import { simulateBattle, STATUS_EFFECT_LABELS } from "../services/battle-simulator.service";
+import {
+  EQUIPMENT_CATALOG,
+  getEquipmentByCode,
+  sumEquipmentBonuses,
+} from "../services/equipment-catalog";
+import {
+  calculateMarchMorale,
+  calculateWoundedRecovery,
+  getHealWoundedFoodCost,
+  getMoraleCombatMultiplier,
+} from "../services/morale-and-wounded";
 import {
   canAttackCity,
   formatDonationWinnerLabel,
@@ -87,6 +98,7 @@ const MOCK_PLAYER: PlayerEntity = {
   storageCap: 30000,
   reserveTroops: 3000,
   maxReserveTroops: 6000,
+  woundedTroops: 0,
   fameMaxTiles: 25,
   buildings: {
     hall: 1,
@@ -349,5 +361,108 @@ describe("소프트 가챠 천장(30회) & 장수 경험치/레벨업", () => {
     });
     expect(odds.verdict).toBe("OVERWHELMING");
     expect(getFreeSummonCooldownSeconds(null, 10)).toBe(0);
+  });
+});
+
+describe("Sprint 1 전투 v2 · 보물 15종 · 사기 · 부상병", () => {
+  it("명품 보물 15종 카탈로그 구성 및 3슬롯 스탯 합산이 정확해야 한다", () => {
+    expect(EQUIPMENT_CATALOG).toHaveLength(15);
+    expect(EQUIPMENT_CATALOG.filter((i) => i.slot === "WEAPON")).toHaveLength(5);
+    expect(EQUIPMENT_CATALOG.filter((i) => i.slot === "MOUNT")).toHaveLength(5);
+    expect(EQUIPMENT_CATALOG.filter((i) => i.slot === "BOOK")).toHaveLength(5);
+    expect(getEquipmentByCode("QINGLONG_BLADE")?.name).toBe("청룡언월도");
+    expect(getEquipmentByCode("RED_HARE")?.rarity).toBe(5);
+    expect(getEquipmentByCode("ART_OF_WAR")?.slot).toBe("BOOK");
+    expect(getEquipmentByCode("UNKNOWN_ITEM")).toBeNull();
+
+    // 3슬롯(무기+명마+병서) 합산 + 동일 슬롯 중복 코드 무시 검증
+    expect(sumEquipmentBonuses(["QINGLONG_BLADE", "FANGTIAN_HALBERD", "RED_HARE", "ART_OF_WAR"])).toEqual({
+      mightBonus: 18,
+      intellectBonus: 8,
+      leadershipBonus: 15,
+      speedBonus: 18,
+    });
+  });
+
+  it("출진 거리 기반 사기 감쇄, 전진 요새(FORT) 보급 100% 유지 및 전투 배율이 정확해야 한다", () => {
+    expect(calculateMarchMorale(1, false)).toBe(100);
+    expect(calculateMarchMorale(4, false)).toBe(88);
+    expect(calculateMarchMorale(20, false)).toBe(60);
+    expect(calculateMarchMorale(20, true)).toBe(100);
+    expect(getMoraleCombatMultiplier(100)).toBeCloseTo(1.0, 5);
+    expect(getMoraleCombatMultiplier(60)).toBeCloseTo(0.88, 5);
+    expect(getMoraleCombatMultiplier(20)).toBeCloseTo(0.88, 5);
+    expect(getMoraleCombatMultiplier(150)).toBeCloseTo(1.0, 5);
+  });
+
+  it("전투 손실 병력의 50% 부상병 회수 및 식량 치료 비용(1:1)이 정확해야 한다", () => {
+    expect(calculateWoundedRecovery(500)).toBe(250);
+    expect(calculateWoundedRecovery(101)).toBe(50);
+    expect(calculateWoundedRecovery(-10)).toBe(0);
+    expect(getHealWoundedFoodCost(250)).toBe(250);
+    expect(getHealWoundedFoodCost(-5)).toBe(0);
+  });
+
+  it("전투 v2에서 보물·사기 우위가 승패/손실에 반영되고 결정론성과 부상병 회수가 일치해야 한다", () => {
+    const caoCao: GeneralEntity = { ...MOCK_GUAN_YU, id: "g-cao", code: "CAO_CAO", name: "조조", faction: "WEI" };
+    const defender = { name: "위군 정예대", troopType: "SPEAR" as const, morale: 100, troops: 1800, generals: [{ level: 10, general: caoCao }] };
+
+    const weakMarch = simulateBattle({
+      seed: 77777,
+      attacker: { name: "피로한 원정군", troopType: "SPEAR", morale: 60, troops: 1800, generals: [{ level: 10, general: MOCK_GUAN_YU }] },
+      defender,
+      isCitySiege: false,
+    });
+    const buffedInput = {
+      seed: 77777,
+      attacker: {
+        name: "보물 풀장착 정예군",
+        troopType: "SPEAR" as const,
+        morale: 100,
+        troops: 1800,
+        generals: [{ level: 10, equipmentCodes: ["QINGLONG_BLADE", "RED_HARE", "ART_OF_WAR"], general: MOCK_GUAN_YU }],
+      },
+      defender,
+      isCitySiege: false,
+    };
+
+    const r1 = simulateBattle(buffedInput);
+    const r2 = simulateBattle(buffedInput);
+    expect(r1).toEqual(r2);
+    expect(r1.woundedRecovered).toBe(calculateWoundedRecovery(r1.attackerLosses));
+    expect(r1.remainingAttackerTroops).toBeGreaterThan(weakMarch.remainingAttackerTroops);
+  });
+
+  it("고유·보조 전법 발동 시 상태이상 6종이 한글 라벨과 함께 기록되고 실전 적용되어야 한다", () => {
+    const mk = (code: string, name: string, skillName: string): GeneralEntity => ({
+      ...MOCK_GUAN_YU, id: `g-${code}`, code, name, skillName, skillRate: 0.95, skillPower: 1.35,
+    });
+
+    const b1 = simulateBattle({
+      seed: 4242,
+      attacker: { name: "동오 화공대", troopType: "ARCHER", troops: 2200, generals: [{ level: 10, equippedTactics: ["맹렬한 화염"], general: mk("ZHOU_YU", "주유", "적벽 화공") }] },
+      defender: { name: "촉한 치유대", troopType: "SHIELD", troops: 2200, generals: [{ level: 10, equippedTactics: ["음양 조화"], general: mk("LIU_BEI", "유비", "인덕의 치유") }] },
+      isCitySiege: false,
+    });
+    const b2 = simulateBattle({
+      seed: 5151,
+      attacker: { name: "제갈 책략대", troopType: "ARCHER", troops: 2200, generals: [{ level: 10, general: mk("ZHUGE_LIANG", "제갈량", "팔진도") }] },
+      defender: { name: "조운 호위대", troopType: "SPEAR", troops: 2200, generals: [{ level: 10, general: mk("ZHAO_YUN", "조운", "단기구주") }] },
+      isCitySiege: false,
+    });
+    const b3 = simulateBattle({
+      seed: 6262,
+      attacker: { name: "관우 돌격대", troopType: "CAVALRY", troops: 2200, generals: [{ level: 10, general: mk("GUAN_YU", "관우", "청룡의 위엄") }] },
+      defender: { name: "조조 패왕대", troopType: "CAVALRY", troops: 2200, generals: [{ level: 10, general: mk("CAO_CAO", "조조", "난세의 간웅") }] },
+      isCitySiege: false,
+    });
+
+    const allRounds = [...b1.rounds, ...b2.rounds, ...b3.rounds];
+    for (const code of ["BURN", "REGEN", "CONFUSE", "SHIELD", "DISARM", "WEAKEN"] as const) {
+      const hit = allRounds.find((r) => r.statusApplied === code);
+      expect(hit?.statusLabel).toBe(STATUS_EFFECT_LABELS[code]);
+    }
+    expect(b1.rounds.some((r) => r.note.includes("화상 -"))).toBe(true);
+    expect(b1.rounds.some((r) => r.note.includes("재생 +"))).toBe(true);
   });
 });

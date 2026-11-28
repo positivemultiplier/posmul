@@ -19,6 +19,19 @@ export type MarchActionType = "OCCUPY" | "SIEGE" | "REINFORCE" | "RETURN";
 export type BattleOutcome = "VICTORY" | "DEFEAT" | "DRAW";
 export type TileBuildingType = "NONE" | "FORT" | "TUNTIAN";
 export type PolicyCode = "FARM_ARMY" | "STRONG_ARMY" | "FORTIFY" | "EXPEDITION";
+export type EquipmentSlot = "WEAPON" | "MOUNT" | "BOOK";
+export type StatusEffectCode = "BURN" | "CONFUSE" | "DISARM" | "WEAKEN" | "SHIELD" | "REGEN";
+
+export interface PlayerEquipmentEntity {
+  readonly id: string;
+  readonly seasonId: string;
+  readonly playerId: string;
+  readonly itemCode: string;
+  readonly slot: EquipmentSlot;
+  readonly rarity: number;
+  readonly equippedPgId: string | null;
+  readonly obtainedFrom: string;
+}
 
 export interface SeasonConfig {
   readonly id: string;
@@ -48,6 +61,7 @@ export interface PlayerEntity {
   readonly storageCap: number;
   readonly reserveTroops: number;
   readonly maxReserveTroops: number;
+  readonly woundedTroops: number;
   readonly fameMaxTiles: number;
   readonly buildings: Record<BuildingKey, number>;
   readonly gachaPityCount: number;
@@ -153,6 +167,9 @@ export interface PlayerGeneralEntity {
   readonly bonusIntellect?: number;
   readonly bonusLeadership?: number;
   readonly bonusSpeed?: number;
+  readonly weaponCode?: string | null;
+  readonly mountCode?: string | null;
+  readonly bookCode?: string | null;
   readonly general: GeneralEntity;
 }
 
@@ -202,6 +219,8 @@ export interface BattleRoundLog {
   readonly healed: number;
   readonly attackerTroopsAfter: number;
   readonly defenderTroopsAfter: number;
+  readonly statusApplied?: StatusEffectCode | null;
+  readonly statusLabel?: string | null;
   readonly note: string;
 }
 

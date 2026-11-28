@@ -383,3 +383,45 @@ export async function setPolicyAction(input: {
     return { ok: false, error: toErrorMessage(err) };
   }
 }
+
+export async function healWoundedAction(input: {
+  amount: number;
+}): Promise<ActionResult<{ readonly healed: number; readonly foodSpent: number; readonly snapshot: WorldSnapshotDto }>> {
+  try {
+    const parsed = z.object({ amount: z.number().int().min(1).max(20000) }).safeParse(input);
+    if (!parsed.success) return { ok: false, error: "치료할 부상병 수량은 1~20,000명 사이로 입력하세요." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    const res = await container.healWounded.execute({ userId: actor.userId, amount: parsed.data.amount });
+    return { ok: true, data: { ...res, snapshot: await container.getWorldSnapshot.execute(actor.userId) } };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function equipItemAction(input: {
+  equipmentId: string;
+  pgId: string | null;
+}): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = z
+      .object({
+        equipmentId: z.string().uuid(),
+        pgId: z.string().uuid().nullable(),
+      })
+      .safeParse(input);
+    if (!parsed.success) return { ok: false, error: "보물 장착/해제 입력값이 올바르지 않습니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    await container.equipItem.execute({
+      userId: actor.userId,
+      equipmentId: parsed.data.equipmentId,
+      pgId: parsed.data.pgId,
+    });
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}

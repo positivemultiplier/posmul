@@ -10,9 +10,11 @@ import {
   configureSquadAction,
   createAllianceAction,
   dispatchMarchAction,
+  equipItemAction,
   freeDailyGachaAction,
   gachaRecruitAction,
   getWorldSnapshotAction,
+  healWoundedAction,
   joinAllianceAction,
   joinSeasonAction,
   leaveAllianceAction,
@@ -25,36 +27,20 @@ import {
   upgradeGeneralAction,
 } from "@/app/actions/game.actions";
 import type { PolicyCode } from "@/domain/entities/game-models";
-import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import type { GachaBannerId } from "@/domain/services/gacha-policy";
+import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import { soundEngine } from "../assets/sound-engine";
 import { HexMapCanvas, type ViewportTileBounds } from "../canvas/HexMapCanvas";
 import { ActiveMarchesHud } from "./ActiveMarchesHud";
-import { AllianceModal } from "./AllianceModal";
-import { AuthOnboardingModal } from "./AuthOnboardingModal";
-import { BattleReportModal } from "./BattleReportModal";
 import { BottomCommandDock } from "./BottomCommandDock";
-import { CastleInteriorModal } from "./CastleInteriorModal";
-import { DonationSiegeModal } from "./DonationSiegeModal";
+import { GameModalLayer, type ActiveModal } from "./GameModalLayer";
 import { MinimapOverlay } from "./MinimapOverlay";
 import { QuestAndRankHud } from "./QuestAndRankHud";
-import { RecruitTavernModal } from "./RecruitTavernModal";
 import { RightSquadsHud } from "./RightSquadsHud";
-import { SquadBarracksModal } from "./SquadBarracksModal";
 import { TileInspectorSheet } from "./TileInspectorSheet";
 import { TileSearchPanel } from "./TileSearchPanel";
 import { TopResourceBar } from "./TopResourceBar";
 import { WorldTickerBar } from "./WorldTickerBar";
-
-type ActiveModal =
-  | "NONE"
-  | "CASTLE"
-  | "SQUAD"
-  | "TAVERN"
-  | "ALLIANCE"
-  | "DONATION"
-  | "REPORTS"
-  | "AUTH";
 
 interface GameViewportClientProps {
   readonly initialSnapshot: WorldSnapshotDto;
@@ -198,6 +184,22 @@ export function GameViewportClient({
     });
   };
 
+  const handleHealWounded = (amount: number) => {
+    startTransition(async () => {
+      const res = await healWoundedAction({ amount });
+      if (res.ok) {
+        setSnapshot(res.data.snapshot);
+        soundEngine.playFanfare(false);
+        showToast(
+          "ok",
+          `의관 치료 완료: 부상병 ${res.data.healed.toLocaleString()}명 복귀 (식량 -${res.data.foodSpent.toLocaleString()})`
+        );
+      } else {
+        showToast("err", res.error);
+      }
+    });
+  };
+
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-ink-950">
       <HexMapCanvas
@@ -314,6 +316,7 @@ export function GameViewportClient({
         <div className="pointer-events-none fixed inset-x-0 bottom-20 z-20 flex justify-center px-3">
           <TileInspectorSheet
             tile={selectedTile}
+            allTiles={snapshot.tiles}
             city={selectedCity}
             owner={selectedOwner}
             myPlayer={snapshot.myPlayer}
@@ -369,128 +372,89 @@ export function GameViewportClient({
       />
 
       {/* 모달 레이어 */}
-      {modal === "CASTLE" && snapshot.myPlayer && (
-        <CastleInteriorModal
-          season={snapshot.season}
-          player={snapshot.myPlayer}
-          isPending={isPending}
-          defaultTab={castleDefaultTab}
-          lastExpedition={lastExpedition}
-          onUpgradeBuilding={(buildingKey: BuildingKey) =>
-            runAction(() => upgradeBuildingAction({ buildingKey }), "건물 증축이 완료되었습니다.", () => soundEngine.playFanfare(false))
-          }
-          onRecruitTroops={(amount: number) =>
-            runAction(() => recruitTroopsAction({ amount }), `예비병 ${amount.toLocaleString()}명을 징병했습니다.`, () => soundEngine.playWarDrum())
-          }
-          onMarketTrade={(p) =>
-            startTransition(async () => {
-              const res = await marketTradeAction(p);
-              if (res.ok) {
-                setSnapshot(res.data.snapshot);
-                showToast("ok", `시장 교역 완료! (${res.data.sold.toLocaleString()} → ${res.data.bought.toLocaleString()})`);
-              } else showToast("err", res.error);
-            })
-          }
-          onRunExpedition={() =>
-            startTransition(async () => {
-              const res = await runExpeditionAction();
-              if (res.ok) {
-                setSnapshot(res.data.snapshot);
-                setLastExpedition({ title: res.data.title, description: res.data.description });
-                soundEngine.playFanfare(true);
-                showToast("ok", `탐방: ${res.data.title}`);
-              } else showToast("err", res.error);
-            })
-          }
-          onSetPolicy={(policyCode: PolicyCode) =>
-            runAction(() => setPolicyAction({ policyCode }), "군주 치세 정책이 변경되었습니다.")
-          }
-          onClose={() => {
-            setCastleDefaultTab("CASTLE");
-            setModal("NONE");
-          }}
-        />
-      )}
-
-      {modal === "SQUAD" && snapshot.myPlayer && (
-        <SquadBarracksModal
-          player={snapshot.myPlayer}
-          squads={snapshot.mySquads}
-          generals={snapshot.myGenerals}
-          allGenerals={snapshot.allGenerals}
-          isPending={isPending}
-          onSaveSquad={(params) =>
-            runAction(() => configureSquadAction(params), "부대 편성 및 전술 진형이 저장되었습니다.")
-          }
-          onUpgradeGeneral={(params) =>
-            runAction(() => upgradeGeneralAction(params), "장수 전법 장착 및 능력치 배분이 적용되었습니다.")
-          }
-          onClose={() => setModal("NONE")}
-        />
-      )}
-
-      {modal === "TAVERN" && snapshot.myPlayer && (
-        <RecruitTavernModal
-          season={snapshot.season}
-          player={snapshot.myPlayer}
-          allGenerals={snapshot.allGenerals}
-          myGenerals={snapshot.myGenerals}
-          isPending={isPending}
-          lastPull={lastPull}
-          onPull={handleGachaPull}
-          onFreePull={handleFreeGachaPull}
-          onClose={() => setModal("NONE")}
-        />
-      )}
-
-      {modal === "ALLIANCE" && snapshot.myPlayer && (
-        <AllianceModal
-          player={snapshot.myPlayer}
-          alliances={snapshot.alliances}
-          isPending={isPending}
-          onCreate={(p) => runAction(() => createAllianceAction(p), `[${p.tag}] ${p.name} 연맹이 창설되었습니다!`)}
-          onJoin={(allianceId) => runAction(() => joinAllianceAction({ allianceId }), "연맹에 가입했습니다! 연맹원 영토 연지가 공유됩니다.")}
-          onLeave={() => runAction(() => leaveAllianceAction(), "연맹에서 탈퇴했습니다.")}
-          onClose={() => setModal("NONE")}
-        />
-      )}
-
-      {modal === "DONATION" && (
-        <DonationSiegeModal
-          cities={snapshot.cities}
-          playersById={playersById}
-          onFocusCity={(q, r) => focusMap(q, r)}
-          onClose={() => setModal("NONE")}
-        />
-      )}
-
-      {modal === "REPORTS" && (
-        <BattleReportModal reports={snapshot.myBattleReports} onClose={() => setModal("NONE")} />
-      )}
-
-      {modal === "AUTH" && (
-        <AuthOnboardingModal
-          isAuthenticated={isAuth}
-          actorEmail={initialActorEmail}
-          hasPlayer={Boolean(snapshot.myPlayer)}
-          isPending={isPending}
-          onJoinSeason={(nickname) =>
-            runAction(
-              () => joinSeasonAction({ nickname }),
-              `${nickname} 군주님, 중원 쟁패에 합류하셨습니다!`,
-              (data) => {
-                setModal("NONE");
-                if (data.myPlayer) focusMap(data.myPlayer.homeQ, data.myPlayer.homeR);
-              }
-            )
-          }
-          onAuthSuccess={() => {
-            setIsAuth(true);
-            window.location.reload();
-          }}
-          onClose={() => setModal("NONE")}
-        />
-      )}
+      <GameModalLayer
+        modal={modal}
+        snapshot={snapshot}
+        playersById={playersById}
+        isAuth={isAuth}
+        actorEmail={initialActorEmail}
+        isPending={isPending}
+        castleDefaultTab={castleDefaultTab}
+        lastExpedition={lastExpedition}
+        lastPull={lastPull}
+        onUpgradeBuilding={(buildingKey: BuildingKey) =>
+          runAction(() => upgradeBuildingAction({ buildingKey }), "건물 증축이 완료되었습니다.", () => soundEngine.playFanfare(false))
+        }
+        onRecruitTroops={(amount: number) =>
+          runAction(() => recruitTroopsAction({ amount }), `예비병 ${amount.toLocaleString()}명을 징병했습니다.`, () => soundEngine.playWarDrum())
+        }
+        onHealWounded={handleHealWounded}
+        onMarketTrade={(p) =>
+          startTransition(async () => {
+            const res = await marketTradeAction(p);
+            if (res.ok) {
+              setSnapshot(res.data.snapshot);
+              showToast("ok", `시장 교역 완료! (${res.data.sold.toLocaleString()} → ${res.data.bought.toLocaleString()})`);
+            } else showToast("err", res.error);
+          })
+        }
+        onRunExpedition={() =>
+          startTransition(async () => {
+            const res = await runExpeditionAction();
+            if (res.ok) {
+              setSnapshot(res.data.snapshot);
+              setLastExpedition({ title: res.data.title, description: res.data.description });
+              soundEngine.playFanfare(true);
+              showToast("ok", `탐방: ${res.data.title}`);
+            } else showToast("err", res.error);
+          })
+        }
+        onSetPolicy={(policyCode: PolicyCode) =>
+          runAction(() => setPolicyAction({ policyCode }), "군주 치세 정책이 변경되었습니다.")
+        }
+        onSaveSquad={(params) =>
+          runAction(() => configureSquadAction(params), "부대 편성 및 전술 진형이 저장되었습니다.")
+        }
+        onUpgradeGeneral={(params) =>
+          runAction(() => upgradeGeneralAction(params), "장수 전법 장착 및 능력치 배분이 적용되었습니다.")
+        }
+        onEquipItem={(equipmentId, pgId) =>
+          runAction(
+            () => equipItemAction({ equipmentId, pgId }),
+            pgId ? "장수 보물을 장착했습니다." : "장수 보물을 해제했습니다.",
+            () => soundEngine.playFanfare(false)
+          )
+        }
+        onGachaPull={handleGachaPull}
+        onFreeGachaPull={handleFreeGachaPull}
+        onCreateAlliance={(p) =>
+          runAction(() => createAllianceAction(p), `[${p.tag}] ${p.name} 연맹이 창설되었습니다!`)
+        }
+        onJoinAlliance={(allianceId) =>
+          runAction(() => joinAllianceAction({ allianceId }), "연맹에 가입했습니다! 연맹원 영토 연지가 공유됩니다.")
+        }
+        onLeaveAlliance={() => runAction(() => leaveAllianceAction(), "연맹에서 탈퇴했습니다.")}
+        onFocusCity={(q, r) => focusMap(q, r)}
+        onJoinSeason={(nickname) =>
+          runAction(
+            () => joinSeasonAction({ nickname }),
+            `${nickname} 군주님, 중원 쟁패에 합류하셨습니다!`,
+            (data) => {
+              setModal("NONE");
+              if (data.myPlayer) focusMap(data.myPlayer.homeQ, data.myPlayer.homeR);
+            }
+          )
+        }
+        onAuthSuccess={() => {
+          setIsAuth(true);
+          window.location.reload();
+        }}
+        onCloseCastle={() => {
+          setCastleDefaultTab("CASTLE");
+          setModal("NONE");
+        }}
+        onCloseModal={() => setModal("NONE")}
+      />
     </div>
   );
 }

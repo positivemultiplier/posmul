@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRightLeft, Building2, Compass, Crown, Users, X } from "lucide-react";
+import { ArrowRightLeft, Building2, Compass, Crown, HeartPulse, Users, X } from "lucide-react";
 import type { PlayerEntity, PolicyCode, SeasonConfig } from "@/domain/entities/game-models";
+import { getHealWoundedFoodCost } from "@/domain/services/morale-and-wounded";
 import { getExpeditionCooldownSeconds, POLICY_SPECS } from "@/domain/services/policy-and-tactics";
 import {
   BUILDING_METADATA,
@@ -20,6 +21,7 @@ interface CastleInteriorModalProps {
   readonly lastExpedition?: { readonly title: string; readonly description: string } | null;
   readonly onUpgradeBuilding: (key: BuildingKey) => void;
   readonly onRecruitTroops: (amount: number) => void;
+  readonly onHealWounded: (amount: number) => void;
   readonly onMarketTrade: (params: {
     sellType: "FOOD" | "WOOD" | "IRON" | "STONE";
     buyType: "FOOD" | "WOOD" | "IRON" | "STONE";
@@ -64,6 +66,7 @@ export function CastleInteriorModal({
   lastExpedition,
   onUpgradeBuilding,
   onRecruitTroops,
+  onHealWounded,
   onMarketTrade,
   onRunExpedition,
   onSetPolicy,
@@ -212,6 +215,77 @@ export function CastleInteriorModal({
                   </div>
                 </div>
               </section>
+
+              {/* 의관 · 부상병 치료 */}
+              {(() => {
+                const wounded = Math.max(0, player.woundedTroops ?? 0);
+                return (
+                  <section
+                    className={`rounded-[2px] border p-3 transition ${
+                      wounded > 0
+                        ? "border-[#DFC186]/55 bg-gradient-to-r from-[#1E2733] via-[#1B252E] to-[#162028]"
+                        : "border-[#4A5B6E]/45 bg-[#151C24]"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <HeartPulse
+                            className={`h-4 w-4 ${wounded > 0 ? "text-[#F0D395]" : "text-[#7D8E9E]"}`}
+                          />
+                          <span className="text-sm font-bold text-[#EFE7D6]">
+                            의관 · 부상병 치료
+                          </span>
+                          <span
+                            className={`rounded-[2px] border px-2 py-0.5 font-mono text-[11px] font-bold ${
+                              wounded > 0
+                                ? "border-[#DFC186]/60 bg-[#2D2618] text-[#F0D395]"
+                                : "border-[#4A5B6E]/60 bg-[#1A222C] text-[#9EB0C4]"
+                            }`}
+                          >
+                            {wounded.toLocaleString()}명 대기
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-[#B6C3D1]">
+                          부상병 {wounded.toLocaleString()}명 대기 중 (식량 1당 1명 즉시 복귀 · 징병 대비 자원 대폭 절약)
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[200, 500].map((amt) => {
+                          const targetAmt = Math.min(amt, wounded);
+                          return (
+                            <button
+                              key={amt}
+                              type="button"
+                              disabled={isPending || wounded <= 0}
+                              onClick={() => {
+                                soundEngine.playClick();
+                                onHealWounded(targetAmt);
+                              }}
+                              title={`식량 ${getHealWoundedFoodCost(targetAmt).toLocaleString()} 소모`}
+                              className="rounded-[2px] border border-[#BDA06E]/55 bg-[#202935] px-3 py-1.5 text-xs font-bold text-[#EFE7D6] hover:border-[#F0D395] hover:bg-[#293444] disabled:opacity-40"
+                            >
+                              +{amt}명 치료
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          disabled={isPending || wounded <= 0}
+                          onClick={() => {
+                            soundEngine.playClick();
+                            onHealWounded(Math.min(20000, wounded));
+                          }}
+                          title={`식량 ${getHealWoundedFoodCost(Math.min(20000, wounded)).toLocaleString()} 소모`}
+                          className="tactics-btn-gold rounded-[2px] px-3.5 py-1.5 text-xs font-bold disabled:opacity-40"
+                        >
+                          전원 치료
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                );
+              })()}
             </>
           )}
 

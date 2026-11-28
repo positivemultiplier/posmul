@@ -6,11 +6,13 @@ import type {
   CityDonationBountyEntity,
   CityEntity,
   CityStatus,
+  EquipmentSlot,
   GeneralEntity,
   HexTileEntity,
   MarchActionType,
   MarchEntity,
   PlayerEntity,
+  PlayerEquipmentEntity,
   PlayerGeneralEntity,
   PolicyCode,
   ResourceKind,
@@ -59,6 +61,7 @@ export interface DbPlayerRow {
   storage_cap: number;
   reserve_troops: number;
   max_reserve_troops: number;
+  wounded_troops?: number | null;
   fame_max_tiles: number;
   buildings_json: Record<string, number> | null;
   gacha_pity_count?: number;
@@ -166,6 +169,20 @@ export interface DbPlayerGeneralRow {
   bonus_intellect?: number | null;
   bonus_leadership?: number | null;
   bonus_speed?: number | null;
+  weapon_code?: string | null;
+  mount_code?: string | null;
+  book_code?: string | null;
+}
+
+export interface DbPlayerEquipmentRow {
+  id: string;
+  season_id: string;
+  player_id: string;
+  item_code: string;
+  slot: EquipmentSlot;
+  rarity: number;
+  equipped_pg_id: string | null;
+  obtained_from: string;
 }
 
 export interface DbSquadRow {
@@ -273,6 +290,7 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
     storageCap: row.storage_cap,
     reserveTroops: row.reserve_troops,
     maxReserveTroops: row.max_reserve_troops,
+    woundedTroops: Number(row.wounded_troops ?? 0),
     fameMaxTiles: row.fame_max_tiles,
     buildings,
     gachaPityCount: Number(row.gacha_pity_count ?? 0),
@@ -399,7 +417,23 @@ export function mapPlayerGeneral(
     bonusIntellect: Number(row.bonus_intellect ?? 0),
     bonusLeadership: Number(row.bonus_leadership ?? 0),
     bonusSpeed: Number(row.bonus_speed ?? 0),
+    weaponCode: row.weapon_code ?? null,
+    mountCode: row.mount_code ?? null,
+    bookCode: row.book_code ?? null,
     general,
+  };
+}
+
+export function mapPlayerEquipment(row: DbPlayerEquipmentRow): PlayerEquipmentEntity {
+  return {
+    id: row.id,
+    seasonId: row.season_id,
+    playerId: row.player_id,
+    itemCode: row.item_code,
+    slot: row.slot,
+    rarity: row.rarity,
+    equippedPgId: row.equipped_pg_id,
+    obtainedFrom: row.obtained_from,
   };
 }
 

@@ -124,3 +124,42 @@ export class SetPolicyUseCase {
     await this.deepRepo.setPlayerPolicyAtomic({ playerId, policyCode: params.policyCode });
   }
 }
+
+/** 부상병 야전 치료 유스케이스 (식량 소모 → 예비병 편입) */
+export class HealWoundedUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository,
+    private readonly deepRepo: IDeepGameplayRepository
+  ) {}
+
+  async execute(params: {
+    readonly userId: string;
+    readonly amount: number;
+  }): Promise<{ readonly healed: number; readonly foodSpent: number }> {
+    const playerId = await resolveMyPlayerId(this.worldRepo, this.playerRepo, params.userId);
+    return this.deepRepo.healWoundedAtomic({ playerId, amount: params.amount });
+  }
+}
+
+/** 장수 보물(장비) 장착/해제 유스케이스 */
+export class EquipItemUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository,
+    private readonly deepRepo: IDeepGameplayRepository
+  ) {}
+
+  async execute(params: {
+    readonly userId: string;
+    readonly equipmentId: string;
+    readonly pgId: string | null;
+  }): Promise<{ readonly action: string }> {
+    const playerId = await resolveMyPlayerId(this.worldRepo, this.playerRepo, params.userId);
+    return this.deepRepo.equipItemAtomic({
+      playerId,
+      equipmentId: params.equipmentId,
+      pgId: params.pgId,
+    });
+  }
+}

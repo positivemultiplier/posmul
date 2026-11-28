@@ -6,12 +6,14 @@ import type {
   HexTileEntity,
   MarchEntity,
   PlayerEntity,
+  PlayerEquipmentEntity,
   PlayerGeneralEntity,
   SeasonConfig,
   SquadEntity,
 } from "@/domain/entities/game-models";
 import type {
   ICitySiegeRepository,
+  IDeepGameplayRepository,
   IGameWorldRepository,
   IMarchRepository,
   IPlayerRepository,
@@ -20,6 +22,7 @@ import type { IDonationBridgePort, IPredictionBridgePort } from "@/domain/ports/
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { simulateBattle } from "@/domain/services/battle-simulator.service";
 import { isCityHoldReadyToConfirm } from "@/domain/services/city-siege-policy";
+import { calculateMarchMorale } from "@/domain/services/morale-and-wounded";
 
 export interface WorldSnapshotDto {
   readonly season: SeasonConfig;
@@ -32,6 +35,7 @@ export interface WorldSnapshotDto {
   readonly myPlayer: PlayerEntity | null;
   readonly myGenerals: PlayerGeneralEntity[];
   readonly mySquads: SquadEntity[];
+  readonly myEquipments: PlayerEquipmentEntity[];
   readonly myBattleReports: BattleReportEntity[];
   readonly serverNowIso: string;
 }
@@ -54,6 +58,7 @@ export class ResolvePendingEventsUseCase {
     const nowIso = now.toISOString();
     const arrived = await this.marchRepo.getArrivedMarches(seasonId, nowIso);
     let resolvedMarches = 0;
+    let cachedTiles: HexTileEntity[] | null = null;
 
     for (const march of arrived) {
       // 고속 귀환 행군 본성 도착 완료 처리
@@ -72,6 +77,21 @@ export class ResolvePendingEventsUseCase {
       const squad = squads.find((s) => s.id === march.squadId);
       if (!tile || !squad) continue;
 
+      if (!cachedTiles) {
+        cachedTiles = await this.worldRepo.getTilesBySeason(seasonId);
+      }
+
+      const targetCoord = new HexCoord(march.targetQ, march.targetR);
+      const dist = new HexCoord(march.originQ, march.originR).distanceTo(targetCoord);
+      const hasNearbyFort = cachedTiles.some(
+        (t) =>
+          t.buildingType === "FORT" &&
+          (t.ownerPlayerId === march.playerId ||
+            (Boolean(atkPlayer?.allianceId) && t.ownerAllianceId === atkPlayer?.allianceId)) &&
+          new HexCoord(t.q, t.r).distanceTo(targetCoord) <= 3
+      );
+      const morale = calculateMarchMorale(dist, hasNearbyFort);
+
       const pgMap = new Map(pGenerals.map((pg) => [pg.id, pg]));
       const squadGenerals = [squad.commanderPgId, squad.vice1PgId, squad.vice2PgId]
         .map((id) => (id ? pgMap.get(id) : undefined))
@@ -83,6 +103,7 @@ export class ResolvePendingEventsUseCase {
           bonusLeadership: pg.bonusLeadership ?? 0,
           bonusSpeed: pg.bonusSpeed ?? 0,
           equippedTactics: [pg.equippedTactic1, pg.equippedTactic2].filter((t): t is string => Boolean(t)),
+          equipmentCodes: [pg.weaponCode, pg.mountCode, pg.bookCode].filter((c): c is string => Boolean(c)),
           general: pg.general,
         }));
 
@@ -94,6 +115,7 @@ export class ResolvePendingEventsUseCase {
           troopType: squad.troopType,
           formation: squad.formation,
           policyCode: atkPlayer?.policyCode ?? "FARM_ARMY",
+          morale,
           troops: Math.max(100, squad.troopsCount),
           generals: squadGenerals,
         },
@@ -156,6 +178,7 @@ export class GetWorldSnapshotUseCase {
     private readonly worldRepo: IGameWorldRepository,
     private readonly playerRepo: IPlayerRepository,
     private readonly marchRepo: IMarchRepository,
+    private readonly deepRepo: IDeepGameplayRepository,
     private readonly resolver: ResolvePendingEventsUseCase
   ) {}
 
@@ -178,13 +201,14 @@ export class GetWorldSnapshotUseCase {
     ]);
 
     const myPlayer = userId ? players.find((p) => p.userId === userId) ?? null : null;
-    const [myGenerals, mySquads, myBattleReports] = myPlayer
+    const [myGenerals, mySquads, myEquipments, myBattleReports] = myPlayer
       ? await Promise.all([
           this.playerRepo.getPlayerGenerals(myPlayer.id),
           this.playerRepo.getPlayerSquads(myPlayer.id),
+          this.deepRepo.getPlayerEquipments(myPlayer.id),
           this.marchRepo.getRecentBattleReports(myPlayer.id, 15),
         ])
-      : [[], [], []];
+      : [[], [], [], []];
 
     return {
       season,
@@ -197,6 +221,7 @@ export class GetWorldSnapshotUseCase {
       myPlayer,
       myGenerals,
       mySquads,
+      myEquipments,
       myBattleReports,
       serverNowIso: new Date().toISOString(),
     };

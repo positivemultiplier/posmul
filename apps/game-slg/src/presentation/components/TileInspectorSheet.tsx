@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Castle, Compass, Gift, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
+import { Castle, Compass, Flag, Gift, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
 import type {
   CityEntity,
   HexTileEntity,
@@ -14,10 +14,15 @@ import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { calculateMarchDurationSeconds } from "@/domain/services/territory-policy";
 import { getRemainingHoldSeconds } from "@/domain/services/city-siege-policy";
+import {
+  calculateMarchMorale,
+  getMoraleCombatMultiplier,
+} from "@/domain/services/morale-and-wounded";
 import { estimateBattleOdds, FORMATION_SPECS } from "@/domain/services/synergy-and-formation";
 
 interface TileInspectorSheetProps {
   readonly tile: HexTileEntity;
+  readonly allTiles?: ReadonlyArray<HexTileEntity>;
   readonly city: CityEntity | null;
   readonly owner: PlayerEntity | null;
   readonly myPlayer: PlayerEntity | null;
@@ -50,6 +55,7 @@ const TERRAIN_KR: Record<string, string> = {
 
 export function TileInspectorSheet({
   tile,
+  allTiles,
   city,
   owner,
   myPlayer,
@@ -75,6 +81,29 @@ export function TileInspectorSheet({
           season.speedMultiplier * (myPlayer.policyCode === "EXPEDITION" ? 1.2 : 1.0)
         )
       : null;
+
+  const { marchDistance, expectedMorale, moraleMultiplier } = useMemo(() => {
+    if (!myPlayer) {
+      return { marchDistance: 0, expectedMorale: 100, moraleMultiplier: 1 };
+    }
+    const targetCoord = new HexCoord(tile.q, tile.r);
+    const homeCoord = new HexCoord(myPlayer.homeQ, myPlayer.homeR);
+    const dist = homeCoord.distanceTo(targetCoord);
+    const hasNearbyFort = Boolean(
+      allTiles?.some(
+        (t) =>
+          t.ownerPlayerId === myPlayer.id &&
+          t.buildingType === "FORT" &&
+          targetCoord.distanceTo(new HexCoord(t.q, t.r)) <= 3
+      )
+    );
+    const morale = calculateMarchMorale(dist, hasNearbyFort);
+    return {
+      marchDistance: dist,
+      expectedMorale: morale,
+      moraleMultiplier: getMoraleCombatMultiplier(morale),
+    };
+  }, [myPlayer, allTiles, tile.q, tile.r]);
 
   const scout = useMemo(() => {
     if (!activeSquad) return null;
@@ -215,6 +244,34 @@ export function TileInspectorSheet({
                   )}
                 </div>
               )}
+
+              {/* 출진 전 예상 사기(Morale) 배지 */}
+              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-[2px] border border-[#4A5B6E]/60 bg-[#141A22]/90 px-2.5 py-2 text-[11px]">
+                <span className="flex items-center gap-1.5 font-semibold text-[#C8D4E0]">
+                  <Flag className="h-3.5 w-3.5 text-[#DFC186]" />
+                  <span>
+                    예상 사기 <strong className="font-mono text-[#FFF7E2]">{expectedMorale}%</strong>
+                  </span>
+                  <span className="font-mono text-[10px] text-[#9EB0C4]">
+                    (거리 {marchDistance}칸 · 전투력 ×{moraleMultiplier.toFixed(2)})
+                  </span>
+                </span>
+                <span
+                  className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-bold ${
+                    expectedMorale >= 100
+                      ? "border-emerald-400/55 bg-emerald-950/65 text-emerald-200"
+                      : expectedMorale < 85
+                        ? "border-orange-400/55 bg-orange-950/65 text-orange-200"
+                        : "border-[#DFC186]/55 bg-[#2B251A] text-[#F0D395]"
+                  }`}
+                >
+                  {expectedMorale >= 100
+                    ? "요새 보급 · 사기 100%"
+                    : expectedMorale < 85
+                      ? "원거리 행군 · 전진 요새 권장"
+                      : `행군 사기 ${expectedMorale}%`}
+                </span>
+              </div>
 
               <button
                 type="button"

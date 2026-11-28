@@ -15,6 +15,8 @@ import {
   UpgradeBuildingUseCase,
 } from "./use-cases/command.use-cases";
 import {
+  EquipItemUseCase,
+  HealWoundedUseCase,
   MarketTradeUseCase,
   RunExpeditionUseCase,
   SetPolicyUseCase,
@@ -60,7 +62,13 @@ export function createGameContainer() {
   return {
     authPort,
     economyPort,
-    getWorldSnapshot: new GetWorldSnapshotUseCase(worldRepo, playerRepo, marchRepo, resolvePendingEvents),
+    getWorldSnapshot: new GetWorldSnapshotUseCase(
+      worldRepo,
+      playerRepo,
+      marchRepo,
+      deepRepo,
+      resolvePendingEvents
+    ),
     joinSeason: new JoinSeasonUseCase(worldRepo, playerRepo),
     upgradeBuilding: new UpgradeBuildingUseCase(worldRepo, playerRepo),
     recruitTroops: new RecruitTroopsUseCase(worldRepo, playerRepo),
@@ -76,6 +84,8 @@ export function createGameContainer() {
     marketTrade: new MarketTradeUseCase(worldRepo, playerRepo, deepRepo),
     runExpedition: new RunExpeditionUseCase(worldRepo, playerRepo, deepRepo),
     setPolicy: new SetPolicyUseCase(worldRepo, playerRepo, deepRepo),
+    healWounded: new HealWoundedUseCase(worldRepo, playerRepo, deepRepo),
+    equipItem: new EquipItemUseCase(worldRepo, playerRepo, deepRepo),
     resolvePendingEvents,
   };
 }
