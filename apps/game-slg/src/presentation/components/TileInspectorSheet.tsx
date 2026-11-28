@@ -1,0 +1,307 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Castle, Compass, Gift, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
+import type {
+  CityEntity,
+  HexTileEntity,
+  PlayerEntity,
+  PlayerGeneralEntity,
+  SeasonConfig,
+  SquadEntity,
+} from "@/domain/entities/game-models";
+import { HexCoord } from "@/domain/value-objects/hex-coord";
+import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
+import { calculateMarchDurationSeconds } from "@/domain/services/territory-policy";
+import { getRemainingHoldSeconds } from "@/domain/services/city-siege-policy";
+import { estimateBattleOdds, FORMATION_SPECS } from "@/domain/services/synergy-and-formation";
+
+interface TileInspectorSheetProps {
+  readonly tile: HexTileEntity;
+  readonly city: CityEntity | null;
+  readonly owner: PlayerEntity | null;
+  readonly myPlayer: PlayerEntity | null;
+  readonly mySquads: ReadonlyArray<SquadEntity>;
+  readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
+  readonly season: SeasonConfig;
+  readonly isPending: boolean;
+  readonly onDispatchMarch: (squadId: string, q: number, r: number) => void;
+  readonly onTileAction: (params: {
+    q: number;
+    r: number;
+    action: "SWEEP" | "TUNTIAN" | "BUILD_FORT";
+    squadId?: string | null;
+  }) => void;
+  readonly onAbandonTile: (q: number, r: number) => void;
+  readonly onClose: () => void;
+}
+
+const TERRAIN_KR: Record<string, string> = {
+  PLAIN: "중원 평야",
+  FARM: "비옥한 농장",
+  FOREST: "벌목림",
+  IRON: "철광맥",
+  QUARRY: "채석장",
+  MOUNTAIN: "험준한 산맥",
+  RIVER: "대하(강)",
+  PASS: "전략 관문",
+  CITY: "성채",
+};
+
+export function TileInspectorSheet({
+  tile,
+  city,
+  owner,
+  myPlayer,
+  mySquads,
+  myGenerals,
+  season,
+  isPending,
+  onDispatchMarch,
+  onTileAction,
+  onAbandonTile,
+  onClose,
+}: TileInspectorSheetProps) {
+  const idleSquads = mySquads.filter((s) => s.status === "IDLE" && s.commanderPgId && s.troopsCount >= 100);
+  const [selectedSquadId, setSelectedSquadId] = useState<string>(idleSquads[0]?.id ?? "");
+
+  const activeSquad = idleSquads.find((s) => s.id === selectedSquadId) ?? idleSquads[0] ?? null;
+  const estSeconds =
+    myPlayer && activeSquad
+      ? calculateMarchDurationSeconds(
+          new HexCoord(myPlayer.homeQ, myPlayer.homeR),
+          new HexCoord(tile.q, tile.r),
+          activeSquad.troopType,
+          season.speedMultiplier * (myPlayer.policyCode === "EXPEDITION" ? 1.2 : 1.0)
+        )
+      : null;
+
+  const scout = useMemo(() => {
+    if (!activeSquad) return null;
+    const pgMap = new Map(myGenerals.map((pg) => [pg.id, pg]));
+    const squadGenerals = [activeSquad.commanderPgId, activeSquad.vice1PgId, activeSquad.vice2PgId]
+      .map((id) => (id ? pgMap.get(id) : undefined))
+      .filter((pg): pg is PlayerGeneralEntity => Boolean(pg));
+    return estimateBattleOdds({ squad: activeSquad, squadGenerals, targetTile: tile });
+  }, [activeSquad, myGenerals, tile]);
+
+  const holdRemain = city ? getRemainingHoldSeconds(city) : 0;
+  const isMyTile = Boolean(myPlayer && tile.ownerPlayerId === myPlayer.id);
+  const isMyHome = Boolean(myPlayer && myPlayer.homeQ === tile.q && myPlayer.homeR === tile.r);
+
+  return (
+    <div className="slg-frame pointer-events-auto w-full max-w-md rounded-[3px] border border-[#BDA06E]/55 p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-bold text-[#F0D395]">
+              {city
+                ? `${city.name} (${city.regionName})`
+                : `${TERRAIN_KR[tile.terrain] ?? tile.terrain} Lv.${tile.resourceLevel}`}
+            </h3>
+            <span className="rounded-[2px] bg-[#222B36] px-1.5 py-0.5 font-mono text-[10px] text-[#C4D0DC]">
+              ({tile.q}, {tile.r})
+            </span>
+            {tile.buildingType === "FORT" && (
+              <span className="rounded-[2px] border border-amber-400/50 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                전진 요새
+              </span>
+            )}
+            {tile.buildingType === "TUNTIAN" && (
+              <span className="rounded-[2px] border border-emerald-400/50 bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                둔전 활성
+              </span>
+            )}
+          </div>
+          <p className="mt-0.5 text-xs text-[#AEB9C6]">
+            소유: {owner ? owner.nickname : "무주지 (중립)"} · 수비 전투력 {tile.garrisonPower.toLocaleString()}
+            {!isMyTile && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && (
+              <span className="ml-1.5 text-[#DFC186]">
+                · 추천 상성: {tile.cityId ? "기병/공성" : "궁병"}
+              </span>
+            )}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      {city?.bounty && (
+        <div className="mt-3 rounded-[2px] border border-[#DFC186]/45 bg-[#2A2418]/75 p-3">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-xs font-bold text-[#F0D395]">
+              <Gift className="h-3.5 w-3.5" />
+              성채 기부물품 현상금
+            </span>
+            <span className="text-[11px] font-semibold text-amber-200">
+              {city.bounty.estimatedValueKrw.toLocaleString()}원 상당
+            </span>
+          </div>
+          <p className="mt-1 text-sm font-semibold text-white">{city.bounty.bountyTitle}</p>
+          <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#C4D0DC]">
+            <span>성벽 내구도 {city.currentDurability} / {city.maxDurability}</span>
+            <span>
+              {city.status === "HOLDING"
+                ? `수성 남은 시간 ${Math.floor(holdRemain / 60)}분 ${holdRemain % 60}초`
+                : city.status === "DONATED"
+                  ? `기부 확정: ${city.bounty.winnerLabel ?? "완료"}`
+                  : "공성 개방 중"}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* 적/중립 타일 출진 */}
+      {myPlayer && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && !isMyTile && (
+        <div className="mt-3 space-y-2.5 border-t border-[#4A5B6E]/45 pt-3">
+          {idleSquads.length > 0 ? (
+            <>
+              <select
+                value={activeSquad?.id ?? ""}
+                onChange={(e) => setSelectedSquadId(e.target.value)}
+                className="w-full rounded-[2px] border border-[#536478] bg-[#141A22] px-3 py-2 text-xs text-white"
+              >
+                {idleSquads.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({TROOP_LABELS[s.troopType]} · {FORMATION_SPECS[s.formation ?? "BALANCED"].name} · {s.troopsCount.toLocaleString()}명)
+                  </option>
+                ))}
+              </select>
+
+              {scout && (
+                <div className="rounded-[2px] border border-[#4A5B6E]/60 bg-[#141A22]/90 p-2.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1 font-bold text-[#C4D0DC]">
+                      <Compass className="h-3.5 w-3.5 text-[#DFC186]" />
+                      전황 정찰 예측
+                    </span>
+                    <span
+                      className={`font-bold ${
+                        scout.verdict === "OVERWHELMING"
+                          ? "text-emerald-300"
+                          : scout.verdict === "FAVORABLE"
+                            ? "text-sky-300"
+                            : scout.verdict === "EVEN"
+                              ? "text-amber-300"
+                              : "text-red-400"
+                      }`}
+                    >
+                      {scout.label} ({scout.winRatePercent}%)
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#222B36]">
+                    <div
+                      className={`h-full ${
+                        scout.verdict === "OVERWHELMING"
+                          ? "bg-emerald-400"
+                          : scout.verdict === "FAVORABLE"
+                            ? "bg-sky-400"
+                            : scout.verdict === "EVEN"
+                              ? "bg-amber-400"
+                              : "bg-red-500"
+                      }`}
+                      style={{ width: `${scout.winRatePercent}%` }}
+                    />
+                  </div>
+                  {scout.activeSynergies.length > 0 && (
+                    <p className="mt-1 text-[10px] text-[#F0D395]">
+                      발동 인연: {scout.activeSynergies.map((s) => s.title).join(" · ")}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={isPending || !activeSquad}
+                onClick={() => activeSquad && onDispatchMarch(activeSquad.id, tile.q, tile.r)}
+                className="flex w-full items-center justify-center gap-2 rounded-[2px] bg-[#A3362C] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#BE3E32] disabled:opacity-50"
+              >
+                <Swords className="h-4 w-4" />
+                {city ? "기부 성채 공성 출진" : "인접 영토 개척 출진"}
+                {estSeconds !== null ? ` (${estSeconds}초)` : ""}
+              </button>
+            </>
+          ) : (
+            <div className="flex items-center gap-2 rounded-[2px] bg-[#141A22] p-2.5 text-xs text-amber-300">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              출진 가능한 대기 부대가 없습니다. [군영]에서 병력을 배치해 주세요.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ★ 내 점령 영토 4대 정통 전술 명령: 소탕(EXP) · 둔전(자원수확) · 전진 요새 · 포기 ★ */}
+      {isMyTile && !tile.cityId && !isMyHome && (
+        <div className="mt-3 space-y-2.5 border-t border-[#4A5B6E]/45 pt-3">
+          {idleSquads.length > 0 && (
+            <select
+              value={activeSquad?.id ?? ""}
+              onChange={(e) => setSelectedSquadId(e.target.value)}
+              className="w-full rounded-[2px] border border-[#536478] bg-[#141A22] px-2.5 py-1.5 text-xs text-white"
+            >
+              {idleSquads.map((s) => (
+                <option key={s.id} value={s.id}>
+                  소탕 부대: {s.name} ({s.troopsCount.toLocaleString()}명)
+                </option>
+              ))}
+            </select>
+          )}
+
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              disabled={isPending || !activeSquad}
+              onClick={() =>
+                activeSquad &&
+                onTileAction({ q: tile.q, r: tile.r, action: "SWEEP", squadId: activeSquad.id })
+              }
+              className="flex flex-col items-center gap-1 rounded-[2px] border border-[#DFC186]/55 bg-[#2A2418] px-2 py-2 text-[11px] font-bold text-[#F0D395] hover:bg-[#383020] disabled:opacity-40"
+            >
+              <Swords className="h-4 w-4" />
+              <span>소탕 (EXP)</span>
+              <span className="text-[9px] font-normal text-[#C4D0DC]">전법점+{tile.resourceLevel * 15}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => onTileAction({ q: tile.q, r: tile.r, action: "TUNTIAN" })}
+              className="flex flex-col items-center gap-1 rounded-[2px] border border-emerald-400/50 bg-emerald-950/50 px-2 py-2 text-[11px] font-bold text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-40"
+            >
+              <Sprout className="h-4 w-4" />
+              <span>둔전 수확</span>
+              <span className="text-[9px] font-normal text-emerald-300/80">금화 40</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isPending || tile.buildingType === "FORT"}
+              onClick={() => onTileAction({ q: tile.q, r: tile.r, action: "BUILD_FORT" })}
+              className="flex flex-col items-center gap-1 rounded-[2px] border border-sky-400/50 bg-sky-950/50 px-2 py-2 text-[11px] font-bold text-sky-200 hover:bg-sky-900/50 disabled:opacity-40"
+            >
+              <Castle className="h-4 w-4" />
+              <span>{tile.buildingType === "FORT" ? "요새 완공" : "전진 요새"}</span>
+              <span className="text-[9px] font-normal text-sky-300/80">출진 1.65배</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => onAbandonTile(tile.q, tile.r)}
+            className="flex w-full items-center justify-center gap-1.5 rounded-[2px] border border-red-400/35 bg-red-950/35 px-3 py-1.5 text-[11px] font-semibold text-red-300 hover:bg-red-900/45 disabled:opacity-50"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            영토 포기 (상한 확보)
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,222 @@
+import type { BuildingKey, ResourceValues } from "../value-objects/resource-bundle";
+import type { TroopType } from "../value-objects/troop-type";
+import type { FormationType } from "../services/synergy-and-formation";
+
+export type TerrainType =
+  | "PLAIN"
+  | "FARM"
+  | "FOREST"
+  | "IRON"
+  | "QUARRY"
+  | "MOUNTAIN"
+  | "RIVER"
+  | "CITY"
+  | "PASS";
+
+export type ResourceKind = "FOOD" | "WOOD" | "IRON" | "STONE" | "GOLD";
+export type CityStatus = "LOCKED" | "OPEN" | "HOLDING" | "DONATED";
+export type MarchActionType = "OCCUPY" | "SIEGE" | "REINFORCE" | "RETURN";
+export type BattleOutcome = "VICTORY" | "DEFEAT" | "DRAW";
+export type TileBuildingType = "NONE" | "FORT" | "TUNTIAN";
+export type PolicyCode = "FARM_ARMY" | "STRONG_ARMY" | "FORTIFY" | "EXPEDITION";
+
+export interface SeasonConfig {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly status: "PREPARING" | "ACTIVE" | "ENDED";
+  readonly mapSize: number;
+  readonly speedMultiplier: number;
+  readonly holdDurationSeconds: number;
+  readonly nightShieldStartHour: number;
+  readonly nightShieldEndHour: number;
+  readonly newbieShieldHours: number;
+}
+
+export interface PlayerEntity {
+  readonly id: string;
+  readonly seasonId: string;
+  readonly userId: string | null;
+  readonly nickname: string;
+  readonly factionType: "USER" | "AI";
+  readonly allianceId: string | null;
+  readonly colorHex: string;
+  readonly homeQ: number;
+  readonly homeR: number;
+  readonly resources: ResourceValues;
+  readonly hourlyRates: ResourceValues;
+  readonly storageCap: number;
+  readonly reserveTroops: number;
+  readonly maxReserveTroops: number;
+  readonly fameMaxTiles: number;
+  readonly buildings: Record<BuildingKey, number>;
+  readonly gachaPityCount: number;
+  readonly claimedQuests: string[];
+  readonly lastFreeSummonAt: string | null;
+  readonly policyCode: PolicyCode;
+  readonly lastExpeditionAt: string | null;
+  readonly tacticPoints: number;
+  readonly lastSyncedAt: string;
+  readonly newbieShieldUntil: string;
+}
+
+export interface AllianceEntity {
+  readonly id: string;
+  readonly seasonId: string;
+  readonly name: string;
+  readonly tag: string;
+  readonly bannerColor: string;
+  readonly leaderPlayerId: string | null;
+  readonly totalDonatedKrw: number;
+  readonly memberCount: number;
+}
+
+export interface HexTileEntity {
+  readonly seasonId: string;
+  readonly q: number;
+  readonly r: number;
+  readonly terrain: TerrainType;
+  readonly resourceType: ResourceKind | null;
+  readonly resourceLevel: number;
+  readonly ownerPlayerId: string | null;
+  readonly ownerAllianceId: string | null;
+  readonly cityId: string | null;
+  readonly garrisonPower: number;
+  readonly buildingType?: TileBuildingType;
+}
+
+export interface CityDonationBountyEntity {
+  readonly id: string;
+  readonly cityId: string;
+  readonly bountyTitle: string;
+  readonly bountyDescription: string;
+  readonly sponsorName: string;
+  readonly estimatedValueKrw: number;
+  readonly status: CityStatus;
+  readonly winnerLabel: string | null;
+  readonly predictionGameId: string | null;
+  readonly confirmedAt: string | null;
+}
+
+export interface CityEntity {
+  readonly id: string;
+  readonly seasonId: string;
+  readonly code: string;
+  readonly name: string;
+  readonly regionName: string;
+  readonly tier: number;
+  readonly centerQ: number;
+  readonly centerR: number;
+  readonly maxDurability: number;
+  readonly currentDurability: number;
+  readonly garrisonPower: number;
+  readonly maxGarrisonPower: number;
+  readonly siegeOpensAt: string;
+  readonly ownerPlayerId: string | null;
+  readonly ownerAllianceId: string | null;
+  readonly occupiedAt: string | null;
+  readonly holdConfirmedAt: string | null;
+  readonly status: CityStatus;
+  readonly bounty?: CityDonationBountyEntity | null;
+}
+
+export interface GeneralEntity {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly faction: "WEI" | "SHU" | "WU" | "QUN";
+  readonly rarity: number;
+  readonly might: number;
+  readonly intellect: number;
+  readonly leadership: number;
+  readonly speed: number;
+  readonly aptitudes: Record<TroopType, string>;
+  readonly skillName: string;
+  readonly skillType: "ACTIVE" | "PASSIVE" | "COMMAND";
+  readonly skillDesc: string;
+  readonly skillRate: number;
+  readonly skillPower: number;
+  readonly portraitUrl: string | null;
+}
+
+export interface PlayerGeneralEntity {
+  readonly id: string;
+  readonly playerId: string;
+  readonly generalId: string;
+  readonly level: number;
+  readonly exp: number;
+  readonly stamina: number;
+  readonly stars: number;
+  readonly equippedTactic1?: string | null;
+  readonly equippedTactic2?: string | null;
+  readonly bonusMight?: number;
+  readonly bonusIntellect?: number;
+  readonly bonusLeadership?: number;
+  readonly bonusSpeed?: number;
+  readonly general: GeneralEntity;
+}
+
+export interface SquadEntity {
+  readonly id: string;
+  readonly playerId: string;
+  readonly slotIndex: number;
+  readonly name: string;
+  readonly troopType: TroopType;
+  readonly formation: FormationType;
+  readonly commanderPgId: string | null;
+  readonly vice1PgId: string | null;
+  readonly vice2PgId: string | null;
+  readonly troopsCount: number;
+  readonly maxTroops: number;
+  readonly status: "IDLE" | "MARCHING" | "GARRISONED";
+  readonly currentQ: number;
+  readonly currentR: number;
+}
+
+export interface MarchEntity {
+  readonly id: string;
+  readonly seasonId: string;
+  readonly playerId: string;
+  readonly squadId: string;
+  readonly actionType: MarchActionType;
+  readonly originQ: number;
+  readonly originR: number;
+  readonly targetQ: number;
+  readonly targetR: number;
+  readonly departedAt: string;
+  readonly battleEndsAt?: string | null;
+  readonly arrivesAt: string;
+  readonly status: "MARCHING" | "RESOLVED" | "CANCELLED";
+  readonly battleOutcome?: BattleOutcome | null;
+  readonly commanderName?: string | null;
+  readonly commanderPortraitUrl?: string | null;
+  readonly commanderRarity?: number | null;
+}
+
+export interface BattleRoundLog {
+  readonly round: number;
+  readonly actor: "ATTACKER" | "DEFENDER";
+  readonly generalName: string;
+  readonly skillTriggered: string | null;
+  readonly damage: number;
+  readonly healed: number;
+  readonly attackerTroopsAfter: number;
+  readonly defenderTroopsAfter: number;
+  readonly note: string;
+}
+
+export interface BattleReportEntity {
+  readonly id: string;
+  readonly attackerPlayerId: string;
+  readonly defenderPlayerId: string | null;
+  readonly targetQ: number;
+  readonly targetR: number;
+  readonly cityId: string | null;
+  readonly outcome: BattleOutcome;
+  readonly attackerLosses: number;
+  readonly defenderLosses: number;
+  readonly siegeDamage: number;
+  readonly rounds: BattleRoundLog[];
+  readonly summary: string;
+  readonly createdAt: string;
+}

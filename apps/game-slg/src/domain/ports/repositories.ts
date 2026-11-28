@@ -1,0 +1,162 @@
+import type {
+  AllianceEntity,
+  BattleReportEntity,
+  CityEntity,
+  GeneralEntity,
+  HexTileEntity,
+  MarchActionType,
+  MarchEntity,
+  PlayerEntity,
+  PlayerGeneralEntity,
+  PolicyCode,
+  SeasonConfig,
+  SquadEntity,
+} from "../entities/game-models";
+import type { BuildingKey, ResourceValues } from "../value-objects/resource-bundle";
+import type { TroopType } from "../value-objects/troop-type";
+import type { BattleSimulationResult } from "../services/battle-simulator.service";
+import type { QuestRewardSpec } from "../services/quest-policy";
+import type { FormationType } from "../services/synergy-and-formation";
+
+export interface IGameWorldRepository {
+  getActiveSeason(): Promise<SeasonConfig | null>;
+  getTilesBySeason(seasonId: string): Promise<HexTileEntity[]>;
+  getTile(seasonId: string, q: number, r: number): Promise<HexTileEntity | null>;
+  getCitiesBySeason(seasonId: string): Promise<CityEntity[]>;
+  getCityById(cityId: string): Promise<CityEntity | null>;
+  getAllGenerals(): Promise<GeneralEntity[]>;
+  getAllPlayersInSeason(seasonId: string): Promise<PlayerEntity[]>;
+  getAlliancesBySeason(seasonId: string): Promise<AllianceEntity[]>;
+  runAiFactionTick(seasonId: string): Promise<{ readonly expandedTiles: number }>;
+}
+
+export interface IPlayerRepository {
+  findByUserInSeason(seasonId: string, userId: string): Promise<PlayerEntity | null>;
+  findById(playerId: string): Promise<PlayerEntity | null>;
+  createPlayerWithStarterPack(params: {
+    readonly seasonId: string;
+    readonly userId: string;
+    readonly nickname: string;
+    readonly colorHex: string;
+    readonly homeQ: number;
+    readonly homeR: number;
+  }): Promise<PlayerEntity>;
+  getPlayerGenerals(playerId: string): Promise<PlayerGeneralEntity[]>;
+  getPlayerSquads(playerId: string): Promise<SquadEntity[]>;
+  updateSquadConfig(params: {
+    readonly squadId: string;
+    readonly playerId: string;
+    readonly troopType: TroopType;
+    readonly formation: FormationType;
+    readonly commanderPgId: string | null;
+    readonly vice1PgId: string | null;
+    readonly vice2PgId: string | null;
+    readonly assignTroops: number;
+  }): Promise<SquadEntity>;
+  syncAndSpendResourcesAtomic(params: {
+    readonly playerId: string;
+    readonly cost: ResourceValues;
+    readonly buildingKey?: BuildingKey;
+    readonly recruitTroops?: number;
+  }): Promise<void>;
+  abandonTileAtomic(params: {
+    readonly playerId: string;
+    readonly q: number;
+    readonly r: number;
+  }): Promise<void>;
+  gachaRecruitAtomic(params: {
+    readonly playerId: string;
+    readonly goldCost: number;
+    readonly pickedGeneralIds: ReadonlyArray<string>;
+    readonly newPityCount: number;
+  }): Promise<Array<{ readonly generalId: string; readonly isDuplicate: boolean }>>;
+  manageAllianceAtomic(params: {
+    readonly playerId: string;
+    readonly action: "CREATE" | "JOIN" | "LEAVE";
+    readonly name?: string;
+    readonly tag?: string;
+    readonly bannerColor?: string;
+    readonly allianceId?: string;
+  }): Promise<void>;
+  claimQuestRewardAtomic(params: {
+    readonly playerId: string;
+    readonly questId: string;
+    readonly reward: QuestRewardSpec;
+  }): Promise<void>;
+  freeDailyGachaAtomic(params: {
+    readonly playerId: string;
+    readonly pickedGeneralId: string;
+    readonly newPityCount: number;
+  }): Promise<{ readonly generalId: string; readonly isDuplicate: boolean }>;
+}
+
+export interface IMarchRepository {
+  getActiveMarches(seasonId: string): Promise<MarchEntity[]>;
+  getArrivedMarches(seasonId: string, nowIso: string): Promise<MarchEntity[]>;
+  createMarch(params: {
+    readonly seasonId: string;
+    readonly playerId: string;
+    readonly squadId: string;
+    readonly actionType: MarchActionType;
+    readonly originQ: number;
+    readonly originR: number;
+    readonly targetQ: number;
+    readonly targetR: number;
+    readonly arrivesAt: string;
+  }): Promise<MarchEntity>;
+  applyBattleAndCaptureAtomic(params: {
+    readonly marchId: string;
+    readonly battle: BattleSimulationResult;
+    readonly newGarrisonPower: number;
+  }): Promise<{
+    readonly alreadyResolved: boolean;
+    readonly reportId?: string;
+    readonly captured?: boolean;
+    readonly cityCaptured?: boolean;
+  }>;
+  completeReturnMarchAtomic(marchId: string): Promise<{ readonly alreadyResolved: boolean }>;
+  getRecentBattleReports(playerId: string, limit: number): Promise<BattleReportEntity[]>;
+}
+
+export interface ICitySiegeRepository {
+  confirmCityDonationHoldAtomic(cityId: string): Promise<{
+    readonly confirmed: boolean;
+    readonly cityName?: string;
+    readonly winnerLabel?: string;
+    readonly bountyTitle?: string;
+  }>;
+}
+
+export interface IDeepGameplayRepository {
+  runTileActionAtomic(params: {
+    readonly playerId: string;
+    readonly q: number;
+    readonly r: number;
+    readonly action: "SWEEP" | "TUNTIAN" | "BUILD_FORT";
+    readonly squadId?: string | null;
+  }): Promise<{ readonly summary: string }>;
+  upgradeGeneralAtomic(params: {
+    readonly playerId: string;
+    readonly pgId: string;
+    readonly tactic1: string | null;
+    readonly tactic2: string | null;
+    readonly addMight: number;
+    readonly addIntellect: number;
+    readonly addLeadership: number;
+    readonly addSpeed: number;
+  }): Promise<{ readonly tacticPointsSpent: number; readonly pointsAdded: number }>;
+  marketTradeAtomic(params: {
+    readonly playerId: string;
+    readonly sellType: "FOOD" | "WOOD" | "IRON" | "STONE";
+    readonly buyType: "FOOD" | "WOOD" | "IRON" | "STONE";
+    readonly sellAmount: number;
+  }): Promise<{ readonly sold: number; readonly bought: number }>;
+  runExpeditionAtomic(params: {
+    readonly playerId: string;
+    readonly seed: number;
+  }): Promise<{ readonly title: string; readonly description: string }>;
+  setPlayerPolicyAtomic(params: {
+    readonly playerId: string;
+    readonly policyCode: PolicyCode;
+  }): Promise<void>;
+}

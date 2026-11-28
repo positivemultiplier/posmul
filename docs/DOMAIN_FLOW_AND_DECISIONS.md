@@ -12,6 +12,7 @@
 | **Forum (광장)** | 트래픽 · 체류시간 확보 & `PMP` 공급원 | 유저의 글 작성 · 댓글 · 추천/공감 · 체류 | ① 유저에게 **`PMP`만 지급** (일일 한도)<br>② 트래픽 기반 `CPC/CPV` 광고 지면 | **Phase 1 (초기)** |
 | **Consume (광고 2트랙)** | 현금 재원(`EAT`) + B2B `Social` 지표 | ① 일반 네트워크 광고(`CPC/CPV/CPA`)<br>② **기업 직접 광고 의뢰** | ① 유저에게 **`PMP`만 지급**<br>② `EAT` 현금 재원<br>③ (직접 의뢰 시) **`Social(IFRS S1)` 지표** | 트랙 A: **Phase 1**<br>트랙 B: **Phase 2** |
 | **Vertical Apps (Housing-Pro 등)** | 전문직 수험·실무 지원 & 진성 데이터 확보 | 종이책 기출 풀이, AI 비전 스캔, 망각곡선 O/X 복습, 법정 점검 | ① 유저에게 **`PMP`만 지급** (스캔 마찰 보상 30~50, 복습 보상, 코어 SDK 일일 상한 300 PMP)<br>② 교재 마진/B2B 광고 기반 `EAT` 재원 공급 | Phase 1 (수험생 O2O)<br>Phase 2 (소장 Pro View) |
+| **Game Vertical (`game.posmul.com`, 삼국지 SLG)** | 정통 육각(Hex) 타일 개척 SLG + 기부 성채·예측 마켓 결합 엔진 ([마스터 플랜](file:///c:/G/posmul/docs/GAME_SLG_MASTER_PLAN.md)) | 타일 개척·공성전 참여, 소프트 가챠·편의/치장 과금, 기업 ESG 스폰서 성채 | ① 일일 활동 → **`PMP`만 지급** (Hard Cap)<br>② 기부 성채 12~24h 수성 확정 → **`[연맹+MVP]` 명의 K-물품기부 & 명예의 전당**<br>③ 성 점령자 예측 → **`Prediction` 출제 & 오라클 정산(`PMC` 발행)**<br>④ `EAT` 양방향 분배(성채 기부물품 풀 + `MoneyWave` 이관) | Phase 0~1 (`vertical_game` 독립 멀티 테스트)<br>Phase 2 (PosMul 결합)<br>Phase 3 (BM·`EAT`·정식 오픈) |
 | **Consume (소상공인)** | 지역 소비-지역 기부 연계 (`Local League`) | - | - | **Phase 3 (`[추후 확장]`)** |
 | **MoneyWave (분배 엔진)** | 적자 방지용 상금 풀 총량 제어 | `모두의창업 상금`(초기 시드) + 광고 수익의 **세후 순이익(`EAT`)** | `Prediction` 예측 성공 보상용 `PMC` 재원 한도 배분 | **Phase 1 (초기)** |
 | **Prediction (심장 · 1단계 훈련)** | **정답 있는 사실/확률 판단** 훈련 + 커뮤니티 | 유저 `PMP` + 균형 잡힌 양쪽 뉴스/근거 + `MoneyWave` 풀 | ① 실패 시: **`PMP` 소멸 (승자독식)**<br>② 성공 시: **유일하게 `PMC` 획득** | **Phase 1 (초기)** |
@@ -36,7 +37,7 @@
 2. **`미래꿈기부` + 콩도르세·보르다 투표**: 정답이 없는 개인들의 꿈에 공익 재원을 배분할 때만 투표제를 적용하는 가치 판단 훈련 (Phase 2).
 3. **`블록체인` & `삼식부기(Triple Entity Accounting)`**: 내부 자금·물품 전달 기록의 위변조 방지 인프라 (Phase 3).
 4. **`소상공인(Local League)`**: 지역 소비와 지역 기부를 엮는 로컬 생태계 (Phase 3).
-5. **`매몰비용 환급형 게임 허브 (game.posmul.com)`**: 본진 안정화 후 장기 `EAT` 확장 트랙(Phase 3+). 결제 즉시 수익과 환급 계약부채로 분리 기록하고, 타 게임 소비·`PMP` 전환(현금 결제분 1회 한정, `PMC` 직접 지급 금지) 시 부채를 수익으로 확정 인식하는 구조.
+5. **`게임 수직 확장 허브 (game.posmul.com)`**: 1호 타이틀로 **삼국지 육각(Hex) 타일 개척 SLG**(`apps/game-slg`, `vertical_game` 스키마)를 먼저 구축·검증([GAME_SLG_MASTER_PLAN.md](file:///c:/G/posmul/docs/GAME_SLG_MASTER_PLAN.md)). 성채 기부물품 12~24h 수성전 × `Prediction`("그 성을 차지할 자는?") × 소프트 가챠/치장 `EAT` 양방향 분배(기부 풀 + `MoneyWave`) 구조를 채택하며, 장기적으로 매몰비용 환급형 멀티 게임 허브로 확장 (`PMC` 직접 지급 전면 금지).
 
 ### ❓ `[미해결 / 오픈 이슈 & 세부 조율]` — 결정·연구가 남은 숙제
 | 번호 | 이슈 | 현재 상태 및 기획 메모 |

@@ -1,0 +1,255 @@
+import type {
+  AllianceEntity,
+  BattleReportEntity,
+  CityEntity,
+  GeneralEntity,
+  HexTileEntity,
+  MarchEntity,
+  PlayerEntity,
+  PlayerGeneralEntity,
+  SeasonConfig,
+  SquadEntity,
+} from "@/domain/entities/game-models";
+import type {
+  ICitySiegeRepository,
+  IGameWorldRepository,
+  IMarchRepository,
+  IPlayerRepository,
+} from "@/domain/ports/repositories";
+import type { IDonationBridgePort, IPredictionBridgePort } from "@/domain/ports/posmul-bridges";
+import { HexCoord } from "@/domain/value-objects/hex-coord";
+import { simulateBattle } from "@/domain/services/battle-simulator.service";
+import { isCityHoldReadyToConfirm } from "@/domain/services/city-siege-policy";
+
+export interface WorldSnapshotDto {
+  readonly season: SeasonConfig;
+  readonly tiles: HexTileEntity[];
+  readonly cities: CityEntity[];
+  readonly alliances: AllianceEntity[];
+  readonly players: PlayerEntity[];
+  readonly allGenerals: GeneralEntity[];
+  readonly activeMarches: MarchEntity[];
+  readonly myPlayer: PlayerEntity | null;
+  readonly myGenerals: PlayerGeneralEntity[];
+  readonly mySquads: SquadEntity[];
+  readonly myBattleReports: BattleReportEntity[];
+  readonly serverNowIso: string;
+}
+
+const FACTION_PALETTE = ["#2E8B75", "#D97706", "#7C3AED", "#0EA5E9", "#EC4899", "#84CC16"];
+
+/** 도착한 행군과 수성 완료 성채를 서버 권위로 일괄 정산하는 유스케이스 */
+export class ResolvePendingEventsUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository,
+    private readonly marchRepo: IMarchRepository,
+    private readonly citySiegeRepo: ICitySiegeRepository,
+    private readonly donationBridge: IDonationBridgePort,
+    private readonly predictionBridge: IPredictionBridgePort
+  ) {}
+
+  async execute(seasonId: string): Promise<{ readonly resolvedMarches: number; readonly confirmedCities: number }> {
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const arrived = await this.marchRepo.getArrivedMarches(seasonId, nowIso);
+    let resolvedMarches = 0;
+
+    for (const march of arrived) {
+      // 고속 귀환 행군 본성 도착 완료 처리
+      if (march.actionType === "RETURN") {
+        const retRes = await this.marchRepo.completeReturnMarchAtomic(march.id);
+        if (!retRes.alreadyResolved) resolvedMarches += 1;
+        continue;
+      }
+
+      const [tile, squads, pGenerals, atkPlayer] = await Promise.all([
+        this.worldRepo.getTile(seasonId, march.targetQ, march.targetR),
+        this.playerRepo.getPlayerSquads(march.playerId),
+        this.playerRepo.getPlayerGenerals(march.playerId),
+        this.playerRepo.findById(march.playerId),
+      ]);
+      const squad = squads.find((s) => s.id === march.squadId);
+      if (!tile || !squad) continue;
+
+      const pgMap = new Map(pGenerals.map((pg) => [pg.id, pg]));
+      const squadGenerals = [squad.commanderPgId, squad.vice1PgId, squad.vice2PgId]
+        .map((id) => (id ? pgMap.get(id) : undefined))
+        .filter((pg): pg is PlayerGeneralEntity => Boolean(pg))
+        .map((pg) => ({
+          level: pg.level,
+          bonusMight: pg.bonusMight ?? 0,
+          bonusIntellect: pg.bonusIntellect ?? 0,
+          bonusLeadership: pg.bonusLeadership ?? 0,
+          bonusSpeed: pg.bonusSpeed ?? 0,
+          equippedTactics: [pg.equippedTactic1, pg.equippedTactic2].filter((t): t is string => Boolean(t)),
+          general: pg.general,
+        }));
+
+      const seed = Array.from(march.id).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 17);
+      const battle = simulateBattle({
+        seed,
+        attacker: {
+          name: squad.name,
+          troopType: squad.troopType,
+          formation: squad.formation,
+          policyCode: atkPlayer?.policyCode ?? "FARM_ARMY",
+          troops: Math.max(100, squad.troopsCount),
+          generals: squadGenerals,
+        },
+        defender: {
+          name: tile.cityId ? "성채 수비군" : `Lv.${tile.resourceLevel} 자원지 수비대`,
+          troopType: tile.cityId ? "SHIELD" : "SPEAR",
+          troops: Math.max(80, tile.garrisonPower),
+          generals: [],
+        },
+        isCitySiege: Boolean(tile.cityId),
+      });
+
+      const res = await this.marchRepo.applyBattleAndCaptureAtomic({
+        marchId: march.id,
+        battle,
+        newGarrisonPower: battle.remainingDefenderTroops,
+      });
+
+      if (!res.alreadyResolved) {
+        resolvedMarches += 1;
+      }
+    }
+
+    // 수성 카운트다운 만료 성채 확정 처리
+    const cities = await this.worldRepo.getCitiesBySeason(seasonId);
+    let confirmedCities = 0;
+
+    for (const city of cities) {
+      if (isCityHoldReadyToConfirm(city, now.getTime())) {
+        const confirmed = await this.citySiegeRepo.confirmCityDonationHoldAtomic(city.id);
+        if (confirmed.confirmed && confirmed.winnerLabel && city.bounty) {
+          confirmedCities += 1;
+          await this.donationBridge.recordCityDonationVictory({
+            cityId: city.id,
+            cityName: city.name,
+            bountyTitle: city.bounty.bountyTitle,
+            winnerLabel: confirmed.winnerLabel,
+            estimatedValueKrw: city.bounty.estimatedValueKrw,
+          });
+          if (city.bounty.predictionGameId) {
+            await this.predictionBridge.settleCitySiegePrediction({
+              predictionGameId: city.bounty.predictionGameId,
+              winnerLabel: confirmed.winnerLabel,
+            });
+          }
+        }
+      }
+    }
+
+    // 살아있는 중원: 90초 쿨다운으로 AI 군웅 3세력 능동 영토 확장 틱 실행
+    await this.worldRepo.runAiFactionTick(seasonId);
+
+    return { resolvedMarches, confirmedCities };
+  }
+}
+
+/** 현재 시즌 월드 스냅샷 로드 유스케이스 */
+export class GetWorldSnapshotUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository,
+    private readonly marchRepo: IMarchRepository,
+    private readonly resolver: ResolvePendingEventsUseCase
+  ) {}
+
+  async execute(userId: string | null): Promise<WorldSnapshotDto> {
+    const season = await this.worldRepo.getActiveSeason();
+    if (!season) {
+      throw new Error("활성화된 시즌이 없습니다.");
+    }
+
+    // 도착한 행군과 수성 완료 성채를 최신 상태로 동기화
+    await this.resolver.execute(season.id);
+
+    const [tiles, cities, alliances, players, allGenerals, activeMarches] = await Promise.all([
+      this.worldRepo.getTilesBySeason(season.id),
+      this.worldRepo.getCitiesBySeason(season.id),
+      this.worldRepo.getAlliancesBySeason(season.id),
+      this.worldRepo.getAllPlayersInSeason(season.id),
+      this.worldRepo.getAllGenerals(),
+      this.marchRepo.getActiveMarches(season.id),
+    ]);
+
+    const myPlayer = userId ? players.find((p) => p.userId === userId) ?? null : null;
+    const [myGenerals, mySquads, myBattleReports] = myPlayer
+      ? await Promise.all([
+          this.playerRepo.getPlayerGenerals(myPlayer.id),
+          this.playerRepo.getPlayerSquads(myPlayer.id),
+          this.marchRepo.getRecentBattleReports(myPlayer.id, 15),
+        ])
+      : [[], [], []];
+
+    return {
+      season,
+      tiles,
+      cities,
+      alliances,
+      players,
+      allGenerals,
+      activeMarches,
+      myPlayer,
+      myGenerals,
+      mySquads,
+      myBattleReports,
+      serverNowIso: new Date().toISOString(),
+    };
+  }
+}
+
+/** 신규 군주 시즌 진입 유스케이스 (외곽 빈 평야 주성 자동 배정) */
+export class JoinSeasonUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository
+  ) {}
+
+  async execute(params: { readonly userId: string; readonly nickname: string }): Promise<PlayerEntity> {
+    const season = await this.worldRepo.getActiveSeason();
+    if (!season) throw new Error("활성 시즌을 찾을 수 없습니다.");
+
+    const existing = await this.playerRepo.findByUserInSeason(season.id, params.userId);
+    if (existing) return existing;
+
+    const [tiles, players] = await Promise.all([
+      this.worldRepo.getTilesBySeason(season.id),
+      this.worldRepo.getAllPlayersInSeason(season.id),
+    ]);
+
+    const occupiedHomes = players.map((p) => new HexCoord(p.homeQ, p.homeR));
+    const candidates = tiles.filter(
+      (t) =>
+        t.ownerPlayerId === null &&
+        t.cityId === null &&
+        t.terrain !== "MOUNTAIN" &&
+        t.terrain !== "RIVER" &&
+        t.q >= 4 &&
+        t.q <= season.mapSize - 5 &&
+        t.r >= 4 &&
+        t.r <= season.mapSize - 5 &&
+        occupiedHomes.every((h) => h.distanceTo(new HexCoord(t.q, t.r)) >= 6)
+    );
+
+    const chosen =
+      candidates[Math.floor((params.userId.charCodeAt(0) + players.length * 17) % Math.max(1, candidates.length))] ??
+      tiles.find((t) => t.ownerPlayerId === null && t.terrain === "PLAIN");
+
+    if (!chosen) throw new Error("배정 가능한 빈 영토가 없습니다.");
+
+    const colorHex = FACTION_PALETTE[players.length % FACTION_PALETTE.length] ?? "#2E8B75";
+    return this.playerRepo.createPlayerWithStarterPack({
+      seasonId: season.id,
+      userId: params.userId,
+      nickname: params.nickname.trim(),
+      colorHex,
+      homeQ: chosen.q,
+      homeR: chosen.r,
+    });
+  }
+}

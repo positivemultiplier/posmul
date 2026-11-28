@@ -1,0 +1,216 @@
+import type { MarchEntity, SquadEntity } from "@/domain/entities/game-models";
+import type {
+  IGameWorldRepository,
+  IMarchRepository,
+  IPlayerRepository,
+} from "@/domain/ports/repositories";
+import { HexCoord } from "@/domain/value-objects/hex-coord";
+import {
+  BUILDING_METADATA,
+  getBuildingUpgradeCost,
+  getRecruitTroopsCost,
+  type BuildingKey,
+} from "@/domain/value-objects/resource-bundle";
+import type { TroopType } from "@/domain/value-objects/troop-type";
+import type { FormationType } from "@/domain/services/synergy-and-formation";
+import { canAttackCity } from "@/domain/services/city-siege-policy";
+import {
+  calculateMarchDurationSeconds,
+  validateMarchTarget,
+} from "@/domain/services/territory-policy";
+
+/** 주성 건물 증축 유스케이스 */
+export class UpgradeBuildingUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository
+  ) {}
+
+  async execute(params: { readonly userId: string; readonly buildingKey: BuildingKey }): Promise<void> {
+    const season = await this.worldRepo.getActiveSeason();
+    if (!season) throw new Error("활성 시즌이 없습니다.");
+
+    const player = await this.playerRepo.findByUserInSeason(season.id, params.userId);
+    if (!player) throw new Error("먼저 시즌에 군주를 생성해 주세요.");
+
+    const curLevel = player.buildings[params.buildingKey] ?? 1;
+    const maxLevel = BUILDING_METADATA[params.buildingKey].maxLevel;
+    if (curLevel >= maxLevel) {
+      throw new Error(`이미 최대 레벨(Lv.${maxLevel})입니다.`);
+    }
+
+    const cost = getBuildingUpgradeCost(params.buildingKey, curLevel);
+    await this.playerRepo.syncAndSpendResourcesAtomic({
+      playerId: player.id,
+      cost,
+      buildingKey: params.buildingKey,
+    });
+  }
+}
+
+/** 예비병 징병 유스케이스 */
+export class RecruitTroopsUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository
+  ) {}
+
+  async execute(params: { readonly userId: string; readonly amount: number }): Promise<void> {
+    const season = await this.worldRepo.getActiveSeason();
+    if (!season) throw new Error("활성 시즌이 없습니다.");
+
+    const player = await this.playerRepo.findByUserInSeason(season.id, params.userId);
+    if (!player) throw new Error("먼저 시즌에 군주를 생성해 주세요.");
+
+    const safeAmount = Math.max(100, Math.min(2000, Math.floor(params.amount)));
+    const cost = getRecruitTroopsCost(safeAmount);
+    await this.playerRepo.syncAndSpendResourcesAtomic({
+      playerId: player.id,
+      cost,
+      recruitTroops: safeAmount,
+    });
+  }
+}
+
+/** 3장수 부대 편성 및 병력 배치 유스케이스 */
+export class ConfigureSquadUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository
+  ) {}
+
+  async execute(params: {
+    readonly userId: string;
+    readonly squadId: string;
+    readonly troopType: TroopType;
+    readonly formation: FormationType;
+    readonly commanderPgId: string | null;
+    readonly vice1PgId: string | null;
+    readonly vice2PgId: string | null;
+    readonly assignTroops: number;
+  }): Promise<SquadEntity> {
+    const season = await this.worldRepo.getActiveSeason();
+    if (!season) throw new Error("활성 시즌이 없습니다.");
+
+    const player = await this.playerRepo.findByUserInSeason(season.id, params.userId);
+    if (!player) throw new Error("먼저 시즌에 군주를 생성해 주세요.");
+
+    const selectedIds = [params.commanderPgId, params.vice1PgId, params.vice2PgId].filter(
+      (id): id is string => Boolean(id)
+    );
+    if (new Set(selectedIds).size !== selectedIds.length) {
+      throw new Error("동일한 장수를 한 부대에 중복 배치할 수 없습니다.");
+    }
+
+    return this.playerRepo.updateSquadConfig({
+      squadId: params.squadId,
+      playerId: player.id,
+      troopType: params.troopType,
+      formation: params.formation,
+      commanderPgId: params.commanderPgId,
+      vice1PgId: params.vice1PgId,
+      vice2PgId: params.vice2PgId,
+      assignTroops: params.assignTroops,
+    });
+  }
+}
+
+/** 타일 개척 / 기부 성채 공성 출진 유스케이스 */
+export class DispatchMarchUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository,
+    private readonly marchRepo: IMarchRepository
+  ) {}
+
+  async execute(params: {
+    readonly userId: string;
+    readonly squadId: string;
+    readonly targetQ: number;
+    readonly targetR: number;
+  }): Promise<MarchEntity> {
+    const season = await this.worldRepo.getActiveSeason();
+    if (!season) throw new Error("활성 시즌이 없습니다.");
+
+    const player = await this.playerRepo.findByUserInSeason(season.id, params.userId);
+    if (!player) throw new Error("먼저 시즌에 군주를 생성해 주세요.");
+
+    const [squads, tiles, targetTile] = await Promise.all([
+      this.playerRepo.getPlayerSquads(player.id),
+      this.worldRepo.getTilesBySeason(season.id),
+      this.worldRepo.getTile(season.id, params.targetQ, params.targetR),
+    ]);
+
+    const squad = squads.find((s) => s.id === params.squadId);
+    if (!squad) throw new Error("부대를 찾을 수 없습니다.");
+    if (squad.status !== "IDLE") throw new Error("이미 행군 중인 부대입니다.");
+    if (!squad.commanderPgId) throw new Error("부대 주장을 먼저 배치해야 출진할 수 있습니다.");
+    if (squad.troopsCount < 100) throw new Error("최소 100명 이상의 병력이 배치되어야 출진합니다.");
+    if (!targetTile) throw new Error("유효하지 않은 목표 좌표입니다.");
+
+    const friendlyKeys = new Set<string>();
+    let ownedCount = 0;
+    for (const t of tiles) {
+      const isMine = t.ownerPlayerId === player.id;
+      const isAlly = Boolean(player.allianceId && t.ownerAllianceId === player.allianceId);
+      if (isMine) ownedCount += 1;
+      if (isMine || isAlly) friendlyKeys.add(`${t.q},${t.r}`);
+    }
+
+    const defenderPlayer = targetTile.ownerPlayerId
+      ? await this.playerRepo.findById(targetTile.ownerPlayerId)
+      : null;
+
+    const now = new Date();
+    const validation = validateMarchTarget({
+      player,
+      targetTile,
+      friendlyTileKeys: friendlyKeys,
+      ownedTileCount: ownedCount,
+      defenderPlayer,
+      season,
+      now,
+    });
+    if (!validation.ok) {
+      throw new Error(validation.reason);
+    }
+
+    if (targetTile.cityId) {
+      const city = await this.worldRepo.getCityById(targetTile.cityId);
+      if (city) {
+        const cityCheck = canAttackCity(city, now.getTime());
+        if (!cityCheck.ok) throw new Error(cityCheck.reason);
+      }
+    }
+
+    const origin = new HexCoord(player.homeQ, player.homeR);
+    const target = new HexCoord(targetTile.q, targetTile.r);
+    const hasNearbyFort = tiles.some(
+      (t) =>
+        t.ownerPlayerId === player.id &&
+        t.buildingType === "FORT" &&
+        new HexCoord(t.q, t.r).distanceTo(target) <= 3
+    );
+    const policySpeedMult = player.policyCode === "EXPEDITION" ? 1.2 : 1.0;
+    const fortMult = hasNearbyFort ? 1.65 : 1.0;
+    const durationSec = calculateMarchDurationSeconds(
+      origin,
+      target,
+      squad.troopType,
+      season.speedMultiplier * policySpeedMult * fortMult
+    );
+    const arrivesAt = new Date(now.getTime() + durationSec * 1000).toISOString();
+
+    return this.marchRepo.createMarch({
+      seasonId: season.id,
+      playerId: player.id,
+      squadId: squad.id,
+      actionType: targetTile.cityId ? "SIEGE" : "OCCUPY",
+      originQ: origin.q,
+      originR: origin.r,
+      targetQ: target.q,
+      targetR: target.r,
+      arrivesAt,
+    });
+  }
+}

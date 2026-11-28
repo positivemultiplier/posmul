@@ -1,0 +1,353 @@
+import { HexCoord } from "../value-objects/hex-coord";
+import {
+  getBuildingUpgradeCost,
+  getRecruitTroopsCost,
+  ResourceBundle,
+} from "../value-objects/resource-bundle";
+import { getAptitudeMultiplier, getTroopCounterMultiplier } from "../value-objects/troop-type";
+import { computeSyncedResources } from "../services/resource-sync.service";
+import {
+  calculateMarchDurationSeconds,
+  isNightShieldActive,
+  validateMarchTarget,
+} from "../services/territory-policy";
+import { simulateBattle } from "../services/battle-simulator.service";
+import {
+  canAttackCity,
+  formatDonationWinnerLabel,
+  getRemainingHoldSeconds,
+  isCityHoldReadyToConfirm,
+} from "../services/city-siege-policy";
+import {
+  GACHA_PITY_LIMIT,
+  GACHA_RATES,
+  rollGachaGenerals,
+} from "../services/gacha-policy";
+import {
+  calculateLevelFromExp,
+  getLevelProgress,
+} from "../services/general-progression";
+import {
+  estimateBattleOdds,
+  evaluateSquadSynergies,
+} from "../services/synergy-and-formation";
+import { getFreeSummonCooldownSeconds } from "../services/quest-policy";
+import type {
+  CityEntity,
+  GeneralEntity,
+  HexTileEntity,
+  PlayerEntity,
+  SeasonConfig,
+} from "../entities/game-models";
+
+const MOCK_SEASON: SeasonConfig = {
+  id: "season-0",
+  code: "S0_TEST",
+  name: "테스트 시즌 0",
+  status: "ACTIVE",
+  mapSize: 40,
+  speedMultiplier: 10,
+  holdDurationSeconds: 900,
+  nightShieldStartHour: 0,
+  nightShieldEndHour: 8,
+  newbieShieldHours: 48,
+};
+
+const MOCK_GUAN_YU: GeneralEntity = {
+  id: "g-1",
+  code: "GUAN_YU",
+  name: "관우",
+  faction: "SHU",
+  rarity: 5,
+  might: 97,
+  intellect: 79,
+  leadership: 93,
+  speed: 82,
+  aptitudes: { CAVALRY: "S", SHIELD: "A", ARCHER: "B", SPEAR: "S", SIEGE: "B" },
+  skillName: "청룡의 위엄",
+  skillType: "ACTIVE",
+  skillDesc: "광역 무기 피해",
+  skillRate: 0.45,
+  skillPower: 1.8,
+  portraitUrl: null,
+};
+
+const MOCK_PLAYER: PlayerEntity = {
+  id: "p-1",
+  seasonId: "season-0",
+  userId: "u-1",
+  nickname: "현덕",
+  factionType: "USER",
+  allianceId: null,
+  colorHex: "#2E8B75",
+  homeQ: 10,
+  homeR: 10,
+  resources: { food: 5000, wood: 5000, iron: 4000, stone: 4000, gold: 1500 },
+  hourlyRates: { food: 600, wood: 600, iron: 450, stone: 450, gold: 200 },
+  storageCap: 30000,
+  reserveTroops: 3000,
+  maxReserveTroops: 6000,
+  fameMaxTiles: 25,
+  buildings: {
+    hall: 1,
+    farm: 1,
+    lumber: 1,
+    iron_mine: 1,
+    quarry: 1,
+    warehouse: 1,
+    barracks: 1,
+    wall: 1,
+  },
+  gachaPityCount: 0,
+  claimedQuests: [],
+  lastFreeSummonAt: null,
+  policyCode: "FARM_ARMY",
+  lastExpeditionAt: null,
+  tacticPoints: 600,
+  lastSyncedAt: "2026-11-28T00:00:00.000Z",
+  newbieShieldUntil: "2026-11-30T00:00:00.000Z",
+};
+
+describe("HexCoord 값 객체", () => {
+  it("6방향 인접 타일과 거리 계산이 정확해야 한다", () => {
+    const center = new HexCoord(20, 20);
+    const neighbors = center.neighbors();
+    expect(neighbors).toHaveLength(6);
+    for (const n of neighbors) {
+      expect(center.distanceTo(n)).toBe(1);
+      expect(center.isAdjacentTo(n)).toBe(true);
+    }
+    expect(center.distanceTo(new HexCoord(23, 18))).toBe(3);
+  });
+
+  it("픽셀↔육각 좌표 왕복 변환이 오차 없이 일치해야 한다", () => {
+    const original = new HexCoord(17, 24);
+    const px = original.toPixel(32);
+    const roundTrip = HexCoord.fromPixel(px.x, px.y, 32);
+    expect(roundTrip.equals(original)).toBe(true);
+  });
+});
+
+describe("ResourceBundle & 지연 자원 동기화", () => {
+  it("경과 시간 × 시즌 배속에 따라 자원이 증가하고 창고 상한(storageCap)을 넘지 않아야 한다", () => {
+    const tenHoursLaterMs = new Date("2026-11-28T10:00:00.000Z").getTime();
+    const synced = computeSyncedResources(MOCK_PLAYER, 10, tenHoursLaterMs);
+    // 10시간 * 10x * 600 = 60,000 증가 -> 창고 상한 30,000으로 캡
+    expect(synced.food).toBe(30000);
+    expect(synced.wood).toBe(30000);
+    // 금화는 창고 상한 비적용 (1500 + 200 * 100 = 21500)
+    expect(synced.gold).toBe(21500);
+  });
+
+  it("건물 레벨업 및 징병 비용이 정상 계산되고 자원 차감이 동작해야 한다", () => {
+    const hallCost = getBuildingUpgradeCost("hall", 1);
+    const recruitCost = getRecruitTroopsCost(500);
+    const bundle = ResourceBundle.from(MOCK_PLAYER.resources);
+    expect(bundle.canAfford(hallCost)).toBe(true);
+    expect(recruitCost.food).toBe(1000);
+    const after = bundle.subtract(recruitCost);
+    expect(after.food).toBe(4000);
+  });
+});
+
+describe("병종 상성 · 연지 규칙 · 야간 보호 정책", () => {
+  it("기병>방패병>궁병>창병>기병 상성과 적성 배율이 정확해야 한다", () => {
+    expect(getTroopCounterMultiplier("CAVALRY", "SHIELD")).toBeGreaterThan(1);
+    expect(getTroopCounterMultiplier("SHIELD", "CAVALRY")).toBeLessThan(1);
+    expect(getTroopCounterMultiplier("SPEAR", "CAVALRY")).toBeGreaterThan(1);
+    expect(getAptitudeMultiplier("S")).toBe(1.2);
+  });
+
+  it("인접하지 않은 타일은 연지 규칙으로 출진이 거부되어야 한다", () => {
+    const friendly = new Set<string>(["10,10"]);
+    const farTile: HexTileEntity = {
+      seasonId: "season-0",
+      q: 15,
+      r: 15,
+      terrain: "FARM",
+      resourceType: "FOOD",
+      resourceLevel: 2,
+      ownerPlayerId: null,
+      ownerAllianceId: null,
+      cityId: null,
+      garrisonPower: 300,
+    };
+    const res = validateMarchTarget({
+      player: MOCK_PLAYER,
+      targetTile: farTile,
+      friendlyTileKeys: friendly,
+      ownedTileCount: 1,
+      season: MOCK_SEASON,
+      now: new Date("2026-11-28T05:00:00.000Z"), // KST 14:00
+    });
+    expect(res.ok).toBe(false);
+  });
+
+  it("KST 00:00~08:00 야간 보호 판정이 정확하고 정식(1x) 시즌에서 성채 공성을 차단해야 한다", () => {
+    // UTC 17:00 = KST 02:00 (야간 보호 구간)
+    const nightDate = new Date("2026-11-28T17:00:00.000Z");
+    expect(isNightShieldActive(MOCK_SEASON, nightDate)).toBe(true);
+
+    const liveSeason: SeasonConfig = { ...MOCK_SEASON, speedMultiplier: 1 };
+    const cityTile: HexTileEntity = {
+      seasonId: "season-0",
+      q: 11,
+      r: 10,
+      terrain: "CITY",
+      resourceType: "GOLD",
+      resourceLevel: 8,
+      ownerPlayerId: null,
+      ownerAllianceId: null,
+      cityId: "city-luoyang",
+      garrisonPower: 1600,
+    };
+    const res = validateMarchTarget({
+      player: MOCK_PLAYER,
+      targetTile: cityTile,
+      friendlyTileKeys: new Set(["10,10"]),
+      ownedTileCount: 1,
+      season: liveSeason,
+      now: nightDate,
+    });
+    expect(res.ok).toBe(false);
+  });
+
+  it("행군 시간은 배속과 기병 속도를 반영하되 최소 4초를 보장한다", () => {
+    const sec = calculateMarchDurationSeconds(
+      new HexCoord(10, 10),
+      new HexCoord(11, 10),
+      "CAVALRY",
+      10
+    );
+    expect(sec).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe("8라운드 턴제 전투 시뮬레이터 & 기부 성채 수성 정책", () => {
+  it("동일 시드로 실행하면 완벽하게 동일한 전투 결과(결정론성)를 반환해야 한다", () => {
+    const input = {
+      seed: 20261128,
+      attacker: {
+        name: "촉한 선봉대",
+        troopType: "SIEGE" as const,
+        troops: 2400,
+        generals: [{ level: 5, general: MOCK_GUAN_YU }],
+      },
+      defender: {
+        name: "낙양 수비대",
+        troopType: "SHIELD" as const,
+        troops: 900,
+        generals: [],
+      },
+      isCitySiege: true,
+    };
+    const r1 = simulateBattle(input);
+    const r2 = simulateBattle(input);
+    expect(r1).toEqual(r2);
+    expect(r1.outcome).toBe("VICTORY");
+    expect(r1.siegeDamage).toBeGreaterThan(200);
+    expect(r1.rounds.length).toBeGreaterThan(0);
+  });
+
+  it("기부 성채 수성 카운트다운 만료 판정 및 [연맹+MVP] 명의 포맷이 정확해야 한다", () => {
+    const city: CityEntity = {
+      id: "city-luoyang",
+      seasonId: "season-0",
+      code: "LUOYANG",
+      name: "낙양성",
+      regionName: "사예",
+      tier: 1,
+      centerQ: 20,
+      centerR: 20,
+      maxDurability: 1200,
+      currentDurability: 1200,
+      garrisonPower: 1000,
+      maxGarrisonPower: 1600,
+      siegeOpensAt: "2026-11-28T00:00:00.000Z",
+      ownerPlayerId: "p-1",
+      ownerAllianceId: "a-1",
+      occupiedAt: "2026-11-28T01:00:00.000Z",
+      holdConfirmedAt: "2026-11-28T01:15:00.000Z",
+      status: "HOLDING",
+    };
+
+    const beforeEnd = new Date("2026-11-28T01:10:00.000Z").getTime();
+    const afterEnd = new Date("2026-11-28T01:16:00.000Z").getTime();
+
+    expect(canAttackCity(city, beforeEnd).ok).toBe(true);
+    expect(getRemainingHoldSeconds(city, beforeEnd)).toBe(300);
+    expect(isCityHoldReadyToConfirm(city, beforeEnd)).toBe(false);
+    expect(isCityHoldReadyToConfirm(city, afterEnd)).toBe(true);
+    expect(formatDonationWinnerLabel({ allianceName: "촉한", mvpNickname: "제갈량" })).toBe(
+      "[촉한] 제갈량 (공성 MVP)"
+    );
+  });
+});
+
+describe("소프트 가챠 천장(30회) & 장수 경험치/레벨업", () => {
+  it("확률표 합계가 정확히 100%이고 30회째에는 반드시 5★ 장수가 확정 지급되어야 한다", () => {
+    const sum = Number((GACHA_RATES.rarity5 + GACHA_RATES.rarity4 + GACHA_RATES.rarity3).toFixed(4));
+    expect(sum).toBe(1);
+
+    const mock4: GeneralEntity = { ...MOCK_GUAN_YU, id: "g-4", code: "XU_CHU", name: "허저", rarity: 4 };
+    const mock3: GeneralEntity = { ...MOCK_GUAN_YU, id: "g-3", code: "CHEN_GONG", name: "진궁", rarity: 3 };
+    const res = rollGachaGenerals({
+      pool: [MOCK_GUAN_YU, mock4, mock3],
+      rolls: 1,
+      currentPityCount: GACHA_PITY_LIMIT - 1,
+      seed: 999,
+    });
+    expect(res.triggeredPity).toBe(true);
+    expect(res.pickedGenerals[0]?.rarity).toBe(5);
+    expect(res.nextPityCount).toBe(0);
+  });
+
+  it("경험치 누적에 따른 레벨업 및 최대 레벨(50) 상한이 정확해야 한다", () => {
+    expect(calculateLevelFromExp(0)).toBe(1);
+    expect(calculateLevelFromExp(500)).toBe(3);
+    expect(calculateLevelFromExp(999999)).toBe(50);
+    expect(getLevelProgress(375).progressPercent).toBe(50);
+  });
+
+  it("도원결의 + 촉 국가 시너지, 승률 정찰 및 무료 일일 등용 쿨다운이 정확해야 한다", () => {
+    const liu: GeneralEntity = { ...MOCK_GUAN_YU, id: "g-liu", code: "LIU_BEI", name: "유비", faction: "SHU" };
+    const zhang: GeneralEntity = { ...MOCK_GUAN_YU, id: "g-zf", code: "ZHANG_FEI", name: "장비", faction: "SHU" };
+    const synergies = evaluateSquadSynergies([liu, MOCK_GUAN_YU, zhang]);
+    expect(synergies.some((s) => s.id === "FACTION_SHU")).toBe(true);
+    expect(synergies.some((s) => s.id === "BOND_PEACH_GARDEN")).toBe(true);
+
+    const odds = estimateBattleOdds({
+      squad: {
+        id: "sq-1",
+        playerId: "p-1",
+        slotIndex: 1,
+        name: "촉한 제1군",
+        troopType: "SPEAR",
+        formation: "CRANE_WING",
+        commanderPgId: "pg-1",
+        vice1PgId: null,
+        vice2PgId: null,
+        troopsCount: 2500,
+        maxTroops: 3000,
+        status: "IDLE",
+        currentQ: 10,
+        currentR: 10,
+      },
+      squadGenerals: [{ id: "pg-1", playerId: "p-1", generalId: "g-1", level: 5, exp: 1000, stamina: 120, stars: 0, general: MOCK_GUAN_YU }],
+      targetTile: {
+        seasonId: "season-0",
+        q: 11,
+        r: 10,
+        terrain: "FARM",
+        resourceType: "FOOD",
+        resourceLevel: 2,
+        ownerPlayerId: null,
+        ownerAllianceId: null,
+        cityId: null,
+        garrisonPower: 360,
+      },
+    });
+    expect(odds.verdict).toBe("OVERWHELMING");
+    expect(getFreeSummonCooldownSeconds(null, 10)).toBe(0);
+  });
+});

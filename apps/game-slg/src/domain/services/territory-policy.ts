@@ -1,0 +1,109 @@
+import type { HexTileEntity, PlayerEntity, SeasonConfig, TerrainType } from "../entities/game-models";
+import { HexCoord } from "../value-objects/hex-coord";
+import { TROOP_SPEED_FACTOR, type TroopType } from "../value-objects/troop-type";
+
+/** 통행 가능 지형 여부 (산맥·강은 장애물, 관문·성채·자원지는 통행 가능) */
+export function isPassableTerrain(terrain: TerrainType): boolean {
+  return terrain !== "MOUNTAIN" && terrain !== "RIVER";
+}
+
+/** 한국 표준시(KST, UTC+9) 기준 야간 보호 시간대 여부 판정 */
+export function isNightShieldActive(season: SeasonConfig, now: Date): boolean {
+  const kstHour = (now.getUTCHours() + 9) % 24;
+  const start = season.nightShieldStartHour;
+  const end = season.nightShieldEndHour;
+
+  if (start === end) return false;
+  if (start < end) {
+    return kstHour >= start && kstHour < end;
+  }
+  return kstHour >= start || kstHour < end;
+}
+
+/**
+ * 인접 타일 개척(연지) 및 영토 상한·보호막 검증
+ * - 본인 또는 자속 연맹이 점령한 타일에 인접(거리 1)한 타일만 출진 가능
+ */
+export function validateMarchTarget(params: {
+  readonly player: PlayerEntity;
+  readonly targetTile: HexTileEntity;
+  readonly friendlyTileKeys: ReadonlySet<string>;
+  readonly ownedTileCount: number;
+  readonly defenderPlayer?: PlayerEntity | null;
+  readonly season: SeasonConfig;
+  readonly now: Date;
+}): { readonly ok: true; readonly staminaCost: number } | { readonly ok: false; readonly reason: string } {
+  const { player, targetTile, friendlyTileKeys, ownedTileCount, defenderPlayer, season, now } = params;
+
+  if (!isPassableTerrain(targetTile.terrain)) {
+    return { ok: false, reason: "산맥이나 강은 행군할 수 없습니다. 관문을 통해 우회하세요." };
+  }
+
+  if (targetTile.ownerPlayerId === player.id) {
+    return { ok: false, reason: "이미 아군이 점령한 영토입니다." };
+  }
+
+  if (player.allianceId && targetTile.ownerAllianceId === player.allianceId) {
+    return { ok: false, reason: "같은 연맹의 영토는 공격할 수 없습니다." };
+  }
+
+  // 연지(인접 타일) 체크
+  const targetCoord = new HexCoord(targetTile.q, targetTile.r);
+  const hasAdjacentFriendly = targetCoord
+    .neighbors()
+    .some((neighbor) => friendlyTileKeys.has(neighbor.key()));
+
+  if (!hasAdjacentFriendly) {
+    return {
+      ok: false,
+      reason: "인접 영토(연지) 규칙: 본인 또는 연맹 영토와 맞닿은 타일에만 출진할 수 있습니다.",
+    };
+  }
+
+  // 일반 자원지 점령 시 영토 상한(명성) 체크
+  if (!targetTile.cityId && ownedTileCount >= player.fameMaxTiles) {
+    return {
+      ok: false,
+      reason: `영토 상한(${player.fameMaxTiles}칸)에 도달했습니다. 군왕전을 증축하거나 기존 타일을 정리하세요.`,
+    };
+  }
+
+  // 타 유저 초보자 48시간 보호막 체크
+  if (
+    defenderPlayer &&
+    defenderPlayer.factionType === "USER" &&
+    new Date(defenderPlayer.newbieShieldUntil).getTime() > now.getTime()
+  ) {
+    return { ok: false, reason: "상대 군주가 초보자 보호막(48시간) 상태입니다." };
+  }
+
+  // 야간 보호(00:00~08:00 KST): 테스트 배속(10x) 시즌은 체력 2배 경고만, 정식(1x) 시즌은 성채 공성 제한
+  const nightActive = isNightShieldActive(season, now);
+  if (nightActive && season.speedMultiplier <= 1 && targetTile.cityId) {
+    return {
+      ok: false,
+      reason: `야간 보호 시간(${season.nightShieldStartHour}:00~${season.nightShieldEndHour}:00 KST)에는 성채 공성이 제한됩니다.`,
+    };
+  }
+
+  const isPlayerNewbie = new Date(player.newbieShieldUntil).getTime() > now.getTime();
+  const baseStamina = isPlayerNewbie ? 8 : 15;
+  const staminaCost = nightActive ? baseStamina * 2 : baseStamina;
+
+  return { ok: true, staminaCost };
+}
+
+/** 거리·병종·시즌 배속을 반영한 행군 소요 시간(초) 계산 */
+export function calculateMarchDurationSeconds(
+  origin: HexCoord,
+  target: HexCoord,
+  troopType: TroopType,
+  speedMultiplier: number
+): number {
+  const dist = Math.max(1, origin.distanceTo(target));
+  const baseSecondsPerTile = 45;
+  const speed = TROOP_SPEED_FACTOR[troopType] ?? 1.0;
+  const rawSeconds = (dist * baseSecondsPerTile) / (speed * Math.max(0.5, speedMultiplier));
+  // 테스트 시즌에서도 행군 연출이 보이도록 최소 4초 보장
+  return Math.max(4, Math.round(rawSeconds));
+}

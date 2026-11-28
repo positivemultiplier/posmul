@@ -1,0 +1,126 @@
+import type { PolicyCode } from "@/domain/entities/game-models";
+import type {
+  IDeepGameplayRepository,
+  IGameWorldRepository,
+  IPlayerRepository,
+} from "@/domain/ports/repositories";
+
+async function resolveMyPlayerId(
+  worldRepo: IGameWorldRepository,
+  playerRepo: IPlayerRepository,
+  userId: string
+): Promise<string> {
+  const season = await worldRepo.getActiveSeason();
+  if (!season) throw new Error("활성 시즌이 없습니다.");
+  const player = await playerRepo.findByUserInSeason(season.id, userId);
+  if (!player) throw new Error("먼저 시즌에 군주를 생성해 주세요.");
+  return player.id;
+}
+
+export class TileActionUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository,
+    private readonly deepRepo: IDeepGameplayRepository
+  ) {}
+
+  async execute(params: {
+    readonly userId: string;
+    readonly q: number;
+    readonly r: number;
+    readonly action: "SWEEP" | "TUNTIAN" | "BUILD_FORT";
+    readonly squadId?: string | null;
+  }): Promise<{ readonly summary: string }> {
+    const playerId = await resolveMyPlayerId(this.worldRepo, this.playerRepo, params.userId);
+    return this.deepRepo.runTileActionAtomic({
+      playerId,
+      q: params.q,
+      r: params.r,
+      action: params.action,
+      squadId: params.squadId,
+    });
+  }
+}
+
+export class UpgradeGeneralUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository,
+    private readonly deepRepo: IDeepGameplayRepository
+  ) {}
+
+  async execute(params: {
+    readonly userId: string;
+    readonly pgId: string;
+    readonly tactic1: string | null;
+    readonly tactic2: string | null;
+    readonly addMight: number;
+    readonly addIntellect: number;
+    readonly addLeadership: number;
+    readonly addSpeed: number;
+  }): Promise<{ readonly tacticPointsSpent: number; readonly pointsAdded: number }> {
+    const playerId = await resolveMyPlayerId(this.worldRepo, this.playerRepo, params.userId);
+    return this.deepRepo.upgradeGeneralAtomic({
+      playerId,
+      pgId: params.pgId,
+      tactic1: params.tactic1,
+      tactic2: params.tactic2,
+      addMight: params.addMight,
+      addIntellect: params.addIntellect,
+      addLeadership: params.addLeadership,
+      addSpeed: params.addSpeed,
+    });
+  }
+}
+
+export class MarketTradeUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository,
+    private readonly deepRepo: IDeepGameplayRepository
+  ) {}
+
+  async execute(params: {
+    readonly userId: string;
+    readonly sellType: "FOOD" | "WOOD" | "IRON" | "STONE";
+    readonly buyType: "FOOD" | "WOOD" | "IRON" | "STONE";
+    readonly sellAmount: number;
+  }): Promise<{ readonly sold: number; readonly bought: number }> {
+    const playerId = await resolveMyPlayerId(this.worldRepo, this.playerRepo, params.userId);
+    return this.deepRepo.marketTradeAtomic({
+      playerId,
+      sellType: params.sellType,
+      buyType: params.buyType,
+      sellAmount: params.sellAmount,
+    });
+  }
+}
+
+export class RunExpeditionUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository,
+    private readonly deepRepo: IDeepGameplayRepository
+  ) {}
+
+  async execute(params: {
+    readonly userId: string;
+  }): Promise<{ readonly title: string; readonly description: string }> {
+    const playerId = await resolveMyPlayerId(this.worldRepo, this.playerRepo, params.userId);
+    const seed = Math.floor(Date.now() / 1000) ^ playerId.charCodeAt(0);
+    return this.deepRepo.runExpeditionAtomic({ playerId, seed });
+  }
+}
+
+export class SetPolicyUseCase {
+  constructor(
+    private readonly worldRepo: IGameWorldRepository,
+    private readonly playerRepo: IPlayerRepository,
+    private readonly deepRepo: IDeepGameplayRepository
+  ) {}
+
+  async execute(params: { readonly userId: string; readonly policyCode: PolicyCode }): Promise<void> {
+    const playerId = await resolveMyPlayerId(this.worldRepo, this.playerRepo, params.userId);
+    await this.deepRepo.setPlayerPolicyAtomic({ playerId, policyCode: params.policyCode });
+  }
+}

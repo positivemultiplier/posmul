@@ -1,0 +1,81 @@
+import {
+  Phase1DonationStubAdapter,
+  Phase1EconomyStubAdapter,
+  Phase1PredictionStubAdapter,
+  SupabaseAuthAdapter,
+} from "@/infrastructure/adapters/phase1-bridges";
+import { SupabaseDeepGameplayRepository } from "@/infrastructure/repositories/supabase-deep-gameplay.repository";
+import { SupabaseGameWorldRepository } from "@/infrastructure/repositories/supabase-game-world.repository";
+import { SupabaseMarchRepository } from "@/infrastructure/repositories/supabase-march.repository";
+import { SupabasePlayerRepository } from "@/infrastructure/repositories/supabase-player.repository";
+import {
+  ConfigureSquadUseCase,
+  DispatchMarchUseCase,
+  RecruitTroopsUseCase,
+  UpgradeBuildingUseCase,
+} from "./use-cases/command.use-cases";
+import {
+  MarketTradeUseCase,
+  RunExpeditionUseCase,
+  SetPolicyUseCase,
+  TileActionUseCase,
+  UpgradeGeneralUseCase,
+} from "./use-cases/deep-gameplay.use-cases";
+import {
+  AbandonTileUseCase,
+  ClaimQuestRewardUseCase,
+  FreeDailyGachaUseCase,
+  GachaRecruitUseCase,
+  ManageAllianceUseCase,
+} from "./use-cases/progression.use-cases";
+import {
+  GetWorldSnapshotUseCase,
+  JoinSeasonUseCase,
+  ResolvePendingEventsUseCase,
+} from "./use-cases/world-session.use-cases";
+
+/**
+ * Clean Architecture Composition Root (의존성 주입 조립처)
+ * - Phase 2 결합 시 Phase1*StubAdapter만 PosMul SDK 실어댑터로 교체하면 완료
+ */
+export function createGameContainer() {
+  const worldRepo = new SupabaseGameWorldRepository();
+  const playerRepo = new SupabasePlayerRepository();
+  const marchRepo = new SupabaseMarchRepository();
+  const deepRepo = new SupabaseDeepGameplayRepository();
+  const authPort = new SupabaseAuthAdapter();
+  const economyPort = new Phase1EconomyStubAdapter();
+  const predictionBridge = new Phase1PredictionStubAdapter();
+  const donationBridge = new Phase1DonationStubAdapter();
+
+  const resolvePendingEvents = new ResolvePendingEventsUseCase(
+    worldRepo,
+    playerRepo,
+    marchRepo,
+    marchRepo,
+    donationBridge,
+    predictionBridge
+  );
+
+  return {
+    authPort,
+    economyPort,
+    getWorldSnapshot: new GetWorldSnapshotUseCase(worldRepo, playerRepo, marchRepo, resolvePendingEvents),
+    joinSeason: new JoinSeasonUseCase(worldRepo, playerRepo),
+    upgradeBuilding: new UpgradeBuildingUseCase(worldRepo, playerRepo),
+    recruitTroops: new RecruitTroopsUseCase(worldRepo, playerRepo),
+    configureSquad: new ConfigureSquadUseCase(worldRepo, playerRepo),
+    dispatchMarch: new DispatchMarchUseCase(worldRepo, playerRepo, marchRepo),
+    gachaRecruit: new GachaRecruitUseCase(worldRepo, playerRepo),
+    freeDailyGacha: new FreeDailyGachaUseCase(worldRepo, playerRepo),
+    claimQuestReward: new ClaimQuestRewardUseCase(worldRepo, playerRepo),
+    abandonTile: new AbandonTileUseCase(worldRepo, playerRepo),
+    manageAlliance: new ManageAllianceUseCase(worldRepo, playerRepo),
+    tileAction: new TileActionUseCase(worldRepo, playerRepo, deepRepo),
+    upgradeGeneral: new UpgradeGeneralUseCase(worldRepo, playerRepo, deepRepo),
+    marketTrade: new MarketTradeUseCase(worldRepo, playerRepo, deepRepo),
+    runExpedition: new RunExpeditionUseCase(worldRepo, playerRepo, deepRepo),
+    setPolicy: new SetPolicyUseCase(worldRepo, playerRepo, deepRepo),
+    resolvePendingEvents,
+  };
+}

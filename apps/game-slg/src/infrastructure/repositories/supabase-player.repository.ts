@@ -1,0 +1,448 @@
+import type {
+  PlayerEntity,
+  PlayerGeneralEntity,
+  SquadEntity,
+} from "@/domain/entities/game-models";
+import type { IPlayerRepository } from "@/domain/ports/repositories";
+import { HexCoord } from "@/domain/value-objects/hex-coord";
+import type { BuildingKey, ResourceValues } from "@/domain/value-objects/resource-bundle";
+import type { TroopType } from "@/domain/value-objects/troop-type";
+import type { QuestRewardSpec } from "@/domain/services/quest-policy";
+import type { FormationType } from "@/domain/services/synergy-and-formation";
+import { getGameAdminClient } from "../supabase/admin";
+import {
+  mapGeneral,
+  mapPlayer,
+  mapPlayerGeneral,
+  mapSquad,
+  type DbGeneralRow,
+  type DbPlayerGeneralRow,
+  type DbPlayerRow,
+  type DbSquadRow,
+} from "./mappers";
+
+const STARTER_GENERAL_CODES = [
+  "GUAN_YU",
+  "ZHANG_FEI",
+  "SUN_SHANGXIANG",
+  "GUO_JIA",
+  "TAISHI_CI",
+  "CHEN_GONG",
+];
+
+export class SupabasePlayerRepository implements IPlayerRepository {
+  async findByUserInSeason(seasonId: string, userId: string): Promise<PlayerEntity | null> {
+    const db = getGameAdminClient();
+    const { data, error } = await db
+      .schema("vertical_game")
+      .from("players")
+      .select("*")
+      .eq("season_id", seasonId)
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (error) throw new Error(`군주 조회 실패: ${error.message}`);
+    return data ? mapPlayer(data as DbPlayerRow) : null;
+  }
+
+  async findById(playerId: string): Promise<PlayerEntity | null> {
+    const db = getGameAdminClient();
+    const { data, error } = await db
+      .schema("vertical_game")
+      .from("players")
+      .select("*")
+      .eq("id", playerId)
+      .maybeSingle();
+
+    if (error) throw new Error(`군주 ID 조회 실패: ${error.message}`);
+    return data ? mapPlayer(data as DbPlayerRow) : null;
+  }
+
+  async createPlayerWithStarterPack(params: {
+    readonly seasonId: string;
+    readonly userId: string;
+    readonly nickname: string;
+    readonly colorHex: string;
+    readonly homeQ: number;
+    readonly homeR: number;
+  }): Promise<PlayerEntity> {
+    const db = getGameAdminClient();
+
+    // 1. 군주 생성
+    const { data: created, error: createErr } = await db
+      .schema("vertical_game")
+      .from("players")
+      .insert({
+        season_id: params.seasonId,
+        user_id: params.userId,
+        nickname: params.nickname,
+        faction_type: "USER",
+        color_hex: params.colorHex,
+        home_q: params.homeQ,
+        home_r: params.homeR,
+      })
+      .select("*")
+      .single();
+
+    if (createErr || !created) {
+      throw new Error(`군주 생성 실패: ${createErr?.message ?? "unknown"}`);
+    }
+
+    const player = mapPlayer(created as DbPlayerRow);
+
+    // 2. 본성 및 인접 통행 가능 타일(최대 7칸) 초기 영토 귀속
+    const home = new HexCoord(params.homeQ, params.homeR);
+    const starterCoords = [home, ...home.neighbors()].filter((c) => c.isInsideMap(40));
+
+    for (const c of starterCoords) {
+      await db
+        .schema("vertical_game")
+        .from("hex_tiles")
+        .update({ owner_player_id: player.id, captured_at: new Date().toISOString() })
+        .eq("season_id", params.seasonId)
+        .eq("q", c.q)
+        .eq("r", c.r)
+        .is("owner_player_id", null)
+        .is("city_id", null)
+        .not("terrain", "in", "(MOUNTAIN,RIVER)");
+    }
+
+    // 3. 스타터 장수 6명 지급 (1단계 테스트 즉시 2개 부대 운용 가능)
+    const { data: genRows } = await db
+      .schema("vertical_game")
+      .from("generals")
+      .select("id, code")
+      .in("code", STARTER_GENERAL_CODES);
+
+    const starterGenerals = (genRows ?? []) as Array<{ id: string; code: string }>;
+    const pgInserted: Array<{ id: string; general_id: string }> = [];
+
+    if (starterGenerals.length > 0) {
+      const { data: pgRows } = await db
+        .schema("vertical_game")
+        .from("player_generals")
+        .insert(
+          starterGenerals.map((g) => ({
+            season_id: params.seasonId,
+            player_id: player.id,
+            general_id: g.id,
+            level: 3,
+          }))
+        )
+        .select("id, general_id");
+
+      if (pgRows) {
+        pgInserted.push(...(pgRows as Array<{ id: string; general_id: string }>));
+      }
+    }
+
+    // 4. 기본 3개 부대 슬롯 생성 (제1군은 즉시 출진 가능하도록 1,800명 배치)
+    await db
+      .schema("vertical_game")
+      .from("squads")
+      .insert([
+        {
+          season_id: params.seasonId,
+          player_id: player.id,
+          slot_index: 1,
+          name: "제1군 · 선봉대",
+          troop_type: "SPEAR",
+          commander_pg_id: pgInserted[0]?.id ?? null,
+          vice1_pg_id: pgInserted[1]?.id ?? null,
+          vice2_pg_id: pgInserted[2]?.id ?? null,
+          troops_count: 1800,
+          max_troops: 3000,
+          status: "IDLE",
+          current_q: params.homeQ,
+          current_r: params.homeR,
+        },
+        {
+          season_id: params.seasonId,
+          player_id: player.id,
+          slot_index: 2,
+          name: "제2군 · 공성대",
+          troop_type: "SIEGE",
+          commander_pg_id: pgInserted[3]?.id ?? null,
+          vice1_pg_id: pgInserted[4]?.id ?? null,
+          vice2_pg_id: pgInserted[5]?.id ?? null,
+          troops_count: 1200,
+          max_troops: 3000,
+          status: "IDLE",
+          current_q: params.homeQ,
+          current_r: params.homeR,
+        },
+        {
+          season_id: params.seasonId,
+          player_id: player.id,
+          slot_index: 3,
+          name: "제3군 · 예비군",
+          troop_type: "CAVALRY",
+          commander_pg_id: null,
+          vice1_pg_id: null,
+          vice2_pg_id: null,
+          troops_count: 0,
+          max_troops: 3000,
+          status: "IDLE",
+          current_q: params.homeQ,
+          current_r: params.homeR,
+        },
+      ]);
+
+    return player;
+  }
+
+  async getPlayerGenerals(playerId: string): Promise<PlayerGeneralEntity[]> {
+    const db = getGameAdminClient();
+    const [pgRes, genRes] = await Promise.all([
+      db.schema("vertical_game").from("player_generals").select("*").eq("player_id", playerId),
+      db.schema("vertical_game").from("generals").select("*"),
+    ]);
+
+    if (pgRes.error) throw new Error(`보유 장수 조회 실패: ${pgRes.error.message}`);
+    if (genRes.error) throw new Error(`장수 도감 조회 실패: ${genRes.error.message}`);
+
+    const genMap = new Map<string, ReturnType<typeof mapGeneral>>();
+    for (const g of (genRes.data ?? []) as DbGeneralRow[]) {
+      genMap.set(g.id, mapGeneral(g));
+    }
+
+    const result: PlayerGeneralEntity[] = [];
+    for (const row of (pgRes.data ?? []) as DbPlayerGeneralRow[]) {
+      const gen = genMap.get(row.general_id);
+      if (gen) result.push(mapPlayerGeneral(row, gen));
+    }
+    return result;
+  }
+
+  async getPlayerSquads(playerId: string): Promise<SquadEntity[]> {
+    const db = getGameAdminClient();
+    const { data, error } = await db
+      .schema("vertical_game")
+      .from("squads")
+      .select("*")
+      .eq("player_id", playerId)
+      .order("slot_index");
+    if (error) throw new Error(`부대 조회 실패: ${error.message}`);
+    return ((data ?? []) as DbSquadRow[]).map(mapSquad);
+  }
+
+  async updateSquadConfig(params: {
+    readonly squadId: string;
+    readonly playerId: string;
+    readonly troopType: TroopType;
+    readonly formation: FormationType;
+    readonly commanderPgId: string | null;
+    readonly vice1PgId: string | null;
+    readonly vice2PgId: string | null;
+    readonly assignTroops: number;
+  }): Promise<SquadEntity> {
+    const db = getGameAdminClient();
+
+    const { data: squadRow, error: sErr } = await db
+      .schema("vertical_game")
+      .from("squads")
+      .select("*")
+      .eq("id", params.squadId)
+      .eq("player_id", params.playerId)
+      .single();
+
+    if (sErr || !squadRow) throw new Error("부대를 찾을 수 없습니다.");
+    const squad = squadRow as DbSquadRow;
+    if (squad.status !== "IDLE") {
+      throw new Error("행군 중인 부대는 편성을 변경할 수 없습니다.");
+    }
+
+    const { data: playerRow } = await db
+      .schema("vertical_game")
+      .from("players")
+      .select("reserve_troops, max_reserve_troops")
+      .eq("id", params.playerId)
+      .single();
+
+    const reserve = Number((playerRow as { reserve_troops: number } | null)?.reserve_troops ?? 0);
+    const maxReserve = Number(
+      (playerRow as { max_reserve_troops: number } | null)?.max_reserve_troops ?? 6000
+    );
+
+    const desired = Math.max(0, Math.min(squad.max_troops, Math.floor(params.assignTroops)));
+    const delta = desired - squad.troops_count;
+    if (delta > reserve) {
+      throw new Error(`예비병이 부족합니다. (보유 예비병: ${reserve}명)`);
+    }
+
+    const newReserve = Math.min(maxReserve, reserve - delta);
+
+    await db
+      .schema("vertical_game")
+      .from("players")
+      .update({ reserve_troops: newReserve, updated_at: new Date().toISOString() })
+      .eq("id", params.playerId);
+
+    const { data: updated, error: uErr } = await db
+      .schema("vertical_game")
+      .from("squads")
+      .update({
+        troop_type: params.troopType,
+        formation: params.formation,
+        commander_pg_id: params.commanderPgId,
+        vice1_pg_id: params.vice1PgId,
+        vice2_pg_id: params.vice2PgId,
+        troops_count: desired,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", params.squadId)
+      .select("*")
+      .single();
+
+    if (uErr || !updated) throw new Error(`부대 편성 저장 실패: ${uErr?.message ?? "unknown"}`);
+    return mapSquad(updated as DbSquadRow);
+  }
+
+  async syncAndSpendResourcesAtomic(params: {
+    readonly playerId: string;
+    readonly cost: ResourceValues;
+    readonly buildingKey?: BuildingKey;
+    readonly recruitTroops?: number;
+  }): Promise<void> {
+    const db = getGameAdminClient();
+    const { error } = await db.schema("vertical_game").rpc("rpc_sync_and_spend_resources", {
+      p_player_id: params.playerId,
+      p_food_cost: params.cost.food,
+      p_wood_cost: params.cost.wood,
+      p_iron_cost: params.cost.iron,
+      p_stone_cost: params.cost.stone,
+      p_gold_cost: params.cost.gold,
+      p_building_key: params.buildingKey ?? null,
+      p_recruit_troops: params.recruitTroops ?? 0,
+    });
+
+    if (error) {
+      if (error.message.includes("INSUFFICIENT_RESOURCES")) {
+        throw new Error("자원이 부족합니다.");
+      }
+      if (error.message.includes("MAX_BUILDING_LEVEL")) {
+        throw new Error("이미 최대 레벨(Lv.10)에 도달한 건물입니다.");
+      }
+      throw new Error(`자원/내정 원자 처리 실패: ${error.message}`);
+    }
+  }
+
+  async abandonTileAtomic(params: {
+    readonly playerId: string;
+    readonly q: number;
+    readonly r: number;
+  }): Promise<void> {
+    const db = getGameAdminClient();
+    const { error } = await db.schema("vertical_game").rpc("rpc_abandon_tile", {
+      p_player_id: params.playerId,
+      p_q: params.q,
+      p_r: params.r,
+    });
+    if (error) {
+      if (error.message.includes("CANNOT_ABANDON_HOME")) throw new Error("본성 타일은 포기할 수 없습니다.");
+      if (error.message.includes("CANNOT_ABANDON_CITY")) throw new Error("기부 성채는 포기할 수 없습니다.");
+      if (error.message.includes("NOT_TILE_OWNER")) throw new Error("본인 소유 영토만 포기할 수 있습니다.");
+      throw new Error(`영토 포기 실패: ${error.message}`);
+    }
+  }
+
+  async gachaRecruitAtomic(params: {
+    readonly playerId: string;
+    readonly goldCost: number;
+    readonly pickedGeneralIds: ReadonlyArray<string>;
+    readonly newPityCount: number;
+  }): Promise<Array<{ readonly generalId: string; readonly isDuplicate: boolean }>> {
+    const db = getGameAdminClient();
+    const { data, error } = await db.schema("vertical_game").rpc("rpc_gacha_recruit", {
+      p_player_id: params.playerId,
+      p_gold_cost: params.goldCost,
+      p_picked_general_ids: [...params.pickedGeneralIds],
+      p_new_pity_count: params.newPityCount,
+    });
+
+    if (error) {
+      if (error.message.includes("INSUFFICIENT_GOLD")) {
+        throw new Error("등용에 필요한 금화가 부족합니다.");
+      }
+      throw new Error(`명장 등용 처리 실패: ${error.message}`);
+    }
+
+    const payload = (data ?? {}) as {
+      results?: Array<{ general_id: string; is_duplicate: boolean }>;
+    };
+    return (payload.results ?? []).map((r) => ({
+      generalId: r.general_id,
+      isDuplicate: Boolean(r.is_duplicate),
+    }));
+  }
+
+  async manageAllianceAtomic(params: {
+    readonly playerId: string;
+    readonly action: "CREATE" | "JOIN" | "LEAVE";
+    readonly name?: string;
+    readonly tag?: string;
+    readonly bannerColor?: string;
+    readonly allianceId?: string;
+  }): Promise<void> {
+    const db = getGameAdminClient();
+    const { error } = await db.schema("vertical_game").rpc("rpc_manage_alliance", {
+      p_player_id: params.playerId,
+      p_action: params.action,
+      p_name: params.name ?? null,
+      p_tag: params.tag ?? null,
+      p_banner_color: params.bannerColor ?? "#2E8B75",
+      p_alliance_id: params.allianceId ?? null,
+    });
+    if (error) {
+      if (error.message.includes("ALREADY_IN_ALLIANCE")) throw new Error("이미 연맹에 소속되어 있습니다.");
+      if (error.message.includes("uq_alliance_season_name")) throw new Error("이미 사용 중인 연맹 이름입니다.");
+      throw new Error(`연맹 처리 실패: ${error.message}`);
+    }
+  }
+
+  async claimQuestRewardAtomic(params: {
+    readonly playerId: string;
+    readonly questId: string;
+    readonly reward: QuestRewardSpec;
+  }): Promise<void> {
+    const db = getGameAdminClient();
+    const { error } = await db.schema("vertical_game").rpc("rpc_claim_quest_reward", {
+      p_player_id: params.playerId,
+      p_quest_id: params.questId,
+      p_gold: params.reward.gold,
+      p_food: params.reward.food,
+      p_wood: params.reward.wood,
+      p_iron: params.reward.iron,
+      p_stone: params.reward.stone,
+      p_troops: params.reward.troops,
+    });
+    if (error) {
+      if (error.message.includes("QUEST_ALREADY_CLAIMED")) throw new Error("이미 수령한 패업 임무 보상입니다.");
+      throw new Error(`패업 보상 수령 실패: ${error.message}`);
+    }
+  }
+
+  async freeDailyGachaAtomic(params: {
+    readonly playerId: string;
+    readonly pickedGeneralId: string;
+    readonly newPityCount: number;
+  }): Promise<{ readonly generalId: string; readonly isDuplicate: boolean }> {
+    const db = getGameAdminClient();
+    const { data, error } = await db.schema("vertical_game").rpc("rpc_free_daily_gacha", {
+      p_player_id: params.playerId,
+      p_picked_general_id: params.pickedGeneralId,
+      p_new_pity_count: params.newPityCount,
+    });
+    if (error) {
+      if (error.message.includes("FREE_SUMMON_COOLDOWN")) {
+        throw new Error("무료 등용 쿨다운 중입니다. 잠시 후 다시 시도하세요.");
+      }
+      throw new Error(`무료 명장 등용 실패: ${error.message}`);
+    }
+    const payload = (data ?? {}) as { general_id?: string; is_duplicate?: boolean };
+    return {
+      generalId: payload.general_id ?? params.pickedGeneralId,
+      isDuplicate: Boolean(payload.is_duplicate),
+    };
+  }
+}

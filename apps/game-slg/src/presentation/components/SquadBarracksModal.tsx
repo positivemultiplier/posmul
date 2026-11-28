@@ -1,0 +1,496 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { BookOpen, ScrollText, Shield, Sparkles, Swords, X } from "lucide-react";
+import type {
+  GeneralEntity,
+  PlayerEntity,
+  PlayerGeneralEntity,
+  SquadEntity,
+} from "@/domain/entities/game-models";
+import {
+  evaluateSquadSynergies,
+  type FormationType,
+} from "@/domain/services/synergy-and-formation";
+import { getRecommendedSubTactics } from "@/domain/services/tactics-catalog";
+import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
+import { soundEngine } from "../assets/sound-engine";
+import { FormationStagePanel } from "./FormationStagePanel";
+import { GeneralTrainingPanel } from "./GeneralTrainingPanel";
+import { HeroAndTacticsCodex } from "./HeroAndTacticsCodex";
+import { TacticsHeroCard } from "./TacticsHeroCard";
+
+interface SquadBarracksModalProps {
+  readonly player: PlayerEntity;
+  readonly squads: ReadonlyArray<SquadEntity>;
+  readonly generals: ReadonlyArray<PlayerGeneralEntity>;
+  readonly allGenerals: ReadonlyArray<GeneralEntity>;
+  readonly isPending: boolean;
+  readonly onSaveSquad: (params: {
+    squadId: string;
+    troopType: TroopType;
+    formation: FormationType;
+    commanderPgId: string | null;
+    vice1PgId: string | null;
+    vice2PgId: string | null;
+    assignTroops: number;
+  }) => void;
+  readonly onUpgradeGeneral: (params: {
+    pgId: string;
+    tactic1: string | null;
+    tactic2: string | null;
+    addMight: number;
+    addIntellect: number;
+    addLeadership: number;
+    addSpeed: number;
+  }) => void;
+  readonly onClose: () => void;
+}
+
+const TROOP_OPTIONS: TroopType[] = ["CAVALRY", "SHIELD", "ARCHER", "SPEAR", "SIEGE"];
+
+/**
+ * AAA 삼국지 SLG 정통 부대 편성('전체보기') 모달
+ * - [부대 1/2/3] 크림 골드 탭
+ * - 3D 원근 전술 진형 배치도 (주장·부장1·부장2 원형 얼굴 실시간 배치)
+ * - 병력·공급 게이지 + 원형 황금 활성화 엠블럼 2종
+ * - 3인 2:3 정통 무장 풀카드 + 각 장수 병력·체력 + 전법 3슬롯 + 병서 3슬롯
+ */
+export function SquadBarracksModal({
+  player,
+  squads,
+  generals,
+  allGenerals,
+  isPending,
+  onSaveSquad,
+  onUpgradeGeneral,
+  onClose,
+}: SquadBarracksModalProps) {
+  const [viewMode, setViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING">("SQUAD");
+  const [selectedId, setSelectedId] = useState<string>(squads[0]?.id ?? "");
+  const current = squads.find((s) => s.id === selectedId) ?? squads[0] ?? null;
+
+  const [troopType, setTroopType] = useState<TroopType>(current?.troopType ?? "SPEAR");
+  const [formation, setFormation] = useState<FormationType>(current?.formation ?? "CRANE_WING");
+  const [commanderPgId, setCommanderPgId] = useState<string>(current?.commanderPgId ?? "");
+  const [vice1PgId, setVice1PgId] = useState<string>(current?.vice1PgId ?? "");
+  const [vice2PgId, setVice2PgId] = useState<string>(current?.vice2PgId ?? "");
+  const [assignTroops, setAssignTroops] = useState<number>(current?.troopsCount ?? 0);
+  const [pickingSlot, setPickingSlot] = useState<0 | 1 | 2 | null>(null);
+
+  const selectSquadTab = (sq: SquadEntity) => {
+    soundEngine.playClick();
+    setSelectedId(sq.id);
+    setTroopType(sq.troopType);
+    setFormation(sq.formation ?? "CRANE_WING");
+    setCommanderPgId(sq.commanderPgId ?? "");
+    setVice1PgId(sq.vice1PgId ?? "");
+    setVice2PgId(sq.vice2PgId ?? "");
+    setAssignTroops(sq.troopsCount);
+    setPickingSlot(null);
+  };
+
+  const pgById = useMemo(() => new Map(generals.map((pg) => [pg.id, pg])), [generals]);
+
+  const slotGenerals = useMemo(
+    () => [
+      commanderPgId ? pgById.get(commanderPgId) ?? null : null,
+      vice1PgId ? pgById.get(vice1PgId) ?? null : null,
+      vice2PgId ? pgById.get(vice2PgId) ?? null : null,
+    ],
+    [commanderPgId, vice1PgId, vice2PgId, pgById]
+  );
+
+  const activeSynergies = useMemo(() => {
+    const picked = slotGenerals
+      .filter((pg): pg is PlayerGeneralEntity => Boolean(pg))
+      .map((pg) => pg.general);
+    return evaluateSquadSynergies(picked);
+  }, [slotGenerals]);
+
+  const maxAssignable = current
+    ? Math.min(current.maxTroops, current.troopsCount + player.reserveTroops)
+    : 0;
+
+  /** 보유 장수 중 최강 등급/동일국가 3인을 자동 추천 편성 */
+  const handleAutoRecommend = () => {
+    soundEngine.playClick();
+    if (generals.length === 0) return;
+    const sorted = [...generals].sort((a, b) => {
+      if (b.general.rarity !== a.general.rarity) return b.general.rarity - a.general.rarity;
+      return b.level * 5 + b.general.might + b.general.intellect - (a.level * 5 + a.general.might + a.general.intellect);
+    });
+    setCommanderPgId(sorted[0]?.id ?? "");
+    setVice1PgId(sorted[1]?.id ?? "");
+    setVice2PgId(sorted[2]?.id ?? "");
+    setAssignTroops(maxAssignable);
+    setPickingSlot(null);
+  };
+
+  const assignToSlot = (slotIdx: 0 | 1 | 2, pgId: string) => {
+    soundEngine.playClick();
+    // 중복 배치 방지
+    if (pgId) {
+      if (slotIdx !== 0 && commanderPgId === pgId) setCommanderPgId("");
+      if (slotIdx !== 1 && vice1PgId === pgId) setVice1PgId("");
+      if (slotIdx !== 2 && vice2PgId === pgId) setVice2PgId("");
+    }
+    if (slotIdx === 0) setCommanderPgId(pgId);
+    if (slotIdx === 1) setVice1PgId(pgId);
+    if (slotIdx === 2) setVice2PgId(pgId);
+    setPickingSlot(null);
+  };
+
+  const filledCount = slotGenerals.filter(Boolean).length;
+  const perHeroTroops = filledCount > 0 ? Math.floor(assignTroops / filledCount) : 0;
+  const perHeroMax = current ? Math.floor(current.maxTroops / 3) : 1000;
+  const troopsPct = current && current.maxTroops > 0 ? Math.min(100, Math.round((assignTroops / current.maxTroops) * 100)) : 0;
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-2 backdrop-blur-sm">
+      <div className="slg-frame flex max-h-[94vh] w-full max-w-[680px] flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/45">
+        {/* 상단 헤더 */}
+        <div className="flex items-center justify-between border-b border-[#BDA06E]/30 bg-[#18202A]/90 px-4 py-2.5">
+          <h2 className="text-sm font-semibold tracking-wider text-[#EFE7D6]">
+            {viewMode === "SQUAD" ? "전체보기" : viewMode === "TRAINING" ? "장수 육성 · 전법" : "무장 창고"}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="overflow-y-auto p-3.5">
+          {viewMode === "WAREHOUSE" ? (
+            <HeroAndTacticsCodex
+              allGenerals={allGenerals}
+              myGenerals={generals}
+              defaultSubTab="HEROES"
+              title="무장 창고"
+              onBack={() => setViewMode("SQUAD")}
+            />
+          ) : viewMode === "TRAINING" ? (
+            <GeneralTrainingPanel
+              player={player}
+              generals={generals}
+              isPending={isPending}
+              onUpgradeGeneral={onUpgradeGeneral}
+              onBack={() => setViewMode("SQUAD")}
+            />
+          ) : (
+            <div className="space-y-3">
+              {/* 부대 1 / 부대 2 / 부대 3 탭 바 */}
+              <div className="grid grid-cols-3 border border-[#4A5B6E]/60 bg-[#1B232D]">
+                {squads.map((sq, idx) => {
+                  const active = current?.id === sq.id;
+                  return (
+                    <button
+                      key={sq.id}
+                      type="button"
+                      onClick={() => selectSquadTab(sq)}
+                      className={`relative py-2 text-xs font-bold transition ${active
+                        ? "tactics-btn-gold"
+                        : "border-r border-[#4A5B6E]/40 text-[#AEBBC9] hover:bg-[#242F3C] hover:text-white"
+                        }`}
+                    >
+                      부대 {idx + 1}
+                      {sq.status === "MARCHING" && (
+                        <span className="ml-1 rounded bg-[#9E3528] px-1 py-0.5 text-[9px] font-semibold text-white">
+                          출진
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {current && (
+                <>
+                  {/* 3D 원근 전술 진형 배치도 패널 */}
+                  <FormationStagePanel
+                    formation={formation}
+                    slotGenerals={slotGenerals}
+                    onChangeFormation={setFormation}
+                    onSelectSlot={(slotIdx) => setPickingSlot(slotIdx)}
+                  />
+
+                  {/* 병력·공급(사기) 바 + 원형 활성화 엠블럼 2개 */}
+                  <div className="grid grid-cols-1 gap-3 border-y border-[#4A5B6E]/45 py-2.5 sm:grid-cols-12 sm:items-center">
+                    <div className="space-y-1.5 sm:col-span-7">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-[#B6C3D1]">병력</span>
+                        <span className="font-mono font-semibold text-[#FFF7E2]">
+                          {assignTroops.toLocaleString()}/{current.maxTroops.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden bg-[#12171E]">
+                        <div
+                          className="h-full bg-gradient-to-r from-[#B8924C] to-[#F0D395] transition-all"
+                          style={{ width: `${troopsPct}%` }}
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={maxAssignable}
+                        step={100}
+                        value={Math.min(assignTroops, maxAssignable)}
+                        onChange={(e) => setAssignTroops(Number(e.target.value))}
+                        className="h-1 w-full cursor-pointer accent-[#DFC186]"
+                      />
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-[#9EB0C4]">
+                          공급(사기) · 예비병 {player.reserveTroops.toLocaleString()}
+                        </span>
+                        <span className="font-mono text-[#DFC186]">100/100</span>
+                      </div>
+                    </div>
+
+                    {/* 원형 황금 엠블럼 2개 + 병종 선택 */}
+                    <div className="flex items-center justify-around gap-2 border-l border-[#4A5B6E]/40 pl-2 sm:col-span-5">
+                      <div className="flex items-center gap-1.5">
+                        <div className="flex h-9 w-9 items-center justify-center rounded-full border border-[#DFC186] bg-[#2D2A1F] text-[#F0D395] shadow">
+                          <Swords className="h-4 w-4" />
+                        </div>
+                        <div className="text-[11px]">
+                          <p className="font-bold text-[#EFE7D6]">{TROOP_LABELS[troopType]}</p>
+                          <p className="text-[10px] text-[#DFC186]">활성화</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <div
+                          className={`flex h-9 w-9 items-center justify-center rounded-full border shadow ${activeSynergies.length > 0
+                            ? "border-[#DFC186] bg-[#2D2A1F] text-[#F0D395]"
+                            : "border-[#4E5E70] bg-[#1A222C] text-[#7D8E9E]"
+                            }`}
+                        >
+                          <Sparkles className="h-4 w-4" />
+                        </div>
+                        <div className="text-[11px]">
+                          <p className="font-bold text-[#EFE7D6]">
+                            {activeSynergies[0]?.title.slice(0, 6) ?? "인연 대기"}
+                          </p>
+                          <p className="text-[10px] text-[#DFC186]">
+                            {activeSynergies.length > 0 ? `${activeSynergies.length}종 활성화` : "미발동"}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 병종 5종 슬림 전환 바 */}
+                  <div className="grid grid-cols-5 gap-1">
+                    {TROOP_OPTIONS.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setTroopType(t);
+                        }}
+                        className={`rounded-[2px] border py-1 text-[11px] font-semibold transition ${troopType === t
+                          ? "border-[#E8CFA0] bg-[#DFC186]/20 text-[#FFF7E2]"
+                          : "border-[#465567]/60 bg-[#182029] text-[#A2B1C2] hover:border-[#BDA06E]/50"
+                          }`}
+                      >
+                        {TROOP_LABELS[t]}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* 3인 무장 세로 풀카드 + 각 장수별 병력·체력·전법 3슬롯·병서 3슬롯 */}
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {([0, 1, 2] as const).map((slotIdx) => {
+                      const pg = slotGenerals[slotIdx];
+                      const subTactics = pg ? getRecommendedSubTactics(pg.general) : null;
+                      const slotTitle = slotIdx === 0 ? "주장" : `부장 ${slotIdx}`;
+                      const isPicking = pickingSlot === slotIdx;
+
+                      return (
+                        <div key={slotIdx} className="flex flex-col">
+                          {pg ? (
+                            <TacticsHeroCard
+                              general={pg.general}
+                              level={pg.level}
+                              stars={pg.stars}
+                              preferredTroop={troopType}
+                              selected={isPicking}
+                              onClick={() => {
+                                soundEngine.playClick();
+                                setPickingSlot(isPicking ? null : slotIdx);
+                              }}
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setPickingSlot(isPicking ? null : slotIdx)}
+                              className={`flex aspect-[2/3] w-full flex-col items-center justify-center rounded-[2px] border border-dashed transition ${isPicking
+                                ? "border-[#E8CFA0] bg-[#2A3544]"
+                                : "border-[#546579] bg-[#171F28] hover:border-[#BDA06E]"
+                                }`}
+                            >
+                              <Shield className="h-6 w-6 text-[#76889C]" />
+                              <span className="mt-1.5 text-xs font-semibold text-[#B6C3D1]">
+                                {slotTitle} 배치
+                              </span>
+                            </button>
+                          )}
+
+                          {/* 병력 / 체력 */}
+                          <div className="mt-1.5 space-y-0.5 text-[10px]">
+                            <div className="flex justify-between text-[#A8B7C7]">
+                              <span>병력</span>
+                              <span className="font-mono text-[#EFE7D6] underline decoration-[#BDA06E]/50">
+                                {pg ? perHeroTroops.toLocaleString() : 0}/{perHeroMax.toLocaleString()}
+                              </span>
+                            </div>
+                            <div className="flex justify-between text-[#A8B7C7]">
+                              <span>체력</span>
+                              <span className="font-mono text-[#EFE7D6] underline decoration-[#BDA06E]/50">
+                                {pg ? "200/200" : "0/200"}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* 전법 3슬롯 */}
+                          <div className="mt-2 space-y-1 border-t border-[#435263]/55 pt-1.5 text-[10px]">
+                            <div className="flex items-center gap-1.5 truncate text-[#EFE7D6]">
+                              <span className="w-4 font-mono text-[#DFC186]">10</span>
+                              <span className="truncate font-medium">
+                                {pg ? pg.general.skillName : "고유 전법 없음"}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 truncate text-[#C4D0DC]">
+                              <span className="w-4 font-mono text-[#DFC186]">{pg ? "10" : "-"}</span>
+                              <span className="truncate">
+                                {pg ? (pg.equippedTactic1 || subTactics?.[0] || "미장착") : "전법 슬롯 2"}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 truncate text-[#C4D0DC]">
+                              <span className="w-4 font-mono text-[#DFC186]">{pg ? "10" : "-"}</span>
+                              <span className="truncate">
+                                {pg ? (pg.equippedTactic2 || subTactics?.[1] || "미장착") : "전법 슬롯 3"}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* 병서(두루마리) 3슬롯 미니 아이콘 */}
+                          <div className="mt-2 grid grid-cols-3 gap-1">
+                            {[
+                              "from-[#8C6A2E] to-[#4E3814] border-[#DFC186]/70",
+                              "from-[#6A3E7D] to-[#3A1F47] border-[#C59AE0]/60",
+                              "from-[#2F6A73] to-[#1A3D42] border-[#7FD1DC]/60",
+                            ].map((tone, i) => (
+                              <div
+                                key={i}
+                                className={`flex h-6 items-center justify-center rounded-[2px] border bg-gradient-to-b ${pg ? tone : "border-[#3C4A59] from-[#1E2630] to-[#151B22] opacity-45"
+                                  }`}
+                              >
+                                <ScrollText className="h-3 w-3 text-[#FFF4D6]/85" />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* 카드 클릭 시 열리는 인라인 보유 무장 선택 패널 */}
+                  {pickingSlot !== null && (
+                    <div className="rounded-[2px] border border-[#E8CFA0]/65 bg-[#131920] p-2.5">
+                      <div className="mb-2 flex items-center justify-between text-xs">
+                        <span className="font-bold text-[#DFC186]">
+                          {pickingSlot === 0 ? "주장" : `부장 ${pickingSlot}`} 교체할 무장 선택
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => assignToSlot(pickingSlot, "")}
+                          className="text-[11px] text-rose-300 hover:underline"
+                        >
+                          배치 해제
+                        </button>
+                      </div>
+                      <div className="grid max-h-44 grid-cols-4 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-6">
+                        {generals.map((pg) => (
+                          <TacticsHeroCard
+                            key={pg.id}
+                            general={pg.general}
+                            level={pg.level}
+                            stars={pg.stars}
+                            preferredTroop={troopType}
+                            selected={slotGenerals[pickingSlot]?.id === pg.id}
+                            compact
+                            onClick={() => assignToSlot(pickingSlot, pg.id)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 하단 액션 바: [추천 편성] [무장 창고] [편성] */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#BDA06E]/30 pt-3">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleAutoRecommend}
+                        className="flex items-center gap-1.5 rounded-[2px] border border-[#546579] bg-[#1C242F] px-3 py-2 text-xs font-semibold text-[#EFE7D6] hover:border-[#DFC186]"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 text-[#DFC186]" />
+                        추천 편성
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setViewMode("TRAINING");
+                        }}
+                        className="flex items-center gap-1.5 rounded-[2px] border border-[#DFC186]/55 bg-[#2A2418] px-3 py-2 text-xs font-semibold text-[#F0D395] hover:bg-[#383020]"
+                      >
+                        <ScrollText className="h-3.5 w-3.5 text-[#DFC186]" />
+                        전법·스탯 육성
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setViewMode("WAREHOUSE");
+                        }}
+                        className="flex items-center gap-1.5 rounded-[2px] border border-[#546579] bg-[#1C242F] px-3 py-2 text-xs font-semibold text-[#EFE7D6] hover:border-[#DFC186]"
+                      >
+                        <BookOpen className="h-3.5 w-3.5 text-[#DFC186]" />
+                        무장 창고 ({generals.length})
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={isPending || current.status !== "IDLE"}
+                      onClick={() =>
+                        onSaveSquad({
+                          squadId: current.id,
+                          troopType,
+                          formation,
+                          commanderPgId: commanderPgId || null,
+                          vice1PgId: vice1PgId || null,
+                          vice2PgId: vice2PgId || null,
+                          assignTroops: Math.min(assignTroops, maxAssignable),
+                        })
+                      }
+                      className="tactics-btn-gold flex min-w-[132px] items-center justify-center gap-1.5 rounded-[2px] px-5 py-2 text-xs font-bold disabled:opacity-45"
+                    >
+                      <Swords className="h-3.5 w-3.5" />
+                      {current.status !== "IDLE" ? "행군 중" : "편성"}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,385 @@
+"use server";
+
+import { z } from "zod";
+import { createGameContainer } from "@/application/composition-root";
+import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
+import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
+
+export type ActionResult<T> =
+  | { readonly ok: true; readonly data: T }
+  | { readonly ok: false; readonly error: string };
+
+const JoinSeasonSchema = z.object({
+  nickname: z.string().trim().min(2, "군주명은 2자 이상 입력하세요.").max(14, "군주명은 14자 이하로 입력하세요."),
+});
+
+const UpgradeBuildingSchema = z.object({
+  buildingKey: z.enum(["hall", "farm", "lumber", "iron_mine", "quarry", "warehouse", "barracks", "wall"]),
+});
+
+const RecruitTroopsSchema = z.object({
+  amount: z.number().int().min(100).max(2000),
+});
+
+const ConfigureSquadSchema = z.object({
+  squadId: z.string().uuid(),
+  troopType: z.enum(["CAVALRY", "SHIELD", "ARCHER", "SPEAR", "SIEGE"]),
+  formation: z.enum(["BALANCED", "CRANE_WING", "FISH_SCALE", "SQUARE_SHIELD", "SIEGE_RAM"]).default("BALANCED"),
+  commanderPgId: z.string().uuid().nullable(),
+  vice1PgId: z.string().uuid().nullable(),
+  vice2PgId: z.string().uuid().nullable(),
+  assignTroops: z.number().int().min(0).max(10000),
+});
+
+const DispatchMarchSchema = z.object({
+  squadId: z.string().uuid(),
+  targetQ: z.number().int().min(0).max(39),
+  targetR: z.number().int().min(0).max(39),
+});
+
+const BannerEnum = z.enum(["STANDARD", "WARRIOR_PICKUP", "STRATEGIST_PICKUP"]);
+
+const GachaRecruitSchema = z.object({
+  rolls: z.union([z.literal(1), z.literal(5)]),
+  bannerId: BannerEnum.optional(),
+});
+
+const AbandonTileSchema = z.object({
+  q: z.number().int().min(0).max(39),
+  r: z.number().int().min(0).max(39),
+});
+
+const CreateAllianceSchema = z.object({
+  name: z.string().trim().min(2, "연맹명은 2자 이상").max(16, "연맹명은 16자 이하"),
+  tag: z.string().trim().min(1, "약칭 1~4자").max(4, "약칭 1~4자"),
+  bannerColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+});
+
+const JoinAllianceSchema = z.object({
+  allianceId: z.string().uuid(),
+});
+
+function toErrorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : "요청 처리 중 알 수 없는 오류가 발생했습니다.";
+}
+
+export async function getWorldSnapshotAction(): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    const snapshot = await container.getWorldSnapshot.execute(actor?.userId ?? null);
+    return { ok: true, data: snapshot };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function joinSeasonAction(input: { nickname: string }): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = JoinSeasonSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "입력 오류" };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    await container.joinSeason.execute({ userId: actor.userId, nickname: parsed.data.nickname });
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function upgradeBuildingAction(input: { buildingKey: string }): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = UpgradeBuildingSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: "잘못된 건물 유형입니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    await container.upgradeBuilding.execute({ userId: actor.userId, buildingKey: parsed.data.buildingKey });
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function recruitTroopsAction(input: { amount: number }): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = RecruitTroopsSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: "징병 수량은 100~2,000명 사이로 지정하세요." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    await container.recruitTroops.execute({ userId: actor.userId, amount: parsed.data.amount });
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function configureSquadAction(input: {
+  squadId: string;
+  troopType: string;
+  formation?: string;
+  commanderPgId: string | null;
+  vice1PgId: string | null;
+  vice2PgId: string | null;
+  assignTroops: number;
+}): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = ConfigureSquadSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: "부대 편성 입력값이 올바르지 않습니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    await container.configureSquad.execute({ userId: actor.userId, ...parsed.data });
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function dispatchMarchAction(input: {
+  squadId: string;
+  targetQ: number;
+  targetR: number;
+}): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = DispatchMarchSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: "출진 좌표 또는 부대 정보가 올바르지 않습니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    await container.dispatchMarch.execute({ userId: actor.userId, ...parsed.data });
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function gachaRecruitAction(input: {
+  rolls: 1 | 5;
+  bannerId?: "STANDARD" | "WARRIOR_PICKUP" | "STRATEGIST_PICKUP";
+}): Promise<ActionResult<{ readonly pull: GachaPullResponseDto; readonly snapshot: WorldSnapshotDto }>> {
+  try {
+    const parsed = GachaRecruitSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: "등용 입력값이 올바르지 않습니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    const pull = await container.gachaRecruit.execute({
+      userId: actor.userId,
+      rolls: parsed.data.rolls,
+      bannerId: parsed.data.bannerId,
+    });
+    return { ok: true, data: { pull, snapshot: await container.getWorldSnapshot.execute(actor.userId) } };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function freeDailyGachaAction(input: {
+  bannerId?: "STANDARD" | "WARRIOR_PICKUP" | "STRATEGIST_PICKUP";
+}): Promise<ActionResult<{ readonly pull: GachaPullResponseDto; readonly snapshot: WorldSnapshotDto }>> {
+  try {
+    const parsed = z.object({ bannerId: BannerEnum.optional() }).safeParse(input);
+    if (!parsed.success) return { ok: false, error: "잘못된 배너 요청입니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    const pull = await container.freeDailyGacha.execute({
+      userId: actor.userId,
+      bannerId: parsed.data.bannerId,
+    });
+    return { ok: true, data: { pull, snapshot: await container.getWorldSnapshot.execute(actor.userId) } };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function claimQuestRewardAction(input: {
+  questId: string;
+}): Promise<ActionResult<{ readonly rewardSummary: string; readonly snapshot: WorldSnapshotDto }>> {
+  try {
+    const parsed = z.object({ questId: z.string().min(2).max(32) }).safeParse(input);
+    if (!parsed.success) return { ok: false, error: "유효하지 않은 임무 ID입니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    const rewardSummary = await container.claimQuestReward.execute({
+      userId: actor.userId,
+      questId: parsed.data.questId,
+    });
+    return { ok: true, data: { rewardSummary, snapshot: await container.getWorldSnapshot.execute(actor.userId) } };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function abandonTileAction(input: { q: number; r: number }): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = AbandonTileSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: "유효하지 않은 좌표입니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    await container.abandonTile.execute({ userId: actor.userId, ...parsed.data });
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function createAllianceAction(input: {
+  name: string;
+  tag: string;
+  bannerColor: string;
+}): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = CreateAllianceSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "연맹 입력 오류" };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    await container.manageAlliance.execute({ userId: actor.userId, action: "CREATE", ...parsed.data });
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function joinAllianceAction(input: { allianceId: string }): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = JoinAllianceSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: "유효하지 않은 연맹 ID입니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    await container.manageAlliance.execute({ userId: actor.userId, action: "JOIN", allianceId: parsed.data.allianceId });
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function leaveAllianceAction(): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    await container.manageAlliance.execute({ userId: actor.userId, action: "LEAVE" });
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function tileActionAction(input: {
+  q: number;
+  r: number;
+  action: "SWEEP" | "TUNTIAN" | "BUILD_FORT";
+  squadId?: string | null;
+}): Promise<ActionResult<{ readonly summary: string; readonly snapshot: WorldSnapshotDto }>> {
+  try {
+    const parsed = z
+      .object({
+        q: z.number().int().min(0).max(39),
+        r: z.number().int().min(0).max(39),
+        action: z.enum(["SWEEP", "TUNTIAN", "BUILD_FORT"]),
+        squadId: z.string().uuid().nullable().optional(),
+      })
+      .safeParse(input);
+    if (!parsed.success) return { ok: false, error: "타일 작전 입력값이 올바르지 않습니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    const res = await container.tileAction.execute({ userId: actor.userId, ...parsed.data });
+    return { ok: true, data: { summary: res.summary, snapshot: await container.getWorldSnapshot.execute(actor.userId) } };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function upgradeGeneralAction(input: {
+  pgId: string;
+  tactic1: string | null;
+  tactic2: string | null;
+  addMight: number;
+  addIntellect: number;
+  addLeadership: number;
+  addSpeed: number;
+}): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = z
+      .object({
+        pgId: z.string().uuid(),
+        tactic1: z.string().max(30).nullable(),
+        tactic2: z.string().max(30).nullable(),
+        addMight: z.number().int().min(0).max(100),
+        addIntellect: z.number().int().min(0).max(100),
+        addLeadership: z.number().int().min(0).max(100),
+        addSpeed: z.number().int().min(0).max(100),
+      })
+      .safeParse(input);
+    if (!parsed.success) return { ok: false, error: "장수 육성 입력값이 올바르지 않습니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    await container.upgradeGeneral.execute({ userId: actor.userId, ...parsed.data });
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function marketTradeAction(input: {
+  sellType: "FOOD" | "WOOD" | "IRON" | "STONE";
+  buyType: "FOOD" | "WOOD" | "IRON" | "STONE";
+  sellAmount: number;
+}): Promise<ActionResult<{ readonly sold: number; readonly bought: number; readonly snapshot: WorldSnapshotDto }>> {
+  try {
+    const resEnum = z.enum(["FOOD", "WOOD", "IRON", "STONE"]);
+    const parsed = z
+      .object({ sellType: resEnum, buyType: resEnum, sellAmount: z.number().int().min(200).max(50000) })
+      .safeParse(input);
+    if (!parsed.success) return { ok: false, error: "시장 교역 입력값이 올바르지 않습니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    const res = await container.marketTrade.execute({ userId: actor.userId, ...parsed.data });
+    return { ok: true, data: { ...res, snapshot: await container.getWorldSnapshot.execute(actor.userId) } };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function runExpeditionAction(): Promise<
+  ActionResult<{ readonly title: string; readonly description: string; readonly snapshot: WorldSnapshotDto }>
+> {
+  try {
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    const res = await container.runExpedition.execute({ userId: actor.userId });
+    return { ok: true, data: { ...res, snapshot: await container.getWorldSnapshot.execute(actor.userId) } };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function setPolicyAction(input: {
+  policyCode: "FARM_ARMY" | "STRONG_ARMY" | "FORTIFY" | "EXPEDITION";
+}): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = z
+      .object({ policyCode: z.enum(["FARM_ARMY", "STRONG_ARMY", "FORTIFY", "EXPEDITION"]) })
+      .safeParse(input);
+    if (!parsed.success) return { ok: false, error: "유효하지 않은 치세 정책입니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    await container.setPolicy.execute({ userId: actor.userId, policyCode: parsed.data.policyCode });
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}

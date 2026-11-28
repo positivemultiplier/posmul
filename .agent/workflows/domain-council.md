@@ -18,6 +18,7 @@ description: Swarm 없이 도메인 참모들과 먼저 상의하고 대표님 �
 6. **[posmul-ranking](file:///c:/G/posmul/.agent/skills/posmul-ranking/SKILL.md)** — 읍면동 풀뿌리 랭킹 · 직업군 명예의 전당 · `Brier Score` 실력 평판
 7. **[posmul-housing-pro](file:///c:/G/posmul/.agent/skills/posmul-housing-pro/SKILL.md)** — 전문직 버티컬 1호(주택관리사 수험·소장 실무) · 버티컬 일일 300 PMP 통제
 8. **[posmul-growth](file:///c:/G/posmul/.agent/skills/posmul-growth/SKILL.md)** — 그로스·리텐션·습관 루프 전담(유저 성향별 MoneyWave 리듬 · 30초 모닝 브리핑 루틴 · 실험 추가/삭제 관리)
+9. **[posmul-game-slg](file:///c:/G/posmul/.agent/skills/posmul-game-slg/SKILL.md)** — 게임 수직 확장 버티컬(`game.posmul.com` 삼국지 육각 타일 SLG) · 기부 성채 12~24h 수성전 · 성 점령자 예측 마켓 연동 · 소프트 가챠/치장 `EAT` 양방향 분배(`vertical_game` 스키마 격리)
 
 ---
 

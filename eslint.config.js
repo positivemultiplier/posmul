@@ -110,4 +110,74 @@ module.exports = [
       ],
     },
   },
+  // Game-SLG 전용 설정: DDD Clean Architecture + 500줄 제한
+  {
+    files: ['apps/game-slg/**/*.ts', 'apps/game-slg/**/*.tsx'],
+    languageOptions: {
+      parserOptions: {
+        ecmaFeatures: { jsx: true },
+      },
+    },
+    plugins: {
+      '@typescript-eslint': ts,
+      'react-hooks': reactHooksCompatPlugin,
+      '@next/next': nextCompatPlugin,
+    },
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'error',
+      'max-lines': [
+        'warn',
+        { max: 500, skipBlankLines: true, skipComments: true },
+      ],
+    },
+  },
+  // Game-SLG DDD 순수성 가드레일: Domain 계층은 외부 프레임워크/인프라/UI import 금지
+  {
+    files: ['apps/game-slg/src/domain/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                'react',
+                'react-*',
+                'next',
+                'next/*',
+                '@supabase/*',
+                '@/infrastructure/*',
+                '@/application/*',
+                '@/presentation/*',
+                '@/app/*',
+              ],
+              message:
+                'Game-SLG DDD 위반: Domain 계층(src/domain)은 순수 TypeScript만 허용됩니다. 외부 프레임워크/DB/상위 계층을 import할 수 없습니다.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // Game-SLG Presentation 가드레일: UI에서 supabaseAdmin 직접 import 차단
+  {
+    files: [
+      'apps/game-slg/src/presentation/**/*.ts',
+      'apps/game-slg/src/presentation/**/*.tsx',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/infrastructure/supabase/admin', '**/supabase/admin*'],
+              message:
+                'Game-SLG Clean Architecture 위반: Presentation 계층은 supabaseAdmin을 직접 import할 수 없습니다. Server Action을 경유하세요.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];
