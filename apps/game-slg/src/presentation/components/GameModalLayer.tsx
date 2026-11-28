@@ -18,6 +18,7 @@ import {
 } from "./ChronicleAndBossModal";
 import { DonationSiegeModal } from "./DonationSiegeModal";
 import { RecruitTavernModal } from "./RecruitTavernModal";
+import { SeasonRankingModal } from "./SeasonRankingModal";
 import { SquadBarracksModal } from "./SquadBarracksModal";
 
 export type ActiveModal =
@@ -28,6 +29,7 @@ export type ActiveModal =
   | "ALLIANCE"
   | "DONATION"
   | "CHRONICLE"
+  | "RANKING"
   | "REPORTS"
   | "AUTH";
 
@@ -207,6 +209,20 @@ export function GameModalLayer({
           onAttackBoss={onAttackBoss}
           onCreateRally={onCreateRally}
           onJoinRally={onJoinRally}
+          onFocusCoord={onFocusCoord}
+          onClose={onCloseModal}
+        />
+      )}
+
+      {modal === "RANKING" && (
+        <SeasonRankingModal
+          season={snapshot.season}
+          players={snapshot.players}
+          alliances={snapshot.alliances}
+          tiles={snapshot.tiles}
+          cities={snapshot.cities}
+          bosses={snapshot.worldBosses}
+          myPlayerId={snapshot.myPlayer?.id ?? null}
           onFocusCoord={onFocusCoord}
           onClose={onCloseModal}
         />

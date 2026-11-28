@@ -12,9 +12,17 @@ import type {
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { renderTopWorldOverlay } from "./hud-overlay-renderer";
 import { PixiWorldEngine, type WorldCameraState } from "./pixi-world-engine";
+import type { AtmosphereMode } from "./world-atmosphere-overlay";
+
+export type { AtmosphereMode };
 
 const HEX_SIZE = 34;
 const ISO_Y = 0.86;
+const MIN_ZOOM = 0.45;
+const MAX_ZOOM = 2.1;
+const INERTIA_DAMPING = 0.9;
+const CAMERA_LERP = 0.16;
+const VIEWPORT_THROTTLE_MS = 150;
 const EMPTY_WORLD_BOSSES: ReadonlyArray<WorldBossEntity> = [];
 const EMPTY_ACTIVE_RALLIES: ReadonlyArray<AllianceRallyEntity> = [];
 
@@ -23,6 +31,18 @@ export interface ViewportTileBounds {
   readonly maxQ: number;
   readonly minR: number;
   readonly maxR: number;
+}
+
+export interface ZoomCommand {
+  readonly targetZoom?: number;
+  readonly delta?: number;
+  readonly nonce: number;
+}
+
+interface MutableCameraState {
+  x: number;
+  y: number;
+  zoom: number;
 }
 
 interface HexMapCanvasProps {
@@ -38,13 +58,30 @@ interface HexMapCanvasProps {
   readonly highlightedTileKeys: ReadonlySet<string>;
   readonly showTileLevels: boolean;
   readonly showSupplyRange: boolean;
+  readonly atmosphere?: AtmosphereMode;
+  readonly zoomCommand?: ZoomCommand | null;
   readonly onSelectTile: (q: number, r: number) => void;
   readonly onViewportBoundsChange?: (bounds: ViewportTileBounds) => void;
 }
 
+function clampZoom(z: number): number {
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
+}
+
+function clampVelocity(v: number): number {
+  return Math.max(-55, Math.min(55, v));
+}
+
+function createInitialCamera(): MutableCameraState {
+  const center = new HexCoord(20, 20).toPixel(HEX_SIZE);
+  return { x: -center.x, y: -center.y * ISO_Y, zoom: 1.0 };
+}
+
 /**
- * PixiJS v8 WebGL (Layer 1~4: 연속 대지·페더링 오브젝트·병합 국경선·멀티타일 성채)
- * + Pass 5 Retina 2D 오버레이 (최상단 명패·레벨·검색 핑·맵 보스·연맹 집결·3단계 왕복 행군·교전)
+ * 월드맵 2.0 시네마틱 엔진
+ * - PixiJS v8 WebGL (Layer 1~4: 연속 대지·페더링 오브젝트·병합 국경선·멀티타일 성채)
+ * - Pass 5 Retina 2D 오버레이 (명패·보스·집결·화염/먼지 파티클·전략 줌아웃 고지도·주간/황혼/야전 라이팅)
+ * - Ref 기반 60fps 물리 카메라 (관성 감쇠 0.90 · 스무스 활공 lerp 0.16 · 150ms 뷰포트 스로틀)
  */
 export function HexMapCanvas({
   tiles,
@@ -59,6 +96,8 @@ export function HexMapCanvas({
   highlightedTileKeys,
   showTileLevels,
   showSupplyRange,
+  atmosphere = "DAY",
+  zoomCommand = null,
   onSelectTile,
   onViewportBoundsChange,
 }: HexMapCanvasProps) {
@@ -68,19 +107,64 @@ export function HexMapCanvas({
   const engineRef = useRef<PixiWorldEngine | null>(null);
   const [engineReady, setEngineReady] = useState(false);
 
-  const [camera, setCamera] = useState<WorldCameraState>(() => {
-    const center = new HexCoord(20, 20).toPixel(HEX_SIZE);
-    return { x: -center.x, y: -center.y * ISO_Y, zoom: 1.0 };
-  });
+  // Ref 기반 60fps 물리 카메라 상태 (React state 과다 리렌더 원천 제거)
+  const cameraRef = useRef<MutableCameraState>(createInitialCamera());
+  const velocityRef = useRef<{ vx: number; vy: number }>({ vx: 0, vy: 0 });
+  const targetCamRef = useRef<WorldCameraState | null>(null);
+  const lastBoundsEmitMsRef = useRef<number>(0);
+  const lastBoundsKeyRef = useRef<string>("");
 
   const dragRef = useRef<{
     active: boolean;
     moved: boolean;
     startX: number;
     startY: number;
+    lastX: number;
+    lastY: number;
+    lastMoveMs: number;
     camX: number;
     camY: number;
-  }>({ active: false, moved: false, startX: 0, startY: 0, camX: 0, camY: 0 });
+  }>({
+    active: false,
+    moved: false,
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    lastMoveMs: 0,
+    camX: 0,
+    camY: 0,
+  });
+
+  // 최신 렌더 프롭을 ref로 동기화해 60fps RAF 루프 끊김 방지
+  const renderPropsRef = useRef({
+    tiles,
+    cities,
+    players,
+    myPlayerId,
+    activeMarches,
+    worldBosses,
+    activeRallies,
+    selectedCoord,
+    highlightedTileKeys,
+    showTileLevels,
+    atmosphere,
+    onViewportBoundsChange,
+  });
+  renderPropsRef.current = {
+    tiles,
+    cities,
+    players,
+    myPlayerId,
+    activeMarches,
+    worldBosses,
+    activeRallies,
+    selectedCoord,
+    highlightedTileKeys,
+    showTileLevels,
+    atmosphere,
+    onViewportBoundsChange,
+  };
 
   // 1. PixiJS v8 WebGL 엔진 마운트
   useEffect(() => {
@@ -116,57 +200,61 @@ export function HexMapCanvas({
     });
   }, [engineReady, tiles, cities, players, myPlayerId, showSupplyRange]);
 
-  // 3. 카메라 포커스 점프
+  // 3. focusCoord 변경 시 순간이동 대신 targetCamRef로 부드러운 활공 보간 (lerp 0.16)
   useEffect(() => {
     if (!focusCoord) return;
     const px = new HexCoord(focusCoord.q, focusCoord.r).toPixel(HEX_SIZE);
-    setCamera((prev) => ({
-      ...prev,
-      x: -px.x * prev.zoom,
-      y: -px.y * prev.zoom * ISO_Y,
-    }));
+    const baseZoom = targetCamRef.current?.zoom ?? cameraRef.current.zoom;
+    velocityRef.current = { vx: 0, vy: 0 };
+    targetCamRef.current = {
+      x: -px.x * baseZoom,
+      y: -px.y * baseZoom * ISO_Y,
+      zoom: baseZoom,
+    };
   }, [focusCoord]);
 
-  // 4. Non-passive 휠 이벤트 리스너 (콘솔 passive preventDefault 에러 0건!)
+  // 4. zoomCommand 변경 시 targetZoom 또는 prev * delta로 부드러운 줌 전환
+  useEffect(() => {
+    if (!zoomCommand) return;
+    const base = targetCamRef.current ?? cameraRef.current;
+    const rawZoom =
+      zoomCommand.targetZoom !== undefined
+        ? zoomCommand.targetZoom
+        : zoomCommand.delta !== undefined
+          ? base.zoom * zoomCommand.delta
+          : base.zoom;
+    const nextZoom = clampZoom(rawZoom);
+    const ratio = nextZoom / Math.max(0.01, base.zoom);
+    velocityRef.current = { vx: 0, vy: 0 };
+    targetCamRef.current = {
+      x: base.x * ratio,
+      y: base.y * ratio,
+      zoom: nextZoom,
+    };
+  }, [zoomCommand]);
+
+  // 5. Non-passive 휠 이벤트 리스너 (부드러운 줌 보간 + 콘솔 passive 에러 0건)
   useEffect(() => {
     const el = wrapperRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.12 : 0.89;
-      setCamera((prev) => {
-        const nextZoom = Math.max(0.45, Math.min(2.1, prev.zoom * factor));
-        const ratio = nextZoom / prev.zoom;
-        return {
-          x: prev.x * ratio,
-          y: prev.y * ratio,
-          zoom: nextZoom,
-        };
-      });
+      const base = targetCamRef.current ?? cameraRef.current;
+      const nextZoom = clampZoom(base.zoom * factor);
+      const ratio = nextZoom / Math.max(0.01, base.zoom);
+      velocityRef.current = { vx: 0, vy: 0 };
+      targetCamRef.current = {
+        x: base.x * ratio,
+        y: base.y * ratio,
+        zoom: nextZoom,
+      };
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
-  // 5. 미니맵용 현재 화면 뷰포트 좌표 계산 통지
-  useEffect(() => {
-    if (!onViewportBoundsChange || !wrapperRef.current) return;
-    const rect = wrapperRef.current.getBoundingClientRect();
-    const wx1 = (-rect.width / 2 - camera.x) / camera.zoom;
-    const wx2 = (rect.width / 2 - camera.x) / camera.zoom;
-    const wy1 = (-rect.height / 2 - camera.y) / (camera.zoom * ISO_Y);
-    const wy2 = (rect.height / 2 - camera.y) / (camera.zoom * ISO_Y);
-    const c1 = HexCoord.fromPixel(wx1, wy1, HEX_SIZE);
-    const c2 = HexCoord.fromPixel(wx2, wy2, HEX_SIZE);
-    onViewportBoundsChange({
-      minQ: Math.max(0, Math.min(c1.q, c2.q)),
-      maxQ: Math.min(40, Math.max(c1.q, c2.q)),
-      minR: Math.max(0, Math.min(c1.r, c2.r)),
-      maxR: Math.min(40, Math.max(c1.r, c2.r)),
-    });
-  }, [camera, onViewportBoundsChange]);
-
-  // 6. 60fps GPU 카메라 동기화 + Pass 5 최상단 오버레이 렌더 루프
+  // 6. 60fps Ref 기반 카메라 물리(관성·활공) + GPU 동기화 + Pass 5 오버레이 + 150ms 뷰포트 스로틀
   useEffect(() => {
     const canvas = overlayCanvasRef.current;
     const wrapper = wrapperRef.current;
@@ -177,6 +265,41 @@ export function HexMapCanvas({
     let animId = 0;
 
     const tick = () => {
+      const nowMs = Date.now();
+      const cam = cameraRef.current;
+      const drag = dragRef.current;
+
+      // (A) 목표 카메라 스무스 활공/줌 보간 (lerp 0.16)
+      const target = targetCamRef.current;
+      if (target && !drag.active) {
+        const dx = target.x - cam.x;
+        const dy = target.y - cam.y;
+        const dz = target.zoom - cam.zoom;
+        cam.x += dx * CAMERA_LERP;
+        cam.y += dy * CAMERA_LERP;
+        cam.zoom += dz * CAMERA_LERP;
+
+        if (Math.abs(dx) < 0.35 && Math.abs(dy) < 0.35 && Math.abs(dz) < 0.002) {
+          cam.x = target.x;
+          cam.y = target.y;
+          cam.zoom = target.zoom;
+          targetCamRef.current = null;
+        }
+      } else if (!drag.active) {
+        // (B) 포인터 업 이후 드래그 관성 감쇠 (0.90)
+        const vel = velocityRef.current;
+        if (Math.abs(vel.vx) > 0.05 || Math.abs(vel.vy) > 0.05) {
+          cam.x += vel.vx;
+          cam.y += vel.vy;
+          vel.vx *= INERTIA_DAMPING;
+          vel.vy *= INERTIA_DAMPING;
+          if (Math.hypot(vel.vx, vel.vy) < 0.15) {
+            vel.vx = 0;
+            vel.vy = 0;
+          }
+        }
+      }
+
       const rect = wrapper.getBoundingClientRect();
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const targetW = Math.max(1, Math.floor(rect.width * dpr));
@@ -187,25 +310,56 @@ export function HexMapCanvas({
         canvas.height = targetH;
       }
 
-      engineRef.current?.syncCamera(camera, rect.width, rect.height);
+      engineRef.current?.syncCamera(cam, rect.width, rect.height);
 
+      const latest = renderPropsRef.current;
+
+      // (C) 미니맵용 현재 화면 뷰포트 좌표 계산 통지 (150ms 스로틀 + 변경 감지)
+      if (
+        latest.onViewportBoundsChange &&
+        rect.width > 0 &&
+        rect.height > 0 &&
+        nowMs - lastBoundsEmitMsRef.current >= VIEWPORT_THROTTLE_MS
+      ) {
+        lastBoundsEmitMsRef.current = nowMs;
+        const wx1 = (-rect.width / 2 - cam.x) / cam.zoom;
+        const wx2 = (rect.width / 2 - cam.x) / cam.zoom;
+        const wy1 = (-rect.height / 2 - cam.y) / (cam.zoom * ISO_Y);
+        const wy2 = (rect.height / 2 - cam.y) / (cam.zoom * ISO_Y);
+        const c1 = HexCoord.fromPixel(wx1, wy1, HEX_SIZE);
+        const c2 = HexCoord.fromPixel(wx2, wy2, HEX_SIZE);
+        const bounds: ViewportTileBounds = {
+          minQ: Math.max(0, Math.min(c1.q, c2.q)),
+          maxQ: Math.min(40, Math.max(c1.q, c2.q)),
+          minR: Math.max(0, Math.min(c1.r, c2.r)),
+          maxR: Math.min(40, Math.max(c1.r, c2.r)),
+        };
+        const key = `${bounds.minQ},${bounds.maxQ},${bounds.minR},${bounds.maxR}`;
+        if (key !== lastBoundsKeyRef.current) {
+          lastBoundsKeyRef.current = key;
+          latest.onViewportBoundsChange(bounds);
+        }
+      }
+
+      // (D) Pass 5 Retina 2D 최상단 오버레이 렌더
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       renderTopWorldOverlay({
         ctx,
         width: rect.width,
         height: rect.height,
-        camera,
-        tiles,
-        cities,
-        players,
-        myPlayerId,
-        activeMarches,
-        worldBosses,
-        activeRallies,
-        selectedCoord,
-        highlightedTileKeys,
-        showTileLevels,
-        nowMs: Date.now(),
+        camera: cam,
+        tiles: latest.tiles,
+        cities: latest.cities,
+        players: latest.players,
+        myPlayerId: latest.myPlayerId,
+        activeMarches: latest.activeMarches,
+        worldBosses: latest.worldBosses,
+        activeRallies: latest.activeRallies,
+        selectedCoord: latest.selectedCoord,
+        highlightedTileKeys: latest.highlightedTileKeys,
+        showTileLevels: latest.showTileLevels,
+        atmosphere: latest.atmosphere,
+        nowMs,
       });
 
       animId = window.requestAnimationFrame(tick);
@@ -213,59 +367,78 @@ export function HexMapCanvas({
 
     animId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(animId);
-  }, [
-    engineReady,
-    camera,
-    tiles,
-    cities,
-    players,
-    myPlayerId,
-    activeMarches,
-    worldBosses,
-    activeRallies,
-    selectedCoord,
-    highlightedTileKeys,
-    showTileLevels,
-  ]);
+  }, [engineReady]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
+    targetCamRef.current = null;
+    velocityRef.current = { vx: 0, vy: 0 };
+    const cam = cameraRef.current;
     dragRef.current = {
       active: true,
       moved: false,
       startX: e.clientX,
       startY: e.clientY,
-      camX: camera.x,
-      camY: camera.y,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      lastMoveMs: performance.now(),
+      camX: cam.x,
+      camY: cam.y,
     };
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current.active) return;
-    const dx = e.clientX - dragRef.current.startX;
-    const dy = e.clientY - dragRef.current.startY;
-    if (Math.hypot(dx, dy) > 5) dragRef.current.moved = true;
-    setCamera((prev) => ({
-      ...prev,
-      x: dragRef.current.camX + dx,
-      y: dragRef.current.camY + dy,
-    }));
+    const drag = dragRef.current;
+    if (!drag.active) return;
+
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (Math.hypot(dx, dy) > 5) drag.moved = true;
+
+    const stepX = e.clientX - drag.lastX;
+    const stepY = e.clientY - drag.lastY;
+    drag.lastX = e.clientX;
+    drag.lastY = e.clientY;
+    drag.lastMoveMs = performance.now();
+
+    const cam = cameraRef.current;
+    cam.x = drag.camX + dx;
+    cam.y = drag.camY + dy;
+
+    // EMA 속도 스무딩으로 포인터 업 시 자연스러운 관성 미끄러짐 구현
+    const vel = velocityRef.current;
+    vel.vx = clampVelocity(vel.vx * 0.35 + stepX * 0.65);
+    vel.vy = clampVelocity(vel.vy * 0.35 + stepY * 0.65);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    const wasMoved = dragRef.current.moved;
-    dragRef.current.active = false;
+    const drag = dragRef.current;
+    const wasMoved = drag.moved;
+    const idleMs = performance.now() - drag.lastMoveMs;
+    drag.active = false;
+
+    // 손을 떼기 직전 90ms 이상 정지해 있었다면 불필요한 미끄러짐 방지
+    if (!wasMoved || idleMs > 90) {
+      velocityRef.current = { vx: 0, vy: 0 };
+    }
+
     if (!wasMoved && wrapperRef.current) {
+      const cam = cameraRef.current;
       const rect = wrapperRef.current.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
-      const worldX = (sx - rect.width / 2 - camera.x) / camera.zoom;
-      const worldY = (sy - rect.height / 2 - camera.y) / (camera.zoom * ISO_Y);
+      const worldX = (sx - rect.width / 2 - cam.x) / cam.zoom;
+      const worldY = (sy - rect.height / 2 - cam.y) / (cam.zoom * ISO_Y);
       const coord = HexCoord.fromPixel(worldX, worldY, HEX_SIZE);
       if (coord.isInsideMap(40)) {
         onSelectTile(coord.q, coord.r);
       }
     }
+  };
+
+  const handlePointerCancel = () => {
+    dragRef.current.active = false;
+    velocityRef.current = { vx: 0, vy: 0 };
   };
 
   return (
@@ -274,11 +447,12 @@ export function HexMapCanvas({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
       className="relative h-full w-full touch-none cursor-grab active:cursor-grabbing select-none overflow-hidden bg-[#162019]"
     >
       {/* Layer 1~4: PixiJS v8 WebGL 가속 캔버스 */}
       <div ref={pixiHostRef} className="pointer-events-none absolute inset-0 h-full w-full" />
-      {/* Layer 5: 최상단 Retina 2D 오버레이 (명패·레벨·검색핑·왕복행군·교전) */}
+      {/* Layer 5: 최상단 Retina 2D 오버레이 (명패·보스·집결·전장 파티클·전략 고지도·시네마틱 라이팅) */}
       <canvas
         ref={overlayCanvasRef}
         className="pointer-events-none absolute inset-0 h-full w-full"

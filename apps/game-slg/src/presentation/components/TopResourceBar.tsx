@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Coins, Compass, Flame, Hammer, Mountain, Music, Shield, Volume2, VolumeX, Wheat } from "lucide-react";
+import { Coins, Compass, Flame, Hammer, Mountain, Music, Shield, Trophy, Volume2, VolumeX, Wheat } from "lucide-react";
 import type { PlayerEntity, SeasonConfig } from "@/domain/entities/game-models";
 import { computeSyncedResources } from "@/domain/services/resource-sync.service";
 import { isNightShieldActive } from "@/domain/services/territory-policy";
@@ -12,6 +12,7 @@ interface TopResourceBarProps {
   readonly player: PlayerEntity | null;
   readonly ownedTileCount: number;
   readonly onOpenAuth: () => void;
+  readonly onOpenRanking?: () => void;
 }
 
 export function TopResourceBar({
@@ -19,6 +20,7 @@ export function TopResourceBar({
   player,
   ownedTileCount,
   onOpenAuth,
+  onOpenRanking,
 }: TopResourceBarProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [muted, setMuted] = useState<boolean>(false);
@@ -67,6 +69,20 @@ export function TopResourceBar({
           <ResourceChip icon={<Hammer className="h-3.5 w-3.5 text-sky-400" />} label="철광" value={liveRes.iron} />
           <ResourceChip icon={<Mountain className="h-3.5 w-3.5 text-stone-300" />} label="석재" value={liveRes.stone} />
           <ResourceChip icon={<Coins className="h-3.5 w-3.5 text-imperial-gold" />} label="금화" value={liveRes.gold} />
+          {onOpenRanking && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenRanking();
+              }}
+              title="중원 패권 명예의 전당"
+              className="flex h-7 items-center gap-1 rounded-[2px] border border-[#BDA06E]/55 bg-[#1B232D] px-2 text-[11px] font-bold text-[#F0D395] transition hover:border-[#F0D395] hover:bg-[#26313E]"
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">명예의 전당</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setBgmOn(soundEngine.toggleBgm())}
@@ -90,14 +106,30 @@ export function TopResourceBar({
           </button>
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={onOpenAuth}
-          className="flex items-center gap-1.5 rounded-lg border border-imperial-gold/60 bg-imperial-gold/15 px-3 py-1.5 text-xs font-semibold text-imperial-gold hover:bg-imperial-gold/25"
-        >
-          <Shield className="h-3.5 w-3.5" />
-          군주 참전하기
-        </button>
+        <div className="flex items-center gap-1.5">
+          {onOpenRanking && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenRanking();
+              }}
+              title="중원 패권 명예의 전당"
+              className="flex items-center gap-1 rounded-[2px] border border-[#BDA06E]/55 bg-[#1B232D] px-2.5 py-1.5 text-xs font-bold text-[#F0D395] transition hover:border-[#F0D395] hover:bg-[#26313E]"
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              <span>명예의 전당</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            className="flex items-center gap-1.5 rounded-lg border border-imperial-gold/60 bg-imperial-gold/15 px-3 py-1.5 text-xs font-semibold text-imperial-gold hover:bg-imperial-gold/25"
+          >
+            <Shield className="h-3.5 w-3.5" />
+            군주 참전하기
+          </button>
+        </div>
       )}
     </header>
   );

@@ -14,6 +14,12 @@ import {
 } from "./boss-rally-overlay";
 import { drawTileBattleClash } from "./hex-city-models";
 import type { WorldCameraState } from "./pixi-world-engine";
+import {
+  drawAtmosphereLighting,
+  drawBattlefieldParticles,
+  drawStrategicMacroOverlay,
+  type AtmosphereMode,
+} from "./world-atmosphere-overlay";
 
 const HEX_SIZE = 34;
 const ISO_Y = 0.86;
@@ -98,6 +104,7 @@ export interface RenderTopOverlayParams {
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
   readonly highlightedTileKeys: ReadonlySet<string>;
   readonly showTileLevels: boolean;
+  readonly atmosphere?: AtmosphereMode;
   readonly nowMs: number;
 }
 
@@ -105,7 +112,7 @@ export interface RenderTopOverlayParams {
  * Pass 5 최상단 Retina 2D 오버레이 렌더러 (PixiJS WebGL 지형/성채 위에 별도 레이어로 그림)
  * - 성채 명패·본성 명패·맵 보스·연맹 집결이 아래 타일에 덮여 잘리는 Z-Order 버그 100% 원천 차단!
  * - 스마트 LOD 토지 레벨 숫자(자원지에만 표시, 평야 숫자 도배 제거)
- * - 토지 검색 황금 레이더 핑 · 선택 타일 · 중원 보스 & 연맹 집결 · 3단계 왕복 행군(출진 → 실시간 교전 → 2배속 고속 귀환)
+ * - 전장 화염/먼지 파티클 · 전략 줌아웃 고지도 모드 · 주간/황혼/야전 시네마틱 라이팅
  */
 export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   const {
@@ -123,6 +130,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     selectedCoord,
     highlightedTileKeys,
     showTileLevels,
+    atmosphere = "DAY",
     nowMs,
   } = params;
 
@@ -137,21 +145,23 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   const minY = (-height / 2 - camera.y) / (camera.zoom * ISO_Y) - margin;
   const maxY = (height / 2 - camera.y) / (camera.zoom * ISO_Y) + margin;
 
-  // 1. 주(州) 지역명 워터마크
-  ctx.save();
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  for (const prov of PROVINCE_LABELS) {
-    const { x, y } = new HexCoord(prov.q, prov.r).toPixel(HEX_SIZE);
-    if (x < minX || x > maxX || y < minY || y > maxY) continue;
-    ctx.fillStyle = "rgba(255, 250, 235, 0.22)";
-    ctx.font = "900 18px sans-serif";
-    ctx.fillText(prov.title, x, y);
-    ctx.fillStyle = "rgba(223, 193, 134, 0.40)";
-    ctx.font = "600 9.5px sans-serif";
-    ctx.fillText(prov.sub, x, y + 16);
+  // 1. 주(州) 지역명 워터마크 (전략 줌아웃 모드에서는 금빛 고지도 대지명으로 교대)
+  if (camera.zoom >= 0.62) {
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const prov of PROVINCE_LABELS) {
+      const { x, y } = new HexCoord(prov.q, prov.r).toPixel(HEX_SIZE);
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
+      ctx.fillStyle = "rgba(255, 250, 235, 0.22)";
+      ctx.font = "900 18px sans-serif";
+      ctx.fillText(prov.title, x, y);
+      ctx.fillStyle = "rgba(223, 193, 134, 0.40)";
+      ctx.font = "600 9.5px sans-serif";
+      ctx.fillText(prov.sub, x, y + 16);
+    }
+    ctx.restore();
   }
-  ctx.restore();
 
   // 2. 스마트 LOD 토지 레벨 숫자 (자원지·관문에만 깔끔한 숫자 표시, 대도시 지붕 위 숫자 자동 회피!)
   if (showTileLevels && camera.zoom >= 0.65) {
@@ -319,6 +329,19 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   // 6-2. 최상단 연맹 공성 집결 소집 마커 (황금+크림슨 펄스 링 · 상단 집결 배지)
   drawAllianceRallyMarkers(ctx, HEX_SIZE, activeRallies, minX, maxX, minY, maxY, nowMs);
 
+  // 6-3. 전장 시네마틱 파티클 (공성 성채 화염 불티/연기 · 행군 말발굽 먼지 구름)
+  drawBattlefieldParticles({
+    ctx,
+    hexSize: HEX_SIZE,
+    cities,
+    activeMarches,
+    minX,
+    maxX,
+    minY,
+    maxY,
+    nowMs,
+  });
+
   // 7. 3단계 왕복 행군 (출진 → 실시간 쌍검 교전 → 2배속 고속 귀환)
   for (const march of activeMarches) {
     const originPx = new HexCoord(march.originQ, march.originR).toPixel(HEX_SIZE);
@@ -420,18 +443,34 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.fillText(tagText, curX, curY + avatarR + 10.5);
   }
 
+  // 7-1. 전략 줌아웃 모드 (zoom < 0.62): 웅장한 금빛 고지도 대지명 + 세력별 대형 깃발 배지
+  drawStrategicMacroOverlay({
+    ctx,
+    hexSize: HEX_SIZE,
+    camera,
+    cities,
+    players,
+    minX,
+    maxX,
+    minY,
+    maxY,
+    nowMs,
+  });
+
   ctx.restore();
 
-  const vig = ctx.createRadialGradient(
-    width / 2,
-    height / 2,
-    Math.min(width, height) * 0.36,
-    width / 2,
-    height / 2,
-    Math.max(width, height) * 0.8
-  );
-  vig.addColorStop(0, "rgba(0,0,0,0)");
-  vig.addColorStop(1, "rgba(10, 15, 20, 0.52)");
-  ctx.fillStyle = vig;
-  ctx.fillRect(0, 0, width, height);
+  // 8. 스크린 공간 주간/황혼/야전 시네마틱 라이팅 · 야전 성화 글로우 · 비네팅
+  drawAtmosphereLighting({
+    ctx,
+    width,
+    height,
+    hexSize: HEX_SIZE,
+    isoY: ISO_Y,
+    camera,
+    atmosphere,
+    tiles,
+    cities,
+    players,
+    nowMs,
+  });
 }

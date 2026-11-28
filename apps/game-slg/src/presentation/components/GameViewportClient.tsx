@@ -23,7 +23,11 @@ import type { PolicyCode } from "@/domain/entities/game-models";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import { soundEngine } from "../assets/sound-engine";
-import { HexMapCanvas, type ViewportTileBounds } from "../canvas/HexMapCanvas";
+import {
+  HexMapCanvas,
+  type AtmosphereMode,
+  type ViewportTileBounds,
+} from "../canvas/HexMapCanvas";
 import { useCoreGameActions } from "../hooks/useCoreGameActions";
 import { useSocialActions } from "../hooks/useSocialActions";
 import { useWorldRealtime } from "../hooks/useWorldRealtime";
@@ -32,6 +36,7 @@ import { BottomCommandDock } from "./BottomCommandDock";
 import { ChatDrawerWidget } from "./ChatDrawerWidget";
 import type { ChronicleModalTab } from "./ChronicleAndBossModal";
 import { GameModalLayer, type ActiveModal } from "./GameModalLayer";
+import { MapControlWidget, type ZoomCommand } from "./MapControlWidget";
 import { MinimapOverlay } from "./MinimapOverlay";
 import { QuestAndRankHud } from "./QuestAndRankHud";
 import { RightSquadsHud } from "./RightSquadsHud";
@@ -70,9 +75,27 @@ export function GameViewportClient({
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [showTileLevels, setShowTileLevels] = useState<boolean>(true);
   const [showSupplyRange, setShowSupplyRange] = useState<boolean>(true);
+  const [atmosphere, setAtmosphere] = useState<AtmosphereMode>("DAY");
+  const [zoomCommand, setZoomCommand] = useState<ZoomCommand | null>(null);
+  const [isStrategicZoom, setIsStrategicZoom] = useState<boolean>(false);
   const [highlightedTileKeys, setHighlightedTileKeys] = useState<Set<string>>(() => new Set());
   const [viewportBounds, setViewportBounds] = useState<ViewportTileBounds | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  const cycleAtmosphere = () => {
+    setAtmosphere((prev) => (prev === "DAY" ? "DUSK" : prev === "DUSK" ? "NIGHT" : "DAY"));
+  };
+  const triggerZoomDelta = (delta: number) => {
+    setIsStrategicZoom(false);
+    setZoomCommand({ delta, nonce: Date.now() });
+  };
+  const toggleStrategicZoom = () => {
+    setIsStrategicZoom((prev) => {
+      const next = !prev;
+      setZoomCommand({ targetZoom: next ? 0.5 : 1.05, nonce: Date.now() });
+      return next;
+    });
+  };
 
   const showToast = useCallback((type: "ok" | "err", text: string) => {
     setToast({ type, text });
@@ -112,13 +135,7 @@ export function GameViewportClient({
     handleTileAction,
     handleMarketTrade,
     handleRunExpedition,
-  } = useCoreGameActions({
-    startTransition,
-    setSnapshot,
-    setLastPull,
-    setLastExpedition,
-    showToast,
-  });
+  } = useCoreGameActions({ startTransition, setSnapshot, setLastPull, setLastExpedition, showToast });
 
   const {
     handleSendChat,
@@ -128,22 +145,10 @@ export function GameViewportClient({
     handleJoinRally,
   } = useSocialActions({ startTransition, setSnapshot, showToast });
 
-  const playersById = useMemo(
-    () => new Map(snapshot.players.map((p) => [p.id, p])),
-    [snapshot.players]
-  );
-  const citiesById = useMemo(
-    () => new Map(snapshot.cities.map((c) => [c.id, c])),
-    [snapshot.cities]
-  );
-  const tileMap = useMemo(
-    () => new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t])),
-    [snapshot.tiles]
-  );
-  const bossByCoord = useMemo(
-    () => new Map(snapshot.worldBosses.map((b) => [`${b.q},${b.r}`, b])),
-    [snapshot.worldBosses]
-  );
+  const playersById = useMemo(() => new Map(snapshot.players.map((p) => [p.id, p])), [snapshot.players]);
+  const citiesById = useMemo(() => new Map(snapshot.cities.map((c) => [c.id, c])), [snapshot.cities]);
+  const tileMap = useMemo(() => new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t])), [snapshot.tiles]);
+  const bossByCoord = useMemo(() => new Map(snapshot.worldBosses.map((b) => [`${b.q},${b.r}`, b])), [snapshot.worldBosses]);
 
   const ownedTileCount = useMemo(() => {
     if (!snapshot.myPlayer) return 0;
@@ -207,6 +212,8 @@ export function GameViewportClient({
         highlightedTileKeys={highlightedTileKeys}
         showTileLevels={showTileLevels}
         showSupplyRange={showSupplyRange}
+        atmosphere={atmosphere}
+        zoomCommand={zoomCommand}
         onSelectTile={(q, r) => {
           soundEngine.playClick();
           setSelectedCoord({ q, r });
@@ -221,6 +228,7 @@ export function GameViewportClient({
           player={snapshot.myPlayer}
           ownedTileCount={ownedTileCount}
           onOpenAuth={() => setModal("AUTH")}
+          onOpenRanking={() => setModal("RANKING")}
         />
         <WorldTickerBar cities={snapshot.cities} players={snapshot.players} />
       </div>
@@ -295,6 +303,14 @@ export function GameViewportClient({
             <span className="text-[9px] font-black leading-none">탐방</span>
           </button>
         )}
+        <MapControlWidget
+          atmosphere={atmosphere}
+          isStrategicZoom={isStrategicZoom}
+          onZoomIn={() => triggerZoomDelta(1.25)}
+          onZoomOut={() => triggerZoomDelta(0.8)}
+          onToggleStrategicZoom={toggleStrategicZoom}
+          onCycleAtmosphere={cycleAtmosphere}
+        />
         <TileSearchPanel
           tiles={snapshot.tiles}
           myPlayer={snapshot.myPlayer}

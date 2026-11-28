@@ -90,7 +90,7 @@ export function useCoreGameActions({
       const res = await healWoundedAction({ amount });
       if (res.ok) {
         setSnapshot(res.data.snapshot);
-        soundEngine.playFanfare(false);
+        soundEngine.playHealChime();
         showToast(
           "ok",
           `의관 치료 완료: 부상병 ${res.data.healed.toLocaleString()}명 복귀 (식량 -${res.data.foodSpent.toLocaleString()})`
@@ -109,7 +109,8 @@ export function useCoreGameActions({
       const res = await tileActionAction(params);
       if (res.ok) {
         setSnapshot(res.data.snapshot);
-        soundEngine.playFanfare(false);
+        if (params.action === "SWEEP") soundEngine.playSwordClash();
+        else soundEngine.playFanfare(false);
         showToast("ok", res.data.summary);
       } else showToast("err", res.error);
     });

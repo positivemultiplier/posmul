@@ -41,7 +41,11 @@ export function useSocialActions({
       const res = await attackWorldBossAction({ bossId, squadId });
       if (res.ok) {
         setSnapshot(res.data.snapshot);
-        soundEngine.playFanfare(res.data.defeated);
+        if (res.data.defeated && res.data.rewardItemCode) {
+          soundEngine.playTreasureDrop();
+        } else {
+          soundEngine.playBossRoar();
+        }
         const rewardSpec = getEquipmentByCode(res.data.rewardItemCode);
         const dropNote =
           res.data.defeated && rewardSpec
@@ -72,7 +76,7 @@ export function useSocialActions({
       const res = await createRallyAction(input);
       if (res.ok) {
         setSnapshot(res.data);
-        soundEngine.playWarDrum();
+        soundEngine.playRallyHorn();
         showToast("ok", `[${input.targetName}] 연맹 집결이 소집되었습니다! (+15% 합동 공격)`);
       } else {
         showToast("err", res.error);
@@ -85,7 +89,7 @@ export function useSocialActions({
       const res = await joinRallyAction({ rallyId, squadId });
       if (res.ok) {
         setSnapshot(res.data);
-        soundEngine.playWarDrum();
+        soundEngine.playRallyHorn();
         showToast("ok", "연맹 집결군에 합류했습니다!");
       } else {
         showToast("err", res.error);
