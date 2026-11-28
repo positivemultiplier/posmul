@@ -1,0 +1,240 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { BookOpen, Sparkles, Swords, X } from "lucide-react";
+import type { PlayerGeneralEntity } from "@/domain/entities/game-models";
+import {
+  TACTIC_CATEGORY_META,
+  TACTIC_SCALING_META,
+  TACTICS_CATALOG,
+  type TacticCatalogItem,
+  type TacticCategory,
+  type TacticScaling,
+} from "@/domain/services/tactics-catalog";
+import { soundEngine } from "../assets/sound-engine";
+
+interface TacticsCodexModalProps {
+  readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
+  readonly tacticPoints: number;
+  readonly onGoEquipOnGenerals: () => void;
+  readonly onClose: () => void;
+}
+
+const CATEGORIES: ReadonlyArray<"ALL" | TacticCategory> = ["ALL", "지휘", "추격", "액티브", "패시브"];
+const SCALINGS: ReadonlyArray<"ALL" | TacticScaling> = ["ALL", "MIGHT", "INTELLECT", "SUPPORT"];
+
+/** 전법(스킬) 전용 관리 창고 모달: 지휘·추격·액티브·패시브 × 무력·지력·보조 필터 & 상세 설명 */
+export function TacticsCodexModal({
+  myGenerals,
+  tacticPoints,
+  onGoEquipOnGenerals,
+  onClose,
+}: TacticsCodexModalProps) {
+  const [catFilter, setCatFilter] = useState<"ALL" | TacticCategory>("ALL");
+  const [scaleFilter, setScaleFilter] = useState<"ALL" | TacticScaling>("ALL");
+  const [selected, setSelected] = useState<TacticCatalogItem>(TACTICS_CATALOG[0]!);
+
+  const holdersByTactic = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const pg of myGenerals) {
+      for (const name of [pg.equippedTactic1, pg.equippedTactic2]) {
+        if (!name) continue;
+        const list = map.get(name) ?? [];
+        list.push(pg.general.name);
+        map.set(name, list);
+      }
+    }
+    return map;
+  }, [myGenerals]);
+
+  const filtered = useMemo(
+    () =>
+      TACTICS_CATALOG.filter((t) => {
+        if (catFilter !== "ALL" && t.category !== catFilter) return false;
+        if (scaleFilter !== "ALL" && t.scaling !== scaleFilter) return false;
+        return true;
+      }),
+    [catFilter, scaleFilter]
+  );
+
+  const selCatMeta = TACTIC_CATEGORY_META[selected.category];
+  const selScaleMeta = TACTIC_SCALING_META[selected.scaling];
+  const selHolders = holdersByTactic.get(selected.name) ?? [];
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-2 backdrop-blur-sm">
+      <div className="slg-frame flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/60">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#18202A] px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <BookOpen className="h-4 w-4 text-[#F0D395]" />
+            <h2 className="text-sm font-bold text-[#FFF7E2]">전법(스킬) 창고 · 유형/계열 백과</h2>
+            <span className="rounded-[2px] border border-[#DFC186]/50 bg-[#2C2518] px-2 py-0.5 font-mono text-[11px] font-bold text-[#F0D395]">
+              전법점 {tacticPoints.toLocaleString()}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="space-y-3 overflow-y-auto p-4">
+          {/* 4대 유형 해설 + 2단 필터 */}
+          <div className="space-y-2 rounded-[2px] border border-[#4A5B6E]/60 bg-[#141A22] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="mr-1 text-[10px] font-bold text-[#9EB0C4]">유형:</span>
+                {CATEGORIES.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setCatFilter(c);
+                    }}
+                    className={`rounded-[2px] border px-2.5 py-1 text-[11px] font-bold transition ${
+                      catFilter === c
+                        ? "tactics-btn-gold border-[#F0D395]"
+                        : "border-[#4A5B6E] bg-[#1A222C] text-[#C4D0DC] hover:border-[#BDA06E]"
+                    }`}
+                  >
+                    {c === "ALL" ? `전체 (${TACTICS_CATALOG.length})` : c}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="mr-1 text-[10px] font-bold text-[#9EB0C4]">계열:</span>
+                {SCALINGS.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setScaleFilter(s);
+                    }}
+                    className={`rounded-[2px] border px-2.5 py-1 text-[11px] font-bold transition ${
+                      scaleFilter === s
+                        ? "border-emerald-400 bg-emerald-950/70 text-emerald-200"
+                        : "border-[#4A5B6E] bg-[#1A222C] text-[#C4D0DC] hover:border-[#BDA06E]"
+                    }`}
+                  >
+                    {s === "ALL" ? "전체 계열" : TACTIC_SCALING_META[s].label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className="text-[11px] text-[#AEB9C6]">
+              {catFilter === "ALL"
+                ? "지휘(개시 100%) · 추격(평타 후 발동) · 액티브(라운드 확률 폭딜) · 패시브(상시 적용) — 무장의 무력/지력 계열에 맞춰 2개를 조합하면 S+ 시너지!"
+                : `[${catFilter}] ${TACTIC_CATEGORY_META[catFilter].summary}`}
+            </p>
+          </div>
+
+          {/* 선택된 전법 상세 정보 패널 */}
+          <div className="flex flex-col gap-3 rounded-[2px] border border-[#DFC186]/55 bg-gradient-to-r from-[#222B37] to-[#151C24] p-3.5 sm:flex-row sm:items-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={selected.artUrl}
+              alt={selected.name}
+              className="h-24 w-20 shrink-0 rounded-[2px] border border-[#DFC186]/60 object-cover"
+            />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-serif text-sm italic font-bold text-[#F0D395]">{selected.grade}</span>
+                <span className="text-base font-bold text-[#FFF7E2]">{selected.name}</span>
+                <span className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-bold ${selCatMeta.badgeCls}`}>
+                  {selCatMeta.label}
+                </span>
+                <span className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-bold ${selScaleMeta.badgeCls}`}>
+                  {selScaleMeta.label}
+                </span>
+                <span className="rounded-[2px] border border-[#536478] bg-[#1A222C] px-1.5 py-0.5 font-mono text-[10px] text-[#DCE6F0]">
+                  발동 {selected.triggerRate}% · 계수 {selected.powerPct}%
+                </span>
+              </div>
+              <p className="text-xs leading-relaxed text-[#E4ECF4]">{selected.description}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+                <span className="text-[#F0D395]">
+                  <Sparkles className="mr-1 inline h-3.5 w-3.5" />
+                  추천 정답 무장: <strong>{selected.bestForHint}</strong>
+                  {selHolders.length > 0 && (
+                    <span className="ml-2 text-emerald-300">(장착 중: {selHolders.join(", ")})</span>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onGoEquipOnGenerals();
+                  }}
+                  className="tactics-btn-gold flex items-center gap-1 rounded-[2px] px-3 py-1 text-xs font-bold"
+                >
+                  <Swords className="h-3.5 w-3.5" />
+                  무장에 장착하러 가기
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* 전법 목록 카드 그리드 */}
+          <div className="grid max-h-[360px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 md:grid-cols-3">
+            {filtered.map((t) => {
+              const cMeta = TACTIC_CATEGORY_META[t.category];
+              const sMeta = TACTIC_SCALING_META[t.scaling];
+              const holders = holdersByTactic.get(t.name) ?? [];
+              const isSel = selected.id === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setSelected(t);
+                  }}
+                  className={`flex gap-2.5 rounded-[2px] border p-2.5 text-left transition ${
+                    isSel
+                      ? "border-[#F0D395] bg-[#282319]"
+                      : "border-[#4A5B6E]/60 bg-[#151C24] hover:border-[#BDA06E]"
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={t.artUrl}
+                    alt={t.name}
+                    className="h-16 w-12 shrink-0 rounded-[2px] border border-[#BDA06E]/45 object-cover"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="truncate text-xs font-bold text-[#FFF7E2]">
+                        <span className="mr-1 font-serif italic text-[#F0D395]">{t.grade}</span>
+                        {t.name}
+                      </span>
+                      <span className="shrink-0 font-mono text-[10px] text-[#DFC186]">{t.triggerRate}%</span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      <span className={`rounded-[2px] border px-1 py-0.2 text-[9px] font-bold ${cMeta.badgeCls}`}>
+                        {cMeta.label}
+                      </span>
+                      <span className={`rounded-[2px] border px-1 py-0.2 text-[9px] font-bold ${sMeta.badgeCls}`}>
+                        {sMeta.label}
+                      </span>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-[#AEB9C6]">{t.description}</p>
+                    {holders.length > 0 && (
+                      <p className="mt-0.5 truncate text-[9px] font-bold text-emerald-300">
+                        장착: {holders.join(", ")}
+                      </p>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

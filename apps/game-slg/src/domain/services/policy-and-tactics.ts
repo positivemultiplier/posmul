@@ -1,4 +1,5 @@
 import type { PolicyCode } from "../entities/game-models";
+import { getTacticByName } from "./tactics-catalog";
 
 export interface PolicySpec {
   readonly code: PolicyCode;
@@ -75,31 +76,23 @@ export function getGeneralStatPoints(params: {
   };
 }
 
-/** 장착된 보조 전법(이름)의 실전 전투 효과 배율 */
+/** 장착된 보조 전법(이름)의 실전 전투 효과 배율 (18종 카탈로그 실시간 조회) */
 export function evaluateEquippedTacticEffect(tacticName: string): {
   readonly offenseBonus: number;
   readonly defenseBonus: number;
   readonly skillRateBonus: number;
   readonly healRatio: number;
 } {
-  switch (tacticName) {
-    case "천군돌파":
-    case "결사 돌진":
-      return { offenseBonus: 0.08, defenseBonus: 0, skillRateBonus: 0.03, healRatio: 0 };
-    case "음양 조화":
-      return { offenseBonus: 0.04, defenseBonus: 0.06, skillRateBonus: 0.03, healRatio: 0.035 };
-    case "심연의 잠룡":
-    case "맹렬한 화염":
-      return { offenseBonus: 0.07, defenseBonus: 0.02, skillRateBonus: 0.05, healRatio: 0 };
-    case "선봉의 사수":
-    case "난공불락":
-      return { offenseBonus: 0, defenseBonus: 0.1, skillRateBonus: 0.02, healRatio: 0 };
-    case "적시의 행동":
-    case "끝없는 대응":
-      return { offenseBonus: 0.05, defenseBonus: 0.04, skillRateBonus: 0.04, healRatio: 0 };
-    default:
-      return { offenseBonus: 0.04, defenseBonus: 0.03, skillRateBonus: 0.02, healRatio: 0 };
+  const spec = getTacticByName(tacticName);
+  if (spec) {
+    return {
+      offenseBonus: spec.offenseBonus,
+      defenseBonus: spec.defenseBonus,
+      skillRateBonus: spec.skillRateBonus,
+      healRatio: spec.healRatio,
+    };
   }
+  return { offenseBonus: 0.04, defenseBonus: 0.03, skillRateBonus: 0.02, healRatio: 0 };
 }
 
 export function getExpeditionCooldownSeconds(

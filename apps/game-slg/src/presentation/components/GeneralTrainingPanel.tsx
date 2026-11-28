@@ -15,9 +15,9 @@ import {
   getTacticUpgradeCost,
   MAX_TACTIC_LEVEL,
 } from "@/domain/services/slg-depth-systems";
-import { TACTICS_CATALOG } from "@/domain/services/tactics-catalog";
 import { soundEngine } from "../assets/sound-engine";
 import { EQUIPMENT_SLOT_META, formatEquipmentStats } from "./EquipmentSlotBadges";
+import { GeneralTacticSlotsCard } from "./GeneralTacticSlotsCard";
 import { TacticsHeroCard } from "./TacticsHeroCard";
 
 interface GeneralTrainingPanelProps {
@@ -37,6 +37,7 @@ interface GeneralTrainingPanelProps {
   readonly onEquipItem?: (equipmentId: string, pgId: string | null) => void;
   readonly onAwakenOrUpgradeTactic?: (pgId: string, mode: "AWAKEN" | "UPGRADE_TACTIC") => void;
   readonly onTrainGeneralExp?: (pgId: string) => void;
+  readonly onOpenTacticsCodex?: () => void;
   readonly onBack: () => void;
 }
 
@@ -55,6 +56,7 @@ export function GeneralTrainingPanel({
   onEquipItem,
   onAwakenOrUpgradeTactic,
   onTrainGeneralExp,
+  onOpenTacticsCodex,
   onBack,
 }: GeneralTrainingPanelProps) {
   const [selectedPgId, setSelectedPgId] = useState<string>(generals[0]?.id ?? "");
@@ -303,46 +305,15 @@ export function GeneralTrainingPanel({
             </div>
           </div>
 
-          {/* 보조 전법 2슬롯 장착 */}
-          <div className="space-y-2 rounded-[2px] border border-[#4A5B6E]/60 bg-[#151C24] p-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-[#DFC186]">실전 전법 슬롯 (교체 시 전법점 120)</span>
-              <span className="text-[10px] text-[#9EB0C4]">고유: {current.general.skillName}</span>
-            </div>
-
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-[10px] text-[#AEB9C6]">보조 전법 1</label>
-                <select
-                  value={tactic1}
-                  onChange={(e) => setTactic1(e.target.value)}
-                  className="w-full rounded-[2px] border border-[#536478] bg-[#1C242F] px-2 py-1.5 text-xs text-[#FFF7E2]"
-                >
-                  <option value="">-- 미장착 --</option>
-                  {TACTICS_CATALOG.map((t) => (
-                    <option key={t.id} value={t.name}>
-                      [{t.grade}] {t.name} ({t.category})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-[10px] text-[#AEB9C6]">보조 전법 2</label>
-                <select
-                  value={tactic2}
-                  onChange={(e) => setTactic2(e.target.value)}
-                  className="w-full rounded-[2px] border border-[#536478] bg-[#1C242F] px-2 py-1.5 text-xs text-[#FFF7E2]"
-                >
-                  <option value="">-- 미장착 --</option>
-                  {TACTICS_CATALOG.map((t) => (
-                    <option key={t.id} value={t.name}>
-                      [{t.grade}] {t.name} ({t.category})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
+          {/* 무장 상세 소개 + 1 고유 전법 + 2 보조 전법 슬롯 & 정답 시너지 판정 */}
+          <GeneralTacticSlotsCard
+            current={current}
+            tactic1={tactic1}
+            tactic2={tactic2}
+            onChangeTactic1={setTactic1}
+            onChangeTactic2={setTactic2}
+            onOpenTacticsCodex={onOpenTacticsCodex}
+          />
 
           {/* 자유 능력치 포인트 배분 */}
           <div className="space-y-2 rounded-[2px] border border-[#4A5B6E]/60 bg-[#151C24] p-3">

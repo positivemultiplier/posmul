@@ -48,8 +48,9 @@ export function RightSquadsHud({
         const troopsPct = sq.maxTroops > 0 ? Math.min(100, Math.round((sq.troopsCount / sq.maxTroops) * 100)) : 0;
 
         const isRematch = march?.actionType === "REMATCH";
+        const isOutgoing = Boolean(march && march.actionType !== "RETURN" && !isRematch);
         const isGarrisoned = !march && sq.status === "GARRISONED";
-        const canRecall = Boolean(onRecallSquad && (isGarrisoned || isRematch));
+        const canRecall = Boolean(onRecallSquad && (isGarrisoned || isRematch || isOutgoing));
 
         let badgeLabel = "대기";
         let badgeTone = "bg-[#25303D] text-[#C4D0DC] border-[#536478]";
@@ -141,11 +142,11 @@ export function RightSquadsHud({
                   soundEngine.playClick();
                   onRecallSquad(sq.id);
                 }}
-                title="본성으로 2x 고속 귀환"
+                title={isOutgoing ? "출진 취소 및 2x 회군" : isRematch ? "연전 중단 및 2x 철수" : "본성으로 2x 고속 귀환"}
                 className="mt-1 flex items-center gap-0.5 rounded-[2px] border border-[#BDA06E]/60 bg-[#18202A]/95 px-1.5 py-0.5 text-[9px] font-bold text-[#F0D395] shadow hover:border-[#F0D395] hover:bg-[#26313E] disabled:opacity-45"
               >
                 <RotateCcw className="h-2.5 w-2.5" />
-                귀환
+                {isOutgoing ? "취소" : isRematch ? "철수" : "귀환"}
               </button>
             )}
           </div>

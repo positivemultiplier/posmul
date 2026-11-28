@@ -21,12 +21,14 @@ import { MailCheckinMeritModal } from "./MailCheckinMeritModal";
 import { RecruitTavernModal } from "./RecruitTavernModal";
 import { SeasonRankingModal } from "./SeasonRankingModal";
 import { SquadBarracksModal } from "./SquadBarracksModal";
+import { TacticsCodexModal } from "./TacticsCodexModal";
 import type { Sprint6ActionHandlers } from "../hooks/useSprint6Actions";
 
 export type ActiveModal =
   | "NONE"
   | "CASTLE"
   | "SQUAD"
+  | "TACTICS"
   | "TAVERN"
   | "ALLIANCE"
   | "DONATION"
@@ -44,6 +46,8 @@ interface GameModalLayerProps {
   readonly actorEmail: string | null;
   readonly isPending: boolean;
   readonly castleDefaultTab: "CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY";
+  readonly squadDefaultViewMode?: "SQUAD" | "WAREHOUSE" | "TRAINING";
+  readonly onSwitchModal?: (next: ActiveModal, squadMode?: "SQUAD" | "WAREHOUSE" | "TRAINING") => void;
   readonly sprint6: Sprint6ActionHandlers;
   readonly chronicleDefaultTab: ChronicleModalTab;
   readonly lastExpedition: { readonly title: string; readonly description: string } | null;
@@ -111,6 +115,8 @@ export function GameModalLayer({
   actorEmail,
   isPending,
   castleDefaultTab,
+  squadDefaultViewMode = "SQUAD",
+  onSwitchModal,
   sprint6,
   chronicleDefaultTab,
   lastExpedition,
@@ -172,17 +178,29 @@ export function GameModalLayer({
 
       {modal === "SQUAD" && snapshot.myPlayer && (
         <SquadBarracksModal
+          key={squadDefaultViewMode}
           player={snapshot.myPlayer}
           squads={snapshot.mySquads}
           generals={snapshot.myGenerals}
           allGenerals={snapshot.allGenerals}
           equipments={snapshot.myEquipments}
+          defaultViewMode={squadDefaultViewMode}
           isPending={isPending}
           onSaveSquad={onSaveSquad}
           onUpgradeGeneral={onUpgradeGeneral}
           onEquipItem={onEquipItem}
           onAwakenOrUpgradeTactic={onAwakenOrUpgradeTactic}
           onTrainGeneralExp={sprint6.handleTrainGeneralExp}
+          onOpenTacticsCodex={() => onSwitchModal?.("TACTICS")}
+          onClose={onCloseModal}
+        />
+      )}
+
+      {modal === "TACTICS" && snapshot.myPlayer && (
+        <TacticsCodexModal
+          myGenerals={snapshot.myGenerals}
+          tacticPoints={snapshot.myPlayer.tacticPoints}
+          onGoEquipOnGenerals={() => onSwitchModal?.("SQUAD", "TRAINING")}
           onClose={onCloseModal}
         />
       )}

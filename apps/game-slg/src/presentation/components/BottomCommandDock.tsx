@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Crown, Flag, Gift, Home, ScrollText, Sparkles, Swords } from "lucide-react";
+import { BookOpen, Building2, Crown, Flag, Gift, Home, ScrollText, Sparkles, Swords, Users } from "lucide-react";
 
 interface BottomCommandDockProps {
   readonly hasPlayer: boolean;
@@ -8,6 +8,8 @@ interface BottomCommandDockProps {
   readonly chronicleBadgeCount?: number;
   readonly onOpenCastle: () => void;
   readonly onOpenSquad: () => void;
+  readonly onOpenGenerals?: () => void;
+  readonly onOpenTactics?: () => void;
   readonly onOpenTavern: () => void;
   readonly onOpenDonation: () => void;
   readonly onOpenChronicle?: () => void;
@@ -23,6 +25,8 @@ export function BottomCommandDock({
   chronicleBadgeCount = 0,
   onOpenCastle,
   onOpenSquad,
+  onOpenGenerals,
+  onOpenTactics,
   onOpenTavern,
   onOpenDonation,
   onOpenChronicle,
@@ -32,10 +36,12 @@ export function BottomCommandDock({
 }: BottomCommandDockProps) {
   return (
     <nav className="fixed inset-x-0 bottom-0 z-20 flex items-center justify-center border-t border-[#BDA06E]/50 bg-[#121820]/96 px-1.5 py-2 shadow-[0_-6px_24px_rgba(0,0,0,0.72)] backdrop-blur-md">
-      <div className="flex w-full max-w-2xl items-center justify-around gap-1">
+      <div className="flex w-full max-w-3xl items-center justify-around gap-1">
         <DockButton icon={<Building2 className="h-4 w-4" />} label="내성" disabled={!hasPlayer} onClick={onOpenCastle} />
         <DockButton icon={<Swords className="h-4 w-4" />} label="군영" disabled={!hasPlayer} onClick={onOpenSquad} />
-        <DockButton icon={<Sparkles className="h-4 w-4 text-[#F0D395]" />} label="명장주점" disabled={!hasPlayer} onClick={onOpenTavern} />
+        {onOpenGenerals && <DockButton icon={<Users className="h-4 w-4 text-[#DFC186]" />} label="무장" disabled={!hasPlayer} onClick={onOpenGenerals} />}
+        {onOpenTactics && <DockButton icon={<BookOpen className="h-4 w-4 text-sky-300" />} label="전법" disabled={!hasPlayer} onClick={onOpenTactics} />}
+        <DockButton icon={<Sparkles className="h-4 w-4 text-[#F0D395]" />} label="주점" disabled={!hasPlayer} onClick={onOpenTavern} />
         <DockButton icon={<Gift className="h-4 w-4 text-[#1E1910]" />} label="기부성채" highlight onClick={onOpenDonation} />
         {onOpenChronicle && (
           <DockButton

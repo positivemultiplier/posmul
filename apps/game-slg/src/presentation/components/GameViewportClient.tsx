@@ -72,6 +72,7 @@ export function GameViewportClient({
     initialAuth && !initialSnapshot.myPlayer ? "AUTH" : "NONE"
   );
   const [castleDefaultTab, setCastleDefaultTab] = useState<"CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">("CASTLE");
+  const [squadDefaultViewMode, setSquadDefaultViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING">("SQUAD");
   const [chronicleDefaultTab, setChronicleDefaultTab] = useState<ChronicleModalTab>("CHRONICLE");
   const [lastExpedition, setLastExpedition] = useState<{ readonly title: string; readonly description: string } | null>(null);
   const [lastPull, setLastPull] = useState<GachaPullResponseDto | null>(null);
@@ -405,11 +406,10 @@ export function GameViewportClient({
         hasPlayer={Boolean(snapshot.myPlayer)}
         reportCount={snapshot.myBattleReports.length}
         chronicleBadgeCount={chronicleBadgeCount}
-        onOpenCastle={() => {
-          setCastleDefaultTab("CASTLE");
-          setModal("CASTLE");
-        }}
-        onOpenSquad={() => setModal("SQUAD")}
+        onOpenCastle={() => { setCastleDefaultTab("CASTLE"); setModal("CASTLE"); }}
+        onOpenSquad={() => { setSquadDefaultViewMode("SQUAD"); setModal("SQUAD"); }}
+        onOpenGenerals={() => { setSquadDefaultViewMode("TRAINING"); setModal("SQUAD"); }}
+        onOpenTactics={() => setModal("TACTICS")}
         onOpenTavern={() => setModal("TAVERN")}
         onOpenDonation={() => setModal("DONATION")}
         onOpenChronicle={() => openChronicleModal()}
@@ -427,6 +427,8 @@ export function GameViewportClient({
         actorEmail={initialActorEmail}
         isPending={isPending}
         castleDefaultTab={castleDefaultTab}
+        squadDefaultViewMode={squadDefaultViewMode}
+        onSwitchModal={(next, mode) => { if (mode) setSquadDefaultViewMode(mode); setModal(next); }}
         sprint6={s6}
         chronicleDefaultTab={chronicleDefaultTab}
         lastExpedition={lastExpedition}

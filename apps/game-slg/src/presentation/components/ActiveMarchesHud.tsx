@@ -135,7 +135,7 @@ export function ActiveMarchesHud({
               </div>
             </button>
 
-            {isRematch && onRecallSquad && (
+            {!isReturn && onRecallSquad && (
               <button
                 type="button"
                 disabled={isPending}
@@ -143,10 +143,10 @@ export function ActiveMarchesHud({
                   soundEngine.playClick();
                   onRecallSquad(m.squadId);
                 }}
-                title="연속 전투 중단 및 2x 고속 철수"
+                title={isRematch ? "연속 전투 중단 및 2x 고속 철수" : "출진 취소 및 2x 고속 회군"}
                 className="shrink-0 rounded-[2px] border border-amber-400/70 bg-[#2C1D18] px-2 py-1 text-[10px] font-bold text-amber-200 hover:bg-[#3F2720] disabled:opacity-45"
               >
-                철수
+                {isRematch ? "철수" : "취소"}
               </button>
             )}
           </div>

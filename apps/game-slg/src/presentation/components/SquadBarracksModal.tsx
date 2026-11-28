@@ -28,6 +28,7 @@ interface SquadBarracksModalProps {
   readonly generals: ReadonlyArray<PlayerGeneralEntity>;
   readonly allGenerals: ReadonlyArray<GeneralEntity>;
   readonly equipments?: ReadonlyArray<PlayerEquipmentEntity>;
+  readonly defaultViewMode?: "SQUAD" | "WAREHOUSE" | "TRAINING";
   readonly isPending: boolean;
   readonly onSaveSquad: (params: {
     squadId: string;
@@ -50,6 +51,7 @@ interface SquadBarracksModalProps {
   readonly onEquipItem?: (equipmentId: string, pgId: string | null) => void;
   readonly onAwakenOrUpgradeTactic?: (pgId: string, mode: "AWAKEN" | "UPGRADE_TACTIC") => void;
   readonly onTrainGeneralExp?: (pgId: string) => void;
+  readonly onOpenTacticsCodex?: () => void;
   readonly onClose: () => void;
 }
 
@@ -63,15 +65,10 @@ const TROOP_OPTIONS: TroopType[] = ["CAVALRY", "SHIELD", "ARCHER", "SPEAR", "SIE
  * - 3인 2:3 정통 무장 풀카드 + 각 장수 병력·체력 + 전법 3슬롯 + 병서 3슬롯
  */
 export function SquadBarracksModal({
-  player,
-  squads,
-  generals,
-  allGenerals,
-  equipments = [],
-  isPending,
-  onSaveSquad, onUpgradeGeneral, onEquipItem, onAwakenOrUpgradeTactic, onTrainGeneralExp, onClose,
+  player, squads, generals, allGenerals, equipments = [], defaultViewMode = "SQUAD", isPending,
+  onSaveSquad, onUpgradeGeneral, onEquipItem, onAwakenOrUpgradeTactic, onTrainGeneralExp, onOpenTacticsCodex, onClose,
 }: SquadBarracksModalProps) {
-  const [viewMode, setViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING">("SQUAD");
+  const [viewMode, setViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING">(defaultViewMode);
   const [selectedId, setSelectedId] = useState<string>(squads[0]?.id ?? "");
   const current = squads.find((s) => s.id === selectedId) ?? squads[0] ?? null;
 
@@ -187,6 +184,7 @@ export function SquadBarracksModal({
               onEquipItem={onEquipItem}
               onAwakenOrUpgradeTactic={onAwakenOrUpgradeTactic}
               onTrainGeneralExp={onTrainGeneralExp}
+              onOpenTacticsCodex={onOpenTacticsCodex}
               onBack={() => setViewMode("SQUAD")}
             />
           ) : (

@@ -1,0 +1,217 @@
+"use client";
+
+import { AlertTriangle, Award, BookOpen, CheckCircle2, Sparkles } from "lucide-react";
+import type { PlayerGeneralEntity } from "@/domain/entities/game-models";
+import {
+  evaluateGeneralTacticBuild,
+  getGeneralBuildProfile,
+} from "@/domain/services/general-build-guide";
+import {
+  getTacticByName,
+  TACTIC_CATEGORY_META,
+  TACTIC_SCALING_META,
+  TACTICS_CATALOG,
+} from "@/domain/services/tactics-catalog";
+import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
+import { soundEngine } from "../assets/sound-engine";
+
+interface GeneralTacticSlotsCardProps {
+  readonly current: PlayerGeneralEntity;
+  readonly tactic1: string;
+  readonly tactic2: string;
+  readonly onChangeTactic1: (val: string) => void;
+  readonly onChangeTactic2: (val: string) => void;
+  readonly onOpenTacticsCodex?: () => void;
+}
+
+const TROOP_KEYS: ReadonlyArray<TroopType> = ["CAVALRY", "SHIELD", "ARCHER", "SPEAR", "SIEGE"];
+
+const SKILL_TYPE_KR: Record<string, string> = {
+  ACTIVE: "액티브",
+  COMMAND: "지휘",
+  PASSIVE: "패시브",
+};
+
+/**
+ * 무장 상세 설명 + [1 고유 전법 + 2 보조 전법 슬롯] 조합 보드
+ * - 무장 역사/역할/병종적성 해설
+ * - 고유 스킬 1개(고정) + 어울리는 보조 전법 2슬롯(각 상세 설명·유형·계열 표시)
+ * - 실시간 정답 조합 궁합(S+ / A / B / 계열 불일치 경고) + 원클릭 정석 자동 세팅
+ */
+export function GeneralTacticSlotsCard({
+  current,
+  tactic1,
+  tactic2,
+  onChangeTactic1,
+  onChangeTactic2,
+  onOpenTacticsCodex,
+}: GeneralTacticSlotsCardProps) {
+  const g = current.general;
+  const profile = getGeneralBuildProfile(g);
+  const buildEval = evaluateGeneralTacticBuild(g, tactic1, tactic2);
+  const scaleMeta = TACTIC_SCALING_META[profile.primaryScaling];
+  const spec1 = getTacticByName(tactic1);
+  const spec2 = getTacticByName(tactic2);
+
+  // 무장 주 계열에 어울리는 전법을 최상단 정렬해 선택 편의 극대화
+  const sortedTactics = [...TACTICS_CATALOG].sort((a, b) => {
+    const aBest = profile.bestTactics.includes(a.name) ? 3 : a.scaling === profile.primaryScaling ? 2 : a.scaling === "SUPPORT" ? 1 : 0;
+    const bBest = profile.bestTactics.includes(b.name) ? 3 : b.scaling === profile.primaryScaling ? 2 : b.scaling === "SUPPORT" ? 1 : 0;
+    return bBest - aBest;
+  });
+
+  const evalTone =
+    buildEval.grade === "S+"
+      ? "border-[#F0D395] bg-[#302715] text-[#FFF3C4]"
+      : buildEval.grade === "A"
+        ? "border-emerald-400/60 bg-emerald-950/45 text-emerald-200"
+        : buildEval.grade === "WARN"
+          ? "border-red-400/70 bg-red-950/55 text-red-200"
+          : "border-[#4A5B6E] bg-[#18202A] text-[#C8D4E0]";
+
+  return (
+    <div className="space-y-2.5">
+      {/* 1. 무장 상세 소개 + 주 계열 + 병종 적성 */}
+      <div className="rounded-[2px] border border-[#BDA06E]/45 bg-[#151C24] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-sm font-bold text-[#FFF7E2]">{g.name}</span>
+            <span className="text-[11px] font-semibold text-[#F0D395]">{profile.roleTitle}</span>
+            <span className={`rounded-[2px] border px-1.5 py-0.5 text-[9px] font-bold ${scaleMeta.badgeCls}`}>
+              주 계열: {scaleMeta.label}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 font-mono text-[10px]">
+            {TROOP_KEYS.map((tk) => (
+              <span
+                key={tk}
+                className={`rounded px-1 py-0.5 ${
+                  g.aptitudes[tk] === "S"
+                    ? "bg-[#352A17] font-bold text-[#F0D395]"
+                    : "bg-[#1D2631] text-[#AEB9C6]"
+                }`}
+              >
+                {TROOP_LABELS[tk].slice(0, 1)}{g.aptitudes[tk]}
+              </span>
+            ))}
+          </div>
+        </div>
+        <p className="mt-1.5 text-[11px] leading-relaxed text-[#C4D0DC]">{profile.loreDesc}</p>
+      </div>
+
+      {/* 2. 슬롯 1 [고유 스킬 · 고정] + 슬롯 2·3 [보조 전법 2개] */}
+      <div className="space-y-2 rounded-[2px] border border-[#4A5B6E]/65 bg-[#151C24] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <span className="text-xs font-bold text-[#DFC186]">전법 3슬롯 (고유 1 + 보조 2 · 교체 시 전법점 120)</span>
+          <div className="flex items-center gap-1.5">
+            {onOpenTacticsCodex && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenTacticsCodex();
+                }}
+                className="flex items-center gap-1 rounded-[2px] border border-[#536478] bg-[#1C2530] px-2 py-0.5 text-[10px] font-bold text-[#EFE7D6] hover:border-[#DFC186]"
+              >
+                <BookOpen className="h-3 w-3 text-[#DFC186]" />
+                전법 창고 보기
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onChangeTactic1(profile.bestTactics[0]);
+                onChangeTactic2(profile.bestTactics[1]);
+              }}
+              className="tactics-btn-gold flex items-center gap-1 rounded-[2px] px-2 py-0.5 text-[10px] font-bold"
+            >
+              <Sparkles className="h-3 w-3" />
+              정답 추천 세팅
+            </button>
+          </div>
+        </div>
+
+        {/* 슬롯 1: 고유 전법 (고정) */}
+        <div className="rounded-[2px] border border-[#DFC186]/50 bg-[#211E17] p-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <span className="flex items-center gap-1.5 text-xs font-bold text-[#FFF7E2]">
+              <span className="rounded bg-[#DFC186] px-1.5 py-0.5 text-[9px] font-black text-[#1B160D]">고유</span>
+              {g.skillName}
+            </span>
+            <span className="font-mono text-[10px] text-[#F0D395]">
+              {SKILL_TYPE_KR[g.skillType] ?? g.skillType} · 발동 {Math.round(g.skillRate * 100)}% · 계수 {Math.round(g.skillPower * 100)}%
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] leading-snug text-[#D8D0C0]">{g.skillDesc}</p>
+        </div>
+
+        {/* 슬롯 2 & 슬롯 3: 보조 전법 2종 선택 + 실시간 설명 */}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {(
+            [
+              { label: "보조 전법 1", value: tactic1, spec: spec1, onChange: onChangeTactic1 },
+              { label: "보조 전법 2", value: tactic2, spec: spec2, onChange: onChangeTactic2 },
+            ] as const
+          ).map((slot) => (
+            <div key={slot.label} className="space-y-1.5 rounded-[2px] border border-[#3E4C5C] bg-[#1A222C] p-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-[#DFC186]">{slot.label}</span>
+                {slot.spec && (
+                  <div className="flex items-center gap-1">
+                    <span className={`rounded-[2px] border px-1 text-[9px] font-bold ${TACTIC_CATEGORY_META[slot.spec.category].badgeCls}`}>
+                      {slot.spec.category}
+                    </span>
+                    <span className={`rounded-[2px] border px-1 text-[9px] font-bold ${TACTIC_SCALING_META[slot.spec.scaling].badgeCls}`}>
+                      {TACTIC_SCALING_META[slot.spec.scaling].label}
+                    </span>
+                  </div>
+                )}
+              </div>
+              <select
+                value={slot.value}
+                onChange={(e) => slot.onChange(e.target.value)}
+                className="w-full rounded-[2px] border border-[#536478] bg-[#121820] px-2 py-1.5 text-xs text-[#FFF7E2]"
+              >
+                <option value="">-- 미장착 --</option>
+                {sortedTactics.map((t) => {
+                  const isBest = profile.bestTactics.includes(t.name);
+                  return (
+                    <option key={t.id} value={t.name}>
+                      {isBest ? "★추천 " : ""}[{t.category}·{TACTIC_SCALING_META[t.scaling].label}] {t.name} ({t.triggerRate}%)
+                    </option>
+                  );
+                })}
+              </select>
+              <p className="min-h-[30px] text-[10px] leading-snug text-[#AEB9C6]">
+                {slot.spec
+                  ? `${slot.spec.description}`
+                  : `추천: ${profile.bestTactics[0]} / ${profile.bestTactics[1]} (${scaleMeta.label})`}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        {/* 실시간 정답 조합 궁합 평가 배너 */}
+        <div className={`flex items-start gap-2 rounded-[2px] border px-2.5 py-2 text-[11px] ${evalTone}`}>
+          {buildEval.grade === "S+" ? (
+            <Award className="mt-0.5 h-4 w-4 shrink-0 text-[#F0D395]" />
+          ) : buildEval.grade === "WARN" ? (
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-300" />
+          ) : (
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
+          )}
+          <div className="min-w-0">
+            <p className="font-bold">
+              조합 판정: {buildEval.label}
+              <span className="ml-2 font-normal text-[10px] opacity-85">
+                (정석: {profile.bestTactics[0]} + {profile.bestTactics[1]})
+              </span>
+            </p>
+            <p className="mt-0.5 text-[10px] opacity-90">{buildEval.reason}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

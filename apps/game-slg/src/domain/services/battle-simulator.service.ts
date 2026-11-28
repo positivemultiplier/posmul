@@ -1,28 +1,11 @@
-import type {
-  BattleOutcome,
-  BattleRoundLog,
-  GeneralEntity,
-  PolicyCode,
-  StatusEffectCode,
-} from "../entities/game-models";
-import {
-  getAptitudeMultiplier,
-  getTroopCounterMultiplier,
-  TROOP_SIEGE_MULTIPLIER,
-  type TroopType,
-} from "../value-objects/troop-type";
+import type { BattleOutcome, BattleRoundLog, GeneralEntity, PolicyCode, StatusEffectCode } from "../entities/game-models";
+import { getAptitudeMultiplier, getTroopCounterMultiplier, TROOP_SIEGE_MULTIPLIER, type TroopType } from "../value-objects/troop-type";
 import { sumEquipmentBonuses } from "./equipment-catalog";
-import {
-  calculateWoundedRecovery,
-  getMoraleCombatMultiplier,
-} from "./morale-and-wounded";
+import { calculateWoundedRecovery, getMoraleCombatMultiplier } from "./morale-and-wounded";
+import { evaluateGeneralTacticBuild } from "./general-build-guide";
 import { evaluateEquippedTacticEffect, POLICY_SPECS } from "./policy-and-tactics";
 import { getGeneralAwakenAndTacticBonus } from "./slg-depth-systems";
-import {
-  evaluateSquadSynergies,
-  FORMATION_SPECS,
-  type FormationType,
-} from "./synergy-and-formation";
+import { evaluateSquadSynergies, FORMATION_SPECS, type FormationType } from "./synergy-and-formation";
 
 export interface BattleUnitInput {
   readonly name: string;
@@ -123,6 +106,11 @@ const TACTIC_STATUS_MAP: Readonly<Record<string, StatusEffectCode>> = {
   "천군돌파": "DISARM",
   "병기 파괴": "DISARM",
   "군자의 복수": "WEAKEN",
+  "백기겁영": "WEAKEN",
+  "괄목상대": "CONFUSE",
+  "사별삼일": "BURN",
+  "팔문금쇄진": "SHIELD",
+  "일기당천": "DISARM",
   "용맹한 삼군": "WEAKEN",
   "선봉의 사수": "SHIELD",
   "난공불락": "SHIELD",
@@ -161,6 +149,7 @@ interface ComputedPower {
   readonly speed: number;
   readonly skillRateBonus: number;
   readonly siegeBonus: number;
+  readonly buildMult: number;
   readonly morale: number;
   readonly synergyNames: string[];
   readonly equippedTactics: string[];
@@ -193,6 +182,7 @@ function computeUnitPower(unit: BattleUnitInput): ComputedPower {
       speed: 60,
       skillRateBonus: 0,
       siegeBonus: form.siegeMult * (unit.externalSiegeMult ?? 1),
+      buildMult: 1.0,
       morale,
       synergyNames: [],
       equippedTactics: [],
@@ -225,10 +215,11 @@ function computeUnitPower(unit: BattleUnitInput): ComputedPower {
     const lvBonus = (1 + (member.level - 1) * 0.035) * awBonus.statMultiplier;
     const apt = getAptitudeMultiplier(g.aptitudes[unit.troopType] ?? "B");
 
-    offenseSum += (Math.max(effMight, effInt) * 0.75 + effLead * 0.25) * apt * lvBonus * awBonus.tacticPowerMultiplier;
+    const buildEval = evaluateGeneralTacticBuild(g, member.equippedTactics?.[0], member.equippedTactics?.[1]);
+    offenseSum += (Math.max(effMight, effInt) * 0.75 + effLead * 0.25) * apt * lvBonus * awBonus.tacticPowerMultiplier * buildEval.offenseMultiplier;
     defenseSum += (effLead * 0.7 + effInt * 0.3) * apt * lvBonus;
     speedSum += effSpd * lvBonus;
-    tacticSkillBonus += awBonus.tacticRateBonus;
+    tacticSkillBonus += awBonus.tacticRateBonus + buildEval.skillRateBonus;
 
     for (const tac of member.equippedTactics ?? []) {
       equippedTactics.push(tac);
@@ -243,6 +234,12 @@ function computeUnitPower(unit: BattleUnitInput): ComputedPower {
   const policyDef = unit.policyCode === "FORTIFY" ? 1.12 : 1.0;
 
   const count = unit.generals.length;
+  const buildMult =
+    unit.generals.reduce(
+      (acc, m) => acc + evaluateGeneralTacticBuild(m.general, m.equippedTactics?.[0], m.equippedTactics?.[1]).offenseMultiplier,
+      0
+    ) / count;
+
   return {
     offense:
       (offenseSum / count) *
@@ -263,6 +260,7 @@ function computeUnitPower(unit: BattleUnitInput): ComputedPower {
     speed: speedSum / count,
     skillRateBonus: synSkill + tacticSkillBonus,
     siegeBonus: form.siegeMult * synSiege * (unit.externalSiegeMult ?? 1),
+    buildMult,
     morale,
     synergyNames: synergies.map((s) => s.title),
     equippedTactics,
@@ -377,11 +375,11 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
       }
     }
 
-    // 3. 전투 피해 계산 (병력·스탯·병종상성·전법배율·상태이상 4종 보정)
+    // 3. 전투 피해 계산 (병력·스탯·병종상성·전법배율·정답조합배율·상태이상 4종 보정)
     const troopFactor = Math.sqrt(actorTroops) * 2.1;
     const statRatio = Math.max(
       0.55,
-      Math.min(1.85, actorPower.offense / Math.max(35, targetPower.defense))
+      Math.min(2.4, actorPower.offense / Math.max(35, targetPower.defense))
     );
     const variance = 0.9 + rng() * 0.2;
 
@@ -393,7 +391,7 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
 
     const rawDamage = Math.max(
       12,
-      Math.round(troopFactor * statRatio * counter * skillMult * variance * statusDamageMult)
+      Math.round(troopFactor * statRatio * counter * skillMult * actorPower.buildMult * variance * statusDamageMult)
     );
 
     if (isAtk) {
