@@ -57,7 +57,7 @@ function StudyRoomContent() {
   const cellParam = searchParams.get("cell");
   const { profile } = useStudyAuth();
   const { todayISO, activeTree, dailyField, harvestCell, saveFruitReflection } = useProGarden();
-  const { subjects, todos, studySessions, matrixLogs, recordFocusSession, toggleTodo } =
+  const { subjects, todos, studySessions, roundsByTopic, recordFocusSession, toggleTodo } =
     useStudyCurriculum();
 
   const [roomType, setRoomType] = useState<StudyRoomType>("SAME_TREE");
@@ -166,11 +166,20 @@ function StudyRoomContent() {
   }, []);
 
   const myTodayRounds = useMemo(() => {
-    const matrixToday = Object.entries(matrixLogs).filter(
-      ([k, v]) => k.endsWith(`::${todayISO}`) && (v.status === "done" || v.status === "partial")
-    ).length;
-    return Math.max(matrixToday, dailyField.cells.filter(isCellHarvested).length);
-  }, [dailyField.cells, matrixLogs, todayISO]);
+    let todayDone = 0;
+    for (const recs of Object.values(roundsByTopic || {})) {
+      for (const r of recs) {
+        if (r.status === "done" && r.dateISO === todayISO) todayDone += 1;
+      }
+    }
+    return Math.max(todayDone, dailyField.cells.filter(isCellHarvested).length);
+  }, [dailyField.cells, roundsByTopic, todayISO]);
+
+  useEffect(() => {
+    if (!roomToast) return;
+    const id = window.setTimeout(() => setRoomToast(null), 3200);
+    return () => window.clearTimeout(id);
+  }, [roomToast]);
 
   const mergedCompanions = useMemo<StudyRoomCompanion[]>(() => {
     const myCompanion: StudyRoomCompanion = {
@@ -416,7 +425,7 @@ function StudyRoomContent() {
           <button
             type="button"
             onClick={() => setIsStoreOpen(true)}
-            className="ml-auto px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 inline-flex items-center gap-1 shrink-0 transition"
+            className="ml-auto px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-emerald-500/40 bg-emerald-500/12 text-[var(--hp-success)] hover:bg-emerald-500/20 inline-flex items-center gap-1 shrink-0 transition"
           >
             <Store className="w-3.5 h-3.5" />
             <span>콘 상점</span>
@@ -437,9 +446,9 @@ function StudyRoomContent() {
         />
 
         {roomToast && (
-          <div className="rounded-xl bg-amber-500/12 border border-amber-400/35 px-3 py-2 text-xs text-amber-200 flex items-center justify-between">
+          <div className="rounded-xl bg-amber-500/12 border border-amber-500/35 px-3 py-2 text-xs text-[var(--hp-warn)] font-medium flex items-center justify-between gap-2">
             <span>{roomToast}</span>
-            <button type="button" onClick={() => setRoomToast(null)} className="text-[11px]">
+            <button type="button" onClick={() => setRoomToast(null)} className="text-[11px] shrink-0">
               닫기
             </button>
           </div>

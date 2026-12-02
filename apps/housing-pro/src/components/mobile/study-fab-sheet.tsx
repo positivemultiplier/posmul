@@ -16,6 +16,7 @@ import {
 import { useStudyCurriculum } from "@/lib/study-curriculum-store";
 import { useGlobalUx } from "@/components/mobile/global-ux-provider";
 import { getMutedSubjectColor } from "@/lib/study-theme";
+import { formatTimelineBlockLabel } from "@/domain/planner/toc-heading-format";
 
 interface StudyFabSheetProps {
   open: boolean;
@@ -121,8 +122,12 @@ export function StudyFabSheet({ open, pathname, onClose, onToast }: StudyFabShee
         } else {
           const firstTopic = activeSubject?.units[0]?.topics[0];
           startQuickTimer({
-            id: firstTopic?.id || "quick-study",
-            title: firstTopic?.title || activeSubject?.title || "집중 학습",
+            id: firstTopic?.id || activeSubject?.id || "quick-study",
+            subjectId: activeSubject?.id,
+            topicId: firstTopic?.id,
+            title: firstTopic
+              ? formatTimelineBlockLabel(firstTopic.title)
+              : activeSubject?.title || "집중 학습",
             subjectTitle: activeSubject?.shortTitle || activeSubject?.title || "학습",
             subjectColor: activeColor,
           });
@@ -246,8 +251,12 @@ export function StudyFabSheet({ open, pathname, onClose, onToast }: StudyFabShee
               } else {
                 const firstTopic = activeSubject?.units[0]?.topics[0];
                 startQuickTimer({
-                  id: firstTopic?.id || "quick-study",
-                  title: firstTopic?.title || activeSubject?.title || "집중 학습",
+                  id: firstTopic?.id || activeSubject?.id || "quick-study",
+                  subjectId: activeSubject?.id,
+                  topicId: firstTopic?.id,
+                  title: firstTopic
+                    ? formatTimelineBlockLabel(firstTopic.title)
+                    : activeSubject?.title || "집중 학습",
                   subjectTitle: activeSubject?.shortTitle || activeSubject?.title || "학습",
                   subjectColor: activeColor,
                 });

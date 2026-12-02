@@ -8,10 +8,38 @@ import { GlobalUxProvider } from "@/components/mobile/global-ux-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "pro.posmul.com | Power J 스터디 · 10분 플래너 · 실시간 스터디룸 · 주택관리사 Pro",
+  metadataBase: new URL("https://pro.posmul.com"),
+  title: {
+    default: "PosMul Pro | 10분 타임라인 · 목차 스캔 · 주택관리사 수험 스터디",
+    template: "%s | PosMul Pro",
+  },
   description:
-    "목차 사진 자동구성 · 10분 타임라인 일치율 · 회독표 · 기출 1,400제 · 선지 O/X · 볼트 지식그래프 · 실시간 스터디룸 랭킹까지 하나로 연결한 Power J 수험 스터디 플랫폼",
+    "목차 사진 AI 자동구성 · 10분 타임라인 일치율 · 회독표 · 기출 1,400제 · 선지 O/X · 볼트 지식그래프 · 실시간 스터디룸까지 하나로 연결한 Power J 스터디 플랫폼",
   manifest: "/manifest.json",
+  openGraph: {
+    type: "website",
+    locale: "ko_KR",
+    url: "https://pro.posmul.com",
+    siteName: "PosMul Pro",
+    title: "PosMul Pro | Power J 10분 플래너 · 목차 스캔 · 기출·O/X·볼트",
+    description:
+      "교재 목차 사진만 찍으면 PART·단원·회독표·10분 타임라인·기출/O/X까지 3초 자동 구성되는 수험생 전용 Power J 스터디앱",
+    images: [
+      {
+        url: "/art/garden-lush.jpg",
+        width: 1200,
+        height: 630,
+        alt: "PosMul Pro Power J 스터디 플랫폼",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "PosMul Pro | Power J 10분 타임라인 · 목차 스캔 스터디앱",
+    description:
+      "목차 사진 자동구성 · 10분 타임라인 · 회독표 · 기출 1,400제 · 선지 O/X · 실시간 스터디룸",
+    images: ["/art/garden-lush.jpg"],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

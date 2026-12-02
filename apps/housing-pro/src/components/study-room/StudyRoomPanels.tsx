@@ -249,7 +249,7 @@ export function StudyTimerControlCard({
             <span className="text-[28px] font-light tracking-tight hp-tabular block mt-0.5">
               {formatClock(displayClockSec)}
             </span>
-            <span className="text-[10px] text-amber-300 font-semibold hp-tabular">
+            <span className="text-[10px] text-[var(--hp-warn)] font-semibold hp-tabular">
               {focusProgressPct}%
             </span>
           </div>
@@ -332,7 +332,7 @@ export function StudyTimerControlCard({
           href={getHealingRoomUrl()}
           target="_blank"
           rel="noreferrer"
-          className="text-[10.5px] text-amber-300 font-semibold flex items-center gap-0.5 shrink-0 hover:underline"
+          className="text-[10.5px] text-[var(--hp-warn)] font-semibold flex items-center gap-0.5 shrink-0 hover:underline"
           title="내 힐링룸 AI 음악 열기"
         >
           <span>BGM</span>
@@ -440,7 +440,7 @@ export function PostFocusReflectionModal({
             className="w-12 h-12 rounded-full object-cover object-[62%_28%] border-2 border-amber-300/70 shadow shrink-0"
           />
           <div>
-            <div className="flex items-center gap-1 text-amber-300 text-xs font-bold">
+            <div className="flex items-center gap-1 text-[var(--hp-warn)] text-xs font-bold">
               <Sparkles className="w-3.5 h-3.5" />
               <span>정원사 AI · 고급 거름 질문</span>
             </div>

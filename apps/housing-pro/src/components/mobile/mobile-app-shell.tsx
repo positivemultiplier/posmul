@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { setSavedPersonaMode } from "@/lib/pro-workspace-store";
 import { useGlobalUx } from "@/components/mobile/global-ux-provider";
+import { useStudyAuth } from "@/components/auth/study-auth-provider";
 import { useStudyCurriculum } from "@/lib/study-curriculum-store";
 import { diffDaysISO } from "@/data/study-textbooks";
 import { formatClockHHMMSS } from "@/lib/study-theme";
@@ -52,6 +53,7 @@ export function MobileAppShell({
   const [isFabOpen, setIsFabOpen] = useState(false);
   const [shellToast, setShellToast] = useState<string | null>(null);
 
+  const { isLoggedIn, profile } = useStudyAuth();
   const { todayISO, examDate } = useStudyCurriculum();
   const {
     theme,
@@ -238,6 +240,26 @@ export function MobileAppShell({
                     <Moon className="w-4 h-4 stroke-[1.5]" />
                   )}
                 </button>
+              )}
+
+              {!isProShell && (
+                isLoggedIn ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsMenuOpen(true)}
+                    className="h-8 px-2 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-[11px] font-semibold text-[var(--hp-text)] max-w-[66px] truncate transition"
+                    title={`${profile.displayName} (클라우드 동기화됨)`}
+                  >
+                    {profile.displayName.slice(0, 4)}
+                  </button>
+                ) : (
+                  <Link
+                    href={`/auth/login?next=${encodeURIComponent(pathname || "/")}`}
+                    className="h-8 px-2.5 rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-[11px] font-bold flex items-center justify-center hover:opacity-90 transition shrink-0"
+                  >
+                    로그인
+                  </Link>
+                )
               )}
 
               <button

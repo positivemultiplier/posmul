@@ -27,6 +27,7 @@ import {
   type StudyAnalyticsResult,
 } from "@/app/actions/exam-study.actions";
 import { getMutedSubjectColor, getMutedTopicColor } from "@/lib/study-theme";
+import { formatTimelineBlockLabel } from "@/domain/planner/toc-heading-format";
 import {
   TimeHabitStatsView,
   type SubjectDrilldownRow,
@@ -154,7 +155,7 @@ export default function StudyStatsPage() {
         return {
           id: topic.id,
           chapterCode: topic.chapterCode,
-          title: `${topic.topicNo ? `${topic.topicNo}. ` : ""}${topic.title}`,
+          title: formatTimelineBlockLabel(topic.title),
           color: getMutedTopicColor(topic.color, tIdx),
           seconds: tSec,
           minutes: Math.floor(tSec / 60),
@@ -206,7 +207,7 @@ export default function StudyStatsPage() {
           subjectId: subj.id,
           subjectTitle: subj.shortTitle || subj.title,
           color: getMutedTopicColor(topic.color, tIdx),
-          topicTitle: `${topic.topicNo ? `${topic.topicNo}. ` : ""}${topic.title}`,
+          topicTitle: formatTimelineBlockLabel(topic.title),
           rounds,
           needsReview,
           accuracyPct: examMeta?.accuracyPct ?? null,
@@ -308,14 +309,14 @@ export default function StudyStatsPage() {
         <section className="rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border)] p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <Target className="w-4 h-4 text-sky-400 shrink-0" />
+              <Target className="w-4 h-4 text-[var(--hp-info)] shrink-0" />
               <span className="text-xs font-semibold text-[var(--hp-text)]">
                 10분 타임라인 계획 일치율
               </span>
             </div>
             <Link
               href="/study/planner"
-              className="text-[11px] font-medium text-sky-400 hover:underline"
+              className="text-[11px] font-semibold text-[var(--hp-info)] hover:underline"
             >
               플래너에서 채우기 →
             </Link>
@@ -325,7 +326,7 @@ export default function StudyStatsPage() {
             <div className="rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] px-3 py-2">
               <div className="text-[10.5px] text-[var(--hp-text-3)]">시간 블록 적중률</div>
               <div className="mt-0.5 flex items-baseline gap-1.5 hp-tabular">
-                <span className="text-lg font-bold text-sky-400">
+                <span className="text-lg font-bold text-[var(--hp-info)]">
                   {alignment.plannedBlocks > 0 ? `${alignment.timelineMatchPct}%` : "미설정"}
                 </span>
                 <span className="text-[10.5px] text-[var(--hp-text-3)]">
@@ -337,7 +338,7 @@ export default function StudyStatsPage() {
             <div className="rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] px-3 py-2">
               <div className="text-[10.5px] text-[var(--hp-text-3)]">할 일 완수율</div>
               <div className="mt-0.5 flex items-baseline gap-1.5 hp-tabular">
-                <span className="text-lg font-bold text-emerald-400">
+                <span className="text-lg font-bold text-[var(--hp-success)]">
                   {alignment.totalTodos > 0 ? `${alignment.todoCompletionPct}%` : "0%"}
                 </span>
                 <span className="text-[10.5px] text-[var(--hp-text-3)]">

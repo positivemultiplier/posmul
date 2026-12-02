@@ -407,7 +407,7 @@ export default function StudyHomePage() {
             </button>
           </div>
 
-          {!isEditMode && filterMode !== "weeds" && (
+          {!isEditMode && filterMode === "today" && (
             <div className="mb-3 flex items-center gap-1.5 p-1.5 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)]">
               <select
                 value={quickTodoSubjectId || subjects[0]?.id || ""}
