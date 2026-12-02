@@ -34,6 +34,7 @@ import {
   type ConcreteCheckpointDepth,
 } from "@/domain/planner/toc-depth-optimizer";
 import { TocDepthPreviewPanel } from "@/components/study/TocDepthPreviewPanel";
+import { compressTocScanImage } from "@/lib/toc-image-compressor";
 
 interface TocScanWizardModalProps {
   isOpen: boolean;
@@ -47,19 +48,6 @@ interface TocScanWizardModalProps {
   onOpenLibrary?: () => void;
   onAddFirstTopicsToToday?: (items: Array<{ title: string; subjectTitle: string; subjectColor: string }>) => void;
   onCompleteNotice?: (message: string) => void;
-}
-
-function readFileAsBase64(file: File): Promise<{ previewUrl: string; base64: string }> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || "");
-      const idx = dataUrl.indexOf(",");
-      resolve({ previewUrl: dataUrl, base64: idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl });
-    };
-    reader.onerror = () => reject(new Error("이미지 읽기 실패"));
-    reader.readAsDataURL(file);
-  });
 }
 
 export function TocScanWizardModal({
@@ -77,6 +65,7 @@ export function TocScanWizardModal({
   const [showTextMode, setShowTextMode] = useState(false);
   const [rawText, setRawText] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [progressLabel, setProgressLabel] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [needLoginHint, setNeedLoginHint] = useState(false);
   const [alsoAddTodayTodos, setAlsoAddTodayTodos] = useState(true);
@@ -133,16 +122,20 @@ export function TocScanWizardModal({
     try {
       const loaded = await Promise.all(
         targets.map(async (file) => {
-          const { previewUrl, base64 } = await readFileAsBase64(file);
+          const compressed = await compressTocScanImage(file);
           return {
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            name: file.name, mimeType: file.type || "image/jpeg", previewUrl, base64,
+            name: file.name,
+            mimeType: compressed.mimeType,
+            previewUrl: compressed.previewUrl,
+            base64: compressed.base64,
+            sizeKb: compressed.sizeKb,
           };
         })
       );
       setImages((prev) => [...prev, ...loaded]);
     } catch {
-      setErrorMsg("선택한 이미지를 불러오는 중 문제가 발생했습니다.");
+      setErrorMsg("선택한 이미지를 압축·변환하는 중 문제가 발생했습니다.");
     }
   };
 
@@ -151,37 +144,93 @@ export function TocScanWizardModal({
     setIsAnalyzing(true);
     setErrorMsg(null);
     setNeedLoginHint(false);
+
+    const mergedNodes: TocDraftNode[] = [];
+    let firstDetectedTitle = "";
+
     try {
-      const res = await fetch("/api/books/parse-toc", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          images: images.map((img) => ({ base64: img.base64, mimeType: img.mimeType })),
-          bookTitle: bookTitle.trim(), defaultSubjectTitle: bookTitle.trim() || "스캔 교재",
-        }),
-      });
-      const data = (await res.json()) as {
-        success: boolean; detectedTitle?: string; nodes?: ParsedTocNode[]; error?: string;
-      };
-      if (res.status === 401) {
-        setNeedLoginHint(true);
-        setErrorMsg("사진 AI 스캔은 로그인 후 이용할 수 있습니다. 아래 텍스트 붙여넣기는 바로 가능합니다.");
-        return;
-      }
-      if (data.success && data.nodes && data.nodes.length > 0) {
-        applyParsedNodes(
-          data.nodes.map((n) => createDraftNode(n.level, n.title, {
-            pageStart: n.pageStart, pageEnd: n.pageEnd, estimatedMinutes: n.estimatedMinutes,
-          })),
-          data.detectedTitle
+      // 1장씩 초경량 순차 전송(장당 ~200KB) -> 413 용량 초과 및 504 타임아웃 근본 차단
+      for (let i = 0; i < images.length; i += 1) {
+        const img = images[i];
+        setProgressLabel(`AI 목차 분석 중... (${i + 1}/${images.length}페이지)`);
+
+        const res = await fetch("/api/books/parse-toc", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            imageBase64: img.base64,
+            mimeType: img.mimeType,
+            bookTitle: firstDetectedTitle || bookTitle.trim(),
+            defaultSubjectTitle: firstDetectedTitle || bookTitle.trim() || "스캔 교재",
+          }),
+        });
+
+        const rawBody = await res.text();
+        let data: {
+          success?: boolean;
+          detectedTitle?: string;
+          nodes?: ParsedTocNode[];
+          error?: string;
+        } = {};
+        try {
+          data = JSON.parse(rawBody) as typeof data;
+        } catch {
+          // 비JSON 에러 응답(Vercel 413/504 등)
+        }
+
+        if (res.status === 401) {
+          setNeedLoginHint(true);
+          setErrorMsg("사진 AI 스캔은 로그인 후 이용할 수 있습니다. 로그인 후 다시 눌러주세요.");
+          return;
+        }
+        if (res.status === 413) {
+          setErrorMsg(`${i + 1}번째 사진 용량이 너무 큽니다. 화면을 캡처하거나 더 가벼운 사진으로 올려주세요.`);
+          return;
+        }
+        if (res.status === 504 || res.status === 502) {
+          setErrorMsg(`${i + 1}번째 페이지 분석 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.`);
+          return;
+        }
+        if (!res.ok || !data.success) {
+          setErrorMsg(
+            data.error || `${i + 1}번째 페이지 목차 분석에 실패했습니다 (HTTP ${res.status}).`
+          );
+          return;
+        }
+
+        if (!firstDetectedTitle && data.detectedTitle) {
+          firstDetectedTitle = data.detectedTitle.trim();
+        }
+        const pageNodes = (data.nodes || []).map((n) =>
+          createDraftNode(n.level, n.title, {
+            pageStart: n.pageStart,
+            pageEnd: n.pageEnd,
+            estimatedMinutes: n.estimatedMinutes,
+          })
         );
-      } else {
-        setErrorMsg(data.error || "사진에서 목차를 인식하지 못했습니다. 선명한 목차 사진을 올려보세요.");
+        // 2페이지 이후에는 중복 과목(level 0) 헤더 생략하고 자연스럽게 이어붙임
+        const filtered =
+          mergedNodes.length > 0
+            ? pageNodes.filter((n, idx) => !(idx === 0 && n.level === 0))
+            : pageNodes;
+        mergedNodes.push(...filtered);
       }
-    } catch {
-      setErrorMsg("목차 분석 중 네트워크 오류가 발생했습니다.");
+
+      if (mergedNodes.length > 0) {
+        applyParsedNodes(mergedNodes, firstDetectedTitle);
+      } else {
+        setErrorMsg("사진에서 목차 단원을 찾지 못했습니다. 글자가 잘 보이게 가까이 촬영해 주세요.");
+      }
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "";
+      setErrorMsg(
+        detail
+          ? `서버 통신 중 오류가 발생했습니다 (${detail}). 인터넷 연결 확인 후 다시 시도해 주세요.`
+          : "서버 통신 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."
+      );
     } finally {
       setIsAnalyzing(false);
+      setProgressLabel(null);
     }
   };
 
@@ -314,6 +363,7 @@ export function TocScanWizardModal({
                 fileInputRef={fileInputRef}
                 images={images}
                 isAnalyzing={isAnalyzing}
+                progressLabel={progressLabel}
                 onSelectFiles={(files) => void handleSelectFiles(files)}
                 onRemoveImage={(id) => setImages((prev) => prev.filter((x) => x.id !== id))}
                 onMoveImageOrder={moveImageOrder}

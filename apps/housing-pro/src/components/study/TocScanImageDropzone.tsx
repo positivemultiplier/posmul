@@ -9,12 +9,14 @@ export interface PendingScanImage {
   mimeType: string;
   previewUrl: string;
   base64: string;
+  sizeKb?: number;
 }
 
 interface TocScanImageDropzoneProps {
   fileInputRef: RefObject<HTMLInputElement | null>;
   images: PendingScanImage[];
   isAnalyzing: boolean;
+  progressLabel?: string | null;
   onSelectFiles: (files: FileList | null) => void;
   onRemoveImage: (id: string) => void;
   onMoveImageOrder: (idx: number, delta: -1 | 1) => void;
@@ -25,6 +27,7 @@ export function TocScanImageDropzone({
   fileInputRef,
   images,
   isAnalyzing,
+  progressLabel,
   onSelectFiles,
   onRemoveImage,
   onMoveImageOrder,
@@ -137,7 +140,7 @@ export function TocScanImageDropzone({
             {isAnalyzing ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>AI가 목차 계층과 페이지를 분석 중...</span>
+                <span>{progressLabel || "AI가 목차 계층과 페이지를 분석 중..."}</span>
               </>
             ) : (
               <>

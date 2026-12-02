@@ -5,8 +5,17 @@ import {
 } from "@/data/study-textbooks";
 import { resolveAuthenticatedUser } from "@/lib/auth-provision";
 
+export const maxDuration = 60;
+
 const MAX_TOC_TEXT_CHARS = 50_000;
 const MAX_TOC_IMAGE_BASE64_CHARS = 8 * 1024 * 1024;
+const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"] as const;
+
+function stripJsonCodeFence(raw: string): string {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return match ? match[1].trim() : trimmed;
+}
 
 export interface ParsedTocNode {
   level: 0 | 1 | 2 | 3;
@@ -306,14 +315,17 @@ export async function POST(req: NextRequest) {
     const apiKey = process.env.GOOGLE_GEMINI_API_KEY;
     const shouldUseGemini = Boolean(apiKey && (multiImages.length > 0 || rawText.length > 0));
 
+    let lastGeminiError = "";
+
     if (shouldUseGemini && apiKey) {
-      try {
-        const prompt = `당신은 수험서/교재 목차 구조화 AI입니다.
+      for (const modelName of GEMINI_MODELS) {
+        try {
+          const prompt = `당신은 수험서/교재 목차 구조화 AI입니다.
 ${bookTitle ? `교재명: ${bookTitle}\n` : ""}제공된 ${
-          multiImages.length > 0
-            ? `목차 페이지 이미지 ${multiImages.length}장(순서대로 연결된 목차)`
-            : "목차 텍스트"
-        }에서 교재/과목 제목("detectedTitle")과 최대 4단계 계층(level 0~3), 각 항목의 시작 페이지 번호("pageStart")를 추출하여 순수 JSON으로 반환하세요.
+            multiImages.length > 0
+              ? `목차 페이지 이미지 ${multiImages.length}장(순서대로 연결된 목차)`
+              : "목차 텍스트"
+          }에서 교재/과목 제목("detectedTitle")과 최대 4단계 계층(level 0~3), 각 항목의 시작 페이지 번호("pageStart")를 추출하여 순수 JSON으로 반환하세요.
 규칙:
 1. detectedTitle: 목차 상단이나 표지에서 파악되는 책/과목 제목 (없으면 "${bookTitle || defaultSubjectTitle}").
 2. level 의미:
@@ -323,7 +335,7 @@ ${bookTitle ? `교재명: ${bookTitle}\n` : ""}제공된 ${
    - 3: 절 / 소단원 / 세부 체크포인트
    (불필요한 가짜 계층을 억지로 만들지 말고 실제 책의 계층만 정확히 반영하세요)
 3. 제목 옆에 페이지 번호(p.14, 14쪽, ... 42 등)가 보이면 제목에서 숫자를 제거하고 정수 "pageStart" 필드에 정확히 넣으세요.
-4. 여러 장의 목차 이미지는 하나의 연속된 목차로 이어서 중복 없이 추출하고, 머리말/광고/출판사 홍보 문구는 제외하세요.
+4. 머리말/광고/출판사 홍보 문구는 제외하고 학습 목차만 순서대로 추출하세요.
 
 반드시 아래 JSON 형식으로만 응답하세요:
 {
@@ -336,92 +348,100 @@ ${bookTitle ? `교재명: ${bookTitle}\n` : ""}제공된 ${
   ]
 }`;
 
-        const parts: Array<Record<string, unknown>> = [{ text: prompt }];
-        if (rawText) {
-          parts.push({ text: `[목차 텍스트]\n${rawText}` });
-        }
-        for (const img of multiImages) {
-          parts.push({
-            inline_data: {
-              mime_type: img.mimeType,
-              data: img.base64,
-            },
-          });
-        }
-
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts }],
-              generationConfig: {
-                temperature: 0.1,
-                responseMimeType: "application/json",
-              },
-            }),
-            signal: AbortSignal.timeout(25000),
+          const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+          if (rawText) {
+            parts.push({ text: `[목차 텍스트]\n${rawText}` });
           }
-        );
+          for (const img of multiImages) {
+            parts.push({
+              inline_data: {
+                mime_type: img.mimeType,
+                data: img.base64,
+              },
+            });
+          }
 
-        if (response.ok) {
+          const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{ parts }],
+                generationConfig: {
+                  temperature: 0.1,
+                  responseMimeType: "application/json",
+                },
+              }),
+              signal: AbortSignal.timeout(35000),
+            }
+          );
+
+          if (!response.ok) {
+            lastGeminiError = `${modelName} HTTP ${response.status}`;
+            continue;
+          }
+
           const data = (await response.json()) as {
             candidates?: Array<{
               content?: { parts?: Array<{ text?: string }> };
             }>;
           };
           const jsonText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (jsonText) {
-            const parsed = JSON.parse(jsonText) as {
-              detectedTitle?: string;
-              nodes?: Array<{
-                level?: number;
-                title?: string;
-                pageStart?: number;
-                pageEnd?: number;
-                estimatedMinutes?: number;
-              }>;
-            };
-            const rawNodes: ParsedTocNode[] = (parsed.nodes || [])
-              .filter((n) => n.title && String(n.title).trim().length > 0)
-              .map((n) => {
-                const lvl = Math.max(0, Math.min(3, Number(n.level ?? 2))) as 0 | 1 | 2 | 3;
-                return {
-                  level: lvl,
-                  title: String(n.title).trim(),
-                  ...(typeof n.pageStart === "number" && n.pageStart > 0
-                    ? { pageStart: Math.round(n.pageStart) }
-                    : {}),
-                  ...(typeof n.pageEnd === "number" && n.pageEnd > 0
-                    ? { pageEnd: Math.round(n.pageEnd) }
-                    : {}),
-                  ...(typeof n.estimatedMinutes === "number" && n.estimatedMinutes > 0
-                    ? { estimatedMinutes: Math.min(180, Math.max(15, Math.round(n.estimatedMinutes))) }
-                    : {}),
-                };
-              });
-
-            if (rawNodes.length > 0) {
-              const enriched = fillPageEndsAndMinutes(rawNodes);
-              const subjects = nodesToParsedSubjects(enriched, defaultSubjectTitle);
-              const detectedTitle =
-                (parsed.detectedTitle || "").trim() ||
-                rawNodes.find((n) => n.level === 0)?.title ||
-                bookTitle ||
-                defaultSubjectTitle;
-              return NextResponse.json({
-                success: true,
-                engine: "gemini",
-                detectedTitle,
-                nodes: enriched,
-                subjects,
-              });
-            }
+          if (!jsonText) {
+            lastGeminiError = `${modelName} 빈 응답`;
+            continue;
           }
+
+          const parsed = JSON.parse(stripJsonCodeFence(jsonText)) as {
+            detectedTitle?: string;
+            nodes?: Array<{
+              level?: number;
+              title?: string;
+              pageStart?: number;
+              pageEnd?: number;
+              estimatedMinutes?: number;
+            }>;
+          };
+          const rawNodes: ParsedTocNode[] = (parsed.nodes || [])
+            .filter((n) => n.title && String(n.title).trim().length > 0)
+            .map((n) => {
+              const lvl = Math.max(0, Math.min(3, Number(n.level ?? 2))) as 0 | 1 | 2 | 3;
+              return {
+                level: lvl,
+                title: String(n.title).trim(),
+                ...(typeof n.pageStart === "number" && n.pageStart > 0
+                  ? { pageStart: Math.round(n.pageStart) }
+                  : {}),
+                ...(typeof n.pageEnd === "number" && n.pageEnd > 0
+                  ? { pageEnd: Math.round(n.pageEnd) }
+                  : {}),
+                ...(typeof n.estimatedMinutes === "number" && n.estimatedMinutes > 0
+                  ? { estimatedMinutes: Math.min(180, Math.max(15, Math.round(n.estimatedMinutes))) }
+                  : {}),
+              };
+            });
+
+          if (rawNodes.length > 0) {
+            const enriched = fillPageEndsAndMinutes(rawNodes);
+            const subjects = nodesToParsedSubjects(enriched, defaultSubjectTitle);
+            const detectedTitle =
+              (parsed.detectedTitle || "").trim() ||
+              rawNodes.find((n) => n.level === 0)?.title ||
+              bookTitle ||
+              defaultSubjectTitle;
+            return NextResponse.json({
+              success: true,
+              engine: modelName,
+              detectedTitle,
+              nodes: enriched,
+              subjects,
+            });
+          }
+          lastGeminiError = `${modelName} 단원 0건`;
+        } catch (err) {
+          lastGeminiError = err instanceof Error ? err.message : `${modelName} 호출 오류`;
         }
-      } catch {
-        // Gemini 실패 시 규칙 파서로 폴백
       }
     }
 
@@ -439,8 +459,9 @@ ${bookTitle ? `교재명: ${bookTitle}\n` : ""}제공된 ${
     return NextResponse.json(
       {
         success: false,
-        error:
-          "이미지에서 목차를 추출하지 못했습니다. Gemini API 키 설정을 확인하거나 텍스트로 붙여넣어 주세요.",
+        error: lastGeminiError
+          ? `사진 목차 인식에 실패했습니다 (${lastGeminiError}). 선명한 사진으로 다시 시도해 주세요.`
+          : "이미지에서 목차를 추출하지 못했습니다. 선명한 사진으로 다시 시도하거나 텍스트로 붙여넣어 주세요.",
       },
       { status: 422 }
     );
