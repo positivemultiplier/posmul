@@ -19,7 +19,7 @@ import {
 import type { CustomBookSubjectInput } from "@/lib/study-curriculum-store";
 
 export type TocLevel = 0 | 1 | 2 | 3; // 0: 과목, 1: 편/대단원, 2: 장/중단원, 3: 절/세부단원
-export type CheckpointDepthMode = "auto" | 1 | 2 | 3;
+export type CheckpointDepthMode = "auto" | "adaptive" | 1 | 2 | 3;
 
 export interface TocDraftNode {
   id: string;
@@ -254,6 +254,7 @@ export function draftNodesToSubjectInputs(params: {
   let curChapterTitle = "";
   let lastCheckpointTopic: CustomBookSubjectInput["units"][number]["topics"][number] | null =
     null;
+  let adaptiveExpandChapter = false;
 
   const ensureSubj = (title?: string, color?: string, sourceSubjectId?: string) => {
     const subjTitle = (title || defaultSubjectTitle || "기본 과목").trim();
@@ -298,18 +299,43 @@ export function draftNodesToSubjectInputs(params: {
 
     if (node.level === 0) {
       ensureSubj(cleanTitle, node.color, node.sourceSubjectId);
+      adaptiveExpandChapter = false;
       continue;
     }
 
+    // 적응형(adaptive) 모드: 일반 장은 1단원, 대형 장(하위 소단원 4개 이상 또는 25p+)만 소단원 그대로 펼침
+    const isAdaptiveMode = checkpointDepth === "adaptive";
+    if (isAdaptiveMode && node.level === 2) {
+      let childCount = 0;
+      let maxChildPage = node.pageEnd ?? node.pageStart ?? 0;
+      for (let k = i + 1; k < withPages.length; k += 1) {
+        if (withPages[k].level <= 2) break;
+        if (withPages[k].level === 3) {
+          childCount += 1;
+          const cp = withPages[k].pageEnd ?? withPages[k].pageStart ?? 0;
+          if (cp > maxChildPage) maxChildPage = cp;
+        }
+      }
+      const spanPages =
+        typeof node.pageStart === "number" && maxChildPage >= node.pageStart
+          ? maxChildPage - node.pageStart + 1
+          : 0;
+      adaptiveExpandChapter = childCount >= 4 || (childCount >= 2 && spanPages >= 25);
+    } else if (isAdaptiveMode && node.level <= 1) {
+      adaptiveExpandChapter = false;
+    }
+
     // 체크 단위보다 깊은 노드는 직전 체크포인트의 subItems 메모로 접어서 보존!
-    if (
-      checkpointDepth !== "auto" &&
-      node.level > checkpointDepth &&
-      lastCheckpointTopic
-    ) {
+    const shouldFoldIntoSubItems =
+      (checkpointDepth !== "auto" &&
+        checkpointDepth !== "adaptive" &&
+        node.level > checkpointDepth &&
+        lastCheckpointTopic) ||
+      (isAdaptiveMode && node.level === 3 && !adaptiveExpandChapter && lastCheckpointTopic);
+
+    if (shouldFoldIntoSubItems && lastCheckpointTopic) {
       if (!lastCheckpointTopic.subItems) lastCheckpointTopic.subItems = [];
       lastCheckpointTopic.subItems.push(cleanTitle);
-      // 하위 노드에 더 큰 끝 페이지가 있으면 상위 체크포인트 끝 페이지도 확장
       if (
         typeof node.pageEnd === "number" &&
         (typeof lastCheckpointTopic.pageEnd !== "number" ||
@@ -326,7 +352,10 @@ export function draftNodesToSubjectInputs(params: {
 
     const hasDeeperChild = Boolean(nextNode && nextNode.level > node.level);
     const isForcedCheckpoint =
-      checkpointDepth !== "auto" && node.level === checkpointDepth;
+      (checkpointDepth !== "auto" &&
+        checkpointDepth !== "adaptive" &&
+        node.level === checkpointDepth) ||
+      (isAdaptiveMode && node.level === 2 && !adaptiveExpandChapter);
 
     // 그룹(폴더) 노드 판별
     if (!isForcedCheckpoint && node.level === 1 && hasDeeperChild) {
@@ -335,6 +364,13 @@ export function draftNodesToSubjectInputs(params: {
       ensureUnit(cleanTitle, node.sourceUnitId);
       lastCheckpointTopic = null;
       continue;
+    }
+    // 하위 챕터가 없는 독립 PART(예: PART 06 도시정비법)도 직전 PART에 섞이지 않게 독립 unit으로 분리
+    if (node.level === 1 && !hasDeeperChild) {
+      curPartTitle = cleanTitle;
+      curChapterTitle = "";
+      ensureUnit(cleanTitle, node.sourceUnitId);
+      lastCheckpointTopic = null;
     }
     if (!isForcedCheckpoint && node.level === 2 && hasDeeperChild) {
       curChapterTitle = cleanTitle;
@@ -669,7 +705,7 @@ export function TocDragBuilder({
             const meta = LEVEL_META[node.level];
             const isDragging = draggingId === node.id;
             const isFoldedBySwitch =
-              checkpointDepth !== "auto" && node.level > checkpointDepth;
+              typeof checkpointDepth === "number" && node.level > checkpointDepth;
 
             return (
               <div

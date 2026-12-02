@@ -2,10 +2,19 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Plus } from "lucide-react";
+import {
+  ArrowUpDown,
+  ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
+  FolderOpen,
+  Plus,
+  Scissors,
+} from "lucide-react";
 import {
   diffDaysISO,
   type StudySubjectNode,
+  type StudyTopicNode,
   type TopicRoundRecord,
 } from "@/data/study-textbooks";
 import type { ChapterProgressSummary } from "@/app/actions/exam-study.actions";
@@ -25,6 +34,8 @@ interface RoundRoadmapSectionProps {
     subjectTitle: string;
     subjectColor: string;
   }) => void;
+  onExpandTopicSubItems?: (topicId: string) => void;
+  onSortSubjectByPage?: (subjectId: string) => void;
 }
 
 const ROUND_STAMPS = [1, 2, 3, 4, 5] as const;
@@ -35,6 +46,17 @@ function formatShortMMDD(iso: string): string {
   return `${Number(parts[1])}/${Number(parts[2])}`;
 }
 
+function getPageRangeLabel(topics: StudyTopicNode[]): string | null {
+  const starts = topics.map((t) => t.pageStart).filter((p): p is number => typeof p === "number");
+  const ends = topics
+    .map((t) => t.pageEnd ?? t.pageStart)
+    .filter((p): p is number => typeof p === "number");
+  if (starts.length === 0) return null;
+  const minP = Math.min(...starts);
+  const maxP = ends.length > 0 ? Math.max(...ends) : minP;
+  return maxP > minP ? `p.${minP}~${maxP}` : `p.${minP}`;
+}
+
 export function RoundRoadmapSection({
   todayISO,
   selectedDateISO,
@@ -43,37 +65,58 @@ export function RoundRoadmapSection({
   chapterTotals,
   onCycleRound,
   onAddTopicToToday,
+  onExpandTopicSubItems,
+  onSortSubjectByPage,
 }: RoundRoadmapSectionProps) {
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(subjects[0]?.id || "");
   const [addedTopicIds, setAddedTopicIds] = useState<Set<string>>(new Set());
+  const [openUnitIds, setOpenUnitIds] = useState<Record<string, boolean>>({});
 
   const activeSubject = useMemo(
     () => subjects.find((s) => s.id === selectedSubjectId) || subjects[0],
     [subjects, selectedSubjectId]
   );
 
-  const subjectTopics = useMemo(() => {
+  const unitGroups = useMemo(() => {
     if (!activeSubject) return [];
-    return activeSubject.units.flatMap((u) => u.topics).map((t, idx) => {
-      const records = roundsByTopic[t.id] || [];
-      const recordByRound = new Map<number, TopicRoundRecord>();
-      let latestDate: string | null = null;
-      for (const r of records) {
-        recordByRound.set(r.round, r);
-        if (!latestDate || r.dateISO > latestDate) latestDate = r.dateISO;
-      }
-      const chapterProgress = t.chapterCode ? chapterTotals[t.chapterCode] : undefined;
-
+    let globalIdx = 0;
+    return activeSubject.units.map((unit) => {
+      const items = unit.topics.map((t) => {
+        const idx = globalIdx++;
+        const records = roundsByTopic[t.id] || [];
+        const recordByRound = new Map<number, TopicRoundRecord>();
+        let latestDate: string | null = null;
+        for (const r of records) {
+          recordByRound.set(r.round, r);
+          if (!latestDate || r.dateISO > latestDate) latestDate = r.dateISO;
+        }
+        return {
+          topic: t,
+          topicColor: getMutedTopicColor(t.color, idx),
+          recordByRound,
+          completedCount: records.length,
+          latestDate,
+          chapterProgress: t.chapterCode ? chapterTotals[t.chapterCode] : undefined,
+        };
+      });
       return {
-        topic: t,
-        topicColor: getMutedTopicColor(t.color, idx),
-        recordByRound,
-        completedCount: records.length,
-        latestDate,
-        chapterProgress,
+        unit,
+        items,
+        pageRange: getPageRangeLabel(unit.topics),
       };
     });
   }, [activeSubject, roundsByTopic, chapterTotals]);
+
+  const allSubjectItems = useMemo(() => unitGroups.flatMap((g) => g.items), [unitGroups]);
+  const hasAnyPages = useMemo(
+    () => allSubjectItems.some((item) => typeof item.topic.pageStart === "number"),
+    [allSubjectItems]
+  );
+  const hasPartGroups =
+    unitGroups.length >= 2 ||
+    (unitGroups.length === 1 &&
+      unitGroups[0].unit.title &&
+      unitGroups[0].unit.title !== "기본 목차");
 
   const subjectColor = activeSubject
     ? getMutedSubjectColor(
@@ -85,14 +128,177 @@ export function RoundRoadmapSection({
 
   const targetRounds = activeSubject?.targetRounds ?? 3;
   const overallProgressPct = useMemo(() => {
-    if (subjectTopics.length === 0) return 0;
-    const totalTarget = subjectTopics.length * targetRounds;
-    const achieved = subjectTopics.reduce(
+    if (allSubjectItems.length === 0) return 0;
+    const totalTarget = allSubjectItems.length * targetRounds;
+    const achieved = allSubjectItems.reduce(
       (sum, item) => sum + Math.min(targetRounds, item.completedCount),
       0
     );
     return Math.round((achieved / Math.max(1, totalTarget)) * 100);
-  }, [subjectTopics, targetRounds]);
+  }, [allSubjectItems, targetRounds]);
+
+  const isUnitOpen = (unitId: string, uIdx: number) =>
+    openUnitIds[unitId] !== undefined ? openUnitIds[unitId] : uIdx === 0;
+
+  const renderTopicRow = (item: (typeof allSubjectItems)[number]) => {
+    const { topic, topicColor, recordByRound, completedCount, latestDate, chapterProgress } = item;
+    const isAdded = addedTopicIds.has(topic.id);
+    const daysAgo = latestDate ? diffDaysISO(latestDate, todayISO) : null;
+    const elapsedLabel =
+      daysAgo === null
+        ? "미학습"
+        : daysAgo === 0
+          ? "오늘 회독"
+          : daysAgo > 0
+            ? `${daysAgo}일 전`
+            : `${formatShortMMDD(latestDate!)}`;
+    const pageSpan =
+      typeof topic.pageStart === "number" &&
+      typeof topic.pageEnd === "number" &&
+      topic.pageEnd > topic.pageStart
+        ? `p.${topic.pageStart}~${topic.pageEnd} (${topic.pageEnd - topic.pageStart + 1}p)`
+        : typeof topic.pageStart === "number"
+          ? `p.${topic.pageStart}`
+          : null;
+    const subCount = topic.subItems?.length ?? 0;
+
+    return (
+      <li key={topic.id} className="py-3.5 space-y-2.5">
+        <div className="flex items-start gap-2">
+          <span
+            className="w-2.5 h-2.5 rounded-full mt-1.5 shrink-0"
+            style={{ backgroundColor: topicColor }}
+          />
+          <div className="min-w-0 flex-1">
+            {topic.hierarchyPath && topic.hierarchyPath.length >= 2 && (
+              <div className="text-[10.5px] text-[var(--hp-text-3)] truncate">
+                {topic.hierarchyPath[topic.hierarchyPath.length - 1]}
+              </div>
+            )}
+            <div className="text-[13.5px] font-semibold text-[var(--hp-text)] leading-snug">
+              {topic.topicNo ? `${topic.topicNo}. ` : ""}
+              {topic.title}
+            </div>
+            {pageSpan && (
+              <div className="text-[11px] text-[var(--hp-text-3)] mt-0.5 hp-tabular">{pageSpan}</div>
+            )}
+          </div>
+        </div>
+
+        {/* 대형 챕터 원탭 소단원 펼치기 버튼 */}
+        {subCount >= 2 && onExpandTopicSubItems && (
+          <button
+            type="button"
+            onClick={() => onExpandTopicSubItems(topic.id)}
+            className="w-full px-3 py-2 rounded-lg bg-sky-500/12 hover:bg-sky-500/20 border border-sky-500/35 text-[var(--hp-info)] text-[11px] font-bold flex items-center justify-between gap-2 transition"
+          >
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <Scissors className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">하위 소단원 {subCount}개 · 분량이 큰 단원입니다</span>
+            </span>
+            <span className="shrink-0 underline">{subCount}개로 쪼개기 →</span>
+          </button>
+        )}
+
+        <div className="pl-4 flex items-center justify-between gap-2 flex-wrap">
+          <div className="text-xs text-[var(--hp-text-2)] hp-tabular flex items-center gap-1.5 flex-wrap">
+            <span className="font-semibold text-[var(--hp-text)]">{completedCount}회독</span>
+            <span className="text-[var(--hp-text-3)]">·</span>
+            <span>{elapsedLabel}</span>
+            {(chapterProgress?.solvedCount || topic.questionCount) && (
+              <>
+                <span className="text-[var(--hp-text-3)]">·</span>
+                <span>
+                  기출 {chapterProgress?.solvedCount ?? 0}/{topic.questionCount ?? 0}제
+                  {chapterProgress && chapterProgress.solvedCount > 0
+                    ? ` (${Math.round((chapterProgress.correctCount / chapterProgress.solvedCount) * 100)}%)`
+                    : ""}
+                </span>
+              </>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {topic.chapterCode && (
+              <>
+                <Link
+                  href={`/study/solve?chapter=${encodeURIComponent(topic.chapterCode)}`}
+                  className="h-7 px-2.5 rounded-lg text-[11px] font-medium border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] flex items-center gap-0.5 transition"
+                >
+                  <span>기출</span>
+                  <ArrowUpRight className="w-3 h-3 stroke-[1.75]" />
+                </Link>
+                <Link
+                  href={`/study/graph?chapter=${encodeURIComponent(topic.chapterCode)}`}
+                  className="h-7 px-2.5 rounded-lg text-[11px] font-medium border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] flex items-center transition"
+                >
+                  볼트
+                </Link>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (!activeSubject) return;
+                onAddTopicToToday({
+                  topicId: topic.id,
+                  subjectId: activeSubject.id,
+                  title: `${topic.topicNo ? `${topic.topicNo}. ` : ""}${topic.title}`,
+                  subjectTitle: activeSubject.shortTitle || activeSubject.title,
+                  subjectColor: topicColor,
+                });
+                setAddedTopicIds((prev) => new Set(prev).add(topic.id));
+              }}
+              className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold border flex items-center gap-0.5 transition ${
+                isAdded
+                  ? "bg-[var(--hp-surface-2)] border-[var(--hp-border-strong)] text-[var(--hp-text-2)]"
+                  : "border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+              }`}
+            >
+              <Plus className="w-3 h-3 stroke-[2]" />
+              <span>{isAdded ? "담김" : "오늘"}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-5 gap-1.5">
+          {ROUND_STAMPS.map((roundNo) => {
+            const rec = recordByRound.get(roundNo);
+            const isDone = rec?.status === "done";
+            const isReview = rec?.status === "review";
+            return (
+              <button
+                key={roundNo}
+                type="button"
+                onClick={() => onCycleRound(topic.id, roundNo, selectedDateISO)}
+                className="py-2 px-1 rounded-lg border flex flex-col items-center justify-center leading-tight transition"
+                style={{
+                  backgroundColor: isDone
+                    ? topicColor
+                    : isReview
+                      ? "rgba(199, 154, 75, 0.16)"
+                      : "transparent",
+                  borderColor: isDone
+                    ? topicColor
+                    : isReview
+                      ? "var(--hp-warn)"
+                      : "var(--hp-border)",
+                  color: isDone ? "#FFFFFF" : isReview ? "var(--hp-warn)" : "var(--hp-text-2)",
+                }}
+              >
+                <span className="text-xs hp-tabular font-semibold">
+                  {isReview ? `${roundNo}R 재` : `${roundNo}R`}
+                </span>
+                <span className="text-[10.5px] hp-tabular opacity-85 mt-0.5">
+                  {rec ? formatShortMMDD(rec.dateISO) : "-"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </li>
+    );
+  };
 
   return (
     <section className="space-y-4">
@@ -107,14 +313,11 @@ export function RoundRoadmapSection({
               onClick={() => setSelectedSubjectId(subj.id)}
               className={`px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 whitespace-nowrap border transition ${
                 selected
-                  ? "bg-[var(--hp-surface-2)] border-[var(--hp-border-strong)] text-[var(--hp-text)] font-medium"
+                  ? "bg-[var(--hp-surface-2)] border-[var(--hp-border-strong)] text-[var(--hp-text)] font-semibold"
                   : "bg-[var(--hp-surface)] border-[var(--hp-border)] text-[var(--hp-text-2)]"
               }`}
             >
-              <span
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ backgroundColor: color }}
-              />
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: color }} />
               <span>{subj.shortTitle || subj.title}</span>
             </button>
           );
@@ -123,13 +326,26 @@ export function RoundRoadmapSection({
 
       {activeSubject && (
         <div className="p-3.5 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-[var(--hp-text)]">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[var(--hp-text)] truncate">
               {activeSubject.title} · 목표 {targetRounds}회독
             </span>
-            <span className="hp-tabular text-[var(--hp-text-2)]">{overallProgressPct}%</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {hasAnyPages && onSortSubjectByPage && (
+                <button
+                  type="button"
+                  onClick={() => onSortSubjectByPage(activeSubject.id)}
+                  className="px-2 py-0.5 rounded-md bg-[var(--hp-bg)] border border-[var(--hp-border-strong)] text-[11px] font-semibold text-[var(--hp-text)] inline-flex items-center gap-1 hover:bg-[var(--hp-surface-2)] transition"
+                  title="PART와 단원을 책 페이지 순서대로 자동 정렬"
+                >
+                  <ArrowUpDown className="w-3 h-3 text-[var(--hp-info)]" />
+                  <span>페이지순</span>
+                </button>
+              )}
+              <span className="hp-tabular font-bold text-[var(--hp-text)]">{overallProgressPct}%</span>
+            </div>
           </div>
-          <div className="h-[3px] w-full rounded-full bg-[var(--hp-surface-2)] overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-[var(--hp-surface-2)] overflow-hidden">
             <div
               className="h-full rounded-full transition-all duration-300"
               style={{ width: `${overallProgressPct}%`, backgroundColor: subjectColor }}
@@ -141,156 +357,62 @@ export function RoundRoadmapSection({
         </div>
       )}
 
-      <ul className="divide-y divide-[var(--hp-border)] border-y border-[var(--hp-border)]">
-        {subjectTopics.map(
-          ({ topic, topicColor, recordByRound, completedCount, latestDate, chapterProgress }) => {
-            const isAdded = addedTopicIds.has(topic.id);
-            const daysAgo = latestDate ? diffDaysISO(latestDate, todayISO) : null;
-            const elapsedLabel =
-              daysAgo === null
-                ? "미학습"
-                : daysAgo === 0
-                  ? "오늘 회독"
-                  : daysAgo > 0
-                    ? `${daysAgo}일 전`
-                    : `${formatShortMMDD(latestDate!)}`;
-
+      {hasPartGroups ? (
+        <div className="space-y-2.5">
+          {unitGroups.map(({ unit, items, pageRange }, uIdx) => {
+            const open = isUnitOpen(unit.id, uIdx);
+            const hasBig = items.some((it) => (it.topic.subItems?.length ?? 0) >= 2);
+            const unitDone = items.reduce((sum, it) => sum + it.completedCount, 0);
             return (
-              <li key={topic.id} className="py-4 space-y-2.5">
-                {/* 1줄: 단원 제목 풀폭(Full-width)으로 잘림 없이 시원하게 표시 */}
-                <div className="flex items-start gap-2">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full mt-1.5 shrink-0"
-                    style={{ backgroundColor: topicColor }}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[14px] font-semibold text-[var(--hp-text)] leading-snug">
-                      {topic.topicNo ? `${topic.topicNo}. ` : ""}
-                      {topic.title}
-                    </div>
-                    {topic.subItems && topic.subItems.length > 0 && (
-                      <div className="text-[11px] text-[var(--hp-text-2)] mt-0.5 truncate">
-                        {topic.subItems.join(" · ")}
-                      </div>
+              <div
+                key={unit.id}
+                className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] overflow-hidden"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenUnitIds((prev) => ({ ...prev, [unit.id]: !isUnitOpen(unit.id, uIdx) }))
+                  }
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left bg-[var(--hp-surface)] hover:bg-[var(--hp-surface-2)] transition"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    {open ? (
+                      <ChevronDown className="w-4 h-4 text-[var(--hp-text-2)] shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-4 h-4 text-[var(--hp-text-2)] shrink-0" />
+                    )}
+                    <FolderOpen className="w-4 h-4 shrink-0" style={{ color: subjectColor }} />
+                    <span className="text-xs font-bold text-[var(--hp-text)] truncate">
+                      {unit.title}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--hp-text-2)] hp-tabular shrink-0">
+                    {hasBig && (
+                      <span className="px-1.5 py-0.2 rounded bg-sky-500/15 text-[var(--hp-info)] text-[10px] font-bold">
+                        쪼개기
+                      </span>
+                    )}
+                    <span>{items.length}단원</span>
+                    {pageRange && <span className="text-[var(--hp-text-3)]">{pageRange}</span>}
+                    {unitDone > 0 && (
+                      <span className="text-[var(--hp-success)] font-semibold">· {unitDone}R</span>
                     )}
                   </div>
-                </div>
-
-                {/* 2줄: 회독·기출 상태 + 넉넉한 직결 버튼 */}
-                <div className="pl-4 flex items-center justify-between gap-2 flex-wrap">
-                  <div className="text-xs text-[var(--hp-text-2)] hp-tabular flex items-center gap-1.5 flex-wrap">
-                    <span className="font-semibold text-[var(--hp-text)]">{completedCount}회독</span>
-                    <span className="text-[var(--hp-text-3)]">·</span>
-                    <span>{elapsedLabel}</span>
-                    {(chapterProgress?.solvedCount || topic.questionCount) && (
-                      <>
-                        <span className="text-[var(--hp-text-3)]">·</span>
-                        <span>
-                          기출 {chapterProgress?.solvedCount ?? 0}/{topic.questionCount ?? 0}제
-                          {chapterProgress && chapterProgress.solvedCount > 0
-                            ? ` (${Math.round((chapterProgress.correctCount / chapterProgress.solvedCount) * 100)}%)`
-                            : ""}
-                        </span>
-                      </>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {topic.chapterCode && (
-                      <>
-                        <Link
-                          href={`/study/solve?chapter=${encodeURIComponent(topic.chapterCode)}`}
-                          className="h-7 px-2.5 rounded-lg text-[11.5px] font-medium border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] flex items-center gap-0.5 transition"
-                        >
-                          <span>기출</span>
-                          <ArrowUpRight className="w-3 h-3 stroke-[1.75]" />
-                        </Link>
-                        <Link
-                          href={`/study/graph?chapter=${encodeURIComponent(topic.chapterCode)}`}
-                          className="h-7 px-2.5 rounded-lg text-[11.5px] font-medium border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] flex items-center transition"
-                          title="이 단원 볼트 지식그래프 · 연관개념"
-                        >
-                          볼트
-                        </Link>
-                      </>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!activeSubject) return;
-                        onAddTopicToToday({
-                          topicId: topic.id,
-                          subjectId: activeSubject.id,
-                          title: `${topic.topicNo ? `${topic.topicNo}. ` : ""}${topic.title}`,
-                          subjectTitle: activeSubject.shortTitle || activeSubject.title,
-                          subjectColor: topicColor,
-                        });
-                        setAddedTopicIds((prev) => {
-                          const next = new Set(prev);
-                          next.add(topic.id);
-                          return next;
-                        });
-                      }}
-                      className={`h-7 px-2.5 rounded-lg text-[11.5px] font-semibold border flex items-center gap-0.5 transition ${
-                        isAdded
-                          ? "bg-[var(--hp-surface-2)] border-[var(--hp-border-strong)] text-[var(--hp-text-2)]"
-                          : "border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
-                      }`}
-                    >
-                      <Plus className="w-3 h-3 stroke-[2]" />
-                      <span>{isAdded ? "담김" : "오늘"}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* 단원별 고유 색상으로 채워지는 1R~5R 회독 도장 (넉넉한 44px 터치 높이) */}
-                <div className="grid grid-cols-5 gap-1.5">
-                  {ROUND_STAMPS.map((roundNo) => {
-                    const rec = recordByRound.get(roundNo);
-                    const isDone = rec?.status === "done";
-                    const isReview = rec?.status === "review";
-
-                    return (
-                      <button
-                        key={roundNo}
-                        type="button"
-                        onClick={() => onCycleRound(topic.id, roundNo, selectedDateISO)}
-                        className="py-2 px-1 rounded-lg border flex flex-col items-center justify-center leading-tight transition"
-                        style={{
-                          backgroundColor: isDone
-                            ? topicColor
-                            : isReview
-                              ? "rgba(199, 154, 75, 0.16)"
-                              : "transparent",
-                          borderColor: isDone
-                            ? topicColor
-                            : isReview
-                              ? "var(--hp-warn)"
-                              : "var(--hp-border)",
-                          color: isDone
-                            ? "#FFFFFF"
-                            : isReview
-                              ? "var(--hp-warn)"
-                              : "var(--hp-text-2)",
-                        }}
-                        aria-label={`${topic.title} ${roundNo}회독 토글`}
-                      >
-                        <span className="text-xs hp-tabular font-semibold">
-                          {isReview ? `${roundNo}R 재` : `${roundNo}R`}
-                        </span>
-                        <span className="text-[10.5px] hp-tabular opacity-85 mt-0.5">
-                          {rec ? formatShortMMDD(rec.dateISO) : "-"}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </li>
+                </button>
+                {open && (
+                  <ul className="px-3.5 divide-y divide-[var(--hp-border)] border-t border-[var(--hp-border)]">
+                    {items.map((it) => renderTopicRow(it))}
+                  </ul>
+                )}
+              </div>
             );
-          }
-        )}
-      </ul>
+          })}
+        </div>
+      ) : (
+        <ul className="divide-y divide-[var(--hp-border)] border-y border-[var(--hp-border)]">
+          {allSubjectItems.map((it) => renderTopicRow(it))}
+        </ul>
+      )}
     </section>
   );
 }

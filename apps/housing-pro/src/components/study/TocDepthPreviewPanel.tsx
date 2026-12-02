@@ -117,43 +117,49 @@ export function TocDepthPreviewPanel({
           {recommendation.reason}
         </p>
 
-        {/* 3단 Depth 선택 스위치 */}
-        <div className="grid grid-cols-3 gap-1.5">
-          {recommendation.candidates.map((cand) => {
-            const isSelected = selectedDepth === cand.depth;
-            const isRecommended = recommendation.recommendedDepth === cand.depth;
-            return (
-              <button
-                key={cand.depth}
-                type="button"
-                disabled={cand.unitCount === 0}
-                onClick={() => onSelectDepth(cand.depth)}
-                className={`p-2 rounded-xl border text-left transition disabled:opacity-35 ${
-                  isSelected
-                    ? "bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] border-transparent shadow-sm"
-                    : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)] hover:border-[var(--hp-border-strong)]"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[11px] font-bold truncate">{cand.shortLabel}</span>
-                  {isRecommended && (
-                    <span
-                      className={`px-1 py-0.2 rounded text-[9px] font-bold shrink-0 ${
-                        isSelected
-                          ? "bg-black/20 text-current"
-                          : "bg-sky-500/20 text-sky-400"
-                      }`}
-                    >
-                      추천
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1 text-[10px] opacity-80 hp-tabular">
-                  {cand.unitCount}개 · 평균 {cand.avgMinutes}분
-                </div>
-              </button>
-            );
-          })}
+        {/* Depth 선택 스위치 (대형 챕터 있으면 4단, 없으면 3단) */}
+        <div
+          className={`grid gap-1.5 ${
+            recommendation.bigChapterNames.length > 0 ? "grid-cols-2" : "grid-cols-3"
+          }`}
+        >
+          {recommendation.candidates
+            .filter((cand) => cand.depth !== "adaptive" || recommendation.bigChapterNames.length > 0)
+            .map((cand) => {
+              const isSelected = selectedDepth === cand.depth;
+              const isRecommended = recommendation.recommendedDepth === cand.depth;
+              return (
+                <button
+                  key={String(cand.depth)}
+                  type="button"
+                  disabled={cand.unitCount === 0}
+                  onClick={() => onSelectDepth(cand.depth)}
+                  className={`p-2 rounded-xl border text-left transition disabled:opacity-35 ${
+                    isSelected
+                      ? "bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] border-transparent shadow-sm"
+                      : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)] hover:border-[var(--hp-border-strong)]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-bold truncate">{cand.shortLabel}</span>
+                    {isRecommended && (
+                      <span
+                        className={`px-1 py-0.2 rounded text-[9.5px] font-bold shrink-0 ${
+                          isSelected
+                            ? "bg-black/20 text-current"
+                            : "bg-sky-500/20 text-[var(--hp-info)]"
+                        }`}
+                      >
+                        추천
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 text-[10.5px] opacity-80 hp-tabular">
+                    {cand.unitCount}개 · 평균 {cand.avgMinutes}분
+                  </div>
+                </button>
+              );
+            })}
         </div>
       </div>
 

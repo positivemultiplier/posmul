@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   Camera,
   Check,
   ChevronDown,
@@ -27,6 +28,7 @@ interface HomeQuickEditSubjectsListProps {
   onAddTopic: (unitId: string, title: string) => void;
   onRenameTopic: (topicId: string, title: string) => void;
   onReorderTopics: (subjectId: string, orderedTopicIds: string[]) => void;
+  onSortSubjectByPage?: (subjectId: string) => void;
   onHideTopic: (topicId: string) => void;
   onDoneEditing: () => void;
 }
@@ -43,6 +45,7 @@ export function HomeQuickEditSubjectsList({
   onAddTopic,
   onRenameTopic,
   onReorderTopics,
+  onSortSubjectByPage,
   onHideTopic,
   onDoneEditing,
 }: HomeQuickEditSubjectsListProps) {
@@ -151,9 +154,22 @@ export function HomeQuickEditSubjectsList({
                     />
                   ))}
                 </div>
-                <span className="text-[11px] text-[var(--hp-text-3)] hp-tabular">
-                  {flatTopics.length}개 단원
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {onSortSubjectByPage && flatTopics.some((t) => typeof t.pageStart === "number") && (
+                    <button
+                      type="button"
+                      onClick={() => onSortSubjectByPage(subj.id)}
+                      className="px-2 py-0.5 rounded-md bg-[var(--hp-bg)] border border-[var(--hp-border-strong)] text-[10.5px] font-semibold text-[var(--hp-info)] inline-flex items-center gap-1"
+                      title="PART와 단원을 책 페이지 오름차순으로 정렬"
+                    >
+                      <ArrowUpDown className="w-3 h-3" />
+                      <span>페이지순</span>
+                    </button>
+                  )}
+                  <span className="text-[11px] text-[var(--hp-text-3)] hp-tabular">
+                    {flatTopics.length}개 단원
+                  </span>
+                </div>
               </div>
 
               {/* 단원 편집 리스트 */}

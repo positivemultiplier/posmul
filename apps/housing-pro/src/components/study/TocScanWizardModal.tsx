@@ -30,6 +30,7 @@ import {
 } from "@/components/study/toc-drag-builder";
 import {
   SAMPLE_HOUSING_TOC_TEXT,
+  mergeAndSortMultiPageTocBatches,
   recommendOptimalTocDepth,
   type ConcreteCheckpointDepth,
 } from "@/domain/planner/toc-depth-optimizer";
@@ -145,11 +146,11 @@ export function TocScanWizardModal({
     setErrorMsg(null);
     setNeedLoginHint(false);
 
-    const mergedNodes: TocDraftNode[] = [];
+    const pageBatches: Array<{ nodes: TocDraftNode[]; detectedTitle?: string }> = [];
     let firstDetectedTitle = "";
 
     try {
-      // 1장씩 초경량 순차 전송(장당 ~200KB) -> 413 용량 초과 및 504 타임아웃 근본 차단
+      // 1장씩 초경량 순차 전송(장당 ~200KB) -> 413/504 원천 차단 후 페이지 오름차순 자동 정렬
       for (let i = 0; i < images.length; i += 1) {
         const img = images[i];
         setProgressLabel(`AI 목차 분석 중... (${i + 1}/${images.length}페이지)`);
@@ -208,16 +209,17 @@ export function TocScanWizardModal({
             estimatedMinutes: n.estimatedMinutes,
           })
         );
-        // 2페이지 이후에는 중복 과목(level 0) 헤더 생략하고 자연스럽게 이어붙임
-        const filtered =
-          mergedNodes.length > 0
-            ? pageNodes.filter((n, idx) => !(idx === 0 && n.level === 0))
-            : pageNodes;
-        mergedNodes.push(...filtered);
+        if (pageNodes.length > 0) {
+          pageBatches.push({ nodes: pageNodes, detectedTitle: data.detectedTitle });
+        }
       }
 
-      if (mergedNodes.length > 0) {
-        applyParsedNodes(mergedNodes, firstDetectedTitle);
+      if (pageBatches.length > 0) {
+        const merged = mergeAndSortMultiPageTocBatches({
+          pageBatches,
+          fallbackTitle: firstDetectedTitle || bookTitle.trim() || "새 스캔 교재",
+        });
+        applyParsedNodes(merged.nodes, merged.detectedTitle);
       } else {
         setErrorMsg("사진에서 목차 단원을 찾지 못했습니다. 글자가 잘 보이게 가까이 촬영해 주세요.");
       }

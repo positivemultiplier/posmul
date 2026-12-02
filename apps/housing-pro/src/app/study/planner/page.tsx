@@ -73,6 +73,8 @@ export default function StudyPlannerPage() {
     deleteTodo,
     setTimetableSlots,
     cycleTopicRound,
+    expandTopicSubItems,
+    sortSubjectUnitsByPage,
   } = useStudyCurriculum();
   const { dailyField, harvestCell, syncFieldFromStudyPlan } = useProGarden();
   const { startQuickTimer } = useGlobalUx();
@@ -473,6 +475,14 @@ export default function StudyPlannerPage() {
                 dueDate: selectedDateISO,
               })
             }
+            onExpandTopicSubItems={(topicId) => {
+              const cnt = expandTopicSubItems(topicId);
+              if (cnt > 0) showNotice(`하위 소단원 ${cnt}개로 깔끔하게 펼쳤습니다!`);
+            }}
+            onSortSubjectByPage={(subjectId) => {
+              sortSubjectUnitsByPage(subjectId);
+              showNotice("PART와 단원을 책 페이지 순서대로 정렬했습니다.");
+            }}
           />
         )}
       </div>

@@ -2325,6 +2325,108 @@ function useStudyCurriculumInternal() {
     [updateState]
   );
 
+  /** 대형 단원의 하위 소단원(subItems)을 독립 학습 단원으로 1탭 분해 (예: 시설관리 65p -> 17개 소단원) */
+  const expandTopicSubItems = useCallback(
+    (topicId: string): number => {
+      let expandedCount = 0;
+      const now = Date.now();
+      updateState((prev) => {
+        let changed = false;
+        const nextCustomSubjects = (prev.customSubjects || []).map((subj) => ({
+          ...subj,
+          units: subj.units.map((unit) => {
+            const idx = unit.topics.findIndex((t) => t.id === topicId);
+            if (idx < 0) return unit;
+            const target = unit.topics[idx];
+            if (!target.subItems || target.subItems.length < 2) return unit;
+
+            changed = true;
+            const subs = target.subItems;
+            expandedCount = subs.length;
+            const totalPages =
+              typeof target.pageStart === "number" &&
+              typeof target.pageEnd === "number" &&
+              target.pageEnd >= target.pageStart
+                ? target.pageEnd - target.pageStart + 1
+                : 0;
+            const pagesPerSub = totalPages > 0 ? totalPages / subs.length : 0;
+            const parentPath = [...(target.hierarchyPath || []), target.title];
+
+            const generated = subs.map((subTitle, sIdx) => {
+              const pStart =
+                typeof target.pageStart === "number" && pagesPerSub > 0
+                  ? Math.round(target.pageStart + sIdx * pagesPerSub)
+                  : undefined;
+              const pEnd =
+                typeof target.pageStart === "number" && pagesPerSub > 0
+                  ? sIdx === subs.length - 1
+                    ? target.pageEnd
+                    : Math.max(pStart!, Math.round(target.pageStart + (sIdx + 1) * pagesPerSub) - 1)
+                  : undefined;
+              const estPages =
+                typeof pStart === "number" && typeof pEnd === "number" && pEnd >= pStart
+                  ? pEnd - pStart + 1
+                  : 0;
+              return {
+                ...target,
+                id: `${target.id}-sub-${now}-${sIdx}`,
+                topicNo: String(sIdx + 1).padStart(2, "0"),
+                title: subTitle,
+                defaultKeyword: subTitle.slice(0, 6),
+                hierarchyPath: parentPath,
+                subItems: undefined,
+                ...(typeof pStart === "number" ? { pageStart: pStart } : {}),
+                ...(typeof pEnd === "number" ? { pageEnd: pEnd } : {}),
+                estimatedMinutes:
+                  estPages > 0 ? Math.min(90, Math.max(15, Math.round(estPages * 2.5))) : 25,
+              };
+            });
+
+            const nextTopics = [
+              ...unit.topics.slice(0, idx),
+              ...generated,
+              ...unit.topics.slice(idx + 1),
+            ];
+            return { ...unit, topics: nextTopics };
+          }),
+        }));
+
+        return changed ? { ...prev, customSubjects: nextCustomSubjects } : prev;
+      });
+      return expandedCount;
+    },
+    [updateState]
+  );
+
+  /** 과목 내 PART(units)와 단원(topics)을 시작 페이지(pageStart) 오름차순으로 1탭 정렬 */
+  const sortSubjectUnitsByPage = useCallback(
+    (subjectId: string) => {
+      updateState((prev) => {
+        const nextCustomSubjects = (prev.customSubjects || []).map((subj) => {
+          if (subj.id !== subjectId) return subj;
+          const sortedUnits = subj.units
+            .map((u, uIdx) => {
+              const sortedTopics = [...u.topics].sort((a, b) => {
+                const pa = a.pageStart ?? Number.MAX_SAFE_INTEGER;
+                const pb = b.pageStart ?? Number.MAX_SAFE_INTEGER;
+                return pa - pb;
+              });
+              const minPage = sortedTopics.reduce(
+                (min, t) => (typeof t.pageStart === "number" && t.pageStart < min ? t.pageStart : min),
+                Number.MAX_SAFE_INTEGER
+              );
+              return { unit: { ...u, topics: sortedTopics }, minPage, uIdx };
+            })
+            .sort((a, b) => (a.minPage !== b.minPage ? a.minPage - b.minPage : a.uIdx - b.uIdx))
+            .map((x) => x.unit);
+          return { ...subj, units: sortedUnits };
+        });
+        return { ...prev, customSubjects: nextCustomSubjects };
+      });
+    },
+    [updateState]
+  );
+
   /** 할일 제목·과목 인라인 수정 */
   const updateTodo = useCallback(
     (
@@ -2424,6 +2526,8 @@ function useStudyCurriculumInternal() {
     addCustomTopicsBulk,
     deleteCustomTopic,
     reorderSubjectTopics,
+    expandTopicSubItems,
+    sortSubjectUnitsByPage,
     hideTopic,
     restoreHiddenTopic,
     toggleTodo,

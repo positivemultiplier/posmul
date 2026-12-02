@@ -75,6 +75,8 @@ export default function StudyHomePage() {
     archiveSubject,
     addCustomTopic,
     reorderSubjectTopics,
+    expandTopicSubItems,
+    sortSubjectUnitsByPage,
     hideTopic,
   } = useStudyCurriculum();
   const { joinedRooms, rooms, activeRoomId } = useStudyGroupsStore();
@@ -174,7 +176,7 @@ export default function StudyHomePage() {
         id: subj.id, title: subj.title, shortTitle: subj.shortTitle || subj.title, color,
         liveSeconds: baseSec + (isRunningThis ? quickTimer.elapsedSeconds : 0),
         isRunning: isRunningThis, dayTodos: todayTodosBySubject.get(subj.id) || [],
-        topics: subj.units.flatMap((u) => u.topics), completedRounds: rounds,
+        units: subj.units, topics: subj.units.flatMap((u) => u.topics), completedRounds: rounds,
         memoryHealthPct: trackedHealth ?? (rounds > 0 ? 92 : null),
       };
     });
@@ -454,10 +456,8 @@ export default function StudyHomePage() {
                 showHomeToast("단원 이름이 저장되었습니다.");
               }}
               onReorderTopics={reorderSubjectTopics}
-              onHideTopic={(topicId) => {
-                hideTopic(topicId);
-                showHomeToast("단원을 숨겼습니다.");
-              }}
+              onSortSubjectByPage={(id) => { sortSubjectUnitsByPage(id); showHomeToast("페이지 순서대로 정렬했습니다."); }}
+              onHideTopic={(topicId) => { hideTopic(topicId); showHomeToast("단원을 숨겼습니다."); }}
               onDoneEditing={() => setIsEditMode(false)}
             />
           ) : filterMode === "weeds" ? (
@@ -479,6 +479,10 @@ export default function StudyHomePage() {
               onStartTopic={handleStartTopic}
               onToggleTodo={handleToggleTodoWithGarden}
               onQuickRoundHarvest={handleQuickRoundHarvest}
+              onExpandTopicSubItems={(topicId) => {
+                const cnt = expandTopicSubItems(topicId);
+                if (cnt > 0) showHomeToast(`하위 소단원 ${cnt}개로 깔끔하게 펼쳤습니다!`);
+              }}
             />
           )}
         </section>

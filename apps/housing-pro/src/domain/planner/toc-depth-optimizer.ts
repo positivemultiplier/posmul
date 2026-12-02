@@ -1,13 +1,17 @@
 /**
- * 목차 자동 Depth 결정 알고리즘 (순수 TypeScript 도메인 엔진)
- * - 업로드된 목차 트리(level 0~3)를 분석하여
- *   1회 스톱워치 학습(25~55분 / 10~25p)과 Power J 회독표(권당 12~45단원)에
- *   가장 이상적인 체크포인트 Depth(1: 편/대단원 · 2: 장/중단원 · 3: 절/세부단원)를 자동 선정
+ * 목차 자동 Depth 결정 & 멀티 페이지 자동 정렬·과목 분리 도메인 엔진
+ * - 적응형("adaptive"): 기본 장(Chapter) 단위 유지 + 대형 장(25p+ 또는 소단원 4개+)만 소단원 그대로 펼침
+ * - 멀티 사진 업로드 시 pageStart 기준 오름차순 자동 정렬 + PART 01 리셋 시 과목 자동 분리
  */
 
-import type { TocDraftNode, TocLevel } from "@/components/study/toc-drag-builder";
+import {
+  createDraftNode,
+  draftNodesToSubjectInputs,
+  type TocDraftNode,
+  type TocLevel,
+} from "@/components/study/toc-drag-builder";
 
-export type ConcreteCheckpointDepth = 1 | 2 | 3;
+export type ConcreteCheckpointDepth = "adaptive" | 1 | 2 | 3;
 
 export interface DepthCandidateMetrics {
   depth: ConcreteCheckpointDepth;
@@ -19,6 +23,7 @@ export interface DepthCandidateMetrics {
   totalMinutes: number;
   score: number;
   isAvailable: boolean;
+  expandedBigChaptersCount?: number;
 }
 
 export interface AutoDepthRecommendation {
@@ -27,15 +32,17 @@ export interface AutoDepthRecommendation {
   candidates: DepthCandidateMetrics[];
   totalDetectedNodes: number;
   maxDetectedLevel: TocLevel;
+  bigChapterNames: string[];
 }
 
 const DEPTH_LABELS: Record<ConcreteCheckpointDepth, { label: string; shortLabel: string }> = {
+  adaptive: { label: "자동 맞춤 (큰 장만 펼침)", shortLabel: "자동 맞춤" },
   1: { label: "편 · 대단원 (넓게)", shortLabel: "편·대단원" },
   2: { label: "장 · 중단원 (표준)", shortLabel: "장·중단원" },
   3: { label: "절 · 세부단원 (촘촘히)", shortLabel: "절·세부단원" },
 };
 
-/** 인접한 pageStart를 이용해 누락된 pageEnd와 예상 시간 자동 보간 */
+/** 인접한 pageStart를 이용해 누락된 pageEnd 자동 보간 */
 function enrichPageRanges(nodes: TocDraftNode[]): TocDraftNode[] {
   const result = nodes.map((n) => ({ ...n }));
   for (let i = 0; i < result.length; i += 1) {
@@ -49,7 +56,6 @@ function enrichPageRanges(nodes: TocDraftNode[]): TocDraftNode[] {
         }
       }
       if (typeof cur.pageEnd !== "number") {
-        // 마지막 단원은 직전 단원들의 평균 페이지(기본 14p)로 추정
         cur.pageEnd = cur.pageStart + 13;
       }
     }
@@ -57,97 +63,90 @@ function enrichPageRanges(nodes: TocDraftNode[]): TocDraftNode[] {
   return result;
 }
 
-/** 특정 Depth를 체크포인트 기준으로 삼았을 때 생성될 실제 회독 단원 수·평균 분량 시뮬레이션 */
-function simulateDepth(
-  rawNodes: TocDraftNode[],
-  depth: ConcreteCheckpointDepth
-): { unitCount: number; totalMinutes: number; totalPages: number; pagedCount: number; exactLevelCount: number } {
-  const nodes = enrichPageRanges(rawNodes);
-  let unitCount = 0;
+/** 대형 챕터(하위 소단원 4개+ 또는 25p+ & 소단원 2개+) 이름 탐지 */
+function detectBigChapters(nodes: TocDraftNode[]): string[] {
+  const enriched = enrichPageRanges(nodes);
+  const names: string[] = [];
+  for (let i = 0; i < enriched.length; i += 1) {
+    const node = enriched[i];
+    if (node.level !== 2) continue;
+    let childCount = 0;
+    let maxChildPage = node.pageEnd ?? node.pageStart ?? 0;
+    for (let k = i + 1; k < enriched.length; k += 1) {
+      if (enriched[k].level <= 2) break;
+      if (enriched[k].level === 3) {
+        childCount += 1;
+        const cp = enriched[k].pageEnd ?? enriched[k].pageStart ?? 0;
+        if (cp > maxChildPage) maxChildPage = cp;
+      }
+    }
+    const spanPages =
+      typeof node.pageStart === "number" && maxChildPage >= node.pageStart
+        ? maxChildPage - node.pageStart + 1
+        : 0;
+    if (childCount >= 4 || (childCount >= 2 && spanPages >= 25)) {
+      names.push(node.title);
+    }
+  }
+  return names;
+}
+
+/** 특정 Depth(adaptive | 1 | 2 | 3) 적용 시 생성될 단원 수·평균 분량 시뮬레이션 */
+function simulateDepth(rawNodes: TocDraftNode[], depth: ConcreteCheckpointDepth) {
+  const enriched = enrichPageRanges(rawNodes);
+  const built = draftNodesToSubjectInputs({
+    nodes: enriched,
+    defaultSubjectTitle: "미리보기",
+    defaultColor: "#4F7CAC",
+    category: "기본",
+    checkpointDepth: depth,
+  });
+
+  const topics = built.flatMap((s) => s.units.flatMap((u) => u.topics));
   let totalMinutes = 0;
   let totalPages = 0;
   let pagedCount = 0;
-  let exactLevelCount = 0;
 
-  let hasCurrentCheckpoint = false;
-  let curStart: number | undefined;
-  let curEnd: number | undefined;
-  let curMin = 35;
-
-  const flushCheckpoint = () => {
-    if (!hasCurrentCheckpoint) return;
-    unitCount += 1;
-    if (typeof curStart === "number" && typeof curEnd === "number" && curEnd >= curStart) {
-      const pages = curEnd - curStart + 1;
-      totalPages += pages;
+  for (const t of topics) {
+    totalMinutes += t.estimatedMinutes ?? 35;
+    if (typeof t.pageStart === "number" && typeof t.pageEnd === "number" && t.pageEnd >= t.pageStart) {
+      totalPages += t.pageEnd - t.pageStart + 1;
       pagedCount += 1;
-      totalMinutes += Math.min(180, Math.max(15, Math.round(pages * 2.5)));
-    } else {
-      totalMinutes += curMin;
-    }
-    hasCurrentCheckpoint = false;
-    curStart = undefined;
-    curEnd = undefined;
-    curMin = 35;
-  };
-
-  for (let i = 0; i < nodes.length; i += 1) {
-    const node = nodes[i];
-    const nextNode = nodes[i + 1];
-    if (node.level === 0) {
-      flushCheckpoint();
-      continue;
-    }
-    if (node.level === depth) exactLevelCount += 1;
-
-    // 기준 Depth보다 깊은 항목은 직전 체크포인트의 하위 메모로 흡수
-    if (node.level > depth && hasCurrentCheckpoint) {
-      if (typeof node.pageEnd === "number" && (curEnd === undefined || node.pageEnd > curEnd)) {
-        curEnd = node.pageEnd;
-      } else if (typeof node.pageStart === "number" && (curEnd === undefined || node.pageStart > curEnd)) {
-        curEnd = node.pageStart;
-      }
-      continue;
-    }
-
-    const hasDeeperChild = Boolean(nextNode && nextNode.level > node.level);
-    const isCheckpoint = node.level === depth || (node.level < depth && !hasDeeperChild);
-    if (isCheckpoint) {
-      flushCheckpoint();
-      hasCurrentCheckpoint = true;
-      curStart = node.pageStart;
-      curEnd = node.pageEnd ?? node.pageStart;
-      curMin = node.estimatedMinutes ?? 35;
-    } else {
-      flushCheckpoint();
     }
   }
-  flushCheckpoint();
 
-  return { unitCount, totalMinutes, totalPages, pagedCount, exactLevelCount };
+  const exactLevelCount =
+    depth === "adaptive"
+      ? enriched.filter((n) => n.level >= 2).length
+      : enriched.filter((n) => n.level === depth).length;
+
+  return {
+    unitCount: topics.length,
+    totalMinutes,
+    totalPages,
+    pagedCount,
+    exactLevelCount,
+  };
 }
 
-/** 단원 수 적정성 점수 (12~45개 구간 최고점) */
 function scoreUnitCount(count: number): number {
   if (count <= 0) return -100;
-  if (count >= 12 && count <= 45) return 50;
+  if (count >= 12 && count <= 60) return 50;
   if (count >= 6 && count < 12) return 32 + (count - 6) * 2.5;
-  if (count > 45 && count <= 75) return 45 - (count - 45) * 0.8;
+  if (count > 60 && count <= 90) return 44 - (count - 60) * 0.6;
   if (count < 6) return Math.max(5, count * 6);
-  return Math.max(5, 20 - (count - 75) * 0.3);
+  return Math.max(5, 20 - (count - 90) * 0.25);
 }
 
-/** 단원당 평균 학습시간 적정성 점수 (25~55분 구간 최고점) */
 function scoreAvgMinutes(avgMin: number): number {
-  if (avgMin >= 25 && avgMin <= 55) return 35;
-  if (avgMin >= 15 && avgMin < 25) return 22 + (avgMin - 15) * 1.2;
-  if (avgMin > 55 && avgMin <= 90) return 34 - (avgMin - 55) * 0.5;
-  if (avgMin < 15) return 10;
+  if (avgMin >= 20 && avgMin <= 55) return 35;
+  if (avgMin >= 12 && avgMin < 20) return 22 + (avgMin - 12) * 1.4;
+  if (avgMin > 55 && avgMin <= 90) return 32 - (avgMin - 55) * 0.5;
   return 12;
 }
 
 /**
- * 목차 노드 목록을 분석해 최적 체크포인트 Depth와 설명 근거를 반환
+ * 목차 노드 목록을 분석해 최적 체크포인트 Depth(대형 챕터 있으면 adaptive 우선!)와 근거 반환
  */
 export function recommendOptimalTocDepth(nodes: TocDraftNode[]): AutoDepthRecommendation {
   const clean = nodes.filter((n) => n.title.trim().length > 0);
@@ -155,19 +154,28 @@ export function recommendOptimalTocDepth(nodes: TocDraftNode[]): AutoDepthRecomm
     (acc, n) => (n.level > acc ? n.level : acc),
     0
   );
+  const bigChapterNames = detectBigChapters(clean);
 
-  const depths: ConcreteCheckpointDepth[] = [1, 2, 3];
+  const depths: ConcreteCheckpointDepth[] = ["adaptive", 1, 2, 3];
   const candidates: DepthCandidateMetrics[] = depths.map((depth) => {
     const sim = simulateDepth(clean, depth);
     const avgMinutes = sim.unitCount > 0 ? Math.round(sim.totalMinutes / sim.unitCount) : 0;
     const avgPages = sim.pagedCount > 0 ? Math.round(sim.totalPages / sim.pagedCount) : null;
-    const isAvailable = sim.exactLevelCount > 0 || (depth === 2 && sim.unitCount > 0);
+    const isAvailable =
+      depth === "adaptive"
+        ? bigChapterNames.length > 0 && sim.unitCount > 0
+        : sim.exactLevelCount > 0 || (depth === 2 && sim.unitCount > 0);
 
-    // 실제 해당 레벨이 목차에 존재할 때 가산점 부여 (없는 레벨 추천 방지)
-    const presenceBonus = sim.exactLevelCount > 0 ? 18 : -25;
-    const standardBonus = depth === 2 ? 4 : 0;
+    const presenceBonus =
+      depth === "adaptive"
+        ? bigChapterNames.length > 0
+          ? 28
+          : -40
+        : sim.exactLevelCount > 0
+          ? 18
+          : -25;
     const score = Math.round(
-      scoreUnitCount(sim.unitCount) + scoreAvgMinutes(avgMinutes) + presenceBonus + standardBonus
+      scoreUnitCount(sim.unitCount) + scoreAvgMinutes(avgMinutes) + presenceBonus
     );
 
     return {
@@ -180,19 +188,22 @@ export function recommendOptimalTocDepth(nodes: TocDraftNode[]): AutoDepthRecomm
       totalMinutes: sim.totalMinutes,
       score,
       isAvailable,
+      ...(depth === "adaptive" ? { expandedBigChaptersCount: bigChapterNames.length } : {}),
     };
   });
 
   const best =
     [...candidates]
-      .filter((c) => c.unitCount > 0)
-      .sort((a, b) => b.score - a.score)[0] ?? candidates[1];
+      .filter((c) => c.unitCount > 0 && (c.depth !== "adaptive" || bigChapterNames.length > 0))
+      .sort((a, b) => b.score - a.score)[0] ?? candidates[2];
 
   const pageHint = best.avgPages ? ` · 평균 ${best.avgPages}p` : "";
   const reason =
-    best.unitCount > 0
-      ? `총 ${best.unitCount}개 단원(평균 ${best.avgMinutes}분${pageHint})으로 구성되어 1회독 스톱워치 리듬에 가장 알맞은 [${best.shortLabel}] 기준을 자동 선택했습니다.`
-      : "목차 사진을 올리거나 텍스트를 붙여넣으면 최적의 회독 단위를 자동 계산합니다.";
+    best.depth === "adaptive" && bigChapterNames.length > 0
+      ? `일반 장은 깔끔히 유지하고, 분량이 큰 [${bigChapterNames.slice(0, 2).join(", ")}${bigChapterNames.length > 2 ? ` 외 ${bigChapterNames.length - 2}개` : ""}]만 소단원으로 자동 펼쳐 총 ${best.unitCount}개 단원(평균 ${best.avgMinutes}분${pageHint})으로 맞췄습니다.`
+      : best.unitCount > 0
+        ? `총 ${best.unitCount}개 단원(평균 ${best.avgMinutes}분${pageHint})으로 구성되어 1회독 스톱워치 리듬에 가장 알맞은 [${best.shortLabel}] 기준을 자동 선택했습니다.`
+        : "목차 사진을 올리거나 텍스트를 붙여넣으면 최적의 회독 단위를 자동 계산합니다.";
 
   return {
     recommendedDepth: best.depth,
@@ -200,6 +211,77 @@ export function recommendOptimalTocDepth(nodes: TocDraftNode[]): AutoDepthRecomm
     candidates,
     totalDetectedNodes: clean.length,
     maxDetectedLevel,
+    bigChapterNames,
+  };
+}
+
+function extractPartNumber(title: string): number | null {
+  const m = title.match(/(?:PART|제)\s*0*(\d+)\s*(?:편|\||:|\s|$)/i);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * 멀티 페이지 스캔 결과를 페이지 번호(pageStart) 기준 오름차순 자동 정렬하고,
+ * PART 01이 다시 시작되면(예: 법규 PART 01 -> 실무 PART 01) 자동으로 과목(level 0) 경계 삽입
+ */
+export function mergeAndSortMultiPageTocBatches(params: {
+  pageBatches: Array<{ nodes: TocDraftNode[]; detectedTitle?: string }>;
+  fallbackTitle: string;
+}): { nodes: TocDraftNode[]; detectedTitle: string; reorderedByPage: boolean; autoSplitSubjectsCount: number } {
+  const { pageBatches, fallbackTitle } = params;
+  const withPageKey = pageBatches.map((batch, originalIndex) => {
+    const pages = batch.nodes
+      .map((n) => n.pageStart)
+      .filter((p): p is number => typeof p === "number" && p > 0);
+    const minPage = pages.length > 0 ? Math.min(...pages) : Number.MAX_SAFE_INTEGER;
+    return { ...batch, originalIndex, minPage };
+  });
+
+  const sorted = [...withPageKey].sort((a, b) => {
+    if (a.minPage !== b.minPage) return a.minPage - b.minPage;
+    return a.originalIndex - b.originalIndex;
+  });
+
+  const reorderedByPage = sorted.some((b, idx) => b.originalIndex !== idx);
+  const firstDetectedTitle =
+    sorted.find((b) => b.detectedTitle && b.detectedTitle.trim())?.detectedTitle?.trim() ||
+    fallbackTitle;
+
+  const combined: TocDraftNode[] = [];
+  let maxSeenPartNum = 0;
+  let subjectSplitIdx = 1;
+
+  for (const batch of sorted) {
+    for (let i = 0; i < batch.nodes.length; i += 1) {
+      const node = batch.nodes[i];
+      // 2번째 배치 이후 중복 level 0 헤더는 스킵 (단, PART 01 리셋으로 과목이 새로 시작할 때만 삽입)
+      if (combined.length > 0 && i === 0 && node.level === 0) {
+        continue;
+      }
+
+      if (node.level === 1) {
+        const partNo = extractPartNumber(node.title);
+        if (partNo === 1 && maxSeenPartNum >= 2) {
+          subjectSplitIdx += 1;
+          const inferredSubj =
+            node.title.replace(/^PART\s*0*1\s*[|:\-–—]?\s*/i, "").trim() ||
+            `과목 ${subjectSplitIdx}`;
+          combined.push(createDraftNode(0, `${inferredSubj} 영역`));
+          maxSeenPartNum = 1;
+        } else if (partNo !== null && partNo > maxSeenPartNum) {
+          maxSeenPartNum = partNo;
+        }
+      }
+
+      combined.push(node);
+    }
+  }
+
+  return {
+    nodes: combined,
+    detectedTitle: firstDetectedTitle,
+    reorderedByPage,
+    autoSplitSubjectsCount: subjectSplitIdx,
   };
 }
 
@@ -213,13 +295,11 @@ PART 01 공동주택관리법 p.12
 01. 동별 대표자 선출 및 결격사유 p.40
 02. 입주자대표회의 의결사항과 임원 p.56
 03. 관리규약의 제정 및 개정 절차 p.70
-제3장 관리비와 장기수선충당금 p.84
-01. 관리비 비목 및 회계감사 p.84
-02. 장기수선계획 수립·조정과 충당금 p.102
-PART 02 주택법 및 건축법 p.124
-제1장 주택의 건설과 공급 p.124
-01. 사업계획승인 및 감리제도 p.124
-02. 사용검사 및 매도청구 p.140
-제2장 하자담보책임 및 리모델링 p.156
-01. 담보책임기간과 하자보수보증금 p.156
-02. 증축형 리모델링 허가 요건 p.172`;
+04. 선거관리위원회 구성과 운영 p.82
+제3장 관리비와 장기수선충당금 p.94
+01. 관리비 비목 및 회계감사 p.94
+02. 장기수선계획 수립·조정과 충당금 p.112
+PART 02 주택법 및 건축법 p.134
+제1장 주택의 건설과 공급 p.134
+01. 사업계획승인 및 감리제도 p.134
+02. 사용검사 및 매도청구 p.150`;
