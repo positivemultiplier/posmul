@@ -2,7 +2,18 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CalendarClock, Check, Play, Plus, Settings2, Sparkles, Trash2 } from "lucide-react";
+import {
+  ArrowRight,
+  CalendarClock,
+  Check,
+  Pencil,
+  Play,
+  Plus,
+  Settings2,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import type {
   StudySessionLog,
   StudySubjectNode,
@@ -30,6 +41,10 @@ interface DailyTodoSectionProps {
     dueDate?: string;
   }) => void;
   onToggleTodo: (todoId: string) => void;
+  onUpdateTodo?: (
+    todoId: string,
+    patch: { title?: string; subjectId?: string; subjectTitle?: string; subjectColor?: string }
+  ) => void;
   onDeleteTodo: (todoId: string) => void;
   onStartTimerForTodo: (todo: StudyTodoItem) => void;
   onPlaceTodoToTimeline?: (todo: StudyTodoItem) => void;
@@ -44,6 +59,7 @@ export function DailyTodoSection({
   studySessions,
   onAddTodo,
   onToggleTodo,
+  onUpdateTodo,
   onDeleteTodo,
   onStartTimerForTodo,
   onPlaceTodoToTimeline,
@@ -52,6 +68,9 @@ export function DailyTodoSection({
   const [draft, setDraft] = useState("");
   const [selectedSubjectIdx, setSelectedSubjectIdx] = useState(0);
   const [selectedTopicId, setSelectedTopicId] = useState<string>("");
+  const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
+  const [editingSubjectId, setEditingSubjectId] = useState("");
 
   const dayTodos = useMemo(
     () => todos.filter((t) => t.dueDate === selectedDateISO),
@@ -298,6 +317,77 @@ export function DailyTodoSection({
               item.id,
               item.loggedSeconds ?? 0
             );
+            const isEditing = editingTodoId === item.id;
+            const handleSaveEdit = () => {
+              const clean = editingTitle.trim();
+              if (!clean || !onUpdateTodo) {
+                setEditingTodoId(null);
+                return;
+              }
+              const subjIdx = subjects.findIndex((s) => s.id === editingSubjectId);
+              const matched = subjIdx >= 0 ? subjects[subjIdx] : undefined;
+              onUpdateTodo(item.id, {
+                title: clean,
+                ...(matched
+                  ? {
+                      subjectId: matched.id,
+                      subjectTitle: matched.shortTitle || matched.title,
+                      subjectColor: getMutedSubjectColor(matched.title, matched.color, subjIdx),
+                    }
+                  : {}),
+              });
+              setEditingTodoId(null);
+            };
+
+            if (isEditing) {
+              return (
+                <li key={item.id} className="py-3 space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={editingSubjectId}
+                      onChange={(e) => setEditingSubjectId(e.target.value)}
+                      className="max-w-[100px] h-8 px-2 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border-strong)] text-xs text-[var(--hp-text)] truncate"
+                    >
+                      {subjects.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.shortTitle || s.title}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      autoFocus
+                      value={editingTitle}
+                      onChange={(e) => setEditingTitle(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleSaveEdit();
+                        }
+                        if (e.key === "Escape") setEditingTodoId(null);
+                      }}
+                      className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border-strong)] text-xs text-[var(--hp-text)] outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveEdit}
+                      className="h-8 px-2.5 rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-xs font-bold shrink-0"
+                    >
+                      저장
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingTodoId(null)}
+                      className="w-8 h-8 rounded-lg hover:bg-[var(--hp-surface)] flex items-center justify-center text-[var(--hp-text-3)] shrink-0"
+                      aria-label="수정 취소"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </li>
+              );
+            }
+
             return (
               <li
                 key={item.id}
@@ -370,6 +460,21 @@ export function DailyTodoSection({
                       title="이 할 일로 그룹 타이머 시작"
                     >
                       <Play className="w-3.5 h-3.5 stroke-[1.6]" />
+                    </button>
+                  )}
+                  {onUpdateTodo && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTodoId(item.id);
+                        setEditingTitle(item.title);
+                        setEditingSubjectId(item.subjectId || subjects[0]?.id || "");
+                      }}
+                      className="w-8 h-8 rounded-lg hover:bg-[var(--hp-surface)] flex items-center justify-center text-[var(--hp-text-3)] hover:text-[var(--hp-text)] transition"
+                      aria-label="할 일 수정"
+                      title="제목·과목 바로 수정"
+                    >
+                      <Pencil className="w-3.5 h-3.5 stroke-[1.5]" />
                     </button>
                   )}
                   <button

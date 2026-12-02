@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, Eraser, RotateCcw } from "lucide-react";
+import { ChevronDown, ChevronUp, Eraser, RotateCcw, Undo2 } from "lucide-react";
 import { TimelineMatchSummaryCard } from "@/components/study/planner/TimelineMatchSummaryCard";
 import {
   findCurrentOrUpcomingSlotPlan,
@@ -51,6 +51,7 @@ export function TenMinuteTimeline({
   const [selectedTopicId, setSelectedTopicId] = useState<string>("");
   const [rangeAnchorIdx, setRangeAnchorIdx] = useState<number | null>(null);
   const [showOvernight, setShowOvernight] = useState(false);
+  const [previousSlots, setPreviousSlots] = useState<Record<string, TimetableSlotLog> | null>(null);
 
   const nowInfo = isToday ? getCurrentTenMinuteSlotKey() : null;
   const nowSlotKey = nowInfo ? nowInfo.slotKey : null;
@@ -61,6 +62,7 @@ export function TenMinuteTimeline({
   );
 
   const handleClearAllPlans = () => {
+    setPreviousSlots({ ...daySlots });
     onUpdateSlots(selectedDateISO, (prev) => {
       const next: Record<string, TimetableSlotLog> = {};
       for (const [key, slot] of Object.entries(prev)) {
@@ -70,6 +72,13 @@ export function TenMinuteTimeline({
       return next;
     });
     setRangeAnchorIdx(null);
+  };
+
+  const handleUndo = () => {
+    if (!previousSlots) return;
+    const snap = previousSlots;
+    setPreviousSlots(null);
+    onUpdateSlots(selectedDateISO, () => snap);
   };
 
   const allHours = useMemo(() => getHoursFromReset(STUDY_DAY_RESET_HOUR), []);
@@ -138,6 +147,7 @@ export function TenMinuteTimeline({
   const paintSlotRange = (fromIdx: number, toIdx: number, isSingleToggle: boolean) => {
     const start = Math.min(fromIdx, toIdx);
     const end = Math.max(fromIdx, toIdx);
+    setPreviousSlots({ ...daySlots });
 
     onUpdateSlots(selectedDateISO, (prev) => {
       const next = { ...prev };
@@ -220,6 +230,17 @@ export function TenMinuteTimeline({
             <div className="font-semibold text-[var(--hp-text)]">실제 {actualMinutesLabel}</div>
             <div className="text-[var(--hp-text-3)]">계획 {formatCompactMinutes(planMinutes)}</div>
           </div>
+          {previousSlots && (
+            <button
+              type="button"
+              onClick={handleUndo}
+              className="w-8 h-8 rounded-lg bg-[var(--hp-surface)] border border-sky-500/40 text-[var(--hp-info)] flex items-center justify-center transition"
+              title="방금 타임라인 변경 되돌리기"
+              aria-label="방금 변경 되돌리기"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+          )}
           {plannedBlocks > 0 && (
             <button
               type="button"

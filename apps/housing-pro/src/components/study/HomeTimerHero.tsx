@@ -8,6 +8,7 @@ import {
   ChevronRight,
   CheckCircle2,
   GitCompareArrows,
+  HelpCircle,
   Play,
   Repeat,
   RotateCw,
@@ -45,6 +46,7 @@ interface HomeTimerHeroProps {
   onStartCurrentPlan?: (plan: CurrentSlotPlanInfo) => void;
   onStartQuickDefault?: () => void;
   onQuickRoundFromRecent?: (topicId: string) => void;
+  onOpenWelcomeGuide?: () => void;
   onOpenTimerOverlay: () => void;
   onJumpToWeedTab: () => void;
 }
@@ -79,6 +81,7 @@ export function HomeTimerHero({
   onStartCurrentPlan,
   onStartQuickDefault,
   onQuickRoundFromRecent,
+  onOpenWelcomeGuide,
   onOpenTimerOverlay,
   onJumpToWeedTab,
 }: HomeTimerHeroProps) {
@@ -115,6 +118,18 @@ export function HomeTimerHero({
           <Camera className="w-3.5 h-3.5 text-[var(--hp-warn)]" />
           <span>목차 스캔</span>
         </Link>
+
+        {onOpenWelcomeGuide && (
+          <button
+            type="button"
+            onClick={onOpenWelcomeGuide}
+            className="w-9 h-9 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] flex items-center justify-center text-[var(--hp-text-2)] hover:text-[var(--hp-text)] shrink-0 transition"
+            title="앱 사용 가이드 보기"
+            aria-label="앱 사용 가이드 보기"
+          >
+            <HelpCircle className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
       {/* 2. Power J 메인 순공 스톱워치 히어로 카드 */}

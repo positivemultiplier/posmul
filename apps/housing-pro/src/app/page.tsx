@@ -3,10 +3,27 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, Plus, Users } from "lucide-react";
+import { ChevronRight, Pencil, Users } from "lucide-react";
 import { MobileAppShell } from "@/components/mobile/mobile-app-shell";
-import { HomeTimerHero, type RecentStudyReviewShortcut } from "@/components/study/HomeTimerHero";
+import { HomeTimerHero } from "@/components/study/HomeTimerHero";
 import {
+  computeRoundCountsBySubjectAndTopic,
+  computeSubjectMemoryHealthMap,
+  computeTodayPlanMatch,
+  findRecentStudyShortcut,
+  groupTodosBySubject,
+} from "@/lib/home-study-selectors";
+import {
+  FirstVisitWelcomeModal,
+  WELCOME_SEEN_STORAGE_KEY,
+} from "@/components/study/FirstVisitWelcomeModal";
+import {
+  QUICK_GUIDE_DISMISSED_KEY,
+  QuickStartGuideCard,
+} from "@/components/study/QuickStartGuideCard";
+import { HomeQuickEditSubjectsList } from "@/components/study/HomeQuickEditSubjectsList";
+import {
+  autoScheduleTodosToTimeline,
   findCurrentOrUpcomingSlotPlan,
   type CurrentSlotPlanInfo,
 } from "@/domain/planner/auto-schedule-timeline";
@@ -22,12 +39,7 @@ import { useGlobalUx } from "@/components/mobile/global-ux-provider";
 import { getSavedPersonaMode } from "@/lib/pro-workspace-store";
 import { computeForgettingCurveReminders } from "@/lib/forgetting-curve";
 import { isCellHarvested } from "@/domain/garden/garden-rules";
-import {
-  getTimetableSlotActual,
-  getTimetableSlotPlan,
-  type StudyTodoItem,
-  type StudyTopicNode,
-} from "@/data/study-textbooks";
+import type { StudyTodoItem, StudyTopicNode } from "@/data/study-textbooks";
 import {
   getStudySecondsForDate,
   getSubjectSecondsForDate,
@@ -44,7 +56,7 @@ function formatKoreanDate(iso: string): string {
   return `${m}월 ${d}일 (${WEEKDAY_KO[dt.getDay()]})`;
 }
 
-export default function StudyHomeWithCozyGardenPage() {
+export default function StudyHomePage() {
   const router = useRouter();
   const {
     todayISO,
@@ -56,7 +68,14 @@ export default function StudyHomeWithCozyGardenPage() {
     timetablesByDate,
     toggleTodo,
     addTodo,
+    setTimetableSlots,
     cycleTopicRound,
+    updateSubjectCustomization,
+    updateTopicCustomization,
+    archiveSubject,
+    addCustomTopic,
+    reorderSubjectTopics,
+    hideTopic,
   } = useStudyCurriculum();
   const { joinedRooms, rooms, activeRoomId } = useStudyGroupsStore();
   const { activeTree, dailyField, harvestCell, lastNotice, clearNotice } = useProGarden();
@@ -64,170 +83,85 @@ export default function StudyHomeWithCozyGardenPage() {
 
   const [expandedSubjectId, setExpandedSubjectId] = useState<string | null>(null);
   const [filterMode, setFilterMode] = useState<HomeFilterMode>("all");
+  const [isEditMode, setIsEditMode] = useState(false);
+  const [showWelcome, setShowWelcome] = useState(false);
+  const [guideDismissed, setGuideDismissed] = useState(true);
   const [quickTodoText, setQuickTodoText] = useState("");
   const [quickTodoSubjectId, setQuickTodoSubjectId] = useState<string>("");
+  const [homeToast, setHomeToast] = useState<string | null>(null);
 
   useEffect(() => {
     if (getSavedPersonaMode() === "pro") {
       router.replace("/pro");
+      return;
     }
+    if (typeof window === "undefined") return;
+    const seen = window.localStorage.getItem(WELCOME_SEEN_STORAGE_KEY);
+    if (!seen) setShowWelcome(true);
+    const dismissed = window.localStorage.getItem(QUICK_GUIDE_DISMISSED_KEY);
+    setGuideDismissed(dismissed === "1");
   }, [router]);
 
-  const todayTodos = useMemo(
-    () => todos.filter((t) => t.dueDate === todayISO),
-    [todos, todayISO]
-  );
+  const showHomeToast = (msg: string) => {
+    setHomeToast(msg);
+    window.setTimeout(() => setHomeToast(null), 2800);
+  };
 
+  const closeWelcome = () => {
+    setShowWelcome(false);
+    if (typeof window !== "undefined") window.localStorage.setItem(WELCOME_SEEN_STORAGE_KEY, "1");
+  };
+
+  const dismissGuide = () => {
+    setGuideDismissed(true);
+    if (typeof window !== "undefined") window.localStorage.setItem(QUICK_GUIDE_DISMISSED_KEY, "1");
+  };
+
+  const todayTodos = useMemo(() => todos.filter((t) => t.dueDate === todayISO), [todos, todayISO]);
   const completedTodayTodosCount = useMemo(
     () => todayTodos.filter((t) => t.completed).length,
     [todayTodos]
   );
 
-  const { planMatchPct, plannedBlocksCount } = useMemo(() => {
-    const daySlots = timetablesByDate[todayISO] || {};
-    let planned = 0;
-    let matched = 0;
-    for (const slot of Object.values(daySlots)) {
-      const plan = getTimetableSlotPlan(slot);
-      if (!plan) continue;
-      planned += 1;
-      if (getTimetableSlotActual(slot)) matched += 1;
-    }
-    return {
-      plannedBlocksCount: planned,
-      planMatchPct: planned > 0 ? Math.round((matched / planned) * 100) : null,
-    };
-  }, [timetablesByDate, todayISO]);
-
+  const todaySlots = useMemo(() => timetablesByDate[todayISO] || {}, [timetablesByDate, todayISO]);
+  const { planMatchPct, plannedBlocksCount } = useMemo(
+    () => computeTodayPlanMatch(todaySlots),
+    [todaySlots]
+  );
   const harvestedCellsCount = useMemo(
     () => dailyField.cells.filter(isCellHarvested).length,
     [dailyField.cells]
   );
-
-  const currentPlan = useMemo(
-    () => findCurrentOrUpcomingSlotPlan(timetablesByDate[todayISO] || {}),
-    [timetablesByDate, todayISO]
+  const currentPlan = useMemo(() => findCurrentOrUpcomingSlotPlan(todaySlots), [todaySlots]);
+  const recentReview = useMemo(
+    () => findRecentStudyShortcut({ studySessions, subjects, todayISO }),
+    [studySessions, subjects, todayISO]
   );
-
-  const recentReview = useMemo<RecentStudyReviewShortcut | null>(() => {
-    const todaySess = studySessions.filter((s) => s.dateISO === todayISO && s.seconds >= 30);
-    const latest = todaySess[todaySess.length - 1];
-    if (!latest) return null;
-    let chapterCode: string | undefined;
-    if (latest.topicId) {
-      for (const s of subjects) {
-        for (const u of s.units) {
-          const t = u.topics.find((item) => item.id === latest.topicId);
-          if (t?.chapterCode) chapterCode = t.chapterCode;
-        }
-      }
-    }
-    return {
-      title: latest.title || latest.subjectTitle,
-      minutes: Math.max(1, Math.round(latest.seconds / 60)),
-      topicId: latest.topicId,
-      chapterCode,
-    };
-  }, [studySessions, subjects, todayISO]);
-
-  const handleStartCurrentPlan = (plan: CurrentSlotPlanInfo) => {
-    const matchedSubj = subjects.find(
-      (s) =>
-        s.shortTitle === plan.label ||
-        s.title === plan.label ||
-        (plan.topicId && s.units.some((u) => u.topics.some((t) => t.id === plan.topicId)))
-    );
-    startQuickTimer({
-      id: plan.topicId || plan.slotKey,
-      subjectId: matchedSubj?.id || subjects[0]?.id,
-      subjectTitle: matchedSubj?.shortTitle || plan.label,
-      subjectColor: plan.color,
-      topicId: plan.topicId,
-      title: plan.label,
-    });
-  };
-
-  const todayTodosBySubject = useMemo(() => {
-    const map = new Map<string, StudyTodoItem[]>();
-    for (const todo of todayTodos) {
-      const matched =
-        (todo.subjectId ? subjects.find((s) => s.id === todo.subjectId) : undefined) ||
-        subjects.find(
-          (s) =>
-            s.title === todo.subjectTitle ||
-            s.shortTitle === todo.subjectTitle ||
-            s.title.includes(todo.subjectTitle) ||
-            todo.subjectTitle.includes(s.shortTitle || s.title)
-        );
-      const key = matched?.id || subjects[0]?.id || "other";
-      const list = map.get(key) || [];
-      list.push(todo);
-      map.set(key, list);
-    }
-    return map;
-  }, [todayTodos, subjects]);
+  const todayTodosBySubject = useMemo(
+    () => groupTodosBySubject(todayTodos, subjects),
+    [todayTodos, subjects]
+  );
 
   const subjectSecondsMap = useMemo(
     () => getSubjectSecondsForDate(studySessions, subjects, todayISO),
     [studySessions, subjects, todayISO]
   );
-
   const topicSecondsMap = useMemo(
     () => getTopicSecondsForDate(studySessions, todayISO),
     [studySessions, todayISO]
   );
-
-  const { subjectRoundMap, topicRoundMap, totalReviewRounds } = useMemo(() => {
-    const topicToSubject = new Map<string, string>();
-    for (const subj of subjects) {
-      for (const unit of subj.units) {
-        for (const topic of unit.topics) topicToSubject.set(topic.id, subj.id);
-      }
-    }
-    const subjCounts = new Map<string, number>();
-    const topCounts = new Map<string, number>();
-    let total = 0;
-
-    for (const [key, cell] of Object.entries(matrixLogs)) {
-      if (cell.status !== "done" && cell.status !== "partial") continue;
-      total += 1;
-      const sep = key.indexOf("::");
-      if (sep <= 0) continue;
-      const topicId = key.slice(0, sep);
-      topCounts.set(topicId, (topCounts.get(topicId) ?? 0) + 1);
-      const subjId = topicToSubject.get(topicId);
-      if (subjId) subjCounts.set(subjId, (subjCounts.get(subjId) ?? 0) + 1);
-    }
-    for (const [topicId, recs] of Object.entries(roundsByTopic || {})) {
-      const doneCount = recs.filter((r) => r.status === "done").length;
-      if (doneCount > (topCounts.get(topicId) ?? 0)) {
-        const diff = doneCount - (topCounts.get(topicId) ?? 0);
-        total += diff;
-        topCounts.set(topicId, doneCount);
-        const subjId = topicToSubject.get(topicId);
-        if (subjId) subjCounts.set(subjId, (subjCounts.get(subjId) ?? 0) + diff);
-      }
-    }
-    return { subjectRoundMap: subjCounts, topicRoundMap: topCounts, totalReviewRounds: total };
-  }, [matrixLogs, roundsByTopic, subjects]);
-
+  const { subjectRoundMap, topicRoundMap, totalReviewRounds } = useMemo(
+    () => computeRoundCountsBySubjectAndTopic({ subjects, matrixLogs, roundsByTopic }),
+    [matrixLogs, roundsByTopic, subjects]
+  );
   const forgettingSummary = useMemo(
     () => computeForgettingCurveReminders({ todayISO, subjects, matrixLogs, maxItems: 8 }),
     [todayISO, subjects, matrixLogs]
   );
-
-  const subjectMemoryHealthMap = useMemo(() => {
-    const acc = new Map<string, { sum: number; count: number }>();
-    for (const item of forgettingSummary.urgentItems) {
-      const prev = acc.get(item.subject.id) ?? { sum: 0, count: 0 };
-      acc.set(item.subject.id, { sum: prev.sum + item.retentionPct, count: prev.count + 1 });
-    }
-    const result = new Map<string, number>();
-    for (const [subjId, v] of acc.entries()) {
-      result.set(subjId, Math.round(v.sum / Math.max(1, v.count)));
-    }
-    return result;
-  }, [forgettingSummary.urgentItems]);
+  const subjectMemoryHealthMap = useMemo(
+    () => computeSubjectMemoryHealthMap(forgettingSummary.urgentItems),
+    [forgettingSummary.urgentItems]
+  );
 
   const subjectRows = useMemo<HomeSubjectRow[]>(() => {
     return subjects.map((subj, idx) => {
@@ -237,54 +171,36 @@ export default function StudyHomeWithCozyGardenPage() {
       const rounds = subjectRoundMap.get(subj.id) ?? 0;
       const trackedHealth = subjectMemoryHealthMap.get(subj.id);
       return {
-        id: subj.id,
-        title: subj.title,
-        shortTitle: subj.shortTitle || subj.title,
-        color,
+        id: subj.id, title: subj.title, shortTitle: subj.shortTitle || subj.title, color,
         liveSeconds: baseSec + (isRunningThis ? quickTimer.elapsedSeconds : 0),
-        isRunning: isRunningThis,
-        dayTodos: todayTodosBySubject.get(subj.id) || [],
-        topics: subj.units.flatMap((u) => u.topics),
-        completedRounds: rounds,
+        isRunning: isRunningThis, dayTodos: todayTodosBySubject.get(subj.id) || [],
+        topics: subj.units.flatMap((u) => u.topics), completedRounds: rounds,
         memoryHealthPct: trackedHealth ?? (rounds > 0 ? 92 : null),
       };
     });
-  }, [
-    subjects,
-    subjectSecondsMap,
-    quickTimer,
-    todayTodosBySubject,
-    subjectRoundMap,
-    subjectMemoryHealthMap,
-  ]);
+  }, [subjects, subjectSecondsMap, quickTimer, todayTodosBySubject, subjectRoundMap, subjectMemoryHealthMap]);
 
-  const totalTodaySeconds = useMemo(() => {
-    const baseSec = getStudySecondsForDate(studySessions, todayISO);
-    return baseSec + (quickTimer.active ? quickTimer.elapsedSeconds : 0);
-  }, [studySessions, todayISO, quickTimer.active, quickTimer.elapsedSeconds]);
+  const totalTodaySeconds = useMemo(
+    () => getStudySecondsForDate(studySessions, todayISO) + (quickTimer.active ? quickTimer.elapsedSeconds : 0),
+    [studySessions, todayISO, quickTimer.active, quickTimer.elapsedSeconds]
+  );
+  const goalPct = useMemo(
+    () => Math.min(100, Math.round((totalTodaySeconds / Math.max(60, dailyGoalMinutes * 60)) * 100)),
+    [totalTodaySeconds, dailyGoalMinutes]
+  );
 
-  const goalPct = useMemo(() => {
-    const goalSec = Math.max(60, dailyGoalMinutes * 60);
-    return Math.min(100, Math.round((totalTodaySeconds / goalSec) * 100));
-  }, [totalTodaySeconds, dailyGoalMinutes]);
-
-  const activeGroup = useMemo(() => {
-    const found = joinedRooms.find((r) => r.id === activeRoomId);
-    return found || joinedRooms[0] || rooms[0] || null;
-  }, [joinedRooms, rooms, activeRoomId]);
-
+  const activeGroup = useMemo(
+    () => joinedRooms.find((r) => r.id === activeRoomId) || joinedRooms[0] || rooms[0] || null,
+    [joinedRooms, rooms, activeRoomId]
+  );
   const groupStudyingCount = useMemo(() => {
     if (!activeGroup) return 0;
-    const membersActive = activeGroup.members.filter((m) => m.isStudying).length;
-    return activeGroup.onlineCountOverride && membersActive > 0
-      ? activeGroup.onlineCountOverride
-      : membersActive;
+    const active = activeGroup.members.filter((m) => m.isStudying).length;
+    return activeGroup.onlineCountOverride && active > 0 ? activeGroup.onlineCountOverride : active;
   }, [activeGroup]);
 
   const triggerNextGardenHarvest = (exceededGoal = false) => {
-    const nextIdx = dailyField.cells.findIndex(
-      (c) => c.status === "PLANTED" || c.status === "WILTING"
-    );
+    const nextIdx = dailyField.cells.findIndex((c) => c.status === "PLANTED" || c.status === "WILTING");
     if (nextIdx !== -1) void harvestCell(nextIdx, { exceededGoal });
   };
 
@@ -295,8 +211,7 @@ export default function StudyHomeWithCozyGardenPage() {
   };
 
   const handleQuickRoundHarvest = (topicId: string, isWeed = false) => {
-    const cur = topicRoundMap.get(topicId) ?? 0;
-    cycleTopicRound(topicId, cur + 1, todayISO);
+    cycleTopicRound(topicId, (topicRoundMap.get(topicId) ?? 0) + 1, todayISO);
     triggerNextGardenHarvest(isWeed);
   };
 
@@ -305,23 +220,16 @@ export default function StudyHomeWithCozyGardenPage() {
       openTimerOverlay();
       return;
     }
-    const nextPendingTodo = row.dayTodos.find((t) => !t.completed);
+    const nextTodo = row.dayTodos.find((t) => !t.completed);
     startQuickTimer({
-      id: nextPendingTodo?.id || row.id,
-      subjectId: row.id,
-      subjectTitle: row.shortTitle,
-      subjectColor: nextPendingTodo?.subjectColor || row.color,
-      topicId: nextPendingTodo?.topicId,
-      todoId: nextPendingTodo?.id,
-      title: nextPendingTodo ? nextPendingTodo.title : `${row.shortTitle} 집중 학습`,
+      id: nextTodo?.id || row.id, subjectId: row.id, subjectTitle: row.shortTitle,
+      subjectColor: nextTodo?.subjectColor || row.color, topicId: nextTodo?.topicId,
+      todoId: nextTodo?.id, title: nextTodo ? nextTodo.title : `${row.shortTitle} 집중 학습`,
     });
   };
 
   const handleStartTopic = (row: HomeSubjectRow, topic: StudyTopicNode, topicIdx: number) => {
-    if (quickTimer.active && quickTimer.topicId === topic.id) {
-      openTimerOverlay();
-      return;
-    }
+    if (quickTimer.active && quickTimer.topicId === topic.id) { openTimerOverlay(); return; }
     startQuickTimer({
       id: topic.id, subjectId: row.id, subjectTitle: row.shortTitle,
       subjectColor: getMutedTopicColor(topic.color, topicIdx), topicId: topic.id,
@@ -330,15 +238,43 @@ export default function StudyHomeWithCozyGardenPage() {
   };
 
   const handleStartTodo = (row: HomeSubjectRow, todo: StudyTodoItem) => {
-    if (quickTimer.active && quickTimer.todoId === todo.id) {
-      openTimerOverlay();
-      return;
-    }
+    if (quickTimer.active && quickTimer.todoId === todo.id) { openTimerOverlay(); return; }
     startQuickTimer({
       id: todo.id, subjectId: row.id, subjectTitle: row.shortTitle,
       subjectColor: todo.subjectColor || row.color, topicId: todo.topicId,
       todoId: todo.id, title: todo.title,
     });
+  };
+
+  const handleStartCurrentPlan = (plan: CurrentSlotPlanInfo) => {
+    const matched = subjects.find(
+      (s) => s.shortTitle === plan.label || s.title === plan.label ||
+        (plan.topicId && s.units.some((u) => u.topics.some((t) => t.id === plan.topicId)))
+    );
+    startQuickTimer({
+      id: plan.topicId || plan.slotKey, subjectId: matched?.id || subjects[0]?.id,
+      subjectTitle: matched?.shortTitle || plan.label, subjectColor: plan.color,
+      topicId: plan.topicId, title: plan.label,
+    });
+  };
+
+  const handleAutoSeedTodayPlan = () => {
+    const firstSubj = subjects[0];
+    if (!firstSubj) return;
+    const sampleTopics = firstSubj.units.flatMap((u) => u.topics).slice(0, 2);
+    const color = getMutedSubjectColor(firstSubj.title, firstSubj.color, 0);
+    const subjTitle = firstSubj.shortTitle || firstSubj.title;
+    const createdTodos: StudyTodoItem[] = sampleTopics.map((t, i) => {
+      const title = `${t.topicNo ? `${t.topicNo}. ` : ""}${t.title}`;
+      if (!todayTodos.some((old) => old.title === title)) {
+        addTodo({ title, subjectId: firstSubj.id, subjectTitle: subjTitle, subjectColor: color, topicId: t.id, dueDate: todayISO });
+      }
+      return { id: `seed-now-${i}`, title, subjectId: firstSubj.id, subjectTitle: subjTitle, subjectColor: color, topicId: t.id, dueDate: todayISO, completed: false };
+    });
+    const res = autoScheduleTodosToTimeline({ daySlots: todaySlots, todos: createdTodos, subjects });
+    if (res.placedBlocksCount > 0) setTimetableSlots(todayISO, () => res.nextSlots);
+    closeWelcome();
+    showHomeToast(`오늘 할 일 ${createdTodos.length}건과 10분 계획을 자동 세팅했습니다!`);
   };
 
   const handleQuickAddTodo = () => {
@@ -354,13 +290,10 @@ export default function StudyHomeWithCozyGardenPage() {
   };
 
   const firstPendingTodo = todayTodos.find((t) => !t.completed);
-  const defaultStartLabel = firstPendingTodo
-    ? firstPendingTodo.title
-    : subjectRows[0]?.shortTitle;
+  const defaultStartLabel = firstPendingTodo ? firstPendingTodo.title : subjectRows[0]?.shortTitle;
   const handleStartQuickDefault = () => {
     if (firstPendingTodo) {
-      const matchedRow =
-        subjectRows.find((r) => r.id === firstPendingTodo.subjectId) || subjectRows[0];
+      const matchedRow = subjectRows.find((r) => r.id === firstPendingTodo.subjectId) || subjectRows[0];
       if (matchedRow) handleStartTodo(matchedRow, firstPendingTodo);
       return;
     }
@@ -371,6 +304,8 @@ export default function StudyHomeWithCozyGardenPage() {
     () => (filterMode === "today" ? subjectRows.filter((r) => r.dayTodos.length > 0) : subjectRows),
     [filterMode, subjectRows]
   );
+  const shouldShowQuickGuide =
+    !guideDismissed && !(todayTodos.length > 0 && totalTodaySeconds >= 60);
 
   return (
     <MobileAppShell>
@@ -396,35 +331,54 @@ export default function StudyHomeWithCozyGardenPage() {
           onStartCurrentPlan={handleStartCurrentPlan}
           onStartQuickDefault={defaultStartLabel ? handleStartQuickDefault : undefined}
           onQuickRoundFromRecent={(topicId) => handleQuickRoundHarvest(topicId, false)}
+          onOpenWelcomeGuide={() => setShowWelcome(true)}
           onOpenTimerOverlay={openTimerOverlay}
           onJumpToWeedTab={() => setFilterMode("weeds")}
         />
 
-        {lastNotice && (
-          <div className="mx-4 mt-1 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
-            <span className="text-emerald-300 font-medium truncate">{lastNotice.message}</span>
-            <button type="button" onClick={clearNotice} className="text-[var(--hp-text-3)] shrink-0">
+        {shouldShowQuickGuide && (
+          <QuickStartGuideCard
+            hasCustomOrActiveBook={subjects.length > 0}
+            hasTodayPlanOrBlocks={todayTodos.length > 0 || plannedBlocksCount > 0}
+            hasStudyTimeToday={totalTodaySeconds >= 60}
+            onAutoSeedTodayPlan={handleAutoSeedTodayPlan}
+            onStartQuickStudy={handleStartQuickDefault}
+            onOpenWelcome={() => setShowWelcome(true)}
+            onDismiss={dismissGuide}
+          />
+        )}
+
+        {(homeToast || lastNotice) && (
+          <div className="mx-4 mt-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+            <span className="text-[var(--hp-success)] font-medium truncate">
+              {homeToast || lastNotice?.message}
+            </span>
+            <button
+              type="button"
+              onClick={() => { setHomeToast(null); clearNotice(); }}
+              className="text-[var(--hp-text-3)] shrink-0"
+            >
               닫기
             </button>
           </div>
         )}
 
-        <section className="px-5 pt-3 pb-4 flex-1">
+        <section className="px-4 pt-3.5 pb-4 flex-1">
           <div className="flex items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)]">
               {[
                 { id: "all" as const, label: "전체 과목" },
                 { id: "today" as const, label: `오늘 ${todayTodos.length}` },
-                { id: "weeds" as const, label: `망각 잡초 ${forgettingSummary.urgentItems.length}` },
+                { id: "weeds" as const, label: `망각 ${forgettingSummary.urgentItems.length}` },
               ].map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setFilterMode(tab.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-                    filterMode === tab.id
+                  onClick={() => { setFilterMode(tab.id); setIsEditMode(false); }}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    filterMode === tab.id && !isEditMode
                       ? tab.id === "weeds"
-                        ? "bg-orange-500/90 text-white"
+                        ? "bg-orange-500 text-white"
                         : "bg-[var(--hp-accent)] text-[var(--hp-accent-fg)]"
                       : "text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
                   }`}
@@ -433,54 +387,80 @@ export default function StudyHomeWithCozyGardenPage() {
                 </button>
               ))}
             </div>
-            <Link
-              href="/study/planner"
-              className="text-[11px] text-[var(--hp-text-2)] hover:text-[var(--hp-text)] flex items-center gap-0.5 shrink-0"
+
+            <button
+              type="button"
+              onClick={() => setIsEditMode((v) => !v)}
+              className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition ${
+                isEditMode
+                  ? "bg-sky-500/15 border-sky-500/45 text-[var(--hp-info)]"
+                  : "bg-[var(--hp-surface)] border-[var(--hp-border)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
+              }`}
+              title="과목·단원 이름, 색상, 순서 바로 편집"
             >
-              <Plus className="w-3 h-3 stroke-[1.75]" />
-              <span>계획 추가</span>
-            </Link>
+              <Pencil className="w-3 h-3" />
+              <span>{isEditMode ? "편집중" : "편집"}</span>
+            </button>
           </div>
 
-          {/* 원라인 퀵 계획 추가 바 (홈에서 바로 오늘 할 일 등록 -> 즉시 타이머/수확) */}
-          {filterMode !== "weeds" && (
+          {!isEditMode && filterMode !== "weeds" && (
             <div className="mb-3 flex items-center gap-1.5 p-1.5 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)]">
               <select
                 value={quickTodoSubjectId || subjects[0]?.id || ""}
                 onChange={(e) => setQuickTodoSubjectId(e.target.value)}
-                className="max-w-[96px] bg-[var(--hp-bg)] border border-[var(--hp-border)] rounded-lg px-2 py-1.5 text-[11px] font-medium truncate"
+                className="max-w-[96px] h-8 bg-[var(--hp-bg)] border border-[var(--hp-border)] rounded-lg px-2 text-xs font-medium truncate"
                 aria-label="과목 선택"
               >
                 {subjects.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.shortTitle || s.title}
-                  </option>
+                  <option key={s.id} value={s.id}>{s.shortTitle || s.title}</option>
                 ))}
               </select>
               <input
                 type="text"
                 value={quickTodoText}
                 onChange={(e) => setQuickTodoText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleQuickAddTodo();
-                  }
-                }}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleQuickAddTodo(); } }}
                 placeholder="오늘 공부할 계획 한 줄 추가..."
                 className="flex-1 min-w-0 bg-transparent px-2 py-1 text-xs outline-none placeholder:text-[var(--hp-text-3)]"
               />
               <button
                 type="button"
                 onClick={handleQuickAddTodo}
-                className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold shrink-0 transition"
+                className="h-8 px-3 rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-xs font-bold shrink-0 transition"
               >
                 추가
               </button>
             </div>
           )}
 
-          {filterMode === "weeds" ? (
+          {isEditMode ? (
+            <HomeQuickEditSubjectsList
+              subjects={subjects}
+              onRenameSubject={(id, title) => {
+                updateSubjectCustomization(id, { title, shortTitle: title.slice(0, 6) });
+                showHomeToast("과목 이름이 저장되었습니다.");
+              }}
+              onRecolorSubject={(id, color) => updateSubjectCustomization(id, { color })}
+              onArchiveSubject={(id) => {
+                archiveSubject(id);
+                showHomeToast("과목을 숨겼습니다. (전체 교재·복원에서 언제든 복원)");
+              }}
+              onAddTopic={(unitId, title) => {
+                addCustomTopic(unitId, title, title.slice(0, 6), 30);
+                showHomeToast(`"${title}" 단원이 추가되었습니다.`);
+              }}
+              onRenameTopic={(topicId, title) => {
+                updateTopicCustomization(topicId, { title });
+                showHomeToast("단원 이름이 저장되었습니다.");
+              }}
+              onReorderTopics={reorderSubjectTopics}
+              onHideTopic={(topicId) => {
+                hideTopic(topicId);
+                showHomeToast("단원을 숨겼습니다.");
+              }}
+              onDoneEditing={() => setIsEditMode(false)}
+            />
+          ) : filterMode === "weeds" ? (
             <HomeWeedsList
               urgentItems={forgettingSummary.urgentItems}
               onQuickRoundHarvest={handleQuickRoundHarvest}
@@ -504,16 +484,16 @@ export default function StudyHomeWithCozyGardenPage() {
         </section>
 
         {activeGroup && (
-          <section className="px-5 pb-4">
+          <section className="px-4 pb-4">
             <div className="p-3.5 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] flex items-center justify-between gap-3">
               <Link href="/study-room" className="flex items-center gap-2.5 min-w-0 flex-1 text-left">
-                <Users className="w-4 h-4 stroke-[1.5] text-amber-400 shrink-0" />
+                <Users className="w-4 h-4 stroke-[1.5] text-[var(--hp-warn)] shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-[var(--hp-text)] truncate">
-                    {activeGroup.title} · 코지 스터디룸
+                  <div className="text-xs font-semibold text-[var(--hp-text)] truncate">
+                    {activeGroup.title} · 실시간 스터디룸
                   </div>
                   <div className="text-[11px] text-[var(--hp-text-2)] mt-0.5 hp-tabular">
-                    현재 {groupStudyingCount}명 함께 집중 중 · 실시간 순공 랭킹 서재 입장
+                    현재 {groupStudyingCount}명 함께 집중 중 · 순공 랭킹 서재 입장
                   </div>
                 </div>
               </Link>
@@ -527,6 +507,20 @@ export default function StudyHomeWithCozyGardenPage() {
             </div>
           </section>
         )}
+
+        <FirstVisitWelcomeModal
+          open={showWelcome}
+          onClose={closeWelcome}
+          onStartWithTocScan={() => {
+            closeWelcome();
+            router.push("/study/planner?openToc=1");
+          }}
+          onStartWithPresetDemo={handleAutoSeedTodayPlan}
+          onStartTimerNow={() => {
+            closeWelcome();
+            handleStartQuickDefault();
+          }}
+        />
       </div>
     </MobileAppShell>
   );

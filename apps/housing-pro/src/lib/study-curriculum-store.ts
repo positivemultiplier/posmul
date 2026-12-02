@@ -2325,6 +2325,35 @@ function useStudyCurriculumInternal() {
     [updateState]
   );
 
+  /** 할일 제목·과목 인라인 수정 */
+  const updateTodo = useCallback(
+    (
+      todoId: string,
+      patch: Partial<Pick<StudyTodoItem, "title" | "subjectId" | "subjectTitle" | "subjectColor">>
+    ) => {
+      updateState((prev) => {
+        const current =
+          prev.todosByBook[activeBook.id] ?? buildSeedTodos(activeBook, todayISO);
+        return {
+          ...prev,
+          todosByBook: {
+            ...prev.todosByBook,
+            [activeBook.id]: current.map((t) =>
+              t.id === todoId
+                ? {
+                    ...t,
+                    ...patch,
+                    title: patch.title !== undefined ? patch.title.trim() || t.title : t.title,
+                  }
+                : t
+            ),
+          },
+        };
+      });
+    },
+    [activeBook, todayISO, updateState]
+  );
+
   /** 할일 삭제 */
   const deleteTodo = useCallback(
     (todoId: string) => {
@@ -2399,6 +2428,7 @@ function useStudyCurriculumInternal() {
     restoreHiddenTopic,
     toggleTodo,
     addTodo,
+    updateTodo,
     deleteTodo,
   };
 }

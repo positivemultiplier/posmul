@@ -69,6 +69,7 @@ export default function StudyPlannerPage() {
     replaceCustomBookStructure,
     addTodo,
     toggleTodo,
+    updateTodo,
     deleteTodo,
     setTimetableSlots,
     cycleTopicRound,
@@ -437,6 +438,7 @@ export default function StudyPlannerPage() {
               studySessions={studySessions}
               onAddTodo={addTodo}
               onToggleTodo={handleToggleTodoWithGarden}
+              onUpdateTodo={updateTodo}
               onDeleteTodo={deleteTodo}
               onStartTimerForTodo={handleStartTimerForTodo}
               onPlaceTodoToTimeline={handlePlaceSingleTodo}
