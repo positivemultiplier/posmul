@@ -5,36 +5,38 @@
  */
 
 export const MUTED_SUBJECT_PALETTE: ReadonlyArray<{ keywords: string[]; hex: string }> = [
-  { keywords: ["민법"], hex: "#4F7CAC" },
-  { keywords: ["회계"], hex: "#C97B63" },
-  { keywords: ["시설"], hex: "#5B8C73" },
-  { keywords: ["법규", "관계법규"], hex: "#7D6FA3" },
-  { keywords: ["실무", "관리실무"], hex: "#B89B5E" },
+  { keywords: ["민법"], hex: "#4E89E8" },
+  { keywords: ["회계"], hex: "#E07A5F" },
+  { keywords: ["시설"], hex: "#2FA87E" },
+  { keywords: ["법규", "관계법규"], hex: "#8B74D6" },
+  { keywords: ["실무", "관리실무"], hex: "#D49B38" },
 ];
 
 const FALLBACK_MUTED_HEXES = [
-  "#4F7CAC",
-  "#C97B63",
-  "#5B8C73",
-  "#7D6FA3",
-  "#B89B5E",
-  "#6C8EAD",
-  "#A67C7C",
-  "#6B9080",
+  "#2FA87E",
+  "#4E89E8",
+  "#E07A5F",
+  "#8B74D6",
+  "#D49B38",
+  "#2CA6B8",
+  "#D96B8A",
+  "#6B9E59",
 ] as const;
 
-/** 단원별 기본 분산용 저채도 뮤트 10색 팔레트 */
+/** 단원별 분산용 세련 12색 팔레트 (눈이 편안하면서도 10분 타임라인에서 또렷하게 구분) */
 export const TOPIC_MUTED_PALETTE = [
-  "#4F7CAC", // 슬레이트 블루
-  "#C97B63", // 테라코타
-  "#5B8C73", // 세이지 그린
-  "#7D6FA3", // 뮤트 라벤더
-  "#B89B5E", // 앤틱 머스타드
-  "#5B8A9A", // 스틸 틸
-  "#B06C7A", // 더스티 로즈
-  "#7A8C5B", // 올리브
-  "#8A7360", // 웜 토프
-  "#6A7B9C", // 인디고 그레이
+  "#2FA87E", // 시그니처 에메랄드
+  "#4E89E8", // 코발트 블루
+  "#E07A5F", // 웜 코랄
+  "#8B74D6", // 소프트 바이올렛
+  "#D49B38", // 골드 앰버
+  "#2CA6B8", // 오션 틸
+  "#D96B8A", // 로즈 핑크
+  "#6B9E59", // 프레시 올리브
+  "#5D7CE2", // 인디고 스카이
+  "#C9825B", // 시나몬 테라코타
+  "#469C8B", // 민트 제이드
+  "#A274C4", // 오키드 퍼플
 ] as const;
 
 const LEGACY_BRIGHT_COLORS = new Set([

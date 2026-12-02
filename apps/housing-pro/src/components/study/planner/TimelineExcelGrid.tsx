@@ -178,14 +178,18 @@ export function TimelineExcelGrid({
                         backgroundColor: cell.actualColor
                           ? cell.actualColor
                           : cell.planColor
-                            ? `${cell.planColor}33`
+                            ? `${cell.planColor}28`
                             : "transparent",
                         borderColor: cell.actualColor
                           ? cell.actualColor
                           : cell.planColor
-                            ? `${cell.planColor}99`
+                            ? `${cell.planColor}88`
                             : "var(--hp-border)",
                         borderLeftWidth: samePrev ? 0 : 1,
+                        boxShadow:
+                          !cell.actualColor && cell.planColor && !samePrev
+                            ? `inset 3px 0 0 ${cell.planColor}`
+                            : undefined,
                       }}
                       title={cell.titleTooltip}
                       aria-label={`${hour}시 ${cell.slotIdx * 10}분 ${cell.displayLabel || "빈 칸"}`}

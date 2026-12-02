@@ -255,7 +255,7 @@ export function MobileAppShell({
                 ) : (
                   <Link
                     href={`/auth/login?next=${encodeURIComponent(pathname || "/")}`}
-                    className="h-8 px-2.5 rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-[11px] font-bold flex items-center justify-center hover:opacity-90 transition shrink-0"
+                    className="h-8 px-2.5 rounded-lg hp-cta-brand text-[11px] font-bold flex items-center justify-center transition shrink-0"
                   >
                     로그인
                   </Link>
@@ -350,10 +350,10 @@ export function MobileAppShell({
             <button
               type="button"
               onClick={() => setIsFabOpen(true)}
-              className="pointer-events-auto w-12 h-12 rounded-full bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] shadow-lg border border-[var(--hp-border-strong)] flex items-center justify-center hover:scale-[1.03] active:scale-95 transition"
+              className="pointer-events-auto w-12 h-12 rounded-full hp-cta-brand border border-emerald-300/35 flex items-center justify-center hover:scale-[1.04] active:scale-95 transition"
               aria-label="빠른 기록 및 실행"
             >
-              <Plus className="w-5 h-5 stroke-[2]" />
+              <Plus className="w-5 h-5 stroke-[2.2]" />
             </button>
           </div>
         )}
@@ -421,14 +421,23 @@ export function MobileAppShell({
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`flex flex-col items-center justify-center gap-1 min-h-[46px] transition ${
+                    className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] transition ${
                       item.active
-                        ? "text-[var(--hp-text)]"
+                        ? "text-[var(--hp-brand)]"
                         : "text-[var(--hp-text-3)] hover:text-[var(--hp-text-2)]"
                     }`}
                   >
-                    <Icon className={`w-[19px] h-[19px] ${item.active ? "stroke-[2]" : "stroke-[1.5]"}`} />
-                    <span className={`text-[10.5px] ${item.active ? "font-semibold" : "font-normal"}`}>
+                    {item.active && (
+                      <span className="absolute top-0 w-6 h-[2px] rounded-full bg-[var(--hp-brand)]" />
+                    )}
+                    <span
+                      className={`px-3 py-1 rounded-full flex items-center justify-center transition ${
+                        item.active ? "bg-[var(--hp-brand-soft)]" : ""
+                      }`}
+                    >
+                      <Icon className={`w-[19px] h-[19px] ${item.active ? "stroke-[2.2]" : "stroke-[1.6]"}`} />
+                    </span>
+                    <span className={`text-[10.5px] ${item.active ? "font-bold" : "font-medium"}`}>
                       {item.label}
                     </span>
                   </Link>

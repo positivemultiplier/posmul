@@ -113,10 +113,10 @@ export function HomeTimerHero({
 
         <Link
           href="/study/planner?openToc=1"
-          className="px-3 py-2 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-xs font-semibold text-[var(--hp-text)] inline-flex items-center gap-1.5 shrink-0 transition"
+          className="px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/35 hover:bg-amber-500/20 text-xs font-bold text-[var(--hp-warn)] inline-flex items-center gap-1.5 shrink-0 transition"
           title="교재 목차 사진으로 자동 단원 구성"
         >
-          <Camera className="w-3.5 h-3.5 text-[var(--hp-warn)]" />
+          <Camera className="w-3.5 h-3.5" />
           <span>목차 스캔</span>
         </Link>
 
@@ -134,7 +134,7 @@ export function HomeTimerHero({
       </div>
 
       {/* 2. Power J 메인 순공 스톱워치 히어로 카드 */}
-      <div className="rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border)] p-4 space-y-4">
+      <div className="rounded-2xl hp-hero-card border border-[var(--hp-border-strong)] p-4 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-[var(--hp-text-2)]">{dateLabel}</span>
           {overdueWeedsCount > 0 ? (
@@ -147,13 +147,13 @@ export function HomeTimerHero({
               <span>망각 복습 {overdueWeedsCount}건</span>
             </button>
           ) : (
-            <span className="text-[11px] text-[var(--hp-success)] font-semibold">
+            <span className="px-2 py-0.5 rounded-full bg-[var(--hp-brand-soft)] border border-[var(--hp-brand-border)] text-[11px] text-[var(--hp-brand)] font-semibold">
               기억 상태 양호
             </span>
           )}
         </div>
 
-        {/* 초대형 순공 시계 + 1초 원탭 시작 CTA */}
+        {/* 초대형 순공 시계 + 1초 원탭 시그니처 시작 CTA */}
         <div className="text-center space-y-3">
           <div className="flex items-center justify-center gap-2.5">
             {isQuickTimerActive && (
@@ -162,7 +162,7 @@ export function HomeTimerHero({
                 style={{ backgroundColor: quickTimerColor }}
               />
             )}
-            <span className="text-[46px] leading-none font-light tracking-tight hp-tabular text-[var(--hp-text)]">
+            <span className="text-[48px] leading-none font-light tracking-tight hp-tabular text-[var(--hp-text)]">
               {formatClockHHMMSS(totalTodaySeconds)}
             </span>
           </div>
@@ -171,19 +171,16 @@ export function HomeTimerHero({
             <button
               type="button"
               onClick={onOpenTimerOverlay}
-              className="w-full h-11 rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-xs font-bold flex items-center justify-center gap-2 shadow-sm hover:opacity-92 transition"
+              className="w-full h-11 rounded-xl hp-cta-brand text-xs font-bold flex items-center justify-center gap-2 transition"
             >
-              <span
-                className="w-2 h-2 rounded-full animate-pulse"
-                style={{ backgroundColor: quickTimerColor }}
-              />
+              <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
               <span>집중 중 · 그룹 타이머방 열기</span>
             </button>
           ) : currentPlan && onStartCurrentPlan ? (
             <button
               type="button"
               onClick={() => onStartCurrentPlan(currentPlan)}
-              className="w-full h-11 px-3.5 rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-xs font-bold flex items-center justify-between gap-2 shadow-sm hover:opacity-92 transition"
+              className="w-full h-11 px-3.5 rounded-xl hp-cta-brand text-xs font-bold flex items-center justify-between gap-2 transition"
             >
               <span className="flex items-center gap-2 min-w-0">
                 <Play className="w-3.5 h-3.5 fill-current shrink-0" />
@@ -191,14 +188,14 @@ export function HomeTimerHero({
                   {currentPlan.isRightNow ? "지금 계획" : `${currentPlan.minutesUntilStart}분 뒤 계획`} · {currentPlan.label}
                 </span>
               </span>
-              <span className="text-[11px] opacity-80 shrink-0">바로 시작</span>
+              <span className="text-[11px] opacity-90 shrink-0">바로 시작</span>
             </button>
           ) : (
             onStartQuickDefault && (
               <button
                 type="button"
                 onClick={onStartQuickDefault}
-                className="w-full h-11 px-3.5 rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-xs font-bold flex items-center justify-center gap-2 shadow-sm hover:opacity-92 transition"
+                className="w-full h-11 px-3.5 rounded-xl hp-cta-brand text-xs font-bold flex items-center justify-center gap-2 transition"
               >
                 <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                 <span className="truncate">
@@ -209,17 +206,17 @@ export function HomeTimerHero({
           )}
         </div>
 
-        {/* 목표 달성률 프로그레스 바 */}
+        {/* 목표 달성률 프로그레스 바 (시그니처 에메랄드→스카이 그라디언트) */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs hp-tabular">
             <span className="text-[var(--hp-text-2)]">
               오늘 목표 {formatCompactMinutes(dailyGoalMinutes)}
             </span>
-            <span className="font-bold text-[var(--hp-text)]">{goalPct}%</span>
+            <span className="font-bold text-[var(--hp-brand)]">{goalPct}%</span>
           </div>
           <div className="h-2 w-full rounded-full bg-[var(--hp-surface-2)] overflow-hidden">
             <div
-              className="h-full rounded-full bg-[var(--hp-accent)] transition-all duration-500"
+              className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-400 to-sky-400 transition-all duration-500"
               style={{ width: `${goalPct}%` }}
             />
           </div>

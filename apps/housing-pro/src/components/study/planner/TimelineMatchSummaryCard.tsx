@@ -57,10 +57,10 @@ export function TimelineMatchSummaryCard({
         <div
           className={`h-full rounded-full transition-all duration-500 ${
             (matchPct ?? 0) >= 80
-              ? "bg-emerald-400"
+              ? "bg-gradient-to-r from-emerald-500 to-teal-400"
               : (matchPct ?? 0) >= 50
-                ? "bg-sky-400"
-                : "bg-amber-400"
+                ? "bg-gradient-to-r from-sky-500 to-cyan-400"
+                : "bg-gradient-to-r from-amber-500 to-orange-400"
           }`}
           style={{ width: `${matchPct ?? 0}%` }}
         />
@@ -95,7 +95,7 @@ export function TimelineMatchSummaryCard({
               {currentPlan.isRightNow ? "지금 계획" : `${currentPlan.minutesUntilStart}분 뒤 계획`} · {currentPlan.label}
             </span>
           </div>
-          <span className="px-2.5 py-1 rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-[11px] font-bold inline-flex items-center gap-1 shrink-0 group-hover:opacity-90">
+          <span className="px-2.5 py-1 rounded-lg hp-cta-brand text-[11px] font-bold inline-flex items-center gap-1 shrink-0">
             <Play className="w-2.5 h-2.5 fill-current" />
             <span>바로 시작</span>
           </span>

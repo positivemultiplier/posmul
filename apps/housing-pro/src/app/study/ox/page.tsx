@@ -560,22 +560,42 @@ export default function StudyReviewOxPage() {
         ) : (
           <div className="flex-1 flex flex-col justify-between gap-5">
             <div className="space-y-3">
-              {/* 메타 바 */}
-              <div className="flex items-center justify-between text-[11px] hp-tabular text-[var(--hp-text-3)]">
-                <span>
-                  {currentCard.subject} · {currentCard.examYear}년
-                  {currentCard.repeatCount >= 2
-                    ? ` · ${currentCard.repeatCount}회 출제 (${getDistinctYearsLabel(currentCard)})`
-                    : ""}
-                </span>
-                <span>
-                  {index + 1}/{activeDeck.length}
-                  {correctStreak >= 2 ? ` · ${correctStreak}연속` : ""}
-                </span>
+              {/* 메타 바 + 시그니처 진행률 미니 바 */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] hp-tabular text-[var(--hp-text-3)]">
+                  <span className="truncate">
+                    {currentCard.subject} · {currentCard.examYear}년
+                    {currentCard.repeatCount >= 2
+                      ? ` · ${currentCard.repeatCount}회 출제 (${getDistinctYearsLabel(currentCard)})`
+                      : ""}
+                  </span>
+                  <span className="shrink-0 font-semibold text-[var(--hp-text-2)]">
+                    {index + 1}/{activeDeck.length}
+                    {correctStreak >= 2 ? (
+                      <span className="text-[var(--hp-brand)] ml-1">· {correctStreak}연속 🔥</span>
+                    ) : null}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-[var(--hp-surface-2)] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all duration-300"
+                    style={{
+                      width: `${Math.min(100, Math.round(((index + 1) / Math.max(1, activeDeck.length)) * 100))}%`,
+                    }}
+                  />
+                </div>
               </div>
 
-              {/* 메인 카드 (채점 후 반대어·개념 꼬리물기 활성화) */}
-              <div className="p-5 rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border-strong)] min-h-[200px] flex flex-col justify-between gap-4">
+              {/* 메인 카드 (채점 시 정답/오답 컬러 테두리 피드백 + 개념 꼬리물기 활성화) */}
+              <div
+                className={`p-5 rounded-2xl hp-hero-card border min-h-[200px] flex flex-col justify-between gap-4 transition-colors ${
+                  isCorrectPicked === true
+                    ? "border-emerald-500/60"
+                    : isCorrectPicked === false
+                      ? "border-rose-500/60"
+                      : "border-[var(--hp-border-strong)]"
+                }`}
+              >
                 <p className="text-[15px] leading-relaxed font-medium text-[var(--hp-text)]">
                   <ConceptLinkedText
                     text={currentCard.statement}
@@ -722,7 +742,7 @@ export default function StudyReviewOxPage() {
               <button
                 type="button"
                 onClick={handleNext}
-                className="w-full h-12 rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-sm font-semibold flex items-center justify-center gap-1.5 hover:opacity-90 transition"
+                className="w-full h-12 rounded-xl hp-cta-brand text-sm font-bold flex items-center justify-center gap-1.5 transition"
               >
                 <span>
                   {index + 1 >= activeDeck.length

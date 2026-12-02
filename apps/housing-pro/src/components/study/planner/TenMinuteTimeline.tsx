@@ -89,6 +89,7 @@ export function TenMinuteTimeline({
   const [selectedBrush, setSelectedBrush] = useState<TimelineBrushSelection | null>(null);
   const [recentBrushes, setRecentBrushes] = useState<TimelineBrushSelection[]>([]);
   const [isEraseMode, setIsEraseMode] = useState(false);
+  const [paintMode, setPaintMode] = useState<"range" | 3 | 6>("range");
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [rangeAnchorIdx, setRangeAnchorIdx] = useState<number | null>(null);
   const [showOvernight, setShowOvernight] = useState(false);
@@ -229,6 +230,18 @@ export function TenMinuteTimeline({
   const handleSlotTap = (slotKey: string) => {
     const idx = slotIndexMap.get(slotKey);
     if (idx === undefined) return;
+    // 1탭 30분(3칸) / 1시간(6칸) 쾌속 페인트 모드
+    if (!isEraseMode && paintMode !== "range") {
+      const existingPlan = getTimetableSlotPlan(daySlots[slotKey]);
+      if (existingPlan && activeBrush && existingPlan.label === activeBrush.label) {
+        paintSlotRange(idx, idx, true);
+      } else {
+        const endIdx = Math.min(orderedSlotKeys.length - 1, idx + paintMode - 1);
+        paintSlotRange(idx, endIdx, false);
+      }
+      setRangeAnchorIdx(null);
+      return;
+    }
     if (rangeAnchorIdx === null) {
       paintSlotRange(idx, idx, true);
       setRangeAnchorIdx(idx);
@@ -260,9 +273,15 @@ export function TenMinuteTimeline({
         <div>
           <h2 className="text-xs font-bold text-[var(--hp-text)]">10분 타임라인 · 계획 vs 실제</h2>
           <p className="text-[11px] text-[var(--hp-text-3)] mt-0.5">
-            {rangeAnchorIdx !== null
-              ? "끝 칸을 탭하면 시작~끝 구간이 한 번에 채워집니다."
-              : "시작 칸 → 끝 칸 2번 탭으로 10분 블록 배치"}
+            {isEraseMode
+              ? "지울 계획 칸을 탭하세요 (실제 순공은 보존)"
+              : paintMode === 3
+                ? "1탭으로 30분(3칸)씩 빠르게 배치됩니다"
+                : paintMode === 6
+                  ? "1탭으로 1시간(6칸)씩 빠르게 배치됩니다"
+                  : rangeAnchorIdx !== null
+                    ? "끝 칸을 탭하면 시작~끝 구간이 한 번에 채워집니다."
+                    : "시작 칸 → 끝 칸 2번 탭으로 10분 블록 배치"}
           </p>
         </div>
         <div className="text-right text-[11px] hp-tabular text-[var(--hp-text-2)] shrink-0 flex items-center gap-1.5">
@@ -363,42 +382,67 @@ export function TenMinuteTimeline({
         )}
       </div>
 
-      {/* 최근/추천 세부 단원 원탭 퀵칩 (최대 4개) + NOW 칩 */}
-      {(quickBrushChips.length > 0 || nowInfo) && (
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-            {quickBrushChips.map((chip) => {
-              const selected =
-                !isEraseMode &&
-                activeBrush?.subjectId === chip.subjectId &&
-                (activeBrush?.topicId || activeBrush?.label) === (chip.topicId || chip.label);
-              return (
-                <button
-                  key={`${chip.subjectId}-${chip.topicId || chip.label}`}
-                  type="button"
-                  onClick={() => handleSelectBrush(chip)}
-                  className={`px-2 py-1 rounded-lg text-[10.5px] flex items-center gap-1 whitespace-nowrap border transition ${
-                    selected
-                      ? "bg-[var(--hp-surface-2)] border-[var(--hp-border-strong)] text-[var(--hp-text)] font-semibold"
-                      : "bg-[var(--hp-surface)] border-[var(--hp-border)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
-                  }`}
-                >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: chip.color }}
-                  />
-                  <span className="max-w-[92px] truncate">{chip.label}</span>
-                </button>
-              );
-            })}
-          </div>
-          {nowInfo && (
-            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-[var(--hp-warn)] text-[10px] font-bold hp-tabular shrink-0">
-              NOW {String(nowInfo.hour).padStart(2, "0")}:{String(nowInfo.slotIndex * 10).padStart(2, "0")}
-            </span>
-          )}
+      {/* 최근/추천 세부 단원 원탭 퀵칩 + 1탭 30분/1시간 페인트 단위 토글 + NOW 칩 */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+          {quickBrushChips.map((chip) => {
+            const selected =
+              !isEraseMode &&
+              activeBrush?.subjectId === chip.subjectId &&
+              (activeBrush?.topicId || activeBrush?.label) === (chip.topicId || chip.label);
+            return (
+              <button
+                key={`${chip.subjectId}-${chip.topicId || chip.label}`}
+                type="button"
+                onClick={() => handleSelectBrush(chip)}
+                className={`px-2 py-1 rounded-lg text-[10.5px] flex items-center gap-1 whitespace-nowrap border transition ${
+                  selected
+                    ? "bg-[var(--hp-surface-2)] border-[var(--hp-border-strong)] text-[var(--hp-text)] font-semibold"
+                    : "bg-[var(--hp-surface)] border-[var(--hp-border)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
+                }`}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: chip.color }}
+                />
+                <span className="max-w-[82px] truncate">{chip.label}</span>
+              </button>
+            );
+          })}
         </div>
-      )}
+
+        <div className="flex items-center gap-1 shrink-0">
+          {(
+            [
+              { id: "range", label: "구간" },
+              { id: 3, label: "30m" },
+              { id: 6, label: "1h" },
+            ] as const
+          ).map((m) => (
+            <button
+              key={String(m.id)}
+              type="button"
+              onClick={() => {
+                setPaintMode(m.id);
+                setIsEraseMode(false);
+                setRangeAnchorIdx(null);
+              }}
+              className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold hp-tabular border transition ${
+                !isEraseMode && paintMode === m.id
+                  ? "bg-[var(--hp-brand-soft)] border-[var(--hp-brand-border)] text-[var(--hp-brand)]"
+                  : "bg-[var(--hp-surface)] border-[var(--hp-border)] text-[var(--hp-text-3)] hover:text-[var(--hp-text)]"
+              }`}
+              title={
+                m.id === "range"
+                  ? "시작→끝 2번 탭 자유 구간"
+                  : `원탭으로 ${m.label} 자동 배치`
+              }
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <TimelineExcelGrid
         visibleHours={visibleHours}

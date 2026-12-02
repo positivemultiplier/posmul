@@ -24,9 +24,9 @@ export function PracticeHubTabs() {
         <div className="flex-1 grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)]">
           <Link
             href="/study/solve"
-            className={`min-h-[36px] px-1.5 rounded-lg text-[11.5px] font-semibold flex items-center justify-center gap-1 transition ${
+            className={`min-h-[38px] px-1.5 rounded-lg text-[11.5px] font-bold flex items-center justify-center gap-1 transition ${
               isSolve
-                ? "bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] shadow-sm"
+                ? "hp-cta-brand"
                 : "text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
             }`}
           >
@@ -36,9 +36,9 @@ export function PracticeHubTabs() {
 
           <Link
             href="/study/ox"
-            className={`min-h-[36px] px-1.5 rounded-lg text-[11.5px] font-semibold flex items-center justify-center gap-1 transition ${
+            className={`min-h-[38px] px-1.5 rounded-lg text-[11.5px] font-bold flex items-center justify-center gap-1 transition ${
               isOx
-                ? "bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] shadow-sm"
+                ? "hp-cta-brand"
                 : "text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
             }`}
           >
@@ -48,9 +48,9 @@ export function PracticeHubTabs() {
 
           <Link
             href="/study/graph"
-            className={`min-h-[36px] px-1.5 rounded-lg text-[11.5px] font-semibold flex items-center justify-center gap-1 transition ${
+            className={`min-h-[38px] px-1.5 rounded-lg text-[11.5px] font-bold flex items-center justify-center gap-1 transition ${
               isGraph
-                ? "bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] shadow-sm"
+                ? "hp-cta-brand"
                 : "text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
             }`}
           >

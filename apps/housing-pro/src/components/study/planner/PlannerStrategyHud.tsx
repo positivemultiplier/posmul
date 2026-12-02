@@ -103,7 +103,7 @@ export function PlannerStrategyHud({
         <button
           type="button"
           onClick={onOpenTocModal}
-          className="h-9 px-3 rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-xs font-bold flex items-center gap-1.5 shrink-0 shadow-sm hover:opacity-90 transition"
+          className="h-9 px-3 rounded-xl hp-cta-brand text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
         >
           <Camera className="w-3.5 h-3.5" />
           <span>목차 사진 스캔</span>
