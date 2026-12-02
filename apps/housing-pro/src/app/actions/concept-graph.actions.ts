@@ -444,7 +444,7 @@ export async function fetchLive2ndGraphQuestionAction(input?: {
  * 지식맵 '단원별 기출' 선택용 단원 목록 집계 (초경량 컬럼만 조회)
  */
 export async function fetchGraphChapterSummaryAction(input?: {
-  subject?: "ALL" | "주택관리관계법규" | "공동주택관리실무";
+  subject?: "ALL" | "주택관리관계법규" | "공동주택관리실무" | "민법" | "회계원리" | "공동주택시설개론";
 }): Promise<{
   success: boolean;
   chapters: GraphChapterSummary[];
@@ -457,12 +457,13 @@ export async function fetchGraphChapterSummaryAction(input?: {
       .schema("vertical_housing")
       .from("exam_questions")
       .select("subject, detail_code, chapter_code, detail_title, chapter_title")
-      .eq("exam_stage", "2차")
       .eq("question_type", "OBJECTIVE")
       .neq("law_status", "DEPRECATED")
-      .limit(1000);
+      .limit(1500);
 
-    if (subjectFilter !== "ALL") {
+    if (subjectFilter === "ALL") {
+      query = query.eq("exam_stage", "2차");
+    } else {
       query = query.eq("subject", subjectFilter);
     }
 
@@ -527,7 +528,7 @@ export type GraphDifficultyFilter = "ALL" | "SA" | "SAB";
  * 지식맵 단원별 기출 점진적 배치 로드 (기본 5문항씩 초고속 조회 + 회독 난이도·문제량 조절)
  */
 export async function fetchChapterGraphQuestionsAction(input?: {
-  subject?: "ALL" | "주택관리관계법규" | "공동주택관리실무";
+  subject?: "ALL" | "주택관리관계법규" | "공동주택관리실무" | "민법" | "회계원리" | "공동주택시설개론";
   detailCode?: string | null;
   offset?: number;
   limit?: number;
@@ -570,17 +571,18 @@ export async function fetchChapterGraphQuestionsAction(input?: {
           "id, exam_year, exam_round, subject, detail_code, chapter_title, detail_title, importance_tier, question_number, question_text, box_content, correct_options",
           { count: "exact" }
         )
-        .eq("exam_stage", "2차")
         .eq("question_type", "OBJECTIVE")
         .neq("law_status", "DEPRECATED")
         .order("exam_year", { ascending: false })
         .order("question_number", { ascending: true });
 
-      if (subjectFilter !== "ALL") {
-        query = query.eq("subject", subjectFilter);
-      }
+      // 특정 단원 코드(1차/2차 포함 69개 단원)로 직결 진입 시에는 exam_stage 제약 해제
       if (detailCode) {
         query = query.or(`detail_code.eq.${detailCode},chapter_code.eq.${detailCode}`);
+      } else if (subjectFilter === "ALL") {
+        query = query.eq("exam_stage", "2차");
+      } else {
+        query = query.eq("subject", subjectFilter);
       }
       if (diff === "SA") {
         query = query.in("importance_tier", ["S", "A"]);

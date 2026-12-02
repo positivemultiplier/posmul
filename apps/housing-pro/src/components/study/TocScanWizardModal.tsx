@@ -52,14 +52,8 @@ interface TocScanWizardModalProps {
 }
 
 export function TocScanWizardModal({
-  isOpen,
-  onClose,
-  subjects,
-  categories,
-  onAddBook,
-  onOpenLibrary,
-  onAddFirstTopicsToToday,
-  onCompleteNotice,
+  isOpen, onClose, subjects, categories, onAddBook,
+  onOpenLibrary, onAddFirstTopicsToToday, onCompleteNotice,
 }: TocScanWizardModalProps) {
   const [step, setStep] = useState<"upload" | "review">("upload");
   const [images, setImages] = useState<PendingScanImage[]>([]);
@@ -80,6 +74,7 @@ export function TocScanWizardModal({
   );
   const [draftNodes, setDraftNodes] = useState<TocDraftNode[]>([]);
   const [selectedDepth, setSelectedDepth] = useState<ConcreteCheckpointDepth>(2);
+  const [scanSummaryNote, setScanSummaryNote] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -87,6 +82,7 @@ export function TocScanWizardModal({
     if (!isOpen) return;
     setStep("upload"); setImages([]); setShowTextMode(false); setRawText("");
     setErrorMsg(null); setNeedLoginHint(false); setDraftNodes([]); setBookTitle("");
+    setScanSummaryNote(null);
     setBookColor(getDistinctSubjectColor(subjects.length));
   }, [isOpen, subjects.length]);
 
@@ -156,28 +152,17 @@ export function TocScanWizardModal({
         setProgressLabel(`AI 목차 분석 중... (${i + 1}/${images.length}페이지)`);
 
         const res = await fetch("/api/books/parse-toc", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
+          method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            imageBase64: img.base64,
-            mimeType: img.mimeType,
+            imageBase64: img.base64, mimeType: img.mimeType,
             bookTitle: firstDetectedTitle || bookTitle.trim(),
             defaultSubjectTitle: firstDetectedTitle || bookTitle.trim() || "스캔 교재",
           }),
         });
 
         const rawBody = await res.text();
-        let data: {
-          success?: boolean;
-          detectedTitle?: string;
-          nodes?: ParsedTocNode[];
-          error?: string;
-        } = {};
-        try {
-          data = JSON.parse(rawBody) as typeof data;
-        } catch {
-          // 비JSON 에러 응답(Vercel 413/504 등)
-        }
+        let data: { success?: boolean; detectedTitle?: string; nodes?: ParsedTocNode[]; error?: string } = {};
+        try { data = JSON.parse(rawBody) as typeof data; } catch { /* 비JSON 에러 응답 무시 */ }
 
         if (res.status === 401) {
           setNeedLoginHint(true);
@@ -219,6 +204,16 @@ export function TocScanWizardModal({
           pageBatches,
           fallbackTitle: firstDetectedTitle || bookTitle.trim() || "새 스캔 교재",
         });
+        const partCount = merged.nodes.filter((n) => n.level === 1).length;
+        const subjectCount = merged.nodes.filter((n) => n.level === 0).length;
+        const summaryParts: string[] = [
+          pageBatches.length > 1
+            ? `사진 ${pageBatches.length}장 페이지 순 자동 정렬 완료`
+            : "목차 AI 분석 완료",
+        ];
+        if (subjectCount >= 2) summaryParts.push(`과목 ${subjectCount}개 자동 분리`);
+        if (partCount >= 1) summaryParts.push(`PART ${partCount}개 인식`);
+        setScanSummaryNote(summaryParts.join(" · "));
         applyParsedNodes(merged.nodes, merged.detectedTitle);
       } else {
         setErrorMsg("사진에서 목차 단원을 찾지 못했습니다. 글자가 잘 보이게 가까이 촬영해 주세요.");
@@ -430,6 +425,12 @@ export function TocScanWizardModal({
           ) : (
             <>
               {/* STEP 2: 자동 추출 책 정보 + 자동 Depth 결정 + 실시간 미리보기 */}
+              {scanSummaryNote && (
+                <div className="px-3 py-2 rounded-xl bg-emerald-500/12 border border-emerald-500/35 text-[11px] font-semibold text-[var(--hp-success)] flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{scanSummaryNote}</span>
+                </div>
+              )}
               <div className="p-3 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] space-y-2.5">
                 <input
                   type="text"

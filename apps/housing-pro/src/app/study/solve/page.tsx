@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, Loader2, RotateCw, X } from "lucide-react";
+import { ChevronRight, Loader2, Play, RotateCw, X } from "lucide-react";
 import { MobileAppShell } from "@/components/mobile/mobile-app-shell";
 import { PracticeHubTabs } from "@/components/study/practice-hub-tabs";
 import { SolveRunner } from "@/components/study/solve/SolveRunner";
@@ -307,16 +307,35 @@ export default function StudySolvePage() {
             )}
 
             {chapterCodeFilter && (
-              <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border-strong)] text-xs">
-                <span>선택 단원 필터 적용됨 ({filteredSets.length}개 세트)</span>
-                <button
-                  type="button"
-                  onClick={() => setChapterCodeFilter(null)}
-                  className="text-[var(--hp-text-2)] flex items-center gap-1"
-                >
-                  <X className="w-3.5 h-3.5 stroke-[1.5]" />
-                  <span>해제</span>
-                </button>
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-sky-500/12 border border-sky-500/35 text-xs">
+                <div className="min-w-0 truncate">
+                  <span className="font-semibold text-[var(--hp-info)]">
+                    선택 단원 필터
+                  </span>
+                  <span className="text-[var(--hp-text-2)] ml-1.5">
+                    ({filteredSets.length}개 세트)
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {filteredSets.length > 0 && !loadingSets && (
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenSet(filteredSets[0])}
+                      className="px-2.5 py-1 rounded-md bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-[11px] font-bold inline-flex items-center gap-1 hover:opacity-90 transition"
+                    >
+                      <Play className="w-3 h-3 fill-current" />
+                      <span>바로 풀기</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setChapterCodeFilter(null)}
+                    className="px-2 py-1 rounded-md border border-[var(--hp-border)] text-[11px] text-[var(--hp-text-2)] hover:text-[var(--hp-text)] inline-flex items-center gap-0.5"
+                  >
+                    <X className="w-3 h-3 stroke-[1.75]" />
+                    <span>해제</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -356,8 +375,21 @@ export default function StudySolvePage() {
                 </span>
               </div>
             ) : filteredSets.length === 0 ? (
-              <div className="py-14 text-center text-xs text-[var(--hp-text-3)]">
-                조건에 맞는 기출 세트가 없습니다.
+              <div className="py-12 px-4 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] text-center space-y-2.5 text-xs text-[var(--hp-text-3)]">
+                <p>조건에 맞는 기출 세트가 없습니다.</p>
+                {(chapterCodeFilter || subjectFilter !== "전체" || yearFilter !== "전체") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChapterCodeFilter(null);
+                      setSubjectFilter("전체");
+                      setYearFilter("전체");
+                    }}
+                    className="px-3.5 py-1.5 rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] font-semibold text-xs"
+                  >
+                    전체 기출 보기
+                  </button>
+                )}
               </div>
             ) : (
               <ul className="divide-y divide-[var(--hp-border)] border-y border-[var(--hp-border)]">

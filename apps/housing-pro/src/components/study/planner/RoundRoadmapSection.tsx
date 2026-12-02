@@ -20,6 +20,7 @@ import {
 import type { ChapterProgressSummary } from "@/app/actions/exam-study.actions";
 import { getMutedSubjectColor, getMutedTopicColor } from "@/lib/study-theme";
 import { resolveTopicExamLink } from "@/domain/study/topic-to-exam-matcher";
+import { parseStructuredHeading } from "@/domain/planner/toc-heading-format";
 
 interface RoundRoadmapSectionProps {
   todayISO: string;
@@ -162,6 +163,7 @@ export function RoundRoadmapSection({
           ? `p.${topic.pageStart}`
           : null;
     const subCount = topic.subItems?.length ?? 0;
+    const parsedTopic = parseStructuredHeading(topic.title);
     const examLink = resolveTopicExamLink({
       explicitChapterCode: topic.chapterCode,
       topicTitle: topic.title,
@@ -182,9 +184,16 @@ export function RoundRoadmapSection({
                 {topic.hierarchyPath[topic.hierarchyPath.length - 1]}
               </div>
             )}
-            <div className="text-[13.5px] font-semibold text-[var(--hp-text)] leading-snug">
-              {topic.topicNo ? `${topic.topicNo}. ` : ""}
-              {topic.title}
+            <div className="text-[13.5px] font-semibold text-[var(--hp-text)] leading-snug flex items-center gap-1.5 flex-wrap">
+              {parsedTopic.badge && (
+                <span className="px-1.5 py-0.2 rounded bg-[var(--hp-surface-2)] border border-[var(--hp-border)] text-[10px] font-bold text-[var(--hp-text-2)] hp-tabular shrink-0">
+                  {parsedTopic.badge}
+                </span>
+              )}
+              <span>
+                {!parsedTopic.badge && topic.topicNo ? `${topic.topicNo}. ` : ""}
+                {parsedTopic.label}
+              </span>
             </div>
             {pageSpan && (
               <div className="text-[11px] text-[var(--hp-text-3)] mt-0.5 hp-tabular">{pageSpan}</div>
@@ -372,10 +381,41 @@ export function RoundRoadmapSection({
 
       {hasPartGroups ? (
         <div className="space-y-2.5">
+          {unitGroups.length >= 2 && (
+            <div className="flex items-center justify-between px-1 text-[11px] text-[var(--hp-text-3)]">
+              <span>총 {unitGroups.length}개 PART</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const allOpen = unitGroups.every((g, i) => isUnitOpen(g.unit.id, i));
+                  const next: Record<string, boolean> = {};
+                  for (const g of unitGroups) next[g.unit.id] = !allOpen;
+                  setOpenUnitIds((prev) => ({ ...prev, ...next }));
+                }}
+                className="font-semibold text-[var(--hp-text-2)] hover:text-[var(--hp-text)] transition"
+              >
+                {unitGroups.every((g, i) => isUnitOpen(g.unit.id, i))
+                  ? "모두 접기"
+                  : "모두 펼치기"}
+              </button>
+            </div>
+          )}
           {unitGroups.map(({ unit, items, pageRange }, uIdx) => {
             const open = isUnitOpen(unit.id, uIdx);
             const hasBig = items.some((it) => (it.topic.subItems?.length ?? 0) >= 2);
             const unitDone = items.reduce((sum, it) => sum + it.completedCount, 0);
+            const unitProgressPct =
+              items.length > 0
+                ? Math.min(
+                    100,
+                    Math.round(
+                      (items.reduce((s, it) => s + Math.min(targetRounds, it.completedCount), 0) /
+                        Math.max(1, items.length * targetRounds)) *
+                        100
+                    )
+                  )
+                : 0;
+            const parsedUnit = parseStructuredHeading(unit.title);
             return (
               <div
                 key={unit.id}
@@ -395,8 +435,13 @@ export function RoundRoadmapSection({
                       <ChevronRight className="w-4 h-4 text-[var(--hp-text-2)] shrink-0" />
                     )}
                     <FolderOpen className="w-4 h-4 shrink-0" style={{ color: subjectColor }} />
+                    {parsedUnit.badge && (
+                      <span className="px-1.5 py-0.2 rounded bg-[var(--hp-bg)] border border-[var(--hp-border-strong)] text-[10px] font-bold text-[var(--hp-text-2)] hp-tabular shrink-0">
+                        {parsedUnit.badge}
+                      </span>
+                    )}
                     <span className="text-xs font-bold text-[var(--hp-text)] truncate">
-                      {unit.title}
+                      {parsedUnit.label}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 text-[11px] text-[var(--hp-text-2)] hp-tabular shrink-0">
@@ -412,6 +457,14 @@ export function RoundRoadmapSection({
                     )}
                   </div>
                 </button>
+                {unitProgressPct > 0 && (
+                  <div className="h-[2px] w-full bg-[var(--hp-surface-2)]">
+                    <div
+                      className="h-full transition-all duration-300"
+                      style={{ width: `${unitProgressPct}%`, backgroundColor: subjectColor }}
+                    />
+                  </div>
+                )}
                 {open && (
                   <ul className="px-3.5 divide-y divide-[var(--hp-border)] border-t border-[var(--hp-border)]">
                     {items.map((it) => renderTopicRow(it))}

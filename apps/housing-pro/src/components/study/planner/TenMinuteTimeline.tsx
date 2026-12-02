@@ -39,13 +39,8 @@ interface TenMinuteTimelineProps {
 const SLOTS_PER_HOUR = [0, 1, 2, 3, 4, 5] as const;
 
 export function TenMinuteTimeline({
-  selectedDateISO,
-  isToday = false,
-  subjects,
-  daySlots,
-  actualStudySeconds,
-  onUpdateSlots,
-  onStartPlanTimer,
+  selectedDateISO, isToday = false, subjects, daySlots, actualStudySeconds,
+  onUpdateSlots, onStartPlanTimer,
 }: TenMinuteTimelineProps) {
   const [brushIndex, setBrushIndex] = useState<number | "erase">(0);
   const [selectedTopicId, setSelectedTopicId] = useState<string>("");
@@ -104,18 +99,9 @@ export function TenMinuteTimeline({
   }, [orderedSlotKeys]);
 
   const {
-    planMinutes,
-    actualSlotMinutes,
-    plannedBlocks,
-    matchedBlocks,
-    unplannedActualBlocks,
-    matchPct,
+    planMinutes, actualSlotMinutes, plannedBlocks, matchedBlocks, unplannedActualBlocks, matchPct,
   } = useMemo(() => {
-    let planned = 0;
-    let actualCount = 0;
-    let matched = 0;
-    let unplanned = 0;
-
+    let planned = 0, actualCount = 0, matched = 0, unplanned = 0;
     for (const slot of Object.values(daySlots)) {
       const hasPlan = Boolean(getTimetableSlotPlan(slot));
       const hasActual = Boolean(getTimetableSlotActual(slot));
@@ -124,13 +110,9 @@ export function TenMinuteTimeline({
       if (hasPlan && hasActual) matched += 1;
       else if (hasActual && !hasPlan) unplanned += 1;
     }
-
     return {
-      planMinutes: planned * 10,
-      actualSlotMinutes: actualCount * 10,
-      plannedBlocks: planned,
-      matchedBlocks: matched,
-      unplannedActualBlocks: unplanned,
+      planMinutes: planned * 10, actualSlotMinutes: actualCount * 10,
+      plannedBlocks: planned, matchedBlocks: matched, unplannedActualBlocks: unplanned,
       matchPct: planned > 0 ? Math.round((matched / planned) * 100) : null,
     };
   }, [daySlots]);
@@ -143,6 +125,20 @@ export function TenMinuteTimeline({
   );
   const activeTopicIdx = activeTopics.findIndex((t) => t.id === selectedTopicId);
   const activeTopic = activeTopicIdx >= 0 ? activeTopics[activeTopicIdx] : null;
+  const activeBrushColor =
+    brushIndex === "erase"
+      ? null
+      : activeTopic
+        ? getMutedTopicColor(activeTopic.color, activeTopicIdx)
+        : activeSubject
+          ? getMutedSubjectColor(activeSubject.title, activeSubject.color, Number(brushIndex))
+          : null;
+  const activeBrushLabel =
+    brushIndex === "erase"
+      ? "지우개 (탭한 계획 칸 삭제)"
+      : activeTopic
+        ? `${activeSubject?.shortTitle || ""} · ${activeTopic.title}`
+        : activeSubject?.shortTitle || activeSubject?.title || "과목";
 
   const paintSlotRange = (fromIdx: number, toIdx: number, isSingleToggle: boolean) => {
     const start = Math.min(fromIdx, toIdx);
@@ -370,6 +366,27 @@ export function TenMinuteTimeline({
         </div>
       )}
 
+      {/* 선택 브러시 1줄 상태바 + 현재 시각(NOW) 표시 */}
+      <div className="px-3 py-1.5 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)] flex items-center justify-between gap-2 text-[11px]">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {activeBrushColor ? (
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: activeBrushColor }}
+            />
+          ) : (
+            <Eraser className="w-3 h-3 text-[var(--hp-text-2)] shrink-0" />
+          )}
+          <span className="text-[var(--hp-text-3)] shrink-0">브러시</span>
+          <span className="font-semibold text-[var(--hp-text)] truncate">{activeBrushLabel}</span>
+        </div>
+        {nowInfo && (
+          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-[var(--hp-warn)] text-[10px] font-bold hp-tabular shrink-0">
+            NOW {String(nowInfo.hour).padStart(2, "0")}:{String(nowInfo.slotIndex * 10).padStart(2, "0")}
+          </span>
+        )}
+      </div>
+
       {/* 10분 타임라인 그리드 (28px 넉넉한 터치 높이 + 블록 내 과목 약칭 직접 표시) */}
       <div className="rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] overflow-hidden">
         <div className="grid grid-cols-[42px_repeat(6,1fr)] border-b border-[var(--hp-border)] px-2 py-2 text-[11px] font-medium hp-tabular text-[var(--hp-text-2)] text-center">
@@ -500,18 +517,9 @@ export function TenMinuteTimeline({
       </div>
 
       <div className="flex items-center justify-end gap-3 text-[11px] text-[var(--hp-text-3)] flex-wrap">
-        <span className="flex items-center gap-1.5">
-          <span className="w-3 h-2 rounded-[2px] bg-[#4F7CAC] ring-1 ring-emerald-400/80" />
-          <span>계획 일치</span>
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-3 h-2 rounded-[2px] bg-[#4F7CAC]" />
-          <span>실제 순공</span>
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-3 h-2 rounded-[2px] bg-[#4F7CAC]/25 border border-[#4F7CAC]/70" />
-          <span>계획 블록</span>
-        </span>
+        <span className="flex items-center gap-1.5"><span className="w-3 h-2 rounded-[2px] bg-[#4F7CAC] ring-1 ring-emerald-400/80" />계획 일치</span>
+        <span className="flex items-center gap-1.5"><span className="w-3 h-2 rounded-[2px] bg-[#4F7CAC]" />실제 순공</span>
+        <span className="flex items-center gap-1.5"><span className="w-3 h-2 rounded-[2px] bg-[#4F7CAC]/25 border border-[#4F7CAC]/70" />계획 블록</span>
       </div>
     </section>
   );

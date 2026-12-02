@@ -347,21 +347,36 @@ export default function StudyReviewOxPage() {
         </div>
 
         {chapterFilter && (
-          <div className="px-3 py-1.5 rounded-lg bg-sky-500/12 border border-sky-500/35 flex items-center justify-between gap-2 text-xs">
+          <div className="px-3 py-2 rounded-lg bg-sky-500/12 border border-sky-500/35 flex items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-[var(--hp-info)] truncate">
-              단원 집중 O/X · {chapterFilterLabel || chapterFilter} ({cards.length}선지)
+              단원 집중 O/X · {chapterFilterLabel || chapterFilter}{" "}
+              {loading ? "(불러오는 중)" : `(${cards.length}선지)`}
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                setChapterFilter(null);
-                setChapterFilterLabel(null);
-              }}
-              className="text-[11px] text-[var(--hp-text-2)] hover:text-[var(--hp-text)] inline-flex items-center gap-0.5 shrink-0"
-            >
-              <X className="w-3 h-3" />
-              <span>전체</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Link
+                href={`/study/solve?chapter=${encodeURIComponent(chapterFilter)}`}
+                className="px-2 py-0.5 rounded bg-[var(--hp-bg)] border border-[var(--hp-border)] text-[10.5px] font-semibold text-[var(--hp-text)] hover:border-[var(--hp-border-strong)]"
+              >
+                기출
+              </Link>
+              <Link
+                href={`/study/graph?chapter=${encodeURIComponent(chapterFilter)}`}
+                className="px-2 py-0.5 rounded bg-[var(--hp-bg)] border border-[var(--hp-border)] text-[10.5px] font-semibold text-[var(--hp-text)] hover:border-[var(--hp-border-strong)]"
+              >
+                볼트
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setChapterFilter(null);
+                  setChapterFilterLabel(null);
+                }}
+                className="text-[11px] text-[var(--hp-text-2)] hover:text-[var(--hp-text)] inline-flex items-center gap-0.5"
+              >
+                <X className="w-3 h-3" />
+                <span>해제</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -369,12 +384,16 @@ export default function StudyReviewOxPage() {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
               {dynamicSubjectFilters.map((f) => {
-                const active = subjectFilter === f.key;
+                const active = !chapterFilter && subjectFilter === f.key;
                 return (
                   <button
                     key={f.key}
                     type="button"
-                    onClick={() => setSubjectFilter(f.key)}
+                    onClick={() => {
+                      setChapterFilter(null);
+                      setChapterFilterLabel(null);
+                      setSubjectFilter(f.key);
+                    }}
                     className={`px-2 py-1 rounded text-[11px] flex items-center gap-1 whitespace-nowrap border ${
                       active
                         ? "bg-[var(--hp-surface-2)] border-[var(--hp-border-strong)] text-[var(--hp-text)] font-medium"
@@ -398,11 +417,13 @@ export default function StudyReviewOxPage() {
                 <button
                   type="button"
                   onClick={() => {
+                    setChapterFilter(null);
+                    setChapterFilterLabel(null);
                     setOnlyRepeated((p) => !p);
                     setOnlyAmended(false);
                   }}
                   className={`px-2 py-1 rounded border ${
-                    onlyRepeated && !onlyAmended
+                    !chapterFilter && onlyRepeated && !onlyAmended
                       ? "bg-[var(--hp-surface-2)] border-[var(--hp-border-strong)] text-[var(--hp-text)]"
                       : "border-[var(--hp-border)] text-[var(--hp-text-3)]"
                   }`}
@@ -411,9 +432,13 @@ export default function StudyReviewOxPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setOnlyAmended((p) => !p)}
+                  onClick={() => {
+                    setChapterFilter(null);
+                    setChapterFilterLabel(null);
+                    setOnlyAmended((p) => !p);
+                  }}
                   className={`px-2 py-1 rounded border ${
-                    onlyAmended
+                    !chapterFilter && onlyAmended
                       ? "bg-[var(--hp-surface-2)] border-[var(--hp-border-strong)] text-[var(--hp-success)]"
                       : "border-[var(--hp-border)] text-[var(--hp-text-3)]"
                   }`}
@@ -679,17 +704,17 @@ export default function StudyReviewOxPage() {
                 <button
                   type="button"
                   onClick={() => handleJudge(true)}
-                  className="h-14 rounded-xl bg-[var(--hp-surface)] hover:bg-[var(--hp-surface-2)] border border-[var(--hp-border-strong)] text-sm font-semibold flex items-center justify-center gap-2 transition"
+                  className="h-14 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 text-sm font-bold text-[var(--hp-success)] flex items-center justify-center gap-2 transition"
                 >
-                  <Check className="w-4 h-4 stroke-[2]" />
+                  <Check className="w-4 h-4 stroke-[2.2]" />
                   <span>O (옳음)</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleJudge(false)}
-                  className="h-14 rounded-xl bg-[var(--hp-surface)] hover:bg-[var(--hp-surface-2)] border border-[var(--hp-border-strong)] text-sm font-semibold flex items-center justify-center gap-2 transition"
+                  className="h-14 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-sm font-bold text-[var(--hp-danger)] flex items-center justify-center gap-2 transition"
                 >
-                  <X className="w-4 h-4 stroke-[2]" />
+                  <X className="w-4 h-4 stroke-[2.2]" />
                   <span>X (틀림)</span>
                 </button>
               </div>
@@ -699,7 +724,11 @@ export default function StudyReviewOxPage() {
                 onClick={handleNext}
                 className="w-full h-12 rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-sm font-semibold flex items-center justify-center gap-1.5 hover:opacity-90 transition"
               >
-                <span>다음 카드</span>
+                <span>
+                  {index + 1 >= activeDeck.length
+                    ? "결과 확인"
+                    : `다음 카드 (${index + 2}/${activeDeck.length})`}
+                </span>
                 <ChevronRight className="w-4 h-4 stroke-[2]" />
               </button>
             )}

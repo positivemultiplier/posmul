@@ -49,21 +49,14 @@ interface DailyTodoSectionProps {
   onStartTimerForTodo: (todo: StudyTodoItem) => void;
   onPlaceTodoToTimeline?: (todo: StudyTodoItem) => void;
   onAutoScheduleAllTodos?: () => void;
+  scheduledTimeByTodoId?: Map<string, string>;
 }
 
 export function DailyTodoSection({
-  selectedDateISO,
-  yesterdayISO,
-  subjects,
-  todos,
-  studySessions,
-  onAddTodo,
-  onToggleTodo,
-  onUpdateTodo,
-  onDeleteTodo,
-  onStartTimerForTodo,
-  onPlaceTodoToTimeline,
-  onAutoScheduleAllTodos,
+  selectedDateISO, yesterdayISO, subjects, todos, studySessions,
+  onAddTodo, onToggleTodo, onUpdateTodo, onDeleteTodo,
+  onStartTimerForTodo, onPlaceTodoToTimeline, onAutoScheduleAllTodos,
+  scheduledTimeByTodoId,
 }: DailyTodoSectionProps) {
   const [draft, setDraft] = useState("");
   const [selectedSubjectIdx, setSelectedSubjectIdx] = useState(0);
@@ -418,22 +411,24 @@ export function DailyTodoSection({
                     >
                       {item.title}
                     </div>
-                    <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[var(--hp-text-3)] hp-tabular">
+                    <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[11px] text-[var(--hp-text-3)] hp-tabular">
                       <span
                         className="w-1.5 h-1.5 rounded-full shrink-0"
                         style={{ backgroundColor: dotColor }}
                       />
                       <span>{item.subjectTitle}</span>
+                      {scheduledTimeByTodoId?.get(item.id) && (
+                        <span className="px-1.5 py-0.2 rounded bg-sky-500/12 border border-sky-500/30 text-[var(--hp-info)] text-[10px] font-semibold">
+                          {scheduledTimeByTodoId.get(item.id)}
+                        </span>
+                      )}
                       {loggedSec > 0 && (
-                        <>
-                          <span>·</span>
-                          <span>
-                            누적{" "}
-                            {loggedSec >= 60
-                              ? formatCompactMinutes(Math.floor(loggedSec / 60))
-                              : `${loggedSec}초`}
-                          </span>
-                        </>
+                        <span>
+                          · 누적{" "}
+                          {loggedSec >= 60
+                            ? formatCompactMinutes(Math.floor(loggedSec / 60))
+                            : `${loggedSec}초`}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -444,9 +439,17 @@ export function DailyTodoSection({
                     <button
                       type="button"
                       onClick={() => onPlaceTodoToTimeline(item)}
-                      className="w-8 h-8 rounded-lg border border-[var(--hp-border)] hover:border-sky-400/50 hover:bg-sky-500/10 flex items-center justify-center text-[var(--hp-text-3)] hover:text-sky-400 transition"
+                      className={`w-8 h-8 rounded-lg border flex items-center justify-center transition ${
+                        scheduledTimeByTodoId?.has(item.id)
+                          ? "border-sky-500/45 bg-sky-500/12 text-[var(--hp-info)]"
+                          : "border-[var(--hp-border)] hover:border-sky-400/50 hover:bg-sky-500/10 text-[var(--hp-text-3)] hover:text-sky-400"
+                      }`}
                       aria-label={`${item.title} 10분 타임라인에 자동 배치`}
-                      title="10분 타임라인 빈 시간대에 자동 배치"
+                      title={
+                        scheduledTimeByTodoId?.has(item.id)
+                          ? `이미 배치됨 (${scheduledTimeByTodoId.get(item.id)})`
+                          : "10분 타임라인 빈 시간대에 자동 배치"
+                      }
                     >
                       <CalendarClock className="w-3.5 h-3.5 stroke-[1.6]" />
                     </button>

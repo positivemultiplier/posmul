@@ -63,7 +63,13 @@ const GRAPH_ROUND_PRESETS: Array<{
 
 type GraphSectionTab = "quiz" | "axes" | "nodes";
 type QuizSourceMode = "chapter_db" | "curated";
-type LiveSubjectFilter = "ALL" | "주택관리관계법규" | "공동주택관리실무";
+type LiveSubjectFilter =
+  | "ALL"
+  | "주택관리관계법규"
+  | "공동주택관리실무"
+  | "공동주택시설개론"
+  | "민법"
+  | "회계원리";
 
 type VaultFilterKey =
   | "stage2_all"
@@ -98,15 +104,7 @@ export default function KnowledgeGraphStudyPage() {
   const [chapters, setChapters] = useState<GraphChapterSummary[]>([]);
   const [loadingChapters, setLoadingChapters] = useState<boolean>(true);
   const [selectedChapterCode, setSelectedChapterCode] = useState<string | null>(null);
-
-  // URL ?chapter=LAW_02 등으로 진입 시 해당 단원 자동 선택
-  useEffect(() => {
-    if (typeof globalThis !== "undefined" && "location" in globalThis) {
-      const params = new globalThis.URLSearchParams(globalThis.location.search);
-      const ch = params.get("chapter");
-      if (ch) setSelectedChapterCode(ch);
-    }
-  }, []);
+  const [selectedChapterLabel, setSelectedChapterLabel] = useState<string | null>(null);
 
   const handleSelectGraphRound = (presetId: GraphRoundPresetId) => {
     const preset = GRAPH_ROUND_PRESETS.find((p) => p.id === presetId);
@@ -141,13 +139,20 @@ export default function KnowledgeGraphStudyPage() {
 
   const [activeTarget, setActiveTarget] = useState<KnowledgeTrailTarget | null>(null);
 
-  // URL ?chapter= 파라미터로 단원 직결 진입 시 자동 선택
+  // URL ?chapter= 파라미터로 단원 직결 진입 시 자동 선택 (1차/2차 전 단원 지원)
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const ch = params.get("chapter");
+    const lbl = params.get("label");
     if (ch) {
       setSelectedChapterCode(ch);
+      setSelectedChapterLabel(lbl);
+      if (ch.startsWith("FAC_")) setLiveSubject("공동주택시설개론");
+      else if (ch.startsWith("CIV_")) setLiveSubject("민법");
+      else if (ch.startsWith("ACC_")) setLiveSubject("회계원리");
+      else if (ch.startsWith("LAW_")) setLiveSubject("주택관리관계법규");
+      else if (ch.startsWith("PRA_")) setLiveSubject("공동주택관리실무");
       setSectionTab("quiz");
     }
   }, []);
@@ -204,7 +209,7 @@ export default function KnowledgeGraphStudyPage() {
         setTotalChapterQuestions(res.totalCount);
         setHasMoreQuestions(res.hasMore);
         if (res.questions.length === 0) {
-          setLiveError("선택한 단원에 연결된 2차 객관식 기출이 없습니다.");
+          setLiveError("선택한 단원에 연결된 객관식 기출이 없습니다.");
         }
       } else {
         setLiveError(res.error || "단원별 기출을 불러오지 못했습니다.");
@@ -657,14 +662,17 @@ export default function KnowledgeGraphStudyPage() {
                   </div>
                 </div>
 
-                {/* 1단계: 과목 선택 */}
+                {/* 1단계: 과목 선택 (2차 + 1차 전 과목 지원) */}
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                     {(
                       [
                         { key: "ALL", label: "2차 전체" },
                         { key: "주택관리관계법규", label: "법규" },
                         { key: "공동주택관리실무", label: "실무" },
+                        { key: "공동주택시설개론", label: "시설" },
+                        { key: "민법", label: "민법" },
+                        { key: "회계원리", label: "회계" },
                       ] as const
                     ).map((item) => (
                       <button
@@ -673,8 +681,9 @@ export default function KnowledgeGraphStudyPage() {
                         onClick={() => {
                           setLiveSubject(item.key);
                           setSelectedChapterCode(null);
+                          setSelectedChapterLabel(null);
                         }}
-                        className={`min-h-[34px] px-3 rounded-xl border text-xs font-black transition ${liveSubject === item.key
+                        className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-black shrink-0 transition ${liveSubject === item.key
                           ? "bg-white/[0.15] border-white/30 text-white"
                           : "bg-[#11121A] border-white/[0.08] text-slate-400 hover:text-white"
                           }`}
@@ -779,22 +788,40 @@ export default function KnowledgeGraphStudyPage() {
                 <span>단원 첫 5문항을 빠르게 불러오는 중...</span>
               </div>
             ) : quizSourceMode === "chapter_db" && liveError ? (
-              <div className="p-4 rounded-2xl bg-rose-950/30 border border-rose-500/30 text-sm text-rose-200 flex items-center justify-between gap-2">
-                <span>{liveError}</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void loadInitialChapterBatch(
-                      liveSubject,
-                      selectedChapterCode,
-                      difficultyFilter,
-                      maxQuestionCap
-                    )
-                  }
-                  className="px-3 py-1.5 rounded-xl bg-white/10 text-white text-xs font-black shrink-0"
-                >
-                  재시도
-                </button>
+              <div className="p-4 rounded-2xl bg-rose-950/30 border border-rose-500/30 text-sm text-rose-200 flex items-center justify-between gap-2 flex-wrap">
+                <span>
+                  {selectedChapterLabel ? `[${selectedChapterLabel}] ` : ""}
+                  {liveError}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {selectedChapterCode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedChapterCode(null);
+                        setSelectedChapterLabel(null);
+                        setLiveSubject("ALL");
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-black"
+                    >
+                      전체 단원 보기
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void loadInitialChapterBatch(
+                        liveSubject,
+                        selectedChapterCode,
+                        difficultyFilter,
+                        maxQuestionCap
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-xl bg-white/10 text-white text-xs font-black"
+                  >
+                    재시도
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="p-4 rounded-2xl bg-[#0E0F15] border border-white/[0.08] space-y-4">

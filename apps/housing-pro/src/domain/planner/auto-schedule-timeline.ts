@@ -186,3 +186,46 @@ export function autoScheduleTodosToTimeline(params: {
 
   return { nextSlots, placedTodosCount, placedBlocksCount, firstPlacedTimeLabel };
 }
+
+function formatSlotIndexToHHMM(slotKey: string, addMinutes = 0): string {
+  const [hStr, sStr] = slotKey.split("-");
+  const totalMin = Number(hStr) * 60 + Number(sStr) * 10 + addMinutes;
+  const h = Math.floor(totalMin / 60) % 24;
+  const m = totalMin % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+/**
+ * 오늘 할 일 중 이미 10분 타임라인에 계획 배치된 항목의 시간 구간 맵 반환
+ * 예: todoId -> "14:20~14:50"
+ */
+export function findTodoScheduledTimeMap(
+  daySlots: Record<string, TimetableSlotLog>,
+  todos: StudyTodoItem[]
+): Map<string, string> {
+  const result = new Map<string, string>();
+  if (todos.length === 0) return result;
+  const ordered = buildOrderedSlotKeys();
+
+  for (const todo of todos) {
+    let firstIdx = -1;
+    let lastIdx = -1;
+    for (let i = 0; i < ordered.length; i += 1) {
+      const plan = getTimetableSlotPlan(daySlots[ordered[i]]);
+      if (!plan) continue;
+      const isMatch =
+        (todo.topicId && plan.topicId === todo.topicId) || plan.label === todo.title;
+      if (isMatch) {
+        if (firstIdx < 0) firstIdx = i;
+        lastIdx = i;
+      }
+    }
+    if (firstIdx >= 0 && lastIdx >= firstIdx) {
+      const startLabel = formatSlotIndexToHHMM(ordered[firstIdx], 0);
+      const endLabel = formatSlotIndexToHHMM(ordered[lastIdx], 10);
+      result.set(todo.id, `${startLabel}~${endLabel}`);
+    }
+  }
+
+  return result;
+}

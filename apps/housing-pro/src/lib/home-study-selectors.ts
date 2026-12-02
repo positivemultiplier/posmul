@@ -15,6 +15,7 @@ import {
 } from "@/data/study-textbooks";
 import type { ForgettingRemindItem } from "@/lib/forgetting-curve";
 import type { RecentStudyReviewShortcut } from "@/components/study/HomeTimerHero";
+import { resolveTopicExamLink } from "@/domain/study/topic-to-exam-matcher";
 
 export function computeTodayPlanMatch(todaySlots: Record<string, TimetableSlotLog>): {
   plannedBlocksCount: number;
@@ -42,20 +43,33 @@ export function findRecentStudyShortcut(params: {
   const todaySess = studySessions.filter((s) => s.dateISO === todayISO && s.seconds >= 30);
   const latest = todaySess[todaySess.length - 1];
   if (!latest) return null;
-  let chapterCode: string | undefined;
+  let explicitCode: string | undefined;
+  let hierarchyPath: string[] | undefined;
+  let matchedSubjectTitle: string | undefined;
   if (latest.topicId) {
     for (const s of subjects) {
       for (const u of s.units) {
         const found = u.topics.find((item) => item.id === latest.topicId);
-        if (found?.chapterCode) chapterCode = found.chapterCode;
+        if (found) {
+          explicitCode = found.chapterCode;
+          hierarchyPath = found.hierarchyPath;
+          matchedSubjectTitle = s.title;
+        }
       }
     }
   }
+  const examLink = resolveTopicExamLink({
+    explicitChapterCode: explicitCode,
+    topicTitle: latest.title || latest.subjectTitle,
+    hierarchyPath,
+    subjectTitle: matchedSubjectTitle || latest.subjectTitle,
+  });
   return {
     title: latest.title || latest.subjectTitle,
     minutes: Math.max(1, Math.round(latest.seconds / 60)),
     topicId: latest.topicId,
-    chapterCode,
+    chapterCode: examLink.chapterCode ?? undefined,
+    oxKeyword: examLink.oxKeyword,
   };
 }
 

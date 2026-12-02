@@ -93,7 +93,12 @@ export function GroupFocusOverlay({
   const [subTab, setSubTab] = useState<OverlaySubTab>("seats");
   const [rankPeriod, setRankPeriod] = useState<"day" | "week">("day");
   const [isAddSlideActive, setIsAddSlideActive] = useState(false);
-  const [finishNotice, setFinishNotice] = useState<string | null>(null);
+  const [finishNotice, setFinishNotice] = useState<{
+    message: string;
+    topicId?: string;
+    roundMarked?: boolean;
+  } | null>(null);
+  const finishTimerRef = useRef<number | null>(null);
 
   // 손가락 터치 + 마우스 드래그 스와이프 추적
   const pointerStartRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
@@ -126,7 +131,8 @@ export function GroupFocusOverlay({
     addGroupChat,
   } = useStudyGroupsStore();
   const { isLoggedIn, profile, setLocalPmpBalance } = useStudyAuth();
-  const { todayISO, studySessions, todos, toggleTodo } = useStudyCurriculum();
+  const { todayISO, studySessions, todos, roundsByTopic, toggleTodo, cycleTopicRound } =
+    useStudyCurriculum();
 
   const roomList = useMemo(
     () => (joinedRooms.length > 0 ? joinedRooms : rooms.slice(0, 2)),
@@ -323,9 +329,16 @@ export function GroupFocusOverlay({
   };
 
   const handleFinish = () => {
+    const endedTopicId = timer.topicId;
     const { savedSeconds, topicTitle } = onStopAndSave();
     setDisplayMode("group");
 
+    if (finishTimerRef.current) {
+      window.clearTimeout(finishTimerRef.current);
+      finishTimerRef.current = null;
+    }
+
+    let message: string | null = null;
     if (savedSeconds >= 600) {
       void grantAppStudyPmpAction({ kind: "FOCUS" }).then((res) => {
         if (res.success && typeof res.newBalance === "number") {
@@ -333,17 +346,37 @@ export function GroupFocusOverlay({
         }
       });
       const mins = Math.round(savedSeconds / 60);
-      setFinishNotice(`${topicTitle} ${mins}분 기록 완료 · 집중 PMP 적립 요청됨`);
-      window.setTimeout(() => setFinishNotice(null), 2600);
+      message = `${topicTitle} ${mins}분 기록 완료 · 집중 PMP 적립 요청됨`;
     } else if (savedSeconds >= 60) {
       const mins = Math.floor(savedSeconds / 60);
       const secs = savedSeconds % 60;
-      setFinishNotice(`${topicTitle} ${mins}분 ${secs}초 타임라인에 자동 기록됨`);
-      window.setTimeout(() => setFinishNotice(null), 2400);
+      message = `${topicTitle} ${mins}분 ${secs}초 타임라인에 자동 기록됨`;
     } else if (savedSeconds >= 5) {
-      setFinishNotice(`${topicTitle} ${savedSeconds}초 순공시간에 기록됨`);
-      window.setTimeout(() => setFinishNotice(null), 2200);
+      message = `${topicTitle} ${savedSeconds}초 순공시간에 기록됨`;
     }
+
+    if (message) {
+      setFinishNotice({ message, topicId: endedTopicId });
+      finishTimerRef.current = window.setTimeout(
+        () => setFinishNotice(null),
+        endedTopicId ? 6000 : 2800
+      );
+    }
+  };
+
+  const handleMarkRoundFromNotice = () => {
+    if (!finishNotice?.topicId || finishNotice.roundMarked) return;
+    const prevRounds = (roundsByTopic[finishNotice.topicId] || []).filter(
+      (r) => r.status === "done"
+    ).length;
+    cycleTopicRound(finishNotice.topicId, prevRounds + 1, todayISO);
+    setFinishNotice((prev) =>
+      prev
+        ? { ...prev, message: `${prev.message} · +1R 회독 기록 완료!`, roundMarked: true }
+        : null
+    );
+    if (finishTimerRef.current) window.clearTimeout(finishTimerRef.current);
+    finishTimerRef.current = window.setTimeout(() => setFinishNotice(null), 2200);
   };
 
   const wizardTargetRoom = useMemo(
@@ -357,8 +390,27 @@ export function GroupFocusOverlay({
   if (!timer.active || !timer.overlayOpen) {
     if (!finishNotice) return null;
     return (
-      <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[90] max-w-[420px] w-[92%] px-4 py-2.5 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border-strong)] text-xs font-medium text-[var(--hp-text)] shadow-xl text-center">
-        {finishNotice}
+      <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[90] max-w-[430px] w-[92%] px-3.5 py-2.5 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border-strong)] text-xs font-medium text-[var(--hp-text)] shadow-xl flex items-center justify-between gap-2">
+        <span className="truncate">{finishNotice.message}</span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {finishNotice.topicId && !finishNotice.roundMarked && (
+            <button
+              type="button"
+              onClick={handleMarkRoundFromNotice}
+              className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/45 text-[var(--hp-success)] text-[11px] font-bold hover:bg-emerald-500/30 transition"
+            >
+              +1R 회독
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setFinishNotice(null)}
+            className="p-1 text-[var(--hp-text-3)] hover:text-[var(--hp-text)]"
+            aria-label="알림 닫기"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
     );
   }

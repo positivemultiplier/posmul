@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
-  AlertCircle,
   BookOpen,
   Check,
   ChevronDown,
@@ -13,9 +12,8 @@ import {
   Play,
   RotateCw,
   Scissors,
-  Sparkles,
+  X,
 } from "lucide-react";
-import type { ForgettingRemindItem } from "@/lib/forgetting-curve";
 import type {
   StudySessionLog,
   StudyTodoItem,
@@ -29,6 +27,9 @@ import {
   getMutedTopicColor,
 } from "@/lib/study-theme";
 import { resolveTopicExamLink } from "@/domain/study/topic-to-exam-matcher";
+import { parseStructuredHeading } from "@/domain/planner/toc-heading-format";
+
+export { HomeWeedsList } from "@/components/garden/HomeWeedsList";
 
 export interface HomeSubjectRow {
   id: string;
@@ -42,73 +43,6 @@ export interface HomeSubjectRow {
   topics: StudyTopicNode[];
   completedRounds: number;
   memoryHealthPct: number | null;
-}
-
-interface HomeWeedsListProps {
-  urgentItems: ForgettingRemindItem[];
-  onQuickRoundHarvest: (topicId: string, isWeed?: boolean) => void;
-}
-
-export function HomeWeedsList({ urgentItems, onQuickRoundHarvest }: HomeWeedsListProps) {
-  if (urgentItems.length === 0) {
-    return (
-      <div className="rounded-2xl border border-dashed border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 text-center space-y-1.5">
-        <Sparkles className="w-5 h-5 text-[var(--hp-success)] mx-auto" />
-        <p className="text-xs font-semibold">지금 당장 시들어가는 망각 복습 단원이 없습니다!</p>
-        <p className="text-[11px] text-[var(--hp-text-2)]">
-          회독을 기록하면 에빙하우스 곡선(1·3·7·14·30일)에 맞춰 자동 알림이 뜹니다.
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-2.5">
-      {urgentItems.map((item) => (
-        <div
-          key={item.topicId}
-          className="p-3 rounded-xl bg-[var(--hp-surface)] border border-orange-500/35 flex items-center justify-between gap-2.5"
-        >
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5 text-[var(--hp-orange)] shrink-0" />
-              <span className="text-[11px] font-bold text-[var(--hp-orange)]">
-                기억 잔존율 {item.retentionPct}%
-              </span>
-              <span className="text-[11px] text-[var(--hp-text-3)]">· {item.urgencyLabel}</span>
-            </div>
-            <p className="text-xs font-semibold truncate mt-1">
-              [{item.subject.shortTitle}] {item.topic.title}
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => onQuickRoundHarvest(item.topicId, true)}
-              className="px-2.5 py-1.5 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-bold hover:bg-amber-300 transition"
-            >
-              복습 +1R
-            </button>
-            {item.topic.chapterCode && (
-              <Link
-                href={`/study/solve?chapter=${encodeURIComponent(item.topic.chapterCode)}`}
-                className="px-2 py-1.5 rounded-lg bg-[var(--hp-bg)] border border-[var(--hp-border)] text-[11px] font-semibold text-[var(--hp-text-2)] hover:text-[var(--hp-text)] transition"
-              >
-                기출
-              </Link>
-            )}
-            <Link
-              href="/study/ox"
-              className="p-1.5 rounded-lg bg-[var(--hp-bg)] border border-[var(--hp-border)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
-              title="3초 선지 O/X 복습"
-            >
-              <RotateCw className="w-3.5 h-3.5" />
-            </Link>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 interface HomeSubjectsListProps {
@@ -128,6 +62,7 @@ interface HomeSubjectsListProps {
   onStartTodo: (row: HomeSubjectRow, todo: StudyTodoItem) => void;
   onStartTopic: (row: HomeSubjectRow, topic: StudyTopicNode, topicIdx: number) => void;
   onToggleTodo: (todo: StudyTodoItem) => void;
+  onDeleteTodo?: (todoId: string) => void;
   onQuickRoundHarvest: (topicId: string, isWeed?: boolean) => void;
   onDecrementRound?: (topicId: string) => void;
   onExpandTopicSubItems?: (topicId: string) => void;
@@ -135,7 +70,9 @@ interface HomeSubjectsListProps {
 
 function getUnitPageBadge(topics: StudyTopicNode[]): string | null {
   const starts = topics.map((t) => t.pageStart).filter((p): p is number => typeof p === "number");
-  const ends = topics.map((t) => t.pageEnd ?? t.pageStart).filter((p): p is number => typeof p === "number");
+  const ends = topics
+    .map((t) => t.pageEnd ?? t.pageStart)
+    .filter((p): p is number => typeof p === "number");
   if (starts.length === 0) return null;
   const minP = Math.min(...starts);
   const maxP = ends.length > 0 ? Math.max(...ends) : minP;
@@ -145,9 +82,8 @@ function getUnitPageBadge(topics: StudyTopicNode[]): string | null {
 export function HomeSubjectsList({
   rows, expandedSubjectId, studySessions, topicSecondsMap, topicRoundMap, quickTimer,
   onToggleExpand, onStartSubject, onStartTodo, onStartTopic, onToggleTodo,
-  onQuickRoundHarvest, onDecrementRound, onExpandTopicSubItems,
+  onDeleteTodo, onQuickRoundHarvest, onDecrementRound, onExpandTopicSubItems,
 }: HomeSubjectsListProps) {
-  // PART(대단원)별 펼침 상태 (기본은 각 과목 첫 번째 PART만 열림)
   const [openUnitIds, setOpenUnitIds] = useState<Record<string, boolean>>({});
 
   const isUnitOpen = (unitId: string, unitIdx: number) =>
@@ -160,21 +96,33 @@ export function HomeSubjectsList({
   const renderTopicCard = (row: HomeSubjectRow, topic: StudyTopicNode, tIdx: number) => {
     const tColor = getMutedTopicColor(topic.color, tIdx);
     const isTopicRunning = quickTimer.active && quickTimer.topicId === topic.id;
-    const tSec = (topicSecondsMap.get(topic.id) ?? 0) + (isTopicRunning ? quickTimer.elapsedSeconds : 0);
+    const tSec =
+      (topicSecondsMap.get(topic.id) ?? 0) + (isTopicRunning ? quickTimer.elapsedSeconds : 0);
     const topicRounds = topicRoundMap.get(topic.id) ?? 0;
+    const parsedTopic = parseStructuredHeading(topic.title);
     const examLink = resolveTopicExamLink({
-      explicitChapterCode: topic.chapterCode, topicTitle: topic.title,
-      hierarchyPath: topic.hierarchyPath, subjectTitle: row.title,
+      explicitChapterCode: topic.chapterCode,
+      topicTitle: topic.title,
+      hierarchyPath: topic.hierarchyPath,
+      subjectTitle: row.title,
     });
-    const solveHref = examLink.chapterCode ? `/study/solve?chapter=${encodeURIComponent(examLink.chapterCode)}` : "/study/solve";
+    const solveHref = examLink.chapterCode
+      ? `/study/solve?chapter=${encodeURIComponent(examLink.chapterCode)}`
+      : "/study/solve";
     const oxHref = examLink.chapterCode
       ? `/study/ox?chapter=${encodeURIComponent(examLink.chapterCode)}&label=${encodeURIComponent(examLink.oxKeyword)}`
       : "/study/ox?mode=frequent";
-    const vaultHref = examLink.chapterCode ? `/study/graph?chapter=${encodeURIComponent(examLink.chapterCode)}` : "/study/graph";
+    const vaultHref = examLink.chapterCode
+      ? `/study/graph?chapter=${encodeURIComponent(examLink.chapterCode)}&label=${encodeURIComponent(examLink.oxKeyword)}`
+      : "/study/graph";
     const pageSpan =
-      typeof topic.pageStart === "number" && typeof topic.pageEnd === "number" && topic.pageEnd > topic.pageStart
+      typeof topic.pageStart === "number" &&
+      typeof topic.pageEnd === "number" &&
+      topic.pageEnd > topic.pageStart
         ? `p.${topic.pageStart}~${topic.pageEnd} (${topic.pageEnd - topic.pageStart + 1}p)`
-        : typeof topic.pageStart === "number" ? `p.${topic.pageStart}` : null;
+        : typeof topic.pageStart === "number"
+          ? `p.${topic.pageStart}`
+          : null;
     const subCount = topic.subItems?.length ?? 0;
 
     return (
@@ -198,17 +146,22 @@ export function HomeSubjectsList({
                   {topic.hierarchyPath[topic.hierarchyPath.length - 1]}
                 </div>
               )}
-              <div className="text-[13px] font-semibold text-[var(--hp-text)] leading-snug">
-                {topic.topicNo ? `${topic.topicNo}. ` : ""}
-                {topic.title}
+              <div className="text-[13px] font-semibold text-[var(--hp-text)] leading-snug flex items-center gap-1.5 flex-wrap">
+                {parsedTopic.badge && (
+                  <span className="px-1.5 py-0.2 rounded bg-[var(--hp-bg)] border border-[var(--hp-border)] text-[10px] font-bold text-[var(--hp-text-2)] hp-tabular shrink-0">
+                    {parsedTopic.badge}
+                  </span>
+                )}
+                <span>
+                  {!parsedTopic.badge && topic.topicNo ? `${topic.topicNo}. ` : ""}
+                  {parsedTopic.label}
+                </span>
               </div>
               <div className="text-[11px] text-[var(--hp-text-2)] mt-1 flex items-center gap-1.5 flex-wrap hp-tabular">
                 <span>{formatClockHHMMSS(tSec)}</span>
                 {pageSpan && <span className="text-[var(--hp-text-3)]">· {pageSpan}</span>}
                 {topicRounds > 0 && (
-                  <span className="text-[var(--hp-success)] font-semibold">
-                    · {topicRounds}회독
-                  </span>
+                  <span className="text-[var(--hp-success)] font-semibold">· {topicRounds}회독</span>
                 )}
               </div>
             </div>
@@ -228,7 +181,6 @@ export function HomeSubjectsList({
           </button>
         </div>
 
-        {/* 대형 챕터 원탭 소단원 펼치기 배너 (예: 시설관리 65p · 소단원 17개) */}
         {subCount >= 2 && onExpandTopicSubItems && (
           <button
             type="button"
@@ -314,6 +266,8 @@ export function HomeSubjectsList({
         const hasPartGroups =
           row.units.length >= 2 ||
           (row.units.length === 1 && row.units[0].title && row.units[0].title !== "기본 목차");
+        const allPartsOpen =
+          hasPartGroups && row.units.every((u, idx) => isUnitOpen(u.id, idx));
 
         return (
           <li key={row.id} className="py-3.5 space-y-2.5">
@@ -404,7 +358,7 @@ export function HomeSubjectsList({
                           {todo.title}
                         </span>
                       </button>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         {loggedSec > 0 && (
                           <span className="text-[11px] hp-tabular text-[var(--hp-text-3)]">
                             {loggedSec >= 60
@@ -426,6 +380,17 @@ export function HomeSubjectsList({
                             <Play className="w-3 h-3 stroke-[2] translate-x-[0.5px]" />
                           </button>
                         )}
+                        {onDeleteTodo && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteTodo(todo.id)}
+                            className="w-6 h-6 rounded-md hover:bg-[var(--hp-surface-2)] text-[var(--hp-text-3)] hover:text-[var(--hp-danger)] flex items-center justify-center transition"
+                            aria-label={`${todo.title} 삭제`}
+                            title="오늘 할 일 삭제"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
                       </div>
                     </li>
                   );
@@ -433,9 +398,25 @@ export function HomeSubjectsList({
               </ul>
             )}
 
-            {/* 과목 펼침: PART(대단원) 접기/펼치기 그룹 트리 */}
             {isExpanded && row.topics.length > 0 && (
               <div className="pl-2 pt-1 space-y-2">
+                {hasPartGroups && row.units.length >= 2 && (
+                  <div className="flex items-center justify-between px-1 text-[11px] text-[var(--hp-text-3)]">
+                    <span>{row.units.length}개 PART로 묶임</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next: Record<string, boolean> = {};
+                        for (const u of row.units) next[u.id] = !allPartsOpen;
+                        setOpenUnitIds((prev) => ({ ...prev, ...next }));
+                      }}
+                      className="font-semibold text-[var(--hp-text-2)] hover:text-[var(--hp-text)] transition"
+                    >
+                      {allPartsOpen ? "모두 접기" : "모두 펼치기"}
+                    </button>
+                  </div>
+                )}
+
                 {hasPartGroups ? (
                   row.units.map((unit, uIdx) => {
                     const open = isUnitOpen(unit.id, uIdx);
@@ -444,9 +425,17 @@ export function HomeSubjectsList({
                       (sum, t) => sum + (topicRoundMap.get(t.id) ?? 0),
                       0
                     );
+                    const unitDoneTopics = unit.topics.filter(
+                      (t) => (topicRoundMap.get(t.id) ?? 0) > 0
+                    ).length;
+                    const unitPct =
+                      unit.topics.length > 0
+                        ? Math.round((unitDoneTopics / unit.topics.length) * 100)
+                        : 0;
                     const hasExpandableBig = unit.topics.some(
                       (t) => (t.subItems?.length ?? 0) >= 2
                     );
+                    const parsedUnit = parseStructuredHeading(unit.title);
                     return (
                       <div
                         key={unit.id}
@@ -457,7 +446,7 @@ export function HomeSubjectsList({
                           onClick={() => toggleUnit(unit.id, uIdx)}
                           className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[var(--hp-surface)] transition"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
                             {open ? (
                               <ChevronDown className="w-3.5 h-3.5 text-[var(--hp-text-2)] shrink-0" />
                             ) : (
@@ -467,14 +456,19 @@ export function HomeSubjectsList({
                               className="w-3.5 h-3.5 shrink-0"
                               style={{ color: row.color }}
                             />
+                            {parsedUnit.badge && (
+                              <span className="px-1.5 py-0.2 rounded bg-[var(--hp-surface)] border border-[var(--hp-border-strong)] text-[10px] font-bold text-[var(--hp-text-2)] hp-tabular shrink-0">
+                                {parsedUnit.badge}
+                              </span>
+                            )}
                             <span className="text-xs font-bold text-[var(--hp-text)] truncate">
-                              {unit.title}
+                              {parsedUnit.label}
                             </span>
                           </div>
                           <div className="flex items-center gap-1.5 text-[11px] text-[var(--hp-text-2)] hp-tabular shrink-0">
                             {hasExpandableBig && (
                               <span className="px-1.5 py-0.2 rounded bg-sky-500/15 text-[var(--hp-info)] text-[10px] font-bold">
-                                쪼개기 가능
+                                쪼개기
                               </span>
                             )}
                             <span>{unit.topics.length}장</span>
@@ -486,7 +480,14 @@ export function HomeSubjectsList({
                             )}
                           </div>
                         </button>
-
+                        {unitPct > 0 && (
+                          <div className="h-[2px] w-full bg-[var(--hp-surface-2)]">
+                            <div
+                              className="h-full transition-all duration-300"
+                              style={{ width: `${unitPct}%`, backgroundColor: row.color }}
+                            />
+                          </div>
+                        )}
                         {open && (
                           <ul className="px-2.5 pb-2.5 pt-1 space-y-2 border-t border-[var(--hp-border)]">
                             {unit.topics.map((topic, tIdx) => renderTopicCard(row, topic, tIdx))}

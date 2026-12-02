@@ -23,6 +23,7 @@ export interface RecentStudyReviewShortcut {
   minutes: number;
   topicId?: string;
   chapterCode?: string;
+  oxKeyword?: string;
 }
 
 interface HomeTimerHeroProps {
@@ -300,7 +301,11 @@ export function HomeTimerHero({
               <span>기출</span>
             </Link>
             <Link
-              href="/study/ox"
+              href={
+                recentReview.chapterCode
+                  ? `/study/ox?chapter=${encodeURIComponent(recentReview.chapterCode)}&label=${encodeURIComponent(recentReview.oxKeyword || recentReview.title)}`
+                  : "/study/ox?mode=frequent"
+              }
               className="h-8 rounded-lg bg-[var(--hp-bg)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-[11px] font-semibold text-[var(--hp-text)] flex items-center justify-center gap-1 transition"
             >
               <RotateCw className="w-3 h-3" />

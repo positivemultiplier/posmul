@@ -23,6 +23,7 @@ import { CurriculumAddModal } from "@/components/study/curriculum-add-modal";
 import { TocScanWizardModal } from "@/components/study/TocScanWizardModal";
 import {
   autoScheduleTodosToTimeline,
+  findTodoScheduledTimeMap,
   type CurrentSlotPlanInfo,
 } from "@/domain/planner/auto-schedule-timeline";
 
@@ -51,30 +52,11 @@ function getWeekDates(anchorISO: string): Array<{ iso: string; dayNum: number; w
 
 export default function StudyPlannerPage() {
   const {
-    todayISO,
-    subjects,
-    catalog,
-    activeBookIds,
-    categories,
-    todos,
-    studySessions,
-    matrixLogs,
-    roundsByTopic,
-    chapterTotals,
-    timetablesByDate,
-    toggleBookActive,
-    addCustomBook,
-    addCustomSubject,
-    addCustomTopicsBulk,
-    replaceCustomBookStructure,
-    addTodo,
-    toggleTodo,
-    updateTodo,
-    deleteTodo,
-    setTimetableSlots,
-    cycleTopicRound,
-    expandTopicSubItems,
-    sortSubjectUnitsByPage,
+    todayISO, subjects, catalog, activeBookIds, categories, todos, studySessions,
+    matrixLogs, roundsByTopic, chapterTotals, timetablesByDate, toggleBookActive,
+    addCustomBook, addCustomSubject, addCustomTopicsBulk, replaceCustomBookStructure,
+    addTodo, toggleTodo, updateTodo, deleteTodo, setTimetableSlots, cycleTopicRound,
+    expandTopicSubItems, sortSubjectUnitsByPage,
   } = useStudyCurriculum();
   const { dailyField, harvestCell, syncFieldFromStudyPlan } = useProGarden();
   const { startQuickTimer } = useGlobalUx();
@@ -126,6 +108,10 @@ export default function StudyPlannerPage() {
   const selectedDayTodos = useMemo(
     () => todos.filter((t) => t.dueDate === selectedDateISO),
     [todos, selectedDateISO]
+  );
+  const scheduledTimeByTodoId = useMemo(
+    () => findTodoScheduledTimeMap(daySlots, selectedDayTodos),
+    [daySlots, selectedDayTodos]
   );
   const completedTodosCount = useMemo(
     () => selectedDayTodos.filter((t) => t.completed).length,
@@ -445,6 +431,7 @@ export default function StudyPlannerPage() {
               onStartTimerForTodo={handleStartTimerForTodo}
               onPlaceTodoToTimeline={handlePlaceSingleTodo}
               onAutoScheduleAllTodos={handleAutoScheduleAllTodos}
+              scheduledTimeByTodoId={scheduledTimeByTodoId}
             />
 
             <TenMinuteTimeline
