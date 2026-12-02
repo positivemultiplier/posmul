@@ -3,18 +3,19 @@ import { GoogleAnalytics } from "@next/third-parties/google";
 import { Analytics } from "@vercel/analytics/next";
 import { StudyAuthProvider } from "@/components/auth/study-auth-provider";
 import { StudyCurriculumProvider } from "@/lib/study-curriculum-store";
+import { ProGardenProvider } from "@/lib/pro-garden-store";
 import { GlobalUxProvider } from "@/components/mobile/global-ux-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Housing-Pro | 수험 타이머 · 10분 플래너 · 기출 문제은행",
+  title: "pro.posmul.com | Power J 스터디 · 10분 플래너 · 실시간 스터디룸 · 주택관리사 Pro",
   description:
-    "주택관리사 수험생을 위한 심플 그룹 타이머, 모트모트 10분 플래너, 0ms 기출 문제풀이 및 현직 소장 Pro 워크스페이스",
+    "목차 사진 자동구성 · 10분 타임라인 일치율 · 회독표 · 기출 1,400제 · 선지 O/X · 볼트 지식그래프 · 실시간 스터디룸 랭킹까지 하나로 연결한 Power J 수험 스터디 플랫폼",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Housing-Pro",
+    title: "PosMul Pro",
   },
   verification: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
     ? { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }
@@ -41,7 +42,9 @@ export default function RootLayout({
       <body className="min-h-screen bg-[var(--hp-outer)] text-[var(--hp-text)] antialiased">
         <StudyAuthProvider>
           <StudyCurriculumProvider>
-            <GlobalUxProvider>{children}</GlobalUxProvider>
+            <ProGardenProvider>
+              <GlobalUxProvider>{children}</GlobalUxProvider>
+            </ProGardenProvider>
           </StudyCurriculumProvider>
         </StudyAuthProvider>
         <Analytics />

@@ -103,6 +103,7 @@ export function SolveRunner({
   const { quickTimer, startQuickTimer, openTimerOverlay } = useGlobalUx();
   const [index, setIndex] = useState(0);
   const [instantGrade, setInstantGrade] = useState(true);
+  const [alwaysShowVaultLinks, setAlwaysShowVaultLinks] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
   const [stateByQId, setStateByQId] = useState<Record<string, LocalQuestionState>>(() =>
     buildInitialMap(questions)
@@ -548,6 +549,19 @@ export function SolveRunner({
 
           <button
             type="button"
+            onClick={() => setAlwaysShowVaultLinks((prev) => !prev)}
+            className={`px-2 py-1 rounded-md border text-[11px] transition ${
+              alwaysShowVaultLinks
+                ? "bg-sky-500/15 border-sky-400/45 text-sky-400 font-semibold"
+                : "border-[var(--hp-border)] text-[var(--hp-text-2)]"
+            }`}
+            title="채점 전에도 지문·보기 속 볼트 [[개념]] 내부링크 힌트 켜기"
+          >
+            {alwaysShowVaultLinks ? "볼트 ON" : "볼트"}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setInstantGrade((prev) => !prev)}
             className="px-2 py-1 rounded-md border border-[var(--hp-border)] text-[11px] text-[var(--hp-text-2)]"
             title="즉시 채점 / 일괄 채점 전환"
@@ -659,7 +673,7 @@ export function SolveRunner({
           <ConceptLinkedText
             text={currentQ.questionText}
             contextText={questionContextText}
-            enabled={currentState.checked}
+            enabled={currentState.checked || alwaysShowVaultLinks}
             onSelectTarget={setKnowledgeTarget}
           />
         </p>
@@ -837,6 +851,7 @@ export function SolveRunner({
                   contextText={questionContextText}
                   isPicked={currentState.selectedOption === opt.optionNumber}
                   isChecked={currentState.checked}
+                  forceVaultLinks={alwaysShowVaultLinks}
                   isSuggestedCombo={suggestedComboOption === opt.optionNumber}
                   optionMark={currentState.optionMarks[opt.id]}
                   repeatExpanded={expandedRepeatOptId === opt.id}

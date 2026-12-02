@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, Play, Plus, Settings2, Trash2 } from "lucide-react";
+import { ArrowRight, CalendarClock, Check, Play, Plus, Settings2, Sparkles, Trash2 } from "lucide-react";
 import type {
   StudySessionLog,
   StudySubjectNode,
@@ -32,6 +32,8 @@ interface DailyTodoSectionProps {
   onToggleTodo: (todoId: string) => void;
   onDeleteTodo: (todoId: string) => void;
   onStartTimerForTodo: (todo: StudyTodoItem) => void;
+  onPlaceTodoToTimeline?: (todo: StudyTodoItem) => void;
+  onAutoScheduleAllTodos?: () => void;
 }
 
 export function DailyTodoSection({
@@ -44,6 +46,8 @@ export function DailyTodoSection({
   onToggleTodo,
   onDeleteTodo,
   onStartTimerForTodo,
+  onPlaceTodoToTimeline,
+  onAutoScheduleAllTodos,
 }: DailyTodoSectionProps) {
   const [draft, setDraft] = useState("");
   const [selectedSubjectIdx, setSelectedSubjectIdx] = useState(0);
@@ -117,16 +121,25 @@ export function DailyTodoSection({
 
   return (
     <section className="space-y-3">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h2 className="text-xs font-medium text-[var(--hp-text-2)]">오늘 할 일</h2>
+          <h2 className="text-xs font-semibold text-[var(--hp-text)]">오늘 할 일</h2>
           <span className="text-[11px] hp-tabular text-[var(--hp-text-3)]">
-            {completedCount}/{dayTodos.length}
+            {completedCount}/{dayTodos.length} ({completionPct}%)
           </span>
         </div>
-        <span className="text-[11px] text-[var(--hp-text-3)]">
-          {dayTodos.length > 0 ? `달성 ${completionPct}% · 타이머 연동` : "단원별 계획 · 타이머 연동"}
-        </span>
+        {onAutoScheduleAllTodos && dayTodos.some((t) => !t.completed) ? (
+          <button
+            type="button"
+            onClick={onAutoScheduleAllTodos}
+            className="px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-400 text-[10.5px] font-semibold inline-flex items-center gap-1 transition"
+          >
+            <Sparkles className="w-3 h-3" />
+            <span>10분 자동 배치</span>
+          </button>
+        ) : (
+          <span className="text-[11px] text-[var(--hp-text-3)]">단원별 계획 · 타이머 연동</span>
+        )}
       </div>
 
       {carryOverCandidates.length > 0 && (
@@ -337,6 +350,17 @@ export function DailyTodoSection({
                 </button>
 
                 <div className="flex items-center gap-1 shrink-0">
+                  {!item.completed && onPlaceTodoToTimeline && (
+                    <button
+                      type="button"
+                      onClick={() => onPlaceTodoToTimeline(item)}
+                      className="w-8 h-8 rounded-lg border border-[var(--hp-border)] hover:border-sky-400/50 hover:bg-sky-500/10 flex items-center justify-center text-[var(--hp-text-3)] hover:text-sky-400 transition"
+                      aria-label={`${item.title} 10분 타임라인에 자동 배치`}
+                      title="10분 타임라인 빈 시간대에 자동 배치"
+                    >
+                      <CalendarClock className="w-3.5 h-3.5 stroke-[1.6]" />
+                    </button>
+                  )}
                   {!item.completed && (
                     <button
                       type="button"

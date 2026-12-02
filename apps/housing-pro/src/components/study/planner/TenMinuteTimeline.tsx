@@ -1,7 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, Eraser } from "lucide-react";
+import { ChevronDown, ChevronUp, Eraser, RotateCcw } from "lucide-react";
+import { TimelineMatchSummaryCard } from "@/components/study/planner/TimelineMatchSummaryCard";
+import {
+  findCurrentOrUpcomingSlotPlan,
+  getCurrentTenMinuteSlotKey,
+  type CurrentSlotPlanInfo,
+} from "@/domain/planner/auto-schedule-timeline";
 import {
   STUDY_DAY_RESET_HOUR,
   getHoursFromReset,
@@ -19,6 +25,7 @@ import {
 
 interface TenMinuteTimelineProps {
   selectedDateISO: string;
+  isToday?: boolean;
   subjects: StudySubjectNode[];
   daySlots: Record<string, TimetableSlotLog>;
   actualStudySeconds: number;
@@ -26,21 +33,44 @@ interface TenMinuteTimelineProps {
     dateISO: string,
     updater: (prev: Record<string, TimetableSlotLog>) => Record<string, TimetableSlotLog>
   ) => void;
+  onStartPlanTimer?: (plan: CurrentSlotPlanInfo) => void;
 }
 
 const SLOTS_PER_HOUR = [0, 1, 2, 3, 4, 5] as const;
 
 export function TenMinuteTimeline({
   selectedDateISO,
+  isToday = false,
   subjects,
   daySlots,
   actualStudySeconds,
   onUpdateSlots,
+  onStartPlanTimer,
 }: TenMinuteTimelineProps) {
   const [brushIndex, setBrushIndex] = useState<number | "erase">(0);
   const [selectedTopicId, setSelectedTopicId] = useState<string>("");
   const [rangeAnchorIdx, setRangeAnchorIdx] = useState<number | null>(null);
   const [showOvernight, setShowOvernight] = useState(false);
+
+  const nowInfo = isToday ? getCurrentTenMinuteSlotKey() : null;
+  const nowSlotKey = nowInfo ? nowInfo.slotKey : null;
+  const nowHour = nowInfo ? nowInfo.hour : null;
+  const currentPlan = useMemo(
+    () => (isToday ? findCurrentOrUpcomingSlotPlan(daySlots) : null),
+    [daySlots, isToday]
+  );
+
+  const handleClearAllPlans = () => {
+    onUpdateSlots(selectedDateISO, (prev) => {
+      const next: Record<string, TimetableSlotLog> = {};
+      for (const [key, slot] of Object.entries(prev)) {
+        const updated = setTimetableSlotLayer(slot, "plan", null);
+        if (updated) next[key] = updated;
+      }
+      return next;
+    });
+    setRangeAnchorIdx(null);
+  };
 
   const allHours = useMemo(() => getHoursFromReset(STUDY_DAY_RESET_HOUR), []);
   const visibleHours = useMemo(() => {
@@ -64,12 +94,36 @@ export function TenMinuteTimeline({
     return map;
   }, [orderedSlotKeys]);
 
-  const planMinutes = useMemo(() => {
-    let blocks = 0;
+  const {
+    planMinutes,
+    actualSlotMinutes,
+    plannedBlocks,
+    matchedBlocks,
+    unplannedActualBlocks,
+    matchPct,
+  } = useMemo(() => {
+    let planned = 0;
+    let actualCount = 0;
+    let matched = 0;
+    let unplanned = 0;
+
     for (const slot of Object.values(daySlots)) {
-      if (getTimetableSlotPlan(slot)) blocks += 1;
+      const hasPlan = Boolean(getTimetableSlotPlan(slot));
+      const hasActual = Boolean(getTimetableSlotActual(slot));
+      if (hasPlan) planned += 1;
+      if (hasActual) actualCount += 1;
+      if (hasPlan && hasActual) matched += 1;
+      else if (hasActual && !hasPlan) unplanned += 1;
     }
-    return blocks * 10;
+
+    return {
+      planMinutes: planned * 10,
+      actualSlotMinutes: actualCount * 10,
+      plannedBlocks: planned,
+      matchedBlocks: matched,
+      unplannedActualBlocks: unplanned,
+      matchPct: planned > 0 ? Math.round((matched / planned) * 100) : null,
+    };
   }, [daySlots]);
 
   const activeSubject =
@@ -154,18 +208,41 @@ export function TenMinuteTimeline({
     <section className="space-y-3 select-none">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h2 className="text-xs font-medium text-[var(--hp-text-2)]">10분 타임라인</h2>
+          <h2 className="text-xs font-semibold text-[var(--hp-text)]">10분 타임라인 · 계획 vs 실제</h2>
           <p className="text-[11px] text-[var(--hp-text-3)] mt-0.5">
             {rangeAnchorIdx !== null
               ? "끝 칸을 탭하면 시작~끝 구간이 한 번에 채워집니다."
               : "과목·단원 브러시 선택 후 시작 칸 → 끝 칸 2번 탭"}
           </p>
         </div>
-        <div className="text-right text-[11px] hp-tabular text-[var(--hp-text-2)] shrink-0">
-          <div>실제 {actualMinutesLabel}</div>
-          <div className="text-[var(--hp-text-3)]">계획 {formatCompactMinutes(planMinutes)}</div>
+        <div className="text-right text-[11.5px] hp-tabular text-[var(--hp-text-2)] shrink-0 flex items-center gap-2">
+          <div>
+            <div className="font-semibold text-[var(--hp-text)]">실제 {actualMinutesLabel}</div>
+            <div className="text-[var(--hp-text-3)]">계획 {formatCompactMinutes(planMinutes)}</div>
+          </div>
+          {plannedBlocks > 0 && (
+            <button
+              type="button"
+              onClick={handleClearAllPlans}
+              className="w-8 h-8 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] flex items-center justify-center text-[var(--hp-text-3)] hover:text-[var(--hp-text)] transition"
+              title="오늘 계획 블록 전체 비우기 (실제 순공은 보존)"
+              aria-label="계획 블록 전체 비우기"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
+
+      <TimelineMatchSummaryCard
+        matchPct={matchPct}
+        matchedBlocks={matchedBlocks}
+        plannedBlocks={plannedBlocks}
+        unplannedActualBlocks={unplannedActualBlocks}
+        actualSlotMinutes={actualSlotMinutes}
+        currentPlan={currentPlan}
+        onStartPlanTimer={onStartPlanTimer}
+      />
 
       {/* 1줄: 과목 브러시 팔레트 (활성 과목 전체 동적 표시) */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -272,9 +349,9 @@ export function TenMinuteTimeline({
         </div>
       )}
 
-      {/* 10분 타임라인 그리드 */}
+      {/* 10분 타임라인 그리드 (28px 넉넉한 터치 높이 + 블록 내 과목 약칭 직접 표시) */}
       <div className="rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] overflow-hidden">
-        <div className="grid grid-cols-[38px_repeat(6,1fr)] border-b border-[var(--hp-border)] px-2 py-1.5 text-[10px] hp-tabular text-[var(--hp-text-3)] text-center">
+        <div className="grid grid-cols-[42px_repeat(6,1fr)] border-b border-[var(--hp-border)] px-2 py-2 text-[11px] font-medium hp-tabular text-[var(--hp-text-2)] text-center">
           <span className="text-left pl-1">시</span>
           <span>10</span>
           <span>20</span>
@@ -285,60 +362,101 @@ export function TenMinuteTimeline({
         </div>
 
         <div className="divide-y divide-[var(--hp-border)]">
-          {visibleHours.map((hour) => (
-            <div
-              key={hour}
-              className="grid grid-cols-[38px_repeat(6,1fr)] items-center px-2 h-7"
-            >
-              <span className="text-[11px] hp-tabular text-[var(--hp-text-3)] pl-1">
-                {String(hour).padStart(2, "0")}
-              </span>
+          {visibleHours.map((hour) => {
+            const isNowHour = nowHour === hour;
+            return (
+              <div
+                key={hour}
+                className={`grid grid-cols-[42px_repeat(6,1fr)] items-center px-2 h-9 ${
+                  isNowHour ? "bg-amber-500/[0.06]" : ""
+                }`}
+              >
+                <span
+                  className={`text-xs hp-tabular pl-1 flex items-center gap-1 ${
+                    isNowHour ? "font-bold text-[var(--hp-warn)]" : "text-[var(--hp-text-2)]"
+                  }`}
+                >
+                  <span>{String(hour).padStart(2, "0")}</span>
+                  {isNowHour && <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />}
+                </span>
 
-              {SLOTS_PER_HOUR.map((slotIdx) => {
-                const slotKey = `${hour}-${slotIdx}`;
-                const linearIdx = slotIndexMap.get(slotKey);
-                const isAnchor = linearIdx !== undefined && linearIdx === rangeAnchorIdx;
-                const slot = daySlots[slotKey];
-                const actual = getTimetableSlotActual(slot);
-                const plan = getTimetableSlotPlan(slot);
-                const actualColor = actual
-                  ? getMutedSubjectColor(actual.label, actual.color)
-                  : null;
-                const planColor = plan ? getMutedSubjectColor(plan.label, plan.color) : null;
+                {SLOTS_PER_HOUR.map((slotIdx) => {
+                  const slotKey = `${hour}-${slotIdx}`;
+                  const linearIdx = slotIndexMap.get(slotKey);
+                  const isAnchor = linearIdx !== undefined && linearIdx === rangeAnchorIdx;
+                  const slot = daySlots[slotKey];
+                  const actual = getTimetableSlotActual(slot);
+                  const plan = getTimetableSlotPlan(slot);
+                  const actualColor = actual ? getMutedSubjectColor(actual.label, actual.color) : null;
+                  const planColor = plan ? getMutedSubjectColor(plan.label, plan.color) : null;
+                  const isPlanMatched = Boolean(actual && plan);
+                  const isNowCell = nowSlotKey === slotKey;
 
-                return (
-                  <button
-                    key={slotKey}
-                    type="button"
-                    onClick={() => handleSlotTap(slotKey)}
-                    className={`h-5 mx-[2px] rounded-[4px] border transition ${
-                      isAnchor ? "ring-1 ring-[var(--hp-accent)]" : ""
-                    }`}
-                    style={{
-                      backgroundColor: actualColor
-                        ? actualColor
-                        : planColor
-                          ? `${planColor}33`
-                          : "transparent",
-                      borderColor: actualColor
-                        ? actualColor
-                        : planColor
-                          ? `${planColor}99`
-                          : "var(--hp-border)",
-                    }}
-                    title={
-                      actual
-                        ? `실제: ${actual.label}`
-                        : plan
-                          ? `계획: ${plan.label}`
-                          : `${String(hour).padStart(2, "0")}:${String(slotIdx * 10).padStart(2, "0")}`
-                    }
-                    aria-label={`${hour}시 ${slotIdx * 10}분 슬롯`}
-                  />
-                );
-              })}
-            </div>
-          ))}
+                  // 직전 칸과 라벨이 다를 때만 2글자 약칭을 블록 위에 직접 표시
+                  const curLabel = actual?.label || plan?.label || "";
+                  const prevKey = slotIdx > 0 ? `${hour}-${slotIdx - 1}` : null;
+                  const prevSlot = prevKey ? daySlots[prevKey] : undefined;
+                  const prevLabel =
+                    getTimetableSlotActual(prevSlot)?.label ||
+                    getTimetableSlotPlan(prevSlot)?.label ||
+                    "";
+                  const shortTag =
+                    curLabel && curLabel !== prevLabel
+                      ? curLabel.replace(/^\d+\.\s*/, "").slice(0, 2)
+                      : "";
+
+                  return (
+                    <button
+                      key={slotKey}
+                      type="button"
+                      onClick={() => handleSlotTap(slotKey)}
+                      className={`h-7 mx-[2px] rounded-[5px] border flex items-center justify-center overflow-hidden transition ${
+                        isAnchor
+                          ? "ring-2 ring-[var(--hp-accent)]"
+                          : isNowCell
+                            ? "ring-2 ring-amber-400"
+                            : isPlanMatched
+                              ? "ring-1 ring-emerald-400/80"
+                              : ""
+                      }`}
+                      style={{
+                        backgroundColor: actualColor
+                          ? actualColor
+                          : planColor
+                            ? `${planColor}33`
+                            : "transparent",
+                        borderColor: actualColor
+                          ? actualColor
+                          : planColor
+                            ? `${planColor}99`
+                            : "var(--hp-border)",
+                      }}
+                      title={
+                        isPlanMatched
+                          ? `일치! 계획(${plan!.label}) · 실제(${actual!.label})`
+                          : actual
+                            ? `실제: ${actual.label}`
+                            : plan
+                              ? `계획: ${plan.label}`
+                              : `${String(hour).padStart(2, "0")}:${String(slotIdx * 10).padStart(2, "0")}`
+                      }
+                      aria-label={`${hour}시 ${slotIdx * 10}분 슬롯`}
+                    >
+                      {shortTag && (
+                        <span
+                          className={`text-[10px] font-bold leading-none truncate px-0.5 ${
+                            actualColor ? "text-white drop-shadow-sm" : "text-[var(--hp-text)]"
+                          }`}
+                        >
+                          {shortTag}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
         </div>
 
         <button
@@ -360,10 +478,14 @@ export function TenMinuteTimeline({
         </button>
       </div>
 
-      <div className="flex items-center justify-end gap-4 text-[11px] text-[var(--hp-text-3)]">
+      <div className="flex items-center justify-end gap-3 text-[11px] text-[var(--hp-text-3)] flex-wrap">
+        <span className="flex items-center gap-1.5">
+          <span className="w-3 h-2 rounded-[2px] bg-[#4F7CAC] ring-1 ring-emerald-400/80" />
+          <span>계획 일치</span>
+        </span>
         <span className="flex items-center gap-1.5">
           <span className="w-3 h-2 rounded-[2px] bg-[#4F7CAC]" />
-          <span>실제 순공 (1분 이상 자동)</span>
+          <span>실제 순공</span>
         </span>
         <span className="flex items-center gap-1.5">
           <span className="w-3 h-2 rounded-[2px] bg-[#4F7CAC]/25 border border-[#4F7CAC]/70" />

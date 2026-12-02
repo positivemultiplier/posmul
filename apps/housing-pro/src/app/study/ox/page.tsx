@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { MobileAppShell } from "@/components/mobile/mobile-app-shell";
+import { PracticeHubTabs } from "@/components/study/practice-hub-tabs";
 import { useStudyAuth } from "@/components/auth/study-auth-provider";
 import { useStudyCurriculum } from "@/lib/study-curriculum-store";
 import { grantAppStudyPmpAction } from "@/app/actions/study-economy.actions";
@@ -302,8 +303,9 @@ export default function StudyReviewOxPage() {
 
   return (
     <MobileAppShell>
+      <PracticeHubTabs />
       {/* 상단 3모드 + 과목/빈출/개정 필터 */}
-      <div className="px-4 py-3 border-b border-[var(--hp-border)] bg-[var(--hp-bg)] space-y-2.5">
+      <div className="px-4 py-2.5 border-b border-[var(--hp-border)] bg-[var(--hp-bg)] space-y-2.5">
         <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)]">
           {(
             [

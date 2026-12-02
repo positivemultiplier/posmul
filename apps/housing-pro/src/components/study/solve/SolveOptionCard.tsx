@@ -25,6 +25,7 @@ interface SolveOptionCardProps {
   contextText: string;
   isPicked: boolean;
   isChecked: boolean;
+  forceVaultLinks?: boolean;
   isSuggestedCombo: boolean;
   optionMark: MarkStatus | undefined;
   repeatExpanded: boolean;
@@ -46,6 +47,7 @@ export function SolveOptionCard({
   contextText,
   isPicked,
   isChecked,
+  forceVaultLinks = false,
   isSuggestedCombo,
   optionMark,
   repeatExpanded,
@@ -90,7 +92,7 @@ export function SolveOptionCard({
             <ConceptLinkedText
               text={option.optionText}
               contextText={contextText}
-              enabled={isChecked}
+              enabled={isChecked || forceVaultLinks}
               onSelectTarget={onSelectConcept}
             />
           </span>

@@ -39,7 +39,7 @@ function extractTrailingPageNumber(rawLine: string): {
   const trimmed = rawLine.trim();
   // 패턴 1: p.14 / P.14 / 14p / 14쪽 / (p.14) / [14쪽]
   const explicitMatch = trimmed.match(
-    /^(.*?)(?:[\s·.…\-–—]+|\s*[\(\[])?(?:p\.?\s*(\d{1,4})|(\d{1,4})\s*(?:p|쪽|페이지))[\)\]]?\s*$/i
+    /^(.*?)(?:[\s·.…\-–—]+|\s*[([])?(?:p\.?\s*(\d{1,4})|(\d{1,4})\s*(?:p|쪽|페이지))[)\]]?\s*$/i
   );
   if (explicitMatch) {
     const num = Number(explicitMatch[2] || explicitMatch[3]);
@@ -116,7 +116,7 @@ function parseTocNodesByRules(rawText: string, defaultSubjectTitle: string): Par
     }
 
     // Level 1: 편/PART/대단원 ("## ...", "PART 01 ...", "제1편 ...", "Ⅰ. ...")
-    if (/^(?:##\s*|PART\s*\d+[:.\s]+|제\s*\d+\s*편\b|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]\.\s+)/i.test(withoutPage)) {
+    if (/^(?:##\s*|PART\s*\d+[:.\s]+|제\s*\d+\s*편(?:\s|$|[:.])|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]\.\s+)/i.test(withoutPage)) {
       hasPart = true;
       const pTitle = withoutPage.replace(/^##\s*/, "").trim();
       nodes.push({ level: 1, title: pTitle, pageStart });
@@ -124,7 +124,7 @@ function parseTocNodesByRules(rawText: string, defaultSubjectTitle: string): Par
     }
 
     // Level 2: 장/CHAPTER/중단원 ("### ...", "CHAPTER 01 ...", "제1장 ...")
-    if (/^(?:###\s*|CHAPTER\s*\d+[:.\s]+|제\s*\d+\s*장\b)/i.test(withoutPage)) {
+    if (/^(?:###\s*|CHAPTER\s*\d+[:.\s]+|제\s*\d+\s*장(?:\s|$|[:.]))/i.test(withoutPage)) {
       hasChapter = true;
       const cTitle = withoutPage.replace(/^###\s*/, "").trim();
       nodes.push({ level: 2, title: cTitle, pageStart });
@@ -134,7 +134,7 @@ function parseTocNodesByRules(rawText: string, defaultSubjectTitle: string): Par
     // Level 3: 절/세부 단원 ("제1절 ...", "01. ...", "- ...", 들여쓰기)
     const cleanTitle = withoutPage.replace(/^[-•*]\s*/, "").trim();
     const inferredLevel: 0 | 1 | 2 | 3 =
-      leadingSpaces >= 4 || (hasPart && hasChapter) || /^제\s*\d+\s*절\b/.test(cleanTitle)
+      leadingSpaces >= 4 || (hasPart && hasChapter) || /^제\s*\d+\s*절(?:\s|$|[:.])/.test(cleanTitle)
         ? 3
         : hasPart || hasChapter
           ? 2
@@ -261,26 +261,41 @@ export async function POST(req: NextRequest) {
       rawText?: string;
       imageBase64?: string;
       mimeType?: string;
+      images?: Array<{ base64: string; mimeType?: string }>;
       bookTitle?: string;
       defaultSubjectTitle?: string;
     };
 
     const rawText = (body.rawText || "").trim();
-    const imageBase64 = (body.imageBase64 || "").trim();
-    const mimeType = body.mimeType || "image/jpeg";
+    const multiImages = Array.isArray(body.images)
+      ? body.images
+          .filter((img) => img && typeof img.base64 === "string" && img.base64.trim().length > 0)
+          .slice(0, 5)
+          .map((img) => ({
+            base64: img.base64.trim(),
+            mimeType: img.mimeType || "image/jpeg",
+          }))
+      : [];
+    if (multiImages.length === 0 && body.imageBase64?.trim()) {
+      multiImages.push({
+        base64: body.imageBase64.trim(),
+        mimeType: body.mimeType || "image/jpeg",
+      });
+    }
     const defaultSubjectTitle = (body.defaultSubjectTitle || "기본 과목").trim();
     const bookTitle = (body.bookTitle || "").trim();
 
-    if (!rawText && !imageBase64) {
+    if (!rawText && multiImages.length === 0) {
       return NextResponse.json(
         { success: false, error: "목차 텍스트 또는 이미지를 입력해 주세요." },
         { status: 400 }
       );
     }
 
+    const totalImageChars = multiImages.reduce((sum, img) => sum + img.base64.length, 0);
     if (
       rawText.length > MAX_TOC_TEXT_CHARS ||
-      imageBase64.length > MAX_TOC_IMAGE_BASE64_CHARS
+      totalImageChars > MAX_TOC_IMAGE_BASE64_CHARS * 3
     ) {
       return NextResponse.json(
         { success: false, error: "입력 텍스트 또는 이미지 크기가 허용 한도를 초과했습니다." },
@@ -289,26 +304,30 @@ export async function POST(req: NextRequest) {
     }
 
     const apiKey = process.env.GOOGLE_GEMINI_API_KEY;
-    const shouldUseGemini = Boolean(apiKey && (imageBase64 || rawText.length > 0));
+    const shouldUseGemini = Boolean(apiKey && (multiImages.length > 0 || rawText.length > 0));
 
     if (shouldUseGemini && apiKey) {
       try {
         const prompt = `당신은 수험서/교재 목차 구조화 AI입니다.
 ${bookTitle ? `교재명: ${bookTitle}\n` : ""}제공된 ${
-          imageBase64 ? "목차 페이지 이미지" : "목차 텍스트"
-        }에서 최대 4단계 계층(level 0~3)과 각 항목의 시작 페이지 번호(pageStart)를 추출하여 순수 JSON으로 반환하세요.
+          multiImages.length > 0
+            ? `목차 페이지 이미지 ${multiImages.length}장(순서대로 연결된 목차)`
+            : "목차 텍스트"
+        }에서 교재/과목 제목("detectedTitle")과 최대 4단계 계층(level 0~3), 각 항목의 시작 페이지 번호("pageStart")를 추출하여 순수 JSON으로 반환하세요.
 규칙:
-1. level 의미:
-   - 0: 과목 (단일 과목 책이면 "${defaultSubjectTitle}" 1개로 시작)
+1. detectedTitle: 목차 상단이나 표지에서 파악되는 책/과목 제목 (없으면 "${bookTitle || defaultSubjectTitle}").
+2. level 의미:
+   - 0: 과목 (단일 과목 책이면 "${bookTitle || defaultSubjectTitle}" 1개로 시작)
    - 1: 편 / PART / 대단원
    - 2: 장 / CHAPTER / 중단원
    - 3: 절 / 소단원 / 세부 체크포인트
-   (책이 단순 2단 구조라면 0과 2만 써도 되며, 불필요한 가짜 계층을 억지로 만들지 마세요)
-2. 제목 옆에 페이지 번호(p.14, 14쪽, ... 42 등)가 보이면 제목에서 숫자를 제거하고 정수 "pageStart" 필드에 정확히 넣으세요. 페이지가 없으면 생략하세요.
-3. 머리말/광고/출판사 홍보 문구는 제외하고 학습 목차만 순서대로 추출하세요.
+   (불필요한 가짜 계층을 억지로 만들지 말고 실제 책의 계층만 정확히 반영하세요)
+3. 제목 옆에 페이지 번호(p.14, 14쪽, ... 42 등)가 보이면 제목에서 숫자를 제거하고 정수 "pageStart" 필드에 정확히 넣으세요.
+4. 여러 장의 목차 이미지는 하나의 연속된 목차로 이어서 중복 없이 추출하고, 머리말/광고/출판사 홍보 문구는 제외하세요.
 
 반드시 아래 JSON 형식으로만 응답하세요:
 {
+  "detectedTitle": "공동주택관리법규 기본서",
   "nodes": [
     { "level": 0, "title": "과목명" },
     { "level": 1, "title": "제1편 주택법", "pageStart": 12 },
@@ -321,17 +340,17 @@ ${bookTitle ? `교재명: ${bookTitle}\n` : ""}제공된 ${
         if (rawText) {
           parts.push({ text: `[목차 텍스트]\n${rawText}` });
         }
-        if (imageBase64) {
+        for (const img of multiImages) {
           parts.push({
             inline_data: {
-              mime_type: mimeType,
-              data: imageBase64,
+              mime_type: img.mimeType,
+              data: img.base64,
             },
           });
         }
 
         const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -342,7 +361,7 @@ ${bookTitle ? `교재명: ${bookTitle}\n` : ""}제공된 ${
                 responseMimeType: "application/json",
               },
             }),
-            signal: AbortSignal.timeout(18000),
+            signal: AbortSignal.timeout(25000),
           }
         );
 
@@ -355,6 +374,7 @@ ${bookTitle ? `교재명: ${bookTitle}\n` : ""}제공된 ${
           const jsonText = data.candidates?.[0]?.content?.parts?.[0]?.text;
           if (jsonText) {
             const parsed = JSON.parse(jsonText) as {
+              detectedTitle?: string;
               nodes?: Array<{
                 level?: number;
                 title?: string;
@@ -385,9 +405,15 @@ ${bookTitle ? `교재명: ${bookTitle}\n` : ""}제공된 ${
             if (rawNodes.length > 0) {
               const enriched = fillPageEndsAndMinutes(rawNodes);
               const subjects = nodesToParsedSubjects(enriched, defaultSubjectTitle);
+              const detectedTitle =
+                (parsed.detectedTitle || "").trim() ||
+                rawNodes.find((n) => n.level === 0)?.title ||
+                bookTitle ||
+                defaultSubjectTitle;
               return NextResponse.json({
                 success: true,
                 engine: "gemini",
+                detectedTitle,
                 nodes: enriched,
                 subjects,
               });

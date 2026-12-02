@@ -138,18 +138,18 @@ export function parseRawLinesToDraftNodes(rawText: string): TocDraftNode[] {
         { pageStart }
       );
     }
-    if (/^(?:##\s*|PART\s*\d+[:.\s]+|제\s*\d+\s*편\b|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]\.\s+)/i.test(withoutPage)) {
+    if (/^(?:##\s*|PART\s*\d+[:.\s]+|제\s*\d+\s*편(?:\s|$|[:.])|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]\.\s+)/i.test(withoutPage)) {
       hasPart = true;
       return createDraftNode(1, withoutPage.replace(/^##\s*/, "").trim(), { pageStart });
     }
-    if (/^(?:###\s*|CHAPTER\s*\d+[:.\s]+|제\s*\d+\s*장\b)/i.test(withoutPage)) {
+    if (/^(?:###\s*|CHAPTER\s*\d+[:.\s]+|제\s*\d+\s*장(?:\s|$|[:.]))/i.test(withoutPage)) {
       hasChapter = true;
       return createDraftNode(2, withoutPage.replace(/^###\s*/, "").trim(), { pageStart });
     }
 
     const clean = withoutPage.replace(/^[-•*]\s*/, "").trim();
     const level: TocLevel =
-      leading >= 4 || (hasPart && hasChapter) || /^제\s*\d+\s*절\b/.test(clean)
+      leading >= 4 || (hasPart && hasChapter) || /^제\s*\d+\s*절(?:\s|$|[:.])/.test(clean)
         ? 3
         : hasPart || hasChapter
           ? 2

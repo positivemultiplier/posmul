@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Loader2, RotateCw, X } from "lucide-react";
 import { MobileAppShell } from "@/components/mobile/mobile-app-shell";
+import { PracticeHubTabs } from "@/components/study/practice-hub-tabs";
 import { SolveRunner } from "@/components/study/solve/SolveRunner";
 import { useStudyAuth } from "@/components/auth/study-auth-provider";
 import { useStudyCurriculum } from "@/lib/study-curriculum-store";
@@ -181,8 +182,9 @@ export default function StudySolvePage() {
         />
       ) : (
         <div className="flex-1 flex flex-col">
+          <PracticeHubTabs />
           {/* 상단 필터 */}
-          <div className="px-4 pt-3 pb-3 border-b border-[var(--hp-border)] space-y-2.5 bg-[var(--hp-bg)]">
+          <div className="px-4 pt-2.5 pb-3 border-b border-[var(--hp-border)] space-y-2.5 bg-[var(--hp-bg)]">
             <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)]">
               <button
                 type="button"

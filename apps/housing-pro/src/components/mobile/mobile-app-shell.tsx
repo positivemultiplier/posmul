@@ -17,13 +17,13 @@ import {
   Pause,
   Play,
   Plus,
-  RotateCw,
   Search,
   ShieldAlert,
   Smartphone,
   Square,
   Sun,
   TrendingUp,
+  Users,
 } from "lucide-react";
 import { setSavedPersonaMode } from "@/lib/pro-workspace-store";
 import { useGlobalUx } from "@/components/mobile/global-ux-provider";
@@ -66,13 +66,23 @@ export function MobileAppShell({
   // 현직 소장 Pro View 영역은 기존 동작·색상 100% 보존
   const isProShell = pathname.startsWith("/pro") || isProMode;
 
-  // Study v2.0 하단 5탭: 타이머 · 플래너 · 통계 · 문제 · 복습 (AI 스캔 제외)
+  // Power J 스터디앱 하단 5대 탭: 타이머 · 플래너 · 스터디룸 · 기출·볼트 · 통계
   const isTimerTab = pathname === "/" && !isProShell;
-  const isPlannerTab = pathname.startsWith("/study/planner");
-  const isStatsTab = pathname.startsWith("/study/stats");
-  const isSolveTab =
-    pathname.startsWith("/study/solve") || pathname.startsWith("/study/graph");
-  const isReviewTab = pathname.startsWith("/study/ox");
+  const isPlannerTab =
+    pathname.startsWith("/study/planner") ||
+    pathname.startsWith("/planner") ||
+    pathname.startsWith("/study/books");
+  const isStudyRoomTab = pathname.startsWith("/study-room");
+  const isPracticeTab =
+    pathname.startsWith("/study/solve") ||
+    pathname.startsWith("/study/ox") ||
+    pathname.startsWith("/study/graph") ||
+    pathname.startsWith("/scan");
+  const isStatsTab =
+    pathname.startsWith("/study/stats") ||
+    pathname.startsWith("/garden") ||
+    pathname.startsWith("/archive") ||
+    pathname.startsWith("/ai-gardener");
 
   // 소장 Pro 5탭
   const isProHomeTab = pathname === "/pro";
@@ -96,13 +106,20 @@ export function MobileAppShell({
       if (isProCommunityTab) return "소장Pro · 커뮤니티";
       return "소장Pro · 단지홈";
     }
-    if (isPlannerTab) return "플래너";
-    if (isStatsTab) return "통계";
-    if (isSolveTab) return "문제";
-    if (isReviewTab) return "복습";
-    if (pathname.startsWith("/study/books")) return "개념서";
-    if (pathname.startsWith("/study/more")) return "설정 · 그룹";
-    return "타이머";
+    if (pathname === "/") return "타이머 · 순공";
+    if (pathname.startsWith("/garden")) return "나의 사과나무 정원";
+    if (pathname.startsWith("/study/solve")) return "기출 · 볼트 풀이";
+    if (pathname.startsWith("/study/ox")) return "선지 O/X 집중복습";
+    if (pathname.startsWith("/study/graph")) return "볼트 · 지식그래프";
+    if (pathname.startsWith("/scan")) return "종이책 AI 스캔";
+    if (pathname.startsWith("/study/books")) return "교재 · 목차 관리";
+    if (isPlannerTab) return "플래너 · 10분 타임라인";
+    if (isStudyRoomTab) return "스터디룸 · 순공 랭킹";
+    if (pathname.startsWith("/ai-gardener")) return "AI 학습 코치";
+    if (pathname.startsWith("/archive")) return "노력 증명서 아카이브";
+    if (pathname.startsWith("/study/stats")) return "학습 통계 · 일치율";
+    if (pathname.startsWith("/study/more")) return "설정 · 메뉴";
+    return "pro.posmul.com";
   }, [
     isProShell,
     isProLegalTab,
@@ -110,9 +127,7 @@ export function MobileAppShell({
     isProPredictTab,
     isProCommunityTab,
     isPlannerTab,
-    isStatsTab,
-    isSolveTab,
-    isReviewTab,
+    isStudyRoomTab,
     pathname,
   ]);
 
@@ -360,7 +375,7 @@ export function MobileAppShell({
               })}
             </div>
           ) : (
-            /* Study v2.0 5탭: 타이머 · 플래너 · 통계 · 문제 · 복습 */
+            /* Power J 스터디앱 하단 5대 탭: 타이머 · 플래너 · 스터디룸 · 기출·볼트 · 통계 */
             <div className="grid grid-cols-5 items-center px-1 pt-1.5 pb-1">
               {[
                 { href: "/", label: "타이머", icon: Clock, active: isTimerTab },
@@ -370,9 +385,14 @@ export function MobileAppShell({
                   icon: CalendarCheck2,
                   active: isPlannerTab,
                 },
+                { href: "/study-room", label: "스터디룸", icon: Users, active: isStudyRoomTab },
+                {
+                  href: "/study/solve",
+                  label: "기출·볼트",
+                  icon: FileCheck2,
+                  active: isPracticeTab,
+                },
                 { href: "/study/stats", label: "통계", icon: BarChart2, active: isStatsTab },
-                { href: "/study/solve", label: "문제", icon: FileCheck2, active: isSolveTab },
-                { href: "/study/ox", label: "복습", icon: RotateCw, active: isReviewTab },
               ].map((item) => {
                 const Icon = item.icon;
                 return (

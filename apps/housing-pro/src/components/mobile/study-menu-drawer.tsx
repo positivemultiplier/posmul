@@ -2,10 +2,14 @@
 
 import Link from "next/link";
 import {
+  Award,
   BookOpen,
   Calendar,
+  Camera,
   Coins,
   ExternalLink,
+  FileCheck2,
+  GitBranch,
   GraduationCap,
   Library,
   LogIn,
@@ -13,7 +17,10 @@ import {
   Minus,
   Moon,
   Plus,
+  RotateCw,
   ShieldCheck,
+  Sparkles,
+  Sprout,
   Sun,
   Type,
   UserCheck,
@@ -65,10 +72,10 @@ export function StudyMenuDrawer({
         className="w-[84%] max-w-[330px] h-full bg-[var(--hp-bg)] border-r border-[var(--hp-border)] flex flex-col shadow-2xl pt-safe pb-safe overflow-y-auto text-[var(--hp-text)]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 헤더 */}
+          {/* 헤더 */}
         <div className="px-4 py-3.5 border-b border-[var(--hp-border)] flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold tracking-tight">Housing-Pro</span>
+            <span className="text-sm font-semibold tracking-tight">pro.posmul.com</span>
             <span className="px-2 py-0.5 rounded-md bg-[var(--hp-surface)] border border-[var(--hp-border)] text-[11px] hp-tabular text-[var(--hp-text-2)]">
               {dDayLabel}
             </span>
@@ -216,15 +223,22 @@ export function StudyMenuDrawer({
             </div>
           </div>
 
-          {/* 4. 관리 · 서재 메뉴 (AI 스캔 제외) */}
+          {/* 4. Power J 핵심 학습 & 보조 자료 메뉴 */}
           <div className="space-y-1 pt-1 border-t border-[var(--hp-border)]">
             <div className="text-[11px] font-medium text-[var(--hp-text-3)] px-0.5 pt-2 mb-1">
-              관리 및 자료
+              학습 도구 · 자료
             </div>
             {[
-              { href: "/study/more?tab=group", label: "스터디 그룹 관리", icon: Users },
-              { href: "/study/more?tab=library", label: "내 교재 · 과목 설정", icon: Library },
+              { href: "/study/planner?openToc=1", label: "목차 사진 스캔 · 자동 구성", icon: Camera },
+              { href: "/study/solve", label: "기출 1,400제 실전 풀이", icon: FileCheck2 },
+              { href: "/study/ox", label: "선지 O/★/X 취약 집중 복습", icon: RotateCw },
+              { href: "/study/graph", label: "볼트 지식 그래프 (연관기억)", icon: GitBranch },
               { href: "/study/books", label: "69단원 개념 · 이론서", icon: BookOpen },
+              { href: "/study/more?tab=library", label: "내 교재 · 과목 설정", icon: Library },
+              { href: "/study/more?tab=group", label: "스터디 그룹 관리", icon: Users },
+              { href: "/garden", label: "나의 사과나무 정원", icon: Sprout },
+              { href: "/archive", label: "노력 증명서 아카이브", icon: Award },
+              { href: "/ai-gardener", label: "AI 학습 코치", icon: Sparkles },
               { href: "/study/more?tab=wallet", label: "PosMul 지갑 · 리워드", icon: Coins },
             ].map((item) => {
               const Icon = item.icon;

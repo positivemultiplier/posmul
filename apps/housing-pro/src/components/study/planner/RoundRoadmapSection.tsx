@@ -156,51 +156,63 @@ export function RoundRoadmapSection({
                     : `${formatShortMMDD(latestDate!)}`;
 
             return (
-              <li key={topic.id} className="py-3.5 space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex items-start gap-2">
-                    <span
-                      className="w-2 h-2 rounded-full mt-1.5 shrink-0"
-                      style={{ backgroundColor: topicColor }}
-                    />
-                    <div className="min-w-0">
-                      <div className="text-sm text-[var(--hp-text)] leading-snug">
-                        {topic.topicNo ? `${topic.topicNo}. ` : ""}
-                        {topic.title}
-                      </div>
-                      {topic.subItems && topic.subItems.length > 0 && (
-                        <div className="text-[10.5px] text-[var(--hp-text-2)] mt-0.5 truncate">
-                          {topic.subItems.join(" · ")}
-                        </div>
-                      )}
-                      <div className="text-[11px] text-[var(--hp-text-3)] mt-0.5 hp-tabular flex items-center gap-1.5 flex-wrap">
-                        <span>{completedCount}회독</span>
-                        <span>·</span>
-                        <span>{elapsedLabel}</span>
-                        {(chapterProgress?.solvedCount || topic.questionCount) && (
-                          <>
-                            <span>·</span>
-                            <span>
-                              기출 {chapterProgress?.solvedCount ?? 0}/{topic.questionCount ?? 0}제
-                              {chapterProgress && chapterProgress.solvedCount > 0
-                                ? ` (${Math.round((chapterProgress.correctCount / chapterProgress.solvedCount) * 100)}%)`
-                                : ""}
-                            </span>
-                          </>
-                        )}
-                      </div>
+              <li key={topic.id} className="py-4 space-y-2.5">
+                {/* 1줄: 단원 제목 풀폭(Full-width)으로 잘림 없이 시원하게 표시 */}
+                <div className="flex items-start gap-2">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full mt-1.5 shrink-0"
+                    style={{ backgroundColor: topicColor }}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[14px] font-semibold text-[var(--hp-text)] leading-snug">
+                      {topic.topicNo ? `${topic.topicNo}. ` : ""}
+                      {topic.title}
                     </div>
+                    {topic.subItems && topic.subItems.length > 0 && (
+                      <div className="text-[11px] text-[var(--hp-text-2)] mt-0.5 truncate">
+                        {topic.subItems.join(" · ")}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 2줄: 회독·기출 상태 + 넉넉한 직결 버튼 */}
+                <div className="pl-4 flex items-center justify-between gap-2 flex-wrap">
+                  <div className="text-xs text-[var(--hp-text-2)] hp-tabular flex items-center gap-1.5 flex-wrap">
+                    <span className="font-semibold text-[var(--hp-text)]">{completedCount}회독</span>
+                    <span className="text-[var(--hp-text-3)]">·</span>
+                    <span>{elapsedLabel}</span>
+                    {(chapterProgress?.solvedCount || topic.questionCount) && (
+                      <>
+                        <span className="text-[var(--hp-text-3)]">·</span>
+                        <span>
+                          기출 {chapterProgress?.solvedCount ?? 0}/{topic.questionCount ?? 0}제
+                          {chapterProgress && chapterProgress.solvedCount > 0
+                            ? ` (${Math.round((chapterProgress.correctCount / chapterProgress.solvedCount) * 100)}%)`
+                            : ""}
+                        </span>
+                      </>
+                    )}
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {topic.chapterCode && (
-                      <Link
-                        href={`/study/solve?chapter=${encodeURIComponent(topic.chapterCode)}`}
-                        className="px-2 py-1 rounded-md text-[11px] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)] flex items-center gap-0.5 transition"
-                      >
-                        <span>기출</span>
-                        <ArrowUpRight className="w-3 h-3 stroke-[1.5]" />
-                      </Link>
+                      <>
+                        <Link
+                          href={`/study/solve?chapter=${encodeURIComponent(topic.chapterCode)}`}
+                          className="h-7 px-2.5 rounded-lg text-[11.5px] font-medium border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] flex items-center gap-0.5 transition"
+                        >
+                          <span>기출</span>
+                          <ArrowUpRight className="w-3 h-3 stroke-[1.75]" />
+                        </Link>
+                        <Link
+                          href={`/study/graph?chapter=${encodeURIComponent(topic.chapterCode)}`}
+                          className="h-7 px-2.5 rounded-lg text-[11.5px] font-medium border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] flex items-center transition"
+                          title="이 단원 볼트 지식그래프 · 연관개념"
+                        >
+                          볼트
+                        </Link>
+                      </>
                     )}
 
                     <button
@@ -220,19 +232,19 @@ export function RoundRoadmapSection({
                           return next;
                         });
                       }}
-                      className={`px-2 py-1 rounded-md text-[11px] border flex items-center gap-0.5 transition ${
+                      className={`h-7 px-2.5 rounded-lg text-[11.5px] font-semibold border flex items-center gap-0.5 transition ${
                         isAdded
                           ? "bg-[var(--hp-surface-2)] border-[var(--hp-border-strong)] text-[var(--hp-text-2)]"
-                          : "border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
+                          : "border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
                       }`}
                     >
-                      <Plus className="w-3 h-3 stroke-[1.75]" />
+                      <Plus className="w-3 h-3 stroke-[2]" />
                       <span>{isAdded ? "담김" : "오늘"}</span>
                     </button>
                   </div>
                 </div>
 
-                {/* 단원별 고유 색상으로 채워지는 1R~5R 회독 도장 */}
+                {/* 단원별 고유 색상으로 채워지는 1R~5R 회독 도장 (넉넉한 44px 터치 높이) */}
                 <div className="grid grid-cols-5 gap-1.5">
                   {ROUND_STAMPS.map((roundNo) => {
                     const rec = recordByRound.get(roundNo);
@@ -244,7 +256,7 @@ export function RoundRoadmapSection({
                         key={roundNo}
                         type="button"
                         onClick={() => onCycleRound(topic.id, roundNo, selectedDateISO)}
-                        className="py-1.5 px-1 rounded-md border flex flex-col items-center justify-center leading-tight transition"
+                        className="py-2 px-1 rounded-lg border flex flex-col items-center justify-center leading-tight transition"
                         style={{
                           backgroundColor: isDone
                             ? topicColor
@@ -260,14 +272,14 @@ export function RoundRoadmapSection({
                             ? "#FFFFFF"
                             : isReview
                               ? "var(--hp-warn)"
-                              : "var(--hp-text-3)",
+                              : "var(--hp-text-2)",
                         }}
                         aria-label={`${topic.title} ${roundNo}회독 토글`}
                       >
-                        <span className="text-[11px] hp-tabular font-medium">
+                        <span className="text-xs hp-tabular font-semibold">
                           {isReview ? `${roundNo}R 재` : `${roundNo}R`}
                         </span>
-                        <span className="text-[9.5px] hp-tabular opacity-80 mt-0.5">
+                        <span className="text-[10.5px] hp-tabular opacity-85 mt-0.5">
                           {rec ? formatShortMMDD(rec.dateISO) : "-"}
                         </span>
                       </button>

@@ -141,6 +141,17 @@ export default function KnowledgeGraphStudyPage() {
 
   const [activeTarget, setActiveTarget] = useState<KnowledgeTrailTarget | null>(null);
 
+  // URL ?chapter= 파라미터로 단원 직결 진입 시 자동 선택
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const ch = params.get("chapter");
+    if (ch) {
+      setSelectedChapterCode(ch);
+      setSectionTab("quiz");
+    }
+  }, []);
+
   // 1) 과목별 단원 목록 초경량 조회
   useEffect(() => {
     let cancelled = false;

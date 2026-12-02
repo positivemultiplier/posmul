@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Camera,
   CheckSquare,
   Clock,
   FileCheck2,
@@ -219,8 +220,23 @@ export function StudyFabSheet({ open, pathname, onClose, onToast }: StudyFabShee
           </div>
         </button>
 
-        {/* 3. 어디서든 즉시 실행 3종 */}
-        <div className="grid grid-cols-3 gap-2">
+        {/* 3. 어디서든 즉시 실행 4종 */}
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              router.push("/study/planner?openToc=1");
+            }}
+            className="p-3 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-left flex items-center gap-2.5 transition"
+          >
+            <Camera className="w-4 h-4 stroke-[1.75] text-[var(--hp-warn)] shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold">목차 사진 스캔</div>
+              <div className="text-[10.5px] text-[var(--hp-text-3)]">자동 Depth 구성</div>
+            </div>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -237,10 +253,13 @@ export function StudyFabSheet({ open, pathname, onClose, onToast }: StudyFabShee
                 });
               }
             }}
-            className="p-3 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-left space-y-1.5 transition"
+            className="p-3 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-left flex items-center gap-2.5 transition"
           >
-            <Clock className="w-4 h-4 stroke-[1.5] text-[var(--hp-text-2)]" />
-            <div className="text-xs font-medium">그룹 타이머</div>
+            <Clock className="w-4 h-4 stroke-[1.75] text-[var(--hp-info)] shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold">그룹 타이머</div>
+              <div className="text-[10.5px] text-[var(--hp-text-3)]">바로 집중 시작</div>
+            </div>
           </button>
 
           <button
@@ -249,10 +268,13 @@ export function StudyFabSheet({ open, pathname, onClose, onToast }: StudyFabShee
               onClose();
               openSpotlight();
             }}
-            className="p-3 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-left space-y-1.5 transition"
+            className="p-3 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-left flex items-center gap-2.5 transition"
           >
-            <Search className="w-4 h-4 stroke-[1.5] text-[var(--hp-text-2)]" />
-            <div className="text-xs font-medium">1초 검색</div>
+            <Search className="w-4 h-4 stroke-[1.75] text-[var(--hp-text-2)] shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold">1초 개념 검색</div>
+              <div className="text-[10.5px] text-[var(--hp-text-3)]">기출 · 조문 찾기</div>
+            </div>
           </button>
 
           <button
@@ -261,10 +283,13 @@ export function StudyFabSheet({ open, pathname, onClose, onToast }: StudyFabShee
               onClose();
               router.push("/study/planner");
             }}
-            className="p-3 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-left space-y-1.5 transition"
+            className="p-3 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-left flex items-center gap-2.5 transition"
           >
-            <CheckSquare className="w-4 h-4 stroke-[1.5] text-[var(--hp-text-2)]" />
-            <div className="text-xs font-medium">10분 플래너</div>
+            <CheckSquare className="w-4 h-4 stroke-[1.75] text-[var(--hp-success)] shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold">10분 플래너</div>
+              <div className="text-[10.5px] text-[var(--hp-text-3)]">시간표 · 회독표</div>
+            </div>
           </button>
         </div>
       </div>
