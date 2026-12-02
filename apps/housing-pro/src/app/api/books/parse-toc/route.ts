@@ -9,7 +9,11 @@ export const maxDuration = 60;
 
 const MAX_TOC_TEXT_CHARS = 50_000;
 const MAX_TOC_IMAGE_BASE64_CHARS = 8 * 1024 * 1024;
-const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"] as const;
+const GEMINI_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3-flash-preview",
+] as const;
 
 function stripJsonCodeFence(raw: string): string {
   const trimmed = raw.trim();

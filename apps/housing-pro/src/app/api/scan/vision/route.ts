@@ -4,6 +4,7 @@ import { recordAiScanAndRewardPmp } from "@/app/actions/study-economy.actions";
 import { resolveAuthenticatedUser } from "@/lib/auth-provision";
 
 const MAX_VISION_BASE64_CHARS = 8 * 1024 * 1024; // ~6MB 이미지 상한
+export const maxDuration = 60;
 
 export type OptionMarkType = "O" | "STAR" | "X";
 
@@ -73,55 +74,60 @@ async function callGeminiVisionAnalysis(
   ]
 }`;
 
-  try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: prompt },
-                {
-                  inline_data: {
-                    mime_type: mimeType,
-                    data: base64Data,
+  const VISION_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3-flash-preview",
+  ] as const;
+
+  for (const modelName of VISION_MODELS) {
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { text: prompt },
+                  {
+                    inline_data: {
+                      mime_type: mimeType,
+                      data: base64Data,
+                    },
                   },
-                },
-              ],
+                ],
+              },
+            ],
+            generationConfig: {
+              temperature: 0.1,
+              responseMimeType: "application/json",
             },
-          ],
-          generationConfig: {
-            temperature: 0.1,
-            responseMimeType: "application/json",
-          },
-        }),
+          }),
+          signal: AbortSignal.timeout(25000),
+        }
+      );
+
+      if (!response.ok) continue;
+
+      const result = await response.json();
+      const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawText) continue;
+
+      const cleaned = rawText.replace(/```json|```/g, "").trim();
+      const parsed = JSON.parse(cleaned) as { questions?: RawAiQuestionDetection[] };
+
+      if (Array.isArray(parsed.questions) && parsed.questions.length > 0) {
+        return {
+          detections: parsed.questions,
+          engineUsed: `${modelName} Vision`,
+        };
       }
-    );
-
-    if (!response.ok) {
-      return { detections: null, engineUsed: "hybrid-vision-parser" };
+    } catch (err) {
+      console.warn(`[Vision API Fallback ${modelName}]:`, err);
     }
-
-    const result = await response.json();
-    const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) {
-      return { detections: null, engineUsed: "hybrid-vision-parser" };
-    }
-
-    const cleaned = rawText.replace(/```json|```/g, "").trim();
-    const parsed = JSON.parse(cleaned) as { questions?: RawAiQuestionDetection[] };
-
-    if (Array.isArray(parsed.questions) && parsed.questions.length > 0) {
-      return {
-        detections: parsed.questions,
-        engineUsed: "Gemini 2.0 Flash Vision",
-      };
-    }
-  } catch (err) {
-    console.warn("[Vision API Fallback Notice]:", err);
   }
 
   return { detections: null, engineUsed: "hybrid-vision-parser" };
