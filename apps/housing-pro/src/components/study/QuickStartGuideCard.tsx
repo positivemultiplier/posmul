@@ -154,7 +154,7 @@ export function QuickStartGuideCard({
           <button
             type="button"
             onClick={onStartQuickStudy}
-            className="px-2.5 py-1.5 rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+            className="px-2.5 py-1.5 rounded-lg hp-cta-brand text-[11px] font-bold inline-flex items-center gap-1 shrink-0 transition"
           >
             <Play className="w-3 h-3 fill-current" />
             <span>시작</span>

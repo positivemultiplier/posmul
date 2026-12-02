@@ -424,6 +424,7 @@ export default function StudyPlannerPage() {
               isToday={selectedDateISO === todayISO}
               subjects={subjects}
               daySlots={daySlots}
+              yesterdaySlots={timetablesByDate[yesterdayISO]}
               actualStudySeconds={selectedDayStudySeconds}
               onUpdateSlots={setTimetableSlots}
               onStartPlanTimer={handleStartPlanTimer}

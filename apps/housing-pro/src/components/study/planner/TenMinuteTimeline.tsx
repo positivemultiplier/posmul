@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Eraser, RotateCcw, SlidersHorizontal, Undo2 } from "lucide-react";
+import { Copy, Eraser, RotateCcw, SlidersHorizontal, Undo2 } from "lucide-react";
 import { TimelineMatchSummaryCard } from "@/components/study/planner/TimelineMatchSummaryCard";
 import {
   TimelineBrushPickerModal,
@@ -34,6 +34,7 @@ interface TenMinuteTimelineProps {
   isToday?: boolean;
   subjects: StudySubjectNode[];
   daySlots: Record<string, TimetableSlotLog>;
+  yesterdaySlots?: Record<string, TimetableSlotLog>;
   actualStudySeconds: number;
   onUpdateSlots: (
     dateISO: string,
@@ -49,6 +50,7 @@ export function TenMinuteTimeline({
   isToday = false,
   subjects,
   daySlots,
+  yesterdaySlots,
   actualStudySeconds,
   onUpdateSlots,
   onStartPlanTimer,
@@ -148,6 +150,30 @@ export function TenMinuteTimeline({
     const snap = previousSlots;
     setPreviousSlots(null);
     onUpdateSlots(selectedDateISO, () => snap);
+  };
+
+  const yesterdayPlanCount = useMemo(() => {
+    if (!yesterdaySlots) return 0;
+    let cnt = 0;
+    for (const sl of Object.values(yesterdaySlots)) {
+      if (getTimetableSlotPlan(sl)) cnt += 1;
+    }
+    return cnt;
+  }, [yesterdaySlots]);
+
+  const handleCopyYesterdayPlan = () => {
+    if (!yesterdaySlots || yesterdayPlanCount === 0) return;
+    setPreviousSlots({ ...daySlots });
+    onUpdateSlots(selectedDateISO, (prev) => {
+      const next = { ...prev };
+      for (const [slotKey, ySlot] of Object.entries(yesterdaySlots)) {
+        const yPlan = getTimetableSlotPlan(ySlot);
+        if (!yPlan) continue;
+        const updated = setTimetableSlotLayer(next[slotKey], "plan", { ...yPlan });
+        if (updated) next[slotKey] = updated;
+      }
+      return next;
+    });
   };
 
   const allHours = useMemo(() => getHoursFromReset(STUDY_DAY_RESET_HOUR), []);
@@ -323,6 +349,22 @@ export function TenMinuteTimeline({
         currentPlan={currentPlan}
         onStartPlanTimer={onStartPlanTimer}
       />
+
+      {plannedBlocks === 0 && yesterdayPlanCount > 0 && (
+        <button
+          type="button"
+          onClick={handleCopyYesterdayPlan}
+          className="w-full px-3 py-2 rounded-xl bg-sky-500/10 hover:bg-sky-500/18 border border-sky-500/35 text-xs font-semibold text-[var(--hp-info)] flex items-center justify-between gap-2 transition"
+        >
+          <span className="inline-flex items-center gap-1.5 truncate">
+            <Copy className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              어제 10분 계획({yesterdayPlanCount * 10}분) 그대로 불러오기
+            </span>
+          </span>
+          <span className="text-[11px] font-bold shrink-0">1탭 복사 →</span>
+        </button>
+      )}
 
       {/* 초슬림 브러시 선택 바 (1탭 바텀시트 피커 + 지우개) */}
       <div className="flex items-center gap-1.5">

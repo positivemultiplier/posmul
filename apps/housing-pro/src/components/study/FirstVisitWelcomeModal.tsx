@@ -40,13 +40,13 @@ export function FirstVisitWelcomeModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[430px] rounded-2xl bg-[var(--hp-bg)] border border-[var(--hp-border-strong)] p-5 space-y-4 shadow-2xl text-[var(--hp-text)]"
+        className="w-full max-w-[430px] rounded-2xl hp-hero-card border border-[var(--hp-border-strong)] p-5 space-y-4 shadow-2xl text-[var(--hp-text)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 상단 배지 + 닫기 */}
         <div className="flex items-start justify-between gap-2">
           <div className="space-y-1.5">
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-[var(--hp-info)] text-[11px] font-bold">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--hp-brand-soft)] border border-[var(--hp-brand-border)] text-[var(--hp-brand)] text-[11px] font-bold">
               <Sparkles className="w-3 h-3" />
               <span>Power J 스터디 · 회독 · 기출 올인원</span>
             </span>
@@ -91,9 +91,9 @@ export function FirstVisitWelcomeModal({
           <button
             type="button"
             onClick={onStartWithTocScan}
-            className="w-full p-3.5 rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-left flex items-center gap-3 shadow-sm hover:opacity-92 transition"
+            className="w-full p-3.5 rounded-xl hp-cta-brand text-left flex items-center gap-3 transition"
           >
-            <div className="w-9 h-9 rounded-xl bg-black/15 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
               <Camera className="w-4.5 h-4.5" />
             </div>
             <div className="min-w-0 flex-1">

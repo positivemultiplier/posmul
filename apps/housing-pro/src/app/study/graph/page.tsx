@@ -521,23 +521,23 @@ export default function KnowledgeGraphStudyPage() {
 
       <div className="px-4 pt-3 pb-4 space-y-3.5">
         {/* 0. 컴팩트 커버리지 요약 바 */}
-        <section className="px-3.5 py-2.5 rounded-2xl bg-[#171824] border border-white/[0.08] flex items-center justify-between gap-2">
+        <section className="px-3.5 py-2.5 rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border)] flex items-center justify-between gap-2">
           <div className="min-w-0 flex items-center gap-2 flex-wrap">
-            <span className="px-2 py-0.5 rounded-md bg-[#FF5A36]/20 text-[#FF8A70] text-xs font-black shrink-0">
-              단원별 2차 기출 {VAULT_GRAPH_META.stage2CoveragePercent}% 연결
+            <span className="px-2 py-0.5 rounded-md bg-[var(--hp-brand-soft)] border border-[var(--hp-brand-border)] text-[var(--hp-brand)] text-xs font-bold shrink-0">
+              단원별 기출 {VAULT_GRAPH_META.stage2CoveragePercent}% 연결
             </span>
-            <span className="text-xs text-slate-300 font-bold truncate">
-              5문항 즉시 로드 · 백그라운드 자동 준비
+            <span className="text-xs text-[var(--hp-text-2)] font-medium truncate">
+              5문항 즉시 로드 · 자동 프리페치
             </span>
           </div>
-          <span className="text-xs font-mono font-black text-sky-300 flex items-center gap-1 shrink-0">
+          <span className="text-xs font-mono font-bold text-[var(--hp-info)] flex items-center gap-1 shrink-0">
             <Database className="w-3.5 h-3.5" />
             <span>{VAULT_GRAPH_META.totalNodes}개념</span>
           </span>
         </section>
 
         {/* 1. 지식맵 내부 3세그먼트: 단원별 기출 | 대조표(17) | 개념·암기(90) */}
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#171822] border border-white/[0.08]">
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border)]">
           {[
             {
               key: "quiz" as const,
@@ -562,9 +562,9 @@ export default function KnowledgeGraphStudyPage() {
                 key={tab.key}
                 type="button"
                 onClick={() => setSectionTab(tab.key)}
-                className={`min-h-[42px] px-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition ${active
-                  ? "bg-[#FF5A36] text-white shadow-sm"
-                  : "text-slate-400 hover:text-white"
+                className={`min-h-[40px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${active
+                  ? "hp-cta-brand"
+                  : "text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
                   }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -578,18 +578,18 @@ export default function KnowledgeGraphStudyPage() {
         {/* TAB 1: 🎯 단원 기준 실전 기출 꼬리물기 (5문항 점진적 프리페치) */}
         {/* ============================================================ */}
         {sectionTab === "quiz" && (
-          <section className="p-4 rounded-3xl bg-gradient-to-b from-[#1A1C28] to-[#13141D] border border-sky-500/30 space-y-3.5 shadow-xl">
+          <section className="p-4 rounded-3xl hp-hero-card border border-[var(--hp-border-strong)] space-y-3.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="inline-flex rounded-xl bg-[#0E0F15] p-1 border border-white/[0.07]">
+              <div className="inline-flex rounded-xl bg-[var(--hp-bg)] p-1 border border-[var(--hp-border)]">
                 <button
                   type="button"
                   onClick={() => {
                     setQuizSourceMode("chapter_db");
                     setPickedOption(null);
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition ${quizSourceMode === "chapter_db"
-                    ? "bg-[#FF5A36] text-white"
-                    : "text-slate-400 hover:text-white"
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${quizSourceMode === "chapter_db"
+                    ? "hp-cta-brand"
+                    : "text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
                     }`}
                 >
                   단원별 실제 기출 {totalChapterQuestions > 0 ? `(${totalChapterQuestions})` : ""}
@@ -600,9 +600,9 @@ export default function KnowledgeGraphStudyPage() {
                     setQuizSourceMode("curated");
                     setPickedOption(null);
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition ${quizSourceMode === "curated"
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${quizSourceMode === "curated"
                     ? "bg-sky-600 text-white"
-                    : "text-slate-400 hover:text-white"
+                    : "text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
                     }`}
                 >
                   핵심 패턴 5선
@@ -612,9 +612,9 @@ export default function KnowledgeGraphStudyPage() {
               <button
                 type="button"
                 onClick={() => setForceLinksOn((prev) => !prev)}
-                className={`px-3 py-1.5 rounded-xl border text-xs font-black transition ${linksEnabled
-                  ? "bg-sky-500/20 border-sky-400/50 text-sky-200"
-                  : "bg-white/[0.05] border-white/[0.1] text-slate-400"
+                className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition ${linksEnabled
+                  ? "bg-sky-500/15 border-sky-500/45 text-[var(--hp-info)]"
+                  : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)]"
                   }`}
               >
                 {linksEnabled ? "링크 ON" : "시험모드"}
@@ -624,17 +624,17 @@ export default function KnowledgeGraphStudyPage() {
             {quizSourceMode === "chapter_db" ? (
               <div className="space-y-2.5">
                 {/* 0단계: 회독별 난이도 & 문제량 조절 바 */}
-                <div className="p-2 rounded-2xl bg-[#0F1018] border border-white/[0.08] space-y-1.5">
+                <div className="p-2 rounded-2xl bg-[var(--hp-bg)] border border-[var(--hp-border)] space-y-1.5">
                   <div className="grid grid-cols-3 gap-1">
                     {GRAPH_ROUND_PRESETS.map((p) => (
                       <button
                         key={p.id}
                         type="button"
                         onClick={() => handleSelectGraphRound(p.id)}
-                        className={`min-h-[32px] px-2 rounded-xl text-[11px] font-black border transition ${
+                        className={`min-h-[32px] px-2 rounded-xl text-[11px] font-bold border transition ${
                           roundPreset === p.id
-                            ? "bg-[#FF5A36]/20 border-[#FF5A36] text-white"
-                            : "bg-[#151621] border-white/[0.06] text-slate-400 hover:text-white"
+                            ? "bg-[var(--hp-brand-soft)] border-[var(--hp-brand-border)] text-[var(--hp-brand)]"
+                            : "bg-[var(--hp-surface)] border-[var(--hp-border)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
                         }`}
                       >
                         {p.label}
@@ -642,17 +642,17 @@ export default function KnowledgeGraphStudyPage() {
                     ))}
                   </div>
                   <div className="flex items-center justify-between gap-2 px-1">
-                    <span className="text-[10.5px] font-bold text-slate-400">문제량</span>
+                    <span className="text-[10.5px] font-semibold text-[var(--hp-text-3)]">문제량</span>
                     <div className="flex items-center gap-1">
                       {([5, 10, 15, null] as const).map((cap) => (
                         <button
                           key={cap ?? "all"}
                           type="button"
                           onClick={() => setMaxQuestionCap(cap)}
-                          className={`px-2 py-0.5 rounded-lg text-[10.5px] font-mono font-black border transition ${
+                          className={`px-2 py-0.5 rounded-lg text-[10.5px] font-mono font-bold border transition ${
                             maxQuestionCap === cap
-                              ? "bg-white text-slate-950 border-white"
-                              : "bg-[#151621] text-slate-400 border-white/[0.08]"
+                              ? "bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] border-transparent"
+                              : "bg-[var(--hp-surface)] text-[var(--hp-text-2)] border-[var(--hp-border)]"
                           }`}
                         >
                           {cap ? `${cap}제` : "전체"}
@@ -683,9 +683,9 @@ export default function KnowledgeGraphStudyPage() {
                           setSelectedChapterCode(null);
                           setSelectedChapterLabel(null);
                         }}
-                        className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-black shrink-0 transition ${liveSubject === item.key
-                          ? "bg-white/[0.15] border-white/30 text-white"
-                          : "bg-[#11121A] border-white/[0.08] text-slate-400 hover:text-white"
+                        className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-bold shrink-0 transition ${liveSubject === item.key
+                          ? "bg-[var(--hp-surface-2)] border-[var(--hp-border-strong)] text-[var(--hp-text)]"
+                          : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
                           }`}
                       >
                         {item.label}
@@ -696,13 +696,13 @@ export default function KnowledgeGraphStudyPage() {
                   {/* 점진적 로딩 상태 표시 */}
                   <div className="flex items-center gap-1.5 text-[11px] font-mono">
                     {prefetchingMore && (
-                      <span className="text-sky-300 flex items-center gap-1 font-sans font-bold">
+                      <span className="text-[var(--hp-info)] flex items-center gap-1 font-sans font-bold">
                         <Loader2 className="w-3 h-3 animate-spin" />
                         <span>다음 문항 준비중</span>
                       </span>
                     )}
                     {totalChapterQuestions > 0 && (
-                      <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] text-slate-200 font-black">
+                      <span className="px-2 py-0.5 rounded-lg bg-[var(--hp-bg)] border border-[var(--hp-border)] text-[var(--hp-text)] font-bold">
                         {Math.min(questionIdx + 1, totalChapterQuestions)}/{totalChapterQuestions}
                       </span>
                     )}
@@ -714,15 +714,15 @@ export default function KnowledgeGraphStudyPage() {
                   <button
                     type="button"
                     onClick={() => setSelectedChapterCode(null)}
-                    className={`min-h-[34px] px-3 rounded-xl border text-xs font-black shrink-0 transition ${selectedChapterCode === null
-                      ? "bg-sky-500/25 border-sky-400/60 text-sky-100"
-                      : "bg-[#10111A] border-white/[0.08] text-slate-400 hover:text-white"
+                    className={`min-h-[34px] px-3 rounded-xl border text-xs font-bold shrink-0 transition ${selectedChapterCode === null
+                      ? "bg-sky-500/15 border-sky-500/45 text-[var(--hp-info)]"
+                      : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
                       }`}
                   >
                     전체 단원
                   </button>
                   {loadingChapters ? (
-                    <span className="text-xs text-slate-500 px-2 flex items-center gap-1 shrink-0">
+                    <span className="text-xs text-[var(--hp-text-3)] px-2 flex items-center gap-1 shrink-0">
                       <Loader2 className="w-3 h-3 animate-spin" />
                       단원 불러오는 중...
                     </span>
@@ -734,16 +734,16 @@ export default function KnowledgeGraphStudyPage() {
                           key={`${ch.subject}-${ch.code}`}
                           type="button"
                           onClick={() => setSelectedChapterCode(ch.code)}
-                          className={`min-h-[34px] px-3 rounded-xl border text-xs font-bold shrink-0 flex items-center gap-1.5 transition ${active
-                            ? "bg-sky-500/25 border-sky-400/60 text-sky-100 font-black"
-                            : "bg-[#10111A] border-white/[0.08] text-slate-300 hover:text-white"
+                          className={`min-h-[34px] px-3 rounded-xl border text-xs font-semibold shrink-0 flex items-center gap-1.5 transition ${active
+                            ? "bg-sky-500/15 border-sky-500/45 text-[var(--hp-info)] font-bold"
+                            : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
                             }`}
                         >
                           <span>
                             {ch.topicNo ? `${ch.topicNo}. ` : ""}
                             {ch.title}
                           </span>
-                          <span className="text-[10.5px] font-mono text-slate-400">
+                          <span className="text-[10.5px] font-mono text-[var(--hp-text-3)]">
                             {ch.questionCount}
                           </span>
                         </button>
@@ -762,9 +762,9 @@ export default function KnowledgeGraphStudyPage() {
                       setSelectedDemoIdx(idx);
                       setPickedOption(null);
                     }}
-                    className={`min-h-[36px] px-3 rounded-xl border text-xs font-black shrink-0 transition ${selectedDemoIdx === idx
+                    className={`min-h-[36px] px-3 rounded-xl border text-xs font-bold shrink-0 transition ${selectedDemoIdx === idx
                       ? "bg-sky-600 border-sky-500 text-white"
-                      : "bg-[#11121A] border-white/[0.08] text-slate-400 hover:text-white"
+                      : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
                       }`}
                   >
                     {q.shortTabLabel}
@@ -774,21 +774,21 @@ export default function KnowledgeGraphStudyPage() {
             )}
 
             {/* 가독성 안내 바 */}
-            <div className="px-3.5 py-2.5 rounded-xl bg-sky-950/35 border border-sky-500/25 text-xs text-sky-100 leading-relaxed">
-              <span className="text-[#FF9B82] font-black">주황 점선(대조어)</span> ·{" "}
-              <span className="text-sky-200 font-black underline decoration-dashed">
+            <div className="px-3.5 py-2.5 rounded-xl bg-sky-500/10 border border-sky-500/25 text-xs text-[var(--hp-text-2)] leading-relaxed">
+              <span className="text-[var(--hp-orange)] font-bold">주황 점선(대조어)</span> ·{" "}
+              <span className="text-[var(--hp-info)] font-bold underline decoration-dashed">
                 하늘 점선(개념어)
               </span>
               을 눌러 특징 · 출제 통계 · 베스트 암기법을 바로 보세요!
             </div>
 
             {quizSourceMode === "chapter_db" && loadingLive ? (
-              <div className="py-12 rounded-2xl bg-[#0E0F15] border border-white/[0.08] flex flex-col items-center justify-center gap-2.5 text-sm text-slate-300">
-                <Loader2 className="w-6 h-6 animate-spin text-[#FF5A36]" />
+              <div className="py-12 rounded-2xl bg-[var(--hp-bg)] border border-[var(--hp-border)] flex flex-col items-center justify-center gap-2.5 text-sm text-[var(--hp-text-2)]">
+                <Loader2 className="w-6 h-6 animate-spin text-[var(--hp-brand)]" />
                 <span>단원 첫 5문항을 빠르게 불러오는 중...</span>
               </div>
             ) : quizSourceMode === "chapter_db" && liveError ? (
-              <div className="p-4 rounded-2xl bg-rose-950/30 border border-rose-500/30 text-sm text-rose-200 flex items-center justify-between gap-2 flex-wrap">
+              <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/35 text-sm text-[var(--hp-danger)] flex items-center justify-between gap-2 flex-wrap">
                 <span>
                   {selectedChapterLabel ? `[${selectedChapterLabel}] ` : ""}
                   {liveError}
@@ -802,7 +802,7 @@ export default function KnowledgeGraphStudyPage() {
                         setSelectedChapterLabel(null);
                         setLiveSubject("ALL");
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-black"
+                      className="px-3 py-1.5 rounded-xl bg-sky-500/15 border border-sky-500/40 text-[var(--hp-info)] text-xs font-bold"
                     >
                       전체 단원 보기
                     </button>
@@ -817,28 +817,28 @@ export default function KnowledgeGraphStudyPage() {
                         maxQuestionCap
                       )
                     }
-                    className="px-3 py-1.5 rounded-xl bg-white/10 text-white text-xs font-black"
+                    className="px-3 py-1.5 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] text-[var(--hp-text)] text-xs font-bold"
                   >
                     재시도
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="p-4 rounded-2xl bg-[#0E0F15] border border-white/[0.08] space-y-4">
-                <div className="text-xs font-bold text-slate-400 flex items-center justify-between gap-2 flex-wrap">
+              <div className="p-4 rounded-2xl bg-[var(--hp-bg)] border border-[var(--hp-border)] space-y-4">
+                <div className="text-xs font-semibold text-[var(--hp-text-2)] flex items-center justify-between gap-2 flex-wrap">
                   <span className="truncate">{activeQuestion.examLabel}</span>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {activeQuestion.matchedBadge && (
-                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] font-black">
+                      <span className="px-2 py-0.5 rounded-md bg-[var(--hp-brand-soft)] border border-[var(--hp-brand-border)] text-[var(--hp-brand)] text-[11px] font-bold">
                         {activeQuestion.matchedBadge}
                       </span>
                     )}
-                    <span className="text-sky-300 font-black">{activeQuestion.subject}</span>
+                    <span className="text-[var(--hp-info)] font-bold">{activeQuestion.subject}</span>
                   </div>
                 </div>
 
                 {/* 고가독성 문제 본문 (15.5px, 행간 1.65) */}
-                <p className="text-[15.5px] font-extrabold text-white leading-[1.65]">
+                <p className="text-[15.5px] font-bold text-[var(--hp-text)] leading-[1.65]">
                   <ConceptLinkedText
                     text={activeQuestion.questionText}
                     contextText={fullContext}
@@ -848,7 +848,7 @@ export default function KnowledgeGraphStudyPage() {
                 </p>
 
                 {activeQuestion.boxContent && (
-                  <div className="p-3.5 rounded-xl bg-[#161824] border border-white/[0.09] text-sm text-slate-200 leading-relaxed whitespace-pre-wrap">
+                  <div className="p-3.5 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] text-sm text-[var(--hp-text)] leading-relaxed whitespace-pre-wrap">
                     <ConceptLinkedText
                       text={activeQuestion.boxContent}
                       contextText={fullContext}
@@ -865,12 +865,12 @@ export default function KnowledgeGraphStudyPage() {
                     const isAnswer = activeQuestion.correctOptions.includes(opt.number);
 
                     let rowStyle =
-                      "bg-[#171925] border-white/[0.08] hover:border-white/[0.22] text-slate-100";
+                      "bg-[var(--hp-surface)] border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-[var(--hp-text)]";
                     if (isAnswered) {
                       if (isAnswer) {
-                        rowStyle = "bg-emerald-950/45 border-emerald-400/65 text-emerald-50";
+                        rowStyle = "bg-emerald-500/12 border-emerald-500/60 text-[var(--hp-text)]";
                       } else if (isPicked && !isAnswer) {
-                        rowStyle = "bg-rose-950/45 border-rose-400/65 text-rose-50";
+                        rowStyle = "bg-rose-500/12 border-rose-500/60 text-[var(--hp-text)]";
                       }
                     }
 
@@ -885,10 +885,10 @@ export default function KnowledgeGraphStudyPage() {
                             void handlePickAnswerOption(opt.number);
                           }
                         }}
-                        className={`w-full px-3.5 py-3 rounded-2xl border text-[14px] font-bold flex items-start justify-between gap-2.5 transition cursor-pointer ${rowStyle}`}
+                        className={`w-full px-3.5 py-3 rounded-2xl border text-[14px] font-semibold flex items-start justify-between gap-2.5 transition cursor-pointer ${rowStyle}`}
                       >
                         <div className="flex items-start gap-2.5 min-w-0">
-                          <span className="font-mono font-black text-slate-400 shrink-0 mt-0.5">
+                          <span className="font-mono font-bold text-[var(--hp-text-3)] shrink-0 mt-0.5">
                             {OPTION_CIRCLES[opt.number - 1] ?? `${opt.number}.`}
                           </span>
                           <ConceptLinkedText
@@ -900,10 +900,10 @@ export default function KnowledgeGraphStudyPage() {
                           />
                         </div>
                         {isAnswered && isAnswer && (
-                          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                          <CheckCircle2 className="w-5 h-5 text-[var(--hp-success)] shrink-0 mt-0.5" />
                         )}
                         {isAnswered && isPicked && !isAnswer && (
-                          <XCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+                          <XCircle className="w-5 h-5 text-[var(--hp-danger)] shrink-0 mt-0.5" />
                         )}
                       </div>
                     );
@@ -913,12 +913,16 @@ export default function KnowledgeGraphStudyPage() {
                 {isAnswered && (
                   <div
                     className={`p-3.5 rounded-2xl border text-[13px] leading-relaxed space-y-2 ${isRight
-                      ? "bg-emerald-950/35 border-emerald-500/45 text-emerald-100"
-                      : "bg-rose-950/35 border-rose-500/45 text-rose-100"
+                      ? "bg-emerald-500/10 border-emerald-500/40 text-[var(--hp-text)]"
+                      : "bg-rose-500/10 border-rose-500/40 text-[var(--hp-text)]"
                       }`}
                   >
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="font-black text-sm">
+                      <span
+                        className={`font-bold text-sm ${
+                          isRight ? "text-[var(--hp-success)]" : "text-[var(--hp-danger)]"
+                        }`}
+                      >
                         {isRight
                           ? "정답입니다!"
                           : `오답입니다 (정답: ${activeQuestion.correctOptions
@@ -926,23 +930,23 @@ export default function KnowledgeGraphStudyPage() {
                             .join(", ")})`}
                       </span>
                       {savedNotice === "saving" && (
-                        <span className="text-[11px] text-slate-300 font-bold">저장 중...</span>
+                        <span className="text-[11px] text-[var(--hp-text-3)] font-semibold">저장 중...</span>
                       )}
                       {savedNotice === "saved_right" && (
-                        <span className="text-[11px] text-emerald-300 font-black">
+                        <span className="text-[11px] text-[var(--hp-success)] font-bold">
                           통계 자동 반영됨
                         </span>
                       )}
                       {savedNotice === "saved_weak" && (
                         <Link
                           href="/study/ox?mode=weak"
-                          className="px-2 py-0.5 rounded-lg bg-[#FF5A36]/25 border border-[#FF5A36]/50 text-[11px] text-[#FF9B82] font-black"
+                          className="px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-500/40 text-[11px] text-[var(--hp-orange)] font-bold"
                         >
                           약점 O/X 자동 편입 →
                         </Link>
                       )}
                     </div>
-                    <p className="text-slate-100">{activeQuestion.explanation}</p>
+                    <p className="text-[var(--hp-text-2)]">{activeQuestion.explanation}</p>
                   </div>
                 )}
 
@@ -953,7 +957,7 @@ export default function KnowledgeGraphStudyPage() {
                       type="button"
                       disabled={questionIdx === 0}
                       onClick={() => void handleMoveChapterQuestion(questionIdx - 1)}
-                      className="min-h-[44px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-black text-slate-200 disabled:opacity-40 flex items-center justify-center gap-1 transition"
+                      className="min-h-[44px] rounded-xl bg-[var(--hp-surface)] hover:bg-[var(--hp-surface-2)] border border-[var(--hp-border)] text-xs font-bold text-[var(--hp-text)] disabled:opacity-40 flex items-center justify-center gap-1 transition"
                     >
                       <ChevronLeft className="w-4 h-4" />
                       <span>이전 기출</span>
@@ -965,7 +969,7 @@ export default function KnowledgeGraphStudyPage() {
                         questionIdx + 1 >= chapterQuestions.length
                       }
                       onClick={() => void handleMoveChapterQuestion(questionIdx + 1)}
-                      className="min-h-[44px] rounded-xl bg-[#FF5A36] hover:bg-[#ff6d4d] text-xs font-black text-white disabled:opacity-40 flex items-center justify-center gap-1 transition"
+                      className="min-h-[44px] rounded-xl hp-cta-brand text-xs font-bold disabled:opacity-40 flex items-center justify-center gap-1 transition"
                     >
                       <span>
                         다음 기출 ({Math.min(questionIdx + 2, totalChapterQuestions)}/
@@ -993,9 +997,9 @@ export default function KnowledgeGraphStudyPage() {
                     key={tab.key}
                     type="button"
                     onClick={() => setVaultFilter(tab.key)}
-                    className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-black shrink-0 transition ${active
-                      ? "bg-[#FF5A36] border-[#FF5A36] text-white"
-                      : "bg-[#171824] border-white/[0.08] text-slate-300"
+                    className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-bold shrink-0 transition ${active
+                      ? "hp-cta-brand border-transparent"
+                      : "bg-[var(--hp-surface)] border-[var(--hp-border)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
                       }`}
                   >
                     {tab.label}
@@ -1010,19 +1014,19 @@ export default function KnowledgeGraphStudyPage() {
                   key={axis.id}
                   type="button"
                   onClick={() => setActiveTarget({ kind: "axis", axisId: axis.id })}
-                  className="w-full p-4 rounded-2xl bg-[#181926] hover:bg-[#202232] border border-white/[0.08] hover:border-[#FF5A36]/50 text-left space-y-1.5 transition"
+                  className="w-full p-4 rounded-2xl bg-[var(--hp-surface)] hover:bg-[var(--hp-surface-2)] border border-[var(--hp-border)] hover:border-[var(--hp-brand-border)] text-left space-y-1.5 transition"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="text-[14.5px] font-black text-white leading-snug">
+                    <span className="text-[14.5px] font-bold text-[var(--hp-text)] leading-snug">
                       {axis.title}
                     </span>
-                    <span className="px-2 py-0.5 rounded-md bg-[#FF5A36]/15 text-[#FF8A70] text-[11px] font-black shrink-0">
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--hp-brand-soft)] text-[var(--hp-brand)] text-[11px] font-bold shrink-0">
                       {axis.subjectTag}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-300 leading-relaxed">{axis.subtitle}</p>
-                  <div className="pt-1 flex items-center gap-2 text-xs font-bold text-sky-300">
-                    <Zap className="w-3.5 h-3.5 text-[#FF7A59]" />
+                  <p className="text-xs text-[var(--hp-text-2)] leading-relaxed">{axis.subtitle}</p>
+                  <div className="pt-1 flex items-center gap-1.5 text-xs font-bold text-[var(--hp-info)]">
+                    <Zap className="w-3.5 h-3.5 text-[var(--hp-warn)]" />
                     <span>탭해서 좌우 대조표 & 암기 공식 보기 →</span>
                   </div>
                 </button>
@@ -1035,7 +1039,7 @@ export default function KnowledgeGraphStudyPage() {
                     onClick={() =>
                       setVisibleAxisCount((prev) => Math.min(filteredAxes.length, prev + 12))
                     }
-                    className="min-h-[40px] px-4 rounded-xl bg-white/[0.06] text-xs font-black text-slate-300 flex items-center gap-1.5"
+                    className="min-h-[40px] px-4 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] text-xs font-bold text-[var(--hp-text-2)] flex items-center gap-1.5"
                   >
                     <span>
                       대조표 더 보기 ({visibleAxes.length}/{filteredAxes.length})
@@ -1062,14 +1066,14 @@ export default function KnowledgeGraphStudyPage() {
                     key={tab.key}
                     type="button"
                     onClick={() => setVaultFilter(tab.key)}
-                    className={`min-h-[38px] px-3 rounded-xl border text-xs font-black shrink-0 flex items-center gap-1.5 transition ${active
-                      ? "bg-[#FF5A36] border-[#FF5A36] text-white"
-                      : "bg-[#171824] border-white/[0.08] text-slate-300"
+                    className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold shrink-0 flex items-center gap-1.5 transition ${active
+                      ? "hp-cta-brand border-transparent"
+                      : "bg-[var(--hp-surface)] border-[var(--hp-border)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
                       }`}
                   >
                     <span>{tab.label}</span>
                     <span
-                      className={`text-[11px] font-mono px-1.5 rounded-full ${active ? "bg-black/25 text-white" : "bg-white/[0.07] text-slate-400"
+                      className={`text-[11px] font-mono px-1.5 rounded-full ${active ? "bg-black/20 text-white" : "bg-[var(--hp-bg)] text-[var(--hp-text-3)]"
                         }`}
                     >
                       {tab.count}
@@ -1082,7 +1086,7 @@ export default function KnowledgeGraphStudyPage() {
             {/* 검색 + 단원별/빈출순 전환 */}
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Search className="w-4 h-4 text-[var(--hp-text-3)] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   id="vault-node-search"
                   name="vaultNodeSearch"
@@ -1090,17 +1094,17 @@ export default function KnowledgeGraphStudyPage() {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="개념·조항·별칭 검색 (예: 500세대, 하자, 승강기)"
-                  className="w-full min-h-[42px] pl-10 pr-3 rounded-xl bg-[#161722] border border-white/[0.09] text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#FF5A36]"
+                  className="w-full min-h-[42px] pl-10 pr-3 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] text-sm text-[var(--hp-text)] placeholder:text-[var(--hp-text-3)] focus:outline-none focus:border-[var(--hp-brand)]"
                 />
               </div>
 
-              <div className="inline-flex rounded-xl bg-[#161722] p-1 border border-white/[0.09] shrink-0">
+              <div className="inline-flex rounded-xl bg-[var(--hp-surface)] p-1 border border-[var(--hp-border)] shrink-0">
                 <button
                   type="button"
                   onClick={() => setNodeViewMode("grouped")}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-black flex items-center gap-1 transition ${nodeViewMode === "grouped"
-                    ? "bg-sky-500/20 text-sky-200"
-                    : "text-slate-400 hover:text-white"
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition ${nodeViewMode === "grouped"
+                    ? "bg-sky-500/15 text-[var(--hp-info)]"
+                    : "text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
                     }`}
                 >
                   <FolderTree className="w-3.5 h-3.5" />
@@ -1109,9 +1113,9 @@ export default function KnowledgeGraphStudyPage() {
                 <button
                   type="button"
                   onClick={() => setNodeViewMode("frequency")}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-black flex items-center gap-1 transition ${nodeViewMode === "frequency"
-                    ? "bg-[#FF5A36]/20 text-[#FF8A70]"
-                    : "text-slate-400 hover:text-white"
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition ${nodeViewMode === "frequency"
+                    ? "bg-[var(--hp-brand-soft)] text-[var(--hp-brand)]"
+                    : "text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
                     }`}
                 >
                   <Flame className="w-3.5 h-3.5" />
@@ -1121,19 +1125,19 @@ export default function KnowledgeGraphStudyPage() {
             </div>
 
             {filteredNodes.length === 0 ? (
-              <div className="p-8 rounded-2xl bg-[#161722] border border-white/[0.06] text-center text-sm text-slate-400">
+              <div className="p-8 rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border)] text-center text-sm text-[var(--hp-text-3)]">
                 검색 조건에 맞는 개념 노드가 없습니다.
               </div>
             ) : nodeViewMode === "grouped" ? (
               <div className="space-y-4">
                 {groupedVisibleNodes.map((group) => (
                   <div key={group.label} className="space-y-2">
-                    <div className="flex items-center justify-between px-1 text-xs font-black text-sky-300">
+                    <div className="flex items-center justify-between px-1 text-xs font-bold text-[var(--hp-info)]">
                       <span className="truncate flex items-center gap-1.5">
-                        <FolderTree className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                        <FolderTree className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">{group.label}</span>
                       </span>
-                      <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                      <span className="text-[11px] font-mono text-[var(--hp-text-3)] shrink-0">
                         {group.items.length}개념 · {group.totalExamCount}문항
                       </span>
                     </div>
@@ -1168,7 +1172,7 @@ export default function KnowledgeGraphStudyPage() {
                   onClick={() =>
                     setVisibleNodeCount((prev) => Math.min(filteredNodes.length, prev + 12))
                   }
-                  className="min-h-[40px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-black text-slate-300 flex items-center gap-1.5 transition"
+                  className="min-h-[40px] px-4 rounded-xl bg-[var(--hp-surface)] hover:bg-[var(--hp-surface-2)] border border-[var(--hp-border)] text-xs font-bold text-[var(--hp-text-2)] flex items-center gap-1.5 transition"
                 >
                   <span>
                     개념 더 불러오기 ({visibleNodes.length}/{filteredNodes.length})
@@ -1201,35 +1205,35 @@ function ConceptNodeRow({
     <button
       type="button"
       onClick={onSelect}
-      className="p-3.5 rounded-2xl bg-[#181926] hover:bg-[#202232] border border-white/[0.08] hover:border-sky-400/50 text-left flex items-center justify-between gap-3 transition"
+      className="p-3.5 rounded-2xl bg-[var(--hp-surface)] hover:bg-[var(--hp-surface-2)] border border-[var(--hp-border)] hover:border-[var(--hp-brand-border)] text-left flex items-center justify-between gap-3 transition"
     >
       <div className="min-w-0 space-y-1">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-[14.5px] font-black text-white truncate">{node.title}</span>
+          <span className="text-[14.5px] font-bold text-[var(--hp-text)] truncate">{node.title}</span>
           {node.proFieldTip && (
             <ShieldCheck
-              className="w-3.5 h-3.5 text-sky-400 shrink-0"
+              className="w-3.5 h-3.5 text-[var(--hp-info)] shrink-0"
               aria-label="소장Pro 실무 직결"
             />
           )}
         </div>
-        <div className="flex items-center gap-2 text-xs text-slate-400 truncate">
-          <span className="text-slate-300 font-bold">{node.category}</span>
+        <div className="flex items-center gap-2 text-xs text-[var(--hp-text-3)] truncate">
+          <span className="text-[var(--hp-text-2)] font-semibold">{node.category}</span>
           {node.lawRef && (
-            <span className="inline-flex items-center gap-1 text-slate-500 truncate">
+            <span className="inline-flex items-center gap-1 text-[var(--hp-text-3)] truncate">
               <BookOpen className="w-3 h-3 shrink-0" />
               <span className="truncate">{node.lawRef}</span>
             </span>
           )}
         </div>
-        <p className="text-xs text-slate-300 truncate">{node.summaryBullets[0]}</p>
+        <p className="text-xs text-[var(--hp-text-2)] truncate">{node.summaryBullets[0]}</p>
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
         {node.recentTrend === "UP" && (
-          <TrendingUp className="w-4 h-4 text-emerald-400" />
+          <TrendingUp className="w-4 h-4 text-[var(--hp-success)]" />
         )}
-        <span className="px-2.5 py-1 rounded-full bg-[#FF5A36]/15 border border-[#FF5A36]/35 text-[#FF8A70] text-xs font-mono font-black">
+        <span className="px-2.5 py-1 rounded-full bg-[var(--hp-brand-soft)] border border-[var(--hp-brand-border)] text-[var(--hp-brand)] text-xs font-mono font-bold">
           {node.examCount}문항
         </span>
       </div>

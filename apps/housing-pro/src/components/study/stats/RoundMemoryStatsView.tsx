@@ -6,6 +6,8 @@ import { ArrowRight, Plus } from "lucide-react";
 import type { StudySubjectNode, TopicRoundRecord } from "@/data/study-textbooks";
 import type { ForgettingAlertItem } from "@/lib/study-stats-analytics";
 import { getMutedSubjectColor, getMutedTopicColor } from "@/lib/study-theme";
+import { formatTimelineBlockLabel } from "@/domain/planner/toc-heading-format";
+import { resolveTopicExamLink } from "@/domain/study/topic-to-exam-matcher";
 
 interface WeakTopicRow {
   topicId: string;
@@ -111,18 +113,24 @@ export function RoundMemoryStatsView({
                       <button
                         key={topic.id}
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          const examLink = resolveTopicExamLink({
+                            explicitChapterCode: topic.chapterCode,
+                            topicTitle: topic.title,
+                            hierarchyPath: topic.hierarchyPath,
+                            subjectTitle: subj.title,
+                          });
                           setSelectedTile({
                             topicId: topic.id,
-                            chapterCode: topic.chapterCode,
+                            chapterCode: examLink.chapterCode ?? undefined,
                             subjectId: subj.id,
                             subjectTitle: subj.shortTitle || subj.title,
-                            title: `${topic.topicNo ? `${topic.topicNo}. ` : ""}${topic.title}`,
+                            title: formatTimelineBlockLabel(topic.title),
                             color: tColor,
                             rounds,
                             hasReview,
-                          })
-                        }
+                          });
+                        }}
                         className={`h-5 rounded-[4px] border text-[9px] hp-tabular flex items-center justify-center transition ${
                           isSelected ? "ring-1 ring-[var(--hp-accent)]" : ""
                         }`}
@@ -181,12 +189,20 @@ export function RoundMemoryStatsView({
                 <span>{addedIds.has(selectedTile.topicId) ? "담김" : "오늘"}</span>
               </button>
               {selectedTile.chapterCode && (
-                <Link
-                  href={`/study/solve?chapter=${encodeURIComponent(selectedTile.chapterCode)}`}
-                  className="px-2 py-1 rounded bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-[11px] font-medium"
-                >
-                  기출
-                </Link>
+                <>
+                  <Link
+                    href={`/study/solve?chapter=${encodeURIComponent(selectedTile.chapterCode)}`}
+                    className="px-2 py-1 rounded hp-cta-brand text-[11px] font-bold"
+                  >
+                    기출
+                  </Link>
+                  <Link
+                    href={`/study/ox?chapter=${encodeURIComponent(selectedTile.chapterCode)}&label=${encodeURIComponent(selectedTile.title)}`}
+                    className="px-2 py-1 rounded border border-[var(--hp-border-strong)] text-[11px] font-semibold text-[var(--hp-text)]"
+                  >
+                    O/X
+                  </Link>
+                </>
               )}
             </div>
           </div>
@@ -266,8 +282,13 @@ export function RoundMemoryStatsView({
 
         <ul className="divide-y divide-[var(--hp-border)] border-y border-[var(--hp-border)]">
           {weakTopics.map((item) => {
-            const targetHref = item.chapterCode
-              ? `/study/solve?chapter=${encodeURIComponent(item.chapterCode)}`
+            const examLink = resolveTopicExamLink({
+              explicitChapterCode: item.chapterCode,
+              topicTitle: item.topicTitle,
+              subjectTitle: item.subjectTitle,
+            });
+            const targetHref = examLink.chapterCode
+              ? `/study/solve?chapter=${encodeURIComponent(examLink.chapterCode)}`
               : "/study/solve";
             return (
               <li key={item.topicId} className="py-3 flex items-center justify-between gap-2.5">

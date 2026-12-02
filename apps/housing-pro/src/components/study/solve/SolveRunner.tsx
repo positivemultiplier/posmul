@@ -22,6 +22,7 @@ import { useStudyAuth } from "@/components/auth/study-auth-provider";
 import { useStudyCurriculum } from "@/lib/study-curriculum-store";
 import { useGlobalUx } from "@/components/mobile/global-ux-provider";
 import { getMutedSubjectColor } from "@/lib/study-theme";
+import { resolveTopicExamLink } from "@/domain/study/topic-to-exam-matcher";
 import {
   ConceptLinkedText,
   type KnowledgeTrailTarget,
@@ -394,13 +395,38 @@ export function SolveRunner({
         s.title.includes(firstQ.subject)
     );
     let matchedTopicId: string | undefined;
-    if (firstQ.detailCode && matchedSubj) {
-      for (const u of matchedSubj.units) {
-        for (const t of u.topics) {
-          if (t.chapterCode === firstQ.detailCode) {
-            matchedTopicId = t.id;
-            break;
+    if (firstQ.detailCode) {
+      // 1순위: 명시적 chapterCode 일치, 2순위: 스캔 교재 단원 자동 매칭
+      for (const s of subjects) {
+        for (const u of s.units) {
+          for (const t of u.topics) {
+            if (t.chapterCode === firstQ.detailCode) {
+              matchedTopicId = t.id;
+              break;
+            }
           }
+          if (matchedTopicId) break;
+        }
+        if (matchedTopicId) break;
+      }
+      if (!matchedTopicId) {
+        for (const s of subjects) {
+          for (const u of s.units) {
+            for (const t of u.topics) {
+              const link = resolveTopicExamLink({
+                explicitChapterCode: t.chapterCode,
+                topicTitle: t.title,
+                hierarchyPath: t.hierarchyPath,
+                subjectTitle: s.title,
+              });
+              if (link.chapterCode === firstQ.detailCode) {
+                matchedTopicId = t.id;
+                break;
+              }
+            }
+            if (matchedTopicId) break;
+          }
+          if (matchedTopicId) break;
         }
       }
     }
@@ -438,9 +464,9 @@ export function SolveRunner({
 
     return (
       <div className="px-4 py-8 space-y-6">
-        <div className="text-center space-y-2">
-          <div className="text-xs text-[var(--hp-text-3)]">{setTitle}</div>
-          <div className="text-3xl font-light hp-tabular">{accuracy}%</div>
+        <div className="p-5 rounded-2xl hp-hero-card border border-[var(--hp-border-strong)] text-center space-y-2">
+          <div className="text-xs text-[var(--hp-text-2)]">{setTitle}</div>
+          <div className="text-4xl font-light hp-tabular text-[var(--hp-brand)]">{accuracy}%</div>
           <div className="text-xs text-[var(--hp-text-2)] hp-tabular">
             정답 {summaryStats.correct} · 오답 {summaryStats.wrong} · 약점 보기(★/X){" "}
             {summaryStats.weakMarks}건 수집됨
@@ -490,7 +516,7 @@ export function SolveRunner({
           {summaryStats.weakMarks > 0 && (
             <Link
               href="/study/ox?mode=weak"
-              className="w-full h-11 rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-xs font-semibold flex items-center justify-center gap-1.5"
+              className="w-full h-11 rounded-xl hp-cta-brand text-xs font-bold flex items-center justify-center gap-1.5 transition"
             >
               <RotateCw className="w-3.5 h-3.5 stroke-[1.75]" />
               <span>수집된 약점 보기 {summaryStats.weakMarks}건 O/X 복습</span>
@@ -587,11 +613,11 @@ export function SolveRunner({
               }}
               className={`w-7 h-7 rounded-md text-[11px] hp-tabular shrink-0 border transition ${
                 isCur
-                  ? "bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] border-transparent font-semibold"
+                  ? "hp-cta-brand border-transparent font-bold"
                   : st?.isCorrect === true
-                    ? "bg-[var(--hp-surface)] border-[var(--hp-success)] text-[var(--hp-success)]"
+                    ? "bg-emerald-500/12 border-[var(--hp-success)] text-[var(--hp-success)] font-semibold"
                     : st?.isCorrect === false
-                      ? "bg-[var(--hp-surface)] border-[var(--hp-danger)] text-[var(--hp-danger)]"
+                      ? "bg-rose-500/12 border-[var(--hp-danger)] text-[var(--hp-danger)] font-semibold"
                       : st?.selectedOption !== null
                         ? "bg-[var(--hp-surface-2)] border-[var(--hp-border-strong)] text-[var(--hp-text)]"
                         : "border-[var(--hp-border)] text-[var(--hp-text-3)]"
@@ -601,6 +627,14 @@ export function SolveRunner({
             </button>
           );
         })}
+      </div>
+      <div className="h-[2px] w-full bg-[var(--hp-surface-2)]">
+        <div
+          className="h-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all duration-300"
+          style={{
+            width: `${Math.min(100, Math.round(((index + 1) / Math.max(1, questions.length)) * 100))}%`,
+          }}
+        />
       </div>
 
       {/* 문항 본문 */}
@@ -694,7 +728,7 @@ export function SolveRunner({
                     <ConceptLinkedText
                       text={item.text}
                       contextText={questionContextText}
-                      enabled={currentState.checked}
+                      enabled={currentState.checked || alwaysShowVaultLinks}
                       onSelectTarget={setKnowledgeTarget}
                     />
                     {inferred !== undefined && (
@@ -744,7 +778,7 @@ export function SolveRunner({
               <ConceptLinkedText
                 text={currentQ.boxContent}
                 contextText={questionContextText}
-                enabled={currentState.checked}
+                enabled={currentState.checked || alwaysShowVaultLinks}
                 onSelectTarget={setKnowledgeTarget}
               />
             </div>
@@ -907,16 +941,16 @@ export function SolveRunner({
               setExpandedRepeatOptId(null);
               setShowOriginalQ(false);
             }}
-            className="h-10 px-4 rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-xs font-semibold flex items-center gap-1"
+            className="h-10 px-4 rounded-lg hp-cta-brand text-xs font-bold flex items-center gap-1 transition"
           >
             <span>다음</span>
-            <ChevronRight className="w-4 h-4 stroke-[1.5]" />
+            <ChevronRight className="w-4 h-4 stroke-[1.75]" />
           </button>
         ) : (
           <button
             type="button"
             onClick={handleFinishSet}
-            className="h-10 px-4 rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-xs font-semibold"
+            className="h-10 px-4 rounded-lg hp-cta-brand text-xs font-bold transition"
           >
             채점 완료
           </button>
