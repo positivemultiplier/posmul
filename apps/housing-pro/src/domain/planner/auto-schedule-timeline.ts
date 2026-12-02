@@ -14,6 +14,7 @@ import {
   type TimetableSlotLog,
 } from "@/data/study-textbooks";
 import { getMutedSubjectColor } from "@/lib/study-theme";
+import { formatTimelineBlockLabel } from "@/domain/planner/toc-heading-format";
 
 export interface CurrentSlotPlanInfo {
   slotKey: string;
@@ -133,11 +134,12 @@ export function autoScheduleTodosToTimeline(params: {
 
   for (const todo of pending) {
     // 이미 같은 제목/topicId가 계획 블록에 올라가 있으면 중복 배치 방지
+    const cleanTodoTitle = formatTimelineBlockLabel(todo.title);
     const alreadyPlanned = Object.values(nextSlots).some((sl) => {
       const p = getTimetableSlotPlan(sl);
       if (!p) return false;
       if (todo.topicId && p.topicId === todo.topicId) return true;
-      return p.label === todo.title;
+      return p.label === todo.title || p.label === cleanTodoTitle;
     });
     if (alreadyPlanned) continue;
 
@@ -163,11 +165,12 @@ export function autoScheduleTodosToTimeline(params: {
 
     if (foundStart < 0) break;
 
+    const cleanLabel = formatTimelineBlockLabel(todo.title);
     for (let k = 0; k < neededBlocks; k += 1) {
       const key = ordered[foundStart + k];
       const updated = setTimetableSlotLayer(nextSlots[key], "plan", {
         color,
-        label: todo.title,
+        label: cleanLabel,
         ...(todo.topicId ? { topicId: todo.topicId } : {}),
       });
       if (updated) nextSlots[key] = updated;
@@ -210,11 +213,14 @@ export function findTodoScheduledTimeMap(
   for (const todo of todos) {
     let firstIdx = -1;
     let lastIdx = -1;
+    const cleanTodoTitle = formatTimelineBlockLabel(todo.title);
     for (let i = 0; i < ordered.length; i += 1) {
       const plan = getTimetableSlotPlan(daySlots[ordered[i]]);
       if (!plan) continue;
       const isMatch =
-        (todo.topicId && plan.topicId === todo.topicId) || plan.label === todo.title;
+        (todo.topicId && plan.topicId === todo.topicId) ||
+        plan.label === todo.title ||
+        plan.label === cleanTodoTitle;
       if (isMatch) {
         if (firstIdx < 0) firstIdx = i;
         lastIdx = i;

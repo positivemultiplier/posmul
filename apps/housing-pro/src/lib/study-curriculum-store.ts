@@ -2268,9 +2268,15 @@ function useStudyCurriculumInternal() {
             const dayMap: Record<string, TimetableSlotLog> = {
               ...(copyTimetables[slotDateISO] || {}),
             };
+            const preferredLabel =
+              params.title &&
+              !params.title.endsWith("집중 학습") &&
+              params.title.trim().length > 0
+                ? params.title.trim()
+                : params.subjectTitle;
             const updatedSlot = setTimetableSlotLayer(dayMap[sKey], "actual", {
               color: params.subjectColor,
-              label: params.subjectTitle,
+              label: preferredLabel,
               ...(params.topicId ? { topicId: params.topicId } : {}),
             });
             if (updatedSlot) {

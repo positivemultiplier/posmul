@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { MobileAppShell } from "@/components/mobile/mobile-app-shell";
+import { CollapsibleTodosDrawer } from "@/components/study/planner/CollapsibleTodosDrawer";
 import { useStudyCurriculum } from "@/lib/study-curriculum-store";
 import { useProGarden } from "@/lib/pro-garden-store";
 import { useGlobalUx } from "@/components/mobile/global-ux-provider";
@@ -414,26 +415,10 @@ export default function StudyPlannerPage() {
         </div>
       </div>
 
-      {/* 본문 */}
-      <div className="px-4 py-5 space-y-8">
+      {/* 본문: 10분 타임라인 우선 노출, 오늘 할 일은 필요할 때만 펼치는 초슬림 접힘 바 */}
+      <div className="px-4 py-4 space-y-4">
         {activeTab === "daily" ? (
           <>
-            <DailyTodoSection
-              selectedDateISO={selectedDateISO}
-              yesterdayISO={yesterdayISO}
-              subjects={subjects}
-              todos={todos}
-              studySessions={studySessions}
-              onAddTodo={addTodo}
-              onToggleTodo={handleToggleTodoWithGarden}
-              onUpdateTodo={updateTodo}
-              onDeleteTodo={deleteTodo}
-              onStartTimerForTodo={handleStartTimerForTodo}
-              onPlaceTodoToTimeline={handlePlaceSingleTodo}
-              onAutoScheduleAllTodos={handleAutoScheduleAllTodos}
-              scheduledTimeByTodoId={scheduledTimeByTodoId}
-            />
-
             <TenMinuteTimeline
               selectedDateISO={selectedDateISO}
               isToday={selectedDateISO === todayISO}
@@ -443,6 +428,29 @@ export default function StudyPlannerPage() {
               onUpdateSlots={setTimetableSlots}
               onStartPlanTimer={handleStartPlanTimer}
             />
+
+            <CollapsibleTodosDrawer
+              completedCount={completedTodosCount}
+              totalCount={selectedDayTodos.length}
+              hasPending={selectedDayTodos.some((t) => !t.completed)}
+              onAutoScheduleAll={handleAutoScheduleAllTodos}
+            >
+              <DailyTodoSection
+                selectedDateISO={selectedDateISO}
+                yesterdayISO={yesterdayISO}
+                subjects={subjects}
+                todos={todos}
+                studySessions={studySessions}
+                onAddTodo={addTodo}
+                onToggleTodo={handleToggleTodoWithGarden}
+                onUpdateTodo={updateTodo}
+                onDeleteTodo={deleteTodo}
+                onStartTimerForTodo={handleStartTimerForTodo}
+                onPlaceTodoToTimeline={handlePlaceSingleTodo}
+                onAutoScheduleAllTodos={handleAutoScheduleAllTodos}
+                scheduledTimeByTodoId={scheduledTimeByTodoId}
+              />
+            </CollapsibleTodosDrawer>
           </>
         ) : (
           <RoundRoadmapSection

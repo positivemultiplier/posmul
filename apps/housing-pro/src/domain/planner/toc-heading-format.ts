@@ -55,3 +55,18 @@ export function parseStructuredHeading(rawTitle: string): ParsedHeading {
 
   return { badge: null, label: trimmed };
 }
+
+/**
+ * 10분 타임라인 엑셀 시트 블록에 표시할 깔끔한 세부 단원명 추출
+ * - "CHAPTER 01 | 시설관리" -> "시설관리"
+ * - "01. 주택법 총칙" -> "주택법 총칙"
+ * - "[망각복습 45%] 장기수선계획" -> "장기수선계획"
+ */
+export function formatTimelineBlockLabel(rawLabel: string): string {
+  const cleanedPrefix = (rawLabel || "")
+    .trim()
+    .replace(/^\[[^\]]+\]\s*/, "")
+    .replace(/^\d+\.\s*/, "");
+  const parsed = parseStructuredHeading(cleanedPrefix);
+  return parsed.label || cleanedPrefix || rawLabel.trim();
+}
