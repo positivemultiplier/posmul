@@ -70,6 +70,7 @@ export default function StudyHomePage() {
     addTodo,
     setTimetableSlots,
     cycleTopicRound,
+    decrementTopicRound,
     updateSubjectCustomization,
     updateTopicCustomization,
     archiveSubject,
@@ -479,10 +480,8 @@ export default function StudyHomePage() {
               onStartTopic={handleStartTopic}
               onToggleTodo={handleToggleTodoWithGarden}
               onQuickRoundHarvest={handleQuickRoundHarvest}
-              onExpandTopicSubItems={(topicId) => {
-                const cnt = expandTopicSubItems(topicId);
-                if (cnt > 0) showHomeToast(`하위 소단원 ${cnt}개로 깔끔하게 펼쳤습니다!`);
-              }}
+              onDecrementRound={(id) => { decrementTopicRound(id); showHomeToast("회독 기록 1회를 취소했습니다."); }}
+              onExpandTopicSubItems={(id) => { const cnt = expandTopicSubItems(id); if (cnt > 0) showHomeToast(`하위 소단원 ${cnt}개로 펼쳤습니다!`); }}
             />
           )}
         </section>

@@ -91,7 +91,7 @@ export function computeRoundCountsBySubjectAndTopic(params: {
   topicRoundMap: Map<string, number>;
   totalReviewRounds: number;
 } {
-  const { subjects, matrixLogs, roundsByTopic } = params;
+  const { subjects, roundsByTopic } = params;
   const topicToSubject = new Map<string, string>();
   for (const subj of subjects) {
     for (const unit of subj.units) {
@@ -102,25 +102,16 @@ export function computeRoundCountsBySubjectAndTopic(params: {
   const topCounts = new Map<string, number>();
   let total = 0;
 
-  for (const [key, cell] of Object.entries(matrixLogs)) {
-    if (cell.status !== "done" && cell.status !== "partial") continue;
-    total += 1;
-    const sep = key.indexOf("::");
-    if (sep <= 0) continue;
-    const topicId = key.slice(0, sep);
-    topCounts.set(topicId, (topCounts.get(topicId) ?? 0) + 1);
-    const subjId = topicToSubject.get(topicId);
-    if (subjId) subjCounts.set(subjId, (subjCounts.get(subjId) ?? 0) + 1);
-  }
-
+  // 사용자가 실제로 찍은 회독 도장(roundsByTopic)만 단일 진실 원천(SSOT)으로 집계
+  // (시드 데모 matrixLogs로 인해 81회독처럼 부풀려지던 현상 원천 제거)
   for (const [topicId, recs] of Object.entries(roundsByTopic || {})) {
     const doneCount = recs.filter((r) => r.status === "done").length;
-    if (doneCount > (topCounts.get(topicId) ?? 0)) {
-      const diff = doneCount - (topCounts.get(topicId) ?? 0);
-      total += diff;
-      topCounts.set(topicId, doneCount);
-      const subjId = topicToSubject.get(topicId);
-      if (subjId) subjCounts.set(subjId, (subjCounts.get(subjId) ?? 0) + diff);
+    if (doneCount <= 0) continue;
+    topCounts.set(topicId, doneCount);
+    const subjId = topicToSubject.get(topicId);
+    if (subjId) {
+      subjCounts.set(subjId, (subjCounts.get(subjId) ?? 0) + doneCount);
+      total += doneCount;
     }
   }
 

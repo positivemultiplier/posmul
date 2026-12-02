@@ -2325,6 +2325,26 @@ function useStudyCurriculumInternal() {
     [updateState]
   );
 
+  /** 단원의 가장 최근 회독 도장 1건 취소 (실수 클릭 시 -1R 즉시 수정) */
+  const decrementTopicRound = useCallback(
+    (topicId: string) => {
+      updateState((prev) => {
+        const prevMap = prev.roundsByTopic || {};
+        const currentList = [...(prevMap[topicId] || [])].sort((a, b) => a.round - b.round);
+        if (currentList.length === 0) return prev;
+        currentList.pop();
+        return {
+          ...prev,
+          roundsByTopic: {
+            ...prevMap,
+            [topicId]: currentList,
+          },
+        };
+      });
+    },
+    [updateState]
+  );
+
   /** 대형 단원의 하위 소단원(subItems)을 독립 학습 단원으로 1탭 분해 (예: 시설관리 65p -> 17개 소단원) */
   const expandTopicSubItems = useCallback(
     (topicId: string): number => {
@@ -2520,6 +2540,7 @@ function useStudyCurriculumInternal() {
     recordStudySession,
     recordFocusSession,
     cycleTopicRound,
+    decrementTopicRound,
     toggleSubjectCollapse,
     setAllSubjectsCollapsed,
     addCustomTopic,

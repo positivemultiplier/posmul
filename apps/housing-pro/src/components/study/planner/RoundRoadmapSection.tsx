@@ -19,6 +19,7 @@ import {
 } from "@/data/study-textbooks";
 import type { ChapterProgressSummary } from "@/app/actions/exam-study.actions";
 import { getMutedSubjectColor, getMutedTopicColor } from "@/lib/study-theme";
+import { resolveTopicExamLink } from "@/domain/study/topic-to-exam-matcher";
 
 interface RoundRoadmapSectionProps {
   todayISO: string;
@@ -161,6 +162,12 @@ export function RoundRoadmapSection({
           ? `p.${topic.pageStart}`
           : null;
     const subCount = topic.subItems?.length ?? 0;
+    const examLink = resolveTopicExamLink({
+      explicitChapterCode: topic.chapterCode,
+      topicTitle: topic.title,
+      hierarchyPath: topic.hierarchyPath,
+      subjectTitle: activeSubject?.title,
+    });
 
     return (
       <li key={topic.id} className="py-3.5 space-y-2.5">
@@ -219,18 +226,24 @@ export function RoundRoadmapSection({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {topic.chapterCode && (
+            {examLink.chapterCode && (
               <>
                 <Link
-                  href={`/study/solve?chapter=${encodeURIComponent(topic.chapterCode)}`}
+                  href={`/study/solve?chapter=${encodeURIComponent(examLink.chapterCode)}`}
                   className="h-7 px-2.5 rounded-lg text-[11px] font-medium border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] flex items-center gap-0.5 transition"
                 >
                   <span>기출</span>
                   <ArrowUpRight className="w-3 h-3 stroke-[1.75]" />
                 </Link>
                 <Link
-                  href={`/study/graph?chapter=${encodeURIComponent(topic.chapterCode)}`}
-                  className="h-7 px-2.5 rounded-lg text-[11px] font-medium border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] flex items-center transition"
+                  href={`/study/ox?chapter=${encodeURIComponent(examLink.chapterCode)}&label=${encodeURIComponent(examLink.oxKeyword)}`}
+                  className="h-7 px-2 rounded-lg text-[11px] font-medium border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] flex items-center transition"
+                >
+                  O/X
+                </Link>
+                <Link
+                  href={`/study/graph?chapter=${encodeURIComponent(examLink.chapterCode)}`}
+                  className="h-7 px-2 rounded-lg text-[11px] font-medium border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] flex items-center transition"
                 >
                   볼트
                 </Link>

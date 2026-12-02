@@ -103,8 +103,10 @@ export default function StudyReviewOxPage() {
     return items;
   }, [subjects]);
 
-  const [tab, setTab] = useState<ReviewTab>("weak");
+  const [tab, setTab] = useState<ReviewTab>("frequent");
   const [subjectFilter, setSubjectFilter] = useState<string>("ALL");
+  const [chapterFilter, setChapterFilter] = useState<string | null>(null);
+  const [chapterFilterLabel, setChapterFilterLabel] = useState<string | null>(null);
   const [onlyRepeated, setOnlyRepeated] = useState<boolean>(true);
   const [onlyAmended, setOnlyAmended] = useState<boolean>(false);
 
@@ -129,8 +131,18 @@ export default function StudyReviewOxPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get("mode") === "frequent") setTab("frequent");
-    else if (params.get("mode") === "amended") {
+    const ch = params.get("chapter");
+    const lbl = params.get("label");
+    if (ch) {
+      setChapterFilter(ch);
+      setChapterFilterLabel(lbl || ch);
+      setTab("frequent");
+      setOnlyRepeated(false);
+    } else if (params.get("mode") === "weak") {
+      setTab("weak");
+    } else if (params.get("mode") === "frequent") {
+      setTab("frequent");
+    } else if (params.get("mode") === "amended") {
       setTab("frequent");
       setOnlyAmended(true);
       setOnlyRepeated(false);
@@ -169,9 +181,10 @@ export default function StudyReviewOxPage() {
         );
       } else {
         const freq = await fetchExamOxCardsAction({
-          subject: subjectFilter,
-          maxTier: onlyAmended ? 5 : 3,
-          onlyRepeated: !onlyAmended && onlyRepeated,
+          subject: chapterFilter ? undefined : subjectFilter,
+          detailCode: chapterFilter || undefined,
+          maxTier: chapterFilter || onlyAmended ? 5 : 3,
+          onlyRepeated: !chapterFilter && !onlyAmended && onlyRepeated,
           onlyAmended,
           offset: 0,
           limit: 30,
@@ -183,7 +196,7 @@ export default function StudyReviewOxPage() {
     } finally {
       setLoading(false);
     }
-  }, [tab, subjectFilter, onlyRepeated, onlyAmended, effectiveOwnerKey]);
+  }, [tab, subjectFilter, chapterFilter, onlyRepeated, onlyAmended, effectiveOwnerKey]);
 
   useEffect(() => {
     void loadCards();
@@ -332,6 +345,25 @@ export default function StudyReviewOxPage() {
             </button>
           ))}
         </div>
+
+        {chapterFilter && (
+          <div className="px-3 py-1.5 rounded-lg bg-sky-500/12 border border-sky-500/35 flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[var(--hp-info)] truncate">
+              단원 집중 O/X · {chapterFilterLabel || chapterFilter} ({cards.length}선지)
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setChapterFilter(null);
+                setChapterFilterLabel(null);
+              }}
+              className="text-[11px] text-[var(--hp-text-2)] hover:text-[var(--hp-text)] inline-flex items-center gap-0.5 shrink-0"
+            >
+              <X className="w-3 h-3" />
+              <span>전체</span>
+            </button>
+          </div>
+        )}
 
         {tab !== "custom" && (
           <div className="flex items-center justify-between gap-2">

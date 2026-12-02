@@ -28,6 +28,7 @@ import {
   formatCompactMinutes,
   getMutedTopicColor,
 } from "@/lib/study-theme";
+import { resolveTopicExamLink } from "@/domain/study/topic-to-exam-matcher";
 
 export interface HomeSubjectRow {
   id: string;
@@ -128,14 +129,13 @@ interface HomeSubjectsListProps {
   onStartTopic: (row: HomeSubjectRow, topic: StudyTopicNode, topicIdx: number) => void;
   onToggleTodo: (todo: StudyTodoItem) => void;
   onQuickRoundHarvest: (topicId: string, isWeed?: boolean) => void;
+  onDecrementRound?: (topicId: string) => void;
   onExpandTopicSubItems?: (topicId: string) => void;
 }
 
 function getUnitPageBadge(topics: StudyTopicNode[]): string | null {
   const starts = topics.map((t) => t.pageStart).filter((p): p is number => typeof p === "number");
-  const ends = topics
-    .map((t) => t.pageEnd ?? t.pageStart)
-    .filter((p): p is number => typeof p === "number");
+  const ends = topics.map((t) => t.pageEnd ?? t.pageStart).filter((p): p is number => typeof p === "number");
   if (starts.length === 0) return null;
   const minP = Math.min(...starts);
   const maxP = ends.length > 0 ? Math.max(...ends) : minP;
@@ -143,19 +143,9 @@ function getUnitPageBadge(topics: StudyTopicNode[]): string | null {
 }
 
 export function HomeSubjectsList({
-  rows,
-  expandedSubjectId,
-  studySessions,
-  topicSecondsMap,
-  topicRoundMap,
-  quickTimer,
-  onToggleExpand,
-  onStartSubject,
-  onStartTodo,
-  onStartTopic,
-  onToggleTodo,
-  onQuickRoundHarvest,
-  onExpandTopicSubItems,
+  rows, expandedSubjectId, studySessions, topicSecondsMap, topicRoundMap, quickTimer,
+  onToggleExpand, onStartSubject, onStartTodo, onStartTopic, onToggleTodo,
+  onQuickRoundHarvest, onDecrementRound, onExpandTopicSubItems,
 }: HomeSubjectsListProps) {
   // PART(대단원)별 펼침 상태 (기본은 각 과목 첫 번째 PART만 열림)
   const [openUnitIds, setOpenUnitIds] = useState<Record<string, boolean>>({});
@@ -170,23 +160,21 @@ export function HomeSubjectsList({
   const renderTopicCard = (row: HomeSubjectRow, topic: StudyTopicNode, tIdx: number) => {
     const tColor = getMutedTopicColor(topic.color, tIdx);
     const isTopicRunning = quickTimer.active && quickTimer.topicId === topic.id;
-    const tSec =
-      (topicSecondsMap.get(topic.id) ?? 0) + (isTopicRunning ? quickTimer.elapsedSeconds : 0);
+    const tSec = (topicSecondsMap.get(topic.id) ?? 0) + (isTopicRunning ? quickTimer.elapsedSeconds : 0);
     const topicRounds = topicRoundMap.get(topic.id) ?? 0;
-    const solveHref = topic.chapterCode
-      ? `/study/solve?chapter=${encodeURIComponent(topic.chapterCode)}`
-      : "/study/solve";
-    const vaultHref = topic.chapterCode
-      ? `/study/graph?chapter=${encodeURIComponent(topic.chapterCode)}`
-      : "/study/graph";
+    const examLink = resolveTopicExamLink({
+      explicitChapterCode: topic.chapterCode, topicTitle: topic.title,
+      hierarchyPath: topic.hierarchyPath, subjectTitle: row.title,
+    });
+    const solveHref = examLink.chapterCode ? `/study/solve?chapter=${encodeURIComponent(examLink.chapterCode)}` : "/study/solve";
+    const oxHref = examLink.chapterCode
+      ? `/study/ox?chapter=${encodeURIComponent(examLink.chapterCode)}&label=${encodeURIComponent(examLink.oxKeyword)}`
+      : "/study/ox?mode=frequent";
+    const vaultHref = examLink.chapterCode ? `/study/graph?chapter=${encodeURIComponent(examLink.chapterCode)}` : "/study/graph";
     const pageSpan =
-      typeof topic.pageStart === "number" &&
-      typeof topic.pageEnd === "number" &&
-      topic.pageEnd > topic.pageStart
+      typeof topic.pageStart === "number" && typeof topic.pageEnd === "number" && topic.pageEnd > topic.pageStart
         ? `p.${topic.pageStart}~${topic.pageEnd} (${topic.pageEnd - topic.pageStart + 1}p)`
-        : typeof topic.pageStart === "number"
-          ? `p.${topic.pageStart}`
-          : null;
+        : typeof topic.pageStart === "number" ? `p.${topic.pageStart}` : null;
     const subCount = topic.subItems?.length ?? 0;
 
     return (
@@ -256,23 +244,52 @@ export function HomeSubjectsList({
         )}
 
         <div className="grid grid-cols-4 gap-1.5">
-          <button
-            type="button"
-            onClick={() => onQuickRoundHarvest(topic.id, false)}
-            className="h-8 rounded-lg bg-emerald-500/12 border border-emerald-500/35 text-[var(--hp-success)] text-[11px] font-bold hover:bg-emerald-500/20 transition"
-          >
-            +1R 회독
-          </button>
+          {topicRounds > 0 && onDecrementRound ? (
+            <div className="h-8 rounded-lg bg-emerald-500/12 border border-emerald-500/35 flex items-center justify-between overflow-hidden">
+              <button
+                type="button"
+                onClick={() => onDecrementRound(topic.id)}
+                className="w-6 h-full text-xs font-bold text-[var(--hp-text-2)] hover:bg-emerald-500/20 transition"
+                title="회독 1회 취소 (-1R)"
+                aria-label="회독 1회 취소"
+              >
+                -
+              </button>
+              <span className="text-[11px] font-bold text-[var(--hp-success)] hp-tabular">
+                {topicRounds}R
+              </span>
+              <button
+                type="button"
+                onClick={() => onQuickRoundHarvest(topic.id, false)}
+                className="w-6 h-full text-xs font-bold text-[var(--hp-success)] hover:bg-emerald-500/20 transition"
+                title="회독 1회 추가 (+1R)"
+                aria-label="회독 1회 추가"
+              >
+                +
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onQuickRoundHarvest(topic.id, false)}
+              className="h-8 rounded-lg bg-emerald-500/12 border border-emerald-500/35 text-[var(--hp-success)] text-[11px] font-bold hover:bg-emerald-500/20 transition"
+              title="1회독 완료 기록 (실수 시 - 버튼으로 바로 취소 가능)"
+            >
+              +1R 회독
+            </button>
+          )}
           <Link
             href={solveHref}
             className="h-8 rounded-lg bg-[var(--hp-bg)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-[11px] font-semibold text-[var(--hp-text)] flex items-center justify-center gap-1 transition"
+            title={examLink.matchedLabel ? `연관 기출: ${examLink.matchedLabel}` : "단원 기출 풀기"}
           >
             <BookOpen className="w-3 h-3 text-[var(--hp-text-2)]" />
             <span>기출</span>
           </Link>
           <Link
-            href="/study/ox"
+            href={oxHref}
             className="h-8 rounded-lg bg-[var(--hp-bg)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-[11px] font-semibold text-[var(--hp-text)] flex items-center justify-center gap-1 transition"
+            title={examLink.chapterCode ? `${examLink.oxKeyword} 선지 O/X 바로 풀기` : "빈출 선지 O/X"}
           >
             <RotateCw className="w-3 h-3 text-[var(--hp-text-2)]" />
             <span>O/X</span>
@@ -280,6 +297,7 @@ export function HomeSubjectsList({
           <Link
             href={vaultHref}
             className="h-8 rounded-lg bg-[var(--hp-bg)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-[11px] font-semibold text-[var(--hp-text)] flex items-center justify-center gap-1 transition"
+            title={examLink.matchedLabel ? `연관 볼트: ${examLink.matchedLabel}` : "볼트 지식그래프"}
           >
             <GitCompareArrows className="w-3 h-3 text-[var(--hp-text-2)]" />
             <span>볼트</span>
