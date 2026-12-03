@@ -1,30 +1,50 @@
-# PosMul 문서 안내 (v3.0 초슬림 체계)
+# PosMul 공식 문서 체계 (SSOT 8권 · 월간 이사회 거버넌스)
 
-> **갱신일**: 2026-11-12
-> 기존 14개 폴더로 흩어져 있던 기획·초안 문서들을 아카이브(`archive/2026-11-pre-v3/`)로 정리하고, **핵심 정본 2종 + 기술 스펙(`v2/`)** 중심으로 단순화했습니다.
-
----
-
-## 1. 핵심 기획 정본 (가장 먼저 볼 문서)
-
-| 문서 | 용도 |
-| :--- | :--- |
-| **[POSMUL_WHITEPAPER.md](file:///c:/G/posmul/docs/POSMUL_WHITEPAPER.md)** | **생각 정리 정본 백서 (v3.0)** — 철학, Core Flow(`Forum`/`Consume` → `EAT` MoneyWave → `Prediction` → `Donation`), 단계별 로드맵 |
-| **[DOMAIN_FLOW_AND_DECISIONS.md](file:///c:/G/posmul/docs/DOMAIN_FLOW_AND_DECISIONS.md)** | **도메인 연결 Flow & 의사결정 보드** — `[확정 코어]` / `[추후 확장]` / `[미해결]`, **소스코드 대조 정합성 체크표** |
+> **현재 최신 버전**: `v2026-12-ad-hoc-1` (2026-12-03 제1차 긴급 임시 이사회 반영)  
+> **담당 비서 스킬**: `posmul-board-secretary` (정기 이사회 · 임시 이사회 총괄)
 
 ---
 
-## 2. 개발 스펙 & 운영 가이드
+## 1. 딱 10초 만에 프로젝트 파악하기
 
-- **[v2/](file:///c:/G/posmul/docs/v2)**: v2 개발자 온보딩, DB/API 스펙, 백로그 (`01`~`05_*_V2.md`) *(v3.0 변경점에 맞춰 추후 동기화 예정)*
-- **[CODEBASE_DDD_CA_DB_AUDIT_REPORT_2026-11.md](file:///c:/G/posmul/docs/CODEBASE_DDD_CA_DB_AUDIT_REPORT_2026-11.md)**: **모노레포 전수 아키텍처·DDD·Clean Architecture·Supabase DB 정밀 감사 보고서** (2026-11-19 실측)
-- **[PREDICTION_AND_LIVE_GENERATION_PRINCIPLES.md](file:///c:/G/posmul/docs/PREDICTION_AND_LIVE_GENERATION_PRINCIPLES.md)**: 예측/라이브 게임 생성 원칙
-- **[HEALING_ROOM_PHILOSOPHY_AND_PLAN.md](file:///c:/G/posmul/docs/HEALING_ROOM_PHILOSOPHY_AND_PLAN.md)**: **힐링룸(Healing Room) 기획 의도 · 철학 및 재설계 정본** (AI Slop 대응 · 듀얼 아이덴티티 · Euergetism 쇼룸)
-- **[COLLABORATION_GUIDE.md](file:///c:/G/posmul/docs/COLLABORATION_GUIDE.md)** / **[GIT_STRATEGY.md](file:///c:/G/posmul/docs/GIT_STRATEGY.md)**: 협업 및 Git 브랜치 전략
+- **최신 정본 (유일한 SSOT)**: 👉 **[docs/current/00_INDEX_AND_CHANGELOG.md](./current/00_INDEX_AND_CHANGELOG.md)**
+- **외부 심사위원 · 투자자 · AI 레드팀 전달용 1파일 합본 (최신)**: 👉 **[docs/releases/2026-12-ad-hoc-1/POSMUL_BUNDLE_2026-12-ad-hoc-1.md](./releases/2026-12-ad-hoc-1/POSMUL_BUNDLE_2026-12-ad-hoc-1.md)**
 
 ---
 
-## 3. 아카이브 (`archive/`)
+## 2. 디렉터리 구조
 
-- **[archive/2026-11-pre-v3/](file:///c:/G/posmul/docs/archive/2026-11-pre-v3)**: v3.0 정리 이전의 구버전 폴더 12종 (`architecture`, `business`, `concepts`, `dev_guide`, `explanation`, `guides`, `init`, `reference`, `research`, `review`, `tutorials`, `ui-ux`) 보존
-- **[archive/](file:///c:/G/posmul/docs/archive)**: 2025~2026 초기 히스토리 및 레거시 문서
+| 폴더 | 역할 | 수정 규칙 |
+| :--- | :--- | :--- |
+| **`current/`** | **유일한 최신 정본 8권 (`00`~`07`)** — 철학·제품·경제·법무·기술·ADR·레드팀 장부 | 정기/임시 이사회 합의 시 갱신 |
+| **`releases/`** | **매달 1일 정기 이사회 스냅샷 & 통합 번들(`YYYY-MM/`)** | 봉인(Read-Only 타임캡슐) |
+| **`scripts/`** | 월간 스냅샷 & 1파일 번들 자동 생성 PowerShell 스크립트 | `build-monthly-release.ps1` |
+| **`appendix/`** | 세부 전문 부록 (아키텍처 감사 보고서, 리텐션 전략, 힐링룸, SLG, Git/협업 가이드) | 도메인별 필요 시 참고·갱신 |
+| **`archive/`** | 과거 버전 격리 (`2026-12-pre-ssot/`, `2026-11-pre-v3/`, `2025-2026-history/`) | 참조·복구 전용 (대외 공유 금지) |
+
+---
+
+## 3. 정본 8권 빠른 이동 (`docs/current/`)
+
+| # | 문서 | 핵심 주제 |
+| :---: | :--- | :--- |
+| **00** | [00_INDEX_AND_CHANGELOG.md](./current/00_INDEX_AND_CHANGELOG.md) | 목차, 시제 규약(`[LIVE]`/`[NEXT]`/`[VISION]`), 월간 변경 이력 |
+| **01** | [01_VISION_AND_STORY.md](./current/01_VISION_AND_STORY.md) | AI 정보 홍수 속 메타인지 예측 → 기부 철학, 2027 모두의창업 서사 |
+| **02** | [02_PRODUCT_AND_DOMAINS.md](./current/02_PRODUCT_AND_DOMAINS.md) | 예측 게임·챌린지(킬링 콘텐츠) 집중 전략 및 전 도메인 실구현 |
+| **03** | [03_ECONOMY_AND_MONEYWAVE.md](./current/03_ECONOMY_AND_MONEYWAVE.md) | `PMP`/`PMC` 이중 화폐 헌법, MoneyWave 2단계 재원, 정산 수식 |
+| **04** | [04_LEGAL_AND_COMPLIANCE.md](./current/04_LEGAL_AND_COMPLIANCE.md) | 비사행성 논리(공익 예산 지정권), 세액공제 배제, 챌린지 합법화, B2B 기준 |
+| **05** | [05_TECH_AND_ARCHITECTURE.md](./current/05_TECH_AND_ARCHITECTURE.md) | 모노레포·Supabase 스키마·보안 감사 성적표·AI 파이프라인 |
+| **06** | [06_DECISION_LOG_ADR.md](./current/06_DECISION_LOG_ADR.md) | 핵심 의사결정 기록부 (ADR-001 ~ ADR-006) |
+| **07** | [07_RED_TEAM_AND_RISKS.md](./current/07_RED_TEAM_AND_RISKS.md) | 레드팀 지적·리스크 추적 장부 (빈집털이 방지, Brier Score 등 보관) |
+
+---
+
+## 4. 월간 정본 릴리즈 실행 명령 (PowerShell)
+
+```powershell
+# 매달 1일 정기 이사회 스냅샷 + 1파일 번들 생성
+powershell -ExecutionPolicy Bypass -File "c:\G\posmul\docs\scripts\build-monthly-release.ps1" -Version "2027-01"
+
+# 임시 이사회 긴급 스냅샷 생성
+powershell -ExecutionPolicy Bypass -File "c:\G\posmul\docs\scripts\build-monthly-release.ps1" -Version "2026-12" -Tag "ad-hoc-1"
+```
