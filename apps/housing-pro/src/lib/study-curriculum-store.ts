@@ -559,10 +559,13 @@ function useStudyCurriculumInternal() {
 
   // 2. 로그인 시 서버 study_user_profiles 의 planner_state / examDate 병합 (hydration 이후 사용자당 1회)
   useEffect(() => {
-    if (!isHydrated || !isLoggedIn || !profile.userId) return;
+    if (!isLoggedIn) {
+      hasMergedRemoteRef.current = null;
+      return;
+    }
+    if (!isHydrated || !profile.userId) return;
     if (hasMergedRemoteRef.current === profile.userId) return;
     const remote = profile.plannerState as Partial<CurriculumPersistedState> | undefined;
-    if (!remote && !profile.examDate) return;
 
     hasMergedRemoteRef.current = profile.userId;
     setState((prev) => {
@@ -574,17 +577,43 @@ function useStudyCurriculumInternal() {
           mergedLogs[bId] = { ...(cells || {}), ...(mergedLogs[bId] || {}) };
         }
       }
+      // 스캔 교재(customBooks) & 커스텀 과목(customSubjects) ID 기준 합집합 병합 (기기 간 유실 방지)
+      const mergedCustomBooks = (() => {
+        const byId = new Map<string, NonNullable<CurriculumPersistedState["customBooks"]>[number]>();
+        for (const b of remote?.customBooks || []) byId.set(b.id, b);
+        for (const b of prev.customBooks || []) byId.set(b.id, b);
+        return Array.from(byId.values());
+      })();
+      const mergedCustomSubjects = (() => {
+        const byId = new Map<string, StudySubjectNode>();
+        for (const s of remote?.customSubjects || []) byId.set(s.id, s);
+        for (const s of prev.customSubjects || []) byId.set(s.id, s);
+        return Array.from(byId.values());
+      })();
+      const mergedActiveBookIds = (() => {
+        const combined = Array.from(
+          new Set([...(remote?.activeBookIds || []), ...(prev.activeBookIds || [])])
+        );
+        return combined.length > 0 ? combined : prev.activeBookIds;
+      })();
+
+      const remoteSessionIds = new Set((remote?.studySessions || []).map((s) => s.id));
+      const localOnlySessions = (prev.studySessions || []).filter(
+        (s) => !remoteSessionIds.has(s.id)
+      );
+      const localOnlyFocusSeconds = localOnlySessions.reduce((sum, s) => sum + s.seconds, 0);
+
+      const hasLocalUnsyncedData =
+        localOnlySessions.length > 0 ||
+        Object.keys(prev.timetablesByDate || {}).length > 0 ||
+        Object.keys(prev.roundsByTopic || {}).length > 0 ||
+        (prev.customBooks?.length ?? 0) > 0;
+
       const next: CurriculumPersistedState = {
         ...prev,
-        activeBookIds: Array.isArray(prev.activeBookIds)
-          ? prev.activeBookIds
-          : remote?.activeBookIds,
-        customBooks:
-          (prev.customBooks?.length ?? 0) > 0 ? prev.customBooks : remote?.customBooks,
-        customSubjects:
-          (prev.customSubjects?.length ?? 0) > 0
-            ? prev.customSubjects
-            : remote?.customSubjects,
+        activeBookIds: mergedActiveBookIds,
+        customBooks: mergedCustomBooks,
+        customSubjects: mergedCustomSubjects,
         customCategories: Array.from(
           new Set([
             ...(remote?.customCategories || []),
@@ -648,6 +677,11 @@ function useStudyCurriculumInternal() {
           : prev.customTopicsByBook,
       };
       pendingSideEffectRef.current.persistLocal = true;
+      // 비로그인(게스트) 상태에서 쌓아둔 로컬 기록이 있으면 로그인 직후 서버 DB에 즉시 자동 백업
+      if (hasLocalUnsyncedData) {
+        pendingSideEffectRef.current.syncRemote = true;
+        pendingSideEffectRef.current.addedFocusSeconds += localOnlyFocusSeconds;
+      }
       return next;
     });
   }, [isHydrated, isLoggedIn, profile.userId, profile.examDate, profile.plannerState]);
@@ -2186,7 +2220,7 @@ function useStudyCurriculumInternal() {
     [activeBook, subjects, todayISO, updateState]
   );
 
-  /** 실제 집중 타이머 세션 저장 (초 단위 단일 진실 원천 + 할일 누적 + 1분 이상 시 타임라인 시각화) */
+  /** 실제 집중 타이머 세션 저장 (초 단위 단일 진실 원천 + 할일 누적 + 1분 이상 시 실제 집중 구간만 타임라인 시각화) */
   const recordFocusSession = useCallback(
     (params: {
       subjectId: string;
@@ -2195,6 +2229,7 @@ function useStudyCurriculumInternal() {
       title: string;
       seconds: number;
       startedAtMs?: number;
+      segments?: Array<{ startMs: number; endMs: number }>;
       topicId?: string;
       todoId?: string;
     }) => {
@@ -2248,40 +2283,47 @@ function useStudyCurriculumInternal() {
           };
         }
 
-        // 2) 60초(1분) 이상 집중 시에만 10분 타임라인 시각화 슬롯 자동 색칠
+        // 2) 60초(1분) 이상 집중 시에만 10분 타임라인 시각화 슬롯 자동 색칠 (일시정지 구간 제외)
         let nextTimetables = prev.timetablesByDate || {};
         if (safeSeconds >= 60) {
           const TEN_MIN_MS = 10 * 60 * 1000;
-          const startBucketMs = Math.floor(startedAtMs / TEN_MIN_MS) * TEN_MIN_MS;
-          const endBucketMs = Math.floor(endedAtMs / TEN_MIN_MS) * TEN_MIN_MS;
-          const bucketCount = Math.min(
-            144,
-            Math.max(1, Math.floor((endBucketMs - startBucketMs) / TEN_MIN_MS) + 1)
-          );
+          const validSegments =
+            Array.isArray(params.segments) && params.segments.length > 0
+              ? params.segments.filter((seg) => seg.endMs > seg.startMs)
+              : [{ startMs: startedAtMs, endMs: endedAtMs }];
           const copyTimetables: Record<string, Record<string, TimetableSlotLog>> = {
             ...nextTimetables,
           };
-          for (let i = 0; i < bucketCount; i += 1) {
-            const bucketDt = new Date(startBucketMs + i * TEN_MIN_MS);
-            const slotDateISO = computeLogicalTodayISO(STUDY_DAY_RESET_HOUR, bucketDt);
-            const sKey = `${bucketDt.getHours()}-${Math.floor(bucketDt.getMinutes() / 10)}`;
-            const dayMap: Record<string, TimetableSlotLog> = {
-              ...(copyTimetables[slotDateISO] || {}),
-            };
-            const preferredLabel =
-              params.title &&
-              !params.title.endsWith("집중 학습") &&
-              params.title.trim().length > 0
-                ? params.title.trim()
-                : params.subjectTitle;
-            const updatedSlot = setTimetableSlotLayer(dayMap[sKey], "actual", {
-              color: params.subjectColor,
-              label: preferredLabel,
-              ...(params.topicId ? { topicId: params.topicId } : {}),
-            });
-            if (updatedSlot) {
-              dayMap[sKey] = updatedSlot;
-              copyTimetables[slotDateISO] = dayMap;
+          const preferredLabel =
+            params.title &&
+            !params.title.endsWith("집중 학습") &&
+            params.title.trim().length > 0
+              ? params.title.trim()
+              : params.subjectTitle;
+
+          for (const seg of validSegments) {
+            const startBucketMs = Math.floor(seg.startMs / TEN_MIN_MS) * TEN_MIN_MS;
+            const endBucketMs = Math.floor(seg.endMs / TEN_MIN_MS) * TEN_MIN_MS;
+            const bucketCount = Math.min(
+              144,
+              Math.max(1, Math.floor((endBucketMs - startBucketMs) / TEN_MIN_MS) + 1)
+            );
+            for (let i = 0; i < bucketCount; i += 1) {
+              const bucketDt = new Date(startBucketMs + i * TEN_MIN_MS);
+              const slotDateISO = computeLogicalTodayISO(STUDY_DAY_RESET_HOUR, bucketDt);
+              const sKey = `${bucketDt.getHours()}-${Math.floor(bucketDt.getMinutes() / 10)}`;
+              const dayMap: Record<string, TimetableSlotLog> = {
+                ...(copyTimetables[slotDateISO] || {}),
+              };
+              const updatedSlot = setTimetableSlotLayer(dayMap[sKey], "actual", {
+                color: params.subjectColor,
+                label: preferredLabel,
+                ...(params.topicId ? { topicId: params.topicId } : {}),
+              });
+              if (updatedSlot) {
+                dayMap[sKey] = updatedSlot;
+                copyTimetables[slotDateISO] = dayMap;
+              }
             }
           }
           nextTimetables = copyTimetables;

@@ -15,6 +15,17 @@ import { GlobalSpotlightSearch } from "@/components/mobile/global-spotlight-sear
 import { GroupFocusOverlay } from "@/components/study/timer/GroupFocusOverlay";
 import { useStudyCurriculum } from "@/lib/study-curriculum-store";
 import { getMutedSubjectColor } from "@/lib/study-theme";
+import {
+  INITIAL_TIMER,
+  collectFinalFocusSegments,
+  computeLiveElapsedSeconds,
+  persistActiveTimer,
+  restoreActiveTimerFromStorage,
+  type FocusTimeSegment,
+  type QuickTimerState,
+} from "@/domain/timer/wall-clock-timer";
+
+export type { FocusTimeSegment, QuickTimerState };
 
 const FONT_SCALE_STORAGE_KEY = "housing_pro_large_font_v1";
 const THEME_STORAGE_KEY = "housing_pro_theme_v1";
@@ -22,20 +33,6 @@ const DAILY_GOAL_STORAGE_KEY = "housing_pro_daily_goal_min_v1";
 const RECENT_CONCEPTS_STORAGE_KEY = "housing_pro_recent_concepts_v1";
 
 export type StudyThemeMode = "dark" | "light";
-
-export interface QuickTimerState {
-  active: boolean;
-  paused: boolean;
-  overlayOpen: boolean;
-  subjectId: string;
-  subjectTitle: string;
-  subjectColor: string;
-  topicId?: string;
-  todoId?: string;
-  topicTitle: string;
-  elapsedSeconds: number;
-  startedAtMs: number;
-}
 
 export interface StartTimerPayload {
   id: string;
@@ -75,20 +72,6 @@ interface GlobalUxContextValue {
 }
 
 const GlobalUxContext = createContext<GlobalUxContextValue | null>(null);
-
-const INITIAL_TIMER: QuickTimerState = {
-  active: false,
-  paused: false,
-  overlayOpen: false,
-  subjectId: "",
-  subjectTitle: "",
-  subjectColor: "#4F7CAC",
-  topicId: undefined,
-  todoId: undefined,
-  topicTitle: "",
-  elapsedSeconds: 0,
-  startedAtMs: 0,
-};
 
 export function GlobalUxProvider({ children }: { children: ReactNode }) {
   const { subjects, recordFocusSession } = useStudyCurriculum();
@@ -132,21 +115,46 @@ export function GlobalUxProvider({ children }: { children: ReactNode }) {
           );
         }
       }
+
+      // 실행 중이던 타이머가 새로고침/모바일 백그라운드 리로드로 끊어졌을 때 벽시계 기준 자동 복구
+      const restored = restoreActiveTimerFromStorage();
+      if (restored) {
+        setQuickTimer(restored);
+      }
     } catch {
       // 스토리지 접근 불가 환경 무시
     }
   }, []);
 
+  // 벽시계(Date.now) 기반 경과 시간 동기화: 백그라운드 탭·화면 잠금 스로틀링에서도 1초 오차 없음
   useEffect(() => {
     if (!quickTimer.active || quickTimer.paused) return;
-    const id = window.setInterval(() => {
-      setQuickTimer((prev) =>
-        prev.active && !prev.paused
-          ? { ...prev, elapsedSeconds: prev.elapsedSeconds + 1 }
-          : prev
-      );
-    }, 1000);
-    return () => window.clearInterval(id);
+    const syncElapsedFromClock = () => {
+      const nowMs = Date.now();
+      setQuickTimer((prev) => {
+        if (!prev.active || prev.paused) return prev;
+        const nextElapsed = computeLiveElapsedSeconds(prev, nowMs);
+        return nextElapsed === prev.elapsedSeconds
+          ? prev
+          : { ...prev, elapsedSeconds: nextElapsed };
+      });
+    };
+
+    syncElapsedFromClock();
+    const id = window.setInterval(syncElapsedFromClock, 1000);
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") syncElapsedFromClock();
+    };
+    window.addEventListener("focus", syncElapsedFromClock);
+    window.addEventListener("pageshow", syncElapsedFromClock);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", syncElapsedFromClock);
+      window.removeEventListener("pageshow", syncElapsedFromClock);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, [quickTimer.active, quickTimer.paused]);
 
   const toggleTheme = useCallback(() => {
@@ -223,6 +231,25 @@ export function GlobalUxProvider({ children }: { children: ReactNode }) {
   const startQuickTimer = useCallback(
     (payload?: StartTimerPayload) => {
       const nowMs = Date.now();
+      // 이미 다른 타이머가 5초 이상 실행 중이었다면 기록 유실 없이 먼저 저장
+      if (quickTimer.active) {
+        const prevLiveSec = computeLiveElapsedSeconds(quickTimer, nowMs);
+        if (prevLiveSec >= 5) {
+          const prevSegments = collectFinalFocusSegments(quickTimer, nowMs);
+          recordFocusSession({
+            subjectId: quickTimer.subjectId,
+            subjectTitle: quickTimer.subjectTitle,
+            subjectColor: quickTimer.subjectColor,
+            title: quickTimer.topicTitle,
+            seconds: prevLiveSec,
+            startedAtMs: quickTimer.startedAtMs || undefined,
+            segments: prevSegments.length > 0 ? prevSegments : undefined,
+            topicId: quickTimer.topicId,
+            todoId: quickTimer.todoId,
+          });
+        }
+      }
+
       if (payload) {
         const matchedSubj =
           (payload.subjectId ? subjects.find((s) => s.id === payload.subjectId) : undefined) ||
@@ -235,7 +262,7 @@ export function GlobalUxProvider({ children }: { children: ReactNode }) {
         const resolvedSubjId = matchedSubj?.id || payload.subjectId || subjects[0]?.id || "custom";
         const resolvedSubjTitle =
           matchedSubj?.shortTitle || matchedSubj?.title || payload.subjectTitle;
-        setQuickTimer({
+        const nextState: QuickTimerState = {
           active: true,
           paused: false,
           overlayOpen: true,
@@ -250,13 +277,18 @@ export function GlobalUxProvider({ children }: { children: ReactNode }) {
           topicTitle: payload.title,
           elapsedSeconds: 0,
           startedAtMs: nowMs,
-        });
+          accumulatedSeconds: 0,
+          segmentStartedAtMs: nowMs,
+          completedSegments: [],
+        };
+        persistActiveTimer(nextState);
+        setQuickTimer(nextState);
         return;
       }
 
       const firstSubj = subjects[0];
       const fallbackSubjTitle = firstSubj?.shortTitle || firstSubj?.title || "민법";
-      setQuickTimer({
+      const nextState: QuickTimerState = {
         active: true,
         paused: false,
         overlayOpen: true,
@@ -268,9 +300,14 @@ export function GlobalUxProvider({ children }: { children: ReactNode }) {
         topicTitle: `${fallbackSubjTitle} 집중 학습`,
         elapsedSeconds: 0,
         startedAtMs: nowMs,
-      });
+        accumulatedSeconds: 0,
+        segmentStartedAtMs: nowMs,
+        completedSegments: [],
+      };
+      persistActiveTimer(nextState);
+      setQuickTimer(nextState);
     },
-    [subjects]
+    [quickTimer, recordFocusSession, subjects]
   );
 
   const openTimerOverlay = useCallback(() => {
@@ -282,13 +319,42 @@ export function GlobalUxProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleQuickTimerPause = useCallback(() => {
-    setQuickTimer((prev) => (prev.active ? { ...prev, paused: !prev.paused } : prev));
+    const nowMs = Date.now();
+    setQuickTimer((prev) => {
+      if (!prev.active) return prev;
+      let next: QuickTimerState;
+      if (!prev.paused) {
+        const liveSec = computeLiveElapsedSeconds(prev, nowMs);
+        const nextSegments =
+          prev.segmentStartedAtMs > 0 && nowMs > prev.segmentStartedAtMs
+            ? [...prev.completedSegments, { startMs: prev.segmentStartedAtMs, endMs: nowMs }]
+            : prev.completedSegments;
+        next = {
+          ...prev,
+          paused: true,
+          elapsedSeconds: liveSec,
+          accumulatedSeconds: liveSec,
+          segmentStartedAtMs: 0,
+          completedSegments: nextSegments,
+        };
+      } else {
+        next = {
+          ...prev,
+          paused: false,
+          segmentStartedAtMs: nowMs,
+        };
+      }
+      persistActiveTimer(next);
+      return next;
+    });
   }, []);
 
   const stopAndSaveQuickTimer = useCallback(() => {
-    const savedSeconds = quickTimer.elapsedSeconds;
+    const nowMs = Date.now();
+    const savedSeconds = computeLiveElapsedSeconds(quickTimer, nowMs);
     const topicTitle = quickTimer.topicTitle;
-    // 5초 이상 집중한 실제 타이머 세션을 SSOT(studySessions)에 정확히 초 단위로 저장
+    const finalSegments = collectFinalFocusSegments(quickTimer, nowMs);
+    // 5초 이상 집중한 실제 타이머 세션을 SSOT(studySessions)에 벽시계 초 단위로 정확히 저장
     if (quickTimer.active && savedSeconds >= 5) {
       recordFocusSession({
         subjectId: quickTimer.subjectId,
@@ -297,10 +363,12 @@ export function GlobalUxProvider({ children }: { children: ReactNode }) {
         title: quickTimer.topicTitle,
         seconds: savedSeconds,
         startedAtMs: quickTimer.startedAtMs || undefined,
+        segments: finalSegments.length > 0 ? finalSegments : undefined,
         topicId: quickTimer.topicId,
         todoId: quickTimer.todoId,
       });
     }
+    persistActiveTimer(INITIAL_TIMER);
     setQuickTimer(INITIAL_TIMER);
     return { savedSeconds, topicTitle };
   }, [quickTimer, recordFocusSession]);

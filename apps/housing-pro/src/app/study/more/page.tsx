@@ -131,9 +131,9 @@ export default function StudyMyHubPage() {
               ) : (
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-sm font-medium">게스트 모드</div>
+                    <div className="text-sm font-medium">게스트 모드 (이 기기 임시 저장)</div>
                     <div className="text-xs text-[var(--hp-text-2)] mt-0.5">
-                      로그인 시 PosMul 지갑(일일 최대 300 PMP)과 기록이 동기화됩니다.
+                      지금 쌓은 순공·타임라인·교재 기록은 로그인 즉시 계정에 자동 병합·영구 백업됩니다.
                     </div>
                   </div>
                   <Link

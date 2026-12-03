@@ -255,6 +255,7 @@ export function MobileAppShell({
                 ) : (
                   <Link
                     href={`/auth/login?next=${encodeURIComponent(pathname || "/")}`}
+                    title="비로그인 기록은 이 기기에 임시 저장됩니다 · 로그인 시 클라우드 자동 백업"
                     className="h-8 px-2.5 rounded-lg hp-cta-brand text-[11px] font-bold flex items-center justify-center transition shrink-0"
                   >
                     로그인
