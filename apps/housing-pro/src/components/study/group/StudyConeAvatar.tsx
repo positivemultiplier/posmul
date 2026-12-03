@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from "react";
+import { resolveFreeConeArtSrc } from "@/domain/study-room/free-study-cones";
 
 export type StudyConeFamily =
   | "CLASSIC_FLAME"
@@ -130,6 +131,8 @@ export function getStudyConeSpec(family: StudyConeFamily): StudyConeFamilySpec {
 
 interface StudyConeAvatarProps {
   family: StudyConeFamily;
+  /** 2.5D 무료 스터디콘 ID (예: "auto-evolution", "free-cozy-gardener")가 주어지면 고퀄 일러스트+진화링으로 렌더 */
+  coneId?: string | null;
   seconds: number;
   isStudying?: boolean;
   size?: number;
@@ -138,10 +141,11 @@ interface StudyConeAvatarProps {
 }
 
 /**
- * 1시간 단위(0h~10h+)로 형태·오라·날개·별빛·왕관이 진화하는 순수 SVG 스터디콘
+ * 2.5D 무료 일러스트 스터디콘 + 1시간 단위 진화 SVG 스터디콘 통합 아바타
  */
 export function StudyConeAvatar({
   family,
+  coneId,
   seconds,
   isStudying = true,
   size = 44,
@@ -152,13 +156,65 @@ export function StudyConeAvatar({
   const spec = getStudyConeSpec(family);
   const meta = getStudyConeStageMeta(seconds);
   const stage = meta.stage;
+  const artCone = resolveFreeConeArtSrc(coneId, seconds);
 
-  const activePrimary = isStudying ? spec.primary : "var(--hp-text-3)";
+  const activePrimary = isStudying ? (artCone?.ringColor || spec.primary) : "var(--hp-text-3)";
   const activeSecondary = isStudying ? spec.secondary : "var(--hp-border-strong)";
 
   const radius = 29;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - meta.progressPct / 100);
+
+  if (artCone) {
+    return (
+      <div
+        className={`relative shrink-0 inline-flex items-center justify-center ${className}`}
+        style={{ width: size, height: size }}
+        role="img"
+        aria-label={`${artCone.label} ${meta.hourLabel}`}
+      >
+        <img
+          src={artCone.artSrc}
+          alt={artCone.label}
+          className={`rounded-full object-cover border border-[var(--hp-border)] ${
+            isStudying ? "" : "opacity-65 grayscale-[30%]"
+          }`}
+          style={{ width: size - 6, height: size - 6 }}
+        />
+        {showProgressRing && (
+          <svg
+            width={size}
+            height={size}
+            viewBox="0 0 64 64"
+            fill="none"
+            className="absolute inset-0 pointer-events-none"
+          >
+            <circle
+              cx="32"
+              cy="32"
+              r={radius}
+              fill="none"
+              stroke="var(--hp-border)"
+              strokeWidth="1.6"
+            />
+            <circle
+              cx="32"
+              cy="32"
+              r={radius}
+              fill="none"
+              stroke={activePrimary}
+              strokeWidth={isStudying ? "2.8" : "1.6"}
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={dashOffset}
+              transform="rotate(-90 32 32)"
+              opacity={isStudying ? 0.95 : 0.4}
+            />
+          </svg>
+        )}
+      </div>
+    );
+  }
 
   return (
     <svg

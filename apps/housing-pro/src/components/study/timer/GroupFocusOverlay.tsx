@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
   CalendarDays,
@@ -18,6 +18,7 @@ import {
   Send,
   Settings,
   Square,
+  Store,
   Trophy,
   User,
   UserPlus,
@@ -42,6 +43,25 @@ import {
   type StudyConeFamily,
 } from "@/components/study/group/StudyConeAvatar";
 import { StudyGroupCreateWizard } from "@/components/mobile/study-group-create-wizard";
+import { FreeStudyConeStoreModal } from "@/components/study-room/FreeStudyConeStoreModal";
+import {
+  FREE_STUDY_CONE_SYNC_EVENT,
+  isFreeStudyConeUnlocked,
+  readEquippedFreeConeId,
+  writeEquippedFreeConeId,
+  type FreeStudyConeItem,
+} from "@/domain/study-room/free-study-cones";
+
+const PEER_ART_CONE_POOL = [
+  "auto-evolution",
+  "free-cozy-gardener",
+  "free-campfire-owl",
+  "CLASSIC_FLAME",
+  "FIRE_OWL",
+  "BLUE_DRAGON",
+  "LUCKY_CAT",
+  "GOLD_LION",
+] as const;
 
 interface GroupFocusOverlayProps {
   timer: QuickTimerState;
@@ -59,6 +79,7 @@ interface NormalizedSeat {
   subject: string;
   color: string;
   coneFamily: StudyConeFamily;
+  coneId: string;
   todaySeconds: number;
   weeklySeconds: number[];
   isStudying: boolean;
@@ -108,9 +129,18 @@ export function GroupFocusOverlay({
   const [chatDraft, setChatDraft] = useState("");
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [showGroupInfoModal, setShowGroupInfoModal] = useState(false);
+  const [isConeStoreOpen, setIsConeStoreOpen] = useState(false);
+  const [equippedConeId, setEquippedConeId] = useState<string>("auto-evolution");
   const [confirmLeaveRoom, setConfirmLeaveRoom] = useState<{ id: string; title: string } | null>(
     null
   );
+
+  useEffect(() => {
+    setEquippedConeId(readEquippedFreeConeId());
+    const syncCone = () => setEquippedConeId(readEquippedFreeConeId());
+    window.addEventListener(FREE_STUDY_CONE_SYNC_EVENT, syncCone);
+    return () => window.removeEventListener(FREE_STUDY_CONE_SYNC_EVENT, syncCone);
+  }, []);
   const [wizardState, setWizardState] = useState<{
     open: boolean;
     mode: "create" | "join" | "profile";
@@ -186,8 +216,9 @@ export function GroupFocusOverlay({
       id: "me",
       nickname: effectiveMyProfile.nickname,
       subject: timer.subjectTitle || "집중 학습",
-      color: timer.subjectColor || "#4F7CAC",
-      coneFamily: effectiveMyProfile.coneFamily,
+      color: timer.subjectColor || "#2FA87E",
+      coneFamily: resolveStudyConeFamily(equippedConeId, "me"),
+      coneId: equippedConeId,
       todaySeconds: liveMyTodaySeconds,
       weeklySeconds: [
         Math.max(3600, liveMyTodaySeconds),
@@ -211,6 +242,7 @@ export function GroupFocusOverlay({
         subject: m.subject || "자습",
         color: getMutedSubjectColor(m.subject || "", undefined, idx + 1),
         coneFamily: resolveStudyConeFamily(m.emoji, m.id),
+        coneId: PEER_ART_CONE_POOL[idx % PEER_ART_CONE_POOL.length],
         todaySeconds: m.todaySeconds + (m.isStudying ? timer.elapsedSeconds : 0),
         weeklySeconds: m.weeklySeconds,
         isStudying: m.isStudying,
@@ -228,7 +260,7 @@ export function GroupFocusOverlay({
       ...item,
       rank: idx + 1,
     }));
-  }, [activeRoom, effectiveMyProfile, liveMyTodaySeconds, timer]);
+  }, [activeRoom, effectiveMyProfile, equippedConeId, liveMyTodaySeconds, timer]);
 
   const rankedByPeriod = useMemo(() => {
     return [...seats].sort((a, b) => {
@@ -584,6 +616,15 @@ export function GroupFocusOverlay({
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
+                    onClick={() => setIsConeStoreOpen(true)}
+                    className="h-7 px-2 rounded-lg bg-[var(--hp-brand-soft)] border border-[var(--hp-brand-border)] text-[var(--hp-brand)] text-[10.5px] font-bold flex items-center gap-1 transition"
+                    title="무료 스터디콘 12종 상점"
+                  >
+                    <Store className="w-3 h-3" />
+                    <span>콘</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => goToSlide(currentRoomIndex + 1)}
                     className="w-7 h-7 rounded-lg border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)] flex items-center justify-center transition"
                     aria-label="다음 스터디방"
@@ -774,9 +815,10 @@ export function GroupFocusOverlay({
                           <div className="mt-3 relative">
                             <StudyConeAvatar
                               family={seat.coneFamily}
+                              coneId={seat.coneId}
                               seconds={seat.todaySeconds}
                               isStudying={seat.isStudying}
-                              size={46}
+                              size={48}
                             />
                             <span
                               className="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full border-2 border-[var(--hp-surface)]"
@@ -1285,6 +1327,26 @@ export function GroupFocusOverlay({
           </div>
         </div>
       )}
+
+      {/* 12종 무료 스터디콘 상점 모달 (하단 스터디룸 탭과 실시간 동기화) */}
+      <FreeStudyConeStoreModal
+        open={isConeStoreOpen}
+        equippedConeId={equippedConeId}
+        todayFocusSeconds={liveMyTodaySeconds}
+        onEquipCone={(item: FreeStudyConeItem) => {
+          if (!isFreeStudyConeUnlocked(item, liveMyTodaySeconds)) return;
+          writeEquippedFreeConeId(item.id);
+          setEquippedConeId(item.id);
+          if (activeRoom) {
+            updateRoomProfile(activeRoom.id, {
+              nickname: effectiveMyProfile.nickname,
+              coneEmoji: item.id,
+            });
+          }
+          setIsConeStoreOpen(false);
+        }}
+        onClose={() => setIsConeStoreOpen(false)}
+      />
 
       {/* 4단계 스터디 그룹 개설 / 참여 / 프로필 위저드 */}
       <StudyGroupCreateWizard
