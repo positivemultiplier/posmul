@@ -55,7 +55,7 @@ export function GardenHomeView() {
     claimSelfCalibrationBonus,
     archiveActiveTreeToForest,
   } = useProGarden();
-  const { todayISO, subjects, todos, matrixLogs } = useStudyCurriculum();
+  const { todayISO, subjects, todos, roundsByTopic, matrixLogs } = useStudyCurriculum();
 
   const [selectedCellIdx, setSelectedCellIdx] = useState<number | null>(0);
   const [isBusy, setIsBusy] = useState(false);
@@ -114,6 +114,7 @@ export function GardenHomeView() {
     const forgetting = computeForgettingCurveReminders({
       todayISO,
       subjects,
+      roundsByTopic,
       matrixLogs,
       maxItems: 3,
     });

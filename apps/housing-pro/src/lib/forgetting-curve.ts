@@ -3,6 +3,7 @@ import {
   type MatrixCellLog,
   type StudySubjectNode,
   type StudyTopicNode,
+  type TopicRoundRecord,
 } from "@/data/study-textbooks";
 
 export type ForgettingUrgency = "OVERDUE" | "DUE_TODAY" | "SOON" | "STABLE";
@@ -50,12 +51,15 @@ export function estimateRetentionPct(daysSinceLast: number, doneRounds: number):
 }
 
 /**
- * 사용자의 회독 매트릭스 로그에서 에빙하우스 망각곡선 기반 오늘의 복습 리마인드 목록을 산출합니다.
+ * 사용자의 실제 회독 기록(roundsByTopic 단일 진실 원천)에서 에빙하우스 망각곡선 기반 오늘의 복습 리마인드 목록을 산출합니다.
+ * - roundsByTopic이 전달되면 데모 시드 matrixLogs의 가짜 회독을 무시하고 실제 회독만 추적합니다.
+ * - matrixLogs는 오늘 계획 등록 여부(alreadyPlannedToday) 보조 판정에만 사용됩니다.
  */
 export function computeForgettingCurveReminders(params: {
   todayISO: string;
   subjects: StudySubjectNode[];
-  matrixLogs: Record<string, MatrixCellLog>;
+  roundsByTopic?: Record<string, TopicRoundRecord[]>;
+  matrixLogs?: Record<string, MatrixCellLog>;
   maxItems?: number;
 }): {
   urgentItems: ForgettingRemindItem[];
@@ -63,7 +67,7 @@ export function computeForgettingCurveReminders(params: {
   overdueCount: number;
   dueTodayCount: number;
 } {
-  const { todayISO, subjects, matrixLogs, maxItems = 5 } = params;
+  const { todayISO, subjects, roundsByTopic, matrixLogs = {}, maxItems = 5 } = params;
   const tracked: ForgettingRemindItem[] = [];
 
   for (const subject of subjects) {
@@ -74,16 +78,34 @@ export function computeForgettingCurveReminders(params: {
         let lastDoneISO = "";
         let alreadyPlannedToday = false;
 
-        for (const [key, cell] of Object.entries(matrixLogs)) {
-          if (!key.startsWith(prefix)) continue;
-          const dateISO = key.slice(prefix.length);
-          if (dateISO === todayISO && (cell.status === "plan" || cell.status === "partial")) {
-            alreadyPlannedToday = true;
+        const todayCell = matrixLogs[`${topic.id}::${todayISO}`];
+        if (todayCell && (todayCell.status === "plan" || todayCell.status === "partial")) {
+          alreadyPlannedToday = true;
+        }
+
+        if (roundsByTopic) {
+          const rounds = (roundsByTopic[topic.id] ?? []).filter(
+            (r) => r.status === "done" || r.status === "review"
+          );
+          doneRounds = rounds.length;
+          for (const r of rounds) {
+            const iso = (r.dateISO || "").slice(0, 10);
+            if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && (!lastDoneISO || iso > lastDoneISO)) {
+              lastDoneISO = iso;
+            }
           }
-          if (cell.status === "done" || cell.status === "partial") {
-            doneRounds += 1;
-            if (!lastDoneISO || dateISO > lastDoneISO) {
-              lastDoneISO = dateISO;
+          if (doneRounds > 0 && !lastDoneISO) {
+            lastDoneISO = todayISO;
+          }
+        } else {
+          for (const [key, cell] of Object.entries(matrixLogs)) {
+            if (!key.startsWith(prefix)) continue;
+            const dateISO = key.slice(prefix.length);
+            if (cell.status === "done" || cell.status === "partial") {
+              doneRounds += 1;
+              if (!lastDoneISO || dateISO > lastDoneISO) {
+                lastDoneISO = dateISO;
+              }
             }
           }
         }

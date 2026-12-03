@@ -23,6 +23,8 @@ import {
 import { getChapterConceptNote } from "@/data/study-concept-notes";
 import { getTopicCompletedRoundCount } from "@/lib/study-metrics";
 import { getMutedSubjectColor } from "@/lib/study-theme";
+import { resolveTopicExamLink } from "@/domain/study/topic-to-exam-matcher";
+import { parseStructuredHeading } from "@/domain/planner/toc-heading-format";
 
 const QUICK_KEYWORDS = [
   "장기수선충당금",
@@ -121,7 +123,7 @@ export default function StudyConceptBooksPage() {
           </div>
           <button
             type="submit"
-            className="h-9 px-3 rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-xs font-medium shrink-0"
+            className="h-9 px-3 rounded-lg hp-cta-brand text-xs font-bold shrink-0"
           >
             검색
           </button>
@@ -281,8 +283,25 @@ export default function StudyConceptBooksPage() {
                 {flatTopics.map((topic) => {
                   const isOpen = expandedTopicId === topic.id;
                   const rounds = getTopicCompletedRoundCount(roundsByTopic, topic.id);
-                  const prog = topic.chapterCode ? chapterTotals[topic.chapterCode] : undefined;
-                  const note = topic.chapterCode ? getChapterConceptNote(topic.chapterCode) : null;
+                  const examLink = resolveTopicExamLink({
+                    explicitChapterCode: topic.chapterCode,
+                    topicTitle: topic.title,
+                    hierarchyPath: topic.hierarchyPath,
+                    subjectTitle: subj.title,
+                  });
+                  const effectiveChapterCode = topic.chapterCode || examLink.chapterCode || undefined;
+                  const prog = effectiveChapterCode
+                    ? chapterTotals[effectiveChapterCode]
+                    : undefined;
+                  const note = effectiveChapterCode
+                    ? getChapterConceptNote(effectiveChapterCode)
+                    : null;
+                  const parsed = parseStructuredHeading(topic.title);
+                  const cleanTitle = parsed.label || topic.title;
+                  const solveHref = effectiveChapterCode
+                    ? `/study/solve?chapter=${encodeURIComponent(effectiveChapterCode)}&topicId=${encodeURIComponent(topic.id)}`
+                    : `/study/solve?topicId=${encodeURIComponent(topic.id)}`;
+                  const oxHref = `/study/ox?keyword=${encodeURIComponent(examLink.oxKeyword || cleanTitle)}`;
                   const isAdded = addedTopicIds.has(topic.id);
 
                   return (
@@ -299,9 +318,16 @@ export default function StudyConceptBooksPage() {
                             <ChevronRight className="w-4 h-4 stroke-[1.5] text-[var(--hp-text-3)] mt-0.5 shrink-0" />
                           )}
                           <div className="min-w-0">
-                            <div className="text-sm text-[var(--hp-text)] leading-snug">
-                              {topic.topicNo ? `${topic.topicNo}. ` : ""}
-                              {topic.title}
+                            <div className="text-sm text-[var(--hp-text)] leading-snug flex flex-wrap items-center gap-1.5">
+                              {parsed.badge && (
+                                <span className="px-1.5 py-0.5 rounded bg-[var(--hp-surface-2)] border border-[var(--hp-border)] text-[9.5px] font-bold hp-tabular text-[var(--hp-text-2)] shrink-0">
+                                  {parsed.badge}
+                                </span>
+                              )}
+                              <span>
+                                {!parsed.badge && topic.topicNo ? `${topic.topicNo}. ` : ""}
+                                {cleanTitle}
+                              </span>
                             </div>
                             <div className="text-[11px] hp-tabular text-[var(--hp-text-3)] mt-0.5">
                               {rounds}회독
@@ -313,20 +339,24 @@ export default function StudyConceptBooksPage() {
                         </button>
 
                         <div className="flex items-center gap-1 shrink-0">
-                          {topic.chapterCode && (
-                            <Link
-                              href={`/study/solve?chapter=${encodeURIComponent(topic.chapterCode)}`}
-                              className="px-2 py-1 rounded-md border border-[var(--hp-border)] text-[11px] text-[var(--hp-text-2)] hover:text-[var(--hp-text)] flex items-center gap-0.5"
-                            >
-                              <span>기출</span>
-                              <ArrowUpRight className="w-3 h-3 stroke-[1.5]" />
-                            </Link>
-                          )}
+                          <Link
+                            href={solveHref}
+                            className="px-2 py-1 rounded-md border border-[var(--hp-border)] text-[11px] text-[var(--hp-text-2)] hover:text-[var(--hp-brand)] hover:border-[var(--hp-brand-border)] flex items-center gap-0.5 transition"
+                          >
+                            <span>기출</span>
+                            <ArrowUpRight className="w-3 h-3 stroke-[1.5]" />
+                          </Link>
+                          <Link
+                            href={oxHref}
+                            className="px-2 py-1 rounded-md border border-[var(--hp-border)] text-[11px] text-[var(--hp-text-2)] hover:text-[var(--hp-brand)] hover:border-[var(--hp-brand-border)] transition"
+                          >
+                            O/X
+                          </Link>
                           <button
                             type="button"
                             onClick={() => {
                               addTodo({
-                                title: `${topic.topicNo ? `${topic.topicNo}. ` : ""}${topic.title}`,
+                                title: cleanTitle,
                                 subjectId: subj.id,
                                 subjectTitle: subj.shortTitle || subj.title,
                                 subjectColor: color,

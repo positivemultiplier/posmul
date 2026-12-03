@@ -235,7 +235,7 @@ export function StudyMenuDrawer({
               { href: "/study/graph", label: "볼트 지식 그래프 (연관기억)", icon: GitBranch },
               { href: "/study/books", label: "69단원 개념 · 이론서", icon: BookOpen },
               { href: "/study/more?tab=library", label: "내 교재 · 과목 설정", icon: Library },
-              { href: "/study/more?tab=group", label: "스터디 그룹 관리", icon: Users },
+              { href: "/study-room", label: "실시간 스터디룸", icon: Users },
               { href: "/garden", label: "나의 사과나무 정원", icon: Sprout },
               { href: "/archive", label: "노력 증명서 아카이브", icon: Award },
               { href: "/ai-gardener", label: "AI 학습 코치", icon: Sparkles },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -14,13 +14,11 @@ import {
   Users,
 } from "lucide-react";
 import { MobileAppShell } from "@/components/mobile/mobile-app-shell";
-import { StudyGroupManager } from "@/components/study/group/StudyGroupManager";
+import { UnifiedGroupStudyRoom } from "@/components/study-room/UnifiedGroupStudyRoom";
 import { MyLibraryPanel } from "@/components/study/my-library-panel";
 import { ContextualPredictionWidget } from "@/components/prediction/contextual-prediction-widget";
-import { useStudyCurriculum } from "@/lib/study-curriculum-store";
 import { useStudyAuth } from "@/components/auth/study-auth-provider";
 import { setSavedPersonaMode } from "@/lib/pro-workspace-store";
-import { getStudySecondsForDate } from "@/lib/study-metrics";
 
 type MyTab = "group" | "library" | "wallet";
 
@@ -34,8 +32,6 @@ export default function StudyMyHubPage() {
     setLocalPmpBalance,
     signOut,
   } = useStudyAuth();
-  const { todayISO, subjects, studySessions } = useStudyCurriculum();
-
   const [activeTab, setActiveTab] = useState<MyTab>("group");
   const [guestPmpBalance, setGuestPmpBalance] = useState<number>(0);
 
@@ -58,20 +54,15 @@ export default function StudyMyHubPage() {
     }
   }, [router]);
 
-  const actualTodayStudySeconds = useMemo(
-    () => getStudySecondsForDate(studySessions, todayISO),
-    [studySessions, todayISO]
-  );
-
   const effectivePmpBalance = isLoggedIn ? pmpBalance : guestPmpBalance;
 
   return (
     <MobileAppShell>
       <header className="px-4 py-3 bg-[var(--hp-bg)] border-b border-[var(--hp-border)]">
-        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)] text-xs font-medium">
+        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] text-xs font-medium">
           {(
             [
-              { id: "group", label: "스터디 그룹", icon: Users },
+              { id: "group", label: "스터디룸", icon: Users },
               { id: "library", label: "과목 · 회독", icon: BookOpen },
               { id: "wallet", label: "지갑 · Pro", icon: Coins },
             ] as const
@@ -82,13 +73,13 @@ export default function StudyMyHubPage() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`py-2 rounded-md flex items-center justify-center gap-1.5 transition ${
+                className={`py-2 rounded-lg flex items-center justify-center gap-1.5 transition ${
                   activeTab === item.id
-                    ? "bg-[var(--hp-accent)] text-[var(--hp-accent-fg)]"
+                    ? "hp-cta-brand font-bold"
                     : "text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
                 }`}
               >
-                <Icon className="w-3.5 h-3.5 stroke-[1.5] shrink-0" />
+                <Icon className="w-3.5 h-3.5 stroke-[1.6] shrink-0" />
                 <span>{item.label}</span>
               </button>
             );
@@ -96,16 +87,10 @@ export default function StudyMyHubPage() {
         </div>
       </header>
 
-      <div className="px-4 py-4 space-y-4">
+      <div className={activeTab === "group" ? "" : "px-4 py-4 space-y-4"}>
         {activeTab === "library" && <MyLibraryPanel />}
 
-        {activeTab === "group" && (
-          <StudyGroupManager
-            myStudySeconds={actualTodayStudySeconds}
-            myNickname={isLoggedIn ? profile.displayName : "게스트 수험생"}
-            currentSubjectLabel={subjects[0]?.shortTitle || "주택관리 관계법규"}
-          />
-        )}
+        {activeTab === "group" && <UnifiedGroupStudyRoom />}
 
         {activeTab === "wallet" && (
           <div className="space-y-4">
@@ -153,9 +138,9 @@ export default function StudyMyHubPage() {
                   </div>
                   <Link
                     href="/auth/login?next=/study/more?tab=wallet"
-                    className="px-3 py-1.5 rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-xs font-medium flex items-center gap-1 shrink-0"
+                    className="px-3 py-1.5 rounded-lg hp-cta-brand text-xs font-bold flex items-center gap-1 shrink-0"
                   >
-                    <LogIn className="w-3.5 h-3.5 stroke-[1.5]" />
+                    <LogIn className="w-3.5 h-3.5 stroke-[1.75]" />
                     <span>로그인</span>
                   </Link>
                 </div>
@@ -179,7 +164,7 @@ export default function StudyMyHubPage() {
                   setSavedPersonaMode("pro");
                   router.push("/pro");
                 }}
-                className="px-3 py-1.5 rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] text-xs font-medium shrink-0"
+                className="px-3 py-1.5 rounded-lg hp-cta-brand text-xs font-bold shrink-0"
               >
                 전환
               </button>

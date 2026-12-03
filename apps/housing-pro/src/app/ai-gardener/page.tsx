@@ -98,7 +98,7 @@ function summarizeParsedMessage(msg: ByoLlmMessage): string[] {
 
 export default function AiGardenerPage() {
   const { todayISO, projects, units, dailyField, memories, applyByoLlmMessage } = useProGarden();
-  const { subjects, todos, studySessions, matrixLogs } = useStudyCurriculum();
+  const { subjects, todos, studySessions, roundsByTopic, matrixLogs } = useStudyCurriculum();
 
   const [preset, setPreset] = useState<GardenerPromptPreset>("MORNING_FIELD");
   const [copiedPrompt, setCopiedPrompt] = useState(false);
@@ -109,15 +109,18 @@ export default function AiGardenerPage() {
 
   const studyContext = useMemo<RealStudyContextSnapshot>(() => {
     const todayFocusMinutes = Math.round(getStudySecondsForDate(studySessions, todayISO) / 60);
-    const totalReviewRounds = Object.values(matrixLogs).filter(
-      (c) => c.status === "done" || c.status === "partial"
-    ).length;
+    const totalReviewRounds = Object.values(roundsByTopic).reduce(
+      (sum, list) =>
+        sum + list.filter((r) => r.status === "done" || r.status === "review").length,
+      0
+    );
     const todayTodos = todos
       .filter((t) => t.dueDate === todayISO)
       .map((t) => ({ title: t.title, completed: t.completed, subjectTitle: t.subjectTitle }));
     const forgetting = computeForgettingCurveReminders({
       todayISO,
       subjects,
+      roundsByTopic,
       matrixLogs,
       maxItems: 5,
     });
@@ -131,7 +134,7 @@ export default function AiGardenerPage() {
         retentionPct: item.retentionPct,
       })),
     };
-  }, [matrixLogs, studySessions, subjects, todayISO, todos]);
+  }, [matrixLogs, roundsByTopic, studySessions, subjects, todayISO, todos]);
 
   const generatedPrompt = useMemo(
     () =>

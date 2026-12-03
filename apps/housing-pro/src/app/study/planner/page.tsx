@@ -141,16 +141,17 @@ export default function StudyPlannerPage() {
     return map;
   }, [todos, weekDates]);
 
-  // 에빙하우스 망각곡선 경보 계산
+  // 에빙하우스 망각곡선 경보 계산 (실제 회독 roundsByTopic 단일 진실 원천)
   const forgetting = useMemo(
     () =>
       computeForgettingCurveReminders({
         todayISO,
         subjects,
+        roundsByTopic,
         matrixLogs,
         maxItems: 5,
       }),
-    [matrixLogs, subjects, todayISO]
+    [matrixLogs, roundsByTopic, subjects, todayISO]
   );
 
   const monthLabel = useMemo(() => {

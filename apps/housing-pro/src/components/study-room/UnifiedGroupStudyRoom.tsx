@@ -3,8 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
-  ChevronLeft,
-  ChevronRight,
   Maximize2,
   MessageSquare,
   Pause,
@@ -29,6 +27,8 @@ import {
 import { StudyGroupCreateWizard } from "@/components/mobile/study-group-create-wizard";
 import { FreeStudyConeStoreModal } from "@/components/study-room/FreeStudyConeStoreModal";
 import {
+  UnifiedRoomAddView,
+  UnifiedRoomHeaderBar,
   UnifiedRoomSubViews,
   type RoomSubTab,
   type UnifiedSeat,
@@ -56,7 +56,7 @@ const PEER_CONE_POOL = [
 export function UnifiedGroupStudyRoom() {
   const {
     joinedRooms, rooms, activeRoomId, profilesByRoomId, setActiveRoomId,
-    createAndJoinRoom, joinRoomWithProfile, updateRoomProfile, addGroupChat,
+    createAndJoinRoom, joinRoomWithProfile, updateRoomProfile, leaveRoom, addGroupChat,
   } = useStudyGroupsStore();
   const { isLoggedIn, profile } = useStudyAuth();
   const { todayISO, subjects, studySessions } = useStudyCurriculum();
@@ -71,6 +71,8 @@ export function UnifiedGroupStudyRoom() {
   const [equippedConeId, setEquippedConeId] = useState<string>("auto-evolution");
   const [ambientTick, setAmbientTick] = useState(0);
   const [chatDraft, setChatDraft] = useState("");
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [confirmLeaveId, setConfirmLeaveId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [wizardState, setWizardState] = useState<{
     open: boolean;
@@ -227,8 +229,34 @@ export function UnifiedGroupStudyRoom() {
     setChatDraft("");
   };
 
+  const handleCopyInvite = () => {
+    if (!activeRoom) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(
+        `[PosMul Pro 스터디룸] '${activeRoom.title}'에서 함께 집중해요! https://pro.posmul.com/study-room`
+      );
+    }
+    setCopiedInvite(true);
+    setToastMsg("스터디방 초대 링크 복사 완료");
+    window.setTimeout(() => setCopiedInvite(false), 1800);
+  };
+
+  const handleLeaveActiveRoom = () => {
+    if (!activeRoom || joinedRooms.length <= 1) return;
+    if (confirmLeaveId !== activeRoom.id) {
+      setConfirmLeaveId(activeRoom.id);
+      setToastMsg("한 번 더 누르면 이 방에서 나갑니다.");
+      window.setTimeout(() => setConfirmLeaveId(null), 3000);
+      return;
+    }
+    leaveRoom(activeRoom.id);
+    setConfirmLeaveId(null);
+    setToastMsg(`"${activeRoom.title}" 방에서 나왔습니다.`);
+  };
+
   const stepRoom = (delta: -1 | 1) => {
     setIsAddView(false);
+    setConfirmLeaveId(null);
     if (roomList.length === 0) return;
     const nextIdx = (currentRoomIdx + delta + roomList.length) % roomList.length;
     setActiveRoomId(roomList[nextIdx].id);
@@ -362,87 +390,41 @@ export function UnifiedGroupStudyRoom() {
       )}
 
       {isAddView || !activeRoom ? (
-        <section className="space-y-3">
-          <div className="p-4 rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border)] space-y-3 text-center">
-            <div className="text-sm font-bold">새 스터디방 만들기</div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setWizardState({ open: true, mode: "create", studyType: "general" })}
-                className="h-10 rounded-xl hp-cta-brand text-xs font-bold"
-              >
-                + 일반 스터디 개설
-              </button>
-              <button
-                type="button"
-                onClick={() => setWizardState({ open: true, mode: "create", studyType: "cam" })}
-                className="h-10 rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border-strong)] text-xs font-semibold"
-              >
-                + 캠 스터디 개설
-              </button>
-            </div>
-          </div>
-
-          {rooms.filter((r) => !roomList.some((jr) => jr.id === r.id)).length > 0 && (
-            <div className="space-y-2">
-              <div className="text-[11px] font-semibold text-[var(--hp-text-3)] px-1">
-                공개 스터디방 바로 참여
-              </div>
-              {rooms
-                .filter((r) => !roomList.some((jr) => jr.id === r.id))
-                .slice(0, 5)
-                .map((room) => (
-                  <div
-                    key={room.id}
-                    className="p-3 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold truncate">{room.title}</div>
-                      <div className="text-[11px] text-[var(--hp-text-3)] hp-tabular mt-0.5">
-                        목표 {room.goalHours}h · {room.memberCount}/{room.capacity}명 · 출석{" "}
-                        {room.attendancePct}%
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setWizardState({ open: true, mode: "join", studyType: room.studyType, targetRoomId: room.id })}
-                      className="px-3 py-1.5 rounded-lg hp-cta-brand text-[11px] font-bold shrink-0"
-                    >
-                      참여
-                    </button>
-                  </div>
-                ))}
-            </div>
-          )}
-        </section>
+        <UnifiedRoomAddView
+          availableRooms={rooms.filter((r) => !roomList.some((jr) => jr.id === r.id))}
+          onCreateGeneral={() => setWizardState({ open: true, mode: "create", studyType: "general" })}
+          onCreateCam={() => setWizardState({ open: true, mode: "create", studyType: "cam" })}
+          onJoinRoom={(room) =>
+            setWizardState({
+              open: true,
+              mode: "join",
+              studyType: room.studyType,
+              targetRoomId: room.id,
+            })
+          }
+        />
       ) : (
         <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2 px-0.5">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => stepRoom(-1)}
-                className="w-7 h-7 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)] flex items-center justify-center text-[var(--hp-text-2)]"
-                aria-label="이전 방"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <div className="min-w-0">
-                <div className="text-xs font-bold truncate">{activeRoom.title}</div>
-                <div className="text-[10.5px] hp-tabular text-[var(--hp-text-3)]">
-                  집중 {studyingCount}/{seats.length} · 목표 {activeRoom.goalHours}h
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => stepRoom(1)}
-              className="w-7 h-7 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)] flex items-center justify-center text-[var(--hp-text-2)]"
-              aria-label="다음 방"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
+          <UnifiedRoomHeaderBar
+            room={activeRoom}
+            studyingCount={studyingCount}
+            seatCount={seats.length}
+            copiedInvite={copiedInvite}
+            canLeave={joinedRooms.length > 1}
+            isConfirmingLeave={confirmLeaveId === activeRoom.id}
+            onPrevRoom={() => stepRoom(-1)}
+            onNextRoom={() => stepRoom(1)}
+            onEditProfile={() =>
+              setWizardState({
+                open: true,
+                mode: "profile",
+                studyType: activeRoom.studyType,
+                targetRoomId: activeRoom.id,
+              })
+            }
+            onCopyInvite={handleCopyInvite}
+            onLeaveRoom={handleLeaveActiveRoom}
+          />
 
           <div className="grid grid-cols-4 gap-1 p-0.5 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] text-[11px]">
             {(

@@ -45,7 +45,7 @@ function triggerTextDownload(filename: string, content: string, mimeType: string
 export default function ArchiveAndStatsPage() {
   const { profile } = useStudyAuth();
   const { trees, activeTree, archivedTrees, projects, units, memories } = useProGarden();
-  const { studySessions, matrixLogs } = useStudyCurriculum();
+  const { studySessions, roundsByTopic } = useStudyCurriculum();
   const [query, setQuery] = useState("");
   const [gradeFilter, setGradeFilter] = useState<"ALL" | "GOLDEN" | "NORMAL">("ALL");
   const [selectedMemory, setSelectedMemory] = useState<FruitMemory | null>(null);
@@ -79,10 +79,12 @@ export default function ArchiveAndStatsPage() {
 
   const totalReviewRounds = useMemo(
     () =>
-      Object.values(matrixLogs).filter(
-        (c) => c.status === "done" || c.status === "partial"
-      ).length,
-    [matrixLogs]
+      Object.values(roundsByTopic).reduce(
+        (sum, list) =>
+          sum + list.filter((r) => r.status === "done" || r.status === "review").length,
+        0
+      ),
+    [roundsByTopic]
   );
 
   const stageInfo = useMemo(

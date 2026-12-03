@@ -1,7 +1,7 @@
 "use client";
 
-import { Send } from "lucide-react";
-import type { StudyGroupChatMessage } from "@/data/study-timer-tools";
+import { Check, ChevronLeft, ChevronRight, LogOut, Pencil, Send, Share2 } from "lucide-react";
+import type { StudyGroupChatMessage, StudyGroupRoom } from "@/data/study-timer-tools";
 import { formatShortClock } from "@/lib/study-theme";
 import {
   StudyConeAvatar,
@@ -291,5 +291,167 @@ export function UnifiedRoomSubViews({
         </button>
       </form>
     </div>
+  );
+}
+
+export function UnifiedRoomHeaderBar({
+  room,
+  studyingCount,
+  seatCount,
+  copiedInvite,
+  canLeave,
+  isConfirmingLeave,
+  onPrevRoom,
+  onNextRoom,
+  onEditProfile,
+  onCopyInvite,
+  onLeaveRoom,
+}: {
+  room: StudyGroupRoom;
+  studyingCount: number;
+  seatCount: number;
+  copiedInvite: boolean;
+  canLeave: boolean;
+  isConfirmingLeave: boolean;
+  onPrevRoom: () => void;
+  onNextRoom: () => void;
+  onEditProfile: () => void;
+  onCopyInvite: () => void;
+  onLeaveRoom: () => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <button
+            type="button"
+            onClick={onPrevRoom}
+            className="w-7 h-7 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)] flex items-center justify-center text-[var(--hp-text-2)] shrink-0"
+            aria-label="이전 방"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <div className="min-w-0">
+            <div className="text-xs font-bold truncate">{room.title}</div>
+            <div className="text-[10.5px] hp-tabular text-[var(--hp-text-3)]">
+              집중 {studyingCount}/{seatCount} · 목표 {room.goalHours}h
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={onEditProfile}
+            className="w-7 h-7 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)] flex items-center justify-center text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
+            title="이 방 닉네임·스터디콘 편집"
+            aria-label="이 방 프로필 편집"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onCopyInvite}
+            className="w-7 h-7 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)] flex items-center justify-center text-[var(--hp-text-2)] hover:text-[var(--hp-brand)]"
+            title="초대 링크 복사"
+            aria-label="초대 링크 복사"
+          >
+            {copiedInvite ? <Check className="w-3.5 h-3.5 text-[var(--hp-brand)]" /> : <Share2 className="w-3.5 h-3.5" />}
+          </button>
+          {canLeave && (
+            <button
+              type="button"
+              onClick={onLeaveRoom}
+              className={`w-7 h-7 rounded-lg border flex items-center justify-center transition ${
+                isConfirmingLeave
+                  ? "bg-rose-500/15 border-rose-500/45 text-[var(--hp-danger)]"
+                  : "bg-[var(--hp-surface)] border-[var(--hp-border)] text-[var(--hp-text-3)] hover:text-[var(--hp-danger)]"
+              }`}
+              title="이 방 나가기"
+              aria-label="이 방 나가기"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onNextRoom}
+            className="w-7 h-7 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)] flex items-center justify-center text-[var(--hp-text-2)]"
+            aria-label="다음 방"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+      {room.notice && (
+        <p className="text-[11px] text-[var(--hp-text-2)] px-1 truncate">
+          공지 · {room.notice}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function UnifiedRoomAddView({
+  availableRooms,
+  onCreateGeneral,
+  onCreateCam,
+  onJoinRoom,
+}: {
+  availableRooms: StudyGroupRoom[];
+  onCreateGeneral: () => void;
+  onCreateCam: () => void;
+  onJoinRoom: (room: StudyGroupRoom) => void;
+}) {
+  return (
+    <section className="space-y-3">
+      <div className="p-4 rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border)] space-y-3 text-center">
+        <div className="text-sm font-bold">새 스터디방 만들기</div>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={onCreateGeneral}
+            className="h-10 rounded-xl hp-cta-brand text-xs font-bold"
+          >
+            + 일반 스터디 개설
+          </button>
+          <button
+            type="button"
+            onClick={onCreateCam}
+            className="h-10 rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border-strong)] text-xs font-semibold"
+          >
+            + 캠 스터디 개설
+          </button>
+        </div>
+      </div>
+
+      {availableRooms.length > 0 && (
+        <div className="space-y-2">
+          <div className="text-[11px] font-semibold text-[var(--hp-text-3)] px-1">
+            공개 스터디방 바로 참여
+          </div>
+          {availableRooms.slice(0, 6).map((room) => (
+            <div
+              key={room.id}
+              className="p-3 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] flex items-center justify-between gap-2"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-semibold truncate">{room.title}</div>
+                <div className="text-[11px] text-[var(--hp-text-3)] hp-tabular mt-0.5">
+                  목표 {room.goalHours}h · {room.memberCount}/{room.capacity}명 · 출석{" "}
+                  {room.attendancePct}%
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onJoinRoom(room)}
+                className="px-3 py-1.5 rounded-lg hp-cta-brand text-[11px] font-bold shrink-0"
+              >
+                참여
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

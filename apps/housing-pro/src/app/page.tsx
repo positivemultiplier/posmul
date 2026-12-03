@@ -159,8 +159,8 @@ export default function StudyHomePage() {
     [matrixLogs, roundsByTopic, subjects]
   );
   const forgettingSummary = useMemo(
-    () => computeForgettingCurveReminders({ todayISO, subjects, matrixLogs, maxItems: 8 }),
-    [todayISO, subjects, matrixLogs]
+    () => computeForgettingCurveReminders({ todayISO, subjects, roundsByTopic, matrixLogs, maxItems: 8 }),
+    [todayISO, subjects, roundsByTopic, matrixLogs]
   );
   const subjectMemoryHealthMap = useMemo(
     () => computeSubjectMemoryHealthMap(forgettingSummary.urgentItems),
@@ -503,9 +503,9 @@ export default function StudyHomePage() {
                 </div>
               </Link>
               <Link
-                href="/study/more?tab=group"
+                href="/study-room"
                 className="p-1.5 rounded-lg hover:bg-[var(--hp-surface-2)] text-[var(--hp-text-3)] hover:text-[var(--hp-text)] transition shrink-0"
-                aria-label="스터디 그룹 관리"
+                aria-label="스터디룸 이동"
               >
                 <ChevronRight className="w-4 h-4 stroke-[1.5]" />
               </Link>

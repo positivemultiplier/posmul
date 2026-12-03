@@ -11,12 +11,16 @@ import {
 } from "lucide-react";
 import type { CreateStudyRoomInput } from "@/lib/study-groups-store";
 import {
-  STUDY_CONE_FAMILIES,
   StudyConeAvatar,
   StudyConeEvolutionStrip,
   resolveStudyConeFamily,
-  type StudyConeFamily,
 } from "@/components/study/group/StudyConeAvatar";
+import {
+  FREE_STUDY_CONE_CATALOG,
+  findFreeStudyConeById,
+  isFreeStudyConeUnlocked,
+  writeEquippedFreeConeId,
+} from "@/domain/study-room/free-study-cones";
 
 interface StudyGroupCreateWizardProps {
   isOpen: boolean;
@@ -74,10 +78,10 @@ export function StudyGroupCreateWizard({
   const [enableNicknameRule, setEnableNicknameRule] = useState(true);
   const [nicknameRule, setNicknameRule] = useState("");
 
-  // STEP 4: 내 그룹 프로필 설정
+  // STEP 4: 내 그룹 프로필 설정 (12종 무료 스터디콘 통합 ID)
   const [myNickname, setMyNickname] = useState(defaultNickname || "수험생");
-  const [selectedCone, setSelectedCone] = useState<StudyConeFamily>(
-    resolveStudyConeFamily(defaultConeEmoji)
+  const [selectedCone, setSelectedCone] = useState<string>(
+    findFreeStudyConeById(defaultConeEmoji).id
   );
   const [joinPasswordInput, setJoinPasswordInput] = useState("");
   const [passwordError, setPasswordError] = useState<string | null>(null);
@@ -96,7 +100,7 @@ export function StudyGroupCreateWizard({
     setEnableNicknameRule(true);
     setNicknameRule("");
     setMyNickname(defaultNickname || "수험생");
-    setSelectedCone(resolveStudyConeFamily(defaultConeEmoji));
+    setSelectedCone(findFreeStudyConeById(defaultConeEmoji).id);
     setJoinPasswordInput("");
     setPasswordError(null);
   }, [isOpen, mode, initialStudyType, defaultNickname, defaultConeEmoji]);
@@ -110,6 +114,9 @@ export function StudyGroupCreateWizard({
         return;
       }
     }
+
+    // 전역 12종 스터디콘 상점·타이머 오버레이·스터디룸과 실시간 동기화
+    writeEquippedFreeConeId(selectedCone);
 
     if (mode === "create") {
       if (!title.trim()) return;
@@ -438,47 +445,64 @@ export function StudyGroupCreateWizard({
                 />
               </div>
 
-              {/* 5종 진화 스터디콘 선택 */}
+              {/* 12종 무료 스터디콘 통합 선택 (2.5D 일러스트 + 10단계 진화 SVG) */}
               <div className="space-y-2">
-                <div className="text-xs font-medium">
-                  진화 스터디콘 선택 (1시간마다 모양 변화)
+                <div className="flex items-center justify-between text-xs font-medium">
+                  <span>무료 스터디콘 선택 (12종)</span>
+                  <span className="text-[10.5px] text-[var(--hp-brand)] font-semibold">
+                    전 품목 무료
+                  </span>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {STUDY_CONE_FAMILIES.map((spec) => {
-                    const selected = selectedCone === spec.id;
+                <div className="grid grid-cols-4 gap-1.5">
+                  {FREE_STUDY_CONE_CATALOG.map((item) => {
+                    const unlocked = isFreeStudyConeUnlocked(item, myTodaySeconds);
+                    const selected = selectedCone === item.id;
                     return (
                       <button
-                        key={spec.id}
+                        key={item.id}
                         type="button"
-                        onClick={() => setSelectedCone(spec.id)}
-                        className={`p-2.5 rounded-xl border flex flex-col items-center gap-1.5 transition ${
+                        disabled={!unlocked}
+                        onClick={() => setSelectedCone(item.id)}
+                        className={`relative p-2 rounded-xl border flex flex-col items-center gap-1 transition ${
                           selected
-                            ? "border-[var(--hp-accent)] bg-[var(--hp-surface-2)]"
-                            : "border-[var(--hp-border)] bg-[var(--hp-surface)] hover:border-[var(--hp-border-strong)]"
+                            ? "border-[var(--hp-brand)] bg-[var(--hp-brand-soft)]"
+                            : unlocked
+                              ? "border-[var(--hp-border)] bg-[var(--hp-surface)] hover:border-[var(--hp-border-strong)]"
+                              : "border-[var(--hp-border)] bg-[var(--hp-surface)] opacity-45 cursor-not-allowed"
                         }`}
                       >
                         <StudyConeAvatar
-                          family={spec.id}
+                          family={resolveStudyConeFamily(item.id, "me")}
+                          coneId={item.id}
                           seconds={Math.max(myTodaySeconds, 3 * 3600 + 1800)}
-                          isStudying
-                          size={44}
+                          isStudying={unlocked}
+                          size={40}
+                          showProgressRing={false}
                         />
-                        <span className="text-[11px] font-medium truncate max-w-full">
-                          {spec.shortName}
+                        <span className="text-[10px] font-medium truncate max-w-full">
+                          {item.name.replace(" (추천)", "")}
                         </span>
+                        {!unlocked && (
+                          <span className="text-[9px] text-[var(--hp-text-3)] inline-flex items-center gap-0.5">
+                            <Lock className="w-2.5 h-2.5" />
+                            {Math.round(item.unlockFocusSeconds / 3600)}h
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* 선택한 스터디콘의 0h~10h+ 1시간별 진화 미리보기 */}
-              <div className="p-3 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)]">
-                <StudyConeEvolutionStrip
-                  family={selectedCone}
-                  currentSeconds={myTodaySeconds}
-                />
-              </div>
+              {/* 10단계 진화형 SVG 선택 시에만 진화 미리보기 표시 */}
+              {findFreeStudyConeById(selectedCone).category === "vector" && (
+                <div className="p-3 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)]">
+                  <StudyConeEvolutionStrip
+                    family={resolveStudyConeFamily(selectedCone, "me")}
+                    currentSeconds={myTodaySeconds}
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -490,7 +514,7 @@ export function StudyGroupCreateWizard({
               type="button"
               disabled={step === 1 && !title.trim()}
               onClick={() => setStep((s) => (s + 1) as 1 | 2 | 3 | 4)}
-              className="w-full h-11 rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] disabled:opacity-40 text-sm font-semibold flex items-center justify-center gap-1 transition hover:opacity-90"
+              className="w-full h-11 rounded-xl hp-cta-brand disabled:opacity-40 text-sm font-bold flex items-center justify-center gap-1 transition"
             >
               <span>다음 ({step}/4)</span>
               <ChevronRight className="w-4 h-4 stroke-[1.75]" />
@@ -500,7 +524,7 @@ export function StudyGroupCreateWizard({
               type="button"
               disabled={!myNickname.trim()}
               onClick={handleFinish}
-              className="w-full h-11 rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] disabled:opacity-40 text-sm font-semibold transition hover:opacity-90"
+              className="w-full h-11 rounded-xl hp-cta-brand disabled:opacity-40 text-sm font-bold transition"
             >
               {mode === "create" ? "그룹 개설 완료" : mode === "join" ? "이 그룹 참여하기" : "프로필 저장"}
             </button>

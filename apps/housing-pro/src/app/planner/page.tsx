@@ -119,21 +119,31 @@ export default function ProPlannerPage() {
       <div className="px-3.5 pt-3 pb-6 space-y-4">
         {/* 상단 헤더 & 4대 페르소나 씨앗 전환 */}
         <section className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-3.5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h1 className="text-[15px] font-bold">씨앗 플래너 · 회독 히트맵</h1>
-              <p className="text-[11px] text-[var(--hp-text-2)]">
-                수험·독서·스킬업·루틴 목차를 심고 오늘 3×3 밭에 배치하세요
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h1 className="text-[15px] font-bold">생활 · 루틴 씨앗 플래너</h1>
+              </div>
+              <p className="text-[11px] text-[var(--hp-text-2)] mt-0.5">
+                독서·스킬업·루틴 씨앗을 3×3 정원 밭에 배치합니다
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowCreateForm((v) => !v)}
-              className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold flex items-center gap-1 shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              새 씨앗
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Link
+                href="/study/planner"
+                className="px-2.5 py-1.5 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] text-[11px] font-semibold text-[var(--hp-text)] hover:border-[var(--hp-brand-border)] transition"
+              >
+                10분 플래너 →
+              </Link>
+              <button
+                type="button"
+                onClick={() => setShowCreateForm((v) => !v)}
+                className="px-2.5 py-1.5 rounded-xl hp-cta-brand text-xs font-bold flex items-center gap-1 shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                새 씨앗
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -147,7 +157,7 @@ export default function ProPlannerPage() {
                   onClick={() => setActiveProjectId(proj.id)}
                   className={`px-3 py-1.5 rounded-xl text-xs font-medium border shrink-0 transition ${
                     active
-                      ? "bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] border-transparent"
+                      ? "hp-cta-brand border-transparent font-bold"
                       : "bg-[var(--hp-bg)] text-[var(--hp-text-2)] border-[var(--hp-border)]"
                   }`}
                 >
