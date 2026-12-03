@@ -158,7 +158,7 @@ function InstituteContent({ institutes }: InstituteClientProps) {
         <DomainContextHeader
           domain="donation"
           title="Institute · 검증된 공익 기관 기부"
-          subtitle="투명성 등급(AAA~A)이 검증된 공익 파트너에 PMC를 후원하고 세액공제(Gift Aid) 혜택을 받으세요"
+          subtitle="투명성 등급(AAA~A)이 검증된 공익 파트너에 PMC로 공익 예산 집행 지정권을 행사하세요"
           metrics={[
             {
               label: "검증 파트너 기관",

@@ -7,7 +7,7 @@
 
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { Gift, BarChart3, MessageCircle, Settings, ArrowRight, CheckCircle } from 'lucide-react';
+import { BarChart3, MessageCircle, Settings, ArrowRight, CheckCircle } from 'lucide-react';
 import { Card, CardContent } from '@/shared/ui/components/base/Card';
 import { DomainContextHeader } from '@/shared/ui/components/layout/DomainContextHeader';
 
@@ -89,19 +89,6 @@ function ServiceCard({ href, icon, title, description, status, features }: Servi
 export default function OtherServicesPage() {
   const services: ServiceCardProps[] = [
     {
-      href: '/other/gift-aid',
-      icon: <Gift className="w-6 h-6" />,
-      title: 'Gift Aid (기부금 세액공제)',
-      description: '시민 직접 예산 집행(PMC 기부) 내역의 영수증 발급 및 연말정산 세액공제 계산 서비스입니다.',
-      status: 'active',
-      features: [
-        '기부금 영수증 즉시 발급',
-        '연말정산 국세청 제출 자료 제공',
-        '연 소득 대비 세액공제 예상액 시뮬레이터',
-        '연도별 투명 기부 내역 조회',
-      ],
-    },
-    {
       href: '/other/tax',
       icon: <BarChart3 className="w-6 h-6" />,
       title: 'Accounting & Tax (세무·회계)',
@@ -148,8 +135,8 @@ export default function OtherServicesPage() {
         <DomainContextHeader
           domain="other"
           title="Services · 투명 회계 & 시민 지원"
-          subtitle="기부금 세액공제(Gift Aid) 영수증 발급과 PMP/PMC 거래 명세서를 투명하게 확인하세요"
-          metrics={[{ label: '활성 인프라', value: 2, unit: '서비스' }]}
+          subtitle="PMP/PMC 거래 원장 명세서와 시민 지원 서비스를 투명하게 확인하세요"
+          metrics={[{ label: '활성 인프라', value: 1, unit: '서비스' }]}
         />
 
         <div className="grid md:grid-cols-2 gap-5">

@@ -219,8 +219,8 @@ export const DOMAIN_PHILOSOPHY_MAP: Record<PosMulDomainKey, DomainPhilosophyMeta
     stepBadge: "서비스",
     assetBadge: "투명 회계",
     assetType: "INFRA",
-    philosophySlogan: "세액공제 · 포인트 내역",
-    philosophyMicroCopy: "기부 영수증 발급과 포인트 거래 내역을 투명하게 확인합니다.",
+    philosophySlogan: "투명 회계 · 포인트 내역",
+    philosophyMicroCopy: "포인트 거래 원장과 공익 임팩트 집행 내역을 투명하게 확인합니다.",
     tones: {
       row1Active:
         "bg-gradient-to-r from-slate-600 to-slate-500 text-white border border-slate-400/50 shadow-[0_0_15px_rgba(148,163,184,0.2)]",

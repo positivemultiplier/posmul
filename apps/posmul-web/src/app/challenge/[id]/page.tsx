@@ -104,7 +104,7 @@ export default function ChallengeDetailPage() {
       if (challenge.status === "SETTLED") {
         setTimeLeftStr("정산 완료");
       } else if (diffMs <= 0 || challenge.status === "LOCKED") {
-        setTimeLeftStr("베팅 마감 (결과 대기)");
+        setTimeLeftStr("참여 마감 (결과 대기)");
       } else {
         const hours = Math.floor(diffMs / (1000 * 60 * 60));
         const mins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
@@ -142,7 +142,7 @@ export default function ChallengeDetailPage() {
       } else if (res.requireLogin) {
         router.push(`/auth/login?redirectTo=/challenge/${challengeId}`);
       } else {
-        alert(res.error || "베팅 참여 실패");
+        alert(res.error || "예측 참여 실패");
       }
     } finally {
       setIsBetting(false);
@@ -201,7 +201,7 @@ export default function ChallengeDetailPage() {
     if (!confirm("호스트 판정을 인정(GG)하고 즉시 승자에게 PMP를 정산할까요?")) return;
     const res = await acceptChallengeResultAction({ challengeId });
     if (res.success) {
-      alert("GG 인정 완료! 승자 PMP 및 호스트 수수료가 즉시 지급되었습니다.");
+      alert("GG 인정 완료! 결과 확정 및 승자 정산이 완료되었습니다.");
       loadData();
     } else {
       alert(res.error || "처리 실패");
@@ -234,7 +234,7 @@ export default function ChallengeDetailPage() {
   const handleCopyLink = () => {
     const url = window.location.href;
     const inviteText = challenge
-      ? `[PosMul ${challenge.linkedGameTitle ? "꼬리 내기" : "맞짱 도전장"}]\n"${challenge.title}"\n 총 판돈 ${challenge.totalPoolPmp.toLocaleString()} PMP · 지금 들어와서 한판 붙자!\n${url}`
+      ? `[PosMul ${challenge.linkedGameTitle ? "연계 챌린지" : "예측 대결 도전장"}]\n"${challenge.title}"\n총 참여 풀 ${challenge.totalPoolPmp.toLocaleString()} PMP · 지금 들어와서 판단력 한판 겨뤄보자!\n${url}`
       : url;
     navigator.clipboard.writeText(inviteText);
     setCopied(true);
@@ -248,7 +248,7 @@ export default function ChallengeDetailPage() {
       try {
         await navigator.share({
           title: `[${challenge.hostName}] ${challenge.title}`,
-          text: `총 판돈 ${challenge.totalPoolPmp.toLocaleString()} PMP 맞짱! 내 편에 서거나 맞불을 놓으세요.`,
+          text: `총 참여 풀 ${challenge.totalPoolPmp.toLocaleString()} PMP 예측 대결! 내 편에 서거나 반대 예측으로 도전하세요.`,
           url,
         });
         return;
@@ -265,7 +265,7 @@ export default function ChallengeDetailPage() {
   const handleShareTwitter = () => {
     if (!challenge) return;
     const url = window.location.href;
-    const tweetText = `[PosMul 맞짱 챌린지]\n"${challenge.title}"\n\n호스트 [${challenge.hostName}]님의 도전장! 지금 바로 참여하세요!\n${url}`;
+    const tweetText = `[PosMul 예측 대결 챌린지]\n"${challenge.title}"\n\n호스트 [${challenge.hostName}]님의 도전장! 지금 바로 참여하세요!\n${url}`;
     window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(tweetText)}`, "_blank");
   };
 
@@ -273,7 +273,7 @@ export default function ChallengeDetailPage() {
   const handleCopyVictoryCert = () => {
     if (!challenge) return;
     const winningLabel = challenge.winningOptionLabel || "승리";
-    const certText = `[PosMul 승리 인증서]\n대결 주제: "${challenge.title}"\n결과: [${winningLabel}] 최종 적중 성공!\n호스트 [${challenge.hostName}]을(를) 꺾고 PMP 쟁취 완료 \n https://posmul.com/challenge/${challenge.id}`;
+    const certText = `[PosMul 예측 승리 인증서]\n대결 주제: "${challenge.title}"\n결과: [${winningLabel}] 최종 적중 성공!\n호스트 [${challenge.hostName}]님과의 판단력 대결 승리 완료\nhttps://posmul.com/challenge/${challenge.id}`;
     navigator.clipboard.writeText(certText);
     setCertCopied(true);
     setTimeout(() => setCertCopied(false), 2000);
@@ -284,7 +284,7 @@ export default function ChallengeDetailPage() {
       <div className="min-h-screen bg-[#07090e] text-slate-100 flex items-center justify-center p-4">
         <div className="text-center space-y-3">
           <div className="w-8 h-8 border-2 border-amber-400 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs text-slate-400">맞짱 내기 룸을 불러오는 중...</p>
+          <p className="text-xs text-slate-400">예측 대결 챌린지 룸을 불러오는 중...</p>
         </div>
       </div>
     );
@@ -388,7 +388,7 @@ export default function ChallengeDetailPage() {
             className="p-3 rounded-2xl bg-sky-950/40 border border-sky-500/30 hover:border-sky-400/60 text-xs flex items-center justify-between gap-2 transition group"
           >
             <span className="text-sky-300 font-bold truncate">
-              공식 예측 꼬리 내기: <strong className="text-white">{challenge.linkedGameTitle}</strong>
+              공식 예측 연계 챌린지: <strong className="text-white">{challenge.linkedGameTitle}</strong>
             </span>
             <span className="text-[11px] font-black text-sky-400 shrink-0 group-hover:underline">
               원본 마켓 보기 →
@@ -422,8 +422,8 @@ export default function ChallengeDetailPage() {
             </div>
             {challenge.payoutDetails && (
               <div className="text-[11px] text-emerald-200/80 font-mono pt-1 border-t border-emerald-500/20 flex flex-wrap gap-3">
-                <span>총 풀 {Number(challenge.payoutDetails.total_pool_pmp || 0).toLocaleString()} PMP</span>
-                <span>· 호스트 수수료 +{Number(challenge.payoutDetails.host_fee_pmp || 0).toLocaleString()} PMP</span>
+                <span>총 참여 풀 {Number(challenge.payoutDetails.total_pool_pmp || 0).toLocaleString()} PMP</span>
+                <span>· 수수료 0%</span>
                 <span>· 소각 {Number(challenge.payoutDetails.burn_pmp || 0).toLocaleString()} PMP</span>
               </div>
             )}
@@ -487,7 +487,7 @@ export default function ChallengeDetailPage() {
             <div className="flex items-center gap-2">
               <Lock className="w-4 h-4 text-amber-400 shrink-0" />
               <span>
-                <strong>베팅 마감!</strong> 경기/상황이 시작되어 추가 베팅이 잠겼습니다.
+                <strong>참여 마감!</strong> 경기/상황이 시작되어 추가 참여가 잠겼습니다.
               </span>
             </div>
             <span className="text-[11px] font-mono text-amber-400">결과 대기 중</span>
@@ -500,7 +500,7 @@ export default function ChallengeDetailPage() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 text-[11px] font-black">
-                {challenge.hostName}님의 맞짱 챌린지
+                {challenge.hostName}님의 예측 챌린지
               </span>
               <span className="text-[11px] text-slate-500 font-bold">
                 {challenge.visibility === "PRIVATE" ? "비공개 링크" : "오픈 매치"}
@@ -549,25 +549,25 @@ export default function ChallengeDetailPage() {
             </div>
           )}
 
-          {/* 판돈 정보 요약 */}
+          {/* 참여 풀 정보 요약 */}
           <div className="pt-3 border-t border-white/[0.06] flex items-center justify-between text-xs">
             <span className="text-amber-400 font-black flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>총 판돈: {challenge.totalPoolPmp.toLocaleString()} PMP</span>
+              <span>총 참여 풀: {challenge.totalPoolPmp.toLocaleString()} PMP</span>
             </span>
             <span className="text-slate-400 text-[11px]">
-              호스트 수수료: 3% ({challenge.hostFeePmp.toLocaleString()} PMP)
+              수수료 0% · 공정 합의 정산
             </span>
           </div>
         </div>
 
-        {/* 3. 베팅 참여 구역 */}
+        {/* 3. 예측 참여 구역 */}
         <div className="bg-[#111520] border border-white/[0.08] p-5 sm:p-6 rounded-3xl space-y-4">
           <h3 className="text-sm font-extrabold text-white flex items-center justify-between">
-            <span>내 선택 & 맞불 베팅</span>
+            <span>내 예측 선택 & 대결 참여</span>
             {challenge.myBet && (
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-[11px] font-bold">
-                ✓ 베팅 완료 ({challenge.myBet.amountPmp.toLocaleString()} PMP)
+                ✓ 참여 완료 ({challenge.myBet.amountPmp.toLocaleString()} PMP)
               </span>
             )}
           </h3>
@@ -578,7 +578,7 @@ export default function ChallengeDetailPage() {
               {rivalRecord && !rivalRecord.isLoggedIn && (
                 <div className="p-3 rounded-2xl bg-blue-950/60 border border-blue-500/30 flex items-center justify-between text-xs">
                   <span className="text-blue-300">
-                    전적을 기록하고 PMP를 뺏어오려면 로그인이 필요합니다.
+                    라이벌 전적을 기록하고 예측 대결에 참여하려면 로그인이 필요합니다.
                   </span>
                   <Link
                     href={`/auth/login?redirectTo=/challenge/${challengeId}`}
@@ -611,9 +611,9 @@ export default function ChallengeDetailPage() {
                 ))}
               </div>
 
-              {/* 금액 선택 */}
+              {/* 참여 PMP 선택 */}
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-slate-400 font-bold shrink-0">판돈:</span>
+                <span className="text-xs text-slate-400 font-bold shrink-0">참여 PMP:</span>
                 <div className="flex gap-2 flex-1">
                   {[100, 300, 500, 1000].map((amt) => (
                     <button
@@ -632,7 +632,7 @@ export default function ChallengeDetailPage() {
                 </div>
               </div>
 
-              {/* 베팅 버튼 */}
+              {/* 참여 버튼 */}
               <button
                 type="button"
                 onClick={handleBetSubmit}
@@ -640,12 +640,12 @@ export default function ChallengeDetailPage() {
                 className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-orange-500 hover:from-red-500 hover:to-orange-400 text-white font-black text-xs sm:text-sm shadow-xl shadow-red-500/25 active:scale-[0.99] transition-all flex items-center justify-center gap-2"
               >
                 {isBetting ? (
-                  <span>베팅 처리 중...</span>
+                  <span>참여 처리 중...</span>
                 ) : (
                   <>
                     <Flame className="w-4 h-4" />
                     <span>
-                      [{challenge.options.find((o) => o.id === selectedBetOption)?.label}]에 {betAmount.toLocaleString()} PMP 맞불 베팅
+                      [{challenge.options.find((o) => o.id === selectedBetOption)?.label}]에 {betAmount.toLocaleString()} PMP 예측 참여
                     </span>
                   </>
                 )}
@@ -660,13 +660,13 @@ export default function ChallengeDetailPage() {
                     <strong className="text-amber-400">
                       [{challenge.options.find((o) => o.id === challenge.myBet?.optionId)?.label}]
                     </strong>
-                    에 {challenge.myBet.amountPmp.toLocaleString()} PMP를 베팅하셨습니다!
+                    에 {challenge.myBet.amountPmp.toLocaleString()} PMP로 예측 참여하셨습니다!
                   </span>
                 ) : (
-                  <span>베팅이 마감되어 더 이상 참여할 수 없습니다.</span>
+                  <span>참여가 마감되어 더 이상 참여할 수 없습니다.</span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-500">결과 발표 후 승패에 따라 PMP가 정산됩니다.</p>
+              <p className="text-[11px] text-slate-500">결과 발표 후 합의 정산에 따라 승패 전적이 기록됩니다.</p>
             </div>
           )}
         </div>
@@ -766,10 +766,10 @@ export default function ChallengeDetailPage() {
                   PosMul Victory Certificate
                 </div>
                 <h3 className="text-xl font-black text-white">
-                  맞짱 대결 승리 인증서
+                  예측 대결 승리 인증서
                 </h3>
                 <p className="text-xs text-slate-400">
-                  호스트 [{challenge.hostName}]님과의 한판 승부에서 완승!
+                  호스트 [{challenge.hostName}]님과의 판단력 대결에서 완승!
                 </p>
               </div>
 
@@ -777,7 +777,7 @@ export default function ChallengeDetailPage() {
               <div className="p-4 rounded-2xl bg-[#090b12] border border-amber-500/30 text-left space-y-2 text-xs font-mono">
                 <div className="text-slate-400 text-[11px]">대결: "{challenge.title}"</div>
                 <div className="text-amber-300 font-bold">내 선택: [{challenge.winningOptionLabel}] 적중!</div>
-                <div className="text-emerald-400 font-bold">획득 상금: +{challenge.myBet?.amountPmp.toLocaleString()} PMP</div>
+                <div className="text-emerald-400 font-bold">참여 포인트: {challenge.myBet?.amountPmp.toLocaleString()} PMP</div>
               </div>
 
               <div className="space-y-2">

@@ -197,11 +197,11 @@ export const DonationDetail: React.FC<DonationDetailProps> = ({ donationId }) =>
                                 <div className="space-y-3 mb-6">
                                     <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
                                         <CheckCircle className="w-4 h-4 text-green-500" />
-                                        <span>{donation.metadata?.taxDeductible ? "세액공제 가능" : "세액공제 불가"}</span>
+                                        <span>공익 예산 집행 지정권 (개인 세액공제 비적용)</span>
                                     </div>
                                     <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
                                         <CheckCircle className="w-4 h-4 text-green-500" />
-                                        <span>{donation.metadata?.receiptRequired ? "영수증 발급 가능" : "영수증 미발급"}</span>
+                                        <span>사회적 임팩트 집행 인증서 제공</span>
                                     </div>
                                 </div>
 

@@ -42,7 +42,7 @@ function formatPmpRpcError(err: unknown, fallback: string): string {
     return "이미 판정 이의를 제기하셨습니다.";
   }
   if (msg.includes("ONLY_PARTICIPANT_CAN_DISPUTE")) {
-    return "해당 내기에 참여한 유저만 이의를 제기할 수 있습니다.";
+    return "해당 챌린지에 참여한 유저만 이의를 제기할 수 있습니다.";
   }
   return msg || fallback;
 }
@@ -170,7 +170,7 @@ export async function createChallengeAction(params: {
       return {
         success: false,
         requireLogin: true,
-        error: "내기 룸을 개설하려면 로그인이 필요합니다.",
+        error: "챌린지 룸을 개설하려면 로그인이 필요합니다.",
       };
     }
 
@@ -208,7 +208,8 @@ export async function createChallengeAction(params: {
         };
       });
 
-    const hostFee = Math.floor(betAmount * 0.03);
+    // ADR-002: 사행성 방어를 위해 호스트 수수료(3%) 영구 제거
+    const hostFee = 0;
     const metadata: Record<string, unknown> = {};
     if (params.linkedGameSlug) {
       metadata.roomId = params.linkedGameSlug;
@@ -415,7 +416,7 @@ export async function participateChallengeAction(params: {
       Date.now() >= new Date(challenge.event_start_at).getTime() ||
       challenge.status !== "OPEN"
     ) {
-      return { success: false, error: "이미 베팅이 마감된 챌린지입니다." };
+      return { success: false, error: "이미 참여가 마감된 챌린지입니다." };
     }
 
     const { data: existingBet } = await supabaseAdmin
@@ -427,7 +428,7 @@ export async function participateChallengeAction(params: {
       .maybeSingle();
 
     if (existingBet) {
-      return { success: false, error: "이미 이 챌린지에 베팅하셨습니다!" };
+      return { success: false, error: "이미 이 챌린지에 참여하셨습니다!" };
     }
 
     // 1. 실제 PMP 에스크로 차감
@@ -473,7 +474,8 @@ export async function participateChallengeAction(params: {
     );
 
     const newTotalPool = (challenge.total_pool_pmp || 0) + betAmount;
-    const newHostFee = Math.floor(newTotalPool * 0.03);
+    // ADR-002: 호스트 수수료 0% 유지
+    const newHostFee = 0;
     const totalVotes = updatedOptions.reduce((acc, cur) => acc + cur.votes, 0);
     const newVisibility = totalVotes >= 5 ? "PUBLIC" : challenge.visibility;
 
@@ -496,7 +498,7 @@ export async function participateChallengeAction(params: {
     console.error("participateChallengeAction exception:", err);
     return {
       success: false,
-      error: formatPmpRpcError(err, "베팅 참여 실패"),
+      error: formatPmpRpcError(err, "챌린지 참여 실패"),
     };
   }
 }

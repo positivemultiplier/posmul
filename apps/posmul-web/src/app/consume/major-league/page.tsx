@@ -196,6 +196,32 @@ function MajorLeagueContent() {
           </div>
         </DomainContextHeader>
 
+        {/* 스폰서 예측 게임 (YouTube 광고 연계) 초안 A / B 비교 체험 배너 */}
+        <div className="mb-6 rounded-2xl bg-gradient-to-r from-emerald-950/60 via-sky-950/50 to-purple-950/50 border border-emerald-500/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="text-xs font-black text-emerald-300">
+              NEW · YouTube 광고 연계 스폰서 예측 게임 (초안 A · B 비교 체험)
+            </div>
+            <p className="text-xs text-slate-300">
+              광고를 30초 시청(+PMP)하고 조회수 흥행 예측(초안 A) 또는 2-Step 예측형 설문(초안 B)을 직접 비교해 보세요.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/consume/sponsor-lab?draft=a"
+              className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black transition"
+            >
+              초안 A 체험 →
+            </Link>
+            <Link
+              href="/consume/sponsor-lab?draft=b"
+              className="px-3.5 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 text-white text-xs font-black transition"
+            >
+              초안 B 체험 →
+            </Link>
+          </div>
+        </div>
+
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           <AnimatePresence mode="popLayout">
             {filteredAds.map((ad, index) => (

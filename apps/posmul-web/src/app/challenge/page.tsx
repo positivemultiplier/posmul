@@ -15,8 +15,8 @@ import { getPublicChallengesAction } from "./actions/challenge.actions";
 import { CHALLENGE_PRESETS } from "./types";
 
 export const metadata = {
-  title: "친구와의 맞짱 챌린지 | PosMul",
-  description: "30초 만에 내기를 만들고 친구 단톡방에 던지세요! 1:1 PMP 맞짱 승부",
+  title: "친구와의 예측 대결 챌린지 | PosMul",
+  description: "30초 만에 예측 챌린지를 만들고 친구 단톡방에 공유하세요! 1:1 판단력 대결",
 };
 
 export const revalidate = 10;
@@ -35,11 +35,11 @@ export default async function ChallengeLobbyPage() {
               <span>P2P MATCH ARENA</span>
             </div>
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-black text-white tracking-tight flex items-center gap-3">
-              <span>친구와 맞짱 내기 챌린지</span>
+              <span>친구와 예측 대결 챌린지</span>
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-              사다리타기는 이제 그만! 10초 만에 단독 또는 공식 경기 꼬리 내기를 만들어 카카오톡·SNS에 도전장을 던지세요.
-              친구들을 이기면 PMP를 뺏어오고, 오픈 내기는 판돈의 3% 호스트 수수료까지 챙깁니다!
+              10초 만에 단독 또는 공식 예측 연계 챌린지를 열어 카카오톡·SNS로 도전장을 던지세요.
+              친구들과 판단력을 겨루고 1:1 라이벌 전적과 황금 승리 인증서를 쌓아보세요! (수수료 0% · 현금성 없음)
             </p>
 
             <div className="pt-2 flex flex-wrap gap-3">
@@ -48,7 +48,7 @@ export default async function ChallengeLobbyPage() {
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-sm shadow-xl shadow-amber-500/25 active:scale-95 transition-all"
               >
                 <Plus className="w-4 h-4" />
-                <span>30초 만에 내기 방 만들기</span>
+                <span>30초 만에 챌린지 방 만들기</span>
               </Link>
             </div>
           </div>
@@ -57,7 +57,7 @@ export default async function ChallengeLobbyPage() {
         {/* 2. 6대 일상 프리셋 바로가기 칩 */}
         <div className="space-y-3">
           <div className="flex items-center justify-between text-xs font-bold text-slate-400">
-            <span>빠른 일상 내기 템플릿</span>
+            <span>빠른 일상 예측 챌린지 템플릿</span>
             <span className="text-[11px] text-amber-400">터치 시 바로 개설 화면 이동</span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
@@ -86,7 +86,7 @@ export default async function ChallengeLobbyPage() {
               <Flame className="w-5 h-5 text-orange-400" />
               <span>실시간 오픈 챌린지 피드</span>
             </h2>
-            <span className="text-xs text-slate-500">오픈 내기 & 5명 돌파 자동 승격 매치</span>
+            <span className="text-xs text-slate-500">오픈 챌린지 & 5명 돌파 자동 승격 매치</span>
           </div>
 
           {challenges.length === 0 ? (
@@ -96,7 +96,7 @@ export default async function ChallengeLobbyPage() {
                 href="/challenge/create"
                 className="inline-block text-amber-400 font-bold hover:underline"
               >
-                첫 번째 맞짱 챌린지를 열어보세요! (+호스트 수수료 3%)
+                첫 번째 예측 대결 챌린지를 열어보세요!
               </Link>
             </div>
           ) : (
@@ -117,7 +117,7 @@ export default async function ChallengeLobbyPage() {
                         </span>
                         {c.linkedGameTitle && (
                           <span className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-sky-300 font-bold text-[10px] truncate max-w-[140px]">
-                            꼬리내기
+                            연계 챌린지
                           </span>
                         )}
                       </div>

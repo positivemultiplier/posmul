@@ -347,18 +347,7 @@ export const navigationData: Record<PosMulDomainKey, NavDomainItem> = {
         href: "/other",
         subcategories: [
           { title: "기타 홈", path: "/other" },
-          { title: "Gift Aid (세액공제)", path: "/other/gift-aid" },
           { title: "Accounting & Tax", path: "/other/tax" },
-        ],
-      },
-      giftaid: {
-        title: "Gift Aid",
-        href: "/other/gift-aid",
-        segmentAliases: ["gift-aid", "giftaid"],
-        subcategories: [
-          { title: "기부 내역", path: "/other/gift-aid" },
-          { title: "영수증 발급", path: "/other/gift-aid?tab=receipt" },
-          { title: "세액공제 계산", path: "/other/gift-aid?tab=calculator" },
         ],
       },
       tax: {
@@ -571,8 +560,8 @@ const MORE_MENU_GROUPS = [
         badge: "LIVE",
       },
       {
-        title: "맞짱 챌린지",
-        desc: "1:1 예측 승부 및 커스텀 내기",
+        title: "예측 챌린지",
+        desc: "1:1 판단력 대결 및 커스텀 챌린지",
         href: "/challenge",
         icon: "",
         badge: "대결",
@@ -589,12 +578,6 @@ const MORE_MENU_GROUPS = [
   {
     label: "기타 서비스",
     items: [
-      {
-        title: "Gift Aid (세액공제)",
-        desc: "기부 영수증 및 공제 계산",
-        href: "/other/gift-aid",
-        icon: "",
-      },
       {
         title: "세무 · 회계",
         desc: "거래 내역 및 수익 명세서",
@@ -1008,12 +991,12 @@ function ThreeRowNavbarContent({ hideNav = false }: ThreeRowNavbarProps) {
                         <span>계정 · 알림 · 보안 설정</span>
                       </Link>
                       <Link
-                        href="/other/gift-aid"
+                        href="/donation"
                         onClick={() => setProfileMenuOpen(false)}
                         className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-200 hover:text-white hover:bg-white/[0.06] transition-colors"
                       >
                         <Gift className="w-4 h-4 text-amber-400 shrink-0" />
-                        <span>내 기부 · Gift Aid</span>
+                        <span>내 기부 · 임팩트 현황</span>
                       </Link>
                       <Link
                         href="/other/tax"

@@ -19,6 +19,14 @@ import {
   type DashboardLiveRoomItem,
   type DashboardTransactionItem,
 } from "./components/UserDashboardClient";
+import type {
+  DashboardMetacognitionSummary,
+  MetacognitionBrierPoint,
+} from "./components/MetacognitionReportCard";
+import {
+  buildFmDecisionDna,
+  type FmDecisionDnaProfile,
+} from "./lib/fm-decision-dna";
 
 export const dynamic = "force-dynamic";
 
@@ -83,6 +91,9 @@ export default async function DashboardPage() {
     sourcesRes,
     myPredsRes,
     liveRoomsRes,
+    predStatsRes,
+    telemetryRes,
+    challengeBetsRes,
   ] = await Promise.all([
     admin
       .schema("user")
@@ -125,6 +136,28 @@ export default async function DashboardPage() {
       .order("created_at", { ascending: false })
       .limit(30),
     getLiveRoomsWithStatusAction(),
+    admin
+      .schema("prediction")
+      .from("user_prediction_stats")
+      .select(
+        "settled_count, win_count, win_rate, average_confidence, average_brier_score, calibration_gap, skill_weight, calibration_status, recent_trend, brier_history"
+      )
+      .eq("user_id", targetUserId)
+      .maybeSingle(),
+    admin
+      .schema("prediction")
+      .from("decision_telemetry")
+      .select(
+        "viewed_briefing, viewed_ai_forecasts, deliberation_sec, option_prob_at_time, stake_conviction_ratio, created_at"
+      )
+      .eq("user_id", targetUserId)
+      .order("created_at", { ascending: false })
+      .limit(50),
+    admin
+      .schema("prediction")
+      .from("user_challenge_bets")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", targetUserId),
   ]);
 
   const profile = profileRes.data;
@@ -374,6 +407,95 @@ export default async function DashboardPage() {
   }
   if (connectedProviders.length === 0) connectedProviders.push("email");
 
+  // 메타인지 성적표 요약 구성 (prediction.user_prediction_stats + decision_telemetry + ranking.user_scores 폴백)
+  const predStats = predStatsRes.data;
+  const telemetryRows = Array.isArray(telemetryRes.data) ? telemetryRes.data : [];
+  const telemetryCount = telemetryRows.length;
+  const briefingViewedCount = telemetryRows.filter((row) => Boolean(row.viewed_briefing)).length;
+  const avgDeliberationSec =
+    telemetryCount > 0
+      ? Math.round(
+          telemetryRows.reduce((sum, row) => sum + Number(row.deliberation_sec || 0), 0) /
+            telemetryCount
+        )
+      : 0;
+
+  const rawHistory = Array.isArray(predStats?.brier_history) ? predStats.brier_history : [];
+  const brierHistory: MetacognitionBrierPoint[] = rawHistory
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+    .map((item) => ({
+      gameId: String(item.gameId ?? ""),
+      brierScore: Number(item.brierScore ?? 0.25),
+      isCorrect: Boolean(item.isCorrect),
+      confidence: Number(item.confidence ?? 0.5),
+      settledAt: String(item.settledAt ?? ""),
+    }));
+
+  const settledCount = Number(
+    predStats?.settled_count ?? score?.expect_settled_count ?? 0
+  );
+  const winCount = Number(predStats?.win_count ?? score?.expect_wins ?? 0);
+  const winRate = Number(
+    predStats?.win_rate ??
+      score?.expect_win_rate ??
+      (settledCount > 0 ? winCount / settledCount : 0)
+  );
+  const averageConfidence = Number(predStats?.average_confidence ?? 0.5);
+  const averageBrierScore = Number(
+    predStats?.average_brier_score ?? score?.expect_brier_score ?? 0.25
+  );
+  const calibrationGap = Number(
+    predStats?.calibration_gap ??
+      (settledCount > 0 ? averageConfidence - winRate : 0)
+  );
+
+  const metacognition: DashboardMetacognitionSummary = {
+    settledCount,
+    winCount,
+    winRate,
+    averageConfidence,
+    averageBrierScore,
+    calibrationGap,
+    skillWeight: Number(predStats?.skill_weight ?? score?.expect_skill_weight ?? 1.0),
+    calibrationStatus: String(
+      predStats?.calibration_status ??
+        score?.expect_calibration_status ??
+        "INSUFFICIENT_DATA"
+    ),
+    recentTrend: String(predStats?.recent_trend ?? "STABLE"),
+    brierHistory,
+    telemetryCount,
+    briefingViewRate: telemetryCount > 0 ? briefingViewedCount / telemetryCount : 0,
+    avgDeliberationSec,
+  };
+
+  const activeDaySet = new Set<string>();
+  for (const p of myPredictions) {
+    if (p.created_at) activeDaySet.add(String(p.created_at).slice(0, 10));
+  }
+  for (const t of telemetryRows) {
+    if (t.created_at) activeDaySet.add(String(t.created_at).slice(0, 10));
+  }
+
+  const fmDna: FmDecisionDnaProfile = buildFmDecisionDna({
+    settledCount,
+    winCount,
+    winRate,
+    averageConfidence,
+    averageBrierScore,
+    calibrationGap,
+    skillWeight: metacognition.skillWeight,
+    brierHistory,
+    telemetryRows,
+    challengeCount: Number(challengeBetsRes.count ?? 0),
+    forumPostsCount: Number(score?.forum_posts_count ?? 0),
+    totalPmcDonated: Number(score?.donation_total_pmc ?? score?.total_pmc_donated ?? 0),
+    donationCount: Number(score?.donation_count ?? 0),
+    declaredDomains: personalization.favoriteDomains,
+    predictionCategories: myPredictions.map((p) => String(p.gameCategory ?? "INVEST")),
+    activeDaysCount: activeDaySet.size,
+  });
+
   const initialData = {
     isAuthenticated,
     userId: targetUserId,
@@ -401,6 +523,8 @@ export default async function DashboardPage() {
       totalPmcDonated: Number(score?.total_pmc_donated ?? 1450),
       forumPostsCount: Number(score?.forum_posts_count ?? 6),
     },
+    metacognition,
+    fmDna,
     personalization,
     activeGames,
     myPredictions,

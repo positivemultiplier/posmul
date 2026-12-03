@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { Film, BarChart3, Sparkles, ArrowRight } from "lucide-react";
 import { CompactMoneyWaveCard } from "../../../bounded-contexts/prediction/presentation/components/CompactMoneyWaveCard";
 import { getAggregatedPrizePool } from "../../../bounded-contexts/prediction/application/prediction-pool.service";
 import { createClient } from "../../../lib/supabase/server";
@@ -101,6 +103,74 @@ export default async function PredictionConsumePage() {
               initialPool={consumePool}
             />
           </div>
+
+          {/* TimeConsume 스폰서 예측 게임 샘플 (초안 A · 초안 B 비교 체험) */}
+          <section className="mb-8 rounded-3xl bg-gradient-to-br from-[#101626] via-[#0e1422] to-[#0b101b] border border-emerald-500/25 p-5 space-y-4 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[11px] font-black">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>TimeConsume · 스폰서 예측 샘플 (초안 A · B)</span>
+                </span>
+                <span className="text-xs text-slate-400 hidden sm:inline">
+                  YouTube 광고를 시청(+PMP)하고 흥행·선호도를 예측하는 2가지 상세페이지 샘플
+                </span>
+              </div>
+              <Link
+                href="/prediction/consume/sponsor-lab"
+                className="text-xs font-bold text-sky-400 hover:text-sky-300 inline-flex items-center gap-1"
+              >
+                <span>전체 비교실 열기</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Link
+                href="/prediction/consume/sponsor-lab?draft=a"
+                className="group p-4 rounded-2xl bg-slate-950/70 hover:bg-slate-900/90 border border-sky-500/25 hover:border-sky-400/60 transition flex items-start gap-3.5"
+              >
+                <div className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
+                  <Film className="w-5 h-5" />
+                </div>
+                <div className="space-y-1 flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-black text-white group-hover:text-sky-300 transition">
+                      샘플 A · YouTube 조회수 흥행 예측형
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[10px] font-black shrink-0">
+                      샘플 체험
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    신제품 CF 30초 시청(+50 PMP) → 실시간 YouTube 조회수 오라클 보며 &apos;7일 내 100만 돌파&apos; 예측 + 한줄평 토론
+                  </p>
+                </div>
+              </Link>
+
+              <Link
+                href="/prediction/consume/sponsor-lab?draft=b"
+                className="group p-4 rounded-2xl bg-slate-950/70 hover:bg-slate-900/90 border border-purple-500/25 hover:border-purple-400/60 transition flex items-start gap-3.5"
+              >
+                <div className="w-11 h-11 rounded-xl bg-purple-500/15 border border-purple-400/30 text-purple-300 flex items-center justify-center shrink-0">
+                  <BarChart3 className="w-5 h-5" />
+                </div>
+                <div className="space-y-1 flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-black text-white group-hover:text-purple-300 transition">
+                      샘플 B · 2-Step 예측형 설문 시네마 (3-in-1)
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 text-[10px] font-black shrink-0">
+                      샘플 체험
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    광고 30초 시청(+50 PMP) → Step 1 내 제품 평가(설문) → Step 2 전체 대중 1위 예측(PMC) + B2B 익명 리포트
+                  </p>
+                </div>
+              </Link>
+            </div>
+          </section>
 
           <ClientPredictionGamesGrid
             games={mappedGames}

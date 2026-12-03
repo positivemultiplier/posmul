@@ -436,17 +436,9 @@ export class DonationDomainService {
     return recommendations;
   }
 
-  private calculateTaxBenefits(amount: number): number {
-    // 기부금 세액공제 계산 (간단한 예시)
-    // 실제로는 더 복잡한 세법 적용 필요
-    if (amount <= 20000) return 0;
-
-    const deductibleAmount = amount - 20000;
-    if (deductibleAmount <= 1000000) {
-      return deductibleAmount * 0.15; // 15% 공제
-    } else {
-      return 1000000 * 0.15 + (deductibleAmount - 1000000) * 0.3; // 30% 공제
-    }
+  private calculateTaxBenefits(_amount: number): number {
+    // PosMul PMC는 법인 공익예산의 '집행 지정권'이며 개인 세액공제 대상이 아님 (ADR-001)
+    return 0;
   }
 
   private getTierThreshold(tier: DonorTier): number {

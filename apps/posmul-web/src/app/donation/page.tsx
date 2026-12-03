@@ -48,7 +48,7 @@ const PILLARS = [
     color: "from-emerald-300 to-teal-300",
     bgColor: "from-emerald-950/80 via-slate-900/70 to-slate-950",
     stats: { count: 42, label: "개 검증기관" },
-    rewardBadge: "마일스톤 투표 · 세액공제",
+    rewardBadge: "마일스톤 투표 · 투명 검증",
     icon: <ShieldCheck className="w-8 h-8 text-emerald-400" />,
     image: "/images/cards/donation_institute.png",
   },
@@ -211,15 +211,23 @@ export default function DonationPage() {
         >
           <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
             <div className="text-xs text-slate-400">
-              <span className="text-amber-400 font-bold">1 PMC = 1원 가치 환류</span> · 시민이 직접 집행하는 직접민주주의 예산 훈련
+              <span className="text-amber-400 font-bold">확정 실물 예산 100% 담보 · 공익 배분 티켓</span> · 시민이 직접 집행처를 지정하는 공익 의사결정 훈련
             </div>
-            <button
-              onClick={() => setIsModalOpen(true)}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-fuchsia-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-extrabold text-xs shadow-lg shadow-purple-500/20 active:scale-95 transition-all flex items-center justify-center gap-1.5 shrink-0"
-            >
-              <Heart className="w-4 h-4 fill-current text-rose-300" />
-              <span>즉시 기부 집행하기</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Link
+                href="/donation/map"
+                className="px-4 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-300 font-extrabold text-xs transition-all inline-flex items-center justify-center gap-1.5"
+              >
+                <span>🗺️ 대한민국 온기 지도 · 현장 QR 명패 →</span>
+              </Link>
+              <button
+                onClick={() => setIsModalOpen(true)}
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-fuchsia-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-extrabold text-xs shadow-lg shadow-purple-500/20 active:scale-95 transition-all flex items-center justify-center gap-1.5"
+              >
+                <Heart className="w-4 h-4 fill-current text-rose-300" />
+                <span>즉시 기부 집행하기</span>
+              </button>
+            </div>
           </div>
         </DomainContextHeader>
 

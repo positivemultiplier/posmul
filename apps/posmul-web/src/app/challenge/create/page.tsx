@@ -101,7 +101,7 @@ function CreateChallengeFormContent() {
       } else if (res.requireLogin) {
         if (
           confirm(
-            "내기 룸을 개설하려면 로그인이 필요합니다. 로그인 페이지로 이동할까요?"
+            "챌린지 룸을 개설하려면 로그인이 필요합니다. 로그인 페이지로 이동할까요?"
           )
         ) {
           router.push(`/auth/login?redirectTo=/challenge/create`);
@@ -129,7 +129,7 @@ function CreateChallengeFormContent() {
     if (!createdChallengeId) return;
     const url = `${window.location.origin}/challenge/${createdChallengeId}`;
     const hostChoice = options[hostOptionIndex] || "내 선택";
-    const tweetText = `[PosMul 맞짱 챌린지]\n"${title}"\n\n나는 [${hostChoice}]에 ${hostBetAmount} PMP 걸었다! 반대하는 사람 들어와라 ㅋㅋㅋ\n${url}`;
+    const tweetText = `[PosMul 예측 대결 챌린지]\n"${title}"\n\n나는 [${hostChoice}]에 ${hostBetAmount} PMP로 예측 참여했다! 반대 의견 있는 사람 도전해봐!\n${url}`;
     window.open(
       `https://twitter.com/intent/tweet?text=${encodeURIComponent(tweetText)}`,
       "_blank"
@@ -150,23 +150,23 @@ function CreateChallengeFormContent() {
           </Link>
           <div className="flex items-center gap-1 text-xs text-amber-400 font-bold">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>내 첫 판돈 {hostBetAmount.toLocaleString()} PMP 에스크로 차감</span>
+            <span>내 첫 참여 {hostBetAmount.toLocaleString()} PMP 예치 (수수료 0%)</span>
           </div>
         </div>
 
-        {/* 꼬리 내기 연결 배너 */}
+        {/* 연계 챌린지 배너 */}
         {isTailMode && (
           <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-slate-900 border border-amber-500/40 flex items-start gap-2.5 text-xs">
             <Link2 className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <div className="space-y-0.5">
               <div className="font-black text-amber-300">
-                공식 예측 꼬리 내기 연결 모드
+                공식 예측 연계 챌린지 모드
               </div>
               <div className="text-slate-300 line-clamp-1">
                 원본 마켓: <strong className="text-white">{linkedTitle}</strong>
               </div>
               <p className="text-[11px] text-slate-400">
-                여기서 만든 내기는 친구 링크 공유뿐 아니라 원본 마켓 페이지에도 함께 노출됩니다!
+                여기서 만든 챌린지는 친구 링크 공유뿐 아니라 원본 예측 페이지에도 함께 노출됩니다!
               </p>
             </div>
           </div>
@@ -176,15 +176,15 @@ function CreateChallengeFormContent() {
         <div className="space-y-1">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30 text-[11px] font-black">
             <Zap className="w-3.5 h-3.5 text-amber-400" />
-            <span>{isTailMode ? "공식 이슈 꼬리 내기" : "단독 & 꼬리 자율 내기"}</span>
+            <span>{isTailMode ? "공식 이슈 연계 챌린지" : "단독 & 연계 예측 챌린지"}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
             {isTailMode
-              ? "이 이슈로 꼬리 내기 붙이기"
-              : "10초 만에 내기·예측 만들기"}
+              ? "이 이슈로 예측 챌린지 만들기"
+              : "10초 만에 예측 챌린지 만들기"}
           </h1>
           <p className="text-xs text-slate-400">
-            카톡·SNS로 친구를 끌어들여 이기면 상대 PMP를 뺏어오고, 방장은 전체 판돈의 3% 수수료를 챙깁니다!
+            카톡·SNS로 친구를 초대해 예측 판단력을 겨루고, 1:1 라이벌 전적과 황금 승리 인증서를 쌓아보세요! (수수료 0% · 현금성 없음)
           </p>
         </div>
 
@@ -223,7 +223,7 @@ function CreateChallengeFormContent() {
           {/* 질문 제목 */}
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-slate-300 flex items-center justify-between">
-              <span>내기 질문</span>
+              <span>챌린지 예측 질문</span>
               <span className="text-[10px] text-slate-500 font-normal">
                 참여자 합의 가능 기준 권장
               </span>
@@ -288,14 +288,14 @@ function CreateChallengeFormContent() {
               })}
             </div>
             <p className="text-[11px] text-slate-500">
-              * 붉은색 [내 픽]으로 지정된 선택지에 방장의 초기 베팅이 걸립니다.
+              * 붉은색 [내 픽]으로 지정된 선택지에 방장의 초기 예측 참여가 반영됩니다.
             </p>
           </div>
 
-          {/* 내 베팅 PMP 설정 */}
+          {/* 내 참여 PMP 설정 */}
           <div className="space-y-2 pt-2 border-t border-white/[0.06]">
             <label className="text-xs font-bold text-slate-300 flex items-center justify-between">
-              <span>내 베팅 판돈 (PMP)</span>
+              <span>내 참여 포인트 (PMP)</span>
               <span className="text-amber-400 text-xs font-black">
                 {hostBetAmount.toLocaleString()} PMP
               </span>
@@ -322,7 +322,7 @@ function CreateChallengeFormContent() {
           <div className="space-y-2 pt-2 border-t border-white/[0.06]">
             <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5 text-amber-400" />
-              <span>베팅 마감 시간 (경기/상황 시작 시점)</span>
+              <span>참여 마감 시간 (경기/상황 시작 시점)</span>
             </label>
             <div className="grid grid-cols-4 gap-2">
               {[
@@ -376,7 +376,7 @@ function CreateChallengeFormContent() {
                     오픈 챌린지 (추천)
                   </div>
                   <div className="text-[10px] text-slate-500">
-                    링크 공유 + 공개 피드 노출로 많은 도전자 모집 & 3% 수수료!
+                    링크 공유 + 공개 피드 노출로 더 많은 도전자와 판단력 대결! (수수료 0%)
                   </div>
                 </div>
               </button>
@@ -419,11 +419,11 @@ function CreateChallengeFormContent() {
             className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-red-500 hover:from-amber-400 hover:to-red-400 text-slate-950 font-black text-sm shadow-xl shadow-amber-500/20 active:scale-[0.99] transition-all flex items-center justify-center gap-2"
           >
             {isSubmitting ? (
-              <span>PMP 에스크로 차감 및 룸 개설 중...</span>
+              <span>PMP 참여 예치 및 챌린지 개설 중...</span>
             ) : (
               <>
                 <Flame className="w-4 h-4" />
-                <span>내기 룸 만들고 카톡/트위터로 쏘기</span>
+                <span>예측 챌린지 열고 카톡/트위터로 공유하기</span>
               </>
             )}
           </button>
@@ -438,7 +438,7 @@ function CreateChallengeFormContent() {
               </div>
               <div className="space-y-1">
                 <h3 className="text-xl font-black text-white">
-                  맞짱 내기가 개설되었습니다!
+                  예측 대결 챌린지가 개설되었습니다!
                 </h3>
                 <p className="text-xs text-slate-400">
                   아래 링크를 친구 단톡방이나 트위터에 올려 도전자를 모집하세요!
@@ -476,7 +476,7 @@ function CreateChallengeFormContent() {
                   href={`/challenge/${createdChallengeId}`}
                   className="block w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs font-bold transition border border-white/[0.08]"
                 >
-                  내기 방으로 바로 입장하기 →
+                  챌린지 방으로 바로 입장하기 →
                 </Link>
               </div>
             </div>
@@ -492,7 +492,7 @@ export default function CreateChallengePage() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-[#07090e] text-slate-400 flex items-center justify-center text-xs">
-          내기 생성 화면을 불러오는 중...
+          챌린지 생성 화면을 불러오는 중...
         </div>
       }
     >

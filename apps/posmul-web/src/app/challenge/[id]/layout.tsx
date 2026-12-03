@@ -16,9 +16,9 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { id } = await params;
 
-  let title = "친구와의 맞짱 내기 | PosMul";
+  let title = "친구와의 예측 대결 챌린지 | PosMul";
   let description =
-    "PosMul에서 친구들과 PMP 판돈을 걸고 가볍게 맞짱 예측을 겨뤄보세요!";
+    "PosMul에서 친구들과 판단력을 겨루는 비사행성 예측 대결 챌린지에 참여해 보세요!";
 
   try {
     const { data } = await supabaseAdmin
@@ -31,7 +31,7 @@ export async function generateMetadata({
     if (data) {
       const hostName = data.host_name || "호스트";
       const poolPmp = Number(data.total_pool_pmp || 0).toLocaleString();
-      const prefix = data.linked_game_title ? "꼬리 내기" : "맞짱 도전장";
+      const prefix = data.linked_game_title ? "연계 챌린지" : "예측 도전장";
 
       const opts = (data.options as ChallengeOptionRow[]) || [];
       let ratioSummary = "";
@@ -45,7 +45,7 @@ export async function generateMetadata({
       }
 
       title = `${prefix} [${hostName}] "${data.title}" | PosMul`;
-      description = `총 판돈 ${poolPmp} PMP${ratioSummary} — 지금 링크를 눌러 PMP 뺏어오기에 참전하세요!`;
+      description = `총 참여 풀 ${poolPmp} PMP${ratioSummary} — 지금 링크를 눌러 판단력 대결에 참전하세요!`;
     }
   } catch {
     // 메타데이터 조회 실패 시 기본 메타데이터 유지

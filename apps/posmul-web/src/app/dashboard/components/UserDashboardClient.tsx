@@ -49,6 +49,12 @@ import {
 } from "../../admin/components/shadcn-admin-ui";
 import { withdrawPrediction } from "../../../bounded-contexts/prediction/presentation/components/actions";
 import type { UserPersonalizationSettings } from "../personalization-types";
+import {
+  MetacognitionReportCard,
+  type DashboardMetacognitionSummary,
+} from "./MetacognitionReportCard";
+import { FmDecisionDnaCard } from "./FmDecisionDnaCard";
+import type { FmDecisionDnaProfile } from "../lib/fm-decision-dna";
 
 export interface DashboardGameItem {
   game_id: string;
@@ -139,6 +145,8 @@ export interface UserDashboardProps {
       totalPmcDonated: number;
       forumPostsCount: number;
     };
+    metacognition: DashboardMetacognitionSummary;
+    fmDna: FmDecisionDnaProfile;
     personalization: UserPersonalizationSettings;
     activeGames: DashboardGameItem[];
     myPredictions: DashboardPredictionItem[];
@@ -980,6 +988,18 @@ export function UserDashboardClient({ initialData }: UserDashboardProps) {
         {/* ==================== 탭 1: 맞춤 브리핑 & 추천 (For You) ==================== */}
         {activeTab === "foryou" && (
           <div className="space-y-6">
+            {/* FM 6각형 레이더 · 24개 세부 스탯 · 행동 기반 4축 16유형 (Decision DNA) */}
+            <FmDecisionDnaCard
+              realProfile={initialData.fmDna}
+              displayName={displayName}
+            />
+
+            {/* 메타인지 성적표 (예측 정산 기록 누적 시 자동 시각화) */}
+            <MetacognitionReportCard
+              data={initialData.metacognition}
+              displayName={displayName}
+            />
+
             {/* 맞춤 예측 마켓 섹션 */}
             <AdminCard>
               <AdminCardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800/80">
@@ -1219,16 +1239,25 @@ export function UserDashboardClient({ initialData }: UserDashboardProps) {
 
         {/* ==================== 탭 2: 내 예측 포트폴리오 ==================== */}
         {activeTab === "predictions" && (
-          <AdminCard>
-            <AdminCardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800/80">
-              <div>
-                <AdminCardTitle className="text-base">
-                  나의 예측 참여 포트폴리오 ({filteredPredictions.length}건)
-                </AdminCardTitle>
-                <AdminCardDescription>
-                  진행 중인 예측은 마감 전 언제든 철회하여 배팅한 PMP를 100% 환불받을 수 있습니다.
-                </AdminCardDescription>
-              </div>
+          <div className="space-y-6">
+            <FmDecisionDnaCard
+              realProfile={initialData.fmDna}
+              displayName={displayName}
+            />
+            <MetacognitionReportCard
+              data={initialData.metacognition}
+              displayName={displayName}
+            />
+            <AdminCard>
+              <AdminCardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800/80">
+                <div>
+                  <AdminCardTitle className="text-base">
+                    나의 예측 참여 포트폴리오 ({filteredPredictions.length}건)
+                  </AdminCardTitle>
+                  <AdminCardDescription>
+                    진행 중인 예측은 마감 전 언제든 철회하여 참여한 PMP를 100% 환불받을 수 있습니다.
+                  </AdminCardDescription>
+                </div>
 
               <div className="flex items-center gap-1.5">
                 {[
@@ -1259,7 +1288,7 @@ export function UserDashboardClient({ initialData }: UserDashboardProps) {
                     아직 참여한 예측 마켓 내역이 없습니다.
                   </p>
                   <p className="text-xs text-zinc-500">
-                    보유하신 {balances.pmp.toLocaleString()} PMP로 관심 분야 예측 게임에 첫 배팅을 시작해 보세요!
+                    보유하신 {balances.pmp.toLocaleString()} PMP로 관심 분야 예측 게임에 첫 예측을 시작해 보세요!
                   </p>
                   <div className="pt-2">
                     <Link href="/prediction">
@@ -1331,7 +1360,7 @@ export function UserDashboardClient({ initialData }: UserDashboardProps) {
                               >
                                 <Undo2 className="w-3 h-3" />
                                 <span>
-                                  {withdrawingId === pred.prediction_id ? "처리중..." : "배팅 철회"}
+                                  {withdrawingId === pred.prediction_id ? "처리중..." : "참여 철회"}
                                 </span>
                               </AdminButton>
                             ) : pred.gameStatus === "SETTLED" ? (
@@ -1351,7 +1380,8 @@ export function UserDashboardClient({ initialData }: UserDashboardProps) {
                 </AdminTable>
               )}
             </AdminCardContent>
-          </AdminCard>
+            </AdminCard>
+          </div>
         )}
 
         {/* ==================== 탭 3: 통합 지갑 & 원장 ==================== */}
