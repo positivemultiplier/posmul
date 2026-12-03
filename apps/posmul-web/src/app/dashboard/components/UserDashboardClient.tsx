@@ -54,6 +54,7 @@ import {
   type DashboardMetacognitionSummary,
 } from "./MetacognitionReportCard";
 import { FmDecisionDnaCard } from "./FmDecisionDnaCard";
+import { MiniImpactMapWidget } from "./MiniImpactMapWidget";
 import type { FmDecisionDnaProfile } from "../lib/fm-decision-dna";
 
 export interface DashboardGameItem {
@@ -1520,15 +1521,18 @@ export function UserDashboardClient({ initialData }: UserDashboardProps) {
 
                   <div className="p-5 rounded-xl bg-zinc-900/70 border border-zinc-800/80 space-y-3">
                     <h4 className="text-sm font-bold text-white">
-                      MoneyWave2 미사용 PMC 재분배 & 세제 혜택 안내
+                      MoneyWave2 순환 & 투명 공익 원장 안내
                     </h4>
                     <p className="text-xs text-zinc-400 leading-relaxed">
                       • <strong>MoneyWave2 순환</strong>: 일정 기간 사용되지 않은 휴면 PMC는 생태계 활성화를 위해 성실 예측 참여자 및 공익 기금 풀로 재분배됩니다.
-                      <br />• <strong>투명한 원장 검증</strong>: 기부된 모든 PMC는 공익 기관 및 오피니언 리더 후원 원장에 영구 기록됩니다.
+                      <br />• <strong>공익 예산 집행 지정권 (ADR-001)</strong>: PMC 기부는 법인 공익예산의 집행처를 지정하는 명예 권한이며(개인 세액공제 비적용), 모든 물품 전달·설치 기록은 온기 지도와 현장 QR 명패에 투명하게 공개됩니다.
                     </p>
                   </div>
                 </AdminCardContent>
               </AdminCard>
+
+              {/* 나의 온기 발자취 미니 지도 (IDEA-002 개인 뷰 연동) */}
+              <MiniImpactMapWidget />
             </div>
 
             <div className="lg:col-span-4">
