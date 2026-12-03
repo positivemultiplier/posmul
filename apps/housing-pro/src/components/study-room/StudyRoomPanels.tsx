@@ -359,8 +359,8 @@ export function DewGuestbookPanel({
   return (
     <section className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-3.5 space-y-2.5">
       <div className="flex items-center justify-between">
-        <h2 className="text-xs font-bold">이슬 방명록 (아침 해가 뜨면 초기화)</h2>
-        <span className="text-[10.5px] text-[var(--hp-text-2)]">채팅 없는 한 줄 응원</span>
+        <h2 className="text-xs font-bold">이슬 방명록</h2>
+        <span className="text-[10.5px] text-[var(--hp-text-3)]">매일 아침 초기화</span>
       </div>
       <div className="flex gap-1.5">
         <input

@@ -866,7 +866,7 @@ export function SolveRunner({
         ) : (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between text-[11px] text-[var(--hp-text-3)]">
-              <span>보기별 O · ★ · X 체크 시 약점 O/X에 자동 수집</span>
+              <span>★ · X 체크 시 약점 O/X 자동 수집</span>
               <button
                 type="button"
                 onClick={handleMarkRemainingOptionsO}

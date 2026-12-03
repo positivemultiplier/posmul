@@ -8,7 +8,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Database,
   Flame,
   FolderTree,
   GitCompareArrows,
@@ -128,6 +127,7 @@ export default function KnowledgeGraphStudyPage() {
   const [selectedDemoIdx, setSelectedDemoIdx] = useState(0);
   const [pickedOption, setPickedOption] = useState<number | null>(null);
   const [forceLinksOn, setForceLinksOn] = useState(true);
+  const [showQuizOptions, setShowQuizOptions] = useState(false);
 
   // 개념·암기 & 대조표 점진적 로딩 상태
   const [vaultFilter, setVaultFilter] = useState<VaultFilterKey>("stage2_all");
@@ -519,23 +519,7 @@ export default function KnowledgeGraphStudyPage() {
       {/* 문제 탭 통합 3세그먼트: 연도별 기출 | 단원별 지식맵 | 스피드 O/X */}
       <PracticeHubTabs />
 
-      <div className="px-4 pt-3 pb-4 space-y-3.5">
-        {/* 0. 컴팩트 커버리지 요약 바 */}
-        <section className="px-3.5 py-2.5 rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border)] flex items-center justify-between gap-2">
-          <div className="min-w-0 flex items-center gap-2 flex-wrap">
-            <span className="px-2 py-0.5 rounded-md bg-[var(--hp-brand-soft)] border border-[var(--hp-brand-border)] text-[var(--hp-brand)] text-xs font-bold shrink-0">
-              단원별 기출 {VAULT_GRAPH_META.stage2CoveragePercent}% 연결
-            </span>
-            <span className="text-xs text-[var(--hp-text-2)] font-medium truncate">
-              5문항 즉시 로드 · 자동 프리페치
-            </span>
-          </div>
-          <span className="text-xs font-mono font-bold text-[var(--hp-info)] flex items-center gap-1 shrink-0">
-            <Database className="w-3.5 h-3.5" />
-            <span>{VAULT_GRAPH_META.totalNodes}개념</span>
-          </span>
-        </section>
-
+      <div className="px-4 pt-3 pb-4 space-y-3">
         {/* 1. 지식맵 내부 3세그먼트: 단원별 기출 | 대조표(17) | 개념·암기(90) */}
         <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border)]">
           {[
@@ -609,58 +593,73 @@ export default function KnowledgeGraphStudyPage() {
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setForceLinksOn((prev) => !prev)}
-                className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition ${linksEnabled
-                  ? "bg-sky-500/15 border-sky-500/45 text-[var(--hp-info)]"
-                  : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)]"
-                  }`}
-              >
-                {linksEnabled ? "링크 ON" : "시험모드"}
-              </button>
+              <div className="flex items-center gap-1.5">
+                {quizSourceMode === "chapter_db" && (
+                  <button
+                    type="button"
+                    onClick={() => setShowQuizOptions((p) => !p)}
+                    className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold transition ${showQuizOptions
+                      ? "bg-[var(--hp-brand-soft)] border-[var(--hp-brand-border)] text-[var(--hp-brand)]"
+                      : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)]"
+                      }`}
+                  >
+                    {roundPreset} · {maxQuestionCap ? `${maxQuestionCap}제` : "전체"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setForceLinksOn((prev) => !prev)}
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold transition ${linksEnabled
+                    ? "bg-sky-500/15 border-sky-500/45 text-[var(--hp-info)]"
+                    : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)]"
+                    }`}
+                >
+                  {linksEnabled ? "링크 ON" : "시험"}
+                </button>
+              </div>
             </div>
 
             {quizSourceMode === "chapter_db" ? (
-              <div className="space-y-2.5">
-                {/* 0단계: 회독별 난이도 & 문제량 조절 바 */}
-                <div className="p-2 rounded-2xl bg-[var(--hp-bg)] border border-[var(--hp-border)] space-y-1.5">
-                  <div className="grid grid-cols-3 gap-1">
-                    {GRAPH_ROUND_PRESETS.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => handleSelectGraphRound(p.id)}
-                        className={`min-h-[32px] px-2 rounded-xl text-[11px] font-bold border transition ${
-                          roundPreset === p.id
-                            ? "bg-[var(--hp-brand-soft)] border-[var(--hp-brand-border)] text-[var(--hp-brand)]"
-                            : "bg-[var(--hp-surface)] border-[var(--hp-border)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
-                        }`}
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex items-center justify-between gap-2 px-1">
-                    <span className="text-[10.5px] font-semibold text-[var(--hp-text-3)]">문제량</span>
-                    <div className="flex items-center gap-1">
-                      {([5, 10, 15, null] as const).map((cap) => (
+              <div className="space-y-2">
+                {showQuizOptions && (
+                  <div className="p-2 rounded-2xl bg-[var(--hp-bg)] border border-[var(--hp-border)] space-y-1.5">
+                    <div className="grid grid-cols-3 gap-1">
+                      {GRAPH_ROUND_PRESETS.map((p) => (
                         <button
-                          key={cap ?? "all"}
+                          key={p.id}
                           type="button"
-                          onClick={() => setMaxQuestionCap(cap)}
-                          className={`px-2 py-0.5 rounded-lg text-[10.5px] font-mono font-bold border transition ${
-                            maxQuestionCap === cap
-                              ? "bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] border-transparent"
-                              : "bg-[var(--hp-surface)] text-[var(--hp-text-2)] border-[var(--hp-border)]"
+                          onClick={() => handleSelectGraphRound(p.id)}
+                          className={`min-h-[32px] px-2 rounded-xl text-[11px] font-bold border transition ${
+                            roundPreset === p.id
+                              ? "bg-[var(--hp-brand-soft)] border-[var(--hp-brand-border)] text-[var(--hp-brand)]"
+                              : "bg-[var(--hp-surface)] border-[var(--hp-border)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
                           }`}
                         >
-                          {cap ? `${cap}제` : "전체"}
+                          {p.label}
                         </button>
                       ))}
                     </div>
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <span className="text-[10.5px] font-semibold text-[var(--hp-text-3)]">문제량</span>
+                      <div className="flex items-center gap-1">
+                        {([5, 10, 15, null] as const).map((cap) => (
+                          <button
+                            key={cap ?? "all"}
+                            type="button"
+                            onClick={() => setMaxQuestionCap(cap)}
+                            className={`px-2 py-0.5 rounded-lg text-[10.5px] font-mono font-bold border transition ${
+                              maxQuestionCap === cap
+                                ? "bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] border-transparent"
+                                : "bg-[var(--hp-surface)] text-[var(--hp-text-2)] border-[var(--hp-border)]"
+                            }`}
+                          >
+                            {cap ? `${cap}제` : "전체"}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* 1단계: 과목 선택 (2차 + 1차 전 과목 지원) */}
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -772,15 +771,6 @@ export default function KnowledgeGraphStudyPage() {
                 ))}
               </div>
             )}
-
-            {/* 가독성 안내 바 */}
-            <div className="px-3.5 py-2.5 rounded-xl bg-sky-500/10 border border-sky-500/25 text-xs text-[var(--hp-text-2)] leading-relaxed">
-              <span className="text-[var(--hp-orange)] font-bold">주황 점선(대조어)</span> ·{" "}
-              <span className="text-[var(--hp-info)] font-bold underline decoration-dashed">
-                하늘 점선(개념어)
-              </span>
-              을 눌러 특징 · 출제 통계 · 베스트 암기법을 바로 보세요!
-            </div>
 
             {quizSourceMode === "chapter_db" && loadingLive ? (
               <div className="py-12 rounded-2xl bg-[var(--hp-bg)] border border-[var(--hp-border)] flex flex-col items-center justify-center gap-2.5 text-sm text-[var(--hp-text-2)]">

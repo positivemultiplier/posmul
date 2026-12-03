@@ -296,32 +296,20 @@ export function TenMinuteTimeline({
   return (
     <section className="space-y-2.5 select-none">
       <div className="flex items-center justify-between gap-2">
-        <div>
-          <h2 className="text-xs font-bold text-[var(--hp-text)]">10분 타임라인 · 계획 vs 실제</h2>
-          <p className="text-[11px] text-[var(--hp-text-3)] mt-0.5">
-            {isEraseMode
-              ? "지울 계획 칸을 탭하세요 (실제 순공은 보존)"
-              : paintMode === 3
-                ? "1탭으로 30분(3칸)씩 빠르게 배치됩니다"
-                : paintMode === 6
-                  ? "1탭으로 1시간(6칸)씩 빠르게 배치됩니다"
-                  : rangeAnchorIdx !== null
-                    ? "끝 칸을 탭하면 시작~끝 구간이 한 번에 채워집니다."
-                    : "시작 칸 → 끝 칸 2번 탭으로 10분 블록 배치"}
-          </p>
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="text-xs font-bold text-[var(--hp-text)] shrink-0">10분 타임라인</h2>
+          <span className="text-[11px] hp-tabular text-[var(--hp-text-3)] truncate">
+            실제 {actualMinutesLabel} · 계획 {formatCompactMinutes(planMinutes)}
+          </span>
         </div>
-        <div className="text-right text-[11px] hp-tabular text-[var(--hp-text-2)] shrink-0 flex items-center gap-1.5">
-          <div>
-            <div className="font-semibold text-[var(--hp-text)]">실제 {actualMinutesLabel}</div>
-            <div className="text-[var(--hp-text-3)]">계획 {formatCompactMinutes(planMinutes)}</div>
-          </div>
+        <div className="flex items-center gap-1 shrink-0">
           {previousSlots && (
             <button
               type="button"
               onClick={handleUndo}
-              className="w-8 h-8 rounded-lg bg-[var(--hp-surface)] border border-sky-500/40 text-[var(--hp-info)] flex items-center justify-center transition"
-              title="방금 타임라인 변경 되돌리기"
-              aria-label="방금 변경 되돌리기"
+              className="w-7 h-7 rounded-lg bg-[var(--hp-surface)] border border-sky-500/40 text-[var(--hp-info)] flex items-center justify-center transition"
+              title="되돌리기"
+              aria-label="되돌리기"
             >
               <Undo2 className="w-3.5 h-3.5" />
             </button>
@@ -330,9 +318,9 @@ export function TenMinuteTimeline({
             <button
               type="button"
               onClick={handleClearAllPlans}
-              className="w-8 h-8 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] flex items-center justify-center text-[var(--hp-text-3)] hover:text-[var(--hp-text)] transition"
-              title="오늘 계획 블록 전체 비우기 (실제 순공은 보존)"
-              aria-label="계획 블록 전체 비우기"
+              className="w-7 h-7 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] flex items-center justify-center text-[var(--hp-text-3)] hover:text-[var(--hp-text)] transition"
+              title="계획 비우기"
+              aria-label="계획 비우기"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -499,10 +487,10 @@ export function TenMinuteTimeline({
         onToggleOvernight={() => setShowOvernight((prev) => !prev)}
       />
 
-      <div className="flex items-center justify-end gap-3 text-[11px] text-[var(--hp-text-3)] flex-wrap">
-        <span className="flex items-center gap-1.5"><span className="w-3 h-2 rounded-[2px] bg-[#4F7CAC] ring-1 ring-emerald-400/80" />계획 일치</span>
-        <span className="flex items-center gap-1.5"><span className="w-3 h-2 rounded-[2px] bg-[#4F7CAC]" />실제 순공</span>
-        <span className="flex items-center gap-1.5"><span className="w-3 h-2 rounded-[2px] bg-[#4F7CAC]/25 border border-[#4F7CAC]/70" />계획 블록</span>
+      <div className="flex items-center justify-end gap-3 text-[10.5px] text-[var(--hp-text-3)]">
+        <span className="flex items-center gap-1"><span className="w-2.5 h-2 rounded-[2px] bg-[#2FA87E] ring-1 ring-emerald-400/80" />일치</span>
+        <span className="flex items-center gap-1"><span className="w-2.5 h-2 rounded-[2px] bg-[#4E89E8]" />실제</span>
+        <span className="flex items-center gap-1"><span className="w-2.5 h-2 rounded-[2px] bg-[#4E89E8]/25 border border-[#4E89E8]/70" />계획</span>
       </div>
 
       <TimelineBrushPickerModal

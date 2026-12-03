@@ -315,7 +315,7 @@ export default function StudyHomePage() {
     <MobileAppShell>
       <div className="flex-1 flex flex-col">
         <HomeTimerHero
-          dateLabel={`${formatKoreanDate(todayISO)} · 05:00 기준`}
+          dateLabel={formatKoreanDate(todayISO)}
           totalTodaySeconds={totalTodaySeconds}
           dailyGoalMinutes={dailyGoalMinutes}
           goalPct={goalPct}
@@ -495,10 +495,10 @@ export default function StudyHomePage() {
                 <Users className="w-4 h-4 stroke-[1.5] text-[var(--hp-warn)] shrink-0" />
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-[var(--hp-text)] truncate">
-                    {activeGroup.title} · 실시간 스터디룸
+                    {activeGroup.title}
                   </div>
                   <div className="text-[11px] text-[var(--hp-text-2)] mt-0.5 hp-tabular">
-                    현재 {groupStudyingCount}명 함께 집중 중 · 순공 랭킹 서재 입장
+                    {groupStudyingCount}명 집중 중 · 스터디룸 입장
                   </div>
                 </div>
               </Link>

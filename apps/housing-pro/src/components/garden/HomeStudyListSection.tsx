@@ -157,13 +157,23 @@ export function HomeSubjectsList({
                   {parsedTopic.label}
                 </span>
               </div>
-              <div className="text-[11px] text-[var(--hp-text-2)] mt-1 flex items-center gap-1.5 flex-wrap hp-tabular">
-                <span>{formatClockHHMMSS(tSec)}</span>
-                {pageSpan && <span className="text-[var(--hp-text-3)]">· {pageSpan}</span>}
-                {topicRounds > 0 && (
-                  <span className="text-[var(--hp-success)] font-semibold">· {topicRounds}회독</span>
-                )}
-              </div>
+              {(tSec > 0 || pageSpan || topicRounds > 0) && (
+                <div className="text-[11px] text-[var(--hp-text-2)] mt-1 flex items-center gap-1.5 flex-wrap hp-tabular">
+                  {tSec > 0 && <span>{formatClockHHMMSS(tSec)}</span>}
+                  {pageSpan && (
+                    <span className="text-[var(--hp-text-3)]">
+                      {tSec > 0 ? "· " : ""}
+                      {pageSpan}
+                    </span>
+                  )}
+                  {topicRounds > 0 && (
+                    <span className="text-[var(--hp-success)] font-semibold">
+                      {tSec > 0 || pageSpan ? "· " : ""}
+                      {topicRounds}회독
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </button>
 
@@ -185,13 +195,13 @@ export function HomeSubjectsList({
           <button
             type="button"
             onClick={() => onExpandTopicSubItems(topic.id)}
-            className="w-full px-2.5 py-2 rounded-lg bg-sky-500/12 hover:bg-sky-500/20 border border-sky-500/35 text-[var(--hp-info)] text-[11px] font-bold flex items-center justify-between gap-2 transition"
+            className="w-full px-2.5 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/18 border border-sky-500/30 text-[var(--hp-info)] text-[11px] font-bold flex items-center justify-between gap-2 transition"
           >
             <span className="inline-flex items-center gap-1.5 truncate">
-              <Scissors className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">하위 소단원 {subCount}개 포함 · 쪼개서 공부하기</span>
+              <Scissors className="w-3 h-3 shrink-0" />
+              <span>소단원 {subCount}개 펼치기</span>
             </span>
-            <span className="shrink-0 underline">{subCount}개로 펼치기 →</span>
+            <span className="shrink-0">→</span>
           </button>
         )}
 
@@ -402,7 +412,7 @@ export function HomeSubjectsList({
               <div className="pl-2 pt-1 space-y-2">
                 {hasPartGroups && row.units.length >= 2 && (
                   <div className="flex items-center justify-between px-1 text-[11px] text-[var(--hp-text-3)]">
-                    <span>{row.units.length}개 PART로 묶임</span>
+                    <span>PART {row.units.length}</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -432,9 +442,6 @@ export function HomeSubjectsList({
                       unit.topics.length > 0
                         ? Math.round((unitDoneTopics / unit.topics.length) * 100)
                         : 0;
-                    const hasExpandableBig = unit.topics.some(
-                      (t) => (t.subItems?.length ?? 0) >= 2
-                    );
                     const parsedUnit = parseStructuredHeading(unit.title);
                     return (
                       <div
@@ -466,11 +473,6 @@ export function HomeSubjectsList({
                             </span>
                           </div>
                           <div className="flex items-center gap-1.5 text-[11px] text-[var(--hp-text-2)] hp-tabular shrink-0">
-                            {hasExpandableBig && (
-                              <span className="px-1.5 py-0.2 rounded bg-sky-500/15 text-[var(--hp-info)] text-[10px] font-bold">
-                                쪼개기
-                              </span>
-                            )}
                             <span>{unit.topics.length}장</span>
                             {pageBadge && <span className="text-[var(--hp-text-3)]">{pageBadge}</span>}
                             {unitRounds > 0 && (
