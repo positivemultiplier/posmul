@@ -1,6 +1,6 @@
 # PosMul 공식 문서 체계 (SSOT 8권 · 월간 이사회 거버넌스)
 
-> **현재 최신 버전**: `v2026-12-ad-hoc-1` (2026-12-03 제1차 긴급 임시 이사회 반영)  
+> **현재 최신 버전**: `v2026-12-ad-hoc-2` (2026-12-04 제2차 긴급 임시 이사회 반영)  
 > **담당 비서 스킬**: `posmul-board-secretary` (정기 이사회 · 임시 이사회 총괄)
 
 ---
@@ -8,7 +8,7 @@
 ## 1. 딱 10초 만에 프로젝트 파악하기
 
 - **최신 정본 (유일한 SSOT)**: 👉 **[docs/current/00_INDEX_AND_CHANGELOG.md](./current/00_INDEX_AND_CHANGELOG.md)**
-- **외부 심사위원 · 투자자 · AI 레드팀 전달용 1파일 합본 (최신)**: 👉 **[docs/releases/2026-12-ad-hoc-1/POSMUL_BUNDLE_2026-12-ad-hoc-1.md](./releases/2026-12-ad-hoc-1/POSMUL_BUNDLE_2026-12-ad-hoc-1.md)**
+- **외부 심사위원 · 투자자 · AI 레드팀 전달용 1파일 합본 (최신)**: 👉 **[docs/releases/2026-12-ad-hoc-2/POSMUL_BUNDLE_2026-12-ad-hoc-2.md](./releases/2026-12-ad-hoc-2/POSMUL_BUNDLE_2026-12-ad-hoc-2.md)**
 
 ---
 
@@ -34,7 +34,7 @@
 | **03** | [03_ECONOMY_AND_MONEYWAVE.md](./current/03_ECONOMY_AND_MONEYWAVE.md) | `PMP`/`PMC` 이중 화폐 헌법, MoneyWave 2단계 재원, 정산 수식 |
 | **04** | [04_LEGAL_AND_COMPLIANCE.md](./current/04_LEGAL_AND_COMPLIANCE.md) | 비사행성 논리(공익 예산 지정권), 세액공제 배제, 챌린지 합법화, B2B 기준 |
 | **05** | [05_TECH_AND_ARCHITECTURE.md](./current/05_TECH_AND_ARCHITECTURE.md) | 모노레포·Supabase 스키마·보안 감사 성적표·AI 파이프라인 |
-| **06** | [06_DECISION_LOG_ADR.md](./current/06_DECISION_LOG_ADR.md) | 핵심 의사결정 기록부 (ADR-001 ~ ADR-006) |
+| **06** | [06_DECISION_LOG_ADR.md](./current/06_DECISION_LOG_ADR.md) | 핵심 의사결정 기록부 (ADR-001 ~ ADR-009) |
 | **07** | [07_RED_TEAM_AND_RISKS.md](./current/07_RED_TEAM_AND_RISKS.md) | 레드팀 지적·리스크 추적 장부 (빈집털이 방지, Brier Score 등 보관) |
 
 ---

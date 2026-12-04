@@ -1,6 +1,6 @@
 # 03. 경제 헌법 · 이중 화폐 · MoneyWave 설계
 
-> **버전**: `v2026.12` | **담당 참모**: `Economy` · `Consume`  
+> **버전**: `v2026-12-ad-hoc-2` | **담당 참모**: `Economy` · `Consume`  
 > **핵심 원칙**: 적자 불가능한 폐쇄 루프(Closed-Loop Solvency) + 비사행성 이중 화폐
 
 ---
@@ -12,12 +12,12 @@ PosMul 경제의 모든 규칙은 아래 5대 불변 헌법(Never Break)을 따�
 | 구분 | `PMP` (PosMul Point — 참여 티켓) | `PMC` (PosMul Coin — 공익 예산 지정권) |
 | :--- | :--- | :--- |
 | **법적·경제적 성격** | 무료 획득 참여 포인트 (**현금성 0원**, 환불·출금 불가) | **법인 공익 예산의 집행 지정권** (**현금화·개인 세액공제 불가**) |
-| **획득 경로 (입구)** | ① `Forum` 활동·퀴즈·추천 (일일 상한 `1,000 PMP`)<br>② `Consume` Major 광고 참여<br>③ `Vertical(Housing-Pro)` 스캔·복습 (일일 상한 `300 PMP`) | **오직 `Prediction` 예측 적중 보상으로만 유일하게 생성** (`WELCOME_BONUS_PMC = 0`, 타 경로 전면 차단) |
+| **획득 경로 (입구)** | ① `Forum` 활동·퀴즈·추천 (일일 상한 `1,000 PMP`)<br>② `Consume` Major 광고 참여<br>③ `Vertical(Housing-Pro)` 스캔·복습 (일일 상한 `300 PMP`)<br>④ `카테고리별 승강제 리그` (`[NEXT]` 라운드·시즌 `PMP` 보상, 공식 AI 스파링 봇 보상 `0원`)<br>⑤ *(Phase 2 `[VISION]`)* 분신 몰트봇 리그 `PMB → PMP` (일일 `100~150 PMP` Hard Cap · 1인 1봇 · 주인 7일 활성 잠금) | **오직 `Prediction` 예측 적중 보상으로만 유일하게 생성** (`WELCOME_BONUS_PMC = 0`, 타 경로 전면 차단) |
 | **소모 / 소멸 (출구)** | `Prediction` 참여 시 차감 → **실패 시 영구 소멸(PMP_BURN)** | `Donation` 기부 집행 시 실차감 (`pmc_balance` 원자적 차감) |
 | **총량 통제** | 채널별 KST 자정 기준 **일일 상한(Hard Cap)** DB RPC 통제 | **MoneyWave 지정 재원 풀 한도** 안에서만 발행 (적자 발행 금지) |
 
 ### 5대 절대 금지선
-1. 가입 보너스, 출석, 포럼, 광고, 버티컬, 소상공인(Phase 3 잠금) 등에서 **`PMC` 직접 지급 전면 금지**.
+1. 가입 보너스, 출석, 포럼, 광고, 버티컬, **시즌 승강제 리그·몰트봇 리그**, 소상공인(Phase 3 잠금) 등에서 **`PMC` 직접 지급 전면 금지**.
 2. `PMP`·`PMC` 모두 현금 출금, 현금 환급, 개인 세액공제(기부금 영수증) 연계 **영구 금지**.
 3. `EBIT`/`EBITDA` 기준 상금 풀 계산 금지 → 비용과 세금을 감안한 **가용 순재원 한도 내 발행** 원칙.
 4. JS 레벨 `SELECT → UPDATE` 비원자 잔액 수정 금지 → 반드시 **단일 원자적 PostgreSQL RPC + `economy.pmp_pmc_transactions` 원장 동시 기록**.

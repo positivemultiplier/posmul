@@ -1,6 +1,6 @@
 # 02. 프로덕트 · 도메인 명세 & UX 전략
 
-> **버전**: `v2026.12` | **담당 참모**: `Prediction` · `Forum` · `Donation` · `Ranking` · `Growth`  
+> **버전**: `v2026-12-ad-hoc-2` | **담당 참모**: `Prediction` · `Forum` · `Donation` · `Ranking` · `Growth`  
 > **기준 실코드**: `apps/posmul-web/src/app/*`, `ThreeRowNavbar.tsx`
 
 ---
@@ -22,7 +22,12 @@
   - **양쪽 균형 브리핑 의무 (`[LIVE]`)**: 한쪽 편향 없이 찬반 근거와 데이터를 함께 제공.
   - **공식 오라클 정산 (`[LIVE]`)**: AI 파이프라인(`/api/cron/feed-ingest`, `prediction-pipeline`, `prediction-settle`) 및 공인 데이터 소스 근거 기반 정산. 주관적 투표 정산 금지.
   - **사행성 용어 금지 (`[LIVE]` 원칙)**: UI에서 `베팅`, `배당`, `판돈` 대신 `예측 참여`, `예상 리워드`, `총 참여 PMP` 사용.
-  - **메타인지 엔진 (`[LIVE]` 백엔드 90% 구현 / `[NEXT]` 성적표 UI)**: `collective-intelligence-engine.ts`·`prediction-learning-stats.service.ts`·`decision_telemetry`를 통해 Brier Score, Calibration Gap(과신/과소신뢰), 숙고 시간·브리핑 열람 효과가 이미 수집·계산되며 `/ranking` 배지에 반영 중. 유저가 예측 게임을 자연스럽게 즐기며 데이터가 누적되었을 때 마이페이지(`/dashboard`)에서 체감할 **메타인지 성적표 UI**로 확장 예정 (`07_RED_TEAM` RT-02 참조).
+  - **메타인지 엔진 (`[LIVE]` 백엔드 90% 구현 / `[NEXT]` 성적표 UI)**: `collective-intelligence-engine.ts`·`prediction-learning-stats.service.ts`·`decision_telemetry`를 통해 Brier Score, Calibration Gap(과신/과소신뢰), 숙고 시간·브리핑 열람 효과가 이미 수집·계산되며 `/ranking` 배지에 반영 중. 마이페이지(`/dashboard`) 메타인지 성적표 + FM 6각형 24스탯 카드 프로토타입 구축 완료 (`07_RED_TEAM` RT-02 참조).
+  - **카테고리별 시즌 승강제 리그 (`[NEXT]` · 프로토타입 `/prediction/league-lab`, ADR-009)**:
+    - **Phase 1 (모두의창업 전 경량 엔진 — 4테이블)**: 현실 시간표에 맞춘 3대 핵심 리그(**📈 증시·경제**, **🎬 문화·예술·소비**, **🏘️ 주거·생활경제**)를 8~12인 소그룹 1:1 승강전으로 운영. 정원 미달 시 티어별 공식 **`[🤖 AI 스파링 봇]`**(보상 `0원`)으로 빈자리를 투명하게 채워 유저 1명부터 100% 가동하며, 인간 유입 시 다음 시즌 자동 교체.
+    - **톤 분리 가드레일**: `주거·생활경제` 리그는 `Housing-Pro` 현직 관리소장·수험생(40~60대)을 위해 캐릭터/게임 요소를 숨긴 **전문가 톤**으로 운영.
+    - **생태계 연결**: 조별 라커룸(`/forum` 연계)으로 승부 썰전·체류시간을 확보하고, 시즌 우승·승격 시 대한민국 온기 지도(`/donation/map`) 디지털 명패와 연동.
+    - **Phase 2 (`[VISION]` 후속 확장)**: 포스멀 프렌즈와 결합한 **다마고치 분신 몰트봇**(API 0원 2층 시그널 엔진, FM 전술 슬라이더 코칭) 및 **친구 단톡방 프라이빗 리그(FPL 방식)**로 확장.
 
 ### 1.2 Challenge (`/challenge`) — `[LIVE · 킬링 콘텐츠 리디자인 NEXT]`
 - **전략적 위상 (ADR-002)**: 단순 공적 예측을 넘어 지인·커뮤니티 간 10~30초 만에 대결을 만들고 SNS/단톡방으로 바이럴되는 **PosMul 핵심 킬링 콘텐츠(Killing Content)**.
@@ -44,7 +49,7 @@
 - **세부 기능**:
   - **AI 뉴스룸 (`/forum/news`)**: 전남·광주(5개구 실험실), AI·테크, 경제·정책, 스포츠 + 트랙 B 공공기관 1차 보도자료 RSS + 뉴스 이해도 퀴즈(`+PMP`).
   - **Budget (`/forum/budget`)**: 국가·지역 예산 및 재정 이슈 분해·감시 공론장.
-  - **Agora (`/forum/agora`)**: 브레인스토밍(`50`), 토론(`30`), 질문(`20`), 댓글(`10`), 추천 수령(`+20`), 개념글 승격(추천 3+ 시 `+100 PMP`).
+  - **Agora (`/forum/agora`)**: 브레인스토밍(`50`), 토론(`30`), 질문(`20`), 댓글(`10`), 추천 수령(`+20`), 개념글 승격(추천 3+ 시 `+100 PMP`). *(※ `[NEXT]` 카테고리별 승강제 리그 조별 라커룸 썰전 채널 연계)*
 - **통제 규칙 (`[LIVE]`)**: KST 자정 기준 **일일 총 상한 `1,000 PMP`**, 자추·중복 추천 DB 레벨 차단(`grant_forum_pmp_capped`).
 
 ### 2.2 Consume (`/consume`) — `[LIVE: Major] / [NEXT: 스폰서 예측·예측형 설문] / [VISION: Minor·Cloud]`
@@ -64,12 +69,15 @@
 - **Phase 1 가동 중 (`[LIVE]`)**:
   - **K-물품 직접기부 & 위시리스트 (`/donation/direct`, `/donation/direct/wishlist`)**: 국내 제조사 실물 제품(가전·신발·식품 등)을 검증된 복지시설에 직배송(국내 경제 승수효과). 실제 `pmc_balance` 차감 + 원장 기록 완료.
   - **마일스톤 검증 NGO 기관기부 (`/donation/institute`)**: 3단계(30% → 40% → 30%) 분할 집행 및 영수증·현장 검증 모델.
+  - **대한민국 온기 지도 & 현장 QR 디지털 명패 (`/donation/map` — `[NEXT]` 프로토타입 구현 완료)**: 전국 ↔ 광주 5개구 단위 기부 점등 지도, 수혜시설 안전 위치 마스킹(Fuzzy Pin), 오프라인 물품 부착 QR 명패(기부자 닉네임·응원 메시지·감사 편지) 및 `/dashboard` `내 기부` 미니 지도 연동.
 - **Phase 2 확장 (`[VISION]` 서버 API 잠금 중)**:
   - **오피니언 리더 팔로잉 기부 (`/donation/opinion-leader`)**: 유동적 민주주의(Liquid Democracy) 위임형 기부.
   - **미래꿈기부 (콩도르세·보르다 투표)**: 정답이 없는 다수의 꿈 프로젝트에 사회선택 투표제(`analyzeSocialChoiceAggregation` 이미 구현·테스트 완료) 적용.
 
 ### 3.2 Ranking (`/ranking`) & Other (`/other`) — `[LIVE]`
-- **Ranking (`/ranking`) `[LIVE]`**: 5대 카테고리(`예측 명사수`, `종합`, `공론`, `소비`, `나눔`) × 전국·시도·시군구·읍면동 풀뿌리 랭킹.
+- **Ranking (`/ranking`) `[LIVE]` — 전체 누적 명예의 전당 (시즌 리그와 역할 분리, ADR-009)**:
+  - 5대 카테고리(`예측 명사수`, `종합`, `공론`, `소비`, `나눔`) × 전국·시도·시군구·읍면동 풀뿌리 및 직업군별 **누적 명예·평판 랭킹** 전용.
+  - **역할 분리 원칙**: 단기 시즌 소그룹 1:1 승강·강등 경쟁(`PMP` 획득처)은 **카테고리별 승강제 리그**가 담당하고, `/ranking`은 장기 누적 Brier 정밀도·선한 영향력·지역/직업 명예를 증명하는 **명예의 전당(Hall of Fame)** 역할을 수행(시즌 우승·승격 시 누적 랭킹 명예 배지·시즌 타이틀 연동).
 - **Other (`/other`) `[LIVE]`**:
   - **Accounting & Tax (`/other/tax`)**: `PMP`/`PMC` 전체 거래 원장 및 투명 명세서 조회.
   - *(※ `/other/gift-aid` 개인 세액공제 기능은 `v2026.12`에서 영구 삭제 완료, ADR-001)*
