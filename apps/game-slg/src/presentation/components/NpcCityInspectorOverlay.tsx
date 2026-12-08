@@ -116,6 +116,11 @@ export function NpcCityInspectorOverlay({
   const durabilityPct = city.maxDurability > 0 ? Math.round((city.currentDurability / city.maxDurability) * 100) : 100;
   const currentSupply = Math.round(profile.maxSupply * (isOwnerMine || ownerAlliance ? 0.68 : 0.45));
 
+  const garrisonedSupplySquad =
+    activeSquad?.status === "GARRISONED"
+      ? activeSquad
+      : dispatchableSquads.find((s) => s.status === "GARRISONED") ?? null;
+
   const ownerBadgeText = ownerAlliance
     ? `[${ownerAlliance.tag}] ${ownerAlliance.name}`
     : ownerPlayer
@@ -123,8 +128,8 @@ export function NpcCityInspectorOverlay({
       : "중립 NPC 수비군";
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-16 z-[25] flex items-end justify-center px-2.5 pb-1">
-      <div className="pointer-events-auto relative grid w-full max-w-4xl grid-cols-1 items-end gap-2.5 md:grid-cols-12">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[68px] z-[29] flex items-end justify-center px-2.5 pb-1">
+      <div className="pointer-events-auto relative grid w-full max-w-3xl grid-cols-1 items-end gap-2 md:grid-cols-12">
         {/* ============================================================
             좌측: NPC 성 정보 카드 (레벨·등급·6대 지표·고유 특성·기부)
            ============================================================ */}
@@ -383,12 +388,12 @@ export function NpcCityInspectorOverlay({
           <CityCommandButton
             icon={<Package className="h-4 w-4 text-amber-200" />}
             label="보급품 생산"
-            sub={activeSquad && onFieldSupply ? "부대 야전 보급" : "내정 보급 관리"}
+            sub={garrisonedSupplySquad && onFieldSupply ? "주둔 부대 야전 보급" : "내정 보급 · 징병 관리"}
             disabled={isPending || !myPlayer}
             onClick={() => {
               soundEngine.playClick();
-              if (activeSquad && onFieldSupply) {
-                onFieldSupply(activeSquad.id);
+              if (garrisonedSupplySquad && onFieldSupply) {
+                onFieldSupply(garrisonedSupplySquad.id);
               } else {
                 onOpenRecruit();
               }

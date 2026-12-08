@@ -10,6 +10,10 @@ import {
   getNpcCityProfile,
 } from "../services/city-siege-policy";
 import {
+  getTerritoryStyle,
+  resolveTileRelation,
+} from "../../presentation/canvas/territory-palette";
+import {
   GACHA_BANNERS,
   GACHA_BANNER_IDS,
   getBannerEffectiveRules,
@@ -249,5 +253,59 @@ describe("NPC 성채 프로필 및 첫 점령 랭킹 집계 정책", () => {
       { playerId: "p3", nickname: "독점", score: 4500 },
       { playerId: "p-unknown", nickname: "무명 군주", score: 3000 },
     ]);
+  });
+});
+
+describe("바닥타일 관계 기반 시맨틱 영토 팔레트 판별", () => {
+  test("본인·동맹·상대 유저·AI 군웅·무주지가 명확히 서로 다른 색상과 패턴으로 구분된다", () => {
+    const self = getTerritoryStyle({
+      ownerPlayerId: "me",
+      ownerAllianceId: "ally-1",
+      ownerFactionType: "USER",
+      myPlayerId: "me",
+      myAllianceId: "ally-1",
+    });
+    const ally = getTerritoryStyle({
+      ownerPlayerId: "friend",
+      ownerAllianceId: "ally-1",
+      ownerFactionType: "USER",
+      myPlayerId: "me",
+      myAllianceId: "ally-1",
+    });
+    const enemyUser = getTerritoryStyle({
+      ownerPlayerId: "rival",
+      ownerAllianceId: "ally-2",
+      ownerFactionType: "USER",
+      myPlayerId: "me",
+      myAllianceId: "ally-1",
+    });
+    const enemyAi = getTerritoryStyle({
+      ownerPlayerId: "ai-dongzhuo",
+      ownerAllianceId: null,
+      ownerFactionType: "AI",
+      myPlayerId: "me",
+      myAllianceId: "ally-1",
+    });
+    const neutral = resolveTileRelation({
+      ownerPlayerId: null,
+      ownerAllianceId: null,
+      ownerFactionType: null,
+      myPlayerId: "me",
+      myAllianceId: "ally-1",
+    });
+
+    expect(self.relation).toBe("SELF");
+    expect(ally.relation).toBe("ALLY");
+    expect(enemyUser.relation).toBe("ENEMY_USER");
+    expect(enemyAi.relation).toBe("ENEMY_AI");
+    expect(neutral).toBe("NEUTRAL");
+
+    // 4개 세력 색상이 모두 고유하고 적군(유저/AI)만 대각선 빗금 패턴이 활성화되어야 함
+    const uniqueHexes = new Set([self.hex, ally.hex, enemyUser.hex, enemyAi.hex]);
+    expect(uniqueHexes.size).toBe(4);
+    expect(self.hatch).toBe(false);
+    expect(ally.hatch).toBe(false);
+    expect(enemyUser.hatch).toBe(true);
+    expect(enemyAi.hatch).toBe(true);
   });
 });

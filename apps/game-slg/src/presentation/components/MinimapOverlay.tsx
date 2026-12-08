@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { CityEntity, HexTileEntity, PlayerEntity } from "@/domain/entities/game-models";
 import type { ViewportTileBounds } from "../canvas/HexMapCanvas";
+import { getTerritoryStyle } from "../canvas/territory-palette";
 
 interface MinimapOverlayProps {
   readonly mapSize: number;
@@ -49,7 +50,14 @@ export function MinimapOverlay({
         ctx.fillStyle = "#C4A35A";
       } else if (t.ownerPlayerId) {
         const owner = playersById.get(t.ownerPlayerId);
-        ctx.fillStyle = owner?.colorHex ?? "#2E8B75";
+        const style = getTerritoryStyle({
+          ownerPlayerId: t.ownerPlayerId,
+          ownerAllianceId: t.ownerAllianceId ?? owner?.allianceId,
+          ownerFactionType: owner?.factionType,
+          myPlayerId: myPlayer?.id,
+          myAllianceId: myPlayer?.allianceId,
+        });
+        ctx.fillStyle = style.minimapHex;
       } else if (t.terrain === "FOREST") {
         ctx.fillStyle = "#1E3A2A";
       } else if (t.terrain === "FARM") {
@@ -118,6 +126,20 @@ export function MinimapOverlay({
         className="h-28 w-28 cursor-crosshair rounded-[2px] border border-[#BDA06E]/35 sm:h-32 sm:w-32"
         title="클릭하여 해당 좌표로 이동"
       />
+      <div className="mt-1 flex items-center justify-between gap-1 px-0.5 text-[9px] font-bold text-[#CBD5E1]">
+        <span className="flex items-center gap-0.5">
+          <i className="inline-block h-2 w-2 rounded-[1px] bg-[#38BDF8]" />나
+        </span>
+        <span className="flex items-center gap-0.5">
+          <i className="inline-block h-2 w-2 rounded-[1px] bg-[#22C55E]" />동맹
+        </span>
+        <span className="flex items-center gap-0.5">
+          <i className="inline-block h-2 w-2 rounded-[1px] bg-[#EF4444]" />상대
+        </span>
+        <span className="flex items-center gap-0.5">
+          <i className="inline-block h-2 w-2 rounded-[1px] bg-[#C084FC]" />AI
+        </span>
+      </div>
     </div>
   );
 }

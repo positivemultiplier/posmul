@@ -6,6 +6,11 @@ import type {
   TerrainType,
 } from "@/domain/entities/game-models";
 import { HEX_DIRECTIONS, HexCoord } from "@/domain/value-objects/hex-coord";
+import {
+  getTerritoryStyle,
+  resolveTileRelation,
+  TERRAIN_GROUND_TINTS,
+} from "./territory-palette";
 
 export interface WorldCameraState {
   readonly x: number;
@@ -65,12 +70,6 @@ const FORTIFICATION_URLS: Readonly<Record<FieldStructureKey, string>> = {
 const HIGH_TIER_PROP_URLS: Partial<Record<Exclude<TerrainType, "PLAIN">, string>> = {
   IRON: "/assets/map/props/IRON_T3.png?v=2",
 };
-
-function parseHexColor(hex: string): number {
-  const clean = hex.replace("#", "");
-  const num = Number.parseInt(clean, 16);
-  return Number.isNaN(num) ? 0xdfc186 : num;
-}
 
 function getHexVertices(cx: number, cy: number, radius: number): Array<{ x: number; y: number }> {
   const pts: Array<{ x: number; y: number }> = [];
@@ -264,25 +263,42 @@ export class PixiWorldEngine {
 
     const ownerGroupByCoord = new Map<string, string>();
     const friendlyKeys = new Set<string>();
+    const myAllianceId = myPlayer?.allianceId ?? null;
     for (const t of tiles) {
       if (t.ownerPlayerId) {
-        ownerGroupByCoord.set(`${t.q},${t.r}`, t.ownerAllianceId ?? t.ownerPlayerId);
-      }
-      if (myPlayerId) {
-        const isMine = t.ownerPlayerId === myPlayerId;
-        const isAlly = Boolean(myPlayer?.allianceId && t.ownerAllianceId === myPlayer.allianceId);
-        if (isMine || isAlly) friendlyKeys.add(`${t.q},${t.r}`);
+        const owner = playersById.get(t.ownerPlayerId);
+        const rel = resolveTileRelation({
+          ownerPlayerId: t.ownerPlayerId,
+          ownerAllianceId: t.ownerAllianceId ?? owner?.allianceId,
+          ownerFactionType: owner?.factionType,
+          myPlayerId,
+          myAllianceId,
+        });
+        // 내 영토(SELF)는 동맹 영토(ALLY)와도 외곽 경계가 구분되도록 별도 그룹 키 부여
+        const groupKey =
+          rel === "SELF"
+            ? "SELF"
+            : rel === "ALLY"
+              ? `ALLY:${t.ownerAllianceId ?? myAllianceId ?? ""}`
+              : `${rel}:${t.ownerAllianceId ?? t.ownerPlayerId}`;
+        ownerGroupByCoord.set(`${t.q},${t.r}`, groupKey);
+        if (rel === "SELF" || rel === "ALLY") friendlyKeys.add(`${t.q},${t.r}`);
       }
     }
 
-    // 1. 초미세 육각 전술 가이드선 (alpha 0.09)
+    // 1. 지형별 은은한 바닥 틴트 + 또렷한 육각 전술 가이드선 (지형 구분력 + 타일 경계 시인성 향상)
     this.gridGraphics.clear();
     for (const tile of tiles) {
       const { x, y } = new HexCoord(tile.q, tile.r).toPixel(HEX_SIZE);
       const verts = getHexVertices(x, y, HEX_SIZE);
-      this.gridGraphics.poly(verts.flatMap((v) => [v.x, v.y]), true);
+      const flat = verts.flatMap((v) => [v.x, v.y]);
+      const terrainTint = TERRAIN_GROUND_TINTS[tile.terrain];
+      if (terrainTint && !tile.ownerPlayerId) {
+        this.gridGraphics.poly(flat, true).fill({ color: terrainTint.color, alpha: terrainTint.alpha });
+      }
+      this.gridGraphics.poly(flat, true);
     }
-    this.gridGraphics.stroke({ width: 0.85, color: 0xe8d9b8, alpha: 0.09 });
+    this.gridGraphics.stroke({ width: 0.95, color: 0xefe2c2, alpha: 0.16 });
 
     // 1.5 연속 강물 리본 (인접 RIVER/PASS 타일을 모래 강둑 + 청록 강줄기 + 물결로 하나로 매끄럽게 연결!)
     if (this.layerRivers) {
@@ -390,28 +406,54 @@ export class PixiWorldEngine {
       const owner = tile.ownerPlayerId ? playersById.get(tile.ownerPlayerId) : null;
 
       if (owner) {
-        const col = parseHexColor(owner.colorHex);
-        const verts = getHexVertices(x, y, HEX_SIZE - 0.8);
+        const style = getTerritoryStyle({
+          ownerPlayerId: tile.ownerPlayerId,
+          ownerAllianceId: tile.ownerAllianceId ?? owner.allianceId,
+          ownerFactionType: owner.factionType,
+          myPlayerId,
+          myAllianceId,
+        });
+        const verts = getHexVertices(x, y, HEX_SIZE - 0.6);
+        const flat = verts.flatMap((v) => [v.x, v.y]);
+
         if (tile.isRoad) {
-          // 도로 타일: 부드러운 황금 가도 채움 + 인접 아군 도로와 연결선
-          tg.poly(verts.flatMap((v) => [v.x, v.y]), true).fill({ color: 0xe8cfa0, alpha: 0.18 });
-          tg.poly(verts.flatMap((v) => [v.x, v.y]), true).stroke({ width: 1.5, color: col, alpha: 0.72 });
+          // 도로 타일: 관계색 바탕 + 황금 가도 테두리
+          tg.poly(flat, true).fill({ color: style.roadFillNum, alpha: 0.28 });
+          tg.poly(flat, true).stroke({ width: 1.8, color: 0xfde68a, alpha: 0.78 });
         } else {
-          tg.poly(verts.flatMap((v) => [v.x, v.y]), true).fill({ color: col, alpha: 0.19 });
+          // 점령 바닥타일: 고대비 시맨틱 채움 + 은은한 내부 육각선
+          tg.poly(flat, true).fill({ color: style.fillNum, alpha: style.fillAlpha });
+          tg.poly(flat, true).stroke({ width: 1.0, color: style.borderNum, alpha: 0.34 });
+
+          // 적군(상대 플레이어 / AI 군웅) 타일은 대각선 사선 패턴 추가로 색약/저대비 환경에서도 즉시 판별!
+          if (style.hatch) {
+            const r = HEX_SIZE * 0.44;
+            tg.moveTo(x - r, y - r * 0.35)
+              .lineTo(x + r * 0.35, y + r)
+              .moveTo(x - r * 0.35, y - r)
+              .lineTo(x + r, y + r * 0.35)
+              .stroke({ width: 1.35, color: style.borderNum, alpha: 0.28 });
+          }
         }
 
-        const myGroup = tile.ownerAllianceId ?? tile.ownerPlayerId;
+        // 병합된 외곽 세력 국경선 (어두운 외곽 아웃라인 + 선명한 네온 관계색 2중 스트로크!)
+        const myGroup = ownerGroupByCoord.get(`${tile.q},${tile.r}`);
         for (let i = 0; i < 6; i++) {
           const d = HEX_DIRECTIONS[i];
           if (!d) continue;
           const nGroup = ownerGroupByCoord.get(`${tile.q + d.dq},${tile.r + d.dr}`);
-          if (nGroup !== myGroup && !tile.isRoad) {
+          if (nGroup !== myGroup) {
             const edge = DIR_TO_EDGE[i];
             if (!edge) continue;
             const p1 = verts[edge[0]];
             const p2 = verts[edge[1]];
             if (p1 && p2) {
-              tg.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y).stroke({ width: 2.8, color: col, alpha: 0.92 });
+              tg.moveTo(p1.x, p1.y)
+                .lineTo(p2.x, p2.y)
+                .stroke({ width: 5.2, color: style.outerBorderNum, alpha: 0.75, cap: "round" });
+              tg.moveTo(p1.x, p1.y)
+                .lineTo(p2.x, p2.y)
+                .stroke({ width: 2.9, color: style.borderNum, alpha: 0.98, cap: "round" });
             }
           }
         }
@@ -422,11 +464,12 @@ export class PixiWorldEngine {
         tile.terrain !== "RIVER" &&
         new HexCoord(tile.q, tile.r).neighbors().some((n) => friendlyKeys.has(n.key()))
       ) {
-        const verts = getHexVertices(x, y, HEX_SIZE - 2.5);
+        // 인접 확장 가능(연지) 타일: 연한 하늘/에메랄드 가이드 테두리
+        const verts = getHexVertices(x, y, HEX_SIZE - 2.4);
         tg.poly(verts.flatMap((v) => [v.x, v.y]), true).stroke({
-          width: 1.4,
-          color: 0x34d399,
-          alpha: 0.48,
+          width: 1.5,
+          color: 0x7dd3fc,
+          alpha: 0.52,
         });
       }
     }
@@ -498,10 +541,9 @@ export class PixiWorldEngine {
     if (this.gridGraphics) {
       this.gridGraphics.alpha = camera.zoom < 0.65 ? 0.0 : Math.min(1, (camera.zoom - 0.65) * 2.2);
     }
-    // 줌아웃(< 0.72) 시 개별 토지 점령색을 은은히 숨기고 권역 세력색과 교대, 줌인 시 개별 토지 선명 표시
+    // 줌아웃 시에도 점령 바닥색과 경계선이 증발하지 않고 선명히 유지되도록 보정 (최소 0.88)
     if (this.layerTerritory) {
-      this.layerTerritory.alpha =
-        camera.zoom < 0.72 ? Math.max(0.08, (camera.zoom - 0.5) / 0.22) : 1.0;
+      this.layerTerritory.alpha = camera.zoom < 0.72 ? 0.88 : 1.0;
     }
   }
 

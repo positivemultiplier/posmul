@@ -6,6 +6,7 @@ import { drawGarrisonedSquadMarkers, drawRematchStandbyMarker, type GarrisonedSq
 import { drawTileBattleClash } from "./hex-city-models";
 import { drawMacroCityRegionColors, drawRoadsAndPreviewPath } from "./macro-region-and-road-overlay";
 import type { WorldCameraState } from "./pixi-world-engine";
+import { getTerritoryStyle } from "./territory-palette";
 import { drawAtmosphereLighting, drawBattlefieldParticles, drawStrategicMacroOverlay, type AtmosphereMode } from "./world-atmosphere-overlay";
 
 const HEX_SIZE = 34;
@@ -132,7 +133,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   const maxY = (height / 2 - camera.y) / (camera.zoom * ISO_Y) + margin;
 
   // 0. 줌아웃 성채 권역 세력색 오버레이 + 줌인 도로 마커 & 자동 도로 개척 경로 미리보기
-  drawMacroCityRegionColors({ ctx, hexSize: HEX_SIZE, camera, tiles, cities, players, minX, maxX, minY, maxY });
+  drawMacroCityRegionColors({ ctx, hexSize: HEX_SIZE, camera, tiles, cities, players, myPlayerId, minX, maxX, minY, maxY });
   drawRoadsAndPreviewPath({ ctx, hexSize: HEX_SIZE, camera, tiles, previewRoadSteps, selectedCoord, minX, maxX, minY, maxY, nowMs });
 
   // 1. 주(州) 지역명 워터마크 (전략 줌아웃 모드에서는 금빛 고지도 대지명으로 교대)
@@ -252,26 +253,35 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     nowMs,
   });
 
-  // 6. 최상단 군주 본성 명패
+  // 6. 최상단 군주 본성 명패 (내 본성=하늘색 / 동맹=초록 / 상대=빨강 / AI=보라 통일)
+  const myAllianceId = myPlayerId ? players.find((pl) => pl.id === myPlayerId)?.allianceId ?? null : null;
   for (const p of players) {
     const { x, y } = new HexCoord(p.homeQ, p.homeR).toPixel(HEX_SIZE);
     if (x < minX || x > maxX || y < minY || y > maxY) continue;
+    const style = getTerritoryStyle({
+      ownerPlayerId: p.id,
+      ownerAllianceId: p.allianceId,
+      ownerFactionType: p.factionType,
+      myPlayerId,
+      myAllianceId,
+    });
     const hallLv = p.buildings.hall ?? 1;
-    const tag = p.factionType === "AI" ? p.nickname : `Lv.${hallLv} ${p.nickname}`;
-    const w = Math.max(66, tag.length * 7.6 + 14);
-    ctx.fillStyle = "rgba(16, 22, 30, 0.94)";
+    const prefix = style.relation === "SELF" ? "[나] " : style.relation === "ALLY" ? "[맹] " : "";
+    const tag = p.factionType === "AI" ? `[AI] ${p.nickname}` : `${prefix}Lv.${hallLv} ${p.nickname}`;
+    const w = Math.max(70, tag.length * 7.4 + 14);
+    ctx.fillStyle = "rgba(14, 20, 28, 0.94)";
     ctx.beginPath();
-    ctx.roundRect(x - w / 2, y + HEX_SIZE * 0.54, w, 18, 3);
+    ctx.roundRect(x - w / 2, y + HEX_SIZE * 0.54, w, 19, 3);
     ctx.fill();
-    ctx.strokeStyle = p.colorHex;
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = style.hex;
+    ctx.lineWidth = style.relation === "SELF" ? 1.8 : 1.3;
     ctx.stroke();
 
-    ctx.fillStyle = "#F8FAFC";
+    ctx.fillStyle = style.relation === "SELF" ? "#E0F2FE" : style.relation === "ENEMY_USER" ? "#FECACA" : "#F8FAFC";
     ctx.font = "bold 9.5px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(tag, x, y + HEX_SIZE * 0.54 + 9);
+    ctx.fillText(tag, x, y + HEX_SIZE * 0.54 + 9.5);
   }
 
   // 6-1. 최상단 중원 맵 보스 4종 마커 (오라 · 진홍 배지 · HP바 · 부활 타이머)

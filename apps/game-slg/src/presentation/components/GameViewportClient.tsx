@@ -443,7 +443,7 @@ export function GameViewportClient({
       )}
 
       {selectedTile && !selectedCity && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-20 z-20 flex justify-center px-3">
+        <div className="pointer-events-none fixed inset-x-0 bottom-[68px] z-[29] flex justify-center px-3">
           <TileInspectorSheet
             tile={selectedTile}
             allTiles={snapshot.tiles}
@@ -476,6 +476,8 @@ export function GameViewportClient({
             onCreateRally={(input) => { handleCreateRally(input); setSelectedCoord(null); }}
             onTileAction={handleTileAction}
             onAbandonTile={(q, r) => runAction(() => abandonTileAction({ q, r }), `(${q}, ${r}) 영토를 포기했습니다.`, () => setSelectedCoord(null))}
+            onOpenMyCastle={() => { setCastleDefaultTab("CASTLE"); setModal("CASTLE"); setSelectedCoord(null); }}
+            onOpenMySquad={() => { setSquadDefaultViewMode("SQUAD"); setModal("SQUAD"); setSelectedCoord(null); }}
             onClose={() => setSelectedCoord(null)}
           />
         </div>

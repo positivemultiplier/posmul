@@ -249,14 +249,17 @@ export function HexMapCanvas({
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const pointerX = e.clientX - rect.left - rect.width / 2;
+      const pointerY = e.clientY - rect.top - rect.height / 2;
       const factor = e.deltaY < 0 ? 1.12 : 0.89;
       const base = targetCamRef.current ?? cameraRef.current;
       const nextZoom = clampZoom(base.zoom * factor);
       const ratio = nextZoom / Math.max(0.01, base.zoom);
       velocityRef.current = { vx: 0, vy: 0 };
       targetCamRef.current = {
-        x: base.x * ratio,
-        y: base.y * ratio,
+        x: pointerX - (pointerX - base.x) * ratio,
+        y: pointerY - (pointerY - base.y) * ratio,
         zoom: nextZoom,
       };
     };
@@ -441,6 +444,26 @@ export function HexMapCanvas({
       const sy = e.clientY - rect.top;
       const worldX = (sx - rect.width / 2 - cam.x) / cam.zoom;
       const worldY = (sy - rect.height / 2 - cam.y) / (cam.zoom * ISO_Y);
+
+      // 성채 멀티타일 스프라이트 또는 성채 명패를 클릭한 경우 중심 좌표로 정확히 스냅!
+      const latestCities = renderPropsRef.current.cities;
+      for (const city of latestCities) {
+        const cp = new HexCoord(city.centerQ, city.centerR).toPixel(HEX_SIZE);
+        const isKing = city.tier <= 1;
+        const bodyRadius = isKing ? HEX_SIZE * 1.18 : city.tier === 2 ? HEX_SIZE * 0.98 : HEX_SIZE * 0.86;
+        const offsetY = isKing ? HEX_SIZE * 0.85 : city.tier === 2 ? HEX_SIZE * 0.68 : HEX_SIZE * 0.56;
+        const labelHalfW = isKing ? 54 : 48;
+        const inCityBody = Math.hypot(worldX - cp.x, worldY - (cp.y - 4)) <= bodyRadius;
+        const inCityLabel =
+          Math.abs(worldX - cp.x) <= labelHalfW &&
+          worldY >= cp.y + offsetY - 2 &&
+          worldY <= cp.y + offsetY + 32;
+        if (inCityBody || inCityLabel) {
+          onSelectTile(city.centerQ, city.centerR);
+          return;
+        }
+      }
+
       const coord = HexCoord.fromPixel(worldX, worldY, HEX_SIZE);
       if (coord.isInsideMap(40)) {
         onSelectTile(coord.q, coord.r);

@@ -2,6 +2,7 @@ import type { CityEntity, HexTileEntity, PlayerEntity } from "@/domain/entities/
 import { getRegionCodeForCoord } from "@/domain/services/road-and-region-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import type { WorldCameraState } from "./pixi-world-engine";
+import { getTerritoryStyle } from "./territory-palette";
 
 function traceHex(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
   ctx.beginPath();
@@ -27,16 +28,18 @@ export function drawMacroCityRegionColors(params: {
   readonly tiles: ReadonlyArray<HexTileEntity>;
   readonly cities: ReadonlyArray<CityEntity>;
   readonly players: ReadonlyArray<PlayerEntity>;
+  readonly myPlayerId?: string | null;
   readonly minX: number;
   readonly maxX: number;
   readonly minY: number;
   readonly maxY: number;
 }): void {
-  const { ctx, hexSize, camera, tiles, cities, players, minX, maxX, minY, maxY } = params;
+  const { ctx, hexSize, camera, tiles, cities, players, myPlayerId = null, minX, maxX, minY, maxY } = params;
   if (camera.zoom >= 0.72) return;
 
   const macroAlpha = Math.max(0, Math.min(1, (0.72 - camera.zoom) / 0.18));
   const playersById = new Map(players.map((p) => [p.id, p]));
+  const myAllianceId = myPlayerId ? playersById.get(myPlayerId)?.allianceId ?? null : null;
   const colorByRegion = new Map<string, string>();
   const ownerNameByRegion = new Map<string, string>();
 
@@ -44,7 +47,14 @@ export function drawMacroCityRegionColors(params: {
     if (!city.ownerPlayerId) continue;
     const owner = playersById.get(city.ownerPlayerId);
     if (!owner) continue;
-    colorByRegion.set(city.code, owner.colorHex);
+    const style = getTerritoryStyle({
+      ownerPlayerId: owner.id,
+      ownerAllianceId: city.ownerAllianceId ?? owner.allianceId,
+      ownerFactionType: owner.factionType,
+      myPlayerId,
+      myAllianceId,
+    });
+    colorByRegion.set(city.code, style.hex);
     ownerNameByRegion.set(city.code, owner.nickname);
   }
 

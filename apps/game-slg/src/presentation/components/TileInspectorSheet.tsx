@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Castle, Compass, Flag, Gift, RotateCcw, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
+import { Castle, Compass, Flag, RotateCcw, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
 import type {
   BookmarkKind,
   CityEntity,
@@ -16,7 +16,6 @@ import type {
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { calculateMarchDurationSeconds } from "@/domain/services/territory-policy";
-import { getRemainingHoldSeconds } from "@/domain/services/city-siege-policy";
 import {
   calculateMarchMorale,
   getMoraleCombatMultiplier,
@@ -24,6 +23,7 @@ import {
 import { getSquadDispatchOrigin } from "@/domain/services/qol-and-rematch";
 import { estimateBattleOdds, FORMATION_SPECS } from "@/domain/services/synergy-and-formation";
 import { soundEngine } from "../assets/sound-engine";
+import { getTerritoryStyle } from "../canvas/territory-palette";
 import type { CreateRallyInput } from "./ChronicleAndBossModal";
 import { TileBossCard } from "./TileBossCard";
 import { FieldStructuresBar, TileBookmarkButton, TileRoadAndReplaceNotice, TileScoutCard } from "./TileScoutAndBookmarkBar";
@@ -59,6 +59,8 @@ interface TileInspectorSheetProps {
     squadId?: string | null;
   }) => void;
   readonly onAbandonTile: (q: number, r: number) => void;
+  readonly onOpenMyCastle?: () => void;
+  readonly onOpenMySquad?: () => void;
   readonly onClose: () => void;
 }
 
@@ -77,7 +79,7 @@ const TERRAIN_KR: Record<string, string> = {
 export function TileInspectorSheet({
   tile, allTiles = [], city, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   roadStepCount = 0, autoReplaceVictim = null,
-  onDispatchMarch, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onCreateRally, onTileAction, onAbandonTile, onClose,
+  onDispatchMarch, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onCreateRally, onTileAction, onAbandonTile, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
   const dispatchableSquads = mySquads.filter(
     (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
@@ -152,20 +154,30 @@ export function TileInspectorSheet({
     return estimateBattleOdds({ squad: activeSquad, squadGenerals, targetTile: tile });
   }, [activeSquad, myGenerals, tile]);
 
-  const holdRemain = city ? getRemainingHoldSeconds(city) : 0;
   const isMyTile = Boolean(myPlayer && tile.ownerPlayerId === myPlayer.id);
   const isMyHome = Boolean(myPlayer && myPlayer.homeQ === tile.q && myPlayer.homeR === tile.r);
+  const territoryStyle = getTerritoryStyle({
+    ownerPlayerId: tile.ownerPlayerId,
+    ownerAllianceId: tile.ownerAllianceId ?? owner?.allianceId,
+    ownerFactionType: owner?.factionType,
+    myPlayerId: myPlayer?.id,
+    myAllianceId: myPlayer?.allianceId,
+  });
+  const isAllyTile = territoryStyle.relation === "ALLY";
 
   return (
     <div className="slg-frame pointer-events-auto w-full max-w-md rounded-[3px] border border-[#BDA06E]/55 p-4">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <h3 className="text-sm font-bold text-[#F0D395]">
               {city
                 ? `${city.name} (${city.regionName})`
                 : `${TERRAIN_KR[tile.terrain] ?? tile.terrain} Lv.${tile.resourceLevel}`}
             </h3>
+            <span className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-bold ${territoryStyle.badgeClass}`}>
+              {territoryStyle.label}
+            </span>
             <span className="rounded-[2px] bg-[#222B36] px-1.5 py-0.5 font-mono text-[10px] text-[#C4D0DC]">
               ({tile.q}, {tile.r})
             </span>
@@ -196,7 +208,7 @@ export function TileInspectorSheet({
           </button>
         </div>
       </div>
-      {myPlayer && !isMyTile && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && onScoutTile && (
+      {myPlayer && !isMyTile && !isAllyTile && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && onScoutTile && (
         <TileScoutCard tile={tile} scoutEntry={myPlayer.scoutedTiles?.[`${tile.q},${tile.r}`]} isPending={isPending} onScoutTile={onScoutTile} />
       )}
 
@@ -247,33 +259,41 @@ export function TileInspectorSheet({
         />
       )}
 
-      {city?.bounty && (
-        <div className="mt-3 rounded-[2px] border border-[#DFC186]/45 bg-[#2A2418]/75 p-3">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-xs font-bold text-[#F0D395]">
-              <Gift className="h-3.5 w-3.5" />
-              성채 기부물품 현상금
-            </span>
-            <span className="text-[11px] font-semibold text-amber-200">
-              {city.bounty.estimatedValueKrw.toLocaleString()}원 상당
-            </span>
-          </div>
-          <p className="mt-1 text-sm font-semibold text-white">{city.bounty.bountyTitle}</p>
-          <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#C4D0DC]">
-            <span>성벽 내구도 {city.currentDurability} / {city.maxDurability}</span>
-            <span>
-              {city.status === "HOLDING"
-                ? `수성 남은 시간 ${Math.floor(holdRemain / 60)}분 ${holdRemain % 60}초`
-                : city.status === "DONATED"
-                  ? `기부 확정: ${city.bounty.winnerLabel ?? "완료"}`
-                  : "공성 개방 중"}
-            </span>
-          </div>
+      {/* 아군 동맹 영토 안내 (공격·정찰 오조작 방지 + 연지 공유 안내) */}
+      {isAllyTile && (
+        <div className="mt-3 rounded-[2px] border border-emerald-400/50 bg-emerald-950/35 px-3 py-2 text-xs text-emerald-200">
+          같은 동맹 영토입니다. 동맹원 영토와 연지가 공유되어 인접한 적·중립 타일로 바로 확장 출진할 수 있습니다.
+        </div>
+      )}
+
+      {/* 내 본성 클릭 시 내정·부대 바로가기 */}
+      {isMyHome && (onOpenMyCastle || onOpenMySquad) && (
+        <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#4A5B6E]/45 pt-3">
+          {onOpenMyCastle && (
+            <button
+              type="button"
+              onClick={() => { soundEngine.playClick(); onOpenMyCastle(); }}
+              className="tactics-btn-gold flex items-center justify-center gap-1.5 rounded-[2px] px-3 py-2 text-xs font-bold"
+            >
+              <Castle className="h-3.5 w-3.5" />
+              본성 내정 · 징병
+            </button>
+          )}
+          {onOpenMySquad && (
+            <button
+              type="button"
+              onClick={() => { soundEngine.playClick(); onOpenMySquad(); }}
+              className="flex items-center justify-center gap-1.5 rounded-[2px] border border-sky-400/60 bg-sky-950/65 px-3 py-2 text-xs font-bold text-sky-200 hover:bg-sky-900/70"
+            >
+              <Swords className="h-3.5 w-3.5" />
+              부대 편성 · 출진
+            </button>
+          )}
         </div>
       )}
 
       {/* 적/중립 타일 출진 */}
-      {myPlayer && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && !isMyTile && (
+      {myPlayer && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && !isMyTile && !isAllyTile && (
         <div className="mt-3 space-y-2 border-t border-[#4A5B6E]/45 pt-3">
           {dispatchableSquads.length > 0 ? (
             <>
