@@ -3,12 +3,15 @@
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import type { AllianceTechKey, OfficerRole, PlayerEntity, PolicyCode } from "@/domain/entities/game-models";
+import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import type { GachaBannerId } from "@/domain/services/gacha-policy";
 import type { FormationType } from "@/domain/services/synergy-and-formation";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import { AllianceModal } from "./AllianceModal";
+import { AppearanceModal } from "./AppearanceModal";
 import { AuthOnboardingModal } from "./AuthOnboardingModal";
+import { BackpackModal } from "./BackpackModal";
 import { BattleReportModal } from "./BattleReportModal";
 import { CastleInteriorModal } from "./CastleInteriorModal";
 import {
@@ -17,7 +20,9 @@ import {
   type CreateRallyInput,
 } from "./ChronicleAndBossModal";
 import { DonationSiegeModal } from "./DonationSiegeModal";
+import { GameSettingsModal } from "./GameSettingsModal";
 import { MailCheckinMeritModal } from "./MailCheckinMeritModal";
+import type { QolUpdatePayload } from "./QolSettingsPopover";
 import { RecruitTavernModal } from "./RecruitTavernModal";
 import { SeasonRankingModal } from "./SeasonRankingModal";
 import { SquadBarracksModal } from "./SquadBarracksModal";
@@ -36,6 +41,9 @@ export type ActiveModal =
   | "RANKING"
   | "REPORTS"
   | "WELFARE"
+  | "BACKPACK"
+  | "APPEARANCE"
+  | "SETTINGS"
   | "AUTH";
 
 interface GameModalLayerProps {
@@ -47,7 +55,11 @@ interface GameModalLayerProps {
   readonly isPending: boolean;
   readonly castleDefaultTab: "CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY";
   readonly squadDefaultViewMode?: "SQUAD" | "WAREHOUSE" | "TRAINING";
-  readonly onSwitchModal?: (next: ActiveModal, squadMode?: "SQUAD" | "WAREHOUSE" | "TRAINING") => void;
+  readonly onSwitchModal?: (
+    next: ActiveModal,
+    squadMode?: "SQUAD" | "WAREHOUSE" | "TRAINING",
+    castleTab?: "CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY"
+  ) => void;
   readonly sprint6: Sprint6ActionHandlers;
   readonly chronicleDefaultTab: ChronicleModalTab;
   readonly lastExpedition: { readonly title: string; readonly description: string } | null;
@@ -102,6 +114,11 @@ interface GameModalLayerProps {
   readonly onFocusCoord: (q: number, r: number) => void;
   readonly onJoinSeason: (nickname: string) => void;
   readonly onAuthSuccess: () => void;
+  readonly showTileLevels?: boolean;
+  readonly showSupplyRange?: boolean;
+  readonly onToggleTileLevels?: () => void;
+  readonly onToggleSupplyRange?: () => void;
+  readonly onUpdateQol?: (input: QolUpdatePayload) => void;
   readonly onCloseCastle: () => void;
   readonly onCloseModal: () => void;
 }
@@ -147,6 +164,11 @@ export function GameModalLayer({
   onFocusCoord,
   onJoinSeason,
   onAuthSuccess,
+  showTileLevels = true,
+  showSupplyRange = true,
+  onToggleTileLevels,
+  onToggleSupplyRange,
+  onUpdateQol,
   onCloseCastle,
   onCloseModal,
 }: GameModalLayerProps) {
@@ -211,10 +233,18 @@ export function GameModalLayer({
           player={snapshot.myPlayer}
           allGenerals={snapshot.allGenerals}
           myGenerals={snapshot.myGenerals}
+          chronicles={evaluateChronicles({
+            tiles: snapshot.tiles,
+            cities: snapshot.cities,
+            alliances: snapshot.alliances,
+            bosses: snapshot.worldBosses,
+            claimedChronicles: snapshot.myPlayer.claimedChronicles ?? [],
+          })}
           isPending={isPending}
           lastPull={lastPull}
           onPull={onGachaPull}
           onFreePull={onFreeGachaPull}
+          onOpenChronicle={() => onSwitchModal?.("CHRONICLE")}
           onClose={onCloseModal}
         />
       )}
@@ -291,6 +321,35 @@ export function GameModalLayer({
 
       {modal === "REPORTS" && (
         <BattleReportModal reports={snapshot.myBattleReports} onClose={onCloseModal} />
+      )}
+
+      {modal === "BACKPACK" && snapshot.myPlayer && (
+        <BackpackModal
+          player={snapshot.myPlayer}
+          equipments={snapshot.myEquipments}
+          myGenerals={snapshot.myGenerals}
+          onOpenForge={() => onSwitchModal?.("CASTLE", undefined, "FORGE")}
+          onOpenTactics={() => onSwitchModal?.("TACTICS")}
+          onOpenHeroEquip={() => onSwitchModal?.("SQUAD", "TRAINING")}
+          onClose={onCloseModal}
+        />
+      )}
+
+      {modal === "APPEARANCE" && snapshot.myPlayer && (
+        <AppearanceModal nickname={snapshot.myPlayer.nickname} onClose={onCloseModal} />
+      )}
+
+      {modal === "SETTINGS" && (
+        <GameSettingsModal
+          player={snapshot.myPlayer}
+          showTileLevels={showTileLevels}
+          showSupplyRange={showSupplyRange}
+          isPending={isPending}
+          onToggleTileLevels={() => onToggleTileLevels?.()}
+          onToggleSupplyRange={() => onToggleSupplyRange?.()}
+          onUpdateQol={onUpdateQol}
+          onClose={onCloseModal}
+        />
       )}
 
       {modal === "AUTH" && (

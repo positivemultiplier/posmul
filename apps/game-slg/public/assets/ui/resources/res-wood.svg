@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<defs>
+  <linearGradient id="gGold" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#F7E3A3"/>
+    <stop offset="50%" stop-color="#D4A64A"/>
+    <stop offset="100%" stop-color="#8C6223"/>
+  </linearGradient>
+  <linearGradient id="gSteel" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#E2E8F0"/>
+    <stop offset="55%" stop-color="#94A3B8"/>
+    <stop offset="100%" stop-color="#475569"/>
+  </linearGradient>
+  <linearGradient id="gBg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#272420"/>
+    <stop offset="100%" stop-color="#141210"/>
+  </linearGradient>
+</defs>
+  <rect x="3" y="3" width="58" height="58" rx="12" fill="url(#gBg)" stroke="#B45309" stroke-width="2"/>
+  <rect x="6.5" y="6.5" width="51" height="51" rx="9" fill="none" stroke="#B45309" stroke-opacity="0.35" stroke-width="1"/>
+  <rect x="14" y="34" width="36" height="10" rx="5" fill="#92400E" stroke="#D97706" stroke-width="1.6"/>
+     <circle cx="19" cy="39" r="4" fill="#FDE68A" stroke="#78350F" stroke-width="1.2"/>
+     <rect x="18" y="22" width="32" height="10" rx="5" fill="#B45309" stroke="#F59E0B" stroke-width="1.6"/>
+     <circle cx="23" cy="27" r="4" fill="#FEF3C7" stroke="#78350F" stroke-width="1.2"/>
+</svg>

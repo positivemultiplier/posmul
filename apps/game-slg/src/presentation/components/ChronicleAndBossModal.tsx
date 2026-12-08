@@ -99,7 +99,7 @@ export function ChronicleAndBossModal({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-2.5 backdrop-blur-sm">
-      <div className="slg-frame flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
+      <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
         {/* 상단 헤더 + 3탭 */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#18202A]/95 px-4 py-2.5">
           <div className="flex flex-wrap items-center gap-3">
@@ -149,7 +149,7 @@ export function ChronicleAndBossModal({
           </button>
         </div>
 
-        <div className="space-y-3 overflow-y-auto p-4">
+        <div className="flex-1 space-y-3 overflow-y-auto p-4">
           {tab === "CHRONICLE" && (
             <div className="space-y-2.5">
               <p className="text-xs text-[#AEB9C6]">

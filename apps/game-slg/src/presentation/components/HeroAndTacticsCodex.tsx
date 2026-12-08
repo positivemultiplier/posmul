@@ -2,26 +2,32 @@
 
 import { useMemo, useState } from "react";
 import { Filter, Layers, RotateCcw } from "lucide-react";
-import type { GeneralEntity, PlayerGeneralEntity } from "@/domain/entities/game-models";
-import { getGeneralBuildProfile } from "@/domain/services/general-build-guide";
+import type {
+  GeneralEntity,
+  PlayerEquipmentEntity,
+  PlayerGeneralEntity,
+} from "@/domain/entities/game-models";
 import {
   TACTIC_SCALING_META,
   TACTICS_CATALOG,
   type TacticCatalogItem,
 } from "@/domain/services/tactics-catalog";
-import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
+import { HeroDetailSheet } from "./HeroDetailSheet";
 import { TacticsHeroCard } from "./TacticsHeroCard";
 
 interface HeroAndTacticsCodexProps {
   readonly allGenerals: ReadonlyArray<GeneralEntity>;
   readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
+  readonly equipments?: ReadonlyArray<PlayerEquipmentEntity>;
+  readonly isPending?: boolean;
   readonly defaultSubTab?: "HEROES" | "TACTICS";
   readonly title?: string;
+  readonly onTrainHero?: (pgId: string) => void;
+  readonly onEquipItem?: (equipmentId: string, pgId: string | null) => void;
+  readonly onTrainExp?: (pgId: string) => void;
   readonly onBack?: () => void;
 }
-
-const TROOP_KEYS: TroopType[] = ["CAVALRY", "SHIELD", "ARCHER", "SPEAR", "SIEGE"];
 
 /**
  * AAA 삼국지 SLG 정통 4열 무장 창고 & 미리보기(무장 / 전법) 뷰
@@ -31,15 +37,20 @@ const TROOP_KEYS: TroopType[] = ["CAVALRY", "SHIELD", "ARCHER", "SPEAR", "SIEGE"
 export function HeroAndTacticsCodex({
   allGenerals,
   myGenerals,
+  equipments = [],
+  isPending = false,
   defaultSubTab = "HEROES",
   title = "무장 창고 · 미리보기",
+  onTrainHero,
+  onEquipItem,
+  onTrainExp,
   onBack,
 }: HeroAndTacticsCodexProps) {
   const [subTab, setSubTab] = useState<"HEROES" | "TACTICS">(defaultSubTab);
   const [factionFilter, setFactionFilter] = useState<"ALL" | GeneralEntity["faction"]>("ALL");
   const [ownedOnly, setOwnedOnly] = useState(false);
   const [sortByGrade, setSortByGrade] = useState(true);
-  const [selectedHero, setSelectedHero] = useState<GeneralEntity | null>(null);
+  const [detailIdx, setDetailIdx] = useState<number | null>(null);
   const [selectedTactic, setSelectedTactic] = useState<TacticCatalogItem | null>(null);
 
   const ownedByGeneralId = useMemo(
@@ -92,55 +103,26 @@ export function HeroAndTacticsCodex({
         )}
       </div>
 
-      {/* 선택된 무장 또는 전법 상세 브리핑 바 */}
-      {subTab === "HEROES" && selectedHero && (
-        <div className="flex flex-col gap-3 rounded-[2px] border border-[#BDA06E]/40 bg-[#141A22]/90 p-3 sm:flex-row sm:items-center">
-          <div className="w-20 shrink-0">
-            <TacticsHeroCard
-              general={selectedHero}
-              level={ownedByGeneralId.get(selectedHero.id)?.level}
-              stars={ownedByGeneralId.get(selectedHero.id)?.stars ?? 0}
-              owned={ownedByGeneralId.has(selectedHero.id)}
-              compact
-            />
-          </div>
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-bold text-[#FFF7E2]">{selectedHero.name}</span>
-              <span className="text-xs font-semibold text-[#DFC186]">
-                고유 전법 · {selectedHero.skillName}
-              </span>
-              {ownedByGeneralId.has(selectedHero.id) ? (
-                <span className="rounded-[2px] border border-emerald-400/40 bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                  보유 Lv.{ownedByGeneralId.get(selectedHero.id)?.level}
-                </span>
-              ) : (
-                <span className="rounded-[2px] border border-stone-500/40 bg-stone-900 px-1.5 py-0.5 text-[10px] text-stone-400">
-                  미획득
-                </span>
-              )}
-            </div>
-            <p className="text-xs leading-relaxed text-[#C8D1DC]">{selectedHero.skillDesc}</p>
-            <p className="text-[11px] leading-relaxed text-[#AEB9C6]">
-              {getGeneralBuildProfile(selectedHero).loreDesc} ·{" "}
-              <strong className="text-[#F0D395]">
-                추천 정답 전법: {getGeneralBuildProfile(selectedHero).bestTactics.join(" + ")}
-              </strong>
-            </p>
-            <div className="flex flex-wrap items-center gap-2 pt-0.5 font-mono text-[11px] text-[#DFC186]">
-              <span>무력 {selectedHero.might}</span>
-              <span>지력 {selectedHero.intellect}</span>
-              <span>통솔 {selectedHero.leadership}</span>
-              <span>속도 {selectedHero.speed}</span>
-              <span className="text-stone-500">|</span>
-              {TROOP_KEYS.map((t) => (
-                <span key={t} className="text-[10px] text-[#D5BC90]">
-                  {TROOP_LABELS[t].slice(0, 1)} {selectedHero.aptitudes[t]}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
+      {/* 풀페이지 세로형 무장 상세 화면 (카드 클릭 시 즉시 오픈!) */}
+      {subTab === "HEROES" && detailIdx !== null && (
+        <HeroDetailSheet
+          generals={filteredGenerals}
+          initialIndex={detailIdx}
+          ownedByGeneralId={ownedByGeneralId}
+          equipments={equipments}
+          isPending={isPending}
+          onOpenTraining={
+            onTrainHero
+              ? (pgId) => {
+                  setDetailIdx(null);
+                  onTrainHero(pgId);
+                }
+              : undefined
+          }
+          onEquipItem={onEquipItem}
+          onTrainExp={onTrainExp}
+          onClose={() => setDetailIdx(null)}
+        />
       )}
 
       {subTab === "TACTICS" && selectedTactic && (
@@ -159,10 +141,10 @@ export function HeroAndTacticsCodex({
         </div>
       )}
 
-      {/* 4열 정통 카드 그리드 */}
+      {/* 4~6열 정통 카드 그리드 (고정 모달 높이 꽉 채움) */}
       {subTab === "HEROES" ? (
-        <div className="grid max-h-[430px] grid-cols-4 gap-2 overflow-y-auto pr-1 sm:grid-cols-5 md:grid-cols-6">
-          {filteredGenerals.map((g) => {
+        <div className="grid max-h-[58vh] grid-cols-4 gap-2 overflow-y-auto pr-1 sm:grid-cols-5 md:grid-cols-6">
+          {filteredGenerals.map((g, gIdx) => {
             const pg = ownedByGeneralId.get(g.id);
             return (
               <TacticsHeroCard
@@ -171,18 +153,18 @@ export function HeroAndTacticsCodex({
                 level={pg?.level}
                 stars={pg?.stars ?? 0}
                 owned={Boolean(pg)}
-                selected={selectedHero?.id === g.id}
+                selected={detailIdx === gIdx}
                 compact
                 onClick={() => {
                   soundEngine.playClick();
-                  setSelectedHero(g);
+                  setDetailIdx(gIdx);
                 }}
               />
             );
           })}
         </div>
       ) : (
-        <div className="grid max-h-[430px] grid-cols-4 gap-2 overflow-y-auto pr-1 sm:grid-cols-4 md:grid-cols-6">
+        <div className="grid max-h-[58vh] grid-cols-4 gap-2 overflow-y-auto pr-1 sm:grid-cols-4 md:grid-cols-6">
           {TACTICS_CATALOG.map((t) => {
             const unlocked = t.unlockedByDefault;
             return (

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<defs>
+  <linearGradient id="gGold" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#F7E3A3"/>
+    <stop offset="50%" stop-color="#D4A64A"/>
+    <stop offset="100%" stop-color="#8C6223"/>
+  </linearGradient>
+  <linearGradient id="gSteel" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#E2E8F0"/>
+    <stop offset="55%" stop-color="#94A3B8"/>
+    <stop offset="100%" stop-color="#475569"/>
+  </linearGradient>
+  <linearGradient id="gBg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#272420"/>
+    <stop offset="100%" stop-color="#141210"/>
+  </linearGradient>
+</defs>
+  <rect x="3" y="3" width="58" height="58" rx="12" fill="url(#gBg)" stroke="#EAB308" stroke-width="2"/>
+  <rect x="6.5" y="6.5" width="51" height="51" rx="9" fill="none" stroke="#EAB308" stroke-opacity="0.35" stroke-width="1"/>
+  <line x1="16" y1="48" x2="44" y2="20" stroke="#A16207" stroke-width="3.2" stroke-linecap="round"/>
+     <polygon points="50,14 39,19 45,25" fill="url(#gSteel)" stroke="url(#gGold)" stroke-width="1.2"/>
+     <path d="M37 22c-2 3-1 6 2 8-4 0-7-2-8-6z" fill="#DC2626"/>
+     <circle cx="42" cy="22" r="2.2" fill="url(#gGold)"/>
+</svg>

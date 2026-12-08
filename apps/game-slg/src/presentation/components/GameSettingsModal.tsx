@@ -1,0 +1,335 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Map, Music, Settings, ShieldCheck, Sparkles, Volume2, VolumeX, X } from "lucide-react";
+import type { PlayerEntity } from "@/domain/entities/game-models";
+import { soundEngine, type BgmTrackMode } from "../assets/sound-engine";
+import type { QolUpdatePayload } from "./QolSettingsPopover";
+
+interface GameSettingsModalProps {
+  readonly player: PlayerEntity | null;
+  readonly showTileLevels: boolean;
+  readonly showSupplyRange: boolean;
+  readonly isPending: boolean;
+  readonly onToggleTileLevels: () => void;
+  readonly onToggleSupplyRange: () => void;
+  readonly onUpdateQol?: (input: QolUpdatePayload) => void;
+  readonly onClose: () => void;
+}
+
+const BGM_OPTIONS: ReadonlyArray<{ readonly mode: BgmTrackMode; readonly label: string; readonly desc: string }> = [
+  { mode: "CALM", label: "주성 내정 평화", desc: "차분한 전략 오케스트라" },
+  { mode: "PEACE", label: "중원 심포니", desc: "웅장한 대서사 테마" },
+  { mode: "WAR", label: "전장 군악", desc: "공성전 · 출진 군악" },
+  { mode: "LAST_STAND", label: "배수진 결전", desc: "긴장감 넘치는 방어 결전" },
+  { mode: "OFF", label: "BGM 끄기", desc: "배경음악 정지" },
+];
+
+const UI_PREFS_KEY = "posmul_slg_ui_options_v1";
+
+/** 정통 삼국지 SLG 통합 환경 설정 모달 (표준 창 규격 .slg-modal-shell) */
+export function GameSettingsModal({
+  player,
+  showTileLevels,
+  showSupplyRange,
+  isPending,
+  onToggleTileLevels,
+  onToggleSupplyRange,
+  onUpdateQol,
+  onClose,
+}: GameSettingsModalProps) {
+  const [section, setSection] = useState<"AUDIO" | "DISPLAY" | "QOL">("AUDIO");
+  const [bgmMode, setBgmMode] = useState<BgmTrackMode>(() => soundEngine.getBgmMode());
+  const [muted, setMuted] = useState<boolean>(() => soundEngine.isMuted());
+  const [bgmVol, setBgmVol] = useState<number>(() => Math.round(soundEngine.getBgmVolume() * 100));
+  const [sfxVol, setSfxVol] = useState<number>(() => Math.round(soundEngine.getSfxVolume() * 100));
+  const [screenShake, setScreenShake] = useState(true);
+  const [autoSkipWeakAnim, setAutoSkipWeakAnim] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(UI_PREFS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { screenShake?: boolean; autoSkipWeakAnim?: boolean };
+        if (typeof parsed.screenShake === "boolean") setScreenShake(parsed.screenShake);
+        if (typeof parsed.autoSkipWeakAnim === "boolean") setAutoSkipWeakAnim(parsed.autoSkipWeakAnim);
+      }
+    } catch {
+      // 기본값 유지
+    }
+  }, []);
+
+  const saveUiPref = (patch: { screenShake?: boolean; autoSkipWeakAnim?: boolean }) => {
+    const next = { screenShake, autoSkipWeakAnim, ...patch };
+    setScreenShake(next.screenShake);
+    setAutoSkipWeakAnim(next.autoSkipWeakAnim);
+    try {
+      window.localStorage.setItem(UI_PREFS_KEY, JSON.stringify(next));
+    } catch {
+      // 무시
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-2 backdrop-blur-md">
+      <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/50">
+        {/* 상단 헤더 */}
+        <div className="flex items-center justify-between border-b border-[#BDA06E]/30 bg-[#18202A]/95 px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <Settings className="h-4 w-4 text-[#F0D395]" />
+            <h2 className="text-sm font-bold tracking-wider text-[#EFE7D6]">게임 옵션 · 환경 설정</h2>
+          </div>
+          <button type="button" onClick={onClose} className="rounded p-1 text-[#C4A874] hover:text-white">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* 2단 레이아웃: 좌측 옵션 카테고리 + 우측 설정 내용 */}
+        <div className="grid flex-1 grid-cols-1 overflow-hidden md:grid-cols-12">
+          <aside className="flex flex-row gap-1.5 border-b border-[#3A4757]/60 bg-[#131921] p-3 md:col-span-3 md:flex-col md:border-b-0 md:border-r">
+            {(
+              [
+                { id: "AUDIO", label: "사운드 · BGM", icon: <Music className="h-4 w-4" /> },
+                { id: "DISPLAY", label: "화면 · 월드맵", icon: <Map className="h-4 w-4" /> },
+                { id: "QOL", label: "자동화 · 편의", icon: <ShieldCheck className="h-4 w-4" /> },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setSection(tab.id);
+                }}
+                className={`flex flex-1 items-center gap-2 rounded-[2px] border px-3 py-2.5 text-left text-xs font-bold transition md:flex-none ${
+                  section === tab.id
+                    ? "tactics-btn-gold border-[#E8CFA0]"
+                    : "border-[#3C4A5B]/60 bg-[#18202B] text-[#C8D1DC] hover:border-[#BDA06E]"
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+              </button>
+            ))}
+
+            <div className="mt-auto hidden rounded border border-purple-400/35 bg-purple-950/25 p-3 text-[11px] md:block">
+              <p className="font-bold text-purple-200">연출 실험실</p>
+              <p className="mt-0.5 text-[10px] text-slate-400">5단계 가챠·신규 사운드 테스트</p>
+              <Link
+                href="/gacha-lab"
+                className="mt-2 inline-flex w-full items-center justify-center gap-1 rounded bg-purple-700/70 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-purple-600"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                등용 랩 열기
+              </Link>
+            </div>
+          </aside>
+
+          <div className="space-y-4 overflow-y-auto p-5 text-xs md:col-span-9">
+            {section === "AUDIO" && (
+              <>
+                <div className="rounded border border-[#465567]/60 bg-[#151C24] p-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-bold text-[#F0D395]">전체 사운드 출력</p>
+                      <p className="text-[11px] text-slate-400">BGM과 모든 전투·등용 효과음을 일괄 제어합니다</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMuted(soundEngine.toggleMute())}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-black ${
+                        muted ? "bg-red-900/70 text-red-200" : "bg-emerald-600 text-white"
+                      }`}
+                    >
+                      {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                      {muted ? "음소거됨" : "사운드 ON"}
+                    </button>
+                  </div>
+
+                  {/* BGM 볼륨 슬라이더 */}
+                  <div className="mt-5 space-y-4">
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between">
+                        <span className="font-bold text-[#EFE7D6]">배경음악 (BGM) 볼륨</span>
+                        <span className="font-mono font-bold text-amber-300">{bgmVol}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={bgmVol}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setBgmVol(v);
+                          soundEngine.setBgmVolume(v / 100);
+                        }}
+                        className="h-2 w-full cursor-pointer accent-[#DFC186]"
+                      />
+                    </div>
+
+                    {/* SFX 볼륨 슬라이더 */}
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between">
+                        <span className="font-bold text-[#EFE7D6]">효과음 (SFX · 등용 · 전투) 볼륨</span>
+                        <span className="font-mono font-bold text-amber-300">{sfxVol}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={sfxVol}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setSfxVol(v);
+                          soundEngine.setSfxVolume(v / 100);
+                        }}
+                        onMouseUp={() => soundEngine.playLevelupChime()}
+                        className="h-2 w-full cursor-pointer accent-[#DFC186]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 오케스트라 BGM 4트랙 선택 */}
+                <div className="rounded border border-[#465567]/60 bg-[#151C24] p-4">
+                  <h3 className="mb-3 text-sm font-bold text-[#F0D395]">오케스트라 BGM 트랙 선택</h3>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {BGM_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.mode}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.setBgmMode(opt.mode);
+                          setBgmMode(opt.mode);
+                        }}
+                        className={`rounded border p-3 text-left transition ${
+                          bgmMode === opt.mode
+                            ? "border-[#E8CFA0] bg-[#2C2418]"
+                            : "border-[#3E4B5C] bg-[#1A222C] hover:border-[#BDA06E]"
+                        }`}
+                      >
+                        <p className="font-bold text-[#FFF7E2]">{opt.label}</p>
+                        <p className="mt-0.5 text-[10px] text-slate-400">{opt.desc}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {section === "DISPLAY" && (
+              <div className="space-y-3 rounded border border-[#465567]/60 bg-[#151C24] p-4">
+                <h3 className="text-sm font-bold text-[#F0D395]">월드맵 · 시각 연출 설정</h3>
+                <ToggleRow
+                  label="자원지 토지 레벨 배지 표시"
+                  desc="지도 위 각 자원지의 Lv.1~10 숫자를 표시합니다."
+                  active={showTileLevels}
+                  onToggle={() => {
+                    soundEngine.playClick();
+                    onToggleTileLevels();
+                  }}
+                />
+                <ToggleRow
+                  label="연지 · 출진 가능 보급 경계선 표시"
+                  desc="아군·동맹 영토와 인접한 개척 가능 구역을 녹색 테두리로 표시합니다."
+                  active={showSupplyRange}
+                  onToggle={() => {
+                    soundEngine.playClick();
+                    onToggleSupplyRange();
+                  }}
+                />
+                <ToggleRow
+                  label="전투 · 명장 등용 화면 진동(Shake) 연출"
+                  desc="5★ 강림 및 성벽 타격 시 타격감 진동 효과를 사용합니다."
+                  active={screenShake}
+                  onToggle={() => {
+                    soundEngine.playClick();
+                    saveUiPref({ screenShake: !screenShake });
+                  }}
+                />
+                <ToggleRow
+                  label="3★~4★ 등용 결과 빠른 확인 모드"
+                  desc="일반 등용 결과 확인 시 연출 전환을 간결하게 유지합니다."
+                  active={autoSkipWeakAnim}
+                  onToggle={() => {
+                    soundEngine.playClick();
+                    saveUiPref({ autoSkipWeakAnim: !autoSkipWeakAnim });
+                  }}
+                />
+              </div>
+            )}
+
+            {section === "QOL" && (
+              <div className="space-y-3 rounded border border-[#465567]/60 bg-[#151C24] p-4">
+                <h3 className="text-sm font-bold text-[#F0D395]">부대 자동화 · 내정 편의 (QoL)</h3>
+                {player && onUpdateQol ? (
+                  <>
+                    <ToggleRow
+                      label="자동 예비병 징병"
+                      desc="식량이 여유 있을 때 예비병이 자동으로 보충됩니다."
+                      active={Boolean(player.autoRecruit)}
+                      disabled={isPending}
+                      onToggle={() => onUpdateQol({ autoRecruit: !player.autoRecruit })}
+                    />
+                    <ToggleRow
+                      label="부대 귀환 시 부상병 자동 치료"
+                      desc="전투 후 본성으로 귀환하면 부상병을 자동으로 회복합니다."
+                      active={Boolean(player.autoHeal)}
+                      disabled={isPending}
+                      onToggle={() => onUpdateQol({ autoHeal: !player.autoHeal })}
+                    />
+                    <ToggleRow
+                      label="영토 상한 도달 시 최저레벨 자동 포기"
+                      desc="고레벨 자원지 점령 시 가장 낮은 레벨 땅을 자동으로 비워 줍니다."
+                      active={Boolean(player.autoAbandonLowest)}
+                      disabled={isPending}
+                      onToggle={() => onUpdateQol({ autoAbandonLowest: !player.autoAbandonLowest })}
+                    />
+                  </>
+                ) : (
+                  <p className="py-6 text-center text-slate-400">
+                    군주를 생성하고 참전하면 자동화 편의 옵션을 설정할 수 있습니다.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ToggleRow({
+  label,
+  desc,
+  active,
+  disabled,
+  onToggle,
+}: {
+  readonly label: string;
+  readonly desc: string;
+  readonly active: boolean;
+  readonly disabled?: boolean;
+  readonly onToggle: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 border-b border-[#2A3340] pb-3 last:border-b-0 last:pb-0">
+      <div>
+        <p className="font-bold text-[#EFE7D6]">{label}</p>
+        <p className="mt-0.5 text-[11px] text-slate-400">{desc}</p>
+      </div>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onToggle}
+        className={`shrink-0 rounded-full px-3.5 py-1 text-[11px] font-black transition disabled:opacity-50 ${
+          active ? "bg-emerald-600 text-white" : "bg-slate-700 text-slate-300"
+        }`}
+      >
+        {active ? "ON" : "OFF"}
+      </button>
+    </div>
+  );
+}

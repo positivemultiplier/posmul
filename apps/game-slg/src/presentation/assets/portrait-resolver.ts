@@ -1,0 +1,21 @@
+import type { GeneralEntity } from "@/domain/entities/game-models";
+
+/**
+ * AAA 현대 SLG 세미-리얼리스틱 3:4 키아트 v2 우선 매핑
+ * - generals-v2/에 완성된 무장은 게임 전역(주점·부대·HUD·전투·도감·가챠)에서 자동 업그레이드 표시
+ */
+export const AAA_GENERAL_PORTRAITS_V2: Readonly<Record<string, string>> = {
+  CAO_CAO: "/assets/generals-v2/CAO_CAO.jpg",
+  LIU_BEI: "/assets/generals-v2/LIU_BEI.jpg",
+  SUN_QUAN: "/assets/generals-v2/SUN_QUAN.jpg",
+  GUAN_YU: "/assets/generals-v2/GUAN_YU.jpg",
+  ZHAO_YUN: "/assets/generals-v2/ZHAO_YUN.jpg",
+  GUO_JIA: "/assets/generals-v2/GUO_JIA.jpg",
+  SUN_SHANGXIANG: "/assets/generals-v2/SUN_SHANGXIANG.jpg",
+  LORD_HERO_M: "/assets/generals-v2/LORD_HERO_M.jpg",
+  LORD_HERO_F: "/assets/generals-v2/LORD_HERO_F.jpg",
+};
+
+export function resolveGeneralPortraitUrl(general: Pick<GeneralEntity, "code" | "portraitUrl">): string | null {
+  return AAA_GENERAL_PORTRAITS_V2[general.code] ?? general.portraitUrl ?? null;
+}

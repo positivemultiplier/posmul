@@ -79,7 +79,7 @@ export function BattleReportModal({ reports, onClose }: BattleReportModalProps) 
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-2.5 backdrop-blur-sm">
-      <div className="slg-frame flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
+      <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
         {/* 상단 헤더 */}
         <div className="flex items-center justify-between border-b border-[#BDA06E]/35 bg-[#18202A]/95 px-4 py-2.5">
           <div className="flex items-center gap-2">
@@ -102,7 +102,7 @@ export function BattleReportModal({ reports, onClose }: BattleReportModalProps) 
             아직 전투 기록이 없습니다. 인접 타일을 선택해 첫 출진을 시작해 보세요.
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 overflow-y-auto p-3.5 lg:grid-cols-12">
+          <div className="grid flex-1 grid-cols-1 gap-3 overflow-y-auto p-3.5 lg:grid-cols-12">
             {/* 좌측 전보 목록 */}
             <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1 lg:col-span-4 lg:max-h-[76vh]">
               {reports.map((rep) => {

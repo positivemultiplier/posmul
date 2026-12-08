@@ -43,7 +43,7 @@ export function MailCheckinMeritModal({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-2 backdrop-blur-sm">
-      <div className="slg-frame flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/60">
+      <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#18202A] px-4 py-2.5">
           <div className="flex items-center gap-2.5">
             <Gift className="h-4 w-4 text-[#F0D395]" />
@@ -74,7 +74,7 @@ export function MailCheckinMeritModal({
           </button>
         </div>
 
-        <div className="space-y-4 overflow-y-auto p-4">
+        <div className="flex-1 space-y-4 overflow-y-auto p-4">
           {/* 상단 면전패(휴전 보호막 6시간) 상시 배너 */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-sky-400/45 bg-sky-950/30 p-3">
             <div className="flex items-center gap-2">

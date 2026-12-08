@@ -116,6 +116,20 @@ export function GameViewportClient({
     return () => window.clearInterval(id);
   }, [refreshWorld, hasActiveMarches, hasMyPlayer]);
 
+  // 전역 ESC 단축키: 열린 모달 → 선택 타일 인스펙터 순서로 깔끔하게 닫기
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (modal !== "NONE") {
+        setModal("NONE");
+      } else if (selectedCoord) {
+        setSelectedCoord(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [modal, selectedCoord]);
+
   const { runAction, handleGachaPull, handleFreeGachaPull, handleClaimQuest, handleHealWounded, handleTileAction, handleMarketTrade, handleRunExpedition } =
     useCoreGameActions({ startTransition, setSnapshot, setLastPull, setLastExpedition, showToast });
 
@@ -251,6 +265,7 @@ export function GameViewportClient({
           onJumpToCoord={focusMap}
           onSaveBookmarks={s5.handleSaveBookmarks}
           onOpenWelfare={() => setModal("WELFARE")}
+          onOpenSettings={() => setModal("SETTINGS")}
           onOpenAuth={() => setModal("AUTH")}
           onOpenRanking={() => setModal("RANKING")}
         />
@@ -266,7 +281,10 @@ export function GameViewportClient({
           myGenerals={snapshot.myGenerals}
           isPending={isPending}
           onClaimQuest={handleClaimQuest}
-          onOpenModal={(m) => setModal(m)}
+          onOpenModal={(m) => {
+            if (m === "SQUAD") setSquadDefaultViewMode("TRAINING");
+            setModal(m);
+          }}
         />
         <ActiveMarchesHud
           marches={snapshot.activeMarches}
@@ -418,13 +436,16 @@ export function GameViewportClient({
         chronicleBadgeCount={chronicleBadgeCount}
         onOpenCastle={() => { setCastleDefaultTab("CASTLE"); setModal("CASTLE"); }}
         onOpenSquad={() => { setSquadDefaultViewMode("SQUAD"); setModal("SQUAD"); }}
-        onOpenGenerals={() => { setSquadDefaultViewMode("TRAINING"); setModal("SQUAD"); }}
+        onOpenGenerals={() => { setSquadDefaultViewMode("WAREHOUSE"); setModal("SQUAD"); }}
         onOpenTactics={() => setModal("TACTICS")}
         onOpenTavern={() => setModal("TAVERN")}
         onOpenDonation={() => setModal("DONATION")}
         onOpenChronicle={() => openChronicleModal()}
         onOpenAlliance={() => setModal("ALLIANCE")}
         onOpenReports={() => setModal("REPORTS")}
+        onOpenBackpack={() => setModal("BACKPACK")}
+        onOpenAppearance={() => setModal("APPEARANCE")}
+        onOpenSettings={() => setModal("SETTINGS")}
         onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
       />
 
@@ -438,7 +459,11 @@ export function GameViewportClient({
         isPending={isPending}
         castleDefaultTab={castleDefaultTab}
         squadDefaultViewMode={squadDefaultViewMode}
-        onSwitchModal={(next, mode) => { if (mode) setSquadDefaultViewMode(mode); setModal(next); }}
+        onSwitchModal={(next, mode, cTab) => {
+          if (mode) setSquadDefaultViewMode(mode);
+          if (cTab) setCastleDefaultTab(cTab);
+          setModal(next);
+        }}
         sprint6={s6}
         chronicleDefaultTab={chronicleDefaultTab}
         lastExpedition={lastExpedition}
@@ -478,6 +503,11 @@ export function GameViewportClient({
           })
         }
         onAuthSuccess={() => { setIsAuth(true); window.location.reload(); }}
+        showTileLevels={showTileLevels}
+        showSupplyRange={showSupplyRange}
+        onToggleTileLevels={() => setShowTileLevels((v) => !v)}
+        onToggleSupplyRange={() => setShowSupplyRange((v) => !v)}
+        onUpdateQol={handleUpdateQol}
         onCloseCastle={() => { setCastleDefaultTab("CASTLE"); setModal("NONE"); }}
         onCloseModal={() => setModal("NONE")}
       />

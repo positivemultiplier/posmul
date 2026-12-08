@@ -1,21 +1,38 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { BookOpen, Coins, Gift, Info, Music, Sparkles, Volume2, Wand2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  BookOpen,
+  Coins,
+  Crown,
+  Flame,
+  Gift,
+  Info,
+  Lock,
+  Music,
+  ScrollText,
+  Sparkles,
+  Unlock,
+  Volume2,
+  Wand2,
+  X,
+} from "lucide-react";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { GeneralEntity, PlayerEntity, PlayerGeneralEntity, SeasonConfig } from "@/domain/entities/game-models";
+import type { ChronicleEvaluation } from "@/domain/services/chronicle-and-boss";
 import {
   GACHA_BANNERS,
   GACHA_MULTI5_GOLD_COST,
-  GACHA_PITY_LIMIT,
-  GACHA_RATES,
   GACHA_SINGLE_GOLD_COST,
+  getBannerEffectiveRules,
+  isGachaBannerUnlocked,
   rollGachaGenerals,
   type GachaBannerId,
 } from "@/domain/services/gacha-policy";
 import { getFreeSummonCooldownSeconds } from "@/domain/services/quest-policy";
 import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
+import { GachaBannerSidebar } from "./GachaBannerSidebar";
 import { GachaRevealStage } from "./GachaRevealStage";
 import { HeroAndTacticsCodex } from "./HeroAndTacticsCodex";
 import { TacticsHeroCard } from "./TacticsHeroCard";
@@ -25,10 +42,12 @@ interface RecruitTavernModalProps {
   readonly player: PlayerEntity;
   readonly allGenerals: ReadonlyArray<GeneralEntity>;
   readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
+  readonly chronicles?: ReadonlyArray<ChronicleEvaluation>;
   readonly isPending: boolean;
   readonly lastPull: GachaPullResponseDto | null;
   readonly onPull: (rolls: 1 | 5, bannerId: GachaBannerId) => void;
   readonly onFreePull: (bannerId: GachaBannerId) => void;
+  readonly onOpenChronicle?: () => void;
   readonly onClose: () => void;
 }
 
@@ -39,25 +58,58 @@ export function RecruitTavernModal({
   player,
   allGenerals,
   myGenerals,
+  chronicles = [],
   isPending,
   lastPull,
   onPull,
   onFreePull,
+  onOpenChronicle,
   onClose,
 }: RecruitTavernModalProps) {
   const [tab, setTab] = useState<"SUMMON" | "CODEX">("SUMMON");
   const [bannerId, setBannerId] = useState<GachaBannerId>("WARRIOR_PICKUP");
   const [showRates, setShowRates] = useState(false);
   const [previewingAudio, setPreviewingAudio] = useState(false);
-  const [cinematicPhase, setCinematicPhase] = useState<"IDLE" | "BUILDUP" | "REVEAL">("IDLE");
+  const [stageOpen, setStageOpen] = useState(false);
+  const [stageKey, setStageKey] = useState(0);
+  const [forceFakeOut, setForceFakeOut] = useState(false);
   const [simPull, setSimPull] = useState<GachaPullResponseDto | null>(null);
   const [showcaseIdx, setShowcaseIdx] = useState(0);
+  const awaitingRealPullRef = useRef(false);
 
-  const activeBanner = GACHA_BANNERS.find((b) => b.id === bannerId) ?? GACHA_BANNERS[0];
+  const completedChronicleIds = useMemo(
+    () => new Set(chronicles.filter((c) => c.completed).map((c) => c.spec.id)),
+    [chronicles]
+  );
+
+  const chronicleById = useMemo(
+    () => new Map(chronicles.map((c) => [c.spec.id, c])),
+    [chronicles]
+  );
+
+  const permanentBanners = useMemo(
+    () => GACHA_BANNERS.filter((b) => b.kind === "PERMANENT"),
+    []
+  );
+  const hegemonyBanners = useMemo(
+    () => GACHA_BANNERS.filter((b) => b.kind === "HEGEMONY"),
+    []
+  );
+
+  const activeBanner = GACHA_BANNERS.find((b) => b.id === bannerId) ?? GACHA_BANNERS[0]!;
+  const activeUnlocked = isGachaBannerUnlocked(activeBanner.id, completedChronicleIds);
+  const activeChronicle = activeBanner.requiredChronicleId
+    ? chronicleById.get(activeBanner.requiredChronicleId) ?? null
+    : null;
+  const activeRules = getBannerEffectiveRules(activeBanner.id);
+
+  const unlockedHegemonyCount = hegemonyBanners.filter((b) =>
+    isGachaBannerUnlocked(b.id, completedChronicleIds)
+  ).length;
 
   const featuredGenerals = useMemo(() => {
     const byCode = new Map(allGenerals.map((g) => [g.code, g]));
-    return (activeBanner?.featuredCodes ?? [])
+    return activeBanner.featuredCodes
       .map((c) => byCode.get(c))
       .filter((g): g is GeneralEntity => Boolean(g));
   }, [allGenerals, activeBanner]);
@@ -70,27 +122,35 @@ export function RecruitTavernModal({
   const showcaseGeneral =
     featuredGenerals[showcaseIdx % Math.max(1, featuredGenerals.length)] ?? allGenerals[0] ?? null;
 
+  // 실제 서버 뽑기 응답(lastPull)이 새로 도착하면 즉시 5단계 시네마틱 스테이지 오픈!
   useEffect(() => {
-    if (cinematicPhase !== "BUILDUP") return;
-    const t = window.setTimeout(() => setCinematicPhase("REVEAL"), 2400);
-    return () => window.clearTimeout(t);
-  }, [cinematicPhase]);
+    if (!awaitingRealPullRef.current || !lastPull || lastPull.items.length === 0) return;
+    awaitingRealPullRef.current = false;
+    setSimPull(null);
+    setForceFakeOut(false);
+    setStageKey((k) => k + 1);
+    setStageOpen(true);
+  }, [lastPull]);
 
   useEffect(() => {
     return () => soundEngine.stopGachaPreview();
   }, []);
 
   const triggerRealSummon = (rolls: 1 | 5) => {
+    if (!activeUnlocked) return;
     setSimPull(null);
+    setForceFakeOut(false);
+    awaitingRealPullRef.current = true;
     soundEngine.playGachaSummonEpic();
-    setCinematicPhase("BUILDUP");
     onPull(rolls, bannerId);
   };
 
   const triggerFreeSummon = () => {
+    if (!activeUnlocked) return;
     setSimPull(null);
+    setForceFakeOut(false);
+    awaitingRealPullRef.current = true;
     soundEngine.playGachaSummonEpic();
-    setCinematicPhase("BUILDUP");
     onFreePull(bannerId);
   };
 
@@ -99,11 +159,12 @@ export function RecruitTavernModal({
     season.speedMultiplier
   );
 
-  const triggerSimulatedSummon = () => {
+  const triggerSimulatedSummon = (withFakeOut = false) => {
+    awaitingRealPullRef.current = false;
     const rolled = rollGachaGenerals({
       pool: allGenerals,
       rolls: 5,
-      currentPityCount: 25,
+      currentPityCount: activeRules.pityLimit - 1,
       seed: Date.now(),
       bannerId,
     });
@@ -112,8 +173,10 @@ export function RecruitTavernModal({
       triggeredPity: rolled.triggeredPity,
       nextPityCount: rolled.nextPityCount,
     });
+    setForceFakeOut(withFakeOut);
     soundEngine.playGachaSummonEpic();
-    setCinematicPhase("BUILDUP");
+    setStageKey((k) => k + 1);
+    setStageOpen(true);
   };
 
   const toggleThemePreview = () => {
@@ -128,40 +191,49 @@ export function RecruitTavernModal({
   };
 
   const activeReveal = simPull ?? lastPull;
-  const pityPct = Math.min(100, Math.round((player.gachaPityCount / GACHA_PITY_LIMIT) * 100));
-  const remainToPity = Math.max(1, GACHA_PITY_LIMIT - player.gachaPityCount);
+  const pityPct = Math.min(100, Math.round((player.gachaPityCount / activeRules.pityLimit) * 100));
+  const remainToPity = Math.max(1, activeRules.pityLimit - player.gachaPityCount);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-2 backdrop-blur-md">
-      <div className="slg-frame relative flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/45">
-        {/* 2.4초 대북 롤 빌드업 오버레이 */}
-        {cinematicPhase === "BUILDUP" && (
-          <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[#0D1218]/95 backdrop-blur-md">
-            <div className="relative flex h-44 w-44 items-center justify-center">
-              <div className="absolute inset-0 animate-spin rounded-full border-2 border-dashed border-[#DFC186]/80" />
-              <div className="absolute inset-4 animate-ping rounded-full bg-[#DFC186]/20" />
-              <div className="animate-gold-pulse flex h-28 w-28 items-center justify-center rounded-full border-2 border-[#E8CFA0] bg-gradient-to-br from-[#3C3121] via-[#222B36] to-[#141A22]">
-                <Sparkles className="h-12 w-12 text-[#F0D395]" />
-              </div>
-            </div>
-            <p className="mt-6 animate-pulse text-lg font-bold tracking-widest text-[#F0D395]">
-              {activeBanner?.title} · 명장 등용 중
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-2 backdrop-blur-md">
+      {/* 5단계 풀스크린 시네마틱 뽑기 연출 스테이지 */}
+      {stageOpen && activeReveal && activeReveal.items.length > 0 && (
+        <GachaRevealStage
+          key={stageKey}
+          items={activeReveal.items}
+          triggeredPity={activeReveal.triggeredPity}
+          isSimulation={Boolean(simPull)}
+          forceFakeOut={forceFakeOut}
+          onPullAgain={
+            simPull
+              ? () => triggerSimulatedSummon(forceFakeOut)
+              : activeUnlocked
+                ? () => triggerRealSummon(activeReveal.items.length === 5 ? 5 : 1)
+                : undefined
+          }
+          onDone={() => {
+            soundEngine.stopGachaPreview();
+            setStageOpen(false);
+            setSimPull(null);
+          }}
+        />
+      )}
+
+      <div className="slg-frame slg-modal-shell relative flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
+        {/* 서버 등용 응답 대기용 초경량 오버레이 */}
+        {isPending && awaitingRealPullRef.current && (
+          <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[#080B10]/85 backdrop-blur-sm">
+            <Sparkles className="h-10 w-10 animate-spin text-[#F0D395]" />
+            <p className="mt-3 text-sm font-bold tracking-widest text-[#F0D395]">
+              천명 영웅패를 불러오는 중...
             </p>
-            <p className="mt-1 text-xs text-[#AEB9C6]">대북과 고쟁의 울림에 맞춰 영웅패가 열립니다</p>
-            <button
-              type="button"
-              onClick={() => setCinematicPhase("REVEAL")}
-              className="mt-5 rounded-[2px] border border-[#BDA06E]/45 px-3 py-1 text-xs text-[#DFC186] hover:text-white"
-            >
-              즉시 개봉
-            </button>
           </div>
         )}
 
         {/* 상단 헤더 */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/30 bg-[#18202A]/95 px-4 py-2.5">
-          <div className="flex items-center gap-3">
-            <h2 className="text-sm font-semibold tracking-wider text-[#EFE7D6]">명장 등용관</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-sm font-bold tracking-wider text-[#EFE7D6]">명장 등용관</h2>
             <div className="flex border border-[#4A5B6E]/60 bg-[#141A22] text-xs">
               <button
                 type="button"
@@ -170,7 +242,7 @@ export function RecruitTavernModal({
                   tab === "SUMMON" ? "tactics-btn-gold" : "text-[#AEBBC9] hover:text-white"
                 }`}
               >
-                명장 등용
+                명장 등용 ({GACHA_BANNERS.length}팩)
               </button>
               <button
                 type="button"
@@ -180,12 +252,29 @@ export function RecruitTavernModal({
                 }`}
               >
                 <BookOpen className="h-3.5 w-3.5" />
-                미리보기 (무장 · 전법)
+                도감 (무장 · 전법)
               </button>
             </div>
+            <span className="inline-flex items-center gap-1 rounded border border-amber-400/40 bg-amber-950/50 px-2 py-0.5 text-[11px] font-bold text-amber-200">
+              <Crown className="h-3.5 w-3.5 text-amber-300" />
+              패업 해금팩 {unlockedHegemonyCount}/{hegemonyBanners.length} 오픈
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
+            {onOpenChronicle && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenChronicle();
+                }}
+                className="flex items-center gap-1 rounded-[2px] border border-amber-400/50 bg-amber-950/50 px-2.5 py-1 text-xs font-bold text-amber-200 hover:bg-amber-900/60"
+              >
+                <ScrollText className="h-3.5 w-3.5" />
+                패업 현황
+              </button>
+            )}
             <button
               type="button"
               onClick={toggleThemePreview}
@@ -208,41 +297,72 @@ export function RecruitTavernModal({
           </div>
         </div>
 
-        <div className="space-y-4 overflow-y-auto p-4">
+        <div className="flex-1 space-y-4 overflow-y-auto p-4">
           {tab === "SUMMON" ? (
             <>
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-                {/* 좌측 3대 픽업 배너 탭 */}
-                <div className="flex flex-row gap-2 overflow-x-auto lg:col-span-3 lg:flex-col">
-                  {GACHA_BANNERS.map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playClick();
-                        setBannerId(b.id);
-                        setShowcaseIdx(0);
-                      }}
-                      className={`min-w-[160px] rounded-[2px] border p-3 text-left transition lg:min-w-0 ${
-                        bannerId === b.id
-                          ? "border-[#E8CFA0] bg-gradient-to-r from-[#342C1F] to-[#1D2530]"
-                          : "border-[#465567]/60 bg-[#171E27] hover:border-[#BDA06E]/55"
-                      }`}
-                    >
-                      <span className="border border-[#DFC186]/45 bg-[#2A251B] px-1.5 py-0.5 text-[9px] font-bold text-[#F0D395]">
-                        {b.badge}
-                      </span>
-                      <p className="mt-1.5 text-xs font-bold text-[#FFF7E2]">{b.title}</p>
-                      <p className="mt-0.5 line-clamp-2 text-[10px] text-[#AEB9C6]">{b.subtitle}</p>
-                    </button>
-                  ))}
-                </div>
+                {/* 좌측 8대 뽑기팩 선택 리스트 (상시 3종 + 패업 해금 5종) */}
+                <GachaBannerSidebar
+                  permanentBanners={permanentBanners}
+                  hegemonyBanners={hegemonyBanners}
+                  selectedBannerId={bannerId}
+                  completedChronicleIds={completedChronicleIds}
+                  chronicleById={chronicleById}
+                  unlockedHegemonyCount={unlockedHegemonyCount}
+                  onSelectBanner={(id) => {
+                    soundEngine.playClick();
+                    setBannerId(id);
+                    setShowcaseIdx(0);
+                  }}
+                />
 
-                {/* 우측 2:3 정통 무장 카드 쇼케이스 */}
-                {showcaseGeneral && activeBanner && (
-                  <div className="rounded-[2px] border border-[#BDA06E]/40 bg-gradient-to-r from-[#242F3C] via-[#1C242F] to-[#161D26] p-4 lg:col-span-9">
+                {/* 우측 2:3 AAA 무장 쇼케이스 & 패업 해금 배너 */}
+                {showcaseGeneral && (
+                  <div
+                    className={`rounded-[2px] border border-[#BDA06E]/45 bg-gradient-to-br ${activeBanner.accentClass} p-4 lg:col-span-8`}
+                  >
+                    {/* 패업 해금 상태 바 */}
+                    {activeBanner.kind === "HEGEMONY" && (
+                      <div
+                        className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[2px] border px-3 py-2 text-xs ${
+                          activeUnlocked
+                            ? "border-amber-400/70 bg-amber-950/60 text-amber-100"
+                            : "border-slate-600/70 bg-black/55 text-slate-200"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          {activeUnlocked ? (
+                            <Unlock className="h-4 w-4 text-amber-300" />
+                          ) : (
+                            <Lock className="h-4 w-4 text-slate-400" />
+                          )}
+                          <div>
+                            <p className="font-bold">
+                              {activeUnlocked
+                                ? `✨ ${activeBanner.badge} 달성 완료 — 한정 등용팩 오픈!`
+                                : `🔒 ${activeBanner.unlockConditionLabel}`}
+                            </p>
+                            {!activeUnlocked && activeChronicle && (
+                              <p className="text-[11px] text-amber-300">
+                                현재 서버 진행도: {activeChronicle.spec.goalDesc} ({activeChronicle.progressText})
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        {!activeUnlocked && onOpenChronicle && (
+                          <button
+                            type="button"
+                            onClick={onOpenChronicle}
+                            className="rounded border border-amber-400/50 bg-amber-950/70 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-900"
+                          >
+                            패업 보러가기 ▸
+                          </button>
+                        )}
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-center">
-                      <div className="mx-auto w-40 md:col-span-4 md:w-full md:max-w-[185px]">
+                      <div className="mx-auto w-40 md:col-span-4 md:w-full md:max-w-[195px]">
                         <TacticsHeroCard
                           general={showcaseGeneral}
                           level={ownedByGeneralId.get(showcaseGeneral.id)?.level ?? 50}
@@ -255,12 +375,16 @@ export function RecruitTavernModal({
                           <span className="border border-[#E8CFA0]/60 bg-[#2C261B] px-2 py-0.5 text-[11px] font-bold text-[#F0D395]">
                             {activeBanner.title}
                           </span>
+                          <span className="border border-amber-400/50 bg-amber-950/60 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                            5★ {(activeRules.rarity5Rate * 100).toFixed(0)}% · {activeRules.pityLimit}회 천장
+                          </span>
                           {ownedByGeneralId.has(showcaseGeneral.id) && (
                             <span className="border border-emerald-400/40 bg-emerald-950/60 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
                               보유중
                             </span>
                           )}
                         </div>
+
                         <h3 className="text-xl font-bold text-[#FFF7E2]">
                           {showcaseGeneral.name}
                           <span className="ml-2 text-xs font-semibold text-[#DFC186]">
@@ -319,24 +443,11 @@ export function RecruitTavernModal({
                 )}
               </div>
 
-              {cinematicPhase === "REVEAL" && activeReveal && activeReveal.items.length > 0 && (
-                <GachaRevealStage
-                  key={activeReveal.items.map((i) => i.general.id).join("-") + String(Boolean(simPull))}
-                  items={activeReveal.items}
-                  triggeredPity={activeReveal.triggeredPity}
-                  isSimulation={Boolean(simPull)}
-                  onDone={() => {
-                    setCinematicPhase("IDLE");
-                    setSimPull(null);
-                  }}
-                />
-              )}
-
-              {/* 천장 게이지 + 확률표 */}
+              {/* 천장 게이지 + 게임산업법 확률표 */}
               <div className="rounded-[2px] border border-[#4A5B6E]/60 bg-[#151B23] p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-[#DFC186]">
-                    5성 명장 확정 천장까지 {remainToPity}회 ({player.gachaPityCount}/{GACHA_PITY_LIMIT})
+                    5성 명장 확정 천장까지 {remainToPity}회 ({player.gachaPityCount}/{activeRules.pityLimit})
                   </span>
                   <button
                     type="button"
@@ -355,51 +466,61 @@ export function RecruitTavernModal({
                 </div>
                 {showRates && (
                   <p className="mt-2 text-[11px] text-[#B6C3D1]">
-                    5성 명장 {(GACHA_RATES.rarity5 * 100).toFixed(0)}% (픽업 배너 65% 우대 · 30회 100% 확정) · 4성{" "}
-                    {(GACHA_RATES.rarity4 * 100).toFixed(0)}% · 3성 {(GACHA_RATES.rarity3 * 100).toFixed(0)}%
+                    [{activeBanner.title}] 5성 명장 {(activeRules.rarity5Rate * 100).toFixed(0)}% (픽업 명장 70% 우대 ·{" "}
+                    {activeRules.pityLimit}회 100% 확정) · 4성 {(activeRules.rarity4Rate * 100).toFixed(0)}% · 3성{" "}
+                    {(activeRules.rarity3Rate * 100).toFixed(0)}%
                   </p>
                 )}
               </div>
 
-              {/* 소환 실행 버튼 4종 */}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {/* 소환 실행 버튼 5종 (시네마틱 5단계 연출 즉시 진입!) */}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                 <button
                   type="button"
-                  disabled={isPending || cinematicPhase === "BUILDUP" || freeCooldownSec > 0}
+                  disabled={isPending || !activeUnlocked || freeCooldownSec > 0}
                   onClick={triggerFreeSummon}
                   className="flex items-center justify-center gap-1.5 rounded-[2px] border border-[#5AA889]/60 bg-[#1B312B] py-2.5 text-xs font-bold text-[#C8F2DF] hover:bg-[#234038] disabled:opacity-45"
                 >
                   <Gift className="h-4 w-4" />
-                  {freeCooldownSec > 0
-                    ? `무료 대기 (${Math.ceil(freeCooldownSec / 60)}분)`
-                    : "무료 1회 등용"}
+                  {!activeUnlocked
+                    ? "패업 잠김"
+                    : freeCooldownSec > 0
+                      ? `무료 (${Math.ceil(freeCooldownSec / 60)}분)`
+                      : "무료 1회"}
                 </button>
                 <button
                   type="button"
-                  disabled={cinematicPhase === "BUILDUP"}
-                  onClick={triggerSimulatedSummon}
-                  className="flex items-center justify-center gap-1.5 rounded-[2px] border border-[#6E7FA0]/60 bg-[#1F2736] py-2.5 text-xs font-bold text-[#DCE5F5] hover:bg-[#293448] disabled:opacity-45"
+                  onClick={() => triggerSimulatedSummon(false)}
+                  className="flex items-center justify-center gap-1.5 rounded-[2px] border border-[#6E7FA0]/60 bg-[#1F2736] py-2.5 text-xs font-bold text-[#DCE5F5] hover:bg-[#293448]"
                 >
                   <Wand2 className="h-4 w-4" />
-                  체험 5연차 (0금화)
+                  체험 5연차
                 </button>
                 <button
                   type="button"
-                  disabled={isPending || cinematicPhase === "BUILDUP"}
+                  onClick={() => triggerSimulatedSummon(true)}
+                  className="flex items-center justify-center gap-1.5 rounded-[2px] border border-purple-400/65 bg-purple-950/60 py-2.5 text-xs font-bold text-purple-100 hover:bg-purple-900/70"
+                >
+                  <Flame className="h-4 w-4 text-amber-300" />
+                  역전 체험
+                </button>
+                <button
+                  type="button"
+                  disabled={isPending || !activeUnlocked}
                   onClick={() => triggerRealSummon(1)}
                   className="flex items-center justify-center gap-1.5 rounded-[2px] border border-[#BDA06E]/55 bg-[#1D2530] py-2.5 text-xs font-bold text-[#EFE7D6] hover:border-[#E8CFA0] disabled:opacity-45"
                 >
                   <Coins className="h-4 w-4 text-[#DFC186]" />
-                  1회 ({GACHA_SINGLE_GOLD_COST} 금화)
+                  {activeUnlocked ? `1회 (${GACHA_SINGLE_GOLD_COST})` : "🔒 패업 필요"}
                 </button>
                 <button
                   type="button"
-                  disabled={isPending || cinematicPhase === "BUILDUP"}
+                  disabled={isPending || !activeUnlocked}
                   onClick={() => triggerRealSummon(5)}
                   className="tactics-btn-gold flex items-center justify-center gap-1.5 rounded-[2px] py-2.5 text-xs font-bold disabled:opacity-45"
                 >
                   <Sparkles className="h-4 w-4" />
-                  5연속 ({GACHA_MULTI5_GOLD_COST} 금화)
+                  {activeUnlocked ? `5연속 (${GACHA_MULTI5_GOLD_COST})` : "🔒 패업 필요"}
                 </button>
               </div>
             </>
@@ -408,7 +529,7 @@ export function RecruitTavernModal({
               allGenerals={allGenerals}
               myGenerals={myGenerals}
               defaultSubTab="HEROES"
-              title="미리보기"
+              title="도감"
               onBack={() => setTab("SUMMON")}
             />
           )}

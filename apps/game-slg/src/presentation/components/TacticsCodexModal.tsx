@@ -63,7 +63,7 @@ export function TacticsCodexModal({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-2 backdrop-blur-sm">
-      <div className="slg-frame flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/60">
+      <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#18202A] px-4 py-2.5">
           <div className="flex items-center gap-2">
             <BookOpen className="h-4 w-4 text-[#F0D395]" />
@@ -81,7 +81,7 @@ export function TacticsCodexModal({
           </button>
         </div>
 
-        <div className="space-y-3 overflow-y-auto p-4">
+        <div className="flex-1 space-y-3 overflow-y-auto p-4">
           {/* 4대 유형 해설 + 2단 필터 */}
           <div className="space-y-2 rounded-[2px] border border-[#4A5B6E]/60 bg-[#141A22] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -180,7 +180,7 @@ export function TacticsCodexModal({
           </div>
 
           {/* 전법 목록 카드 그리드 */}
-          <div className="grid max-h-[360px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 md:grid-cols-3">
+          <div className="grid max-h-[55vh] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 md:grid-cols-3">
             {filtered.map((t) => {
               const cMeta = TACTIC_CATEGORY_META[t.category];
               const sMeta = TACTIC_SCALING_META[t.scaling];

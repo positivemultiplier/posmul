@@ -4,6 +4,13 @@ import { z } from "zod";
 import { createGameContainer } from "@/application/composition-root";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
+import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
+import {
+  GACHA_BANNER_IDS,
+  getGachaBannerById,
+  isGachaBannerUnlocked,
+  type GachaBannerId,
+} from "@/domain/services/gacha-policy";
 
 export type ActionResult<T> =
   | { readonly ok: true; readonly data: T }
@@ -38,7 +45,7 @@ const DispatchMarchSchema = z.object({
   autoReturn: z.boolean().optional(),
 });
 
-const BannerEnum = z.enum(["STANDARD", "WARRIOR_PICKUP", "STRATEGIST_PICKUP"]);
+const BannerEnum = z.enum(GACHA_BANNER_IDS);
 
 const GachaRecruitSchema = z.object({
   rolls: z.union([z.literal(1), z.literal(5)]),
@@ -160,7 +167,7 @@ export async function dispatchMarchAction(input: {
 
 export async function gachaRecruitAction(input: {
   rolls: 1 | 5;
-  bannerId?: "STANDARD" | "WARRIOR_PICKUP" | "STRATEGIST_PICKUP";
+  bannerId?: GachaBannerId;
 }): Promise<ActionResult<{ readonly pull: GachaPullResponseDto; readonly snapshot: WorldSnapshotDto }>> {
   try {
     const parsed = GachaRecruitSchema.safeParse(input);
@@ -168,6 +175,27 @@ export async function gachaRecruitAction(input: {
     const container = createGameContainer();
     const actor = await container.authPort.getCurrentActor();
     if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+
+    // 패업(천하대세) 해금팩 서버 권위 검증 (Fail-Closed)
+    if (parsed.data.bannerId) {
+      const banner = getGachaBannerById(parsed.data.bannerId);
+      if (banner.requiredChronicleId) {
+        const preSnapshot = await container.getWorldSnapshot.execute(actor.userId);
+        const completedIds = evaluateChronicles({
+          tiles: preSnapshot.tiles,
+          cities: preSnapshot.cities,
+          alliances: preSnapshot.alliances,
+          bosses: preSnapshot.worldBosses,
+          claimedChronicles: preSnapshot.myPlayer?.claimedChronicles ?? [],
+        })
+          .filter((c) => c.completed)
+          .map((c) => c.spec.id);
+        if (!isGachaBannerUnlocked(parsed.data.bannerId, completedIds)) {
+          return { ok: false, error: `${banner.unlockConditionLabel} 후 이용할 수 있습니다.` };
+        }
+      }
+    }
+
     const pull = await container.gachaRecruit.execute({
       userId: actor.userId,
       rolls: parsed.data.rolls,
@@ -180,7 +208,7 @@ export async function gachaRecruitAction(input: {
 }
 
 export async function freeDailyGachaAction(input: {
-  bannerId?: "STANDARD" | "WARRIOR_PICKUP" | "STRATEGIST_PICKUP";
+  bannerId?: GachaBannerId;
 }): Promise<ActionResult<{ readonly pull: GachaPullResponseDto; readonly snapshot: WorldSnapshotDto }>> {
   try {
     const parsed = z.object({ bannerId: BannerEnum.optional() }).safeParse(input);
@@ -188,6 +216,26 @@ export async function freeDailyGachaAction(input: {
     const container = createGameContainer();
     const actor = await container.authPort.getCurrentActor();
     if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+
+    if (parsed.data.bannerId) {
+      const banner = getGachaBannerById(parsed.data.bannerId);
+      if (banner.requiredChronicleId) {
+        const preSnapshot = await container.getWorldSnapshot.execute(actor.userId);
+        const completedIds = evaluateChronicles({
+          tiles: preSnapshot.tiles,
+          cities: preSnapshot.cities,
+          alliances: preSnapshot.alliances,
+          bosses: preSnapshot.worldBosses,
+          claimedChronicles: preSnapshot.myPlayer?.claimedChronicles ?? [],
+        })
+          .filter((c) => c.completed)
+          .map((c) => c.spec.id);
+        if (!isGachaBannerUnlocked(parsed.data.bannerId, completedIds)) {
+          return { ok: false, error: `${banner.unlockConditionLabel} 후 이용할 수 있습니다.` };
+        }
+      }
+    }
+
     const pull = await container.freeDailyGacha.execute({
       userId: actor.userId,
       bannerId: parsed.data.bannerId,

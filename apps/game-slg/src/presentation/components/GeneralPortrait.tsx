@@ -1,6 +1,7 @@
 "use client";
 
 import type { GeneralEntity } from "@/domain/entities/game-models";
+import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { FACTION_BANNER } from "./TacticsHeroCard";
 
 interface GeneralPortraitProps {
@@ -8,16 +9,17 @@ interface GeneralPortraitProps {
   readonly className?: string;
 }
 
-/** 삼국지 정통 샴페인 골드 초상화 프레임 */
+/** 삼국지 정통 샴페인 골드 초상화 프레임 (AAA v2 키아트 자동 우선 적용) */
 export function GeneralPortrait({ general, className = "h-14 w-14" }: GeneralPortraitProps) {
   const style = FACTION_BANNER[general.faction];
+  const portraitSrc = resolveGeneralPortraitUrl(general);
 
-  if (general.portraitUrl) {
+  if (portraitSrc) {
     return (
       <div className={`tactics-card-frame relative overflow-hidden rounded-[2px] bg-[#182028] ${className}`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={general.portraitUrl}
+          src={portraitSrc}
           alt={general.name}
           className="h-full w-full object-cover object-top"
         />

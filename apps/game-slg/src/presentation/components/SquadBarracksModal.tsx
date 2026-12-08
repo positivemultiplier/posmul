@@ -69,6 +69,7 @@ export function SquadBarracksModal({
   onSaveSquad, onUpgradeGeneral, onEquipItem, onAwakenOrUpgradeTactic, onTrainGeneralExp, onOpenTacticsCodex, onClose,
 }: SquadBarracksModalProps) {
   const [viewMode, setViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING">(defaultViewMode);
+  const [selectedTrainingPgId, setSelectedTrainingPgId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>(squads[0]?.id ?? "");
   const current = squads.find((s) => s.id === selectedId) ?? squads[0] ?? null;
 
@@ -150,7 +151,7 @@ export function SquadBarracksModal({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-2 backdrop-blur-sm">
-      <div className="slg-frame flex max-h-[94vh] w-full max-w-[680px] flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/45">
+      <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/50">
         {/* 상단 헤더 */}
         <div className="flex items-center justify-between border-b border-[#BDA06E]/30 bg-[#18202A]/90 px-4 py-2.5">
           <h2 className="text-sm font-semibold tracking-wider text-[#EFE7D6]">
@@ -165,19 +166,29 @@ export function SquadBarracksModal({
           </button>
         </div>
 
-        <div className="overflow-y-auto p-3.5">
+        <div className="flex-1 overflow-y-auto p-3.5">
           {viewMode === "WAREHOUSE" ? (
             <HeroAndTacticsCodex
               allGenerals={allGenerals}
               myGenerals={generals}
+              equipments={equipments}
+              isPending={isPending}
               defaultSubTab="HEROES"
-              title="무장 창고"
+              title="무장 카드 창고"
+              onTrainHero={(pgId) => {
+                setSelectedTrainingPgId(pgId);
+                setViewMode("TRAINING");
+              }}
+              onEquipItem={onEquipItem}
+              onTrainExp={onTrainGeneralExp}
               onBack={() => setViewMode("SQUAD")}
             />
           ) : viewMode === "TRAINING" ? (
             <GeneralTrainingPanel
+              key={selectedTrainingPgId ?? "default-training"}
               player={player}
               generals={generals}
+              initialSelectedPgId={selectedTrainingPgId}
               equipments={equipments}
               isPending={isPending}
               onUpgradeGeneral={onUpgradeGeneral}
@@ -346,7 +357,7 @@ export function SquadBarracksModal({
                             </button>
                           )}
 
-                          {/* 병력 / 체력 */}
+                          {/* 병력 / 체력 (실제 pg.stamina 반영) */}
                           <div className="mt-1.5 space-y-0.5 text-[10px]">
                             <div className="flex justify-between text-[#A8B7C7]">
                               <span>병력</span>
@@ -357,38 +368,49 @@ export function SquadBarracksModal({
                             <div className="flex justify-between text-[#A8B7C7]">
                               <span>체력</span>
                               <span className="font-mono text-[#EFE7D6] underline decoration-[#BDA06E]/50">
-                                {pg ? "200/200" : "0/200"}
+                                {pg ? `${pg.stamina}/120` : "0/120"}
                               </span>
                             </div>
                           </div>
 
-                          {/* 전법 3슬롯 */}
-                          <div className="mt-2 space-y-1 border-t border-[#435263]/55 pt-1.5 text-[10px]">
+                          {/* 전법 3슬롯 (클릭 시 바로 해당 무장 육성/전법으로 이동!) */}
+                          <button
+                            type="button"
+                            disabled={!pg}
+                            onClick={() => {
+                              if (!pg) return;
+                              soundEngine.playClick();
+                              setSelectedTrainingPgId(pg.id);
+                              setViewMode("TRAINING");
+                            }}
+                            className="mt-2 block w-full space-y-1 border-t border-[#435263]/55 pt-1.5 text-left text-[10px] transition hover:brightness-125 disabled:cursor-default"
+                          >
                             <div className="flex items-center gap-1.5 truncate text-[#EFE7D6]">
-                              <span className="w-4 font-mono text-[#DFC186]">10</span>
+                              <span className="w-4 font-mono text-[#DFC186]">{pg ? (pg.tacticLevel ?? 1) : "-"}</span>
                               <span className="truncate font-medium">
                                 {pg ? pg.general.skillName : "고유 전법 없음"}
                               </span>
                             </div>
                             <div className="flex items-center gap-1.5 truncate text-[#C4D0DC]">
-                              <span className="w-4 font-mono text-[#DFC186]">{pg ? "10" : "-"}</span>
+                              <span className="w-4 font-mono text-[#DFC186]">{pg?.equippedTactic1 ? (pg.tacticLevel ?? 1) : "-"}</span>
                               <span className="truncate">
-                                {pg ? (pg.equippedTactic1 || subTactics?.[0] || "미장착") : "전법 슬롯 2"}
+                                {pg ? (pg.equippedTactic1 || `추천: ${subTactics?.[0] ?? "미장착"}`) : "전법 슬롯 2"}
                               </span>
                             </div>
                             <div className="flex items-center gap-1.5 truncate text-[#C4D0DC]">
-                              <span className="w-4 font-mono text-[#DFC186]">{pg ? "10" : "-"}</span>
+                              <span className="w-4 font-mono text-[#DFC186]">{pg?.equippedTactic2 ? (pg.tacticLevel ?? 1) : "-"}</span>
                               <span className="truncate">
-                                {pg ? (pg.equippedTactic2 || subTactics?.[1] || "미장착") : "전법 슬롯 3"}
+                                {pg ? (pg.equippedTactic2 || `추천: ${subTactics?.[1] ?? "미장착"}`) : "전법 슬롯 3"}
                               </span>
                             </div>
-                          </div>
+                          </button>
 
-                          {/* 보물 3슬롯 (무기·명마·병서) 미니 인디케이터 */}
+                          {/* 보물 3슬롯 (클릭 시 정확히 이 무장의 pg.id 전달!) */}
                           <EquipmentSlotBadges
                             pg={pg}
                             onOpenTraining={() => {
                               soundEngine.playClick();
+                              if (pg) setSelectedTrainingPgId(pg.id);
                               setViewMode("TRAINING");
                             }}
                           />

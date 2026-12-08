@@ -1,43 +1,141 @@
 import type { GeneralEntity } from "../entities/game-models";
 
 /**
- * 게임산업법 확률형 아이템 정보공개 준수 투명 확률표 + 3대 픽업 배너 (30회 5★ 천장)
+ * 게임산업법 확률형 아이템 정보공개 준수 투명 확률표 + 정통 삼국지 SLG ‘패업(覇業) 연동 8대 뽑기팩’
+ * - 상시 등용팩 3종 (시즌 시작부터 상시 오픈)
+ * - 패업 해금팩 5종 (천하대세 제1장~제5장 달성 시 순차 해금, 5★ 확률 우대 & 단축 천장)
  */
-export type GachaBannerId = "STANDARD" | "WARRIOR_PICKUP" | "STRATEGIST_PICKUP";
+export const GACHA_BANNER_IDS = [
+  "STANDARD",
+  "WARRIOR_PICKUP",
+  "STRATEGIST_PICKUP",
+  "HEGEMONY_CH1_TURBAN",
+  "HEGEMONY_CH2_ALLIANCE",
+  "HEGEMONY_CH3_GUANDU",
+  "HEGEMONY_CH4_REDCLIFF",
+  "HEGEMONY_CH5_LUOYANG",
+] as const;
+
+export type GachaBannerId = (typeof GACHA_BANNER_IDS)[number];
 
 export interface GachaBannerConfig {
   readonly id: GachaBannerId;
+  readonly kind: "PERMANENT" | "HEGEMONY";
   readonly title: string;
   readonly subtitle: string;
   readonly badge: string;
   readonly featuredCodes: ReadonlyArray<string>;
   readonly accentClass: string;
+  /** null이면 시즌 시작부터 상시 오픈, 문자열이면 해당 천하대세(패업) 챕터 완료 시 해금 */
+  readonly requiredChronicleId: string | null;
+  readonly unlockConditionLabel: string;
+  /** 패업 해금팩 전용 5★ 확률 우대 (미지정 시 기본 8%) */
+  readonly rarity5RateOverride?: number;
+  /** 패업 해금팩 전용 단축 천장 (미지정 시 기본 30회) */
+  readonly pityLimitOverride?: number;
 }
 
 export const GACHA_BANNERS: ReadonlyArray<GachaBannerConfig> = [
+  // === 1. 상시 등용팩 (3종) ===
   {
     id: "WARRIOR_PICKUP",
+    kind: "PERMANENT",
     title: "패왕강림 · 무쌍 명장",
     subtitle: "여포 · 관우 · 장비 · 조운 · 장료 5★ 등장 확률 UP!",
     badge: "PICK UP",
     featuredCodes: ["LU_BU", "GUAN_YU", "ZHANG_FEI", "ZHAO_YUN", "ZHANG_LIAO"],
     accentClass: "from-red-950/80 via-amber-950/60 to-ink-950",
+    requiredChronicleId: null,
+    unlockConditionLabel: "상시 오픈",
   },
   {
     id: "STRATEGIST_PICKUP",
+    kind: "PERMANENT",
     title: "와룡봉추 · 신산 책사",
-    subtitle: "제갈량 · 사마의 · 주유 · 조조 · 화타 5★ 등장 확률 UP!",
+    subtitle: "제갈량 · 사마의 · 주유 · 조조 · 곽가 5★ 등장 확률 UP!",
     badge: "책사 특선",
-    featuredCodes: ["ZHUGE_LIANG", "SIMA_YI", "ZHOU_YU", "CAO_CAO", "HUA_TUO"],
+    featuredCodes: ["ZHUGE_LIANG", "SIMA_YI", "ZHOU_YU", "CAO_CAO", "GUO_JIA"],
     accentClass: "from-indigo-950/80 via-sky-950/60 to-ink-950",
+    requiredChronicleId: null,
+    unlockConditionLabel: "상시 오픈",
   },
   {
     id: "STANDARD",
+    kind: "PERMANENT",
     title: "천하명장 · 상시 등용",
     subtitle: "위·촉·오·군웅 삼국지 24명 전체 명장 균등 등용",
     badge: "상시",
-    featuredCodes: ["CAO_CAO", "LIU_BEI", "SUN_QUAN", "GUAN_YU", "ZHOU_YU", "LU_BU"],
+    featuredCodes: ["CAO_CAO", "LIU_BEI", "SUN_QUAN", "GUAN_YU", "ZHAO_YUN", "LU_BU"],
     accentClass: "from-stone-900/90 via-amber-950/40 to-ink-950",
+    requiredChronicleId: null,
+    unlockConditionLabel: "상시 오픈",
+  },
+
+  // === 2. 패업(천하대세) 단계별 해금팩 (5종) ===
+  {
+    id: "HEGEMONY_CH1_TURBAN",
+    kind: "HEGEMONY",
+    title: "패업 I · 도원결의 영걸팩",
+    subtitle: "유비 · 관우 · 장비 · 조운 · 화타 집중 등용 (5★ 10% 우대)",
+    badge: "제1장 패업",
+    featuredCodes: ["LIU_BEI", "GUAN_YU", "ZHANG_FEI", "ZHAO_YUN", "HUA_TUO"],
+    accentClass: "from-emerald-950/85 via-teal-950/60 to-ink-950",
+    requiredChronicleId: "CH1_YELLOW_TURBAN",
+    unlockConditionLabel: "제1장 [황건의 난] 패업 달성 시 해금",
+    rarity5RateOverride: 0.1,
+    pityLimitOverride: 25,
+  },
+  {
+    id: "HEGEMONY_CH2_ALLIANCE",
+    kind: "HEGEMONY",
+    title: "패업 II · 군웅할거 무쌍팩",
+    subtitle: "여포 · 초선 · 조조 · 원소 · 공손찬 집중 등용 (5★ 10% 우대)",
+    badge: "제2장 패업",
+    featuredCodes: ["LU_BU", "DIAO_CHAN", "CAO_CAO", "YUAN_SHAO", "GONGSUN_ZAN"],
+    accentClass: "from-purple-950/85 via-rose-950/60 to-ink-950",
+    requiredChronicleId: "CH2_ANTI_DONGZHUO",
+    unlockConditionLabel: "제2장 [반동탁 연합] 패업 달성 시 해금",
+    rarity5RateOverride: 0.1,
+    pityLimitOverride: 25,
+  },
+  {
+    id: "HEGEMONY_CH3_GUANDU",
+    kind: "HEGEMONY",
+    title: "패업 III · 관도 위무 정예팩",
+    subtitle: "조조 · 곽가 · 하후돈 · 장료 · 허저 위나라 정예 (5★ 10% 우대)",
+    badge: "제3장 패업",
+    featuredCodes: ["CAO_CAO", "GUO_JIA", "XIAHOU_DUN", "ZHANG_LIAO", "XU_CHU"],
+    accentClass: "from-blue-950/85 via-slate-900/70 to-ink-950",
+    requiredChronicleId: "CH3_GUANDU",
+    unlockConditionLabel: "제3장 [관도대전] 패업 달성 시 해금",
+    rarity5RateOverride: 0.1,
+    pityLimitOverride: 25,
+  },
+  {
+    id: "HEGEMONY_CH4_REDCLIFF",
+    kind: "HEGEMONY",
+    title: "패업 IV · 적벽 강동 화공팩",
+    subtitle: "손권 · 주유 · 육손 · 손상향 · 감녕 오나라 최정예 (5★ 10% 우대)",
+    badge: "제4장 패업",
+    featuredCodes: ["SUN_QUAN", "ZHOU_YU", "LU_XUN", "SUN_SHANGXIANG", "GAN_NING"],
+    accentClass: "from-red-950/90 via-orange-950/65 to-ink-950",
+    requiredChronicleId: "CH4_RED_CLIFF",
+    unlockConditionLabel: "제4장 [적벽대전] 패업 달성 시 해금",
+    rarity5RateOverride: 0.1,
+    pityLimitOverride: 25,
+  },
+  {
+    id: "HEGEMONY_CH5_LUOYANG",
+    kind: "HEGEMONY",
+    title: "패업 V · 천하패업 황성 종결팩",
+    subtitle: "제갈량 · 사마의 · 조조 · 유비 · 손권 · 여포 (5★ 12% · 20회 천장!)",
+    badge: "최종 패업",
+    featuredCodes: ["ZHUGE_LIANG", "SIMA_YI", "CAO_CAO", "LIU_BEI", "SUN_QUAN", "LU_BU"],
+    accentClass: "from-amber-900/90 via-yellow-950/70 to-ink-950",
+    requiredChronicleId: "CH5_LUOYANG",
+    unlockConditionLabel: "제5장 [낙양 쟁패] 천하 황성 점령 시 해금",
+    rarity5RateOverride: 0.12,
+    pityLimitOverride: 20,
   },
 ];
 
@@ -50,6 +148,8 @@ export const GENERAL_SUMMON_QUOTES: Record<string, string> = {
   ZHUGE_LIANG: "천시의 흐름이 이미 이 손바닥 안에 들어와 있소.",
   LIU_BEI: "인덕으로 백성을 품고 한실의 대업을 일으키겠소.",
   CAO_CAO: "난세의 영웅은 오직 나 조맹덕뿐! 천하를 취하리라.",
+  GUO_JIA: "십승십패, 이미 승부의 끝은 내 머릿속에 그려졌소.",
+  SUN_SHANGXIANG: "강동의 활시위가 향하는 곳에 적의 퇴로는 없다!",
   ZHANG_LIAO: "합비의 돌풍처럼 적진을 단숨에 돌파하겠다!",
   XIAHOU_DUN: "물러섬은 없다. 전군이여 나를 따르라!",
   SIMA_YI: "끝까지 기다리는 자가 최후의 천하를 얻는 법이지.",
@@ -58,6 +158,7 @@ export const GENERAL_SUMMON_QUOTES: Record<string, string> = {
   GAN_NING: "방울 소리가 들리면 이미 승부는 끝난 것이다!",
   LU_XUN: "불길은 작은 불씨에서 시작되어 대군을 삼키는 법.",
   HUA_TUO: "전장의 상처를 치유해 대군의 명맥을 지키겠소.",
+  DIAO_CHAN: "달빛 아래 한 번의 미소로 난세의 판을 바꾸겠어요.",
 };
 
 export const GACHA_PITY_LIMIT = 30;
@@ -77,6 +178,42 @@ export interface GachaRollOutcome {
   readonly goldCost: number;
 }
 
+export function getGachaBannerById(bannerId: GachaBannerId): GachaBannerConfig {
+  return GACHA_BANNERS.find((b) => b.id === bannerId) ?? GACHA_BANNERS[2]!;
+}
+
+/** 서버 패업(천하대세) 완료 목록 기준으로 특정 뽑기팩이 해금되었는지 판정 */
+export function isGachaBannerUnlocked(
+  bannerId: GachaBannerId,
+  completedChronicleIds: ReadonlySet<string> | ReadonlyArray<string>
+): boolean {
+  const banner = getGachaBannerById(bannerId);
+  if (!banner.requiredChronicleId) return true;
+  if (Array.isArray(completedChronicleIds)) {
+    return completedChronicleIds.includes(banner.requiredChronicleId);
+  }
+  return (completedChronicleIds as ReadonlySet<string>).has(banner.requiredChronicleId);
+}
+
+/** 배너별 실효 5★ 확률 · 천장 횟수 반환 */
+export function getBannerEffectiveRules(bannerId: GachaBannerId): {
+  readonly rarity5Rate: number;
+  readonly rarity4Rate: number;
+  readonly rarity3Rate: number;
+  readonly pityLimit: number;
+} {
+  const banner = getGachaBannerById(bannerId);
+  const rarity5Rate = banner.rarity5RateOverride ?? GACHA_RATES.rarity5;
+  const rarity4Rate = GACHA_RATES.rarity4;
+  const rarity3Rate = Math.max(0, Number((1 - rarity5Rate - rarity4Rate).toFixed(4)));
+  return {
+    rarity5Rate,
+    rarity4Rate,
+    rarity3Rate,
+    pityLimit: banner.pityLimitOverride ?? GACHA_PITY_LIMIT,
+  };
+}
+
 function createSeededRng(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
@@ -87,7 +224,7 @@ function createSeededRng(seed: number): () => number {
   };
 }
 
-/** 소프트 가챠 추첨 순수 도메인 서비스 (배너 픽업 가중치 + 30회 천장 보장) */
+/** 소프트 가챠 추첨 순수 도메인 서비스 (배너 픽업 가중치 + 패업 팩 우대 확률/단축 천장 보장) */
 export function rollGachaGenerals(params: {
   readonly pool: ReadonlyArray<GeneralEntity>;
   readonly rolls: 1 | 5;
@@ -100,8 +237,9 @@ export function rollGachaGenerals(params: {
     throw new Error("등용 가능한 장수 풀이 비어 있습니다.");
   }
 
-  const banner = GACHA_BANNERS.find((b) => b.id === bannerId) ?? GACHA_BANNERS[2];
-  const featuredSet = new Set(banner?.featuredCodes ?? []);
+  const banner = getGachaBannerById(bannerId);
+  const rules = getBannerEffectiveRules(bannerId);
+  const featuredSet = new Set(banner.featuredCodes);
 
   const rng = createSeededRng(seed);
   const pool5 = pool.filter((g) => g.rarity >= 5);
@@ -117,22 +255,22 @@ export function rollGachaGenerals(params: {
     pity += 1;
     let bucket: ReadonlyArray<GeneralEntity>;
 
-    if (pity >= GACHA_PITY_LIMIT && pool5.length > 0) {
+    if (pity >= rules.pityLimit && pool5.length > 0) {
       bucket =
-        bannerId !== "STANDARD" && featuredPool5.length > 0 && rng() < 0.75
+        bannerId !== "STANDARD" && featuredPool5.length > 0 && rng() < 0.78
           ? featuredPool5
           : pool5;
       pity = 0;
       triggeredPity = true;
     } else {
       const roll = rng();
-      if (roll < GACHA_RATES.rarity5 && pool5.length > 0) {
+      if (roll < rules.rarity5Rate && pool5.length > 0) {
         bucket =
-          bannerId !== "STANDARD" && featuredPool5.length > 0 && rng() < 0.65
+          bannerId !== "STANDARD" && featuredPool5.length > 0 && rng() < 0.7
             ? featuredPool5
             : pool5;
         pity = 0;
-      } else if (roll < GACHA_RATES.rarity5 + GACHA_RATES.rarity4 && pool4.length > 0) {
+      } else if (roll < rules.rarity5Rate + rules.rarity4Rate && pool4.length > 0) {
         bucket = pool4;
       } else if (pool3.length > 0) {
         bucket = pool3;

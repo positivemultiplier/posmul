@@ -2,6 +2,7 @@
 
 import type { GeneralEntity } from "@/domain/entities/game-models";
 import type { TroopType } from "@/domain/value-objects/troop-type";
+import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 
 export const FACTION_BANNER: Record<
   GeneralEntity["faction"],
@@ -244,6 +245,7 @@ export function TacticsHeroCard({
   onClick,
 }: TacticsHeroCardProps) {
   const fStyle = FACTION_BANNER[general.faction];
+  const portraitSrc = resolveGeneralPortraitUrl(general);
   const troopChar = getPrimaryTroopSymbol(general, preferredTroop);
   const gradeLabel =
     general.rarity >= 5
@@ -269,11 +271,11 @@ export function TacticsHeroCard({
             : ""
       }`}
     >
-      {/* 배경 초상화 또는 고품격 동양 무장 실루엣 */}
-      {general.portraitUrl ? (
+      {/* 배경 초상화(AAA v2 키아트 자동 우선) 또는 고품격 무장 실루엣 */}
+      {portraitSrc ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={general.portraitUrl}
+          src={portraitSrc}
           alt={general.name}
           className={`h-full w-full object-cover object-top transition duration-300 ${
             owned ? "group-hover:scale-[1.03]" : "brightness-[0.42] saturate-[0.45]"

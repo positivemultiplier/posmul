@@ -7,7 +7,7 @@
  * - 무장 등용 시네마틱 테마: gacha-summon-epic.wav?v=2 (자동 덕킹)
  */
 
-export type BgmTrackMode = "OFF" | "PEACE" | "WAR";
+export type BgmTrackMode = "OFF" | "PEACE" | "WAR" | "CALM" | "LAST_STAND";
 
 type SfxKey =
   | "click"
@@ -17,11 +17,19 @@ type SfxKey =
   | "bossRoar"
   | "treasure"
   | "heal"
-  | "fanfare";
+  | "fanfare"
+  | "conscriptDone"
+  | "marchCavalry"
+  | "catapultHit"
+  | "wallBreach"
+  | "lastStandHorn"
+  | "levelupChime";
 
 const BGM_URLS: Record<Exclude<BgmTrackMode, "OFF">, string> = {
   PEACE: "/assets/audio/bgm-middle-plains.wav?v=2",
   WAR: "/assets/audio/bgm-war-siege.wav?v=2",
+  CALM: "/assets/audio/bgm-castle-calm.wav?v=1",
+  LAST_STAND: "/assets/audio/bgm-last-stand.wav?v=1",
 };
 
 const SFX_URLS: Record<SfxKey, string> = {
@@ -33,17 +41,73 @@ const SFX_URLS: Record<SfxKey, string> = {
   treasure: "/assets/audio/sfx-treasure-chime.wav?v=2",
   heal: "/assets/audio/sfx-heal-chime.wav?v=2",
   fanfare: "/assets/audio/sfx-fanfare-victory.wav?v=2",
+  conscriptDone: "/assets/audio/sfx-conscript-done.wav?v=1",
+  marchCavalry: "/assets/audio/sfx-march-cavalry.wav?v=1",
+  catapultHit: "/assets/audio/sfx-catapult-hit.wav?v=1",
+  wallBreach: "/assets/audio/sfx-wall-breach.wav?v=1",
+  lastStandHorn: "/assets/audio/sfx-last-stand-horn.wav?v=1",
+  levelupChime: "/assets/audio/sfx-levelup-chime.wav?v=1",
 };
 
 class SlgSoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private bgmVolume = 0.46;
+  private sfxVolume = 0.78;
   private bgmMode: BgmTrackMode = "OFF";
   private bgmAudio: HTMLAudioElement | null = null;
   private gachaAudio: HTMLAudioElement | null = null;
   private restoreTimer: number | null = null;
   private sfxBuffers = new Map<SfxKey, AudioBuffer>();
   private loadingSfx = new Map<SfxKey, Promise<AudioBuffer | null>>();
+
+  constructor() {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem("posmul_slg_audio_prefs_v1");
+        if (raw) {
+          const parsed = JSON.parse(raw) as { muted?: boolean; bgmVolume?: number; sfxVolume?: number };
+          if (typeof parsed.muted === "boolean") this.muted = parsed.muted;
+          if (typeof parsed.bgmVolume === "number") this.bgmVolume = Math.max(0, Math.min(1, parsed.bgmVolume));
+          if (typeof parsed.sfxVolume === "number") this.sfxVolume = Math.max(0, Math.min(1, parsed.sfxVolume));
+        }
+      } catch {
+        // 기본값 유지
+      }
+    }
+  }
+
+  private persistAudioPrefs(): void {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(
+        "posmul_slg_audio_prefs_v1",
+        JSON.stringify({ muted: this.muted, bgmVolume: this.bgmVolume, sfxVolume: this.sfxVolume })
+      );
+    } catch {
+      // 스토리지 제한 무시
+    }
+  }
+
+  getBgmVolume(): number {
+    return this.bgmVolume;
+  }
+
+  getSfxVolume(): number {
+    return this.sfxVolume;
+  }
+
+  setBgmVolume(vol: number): void {
+    this.bgmVolume = Math.max(0, Math.min(1, vol));
+    if (this.bgmAudio) this.bgmAudio.volume = this.bgmVolume;
+    this.persistAudioPrefs();
+  }
+
+  setSfxVolume(vol: number): void {
+    this.sfxVolume = Math.max(0, Math.min(1, vol));
+    if (this.gachaAudio) this.gachaAudio.volume = Math.min(1, this.sfxVolume + 0.1);
+    this.persistAudioPrefs();
+  }
 
   private getContext(): AudioContext | null {
     if (this.muted || typeof window === "undefined") return null;
@@ -89,13 +153,14 @@ class SlgSoundEngine {
   private playSample(key: SfxKey, volume = 0.72): void {
     const ctx = this.getContext();
     if (!ctx) return;
+    const scaled = Math.max(0, Math.min(1, volume * this.sfxVolume));
 
     const cached = this.sfxBuffers.get(key);
     if (cached) {
       const src = ctx.createBufferSource();
       const gain = ctx.createGain();
       src.buffer = cached;
-      gain.gain.value = volume;
+      gain.gain.value = scaled;
       src.connect(gain).connect(ctx.destination);
       src.start();
       return;
@@ -107,7 +172,7 @@ class SlgSoundEngine {
       const src = this.ctx.createBufferSource();
       const gain = this.ctx.createGain();
       src.buffer = buf;
-      gain.gain.value = volume;
+      gain.gain.value = scaled;
       src.connect(gain).connect(this.ctx.destination);
       src.start();
     });
@@ -137,13 +202,15 @@ class SlgSoundEngine {
     this.muted = !this.muted;
     if (this.bgmAudio) this.bgmAudio.muted = this.muted;
     if (this.gachaAudio) this.gachaAudio.muted = this.muted;
+    this.persistAudioPrefs();
     return this.muted;
   }
 
-  /** BGM 트랙 순환: OFF → 중원 심포니(PEACE) → 전장 군악(WAR) → OFF */
+  /** BGM 4트랙 순환: OFF → 주성 평화(CALM) → 중원 심포니(PEACE) → 전장 군악(WAR) → 배수진 결전(LAST_STAND) → OFF */
   cycleBgmMode(): BgmTrackMode {
-    const next: BgmTrackMode =
-      this.bgmMode === "OFF" ? "PEACE" : this.bgmMode === "PEACE" ? "WAR" : "OFF";
+    const order: ReadonlyArray<BgmTrackMode> = ["OFF", "CALM", "PEACE", "WAR", "LAST_STAND"];
+    const idx = order.indexOf(this.bgmMode);
+    const next = order[(idx + 1) % order.length] ?? "OFF";
     this.setBgmMode(next);
     return this.bgmMode;
   }
@@ -171,7 +238,7 @@ class SlgSoundEngine {
       this.bgmAudio.loop = true;
     }
 
-    this.bgmAudio.volume = mode === "WAR" ? 0.44 : 0.48;
+    this.bgmAudio.volume = this.bgmVolume;
     this.bgmAudio.muted = this.muted;
     this.bgmMode = mode;
     this.preloadCoreSfx();
@@ -251,6 +318,30 @@ class SlgSoundEngine {
 
   playFanfare(epic = false): void {
     this.playSample("fanfare", epic ? 0.82 : 0.62);
+  }
+
+  playConscriptDone(): void {
+    this.playSample("conscriptDone", 0.78);
+  }
+
+  playMarchCavalry(): void {
+    this.playSample("marchCavalry", 0.72);
+  }
+
+  playCatapultHit(): void {
+    this.playSample("catapultHit", 0.8);
+  }
+
+  playWallBreach(): void {
+    this.playSample("wallBreach", 0.86);
+  }
+
+  playLastStandHorn(): void {
+    this.playSample("lastStandHorn", 0.82);
+  }
+
+  playLevelupChime(): void {
+    this.playSample("levelupChime", 0.72);
   }
 }
 

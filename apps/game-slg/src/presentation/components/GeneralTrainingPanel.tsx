@@ -23,6 +23,7 @@ import { TacticsHeroCard } from "./TacticsHeroCard";
 interface GeneralTrainingPanelProps {
   readonly player: PlayerEntity;
   readonly generals: ReadonlyArray<PlayerGeneralEntity>;
+  readonly initialSelectedPgId?: string | null;
   readonly equipments?: ReadonlyArray<PlayerEquipmentEntity>;
   readonly isPending: boolean;
   readonly onUpgradeGeneral: (params: {
@@ -50,6 +51,7 @@ interface GeneralTrainingPanelProps {
 export function GeneralTrainingPanel({
   player,
   generals,
+  initialSelectedPgId,
   equipments = [],
   isPending,
   onUpgradeGeneral,
@@ -59,7 +61,11 @@ export function GeneralTrainingPanel({
   onOpenTacticsCodex,
   onBack,
 }: GeneralTrainingPanelProps) {
-  const [selectedPgId, setSelectedPgId] = useState<string>(generals[0]?.id ?? "");
+  const initialPg =
+    (initialSelectedPgId ? generals.find((pg) => pg.id === initialSelectedPgId) : null) ??
+    generals[0] ??
+    null;
+  const [selectedPgId, setSelectedPgId] = useState<string>(initialPg?.id ?? "");
   const current = generals.find((pg) => pg.id === selectedPgId) ?? generals[0] ?? null;
 
   const [tactic1, setTactic1] = useState<string>(current?.equippedTactic1 ?? "");

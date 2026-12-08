@@ -47,7 +47,7 @@ export function AllianceModal({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
-      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-bronze-500/45 bg-ink-900 shadow-2xl">
+      <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
         <div className="flex items-center justify-between border-b border-bronze-500/30 px-4 py-3">
           <div className="flex items-center gap-2">
             <Flag className="h-5 w-5 text-imperial-gold" />
@@ -67,7 +67,7 @@ export function AllianceModal({
           </button>
         </div>
 
-        <div className="space-y-4 overflow-y-auto p-4">
+        <div className="flex-1 space-y-4 overflow-y-auto p-4">
           {myAlliance ? (
             <>
             <div className="rounded-xl border border-imperial-gold/45 bg-imperial-gold/10 p-4">

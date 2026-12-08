@@ -56,9 +56,14 @@ const PROP_URLS: Readonly<Record<Exclude<TerrainType, "PLAIN">, string>> = {
 type FieldStructureKey = "FORT" | "WATCHTOWER" | "BARRICADE";
 
 const FORTIFICATION_URLS: Readonly<Record<FieldStructureKey, string>> = {
-  FORT: "/assets/map/props/FORT.png?v=1",
+  FORT: "/assets/map/props/FORT_V2.png?v=2",
   WATCHTOWER: "/assets/map/props/WATCHTOWER.png?v=1",
   BARRICADE: "/assets/map/props/BARRICADE.png?v=1",
+};
+
+/** 고레벨 자원지(Lv.7~10) 전용 3D 대형 스프라이트 오버라이드 */
+const HIGH_TIER_PROP_URLS: Partial<Record<Exclude<TerrainType, "PLAIN">, string>> = {
+  IRON: "/assets/map/props/IRON_T3.png?v=2",
 };
 
 function parseHexColor(hex: string): number {
@@ -92,8 +97,10 @@ export class PixiWorldEngine {
   private layerProps: PIXI.Container | null = null;
   private layerTerritory: PIXI.Graphics | null = null;
   private layerStructures: PIXI.Container | null = null;
+  private layerAtmosphere: PIXI.Container | null = null;
   private groundTexture: PIXI.Texture | null = null;
   private propTextures: Partial<Record<Exclude<TerrainType, "PLAIN">, PIXI.Texture>> = {};
+  private highTierPropTextures: Partial<Record<Exclude<TerrainType, "PLAIN">, PIXI.Texture>> = {};
   private structureTextures: Partial<Record<FieldStructureKey, PIXI.Texture>> = {};
   private destroyed = false;
   private initialized = false;
@@ -123,11 +130,20 @@ export class PixiWorldEngine {
 
     this.app = app;
 
-    const [groundTex, propEntries, fortEntries] = await Promise.all([
+    const [groundTex, propEntries, highTierEntries, fortEntries] = await Promise.all([
       PIXI.Assets.load<PIXI.Texture>("/assets/map/ground-seamless.jpg?v=1").catch(() => null),
       Promise.all(
         (Object.entries(PROP_URLS) as Array<[Exclude<TerrainType, "PLAIN">, string]>).map(
           async ([key, url]) => {
+            const tex = await PIXI.Assets.load<PIXI.Texture>(url).catch(() => null);
+            return [key, tex] as const;
+          }
+        )
+      ),
+      Promise.all(
+        (Object.entries(HIGH_TIER_PROP_URLS) as Array<[Exclude<TerrainType, "PLAIN">, string]>).map(
+          async ([key, url]) => {
+            if (!url) return [key, null] as const;
             const tex = await PIXI.Assets.load<PIXI.Texture>(url).catch(() => null);
             return [key, tex] as const;
           }
@@ -152,6 +168,9 @@ export class PixiWorldEngine {
     for (const [k, tex] of propEntries) {
       if (tex) this.propTextures[k] = tex;
     }
+    for (const [k, tex] of highTierEntries) {
+      if (tex) this.highTierPropTextures[k] = tex;
+    }
     for (const [k, tex] of fortEntries) {
       if (tex) this.structureTextures[k] = tex;
     }
@@ -162,6 +181,31 @@ export class PixiWorldEngine {
     const layerProps = new PIXI.Container();
     const layerTerritory = new PIXI.Graphics();
     const layerStructures = new PIXI.Container();
+    const layerAtmosphere = new PIXI.Container();
+
+    // 살아 숨 쉬는 월드맵 대기 연출: 은은하게 흘러가는 60fps 구름 그림자 패치
+    const cloudShadows: PIXI.Graphics[] = [];
+    for (let i = 0; i < 14; i++) {
+      const g = new PIXI.Graphics();
+      const rx = 140 + (i % 4) * 55;
+      const ry = 70 + (i % 3) * 30;
+      g.ellipse(0, 0, rx, ry).fill({ color: 0x0b1218, alpha: 0.11 });
+      g.ellipse(rx * 0.35, -ry * 0.25, rx * 0.65, ry * 0.65).fill({ color: 0x0b1218, alpha: 0.08 });
+      g.x = ((i * 430) % 3400) - 300;
+      g.y = ((i * 290) % 2400) - 100;
+      layerAtmosphere.addChild(g);
+      cloudShadows.push(g);
+    }
+    app.ticker.add((ticker) => {
+      const dt = ticker.deltaTime;
+      for (let i = 0; i < cloudShadows.length; i++) {
+        const c = cloudShadows[i]!;
+        c.x += (0.28 + (i % 3) * 0.1) * dt;
+        c.y += 0.08 * dt;
+        if (c.x > 3300) c.x = -350;
+        if (c.y > 2500) c.y = -150;
+      }
+    });
 
     if (this.groundTexture) {
       const tiling = new PIXI.TilingSprite({
@@ -190,7 +234,7 @@ export class PixiWorldEngine {
     const gridGraphics = new PIXI.Graphics();
     layerGround.addChild(gridGraphics);
 
-    world.addChild(layerGround, layerRivers, layerProps, layerTerritory, layerStructures);
+    world.addChild(layerGround, layerRivers, layerProps, layerTerritory, layerStructures, layerAtmosphere);
     app.stage.addChild(world);
 
     this.worldContainer = world;
@@ -200,6 +244,7 @@ export class PixiWorldEngine {
     this.layerProps = layerProps;
     this.layerTerritory = layerTerritory;
     this.layerStructures = layerStructures;
+    this.layerAtmosphere = layerAtmosphere;
     this.initialized = true;
   }
 
@@ -276,7 +321,10 @@ export class PixiWorldEngine {
 
     for (const tile of sortedTiles) {
       if (tile.terrain === "PLAIN" || tile.terrain === "CITY" || tile.terrain === "RIVER") continue;
-      const tex = this.propTextures[tile.terrain];
+      const isHighTier = tile.resourceLevel >= 7;
+      const tex =
+        (isHighTier ? this.highTierPropTextures[tile.terrain] : undefined) ??
+        this.propTextures[tile.terrain];
       if (!tex) continue;
 
       const { x, y } = new HexCoord(tile.q, tile.r).toPixel(HEX_SIZE);
@@ -287,19 +335,38 @@ export class PixiWorldEngine {
 
       const hash = Math.abs(tile.q * 31 + tile.r * 17);
       const flipX = hash % 2 === 0 ? 1 : -1;
-      const jitter = 0.94 + (hash % 15) * 0.012;
+      const jitter = 0.96 + (hash % 9) * 0.01;
 
-      let baseDiameter = HEX_SIZE * 1.9;
+      // 토지 레벨(Lv.1~10)에 비례해 시각적 크기가 확실히 커지는 성장 곡선!
+      const lv = Math.max(1, Math.min(10, tile.resourceLevel || 1));
+      const levelScaleMult = 0.74 + (lv - 1) * 0.068; // Lv.1: 0.74x → Lv.5: 1.01x → Lv.10: 1.35x
+
+      let baseDiameter = HEX_SIZE * 1.85 * levelScaleMult;
       if (tile.terrain === "MOUNTAIN") {
         baseDiameter = HEX_SIZE * 2.55;
         sprite.y = y - 6;
-      } else if (tile.terrain === "FOREST") {
-        baseDiameter = HEX_SIZE * 2.18;
       } else if (tile.terrain === "PASS") {
-        baseDiameter = HEX_SIZE * 2.15;
-      } else if (tile.resourceLevel >= 8) {
-        baseDiameter = HEX_SIZE * 2.08;
-        sprite.tint = 0xfff5d6;
+        baseDiameter = HEX_SIZE * 2.18;
+      } else if (tile.terrain === "FOREST") {
+        baseDiameter = HEX_SIZE * 2.02 * levelScaleMult;
+      }
+
+      // 고레벨 자원지(Lv.7+) 입체 바닥 그림자 + 은은한 황금 햇살 강조
+      if (
+        isHighTier &&
+        (tile.terrain === "FARM" ||
+          tile.terrain === "FOREST" ||
+          tile.terrain === "IRON" ||
+          tile.terrain === "QUARRY")
+      ) {
+        const shadow = new PIXI.Graphics();
+        shadow
+          .ellipse(x + 3, y + 6, baseDiameter * 0.36, baseDiameter * 0.22)
+          .fill({ color: 0x090d0a, alpha: 0.34 });
+        this.layerProps.addChild(shadow);
+        if (lv >= 8 && !this.highTierPropTextures[tile.terrain]) {
+          sprite.tint = 0xfff3cc;
+        }
       }
 
       const scale = (baseDiameter / tex.width) * jitter;
@@ -451,5 +518,6 @@ export class PixiWorldEngine {
     this.layerProps = null;
     this.layerTerritory = null;
     this.layerStructures = null;
+    this.layerAtmosphere = null;
   }
 }

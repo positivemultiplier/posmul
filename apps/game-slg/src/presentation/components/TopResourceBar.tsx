@@ -1,14 +1,23 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Coins, Compass, Flame, Gift, Hammer, Mountain, Music, Shield, ShieldCheck, Trophy, Volume2, VolumeX, Wheat } from "lucide-react";
+import { Compass, Crown, Gift, Settings, Shield, ShieldCheck, Trophy } from "lucide-react";
 import type { MapBookmark, PlayerEntity, SeasonConfig, SquadEntity } from "@/domain/entities/game-models";
 import { computeSyncedResources } from "@/domain/services/resource-sync.service";
 import { getPeaceShieldRemainingSeconds } from "@/domain/services/slg-mega-systems";
 import { isNightShieldActive } from "@/domain/services/territory-policy";
-import { soundEngine, type BgmTrackMode } from "../assets/sound-engine";
+import { soundEngine } from "../assets/sound-engine";
+import type { LordAppearancePrefs } from "./AppearanceModal";
 import { BookmarkQuickDrawer } from "./BookmarkQuickDrawer";
-import { QolSettingsPopover, type QolUpdatePayload } from "./QolSettingsPopover";
+import type { QolUpdatePayload } from "./QolSettingsPopover";
+
+const BANNER_ICON_SRC: Readonly<Record<LordAppearancePrefs["bannerIcon"], string>> = {
+  WEI: "/assets/ui/factions/faction-wei.svg",
+  SHU: "/assets/ui/factions/faction-shu.svg",
+  WU: "/assets/ui/factions/faction-wu.svg",
+  QUN: "/assets/ui/factions/faction-qun.svg",
+  DONATION: "/assets/ui/system/badge-donation-city.svg",
+};
 
 interface TopResourceBarProps {
   readonly season: SeasonConfig;
@@ -25,35 +34,50 @@ interface TopResourceBarProps {
   readonly onJumpToCoord?: (q: number, r: number) => void;
   readonly onSaveBookmarks?: (bookmarks: ReadonlyArray<MapBookmark>) => void;
   readonly onOpenWelfare?: () => void;
+  readonly onOpenSettings?: () => void;
   readonly onOpenAuth: () => void;
   readonly onOpenRanking?: () => void;
 }
 
+/** 상단 자원·군주 HUD (개별 BGM·음소거·QoL 버튼은 모두 [설정] 모달로 깔끔히 일원화) */
 export function TopResourceBar({
   season,
   player,
   ownedTileCount,
   roadCount = 0,
-  squads = [],
-  showTileLevels = true,
-  showSupplyRange = true,
   isPending = false,
-  onToggleTileLevels,
-  onToggleSupplyRange,
-  onUpdateQol,
   onJumpToCoord,
   onSaveBookmarks,
   onOpenWelfare,
+  onOpenSettings,
   onOpenAuth,
   onOpenRanking,
 }: TopResourceBarProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [muted, setMuted] = useState<boolean>(false);
-  const [bgmMode, setBgmMode] = useState<BgmTrackMode>("OFF");
+  const [appearance, setAppearance] = useState<LordAppearancePrefs | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const load = () => {
+      try {
+        const raw = window.localStorage.getItem("posmul_slg_appearance_v1");
+        if (raw) setAppearance(JSON.parse(raw) as LordAppearancePrefs);
+      } catch {
+        // 무시
+      }
+    };
+    load();
+    const handler = (e: Event) => {
+      const custom = e as CustomEvent<LordAppearancePrefs>;
+      if (custom.detail) setAppearance(custom.detail);
+      else load();
+    };
+    window.addEventListener("posmul-slg-appearance-changed", handler);
+    return () => window.removeEventListener("posmul-slg-appearance-changed", handler);
   }, []);
 
   const liveRes = player ? computeSyncedResources(player, season.speedMultiplier, nowMs) : null;
@@ -66,16 +90,31 @@ export function TopResourceBar({
     : 0;
 
   return (
-    <header className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-bronze-500/30 bg-ink-950/90 px-3 py-2 backdrop-blur-md">
+    <header className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-bronze-500/30 bg-ink-950/92 px-3 py-2 backdrop-blur-md">
       <div className="flex items-center gap-2">
-        <div className="flex h-8 w-8 items-center justify-center rounded-md border border-imperial-gold/50 bg-ink-800 text-imperial-gold">
-          <Compass className="h-4 w-4" />
+        <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-md border border-imperial-gold/50 bg-ink-800 text-imperial-gold">
+          {appearance?.bannerIcon ? (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              src={BANNER_ICON_SRC[appearance.bannerIcon]}
+              alt="군주 깃발"
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <Compass className="h-4 w-4" />
+          )}
         </div>
         <div>
           <div className="flex items-center gap-1.5">
             <span className="text-sm font-bold tracking-tight text-imperial-gold">
               삼국지 천하결전
             </span>
+            {appearance?.title && (
+              <span className="hidden items-center gap-0.5 rounded border border-amber-400/45 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 sm:inline-flex">
+                <Crown className="h-2.5 w-2.5" />
+                {appearance.title}
+              </span>
+            )}
             <span className="rounded bg-imperial-jade/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
               {season.speedMultiplier}x 테스트
             </span>
@@ -100,16 +139,19 @@ export function TopResourceBar({
       </div>
 
       {liveRes ? (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <ResourceChip icon={<Wheat className="h-3.5 w-3.5 text-lime-400" />} label="식량" value={liveRes.food} />
-          <ResourceChip icon={<Flame className="h-3.5 w-3.5 text-amber-400" />} label="목재" value={liveRes.wood} />
-          <ResourceChip icon={<Hammer className="h-3.5 w-3.5 text-sky-400" />} label="철광" value={liveRes.iron} />
-          <ResourceChip icon={<Mountain className="h-3.5 w-3.5 text-stone-300" />} label="석재" value={liveRes.stone} />
-          <ResourceChip icon={<Coins className="h-3.5 w-3.5 text-imperial-gold" />} label="금화" value={liveRes.gold} />
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <ResourceChip iconSrc="/assets/ui/resources/res-food.svg" label="식량" value={liveRes.food} />
+          <ResourceChip iconSrc="/assets/ui/resources/res-wood.svg" label="목재" value={liveRes.wood} />
+          <ResourceChip iconSrc="/assets/ui/resources/res-iron.svg" label="철광" value={liveRes.iron} />
+          <ResourceChip iconSrc="/assets/ui/resources/res-stone.svg" label="석재" value={liveRes.stone} />
+          <ResourceChip iconSrc="/assets/ui/resources/res-gold.svg" label="금화" value={liveRes.gold} />
           {player && onOpenWelfare && (
             <button
               type="button"
-              onClick={() => { soundEngine.playClick(); onOpenWelfare(); }}
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenWelfare();
+              }}
               title="7일 출석 · 군주 서신함 · 전공 상점 · 면전패"
               className="relative flex h-7 items-center gap-1 rounded-[2px] border border-[#DFC186]/70 bg-[#2C2416] px-2 text-[11px] font-bold text-[#F0D395] transition hover:bg-[#3A2F1C]"
             >
@@ -130,18 +172,6 @@ export function TopResourceBar({
               onDeleteBookmark={onSaveBookmarks}
             />
           )}
-          {player && onUpdateQol && onToggleTileLevels && onToggleSupplyRange && (
-            <QolSettingsPopover
-              player={player}
-              squads={squads}
-              showTileLevels={showTileLevels}
-              showSupplyRange={showSupplyRange}
-              isPending={isPending}
-              onToggleTileLevels={onToggleTileLevels}
-              onToggleSupplyRange={onToggleSupplyRange}
-              onUpdateQol={onUpdateQol}
-            />
-          )}
           {onOpenRanking && (
             <button
               type="button"
@@ -153,34 +183,23 @@ export function TopResourceBar({
               className="flex h-7 items-center gap-1 rounded-[2px] border border-[#BDA06E]/55 bg-[#1B232D] px-2 text-[11px] font-bold text-[#F0D395] transition hover:border-[#F0D395] hover:bg-[#26313E]"
             >
               <Trophy className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">명예의 전당</span>
+              <span className="hidden lg:inline">명예의 전당</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setBgmMode(soundEngine.cycleBgmMode())}
-            title="오케스트라 BGM 전환 (심포니 ↔ 전장 군악 ↔ 정지)"
-            className={`flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-bold transition ${
-              bgmMode === "PEACE"
-                ? "border-imperial-gold/75 bg-imperial-gold/20 text-imperial-gold"
-                : bgmMode === "WAR"
-                  ? "border-red-400/80 bg-red-950/65 text-red-200"
-                  : "border-bronze-500/30 bg-ink-900 text-bronze-300 hover:border-imperial-gold/50"
-            }`}
-          >
-            <Music className={`h-3.5 w-3.5 ${bgmMode !== "OFF" ? "animate-pulse" : ""}`} />
-            <span className="hidden sm:inline">
-              {bgmMode === "PEACE" ? "심포니" : bgmMode === "WAR" ? "군악" : "BGM"}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMuted(soundEngine.toggleMute())}
-            title={muted ? "효과음 켜기" : "효과음 끄기"}
-            className="flex h-7 w-7 items-center justify-center rounded-md border border-bronze-500/30 bg-ink-900 text-bronze-300 hover:border-imperial-gold/50 hover:text-imperial-gold"
-          >
-            {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-          </button>
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenSettings();
+              }}
+              title="게임 환경 설정 (오디오 · 지도 · 자동화 옵션)"
+              className="flex h-7 items-center gap-1 rounded-[2px] border border-[#4A5B6E] bg-[#161E28] px-2 text-[11px] font-bold text-[#D4DCE6] transition hover:border-[#DFC186] hover:text-[#F0D395]"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">옵션</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="flex items-center gap-1.5">
@@ -191,11 +210,23 @@ export function TopResourceBar({
                 soundEngine.playClick();
                 onOpenRanking();
               }}
-              title="중원 패권 명예의 전당"
-              className="flex items-center gap-1 rounded-[2px] border border-[#BDA06E]/55 bg-[#1B232D] px-2.5 py-1.5 text-xs font-bold text-[#F0D395] transition hover:border-[#F0D395] hover:bg-[#26313E]"
+              className="flex items-center gap-1 rounded-[2px] border border-[#BDA06E]/55 bg-[#1B232D] px-2.5 py-1.5 text-xs font-bold text-[#F0D395] transition hover:border-[#F0D395]"
             >
               <Trophy className="h-3.5 w-3.5" />
               <span>명예의 전당</span>
+            </button>
+          )}
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenSettings();
+              }}
+              className="flex items-center gap-1 rounded-[2px] border border-[#4A5B6E] bg-[#161E28] px-2.5 py-1.5 text-xs font-bold text-[#D4DCE6] hover:border-[#DFC186]"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              <span>옵션</span>
             </button>
           )}
           <button
@@ -213,17 +244,18 @@ export function TopResourceBar({
 }
 
 function ResourceChip({
-  icon,
+  iconSrc,
   label,
   value,
 }: {
-  readonly icon: React.ReactNode;
+  readonly iconSrc: string;
   readonly label: string;
   readonly value: number;
 }) {
   return (
-    <div className="flex items-center gap-1 rounded-md border border-bronze-500/25 bg-ink-900/90 px-2 py-1">
-      {icon}
+    <div className="flex items-center gap-1.5 rounded-md border border-bronze-500/30 bg-ink-900/92 px-2 py-1 shadow-inner">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={iconSrc} alt={label} className="h-4 w-4 shrink-0 rounded-[2px]" />
       <span className="hidden text-[10px] text-bronze-300 sm:inline">{label}</span>
       <span className="font-mono font-semibold text-imperial-parchment">
         {value.toLocaleString()}

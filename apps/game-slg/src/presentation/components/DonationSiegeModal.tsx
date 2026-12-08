@@ -21,7 +21,7 @@ export function DonationSiegeModal({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm">
-      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-imperial-gold/40 bg-ink-900 shadow-2xl">
+      <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
         <div className="flex items-center justify-between border-b border-bronze-500/30 px-4 py-3">
           <div className="flex items-center gap-2">
             <Gift className="h-5 w-5 text-imperial-gold" />
@@ -41,7 +41,7 @@ export function DonationSiegeModal({
           </button>
         </div>
 
-        <div className="space-y-3 overflow-y-auto p-4">
+        <div className="flex-1 space-y-3 overflow-y-auto p-4">
           {/* Phase 2 예측 마켓 연동 미리보기 배너 */}
           <div className="rounded-xl border border-sky-500/35 bg-sky-950/35 p-3 text-xs text-sky-200">
             <div className="flex items-center gap-1.5 font-bold text-sky-300">

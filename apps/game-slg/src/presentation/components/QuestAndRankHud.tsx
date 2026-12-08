@@ -7,7 +7,13 @@ import type {
   PlayerEntity,
   PlayerGeneralEntity,
 } from "@/domain/entities/game-models";
-import { IMPERIAL_QUESTS, isQuestConditionMet } from "@/domain/services/quest-policy";
+import {
+  evaluateQuestProgress,
+  getActiveQuestStage,
+  IMPERIAL_QUESTS,
+  QUEST_STAGES,
+  type QuestActionModal,
+} from "@/domain/services/quest-policy";
 
 interface QuestAndRankHudProps {
   readonly myPlayer: PlayerEntity | null;
@@ -16,10 +22,10 @@ interface QuestAndRankHudProps {
   readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
   readonly isPending: boolean;
   readonly onClaimQuest: (questId: string) => void;
-  readonly onOpenModal: (m: "CASTLE" | "TAVERN" | "ALLIANCE" | "DONATION") => void;
+  readonly onOpenModal: (m: Exclude<QuestActionModal, null>) => void;
 }
 
-/** 좌측 패업 임무(실제 보상 수령 루프!) + 천하 세력 영토 랭킹 HUD */
+/** 좌측 3단계 연쇄 임무(실시간 진행도 + 자동 다음 단계 오픈!) + 천하 세력판 HUD */
 export function QuestAndRankHud({
   myPlayer,
   players,
@@ -40,18 +46,22 @@ export function QuestAndRankHud({
   }
 
   const myTiles = myPlayer ? tileCounts.get(myPlayer.id) ?? 0 : 0;
-  const claimedSet = new Set(myPlayer?.claimedQuests ?? []);
+  const claimedList = myPlayer?.claimedQuests ?? [];
+  const claimedSet = new Set(claimedList);
+  const activeStage = getActiveQuestStage(claimedList);
+  const stageMeta = QUEST_STAGES.find((s) => s.stage === activeStage) ?? QUEST_STAGES[0]!;
 
-  const questStates = IMPERIAL_QUESTS.map((q) => {
+  const activeStageQuests = IMPERIAL_QUESTS.filter((q) => q.stage === activeStage).map((q) => {
     const claimed = claimedSet.has(q.id);
-    const met = myPlayer
-      ? isQuestConditionMet({ questId: q.id, player: myPlayer, ownedTileCount: myTiles, myGenerals })
-      : false;
-    return { quest: q, met, claimed, claimable: met && !claimed };
+    const progress = myPlayer
+      ? evaluateQuestProgress({ questId: q.id, player: myPlayer, ownedTileCount: myTiles, myGenerals })
+      : { current: 0, target: 1, label: "0/1", met: false };
+    return { quest: q, progress, claimed, claimable: progress.met && !claimed };
   });
 
-  const claimableCount = questStates.filter((s) => s.claimable).length;
-  const claimedCount = questStates.filter((s) => s.claimed).length;
+  const claimableCount = activeStageQuests.filter((s) => s.claimable).length;
+  const stageClaimedCount = activeStageQuests.filter((s) => s.claimed).length;
+  const totalClaimedCount = IMPERIAL_QUESTS.filter((q) => claimedSet.has(q.id)).length;
 
   const ranking = [...players]
     .map((p) => ({ player: p, count: tileCounts.get(p.id) ?? 0 }))
@@ -73,7 +83,7 @@ export function QuestAndRankHud({
             }`}
           >
             <Target className="h-3 w-3" />
-            패업 ({claimedCount}/{IMPERIAL_QUESTS.length})
+            임무 ({totalClaimedCount}/{IMPERIAL_QUESTS.length})
             {claimableCount > 0 && (
               <span className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[9px] font-black text-white">
                 {claimableCount}
@@ -106,51 +116,90 @@ export function QuestAndRankHud({
       {!collapsed && (
         <div className="p-2.5 text-[11px]">
           {view === "QUEST" ? (
-            <ul className="space-y-1.5">
-              {questStates.map(({ quest, claimed, claimable }) => (
-                <li
-                  key={quest.id}
-                  className={`rounded-lg border p-1.5 ${
-                    claimable
-                      ? "border-imperial-gold/70 bg-amber-950/35"
-                      : "border-bronze-500/20 bg-ink-950/60"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-1">
-                    <button
-                      type="button"
-                      disabled={!quest.actionModal || claimable}
-                      onClick={() => quest.actionModal && onOpenModal(quest.actionModal)}
-                      className="flex flex-1 items-start gap-1.5 text-left disabled:cursor-default"
-                    >
-                      {claimed ? (
-                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                      ) : (
-                        <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-imperial-gold/70" />
-                      )}
-                      <div>
-                        <p className={claimed ? "text-stone-500 line-through" : "font-semibold text-imperial-parchment"}>
-                          {quest.title}
-                        </p>
-                        <p className="text-[9.5px] text-amber-300/80">{quest.rewardSummary}</p>
-                      </div>
-                    </button>
+            <div className="space-y-2">
+              {/* 현재 단계(챕터) 표시 바 */}
+              <div className="flex items-center justify-between rounded bg-black/45 px-2 py-1 text-[10px]">
+                <span className="font-bold text-amber-300">{stageMeta.title}</span>
+                <span className="font-mono font-bold text-slate-300">
+                  {stageClaimedCount}/{activeStageQuests.length} 완료
+                </span>
+              </div>
 
-                    {claimable && (
-                      <button
-                        type="button"
-                        disabled={isPending}
-                        onClick={() => onClaimQuest(quest.id)}
-                        className="animate-pulse flex shrink-0 items-center gap-0.5 rounded bg-imperial-gold px-2 py-1 text-[10px] font-black text-ink-950 hover:bg-amber-300 disabled:opacity-50"
-                      >
-                        <Gift className="h-3 w-3" />
-                        수령
-                      </button>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
+              <ul className="space-y-1.5">
+                {activeStageQuests.map(({ quest, progress, claimed, claimable }) => {
+                  const pct =
+                    progress.target > 0
+                      ? Math.min(100, Math.round((progress.current / progress.target) * 100))
+                      : 0;
+                  return (
+                    <li
+                      key={quest.id}
+                      className={`rounded-lg border p-1.5 ${
+                        claimable
+                          ? "border-imperial-gold/75 bg-amber-950/40"
+                          : "border-bronze-500/20 bg-ink-950/60"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-1">
+                        <button
+                          type="button"
+                          disabled={!quest.actionModal || claimable || claimed}
+                          onClick={() => quest.actionModal && onOpenModal(quest.actionModal)}
+                          className="flex flex-1 items-start gap-1.5 text-left disabled:cursor-default"
+                        >
+                          {claimed ? (
+                            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          ) : (
+                            <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-imperial-gold/70" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <p
+                                className={
+                                  claimed
+                                    ? "truncate text-stone-500 line-through"
+                                    : "truncate font-semibold text-imperial-parchment"
+                                }
+                              >
+                                {quest.title}
+                              </p>
+                              {!claimed && (
+                                <span className="shrink-0 font-mono text-[9.5px] font-bold text-amber-300">
+                                  {progress.label}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[9.5px] text-amber-300/80">{quest.rewardSummary}</p>
+                            {!claimed && (
+                              <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-800">
+                                <div
+                                  className={`h-full transition-all ${
+                                    progress.met ? "bg-emerald-400" : "bg-amber-400/80"
+                                  }`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </button>
+
+                        {claimable && (
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => onClaimQuest(quest.id)}
+                            className="flex shrink-0 animate-pulse items-center gap-0.5 rounded bg-imperial-gold px-2 py-1 text-[10px] font-black text-ink-950 hover:bg-amber-300 disabled:opacity-50"
+                          >
+                            <Gift className="h-3 w-3" />
+                            수령
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           ) : (
             <ol className="space-y-1.5">
               {ranking.map((r, idx) => (

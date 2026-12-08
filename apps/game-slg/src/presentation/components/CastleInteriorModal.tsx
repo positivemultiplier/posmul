@@ -82,7 +82,7 @@ export function CastleInteriorModal({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-2 backdrop-blur-sm">
-      <div className="slg-frame flex max-h-[93vh] w-full max-w-3xl flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/50">
+      <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/30 bg-[#18202A]/95 px-4 py-2.5">
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1.5">
@@ -125,7 +125,7 @@ export function CastleInteriorModal({
           </button>
         </div>
 
-        <div className="space-y-3 overflow-y-auto p-4">
+        <div className="flex-1 space-y-3 overflow-y-auto p-4">
           {tab === "CASTLE" && (
             <>
               <div className="relative overflow-hidden rounded-[2px] border border-[#BDA06E]/45 bg-[#12171E]">
