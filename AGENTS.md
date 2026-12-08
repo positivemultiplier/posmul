@@ -2,6 +2,10 @@
 
 > PosMul 생태계(`apps/posmul-web`, `apps/housing-pro`, `packages/auth-economy-sdk`, `supabase`)의 단일 진실 규칙. 상세 기준: [Posmul_projectrule.md](file:///c:/G/posmul/.agent/rules/Posmul_projectrule.md) · [Posmul_tdd-rules.md](file:///c:/G/posmul/.agent/rules/Posmul_tdd-rules.md) · [delivery-pipeline.md](file:///c:/G/posmul/.agent/rules/delivery-pipeline.md)
 
+## 0. 대표님 최상위 제품 원칙 — ‘기존 문법에서 반 발자국(Half-Step) 원칙’
+- **급진적 문법 파괴 금지**: 어떤 장르(커뮤니티·예측·기부·SLG 게임·전문직 버티컬 등)를 만들든 사용자가 이미 익숙한 기존 문법을 80~90% 그대로 유지하고, **거기서 딱 ‘반 발자국’만 더 나아가는 방식**으로 차별화한다.
+- **학습 비용 최소화**: 유저가 *"오, 내가 알던 그 방식인데 여기 이 한 가지가 기가 막히게 다르네!"*라고 3초 만에 받아들일 수 있어야 하며, 낯선 신개념 UI나 과도한 특수 룰을 한꺼번에 얹지 않는다.
+
 ## 1. v3.0 경제 헌법 (5대 불변식)
 1. **입구 단일화(`PMP` Only)**: `Forum`, `Consume`, 버티컬 앱(`Housing-Pro` 등) 보상은 **오직 `PMP`만 지급** (`PMC` 직접 지급 전면 금지).
 2. **`PMC` 유일 생성**: `PMC`는 **오직 `Prediction` 예측 성공 보상**으로만 발행.

@@ -1,7 +1,8 @@
-# PosMul 아이디어 금고 (Idea Vault)
+# PosMul 본체 아이디어 금고 (`posmul.com` 전용)
 
+> **트랙 전환**: **🏠 PosMul 본체 금고 (현재)** · [⚔️ Game-SLG 금고](./GAME_SLG_IDEA_VAULT.md) · [📚 스터디+Pro 금고](./HOUSING_PRO_IDEA_VAULT.md)  
 > **관리자**: `posmul-idea-architect` (전담 아이디어 기획자)  
-> **원칙**: 정본(`docs/current/`)과 분리된 혁신 실험실. 번뜩이는 모든 아이디어를 유실 없이 기록·숙성하고, 검증된 아이디어만 이사회(`posmul-board-secretary`)를 거쳐 정본으로 승격합니다.
+> **원칙**: 정본(`docs/current/`)과 분리된 혁신 실험실. **‘기존 문법에서 딱 반 발자국(Half-Step)’** 원칙으로 번뜩이는 아이디어를 유실 없이 기록·숙성하고, 검증된 아이디어만 이사회(`posmul-board-secretary`)를 거쳐 정본으로 승격합니다.
 
 ---
 
