@@ -1,5 +1,5 @@
 import type { CityEntity, MarchEntity } from "@/domain/entities/game-models";
-import { getRemainingHoldSeconds } from "@/domain/services/city-siege-policy";
+import { getNpcCityProfile, getRemainingHoldSeconds } from "@/domain/services/city-siege-policy";
 
 function formatShortTimer(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -23,7 +23,8 @@ export function drawDifferentiatedCity(
   const isImperial = city.tier === 1;
   const isMetro = city.tier === 2;
   const scale = isImperial ? 1.16 : isMetro ? 1.0 : 0.88;
-  const cityLv = isImperial ? 10 : isMetro ? 8 : 6;
+  const profile = getNpcCityProfile(city);
+  const cityLv = profile.level;
 
   // 성채 오라
   const auraR = hexSize * (isImperial ? 1.25 : isMetro ? 1.05 : 0.9);
@@ -197,7 +198,7 @@ export function drawDifferentiatedCity(
   } else {
     ctx.fillStyle = "#F0D395";
     ctx.font = "bold 8.5px sans-serif";
-    ctx.fillText(isImperial ? "천하 황성" : isMetro ? "도읍 대성" : "주성 거점", x, y + hexSize * 0.44 + 19);
+    ctx.fillText(`${profile.gradeLabel} · 패업+${profile.hegemonyScore}`, x, y + hexSize * 0.44 + 19);
   }
 }
 

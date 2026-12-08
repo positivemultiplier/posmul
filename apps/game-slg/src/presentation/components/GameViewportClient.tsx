@@ -27,6 +27,7 @@ import type { ChronicleModalTab } from "./ChronicleAndBossModal";
 import { GameModalLayer, type ActiveModal } from "./GameModalLayer";
 import { MapControlWidget, type ZoomCommand } from "./MapControlWidget";
 import { MinimapOverlay } from "./MinimapOverlay";
+import { NpcCityInspectorOverlay } from "./NpcCityInspectorOverlay";
 import { QuestAndRankHud } from "./QuestAndRankHud";
 import { RightSquadsHud } from "./RightSquadsHud";
 import { TileInspectorSheet } from "./TileInspectorSheet";
@@ -390,13 +391,63 @@ export function GameViewportClient({
         </div>
       )}
 
-      {/* 선택 타일 인스펙터 */}
-      {selectedTile && (
+      {/* 선택 타일 인스펙터 (NPC 성채 클릭 시 전용 3단 전술 오버레이 / 일반 타일은 기본 시트) */}
+      {selectedTile && selectedCity && (
+        <NpcCityInspectorOverlay
+          tile={selectedTile}
+          city={selectedCity}
+          ownerPlayer={
+            selectedCity.ownerPlayerId
+              ? playersById.get(selectedCity.ownerPlayerId) ?? selectedOwner
+              : selectedOwner
+          }
+          ownerAlliance={
+            selectedCity.ownerAllianceId
+              ? snapshot.alliances.find((a) => a.id === selectedCity.ownerAllianceId) ?? null
+              : null
+          }
+          allPlayers={snapshot.players}
+          battleReports={snapshot.myBattleReports}
+          myPlayer={snapshot.myPlayer}
+          mySquads={snapshot.mySquads}
+          isPending={isPending}
+          onDispatchMarch={(squadId, q, r, autoReturn) =>
+            runAction(
+              () => dispatchMarchAction({ squadId, targetQ: q, targetR: r, autoReturn }),
+              `${selectedCity.name} (${q}, ${r}) 목표로 공성 출진했습니다!`,
+              () => setSelectedCoord(null)
+            )
+          }
+          onCreateRally={(input) => {
+            handleCreateRally(input);
+            setSelectedCoord(null);
+          }}
+          onFieldSupply={s6.handleFieldSupply}
+          onOpenRecruit={() => {
+            setCastleDefaultTab("CASTLE");
+            setModal("CASTLE");
+            setSelectedCoord(null);
+          }}
+          onOpenEntrust={() => {
+            setCastleDefaultTab("OFFICERS");
+            setModal("CASTLE");
+            setSelectedCoord(null);
+          }}
+          onOpenRallyModal={() => {
+            openChronicleModal("RALLY");
+            setSelectedCoord(null);
+          }}
+          onToggleBookmark={s5.handleToggleBookmark}
+          onClose={() => setSelectedCoord(null)}
+        />
+      )}
+
+      {selectedTile && !selectedCity && (
         <div className="pointer-events-none fixed inset-x-0 bottom-20 z-20 flex justify-center px-3">
           <TileInspectorSheet
             tile={selectedTile}
             allTiles={snapshot.tiles}
-            city={selectedCity}
+            city={null}
             boss={selectedBoss}
             owner={selectedOwner}
             myPlayer={snapshot.myPlayer}
@@ -405,7 +456,7 @@ export function GameViewportClient({
             season={snapshot.season}
             isPending={isPending}
             roadStepCount={previewRoadSteps.length}
-            autoReplaceVictim={selectedTile.cityId ? null : autoReplaceVictim}
+            autoReplaceVictim={autoReplaceVictim}
             onDispatchMarch={(squadId, q, r, autoReturn) =>
               runAction(
                 () => dispatchMarchAction({ squadId, targetQ: q, targetR: r, autoReturn }),

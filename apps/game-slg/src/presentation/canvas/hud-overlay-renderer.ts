@@ -1,7 +1,7 @@
 import type { AllianceRallyEntity, CityEntity, HexTileEntity, MarchEntity, PlayerEntity, WorldBossEntity } from "@/domain/entities/game-models";
-import { getRemainingHoldSeconds } from "@/domain/services/city-siege-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { drawAllianceRallyMarkers, drawWorldBossMarkers } from "./boss-rally-overlay";
+import { drawWorldCityLabels } from "./city-label-overlay";
 import { drawGarrisonedSquadMarkers, drawRematchStandbyMarker, type GarrisonedSquadMarker } from "./garrison-rematch-overlay";
 import { drawTileBattleClash } from "./hex-city-models";
 import { drawMacroCityRegionColors, drawRoadsAndPreviewPath } from "./macro-region-and-road-overlay";
@@ -47,12 +47,6 @@ function getLevelColor(lv: number): string {
   if (lv >= 7) return "#FDBA74";
   if (lv >= 5) return "#7DD3FC";
   return "#F1F5F9";
-}
-
-function formatShortTimer(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
 }
 
 function drawHexOutline(
@@ -245,57 +239,18 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.restore();
   }
 
-  // 5. 최상단 5대 기부 성채 명패 & 회전 아우라 (절대 아래 타일에 안 잘림!)
-  for (const city of cities) {
-    const { x, y } = new HexCoord(city.centerQ, city.centerR).toPixel(HEX_SIZE);
-    if (x < minX || x > maxX || y < minY || y > maxY) continue;
-    const isKing = city.tier === 1;
-    const cityLv = isKing ? 10 : city.tier === 2 ? 8 : 6;
-    const offsetY = isKing ? HEX_SIZE * 0.85 : city.tier === 2 ? HEX_SIZE * 0.68 : HEX_SIZE * 0.56;
-
-    if (isKing || city.status === "HOLDING") {
-      ctx.save();
-      ctx.translate(x, y - 4);
-      ctx.rotate((nowMs / 7500) % (Math.PI * 2));
-      ctx.strokeStyle = city.status === "HOLDING" ? "rgba(248,113,113,0.75)" : "rgba(250,204,21,0.68)";
-      ctx.lineWidth = 1.6;
-      ctx.setLineDash([7, 4]);
-      ctx.beginPath();
-      ctx.arc(0, 0, isKing ? 44 : 32, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    const labelW = isKing ? 96 : 84;
-    ctx.fillStyle = "rgba(18, 24, 32, 0.94)";
-    ctx.beginPath();
-    ctx.roundRect(x - labelW / 2, y + offsetY, labelW, 27, 3);
-    ctx.fill();
-    ctx.strokeStyle = city.status === "HOLDING" ? "#F87171" : "#DFC186";
-    ctx.lineWidth = 1.3;
-    ctx.stroke();
-
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = "#FFF7E2";
-    ctx.font = isKing ? "bold 11px sans-serif" : "bold 10px sans-serif";
-    ctx.fillText(`Lv.${cityLv} ${city.name}`, x, y + offsetY + 9);
-
-    if (city.status === "HOLDING") {
-      const remain = getRemainingHoldSeconds(city, nowMs);
-      ctx.fillStyle = "#FCA5A5";
-      ctx.font = "bold 8.5px monospace";
-      ctx.fillText(`수성 ${formatShortTimer(remain)}`, x, y + offsetY + 20.5);
-    } else if (city.status === "DONATED") {
-      ctx.fillStyle = "#6EE7B7";
-      ctx.font = "bold 8.5px sans-serif";
-      ctx.fillText("기부확정", x, y + offsetY + 20.5);
-    } else {
-      ctx.fillStyle = "#F0D395";
-      ctx.font = "bold 8.5px sans-serif";
-      ctx.fillText(isKing ? "천하 황성" : city.tier === 2 ? "도읍 대성" : "주성 거점", x, y + offsetY + 20.5);
-    }
-  }
+  // 5. 최상단 5대 기부 성채 명패 · 회전 아우라 · 성문 배지 · 고유 특성 (절대 아래 타일에 안 잘림!)
+  drawWorldCityLabels({
+    ctx,
+    hexSize: HEX_SIZE,
+    zoom: camera.zoom,
+    cities,
+    minX,
+    maxX,
+    minY,
+    maxY,
+    nowMs,
+  });
 
   // 6. 최상단 군주 본성 명패
   for (const p of players) {

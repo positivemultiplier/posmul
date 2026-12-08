@@ -1,4 +1,14 @@
-import type { GeneralEntity, PlayerEntity, PlayerGeneralEntity } from "../entities/game-models";
+import type {
+  BattleReportEntity,
+  CityEntity,
+  GeneralEntity,
+  PlayerEntity,
+  PlayerGeneralEntity,
+} from "../entities/game-models";
+import {
+  aggregateCitySiegeRankings,
+  getNpcCityProfile,
+} from "../services/city-siege-policy";
 import {
   GACHA_BANNERS,
   GACHA_BANNER_IDS,
@@ -127,5 +137,117 @@ describe("3단계 연쇄 임무(다음 단계 진행 버그 수정) 정책", () 
 
     const stage1And2Ids = IMPERIAL_QUESTS.filter((q) => q.stage <= 2).map((q) => q.id);
     expect(getActiveQuestStage(stage1And2Ids)).toBe(3);
+  });
+});
+
+describe("NPC 성채 프로필 및 첫 점령 랭킹 집계 정책", () => {
+  function makeCity(code: string, name: string, tier: 1 | 2 | 3): CityEntity {
+    return {
+      id: `city-${code}`,
+      seasonId: "s1",
+      code,
+      name,
+      regionName: "중원",
+      tier,
+      centerQ: 20,
+      centerR: 20,
+      maxDurability: 10000,
+      currentDurability: 8000,
+      garrisonPower: 3000,
+      maxGarrisonPower: 3000,
+      siegeOpensAt: "2026-01-01T00:00:00Z",
+      ownerPlayerId: null,
+      ownerAllianceId: null,
+      occupiedAt: null,
+      holdConfirmedAt: null,
+      status: "OPEN",
+      bounty: null,
+    };
+  }
+
+  test("Tier 1~3 및 성채 코드별로 레벨·등급·패업 점수·고유 특성이 정확히 산출된다", () => {
+    const luoyang = getNpcCityProfile(makeCity("LUOYANG", "낙양", 1));
+    expect(luoyang.level).toBe(15);
+    expect(luoyang.gradeLabel).toBe("황성");
+    expect(luoyang.hegemonyScore).toBe(60);
+    expect(luoyang.traitTitle).toBe("천하 황성 위엄");
+    expect(luoyang.gateLabel).toContain("서성문");
+
+    const xuchang = getNpcCityProfile(makeCity("XUCHANG", "허창", 2));
+    expect(xuchang.level).toBe(13);
+    expect(xuchang.gradeLabel).toBe("주부");
+    expect(xuchang.hegemonyScore).toBe(30);
+    expect(xuchang.maxResidents).toBe(100);
+    expect(xuchang.maxMobilization).toBe(800);
+    expect(xuchang.maxSupply).toBe(13_000_000);
+
+    const ye = getNpcCityProfile(makeCity("YE", "업성", 3));
+    expect(ye.level).toBe(10);
+    expect(ye.gradeLabel).toBe("군부");
+    expect(ye.hegemonyScore).toBe(15);
+    expect(ye.traitTitle).toBe("옆구리공격");
+
+    const custom = getNpcCityProfile(makeCity("LIUYANG", "유양", 3));
+    expect(custom.traitTitle).toBe("옆구리공격");
+    expect(custom.traitHistoryDesc).toContain("중원");
+  });
+
+  test("첫 점령 랭킹은 해당 성채 리포트만 합산해 적군 처치 TOP 3와 공성 TOP 3를 내림차순 반환한다", () => {
+    const playersById = new Map<string, Pick<PlayerEntity, "nickname">>([
+      ["p1", { nickname: "호랑이형님" }],
+      ["p2", { nickname: "장만월" }],
+      ["p3", { nickname: "독점" }],
+      ["p4", { nickname: "북벌단칼" }],
+    ]);
+
+    const makeReport = (
+      id: string,
+      cityId: string | null,
+      attackerPlayerId: string,
+      defenderLosses: number,
+      siegeDamage: number
+    ): BattleReportEntity => ({
+      id,
+      cityId,
+      targetQ: 20,
+      targetR: 20,
+      attackerPlayerId,
+      defenderPlayerId: null,
+      outcome: "VICTORY",
+      attackerLosses: 100,
+      defenderLosses,
+      siegeDamage,
+      rounds: [],
+      summary: "성채 공성 교전 승리",
+      createdAt: "2026-12-08T10:00:00Z",
+    });
+
+    const reports: BattleReportEntity[] = [
+      makeReport("r1", "city-YE", "p1", 6000, 1200),
+      makeReport("r2", "city-YE", "p1", 4000, 800), // p1 합계: 처치 10000, 공성 2000
+      makeReport("r3", "city-YE", "p2", 8500, 500),
+      makeReport("r4", "city-YE", "p3", 7200, 4500),
+      makeReport("r5", "city-YE", "p4", 1500, 9000),
+      makeReport("r6", "city-YE", "p-unknown", 500, 3000),
+      makeReport("r7", "city-LUOYANG", "p4", 99999, 99999), // 타 성채는 제외되어야 함
+    ];
+
+    const rankings = aggregateCitySiegeRankings({
+      cityId: "city-YE",
+      reports,
+      playersById,
+    });
+
+    expect(rankings.killTop3).toEqual([
+      { playerId: "p1", nickname: "호랑이형님", score: 10000 },
+      { playerId: "p2", nickname: "장만월", score: 8500 },
+      { playerId: "p3", nickname: "독점", score: 7200 },
+    ]);
+
+    expect(rankings.siegeTop3).toEqual([
+      { playerId: "p4", nickname: "북벌단칼", score: 9000 },
+      { playerId: "p3", nickname: "독점", score: 4500 },
+      { playerId: "p-unknown", nickname: "무명 군주", score: 3000 },
+    ]);
   });
 });

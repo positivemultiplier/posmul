@@ -1,4 +1,155 @@
-import type { CityEntity } from "../entities/game-models";
+import type { BattleReportEntity, CityEntity, PlayerEntity } from "../entities/game-models";
+
+export interface NpcCityProfile {
+  readonly level: number;
+  readonly gradeLabel: "황성" | "주부" | "군부" | "현성";
+  readonly allianceHourlyResource: number;
+  readonly residentHourlyResource: number;
+  readonly maxResidents: number;
+  readonly maxMobilization: number;
+  readonly maxSupply: number;
+  readonly hegemonyScore: number;
+  readonly traitTitle: string;
+  readonly traitHistoryDesc: string;
+  readonly traitEffects: ReadonlyArray<string>;
+  readonly gateLabel: string;
+}
+
+export interface CitySiegeRankEntry {
+  readonly playerId: string;
+  readonly nickname: string;
+  readonly score: number;
+}
+
+export interface CityFirstCaptureRankings {
+  readonly killTop3: ReadonlyArray<CitySiegeRankEntry>;
+  readonly siegeTop3: ReadonlyArray<CitySiegeRankEntry>;
+}
+
+const CITY_TRAITS_BY_CODE: Readonly<
+  Record<
+    string,
+    {
+      readonly traitTitle: string;
+      readonly traitHistoryDesc: string;
+      readonly traitEffects: ReadonlyArray<string>;
+      readonly gateLabel: string;
+    }
+  >
+> = {
+  LUOYANG: {
+    traitTitle: "천하 황성 위엄",
+    traitHistoryDesc:
+      "중원의 심장이자 역대 제왕이 천명을 받들던 황도다. 사통팔달의 가도와 웅장한 내외성곽을 갖추어 천하 패업의 최종 관문이다.",
+    traitEffects: ["점령 동맹 전원 자원 생산 +12%", "천하 패업 점수 +60 · 황성 칭호 해금"],
+    gateLabel: "서성문 · 남성문",
+  },
+  XUCHANG: {
+    traitTitle: "중원 보급 요충",
+    traitHistoryDesc:
+      "하남 평야의 비옥한 둔전 지대를 끼고 있어 대군을 상시 유지할 수 있는 군량 거점이다.",
+    traitEffects: ["성채 보급품 생산 속도 +20%", "아군 성채 주변 징병 속도 +10%"],
+    gateLabel: "동성문 · 북성문",
+  },
+  CHANGAN: {
+    traitTitle: "관중 철벽 요새",
+    traitHistoryDesc:
+      "험준한 산맥과 관문에 둘러싸인 서부의 천연 요새로, 한 번 자리를 잡으면 적은 병력으로도 대군을 막아낸다.",
+    traitEffects: ["성채 수성 방어력 +15%", "주둔 부대 부상병 귀환율 증가"],
+    gateLabel: "서성문 · 함곡관문",
+  },
+  YE: {
+    traitTitle: "옆구리공격",
+    traitHistoryDesc:
+      "하북의 교통 요충지다. 성내 상권과 병참이 발달했으나 북방 전선의 격전으로 치열한 기습전이 끊이지 않는다.",
+    traitEffects: ["기병 행군 속도 +10%", "원거리 동원 시 보급 소모 감소"],
+    gateLabel: "서성문 · 동성문",
+  },
+  JIANYE: {
+    traitTitle: "강동 수군 거점",
+    traitHistoryDesc:
+      "장강 하류를 굽어보는 수상 요새로, 수군 함대와 화공 전술의 발진 기지 역할을 수행한다.",
+    traitEffects: ["강·부두 인접 교전 피해 +10%", "수성 카운트다운 방어 사기 +10"],
+    gateLabel: "강안 부두문",
+  },
+};
+
+/**
+ * NPC 성채 등급(Tier 1~3) 및 고유 코드 기반 정통 삼국지 SLG 성 프로필 산출
+ */
+export function getNpcCityProfile(city: CityEntity): NpcCityProfile {
+  const isTier1 = city.tier <= 1;
+  const isTier2 = city.tier === 2;
+
+  const level = isTier1 ? 15 : isTier2 ? 13 : 10;
+  const gradeLabel: NpcCityProfile["gradeLabel"] = isTier1
+    ? "황성"
+    : isTier2
+      ? "주부"
+      : "군부";
+
+  const specific = CITY_TRAITS_BY_CODE[city.code.toUpperCase()];
+  const fallbackTrait = {
+    traitTitle: "옆구리공격",
+    traitHistoryDesc: `${city.regionName}의 핵심 교통 요충지다. 성내 상업과 병참이 발달해 점령 동맹의 전선 거점으로 쓰인다.`,
+    traitEffects: ["동맹 자원 산출 증가", "전선 보급 및 연참 거점 활용"],
+    gateLabel: "서성문",
+  };
+
+  return {
+    level,
+    gradeLabel,
+    allianceHourlyResource: isTier1 ? 2000 : isTier2 ? 1200 : 800,
+    residentHourlyResource: isTier1 ? 5000 : isTier2 ? 3500 : 2200,
+    maxResidents: isTier1 ? 120 : isTier2 ? 100 : 60,
+    maxMobilization: isTier1 ? 1200 : isTier2 ? 800 : 500,
+    maxSupply: isTier1 ? 20_000_000 : isTier2 ? 13_000_000 : 8_000_000,
+    hegemonyScore: isTier1 ? 60 : isTier2 ? 30 : 15,
+    traitTitle: specific?.traitTitle ?? fallbackTrait.traitTitle,
+    traitHistoryDesc: specific?.traitHistoryDesc ?? fallbackTrait.traitHistoryDesc,
+    traitEffects: specific?.traitEffects ?? fallbackTrait.traitEffects,
+    gateLabel: specific?.gateLabel ?? fallbackTrait.gateLabel,
+  };
+}
+
+/**
+ * 실제 전투 리포트 기반 NPC 성채 [적군 처치 랭킹 TOP 3] & [공성 랭킹 TOP 3] 집계
+ */
+export function aggregateCitySiegeRankings(params: {
+  readonly cityId: string;
+  readonly reports: ReadonlyArray<BattleReportEntity>;
+  readonly playersById: ReadonlyMap<string, Pick<PlayerEntity, "nickname">>;
+}): CityFirstCaptureRankings {
+  const { cityId, reports, playersById } = params;
+  const killByPlayer = new Map<string, number>();
+  const siegeByPlayer = new Map<string, number>();
+
+  for (const rep of reports) {
+    if (rep.cityId !== cityId) continue;
+    const pid = rep.attackerPlayerId;
+    if (rep.defenderLosses > 0) {
+      killByPlayer.set(pid, (killByPlayer.get(pid) ?? 0) + rep.defenderLosses);
+    }
+    if (rep.siegeDamage > 0) {
+      siegeByPlayer.set(pid, (siegeByPlayer.get(pid) ?? 0) + rep.siegeDamage);
+    }
+  }
+
+  const toTop3 = (map: Map<string, number>): CitySiegeRankEntry[] =>
+    [...map.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([playerId, score]) => ({
+        playerId,
+        nickname: playersById.get(playerId)?.nickname ?? "무명 군주",
+        score,
+      }));
+
+  return {
+    killTop3: toTop3(killByPlayer),
+    siegeTop3: toTop3(siegeByPlayer),
+  };
+}
 
 /**
  * 기부 성채 공성 개방 예고 및 12~24시간(테스트 15분) 수성 카운트다운 도메인 정책
