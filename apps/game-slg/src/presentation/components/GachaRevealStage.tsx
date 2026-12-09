@@ -6,7 +6,7 @@ import type { GachaPullItemDto } from "@/application/use-cases/progression.use-c
 import type { GeneralEntity } from "@/domain/entities/game-models";
 import { GENERAL_SUMMON_QUOTES } from "@/domain/services/gacha-policy";
 import {
-  resolveGeneralEntranceVideoUrl,
+  resolveGeneralEntranceClips,
   resolveGeneralPortraitUrl,
 } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
@@ -104,6 +104,7 @@ export function GachaRevealStage({
   const [isHolding, setIsHolding] = useState(false);
   const [fakeoutBroken, setFakeoutBroken] = useState(false);
   const [cutinIdx, setCutinIdx] = useState(0);
+  const [cutinClipIdx, setCutinClipIdx] = useState(0);
   const [flipped, setFlipped] = useState<boolean[]>(() => items.map(() => false));
   const [boardCutin, setBoardCutin] = useState<GachaPullItemDto | null>(null);
   const holdTimerRef = useRef<number | null>(null);
@@ -478,31 +479,49 @@ export function GachaRevealStage({
           />
 
           <div className="animate-cutin relative z-10 grid w-full max-w-3xl grid-cols-1 items-center gap-6 rounded-2xl border-2 border-amber-400/80 bg-gradient-to-br from-stone-900/95 via-[#131720]/96 to-black p-5 shadow-[0_0_110px_rgba(245,158,11,0.55)] sm:grid-cols-[260px_1fr] sm:p-7">
-            {/* 좌측: 3:4 AAA 풀 일러스트 / 5★ 각성 등장 시네마틱 카드 */}
+            {/* 좌측: 3:4 AAA 풀 일러스트 / 5★ 2클립 각성 등장 시네마틱 (하단 워터마크 완전 크롭) */}
             <div className="relative mx-auto aspect-[3/4] w-56 overflow-hidden rounded-xl border-2 border-amber-300 shadow-[0_0_45px_rgba(250,204,21,0.5)] sm:w-full">
-              {resolveGeneralEntranceVideoUrl(activeCutin.general) ? (
-                <video
-                  key={resolveGeneralEntranceVideoUrl(activeCutin.general)!}
-                  src={resolveGeneralEntranceVideoUrl(activeCutin.general)!}
-                  poster={resolveBestPortrait(activeCutin.general) ?? undefined}
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
-                  className="h-full w-full scale-[1.09] object-cover object-top"
-                />
-              ) : resolveBestPortrait(activeCutin.general) ? (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img
-                  src={resolveBestPortrait(activeCutin.general)!}
-                  alt={activeCutin.general.name}
-                  className="h-full w-full object-cover object-top"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center bg-stone-800 text-4xl font-black text-amber-200">
-                  {activeCutin.general.name}
-                </div>
-              )}
+              {(() => {
+                const clips = resolveGeneralEntranceClips(activeCutin.general);
+                const clipSrc = clips[cutinClipIdx % Math.max(1, clips.length)] ?? null;
+                if (clipSrc) {
+                  return (
+                    <video
+                      key={`${activeCutin.general.code}-${clipSrc}`}
+                      src={clipSrc}
+                      poster={resolveBestPortrait(activeCutin.general) ?? undefined}
+                      autoPlay
+                      loop={clips.length <= 1}
+                      muted
+                      playsInline
+                      onLoadedMetadata={(e) => {
+                        e.currentTarget.playbackRate = 1.4;
+                      }}
+                      onEnded={() => {
+                        if (clips.length > 1) {
+                          setCutinClipIdx((c) => (c + 1) % clips.length);
+                        }
+                      }}
+                      className="h-full w-full scale-[1.16] object-cover object-[50%_12%]"
+                    />
+                  );
+                }
+                if (resolveBestPortrait(activeCutin.general)) {
+                  return (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={resolveBestPortrait(activeCutin.general)!}
+                      alt={activeCutin.general.name}
+                      className="h-full w-full object-cover object-top"
+                    />
+                  );
+                }
+                return (
+                  <div className="flex h-full w-full items-center justify-center bg-stone-800 text-4xl font-black text-amber-200">
+                    {activeCutin.general.name}
+                  </div>
+                );
+              })()}
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/90 to-transparent" />
               <div className="absolute left-2 top-2 flex items-center gap-1">
                 {/* eslint-disable-next-line @next/next/no-img-element */}

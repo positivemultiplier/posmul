@@ -27,9 +27,15 @@ export const AAA_GENERAL_MOTION_VIDEOS: Readonly<Record<string, string>> = {
   LU_BU: "/assets/generals-motion/LU_BU.mp4",
 };
 
-/** 무장 화려한 등장·각성 시네마틱(Entrance Reveal) MP4 (가챠 5★ 강림 · 무장 상세 진입 시 1회 폭발 재생) */
-export const AAA_GENERAL_ENTRANCE_VIDEOS: Readonly<Record<string, string>> = {
-  LU_BU: "/assets/generals-motion/LU_BU_ENTRANCE.mp4",
+/**
+ * 무장 화려한 등장·각성 시네마틱 클립 체인 (Start→Climax, Climax→End)
+ * - 배열 순서대로 1.4x 박력 속도로 무끊김 릴레이 재생 후 최종 일러스트/대기 루프로 안착
+ */
+export const AAA_GENERAL_ENTRANCE_CLIPS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  LU_BU: [
+    "/assets/generals-motion/LU_BU_PART1.mp4",
+    "/assets/generals-motion/LU_BU_PART2.mp4",
+  ],
 };
 
 export function resolveGeneralPortraitUrl(general: Pick<GeneralEntity, "code" | "portraitUrl">): string | null {
@@ -40,6 +46,6 @@ export function resolveGeneralMotionVideoUrl(general: Pick<GeneralEntity, "code"
   return AAA_GENERAL_MOTION_VIDEOS[general.code] ?? null;
 }
 
-export function resolveGeneralEntranceVideoUrl(general: Pick<GeneralEntity, "code">): string | null {
-  return AAA_GENERAL_ENTRANCE_VIDEOS[general.code] ?? null;
+export function resolveGeneralEntranceClips(general: Pick<GeneralEntity, "code">): ReadonlyArray<string> {
+  return AAA_GENERAL_ENTRANCE_CLIPS[general.code] ?? [];
 }

@@ -27,7 +27,7 @@ import { getGeneralBuildProfile } from "@/domain/services/general-build-guide";
 import { getTacticByName } from "@/domain/services/tactics-catalog";
 import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 import {
-  resolveGeneralEntranceVideoUrl,
+  resolveGeneralEntranceClips,
   resolveGeneralMotionVideoUrl,
   resolveGeneralPortraitUrl,
 } from "../assets/portrait-resolver";
@@ -96,6 +96,7 @@ export function HeroDetailSheet({
   const [copiedHint, setCopiedHint] = useState(false);
   const [motionEnabled, setMotionEnabled] = useState(true);
   const [entrancePlaying, setEntrancePlaying] = useState(true);
+  const [entranceClipIdx, setEntranceClipIdx] = useState(0);
   const [entranceReplayKey, setEntranceReplayKey] = useState(0);
   const [failedEntranceCode, setFailedEntranceCode] = useState<string | null>(null);
   const [failedMotionCode, setFailedMotionCode] = useState<string | null>(null);
@@ -131,10 +132,12 @@ export function HeroDetailSheet({
 
   const pg = ownedByGeneralId.get(general.id) ?? null;
   const portraitSrc = resolveGeneralPortraitUrl(general);
-  const entranceVideoSrc = resolveGeneralEntranceVideoUrl(general);
+  const entranceClips = resolveGeneralEntranceClips(general);
+  const activeEntranceSrc = entranceClips[entranceClipIdx] ?? null;
+  const nextEntranceSrc = entranceClips[entranceClipIdx + 1] ?? null;
   const motionVideoSrc = resolveGeneralMotionVideoUrl(general);
   const canPlayEntrance = Boolean(
-    entranceVideoSrc && motionEnabled && entrancePlaying && failedEntranceCode !== general.code
+    activeEntranceSrc && motionEnabled && entrancePlaying && failedEntranceCode !== general.code
   );
   const canPlayMotionVideo = Boolean(
     !canPlayEntrance && motionVideoSrc && motionEnabled && failedMotionCode !== general.code
@@ -168,12 +171,14 @@ export function HeroDetailSheet({
   const goPrev = () => {
     soundEngine.playClick();
     setInspectedSkill(null);
+    setEntranceClipIdx(0);
     setEntrancePlaying(true);
     setIdx((prev) => (prev - 1 + generals.length) % generals.length);
   };
   const goNext = () => {
     soundEngine.playClick();
     setInspectedSkill(null);
+    setEntranceClipIdx(0);
     setEntrancePlaying(true);
     setIdx((prev) => (prev + 1) % generals.length);
   };
@@ -192,21 +197,44 @@ export function HeroDetailSheet({
     >
       <div className="relative flex h-[88vh] max-h-[820px] w-full max-w-[460px] flex-col overflow-hidden rounded-[4px] border border-[#BDA06E]/55 bg-[#16181D] shadow-[0_24px_80px_rgba(0,0,0,0.95)]">
         {/* ============================================================
-            상단 풀블리드 AAA 일러스트 / 2단 동태(등장 시네마틱 → 대기 루프) 영역
+            상단 풀블리드 AAA 일러스트 / 2클립 등장 시네마틱 → 대기 루프 (하단 워터마크 완전 크롭)
            ============================================================ */}
         <div className="relative h-[330px] w-full shrink-0 overflow-hidden bg-[#111318] sm:h-[365px]">
-          {canPlayEntrance && entranceVideoSrc ? (
-            <video
-              key={`${entranceVideoSrc}-${entranceReplayKey}`}
-              src={entranceVideoSrc}
-              poster={portraitSrc ?? undefined}
-              autoPlay
-              muted
-              playsInline
-              onEnded={() => setEntrancePlaying(false)}
-              onError={() => setFailedEntranceCode(general.code)}
-              className="h-full w-full scale-[1.09] object-cover object-top"
-            />
+          {canPlayEntrance && activeEntranceSrc ? (
+            <>
+              <video
+                key={`${activeEntranceSrc}-${entranceReplayKey}`}
+                src={activeEntranceSrc}
+                poster={portraitSrc ?? undefined}
+                autoPlay
+                muted
+                playsInline
+                onLoadedMetadata={(e) => {
+                  e.currentTarget.playbackRate = 1.4;
+                }}
+                onEnded={() => {
+                  if (entranceClipIdx + 1 < entranceClips.length) {
+                    setEntranceClipIdx((c) => c + 1);
+                  } else {
+                    setEntranceClipIdx(0);
+                    setEntrancePlaying(false);
+                  }
+                }}
+                onError={() => setFailedEntranceCode(general.code)}
+                className="h-full w-full scale-[1.16] object-cover object-[50%_12%]"
+              />
+              {/* 다음 클립 사전 버퍼링으로 클립 전환 깜빡임 최소화 */}
+              {nextEntranceSrc && (
+                <video
+                  src={nextEntranceSrc}
+                  preload="auto"
+                  muted
+                  playsInline
+                  aria-hidden="true"
+                  className="pointer-events-none hidden"
+                />
+              )}
+            </>
           ) : canPlayMotionVideo && motionVideoSrc ? (
             <video
               key={motionVideoSrc}
@@ -217,7 +245,7 @@ export function HeroDetailSheet({
               muted
               playsInline
               onError={() => setFailedMotionCode(general.code)}
-              className="h-full w-full scale-[1.09] object-cover object-top"
+              className="h-full w-full scale-[1.16] object-cover object-[50%_12%]"
             />
           ) : portraitSrc ? (
             /* eslint-disable-next-line @next/next/no-img-element */
@@ -237,20 +265,21 @@ export function HeroDetailSheet({
           {/* 우상단 등장 시네마틱 다시보기 & 동태 전환 칩 */}
           {portraitSrc && (
             <div className="absolute right-3 top-3 z-10 flex items-center gap-1.5">
-              {entranceVideoSrc && (
+              {entranceClips.length > 0 && (
                 <button
                   type="button"
                   onClick={() => {
                     soundEngine.playWarDrum();
                     setFailedEntranceCode(null);
                     setMotionEnabled(true);
+                    setEntranceClipIdx(0);
                     setEntrancePlaying(true);
                     setEntranceReplayKey((k) => k + 1);
                   }}
                   className="inline-flex items-center gap-1 rounded-full border border-red-400/80 bg-gradient-to-r from-red-950/90 to-amber-950/90 px-2.5 py-1 text-[10px] font-black text-amber-200 shadow-md backdrop-blur-sm transition hover:brightness-125"
                 >
                   <Zap className="h-3 w-3 text-amber-300" />
-                  {canPlayEntrance ? "등장 연출 중" : "등장 연출"}
+                  {canPlayEntrance ? `등장 연출 ${entranceClipIdx + 1}/${entranceClips.length}` : "등장 연출"}
                 </button>
               )}
               <button
