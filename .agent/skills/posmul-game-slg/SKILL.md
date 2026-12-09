@@ -50,5 +50,7 @@ description: PosMul 생태계의 게임 수직 확장 버티컬 'game.posmul.com
 ## 5. 상세 스펙 참조 (필수 레퍼런스)
 - **모노레포 구조 · DB `vertical_game` 설계 · PosMul 연동(`PMP`/`Prediction`/`Donation`/`EAT`) · 안티패턴 교정표**:  
   [references/architecture-and-economy.md](./references/architecture-and-economy.md)
-- **육각 SLG 공식 룰 명세 · 기부 성채 수성/예측 프로토콜 · 법적/IP 가드레일 · Phase 0~3 로드맵**:  
+- **육각 SLG 공식 룰 명세 · 기부 성채 수성/예측 프로토콜 · 법적/IP 가드레일 · AAA 시네마틱/에셋 효율 티어제 · Phase 0~3 로드맵**:  
   [references/slg-rules-and-roadmap.md](./references/slg-rules-and-roadmap.md)
+- **무장 고유 스킬 시네마틱 마스터 기획표 (3장 키프레임 · 제작 트래커)**:  
+  [SLG_HERO_CINEMATIC_MASTER.md](file:///c:/G/posmul/apps/game-slg/docs/SLG_HERO_CINEMATIC_MASTER.md)

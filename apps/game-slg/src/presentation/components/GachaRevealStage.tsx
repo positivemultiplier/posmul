@@ -486,24 +486,32 @@ export function GachaRevealStage({
                 const clipSrc = clips[cutinClipIdx % Math.max(1, clips.length)] ?? null;
                 if (clipSrc) {
                   return (
-                    <video
-                      key={`${activeCutin.general.code}-${clipSrc}`}
-                      src={clipSrc}
-                      poster={resolveBestPortrait(activeCutin.general) ?? undefined}
-                      autoPlay
-                      loop={clips.length <= 1}
-                      muted
-                      playsInline
-                      onLoadedMetadata={(e) => {
-                        e.currentTarget.playbackRate = 1.4;
-                      }}
-                      onEnded={() => {
-                        if (clips.length > 1) {
-                          setCutinClipIdx((c) => (c + 1) % clips.length);
-                        }
-                      }}
-                      className="h-full w-full scale-[1.16] object-cover object-[50%_12%]"
-                    />
+                    <>
+                      <video
+                        key={`${activeCutin.general.code}-${clipSrc}`}
+                        src={clipSrc}
+                        poster={resolveBestPortrait(activeCutin.general) ?? undefined}
+                        autoPlay
+                        loop={clips.length <= 1}
+                        muted
+                        playsInline
+                        onLoadedMetadata={(e) => {
+                          e.currentTarget.playbackRate = 1.4;
+                        }}
+                        onEnded={() => {
+                          if (clips.length > 1) {
+                            setCutinClipIdx((c) => (c + 1) % clips.length);
+                          }
+                        }}
+                        className="h-full w-full scale-[1.16] object-cover object-[50%_12%]"
+                      />
+                      <div className="pointer-events-none absolute inset-x-2 bottom-9 z-10 flex justify-center">
+                        <span className="inline-flex items-center gap-1 rounded-[2px] border border-amber-300/80 bg-[#201308]/90 px-2.5 py-0.5 font-serif text-[11px] font-black tracking-widest text-[#FFF3D1] shadow-lg">
+                          <Flame className="h-3 w-3 text-amber-300" />
+                          {activeCutin.general.skillName}
+                        </span>
+                      </div>
+                    </>
                   );
                 }
                 if (resolveBestPortrait(activeCutin.general)) {

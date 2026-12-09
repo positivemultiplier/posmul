@@ -234,6 +234,18 @@ export function HeroDetailSheet({
                   className="pointer-events-none hidden"
                 />
               )}
+              {/* 고유 전법 시전 시네마틱 캘리그래피 배너 */}
+              <div className="pointer-events-none absolute inset-x-0 bottom-11 z-10 flex justify-center px-4">
+                <div className="flex items-center gap-2 rounded-[2px] border border-[#F3D58E]/85 bg-gradient-to-r from-black/20 via-[#24160A]/92 to-black/20 px-4 py-1.5 shadow-[0_0_24px_rgba(245,158,11,0.55)] backdrop-blur-[2px]">
+                  <Swords className="h-3.5 w-3.5 text-amber-300" />
+                  <span className="text-[10px] font-bold tracking-widest text-amber-300/90">
+                    고유 전법
+                  </span>
+                  <span className="font-serif text-sm font-black tracking-[0.18em] text-[#FFF4D1] drop-shadow">
+                    {general.skillName}
+                  </span>
+                </div>
+              </div>
             </>
           ) : canPlayMotionVideo && motionVideoSrc ? (
             <video
