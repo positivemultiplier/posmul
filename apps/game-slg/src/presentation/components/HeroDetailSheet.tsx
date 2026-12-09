@@ -31,6 +31,7 @@ import {
   resolveGeneralMotionVideoUrl,
   resolveGeneralPortraitUrl,
 } from "../assets/portrait-resolver";
+import { SignatureSkillShowcaseCard } from "./SignatureSkillShowcaseCard";
 import { soundEngine } from "../assets/sound-engine";
 
 interface HeroDetailSheetProps {
@@ -101,6 +102,7 @@ export function HeroDetailSheet({
   const [failedEntranceCode, setFailedEntranceCode] = useState<string | null>(null);
   const [failedMotionCode, setFailedMotionCode] = useState<string | null>(null);
   const [inspectedSkill, setInspectedSkill] = useState<{
+    readonly isSignature?: boolean;
     readonly title: string;
     readonly badge: string;
     readonly desc: string;
@@ -518,9 +520,11 @@ export function HeroDetailSheet({
                   type="button"
                   onClick={() => {
                     soundEngine.playClick();
+                    const pct = Math.round(general.skillRate <= 1 ? general.skillRate * 100 : general.skillRate);
                     setInspectedSkill({
+                      isSignature: true,
                       title: general.skillName,
-                      badge: `고유 전법 · 발동 ${general.skillRate}% · Lv.${tacticLv}`,
+                      badge: `고유 전법 · 발동 ${pct}% · Lv.${tacticLv}`,
                       desc: general.skillDesc,
                       canEdit: Boolean(pg && onOpenTraining),
                     });
@@ -576,36 +580,52 @@ export function HeroDetailSheet({
                   }}
                 />
 
-                {/* 선택된 전법 인라인 상세 팝업 (절대 다른 무장으로 튀지 않음!) */}
-                {inspectedSkill && (
-                  <div className="rounded-[3px] border border-[#E8CFA0]/70 bg-[#111419] p-3 text-xs shadow-lg">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="rounded bg-amber-950/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                          {inspectedSkill.badge}
-                        </span>
-                        <p className="mt-1 text-sm font-black text-[#FFF7E2]">{inspectedSkill.title}</p>
+                {/* 선택된 전법 인라인 상세 팝업 (고유 전법 클릭 시 3D 시네마틱 세트 카드!) */}
+                {inspectedSkill &&
+                  (inspectedSkill.isSignature ? (
+                    <SignatureSkillShowcaseCard
+                      general={general}
+                      tacticLevel={tacticLv}
+                      canEdit={inspectedSkill.canEdit}
+                      onPlayCinematic={() => {
+                        setFailedEntranceCode(null);
+                        setMotionEnabled(true);
+                        setEntranceClipIdx(0);
+                        setEntrancePlaying(true);
+                        setEntranceReplayKey((k) => k + 1);
+                      }}
+                      onOpenTraining={pg && onOpenTraining ? () => onOpenTraining(pg.id) : undefined}
+                      onClose={() => setInspectedSkill(null)}
+                    />
+                  ) : (
+                    <div className="rounded-[3px] border border-[#E8CFA0]/70 bg-[#111419] p-3 text-xs shadow-lg">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="rounded bg-amber-950/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                            {inspectedSkill.badge}
+                          </span>
+                          <p className="mt-1 text-sm font-black text-[#FFF7E2]">{inspectedSkill.title}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setInspectedSkill(null)}
+                          className="text-[11px] text-slate-400 hover:text-white"
+                        >
+                          닫기 ✕
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setInspectedSkill(null)}
-                        className="text-[11px] text-slate-400 hover:text-white"
-                      >
-                        닫기 ✕
-                      </button>
+                      <p className="mt-1.5 leading-relaxed text-[#CFD6E0]">{inspectedSkill.desc}</p>
+                      {inspectedSkill.canEdit && pg && onOpenTraining && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenTraining(pg.id)}
+                          className="tactics-btn-gold mt-2.5 w-full rounded-[2px] py-1.5 text-center text-xs font-black"
+                        >
+                          {general.name} 전법 장착 · 강화하러 가기 ▸
+                        </button>
+                      )}
                     </div>
-                    <p className="mt-1.5 leading-relaxed text-[#CFD6E0]">{inspectedSkill.desc}</p>
-                    {inspectedSkill.canEdit && pg && onOpenTraining && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenTraining(pg.id)}
-                        className="tactics-btn-gold mt-2.5 w-full rounded-[2px] py-1.5 text-center text-xs font-black"
-                      >
-                        {general.name} 전법 장착 · 강화하러 가기 ▸
-                      </button>
-                    )}
-                  </div>
-                )}
+                  ))}
               </div>
 
               {/* 병법(병서) 3칸 스트립 (레퍼런스 하단 시그니처 바!) */}

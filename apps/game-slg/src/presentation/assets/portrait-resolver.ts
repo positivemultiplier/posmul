@@ -40,6 +40,10 @@ export const AAA_GENERAL_ENTRANCE_CLIPS: Readonly<Record<string, ReadonlyArray<s
     "/assets/generals-motion/LU_BU_PART1.mp4",
     "/assets/generals-motion/LU_BU_PART2.mp4",
   ],
+  ZHANG_JIAO: [
+    "/assets/generals-motion/ZHANG_JIAO_PART1.mp4",
+    "/assets/generals-motion/ZHANG_JIAO_PART2.mp4",
+  ],
 };
 
 export function resolveGeneralPortraitUrl(general: Pick<GeneralEntity, "code" | "portraitUrl">): string | null {

@@ -65,11 +65,14 @@ export function TacticsCodexModal({
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-2 backdrop-blur-sm">
       <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#18202A] px-4 py-2.5">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <BookOpen className="h-4 w-4 text-[#F0D395]" />
-            <h2 className="text-sm font-bold text-[#FFF7E2]">전법(스킬) 창고 · 유형/계열 백과</h2>
+            <h2 className="text-sm font-bold text-[#FFF7E2]">일반·키 전법 창고 · 유형/계열 백과</h2>
             <span className="rounded-[2px] border border-[#DFC186]/50 bg-[#2C2518] px-2 py-0.5 font-mono text-[11px] font-bold text-[#F0D395]">
               전법점 {tacticPoints.toLocaleString()}
+            </span>
+            <span className="hidden rounded bg-slate-800/80 px-2 py-0.5 text-[10px] text-slate-300 md:inline">
+              ※ 무장 고유 전법은 각 무장 상세 화면에서 전용 3D 시네마틱과 함께 확인
             </span>
           </div>
           <button
