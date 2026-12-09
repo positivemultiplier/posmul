@@ -22,6 +22,14 @@ export const AAA_GENERAL_PORTRAITS_V2: Readonly<Record<string, string>> = {
   LORD_HERO_F: "/assets/generals-v2/LORD_HERO_F.jpg",
 };
 
+export const AAA_GENERAL_MOTION_VIDEOS: Readonly<Record<string, string>> = {
+  LU_BU: "/assets/generals-motion/LU_BU.mp4",
+};
+
 export function resolveGeneralPortraitUrl(general: Pick<GeneralEntity, "code" | "portraitUrl">): string | null {
   return AAA_GENERAL_PORTRAITS_V2[general.code] ?? general.portraitUrl ?? null;
+}
+
+export function resolveGeneralMotionVideoUrl(general: Pick<GeneralEntity, "code">): string | null {
+  return AAA_GENERAL_MOTION_VIDEOS[general.code] ?? null;
 }

@@ -26,7 +26,10 @@ import { EQUIPMENT_CATALOG, getEquipmentByCode } from "@/domain/services/equipme
 import { getGeneralBuildProfile } from "@/domain/services/general-build-guide";
 import { getTacticByName } from "@/domain/services/tactics-catalog";
 import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
-import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
+import {
+  resolveGeneralMotionVideoUrl,
+  resolveGeneralPortraitUrl,
+} from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 
 interface HeroDetailSheetProps {
@@ -90,6 +93,8 @@ export function HeroDetailSheet({
   );
   const [bottomTab, setBottomTab] = useState<"INFO" | "EQUIP" | "BIO" | "SKIN">("INFO");
   const [copiedHint, setCopiedHint] = useState(false);
+  const [motionEnabled, setMotionEnabled] = useState(true);
+  const [failedMotionCode, setFailedMotionCode] = useState<string | null>(null);
   const [inspectedSkill, setInspectedSkill] = useState<{
     readonly title: string;
     readonly badge: string;
@@ -122,6 +127,8 @@ export function HeroDetailSheet({
 
   const pg = ownedByGeneralId.get(general.id) ?? null;
   const portraitSrc = resolveGeneralPortraitUrl(general);
+  const motionVideoSrc = resolveGeneralMotionVideoUrl(general);
+  const canPlayMotionVideo = Boolean(motionVideoSrc && motionEnabled && failedMotionCode !== general.code);
   const fac = FACTION_META[general.faction];
   const profile = getGeneralBuildProfile(general);
   const [role1, role2] = getRoleBadges(general);
@@ -173,20 +180,54 @@ export function HeroDetailSheet({
     >
       <div className="relative flex h-[88vh] max-h-[820px] w-full max-w-[460px] flex-col overflow-hidden rounded-[4px] border border-[#BDA06E]/55 bg-[#16181D] shadow-[0_24px_80px_rgba(0,0,0,0.95)]">
         {/* ============================================================
-            상단 풀블리드 AAA 일러스트 히어로 영역
+            상단 풀블리드 AAA 일러스트 / 동태(動態) 스킨 루프 영상 영역
            ============================================================ */}
         <div className="relative h-[330px] w-full shrink-0 overflow-hidden bg-[#111318] sm:h-[365px]">
-          {portraitSrc ? (
+          {canPlayMotionVideo && motionVideoSrc ? (
+            <video
+              key={motionVideoSrc}
+              src={motionVideoSrc}
+              poster={portraitSrc ?? undefined}
+              autoPlay
+              loop
+              muted
+              playsInline
+              onError={() => setFailedMotionCode(general.code)}
+              className="h-full w-full scale-[1.09] object-cover object-top"
+            />
+          ) : portraitSrc ? (
             /* eslint-disable-next-line @next/next/no-img-element */
             <img
               src={portraitSrc}
               alt={general.name}
-              className="h-full w-full object-cover object-top"
+              className={`h-full w-full object-cover object-top transition-transform duration-1000 ${
+                motionEnabled ? "scale-[1.03]" : "scale-100"
+              }`}
             />
           ) : (
             <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-slate-800 to-stone-950 text-6xl font-black text-amber-200/40">
               {general.name}
             </div>
+          )}
+
+          {/* 우상단 동태(모션) 스킨 실시간 전환 칩 */}
+          {portraitSrc && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setFailedMotionCode(null);
+                setMotionEnabled((v) => !v);
+              }}
+              className={`absolute right-3 top-3 z-10 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-black shadow-md backdrop-blur-sm transition ${
+                motionEnabled
+                  ? "border-amber-300/80 bg-amber-950/75 text-amber-200"
+                  : "border-slate-500/60 bg-black/65 text-slate-300 hover:text-white"
+              }`}
+            >
+              <Sparkles className="h-3 w-3" />
+              {canPlayMotionVideo ? "동태(영상) ON" : motionEnabled ? "동태 연출 ON" : "정지 일러스트"}
+            </button>
           )}
 
           {/* 하단 다크 그라데이션 페이드 (레퍼런스처럼 자연스럽게 UI로 녹아듦) */}
@@ -613,11 +654,69 @@ export function HeroDetailSheet({
           )}
 
           {bottomTab === "SKIN" && (
-            <div className="space-y-2 rounded border border-[#343A46] bg-[#1C2027] p-4 text-center text-xs">
-              <Palette className="mx-auto h-7 w-7 text-[#F0D395]" />
-              <p className="font-bold text-[#FFF3D1]">{general.name} · AAA 시네마틱 정식 외형 적용 중</p>
-              <p className="text-[11px] text-slate-400">
-                시즌 패업 달성 · 기부 성채 수성 훈장으로 특별 한정 일러스트 스킨을 해금할 수 있습니다.
+            <div className="space-y-2.5 rounded border border-[#343A46] bg-[#1C2027] p-3.5 text-xs">
+              <div className="flex items-center justify-between">
+                <p className="flex items-center gap-1.5 font-bold text-[#F0D395]">
+                  <Palette className="h-4 w-4" />
+                  {general.name} 외형 · 동태(動態) 모션 스킨
+                </p>
+                <span className="rounded border border-emerald-400/50 bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                  순수 치장 · 능력치 무관
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setMotionEnabled(false);
+                  }}
+                  className={`rounded border p-2.5 text-left transition ${
+                    !motionEnabled
+                      ? "border-[#E8CFA0] bg-[#2D2518] text-[#FFF3D1]"
+                      : "border-[#343A46] bg-[#14171D] text-slate-300 hover:border-[#6B7280]"
+                  }`}
+                >
+                  <p className="text-xs font-black">기본 정식 외형</p>
+                  <p className="mt-0.5 text-[10px] text-slate-400">AAA 3:4 고정 키아트</p>
+                  <span className="mt-2 inline-block rounded bg-black/50 px-1.5 py-0.5 text-[9px] font-bold text-[#DFC186]">
+                    {!motionEnabled ? "적용 중" : "기본 보유"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setFailedMotionCode(null);
+                    setMotionEnabled(true);
+                  }}
+                  className={`rounded border p-2.5 text-left transition ${
+                    motionEnabled
+                      ? "border-amber-300 bg-gradient-to-b from-[#3A2B15] to-[#211A10] text-[#FFF3D1]"
+                      : "border-[#343A46] bg-[#14171D] text-slate-300 hover:border-amber-400/60"
+                  }`}
+                >
+                  <p className="flex items-center gap-1 text-xs font-black text-amber-200">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    전장 각성 동태
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-amber-100/80">
+                    {motionVideoSrc ? "720p 심리스 루프 모션" : "동태 모션 출시 예정"}
+                  </p>
+                  <span className="mt-2 inline-block rounded bg-amber-950/80 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
+                    {motionVideoSrc
+                      ? motionEnabled
+                        ? "동태 미리보기 중"
+                        : "미리보기 · 적용"
+                      : "준비 중"}
+                  </span>
+                </button>
+              </div>
+
+              <p className="text-[10.5px] leading-relaxed text-slate-400">
+                동태 스킨은 전투력에 영향을 주지 않는 순수 치장 외형이며, 치장 판매 순이익(EAT)은 PosMul 기부 성채 풀과 MoneyWave 생태계에 환원됩니다.
               </p>
             </div>
           )}
