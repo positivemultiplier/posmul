@@ -1,5 +1,6 @@
 import type {
   AcademyTechKey,
+  AiTier,
   AllianceTechKey,
   BattleOutcome,
   BattleRoundLog,
@@ -30,6 +31,11 @@ export interface DbSeasonRow {
   night_shield_start_hour: number;
   night_shield_end_hour: number;
   newbie_shield_hours: number;
+  season_number?: number | null;
+  accumulated_game_seconds?: number | null;
+  speed_changed_at?: string | null;
+  is_test_sandbox?: boolean | null;
+  active_user_override?: number | null;
 }
 
 export interface DbPlayerRow {
@@ -38,6 +44,7 @@ export interface DbPlayerRow {
   user_id: string | null;
   nickname: string;
   faction_type: "USER" | "AI";
+  ai_tier?: AiTier | null;
   alliance_id: string | null;
   color_hex: string;
   home_q: number;
@@ -83,6 +90,7 @@ export interface DbPlayerRow {
   last_draft_date?: string | null;
   mailbox?: MailItemEntity[] | null;
   last_synced_at: string;
+  last_synced_game_seconds?: number | null;
   newbie_shield_until: string;
 }
 

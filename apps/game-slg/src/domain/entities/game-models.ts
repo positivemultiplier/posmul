@@ -20,7 +20,21 @@ export type BattleOutcome = "VICTORY" | "DEFEAT" | "DRAW";
 export type TileBuildingType = "NONE" | "FORT" | "TUNTIAN" | "WATCHTOWER" | "BARRICADE";
 export type PolicyCode = "FARM_ARMY" | "STRONG_ARMY" | "FORTIFY" | "EXPEDITION";
 export type EquipmentSlot = "WEAPON" | "MOUNT" | "BOOK";
-export type StatusEffectCode = "BURN" | "CONFUSE" | "DISARM" | "WEAKEN" | "SHIELD" | "REGEN";
+export type StatusEffectCode =
+  | "BURN"
+  | "BLEED"
+  | "SHIELD"
+  | "DISARM"
+  | "SILENCE"
+  | "STUN"
+  | "CONFUSE"
+  | "INTIMIDATE"
+  | "WEAKEN"
+  | "DOUBLE_STRIKE"
+  | "PIERCE"
+  | "CLEANSE"
+  | "REGEN";
+export type AiTier = "L1_EMPIRE" | "L2_WARLORD" | "L3_GIMMICK";
 export type ChatChannel = "WORLD" | "ALLIANCE" | "SYSTEM";
 export type OfficerRole = "FOOD" | "WOOD" | "IRON" | "STONE" | "RECRUIT" | "TAX";
 export type AllianceTechKey = "production" | "march_speed" | "siege" | "territory";
@@ -82,6 +96,11 @@ export interface SeasonConfig {
   readonly nightShieldStartHour: number;
   readonly nightShieldEndHour: number;
   readonly newbieShieldHours: number;
+  readonly seasonNumber?: number;
+  readonly accumulatedGameSeconds?: number;
+  readonly speedChangedAt?: string;
+  readonly isTestSandbox?: boolean;
+  readonly activeUserOverride?: number | null;
 }
 
 export interface PlayerEntity {
@@ -90,6 +109,7 @@ export interface PlayerEntity {
   readonly userId: string | null;
   readonly nickname: string;
   readonly factionType: "USER" | "AI";
+  readonly aiTier?: AiTier | null;
   readonly allianceId: string | null;
   readonly colorHex: string;
   readonly homeQ: number;
@@ -127,6 +147,7 @@ export interface PlayerEntity {
   readonly lastDraftDate?: string | null;
   readonly mailbox?: ReadonlyArray<MailItemEntity>;
   readonly lastSyncedAt: string;
+  readonly lastSyncedGameSeconds?: number;
   readonly newbieShieldUntil: string;
 }
 

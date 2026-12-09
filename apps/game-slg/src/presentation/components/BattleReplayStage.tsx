@@ -25,24 +25,52 @@ export interface StatusBadgeStyle {
 
 export const STATUS_BADGE_STYLES: Readonly<Record<StatusEffectCode, StatusBadgeStyle>> = {
   BURN: {
-    label: "화상",
+    label: "연소",
     className: "border-orange-400/70 bg-orange-950/75 text-orange-200",
   },
-  CONFUSE: {
-    label: "혼란",
-    className: "border-purple-400/70 bg-purple-950/75 text-purple-200",
+  BLEED: {
+    label: "출혈",
+    className: "border-rose-400/70 bg-rose-950/75 text-rose-200",
+  },
+  SHIELD: {
+    label: "보호막",
+    className: "border-sky-400/70 bg-sky-950/75 text-sky-200",
   },
   DISARM: {
     label: "무장해제",
     className: "border-slate-400/70 bg-slate-800/85 text-slate-200",
   },
+  SILENCE: {
+    label: "침묵",
+    className: "border-indigo-400/70 bg-indigo-950/75 text-indigo-200",
+  },
+  STUN: {
+    label: "기절",
+    className: "border-yellow-400/70 bg-yellow-950/75 text-yellow-200",
+  },
+  CONFUSE: {
+    label: "혼란",
+    className: "border-purple-400/70 bg-purple-950/75 text-purple-200",
+  },
+  INTIMIDATE: {
+    label: "위협",
+    className: "border-red-400/70 bg-red-950/75 text-red-200",
+  },
   WEAKEN: {
     label: "허약",
     className: "border-lime-400/70 bg-lime-950/75 text-lime-200",
   },
-  SHIELD: {
-    label: "보호막",
-    className: "border-sky-400/70 bg-sky-950/75 text-sky-200",
+  DOUBLE_STRIKE: {
+    label: "연격",
+    className: "border-amber-400/70 bg-amber-950/75 text-amber-200",
+  },
+  PIERCE: {
+    label: "파어",
+    className: "border-cyan-400/70 bg-cyan-950/75 text-cyan-200",
+  },
+  CLEANSE: {
+    label: "정화",
+    className: "border-teal-400/70 bg-teal-950/75 text-teal-200",
   },
   REGEN: {
     label: "재생",
@@ -50,7 +78,13 @@ export const STATUS_BADGE_STYLES: Readonly<Record<StatusEffectCode, StatusBadgeS
   },
 };
 
-const SELF_BUFF_STATUSES: ReadonlySet<StatusEffectCode> = new Set(["SHIELD", "REGEN"]);
+const SELF_BUFF_STATUSES: ReadonlySet<StatusEffectCode> = new Set([
+  "SHIELD",
+  "REGEN",
+  "DOUBLE_STRIKE",
+  "PIERCE",
+  "CLEANSE",
+]);
 
 /** 라운드 로그에서 진영별 최대 3인 참전 무장명 추출 */
 function extractSideGenerals(

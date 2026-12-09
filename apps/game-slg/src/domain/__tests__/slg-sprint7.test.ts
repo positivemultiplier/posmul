@@ -63,12 +63,12 @@ describe("Sprint 7 전법 4대 유형(지휘·추격·액티브·패시브) × �
     expect(sPlus.offenseMultiplier).toBe(1.1);
     expect(sPlus.skillRateBonus).toBe(0.05);
 
-    const warn = evaluateGeneralTacticBuild(LU_BU, "맹렬한 화염", "태평도법");
+    const warn = evaluateGeneralTacticBuild(LU_BU, "맹렬한 화염", "황천 뇌법");
     expect(warn.grade).toBe("WARN");
     expect(warn.offenseMultiplier).toBe(0.88);
-    expect(warn.mismatchedTactics).toEqual(["맹렬한 화염", "태평도법"]);
+    expect(warn.mismatchedTactics).toEqual(["맹렬한 화염", "황천 뇌법"]);
 
-    const zhugeBest = evaluateGeneralTacticBuild(ZHUGE, "태평도법", "심연의 잠룡");
+    const zhugeBest = evaluateGeneralTacticBuild(ZHUGE, "황천 뇌법", "심연의 잠룡");
     expect(zhugeBest.grade).toBe("S+");
   });
 
@@ -91,7 +91,7 @@ describe("Sprint 7 전법 4대 유형(지휘·추격·액티브·패시브) × �
         name: "여포 지력 불일치덱",
         troopType: "CAVALRY",
         troops: 1200,
-        generals: [{ level: 10, equippedTactics: ["맹렬한 화염", "괄목상대"], general: LU_BU }],
+        generals: [{ level: 10, equippedTactics: ["맹렬한 화염", "연환 기책"], general: LU_BU }],
       },
       defender: { name: "수비군", troopType: "SHIELD", troops: 4500, generals: [] },
     });

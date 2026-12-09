@@ -1,6 +1,6 @@
-import type { PlayerEntity, TerrainType } from "@/domain/entities/game-models";
+import type { AiTier, PlayerEntity, TerrainType } from "@/domain/entities/game-models";
 
-export type TerritoryRelation = "SELF" | "ALLY" | "ENEMY_USER" | "ENEMY_AI" | "NEUTRAL";
+export type TerritoryRelation = "SELF" | "ALLY" | "ENEMY_USER" | "ENEMY_AI" | "NEUTRAL_WARLORD" | "NEUTRAL";
 
 export interface TerritoryVisualStyle {
   readonly relation: TerritoryRelation;
@@ -65,7 +65,7 @@ export const TERRITORY_PALETTE: Readonly<Record<TerritoryRelation, TerritoryVisu
   },
   ENEMY_AI: {
     relation: "ENEMY_AI",
-    label: "AI 군웅",
+    label: "역사 대적 AI",
     fillNum: 0x9333ea,
     fillAlpha: 0.34,
     borderNum: 0xe879f9,
@@ -75,6 +75,19 @@ export const TERRITORY_PALETTE: Readonly<Record<TerritoryRelation, TerritoryVisu
     minimapHex: "#C084FC",
     badgeClass: "border-purple-400/75 bg-purple-950/85 text-purple-200",
     hatch: true,
+  },
+  NEUTRAL_WARLORD: {
+    relation: "NEUTRAL_WARLORD",
+    label: "외교 중립 군벌",
+    fillNum: 0xf59e0b,
+    fillAlpha: 0.28,
+    borderNum: 0xfbbf24,
+    outerBorderNum: 0x451a03,
+    roadFillNum: 0xf59e0b,
+    hex: "#FBBF24",
+    minimapHex: "#F59E0B",
+    badgeClass: "border-amber-400/75 bg-amber-950/85 text-amber-200",
+    hatch: false,
   },
   NEUTRAL: {
     relation: "NEUTRAL",
@@ -105,14 +118,17 @@ export function resolveTileRelation(params: {
   readonly ownerPlayerId: string | null | undefined;
   readonly ownerAllianceId: string | null | undefined;
   readonly ownerFactionType: PlayerEntity["factionType"] | null | undefined;
+  readonly ownerAiTier?: AiTier | null | undefined;
   readonly myPlayerId: string | null | undefined;
   readonly myAllianceId: string | null | undefined;
 }): TerritoryRelation {
-  const { ownerPlayerId, ownerAllianceId, ownerFactionType, myPlayerId, myAllianceId } = params;
+  const { ownerPlayerId, ownerAllianceId, ownerFactionType, ownerAiTier, myPlayerId, myAllianceId } = params;
   if (!ownerPlayerId) return "NEUTRAL";
   if (myPlayerId && ownerPlayerId === myPlayerId) return "SELF";
   if (myAllianceId && ownerAllianceId && ownerAllianceId === myAllianceId) return "ALLY";
-  if (ownerFactionType === "AI") return "ENEMY_AI";
+  if (ownerFactionType === "AI") {
+    return ownerAiTier === "L2_WARLORD" ? "NEUTRAL_WARLORD" : "ENEMY_AI";
+  }
   return "ENEMY_USER";
 }
 
@@ -120,6 +136,7 @@ export function getTerritoryStyle(params: {
   readonly ownerPlayerId: string | null | undefined;
   readonly ownerAllianceId: string | null | undefined;
   readonly ownerFactionType: PlayerEntity["factionType"] | null | undefined;
+  readonly ownerAiTier?: AiTier | null | undefined;
   readonly myPlayerId: string | null | undefined;
   readonly myAllianceId: string | null | undefined;
 }): TerritoryVisualStyle {

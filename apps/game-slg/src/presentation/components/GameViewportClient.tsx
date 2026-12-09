@@ -9,6 +9,7 @@ import {
   getWorldSnapshotAction, joinAllianceAction, joinSeasonAction, leaveAllianceAction, recruitTroopsAction,
   setPolicyAction, upgradeBuildingAction, upgradeGeneralAction,
 } from "@/app/actions/game.actions";
+import { setSeasonSpeedAction } from "@/app/actions/dev-harness.actions";
 import type { PolicyCode } from "@/domain/entities/game-models";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import { countOwnedTilesAndRoads, findAutoRoadPath, findLowestAbandonableTile } from "@/domain/services/road-and-region-policy";
@@ -269,6 +270,12 @@ export function GameViewportClient({
           onOpenSettings={() => setModal("SETTINGS")}
           onOpenAuth={() => setModal("AUTH")}
           onOpenRanking={() => setModal("RANKING")}
+          onChangeSpeed={(spd) =>
+            runAction(
+              () => setSeasonSpeedAction({ speedMultiplier: spd }),
+              `시즌 가상 시계 배속을 ${spd}x로 전환했습니다.`
+            )
+          }
         />
         <WorldTickerBar cities={snapshot.cities} players={snapshot.players} />
       </div>

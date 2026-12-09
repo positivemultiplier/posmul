@@ -56,6 +56,11 @@ export function mapSeason(row: DbSeasonRow): SeasonConfig {
     nightShieldStartHour: row.night_shield_start_hour,
     nightShieldEndHour: row.night_shield_end_hour,
     newbieShieldHours: row.newbie_shield_hours,
+    seasonNumber: Number(row.season_number ?? 1),
+    accumulatedGameSeconds: Number(row.accumulated_game_seconds ?? 0),
+    speedChangedAt: row.speed_changed_at ?? undefined,
+    isTestSandbox: row.is_test_sandbox ?? true,
+    activeUserOverride: row.active_user_override ?? null,
   };
 }
 
@@ -78,6 +83,7 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
     userId: row.user_id,
     nickname: row.nickname,
     factionType: row.faction_type,
+    aiTier: row.ai_tier ?? null,
     allianceId: row.alliance_id,
     colorHex: row.color_hex,
     homeQ: row.home_q,
@@ -134,6 +140,7 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
     lastDraftDate: row.last_draft_date ?? null,
     mailbox: Array.isArray(row.mailbox) ? row.mailbox : [],
     lastSyncedAt: row.last_synced_at,
+    lastSyncedGameSeconds: Number(row.last_synced_game_seconds ?? 0),
     newbieShieldUntil: row.newbie_shield_until,
   };
 }

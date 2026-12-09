@@ -50,13 +50,20 @@ export interface BattleSimulationResult {
   readonly summary: string;
 }
 
-/** 상태이상 6종 한글 라벨 */
+/** 상태이상 12종(+재생 호환) 한글 라벨 */
 export const STATUS_EFFECT_LABELS: Record<StatusEffectCode, string> = {
-  BURN: "화상",
-  CONFUSE: "혼란",
-  DISARM: "무장해제",
-  WEAKEN: "허약",
+  BURN: "연소",
+  BLEED: "출혈",
   SHIELD: "보호막",
+  DISARM: "무장해제",
+  SILENCE: "침묵",
+  STUN: "기절",
+  CONFUSE: "혼란",
+  INTIMIDATE: "위협",
+  WEAKEN: "허약",
+  DOUBLE_STRIKE: "연격",
+  PIERCE: "파어",
+  CLEANSE: "정화",
   REGEN: "재생",
 };
 
@@ -67,6 +74,10 @@ const GENERAL_STATUS_MAP: Readonly<Record<string, StatusEffectCode>> = {
   ZHOU_YU: "BURN",
   LU_XUN: "BURN",
   HUANG_GAI: "BURN",
+  ZHANG_JIAO: "BURN",
+  YUAN_SHAO: "BURN",
+  DONG_ZHUO: "BLEED",
+  SUN_JIAN: "INTIMIDATE",
   ZHUGE_LIANG: "CONFUSE",
   SIMA_YI: "CONFUSE",
   GUO_JIA: "CONFUSE",
@@ -80,7 +91,6 @@ const GENERAL_STATUS_MAP: Readonly<Record<string, StatusEffectCode>> = {
   MA_CHAO: "DISARM",
   CAO_CAO: "WEAKEN",
   SUN_QUAN: "WEAKEN",
-  YUAN_SHAO: "WEAKEN",
   CHEN_GONG: "WEAKEN",
   GAN_NING: "WEAKEN",
   SUN_SHANGXIANG: "WEAKEN",
@@ -105,11 +115,23 @@ const TACTIC_STATUS_MAP: Readonly<Record<string, StatusEffectCode>> = {
   "적시의 행동": "CONFUSE",
   "천군돌파": "DISARM",
   "병기 파괴": "DISARM",
-  "군자의 복수": "WEAKEN",
-  "백기겁영": "WEAKEN",
-  "괄목상대": "CONFUSE",
-  "사별삼일": "BURN",
-  "팔문금쇄진": "SHIELD",
+  "군자의 복수": "BLEED",
+  "합비 돌격진": "INTIMIDATE",
+  "연환 기책": "CONFUSE",
+  "응시 후발계": "BURN",
+  "제왕 어영진": "SHIELD",
+  "황천 뇌법": "BURN",
+  "청룡 단절참": "DISARM",
+  "장판 파진성": "PIERCE",
+  "단기 호주행": "CLEANSE",
+  "와룡 기문진": "SILENCE",
+  "적벽 동남풍": "BURN",
+  "도원 인덕령": "REGEN",
+  "강동 제형술": "DOUBLE_STRIKE",
+  "청낭 구명술": "REGEN",
+  "강동 맹호돌": "INTIMIDATE",
+  "사세 화공진": "BURN",
+  "폭정 철혈령": "BLEED",
   "일기당천": "DISARM",
   "용맹한 삼군": "WEAKEN",
   "선봉의 사수": "SHIELD",
@@ -118,7 +140,13 @@ const TACTIC_STATUS_MAP: Readonly<Record<string, StatusEffectCode>> = {
 };
 
 function isSelfBuffStatus(status: StatusEffectCode): boolean {
-  return status === "SHIELD" || status === "REGEN";
+  return (
+    status === "SHIELD" ||
+    status === "REGEN" ||
+    status === "DOUBLE_STRIKE" ||
+    status === "PIERCE" ||
+    status === "CLEANSE"
+  );
 }
 
 function resolveGeneralStatus(general: GeneralEntity): StatusEffectCode {

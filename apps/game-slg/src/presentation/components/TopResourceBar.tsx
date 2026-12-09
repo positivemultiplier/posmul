@@ -4,6 +4,11 @@ import { useEffect, useState } from "react";
 import { Compass, Crown, Gift, Settings, Shield, ShieldCheck, Trophy } from "lucide-react";
 import type { MapBookmark, PlayerEntity, SeasonConfig, SquadEntity } from "@/domain/entities/game-models";
 import { computeSyncedResources } from "@/domain/services/resource-sync.service";
+import {
+  computeCurrentGameSeconds,
+  getSeasonPhaseInfo,
+  type AllowedSpeedMultiplier,
+} from "@/domain/services/season-clock.service";
 import { getPeaceShieldRemainingSeconds } from "@/domain/services/slg-mega-systems";
 import { isNightShieldActive } from "@/domain/services/territory-policy";
 import { soundEngine } from "../assets/sound-engine";
@@ -37,6 +42,7 @@ interface TopResourceBarProps {
   readonly onOpenSettings?: () => void;
   readonly onOpenAuth: () => void;
   readonly onOpenRanking?: () => void;
+  readonly onChangeSpeed?: (speed: AllowedSpeedMultiplier) => void;
 }
 
 /** 상단 자원·군주 HUD (개별 BGM·음소거·QoL 버튼은 모두 [설정] 모달로 깔끔히 일원화) */
@@ -52,6 +58,7 @@ export function TopResourceBar({
   onOpenSettings,
   onOpenAuth,
   onOpenRanking,
+  onChangeSpeed,
 }: TopResourceBarProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [appearance, setAppearance] = useState<LordAppearancePrefs | null>(null);
@@ -83,6 +90,24 @@ export function TopResourceBar({
   const liveRes = player ? computeSyncedResources(player, season.speedMultiplier, nowMs) : null;
   const nightActive = isNightShieldActive(season, new Date(nowMs));
   const shieldSec = getPeaceShieldRemainingSeconds(player?.peaceShieldUntil, nowMs);
+  const currentGameSec = computeCurrentGameSeconds(
+    {
+      accumulatedGameSeconds: season.accumulatedGameSeconds ?? 0,
+      speedMultiplier: season.speedMultiplier,
+      speedChangedAtMs: season.speedChangedAt ? Date.parse(season.speedChangedAt) : nowMs,
+    },
+    nowMs
+  );
+  const phaseInfo = getSeasonPhaseInfo(currentGameSec);
+  const isAccelerated = season.speedMultiplier >= 5;
+  const speedTopBarClass =
+    season.speedMultiplier >= 30
+      ? "border-t-2 border-t-amber-400"
+      : season.speedMultiplier >= 10
+        ? "border-t-2 border-t-emerald-400"
+        : season.speedMultiplier >= 5
+          ? "border-t-2 border-t-sky-400"
+          : "";
   const todayStr = new Date(nowMs).toISOString().slice(0, 10);
   const welfareBadgeCount = player
     ? (player.lastCheckinDate === todayStr ? 0 : 1) +
@@ -90,7 +115,7 @@ export function TopResourceBar({
     : 0;
 
   return (
-    <header className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-bronze-500/30 bg-ink-950/92 px-3 py-2 backdrop-blur-md">
+    <header className={`pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-bronze-500/30 bg-ink-950/92 px-3 py-2 backdrop-blur-md ${speedTopBarClass}`}>
       <div className="flex items-center gap-2">
         <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-md border border-imperial-gold/50 bg-ink-800 text-imperial-gold">
           {appearance?.bannerIcon ? (
@@ -115,9 +140,49 @@ export function TopResourceBar({
                 {appearance.title}
               </span>
             )}
-            <span className="rounded bg-imperial-jade/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-              {season.speedMultiplier}x 테스트
+            <span className="rounded border border-bronze-500/40 bg-ink-900/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#DFC186]">
+              S{season.seasonNumber ?? 1} D{phaseInfo.virtualDay} · {phaseInfo.phaseLabel}
             </span>
+            {season.isTestSandbox !== false && onChangeSpeed ? (
+              <div
+                className="flex items-center overflow-hidden rounded border border-emerald-500/40 bg-ink-900/90"
+                title="테스트 샌드박스 가변 배속 (1x 라이브 · 5x · 10x · 30x 고속)"
+              >
+                {([1, 5, 10, 30] as const).map((spd) => {
+                  const active = Math.round(season.speedMultiplier) === spd;
+                  return (
+                    <button
+                      key={spd}
+                      type="button"
+                      disabled={isPending}
+                      onClick={() => {
+                        soundEngine.playClick();
+                        onChangeSpeed(spd);
+                      }}
+                      className={`px-1.5 py-0.5 font-mono text-[10px] font-bold transition ${
+                        active
+                          ? spd >= 30
+                            ? "bg-amber-500 text-ink-950"
+                            : "bg-emerald-500 text-ink-950"
+                          : "text-bronze-300 hover:bg-ink-800 hover:text-imperial-parchment"
+                      }`}
+                    >
+                      {spd}x
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <span
+                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                  isAccelerated
+                    ? "bg-imperial-jade/20 text-emerald-300"
+                    : "bg-slate-700/40 text-slate-300"
+                }`}
+              >
+                {season.speedMultiplier}x {isAccelerated ? "테스트" : "라이브"}
+              </span>
+            )}
             {nightActive && (
               <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300">
                 야간보호

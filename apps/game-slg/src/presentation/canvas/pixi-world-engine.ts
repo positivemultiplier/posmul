@@ -411,6 +411,7 @@ export class PixiWorldEngine {
           ownerPlayerId: tile.ownerPlayerId,
           ownerAllianceId: tile.ownerAllianceId ?? owner.allianceId,
           ownerFactionType: owner.factionType,
+          ownerAiTier: owner.aiTier,
           myPlayerId,
           myAllianceId,
         });
