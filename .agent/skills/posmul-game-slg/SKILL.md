@@ -54,3 +54,13 @@ description: PosMul 생태계의 게임 수직 확장 버티컬 'game.posmul.com
   [references/slg-rules-and-roadmap.md](./references/slg-rules-and-roadmap.md)
 - **무장 고유 스킬 시네마틱 마스터 기획표 (3장 키프레임 · 제작 트래커)**:  
   [SLG_HERO_CINEMATIC_MASTER.md](file:///c:/G/posmul/apps/game-slg/docs/SLG_HERO_CINEMATIC_MASTER.md)
+
+---
+
+## 6. PosMul Game Studio — 6인 핵심 팀장 편제 (산하 실행 조직)
+- 🧠 **AI 군단·세계 시뮬레이션 팀장**: [slg-ai-director](../slg-ai-director/SKILL.md)
+- ⚔️ **전투·스킬·밸런스 팀장**: [slg-combat-lead](../slg-combat-lead/SKILL.md)
+- 📜 **내러티브·연대기·시즌 PD**: [slg-narrative-pd](../slg-narrative-pd/SKILL.md)
+- 🎨 **아트·시네마틱·UX 팀장**: [slg-art-ux-lead](../slg-art-ux-lead/SKILL.md)
+- 💰 **경제·BM·PosMul 연동 팀장**: [slg-economy-bm-lead](../slg-economy-bm-lead/SKILL.md)
+- 🏗️ **서버·스케일·QA 팀장**: [slg-tech-qa-lead](../slg-tech-qa-lead/SKILL.md)
