@@ -27,6 +27,7 @@ import { getGeneralBuildProfile } from "@/domain/services/general-build-guide";
 import { getTacticByName } from "@/domain/services/tactics-catalog";
 import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 import {
+  resolveGeneralEntranceVideoUrl,
   resolveGeneralMotionVideoUrl,
   resolveGeneralPortraitUrl,
 } from "../assets/portrait-resolver";
@@ -94,6 +95,9 @@ export function HeroDetailSheet({
   const [bottomTab, setBottomTab] = useState<"INFO" | "EQUIP" | "BIO" | "SKIN">("INFO");
   const [copiedHint, setCopiedHint] = useState(false);
   const [motionEnabled, setMotionEnabled] = useState(true);
+  const [entrancePlaying, setEntrancePlaying] = useState(true);
+  const [entranceReplayKey, setEntranceReplayKey] = useState(0);
+  const [failedEntranceCode, setFailedEntranceCode] = useState<string | null>(null);
   const [failedMotionCode, setFailedMotionCode] = useState<string | null>(null);
   const [inspectedSkill, setInspectedSkill] = useState<{
     readonly title: string;
@@ -127,8 +131,14 @@ export function HeroDetailSheet({
 
   const pg = ownedByGeneralId.get(general.id) ?? null;
   const portraitSrc = resolveGeneralPortraitUrl(general);
+  const entranceVideoSrc = resolveGeneralEntranceVideoUrl(general);
   const motionVideoSrc = resolveGeneralMotionVideoUrl(general);
-  const canPlayMotionVideo = Boolean(motionVideoSrc && motionEnabled && failedMotionCode !== general.code);
+  const canPlayEntrance = Boolean(
+    entranceVideoSrc && motionEnabled && entrancePlaying && failedEntranceCode !== general.code
+  );
+  const canPlayMotionVideo = Boolean(
+    !canPlayEntrance && motionVideoSrc && motionEnabled && failedMotionCode !== general.code
+  );
   const fac = FACTION_META[general.faction];
   const profile = getGeneralBuildProfile(general);
   const [role1, role2] = getRoleBadges(general);
@@ -158,11 +168,13 @@ export function HeroDetailSheet({
   const goPrev = () => {
     soundEngine.playClick();
     setInspectedSkill(null);
+    setEntrancePlaying(true);
     setIdx((prev) => (prev - 1 + generals.length) % generals.length);
   };
   const goNext = () => {
     soundEngine.playClick();
     setInspectedSkill(null);
+    setEntrancePlaying(true);
     setIdx((prev) => (prev + 1) % generals.length);
   };
 
@@ -180,10 +192,22 @@ export function HeroDetailSheet({
     >
       <div className="relative flex h-[88vh] max-h-[820px] w-full max-w-[460px] flex-col overflow-hidden rounded-[4px] border border-[#BDA06E]/55 bg-[#16181D] shadow-[0_24px_80px_rgba(0,0,0,0.95)]">
         {/* ============================================================
-            상단 풀블리드 AAA 일러스트 / 동태(動態) 스킨 루프 영상 영역
+            상단 풀블리드 AAA 일러스트 / 2단 동태(등장 시네마틱 → 대기 루프) 영역
            ============================================================ */}
         <div className="relative h-[330px] w-full shrink-0 overflow-hidden bg-[#111318] sm:h-[365px]">
-          {canPlayMotionVideo && motionVideoSrc ? (
+          {canPlayEntrance && entranceVideoSrc ? (
+            <video
+              key={`${entranceVideoSrc}-${entranceReplayKey}`}
+              src={entranceVideoSrc}
+              poster={portraitSrc ?? undefined}
+              autoPlay
+              muted
+              playsInline
+              onEnded={() => setEntrancePlaying(false)}
+              onError={() => setFailedEntranceCode(general.code)}
+              className="h-full w-full scale-[1.09] object-cover object-top"
+            />
+          ) : canPlayMotionVideo && motionVideoSrc ? (
             <video
               key={motionVideoSrc}
               src={motionVideoSrc}
@@ -210,24 +234,49 @@ export function HeroDetailSheet({
             </div>
           )}
 
-          {/* 우상단 동태(모션) 스킨 실시간 전환 칩 */}
+          {/* 우상단 등장 시네마틱 다시보기 & 동태 전환 칩 */}
           {portraitSrc && (
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                setFailedMotionCode(null);
-                setMotionEnabled((v) => !v);
-              }}
-              className={`absolute right-3 top-3 z-10 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-black shadow-md backdrop-blur-sm transition ${
-                motionEnabled
-                  ? "border-amber-300/80 bg-amber-950/75 text-amber-200"
-                  : "border-slate-500/60 bg-black/65 text-slate-300 hover:text-white"
-              }`}
-            >
-              <Sparkles className="h-3 w-3" />
-              {canPlayMotionVideo ? "동태(영상) ON" : motionEnabled ? "동태 연출 ON" : "정지 일러스트"}
-            </button>
+            <div className="absolute right-3 top-3 z-10 flex items-center gap-1.5">
+              {entranceVideoSrc && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playWarDrum();
+                    setFailedEntranceCode(null);
+                    setMotionEnabled(true);
+                    setEntrancePlaying(true);
+                    setEntranceReplayKey((k) => k + 1);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border border-red-400/80 bg-gradient-to-r from-red-950/90 to-amber-950/90 px-2.5 py-1 text-[10px] font-black text-amber-200 shadow-md backdrop-blur-sm transition hover:brightness-125"
+                >
+                  <Zap className="h-3 w-3 text-amber-300" />
+                  {canPlayEntrance ? "등장 연출 중" : "등장 연출"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setFailedMotionCode(null);
+                  setFailedEntranceCode(null);
+                  setMotionEnabled((v) => !v);
+                }}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-black shadow-md backdrop-blur-sm transition ${
+                  motionEnabled
+                    ? "border-amber-300/80 bg-amber-950/75 text-amber-200"
+                    : "border-slate-500/60 bg-black/65 text-slate-300 hover:text-white"
+                }`}
+              >
+                <Sparkles className="h-3 w-3" />
+                {canPlayEntrance
+                  ? "각성 ON"
+                  : canPlayMotionVideo
+                    ? "대기 루프 ON"
+                    : motionEnabled
+                      ? "동태 ON"
+                      : "정지"}
+              </button>
+            </div>
           )}
 
           {/* 하단 다크 그라데이션 페이드 (레퍼런스처럼 자연스럽게 UI로 녹아듦) */}

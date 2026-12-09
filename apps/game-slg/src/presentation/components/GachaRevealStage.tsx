@@ -5,21 +5,12 @@ import { FastForward, RotateCcw, Sparkles, Star, Swords, Shield, Flame } from "l
 import type { GachaPullItemDto } from "@/application/use-cases/progression.use-cases";
 import type { GeneralEntity } from "@/domain/entities/game-models";
 import { GENERAL_SUMMON_QUOTES } from "@/domain/services/gacha-policy";
+import {
+  resolveGeneralEntranceVideoUrl,
+  resolveGeneralPortraitUrl,
+} from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { GachaParticleCanvas, type GachaCanvasMode } from "./GachaParticleCanvas";
-
-/** 방금 제작한 AAA 현대 SLG 3:4 키아트 v2 우선 매핑 */
-const AAA_PORTRAIT_V2: Readonly<Record<string, string>> = {
-  CAO_CAO: "/assets/generals-v2/CAO_CAO.jpg",
-  LIU_BEI: "/assets/generals-v2/LIU_BEI.jpg",
-  SUN_QUAN: "/assets/generals-v2/SUN_QUAN.jpg",
-  GUAN_YU: "/assets/generals-v2/GUAN_YU.jpg",
-  ZHAO_YUN: "/assets/generals-v2/ZHAO_YUN.jpg",
-  GUO_JIA: "/assets/generals-v2/GUO_JIA.jpg",
-  SUN_SHANGXIANG: "/assets/generals-v2/SUN_SHANGXIANG.jpg",
-  LORD_HERO_M: "/assets/generals-v2/LORD_HERO_M.jpg",
-  LORD_HERO_F: "/assets/generals-v2/LORD_HERO_F.jpg",
-};
 
 const FACTION_ICON: Readonly<Record<GeneralEntity["faction"], { src: string; label: string; badge: string }>> = {
   WEI: { src: "/assets/ui/factions/faction-wei.svg", label: "위", badge: "from-blue-900 to-blue-950 border-blue-400/70 text-blue-200" },
@@ -29,7 +20,7 @@ const FACTION_ICON: Readonly<Record<GeneralEntity["faction"], { src: string; lab
 };
 
 function resolveBestPortrait(general: GeneralEntity): string | null {
-  return AAA_PORTRAIT_V2[general.code] ?? general.portraitUrl ?? null;
+  return resolveGeneralPortraitUrl(general);
 }
 
 function getBestTroopIcon(general: GeneralEntity): string {
@@ -487,9 +478,20 @@ export function GachaRevealStage({
           />
 
           <div className="animate-cutin relative z-10 grid w-full max-w-3xl grid-cols-1 items-center gap-6 rounded-2xl border-2 border-amber-400/80 bg-gradient-to-br from-stone-900/95 via-[#131720]/96 to-black p-5 shadow-[0_0_110px_rgba(245,158,11,0.55)] sm:grid-cols-[260px_1fr] sm:p-7">
-            {/* 좌측: 3:4 AAA 풀 일러스트 카드 */}
+            {/* 좌측: 3:4 AAA 풀 일러스트 / 5★ 각성 등장 시네마틱 카드 */}
             <div className="relative mx-auto aspect-[3/4] w-56 overflow-hidden rounded-xl border-2 border-amber-300 shadow-[0_0_45px_rgba(250,204,21,0.5)] sm:w-full">
-              {resolveBestPortrait(activeCutin.general) ? (
+              {resolveGeneralEntranceVideoUrl(activeCutin.general) ? (
+                <video
+                  key={resolveGeneralEntranceVideoUrl(activeCutin.general)!}
+                  src={resolveGeneralEntranceVideoUrl(activeCutin.general)!}
+                  poster={resolveBestPortrait(activeCutin.general) ?? undefined}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  className="h-full w-full scale-[1.09] object-cover object-top"
+                />
+              ) : resolveBestPortrait(activeCutin.general) ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
                   src={resolveBestPortrait(activeCutin.general)!}

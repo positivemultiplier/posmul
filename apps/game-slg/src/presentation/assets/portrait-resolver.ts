@@ -22,8 +22,14 @@ export const AAA_GENERAL_PORTRAITS_V2: Readonly<Record<string, string>> = {
   LORD_HERO_F: "/assets/generals-v2/LORD_HERO_F.jpg",
 };
 
+/** 무장 대기(Idle) 심리스 루프 동태 스킨 MP4 */
 export const AAA_GENERAL_MOTION_VIDEOS: Readonly<Record<string, string>> = {
   LU_BU: "/assets/generals-motion/LU_BU.mp4",
+};
+
+/** 무장 화려한 등장·각성 시네마틱(Entrance Reveal) MP4 (가챠 5★ 강림 · 무장 상세 진입 시 1회 폭발 재생) */
+export const AAA_GENERAL_ENTRANCE_VIDEOS: Readonly<Record<string, string>> = {
+  LU_BU: "/assets/generals-motion/LU_BU_ENTRANCE.mp4",
 };
 
 export function resolveGeneralPortraitUrl(general: Pick<GeneralEntity, "code" | "portraitUrl">): string | null {
@@ -32,4 +38,8 @@ export function resolveGeneralPortraitUrl(general: Pick<GeneralEntity, "code" | 
 
 export function resolveGeneralMotionVideoUrl(general: Pick<GeneralEntity, "code">): string | null {
   return AAA_GENERAL_MOTION_VIDEOS[general.code] ?? null;
+}
+
+export function resolveGeneralEntranceVideoUrl(general: Pick<GeneralEntity, "code">): string | null {
+  return AAA_GENERAL_ENTRANCE_VIDEOS[general.code] ?? null;
 }
