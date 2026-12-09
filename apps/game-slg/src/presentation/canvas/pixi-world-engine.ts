@@ -55,7 +55,7 @@ const PROP_URLS: Readonly<Record<Exclude<TerrainType, "PLAIN">, string>> = {
   MOUNTAIN: "/assets/map/props/MOUNTAIN.png?v=1",
   RIVER: "/assets/map/props/RIVER.png?v=1",
   PASS: "/assets/map/props/PASS.png?v=1",
-  CITY: "/assets/map/props/CITY.png?v=1",
+  CITY: "/assets/map/props/CITY_V2.png?v=2",
 };
 
 type FieldStructureKey = "FORT" | "WATCHTOWER" | "BARRICADE";
@@ -68,6 +68,7 @@ const FORTIFICATION_URLS: Readonly<Record<FieldStructureKey, string>> = {
 
 /** 고레벨 자원지(Lv.7~10) 전용 3D 대형 스프라이트 오버라이드 */
 const HIGH_TIER_PROP_URLS: Partial<Record<Exclude<TerrainType, "PLAIN">, string>> = {
+  FARM: "/assets/map/props/FARM_T3.png?v=2",
   IRON: "/assets/map/props/IRON_T3.png?v=2",
 };
 

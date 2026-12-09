@@ -12,6 +12,12 @@ export const AAA_GENERAL_PORTRAITS_V2: Readonly<Record<string, string>> = {
   ZHAO_YUN: "/assets/generals-v2/ZHAO_YUN.jpg",
   GUO_JIA: "/assets/generals-v2/GUO_JIA.jpg",
   SUN_SHANGXIANG: "/assets/generals-v2/SUN_SHANGXIANG.jpg",
+  LU_BU: "/assets/generals-v2/LU_BU.jpg",
+  ZHUGE_LIANG: "/assets/generals-v2/ZHUGE_LIANG.jpg",
+  ZHANG_FEI: "/assets/generals-v2/ZHANG_FEI.jpg",
+  ZHOU_YU: "/assets/generals-v2/ZHOU_YU.jpg",
+  SIMA_YI: "/assets/generals-v2/SIMA_YI.jpg",
+  DIAO_CHAN: "/assets/generals-v2/DIAO_CHAN.jpg",
   LORD_HERO_M: "/assets/generals-v2/LORD_HERO_M.jpg",
   LORD_HERO_F: "/assets/generals-v2/LORD_HERO_F.jpg",
 };
