@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Flag, LogOut, PlusCircle, Shield, Trophy, Users, X } from "lucide-react";
 import type { AllianceEntity, AllianceTechKey, DiplomacyStance, PlayerEntity } from "@/domain/entities/game-models";
+import { AiWarlordDiplomacyPanel } from "./AiWarlordDiplomacyPanel";
 import { AllianceDiplomacyPanel } from "./AllianceDiplomacyPanel";
 import { AllianceTechPanel } from "./AllianceTechPanel";
 
@@ -180,6 +181,9 @@ export function AllianceModal({
               </div>
             </form>
           )}
+
+          {/* 4계층 살아있는 AI 생태계 · 중립 군벌 외교 서신 */}
+          <AiWarlordDiplomacyPanel />
 
           {/* 시즌 전체 연맹 목록 */}
           <div className="space-y-2">

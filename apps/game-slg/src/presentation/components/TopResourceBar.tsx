@@ -60,10 +60,17 @@ export function TopResourceBar({
   onOpenRanking,
   onChangeSpeed,
 }: TopResourceBarProps) {
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(() =>
+    player?.lastSyncedAt
+      ? Date.parse(player.lastSyncedAt)
+      : season.speedChangedAt
+        ? Date.parse(season.speedChangedAt)
+        : 0
+  );
   const [appearance, setAppearance] = useState<LordAppearancePrefs | null>(null);
 
   useEffect(() => {
+    setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
@@ -322,7 +329,7 @@ function ResourceChip({
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={iconSrc} alt={label} className="h-4 w-4 shrink-0 rounded-[2px]" />
       <span className="hidden text-[10px] text-bronze-300 sm:inline">{label}</span>
-      <span className="font-mono font-semibold text-imperial-parchment">
+      <span className="font-mono font-semibold text-imperial-parchment" suppressHydrationWarning>
         {value.toLocaleString()}
       </span>
     </div>
