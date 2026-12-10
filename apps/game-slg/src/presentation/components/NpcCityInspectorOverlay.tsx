@@ -32,7 +32,6 @@ import {
   getRemainingHoldSeconds,
 } from "@/domain/services/city-siege-policy";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
-import { VG_SHADOW_CRESTS } from "../assets/hero-layer-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import type { CreateRallyInput } from "./ChronicleAndBossModal";
 import { TileBookmarkButton } from "./TileScoutAndBookmarkBar";
@@ -139,12 +138,6 @@ export function NpcCityInspectorOverlay({
           <div className="relative border-b border-[#BDA06E]/35 bg-gradient-to-r from-[#27303C] via-[#1C242E] to-[#141A22] px-3.5 py-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={VG_SHADOW_CRESTS.IMPERIAL_SEAL}
-                  alt="성채 문장"
-                  className="h-7 w-7 shrink-0 drop-shadow-[0_2px_4px_rgba(0,0,0,0.75)]"
-                />
                 <span className="text-sm font-black text-[#FFF3D1]">
                   {city.name} <span className="font-mono text-xs text-amber-300">Lv.{profile.level}</span>
                 </span>

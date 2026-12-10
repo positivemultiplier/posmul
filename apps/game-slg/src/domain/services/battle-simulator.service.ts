@@ -6,6 +6,7 @@ import { evaluateGeneralTacticBuild } from "./general-build-guide";
 import { evaluateEquippedTacticEffect, POLICY_SPECS } from "./policy-and-tactics";
 import { getGeneralAwakenAndTacticBonus } from "./slg-depth-systems";
 import { evaluateSquadSynergies, FORMATION_SPECS, type FormationType } from "./synergy-and-formation";
+import { getKeyTacticForGeneral, getTacticByName } from "./tactics-catalog";
 
 export interface BattleUnitInput {
   readonly name: string;
@@ -372,11 +373,19 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
       if (regenHealed > 0) dotNotes.push(`재생 +${regenHealed}`);
     }
 
-    // 2. 고유 전법 또는 장착 보조 전법 발동 판정 + 상태이상 결정
+    // 2. 고유 전법 또는 장착 보조 전법 발동 판정 + 상태이상 + [고유+키전법+상태폭발] 콤보 판정
     let skillTriggered: string | null = null;
     let skillMult = 1.0;
     let skillHealed = 0;
     let statusApplied: StatusEffectCode | null = null;
+    let comboLabel: string | null = null;
+    let isKeyTacticCombo = false;
+
+    // 무장 전용 키 전법 보유 여부 확인 (고유전법 + 키전법 쌍 시너지!)
+    const keyTacticSpec = lead ? getKeyTacticForGeneral(lead.code) : null;
+    const hasPairedKeyTactic = Boolean(
+      keyTacticSpec && actorPower.equippedTactics.includes(keyTacticSpec.name)
+    );
 
     if (lead && rng() < Math.min(0.95, lead.skillRate + actorPower.skillRateBonus)) {
       skillTriggered = lead.skillName;
@@ -387,6 +396,12 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
         skillMult = lead.skillPower;
       }
       statusApplied = resolveGeneralStatus(lead);
+      if (hasPairedKeyTactic && keyTacticSpec) {
+        isKeyTacticCombo = true;
+        skillMult *= 1.18;
+        if (skillHealed > 0) skillHealed = Math.round(skillHealed * 1.18);
+        comboLabel = `키전법 공명 · ${keyTacticSpec.name}`;
+      }
     } else if (
       actorPower.equippedTactics.length > 0 &&
       rng() < Math.min(0.75, 0.35 + actorPower.skillRateBonus * 0.5)
@@ -395,15 +410,42 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
       const chosenTactic = actorPower.equippedTactics[tacticIndex];
       if (chosenTactic) {
         skillTriggered = chosenTactic;
-        skillMult = 1.25;
+        const tacticMeta = getTacticByName(chosenTactic);
+        skillMult = tacticMeta ? Math.max(1.2, Math.min(1.55, tacticMeta.powerPct / 150)) : 1.25;
         statusApplied = resolveTacticStatus(chosenTactic);
-        if (chosenTactic === "음양 조화") {
-          skillHealed = Math.round(actorTroops * 0.04);
+        if (chosenTactic === "음양 조화" || chosenTactic === "도원 인덕령" || chosenTactic === "청낭 구명술") {
+          skillHealed = Math.round(actorTroops * 0.045);
+        }
+        if (keyTacticSpec && chosenTactic === keyTacticSpec.name) {
+          isKeyTacticCombo = true;
+          skillMult *= 1.16;
+          comboLabel = `키전법 해방 · ${chosenTactic}`;
         }
       }
     }
 
-    // 3. 전투 피해 계산 (병력·스탯·병종상성·전법배율·정답조합배율·상태이상 4종 보정)
+    // [Setup × Payoff] 상태이상 연쇄 폭발 콤보 판정
+    let comboMult = 1.0;
+    if (skillTriggered) {
+      if ((targetStatuses.BURN ?? 0) > 0 && (statusApplied === "BURN" || statusApplied === "STUN" || statusApplied === "PIERCE")) {
+        comboMult = 1.32;
+        comboLabel = isKeyTacticCombo ? `🔥 화공 극폭발 (${comboLabel})` : "🔥 연소 폭발 콤보";
+      } else if (
+        ((targetStatuses.DISARM ?? 0) > 0 || (targetStatuses.CONFUSE ?? 0) > 0 || (targetStatuses.WEAKEN ?? 0) > 0) &&
+        (statusApplied === "DISARM" || statusApplied === "PIERCE" || statusApplied === "DOUBLE_STRIKE" || statusApplied === "INTIMIDATE")
+      ) {
+        comboMult = 1.26;
+        comboLabel = isKeyTacticCombo ? `⚡ 제압 극연쇄 (${comboLabel})` : "⚡ 제압 추격 콤보";
+      } else if (
+        ((actorStatuses.SHIELD ?? 0) > 0 || (actorStatuses.REGEN ?? 0) > 0) &&
+        (statusApplied === "SHIELD" || statusApplied === "REGEN" || statusApplied === "CLEANSE")
+      ) {
+        skillHealed = Math.round((skillHealed || actorTroops * 0.03) * 1.25);
+        comboLabel = isKeyTacticCombo ? `🛡️ 철벽 결속 (${comboLabel})` : "🛡️ 철벽 유지력 콤보";
+      }
+    }
+
+    // 3. 전투 피해 계산 (병력·스탯·병종상성·전법배율·정답조합배율·상태이상·콤보 폭발 보정)
     const troopFactor = Math.sqrt(actorTroops) * 2.1;
     const statRatio = Math.max(
       0.55,
@@ -419,7 +461,9 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
 
     const rawDamage = Math.max(
       12,
-      Math.round(troopFactor * statRatio * counter * skillMult * actorPower.buildMult * variance * statusDamageMult)
+      Math.round(
+        troopFactor * statRatio * counter * skillMult * comboMult * actorPower.buildMult * variance * statusDamageMult
+      )
     );
 
     if (isAtk) {
@@ -443,9 +487,10 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
     const totalHealed = regenHealed + skillHealed;
     const statusLabel = statusApplied ? STATUS_EFFECT_LABELS[statusApplied] : null;
     const statusTag = statusLabel ? ` · [${statusLabel}] ${STATUS_DURATION_TURNS}턴 부여` : "";
+    const comboTag = comboLabel ? ` · ★${comboLabel}` : "";
     const dotTag = dotNotes.length > 0 ? ` (${dotNotes.join(", ")})` : "";
     const note = skillTriggered
-      ? `${generalName}의 전법 [${skillTriggered}] 발동! 피해 ${rawDamage}${totalHealed > 0 ? `, 회복 ${totalHealed}` : ""}${statusTag}${dotTag}`
+      ? `${generalName}의 전법 [${skillTriggered}] 발동!${comboTag} 피해 ${rawDamage}${totalHealed > 0 ? `, 회복 ${totalHealed}` : ""}${statusTag}${dotTag}`
       : `${generalName} 부대 돌격! 피해 ${rawDamage}${dotTag}`;
 
     rounds.push({
@@ -459,6 +504,8 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
       defenderTroopsAfter: defTroops,
       statusApplied,
       statusLabel,
+      comboLabel,
+      isKeyTacticCombo,
       note,
     });
   };

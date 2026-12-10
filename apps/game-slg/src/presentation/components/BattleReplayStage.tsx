@@ -1,21 +1,27 @@
 "use client";
 
+import { useMemo } from "react";
 import {
   ChevronLeft,
   ChevronRight,
+  Flame,
   HeartPulse,
   Pause,
   Play,
   RotateCcw,
+  Shield,
   Sparkles,
   Swords,
+  Zap,
 } from "lucide-react";
 import type {
   BattleReportEntity,
   BattleRoundLog,
+  GeneralEntity,
   StatusEffectCode,
 } from "@/domain/entities/game-models";
 import { calculateWoundedRecovery } from "@/domain/services/morale-and-wounded";
+import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 
 export interface StatusBadgeStyle {
@@ -102,6 +108,25 @@ function extractSideGenerals(
   return [seen[0] ?? fallbacks[0], seen[1] ?? fallbacks[1], seen[2] ?? fallbacks[2]];
 }
 
+/** 현재 시점까지 무장별 누적 피해/치유 계산 (리플레이 중 실시간 딜량 카운트!) */
+function computeRunningOutputByUnit(
+  rounds: ReadonlyArray<BattleRoundLog>,
+  currentIdx: number
+): ReadonlyMap<string, { readonly damage: number; readonly healed: number }> {
+  const map = new Map<string, { damage: number; healed: number }>();
+  if (currentIdx < 0) return map;
+  for (let i = 0; i <= currentIdx && i < rounds.length; i++) {
+    const log = rounds[i];
+    if (!log) continue;
+    const key = `${log.actor}:${log.generalName}`;
+    const prev = map.get(key) ?? { damage: 0, healed: 0 };
+    prev.damage += Math.max(0, log.damage);
+    prev.healed += Math.max(0, log.healed);
+    map.set(key, prev);
+  }
+  return map;
+}
+
 /** 현재 스텝 시점에 양 진영에 활성화된 상태이상(최근 2라운드 지속) 산출 */
 function computeActiveStatuses(
   rounds: ReadonlyArray<BattleRoundLog>,
@@ -134,8 +159,10 @@ function computeActiveStatuses(
 interface BattleReplayStageProps {
   readonly report: BattleReportEntity;
   readonly rounds: ReadonlyArray<BattleRoundLog>;
+  readonly generals?: ReadonlyArray<GeneralEntity>;
   readonly effectiveIdx: number;
   readonly activeStep: BattleRoundLog | null;
+  readonly highlightStepIdx?: number;
   readonly isFinalStep: boolean;
   readonly playing: boolean;
   readonly speed: 1 | 2;
@@ -146,12 +173,14 @@ interface BattleReplayStageProps {
   readonly onJumpToStep: (idx: number) => void;
 }
 
-/** 3vs3 시네마틱 전투 리플레이 스테이지 (병력 HP · 상태이상 · 전법 컷인 · 재생 컨트롤) */
+/** 3vs3 시네마틱 전투 리플레이 스테이지 (무장 초상화 · 누적 딜량 · 콤보 폭발 컷인 · 결정적 한 수 점프) */
 export function BattleReplayStage({
   report,
   rounds,
+  generals = [],
   effectiveIdx,
   activeStep,
+  highlightStepIdx = -1,
   isFinalStep,
   playing,
   speed,
@@ -172,10 +201,24 @@ export function BattleReplayStage({
   const atkPct = Math.max(0, Math.min(100, Math.round((curAtk / maxAtk) * 100)));
   const defPct = Math.max(0, Math.min(100, Math.round((curDef / maxDef) * 100)));
 
+  const portraitByName = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const g of generals) {
+      const url = resolveGeneralPortraitUrl(g);
+      if (url) m.set(g.name, url);
+    }
+    return m;
+  }, [generals]);
+
   const atkUnits = extractSideGenerals(rounds, "ATTACKER", ["주장", "부장 1", "부장 2"]);
   const defUnits = extractSideGenerals(rounds, "DEFENDER", ["수비 선봉", "수비 중군", "수비 후위"]);
+  const runningStats = useMemo(
+    () => computeRunningOutputByUnit(rounds, effectiveIdx),
+    [rounds, effectiveIdx]
+  );
   const activeStatuses = computeActiveStatuses(rounds, effectiveIdx);
   const woundedRecovered = calculateWoundedRecovery(report.attackerLosses);
+  const isComboStep = Boolean(activeStep?.comboLabel || activeStep?.isKeyTacticCombo);
 
   return (
     <div className="relative overflow-hidden rounded-[2px] border border-[#BDA06E]/50 bg-gradient-to-b from-[#1E2733] via-[#151C25] to-[#11161E] p-3.5">
@@ -188,6 +231,12 @@ export function BattleReplayStage({
           <span className="font-mono text-[11px] text-[#9EB0C4]">
             {rounds.length > 0 ? `단계 ${effectiveIdx + 1} / ${rounds.length}` : "단일 결산"}
           </span>
+          {isComboStep && (
+            <span className="inline-flex items-center gap-1 rounded-[2px] border border-orange-400/75 bg-orange-950/80 px-1.5 py-0.5 text-[10px] font-black text-orange-200">
+              <Flame className="h-3 w-3 text-orange-300" />
+              콤보 폭발!
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2 text-[11px]">
           {report.siegeDamage > 0 && (
@@ -207,7 +256,9 @@ export function BattleReplayStage({
         <div
           className={`rounded-[2px] border bg-[#161E28]/90 p-2.5 transition sm:col-span-5 ${
             activeStep?.actor === "ATTACKER"
-              ? "border-[#F0D395] shadow-[0_0_16px_rgba(223,193,134,0.28)]"
+              ? isComboStep
+                ? "border-orange-300 shadow-[0_0_20px_rgba(251,146,60,0.38)]"
+                : "border-[#F0D395] shadow-[0_0_16px_rgba(223,193,134,0.28)]"
               : "border-[#BDA06E]/45"
           }`}
         >
@@ -226,20 +277,39 @@ export function BattleReplayStage({
             <span className="text-[#9EB0C4]">/ {maxAtk.toLocaleString()}</span>
           </div>
 
-          <div className="mt-2 grid grid-cols-3 gap-1">
+          <div className="mt-2 grid grid-cols-3 gap-1.5">
             {atkUnits.map((name, idx) => {
               const acting = activeStep?.actor === "ATTACKER" && activeStep.generalName === name;
+              const portrait = portraitByName.get(name);
+              const unitOut = runningStats.get(`ATTACKER:${name}`);
               return (
                 <div
                   key={`atk-${idx}-${name}`}
-                  className={`truncate rounded-[2px] border px-1.5 py-1 text-center text-[10px] font-semibold transition ${
+                  className={`flex flex-col items-center rounded-[2px] border p-1.5 text-center transition ${
                     acting
-                      ? "border-[#F0D395] bg-[#3A301C] text-[#FFF4D6]"
+                      ? "scale-[1.03] border-[#F0D395] bg-[#3A301C] text-[#FFF4D6] shadow-[0_0_12px_rgba(240,211,149,0.4)]"
                       : "border-[#435263]/70 bg-[#1B2430] text-[#B8C5D4]"
                   }`}
                   title={name}
                 >
-                  {name}
+                  <div className="relative h-9 w-9 overflow-hidden rounded-full border border-[#DFC186]/65 bg-[#0F151D]">
+                    {portrait ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={portrait}
+                        alt={name}
+                        className="h-full w-full object-cover object-[50%_18%]"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-[#DFC186]/75">
+                        <Swords className="h-4 w-4" />
+                      </div>
+                    )}
+                  </div>
+                  <span className="mt-1 w-full truncate text-[10px] font-bold">{name}</span>
+                  <span className="font-mono text-[9px] text-amber-200/85">
+                    {unitOut && unitOut.damage > 0 ? `-${unitOut.damage.toLocaleString()}` : "대기"}
+                  </span>
                 </div>
               );
             })}
@@ -261,12 +331,18 @@ export function BattleReplayStage({
         <div className="flex flex-row items-center justify-center gap-2 py-1 sm:col-span-1 sm:flex-col">
           <div
             className={`flex h-9 w-9 items-center justify-center rounded-full border ${
-              activeStep?.skillTriggered
-                ? "border-[#F0D395] bg-[#362C19] text-[#F0D395] shadow-[0_0_12px_rgba(240,211,149,0.45)]"
-                : "border-[#536478] bg-[#1B232D] text-[#DFC186]"
+              isComboStep
+                ? "border-orange-300 bg-gradient-to-br from-orange-700 to-red-900 text-amber-100 shadow-[0_0_16px_rgba(251,146,60,0.65)]"
+                : activeStep?.skillTriggered
+                  ? "border-[#F0D395] bg-[#362C19] text-[#F0D395] shadow-[0_0_12px_rgba(240,211,149,0.45)]"
+                  : "border-[#536478] bg-[#1B232D] text-[#DFC186]"
             }`}
           >
-            <Swords className={`h-4 w-4 ${playing ? "animate-pulse" : ""}`} />
+            {isComboStep ? (
+              <Flame className="h-4 w-4 animate-pulse" />
+            ) : (
+              <Swords className={`h-4 w-4 ${playing ? "animate-pulse" : ""}`} />
+            )}
           </div>
           {activeStep && (
             <div className="text-center font-mono">
@@ -276,7 +352,11 @@ export function BattleReplayStage({
               {activeStep.damage > 0 && (
                 <div
                   className={`font-black leading-tight ${
-                    activeStep.skillTriggered ? "text-sm text-[#F0D395]" : "text-xs text-rose-300"
+                    isComboStep
+                      ? "text-sm text-orange-300"
+                      : activeStep.skillTriggered
+                        ? "text-sm text-[#F0D395]"
+                        : "text-xs text-rose-300"
                   }`}
                 >
                   -{activeStep.damage.toLocaleString()}
@@ -314,20 +394,39 @@ export function BattleReplayStage({
             <span>잔여 {curDef.toLocaleString()}명</span>
           </div>
 
-          <div className="mt-2 grid grid-cols-3 gap-1">
+          <div className="mt-2 grid grid-cols-3 gap-1.5">
             {defUnits.map((name, idx) => {
               const acting = activeStep?.actor === "DEFENDER" && activeStep.generalName === name;
+              const portrait = portraitByName.get(name);
+              const unitOut = runningStats.get(`DEFENDER:${name}`);
               return (
                 <div
                   key={`def-${idx}-${name}`}
-                  className={`truncate rounded-[2px] border px-1.5 py-1 text-center text-[10px] font-semibold transition ${
+                  className={`flex flex-col items-center rounded-[2px] border p-1.5 text-center transition ${
                     acting
-                      ? "border-rose-400 bg-rose-950/85 text-rose-100"
+                      ? "scale-[1.03] border-rose-400 bg-rose-950/85 text-rose-100 shadow-[0_0_12px_rgba(244,63,94,0.38)]"
                       : "border-[#5C3A40]/70 bg-[#231A1F] text-[#C9B3B7]"
                   }`}
                   title={name}
                 >
-                  {name}
+                  <div className="relative h-9 w-9 overflow-hidden rounded-full border border-rose-400/55 bg-[#191014]">
+                    {portrait ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={portrait}
+                        alt={name}
+                        className="h-full w-full object-cover object-[50%_18%]"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-rose-300/75">
+                        <Shield className="h-4 w-4" />
+                      </div>
+                    )}
+                  </div>
+                  <span className="mt-1 w-full truncate text-[10px] font-bold">{name}</span>
+                  <span className="font-mono text-[9px] text-rose-200/80">
+                    {unitOut && unitOut.damage > 0 ? `-${unitOut.damage.toLocaleString()}` : "대기"}
+                  </span>
                 </div>
               );
             })}
@@ -346,19 +445,37 @@ export function BattleReplayStage({
         </div>
       </div>
 
-      {/* 황금 전법 컷인 배너 */}
+      {/* 황금 전법 / 콤보 폭발 컷인 배너 */}
       {activeStep?.skillTriggered && (
         <div
           key={`${report.id}-cutin-${effectiveIdx}`}
-          className="animate-cutin mt-2.5 flex flex-wrap items-center justify-center gap-2 rounded-[2px] border border-[#E8CFA0]/80 bg-gradient-to-r from-[#2D2415] via-[#4C3B1C] to-[#2D2415] px-3 py-1.5 text-xs font-bold text-[#FFF2CF] shadow-lg"
+          className={`animate-cutin mt-2.5 flex flex-wrap items-center justify-center gap-2 rounded-[2px] border px-3 py-1.5 text-xs font-bold shadow-lg ${
+            isComboStep
+              ? "border-orange-300/90 bg-gradient-to-r from-[#3B130B] via-[#7A240E] to-[#3B130B] text-amber-100"
+              : "border-[#E8CFA0]/80 bg-gradient-to-r from-[#2D2415] via-[#4C3B1C] to-[#2D2415] text-[#FFF2CF]"
+          }`}
         >
-          <Sparkles className="h-3.5 w-3.5 text-[#F0D395]" />
+          {isComboStep ? (
+            <Flame className="h-4 w-4 text-orange-300" />
+          ) : (
+            <Sparkles className="h-3.5 w-3.5 text-[#F0D395]" />
+          )}
           <span>
             {activeStep.generalName} · 전법 [{activeStep.skillTriggered}] 발동
           </span>
+          {activeStep.comboLabel && (
+            <span className="rounded-[2px] border border-amber-300/75 bg-black/45 px-2 py-0.5 text-[10px] font-black text-amber-200">
+              ★ {activeStep.comboLabel}
+            </span>
+          )}
           {activeStep.damage > 0 && (
             <span className="rounded-[2px] bg-black/40 px-1.5 py-0.5 font-mono text-[11px] text-[#F7D78C]">
               피해 -{activeStep.damage.toLocaleString()}
+            </span>
+          )}
+          {activeStep.healed > 0 && (
+            <span className="rounded-[2px] bg-emerald-950/75 px-1.5 py-0.5 font-mono text-[11px] text-emerald-300">
+              회복 +{activeStep.healed.toLocaleString()}
             </span>
           )}
           {activeStep.statusApplied && (
@@ -383,7 +500,7 @@ export function BattleReplayStage({
         </div>
       )}
 
-      {/* 재생 컨트롤 바 + 라운드 타임라인 도트 */}
+      {/* 재생 컨트롤 바 + 결정적 한 수 점프 + 라운드 타임라인 도트 */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#435263]/55 pt-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
@@ -402,6 +519,20 @@ export function BattleReplayStage({
           >
             {speed}x 배속
           </button>
+          {highlightStepIdx >= 0 && rounds[highlightStepIdx] && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playSwordClash();
+                onJumpToStep(highlightStepIdx);
+              }}
+              className="flex items-center gap-1 rounded-[2px] border border-orange-400/65 bg-orange-950/70 px-2.5 py-1.5 text-[11px] font-bold text-orange-200 hover:bg-orange-900/75"
+              title="전투 중 가장 결정적이었던 전법/콤보 턴으로 즉시 이동"
+            >
+              <Zap className="h-3.5 w-3.5 text-amber-300" />
+              결정적 한 수 (R{rounds[highlightStepIdx]!.round})
+            </button>
+          )}
           <button
             type="button"
             disabled={rounds.length === 0 || effectiveIdx <= 0}
@@ -435,12 +566,13 @@ export function BattleReplayStage({
           <div className="flex flex-wrap items-center gap-1">
             {rounds.map((log, idx) => {
               const isCur = idx === effectiveIdx;
+              const isCombo = Boolean(log.comboLabel || log.isKeyTacticCombo);
               const hasSkill = Boolean(log.skillTriggered);
               return (
                 <button
                   key={`dot-${log.round}-${idx}`}
                   type="button"
-                  title={`R${log.round} · ${log.generalName}${log.skillTriggered ? ` [${log.skillTriggered}]` : ""}`}
+                  title={`R${log.round} · ${log.generalName}${log.skillTriggered ? ` [${log.skillTriggered}]` : ""}${log.comboLabel ? ` ★${log.comboLabel}` : ""}`}
                   onClick={() => {
                     soundEngine.playClick();
                     onJumpToStep(idx);
@@ -448,11 +580,13 @@ export function BattleReplayStage({
                   className={`h-2.5 rounded-full transition-all ${
                     isCur
                       ? "w-5 bg-[#F0D395] shadow-[0_0_8px_rgba(240,211,149,0.85)]"
-                      : hasSkill
-                        ? "w-2.5 bg-[#BDA06E] hover:bg-[#F0D395]"
-                        : log.actor === "ATTACKER"
-                          ? "w-2 bg-emerald-400/55 hover:bg-emerald-300"
-                          : "w-2 bg-rose-400/55 hover:bg-rose-300"
+                      : isCombo
+                        ? "w-3 bg-orange-400 hover:bg-orange-300"
+                        : hasSkill
+                          ? "w-2.5 bg-[#BDA06E] hover:bg-[#F0D395]"
+                          : log.actor === "ATTACKER"
+                            ? "w-2 bg-emerald-400/55 hover:bg-emerald-300"
+                            : "w-2 bg-rose-400/55 hover:bg-rose-300"
                   }`}
                 />
               );

@@ -26,45 +26,12 @@ export interface WorldCameraState {
   readonly zoom: number;
 }
 
-export type WorldAtmosphereMode = "DAY" | "DUSK" | "NIGHT";
-
-interface ShadowSpriteRecord {
-  readonly sprite: PIXI.Sprite;
-  readonly baseScaleX: number;
-  readonly baseScaleY: number;
-  readonly baseX: number;
-  readonly baseY: number;
-  readonly heightFactor: number;
-}
-
-const SUN_SHADOW_PRESETS: Readonly<
-  Record<
-    WorldAtmosphereMode,
-    {
-      readonly skewX: number;
-      readonly scaleYMult: number;
-      readonly tint: number;
-      readonly alpha: number;
-      readonly shiftX: number;
-      readonly shiftY: number;
-    }
-  >
-> = {
-  // 정오~오후 햇살: 동남쪽으로 선명하고 입체감 있는 실루엣 투영
-  DAY: { skewX: -0.54, scaleYMult: 0.44, tint: 0x09130a, alpha: 0.34, shiftX: 5, shiftY: 4 },
-  // 황혼 석양: 낮은 태양광으로 길고 따뜻한 암적색 실루엣 그림자
-  DUSK: { skewX: -0.98, scaleYMult: 0.64, tint: 0x1c0a12, alpha: 0.42, shiftX: 11, shiftY: 5 },
-  // 청남빛 달빛 야전: 반대 방향 은은한 달그림자
-  NIGHT: { skewX: 0.36, scaleYMult: 0.36, tint: 0x030816, alpha: 0.28, shiftX: -4, shiftY: 3 },
-};
-
 export interface PixiWorldUpdateParams {
   readonly tiles: ReadonlyArray<HexTileEntity>;
   readonly cities: ReadonlyArray<CityEntity>;
   readonly players: ReadonlyArray<PlayerEntity>;
   readonly myPlayerId: string | null;
   readonly showSupplyRange: boolean;
-  readonly atmosphere?: WorldAtmosphereMode;
 }
 
 const HEX_SIZE = MAP_HEX_SIZE;
@@ -158,9 +125,6 @@ export class PixiWorldEngine {
   private riverWaterTiling: PIXI.TilingSprite | null = null;
   private layerTerritory: PIXI.Graphics | null = null;
   private layerShadows: PIXI.Graphics | null = null;
-  private layerShadowSprites: PIXI.Container | null = null;
-  private shadowRecords: ShadowSpriteRecord[] = [];
-  private currentAtmosphere: WorldAtmosphereMode = "DAY";
   private layerProps: PIXI.Container | null = null;
   private layerFortressBase: PIXI.Graphics | null = null;
   private layerStructures: PIXI.Container | null = null;
@@ -247,7 +211,6 @@ export class PixiWorldEngine {
     const riverMask = new PIXI.Graphics();
     const layerTerritory = new PIXI.Graphics();
     const layerShadows = new PIXI.Graphics();
-    const layerShadowSprites = new PIXI.Container();
     const layerProps = new PIXI.Container();
     const layerFortressBase = new PIXI.Graphics();
     const layerStructures = new PIXI.Container();
@@ -330,7 +293,6 @@ export class PixiWorldEngine {
       layerRiverWater,
       layerTerritory,
       layerShadows,
-      layerShadowSprites,
       layerProps,
       layerFortressBase,
       layerStructures,
@@ -347,7 +309,6 @@ export class PixiWorldEngine {
     this.riverWaterTiling = riverWaterTiling;
     this.layerTerritory = layerTerritory;
     this.layerShadows = layerShadows;
-    this.layerShadowSprites = layerShadowSprites;
     this.layerProps = layerProps;
     this.layerFortressBase = layerFortressBase;
     this.layerStructures = layerStructures;
@@ -368,7 +329,6 @@ export class PixiWorldEngine {
       !this.riverMask ||
       !this.layerTerritory ||
       !this.layerShadows ||
-      !this.layerShadowSprites ||
       !this.layerProps ||
       !this.layerFortressBase ||
       !this.layerStructures
@@ -376,8 +336,7 @@ export class PixiWorldEngine {
       return;
     }
 
-    const { tiles, cities, players, myPlayerId, showSupplyRange, atmosphere } = params;
-    if (atmosphere) this.currentAtmosphere = atmosphere;
+    const { tiles, cities, players, myPlayerId, showSupplyRange } = params;
     const citiesById = new Map(cities.map((c) => [c.id, c]));
     const playersById = new Map(players.map((p) => [p.id, p]));
     const myPlayer = myPlayerId ? playersById.get(myPlayerId) ?? null : null;
@@ -558,35 +517,11 @@ export class PixiWorldEngine {
       }
     }
 
-    // 5. 대지 밀착형(Organic Footprint) 지형/자원 프롭 + 실루엣 접촉 그림자 레이어 (태양광 실시간 연동!)
+    // 5. 대지 밀착형(Organic Footprint) 지형/자원 프롭 (보급형 폰 60fps 최우선 초경량 1겹 접지 음영)
     const sg = this.layerShadows;
     sg.clear();
-    this.layerShadowSprites.removeChildren().forEach((c) => c.destroy());
-    this.shadowRecords = [];
     this.layerProps.removeChildren().forEach((c) => c.destroy());
     const sortedTiles = [...tiles].sort((a, b) => a.r - b.r || a.q - b.q);
-
-    const addSilhouetteShadow = (
-      tex: PIXI.Texture,
-      baseX: number,
-      baseY: number,
-      scaleX: number,
-      scaleY: number,
-      heightFactor: number
-    ) => {
-      if (!this.layerShadowSprites) return;
-      const sh = new PIXI.Sprite(tex);
-      sh.anchor.set(0.5, 0.84);
-      this.layerShadowSprites.addChild(sh);
-      this.shadowRecords.push({
-        sprite: sh,
-        baseScaleX: scaleX,
-        baseScaleY: scaleY,
-        baseX,
-        baseY,
-        heightFactor,
-      });
-    };
 
     for (const tile of sortedTiles) {
       if (tile.terrain === "PLAIN" || tile.terrain === "CITY" || tile.terrain === "RIVER") continue;
@@ -625,20 +560,11 @@ export class PixiWorldEngine {
       // 평탄한 농지/채석장은 지면 각도에 더 밀착(1.15x), 산/숲/관문은 2.5D로 꼿꼿하게(1/ISO_Y)!
       const standMult = tile.terrain === "FARM" || tile.terrain === "QUARRY" ? 1.15 : SPRITE_VERTICAL_STAND;
 
-      // 입체 지형(산·숲·관문·철광)에 진짜 실루엣 투영 그림자 + 얇은 접지 AO 적용!
       if (tile.terrain === "MOUNTAIN" || tile.terrain === "FOREST" || tile.terrain === "PASS" || tile.terrain === "IRON") {
-        sg.ellipse(propX, y + 6, baseWidth * 0.28, baseWidth * 0.14).fill({
+        sg.ellipse(propX + 3, y + 5, baseWidth * 0.28, baseWidth * 0.14).fill({
           color: 0x070d07,
-          alpha: tile.terrain === "MOUNTAIN" ? 0.24 : 0.14,
+          alpha: tile.terrain === "MOUNTAIN" ? 0.22 : 0.14,
         });
-        addSilhouetteShadow(
-          tex,
-          propX,
-          propY + baseWidth * 0.16,
-          scale * flipX,
-          scale * standMult,
-          tile.terrain === "MOUNTAIN" ? 1.15 : tile.terrain === "PASS" ? 1.05 : 0.85
-        );
       }
 
       const sprite = new PIXI.Sprite(tex);
@@ -686,19 +612,6 @@ export class PixiWorldEngine {
         const scale = (HEX_SIZE * 2 * mult) / cityTex.width;
         sprite.scale.set(scale, scale * SPRITE_VERTICAL_STAND);
         if (city.tier === 1) sprite.tint = 0xfff8dc;
-        // 19/7타일 대성채 실루엣 투영 그림자 + 접지 AO
-        sg.ellipse(x, y + 10, HEX_SIZE * mult * 0.66, HEX_SIZE * mult * 0.38).fill({
-          color: 0x060b07,
-          alpha: 0.22,
-        });
-        addSilhouetteShadow(
-          cityTex,
-          x,
-          y + HEX_SIZE * mult * 0.28,
-          scale,
-          scale * SPRITE_VERTICAL_STAND,
-          radius >= 2 ? 1.35 : 1.12
-        );
         this.layerStructures.addChild(sprite);
       }
     }
@@ -715,7 +628,7 @@ export class PixiWorldEngine {
         // 7타일(반경 1 육각 클러스터)을 당당하게 채우는 웅장한 주성 스케일!
         const mult = p.factionType === "AI" ? 2.05 : hallLv >= 6 ? 2.32 : hallLv >= 3 ? 2.15 : 1.98;
 
-        sg.ellipse(x, y + 9, HEX_SIZE * mult * 0.58, HEX_SIZE * mult * 0.34).fill({
+        sg.ellipse(x + 4, y + 8, HEX_SIZE * mult * 0.56, HEX_SIZE * mult * 0.34).fill({
           color: 0x070c07,
           alpha: 0.2,
         });
@@ -726,14 +639,6 @@ export class PixiWorldEngine {
         sprite.y = y + 2;
         const scale = (HEX_SIZE * 2 * mult) / homeTex.width;
         sprite.scale.set(scale, scale * SPRITE_VERTICAL_STAND);
-        addSilhouetteShadow(
-          homeTex,
-          x,
-          y + HEX_SIZE * mult * 0.26,
-          scale,
-          scale * SPRITE_VERTICAL_STAND,
-          1.05
-        );
         if (p.factionType === "AI") {
           sprite.tint = p.aiTier === "L2_WARLORD" ? 0xfde68a : 0xe9d5ff;
         }
@@ -757,25 +662,7 @@ export class PixiWorldEngine {
       const diameter = bt === "FORT" ? HEX_SIZE * 2.08 : bt === "WATCHTOWER" ? HEX_SIZE * 1.98 : HEX_SIZE * 1.82;
       const scale = diameter / tex.width;
       sprite.scale.set(scale, scale * SPRITE_VERTICAL_STAND);
-      addSilhouetteShadow(tex, x, y + diameter * 0.16, scale, scale * SPRITE_VERTICAL_STAND, 0.9);
       this.layerStructures.addChild(sprite);
-    }
-
-    // 현재 시간대(낮/황혼/야전)에 맞는 태양광 실루엣 그림자 즉시 적용
-    this.setAtmosphere(this.currentAtmosphere);
-  }
-
-  /** 낮(DAY)·황혼(DUSK)·야전(NIGHT) 태양/달 각도에 맞춰 모든 성채·주성·산맥 실루엣 그림자를 0.1ms 내 실시간 변형 */
-  setAtmosphere(mode: WorldAtmosphereMode): void {
-    this.currentAtmosphere = mode;
-    const preset = SUN_SHADOW_PRESETS[mode];
-    for (const rec of this.shadowRecords) {
-      rec.sprite.x = rec.baseX + preset.shiftX * rec.heightFactor;
-      rec.sprite.y = rec.baseY + preset.shiftY * rec.heightFactor;
-      rec.sprite.scale.set(rec.baseScaleX, rec.baseScaleY * preset.scaleYMult);
-      rec.sprite.skew.set(preset.skewX, 0);
-      rec.sprite.tint = preset.tint;
-      rec.sprite.alpha = preset.alpha;
     }
   }
 
@@ -809,8 +696,6 @@ export class PixiWorldEngine {
     this.riverWaterTiling = null;
     this.layerTerritory = null;
     this.layerShadows = null;
-    this.layerShadowSprites = null;
-    this.shadowRecords = [];
     this.layerProps = null;
     this.layerFortressBase = null;
     this.layerStructures = null;

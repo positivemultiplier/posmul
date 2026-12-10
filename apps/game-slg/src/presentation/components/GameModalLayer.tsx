@@ -320,7 +320,12 @@ export function GameModalLayer({
       )}
 
       {modal === "REPORTS" && (
-        <BattleReportModal reports={snapshot.myBattleReports} onClose={onCloseModal} />
+        <BattleReportModal
+          reports={snapshot.myBattleReports}
+          generals={snapshot.allGenerals}
+          cities={snapshot.cities}
+          onClose={onCloseModal}
+        />
       )}
 
       {modal === "BACKPACK" && snapshot.myPlayer && (

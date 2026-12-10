@@ -308,6 +308,10 @@ export interface BattleRoundLog {
   readonly defenderTroopsAfter: number;
   readonly statusApplied?: StatusEffectCode | null;
   readonly statusLabel?: string | null;
+  /** [Setup × Payoff] 상태이상 폭발 또는 [고유+키전법] 시너지 콤보 명칭 */
+  readonly comboLabel?: string | null;
+  /** 무장 전용 키전법 동시해금 시너지 발동 여부 */
+  readonly isKeyTacticCombo?: boolean;
   readonly note: string;
 }
 

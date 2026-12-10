@@ -208,15 +208,8 @@ export function HexMapCanvas({
       players,
       myPlayerId,
       showSupplyRange,
-      atmosphere,
     });
-  }, [engineReady, tiles, cities, players, myPlayerId, showSupplyRange, atmosphere]);
-
-  // 2-b. 낮/황혼/야전 전환 시 실루엣 태양광 그림자 각도·길이 0.1ms 실시간 업데이트
-  useEffect(() => {
-    if (!engineReady || !engineRef.current) return;
-    engineRef.current.setAtmosphere(atmosphere);
-  }, [engineReady, atmosphere]);
+  }, [engineReady, tiles, cities, players, myPlayerId, showSupplyRange]);
 
   // 3. focusCoord 변경 시 순간이동 대신 targetCamRef로 부드러운 활공 보간 (lerp 0.16)
   useEffect(() => {

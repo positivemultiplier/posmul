@@ -1,0 +1,174 @@
+import type { BattleReportEntity, GeneralEntity } from "../entities/game-models";
+import { analyzeBattleReport } from "../services/battle-analytics.service";
+import { simulateBattle } from "../services/battle-simulator.service";
+
+const ZHOU_YU_MOCK: GeneralEntity = {
+  id: "g-zhou-yu",
+  code: "ZHOU_YU",
+  name: "주유",
+  faction: "WU",
+  rarity: 5,
+  might: 72,
+  intellect: 97,
+  leadership: 90,
+  speed: 86,
+  skillName: "적벽 화공",
+  skillType: "ACTIVE",
+  skillRate: 0.92,
+  skillPower: 1.45,
+  skillDesc: "적 전체에 화공 연소 피해",
+  portraitUrl: null,
+  aptitudes: { CAVALRY: "A", SHIELD: "B", ARCHER: "S", SPEAR: "A", SIEGE: "A" },
+};
+
+const ENEMY_MOCK: GeneralEntity = {
+  id: "g-enemy",
+  code: "NPC_GUARD",
+  name: "수비 대장",
+  faction: "QUN",
+  rarity: 3,
+  might: 65,
+  intellect: 50,
+  leadership: 65,
+  speed: 60,
+  skillName: "방패 수비",
+  skillType: "PASSIVE",
+  skillRate: 0.3,
+  skillPower: 1.1,
+  skillDesc: "기본 방어",
+  portraitUrl: null,
+  aptitudes: { CAVALRY: "B", SHIELD: "A", ARCHER: "B", SPEAR: "A", SIEGE: "C" },
+};
+
+describe("Sprint 12 — 전투 콤보 폭발 & 전술 분석·MVP 리플레이", () => {
+  it("무장 전용 키 전법(주유 + 적벽 동남풍) 장착 시 키전법 공명 및 연소 폭발 콤보가 발생한다", () => {
+    const result = simulateBattle({
+      seed: 20261210,
+      isCitySiege: true,
+      attacker: {
+        name: "강동 화공대",
+        troopType: "ARCHER",
+        troops: 4500,
+        generals: [
+          {
+            level: 20,
+            tacticLevel: 4,
+            equippedTactics: ["적벽 동남풍", "맹렬한 화염"],
+            general: ZHOU_YU_MOCK,
+          },
+        ],
+      },
+      defender: {
+        name: "낙양 수비군",
+        troopType: "SPEAR",
+        troops: 3600,
+        generals: [{ level: 15, general: ENEMY_MOCK }],
+      },
+    });
+
+    const atkRounds = result.rounds.filter((r) => r.actor === "ATTACKER");
+    const keyOrComboRounds = atkRounds.filter((r) => r.isKeyTacticCombo || Boolean(r.comboLabel));
+    expect(atkRounds.length).toBeGreaterThan(0);
+    expect(keyOrComboRounds.length).toBeGreaterThan(0);
+    expect(result.siegeDamage).toBeGreaterThan(0);
+  });
+
+  it("전투 분석기(analyzeBattleReport)는 MVP·딜 비중·결정적 한 수·1줄 코칭을 정확히 산출한다", () => {
+    const sim = simulateBattle({
+      seed: 7777,
+      isCitySiege: false,
+      attacker: {
+        name: "주유 부대",
+        troopType: "ARCHER",
+        troops: 4000,
+        generals: [
+          {
+            level: 18,
+            equippedTactics: ["적벽 동남풍", "맹렬한 화염"],
+            general: ZHOU_YU_MOCK,
+          },
+        ],
+      },
+      defender: {
+        name: "황건 수비대",
+        troopType: "SPEAR",
+        troops: 2400,
+        generals: [{ level: 12, general: ENEMY_MOCK }],
+      },
+    });
+
+    const report: BattleReportEntity = {
+      id: "rep-1",
+      attackerPlayerId: "p-1",
+      defenderPlayerId: null,
+      targetQ: 20,
+      targetR: 20,
+      cityId: "city-luoyang",
+      outcome: sim.outcome,
+      attackerLosses: sim.attackerLosses,
+      defenderLosses: sim.defenderLosses,
+      siegeDamage: sim.siegeDamage,
+      rounds: sim.rounds,
+      summary: sim.summary,
+      createdAt: "2026-12-10T05:00:00Z",
+    };
+
+    const analytics = analyzeBattleReport(report);
+    expect(analytics.mvpName).toBe("주유");
+    expect(analytics.attackerStats[0]?.isMvp).toBe(true);
+    expect(analytics.attackerStats[0]?.sharePct).toBe(100);
+    expect(analytics.totalComboTriggers).toBeGreaterThan(0);
+    expect(analytics.highlightStepIdx).toBeGreaterThanOrEqual(0);
+    expect(analytics.coachingTip.length).toBeGreaterThan(10);
+  });
+
+  it("comboLabel이 없는 기존 DB 전투 전보(하위 호환)에서도 에러 없이 분석 및 코칭을 제공한다", () => {
+    const legacyReport: BattleReportEntity = {
+      id: "rep-legacy",
+      attackerPlayerId: "p-1",
+      defenderPlayerId: "p-2",
+      targetQ: 10,
+      targetR: 12,
+      cityId: null,
+      outcome: "DEFEAT",
+      attackerLosses: 1400,
+      defenderLosses: 600,
+      siegeDamage: 0,
+      rounds: [
+        {
+          round: 1,
+          actor: "ATTACKER",
+          generalName: "유비",
+          skillTriggered: "도원 인덕령",
+          damage: 210,
+          healed: 180,
+          attackerTroopsAfter: 1800,
+          defenderTroopsAfter: 2400,
+          statusApplied: "REGEN",
+          statusLabel: "재생",
+          note: "유비의 전법 [도원 인덕령] 발동!",
+        },
+        {
+          round: 1,
+          actor: "DEFENDER",
+          generalName: "주유",
+          skillTriggered: "적벽 화공",
+          damage: 780,
+          healed: 0,
+          attackerTroopsAfter: 1020,
+          defenderTroopsAfter: 2400,
+          statusApplied: "BURN",
+          statusLabel: "연소",
+          note: "주유의 전법 [적벽 화공] 발동!",
+        },
+      ],
+      summary: "패배.",
+      createdAt: "2026-12-09T01:00:00Z",
+    };
+
+    const analytics = analyzeBattleReport(legacyReport);
+    expect(analytics.mvpName).toBe("유비");
+    expect(analytics.combos.some((c) => c.label.includes("도원 인덕령"))).toBe(true);
+    expect(analytics.coachingTip).toContain("화공");
+  });
+});
