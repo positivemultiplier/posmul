@@ -1,4 +1,5 @@
 import type { AllianceRallyEntity, CityEntity, HexTileEntity, MarchEntity, PlayerEntity, WorldBossEntity } from "@/domain/entities/game-models";
+import { buildReservedStructureFootprintKeys } from "@/domain/services/map-footprint-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { drawAllianceRallyMarkers, drawWorldBossMarkers } from "./boss-rally-overlay";
 import { drawWorldCityLabels } from "./city-label-overlay";
@@ -22,11 +23,15 @@ const PROVINCE_LABELS: ReadonlyArray<{
   readonly title: string;
   readonly sub: string;
 }> = [
-  { q: 20, r: 17, title: "중원 · 낙양", sub: "천하의 심장" },
-  { q: 27, r: 7, title: "하북 · 업성", sub: "북방 요새" },
-  { q: 9, r: 15, title: "관중 · 장안", sub: "서부 고도" },
-  { q: 25, r: 27, title: "예주 · 허창", sub: "중원 거점" },
-  { q: 31, r: 33, title: "강동 · 건업", sub: "남부 수상 요충" },
+  { q: 20, r: 17, title: "사예 · 낙양", sub: "천하 황성 (19타일)" },
+  { q: 27, r: 7, title: "하북 · 업성", sub: "북방 출생주" },
+  { q: 9, r: 15, title: "관중 · 장안", sub: "서부 출생주" },
+  { q: 25, r: 27, title: "예주 · 허창", sub: "중원 자원주" },
+  { q: 26, r: 14, title: "연주 · 복양", sub: "동북 자원주" },
+  { q: 33, r: 19, title: "서주 · 하비", sub: "동부 출생주" },
+  { q: 7, r: 32, title: "파촉 · 성도", sub: "서남 출생주" },
+  { q: 19, r: 33, title: "형주 · 양양", sub: "중남 출생주" },
+  { q: 31, r: 33, title: "강동 · 건업", sub: "동남 출생주" },
 ];
 
 const portraitCache = new Map<string, HTMLImageElement | "LOADING" | "ERROR">();
@@ -155,11 +160,9 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.restore();
   }
 
-  // 2. 스마트 LOD 토지 레벨 숫자 (자원지·관문에만 깔끔한 숫자 표시, 대도시 지붕 위 숫자 자동 회피!)
+  // 2. 스마트 LOD 토지 레벨 숫자 (자원지·관문에만 깔끔한 숫자 표시, 19/7타일 성채 및 7타일 주성 내부 숫자 자동 숨김!)
   if (showTileLevels && camera.zoom >= 0.65) {
-    const bigCityCoords = cities
-      .filter((c) => c.tier <= 2)
-      .map((c) => new HexCoord(c.centerQ, c.centerR));
+    const { allReservedKeys } = buildReservedStructureFootprintKeys({ cities, players });
 
     ctx.save();
     ctx.textAlign = "center";
@@ -174,11 +177,11 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       ) {
         continue;
       }
-      // Tier 1 황성(낙양) 지붕 바로 옆에 겹치는 인접 타일 숫자는 숨겨 성채 시인성 극대화
-      const tc = new HexCoord(tile.q, tile.r);
-      if (bigCityCoords.some((cc) => cc.distanceTo(tc) === 1 && tile.r <= cc.r)) {
+      // 19타일 황성·7타일 주부·7타일 주성 영지 내부 타일은 숫자를 숨겨 대도시 광장 시인성 극대화
+      if (tile.terrain !== "PASS" && allReservedKeys.has(`${tile.q},${tile.r}`)) {
         continue;
       }
+      const tc = new HexCoord(tile.q, tile.r);
       const { x, y } = tc.toPixel(HEX_SIZE);
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
 

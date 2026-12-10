@@ -1,5 +1,6 @@
 import type { AcademyTechKey, DiplomacyStance, EquipmentSlot } from "@/domain/entities/game-models";
 import type { IGameWorldRepository, IPlayerRepository, ISprint6MegaRepository } from "@/domain/ports/repositories";
+import { evaluateMainCastleEligibility } from "@/domain/services/map-footprint-policy";
 import {
   DAILY_CHECKIN_REWARDS,
   MERIT_SHOP_ITEMS,
@@ -24,7 +25,24 @@ export class Sprint6MegaUseCases {
   ) {}
 
   async relocateCapital(params: { readonly userId: string; readonly targetQ: number; readonly targetR: number }) {
-    const { player } = await resolvePlayer(this.worldRepo, this.playerRepo, params.userId);
+    const { season, player } = await resolvePlayer(this.worldRepo, this.playerRepo, params.userId);
+    const [tiles, cities, players] = await Promise.all([
+      this.worldRepo.getTilesBySeason(season.id),
+      this.worldRepo.getCitiesBySeason(season.id),
+      this.worldRepo.getAllPlayersInSeason(season.id),
+    ]);
+    const tilesByKey = new Map(tiles.map((t) => [`${t.q},${t.r}`, t]));
+    const check = evaluateMainCastleEligibility({
+      centerQ: params.targetQ,
+      centerR: params.targetR,
+      playerId: player.id,
+      tilesByKey,
+      cities,
+      otherPlayers: players,
+    });
+    if (!check.canEstablish) {
+      throw new Error(check.reason);
+    }
     return this.megaRepo.relocateCapitalAtomic({ playerId: player.id, targetQ: params.targetQ, targetR: params.targetR });
   }
 

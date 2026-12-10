@@ -10,11 +10,15 @@ const PROVINCE_LABELS: ReadonlyArray<{
   readonly title: string;
   readonly sub: string;
 }> = [
-  { q: 20, r: 17, title: "중원 · 낙양", sub: "천하의 심장" },
-  { q: 27, r: 7, title: "하북 · 업성", sub: "북방 요새" },
-  { q: 9, r: 15, title: "관중 · 장안", sub: "서부 고도" },
-  { q: 25, r: 27, title: "예주 · 허창", sub: "중원 거점" },
-  { q: 31, r: 33, title: "강동 · 건업", sub: "남부 수상 요충" },
+  { q: 20, r: 17, title: "사예 · 낙양", sub: "천하 황성" },
+  { q: 27, r: 7, title: "하북 · 업성", sub: "북방 출생주" },
+  { q: 9, r: 15, title: "관중 · 장안", sub: "서부 출생주" },
+  { q: 25, r: 27, title: "예주 · 허창", sub: "중원 자원주" },
+  { q: 26, r: 14, title: "연주 · 복양", sub: "동북 자원주" },
+  { q: 33, r: 19, title: "서주 · 하비", sub: "동부 출생주" },
+  { q: 7, r: 32, title: "파촉 · 성도", sub: "서남 출생주" },
+  { q: 19, r: 33, title: "형주 · 양양", sub: "중남 출생주" },
+  { q: 31, r: 33, title: "강동 · 건업", sub: "동남 출생주" },
 ];
 
 const IMPERIAL_ROADS: ReadonlyArray<readonly [[number, number], [number, number]]> = [

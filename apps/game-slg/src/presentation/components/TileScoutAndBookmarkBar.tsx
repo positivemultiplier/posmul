@@ -7,6 +7,7 @@ import type {
   MapBookmark,
   ScoutReportEntry,
 } from "@/domain/entities/game-models";
+import type { MainCastleEligibility } from "@/domain/services/map-footprint-policy";
 import { isScoutReportValid } from "@/domain/services/slg-depth-systems";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
@@ -108,14 +109,16 @@ export function TileBookmarkButton({
 interface FieldStructuresBarProps {
   readonly tile: HexTileEntity;
   readonly isPending: boolean;
+  readonly castleEligibility?: MainCastleEligibility | null;
   readonly onBuildStructure: (action: "BUILD_WATCHTOWER" | "BUILD_BARRICADE") => void;
   readonly onRelocateCapital?: (q: number, r: number) => void;
 }
 
-/** 야전 전략 축성물 2종(화살탑 · 거마책) 건설 + 본성 천도 바 */
+/** 야전 전략 축성물 2종(화살탑 · 거마책) 건설 + 본성 7타일 천도 바 */
 export function FieldStructuresBar({
   tile,
   isPending,
+  castleEligibility = null,
   onBuildStructure,
   onRelocateCapital,
 }: FieldStructuresBarProps) {
@@ -144,14 +147,24 @@ export function FieldStructuresBar({
       </div>
 
       {onRelocateCapital && (
-        <button
-          type="button"
-          disabled={isPending}
-          onClick={() => onRelocateCapital(tile.q, tile.r)}
-          className="flex w-full items-center justify-center gap-1.5 rounded-[2px] border border-[#DFC186]/50 bg-[#2A2317] px-3 py-1.5 text-[11px] font-bold text-[#F0D395] hover:bg-[#3A301F] disabled:opacity-45"
-        >
-          이 좌표로 본성 천도(遷都) · 식/목/석 1,500 · 금 300
-        </button>
+        <div className="space-y-1">
+          <button
+            type="button"
+            disabled={isPending || Boolean(castleEligibility && !castleEligibility.canEstablish)}
+            onClick={() => onRelocateCapital(tile.q, tile.r)}
+            title={castleEligibility?.reason ?? "중심 포함 인접 7타일을 모두 점령해야 주성 건설·천도 가능"}
+            className="flex w-full items-center justify-center gap-1.5 rounded-[2px] border border-[#DFC186]/50 bg-[#2A2317] px-3 py-1.5 text-[11px] font-bold text-[#F0D395] hover:bg-[#3A301F] disabled:opacity-45"
+          >
+            {castleEligibility
+              ? castleEligibility.canEstablish
+                ? "★ 주성 7타일 천도(遷都) 실행 · 식/목/석 1,500 · 금 300"
+                : `주성 천도 불가 (${castleEligibility.ownedCount}/${castleEligibility.requiredCount}타일 점령 필요)`
+              : "이 좌표로 주성 천도(遷都 · 7타일 필수)"}
+          </button>
+          {castleEligibility && !castleEligibility.canEstablish && (
+            <p className="text-[10px] text-amber-300/80">{castleEligibility.reason}</p>
+          )}
+        </div>
       )}
     </div>
   );

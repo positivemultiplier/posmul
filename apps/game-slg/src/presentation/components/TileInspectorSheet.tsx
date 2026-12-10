@@ -15,6 +15,7 @@ import type {
 } from "@/domain/entities/game-models";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
+import { evaluateMainCastleEligibility } from "@/domain/services/map-footprint-policy";
 import { calculateMarchDurationSeconds } from "@/domain/services/territory-policy";
 import {
   calculateMarchMorale,
@@ -156,6 +157,17 @@ export function TileInspectorSheet({
 
   const isMyTile = Boolean(myPlayer && tile.ownerPlayerId === myPlayer.id);
   const isMyHome = Boolean(myPlayer && myPlayer.homeQ === tile.q && myPlayer.homeR === tile.r);
+  const castleEligibility = useMemo(() => {
+    if (!myPlayer || !isMyTile || isMyHome || allTiles.length === 0) return null;
+    const tilesByKey = new Map(allTiles.map((t) => [`${t.q},${t.r}`, t]));
+    return evaluateMainCastleEligibility({
+      centerQ: tile.q,
+      centerR: tile.r,
+      playerId: myPlayer.id,
+      tilesByKey,
+      cities: city ? [city] : [],
+    });
+  }, [myPlayer, isMyTile, isMyHome, allTiles, tile.q, tile.r, city]);
   const territoryStyle = getTerritoryStyle({
     ownerPlayerId: tile.ownerPlayerId,
     ownerAllianceId: tile.ownerAllianceId ?? owner?.allianceId,
@@ -496,7 +508,13 @@ export function TileInspectorSheet({
               <span className="text-[9px] font-normal text-sky-300/80">출진 1.65배</span>
             </button>
           </div>
-          <FieldStructuresBar tile={tile} isPending={isPending} onBuildStructure={(action) => onTileAction({ q: tile.q, r: tile.r, action })} onRelocateCapital={onRelocateCapital} />
+          <FieldStructuresBar
+            tile={tile}
+            isPending={isPending}
+            castleEligibility={castleEligibility}
+            onBuildStructure={(action) => onTileAction({ q: tile.q, r: tile.r, action })}
+            onRelocateCapital={onRelocateCapital}
+          />
 
           <button
             type="button"
