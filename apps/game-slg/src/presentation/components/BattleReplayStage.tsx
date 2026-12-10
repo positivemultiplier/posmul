@@ -308,7 +308,11 @@ export function BattleReplayStage({
                   </div>
                   <span className="mt-1 w-full truncate text-[10px] font-bold">{name}</span>
                   <span className="font-mono text-[9px] text-amber-200/85">
-                    {unitOut && unitOut.damage > 0 ? `-${unitOut.damage.toLocaleString()}` : "대기"}
+                    {unitOut && unitOut.damage > 0
+                      ? `-${unitOut.damage.toLocaleString()}`
+                      : unitOut && unitOut.healed > 0
+                        ? `+${unitOut.healed.toLocaleString()}`
+                        : "대기"}
                   </span>
                 </div>
               );
@@ -425,7 +429,11 @@ export function BattleReplayStage({
                   </div>
                   <span className="mt-1 w-full truncate text-[10px] font-bold">{name}</span>
                   <span className="font-mono text-[9px] text-rose-200/80">
-                    {unitOut && unitOut.damage > 0 ? `-${unitOut.damage.toLocaleString()}` : "대기"}
+                    {unitOut && unitOut.damage > 0
+                      ? `-${unitOut.damage.toLocaleString()}`
+                      : unitOut && unitOut.healed > 0
+                        ? `+${unitOut.healed.toLocaleString()}`
+                        : "대기"}
                   </span>
                 </div>
               );

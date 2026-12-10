@@ -10,7 +10,10 @@ import type {
   SquadEntity,
 } from "@/domain/entities/game-models";
 import {
+  classifyGeneralRole,
   evaluateSquadSynergies,
+  recommendBestSynergySquad,
+  suggestMissingSynergyHints,
   type FormationType,
 } from "@/domain/services/synergy-and-formation";
 import { getRecommendedSubTactics } from "@/domain/services/tactics-catalog";
@@ -20,6 +23,7 @@ import { EquipmentSlotBadges } from "./EquipmentSlotBadges";
 import { FormationStagePanel } from "./FormationStagePanel";
 import { GeneralTrainingPanel } from "./GeneralTrainingPanel";
 import { HeroAndTacticsCodex } from "./HeroAndTacticsCodex";
+import { SquadSynergyBoard } from "./SquadSynergyBoard";
 import { TacticalSparPanel } from "./TacticalSparPanel";
 import { TacticsHeroCard } from "./TacticsHeroCard";
 
@@ -106,27 +110,38 @@ export function SquadBarracksModal({
   );
 
   const activeSynergies = useMemo(() => {
-    const picked = slotGenerals
-      .filter((pg): pg is PlayerGeneralEntity => Boolean(pg))
-      .map((pg) => pg.general);
-    return evaluateSquadSynergies(picked);
+    const picked = slotGenerals.filter((pg): pg is PlayerGeneralEntity => Boolean(pg));
+    const tactics = picked.flatMap((pg) =>
+      [pg.equippedTactic1, pg.equippedTactic2].filter((t): t is string => Boolean(t))
+    );
+    return evaluateSquadSynergies(
+      picked.map((pg) => pg.general),
+      tactics
+    );
   }, [slotGenerals]);
+
+  const missingSynergyHints = useMemo(
+    () => suggestMissingSynergyHints({ slotGenerals, ownedGenerals: generals }),
+    [slotGenerals, generals]
+  );
 
   const maxAssignable = current
     ? Math.min(current.maxTroops, current.troopsCount + player.reserveTroops)
     : 0;
 
-  /** 보유 장수 중 최강 등급/동일국가 3인을 자동 추천 편성 */
+  /** 보유 장수 중 시너지 점수(국가+역사인연+전술아키타입+삼각역할) + 병종적성 최고점 3인 자동 추천 편성 */
   const handleAutoRecommend = () => {
     soundEngine.playClick();
     if (generals.length === 0) return;
-    const sorted = [...generals].sort((a, b) => {
-      if (b.general.rarity !== a.general.rarity) return b.general.rarity - a.general.rarity;
-      return b.level * 5 + b.general.might + b.general.intellect - (a.level * 5 + a.general.might + a.general.intellect);
+    const best = recommendBestSynergySquad({
+      ownedGenerals: generals,
+      preferredTroop: troopType,
     });
-    setCommanderPgId(sorted[0]?.id ?? "");
-    setVice1PgId(sorted[1]?.id ?? "");
-    setVice2PgId(sorted[2]?.id ?? "");
+    if (!best) return;
+    setCommanderPgId(best.commanderPgId);
+    setVice1PgId(best.vice1PgId);
+    setVice2PgId(best.vice2PgId);
+    setTroopType(best.bestTroopType);
     setAssignTroops(maxAssignable);
     setPickingSlot(null);
   };
@@ -337,16 +352,44 @@ export function SquadBarracksModal({
                     ))}
                   </div>
 
-                  {/* 3인 무장 세로 풀카드 + 각 장수별 병력·체력·전법 3슬롯·병서 3슬롯 */}
+                  {/* 3인 부대 종합 시너지 & 부장 추천 코칭 보드 */}
+                  <SquadSynergyBoard
+                    slotGenerals={slotGenerals}
+                    activeSynergies={activeSynergies}
+                    missingHints={missingSynergyHints}
+                    onApplyHint={(slotIdx, pgId) => assignToSlot(slotIdx, pgId)}
+                  />
+
+                  {/* 3인 무장 세로 풀카드 + 각 장수별 역할·병력·체력·전법 3슬롯·병서 3슬롯 */}
                   <div className="grid grid-cols-3 gap-2.5">
                     {([0, 1, 2] as const).map((slotIdx) => {
                       const pg = slotGenerals[slotIdx];
                       const subTactics = pg ? getRecommendedSubTactics(pg.general) : null;
                       const slotTitle = slotIdx === 0 ? "주장" : `부장 ${slotIdx}`;
+                      const roleBadge = pg ? classifyGeneralRole(pg.general) : null;
                       const isPicking = pickingSlot === slotIdx;
 
                       return (
                         <div key={slotIdx} className="flex flex-col">
+                          {/* 주장/부장 위치 + 부대 내 전술 역할 배지 */}
+                          <div className="mb-1 flex items-center justify-between gap-1 text-[10px]">
+                            <span
+                              className={`rounded-[2px] px-1.5 py-0.5 font-black ${
+                                slotIdx === 0
+                                  ? "bg-[#DFC186]/25 text-[#FFF2CF]"
+                                  : "bg-[#232D3B] text-[#B6C5D6]"
+                              }`}
+                            >
+                              {slotTitle}
+                            </span>
+                            {roleBadge && (
+                              <span
+                                className={`rounded-[2px] border px-1.5 py-0.5 text-[9px] font-bold ${roleBadge.toneClass}`}
+                              >
+                                {roleBadge.label}
+                              </span>
+                            )}
+                          </div>
                           {pg ? (
                             <TacticsHeroCard
                               general={pg.general}

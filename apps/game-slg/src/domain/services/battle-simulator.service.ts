@@ -172,6 +172,18 @@ function createSeededRng(seed: number): () => number {
   };
 }
 
+interface ComputedMemberProfile {
+  readonly slotIndex: number;
+  readonly slotLabel: "주장" | "부장1" | "부장2";
+  readonly general: GeneralEntity;
+  readonly offense: number;
+  readonly defense: number;
+  readonly speed: number;
+  readonly skillRateBonus: number;
+  readonly buildMult: number;
+  readonly equippedTactics: string[];
+}
+
 interface ComputedPower {
   readonly offense: number;
   readonly defense: number;
@@ -183,18 +195,26 @@ interface ComputedPower {
   readonly synergyNames: string[];
   readonly equippedTactics: string[];
   readonly leadGeneral: GeneralEntity | null;
+  readonly members: ComputedMemberProfile[];
 }
 
-type ActiveStatusMap = Partial<Record<StatusEffectCode, number>>;
+interface ActiveStatusEntry {
+  turns: number;
+  appliedBy: string;
+}
+
+type ActiveStatusMap = Partial<Record<StatusEffectCode, ActiveStatusEntry>>;
 
 function decrementStatuses(statuses: ActiveStatusMap): void {
   const keys = Object.keys(statuses) as StatusEffectCode[];
   for (const key of keys) {
-    const remaining = (statuses[key] ?? 0) - 1;
+    const entry = statuses[key];
+    if (!entry) continue;
+    const remaining = entry.turns - 1;
     if (remaining <= 0) {
       delete statuses[key];
     } else {
-      statuses[key] = remaining;
+      statuses[key] = { turns: remaining, appliedBy: entry.appliedBy };
     }
   }
 }
@@ -216,14 +236,22 @@ function computeUnitPower(unit: BattleUnitInput): ComputedPower {
       synergyNames: [],
       equippedTactics: [],
       leadGeneral: null,
+      members: [],
     };
   }
 
-  const synergies = evaluateSquadSynergies(unit.generals.map((m) => m.general));
+  const allEquippedTactics = unit.generals.flatMap((m) => m.equippedTactics ?? []);
+  const synergies = evaluateSquadSynergies(
+    unit.generals.map((m) => m.general),
+    allEquippedTactics
+  );
   const synOff = 1 + synergies.reduce((acc, s) => acc + s.offenseBonus, 0);
   const synDef = 1 + synergies.reduce((acc, s) => acc + s.defenseBonus, 0);
   const synSkill = synergies.reduce((acc, s) => acc + s.skillRateBonus, 0);
   const synSiege = 1 + synergies.reduce((acc, s) => acc + s.siegeBonus, 0);
+
+  const policy = POLICY_SPECS[unit.policyCode ?? "FARM_ARMY"];
+  const policyDef = unit.policyCode === "FORTIFY" ? 1.12 : 1.0;
 
   let offenseSum = 0;
   let defenseSum = 0;
@@ -232,8 +260,9 @@ function computeUnitPower(unit: BattleUnitInput): ComputedPower {
   let tacticDefBonus = 0;
   let tacticSkillBonus = 0;
   const equippedTactics: string[] = [];
+  const members: ComputedMemberProfile[] = [];
 
-  for (const member of unit.generals) {
+  unit.generals.slice(0, 3).forEach((member, idx) => {
     const g = member.general;
     const eqBonus = sumEquipmentBonuses(member.equipmentCodes ?? []);
     const awBonus = getGeneralAwakenAndTacticBonus({ isAwakened: member.isAwakened, tacticLevel: member.tacticLevel });
@@ -245,29 +274,70 @@ function computeUnitPower(unit: BattleUnitInput): ComputedPower {
     const apt = getAptitudeMultiplier(g.aptitudes[unit.troopType] ?? "B");
 
     const buildEval = evaluateGeneralTacticBuild(g, member.equippedTactics?.[0], member.equippedTactics?.[1]);
-    offenseSum += (Math.max(effMight, effInt) * 0.75 + effLead * 0.25) * apt * lvBonus * awBonus.tacticPowerMultiplier * buildEval.offenseMultiplier;
-    defenseSum += (effLead * 0.7 + effInt * 0.3) * apt * lvBonus;
-    speedSum += effSpd * lvBonus;
-    tacticSkillBonus += awBonus.tacticRateBonus + buildEval.skillRateBonus;
+    const memberBaseOff =
+      (Math.max(effMight, effInt) * 0.75 + effLead * 0.25) *
+      apt *
+      lvBonus *
+      awBonus.tacticPowerMultiplier *
+      buildEval.offenseMultiplier;
+    const memberBaseDef = (effLead * 0.7 + effInt * 0.3) * apt * lvBonus;
+    const memberSpd = effSpd * lvBonus;
+
+    let memberTacOff = 0;
+    let memberTacDef = 0;
+    let memberTacSkill = awBonus.tacticRateBonus + buildEval.skillRateBonus;
+    const memberTactics: string[] = [];
 
     for (const tac of member.equippedTactics ?? []) {
       equippedTactics.push(tac);
+      memberTactics.push(tac);
       const eff = evaluateEquippedTacticEffect(tac);
       tacticOffBonus += eff.offenseBonus;
       tacticDefBonus += eff.defenseBonus;
       tacticSkillBonus += eff.skillRateBonus;
+      memberTacOff += eff.offenseBonus;
+      memberTacDef += eff.defenseBonus;
+      memberTacSkill += eff.skillRateBonus;
     }
-  }
 
-  const policy = POLICY_SPECS[unit.policyCode ?? "FARM_ARMY"];
-  const policyDef = unit.policyCode === "FORTIFY" ? 1.12 : 1.0;
+    offenseSum += memberBaseOff;
+    defenseSum += memberBaseDef;
+    speedSum += memberSpd;
+    tacticSkillBonus += awBonus.tacticRateBonus + buildEval.skillRateBonus;
 
-  const count = unit.generals.length;
+    const slotLabel: "주장" | "부장1" | "부장2" =
+      idx === 0 ? "주장" : idx === 1 ? "부장1" : "부장2";
+
+    members.push({
+      slotIndex: idx,
+      slotLabel,
+      general: g,
+      offense:
+        memberBaseOff *
+        form.offenseMult *
+        synOff *
+        (1 + memberTacOff) *
+        policy.offenseMult *
+        moraleMult *
+        (unit.externalOffenseMult ?? 1),
+      defense:
+        memberBaseDef *
+        form.defenseMult *
+        synDef *
+        (1 + memberTacDef) *
+        policyDef *
+        moraleMult *
+        (unit.externalDefenseMult ?? 1),
+      speed: memberSpd,
+      skillRateBonus: synSkill + memberTacSkill,
+      buildMult: buildEval.offenseMultiplier,
+      equippedTactics: memberTactics,
+    });
+  });
+
+  const count = members.length;
   const buildMult =
-    unit.generals.reduce(
-      (acc, m) => acc + evaluateGeneralTacticBuild(m.general, m.equippedTactics?.[0], m.equippedTactics?.[1]).offenseMultiplier,
-      0
-    ) / count;
+    members.reduce((acc, m) => acc + m.buildMult, 0) / Math.max(1, count);
 
   return {
     offense:
@@ -294,12 +364,15 @@ function computeUnitPower(unit: BattleUnitInput): ComputedPower {
     synergyNames: synergies.map((s) => s.title),
     equippedTactics,
     leadGeneral: unit.generals[0]?.general ?? null,
+    members,
   };
 }
 
 /**
- * 정통 8라운드 턴제 삼국지 전투 시뮬레이터 v2 (순수 도메인 서비스)
- * - 보물 3슬롯 스탯 합산 · 원정 사기 배율 · 상태이상 6종 · 부상병 50% 회수 지원
+ * 정통 8라운드 턴제 삼국지 3인 1부대 전투 시뮬레이터 v2.5 (순수 도메인 서비스)
+ * - 주장·부장1·부장2 전원 속도순 독립 행동 + 각자 고유전법·보조전법 2슬롯 발동
+ * - 부장 ↔ 주장 상태이상 교차 연계 콤보 (연소 합동폭발 / 협공 제압추격 / 삼인 철벽결속)
+ * - 3인 완편성·국가·역사인연·전술아키타입·삼각역할 5대 시너지 반영
  */
 export function simulateBattle(input: BattleSimulationInput): BattleSimulationResult {
   const rng = createSeededRng(input.seed);
@@ -318,7 +391,12 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
   const defStatuses: ActiveStatusMap = {};
   const rounds: BattleRoundLog[] = [];
 
-  const executeTurn = (round: number, side: "ATTACKER" | "DEFENDER") => {
+  const executeMemberTurn = (
+    round: number,
+    side: "ATTACKER" | "DEFENDER",
+    member: ComputedMemberProfile | null,
+    isFirstSideActionInRound: boolean
+  ) => {
     if (atkTroops <= 0 || defTroops <= 0) return;
 
     const isAtk = side === "ATTACKER";
@@ -330,50 +408,56 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
     const counter = isAtk ? atkCounter : defCounter;
 
     let actorTroops = isAtk ? atkTroops : defTroops;
-    const lead = actorPower.leadGeneral;
-    const generalName = lead ? lead.name : isAtk ? input.attacker.name : input.defender.name;
+    const actingGeneral = member?.general ?? null;
+    const generalName = actingGeneral
+      ? actingGeneral.name
+      : isAtk
+        ? input.attacker.name
+        : input.defender.name;
 
-    // 1. 턴 시작 지속 상태이상(화상 6% 피해 / 재생 4% 회복)
+    // 1. 라운드당 진영 최초 1회: 지속 상태이상(화상 6% 피해 / 재생 4% 회복)
     const dotNotes: string[] = [];
     let regenHealed = 0;
 
-    if ((actorStatuses.BURN ?? 0) > 0) {
-      const burnDamage = Math.min(actorTroops, Math.max(10, Math.round(actorTroops * 0.06)));
-      actorTroops = Math.max(0, actorTroops - burnDamage);
-      if (isAtk) atkTroops = actorTroops;
-      else defTroops = actorTroops;
-      dotNotes.push(`화상 -${burnDamage}`);
+    if (isFirstSideActionInRound) {
+      if ((actorStatuses.BURN?.turns ?? 0) > 0) {
+        const burnDamage = Math.min(actorTroops, Math.max(10, Math.round(actorTroops * 0.06)));
+        actorTroops = Math.max(0, actorTroops - burnDamage);
+        if (isAtk) atkTroops = actorTroops;
+        else defTroops = actorTroops;
+        dotNotes.push(`화상 -${burnDamage}`);
 
-      if (actorTroops <= 0) {
-        decrementStatuses(actorStatuses);
-        rounds.push({
-          round,
-          actor: side,
-          generalName,
-          skillTriggered: null,
-          damage: 0,
-          healed: 0,
-          attackerTroopsAfter: atkTroops,
-          defenderTroopsAfter: defTroops,
-          statusApplied: null,
-          statusLabel: null,
-          note: `${generalName} 부대 화상 지속 피해(${burnDamage})로 궤멸!`,
-        });
-        return;
+        if (actorTroops <= 0) {
+          decrementStatuses(actorStatuses);
+          rounds.push({
+            round,
+            actor: side,
+            generalName,
+            skillTriggered: null,
+            damage: 0,
+            healed: 0,
+            attackerTroopsAfter: atkTroops,
+            defenderTroopsAfter: defTroops,
+            statusApplied: null,
+            statusLabel: null,
+            note: `${generalName} 부대 화상 지속 피해(${burnDamage})로 궤멸!`,
+          });
+          return;
+        }
+      }
+
+      if ((actorStatuses.REGEN?.turns ?? 0) > 0) {
+        const rawRegen = Math.round(actorTroops * 0.04);
+        const nextTroops = Math.min(initialActor, actorTroops + rawRegen);
+        regenHealed = Math.max(0, nextTroops - actorTroops);
+        actorTroops = nextTroops;
+        if (isAtk) atkTroops = actorTroops;
+        else defTroops = actorTroops;
+        if (regenHealed > 0) dotNotes.push(`재생 +${regenHealed}`);
       }
     }
 
-    if ((actorStatuses.REGEN ?? 0) > 0) {
-      const rawRegen = Math.round(actorTroops * 0.04);
-      const nextTroops = Math.min(initialActor, actorTroops + rawRegen);
-      regenHealed = Math.max(0, nextTroops - actorTroops);
-      actorTroops = nextTroops;
-      if (isAtk) atkTroops = actorTroops;
-      else defTroops = actorTroops;
-      if (regenHealed > 0) dotNotes.push(`재생 +${regenHealed}`);
-    }
-
-    // 2. 고유 전법 또는 장착 보조 전법 발동 판정 + 상태이상 + [고유+키전법+상태폭발] 콤보 판정
+    // 2. 개별 장수(주장/부장1/부장2) 고유 전법 or 보조 전법 발동 + 키전법 공명 + 동료 연계 폭발
     let skillTriggered: string | null = null;
     let skillMult = 1.0;
     let skillHealed = 0;
@@ -381,21 +465,27 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
     let comboLabel: string | null = null;
     let isKeyTacticCombo = false;
 
-    // 무장 전용 키 전법 보유 여부 확인 (고유전법 + 키전법 쌍 시너지!)
-    const keyTacticSpec = lead ? getKeyTacticForGeneral(lead.code) : null;
+    const actorCount = Math.max(1, actorPower.members.length);
+    // 3인 완편성 시 인당 피해 스케일 정규화 (1인=1.00, 2인 합계=1.21x, 3인 합계=1.36x)
+    const perMemberScale = 1 / Math.pow(actorCount, 0.72);
+    const memberTactics = member?.equippedTactics ?? [];
+    const memberSkillBonus = member?.skillRateBonus ?? actorPower.skillRateBonus;
+
+    // 전용 키 전법 보유 여부 (본인 장착 or 부대 내 동료가 보조 장착 시 공명!)
+    const keyTacticSpec = actingGeneral ? getKeyTacticForGeneral(actingGeneral.code) : null;
     const hasPairedKeyTactic = Boolean(
       keyTacticSpec && actorPower.equippedTactics.includes(keyTacticSpec.name)
     );
 
-    if (lead && rng() < Math.min(0.95, lead.skillRate + actorPower.skillRateBonus)) {
-      skillTriggered = lead.skillName;
-      if (lead.code === "LIU_BEI" || lead.code === "HUA_TUO") {
-        skillHealed = Math.round(actorTroops * 0.08 * lead.skillPower);
+    if (actingGeneral && rng() < Math.min(0.95, actingGeneral.skillRate + memberSkillBonus)) {
+      skillTriggered = actingGeneral.skillName;
+      if (actingGeneral.code === "LIU_BEI" || actingGeneral.code === "HUA_TUO" || actingGeneral.code === "DA_QIAO") {
+        skillHealed = Math.round(actorTroops * 0.08 * actingGeneral.skillPower * perMemberScale);
         skillMult = 1.15;
       } else {
-        skillMult = lead.skillPower;
+        skillMult = actingGeneral.skillPower;
       }
-      statusApplied = resolveGeneralStatus(lead);
+      statusApplied = resolveGeneralStatus(actingGeneral);
       if (hasPairedKeyTactic && keyTacticSpec) {
         isKeyTacticCombo = true;
         skillMult *= 1.18;
@@ -403,18 +493,18 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
         comboLabel = `키전법 공명 · ${keyTacticSpec.name}`;
       }
     } else if (
-      actorPower.equippedTactics.length > 0 &&
-      rng() < Math.min(0.75, 0.35 + actorPower.skillRateBonus * 0.5)
+      memberTactics.length > 0 &&
+      rng() < Math.min(0.75, 0.38 + memberSkillBonus * 0.5)
     ) {
-      const tacticIndex = (round - 1) % actorPower.equippedTactics.length;
-      const chosenTactic = actorPower.equippedTactics[tacticIndex];
+      const tacticIndex = (round - 1 + (member?.slotIndex ?? 0)) % memberTactics.length;
+      const chosenTactic = memberTactics[tacticIndex];
       if (chosenTactic) {
         skillTriggered = chosenTactic;
         const tacticMeta = getTacticByName(chosenTactic);
         skillMult = tacticMeta ? Math.max(1.2, Math.min(1.55, tacticMeta.powerPct / 150)) : 1.25;
         statusApplied = resolveTacticStatus(chosenTactic);
         if (chosenTactic === "음양 조화" || chosenTactic === "도원 인덕령" || chosenTactic === "청낭 구명술") {
-          skillHealed = Math.round(actorTroops * 0.045);
+          skillHealed = Math.round(actorTroops * 0.05 * perMemberScale);
         }
         if (keyTacticSpec && chosenTactic === keyTacticSpec.name) {
           isKeyTacticCombo = true;
@@ -424,45 +514,68 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
       }
     }
 
-    // [Setup × Payoff] 상태이상 연쇄 폭발 콤보 판정
+    // [Setup × Payoff] 상태이상 연쇄 폭발 콤보 판정 (부장 ↔ 주장 교차 연계 시 배율 추가 상승!)
     let comboMult = 1.0;
     if (skillTriggered) {
-      if ((targetStatuses.BURN ?? 0) > 0 && (statusApplied === "BURN" || statusApplied === "STUN" || statusApplied === "PIERCE")) {
-        comboMult = 1.32;
-        comboLabel = isKeyTacticCombo ? `🔥 화공 극폭발 (${comboLabel})` : "🔥 연소 폭발 콤보";
+      const burnEntry = targetStatuses.BURN;
+      const ctrlEntry = targetStatuses.DISARM ?? targetStatuses.CONFUSE ?? targetStatuses.WEAKEN ?? targetStatuses.SILENCE;
+      const sustainEntry = actorStatuses.SHIELD ?? actorStatuses.REGEN;
+
+      if (burnEntry && burnEntry.turns > 0 && (statusApplied === "BURN" || statusApplied === "STUN" || statusApplied === "PIERCE")) {
+        const isPartnerLink = burnEntry.appliedBy !== generalName;
+        comboMult = isPartnerLink ? 1.38 : 1.32;
+        comboLabel = isPartnerLink
+          ? `🔥 합동 화공폭발 (${burnEntry.appliedBy}→${generalName})`
+          : isKeyTacticCombo
+            ? `🔥 화공 극폭발 (${comboLabel})`
+            : "🔥 연소 폭발 콤보";
       } else if (
-        ((targetStatuses.DISARM ?? 0) > 0 || (targetStatuses.CONFUSE ?? 0) > 0 || (targetStatuses.WEAKEN ?? 0) > 0) &&
+        ctrlEntry &&
+        ctrlEntry.turns > 0 &&
         (statusApplied === "DISARM" || statusApplied === "PIERCE" || statusApplied === "DOUBLE_STRIKE" || statusApplied === "INTIMIDATE")
       ) {
-        comboMult = 1.26;
-        comboLabel = isKeyTacticCombo ? `⚡ 제압 극연쇄 (${comboLabel})` : "⚡ 제압 추격 콤보";
+        const isPartnerLink = ctrlEntry.appliedBy !== generalName;
+        comboMult = isPartnerLink ? 1.32 : 1.26;
+        comboLabel = isPartnerLink
+          ? `⚡ 협공 제압추격 (${ctrlEntry.appliedBy}→${generalName})`
+          : isKeyTacticCombo
+            ? `⚡ 제압 극연쇄 (${comboLabel})`
+            : "⚡ 제압 추격 콤보";
       } else if (
-        ((actorStatuses.SHIELD ?? 0) > 0 || (actorStatuses.REGEN ?? 0) > 0) &&
+        sustainEntry &&
+        sustainEntry.turns > 0 &&
         (statusApplied === "SHIELD" || statusApplied === "REGEN" || statusApplied === "CLEANSE")
       ) {
-        skillHealed = Math.round((skillHealed || actorTroops * 0.03) * 1.25);
-        comboLabel = isKeyTacticCombo ? `🛡️ 철벽 결속 (${comboLabel})` : "🛡️ 철벽 유지력 콤보";
+        const isPartnerLink = sustainEntry.appliedBy !== generalName;
+        skillHealed = Math.round((skillHealed || actorTroops * 0.032 * perMemberScale) * (isPartnerLink ? 1.35 : 1.25));
+        comboLabel = isPartnerLink
+          ? `🛡️ 동료 철벽결속 (${sustainEntry.appliedBy}→${generalName})`
+          : isKeyTacticCombo
+            ? `🛡️ 철벽 결속 (${comboLabel})`
+            : "🛡️ 철벽 유지력 콤보";
       }
     }
 
-    // 3. 전투 피해 계산 (병력·스탯·병종상성·전법배율·정답조합배율·상태이상·콤보 폭발 보정)
-    const troopFactor = Math.sqrt(actorTroops) * 2.1;
+    // 3. 전투 피해 계산 (개별 무장 스탯 + 부대 시너지 + 인원 정규화 + 병종상성 + 콤보 폭발)
+    const troopFactor = Math.sqrt(actorTroops) * 2.1 * perMemberScale;
+    const memberOffense = member?.offense ?? actorPower.offense;
+    const memberBuildMult = member?.buildMult ?? actorPower.buildMult;
     const statRatio = Math.max(
       0.55,
-      Math.min(2.4, actorPower.offense / Math.max(35, targetPower.defense))
+      Math.min(2.45, memberOffense / Math.max(35, targetPower.defense))
     );
     const variance = 0.9 + rng() * 0.2;
 
     let statusDamageMult = 1.0;
-    if ((actorStatuses.CONFUSE ?? 0) > 0) statusDamageMult *= 0.55;
-    if ((actorStatuses.DISARM ?? 0) > 0 && skillTriggered === null) statusDamageMult *= 0.45;
-    if ((actorStatuses.WEAKEN ?? 0) > 0) statusDamageMult *= 0.65;
-    if ((targetStatuses.SHIELD ?? 0) > 0) statusDamageMult *= 0.7;
+    if ((actorStatuses.CONFUSE?.turns ?? 0) > 0) statusDamageMult *= 0.55;
+    if ((actorStatuses.DISARM?.turns ?? 0) > 0 && skillTriggered === null) statusDamageMult *= 0.45;
+    if ((actorStatuses.WEAKEN?.turns ?? 0) > 0) statusDamageMult *= 0.65;
+    if ((targetStatuses.SHIELD?.turns ?? 0) > 0) statusDamageMult *= 0.7;
 
     const rawDamage = Math.max(
-      12,
+      10,
       Math.round(
-        troopFactor * statRatio * counter * skillMult * comboMult * actorPower.buildMult * variance * statusDamageMult
+        troopFactor * statRatio * counter * skillMult * comboMult * memberBuildMult * variance * statusDamageMult
       )
     );
 
@@ -474,13 +587,13 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
       if (skillHealed > 0) defTroops = Math.min(initialDef, defTroops + skillHealed);
     }
 
-    // 4. 기존 상태이상 턴 감쇄 후 신규 상태이상 2턴 부여
-    decrementStatuses(actorStatuses);
+    // 4. 신규 상태이상 2턴 부여 (누가 걸었는지 appliedBy 기록 → 다음 부장/주장이 교차 폭발!)
     if (statusApplied) {
+      const entry: ActiveStatusEntry = { turns: STATUS_DURATION_TURNS, appliedBy: generalName };
       if (isSelfBuffStatus(statusApplied)) {
-        actorStatuses[statusApplied] = STATUS_DURATION_TURNS;
+        actorStatuses[statusApplied] = entry;
       } else {
-        targetStatuses[statusApplied] = STATUS_DURATION_TURNS;
+        targetStatuses[statusApplied] = entry;
       }
     }
 
@@ -489,9 +602,10 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
     const statusTag = statusLabel ? ` · [${statusLabel}] ${STATUS_DURATION_TURNS}턴 부여` : "";
     const comboTag = comboLabel ? ` · ★${comboLabel}` : "";
     const dotTag = dotNotes.length > 0 ? ` (${dotNotes.join(", ")})` : "";
+    const roleTag = member ? `[${member.slotLabel}] ` : "";
     const note = skillTriggered
-      ? `${generalName}의 전법 [${skillTriggered}] 발동!${comboTag} 피해 ${rawDamage}${totalHealed > 0 ? `, 회복 ${totalHealed}` : ""}${statusTag}${dotTag}`
-      : `${generalName} 부대 돌격! 피해 ${rawDamage}${dotTag}`;
+      ? `${roleTag}${generalName}의 전법 [${skillTriggered}] 발동!${comboTag} 피해 ${rawDamage}${totalHealed > 0 ? `, 회복 ${totalHealed}` : ""}${statusTag}${dotTag}`
+      : `${roleTag}${generalName} 돌격! 피해 ${rawDamage}${dotTag}`;
 
     rounds.push({
       round,
@@ -510,16 +624,43 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
     });
   };
 
+  // 매 라운드 양 진영 편성 무장(최대 3인 vs 3인) 전원 속도순으로 행동!
+  const turnQueue: Array<{ side: "ATTACKER" | "DEFENDER"; member: ComputedMemberProfile | null; speed: number }> = [];
+  if (atkPower.members.length > 0) {
+    for (const m of atkPower.members) {
+      turnQueue.push({ side: "ATTACKER", member: m, speed: m.speed });
+    }
+  } else {
+    turnQueue.push({ side: "ATTACKER", member: null, speed: atkPower.speed });
+  }
+  if (defPower.members.length > 0) {
+    for (const m of defPower.members) {
+      turnQueue.push({ side: "DEFENDER", member: m, speed: m.speed });
+    }
+  } else {
+    turnQueue.push({ side: "DEFENDER", member: null, speed: defPower.speed });
+  }
+
+  turnQueue.sort((a, b) => {
+    if (b.speed !== a.speed) return b.speed - a.speed;
+    return a.side === "ATTACKER" ? -1 : 1;
+  });
+
   for (let round = 1; round <= 8; round++) {
     if (atkTroops <= 0 || defTroops <= 0) break;
-    const attackerFirst = atkPower.speed >= defPower.speed;
-    if (attackerFirst) {
-      executeTurn(round, "ATTACKER");
-      executeTurn(round, "DEFENDER");
-    } else {
-      executeTurn(round, "DEFENDER");
-      executeTurn(round, "ATTACKER");
+    let atkDidFirst = false;
+    let defDidFirst = false;
+
+    for (const item of turnQueue) {
+      if (atkTroops <= 0 || defTroops <= 0) break;
+      const isFirst = item.side === "ATTACKER" ? !atkDidFirst : !defDidFirst;
+      if (item.side === "ATTACKER") atkDidFirst = true;
+      else defDidFirst = true;
+      executeMemberTurn(round, item.side, item.member, isFirst);
     }
+
+    decrementStatuses(atkStatuses);
+    decrementStatuses(defStatuses);
   }
 
   let outcome: BattleOutcome;

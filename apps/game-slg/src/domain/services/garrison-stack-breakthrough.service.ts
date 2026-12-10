@@ -27,6 +27,7 @@ export interface GarrisonStackUnit {
   readonly level: number;
   readonly equippedTactics: ReadonlyArray<string>;
   readonly general: GeneralEntity;
+  readonly viceGenerals?: ReadonlyArray<GeneralEntity>;
   readonly homeQ: number;
   readonly homeR: number;
   readonly status: "GARRISONED" | "SENT_HOME";
@@ -141,6 +142,7 @@ export function createAiGarrisonDefenseStack(params: {
     readonly level: number;
     readonly tactics: readonly string[];
     readonly general: GeneralEntity;
+    readonly viceGenerals: readonly GeneralEntity[];
     readonly homeQ: number;
     readonly homeR: number;
   }> = [
@@ -149,10 +151,14 @@ export function createAiGarrisonDefenseStack(params: {
       faction: "AI 위군",
       troopType: "SPEAR",
       formation: "BALANCED",
-      troops: Math.round(950 * mult),
-      level: isElite ? 14 : 9,
+      troops: Math.round(920 * mult),
+      level: isElite ? 13 : 8,
       tactics: ["결사 돌진"],
-      general: makeAiGeneral("XIAHOU_DUN", "하후돈", "WEI", 84, 58, 82, 74, "강열 반격", "PASSIVE", 0.36, 1.2, "SPEAR"),
+      general: makeAiGeneral("XIAHOU_DUN", "하후돈", "WEI", 82, 56, 80, 72, "강열 반격", "PASSIVE", 0.34, 1.18, "SPEAR"),
+      viceGenerals: [
+        makeAiGeneral("XU_CHU", "허저", "WEI", 80, 38, 76, 65, "호치 돌격", "ACTIVE", 0.3, 1.15, "SPEAR"),
+        makeAiGeneral("CAO_REN", "조인", "WEI", 74, 62, 82, 62, "팔문 철벽", "COMMAND", 0.32, 1.12, "SPEAR"),
+      ],
       homeQ: 24,
       homeR: 12,
     },
@@ -161,10 +167,14 @@ export function createAiGarrisonDefenseStack(params: {
       faction: "AI 위군",
       troopType: "CAVALRY",
       formation: "FISH_SCALE",
-      troops: Math.round(1150 * mult),
-      level: isElite ? 15 : 10,
+      troops: Math.round(1100 * mult),
+      level: isElite ? 14 : 9,
       tactics: ["합비 돌격진"],
-      general: makeAiGeneral("ZHANG_LIAO", "장료", "WEI", 88, 72, 84, 85, "합비 야습", "ACTIVE", 0.4, 1.24, "CAVALRY"),
+      general: makeAiGeneral("ZHANG_LIAO", "장료", "WEI", 86, 70, 82, 83, "합비 야습", "ACTIVE", 0.38, 1.22, "CAVALRY"),
+      viceGenerals: [
+        makeAiGeneral("GUO_JIA", "곽가", "WEI", 42, 86, 70, 76, "십승십패", "COMMAND", 0.34, 1.15, "CAVALRY"),
+        makeAiGeneral("DIAN_WEI", "전위", "WEI", 84, 34, 78, 70, "고지 악래", "PASSIVE", 0.32, 1.16, "CAVALRY"),
+      ],
       homeQ: 24,
       homeR: 12,
     },
@@ -173,10 +183,14 @@ export function createAiGarrisonDefenseStack(params: {
       faction: "AI 오군",
       troopType: "ARCHER",
       formation: "CRANE_WING",
-      troops: Math.round(1300 * mult),
-      level: isElite ? 16 : 11,
+      troops: Math.round(1250 * mult),
+      level: isElite ? 15 : 10,
       tactics: ["적벽 동남풍"],
-      general: makeAiGeneral("ZHOU_YU", "주유", "WU", 70, 91, 86, 82, "적벽 화공", "ACTIVE", 0.42, 1.28, "ARCHER"),
+      general: makeAiGeneral("ZHOU_YU", "주유", "WU", 68, 89, 84, 80, "적벽 화공", "ACTIVE", 0.4, 1.25, "ARCHER"),
+      viceGenerals: [
+        makeAiGeneral("LU_XUN", "육손", "WU", 64, 88, 80, 78, "이릉 연화", "ACTIVE", 0.36, 1.2, "ARCHER"),
+        makeAiGeneral("HUANG_GAI", "황개", "WU", 78, 62, 80, 70, "고육 화선", "ACTIVE", 0.34, 1.16, "ARCHER"),
+      ],
       homeQ: 28,
       homeR: 28,
     },
@@ -185,10 +199,14 @@ export function createAiGarrisonDefenseStack(params: {
       faction: "AI 위군",
       troopType: "SHIELD",
       formation: "SQUARE_SHIELD",
-      troops: Math.round(1450 * mult),
-      level: isElite ? 17 : 12,
+      troops: Math.round(1400 * mult),
+      level: isElite ? 16 : 11,
       tactics: ["제왕 어영진"],
-      general: makeAiGeneral("CAO_CAO", "조조", "WEI", 76, 88, 92, 80, "난세의 간웅", "COMMAND", 0.45, 1.25, "SHIELD"),
+      general: makeAiGeneral("CAO_CAO", "조조", "WEI", 74, 86, 90, 78, "난세의 간웅", "COMMAND", 0.42, 1.22, "SHIELD"),
+      viceGenerals: [
+        makeAiGeneral("SIMA_YI", "사마의", "WEI", 60, 90, 84, 75, "응시 낭고", "PASSIVE", 0.38, 1.2, "SHIELD"),
+        makeAiGeneral("CAO_REN", "조인", "WEI", 76, 64, 84, 66, "팔문 철벽", "COMMAND", 0.34, 1.14, "SHIELD"),
+      ],
       homeQ: 24,
       homeR: 12,
     },
@@ -197,10 +215,14 @@ export function createAiGarrisonDefenseStack(params: {
       faction: "AI 군웅",
       troopType: "CAVALRY",
       formation: "FISH_SCALE",
-      troops: Math.round(1650 * mult),
-      level: isElite ? 18 : 13,
+      troops: Math.round(1580 * mult),
+      level: isElite ? 17 : 12,
       tactics: ["천군돌파", "일기당천"],
-      general: makeAiGeneral("LU_BU", "여포", "QUN", 96, 36, 84, 92, "천하무쌍", "ACTIVE", 0.46, 1.35, "CAVALRY"),
+      general: makeAiGeneral("LU_BU", "여포", "QUN", 94, 36, 82, 90, "천하무쌍", "ACTIVE", 0.44, 1.32, "CAVALRY"),
+      viceGenerals: [
+        makeAiGeneral("DIAO_CHAN", "초선", "QUN", 40, 82, 68, 84, "폐월 연환", "ACTIVE", 0.36, 1.15, "CAVALRY"),
+        makeAiGeneral("CHEN_GONG", "진궁", "QUN", 50, 84, 74, 76, "지모 보좌", "COMMAND", 0.34, 1.14, "CAVALRY"),
+      ],
       homeQ: 20,
       homeR: 15,
     },
@@ -225,6 +247,7 @@ export function createAiGarrisonDefenseStack(params: {
       level: s.level,
       equippedTactics: s.tactics,
       general: s.general,
+      viceGenerals: s.viceGenerals,
       homeQ: s.homeQ,
       homeR: s.homeR,
       status: "GARRISONED",
@@ -352,6 +375,10 @@ export function simulateGarrisonBreakthrough(params: {
             equippedTactics: enemy.equippedTactics,
             general: enemy.general,
           },
+          ...(enemy.viceGenerals ?? []).map((vg) => ({
+            level: Math.max(1, enemy.level - 2),
+            general: vg,
+          })),
         ],
       },
     });

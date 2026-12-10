@@ -5,6 +5,10 @@ import {
   createAiGarrisonDefenseStack,
   simulateGarrisonBreakthrough,
 } from "../services/garrison-stack-breakthrough.service";
+import {
+  evaluateSquadSynergies,
+  recommendBestSynergySquad,
+} from "../services/synergy-and-formation";
 import { META_SPAR_OPPONENTS, runTacticalSparBattle } from "../services/tactical-spar.service";
 
 const ZHOU_YU_MOCK: GeneralEntity = {
@@ -266,5 +270,103 @@ describe("Sprint 12 — 전투 콤보 폭발 & 전술 분석·MVP 리플레이",
       expect(res.updatedStack).not.toBeNull();
       expect(res.remainingEnemyCount).toBe(5 - res.enemiesSentHomeCount);
     }
+  });
+
+  it("3인 1부대 전투 시 주장·부장1·부장2 전원이 독립 행동하고 부장 간 교차 시너지 콤보가 발생한다", () => {
+    const LU_XUN_MOCK: GeneralEntity = {
+      ...ZHOU_YU_MOCK,
+      id: "g-lu-xun",
+      code: "LU_XUN",
+      name: "육손",
+      skillName: "이릉 연화",
+      speed: 82,
+    };
+    const SUN_QUAN_MOCK: GeneralEntity = {
+      ...ZHOU_YU_MOCK,
+      id: "g-sun-quan",
+      code: "SUN_QUAN",
+      name: "손권",
+      might: 80,
+      intellect: 84,
+      leadership: 92,
+      speed: 78,
+      skillName: "좌단 강동",
+      skillType: "COMMAND",
+      skillRate: 0.9,
+    };
+
+    const synergies = evaluateSquadSynergies([ZHOU_YU_MOCK, LU_XUN_MOCK, SUN_QUAN_MOCK], ["적벽 동남풍"]);
+    const synIds = synergies.map((s) => s.id);
+    expect(synIds).toContain("FULL_SQUAD_3");
+    expect(synIds).toContain("FACTION_WU");
+    expect(synIds).toContain("BOND_RED_CLIFF");
+    expect(synIds).toContain("TACTICAL_BURN_CHAIN");
+
+    const battle = simulateBattle({
+      seed: 20261211,
+      isCitySiege: false,
+      attacker: {
+        name: "동오 적벽 화공 3인조",
+        troopType: "ARCHER",
+        formation: "CRANE_WING",
+        troops: 4500,
+        generals: [
+          { level: 20, equippedTactics: ["적벽 동남풍"], general: ZHOU_YU_MOCK },
+          { level: 20, equippedTactics: ["맹렬한 화염"], general: LU_XUN_MOCK },
+          { level: 20, equippedTactics: ["제왕 어영진"], general: SUN_QUAN_MOCK },
+        ],
+      },
+      defender: {
+        name: "적 수비대",
+        troopType: "SPEAR",
+        troops: 4500,
+        generals: [{ level: 20, general: ENEMY_MOCK }],
+      },
+    });
+
+    const atkActors = new Set(
+      battle.rounds.filter((r) => r.actor === "ATTACKER").map((r) => r.generalName)
+    );
+    expect(atkActors.has("주유")).toBe(true);
+    expect(atkActors.has("육손")).toBe(true);
+    expect(atkActors.has("손권")).toBe(true);
+
+    // 동료 간 합동 화공 폭발 콤보 로그 확인
+    const partnerCombos = battle.rounds.filter(
+      (r) => r.actor === "ATTACKER" && Boolean(r.comboLabel?.includes("→"))
+    );
+    expect(partnerCombos.length).toBeGreaterThan(0);
+
+    // 추천 편성 알고리즘이 시너지 최강 3인(주유·육손·손권)을 자동 선택
+    const makePg = (g: GeneralEntity): PlayerGeneralEntity => ({
+      id: `pg-${g.code}`,
+      playerId: "p-1",
+      generalId: g.id,
+      level: 20,
+      exp: 0,
+      stars: 2,
+      stamina: 120,
+      bonusMight: 0,
+      bonusIntellect: 0,
+      bonusLeadership: 0,
+      bonusSpeed: 0,
+      isAwakened: false,
+      tacticLevel: 3,
+      equippedTactic1: null,
+      equippedTactic2: null,
+      weaponCode: null,
+      mountCode: null,
+      bookCode: null,
+      general: g,
+    });
+    const rec = recommendBestSynergySquad({
+      ownedGenerals: [makePg(ZHOU_YU_MOCK), makePg(LU_XUN_MOCK), makePg(SUN_QUAN_MOCK), makePg(ENEMY_MOCK)],
+      preferredTroop: "ARCHER",
+    });
+    expect(rec).not.toBeNull();
+    const recSet = new Set([rec?.commanderPgId, rec?.vice1PgId, rec?.vice2PgId]);
+    expect(recSet.has("pg-ZHOU_YU")).toBe(true);
+    expect(recSet.has("pg-LU_XUN")).toBe(true);
+    expect(recSet.has("pg-SUN_QUAN")).toBe(true);
   });
 });

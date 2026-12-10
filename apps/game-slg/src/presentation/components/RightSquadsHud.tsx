@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, Sparkles } from "lucide-react";
 import type { MarchEntity, PlayerGeneralEntity, SquadEntity } from "@/domain/entities/game-models";
+import { evaluateSquadSynergies } from "@/domain/services/synergy-and-formation";
 import { soundEngine } from "../assets/sound-engine";
 
 interface RightSquadsHudProps {
@@ -44,6 +45,17 @@ export function RightSquadsHud({
     <div className="pointer-events-auto flex flex-col items-end gap-2">
       {squads.map((sq) => {
         const commander = sq.commanderPgId ? pgById.get(sq.commanderPgId) : null;
+        const vice1 = sq.vice1PgId ? pgById.get(sq.vice1PgId) : null;
+        const vice2 = sq.vice2PgId ? pgById.get(sq.vice2PgId) : null;
+        const squadMembers = [commander, vice1, vice2].filter(
+          (pg): pg is PlayerGeneralEntity => Boolean(pg)
+        );
+        const synergyCount = evaluateSquadSynergies(
+          squadMembers.map((m) => m.general),
+          squadMembers.flatMap((m) =>
+            [m.equippedTactic1, m.equippedTactic2].filter((t): t is string => Boolean(t))
+          )
+        ).length;
         const march = marchBySquadId.get(sq.id);
         const troopsPct = sq.maxTroops > 0 ? Math.min(100, Math.round((sq.troopsCount / sq.maxTroops) * 100)) : 0;
 
@@ -92,28 +104,67 @@ export function RightSquadsHud({
                   onOpenSquadModal();
                 }
               }}
-              title={`${sq.name} (${sq.troopsCount.toLocaleString()}/${sq.maxTroops.toLocaleString()})${isGarrisoned ? ` · 주둔 (${sq.currentQ}, ${sq.currentR})` : ""}`}
+              title={`${sq.name} (${squadMembers.map((m) => m.general.name).join("·") || "미편성"} · 시너지 ${synergyCount}종 · ${sq.troopsCount.toLocaleString()}/${sq.maxTroops.toLocaleString()})${isGarrisoned ? ` · 주둔 (${sq.currentQ}, ${sq.currentR})` : ""}`}
               className="group relative flex flex-col items-center"
             >
-              <div
-                className={`relative h-12 w-12 overflow-hidden rounded-full border-2 bg-[#171F28] shadow-[0_4px_14px_rgba(0,0,0,0.75)] transition group-hover:scale-105 ${
-                  isRematch
-                    ? "border-red-400"
-                    : isGarrisoned
-                      ? "border-emerald-400"
-                      : "border-[#DFC186]"
-                }`}
-              >
-                {commander?.general.portraitUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={commander.general.portraitUrl}
-                    alt={commander.general.name}
-                    className="h-full w-full object-cover object-top"
-                  />
-                ) : (
-                  <span className="flex h-full w-full items-center justify-center text-xs font-bold text-[#DFC186]">
-                    {commander ? commander.general.name.slice(0, 1) : `${sq.slotIndex}군`}
+              <div className="relative flex items-end gap-1">
+                {/* 부장 1·2 미니 얼굴 스택 (3인 1부대 편성 상태 즉시 시각화) */}
+                <div className="flex flex-col gap-0.5 pb-1">
+                  {[vice1, vice2].map((vice, vIdx) => (
+                    <div
+                      key={`${sq.id}-v-${vIdx}`}
+                      title={vice ? `부장 ${vIdx + 1}: ${vice.general.name}` : `부장 ${vIdx + 1} 미배치`}
+                      className={`h-5 w-5 overflow-hidden rounded-full border bg-[#141C25] shadow ${
+                        vice ? "border-[#BDA06E]/80" : "border-dashed border-[#536478]/80"
+                      }`}
+                    >
+                      {vice?.general.portraitUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={vice.general.portraitUrl}
+                          alt={vice.general.name}
+                          className="h-full w-full object-cover object-top"
+                        />
+                      ) : (
+                        <span className="flex h-full w-full items-center justify-center text-[8px] font-bold text-[#9EB0C4]">
+                          {vice ? vice.general.name.slice(0, 1) : "+"}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div
+                  className={`relative h-12 w-12 overflow-hidden rounded-full border-2 bg-[#171F28] shadow-[0_4px_14px_rgba(0,0,0,0.75)] transition group-hover:scale-105 ${
+                    isRematch
+                      ? "border-red-400"
+                      : isGarrisoned
+                        ? "border-emerald-400"
+                        : "border-[#DFC186]"
+                  }`}
+                >
+                  {commander?.general.portraitUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={commander.general.portraitUrl}
+                      alt={commander.general.name}
+                      className="h-full w-full object-cover object-top"
+                    />
+                  ) : (
+                    <span className="flex h-full w-full items-center justify-center text-xs font-bold text-[#DFC186]">
+                      {commander ? commander.general.name.slice(0, 1) : `${sq.slotIndex}군`}
+                    </span>
+                  )}
+                </div>
+
+                {/* 활성 시너지 개수 황금 뱃지 */}
+                {synergyCount > 0 && (
+                  <span
+                    title={`활성 시너지 ${synergyCount}종`}
+                    className="absolute -right-1 -top-1 z-20 inline-flex items-center gap-0.5 rounded-full border border-[#F0D395] bg-[#2D2210] px-1 py-0.2 font-mono text-[8.5px] font-black text-[#FFF2CF] shadow"
+                  >
+                    <Sparkles className="h-2 w-2 text-[#F0D395]" />
+                    {synergyCount}
                   </span>
                 )}
               </div>
