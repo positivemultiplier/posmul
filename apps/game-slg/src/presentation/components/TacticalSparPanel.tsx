@@ -13,6 +13,7 @@ import {
 import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
 import { BattleReplayStage } from "./BattleReplayStage";
+import { BattleRoundChronicle } from "./BattleRoundChronicle";
 
 interface TacticalSparPanelProps {
   readonly squadName: string;
@@ -266,6 +267,17 @@ export function TacticalSparPanel({
               </span>
             )}
           </div>
+
+          {/* 정통 삼국지 SLG 제0회합(준비) ~ 제8회합 상세 전투 기록표 */}
+          <BattleRoundChronicle
+            rounds={rounds}
+            activeStepIdx={effectiveIdx}
+            onSelectStep={(idx) => {
+              setPlaying(false);
+              setStepIdx(idx);
+            }}
+            maxHeightClass="max-h-72"
+          />
         </div>
       )}
     </div>

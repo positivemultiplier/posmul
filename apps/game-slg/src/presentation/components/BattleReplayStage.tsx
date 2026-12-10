@@ -220,16 +220,37 @@ export function BattleReplayStage({
   const woundedRecovered = calculateWoundedRecovery(report.attackerLosses);
   const isComboStep = Boolean(activeStep?.comboLabel || activeStep?.isKeyTacticCombo);
 
+  const uniqueRounds = useMemo(() => {
+    const firstIdxByRound = new Map<number, number>();
+    rounds.forEach((log, idx) => {
+      if (!firstIdxByRound.has(log.round)) firstIdxByRound.set(log.round, idx);
+    });
+    return Array.from(firstIdxByRound.entries()).sort((a, b) => a[0] - b[0]);
+  }, [rounds]);
+  const totalBattleRounds = useMemo(
+    () => rounds.reduce((max, r) => (r.round > max ? r.round : max), 0),
+    [rounds]
+  );
+
   return (
     <div className="relative overflow-hidden rounded-[2px] border border-[#BDA06E]/50 bg-gradient-to-b from-[#1E2733] via-[#151C25] to-[#11161E] p-3.5">
-      {/* 상단 라운드 및 성채 공성 메타 바 */}
+      {/* 상단 회합 및 성채 공성 메타 바 */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#435263]/55 pb-2">
         <div className="flex items-center gap-2">
           <span className="rounded-[2px] border border-[#DFC186]/65 bg-[#2A2418] px-2 py-0.5 font-mono text-[11px] font-bold text-[#F0D395]">
-            {activeStep ? `ROUND ${activeStep.round}` : "최종 결과"}
+            {activeStep
+              ? activeStep.round === 0
+                ? "제0회합 (준비)"
+                : `제${activeStep.round}회합 / 총 ${totalBattleRounds}회합`
+              : `총 ${totalBattleRounds}회합 결산`}
           </span>
+          {activeStep?.tacticCategory && (
+            <span className="rounded-[2px] border border-[#536478] bg-[#1A2330] px-1.5 py-0.5 text-[10px] font-bold text-[#DCE6F0]">
+              {activeStep.tacticCategory}
+            </span>
+          )}
           <span className="font-mono text-[11px] text-[#9EB0C4]">
-            {rounds.length > 0 ? `단계 ${effectiveIdx + 1} / ${rounds.length}` : "단일 결산"}
+            {rounds.length > 0 ? `행동 ${effectiveIdx + 1} / ${rounds.length}` : "단일 결산"}
           </span>
           {isComboStep && (
             <span className="inline-flex items-center gap-1 rounded-[2px] border border-orange-400/75 bg-orange-950/80 px-1.5 py-0.5 text-[10px] font-black text-orange-200">
@@ -538,7 +559,7 @@ export function BattleReplayStage({
               title="전투 중 가장 결정적이었던 전법/콤보 턴으로 즉시 이동"
             >
               <Zap className="h-3.5 w-3.5 text-amber-300" />
-              결정적 한 수 (R{rounds[highlightStepIdx]!.round})
+              결정적 한 수 ({rounds[highlightStepIdx]!.round === 0 ? "준비" : `${rounds[highlightStepIdx]!.round}회합`})
             </button>
           )}
           <button
@@ -570,33 +591,28 @@ export function BattleReplayStage({
           </button>
         </div>
 
-        {rounds.length > 0 && (
+        {uniqueRounds.length > 0 && (
           <div className="flex flex-wrap items-center gap-1">
-            {rounds.map((log, idx) => {
-              const isCur = idx === effectiveIdx;
-              const isCombo = Boolean(log.comboLabel || log.isKeyTacticCombo);
-              const hasSkill = Boolean(log.skillTriggered);
+            {uniqueRounds.map(([roundNum, firstIdx]) => {
+              const isCurRound = activeStep?.round === roundNum;
               return (
                 <button
-                  key={`dot-${log.round}-${idx}`}
+                  key={`stage-round-jump-${roundNum}`}
                   type="button"
-                  title={`R${log.round} · ${log.generalName}${log.skillTriggered ? ` [${log.skillTriggered}]` : ""}${log.comboLabel ? ` ★${log.comboLabel}` : ""}`}
                   onClick={() => {
                     soundEngine.playClick();
-                    onJumpToStep(idx);
+                    onJumpToStep(firstIdx);
                   }}
-                  className={`h-2.5 rounded-full transition-all ${
-                    isCur
-                      ? "w-5 bg-[#F0D395] shadow-[0_0_8px_rgba(240,211,149,0.85)]"
-                      : isCombo
-                        ? "w-3 bg-orange-400 hover:bg-orange-300"
-                        : hasSkill
-                          ? "w-2.5 bg-[#BDA06E] hover:bg-[#F0D395]"
-                          : log.actor === "ATTACKER"
-                            ? "w-2 bg-emerald-400/55 hover:bg-emerald-300"
-                            : "w-2 bg-rose-400/55 hover:bg-rose-300"
+                  className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] font-bold transition ${
+                    isCurRound
+                      ? "border-[#F0D395] bg-[#3C2F16] text-[#FFF4D6] shadow-[0_0_8px_rgba(240,211,149,0.5)]"
+                      : roundNum === 0
+                        ? "border-sky-400/50 bg-sky-950/60 text-sky-200 hover:border-sky-300"
+                        : "border-[#465668] bg-[#182029] text-[#A8B7C7] hover:border-[#BDA06E] hover:text-white"
                   }`}
-                />
+                >
+                  {roundNum === 0 ? "준비" : `${roundNum}회합`}
+                </button>
               );
             })}
           </div>

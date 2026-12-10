@@ -297,10 +297,26 @@ export interface MarchEntity {
   readonly rematchCount?: number;
 }
 
+export type BattleLogPhase = "PREP" | "START" | "ACTIVE" | "NORMAL" | "PURSUIT" | "DOT";
+
+export type BattleLogTacticCategory =
+  | "시너지"
+  | "패시브"
+  | "지휘"
+  | "고유"
+  | "액티브"
+  | "평타"
+  | "추격"
+  | "지속";
+
 export interface BattleRoundLog {
+  /** 0 = 제0회합(준비 회합), 1~8 = 제1~8회합 */
   readonly round: number;
   readonly actor: "ATTACKER" | "DEFENDER";
   readonly generalName: string;
+  readonly targetName?: string | null;
+  readonly phase?: BattleLogPhase;
+  readonly tacticCategory?: BattleLogTacticCategory;
   readonly skillTriggered: string | null;
   readonly damage: number;
   readonly healed: number;

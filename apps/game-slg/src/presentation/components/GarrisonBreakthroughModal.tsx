@@ -22,6 +22,7 @@ import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { BattleReplayStage } from "./BattleReplayStage";
+import { BattleRoundChronicle } from "./BattleRoundChronicle";
 
 interface GarrisonBreakthroughModalProps {
   readonly result: GarrisonBreakthroughResult;
@@ -311,6 +312,16 @@ export function GarrisonBreakthroughModal({
                   setPlaying(false);
                   setStepIdx(idx);
                 }}
+              />
+
+              <BattleRoundChronicle
+                rounds={rounds}
+                activeStepIdx={effectiveIdx}
+                onSelectStep={(idx) => {
+                  setPlaying(false);
+                  setStepIdx(idx);
+                }}
+                maxHeightClass="max-h-56"
               />
             </div>
           )}

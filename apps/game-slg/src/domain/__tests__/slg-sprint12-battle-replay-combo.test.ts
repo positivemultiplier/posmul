@@ -369,4 +369,77 @@ describe("Sprint 12 — 전투 콤보 폭발 & 전술 분석·MVP 리플레이",
     expect(recSet.has("pg-LU_XUN")).toBe(true);
     expect(recSet.has("pg-SUN_QUAN")).toBe(true);
   });
+
+  it("정통 SLG 0~8회합 전투: 제0회합 준비(지휘·패시브·시너지) 및 제1~8회합(액티브·평타·추격 연쇄)이 실제 전법 카탈로그대로 실행된다", () => {
+    const LU_BU_MOCK: GeneralEntity = {
+      ...ZHOU_YU_MOCK,
+      id: "g-lu-bu",
+      code: "LU_BU",
+      name: "여포",
+      faction: "QUN",
+      might: 100,
+      intellect: 38,
+      leadership: 86,
+      speed: 95,
+      skillName: "천하무쌍",
+      skillType: "ACTIVE",
+      skillRate: 0.65,
+      skillPower: 1.5,
+    };
+    const CAO_CAO_MOCK: GeneralEntity = {
+      ...ZHOU_YU_MOCK,
+      id: "g-cao-cao",
+      code: "CAO_CAO",
+      name: "조조",
+      faction: "WEI",
+      might: 78,
+      intellect: 92,
+      leadership: 96,
+      speed: 82,
+      skillName: "난세의 간웅",
+      skillType: "COMMAND",
+      skillRate: 1.0,
+      skillPower: 1.2,
+    };
+
+    const res = simulateBattle({
+      seed: 2026121101,
+      isCitySiege: false,
+      attacker: {
+        name: "군웅 연격 추격대",
+        troopType: "CAVALRY",
+        formation: "FISH_SCALE",
+        troops: 4500,
+        generals: [
+          { level: 20, equippedTactics: ["천군돌파", "일기당천"], general: LU_BU_MOCK },
+          { level: 20, equippedTactics: ["제왕 어영진", "황천 뇌법"], general: CAO_CAO_MOCK },
+        ],
+      },
+      defender: {
+        name: "수비군",
+        troopType: "ARCHER",
+        troops: 4500,
+        generals: [{ level: 20, equippedTactics: ["난공불락"], general: ENEMY_MOCK }],
+      },
+    });
+
+    // 제0회합(준비 회합)에 지휘·패시브 전법 전개 확인
+    const prepLogs = res.rounds.filter((r) => r.round === 0 && r.phase === "PREP");
+    expect(prepLogs.length).toBeGreaterThanOrEqual(3);
+    expect(prepLogs.some((r) => r.tacticCategory === "지휘" && r.skillTriggered === "제왕 어영진")).toBe(true);
+    expect(prepLogs.some((r) => r.tacticCategory === "패시브" && r.skillTriggered === "황천 뇌법")).toBe(true);
+    expect(prepLogs.some((r) => r.tacticCategory === "패시브" && r.skillTriggered === "난공불락")).toBe(true);
+
+    // 제1~8회합에 평타 + 추격(천군돌파/일기당천) 실제 연쇄 발동 확인
+    const battleLogs = res.rounds.filter((r) => r.round >= 1);
+    expect(battleLogs.some((r) => r.tacticCategory === "평타")).toBe(true);
+    expect(
+      battleLogs.some(
+        (r) =>
+          r.tacticCategory === "추격" &&
+          (r.skillTriggered === "천군돌파" || r.skillTriggered === "일기당천")
+      )
+    ).toBe(true);
+    expect(res.summary).toContain("회합 교전");
+  });
 });

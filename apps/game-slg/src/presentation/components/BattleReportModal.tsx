@@ -19,7 +19,8 @@ import type {
 } from "@/domain/entities/game-models";
 import { analyzeBattleReport, type BattleComboSummary } from "@/domain/services/battle-analytics.service";
 import { soundEngine } from "../assets/sound-engine";
-import { BattleReplayStage, STATUS_BADGE_STYLES } from "./BattleReplayStage";
+import { BattleReplayStage } from "./BattleReplayStage";
+import { BattleRoundChronicle } from "./BattleRoundChronicle";
 
 interface BattleReportModalProps {
   readonly reports: ReadonlyArray<BattleReportEntity>;
@@ -45,8 +46,7 @@ export function BattleReportModal({
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<1 | 2>(1);
   const [stepIdx, setStepIdx] = useState<number>(-1);
-  const [detailTab, setDetailTab] = useState<"ANALYTICS" | "LOGS">("ANALYTICS");
-  const [logFilter, setLogFilter] = useState<"ALL" | "SKILLS">("ALL");
+  const [detailTab, setDetailTab] = useState<"LOGS" | "ANALYTICS">("LOGS");
 
   const selected = reports.find((r) => r.id === selectedId) ?? reports[0] ?? null;
   const rounds = useMemo(() => selected?.rounds ?? [], [selected]);
@@ -74,16 +74,6 @@ export function BattleReportModal({
 
   const activeStep = effectiveIdx >= 0 ? rounds[effectiveIdx] ?? null : null;
   const isFinalStep = rounds.length === 0 || effectiveIdx >= rounds.length - 1;
-
-  const filteredRounds = useMemo(() => {
-    const indexed = rounds.map((log, idx) => ({ log, idx }));
-    if (logFilter === "SKILLS") {
-      return indexed.filter(
-        ({ log }) => Boolean(log.skillTriggered || log.comboLabel || log.statusApplied)
-      );
-    }
-    return indexed;
-  }, [rounds, logFilter]);
 
   useEffect(() => {
     if (!playing || !selected || rounds.length === 0) return;
@@ -275,6 +265,21 @@ export function BattleReportModal({
                         type="button"
                         onClick={() => {
                           soundEngine.playClick();
+                          setDetailTab("LOGS");
+                        }}
+                        className={`flex items-center gap-1 rounded-[2px] border px-2.5 py-1 text-[11px] font-bold transition ${
+                          detailTab === "LOGS"
+                            ? "border-[#E8CFA0] bg-[#2D2518] text-[#FFF3D1]"
+                            : "border-[#3B4A5B] bg-[#18202B] text-[#9EB0C4] hover:text-white"
+                        }`}
+                      >
+                        <Shield className="h-3.5 w-3.5" />
+                        회합 상세 전보 (제0~8회합 · {rounds.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
                           setDetailTab("ANALYTICS");
                         }}
                         className={`flex items-center gap-1 rounded-[2px] border px-2.5 py-1 text-[11px] font-bold transition ${
@@ -286,53 +291,11 @@ export function BattleReportModal({
                         <BarChart3 className="h-3.5 w-3.5" />
                         전술 분석 · MVP
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playClick();
-                          setDetailTab("LOGS");
-                        }}
-                        className={`flex items-center gap-1 rounded-[2px] border px-2.5 py-1 text-[11px] font-bold transition ${
-                          detailTab === "LOGS"
-                            ? "border-[#E8CFA0] bg-[#2D2518] text-[#FFF3D1]"
-                            : "border-[#3B4A5B] bg-[#18202B] text-[#9EB0C4] hover:text-white"
-                        }`}
-                      >
-                        <Shield className="h-3.5 w-3.5" />
-                        라운드 상세 로그 ({rounds.length})
-                      </button>
                     </div>
 
-                    {detailTab === "ANALYTICS" ? (
-                      <span className="font-mono text-[11px] font-bold text-[#F0D395]">
-                        {analytics.efficiencyLabel}
-                      </span>
-                    ) : (
-                      <div className="flex items-center gap-1 text-[10px]">
-                        <button
-                          type="button"
-                          onClick={() => setLogFilter("ALL")}
-                          className={`rounded-[2px] border px-2 py-0.5 font-bold ${
-                            logFilter === "ALL"
-                              ? "border-[#DFC186] bg-[#2A2418] text-[#F0D395]"
-                              : "border-[#3C4B5C] bg-[#171E27] text-[#9EB0C4]"
-                          }`}
-                        >
-                          전체
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setLogFilter("SKILLS")}
-                          className={`rounded-[2px] border px-2 py-0.5 font-bold ${
-                            logFilter === "SKILLS"
-                              ? "border-orange-400/80 bg-orange-950/75 text-orange-200"
-                              : "border-[#3C4B5C] bg-[#171E27] text-[#9EB0C4]"
-                          }`}
-                        >
-                          전법·콤보만
-                        </button>
-                      </div>
-                    )}
+                    <span className="font-mono text-[11px] font-bold text-[#F0D395]">
+                      {analytics.efficiencyLabel}
+                    </span>
                   </div>
 
                   {detailTab === "ANALYTICS" ? (
@@ -453,69 +416,15 @@ export function BattleReportModal({
                       </div>
                     </div>
                   ) : (
-                    <div className="max-h-52 space-y-1 overflow-y-auto pr-1 text-xs">
-                      {filteredRounds.length === 0 ? (
-                        <p className="py-4 text-center text-[11px] text-[#8E9EAD]">
-                          해당 조건에 맞는 전법·콤보 로그가 없습니다.
-                        </p>
-                      ) : (
-                        filteredRounds.map(({ log, idx }) => {
-                          const isCur = idx === effectiveIdx;
-                          const isCombo = Boolean(log.comboLabel || log.isKeyTacticCombo);
-                          return (
-                            <button
-                              key={`${log.round}-${idx}`}
-                              type="button"
-                              onClick={() => {
-                                setPlaying(false);
-                                setStepIdx(idx);
-                                soundEngine.playClick();
-                              }}
-                              className={`flex w-full items-center justify-between gap-2 rounded-[2px] border px-2.5 py-1.5 text-left transition ${
-                                isCur
-                                  ? "border-[#E8CFA0] bg-[#26313E] text-[#FFF7E2]"
-                                  : isCombo
-                                    ? "border-orange-400/60 bg-orange-950/35 text-amber-100 hover:border-orange-300"
-                                    : log.actor === "ATTACKER"
-                                      ? "border-[#324152]/60 bg-[#18212C] text-[#D7E2EE] hover:border-[#BDA06E]/60"
-                                      : "border-[#543238]/60 bg-[#21181C] text-[#E9D5D8] hover:border-rose-400/60"
-                              }`}
-                            >
-                              <div className="flex min-w-0 items-center gap-1.5">
-                                <span className="shrink-0 font-mono text-[10px] font-bold text-[#DFC186]">
-                                  R{log.round}
-                                </span>
-                                {isCombo && (
-                                  <span className="shrink-0 rounded-[2px] bg-orange-500/25 px-1 py-0.2 text-[9px] font-black text-orange-200">
-                                    ★콤보
-                                  </span>
-                                )}
-                                <span className="truncate text-[11px]">{log.note}</span>
-                              </div>
-                              <div className="flex shrink-0 items-center gap-1">
-                                {log.statusApplied && (
-                                  <span
-                                    className={`rounded-[2px] border px-1 py-0.5 text-[9px] font-bold ${STATUS_BADGE_STYLES[log.statusApplied].className}`}
-                                  >
-                                    {log.statusLabel ?? STATUS_BADGE_STYLES[log.statusApplied].label}
-                                  </span>
-                                )}
-                                {log.damage > 0 && (
-                                  <span className="font-mono text-[10px] font-bold text-rose-300">
-                                    -{log.damage}
-                                  </span>
-                                )}
-                                {log.healed > 0 && (
-                                  <span className="font-mono text-[10px] font-bold text-emerald-300">
-                                    +{log.healed}
-                                  </span>
-                                )}
-                              </div>
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
+                    <BattleRoundChronicle
+                      rounds={rounds}
+                      activeStepIdx={effectiveIdx}
+                      onSelectStep={(idx) => {
+                        setPlaying(false);
+                        setStepIdx(idx);
+                      }}
+                      maxHeightClass="max-h-72"
+                    />
                   )}
                 </div>
               </div>
