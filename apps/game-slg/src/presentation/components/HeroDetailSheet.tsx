@@ -31,6 +31,7 @@ import {
   resolveGeneralMotionVideoUrl,
   resolveGeneralPortraitUrl,
 } from "../assets/portrait-resolver";
+import { SeamlessCinematicPlayer } from "./SeamlessCinematicPlayer";
 import { SignatureSkillShowcaseCard } from "./SignatureSkillShowcaseCard";
 import { soundEngine } from "../assets/sound-engine";
 
@@ -99,8 +100,6 @@ export function HeroDetailSheet({
   const [entrancePlaying, setEntrancePlaying] = useState(true);
   const [entranceClipIdx, setEntranceClipIdx] = useState(0);
   const [entranceReplayKey, setEntranceReplayKey] = useState(0);
-  const [failedEntranceCode, setFailedEntranceCode] = useState<string | null>(null);
-  const [failedMotionCode, setFailedMotionCode] = useState<string | null>(null);
   const [inspectedSkill, setInspectedSkill] = useState<{
     readonly isSignature?: boolean;
     readonly title: string;
@@ -135,15 +134,9 @@ export function HeroDetailSheet({
   const pg = ownedByGeneralId.get(general.id) ?? null;
   const portraitSrc = resolveGeneralPortraitUrl(general);
   const entranceClips = resolveGeneralEntranceClips(general);
-  const activeEntranceSrc = entranceClips[entranceClipIdx] ?? null;
-  const nextEntranceSrc = entranceClips[entranceClipIdx + 1] ?? null;
   const motionVideoSrc = resolveGeneralMotionVideoUrl(general);
-  const canPlayEntrance = Boolean(
-    activeEntranceSrc && motionEnabled && entrancePlaying && failedEntranceCode !== general.code
-  );
-  const canPlayMotionVideo = Boolean(
-    !canPlayEntrance && motionVideoSrc && motionEnabled && failedMotionCode !== general.code
-  );
+  const canPlayEntrance = Boolean(entranceClips.length > 0 && motionEnabled && entrancePlaying);
+  const canPlayMotionVideo = Boolean(!canPlayEntrance && motionVideoSrc && motionEnabled);
   const fac = FACTION_META[general.faction];
   const profile = getGeneralBuildProfile(general);
   const [role1, role2] = getRoleBadges(general);
@@ -199,44 +192,27 @@ export function HeroDetailSheet({
     >
       <div className="relative flex h-[88vh] max-h-[820px] w-full max-w-[460px] flex-col overflow-hidden rounded-[4px] border border-[#BDA06E]/55 bg-[#16181D] shadow-[0_24px_80px_rgba(0,0,0,0.95)]">
         {/* ============================================================
-            상단 풀블리드 AAA 일러스트 / 2클립 등장 시네마틱 → 대기 루프 (하단 워터마크 완전 크롭)
+            상단 풀블리드 AAA 일러스트 / 듀얼버퍼 심리스 3D 등장 시네마틱 (원본 풀프레임 100% · 크기 점프 0px!)
            ============================================================ */}
-        <div className="relative h-[330px] w-full shrink-0 overflow-hidden bg-[#111318] sm:h-[365px]">
-          {canPlayEntrance && activeEntranceSrc ? (
-            <>
-              <video
-                key={`${activeEntranceSrc}-${entranceReplayKey}`}
-                src={activeEntranceSrc}
-                poster={portraitSrc ?? undefined}
-                autoPlay
-                muted
-                playsInline
-                onLoadedMetadata={(e) => {
-                  e.currentTarget.playbackRate = 1.4;
-                }}
-                onEnded={() => {
-                  if (entranceClipIdx + 1 < entranceClips.length) {
-                    setEntranceClipIdx((c) => c + 1);
-                  } else {
-                    setEntranceClipIdx(0);
-                    setEntrancePlaying(false);
-                  }
-                }}
-                onError={() => setFailedEntranceCode(general.code)}
-                className="h-full w-full scale-[1.16] object-cover object-[50%_12%]"
-              />
-              {/* 다음 클립 사전 버퍼링으로 클립 전환 깜빡임 최소화 */}
-              {nextEntranceSrc && (
-                <video
-                  src={nextEntranceSrc}
-                  preload="auto"
-                  muted
-                  playsInline
-                  aria-hidden="true"
-                  className="pointer-events-none hidden"
-                />
-              )}
-              {/* 고유 전법 시전 시네마틱 캘리그래피 배너 */}
+        <div className="relative h-[340px] w-full shrink-0 overflow-hidden bg-[#0D1016] sm:h-[380px]">
+          <SeamlessCinematicPlayer
+            clips={entranceClips}
+            idleLoopUrl={motionVideoSrc}
+            posterUrl={portraitSrc}
+            alt={general.name}
+            playEntrance={motionEnabled}
+            motionEnabled={motionEnabled}
+            replayKey={entranceReplayKey}
+            enableNativeAudio={true}
+            playbackRate={1.0}
+            onActiveClipChange={setEntranceClipIdx}
+            onEntranceComplete={() => {
+              setEntrancePlaying(false);
+              soundEngine.setCinematicDucking(false);
+            }}
+          >
+            {/* 고유 전법 시전 시네마틱 캘리그래피 배너 */}
+            {canPlayEntrance && (
               <div className="pointer-events-none absolute inset-x-0 bottom-11 z-10 flex justify-center px-4">
                 <div className="flex items-center gap-2 rounded-[2px] border border-[#F3D58E]/85 bg-gradient-to-r from-black/20 via-[#24160A]/92 to-black/20 px-4 py-1.5 shadow-[0_0_24px_rgba(245,158,11,0.55)] backdrop-blur-[2px]">
                   <Swords className="h-3.5 w-3.5 text-amber-300" />
@@ -248,33 +224,8 @@ export function HeroDetailSheet({
                   </span>
                 </div>
               </div>
-            </>
-          ) : canPlayMotionVideo && motionVideoSrc ? (
-            <video
-              key={motionVideoSrc}
-              src={motionVideoSrc}
-              poster={portraitSrc ?? undefined}
-              autoPlay
-              loop
-              muted
-              playsInline
-              onError={() => setFailedMotionCode(general.code)}
-              className="h-full w-full scale-[1.16] object-cover object-[50%_12%]"
-            />
-          ) : portraitSrc ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
-              src={portraitSrc}
-              alt={general.name}
-              className={`h-full w-full object-cover object-top transition-transform duration-1000 ${
-                motionEnabled ? "scale-[1.03]" : "scale-100"
-              }`}
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-slate-800 to-stone-950 text-6xl font-black text-amber-200/40">
-              {general.name}
-            </div>
-          )}
+            )}
+          </SeamlessCinematicPlayer>
 
           {/* 우상단 등장 시네마틱 다시보기 & 동태 전환 칩 */}
           {portraitSrc && (
@@ -283,8 +234,7 @@ export function HeroDetailSheet({
                 <button
                   type="button"
                   onClick={() => {
-                    soundEngine.playWarDrum();
-                    setFailedEntranceCode(null);
+                    soundEngine.setCinematicDucking(true);
                     setMotionEnabled(true);
                     setEntranceClipIdx(0);
                     setEntrancePlaying(true);
@@ -300,8 +250,6 @@ export function HeroDetailSheet({
                 type="button"
                 onClick={() => {
                   soundEngine.playClick();
-                  setFailedMotionCode(null);
-                  setFailedEntranceCode(null);
                   setMotionEnabled((v) => !v);
                 }}
                 className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-black shadow-md backdrop-blur-sm transition ${
@@ -312,7 +260,7 @@ export function HeroDetailSheet({
               >
                 <Sparkles className="h-3 w-3" />
                 {canPlayEntrance
-                  ? "각성 ON"
+                  ? "3D 시네마틱 ON"
                   : canPlayMotionVideo
                     ? "대기 루프 ON"
                     : motionEnabled
@@ -588,7 +536,7 @@ export function HeroDetailSheet({
                       tacticLevel={tacticLv}
                       canEdit={inspectedSkill.canEdit}
                       onPlayCinematic={() => {
-                        setFailedEntranceCode(null);
+                        soundEngine.setCinematicDucking(true);
                         setMotionEnabled(true);
                         setEntranceClipIdx(0);
                         setEntrancePlaying(true);
@@ -799,8 +747,9 @@ export function HeroDetailSheet({
                   type="button"
                   onClick={() => {
                     soundEngine.playClick();
-                    setFailedMotionCode(null);
                     setMotionEnabled(true);
+                    setEntrancePlaying(true);
+                    setEntranceReplayKey((k) => k + 1);
                   }}
                   className={`rounded border p-2.5 text-left transition ${
                     motionEnabled

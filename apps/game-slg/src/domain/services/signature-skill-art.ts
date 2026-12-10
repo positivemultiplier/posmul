@@ -145,6 +145,7 @@ export const SIGNATURE_SKILL_ART_SPECS: Readonly<Record<string, SignatureSkillAr
     act3Title: "3막 · 적벽의 대도독 클로즈업 안착",
     act3Desc: "불꽃놀잇빛 화염이 비치는 강바람 속에서 미소 짓는 주유의 우아한 지휘 포즈로 안착합니다.",
     pairedKeyTacticName: "적벽 동남풍",
+    startKeyframeUrl: "/assets/generals-motion/ZHOU_YU_START.jpg",
   },
   GUAN_YU: {
     generalCode: "GUAN_YU",

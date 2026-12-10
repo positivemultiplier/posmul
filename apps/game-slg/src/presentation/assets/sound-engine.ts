@@ -26,27 +26,27 @@ type SfxKey =
   | "levelupChime";
 
 const BGM_URLS: Record<Exclude<BgmTrackMode, "OFF">, string> = {
-  PEACE: "/assets/audio/bgm-middle-plains.wav?v=2",
-  WAR: "/assets/audio/bgm-war-siege.wav?v=2",
-  CALM: "/assets/audio/bgm-castle-calm.wav?v=1",
+  PEACE: "/assets/audio/bgm-middle-plains.wav?v=3",
+  WAR: "/assets/audio/bgm-war-siege.wav?v=3",
+  CALM: "/assets/audio/bgm-castle-calm.wav?v=3",
   LAST_STAND: "/assets/audio/bgm-last-stand.wav?v=1",
 };
 
 const SFX_URLS: Record<SfxKey, string> = {
-  click: "/assets/audio/sfx-click-jade.wav?v=2",
-  warDrum: "/assets/audio/sfx-war-drum.wav?v=2",
+  click: "/assets/audio/sfx-click-jade.wav?v=3",
+  warDrum: "/assets/audio/sfx-war-drum.wav?v=3",
   swordClash: "/assets/audio/sfx-sword-clash.wav?v=2",
   rallyHorn: "/assets/audio/sfx-rally-horn.wav?v=2",
   bossRoar: "/assets/audio/sfx-boss-roar.wav?v=2",
   treasure: "/assets/audio/sfx-treasure-chime.wav?v=2",
   heal: "/assets/audio/sfx-heal-chime.wav?v=2",
-  fanfare: "/assets/audio/sfx-fanfare-victory.wav?v=2",
+  fanfare: "/assets/audio/sfx-fanfare-victory.wav?v=3",
   conscriptDone: "/assets/audio/sfx-conscript-done.wav?v=1",
   marchCavalry: "/assets/audio/sfx-march-cavalry.wav?v=1",
   catapultHit: "/assets/audio/sfx-catapult-hit.wav?v=1",
-  wallBreach: "/assets/audio/sfx-wall-breach.wav?v=1",
-  lastStandHorn: "/assets/audio/sfx-last-stand-horn.wav?v=1",
-  levelupChime: "/assets/audio/sfx-levelup-chime.wav?v=1",
+  wallBreach: "/assets/audio/sfx-wall-breach.wav?v=3",
+  lastStandHorn: "/assets/audio/sfx-last-stand-horn.wav?v=3",
+  levelupChime: "/assets/audio/sfx-levelup-chime.wav?v=3",
 };
 
 class SlgSoundEngine {
@@ -255,7 +255,7 @@ class SlgSoundEngine {
       this.gachaAudio.pause();
       this.gachaAudio.currentTime = 0;
     } else {
-      this.gachaAudio = new Audio("/assets/audio/gacha-summon-epic.wav?v=2");
+      this.gachaAudio = new Audio("/assets/audio/gacha-summon-epic.wav?v=3");
     }
 
     if (this.bgmAudio && this.bgmMode !== "OFF") {
@@ -276,6 +276,12 @@ class SlgSoundEngine {
       }
       this.restoreTimer = null;
     }, 9200);
+  }
+
+  /** 3D 시네마틱 영상의 네이티브 오케스트라 사운드 재생 시 메인 BGM 자동 덕킹 */
+  setCinematicDucking(active: boolean): void {
+    if (!this.bgmAudio || this.bgmMode === "OFF") return;
+    this.bgmAudio.volume = active ? Math.min(0.08, this.bgmVolume * 0.18) : this.bgmVolume;
   }
 
   stopGachaPreview(): void {
