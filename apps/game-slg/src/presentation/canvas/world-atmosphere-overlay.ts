@@ -4,6 +4,7 @@ import type {
   MarchEntity,
   PlayerEntity,
 } from "@/domain/entities/game-models";
+import { getCityGarrisonStatus } from "@/domain/services/city-siege-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import type { WorldCameraState } from "./pixi-world-engine";
 
@@ -87,50 +88,93 @@ function fillCircle(
 export function drawBattlefieldParticles(params: BattlefieldParticlesParams): void {
   const { ctx, hexSize, cities, activeMarches, minX, maxX, minY, maxY, nowMs } = params;
 
-  // 1. 공성/수성 중 성채 화염 불티 & 전장 연기
+  // 1. 공성 중(행군/교전 중 · 성벽 피해 · 수성 중) 대형 성채 다중 화염 기둥 & 전장 흑연 & 불티!
   for (const city of cities) {
-    if (city.status !== "HOLDING") continue;
+    const status = getCityGarrisonStatus({ city, activeMarches });
+    if (!status.isUnderSiege) continue;
     const { x, y } = new HexCoord(city.centerQ, city.centerR).toPixel(hexSize);
     if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
-    const scale = city.tier === 1 ? 1.25 : city.tier === 2 ? 1.05 : 0.9;
-    const pulse = 0.5 + 0.5 * Math.sin(nowMs / 210 + city.centerQ);
+    const isImperial = city.tier <= 1;
+    const scale = isImperial ? 1.55 : city.tier === 2 ? 1.25 : 1.0;
+    const pulse = 0.5 + 0.5 * Math.sin(nowMs / 180 + city.centerQ);
+    const damageIntensity = Math.max(0.55, 1 - status.durabilityPct / 140);
     ctx.save();
 
-    // 성곽 화염 반사 글로우
-    const fireGlowR = 26 * scale;
-    const glow = ctx.createRadialGradient(x, y - 4, 2, x, y - 4, fireGlowR);
-    glow.addColorStop(0, `rgba(251, 146, 60, ${(0.28 + pulse * 0.12).toFixed(3)})`);
-    glow.addColorStop(0.6, `rgba(220, 38, 38, ${(0.14 + pulse * 0.06).toFixed(3)})`);
-    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
-    fillCircle(ctx, x, y - 4, fireGlowR, glow);
+    // 대형 성채 전역 붉은 공성 맥동 오라
+    const outerRadius = (isImperial ? 96 : 64) * (0.94 + pulse * 0.08);
+    const siegeAura = ctx.createRadialGradient(x, y, 8, x, y, outerRadius);
+    siegeAura.addColorStop(0, `rgba(251, 146, 60, ${(0.34 * damageIntensity + pulse * 0.12).toFixed(3)})`);
+    siegeAura.addColorStop(0.55, `rgba(220, 38, 38, ${(0.22 * damageIntensity + pulse * 0.08).toFixed(3)})`);
+    siegeAura.addColorStop(1, "rgba(0, 0, 0, 0)");
+    fillCircle(ctx, x, y, outerRadius, siegeAura);
 
-    // 위로 피어오르는 회색 전장 연기 (8개 순환 입자)
-    for (let i = 0; i < 8; i++) {
-      const p = (nowMs / 2400 + i * 0.125) % 1;
-      const alpha = Math.sin(p * Math.PI) * 0.34;
-      const sx = x + ((i % 4) - 1.5) * 9 * scale + Math.sin(p * 5.2 + i * 1.4) * 7.5;
-      const sy = y - 6 - p * 44 * scale;
-      const color =
-        i % 2 === 0
-          ? `rgba(71, 85, 105, ${alpha.toFixed(3)})`
-          : `rgba(100, 116, 139, ${(alpha * 0.85).toFixed(3)})`;
-      fillCircle(ctx, sx, sy, (4.2 + p * 10.5) * scale, color);
+    // 19타일 황성은 5개 성벽 지점, 7타일 주부는 3개 성문 지점에서 동시 발화!
+    const fireAnchors: ReadonlyArray<readonly [number, number, number]> = isImperial
+      ? [
+          [0, -8, 1.15],
+          [-56, -14, 0.92],
+          [56, -12, 0.92],
+          [-34, 34, 0.85],
+          [36, 30, 0.85],
+        ]
+      : [
+          [0, -6, 1.05],
+          [-38, 8, 0.82],
+          [38, 6, 0.82],
+        ];
+
+    for (let a = 0; a < fireAnchors.length; a++) {
+      const [ox, oy, aScale] = fireAnchors[a]!;
+      const fx = x + ox;
+      const fy = y + oy;
+      const localFlicker = 0.82 + 0.32 * Math.sin(nowMs / 110 + a * 2.1 + city.centerQ);
+
+      // 1) 일렁이는 불기둥 코어 (주황 → 밝은 황금 중심)
+      const flameH = 26 * aScale * localFlicker;
+      const flameW = 13 * aScale;
+      const flameGrad = ctx.createRadialGradient(fx, fy - 4, 1.5, fx, fy - flameH * 0.35, flameH);
+      flameGrad.addColorStop(0, "rgba(255, 251, 204, 0.92)");
+      flameGrad.addColorStop(0.35, "rgba(251, 146, 60, 0.78)");
+      flameGrad.addColorStop(0.75, "rgba(220, 38, 38, 0.42)");
+      flameGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = flameGrad;
+      ctx.beginPath();
+      ctx.ellipse(fx, fy - flameH * 0.38, flameW, flameH * 0.75, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2) 검은 전장 연기 기둥 (지점당 4개 순환 입자)
+      for (let i = 0; i < 4; i++) {
+        const p = (nowMs / 2100 + i * 0.25 + a * 0.17) % 1;
+        const alpha = Math.sin(p * Math.PI) * 0.44;
+        const sx = fx + Math.sin(p * 4.8 + i + a) * 10 * aScale + p * 12;
+        const sy = fy - 12 - p * 56 * scale * aScale;
+        fillCircle(
+          ctx,
+          sx,
+          sy,
+          (5.5 + p * 13.5) * aScale,
+          i % 2 === 0
+            ? `rgba(24, 28, 36, ${alpha.toFixed(3)})`
+            : `rgba(55, 62, 74, ${(alpha * 0.85).toFixed(3)})`
+        );
+      }
     }
 
-    // 타오르는 황금/주황 불티 (14개 순환 입자)
-    for (let i = 0; i < 14; i++) {
-      const p = (nowMs / 1150 + i * 0.0714) % 1;
-      const alpha = (1 - p) * (0.65 + 0.35 * Math.sin(p * Math.PI));
-      const ex = x + ((i % 7) - 3) * 5.5 * scale + Math.sin(p * 8.4 + i * 1.9) * 8.5;
-      const ey = y + 3 - p * 38 * scale;
+    // 3) 성채 전역으로 흩날리는 불티 (24개 순환 입자)
+    for (let i = 0; i < 24; i++) {
+      const p = (nowMs / 1050 + i * 0.0416) % 1;
+      const alpha = (1 - p) * (0.72 + 0.28 * Math.sin(p * Math.PI));
+      const spread = isImperial ? 68 : 44;
+      const ex = x + (((i * 37) % 100) / 50 - 1) * spread + Math.sin(p * 8.4 + i * 1.9) * 10;
+      const ey = y + 14 - p * 64 * scale;
       const color =
-        p < 0.32
+        p < 0.3
           ? `rgba(254, 240, 138, ${alpha.toFixed(3)})`
-          : p < 0.72
+          : p < 0.7
             ? `rgba(251, 146, 60, ${alpha.toFixed(3)})`
             : `rgba(239, 68, 68, ${alpha.toFixed(3)})`;
-      fillCircle(ctx, ex, ey, Math.max(0.8, (2.5 - p * 1.55) * scale), color);
+      fillCircle(ctx, ex, ey, Math.max(1.0, (2.8 - p * 1.6) * scale * 0.8), color);
     }
     ctx.restore();
   }

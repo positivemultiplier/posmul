@@ -12,6 +12,11 @@ import {
 import { setSeasonSpeedAction } from "@/app/actions/dev-harness.actions";
 import type { PolicyCode } from "@/domain/entities/game-models";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
+import {
+  findOccupyingCity,
+  findOccupyingHomeCastle,
+  isFriendlyAdjacentToCityFootprint,
+} from "@/domain/services/map-footprint-policy";
 import { countOwnedTilesAndRoads, findAutoRoadPath, findLowestAbandonableTile } from "@/domain/services/road-and-region-policy";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import { soundEngine } from "../assets/sound-engine";
@@ -168,19 +173,71 @@ export function GameViewportClient({
     [snapshot.tiles, snapshot.myPlayer?.id]
   );
 
-  const previewRoadSteps = useMemo(() => {
-    if (!snapshot.myPlayer || !selectedCoord) return [];
-    const target = tileMap.get(`${selectedCoord.q},${selectedCoord.r}`);
-    if (!target || target.ownerPlayerId === snapshot.myPlayer.id) return [];
-    const friendly = new Set<string>();
+  const friendlyKeys = useMemo(() => {
+    const set = new Set<string>();
+    if (!snapshot.myPlayer) return set;
     for (const t of snapshot.tiles) {
-      if (t.ownerPlayerId === snapshot.myPlayer.id || (snapshot.myPlayer.allianceId && t.ownerAllianceId === snapshot.myPlayer.allianceId)) {
-        friendly.add(`${t.q},${t.r}`);
+      if (
+        t.ownerPlayerId === snapshot.myPlayer.id ||
+        (snapshot.myPlayer.allianceId && t.ownerAllianceId === snapshot.myPlayer.allianceId)
+      ) {
+        set.add(`${t.q},${t.r}`);
       }
     }
-    const res = findAutoRoadPath({ allTiles: snapshot.tiles, friendlyTileKeys: friendly, targetQ: target.q, targetR: target.r });
+    return set;
+  }, [snapshot.myPlayer, snapshot.tiles]);
+
+  const selectedTile = selectedCoord
+    ? tileMap.get(`${selectedCoord.q},${selectedCoord.r}`) ?? null
+    : null;
+  // 19타일 황성 / 7타일 주부 어느 칸을 클릭해도 해당 대형 성채로 정확히 매핑!
+  const selectedCity = useMemo(() => {
+    if (!selectedCoord) return null;
+    if (selectedTile?.cityId) {
+      const direct = citiesById.get(selectedTile.cityId);
+      if (direct) return direct;
+    }
+    return findOccupyingCity(selectedCoord.q, selectedCoord.r, snapshot.cities);
+  }, [selectedCoord, selectedTile, citiesById, snapshot.cities]);
+
+  const selectedCityCenterTile = selectedCity
+    ? tileMap.get(`${selectedCity.centerQ},${selectedCity.centerR}`) ?? selectedTile
+    : null;
+
+  // 7타일 유저/AI 주성 어느 칸을 클릭해도 해당 군주 본성 영지로 매핑!
+  const selectedHomeOwner = useMemo(() => {
+    if (!selectedCoord || selectedCity) return null;
+    return findOccupyingHomeCastle(selectedCoord.q, selectedCoord.r, snapshot.players);
+  }, [selectedCoord, selectedCity, snapshot.players]);
+
+  const isAdjacentToSelectedCity = useMemo(() => {
+    if (!selectedCity) return false;
+    return isFriendlyAdjacentToCityFootprint(selectedCity, friendlyKeys);
+  }, [selectedCity, friendlyKeys]);
+
+  const previewRoadSteps = useMemo(() => {
+    if (!snapshot.myPlayer || !selectedCoord) return [];
+    const target = selectedCityCenterTile ?? tileMap.get(`${selectedCoord.q},${selectedCoord.r}`);
+    if (!target) return [];
+    if (selectedCity && isAdjacentToSelectedCity) return [];
+    if (!selectedCity && target.ownerPlayerId === snapshot.myPlayer.id) return [];
+    const res = findAutoRoadPath({
+      allTiles: snapshot.tiles,
+      friendlyTileKeys: friendlyKeys,
+      targetQ: target.q,
+      targetR: target.r,
+    });
     return res.reachable ? res.roadSteps : [];
-  }, [snapshot.myPlayer, snapshot.tiles, selectedCoord, tileMap]);
+  }, [
+    snapshot.myPlayer,
+    snapshot.tiles,
+    selectedCoord,
+    selectedCity,
+    selectedCityCenterTile,
+    isAdjacentToSelectedCity,
+    friendlyKeys,
+    tileMap,
+  ]);
 
   const autoReplaceVictim = useMemo(() => {
     if (!snapshot.myPlayer || !(snapshot.myPlayer.autoAbandonLowest ?? true)) return null;
@@ -204,14 +261,12 @@ export function GameViewportClient({
 
   const chronicleBadgeCount = claimableChronicles > 0 ? claimableChronicles : aliveBossCount;
 
-  const selectedTile = selectedCoord
-    ? tileMap.get(`${selectedCoord.q},${selectedCoord.r}`) ?? null
-    : null;
-  const selectedCity = selectedTile?.cityId ? citiesById.get(selectedTile.cityId) ?? null : null;
   const selectedBoss = selectedTile ? bossByCoord.get(`${selectedTile.q},${selectedTile.r}`) ?? null : null;
-  const selectedOwner = selectedTile?.ownerPlayerId
-    ? playersById.get(selectedTile.ownerPlayerId) ?? null
-    : null;
+  const selectedOwner = selectedHomeOwner
+    ? selectedHomeOwner
+    : selectedTile?.ownerPlayerId
+      ? playersById.get(selectedTile.ownerPlayerId) ?? null
+      : null;
 
   const focusMap = (q: number, r: number) => {
     setFocusCoord({ q, r, nonce: Date.now() });
@@ -398,11 +453,14 @@ export function GameViewportClient({
         </div>
       )}
 
-      {/* 선택 타일 인스펙터 (NPC 성채 클릭 시 전용 3단 전술 오버레이 / 일반 타일은 기본 시트) */}
-      {selectedTile && selectedCity && (
+      {/* 선택 타일 인스펙터 (19/7타일 NPC 성채 어느 칸을 눌러도 전용 3단 전술 오버레이 오픈!) */}
+      {selectedCityCenterTile && selectedCity && (
         <NpcCityInspectorOverlay
-          tile={selectedTile}
+          tile={selectedCityCenterTile}
           city={selectedCity}
+          activeMarches={snapshot.activeMarches}
+          isAdjacentToCity={isAdjacentToSelectedCity}
+          roadStepCount={previewRoadSteps.length}
           ownerPlayer={
             selectedCity.ownerPlayerId
               ? playersById.get(selectedCity.ownerPlayerId) ?? selectedOwner
@@ -455,6 +513,7 @@ export function GameViewportClient({
             tile={selectedTile}
             allTiles={snapshot.tiles}
             city={null}
+            occupyingHomeOwner={selectedHomeOwner}
             boss={selectedBoss}
             owner={selectedOwner}
             myPlayer={snapshot.myPlayer}

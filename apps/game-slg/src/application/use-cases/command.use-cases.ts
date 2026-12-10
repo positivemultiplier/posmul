@@ -15,6 +15,10 @@ import {
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import type { FormationType } from "@/domain/services/synergy-and-formation";
 import { canAttackCity } from "@/domain/services/city-siege-policy";
+import {
+  findOccupyingCity,
+  isFriendlyAdjacentToCityFootprint,
+} from "@/domain/services/map-footprint-policy";
 import { getSquadDispatchOrigin } from "@/domain/services/qol-and-rematch";
 import {
   findAutoRoadPath,
@@ -162,11 +166,19 @@ export class DispatchMarchUseCase {
     const player = await this.playerRepo.findByUserInSeason(season.id, params.userId);
     if (!player) throw new Error("먼저 시즌에 군주를 생성해 주세요.");
 
-    const [squads, tiles, targetTile] = await Promise.all([
+    const [squads, tiles, cities] = await Promise.all([
       this.playerRepo.getPlayerSquads(player.id),
       this.worldRepo.getTilesBySeason(season.id),
-      this.worldRepo.getTile(season.id, params.targetQ, params.targetR),
+      this.worldRepo.getCitiesBySeason(season.id),
     ]);
+
+    // 19타일 황성 / 7타일 주부 어느 칸을 클릭해 출진해도 자동으로 해당 성채 중심 좌표로 정규화!
+    const occupyingCity = findOccupyingCity(params.targetQ, params.targetR, cities);
+    const resolvedQ = occupyingCity ? occupyingCity.centerQ : params.targetQ;
+    const resolvedR = occupyingCity ? occupyingCity.centerR : params.targetR;
+    const targetTile =
+      tiles.find((t) => t.q === resolvedQ && t.r === resolvedR) ??
+      (await this.worldRepo.getTile(season.id, resolvedQ, resolvedR));
 
     const squad = squads.find((s) => s.id === params.squadId);
     if (!squad) throw new Error("부대를 찾을 수 없습니다.");
@@ -194,12 +206,24 @@ export class DispatchMarchUseCase {
       if (isMine || isAlly) friendlyKeys.add(`${t.q},${t.r}`);
     }
 
-    const roadPath = findAutoRoadPath({
-      allTiles: tiles,
-      friendlyTileKeys: friendlyKeys,
-      targetQ: targetTile.q,
-      targetR: targetTile.r,
-    });
+    // 멀티타일 성채(19/7타일) 외곽에 이미 아군 영토가 맞닿아 있으면 인접 공성 인정!
+    const adjacentToCityPerimeter = occupyingCity
+      ? isFriendlyAdjacentToCityFootprint(occupyingCity, friendlyKeys)
+      : false;
+    if (adjacentToCityPerimeter && occupyingCity) {
+      // validateMarchTarget의 중심 인접 검사를 자연스럽게 통과하도록 인접 1칸 가상 연결
+      const centerNeighbors = new HexCoord(targetTile.q, targetTile.r).neighbors();
+      if (centerNeighbors[0]) friendlyKeys.add(centerNeighbors[0].key());
+    }
+
+    const roadPath = adjacentToCityPerimeter
+      ? { reachable: true, roadSteps: [] }
+      : findAutoRoadPath({
+          allTiles: tiles,
+          friendlyTileKeys: friendlyKeys,
+          targetQ: targetTile.q,
+          targetR: targetTile.r,
+        });
     const autoReplaceVictim =
       (player.autoAbandonLowest ?? true)
         ? findLowestAbandonableTile({ allTiles: tiles, player, squads })

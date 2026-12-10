@@ -1,10 +1,14 @@
-import type { CityEntity, HexTileEntity, PlayerEntity } from "../entities/game-models";
+import type { CityEntity, HexTileEntity, MarchEntity, PlayerEntity } from "../entities/game-models";
+import { getCityGarrisonStatus } from "../services/city-siege-policy";
 import {
   buildReservedStructureFootprintKeys,
   evaluateMainCastleEligibility,
+  findOccupyingCity,
+  findOccupyingHomeCastle,
   getCityFootprintRadius,
   getHexClusterCoords,
   getProvinceForCoord,
+  isFriendlyAdjacentToCityFootprint,
   MAIN_CASTLE_REQUIRED_TILES,
   NINE_PROVINCES,
 } from "../services/map-footprint-policy";
@@ -98,5 +102,82 @@ describe("Sprint 11: 정통 삼국지 9주(州) · 주성 7타일 · 성채 19/7
     expect(getProvinceForCoord(32, 32, 64).code).toBe("SILI");
     expect(getProvinceForCoord(52, 50, 64).code).toBe("JIANGDONG");
     expect(getProvinceForCoord(11, 51, 64).code).toBe("YIZHOU");
+  });
+
+  test("19타일 황성·7타일 주부·7타일 주성 외곽 타일을 클릭해도 해당 성채/주성으로 정확히 매핑된다", () => {
+    const cities = [
+      { id: "c-luoyang", centerQ: 20, centerR: 20, tier: 1 },
+      { id: "c-changan", centerQ: 9, centerR: 18, tier: 2 },
+    ];
+    const players = [{ id: "p-me", homeQ: 10, homeR: 12 }];
+
+    // 낙양성 2링 외곽 타일 (22, 20) 클릭 → 낙양성 매핑!
+    expect(findOccupyingCity(22, 20, cities)?.id).toBe("c-luoyang");
+    // 낙양성 3링 밖 (23, 20) 클릭 → null
+    expect(findOccupyingCity(23, 20, cities)).toBeNull();
+    // 장안성 1링 외곽 (10, 18) 클릭 → 장안성 매핑!
+    expect(findOccupyingCity(10, 18, cities)?.id).toBe("c-changan");
+    // 유저 주성 7타일 외곽 (11, 12) 클릭 → 유저 주성 매핑!
+    expect(findOccupyingHomeCastle(11, 12, players)?.id).toBe("p-me");
+    expect(findOccupyingHomeCastle(12, 12, players)).toBeNull();
+    // 성채 외곽 2링 바로 바깥 (23, 20)에 아군 영토가 있으면 인접 공성 인정!
+    expect(isFriendlyAdjacentToCityFootprint(cities[0]!, new Set(["23,20"]))).toBe(true);
+    expect(isFriendlyAdjacentToCityFootprint(cities[0]!, new Set(["25,20"]))).toBe(false);
+  });
+
+  test("성채 다부대 수비군(황성 6부대·주부 4부대) 및 공성 행군/내구 손상 시 화염 공성 상태가 활성화된다", () => {
+    const luoyang: CityEntity = {
+      id: "city-luoyang",
+      seasonId: "s1",
+      code: "LUOYANG",
+      name: "낙양성",
+      regionName: "사예",
+      tier: 1,
+      centerQ: 20,
+      centerR: 20,
+      maxDurability: 1200,
+      currentDurability: 1200,
+      garrisonPower: 9000,
+      maxGarrisonPower: 9000,
+      ownerAllianceId: null,
+      ownerPlayerId: null,
+      status: "OPEN",
+      siegeOpensAt: "2026-12-10T00:00:00Z",
+      occupiedAt: null,
+      holdConfirmedAt: null,
+      bounty: null,
+    };
+
+    const peace = getCityGarrisonStatus({ city: luoyang });
+    expect(peace.totalSquads).toBe(6);
+    expect(peace.aliveSquads).toBe(6);
+    expect(peace.isUnderSiege).toBe(false);
+
+    // 공성 행군이 낙양성 외곽(21, 20)을 향해 진격 중이면 화염 공성 활성화!
+    const siegeMarch: MarchEntity = {
+      id: "m-1",
+      seasonId: "s1",
+      squadId: "sq-1",
+      playerId: "p-1",
+      originQ: 17,
+      originR: 20,
+      targetQ: 21,
+      targetR: 20,
+      actionType: "SIEGE",
+      departedAt: "2026-12-10T05:00:00Z",
+      arrivesAt: "2026-12-10T05:05:00Z",
+      status: "MARCHING",
+    };
+    const underAttack = getCityGarrisonStatus({ city: luoyang, activeMarches: [siegeMarch] });
+    expect(underAttack.isUnderSiege).toBe(true);
+    expect(underAttack.activeSiegeMarchCount).toBe(1);
+
+    // 성벽 내구 손상 시에도 화염 공성 유지 + 수비군 감소
+    const breached = getCityGarrisonStatus({
+      city: { ...luoyang, currentDurability: 600 },
+    });
+    expect(breached.isUnderSiege).toBe(true);
+    expect(breached.durabilityPct).toBe(50);
+    expect(breached.aliveSquads).toBeLessThan(6);
   });
 });

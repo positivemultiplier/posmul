@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   Crown,
+  Flame,
   Flag,
   Gift,
   Package,
@@ -22,15 +23,18 @@ import type {
   CityEntity,
   HexTileEntity,
   MapBookmark,
+  MarchEntity,
   PlayerEntity,
   SquadEntity,
 } from "@/domain/entities/game-models";
 import {
   aggregateCitySiegeRankings,
   canAttackCity,
+  getCityGarrisonStatus,
   getNpcCityProfile,
   getRemainingHoldSeconds,
 } from "@/domain/services/city-siege-policy";
+import { getCityFootprintRadius } from "@/domain/services/map-footprint-policy";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
 import type { CreateRallyInput } from "./ChronicleAndBossModal";
@@ -39,6 +43,9 @@ import { TileBookmarkButton } from "./TileScoutAndBookmarkBar";
 interface NpcCityInspectorOverlayProps {
   readonly tile: HexTileEntity;
   readonly city: CityEntity;
+  readonly activeMarches?: ReadonlyArray<MarchEntity>;
+  readonly isAdjacentToCity?: boolean;
+  readonly roadStepCount?: number;
   readonly ownerPlayer: PlayerEntity | null;
   readonly ownerAlliance: AllianceEntity | null;
   readonly allPlayers: ReadonlyArray<PlayerEntity>;
@@ -73,6 +80,9 @@ function formatMan(val: number): string {
 export function NpcCityInspectorOverlay({
   tile,
   city,
+  activeMarches = [],
+  isAdjacentToCity = false,
+  roadStepCount = 0,
   ownerPlayer,
   ownerAlliance,
   allPlayers,
@@ -98,6 +108,11 @@ export function NpcCityInspectorOverlay({
     dispatchableSquads.find((s) => s.id === selectedSquadId) ?? dispatchableSquads[0] ?? null;
 
   const profile = useMemo(() => getNpcCityProfile(city), [city]);
+  const garrisonStatus = useMemo(
+    () => getCityGarrisonStatus({ city, centerTile: tile, activeMarches }),
+    [city, tile, activeMarches]
+  );
+  const footprintTiles = getCityFootprintRadius(city.tier) >= 2 ? 19 : 7;
   const playersById = useMemo(() => new Map(allPlayers.map((p) => [p.id, p])), [allPlayers]);
   const rankings = useMemo(
     () => aggregateCitySiegeRankings({ cityId: city.id, reports: battleReports, playersById }),
@@ -142,8 +157,14 @@ export function NpcCityInspectorOverlay({
                   {city.name} <span className="font-mono text-xs text-amber-300">Lv.{profile.level}</span>
                 </span>
                 <span className="rounded-[2px] border border-purple-400/60 bg-purple-950/75 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
-                  {profile.gradeLabel}
+                  {profile.gradeLabel} · {footprintTiles}타일
                 </span>
+                {garrisonStatus.isUnderSiege && (
+                  <span className="inline-flex items-center gap-0.5 rounded-[2px] border border-orange-400/80 bg-red-950/85 px-1.5 py-0.5 text-[9.5px] font-black text-orange-200">
+                    <Flame className="h-3 w-3 animate-pulse text-orange-300" />
+                    공성전 진행 중
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-1">
                 {myPlayer && onToggleBookmark && (
@@ -172,14 +193,67 @@ export function NpcCityInspectorOverlay({
           </div>
 
           <div className="max-h-[46vh] space-y-2.5 overflow-y-auto p-3 text-[11px]">
+            {/* 주둔 수비군(다부대) · 성벽 내구도 · 3단계 공성 가이드 카드 */}
+            <div className="space-y-2 rounded-[2px] border border-orange-400/45 bg-gradient-to-b from-[#23191A] to-[#161B23] p-2.5">
+              <div className="flex items-center justify-between text-[10.5px]">
+                <span className="flex items-center gap-1 font-black text-orange-200">
+                  <Shield className="h-3.5 w-3.5 text-rose-400" />
+                  성채 주둔 수비군 ({garrisonStatus.commanderTitle})
+                </span>
+                <span className="font-mono font-bold text-rose-200">
+                  {garrisonStatus.aliveSquads}/{garrisonStatus.totalSquads} 부대 ·{" "}
+                  {garrisonStatus.currentTroops.toLocaleString()}명
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/65">
+                <div
+                  className="h-full bg-gradient-to-r from-red-700 via-rose-500 to-orange-400 transition-all"
+                  style={{
+                    width: `${Math.max(
+                      0,
+                      Math.min(100, Math.round((garrisonStatus.currentTroops / Math.max(1, garrisonStatus.maxTroops)) * 100))
+                    )}%`,
+                  }}
+                />
+              </div>
+
+              <div className="flex items-center justify-between pt-0.5 text-[10.5px]">
+                <span className="font-bold text-amber-200">🧱 성벽 내구도</span>
+                <span className="font-mono font-bold text-[#FFF3D1]">
+                  {city.currentDurability.toLocaleString()} / {city.maxDurability.toLocaleString()} ({durabilityPct}%)
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/65">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-700 via-amber-400 to-yellow-200 transition-all"
+                  style={{ width: `${durabilityPct}%` }}
+                />
+              </div>
+
+              <div className="rounded-[2px] border border-[#445263]/65 bg-black/35 px-2 py-1.5 text-[10px] leading-relaxed text-[#CBD6E2]">
+                <span className="font-bold text-amber-300">공성 방법:</span>{" "}
+                ① 부대 선택 후 우측 <strong className="text-white">[공성 출진]</strong> 클릭 → ② 수비군{" "}
+                {garrisonStatus.totalSquads}부대 격파 → ③ 성벽 내구 0 파괴 시 점령 &amp; 수성 카운트다운 개시!
+                {!isOwnerMine && (
+                  <span className="mt-0.5 block font-semibold text-emerald-300">
+                    {isAdjacentToCity
+                      ? "✓ 아군 영토가 성채 외곽에 인접해 즉시 공성할 수 있습니다!"
+                      : roadStepCount > 0
+                        ? `🛣️ 성채까지 도로 ${roadStepCount}칸을 자동 개척하며 바로 공성 출진합니다.`
+                        : "⚠ 성채 외곽까지 산맥/강이 막고 있어 인접 영토를 먼저 확보해 주세요."}
+                  </span>
+                )}
+              </div>
+            </div>
+
             {/* 점령 동맹 배지 */}
             <div className="flex items-center justify-between rounded-[2px] border border-amber-400/35 bg-[#1B212A] px-2.5 py-1.5">
               <span className="flex items-center gap-1.5 font-bold text-[#F4D89C]">
                 <Crown className="h-3.5 w-3.5 text-amber-300" />
                 {ownerBadgeText}
               </span>
-              <span className="font-mono text-[10px] text-slate-300">
-                내구 {city.currentDurability.toLocaleString()}/{city.maxDurability.toLocaleString()} ({durabilityPct}%)
+              <span className="font-mono text-[10px] text-amber-200/90">
+                {garrisonStatus.phaseLabel}
               </span>
             </div>
 
@@ -344,15 +418,31 @@ export function NpcCityInspectorOverlay({
            ============================================================ */}
         <section className="flex flex-row gap-1.5 overflow-x-auto md:col-span-3 md:flex-col">
           <CityCommandButton
-            icon={<Swords className="h-4 w-4 text-amber-300" />}
-            label="행군"
-            sub={isOwnerMine ? "성채 주둔 이동" : attackCheck.ok ? "성채 공성 출진" : "보호막 대기"}
+            icon={
+              garrisonStatus.isUnderSiege ? (
+                <Flame className="h-4 w-4 text-orange-300" />
+              ) : (
+                <Swords className="h-4 w-4 text-amber-300" />
+              )
+            }
+            label={isOwnerMine ? "성채 주둔" : "공성 출진"}
+            sub={
+              isOwnerMine
+                ? "성채 방어 주둔 이동"
+                : !attackCheck.ok
+                  ? "보호막 대기"
+                  : isAdjacentToCity
+                    ? `수비 ${garrisonStatus.aliveSquads}부대 즉시 공격`
+                    : roadStepCount > 0
+                      ? `도로 ${roadStepCount}칸 자동 연결 공성`
+                      : "인접 영토 필요"
+            }
             disabled={isPending || !activeSquad || (!isOwnerMine && !attackCheck.ok)}
             highlight
             onClick={() => {
               if (!activeSquad) return;
               soundEngine.playMarchCavalry();
-              onDispatchMarch(activeSquad.id, tile.q, tile.r, false);
+              onDispatchMarch(activeSquad.id, city.centerQ, city.centerR, false);
             }}
           />
           <CityCommandButton

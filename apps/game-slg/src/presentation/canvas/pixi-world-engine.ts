@@ -5,10 +5,14 @@ import type {
   PlayerEntity,
   TerrainType,
 } from "@/domain/entities/game-models";
-import { buildReservedStructureFootprintKeys, getCityFootprintRadius } from "@/domain/services/map-footprint-policy";
+import {
+  buildReservedStructureFootprintKeys,
+  getCityFootprintRadius,
+  MAIN_CASTLE_FOOTPRINT_RADIUS,
+} from "@/domain/services/map-footprint-policy";
 import { HEX_DIRECTIONS, HexCoord } from "@/domain/value-objects/hex-coord";
 import {
-  drawCityFortressRampart,
+  drawHexClusterFortressWall,
   drawImperialRoadNetwork,
   getHexVertices,
   MAP_HEX_SIZE,
@@ -598,17 +602,29 @@ export class PixiWorldEngine {
         myPlayerId,
         myAllianceId,
       });
+      const radius = getCityFootprintRadius(city.tier);
       const bannerColor = city.ownerPlayerId ? style.borderNum : 0xf59e0b;
-      drawCityFortressRampart(fg, x, y, city.tier, bannerColor);
+      const isUnderSiege =
+        city.status === "HOLDING" || city.currentDurability < city.maxDurability;
+
+      // 19타일(황성) / 7타일(주부) 실제 타일 경계에 1px 오차 없이 딱 맞는 대형 외곽 성벽 + 석판 광장 + 망루!
+      drawHexClusterFortressWall({
+        g: fg,
+        centerQ: city.centerQ,
+        centerR: city.centerR,
+        radius,
+        bannerColorNum: bannerColor,
+        kind: radius >= 2 ? "IMPERIAL_CITY" : "PROVINCIAL_CITY",
+        isUnderSiege,
+      });
 
       if (cityTex) {
         const sprite = new PIXI.Sprite(cityTex);
         sprite.anchor.set(0.5, 0.56);
         sprite.x = x;
         sprite.y = y + 2;
-        const radius = getCityFootprintRadius(city.tier);
-        // 19타일 황성(R=2)은 초거대 3.65x, 7타일 주부(R=1)는 2.55x로 넓은 영지에 꽉 차게!
-        const mult = radius >= 2 ? 3.65 : 2.55;
+        // 19타일 황성(R=2)은 4.35x 초대형 웅장한 스케일, 7타일 주부(R=1)는 2.95x로 성벽 안에 꽉 차게!
+        const mult = radius >= 2 ? 4.35 : 2.95;
         const scale = (HEX_SIZE * 2 * mult) / cityTex.width;
         sprite.scale.set(scale, scale * SPRITE_VERTICAL_STAND);
         if (city.tier === 1) sprite.tint = 0xfff8dc;
@@ -616,7 +632,7 @@ export class PixiWorldEngine {
       }
     }
 
-    // 7타일 육각 클러스터 유저/AI 주성(본성)
+    // 7타일 육각 클러스터 유저/AI 주성(본성) — 7타일 외곽 성벽 + 중앙 6각 주성
     if (homeTex) {
       const sortedPlayers = [...players].sort((a, b) => a.homeR - b.homeR || a.homeQ - b.homeQ);
       for (const p of sortedPlayers) {
@@ -624,9 +640,28 @@ export class PixiWorldEngine {
           continue;
         }
         const { x, y } = new HexCoord(p.homeQ, p.homeR).toPixel(HEX_SIZE);
+        const pStyle = getTerritoryStyle({
+          ownerPlayerId: p.id,
+          ownerAllianceId: p.allianceId,
+          ownerFactionType: p.factionType,
+          ownerAiTier: p.aiTier,
+          myPlayerId,
+          myAllianceId,
+        });
+
+        // 7타일 본성 외곽 성벽 경계 (어느 7칸이 주성 영지인지 한눈에 명확히!)
+        drawHexClusterFortressWall({
+          g: fg,
+          centerQ: p.homeQ,
+          centerR: p.homeR,
+          radius: MAIN_CASTLE_FOOTPRINT_RADIUS,
+          bannerColorNum: pStyle.borderNum,
+          kind: "HOME_CASTLE",
+        });
+
         const hallLv = p.buildings.hall ?? 1;
-        // 7타일(반경 1 육각 클러스터)을 당당하게 채우는 웅장한 주성 스케일!
-        const mult = p.factionType === "AI" ? 2.05 : hallLv >= 6 ? 2.32 : hallLv >= 3 ? 2.15 : 1.98;
+        // 7타일(반경 1 육각 클러스터) 성벽 안에 당당하게 꽉 차는 주성 스케일!
+        const mult = p.factionType === "AI" ? 2.38 : hallLv >= 6 ? 2.62 : hallLv >= 3 ? 2.5 : 2.38;
 
         sg.ellipse(x + 4, y + 8, HEX_SIZE * mult * 0.56, HEX_SIZE * mult * 0.34).fill({
           color: 0x070c07,

@@ -33,6 +33,8 @@ interface TileInspectorSheetProps {
   readonly tile: HexTileEntity;
   readonly allTiles?: ReadonlyArray<HexTileEntity>;
   readonly city: CityEntity | null;
+  /** 클릭한 타일이 7타일(반경 1) 유저/AI 주성 영지 내부일 때 해당 주성 군주 */
+  readonly occupyingHomeOwner?: PlayerEntity | null;
   readonly boss?: WorldBossEntity | null;
   readonly owner: PlayerEntity | null;
   readonly myPlayer: PlayerEntity | null;
@@ -78,7 +80,7 @@ const TERRAIN_KR: Record<string, string> = {
 };
 
 export function TileInspectorSheet({
-  tile, allTiles = [], city, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
+  tile, allTiles = [], city, occupyingHomeOwner = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   roadStepCount = 0, autoReplaceVictim = null,
   onDispatchMarch, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onCreateRally, onTileAction, onAbandonTile, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
@@ -155,8 +157,15 @@ export function TileInspectorSheet({
     return estimateBattleOdds({ squad: activeSquad, squadGenerals, targetTile: tile });
   }, [activeSquad, myGenerals, tile]);
 
-  const isMyTile = Boolean(myPlayer && tile.ownerPlayerId === myPlayer.id);
-  const isMyHome = Boolean(myPlayer && myPlayer.homeQ === tile.q && myPlayer.homeR === tile.r);
+  const isMyHome = Boolean(
+    myPlayer &&
+      ((myPlayer.homeQ === tile.q && myPlayer.homeR === tile.r) ||
+        occupyingHomeOwner?.id === myPlayer.id)
+  );
+  const isEnemyHomeCluster = Boolean(
+    occupyingHomeOwner && myPlayer && occupyingHomeOwner.id !== myPlayer.id
+  );
+  const isMyTile = Boolean(isMyHome || (myPlayer && tile.ownerPlayerId === myPlayer.id));
   const castleEligibility = useMemo(() => {
     if (!myPlayer || !isMyTile || isMyHome || allTiles.length === 0) return null;
     const tilesByKey = new Map(allTiles.map((t) => [`${t.q},${t.r}`, t]));
@@ -169,13 +178,16 @@ export function TileInspectorSheet({
     });
   }, [myPlayer, isMyTile, isMyHome, allTiles, tile.q, tile.r, city]);
   const territoryStyle = getTerritoryStyle({
-    ownerPlayerId: tile.ownerPlayerId,
-    ownerAllianceId: tile.ownerAllianceId ?? owner?.allianceId,
-    ownerFactionType: owner?.factionType,
+    ownerPlayerId: occupyingHomeOwner?.id ?? tile.ownerPlayerId,
+    ownerAllianceId: occupyingHomeOwner?.allianceId ?? tile.ownerAllianceId ?? owner?.allianceId,
+    ownerFactionType: occupyingHomeOwner?.factionType ?? owner?.factionType,
+    ownerAiTier: occupyingHomeOwner?.aiTier ?? owner?.aiTier,
     myPlayerId: myPlayer?.id,
     myAllianceId: myPlayer?.allianceId,
   });
   const isAllyTile = territoryStyle.relation === "ALLY";
+  const effectiveTargetQ = occupyingHomeOwner ? occupyingHomeOwner.homeQ : tile.q;
+  const effectiveTargetR = occupyingHomeOwner ? occupyingHomeOwner.homeR : tile.r;
 
   return (
     <div className="slg-frame pointer-events-auto w-full max-w-md rounded-[3px] border border-[#BDA06E]/55 p-4">
@@ -185,13 +197,15 @@ export function TileInspectorSheet({
             <h3 className="text-sm font-bold text-[#F0D395]">
               {city
                 ? `${city.name} (${city.regionName})`
-                : `${TERRAIN_KR[tile.terrain] ?? tile.terrain} Lv.${tile.resourceLevel}`}
+                : occupyingHomeOwner
+                  ? `${occupyingHomeOwner.nickname} 주성 · Lv.${occupyingHomeOwner.buildings.hall ?? 1} (7타일 본성)`
+                  : `${TERRAIN_KR[tile.terrain] ?? tile.terrain} Lv.${tile.resourceLevel}`}
             </h3>
             <span className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-bold ${territoryStyle.badgeClass}`}>
-              {territoryStyle.label}
+              {occupyingHomeOwner ? (isMyHome ? "내 주성 7타일" : "군주 주성 7타일") : territoryStyle.label}
             </span>
             <span className="rounded-[2px] bg-[#222B36] px-1.5 py-0.5 font-mono text-[10px] text-[#C4D0DC]">
-              ({tile.q}, {tile.r})
+              ({effectiveTargetQ}, {effectiveTargetR})
             </span>
             {tile.isRoad && <span className="rounded-[2px] border border-[#F0D395]/65 bg-[#312816] px-1.5 py-0.5 text-[10px] font-bold text-[#FDE68A]">도로</span>}
             {tile.buildingType === "FORT" && <span className="rounded-[2px] border border-amber-400/50 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">전진 막사</span>}
@@ -200,7 +214,9 @@ export function TileInspectorSheet({
             {tile.buildingType === "TUNTIAN" && <span className="rounded-[2px] border border-emerald-400/50 bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">둔전 활성</span>}
           </div>
           <p className="mt-0.5 text-xs text-[#AEB9C6]">
-            소유: {owner ? owner.nickname : "무주지 (중립)"} · 수비 전투력 {tile.garrisonPower.toLocaleString()}
+            {occupyingHomeOwner
+              ? `군주: ${occupyingHomeOwner.nickname} · 본성 수비 예비병 ${occupyingHomeOwner.reserveTroops.toLocaleString()}명 · 군왕전 Lv.${occupyingHomeOwner.buildings.hall ?? 1}`
+              : `소유: ${owner ? owner.nickname : "무주지 (중립)"} · 수비 전투력 ${tile.garrisonPower.toLocaleString()}`}
           </p>
         </div>
         <div className="flex items-center gap-0.5">
@@ -278,34 +294,42 @@ export function TileInspectorSheet({
         </div>
       )}
 
-      {/* 내 본성 클릭 시 내정·부대 바로가기 */}
-      {isMyHome && (onOpenMyCastle || onOpenMySquad) && (
-        <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#4A5B6E]/45 pt-3">
-          {onOpenMyCastle && (
-            <button
-              type="button"
-              onClick={() => { soundEngine.playClick(); onOpenMyCastle(); }}
-              className="tactics-btn-gold flex items-center justify-center gap-1.5 rounded-[2px] px-3 py-2 text-xs font-bold"
-            >
-              <Castle className="h-3.5 w-3.5" />
-              본성 내정 · 징병
-            </button>
-          )}
-          {onOpenMySquad && (
-            <button
-              type="button"
-              onClick={() => { soundEngine.playClick(); onOpenMySquad(); }}
-              className="flex items-center justify-center gap-1.5 rounded-[2px] border border-sky-400/60 bg-sky-950/65 px-3 py-2 text-xs font-bold text-sky-200 hover:bg-sky-900/70"
-            >
-              <Swords className="h-3.5 w-3.5" />
-              부대 편성 · 출진
-            </button>
-          )}
+      {/* 내 주성 7타일 영지 클릭 시 내정·수비군·부대 바로가기 (일반 농장/포기 버튼 차단!) */}
+      {isMyHome && myPlayer && (onOpenMyCastle || onOpenMySquad) && (
+        <div className="mt-3 space-y-2 border-t border-[#4A5B6E]/45 pt-3">
+          <div className="flex items-center justify-between rounded-[2px] border border-[#BDA06E]/40 bg-[#141B24] px-3 py-2 text-[11px]">
+            <span className="font-bold text-[#F0D395]">🛡️ 주성 7타일 수비 현황</span>
+            <span className="font-mono text-[#D8E2EC]">
+              예비병 {myPlayer.reserveTroops.toLocaleString()}명 · 대기 부대 {mySquads.filter((s) => s.status === "IDLE").length}개
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {onOpenMyCastle && (
+              <button
+                type="button"
+                onClick={() => { soundEngine.playClick(); onOpenMyCastle(); }}
+                className="tactics-btn-gold flex items-center justify-center gap-1.5 rounded-[2px] px-3 py-2 text-xs font-bold"
+              >
+                <Castle className="h-3.5 w-3.5" />
+                본성 내정 · 징병
+              </button>
+            )}
+            {onOpenMySquad && (
+              <button
+                type="button"
+                onClick={() => { soundEngine.playClick(); onOpenMySquad(); }}
+                className="flex items-center justify-center gap-1.5 rounded-[2px] border border-sky-400/60 bg-sky-950/65 px-3 py-2 text-xs font-bold text-sky-200 hover:bg-sky-900/70"
+              >
+                <Swords className="h-3.5 w-3.5" />
+                부대 편성 · 출진
+              </button>
+            )}
+          </div>
         </div>
       )}
 
-      {/* 적/중립 타일 출진 */}
-      {myPlayer && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && !isMyTile && !isAllyTile && (
+      {/* 적/중립 타일 및 적/AI 주성 7타일 출진 */}
+      {myPlayer && (isEnemyHomeCluster || (tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER")) && !isMyTile && !isAllyTile && (
         <div className="mt-3 space-y-2 border-t border-[#4A5B6E]/45 pt-3">
           {dispatchableSquads.length > 0 ? (
             <>
@@ -417,11 +441,19 @@ export function TileInspectorSheet({
               <button
                 type="button"
                 disabled={isPending || !activeSquad}
-                onClick={() => activeSquad && onDispatchMarch(activeSquad.id, tile.q, tile.r, autoReturn)}
+                onClick={() => activeSquad && onDispatchMarch(activeSquad.id, effectiveTargetQ, effectiveTargetR, autoReturn)}
                 className="flex w-full items-center justify-center gap-2 rounded-[2px] bg-[#A3362C] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#BE3E32] disabled:opacity-50"
               >
                 <Swords className="h-4 w-4" />
-                {city ? "기부 성채 공성 출진" : roadStepCount > 0 ? `도로 ${roadStepCount}칸 자동 연결 + 개척 출진` : dispatchOrigin?.isGarrisoned ? "주둔지 연쇄 개척 출진" : "인접 영토 개척 출진"}
+                {city
+                  ? "기부 성채 공성 출진"
+                  : isEnemyHomeCluster
+                    ? `${occupyingHomeOwner?.nickname ?? "적"} 주성 공성 출진`
+                    : roadStepCount > 0
+                      ? `도로 ${roadStepCount}칸 자동 연결 + 개척 출진`
+                      : dispatchOrigin?.isGarrisoned
+                        ? "주둔지 연쇄 개척 출진"
+                        : "인접 영토 개척 출진"}
                 {estSeconds !== null ? ` (${estSeconds}초)` : ""}
               </button>
 

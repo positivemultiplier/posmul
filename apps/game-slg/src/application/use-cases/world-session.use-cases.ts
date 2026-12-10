@@ -155,6 +155,39 @@ export class ResolvePendingEventsUseCase {
       }
       const academyBonus = getAcademyCombatBonuses(atkPlayer?.academyTech);
 
+      const targetCity = tile.cityId
+        ? await this.worldRepo.getCityById(tile.cityId)
+        : null;
+      const cityDefenderTroops = targetCity
+        ? Math.max(800, tile.garrisonPower, Math.round(targetCity.garrisonPower * 0.45))
+        : Math.max(80, tile.garrisonPower);
+      const cityDefenderGenerals = targetCity
+        ? [
+            {
+              level: targetCity.tier <= 1 ? 28 : targetCity.tier === 2 ? 22 : 16,
+              equippedTactics: ["난공불락"],
+              general: {
+                id: `city-guard-${targetCity.id}`,
+                code: "CITY_GARRISON",
+                name: targetCity.tier <= 1 ? `${targetCity.name} 금군 도위` : `${targetCity.name} 수성 도위`,
+                faction: "QUN" as const,
+                rarity: targetCity.tier <= 1 ? 5 : 4,
+                might: targetCity.tier <= 1 ? 84 : 74,
+                intellect: 68,
+                leadership: targetCity.tier <= 1 ? 88 : 78,
+                speed: 62,
+                skillName: "철벽 수성진",
+                skillType: "PASSIVE" as const,
+                skillRate: 0.42,
+                skillPower: 1.25,
+                skillDesc: "성채 방어선을 굳건히 지켜 적 공성대의 피해를 경감합니다.",
+                portraitUrl: null,
+                aptitudes: { CAVALRY: "B" as const, SHIELD: "S" as const, ARCHER: "A" as const, SPEAR: "A" as const, SIEGE: "B" as const },
+              },
+            },
+          ]
+        : [];
+
       const seed = Array.from(march.id).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 17);
       const battle = simulateBattle({
         seed,
@@ -171,11 +204,11 @@ export class ResolvePendingEventsUseCase {
           generals: squadGenerals,
         },
         defender: {
-          name: garrisonInfo.defenderName,
-          troopType: garrisonInfo.troopType,
+          name: targetCity ? `${targetCity.name} 수비군` : garrisonInfo.defenderName,
+          troopType: targetCity ? "SHIELD" : garrisonInfo.troopType,
           externalDefenseMult: structMods.defenderBarricadeMult,
-          troops: Math.max(80, tile.garrisonPower),
-          generals: [],
+          troops: cityDefenderTroops,
+          generals: cityDefenderGenerals,
         },
         isCitySiege: Boolean(tile.cityId),
       });

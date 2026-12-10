@@ -1,4 +1,126 @@
-import type { BattleReportEntity, CityEntity, PlayerEntity } from "../entities/game-models";
+import type {
+  BattleReportEntity,
+  CityEntity,
+  HexTileEntity,
+  MarchEntity,
+  PlayerEntity,
+} from "../entities/game-models";
+import { getCityFootprintRadius } from "./map-footprint-policy";
+import { HexCoord } from "../value-objects/hex-coord";
+
+export type CitySiegePhase =
+  | "PEACE"
+  | "GARRISON_FIGHT"
+  | "WALL_BREACHING"
+  | "HOLDING"
+  | "DONATED";
+
+export interface CityGarrisonStatus {
+  readonly totalSquads: number;
+  readonly aliveSquads: number;
+  readonly troopsPerSquad: number;
+  readonly maxTroops: number;
+  readonly currentTroops: number;
+  readonly commanderTitle: string;
+  readonly durabilityPct: number;
+  readonly isUnderSiege: boolean;
+  readonly activeSiegeMarchCount: number;
+  readonly phase: CitySiegePhase;
+  readonly phaseLabel: string;
+}
+
+/**
+ * 정통 삼국지 SLG 대형 성채 주둔 수비군(다부대) & 공성 3단계 상태 산출 (단일 진실 공급원)
+ * - Tier 1 황성(19타일): 근위 수비군 6부대 × 1,500명 (총 9,000명)
+ * - Tier 2 주부(7타일):  주부 수비군 4부대 × 1,000명 (총 4,000명)
+ * - Tier 3 군부(7타일):  군부 수비군 3부대 × 700명   (총 2,100명)
+ */
+export function getCityGarrisonStatus(params: {
+  readonly city: CityEntity;
+  readonly centerTile?: Pick<HexTileEntity, "garrisonPower"> | null;
+  readonly activeMarches?: ReadonlyArray<MarchEntity>;
+}): CityGarrisonStatus {
+  const { city, centerTile, activeMarches = [] } = params;
+  const isTier1 = city.tier <= 1;
+  const isTier2 = city.tier === 2;
+
+  const totalSquads = isTier1 ? 6 : isTier2 ? 4 : 3;
+  const troopsPerSquad = isTier1 ? 1500 : isTier2 ? 1000 : 700;
+  const baseMaxTroops = totalSquads * troopsPerSquad;
+  const rawGarrison = Math.max(
+    city.garrisonPower ?? 0,
+    centerTile?.garrisonPower ?? 0
+  );
+  const maxTroops = Math.max(baseMaxTroops, rawGarrison);
+
+  // 성채를 향해 공성 행군/교전 중인 활성 부대 수 집계 (19/7타일 영역 전체 포함)
+  const radius = getCityFootprintRadius(city.tier);
+  const center = new HexCoord(city.centerQ, city.centerR);
+  const activeSiegeMarchCount = activeMarches.filter((m) => {
+    if (m.actionType === "RETURN") return false;
+    return center.distanceTo(new HexCoord(m.targetQ, m.targetR)) <= radius;
+  }).length;
+
+  const durabilityPct = Math.max(
+    0,
+    Math.min(100, Math.round((city.currentDurability / Math.max(1, city.maxDurability)) * 100))
+  );
+
+  // 현재 잔여 수비 병력 (성벽이 이미 깎였거나 점령 수성/기부 완료 시 비율 동기화)
+  let currentTroops: number;
+  if (city.status === "DONATED") {
+    currentTroops = Math.round(maxTroops * 0.5);
+  } else if (city.currentDurability < city.maxDurability) {
+    // 성벽 피해가 진행 중이면 수비군 상당수가 격파된 상태 반영
+    const ratio = Math.max(0, Math.min(1, durabilityPct / 100));
+    currentTroops = Math.min(rawGarrison > 0 ? rawGarrison : maxTroops, Math.round(maxTroops * ratio * 0.6));
+  } else {
+    currentTroops = rawGarrison > 0 ? Math.min(maxTroops, rawGarrison) : maxTroops;
+  }
+
+  const aliveSquads =
+    currentTroops <= 0
+      ? 0
+      : Math.max(1, Math.min(totalSquads, Math.ceil(currentTroops / troopsPerSquad)));
+
+  const isUnderSiege =
+    activeSiegeMarchCount > 0 ||
+    city.status === "HOLDING" ||
+    (city.currentDurability < city.maxDurability && city.status !== "DONATED");
+
+  let phase: CitySiegePhase;
+  let phaseLabel: string;
+  if (city.status === "DONATED") {
+    phase = "DONATED";
+    phaseLabel = "기부 수성 확정 완료";
+  } else if (city.status === "HOLDING") {
+    phase = "HOLDING";
+    phaseLabel = "수성 카운트다운 교전 중";
+  } else if (city.currentDurability < city.maxDurability || aliveSquads === 0) {
+    phase = "WALL_BREACHING";
+    phaseLabel = "② 성벽 파괴 공성 중";
+  } else if (activeSiegeMarchCount > 0 || currentTroops < maxTroops) {
+    phase = "GARRISON_FIGHT";
+    phaseLabel = `① 수비군 교전 중 (${aliveSquads}/${totalSquads}부대)`;
+  } else {
+    phase = "PEACE";
+    phaseLabel = `수비군 ${totalSquads}부대 주둔 중`;
+  }
+
+  return {
+    totalSquads,
+    aliveSquads,
+    troopsPerSquad,
+    maxTroops,
+    currentTroops,
+    commanderTitle: isTier1 ? "황성 금군 도위" : isTier2 ? "주부 수성 도위" : "군부 수비 대장",
+    durabilityPct,
+    isUnderSiege,
+    activeSiegeMarchCount,
+    phase,
+    phaseLabel,
+  };
+}
 
 export interface NpcCityProfile {
   readonly level: number;

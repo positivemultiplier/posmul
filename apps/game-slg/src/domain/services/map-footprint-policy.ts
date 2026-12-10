@@ -59,6 +59,54 @@ export function getHexClusterCoords(centerQ: number, centerR: number, radius: nu
   return result;
 }
 
+/** 클릭한 타일 (q, r)을 점유하고 있는 멀티타일 NPC 성채(19타일/7타일) 조회 */
+export function findOccupyingCity<T extends Pick<CityEntity, "centerQ" | "centerR" | "tier">>(
+  q: number,
+  r: number,
+  cities: ReadonlyArray<T>
+): T | null {
+  const target = new HexCoord(q, r);
+  for (const city of cities) {
+    const radius = getCityFootprintRadius(city.tier);
+    if (target.distanceTo(new HexCoord(city.centerQ, city.centerR)) <= radius) {
+      return city;
+    }
+  }
+  return null;
+}
+
+/** 클릭한 타일 (q, r)을 점유하고 있는 7타일(반경 1) 유저/AI 주성(본성) 조회 */
+export function findOccupyingHomeCastle<T extends Pick<PlayerEntity, "homeQ" | "homeR">>(
+  q: number,
+  r: number,
+  players: ReadonlyArray<T>
+): T | null {
+  const target = new HexCoord(q, r);
+  for (const p of players) {
+    if (target.distanceTo(new HexCoord(p.homeQ, p.homeR)) <= MAIN_CASTLE_FOOTPRINT_RADIUS) {
+      return p;
+    }
+  }
+  return null;
+}
+
+/** 멀티타일 성채(19/7타일) 외곽 경계 중 어느 한 칸이라도 아군/동맹 영토와 맞닿아 있는지 판별 */
+export function isFriendlyAdjacentToCityFootprint(
+  city: Pick<CityEntity, "centerQ" | "centerR" | "tier">,
+  friendlyKeys: ReadonlySet<string>
+): boolean {
+  const radius = getCityFootprintRadius(city.tier);
+  const cluster = getHexClusterCoords(city.centerQ, city.centerR, radius);
+  for (const pt of cluster) {
+    if (friendlyKeys.has(`${pt.q},${pt.r}`)) return true;
+    const coord = new HexCoord(pt.q, pt.r);
+    for (const n of coord.neighbors()) {
+      if (friendlyKeys.has(n.key())) return true;
+    }
+  }
+  return false;
+}
+
 /** 주어진 좌표가 속한 9개 주(州) 판별 (최근접 주 중심 보로노이 구획) */
 export function getProvinceForCoord(q: number, r: number, mapSize = 40): ProvinceSpec {
   const safeSize = Math.max(10, mapSize);

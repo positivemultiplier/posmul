@@ -244,12 +244,14 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.restore();
   }
 
-  // 5. 최상단 5대 기부 성채 명패 · 회전 아우라 · 성문 배지 · 고유 특성 (절대 아래 타일에 안 잘림!)
+  // 5. 최상단 5대 기부 성채 명패 · 회전 아우라 · 수비군/내구도 바 · 공성 화염 배지
   drawWorldCityLabels({
     ctx,
     hexSize: HEX_SIZE,
     zoom: camera.zoom,
     cities,
+    tiles,
+    activeMarches,
     minX,
     maxX,
     minY,
