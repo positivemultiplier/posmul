@@ -31,6 +31,8 @@ import {
   resolveGeneralMotionVideoUrl,
   resolveGeneralPortraitUrl,
 } from "../assets/portrait-resolver";
+import { resolveHeroParallaxLayers, VG_SHADOW_CRESTS } from "../assets/hero-layer-resolver";
+import { LayeredParallaxHeroCard } from "./LayeredParallaxHeroCard";
 import { SeamlessCinematicPlayer } from "./SeamlessCinematicPlayer";
 import { SignatureSkillShowcaseCard } from "./SignatureSkillShowcaseCard";
 import { soundEngine } from "../assets/sound-engine";
@@ -97,6 +99,7 @@ export function HeroDetailSheet({
   const [bottomTab, setBottomTab] = useState<"INFO" | "EQUIP" | "BIO" | "SKIN">("INFO");
   const [copiedHint, setCopiedHint] = useState(false);
   const [motionEnabled, setMotionEnabled] = useState(true);
+  const [parallaxActive, setParallaxActive] = useState(false);
   const [entrancePlaying, setEntrancePlaying] = useState(true);
   const [entranceClipIdx, setEntranceClipIdx] = useState(0);
   const [entranceReplayKey, setEntranceReplayKey] = useState(0);
@@ -135,8 +138,10 @@ export function HeroDetailSheet({
   const portraitSrc = resolveGeneralPortraitUrl(general);
   const entranceClips = resolveGeneralEntranceClips(general);
   const motionVideoSrc = resolveGeneralMotionVideoUrl(general);
-  const canPlayEntrance = Boolean(entranceClips.length > 0 && motionEnabled && entrancePlaying);
-  const canPlayMotionVideo = Boolean(!canPlayEntrance && motionVideoSrc && motionEnabled);
+  const parallaxLayerSpec = resolveHeroParallaxLayers(general);
+  const canPlayEntrance = Boolean(!parallaxActive && entranceClips.length > 0 && motionEnabled && entrancePlaying);
+  const canPlayMotionVideo = Boolean(!parallaxActive && !canPlayEntrance && motionVideoSrc && motionEnabled);
+  const showParallaxCard = Boolean(parallaxLayerSpec && (parallaxActive || (!canPlayEntrance && motionEnabled)));
   const fac = FACTION_META[general.faction];
   const profile = getGeneralBuildProfile(general);
   const [role1, role2] = getRoleBadges(general);
@@ -166,6 +171,7 @@ export function HeroDetailSheet({
   const goPrev = () => {
     soundEngine.playClick();
     setInspectedSkill(null);
+    setParallaxActive(false);
     setEntranceClipIdx(0);
     setEntrancePlaying(true);
     setIdx((prev) => (prev - 1 + generals.length) % generals.length);
@@ -173,6 +179,7 @@ export function HeroDetailSheet({
   const goNext = () => {
     soundEngine.playClick();
     setInspectedSkill(null);
+    setParallaxActive(false);
     setEntranceClipIdx(0);
     setEntrancePlaying(true);
     setIdx((prev) => (prev + 1) % generals.length);
@@ -195,46 +202,76 @@ export function HeroDetailSheet({
             상단 풀블리드 AAA 일러스트 / 듀얼버퍼 심리스 3D 등장 시네마틱 (원본 풀프레임 100% · 크기 점프 0px!)
            ============================================================ */}
         <div className="relative h-[340px] w-full shrink-0 overflow-hidden bg-[#0D1016] sm:h-[380px]">
-          <SeamlessCinematicPlayer
-            clips={entranceClips}
-            idleLoopUrl={motionVideoSrc}
-            posterUrl={portraitSrc}
-            alt={general.name}
-            playEntrance={motionEnabled}
-            motionEnabled={motionEnabled}
-            replayKey={entranceReplayKey}
-            enableNativeAudio={true}
-            playbackRate={1.0}
-            onActiveClipChange={setEntranceClipIdx}
-            onEntranceComplete={() => {
-              setEntrancePlaying(false);
-              soundEngine.setCinematicDucking(false);
-            }}
-          >
-            {/* 고유 전법 시전 시네마틱 캘리그래피 배너 */}
-            {canPlayEntrance && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-11 z-10 flex justify-center px-4">
-                <div className="flex items-center gap-2 rounded-[2px] border border-[#F3D58E]/85 bg-gradient-to-r from-black/20 via-[#24160A]/92 to-black/20 px-4 py-1.5 shadow-[0_0_24px_rgba(245,158,11,0.55)] backdrop-blur-[2px]">
-                  <Swords className="h-3.5 w-3.5 text-amber-300" />
-                  <span className="text-[10px] font-bold tracking-widest text-amber-300/90">
-                    고유 전법
-                  </span>
-                  <span className="font-serif text-sm font-black tracking-[0.18em] text-[#FFF4D1] drop-shadow">
-                    {general.skillName}
-                  </span>
+          {showParallaxCard && parallaxLayerSpec ? (
+            <LayeredParallaxHeroCard
+              spec={parallaxLayerSpec}
+              alt={general.name}
+              fallbackPosterUrl={portraitSrc}
+              onLayerError={() => setParallaxActive(false)}
+            />
+          ) : (
+            <SeamlessCinematicPlayer
+              clips={entranceClips}
+              idleLoopUrl={motionVideoSrc}
+              posterUrl={portraitSrc}
+              alt={general.name}
+              playEntrance={motionEnabled}
+              motionEnabled={motionEnabled}
+              replayKey={entranceReplayKey}
+              enableNativeAudio={true}
+              playbackRate={1.0}
+              onActiveClipChange={setEntranceClipIdx}
+              onEntranceComplete={() => {
+                setEntrancePlaying(false);
+                soundEngine.setCinematicDucking(false);
+              }}
+            >
+              {/* 고유 전법 시전 시네마틱 캘리그래피 배너 */}
+              {canPlayEntrance && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-11 z-10 flex justify-center px-4">
+                  <div className="flex items-center gap-2 rounded-[2px] border border-[#F3D58E]/85 bg-gradient-to-r from-black/20 via-[#24160A]/92 to-black/20 px-4 py-1.5 shadow-[0_0_24px_rgba(245,158,11,0.55)] backdrop-blur-[2px]">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={VG_SHADOW_CRESTS.HALBERD_MUSOU} alt="" className="h-5 w-5 shrink-0" />
+                    <span className="text-[10px] font-bold tracking-widest text-amber-300/90">
+                      고유 전법
+                    </span>
+                    <span className="font-serif text-sm font-black tracking-[0.18em] text-[#FFF4D1] drop-shadow">
+                      {general.skillName}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            )}
-          </SeamlessCinematicPlayer>
+              )}
+            </SeamlessCinematicPlayer>
+          )}
 
-          {/* 우상단 등장 시네마틱 다시보기 & 동태 전환 칩 */}
+          {/* 우상단 등장 시네마틱 다시보기 & Flow 2.5D 레이어 & 동태 전환 칩 */}
           {portraitSrc && (
             <div className="absolute right-3 top-3 z-10 flex items-center gap-1.5">
+              {parallaxLayerSpec && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setMotionEnabled(true);
+                    setParallaxActive((v) => !v);
+                    setEntrancePlaying(false);
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-black shadow-md backdrop-blur-sm transition ${
+                    showParallaxCard
+                      ? "border-emerald-300/85 bg-emerald-950/85 text-emerald-200"
+                      : "border-emerald-500/55 bg-black/65 text-emerald-300/90 hover:text-white"
+                  }`}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  2.5D 레이어
+                </button>
+              )}
               {entranceClips.length > 0 && (
                 <button
                   type="button"
                   onClick={() => {
                     soundEngine.setCinematicDucking(true);
+                    setParallaxActive(false);
                     setMotionEnabled(true);
                     setEntranceClipIdx(0);
                     setEntrancePlaying(true);

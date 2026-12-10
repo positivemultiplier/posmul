@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-10T14:08:00+09:00",
+  "policy": {
+    "primaryPipeline": "GOOGLE_FLOW_NANO_BANANA_3_NATIVE_SEGMENT",
+    "apiFallbackMode": "QUOTA_SAFE_CHECKPOINT_FALLBACK",
+    "zeroBreakingGuarantee": true
+  },
+  "heroes": {
+    "ZHOU_YU": {
+      "status": "READY",
+      "source": "GOOGLE_FLOW_NANO_BANANA_3",
+      "creditsUsed": 0,
+      "subject": {
+        "file": "/assets/layers/heroes/ZHOU_YU_SUBJECT.webp",
+        "sizeBytes": 170886,
+        "hasNativeAlpha": true,
+        "method": "Flow 추출 -> 배경 삭제 NB3"
+      },
+      "background": {
+        "file": "/assets/layers/heroes/ZHOU_YU_BG.webp",
+        "sizeBytes": 115354,
+        "method": "Flow 삭제(Man+Sword) -> 스마트 인페인팅 복원"
+      }
+    }
+  },
+  "vgCrests": {
+    "checkpointFile": "/assets/layers/vg-checkpoint.json",
+    "items": {
+      "imperial_seal_crest": "/assets/layers/vg/imperial_seal_crest.svg",
+      "halberd_musou_crest": "/assets/layers/vg/halberd_musou_crest.svg"
+    }
+  }
+}
