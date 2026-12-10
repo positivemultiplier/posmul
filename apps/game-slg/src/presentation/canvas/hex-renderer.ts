@@ -12,6 +12,7 @@ import {
   drawDifferentiatedHomeCastle,
   drawWorldOverlays,
 } from "./hex-overlays";
+import { MAP_ISO_Y } from "./map-projection";
 
 export interface CameraState {
   readonly x: number;
@@ -149,7 +150,7 @@ export function renderHexMap(params: RenderHexMapParams): void {
   ctx.fillStyle = "#0B1016";
   ctx.fillRect(0, 0, width, height);
 
-  const isoY = 0.86;
+  const isoY = MAP_ISO_Y;
   ctx.translate(width / 2 + camera.x, height / 2 + camera.y);
   ctx.scale(camera.zoom, camera.zoom * isoY);
 

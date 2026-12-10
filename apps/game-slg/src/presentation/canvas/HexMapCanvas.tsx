@@ -12,13 +12,14 @@ import type {
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import type { GarrisonedSquadMarker } from "./garrison-rematch-overlay";
 import { renderTopWorldOverlay } from "./hud-overlay-renderer";
+import { MAP_HEX_SIZE, MAP_ISO_Y } from "./map-projection";
 import { PixiWorldEngine, type WorldCameraState } from "./pixi-world-engine";
 import type { AtmosphereMode } from "./world-atmosphere-overlay";
 
 export type { AtmosphereMode, GarrisonedSquadMarker };
 
-const HEX_SIZE = 34;
-const ISO_Y = 0.86;
+const HEX_SIZE = MAP_HEX_SIZE;
+const ISO_Y = MAP_ISO_Y;
 const MIN_ZOOM = 0.45;
 const MAX_ZOOM = 2.1;
 const INERTIA_DAMPING = 0.9;

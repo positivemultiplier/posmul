@@ -5,12 +5,13 @@ import { drawWorldCityLabels } from "./city-label-overlay";
 import { drawGarrisonedSquadMarkers, drawRematchStandbyMarker, type GarrisonedSquadMarker } from "./garrison-rematch-overlay";
 import { drawTileBattleClash } from "./hex-city-models";
 import { drawMacroCityRegionColors, drawRoadsAndPreviewPath } from "./macro-region-and-road-overlay";
+import { MAP_HEX_SIZE, MAP_ISO_Y } from "./map-projection";
 import type { WorldCameraState } from "./pixi-world-engine";
 import { getTerritoryStyle } from "./territory-palette";
 import { drawAtmosphereLighting, drawBattlefieldParticles, drawStrategicMacroOverlay, type AtmosphereMode } from "./world-atmosphere-overlay";
 
-const HEX_SIZE = 34;
-const ISO_Y = 0.86;
+const HEX_SIZE = MAP_HEX_SIZE;
+const ISO_Y = MAP_ISO_Y;
 const EMPTY_WORLD_BOSSES: ReadonlyArray<WorldBossEntity> = [];
 const EMPTY_ACTIVE_RALLIES: ReadonlyArray<AllianceRallyEntity> = [];
 const EMPTY_GARRISONED_SQUADS: ReadonlyArray<GarrisonedSquadMarker> = [];

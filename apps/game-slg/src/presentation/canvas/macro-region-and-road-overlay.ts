@@ -51,6 +51,7 @@ export function drawMacroCityRegionColors(params: {
       ownerPlayerId: owner.id,
       ownerAllianceId: city.ownerAllianceId ?? owner.allianceId,
       ownerFactionType: owner.factionType,
+      ownerAiTier: owner.aiTier,
       myPlayerId,
       myAllianceId,
     });
@@ -70,7 +71,7 @@ export function drawMacroCityRegionColors(params: {
 
     traceHex(ctx, x, y, hexSize + 0.5);
     ctx.fillStyle = regionColor;
-    ctx.globalAlpha = 0.34 * macroAlpha;
+    ctx.globalAlpha = 0.12 * macroAlpha;
     ctx.fill();
   }
 
