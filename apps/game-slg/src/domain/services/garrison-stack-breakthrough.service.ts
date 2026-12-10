@@ -409,6 +409,7 @@ export function simulateGarrisonBreakthrough(params: {
       siegeDamage: 0,
       rounds: sim.rounds,
       summary: `[${i + 1}차전 vs ${enemy.commanderName}] ${sentHome ? "격파! 본성 강제 귀환!" : sim.summary}`,
+      telemetry: sim.telemetry,
       createdAt: new Date().toISOString(),
     };
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { Crown, Flame, Lightbulb, RotateCcw, Sparkles, Swords, Trophy } from "lucide-react";
 import type { GeneralEntity, PlayerGeneralEntity } from "@/domain/entities/game-models";
 import type { FormationType } from "@/domain/services/synergy-and-formation";
@@ -12,8 +12,7 @@ import {
 } from "@/domain/services/tactical-spar.service";
 import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
-import { BattleReplayStage } from "./BattleReplayStage";
-import { BattleRoundChronicle } from "./BattleRoundChronicle";
+import { BattleWarReportView } from "./BattleWarReportView";
 
 interface TacticalSparPanelProps {
   readonly squadName: string;
@@ -42,32 +41,9 @@ export function TacticalSparPanel({
 }: TacticalSparPanelProps) {
   const [selectedOppId, setSelectedOppId] = useState<string>(META_SPAR_OPPONENTS[0]!.id);
   const [result, setResult] = useState<TacticalSparResult | null>(null);
-  const [stepIdx, setStepIdx] = useState<number>(-1);
-  const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState<1 | 2>(2);
 
   const opponent: MetaSparOpponent =
     META_SPAR_OPPONENTS.find((o) => o.id === selectedOppId) ?? META_SPAR_OPPONENTS[0]!;
-
-  const rounds = useMemo(() => result?.report.rounds ?? [], [result]);
-  const effectiveIdx = useMemo(() => {
-    if (rounds.length === 0) return -1;
-    if (stepIdx < 0) return rounds.length - 1;
-    return Math.min(stepIdx, rounds.length - 1);
-  }, [rounds.length, stepIdx]);
-
-  useEffect(() => {
-    if (!playing || rounds.length === 0) return;
-    if (effectiveIdx >= rounds.length - 1) {
-      setPlaying(false);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setStepIdx((prev) => Math.min(rounds.length - 1, prev < 0 ? 0 : prev + 1));
-      soundEngine.playSwordClash();
-    }, speed === 2 ? 320 : 680);
-    return () => window.clearTimeout(timer);
-  }, [playing, effectiveIdx, rounds.length, speed]);
 
   const handleRunSpar = (targetOpp: MetaSparOpponent = opponent) => {
     if (myMembers.length === 0) return;
@@ -81,8 +57,6 @@ export function TacticalSparPanel({
       opponent: targetOpp,
     });
     setResult(sparRes);
-    setStepIdx(0);
-    setPlaying(true);
   };
 
   return (
@@ -222,37 +196,12 @@ export function TacticalSparPanel({
             </div>
           </div>
 
-          <BattleReplayStage
+          {/* 정통 AAA 4탭 전황 뷰어 ([전투 결과] · [통계] · [정보] · [도표] · [다시 보기]) */}
+          <BattleWarReportView
+            key={result.report.id}
             report={result.report}
-            rounds={rounds}
             generals={allGenerals}
-            effectiveIdx={effectiveIdx}
-            activeStep={effectiveIdx >= 0 ? rounds[effectiveIdx] ?? null : null}
-            highlightStepIdx={result.analytics.highlightStepIdx}
-            isFinalStep={rounds.length === 0 || effectiveIdx >= rounds.length - 1}
-            playing={playing}
-            speed={speed}
-            onTogglePlay={() => {
-              if (playing) {
-                setPlaying(false);
-                return;
-              }
-              if (stepIdx < 0 || stepIdx >= rounds.length - 1) setStepIdx(0);
-              setPlaying(true);
-            }}
-            onToggleSpeed={() => setSpeed((s) => (s === 1 ? 2 : 1))}
-            onStepDelta={(d) => {
-              setPlaying(false);
-              setStepIdx((prev) => Math.max(0, Math.min(rounds.length - 1, (prev < 0 ? rounds.length - 1 : prev) + d)));
-            }}
-            onReset={() => {
-              setPlaying(false);
-              setStepIdx(0);
-            }}
-            onJumpToStep={(idx) => {
-              setPlaying(false);
-              setStepIdx(idx);
-            }}
+            defaultTab="RESULT"
           />
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-sky-400/40 bg-sky-950/35 px-3 py-2 text-[11px] text-sky-100">
@@ -267,17 +216,6 @@ export function TacticalSparPanel({
               </span>
             )}
           </div>
-
-          {/* 정통 삼국지 SLG 제0회합(준비) ~ 제8회합 상세 전투 기록표 */}
-          <BattleRoundChronicle
-            rounds={rounds}
-            activeStepIdx={effectiveIdx}
-            onSelectStep={(idx) => {
-              setPlaying(false);
-              setStepIdx(idx);
-            }}
-            maxHeightClass="max-h-72"
-          />
         </div>
       )}
     </div>

@@ -3,6 +3,11 @@ import type {
   BattleLogTacticCategory,
   BattleOutcome,
   BattleRoundLog,
+  BattleTacticTelemetry,
+  BattleTelemetry,
+  BattleTurnSnapshot,
+  BattleTurnUnitPoint,
+  BattleUnitTelemetry,
   GeneralEntity,
   PolicyCode,
   StatusEffectCode,
@@ -70,6 +75,7 @@ export interface BattleSimulationResult {
   readonly siegeDamage: number;
   readonly rounds: BattleRoundLog[];
   readonly summary: string;
+  readonly telemetry: BattleTelemetry;
 }
 
 /** 상태이상 12종(+재생 호환) 한글 라벨 */
@@ -160,7 +166,6 @@ function resolveTacticPrimaryStatus(tactic: TacticCatalogItem | null): StatusEff
   return tactic?.statusKeywords[0] ?? "WEAKEN";
 }
 
-/** 결정론적 시드 난수 생성기 (Mulberry32) */
 function createSeededRng(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -169,34 +174,6 @@ function createSeededRng(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-interface ComputedMemberProfile {
-  readonly slotIndex: number;
-  readonly slotLabel: "주장" | "부장1" | "부장2";
-  readonly general: GeneralEntity;
-  readonly offense: number;
-  readonly defense: number;
-  readonly speed: number;
-  readonly skillRateBonus: number;
-  readonly buildMult: number;
-  readonly equippedTacticNames: string[];
-  readonly equippedCatalogItems: TacticCatalogItem[];
-}
-
-interface ComputedPower {
-  readonly formationName: string;
-  readonly offense: number;
-  readonly defense: number;
-  readonly speed: number;
-  readonly skillRateBonus: number;
-  readonly siegeBonus: number;
-  readonly buildMult: number;
-  readonly morale: number;
-  readonly synergyNames: string[];
-  readonly equippedTactics: string[];
-  readonly leadGeneral: GeneralEntity | null;
-  readonly members: ComputedMemberProfile[];
 }
 
 interface ActiveStatusEntry {
@@ -212,11 +189,8 @@ function decrementStatuses(statuses: ActiveStatusMap): void {
     const entry = statuses[key];
     if (!entry) continue;
     const remaining = entry.turns - 1;
-    if (remaining <= 0) {
-      delete statuses[key];
-    } else {
-      statuses[key] = { turns: remaining, appliedBy: entry.appliedBy };
-    }
+    if (remaining <= 0) delete statuses[key];
+    else statuses[key] = { turns: remaining, appliedBy: entry.appliedBy };
   }
 }
 
@@ -230,31 +204,100 @@ function cleanseOneHarmfulStatus(statuses: ActiveStatusMap): StatusEffectCode | 
   return null;
 }
 
-function computeUnitPower(unit: BattleUnitInput): ComputedPower {
-  const form = FORMATION_SPECS[unit.formation ?? "BALANCED"];
+interface MutableTacticStat {
+  readonly slot: "INNATE" | "SUB1" | "SUB2";
+  readonly name: string;
+  readonly category: BattleLogTacticCategory;
+  readonly level: number;
+  casts: number;
+  damage: number;
+  healed: number;
+}
+
+interface CombatantRuntime {
+  readonly unitKey: string;
+  readonly side: "ATTACKER" | "DEFENDER";
+  readonly slotIndex: number;
+  readonly slotLabel: "주장" | "부장1" | "부장2";
+  readonly general: GeneralEntity;
+  readonly level: number;
+  readonly troopType: TroopType;
+  readonly equipmentCodes: string[];
+  readonly offense: number;
+  readonly defense: number;
+  readonly speed: number;
+  readonly skillRateBonus: number;
+  readonly buildMult: number;
+  readonly equippedCatalogItems: TacticCatalogItem[];
+  readonly initialTroops: number;
+  remainingTroops: number;
+  isEliminated: boolean;
+  totalDamage: number;
+  tacticDamage: number;
+  normalDamage: number;
+  damageTaken: number;
+  totalHealed: number;
+  healedReceived: number;
+  defenseCount: number;
+  readonly statuses: ActiveStatusMap;
+  readonly tactics: MutableTacticStat[];
+  readonly statusInflicted: Record<string, number>;
+  readonly statusReceived: Record<string, number>;
+  turnDamageDealt: number;
+  turnDamageTaken: number;
+  turnHealed: number;
+  turnSkillsCast: string[];
+}
+
+interface ComputedSideRuntime {
+  readonly side: "ATTACKER" | "DEFENDER";
+  readonly unitName: string;
+  readonly formationCode: FormationType;
+  readonly formationName: string;
+  readonly morale: number;
+  readonly siegeBonus: number;
+  readonly synergyNames: string[];
+  readonly allEquippedTactics: string[];
+  readonly initialTroops: number;
+  readonly members: CombatantRuntime[];
+}
+
+function makeFallbackGeneral(unitName: string): GeneralEntity {
+  return {
+    id: `fallback-${unitName}`,
+    code: "NPC_GARRISON",
+    name: unitName,
+    faction: "QUN",
+    rarity: 3,
+    might: 60,
+    intellect: 55,
+    leadership: 60,
+    speed: 60,
+    skillName: "수비 진형",
+    skillType: "PASSIVE",
+    skillRate: 0.3,
+    skillPower: 1.05,
+    skillDesc: "기본 방어 진형",
+    portraitUrl: null,
+    aptitudes: { CAVALRY: "B", SHIELD: "B", ARCHER: "B", SPEAR: "B", SIEGE: "C" },
+  };
+}
+
+function buildSideRuntime(side: "ATTACKER" | "DEFENDER", unit: BattleUnitInput): ComputedSideRuntime {
+  const formCode: FormationType = unit.formation ?? "BALANCED";
+  const form = FORMATION_SPECS[formCode];
   const morale = unit.morale ?? 100;
   const moraleMult = getMoraleCombatMultiplier(morale);
+  const totalTroops = Math.max(1, Math.floor(unit.troops));
 
-  if (unit.generals.length === 0) {
-    return {
-      formationName: form.name,
-      offense: 55 * form.offenseMult * moraleMult * (unit.externalOffenseMult ?? 1),
-      defense: 50 * form.defenseMult * moraleMult * (unit.externalDefenseMult ?? 1),
-      speed: 60,
-      skillRateBonus: 0,
-      siegeBonus: form.siegeMult * (unit.externalSiegeMult ?? 1),
-      buildMult: 1.0,
-      morale,
-      synergyNames: [],
-      equippedTactics: [],
-      leadGeneral: null,
-      members: [],
-    };
-  }
+  const rawMembers =
+    unit.generals.length > 0
+      ? unit.generals.slice(0, 3)
+      : [{ level: 10, general: makeFallbackGeneral(unit.name) }];
 
-  const allEquippedTactics = unit.generals.flatMap((m) => m.equippedTactics ?? []);
+  const allEquippedTactics = rawMembers.flatMap((m) => m.equippedTactics ?? []);
   const synergies = evaluateSquadSynergies(
-    unit.generals.map((m) => m.general),
+    rawMembers.map((m) => m.general),
     allEquippedTactics
   );
   const synOff = 1 + synergies.reduce((acc, s) => acc + s.offenseBonus, 0);
@@ -265,18 +308,14 @@ function computeUnitPower(unit: BattleUnitInput): ComputedPower {
   const policy = POLICY_SPECS[unit.policyCode ?? "FARM_ARMY"];
   const policyDef = unit.policyCode === "FORTIFY" ? 1.12 : 1.0;
 
-  let offenseSum = 0;
-  let defenseSum = 0;
-  let speedSum = 0;
-  let tacticOffBonus = 0;
-  let tacticDefBonus = 0;
-  let tacticSkillBonus = 0;
-  const equippedTactics: string[] = [];
-  const members: ComputedMemberProfile[] = [];
+  const count = rawMembers.length;
+  const baseShare = Math.floor(totalTroops / count);
+  const remainder = totalTroops - baseShare * count;
 
-  unit.generals.slice(0, 3).forEach((member, idx) => {
+  const members: CombatantRuntime[] = rawMembers.map((member, idx) => {
     const g = member.general;
-    const eqBonus = sumEquipmentBonuses(member.equipmentCodes ?? []);
+    const eqCodes = [...(member.equipmentCodes ?? [])];
+    const eqBonus = sumEquipmentBonuses(eqCodes);
     const awBonus = getGeneralAwakenAndTacticBonus({
       isAwakened: member.isAwakened,
       tacticLevel: member.tacticLevel,
@@ -287,12 +326,12 @@ function computeUnitPower(unit: BattleUnitInput): ComputedPower {
     const effSpd = g.speed + (member.bonusSpeed ?? 0) + eqBonus.speedBonus;
     const lvBonus = (1 + (member.level - 1) * 0.035) * awBonus.statMultiplier;
     const apt = getAptitudeMultiplier(g.aptitudes[unit.troopType] ?? "B");
-
     const buildEval = evaluateGeneralTacticBuild(
       g,
       member.equippedTactics?.[0],
       member.equippedTactics?.[1]
     );
+
     const memberBaseOff =
       (Math.max(effMight, effInt) * 0.75 + effLead * 0.25) *
       apt *
@@ -300,45 +339,70 @@ function computeUnitPower(unit: BattleUnitInput): ComputedPower {
       awBonus.tacticPowerMultiplier *
       buildEval.offenseMultiplier;
     const memberBaseDef = (effLead * 0.7 + effInt * 0.3) * apt * lvBonus;
-    const memberSpd = effSpd * lvBonus;
 
-    let memberTacOff = 0;
-    let memberTacDef = 0;
-    let memberTacSkill = awBonus.tacticRateBonus + buildEval.skillRateBonus;
-    const memberTacticNames: string[] = [];
-    const memberCatalogItems: TacticCatalogItem[] = [];
-
+    let tacOff = 0;
+    let tacDef = 0;
+    let tacSkill = awBonus.tacticRateBonus + buildEval.skillRateBonus;
+    const catalogItems: TacticCatalogItem[] = [];
     for (const tac of member.equippedTactics ?? []) {
-      equippedTactics.push(tac);
-      memberTacticNames.push(tac);
       const meta = getTacticByName(tac);
-      if (meta) memberCatalogItems.push(meta);
+      if (meta) catalogItems.push(meta);
       const eff = evaluateEquippedTacticEffect(tac);
-      tacticOffBonus += eff.offenseBonus;
-      tacticDefBonus += eff.defenseBonus;
-      tacticSkillBonus += eff.skillRateBonus;
-      memberTacOff += eff.offenseBonus;
-      memberTacDef += eff.defenseBonus;
-      memberTacSkill += eff.skillRateBonus;
+      tacOff += eff.offenseBonus;
+      tacDef += eff.defenseBonus;
+      tacSkill += eff.skillRateBonus;
     }
 
-    offenseSum += memberBaseOff;
-    defenseSum += memberBaseDef;
-    speedSum += memberSpd;
-    tacticSkillBonus += awBonus.tacticRateBonus + buildEval.skillRateBonus;
+    const tacticLv = member.tacticLevel ?? Math.min(10, Math.max(1, Math.ceil(member.level / 3)));
+    const innateCat: BattleLogTacticCategory =
+      g.skillType === "COMMAND" ? "지휘" : g.skillType === "PASSIVE" ? "패시브" : "고유";
+    const tacticStats: MutableTacticStat[] = [
+      { slot: "INNATE", name: g.skillName, category: innateCat, level: tacticLv, casts: 0, damage: 0, healed: 0 },
+    ];
+    const sub1Name = member.equippedTactics?.[0];
+    if (sub1Name) {
+      const m1 = getTacticByName(sub1Name);
+      tacticStats.push({
+        slot: "SUB1",
+        name: sub1Name,
+        category: m1?.category ?? "액티브",
+        level: tacticLv,
+        casts: 0,
+        damage: 0,
+        healed: 0,
+      });
+    }
+    const sub2Name = member.equippedTactics?.[1];
+    if (sub2Name) {
+      const m2 = getTacticByName(sub2Name);
+      tacticStats.push({
+        slot: "SUB2",
+        name: sub2Name,
+        category: m2?.category ?? "액티브",
+        level: tacticLv,
+        casts: 0,
+        damage: 0,
+        healed: 0,
+      });
+    }
 
-    const slotLabel: "주장" | "부장1" | "부장2" =
-      idx === 0 ? "주장" : idx === 1 ? "부장1" : "부장2";
+    const myInitialTroops = baseShare + (idx === 0 ? remainder : 0);
+    const slotLabel: "주장" | "부장1" | "부장2" = idx === 0 ? "주장" : idx === 1 ? "부장1" : "부장2";
 
-    members.push({
+    return {
+      unitKey: `${side === "ATTACKER" ? "ATK" : "DEF"}_${idx}`,
+      side,
       slotIndex: idx,
       slotLabel,
       general: g,
+      level: member.level,
+      troopType: unit.troopType,
+      equipmentCodes: eqCodes,
       offense:
         memberBaseOff *
         form.offenseMult *
         synOff *
-        (1 + memberTacOff) *
+        (1 + tacOff) *
         policy.offenseMult *
         moraleMult *
         (unit.externalOffenseMult ?? 1),
@@ -346,152 +410,184 @@ function computeUnitPower(unit: BattleUnitInput): ComputedPower {
         memberBaseDef *
         form.defenseMult *
         synDef *
-        (1 + memberTacDef) *
+        (1 + tacDef) *
         policyDef *
         moraleMult *
         (unit.externalDefenseMult ?? 1),
-      speed: memberSpd,
-      skillRateBonus: synSkill + memberTacSkill,
+      speed: effSpd * lvBonus,
+      skillRateBonus: synSkill + tacSkill,
       buildMult: buildEval.offenseMultiplier,
-      equippedTacticNames: memberTacticNames,
-      equippedCatalogItems: memberCatalogItems,
-    });
+      equippedCatalogItems: catalogItems,
+      initialTroops: myInitialTroops,
+      remainingTroops: myInitialTroops,
+      isEliminated: false,
+      totalDamage: 0,
+      tacticDamage: 0,
+      normalDamage: 0,
+      damageTaken: 0,
+      totalHealed: 0,
+      healedReceived: 0,
+      defenseCount: 0,
+      statuses: {},
+      tactics: tacticStats,
+      statusInflicted: {},
+      statusReceived: {},
+      turnDamageDealt: 0,
+      turnDamageTaken: 0,
+      turnHealed: 0,
+      turnSkillsCast: [],
+    };
   });
 
-  const count = members.length;
-  const buildMult = members.reduce((acc, m) => acc + m.buildMult, 0) / Math.max(1, count);
-
   return {
+    side,
+    unitName: unit.name,
+    formationCode: formCode,
     formationName: form.name,
-    offense:
-      (offenseSum / count) *
-      form.offenseMult *
-      synOff *
-      (1 + tacticOffBonus) *
-      policy.offenseMult *
-      moraleMult *
-      (unit.externalOffenseMult ?? 1),
-    defense:
-      (defenseSum / count) *
-      form.defenseMult *
-      synDef *
-      (1 + tacticDefBonus) *
-      policyDef *
-      moraleMult *
-      (unit.externalDefenseMult ?? 1),
-    speed: speedSum / count,
-    skillRateBonus: synSkill + tacticSkillBonus,
-    siegeBonus: form.siegeMult * synSiege * (unit.externalSiegeMult ?? 1),
-    buildMult,
     morale,
+    siegeBonus: form.siegeMult * synSiege * (unit.externalSiegeMult ?? 1),
     synergyNames: synergies.map((s) => s.title),
-    equippedTactics,
-    leadGeneral: unit.generals[0]?.general ?? null,
+    allEquippedTactics,
+    initialTroops: totalTroops,
     members,
   };
 }
 
 /**
- * 정통 삼국지 SLG 0~8회합 3인 1부대 전투 시뮬레이터 v3.0 (순수 도메인 서비스)
- * - 제0회합(준비 회합): 진형·3인 시너지 선포 → 패시브 100% 전개 → 지휘 100% 전개
- * - 제1~8회합: 속도순 6인 전원 행동 [지속효과/지휘 트리거 → 제어(기절/침묵/무장해제) → 액티브 전법 → 일반공격(연격 2타) → 추격 전법 연쇄]
- * - tactics-catalog.ts 35종 전법의 실제 category/triggerRate/powerPct/statusKeywords/healRatio 100% 직결
+ * 정통 삼국지 SLG 6인 개별 병력·상태이상·0~8회합·4탭 전황 텔레메트리 전투 시뮬레이터 v4.0
+ * - 주장·부장1·부장2 6인 각자의 개별 병력(HP) 및 개별 상태이상 추적 (주장 궤멸 시 즉시 승패 확정)
+ * - 제0회합(포진/준비) → 제1~8회합 [지속/지휘 트리거 → 제어 → 액티브 → 평타(연격) → 추격 연쇄]
+ * - 전황 4탭(전투결과 3vs3 / 6인 통계 매트릭스 / 좌우 2컬럼 회합정보 / 4종 꺾은선 도표) 실데이터 100% 산출
  */
 export function simulateBattle(input: BattleSimulationInput): BattleSimulationResult {
   const rng = createSeededRng(input.seed);
-  const atkPower = computeUnitPower(input.attacker);
-  const defPower = computeUnitPower(input.defender);
+  const atkSide = buildSideRuntime("ATTACKER", input.attacker);
+  const defSide = buildSideRuntime("DEFENDER", input.defender);
 
   const atkCounter = getTroopCounterMultiplier(input.attacker.troopType, input.defender.troopType);
   const defCounter = getTroopCounterMultiplier(input.defender.troopType, input.attacker.troopType);
 
-  let atkTroops = Math.max(1, Math.floor(input.attacker.troops));
-  let defTroops = Math.max(1, Math.floor(input.defender.troops));
-  const initialAtk = atkTroops;
-  const initialDef = defTroops;
-
-  const atkStatuses: ActiveStatusMap = {};
-  const defStatuses: ActiveStatusMap = {};
   const rounds: BattleRoundLog[] = [];
+  const turns: BattleTurnSnapshot[] = [];
 
-  const pickTargetName = (enemyPower: ComputedPower, fallbackName: string): string => {
-    if (enemyPower.members.length === 0) return fallbackName;
-    const idx = Math.floor(rng() * enemyPower.members.length);
-    return enemyPower.members[idx]?.general.name ?? fallbackName;
+  const getSideTroops = (side: ComputedSideRuntime): number =>
+    side.members.reduce((sum, m) => sum + m.remainingTroops, 0);
+
+  const getAliveMembers = (side: ComputedSideRuntime): CombatantRuntime[] =>
+    side.members.filter((m) => !m.isEliminated && m.remainingTroops > 0);
+
+  const isSideDefeated = (side: ComputedSideRuntime): boolean => {
+    const commander = side.members[0];
+    if (commander && (commander.isEliminated || commander.remainingTroops <= 0)) return true;
+    return getAliveMembers(side).length === 0;
   };
 
-  const applyStatus = (
-    side: "ATTACKER" | "DEFENDER",
+  const pickEnemyTargets = (enemySide: ComputedSideRuntime, count = 1): CombatantRuntime[] => {
+    const alive = getAliveMembers(enemySide);
+    if (alive.length === 0) return [];
+    if (count >= alive.length) return alive;
+    const pool = [...alive];
+    const picked: CombatantRuntime[] = [];
+    for (let i = 0; i < count && pool.length > 0; i++) {
+      const idx = Math.floor(rng() * pool.length);
+      const chosen = pool.splice(idx, 1)[0];
+      if (chosen) picked.push(chosen);
+    }
+    return picked;
+  };
+
+  const pickLowestHpAlly = (allySide: ComputedSideRuntime): CombatantRuntime | null => {
+    const alive = getAliveMembers(allySide);
+    if (alive.length === 0) return null;
+    return [...alive].sort(
+      (a, b) => a.remainingTroops / Math.max(1, a.initialTroops) - b.remainingTroops / Math.max(1, b.initialTroops)
+    )[0]!;
+  };
+
+  const findTacticStat = (actor: CombatantRuntime, skillName: string | null): MutableTacticStat | null => {
+    if (!skillName) return null;
+    return actor.tactics.find((t) => t.name === skillName) ?? null;
+  };
+
+  const recordSkillCast = (
+    actor: CombatantRuntime,
+    skillName: string,
+    damage: number,
+    healed: number
+  ) => {
+    const stat = findTacticStat(actor, skillName);
+    if (stat) {
+      stat.casts += 1;
+      stat.damage += damage;
+      stat.healed += healed;
+    }
+    actor.turnSkillsCast.push(skillName);
+  };
+
+  const applyStatusToUnit = (
+    caster: CombatantRuntime,
+    target: CombatantRuntime,
     status: StatusEffectCode,
-    appliedBy: string,
-    turns = STATUS_DURATION_TURNS
+    turnsDuration = STATUS_DURATION_TURNS
   ): string | null => {
-    const actorStatuses = side === "ATTACKER" ? atkStatuses : defStatuses;
-    const targetStatuses = side === "ATTACKER" ? defStatuses : atkStatuses;
     if (status === "CLEANSE") {
-      const removed = cleanseOneHarmfulStatus(actorStatuses);
+      const removed = cleanseOneHarmfulStatus(target.statuses);
       return removed ? `${STATUS_EFFECT_LABELS[removed]} 정화` : "정화 유지";
     }
-    const entry: ActiveStatusEntry = { turns, appliedBy };
-    if (isSelfBuffStatus(status)) {
-      actorStatuses[status] = entry;
-    } else {
-      targetStatuses[status] = entry;
+    target.statuses[status] = { turns: turnsDuration, appliedBy: caster.general.name };
+    if (!isSelfBuffStatus(status)) {
+      const label = STATUS_EFFECT_LABELS[status];
+      caster.statusInflicted[label] = (caster.statusInflicted[label] ?? 0) + 1;
+      target.statusReceived[label] = (target.statusReceived[label] ?? 0) + 1;
     }
     return null;
   };
 
-  const applyHeal = (side: "ATTACKER" | "DEFENDER", rawAmount: number): number => {
-    if (rawAmount <= 0) return 0;
-    const actorStatuses = side === "ATTACKER" ? atkStatuses : defStatuses;
-    // 출혈(BLEED) 보유 시 치유 효율 -35% (설계서 정본 규칙!)
-    const bleedPenalty = (actorStatuses.BLEED?.turns ?? 0) > 0 ? 0.65 : 1.0;
-    const effHeal = Math.max(1, Math.round(rawAmount * bleedPenalty));
-    if (side === "ATTACKER") {
-      const next = Math.min(initialAtk, atkTroops + effHeal);
-      const actual = Math.max(0, next - atkTroops);
-      atkTroops = next;
-      return actual;
-    }
-    const next = Math.min(initialDef, defTroops + effHeal);
-    const actual = Math.max(0, next - defTroops);
-    defTroops = next;
+  const healUnit = (caster: CombatantRuntime, recipient: CombatantRuntime, rawAmount: number): number => {
+    if (rawAmount <= 0 || recipient.isEliminated) return 0;
+    const bleedPenalty = (recipient.statuses.BLEED?.turns ?? 0) > 0 ? 0.65 : 1.0;
+    const eff = Math.max(1, Math.round(rawAmount * bleedPenalty));
+    const next = Math.min(recipient.initialTroops, recipient.remainingTroops + eff);
+    const actual = Math.max(0, next - recipient.remainingTroops);
+    if (actual <= 0) return 0;
+    recipient.remainingTroops = next;
+    caster.totalHealed += actual;
+    caster.turnHealed += actual;
+    recipient.healedReceived += actual;
     return actual;
   };
 
-  const computeHitDamage = (params: {
-    readonly side: "ATTACKER" | "DEFENDER";
-    readonly member: ComputedMemberProfile | null;
+  const dealDamageToUnit = (params: {
+    readonly caster: CombatantRuntime;
+    readonly target: CombatantRuntime;
     readonly baseMult: number;
     readonly comboMult?: number;
     readonly forcePierce?: boolean;
+    readonly isNormalAttack?: boolean;
   }): number => {
-    const isAtk = params.side === "ATTACKER";
-    const actorPower = isAtk ? atkPower : defPower;
-    const targetPower = isAtk ? defPower : atkPower;
-    const actorStatuses = isAtk ? atkStatuses : defStatuses;
-    const targetStatuses = isAtk ? defStatuses : atkStatuses;
-    const actorTroops = isAtk ? atkTroops : defTroops;
-    const counter = isAtk ? atkCounter : defCounter;
+    const { caster, target } = params;
+    if (caster.isEliminated || target.isEliminated || caster.remainingTroops <= 0) return 0;
+    const actorSide = caster.side === "ATTACKER" ? atkSide : defSide;
+    const counter = caster.side === "ATTACKER" ? atkCounter : defCounter;
 
-    const actorCount = Math.max(1, actorPower.members.length);
-    const perMemberScale = 1 / Math.pow(actorCount, 0.78);
-    const troopFactor = Math.sqrt(Math.max(1, actorTroops)) * 1.45 * perMemberScale;
-    const memberOffense = params.member?.offense ?? actorPower.offense;
-    const memberBuildMult = params.member?.buildMult ?? actorPower.buildMult;
-    const statRatio = Math.max(0.55, Math.min(2.35, memberOffense / Math.max(35, targetPower.defense)));
+    const squadTroops = Math.max(1, getSideTroops(actorSide));
+    const actorCount = Math.max(1, actorSide.members.length);
+    const perMemberScale = 1 / Math.pow(actorCount, 0.72);
+    const troopFactor = Math.sqrt(squadTroops) * 1.48 * perMemberScale;
+    const statRatio = Math.max(0.55, Math.min(2.35, caster.offense / Math.max(35, target.defense)));
     const variance = 0.92 + rng() * 0.16;
 
     let statusMult = 1.0;
-    if ((actorStatuses.CONFUSE?.turns ?? 0) > 0) statusMult *= 0.6;
-    if ((actorStatuses.WEAKEN?.turns ?? 0) > 0) statusMult *= 0.65;
-    if ((targetStatuses.INTIMIDATE?.turns ?? 0) > 0) statusMult *= 1.15;
-    const hasPierce = params.forcePierce || (actorStatuses.PIERCE?.turns ?? 0) > 0;
-    if ((targetStatuses.SHIELD?.turns ?? 0) > 0 && !hasPierce) {
-      statusMult *= 0.7;
+    if ((caster.statuses.CONFUSE?.turns ?? 0) > 0) statusMult *= 0.6;
+    if ((caster.statuses.WEAKEN?.turns ?? 0) > 0) statusMult *= 0.65;
+    if ((target.statuses.INTIMIDATE?.turns ?? 0) > 0) statusMult *= 1.15;
+    const hasPierce = params.forcePierce || (caster.statuses.PIERCE?.turns ?? 0) > 0;
+    if ((target.statuses.SHIELD?.turns ?? 0) > 0 && !hasPierce) {
+      statusMult *= 0.68;
+      target.defenseCount += 1;
     }
 
-    const dmg = Math.max(
+    const rawDmg = Math.max(
       8,
       Math.round(
         troopFactor *
@@ -499,90 +595,95 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
           counter *
           params.baseMult *
           (params.comboMult ?? 1.0) *
-          memberBuildMult *
+          caster.buildMult *
           variance *
           statusMult
       )
     );
-    if (isAtk) defTroops = Math.max(0, defTroops - dmg);
-    else atkTroops = Math.max(0, atkTroops - dmg);
-    return dmg;
+    const actualDmg = Math.min(target.remainingTroops, rawDmg);
+    target.remainingTroops = Math.max(0, target.remainingTroops - actualDmg);
+    if (target.remainingTroops <= 0) target.isEliminated = true;
+
+    caster.totalDamage += actualDmg;
+    caster.turnDamageDealt += actualDmg;
+    if (params.isNormalAttack) caster.normalDamage += actualDmg;
+    else caster.tacticDamage += actualDmg;
+
+    target.damageTaken += actualDmg;
+    target.turnDamageTaken += actualDmg;
+    return actualDmg;
   };
 
-  const evaluateComboTrigger = (params: {
-    readonly side: "ATTACKER" | "DEFENDER";
-    readonly generalName: string;
+  const evaluateCombo = (params: {
+    readonly caster: CombatantRuntime;
+    readonly target: CombatantRuntime;
     readonly statusApplied: StatusEffectCode | null;
     readonly isKeyTacticCombo: boolean;
     readonly baseComboLabel: string | null;
   }): { readonly comboMult: number; readonly comboLabel: string | null; readonly bonusHealMult: number } => {
-    const actorStatuses = params.side === "ATTACKER" ? atkStatuses : defStatuses;
-    const targetStatuses = params.side === "ATTACKER" ? defStatuses : atkStatuses;
-    const burnEntry = targetStatuses.BURN;
+    const { caster, target, statusApplied, isKeyTacticCombo, baseComboLabel } = params;
+    const burnEntry = target.statuses.BURN;
     const ctrlEntry =
-      targetStatuses.DISARM ??
-      targetStatuses.CONFUSE ??
-      targetStatuses.SILENCE ??
-      targetStatuses.INTIMIDATE ??
-      targetStatuses.WEAKEN;
-    const sustainEntry = actorStatuses.SHIELD ?? actorStatuses.REGEN;
+      target.statuses.DISARM ??
+      target.statuses.CONFUSE ??
+      target.statuses.SILENCE ??
+      target.statuses.INTIMIDATE ??
+      target.statuses.WEAKEN;
+    const sustainEntry = caster.statuses.SHIELD ?? caster.statuses.REGEN;
 
     if (
       burnEntry &&
       burnEntry.turns > 0 &&
-      (params.statusApplied === "BURN" || params.statusApplied === "STUN" || params.statusApplied === "PIERCE")
+      (statusApplied === "BURN" || statusApplied === "STUN" || statusApplied === "PIERCE")
     ) {
-      const isPartner = burnEntry.appliedBy !== params.generalName;
+      const isPartner = burnEntry.appliedBy !== caster.general.name;
       return {
         comboMult: isPartner ? 1.38 : 1.32,
         comboLabel: isPartner
-          ? `🔥 합동 화공폭발 (${burnEntry.appliedBy}→${params.generalName})`
-          : params.isKeyTacticCombo
-            ? `🔥 화공 극폭발 (${params.baseComboLabel})`
+          ? `🔥 합동 화공폭발 (${burnEntry.appliedBy}→${caster.general.name})`
+          : isKeyTacticCombo
+            ? `🔥 화공 극폭발 (${baseComboLabel})`
             : "🔥 연소 폭발 콤보",
         bonusHealMult: 1.0,
       };
     }
-
     if (
       ctrlEntry &&
       ctrlEntry.turns > 0 &&
-      (params.statusApplied === "DISARM" ||
-        params.statusApplied === "PIERCE" ||
-        params.statusApplied === "DOUBLE_STRIKE" ||
-        params.statusApplied === "INTIMIDATE" ||
-        params.statusApplied === "STUN")
+      (statusApplied === "DISARM" ||
+        statusApplied === "PIERCE" ||
+        statusApplied === "DOUBLE_STRIKE" ||
+        statusApplied === "INTIMIDATE" ||
+        statusApplied === "STUN")
     ) {
-      const isPartner = ctrlEntry.appliedBy !== params.generalName;
+      const isPartner = ctrlEntry.appliedBy !== caster.general.name;
       return {
         comboMult: isPartner ? 1.32 : 1.25,
         comboLabel: isPartner
-          ? `⚡ 협공 제압추격 (${ctrlEntry.appliedBy}→${params.generalName})`
-          : params.isKeyTacticCombo
-            ? `⚡ 제압 극연쇄 (${params.baseComboLabel})`
+          ? `⚡ 협공 제압추격 (${ctrlEntry.appliedBy}→${caster.general.name})`
+          : isKeyTacticCombo
+            ? `⚡ 제압 극연쇄 (${baseComboLabel})`
             : "⚡ 제압 추격 콤보",
         bonusHealMult: 1.0,
       };
     }
-
     if (
       sustainEntry &&
       sustainEntry.turns > 0 &&
-      (params.statusApplied === "SHIELD" || params.statusApplied === "REGEN" || params.statusApplied === "CLEANSE")
+      (statusApplied === "SHIELD" || statusApplied === "REGEN" || statusApplied === "CLEANSE")
     ) {
-      const isPartner = sustainEntry.appliedBy !== params.generalName;
+      const isPartner = sustainEntry.appliedBy !== caster.general.name;
       return {
         comboMult: 1.0,
         comboLabel: isPartner
-          ? `🛡️ 동료 철벽결속 (${sustainEntry.appliedBy}→${params.generalName})`
-          : params.isKeyTacticCombo
-            ? `🛡️ 철벽 결속 (${params.baseComboLabel})`
+          ? `🛡️ 동료 철벽결속 (${sustainEntry.appliedBy}→${caster.general.name})`
+          : isKeyTacticCombo
+            ? `🛡️ 철벽 결속 (${baseComboLabel})`
             : "🛡️ 철벽 유지력 콤보",
         bonusHealMult: isPartner ? 1.3 : 1.2,
       };
     }
-
-    return { comboMult: 1.0, comboLabel: params.baseComboLabel, bonusHealMult: 1.0 };
+    return { comboMult: 1.0, comboLabel: baseComboLabel, bonusHealMult: 1.0 };
   };
 
   const pushLog = (params: {
@@ -610,8 +711,8 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
       skillTriggered: params.skillTriggered,
       damage: params.damage,
       healed: params.healed,
-      attackerTroopsAfter: atkTroops,
-      defenderTroopsAfter: defTroops,
+      attackerTroopsAfter: getSideTroops(atkSide),
+      defenderTroopsAfter: getSideTroops(defSide),
       statusApplied: params.statusApplied ?? null,
       statusLabel: params.statusApplied ? STATUS_EFFECT_LABELS[params.statusApplied] : null,
       comboLabel: params.comboLabel ?? null,
@@ -620,57 +721,75 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
     });
   };
 
-  // ============================================================================
-  // 제0회합 (준비 회합): 진형·시너지 선포 → 패시브 100% 전개 → 지휘 100% 전개
-  // ============================================================================
-  const runPrepPhase = (side: "ATTACKER" | "DEFENDER") => {
-    const power = side === "ATTACKER" ? atkPower : defPower;
-    const unitName = side === "ATTACKER" ? input.attacker.name : input.defender.name;
-    const leadName = power.leadGeneral?.name ?? unitName;
-
-    // 1. 진형 & 3인 부대 시너지 선포
-    if (power.synergyNames.length > 0) {
-      pushLog({
-        round: 0,
-        actor: side,
-        generalName: leadName,
-        phase: "PREP",
-        tacticCategory: "시너지",
-        skillTriggered: `${power.formationName} · ${power.synergyNames[0]}`,
-        damage: 0,
-        healed: 0,
-        note: `[준비] ${unitName} ${power.formationName} 전개! 발동 시너지: ${power.synergyNames.join(" · ")}`,
-      });
+  const captureTurnSnapshot = (roundNum: number) => {
+    const unitMap: Record<string, BattleTurnUnitPoint> = {};
+    for (const u of [...atkSide.members, ...defSide.members]) {
+      unitMap[u.unitKey] = {
+        remainingTroops: u.remainingTroops,
+        damageDealt: u.turnDamageDealt,
+        damageTaken: u.turnDamageTaken,
+        healed: u.turnHealed,
+        skillsCast: [...u.turnSkillsCast],
+      };
+      u.turnDamageDealt = 0;
+      u.turnDamageTaken = 0;
+      u.turnHealed = 0;
+      u.turnSkillsCast = [];
     }
+    turns.push({ round: roundNum, units: unitMap });
+  };
 
-    // 2. 패시브 전법 100% 전개 (고유 PASSIVE + 장착 패시브)
-    for (const member of power.members) {
-      if (member.general.skillType === "PASSIVE") {
-        const st = resolveGeneralStatus(member.general);
-        applyStatus(side, st, member.general.name, 3);
+  // ============================================================================
+  // 제0회합 (포진 · 준비 회합): 공급치 · 진형 · 시너지 → 패시브 100% → 지휘 100%
+  // ============================================================================
+  const runPrepPhase = (allySide: ComputedSideRuntime, enemySide: ComputedSideRuntime) => {
+    const lead = allySide.members[0];
+    if (!lead) return;
+
+    pushLog({
+      round: 0,
+      actor: allySide.side,
+      generalName: lead.general.name,
+      phase: "PREP",
+      tacticCategory: "시너지",
+      skillTriggered: `${allySide.formationName}`,
+      damage: 0,
+      healed: 0,
+      note: `[포진] [${lead.general.name}] 부대 공급치 ${allySide.morale} · 【진형-${allySide.formationName}】 전개${allySide.synergyNames.length > 0 ? ` · 시너지(${allySide.synergyNames.join("·")})` : ""}`,
+    });
+
+    for (const m of allySide.members) {
+      if (m.general.skillType === "PASSIVE") {
+        const st = resolveGeneralStatus(m.general);
+        const target = isSelfBuffStatus(st) ? m : pickEnemyTargets(enemySide, 1)[0] ?? m;
+        applyStatusToUnit(m, target, st, 3);
+        recordSkillCast(m, m.general.skillName, 0, 0);
         pushLog({
           round: 0,
-          actor: side,
-          generalName: member.general.name,
+          actor: allySide.side,
+          generalName: m.general.name,
+          targetName: target.general.name,
           phase: "PREP",
           tacticCategory: "패시브",
-          skillTriggered: member.general.skillName,
+          skillTriggered: m.general.skillName,
           damage: 0,
           healed: 0,
           statusApplied: st,
-          note: `[${member.slotLabel}] ${member.general.name}의 고유 패시브 [${member.general.skillName}] 상시 발동! (${STATUS_EFFECT_LABELS[st]} 전개)`,
+          note: `[${m.slotLabel}] ${m.general.name} 고유 패시브 [${m.general.skillName}] 상시 발동! (${STATUS_EFFECT_LABELS[st]})`,
         });
       }
-      for (const tac of member.equippedCatalogItems) {
+      for (const tac of m.equippedCatalogItems) {
         if (tac.category !== "패시브") continue;
         const st = resolveTacticPrimaryStatus(tac);
-        applyStatus(side, st, member.general.name, 3);
-        const keySpec = getKeyTacticForGeneral(member.general.code);
-        const isKey = Boolean(keySpec && keySpec.name === tac.name);
+        const target = isSelfBuffStatus(st) ? m : pickEnemyTargets(enemySide, 1)[0] ?? m;
+        applyStatusToUnit(m, target, st, 3);
+        recordSkillCast(m, tac.name, 0, 0);
+        const isKey = Boolean(tac.isKeyTacticOf === m.general.code);
         pushLog({
           round: 0,
-          actor: side,
-          generalName: member.general.name,
+          actor: allySide.side,
+          generalName: m.general.name,
+          targetName: target.general.name,
           phase: "PREP",
           tacticCategory: "패시브",
           skillTriggered: tac.name,
@@ -679,39 +798,41 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
           statusApplied: st,
           isKeyTacticCombo: isKey,
           comboLabel: isKey ? `키전법 상시개방 · ${tac.name}` : null,
-          note: `[${member.slotLabel}] ${member.general.name}의 패시브 [${tac.name}] 상시 적용! (${STATUS_EFFECT_LABELS[st]} · 발동률/능력 강화)`,
+          note: `[${m.slotLabel}] ${m.general.name} 패시브 [${tac.name}] 상시 적용! (${STATUS_EFFECT_LABELS[st]})`,
         });
       }
     }
 
-    // 3. 지휘 전법 100% 전개 (고유 COMMAND + 장착 지휘)
-    for (const member of power.members) {
-      if (member.general.skillType === "COMMAND") {
-        const st = resolveGeneralStatus(member.general);
-        applyStatus(side, st, member.general.name, 3);
+    for (const m of allySide.members) {
+      if (m.general.skillType === "COMMAND") {
+        const st = resolveGeneralStatus(m.general);
+        const targets = isSelfBuffStatus(st) ? allySide.members : pickEnemyTargets(enemySide, 2);
+        for (const t of targets) applyStatusToUnit(m, t, st, 3);
+        recordSkillCast(m, m.general.skillName, 0, 0);
         pushLog({
           round: 0,
-          actor: side,
-          generalName: member.general.name,
+          actor: allySide.side,
+          generalName: m.general.name,
           phase: "PREP",
           tacticCategory: "지휘",
-          skillTriggered: member.general.skillName,
+          skillTriggered: m.general.skillName,
           damage: 0,
           healed: 0,
           statusApplied: st,
-          note: `[${member.slotLabel}] ${member.general.name}의 고유 지휘 [${member.general.skillName}] 전개! [${STATUS_EFFECT_LABELS[st]}] 3회합 부여`,
+          note: `[${m.slotLabel}] ${m.general.name} 고유 지휘 [${m.general.skillName}] 전개! [${STATUS_EFFECT_LABELS[st]}] 3회합 부여`,
         });
       }
-      for (const tac of member.equippedCatalogItems) {
+      for (const tac of m.equippedCatalogItems) {
         if (tac.category !== "지휘") continue;
         const st = resolveTacticPrimaryStatus(tac);
-        applyStatus(side, st, member.general.name, 3);
-        const keySpec = getKeyTacticForGeneral(member.general.code);
-        const isKey = Boolean(keySpec && keySpec.name === tac.name);
+        const targets = isSelfBuffStatus(st) ? allySide.members : pickEnemyTargets(enemySide, 2);
+        for (const t of targets) applyStatusToUnit(m, t, st, 3);
+        recordSkillCast(m, tac.name, 0, 0);
+        const isKey = Boolean(tac.isKeyTacticOf === m.general.code);
         pushLog({
           round: 0,
-          actor: side,
-          generalName: member.general.name,
+          actor: allySide.side,
+          generalName: m.general.name,
           phase: "PREP",
           tacticCategory: "지휘",
           skillTriggered: tac.name,
@@ -720,492 +841,600 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
           statusApplied: st,
           isKeyTacticCombo: isKey,
           comboLabel: isKey ? `키전법 지휘개방 · ${tac.name}` : null,
-          note: `[${member.slotLabel}] ${member.general.name}의 지휘 [${tac.name}] 100% 발동! [${STATUS_EFFECT_LABELS[st]}] 부여`,
+          note: `[${m.slotLabel}] ${m.general.name} 지휘 [${tac.name}] 100% 발동! [${STATUS_EFFECT_LABELS[st]}] 전개`,
         });
       }
     }
   };
 
-  runPrepPhase("ATTACKER");
-  runPrepPhase("DEFENDER");
+  runPrepPhase(atkSide, defSide);
+  runPrepPhase(defSide, atkSide);
+  captureTurnSnapshot(0);
 
   // ============================================================================
-  // 제1회합 ~ 제8회합: 속도순 6인 전원 행동
+  // 제1회합 ~ 제8회합: 속도순 6인 개별 행동
   // ============================================================================
-  const turnQueue: Array<{ side: "ATTACKER" | "DEFENDER"; member: ComputedMemberProfile | null; speed: number }> = [];
-  if (atkPower.members.length > 0) {
-    for (const m of atkPower.members) turnQueue.push({ side: "ATTACKER", member: m, speed: m.speed });
-  } else {
-    turnQueue.push({ side: "ATTACKER", member: null, speed: atkPower.speed });
-  }
-  if (defPower.members.length > 0) {
-    for (const m of defPower.members) turnQueue.push({ side: "DEFENDER", member: m, speed: m.speed });
-  } else {
-    turnQueue.push({ side: "DEFENDER", member: null, speed: defPower.speed });
-  }
-  turnQueue.sort((a, b) => (b.speed !== a.speed ? b.speed - a.speed : a.side === "ATTACKER" ? -1 : 1));
+  const allActors = [...atkSide.members, ...defSide.members].sort((a, b) => {
+    if (b.speed !== a.speed) return b.speed - a.speed;
+    return a.side === "ATTACKER" ? -1 : 1;
+  });
 
-  const executeMemberRound = (
-    round: number,
-    side: "ATTACKER" | "DEFENDER",
-    member: ComputedMemberProfile | null,
-    isFirstSideActionInRound: boolean
-  ) => {
-    if (atkTroops <= 0 || defTroops <= 0) return;
+  const checkEliminationLog = (round: number, target: CombatantRuntime) => {
+    if (!target.isEliminated || target.remainingTroops > 0) return;
+    pushLog({
+      round,
+      actor: target.side,
+      generalName: target.general.name,
+      phase: "DOT",
+      tacticCategory: "지속",
+      skillTriggered: null,
+      damage: 0,
+      healed: 0,
+      note: `[${target.slotLabel}] ${target.general.name} 병력 0 — 궤멸!${target.slotIndex === 0 ? " (주장 격파로 전투 종료!)" : ""}`,
+    });
+  };
 
-    const isAtk = side === "ATTACKER";
-    const actorPower = isAtk ? atkPower : defPower;
-    const enemyPower = isAtk ? defPower : atkPower;
-    const actorStatuses = isAtk ? atkStatuses : defStatuses;
-    const enemyFallbackName = isAtk ? input.defender.name : input.attacker.name;
-    const general = member?.general ?? null;
-    const generalName = general ? general.name : isAtk ? input.attacker.name : input.defender.name;
-    const roleTag = member ? `[${member.slotLabel}] ` : "";
-    const actorCount = Math.max(1, actorPower.members.length);
-    const perMemberScale = 1 / Math.pow(actorCount, 0.78);
+  let lastRoundReached = 0;
 
-    // 1. 회합 개시 지속 효과 (연소/출혈 피해 · 재생 회복) — 진영당 회합 최초 1회
-    if (isFirstSideActionInRound) {
-      if ((actorStatuses.BURN?.turns ?? 0) > 0) {
-        const curTroops = isAtk ? atkTroops : defTroops;
-        const burnDmg = Math.min(curTroops, Math.max(10, Math.round(curTroops * 0.055)));
-        if (isAtk) atkTroops = Math.max(0, atkTroops - burnDmg);
-        else defTroops = Math.max(0, defTroops - burnDmg);
+  for (let round = 1; round <= 8; round++) {
+    if (isSideDefeated(atkSide) || isSideDefeated(defSide)) break;
+    lastRoundReached = round;
+
+    for (const actor of allActors) {
+      if (isSideDefeated(atkSide) || isSideDefeated(defSide)) break;
+      if (actor.isEliminated || actor.remainingTroops <= 0) continue;
+
+      const allySide = actor.side === "ATTACKER" ? atkSide : defSide;
+      const enemySide = actor.side === "ATTACKER" ? defSide : atkSide;
+      const roleTag = `[${actor.slotLabel}] `;
+
+      // 1. 개인 지속 효과 (화상/출혈/재생)
+      if ((actor.statuses.BURN?.turns ?? 0) > 0) {
+        const burnDmg = Math.min(actor.remainingTroops, Math.max(10, Math.round(actor.remainingTroops * 0.06)));
+        actor.remainingTroops = Math.max(0, actor.remainingTroops - burnDmg);
+        actor.damageTaken += burnDmg;
+        actor.turnDamageTaken += burnDmg;
+        if (actor.remainingTroops <= 0) actor.isEliminated = true;
         pushLog({
           round,
-          actor: side,
-          generalName,
+          actor: actor.side,
+          generalName: actor.general.name,
           phase: "DOT",
           tacticCategory: "지속",
           skillTriggered: "연소 지속피해",
           damage: 0,
           healed: 0,
-          note: `${generalName} 부대 [연소] 화상 -${burnDmg} 지속 피해`,
+          note: `${roleTag}${actor.general.name} [연소] 화상 -${burnDmg} 지속 피해`,
         });
-        if (atkTroops <= 0 || defTroops <= 0) return;
+        checkEliminationLog(round, actor);
+        if (actor.isEliminated || isSideDefeated(allySide)) continue;
       }
 
-      if ((actorStatuses.BLEED?.turns ?? 0) > 0) {
-        const curTroops = isAtk ? atkTroops : defTroops;
-        const bleedDmg = Math.min(curTroops, Math.max(8, Math.round(curTroops * 0.04)));
-        if (isAtk) atkTroops = Math.max(0, atkTroops - bleedDmg);
-        else defTroops = Math.max(0, defTroops - bleedDmg);
+      if ((actor.statuses.BLEED?.turns ?? 0) > 0) {
+        const bleedDmg = Math.min(actor.remainingTroops, Math.max(8, Math.round(actor.remainingTroops * 0.045)));
+        actor.remainingTroops = Math.max(0, actor.remainingTroops - bleedDmg);
+        actor.damageTaken += bleedDmg;
+        actor.turnDamageTaken += bleedDmg;
+        if (actor.remainingTroops <= 0) actor.isEliminated = true;
         pushLog({
           round,
-          actor: side,
-          generalName,
+          actor: actor.side,
+          generalName: actor.general.name,
           phase: "DOT",
           tacticCategory: "지속",
           skillTriggered: "출혈 지속피해",
           damage: 0,
           healed: 0,
-          note: `${generalName} 부대 [출혈] 지속 피해 -${bleedDmg} (치유 -35%)`,
+          note: `${roleTag}${actor.general.name} [출혈] 지속 피해 -${bleedDmg} (치유 -35%)`,
         });
-        if (atkTroops <= 0 || defTroops <= 0) return;
+        checkEliminationLog(round, actor);
+        if (actor.isEliminated || isSideDefeated(allySide)) continue;
       }
 
-      if ((actorStatuses.REGEN?.turns ?? 0) > 0) {
-        const curTroops = isAtk ? atkTroops : defTroops;
-        const healed = applyHeal(side, Math.round(curTroops * 0.038));
+      if ((actor.statuses.REGEN?.turns ?? 0) > 0) {
+        const healed = healUnit(actor, actor, Math.round(actor.remainingTroops * 0.045));
         if (healed > 0) {
           pushLog({
             round,
-            actor: side,
-            generalName,
+            actor: actor.side,
+            generalName: actor.general.name,
             phase: "DOT",
             tacticCategory: "지속",
             skillTriggered: "재생 회복",
             damage: 0,
             healed,
-            note: `${generalName} 부대 [재생] 재생 +${healed} 회복`,
+            note: `${roleTag}${actor.general.name} [재생] 재생 +${healed} 회복`,
           });
         }
       }
-    }
 
-    // 2. 무장별 회합 트리거 지휘/패시브 전법 발동 (예: 2·4회합 장판 파진성/사세 화공진, 4회합+ 응시 후발계, 매 회합 치유 지휘)
-    if (member) {
-      for (const tac of member.equippedCatalogItems) {
-        if (atkTroops <= 0 || defTroops <= 0) return;
-        const isEvenTurnCommand =
+      // 2. 회합 트리거 지휘/패시브 전법 발동
+      for (const tac of actor.equippedCatalogItems) {
+        if (isSideDefeated(atkSide) || isSideDefeated(defSide)) break;
+        const isEvenCmd =
           (tac.name === "장판 파진성" || tac.name === "사세 화공진") &&
           (round === 2 || round === 4 || round === 6);
-        const isLateBurstCommand = tac.name === "응시 후발계" && round >= 4;
-        const isHealCommand = tac.category === "지휘" && tac.healRatio > 0;
-        const isCleansePassive = tac.name === "단기 호주행" && rng() < 0.45;
+        const isLateCmd = tac.name === "응시 후발계" && round >= 4;
+        const isHealCmd = tac.category === "지휘" && tac.healRatio > 0;
+        const isCleansePas = tac.name === "단기 호주행" && rng() < 0.45;
 
-        if (isEvenTurnCommand || isLateBurstCommand) {
+        if (isEvenCmd || isLateCmd) {
+          const targets = pickEnemyTargets(enemySide, 2);
+          const primaryTarget = targets[0];
+          if (!primaryTarget) continue;
           const st = resolveTacticPrimaryStatus(tac);
-          const targetName = pickTargetName(enemyPower, enemyFallbackName);
-          const combo = evaluateComboTrigger({
-            side,
-            generalName,
+          const isKey = Boolean(tac.isKeyTacticOf === actor.general.code);
+          const combo = evaluateCombo({
+            caster: actor,
+            target: primaryTarget,
             statusApplied: st,
-            isKeyTacticCombo: Boolean(tac.isKeyTacticOf === member.general.code),
-            baseComboLabel: tac.isKeyTacticOf === member.general.code ? `키전법 발동 · ${tac.name}` : null,
+            isKeyTacticCombo: isKey,
+            baseComboLabel: isKey ? `키전법 발동 · ${tac.name}` : null,
           });
-          const dmg = computeHitDamage({
-            side,
-            member,
-            baseMult: Math.max(1.15, tac.powerPct / 135),
-            comboMult: combo.comboMult,
-            forcePierce: st === "PIERCE",
-          });
-          applyStatus(side, st, generalName);
+          let totalDmg = 0;
+          for (const t of targets) {
+            const d = dealDamageToUnit({
+              caster: actor,
+              target: t,
+              baseMult: Math.max(0.85, tac.powerPct / 185),
+              comboMult: combo.comboMult,
+              forcePierce: st === "PIERCE",
+            });
+            totalDmg += d;
+            applyStatusToUnit(actor, t, st);
+            checkEliminationLog(round, t);
+          }
+          recordSkillCast(actor, tac.name, totalDmg, 0);
           pushLog({
             round,
-            actor: side,
-            generalName,
-            targetName,
+            actor: actor.side,
+            generalName: actor.general.name,
+            targetName: targets.map((t) => t.general.name).join("·"),
             phase: "START",
             tacticCategory: "지휘",
             skillTriggered: tac.name,
-            damage: dmg,
+            damage: totalDmg,
             healed: 0,
             statusApplied: st,
             comboLabel: combo.comboLabel,
-            isKeyTacticCombo: tac.isKeyTacticOf === member.general.code,
-            note: `${roleTag}${generalName}의 지휘 [${tac.name}] 회합 발동! → ${targetName} 피해 ${dmg} · [${STATUS_EFFECT_LABELS[st]}] 부여`,
+            isKeyTacticCombo: isKey,
+            note: `${roleTag}${actor.general.name} 지휘 [${tac.name}] 회합 발동! → ${targets.map((t) => t.general.name).join("·")} 피해 ${totalDmg} · [${STATUS_EFFECT_LABELS[st]}]`,
           });
-        } else if (isHealCommand) {
-          const curTroops = isAtk ? atkTroops : defTroops;
-          const healed = applyHeal(side, Math.round(curTroops * tac.healRatio * perMemberScale));
+        } else if (isHealCmd) {
+          const patient = pickLowestHpAlly(allySide);
+          if (!patient) continue;
+          const healed = healUnit(actor, patient, Math.round(patient.initialTroops * tac.healRatio * 1.4));
           const cleanseText =
-            tac.statusKeywords.includes("CLEANSE") && rng() < 0.4
-              ? applyStatus(side, "CLEANSE", generalName)
+            tac.statusKeywords.includes("CLEANSE") && rng() < 0.45
+              ? applyStatusToUnit(actor, patient, "CLEANSE")
               : null;
           if (healed > 0) {
+            recordSkillCast(actor, tac.name, 0, healed);
             pushLog({
               round,
-              actor: side,
-              generalName,
+              actor: actor.side,
+              generalName: actor.general.name,
+              targetName: patient.general.name,
               phase: "START",
               tacticCategory: "지휘",
               skillTriggered: tac.name,
               damage: 0,
               healed,
               statusApplied: "REGEN",
-              note: `${roleTag}${generalName}의 지휘 [${tac.name}] 아군 병력 +${healed} 회복${cleanseText ? ` (${cleanseText})` : ""}`,
+              note: `${roleTag}${actor.general.name} 지휘 [${tac.name}] → ${patient.general.name} 병력 +${healed} 회복${cleanseText ? ` (${cleanseText})` : ""}`,
             });
           }
-        } else if (isCleansePassive) {
-          const removed = cleanseOneHarmfulStatus(actorStatuses);
-          applyStatus(side, "SHIELD", generalName, 2);
+        } else if (isCleansePas) {
+          const removed = cleanseOneHarmfulStatus(actor.statuses);
+          applyStatusToUnit(actor, actor, "SHIELD", 2);
+          recordSkillCast(actor, tac.name, 0, 0);
           pushLog({
             round,
-            actor: side,
-            generalName,
+            actor: actor.side,
+            generalName: actor.general.name,
             phase: "START",
             tacticCategory: "패시브",
             skillTriggered: tac.name,
             damage: 0,
             healed: 0,
             statusApplied: removed ? "CLEANSE" : "SHIELD",
-            note: `${roleTag}${generalName}의 패시브 [${tac.name}] 발동! ${removed ? `[${STATUS_EFFECT_LABELS[removed]}] 정화 + ` : ""}[보호막] 형성`,
+            note: `${roleTag}${actor.general.name} 패시브 [${tac.name}] 발동! ${removed ? `[${STATUS_EFFECT_LABELS[removed]}] 정화 + ` : ""}[보호막] 형성`,
           });
         }
       }
 
-      // 고유 지휘 치유(유비·화타·대교) 매 회합 회복
+      // 고유 지휘 치유(유비·화타·대교)
       if (
-        member.general.skillType === "COMMAND" &&
-        (member.general.code === "LIU_BEI" || member.general.code === "HUA_TUO" || member.general.code === "DA_QIAO")
+        actor.general.skillType === "COMMAND" &&
+        (actor.general.code === "LIU_BEI" || actor.general.code === "HUA_TUO" || actor.general.code === "DA_QIAO")
       ) {
-        const curTroops = isAtk ? atkTroops : defTroops;
-        const healed = applyHeal(side, Math.round(curTroops * 0.055 * member.general.skillPower * perMemberScale));
-        const cleanseText = rng() < 0.4 ? applyStatus(side, "CLEANSE", generalName) : null;
-        if (healed > 0) {
+        const patient = pickLowestHpAlly(allySide);
+        if (patient) {
+          const healed = healUnit(
+            actor,
+            patient,
+            Math.round(patient.initialTroops * 0.08 * actor.general.skillPower)
+          );
+          const cleanseText = rng() < 0.4 ? applyStatusToUnit(actor, patient, "CLEANSE") : null;
+          if (healed > 0) {
+            recordSkillCast(actor, actor.general.skillName, 0, healed);
+            pushLog({
+              round,
+              actor: actor.side,
+              generalName: actor.general.name,
+              targetName: patient.general.name,
+              phase: "START",
+              tacticCategory: "고유",
+              skillTriggered: actor.general.skillName,
+              damage: 0,
+              healed,
+              statusApplied: "REGEN",
+              note: `${roleTag}${actor.general.name} 고유 지휘 [${actor.general.skillName}] → ${patient.general.name} +${healed} 치유${cleanseText ? ` · ${cleanseText}` : ""}`,
+            });
+          }
+        }
+      }
+
+      if (isSideDefeated(atkSide) || isSideDefeated(defSide)) break;
+
+      // 3. 개인 기절(STUN) 체크
+      if ((actor.statuses.STUN?.turns ?? 0) > 0) {
+        pushLog({
+          round,
+          actor: actor.side,
+          generalName: actor.general.name,
+          phase: "START",
+          tacticCategory: "지속",
+          skillTriggered: null,
+          damage: 0,
+          healed: 0,
+          note: `${roleTag}${actor.general.name} [기절] 상태로 이번 회합 행동 불가!`,
+        });
+        decrementStatuses(actor.statuses);
+        continue;
+      }
+
+      const keyTacticSpec = getKeyTacticForGeneral(actor.general.code);
+      const hasPairedKey = Boolean(
+        keyTacticSpec && allySide.allEquippedTactics.includes(keyTacticSpec.name)
+      );
+
+      // 4. 액티브 전법 페이즈 (개인 침묵 체크)
+      if ((actor.statuses.SILENCE?.turns ?? 0) > 0) {
+        pushLog({
+          round,
+          actor: actor.side,
+          generalName: actor.general.name,
+          phase: "ACTIVE",
+          tacticCategory: "지속",
+          skillTriggered: null,
+          damage: 0,
+          healed: 0,
+          note: `${roleTag}${actor.general.name} [침묵] 상태로 액티브 전법 시전 봉쇄!`,
+        });
+      } else {
+        // 4-1. 고유 액티브 전법
+        if (
+          actor.general.skillType === "ACTIVE" &&
+          rng() < Math.min(0.92, actor.general.skillRate + actor.skillRateBonus)
+        ) {
+          const target = pickEnemyTargets(enemySide, 1)[0];
+          if (target) {
+            const st = resolveGeneralStatus(actor.general);
+            const baseCombo =
+              hasPairedKey && keyTacticSpec ? `키전법 공명 · ${keyTacticSpec.name}` : null;
+            const combo = evaluateCombo({
+              caster: actor,
+              target,
+              statusApplied: st,
+              isKeyTacticCombo: hasPairedKey,
+              baseComboLabel: baseCombo,
+            });
+            const keyMult = hasPairedKey ? 1.18 : 1.0;
+            let healed = 0;
+            let dmg = 0;
+            if (
+              actor.general.code === "LIU_BEI" ||
+              actor.general.code === "HUA_TUO" ||
+              actor.general.code === "DA_QIAO"
+            ) {
+              const patient = pickLowestHpAlly(allySide) ?? actor;
+              healed = healUnit(
+                actor,
+                patient,
+                Math.round(patient.initialTroops * 0.1 * actor.general.skillPower * keyMult * combo.bonusHealMult)
+              );
+              dmg = dealDamageToUnit({
+                caster: actor,
+                target,
+                baseMult: 0.72 * keyMult,
+                comboMult: combo.comboMult,
+              });
+            } else {
+              dmg = dealDamageToUnit({
+                caster: actor,
+                target,
+                baseMult: actor.general.skillPower * keyMult,
+                comboMult: combo.comboMult,
+                forcePierce: st === "PIERCE",
+              });
+            }
+            const statusTarget = isSelfBuffStatus(st) ? actor : target;
+            applyStatusToUnit(actor, statusTarget, st);
+            recordSkillCast(actor, actor.general.skillName, dmg, healed);
+            pushLog({
+              round,
+              actor: actor.side,
+              generalName: actor.general.name,
+              targetName: target.general.name,
+              phase: "ACTIVE",
+              tacticCategory: "고유",
+              skillTriggered: actor.general.skillName,
+              damage: dmg,
+              healed,
+              statusApplied: st,
+              comboLabel: combo.comboLabel,
+              isKeyTacticCombo: hasPairedKey,
+              note: `${roleTag}${actor.general.name} 고유 전법 [${actor.general.skillName}] 발동! → ${target.general.name} 피해 ${dmg}${healed > 0 ? `, 회복 +${healed}` : ""} · [${STATUS_EFFECT_LABELS[st]}]${combo.comboLabel ? ` ★${combo.comboLabel}` : ""}`,
+            });
+            checkEliminationLog(round, target);
+          }
+        }
+
+        // 4-2. 장착 액티브 전법
+        for (const tac of actor.equippedCatalogItems) {
+          if (isSideDefeated(atkSide) || isSideDefeated(defSide)) break;
+          if (tac.category !== "액티브") continue;
+          const rate = Math.min(0.88, tac.triggerRate / 100 + actor.skillRateBonus * 0.65);
+          if (rng() >= rate) continue;
+
+          const target = pickEnemyTargets(enemySide, 1)[0];
+          if (!target) continue;
+          const st = resolveTacticPrimaryStatus(tac);
+          const isKey = Boolean(tac.isKeyTacticOf && tac.isKeyTacticOf === actor.general.code);
+          const combo = evaluateCombo({
+            caster: actor,
+            target,
+            statusApplied: st,
+            isKeyTacticCombo: isKey,
+            baseComboLabel: isKey ? `키전법 해방 · ${tac.name}` : null,
+          });
+          const powerMult = Math.max(1.08, tac.powerPct / 142) * (isKey ? 1.15 : 1.0);
+          const dmg = dealDamageToUnit({
+            caster: actor,
+            target,
+            baseMult: powerMult,
+            comboMult: combo.comboMult,
+            forcePierce: tac.statusKeywords.includes("PIERCE"),
+          });
+          let healed = 0;
+          if (tac.healRatio > 0) {
+            const patient = pickLowestHpAlly(allySide) ?? actor;
+            healed = healUnit(
+              actor,
+              patient,
+              Math.round(patient.initialTroops * tac.healRatio * combo.bonusHealMult * 1.4)
+            );
+          }
+          for (const kw of tac.statusKeywords) {
+            applyStatusToUnit(actor, isSelfBuffStatus(kw) ? actor : target, kw);
+          }
+          recordSkillCast(actor, tac.name, dmg, healed);
           pushLog({
             round,
-            actor: side,
-            generalName,
-            phase: "START",
-            tacticCategory: "고유",
-            skillTriggered: member.general.skillName,
-            damage: 0,
+            actor: actor.side,
+            generalName: actor.general.name,
+            targetName: target.general.name,
+            phase: "ACTIVE",
+            tacticCategory: "액티브",
+            skillTriggered: tac.name,
+            damage: dmg,
             healed,
-            statusApplied: "REGEN",
-            note: `${roleTag}${generalName}의 고유 지휘 [${member.general.skillName}] 병력 +${healed} 치유${cleanseText ? ` · ${cleanseText}` : ""}`,
+            statusApplied: st,
+            comboLabel: combo.comboLabel,
+            isKeyTacticCombo: isKey,
+            note: `${roleTag}${actor.general.name} 액티브 [${tac.name}] 시전! → ${target.general.name} 피해 ${dmg}${healed > 0 ? `, 회복 +${healed}` : ""} · [${STATUS_EFFECT_LABELS[st]}]${combo.comboLabel ? ` ★${combo.comboLabel}` : ""}`,
           });
+          checkEliminationLog(round, target);
         }
       }
-    }
 
-    if (atkTroops <= 0 || defTroops <= 0) return;
+      if (isSideDefeated(atkSide) || isSideDefeated(defSide)) break;
 
-    // 3. 기절(STUN) 하드 제어 체크
-    if ((actorStatuses.STUN?.turns ?? 0) > 0) {
-      pushLog({
-        round,
-        actor: side,
-        generalName,
-        phase: "START",
-        tacticCategory: "지속",
-        skillTriggered: null,
-        damage: 0,
-        healed: 0,
-        note: `${roleTag}${generalName} [기절] 상태로 이번 회합 행동 불가!`,
-      });
-      return;
-    }
-
-    const memberSkillBonus = member?.skillRateBonus ?? actorPower.skillRateBonus;
-    const keyTacticSpec = general ? getKeyTacticForGeneral(general.code) : null;
-    const hasPairedKeyTactic = Boolean(
-      keyTacticSpec && actorPower.equippedTactics.includes(keyTacticSpec.name)
-    );
-
-    // 4. 액티브 전법 페이즈 (고유 액티브 + 장착 액티브 전법 각각 판정!)
-    const isSilenced = (actorStatuses.SILENCE?.turns ?? 0) > 0;
-    if (isSilenced) {
-      pushLog({
-        round,
-        actor: side,
-        generalName,
-        phase: "ACTIVE",
-        tacticCategory: "지속",
-        skillTriggered: null,
-        damage: 0,
-        healed: 0,
-        note: `${roleTag}${generalName} [침묵] 상태로 액티브 전법 시전 봉쇄!`,
-      });
-    } else if (general && member) {
-      // 4-1. 고유 액티브 전법 (또는 지휘·패시브 외 고유 전법)
-      if (
-        general.skillType === "ACTIVE" &&
-        rng() < Math.min(0.92, general.skillRate + memberSkillBonus)
-      ) {
-        const st = resolveGeneralStatus(general);
-        const targetName = pickTargetName(enemyPower, enemyFallbackName);
-        const baseComboLabel =
-          hasPairedKeyTactic && keyTacticSpec ? `키전법 공명 · ${keyTacticSpec.name}` : null;
-        const combo = evaluateComboTrigger({
-          side,
-          generalName,
-          statusApplied: st,
-          isKeyTacticCombo: hasPairedKeyTactic,
-          baseComboLabel,
-        });
-        const keyMult = hasPairedKeyTactic ? 1.18 : 1.0;
-        let healed = 0;
-        let dmg = 0;
-        if (general.code === "LIU_BEI" || general.code === "HUA_TUO" || general.code === "DA_QIAO") {
-          const curTroops = isAtk ? atkTroops : defTroops;
-          healed = applyHeal(
-            side,
-            Math.round(curTroops * 0.08 * general.skillPower * keyMult * combo.bonusHealMult * perMemberScale)
-          );
-          dmg = computeHitDamage({ side, member, baseMult: 0.75 * keyMult, comboMult: combo.comboMult });
-        } else {
-          dmg = computeHitDamage({
-            side,
-            member,
-            baseMult: general.skillPower * keyMult,
-            comboMult: combo.comboMult,
-            forcePierce: st === "PIERCE",
-          });
-        }
-        applyStatus(side, st, generalName);
+      // 5. 일반 공격 + 추격 전법 연쇄 페이즈 (개인 무장해제 체크)
+      if ((actor.statuses.DISARM?.turns ?? 0) > 0) {
         pushLog({
           round,
-          actor: side,
-          generalName,
-          targetName,
-          phase: "ACTIVE",
-          tacticCategory: "고유",
-          skillTriggered: general.skillName,
-          damage: dmg,
-          healed,
-          statusApplied: st,
-          comboLabel: combo.comboLabel,
-          isKeyTacticCombo: hasPairedKeyTactic,
-          note: `${roleTag}${generalName} 고유 전법 [${general.skillName}] 발동! → ${targetName} 피해 ${dmg}${healed > 0 ? `, 회복 +${healed}` : ""} · [${STATUS_EFFECT_LABELS[st]}]${combo.comboLabel ? ` ★${combo.comboLabel}` : ""}`,
-        });
-        if (atkTroops <= 0 || defTroops <= 0) return;
-      }
-
-      // 4-2. 장착 액티브 전법 (tactics-catalog.ts 실제 triggerRate/powerPct/statusKeywords 적용!)
-      for (const tac of member.equippedCatalogItems) {
-        if (atkTroops <= 0 || defTroops <= 0) return;
-        if (tac.category !== "액티브") continue;
-        const rate = Math.min(0.88, tac.triggerRate / 100 + memberSkillBonus * 0.65);
-        if (rng() >= rate) continue;
-
-        const st = resolveTacticPrimaryStatus(tac);
-        const targetName = pickTargetName(enemyPower, enemyFallbackName);
-        const isKey = Boolean(tac.isKeyTacticOf && tac.isKeyTacticOf === general.code);
-        const combo = evaluateComboTrigger({
-          side,
-          generalName,
-          statusApplied: st,
-          isKeyTacticCombo: isKey,
-          baseComboLabel: isKey ? `키전법 해방 · ${tac.name}` : null,
-        });
-        const powerMult = Math.max(1.1, tac.powerPct / 140) * (isKey ? 1.15 : 1.0);
-        const dmg = computeHitDamage({
-          side,
-          member,
-          baseMult: powerMult,
-          comboMult: combo.comboMult,
-          forcePierce: tac.statusKeywords.includes("PIERCE"),
-        });
-        const curTroops = isAtk ? atkTroops : defTroops;
-        const healed =
-          tac.healRatio > 0
-            ? applyHeal(side, Math.round(curTroops * tac.healRatio * combo.bonusHealMult * perMemberScale))
-            : 0;
-        for (const kw of tac.statusKeywords) {
-          applyStatus(side, kw, generalName);
-        }
-        pushLog({
-          round,
-          actor: side,
-          generalName,
-          targetName,
-          phase: "ACTIVE",
-          tacticCategory: "액티브",
-          skillTriggered: tac.name,
-          damage: dmg,
-          healed,
-          statusApplied: st,
-          comboLabel: combo.comboLabel,
-          isKeyTacticCombo: isKey,
-          note: `${roleTag}${generalName} 액티브 [${tac.name}] 시전! → ${targetName} 피해 ${dmg}${healed > 0 ? `, 회복 +${healed}` : ""} · [${STATUS_EFFECT_LABELS[st]}]${combo.comboLabel ? ` ★${combo.comboLabel}` : ""}`,
-        });
-      }
-    }
-
-    if (atkTroops <= 0 || defTroops <= 0) return;
-
-    // 5. 일반 공격 + 추격 전법 연쇄 페이즈 (무장해제 시 차단, 연격 시 2회 타격 + 추격 2회 찬스!)
-    if ((actorStatuses.DISARM?.turns ?? 0) > 0) {
-      pushLog({
-        round,
-        actor: side,
-        generalName,
-        phase: "NORMAL",
-        tacticCategory: "평타",
-        skillTriggered: null,
-        damage: 0,
-        healed: 0,
-        note: `${roleTag}${generalName} [무장해제] 상태로 일반 공격 불가!`,
-      });
-      return;
-    }
-
-    const attackCount = (actorStatuses.DOUBLE_STRIKE?.turns ?? 0) > 0 ? 2 : 1;
-    const pursuitTactics = member
-      ? member.equippedCatalogItems.filter((t) => t.category === "추격")
-      : [];
-
-    for (let hit = 1; hit <= attackCount; hit++) {
-      if (atkTroops <= 0 || defTroops <= 0) return;
-      const targetName = pickTargetName(enemyPower, enemyFallbackName);
-      const normalDmg = computeHitDamage({
-        side,
-        member,
-        baseMult: hit === 2 ? 0.85 : 0.92,
-      });
-      pushLog({
-        round,
-        actor: side,
-        generalName,
-        targetName,
-        phase: "NORMAL",
-        tacticCategory: "평타",
-        skillTriggered: hit === 2 ? "연격 추가타" : null,
-        damage: normalDmg,
-        healed: 0,
-        note: `${roleTag}${generalName} ${hit === 2 ? "[연격] 추가 일반공격" : "일반 공격"} → ${targetName} 피해 ${normalDmg}`,
-      });
-
-      // 일반 공격 직후 장착 추격 전법 판정!
-      for (const ptac of pursuitTactics) {
-        if (atkTroops <= 0 || defTroops <= 0) return;
-        const pRate = Math.min(0.85, ptac.triggerRate / 100 + memberSkillBonus * 0.5);
-        if (rng() >= pRate) continue;
-
-        const st = resolveTacticPrimaryStatus(ptac);
-        const isKey = Boolean(general && ptac.isKeyTacticOf === general.code);
-        const combo = evaluateComboTrigger({
-          side,
-          generalName,
-          statusApplied: st,
-          isKeyTacticCombo: isKey,
-          baseComboLabel: isKey ? `키전법 추격 · ${ptac.name}` : null,
-        });
-        const pDmg = computeHitDamage({
-          side,
-          member,
-          baseMult: Math.max(1.05, ptac.powerPct / 150) * (isKey ? 1.15 : 1.0),
-          comboMult: combo.comboMult,
-          forcePierce: ptac.statusKeywords.includes("PIERCE"),
-        });
-        for (const kw of ptac.statusKeywords) {
-          applyStatus(side, kw, generalName);
-        }
-        pushLog({
-          round,
-          actor: side,
-          generalName,
-          targetName,
-          phase: "PURSUIT",
-          tacticCategory: "추격",
-          skillTriggered: ptac.name,
-          damage: pDmg,
+          actor: actor.side,
+          generalName: actor.general.name,
+          phase: "NORMAL",
+          tacticCategory: "평타",
+          skillTriggered: null,
+          damage: 0,
           healed: 0,
-          statusApplied: st,
-          comboLabel: combo.comboLabel,
-          isKeyTacticCombo: isKey,
-          note: `${roleTag}${generalName} 추격 [${ptac.name}] 연쇄 발동! → ${targetName} 피해 ${pDmg} · [${STATUS_EFFECT_LABELS[st]}]${combo.comboLabel ? ` ★${combo.comboLabel}` : ""}`,
+          note: `${roleTag}${actor.general.name} [무장해제] 상태로 일반 공격 불가!`,
         });
+      } else {
+        const attackCount = (actor.statuses.DOUBLE_STRIKE?.turns ?? 0) > 0 ? 2 : 1;
+        const pursuitTactics = actor.equippedCatalogItems.filter((t) => t.category === "추격");
+
+        for (let hit = 1; hit <= attackCount; hit++) {
+          if (isSideDefeated(atkSide) || isSideDefeated(defSide)) break;
+          const target = pickEnemyTargets(enemySide, 1)[0];
+          if (!target) break;
+          const normalDmg = dealDamageToUnit({
+            caster: actor,
+            target,
+            baseMult: hit === 2 ? 0.82 : 0.9,
+            isNormalAttack: true,
+          });
+          pushLog({
+            round,
+            actor: actor.side,
+            generalName: actor.general.name,
+            targetName: target.general.name,
+            phase: "NORMAL",
+            tacticCategory: "평타",
+            skillTriggered: hit === 2 ? "연격 추가타" : null,
+            damage: normalDmg,
+            healed: 0,
+            note: `${roleTag}${actor.general.name} ${hit === 2 ? "[연격] 추가 일반공격" : "일반 공격"} → ${target.general.name} 피해 ${normalDmg}`,
+          });
+          checkEliminationLog(round, target);
+
+          for (const ptac of pursuitTactics) {
+            if (isSideDefeated(atkSide) || isSideDefeated(defSide)) break;
+            const pRate = Math.min(0.85, ptac.triggerRate / 100 + actor.skillRateBonus * 0.5);
+            if (rng() >= pRate) continue;
+            const pTarget = target.isEliminated ? pickEnemyTargets(enemySide, 1)[0] : target;
+            if (!pTarget) break;
+
+            const st = resolveTacticPrimaryStatus(ptac);
+            const isKey = Boolean(ptac.isKeyTacticOf === actor.general.code);
+            const combo = evaluateCombo({
+              caster: actor,
+              target: pTarget,
+              statusApplied: st,
+              isKeyTacticCombo: isKey,
+              baseComboLabel: isKey ? `키전법 추격 · ${ptac.name}` : null,
+            });
+            const pDmg = dealDamageToUnit({
+              caster: actor,
+              target: pTarget,
+              baseMult: Math.max(1.04, ptac.powerPct / 150) * (isKey ? 1.15 : 1.0),
+              comboMult: combo.comboMult,
+              forcePierce: ptac.statusKeywords.includes("PIERCE"),
+            });
+            for (const kw of ptac.statusKeywords) {
+              applyStatusToUnit(actor, isSelfBuffStatus(kw) ? actor : pTarget, kw);
+            }
+            recordSkillCast(actor, ptac.name, pDmg, 0);
+            pushLog({
+              round,
+              actor: actor.side,
+              generalName: actor.general.name,
+              targetName: pTarget.general.name,
+              phase: "PURSUIT",
+              tacticCategory: "추격",
+              skillTriggered: ptac.name,
+              damage: pDmg,
+              healed: 0,
+              statusApplied: st,
+              comboLabel: combo.comboLabel,
+              isKeyTacticCombo: isKey,
+              note: `${roleTag}${actor.general.name} 추격 [${ptac.name}] 연쇄 발동! → ${pTarget.general.name} 피해 ${pDmg} · [${STATUS_EFFECT_LABELS[st]}]${combo.comboLabel ? ` ★${combo.comboLabel}` : ""}`,
+            });
+            checkEliminationLog(round, pTarget);
+          }
+        }
       }
-    }
-  };
 
-  let lastRoundReached = 0;
-  for (let round = 1; round <= 8; round++) {
-    if (atkTroops <= 0 || defTroops <= 0) break;
-    lastRoundReached = round;
-    let atkDidFirst = false;
-    let defDidFirst = false;
-
-    for (const item of turnQueue) {
-      if (atkTroops <= 0 || defTroops <= 0) break;
-      const isFirst = item.side === "ATTACKER" ? !atkDidFirst : !defDidFirst;
-      if (item.side === "ATTACKER") atkDidFirst = true;
-      else defDidFirst = true;
-      executeMemberRound(round, item.side, item.member, isFirst);
+      decrementStatuses(actor.statuses);
     }
 
-    decrementStatuses(atkStatuses);
-    decrementStatuses(defStatuses);
+    captureTurnSnapshot(round);
   }
+
+  const finalAtkTroops = getSideTroops(atkSide);
+  const finalDefTroops = getSideTroops(defSide);
+  const atkDefeated = isSideDefeated(atkSide);
+  const defDefeated = isSideDefeated(defSide);
 
   let outcome: BattleOutcome;
-  if (defTroops <= 0 && atkTroops > 0) {
+  if (defDefeated && !atkDefeated) {
     outcome = "VICTORY";
-  } else if (atkTroops <= 0) {
+  } else if (atkDefeated) {
     outcome = "DEFEAT";
   } else {
-    outcome = atkTroops >= defTroops ? "DRAW" : "DEFEAT";
+    outcome = finalAtkTroops >= finalDefTroops ? "DRAW" : "DEFEAT";
   }
 
-  const attackerLosses = Math.max(0, initialAtk - atkTroops);
-  const defenderLosses = Math.max(0, initialDef - defTroops);
+  const attackerLosses = Math.max(0, atkSide.initialTroops - finalAtkTroops);
+  const defenderLosses = Math.max(0, defSide.initialTroops - finalDefTroops);
   const woundedRecovered = calculateWoundedRecovery(attackerLosses);
 
   let siegeDamage = 0;
   if (input.isCitySiege && outcome === "VICTORY") {
-    const siegeMult = (TROOP_SIEGE_MULTIPLIER[input.attacker.troopType] ?? 1.0) * atkPower.siegeBonus;
+    const siegeMult = (TROOP_SIEGE_MULTIPLIER[input.attacker.troopType] ?? 1.0) * atkSide.siegeBonus;
     const generalCount = Math.max(1, input.attacker.generals.length);
     siegeDamage = Math.max(
       80,
-      Math.round((120 + generalCount * 45 + Math.sqrt(atkTroops) * 4.5) * siegeMult)
+      Math.round((120 + generalCount * 45 + Math.sqrt(finalAtkTroops) * 4.5) * siegeMult)
     );
   }
 
-  const synTag = atkPower.synergyNames.length > 0 ? ` [${atkPower.synergyNames.slice(0, 3).join("·")}]` : "";
+  const toUnitTelemetry = (u: CombatantRuntime): BattleUnitTelemetry => {
+    const totalLoss = Math.max(0, u.initialTroops - u.remainingTroops);
+    const wounded = calculateWoundedRecovery(totalLoss);
+    const dead = Math.max(0, totalLoss - wounded);
+    const tactics: BattleTacticTelemetry[] = u.tactics.map((t) => ({
+      slot: t.slot,
+      name: t.name,
+      category: t.category,
+      level: t.level,
+      casts: t.casts,
+      damage: t.damage,
+      healed: t.healed,
+    }));
+    return {
+      unitKey: u.unitKey,
+      side: u.side,
+      slotIndex: u.slotIndex,
+      code: u.general.code,
+      name: u.general.name,
+      faction: u.general.faction,
+      rarity: u.general.rarity,
+      level: u.level,
+      troopType: u.troopType,
+      portraitUrl: u.general.portraitUrl,
+      equipmentCodes: u.equipmentCodes,
+      initialTroops: u.initialTroops,
+      remainingTroops: u.remainingTroops,
+      deadTroops: dead,
+      woundedTroops: wounded,
+      isEliminated: u.isEliminated,
+      totalDamage: u.totalDamage,
+      tacticDamage: u.tacticDamage,
+      normalDamage: u.normalDamage,
+      damageTaken: u.damageTaken,
+      totalHealed: u.totalHealed,
+      healedReceived: u.healedReceived,
+      defenseCount: u.defenseCount,
+      tactics,
+      statusInflicted: { ...u.statusInflicted },
+      statusReceived: { ...u.statusReceived },
+    };
+  };
+
+  const meritEarned = Math.round(defenderLosses * 0.28 + (outcome === "VICTORY" ? 450 : 120));
+  const telemetry: BattleTelemetry = {
+    totalRounds: lastRoundReached,
+    meritEarned,
+    attacker: {
+      name: atkSide.unitName,
+      formationCode: atkSide.formationCode,
+      formationName: atkSide.formationName,
+      morale: atkSide.morale,
+      initialTroops: atkSide.initialTroops,
+      remainingTroops: finalAtkTroops,
+      losses: attackerLosses,
+      synergyNames: atkSide.synergyNames,
+    },
+    defender: {
+      name: defSide.unitName,
+      formationCode: defSide.formationCode,
+      formationName: defSide.formationName,
+      morale: defSide.morale,
+      initialTroops: defSide.initialTroops,
+      remainingTroops: finalDefTroops,
+      losses: defenderLosses,
+      synergyNames: defSide.synergyNames,
+    },
+    units: [...atkSide.members.map(toUnitTelemetry), ...defSide.members.map(toUnitTelemetry)],
+    turns,
+  };
+
+  const synTag = atkSide.synergyNames.length > 0 ? ` [${atkSide.synergyNames.slice(0, 3).join("·")}]` : "";
   const woundedTag = woundedRecovered > 0 ? ` · 부상병 ${woundedRecovered} 회수` : "";
   const roundTag = `(${lastRoundReached}회합 교전)`;
   const summary =
@@ -1213,17 +1442,18 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
       ? `승리! ${roundTag}${synTag} 적군 ${defenderLosses} 격파, 아군 손실 ${attackerLosses}${woundedTag}${siegeDamage > 0 ? ` · 성벽 공성 피해 ${siegeDamage}` : ""}`
       : outcome === "DRAW"
         ? `무승부 ${roundTag}.${synTag} 적군 ${defenderLosses} 피해, 아군 손실 ${attackerLosses}${woundedTag}`
-        : `패배 ${roundTag}.${synTag} 아군 손실 ${attackerLosses}${woundedTag}, 적 잔여 병력 ${defTroops}`;
+        : `패배 ${roundTag}.${synTag} 아군 손실 ${attackerLosses}${woundedTag}, 적 잔여 병력 ${finalDefTroops}`;
 
   return {
     outcome,
     attackerLosses,
     defenderLosses,
     woundedRecovered,
-    remainingAttackerTroops: atkTroops,
-    remainingDefenderTroops: defTroops,
+    remainingAttackerTroops: finalAtkTroops,
+    remainingDefenderTroops: finalDefTroops,
     siegeDamage,
     rounds,
     summary,
+    telemetry,
   };
 }

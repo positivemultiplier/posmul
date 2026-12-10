@@ -331,6 +331,79 @@ export interface BattleRoundLog {
   readonly note: string;
 }
 
+export interface BattleTacticTelemetry {
+  readonly slot: "INNATE" | "SUB1" | "SUB2";
+  readonly name: string;
+  readonly category: BattleLogTacticCategory;
+  readonly level: number;
+  readonly casts: number;
+  readonly damage: number;
+  readonly healed: number;
+}
+
+export interface BattleUnitTelemetry {
+  readonly unitKey: string;
+  readonly side: "ATTACKER" | "DEFENDER";
+  readonly slotIndex: number;
+  readonly code: string;
+  readonly name: string;
+  readonly faction: GeneralEntity["faction"];
+  readonly rarity: number;
+  readonly level: number;
+  readonly troopType: TroopType;
+  readonly portraitUrl: string | null;
+  readonly equipmentCodes: ReadonlyArray<string>;
+  readonly initialTroops: number;
+  readonly remainingTroops: number;
+  readonly deadTroops: number;
+  readonly woundedTroops: number;
+  readonly isEliminated: boolean;
+  readonly totalDamage: number;
+  readonly tacticDamage: number;
+  readonly normalDamage: number;
+  readonly damageTaken: number;
+  readonly totalHealed: number;
+  readonly healedReceived: number;
+  readonly defenseCount: number;
+  readonly tactics: ReadonlyArray<BattleTacticTelemetry>;
+  readonly statusInflicted: Readonly<Record<string, number>>;
+  readonly statusReceived: Readonly<Record<string, number>>;
+}
+
+export interface BattleTurnUnitPoint {
+  readonly remainingTroops: number;
+  readonly damageDealt: number;
+  readonly damageTaken: number;
+  readonly healed: number;
+  readonly skillsCast: ReadonlyArray<string>;
+}
+
+export interface BattleTurnSnapshot {
+  readonly round: number;
+  readonly units: Readonly<Record<string, BattleTurnUnitPoint>>;
+}
+
+export interface BattleSideSummaryTelemetry {
+  readonly name: string;
+  readonly allianceTag?: string | null;
+  readonly formationCode: string;
+  readonly formationName: string;
+  readonly morale: number;
+  readonly initialTroops: number;
+  readonly remainingTroops: number;
+  readonly losses: number;
+  readonly synergyNames: ReadonlyArray<string>;
+}
+
+export interface BattleTelemetry {
+  readonly totalRounds: number;
+  readonly meritEarned: number;
+  readonly attacker: BattleSideSummaryTelemetry;
+  readonly defender: BattleSideSummaryTelemetry;
+  readonly units: ReadonlyArray<BattleUnitTelemetry>;
+  readonly turns: ReadonlyArray<BattleTurnSnapshot>;
+}
+
 export interface BattleReportEntity {
   readonly id: string;
   readonly attackerPlayerId: string;
@@ -344,6 +417,7 @@ export interface BattleReportEntity {
   readonly siegeDamage: number;
   readonly rounds: BattleRoundLog[];
   readonly summary: string;
+  readonly telemetry?: BattleTelemetry | null;
   readonly createdAt: string;
 }
 

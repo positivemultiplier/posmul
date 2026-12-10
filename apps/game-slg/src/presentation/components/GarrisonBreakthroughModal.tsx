@@ -21,8 +21,7 @@ import type {
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
-import { BattleReplayStage } from "./BattleReplayStage";
-import { BattleRoundChronicle } from "./BattleRoundChronicle";
+import { BattleWarReportView } from "./BattleWarReportView";
 
 interface GarrisonBreakthroughModalProps {
   readonly result: GarrisonBreakthroughResult;
@@ -47,9 +46,6 @@ export function GarrisonBreakthroughModal({
   onClose,
 }: GarrisonBreakthroughModalProps) {
   const [selectedBoutIdx, setSelectedBoutIdx] = useState(0);
-  const [stepIdx, setStepIdx] = useState(-1);
-  const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState<1 | 2>(2);
 
   const followUpSquads = mySquads.filter(
     (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
@@ -59,30 +55,9 @@ export function GarrisonBreakthroughModal({
   // 결과가 갱신되면 첫 연전으로 초기화
   useEffect(() => {
     setSelectedBoutIdx(0);
-    setStepIdx(-1);
-    setPlaying(false);
   }, [result]);
 
   const activeBout = result.bouts[selectedBoutIdx] ?? result.bouts[0] ?? null;
-  const rounds = useMemo(() => activeBout?.report.rounds ?? [], [activeBout]);
-  const effectiveIdx = useMemo(() => {
-    if (rounds.length === 0) return -1;
-    if (stepIdx < 0) return rounds.length - 1;
-    return Math.min(stepIdx, rounds.length - 1);
-  }, [rounds.length, stepIdx]);
-
-  useEffect(() => {
-    if (!playing || rounds.length === 0) return;
-    if (effectiveIdx >= rounds.length - 1) {
-      setPlaying(false);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setStepIdx((prev) => Math.min(rounds.length - 1, prev < 0 ? 0 : prev + 1));
-      soundEngine.playSwordClash();
-    }, speed === 2 ? 320 : 680);
-    return () => window.clearTimeout(timer);
-  }, [playing, effectiveIdx, rounds.length, speed]);
 
   const portraitByName = useMemo(() => {
     const m = new Map<string, string>();
@@ -258,8 +233,6 @@ export function GarrisonBreakthroughModal({
                       onClick={() => {
                         soundEngine.playClick();
                         setSelectedBoutIdx(idx);
-                        setPlaying(false);
-                        setStepIdx(-1);
                       }}
                       className={`rounded-[2px] border px-2.5 py-1 text-[11px] font-bold transition ${
                         active
@@ -279,49 +252,11 @@ export function GarrisonBreakthroughModal({
                 })}
               </div>
 
-              <BattleReplayStage
+              <BattleWarReportView
+                key={activeBout.report.id}
                 report={activeBout.report}
-                rounds={rounds}
                 generals={allGenerals}
-                effectiveIdx={effectiveIdx}
-                activeStep={effectiveIdx >= 0 ? rounds[effectiveIdx] ?? null : null}
-                highlightStepIdx={activeBout.analytics.highlightStepIdx}
-                isFinalStep={rounds.length === 0 || effectiveIdx >= rounds.length - 1}
-                playing={playing}
-                speed={speed}
-                onTogglePlay={() => {
-                  if (playing) {
-                    setPlaying(false);
-                    return;
-                  }
-                  if (stepIdx < 0 || stepIdx >= rounds.length - 1) setStepIdx(0);
-                  setPlaying(true);
-                }}
-                onToggleSpeed={() => setSpeed((s) => (s === 1 ? 2 : 1))}
-                onStepDelta={(d) => {
-                  setPlaying(false);
-                  setStepIdx((prev) =>
-                    Math.max(0, Math.min(rounds.length - 1, (prev < 0 ? rounds.length - 1 : prev) + d))
-                  );
-                }}
-                onReset={() => {
-                  setPlaying(false);
-                  setStepIdx(0);
-                }}
-                onJumpToStep={(idx) => {
-                  setPlaying(false);
-                  setStepIdx(idx);
-                }}
-              />
-
-              <BattleRoundChronicle
-                rounds={rounds}
-                activeStepIdx={effectiveIdx}
-                onSelectStep={(idx) => {
-                  setPlaying(false);
-                  setStepIdx(idx);
-                }}
-                maxHeightClass="max-h-56"
+                defaultTab="RESULT"
               />
             </div>
           )}

@@ -441,5 +441,15 @@ describe("Sprint 12 — 전투 콤보 폭발 & 전술 분석·MVP 리플레이",
       )
     ).toBe(true);
     expect(res.summary).toContain("회합 교전");
+
+    // 4탭 전황용 텔레메트리(개별 무장 병력·전법 3슬롯 시전/처치·턴별 도표 스냅샷) 검증
+    expect(res.telemetry.units.length).toBe(3);
+    const luBuStat = res.telemetry.units.find((u) => u.name === "여포");
+    expect(luBuStat).toBeDefined();
+    expect(luBuStat!.initialTroops).toBe(2250);
+    expect(luBuStat!.tactics.length).toBe(3);
+    expect(luBuStat!.totalDamage).toBe(luBuStat!.tacticDamage + luBuStat!.normalDamage);
+    expect(res.telemetry.turns.length).toBeGreaterThanOrEqual(2);
+    expect(res.telemetry.turns[0]!.round).toBe(0);
   });
 });

@@ -267,6 +267,7 @@ export function runTacticalSparBattle(params: {
     siegeDamage: 0,
     rounds: primary.rounds,
     summary: `[모의전 vs ${params.opponent.title}] ${primary.summary}`,
+    telemetry: primary.telemetry,
     createdAt: new Date().toISOString(),
   };
 
