@@ -20,6 +20,7 @@ import { EquipmentSlotBadges } from "./EquipmentSlotBadges";
 import { FormationStagePanel } from "./FormationStagePanel";
 import { GeneralTrainingPanel } from "./GeneralTrainingPanel";
 import { HeroAndTacticsCodex } from "./HeroAndTacticsCodex";
+import { TacticalSparPanel } from "./TacticalSparPanel";
 import { TacticsHeroCard } from "./TacticsHeroCard";
 
 interface SquadBarracksModalProps {
@@ -68,7 +69,7 @@ export function SquadBarracksModal({
   player, squads, generals, allGenerals, equipments = [], defaultViewMode = "SQUAD", isPending,
   onSaveSquad, onUpgradeGeneral, onEquipItem, onAwakenOrUpgradeTactic, onTrainGeneralExp, onOpenTacticsCodex, onClose,
 }: SquadBarracksModalProps) {
-  const [viewMode, setViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING">(defaultViewMode);
+  const [viewMode, setViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING" | "SPAR">(defaultViewMode);
   const [selectedTrainingPgId, setSelectedTrainingPgId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>(squads[0]?.id ?? "");
   const current = squads.find((s) => s.id === selectedId) ?? squads[0] ?? null;
@@ -155,7 +156,13 @@ export function SquadBarracksModal({
         {/* 상단 헤더 */}
         <div className="flex items-center justify-between border-b border-[#BDA06E]/30 bg-[#18202A]/90 px-4 py-2.5">
           <h2 className="text-sm font-semibold tracking-wider text-[#EFE7D6]">
-            {viewMode === "SQUAD" ? "전체보기" : viewMode === "TRAINING" ? "장수 육성 · 전법" : "무장 창고"}
+            {viewMode === "SQUAD"
+              ? "부대 편성 · 전체보기"
+              : viewMode === "TRAINING"
+                ? "장수 육성 · 전법"
+                : viewMode === "SPAR"
+                  ? "전술 모의전 · 4대 메타 덱 실험"
+                  : "무장 창고"}
           </h2>
           <button
             type="button"
@@ -196,6 +203,17 @@ export function SquadBarracksModal({
               onAwakenOrUpgradeTactic={onAwakenOrUpgradeTactic}
               onTrainGeneralExp={onTrainGeneralExp}
               onOpenTacticsCodex={onOpenTacticsCodex}
+              onBack={() => setViewMode("SQUAD")}
+            />
+          ) : viewMode === "SPAR" ? (
+            <TacticalSparPanel
+              squadName={current?.name ?? "제1군"}
+              troopType={troopType}
+              formation={formation}
+              troops={assignTroops}
+              myMembers={slotGenerals.filter((pg): pg is PlayerGeneralEntity => Boolean(pg))}
+              allGenerals={allGenerals}
+              onOpenTraining={() => setViewMode("TRAINING")}
               onBack={() => setViewMode("SQUAD")}
             />
           ) : (
@@ -472,6 +490,17 @@ export function SquadBarracksModal({
                       >
                         <ScrollText className="h-3.5 w-3.5 text-[#DFC186]" />
                         보물·전법 육성
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setViewMode("SPAR");
+                        }}
+                        className="flex items-center gap-1.5 rounded-[2px] border border-orange-400/65 bg-orange-950/65 px-3 py-2 text-xs font-bold text-orange-200 hover:bg-orange-900/70"
+                      >
+                        <Swords className="h-3.5 w-3.5 text-orange-300" />
+                        모의전 · 덱 실험
                       </button>
                       <button
                         type="button"

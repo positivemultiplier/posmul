@@ -273,6 +273,46 @@ export function GameViewportClient({
     setSelectedCoord({ q, r });
   };
 
+  const handleTriggerAiTick = useCallback(
+    async (silent = false) => {
+      try {
+        const res = await fetch("/api/cron/ai-tick", { method: "POST" });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          skipped?: boolean;
+          actionsExecuted?: number;
+          notes?: string[];
+          error?: string;
+        };
+        if (data.ok && !data.skipped) {
+          await refreshWorld();
+          if (!silent) {
+            const summary =
+              data.notes && data.notes.length > 0
+                ? data.notes[0]
+                : `AI 군벌 ${data.actionsExecuted ?? 0}개 행동 실행 완료!`;
+            showToast("ok", `⚔️ [AI 군단 진군] ${summary}`);
+          }
+        } else if (!silent && data.skipped) {
+          showToast("ok", "AI 군단이 방금 행동했습니다. 잠시 후 다시 시도하세요.");
+        }
+      } catch {
+        if (!silent) showToast("err", "AI 틱 실행 중 네트워크 오류가 발생했습니다.");
+      }
+    },
+    [refreshWorld, showToast]
+  );
+
+  // 10x/30x 고속 테스트 배속 시 35초마다 살아있는 AI 군벌 자동 진군!
+  useEffect(() => {
+    if (snapshot.season.isTestSandbox === false) return;
+    if ((snapshot.season.speedMultiplier ?? 1) < 10) return;
+    const id = window.setInterval(() => {
+      void handleTriggerAiTick(true);
+    }, 35_000);
+    return () => window.clearInterval(id);
+  }, [snapshot.season.isTestSandbox, snapshot.season.speedMultiplier, handleTriggerAiTick]);
+
   const openChronicleModal = (tab?: ChronicleModalTab) => {
     soundEngine.playClick();
     setChronicleDefaultTab(tab ?? (claimableChronicles > 0 ? "CHRONICLE" : "BOSS"));
@@ -331,6 +371,9 @@ export function GameViewportClient({
               `시즌 가상 시계 배속을 ${spd}x로 전환했습니다.`
             )
           }
+          onTriggerAiTick={() => {
+            void handleTriggerAiTick(false);
+          }}
         />
         <WorldTickerBar cities={snapshot.cities} players={snapshot.players} />
       </div>

@@ -1,8 +1,21 @@
 "use client";
 
-import { Gift, MapPin, Sparkles, Trophy, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  CheckCircle2,
+  Flame,
+  Gift,
+  HeartHandshake,
+  MapPin,
+  Shield,
+  Sparkles,
+  Target,
+  Trophy,
+  X,
+} from "lucide-react";
 import type { CityEntity, PlayerEntity } from "@/domain/entities/game-models";
-import { getRemainingHoldSeconds } from "@/domain/services/city-siege-policy";
+import { getCityGarrisonStatus, getRemainingHoldSeconds } from "@/domain/services/city-siege-policy";
+import { soundEngine } from "../assets/sound-engine";
 
 interface DonationSiegeModalProps {
   readonly cities: ReadonlyArray<CityEntity>;
@@ -11,24 +24,105 @@ interface DonationSiegeModalProps {
   readonly onClose: () => void;
 }
 
+const PREDICTION_STORAGE_KEY = "posmul_slg_city_predictions_v1";
+
+const PREDICTION_FACTIONS = [
+  { key: "USER", label: "우리 연맹 · 유저 군주", tone: "border-sky-400/60 bg-sky-950/60 text-sky-200" },
+  { key: "AI_WEI", label: "AI 조조 (위군)", tone: "border-purple-400/60 bg-purple-950/60 text-purple-200" },
+  { key: "AI_WU", label: "AI 손권 (오군)", tone: "border-rose-400/60 bg-rose-950/60 text-rose-200" },
+  { key: "NEUTRAL", label: "중립 수비군 방어", tone: "border-amber-400/60 bg-amber-950/60 text-amber-200" },
+] as const;
+
+type PredictionChoiceKey = (typeof PREDICTION_FACTIONS)[number]["key"];
+
+function resolveWinnerCategory(city: CityEntity, owner: PlayerEntity | null): PredictionChoiceKey {
+  if (!owner) return "NEUTRAL";
+  if (owner.factionType === "USER") return "USER";
+  if (owner.nickname.includes("손권") || owner.nickname.includes("오")) return "AI_WU";
+  return "AI_WEI";
+}
+
 export function DonationSiegeModal({
   cities,
   playersById,
   onFocusCity,
   onClose,
 }: DonationSiegeModalProps) {
-  const nowMs = Date.now();
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [predictions, setPredictions] = useState<Record<string, PredictionChoiceKey>>({});
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(PREDICTION_STORAGE_KEY);
+      if (raw) setPredictions(JSON.parse(raw) as Record<string, PredictionChoiceKey>);
+    } catch {
+      // 무시
+    }
+  }, []);
+
+  const handleVotePrediction = (cityId: string, choice: PredictionChoiceKey) => {
+    soundEngine.playClick();
+    setPredictions((prev) => {
+      const next = { ...prev, [cityId]: choice };
+      try {
+        window.localStorage.setItem(PREDICTION_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // 무시
+      }
+      return next;
+    });
+  };
+
+  const impactStats = useMemo(() => {
+    let totalKrw = 0;
+    let confirmedKrw = 0;
+    let donatedCount = 0;
+    let holdingCount = 0;
+    let hitCount = 0;
+
+    for (const c of cities) {
+      const val = c.bounty?.estimatedValueKrw ?? 0;
+      totalKrw += val;
+      if (c.status === "DONATED") {
+        donatedCount += 1;
+        confirmedKrw += val;
+        const owner = c.ownerPlayerId ? playersById.get(c.ownerPlayerId) ?? null : null;
+        if (predictions[c.id] && predictions[c.id] === resolveWinnerCategory(c, owner)) {
+          hitCount += 1;
+        }
+      } else if (c.status === "HOLDING") {
+        holdingCount += 1;
+      }
+    }
+    return {
+      totalKrw,
+      confirmedKrw,
+      donatedCount,
+      holdingCount,
+      votedCount: Object.keys(predictions).length,
+      hitCount,
+    };
+  }, [cities, playersById, predictions]);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
       <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
-        <div className="flex items-center justify-between border-b border-bronze-500/30 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <Gift className="h-5 w-5 text-imperial-gold" />
+        <div className="flex items-center justify-between border-b border-bronze-500/30 bg-[#161F29]/95 px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded border border-emerald-400/50 bg-emerald-950/70">
+              <HeartHandshake className="h-5 w-5 text-emerald-300" />
+            </div>
             <div>
-              <h2 className="text-base font-bold text-imperial-gold">중원 5대 기부 성채 현황</h2>
+              <h2 className="text-base font-bold text-imperial-gold">
+                PosMul 중원 5대 기부 성채 · 승자 예측 &amp; 사회공헌 현황
+              </h2>
               <p className="text-[11px] text-bronze-300">
-                성채 함락 후 수성 카운트다운을 지켜내면 점령자/연맹 명의로 실제 기부물품이 전달됩니다.
+                즐겁게 공성·수성할수록 실제 지역사회에 기부물품이 전달되고, 승자 예측 적중 시 명예가 쌓입니다!
               </p>
             </div>
           </div>
@@ -42,40 +136,75 @@ export function DonationSiegeModal({
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
-          {/* Phase 2 예측 마켓 연동 미리보기 배너 */}
-          <div className="rounded-xl border border-sky-500/35 bg-sky-950/35 p-3 text-xs text-sky-200">
-            <div className="flex items-center gap-1.5 font-bold text-sky-300">
-              <Sparkles className="h-4 w-4" />
-              PosMul 예측 마켓 연동 예정 (Phase 2)
+          {/* PosMul 사회공헌 임팩트 요약 3카드 */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="rounded-lg border border-emerald-400/40 bg-emerald-950/35 p-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-300">
+                <Gift className="h-3.5 w-3.5" />
+                시즌 총 기부물품 풀
+              </div>
+              <p className="mt-1 font-mono text-lg font-black text-white">
+                {impactStats.totalKrw.toLocaleString()}원
+              </p>
+              <p className="text-[10px] text-emerald-200/80">
+                확정 전달 {impactStats.confirmedKrw.toLocaleString()}원 ({impactStats.donatedCount}/{cities.length}성채)
+              </p>
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-sky-200/80">
-              &ldquo;누가 이 성채를 최종 수성할 것인가?&rdquo; 예측 게임이 PosMul 본진과 연결되어,
-              PMP 예측 적중 시 유일하게 PMC가 발행됩니다. (공성 전 마감 · 타 세력 역베팅 차단)
-            </p>
+            <div className="rounded-lg border border-amber-400/40 bg-amber-950/30 p-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-300">
+                <Flame className="h-3.5 w-3.5" />
+                현재 공성·수성 격전지
+              </div>
+              <p className="mt-1 font-mono text-lg font-black text-amber-200">
+                {impactStats.holdingCount}개 성채 교전 중
+              </p>
+              <p className="text-[10px] text-amber-200/80">
+                성채 점령 후 수성 완료 시 기부자 명의 영구 등재
+              </p>
+            </div>
+            <div className="rounded-lg border border-sky-400/40 bg-sky-950/35 p-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-sky-300">
+                <Target className="h-3.5 w-3.5" />
+                &ldquo;그 성을 차지할 자는?&rdquo; 내 예측
+              </div>
+              <p className="mt-1 font-mono text-lg font-black text-sky-200">
+                참여 {impactStats.votedCount}건 · 적중 {impactStats.hitCount}건
+              </p>
+              <p className="text-[10px] text-sky-200/80">
+                아래 각 성채에서 최종 수성 세력을 1클릭 예측하세요!
+              </p>
+            </div>
           </div>
 
           {cities.map((city) => {
-            const owner = city.ownerPlayerId ? playersById.get(city.ownerPlayerId) : null;
+            const owner = city.ownerPlayerId ? playersById.get(city.ownerPlayerId) ?? null : null;
             const remain = getRemainingHoldSeconds(city, nowMs);
-            const durPct = Math.round((city.currentDurability / Math.max(1, city.maxDurability)) * 100);
+            const garrison = getCityGarrisonStatus({ city });
+            const myPick = predictions[city.id];
+            const actualWinner = city.status === "DONATED" ? resolveWinnerCategory(city, owner) : null;
+            const isPredictionHit = Boolean(actualWinner && myPick && actualWinner === myPick);
 
             return (
               <div
                 key={city.id}
-                className="rounded-xl border border-bronze-500/30 bg-ink-950/90 p-3.5"
+                className="rounded-xl border border-bronze-500/35 bg-ink-950/90 p-3.5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-bold text-white">{city.name}</span>
                       <span className="text-xs text-bronze-300">{city.regionName}</span>
                       <StatusBadge status={city.status} />
+                      <span className="rounded bg-black/50 px-1.5 py-0.5 font-mono text-[10px] text-rose-200">
+                        <Shield className="mr-0.5 inline h-3 w-3 text-rose-400" />
+                        수비 {garrison.aliveSquads}/{garrison.totalSquads}부대
+                      </span>
                     </div>
                     {city.bounty && (
                       <p className="mt-1 text-sm font-semibold text-imperial-gold">
-                        {city.bounty.bountyTitle}
+                        🎁 {city.bounty.bountyTitle}
                         <span className="ml-2 text-xs font-normal text-bronze-300">
-                          ({city.bounty.estimatedValueKrw.toLocaleString()}원 상당)
+                          ({city.bounty.estimatedValueKrw.toLocaleString()}원 상당 · {city.bounty.sponsorName})
                         </span>
                       </p>
                     )}
@@ -83,24 +212,25 @@ export function DonationSiegeModal({
                   <button
                     type="button"
                     onClick={() => {
+                      soundEngine.playClick();
                       onFocusCity(city.centerQ, city.centerR);
                       onClose();
                     }}
-                    className="flex items-center gap-1 rounded-lg border border-bronze-400/40 bg-ink-800 px-2.5 py-1.5 text-xs font-semibold text-imperial-parchment hover:bg-ink-700"
+                    className="tactics-btn-gold flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold"
                   >
-                    <MapPin className="h-3.5 w-3.5 text-imperial-gold" />
-                    ({city.centerQ}, {city.centerR}) 이동
+                    <MapPin className="h-3.5 w-3.5" />
+                    성채로 이동 · 공성
                   </button>
                 </div>
 
                 {/* 성벽 내구도 바 */}
                 <div className="mt-2.5">
                   <div className="flex justify-between text-[11px] text-stone-400">
-                    <span>성벽 내구도 {city.currentDurability} / {city.maxDurability}</span>
-                    <span>수비군 {city.garrisonPower.toLocaleString()}</span>
+                    <span>성벽 내구도 {city.currentDurability} / {city.maxDurability} ({garrison.durabilityPct}%)</span>
+                    <span>수비 병력 {garrison.currentTroops.toLocaleString()}명</span>
                   </div>
                   <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-ink-800">
-                    <div className="h-full bg-imperial-gold" style={{ width: `${durPct}%` }} />
+                    <div className="h-full bg-imperial-gold" style={{ width: `${garrison.durabilityPct}%` }} />
                   </div>
                 </div>
 
@@ -110,15 +240,60 @@ export function DonationSiegeModal({
                   </span>
                   {city.status === "HOLDING" && (
                     <span className="font-mono font-bold text-amber-300">
-                      수성 확정까지 {Math.floor(remain / 60)}분 {remain % 60}초
+                      🔥 수성 확정까지 {Math.floor(remain / 60)}분 {remain % 60}초
                     </span>
                   )}
                   {city.status === "DONATED" && city.bounty?.winnerLabel && (
                     <span className="flex items-center gap-1 font-bold text-emerald-300">
                       <Trophy className="h-3.5 w-3.5" />
-                      기부 확정: {city.bounty.winnerLabel}
+                      기부 전달 확정: {city.bounty.winnerLabel}
                     </span>
                   )}
+                </div>
+
+                {/* 실시간 승자 예측 투표 바 (PosMul 예측 마켓 연동 체험) */}
+                <div className="mt-2.5 rounded-lg border border-sky-500/30 bg-[#101824] p-2.5">
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-[10.5px]">
+                    <span className="flex items-center gap-1 font-bold text-sky-300">
+                      <Sparkles className="h-3 w-3" />
+                      {city.status === "DONATED"
+                        ? "최종 수성 예측 결과"
+                        : "누가 이 기부 성채를 최종 수성할까요? (예측 투표)"}
+                    </span>
+                    {isPredictionHit && (
+                      <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-300">
+                        <CheckCircle2 className="h-3 w-3" />
+                        예측 적중! (+명예)
+                      </span>
+                    )}
+                    {myPick && city.status !== "DONATED" && (
+                      <span className="font-semibold text-amber-200">
+                        선택 완료: {PREDICTION_FACTIONS.find((f) => f.key === myPick)?.label}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                    {PREDICTION_FACTIONS.map((fac) => {
+                      const picked = myPick === fac.key;
+                      const disabled = city.status === "DONATED";
+                      return (
+                        <button
+                          key={`${city.id}-${fac.key}`}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => handleVotePrediction(city.id, fac.key)}
+                          className={`rounded border px-2 py-1 text-[10px] font-bold transition ${
+                            picked
+                              ? `${fac.tone} ring-1 ring-amber-300`
+                              : "border-slate-700/80 bg-slate-900/75 text-slate-300 hover:border-sky-400/60 hover:text-white"
+                          } disabled:cursor-default disabled:opacity-65`}
+                        >
+                          {picked ? "✓ " : ""}
+                          {fac.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             );
@@ -139,8 +314,8 @@ function StatusBadge({ status }: { readonly status: CityEntity["status"] }) {
   const labels: Record<CityEntity["status"], string> = {
     LOCKED: "개방 예고",
     OPEN: "공성 가능",
-    HOLDING: "수성 공방중",
-    DONATED: "기부 확정",
+    HOLDING: "🔥 수성 공방중",
+    DONATED: "✓ 기부 확정",
   };
   return (
     <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${styles[status]}`}>

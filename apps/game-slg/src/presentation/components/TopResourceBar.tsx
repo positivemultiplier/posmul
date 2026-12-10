@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Compass, Crown, Gift, Settings, Shield, ShieldCheck, Trophy } from "lucide-react";
+import { Compass, Crown, Flame, Gift, Settings, Shield, ShieldCheck, Trophy } from "lucide-react";
 import type { MapBookmark, PlayerEntity, SeasonConfig, SquadEntity } from "@/domain/entities/game-models";
 import { computeSyncedResources } from "@/domain/services/resource-sync.service";
 import {
@@ -43,6 +43,7 @@ interface TopResourceBarProps {
   readonly onOpenAuth: () => void;
   readonly onOpenRanking?: () => void;
   readonly onChangeSpeed?: (speed: AllowedSpeedMultiplier) => void;
+  readonly onTriggerAiTick?: () => void;
 }
 
 /** 상단 자원·군주 HUD (개별 BGM·음소거·QoL 버튼은 모두 [설정] 모달로 깔끔히 일원화) */
@@ -59,6 +60,7 @@ export function TopResourceBar({
   onOpenAuth,
   onOpenRanking,
   onChangeSpeed,
+  onTriggerAiTick,
 }: TopResourceBarProps) {
   const [nowMs, setNowMs] = useState<number>(() =>
     player?.lastSyncedAt
@@ -189,6 +191,21 @@ export function TopResourceBar({
               >
                 {season.speedMultiplier}x {isAccelerated ? "테스트" : "라이브"}
               </span>
+            )}
+            {season.isTestSandbox !== false && onTriggerAiTick && (
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => {
+                  soundEngine.playWarDrum();
+                  onTriggerAiTick();
+                }}
+                title="AI 군벌(조조·손권·공손찬·유표)의 영토 확장 및 전황 1턴을 즉시 실행합니다"
+                className="flex items-center gap-1 rounded border border-purple-400/55 bg-purple-950/75 px-1.5 py-0.5 text-[10px] font-bold text-purple-200 transition hover:bg-purple-900/80 disabled:opacity-45"
+              >
+                <Flame className="h-3 w-3 text-amber-300" />
+                AI 진군
+              </button>
             )}
             {nightActive && (
               <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300">

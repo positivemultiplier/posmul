@@ -1,6 +1,7 @@
-import type { BattleReportEntity, GeneralEntity } from "../entities/game-models";
+import type { BattleReportEntity, GeneralEntity, PlayerGeneralEntity } from "../entities/game-models";
 import { analyzeBattleReport } from "../services/battle-analytics.service";
 import { simulateBattle } from "../services/battle-simulator.service";
+import { META_SPAR_OPPONENTS, runTacticalSparBattle } from "../services/tactical-spar.service";
 
 const ZHOU_YU_MOCK: GeneralEntity = {
   id: "g-zhou-yu",
@@ -170,5 +171,46 @@ describe("Sprint 12 — 전투 콤보 폭발 & 전술 분석·MVP 리플레이",
     expect(analytics.mvpName).toBe("유비");
     expect(analytics.combos.some((c) => c.label.includes("도원 인덕령"))).toBe(true);
     expect(analytics.coachingTip).toContain("화공");
+  });
+
+  it("전술 모의전(runTacticalSparBattle)은 4대 메타 강적 상대로 10회 승률·평균 콤보·리플레이를 즉시 산출한다", () => {
+    expect(META_SPAR_OPPONENTS).toHaveLength(4);
+    const myPg: PlayerGeneralEntity = {
+      id: "pg-zy",
+      playerId: "p-1",
+      generalId: ZHOU_YU_MOCK.id,
+      level: 18,
+      exp: 0,
+      stars: 2,
+      stamina: 120,
+      bonusMight: 0,
+      bonusIntellect: 12,
+      bonusLeadership: 6,
+      bonusSpeed: 4,
+      isAwakened: true,
+      tacticLevel: 4,
+      equippedTactic1: "적벽 동남풍",
+      equippedTactic2: "맹렬한 화염",
+      weaponCode: null,
+      mountCode: null,
+      bookCode: null,
+      general: ZHOU_YU_MOCK,
+    };
+
+    const spar = runTacticalSparBattle({
+      squadName: "강동 정예",
+      troopType: "ARCHER",
+      formation: "CRANE_WING",
+      troops: 3000,
+      myMembers: [myPg],
+      opponent: META_SPAR_OPPONENTS[3]!,
+      seed: 12345,
+    });
+
+    expect(spar.wins10 + spar.draws10 + spar.losses10).toBe(10);
+    expect(spar.winRate10).toBeGreaterThanOrEqual(0);
+    expect(spar.winRate10).toBeLessThanOrEqual(100);
+    expect(spar.report.rounds.length).toBeGreaterThan(0);
+    expect(spar.analytics.mvpName).toBe("주유");
   });
 });

@@ -7,6 +7,7 @@ import {
   getGeneralBuildProfile,
 } from "@/domain/services/general-build-guide";
 import {
+  getKeyTacticForGeneral,
   getTacticByName,
   TACTIC_CATEGORY_META,
   TACTIC_SCALING_META,
@@ -48,6 +49,10 @@ export function GeneralTacticSlotsCard({
 }: GeneralTacticSlotsCardProps) {
   const g = current.general;
   const profile = getGeneralBuildProfile(g);
+  const keyTactic = getKeyTacticForGeneral(g.code);
+  const hasKeyTacticEquipped = Boolean(
+    keyTactic && (tactic1 === keyTactic.name || tactic2 === keyTactic.name)
+  );
   const buildEval = evaluateGeneralTacticBuild(g, tactic1, tactic2);
   const scaleMeta = TACTIC_SCALING_META[profile.primaryScaling];
   const spec1 = getTacticByName(tactic1);
@@ -121,16 +126,53 @@ export function GeneralTacticSlotsCard({
               type="button"
               onClick={() => {
                 soundEngine.playClick();
-                onChangeTactic1(profile.bestTactics[0]);
-                onChangeTactic2(profile.bestTactics[1]);
+                if (keyTactic) {
+                  const secondBest =
+                    profile.bestTactics.find((t) => t !== keyTactic.name) ?? profile.bestTactics[1];
+                  onChangeTactic1(keyTactic.name);
+                  onChangeTactic2(secondBest);
+                } else {
+                  onChangeTactic1(profile.bestTactics[0]);
+                  onChangeTactic2(profile.bestTactics[1]);
+                }
               }}
               className="tactics-btn-gold flex items-center gap-1 rounded-[2px] px-2 py-0.5 text-[10px] font-bold"
             >
               <Sparkles className="h-3 w-3" />
-              정답 추천 세팅
+              {keyTactic ? "키전법+콤보 추천 세팅" : "정답 추천 세팅"}
             </button>
           </div>
         </div>
+
+        {/* 전용 키전법 동시해금 공명(+18%) 안내 스트립 */}
+        {keyTactic && (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-[10.5px] ${
+              hasKeyTacticEquipped
+                ? "border-orange-400/75 bg-orange-950/55 text-orange-100"
+                : "border-amber-400/45 bg-[#231F16] text-amber-200/90"
+            }`}
+          >
+            <span>
+              <strong>★ 전용 키전법 [{keyTactic.name}]</strong>{" "}
+              {hasKeyTacticEquipped
+                ? "공명 활성! 전투 중 고유전법·키전법 위력 +18% & 극폭발 콤보 해방!"
+                : "장착 시 고유전법과 공명해 +18% 폭발 보너스가 열립니다."}
+            </span>
+            {!hasKeyTacticEquipped && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onChangeTactic1(keyTactic.name);
+                }}
+                className="rounded border border-amber-300/70 bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-100 hover:bg-amber-800/70"
+              >
+                슬롯2 즉시 장착
+              </button>
+            )}
+          </div>
+        )}
 
         {/* 슬롯 1: 고유 전법 (고정) */}
         <div className="rounded-[2px] border border-[#DFC186]/50 bg-[#211E17] p-2.5">
