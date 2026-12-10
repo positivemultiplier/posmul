@@ -5,6 +5,12 @@ import { drawAllianceRallyMarkers, drawWorldBossMarkers } from "./boss-rally-ove
 import { drawWorldCityLabels } from "./city-label-overlay";
 import { drawGarrisonedSquadMarkers, drawRematchStandbyMarker, type GarrisonedSquadMarker } from "./garrison-rematch-overlay";
 import { drawTileBattleClash } from "./hex-city-models";
+import {
+  drawAnimatedMarchArrowPath,
+  drawLiveBattleMarchEvents,
+  type LiveClashBurstEvent,
+  type LiveMarchArrowEvent,
+} from "./live-battle-march-overlay";
 import { drawMacroCityRegionColors, drawRoadsAndPreviewPath } from "./macro-region-and-road-overlay";
 import { MAP_HEX_SIZE, MAP_ISO_Y } from "./map-projection";
 import type { WorldCameraState } from "./pixi-world-engine";
@@ -16,6 +22,8 @@ const ISO_Y = MAP_ISO_Y;
 const EMPTY_WORLD_BOSSES: ReadonlyArray<WorldBossEntity> = [];
 const EMPTY_ACTIVE_RALLIES: ReadonlyArray<AllianceRallyEntity> = [];
 const EMPTY_GARRISONED_SQUADS: ReadonlyArray<GarrisonedSquadMarker> = [];
+const EMPTY_LIVE_ARROWS: ReadonlyArray<LiveMarchArrowEvent> = [];
+const EMPTY_LIVE_CLASHES: ReadonlyArray<LiveClashBurstEvent> = [];
 
 const PROVINCE_LABELS: ReadonlyArray<{
   readonly q: number;
@@ -91,6 +99,8 @@ export interface RenderTopOverlayParams {
   readonly worldBosses?: ReadonlyArray<WorldBossEntity>;
   readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
   readonly garrisonedSquads?: ReadonlyArray<GarrisonedSquadMarker>;
+  readonly liveMarchArrows?: ReadonlyArray<LiveMarchArrowEvent>;
+  readonly liveClashBursts?: ReadonlyArray<LiveClashBurstEvent>;
   readonly previewRoadSteps?: ReadonlyArray<{ readonly q: number; readonly r: number }>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
   readonly highlightedTileKeys: ReadonlySet<string>;
@@ -119,6 +129,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     worldBosses = EMPTY_WORLD_BOSSES,
     activeRallies = EMPTY_ACTIVE_RALLIES,
     garrisonedSquads = EMPTY_GARRISONED_SQUADS,
+    liveMarchArrows = EMPTY_LIVE_ARROWS,
+    liveClashBursts = EMPTY_LIVE_CLASHES,
     previewRoadSteps,
     selectedCoord,
     highlightedTileKeys,
@@ -341,16 +353,19 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     const progress = Math.max(0, Math.min(1, (nowMs - moveStartMs) / Math.max(1, endMs - moveStartMs)));
     const remainSec = Math.max(0, Math.ceil((endMs - nowMs) / 1000));
 
-    ctx.save();
-    ctx.setLineDash(isReturn ? [10, 4] : [7, 5]);
-    ctx.lineDashOffset = -(nowMs / (isReturn ? 18 : 35)) % 14;
-    ctx.strokeStyle = isReturn ? "#34D399" : isMine ? "#38BDF8" : "#F87171";
-    ctx.lineWidth = isReturn ? 3.0 : 2.6;
-    ctx.beginPath();
-    ctx.moveTo(originPx.x, originPx.y);
-    ctx.lineTo(targetPx.x, targetPx.y);
-    ctx.stroke();
-    ctx.restore();
+    drawAnimatedMarchArrowPath({
+      ctx,
+      x1: originPx.x,
+      y1: originPx.y,
+      x2: targetPx.x,
+      y2: targetPx.y,
+      strokeColor: isReturn ? "#34D399" : isMine ? "#38BDF8" : "#F87171",
+      glowColor: isReturn ? "#A7F3D0" : isMine ? "#FEF08A" : "#FECACA",
+      lineWidth: isReturn ? 3.2 : 3.0,
+      dashed: isReturn,
+      nowMs,
+      speedDivisor: isReturn ? 16 : 24,
+    });
 
     const curX = originPx.x + (targetPx.x - originPx.x) * progress;
     const curY = originPx.y + (targetPx.y - originPx.y) * progress;
@@ -419,6 +434,18 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(tagText, curX, curY + avatarR + 10.5);
+  }
+
+  // 7-0. 실시간 연참 돌격 화살표 · 패배 적군 본성 강제 귀환("집으로 보내기!") 이동 · 쌍검 충돌 불꽃
+  if (liveMarchArrows.length > 0 || liveClashBursts.length > 0) {
+    drawLiveBattleMarchEvents({
+      ctx,
+      hexSize: HEX_SIZE,
+      liveArrows: liveMarchArrows,
+      liveClashes: liveClashBursts,
+      getCachedPortrait,
+      nowMs,
+    });
   }
 
   // 7-1. 전략 줌아웃 모드 (zoom < 0.62): 웅장한 금빛 고지도 대지명 + 세력별 대형 깃발 배지

@@ -12,6 +12,7 @@ import type {
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import type { GarrisonedSquadMarker } from "./garrison-rematch-overlay";
 import { renderTopWorldOverlay } from "./hud-overlay-renderer";
+import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "./live-battle-march-overlay";
 import { MAP_HEX_SIZE, MAP_ISO_Y } from "./map-projection";
 import { PixiWorldEngine, type WorldCameraState } from "./pixi-world-engine";
 import type { AtmosphereMode } from "./world-atmosphere-overlay";
@@ -57,6 +58,8 @@ interface HexMapCanvasProps {
   readonly worldBosses?: ReadonlyArray<WorldBossEntity>;
   readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
   readonly garrisonedSquads?: ReadonlyArray<GarrisonedSquadMarker>;
+  readonly liveMarchArrows?: ReadonlyArray<LiveMarchArrowEvent>;
+  readonly liveClashBursts?: ReadonlyArray<LiveClashBurstEvent>;
   readonly previewRoadSteps?: ReadonlyArray<{ readonly q: number; readonly r: number }>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
   readonly focusCoord: { readonly q: number; readonly r: number; readonly nonce: number } | null;
@@ -97,6 +100,8 @@ export function HexMapCanvas({
   worldBosses = EMPTY_WORLD_BOSSES,
   activeRallies = EMPTY_ACTIVE_RALLIES,
   garrisonedSquads = EMPTY_GARRISONED_SQUADS,
+  liveMarchArrows,
+  liveClashBursts,
   previewRoadSteps,
   selectedCoord,
   focusCoord,
@@ -153,6 +158,8 @@ export function HexMapCanvas({
     worldBosses,
     activeRallies,
     garrisonedSquads,
+    liveMarchArrows,
+    liveClashBursts,
     previewRoadSteps,
     selectedCoord,
     highlightedTileKeys,
@@ -169,6 +176,8 @@ export function HexMapCanvas({
     worldBosses,
     activeRallies,
     garrisonedSquads,
+    liveMarchArrows,
+    liveClashBursts,
     previewRoadSteps,
     selectedCoord,
     highlightedTileKeys,
@@ -370,6 +379,8 @@ export function HexMapCanvas({
         worldBosses: latest.worldBosses,
         activeRallies: latest.activeRallies,
         garrisonedSquads: latest.garrisonedSquads,
+        liveMarchArrows: latest.liveMarchArrows,
+        liveClashBursts: latest.liveClashBursts,
         previewRoadSteps: latest.previewRoadSteps,
         selectedCoord: latest.selectedCoord,
         highlightedTileKeys: latest.highlightedTileKeys,
