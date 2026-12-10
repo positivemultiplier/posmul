@@ -13,12 +13,20 @@ import { setSeasonSpeedAction } from "@/app/actions/dev-harness.actions";
 import type { PolicyCode } from "@/domain/entities/game-models";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import {
+  createAiGarrisonDefenseStack,
+  findBestFrontlineGarrisonCoord,
+  simulateGarrisonBreakthrough,
+  type GarrisonBreakthroughResult,
+  type TileGarrisonStack,
+} from "@/domain/services/garrison-stack-breakthrough.service";
+import {
   findOccupyingCity,
   findOccupyingHomeCastle,
   isFriendlyAdjacentToCityFootprint,
 } from "@/domain/services/map-footprint-policy";
 import { countOwnedTilesAndRoads, findAutoRoadPath, findLowestAbandonableTile } from "@/domain/services/road-and-region-policy";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
+import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { HexMapCanvas, type AtmosphereMode, type GarrisonedSquadMarker, type ViewportTileBounds } from "../canvas/HexMapCanvas";
 import { useCoreGameActions } from "../hooks/useCoreGameActions";
@@ -31,6 +39,7 @@ import { BottomCommandDock } from "./BottomCommandDock";
 import { ChatDrawerWidget } from "./ChatDrawerWidget";
 import type { ChronicleModalTab } from "./ChronicleAndBossModal";
 import { GameModalLayer, type ActiveModal } from "./GameModalLayer";
+import { GarrisonBreakthroughModal } from "./GarrisonBreakthroughModal";
 import { MapControlWidget, type ZoomCommand } from "./MapControlWidget";
 import { MinimapOverlay } from "./MinimapOverlay";
 import { NpcCityInspectorOverlay } from "./NpcCityInspectorOverlay";
@@ -73,7 +82,27 @@ export function GameViewportClient({
   const [showTileLevels, setShowTileLevels] = useState<boolean>(true);
   const [showSupplyRange, setShowSupplyRange] = useState<boolean>(true);
   const [atmosphere, setAtmosphere] = useState<AtmosphereMode>("DAY");
+  const [enemyStacksByKey, setEnemyStacksByKey] = useState<Record<string, TileGarrisonStack>>({});
+  const [breakthroughResult, setBreakthroughResult] = useState<GarrisonBreakthroughResult | null>(null);
   const [zoomCommand, setZoomCommand] = useState<ZoomCommand | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("posmul_slg_enemy_garrison_stacks_v1");
+      if (raw) setEnemyStacksByKey(JSON.parse(raw) as Record<string, TileGarrisonStack>);
+    } catch {
+      // 무시
+    }
+  }, []);
+
+  const persistStacks = useCallback((next: Record<string, TileGarrisonStack>) => {
+    setEnemyStacksByKey(next);
+    try {
+      window.localStorage.setItem("posmul_slg_enemy_garrison_stacks_v1", JSON.stringify(next));
+    } catch {
+      // 무시
+    }
+  }, []);
   const [isStrategicZoom, setIsStrategicZoom] = useState<boolean>(false);
   const [highlightedTileKeys, setHighlightedTileKeys] = useState<Set<string>>(() => new Set());
   const [viewportBounds, setViewportBounds] = useState<ViewportTileBounds | null>(null);
@@ -152,7 +181,8 @@ export function GameViewportClient({
 
   const garrisonedSquads = useMemo<ReadonlyArray<GarrisonedSquadMarker>>(() => {
     const pgById = new Map(snapshot.myGenerals.map((pg) => [pg.id, pg]));
-    return snapshot.mySquads
+    const generalByCode = new Map(snapshot.allGenerals.map((g) => [g.code, g]));
+    const friendlyMarkers: GarrisonedSquadMarker[] = snapshot.mySquads
       .filter((sq) => sq.status === "GARRISONED" && sq.currentQ !== null && sq.currentR !== null)
       .map((sq) => {
         const cmd = sq.commanderPgId ? pgById.get(sq.commanderPgId) : null;
@@ -163,10 +193,35 @@ export function GameViewportClient({
           r: sq.currentR as number,
           troopsCount: sq.troopsCount,
           commanderName: cmd?.general.name ?? null,
-          commanderPortraitUrl: cmd?.general.portraitUrl ?? null,
+          commanderPortraitUrl: cmd?.general ? resolveGeneralPortraitUrl(cmd.general) : null,
+          side: "FRIENDLY",
+          stackCount: 1,
         };
       });
-  }, [snapshot.mySquads, snapshot.myGenerals]);
+
+    const enemyMarkers: GarrisonedSquadMarker[] = Object.values(enemyStacksByKey)
+      .map((stk) => {
+        const aliveUnits = stk.units.filter((u) => u.status === "GARRISONED" && u.currentTroops > 0);
+        if (aliveUnits.length === 0) return null;
+        const lead = aliveUnits[0]!;
+        const matchedGen = generalByCode.get(lead.commanderCode);
+        const totalTroops = aliveUnits.reduce((acc, u) => acc + u.currentTroops, 0);
+        return {
+          id: `enemy-stack-${stk.q}-${stk.r}`,
+          name: stk.label,
+          q: stk.q,
+          r: stk.r,
+          troopsCount: totalTroops,
+          commanderName: lead.commanderName,
+          commanderPortraitUrl: matchedGen ? resolveGeneralPortraitUrl(matchedGen) : null,
+          side: "ENEMY" as const,
+          stackCount: aliveUnits.length,
+        };
+      })
+      .filter((m): m is NonNullable<typeof m> => Boolean(m));
+
+    return [...friendlyMarkers, ...enemyMarkers];
+  }, [snapshot.mySquads, snapshot.myGenerals, snapshot.allGenerals, enemyStacksByKey]);
 
   const { territoryCount: ownedTileCount, roadCount } = useMemo(
     () => countOwnedTilesAndRoads(snapshot.tiles, snapshot.myPlayer?.id),
@@ -313,6 +368,80 @@ export function GameViewportClient({
     return () => window.clearInterval(id);
   }, [snapshot.season.isTestSandbox, snapshot.season.speedMultiplier, handleTriggerAiTick]);
 
+  const handleSpawnEnemyGarrisonAt = useCallback(
+    (q: number, r: number, difficulty: "STANDARD" | "ELITE" = "STANDARD") => {
+      const key = `${q},${r}`;
+      const stack = createAiGarrisonDefenseStack({ q, r, difficulty });
+      persistStacks({ ...enemyStacksByKey, [key]: stack });
+      setFocusCoord({ q, r, nonce: Date.now() });
+      setSelectedCoord({ q, r });
+      showToast("ok", `🛡️ (${q}, ${r})에 ${stack.label}이 집결했습니다! 부대를 돌격시켜 연참 돌파에 도전하세요!`);
+    },
+    [enemyStacksByKey, persistStacks, showToast]
+  );
+
+  const handleSpawnFrontlineEnemyGarrison = useCallback(() => {
+    if (!snapshot.myPlayer) {
+      showToast("err", "먼저 군주를 생성해 주세요.");
+      return;
+    }
+    const best = findBestFrontlineGarrisonCoord({
+      tiles: snapshot.tiles,
+      myPlayerId: snapshot.myPlayer.id,
+      homeQ: snapshot.myPlayer.homeQ,
+      homeR: snapshot.myPlayer.homeR,
+    });
+    if (!best) {
+      showToast("err", "적 주둔 방어선을 배치할 인접 전선 타일을 찾지 못했습니다.");
+      return;
+    }
+    handleSpawnEnemyGarrisonAt(best.q, best.r, "STANDARD");
+  }, [snapshot.myPlayer, snapshot.tiles, handleSpawnEnemyGarrisonAt, showToast]);
+
+  const handleBreakthroughStack = useCallback(
+    (squadId: string, q: number, r: number) => {
+      const key = `${q},${r}`;
+      const stack = enemyStacksByKey[key];
+      if (!stack) return;
+      const squad = snapshot.mySquads.find((s) => s.id === squadId);
+      if (!squad) return;
+      const pgById = new Map(snapshot.myGenerals.map((pg) => [pg.id, pg]));
+      const myMembers = [squad.commanderPgId, squad.vice1PgId, squad.vice2PgId]
+        .map((id) => (id ? pgById.get(id) : undefined))
+        .filter((pg): pg is NonNullable<typeof pg> => Boolean(pg));
+      if (myMembers.length === 0) {
+        showToast("err", "부대에 주장이 배치되어 있지 않습니다.");
+        return;
+      }
+
+      const res = simulateGarrisonBreakthrough({
+        stack,
+        squadName: squad.name,
+        troopType: squad.troopType,
+        formation: squad.formation ?? "BALANCED",
+        troops: Math.max(1500, squad.troopsCount),
+        myMembers,
+      });
+
+      const nextStacks = { ...enemyStacksByKey };
+      if (res.updatedStack) {
+        nextStacks[key] = res.updatedStack;
+      } else {
+        delete nextStacks[key];
+      }
+      persistStacks(nextStacks);
+      setSelectedCoord(null);
+      setBreakthroughResult(res);
+      showToast(
+        "ok",
+        res.enemiesSentHomeCount > 0
+          ? `${res.streakTitle} 적 ${res.enemiesSentHomeCount}부대를 본성으로 돌려보냈습니다!`
+          : `전선 교착! 후속 부대를 이어서 투입해 남은 ${res.remainingEnemyCount}부대를 격파하세요!`
+      );
+    },
+    [enemyStacksByKey, snapshot.mySquads, snapshot.myGenerals, persistStacks, showToast]
+  );
+
   const openChronicleModal = (tab?: ChronicleModalTab) => {
     soundEngine.playClick();
     setChronicleDefaultTab(tab ?? (claimableChronicles > 0 ? "CHRONICLE" : "BOSS"));
@@ -374,6 +503,7 @@ export function GameViewportClient({
           onTriggerAiTick={() => {
             void handleTriggerAiTick(false);
           }}
+          onSpawnEnemyGarrison={handleSpawnFrontlineEnemyGarrison}
         />
         <WorldTickerBar cities={snapshot.cities} players={snapshot.players} />
       </div>
@@ -557,6 +687,7 @@ export function GameViewportClient({
             allTiles={snapshot.tiles}
             city={null}
             occupyingHomeOwner={selectedHomeOwner}
+            enemyGarrisonStack={enemyStacksByKey[`${selectedTile.q},${selectedTile.r}`] ?? null}
             boss={selectedBoss}
             owner={selectedOwner}
             myPlayer={snapshot.myPlayer}
@@ -582,6 +713,8 @@ export function GameViewportClient({
             onScoutTile={s5.handleScoutTile}
             onToggleBookmark={s5.handleToggleBookmark}
             onAttackBoss={(bossId, squadId) => { handleAttackBoss(bossId, squadId); setSelectedCoord(null); }}
+            onBreakthroughStack={handleBreakthroughStack}
+            onSpawnAiStackAtTile={(q, r) => handleSpawnEnemyGarrisonAt(q, r, "STANDARD")}
             onCreateRally={(input) => { handleCreateRally(input); setSelectedCoord(null); }}
             onTileAction={handleTileAction}
             onAbandonTile={(q, r) => runAction(() => abandonTileAction({ q, r }), `(${q}, ${r}) 영토를 포기했습니다.`, () => setSelectedCoord(null))}
@@ -610,6 +743,23 @@ export function GameViewportClient({
         onOpenSettings={() => setModal("SETTINGS")}
         onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
       />
+
+      {breakthroughResult && (
+        <GarrisonBreakthroughModal
+          result={breakthroughResult}
+          currentStack={enemyStacksByKey[`${breakthroughResult.q},${breakthroughResult.r}`] ?? null}
+          allGenerals={snapshot.allGenerals}
+          mySquads={snapshot.mySquads}
+          onFollowUpCharge={(squadId) =>
+            handleBreakthroughStack(squadId, breakthroughResult.q, breakthroughResult.r)
+          }
+          onRespawnStack={(difficulty) => {
+            setBreakthroughResult(null);
+            handleSpawnEnemyGarrisonAt(breakthroughResult.q, breakthroughResult.r, difficulty);
+          }}
+          onClose={() => setBreakthroughResult(null)}
+        />
+      )}
 
       {/* 모달 레이어 */}
       <GameModalLayer

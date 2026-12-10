@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Castle, Compass, Flag, RotateCcw, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
+import { Castle, Compass, Flame, Flag, RotateCcw, Shield, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
 import type {
   BookmarkKind,
   CityEntity,
@@ -16,6 +16,7 @@ import type {
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { evaluateMainCastleEligibility } from "@/domain/services/map-footprint-policy";
+import type { TileGarrisonStack } from "@/domain/services/garrison-stack-breakthrough.service";
 import { calculateMarchDurationSeconds } from "@/domain/services/territory-policy";
 import {
   calculateMarchMorale,
@@ -35,6 +36,8 @@ interface TileInspectorSheetProps {
   readonly city: CityEntity | null;
   /** 클릭한 타일이 7타일(반경 1) 유저/AI 주성 영지 내부일 때 해당 주성 군주 */
   readonly occupyingHomeOwner?: PlayerEntity | null;
+  /** 타일 위 적 주둔 방어선(다부대 스택) */
+  readonly enemyGarrisonStack?: TileGarrisonStack | null;
   readonly boss?: WorldBossEntity | null;
   readonly owner: PlayerEntity | null;
   readonly myPlayer: PlayerEntity | null;
@@ -54,6 +57,8 @@ interface TileInspectorSheetProps {
     target: { q: number; r: number; label: string; kind: BookmarkKind }
   ) => void;
   readonly onAttackBoss?: (bossId: string, squadId: string) => void;
+  readonly onBreakthroughStack?: (squadId: string, q: number, r: number) => void;
+  readonly onSpawnAiStackAtTile?: (q: number, r: number) => void;
   readonly onCreateRally?: (input: CreateRallyInput) => void;
   readonly onTileAction: (params: {
     q: number;
@@ -80,9 +85,9 @@ const TERRAIN_KR: Record<string, string> = {
 };
 
 export function TileInspectorSheet({
-  tile, allTiles = [], city, occupyingHomeOwner = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
+  tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   roadStepCount = 0, autoReplaceVictim = null,
-  onDispatchMarch, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onCreateRally, onTileAction, onAbandonTile, onOpenMyCastle, onOpenMySquad, onClose,
+  onDispatchMarch, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
   const dispatchableSquads = mySquads.filter(
     (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
@@ -274,6 +279,56 @@ export function TileInspectorSheet({
         </div>
       )}
 
+      {/* 적 주둔 방어선(다부대 스택) 카드 — 연참 돌파 & 집으로 보내기! */}
+      {enemyGarrisonStack && (
+        <div className="mt-3 space-y-2 rounded-[2px] border border-orange-400/65 bg-gradient-to-b from-[#2B1310] to-[#171820] p-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="flex items-center gap-1 font-black text-orange-200">
+              <Flame className="h-3.5 w-3.5 text-orange-400" />
+              {enemyGarrisonStack.label}
+            </span>
+            <span className="font-mono text-[10.5px] font-bold text-amber-200">
+              {enemyGarrisonStack.units.filter((u) => u.status === "GARRISONED" && u.currentTroops > 0).length}부대 주둔 · 총{" "}
+              {enemyGarrisonStack.units
+                .reduce((acc, u) => acc + (u.status === "GARRISONED" ? u.currentTroops : 0), 0)
+                .toLocaleString()}
+              명
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {enemyGarrisonStack.units.map((u, idx) => {
+              const alive = u.status === "GARRISONED" && u.currentTroops > 0;
+              return (
+                <span
+                  key={u.id}
+                  className={`rounded-[2px] border px-1.5 py-0.5 text-[9.5px] font-bold ${
+                    alive
+                      ? "border-rose-400/60 bg-rose-950/75 text-rose-100"
+                      : "border-emerald-400/40 bg-emerald-950/50 text-emerald-300/80 line-through"
+                  }`}
+                >
+                  {idx + 1}.{u.commanderName} {alive ? `(${u.currentTroops.toLocaleString()})` : "귀환"}
+                </span>
+              );
+            })}
+          </div>
+          {onBreakthroughStack && activeSquad && (
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => {
+                soundEngine.playWarDrum();
+                onBreakthroughStack(activeSquad.id, tile.q, tile.r);
+              }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-[2px] border border-amber-300/80 bg-gradient-to-r from-[#B83227] via-[#D94A1E] to-[#B83227] px-3 py-2 text-xs font-black text-white shadow-lg transition hover:brightness-115 disabled:opacity-45"
+            >
+              <Flame className="h-4 w-4 text-amber-200" />
+              🔥 주둔 방어선 돌격! (연참 · 집으로 보내기)
+            </button>
+          )}
+        </div>
+      )}
+
       {/* 중원 월드 보스 카드 */}
       {boss && (
         <TileBossCard
@@ -456,6 +511,20 @@ export function TileInspectorSheet({
                         : "인접 영토 개척 출진"}
                 {estSeconds !== null ? ` (${estSeconds}초)` : ""}
               </button>
+
+              {!enemyGarrisonStack && !isEnemyHomeCluster && season.isTestSandbox !== false && onSpawnAiStackAtTile && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playWarDrum();
+                    onSpawnAiStackAtTile(tile.q, tile.r);
+                  }}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-[2px] border border-rose-400/50 bg-rose-950/50 px-3 py-1.5 text-[11px] font-bold text-rose-200 hover:bg-rose-900/60"
+                >
+                  <Shield className="h-3.5 w-3.5 text-orange-300" />
+                  이 타일에 AI 주둔 5부대 방어선 소환 (연참 테스트)
+                </button>
+              )}
 
               {city && myPlayer.allianceId && onCreateRally && activeSquad && (
                 <button

@@ -44,6 +44,7 @@ interface TopResourceBarProps {
   readonly onOpenRanking?: () => void;
   readonly onChangeSpeed?: (speed: AllowedSpeedMultiplier) => void;
   readonly onTriggerAiTick?: () => void;
+  readonly onSpawnEnemyGarrison?: () => void;
 }
 
 /** 상단 자원·군주 HUD (개별 BGM·음소거·QoL 버튼은 모두 [설정] 모달로 깔끔히 일원화) */
@@ -61,6 +62,7 @@ export function TopResourceBar({
   onOpenRanking,
   onChangeSpeed,
   onTriggerAiTick,
+  onSpawnEnemyGarrison,
 }: TopResourceBarProps) {
   const [nowMs, setNowMs] = useState<number>(() =>
     player?.lastSyncedAt
@@ -205,6 +207,21 @@ export function TopResourceBar({
               >
                 <Flame className="h-3 w-3 text-amber-300" />
                 AI 진군
+              </button>
+            )}
+            {season.isTestSandbox !== false && onSpawnEnemyGarrison && (
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => {
+                  soundEngine.playWarDrum();
+                  onSpawnEnemyGarrison();
+                }}
+                title="내 전선 바로 앞에 적 주둔 5부대 방어선을 소환해 연참 돌파(집으로 보내기)를 즉시 테스트합니다"
+                className="flex items-center gap-1 rounded border border-rose-400/65 bg-rose-950/80 px-1.5 py-0.5 text-[10px] font-bold text-rose-200 transition hover:bg-rose-900/85 disabled:opacity-45"
+              >
+                <Shield className="h-3 w-3 text-orange-300" />
+                적 주둔 소환
               </button>
             )}
             {nightActive && (

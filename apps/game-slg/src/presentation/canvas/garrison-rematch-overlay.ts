@@ -1,7 +1,7 @@
 import type { MarchEntity } from "@/domain/entities/game-models";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 
-/** 월드맵 현지 주둔(GARRISONED) 부대 마커 인터페이스 */
+/** 월드맵 현지 주둔(GARRISONED) 및 적 주둔 스택 마커 인터페이스 */
 export interface GarrisonedSquadMarker {
   readonly id: string;
   readonly name: string;
@@ -10,6 +10,8 @@ export interface GarrisonedSquadMarker {
   readonly troopsCount: number;
   readonly commanderName: string | null;
   readonly commanderPortraitUrl: string | null;
+  readonly side?: "FRIENDLY" | "ENEMY";
+  readonly stackCount?: number;
 }
 
 /** 주장 원형 초상화 렌더링 헬퍼 (이미지 없을 시 세력 이니셜 폴백) */
@@ -140,33 +142,49 @@ export function drawGarrisonedSquadMarkers(
 
     const cx = x - 4 + slotIdx * 20;
     const cy = y - 6 - (slotIdx % 2) * 5;
-    const avatarR = 15;
+    const isEnemy = squad.side === "ENEMY";
+    const stackCount = squad.stackCount ?? 1;
+    const avatarR = isEnemy ? 16 : 15;
     const portraitImg = getCachedPortrait(squad.commanderPortraitUrl);
 
     ctx.save();
 
-    // 1. 에메랄드 방패 외곽 은은한 글로우
-    const glow = ctx.createRadialGradient(cx, cy, avatarR - 2, cx, cy, avatarR + 7);
-    glow.addColorStop(0, "rgba(16, 185, 129, 0.36)");
-    glow.addColorStop(1, "rgba(16, 185, 129, 0)");
+    // 0. 다부대 주둔 스택일 경우 뒤쪽에 겹쳐 쌓인 부대 실루엣(최대 2겹) 표현!
+    if (stackCount >= 2) {
+      const ghostLayers = Math.min(2, stackCount - 1);
+      for (let g = ghostLayers; g >= 1; g--) {
+        ctx.fillStyle = isEnemy ? "rgba(127, 29, 29, 0.85)" : "rgba(6, 78, 59, 0.85)";
+        ctx.strokeStyle = isEnemy ? "#FB923C" : "#34D399";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(cx + g * 5.5, cy - g * 2.5, avatarR - 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // 1. 방패 외곽 은은한 글로우 (아군=에메랄드 / 적군 주둔 스택=진홍·주황)
+    const glow = ctx.createRadialGradient(cx, cy, avatarR - 2, cx, cy, avatarR + 8);
+    glow.addColorStop(0, isEnemy ? "rgba(239, 68, 68, 0.52)" : "rgba(16, 185, 129, 0.36)");
+    glow.addColorStop(1, isEnemy ? "rgba(239, 68, 68, 0)" : "rgba(16, 185, 129, 0)");
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(cx, cy, avatarR + 7, 0, Math.PI * 2);
+    ctx.arc(cx, cy, avatarR + 8, 0, Math.PI * 2);
     ctx.fill();
 
-    // 2. 주장 장수 원형 얼굴 (반지름 15px)
+    // 2. 주장 장수 원형 얼굴
     drawCircularPortrait({
       ctx,
       cx,
       cy,
       radius: avatarR - 1,
       portraitImg,
-      fallbackBg: "#064E3B",
+      fallbackBg: isEnemy ? "#7F1D1D" : "#064E3B",
       fallbackChar: (squad.commanderName ?? squad.name).slice(0, 1) || "주",
     });
 
-    // 3. 에메랄드 + 황금 이중 방패 링
-    ctx.strokeStyle = "#10B981";
+    // 3. 이중 방패 링
+    ctx.strokeStyle = isEnemy ? "#EF4444" : "#10B981";
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.arc(cx, cy, avatarR + 0.8, 0, Math.PI * 2);
@@ -178,28 +196,47 @@ export function drawGarrisonedSquadMarkers(
     ctx.arc(cx, cy, avatarR - 1.4, 0, Math.PI * 2);
     ctx.stroke();
 
-    // 우상단 미니 방패 문장
-    drawMiniShieldBadge(ctx, cx + avatarR * 0.78, cy - avatarR * 0.72);
+    // 우상단 스택 카운트 배지 (×5) 또는 미니 방패 문장
+    if (stackCount >= 2 || isEnemy) {
+      const sx = cx + avatarR * 0.78;
+      const sy = cy - avatarR * 0.72;
+      ctx.fillStyle = isEnemy ? "#B91C1C" : "#047857";
+      ctx.strokeStyle = "#FEF08A";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#FFFBEB";
+      ctx.font = "900 9px monospace";
+      ctx.fillText(`×${stackCount}`, sx, sy + 0.5);
+    } else {
+      drawMiniShieldBadge(ctx, cx + avatarR * 0.78, cy - avatarR * 0.72);
+    }
 
-    // 4. 하단 깔끔한 배지: [주둔 · N명]
-    const badgeText = `[주둔 · ${squad.troopsCount}명]`;
+    // 4. 하단 깔끔한 배지: 적 주둔 스택 또는 아군 주둔
+    const badgeText = isEnemy
+      ? `⚔ 적 주둔 ×${stackCount} · ${squad.troopsCount.toLocaleString()}명`
+      : `[주둔 · ${squad.troopsCount.toLocaleString()}명]`;
     ctx.font = "bold 8.5px sans-serif";
-    const badgeW = Math.max(66, Math.ceil(ctx.measureText(badgeText).width) + 12);
+    const badgeW = Math.max(70, Math.ceil(ctx.measureText(badgeText).width) + 12);
     const badgeH = 15;
     const badgeX = cx - badgeW / 2;
     const badgeY = cy + avatarR + 3;
 
-    ctx.fillStyle = "rgba(6, 44, 36, 0.94)";
+    ctx.fillStyle = isEnemy ? "rgba(69, 10, 10, 0.95)" : "rgba(6, 44, 36, 0.94)";
     ctx.beginPath();
     ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 3);
     ctx.fill();
-    ctx.strokeStyle = "#34D399";
-    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = isEnemy ? "#FB923C" : "#34D399";
+    ctx.lineWidth = 1.2;
     ctx.stroke();
 
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = "#A7F3D0";
+    ctx.fillStyle = isEnemy ? "#FED7AA" : "#A7F3D0";
     ctx.fillText(badgeText, cx, badgeY + badgeH / 2 + 0.3);
 
     ctx.restore();

@@ -1,6 +1,10 @@
 import type { BattleReportEntity, GeneralEntity, PlayerGeneralEntity } from "../entities/game-models";
 import { analyzeBattleReport } from "../services/battle-analytics.service";
 import { simulateBattle } from "../services/battle-simulator.service";
+import {
+  createAiGarrisonDefenseStack,
+  simulateGarrisonBreakthrough,
+} from "../services/garrison-stack-breakthrough.service";
 import { META_SPAR_OPPONENTS, runTacticalSparBattle } from "../services/tactical-spar.service";
 
 const ZHOU_YU_MOCK: GeneralEntity = {
@@ -212,5 +216,55 @@ describe("Sprint 12 — 전투 콤보 폭발 & 전술 분석·MVP 리플레이",
     expect(spar.winRate10).toBeLessThanOrEqual(100);
     expect(spar.report.rounds.length).toBeGreaterThan(0);
     expect(spar.analytics.mvpName).toBe("주유");
+  });
+
+  it("주둔 방어선 연참 돌파(simulateGarrisonBreakthrough)는 적 주둔 부대를 순차 격파해 집으로 보내고 잔여 병력을 유지한다", () => {
+    const stack = createAiGarrisonDefenseStack({ q: 12, r: 12, difficulty: "STANDARD" });
+    expect(stack.units).toHaveLength(5);
+
+    const myPg: PlayerGeneralEntity = {
+      id: "pg-zy-elite",
+      playerId: "p-1",
+      generalId: ZHOU_YU_MOCK.id,
+      level: 30,
+      exp: 0,
+      stars: 4,
+      stamina: 120,
+      bonusMight: 10,
+      bonusIntellect: 30,
+      bonusLeadership: 20,
+      bonusSpeed: 10,
+      isAwakened: true,
+      tacticLevel: 5,
+      equippedTactic1: "적벽 동남풍",
+      equippedTactic2: "맹렬한 화염",
+      weaponCode: null,
+      mountCode: null,
+      bookCode: null,
+      general: ZHOU_YU_MOCK,
+    };
+
+    const res = simulateGarrisonBreakthrough({
+      stack,
+      squadName: "제1군 · 적벽 돌격대",
+      troopType: "ARCHER",
+      formation: "CRANE_WING",
+      troops: 4500,
+      myMembers: [myPg],
+      seed: 9999,
+    });
+
+    expect(res.bouts.length).toBeGreaterThanOrEqual(2);
+    expect(res.enemiesSentHomeCount).toBeGreaterThanOrEqual(1);
+    expect(res.streakCount).toBe(res.enemiesSentHomeCount);
+    expect(res.meritEarned).toBeGreaterThan(0);
+    // 격파된 부대는 SENT_HOME, 전체 돌파 시 updatedStack은 null
+    if (res.fullyCleared) {
+      expect(res.updatedStack).toBeNull();
+      expect(res.remainingEnemyCount).toBe(0);
+    } else {
+      expect(res.updatedStack).not.toBeNull();
+      expect(res.remainingEnemyCount).toBe(5 - res.enemiesSentHomeCount);
+    }
   });
 });
