@@ -24,6 +24,19 @@ export const AAA_GENERAL_PORTRAITS_V2: Readonly<Record<string, string>> = {
   DONG_ZHUO: "/assets/generals-v2/DONG_ZHUO.jpg",
   LORD_HERO_M: "/assets/generals-v2/LORD_HERO_M.jpg",
   LORD_HERO_F: "/assets/generals-v2/LORD_HERO_F.jpg",
+  ZHANG_LIAO: "/assets/generals-v2/ZHANG_LIAO.jpg",
+  XIAHOU_DUN: "/assets/generals-v2/XIAHOU_DUN.jpg",
+  LU_XUN: "/assets/generals-v2/LU_XUN.jpg",
+  GAN_NING: "/assets/generals-v2/GAN_NING.jpg",
+  HUA_TUO: "/assets/generals-v2/HUA_TUO.jpg",
+  TAISHI_CI: "/assets/generals-v2/TAISHI_CI.jpg",
+  HUANG_ZHONG: "/assets/generals-v2/HUANG_ZHONG.jpg",
+  XU_CHU: "/assets/generals-v2/XU_CHU.jpg",
+  CHEN_GONG: "/assets/generals-v2/CHEN_GONG.jpg",
+  DIAN_WEI: "/assets/generals-v2/DIAN_WEI.jpg",
+  CAO_REN: "/assets/generals-v2/CAO_REN.jpg",
+  MA_CHAO: "/assets/generals-v2/MA_CHAO.jpg",
+  GONGSUN_ZAN: "/assets/generals-v2/GONGSUN_ZAN.jpg",
 };
 
 /** 무장 대기(Idle) 심리스 루프 동태 스킨 MP4 */
