@@ -133,9 +133,10 @@ export function drawWorldCityLabels({
       ctx.restore();
     }
 
-    // 3. 성채 메인 명패 ([레벨 | 성명] + 주둔 수비군 부대 수 + 내구도 게이지 바)
-    const labelW = isKing ? 116 : 104;
-    const labelH = 36;
+    // 3. 성채 메인 명패 (줌아웃 시 둘째 줄·내구도 바 숨기고 도시명 1줄만 표시)
+    const isZoomedOut = zoom < 0.78;
+    const labelW = isZoomedOut ? (isKing ? 96 : 84) : isKing ? 116 : 104;
+    const labelH = isZoomedOut ? 20 : 36;
     let labelCenterX = x;
     let topY = y + offsetY;
 
@@ -188,7 +189,12 @@ export function drawWorldCityLabels({
     // 성 이름
     ctx.fillStyle = "#FFF7E2";
     ctx.font = isKing ? "bold 11px sans-serif" : "bold 10.5px sans-serif";
-    ctx.fillText(city.name, leftX + lvBoxW + (labelW - lvBoxW) / 2, topY + 9.5);
+    ctx.fillText(city.name, leftX + lvBoxW + (labelW - lvBoxW) / 2, isZoomedOut ? topY + 10 : topY + 9.5);
+
+    if (isZoomedOut) {
+      ctx.restore();
+      continue;
+    }
 
     // 중단 상태 & 주둔 수비군 표시
     if (city.status === "HOLDING") {

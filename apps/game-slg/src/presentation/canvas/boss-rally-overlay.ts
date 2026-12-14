@@ -216,7 +216,8 @@ function drawAliveWorldBoss(
   hexSize: number,
   boss: WorldBossEntity,
   nowMs: number,
-  labelRegistry?: LabelCollisionRegistry
+  labelRegistry?: LabelCollisionRegistry,
+  pass: "ALL" | "LABELS_ONLY" | "SPRITES_ONLY" = "ALL"
 ): void {
   const centerY = y - 6;
   const pulse = 0.5 + 0.5 * Math.sin(nowMs / 360);
@@ -225,85 +226,88 @@ function drawAliveWorldBoss(
 
   ctx.save();
 
-  // 1. 맥동하는 전장 오라 + 백라이트 대비 글로우 (기본 줌에서도 병종 실루엣이 선명하게 읽히도록)
-  const auraR = hexSize * (1.28 + pulse * 0.14);
-  const aura = ctx.createRadialGradient(x, centerY, 4, x, centerY, auraR);
-  aura.addColorStop(0, `rgba(254, 215, 170, ${(0.34 + pulse * 0.10).toFixed(3)})`);
-  aura.addColorStop(0.45, `rgba(220, 38, 38, ${(0.42 + pulse * 0.12).toFixed(3)})`);
-  aura.addColorStop(1, "rgba(127, 29, 29, 0)");
-  ctx.fillStyle = aura;
-  ctx.beginPath();
-  ctx.arc(x, centerY, auraR, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 바닥 세력 대비 타원 링
-  ctx.strokeStyle = "rgba(248, 113, 113, 0.85)";
-  ctx.lineWidth = 2.0;
-  ctx.beginPath();
-  ctx.ellipse(x, y + 6, 28, 12, 0, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // 2. 회전하는 크림슨 점선 링
-  ctx.save();
-  ctx.translate(x, y + 6);
-  ctx.scale(1, 0.48);
-  ctx.rotate((nowMs / 4600) % (Math.PI * 2));
-  ctx.setLineDash([7, 4]);
-  strokeRing(ctx, 0, 0, 34, `rgba(251, 191, 36, ${(0.70 + pulse * 0.2).toFixed(3)})`, 2.0);
-  ctx.restore();
-
-  // 3. 중앙 적 군단 부대 스프라이트 (기본 줌에서도 병종이 뚜렷이 보이도록 1.72x 확대 + 선명한 드롭 섀도우)
-  const unitImg = getBossUnitSprite(troopKind);
-  if (unitImg) {
-    ctx.fillStyle = "rgba(5, 10, 8, 0.34)";
+  if (pass === "ALL" || pass === "SPRITES_ONLY") {
+    // 1. 맥동하는 전장 오라 + 백라이트 대비 글로우
+    const auraR = hexSize * (1.28 + pulse * 0.14);
+    const aura = ctx.createRadialGradient(x, centerY, 4, x, centerY, auraR);
+    aura.addColorStop(0, `rgba(254, 215, 170, ${(0.34 + pulse * 0.10).toFixed(3)})`);
+    aura.addColorStop(0.45, `rgba(220, 38, 38, ${(0.42 + pulse * 0.12).toFixed(3)})`);
+    aura.addColorStop(1, "rgba(127, 29, 29, 0)");
+    ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.ellipse(x + 2, y + 7, 27, 11.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "rgba(4, 7, 6, 0.56)";
-    ctx.beginPath();
-    ctx.ellipse(x + 1, y + 6, 18, 7.8, 0, 0, Math.PI * 2);
+    ctx.arc(x, centerY, auraR, 0, Math.PI * 2);
     ctx.fill();
 
-    const sz = Math.round(hexSize * 1.72);
+    ctx.strokeStyle = "rgba(248, 113, 113, 0.85)";
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.ellipse(x, y + 6, 28, 12, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
     ctx.save();
-    ctx.shadowColor = "rgba(255, 237, 213, 0.65)";
-    ctx.shadowBlur = 7;
-    ctx.drawImage(unitImg, x - sz / 2, y + 6 - sz * MUSE_PROP_ANCHOR_Y, sz, sz);
+    ctx.translate(x, y + 6);
+    ctx.scale(1, 0.48);
+    ctx.rotate((nowMs / 4600) % (Math.PI * 2));
+    ctx.setLineDash([7, 4]);
+    strokeRing(ctx, 0, 0, 34, `rgba(251, 191, 36, ${(0.70 + pulse * 0.2).toFixed(3)})`, 2.0);
     ctx.restore();
-  } else {
-    const badgeR = 17.5;
-    const badgeGrad = ctx.createRadialGradient(x - 4, centerY - 5, 2, x, centerY, badgeR);
-    badgeGrad.addColorStop(0, "#EF4444");
-    badgeGrad.addColorStop(0.6, "#991B1B");
-    badgeGrad.addColorStop(1, "#450A0A");
-    ctx.fillStyle = badgeGrad;
+
+    const unitImg = getBossUnitSprite(troopKind);
+    if (unitImg) {
+      ctx.fillStyle = "rgba(5, 10, 8, 0.34)";
+      ctx.beginPath();
+      ctx.ellipse(x + 2, y + 7, 27, 11.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(4, 7, 6, 0.56)";
+      ctx.beginPath();
+      ctx.ellipse(x + 1, y + 6, 18, 7.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const sz = Math.round(hexSize * 1.72);
+      ctx.save();
+      ctx.shadowColor = "rgba(255, 237, 213, 0.65)";
+      ctx.shadowBlur = 7;
+      ctx.drawImage(unitImg, x - sz / 2, y + 6 - sz * MUSE_PROP_ANCHOR_Y, sz, sz);
+      ctx.restore();
+    } else {
+      const badgeR = 17.5;
+      const badgeGrad = ctx.createRadialGradient(x - 4, centerY - 5, 2, x, centerY, badgeR);
+      badgeGrad.addColorStop(0, "#EF4444");
+      badgeGrad.addColorStop(0.6, "#991B1B");
+      badgeGrad.addColorStop(1, "#450A0A");
+      ctx.fillStyle = badgeGrad;
+      ctx.beginPath();
+      ctx.arc(x, centerY, badgeR, 0, Math.PI * 2);
+      ctx.fill();
+      strokeRing(ctx, x, centerY, badgeR, "#F87171", 2.2);
+      strokeRing(ctx, x, centerY, badgeR - 2.3, "rgba(250, 204, 21, 0.85)", 1.0);
+      drawCrossedSwordsAndSkull(ctx, x, centerY, 0.96, 1.0);
+    }
+
+    const typeW = 28;
+    const typeH = 14;
+    const typeX = x + 16;
+    const typeY = y - 42;
+    ctx.fillStyle = "rgba(15, 18, 24, 0.94)";
     ctx.beginPath();
-    ctx.arc(x, centerY, badgeR, 0, Math.PI * 2);
+    ctx.roundRect(typeX, typeY, typeW, typeH, 3);
     ctx.fill();
-    strokeRing(ctx, x, centerY, badgeR, "#F87171", 2.2);
-    strokeRing(ctx, x, centerY, badgeR - 2.3, "rgba(250, 204, 21, 0.85)", 1.0);
-    drawCrossedSwordsAndSkull(ctx, x, centerY, 0.96, 1.0);
+    ctx.strokeStyle = troopMeta.color;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = troopMeta.color;
+    ctx.font = "900 8.5px sans-serif";
+    ctx.fillText(troopMeta.label, typeX + typeW / 2, typeY + typeH / 2 + 0.3);
   }
 
-  // 우상단 병종 뱃지 칩 (스프라이트와 분리된 상단 코너)
-  const typeW = 28;
-  const typeH = 14;
-  const typeX = x + 16;
-  const typeY = y - 42;
-  ctx.fillStyle = "rgba(15, 18, 24, 0.94)";
-  ctx.beginPath();
-  ctx.roundRect(typeX, typeY, typeW, typeH, 3);
-  ctx.fill();
-  ctx.strokeStyle = troopMeta.color;
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = troopMeta.color;
-  ctx.font = "900 8.5px sans-serif";
-  ctx.fillText(troopMeta.label, typeX + typeW / 2, typeY + typeH / 2 + 0.3);
+  if (pass === "SPRITES_ONLY") {
+    ctx.restore();
+    return;
+  }
 
-  // 4. 스프라이트 바로 아래 고정 명패 (충돌 회피 적용): Lv + 이름 + 실시간 HP 게이지 바 + '전설 보물'
+  // 4. 스프라이트 바로 아래 고정 명패 (충돌 회피 적용)
   const titleText = `Lv.${boss.level} ${boss.name}`;
   ctx.font = "bold 10px sans-serif";
   const plateW = Math.max(114, Math.ceil(ctx.measureText(titleText).width) + 22);
@@ -470,7 +474,8 @@ export function drawWorldBossMarkers(
   minY: number,
   maxY: number,
   nowMs: number,
-  labelRegistry?: LabelCollisionRegistry
+  labelRegistry?: LabelCollisionRegistry,
+  pass: "ALL" | "LABELS_ONLY" | "SPRITES_ONLY" = "ALL"
 ): void {
   if (worldBosses.length === 0) return;
 
@@ -478,8 +483,8 @@ export function drawWorldBossMarkers(
     const { x, y } = new HexCoord(boss.q, boss.r).toPixel(hexSize);
     if (x < minX || x > maxX || y < minY || y > maxY) continue;
     if (boss.status === "ALIVE") {
-      drawAliveWorldBoss(ctx, x, y, hexSize, boss, nowMs, labelRegistry);
-    } else {
+      drawAliveWorldBoss(ctx, x, y, hexSize, boss, nowMs, labelRegistry, pass);
+    } else if (pass !== "SPRITES_ONLY") {
       drawDefeatedWorldBoss(ctx, x, y, hexSize, boss, nowMs, labelRegistry);
     }
   }

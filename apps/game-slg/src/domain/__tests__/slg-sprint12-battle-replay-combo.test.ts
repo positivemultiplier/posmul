@@ -3,6 +3,7 @@ import { analyzeBattleReport } from "../services/battle-analytics.service";
 import { simulateBattle } from "../services/battle-simulator.service";
 import {
   createAiGarrisonDefenseStack,
+  isEligibleForKillStreak,
   simulateGarrisonBreakthrough,
 } from "../services/garrison-stack-breakthrough.service";
 import {
@@ -260,7 +261,11 @@ describe("Sprint 12 — 전투 콤보 폭발 & 전술 분석·MVP 리플레이",
 
     expect(res.bouts.length).toBeGreaterThanOrEqual(2);
     expect(res.enemiesSentHomeCount).toBeGreaterThanOrEqual(1);
-    expect(res.streakCount).toBe(res.enemiesSentHomeCount);
+    const expectedEligibleStreak = res.bouts.filter((b) => b.enemySentHome && b.streakEligible).length;
+    expect(res.streakCount).toBe(expectedEligibleStreak);
+    // 연참 파밍 방지(자기 전력 40% 미만 격파 카운트 제외) 검증
+    expect(isEligibleForKillStreak(4500, 1800)).toBe(true);
+    expect(isEligibleForKillStreak(4500, 1799)).toBe(false);
     expect(res.meritEarned).toBeGreaterThan(0);
     // 격파된 부대는 SENT_HOME, 전체 돌파 시 updatedStack은 null
     if (res.fullyCleared) {

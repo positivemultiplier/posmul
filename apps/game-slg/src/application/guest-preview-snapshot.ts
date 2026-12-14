@@ -28,26 +28,33 @@ export function applyGuestPreviewSnapshot(snapshot: WorldSnapshotDto): WorldSnap
   const homeQ = anchorCity ? Math.max(2, anchorCity.centerQ - 5) : 16;
   const homeR = anchorCity ? Math.max(2, anchorCity.centerR - 4) : 16;
 
-  // 주성 2×2 외곽 인접 육지 타일 탐색 (막사 2개 + 주둔 부대 2개 프리뷰 배치, 실 DB 변경 0%)
+  // 주성 2×2 외곽에서 충분히 떨어진 서로 다른 방향의 육지 타일 선택 (본성·본성 이름표와 겹침 0건!)
   const occupiedCheck = (q: number, r: number): boolean =>
-    q >= homeQ && q <= homeQ + 1 && r >= homeR && r <= homeR + 1;
-  const candidateCoords = [
-    { q: homeQ + 2, r: homeR },
-    { q: homeQ + 2, r: homeR + 1 },
-    { q: homeQ, r: homeR + 2 },
-    { q: homeQ + 1, r: homeR + 2 },
-    { q: homeQ - 1, r: homeR },
-    { q: homeQ, r: homeR - 1 },
+    q >= homeQ - 1 && q <= homeQ + 2 && r >= homeR - 1 && r <= homeR + 2;
+  const campCandidates = [
+    { q: homeQ + 3, r: homeR },
+    { q: homeQ - 2, r: homeR + 1 },
+    { q: homeQ + 2, r: homeR - 2 },
+    { q: homeQ - 2, r: homeR - 1 },
+  ];
+  const squadCandidates = [
+    { q: homeQ + 3, r: homeR - 2 },
+    { q: homeQ - 3, r: homeR + 2 },
+    { q: homeQ + 4, r: homeR + 1 },
+    { q: homeQ - 2, r: homeR - 2 },
+    { q: homeQ + 3, r: homeR + 2 },
   ];
   const tileByKey = new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t]));
-  const openLandCoords = candidateCoords.filter(({ q, r }) => {
+  const isCleanLand = ({ q, r }: { q: number; r: number }): boolean => {
     if (occupiedCheck(q, r)) return false;
     const t = tileByKey.get(`${q},${r}`);
     return Boolean(t && !t.cityId && t.terrain !== "MOUNTAIN" && t.terrain !== "RIVER");
-  });
-  const campKeys = new Set(openLandCoords.slice(0, 2).map((c) => `${c.q},${c.r}`));
-  const squad1Coord = openLandCoords[0] ?? { q: homeQ + 2, r: homeR };
-  const squad2Coord = openLandCoords[1] ?? { q: homeQ, r: homeR + 2 };
+  };
+  const openCamps = campCandidates.filter(isCleanLand);
+  const openSquads = squadCandidates.filter(isCleanLand);
+  const campKeys = new Set(openCamps.slice(0, 2).map((c) => `${c.q},${c.r}`));
+  const squad1Coord = openSquads[0] ?? { q: homeQ + 3, r: homeR - 2 };
+  const squad2Coord = openSquads[1] ?? { q: homeQ - 3, r: homeR + 2 };
 
   const previewTiles = snapshot.tiles.map((t) => {
     const key = `${t.q},${t.r}`;

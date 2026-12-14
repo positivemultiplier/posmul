@@ -42,6 +42,17 @@ export interface TileGarrisonStack {
   readonly spawnedAt: string;
 }
 
+/** 연참 파밍 방지: 자기 전력(병력) 40% 미만 적 부대 격파는 연참 카운트에서 제외 */
+export const MIN_STREAK_POWER_RATIO = 0.4;
+
+/** 무훈 임계치: 이 무훈 이상 달성 시 천하무쌍 연출 발동 */
+export const MUSOU_MERIT_THRESHOLD = 3000;
+
+export function isEligibleForKillStreak(attackerTroops: number, enemyTroops: number): boolean {
+  if (attackerTroops <= 0 || enemyTroops <= 0) return false;
+  return enemyTroops >= attackerTroops * MIN_STREAK_POWER_RATIO;
+}
+
 export interface BreakthroughBoutResult {
   readonly boutIndex: number;
   readonly enemyUnitId: string;
@@ -55,6 +66,7 @@ export interface BreakthroughBoutResult {
   readonly fatigueMultiplier: number;
   readonly outcome: BattleOutcome;
   readonly enemySentHome: boolean;
+  readonly streakEligible: boolean;
   readonly report: BattleReportEntity;
   readonly analytics: BattleReportAnalytics;
 }
@@ -385,11 +397,14 @@ export function simulateGarrisonBreakthrough(params: {
 
     const sentHome = sim.outcome === "VICTORY" || sim.remainingDefenderTroops < 80;
     const enemyAfter = sentHome ? 0 : Math.max(0, sim.remainingDefenderTroops);
+    const streakEligible = isEligibleForKillStreak(atkBefore, defBefore);
     curAttackerTroops = Math.max(0, sim.remainingAttackerTroops);
     totalEnemyKilled += Math.max(0, defBefore - enemyAfter);
 
     if (sentHome) {
-      consecutiveWins += 1;
+      if (streakEligible) {
+        consecutiveWins += 1;
+      }
       enemiesSentHomeCount += 1;
       nextUnits[i] = { ...enemy, currentTroops: 0, status: "SENT_HOME" };
     } else {
@@ -426,6 +441,7 @@ export function simulateGarrisonBreakthrough(params: {
       fatigueMultiplier: fatigueMult,
       outcome: sentHome ? "VICTORY" : sim.outcome,
       enemySentHome: sentHome,
+      streakEligible,
       report,
       analytics: analyzeBattleReport(report),
     });

@@ -19,6 +19,8 @@ export interface GarrisonedSquadMarker {
   readonly commanderPortraitUrl: string | null;
   readonly side?: "FRIENDLY" | "ENEMY";
   readonly stackCount?: number;
+  /** 세력 경계선과 일치시킬 강조 색상(hex) */
+  readonly accentHex?: string;
 }
 
 const unitSpriteCache = new Map<string, HTMLImageElement | "LOADING" | "ERROR">();
@@ -156,157 +158,171 @@ export function drawGarrisonedSquadMarkers(
   maxX: number,
   minY: number,
   maxY: number,
-  labelRegistry?: LabelCollisionRegistry
+  labelRegistry?: LabelCollisionRegistry,
+  pass: "ALL" | "LABELS_ONLY" | "SPRITES_ONLY" = "ALL"
 ): void {
   if (garrisonedSquads.length === 0) return;
 
-  // 동일 좌표에 여러 부대가 주둔할 경우 겹침 방지 카운터
-  const coordSlotCount = new Map<string, number>();
+  // 같은 타일(q, r, side)의 부대들을 군단 단위로 묶어 xN 표기 및 겹침 원천 제거
+  const grouped = new Map<
+    string,
+    {
+      readonly rep: GarrisonedSquadMarker;
+      totalUnits: number;
+      totalTroops: number;
+    }
+  >();
+  for (const sq of garrisonedSquads) {
+    const key = `${sq.q},${sq.r},${sq.side ?? "FRIENDLY"}`;
+    const prev = grouped.get(key);
+    const inc = sq.stackCount ?? 1;
+    if (!prev) {
+      grouped.set(key, { rep: sq, totalUnits: inc, totalTroops: sq.troopsCount });
+    } else {
+      prev.totalUnits += inc;
+      prev.totalTroops += sq.troopsCount;
+    }
+  }
 
-  for (const squad of garrisonedSquads) {
-    const { x: baseX, y: baseY } = new HexCoord(squad.q, squad.r).toPixel(hexSize);
-    if (baseX < minX || baseX > maxX || baseY < minY || baseY > maxY) continue;
+  for (const { rep: squad, totalUnits, totalTroops } of grouped.values()) {
+    const { x, y } = new HexCoord(squad.q, squad.r).toPixel(hexSize);
+    if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
-    const coordKey = `${squad.q},${squad.r}`;
-    const slotIdx = coordSlotCount.get(coordKey) ?? 0;
-    coordSlotCount.set(coordKey, slotIdx + 1);
-
-    const x = baseX + slotIdx * 24;
-    const y = baseY - (slotIdx % 2) * 6;
     const isEnemy = squad.side === "ENEMY";
-    const stackCount = squad.stackCount ?? 1;
+    const accent = squad.accentHex ?? (isEnemy ? "#EF4444" : "#10B981");
     const portraitImg = getCachedPortrait(squad.commanderPortraitUrl);
     const unitImg = getSquadUnitSprite(squad.troopType);
     const unitSz = Math.round(hexSize * 1.66);
 
-    // 주장 원형 초상 칩은 스프라이트 좌상단 어깨 밖으로 분리 (몸통·이름표 가림 차단)
+    // 주장 원형 초상 칩은 스프라이트 좌상단 어깨 밖으로 분리
     const chipR = 10.5;
     const cx = x - unitSz * 0.34;
     const cy = y - unitSz * 0.48;
 
     ctx.save();
 
-    // 0-a. 세력 바닥 대비 링 + 2중 접지 타원 그림자 + 부대 병종 스프라이트
-    ctx.strokeStyle = isEnemy ? "rgba(239, 68, 68, 0.88)" : "rgba(16, 185, 129, 0.90)";
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.ellipse(x, y + 6, 26, 11, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    // Pass 1: 이름표 / 주둔 칩 (스프라이트보다 아래 레이어에 그려져 가림 방지)
+    if (pass === "ALL" || pass === "LABELS_ONLY") {
+      const troopShort = squad.troopType ? TROOP_LABELS[squad.troopType] : "주둔";
+      const commanderShort = squad.commanderName ? `${squad.commanderName} ` : "";
+      const corpsSuffix = totalUnits >= 2 ? ` ×${totalUnits}` : "";
+      const badgeText = isEnemy
+        ? `⚔ ${commanderShort}군단 ×${totalUnits}`
+        : `[${troopShort}] ${commanderShort}${corpsSuffix}· ${totalTroops.toLocaleString()}`;
+      ctx.font = "bold 8.5px sans-serif";
+      const badgeW = Math.max(74, Math.ceil(ctx.measureText(badgeText).width) + 12);
+      const badgeH = 15;
+      const rawBadgeX = x - badgeW / 2;
+      const rawBadgeY = y + 12;
+      const placed = labelRegistry
+        ? labelRegistry.place(rawBadgeX, rawBadgeY, badgeW, badgeH)
+        : { x: rawBadgeX, y: rawBadgeY };
 
-    const aura = ctx.createRadialGradient(x, y - 14, 4, x, y - 14, unitSz * 0.56);
-    aura.addColorStop(
-      0,
-      isEnemy ? "rgba(254, 215, 170, 0.30)" : "rgba(167, 243, 208, 0.32)"
-    );
-    aura.addColorStop(1, "rgba(0, 0, 0, 0)");
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(x, y - 14, unitSz * 0.56, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (unitImg) {
-      ctx.fillStyle = "rgba(5, 10, 8, 0.32)";
+      ctx.fillStyle = isEnemy ? "rgba(28, 12, 24, 0.94)" : "rgba(6, 44, 36, 0.94)";
       ctx.beginPath();
-      ctx.ellipse(x + 2, y + 7, 25, 10.5, 0, 0, Math.PI * 2);
+      ctx.roundRect(placed.x, placed.y, badgeW, badgeH, 3);
       ctx.fill();
-      ctx.fillStyle = "rgba(4, 7, 6, 0.52)";
-      ctx.beginPath();
-      ctx.ellipse(x + 1, y + 6, 16, 7.0, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.save();
-      ctx.shadowColor = isEnemy
-        ? "rgba(254, 202, 202, 0.58)"
-        : "rgba(167, 243, 208, 0.65)";
-      ctx.shadowBlur = 7;
-      ctx.drawImage(unitImg, x - unitSz / 2, y + 6 - unitSz * MUSE_PROP_ANCHOR_Y, unitSz, unitSz);
-      ctx.restore();
-    }
-
-    // 0-b. 다부대 주둔 스택일 경우 좌상단 칩 뒤쪽에 겹친 실루엣 표현
-    if (stackCount >= 2) {
-      const ghostLayers = Math.min(2, stackCount - 1);
-      for (let g = ghostLayers; g >= 1; g--) {
-        ctx.fillStyle = isEnemy ? "rgba(127, 29, 29, 0.85)" : "rgba(6, 78, 59, 0.85)";
-        ctx.strokeStyle = isEnemy ? "#FB923C" : "#34D399";
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.arc(cx + g * 4, cy - g * 2, chipR - 1, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-    }
-
-    // 1. 주장 원형 초상 칩 (좌상단 분리 배치)
-    drawCircularPortrait({
-      ctx,
-      cx,
-      cy,
-      radius: chipR,
-      portraitImg,
-      fallbackBg: isEnemy ? "#7F1D1D" : "#064E3B",
-      fallbackChar: (squad.commanderName ?? squad.name).slice(0, 1) || "주",
-    });
-
-    ctx.strokeStyle = isEnemy ? "#EF4444" : "#10B981";
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.arc(cx, cy, chipR + 0.6, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = "#FACC15";
-    ctx.lineWidth = 1.0;
-    ctx.beginPath();
-    ctx.arc(cx, cy, chipR - 1.2, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // 우상단 병종/스택 뱃지 (초상 칩과 분리)
-    const rx = x + unitSz * 0.30;
-    const ry = y - unitSz * 0.48;
-    if (stackCount >= 2 || isEnemy) {
-      ctx.fillStyle = isEnemy ? "#B91C1C" : "#047857";
-      ctx.strokeStyle = "#FEF08A";
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.arc(rx, ry, 8, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.2;
       ctx.stroke();
+
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = "#FFFBEB";
-      ctx.font = "900 8.5px monospace";
-      ctx.fillText(`×${stackCount}`, rx, ry + 0.4);
-    } else {
-      drawMiniShieldBadge(ctx, rx, ry);
+      ctx.fillStyle = isEnemy ? "#F5D0FE" : "#A7F3D0";
+      ctx.fillText(badgeText, placed.x + badgeW / 2, placed.y + badgeH / 2 + 0.3);
     }
 
-    // 2. 스프라이트 바로 아래 고정 이름표 / 주둔 칩 (충돌 회피 적용)
-    const troopShort = squad.troopType ? TROOP_LABELS[squad.troopType] : "주둔";
-    const commanderShort = squad.commanderName ? `${squad.commanderName} · ` : "";
-    const badgeText = isEnemy
-      ? `⚔ 적 ×${stackCount} · ${squad.troopsCount.toLocaleString()}명`
-      : `[${troopShort}] ${commanderShort}${squad.troopsCount.toLocaleString()}명`;
-    ctx.font = "bold 8.5px sans-serif";
-    const badgeW = Math.max(76, Math.ceil(ctx.measureText(badgeText).width) + 12);
-    const badgeH = 15;
-    const rawBadgeX = x - badgeW / 2;
-    const rawBadgeY = y + 11;
-    const placed = labelRegistry
-      ? labelRegistry.place(rawBadgeX, rawBadgeY, badgeW, badgeH)
-      : { x: rawBadgeX, y: rawBadgeY };
+    // Pass 2: 부대 스프라이트 + 좌상단 초상 칩 + 우상단 군단 xN 뱃지 (항상 이름표보다 위!)
+    if (pass === "ALL" || pass === "SPRITES_ONLY") {
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.ellipse(x, y + 6, 25, 10.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
 
-    ctx.fillStyle = isEnemy ? "rgba(69, 10, 10, 0.95)" : "rgba(6, 44, 36, 0.94)";
-    ctx.beginPath();
-    ctx.roundRect(placed.x, placed.y, badgeW, badgeH, 3);
-    ctx.fill();
-    ctx.strokeStyle = isEnemy ? "#FB923C" : "#34D399";
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
+      const aura = ctx.createRadialGradient(x, y - 14, 4, x, y - 14, unitSz * 0.54);
+      aura.addColorStop(
+        0,
+        isEnemy ? "rgba(254, 215, 170, 0.28)" : "rgba(167, 243, 208, 0.32)"
+      );
+      aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(x, y - 14, unitSz * 0.54, 0, Math.PI * 2);
+      ctx.fill();
 
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = isEnemy ? "#FED7AA" : "#A7F3D0";
-    ctx.fillText(badgeText, placed.x + badgeW / 2, placed.y + badgeH / 2 + 0.3);
+      if (unitImg) {
+        ctx.fillStyle = "rgba(5, 10, 8, 0.32)";
+        ctx.beginPath();
+        ctx.ellipse(x + 2, y + 7, 24, 10.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(4, 7, 6, 0.52)";
+        ctx.beginPath();
+        ctx.ellipse(x + 1, y + 6, 15.5, 6.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.save();
+        ctx.shadowColor = isEnemy ? "rgba(254, 202, 202, 0.56)" : "rgba(167, 243, 208, 0.65)";
+        ctx.shadowBlur = 7;
+        ctx.drawImage(unitImg, x - unitSz / 2, y + 6 - unitSz * MUSE_PROP_ANCHOR_Y, unitSz, unitSz);
+        ctx.restore();
+      }
+
+      if (totalUnits >= 2) {
+        const ghostLayers = Math.min(2, totalUnits - 1);
+        for (let g = ghostLayers; g >= 1; g--) {
+          ctx.fillStyle = isEnemy ? "rgba(88, 28, 135, 0.85)" : "rgba(6, 78, 59, 0.85)";
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(cx + g * 4, cy - g * 2, chipR - 1, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      drawCircularPortrait({
+        ctx,
+        cx,
+        cy,
+        radius: chipR,
+        portraitImg,
+        fallbackBg: isEnemy ? "#581C87" : "#064E3B",
+        fallbackChar: (squad.commanderName ?? squad.name).slice(0, 1) || "주",
+      });
+
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(cx, cy, chipR + 0.6, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#FACC15";
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.arc(cx, cy, chipR - 1.2, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 우상단 군단 xN 뱃지 (같은 타일 부대 수 표기)
+      const rx = x + unitSz * 0.30;
+      const ry = y - unitSz * 0.48;
+      if (totalUnits >= 2 || isEnemy) {
+        ctx.fillStyle = isEnemy ? "#7E22CE" : "#047857";
+        ctx.strokeStyle = "#FEF08A";
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.roundRect(rx - 13, ry - 8, 26, 16, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#FFFBEB";
+        ctx.font = "900 8.5px monospace";
+        ctx.fillText(`×${totalUnits}`, rx, ry + 0.4);
+      } else {
+        drawMiniShieldBadge(ctx, rx, ry);
+      }
+    }
 
     ctx.restore();
   }

@@ -528,12 +528,12 @@ export class PixiWorldEngine {
       const drawW = TILE_W * resolved.widthMult * levelScaleMult;
       const scale = drawW / resolved.tex.width;
 
-      this.drawContactShadow(sg, x, y + TILE_H * 0.14, drawW * 0.32, drawW * 0.14);
+      this.drawContactShadow(sg, x, y + TILE_H * 0.06, drawW * 0.30, drawW * 0.13);
 
       const sprite = new PIXI.Sprite(resolved.tex);
       sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
       sprite.x = x;
-      sprite.y = y + TILE_H * 0.12;
+      sprite.y = y + TILE_H * 0.04;
       sprite.scale.set(scale * (tile.terrain === "PASS" ? 1 : hash % 2 === 0 ? 1 : -1), scale);
       if (resolved.tint) sprite.tint = resolved.tint;
       this.layerProps.addChild(sprite);

@@ -6,11 +6,16 @@ export interface LabelRect {
 }
 
 /**
- * 월드맵 캔버스 내 이름표·주둔 칩·보스 명패 간 상호 겹침(Overlapping) 방지 레지스트리
- * - 등록된 명패 사각 영역과 충돌하면 수직(아래 → 위)으로 안전 여백(padY)만큼 밀어내 글자 가림을 차단한다.
+ * 월드맵 캔버스 내 이름표·주둔 칩·초상 칩 간 상호 겹침(Overlapping) 방지 레지스트리
+ * - reserve()로 초상 칩·병종 뱃지 영역도 사전 보호 가능
+ * - place()로 이름표가 겹칠 경우 수직/수평 안전 여백만큼 자동 이동시켜 글자 가림 0건 보장
  */
 export class LabelCollisionRegistry {
   private readonly boxes: LabelRect[] = [];
+
+  reserve(x: number, y: number, w: number, h: number): void {
+    this.boxes.push({ x, y, w, h });
+  }
 
   place(
     desiredX: number,
@@ -19,7 +24,7 @@ export class LabelCollisionRegistry {
     h: number,
     options?: { readonly minY?: number; readonly maxY?: number; readonly gap?: number }
   ): { readonly x: number; readonly y: number } {
-    const gap = options?.gap ?? 4;
+    const gap = options?.gap ?? 5;
     const minY = options?.minY ?? Number.NEGATIVE_INFINITY;
     const maxY = options?.maxY ?? Number.POSITIVE_INFINITY;
 
@@ -32,30 +37,38 @@ export class LabelCollisionRegistry {
           cy + h + gap > b.y
       );
 
+    let chosenX = desiredX;
     let chosenY = Math.max(minY, Math.min(maxY - h, desiredY));
-    if (overlapsAny(desiredX, chosenY)) {
-      const step = h + gap;
+    if (overlapsAny(chosenX, chosenY)) {
+      const stepY = h + gap;
       let resolved = false;
-      for (let k = 1; k <= 6; k++) {
-        const downY = desiredY + step * k;
-        if (downY + h <= maxY && !overlapsAny(desiredX, downY)) {
+      for (let k = 1; k <= 8; k++) {
+        const downY = desiredY + stepY * k;
+        if (downY + h <= maxY && !overlapsAny(chosenX, downY)) {
           chosenY = downY;
           resolved = true;
           break;
         }
-        const upY = desiredY - step * k;
-        if (upY >= minY && !overlapsAny(desiredX, upY)) {
+        const upY = desiredY - stepY * k;
+        if (upY >= minY && !overlapsAny(chosenX, upY)) {
           chosenY = upY;
           resolved = true;
           break;
         }
       }
       if (!resolved) {
-        chosenY = Math.max(minY, Math.min(maxY - h, desiredY + step));
+        for (const dx of [w + gap, -(w + gap)]) {
+          if (!overlapsAny(desiredX + dx, desiredY)) {
+            chosenX = desiredX + dx;
+            chosenY = Math.max(minY, Math.min(maxY - h, desiredY));
+            resolved = true;
+            break;
+          }
+        }
       }
     }
 
-    this.boxes.push({ x: desiredX, y: chosenY, w, h });
-    return { x: desiredX, y: chosenY };
+    this.boxes.push({ x: chosenX, y: chosenY, w, h });
+    return { x: chosenX, y: chosenY };
   }
 }

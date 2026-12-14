@@ -270,8 +270,8 @@ export function buildBowlingStrikeScenario(params: {
     const streak = i + 1;
     const { tier, title } = resolveBowlingStreakTier(streak);
 
-    // 초반 2타는 0.65s → 3연참 이후 0.48s로 가속되는 쾌감 템포(*따다다닥!*)
-    const triggerOffsetMs = i === 0 ? 900 : 900 + Math.round(i * (i >= 3 ? 480 : 620));
+    // 격파 간격 0.5~0.8초 연쇄 연출 (초반 0.68초 → 3연참 이후 0.56초 리듬)
+    const triggerOffsetMs = i === 0 ? 750 : 750 + Math.round(i * (i >= 3 ? 560 : 680));
 
     steps.push({
       stepIndex: streak,

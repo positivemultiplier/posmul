@@ -219,16 +219,19 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
       const text = `${tile.resourceLevel}`;
-      ctx.font = tile.resourceLevel >= 8 ? "900 12px sans-serif" : "bold 11px sans-serif";
-      ctx.lineWidth = 3.2;
-      ctx.strokeStyle = "rgba(10, 14, 18, 0.9)";
-      ctx.strokeText(text, x, y + HEX_SIZE * 0.36);
+      const lvX = x;
+      const lvY = y + HEX_SIZE * 0.37;
+      ctx.fillStyle = "rgba(8, 12, 18, 0.84)";
+      ctx.beginPath();
+      ctx.roundRect(lvX - 9, lvY - 7, 18, 14, 4);
+      ctx.fill();
+      ctx.font = tile.resourceLevel >= 8 ? "900 11px sans-serif" : "bold 10px sans-serif";
       ctx.fillStyle = getLevelColor(tile.resourceLevel);
-      ctx.fillText(text, x, y + HEX_SIZE * 0.36);
+      ctx.fillText(text, lvX, lvY + 0.5);
 
       // 전진 요새(FORT) / 둔전(TUNTIAN) 배지
       if (tile.buildingType === "FORT" || tile.buildingType === "TUNTIAN") {
-        const bText = tile.buildingType === "FORT" ? "요새" : "둔전";
+        const bText = tile.buildingType === "FORT" ? "막사" : "둔전";
         ctx.fillStyle = tile.buildingType === "FORT" ? "rgba(120, 53, 15, 0.92)" : "rgba(6, 78, 59, 0.92)";
         ctx.beginPath();
         ctx.roundRect(x - 14, y - HEX_SIZE * 0.62, 28, 13, 3);
@@ -278,8 +281,10 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   }
 
   const labelRegistry = new LabelCollisionRegistry();
+  const isZoomedOut = camera.zoom < 0.72;
 
-  // 5. 최상단 5대 기부 성채 명패 · 회전 아우라 · 수비군/내구도 바 · 공성 화염 배지
+  // === PASS 1 (이름표·명패 레이어 — 스프라이트보다 아래에 그려 가림 방지!) ===
+  // 5. 최상단 5대 기부 성채 명패 (줌아웃 시 1줄 도시명만 표시)
   drawWorldCityLabels({
     ctx,
     hexSize: HEX_SIZE,
@@ -299,69 +304,85 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     labelRegistry,
   });
 
-  // 6. 최상단 군주 본성 명패 (2×2 주성 중심 하단 바깥 배치 + HUD/화면 가장자리/충돌 클램핑)
+  // 6. 군주 본성 명패 (줌아웃 시 숨겨 지역명·도시명만 깔끔히 유지, AI 세력 이름표와 영토 경계선 색 100% 일치!)
   const myAllianceId = myPlayerId ? players.find((pl) => pl.id === myPlayerId)?.allianceId ?? null : null;
+  const playersById = new Map(players.map((pl) => [pl.id, pl]));
   const safeLeft = 14;
   const safeRight = width - 14;
   const safeTop = 108;
   const safeBottom = height - 92;
-  for (const p of players) {
-    const p0 = new HexCoord(p.homeQ, p.homeR).toPixel(HEX_SIZE);
-    const p1 = new HexCoord(p.homeQ + 1, p.homeR + 1).toPixel(HEX_SIZE);
-    const x = (p0.x + p1.x) * 0.5;
-    const y = (p0.y + p1.y) * 0.5;
-    if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
-    const centerSx = width / 2 + camera.x + x * camera.zoom;
-    const centerSy = height / 2 + camera.y + y * camera.zoom;
-    if (centerSx < -40 || centerSx > width + 40 || centerSy < 44 || centerSy > height - 30) continue;
+  if (!isZoomedOut) {
+    for (const p of players) {
+      const p0 = new HexCoord(p.homeQ, p.homeR).toPixel(HEX_SIZE);
+      const p1 = new HexCoord(p.homeQ + 1, p.homeR + 1).toPixel(HEX_SIZE);
+      const x = (p0.x + p1.x) * 0.5;
+      const y = (p0.y + p1.y) * 0.5;
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
-    const style = getTerritoryStyle({
-      ownerPlayerId: p.id,
-      ownerAllianceId: p.allianceId,
-      ownerFactionType: p.factionType,
-      myPlayerId,
-      myAllianceId,
-    });
-    const hallLv = p.buildings.hall ?? 1;
-    const prefix = style.relation === "SELF" ? "[나] " : style.relation === "ALLY" ? "[맹] " : "";
-    const tag = p.factionType === "AI" ? `[AI] ${p.nickname}` : `${prefix}Lv.${hallLv} ${p.nickname}`;
-    const w = Math.max(70, tag.length * 7.4 + 14);
-    const h = 19;
+      const centerSx = width / 2 + camera.x + x * camera.zoom;
+      const centerSy = height / 2 + camera.y + y * camera.zoom;
+      if (centerSx < -40 || centerSx > width + 40 || centerSy < 44 || centerSy > height - 30) continue;
 
-    const halfWpx = (w * camera.zoom) / 2;
-    const clampedSx = Math.max(safeLeft + halfWpx, Math.min(safeRight - halfWpx, centerSx));
-    const rawDrawX = (clampedSx - width / 2 - camera.x) / camera.zoom - w / 2;
-    const rawTopY = y + HEX_SIZE * 0.88;
-    const rawTopSy = height / 2 + camera.y + rawTopY * camera.zoom;
-    const clampedTopSy = Math.max(safeTop, Math.min(safeBottom - h * camera.zoom, rawTopSy));
-    const clampedTopY = (clampedTopSy - height / 2 - camera.y) / camera.zoom;
-    const placed = labelRegistry.place(rawDrawX, clampedTopY, w, h);
-    const drawX = placed.x + w / 2;
-    const drawTopY = placed.y;
+      const style = getTerritoryStyle({
+        ownerPlayerId: p.id,
+        ownerAllianceId: p.allianceId,
+        ownerFactionType: p.factionType,
+        ownerAiTier: p.aiTier,
+        myPlayerId,
+        myAllianceId,
+      });
+      const hallLv = p.buildings.hall ?? 1;
+      const prefix = style.relation === "SELF" ? "[나] " : style.relation === "ALLY" ? "[맹] " : "";
+      const tag = p.factionType === "AI" ? `[AI] ${p.nickname}` : `${prefix}Lv.${hallLv} ${p.nickname}`;
+      const w = Math.max(70, tag.length * 7.4 + 14);
+      const h = 19;
 
-    ctx.fillStyle = "rgba(14, 20, 28, 0.94)";
-    ctx.beginPath();
-    ctx.roundRect(placed.x, drawTopY, w, h, 3);
-    ctx.fill();
-    ctx.strokeStyle = style.hex;
-    ctx.lineWidth = style.relation === "SELF" ? 1.8 : 1.3;
-    ctx.stroke();
+      const halfWpx = (w * camera.zoom) / 2;
+      const clampedSx = Math.max(safeLeft + halfWpx, Math.min(safeRight - halfWpx, centerSx));
+      const rawDrawX = (clampedSx - width / 2 - camera.x) / camera.zoom - w / 2;
+      const rawTopY = y + HEX_SIZE * 0.88;
+      const rawTopSy = height / 2 + camera.y + rawTopY * camera.zoom;
+      const clampedTopSy = Math.max(safeTop, Math.min(safeBottom - h * camera.zoom, rawTopSy));
+      const clampedTopY = (clampedTopSy - height / 2 - camera.y) / camera.zoom;
+      const placed = labelRegistry.place(rawDrawX, clampedTopY, w, h);
+      const drawX = placed.x + w / 2;
+      const drawTopY = placed.y;
 
-    ctx.fillStyle = style.relation === "SELF" ? "#E0F2FE" : style.relation === "ENEMY_USER" ? "#FECACA" : "#F8FAFC";
-    ctx.font = "bold 9.5px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(tag, drawX, drawTopY + h / 2);
+      ctx.fillStyle = "rgba(14, 20, 28, 0.94)";
+      ctx.beginPath();
+      ctx.roundRect(placed.x, drawTopY, w, h, 3);
+      ctx.fill();
+      ctx.strokeStyle = style.hex;
+      ctx.lineWidth = style.relation === "SELF" ? 1.8 : 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = style.relation === "SELF" ? "#E0F2FE" : style.hex;
+      ctx.font = "bold 9.5px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(tag, drawX, drawTopY + h / 2);
+    }
+
+    // 보스·주둔 부대 이름표 레이어 (Pass 1)
+    drawWorldBossMarkers(ctx, HEX_SIZE, worldBosses, minX, maxX, minY, maxY, nowMs, labelRegistry, "LABELS_ONLY");
+    drawGarrisonedSquadMarkers(
+      ctx,
+      HEX_SIZE,
+      garrisonedSquads,
+      getCachedPortrait,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      labelRegistry,
+      "LABELS_ONLY"
+    );
   }
 
-  // 6-1. 최상단 중원 맵 보스 4종 마커 (병종 스프라이트 · 명패 충돌 회피)
-  drawWorldBossMarkers(ctx, HEX_SIZE, worldBosses, minX, maxX, minY, maxY, nowMs, labelRegistry);
-
-  // 6-2. 최상단 연맹 공성 집결 소집 마커
+  // === PASS 2 (부대 스프라이트·집결·행군·전투 VFX — 항상 이름표보다 위에 그려짐!) ===
+  drawWorldBossMarkers(ctx, HEX_SIZE, worldBosses, minX, maxX, minY, maxY, nowMs, labelRegistry, "SPRITES_ONLY");
   drawAllianceRallyMarkers(ctx, HEX_SIZE, activeRallies, minX, maxX, minY, maxY, nowMs);
-
-  // 6-2b. 현지 주둔 부대(GARRISONED) 병종 스프라이트 + 좌상단 초상 칩 + 하단 명패
   drawGarrisonedSquadMarkers(
     ctx,
     HEX_SIZE,
@@ -371,7 +392,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     maxX,
     minY,
     maxY,
-    labelRegistry
+    labelRegistry,
+    "SPRITES_ONLY"
   );
 
   // 6-3. 전장 시네마틱 파티클 (공성 성채 화염 불티/연기 · 행군 말발굽 먼지 구름)
@@ -416,55 +438,114 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     const progress = Math.max(0, Math.min(1, (nowMs - moveStartMs) / Math.max(1, endMs - moveStartMs)));
     const remainSec = Math.max(0, Math.ceil((endMs - nowMs) / 1000));
 
+    const marchOwner = playersById.get(march.playerId);
+    const marchStyle = getTerritoryStyle({
+      ownerPlayerId: march.playerId,
+      ownerAllianceId: marchOwner?.allianceId,
+      ownerFactionType: marchOwner?.factionType ?? (isMine ? "USER" : "AI"),
+      ownerAiTier: marchOwner?.aiTier,
+      myPlayerId,
+      myAllianceId,
+    });
+    const isDefeatReturn = isReturn && march.battleOutcome === "DEFEAT";
+
+    // 7. 행군 경로선: 아군 파란 실선(#3B82F6) + 방향 화살표 / 패배 귀환은 동일 경로선 유지
     drawAnimatedMarchArrowPath({
       ctx,
       x1: originPx.x,
       y1: originPx.y,
       x2: targetPx.x,
       y2: targetPx.y,
-      strokeColor: isReturn ? "#34D399" : isMine ? "#38BDF8" : "#F87171",
-      glowColor: isReturn ? "#A7F3D0" : isMine ? "#FEF08A" : "#FECACA",
-      lineWidth: isReturn ? 3.2 : 3.0,
-      dashed: isReturn,
+      strokeColor: isDefeatReturn ? "#FB923C" : isMine ? "#3B82F6" : marchStyle.hex,
+      glowColor: isDefeatReturn ? "#FDE68A" : isMine ? "#93C5FD" : "#FFFFFF",
+      lineWidth: isMine ? 3.4 : 2.8,
+      dashed: isDefeatReturn,
       nowMs,
       speedDivisor: isReturn ? 16 : 24,
     });
 
-    const curX = originPx.x + (targetPx.x - originPx.x) * progress;
-    const curY = originPx.y + (targetPx.y - originPx.y) * progress;
-    const angle = Math.atan2(targetPx.y - originPx.y, targetPx.x - originPx.x);
+    // 패배 귀환 시 산개 곡선 오프셋 + 먼지/꺾인 깃발 산개 연출
+    const dxLine = targetPx.x - originPx.x;
+    const dyLine = targetPx.y - originPx.y;
+    const lenLine = Math.max(1, Math.hypot(dxLine, dyLine));
+    const scatterArc = isDefeatReturn ? Math.sin(progress * Math.PI) * 20 : 0;
+    const curX = originPx.x + dxLine * progress + (-dyLine / lenLine) * scatterArc;
+    const curY = originPx.y + dyLine * progress + (dxLine / lenLine) * scatterArc;
+    const angle = Math.atan2(dyLine, dxLine);
     const marchUnitImg = getSquadUnitSprite(squadTroopById?.get(march.squadId));
-    const avatarR = marchUnitImg ? 11 : 17;
-    const unitSz = Math.round(HEX_SIZE * 1.48);
+    const avatarR = marchUnitImg ? 10.5 : 17;
+    const unitSz = Math.round(HEX_SIZE * 1.52);
 
-    if (isReturn) {
+    // 10. 행군 중 부대 스프라이트 이동 애니메이션 (위아래 발걸음 바운스 + 미세 기울기)
+    const walkPhase = nowMs / 125 + (march.id.charCodeAt(march.id.length - 1) || 0);
+    const bounceY = -Math.abs(Math.sin(walkPhase)) * 4.5;
+    const tiltRad = Math.sin(walkPhase) * 0.055;
+
+    if (isDefeatReturn) {
+      // 패배 산개 먼지·잔상 트레일 3갈래
+      for (const offset of [0.05, 0.11, 0.17]) {
+        const tp = Math.max(0, progress - offset);
+        const arc = Math.sin(tp * Math.PI) * 20;
+        const tx = originPx.x + dxLine * tp + (-dyLine / lenLine) * arc;
+        const ty = originPx.y + dyLine * tp + (dxLine / lenLine) * arc;
+        ctx.fillStyle = `rgba(251, 146, 60, ${Math.max(0.08, 0.36 - offset * 1.6).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(tx, ty + 4, 7 + offset * 18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (isReturn) {
       for (const offset of [0.06, 0.12]) {
         const tp = Math.max(0, progress - offset);
-        const tx = originPx.x + (targetPx.x - originPx.x) * tp;
-        const ty = originPx.y + (targetPx.y - originPx.y) * tp;
-        ctx.fillStyle = `rgba(52, 211, 153, ${0.32 - offset * 1.8})`;
+        const tx = originPx.x + dxLine * tp;
+        const ty = originPx.y + dyLine * tp;
+        ctx.fillStyle = `rgba(59, 130, 246, ${0.30 - offset * 1.6})`;
         ctx.beginPath();
-        ctx.arc(tx, ty, 11, 0, Math.PI * 2);
+        ctx.arc(tx, ty, 10, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
+    // 7-a. 이름표는 스프라이트 아래에 먼저 그림 (Pass 순서 준수)
+    if (!isZoomedOut) {
+      const tagText = `${march.commanderName ?? "부대"} ${isDefeatReturn ? "패퇴" : isReturn ? "귀환" : "행군"}`;
+      const tagW = Math.max(64, tagText.length * 6.4 + 12);
+      const placedTag = labelRegistry.place(curX - tagW / 2, curY + 12, tagW, 15);
+      ctx.fillStyle = isDefeatReturn ? "rgba(69, 18, 10, 0.94)" : "rgba(14, 20, 30, 0.92)";
+      ctx.beginPath();
+      ctx.roundRect(placedTag.x, placedTag.y, tagW, 15, 3);
+      ctx.fill();
+      ctx.strokeStyle = isDefeatReturn ? "#FB923C" : isMine ? "#60A5FA" : marchStyle.hex;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      ctx.fillStyle = isDefeatReturn ? "#FED7AA" : isMine ? "#DBEAFE" : marchStyle.hex;
+      ctx.font = "bold 8.5px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(tagText, placedTag.x + tagW / 2, placedTag.y + 7.5);
+    }
+
+    // 7-b. 이동 중인 부대 스프라이트 (바운스 + 기울기 애니메이션)
     if (marchUnitImg) {
       ctx.fillStyle = "rgba(4, 7, 6, 0.45)";
       ctx.beginPath();
-      ctx.ellipse(curX + 1, curY + 5, 18, 7.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(curX + 1, curY + 6, 18, 7.5, 0, 0, Math.PI * 2);
       ctx.fill();
+
       ctx.save();
-      ctx.shadowColor = isReturn
-        ? "rgba(110, 231, 183, 0.65)"
+      ctx.translate(curX, curY + 5 + bounceY);
+      ctx.rotate(tiltRad);
+      if (isDefeatReturn) ctx.globalAlpha = 0.85;
+      ctx.shadowColor = isDefeatReturn
+        ? "rgba(251, 146, 60, 0.72)"
         : isMine
-          ? "rgba(125, 211, 252, 0.72)"
-          : "rgba(252, 165, 165, 0.65)";
+          ? "rgba(96, 165, 250, 0.78)"
+          : "rgba(232, 121, 249, 0.65)";
       ctx.shadowBlur = 6;
       ctx.drawImage(
         marchUnitImg,
-        curX - unitSz / 2,
-        curY + 5 - unitSz * MUSE_PROP_ANCHOR_Y,
+        -unitSz / 2,
+        -unitSz * MUSE_PROP_ANCHOR_Y,
         unitSz,
         unitSz
       );
@@ -472,13 +553,13 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     }
 
     const chipX = marchUnitImg ? curX - unitSz * 0.32 : curX;
-    const chipY = marchUnitImg ? curY - unitSz * 0.46 : curY;
+    const chipY = marchUnitImg ? curY - unitSz * 0.46 + bounceY : curY + bounceY;
 
     if (!marchUnitImg) {
       ctx.save();
-      ctx.translate(curX, curY);
+      ctx.translate(curX, curY + bounceY);
       ctx.rotate(angle);
-      ctx.fillStyle = isReturn ? "#34D399" : isMine ? "#FACC15" : "#EF4444";
+      ctx.fillStyle = isMine ? "#3B82F6" : marchStyle.hex;
       ctx.beginPath();
       ctx.moveTo(avatarR + 8, 0);
       ctx.lineTo(avatarR + 1, -5);
@@ -495,38 +576,38 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     if (portraitImg) {
       ctx.drawImage(portraitImg, chipX - avatarR, chipY - avatarR, avatarR * 2, avatarR * 2);
     } else {
-      ctx.fillStyle = isReturn ? "#047857" : isMine ? "#1E3A5F" : "#991B1B";
+      ctx.fillStyle = isDefeatReturn ? "#9A3412" : isMine ? "#1D4ED8" : "#581C87";
       ctx.fillRect(chipX - avatarR, chipY - avatarR, avatarR * 2, avatarR * 2);
       ctx.fillStyle = "#FFFBEB";
-      ctx.font = "bold 11px sans-serif";
+      ctx.font = "bold 10.5px sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText((march.commanderName ?? "군").slice(0, 1), chipX, chipY);
     }
     ctx.restore();
 
-    ctx.strokeStyle = isReturn ? "#34D399" : isMine ? "#FACC15" : "#F87171";
+    ctx.strokeStyle = isDefeatReturn ? "#FB923C" : isMine ? "#60A5FA" : marchStyle.hex;
     ctx.lineWidth = 2.0;
     ctx.beginPath();
     ctx.arc(chipX, chipY, avatarR, 0, Math.PI * 2);
     ctx.stroke();
 
-    const tagText = `${march.commanderName ?? "부대"} ${isReturn ? "귀환" : "출진"} ${remainSec}s`;
-    const tagW = Math.max(66, tagText.length * 6.2 + 12);
-    const placedTag = labelRegistry.place(curX - tagW / 2, curY + 11, tagW, 15);
-    ctx.fillStyle = isReturn ? "rgba(6, 52, 42, 0.94)" : "rgba(14, 20, 30, 0.92)";
+    // 11. 도착 타이머를 부대 바로 위에 고대비 캡슐로 표시
+    const timerText = `⏱ ${remainSec}s`;
+    ctx.font = "900 8.5px monospace";
+    const timerW = Math.max(38, Math.ceil(ctx.measureText(timerText).width) + 10);
+    const timerY = curY - unitSz * 0.78 + bounceY;
+    ctx.fillStyle = "rgba(8, 12, 20, 0.92)";
     ctx.beginPath();
-    ctx.roundRect(placedTag.x, placedTag.y, tagW, 15, 3);
+    ctx.roundRect(curX - timerW / 2, timerY, timerW, 14, 7);
     ctx.fill();
-    ctx.strokeStyle = isReturn ? "#34D399" : isMine ? "rgba(250, 204, 21, 0.78)" : "rgba(248, 113, 113, 0.78)";
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = isDefeatReturn ? "#FB923C" : isMine ? "#60A5FA" : marchStyle.hex;
+    ctx.lineWidth = 1.1;
     ctx.stroke();
-
-    ctx.fillStyle = isReturn ? "#A7F3D0" : "#FEF08A";
-    ctx.font = "bold 9px sans-serif";
+    ctx.fillStyle = "#FEF08A";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(tagText, placedTag.x + tagW / 2, placedTag.y + 7.5);
+    ctx.fillText(timerText, curX, timerY + 7.2);
   }
 
   // 7-0. 실시간 연참 돌격 화살표 · 패배 적군 본성 강제 귀환("집으로 보내기!") 이동 · 쌍검 충돌 불꽃

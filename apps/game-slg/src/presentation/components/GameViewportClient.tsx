@@ -11,6 +11,7 @@ import {
 } from "@/app/actions/game.actions";
 import { setSeasonSpeedAction } from "@/app/actions/dev-harness.actions";
 import type { PolicyCode } from "@/domain/entities/game-models";
+import { buildAmbientAiBattlefield } from "@/domain/services/ai-ambient-battlefield.service";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import {
   createAiGarrisonDefenseStack,
@@ -98,6 +99,13 @@ export function GameViewportClient({
   const actionTimersRef = useRef<number[]>([]);
   const [zoomCommand, setZoomCommand] = useState<ZoomCommand | null>(null);
   const [devLabOpen, setDevLabOpen] = useState<boolean>(false);
+  const [startGuideOpen, setStartGuideOpen] = useState<boolean>(true);
+  const [ambientNowMs, setAmbientNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setAmbientNowMs(Date.now()), 3500);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -220,9 +228,49 @@ export function GameViewportClient({
   const citiesById = useMemo(() => new Map(snapshot.cities.map((c) => [c.id, c])), [snapshot.cities]);
   const tileMap = useMemo(() => new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t])), [snapshot.tiles]);
   const bossByCoord = useMemo(() => new Map(snapshot.worldBosses.map((b) => [`${b.q},${b.r}`, b])), [snapshot.worldBosses]);
-  const squadTroopById = useMemo(
-    () => new Map(snapshot.mySquads.map((sq) => [sq.id, sq.troopType])),
-    [snapshot.mySquads]
+  const ambientAi = useMemo(
+    () =>
+      buildAmbientAiBattlefield({
+        seasonId: snapshot.season.id,
+        centerQ: snapshot.myPlayer?.homeQ ?? 20,
+        centerR: snapshot.myPlayer?.homeR ?? 20,
+        tiles: snapshot.tiles,
+        players: snapshot.players,
+        nowMs: ambientNowMs,
+        radius: 12,
+        targetUnitCount: 20,
+      }),
+    [snapshot.season.id, snapshot.myPlayer?.homeQ, snapshot.myPlayer?.homeR, snapshot.tiles, snapshot.players, ambientNowMs]
+  );
+
+  const squadTroopById = useMemo(() => {
+    const map = new Map(snapshot.mySquads.map((sq) => [sq.id, sq.troopType]));
+    for (const [k, v] of ambientAi.marchTroopById.entries()) {
+      map.set(k, v);
+    }
+    return map;
+  }, [snapshot.mySquads, ambientAi.marchTroopById]);
+
+  const combinedActiveMarches = useMemo(
+    () => [...snapshot.activeMarches, ...ambientAi.marches],
+    [snapshot.activeMarches, ambientAi.marches]
+  );
+
+  const combinedClashBursts = useMemo<ReadonlyArray<LiveClashBurstEvent>>(
+    () => [
+      ...liveClashBursts,
+      ...ambientAi.clashes.map((c) => ({
+        id: c.id,
+        q: c.q,
+        r: c.r,
+        startMs: c.startMs,
+        endMs: c.endMs,
+        damageText: c.damageText,
+        streakText: c.streakText,
+        isMusou: false,
+      })),
+    ],
+    [liveClashBursts, ambientAi.clashes]
   );
 
   const garrisonedSquads = useMemo<ReadonlyArray<GarrisonedSquadMarker>>(() => {
@@ -267,8 +315,22 @@ export function GameViewportClient({
       })
       .filter((m): m is NonNullable<typeof m> => Boolean(m));
 
-    return [...friendlyMarkers, ...enemyMarkers];
-  }, [snapshot.mySquads, snapshot.myGenerals, snapshot.allGenerals, enemyStacksByKey]);
+    const ambientMarkers: GarrisonedSquadMarker[] = ambientAi.garrisons.map((g) => ({
+      id: g.id,
+      name: g.factionName,
+      q: g.q,
+      r: g.r,
+      troopsCount: g.troopsCount,
+      troopType: g.troopType,
+      commanderName: g.commanderName,
+      commanderPortraitUrl: null,
+      side: "ENEMY",
+      stackCount: g.stackCount,
+      accentHex: g.aiTier === "L2_WARLORD" ? "#FBBF24" : "#E879F9",
+    }));
+
+    return [...friendlyMarkers, ...enemyMarkers, ...ambientMarkers];
+  }, [snapshot.mySquads, snapshot.myGenerals, snapshot.allGenerals, enemyStacksByKey, ambientAi.garrisons]);
 
   const { territoryCount: ownedTileCount, roadCount } = useMemo(
     () => countOwnedTilesAndRoads(snapshot.tiles, snapshot.myPlayer?.id),
@@ -716,11 +778,11 @@ export function GameViewportClient({
         cities={snapshot.cities}
         players={snapshot.players}
         myPlayerId={snapshot.myPlayer?.id ?? null}
-        activeMarches={snapshot.activeMarches}
+        activeMarches={combinedActiveMarches}
         garrisonedSquads={garrisonedSquads}
         squadTroopById={squadTroopById}
         liveMarchArrows={liveMarchArrows}
-        liveClashBursts={liveClashBursts}
+        liveClashBursts={combinedClashBursts}
         siegeBowlingOverlay={siegeArena.overlay}
         previewRoadSteps={previewRoadSteps}
         worldBosses={snapshot.worldBosses}
@@ -734,6 +796,7 @@ export function GameViewportClient({
         zoomCommand={zoomCommand}
         onSelectTile={(q, r) => {
           soundEngine.playClick();
+          setStartGuideOpen(false);
           setSelectedCoord({ q, r });
         }}
         onViewportBoundsChange={setViewportBounds}
@@ -1037,6 +1100,27 @@ export function GameViewportClient({
             onOpenMySquad={() => { setSquadDefaultViewMode("SQUAD"); setModal("SQUAD"); setSelectedCoord(null); }}
             onClose={() => setSelectedCoord(null)}
           />
+        </div>
+      )}
+
+      {/* 첫 진입 단일 가이드: "여기서 시작" 안내 1개만 표시 (DEV 패널은 접힌 상태 유지) */}
+      {startGuideOpen && modal === "NONE" && !selectedTile && !selectedCity && !devLabOpen && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-[25] flex justify-center px-3">
+          <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-amber-400/60 bg-ink-950/92 px-3.5 py-2 text-xs text-amber-100 shadow-xl backdrop-blur-md">
+            <span className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-black text-ink-950">
+              여기서 시작
+            </span>
+            <span className="text-[11px] text-stone-200">
+              주변 타일을 클릭해 출진하거나 아래 <strong className="text-amber-300">부대</strong>에서 편성을 확인하세요.
+            </span>
+            <button
+              type="button"
+              onClick={() => setStartGuideOpen(false)}
+              className="rounded border border-stone-600 px-2 py-0.5 text-[10px] font-bold text-stone-300 hover:bg-stone-800"
+            >
+              닫기
+            </button>
+          </div>
         </div>
       )}
 

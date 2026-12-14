@@ -12,6 +12,8 @@ export interface InWorldKillStreakEvent {
   readonly startMs: number;
   readonly endMs: number;
   readonly streakCount: number;
+  readonly meritEarned?: number;
+  readonly isMusou?: boolean;
   readonly playerNickname: string;
   readonly portraitUrl: string | null;
   readonly skinId: KillStreakSkinId;
@@ -155,14 +157,17 @@ export function drawInWorldKillStreaksV2(params: {
 
   for (const st of streaks) {
     if (nowMs < st.startMs || nowMs > st.endMs) continue;
+    // 1~2부대 격파는 인-월드 연참 카운터 무표시, 3부대부터(또는 무훈 임계 천하무쌍) 표시
+    const isTenMusou =
+      st.streakCount >= 10 || (st.meritEarned ?? 0) >= 3000 || Boolean(st.isMusou);
+    if (st.streakCount < 3 && !isTenMusou) continue;
     const p = Math.max(0, Math.min(1, (nowMs - st.startMs) / Math.max(1, st.endMs - st.startMs)));
     const { x, y } = new HexCoord(st.q, st.r).toPixel(hexSize);
     // 교전 중심부(부두·성문·충차)를 가리지 않도록 위쪽으로 충분히 띄워 배치!
     const cy = y - 116;
     const skin = KILL_STREAK_SKINS[st.skinId];
-    const hasVortex = st.streakCount >= 4;
-    const isSuperPenta = st.streakCount >= 5;
-    const isTenMusou = st.streakCount >= 10;
+    const hasVortex = st.streakCount >= 4 || isTenMusou;
+    const isSuperPenta = st.streakCount >= 5 || isTenMusou;
 
     // 탄성 팝인 바운스 (쾅! 하고 1.28배 튀었다가 1.0 안착)
     const scaleIn =
@@ -380,10 +385,11 @@ export function drawInWorldKillStreaksV2(params: {
     ctx.fillStyle = "#F8FAFC";
     ctx.fillText(ribbonText, 0, ribbonY + 10);
 
-    // 6) 치장 도발 말풍선 (상단 우측, 링 외곽 바깥쪽으로 깔끔하게 분리!)
-    if (st.tauntMessage && st.streakCount >= 4) {
+    // 6) 5연참 이상 도발 대사 말풍선 (링 외곽 바깥쪽으로 깔끔하게 분리)
+    const tauntText = st.tauntMessage || (st.streakCount >= 5 ? "내 앞을 막는 자, 모두 본성으로 돌아가라!" : "");
+    if (tauntText && st.streakCount >= 5) {
       ctx.font = "900 10.5px sans-serif";
-      const tw = Math.max(114, Math.ceil(ctx.measureText(st.tauntMessage).width) + 20);
+      const tw = Math.max(114, Math.ceil(ctx.measureText(tauntText).width) + 20);
       const bx = haloR * 0.62;
       const by = -haloR * 0.96;
       ctx.fillStyle = "rgba(14, 19, 30, 0.96)";
@@ -404,7 +410,7 @@ export function drawInWorldKillStreaksV2(params: {
 
       ctx.textAlign = "left";
       ctx.fillStyle = skin.secondaryColor;
-      ctx.fillText(`"${st.tauntMessage}"`, bx + 10, by + 12);
+      ctx.fillText(`"${tauntText}"`, bx + 10, by + 12);
     }
 
     ctx.restore();
