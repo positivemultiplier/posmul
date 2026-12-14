@@ -59,12 +59,14 @@ interface GameViewportClientProps {
   readonly initialSnapshot: WorldSnapshotDto;
   readonly initialActorEmail: string | null;
   readonly isAuthenticated: boolean;
+  readonly isGuestPreview?: boolean;
 }
 
 export function GameViewportClient({
   initialSnapshot,
   initialActorEmail,
   isAuthenticated: initialAuth,
+  isGuestPreview = false,
 }: GameViewportClientProps) {
   const [snapshot, setSnapshot] = useState<WorldSnapshotDto>(initialSnapshot);
   const [isAuth, setIsAuth] = useState<boolean>(initialAuth);
@@ -141,10 +143,17 @@ export function GameViewportClient({
     });
   };
 
-  const showToast = useCallback((type: "ok" | "err", text: string) => {
-    setToast({ type, text });
-    window.setTimeout(() => setToast((cur) => (cur?.text === text ? null : cur)), 3800);
-  }, []);
+  const showToast = useCallback(
+    (type: "ok" | "err", text: string) => {
+      const normalized =
+        isGuestPreview && type === "err" && text.includes("로그인이 필요합니다")
+          ? "게스트 프리뷰(읽기 전용)에서는 저장·출진·등용 등 운영 DB 변경이 차단됩니다."
+          : text;
+      setToast({ type, text: normalized });
+      window.setTimeout(() => setToast((cur) => (cur?.text === normalized ? null : cur)), 3800);
+    },
+    [isGuestPreview]
+  );
 
   const refreshWorld = useCallback(async () => {
     const res = await getWorldSnapshotAction();
@@ -159,16 +168,22 @@ export function GameViewportClient({
     },
   });
 
-  // 작전(출진/교전/귀환) 중 2초 고속 폴링 · 로그인 평시 6초 · 관전 모드 15초
+  // 작전(출진/교전/귀환) 중 2초 고속 폴링 · 로그인 평시 6초 · 게스트 프리뷰/관전 모드 15초
   const hasActiveMarches = snapshot.activeMarches.length > 0;
   const hasMyPlayer = Boolean(snapshot.myPlayer);
   useEffect(() => {
-    const intervalMs = hasActiveMarches ? 2000 : hasMyPlayer ? 6000 : 15000;
+    const intervalMs = isGuestPreview
+      ? 15000
+      : hasActiveMarches
+        ? 2000
+        : hasMyPlayer
+          ? 6000
+          : 15000;
     const id = window.setInterval(() => {
       void refreshWorld();
     }, intervalMs);
     return () => window.clearInterval(id);
-  }, [refreshWorld, hasActiveMarches, hasMyPlayer]);
+  }, [refreshWorld, hasActiveMarches, hasMyPlayer, isGuestPreview]);
 
   // 전역 ESC 단축키: 열린 모달 → 선택 타일 인스펙터 순서로 깔끔하게 닫기
   useEffect(() => {
@@ -187,7 +202,14 @@ export function GameViewportClient({
   }, [devLabOpen, modal, selectedCoord]);
 
   const { runAction, handleGachaPull, handleFreeGachaPull, handleClaimQuest, handleHealWounded, handleTileAction, handleMarketTrade, handleRunExpedition } =
-    useCoreGameActions({ startTransition, setSnapshot, setLastPull, setLastExpedition, showToast });
+    useCoreGameActions({
+      startTransition,
+      setSnapshot,
+      setLastPull,
+      setLastExpedition,
+      showToast,
+      isGuestPreview,
+    });
 
   const { handleSendChat, handleAttackBoss, handleClaimChronicle, handleCreateRally, handleJoinRally, handleRecallSquad, handleUpdateQol } =
     useSocialActions({ startTransition, setSnapshot, showToast });
@@ -713,6 +735,43 @@ export function GameViewportClient({
 
       {/* 상단 자원 & 시즌 HUD + 실시간 천하 전황 속보 티커 */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-20">
+        {isGuestPreview && (
+          <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/45 bg-amber-950/90 px-3 py-1.5 text-[11px] text-amber-100 backdrop-blur-md">
+            <div className="flex items-center gap-2">
+              <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider text-ink-950">
+                DEMO · PREVIEW
+              </span>
+              <span>
+                게스트 프리뷰(읽기 전용 · 가상 시드 수치 · 실제 운영/결제 데이터 변경 없음)
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setSquadDefaultViewMode("SQUAD");
+                  setModal("SQUAD");
+                }}
+                className="rounded-md border border-amber-300/40 bg-ink-900/80 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-400/20"
+              >
+                부대 편성
+              </button>
+              <button
+                type="button"
+                onClick={() => setDevLabOpen(true)}
+                className="rounded-md border border-amber-300/40 bg-ink-900/80 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-400/20"
+              >
+                공성 아레나
+              </button>
+              <a
+                href="/gacha-lab"
+                className="rounded-md border border-amber-300/40 bg-ink-900/80 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-400/20"
+              >
+                가챠 연출
+              </a>
+            </div>
+          </div>
+        )}
         <TopResourceBar
           season={snapshot.season}
           player={snapshot.myPlayer}

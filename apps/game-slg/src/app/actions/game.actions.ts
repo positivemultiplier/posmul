@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { createGameContainer } from "@/application/composition-root";
+import { applyGuestPreviewSnapshot } from "@/application/guest-preview-snapshot";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
@@ -75,7 +76,8 @@ export async function getWorldSnapshotAction(): Promise<ActionResult<WorldSnapsh
   try {
     const container = createGameContainer();
     const actor = await container.authPort.getCurrentActor();
-    const snapshot = await container.getWorldSnapshot.execute(actor?.userId ?? null);
+    const rawSnapshot = await container.getWorldSnapshot.execute(actor?.userId ?? null);
+    const snapshot = actor ? rawSnapshot : applyGuestPreviewSnapshot(rawSnapshot);
     return { ok: true, data: snapshot };
   } catch (err) {
     return { ok: false, error: toErrorMessage(err) };

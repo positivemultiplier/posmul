@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Castle, Compass, Flame, Flag, RotateCcw, Shield, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
+import { Castle, Compass, Flame, Flag, RotateCcw, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
 import type {
   BookmarkKind,
   CityEntity,
@@ -87,7 +87,7 @@ const TERRAIN_KR: Record<string, string> = {
 export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   roadStepCount = 0, autoReplaceVictim = null,
-  onDispatchMarch, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onOpenMyCastle, onOpenMySquad, onClose,
+  onDispatchMarch, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
   const dispatchableSquads = mySquads.filter(
     (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
