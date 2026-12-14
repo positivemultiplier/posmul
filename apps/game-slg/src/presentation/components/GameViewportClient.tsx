@@ -143,10 +143,17 @@ export function GameViewportClient({
     });
   };
 
-  const showToast = useCallback((type: "ok" | "err", text: string) => {
-    setToast({ type, text });
-    window.setTimeout(() => setToast((cur) => (cur?.text === text ? null : cur)), 3800);
-  }, []);
+  const showToast = useCallback(
+    (type: "ok" | "err", text: string) => {
+      const normalized =
+        isGuestPreview && type === "err" && text.includes("로그인이 필요합니다")
+          ? "게스트 프리뷰(읽기 전용)에서는 저장·출진·등용 등 운영 DB 변경이 차단됩니다."
+          : text;
+      setToast({ type, text: normalized });
+      window.setTimeout(() => setToast((cur) => (cur?.text === normalized ? null : cur)), 3800);
+    },
+    [isGuestPreview]
+  );
 
   const refreshWorld = useCallback(async () => {
     const res = await getWorldSnapshotAction();
@@ -161,16 +168,22 @@ export function GameViewportClient({
     },
   });
 
-  // 작전(출진/교전/귀환) 중 2초 고속 폴링 · 로그인 평시 6초 · 관전 모드 15초
+  // 작전(출진/교전/귀환) 중 2초 고속 폴링 · 로그인 평시 6초 · 게스트 프리뷰/관전 모드 15초
   const hasActiveMarches = snapshot.activeMarches.length > 0;
   const hasMyPlayer = Boolean(snapshot.myPlayer);
   useEffect(() => {
-    const intervalMs = hasActiveMarches ? 2000 : hasMyPlayer ? 6000 : 15000;
+    const intervalMs = isGuestPreview
+      ? 15000
+      : hasActiveMarches
+        ? 2000
+        : hasMyPlayer
+          ? 6000
+          : 15000;
     const id = window.setInterval(() => {
       void refreshWorld();
     }, intervalMs);
     return () => window.clearInterval(id);
-  }, [refreshWorld, hasActiveMarches, hasMyPlayer]);
+  }, [refreshWorld, hasActiveMarches, hasMyPlayer, isGuestPreview]);
 
   // 전역 ESC 단축키: 열린 모달 → 선택 타일 인스펙터 순서로 깔끔하게 닫기
   useEffect(() => {
@@ -189,7 +202,14 @@ export function GameViewportClient({
   }, [devLabOpen, modal, selectedCoord]);
 
   const { runAction, handleGachaPull, handleFreeGachaPull, handleClaimQuest, handleHealWounded, handleTileAction, handleMarketTrade, handleRunExpedition } =
-    useCoreGameActions({ startTransition, setSnapshot, setLastPull, setLastExpedition, showToast });
+    useCoreGameActions({
+      startTransition,
+      setSnapshot,
+      setLastPull,
+      setLastExpedition,
+      showToast,
+      isGuestPreview,
+    });
 
   const { handleSendChat, handleAttackBoss, handleClaimChronicle, handleCreateRally, handleJoinRally, handleRecallSquad, handleUpdateQol } =
     useSocialActions({ startTransition, setSnapshot, showToast });

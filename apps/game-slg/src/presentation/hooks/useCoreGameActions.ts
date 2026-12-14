@@ -21,7 +21,11 @@ interface UseCoreGameActionsParams {
   readonly setLastPull: (pull: GachaPullResponseDto) => void;
   readonly setLastExpedition: (exp: { readonly title: string; readonly description: string }) => void;
   readonly showToast: (type: "ok" | "err", text: string) => void;
+  readonly isGuestPreview?: boolean;
 }
+
+const GUEST_PREVIEW_BLOCK_MSG =
+  "게스트 프리뷰(읽기 전용)에서는 저장·출진·등용 등 운영 DB 변경이 차단됩니다.";
 
 /** 등용 · 패업임무 · 의관치료 · 시장교역 · 탐방 · 타일작전 공통 서버 액션 핸들러 훅 */
 export function useCoreGameActions({
@@ -30,7 +34,14 @@ export function useCoreGameActions({
   setLastPull,
   setLastExpedition,
   showToast,
+  isGuestPreview = false,
 }: UseCoreGameActionsParams) {
+  const blockIfGuestPreview = (): boolean => {
+    if (!isGuestPreview) return false;
+    showToast("err", GUEST_PREVIEW_BLOCK_MSG);
+    return true;
+  };
+
   const runAction = (
     fn: () => Promise<
       | { readonly ok: true; readonly data: WorldSnapshotDto }
@@ -39,6 +50,7 @@ export function useCoreGameActions({
     okMsg: string,
     onSuccess?: (data: WorldSnapshotDto) => void
   ) => {
+    if (blockIfGuestPreview()) return;
     startTransition(async () => {
       const res = await fn();
       if (res.ok) {
@@ -52,6 +64,7 @@ export function useCoreGameActions({
   };
 
   const handleGachaPull = (rolls: 1 | 5, bannerId: GachaBannerId) => {
+    if (blockIfGuestPreview()) return;
     startTransition(async () => {
       const res = await gachaRecruitAction({ rolls, bannerId });
       if (res.ok) {
@@ -64,6 +77,7 @@ export function useCoreGameActions({
   };
 
   const handleFreeGachaPull = (bannerId: GachaBannerId) => {
+    if (blockIfGuestPreview()) return;
     startTransition(async () => {
       const res = await freeDailyGachaAction({ bannerId });
       if (res.ok) {
@@ -75,6 +89,7 @@ export function useCoreGameActions({
   };
 
   const handleClaimQuest = (questId: string) => {
+    if (blockIfGuestPreview()) return;
     startTransition(async () => {
       const res = await claimQuestRewardAction({ questId });
       if (res.ok) {
@@ -86,6 +101,7 @@ export function useCoreGameActions({
   };
 
   const handleHealWounded = (amount: number) => {
+    if (blockIfGuestPreview()) return;
     startTransition(async () => {
       const res = await healWoundedAction({ amount });
       if (res.ok) {
@@ -105,6 +121,7 @@ export function useCoreGameActions({
     action: "SWEEP" | "TUNTIAN" | "BUILD_FORT" | "BUILD_WATCHTOWER" | "BUILD_BARRICADE";
     squadId?: string | null;
   }) => {
+    if (blockIfGuestPreview()) return;
     startTransition(async () => {
       const res = await tileActionAction(params);
       if (res.ok) {
@@ -121,6 +138,7 @@ export function useCoreGameActions({
     buyType: "FOOD" | "WOOD" | "IRON" | "STONE";
     sellAmount: number;
   }) => {
+    if (blockIfGuestPreview()) return;
     startTransition(async () => {
       const res = await marketTradeAction(params);
       if (res.ok) {
@@ -131,6 +149,7 @@ export function useCoreGameActions({
   };
 
   const handleRunExpedition = () => {
+    if (blockIfGuestPreview()) return;
     startTransition(async () => {
       const res = await runExpeditionAction();
       if (res.ok) {

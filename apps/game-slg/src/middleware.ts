@@ -32,6 +32,18 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // 비인증 API 호출 또는 Next.js Server Action(Next-Action 헤더)은 리다이렉트 대신 401 JSON으로 즉시 차단
+  const isApiOrServerAction =
+    pathname.startsWith("/api/") ||
+    request.headers.has("next-action") ||
+    (request.method !== "GET" && request.method !== "HEAD");
+  if (isApiOrServerAction) {
+    return NextResponse.json(
+      { ok: false, error: "비공개 프리뷰 입장 코드 인증이 필요합니다." },
+      { status: 401 }
+    );
+  }
+
   const gateUrl = request.nextUrl.clone();
   gateUrl.pathname = "/gate";
   gateUrl.search = "";
