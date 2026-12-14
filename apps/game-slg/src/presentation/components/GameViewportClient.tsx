@@ -59,12 +59,14 @@ interface GameViewportClientProps {
   readonly initialSnapshot: WorldSnapshotDto;
   readonly initialActorEmail: string | null;
   readonly isAuthenticated: boolean;
+  readonly isGuestPreview?: boolean;
 }
 
 export function GameViewportClient({
   initialSnapshot,
   initialActorEmail,
   isAuthenticated: initialAuth,
+  isGuestPreview = false,
 }: GameViewportClientProps) {
   const [snapshot, setSnapshot] = useState<WorldSnapshotDto>(initialSnapshot);
   const [isAuth, setIsAuth] = useState<boolean>(initialAuth);
@@ -713,6 +715,43 @@ export function GameViewportClient({
 
       {/* 상단 자원 & 시즌 HUD + 실시간 천하 전황 속보 티커 */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-20">
+        {isGuestPreview && (
+          <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/45 bg-amber-950/90 px-3 py-1.5 text-[11px] text-amber-100 backdrop-blur-md">
+            <div className="flex items-center gap-2">
+              <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider text-ink-950">
+                DEMO · PREVIEW
+              </span>
+              <span>
+                게스트 프리뷰(읽기 전용 · 가상 시드 수치 · 실제 운영/결제 데이터 변경 없음)
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setSquadDefaultViewMode("SQUAD");
+                  setModal("SQUAD");
+                }}
+                className="rounded-md border border-amber-300/40 bg-ink-900/80 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-400/20"
+              >
+                부대 편성
+              </button>
+              <button
+                type="button"
+                onClick={() => setDevLabOpen(true)}
+                className="rounded-md border border-amber-300/40 bg-ink-900/80 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-400/20"
+              >
+                공성 아레나
+              </button>
+              <a
+                href="/gacha-lab"
+                className="rounded-md border border-amber-300/40 bg-ink-900/80 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-400/20"
+              >
+                가챠 연출
+              </a>
+            </div>
+          </div>
+        )}
         <TopResourceBar
           season={snapshot.season}
           player={snapshot.myPlayer}

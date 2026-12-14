@@ -298,6 +298,14 @@ export default function GachaLabPage() {
               <ArrowLeft className="h-3.5 w-3.5" />
               게임 메인으로 돌아가기
             </Link>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider text-stone-950">
+                DEMO · PREVIEW
+              </span>
+              <span className="text-[11px] text-amber-200/90">
+                연출 시연용 가상 시드 · 실제 결제/운영 DB 반영 없음
+              </span>
+            </div>
             <h1 className="mt-1 text-2xl font-black tracking-tight text-white sm:text-3xl">
               ⚔️ AAA 시네마틱 명장 등용 연출 랩 (`/gacha-lab`)
             </h1>
