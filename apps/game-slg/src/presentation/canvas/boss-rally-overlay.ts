@@ -3,6 +3,32 @@ import type {
   WorldBossEntity,
 } from "@/domain/entities/game-models";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
+import {
+  MUSE_PROP_ANCHOR_Y,
+  MUSE_SQUARE_ASSETS,
+} from "../assets/muse-square-assets";
+
+const bossUnitImageCache = new Map<string, HTMLImageElement | "LOADING" | "ERROR">();
+
+function getBossUnitSprite(boss: WorldBossEntity): HTMLImageElement | null {
+  if (typeof window === "undefined") return null;
+  const code = boss.code.toUpperCase();
+  const url =
+    code.includes("CAVALRY") || code.includes("LU_BU") || boss.level >= 9
+      ? MUSE_SQUARE_ASSETS.cavalry
+      : code.includes("ARCHER") || code.includes("HUANG") || boss.level % 2 === 1
+        ? MUSE_SQUARE_ASSETS.archer
+        : MUSE_SQUARE_ASSETS.infantry;
+  const cached = bossUnitImageCache.get(url);
+  if (cached instanceof HTMLImageElement) return cached;
+  if (cached === "LOADING" || cached === "ERROR") return null;
+  bossUnitImageCache.set(url, "LOADING");
+  const img = new Image();
+  img.onload = () => bossUnitImageCache.set(url, img);
+  img.onerror = () => bossUnitImageCache.set(url, "ERROR");
+  img.src = url;
+  return null;
+}
 
 /** 부활 대기 잔여 시간을 MM:SS 형식으로 포맷 */
 function formatRespawnTimer(respawnAt: string | null, nowMs: number): string {
@@ -177,19 +203,35 @@ function drawAliveWorldBoss(
   strokeRing(ctx, 0, 0, 21.5, "rgba(251, 191, 36, 0.65)", 1.2);
   ctx.restore();
 
-  // 3. 중앙 강렬한 진홍 보스 원형 배지 + 교차 쌍검·해골 실루엣
-  const badgeR = 17.5;
-  const badgeGrad = ctx.createRadialGradient(x - 4, centerY - 5, 2, x, centerY, badgeR);
-  badgeGrad.addColorStop(0, "#EF4444");
-  badgeGrad.addColorStop(0.6, "#991B1B");
-  badgeGrad.addColorStop(1, "#450A0A");
-  ctx.fillStyle = badgeGrad;
-  ctx.beginPath();
-  ctx.arc(x, centerY, badgeR, 0, Math.PI * 2);
-  ctx.fill();
-  strokeRing(ctx, x, centerY, badgeR, "#F87171", 2.2);
-  strokeRing(ctx, x, centerY, badgeR - 2.3, "rgba(250, 204, 21, 0.85)", 1.0);
-  drawCrossedSwordsAndSkull(ctx, x, centerY, 0.96, 1.0);
+  // 3. 중앙 적 군단 부대 스프라이트 (Muse 투명 PNG + 2중 접지 그림자, 로딩 전 해골 폴백)
+  const unitImg = getBossUnitSprite(boss);
+  if (unitImg) {
+    // 2중 접지 타원 그림자 (눈밭·초원 밀착)
+    ctx.fillStyle = "rgba(5, 10, 8, 0.30)";
+    ctx.beginPath();
+    ctx.ellipse(x + 2, y + 7, 25, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(4, 7, 6, 0.50)";
+    ctx.beginPath();
+    ctx.ellipse(x + 1, y + 6, 17, 7.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const sz = Math.round(hexSize * 1.32);
+    ctx.drawImage(unitImg, x - sz / 2, y + 7 - sz * MUSE_PROP_ANCHOR_Y, sz, sz);
+  } else {
+    const badgeR = 17.5;
+    const badgeGrad = ctx.createRadialGradient(x - 4, centerY - 5, 2, x, centerY, badgeR);
+    badgeGrad.addColorStop(0, "#EF4444");
+    badgeGrad.addColorStop(0.6, "#991B1B");
+    badgeGrad.addColorStop(1, "#450A0A");
+    ctx.fillStyle = badgeGrad;
+    ctx.beginPath();
+    ctx.arc(x, centerY, badgeR, 0, Math.PI * 2);
+    ctx.fill();
+    strokeRing(ctx, x, centerY, badgeR, "#F87171", 2.2);
+    strokeRing(ctx, x, centerY, badgeR - 2.3, "rgba(250, 204, 21, 0.85)", 1.0);
+    drawCrossedSwordsAndSkull(ctx, x, centerY, 0.96, 1.0);
+  }
 
   // 4. 하단 깔끔한 명패: Lv + 이름 + 실시간 HP 게이지 바 + 작은 골드 태그 '전설 보물'
   const titleText = `Lv.${boss.level} ${boss.name}`;

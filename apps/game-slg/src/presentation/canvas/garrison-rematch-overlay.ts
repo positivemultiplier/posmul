@@ -1,5 +1,10 @@
 import type { MarchEntity } from "@/domain/entities/game-models";
+import type { TroopType } from "@/domain/value-objects/troop-type";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
+import {
+  MUSE_PROP_ANCHOR_Y,
+  MUSE_SQUARE_ASSETS,
+} from "../assets/muse-square-assets";
 
 /** 월드맵 현지 주둔(GARRISONED) 및 적 주둔 스택 마커 인터페이스 */
 export interface GarrisonedSquadMarker {
@@ -8,10 +13,34 @@ export interface GarrisonedSquadMarker {
   readonly q: number;
   readonly r: number;
   readonly troopsCount: number;
+  readonly troopType?: TroopType;
   readonly commanderName: string | null;
   readonly commanderPortraitUrl: string | null;
   readonly side?: "FRIENDLY" | "ENEMY";
   readonly stackCount?: number;
+}
+
+const unitSpriteCache = new Map<string, HTMLImageElement | "LOADING" | "ERROR">();
+
+function getSquadUnitSprite(troopType?: TroopType): HTMLImageElement | null {
+  if (typeof window === "undefined") return null;
+  const url =
+    troopType === "CAVALRY"
+      ? MUSE_SQUARE_ASSETS.cavalry
+      : troopType === "ARCHER"
+        ? MUSE_SQUARE_ASSETS.archer
+        : troopType === "SIEGE"
+          ? MUSE_SQUARE_ASSETS.ram
+          : MUSE_SQUARE_ASSETS.infantry;
+  const cached = unitSpriteCache.get(url);
+  if (cached instanceof HTMLImageElement) return cached;
+  if (cached === "LOADING" || cached === "ERROR") return null;
+  unitSpriteCache.set(url, "LOADING");
+  const img = new Image();
+  img.onload = () => unitSpriteCache.set(url, img);
+  img.onerror = () => unitSpriteCache.set(url, "ERROR");
+  img.src = url;
+  return null;
 }
 
 /** 주장 원형 초상화 렌더링 헬퍼 (이미지 없을 시 세력 이니셜 폴백) */
@@ -144,12 +173,28 @@ export function drawGarrisonedSquadMarkers(
     const cy = y - 6 - (slotIdx % 2) * 5;
     const isEnemy = squad.side === "ENEMY";
     const stackCount = squad.stackCount ?? 1;
-    const avatarR = isEnemy ? 16 : 15;
+    const avatarR = isEnemy ? 13 : 12;
     const portraitImg = getCachedPortrait(squad.commanderPortraitUrl);
+    const unitImg = getSquadUnitSprite(squad.troopType);
 
     ctx.save();
 
-    // 0. 다부대 주둔 스택일 경우 뒤쪽에 겹쳐 쌓인 부대 실루엣(최대 2겹) 표현!
+    // 0-a. Muse 부대 스프라이트 + 2중 접지 그림자 (눈밭·초원 밀착)
+    if (unitImg) {
+      ctx.fillStyle = "rgba(5, 10, 8, 0.30)";
+      ctx.beginPath();
+      ctx.ellipse(x + 2, y + 6, 22, 9.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(4, 7, 6, 0.48)";
+      ctx.beginPath();
+      ctx.ellipse(x + 1, y + 5, 14, 6.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const unitSz = Math.round(hexSize * 1.18);
+      ctx.drawImage(unitImg, x - unitSz / 2, y + 6 - unitSz * MUSE_PROP_ANCHOR_Y, unitSz, unitSz);
+    }
+
+    // 0-b. 다부대 주둔 스택일 경우 뒤쪽에 겹쳐 쌓인 부대 실루엣(최대 2겹) 표현!
     if (stackCount >= 2) {
       const ghostLayers = Math.min(2, stackCount - 1);
       for (let g = ghostLayers; g >= 1; g--) {

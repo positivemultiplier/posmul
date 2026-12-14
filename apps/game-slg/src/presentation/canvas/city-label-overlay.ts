@@ -16,6 +16,10 @@ export interface DrawWorldCityLabelsParams {
   readonly ctx: CanvasRenderingContext2D;
   readonly hexSize: number;
   readonly zoom: number;
+  readonly cameraX?: number;
+  readonly cameraY?: number;
+  readonly viewportWidth?: number;
+  readonly viewportHeight?: number;
   readonly cities: ReadonlyArray<CityEntity>;
   readonly tiles?: ReadonlyArray<HexTileEntity>;
   readonly activeMarches?: ReadonlyArray<MarchEntity>;
@@ -28,11 +32,16 @@ export interface DrawWorldCityLabelsParams {
 
 /**
  * 최상단 NPC 성채 명패 · 회전 아우라 · 성문 서브 배지 · 수비군/내구도 바 · 공성 교전 배지
+ * - 상단 HUD(108px) / 하단 Command Dock(92px) / 좌우 가장자리(14px)와 겹치거나 잘리지 않도록 안전 영역 클램핑
  */
 export function drawWorldCityLabels({
   ctx,
   hexSize,
   zoom,
+  cameraX = 0,
+  cameraY = 0,
+  viewportWidth = 0,
+  viewportHeight = 0,
   cities,
   tiles = [],
   activeMarches = [],
@@ -43,6 +52,11 @@ export function drawWorldCityLabels({
   nowMs,
 }: DrawWorldCityLabelsParams): void {
   const tileMap = new Map(tiles.map((t) => [`${t.q},${t.r}`, t]));
+  const hasViewport = viewportWidth > 0 && viewportHeight > 0;
+  const safeLeft = 14;
+  const safeRight = viewportWidth - 14;
+  const safeTop = 108;
+  const safeBottom = viewportHeight - 92;
 
   for (const city of cities) {
     const { x, y } = new HexCoord(city.centerQ, city.centerR).toPixel(hexSize);
@@ -52,7 +66,8 @@ export function drawWorldCityLabels({
     const centerTile = tileMap.get(`${city.centerQ},${city.centerR}`) ?? null;
     const garrison = getCityGarrisonStatus({ city, centerTile, activeMarches });
     const isKing = city.tier <= 1;
-    const offsetY = isKing ? hexSize * 1.15 : city.tier === 2 ? hexSize * 0.85 : hexSize * 0.65;
+    // 건물 본체·성벽을 가리지 않도록 성벽 하단 바깥쪽 오프셋
+    const offsetY = isKing ? hexSize * 1.65 : city.tier === 2 ? hexSize * 1.2 : hexSize * 0.98;
 
     // 1. 황성 / 공성 중 성채 회전 아우라
     if (isKing || garrison.isUnderSiege) {
@@ -118,8 +133,26 @@ export function drawWorldCityLabels({
     // 3. 성채 메인 명패 ([레벨 | 성명] + 주둔 수비군 부대 수 + 내구도 게이지 바)
     const labelW = isKing ? 116 : 104;
     const labelH = 36;
-    const leftX = x - labelW / 2;
-    const topY = y + offsetY;
+    let labelCenterX = x;
+    let topY = y + offsetY;
+
+    if (hasViewport) {
+      const centerSx = viewportWidth / 2 + cameraX + x * zoom;
+      const centerSy = viewportHeight / 2 + cameraY + y * zoom;
+      if (centerSx < -60 || centerSx > viewportWidth + 60 || centerSy < 40 || centerSy > viewportHeight - 30) {
+        continue;
+      }
+      const halfWpx = (labelW * zoom) / 2;
+      const clampedSx = Math.max(safeLeft + halfWpx, Math.min(safeRight - halfWpx, centerSx));
+      labelCenterX = (clampedSx - viewportWidth / 2 - cameraX) / zoom;
+
+      const rawTopSy = viewportHeight / 2 + cameraY + topY * zoom;
+      const labelHpx = labelH * zoom;
+      const clampedTopSy = Math.max(safeTop, Math.min(safeBottom - labelHpx, rawTopSy));
+      topY = (clampedTopSy - viewportHeight / 2 - cameraY) / zoom;
+    }
+
+    const leftX = labelCenterX - labelW / 2;
 
     ctx.save();
     ctx.fillStyle = "rgba(16, 22, 30, 0.95)";
@@ -153,17 +186,17 @@ export function drawWorldCityLabels({
       const remain = getRemainingHoldSeconds(city, nowMs);
       ctx.fillStyle = "#FCA5A5";
       ctx.font = "bold 8.5px monospace";
-      ctx.fillText(`수성 ${formatShortTimer(remain)} · 수비 ${garrison.aliveSquads}부대`, x, topY + 21.5);
+      ctx.fillText(`수성 ${formatShortTimer(remain)} · 수비 ${garrison.aliveSquads}부대`, labelCenterX, topY + 21.5);
     } else if (city.status === "DONATED") {
       ctx.fillStyle = "#6EE7B7";
       ctx.font = "bold 8.5px sans-serif";
-      ctx.fillText(`기부확정 · 수비 ${garrison.aliveSquads}부대`, x, topY + 21.5);
+      ctx.fillText(`기부확정 · 수비 ${garrison.aliveSquads}부대`, labelCenterX, topY + 21.5);
     } else {
       ctx.fillStyle = garrison.isUnderSiege ? "#FDBA74" : "#F0D395";
       ctx.font = "bold 8.5px sans-serif";
       ctx.fillText(
-        `수비 ${garrison.aliveSquads}/${garrison.totalSquads}부대 · ${isKing ? "19타일" : "7타일"}`,
-        x,
+        `수비 ${garrison.aliveSquads}/${garrison.totalSquads}부대 · ${isKing ? "5×5" : "3×3"}`,
+        labelCenterX,
         topY + 21.5
       );
     }
@@ -187,9 +220,9 @@ export function drawWorldCityLabels({
       ctx.font = "900 10px sans-serif";
       ctx.lineWidth = 3;
       ctx.strokeStyle = "rgba(10, 12, 16, 0.92)";
-      ctx.strokeText(profile.traitTitle, x, topY + labelH + 10);
+      ctx.strokeText(profile.traitTitle, labelCenterX, topY + labelH + 10);
       ctx.fillStyle = "#F6D992";
-      ctx.fillText(profile.traitTitle, x, topY + labelH + 10);
+      ctx.fillText(profile.traitTitle, labelCenterX, topY + labelH + 10);
     }
     ctx.restore();
   }

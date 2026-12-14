@@ -234,6 +234,7 @@ export function GameViewportClient({
           q: sq.currentQ as number,
           r: sq.currentR as number,
           troopsCount: sq.troopsCount,
+          troopType: sq.troopType,
           commanderName: cmd?.general.name ?? null,
           commanderPortraitUrl: cmd?.general ? resolveGeneralPortraitUrl(cmd.general) : null,
           side: "FRIENDLY",

@@ -265,6 +265,10 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx,
     hexSize: HEX_SIZE,
     zoom: camera.zoom,
+    cameraX: camera.x,
+    cameraY: camera.y,
+    viewportWidth: width,
+    viewportHeight: height,
     cities,
     tiles,
     activeMarches,
@@ -275,11 +279,23 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     nowMs,
   });
 
-  // 6. 최상단 군주 본성 명패 (내 본성=하늘색 / 동맹=초록 / 상대=빨강 / AI=보라 통일)
+  // 6. 최상단 군주 본성 명패 (2×2 주성 중심 하단 바깥 배치 + HUD/화면 가장자리 클램핑)
   const myAllianceId = myPlayerId ? players.find((pl) => pl.id === myPlayerId)?.allianceId ?? null : null;
+  const safeLeft = 14;
+  const safeRight = width - 14;
+  const safeTop = 108;
+  const safeBottom = height - 92;
   for (const p of players) {
-    const { x, y } = new HexCoord(p.homeQ, p.homeR).toPixel(HEX_SIZE);
+    const p0 = new HexCoord(p.homeQ, p.homeR).toPixel(HEX_SIZE);
+    const p1 = new HexCoord(p.homeQ + 1, p.homeR + 1).toPixel(HEX_SIZE);
+    const x = (p0.x + p1.x) * 0.5;
+    const y = (p0.y + p1.y) * 0.5;
     if (x < minX || x > maxX || y < minY || y > maxY) continue;
+
+    const centerSx = width / 2 + camera.x + x * camera.zoom;
+    const centerSy = height / 2 + camera.y + y * camera.zoom;
+    if (centerSx < -40 || centerSx > width + 40 || centerSy < 44 || centerSy > height - 30) continue;
+
     const style = getTerritoryStyle({
       ownerPlayerId: p.id,
       ownerAllianceId: p.allianceId,
@@ -291,9 +307,19 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     const prefix = style.relation === "SELF" ? "[나] " : style.relation === "ALLY" ? "[맹] " : "";
     const tag = p.factionType === "AI" ? `[AI] ${p.nickname}` : `${prefix}Lv.${hallLv} ${p.nickname}`;
     const w = Math.max(70, tag.length * 7.4 + 14);
+    const h = 19;
+
+    const halfWpx = (w * camera.zoom) / 2;
+    const clampedSx = Math.max(safeLeft + halfWpx, Math.min(safeRight - halfWpx, centerSx));
+    const drawX = (clampedSx - width / 2 - camera.x) / camera.zoom;
+    const rawTopY = y + HEX_SIZE * 0.88;
+    const rawTopSy = height / 2 + camera.y + rawTopY * camera.zoom;
+    const clampedTopSy = Math.max(safeTop, Math.min(safeBottom - h * camera.zoom, rawTopSy));
+    const drawTopY = (clampedTopSy - height / 2 - camera.y) / camera.zoom;
+
     ctx.fillStyle = "rgba(14, 20, 28, 0.94)";
     ctx.beginPath();
-    ctx.roundRect(x - w / 2, y + HEX_SIZE * 0.54, w, 19, 3);
+    ctx.roundRect(drawX - w / 2, drawTopY, w, h, 3);
     ctx.fill();
     ctx.strokeStyle = style.hex;
     ctx.lineWidth = style.relation === "SELF" ? 1.8 : 1.3;
@@ -303,7 +329,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.font = "bold 9.5px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(tag, x, y + HEX_SIZE * 0.54 + 9.5);
+    ctx.fillText(tag, drawX, drawTopY + h / 2);
   }
 
   // 6-1. 최상단 중원 맵 보스 4종 마커 (오라 · 진홍 배지 · HP바 · 부활 타이머)

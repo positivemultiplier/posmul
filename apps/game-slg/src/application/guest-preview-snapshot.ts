@@ -25,8 +25,41 @@ export function applyGuestPreviewSnapshot(snapshot: WorldSnapshotDto): WorldSnap
   const nowIso = snapshot.serverNowIso;
   const previewPlayerId = "guest-preview-readonly";
   const anchorCity = snapshot.cities[0];
-  const homeQ = anchorCity ? Math.max(1, anchorCity.centerQ - 2) : 20;
-  const homeR = anchorCity ? Math.max(1, anchorCity.centerR - 2) : 20;
+  const homeQ = anchorCity ? Math.max(2, anchorCity.centerQ - 5) : 16;
+  const homeR = anchorCity ? Math.max(2, anchorCity.centerR - 4) : 16;
+
+  // 주성 2×2 외곽 인접 육지 타일 탐색 (막사 2개 + 주둔 부대 2개 프리뷰 배치, 실 DB 변경 0%)
+  const occupiedCheck = (q: number, r: number): boolean =>
+    q >= homeQ && q <= homeQ + 1 && r >= homeR && r <= homeR + 1;
+  const candidateCoords = [
+    { q: homeQ + 2, r: homeR },
+    { q: homeQ + 2, r: homeR + 1 },
+    { q: homeQ, r: homeR + 2 },
+    { q: homeQ + 1, r: homeR + 2 },
+    { q: homeQ - 1, r: homeR },
+    { q: homeQ, r: homeR - 1 },
+  ];
+  const tileByKey = new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t]));
+  const openLandCoords = candidateCoords.filter(({ q, r }) => {
+    if (occupiedCheck(q, r)) return false;
+    const t = tileByKey.get(`${q},${r}`);
+    return Boolean(t && !t.cityId && t.terrain !== "MOUNTAIN" && t.terrain !== "RIVER");
+  });
+  const campKeys = new Set(openLandCoords.slice(0, 2).map((c) => `${c.q},${c.r}`));
+  const squad1Coord = openLandCoords[0] ?? { q: homeQ + 2, r: homeR };
+  const squad2Coord = openLandCoords[1] ?? { q: homeQ, r: homeR + 2 };
+
+  const previewTiles = snapshot.tiles.map((t) => {
+    const key = `${t.q},${t.r}`;
+    if (campKeys.has(key)) {
+      return {
+        ...t,
+        ownerPlayerId: previewPlayerId,
+        buildingType: "FORT" as const,
+      };
+    }
+    return t;
+  });
 
   const previewPlayer: PlayerEntity = {
     id: previewPlayerId,
@@ -106,9 +139,9 @@ export function applyGuestPreviewSnapshot(snapshot: WorldSnapshotDto): WorldSnap
       vice2PgId: previewGenerals[2]?.id ?? null,
       troopsCount: 9000,
       maxTroops: 9000,
-      status: "IDLE",
-      currentQ: homeQ,
-      currentR: homeR,
+      status: "GARRISONED",
+      currentQ: squad1Coord.q,
+      currentR: squad1Coord.r,
     },
     {
       id: "guest-squad-2",
@@ -122,14 +155,16 @@ export function applyGuestPreviewSnapshot(snapshot: WorldSnapshotDto): WorldSnap
       vice2PgId: previewGenerals[5]?.id ?? null,
       troopsCount: 8400,
       maxTroops: 9000,
-      status: "IDLE",
-      currentQ: homeQ,
-      currentR: homeR,
+      status: "GARRISONED",
+      currentQ: squad2Coord.q,
+      currentR: squad2Coord.r,
     },
   ];
 
   return {
     ...snapshot,
+    tiles: previewTiles,
+    players: [...snapshot.players, previewPlayer],
     myPlayer: previewPlayer,
     myGenerals: previewGenerals,
     mySquads: previewSquads,

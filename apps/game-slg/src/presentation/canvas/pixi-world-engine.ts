@@ -304,19 +304,19 @@ export class PixiWorldEngine {
       const tex = tile.resourceLevel <= 3 && this.museTextures.village
         ? this.museTextures.village
         : this.museTextures.farm;
-      return tex ? { tex, widthMult: 1.02 } : null;
+      return tex ? { tex, widthMult: 0.68 } : null;
     }
     if (terrain === "FOREST") {
       const tex = this.museTextures.resourceWood;
-      return tex ? { tex, widthMult: 1.06 } : null;
+      return tex ? { tex, widthMult: 0.72 } : null;
     }
     if (terrain === "IRON") {
       const tex = this.museTextures.resourceIron;
-      return tex ? { tex, widthMult: 1.04 } : null;
+      return tex ? { tex, widthMult: 0.68 } : null;
     }
     if (terrain === "QUARRY") {
       const tex = this.museTextures.resourceIron;
-      return tex ? { tex, widthMult: 1.0, tint: 0xd6d3d1 } : null;
+      return tex ? { tex, widthMult: 0.66, tint: 0xd6d3d1 } : null;
     }
     if (terrain === "PASS") {
       const nearRiver = new HexCoord(tile.q, tile.r)
@@ -325,9 +325,15 @@ export class PixiWorldEngine {
       const tex = nearRiver
         ? this.museTextures.bridge ?? this.museTextures.port ?? this.museTextures.gate
         : this.museTextures.gate;
-      return tex ? { tex, widthMult: 1.24 } : null;
+      return tex ? { tex, widthMult: 0.82 } : null;
     }
     return null;
+  }
+
+  /** 눈밭·초원·사막 위에서 에셋이 떠 보이지 않게 2중 소프트 접지 타원 그림자 렌더링 */
+  private drawContactShadow(g: PIXI.Graphics, cx: number, cy: number, rx: number, ry: number): void {
+    g.ellipse(cx + 2.5, cy + 2.5, rx * 1.18, ry * 1.18).fill({ color: 0x050a08, alpha: 0.28 });
+    g.ellipse(cx + 1.0, cy + 1.0, rx * 0.78, ry * 0.75).fill({ color: 0x040706, alpha: 0.48 });
   }
 
   rebuildWorld(params: PixiWorldUpdateParams): void {
@@ -518,16 +524,16 @@ export class PixiWorldEngine {
       const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
       const hash = Math.abs(tile.q * 31 + tile.r * 17);
       const lv = Math.max(1, Math.min(10, tile.resourceLevel || 1));
-      const levelScaleMult = 0.86 + (lv - 1) * 0.032;
+      const levelScaleMult = 0.90 + (lv - 1) * 0.012;
       const drawW = TILE_W * resolved.widthMult * levelScaleMult;
       const scale = drawW / resolved.tex.width;
 
-      sg.ellipse(x + 2, y + 6, drawW * 0.24, drawW * 0.1).fill({ color: 0x070d07, alpha: 0.16 });
+      this.drawContactShadow(sg, x, y + TILE_H * 0.14, drawW * 0.32, drawW * 0.14);
 
       const sprite = new PIXI.Sprite(resolved.tex);
       sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
       sprite.x = x;
-      sprite.y = y + TILE_H * 0.14;
+      sprite.y = y + TILE_H * 0.12;
       sprite.scale.set(scale * (tile.terrain === "PASS" ? 1 : hash % 2 === 0 ? 1 : -1), scale);
       if (resolved.tint) sprite.tint = resolved.tint;
       this.layerProps.addChild(sprite);
@@ -569,11 +575,14 @@ export class PixiWorldEngine {
 
       const tex = radius >= 2 ? this.museTextures.mainCastle : this.museTextures.castle ?? this.museTextures.mainCastle;
       if (tex) {
+        const spanTiles = radius >= 2 ? 2.85 : 1.82;
+        const anchorY = y + TILE_H * (radius >= 2 ? 0.68 : 0.40);
+        this.drawContactShadow(sg, x, anchorY, TILE_W * spanTiles * 0.34, TILE_H * spanTiles * 0.28);
+
         const sprite = new PIXI.Sprite(tex);
         sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
         sprite.x = x;
-        sprite.y = y + TILE_H * (radius >= 2 ? 0.95 : 0.55);
-        const spanTiles = radius >= 2 ? 4.4 : 2.85;
+        sprite.y = anchorY;
         const scale = (TILE_W * spanTiles) / tex.width;
         sprite.scale.set(scale, scale);
         if (city.tier === 1) sprite.tint = 0xfff8dc;
@@ -614,13 +623,14 @@ export class PixiWorldEngine {
           kind: "HOME_CASTLE",
         });
 
-        sg.ellipse(cx + 3, cy + 8, TILE_W * 0.85, TILE_H * 0.48).fill({ color: 0x070c07, alpha: 0.22 });
+        const homeAnchorY = cy + TILE_H * 0.30;
+        this.drawContactShadow(sg, cx, homeAnchorY, TILE_W * 0.50, TILE_H * 0.40);
 
         const sprite = new PIXI.Sprite(homeTex);
         sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
         sprite.x = cx;
-        sprite.y = cy + TILE_H * 0.42;
-        const scale = (TILE_W * 2.05) / homeTex.width;
+        sprite.y = homeAnchorY;
+        const scale = (TILE_W * 1.28) / homeTex.width;
         sprite.scale.set(scale, scale);
         if (p.factionType === "AI") {
           sprite.tint = p.aiTier === "L2_WARLORD" ? 0xfde68a : 0xe9d5ff;
@@ -646,13 +656,14 @@ export class PixiWorldEngine {
       if (!tex) continue;
 
       const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
-      sg.ellipse(x + 2, y + 6, TILE_W * 0.36, TILE_H * 0.22).fill({ color: 0x090e09, alpha: 0.24 });
+      const span = bt === "FORT" ? 0.90 : bt === "WATCHTOWER" ? 0.78 : 0.76;
+      const anchorY = y + TILE_H * 0.16;
+      this.drawContactShadow(sg, x, anchorY, TILE_W * span * 0.34, TILE_H * span * 0.26);
 
       const sprite = new PIXI.Sprite(tex);
       sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
       sprite.x = x;
-      sprite.y = y + TILE_H * 0.22;
-      const span = bt === "FORT" ? 1.55 : bt === "WATCHTOWER" ? 1.25 : 1.2;
+      sprite.y = anchorY;
       const scale = (TILE_W * span) / tex.width;
       sprite.scale.set(scale, scale);
       this.layerStructures.addChild(sprite);
