@@ -12,7 +12,7 @@ import {
   drawDifferentiatedHomeCastle,
   drawWorldOverlays,
 } from "./hex-overlays";
-import { MAP_ISO_Y } from "./map-projection";
+import { DIR_TO_SQUARE_EDGE, getHexVertices, MAP_ISO_Y } from "./map-projection";
 
 export interface CameraState {
   readonly x: number;
@@ -60,14 +60,7 @@ const RESOURCE_SHORT: Partial<Record<TerrainType, string>> = {
   PASS: "관",
 };
 
-const DIR_TO_EDGE: ReadonlyArray<readonly [number, number]> = [
-  [5, 0],
-  [4, 5],
-  [3, 4],
-  [2, 3],
-  [1, 2],
-  [0, 1],
-];
+const DIR_TO_EDGE = DIR_TO_SQUARE_EDGE;
 
 function getLevelColor(lv: number): string {
   if (lv >= 9) return "#FDE047"; // 최상급 골드
@@ -75,15 +68,6 @@ function getLevelColor(lv: number): string {
   if (lv >= 5) return "#7DD3FC"; // 중급 스카이
   if (lv >= 3) return "#BEF264"; // 일반 라임
   return "#F1F5F9"; // 초반 화이트
-}
-
-function getHexVertices(cx: number, cy: number, radius: number): Array<{ x: number; y: number }> {
-  const pts: Array<{ x: number; y: number }> = [];
-  for (let i = 0; i < 6; i++) {
-    const angle = (Math.PI / 180) * (60 * i - 30);
-    pts.push({ x: cx + radius * Math.cos(angle), y: cy + radius * Math.sin(angle) });
-  }
-  return pts;
 }
 
 function drawHexPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number) {
@@ -107,7 +91,6 @@ function drawTileDepthBevel(
   const verts = getHexVertices(x, y, hexSize - 0.4);
   ctx.fillStyle = sideColor;
   for (const [a, b] of [
-    [0, 1],
     [1, 2],
     [2, 3],
   ] as const) {
@@ -254,7 +237,7 @@ export function renderHexMap(params: RenderHexMapParams): void {
       ctx.shadowColor = owner.colorHex;
       ctx.shadowBlur = 7;
       ctx.lineWidth = 2.6;
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < HEX_DIRECTIONS.length; i++) {
         const d = HEX_DIRECTIONS[i];
         if (!d) continue;
         const nGroup = ownerByCoord.get(`${tile.q + d.dq},${tile.r + d.dr}`);

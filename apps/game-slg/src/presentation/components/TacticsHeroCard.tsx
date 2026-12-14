@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { GeneralEntity } from "@/domain/entities/game-models";
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
@@ -245,7 +246,12 @@ export function TacticsHeroCard({
   onClick,
 }: TacticsHeroCardProps) {
   const fStyle = FACTION_BANNER[general.faction];
-  const portraitSrc = resolveGeneralPortraitUrl(general);
+  const primarySrc = resolveGeneralPortraitUrl(general);
+  const fallbackSrc =
+    general.portraitUrl && general.portraitUrl !== primarySrc ? general.portraitUrl : null;
+  const [imgStage, setImgStage] = useState<0 | 1 | 2>(0);
+  const portraitSrc =
+    imgStage === 0 ? primarySrc : imgStage === 1 ? fallbackSrc : null;
   const troopChar = getPrimaryTroopSymbol(general, preferredTroop);
   const gradeLabel =
     general.rarity >= 5
@@ -277,6 +283,9 @@ export function TacticsHeroCard({
         <img
           src={portraitSrc}
           alt={general.name}
+          loading="lazy"
+          decoding="async"
+          onError={() => setImgStage((prev) => (prev === 0 && fallbackSrc ? 1 : 2))}
           className={`h-full w-full object-cover object-top transition duration-300 ${
             owned ? "group-hover:scale-[1.03]" : "brightness-[0.42] saturate-[0.45]"
           }`}

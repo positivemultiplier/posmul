@@ -16,7 +16,7 @@ import {
   drawSiegeAndBowlingOverlay,
   type SiegeBowlingOverlayData,
 } from "./siege-bowling-vfx-overlay";
-import { MAP_HEX_SIZE, MAP_ISO_Y } from "./map-projection";
+import { getHexVertices, MAP_HEX_SIZE, MAP_ISO_Y } from "./map-projection";
 import type { WorldCameraState } from "./pixi-world-engine";
 import { getTerritoryStyle } from "./territory-palette";
 import { drawAtmosphereLighting, drawBattlefieldParticles, drawStrategicMacroOverlay, type AtmosphereMode } from "./world-atmosphere-overlay";
@@ -35,7 +35,7 @@ const PROVINCE_LABELS: ReadonlyArray<{
   readonly title: string;
   readonly sub: string;
 }> = [
-  { q: 20, r: 17, title: "사예 · 낙양", sub: "천하 황성 (19타일)" },
+  { q: 20, r: 17, title: "사예 · 낙양", sub: "천하 황성 (5×5)" },
   { q: 27, r: 7, title: "하북 · 업성", sub: "북방 출생주" },
   { q: 9, r: 15, title: "관중 · 장안", sub: "서부 출생주" },
   { q: 25, r: 27, title: "예주 · 허창", sub: "중원 자원주" },
@@ -76,14 +76,12 @@ function drawHexOutline(
   strokeStyle: string,
   lineWidth: number
 ) {
+  const verts = getHexVertices(cx, cy, radius);
   ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const ang = (Math.PI / 180) * (60 * i - 30);
-    const px = cx + radius * Math.cos(ang);
-    const py = cy + radius * Math.sin(ang);
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
+  verts.forEach((v, idx) => {
+    if (idx === 0) ctx.moveTo(v.x, v.y);
+    else ctx.lineTo(v.x, v.y);
+  });
   ctx.closePath();
   ctx.strokeStyle = strokeStyle;
   ctx.lineWidth = lineWidth;

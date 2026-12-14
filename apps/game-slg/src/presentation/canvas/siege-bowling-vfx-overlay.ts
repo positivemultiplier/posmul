@@ -5,6 +5,10 @@ import {
 } from "@/domain/services/siege-convoy-and-limit.service";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import {
+  MUSE_PROP_ANCHOR_Y,
+  MUSE_SQUARE_ASSETS,
+} from "../assets/muse-square-assets";
+import {
   drawInWorldKillStreaksV2,
   type InWorldKillStreakEvent,
 } from "./inworld-killstreak-vfx";
@@ -119,15 +123,19 @@ export interface SiegeBowlingOverlayData {
 }
 
 const PROP_IMAGE_URLS: Readonly<Record<string, string>> = {
-  SIEGE_RAM: "/assets/map/props/SIEGE_RAM.png?v=1",
-  SIEGE_TREBUCHET: "/assets/map/props/SIEGE_TREBUCHET.png?v=1",
-  ROAD_CONSTRUCTION: "/assets/map/props/ROAD_CONSTRUCTION.png?v=1",
-  FORWARD_CAMP: "/assets/map/props/FORWARD_CAMP.png?v=1",
-  PIER_BRIDGE: "/assets/map/props/PIER_BRIDGE.png?v=1",
-  GARRISON_NPC: "/assets/map/props/GARRISON_NPC_UNIT.png?v=1",
-  ENGINEER_CONVOY: "/assets/map/props/ENGINEER_CONVOY_UNIT.png?v=1",
-  WARSHIP_GALLEY: "/assets/map/props/WARSHIP_GALLEY.png?v=1",
-  WARSHIP: "/assets/map/props/WARSHIP_GALLEY.png?v=1",
+  SIEGE_RAM: MUSE_SQUARE_ASSETS.ram,
+  SIEGE_TREBUCHET: MUSE_SQUARE_ASSETS.catapult,
+  ROAD_CONSTRUCTION: MUSE_SQUARE_ASSETS.campConstruction,
+  FORWARD_CAMP: MUSE_SQUARE_ASSETS.campTile,
+  CAMP_DESTROYED: MUSE_SQUARE_ASSETS.campDestroyed,
+  PIER_BRIDGE: MUSE_SQUARE_ASSETS.bridge,
+  WARSHIP_GALLEY: MUSE_SQUARE_ASSETS.port,
+  WARSHIP: MUSE_SQUARE_ASSETS.convoy,
+  GARRISON_NPC: MUSE_SQUARE_ASSETS.infantry,
+  ENGINEER_CONVOY: MUSE_SQUARE_ASSETS.engineer,
+  CAVALRY: MUSE_SQUARE_ASSETS.cavalry,
+  ARCHER: MUSE_SQUARE_ASSETS.archer,
+  SCOUT: MUSE_SQUARE_ASSETS.scout,
 };
 
 const propImageCache = new Map<string, HTMLImageElement | "LOADING" | "ERROR">();
@@ -222,7 +230,8 @@ function drawForwardCamps(
     ctx.fill();
 
     if (campImg) {
-      ctx.drawImage(campImg, x - 34, y - 42, 68, 68);
+      const campSz = 78;
+      ctx.drawImage(campImg, x - campSz / 2, y + 6 - campSz * MUSE_PROP_ANCHOR_Y, campSz, campSz);
     }
 
     const text = `${camp.factionTag} ${camp.label}`;
@@ -358,7 +367,7 @@ function drawActiveSiegeSites(
             : site.kind === "SIEGE_RAM" || site.kind === "SIEGE_TREBUCHET"
               ? 82
               : 78;
-      ctx.drawImage(img, x + ramOffX - sz / 2, y + ramOffY - sz * 0.62, sz, sz);
+      ctx.drawImage(img, x + ramOffX - sz / 2, y + ramOffY + 6 - sz * MUSE_PROP_ANCHOR_Y, sz, sz);
     }
 
     // 밀집 부대 깃발 숲(볼링 핀 군집 표현 — stackCount에 따라 흔들리는 깃발 3~7개!)
@@ -603,7 +612,7 @@ function drawSpriteUnitMovements(
     }
     if (img) {
       const sz = mv.spriteKind === "WARSHIP" ? 64 : 58;
-      ctx.drawImage(img, -sz / 2, -sz * 0.66, sz, sz);
+      ctx.drawImage(img, -sz / 2, 6 - sz * MUSE_PROP_ANCHOR_Y, sz, sz);
     }
     ctx.filter = "none";
     ctx.restore();

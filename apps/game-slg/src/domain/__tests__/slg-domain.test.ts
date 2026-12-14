@@ -120,22 +120,24 @@ const MOCK_PLAYER: PlayerEntity = {
   newbieShieldUntil: "2026-11-30T00:00:00.000Z",
 };
 
-describe("HexCoord 값 객체", () => {
-  it("6방향 인접 타일과 거리 계산이 정확해야 한다", () => {
+describe("HexCoord (사각 다이아몬드 격자) 값 객체", () => {
+  it("4방향(상·하·좌·우) 연지 인접 타일과 맨해튼 거리 계산이 정확해야 한다", () => {
     const center = new HexCoord(20, 20);
     const neighbors = center.neighbors();
-    expect(neighbors).toHaveLength(6);
+    expect(neighbors).toHaveLength(4);
     for (const n of neighbors) {
       expect(center.distanceTo(n)).toBe(1);
       expect(center.isAdjacentTo(n)).toBe(true);
     }
-    expect(center.distanceTo(new HexCoord(23, 18))).toBe(3);
+    // 대각선은 영지 인접 제외 (맨해튼 거리 2)
+    expect(center.isAdjacentTo(new HexCoord(21, 21))).toBe(false);
+    expect(center.distanceTo(new HexCoord(23, 18))).toBe(5);
   });
 
-  it("픽셀↔육각 좌표 왕복 변환이 오차 없이 일치해야 한다", () => {
+  it("픽셀↔사각 다이아몬드 좌표 왕복 변환이 오차 없이 일치해야 한다", () => {
     const original = new HexCoord(17, 24);
-    const px = original.toPixel(32);
-    const roundTrip = HexCoord.fromPixel(px.x, px.y, 32);
+    const px = original.toPixel(44);
+    const roundTrip = HexCoord.fromPixel(px.x, px.y, 44);
     expect(roundTrip.equals(original)).toBe(true);
   });
 });

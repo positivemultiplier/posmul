@@ -10,8 +10,15 @@ import {
   getCityFootprintRadius,
   MAIN_CASTLE_FOOTPRINT_RADIUS,
 } from "@/domain/services/map-footprint-policy";
-import { HEX_DIRECTIONS, HexCoord } from "@/domain/value-objects/hex-coord";
+import { HexCoord, SQUARE_DIRECTIONS } from "@/domain/value-objects/hex-coord";
 import {
+  MUSE_PROP_ANCHOR_X,
+  MUSE_PROP_ANCHOR_Y,
+  MUSE_SQUARE_ASSETS,
+  type MuseSquareAssetKey,
+} from "../assets/muse-square-assets";
+import {
+  DIR_TO_SQUARE_EDGE,
   drawHexClusterFortressWall,
   drawImperialRoadNetwork,
   getHexVertices,
@@ -38,10 +45,10 @@ export interface PixiWorldUpdateParams {
   readonly showSupplyRange: boolean;
 }
 
-const HEX_SIZE = MAP_HEX_SIZE;
+const TILE_SIZE = MAP_HEX_SIZE;
+const TILE_W = TILE_SIZE * 2;
+const TILE_H = TILE_SIZE;
 const ISO_Y = MAP_ISO_Y;
-/** 2.5D 쿼터뷰에서 눕혀진 지면(ISO_Y=0.70) 위로 건물·산·나무를 수직으로 곧게 세우는 역보정 비율 */
-const SPRITE_VERTICAL_STAND = 1 / ISO_Y;
 
 const IMPERIAL_ROADS: ReadonlyArray<readonly [[number, number], [number, number]]> = [
   [[20, 20], [25, 24]],
@@ -52,76 +59,49 @@ const IMPERIAL_ROADS: ReadonlyArray<readonly [[number, number], [number, number]
   [[25, 24], [31, 30]],
 ];
 
-const DIR_TO_EDGE: ReadonlyArray<readonly [number, number]> = [
-  [5, 0],
-  [4, 5],
-  [3, 4],
-  [2, 3],
-  [1, 2],
-  [0, 1],
+const PIXI_MUSE_KEYS: ReadonlyArray<MuseSquareAssetKey> = [
+  "terrainGrassRoad",
+  "terrainRoadStraight",
+  "terrainForest",
+  "terrainMountain",
+  "terrainRiver",
+  "terrainDesert",
+  "terrainSnow",
+  "mainCastle",
+  "castle",
+  "gate",
+  "wall",
+  "beacon",
+  "campTile",
+  "campConstruction",
+  "campDestroyed",
+  "village",
+  "farm",
+  "resourceWood",
+  "resourceIron",
+  "bridge",
+  "port",
 ];
 
-/** 사각형 받침대 0% 대지 밀착형(Organic Footprint) 프롭 우선 로드 */
-const PROP_URLS: Readonly<Record<Exclude<TerrainType, "PLAIN">, string>> = {
-  FARM: "/assets/map/props/FARM_ORGANIC.png?v=4",
-  FOREST: "/assets/map/props/FOREST_V2.png?v=3",
-  IRON: "/assets/map/props/IRON_T3.png?v=2",
-  QUARRY: "/assets/map/props/QUARRY_ORGANIC.png?v=4",
-  MOUNTAIN: "/assets/map/props/MOUNTAIN_V2.png?v=3",
-  RIVER: "/assets/map/props/RIVER.png?v=1",
-  PASS: "/assets/map/props/PASS_V2.png?v=3",
-  CITY: "/assets/map/props/CITY_V2.png?v=2",
-};
-
-const PROP_FALLBACK_URLS: Readonly<Partial<Record<Exclude<TerrainType, "PLAIN">, string>>> = {
-  FARM: "/assets/map/props/FARM_V2.png?v=3",
-  FOREST: "/assets/map/props/FOREST.png?v=1",
-  IRON: "/assets/map/props/IRON.png?v=1",
-  QUARRY: "/assets/map/props/QUARRY_V2.png?v=3",
-  MOUNTAIN: "/assets/map/props/MOUNTAIN.png?v=1",
-  PASS: "/assets/map/props/PASS.png?v=1",
-};
-
-type FieldStructureKey = "FORT" | "WATCHTOWER" | "BARRICADE" | "HOME_CASTLE";
-
-const FORTIFICATION_URLS: Readonly<Record<FieldStructureKey, string>> = {
-  FORT: "/assets/map/props/FORT_V2.png?v=2",
-  WATCHTOWER: "/assets/map/props/WATCHTOWER.png?v=1",
-  BARRICADE: "/assets/map/props/BARRICADE.png?v=1",
-  HOME_CASTLE: "/assets/map/props/HOME_CASTLE_7HEX.png?v=4",
-};
-
-const FORTIFICATION_FALLBACKS: Readonly<Partial<Record<FieldStructureKey, string>>> = {
-  HOME_CASTLE: "/assets/map/props/HOME_CASTLE_V2.png?v=3",
-};
-
-const HIGH_TIER_PROP_URLS: Partial<Record<Exclude<TerrainType, "PLAIN">, string>> = {
-  FARM: "/assets/map/props/FARM_ORGANIC.png?v=4",
-  IRON: "/assets/map/props/IRON_T3.png?v=2",
-};
-
-async function loadTextureWithFallback(primary: string, fallback?: string): Promise<PIXI.Texture | null> {
+async function loadTextureSafe(url: string): Promise<PIXI.Texture | null> {
   try {
-    return await PIXI.Assets.load<PIXI.Texture>(primary);
+    return await PIXI.Assets.load<PIXI.Texture>(url);
   } catch {
-    if (!fallback) return null;
-    try {
-      return await PIXI.Assets.load<PIXI.Texture>(fallback);
-    } catch {
-      return null;
-    }
+    return null;
   }
 }
 
 /**
- * PixiJS v8 WebGL 가속 2.5D AAA 정통 삼국지 SLG 월드맵 엔진 v3 (글로벌 보급형 스마트폰 60fps 최적화)
- * - 도식적 SVG/벡터 알약 강물 전면 철거 → 2K 회화풍 리얼 강물 TilingSprite + 유기적 육각 마스킹 + 실시간 흐름
- * - 받침대 없는 Organic 자원지 프롭(대지 밀착) + 19타일 황성 / 7타일 주부 / 7타일 육각 주성 영지 비움 처리
+ * PixiJS v8 WebGL 가속 2:1 아이소메트릭 사각 다이아몬드 월드맵 엔진 (Muse 29종 투명 PNG 통합)
+ * - 지형 타일 단품: 512×256 (정확히 2:1 다이아몬드)
+ * - 성채·주성·자원지·구조물 프롭: 512×512 투명 PNG (접지점 앵커 0.5, 0.825)
+ * - 멀티타일 풋프린트: 황성 5×5 / 주부·주성 3×3 / 유저 주성 2×2
  */
 export class PixiWorldEngine {
   private app: PIXI.Application | null = null;
   private worldContainer: PIXI.Container | null = null;
   private layerGround: PIXI.Container | null = null;
+  private layerTerrainTiles: PIXI.Container | null = null;
   private gridGraphics: PIXI.Graphics | null = null;
   private layerRoads: PIXI.Graphics | null = null;
   private layerRiverBank: PIXI.Graphics | null = null;
@@ -135,9 +115,7 @@ export class PixiWorldEngine {
   private layerAtmosphere: PIXI.Container | null = null;
   private groundTexture: PIXI.Texture | null = null;
   private waterTexture: PIXI.Texture | null = null;
-  private propTextures: Partial<Record<Exclude<TerrainType, "PLAIN">, PIXI.Texture>> = {};
-  private highTierPropTextures: Partial<Record<Exclude<TerrainType, "PLAIN">, PIXI.Texture>> = {};
-  private structureTextures: Partial<Record<FieldStructureKey, PIXI.Texture>> = {};
+  private museTextures: Partial<Record<MuseSquareAssetKey, PIXI.Texture>> = {};
   private destroyed = false;
   private initialized = false;
 
@@ -145,7 +123,7 @@ export class PixiWorldEngine {
     const app = new PIXI.Application();
     await app.init({
       resizeTo: host,
-      backgroundColor: 0x26351f,
+      backgroundColor: 0x24331e,
       antialias: true,
       autoDensity: true,
       resolution: Math.min(1.5, window.devicePixelRatio || 1),
@@ -166,33 +144,14 @@ export class PixiWorldEngine {
 
     this.app = app;
 
-    const [groundTex, waterTex, propEntries, highTierEntries, fortEntries] = await Promise.all([
-      loadTextureWithFallback("/assets/map/ground-seamless.jpg?v=4", "/assets/map/ground-seamless.jpg?v=1"),
-      loadTextureWithFallback("/assets/map/water-seamless.jpg?v=1"),
+    const [groundTex, waterTex, museEntries] = await Promise.all([
+      loadTextureSafe("/assets/map/ground-seamless.jpg?v=4"),
+      loadTextureSafe("/assets/map/water-seamless.jpg?v=1"),
       Promise.all(
-        (Object.entries(PROP_URLS) as Array<[Exclude<TerrainType, "PLAIN">, string]>).map(
-          async ([key, url]) => {
-            const tex = await loadTextureWithFallback(url, PROP_FALLBACK_URLS[key]);
-            return [key, tex] as const;
-          }
-        )
-      ),
-      Promise.all(
-        (Object.entries(HIGH_TIER_PROP_URLS) as Array<[Exclude<TerrainType, "PLAIN">, string]>).map(
-          async ([key, url]) => {
-            if (!url) return [key, null] as const;
-            const tex = await loadTextureWithFallback(url, PROP_FALLBACK_URLS[key]);
-            return [key, tex] as const;
-          }
-        )
-      ),
-      Promise.all(
-        (Object.entries(FORTIFICATION_URLS) as Array<[FieldStructureKey, string]>).map(
-          async ([key, url]) => {
-            const tex = await loadTextureWithFallback(url, FORTIFICATION_FALLBACKS[key]);
-            return [key, tex] as const;
-          }
-        )
+        PIXI_MUSE_KEYS.map(async (key) => {
+          const tex = await loadTextureSafe(MUSE_SQUARE_ASSETS[key]);
+          return [key, tex] as const;
+        })
       ),
     ]);
 
@@ -203,12 +162,13 @@ export class PixiWorldEngine {
 
     this.groundTexture = groundTex;
     this.waterTexture = waterTex;
-    for (const [k, tex] of propEntries) if (tex) this.propTextures[k] = tex;
-    for (const [k, tex] of highTierEntries) if (tex) this.highTierPropTextures[k] = tex;
-    for (const [k, tex] of fortEntries) if (tex) this.structureTextures[k] = tex;
+    for (const [k, tex] of museEntries) {
+      if (tex) this.museTextures[k] = tex;
+    }
 
     const world = new PIXI.Container();
     const layerGround = new PIXI.Container();
+    const layerTerrainTiles = new PIXI.Container();
     const layerRoads = new PIXI.Graphics();
     const layerRiverBank = new PIXI.Graphics();
     const layerRiverWater = new PIXI.Container();
@@ -220,16 +180,16 @@ export class PixiWorldEngine {
     const layerStructures = new PIXI.Container();
     const layerAtmosphere = new PIXI.Container();
 
-    // 살아있는 회화풍 강물 TilingSprite + 유기적 육각 강물 마스크 (도식적 벡터 알약 강물 완전 폐기!)
+    // 40×40 다이아몬드 좌표계 전체(x ∈ [-1800, 1800], y ∈ [0, 1800])를 커버하는 강물·지면 TilingSprite
     let riverWaterTiling: PIXI.TilingSprite | null = null;
     if (this.waterTexture) {
       riverWaterTiling = new PIXI.TilingSprite({
         texture: this.waterTexture,
-        width: 5600,
-        height: 4600,
+        width: 5200,
+        height: 3200,
       });
-      riverWaterTiling.x = -800;
-      riverWaterTiling.y = -600;
+      riverWaterTiling.x = -2600;
+      riverWaterTiling.y = -500;
       riverWaterTiling.tileScale.set(0.45, 0.45);
       riverWaterTiling.mask = riverMask;
       layerRiverWater.addChild(riverWaterTiling, riverMask);
@@ -237,15 +197,14 @@ export class PixiWorldEngine {
       layerRiverWater.addChild(riverMask);
     }
 
-    // 경량 60fps 구름 그림자 6개 + 리얼 강물 수면 흐름 애니메이션
     const cloudShadows: PIXI.Graphics[] = [];
     for (let i = 0; i < 6; i++) {
       const g = new PIXI.Graphics();
       const rx = 190 + (i % 3) * 80;
       const ry = 85 + (i % 2) * 40;
-      g.ellipse(0, 0, rx, ry).fill({ color: 0x0b140d, alpha: 0.07 });
-      g.x = ((i * 590) % 3400) - 300;
-      g.y = ((i * 410) % 2400) - 100;
+      g.ellipse(0, 0, rx, ry).fill({ color: 0x0b140d, alpha: 0.06 });
+      g.x = ((i * 710) % 3800) - 1900;
+      g.y = ((i * 380) % 2000) - 100;
       layerAtmosphere.addChild(g);
       cloudShadows.push(g);
     }
@@ -259,33 +218,24 @@ export class PixiWorldEngine {
         const c = cloudShadows[i]!;
         c.x += (0.22 + (i % 3) * 0.07) * dt;
         c.y += 0.06 * dt;
-        if (c.x > 3300) c.x = -350;
-        if (c.y > 2500) c.y = -150;
+        if (c.x > 2200) c.x = -2200;
+        if (c.y > 2100) c.y = -200;
       }
     });
 
     if (this.groundTexture) {
       const tiling = new PIXI.TilingSprite({
         texture: this.groundTexture,
-        width: 5600,
-        height: 4600,
+        width: 5200,
+        height: 3200,
       });
-      tiling.x = -800;
-      tiling.y = -600;
+      tiling.x = -2600;
+      tiling.y = -500;
       tiling.tileScale.set(0.62, 0.62);
       layerGround.addChild(tiling);
     }
 
-    const macroNoise = new PIXI.Graphics();
-    for (let i = 0; i < 28; i++) {
-      const nx = ((i * 563 + 170) % 3600) - 200;
-      const ny = ((i * 419 + 130) % 2800) - 100;
-      const rx = 220 + (i % 4) * 90;
-      const ry = 145 + ((i * 3) % 3) * 70;
-      const tone = i % 3 === 0 ? 0x20321b : i % 3 === 1 ? 0x8fa154 : 0x566b38;
-      macroNoise.ellipse(nx, ny, rx, ry).fill({ color: tone, alpha: 0.1 });
-    }
-    layerGround.addChild(macroNoise);
+    layerGround.addChild(layerTerrainTiles);
 
     const gridGraphics = new PIXI.Graphics();
     layerGround.addChild(gridGraphics);
@@ -306,6 +256,7 @@ export class PixiWorldEngine {
 
     this.worldContainer = world;
     this.layerGround = layerGround;
+    this.layerTerrainTiles = layerTerrainTiles;
     this.gridGraphics = gridGraphics;
     this.layerRoads = layerRoads;
     this.layerRiverBank = layerRiverBank;
@@ -324,9 +275,65 @@ export class PixiWorldEngine {
     return this.initialized && !this.destroyed;
   }
 
+  private resolveTerrainTileTexture(tile: HexTileEntity): PIXI.Texture | null {
+    if (tile.isRoad) {
+      return this.museTextures.terrainRoadStraight ?? this.museTextures.terrainGrassRoad ?? null;
+    }
+    switch (tile.terrain) {
+      case "FOREST":
+        return this.museTextures.terrainForest ?? null;
+      case "MOUNTAIN":
+        return this.museTextures.terrainMountain ?? null;
+      case "RIVER":
+        return this.museTextures.terrainRiver ?? null;
+      case "PLAIN":
+        if (tile.r < 6) return this.museTextures.terrainSnow ?? null;
+        if (tile.q < 10 && tile.r >= 10 && tile.r <= 24) return this.museTextures.terrainDesert ?? null;
+        return (tile.q + tile.r) % 5 === 0 ? this.museTextures.terrainGrassRoad ?? null : null;
+      default:
+        return null;
+    }
+  }
+
+  private resolveTerrainPropTexture(
+    tile: HexTileEntity,
+    riverKeySet: ReadonlySet<string>
+  ): { readonly tex: PIXI.Texture; readonly widthMult: number; readonly tint?: number } | null {
+    const terrain: TerrainType = tile.terrain;
+    if (terrain === "FARM") {
+      const tex = tile.resourceLevel <= 3 && this.museTextures.village
+        ? this.museTextures.village
+        : this.museTextures.farm;
+      return tex ? { tex, widthMult: 1.02 } : null;
+    }
+    if (terrain === "FOREST") {
+      const tex = this.museTextures.resourceWood;
+      return tex ? { tex, widthMult: 1.06 } : null;
+    }
+    if (terrain === "IRON") {
+      const tex = this.museTextures.resourceIron;
+      return tex ? { tex, widthMult: 1.04 } : null;
+    }
+    if (terrain === "QUARRY") {
+      const tex = this.museTextures.resourceIron;
+      return tex ? { tex, widthMult: 1.0, tint: 0xd6d3d1 } : null;
+    }
+    if (terrain === "PASS") {
+      const nearRiver = new HexCoord(tile.q, tile.r)
+        .neighbors()
+        .some((n) => riverKeySet.has(n.key()));
+      const tex = nearRiver
+        ? this.museTextures.bridge ?? this.museTextures.port ?? this.museTextures.gate
+        : this.museTextures.gate;
+      return tex ? { tex, widthMult: 1.24 } : null;
+    }
+    return null;
+  }
+
   rebuildWorld(params: PixiWorldUpdateParams): void {
     if (
       !this.isReady() ||
+      !this.layerTerrainTiles ||
       !this.gridGraphics ||
       !this.layerRoads ||
       !this.layerRiverBank ||
@@ -345,7 +352,7 @@ export class PixiWorldEngine {
     const playersById = new Map(players.map((p) => [p.id, p]));
     const myPlayer = myPlayerId ? playersById.get(myPlayerId) ?? null : null;
 
-    // 멀티타일 성채(19타일 황성 / 7타일 주부) & 유저 주성(7타일) 내부 영지 예약 키
+    // 황성 5×5 / 주부·주성 3×3 / 유저 주성 2×2 내부 영지 예약 키
     const { allReservedKeys } = buildReservedStructureFootprintKeys({ cities, players });
 
     const ownerGroupByCoord = new Map<string, string>();
@@ -373,87 +380,69 @@ export class PixiWorldEngine {
       }
     }
 
-    // 1. 지형별 은은한 바닥 틴트 + 미세 육각 가이드선
+    // 아이소메트릭 깊이 정렬: 북쪽(q+r 작음) → 남쪽(q+r 큼)
+    const sortedTiles = [...tiles].sort((a, b) => a.q + a.r - (b.q + b.r) || a.q - b.q);
+    const riverKeySet = new Set(tiles.filter((t) => t.terrain === "RIVER").map((t) => `${t.q},${t.r}`));
+
+    // 1. 2:1 사각 다이아몬드 지형 타일 단품(512×256) + 미세 다이아몬드 격자선
+    this.layerTerrainTiles.removeChildren().forEach((c) => c.destroy());
     this.gridGraphics.clear();
-    for (const tile of tiles) {
-      const { x, y } = new HexCoord(tile.q, tile.r).toPixel(HEX_SIZE);
-      const verts = getHexVertices(x, y, HEX_SIZE);
-      const flat = verts.flatMap((v) => [v.x, v.y]);
-      const terrainTint = TERRAIN_GROUND_TINTS[tile.terrain];
-      if (terrainTint && !tile.ownerPlayerId && !allReservedKeys.has(`${tile.q},${tile.r}`)) {
-        this.gridGraphics
-          .poly(flat, true)
-          .fill({ color: terrainTint.color, alpha: terrainTint.alpha * 0.55 });
+    for (const tile of sortedTiles) {
+      const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
+      const tileTex = this.resolveTerrainTileTexture(tile);
+      if (tileTex && !allReservedKeys.has(`${tile.q},${tile.r}`)) {
+        const sp = new PIXI.Sprite(tileTex);
+        sp.anchor.set(0.5, 0.5);
+        sp.x = x;
+        sp.y = y;
+        sp.width = TILE_W + 1.5;
+        sp.height = TILE_H + 1.0;
+        this.layerTerrainTiles.addChild(sp);
+      } else {
+        const terrainTint = TERRAIN_GROUND_TINTS[tile.terrain];
+        if (terrainTint && !tile.ownerPlayerId && !allReservedKeys.has(`${tile.q},${tile.r}`)) {
+          const verts = getHexVertices(x, y, TILE_SIZE);
+          this.gridGraphics
+            .poly(verts.flatMap((v) => [v.x, v.y]), true)
+            .fill({ color: terrainTint.color, alpha: terrainTint.alpha * 0.45 });
+        }
       }
-      this.gridGraphics.poly(flat, true);
+      const verts = getHexVertices(x, y, TILE_SIZE);
+      this.gridGraphics.poly(verts.flatMap((v) => [v.x, v.y]), true);
     }
-    this.gridGraphics.stroke({ width: 0.8, color: 0xf7ebd0, alpha: 0.13 });
+    this.gridGraphics.stroke({ width: 0.75, color: 0xf7ebd0, alpha: 0.14 });
 
     // 2. 황토·석조 중원 대도로망
     this.layerRoads.clear();
     const roadSegments = IMPERIAL_ROADS.map(
       ([[q1, r1], [q2, r2]]) =>
-        [new HexCoord(q1, r1).toPixel(HEX_SIZE), new HexCoord(q2, r2).toPixel(HEX_SIZE)] as const
+        [new HexCoord(q1, r1).toPixel(TILE_SIZE), new HexCoord(q2, r2).toPixel(TILE_SIZE)] as const
     );
     drawImperialRoadNetwork(this.layerRoads, roadSegments);
 
-    // 3. 리얼 회화풍 강물 마스킹 (도식적 벡터 알약 강물 100% 철거 + 유기적 라운드 수로로 육각 톱니 제거!)
+    // 3. 강물 마스킹 (4방향 사각 다이아몬드 수로 연결)
     this.layerRiverBank.clear();
     this.riverMask.clear();
-    const riverTiles = tiles.filter((t) => t.terrain === "RIVER" || t.terrain === "PASS");
-    const riverSet = new Set(riverTiles.map((t) => `${t.q},${t.r}`));
+    const riverTiles = tiles.filter((t) => t.terrain === "RIVER");
     const waterMaskColor = this.waterTexture ? 0xffffff : 0x1d4d5e;
-    const bankR = HEX_SIZE * 0.99;
-    const waterR = HEX_SIZE * 0.85;
-
-    // 100% Fill-only 캡슐(양 끝 원 + 연결 직사각형)로 모든 모바일 GPU 스텐실 마스크 안전 보장 + 육각 톱니 제거
-    const addSmoothBridge = (
-      g: PIXI.Graphics,
-      x1: number,
-      y1: number,
-      x2: number,
-      y2: number,
-      halfWidth: number,
-      color: number,
-      alpha: number
-    ) => {
-      const dx = x2 - x1;
-      const dy = y2 - y1;
-      const len = Math.hypot(dx, dy);
-      if (len < 0.01) return;
-      const nx = (-dy / len) * halfWidth;
-      const ny = (dx / len) * halfWidth;
-      g.poly(
-        [x1 + nx, y1 + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny, x1 - nx, y1 - ny],
-        true
-      ).fill({ color, alpha });
-    };
-
     for (const t of riverTiles) {
-      const p1 = new HexCoord(t.q, t.r).toPixel(HEX_SIZE);
-      // 부드러운 모래·흙 기슭 + 리얼 수면 원형 노드
-      this.layerRiverBank.circle(p1.x, p1.y, bankR).fill({ color: 0x7c7252, alpha: 0.48 });
-      this.riverMask.circle(p1.x, p1.y, waterR).fill({ color: waterMaskColor, alpha: 1 });
-
-      // 인접 강/관문 타일과 부드럽게 연결 (중복 방지를 위해 3방향만 연결)
-      for (let i = 0; i < 3; i++) {
-        const d = HEX_DIRECTIONS[i];
-        if (!d) continue;
-        const nq = t.q + d.dq;
-        const nr = t.r + d.dr;
-        if (!riverSet.has(`${nq},${nr}`)) continue;
-        const p2 = new HexCoord(nq, nr).toPixel(HEX_SIZE);
-        addSmoothBridge(this.layerRiverBank, p1.x, p1.y, p2.x, p2.y, bankR * 0.96, 0x7c7252, 0.48);
-        addSmoothBridge(this.riverMask, p1.x, p1.y, p2.x, p2.y, waterR * 0.96, waterMaskColor, 1);
-      }
+      const p1 = new HexCoord(t.q, t.r).toPixel(TILE_SIZE);
+      const bankVerts = getHexVertices(p1.x, p1.y, TILE_SIZE * 1.03);
+      const waterVerts = getHexVertices(p1.x, p1.y, TILE_SIZE * 0.92);
+      this.layerRiverBank
+        .poly(bankVerts.flatMap((v) => [v.x, v.y]), true)
+        .fill({ color: 0x7c7252, alpha: 0.45 });
+      this.riverMask
+        .poly(waterVerts.flatMap((v) => [v.x, v.y]), true)
+        .fill({ color: waterMaskColor, alpha: 0.75 });
     }
 
-    // 4. 점령 영토 바닥색 + 병합 외곽 국경선
+    // 4. 점령 영토 바닥색 + 4방향 병합 외곽 국경선
     const tg = this.layerTerritory;
     tg.clear();
 
     for (const tile of tiles) {
-      const { x, y } = new HexCoord(tile.q, tile.r).toPixel(HEX_SIZE);
+      const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
       const owner = tile.ownerPlayerId ? playersById.get(tile.ownerPlayerId) : null;
 
       if (owner) {
@@ -465,43 +454,34 @@ export class PixiWorldEngine {
           myPlayerId,
           myAllianceId,
         });
-        const verts = getHexVertices(x, y, HEX_SIZE - 0.5);
+        const verts = getHexVertices(x, y, TILE_SIZE - 0.5);
         const flat = verts.flatMap((v) => [v.x, v.y]);
 
         if (tile.isRoad) {
-          tg.poly(flat, true).fill({ color: style.roadFillNum, alpha: 0.28 });
-          tg.poly(flat, true).stroke({ width: 1.8, color: 0xfde68a, alpha: 0.82 });
+          tg.poly(flat, true).fill({ color: style.roadFillNum, alpha: 0.25 });
+          tg.poly(flat, true).stroke({ width: 1.6, color: 0xfde68a, alpha: 0.8 });
         } else {
           tg.poly(flat, true).fill({ color: style.fillNum, alpha: style.fillAlpha });
-          tg.poly(flat, true).stroke({ width: 0.9, color: style.borderNum, alpha: 0.3 });
-
-          if (style.hatch) {
-            const r = HEX_SIZE * 0.44;
-            tg.moveTo(x - r, y - r * 0.35)
-              .lineTo(x + r * 0.35, y + r)
-              .moveTo(x - r * 0.35, y - r)
-              .lineTo(x + r, y + r * 0.35)
-              .stroke({ width: 1.35, color: style.borderNum, alpha: 0.28 });
-          }
+          tg.poly(flat, true).stroke({ width: 0.85, color: style.borderNum, alpha: 0.28 });
         }
 
         const myGroup = ownerGroupByCoord.get(`${tile.q},${tile.r}`);
-        for (let i = 0; i < 6; i++) {
-          const d = HEX_DIRECTIONS[i];
+        for (let i = 0; i < SQUARE_DIRECTIONS.length; i++) {
+          const d = SQUARE_DIRECTIONS[i];
           if (!d) continue;
           const nGroup = ownerGroupByCoord.get(`${tile.q + d.dq},${tile.r + d.dr}`);
           if (nGroup !== myGroup) {
-            const edge = DIR_TO_EDGE[i];
+            const edge = DIR_TO_SQUARE_EDGE[i];
             if (!edge) continue;
             const p1 = verts[edge[0]];
             const p2 = verts[edge[1]];
             if (p1 && p2) {
               tg.moveTo(p1.x, p1.y)
                 .lineTo(p2.x, p2.y)
-                .stroke({ width: 5.4, color: style.outerBorderNum, alpha: 0.78, cap: "round" });
+                .stroke({ width: 5.0, color: style.outerBorderNum, alpha: 0.78, cap: "round" });
               tg.moveTo(p1.x, p1.y)
                 .lineTo(p2.x, p2.y)
-                .stroke({ width: 3.0, color: style.borderNum, alpha: 0.98, cap: "round" });
+                .stroke({ width: 2.8, color: style.borderNum, alpha: 0.98, cap: "round" });
             }
           }
         }
@@ -512,87 +492,57 @@ export class PixiWorldEngine {
         tile.terrain !== "RIVER" &&
         new HexCoord(tile.q, tile.r).neighbors().some((n) => friendlyKeys.has(n.key()))
       ) {
-        const verts = getHexVertices(x, y, HEX_SIZE - 2.2);
+        const verts = getHexVertices(x, y, TILE_SIZE - 2.2);
         tg.poly(verts.flatMap((v) => [v.x, v.y]), true).stroke({
           width: 1.4,
           color: 0x7dd3fc,
-          alpha: 0.5,
+          alpha: 0.55,
         });
       }
     }
 
-    // 5. 대지 밀착형(Organic Footprint) 지형/자원 프롭 (보급형 폰 60fps 최우선 초경량 1겹 접지 음영)
+    // 5. 자원지·관문 프롭 (Muse 512×512 투명 PNG, 접지점 앵커 0.5 / 0.825)
     const sg = this.layerShadows;
     sg.clear();
     this.layerProps.removeChildren().forEach((c) => c.destroy());
-    const sortedTiles = [...tiles].sort((a, b) => a.r - b.r || a.q - b.q);
 
     for (const tile of sortedTiles) {
-      if (tile.terrain === "PLAIN" || tile.terrain === "CITY" || tile.terrain === "RIVER") continue;
-      // 성채(19/7타일) 및 유저 주성(7타일) 영역 내부는 잡다한 자원지 프롭을 비워 웅장한 도시 공간 확보!
+      if (tile.terrain === "PLAIN" || tile.terrain === "CITY" || tile.terrain === "RIVER" || tile.terrain === "MOUNTAIN") {
+        continue;
+      }
       if (tile.terrain !== "PASS" && allReservedKeys.has(`${tile.q},${tile.r}`)) continue;
 
-      const isHighTier = tile.resourceLevel >= 7;
-      const tex =
-        (isHighTier ? this.highTierPropTextures[tile.terrain] : undefined) ??
-        this.propTextures[tile.terrain];
-      if (!tex) continue;
+      const resolved = this.resolveTerrainPropTexture(tile, riverKeySet);
+      if (!resolved) continue;
 
-      const { x, y } = new HexCoord(tile.q, tile.r).toPixel(HEX_SIZE);
+      const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
       const hash = Math.abs(tile.q * 31 + tile.r * 17);
-      const flipX = tile.terrain === "PASS" ? 1 : hash % 2 === 0 ? 1 : -1;
-      const jitter = 0.96 + (hash % 9) * 0.01;
       const lv = Math.max(1, Math.min(10, tile.resourceLevel || 1));
-      const levelScaleMult = 0.8 + (lv - 1) * 0.055;
+      const levelScaleMult = 0.86 + (lv - 1) * 0.032;
+      const drawW = TILE_W * resolved.widthMult * levelScaleMult;
+      const scale = drawW / resolved.tex.width;
 
-      let baseWidth = HEX_SIZE * 1.92 * levelScaleMult;
-      let offsetY = 1;
-      if (tile.terrain === "MOUNTAIN") {
-        const peakVar = 0.84 + (hash % 7) * 0.055;
-        baseWidth = HEX_SIZE * 2.55 * peakVar;
-        offsetY = -6 + (hash % 5) * 2;
-      } else if (tile.terrain === "PASS") {
-        baseWidth = HEX_SIZE * 2.38;
-        offsetY = -2;
-      } else if (tile.terrain === "FOREST") {
-        baseWidth = HEX_SIZE * 2.08 * levelScaleMult;
-      }
+      sg.ellipse(x + 2, y + 6, drawW * 0.24, drawW * 0.1).fill({ color: 0x070d07, alpha: 0.16 });
 
-      const propX = x + (tile.terrain === "MOUNTAIN" ? ((hash % 5) - 2) * 2.2 : 0);
-      const propY = y + offsetY;
-      const scale = (baseWidth / tex.width) * jitter;
-      // 평탄한 농지/채석장은 지면 각도에 더 밀착(1.15x), 산/숲/관문은 2.5D로 꼿꼿하게(1/ISO_Y)!
-      const standMult = tile.terrain === "FARM" || tile.terrain === "QUARRY" ? 1.15 : SPRITE_VERTICAL_STAND;
-
-      if (tile.terrain === "MOUNTAIN" || tile.terrain === "FOREST" || tile.terrain === "PASS" || tile.terrain === "IRON") {
-        sg.ellipse(propX + 3, y + 5, baseWidth * 0.28, baseWidth * 0.14).fill({
-          color: 0x070d07,
-          alpha: tile.terrain === "MOUNTAIN" ? 0.22 : 0.14,
-        });
-      }
-
-      const sprite = new PIXI.Sprite(tex);
-      sprite.anchor.set(0.5, 0.58);
-      sprite.x = propX;
-      sprite.y = propY;
-      sprite.scale.set(scale * flipX, scale * standMult);
-      if (tile.terrain === "MOUNTAIN") {
-        const mTints = [0xffffff, 0xf2ede0, 0xe4eadc, 0xf7f0db];
-        sprite.tint = mTints[hash % mTints.length] ?? 0xffffff;
-      }
+      const sprite = new PIXI.Sprite(resolved.tex);
+      sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
+      sprite.x = x;
+      sprite.y = y + TILE_H * 0.14;
+      sprite.scale.set(scale * (tile.terrain === "PASS" ? 1 : hash % 2 === 0 ? 1 : -1), scale);
+      if (resolved.tint) sprite.tint = resolved.tint;
       this.layerProps.addChild(sprite);
     }
 
-    // 6. 멀티타일 NPC 성채(19타일 황성 / 7타일 주부) + 7타일 육각 유저 주성 + 야전 축성물
+    // 6. 멀티타일 성채(황성 5×5 / 주부·주성 3×3) + 유저 주성(2×2) + 야전 축성물(막사/망루/성벽/둔전)
     const fg = this.layerFortressBase;
     fg.clear();
     this.layerStructures.removeChildren().forEach((c) => c.destroy());
-    const cityTex = this.propTextures.CITY;
-    const homeTex = this.structureTextures.HOME_CASTLE ?? cityTex;
 
-    const sortedCities = [...cities].sort((a, b) => a.centerR - b.centerR || a.centerQ - b.centerQ);
+    const sortedCities = [...cities].sort(
+      (a, b) => a.centerQ + a.centerR - (b.centerQ + b.centerR) || a.centerQ - b.centerQ
+    );
     for (const city of sortedCities) {
-      const { x, y } = new HexCoord(city.centerQ, city.centerR).toPixel(HEX_SIZE);
+      const { x, y } = new HexCoord(city.centerQ, city.centerR).toPixel(TILE_SIZE);
       const owner = city.ownerPlayerId ? playersById.get(city.ownerPlayerId) : null;
       const style = getTerritoryStyle({
         ownerPlayerId: city.ownerPlayerId,
@@ -607,7 +557,6 @@ export class PixiWorldEngine {
       const isUnderSiege =
         city.status === "HOLDING" || city.currentDurability < city.maxDurability;
 
-      // 19타일(황성) / 7타일(주부) 실제 타일 경계에 1px 오차 없이 딱 맞는 대형 외곽 성벽 + 석판 광장 + 망루!
       drawHexClusterFortressWall({
         g: fg,
         centerQ: city.centerQ,
@@ -618,28 +567,35 @@ export class PixiWorldEngine {
         isUnderSiege,
       });
 
-      if (cityTex) {
-        const sprite = new PIXI.Sprite(cityTex);
-        sprite.anchor.set(0.5, 0.56);
+      const tex = radius >= 2 ? this.museTextures.mainCastle : this.museTextures.castle ?? this.museTextures.mainCastle;
+      if (tex) {
+        const sprite = new PIXI.Sprite(tex);
+        sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
         sprite.x = x;
-        sprite.y = y + 2;
-        // 19타일 황성(R=2)은 4.35x 초대형 웅장한 스케일, 7타일 주부(R=1)는 2.95x로 성벽 안에 꽉 차게!
-        const mult = radius >= 2 ? 4.35 : 2.95;
-        const scale = (HEX_SIZE * 2 * mult) / cityTex.width;
-        sprite.scale.set(scale, scale * SPRITE_VERTICAL_STAND);
+        sprite.y = y + TILE_H * (radius >= 2 ? 0.95 : 0.55);
+        const spanTiles = radius >= 2 ? 4.4 : 2.85;
+        const scale = (TILE_W * spanTiles) / tex.width;
+        sprite.scale.set(scale, scale);
         if (city.tier === 1) sprite.tint = 0xfff8dc;
         this.layerStructures.addChild(sprite);
       }
     }
 
-    // 7타일 육각 클러스터 유저/AI 주성(본성) — 7타일 외곽 성벽 + 중앙 6각 주성
+    // 유저/AI 주성(2×2 = 4타일) — 중심 (homeQ + 0.5, homeR + 0.5)에 main-castle.png 배치
+    const homeTex = this.museTextures.mainCastle ?? this.museTextures.castle;
     if (homeTex) {
-      const sortedPlayers = [...players].sort((a, b) => a.homeR - b.homeR || a.homeQ - b.homeQ);
+      const sortedPlayers = [...players].sort(
+        (a, b) => a.homeQ + a.homeR - (b.homeQ + b.homeR) || a.homeQ - b.homeQ
+      );
       for (const p of sortedPlayers) {
         if (citiesById.size > 0 && cities.some((c) => c.centerQ === p.homeQ && c.centerR === p.homeR)) {
           continue;
         }
-        const { x, y } = new HexCoord(p.homeQ, p.homeR).toPixel(HEX_SIZE);
+        const p0 = new HexCoord(p.homeQ, p.homeR).toPixel(TILE_SIZE);
+        const p1 = new HexCoord(p.homeQ + 1, p.homeR + 1).toPixel(TILE_SIZE);
+        const cx = (p0.x + p1.x) * 0.5;
+        const cy = (p0.y + p1.y) * 0.5;
+
         const pStyle = getTerritoryStyle({
           ownerPlayerId: p.id,
           ownerAllianceId: p.allianceId,
@@ -649,7 +605,6 @@ export class PixiWorldEngine {
           myAllianceId,
         });
 
-        // 7타일 본성 외곽 성벽 경계 (어느 7칸이 주성 영지인지 한눈에 명확히!)
         drawHexClusterFortressWall({
           g: fg,
           centerQ: p.homeQ,
@@ -659,21 +614,14 @@ export class PixiWorldEngine {
           kind: "HOME_CASTLE",
         });
 
-        const hallLv = p.buildings.hall ?? 1;
-        // 7타일(반경 1 육각 클러스터) 성벽 안에 당당하게 꽉 차는 주성 스케일!
-        const mult = p.factionType === "AI" ? 2.38 : hallLv >= 6 ? 2.62 : hallLv >= 3 ? 2.5 : 2.38;
-
-        sg.ellipse(x + 4, y + 8, HEX_SIZE * mult * 0.56, HEX_SIZE * mult * 0.34).fill({
-          color: 0x070c07,
-          alpha: 0.2,
-        });
+        sg.ellipse(cx + 3, cy + 8, TILE_W * 0.85, TILE_H * 0.48).fill({ color: 0x070c07, alpha: 0.22 });
 
         const sprite = new PIXI.Sprite(homeTex);
-        sprite.anchor.set(0.5, 0.56);
-        sprite.x = x;
-        sprite.y = y + 2;
-        const scale = (HEX_SIZE * 2 * mult) / homeTex.width;
-        sprite.scale.set(scale, scale * SPRITE_VERTICAL_STAND);
+        sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
+        sprite.x = cx;
+        sprite.y = cy + TILE_H * 0.42;
+        const scale = (TILE_W * 2.05) / homeTex.width;
+        sprite.scale.set(scale, scale);
         if (p.factionType === "AI") {
           sprite.tint = p.aiTier === "L2_WARLORD" ? 0xfde68a : 0xe9d5ff;
         }
@@ -681,22 +629,32 @@ export class PixiWorldEngine {
       }
     }
 
+    // 야전 축성물 (FORT→camp-tile, WATCHTOWER→beacon, BARRICADE→wall, TUNTIAN→village)
     for (const tile of sortedTiles) {
       if (tile.cityId || allReservedKeys.has(`${tile.q},${tile.r}`)) continue;
       const bt = tile.buildingType;
-      if (bt !== "FORT" && bt !== "WATCHTOWER" && bt !== "BARRICADE") continue;
-      const tex = this.structureTextures[bt] ?? this.propTextures.PASS ?? cityTex;
+      const tex =
+        bt === "FORT"
+          ? this.museTextures.campTile
+          : bt === "WATCHTOWER"
+            ? this.museTextures.beacon
+            : bt === "BARRICADE"
+              ? this.museTextures.wall
+              : bt === "TUNTIAN"
+                ? this.museTextures.village
+                : null;
       if (!tex) continue;
-      const { x, y } = new HexCoord(tile.q, tile.r).toPixel(HEX_SIZE);
-      sg.ellipse(x + 4, y + 6, HEX_SIZE * 0.65, HEX_SIZE * 0.4).fill({ color: 0x090e09, alpha: 0.25 });
+
+      const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
+      sg.ellipse(x + 2, y + 6, TILE_W * 0.36, TILE_H * 0.22).fill({ color: 0x090e09, alpha: 0.24 });
 
       const sprite = new PIXI.Sprite(tex);
-      sprite.anchor.set(0.5, 0.62);
+      sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
       sprite.x = x;
-      sprite.y = y;
-      const diameter = bt === "FORT" ? HEX_SIZE * 2.08 : bt === "WATCHTOWER" ? HEX_SIZE * 1.98 : HEX_SIZE * 1.82;
-      const scale = diameter / tex.width;
-      sprite.scale.set(scale, scale * SPRITE_VERTICAL_STAND);
+      sprite.y = y + TILE_H * 0.22;
+      const span = bt === "FORT" ? 1.55 : bt === "WATCHTOWER" ? 1.25 : 1.2;
+      const scale = (TILE_W * span) / tex.width;
+      sprite.scale.set(scale, scale);
       this.layerStructures.addChild(sprite);
     }
   }
@@ -708,10 +666,10 @@ export class PixiWorldEngine {
     this.worldContainer.scale.set(camera.zoom, camera.zoom * ISO_Y);
 
     if (this.gridGraphics) {
-      this.gridGraphics.alpha = camera.zoom < 0.62 ? 0.0 : Math.min(1, (camera.zoom - 0.62) * 2.2);
+      this.gridGraphics.alpha = camera.zoom < 0.55 ? 0.0 : Math.min(1, (camera.zoom - 0.55) * 2.2);
     }
     if (this.layerTerritory) {
-      this.layerTerritory.alpha = camera.zoom < 0.72 ? 0.88 : 1.0;
+      this.layerTerritory.alpha = camera.zoom < 0.68 ? 0.88 : 1.0;
     }
   }
 
@@ -724,6 +682,7 @@ export class PixiWorldEngine {
     }
     this.worldContainer = null;
     this.layerGround = null;
+    this.layerTerrainTiles = null;
     this.gridGraphics = null;
     this.layerRoads = null;
     this.layerRiverBank = null;

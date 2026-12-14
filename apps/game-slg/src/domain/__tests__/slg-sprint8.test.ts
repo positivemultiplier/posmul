@@ -83,6 +83,7 @@ describe("Sprint 8 권역 지형 구획 · 도로 자동 개척 · 영지 만석
       makeTile(11, 10, { terrain: "MOUNTAIN" }), // 직선 경로 막힘
       makeTile(10, 11),
       makeTile(11, 11),
+      makeTile(12, 11), // 4방향 사각 격자 우회 코너
       makeTile(12, 10, { resourceLevel: 6 }), // 목표 타일
     ];
     const path = findAutoRoadPath({

@@ -7,6 +7,7 @@ import {
   findOccupyingHomeCastle,
   getCityFootprintRadius,
   getHexClusterCoords,
+  getMainCastleFootprintCoords,
   getProvinceForCoord,
   isFriendlyAdjacentToCityFootprint,
   MAIN_CASTLE_REQUIRED_TILES,
@@ -29,47 +30,48 @@ function makeTile(q: number, r: number, overrides: Partial<HexTileEntity> = {}):
   };
 }
 
-describe("Sprint 11: 정통 삼국지 9주(州) · 주성 7타일 · 성채 19/7타일 멀티타일 맵 아키텍처", () => {
-  test("육각 클러스터 크기: 반경 1(주성/주부) = 정확히 7타일, 반경 2(황성) = 정확히 19타일", () => {
-    expect(getHexClusterCoords(20, 20, 1)).toHaveLength(MAIN_CASTLE_REQUIRED_TILES);
-    expect(getHexClusterCoords(20, 20, 2)).toHaveLength(19);
+describe("Sprint 11: 정통 삼국지 9주(州) · 사각 주성 2×2(4타일) · 성채 5×5/3×3 멀티타일 맵 아키텍처", () => {
+  test("사각 풋프린트 크기: 유저 주성 2×2(4타일), 주부·주성 3×3(9타일), 황성 5×5(25타일)", () => {
+    expect(getMainCastleFootprintCoords(20, 20)).toHaveLength(MAIN_CASTLE_REQUIRED_TILES);
+    expect(getHexClusterCoords(20, 20, 1)).toHaveLength(9);
+    expect(getHexClusterCoords(20, 20, 2)).toHaveLength(25);
     expect(getCityFootprintRadius(1)).toBe(2);
     expect(getCityFootprintRadius(2)).toBe(1);
   });
 
-  test("주성(본성) 천도/건설은 중심 포함 인접 7타일을 모두 점령해야만 허용된다", () => {
-    const cluster = getHexClusterCoords(10, 10, 1);
+  test("주성(본성) 천도/건설은 2×2(4타일)을 모두 점령해야만 허용된다", () => {
+    const cluster = getMainCastleFootprintCoords(10, 10);
     const tilesByKey = new Map<string, HexTileEntity>();
 
-    // 6칸만 점령 시 불가
+    // 3칸만 점령 시 불가
     cluster.forEach((pt, idx) => {
-      tilesByKey.set(`${pt.q},${pt.r}`, makeTile(pt.q, pt.r, { ownerPlayerId: idx < 6 ? "me" : null }));
+      tilesByKey.set(`${pt.q},${pt.r}`, makeTile(pt.q, pt.r, { ownerPlayerId: idx < 3 ? "me" : null }));
     });
-    const sixOwned = evaluateMainCastleEligibility({
+    const threeOwned = evaluateMainCastleEligibility({
       centerQ: 10,
       centerR: 10,
       playerId: "me",
       tilesByKey,
       cities: [],
     });
-    expect(sixOwned.canEstablish).toBe(false);
-    expect(sixOwned.ownedCount).toBe(6);
+    expect(threeOwned.canEstablish).toBe(false);
+    expect(threeOwned.ownedCount).toBe(3);
 
-    // 7칸 모두 본인 점령 시 허용!
+    // 4칸 모두 본인 점령 시 허용!
     cluster.forEach((pt) => {
       tilesByKey.set(`${pt.q},${pt.r}`, makeTile(pt.q, pt.r, { ownerPlayerId: "me" }));
     });
-    const sevenOwned = evaluateMainCastleEligibility({
+    const fourOwned = evaluateMainCastleEligibility({
       centerQ: 10,
       centerR: 10,
       playerId: "me",
       tilesByKey,
       cities: [],
     });
-    expect(sevenOwned.canEstablish).toBe(true);
-    expect(sevenOwned.ownedCount).toBe(7);
+    expect(fourOwned.canEstablish).toBe(true);
+    expect(fourOwned.ownedCount).toBe(4);
 
-    // 7타일 중 1칸이라도 산맥/강이면 불가
+    // 4타일 중 1칸이라도 산맥/강이면 불가
     const blockedTiles = new Map(tilesByKey);
     blockedTiles.set("11,10", makeTile(11, 10, { terrain: "RIVER", ownerPlayerId: "me" }));
     const blocked = evaluateMainCastleEligibility({
@@ -83,7 +85,7 @@ describe("Sprint 11: 정통 삼국지 9주(州) · 주성 7타일 · 성채 19/7
     expect(blocked.blockedByTerrainOrCity).toBe(true);
   });
 
-  test("성채 19타일(Tier 1)/7타일(Tier 2) 및 유저 주성 7타일 예약 영지 집합이 정확히 산출된다", () => {
+  test("성채 25타일(5×5)/9타일(3×3) 및 유저 주성 4타일(2×2) 예약 영지 집합이 정확히 산출된다", () => {
     const cities: Array<Pick<CityEntity, "centerQ" | "centerR" | "tier">> = [
       { centerQ: 20, centerR: 20, tier: 1 },
       { centerQ: 10, centerR: 10, tier: 2 },
@@ -91,9 +93,9 @@ describe("Sprint 11: 정통 삼국지 9주(州) · 주성 7타일 · 성채 19/7
     const players: Array<Pick<PlayerEntity, "homeQ" | "homeR">> = [{ homeQ: 30, homeR: 30 }];
 
     const reserved = buildReservedStructureFootprintKeys({ cities, players });
-    expect(reserved.cityFootprintKeys.size).toBe(19 + 7);
-    expect(reserved.castleFootprintKeys.size).toBe(7);
-    expect(reserved.allReservedKeys.size).toBe(19 + 7 + 7);
+    expect(reserved.cityFootprintKeys.size).toBe(25 + 9);
+    expect(reserved.castleFootprintKeys.size).toBe(4);
+    expect(reserved.allReservedKeys.size).toBe(25 + 9 + 4);
   });
 
   test("정통 삼국지 9개 주(州) 대륙 구획이 40x40 및 64x64 맵 비율 모두에서 정상 작동한다", () => {

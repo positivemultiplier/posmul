@@ -1,18 +1,17 @@
 import type { CityEntity, HexTileEntity, PlayerEntity } from "@/domain/entities/game-models";
 import { getRegionCodeForCoord } from "@/domain/services/road-and-region-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
+import { getHexVertices } from "./map-projection";
 import type { WorldCameraState } from "./pixi-world-engine";
 import { getTerritoryStyle } from "./territory-palette";
 
 function traceHex(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
+  const verts = getHexVertices(cx, cy, r);
   ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const ang = (Math.PI / 180) * (60 * i - 30);
-    const px = cx + r * Math.cos(ang);
-    const py = cy + r * Math.sin(ang);
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
+  verts.forEach((v, idx) => {
+    if (idx === 0) ctx.moveTo(v.x, v.y);
+    else ctx.lineTo(v.x, v.y);
+  });
   ctx.closePath();
 }
 
