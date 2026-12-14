@@ -62,22 +62,22 @@ export function drawHexClusterFortressWall(params: {
     kind === "IMPERIAL_CITY" ? 0x8f7e5f : kind === "PROVINCIAL_CITY" ? 0x7e7159 : 0x6b6754;
   const plazaAlpha = kind === "HOME_CASTLE" ? 0.34 : 0.48;
 
-  // 1. 점유 타일 전체(5×5 / 3×3 / 2×2) 석조 성내 광장 바닥 채움
+  // 1. 점유 타일(5×5 / 3×3 / 2×2) 내측 석조 성내 광장 채움 (이웃 타일·숫자 침범 차단)
   for (const pt of cluster) {
     const { x, y } = new HexCoord(pt.q, pt.r).toPixel(MAP_HEX_SIZE);
-    const verts = getHexVertices(x, y, MAP_HEX_SIZE - 0.3);
+    const verts = getHexVertices(x, y, MAP_HEX_SIZE - 1.4);
     const flat = verts.flatMap((v) => [v.x, v.y]);
-    g.poly(flat, true).fill({ color: plazaColor, alpha: plazaAlpha });
-    g.poly(flat, true).stroke({ width: 0.7, color: 0xe6d4a8, alpha: 0.18 });
+    g.poly(flat, true).fill({ color: plazaColor, alpha: plazaAlpha * 0.85 });
+    g.poly(flat, true).stroke({ width: 0.65, color: 0xe6d4a8, alpha: 0.16 });
   }
 
-  // 2. 클러스터 최외곽 사각 변(Perimeter Edges) 추출 → 실제 다이아몬드 경계에 묵직한 석조 성벽 구축
+  // 2. 클러스터 최외곽 사각 변을 타일 내측으로 인셋(MAP_HEX_SIZE - 4.6)하여 성벽·망루가 이웃 타일 경계 밖으로 나가지 않게 구축
   const outerEdges: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
   const towerPoints = new Map<string, { x: number; y: number }>();
 
   for (const pt of cluster) {
     const { x, y } = new HexCoord(pt.q, pt.r).toPixel(MAP_HEX_SIZE);
-    const verts = getHexVertices(x, y, MAP_HEX_SIZE - 0.8);
+    const verts = getHexVertices(x, y, MAP_HEX_SIZE - 4.6);
     for (let i = 0; i < SQUARE_DIRECTIONS.length; i++) {
       const d = SQUARE_DIRECTIONS[i];
       if (!d) continue;
@@ -92,14 +92,14 @@ export function drawHexClusterFortressWall(params: {
     }
   }
 
-  const wallWidth = kind === "IMPERIAL_CITY" ? 9.5 : kind === "PROVINCIAL_CITY" ? 7.6 : 5.4;
-  const crenelWidth = kind === "IMPERIAL_CITY" ? 4.6 : kind === "PROVINCIAL_CITY" ? 3.8 : 2.6;
+  const wallWidth = kind === "IMPERIAL_CITY" ? 5.8 : kind === "PROVINCIAL_CITY" ? 4.6 : 3.2;
+  const crenelWidth = kind === "IMPERIAL_CITY" ? 2.6 : kind === "PROVINCIAL_CITY" ? 2.2 : 1.5;
   const trimColor = isUnderSiege ? 0xf97316 : bannerColorNum;
 
   for (const e of outerEdges) {
-    g.moveTo(e.x1 + 2.5, e.y1 + 3.2).lineTo(e.x2 + 2.5, e.y2 + 3.2);
+    g.moveTo(e.x1 + 1.5, e.y1 + 2.0).lineTo(e.x2 + 1.5, e.y2 + 2.0);
   }
-  g.stroke({ width: wallWidth + 3.2, color: 0x0b0f0a, alpha: 0.45, cap: "round" });
+  g.stroke({ width: wallWidth + 1.6, color: 0x0b0f0a, alpha: 0.42, cap: "round" });
 
   for (const e of outerEdges) {
     g.moveTo(e.x1, e.y1).lineTo(e.x2, e.y2);
@@ -107,25 +107,25 @@ export function drawHexClusterFortressWall(params: {
   g.stroke({ width: wallWidth, color: 0x3b352c, alpha: 0.96, cap: "round" });
 
   for (const e of outerEdges) {
-    g.moveTo(e.x1, e.y1 - 1.2).lineTo(e.x2, e.y2 - 1.2);
+    g.moveTo(e.x1, e.y1 - 1.0).lineTo(e.x2, e.y2 - 1.0);
   }
   g.stroke({ width: crenelWidth, color: 0xc5b28e, alpha: 0.92, cap: "round" });
 
   for (const e of outerEdges) {
-    g.moveTo(e.x1, e.y1 - 2.0).lineTo(e.x2, e.y2 - 2.0);
+    g.moveTo(e.x1, e.y1 - 1.6).lineTo(e.x2, e.y2 - 1.6);
   }
-  g.stroke({ width: 1.8, color: trimColor, alpha: isUnderSiege ? 0.95 : 0.85, cap: "round" });
+  g.stroke({ width: 1.4, color: trimColor, alpha: isUnderSiege ? 0.95 : 0.85, cap: "round" });
 
-  // 3. 외곽 성벽 꼭짓점 석조 망루 탑(Bastion Towers)
-  const towerR = kind === "IMPERIAL_CITY" ? 6.2 : kind === "PROVINCIAL_CITY" ? 5.0 : 3.6;
+  // 3. 외곽 성벽 꼭짓점 석조 망루 탑(컴팩트 규격으로 이웃 타일 침범 차단)
+  const towerR = kind === "IMPERIAL_CITY" ? 3.8 : kind === "PROVINCIAL_CITY" ? 3.0 : 2.1;
   let idx = 0;
   for (const p of towerPoints.values()) {
     idx += 1;
     if (kind === "IMPERIAL_CITY" && idx % 2 !== 0) continue;
-    g.circle(p.x + 1.5, p.y + 2.2, towerR + 1.2).fill({ color: 0x0a0d09, alpha: 0.42 });
-    g.circle(p.x, p.y - 1.2, towerR).fill({ color: 0x5c5140, alpha: 0.98 });
-    g.circle(p.x, p.y - 1.8, towerR * 0.62).fill({ color: 0xd8c39b, alpha: 0.95 });
-    g.circle(p.x, p.y - 1.8, towerR * 0.28).fill({ color: trimColor, alpha: 0.95 });
+    g.circle(p.x + 1.0, p.y + 1.4, towerR + 0.8).fill({ color: 0x0a0d09, alpha: 0.38 });
+    g.circle(p.x, p.y - 1.0, towerR).fill({ color: 0x5c5140, alpha: 0.98 });
+    g.circle(p.x, p.y - 1.4, towerR * 0.6).fill({ color: 0xd8c39b, alpha: 0.95 });
+    g.circle(p.x, p.y - 1.4, towerR * 0.28).fill({ color: trimColor, alpha: 0.95 });
   }
 }
 

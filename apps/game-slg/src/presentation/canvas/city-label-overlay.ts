@@ -5,6 +5,7 @@ import {
   getRemainingHoldSeconds,
 } from "@/domain/services/city-siege-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
+import type { LabelCollisionRegistry } from "./label-layout";
 
 function formatShortTimer(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -28,6 +29,7 @@ export interface DrawWorldCityLabelsParams {
   readonly minY: number;
   readonly maxY: number;
   readonly nowMs: number;
+  readonly labelRegistry?: LabelCollisionRegistry;
 }
 
 /**
@@ -50,6 +52,7 @@ export function drawWorldCityLabels({
   minY,
   maxY,
   nowMs,
+  labelRegistry,
 }: DrawWorldCityLabelsParams): void {
   const tileMap = new Map(tiles.map((t) => [`${t.q},${t.r}`, t]));
   const hasViewport = viewportWidth > 0 && viewportHeight > 0;
@@ -152,7 +155,13 @@ export function drawWorldCityLabels({
       topY = (clampedTopSy - viewportHeight / 2 - cameraY) / zoom;
     }
 
-    const leftX = labelCenterX - labelW / 2;
+    let leftX = labelCenterX - labelW / 2;
+    if (labelRegistry) {
+      const placed = labelRegistry.place(leftX, topY, labelW, labelH);
+      leftX = placed.x;
+      topY = placed.y;
+      labelCenterX = leftX + labelW / 2;
+    }
 
     ctx.save();
     ctx.fillStyle = "rgba(16, 22, 30, 0.95)";

@@ -10,6 +10,7 @@ import type {
   WorldBossEntity,
 } from "@/domain/entities/game-models";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
+import type { TroopType } from "@/domain/value-objects/troop-type";
 import type { GarrisonedSquadMarker } from "./garrison-rematch-overlay";
 import { renderTopWorldOverlay } from "./hud-overlay-renderer";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "./live-battle-march-overlay";
@@ -59,6 +60,7 @@ interface HexMapCanvasProps {
   readonly worldBosses?: ReadonlyArray<WorldBossEntity>;
   readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
   readonly garrisonedSquads?: ReadonlyArray<GarrisonedSquadMarker>;
+  readonly squadTroopById?: ReadonlyMap<string, TroopType>;
   readonly liveMarchArrows?: ReadonlyArray<LiveMarchArrowEvent>;
   readonly liveClashBursts?: ReadonlyArray<LiveClashBurstEvent>;
   readonly siegeBowlingOverlay?: SiegeBowlingOverlayData | null;
@@ -102,6 +104,7 @@ export function HexMapCanvas({
   worldBosses = EMPTY_WORLD_BOSSES,
   activeRallies = EMPTY_ACTIVE_RALLIES,
   garrisonedSquads = EMPTY_GARRISONED_SQUADS,
+  squadTroopById,
   liveMarchArrows,
   liveClashBursts,
   siegeBowlingOverlay,
@@ -161,6 +164,7 @@ export function HexMapCanvas({
     worldBosses,
     activeRallies,
     garrisonedSquads,
+    squadTroopById,
     liveMarchArrows,
     liveClashBursts,
     siegeBowlingOverlay,
@@ -180,6 +184,7 @@ export function HexMapCanvas({
     worldBosses,
     activeRallies,
     garrisonedSquads,
+    squadTroopById,
     liveMarchArrows,
     liveClashBursts,
     siegeBowlingOverlay,
@@ -397,6 +402,7 @@ export function HexMapCanvas({
         worldBosses: latest.worldBosses,
         activeRallies: latest.activeRallies,
         garrisonedSquads: latest.garrisonedSquads,
+        squadTroopById: latest.squadTroopById,
         liveMarchArrows: latest.liveMarchArrows,
         liveClashBursts: latest.liveClashBursts,
         siegeBowlingOverlay: latest.siegeBowlingOverlay,

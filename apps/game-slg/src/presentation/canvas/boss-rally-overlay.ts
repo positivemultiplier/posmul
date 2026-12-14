@@ -7,18 +7,63 @@ import {
   MUSE_PROP_ANCHOR_Y,
   MUSE_SQUARE_ASSETS,
 } from "../assets/muse-square-assets";
+import type { LabelCollisionRegistry } from "./label-layout";
+
+type BossTroopKind = "CAVALRY" | "ARCHER" | "SIEGE" | "INFANTRY";
 
 const bossUnitImageCache = new Map<string, HTMLImageElement | "LOADING" | "ERROR">();
 
-function getBossUnitSprite(boss: WorldBossEntity): HTMLImageElement | null {
+export function resolveBossTroopKind(boss: Pick<WorldBossEntity, "code" | "name">): BossTroopKind {
+  const token = `${boss.code} ${boss.name}`.toUpperCase();
+  if (
+    token.includes("CAVALRY") ||
+    token.includes("LU_BU") ||
+    token.includes("DONG_ZHUO") ||
+    token.includes("철기") ||
+    token.includes("기병") ||
+    token.includes("유격")
+  ) {
+    return "CAVALRY";
+  }
+  if (
+    token.includes("ARCHER") ||
+    token.includes("HUANG") ||
+    token.includes("궁병") ||
+    token.includes("신궁") ||
+    token.includes("화살") ||
+    token.includes("궁수")
+  ) {
+    return "ARCHER";
+  }
+  if (
+    token.includes("SIEGE") ||
+    token.includes("CATAPULT") ||
+    token.includes("충차") ||
+    token.includes("투석") ||
+    token.includes("공성")
+  ) {
+    return "SIEGE";
+  }
+  return "INFANTRY";
+}
+
+const BOSS_TROOP_LABELS: Readonly<Record<BossTroopKind, { readonly label: string; readonly color: string }>> = {
+  CAVALRY: { label: "기병", color: "#F59E0B" },
+  ARCHER: { label: "궁병", color: "#38BDF8" },
+  SIEGE: { label: "공성", color: "#A855F7" },
+  INFANTRY: { label: "보병", color: "#EF4444" },
+};
+
+function getBossUnitSprite(kind: BossTroopKind): HTMLImageElement | null {
   if (typeof window === "undefined") return null;
-  const code = boss.code.toUpperCase();
   const url =
-    code.includes("CAVALRY") || code.includes("LU_BU") || boss.level >= 9
+    kind === "CAVALRY"
       ? MUSE_SQUARE_ASSETS.cavalry
-      : code.includes("ARCHER") || code.includes("HUANG") || boss.level % 2 === 1
+      : kind === "ARCHER"
         ? MUSE_SQUARE_ASSETS.archer
-        : MUSE_SQUARE_ASSETS.infantry;
+        : kind === "SIEGE"
+          ? MUSE_SQUARE_ASSETS.catapult
+          : MUSE_SQUARE_ASSETS.infantry;
   const cached = bossUnitImageCache.get(url);
   if (cached instanceof HTMLImageElement) return cached;
   if (cached === "LOADING" || cached === "ERROR") return null;
@@ -170,54 +215,61 @@ function drawAliveWorldBoss(
   y: number,
   hexSize: number,
   boss: WorldBossEntity,
-  nowMs: number
+  nowMs: number,
+  labelRegistry?: LabelCollisionRegistry
 ): void {
-  const centerY = y - 4;
+  const centerY = y - 6;
   const pulse = 0.5 + 0.5 * Math.sin(nowMs / 360);
+  const troopKind = resolveBossTroopKind(boss);
+  const troopMeta = BOSS_TROOP_LABELS[troopKind];
 
   ctx.save();
 
-  // 1. 맥동하는 붉은 전장 오라 (Radial Gradient)
-  const auraR = hexSize * (1.2 + pulse * 0.16);
+  // 1. 맥동하는 전장 오라 + 백라이트 대비 글로우 (기본 줌에서도 병종 실루엣이 선명하게 읽히도록)
+  const auraR = hexSize * (1.28 + pulse * 0.14);
   const aura = ctx.createRadialGradient(x, centerY, 4, x, centerY, auraR);
-  aura.addColorStop(0, `rgba(220, 38, 38, ${(0.52 + pulse * 0.16).toFixed(3)})`);
-  aura.addColorStop(0.55, `rgba(153, 27, 27, ${(0.24 + pulse * 0.08).toFixed(3)})`);
+  aura.addColorStop(0, `rgba(254, 215, 170, ${(0.34 + pulse * 0.10).toFixed(3)})`);
+  aura.addColorStop(0.45, `rgba(220, 38, 38, ${(0.42 + pulse * 0.12).toFixed(3)})`);
   aura.addColorStop(1, "rgba(127, 29, 29, 0)");
   ctx.fillStyle = aura;
   ctx.beginPath();
   ctx.arc(x, centerY, auraR, 0, Math.PI * 2);
   ctx.fill();
 
-  // 2. 회전하는 크림슨 점선 링 + 역회전 내측 황금 점선 링
+  // 바닥 세력 대비 타원 링
+  ctx.strokeStyle = "rgba(248, 113, 113, 0.85)";
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.ellipse(x, y + 6, 28, 12, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 2. 회전하는 크림슨 점선 링
   ctx.save();
-  ctx.translate(x, centerY);
+  ctx.translate(x, y + 6);
+  ctx.scale(1, 0.48);
   ctx.rotate((nowMs / 4600) % (Math.PI * 2));
   ctx.setLineDash([7, 4]);
-  strokeRing(ctx, 0, 0, 26, `rgba(248, 113, 113, ${(0.76 + pulse * 0.2).toFixed(3)})`, 2.0);
+  strokeRing(ctx, 0, 0, 34, `rgba(251, 191, 36, ${(0.70 + pulse * 0.2).toFixed(3)})`, 2.0);
   ctx.restore();
 
-  ctx.save();
-  ctx.translate(x, centerY);
-  ctx.rotate(-((nowMs / 6400) % (Math.PI * 2)));
-  ctx.setLineDash([4, 5]);
-  strokeRing(ctx, 0, 0, 21.5, "rgba(251, 191, 36, 0.65)", 1.2);
-  ctx.restore();
-
-  // 3. 중앙 적 군단 부대 스프라이트 (Muse 투명 PNG + 2중 접지 그림자, 로딩 전 해골 폴백)
-  const unitImg = getBossUnitSprite(boss);
+  // 3. 중앙 적 군단 부대 스프라이트 (기본 줌에서도 병종이 뚜렷이 보이도록 1.72x 확대 + 선명한 드롭 섀도우)
+  const unitImg = getBossUnitSprite(troopKind);
   if (unitImg) {
-    // 2중 접지 타원 그림자 (눈밭·초원 밀착)
-    ctx.fillStyle = "rgba(5, 10, 8, 0.30)";
+    ctx.fillStyle = "rgba(5, 10, 8, 0.34)";
     ctx.beginPath();
-    ctx.ellipse(x + 2, y + 7, 25, 11, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + 2, y + 7, 27, 11.5, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = "rgba(4, 7, 6, 0.50)";
+    ctx.fillStyle = "rgba(4, 7, 6, 0.56)";
     ctx.beginPath();
-    ctx.ellipse(x + 1, y + 6, 17, 7.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + 1, y + 6, 18, 7.8, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const sz = Math.round(hexSize * 1.32);
-    ctx.drawImage(unitImg, x - sz / 2, y + 7 - sz * MUSE_PROP_ANCHOR_Y, sz, sz);
+    const sz = Math.round(hexSize * 1.72);
+    ctx.save();
+    ctx.shadowColor = "rgba(255, 237, 213, 0.65)";
+    ctx.shadowBlur = 7;
+    ctx.drawImage(unitImg, x - sz / 2, y + 6 - sz * MUSE_PROP_ANCHOR_Y, sz, sz);
+    ctx.restore();
   } else {
     const badgeR = 17.5;
     const badgeGrad = ctx.createRadialGradient(x - 4, centerY - 5, 2, x, centerY, badgeR);
@@ -233,13 +285,37 @@ function drawAliveWorldBoss(
     drawCrossedSwordsAndSkull(ctx, x, centerY, 0.96, 1.0);
   }
 
-  // 4. 하단 깔끔한 명패: Lv + 이름 + 실시간 HP 게이지 바 + 작은 골드 태그 '전설 보물'
+  // 우상단 병종 뱃지 칩 (스프라이트와 분리된 상단 코너)
+  const typeW = 28;
+  const typeH = 14;
+  const typeX = x + 16;
+  const typeY = y - 42;
+  ctx.fillStyle = "rgba(15, 18, 24, 0.94)";
+  ctx.beginPath();
+  ctx.roundRect(typeX, typeY, typeW, typeH, 3);
+  ctx.fill();
+  ctx.strokeStyle = troopMeta.color;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = troopMeta.color;
+  ctx.font = "900 8.5px sans-serif";
+  ctx.fillText(troopMeta.label, typeX + typeW / 2, typeY + typeH / 2 + 0.3);
+
+  // 4. 스프라이트 바로 아래 고정 명패 (충돌 회피 적용): Lv + 이름 + 실시간 HP 게이지 바 + '전설 보물'
   const titleText = `Lv.${boss.level} ${boss.name}`;
   ctx.font = "bold 10px sans-serif";
   const plateW = Math.max(114, Math.ceil(ctx.measureText(titleText).width) + 22);
   const plateH = 37;
-  const plateX = x - plateW / 2;
-  const plateY = y + hexSize * 0.52;
+  const rawPlateX = x - plateW / 2;
+  const rawPlateY = y + 12;
+  const placed = labelRegistry
+    ? labelRegistry.place(rawPlateX, rawPlateY, plateW, plateH)
+    : { x: rawPlateX, y: rawPlateY };
+  const plateX = placed.x;
+  const plateY = placed.y;
+  const centerLabelX = plateX + plateW / 2;
 
   ctx.fillStyle = "rgba(20, 10, 14, 0.95)";
   ctx.beginPath();
@@ -253,7 +329,7 @@ function drawAliveWorldBoss(
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#FFF7ED";
-  ctx.fillText(titleText, x, plateY + 9);
+  ctx.fillText(titleText, centerLabelX, plateY + 9);
 
   // 명패 2행: 실시간 HP 게이지 바 (크림슨 → 오렌지 그라데이션)
   const hpRatio = boss.maxHp > 0 ? Math.max(0, Math.min(1, boss.currentHp / boss.maxHp)) : 0;
@@ -322,9 +398,10 @@ function drawDefeatedWorldBoss(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
-  hexSize: number,
+  _hexSize: number,
   boss: WorldBossEntity,
-  nowMs: number
+  nowMs: number,
+  labelRegistry?: LabelCollisionRegistry
 ): void {
   const centerY = y - 4;
   ctx.save();
@@ -351,8 +428,14 @@ function drawDefeatedWorldBoss(
 
   const plateW = Math.max(116, Math.ceil(Math.max(titleW, statusW)) + 16);
   const plateH = 28;
-  const plateX = x - plateW / 2;
-  const plateY = y + hexSize * 0.52;
+  const rawPlateX = x - plateW / 2;
+  const rawPlateY = y + 12;
+  const placed = labelRegistry
+    ? labelRegistry.place(rawPlateX, rawPlateY, plateW, plateH)
+    : { x: rawPlateX, y: rawPlateY };
+  const plateX = placed.x;
+  const plateY = placed.y;
+  const centerLabelX = plateX + plateW / 2;
 
   ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
   ctx.beginPath();
@@ -366,19 +449,17 @@ function drawDefeatedWorldBoss(
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#CBD5E1";
   ctx.font = "bold 9.5px sans-serif";
-  ctx.fillText(titleText, x, plateY + 9);
+  ctx.fillText(titleText, centerLabelX, plateY + 9);
 
   ctx.fillStyle = "#94A3B8";
   ctx.font = "bold 8.5px monospace";
-  ctx.fillText(statusText, x, plateY + 20.5);
+  ctx.fillText(statusText, centerLabelX, plateY + 20.5);
 
   ctx.restore();
 }
 
 /**
  * Pass 5 최상단 중원 맵 보스 4종 마커 렌더러
- * - ALIVE: 맥동 붉은 오라 + 회전 크림슨 점선 링 + 진홍 배지(교차 쌍검·해골) + 하단 명패(HP바·전설 보물)
- * - DEFEATED: 반투명 슬레이트 링 + 격파됨 · 부활 대기 MM:SS
  */
 export function drawWorldBossMarkers(
   ctx: CanvasRenderingContext2D,
@@ -388,7 +469,8 @@ export function drawWorldBossMarkers(
   maxX: number,
   minY: number,
   maxY: number,
-  nowMs: number
+  nowMs: number,
+  labelRegistry?: LabelCollisionRegistry
 ): void {
   if (worldBosses.length === 0) return;
 
@@ -396,9 +478,9 @@ export function drawWorldBossMarkers(
     const { x, y } = new HexCoord(boss.q, boss.r).toPixel(hexSize);
     if (x < minX || x > maxX || y < minY || y > maxY) continue;
     if (boss.status === "ALIVE") {
-      drawAliveWorldBoss(ctx, x, y, hexSize, boss, nowMs);
+      drawAliveWorldBoss(ctx, x, y, hexSize, boss, nowMs, labelRegistry);
     } else {
-      drawDefeatedWorldBoss(ctx, x, y, hexSize, boss, nowMs);
+      drawDefeatedWorldBoss(ctx, x, y, hexSize, boss, nowMs, labelRegistry);
     }
   }
 }

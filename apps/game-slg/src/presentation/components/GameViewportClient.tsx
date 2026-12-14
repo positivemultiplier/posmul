@@ -220,6 +220,10 @@ export function GameViewportClient({
   const citiesById = useMemo(() => new Map(snapshot.cities.map((c) => [c.id, c])), [snapshot.cities]);
   const tileMap = useMemo(() => new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t])), [snapshot.tiles]);
   const bossByCoord = useMemo(() => new Map(snapshot.worldBosses.map((b) => [`${b.q},${b.r}`, b])), [snapshot.worldBosses]);
+  const squadTroopById = useMemo(
+    () => new Map(snapshot.mySquads.map((sq) => [sq.id, sq.troopType])),
+    [snapshot.mySquads]
+  );
 
   const garrisonedSquads = useMemo<ReadonlyArray<GarrisonedSquadMarker>>(() => {
     const pgById = new Map(snapshot.myGenerals.map((pg) => [pg.id, pg]));
@@ -714,6 +718,7 @@ export function GameViewportClient({
         myPlayerId={snapshot.myPlayer?.id ?? null}
         activeMarches={snapshot.activeMarches}
         garrisonedSquads={garrisonedSquads}
+        squadTroopById={squadTroopById}
         liveMarchArrows={liveMarchArrows}
         liveClashBursts={liveClashBursts}
         siegeBowlingOverlay={siegeArena.overlay}

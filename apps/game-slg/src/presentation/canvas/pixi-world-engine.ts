@@ -575,9 +575,9 @@ export class PixiWorldEngine {
 
       const tex = radius >= 2 ? this.museTextures.mainCastle : this.museTextures.castle ?? this.museTextures.mainCastle;
       if (tex) {
-        const spanTiles = radius >= 2 ? 2.85 : 1.82;
-        const anchorY = y + TILE_H * (radius >= 2 ? 0.68 : 0.40);
-        this.drawContactShadow(sg, x, anchorY, TILE_W * spanTiles * 0.34, TILE_H * spanTiles * 0.28);
+        const spanTiles = radius >= 2 ? 2.35 : 1.48;
+        const anchorY = y + TILE_H * (radius >= 2 ? 0.48 : 0.26);
+        this.drawContactShadow(sg, x, anchorY, TILE_W * spanTiles * 0.27, TILE_H * spanTiles * 0.20);
 
         const sprite = new PIXI.Sprite(tex);
         sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
@@ -623,14 +623,14 @@ export class PixiWorldEngine {
           kind: "HOME_CASTLE",
         });
 
-        const homeAnchorY = cy + TILE_H * 0.30;
-        this.drawContactShadow(sg, cx, homeAnchorY, TILE_W * 0.50, TILE_H * 0.40);
+        const homeAnchorY = cy + TILE_H * 0.16;
+        this.drawContactShadow(sg, cx, homeAnchorY, TILE_W * 0.33, TILE_H * 0.24);
 
         const sprite = new PIXI.Sprite(homeTex);
         sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
         sprite.x = cx;
         sprite.y = homeAnchorY;
-        const scale = (TILE_W * 1.28) / homeTex.width;
+        const scale = (TILE_W * 1.04) / homeTex.width;
         sprite.scale.set(scale, scale);
         if (p.factionType === "AI") {
           sprite.tint = p.aiTier === "L2_WARLORD" ? 0xfde68a : 0xe9d5ff;
