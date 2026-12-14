@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Compass, Crown, Flame, Gift, Settings, Shield, ShieldCheck, Trophy } from "lucide-react";
+import { Compass, Crown, Gift, Settings, Shield, ShieldCheck, Trophy, Wrench } from "lucide-react";
 import type { MapBookmark, PlayerEntity, SeasonConfig, SquadEntity } from "@/domain/entities/game-models";
 import { computeSyncedResources } from "@/domain/services/resource-sync.service";
 import {
   computeCurrentGameSeconds,
   getSeasonPhaseInfo,
-  type AllowedSpeedMultiplier,
 } from "@/domain/services/season-clock.service";
 import { getPeaceShieldRemainingSeconds } from "@/domain/services/slg-mega-systems";
 import { isNightShieldActive } from "@/domain/services/territory-policy";
@@ -42,12 +41,10 @@ interface TopResourceBarProps {
   readonly onOpenSettings?: () => void;
   readonly onOpenAuth: () => void;
   readonly onOpenRanking?: () => void;
-  readonly onChangeSpeed?: (speed: AllowedSpeedMultiplier) => void;
-  readonly onTriggerAiTick?: () => void;
-  readonly onSpawnEnemyGarrison?: () => void;
+  readonly onOpenDevLab?: () => void;
 }
 
-/** 상단 자원·군주 HUD (개별 BGM·음소거·QoL 버튼은 모두 [설정] 모달로 깔끔히 일원화) */
+/** 상단 자원·군주 HUD (실제 게임 인터페이스 전용 — 개발·테스트 도구는 단일 [DEV] 버튼으로 격리) */
 export function TopResourceBar({
   season,
   player,
@@ -60,9 +57,7 @@ export function TopResourceBar({
   onOpenSettings,
   onOpenAuth,
   onOpenRanking,
-  onChangeSpeed,
-  onTriggerAiTick,
-  onSpawnEnemyGarrison,
+  onOpenDevLab,
 }: TopResourceBarProps) {
   const [nowMs, setNowMs] = useState<number>(() =>
     player?.lastSyncedAt
@@ -154,76 +149,6 @@ export function TopResourceBar({
             <span className="rounded border border-bronze-500/40 bg-ink-900/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#DFC186]">
               S{season.seasonNumber ?? 1} D{phaseInfo.virtualDay} · {phaseInfo.phaseLabel}
             </span>
-            {season.isTestSandbox !== false && onChangeSpeed ? (
-              <div
-                className="flex items-center overflow-hidden rounded border border-emerald-500/40 bg-ink-900/90"
-                title="테스트 샌드박스 가변 배속 (1x 라이브 · 5x · 10x · 30x 고속)"
-              >
-                {([1, 5, 10, 30] as const).map((spd) => {
-                  const active = Math.round(season.speedMultiplier) === spd;
-                  return (
-                    <button
-                      key={spd}
-                      type="button"
-                      disabled={isPending}
-                      onClick={() => {
-                        soundEngine.playClick();
-                        onChangeSpeed(spd);
-                      }}
-                      className={`px-1.5 py-0.5 font-mono text-[10px] font-bold transition ${
-                        active
-                          ? spd >= 30
-                            ? "bg-amber-500 text-ink-950"
-                            : "bg-emerald-500 text-ink-950"
-                          : "text-bronze-300 hover:bg-ink-800 hover:text-imperial-parchment"
-                      }`}
-                    >
-                      {spd}x
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <span
-                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                  isAccelerated
-                    ? "bg-imperial-jade/20 text-emerald-300"
-                    : "bg-slate-700/40 text-slate-300"
-                }`}
-              >
-                {season.speedMultiplier}x {isAccelerated ? "테스트" : "라이브"}
-              </span>
-            )}
-            {season.isTestSandbox !== false && onTriggerAiTick && (
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={() => {
-                  soundEngine.playWarDrum();
-                  onTriggerAiTick();
-                }}
-                title="AI 군벌(조조·손권·공손찬·유표)의 영토 확장 및 전황 1턴을 즉시 실행합니다"
-                className="flex items-center gap-1 rounded border border-purple-400/55 bg-purple-950/75 px-1.5 py-0.5 text-[10px] font-bold text-purple-200 transition hover:bg-purple-900/80 disabled:opacity-45"
-              >
-                <Flame className="h-3 w-3 text-amber-300" />
-                AI 진군
-              </button>
-            )}
-            {season.isTestSandbox !== false && onSpawnEnemyGarrison && (
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={() => {
-                  soundEngine.playWarDrum();
-                  onSpawnEnemyGarrison();
-                }}
-                title="내 전선 바로 앞에 적 주둔 5부대 방어선을 소환해 연참 돌파(집으로 보내기)를 즉시 테스트합니다"
-                className="flex items-center gap-1 rounded border border-rose-400/65 bg-rose-950/80 px-1.5 py-0.5 text-[10px] font-bold text-rose-200 transition hover:bg-rose-900/85 disabled:opacity-45"
-              >
-                <Shield className="h-3 w-3 text-orange-300" />
-                적 주둔 소환
-              </button>
-            )}
             {nightActive && (
               <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300">
                 야간보호
@@ -306,6 +231,20 @@ export function TopResourceBar({
               <span className="hidden sm:inline">옵션</span>
             </button>
           )}
+          {season.isTestSandbox !== false && onOpenDevLab && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenDevLab();
+              }}
+              title="개발·테스트 전용 도구 모음 (배속 · AI 진군 · 공성/볼링 시연 · 스킨 · 가챠 랩)"
+              className="flex h-7 items-center gap-1 rounded-[2px] border border-slate-500/70 bg-slate-900/90 px-2 font-mono text-[10px] font-black text-amber-300 transition hover:border-amber-300 hover:bg-slate-800"
+            >
+              <Wrench className="h-3 w-3" />
+              <span>DEV{isAccelerated ? `·${season.speedMultiplier}x` : ""}</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="flex items-center gap-1.5">
@@ -333,6 +272,19 @@ export function TopResourceBar({
             >
               <Settings className="h-3.5 w-3.5" />
               <span>옵션</span>
+            </button>
+          )}
+          {season.isTestSandbox !== false && onOpenDevLab && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenDevLab();
+              }}
+              className="flex items-center gap-1 rounded-[2px] border border-slate-500/70 bg-slate-900/90 px-2 py-1.5 font-mono text-[10.5px] font-black text-amber-300 hover:border-amber-300"
+            >
+              <Wrench className="h-3 w-3" />
+              <span>DEV</span>
             </button>
           )}
           <button

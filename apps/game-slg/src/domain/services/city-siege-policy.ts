@@ -146,6 +146,7 @@ export interface CitySiegeRankEntry {
 export interface CityFirstCaptureRankings {
   readonly killTop3: ReadonlyArray<CitySiegeRankEntry>;
   readonly siegeTop3: ReadonlyArray<CitySiegeRankEntry>;
+  readonly lastHitPlayer: CitySiegeRankEntry | null;
 }
 
 const CITY_TRAITS_BY_CODE: Readonly<
@@ -246,6 +247,7 @@ export function aggregateCitySiegeRankings(params: {
   const killByPlayer = new Map<string, number>();
   const siegeByPlayer = new Map<string, number>();
 
+  let lastHitRep: BattleReportEntity | null = null;
   for (const rep of reports) {
     if (rep.cityId !== cityId) continue;
     const pid = rep.attackerPlayerId;
@@ -254,6 +256,12 @@ export function aggregateCitySiegeRankings(params: {
     }
     if (rep.siegeDamage > 0) {
       siegeByPlayer.set(pid, (siegeByPlayer.get(pid) ?? 0) + rep.siegeDamage);
+      if (
+        !lastHitRep ||
+        Date.parse(rep.createdAt) >= Date.parse(lastHitRep.createdAt)
+      ) {
+        lastHitRep = rep;
+      }
     }
   }
 
@@ -267,9 +275,18 @@ export function aggregateCitySiegeRankings(params: {
         score,
       }));
 
+  const lastHitPlayer: CitySiegeRankEntry | null = lastHitRep
+    ? {
+        playerId: lastHitRep.attackerPlayerId,
+        nickname: playersById.get(lastHitRep.attackerPlayerId)?.nickname ?? "무명 군주",
+        score: lastHitRep.siegeDamage,
+      }
+    : null;
+
   return {
     killTop3: toTop3(killByPlayer),
     siegeTop3: toTop3(siegeByPlayer),
+    lastHitPlayer,
   };
 }
 

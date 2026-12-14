@@ -12,6 +12,10 @@ import {
   type LiveMarchArrowEvent,
 } from "./live-battle-march-overlay";
 import { drawMacroCityRegionColors, drawRoadsAndPreviewPath } from "./macro-region-and-road-overlay";
+import {
+  drawSiegeAndBowlingOverlay,
+  type SiegeBowlingOverlayData,
+} from "./siege-bowling-vfx-overlay";
 import { MAP_HEX_SIZE, MAP_ISO_Y } from "./map-projection";
 import type { WorldCameraState } from "./pixi-world-engine";
 import { getTerritoryStyle } from "./territory-palette";
@@ -101,6 +105,7 @@ export interface RenderTopOverlayParams {
   readonly garrisonedSquads?: ReadonlyArray<GarrisonedSquadMarker>;
   readonly liveMarchArrows?: ReadonlyArray<LiveMarchArrowEvent>;
   readonly liveClashBursts?: ReadonlyArray<LiveClashBurstEvent>;
+  readonly siegeBowlingOverlay?: SiegeBowlingOverlayData | null;
   readonly previewRoadSteps?: ReadonlyArray<{ readonly q: number; readonly r: number }>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
   readonly highlightedTileKeys: ReadonlySet<string>;
@@ -131,6 +136,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     garrisonedSquads = EMPTY_GARRISONED_SQUADS,
     liveMarchArrows = EMPTY_LIVE_ARROWS,
     liveClashBursts = EMPTY_LIVE_CLASHES,
+    siegeBowlingOverlay = null,
     previewRoadSteps,
     selectedCoord,
     highlightedTileKeys,
@@ -448,6 +454,21 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     });
   }
 
+  // 7-0b. 공성병기 · 도로 건설 · 전방 막사 · 수비병 NPC 성내 귀환 · 볼링 스트라이크 산개 · 인월드 연참 VFX
+  if (siegeBowlingOverlay) {
+    drawSiegeAndBowlingOverlay({
+      ctx,
+      hexSize: HEX_SIZE,
+      data: siegeBowlingOverlay,
+      getCachedPortrait,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      nowMs,
+    });
+  }
+
   // 7-1. 전략 줌아웃 모드 (zoom < 0.62): 웅장한 금빛 고지도 대지명 + 세력별 대형 깃발 배지
   drawStrategicMacroOverlay({
     ctx,
@@ -478,4 +499,21 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     players,
     nowMs,
   });
+
+  // 9. 공성·연참 시네마틱 스포트라이트 비네트 (외곽 지형 노이즈 억제 -> 중앙 화염·행군선·연참 발광 대비 극대화!)
+  if (
+    siegeBowlingOverlay &&
+    (siegeBowlingOverlay.siegeSites.length > 0 || siegeBowlingOverlay.inWorldStreaks.length > 0)
+  ) {
+    const cx = width / 2;
+    const cy = height / 2;
+    const innerR = Math.min(width, height) * 0.28;
+    const outerR = Math.max(width, height) * 0.68;
+    const spot = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+    spot.addColorStop(0, "rgba(0, 0, 0, 0)");
+    spot.addColorStop(0.62, "rgba(4, 8, 16, 0.22)");
+    spot.addColorStop(1, "rgba(2, 6, 14, 0.52)");
+    ctx.fillStyle = spot;
+    ctx.fillRect(0, 0, width, height);
+  }
 }

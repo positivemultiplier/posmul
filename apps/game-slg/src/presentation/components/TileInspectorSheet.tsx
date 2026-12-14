@@ -512,20 +512,6 @@ export function TileInspectorSheet({
                 {estSeconds !== null ? ` (${estSeconds}초)` : ""}
               </button>
 
-              {!enemyGarrisonStack && !isEnemyHomeCluster && season.isTestSandbox !== false && onSpawnAiStackAtTile && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playWarDrum();
-                    onSpawnAiStackAtTile(tile.q, tile.r);
-                  }}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-[2px] border border-rose-400/50 bg-rose-950/50 px-3 py-1.5 text-[11px] font-bold text-rose-200 hover:bg-rose-900/60"
-                >
-                  <Shield className="h-3.5 w-3.5 text-orange-300" />
-                  이 타일에 AI 주둔 5부대 방어선 소환 (연참 테스트)
-                </button>
-              )}
-
               {city && myPlayer.allianceId && onCreateRally && activeSquad && (
                 <button
                   type="button"

@@ -1,4 +1,4 @@
-﻿# PosMul 삼국지 SLG 통합 마스터 DB 엑셀 (.xlsx) 생성기 (의존성 0, 표준 OpenXML)
+# PosMul 삼국지 SLG 통합 마스터 DB 엑셀 (.xlsx) 생성기 (의존성 0, 표준 OpenXML)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem

@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { Map, Music, Settings, ShieldCheck, Sparkles, Volume2, VolumeX, X } from "lucide-react";
+import { Map, Music, Settings, ShieldCheck, Volume2, VolumeX, X } from "lucide-react";
 import type { PlayerEntity } from "@/domain/entities/game-models";
 import { soundEngine, type BgmTrackMode } from "../assets/sound-engine";
 import type { QolUpdatePayload } from "./QolSettingsPopover";
@@ -113,17 +112,6 @@ export function GameSettingsModal({
               </button>
             ))}
 
-            <div className="mt-auto hidden rounded border border-purple-400/35 bg-purple-950/25 p-3 text-[11px] md:block">
-              <p className="font-bold text-purple-200">연출 실험실</p>
-              <p className="mt-0.5 text-[10px] text-slate-400">5단계 가챠·신규 사운드 테스트</p>
-              <Link
-                href="/gacha-lab"
-                className="mt-2 inline-flex w-full items-center justify-center gap-1 rounded bg-purple-700/70 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-purple-600"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                등용 랩 열기
-              </Link>
-            </div>
           </aside>
 
           <div className="space-y-4 overflow-y-auto p-5 text-xs md:col-span-9">

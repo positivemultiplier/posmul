@@ -31,6 +31,7 @@ import { soundEngine } from "../assets/sound-engine";
 import { HexMapCanvas, type AtmosphereMode, type GarrisonedSquadMarker, type ViewportTileBounds } from "../canvas/HexMapCanvas";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "../canvas/live-battle-march-overlay";
 import { useCoreGameActions } from "../hooks/useCoreGameActions";
+import { useSiegeBowlingArena } from "../hooks/useSiegeBowlingArena";
 import { useSocialActions } from "../hooks/useSocialActions";
 import { useSprint5Actions } from "../hooks/useSprint5Actions";
 import { useSprint6Actions } from "../hooks/useSprint6Actions";
@@ -39,6 +40,7 @@ import { ActiveMarchesHud } from "./ActiveMarchesHud";
 import { BottomCommandDock } from "./BottomCommandDock";
 import { ChatDrawerWidget } from "./ChatDrawerWidget";
 import type { ChronicleModalTab } from "./ChronicleAndBossModal";
+import { DevTestSuiteDrawer } from "./DevTestSuiteDrawer";
 import { GameModalLayer, type ActiveModal } from "./GameModalLayer";
 import { GarrisonBreakthroughModal } from "./GarrisonBreakthroughModal";
 import { MapControlWidget, type ZoomCommand } from "./MapControlWidget";
@@ -47,6 +49,7 @@ import { MusouStreakBanner, type MusouBannerState } from "./MusouStreakBanner";
 import { NpcCityInspectorOverlay } from "./NpcCityInspectorOverlay";
 import { QuestAndRankHud } from "./QuestAndRankHud";
 import { RightSquadsHud } from "./RightSquadsHud";
+import { SiegeVictoryBannerOverlay } from "./SiegeVictoryBannerOverlay";
 import { TileInspectorSheet } from "./TileInspectorSheet";
 import { TileSearchPanel } from "./TileSearchPanel";
 import { TopResourceBar } from "./TopResourceBar";
@@ -92,6 +95,7 @@ export function GameViewportClient({
   const [musouBanner, setMusouBanner] = useState<MusouBannerState | null>(null);
   const actionTimersRef = useRef<number[]>([]);
   const [zoomCommand, setZoomCommand] = useState<ZoomCommand | null>(null);
+  const [devLabOpen, setDevLabOpen] = useState<boolean>(false);
 
   useEffect(() => {
     return () => {
@@ -170,7 +174,9 @@ export function GameViewportClient({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (modal !== "NONE") {
+      if (devLabOpen) {
+        setDevLabOpen(false);
+      } else if (modal !== "NONE") {
         setModal("NONE");
       } else if (selectedCoord) {
         setSelectedCoord(null);
@@ -178,7 +184,7 @@ export function GameViewportClient({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [modal, selectedCoord]);
+  }, [devLabOpen, modal, selectedCoord]);
 
   const { runAction, handleGachaPull, handleFreeGachaPull, handleClaimQuest, handleHealWounded, handleTileAction, handleMarketTrade, handleRunExpedition } =
     useCoreGameActions({ startTransition, setSnapshot, setLastPull, setLastExpedition, showToast });
@@ -337,10 +343,20 @@ export function GameViewportClient({
       ? playersById.get(selectedTile.ownerPlayerId) ?? null
       : null;
 
-  const focusMap = (q: number, r: number) => {
+  const focusMap = useCallback((q: number, r: number) => {
     setFocusCoord({ q, r, nonce: Date.now() });
     setSelectedCoord({ q, r });
-  };
+  }, []);
+
+  const siegeArena = useSiegeBowlingArena({
+    myPlayer: snapshot.myPlayer,
+    myGenerals: snapshot.myGenerals,
+    cities: snapshot.cities,
+    tiles: snapshot.tiles,
+    onFocusCoord: (q, r) => setFocusCoord({ q, r, nonce: Date.now() }),
+    onZoomTo: (zoom) => setZoomCommand({ targetZoom: zoom, nonce: Date.now() }),
+    onToast: showToast,
+  });
 
   const handleTriggerAiTick = useCallback(
     async (silent = false) => {
@@ -677,6 +693,7 @@ export function GameViewportClient({
         garrisonedSquads={garrisonedSquads}
         liveMarchArrows={liveMarchArrows}
         liveClashBursts={liveClashBursts}
+        siegeBowlingOverlay={siegeArena.overlay}
         previewRoadSteps={previewRoadSteps}
         worldBosses={snapshot.worldBosses}
         activeRallies={snapshot.activeRallies}
@@ -714,16 +731,7 @@ export function GameViewportClient({
           onOpenSettings={() => setModal("SETTINGS")}
           onOpenAuth={() => setModal("AUTH")}
           onOpenRanking={() => setModal("RANKING")}
-          onChangeSpeed={(spd) =>
-            runAction(
-              () => setSeasonSpeedAction({ speedMultiplier: spd }),
-              `시즌 가상 시계 배속을 ${spd}x로 전환했습니다.`
-            )
-          }
-          onTriggerAiTick={() => {
-            void handleTriggerAiTick(false);
-          }}
-          onSpawnEnemyGarrison={handleSpawnFrontlineEnemyGarrison}
+          onOpenDevLab={() => setDevLabOpen((v) => !v)}
         />
         <WorldTickerBar cities={snapshot.cities} players={snapshot.players} />
       </div>
@@ -855,10 +863,10 @@ export function GameViewportClient({
         />
       )}
 
-      {/* 토스트 알림 */}
+      {/* 토스트 알림 (상단 전광판과 겹치지 않도록 하단 분리!) */}
       {toast && (
         <div
-          className={`fixed left-1/2 top-20 z-50 -translate-x-1/2 rounded-xl border px-4 py-2 text-xs font-bold shadow-xl backdrop-blur-md ${
+          className={`fixed left-1/2 top-[112px] z-50 -translate-x-1/2 rounded-xl border px-4 py-2 text-xs font-bold shadow-xl backdrop-blur-md ${
             toast.type === "ok"
               ? "border-emerald-400/50 bg-emerald-950/90 text-emerald-200"
               : "border-red-400/50 bg-red-950/90 text-red-200"
@@ -1000,6 +1008,43 @@ export function GameViewportClient({
             handleSpawnEnemyGarrisonAt(breakthroughResult.q, breakthroughResult.r, difficulty);
           }}
           onClose={() => setBreakthroughResult(null)}
+        />
+      )}
+
+      {siegeArena.victorySummary && (
+        <SiegeVictoryBannerOverlay
+          summary={siegeArena.victorySummary}
+          onClose={siegeArena.closeVictorySummary}
+        />
+      )}
+
+      {/* 개발·테스트 전용 단일 통합 드로어 (실제 게임 HUD와 완벽 격리!) */}
+      {snapshot.season.isTestSandbox !== false && (
+        <DevTestSuiteDrawer
+          open={devLabOpen}
+          speedMultiplier={snapshot.season.speedMultiplier}
+          isPending={isPending}
+          selectedCoord={selectedCoord}
+          killStreakSkin={siegeArena.killStreakSkin}
+          defeatBrandSkin={siegeArena.defeatBrandSkin}
+          activeStatusText={siegeArena.activeStatusText}
+          onChangeSpeed={(spd) =>
+            runAction(
+              () => setSeasonSpeedAction({ speedMultiplier: spd }),
+              `시즌 가상 시계 배속을 ${spd}x로 전환했습니다.`
+            )
+          }
+          onTriggerAiTick={() => {
+            void handleTriggerAiTick(false);
+          }}
+          onSpawnFrontlineGarrison={handleSpawnFrontlineEnemyGarrison}
+          onSpawnGarrisonAtSelected={(q, r) => handleSpawnEnemyGarrisonAt(q, r, "STANDARD")}
+          onChangeKillStreakSkin={siegeArena.setKillStreakSkin}
+          onChangeDefeatBrandSkin={siegeArena.setDefeatBrandSkin}
+          onLaunchBowling={siegeArena.launchBowlingStrikeDemo}
+          onLaunchCitySiege={siegeArena.launchCitySiegeWithNpcRetreatDemo}
+          onClearArena={siegeArena.clearArena}
+          onClose={() => setDevLabOpen(false)}
         />
       )}
 

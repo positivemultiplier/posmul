@@ -13,6 +13,7 @@ import { HexCoord } from "@/domain/value-objects/hex-coord";
 import type { GarrisonedSquadMarker } from "./garrison-rematch-overlay";
 import { renderTopWorldOverlay } from "./hud-overlay-renderer";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "./live-battle-march-overlay";
+import type { SiegeBowlingOverlayData } from "./siege-bowling-vfx-overlay";
 import { MAP_HEX_SIZE, MAP_ISO_Y } from "./map-projection";
 import { PixiWorldEngine, type WorldCameraState } from "./pixi-world-engine";
 import type { AtmosphereMode } from "./world-atmosphere-overlay";
@@ -60,6 +61,7 @@ interface HexMapCanvasProps {
   readonly garrisonedSquads?: ReadonlyArray<GarrisonedSquadMarker>;
   readonly liveMarchArrows?: ReadonlyArray<LiveMarchArrowEvent>;
   readonly liveClashBursts?: ReadonlyArray<LiveClashBurstEvent>;
+  readonly siegeBowlingOverlay?: SiegeBowlingOverlayData | null;
   readonly previewRoadSteps?: ReadonlyArray<{ readonly q: number; readonly r: number }>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
   readonly focusCoord: { readonly q: number; readonly r: number; readonly nonce: number } | null;
@@ -102,6 +104,7 @@ export function HexMapCanvas({
   garrisonedSquads = EMPTY_GARRISONED_SQUADS,
   liveMarchArrows,
   liveClashBursts,
+  siegeBowlingOverlay,
   previewRoadSteps,
   selectedCoord,
   focusCoord,
@@ -160,6 +163,7 @@ export function HexMapCanvas({
     garrisonedSquads,
     liveMarchArrows,
     liveClashBursts,
+    siegeBowlingOverlay,
     previewRoadSteps,
     selectedCoord,
     highlightedTileKeys,
@@ -178,6 +182,7 @@ export function HexMapCanvas({
     garrisonedSquads,
     liveMarchArrows,
     liveClashBursts,
+    siegeBowlingOverlay,
     previewRoadSteps,
     selectedCoord,
     highlightedTileKeys,
@@ -333,9 +338,22 @@ export function HexMapCanvas({
         canvas.height = targetH;
       }
 
-      engineRef.current?.syncCamera(cam, rect.width, rect.height);
-
       const latest = renderPropsRef.current;
+
+      // 타격 임팩트 마이크로 카메라 쉐이크 (Pixi WebGL + 2D 오버레이 동기화!)
+      const shakeOverlay = latest.siegeBowlingOverlay;
+      let renderCam: WorldCameraState = cam;
+      if (shakeOverlay && shakeOverlay.shakeUntilMs > nowMs && shakeOverlay.shakeIntensity > 0) {
+        const remainRatio = Math.min(1, (shakeOverlay.shakeUntilMs - nowMs) / 360);
+        const amp = shakeOverlay.shakeIntensity * remainRatio;
+        renderCam = {
+          x: cam.x + Math.sin(nowMs * 0.085) * amp,
+          y: cam.y + Math.cos(nowMs * 0.115) * amp * 0.72,
+          zoom: cam.zoom,
+        };
+      }
+
+      engineRef.current?.syncCamera(renderCam, rect.width, rect.height);
 
       // (C) 미니맵용 현재 화면 뷰포트 좌표 계산 통지 (150ms 스로틀 + 변경 감지)
       if (
@@ -370,7 +388,7 @@ export function HexMapCanvas({
         ctx,
         width: rect.width,
         height: rect.height,
-        camera: cam,
+        camera: renderCam,
         tiles: latest.tiles,
         cities: latest.cities,
         players: latest.players,
@@ -381,6 +399,7 @@ export function HexMapCanvas({
         garrisonedSquads: latest.garrisonedSquads,
         liveMarchArrows: latest.liveMarchArrows,
         liveClashBursts: latest.liveClashBursts,
+        siegeBowlingOverlay: latest.siegeBowlingOverlay,
         previewRoadSteps: latest.previewRoadSteps,
         selectedCoord: latest.selectedCoord,
         highlightedTileKeys: latest.highlightedTileKeys,

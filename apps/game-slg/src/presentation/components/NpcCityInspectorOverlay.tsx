@@ -382,6 +382,19 @@ export function NpcCityInspectorOverlay({
                     </p>
                   )}
                 </div>
+
+                {/* 마지막 일격(막타) 영웅 배지 */}
+                {rankings.lastHitPlayer && (
+                  <div className="flex items-center justify-between rounded-[2px] border border-amber-400/50 bg-amber-950/45 px-2 py-1 text-[10px]">
+                    <span className="font-bold text-amber-300">👑 마지막 일격</span>
+                    <span className="font-black text-[#FFF7E2]">
+                      {rankings.lastHitPlayer.nickname}{" "}
+                      <span className="font-mono text-amber-300">
+                        (-{rankings.lastHitPlayer.score.toLocaleString()})
+                      </span>
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>
