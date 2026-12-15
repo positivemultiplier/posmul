@@ -1,9 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
   ACCESS_GATE_COOKIE_NAME,
-  constantTimeEqual,
-  deriveAccessGateToken,
-  getConfiguredAccessCode,
+  getConfiguredAccessCodes,
+  verifyAccessGateCookieToken,
 } from "@/lib/access-gate";
 
 const PUBLIC_PREFIXES = ["/_next", "/assets", "/gate", "/api/gate", "/api/cron"];
@@ -15,9 +14,9 @@ function isPublicPath(pathname: string): boolean {
 }
 
 export async function middleware(request: NextRequest) {
-  const configuredCode = getConfiguredAccessCode();
+  const configuredCodes = getConfiguredAccessCodes();
   // 환경변수가 미설정된 로컬 개발 환경에서는 게이트 비활성
-  if (!configuredCode) {
+  if (configuredCodes.length === 0) {
     return NextResponse.next();
   }
 
@@ -27,8 +26,7 @@ export async function middleware(request: NextRequest) {
   }
 
   const cookieToken = request.cookies.get(ACCESS_GATE_COOKIE_NAME)?.value ?? "";
-  const expectedToken = await deriveAccessGateToken(configuredCode);
-  if (cookieToken && constantTimeEqual(cookieToken, expectedToken)) {
+  if (await verifyAccessGateCookieToken(cookieToken)) {
     return NextResponse.next();
   }
 

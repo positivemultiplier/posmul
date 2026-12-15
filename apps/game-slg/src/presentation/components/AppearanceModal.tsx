@@ -85,6 +85,7 @@ interface AppearanceModalProps {
   readonly activeDefeatBrandSkin?: DefeatBrandSkinId;
   readonly onSelectKillStreakSkin?: (id: KillStreakSkinId) => void;
   readonly onSelectDefeatBrandSkin?: (id: DefeatBrandSkinId) => void;
+  readonly onLaunchBrandPreviewOnMap?: () => void;
   readonly onClose: () => void;
 }
 
@@ -99,6 +100,7 @@ export function AppearanceModal({
   activeDefeatBrandSkin = "FLAME_BRAND",
   onSelectKillStreakSkin,
   onSelectDefeatBrandSkin,
+  onLaunchBrandPreviewOnMap,
   onClose,
 }: AppearanceModalProps) {
   const [tab, setTab] = useState<AppearanceModalTab>(initialTab);
@@ -111,6 +113,7 @@ export function AppearanceModal({
   });
   const [previewStreak, setPreviewStreak] = useState<KillStreakSkinId>(activeKillStreakSkin);
   const [previewBrand, setPreviewBrand] = useState<DefeatBrandSkinId>(activeDefeatBrandSkin);
+  const [brandPreviewPlaying, setBrandPreviewPlaying] = useState<boolean>(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -179,7 +182,7 @@ export function AppearanceModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2.5 backdrop-blur-md">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-2.5 backdrop-blur-md">
       <div className="slg-frame slg-modal-shell flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-[4px] border-2 border-[#D4AF37]/80 bg-[#101620]/98">
         {/* 헤더 */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#18202A]/95 px-4 py-2.5">
@@ -528,24 +531,84 @@ export function AppearanceModal({
                 </div>
               </div>
 
-              {/* C-7: 패배 낙인 스킨 목록 (5종) */}
+              {/* C-7 & B-7: 패배 낙인 스킨 목록 (5종) + 전용 미리보기 실행 버튼 */}
               <div className="space-y-2.5 rounded-[4px] border border-[#BDA06E]/45 bg-[#151C27] p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="flex items-center gap-1.5 text-xs font-black text-[#FEF08A]">
                     <Sparkles className="h-4 w-4 text-rose-300" />
                     3. 산개 퇴각 패배 낙인 스킨 목록 (5종 · 치장 전용)
                   </h3>
-                  <span
-                    className="rounded border px-2 py-0.5 text-[10px] font-black"
-                    style={{
-                      borderColor: activeBrandSpec.color,
-                      color: activeBrandSpec.color,
-                      backgroundColor: "rgba(15,23,42,0.8)",
-                    }}
-                  >
-                    미리보기 표식: {activeBrandSpec.icon} {activeBrandSpec.tagText}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playSwordClash();
+                        setBrandPreviewPlaying(true);
+                        flashNotice(`${activeBrandSpec.label} 산개 퇴각 미리보기 재생!`);
+                        window.setTimeout(() => setBrandPreviewPlaying(false), 3200);
+                      }}
+                      className="tactics-btn-gold rounded px-2.5 py-1 text-[10.5px] font-black"
+                    >
+                      👁️ 패배 낙인 미리보기 실행
+                    </button>
+                    {onLaunchBrandPreviewOnMap && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playWarDrum();
+                          onSelectDefeatBrandSkin?.(previewBrand);
+                          onClose();
+                          onLaunchBrandPreviewOnMap();
+                        }}
+                        className="rounded border border-rose-400/65 bg-rose-950/70 px-2.5 py-1 text-[10.5px] font-black text-rose-200 hover:bg-rose-900/80"
+                      >
+                        🗺️ 전장 산개 연출로 바로 보기
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {/* B-7: 패배 낙인 산개 퇴각 라이브 미리보기 스테이지 */}
+                <div
+                  className="rounded-[4px] border px-3.5 py-3"
+                  style={{
+                    borderColor: activeBrandSpec.color,
+                    background: "linear-gradient(135deg, rgba(18,24,36,0.96), rgba(32,16,24,0.88))",
+                  }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-200">
+                      선택 낙인:{" "}
+                      <strong style={{ color: activeBrandSpec.color }}>
+                        {activeBrandSpec.icon} {activeBrandSpec.label}
+                      </strong>{" "}
+                      ({activeBrandSpec.tagText})
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-400">
+                      {brandPreviewPlaying ? "⚡ 360° 막사 산개 퇴각 재생 중..." : "미리보기 대기 중 (버튼 클릭 시 재생)"}
+                    </span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-3 gap-2 text-center text-[10px]">
+                    {["↖ 북서 막사 귀환", "↑ 중앙 교전 격파", "↗ 북동 막사 귀환"].map((dir, i) => (
+                      <div
+                        key={dir}
+                        className={`rounded border px-2 py-2 transition-all duration-500 ${
+                          brandPreviewPlaying
+                            ? i === 1
+                              ? "scale-105 border-amber-300 bg-amber-950/55"
+                              : "translate-y-[-3px] border-rose-400/80 bg-rose-950/45"
+                            : "border-slate-700/70 bg-slate-900/60"
+                        }`}
+                      >
+                        <p className="font-black" style={{ color: activeBrandSpec.color }}>
+                          {activeBrandSpec.icon} {activeBrandSpec.tagText}
+                        </p>
+                        <p className="mt-0.5 text-[9.5px] text-slate-300">{dir}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {BRAND_LIST.map((b) => {
                     const active = previewBrand === b.id;
@@ -557,6 +620,8 @@ export function AppearanceModal({
                           soundEngine.playClick();
                           setPreviewBrand(b.id);
                           onSelectDefeatBrandSkin?.(b.id);
+                          setBrandPreviewPlaying(true);
+                          window.setTimeout(() => setBrandPreviewPlaying(false), 2600);
                           flashNotice(`${b.label} 미리보기 적용`);
                         }}
                         className={`rounded border p-2.5 text-left transition ${

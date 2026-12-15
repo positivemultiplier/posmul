@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   ACCESS_GATE_COOKIE_NAME,
-  constantTimeEqual,
   deriveAccessGateToken,
-  getConfiguredAccessCode,
+  getConfiguredAccessCodes,
+  matchConfiguredAccessCode,
 } from "@/lib/access-gate";
 
 const GatePayloadSchema = z.object({
@@ -12,8 +12,8 @@ const GatePayloadSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const configuredCode = getConfiguredAccessCode();
-  if (!configuredCode) {
+  const configuredCodes = getConfiguredAccessCodes();
+  if (configuredCodes.length === 0) {
     return NextResponse.json({ ok: true, gateDisabled: true });
   }
 
@@ -29,12 +29,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "입장 코드를 입력해 주세요." }, { status: 400 });
   }
 
-  const submitted = parsed.data.code.trim();
-  if (!constantTimeEqual(submitted, configuredCode)) {
+  const matchedCode = matchConfiguredAccessCode(parsed.data.code);
+  if (!matchedCode) {
     return NextResponse.json({ ok: false, error: "입장 코드가 일치하지 않습니다." }, { status: 401 });
   }
 
-  const token = await deriveAccessGateToken(configuredCode);
+  const token = await deriveAccessGateToken(matchedCode);
   const response = NextResponse.json({ ok: true });
   response.cookies.set(ACCESS_GATE_COOKIE_NAME, token, {
     httpOnly: true,

@@ -347,7 +347,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.restore();
   }
 
-  // 행군 경로선 전용 패스: AI 경로선 먼저(옅게, opacity 0.34) → 내 부대 경로선 위(또렷, opacity 0.96)
+  // 행군 경로선 전용 패스: AI 경로선 먼저(더 옅게, opacity 0.22 · 중앙 겹침 해소) → 내 부대 경로선 위(또렷, opacity 0.96)
   // 이름표보다 먼저 그려 중앙부에서 경로선이 이름표를 덮지 않도록 원천 차단!
   for (let passIdx = 0; passIdx < 2; passIdx++) {
     const renderMine = passIdx === 1;
@@ -362,11 +362,11 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         y2: cm.targetPx.y,
         strokeColor: cm.isDefeatReturn ? "#FB923C" : cm.isMine ? "#3B82F6" : cm.styleHex,
         glowColor: cm.isDefeatReturn ? "#FDE68A" : cm.isMine ? "#DBEAFE" : "#E2E8F0",
-        lineWidth: cm.isMine ? 3.8 : 1.9,
+        lineWidth: cm.isMine ? 3.8 : 1.5,
         dashed: cm.isDefeatReturn,
         nowMs,
         speedDivisor: cm.isReturn ? 16 : 24,
-        opacity: cm.isMine ? 0.96 : isStrategic ? 0.44 : 0.34,
+        opacity: cm.isMine ? 0.96 : isStrategic ? 0.34 : 0.22,
       });
     }
   }
@@ -734,7 +734,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     const dxLine = targetPx.x - originPx.x;
     const dyLine = targetPx.y - originPx.y;
     const lenLine = Math.max(1, Math.hypot(dxLine, dyLine));
-    const marchUnitImg = getSquadUnitSprite(squadTroopById?.get(march.squadId));
+    const troopType = squadTroopById?.get(march.squadId);
+    const marchUnitImg = getSquadUnitSprite(troopType);
     const avatarR = marchUnitImg ? 10.5 : 17;
     const unitSz = Math.round(HEX_SIZE * 1.52);
 
@@ -789,6 +790,34 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
 
     // 전략 줌(0.50x)에서는 초상 칩·도착 타이머를 숨기고 군단 덩어리(스프라이트 + 경로선)만 깔끔히 표시!
     if (isStrategic) continue;
+
+    // C-11: 행군 부대 병종 구분 배지 (기병/보병/궁병/창병 한눈에 식별!)
+    const troopMeta =
+      troopType === "CAVALRY"
+        ? { label: "기", bg: "#1D4ED8", border: "#93C5FD" }
+        : troopType === "ARCHER"
+          ? { label: "궁", bg: "#047857", border: "#6EE7B7" }
+          : troopType === "SPEAR"
+            ? { label: "창", bg: "#0E7490", border: "#67E8F9" }
+            : troopType === "SIEGE"
+              ? { label: "공", bg: "#B45309", border: "#FCD34D" }
+              : { label: "보", bg: "#92400E", border: "#FDE68A" };
+    const badgeX = cm.curX + unitSz * 0.28;
+    const badgeY = cm.curY - unitSz * 0.14 + cm.bounceY;
+    ctx.save();
+    ctx.fillStyle = troopMeta.bg;
+    ctx.beginPath();
+    ctx.arc(badgeX, badgeY, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = troopMeta.border;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "900 8.5px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(troopMeta.label, badgeX, badgeY + 0.4);
+    ctx.restore();
 
     const chipX = marchUnitImg ? cm.curX - unitSz * 0.32 : cm.curX;
     const chipY = marchUnitImg ? cm.curY - unitSz * 0.46 + cm.bounceY : cm.curY + cm.bounceY;

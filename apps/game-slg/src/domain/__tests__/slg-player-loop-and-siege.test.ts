@@ -41,6 +41,15 @@ import {
   evaluateSiegeConvoyMovement,
   evaluateSiegeWallHit,
 } from "../services/siege-convoy-and-limit.service";
+import {
+  buildScopedStorageKey,
+  buildUserPersistenceSummary,
+  PMP_ACTIVITY_HOOK_POINTS,
+} from "../services/user-persistence-policy";
+import {
+  getConfiguredAccessCodes,
+  matchConfiguredAccessCode,
+} from "../../lib/access-gate";
 import { calculateMarchDurationSeconds } from "../services/territory-policy";
 
 const MOCK_GENERAL: GeneralEntity = {
@@ -351,5 +360,58 @@ describe("본 엔진 수치 통합 · 손실 상한 · 파밍 방지 · 체력 �
       { code: "MOCK_OTHER_CIV", faction: "WESTERN" },
     ]);
     expect(filtered.map((g) => g.code)).toEqual(["ZHAO_YUN", "CAO_CAO"]);
+  });
+
+  it("다중 입장 코드 파싱 · 게스트/로그인 저장소 완전 분리 · PMP 활동 연결 지점이 정합하다", () => {
+    const prevEnv = process.env.GAME_SLG_ACCESS_CODE;
+    try {
+      process.env.GAME_SLG_ACCESS_CODE = "CODE-A, CODE-B";
+      expect(getConfiguredAccessCodes()).toEqual(["CODE-A", "CODE-B"]);
+      expect(matchConfiguredAccessCode("CODE-A")).toBe("CODE-A");
+      expect(matchConfiguredAccessCode("CODE-B")).toBe("CODE-B");
+      expect(matchConfiguredAccessCode("WRONG")).toBeNull();
+    } finally {
+      if (prevEnv === undefined) delete process.env.GAME_SLG_ACCESS_CODE;
+      else process.env.GAME_SLG_ACCESS_CODE = prevEnv;
+    }
+
+    // D-14: 게스트 데모 vs 로그인 유저 네임스페이스 분리
+    const guestKey = buildScopedStorageKey({
+      baseKey: "posmul_slg_lounge_selection_v1",
+      isGuestPreview: true,
+      playerId: "p-1",
+    });
+    const userKey = buildScopedStorageKey({
+      baseKey: "posmul_slg_lounge_selection_v1",
+      isGuestPreview: false,
+      playerId: "p-1",
+    });
+    expect(guestKey).toContain("guest_demo");
+    expect(userKey).toContain("user_p-1");
+    expect(guestKey).not.toBe(userKey);
+
+    // D-13 & D-15: 서버 저장 구조 요약 및 활동 PMP 지급 연결 지점 5곳
+    const summary = buildUserPersistenceSummary({
+      isAuthenticated: true,
+      isGuestPreview: false,
+      season: {
+        id: "s1",
+        code: "S1",
+        name: "S1",
+        status: "ACTIVE",
+        mapSize: 40,
+        speedMultiplier: 1,
+        holdDurationSeconds: 1800,
+        nightShieldStartHour: 0,
+        nightShieldEndHour: 8,
+        newbieShieldHours: 24,
+        seasonNumber: 1,
+      },
+      player: null,
+      myGenerals: [],
+      loungeSelection: null,
+    });
+    expect(summary.storageMode).toBe("GUEST_DEMO");
+    expect(PMP_ACTIVITY_HOOK_POINTS).toHaveLength(5);
   });
 });

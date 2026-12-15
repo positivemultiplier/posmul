@@ -316,8 +316,8 @@ export function useSiegeBowlingArena({
                   q: baseQ,
                   r: baseR,
                   startMs: now,
-                  // 천하무쌍은 최소 1.5초 이상(3.8초) 확실히 유지, 일반 연참도 1.6초 유지
-                  endMs: now + (isMusouStep ? 3800 : 1600),
+                  // C-10: 천하무쌍 표시 시간 충분히 길게(5.2초 유지), 일반 연참도 1.8초 유지
+                  endMs: now + (isMusouStep ? 5200 : 1800),
                   streakCount: step.streakCount,
                   isMusou: isMusouStep,
                   playerNickname: hero.nickname,
@@ -353,8 +353,8 @@ export function useSiegeBowlingArena({
         timersRef.current.push(timerId);
       });
 
-      // 마지막 스텝 + 천하무쌍 표시 시간(3.8초) 종료 후 시연 라벨/사이트/상태 텍스트 확실히 제거!
-      const cleanupDelay = 650 + scenario.steps.length * 560 + 4000;
+      // 마지막 스텝 + 천하무쌍 표시 시간(5.2초) 종료 후 시연 라벨/사이트/상태 텍스트 확실히 제거!
+      const cleanupDelay = 650 + scenario.steps.length * 560 + 5400;
       const cleanupTimer = window.setTimeout(() => {
         setOverlay(EMPTY_OVERLAY);
         setActiveStatusText(null);
@@ -1003,7 +1003,7 @@ export function useSiegeBowlingArena({
             q: baseQ,
             r: baseR,
             startMs: now,
-            endMs: now + 4500,
+            endMs: now + (isMusou ? 5500 : 4200),
             streakCount: isMusou ? 10 : 3,
             meritEarned: isMusou ? 3600 : 900,
             isMusou,
@@ -1020,21 +1020,21 @@ export function useSiegeBowlingArena({
 
       setActiveStatusText(
         isMusou
-          ? "👑 [천하무쌍 순간 프리뷰] 교전 타일 위 10연참 · 천하무쌍 인-월드 연출 (4.5초 유지)"
-          : "🔥 [3연참 점화 순간 프리뷰] 교전 타일 위 3연참 카운터 점화 인-월드 연출 (4.5초 유지)"
+          ? "👑 [천하무쌍 순간 프리뷰] 교전 타일 위 10연참 · 천하무쌍 인-월드 연출 (5.5초 유지)"
+          : "🔥 [3연참 점화 순간 프리뷰] 교전 타일 위 3연참 카운터 점화 인-월드 연출 (4.2초 유지)"
       );
       onToast(
         "ok",
         isMusou
-          ? "👑 교전 타일 위 [천하무쌍] 인-월드 연출을 4.5초간 표시합니다."
-          : "🔥 교전 타일 위 [3연참 점화] 인-월드 연출을 4.5초간 표시합니다."
+          ? "👑 교전 타일 위 [천하무쌍] 인-월드 연출을 5.5초간 표시합니다."
+          : "🔥 교전 타일 위 [3연참 점화] 인-월드 연출을 4.2초간 표시합니다."
       );
 
-      // 4.5초 표시 시간 경과 후 시연 라벨·사이트·상태 배너 잔존 없이 확실히 제거!
+      // 표시 시간 경과 후 시연 라벨·사이트·상태 배너 잔존 없이 확실히 제거!
       const cleanupTimer = window.setTimeout(() => {
         setOverlay(EMPTY_OVERLAY);
         setActiveStatusText(null);
-      }, 4550);
+      }, isMusou ? 5600 : 4300);
       timersRef.current.push(cleanupTimer);
     },
     [clearTimers, resolveMyHero, cities, killStreakSkin, onFocusCoord, onZoomTo, onToast]

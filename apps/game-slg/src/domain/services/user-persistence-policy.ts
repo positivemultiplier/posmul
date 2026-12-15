@@ -1,0 +1,122 @@
+import type { PlayerEntity, PlayerGeneralEntity, SeasonConfig } from "../entities/game-models";
+import type { SeasonLoungeSelection } from "./season-macro-policy";
+
+/**
+ * D-13 · D-14 · D-15: 로그인 사용자 상태 영속화 기초 · 게스트/로그인 저장소 완전 분리 · 활동 PMP 지급 연결 지점
+ * - 실제 PMP 원장 지급은 플랫폼 배치(@posmul/auth-economy-sdk)에서 Phase1EconomyStubAdapter 교체로 활성화
+ * - PMC 직접 지급·환금은 전면 금지 (PosMul 경제 헌법)
+ */
+
+export type PersistenceStorageMode = "SERVER_DB" | "GUEST_DEMO";
+
+export interface UserPersistenceSummary {
+  readonly storageMode: PersistenceStorageMode;
+  readonly storageBadgeLabel: string;
+  readonly seasonNumber: number;
+  readonly seasonId: string;
+  readonly factionAndRoleLabel: string;
+  readonly generalCount: number;
+  readonly resourcesSummary: string;
+  readonly isolationNote: string;
+}
+
+export interface PmpActivityHookPoint {
+  readonly id: string;
+  readonly activityName: string;
+  readonly triggerCodeLocation: string;
+  readonly dailyCapNote: string;
+  readonly statusLabel: string;
+}
+
+/** D-14: 게스트 데모와 로그인 사용자의 브라우저 로컬 상태 키를 네임스페이스로 완전 분리 */
+export function buildScopedStorageKey(params: {
+  readonly baseKey: string;
+  readonly isGuestPreview: boolean;
+  readonly playerId: string | null;
+}): string {
+  if (params.isGuestPreview || !params.playerId) {
+    return `${params.baseKey}:guest_demo`;
+  }
+  return `${params.baseKey}:user_${params.playerId}`;
+}
+
+/** D-13: 로그인 사용자(서버 DB 영속) vs 게스트 데모(임시 메모리·로컬 격리) 상태 구조 요약 */
+export function buildUserPersistenceSummary(params: {
+  readonly isAuthenticated: boolean;
+  readonly isGuestPreview: boolean;
+  readonly season: SeasonConfig;
+  readonly player: PlayerEntity | null;
+  readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
+  readonly loungeSelection: SeasonLoungeSelection | null;
+}): UserPersistenceSummary {
+  const isServerBacked = params.isAuthenticated && !params.isGuestPreview && Boolean(params.player);
+  const roleMap: Record<string, string> = {
+    VANGUARD: "주력",
+    ENGINEER: "공병(×1.5)",
+    LOGISTICS: "운송(×1.5)",
+    DEFENDER: "수비(×1.2)",
+  };
+  const factionMap: Record<string, string> = { WEI: "위", SHU: "촉", WU: "오" };
+  const factionAndRoleLabel = params.loungeSelection
+    ? `${factionMap[params.loungeSelection.factionId] ?? params.loungeSelection.factionId} · ${roleMap[params.loungeSelection.roleId] ?? params.loungeSelection.roleId}`
+    : "라운지 미선택";
+
+  const res = params.player?.resources;
+  const resourcesSummary = res
+    ? `식량 ${res.food.toLocaleString()} · 목재 ${res.wood.toLocaleString()} · 철광 ${res.iron.toLocaleString()} · 석재 ${res.stone.toLocaleString()}`
+    : "미생성";
+
+  return {
+    storageMode: isServerBacked ? "SERVER_DB" : "GUEST_DEMO",
+    storageBadgeLabel: isServerBacked
+      ? "로그인 계정 · Supabase vertical_game 서버 저장"
+      : "게스트 데모 · 임시 격리 저장 (로그인 데이터와 분리)",
+    seasonNumber: params.season.seasonNumber ?? 1,
+    seasonId: params.season.id,
+    factionAndRoleLabel,
+    generalCount: params.myGenerals.length,
+    resourcesSummary,
+    isolationNote: isServerBacked
+      ? "시즌(seasons) · 자원/건물(players) · 무장(player_generals) · 부대(squads)는 DB 영속화, 라운지 역할은 계정별 키로 분리 저장"
+      : "게스트 데모 상태는 guest_demo 전용 키와 메모리 시드에만 유지되며 운영 DB·로그인 계정에 기록되지 않습니다.",
+  };
+}
+
+/** D-15: 게임 활동 PMP 지급 연결 지점 5곳 (실제 원장 지급은 플랫폼 배치에서 스텁 교체로 연동) */
+export const PMP_ACTIVITY_HOOK_POINTS: ReadonlyArray<PmpActivityHookPoint> = [
+  {
+    id: "FIRST_TARGET_OCCUPY",
+    activityName: "자원지 점령 · 첫 목표 돌파",
+    triggerCodeLocation: "world-session.use-cases.ts → economyPort.grantActivityPmp('TILE_OCCUPY')",
+    dailyCapNote: "일일 활동 PMP Cap 적용 · PMC 직접 지급 금지",
+    statusLabel: "Phase 1 스텁 연결 완료 (플랫폼 배치 연동 예정)",
+  },
+  {
+    id: "SIEGE_ROAD_ENGINEER",
+    activityName: "공병 공성 도로 개척 · 전방 막사 건설",
+    triggerCodeLocation: "siege-convoy-and-limit.service.ts → economyPort.grantActivityPmp('ROAD_BUILD')",
+    dailyCapNote: "무과금 공병 활동 보상 · 일일 Cap 공유",
+    statusLabel: "연결 지점 정의 완료 (플랫폼 배치 연동 예정)",
+  },
+  {
+    id: "CONVOY_ESCORT_COMPLETE",
+    activityName: "공성병기(충차) 운송 · 관문 병목 호위 완주",
+    triggerCodeLocation: "siege-convoy-and-limit.service.ts → economyPort.grantActivityPmp('CONVOY_ESCORT')",
+    dailyCapNote: "무과금 운송 활동 보상 · 일일 Cap 공유",
+    statusLabel: "연결 지점 정의 완료 (플랫폼 배치 연동 예정)",
+  },
+  {
+    id: "CITY_SIEGE_PARTICIPATE",
+    activityName: "Day 3 최종 공성 · 1틱 공방 참여",
+    triggerCodeLocation: "world-session.use-cases.ts → economyPort.grantActivityPmp('CITY_SIEGE')",
+    dailyCapNote: "성채 공성 참여 PMP · 기부는 EAT 풀로 별도 확정",
+    statusLabel: "Phase 1 스텁 연결 완료 (플랫폼 배치 연동 예정)",
+  },
+  {
+    id: "SEASON_72H_COMPLETE",
+    activityName: "72시간 3일천하 시즌 완주 · 랭킹 결산",
+    triggerCodeLocation: "season-macro-policy.ts → economyPort.grantActivityPmp('SEASON_COMPLETE')",
+    dailyCapNote: "시즌당 1회 PMP · 현금/PMC 직접 환금 0원",
+    statusLabel: "연결 지점 정의 완료 (플랫폼 배치 연동 예정)",
+  },
+];

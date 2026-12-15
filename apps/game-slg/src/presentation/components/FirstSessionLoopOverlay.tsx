@@ -235,7 +235,7 @@ export function FirstSessionLoopOverlay({
       SEASON_ROLE_CHOICES.find((r) => r.id === selectedRoleId) ?? SEASON_ROLE_CHOICES[1]!;
 
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-3 py-4 backdrop-blur-sm">
+      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 px-3 py-4 backdrop-blur-sm">
         <div className="slg-frame relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-[4px] border-2 border-[#D4AF37] bg-[#121822]/98 text-slate-100 shadow-[0_18px_60px_rgba(0,0,0,0.92)]">
           {/* 라운지 헤더 */}
           <div className="flex items-start justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#17202D] px-4 py-3">

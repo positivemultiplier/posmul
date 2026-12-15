@@ -1,11 +1,10 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { KeyRound, ShieldCheck, Sparkles } from "lucide-react";
 
 function GateForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
@@ -29,8 +28,8 @@ function GateForm() {
         setError(json.error ?? "입장 코드 확인에 실패했습니다.");
         return;
       }
-      router.replace(safeNext);
-      router.refresh();
+      // HttpOnly 게이트 쿠키 즉시 반영 후 바로 DEMO(/)로 직행
+      window.location.assign(safeNext);
     } catch {
       setError("네트워크 오류가 발생했습니다. 다시 시도해 주세요.");
     } finally {

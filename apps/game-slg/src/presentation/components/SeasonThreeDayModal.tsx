@@ -37,6 +37,10 @@ import {
   NEXT_SEASON_PREVIEW,
   type SeasonLoungeSelection,
 } from "@/domain/services/season-macro-policy";
+import {
+  PMP_ACTIVITY_HOOK_POINTS,
+  type UserPersistenceSummary,
+} from "@/domain/services/user-persistence-policy";
 import { soundEngine } from "../assets/sound-engine";
 
 export type SeasonThreeDayTab = "SCHEDULE" | "FINALE";
@@ -55,6 +59,7 @@ interface SeasonThreeDayModalProps {
   readonly loopBuiltRoadCount: number;
   readonly loopConvoyCompleted: boolean;
   readonly isNextSeasonPreRegistered: boolean;
+  readonly persistenceSummary?: UserPersistenceSummary | null;
   readonly onChangePreviewElapsedSec: (sec: number | null) => void;
   readonly onTogglePreRegister: () => void;
   readonly onOpenLoungeDraft: () => void;
@@ -78,6 +83,7 @@ export function SeasonThreeDayModal({
   loopBuiltRoadCount,
   loopConvoyCompleted,
   isNextSeasonPreRegistered,
+  persistenceSummary = null,
   onChangePreviewElapsedSec,
   onTogglePreRegister,
   onOpenLoungeDraft,
@@ -139,7 +145,7 @@ export function SeasonThreeDayModal({
     NEXT_SEASON_PREVIEW.basePreRegisteredCount + (isNextSeasonPreRegistered ? 1 : 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm">
       <div className="slg-frame relative flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-[4px] border-2 border-[#D4AF37] bg-[#101620]/98 text-slate-100 shadow-[0_20px_70px_rgba(0,0,0,0.92)]">
         {/* 헤더 */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#18202B] px-4 py-3">
@@ -357,6 +363,41 @@ export function SeasonThreeDayModal({
                   );
                 })}
               </div>
+
+              {/* D-13 · D-14 · D-15: 계정 저장 구조(게스트 분리) & 활동 PMP 지급 연결 지점 */}
+              {persistenceSummary && (
+                <div className="rounded-[4px] border border-slate-700/80 bg-[#141C28] p-3 text-[10.5px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-black text-sky-200">
+                      💾 상태 저장 구조 ({persistenceSummary.storageBadgeLabel})
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-400">
+                      S{persistenceSummary.seasonNumber} · {persistenceSummary.factionAndRoleLabel} · 보유 무장 {persistenceSummary.generalCount}명
+                    </span>
+                  </div>
+                  <p className="mt-1 text-slate-300">
+                    자원: <span className="font-mono text-amber-200">{persistenceSummary.resourcesSummary}</span>
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-slate-400">{persistenceSummary.isolationNote}</p>
+
+                  <div className="mt-2 border-t border-slate-700/70 pt-2">
+                    <p className="font-black text-emerald-300">
+                      🪙 게임 활동 PMP 지급 연결 지점 (실제 원장 지급은 플랫폼 배치에서 연동 · PMC 직접 지급 금지)
+                    </p>
+                    <ul className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
+                      {PMP_ACTIVITY_HOOK_POINTS.map((hp) => (
+                        <li
+                          key={hp.id}
+                          className="rounded border border-slate-700/70 bg-slate-900/75 px-2 py-1 text-[9.5px]"
+                        >
+                          <p className="font-bold text-white">{hp.activityName}</p>
+                          <p className="text-emerald-200/85">{hp.dailyCapNote}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             <>
@@ -397,6 +438,14 @@ export function SeasonThreeDayModal({
                   <span className="rounded border border-emerald-400/45 bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
                     🏅 공병(도로)·운송(충차) 기여도 ×1.5 우대 적용
                   </span>
+                </div>
+                <div className="mb-2.5 rounded border border-slate-700/80 bg-slate-900/80 px-2.5 py-2 text-[10px] leading-relaxed text-slate-200">
+                  <p>
+                    <strong className="text-amber-300">우대 점수·기여 계산 규칙:</strong> 전투·영토(성채×120 + 영토×10 + 군왕전Lv×15) + 공병(도로×35 + 막사×45 + 역할기본 90) + 운송(충차호위×140 + 공성지원×40 + 역할기본 110)
+                  </p>
+                  <p className="mt-0.5 text-emerald-200">
+                    <strong>우대 상한 및 금액 원칙:</strong> 공병·운송 무과금 역할 우대는 기여 점수의 <strong>+50% (최종 배율 상한 ×1.5 고정, 구독 추가 가산 +0%)</strong>입니다. 랭킹은 현금·PMC로 직접 환금되지 않으며, PosMul 세후 순이익(EAT) 기반 <strong>기부물품 풀(35%) · MoneyWave(25%)</strong> 및 일일 활동 PMP 상한(Cap) 내에서만 반영됩니다.
+                  </p>
                 </div>
 
                 <div className="overflow-x-auto">

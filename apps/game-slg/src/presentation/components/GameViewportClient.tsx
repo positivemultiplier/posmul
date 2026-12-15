@@ -46,6 +46,10 @@ import {
   getSeasonRoleSpec,
   type SeasonLoungeSelection,
 } from "@/domain/services/season-macro-policy";
+import {
+  buildScopedStorageKey,
+  buildUserPersistenceSummary,
+} from "@/domain/services/user-persistence-policy";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
@@ -137,6 +141,7 @@ export function GameViewportClient({
   const [loopTotalBattles, setLoopTotalBattles] = useState<number>(0);
   const [loopTotalLosses, setLoopTotalLosses] = useState<number>(0);
   const [loopBuiltRoadCount, setLoopBuiltRoadCount] = useState<number>(0);
+  const [loopDetourRoadSecured, setLoopDetourRoadSecured] = useState<boolean>(false);
   const [loopResourceDelta, setLoopResourceDelta] = useState<{
     food: number;
     wood: number;
@@ -178,18 +183,30 @@ export function GameViewportClient({
     };
   }, []);
 
+  const myPlayerIdForScope = snapshot.myPlayer?.id ?? null;
+  const loungeStorageKey = buildScopedStorageKey({
+    baseKey: "posmul_slg_lounge_selection_v1",
+    isGuestPreview,
+    playerId: myPlayerIdForScope,
+  });
+  const preRegStorageKey = buildScopedStorageKey({
+    baseKey: "posmul_slg_next_season_prereg_v1",
+    isGuestPreview,
+    playerId: myPlayerIdForScope,
+  });
+
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem("posmul_slg_enemy_garrison_stacks_v1");
       if (raw) setEnemyStacksByKey(JSON.parse(raw) as Record<string, TileGarrisonStack>);
-      const rawLounge = window.localStorage.getItem("posmul_slg_lounge_selection_v1");
+      const rawLounge = window.localStorage.getItem(loungeStorageKey);
       if (rawLounge) setLoungeSelection(JSON.parse(rawLounge) as SeasonLoungeSelection);
-      const rawPreReg = window.localStorage.getItem("posmul_slg_next_season_prereg_v1");
+      const rawPreReg = window.localStorage.getItem(preRegStorageKey);
       if (rawPreReg === "1") setIsNextSeasonPreRegistered(true);
     } catch {
       // 무시
     }
-  }, []);
+  }, [loungeStorageKey, preRegStorageKey]);
 
   const persistStacks = useCallback((next: Record<string, TileGarrisonStack>) => {
     setEnemyStacksByKey(next);
@@ -472,12 +489,12 @@ export function GameViewportClient({
       const now = Date.now();
       const isDetour = mode === "FLANK_DETOUR";
       const dist = isDetour ? firstLoopTarget.distance + 2 : firstLoopTarget.distance;
+      // B-3: 경로 카드(직행/도로 우회)에 표기된 행군 초와 실제 카운트다운 초를 100% 동일 수치로 일치!
       const marchSec = calculateLoopMarchDurationSeconds({ distanceTiles: dist, onRoad: isDetour });
-      const totalBattleSec = PLAYER_LOOP_NUMBERS.BATTLE_DURATION_DEFAULT_SEC;
       soundEngine.playMarchCavalry();
       setLoopRouteMode(mode);
       setLoopActiveBattleKind("FIRST");
-      setLoopActiveBattleLabel(`${firstLoopTarget.label} (${isDetour ? "도로 우회" : "직행 돌파"})`);
+      setLoopActiveBattleLabel(`${firstLoopTarget.label} (${isDetour ? "도로 우회" : "직행 돌파"} · ${marchSec}초)`);
       setLoopMidDecisionNote(null);
       setFocusCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r, nonce: now });
       setLiveMarchArrows((prev) => [
@@ -496,12 +513,12 @@ export function GameViewportClient({
           badgeText: `⚔ ${isDetour ? "도로 우회" : "직행"} 출진 (${marchSec}초)`,
         },
       ]);
-      setLoopPhaseEndsAtMs(now + totalBattleSec * 1000);
+      setLoopPhaseEndsAtMs(now + marchSec * 1000);
       setLoopStep("MARCHING_AND_BATTLE");
       if (loopTimerRef.current !== null) window.clearTimeout(loopTimerRef.current);
       loopTimerRef.current = window.setTimeout(() => {
         resolveCurrentLoopBattle();
-      }, totalBattleSec * 1000);
+      }, marchSec * 1000);
     },
     [firstLoopTarget, snapshot.myPlayer, starterGeneral, resolveCurrentLoopBattle]
   );
@@ -529,8 +546,16 @@ export function GameViewportClient({
       if (action === "DETOUR") {
         soundEngine.playClick();
         setLoopRouteMode("FLANK_DETOUR");
-        setLoopMidDecisionNote("도로 측면 우회 전환 완료 (예상 병력 손실 -20% 경감)");
-        showToast("ok", "🛣️ 측면 도로 우회로 전환했습니다! 예상 손실이 20% 경감됩니다.");
+        // B-4: 측면 우회로 확보 시 상단 헤더 도로 수치(+2)에 즉시 반영 (중복 증가 방지)
+        if (!loopDetourRoadSecured) {
+          setLoopDetourRoadSecured(true);
+          setLoopBuiltRoadCount((prev) => prev + 2);
+          setLoopMidDecisionNote("측면 우회 도로 2칸 사전 확보 완료 (상단 도로 +2 반영 · 예상 손실 -20%)");
+          showToast("ok", "🛣️ 측면 우회 도로 2칸 확보 완료! 상단 헤더 도로 수치가 +2 반영되었습니다.");
+        } else {
+          setLoopMidDecisionNote("도로 측면 우회 유지 중 (상단 도로 반영 완료 · 예상 손실 -20%)");
+          showToast("ok", "🛣️ 측면 우회 도로가 이미 확보되어 있습니다 (예상 손실 -20% 유지).");
+        }
         return;
       }
       soundEngine.playWarDrum();
@@ -538,7 +563,7 @@ export function GameViewportClient({
       setLoopMidDecisionNote("후속 예비병 +150 긴급 증원 투입 완료!");
       showToast("ok", "🛡️ 후속 예비병 +150명을 긴급 증원 투입했습니다!");
     },
-    [loopActiveBattleKind, showToast]
+    [loopActiveBattleKind, loopDetourRoadSecured, showToast]
   );
 
   const handleSelectVictoryInvestment = useCallback(
@@ -1313,7 +1338,7 @@ export function GameViewportClient({
       />
 
       {/* 상단 자원 & 시즌 HUD + 실시간 천하 전황 속보 티커 */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-20">
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-30">
         {isGuestPreview && (
           <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/45 bg-amber-950/90 px-3 py-1.5 text-[11px] text-amber-100 backdrop-blur-md">
             <div className="flex items-center gap-2">
@@ -1396,7 +1421,11 @@ export function GameViewportClient({
           onUpdateQol={handleUpdateQol}
           onJumpToCoord={focusMap}
           onSaveBookmarks={s5.handleSaveBookmarks}
-          onOpenSeasonModal={(tab) => setSeasonModalTab(tab ?? "SCHEDULE")}
+          onOpenSeasonModal={(tab) => {
+            setModal("NONE");
+            setDevLabOpen(false);
+            setSeasonModalTab(tab ?? "SCHEDULE");
+          }}
           onOpenSubscriptionCosmetics={() => {
             setAppearanceDefaultTab("SUBSCRIPTION");
             setModal("APPEARANCE");
@@ -1702,7 +1731,7 @@ export function GameViewportClient({
               };
               setLoungeSelection(nextSel);
               try {
-                window.localStorage.setItem("posmul_slg_lounge_selection_v1", JSON.stringify(nextSel));
+                window.localStorage.setItem(loungeStorageKey, JSON.stringify(nextSel));
               } catch {
                 // 무시
               }
@@ -1829,12 +1858,20 @@ export function GameViewportClient({
         loopBuiltRoadCount={loopBuiltRoadCount}
         loopConvoyCompleted={loopAmbushCleared || loopSeenSiege}
         isNextSeasonPreRegistered={isNextSeasonPreRegistered}
+        persistenceSummary={buildUserPersistenceSummary({
+          isAuthenticated: isAuth,
+          isGuestPreview,
+          season: snapshot.season,
+          player: snapshot.myPlayer,
+          myGenerals: season1Snapshot.myGenerals,
+          loungeSelection,
+        })}
         onChangePreviewElapsedSec={(sec) => setSeasonPreviewElapsedSec(sec)}
         onTogglePreRegister={() => {
           setIsNextSeasonPreRegistered((prev) => {
             const next = !prev;
             try {
-              window.localStorage.setItem("posmul_slg_next_season_prereg_v1", next ? "1" : "0");
+              window.localStorage.setItem(preRegStorageKey, next ? "1" : "0");
             } catch {
               // 무시
             }
@@ -1956,6 +1993,7 @@ export function GameViewportClient({
         activeDefeatBrandSkin={siegeArena.defeatBrandSkin}
         onSelectKillStreakSkin={siegeArena.setKillStreakSkin}
         onSelectDefeatBrandSkin={siegeArena.setDefeatBrandSkin}
+        onLaunchBrandPreviewOnMap={() => siegeArena.launchBowlingStrikeDemo("ROAD_CONSTRUCTION")}
         onToggleTileLevels={() => setShowTileLevels((v) => !v)}
         onToggleSupplyRange={() => setShowSupplyRange((v) => !v)}
         onUpdateQol={handleUpdateQol}

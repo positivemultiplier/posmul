@@ -126,6 +126,7 @@ interface GameModalLayerProps {
   readonly activeDefeatBrandSkin?: DefeatBrandSkinId;
   readonly onSelectKillStreakSkin?: (id: KillStreakSkinId) => void;
   readonly onSelectDefeatBrandSkin?: (id: DefeatBrandSkinId) => void;
+  readonly onLaunchBrandPreviewOnMap?: () => void;
   readonly onToggleTileLevels?: () => void;
   readonly onToggleSupplyRange?: () => void;
   readonly onUpdateQol?: (input: QolUpdatePayload) => void;
@@ -184,6 +185,7 @@ export function GameModalLayer({
   activeDefeatBrandSkin = "FLAME_BRAND",
   onSelectKillStreakSkin,
   onSelectDefeatBrandSkin,
+  onLaunchBrandPreviewOnMap,
   onToggleTileLevels,
   onToggleSupplyRange,
   onUpdateQol,
@@ -369,6 +371,7 @@ export function GameModalLayer({
           activeDefeatBrandSkin={activeDefeatBrandSkin}
           onSelectKillStreakSkin={onSelectKillStreakSkin}
           onSelectDefeatBrandSkin={onSelectDefeatBrandSkin}
+          onLaunchBrandPreviewOnMap={onLaunchBrandPreviewOnMap}
           onClose={onCloseModal}
         />
       )}

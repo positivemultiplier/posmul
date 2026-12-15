@@ -191,11 +191,16 @@ export function SeasonRankingModal({
           {/* 탭 1: 군주 패권 (72시간 3일천하 공병·운송 무과금 우대 기여도 반영) */}
           {tab === "LORDS" && (
             <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-400/40 bg-emerald-950/40 px-2.5 py-1.5 text-[10.5px]">
-                <span className="font-bold text-emerald-200">
-                  🏅 무과금 역할 우대 적용: 공병(도로·막사) · 운송(충차·호위) 기여도 ×1.5가 시즌 랭킹에 합산됩니다.
-                </span>
-                <span className="text-[10px] text-[#9EB0C4]">행 클릭 시 본성 좌표로 이동</span>
+              <div className="space-y-1 rounded border border-emerald-400/40 bg-emerald-950/40 px-2.5 py-2 text-[10.5px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-emerald-200">
+                    🏅 무과금 역할 우대 적용: 공병(도로·막사) · 운송(충차·호위) 기여도 ×1.5 (최종 배율 상한 ×1.5 고정 · 구독 중복 가산 +0%)
+                  </span>
+                  <span className="text-[10px] text-[#9EB0C4]">행 클릭 시 본성 좌표로 이동</span>
+                </div>
+                <p className="text-[10px] leading-snug text-slate-200/90">
+                  계산 규칙: 전투·영토(성채×120 + 영토×10 + 군왕전Lv×15) + 공병(도로×35 + 막사×45 + 역할 90) + 운송(충차호위×140 + 공성×40 + 역할 110) + 무과금 우대(+50%). 랭킹 점수는 현금·PMC 직접 환금 0원이며, EAT 기부 풀(35%) · MoneyWave(25%) · 일일 활동 PMP 상한 내에서만 반영됩니다.
+                </p>
               </div>
               {lordRows.map((row, idx) => {
                 const isMine = row.player.id === myPlayerId;

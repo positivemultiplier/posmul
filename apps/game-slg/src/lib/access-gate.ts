@@ -21,7 +21,52 @@ export function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
+/**
+ * 환경변수(GAME_SLG_ACCESS_CODE / GAME_SLG_ACCESS_CODES)에서 쉼표(,)로 구분된 복수 입장 코드 목록 파싱
+ * - 비밀코드/입장코드를 레포에 커밋하지 않고 Vercel/서버 env로만 관리하며 복수 코드 동시 허용
+ */
+export function getConfiguredAccessCodes(): ReadonlyArray<string> {
+  const rawList = [
+    process.env.GAME_SLG_ACCESS_CODE ?? "",
+    process.env.GAME_SLG_ACCESS_CODES ?? "",
+  ]
+    .join(",")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  return Array.from(new Set(rawList));
+}
+
 export function getConfiguredAccessCode(): string | null {
-  const raw = process.env.GAME_SLG_ACCESS_CODE?.trim();
-  return raw && raw.length > 0 ? raw : null;
+  const codes = getConfiguredAccessCodes();
+  return codes.length > 0 ? codes[0]! : null;
+}
+
+/** 입력된 코드가 허용 목록 중 하나와 일치하면 해당 코드를 반환 */
+export function matchConfiguredAccessCode(submitted: string): string | null {
+  const trimmed = submitted.trim();
+  if (!trimmed) return null;
+  const codes = getConfiguredAccessCodes();
+  let matched: string | null = null;
+  for (const code of codes) {
+    if (constantTimeEqual(trimmed, code)) {
+      matched = code;
+    }
+  }
+  return matched;
+}
+
+/** 쿠키 토큰이 허용된 입장 코드 목록 중 하나의 파생 해시와 일치하는지 검증 */
+export async function verifyAccessGateCookieToken(cookieToken: string): Promise<boolean> {
+  if (!cookieToken) return false;
+  const codes = getConfiguredAccessCodes();
+  if (codes.length === 0) return true;
+  let ok = false;
+  for (const code of codes) {
+    const expected = await deriveAccessGateToken(code);
+    if (constantTimeEqual(cookieToken, expected)) {
+      ok = true;
+    }
+  }
+  return ok;
 }
