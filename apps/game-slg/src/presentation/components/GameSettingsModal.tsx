@@ -11,6 +11,8 @@ interface GameSettingsModalProps {
   readonly showTileLevels: boolean;
   readonly showSupplyRange: boolean;
   readonly isPending: boolean;
+  readonly isGuestPreview?: boolean;
+  readonly onResetGuestData?: () => void;
   readonly onToggleTileLevels: () => void;
   readonly onToggleSupplyRange: () => void;
   readonly onUpdateQol?: (input: QolUpdatePayload) => void;
@@ -33,6 +35,8 @@ export function GameSettingsModal({
   showTileLevels,
   showSupplyRange,
   isPending,
+  isGuestPreview = false,
+  onResetGuestData,
   onToggleTileLevels,
   onToggleSupplyRange,
   onUpdateQol,
@@ -279,6 +283,27 @@ export function GameSettingsModal({
                   <p className="py-6 text-center text-slate-400">
                     군주를 생성하고 참전하면 자동화 편의 옵션을 설정할 수 있습니다.
                   </p>
+                )}
+
+                {isGuestPreview && onResetGuestData && (
+                  <div className="mt-4 rounded border border-amber-400/45 bg-amber-950/35 p-3.5">
+                    <p className="font-bold text-amber-200">
+                      게스트 플레이 기록 관리 (이 기기 로컬 전용)
+                    </p>
+                    <p className="mt-1 text-[11px] text-amber-100/80">
+                      게스트 플레이 중, 기록은 이 기기에만 저장되며 서버·로그인 계정에 영향을 주지 않습니다.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onResetGuestData();
+                        onClose();
+                      }}
+                      className="mt-2.5 rounded border border-rose-400/60 bg-rose-950/75 px-3 py-1.5 text-[11px] font-black text-rose-100 hover:bg-rose-800/80"
+                    >
+                      ↺ 게스트 기록 초기화 (처음부터 다시 플레이)
+                    </button>
+                  </div>
                 )}
               </div>
             )}

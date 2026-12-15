@@ -32,6 +32,7 @@ import {
   calculateLoopStaminaCost,
   findFirstLoopTargetTile,
   PLAYER_LOOP_NUMBERS,
+  STARTER_GENERAL_CHOICES,
   type ConvoyEscortOption,
   type FirstVictoryInvestmentChoice,
   type MarchRouteMode,
@@ -61,7 +62,9 @@ import {
 } from "../canvas/HexMapCanvas";
 import type { InWorldKillStreakEvent } from "../canvas/inworld-killstreak-vfx";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "../canvas/live-battle-march-overlay";
+import type { GuestBattleResolvedEvent, GuestLoopPersistedState } from "@/application/guest-local-engine";
 import { useCoreGameActions } from "../hooks/useCoreGameActions";
+import { useGuestPlayMode } from "../hooks/useGuestPlayMode";
 import { useSiegeBowlingArena } from "../hooks/useSiegeBowlingArena";
 import { useSocialActions } from "../hooks/useSocialActions";
 import { useSprint5Actions } from "../hooks/useSprint5Actions";
@@ -241,7 +244,7 @@ export function GameViewportClient({
     (type: "ok" | "err", text: string) => {
       const normalized =
         isGuestPreview && type === "err" && text.includes("로그인이 필요합니다")
-          ? "게스트 프리뷰(읽기 전용)에서는 저장·출진·등용 등 운영 DB 변경이 차단됩니다."
+          ? "해당 서버 기능은 로그인 후 이용할 수 있습니다. 게스트 플레이에서는 전투·편성·막사·도로·공성을 로컬에서 플레이하세요."
           : text;
       setToast({ type, text: normalized });
       window.setTimeout(() => setToast((cur) => (cur?.text === normalized ? null : cur)), 3800);
@@ -324,6 +327,218 @@ export function GameViewportClient({
   const s5 = useSprint5Actions({ startTransition, setSnapshot, showToast });
   const s6 = useSprint6Actions({ startTransition, setSnapshot, showToast });
 
+  const loopPersistedState = useMemo<GuestLoopPersistedState>(
+    () => ({
+      loopStep,
+      starterGeneralCode: starterGeneral?.code ?? null,
+      loopStamina,
+      loopTroops,
+      loopTotalBattles,
+      loopTotalLosses,
+      loopBuiltRoadCount,
+      loopDetourRoadSecured,
+      loopInvestment,
+      loopSeenSiege,
+      loopSeenStreak,
+      loopAmbushCleared,
+      loopLastResourceReceipt,
+    }),
+    [
+      loopStep,
+      starterGeneral?.code,
+      loopStamina,
+      loopTroops,
+      loopTotalBattles,
+      loopTotalLosses,
+      loopBuiltRoadCount,
+      loopDetourRoadSecured,
+      loopInvestment,
+      loopSeenSiege,
+      loopSeenStreak,
+      loopAmbushCleared,
+      loopLastResourceReceipt,
+    ]
+  );
+
+  const handleHydrateGuestExtras = useCallback(
+    (extras: {
+      readonly loungeSelection: SeasonLoungeSelection | null;
+      readonly loopState: GuestLoopPersistedState | null;
+    }) => {
+      if (extras.loungeSelection) {
+        setLoungeSelection(extras.loungeSelection);
+      }
+      const ls = extras.loopState;
+      if (ls) {
+        // 대기 타이머 중 새로고침했을 때 멈추지 않도록 안전 복구 단계로 매핑
+        const safeStep: FirstSessionStep =
+          ls.loopStep === "MARCHING_AND_BATTLE"
+            ? "FIRST_TARGET"
+            : ls.loopStep === "REDEPLOY_BATTLE"
+              ? "BARRACKS_REDEPLOY"
+              : ls.loopStep === "DEFEAT_PREP_WAITING"
+                ? "PATROL_VICTORY_NEXT"
+                : ls.loopStep === "SECOND_CHAIN_ROAD_BUILDING"
+                  ? "SECOND_CHAIN_ROAD"
+                  : ls.loopStep === "SECOND_CHAIN_AMBUSH"
+                    ? "SECOND_CHAIN_CONVOY"
+                    : (ls.loopStep as FirstSessionStep);
+        setLoopStep(safeStep);
+        if (ls.starterGeneralCode) {
+          const matched = STARTER_GENERAL_CHOICES.find((c) => c.code === ls.starterGeneralCode) ?? null;
+          if (matched) setStarterGeneral(matched);
+        }
+        setLoopStamina(ls.loopStamina);
+        setLoopTroops(ls.loopTroops);
+        setLoopTotalBattles(ls.loopTotalBattles);
+        setLoopTotalLosses(ls.loopTotalLosses);
+        setLoopBuiltRoadCount(ls.loopBuiltRoadCount);
+        setLoopDetourRoadSecured(ls.loopDetourRoadSecured);
+        setLoopInvestment(ls.loopInvestment);
+        setLoopSeenSiege(ls.loopSeenSiege);
+        setLoopSeenStreak(ls.loopSeenStreak);
+        setLoopAmbushCleared(ls.loopAmbushCleared);
+        setLoopLastResourceReceipt(ls.loopLastResourceReceipt);
+      }
+    },
+    []
+  );
+
+  const handleResetGuestExtras = useCallback(() => {
+    if (loopTimerRef.current !== null) {
+      window.clearTimeout(loopTimerRef.current);
+      loopTimerRef.current = null;
+    }
+    setLoungeSelection(null);
+    setStarterGeneral(null);
+    setLoopStep("PICK_STARTER");
+    setLoopStamina(PLAYER_LOOP_NUMBERS.MAX_STAMINA);
+    setLoopTroops(PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER);
+    setLoopBattleSummary(null);
+    setLoopPhaseEndsAtMs(null);
+    setLoopDefeatReturnEndsAtMs(null);
+    setLoopInvestment(null);
+    setLoopTotalBattles(0);
+    setLoopTotalLosses(0);
+    setLoopBuiltRoadCount(0);
+    setLoopDetourRoadSecured(false);
+    setLoopResourceDelta({ food: 0, wood: 0, iron: 0, stone: 0 });
+    setLoopLastResourceReceipt(null);
+    setLoopOneTickFeedback(null);
+    setLoopAmbushCleared(false);
+    setLoopPrepCompletedReady(false);
+    setLoopSelectedRoad(null);
+    setLoopSelectedEscort(null);
+    setLoopSeenSiege(false);
+    setLoopSeenStreak(false);
+    setIsNextSeasonPreRegistered(false);
+    setEnemyStacksByKey({});
+    setExtraInWorldStreaks([]);
+    setLiveMarchArrows([]);
+    setLiveClashBursts([]);
+    setSelectedCoord(null);
+  }, []);
+
+  const handleGuestBattleResolvedEvents = useCallback(
+    (events: ReadonlyArray<GuestBattleResolvedEvent>) => {
+      const now = Date.now();
+      for (const ev of events) {
+        soundEngine.playSwordClash();
+        if (ev.outcome === "VICTORY") {
+          soundEngine.playFanfare(ev.isMusou || Boolean(ev.cityCapturedName));
+        }
+
+        // 교전 타일 위 실시간 쌍검 불꽃 & 손실/연참 텍스트
+        setLiveClashBursts((prev) => [
+          ...prev.filter((c) => c.endMs > now),
+          {
+            id: `guest-clash-${ev.report.id}`,
+            q: ev.targetQ,
+            r: ev.targetR,
+            startMs: now,
+            endMs: now + 1500,
+            damageText:
+              ev.outcome === "VICTORY"
+                ? `승리! -${ev.report.attackerLosses}`
+                : `패배 -${ev.report.attackerLosses}`,
+            streakText: ev.isMusou
+              ? "👑 천하무쌍(天下無雙)!!"
+              : ev.streakCount >= 3
+                ? `🔥 ${ev.streakCount}연참! 일기당천!!`
+                : ev.cityCapturedName
+                  ? `🏯 ${ev.cityCapturedName} 함락!`
+                  : ev.outcome === "VICTORY"
+                    ? "⚔️ 점령 승리!"
+                    : "↩ 산개 귀환!",
+            isMusou: ev.isMusou || ev.streakCount >= 3,
+          },
+        ]);
+
+        // B-5: 패배 시 산개 귀환 화살표 연출
+        if (ev.scatterReturnOrigin && ev.scatterReturnTarget) {
+          setLiveMarchArrows((prev) => [
+            ...prev.filter((e) => e.endMs > now),
+            {
+              id: `guest-scatter-${ev.report.id}`,
+              kind: "ENEMY_RETREAT",
+              originQ: ev.scatterReturnOrigin!.q,
+              originR: ev.scatterReturnOrigin!.r,
+              targetQ: ev.scatterReturnTarget!.q,
+              targetR: ev.scatterReturnTarget!.r,
+              startMs: now,
+              endMs: now + Math.min(ev.scatterReturnSec * 1000, 6500),
+              commanderName: ev.commanderName,
+              portraitUrl: ev.commanderPortraitUrl,
+              badgeText: `↩ 산개 귀환 (${ev.scatterReturnSec}초)`,
+            },
+          ]);
+        }
+
+        // B-8: 실제 전투 연쇄에서 3연참 이상 또는 천하무쌍 발생 시 교전 타일 위 인-월드 연출 발동!
+        if (ev.streakCount >= 3 || ev.isMusou) {
+          if (ev.isMusou) soundEngine.playWarDrum();
+          setExtraInWorldStreaks([
+            {
+              id: `guest-real-streak-${ev.report.id}`,
+              q: ev.targetQ,
+              r: ev.targetR,
+              startMs: now,
+              endMs: now + (ev.isMusou ? 3200 : 2200),
+              streakCount: Math.max(3, ev.streakCount),
+              meritEarned: ev.streakMerit,
+              isMusou: ev.isMusou,
+              playerNickname: ev.commanderName,
+              portraitUrl: ev.commanderPortraitUrl,
+              skinId: "DEFAULT_FLAME",
+              tauntMessage:
+                ev.streakCount >= 5 ? "연전연승! 내 앞을 막을 자 누구냐!" : undefined,
+            },
+          ]);
+          const cleanupId = window.setTimeout(() => {
+            setExtraInWorldStreaks([]);
+          }, 3300);
+          actionTimersRef.current.push(cleanupId);
+        }
+
+        showToast(ev.rangedFinalTickBlocked ? "err" : "ok", ev.summaryToast);
+      }
+    },
+    [showToast]
+  );
+
+  const guestPlay = useGuestPlayMode({
+    isGuestPreview,
+    initialSnapshot,
+    snapshot,
+    setSnapshot,
+    loungeSelection,
+    loopPersistedState,
+    onHydrateGuestExtras: handleHydrateGuestExtras,
+    onResetExtras: handleResetGuestExtras,
+    onBattleResolvedEvents: handleGuestBattleResolvedEvents,
+    showToast,
+  });
+
   const playersById = useMemo(() => new Map(snapshot.players.map((p) => [p.id, p])), [snapshot.players]);
   const citiesById = useMemo(() => new Map(snapshot.cities.map((c) => [c.id, c])), [snapshot.cities]);
   const tileMap = useMemo(() => new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t])), [snapshot.tiles]);
@@ -403,11 +618,15 @@ export function GameViewportClient({
     setLoopTotalLosses((prev) => prev + lossRes.losses);
 
     if (outcome === "VICTORY") {
-      setLoopResourceDelta((prev) => ({
-        ...prev,
-        food: prev.food + 1200,
-        wood: prev.wood + 1200,
-      }));
+      if (isGuestPreview) {
+        guestPlay.syncLoopResourceDelta({ food: 1200, wood: 1200 });
+      } else {
+        setLoopResourceDelta((prev) => ({
+          ...prev,
+          food: prev.food + 1200,
+          wood: prev.wood + 1200,
+        }));
+      }
       setLoopLastResourceReceipt("첫 전투 승리 보상: 식량 +1,200 · 목재 +1,200");
     }
 
@@ -556,6 +775,7 @@ export function GameViewportClient({
         if (!loopDetourRoadSecured) {
           setLoopDetourRoadSecured(true);
           setLoopBuiltRoadCount((prev) => prev + 2);
+          if (isGuestPreview) guestPlay.syncLoopRoadBuild(2);
           setLoopMidDecisionNote("측면 우회 도로 2칸 사전 확보 완료 (상단 도로 +2 반영 · 예상 손실 -20%)");
           showToast("ok", "🛣️ 측면 우회 도로 2칸 확보 완료! 상단 헤더 도로 수치가 +2 반영되었습니다.");
         } else {
@@ -581,13 +801,21 @@ export function GameViewportClient({
       setLoopInvestment(choice);
       if (choice === "RECRUIT_BOOST") {
         setLoopTroops((prev) => Math.min(1150, prev + 200));
-        setLoopResourceDelta((prev) => ({ ...prev, food: prev.food - 600, wood: prev.wood - 400 }));
+        if (isGuestPreview) {
+          guestPlay.syncLoopResourceDelta({ food: -600, wood: -400 });
+        } else {
+          setLoopResourceDelta((prev) => ({ ...prev, food: prev.food - 600, wood: prev.wood - 400 }));
+        }
         setLoopLastResourceReceipt("즉시 징병 증강 소비: 식량 -600 · 목재 -400");
         showToast("ok", "⚔️ [즉시 징병 증강] 선택! 병력 +200 보충 (식량 -600 · 목재 -400).");
       } else {
         setLoopStamina(PLAYER_LOOP_NUMBERS.MAX_STAMINA);
         setLoopTroops(PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER);
-        setLoopResourceDelta((prev) => ({ ...prev, wood: prev.wood - 700, stone: prev.stone - 500 }));
+        if (isGuestPreview) {
+          guestPlay.syncLoopResourceDelta({ wood: -700, stone: -500 });
+        } else {
+          setLoopResourceDelta((prev) => ({ ...prev, wood: prev.wood - 700, stone: prev.stone - 500 }));
+        }
         setLoopLastResourceReceipt("전방 막사 건설 소비: 목재 -700 · 석재 -500");
         showToast("ok", "⛺ [전방 막사 전진 건설] 선택! 전선 거리 6→2타일 단축 (목재 -700 · 석재 -500).");
       }
@@ -657,12 +885,20 @@ export function GameViewportClient({
       // B-12: 정비 대기 실제 적용 (즉시 적용 금지! 표시된 시간만큼 실제 카운트다운 대기 + 대기 중 결정 제시)
       const now = Date.now();
       const waitSec = Math.max(5, plan.effectiveFullPrepSeconds);
-      setLoopResourceDelta((prev) => ({
-        ...prev,
-        food: prev.food - plan.refillFoodCost,
-        wood: prev.wood - plan.refillWoodCost,
-        iron: prev.iron - plan.refillIronCost,
-      }));
+      if (isGuestPreview) {
+        guestPlay.syncLoopResourceDelta({
+          food: -plan.refillFoodCost,
+          wood: -plan.refillWoodCost,
+          iron: -plan.refillIronCost,
+        });
+      } else {
+        setLoopResourceDelta((prev) => ({
+          ...prev,
+          food: prev.food - plan.refillFoodCost,
+          wood: prev.wood - plan.refillWoodCost,
+          iron: prev.iron - plan.refillIronCost,
+        }));
+      }
       setLoopLastResourceReceipt(
         `패배 예비병 보충 소비: 식량 -${plan.refillFoodCost} · 목재 -${plan.refillWoodCost} · 철광 -${plan.refillIronCost}`
       );
@@ -903,7 +1139,11 @@ export function GameViewportClient({
       const stoneCost = opt.id === "MASS_ENG" ? 500 : 300;
       setLoopSelectedRoad(opt);
       setLoopMidDecisionNote(null);
-      setLoopResourceDelta((prev) => ({ ...prev, wood: prev.wood - woodCost, stone: prev.stone - stoneCost }));
+      if (isGuestPreview) {
+        guestPlay.syncLoopResourceDelta({ wood: -woodCost, stone: -stoneCost });
+      } else {
+        setLoopResourceDelta((prev) => ({ ...prev, wood: prev.wood - woodCost, stone: prev.stone - stoneCost }));
+      }
       setLoopLastResourceReceipt(`공성 도로 건설 소비(${opt.label}): 목재 -${woodCost} · 석재 -${stoneCost}`);
       siegeArena.visualizeSecondChainStage("ROAD_BUILDING");
       setLoopPhaseEndsAtMs(now + opt.buildDurationSec * 1000);
@@ -912,6 +1152,7 @@ export function GameViewportClient({
       loopTimerRef.current = window.setTimeout(() => {
         setLoopPhaseEndsAtMs(null);
         setLoopBuiltRoadCount((prev) => Math.max(prev, 4));
+        if (isGuestPreview) guestPlay.syncLoopRoadBuild(4);
         siegeArena.visualizeSecondChainStage("ROAD_DONE");
         showToast("ok", "✓ 공성 도로 4칸 완성! 상단 헤더 도로 4/16이 갱신되었습니다.");
       }, opt.buildDurationSec * 1000);
@@ -961,6 +1202,7 @@ export function GameViewportClient({
     if (loopStep === "SECOND_CHAIN_ROAD_BUILDING") {
       setLoopPhaseEndsAtMs(null);
       setLoopBuiltRoadCount((prev) => Math.max(prev, 4));
+      if (isGuestPreview) guestPlay.syncLoopRoadBuild(4);
       siegeArena.visualizeSecondChainStage("ROAD_DONE");
       showToast("ok", "✓ 공성 도로 4칸 완성! 상단 헤더 도로 4/16이 갱신되었습니다.");
       return;
@@ -1344,19 +1586,33 @@ export function GameViewportClient({
         onZoomTierChange={(tier) => setMapZoomTier(tier)}
       />
 
-      {/* A-1~3: 삼국지: 천하결전 상단 자원바 + 슬림 DEMO 배지(중복 버튼 제거) + 전황 속보 */}
+      {/* A-1~3: 삼국지: 천하결전 상단 자원바 + 게스트 플레이 안내 배너(로컬 저장·초기화) + 전황 속보 */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-30">
         {isGuestPreview && (
-          <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/35 bg-amber-950/88 px-3 py-1 text-[10.5px] text-amber-100 backdrop-blur-md">
-            <div className="flex items-center gap-2">
-              <span className="rounded bg-amber-400 px-1.5 py-px text-[9.5px] font-extrabold tracking-wider text-ink-950">
-                DEMO · PREVIEW
+          <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-emerald-400/40 bg-emerald-950/90 px-3 py-1 text-[10.5px] text-emerald-50 backdrop-blur-md">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-emerald-400 px-1.5 py-px text-[9.5px] font-extrabold tracking-wider text-ink-950">
+                DEMO · PLAY
               </span>
-              <span className="hidden sm:inline">
-                게스트 프리뷰(읽기 전용 · 가상 시드 수치 · 실제 운영/결제 데이터 변경 없음)
+              <span className="font-semibold text-emerald-100">
+                게스트 플레이 중, 기록은 이 기기에만 저장
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setModal("REPORTS")}
+                className="rounded border border-emerald-300/45 bg-ink-900/80 px-2 py-0.5 text-[10px] font-bold text-emerald-100 hover:bg-emerald-400/20"
+              >
+                전보 ({snapshot.myBattleReports.length})
+              </button>
+              <button
+                type="button"
+                onClick={handleSpawnFrontlineEnemyGarrison}
+                className="rounded border border-amber-300/45 bg-ink-900/80 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-400/20"
+              >
+                연참 적군 소환
+              </button>
               <button
                 type="button"
                 onClick={() => siegeArena.launchCitySiegeWithNpcRetreatDemo()}
@@ -1372,6 +1628,21 @@ export function GameViewportClient({
                   가챠 연출
                 </a>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "이 기기에 저장된 게스트 플레이 기록(부대·영지·전보·라운지)을 모두 초기화하고 처음부터 다시 시작할까요?"
+                    )
+                  ) {
+                    guestPlay.resetGuestData();
+                  }
+                }}
+                className="rounded border border-rose-400/55 bg-rose-950/80 px-2 py-0.5 text-[10px] font-extrabold text-rose-100 hover:bg-rose-800/80"
+              >
+                ↺ 기록 초기화
+              </button>
             </div>
           </div>
         )}
@@ -1380,10 +1651,10 @@ export function GameViewportClient({
           player={snapshot.myPlayer}
           myGenerals={season1Snapshot.myGenerals}
           ownedTileCount={ownedTileCount}
-          roadCount={roadCount + loopBuiltRoadCount}
+          roadCount={isGuestPreview ? Math.max(roadCount, loopBuiltRoadCount) : roadCount + loopBuiltRoadCount}
           loungeSelection={loungeSelection}
           seasonPreviewElapsedSec={seasonPreviewElapsedSec}
-          resourceDelta={loopResourceDelta}
+          resourceDelta={isGuestPreview ? undefined : loopResourceDelta}
           onOpenSeasonModal={(tab) => {
             setModal("NONE");
             setDevLabOpen(false);
@@ -1444,7 +1715,7 @@ export function GameViewportClient({
             myPlayerId={snapshot.myPlayer?.id ?? null}
             isPending={isPending}
             onFocusCoord={(q, r) => focusMap(q, r)}
-            onRecallSquad={handleRecallSquad}
+            onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
             onMidMarchAction={(_marchId, _squadId, action) => {
               if (action === "DETOUR") {
                 showToast("ok", "🛣️ 행군 중인 부대를 측면 도로 우회 기동으로 전환했습니다 (예상 손실 경감).");
@@ -1466,7 +1737,7 @@ export function GameViewportClient({
           isPending={isPending}
           onFocusCoord={(q, r) => focusMap(q, r)}
           onOpenSquadModal={() => setModal("SQUAD")}
-          onRecallSquad={handleRecallSquad}
+          onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
         />
       </div>
 
@@ -1490,9 +1761,48 @@ export function GameViewportClient({
         messages={snapshot.chatMessages}
         myPlayer={snapshot.myPlayer}
         isPending={isPending}
-        onSendMessage={handleSendChat}
+        onSendMessage={isGuestPreview ? guestPlay.handleSendChat : handleSendChat}
         onJumpToCoord={(q, r) => focusMap(q, r)}
       />
+
+      {/* 게스트 직접 출진 전투 결과 즉시 확인 바 (승리·패배·손실·연참·상세 전보 바로 열기) */}
+      {isGuestPreview && guestPlay.lastBattleEvent && (
+        <div className="fixed left-1/2 top-[154px] z-40 flex max-w-[92vw] -translate-x-1/2 flex-wrap items-center gap-2 rounded-xl border border-[#DFC186]/70 bg-[#141A24]/95 px-3.5 py-2 text-[11px] text-[#FFF7E2] shadow-2xl backdrop-blur-md">
+          <span
+            className={`rounded px-1.5 py-0.5 text-[10px] font-black ${
+              guestPlay.lastBattleEvent.outcome === "VICTORY"
+                ? "bg-emerald-500 text-ink-950"
+                : "bg-rose-600 text-white"
+            }`}
+          >
+            {guestPlay.lastBattleEvent.outcome === "VICTORY" ? "전투 승리" : "전투 패배 · 산개 귀환"}
+          </span>
+          <span className="font-semibold">
+            ({guestPlay.lastBattleEvent.targetQ}, {guestPlay.lastBattleEvent.targetR}) 손실 -
+            {guestPlay.lastBattleEvent.report.attackerLosses.toLocaleString()}명
+            {guestPlay.lastBattleEvent.streakCount >= 2
+              ? ` · 🔥 ${guestPlay.lastBattleEvent.streakCount}연승`
+              : ""}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setModal("REPORTS");
+              guestPlay.clearLastBattleEvent();
+            }}
+            className="tactics-btn-gold rounded px-2.5 py-0.5 text-[10.5px] font-black"
+          >
+            상세 전보 보기
+          </button>
+          <button
+            type="button"
+            onClick={guestPlay.clearLastBattleEvent}
+            className="rounded border border-slate-600 px-1.5 py-0.5 text-[10px] text-slate-300 hover:text-white"
+          >
+            닫기
+          </button>
+        </div>
+      )}
 
       {/* 연참·천하무쌍은 화면 전체 팝업(MusouStreakBanner) 대신 교전 타일 위 인-월드 VFX로만 렌더링! */}
 
@@ -1532,18 +1842,22 @@ export function GameViewportClient({
           myPlayer={snapshot.myPlayer}
           mySquads={snapshot.mySquads}
           isPending={isPending}
-          onDispatchMarch={(squadId, q, r, autoReturn) =>
+          onDispatchMarch={(squadId, q, r, autoReturn) => {
+            if (isGuestPreview) {
+              guestPlay.handleDispatchMarch(squadId, q, r, autoReturn, () => setSelectedCoord(null));
+              return;
+            }
             runAction(
               () => dispatchMarchAction({ squadId, targetQ: q, targetR: r, autoReturn }),
               `${selectedCity.name} (${q}, ${r}) 목표로 공성 출진했습니다!`,
               () => setSelectedCoord(null)
-            )
-          }
+            );
+          }}
           onCreateRally={(input) => {
             handleCreateRally(input);
             setSelectedCoord(null);
           }}
-          onFieldSupply={s6.handleFieldSupply}
+          onFieldSupply={isGuestPreview ? guestPlay.handleFieldSupply : s6.handleFieldSupply}
           onOpenRecruit={() => {
             setCastleDefaultTab("CASTLE");
             setModal("CASTLE");
@@ -1558,7 +1872,7 @@ export function GameViewportClient({
             openChronicleModal("RALLY");
             setSelectedCoord(null);
           }}
-          onToggleBookmark={s5.handleToggleBookmark}
+          onToggleBookmark={isGuestPreview ? guestPlay.handleToggleBookmark : s5.handleToggleBookmark}
           onClose={() => setSelectedCoord(null)}
         />
       )}
@@ -1580,7 +1894,11 @@ export function GameViewportClient({
             isPending={isPending}
             roadStepCount={previewRoadSteps.length}
             autoReplaceVictim={autoReplaceVictim}
-            onDispatchMarch={(squadId, q, r, autoReturn) =>
+            onDispatchMarch={(squadId, q, r, autoReturn) => {
+              if (isGuestPreview) {
+                guestPlay.handleDispatchMarch(squadId, q, r, autoReturn, () => setSelectedCoord(null));
+                return;
+              }
               runAction(
                 () => dispatchMarchAction({ squadId, targetQ: q, targetR: r, autoReturn }),
                 `(${q}, ${r}) 목표로 출진했습니다!`,
@@ -1588,19 +1906,25 @@ export function GameViewportClient({
                   soundEngine.playWarDrum();
                   setSelectedCoord(null);
                 }
-              )
-            }
-            onRecallSquad={handleRecallSquad}
-            onFieldSupply={s6.handleFieldSupply}
+              );
+            }}
+            onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
+            onFieldSupply={isGuestPreview ? guestPlay.handleFieldSupply : s6.handleFieldSupply}
             onRelocateCapital={(q, r) => { s6.handleRelocateCapital(q, r); setSelectedCoord(null); }}
-            onScoutTile={s5.handleScoutTile}
-            onToggleBookmark={s5.handleToggleBookmark}
+            onScoutTile={isGuestPreview ? guestPlay.handleScoutTile : s5.handleScoutTile}
+            onToggleBookmark={isGuestPreview ? guestPlay.handleToggleBookmark : s5.handleToggleBookmark}
             onAttackBoss={(bossId, squadId) => { handleAttackBoss(bossId, squadId); setSelectedCoord(null); }}
             onBreakthroughStack={handleBreakthroughStack}
             onSpawnAiStackAtTile={(q, r) => handleSpawnEnemyGarrisonAt(q, r, "STANDARD")}
             onCreateRally={(input) => { handleCreateRally(input); setSelectedCoord(null); }}
-            onTileAction={handleTileAction}
-            onAbandonTile={(q, r) => runAction(() => abandonTileAction({ q, r }), `(${q}, ${r}) 영토를 포기했습니다.`, () => setSelectedCoord(null))}
+            onTileAction={isGuestPreview ? guestPlay.handleTileAction : handleTileAction}
+            onAbandonTile={(q, r) => {
+              if (isGuestPreview) {
+                guestPlay.handleAbandonTile(q, r, () => setSelectedCoord(null));
+                return;
+              }
+              runAction(() => abandonTileAction({ q, r }), `(${q}, ${r}) 영토를 포기했습니다.`, () => setSelectedCoord(null));
+            }}
             onOpenMyCastle={() => { setCastleDefaultTab("CASTLE"); setModal("CASTLE"); setSelectedCoord(null); }}
             onOpenMySquad={() => { setSquadDefaultViewMode("SQUAD"); setModal("SQUAD"); setSelectedCoord(null); }}
             onClose={() => setSelectedCoord(null)}
@@ -1677,6 +2001,9 @@ export function GameViewportClient({
                 window.localStorage.setItem(loungeStorageKey, JSON.stringify(nextSel));
               } catch {
                 // 무시
+              }
+              if (isGuestPreview) {
+                guestPlay.applyLoungeSelection(nextSel, choice);
               }
               setStarterGeneral(choice);
               setLoopStamina(choice.startingStamina);
@@ -1864,12 +2191,16 @@ export function GameViewportClient({
           killStreakSkin={siegeArena.killStreakSkin}
           defeatBrandSkin={siegeArena.defeatBrandSkin}
           activeStatusText={siegeArena.activeStatusText}
-          onChangeSpeed={(spd) =>
+          onChangeSpeed={(spd) => {
+            if (isGuestPreview) {
+              guestPlay.handleChangeSpeed(spd);
+              return;
+            }
             runAction(
               () => setSeasonSpeedAction({ speedMultiplier: spd }),
               `시즌 가상 시계 배속을 ${spd}x로 전환했습니다.`
-            )
-          }
+            );
+          }}
           onTriggerAiTick={() => {
             void handleTriggerAiTick(false);
           }}
@@ -1907,27 +2238,55 @@ export function GameViewportClient({
           if (cTab) setCastleDefaultTab(cTab);
           setModal(next);
         }}
-        sprint6={s6}
+        sprint6={
+          isGuestPreview
+            ? {
+                ...s6,
+                handleFieldSupply: guestPlay.handleFieldSupply,
+                handleEmergencyDraft: guestPlay.handleEmergencyDraft,
+              }
+            : s6
+        }
         chronicleDefaultTab={chronicleDefaultTab}
         lastExpedition={lastExpedition}
         lastPull={lastPull}
         onUpgradeBuilding={(buildingKey: BuildingKey) =>
-          runAction(() => upgradeBuildingAction({ buildingKey }), "건물 증축이 완료되었습니다.", () => soundEngine.playFanfare(false))
+          isGuestPreview
+            ? guestPlay.handleUpgradeBuilding(buildingKey)
+            : runAction(() => upgradeBuildingAction({ buildingKey }), "건물 증축이 완료되었습니다.", () => soundEngine.playFanfare(false))
         }
         onRecruitTroops={(amount: number) =>
-          runAction(() => recruitTroopsAction({ amount }), `예비병 ${amount.toLocaleString()}명을 징병했습니다.`, () => soundEngine.playWarDrum())
+          isGuestPreview
+            ? guestPlay.handleRecruitTroops(amount)
+            : runAction(() => recruitTroopsAction({ amount }), `예비병 ${amount.toLocaleString()}명을 징병했습니다.`, () => soundEngine.playWarDrum())
         }
-        onHealWounded={handleHealWounded}
-        onMarketTrade={handleMarketTrade}
-        onRunExpedition={handleRunExpedition}
-        onSetPolicy={(policyCode: PolicyCode) => runAction(() => setPolicyAction({ policyCode }), "군주 치세 정책이 변경되었습니다.")}
-        onCollectTax={s5.handleCollectTax}
+        onHealWounded={isGuestPreview ? guestPlay.handleHealWounded : handleHealWounded}
+        onMarketTrade={isGuestPreview ? guestPlay.handleMarketTrade : handleMarketTrade}
+        onRunExpedition={
+          isGuestPreview
+            ? () => guestPlay.handleRunExpedition(setLastExpedition)
+            : handleRunExpedition
+        }
+        onSetPolicy={(policyCode: PolicyCode) =>
+          isGuestPreview
+            ? guestPlay.handleSetPolicy(policyCode)
+            : runAction(() => setPolicyAction({ policyCode }), "군주 치세 정책이 변경되었습니다.")
+        }
+        onCollectTax={isGuestPreview ? guestPlay.handleCollectTax : s5.handleCollectTax}
         onAssignOfficer={s5.handleAssignOfficer}
         onAwakenOrUpgradeTactic={s5.handleAwakenOrUpgradeTactic}
         onDonateAllianceTech={s5.handleDonateAllianceTech}
         onUpdateAllianceNotice={s5.handleUpdateAllianceNotice}
-        onSaveSquad={(params) => runAction(() => configureSquadAction(params), "부대 편성 및 전술 진형이 저장되었습니다.")}
-        onUpgradeGeneral={(params) => runAction(() => upgradeGeneralAction(params), "장수 전법 장착 및 능력치 배분이 적용되었습니다.")}
+        onSaveSquad={(params) =>
+          isGuestPreview
+            ? guestPlay.handleSaveSquad(params)
+            : runAction(() => configureSquadAction(params), "부대 편성 및 전술 진형이 저장되었습니다.")
+        }
+        onUpgradeGeneral={(params) =>
+          isGuestPreview
+            ? guestPlay.handleUpgradeGeneral(params)
+            : runAction(() => upgradeGeneralAction(params), "장수 전법 장착 및 능력치 배분이 적용되었습니다.")
+        }
         onEquipItem={(equipmentId, pgId) => runAction(() => equipItemAction({ equipmentId, pgId }), pgId ? "장수 보물을 장착했습니다." : "장수 보물을 해제했습니다.", () => soundEngine.playFanfare(false))}
         onGachaPull={handleGachaPull}
         onFreeGachaPull={handleFreeGachaPull}
@@ -1959,7 +2318,9 @@ export function GameViewportClient({
         onLaunchBrandPreviewOnMap={() => siegeArena.launchBowlingStrikeDemo("ROAD_CONSTRUCTION")}
         onToggleTileLevels={() => setShowTileLevels((v) => !v)}
         onToggleSupplyRange={() => setShowSupplyRange((v) => !v)}
-        onUpdateQol={handleUpdateQol}
+        onUpdateQol={isGuestPreview ? guestPlay.handleUpdateQol : handleUpdateQol}
+        isGuestPreview={isGuestPreview}
+        onResetGuestData={guestPlay.resetGuestData}
         onCloseCastle={() => { setCastleDefaultTab("CASTLE"); setModal("NONE"); }}
         onCloseModal={() => setModal("NONE")}
       />

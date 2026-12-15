@@ -70,7 +70,7 @@ export function buildUserPersistenceSummary(params: {
     storageMode: isServerBacked ? "SERVER_DB" : "GUEST_DEMO",
     storageBadgeLabel: isServerBacked
       ? "로그인 계정 · Supabase vertical_game 서버 저장"
-      : "게스트 데모 · 임시 격리 저장 (로그인 데이터와 분리)",
+      : "게스트 플레이 중 · 이 기기 로컬 저장 (서버·로그인 계정과 분리)",
     seasonNumber: params.season.seasonNumber ?? 1,
     seasonId: params.season.id,
     factionAndRoleLabel,
@@ -78,7 +78,7 @@ export function buildUserPersistenceSummary(params: {
     resourcesSummary,
     isolationNote: isServerBacked
       ? "시즌(seasons) · 자원/건물(players) · 무장(player_generals) · 부대(squads)는 DB 영속화, 라운지 역할은 계정별 키로 분리 저장"
-      : "게스트 데모 상태는 guest_demo 전용 키와 메모리 시드에만 유지되며 운영 DB·로그인 계정에 기록되지 않습니다.",
+      : "게스트 플레이 기록은 이 기기 브라우저(guest_demo 전용 키)에만 저장되며 운영 DB·로그인 계정에 기록되지 않습니다.",
   };
 }
 

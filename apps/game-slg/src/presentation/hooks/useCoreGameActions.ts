@@ -25,7 +25,7 @@ interface UseCoreGameActionsParams {
 }
 
 const GUEST_PREVIEW_BLOCK_MSG =
-  "게스트 프리뷰(읽기 전용)에서는 저장·출진·등용 등 운영 DB 변경이 차단됩니다.";
+  "서버 연맹·실제 계정 등용은 로그인 후 이용할 수 있습니다. 게스트 플레이에서는 편성·출진·전투·막사·도로·공성·내정을 로컬에서 자유롭게 플레이하세요!";
 
 /** 등용 · 패업임무 · 의관치료 · 시장교역 · 탐방 · 타일작전 공통 서버 액션 핸들러 훅 */
 export function useCoreGameActions({
