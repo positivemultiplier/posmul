@@ -7,7 +7,7 @@ import {
   MUSE_PROP_ANCHOR_Y,
   MUSE_SQUARE_ASSETS,
 } from "../assets/muse-square-assets";
-import type { LabelCollisionRegistry } from "./label-layout";
+import { LABEL_PRIORITY, type LabelCollisionRegistry } from "./label-layout";
 
 type BossTroopKind = "CAVALRY" | "ARCHER" | "SIEGE" | "INFANTRY";
 
@@ -307,7 +307,7 @@ function drawAliveWorldBoss(
     return;
   }
 
-  // 4. 스프라이트 바로 아래 고정 명패 (충돌 회피 적용)
+  // 4. 스프라이트 바로 아래 고정 명패 (우선순위 3: 보스 — 내 부대와 겹치면 2칸 회피 후 숨김)
   const titleText = `Lv.${boss.level} ${boss.name}`;
   ctx.font = "bold 10px sans-serif";
   const plateW = Math.max(114, Math.ceil(ctx.measureText(titleText).width) + 22);
@@ -315,8 +315,16 @@ function drawAliveWorldBoss(
   const rawPlateX = x - plateW / 2;
   const rawPlateY = y + 12;
   const placed = labelRegistry
-    ? labelRegistry.place(rawPlateX, rawPlateY, plateW, plateH)
+    ? labelRegistry.tryPlace(rawPlateX, rawPlateY, plateW, plateH, {
+        priority: LABEL_PRIORITY.BOSS,
+        maxShiftSteps: 2,
+        hideOnOverlap: true,
+      })
     : { x: rawPlateX, y: rawPlateY };
+  if (!placed) {
+    ctx.restore();
+    return;
+  }
   const plateX = placed.x;
   const plateY = placed.y;
   const centerLabelX = plateX + plateW / 2;

@@ -351,55 +351,13 @@ export function drawStrategicMacroOverlay(params: StrategicMacroParams): void {
     ctx.restore();
   }
 
-  // 2. 5대 성채 대형 전략 깃발 배지
-  const cityScale = Math.min(1.55, 0.92 * invScale * 0.72);
-  for (const city of cities) {
-    const { x, y } = new HexCoord(city.centerQ, city.centerR).toPixel(hexSize);
-    if (x < minX || x > maxX || y < minY || y > maxY) continue;
-
-    const isImperial = city.tier === 1;
-    const bannerColor =
-      city.status === "HOLDING"
-        ? "#991B1B"
-        : city.status === "DONATED"
-          ? "#065F46"
-          : isImperial
-            ? "#92400E"
-            : "#1E3A5F";
-    const borderColor =
-      city.status === "HOLDING" ? "#FCA5A5" : city.status === "DONATED" ? "#6EE7B7" : "#FACC15";
-
-    drawMacroBannerFlag({
-      ctx,
-      x,
-      y: y - hexSize * 0.55,
-      bannerColor,
-      borderColor,
-      emblem: isImperial ? "황" : city.tier === 2 ? "도" : "주",
-      label: city.name,
-      scale: isImperial ? cityScale * 1.15 : cityScale,
-      wavePhase: nowMs / 240 + city.centerQ,
-    });
-  }
-
-  // 3. 세력별 핵심 군주 본성 대형 깃발 배지
-  const playerScale = Math.min(1.3, 0.78 * invScale * 0.7);
-  for (const p of players) {
-    const { x, y } = new HexCoord(p.homeQ, p.homeR).toPixel(hexSize);
-    if (x < minX || x > maxX || y < minY || y > maxY) continue;
-
-    drawMacroBannerFlag({
-      ctx,
-      x,
-      y: y - hexSize * 0.4,
-      bannerColor: p.colorHex,
-      borderColor: p.factionType === "USER" ? "#FDE047" : "#E2E8F0",
-      emblem: p.nickname.slice(0, 1) || "군",
-      label: p.nickname,
-      scale: playerScale,
-      wavePhase: nowMs / 270 + p.homeQ + p.homeR,
-    });
-  }
+  // 전략 줌(0.50x)에서는 주(州) 대지명 + 5대 성채 도시명(city-label-overlay) + 경로선 + 군단 덩어리만 깔끔히 유지
+  // (중복 성채 깃발 및 개별 본성 깃발 생략)
+  void cities;
+  void players;
+  void invScale;
+  void nowMs;
+  void drawMacroBannerFlag;
 
   ctx.restore();
 }

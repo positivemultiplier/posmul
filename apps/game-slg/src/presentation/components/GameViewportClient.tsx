@@ -30,6 +30,7 @@ import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { HexMapCanvas, type AtmosphereMode, type GarrisonedSquadMarker, type ViewportTileBounds } from "../canvas/HexMapCanvas";
+import type { InWorldKillStreakEvent } from "../canvas/inworld-killstreak-vfx";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "../canvas/live-battle-march-overlay";
 import { useCoreGameActions } from "../hooks/useCoreGameActions";
 import { useSiegeBowlingArena } from "../hooks/useSiegeBowlingArena";
@@ -46,7 +47,6 @@ import { GameModalLayer, type ActiveModal } from "./GameModalLayer";
 import { GarrisonBreakthroughModal } from "./GarrisonBreakthroughModal";
 import { MapControlWidget, type ZoomCommand } from "./MapControlWidget";
 import { MinimapOverlay } from "./MinimapOverlay";
-import { MusouStreakBanner, type MusouBannerState } from "./MusouStreakBanner";
 import { NpcCityInspectorOverlay } from "./NpcCityInspectorOverlay";
 import { QuestAndRankHud } from "./QuestAndRankHud";
 import { RightSquadsHud } from "./RightSquadsHud";
@@ -92,10 +92,9 @@ export function GameViewportClient({
   const [atmosphere, setAtmosphere] = useState<AtmosphereMode>("DAY");
   const [enemyStacksByKey, setEnemyStacksByKey] = useState<Record<string, TileGarrisonStack>>({});
   const [breakthroughResult, setBreakthroughResult] = useState<GarrisonBreakthroughResult | null>(null);
-  const [pendingBreakthroughResult, setPendingBreakthroughResult] = useState<GarrisonBreakthroughResult | null>(null);
   const [liveMarchArrows, setLiveMarchArrows] = useState<ReadonlyArray<LiveMarchArrowEvent>>([]);
   const [liveClashBursts, setLiveClashBursts] = useState<ReadonlyArray<LiveClashBurstEvent>>([]);
-  const [musouBanner, setMusouBanner] = useState<MusouBannerState | null>(null);
+  const [extraInWorldStreaks, setExtraInWorldStreaks] = useState<ReadonlyArray<InWorldKillStreakEvent>>([]);
   const actionTimersRef = useRef<number[]>([]);
   const [zoomCommand, setZoomCommand] = useState<ZoomCommand | null>(null);
   const [devLabOpen, setDevLabOpen] = useState<boolean>(false);
@@ -140,15 +139,10 @@ export function GameViewportClient({
     setAtmosphere((prev) => (prev === "DAY" ? "DUSK" : prev === "DUSK" ? "NIGHT" : "DAY"));
   };
   const triggerZoomDelta = (delta: number) => {
-    setIsStrategicZoom(false);
     setZoomCommand({ delta, nonce: Date.now() });
   };
   const toggleStrategicZoom = () => {
-    setIsStrategicZoom((prev) => {
-      const next = !prev;
-      setZoomCommand({ targetZoom: next ? 0.5 : 1.05, nonce: Date.now() });
-      return next;
-    });
+    setZoomCommand({ toggleStrategic: true, nonce: Date.now() });
   };
 
   const showToast = useCallback(
@@ -236,11 +230,11 @@ export function GameViewportClient({
         centerR: snapshot.myPlayer?.homeR ?? 20,
         tiles: snapshot.tiles,
         players: snapshot.players,
+        cities: snapshot.cities,
         nowMs: ambientNowMs,
         radius: 12,
-        targetUnitCount: 20,
       }),
-    [snapshot.season.id, snapshot.myPlayer?.homeQ, snapshot.myPlayer?.homeR, snapshot.tiles, snapshot.players, ambientNowMs]
+    [snapshot.season.id, snapshot.myPlayer?.homeQ, snapshot.myPlayer?.homeR, snapshot.tiles, snapshot.players, snapshot.cities, ambientNowMs]
   );
 
   const squadTroopById = useMemo(() => {
@@ -327,6 +321,7 @@ export function GameViewportClient({
       side: "ENEMY",
       stackCount: g.stackCount,
       accentHex: g.aiTier === "L2_WARLORD" ? "#FBBF24" : "#E879F9",
+      aiRole: g.aiRole,
     }));
 
     return [...friendlyMarkers, ...enemyMarkers, ...ambientMarkers];
@@ -556,7 +551,6 @@ export function GameViewportClient({
       actionTimersRef.current = [];
       setSelectedCoord(null);
       setBreakthroughResult(null);
-      setPendingBreakthroughResult(res);
       setFocusCoord({ q, r, nonce: Date.now() });
 
       const t0 = Date.now();
@@ -565,7 +559,7 @@ export function GameViewportClient({
       const enemyRetreatMs = 3400;
       const myReturnMs = 2000;
 
-      // 1) T=0~1.35s: 아군 황금 돌격 화살표 + 부대 이동!
+      // 1) T=0~1.35s: 아군 황금 돌격 화살표 + 부대 이동! (화면 전체 팝업 없이 인-월드 연출만!)
       soundEngine.playMarchCavalry();
       const chargeArrowId = `charge-${t0}`;
       setLiveMarchArrows((prev) => [
@@ -584,16 +578,6 @@ export function GameViewportClient({
           badgeText: `⚔ ${leadName} 전속 돌격!`,
         },
       ]);
-      setMusouBanner({
-        id: `banner-charge-${t0}`,
-        streakCount: 0,
-        title: `⚔️ ${leadName} · 적 주둔 방어선 전속 돌격!`,
-        subtitle: `(${originQ}, ${originR}) → (${q}, ${r}) 목표 화살표 진격 중...`,
-        commanderName: leadName,
-        portraitUrl: leadPortrait,
-        isMusou: false,
-        isComplete: false,
-      });
 
       // 2) T=1.35s + i*0.95s: 각 연전마다 쌍검 불꽃 충돌 + 적 주둔 수 실시간 감소 + 패배 적군 본성으로 귀환 화살표 발사!!
       let runningStack: TileGarrisonStack = stack;
@@ -691,18 +675,25 @@ export function GameViewportClient({
             ]);
           }
 
-          setMusouBanner({
-            id: `banner-bout-${now}-${idx}`,
-            streakCount: runningWins,
-            title: clashText,
-            subtitle: bout.enemySentHome
-              ? `[${bout.enemyCommanderName}] 격파 → 본성(${unitSpec?.homeQ ?? 24},${unitSpec?.homeR ?? 12})으로 강제 귀환 중!`
-              : `[${bout.enemyCommanderName}] 잔여 ${bout.enemyTroopsAfter.toLocaleString()}명 저항 · 후속 부대 투입 준비!`,
-            commanderName: leadName,
-            portraitUrl: leadPortrait,
-            isMusou: isGrandMusou,
-            isComplete: false,
-          });
+          // 3연참 이상 또는 천하무쌍: 교전 타일 위 인-월드 연출로 표시 (천하무쌍 최소 2.8초 >= 1.5초 보장, 전체 팝업 금지!)
+          if (runningWins >= 3 || isGrandMusou) {
+            setExtraInWorldStreaks([
+              {
+                id: `bt-streak-${now}-${idx}`,
+                q,
+                r,
+                startMs: now,
+                endMs: now + (isGrandMusou ? 2800 : 1600),
+                streakCount: Math.max(3, runningWins),
+                meritEarned: res.meritEarned,
+                isMusou: isGrandMusou,
+                playerNickname: snapshot.myPlayer?.nickname ?? leadName,
+                portraitUrl: leadPortrait,
+                skinId: siegeArena.killStreakSkin,
+                tauntMessage: runningWins >= 5 ? "내 앞을 막는 자, 모두 본성으로 돌아가라!" : undefined,
+              },
+            ]);
+          }
         }, delay);
         actionTimersRef.current.push(timerId);
       });
@@ -728,29 +719,29 @@ export function GameViewportClient({
           },
         ]);
 
-        setMusouBanner({
-          id: `banner-final-${now}`,
-          streakCount: res.streakCount,
-          title: res.fullyCleared
-            ? "👑 천하무쌍(天下無雙)!! 적 방어선 완파!"
-            : res.streakTitle,
-          subtitle: `적 ${res.enemiesSentHomeCount}부대 본성 강제 귀환 · 전공 +${res.meritEarned.toLocaleString()}`,
-          commanderName: leadName,
-          portraitUrl: leadPortrait,
-          isMusou: res.fullyCleared || res.streakCount >= 3,
-          isComplete: true,
-        });
+        if (res.fullyCleared || res.streakCount >= 3) {
+          setExtraInWorldStreaks([
+            {
+              id: `bt-final-${now}`,
+              q,
+              r,
+              startMs: now,
+              endMs: now + 3200,
+              streakCount: Math.max(3, res.streakCount),
+              meritEarned: res.meritEarned,
+              isMusou: res.fullyCleared || res.meritEarned >= 3000,
+              playerNickname: snapshot.myPlayer?.nickname ?? leadName,
+              portraitUrl: leadPortrait,
+              skinId: siegeArena.killStreakSkin,
+              tauntMessage: res.streakCount >= 5 ? "내 앞을 막는 자, 모두 본성으로 돌아가라!" : undefined,
+            },
+          ]);
+        }
 
         const modalTimer = window.setTimeout(() => {
           setBreakthroughResult(res);
-          setPendingBreakthroughResult(null);
-        }, 1600);
+        }, 2400);
         actionTimersRef.current.push(modalTimer);
-
-        const clearBannerTimer = window.setTimeout(() => {
-          setMusouBanner(null);
-        }, 5500);
-        actionTimersRef.current.push(clearBannerTimer);
       }, finishDelay);
       actionTimersRef.current.push(finishTimer);
     },
@@ -760,6 +751,7 @@ export function GameViewportClient({
       snapshot.mySquads,
       snapshot.myGenerals,
       snapshot.allGenerals,
+      siegeArena.killStreakSkin,
       persistStacks,
       showToast,
     ]
@@ -781,8 +773,10 @@ export function GameViewportClient({
         activeMarches={combinedActiveMarches}
         garrisonedSquads={garrisonedSquads}
         squadTroopById={squadTroopById}
+        marchRoleById={ambientAi.marchRoleById}
         liveMarchArrows={liveMarchArrows}
         liveClashBursts={combinedClashBursts}
+        extraInWorldStreaks={extraInWorldStreaks}
         siegeBowlingOverlay={siegeArena.overlay}
         previewRoadSteps={previewRoadSteps}
         worldBosses={snapshot.worldBosses}
@@ -800,6 +794,7 @@ export function GameViewportClient({
           setSelectedCoord({ q, r });
         }}
         onViewportBoundsChange={setViewportBounds}
+        onStrategicZoomChange={setIsStrategicZoom}
       />
 
       {/* 상단 자원 & 시즌 HUD + 실시간 천하 전황 속보 티커 */}
@@ -969,27 +964,7 @@ export function GameViewportClient({
         onSendMessage={handleSendChat}
       />
 
-      {/* 연참 돌파 · 천하무쌍(天下無雙) 실시간 전장 액션 배너 */}
-      {musouBanner && (
-        <MusouStreakBanner
-          banner={musouBanner}
-          onOpenReport={() => {
-            soundEngine.playClick();
-            const targetRes = pendingBreakthroughResult ?? breakthroughResult;
-            if (targetRes) {
-              // 스킵 시 최종 스택 상태를 즉시 확정 동기화
-              const key = `${targetRes.q},${targetRes.r}`;
-              const nextMap = { ...enemyStacksByKey };
-              if (targetRes.updatedStack) nextMap[key] = targetRes.updatedStack;
-              else delete nextMap[key];
-              persistStacks(nextMap);
-              setBreakthroughResult(targetRes);
-              setPendingBreakthroughResult(null);
-            }
-            setMusouBanner(null);
-          }}
-        />
-      )}
+      {/* 연참·천하무쌍은 화면 전체 팝업(MusouStreakBanner) 대신 교전 타일 위 인-월드 VFX로만 렌더링! */}
 
       {/* 토스트 알림 (상단 전광판과 겹치지 않도록 하단 분리!) */}
       {toast && (
@@ -1192,7 +1167,11 @@ export function GameViewportClient({
           onChangeDefeatBrandSkin={siegeArena.setDefeatBrandSkin}
           onLaunchBowling={siegeArena.launchBowlingStrikeDemo}
           onLaunchCitySiege={siegeArena.launchCitySiegeWithNpcRetreatDemo}
-          onClearArena={siegeArena.clearArena}
+          onLaunchStreakMoment={siegeArena.launchStreakMomentPreview}
+          onClearArena={() => {
+            siegeArena.clearArena();
+            setExtraInWorldStreaks([]);
+          }}
           onClose={() => setDevLabOpen(false)}
         />
       )}

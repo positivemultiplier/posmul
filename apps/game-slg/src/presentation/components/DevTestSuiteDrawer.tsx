@@ -39,6 +39,7 @@ interface DevTestSuiteDrawerProps {
   readonly onChangeDefeatBrandSkin: (id: DefeatBrandSkinId) => void;
   readonly onLaunchBowling: (siteKind: BowlingStrikeScenario["siteKind"]) => void;
   readonly onLaunchCitySiege: () => void;
+  readonly onLaunchStreakMoment?: (moment: "TRIPLE_IGNITE" | "MUSOU") => void;
   readonly onClearArena: () => void;
   readonly onClose: () => void;
 }
@@ -67,6 +68,7 @@ export function DevTestSuiteDrawer({
   onChangeDefeatBrandSkin,
   onLaunchBowling,
   onLaunchCitySiege,
+  onLaunchStreakMoment,
   onClearArena,
   onClose,
 }: DevTestSuiteDrawerProps) {
@@ -234,6 +236,31 @@ export function DevTestSuiteDrawer({
                 <span className="block text-[8.5px] text-sky-300">×16+전선</span>
               </button>
             </div>
+
+            {onLaunchStreakMoment && (
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onLaunchStreakMoment("TRIPLE_IGNITE");
+                    onClose();
+                  }}
+                  className="rounded-[3px] border border-cyan-400/70 bg-cyan-950/60 px-2 py-1.5 text-[10px] font-black text-cyan-200 hover:bg-cyan-900/70"
+                >
+                  🔥 3연참 점화 순간
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onLaunchStreakMoment("MUSOU");
+                    onClose();
+                  }}
+                  className="rounded-[3px] border border-yellow-400/75 bg-amber-950/70 px-2 py-1.5 text-[10px] font-black text-yellow-200 hover:bg-amber-900/70"
+                >
+                  👑 천하무쌍 순간
+                </button>
+              </div>
+            )}
 
             <button
               type="button"

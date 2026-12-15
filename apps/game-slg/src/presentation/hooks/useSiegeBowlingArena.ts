@@ -209,10 +209,10 @@ export function useSiegeBowlingArena({
           friendlyCount: siteKind === "PIER_CHOKE" ? 44 : undefined,
           corpsBanner:
             siteKind === "PIER_CHOKE"
-              ? "형양군단 x39"
+              ? `형양군단 ×${pinCount}`
               : siteKind === "SIEGE_CONVOY"
-                ? "공성 운송단 x14"
-                : "도로 공병대 x12",
+                ? `공성 운송단 ×${pinCount}`
+                : `도로 공병대 ×${pinCount}`,
           isHotChokeTile: true,
         },
       ];
@@ -255,9 +255,9 @@ export function useSiegeBowlingArena({
       setActiveStatusText(`🔥 ${scenario.battleSiteLabel} 볼링 스트라이크 돌격 개시!`);
       onToast("ok", `🔥 [${scenario.battleSiteLabel}] 초고속 볼링 스트라이크 360° 산개 귀환 개시!`);
 
-      // 0.36초 초고속 따다다닥! 연쇄 격파 + 화살비 + 곡선 산개 + 인월드 3/4/5/10연참 소용돌이!
+      // 0.56초 연쇄 격파(0.5~0.8초 리듬 준수) + 화살비 + 곡선 산개 + 인월드 3/4/5/10연참 소용돌이!
       scenario.steps.forEach((step, idx) => {
-        const fastDelay = 650 + idx * 360;
+        const fastDelay = 650 + idx * 560;
         const timerId = window.setTimeout(() => {
           const now = Date.now();
           const remaining = Math.max(0, pinCount - step.stepIndex);
@@ -303,6 +303,7 @@ export function useSiegeBowlingArena({
             arcHeight: 48 + aIdx * 16,
           }));
 
+          const isMusouStep = step.streakCount >= 10 || remaining === 0;
           const streakEvent: InWorldKillStreakEvent | null =
             step.streakCount >= 3
               ? {
@@ -310,12 +311,14 @@ export function useSiegeBowlingArena({
                   q: baseQ,
                   r: baseR,
                   startMs: now,
-                  endMs: now + (step.streakCount >= 10 || remaining === 0 ? 3600 : 1200),
+                  // 천하무쌍은 최소 1.5초 이상(3.8초) 확실히 유지, 일반 연참도 1.6초 유지
+                  endMs: now + (isMusouStep ? 3800 : 1600),
                   streakCount: step.streakCount,
+                  isMusou: isMusouStep,
                   playerNickname: hero.nickname,
                   portraitUrl: hero.portraitUrl,
                   skinId: killStreakSkin,
-                  tauntMessage: step.streakCount >= 4 ? skin.defaultTaunt : undefined,
+                  tauntMessage: step.streakCount >= 5 ? skin.defaultTaunt : undefined,
                 }
               : null;
 
@@ -414,7 +417,7 @@ export function useSiegeBowlingArena({
         kind: "SIEGE_RAM",
         title: "보강 충차",
         stackCount: 16,
-        corpsBanner: "호표기 공성단 x39",
+        corpsBanner: "호표기 공성단 ×16",
         isHotChokeTile: true,
         ramTargetQ: targetCity.centerQ,
         ramTargetR: targetCity.centerR,
@@ -729,6 +732,81 @@ export function useSiegeBowlingArena({
     });
   }, [clearTimers, resolveMyHero, cities, killStreakSkin, defeatBrandSkin, onFocusCoord, onZoomTo, onToast]);
 
+  /**
+   * 3. [3연참 점화 / 천하무쌍 순간 즉시 프리뷰] — 교전 타일 위 인-월드 연출을 4.5초 안정적으로 재현 (화면 전체 팝업 없음!)
+   */
+  const launchStreakMomentPreview = useCallback(
+    (moment: "TRIPLE_IGNITE" | "MUSOU") => {
+      clearTimers();
+      setVictorySummary(null);
+      const hero = resolveMyHero();
+      const targetCity = cities[0];
+      const baseQ = targetCity ? Math.max(5, targetCity.centerQ - 3) : Math.min(35, hero.homeQ + 3);
+      const baseR = targetCity ? Math.max(5, targetCity.centerR + 2) : Math.min(35, hero.homeR + 1);
+      const skin = KILL_STREAK_SKINS[killStreakSkin];
+      const now = Date.now();
+      const isMusou = moment === "MUSOU";
+
+      onFocusCoord(baseQ, baseR);
+      onZoomTo(1.18);
+      soundEngine.playWarDrum();
+      if (isMusou) soundEngine.playLevelupChime();
+
+      setOverlay({
+        forwardCamps: [],
+        roadChain: [],
+        siegeSites: [
+          {
+            id: `preview-site-${now}`,
+            q: baseQ,
+            r: baseR,
+            kind: "SIEGE_RAM",
+            title: isMusou ? "천하무쌍 결전지" : "3연참 점화 전선",
+            stackCount: isMusou ? 12 : 5,
+            corpsBanner: isMusou ? "적 주력 군단 ×12" : undefined,
+            isHotChokeTile: true,
+          },
+        ],
+        additiveRays: [],
+        projectiles: [],
+        spriteMovements: [],
+        wallTickPops: [],
+        inWorldStreaks: [
+          {
+            id: `preview-streak-${moment}-${now}`,
+            q: baseQ,
+            r: baseR,
+            startMs: now,
+            endMs: now + 4500,
+            streakCount: isMusou ? 10 : 3,
+            meritEarned: isMusou ? 3600 : 900,
+            isMusou,
+            playerNickname: hero.nickname,
+            portraitUrl: hero.portraitUrl,
+            skinId: killStreakSkin,
+            tauntMessage: isMusou ? skin.defaultTaunt : undefined,
+          },
+        ],
+        liveCityHud: null,
+        shakeUntilMs: now + 260,
+        shakeIntensity: isMusou ? 7 : 4,
+      });
+
+      setActiveStatusText(
+        isMusou
+          ? "👑 [천하무쌍 순간 프리뷰] 교전 타일 위 10연참 · 천하무쌍 인-월드 연출 (4.5초 유지)"
+          : "🔥 [3연참 점화 순간 프리뷰] 교전 타일 위 3연참 카운터 점화 인-월드 연출 (4.5초 유지)"
+      );
+      onToast(
+        "ok",
+        isMusou
+          ? "👑 교전 타일 위 [천하무쌍] 인-월드 연출을 4.5초간 표시합니다."
+          : "🔥 교전 타일 위 [3연참 점화] 인-월드 연출을 4.5초간 표시합니다."
+      );
+    },
+    [clearTimers, resolveMyHero, cities, killStreakSkin, onFocusCoord, onZoomTo, onToast]
+  );
+
   return {
     overlay,
     killStreakSkin,
@@ -740,6 +818,7 @@ export function useSiegeBowlingArena({
     closeVictorySummary: () => setVictorySummary(null),
     launchBowlingStrikeDemo,
     launchCitySiegeWithNpcRetreatDemo,
+    launchStreakMomentPreview,
     clearArena,
   };
 }

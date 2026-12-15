@@ -48,7 +48,12 @@ export function applyGuestPreviewSnapshot(snapshot: WorldSnapshotDto): WorldSnap
   const isCleanLand = ({ q, r }: { q: number; r: number }): boolean => {
     if (occupiedCheck(q, r)) return false;
     const t = tileByKey.get(`${q},${r}`);
-    return Boolean(t && !t.cityId && t.terrain !== "MOUNTAIN" && t.terrain !== "RIVER");
+    if (!t || t.cityId || t.terrain === "MOUNTAIN" || t.terrain === "RIVER") return false;
+    // 성채 공성 교전 배지·명패와 부대 이름표(조조 8,400 등)가 겹치지 않도록 성채 중심과 최소 4타일 이격
+    for (const c of snapshot.cities) {
+      if (Math.abs(c.centerQ - q) + Math.abs(c.centerR - r) < 4) return false;
+    }
+    return true;
   };
   const openCamps = campCandidates.filter(isCleanLand);
   const openSquads = squadCandidates.filter(isCleanLand);

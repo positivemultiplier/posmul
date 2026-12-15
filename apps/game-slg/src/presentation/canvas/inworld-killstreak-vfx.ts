@@ -163,8 +163,8 @@ export function drawInWorldKillStreaksV2(params: {
     if (st.streakCount < 3 && !isTenMusou) continue;
     const p = Math.max(0, Math.min(1, (nowMs - st.startMs) / Math.max(1, st.endMs - st.startMs)));
     const { x, y } = new HexCoord(st.q, st.r).toPixel(hexSize);
-    // 교전 중심부(부두·성문·충차)를 가리지 않도록 위쪽으로 충분히 띄워 배치!
-    const cy = y - 116;
+    // 교전 타일 바로 위 고정 슬롯(이름표보다 최상위 패스에서 렌더링되어 항상 위에 표시!)
+    const cy = y - 96;
     const skin = KILL_STREAK_SKINS[st.skinId];
     const hasVortex = st.streakCount >= 4 || isTenMusou;
     const isSuperPenta = st.streakCount >= 5 || isTenMusou;

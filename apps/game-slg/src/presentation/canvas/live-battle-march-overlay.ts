@@ -43,6 +43,7 @@ export function drawAnimatedMarchArrowPath(params: {
   readonly dashed: boolean;
   readonly nowMs: number;
   readonly speedDivisor?: number;
+  readonly opacity?: number;
 }): void {
   const {
     ctx,
@@ -56,6 +57,7 @@ export function drawAnimatedMarchArrowPath(params: {
     dashed,
     nowMs,
     speedDivisor = 22,
+    opacity = 1,
   } = params;
 
   const dx = x2 - x1;
@@ -65,8 +67,9 @@ export function drawAnimatedMarchArrowPath(params: {
   const angle = Math.atan2(dy, dx);
 
   ctx.save();
-  // 1. 어두운 외곽 받침선 (지형 위에서도 화살표가 100% 선명하게!)
-  ctx.strokeStyle = "rgba(8, 12, 18, 0.72)";
+  ctx.globalAlpha = Math.max(0.1, Math.min(1, opacity));
+  // 1. 어두운 외곽 받침선 (지형 위에서도 화살표가 100% 선명하게! 옅은 AI 경로선은 받침도 은은하게)
+  ctx.strokeStyle = opacity >= 0.7 ? "rgba(8, 12, 18, 0.72)" : "rgba(8, 12, 18, 0.30)";
   ctx.lineWidth = lineWidth + 3.2;
   ctx.lineCap = "round";
   ctx.beginPath();
@@ -302,26 +305,26 @@ export function drawLiveBattleMarchEvents(params: {
       ctx.stroke();
     }
 
-    // 위로 솟아오르는 연참 칭호 + 데미지 팝업 텍스트
-    const floatY = y - 24 - p * 36;
+    // 위로 솟아오르는 연참 칭호 + 데미지 팝업 텍스트 (유닛 하단 이름표·병력수와 완전 분리된 상단 전용 슬롯!)
+    const floatY = y - 54 - p * 26;
     const textAlpha = p < 0.75 ? 1 : (1 - p) / 0.25;
     ctx.globalAlpha = Math.max(0, Math.min(1, textAlpha));
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
-    ctx.font = clash.isMusou ? '900 18px "Georgia", serif' : "900 13.5px sans-serif";
-    ctx.lineWidth = 4.5;
+    ctx.font = clash.isMusou ? '900 18px "Georgia", serif' : "900 11.5px sans-serif";
+    ctx.lineWidth = 4.2;
     ctx.strokeStyle = "rgba(18, 6, 4, 0.95)";
     ctx.strokeText(clash.streakText, x, floatY);
     ctx.fillStyle = clash.isMusou ? "#FEF08A" : "#FDBA74";
     ctx.fillText(clash.streakText, x, floatY);
 
     if (clash.damageText) {
-      ctx.font = "900 12px monospace";
-      ctx.lineWidth = 3.5;
-      ctx.strokeText(clash.damageText, x, floatY + 17);
+      ctx.font = "900 10.5px monospace";
+      ctx.lineWidth = 3.2;
+      ctx.strokeText(clash.damageText, x, floatY + 14);
       ctx.fillStyle = "#FCA5A5";
-      ctx.fillText(clash.damageText, x, floatY + 17);
+      ctx.fillText(clash.damageText, x, floatY + 14);
     }
 
     ctx.restore();

@@ -9,10 +9,12 @@ import type {
   PlayerEntity,
   WorldBossEntity,
 } from "@/domain/entities/game-models";
+import type { AiBattlefieldRole } from "@/domain/services/ai-ambient-battlefield.service";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import type { GarrisonedSquadMarker } from "./garrison-rematch-overlay";
 import { renderTopWorldOverlay } from "./hud-overlay-renderer";
+import type { InWorldKillStreakEvent } from "./inworld-killstreak-vfx";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "./live-battle-march-overlay";
 import type { SiegeBowlingOverlayData } from "./siege-bowling-vfx-overlay";
 import { MAP_HEX_SIZE, MAP_ISO_Y } from "./map-projection";
@@ -42,7 +44,12 @@ export interface ViewportTileBounds {
 export interface ZoomCommand {
   readonly targetZoom?: number;
   readonly delta?: number;
+  readonly toggleStrategic?: boolean;
   readonly nonce: number;
+}
+
+interface TargetCameraState extends WorldCameraState {
+  readonly lockCenterWorld?: { readonly x: number; readonly y: number };
 }
 
 interface MutableCameraState {
@@ -61,8 +68,10 @@ interface HexMapCanvasProps {
   readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
   readonly garrisonedSquads?: ReadonlyArray<GarrisonedSquadMarker>;
   readonly squadTroopById?: ReadonlyMap<string, TroopType>;
+  readonly marchRoleById?: ReadonlyMap<string, AiBattlefieldRole>;
   readonly liveMarchArrows?: ReadonlyArray<LiveMarchArrowEvent>;
   readonly liveClashBursts?: ReadonlyArray<LiveClashBurstEvent>;
+  readonly extraInWorldStreaks?: ReadonlyArray<InWorldKillStreakEvent>;
   readonly siegeBowlingOverlay?: SiegeBowlingOverlayData | null;
   readonly previewRoadSteps?: ReadonlyArray<{ readonly q: number; readonly r: number }>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
@@ -74,6 +83,7 @@ interface HexMapCanvasProps {
   readonly zoomCommand?: ZoomCommand | null;
   readonly onSelectTile: (q: number, r: number) => void;
   readonly onViewportBoundsChange?: (bounds: ViewportTileBounds) => void;
+  readonly onStrategicZoomChange?: (isStrategic: boolean) => void;
 }
 
 function clampZoom(z: number): number {
@@ -105,8 +115,10 @@ export function HexMapCanvas({
   activeRallies = EMPTY_ACTIVE_RALLIES,
   garrisonedSquads = EMPTY_GARRISONED_SQUADS,
   squadTroopById,
+  marchRoleById,
   liveMarchArrows,
   liveClashBursts,
+  extraInWorldStreaks,
   siegeBowlingOverlay,
   previewRoadSteps,
   selectedCoord,
@@ -118,6 +130,7 @@ export function HexMapCanvas({
   zoomCommand = null,
   onSelectTile,
   onViewportBoundsChange,
+  onStrategicZoomChange,
 }: HexMapCanvasProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const pixiHostRef = useRef<HTMLDivElement | null>(null);
@@ -128,7 +141,8 @@ export function HexMapCanvas({
   // Ref 기반 60fps 물리 카메라 상태 (React state 과다 리렌더 원천 제거)
   const cameraRef = useRef<MutableCameraState>(createInitialCamera());
   const velocityRef = useRef<{ vx: number; vy: number }>({ vx: 0, vy: 0 });
-  const targetCamRef = useRef<WorldCameraState | null>(null);
+  const targetCamRef = useRef<TargetCameraState | null>(null);
+  const preStrategicZoomRef = useRef<number>(1.0);
   const lastBoundsEmitMsRef = useRef<number>(0);
   const lastBoundsKeyRef = useRef<string>("");
 
@@ -165,8 +179,10 @@ export function HexMapCanvas({
     activeRallies,
     garrisonedSquads,
     squadTroopById,
+    marchRoleById,
     liveMarchArrows,
     liveClashBursts,
+    extraInWorldStreaks,
     siegeBowlingOverlay,
     previewRoadSteps,
     selectedCoord,
@@ -174,6 +190,7 @@ export function HexMapCanvas({
     showTileLevels,
     atmosphere,
     onViewportBoundsChange,
+    onStrategicZoomChange,
   });
   renderPropsRef.current = {
     tiles,
@@ -185,8 +202,10 @@ export function HexMapCanvas({
     activeRallies,
     garrisonedSquads,
     squadTroopById,
+    marchRoleById,
     liveMarchArrows,
     liveClashBursts,
+    extraInWorldStreaks,
     siegeBowlingOverlay,
     previewRoadSteps,
     selectedCoord,
@@ -194,6 +213,7 @@ export function HexMapCanvas({
     showTileLevels,
     atmosphere,
     onViewportBoundsChange,
+    onStrategicZoomChange,
   };
 
   // 1. PixiJS v8 WebGL 엔진 마운트
@@ -243,45 +263,68 @@ export function HexMapCanvas({
     };
   }, [focusCoord]);
 
-  // 4. zoomCommand 변경 시 targetZoom 또는 prev * delta로 부드러운 줌 전환
+  // 4. zoomCommand 변경 시 전략 줌 토글(직전 배율 기억·복귀) + 화면 중심 월드 좌표 100% 고정 유지!
   useEffect(() => {
     if (!zoomCommand) return;
     const base = targetCamRef.current ?? cameraRef.current;
-    const rawZoom =
-      zoomCommand.targetZoom !== undefined
-        ? zoomCommand.targetZoom
-        : zoomCommand.delta !== undefined
-          ? base.zoom * zoomCommand.delta
-          : base.zoom;
+    const safeBaseZoom = Math.max(0.01, base.zoom);
+    const centerWorldX = -base.x / safeBaseZoom;
+    const centerWorldY = -base.y / (safeBaseZoom * ISO_Y);
+
+    let rawZoom = base.zoom;
+    if (zoomCommand.toggleStrategic) {
+      if (base.zoom < 0.62) {
+        rawZoom = Math.max(0.68, preStrategicZoomRef.current || 1.0);
+      } else {
+        preStrategicZoomRef.current = base.zoom;
+        rawZoom = 0.5;
+      }
+    } else if (zoomCommand.targetZoom !== undefined) {
+      if (zoomCommand.targetZoom < 0.62 && base.zoom >= 0.62) {
+        preStrategicZoomRef.current = base.zoom;
+      }
+      rawZoom = zoomCommand.targetZoom;
+    } else if (zoomCommand.delta !== undefined) {
+      rawZoom = base.zoom * zoomCommand.delta;
+    }
+
     const nextZoom = clampZoom(rawZoom);
-    const ratio = nextZoom / Math.max(0.01, base.zoom);
+    if (nextZoom >= 0.62) {
+      preStrategicZoomRef.current = nextZoom;
+    }
     velocityRef.current = { vx: 0, vy: 0 };
     targetCamRef.current = {
-      x: base.x * ratio,
-      y: base.y * ratio,
+      x: -centerWorldX * nextZoom,
+      y: -centerWorldY * nextZoom * ISO_Y,
       zoom: nextZoom,
+      lockCenterWorld: { x: centerWorldX, y: centerWorldY },
     };
+    renderPropsRef.current.onStrategicZoomChange?.(nextZoom < 0.62);
   }, [zoomCommand]);
 
-  // 5. Non-passive 휠 이벤트 리스너 (부드러운 줌 보간 + 콘솔 passive 에러 0건)
+  // 5. Non-passive 휠 이벤트 리스너 (줌을 바꿔도 보던 화면 중심 100% 유지 + 콘솔 passive 에러 0건)
   useEffect(() => {
     const el = wrapperRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const rect = el.getBoundingClientRect();
-      const pointerX = e.clientX - rect.left - rect.width / 2;
-      const pointerY = e.clientY - rect.top - rect.height / 2;
       const factor = e.deltaY < 0 ? 1.12 : 0.89;
       const base = targetCamRef.current ?? cameraRef.current;
+      const safeBaseZoom = Math.max(0.01, base.zoom);
+      const centerWorldX = -base.x / safeBaseZoom;
+      const centerWorldY = -base.y / (safeBaseZoom * ISO_Y);
       const nextZoom = clampZoom(base.zoom * factor);
-      const ratio = nextZoom / Math.max(0.01, base.zoom);
+      if (nextZoom >= 0.62) {
+        preStrategicZoomRef.current = nextZoom;
+      }
       velocityRef.current = { vx: 0, vy: 0 };
       targetCamRef.current = {
-        x: pointerX - (pointerX - base.x) * ratio,
-        y: pointerY - (pointerY - base.y) * ratio,
+        x: -centerWorldX * nextZoom,
+        y: -centerWorldY * nextZoom * ISO_Y,
         zoom: nextZoom,
+        lockCenterWorld: { x: centerWorldX, y: centerWorldY },
       };
+      renderPropsRef.current.onStrategicZoomChange?.(nextZoom < 0.62);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -302,21 +345,31 @@ export function HexMapCanvas({
       const cam = cameraRef.current;
       const drag = dragRef.current;
 
-      // (A) 목표 카메라 스무스 활공/줌 보간 (lerp 0.16)
+      // (A) 목표 카메라 스무스 활공/줌 보간 (줌 전환 시 lockCenterWorld로 매 프레임 화면 중심 드리프트 0px 보장!)
       const target = targetCamRef.current;
       if (target && !drag.active) {
-        const dx = target.x - cam.x;
-        const dy = target.y - cam.y;
         const dz = target.zoom - cam.zoom;
-        cam.x += dx * CAMERA_LERP;
-        cam.y += dy * CAMERA_LERP;
         cam.zoom += dz * CAMERA_LERP;
-
-        if (Math.abs(dx) < 0.35 && Math.abs(dy) < 0.35 && Math.abs(dz) < 0.002) {
-          cam.x = target.x;
-          cam.y = target.y;
-          cam.zoom = target.zoom;
-          targetCamRef.current = null;
+        if (target.lockCenterWorld) {
+          cam.x = -target.lockCenterWorld.x * cam.zoom;
+          cam.y = -target.lockCenterWorld.y * cam.zoom * ISO_Y;
+          if (Math.abs(dz) < 0.002) {
+            cam.zoom = target.zoom;
+            cam.x = -target.lockCenterWorld.x * cam.zoom;
+            cam.y = -target.lockCenterWorld.y * cam.zoom * ISO_Y;
+            targetCamRef.current = null;
+          }
+        } else {
+          const dx = target.x - cam.x;
+          const dy = target.y - cam.y;
+          cam.x += dx * CAMERA_LERP;
+          cam.y += dy * CAMERA_LERP;
+          if (Math.abs(dx) < 0.35 && Math.abs(dy) < 0.35 && Math.abs(dz) < 0.002) {
+            cam.x = target.x;
+            cam.y = target.y;
+            cam.zoom = target.zoom;
+            targetCamRef.current = null;
+          }
         }
       } else if (!drag.active) {
         // (B) 포인터 업 이후 드래그 관성 감쇠 (0.90)
@@ -403,8 +456,10 @@ export function HexMapCanvas({
         activeRallies: latest.activeRallies,
         garrisonedSquads: latest.garrisonedSquads,
         squadTroopById: latest.squadTroopById,
+        marchRoleById: latest.marchRoleById,
         liveMarchArrows: latest.liveMarchArrows,
         liveClashBursts: latest.liveClashBursts,
+        extraInWorldStreaks: latest.extraInWorldStreaks,
         siegeBowlingOverlay: latest.siegeBowlingOverlay,
         previewRoadSteps: latest.previewRoadSteps,
         selectedCoord: latest.selectedCoord,

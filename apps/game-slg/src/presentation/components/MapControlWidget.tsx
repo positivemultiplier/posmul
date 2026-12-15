@@ -7,6 +7,7 @@ import { soundEngine } from "../assets/sound-engine";
 export interface ZoomCommand {
   readonly targetZoom?: number;
   readonly delta?: number;
+  readonly toggleStrategic?: boolean;
   readonly nonce: number;
 }
 
@@ -78,7 +79,7 @@ export function MapControlWidget({
 
       <button
         type="button"
-        title={isStrategicZoom ? "기본 시야 복귀 (1.05x)" : "전략 줌아웃 (0.50x)"}
+        title={isStrategicZoom ? "이전 배율로 복귀" : "전략 줌아웃 (0.50x)"}
         onClick={() => {
           soundEngine.playClick();
           onToggleStrategicZoom();

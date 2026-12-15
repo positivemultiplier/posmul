@@ -5,7 +5,11 @@ import {
   getRemainingHoldSeconds,
 } from "@/domain/services/city-siege-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
-import type { LabelCollisionRegistry } from "./label-layout";
+import {
+  LABEL_PRIORITY,
+  resolveMapLabelLod,
+  type LabelCollisionRegistry,
+} from "./label-layout";
 
 function formatShortTimer(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -69,11 +73,14 @@ export function drawWorldCityLabels({
     const centerTile = tileMap.get(`${city.centerQ},${city.centerR}`) ?? null;
     const garrison = getCityGarrisonStatus({ city, centerTile, activeMarches });
     const isKing = city.tier <= 1;
+    const lod = resolveMapLabelLod(zoom);
+    const isStrategic = lod === "STRATEGIC";
+    const isDetail = lod === "DETAIL";
     // 건물 본체·성벽을 가리지 않도록 성벽 하단 바깥쪽 오프셋
     const offsetY = isKing ? hexSize * 1.65 : city.tier === 2 ? hexSize * 1.2 : hexSize * 0.98;
 
     // 1. 황성 / 공성 중 성채 회전 아우라
-    if (isKing || garrison.isUnderSiege) {
+    if (!isStrategic && (isKing || garrison.isUnderSiege)) {
       ctx.save();
       ctx.translate(x, y - 4);
       ctx.rotate((nowMs / (garrison.isUnderSiege ? 3800 : 7500)) % (Math.PI * 2));
@@ -86,37 +93,50 @@ export function drawWorldCityLabels({
       ctx.restore();
     }
 
-    // 1-b. 공성 교전 중 상단 라이브 화염 배지
-    if (garrison.isUnderSiege) {
+    // 1-b. 공성 교전 중 상단 라이브 화염 배지 (이름표·병력수와 겹치지 않게 상단 독립 슬롯 + 충돌 검사!)
+    if (!isStrategic && garrison.isUnderSiege) {
       const pulse = 0.78 + 0.22 * Math.sin(nowMs / 180);
       const badgeText = `🔥 공성 교전 중 · 내구 ${garrison.durabilityPct}%`;
       ctx.save();
       ctx.font = "900 9.5px sans-serif";
       const bw = Math.max(108, Math.ceil(ctx.measureText(badgeText).width) + 14);
-      const by = y - (isKing ? 68 : 48);
-      ctx.fillStyle = `rgba(127, 29, 29, ${pulse.toFixed(2)})`;
-      ctx.beginPath();
-      ctx.roundRect(x - bw / 2, by - 9, bw, 18, 4);
-      ctx.fill();
-      ctx.strokeStyle = "#FDBA74";
-      ctx.lineWidth = 1.3;
-      ctx.stroke();
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = "#FEF3C7";
-      ctx.fillText(badgeText, x, by);
+      const bh = 18;
+      const desiredBx = x - bw / 2;
+      const desiredBy = y - (isKing ? 84 : 62) - bh / 2;
+      const placedBadge = labelRegistry
+        ? labelRegistry.tryPlace(desiredBx, desiredBy, bw, bh, {
+            priority: LABEL_PRIORITY.SIEGE_TARGET,
+            maxShiftSteps: 2,
+            hideOnOverlap: true,
+            preferUpFirst: true,
+          })
+        : { x: desiredBx, y: desiredBy };
+      if (placedBadge) {
+        ctx.fillStyle = `rgba(127, 29, 29, ${pulse.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.roundRect(placedBadge.x, placedBadge.y, bw, bh, 4);
+        ctx.fill();
+        ctx.strokeStyle = "#FDBA74";
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#FEF3C7";
+        ctx.fillText(badgeText, placedBadge.x + bw / 2, placedBadge.y + bh / 2);
+      }
       ctx.restore();
     }
 
-    // 2. 확대 시 좌측 성곽 외곽 성문 서브 배지 (예: "13 서성문")
-    if (zoom >= 0.82) {
+    // 2. 확대 줌(DETAIL, >= 1.25x) 전용 좌측 성곽 외곽 성문 서브 배지 (예: "13 서성문")
+    if (isDetail) {
       const primaryGate = profile.gateLabel.split("·")[0]?.trim() || "서성문";
       const gateTag = `${profile.level} ${primaryGate}`;
-      const gateW = Math.max(48, gateTag.length * 6.2 + 12);
-      const gx = x - (isKing ? 68 : 48);
-      const gy = y - (isKing ? 20 : 14);
-
       ctx.save();
+      ctx.font = "bold 8.5px sans-serif";
+      const gateW = Math.max(48, Math.ceil(ctx.measureText(gateTag).width) + 12);
+      const gx = x - (isKing ? 72 : 52);
+      const gy = y - (isKing ? 22 : 16);
+
       ctx.fillStyle = "rgba(18, 24, 34, 0.88)";
       ctx.beginPath();
       ctx.roundRect(gx - gateW / 2, gy - 8, gateW, 15, 3);
@@ -128,13 +148,12 @@ export function drawWorldCityLabels({
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#E9DFC8";
-      ctx.font = "bold 8.5px sans-serif";
       ctx.fillText(gateTag, gx, gy - 0.5);
       ctx.restore();
     }
 
-    // 3. 성채 메인 명패 (줌아웃 시 둘째 줄·내구도 바 숨기고 도시명 1줄만 표시)
-    const isZoomedOut = zoom < 0.78;
+    // 3. 성채 메인 명패 (전략 줌에서는 둘째 줄·내구도 바 숨기고 도시명 1줄만 표시)
+    const isZoomedOut = isStrategic;
     const labelW = isZoomedOut ? (isKing ? 96 : 84) : isKing ? 116 : 104;
     const labelH = isZoomedOut ? 20 : 36;
     let labelCenterX = x;
@@ -158,7 +177,12 @@ export function drawWorldCityLabels({
 
     let leftX = labelCenterX - labelW / 2;
     if (labelRegistry) {
-      const placed = labelRegistry.place(leftX, topY, labelW, labelH);
+      const placed = labelRegistry.tryPlace(leftX, topY, labelW, labelH, {
+        priority: LABEL_PRIORITY.SIEGE_TARGET,
+        maxShiftSteps: 2,
+        hideOnOverlap: !isKing && !isStrategic,
+      });
+      if (!placed) continue;
       leftX = placed.x;
       topY = placed.y;
       labelCenterX = leftX + labelW / 2;
@@ -230,8 +254,8 @@ export function drawWorldCityLabels({
           : "#FACC15";
     ctx.fillRect(barX, barY, Math.max(2, (barW * garrison.durabilityPct) / 100), 3.5);
 
-    // 4. 확대 시 성채 고유 전략 특성 금빛 타이틀
-    if (zoom >= 0.92) {
+    // 4. 확대 줌(DETAIL, >= 1.25x) 전용 성채 고유 전략 특성 금빛 타이틀
+    if (isDetail) {
       ctx.font = "900 10px sans-serif";
       ctx.lineWidth = 3;
       ctx.strokeStyle = "rgba(10, 12, 16, 0.92)";

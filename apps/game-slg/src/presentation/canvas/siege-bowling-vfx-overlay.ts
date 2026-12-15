@@ -12,6 +12,7 @@ import {
   drawInWorldKillStreaksV2,
   type InWorldKillStreakEvent,
 } from "./inworld-killstreak-vfx";
+import { CORPS_COLLAPSE_THRESHOLD, formatCorpsCountBadge } from "./garrison-rematch-overlay";
 
 export type { InWorldKillStreakEvent };
 
@@ -208,15 +209,17 @@ function drawSiegeRoadChain(
   ctx.restore();
 }
 
-/** 1. 전장 사방에 깔린 전방 지휘 막사(막사 0~8) 렌더링 */
+/** 1. 전장 사방에 깔린 전방 지휘 막사(막사 0~8) + 복귀·재출격 타이머 렌더링 */
 function drawForwardCamps(
   ctx: CanvasRenderingContext2D,
   hexSize: number,
   camps: ReadonlyArray<ForwardCampNode>,
+  movements: ReadonlyArray<SpriteUnitMovementEvent>,
   minX: number,
   maxX: number,
   minY: number,
-  maxY: number
+  maxY: number,
+  nowMs: number
 ): void {
   const campImg = getCachedPropImage("FORWARD_CAMP");
   for (const camp of camps) {
@@ -233,6 +236,28 @@ function drawForwardCamps(
       const campSz = 78;
       ctx.drawImage(campImg, x - campSz / 2, y + 6 - campSz * MUSE_PROP_ANCHOR_Y, campSz, campSz);
     }
+
+    // 막사 타일 위 복귀·재출격 타이머 (해당 막사로 패퇴 귀환 중인 부대 또는 재출격 대기 카운트다운)
+    const returningMoves = movements.filter(
+      (mv) => mv.targetQ === camp.q && mv.targetR === camp.r && mv.endMs > nowMs
+    );
+    const timerLabel =
+      returningMoves.length > 0
+        ? `⏱ 복귀 ${Math.max(1, Math.ceil((Math.max(...returningMoves.map((m) => m.endMs)) - nowMs) / 1000))}s`
+        : `⏱ 재출격 ${((camp.index * 5 + 15 - Math.floor(nowMs / 1000)) % 15 + 15) % 15 + 1}s`;
+    ctx.font = "900 8.5px monospace";
+    const tmrW = Math.max(58, Math.ceil(ctx.measureText(timerLabel).width) + 12);
+    ctx.fillStyle = "rgba(10, 16, 26, 0.94)";
+    ctx.beginPath();
+    ctx.roundRect(x - tmrW / 2, y - 54, tmrW, 15, 7);
+    ctx.fill();
+    ctx.strokeStyle = returningMoves.length > 0 ? "#FB923C" : "#38BDF8";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = returningMoves.length > 0 ? "#FED7AA" : "#BAE6FD";
+    ctx.fillText(timerLabel, x, y - 46.5);
 
     const text = `${camp.factionTag} ${camp.label}`;
     ctx.font = "900 9.5px sans-serif";
@@ -409,51 +434,45 @@ function drawActiveSiegeSites(
       }
     }
 
-    // 군단 합산 배너 ("형양군단 x39" / "호표기 공성단 x28")
-    if (site.corpsBanner) {
+    // 같은 타일 ×10 이상이면 개별/중복 스택 표기를 숨기고 단일 군단 배너 1개로 정리 (실제 부대 수 불변, 표시 상한 99+)
+    const collapseToCorpsBanner = Boolean(site.corpsBanner) || site.stackCount >= CORPS_COLLAPSE_THRESHOLD;
+    if (collapseToCorpsBanner) {
+      const bannerText = site.corpsBanner
+        ? site.corpsBanner
+        : `⚔ ${site.title} 군단 ${formatCorpsCountBadge(site.stackCount)}`;
       ctx.font = "900 10.5px sans-serif";
-      const cw = Math.max(96, Math.ceil(ctx.measureText(site.corpsBanner).width) + 18);
-      ctx.fillStyle = "rgba(15, 23, 42, 0.96)";
+      const cw = Math.max(104, Math.ceil(ctx.measureText(bannerText).width) + 20);
+      ctx.fillStyle = site.limitLocked ? "rgba(153, 27, 27, 0.97)" : "rgba(15, 23, 42, 0.96)";
       ctx.beginPath();
-      ctx.roundRect(x - cw / 2, y - 58, cw, 19, 3.5);
+      ctx.roundRect(x - cw / 2, y + 24, cw, 20, 4);
       ctx.fill();
-      ctx.strokeStyle = "#FB923C";
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#FACC15";
+      ctx.lineWidth = 1.6;
       ctx.stroke();
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = "#FED7AA";
-      ctx.fillText(site.corpsBanner, x, y - 48.5);
+      ctx.fillStyle = "#FEF08A";
+      ctx.fillText(bannerText, x, y + 34);
+    } else {
+      const stackLabel =
+        site.stackCount > 0
+          ? `${site.title} · ${formatCorpsCountBadge(site.stackCount)}`
+          : `${site.title} · 돌파 완료!`;
+      ctx.font = "900 10px sans-serif";
+      const lw = Math.max(96, Math.ceil(ctx.measureText(stackLabel).width) + 18);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+      ctx.beginPath();
+      ctx.roundRect(x - lw / 2, y + 24, lw, 19, 4);
+      ctx.fill();
+      ctx.strokeStyle = "#FB923C";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#FFF7ED";
+      ctx.fillText(stackLabel, x, y + 33.5);
     }
-
-    // 하단 밀집 카운터 ("[적 부대 ×14 · 연참 먹이!]")
-    const stackLabel =
-      site.friendlyCount !== undefined
-        ? `[적 ×${site.stackCount} | 아군 ${site.friendlyCount}]`
-        : site.stackCount >= 6
-          ? `🔥 ${site.title} · [부대 ×${site.stackCount}]`
-          : site.stackCount > 0
-            ? `${site.title} · ×${site.stackCount}`
-            : `${site.title} · 돌파 완료!`;
-
-    ctx.font = "900 10.5px sans-serif";
-    const lw = Math.max(106, Math.ceil(ctx.measureText(stackLabel).width) + 18);
-    ctx.fillStyle = site.limitLocked
-      ? "rgba(153, 27, 27, 0.97)"
-      : site.stackCount >= 6
-        ? "rgba(127, 29, 29, 0.96)"
-        : "rgba(15, 23, 42, 0.94)";
-    ctx.beginPath();
-    ctx.roundRect(x - lw / 2, y + 24, lw, 20, 4);
-    ctx.fill();
-    ctx.strokeStyle = site.stackCount >= 6 ? "#FEF08A" : "#FB923C";
-    ctx.lineWidth = site.stackCount >= 6 ? 1.8 : 1.2;
-    ctx.stroke();
-
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = site.stackCount >= 6 ? "#FEF08A" : "#FFF7ED";
-    ctx.fillText(stackLabel, x, y + 34);
     ctx.restore();
   }
 }
@@ -854,10 +873,11 @@ export function drawSiegeAndBowlingOverlay(params: {
   readonly minY: number;
   readonly maxY: number;
   readonly nowMs: number;
+  readonly skipStreaks?: boolean;
 }): void {
-  const { ctx, hexSize, data, getCachedPortrait, minX, maxX, minY, maxY, nowMs } = params;
+  const { ctx, hexSize, data, getCachedPortrait, minX, maxX, minY, maxY, nowMs, skipStreaks = false } = params;
   drawSiegeRoadChain(ctx, hexSize, data.roadChain, nowMs);
-  drawForwardCamps(ctx, hexSize, data.forwardCamps, minX, maxX, minY, maxY);
+  drawForwardCamps(ctx, hexSize, data.forwardCamps, data.spriteMovements, minX, maxX, minY, maxY, nowMs);
   drawAdditiveMarchWeb(ctx, hexSize, data.additiveRays, nowMs);
   drawActiveSiegeSites(ctx, hexSize, data.siegeSites, nowMs);
   drawSiegeProjectiles(ctx, hexSize, data.projectiles, nowMs);
@@ -866,11 +886,13 @@ export function drawSiegeAndBowlingOverlay(params: {
     drawLiveCitySiegeHud(ctx, hexSize, data.liveCityHud, nowMs);
   }
   drawSiegeWallTickPops(ctx, hexSize, data.wallTickPops, nowMs);
-  drawInWorldKillStreaksV2({
-    ctx,
-    hexSize,
-    streaks: data.inWorldStreaks,
-    getCachedPortrait,
-    nowMs,
-  });
+  if (!skipStreaks) {
+    drawInWorldKillStreaksV2({
+      ctx,
+      hexSize,
+      streaks: data.inWorldStreaks,
+      getCachedPortrait,
+      nowMs,
+    });
+  }
 }
