@@ -23,6 +23,19 @@ import {
 } from "../services/player-loop-config";
 import { resolveCityDonationInfo } from "../services/city-siege-policy";
 import {
+  formatCountdown72h,
+  getSeasonPhaseInfo,
+  SEASON_DURATION_HOURS,
+  SEASON_DURATION_SECONDS,
+  SEASON_THREE_DAY_BLUEPRINT,
+} from "../services/season-clock.service";
+import {
+  computeSeasonContributionRanking,
+  NEXT_SEASON_PREVIEW,
+  SEASON_FACTION_CHOICES,
+  SEASON_ROLE_CHOICES,
+} from "../services/season-macro-policy";
+import {
   calculateRoadConstructionRate,
   evaluateSiegeConvoyMovement,
   evaluateSiegeWallHit,
@@ -258,5 +271,75 @@ describe("본 엔진 수치 통합 · 손실 상한 · 파밍 방지 · 체력 �
       const gap = chain[i]!.elapsedSec - chain[i - 1]!.elapsedSec;
       expect(gap).toBeLessThanOrEqual(PLAYER_LOOP_NUMBERS.MAX_UNDECIDED_MARCH_WAIT_SEC);
     }
+  });
+
+  it("72시간 3일천하 정본(Day 1/2/3 목표 · 카운트다운 · 라운지 세력/역할 · 공병/운송 무과금 우대 랭킹 · 다음 시즌 예고)이 정합하다", () => {
+    expect(SEASON_DURATION_HOURS).toBe(72);
+    expect(SEASON_DURATION_SECONDS).toBe(72 * 3600);
+    expect(SEASON_THREE_DAY_BLUEPRINT).toHaveLength(3);
+    expect(formatCountdown72h(72 * 3600)).toBe("72:00:00");
+    expect(formatCountdown72h(3661)).toBe("01:01:01");
+
+    const day1 = getSeasonPhaseInfo(0);
+    const day2 = getSeasonPhaseInfo(25 * 3600);
+    const day3 = getSeasonPhaseInfo(50 * 3600);
+    const ended = getSeasonPhaseInfo(72 * 3600);
+    expect(day1.phaseLabel).toBe("진출");
+    expect(day2.phaseLabel).toBe("공성 준비");
+    expect(day3.phaseLabel).toBe("최종 공성");
+    expect(ended.isSeasonEnded).toBe(true);
+    expect(ended.phaseLabel).toContain("기부 확정");
+
+    // 라운지 세력 3종 & 역할 4종(공병·운송 무과금 ×1.5 우대)
+    expect(SEASON_FACTION_CHOICES).toHaveLength(3);
+    expect(SEASON_ROLE_CHOICES).toHaveLength(4);
+    const f2pRoles = SEASON_ROLE_CHOICES.filter((r) => r.f2pBoosted).map((r) => r.id);
+    expect(f2pRoles).toEqual(["ENGINEER", "LOGISTICS"]);
+
+    // 공병 역할 선택 + 도로 4칸 건설 시 무과금 우대 가산점 반영 검증
+    const mockPlayerBase = {
+      seasonId: "s1",
+      userId: null,
+      factionType: "USER" as const,
+      allianceId: null,
+      colorHex: "#34D399",
+      homeQ: 15,
+      homeR: 15,
+      resources: { food: 1000, wood: 1000, iron: 1000, stone: 1000, gold: 100 },
+      hourlyRates: { food: 100, wood: 100, iron: 100, stone: 100, gold: 0 },
+      storageCap: 50000,
+      reserveTroops: 1000,
+      maxReserveTroops: 5000,
+      woundedTroops: 0,
+      fameMaxTiles: 20,
+      buildings: { hall: 3, farm: 1, lumber: 1, iron_mine: 1, quarry: 1, barracks: 1, warehouse: 1, wall: 1 },
+      gachaPityCount: 0,
+      claimedQuests: [] as string[],
+      lastFreeSummonAt: null,
+      policyCode: "FARM_ARMY" as const,
+      lastExpeditionAt: null,
+      tacticPoints: 0,
+      lastSyncedAt: new Date().toISOString(),
+      newbieShieldUntil: new Date().toISOString(),
+    };
+    const ranking = computeSeasonContributionRanking({
+      players: [
+        { ...mockPlayerBase, id: "p-eng", nickname: "공병유저" },
+        { ...mockPlayerBase, id: "p-van", nickname: "주력유저" },
+      ],
+      alliances: [],
+      tiles: [],
+      cities: [],
+      myPlayerId: "p-eng",
+      mySelectedRole: "ENGINEER",
+      myLoopRoadBuiltCount: 4,
+      myLoopConvoyCompleted: false,
+    });
+    const engRow = ranking.find((r) => r.player.id === "p-eng")!;
+    expect(engRow.f2pBoosted).toBe(true);
+    expect(engRow.engineerRoadScore).toBeGreaterThan(0);
+    expect(engRow.f2pRoleBonusScore).toBe(Math.round(engRow.engineerRoadScore * 0.5));
+    expect(NEXT_SEASON_PREVIEW.nextSeasonNumber).toBe(2);
+    expect(NEXT_SEASON_PREVIEW.title).toContain("72시간 3일천하");
   });
 });

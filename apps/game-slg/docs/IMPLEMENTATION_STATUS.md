@@ -2,8 +2,8 @@
 
 > - **기준 코드 커밋**: `ffd4fb16` (`ffd4fb16f54e9e0f03cdda13ad1b434e5b541c78`)
 > - **기준 브랜치**: `develop`
-> - **작성일**: 2026-12-14
-> - **검증 상태**: `pnpm -F @posmul/game-slg type-check` PASS · `pnpm -F @posmul/game-slg test` **12 suites / 76 tests PASS**
+> - **작성일**: 2026-12-15 (시즌 정본 72시간 3일천하 확정 반영)
+> - **시즌 정본(SSOT)**: **72시간 3일천하** (Day 1 진출 · Day 2 공성 준비 · Day 3 최종 공성 · 기부 확정) — 구(舊) 장기 회전 시즌 문구 폐기 및 문서 충돌 해소 완료
 > - **협업 용도**: 대표님 · Muse(기획) · Antigravity(구현) 간 현실 코드베이스 동기화 기준 문서
 
 ---
@@ -15,7 +15,7 @@
    - `.xlsx`와 텍스트 Export가 불일치할 경우 **항상 `POSMUL_SLG_MASTER_DB.json`이 정본**입니다. (상세: `docs/master-db/README.md`)
 2. **기획 문서 위치 (`apps/game-slg/docs/`)**:
    - `GDD_V1_STUDIO_MASTER.md` — 스튜디오 마스터 GDD v1
-   - `POSMUL_SLG_SKILL_AND_SEASON_DESIGN.md` — 2주 시즌 · 전법 · 상태이상 · 4대 메타 설계
+   - `POSMUL_SLG_SKILL_AND_SEASON_DESIGN.md` — 72시간 3일천하 시즌 · 전법 · 상태이상 · 4대 메타 설계
    - `SLG_WORLD_MAP_ARCHITECTURE_V2.md` — 월드맵 · 권역 · 도로 · 3단 성채 구조
    - `SLG_HERO_CINEMATIC_MASTER.md` — 무장 키아트 · 시네마틱 제작 파이프라인
    - `SLG_V2_SIEGE_ROAD_BOWLING_SPEC.md` — v2.0 3일천하 · 공성 도로 · 1틱 공방 Limit · 볼링 스트라이크 산개 귀환 스펙
@@ -37,7 +37,7 @@
 - **육각 월드 & 영토 정책**: 큐브/축 좌표 계산(`hex-coord.ts`), 인접 연지 판정(`territory-policy.ts`), 권역·도로망 정책(`road-and-region-policy.ts`), 3단 성채 및 풋프린트(`map-footprint-policy.ts`).
 - **정통 SLG 전투 엔진 v4.0**: 제0~8회합 전투 시뮬레이터(`battle-simulator.service.ts`, `combat-v2-engine.ts`), 3인 1부대 전원 행동·부장 교차 콤보·6인 개별 병력/12종 상태이상, 진형·국가·영웅 인연 시너지(`synergy-and-formation.ts`), 4탭 [전황] 분석(`battle-analytics.service.ts`).
 - **무장·전법·장비·가챠·성장**: 무장 육성/각성/초월(`general-progression.ts`), 공용·키전법 카탈로그(`tactics-catalog.ts`), 전설 장비·특기(`equipment-catalog.ts`), 패업 연동 카드팩·천장(`gacha-policy.ts`), 부상병·사기(`morale-and-wounded.ts`), 퀘스트·내정 정책(`quest-policy.ts`, `policy-and-tactics.ts`).
-- **가변 배속 시계 & 4계층 AI 생태계**: 1x/5x/10x/30x 배속 누적 가상 시계(`season-clock.service.ts`), 활성 유저 수 비례 AI 예산 산출 및 중립 군벌 외교 카드 평가(`ai-ecosystem-policy.ts`).
+- **가변 배속 시계 · 72시간 3일천하 & 라운지/랭킹**: 72시간 3일천하 카운트다운·Day 1/2/3 단계(`season-clock.service.ts`), 시즌 시작 전 라운지·드래프트(세력 3종·역할 4종·공병/운송 무과금 우대 ×1.5 랭킹·다음 시즌 사전 등록 `season-macro-policy.ts`), 1x/5x/10x/30x 배속 누적 가상 시계, 활성 유저 수 비례 AI 예산 산출 및 중립 군벌 외교 카드 평가(`ai-ecosystem-policy.ts`).
 - **공성·연전·주둔 돌파·v2.0 볼링 스트라이크**: 성채 수성/야간 동결/연전 피로(`city-siege-policy.ts`), 다중 주둔군 돌파(`garrison-stack-breakthrough.service.ts`), 공성병기 운송·1틱 공방 Limit·치장 스킨 4종 모델(`siege-convoy-and-limit.service.ts`), 360도 전방 막사 산개 퇴각 시나리오(`bowling-strike-scatter.service.ts`).
 - **심화·편의 기능**: 연대기·월드 보스·집결(`chronicle-and-boss.ts`), 전술 모의전(`tactical-spar.service.ts`), 연참/자동 교체/QoL(`qol-and-rematch.ts`, `slg-depth-systems.ts`, `slg-mega-systems.ts`).
 
@@ -76,10 +76,9 @@
 - Sprint 13에서 도메인 서비스(`siege-convoy-and-limit.service.ts`, `bowling-strike-scatter.service.ts`)와 클라이언트 시뮬레이션/VFX(`useSiegeBowlingArena.ts`, `DevTestSuiteDrawer.tsx`)가 구현되었습니다.
 - **미구현(서버 영속화)**: 전방 막사(`막사 0~8`), 공성 도로 건설 진행도, 공성병기 운송 부대 스택, 성벽 1틱 공방 Limit 상태, 치장 스킨 4종 보유/장착 상태의 **`vertical_game` DB 테이블·원자 RPC·Realtime 동기화**는 아직 마이그레이션이 없습니다.
 
-### 4.3 v2.0 Macro 스펙 (`SLG_V2_SIEGE_ROAD_BOWLING_SPEC.md` 1장) — **기획 단계 (미구현)**
-- 72시간 3일천하 프리시즌 라운지 & 드래프트 팀 편성(사단장/연대장/소대장/공병/운송대 역할 배정)
-- 멀티버스 4대 문명(동방/서방/신화/초원·사막) 확장 무장 데이터·시너지 (현재 코드·에셋은 삼국지 정통 무장 중심)
-- 구독 렌탈(사단장/연대장/소대장) 및 결제/EAT 정산 파이프라인
+### 4.3 v2.0 Macro 스펙 (`SLG_V2_SIEGE_ROAD_BOWLING_SPEC.md` 1장) — **최소 구현 완료 · 서버 영속화 대기**
+- **구현 완료 (클라이언트/도메인 최소 구현)**: 72시간 3일천하 상단 카운트다운 및 Day 1/2/3 목표, 시즌 시작 전 라운지·드래프트(세력 선택 · 역할 선택[주력/공병/운송/수비] · 공병/운송 무과금 우대 랭킹 반영), 시즌 종료 기부 확정 배너·기부처·랭킹 및 다음 시즌 사전 등록 UI.
+- **미구현 (후속 과제)**: 라운지/사전 등록 서버 영속화, 멀티버스 4대 문명(동방/서방/신화/초원·사막) 확장 무장 데이터, 구독 렌탈(사단장/연대장/소대장) 및 결제/EAT 정산 파이프라인.
 
 ### 4.4 AI 두뇌(LLM) & 대규모 트래픽 아키텍처
 - `/api/cron/ai-tick`은 룰 기반 손발 엔진 + 결정론적 선포 문구(`RULE_PROCLAMATIONS`)로 동작하며, **Gemini Flash-Lite 외교/선포 LLM 호출**은 아직 미연결 상태입니다.

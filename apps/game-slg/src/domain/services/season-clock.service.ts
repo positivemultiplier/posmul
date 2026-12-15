@@ -1,5 +1,6 @@
 /**
- * PosMul Game Studio — 가상 게임 시계(Virtual Clock) · 2주 회전 페이즈 · 월정액 상한 캡 · Night Freeze 도메인 서비스
+ * PosMul Game Studio — 72시간 3일천하 가상 시계(Virtual Clock) · Day 1/2/3 페이즈 · 상한 캡 · Night Freeze 도메인 서비스
+ * - 정본 시즌 길이: 72시간 (3일천하 — Day 1 진출 / Day 2 공성 준비 / Day 3 최종 공성 · 기부 확정)
  * - 모든 1x/5x/10x/30x 배속 전환 시 자원 소급 오차 0.00% 보장
  * - 1x 정식 시즌 00:00~08:00 KST 야간 수성 타이머 동결(Night Freeze)로 23:50 막타 알박기 차단
  */
@@ -7,13 +8,67 @@
 export const ALLOWED_SPEED_MULTIPLIERS = [1, 5, 10, 30] as const;
 export type AllowedSpeedMultiplier = (typeof ALLOWED_SPEED_MULTIPLIERS)[number];
 
+export const SEASON_DURATION_HOURS = 72 as const;
+export const SEASON_DURATION_SECONDS = SEASON_DURATION_HOURS * 3600; // 259,200초 (72시간)
+
 export type SeasonDayPhase =
-  | "NEWBIE_SHIELD" // Day 1~2: 초보 보호기 (2일)
-  | "GROWTH_EXPAND" // Day 3: 집중 성장·개척 (1일)
-  | "TOTAL_WAR" // Day 4~6: 본격 전쟁기 (3일)
-  | "BALANCE_CLIMAX" // Day 7~9: 배수진·결전 분기 (3일)
-  | "GOLDEN_BRIDGE" // Day 10~13: 4일 골든 브릿지 (휴식·연무·S2 정찰·예약)
-  | "SETTLEMENT_RESET"; // Day 14: 정산·리셋 (1일)
+  | "DAY1_ADVANCE" // Day 1 (0~24h): 진출 — 도로 개척 · 전방 막사 · 관문 쟁탈
+  | "DAY2_SIEGE_PREP" // Day 2 (24~48h): 공성 준비 — 공성병기 운송과 호위 · 연참 대첩
+  | "DAY3_FINAL_SIEGE" // Day 3 (48~72h): 최종 공성 — 1틱 공방 · 기부 확정으로 시즌 종료
+  | "SEASON_ENDED"; // 72h 도달: 시즌 종료 · 기부 확정 · 다음 시즌 예고
+
+export interface SeasonThreeDayStageSpec {
+  readonly day: 1 | 2 | 3;
+  readonly phase: Exclude<SeasonDayPhase, "SEASON_ENDED">;
+  readonly hourRangeLabel: string;
+  readonly title: string;
+  readonly shortLabel: string;
+  readonly headline: string;
+  readonly goals: ReadonlyArray<string>;
+}
+
+/** 72시간 3일천하 공식 Day 1 / Day 2 / Day 3 단계표 (단일 진실 공급원) */
+export const SEASON_THREE_DAY_BLUEPRINT: ReadonlyArray<SeasonThreeDayStageSpec> = [
+  {
+    day: 1,
+    phase: "DAY1_ADVANCE",
+    hourRangeLabel: "00h ~ 24h",
+    title: "Day 1 · 진출",
+    shortLabel: "진출",
+    headline: "도로 개척 · 전방 막사 · 관문 쟁탈",
+    goals: [
+      "공병 투입으로 전방 공성 도로 개척",
+      "자원지 확보 후 전방 막사 전진 건설 (회복 분당 30)",
+      "중원 진입 관문 쟁탈 및 세력 교두보 확보",
+    ],
+  },
+  {
+    day: 2,
+    phase: "DAY2_SIEGE_PREP",
+    hourRangeLabel: "24h ~ 48h",
+    title: "Day 2 · 공성 준비",
+    shortLabel: "공성 준비",
+    headline: "공성병기 운송과 호위 · 연참 대첩",
+    goals: [
+      "개척된 도로 위로 충차·공성병기 운송 및 호위 편성",
+      "관문·부두 병목 습격 격퇴 및 보급선 사수",
+      "3연참~천하무쌍 연참 대첩으로 적 주력 격멸",
+    ],
+  },
+  {
+    day: 3,
+    phase: "DAY3_FINAL_SIEGE",
+    hourRangeLabel: "48h ~ 72h",
+    title: "Day 3 · 최종 공성",
+    shortLabel: "최종 공성",
+    headline: "1틱 공방 · 기부 확정으로 시즌 종료",
+    goals: [
+      "성벽 5% 최종 임계선 근접 막타 1틱 공방 돌파",
+      "성채 점령 및 수성 확정으로 PosMul K-물품기부 확정",
+      "72시간 종료 시 시즌 랭킹(공병·운송 우대) 확정 및 다음 시즌 예고",
+    ],
+  },
+];
 
 export interface VirtualClockState {
   readonly accumulatedGameSeconds: number;
@@ -22,13 +77,18 @@ export interface VirtualClockState {
 }
 
 export interface SeasonPhaseInfo {
-  readonly virtualDay: number; // 1 ~ 14
+  readonly virtualDay: 1 | 2 | 3;
   readonly virtualHourOfDay: number; // 0 ~ 23
+  readonly elapsedSeconds: number;
+  readonly remainingSeconds: number; // 0 ~ 259,200
+  readonly countdownLabel: string; // HH:MM:SS (예: 71:59:42)
   readonly phase: SeasonDayPhase;
   readonly phaseLabel: string;
+  readonly dayHeadline: string;
+  readonly dayGoals: ReadonlyArray<string>;
+  readonly isSeasonEnded: boolean;
   readonly slot3Unlocked: boolean;
   readonly balanceBuffActive: boolean;
-  readonly goldenBridgeDay: number | null; // 1~4 (Day 10~13)
 }
 
 export interface SeasonProgressionCap {
@@ -40,10 +100,40 @@ export interface SeasonProgressionCap {
   readonly protagonistTacticCostCap: number;
 }
 
+/** 72시간 카운트다운 포맷터 (HH:MM:SS) */
+export function formatCountdown72h(remainingSeconds: number): string {
+  const safe = Math.max(0, Math.floor(remainingSeconds));
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
 /** 현재 가상 게임 초(Virtual Game Seconds) 산출 — 배속 전환과 무관하게 연속 단조 증가 */
 export function computeCurrentGameSeconds(clock: VirtualClockState, nowMs: number = Date.now()): number {
   const elapsedRealSec = Math.max(0, (nowMs - clock.speedChangedAtMs) / 1000);
   return clock.accumulatedGameSeconds + elapsedRealSec * Math.max(1, clock.speedMultiplier);
+}
+
+/**
+ * 72시간 3일천하 실시간 표시용 경과 초 산출
+ * - 운영/프리뷰 시드가 과거 시각에 생성되어 72시간을 이미 훌쩍 넘긴 경우(override 미지정 시),
+ *   프리뷰가 영구 00:00:00으로 정지하지 않도록 72시간 모듈로 사이클로 생동감 있는 카운트다운을 제공.
+ */
+export function computeDisplay72hElapsedSeconds(params: {
+  readonly clock: VirtualClockState;
+  readonly nowMs?: number;
+  readonly previewOverrideSeconds?: number | null;
+  readonly wrapCycleIfExceeded?: boolean;
+}): number {
+  if (typeof params.previewOverrideSeconds === "number") {
+    return Math.max(0, Math.min(SEASON_DURATION_SECONDS, params.previewOverrideSeconds));
+  }
+  const raw = computeCurrentGameSeconds(params.clock, params.nowMs);
+  if (params.wrapCycleIfExceeded && raw >= SEASON_DURATION_SECONDS) {
+    return raw % SEASON_DURATION_SECONDS;
+  }
+  return Math.max(0, Math.min(SEASON_DURATION_SECONDS, raw));
 }
 
 /** 배속 변경 시 새로운 가상 시계 상태와 기존 타이머 리스케일링 비율(old/new) 산출 */
@@ -87,82 +177,88 @@ export function computeVirtualDeltaHours(
   return Math.max(0, currentGameSeconds - lastSyncedGameSeconds) / 3600;
 }
 
-/** 14일(2주) 초고속 회전 시즌 현재 일차 및 페이즈 산출 */
+/** 72시간 3일천하 시즌 현재 Day(1/2/3), 남은 카운트다운, 단계 및 목표 산출 */
 export function getSeasonPhaseInfo(currentGameSeconds: number): SeasonPhaseInfo {
   const safeSec = Math.max(0, currentGameSeconds);
-  const totalDays = Math.floor(safeSec / 86400);
-  const virtualDay = Math.min(14, totalDays + 1);
-  const virtualHourOfDay = Math.floor((safeSec % 86400) / 3600);
+  const clampedElapsed = Math.min(SEASON_DURATION_SECONDS, safeSec);
+  const remainingSeconds = Math.max(0, SEASON_DURATION_SECONDS - clampedElapsed);
+  const countdownLabel = formatCountdown72h(remainingSeconds);
+  const virtualHourOfDay = Math.floor((clampedElapsed % 86400) / 3600);
 
-  if (virtualDay <= 2) {
+  if (safeSec >= SEASON_DURATION_SECONDS) {
+    const day3 = SEASON_THREE_DAY_BLUEPRINT[2]!;
     return {
-      virtualDay,
+      virtualDay: 3,
+      virtualHourOfDay: 23,
+      elapsedSeconds: SEASON_DURATION_SECONDS,
+      remainingSeconds: 0,
+      countdownLabel: "00:00:00",
+      phase: "SEASON_ENDED",
+      phaseLabel: "시즌 종료 · 기부 확정",
+      dayHeadline: "72시간 3일천하 결산 · 기부 확정 · 다음 시즌 예고",
+      dayGoals: day3.goals,
+      isSeasonEnded: true,
+      slot3Unlocked: true,
+      balanceBuffActive: false,
+    };
+  }
+
+  if (clampedElapsed < 24 * 3600) {
+    const day1 = SEASON_THREE_DAY_BLUEPRINT[0]!;
+    return {
+      virtualDay: 1,
       virtualHourOfDay,
-      phase: "NEWBIE_SHIELD",
-      phaseLabel: "초보 보호기",
+      elapsedSeconds: clampedElapsed,
+      remainingSeconds,
+      countdownLabel,
+      phase: "DAY1_ADVANCE",
+      phaseLabel: day1.shortLabel,
+      dayHeadline: day1.headline,
+      dayGoals: day1.goals,
+      isSeasonEnded: false,
       slot3Unlocked: false,
       balanceBuffActive: false,
-      goldenBridgeDay: null,
     };
   }
-  if (virtualDay === 3) {
+
+  if (clampedElapsed < 48 * 3600) {
+    const day2 = SEASON_THREE_DAY_BLUEPRINT[1]!;
     return {
-      virtualDay,
+      virtualDay: 2,
       virtualHourOfDay,
-      phase: "GROWTH_EXPAND",
-      phaseLabel: "성장·개척기",
-      slot3Unlocked: false,
-      balanceBuffActive: false,
-      goldenBridgeDay: null,
-    };
-  }
-  if (virtualDay <= 6) {
-    return {
-      virtualDay,
-      virtualHourOfDay,
-      phase: "TOTAL_WAR",
-      phaseLabel: "본격 전쟁기",
+      elapsedSeconds: clampedElapsed,
+      remainingSeconds,
+      countdownLabel,
+      phase: "DAY2_SIEGE_PREP",
+      phaseLabel: day2.shortLabel,
+      dayHeadline: day2.headline,
+      dayGoals: day2.goals,
+      isSeasonEnded: false,
       slot3Unlocked: true,
       balanceBuffActive: false,
-      goldenBridgeDay: null,
     };
   }
-  if (virtualDay <= 9) {
-    return {
-      virtualDay,
-      virtualHourOfDay,
-      phase: "BALANCE_CLIMAX",
-      phaseLabel: "배수진·결전기",
-      slot3Unlocked: true,
-      balanceBuffActive: true,
-      goldenBridgeDay: null,
-    };
-  }
-  if (virtualDay <= 13) {
-    return {
-      virtualDay,
-      virtualHourOfDay,
-      phase: "GOLDEN_BRIDGE",
-      phaseLabel: "골든 브릿지(휴전·준비)",
-      slot3Unlocked: true,
-      balanceBuffActive: false,
-      goldenBridgeDay: virtualDay - 9,
-    };
-  }
+
+  const day3 = SEASON_THREE_DAY_BLUEPRINT[2]!;
   return {
-    virtualDay: 14,
+    virtualDay: 3,
     virtualHourOfDay,
-    phase: "SETTLEMENT_RESET",
-    phaseLabel: "정산·리셋일",
+    elapsedSeconds: clampedElapsed,
+    remainingSeconds,
+    countdownLabel,
+    phase: "DAY3_FINAL_SIEGE",
+    phaseLabel: day3.shortLabel,
+    dayHeadline: day3.headline,
+    dayGoals: day3.goals,
+    isSeasonEnded: false,
     slot3Unlocked: true,
-    balanceBuffActive: false,
-    goldenBridgeDay: null,
+    balanceBuffActive: true,
   };
 }
 
 /**
- * 월정액·소과금 공정 경쟁을 위한 시즌 단계적 상한 캡 (GDD v1.0 의결 반영)
- * - S1 통솔 상한 19코(도원결의 7+6+6 편성 보장!) · 주인공 전법 캡 S1=7코 / S2+=8코
+ * 월정액·소과금 공정 경쟁을 위한 시즌 단계적 상한 캡
+ * - S1 통솔 상한 19코(도원결의 7+6+6 편성 보장) · 주인공 전법 캡 S1=7코 / S2+=8코
  */
 export function getSeasonProgressionCap(seasonNumber: number): SeasonProgressionCap {
   if (seasonNumber <= 1) {
@@ -196,7 +292,7 @@ export function getSeasonProgressionCap(seasonNumber: number): SeasonProgression
 }
 
 /**
- * Night Freeze (야간 수성 카운트다운 동결 — 23:50 막타 공짜 수성 알박기 원천 봉쇄!)
+ * Night Freeze (야간 수성 카운트다운 동결 — 23:50 막타 공짜 수성 알박기 원천 봉쇄)
  * - 1x 정식 시즌에서 00:00~08:00 KST 구간은 수성 시간으로 카운트하지 않고 자동 연장
  * - 테스트 배속(>= 5x)에서는 즉시 테스트 편의를 위해 배속 축소만 적용(최소 180초)
  */
@@ -220,7 +316,6 @@ export function calculateHoldConfirmedAtWithNightFreeze(params: {
     return occupiedAtMs + effectiveHoldSec * 1000;
   }
 
-  // 1x 정식 시즌: 분 단위 스텝으로 순수 교전 가능 시간(비야간)만 카운트하여 23:50 알박기 완전 차단
   const KST_OFFSET_MS = 9 * 3600 * 1000;
   let remainingSec = effectiveHoldSec;
   let cursorMs = occupiedAtMs;
@@ -235,7 +330,6 @@ export function calculateHoldConfirmedAtWithNightFreeze(params: {
 
     const stepSec = Math.min(remainingSec, 60);
     if (isNight) {
-      // 야간 구간은 수성 카운트다운 동결(실제 시간만 전진)
       cursorMs += 60 * 1000;
     } else {
       cursorMs += stepSec * 1000;

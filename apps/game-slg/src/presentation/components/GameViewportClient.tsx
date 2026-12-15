@@ -40,6 +40,11 @@ import {
   type StarterGeneralChoice,
 } from "@/domain/services/player-loop-config";
 import { countOwnedTilesAndRoads, findAutoRoadPath, findLowestAbandonableTile } from "@/domain/services/road-and-region-policy";
+import {
+  getSeasonFactionSpec,
+  getSeasonRoleSpec,
+  type SeasonLoungeSelection,
+} from "@/domain/services/season-macro-policy";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
@@ -69,6 +74,7 @@ import { MinimapOverlay } from "./MinimapOverlay";
 import { NpcCityInspectorOverlay } from "./NpcCityInspectorOverlay";
 import { QuestAndRankHud } from "./QuestAndRankHud";
 import { RightSquadsHud } from "./RightSquadsHud";
+import { SeasonThreeDayModal, type SeasonThreeDayTab } from "./SeasonThreeDayModal";
 import { SiegeVictoryBannerOverlay } from "./SiegeVictoryBannerOverlay";
 import { TileInspectorSheet } from "./TileInspectorSheet";
 import { TileSearchPanel } from "./TileSearchPanel";
@@ -149,6 +155,10 @@ export function GameViewportClient({
   const [loopRouteMode, setLoopRouteMode] = useState<MarchRouteMode>("DIRECT");
   const [loopSeenSiege, setLoopSeenSiege] = useState<boolean>(false);
   const [loopSeenStreak, setLoopSeenStreak] = useState<boolean>(false);
+  const [loungeSelection, setLoungeSelection] = useState<SeasonLoungeSelection | null>(null);
+  const [seasonModalTab, setSeasonModalTab] = useState<SeasonThreeDayTab | null>(null);
+  const [seasonPreviewElapsedSec, setSeasonPreviewElapsedSec] = useState<number | null>(null);
+  const [isNextSeasonPreRegistered, setIsNextSeasonPreRegistered] = useState<boolean>(false);
   const loopTimerRef = useRef<number | null>(null);
   const [ambientNowMs, setAmbientNowMs] = useState<number>(() => Date.now());
 
@@ -169,6 +179,10 @@ export function GameViewportClient({
     try {
       const raw = window.localStorage.getItem("posmul_slg_enemy_garrison_stacks_v1");
       if (raw) setEnemyStacksByKey(JSON.parse(raw) as Record<string, TileGarrisonStack>);
+      const rawLounge = window.localStorage.getItem("posmul_slg_lounge_selection_v1");
+      if (rawLounge) setLoungeSelection(JSON.parse(rawLounge) as SeasonLoungeSelection);
+      const rawPreReg = window.localStorage.getItem("posmul_slg_next_season_prereg_v1");
+      if (rawPreReg === "1") setIsNextSeasonPreRegistered(true);
     } catch {
       // 무시
     }
@@ -1308,6 +1322,13 @@ export function GameViewportClient({
               </button>
               <button
                 type="button"
+                onClick={() => setSeasonModalTab("SCHEDULE")}
+                className="rounded-md border border-emerald-300/45 bg-ink-900/80 px-2 py-0.5 font-semibold text-emerald-200 hover:bg-emerald-400/20"
+              >
+                72h 3일천하
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   siegeArena.launchCitySiegeWithNpcRetreatDemo();
                 }}
@@ -1338,6 +1359,8 @@ export function GameViewportClient({
           player={snapshot.myPlayer}
           ownedTileCount={ownedTileCount}
           roadCount={roadCount + loopBuiltRoadCount}
+          loungeSelection={loungeSelection}
+          seasonPreviewElapsedSec={seasonPreviewElapsedSec}
           resourceDelta={loopResourceDelta}
           squads={snapshot.mySquads}
           showTileLevels={showTileLevels}
@@ -1348,6 +1371,7 @@ export function GameViewportClient({
           onUpdateQol={handleUpdateQol}
           onJumpToCoord={focusMap}
           onSaveBookmarks={s5.handleSaveBookmarks}
+          onOpenSeasonModal={(tab) => setSeasonModalTab(tab ?? "SCHEDULE")}
           onOpenWelfare={() => setModal("WELFARE")}
           onOpenSettings={() => setModal("SETTINGS")}
           onOpenAuth={() => setModal("AUTH")}
@@ -1637,9 +1661,22 @@ export function GameViewportClient({
             primaryCityName={primaryCity?.name ?? "낙양"}
             primaryDonationItem={primaryDon.itemLabel}
             primaryDonationRecipient={primaryDon.recipientLabel}
+            initialLoungeSelection={loungeSelection}
             seenSiegeShowcase={loopSeenSiege}
             seenStreakShowcase={loopSeenStreak}
-            onPickStarter={(choice) => {
+            onPickStarter={(choice, factionId, roleId) => {
+              const nextSel: SeasonLoungeSelection = {
+                factionId,
+                roleId,
+                starterGeneralCode: choice.code,
+                selectedAtIso: new Date().toISOString(),
+              };
+              setLoungeSelection(nextSel);
+              try {
+                window.localStorage.setItem("posmul_slg_lounge_selection_v1", JSON.stringify(nextSel));
+              } catch {
+                // 무시
+              }
               setStarterGeneral(choice);
               setLoopStamina(choice.startingStamina);
               setLoopTroops(choice.startingPower);
@@ -1647,8 +1684,14 @@ export function GameViewportClient({
               if (firstLoopTarget) {
                 setFocusCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r, nonce: Date.now() });
               }
-              showToast("ok", `🎖️ ${choice.name}(${choice.troopLabel}, 병력 ${choice.startingPower.toLocaleString()}) 합류! 화살표 목표를 점령하세요.`);
+              const fSpec = getSeasonFactionSpec(factionId);
+              const rSpec = getSeasonRoleSpec(roleId);
+              showToast(
+                "ok",
+                `🎖️ [${fSpec.shortName} · ${rSpec.name}${rSpec.f2pBoosted ? " ×1.5" : ""}] ${choice.name}(병력 ${choice.startingPower.toLocaleString()}) 72시간 3일천하 참전! 화살표 목표를 점령하세요.`
+              );
             }}
+            onOpenSeasonFinale={() => setSeasonModalTab("FINALE")}
             onFocusFirstTarget={() => {
               if (firstLoopTarget) {
                 setFocusCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r, nonce: Date.now() });
@@ -1731,9 +1774,53 @@ export function GameViewportClient({
       {siegeArena.victorySummary && (
         <SiegeVictoryBannerOverlay
           summary={siegeArena.victorySummary}
+          onOpenSeasonFinale={() => {
+            siegeArena.closeVictorySummary();
+            setSeasonModalTab("FINALE");
+          }}
           onClose={siegeArena.closeVictorySummary}
         />
       )}
+
+      {/* 72시간 3일천하 일정(Day 1/2/3) · 시즌 종료 결산(기부 확정·기부처·랭킹) · 다음 시즌 사전 등록 모달 */}
+      <SeasonThreeDayModal
+        open={seasonModalTab !== null}
+        initialTab={seasonModalTab ?? "SCHEDULE"}
+        season={snapshot.season}
+        players={snapshot.players}
+        alliances={snapshot.alliances}
+        tiles={snapshot.tiles}
+        cities={snapshot.cities}
+        myPlayerId={snapshot.myPlayer?.id ?? null}
+        loungeSelection={loungeSelection}
+        previewElapsedOverrideSec={seasonPreviewElapsedSec}
+        loopBuiltRoadCount={loopBuiltRoadCount}
+        loopConvoyCompleted={loopAmbushCleared || loopSeenSiege}
+        isNextSeasonPreRegistered={isNextSeasonPreRegistered}
+        onChangePreviewElapsedSec={(sec) => setSeasonPreviewElapsedSec(sec)}
+        onTogglePreRegister={() => {
+          setIsNextSeasonPreRegistered((prev) => {
+            const next = !prev;
+            try {
+              window.localStorage.setItem("posmul_slg_next_season_prereg_v1", next ? "1" : "0");
+            } catch {
+              // 무시
+            }
+            showToast(
+              "ok",
+              next
+                ? "🔔 시즌 2 · 호로관 72시간 3일천하 사전 등록이 완료되었습니다!"
+                : "시즌 2 사전 등록을 취소했습니다."
+            );
+            return next;
+          });
+        }}
+        onOpenLoungeDraft={() => {
+          setSeasonModalTab(null);
+          setLoopStep("PICK_STARTER");
+        }}
+        onClose={() => setSeasonModalTab(null)}
+      />
 
       {/* 개발·테스트 전용 단일 통합 드로어 (실제 게임 HUD와 완벽 격리!) */}
       {snapshot.season.isTestSandbox !== false && (
@@ -1761,6 +1848,10 @@ export function GameViewportClient({
           onLaunchBowling={siegeArena.launchBowlingStrikeDemo}
           onLaunchCitySiege={siegeArena.launchCitySiegeWithNpcRetreatDemo}
           onLaunchStreakMoment={siegeArena.launchStreakMomentPreview}
+          onJumpSeasonPreviewDay={(elapsedSec, openFinale) => {
+            setSeasonPreviewElapsedSec(elapsedSec);
+            setSeasonModalTab(openFinale ? "FINALE" : "SCHEDULE");
+          }}
           onClearArena={() => {
             siegeArena.clearArena();
             setExtraInWorldStreaks([]);
@@ -1825,6 +1916,9 @@ export function GameViewportClient({
         onAuthSuccess={() => { setIsAuth(true); window.location.reload(); }}
         showTileLevels={showTileLevels}
         showSupplyRange={showSupplyRange}
+        mySelectedRole={loungeSelection?.roleId ?? null}
+        myLoopRoadBuiltCount={loopBuiltRoadCount}
+        myLoopConvoyCompleted={loopAmbushCleared || loopSeenSiege}
         onToggleTileLevels={() => setShowTileLevels((v) => !v)}
         onToggleSupplyRange={() => setShowSupplyRange((v) => !v)}
         onUpdateQol={handleUpdateQol}

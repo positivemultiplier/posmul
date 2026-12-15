@@ -1,13 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Compass, Crown, Gift, Settings, Shield, ShieldCheck, Trophy, Wrench } from "lucide-react";
+import { CalendarClock, Compass, Crown, Gift, Settings, Shield, ShieldCheck, Trophy, Wrench } from "lucide-react";
 import type { MapBookmark, PlayerEntity, SeasonConfig, SquadEntity } from "@/domain/entities/game-models";
 import { computeSyncedResources } from "@/domain/services/resource-sync.service";
 import {
-  computeCurrentGameSeconds,
+  computeDisplay72hElapsedSeconds,
   getSeasonPhaseInfo,
 } from "@/domain/services/season-clock.service";
+import {
+  getSeasonFactionSpec,
+  getSeasonRoleSpec,
+  type SeasonLoungeSelection,
+} from "@/domain/services/season-macro-policy";
 import { getPeaceShieldRemainingSeconds } from "@/domain/services/slg-mega-systems";
 import { isNightShieldActive } from "@/domain/services/territory-policy";
 import { soundEngine } from "../assets/sound-engine";
@@ -28,6 +33,8 @@ interface TopResourceBarProps {
   readonly player: PlayerEntity | null;
   readonly ownedTileCount: number;
   readonly roadCount?: number;
+  readonly loungeSelection?: SeasonLoungeSelection | null;
+  readonly seasonPreviewElapsedSec?: number | null;
   readonly resourceDelta?: {
     readonly food: number;
     readonly wood: number;
@@ -43,6 +50,7 @@ interface TopResourceBarProps {
   readonly onUpdateQol?: (input: QolUpdatePayload) => void;
   readonly onJumpToCoord?: (q: number, r: number) => void;
   readonly onSaveBookmarks?: (bookmarks: ReadonlyArray<MapBookmark>) => void;
+  readonly onOpenSeasonModal?: (tab?: "SCHEDULE" | "FINALE") => void;
   readonly onOpenWelfare?: () => void;
   readonly onOpenSettings?: () => void;
   readonly onOpenAuth: () => void;
@@ -56,10 +64,13 @@ export function TopResourceBar({
   player,
   ownedTileCount,
   roadCount = 0,
+  loungeSelection = null,
+  seasonPreviewElapsedSec = null,
   resourceDelta,
   isPending = false,
   onJumpToCoord,
   onSaveBookmarks,
+  onOpenSeasonModal,
   onOpenWelfare,
   onOpenSettings,
   onOpenAuth,
@@ -112,15 +123,19 @@ export function TopResourceBar({
     : null;
   const nightActive = isNightShieldActive(season, new Date(nowMs));
   const shieldSec = getPeaceShieldRemainingSeconds(player?.peaceShieldUntil, nowMs);
-  const currentGameSec = computeCurrentGameSeconds(
-    {
+  const currentGameSec = computeDisplay72hElapsedSeconds({
+    clock: {
       accumulatedGameSeconds: season.accumulatedGameSeconds ?? 0,
       speedMultiplier: season.speedMultiplier,
       speedChangedAtMs: season.speedChangedAt ? Date.parse(season.speedChangedAt) : nowMs,
     },
-    nowMs
-  );
+    nowMs,
+    previewOverrideSeconds: seasonPreviewElapsedSec,
+    wrapCycleIfExceeded: true,
+  });
   const phaseInfo = getSeasonPhaseInfo(currentGameSec);
+  const activeFaction = loungeSelection ? getSeasonFactionSpec(loungeSelection.factionId) : null;
+  const activeRole = loungeSelection ? getSeasonRoleSpec(loungeSelection.roleId) : null;
   const isAccelerated = season.speedMultiplier >= 5;
   const speedTopBarClass =
     season.speedMultiplier >= 30
@@ -162,9 +177,28 @@ export function TopResourceBar({
                 {appearance.title}
               </span>
             )}
-            <span className="rounded border border-bronze-500/40 bg-ink-900/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#DFC186]">
-              S{season.seasonNumber ?? 1} D{phaseInfo.virtualDay} · {phaseInfo.phaseLabel}
-            </span>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenSeasonModal?.(phaseInfo.isSeasonEnded ? "FINALE" : "SCHEDULE");
+              }}
+              title="72시간 3일천하 시즌 일정(Day 1/2/3) · 기부 확정 · 다음 시즌 사전 등록 보기"
+              className="inline-flex items-center gap-1 rounded border border-amber-400/55 bg-amber-950/55 px-2 py-0.5 font-mono text-[10px] font-black text-[#FEF08A] transition hover:border-amber-300 hover:bg-amber-900/70"
+            >
+              <CalendarClock className="h-3 w-3 text-amber-300" />
+              <span suppressHydrationWarning>
+                {phaseInfo.isSeasonEnded
+                  ? `S${season.seasonNumber ?? 1} 00:00:00 · 시즌 종료`
+                  : `S${season.seasonNumber ?? 1} Day ${phaseInfo.virtualDay}/3 · ${phaseInfo.phaseLabel} · ${phaseInfo.countdownLabel}`}
+              </span>
+            </button>
+            {activeFaction && activeRole && (
+              <span className="hidden items-center gap-1 rounded border border-emerald-400/45 bg-emerald-950/55 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200 xl:inline-flex">
+                {activeFaction.shortName} · {activeRole.name}
+                {activeRole.f2pBoosted ? " ×1.5" : ""}
+              </span>
+            )}
             {nightActive && (
               <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300">
                 야간보호

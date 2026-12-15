@@ -5,6 +5,7 @@ import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use
 import type { AllianceTechKey, OfficerRole, PlayerEntity, PolicyCode } from "@/domain/entities/game-models";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import type { GachaBannerId } from "@/domain/services/gacha-policy";
+import type { SeasonRoleId } from "@/domain/services/season-macro-policy";
 import type { FormationType } from "@/domain/services/synergy-and-formation";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import type { TroopType } from "@/domain/value-objects/troop-type";
@@ -116,6 +117,9 @@ interface GameModalLayerProps {
   readonly onAuthSuccess: () => void;
   readonly showTileLevels?: boolean;
   readonly showSupplyRange?: boolean;
+  readonly mySelectedRole?: SeasonRoleId | null;
+  readonly myLoopRoadBuiltCount?: number;
+  readonly myLoopConvoyCompleted?: boolean;
   readonly onToggleTileLevels?: () => void;
   readonly onToggleSupplyRange?: () => void;
   readonly onUpdateQol?: (input: QolUpdatePayload) => void;
@@ -166,6 +170,9 @@ export function GameModalLayer({
   onAuthSuccess,
   showTileLevels = true,
   showSupplyRange = true,
+  mySelectedRole = null,
+  myLoopRoadBuiltCount = 0,
+  myLoopConvoyCompleted = false,
   onToggleTileLevels,
   onToggleSupplyRange,
   onUpdateQol,
@@ -314,6 +321,9 @@ export function GameModalLayer({
           cities={snapshot.cities}
           bosses={snapshot.worldBosses}
           myPlayerId={snapshot.myPlayer?.id ?? null}
+          mySelectedRole={mySelectedRole}
+          myLoopRoadBuiltCount={myLoopRoadBuiltCount}
+          myLoopConvoyCompleted={myLoopConvoyCompleted}
           onFocusCoord={onFocusCoord}
           onClose={onCloseModal}
         />

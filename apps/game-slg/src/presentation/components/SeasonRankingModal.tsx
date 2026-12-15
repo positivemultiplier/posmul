@@ -11,6 +11,10 @@ import type {
   WorldBossEntity,
 } from "@/domain/entities/game-models";
 import { getEquipmentByCode } from "@/domain/services/equipment-catalog";
+import {
+  computeSeasonContributionRanking,
+  type SeasonRoleId,
+} from "@/domain/services/season-macro-policy";
 import { soundEngine } from "../assets/sound-engine";
 
 interface SeasonRankingModalProps {
@@ -21,6 +25,9 @@ interface SeasonRankingModalProps {
   readonly cities: ReadonlyArray<CityEntity>;
   readonly bosses: ReadonlyArray<WorldBossEntity>;
   readonly myPlayerId: string | null;
+  readonly mySelectedRole?: SeasonRoleId | null;
+  readonly myLoopRoadBuiltCount?: number;
+  readonly myLoopConvoyCompleted?: boolean;
   readonly onFocusCoord: (q: number, r: number) => void;
   readonly onClose: () => void;
 }
@@ -65,6 +72,9 @@ export function SeasonRankingModal({
   cities,
   bosses,
   myPlayerId,
+  mySelectedRole = null,
+  myLoopRoadBuiltCount = 0,
+  myLoopConvoyCompleted = false,
   onFocusCoord,
   onClose,
 }: SeasonRankingModalProps) {
@@ -81,37 +91,20 @@ export function SeasonRankingModal({
 
   const myAllianceId = myPlayerId ? playerById.get(myPlayerId)?.allianceId ?? null : null;
 
-  const lordRows = useMemo(() => {
-    const tileCounts = new Map<string, number>();
-    for (const t of tiles) {
-      if (t.ownerPlayerId) {
-        tileCounts.set(t.ownerPlayerId, (tileCounts.get(t.ownerPlayerId) ?? 0) + 1);
-      }
-    }
-    const cityCounts = new Map<string, number>();
-    for (const c of cities) {
-      if (c.ownerPlayerId) {
-        cityCounts.set(c.ownerPlayerId, (cityCounts.get(c.ownerPlayerId) ?? 0) + 1);
-      }
-    }
-
-    return players
-      .map((p) => {
-        const ownedTiles = tileCounts.get(p.id) ?? 0;
-        const ownedCities = cityCounts.get(p.id) ?? 0;
-        const hallLevel = p.buildings.hall ?? 1;
-        const powerScore = ownedCities * 120 + ownedTiles * 10 + hallLevel * 15;
-        return {
-          player: p,
-          ownedTiles,
-          ownedCities,
-          hallLevel,
-          powerScore,
-          alliance: p.allianceId ? allianceById.get(p.allianceId) ?? null : null,
-        };
-      })
-      .sort((a, b) => b.powerScore - a.powerScore || b.ownedTiles - a.ownedTiles);
-  }, [players, tiles, cities, allianceById]);
+  const lordRows = useMemo(
+    () =>
+      computeSeasonContributionRanking({
+        players,
+        alliances,
+        tiles,
+        cities,
+        myPlayerId,
+        mySelectedRole,
+        myLoopRoadBuiltCount,
+        myLoopConvoyCompleted,
+      }),
+    [players, alliances, tiles, cities, myPlayerId, mySelectedRole, myLoopRoadBuiltCount, myLoopConvoyCompleted]
+  );
 
   const allianceRows = useMemo(() => {
     const tileCounts = new Map<string, number>();
@@ -195,12 +188,15 @@ export function SeasonRankingModal({
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
-          {/* 탭 1: 군주 패권 */}
+          {/* 탭 1: 군주 패권 (72시간 3일천하 공병·운송 무과금 우대 기여도 반영) */}
           {tab === "LORDS" && (
             <div className="space-y-1.5">
-              <p className="text-[11px] text-[#9EB0C4]">
-                군주 행을 클릭하면 해당 본성 좌표로 즉시 카메라가 활공 이동합니다.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-400/40 bg-emerald-950/40 px-2.5 py-1.5 text-[10.5px]">
+                <span className="font-bold text-emerald-200">
+                  🏅 무과금 역할 우대 적용: 공병(도로·막사) · 운송(충차·호위) 기여도 ×1.5가 시즌 랭킹에 합산됩니다.
+                </span>
+                <span className="text-[10px] text-[#9EB0C4]">행 클릭 시 본성 좌표로 이동</span>
+              </div>
               {lordRows.map((row, idx) => {
                 const isMine = row.player.id === myPlayerId;
                 return (
@@ -221,7 +217,7 @@ export function SeasonRankingModal({
                         style={{ backgroundColor: row.player.colorHex }}
                       />
                       <div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {row.alliance && (
                             <span className="rounded-[2px] border border-emerald-400/45 bg-emerald-950/60 px-1.5 py-px text-[10px] font-bold text-emerald-300">
                               [{row.alliance.tag}]
@@ -229,6 +225,17 @@ export function SeasonRankingModal({
                           )}
                           <span className="text-xs font-bold text-[#FFF7E2]">
                             {row.player.nickname}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-0.5 rounded-[2px] px-1.5 py-px text-[9px] font-bold ${
+                              row.f2pBoosted
+                                ? "border border-emerald-400/50 bg-emerald-950/75 text-emerald-200"
+                                : "border border-slate-600/60 bg-slate-900 text-slate-300"
+                            }`}
+                          >
+                            {row.f2pBoosted && <Medal className="h-2.5 w-2.5" />}
+                            {row.roleLabel}
+                            {row.f2pBoosted ? " ×1.5" : ""}
                           </span>
                           {isMine && (
                             <span className="rounded-[2px] bg-[#DFC186]/25 px-1.5 py-px text-[9px] font-bold text-[#F0D395]">
@@ -242,7 +249,8 @@ export function SeasonRankingModal({
                           )}
                         </div>
                         <p className="mt-0.5 font-mono text-[10px] text-[#9EB0C4]">
-                          본성 군왕전 Lv.{row.hallLevel} · 좌표 ({row.player.homeQ}, {row.player.homeR})
+                          전투·영토 {row.combatScore} · 공병/운송 {row.engineerRoadScore + row.logisticsConvoyScore}
+                          {row.f2pRoleBonusScore > 0 ? ` · 무과금 우대 +${row.f2pRoleBonusScore}` : ""}
                         </p>
                       </div>
                     </div>
@@ -251,8 +259,8 @@ export function SeasonRankingModal({
                       <span className="text-[#C8D4E0]">
                         영토 <strong className="text-[#FFF7E2]">{row.ownedTiles}</strong>칸
                       </span>
-                      <span className="text-[#DFC186]">
-                        성채 <strong>{row.ownedCities}</strong>
+                      <span className="text-[#FEF08A]">
+                        기여 <strong className="font-black">{row.totalSeasonScore.toLocaleString()}</strong>
                       </span>
                       <span className="flex items-center gap-0.5 text-[10px] text-[#9EB0C4]">
                         <MapPin className="h-3 w-3 text-[#DFC186]" />

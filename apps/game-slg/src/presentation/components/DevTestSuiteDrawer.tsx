@@ -40,6 +40,7 @@ interface DevTestSuiteDrawerProps {
   readonly onLaunchBowling: (siteKind: BowlingStrikeScenario["siteKind"]) => void;
   readonly onLaunchCitySiege: () => void;
   readonly onLaunchStreakMoment?: (moment: "TRIPLE_IGNITE" | "MUSOU") => void;
+  readonly onJumpSeasonPreviewDay?: (elapsedSec: number | null, openFinale?: boolean) => void;
   readonly onClearArena: () => void;
   readonly onClose: () => void;
 }
@@ -69,6 +70,7 @@ export function DevTestSuiteDrawer({
   onLaunchBowling,
   onLaunchCitySiege,
   onLaunchStreakMoment,
+  onJumpSeasonPreviewDay,
   onClearArena,
   onClose,
 }: DevTestSuiteDrawerProps) {
@@ -138,6 +140,37 @@ export function DevTestSuiteDrawer({
                 );
               })}
             </div>
+
+            {onJumpSeasonPreviewDay && (
+              <div className="space-y-1 border-t border-slate-700/60 pt-2">
+                <p className="text-[9.5px] font-bold text-amber-300">
+                  72시간 3일천하 시점 확인 (Day 1/2/3 · 종료)
+                </p>
+                <div className="grid grid-cols-4 gap-1">
+                  {(
+                    [
+                      { label: "Day 1", sec: 2 * 3600, fin: false },
+                      { label: "Day 2", sec: 30 * 3600, fin: false },
+                      { label: "Day 3", sec: 58 * 3600, fin: false },
+                      { label: "종료", sec: 72 * 3600, fin: true },
+                    ] as const
+                  ).map((d) => (
+                    <button
+                      key={d.label}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        onJumpSeasonPreviewDay(d.sec, d.fin);
+                        onClose();
+                      }}
+                      className="rounded border border-amber-400/45 bg-amber-950/45 py-1 text-[10px] font-bold text-amber-200 hover:bg-amber-900/60"
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-1.5 pt-0.5">
               <button

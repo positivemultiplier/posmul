@@ -71,7 +71,7 @@ const G_CAO_CAO = makeGeneral({ code: "CAO_CAO", name: "조조", faction: "WEI",
 
 const G_PROTAGONIST = makeGeneral({ code: "PROTAGONIST", name: "천명 군주", faction: "QUN", might: 90, intellect: 90, leadership: 92, speed: 88, skillName: "자유 전법", skillPower: 1.0 });
 
-describe("Sprint 10-A: 가상 시계(1x~30x) · Night Freeze · 2주 연대기 상한 캡", () => {
+describe("Sprint 10-A: 가상 시계(1x~30x) · Night Freeze · 72시간 3일천하 상한 캡", () => {
   test("1x → 30x → 5x 배속 전환 시 누적 가상 초 기반 자원 생산 소급 오차 0.00%", () => {
     const t0 = Date.UTC(2026, 11, 10, 0, 0, 0);
     const clock0 = { accumulatedGameSeconds: 0, speedMultiplier: 1, speedChangedAtMs: t0 };
@@ -128,13 +128,26 @@ describe("Sprint 10-A: 가상 시계(1x~30x) · Night Freeze · 2주 연대기 �
     expect((sandboxMs - occupiedAtMs) / 60_000).toBe(24);
   });
 
-  test("2주 연대기 페이즈 전환 + S1 19코(도원결의) · 주인공 7→8코 상한 캡 확인", () => {
-    expect(getSeasonPhaseInfo(0).phase).toBe("NEWBIE_SHIELD");
-    expect(getSeasonPhaseInfo(2.5 * 86400).phase).toBe("GROWTH_EXPAND");
-    expect(getSeasonPhaseInfo(4 * 86400).phase).toBe("TOTAL_WAR");
-    expect(getSeasonPhaseInfo(7 * 86400).phase).toBe("BALANCE_CLIMAX");
-    expect(getSeasonPhaseInfo(11 * 86400).phase).toBe("GOLDEN_BRIDGE");
-    expect(getSeasonPhaseInfo(13.5 * 86400).phase).toBe("SETTLEMENT_RESET");
+  test("72시간 3일천하 페이즈 전환(Day 1/2/3·시즌 종료) + S1 19코(도원결의) · 주인공 7→8코 상한 캡 확인", () => {
+    const d1 = getSeasonPhaseInfo(0);
+    expect(d1.virtualDay).toBe(1);
+    expect(d1.phase).toBe("DAY1_ADVANCE");
+    expect(d1.countdownLabel).toBe("72:00:00");
+
+    const d2 = getSeasonPhaseInfo(24 * 3600 + 60);
+    expect(d2.virtualDay).toBe(2);
+    expect(d2.phase).toBe("DAY2_SIEGE_PREP");
+    expect(d2.slot3Unlocked).toBe(true);
+
+    const d3 = getSeasonPhaseInfo(50 * 3600);
+    expect(d3.virtualDay).toBe(3);
+    expect(d3.phase).toBe("DAY3_FINAL_SIEGE");
+    expect(d3.balanceBuffActive).toBe(true);
+
+    const ended = getSeasonPhaseInfo(72 * 3600);
+    expect(ended.phase).toBe("SEASON_ENDED");
+    expect(ended.isSeasonEnded).toBe(true);
+    expect(ended.countdownLabel).toBe("00:00:00");
 
     const s1 = getSeasonProgressionCap(1);
     expect(s1.squadCostLimit).toBe(19); // 유비7 + 관우6 + 장비6 = 19코!

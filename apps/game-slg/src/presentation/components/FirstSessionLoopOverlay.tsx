@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
+  CalendarClock,
   Castle,
   CheckCircle2,
   Flame,
@@ -10,6 +11,7 @@ import {
   Hammer,
   Heart,
   MapPin,
+  Medal,
   RotateCcw,
   Shield,
   Swords,
@@ -31,6 +33,14 @@ import {
   type RoadEngineerPlanOption,
   type StarterGeneralChoice,
 } from "@/domain/services/player-loop-config";
+import { SEASON_THREE_DAY_BLUEPRINT } from "@/domain/services/season-clock.service";
+import {
+  SEASON_FACTION_CHOICES,
+  SEASON_ROLE_CHOICES,
+  type SeasonFactionId,
+  type SeasonLoungeSelection,
+  type SeasonRoleId,
+} from "@/domain/services/season-macro-policy";
 import { evaluateSiegeConvoyMovement } from "@/domain/services/siege-convoy-and-limit.service";
 import { soundEngine } from "../assets/sound-engine";
 
@@ -92,9 +102,15 @@ interface FirstSessionLoopOverlayProps {
   readonly primaryCityName: string;
   readonly primaryDonationItem: string;
   readonly primaryDonationRecipient: string;
+  readonly initialLoungeSelection?: SeasonLoungeSelection | null;
   readonly seenSiegeShowcase: boolean;
   readonly seenStreakShowcase: boolean;
-  readonly onPickStarter: (choice: StarterGeneralChoice) => void;
+  readonly onPickStarter: (
+    choice: StarterGeneralChoice,
+    factionId: SeasonFactionId,
+    roleId: SeasonRoleId
+  ) => void;
+  readonly onOpenSeasonFinale?: () => void;
   readonly onFocusFirstTarget: () => void;
   readonly onDispatchFirstBattle: (mode: MarchRouteMode) => void;
   readonly onMidWaitDecision: (action: "SCOUT" | "DETOUR" | "REINFORCE" | "CANCEL") => void;
@@ -146,9 +162,11 @@ export function FirstSessionLoopOverlay({
   primaryCityName,
   primaryDonationItem,
   primaryDonationRecipient,
+  initialLoungeSelection = null,
   seenSiegeShowcase,
   seenStreakShowcase,
   onPickStarter,
+  onOpenSeasonFinale,
   onFocusFirstTarget,
   onDispatchFirstBattle,
   onMidWaitDecision,
@@ -167,6 +185,15 @@ export function FirstSessionLoopOverlay({
 }: FirstSessionLoopOverlayProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [routeMode, setRouteMode] = useState<MarchRouteMode>("DIRECT");
+  const [selectedFactionId, setSelectedFactionId] = useState<SeasonFactionId>(
+    initialLoungeSelection?.factionId ?? "SHU"
+  );
+  const [selectedRoleId, setSelectedRoleId] = useState<SeasonRoleId>(
+    initialLoungeSelection?.roleId ?? "ENGINEER"
+  );
+  const [draftGeneralCode, setDraftGeneralCode] = useState<string>(
+    initialLoungeSelection?.starterGeneralCode ?? STARTER_GENERAL_CHOICES[0]!.code
+  );
 
   useEffect(() => {
     const timedSteps: ReadonlyArray<FirstSessionStep> = [
@@ -198,23 +225,37 @@ export function FirstSessionLoopOverlay({
 
   if (step === "COMPLETED") return null;
 
-  // Step 1: 첫 진입 무장 3택 1 지급 모달 (가챠 첫 세션 제외)
+  // Step 1: 72시간 3일천하 시즌 시작 전 라운지 & 드래프트 (세력 선택 + 역할 선택[무과금 공병·운송 우대] + 무장 3택 드래프트)
   if (step === "PICK_STARTER") {
+    const pickedGeneral =
+      STARTER_GENERAL_CHOICES.find((g) => g.code === draftGeneralCode) ?? STARTER_GENERAL_CHOICES[0]!;
+    const pickedFaction =
+      SEASON_FACTION_CHOICES.find((f) => f.id === selectedFactionId) ?? SEASON_FACTION_CHOICES[1]!;
+    const pickedRole =
+      SEASON_ROLE_CHOICES.find((r) => r.id === selectedRoleId) ?? SEASON_ROLE_CHOICES[1]!;
+
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-3 backdrop-blur-sm">
-        <div className="slg-frame relative w-full max-w-2xl overflow-hidden rounded-[4px] border-2 border-[#D4AF37] bg-[#121822]/98 p-4 text-slate-100 shadow-[0_18px_60px_rgba(0,0,0,0.9)]">
-          <div className="mb-3 flex items-start justify-between gap-2 border-b border-[#BDA06E]/35 pb-2.5">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-3 py-4 backdrop-blur-sm">
+        <div className="slg-frame relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-[4px] border-2 border-[#D4AF37] bg-[#121822]/98 text-slate-100 shadow-[0_18px_60px_rgba(0,0,0,0.92)]">
+          {/* 라운지 헤더 */}
+          <div className="flex items-start justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#17202D] px-4 py-3">
             <div>
-              <span className="inline-block rounded bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
-                첫 진입 · 무장 3택 1 확정 지급
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 rounded bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
+                  <CalendarClock className="h-3 w-3" />
+                  72시간 3일천하 · 시즌 시작 전 라운지 &amp; 드래프트
+                </span>
+                <span className="rounded border border-emerald-400/55 bg-emerald-950/70 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                  🏅 무과금 공병·운송 역할 랭킹 ×1.5 우대
+                </span>
+              </div>
               <h2 className="mt-1 font-serif text-lg font-black text-[#FEF08A]">
-                첫 출진을 이끌 주력 무장을 선택하세요
+                세력 · 역할 · 시작 무장을 선택하고 3일천하에 참전하세요
               </h2>
               <p className="text-[11px] text-slate-300">
                 첫 세션은 가챠 없이 확정 무장 1명(병력{" "}
                 <strong className="text-amber-300">{PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER.toLocaleString()}</strong> ·
-                체력 <strong className="text-emerald-300">{PLAYER_LOOP_NUMBERS.MAX_STAMINA}</strong>)으로 바로 시작합니다.
+                체력 <strong className="text-emerald-300">{PLAYER_LOOP_NUMBERS.MAX_STAMINA}</strong>)으로 바로 출전합니다.
               </p>
             </div>
             <button
@@ -227,45 +268,195 @@ export function FirstSessionLoopOverlay({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            {STARTER_GENERAL_CHOICES.map((g) => (
-              <button
-                key={g.code}
-                type="button"
-                onClick={() => {
-                  soundEngine.playFanfare(false);
-                  onPickStarter(g);
-                }}
-                className="group flex flex-col justify-between rounded-[4px] border border-[#BDA06E]/50 bg-[#1A222E]/95 p-3 text-left transition hover:border-[#FACC15] hover:bg-[#232D3C]"
-              >
-                <div>
-                  <div className="mb-2 flex items-center gap-2.5">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={g.portraitUrl}
-                      alt={g.name}
-                      className="h-12 w-12 rounded-full border-2 border-[#D4AF37] object-cover"
-                    />
-                    <div>
-                      <p className="text-sm font-black text-white group-hover:text-[#FEF08A]">
-                        {g.name}
-                      </p>
-                      <p className="text-[10px] text-amber-300">{g.title}</p>
-                      <span className="mt-0.5 inline-block rounded bg-slate-900 px-1.5 py-0.5 text-[9.5px] font-bold text-sky-200">
-                        {g.troopLabel} · 병력 {g.startingPower.toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
-                  <p className="text-[10.5px] leading-relaxed text-slate-300">{g.roleSummary}</p>
-                  <p className="mt-1.5 text-[10px] font-bold text-emerald-300">
-                    고유 전법: {g.skillName}
+          <div className="space-y-3.5 overflow-y-auto p-4">
+            {/* 72시간 3일천하 일정 3단 요약 */}
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+              {SEASON_THREE_DAY_BLUEPRINT.map((d) => (
+                <div
+                  key={d.day}
+                  className="rounded border border-slate-700/80 bg-[#182130]/90 px-2.5 py-1.5 text-[10px]"
+                >
+                  <p className="font-black text-amber-300">
+                    {d.title} <span className="font-mono text-slate-400">({d.hourRangeLabel})</span>
                   </p>
+                  <p className="mt-0.5 text-slate-200">{d.headline}</p>
                 </div>
-                <div className="tactics-btn-gold mt-3 rounded-[3px] py-1.5 text-center text-[11px] font-black">
-                  {g.name} 선택하고 시작
-                </div>
-              </button>
-            ))}
+              ))}
+            </div>
+
+            {/* ① 세력 선택 */}
+            <div>
+              <p className="mb-1.5 text-[11px] font-black text-amber-200">
+                1. 소속 세력 선택
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {SEASON_FACTION_CHOICES.map((f) => {
+                  const active = selectedFactionId === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setSelectedFactionId(f.id);
+                      }}
+                      className={`rounded-[4px] border p-2.5 text-left transition ${
+                        active
+                          ? "border-[#FACC15] bg-amber-950/35 shadow-[0_0_16px_rgba(250,204,21,0.18)]"
+                          : "border-slate-700/80 bg-[#18202C] hover:border-slate-500"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={f.emblemSrc}
+                          alt={f.name}
+                          className="h-7 w-7 rounded border border-white/20 object-cover"
+                        />
+                        <div>
+                          <p className="text-xs font-black text-white">{f.name}</p>
+                          <p className="text-[10px] text-slate-300">{f.motto}</p>
+                        </div>
+                      </div>
+                      <p className="mt-1.5 text-[10px] font-semibold text-sky-200">{f.specialty}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* ② 역할 선택 (무과금 공병·운송 우대 표시) */}
+            <div>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
+                <p className="text-[11px] font-black text-amber-200">
+                  2. 시즌 역할 선택 (주력 / 공병 / 운송 / 수비)
+                </p>
+                <span className="text-[10px] font-bold text-emerald-300">
+                  공병(도로)·운송(충차) 기여도는 랭킹 ×1.5 무과금 우대 반영!
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {SEASON_ROLE_CHOICES.map((role) => {
+                  const active = selectedRoleId === role.id;
+                  return (
+                    <button
+                      key={role.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setSelectedRoleId(role.id);
+                      }}
+                      className={`rounded-[4px] border p-2.5 text-left transition ${
+                        active
+                          ? role.f2pBoosted
+                            ? "border-emerald-300 bg-emerald-950/45 shadow-[0_0_16px_rgba(52,211,153,0.18)]"
+                            : "border-[#FACC15] bg-amber-950/35"
+                          : "border-slate-700/80 bg-[#18202C] hover:border-slate-500"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-black text-white">{role.name}</span>
+                        <span
+                          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9.5px] font-black ${
+                            role.f2pBoosted
+                              ? "border border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
+                              : "bg-slate-800 text-slate-300"
+                          }`}
+                        >
+                          {role.f2pBoosted && <Medal className="h-2.5 w-2.5" />}
+                          {role.badgeLabel}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[10px] leading-snug text-slate-300">{role.summary}</p>
+                      <p className="mt-1 text-[9.5px] font-bold text-amber-200/90">{role.dayFocus}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* ③ 시즌 시작 무장 드래프트 (3택 1) */}
+            <div>
+              <p className="mb-1.5 text-[11px] font-black text-amber-200">
+                3. 시즌 시작 무장 드래프트 (3택 1 확정 지급)
+              </p>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                {STARTER_GENERAL_CHOICES.map((g) => {
+                  const active = draftGeneralCode === g.code;
+                  return (
+                    <button
+                      key={g.code}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setDraftGeneralCode(g.code);
+                      }}
+                      className={`group flex flex-col justify-between rounded-[4px] border p-2.5 text-left transition ${
+                        active
+                          ? "border-[#FACC15] bg-[#232D3C] shadow-[0_0_18px_rgba(250,204,21,0.2)]"
+                          : "border-[#BDA06E]/45 bg-[#1A222E]/95 hover:border-[#FACC15]/70"
+                      }`}
+                    >
+                      <div>
+                        <div className="mb-1.5 flex items-center gap-2">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={g.portraitUrl}
+                            alt={g.name}
+                            className="h-11 w-11 rounded-full border-2 border-[#D4AF37] object-cover"
+                          />
+                          <div>
+                            <p className="text-sm font-black text-white group-hover:text-[#FEF08A]">
+                              {g.name}
+                            </p>
+                            <p className="text-[10px] text-amber-300">{g.title}</p>
+                            <span className="mt-0.5 inline-block rounded bg-slate-900 px-1.5 py-0.5 text-[9.5px] font-bold text-sky-200">
+                              {g.troopLabel} · 병력 {g.startingPower.toLocaleString()}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="text-[10px] leading-snug text-slate-300">{g.roleSummary}</p>
+                        <p className="mt-1 text-[10px] font-bold text-emerald-300">
+                          고유 전법: {g.skillName}
+                        </p>
+                      </div>
+                      <div
+                        className={`mt-2 rounded-[3px] py-1 text-center text-[10.5px] font-black ${
+                          active
+                            ? "bg-amber-400 text-slate-950"
+                            : "border border-slate-600 bg-slate-900 text-slate-300"
+                        }`}
+                      >
+                        {active ? "✓ 드래프트 선택됨" : "이 무장 선택"}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* 하단 확정 출진 바 */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#BDA06E]/35 bg-[#161E2B] px-4 py-3">
+            <div className="text-[11px] text-slate-200">
+              확정 구성:{" "}
+              <strong className="text-amber-300">{pickedFaction.name}</strong> ·{" "}
+              <strong className={pickedRole.f2pBoosted ? "text-emerald-300" : "text-white"}>
+                {pickedRole.name} ({pickedRole.badgeLabel})
+              </strong>{" "}
+              · <strong className="text-[#FEF08A]">{pickedGeneral.name}</strong>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playFanfare(false);
+                onPickStarter(pickedGeneral, selectedFactionId, selectedRoleId);
+              }}
+              className="tactics-btn-gold flex items-center gap-1.5 rounded-[4px] px-5 py-2 text-xs font-black"
+            >
+              <Swords className="h-4 w-4" />
+              72시간 3일천하 참전 시작
+            </button>
           </div>
         </div>
       </div>
@@ -966,6 +1157,15 @@ export function FirstSessionLoopOverlay({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
+                {onOpenSeasonFinale && (
+                  <button
+                    type="button"
+                    onClick={onOpenSeasonFinale}
+                    className="rounded border border-emerald-400/75 bg-emerald-950/80 px-2.5 py-1.5 text-[10.5px] font-black text-emerald-200 hover:bg-emerald-900/80"
+                  >
+                    🏆 72h 시즌 종료 결산 · 사전 등록
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onLaunchSiegeOrStreak("SIEGE")}

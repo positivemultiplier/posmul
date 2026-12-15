@@ -1,0 +1,526 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  BellRing,
+  CalendarClock,
+  CheckCircle2,
+  Clock,
+  Crown,
+  Gift,
+  Medal,
+  Shield,
+  Sparkles,
+  Trophy,
+  Users,
+  X,
+} from "lucide-react";
+import type {
+  AllianceEntity,
+  CityEntity,
+  HexTileEntity,
+  PlayerEntity,
+  SeasonConfig,
+} from "@/domain/entities/game-models";
+import { resolveCityDonationInfo } from "@/domain/services/city-siege-policy";
+import {
+  computeDisplay72hElapsedSeconds,
+  getSeasonPhaseInfo,
+  SEASON_DURATION_HOURS,
+  SEASON_DURATION_SECONDS,
+  SEASON_THREE_DAY_BLUEPRINT,
+} from "@/domain/services/season-clock.service";
+import {
+  computeSeasonContributionRanking,
+  getSeasonFactionSpec,
+  getSeasonRoleSpec,
+  NEXT_SEASON_PREVIEW,
+  type SeasonLoungeSelection,
+} from "@/domain/services/season-macro-policy";
+import { soundEngine } from "../assets/sound-engine";
+
+export type SeasonThreeDayTab = "SCHEDULE" | "FINALE";
+
+interface SeasonThreeDayModalProps {
+  readonly open: boolean;
+  readonly initialTab: SeasonThreeDayTab;
+  readonly season: SeasonConfig;
+  readonly players: ReadonlyArray<PlayerEntity>;
+  readonly alliances: ReadonlyArray<AllianceEntity>;
+  readonly tiles: ReadonlyArray<HexTileEntity>;
+  readonly cities: ReadonlyArray<CityEntity>;
+  readonly myPlayerId: string | null;
+  readonly loungeSelection: SeasonLoungeSelection | null;
+  readonly previewElapsedOverrideSec: number | null;
+  readonly loopBuiltRoadCount: number;
+  readonly loopConvoyCompleted: boolean;
+  readonly isNextSeasonPreRegistered: boolean;
+  readonly onChangePreviewElapsedSec: (sec: number | null) => void;
+  readonly onTogglePreRegister: () => void;
+  readonly onOpenLoungeDraft: () => void;
+  readonly onClose: () => void;
+}
+
+/**
+ * 72시간 3일천하 시즌 현황(Day 1/2/3 목표) · 시즌 종료 결산(기부 확정·기부처·무과금 우대 랭킹) · 다음 시즌 예고 & 사전 등록 모달
+ */
+export function SeasonThreeDayModal({
+  open,
+  initialTab,
+  season,
+  players,
+  alliances,
+  tiles,
+  cities,
+  myPlayerId,
+  loungeSelection,
+  previewElapsedOverrideSec,
+  loopBuiltRoadCount,
+  loopConvoyCompleted,
+  isNextSeasonPreRegistered,
+  onChangePreviewElapsedSec,
+  onTogglePreRegister,
+  onOpenLoungeDraft,
+  onClose,
+}: SeasonThreeDayModalProps) {
+  const [tab, setTab] = useState<SeasonThreeDayTab>(initialTab);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (open) setTab(initialTab);
+  }, [open, initialTab]);
+
+  useEffect(() => {
+    if (!open) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [open]);
+
+  const elapsedSec = computeDisplay72hElapsedSeconds({
+    clock: {
+      accumulatedGameSeconds: season.accumulatedGameSeconds ?? 0,
+      speedMultiplier: season.speedMultiplier,
+      speedChangedAtMs: season.speedChangedAt ? Date.parse(season.speedChangedAt) : nowMs,
+    },
+    nowMs,
+    previewOverrideSeconds: previewElapsedOverrideSec,
+    wrapCycleIfExceeded: true,
+  });
+  const phaseInfo = getSeasonPhaseInfo(elapsedSec);
+  const progressPct = Math.min(100, Math.round((phaseInfo.elapsedSeconds / SEASON_DURATION_SECONDS) * 100));
+
+  const primaryCity = useMemo(
+    () => cities.find((c) => c.tier === 1) ?? cities[0] ?? null,
+    [cities]
+  );
+  const donationInfo = useMemo(() => resolveCityDonationInfo(primaryCity), [primaryCity]);
+
+  const rankingRows = useMemo(
+    () =>
+      computeSeasonContributionRanking({
+        players,
+        alliances,
+        tiles,
+        cities,
+        myPlayerId,
+        mySelectedRole: loungeSelection?.roleId ?? null,
+        myLoopRoadBuiltCount: loopBuiltRoadCount,
+        myLoopConvoyCompleted: loopConvoyCompleted,
+      }).slice(0, 8),
+    [players, alliances, tiles, cities, myPlayerId, loungeSelection?.roleId, loopBuiltRoadCount, loopConvoyCompleted]
+  );
+
+  if (!open) return null;
+
+  const selectedFaction = loungeSelection ? getSeasonFactionSpec(loungeSelection.factionId) : null;
+  const selectedRole = loungeSelection ? getSeasonRoleSpec(loungeSelection.roleId) : null;
+  const preRegisteredCount =
+    NEXT_SEASON_PREVIEW.basePreRegisteredCount + (isNextSeasonPreRegistered ? 1 : 0);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm">
+      <div className="slg-frame relative flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-[4px] border-2 border-[#D4AF37] bg-[#101620]/98 text-slate-100 shadow-[0_20px_70px_rgba(0,0,0,0.92)]">
+        {/* 헤더 */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#18202B] px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <CalendarClock className="h-5 w-5 text-[#FACC15]" />
+            <div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h2 className="font-serif text-base font-black text-[#FEF08A]">
+                  시즌 {season.seasonNumber ?? 1} · 72시간 3일천하
+                </h2>
+                <span className="rounded border border-amber-400/50 bg-amber-950/60 px-2 py-0.5 font-mono text-[10.5px] font-black text-amber-200">
+                  {phaseInfo.isSeasonEnded
+                    ? "00:00:00 · 시즌 종료"
+                    : `남은 시간 ${phaseInfo.countdownLabel} · Day ${phaseInfo.virtualDay}/3`}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300">
+                정본 72시간 시즌 · Day 1 진출 → Day 2 공성 준비 → Day 3 최종 공성 · 기부 확정
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenLoungeDraft();
+              }}
+              className="rounded border border-sky-400/55 bg-sky-950/60 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-900/70"
+            >
+              라운지·드래프트
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              aria-label="닫기"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* 탭 바 */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/70 bg-[#141B26] px-4 py-2">
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setTab("SCHEDULE");
+              }}
+              className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-black transition ${
+                tab === "SCHEDULE"
+                  ? "tactics-btn-gold"
+                  : "border border-slate-600/60 bg-slate-900/70 text-slate-300 hover:text-white"
+              }`}
+            >
+              <Clock className="h-3.5 w-3.5" />
+              72시간 3일천하 일정 (Day 1~3)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setTab("FINALE");
+              }}
+              className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-black transition ${
+                tab === "FINALE"
+                  ? "tactics-btn-gold"
+                  : "border border-slate-600/60 bg-slate-900/70 text-slate-300 hover:text-white"
+              }`}
+            >
+              <Gift className="h-3.5 w-3.5" />
+              시즌 종료 · 기부 확정 &amp; 다음 시즌
+            </button>
+          </div>
+
+          {selectedFaction && selectedRole && (
+            <div className="flex items-center gap-1.5 rounded border border-emerald-400/40 bg-emerald-950/40 px-2.5 py-1 text-[10.5px]">
+              <span className="font-bold text-white">{selectedFaction.shortName} 세력</span>
+              <span className="text-slate-400">·</span>
+              <span className="font-black text-emerald-300">
+                {selectedRole.name} ({selectedRole.badgeLabel})
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* 본문 */}
+        <div className="space-y-4 overflow-y-auto p-4">
+          {tab === "SCHEDULE" ? (
+            <>
+              {/* 72시간 실시간 카운트다운 진행 바 */}
+              <div className="rounded-[4px] border border-amber-400/40 bg-[#17202E] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-bold text-amber-300">
+                      현재 단계: {phaseInfo.isSeasonEnded ? "시즌 종료 · 기부 확정" : `Day ${phaseInfo.virtualDay} · ${phaseInfo.phaseLabel}`}
+                    </p>
+                    <p className="text-xs font-bold text-white">{phaseInfo.dayHeadline}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[10px] text-slate-400">{SEASON_DURATION_HOURS}시간 카운트다운</p>
+                    <p className="font-mono text-2xl font-black tracking-wider text-[#FEF08A]">
+                      {phaseInfo.countdownLabel}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full bg-gradient-to-r from-sky-400 via-amber-400 to-emerald-400 transition-all"
+                    style={{ width: `${Math.max(3, progressPct)}%` }}
+                  />
+                </div>
+                <div className="mt-1 flex justify-between font-mono text-[10px] text-slate-400">
+                  <span>00h (Day 1 시작)</span>
+                  <span>24h (Day 2 시작)</span>
+                  <span>48h (Day 3 시작)</span>
+                  <span>72h (시즌 종료 · 기부 확정)</span>
+                </div>
+
+                {/* Day 1/2/3/종료 시점 프리뷰 전환 */}
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-700/60 pt-2.5 text-[10.5px]">
+                  <span className="font-bold text-slate-400">시점 확인:</span>
+                  {(
+                    [
+                      { label: "Day 1 진출", sec: 2 * 3600 },
+                      { label: "Day 2 공성 준비", sec: 30 * 3600 },
+                      { label: "Day 3 최종 공성", sec: 58 * 3600 },
+                      { label: "72h 시즌 종료", sec: SEASON_DURATION_SECONDS },
+                    ] as const
+                  ).map((preset) => {
+                    const active = previewElapsedOverrideSec === preset.sec;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          onChangePreviewElapsedSec(preset.sec);
+                          if (preset.sec >= SEASON_DURATION_SECONDS) setTab("FINALE");
+                        }}
+                        className={`rounded border px-2 py-0.5 font-bold transition ${
+                          active
+                            ? "border-amber-300 bg-amber-500/25 text-amber-100"
+                            : "border-slate-600/70 bg-slate-900/75 text-slate-300 hover:border-amber-400/60 hover:text-white"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                  {previewElapsedOverrideSec !== null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        onChangePreviewElapsedSec(null);
+                      }}
+                      className="rounded border border-sky-400/50 bg-sky-950/50 px-2 py-0.5 font-bold text-sky-200 hover:bg-sky-900/60"
+                    >
+                      실시간 복귀
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Day 1 / Day 2 / Day 3 공식 목표 3단 카드 */}
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+                {SEASON_THREE_DAY_BLUEPRINT.map((stage) => {
+                  const isCurrent = !phaseInfo.isSeasonEnded && phaseInfo.virtualDay === stage.day;
+                  const isPassed = phaseInfo.isSeasonEnded || phaseInfo.virtualDay > stage.day;
+                  return (
+                    <div
+                      key={stage.day}
+                      className={`rounded-[4px] border p-3 ${
+                        isCurrent
+                          ? "border-[#FACC15] bg-amber-950/30 shadow-[0_0_24px_rgba(250,204,21,0.16)]"
+                          : isPassed
+                            ? "border-emerald-500/45 bg-emerald-950/15"
+                            : "border-slate-700/70 bg-[#151D29]"
+                      }`}
+                    >
+                      <div className="mb-1.5 flex items-center justify-between gap-1">
+                        <span className="font-mono text-[10px] font-black text-amber-300">
+                          {stage.hourRangeLabel}
+                        </span>
+                        {isCurrent ? (
+                          <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[9.5px] font-black text-slate-950">
+                            진행 중
+                          </span>
+                        ) : isPassed ? (
+                          <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9.5px] font-black text-emerald-200">
+                            달성
+                          </span>
+                        ) : (
+                          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-400">
+                            예정
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-sm font-black text-white">{stage.title}</h3>
+                      <p className="mt-0.5 text-[11px] font-bold text-amber-200">{stage.headline}</p>
+                      <ul className="mt-2 space-y-1 text-[10.5px] text-slate-300">
+                        {stage.goals.map((g) => (
+                          <li key={g} className="flex items-start gap-1.5">
+                            <span className="mt-0.5 text-amber-300">•</span>
+                            <span className="leading-snug">{g}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <>
+              {/* C-9: 시즌 종료 기부 확정 배너 & 기부처 */}
+              <div className="rounded-[4px] border-2 border-emerald-400/65 bg-gradient-to-r from-emerald-950/80 via-[#152420] to-amber-950/60 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/60 bg-emerald-900/70 px-2.5 py-0.5 text-[10.5px] font-black text-emerald-100">
+                    <Gift className="h-3.5 w-3.5" />
+                    72시간 3일천하 시즌 종료 · 기부 확정 배너
+                  </span>
+                  <span className="font-mono text-[11px] font-bold text-amber-200">
+                    {primaryCity?.name ?? "낙양 황성"} 최종 공성 결산
+                  </span>
+                </div>
+                <h3 className="mt-2 font-serif text-lg font-black text-[#FEF08A]">
+                  🎁 확정 기부물품: {donationInfo.itemLabel}
+                </h3>
+                <p className="mt-1 text-xs text-emerald-100">
+                  기부처: <strong className="text-white">{donationInfo.recipientLabel}</strong>
+                  {donationInfo.valueKrw > 0 && (
+                    <span className="ml-1.5 font-mono text-amber-200">
+                      (환산 가치 {donationInfo.valueKrw.toLocaleString()}원)
+                    </span>
+                  )}
+                </p>
+                <p className="mt-1 text-[10.5px] text-emerald-200/80">
+                  Day 3 최종 1틱 공방과 수성 확정으로 72시간 시즌이 종료되며, 승리 세력·동맹 명의로 PosMul K-물품기부가 확정 전달됩니다.
+                </p>
+              </div>
+
+              {/* C-9 & B-7: 무과금 역할 우대(공병·운송 ×1.5) 반영 시즌 랭킹 */}
+              <div className="rounded-[4px] border border-[#BDA06E]/45 bg-[#151C27] p-3.5">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="flex items-center gap-1.5 text-xs font-black text-[#F0D395]">
+                    <Trophy className="h-4 w-4 text-amber-300" />
+                    시즌 {season.seasonNumber ?? 1} 최종 기여도 랭킹 (공병·운송 무과금 우대 반영)
+                  </h4>
+                  <span className="rounded border border-emerald-400/45 bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                    🏅 공병(도로)·운송(충차) 기여도 ×1.5 우대 적용
+                  </span>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-[11px]">
+                    <thead>
+                      <tr className="border-b border-slate-700/80 text-[10px] text-slate-400">
+                        <th className="py-1.5 pr-2">순위</th>
+                        <th className="py-1.5 pr-2">군주</th>
+                        <th className="py-1.5 pr-2">역할</th>
+                        <th className="py-1.5 pr-2 text-right">전투·영토</th>
+                        <th className="py-1.5 pr-2 text-right">공병·운송</th>
+                        <th className="py-1.5 pr-2 text-right">우대 가산</th>
+                        <th className="py-1.5 text-right">총점</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rankingRows.map((row, idx) => {
+                        const isMe = row.player.id === myPlayerId;
+                        return (
+                          <tr
+                            key={row.player.id}
+                            className={`border-b border-slate-800/70 ${
+                              isMe ? "bg-amber-950/35" : ""
+                            }`}
+                          >
+                            <td className="py-1.5 pr-2 font-mono font-black text-amber-300">
+                              {idx + 1}위
+                            </td>
+                            <td className="py-1.5 pr-2 font-bold text-white">
+                              {row.player.nickname}
+                              {isMe && (
+                                <span className="ml-1 rounded bg-sky-500/30 px-1 py-0.5 text-[9px] text-sky-200">
+                                  나
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-1.5 pr-2">
+                              <span
+                                className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
+                                  row.f2pBoosted
+                                    ? "border border-emerald-400/50 bg-emerald-950/70 text-emerald-200"
+                                    : "border border-slate-600/60 bg-slate-900 text-slate-300"
+                                }`}
+                              >
+                                {row.f2pBoosted && <Medal className="h-2.5 w-2.5" />}
+                                {row.roleLabel}
+                              </span>
+                            </td>
+                            <td className="py-1.5 pr-2 text-right font-mono text-slate-300">
+                              {row.combatScore.toLocaleString()}
+                            </td>
+                            <td className="py-1.5 pr-2 text-right font-mono text-sky-300">
+                              {(row.engineerRoadScore + row.logisticsConvoyScore).toLocaleString()}
+                            </td>
+                            <td className="py-1.5 pr-2 text-right font-mono text-emerald-300">
+                              +{row.f2pRoleBonusScore.toLocaleString()}
+                            </td>
+                            <td className="py-1.5 text-right font-mono font-black text-[#FEF08A]">
+                              {row.totalSeasonScore.toLocaleString()}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* C-10: 다음 시즌 예고 & 사전 등록 버튼 */}
+              <div className="rounded-[4px] border border-sky-400/55 bg-gradient-to-r from-[#132033] via-[#172338] to-[#1E1B32] p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <span className="inline-flex items-center gap-1 rounded bg-sky-500/25 px-2 py-0.5 text-[10px] font-black text-sky-200">
+                      <Sparkles className="h-3 w-3" />
+                      다음 시즌 예고 · 72시간 3일천하
+                    </span>
+                    <h4 className="font-serif text-base font-black text-white">
+                      {NEXT_SEASON_PREVIEW.title}
+                    </h4>
+                    <p className="text-[11px] text-sky-100/90">{NEXT_SEASON_PREVIEW.themeSummary}</p>
+                    <p className="text-[10.5px] text-emerald-200">
+                      🎁 예고 기부 풀: {NEXT_SEASON_PREVIEW.featuredDonationPool}
+                    </p>
+                    <p className="text-[10px] text-amber-200/90">
+                      ✨ {NEXT_SEASON_PREVIEW.preRegisterRewardNote}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col items-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playFanfare(false);
+                        onTogglePreRegister();
+                      }}
+                      className={`flex items-center gap-1.5 rounded-[4px] px-4 py-2 text-xs font-black transition ${
+                        isNextSeasonPreRegistered
+                          ? "border border-emerald-400/70 bg-emerald-900/80 text-emerald-100 hover:bg-emerald-800/80"
+                          : "tactics-btn-gold"
+                      }`}
+                    >
+                      {isNextSeasonPreRegistered ? (
+                        <>
+                          <CheckCircle2 className="h-4 w-4 text-emerald-300" />
+                          시즌 {NEXT_SEASON_PREVIEW.nextSeasonNumber} 사전 등록 완료
+                        </>
+                      ) : (
+                        <>
+                          <BellRing className="h-4 w-4" />
+                          다음 시즌 사전 등록
+                        </>
+                      )}
+                    </button>
+                    <span className="flex items-center gap-1 font-mono text-[10px] text-slate-300">
+                      <Users className="h-3 w-3 text-sky-300" />
+                      현재 사전 등록 {preRegisteredCount.toLocaleString()}명
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

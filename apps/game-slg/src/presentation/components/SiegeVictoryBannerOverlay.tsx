@@ -16,6 +16,7 @@ export interface SiegeVictorySummary {
 
 interface SiegeVictoryBannerOverlayProps {
   readonly summary: SiegeVictorySummary;
+  readonly onOpenSeasonFinale?: () => void;
   readonly onClose: () => void;
 }
 
@@ -34,6 +35,7 @@ function getKoreanObjectParticle(word: string): "을" | "를" {
 
 export function SiegeVictoryBannerOverlay({
   summary,
+  onOpenSeasonFinale,
   onClose,
 }: SiegeVictoryBannerOverlayProps) {
   const objParticle = getKoreanObjectParticle(summary.cityName);
@@ -141,13 +143,24 @@ export function SiegeVictoryBannerOverlay({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="tactics-btn-gold mt-3 w-full rounded-[3px] py-2 text-xs font-black"
-        >
-          전장으로 복귀
-        </button>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {onOpenSeasonFinale && (
+            <button
+              type="button"
+              onClick={onOpenSeasonFinale}
+              className="flex-1 rounded-[3px] border border-emerald-400/75 bg-emerald-950/85 py-2 text-xs font-black text-emerald-200 hover:bg-emerald-900/90"
+            >
+              🏆 72시간 시즌 종료 결산 · 사전 등록
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="tactics-btn-gold flex-1 rounded-[3px] py-2 text-xs font-black"
+          >
+            전장으로 복귀
+          </button>
+        </div>
       </div>
     </div>
   );
