@@ -347,6 +347,14 @@ export function useSiegeBowlingArena({
         }, fastDelay);
         timersRef.current.push(timerId);
       });
+
+      // 마지막 스텝 + 천하무쌍 표시 시간(3.8초) 종료 후 시연 라벨/사이트/상태 텍스트 확실히 제거!
+      const cleanupDelay = 650 + scenario.steps.length * 560 + 4000;
+      const cleanupTimer = window.setTimeout(() => {
+        setOverlay(EMPTY_OVERLAY);
+        setActiveStatusText(null);
+      }, cleanupDelay);
+      timersRef.current.push(cleanupTimer);
     },
     [clearTimers, resolveMyHero, cities, tiles, killStreakSkin, defeatBrandSkin, onFocusCoord, onZoomTo, onToast]
   );
@@ -723,9 +731,20 @@ export function useSiegeBowlingArena({
               ],
               lastHitNickname: hero.nickname,
               donationItemLabel: targetCity.bounty?.bountyTitle || "PosMul K-물품기부 패키지",
+              donationRecipient:
+                targetCity.bounty?.sponsorName
+                  ? `${targetCity.regionName} 지역아동센터 · ${targetCity.bounty.sponsorName} 후원`
+                  : `${targetCity.regionName} 지역아동센터 연합회 (K-물품기부)`,
             });
           }, 1500);
           timersRef.current.push(modalTimer);
+
+          // 공성 시연 종료 후 잔여 시연 라벨 확실히 정리
+          const endCleanup = window.setTimeout(() => {
+            setOverlay(EMPTY_OVERLAY);
+            setActiveStatusText(null);
+          }, 4200);
+          timersRef.current.push(endCleanup);
         }
       }, step.impactAtMs);
       timersRef.current.push(impactTimer);
@@ -803,6 +822,13 @@ export function useSiegeBowlingArena({
           ? "👑 교전 타일 위 [천하무쌍] 인-월드 연출을 4.5초간 표시합니다."
           : "🔥 교전 타일 위 [3연참 점화] 인-월드 연출을 4.5초간 표시합니다."
       );
+
+      // 4.5초 표시 시간 경과 후 시연 라벨·사이트·상태 배너 잔존 없이 확실히 제거!
+      const cleanupTimer = window.setTimeout(() => {
+        setOverlay(EMPTY_OVERLAY);
+        setActiveStatusText(null);
+      }, 4550);
+      timersRef.current.push(cleanupTimer);
     },
     [clearTimers, resolveMyHero, cities, killStreakSkin, onFocusCoord, onZoomTo, onToast]
   );

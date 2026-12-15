@@ -197,7 +197,18 @@ export function drawWorldCityLabels({
     ctx.lineWidth = garrison.isUnderSiege ? 1.6 : 1.3;
     ctx.stroke();
 
-    // 좌측 레벨 금빛 배지 칸
+    // 전략 줌(0.50x)에서는 레벨 숫자 등 소형 라벨 없이 순수 도시명 1줄만 깔끔히 표시!
+    if (isZoomedOut) {
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#FFF7E2";
+      ctx.font = isKing ? "900 12px sans-serif" : "bold 11px sans-serif";
+      ctx.fillText(city.name, labelCenterX, topY + labelH / 2 + 0.5);
+      ctx.restore();
+      continue;
+    }
+
+    // 좌측 레벨 금빛 배지 칸 (기본/확대 줌 전용)
     const lvBoxW = 24;
     ctx.fillStyle = isKing ? "rgba(180, 122, 24, 0.88)" : "rgba(49, 59, 74, 0.95)";
     ctx.beginPath();
@@ -213,12 +224,7 @@ export function drawWorldCityLabels({
     // 성 이름
     ctx.fillStyle = "#FFF7E2";
     ctx.font = isKing ? "bold 11px sans-serif" : "bold 10.5px sans-serif";
-    ctx.fillText(city.name, leftX + lvBoxW + (labelW - lvBoxW) / 2, isZoomedOut ? topY + 10 : topY + 9.5);
-
-    if (isZoomedOut) {
-      ctx.restore();
-      continue;
-    }
+    ctx.fillText(city.name, leftX + lvBoxW + (labelW - lvBoxW) / 2, topY + 9.5);
 
     // 중단 상태 & 주둔 수비군 표시
     if (city.status === "HOLDING") {

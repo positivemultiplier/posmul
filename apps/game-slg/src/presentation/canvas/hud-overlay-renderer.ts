@@ -140,6 +140,12 @@ export interface RenderTopOverlayParams {
   readonly highlightedTileKeys: ReadonlySet<string>;
   readonly showTileLevels: boolean;
   readonly atmosphere?: AtmosphereMode;
+  readonly firstGoalTarget?: {
+    readonly q: number;
+    readonly r: number;
+    readonly label: string;
+    readonly subLabel: string;
+  } | null;
   readonly nowMs: number;
 }
 
@@ -199,6 +205,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     highlightedTileKeys,
     showTileLevels,
     atmosphere = "DAY",
+    firstGoalTarget = null,
     nowMs,
   } = params;
 
@@ -433,24 +440,29 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.fillText(tag, placed.x + w / 2, placed.y + h / 2);
   };
 
+  // 중앙 밀집 구역에서 스프라이트가 내 부대 이름표·병력수를 덮지 않도록
+  // Pass 1에서는 내 부대/내 본성 영역을 labelRegistry에 우선 예약만 하고, 실제 그리기는 Pass 3.5(스프라이트 위)에서 실행!
+  const deferredSelfLabelDraws: Array<() => void> = [];
+
   if (!isStrategic) {
-    // 1순위: 내 본성 + 내 주둔 부대 + 내 행군 이름표
+    // 1순위: 내 본성 + 내 주둔 부대 + 내 행군 이름표 (충돌 영역 최우선 점유)
     for (const p of players) {
-      if (p.id === myPlayerId) drawPlayerHomePlate(p, true);
+      if (p.id === myPlayerId) {
+        deferredSelfLabelDraws.push(() => drawPlayerHomePlate(p, true));
+        // 본성 이름표 박스 사전 예약 (보스·성채·AI가 침범 불가)
+        const p0 = new HexCoord(p.homeQ, p.homeR).toPixel(HEX_SIZE);
+        const p1 = new HexCoord(p.homeQ + 1, p.homeR + 1).toPixel(HEX_SIZE);
+        const hx = (p0.x + p1.x) * 0.5;
+        const hy = (p0.y + p1.y) * 0.5 + HEX_SIZE * 0.88;
+        labelRegistry.reserve(hx - 64, hy, 128, 20, LABEL_PRIORITY.MY_UNIT);
+      }
     }
-    drawGarrisonedSquadMarkers(
-      ctx,
-      HEX_SIZE,
-      garrisonedSquads,
-      getCachedPortrait,
-      minX,
-      maxX,
-      minY,
-      maxY,
-      labelRegistry,
-      "LABELS_ONLY",
-      { zoom: camera.zoom, sideFilter: "FRIENDLY_ONLY" }
-    );
+    // 내 주둔 부대 이름표 영역 최우선 예약 후 Pass 3.5에서 스프라이트 위에 선명히 그림!
+    for (const sq of garrisonedSquads) {
+      if (sq.side === "ENEMY") continue;
+      const { x, y } = new HexCoord(sq.q, sq.r).toPixel(HEX_SIZE);
+      labelRegistry.reserve(x - 62, y + 12, 124, 17, LABEL_PRIORITY.MY_UNIT);
+    }
     for (const cm of computedMarches) {
       if (!cm.isMine || cm.isClashPhase || cm.isRematch) continue;
       const tagText = `${cm.march.commanderName ?? "부대"} ${cm.isDefeatReturn ? "패퇴" : cm.isReturn ? "귀환" : "행군"}`;
@@ -459,17 +471,20 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const placedTag = labelRegistry.place(cm.curX - tagW / 2, cm.curY + 12, tagW, 15, {
         priority: LABEL_PRIORITY.MY_UNIT,
       });
-      ctx.fillStyle = cm.isDefeatReturn ? "rgba(69, 18, 10, 0.94)" : "rgba(14, 24, 42, 0.95)";
-      ctx.beginPath();
-      ctx.roundRect(placedTag.x, placedTag.y, tagW, 15, 3);
-      ctx.fill();
-      ctx.strokeStyle = cm.isDefeatReturn ? "#FB923C" : "#60A5FA";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-      ctx.fillStyle = cm.isDefeatReturn ? "#FED7AA" : "#DBEAFE";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(tagText, placedTag.x + tagW / 2, placedTag.y + 7.5);
+      deferredSelfLabelDraws.push(() => {
+        ctx.fillStyle = cm.isDefeatReturn ? "rgba(69, 18, 10, 0.94)" : "rgba(14, 24, 42, 0.95)";
+        ctx.beginPath();
+        ctx.roundRect(placedTag.x, placedTag.y, tagW, 15, 3);
+        ctx.fill();
+        ctx.strokeStyle = cm.isDefeatReturn ? "#FB923C" : "#60A5FA";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = cm.isDefeatReturn ? "#FED7AA" : "#DBEAFE";
+        ctx.font = "bold 8.5px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(tagText, placedTag.x + tagW / 2, placedTag.y + 7.5);
+      });
     }
 
     // 2순위: 월드 보스 이름표
@@ -844,8 +859,78 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.fillText(timerText, placedTimer.x + timerW / 2, placedTimer.y + timerH / 2 + 0.2);
   }
 
-  // === PASS 4: 실시간 전투/공성 오버레이 (연참 카운터는 Pass 5로 분리) ===
-  if (liveMarchArrows.length > 0 || liveClashBursts.length > 0) {
+  // === PASS 3.5: 내 부대 이름표·병력수 & 내 본성 (스프라이트 위에 그려 중앙 밀집 구역 가림 0건 보장!) ===
+  if (!isStrategic) {
+    const selfOverlayReg = new LabelCollisionRegistry();
+    drawGarrisonedSquadMarkers(
+      ctx,
+      HEX_SIZE,
+      garrisonedSquads,
+      getCachedPortrait,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      selfOverlayReg,
+      "LABELS_ONLY",
+      { zoom: camera.zoom, sideFilter: "FRIENDLY_ONLY" }
+    );
+    for (const drawSelf of deferredSelfLabelDraws) {
+      drawSelf();
+    }
+  }
+
+  // === PASS 3.8: 첫 15분 루프 — 가까운 첫 목표 자원지 황금 화살표 지목 (C-12) ===
+  if (!isStrategic && firstGoalTarget) {
+    const { x, y } = new HexCoord(firstGoalTarget.q, firstGoalTarget.r).toPixel(HEX_SIZE);
+    if (x >= minX && x <= maxX && y >= minY && y <= maxY) {
+      const bob = Math.sin(nowMs / 210) * 5;
+      const pulse = 0.55 + 0.45 * Math.sin(nowMs / 260);
+      ctx.save();
+      // 황금 맥동 타일 외곽선
+      drawHexOutline(ctx, x, y, HEX_SIZE - 0.5, `rgba(250, 204, 21, ${pulse.toFixed(2)})`, 3.2);
+      // 위에서 아래로 꽂히는 황금 지목 화살표
+      const arrowTipY = y - 24 + bob;
+      ctx.fillStyle = "#FACC15";
+      ctx.strokeStyle = "#1E1B18";
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(x, arrowTipY);
+      ctx.lineTo(x - 11, arrowTipY - 14);
+      ctx.lineTo(x - 4.5, arrowTipY - 14);
+      ctx.lineTo(x - 4.5, arrowTipY - 28);
+      ctx.lineTo(x + 4.5, arrowTipY - 28);
+      ctx.lineTo(x + 4.5, arrowTipY - 14);
+      ctx.lineTo(x + 11, arrowTipY - 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 상단 목표 배너 캡슐
+      ctx.font = "900 10px sans-serif";
+      const tw = Math.max(118, Math.ceil(ctx.measureText(firstGoalTarget.label).width) + 18);
+      const bx = x - tw / 2;
+      const by = arrowTipY - 62;
+      ctx.fillStyle = "rgba(18, 14, 8, 0.96)";
+      ctx.beginPath();
+      ctx.roundRect(bx, by, tw, 30, 5);
+      ctx.fill();
+      ctx.strokeStyle = "#FACC15";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#FEF08A";
+      ctx.fillText(firstGoalTarget.label, x, by + 10);
+      ctx.font = "bold 8.5px sans-serif";
+      ctx.fillStyle = "#A7F3D0";
+      ctx.fillText(firstGoalTarget.subLabel, x, by + 22);
+      ctx.restore();
+    }
+  }
+
+  // === PASS 4: 실시간 전투/공성 오버레이 (전략 줌에서는 소형 라벨 숨김!) ===
+  if (!isStrategic && (liveMarchArrows.length > 0 || liveClashBursts.length > 0)) {
     drawLiveBattleMarchEvents({
       ctx,
       hexSize: HEX_SIZE,
@@ -856,7 +941,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     });
   }
 
-  if (siegeBowlingOverlay) {
+  if (!isStrategic && siegeBowlingOverlay) {
     drawSiegeAndBowlingOverlay({
       ctx,
       hexSize: HEX_SIZE,

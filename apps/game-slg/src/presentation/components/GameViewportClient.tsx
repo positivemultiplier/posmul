@@ -25,6 +25,14 @@ import {
   findOccupyingHomeCastle,
   isFriendlyAdjacentToCityFootprint,
 } from "@/domain/services/map-footprint-policy";
+import {
+  applyEarlyLoopLossCaps,
+  calculateLoopMarchDurationSeconds,
+  calculateLoopStaminaCost,
+  findFirstLoopTargetTile,
+  PLAYER_LOOP_NUMBERS,
+  type StarterGeneralChoice,
+} from "@/domain/services/player-loop-config";
 import { countOwnedTilesAndRoads, findAutoRoadPath, findLowestAbandonableTile } from "@/domain/services/road-and-region-policy";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
@@ -43,6 +51,11 @@ import { BottomCommandDock } from "./BottomCommandDock";
 import { ChatDrawerWidget } from "./ChatDrawerWidget";
 import type { ChronicleModalTab } from "./ChronicleAndBossModal";
 import { DevTestSuiteDrawer } from "./DevTestSuiteDrawer";
+import {
+  FirstSessionLoopOverlay,
+  type FirstSessionBattleSummary,
+  type FirstSessionStep,
+} from "./FirstSessionLoopOverlay";
 import { GameModalLayer, type ActiveModal } from "./GameModalLayer";
 import { GarrisonBreakthroughModal } from "./GarrisonBreakthroughModal";
 import { MapControlWidget, type ZoomCommand } from "./MapControlWidget";
@@ -98,7 +111,14 @@ export function GameViewportClient({
   const actionTimersRef = useRef<number[]>([]);
   const [zoomCommand, setZoomCommand] = useState<ZoomCommand | null>(null);
   const [devLabOpen, setDevLabOpen] = useState<boolean>(false);
-  const [startGuideOpen, setStartGuideOpen] = useState<boolean>(true);
+  const [loopStep, setLoopStep] = useState<FirstSessionStep>("PICK_STARTER");
+  const [starterGeneral, setStarterGeneral] = useState<StarterGeneralChoice | null>(null);
+  const [loopStamina, setLoopStamina] = useState<number>(PLAYER_LOOP_NUMBERS.MAX_STAMINA);
+  const [loopTroops, setLoopTroops] = useState<number>(PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER);
+  const [loopBattleSummary, setLoopBattleSummary] = useState<FirstSessionBattleSummary | null>(null);
+  const [loopBattleEndsAtMs, setLoopBattleEndsAtMs] = useState<number | null>(null);
+  const [loopBarracksBuilt, setLoopBarracksBuilt] = useState<boolean>(false);
+  const loopTimerRef = useRef<number | null>(null);
   const [ambientNowMs, setAmbientNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
@@ -110,6 +130,7 @@ export function GameViewportClient({
     return () => {
       for (const id of actionTimersRef.current) window.clearTimeout(id);
       actionTimersRef.current = [];
+      if (loopTimerRef.current !== null) window.clearTimeout(loopTimerRef.current);
     };
   }, []);
 
@@ -235,6 +256,130 @@ export function GameViewportClient({
         radius: 12,
       }),
     [snapshot.season.id, snapshot.myPlayer?.homeQ, snapshot.myPlayer?.homeR, snapshot.tiles, snapshot.players, snapshot.cities, ambientNowMs]
+  );
+
+  const firstLoopTarget = useMemo(
+    () =>
+      findFirstLoopTargetTile({
+        tiles: snapshot.tiles,
+        homeQ: snapshot.myPlayer?.homeQ ?? 15,
+        homeR: snapshot.myPlayer?.homeR ?? 16,
+        myPlayerId: snapshot.myPlayer?.id ?? null,
+      }),
+    [snapshot.tiles, snapshot.myPlayer?.homeQ, snapshot.myPlayer?.homeR, snapshot.myPlayer?.id]
+  );
+
+  const isFirstSessionActive = loopStep !== "COMPLETED";
+
+  const completeFirstLoopBattle = useCallback(() => {
+    if (loopTimerRef.current !== null) {
+      window.clearTimeout(loopTimerRef.current);
+      loopTimerRef.current = null;
+    }
+    const target = firstLoopTarget;
+    const dist = target?.distance ?? PLAYER_LOOP_NUMBERS.FIRST_TARGET_IDEAL_DISTANCE;
+    const marchSec = calculateLoopMarchDurationSeconds({ distanceTiles: dist, onRoad: false });
+    const staminaSpent = calculateLoopStaminaCost({ distanceTiles: dist, includeBattle: true });
+    const nextStamina = Math.max(0, loopStamina - staminaSpent);
+    const lossRes = applyEarlyLoopLossCaps({
+      outcome: "VICTORY",
+      initialTroops: loopTroops,
+      rawLossRatio: 0.12,
+      isEarlySession: true,
+    });
+    setLoopStamina(nextStamina);
+    setLoopTroops(lossRes.remainingTroops);
+    setLoopBattleEndsAtMs(null);
+    setLoopBattleSummary({
+      targetLabel: target?.label ?? "첫 목표 자원지",
+      distance: dist,
+      marchSec,
+      battleSec: PLAYER_LOOP_NUMBERS.BATTLE_DURATION_DEFAULT_SEC,
+      staminaSpent,
+      remainingStamina: nextStamina,
+      losses: lossRes.losses,
+      lossPct: lossRes.lossRatio,
+      remainingTroops: lossRes.remainingTroops,
+      rewardFood: 1200,
+      rewardWood: 1200,
+      rewardMerit: 350,
+    });
+    soundEngine.playFanfare(false);
+    setLoopStep("VICTORY_REWARD");
+  }, [firstLoopTarget, loopStamina, loopTroops]);
+
+  const handleDispatchFirstLoopBattle = useCallback(
+    (onRoad: boolean) => {
+      if (!firstLoopTarget || !snapshot.myPlayer) return;
+      const now = Date.now();
+      const dist = firstLoopTarget.distance;
+      const marchSec = calculateLoopMarchDurationSeconds({ distanceTiles: dist, onRoad });
+      const totalBattleSec = PLAYER_LOOP_NUMBERS.BATTLE_DURATION_DEFAULT_SEC;
+      soundEngine.playMarchCavalry();
+      setFocusCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r, nonce: now });
+      setLiveMarchArrows((prev) => [
+        ...prev.filter((e) => e.endMs > now),
+        {
+          id: `first-loop-charge-${now}`,
+          kind: "ATTACK_CHARGE",
+          originQ: snapshot.myPlayer!.homeQ,
+          originR: snapshot.myPlayer!.homeR,
+          targetQ: firstLoopTarget.q,
+          targetR: firstLoopTarget.r,
+          startMs: now,
+          endMs: now + 2600,
+          commanderName: starterGeneral?.name ?? "선봉",
+          portraitUrl: starterGeneral?.portraitUrl ?? null,
+          badgeText: `⚔ 첫 목표 출진 (${marchSec}초)`,
+        },
+      ]);
+      setLoopBattleEndsAtMs(now + totalBattleSec * 1000);
+      setLoopStep("MARCHING_AND_BATTLE");
+      if (loopTimerRef.current !== null) window.clearTimeout(loopTimerRef.current);
+      loopTimerRef.current = window.setTimeout(() => {
+        completeFirstLoopBattle();
+      }, totalBattleSec * 1000);
+    },
+    [firstLoopTarget, snapshot.myPlayer, starterGeneral, completeFirstLoopBattle]
+  );
+
+  const handleBuildFirstLoopBarracks = useCallback(() => {
+    soundEngine.playConscriptDone();
+    setLoopBarracksBuilt(true);
+    setLoopStamina(PLAYER_LOOP_NUMBERS.MAX_STAMINA);
+    setLoopTroops(PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER);
+    showToast("ok", "⛺ 전방 막사 건설 완료! 징병·체력 회복 동시 진행(긴 쪽만 적용)으로 재출격 준비가 완료되었습니다.");
+  }, [showToast]);
+
+  const handleRedeployFirstLoop = useCallback(
+    (kind: "PATROL" | "RIVAL") => {
+      const now = Date.now();
+      const targetSpot = ambientAi.garrisons[kind === "PATROL" ? 0 : 1] ?? firstLoopTarget;
+      const powerLabel = kind === "PATROL" ? "순찰(800)" : "라이벌(1,200)";
+      soundEngine.playWarDrum();
+      if (targetSpot && snapshot.myPlayer) {
+        setFocusCoord({ q: targetSpot.q, r: targetSpot.r, nonce: now });
+        setLiveMarchArrows((prev) => [
+          ...prev.filter((e) => e.endMs > now),
+          {
+            id: `redeploy-${kind}-${now}`,
+            kind: "ATTACK_CHARGE",
+            originQ: firstLoopTarget?.q ?? snapshot.myPlayer!.homeQ,
+            originR: firstLoopTarget?.r ?? snapshot.myPlayer!.homeR,
+            targetQ: targetSpot.q,
+            targetR: targetSpot.r,
+            startMs: now,
+            endMs: now + 2400,
+            commanderName: starterGeneral?.name ?? "선봉",
+            portraitUrl: starterGeneral?.portraitUrl ?? null,
+            badgeText: `⚔ 막사 재출격 → ${powerLabel}`,
+          },
+        ]);
+      }
+      showToast("ok", `⚔ 막사에서 ${powerLabel} 목표로 재출격했습니다! 이제 중원 공성·연참 전장에 합류하세요.`);
+      setLoopStep("SIEGE_SHOWCASE");
+    },
+    [ambientAi.garrisons, firstLoopTarget, snapshot.myPlayer, starterGeneral, showToast]
   );
 
   const squadTroopById = useMemo(() => {
@@ -742,6 +887,12 @@ export function GameViewportClient({
           setBreakthroughResult(res);
         }, 2400);
         actionTimersRef.current.push(modalTimer);
+
+        // 인-월드 연참 라벨 잔존 방지: 표시 종료(3.25초) 후 상태 확실히 제거
+        const streakCleanupTimer = window.setTimeout(() => {
+          setExtraInWorldStreaks([]);
+        }, 3250);
+        actionTimersRef.current.push(streakCleanupTimer);
       }, finishDelay);
       actionTimersRef.current.push(finishTimer);
     },
@@ -787,10 +938,19 @@ export function GameViewportClient({
         showTileLevels={showTileLevels}
         showSupplyRange={showSupplyRange}
         atmosphere={atmosphere}
+        firstGoalTarget={
+          loopStep === "FIRST_TARGET" && firstLoopTarget
+            ? {
+                q: firstLoopTarget.q,
+                r: firstLoopTarget.r,
+                label: firstLoopTarget.label,
+                subLabel: `거리 ${firstLoopTarget.distance}타일 · 첫 수비 ${firstLoopTarget.defenderPower}`,
+              }
+            : null
+        }
         zoomCommand={zoomCommand}
         onSelectTile={(q, r) => {
           soundEngine.playClick();
-          setStartGuideOpen(false);
           setSelectedCoord({ q, r });
         }}
         onViewportBoundsChange={setViewportBounds}
@@ -827,12 +987,14 @@ export function GameViewportClient({
               >
                 공성 아레나
               </button>
-              <a
-                href="/gacha-lab"
-                className="rounded-md border border-amber-300/40 bg-ink-900/80 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-400/20"
-              >
-                가챠 연출
-              </a>
+              {!isFirstSessionActive && (
+                <a
+                  href="/gacha-lab"
+                  className="rounded-md border border-amber-300/40 bg-ink-900/80 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-400/20"
+                >
+                  가챠 연출
+                </a>
+              )}
             </div>
           </div>
         )}
@@ -1078,31 +1240,54 @@ export function GameViewportClient({
         </div>
       )}
 
-      {/* 첫 진입 단일 가이드: "여기서 시작" 안내 1개만 표시 (DEV 패널은 접힌 상태 유지) */}
-      {startGuideOpen && modal === "NONE" && !selectedTile && !selectedCity && !devLabOpen && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-[25] flex justify-center px-3">
-          <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-amber-400/60 bg-ink-950/92 px-3.5 py-2 text-xs text-amber-100 shadow-xl backdrop-blur-md">
-            <span className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-black text-ink-950">
-              여기서 시작
-            </span>
-            <span className="text-[11px] text-stone-200">
-              주변 타일을 클릭해 출진하거나 아래 <strong className="text-amber-300">부대</strong>에서 편성을 확인하세요.
-            </span>
-            <button
-              type="button"
-              onClick={() => setStartGuideOpen(false)}
-              className="rounded border border-stone-600 px-2 py-0.5 text-[10px] font-bold text-stone-300 hover:bg-stone-800"
-            >
-              닫기
-            </button>
-          </div>
-        </div>
+      {/* 첫 15분 플레이어 코어 루프 가이드 (3택1 무장 지급 · 첫 목표 화살표 · 승리 보상 · 막사 재출격 · 공성/연참 동선) */}
+      {modal === "NONE" && !selectedTile && !selectedCity && !devLabOpen && (
+        <FirstSessionLoopOverlay
+          step={loopStep}
+          starter={starterGeneral}
+          firstTarget={firstLoopTarget}
+          battleSummary={loopBattleSummary}
+          currentStamina={loopStamina}
+          currentTroops={loopTroops}
+          battleEndsAtMs={loopBattleEndsAtMs}
+          barracksBuilt={loopBarracksBuilt}
+          onPickStarter={(choice) => {
+            setStarterGeneral(choice);
+            setLoopStamina(choice.startingStamina);
+            setLoopTroops(choice.startingPower);
+            setLoopStep("FIRST_TARGET");
+            if (firstLoopTarget) {
+              setFocusCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r, nonce: Date.now() });
+            }
+            showToast("ok", `🎖️ ${choice.name}(${choice.troopLabel}, 전력 ${choice.startingPower.toLocaleString()}) 합류! 화살표 목표를 점령하세요.`);
+          }}
+          onFocusFirstTarget={() => {
+            if (firstLoopTarget) {
+              setFocusCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r, nonce: Date.now() });
+            }
+          }}
+          onDispatchFirstBattle={handleDispatchFirstLoopBattle}
+          onFinishBattleNow={completeFirstLoopBattle}
+          onProceedToBarracks={() => setLoopStep("BARRACKS_REDEPLOY")}
+          onBuildBarracksAndRecover={handleBuildFirstLoopBarracks}
+          onRedeployToPatrolOrRival={handleRedeployFirstLoop}
+          onLaunchSiegeOrStreak={(kind) => {
+            setLoopStep("COMPLETED");
+            if (kind === "SIEGE") {
+              siegeArena.launchCitySiegeWithNpcRetreatDemo();
+            } else {
+              siegeArena.launchStreakMomentPreview("MUSOU");
+            }
+          }}
+          onDismissLoop={() => setLoopStep("COMPLETED")}
+        />
       )}
 
       <BottomCommandDock
         hasPlayer={Boolean(snapshot.myPlayer)}
         reportCount={snapshot.myBattleReports.length}
         chronicleBadgeCount={chronicleBadgeCount}
+        hideGachaInFirstSession={isFirstSessionActive}
         onOpenCastle={() => { setCastleDefaultTab("CASTLE"); setModal("CASTLE"); }}
         onOpenSquad={() => { setSquadDefaultViewMode("SQUAD"); setModal("SQUAD"); }}
         onOpenGenerals={() => { setSquadDefaultViewMode("WAREHOUSE"); setModal("SQUAD"); }}

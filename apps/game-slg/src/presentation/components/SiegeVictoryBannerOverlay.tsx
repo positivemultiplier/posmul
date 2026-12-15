@@ -10,6 +10,7 @@ export interface SiegeVictorySummary {
   readonly siegeTop3: ReadonlyArray<{ readonly nickname: string; readonly score: number }>;
   readonly lastHitNickname: string;
   readonly donationItemLabel: string;
+  readonly donationRecipient?: string;
 }
 
 interface SiegeVictoryBannerOverlayProps {
@@ -111,15 +112,25 @@ export function SiegeVictoryBannerOverlay({
           </div>
         </div>
 
-        {/* 하단 마지막 일격 + PosMul 기부 수성 연동 배지 */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-[#FACC15]/60 bg-gradient-to-r from-[#3B2108]/90 via-[#251A10]/90 to-[#3B2108]/90 px-3 py-2">
-          <div className="flex items-center gap-1.5 text-xs font-black text-[#FEF08A]">
-            <Crown className="h-4 w-4 text-[#FACC15]" />
-            마지막 일격: <span className="text-white">{summary.lastHitNickname}</span>
+        {/* 하단 마지막 일격 + PosMul 기부물품 개시 배너 & 기부처 표시 (D-19) */}
+        <div className="mt-2.5 space-y-1.5 rounded-[3px] border border-[#FACC15]/60 bg-gradient-to-r from-[#3B2108]/90 via-[#251A10]/90 to-[#3B2108]/90 px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-black text-[#FEF08A]">
+              <Crown className="h-4 w-4 text-[#FACC15]" />
+              마지막 일격: <span className="text-white">{summary.lastHitNickname}</span>
+            </div>
+            <span className="rounded border border-emerald-400/60 bg-emerald-950/80 px-2 py-0.5 text-[10px] font-black text-emerald-200">
+              🎁 기부물품 개시
+            </span>
           </div>
-          <div className="flex items-center gap-1 text-[10.5px] font-bold text-emerald-300">
-            <Gift className="h-3.5 w-3.5" />
-            기부 물품({summary.donationItemLabel}) 수성 개시!
+          <div className="rounded border border-emerald-400/35 bg-emerald-950/45 px-2.5 py-1.5 text-[10.5px]">
+            <div className="flex items-center gap-1.5 font-bold text-emerald-200">
+              <Gift className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+              <span>개시 물품: {summary.donationItemLabel}</span>
+            </div>
+            <p className="mt-0.5 text-[10px] text-emerald-100/85">
+              기부처: <strong className="text-white">{summary.donationRecipient ?? "지역아동센터 연합회 (PosMul K-물품기부)"}</strong> · 수성 완료 시 승리 동맹 명의로 실제 전달
+            </p>
           </div>
         </div>
 

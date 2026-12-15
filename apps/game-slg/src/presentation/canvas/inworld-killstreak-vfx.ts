@@ -348,19 +348,53 @@ export function drawInWorldKillStreaksV2(params: {
     ctx.fillStyle = "#FFFFFF";
     ctx.fillText(wordText, startX + numW + 7, mainY + 2);
 
-    // 10연참+ 전용 2행 황금 붓글씨: "천하무쌍"
+    // 10연참+ / 무훈 임계 전용: 초대형 황금 붓글씨 서예("천하무쌍") + 먹물 스플래시 + 붉은 낙관 도장([無雙])
     if (isTenMusou) {
+      ctx.save();
+      // 먹물 붓터치 가로 배경띠 (뒤쪽 지형·이름표 완벽 차단)
+      const brushGrad = ctx.createLinearGradient(-96, 28, 96, 28);
+      brushGrad.addColorStop(0, "rgba(8, 10, 14, 0)");
+      brushGrad.addColorStop(0.16, "rgba(12, 10, 14, 0.95)");
+      brushGrad.addColorStop(0.84, "rgba(12, 10, 14, 0.95)");
+      brushGrad.addColorStop(1, "rgba(8, 10, 14, 0)");
+      ctx.fillStyle = brushGrad;
+      ctx.beginPath();
+      ctx.roundRect(-96, 12, 192, 34, 8);
+      ctx.fill();
+
+      // 금빛 붓글씨 메인 문구: "천하무쌍"
       ctx.textAlign = "center";
-      ctx.font = '900 15px "Georgia", serif';
-      ctx.lineWidth = 4.8;
-      ctx.strokeStyle = "rgba(6, 10, 18, 0.98)";
-      ctx.strokeText("★ 천 하 무 쌍 ★", 0, 26);
-      ctx.fillStyle = "#FEF08A";
-      ctx.fillText("★ 천 하 무 쌍 ★", 0, 26);
+      ctx.textBaseline = "middle";
+      ctx.font = '900 28px "Gungsuh", "Batang", "Georgia", serif';
+      ctx.lineWidth = 7.5;
+      ctx.strokeStyle = "rgba(28, 12, 4, 0.98)";
+      ctx.strokeText("천하무쌍", -8, 29);
+
+      const calligraphyGrad = ctx.createLinearGradient(0, 14, 0, 44);
+      calligraphyGrad.addColorStop(0, "#FFFBEB");
+      calligraphyGrad.addColorStop(0.45, "#FDE047");
+      calligraphyGrad.addColorStop(1, "#EA580C");
+      ctx.fillStyle = calligraphyGrad;
+      ctx.fillText("천하무쌍", -8, 29);
+
+      // 우측 붉은 서예 낙관 인장 (無雙)
+      const sealX = 62;
+      const sealY = 20;
+      ctx.fillStyle = "#B91C1C";
+      ctx.strokeStyle = "#FEF08A";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(sealX, sealY, 20, 20, 2.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = '900 8.5px "Batang", serif';
+      ctx.fillStyle = "#FFF7ED";
+      ctx.fillText("無雙", sealX + 10, sealY + 10.5);
+      ctx.restore();
     }
 
     // 5) 하단 반투명 리본 명패 (유저명 + 스킨 엠블럼)
-    const ribbonY = isTenMusou ? 38 : 32;
+    const ribbonY = isTenMusou ? 50 : 32;
     ctx.textAlign = "center";
     ctx.font = "900 11.5px sans-serif";
     const ribbonText = `${skin.emblemText} ${st.playerNickname}`;

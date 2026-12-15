@@ -24,6 +24,7 @@ interface BottomCommandDockProps {
   readonly hasPlayer: boolean;
   readonly reportCount: number;
   readonly chronicleBadgeCount?: number;
+  readonly hideGachaInFirstSession?: boolean;
   readonly onOpenCastle: () => void;
   readonly onOpenSquad: () => void;
   readonly onOpenGenerals?: () => void;
@@ -48,6 +49,7 @@ export function BottomCommandDock({
   hasPlayer,
   reportCount,
   chronicleBadgeCount = 0,
+  hideGachaInFirstSession = false,
   onOpenCastle,
   onOpenSquad,
   onOpenGenerals,
@@ -128,12 +130,14 @@ export function BottomCommandDock({
                   onClick={() => runAndClose(onOpenSettings)}
                 />
               )}
-              <DrawerButton
-                icon={<Sparkles className="h-4 w-4 text-[#F0D395]" />}
-                label="등용(주점)"
-                disabled={!hasPlayer}
-                onClick={() => runAndClose(onOpenTavern)}
-              />
+              {!hideGachaInFirstSession && (
+                <DrawerButton
+                  icon={<Sparkles className="h-4 w-4 text-[#F0D395]" />}
+                  label="등용(주점)"
+                  disabled={!hasPlayer}
+                  onClick={() => runAndClose(onOpenTavern)}
+                />
+              )}
               <DrawerButton
                 icon={<Gift className="h-4 w-4 text-[#1E1910]" />}
                 label="기부성채"

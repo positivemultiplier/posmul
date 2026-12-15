@@ -230,10 +230,23 @@ export function NpcCityInspectorOverlay({
                 />
               </div>
 
-              <div className="rounded-[2px] border border-[#445263]/65 bg-black/35 px-2 py-1.5 text-[10px] leading-relaxed text-[#CBD6E2]">
-                <span className="font-bold text-amber-300">공성 방법:</span>{" "}
-                ① 부대 선택 후 우측 <strong className="text-white">[공성 출진]</strong> 클릭 → ② 수비군{" "}
-                {garrisonStatus.totalSquads}부대 격파 → ③ 성벽 내구 0 파괴 시 점령 &amp; 수성 카운트다운 개시!
+              <div className="space-y-1 rounded-[2px] border border-[#445263]/65 bg-black/35 px-2 py-1.5 text-[10px] leading-relaxed text-[#CBD6E2]">
+                <div>
+                  <span className="font-bold text-amber-300">공성 루프 규칙:</span>{" "}
+                  ① 공병 수 비례 도로 건설 → ② 충차 도로 운송(호위 없으면 감속) → ③ 성벽 최종 1틱 공방(원거리만으로 마무리 불가, 근접 결전 필수)
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[9.5px]">
+                  <span className="rounded border border-sky-400/50 bg-sky-950/70 px-1.5 py-0.5 font-bold text-sky-200">
+                    {garrisonStatus.isUnderSiege || city.status === "HOLDING" || city.status === "DONATED"
+                      ? "🔒 예측 마켓 마감 (공성 개시 전 마감 규칙)"
+                      : "⏱ 공성 예측 마켓: 공성 개시 전 마감"}
+                  </span>
+                  {city.bounty && (
+                    <span className="rounded border border-emerald-400/45 bg-emerald-950/60 px-1.5 py-0.5 font-bold text-emerald-200">
+                      🎁 점령 시 기부물품 개시 ({city.bounty.sponsorName})
+                    </span>
+                  )}
+                </div>
                 {!isOwnerMine && (
                   <span className="mt-0.5 block font-semibold text-emerald-300">
                     {isAdjacentToCity

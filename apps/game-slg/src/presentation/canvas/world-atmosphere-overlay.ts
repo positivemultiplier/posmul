@@ -309,53 +309,15 @@ export function drawStrategicMacroOverlay(params: StrategicMacroParams): void {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  // 1. 5대 주(州) 웅장한 금빛 고지도 대지명
-  for (const prov of MACRO_PROVINCES) {
-    const { x, y } = new HexCoord(prov.q, prov.r).toPixel(hexSize);
-    if (x < minX || x > maxX || y < minY || y > maxY) continue;
-
-    ctx.save();
-    ctx.translate(x, y - 10);
-
-    const lineGrad = ctx.createLinearGradient(-72, 0, 72, 0);
-    lineGrad.addColorStop(0, "rgba(250, 204, 21, 0)");
-    lineGrad.addColorStop(0.5, "rgba(250, 204, 21, 0.72)");
-    lineGrad.addColorStop(1, "rgba(250, 204, 21, 0)");
-    ctx.strokeStyle = lineGrad;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(-72, -21);
-    ctx.lineTo(72, -21);
-    ctx.moveTo(-54, 29);
-    ctx.lineTo(54, 29);
-    ctx.stroke();
-
-    ctx.font = '900 32px "Georgia", "Batang", serif';
-    ctx.lineWidth = 6.5;
-    ctx.strokeStyle = "rgba(12, 16, 22, 0.88)";
-    ctx.strokeText(prov.title, 0, 0);
-
-    const goldGrad = ctx.createLinearGradient(0, -16, 0, 14);
-    goldGrad.addColorStop(0, "#FEF9C3");
-    goldGrad.addColorStop(0.5, "#FACC15");
-    goldGrad.addColorStop(1, "#CA8A04");
-    ctx.fillStyle = goldGrad;
-    ctx.fillText(prov.title, 0, 0);
-
-    ctx.font = '700 14px "Georgia", "Batang", serif';
-    ctx.lineWidth = 3.5;
-    ctx.strokeStyle = "rgba(12, 16, 22, 0.82)";
-    ctx.strokeText(prov.sub, 0, 21);
-    ctx.fillStyle = "#FDE68A";
-    ctx.fillText(prov.sub, 0, 21);
-    ctx.restore();
-  }
-
-  // 전략 줌(0.50x)에서는 주(州) 대지명 + 5대 성채 도시명(city-label-overlay) + 경로선 + 군단 덩어리만 깔끔히 유지
-  // (중복 성채 깃발 및 개별 본성 깃발 생략)
+  // 전략 줌(0.50x)에서는 소형 라벨/보조 문구(sub)를 모두 숨기고 도시명(city-label-overlay)과 경로선만 깔끔히 유지!
+  void MACRO_PROVINCES;
   void cities;
   void players;
   void invScale;
+  void minX;
+  void maxX;
+  void minY;
+  void maxY;
   void nowMs;
   void drawMacroBannerFlag;
 

@@ -327,13 +327,21 @@ export function evaluateSiegeConvoyMovement(params: {
   }
 
   const ratio = Math.min(1.6, params.convoySquadCount / spec.optimalConvoySquads);
-  const speedMultiplier = Number((0.6 + ratio * 0.65).toFixed(2));
+  const baseSpeedMultiplier = 0.6 + ratio * 0.65;
   const vulnerabilityLevel: "SAFE" | "EXPOSED" | "CRITICAL_BAIT" =
     params.escortSquadCount <= 0
       ? "CRITICAL_BAIT"
       : params.escortSquadCount < Math.ceil(params.convoySquadCount / 3)
         ? "EXPOSED"
         : "SAFE";
+  // 호위 부대가 없으면 이동 속도 저하 패널티(×0.55), 부족하면 ×0.80 적용!
+  const escortSpeedPenalty =
+    vulnerabilityLevel === "CRITICAL_BAIT"
+      ? 0.55
+      : vulnerabilityLevel === "EXPOSED"
+        ? 0.8
+        : 1.0;
+  const speedMultiplier = Number((baseSpeedMultiplier * escortSpeedPenalty).toFixed(2));
 
   return {
     canMove: true,
@@ -341,7 +349,7 @@ export function evaluateSiegeConvoyMovement(params: {
     vulnerabilityLevel,
     reason:
       vulnerabilityLevel === "CRITICAL_BAIT"
-        ? `호위 없음! 운송대 ×${params.convoySquadCount}이 적 연참의 먹이로 노출됨!`
+        ? `호위 없음(속도 -45%)! 운송대 ×${params.convoySquadCount}이 적 연참의 먹이로 노출됨!`
         : `${spec.name} 도로 운송 중 (운송 ×${params.convoySquadCount} · 호위 ×${params.escortSquadCount})`,
   };
 }
@@ -369,7 +377,7 @@ export function getSiegeLastTickLimitFloor(maxDurability: number): number {
 export function evaluateSiegeWallHit(params: {
   readonly currentDurability: number;
   readonly maxDurability: number;
-  readonly sourceKind: "NORMAL_SQUAD" | "SIEGE_ENGINE" | "FINAL_TICK_ASSAULT";
+  readonly sourceKind: "NORMAL_SQUAD" | "RANGED_SQUAD" | "SIEGE_ENGINE" | "FINAL_TICK_ASSAULT";
   readonly engineType?: SiegeEngineType;
   readonly rawDamage: number;
   readonly attackerName: string;
@@ -406,6 +414,36 @@ export function evaluateSiegeWallHit(params: {
       feedbackLabel: hitLimit
         ? "⚡ 1틱 결전 임계선 도달! 수비군 격파 후 최후의 일격(막타)을 꽂으세요!"
         : `일반 공성 -${applied} (공성병기 투입 시 6배 효율)`,
+    };
+  }
+
+  // 1-b) 원거리 부대(궁병/투석 원거리 사격): 최종 임계 1틱(limitFloor) 마무리 불가!
+  if (sourceKind === "RANGED_SQUAD") {
+    const effective = Math.max(12, Math.round(params.rawDamage * 0.25));
+    if (currentDurability <= limitFloor) {
+      return {
+        appliedDamage: 0,
+        durabilityAfter: currentDurability,
+        lastTickLimitFloor: limitFloor,
+        hitLimitWall: true,
+        capturedByFinalTick: false,
+        lastHitAttackerName: null,
+        feedbackLabel: `🛡️ 성벽 최종 1틱 공방(${limitFloor.toLocaleString()})! 원거리 사격만으로 마무리 불가 — 근접 부대 돌입 필요!`,
+      };
+    }
+    const after = Math.max(limitFloor, currentDurability - effective);
+    const applied = Math.max(0, currentDurability - after);
+    const hitLimit = after <= limitFloor;
+    return {
+      appliedDamage: applied,
+      durabilityAfter: after,
+      lastTickLimitFloor: limitFloor,
+      hitLimitWall: hitLimit,
+      capturedByFinalTick: false,
+      lastHitAttackerName: null,
+      feedbackLabel: hitLimit
+        ? "🛡️ 1틱 임계선 도달! 원거리만으로는 함락 불가 — 성문 근접 막타 부대를 투입하세요!"
+        : `원거리 지원 사격 -${applied}`,
     };
   }
 

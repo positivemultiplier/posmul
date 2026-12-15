@@ -251,50 +251,66 @@ export function DonationSiegeModal({
                   )}
                 </div>
 
-                {/* 실시간 승자 예측 투표 바 (PosMul 예측 마켓 연동 체험) */}
-                <div className="mt-2.5 rounded-lg border border-sky-500/30 bg-[#101824] p-2.5">
-                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-[10.5px]">
-                    <span className="flex items-center gap-1 font-bold text-sky-300">
-                      <Sparkles className="h-3 w-3" />
-                      {city.status === "DONATED"
-                        ? "최종 수성 예측 결과"
-                        : "누가 이 기부 성채를 최종 수성할까요? (예측 투표)"}
-                    </span>
-                    {isPredictionHit && (
-                      <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-300">
-                        <CheckCircle2 className="h-3 w-3" />
-                        예측 적중! (+명예)
-                      </span>
-                    )}
-                    {myPick && city.status !== "DONATED" && (
-                      <span className="font-semibold text-amber-200">
-                        선택 완료: {PREDICTION_FACTIONS.find((f) => f.key === myPick)?.label}
-                      </span>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                    {PREDICTION_FACTIONS.map((fac) => {
-                      const picked = myPick === fac.key;
-                      const disabled = city.status === "DONATED";
-                      return (
-                        <button
-                          key={`${city.id}-${fac.key}`}
-                          type="button"
-                          disabled={disabled}
-                          onClick={() => handleVotePrediction(city.id, fac.key)}
-                          className={`rounded border px-2 py-1 text-[10px] font-bold transition ${
-                            picked
-                              ? `${fac.tone} ring-1 ring-amber-300`
-                              : "border-slate-700/80 bg-slate-900/75 text-slate-300 hover:border-sky-400/60 hover:text-white"
-                          } disabled:cursor-default disabled:opacity-65`}
+                {/* 실시간 승자 예측 투표 바 (공성 개시 전 마감 규칙 적용 — D-20) */}
+                {(() => {
+                  const isPredictionClosed =
+                    garrison.isUnderSiege || city.status === "HOLDING" || city.status === "DONATED";
+                  return (
+                    <div className="mt-2.5 rounded-lg border border-sky-500/30 bg-[#101824] p-2.5">
+                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-[10.5px]">
+                        <span className="flex items-center gap-1 font-bold text-sky-300">
+                          <Sparkles className="h-3 w-3" />
+                          {city.status === "DONATED"
+                            ? "최종 수성 예측 결과"
+                            : isPredictionClosed
+                              ? "예측 마감 · 공성전 진행 중"
+                              : "누가 이 기부 성채를 최종 수성할까요? (공성 개시 전 마감)"}
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[9.5px] font-black ${
+                            isPredictionClosed
+                              ? "border border-rose-400/50 bg-rose-950/70 text-rose-200"
+                              : "border border-sky-400/50 bg-sky-950/70 text-sky-200"
+                          }`}
                         >
-                          {picked ? "✓ " : ""}
-                          {fac.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                          {isPredictionClosed ? "🔒 공성 개시 전 마감 완료" : "⏱ 공성 개시 전 마감"}
+                        </span>
+                        {isPredictionHit && (
+                          <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-300">
+                            <CheckCircle2 className="h-3 w-3" />
+                            예측 적중! (+명예)
+                          </span>
+                        )}
+                        {myPick && city.status !== "DONATED" && (
+                          <span className="font-semibold text-amber-200">
+                            선택 완료: {PREDICTION_FACTIONS.find((f) => f.key === myPick)?.label}
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                        {PREDICTION_FACTIONS.map((fac) => {
+                          const picked = myPick === fac.key;
+                          return (
+                            <button
+                              key={`${city.id}-${fac.key}`}
+                              type="button"
+                              disabled={isPredictionClosed}
+                              onClick={() => handleVotePrediction(city.id, fac.key)}
+                              className={`rounded border px-2 py-1 text-[10px] font-bold transition ${
+                                picked
+                                  ? `${fac.tone} ring-1 ring-amber-300`
+                                  : "border-slate-700/80 bg-slate-900/75 text-slate-300 hover:border-sky-400/60 hover:text-white"
+                              } disabled:cursor-not-allowed disabled:opacity-55`}
+                            >
+                              {picked ? "✓ " : ""}
+                              {fac.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             );
           })}
