@@ -251,8 +251,9 @@ export function drawGarrisonedSquadMarkers(
           : `[${troopShort}] ${commanderShort}${totalUnits >= 2 ? ` ${countBadge}` : ""} · ${totalTroops.toLocaleString()}`;
 
       ctx.font = isLargeCorps ? "900 9px sans-serif" : "bold 8.5px sans-serif";
-      const badgeW = Math.max(76, Math.ceil(ctx.measureText(badgeText).width) + 14);
-      const badgeH = isLargeCorps ? 17 : 15;
+      const iconPad = 18;
+      const badgeW = Math.max(84, Math.ceil(ctx.measureText(badgeText).width) + 14 + iconPad);
+      const badgeH = isLargeCorps ? 17 : 16;
       const rawBadgeX = x - badgeW / 2;
       const rawBadgeY = y + 12;
       const placed = labelRegistry
@@ -264,22 +265,57 @@ export function drawGarrisonedSquadMarkers(
         : { x: rawBadgeX, y: rawBadgeY };
 
       if (placed) {
+        // D-9: 상태 배지(집결 중 / 주둔)를 이름표 바로 위에 표시!
+        const statusLabel = isLargeCorps ? "집결 중" : "주둔";
+        const statusColor = isLargeCorps ? "#FDBA74" : isEnemy ? "#F5D0FE" : "#6EE7B7";
+        const statusBg = isLargeCorps ? "rgba(124, 45, 18, 0.92)" : "rgba(12, 20, 32, 0.90)";
+        ctx.font = "900 7.5px sans-serif";
+        const stW = Math.max(30, Math.ceil(ctx.measureText(statusLabel).width) + 8);
+        const stX = placed.x + badgeW / 2 - stW / 2;
+        const stY = placed.y - 12.5;
+        ctx.fillStyle = statusBg;
+        ctx.beginPath();
+        ctx.roundRect(stX, stY, stW, 11, 5);
+        ctx.fill();
+        ctx.strokeStyle = statusColor;
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = statusColor;
+        ctx.fillText(statusLabel, placed.x + badgeW / 2, stY + 5.7);
+
+        // 이름표 본체
         ctx.fillStyle = isLargeCorps
           ? "rgba(42, 16, 20, 0.96)"
           : isEnemy
             ? "rgba(28, 12, 24, 0.94)"
             : "rgba(6, 44, 36, 0.94)";
         ctx.beginPath();
-        ctx.roundRect(placed.x, placed.y, badgeW, badgeH, 3);
+        ctx.roundRect(placed.x, placed.y, badgeW, badgeH, 4);
         ctx.fill();
         ctx.strokeStyle = isLargeCorps ? "#FACC15" : roleMeta && isEnemy ? roleMeta.badgeColor : accent;
         ctx.lineWidth = isLargeCorps ? 1.5 : 1.2;
         ctx.stroke();
 
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
+        // D-10: 좌측 원형 세력 아이콘 통일
+        const cr = 6.2;
+        const icx = placed.x + cr + 3;
+        const icy = placed.y + badgeH / 2;
+        ctx.fillStyle = isEnemy ? "#7E22CE" : "#0284C7";
+        ctx.beginPath();
+        ctx.arc(icx, icy, cr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#FEF08A";
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+        ctx.fillStyle = "#FFFFFF";
+        ctx.font = "900 7.5px sans-serif";
+        ctx.fillText(isEnemy ? "적" : "아", icx, icy + 0.3);
+
+        ctx.font = isLargeCorps ? "900 9px sans-serif" : "bold 8.5px sans-serif";
         ctx.fillStyle = isLargeCorps ? "#FEF08A" : isEnemy ? "#F5D0FE" : "#A7F3D0";
-        ctx.fillText(badgeText, placed.x + badgeW / 2, placed.y + badgeH / 2 + 0.3);
+        ctx.fillText(badgeText, placed.x + iconPad + (badgeW - iconPad) / 2, placed.y + badgeH / 2 + 0.3);
       }
     }
 

@@ -485,10 +485,10 @@ export class PixiWorldEngine {
             if (p1 && p2) {
               tg.moveTo(p1.x, p1.y)
                 .lineTo(p2.x, p2.y)
-                .stroke({ width: 5.0, color: style.outerBorderNum, alpha: 0.78, cap: "round" });
+                .stroke({ width: 5.4, color: style.outerBorderNum, alpha: 0.84, cap: "round" });
               tg.moveTo(p1.x, p1.y)
                 .lineTo(p2.x, p2.y)
-                .stroke({ width: 2.8, color: style.borderNum, alpha: 0.98, cap: "round" });
+                .stroke({ width: 3.2, color: style.borderNum, alpha: 1.0, cap: "round" });
             }
           }
         }
@@ -698,7 +698,11 @@ export class PixiWorldEngine {
       this.layerRoads.alpha = lod.routeAlpha;
     }
     if (this.layerTerritory) {
-      this.layerTerritory.alpha = lod.tier === "WORLD_ATLAS" ? 1.0 : lod.tier === "STRATEGIC" ? 0.94 : 1.0;
+      // A-1~2 기본/확대: 색 경계선 + 옅은 내부 채우기(1.0)
+      // B-3 축소(원거리): 다이아몬드 마커 점으로 교체되므로 폴리곤 약화(0.18)
+      // C-6 천하지도: 2D 오버레이의 세력 색면 + 점선 경계로 전용 렌더링(0.0)
+      this.layerTerritory.alpha =
+        lod.tier === "WORLD_ATLAS" ? 0.0 : lod.tier === "STRATEGIC" ? 0.18 : 1.0;
     }
   }
 

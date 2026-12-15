@@ -279,6 +279,9 @@ export function HexMapCanvas({
       zoom: nextZoom,
     };
     if (curZoom < 0.72) {
+      const nextTier = computeZoomLodState(nextZoom).tier;
+      lastZoomTierRef.current = nextTier;
+      renderPropsRef.current.onZoomTierChange?.(nextTier, nextZoom);
       renderPropsRef.current.onStrategicZoomChange?.(false);
     }
   }, [focusCoord]);
@@ -414,6 +417,14 @@ export function HexMapCanvas({
             vel.vy = 0;
           }
         }
+      }
+
+      // C-8: 좌표 이동·휠 줌·버튼 줌 어느 경로로 변해도 현재 실제 cam.zoom과 줌 단계 표시 UI를 100% 실시간 일치!
+      const liveTier = computeZoomLodState(cam.zoom).tier;
+      if (lastZoomTierRef.current !== liveTier) {
+        lastZoomTierRef.current = liveTier;
+        renderPropsRef.current.onZoomTierChange?.(liveTier, cam.zoom);
+        renderPropsRef.current.onStrategicZoomChange?.(cam.zoom < 0.72);
       }
 
       const rect = wrapper.getBoundingClientRect();
