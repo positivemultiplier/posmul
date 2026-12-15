@@ -33,6 +33,7 @@ import {
   getCityGarrisonStatus,
   getNpcCityProfile,
   getRemainingHoldSeconds,
+  resolveCityDonationInfo,
 } from "@/domain/services/city-siege-policy";
 import { getCityFootprintRadius } from "@/domain/services/map-footprint-policy";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
@@ -241,11 +242,14 @@ export function NpcCityInspectorOverlay({
                       ? "🔒 예측 마켓 마감 (공성 개시 전 마감 규칙)"
                       : "⏱ 공성 예측 마켓: 공성 개시 전 마감"}
                   </span>
-                  {city.bounty && (
-                    <span className="rounded border border-emerald-400/45 bg-emerald-950/60 px-1.5 py-0.5 font-bold text-emerald-200">
-                      🎁 점령 시 기부물품 개시 ({city.bounty.sponsorName})
-                    </span>
-                  )}
+                  {(() => {
+                    const don = resolveCityDonationInfo(city);
+                    return (
+                      <span className="rounded border border-emerald-400/45 bg-emerald-950/60 px-1.5 py-0.5 font-bold text-emerald-200">
+                        🎁 {don.itemLabel} · 기부처: {don.recipientLabel}
+                      </span>
+                    );
+                  })()}
                 </div>
                 {!isOwnerMine && (
                   <span className="mt-0.5 block font-semibold text-emerald-300">

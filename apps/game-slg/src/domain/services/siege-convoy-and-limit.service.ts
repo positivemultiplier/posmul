@@ -428,7 +428,7 @@ export function evaluateSiegeWallHit(params: {
         hitLimitWall: true,
         capturedByFinalTick: false,
         lastHitAttackerName: null,
-        feedbackLabel: `🛡️ 성벽 최종 1틱 공방(${limitFloor.toLocaleString()})! 원거리 사격만으로 마무리 불가 — 근접 부대 돌입 필요!`,
+        feedbackLabel: "성벽 5% 이하에서는 원거리로 마무리할 수 없습니다. 근접 부대를 투입하세요!",
       };
     }
     const after = Math.max(limitFloor, currentDurability - effective);
@@ -442,7 +442,7 @@ export function evaluateSiegeWallHit(params: {
       capturedByFinalTick: false,
       lastHitAttackerName: null,
       feedbackLabel: hitLimit
-        ? "🛡️ 1틱 임계선 도달! 원거리만으로는 함락 불가 — 성문 근접 막타 부대를 투입하세요!"
+        ? "성벽 5% 이하에서는 원거리로 마무리할 수 없습니다. 근접 부대를 투입하세요!"
         : `원거리 지원 사격 -${applied}`,
     };
   }

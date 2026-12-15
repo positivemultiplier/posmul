@@ -585,15 +585,14 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
       const tileKey = `${tile.q},${tile.r}`;
 
-      // 막사(FORT) / 둔전(TUNTIAN) 상단 배지 + 막사 복귀·재출격 실시간 타이머
+      // 막사(FORT) / 둔전(TUNTIAN) 상단 배지 + 막사 복귀·통일 회복 속도(분당 30) 표시 (임의 가짜 타이머 제거)
       if (tile.buildingType === "FORT" || tile.buildingType === "TUNTIAN") {
         const returnSec = returningToFortSec.get(tileKey);
-        const readyCycleSec = (((tile.q * 7 + tile.r * 13) % 18) + 18 - (Math.floor(nowMs / 1000) % 18)) % 18 + 1;
         const bText =
           tile.buildingType === "FORT"
             ? returnSec !== undefined
               ? `막사 · 복귀 ${returnSec}s`
-              : `막사 · 재출격 ${readyCycleSec}s`
+              : "막사 · 회복 30/분"
             : "둔전";
         ctx.font = "bold 8.5px sans-serif";
         const bw = Math.max(36, Math.ceil(ctx.measureText(bText).width) + 12);

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Megaphone } from "lucide-react";
 import type { CityEntity, PlayerEntity } from "@/domain/entities/game-models";
+import { resolveCityDonationInfo } from "@/domain/services/city-siege-policy";
 
 interface WorldTickerBarProps {
   readonly cities: ReadonlyArray<CityEntity>;
@@ -14,12 +15,19 @@ export function WorldTickerBar({ cities, players }: WorldTickerBarProps) {
   const messages = useMemo(() => {
     const list: string[] = [];
     for (const c of cities) {
+      const don = resolveCityDonationInfo(c);
       if (c.status === "HOLDING") {
-        list.push(`【긴급 공방】 ${c.name} 수성 카운트다운 진행 중! 탈환 시 수성 타이머가 초기화됩니다.`);
+        list.push(
+          `【긴급 공방】 ${c.name} 수성 카운트다운 진행 중! 물품 '${don.itemLabel}' · 기부처 '${don.recipientLabel}'`
+        );
       } else if (c.status === "DONATED" && c.bounty?.winnerLabel) {
-        list.push(`【기부 확정】 ${c.bounty.winnerLabel} 명의로 ${c.name} 기부물품(${c.bounty.bountyTitle}) 전달 확정!`);
+        list.push(
+          `【기부 확정】 ${c.bounty.winnerLabel} 명의로 ${c.name} '${don.itemLabel}' → 기부처 '${don.recipientLabel}' 전달 확정!`
+        );
       } else if (c.bounty) {
-        list.push(`【기부 성채 개방】 ${c.name} 점령·수성 시 '${c.bounty.bountyTitle}'(${c.bounty.estimatedValueKrw.toLocaleString()}원) 기부!`);
+        list.push(
+          `【기부 성채 개방】 ${c.name} 점령·수성 시 '${don.itemLabel}'(${don.valueKrw.toLocaleString()}원) → 기부처 '${don.recipientLabel}' 전달!`
+        );
       }
     }
     const aiCount = players.filter((p) => p.factionType === "AI").length;

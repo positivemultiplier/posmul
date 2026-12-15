@@ -28,6 +28,12 @@ interface TopResourceBarProps {
   readonly player: PlayerEntity | null;
   readonly ownedTileCount: number;
   readonly roadCount?: number;
+  readonly resourceDelta?: {
+    readonly food: number;
+    readonly wood: number;
+    readonly iron: number;
+    readonly stone: number;
+  };
   readonly squads?: ReadonlyArray<SquadEntity>;
   readonly showTileLevels?: boolean;
   readonly showSupplyRange?: boolean;
@@ -50,6 +56,7 @@ export function TopResourceBar({
   player,
   ownedTileCount,
   roadCount = 0,
+  resourceDelta,
   isPending = false,
   onJumpToCoord,
   onSaveBookmarks,
@@ -93,7 +100,16 @@ export function TopResourceBar({
     return () => window.removeEventListener("posmul-slg-appearance-changed", handler);
   }, []);
 
-  const liveRes = player ? computeSyncedResources(player, season.speedMultiplier, nowMs) : null;
+  const rawLiveRes = player ? computeSyncedResources(player, season.speedMultiplier, nowMs) : null;
+  const liveRes = rawLiveRes
+    ? {
+        food: Math.max(0, rawLiveRes.food + (resourceDelta?.food ?? 0)),
+        wood: Math.max(0, rawLiveRes.wood + (resourceDelta?.wood ?? 0)),
+        iron: Math.max(0, rawLiveRes.iron + (resourceDelta?.iron ?? 0)),
+        stone: Math.max(0, rawLiveRes.stone + (resourceDelta?.stone ?? 0)),
+        gold: rawLiveRes.gold,
+      }
+    : null;
   const nightActive = isNightShieldActive(season, new Date(nowMs));
   const shieldSec = getPeaceShieldRemainingSeconds(player?.peaceShieldUntil, nowMs);
   const currentGameSec = computeCurrentGameSeconds(

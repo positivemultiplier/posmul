@@ -7,6 +7,7 @@ import {
   findBestPierRiverTile,
   type BowlingStrikeScenario,
 } from "@/domain/services/bowling-strike-scatter.service";
+import { resolveCityDonationInfo } from "@/domain/services/city-siege-policy";
 import {
   evaluateSiegeWallHit,
   getSiegeLastTickLimitFloor,
@@ -821,10 +822,11 @@ export function useSiegeBowlingArena({
       setActiveStatusText(`👑 [4/4 함락 성공] 마지막 일격: ${hero.nickname}! 기부물품 수성 개시!`);
 
       const modalTimer = window.setTimeout(() => {
+        const don = resolveCityDonationInfo(targetCity);
         setVictorySummary({
           cityName: targetCity.name,
           allianceName: "호표기",
-          elapsedLabel: "12분 10초",
+          elapsedLabel: "08분 03초",
           killTop3: [
             { nickname: hero.nickname, score: 593_737 },
             { nickname: "곽가", score: 445_923 },
@@ -836,10 +838,8 @@ export function useSiegeBowlingArena({
             { nickname: "법정", score: 81_475 },
           ],
           lastHitNickname: hero.nickname,
-          donationItemLabel: targetCity.bounty?.bountyTitle || "PosMul K-물품기부 패키지",
-          donationRecipient: targetCity.bounty?.sponsorName
-            ? `${targetCity.regionName} 지역아동센터 · ${targetCity.bounty.sponsorName} 후원`
-            : `${targetCity.regionName} 지역아동센터 연합회 (K-물품기부)`,
+          donationItemLabel: don.itemLabel,
+          donationRecipient: don.recipientLabel,
           nextSeasonGoalLabel: "연맹 집결 3성채 동시 공략 · 주성 Lv.10 · 천하 패업 랭킹 진입",
         });
       }, 1100);

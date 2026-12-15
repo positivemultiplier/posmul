@@ -527,12 +527,15 @@ export function TileInspectorSheet({
                               : "border-slate-700 bg-slate-900/75 text-slate-300 hover:border-slate-500"
                           }`}
                         >
-                          <div className="flex items-center justify-between font-black">
-                            <span>{plan.label}</span>
-                            <span className="font-mono text-[10px]">{plan.marchSeconds}초</span>
+                          <div className="flex items-center justify-between gap-1 font-black">
+                            <span className="whitespace-normal break-keep">{plan.label}</span>
+                            <span className="shrink-0 font-mono text-[10px]">{plan.marchSeconds}초</span>
                           </div>
-                          <p className="mt-0.5 text-[9.5px] opacity-85">
+                          <p className="mt-0.5 whitespace-normal break-keep text-[9.5px] leading-snug opacity-90">
                             손실 {plan.expectedLossPctLabel} · 체력 -{plan.staminaCost}
+                          </p>
+                          <p className="mt-0.5 whitespace-normal break-keep text-[9px] leading-snug text-slate-300/90">
+                            {plan.mode === "FLANK_DETOUR" ? "도로 5초/타일 · 손실 -20% 경감" : "최단 직행 · 정면 돌파"}
                           </p>
                         </button>
                       );

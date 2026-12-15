@@ -21,6 +21,7 @@ import {
   simulateSecondGoalChainTimeline,
   STARTER_GENERAL_CHOICES,
 } from "../services/player-loop-config";
+import { resolveCityDonationInfo } from "../services/city-siege-policy";
 import {
   calculateRoadConstructionRate,
   evaluateSiegeConvoyMovement,
@@ -48,7 +49,7 @@ const MOCK_GENERAL: GeneralEntity = {
 };
 
 describe("본 엔진 수치 통합 · 손실 상한 · 파밍 방지 · 체력 소모 · 15분 루프 시뮬레이션", () => {
-  it("행군 속도(일반 8초 · 도로 5초 · 패배 귀환 6초, 병종 배율 유지)와 체력 소모(100 기준, 타일 2 · 전투 15 · 막사 분당 10)가 본 엔진에 통합됐다", () => {
+  it("행군 속도(일반 8초 · 도로 5초 · 패배 귀환 6초, 병종 배율 유지)와 체력 소모(100 기준, 타일 2 · 전투 15 · 막사 분당 30 · 상한 90초)가 본 엔진에 통합됐다", () => {
     expect(calculateLoopMarchDurationSeconds({ distanceTiles: 6, onRoad: false })).toBe(48);
     expect(calculateLoopMarchDurationSeconds({ distanceTiles: 6, onRoad: true })).toBe(30);
     expect(calculateLoopMarchDurationSeconds({ distanceTiles: 6, isDefeatReturn: true })).toBe(36);
@@ -61,8 +62,12 @@ describe("본 엔진 수치 통합 · 손실 상한 · 파밍 방지 · 체력 �
     expect(cavRoadSec).toBeLessThan(cavSec);
 
     expect(PLAYER_LOOP_NUMBERS.MAX_STAMINA).toBe(100);
+    expect(PLAYER_LOOP_NUMBERS.BARRACKS_STAMINA_RECOVERY_PER_MIN).toBe(30);
+    expect(PLAYER_LOOP_NUMBERS.MAX_PREP_WAIT_SECONDS).toBe(90);
     expect(calculateLoopStaminaCost({ distanceTiles: 6, includeBattle: true })).toBe(27);
-    expect(calculateBarracksRecoverySeconds({ currentStamina: 70 })).toBe(180);
+    // 결손 체력 30 ÷ 분당 30 = 60초, 결손 100이어도 최대 90초 상한 준수!
+    expect(calculateBarracksRecoverySeconds({ currentStamina: 70 })).toBe(60);
+    expect(calculateBarracksRecoverySeconds({ currentStamina: 0 })).toBe(90);
   });
 
   it("본 엔진 simulateBattle 손실 상한(승리 5~20%, 패배 25~40% 상한, 초반 15분 전멸 없음)과 파밍 방지(전력 40% 미만 제외)가 정확하다", () => {
@@ -96,9 +101,9 @@ describe("본 엔진 수치 통합 · 손실 상한 · 파밍 방지 · 체력 �
     expect(isEligibleForKillStreak(1000, 400)).toBe(true);
     expect(isEligibleForKillStreak(1000, 600)).toBe(true);
 
-    // 4) 징병·회복 대기 이중 중첩 방지 (긴 쪽만 적용)
+    // 4) 징병·회복 대기 이중 중첩 방지 (긴 쪽만 적용 + 어떤 정비도 90초 상한 초과 금지)
     const delay = computeEffectiveReadyDelaySeconds({ recruitWaitSeconds: 45, staminaRecoveryWaitSeconds: 120 });
-    expect(delay.effectiveWaitSeconds).toBe(120);
+    expect(delay.effectiveWaitSeconds).toBe(90);
     expect(delay.savedOverlapSeconds).toBe(45);
   });
 
@@ -170,23 +175,59 @@ describe("본 엔진 수치 통합 · 손실 상한 · 파밍 방지 · 체력 �
     });
     expect(rangedFinal.capturedByFinalTick).toBe(false);
     expect(rangedFinal.durabilityAfter).toBe(1000);
+    expect(rangedFinal.feedbackLabel).toContain("성벽 5% 이하에서는 원거리로 마무리할 수 없습니다");
   });
 
-  it("applyEarlyLoopLossCaps 초반 전멸 방지 및 상수 분리가 정상 동작한다", () => {
+  it("applyEarlyLoopLossCaps 초반 전멸 방지 · 패배 손실 소수점 정확도(-304 = 30.4%) 및 단일 출처 기부 표시 일치 검증", () => {
     const lose = applyEarlyLoopLossCaps({ outcome: "DEFEAT", initialTroops: 1000, rawLossRatio: 0.99, isEarlySession: true });
     expect(lose.remainingTroops).toBe(600);
     expect(lose.preventedWipeout).toBe(true);
     expect(PLAYER_LOOP_NUMBERS.ALLOW_WIPEOUT_AFTER_EARLY_SESSION).toBe(false);
+
+    // A-7: -304면 정확히 30.4% (정수 반올림 오차 0%)
+    const exact304 = applyEarlyLoopLossCaps({ outcome: "DEFEAT", initialTroops: 1000, rawLossRatio: 0.304, isEarlySession: true });
+    expect(exact304.losses).toBe(304);
+    expect((exact304.lossRatio * 100).toFixed(1)).toBe("30.4");
+
+    // A-3: 기부 패널·속보·성채 표시의 물품명·기부처 단일 출처 일치
+    const infoA = resolveCityDonationInfo({
+      name: "낙양 황성",
+      regionName: "사예",
+      bounty: {
+        id: "b-luoyang",
+        cityId: "c-luoyang",
+        bountyTitle: "따뜻한 겨울 패딩·구호품 300세트",
+        bountyDescription: "낙양 황성 공성 성공 시 전달",
+        sponsorName: "취약계층 아동·노인 복지기관",
+        estimatedValueKrw: 10_000_000,
+        status: "OPEN",
+        predictionGameId: null,
+        winnerLabel: null,
+        confirmedAt: null,
+      },
+    });
+    const infoFallback = resolveCityDonationInfo({
+      name: "낙양 황성",
+      regionName: "사예",
+      bounty: null,
+    });
+    expect(infoA.itemLabel).toBe("따뜻한 겨울 패딩·구호품 300세트");
+    expect(infoA.recipientLabel).toBe("취약계층 아동·노인 복지기관");
+    expect(infoFallback.itemLabel).toBe("PosMul K-물품기부 패키지");
+    expect(infoFallback.recipientLabel).toBe("사예 지역아동센터 연합회");
   });
 
-  it("두 번째 목표 사슬(패배 비용 체감 · 공병 도로 · 충차 호위 편성 · 7~15분 타임라인 90초 무결정 대기 0건)이 정합하다", () => {
-    // 패배 비용 체감 (잔여 640명, 체력 55 -> 보충 360명)
+  it("두 번째 목표 사슬(통일 정비 ≤90초 · 공병 도로 · 충차 호위 · 압축 없는 실측 전체 타임라인 15분 이내 완주)이 정합하다", () => {
+    // B-11: 패배 비용 체감 & 통일 정비 시간 (잔여 640명, 체력 55 -> 보충 360명, 징병 54초 vs 회복 90초 → 긴 쪽 90초)
     const rec = calculateDefeatRecoveryPlan({ remainingTroops: 640, currentStamina: 55 });
     expect(rec.lossesToRefill).toBe(360);
     expect(rec.refillFoodCost).toBe(720);
     expect(rec.refillWoodCost).toBe(360);
     expect(rec.refillIronCost).toBe(360);
-    expect(rec.effectiveFullPrepSeconds).toBe(Math.max(rec.recruitWaitSeconds, rec.staminaRecoverySeconds));
+    expect(rec.recruitWaitSeconds).toBe(54);
+    expect(rec.staminaRecoverySeconds).toBe(90);
+    expect(rec.effectiveFullPrepSeconds).toBe(90);
+    expect(rec.effectiveFullPrepSeconds).toBeLessThanOrEqual(PLAYER_LOOP_NUMBERS.MAX_PREP_WAIT_SECONDS);
     expect(rec.immediateRedeployTroops).toBe(640);
     expect(rec.fullPrepTroops).toBe(1000);
 
@@ -208,10 +249,10 @@ describe("본 엔진 수치 통합 · 손실 상한 · 파밍 방지 · 체력 �
     expect(speeds[0]!).toBeLessThan(speeds[1]!);
     expect(speeds[1]!).toBeLessThan(speeds[2]!);
 
-    // 두 번째 목표 사슬 시뮬레이션: 7~15분(420~900초) 완주 & 전 구간 90초 초과 무결정 대기 0건
+    // B-13: 압축 없는 실측 전체 타임라인 (00:00 ~ 08:33, 513초 <= 900초, 전 구간 90초 초과 무결정 대기 0건)
     const chain = simulateSecondGoalChainTimeline();
-    expect(chain.length).toBeGreaterThanOrEqual(9);
-    expect(chain[0]!.elapsedSec).toBeGreaterThanOrEqual(420);
+    expect(chain.length).toBeGreaterThanOrEqual(15);
+    expect(chain[0]!.elapsedSec).toBe(0);
     expect(chain[chain.length - 1]!.elapsedSec).toBeLessThanOrEqual(900);
     for (let i = 1; i < chain.length; i++) {
       const gap = chain[i]!.elapsedSec - chain[i - 1]!.elapsedSec;

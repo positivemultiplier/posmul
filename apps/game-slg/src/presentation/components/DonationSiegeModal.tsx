@@ -14,7 +14,11 @@ import {
   X,
 } from "lucide-react";
 import type { CityEntity, PlayerEntity } from "@/domain/entities/game-models";
-import { getCityGarrisonStatus, getRemainingHoldSeconds } from "@/domain/services/city-siege-policy";
+import {
+  getCityGarrisonStatus,
+  getRemainingHoldSeconds,
+  resolveCityDonationInfo,
+} from "@/domain/services/city-siege-policy";
 import { soundEngine } from "../assets/sound-engine";
 
 interface DonationSiegeModalProps {
@@ -200,14 +204,17 @@ export function DonationSiegeModal({
                         수비 {garrison.aliveSquads}/{garrison.totalSquads}부대
                       </span>
                     </div>
-                    {city.bounty && (
-                      <p className="mt-1 text-sm font-semibold text-imperial-gold">
-                        🎁 {city.bounty.bountyTitle}
-                        <span className="ml-2 text-xs font-normal text-bronze-300">
-                          ({city.bounty.estimatedValueKrw.toLocaleString()}원 상당 · {city.bounty.sponsorName})
-                        </span>
-                      </p>
-                    )}
+                    {(() => {
+                      const don = resolveCityDonationInfo(city);
+                      return (
+                        <p className="mt-1 text-sm font-semibold text-imperial-gold">
+                          🎁 {don.itemLabel}
+                          <span className="ml-2 text-xs font-normal text-bronze-300">
+                            ({don.valueKrw.toLocaleString()}원 상당 · 기부처: {don.recipientLabel})
+                          </span>
+                        </p>
+                      );
+                    })()}
                   </div>
                   <button
                     type="button"

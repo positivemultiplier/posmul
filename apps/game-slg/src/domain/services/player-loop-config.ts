@@ -14,11 +14,12 @@ export const PLAYER_LOOP_NUMBERS = {
   MARCH_SEC_PER_TILE_ROAD: 5,
   MARCH_SEC_PER_TILE_DEFEAT_RETURN: 6,
 
-  // 2. 체력 (최대 100 통일)
+  // 2. 체력 (최대 100 통일 · 전방 막사 회복 분당 30 통일 · 모든 정비 최대 90초 상한)
   MAX_STAMINA: 100,
   STAMINA_COST_PER_TILE: 2,
   STAMINA_COST_PER_BATTLE: 15,
-  BARRACKS_STAMINA_RECOVERY_PER_MIN: 10,
+  BARRACKS_STAMINA_RECOVERY_PER_MIN: 30,
+  MAX_PREP_WAIT_SECONDS: 90,
 
   // 3. 손실 상/하한 & 초반 15분 보호
   WIN_LOSS_MIN_PCT: 0.05,
@@ -143,7 +144,7 @@ export function calculateLoopStaminaCost(params: {
   return dist * PLAYER_LOOP_NUMBERS.STAMINA_COST_PER_TILE + battleCost;
 }
 
-/** 막사 체력 회복 시간(초) 산출 (분당 10 회복 = 1체력당 6초) */
+/** 막사 체력 회복 시간(초) 산출 (전방 막사 분당 30 회복 = 1체력당 2초, 상한 90초) */
 export function calculateBarracksRecoverySeconds(params: {
   readonly currentStamina: number;
   readonly targetStamina?: number;
@@ -151,12 +152,13 @@ export function calculateBarracksRecoverySeconds(params: {
   const target = Math.min(PLAYER_LOOP_NUMBERS.MAX_STAMINA, params.targetStamina ?? PLAYER_LOOP_NUMBERS.MAX_STAMINA);
   const deficit = Math.max(0, target - Math.max(0, params.currentStamina));
   if (deficit === 0) return 0;
-  return Math.ceil((deficit / PLAYER_LOOP_NUMBERS.BARRACKS_STAMINA_RECOVERY_PER_MIN) * 60);
+  const rawSec = Math.ceil((deficit / PLAYER_LOOP_NUMBERS.BARRACKS_STAMINA_RECOVERY_PER_MIN) * 60);
+  return Math.min(PLAYER_LOOP_NUMBERS.MAX_PREP_WAIT_SECONDS, rawSec);
 }
 
 /**
  * 전투 손실 상/하한 적용 (승리 5~20%, 패배 25~40% 상한, 초반 15분 전멸 없음)
- * - 초반 이후 구간 전멸 허용 여부는 ALLOW_WIPEOUT_AFTER_EARLY_SESSION 상수로 제어
+ * - 반환 lossRatio는 실제 정수 losses / initial로 정확히 재계산해 (-304 = 30.4%) 소수점 오차 0 보장
  */
 export function applyEarlyLoopLossCaps(params: {
   readonly outcome: BattleOutcome;
@@ -198,15 +200,16 @@ export function applyEarlyLoopLossCaps(params: {
 
   const losses = Math.max(1, Math.round(initial * lossRatio));
   const remainingTroops = allowWipeout ? Math.max(0, initial - losses) : Math.max(1, initial - losses);
+  const exactLossRatio = Number((losses / initial).toFixed(4));
   return {
-    lossRatio: Number(lossRatio.toFixed(3)),
+    lossRatio: exactLossRatio,
     losses,
     remainingTroops,
     preventedWipeout,
   };
 }
 
-/** 징병 대기 vs 막사 체력 회복 대기 이중 중첩 방지 (동시 진행 → 둘 중 긴 쪽만 적용) */
+/** 징병 대기 vs 막사 체력 회복 대기 이중 중첩 방지 (동시 진행 → 둘 중 긴 쪽만 적용, 최대 90초 상한) */
 export function computeEffectiveReadyDelaySeconds(params: {
   readonly recruitWaitSeconds: number;
   readonly staminaRecoveryWaitSeconds: number;
@@ -215,9 +218,12 @@ export function computeEffectiveReadyDelaySeconds(params: {
   readonly bottleneck: "RECRUIT" | "RECOVERY" | "EQUAL" | "NONE";
   readonly savedOverlapSeconds: number;
 } {
-  const recruit = Math.max(0, Math.round(params.recruitWaitSeconds));
-  const recovery = Math.max(0, Math.round(params.staminaRecoveryWaitSeconds));
-  const effectiveWaitSeconds = Math.max(recruit, recovery);
+  const recruit = Math.min(PLAYER_LOOP_NUMBERS.MAX_PREP_WAIT_SECONDS, Math.max(0, Math.round(params.recruitWaitSeconds)));
+  const recovery = Math.min(PLAYER_LOOP_NUMBERS.MAX_PREP_WAIT_SECONDS, Math.max(0, Math.round(params.staminaRecoveryWaitSeconds)));
+  const effectiveWaitSeconds = Math.min(
+    PLAYER_LOOP_NUMBERS.MAX_PREP_WAIT_SECONDS,
+    Math.max(recruit, recovery)
+  );
   const savedOverlapSeconds = Math.min(recruit, recovery);
   const bottleneck =
     effectiveWaitSeconds === 0
@@ -327,7 +333,7 @@ export const FIRST_VICTORY_RESOURCE_CHOICES: ReadonlyArray<FirstVictoryInvestmen
     id: "RECRUIT_BOOST",
     title: "즉시 징병 증강",
     costLabel: "식량 600 · 목재 400",
-    immediateEffect: "병력 즉시 +200 보충 (전력 1,000→1,080 상한 보강)",
+    immediateEffect: "병력 즉시 +200 보충 (병력 1,000→1,080 상한 보강)",
     next5MinComparison: [
       "다음 5분 순찰(800)·라이벌(1,200) 교전 손실 약 30% 감소",
       "전선 거리 6타일 유지 (왕복 행군 약 48초 · 체력 소모 유지)",
@@ -338,7 +344,7 @@ export const FIRST_VICTORY_RESOURCE_CHOICES: ReadonlyArray<FirstVictoryInvestmen
     id: "FORWARD_BARRACKS",
     title: "전방 막사 전진 건설",
     costLabel: "목재 700 · 석재 500",
-    immediateEffect: "점령지 인접 전방 막사 완공 · 체력 회복 분당 +10 개시",
+    immediateEffect: "점령지 인접 전방 막사 완공 · 체력 회복 분당 +30 개시 (정비 최대 90초)",
     next5MinComparison: [
       "다음 5분 전선 거리 6→2타일 단축 (행군 48초 → 16초)",
       "징병·체력 회복 병렬 진행(이중 대기 없음, 긴 쪽만 적용)",
@@ -453,7 +459,11 @@ export function calculateDefeatRecoveryPlan(params: {
   const refillFoodCost = lossesToRefill * 2;
   const refillWoodCost = lossesToRefill * 1;
   const refillIronCost = lossesToRefill * 1;
-  const recruitWaitSeconds = Math.ceil(lossesToRefill * 0.25);
+  // 징병 대기(병력 10명당 1.5초, 상한 90초) vs 전방 막사 회복(분당 30 = 체력 1당 2초, 상한 90초) → 긴 쪽만 적용!
+  const recruitWaitSeconds = Math.min(
+    PLAYER_LOOP_NUMBERS.MAX_PREP_WAIT_SECONDS,
+    Math.ceil(lossesToRefill * 0.15)
+  );
   const staminaRecoverySeconds = calculateBarracksRecoverySeconds({
     currentStamina: params.currentStamina,
   });
@@ -543,65 +553,131 @@ export const CONVOY_ESCORT_OPTIONS: ReadonlyArray<ConvoyEscortOption> = [
   },
 ];
 
-/** D-12: 두 번째 목표 사슬 시뮬레이션 타임라인 (7~15분: 순찰 승리 → 라이벌 도전/패배·정비 → 도로 건설 → 충차 운송 → 병목 교전 → 1틱 근접 막타 → 기부·다음 시즌 목표) */
+/**
+ * B-13: 압축 없는 실측 전체 타임라인 (1차 루프 + 2차 목표 사슬, 모든 행군·교전·귀환·정비 대기를 단 1초도 압축하지 않고 합산)
+ * - 전방 막사 회복 분당 30, 모든 정비 ≤ 90초 상한 통일 적용
+ */
 export function simulateSecondGoalChainTimeline(): ReadonlyArray<First15MinSimulationEntry> {
   const log: First15MinSimulationEntry[] = [];
-  let t = 420; // 07:00 (1차 루프 순찰 승리 직후 시작)
-  let troops: number = 880;
-  let stamina: number = 76;
+  let t = 0;
+  let troops: number = PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER;
+  let stamina: number = PLAYER_LOOP_NUMBERS.MAX_STAMINA;
 
   const push = (decision: string, outcome: string) => {
     log.push({ elapsedSec: t, timeLabel: formatMinSec(t), decision, outcome, troops, stamina });
   };
 
-  // 07:00 순찰 승리 후 라이벌(1,200) 도전 선택
-  push("순찰(800) 승리 → 정예 라이벌(1,200) 도전 선택", "누적 교전 2회차 · 3타일 직행 출진(24초, 무결정 대기 0초)");
+  // [1차 루프] 00:00 3택 1 지급
+  push("무장 3택 1: 조운(기병) 선택", "주력 병력 1,000 · 체력 100/100 편성 (첫 세션 가챠 제외)");
 
-  // 07:24 행군 중 정찰 결정 (90초 무결정 대기 방지)
-  t += 24;
-  push("행군 중 전술 결정: [🔍 정찰] 적 진형 확인", "라이벌 창병 진형 확인 · 교전 24초 돌입");
+  // 00:15 첫 목표(6타일 · 수비 600) 직행 출진 (실제 행군 48초)
+  t += 15;
+  const firstMarchSec = calculateLoopMarchDurationSeconds({ distanceTiles: 6, onRoad: false }); // 48초
+  push("첫 목표(거리 6타일 · 수비 600) 직행 출진", `실제 행군 ${firstMarchSec}초 (8초/타일) · 대기 중 정찰·증원·우회 가능`);
 
-  // 07:48 라이벌 1차전 패배 → 산개 귀환(6초/타일 = 18초) + 패배 비용 체감
-  t += 24;
-  const lose1 = applyEarlyLoopLossCaps({ outcome: "DEFEAT", initialTroops: troops, rawLossRatio: 0.36, isEarlySession: true });
-  troops = lose1.remainingTroops;
-  stamina = Math.max(0, stamina - calculateLoopStaminaCost({ distanceTiles: 3, includeBattle: true }));
-  const recovery = calculateDefeatRecoveryPlan({ remainingTroops: troops, currentStamina: stamina });
+  // 00:40 행군 중 정찰 결정 (무결정 대기 25초)
+  t += 25;
+  push("행군 중 결정: [🔍 정찰]", "적 진형 확인 · 무결정 대기 25초 (<90초)");
+
+  // 01:03 도착(잔여 23초) + 실제 전투 24초 → 01:27 종료
+  t += firstMarchSec - 25 + PLAYER_LOOP_NUMBERS.BATTLE_DURATION_DEFAULT_SEC;
+  stamina = Math.max(0, stamina - calculateLoopStaminaCost({ distanceTiles: 6, includeBattle: true })); // 73
+  const win1 = applyEarlyLoopLossCaps({ outcome: "VICTORY", initialTroops: troops, rawLossRatio: 0.12, isEarlySession: true });
+  troops = win1.remainingTroops; // 880
+  push("첫 목표 전투 종료 (실제 24초 교전)", `승리! 병력 -${win1.losses}(${(win1.lossRatio * 100).toFixed(1)}%) · 보상 식량+1,200/목재+1,200`);
+
+  // 01:42 자원 선택 [전방 막사 전진 건설] (플레이어 직접 선택 15초 소요) → 실제 정비 대기 (압축 0!)
+  t += 15;
+  const prep1 = calculateDefeatRecoveryPlan({ remainingTroops: troops, currentStamina: stamina });
+  // troops 880 (결손 120 → 징병 18초) / stamina 73 (결손 27 → 분당 30 = 54초) → 긴 쪽 54초!
   push(
-    "라이벌 1차전 패배 → 산개 귀환(6초/타일, 18초) & 비용 확인",
-    `손실 ${lose1.losses}명(36% · 전멸 없음) · 보충 비용 식량 ${recovery.refillFoodCost}/목재 ${recovery.refillWoodCost}/철광 ${recovery.refillIronCost} · 정비 ${recovery.effectiveFullPrepSeconds}초 (바로 재출격 vs 정비 후 재출격 제시)`
+    "자원 2택 직접 선택: [전방 막사 전진 건설] (목재 -700 · 석재 -500)",
+    `실제 정비 대기 ${prep1.effectiveFullPrepSeconds}초 개시 (징병 ${prep1.recruitWaitSeconds}초 / 회복 ${prep1.staminaRecoverySeconds}초 병렬)`
   );
 
-  // 08:38 [정비 후 재출격] 선택 → 라이벌 2차전 격파 (누적 3회 교전 달성)
-  t += 50;
-  troops = PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER;
-  stamina = PLAYER_LOOP_NUMBERS.MAX_STAMINA;
-  push("[정비 후 재출격] + [🛡️ 증원]으로 라이벌(1,200) 재도전", "전력 1,000+증원 150 투입 → 24초 교전 후 라이벌 격파! (누적 3회 교전 달성)");
+  // 02:36 실제 정비 54초 완료 → 순찰(800) 재출격 (도로 위 2타일 = 10초)
+  t += prep1.effectiveFullPrepSeconds;
+  troops = prep1.fullPrepTroops;
+  stamina = prep1.fullPrepStamina;
+  const patrolMarchSec = calculateLoopMarchDurationSeconds({ distanceTiles: 2, onRoad: true }); // 10초
+  push("정비 완료(54초 실측) → 순찰(800) 재출격", `도로 2타일 행군 ${patrolMarchSec}초 + 교전 24초`);
 
-  t += 36;
+  // 03:10 순찰(800) 교전 완료
+  t += patrolMarchSec + PLAYER_LOOP_NUMBERS.BATTLE_DURATION_DEFAULT_SEC;
+  stamina = Math.max(0, stamina - calculateLoopStaminaCost({ distanceTiles: 2, includeBattle: true })); // 81
+  const winPatrol = applyEarlyLoopLossCaps({ outcome: "VICTORY", initialTroops: troops, rawLossRatio: 0.15, isEarlySession: true });
+  troops = winPatrol.remainingTroops; // 850
+  push("순찰(800) 격파 승리 (누적 2회 교전)", `병력 -${winPatrol.losses}(${(winPatrol.lossRatio * 100).toFixed(1)}%) → 정예 라이벌(1,200) 도전 선택지 제시`);
+
+  // [2차 목표 사슬] 03:25 라이벌(1,200) 1차 도전 (3타일 일반 24초 + 교전 24초)
+  t += 15;
+  const rivalMarchSec = calculateLoopMarchDurationSeconds({ distanceTiles: 3, onRoad: false }); // 24초
+  push("정예 라이벌(1,200) 도전 출진", `행군 ${rivalMarchSec}초 + 교전 24초 (고전 예상)`);
+
+  // 04:13 라이벌 1차전 패배 → 산개 귀환 실제 18초(6초/타일 × 3)
+  t += rivalMarchSec + PLAYER_LOOP_NUMBERS.BATTLE_DURATION_DEFAULT_SEC;
+  stamina = Math.max(0, stamina - calculateLoopStaminaCost({ distanceTiles: 3, includeBattle: true })); // 60
+  const loseRival = applyEarlyLoopLossCaps({ outcome: "DEFEAT", initialTroops: troops, rawLossRatio: 0.358, isEarlySession: true });
+  troops = loseRival.remainingTroops; // 546 (손실 304 = 35.8%)
+  const defeatReturnSec = calculateLoopMarchDurationSeconds({ distanceTiles: 3, isDefeatReturn: true }); // 18초
+  const prep2 = calculateDefeatRecoveryPlan({ remainingTroops: troops, currentStamina: stamina });
+  push(
+    "라이벌 1차전 패배 → 산개 귀환 개시",
+    `병력 -${loseRival.losses}(${(loseRival.lossRatio * 100).toFixed(1)}% · 전멸 없음) · 산개 귀환 ${defeatReturnSec}초(6초/타일)`
+  );
+
+  // 04:31 막사 도착 → [정비 후 재출격] 선택 (실제 정비 대기: 징병 vs 회복 분당 30, 최대 90초, 압축 0!)
+  t += defeatReturnSec;
+  push(
+    `막사 도착 → [정비 후 재출격] 선택 (식량 -${prep2.refillFoodCost} · 목재 -${prep2.refillWoodCost} · 철광 -${prep2.refillIronCost})`,
+    `실제 정비 대기 ${prep2.effectiveFullPrepSeconds}초 개시 (징병 ${prep2.recruitWaitSeconds}초 / 회복 ${prep2.staminaRecoverySeconds}초 · 대기 중 정찰·증원·우회 제시)`
+  );
+
+  // 05:11 정비 대기 중 전술 결정 (무결정 대기 40초 < 90초)
+  t += 40;
+  push("정비 대기 중 결정: [🛡️ 추가 예비병 증원]", "대기 중 무결정 구간 차단(40초) · 재도전 대비 사기 상승");
+
+  // 05:51 실제 정비 80초 완료(압축 없음!) → 라이벌 2차전 재도전
+  t += prep2.effectiveFullPrepSeconds - 40;
+  troops = prep2.fullPrepTroops;
+  stamina = prep2.fullPrepStamina;
+  push(`실제 정비 ${prep2.effectiveFullPrepSeconds}초 완료 → 라이벌(1,200) 재도전`, `행군 ${rivalMarchSec}초 + 교전 24초 · 대기 중 [🛡️ 증원] 투입`);
+
+  // 06:39 라이벌 격파 (누적 3회 교전 달성) → 도로 건설 목표 개방
+  t += rivalMarchSec + PLAYER_LOOP_NUMBERS.BATTLE_DURATION_DEFAULT_SEC;
+  stamina = Math.max(0, stamina - calculateLoopStaminaCost({ distanceTiles: 3, includeBattle: true })); // 79
   const winRival = applyEarlyLoopLossCaps({ outcome: "VICTORY", initialTroops: troops, rawLossRatio: 0.16, isEarlySession: true });
-  troops = winRival.remainingTroops;
-  stamina = Math.max(0, stamina - 21);
-  push("라이벌 격파 완료 → 두 번째 사슬 [도로 건설 목표] 개방", `승리(손실 ${winRival.losses}명) · 공병 모집 선택지(4부대 vs 10부대) 제시`);
+  troops = winRival.remainingTroops; // 840
+  push("라이벌(1,200) 격파 승리 (누적 3회 교전)", `병력 -${winRival.losses}(${(winRival.lossRatio * 100).toFixed(1)}%) → [공성 도로 건설] 개방`);
 
-  // 09:50 공병 10부대 모집 → 도로 타일 4칸 건설 → 완성 표시
-  t += 40;
-  push("공병 10부대 모집 · 공성 도로 4칸 건설 개시", "공병 수 비례 협동 가속(12초 완공) · 대기 중 [🔍 정찰]으로 적 매복 탐지");
+  // 06:54 공병 10부대 모집 (목재 -700 · 석재 -500) → 실제 도로 건설 12초
+  t += 15;
+  push("공병 10부대 모집 · 도로 4칸 건설 개시", "실제 건설 12초 · 대기 중 [🔍 정찰] 가능");
 
+  // 07:06 도로 4칸 완공(상단 헤더 도로 4/16 갱신) → 충차 호위 편성 선택 + 도로 4타일 운송(×0.80 = 25초)
   t += 12;
-  push("공성 도로 4칸 완공 표시 → [충차 운송] 호위 편성 선택", "✓ 도로 완성! [균형 호위 2부대(×0.80)] 선택해 충차 도로 운송 개시");
+  const convoyTravelSec = Math.round((4 * PLAYER_LOOP_NUMBERS.MARCH_SEC_PER_TILE_ROAD) / 0.8); // 25초
+  push("공성 도로 4칸 완성 (도로 4/16) → [균형 호위 2부대(×0.80)] 선택", `충차 도로 4칸 운송 개시(실제 ${convoyTravelSec}초) · 관문 병목 AI 습격 예고`);
 
-  // 10:42 관문/부두 병목 교전: AI 습격 예고 → 호위 전투 돌파
-  t += 40;
-  push("병목 관문 AI 습격 예고(12초) → [🛡️ 증원] 호위 전투", "기습 AI(전력 750) 격퇴! 충차 손상 없이 낙양 성문 앞 도착");
+  // 07:31 충차 관문 병목 도달 → 호위 전투(실제 18초)
+  t += convoyTravelSec;
+  push("관문 병목 도달 · AI 습격(750) 호위 교전 개시", "균형 호위 2부대 방어전(실제 18초)");
 
-  // 11:30 성벽 1틱 공방: 원거리 마무리 불가 확인 → [⚔ 근접 막타 투입!]
-  t += 48;
-  push("성벽 내구 5% 임계 도달 · 원거리 차단 확인 → [⚔ 근접 막타 투입!]", "1틱 공방 직접 결전 돌파 → 낙양 성벽 함락 성공!");
+  // 07:49 병목 습격 교전 18초 완료 → 격파 성공 문구 확인
+  t += 18;
+  stamina = Math.max(0, stamina - 8);
+  push("관문 병목 AI 습격(750) 격파 성공!", "충차 무사 통과 → 성문 앞 성벽 1틱 공방 돌입(실제 24초)");
 
-  // 12:10 공성 성공 배너(기부물품 개시 · 기부처 · 다음 시즌 목표) + 마무리
-  t += 40;
-  push("공성 성공 결산 & 기부 개시 확인", "🎁 PosMul K-물품기부 개시 · 기부처(지역아동센터 연합회) · 다음 시즌 목표(연맹 3성채 동시 공략) 제시로 마무리 (12:10 < 15:00)");
+  // 08:13 성벽 5% 임계선 도달 → 원거리 차단 확인 + [⚔ 근접 막타 투입!]
+  t += 24;
+  push("원거리 차단 확인 → [⚔ 근접 막타 투입!] (1틱 공방)", "낙양 성벽 함락 성공!");
+
+  // 08:33 공성 성공 결산(기부물품 개시·기부처·다음 시즌 목표) + 천하무쌍(10연참+) 체험 완료
+  t += 20;
+  push(
+    "공성 성공 배너 · 천하무쌍 체험 & 루프 완주 요약 확인",
+    `🎁 기부 개시·기부처 일치 · 다음 시즌 목표 제시 · 총 소요 ${formatMinSec(t)} (${t}초 · 압축 0%, 15분 이내 완주)`
+  );
 
   return log;
 }
@@ -618,7 +694,7 @@ export function simulateFirst15MinuteLoopTimeline(): ReadonlyArray<First15MinSim
   };
 
   // 00:00 첫 진입 3택 1
-  push("무장 3택 1 지급: 조운(기병) 선택", "주력 전력 1,000 · 체력 100/100 편성 완료 (첫 세션 가챠 제외)");
+  push("무장 3택 1 지급: 조운(기병) 선택", "주력 병력 1,000 · 체력 100/100 편성 완료 (첫 세션 가챠 제외)");
 
   // 00:25 첫 목표(6타일 · 수비 600) 출진 전 직행 vs 우회 선택
   t += 25;
@@ -639,15 +715,15 @@ export function simulateFirst15MinuteLoopTimeline(): ReadonlyArray<First15MinSim
 
   // 02:00 첫 승리 후 자원 선택: 막사 전진 건설
   t += 23;
-  const recSec = calculateBarracksRecoverySeconds({ currentStamina: stamina }); // 162초
+  const recSec = calculateBarracksRecoverySeconds({ currentStamina: stamina }); // 54초 (분당 30)
   const eff = computeEffectiveReadyDelaySeconds({ recruitWaitSeconds: 54, staminaRecoveryWaitSeconds: recSec });
   push("첫 승리 자원 투자: [전방 막사 전진 건설] 선택", `전선 거리 6→2타일 단축 · 징병 54초/회복 ${recSec}초 병렬(긴 쪽 ${eff.effectiveWaitSeconds}초, ${eff.savedOverlapSeconds}초 절감)`);
 
-  // 03:10 막사 정비 후 순찰(800) 재출격 (도로 위 2타일 = 10초)
-  t += 70;
-  stamina = Math.min(100, stamina + Math.round((70 / 60) * 10));
+  // 02:54 막사 정비 완료 후 순찰(800) 재출격 (도로 위 2타일 = 10초)
+  t += eff.effectiveWaitSeconds;
+  stamina = Math.min(100, stamina + Math.round((eff.effectiveWaitSeconds / 60) * PLAYER_LOOP_NUMBERS.BARRACKS_STAMINA_RECOVERY_PER_MIN));
   troops = PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER;
-  push("막사에서 순찰 AI(전력 800) 재출격", "도로 위 2타일(10초) 이동 → 24초 교전 개시");
+  push("막사에서 순찰 AI(병력 800) 재출격", "도로 위 2타일(10초) 이동 → 24초 교전 개시");
 
   // 03:44 순찰 격파 승리
   t += 10 + 24;
@@ -658,7 +734,7 @@ export function simulateFirst15MinuteLoopTimeline(): ReadonlyArray<First15MinSim
 
   // 04:30 라이벌(1,200) 도전 → 패배 시 산개 귀환(6초/타일 × 3 = 18초) → 막사 도착 → 즉시 재출격
   t += 46;
-  push("라이벌 AI(전력 1,200) 도전 출진 (3타일 · 24초)", "고전 예상(손실 상한 25~40%, 초반 전멸 없음)");
+  push("라이벌 AI(병력 1,200) 도전 출진 (3타일 · 24초)", "고전 예상(손실 상한 25~40%, 초반 전멸 없음)");
 
   t += 24 + 26;
   const lose1 = applyEarlyLoopLossCaps({ outcome: "DEFEAT", initialTroops: troops, rawLossRatio: 0.55, isEarlySession: true });

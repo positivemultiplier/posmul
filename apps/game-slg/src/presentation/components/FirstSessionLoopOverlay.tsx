@@ -17,9 +17,7 @@ import {
   X,
 } from "lucide-react";
 import {
-  calculateBarracksRecoverySeconds,
   calculateDefeatRecoveryPlan,
-  computeEffectiveReadyDelaySeconds,
   CONVOY_ESCORT_OPTIONS,
   FIRST_VICTORY_RESOURCE_CHOICES,
   PLAYER_LOOP_NUMBERS,
@@ -45,6 +43,7 @@ export type FirstSessionStep =
   | "REDEPLOY_BATTLE"
   | "PATROL_VICTORY_NEXT"
   | "DEFEAT_RETURN"
+  | "DEFEAT_PREP_WAITING"
   | "SECOND_CHAIN_ROAD"
   | "SECOND_CHAIN_ROAD_BUILDING"
   | "SECOND_CHAIN_CONVOY"
@@ -76,14 +75,23 @@ interface FirstSessionLoopOverlayProps {
   readonly battleSummary: FirstSessionBattleSummary | null;
   readonly activeBattleLabel: string | null;
   readonly activeMidDecisionNote: string | null;
+  readonly lastResourceReceipt: string | null;
+  readonly oneTickFeedbackText: string | null;
+  readonly redeployBannerMode: "PATROL_WIN" | "POST_PREP" | "POST_IMMEDIATE";
+  readonly ambushCleared: boolean;
+  readonly prepCompletedReady: boolean;
   readonly currentStamina: number;
   readonly currentTroops: number;
   readonly totalBattlesFought: number;
+  readonly totalLosses: number;
   readonly phaseEndsAtMs: number | null;
   readonly defeatReturnEndsAtMs: number | null;
   readonly investmentChoice: FirstVictoryInvestmentChoice | null;
   readonly selectedRoadOption: RoadEngineerPlanOption | null;
   readonly selectedEscortOption: ConvoyEscortOption | null;
+  readonly primaryCityName: string;
+  readonly primaryDonationItem: string;
+  readonly primaryDonationRecipient: string;
   readonly seenSiegeShowcase: boolean;
   readonly seenStreakShowcase: boolean;
   readonly onPickStarter: (choice: StarterGeneralChoice) => void;
@@ -94,19 +102,25 @@ interface FirstSessionLoopOverlayProps {
   readonly onSelectVictoryInvestment: (choice: FirstVictoryInvestmentChoice) => void;
   readonly onRedeployRealBattle: (kind: "PATROL" | "RIVAL") => void;
   readonly onDefeatRedeployChoice: (mode: "IMMEDIATE" | "FULL_PREP") => void;
+  readonly onCompletePrepAndProceed: () => void;
   readonly onStartRoadConstruction: (opt: RoadEngineerPlanOption) => void;
   readonly onProceedToConvoy: () => void;
   readonly onStartConvoyAndAmbush: (opt: ConvoyEscortOption) => void;
+  readonly onProceedToOneTick: () => void;
   readonly onTryOneTickAttack: (kind: "RANGED_SQUAD" | "FINAL_TICK_ASSAULT") => void;
   readonly onLaunchSiegeOrStreak: (kind: "SIEGE" | "STREAK") => void;
   readonly onDismissLoop: () => void;
 }
 
+function formatPct1(ratio: number): string {
+  return `${(ratio * 100).toFixed(1)}%`;
+}
+
 /**
- * 첫 15분 플레이어 루프 + 두 번째 목표 사슬(7~15분) 통합 가이드
- * - 1차 사슬: 3택1 → 첫 목표(6타일) → 자원 2택(자동 진행 없음!) → 순찰(800) → 라이벌(1,200) + 패배 비용 체감
- * - 2차 사슬: 공병 도로 건설 → 도로 완성 → 충차 호위 편성 → 병목 AI 습격 교전 → 성벽 1틱 근접 막타 → 기부물품·기부처·다음 시즌 목표
- * - 전 구간 90초 이상 무결정 대기 금지 (대기 중 정찰·증원·우회 상시 제시)
+ * 첫 15분 플레이어 루프 + 두 번째 목표 사슬 통합 가이드 (9차 피드백 품질 & 정비 시간 통일 반영)
+ * - 용어: '병력' 단일 통일 · 손실률 소수 첫째 자리 정확 표기(-304 = 30.4%)
+ * - 모든 결정 단계 자동 진행 0건 (DEV 배속과 무관)
+ * - 정비 대기 실제 카운트다운 적용(분당 30, 최대 90초, 즉시 적용 금지 · 대기 중 정찰/증원/우회 제시)
  */
 export function FirstSessionLoopOverlay({
   step,
@@ -115,14 +129,23 @@ export function FirstSessionLoopOverlay({
   battleSummary,
   activeBattleLabel,
   activeMidDecisionNote,
+  lastResourceReceipt,
+  oneTickFeedbackText,
+  redeployBannerMode,
+  ambushCleared,
+  prepCompletedReady,
   currentStamina,
   currentTroops,
   totalBattlesFought,
+  totalLosses,
   phaseEndsAtMs,
   defeatReturnEndsAtMs,
   investmentChoice,
   selectedRoadOption,
   selectedEscortOption,
+  primaryCityName,
+  primaryDonationItem,
+  primaryDonationRecipient,
   seenSiegeShowcase,
   seenStreakShowcase,
   onPickStarter,
@@ -133,9 +156,11 @@ export function FirstSessionLoopOverlay({
   onSelectVictoryInvestment,
   onRedeployRealBattle,
   onDefeatRedeployChoice,
+  onCompletePrepAndProceed,
   onStartRoadConstruction,
   onProceedToConvoy,
   onStartConvoyAndAmbush,
+  onProceedToOneTick,
   onTryOneTickAttack,
   onLaunchSiegeOrStreak,
   onDismissLoop,
@@ -149,6 +174,7 @@ export function FirstSessionLoopOverlay({
       "MARCHING_AND_BATTLE",
       "REDEPLOY_BATTLE",
       "DEFEAT_RETURN",
+      "DEFEAT_PREP_WAITING",
       "SECOND_CHAIN_ROAD_BUILDING",
       "SECOND_CHAIN_AMBUSH",
     ];
@@ -186,7 +212,7 @@ export function FirstSessionLoopOverlay({
                 첫 출진을 이끌 주력 무장을 선택하세요
               </h2>
               <p className="text-[11px] text-slate-300">
-                첫 세션은 가챠 없이 확정 무장 1명(전력{" "}
+                첫 세션은 가챠 없이 확정 무장 1명(병력{" "}
                 <strong className="text-amber-300">{PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER.toLocaleString()}</strong> ·
                 체력 <strong className="text-emerald-300">{PLAYER_LOOP_NUMBERS.MAX_STAMINA}</strong>)으로 바로 시작합니다.
               </p>
@@ -226,7 +252,7 @@ export function FirstSessionLoopOverlay({
                       </p>
                       <p className="text-[10px] text-amber-300">{g.title}</p>
                       <span className="mt-0.5 inline-block rounded bg-slate-900 px-1.5 py-0.5 text-[9.5px] font-bold text-sky-200">
-                        {g.troopLabel} · 전력 {g.startingPower.toLocaleString()}
+                        {g.troopLabel} · 병력 {g.startingPower.toLocaleString()}
                       </span>
                     </div>
                   </div>
@@ -259,15 +285,8 @@ export function FirstSessionLoopOverlay({
   const remainDefeatReturnSec =
     defeatReturnEndsAtMs !== null ? Math.max(0, Math.ceil((defeatReturnEndsAtMs - nowMs) / 1000)) : 0;
 
-  const staminaRecSec = calculateBarracksRecoverySeconds({ currentStamina });
-  const missingTroops = Math.max(0, PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER - currentTroops);
-  const recruitWaitSec = Math.ceil(missingTroops * 0.45);
-  const effectiveDelay = computeEffectiveReadyDelaySeconds({
-    recruitWaitSeconds: recruitWaitSec,
-    staminaRecoveryWaitSeconds: staminaRecSec,
-  });
-
-  const defeatRecovery = calculateDefeatRecoveryPlan({
+  // 통일된 정비 계획 (전방 막사 회복 분당 30, 최대 90초 상한 — 시뮬레이션·UI·막사 100% 동일!)
+  const unifiedRecovery = calculateDefeatRecoveryPlan({
     remainingTroops: currentTroops,
     currentStamina,
   });
@@ -277,7 +296,7 @@ export function FirstSessionLoopOverlay({
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-[26] flex justify-center px-3">
       <div className="pointer-events-auto w-full max-w-2xl rounded-xl border border-amber-400/65 bg-[#101620]/96 px-3.5 py-2.5 text-xs text-slate-100 shadow-[0_12px_36px_rgba(0,0,0,0.85)] backdrop-blur-md">
-        {/* 상단 진행 헤더 */}
+        {/* 상단 진행 헤더 (용어: 병력 통일 + 자원 소비/보상 내역 배지) */}
         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/70 pb-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span
@@ -289,7 +308,7 @@ export function FirstSessionLoopOverlay({
             </span>
             {starter && (
               <span className="text-[11px] font-bold text-amber-200">
-                {starter.name}({starter.troopLabel}) · 전력{" "}
+                {starter.name}({starter.troopLabel}) · 병력{" "}
                 <strong className="font-mono text-white">{currentTroops.toLocaleString()}</strong> ·{" "}
                 <Heart className="inline h-3 w-3 text-emerald-400" /> 체력{" "}
                 <strong className="font-mono text-emerald-300">
@@ -308,14 +327,21 @@ export function FirstSessionLoopOverlay({
           </button>
         </div>
 
-        {/* Step 2: 첫 목표 자원지 화살표 지목 + 직행 vs 우회 선택 */}
+        {/* A-9: 의도된 자원 소비/보상 내역 투명 표시 */}
+        {lastResourceReceipt && (
+          <div className="mb-1.5 rounded border border-sky-400/35 bg-sky-950/40 px-2 py-1 text-[10px] font-semibold text-sky-200">
+            💰 자원 변동 내역: {lastResourceReceipt}
+          </div>
+        )}
+
+        {/* Step 2: 첫 목표 자원지 화살표 지목 + 직행 vs 우회 선택 (A-8 설명 잘림 수정) */}
         {step === "FIRST_TARGET" && (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[11px] font-bold text-[#FEF08A]">
                 <MapPin className="mr-1 inline h-3.5 w-3.5 text-amber-400" />
                 ① 첫 목표: <span className="text-white">{firstTarget?.label ?? "가까운 자원지"}</span>{" "}
-                (거리 <strong className="font-mono">{dist}타일</strong> · 수비{" "}
+                (거리 <strong className="font-mono">{dist}타일</strong> · 수비 병력{" "}
                 <strong className="font-mono text-emerald-300">{PLAYER_LOOP_NUMBERS.FIRST_DEFENSE_POWER}</strong>)
               </p>
               <button
@@ -327,7 +353,7 @@ export function FirstSessionLoopOverlay({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
               {([routePlans.direct, routePlans.detour] as const).map((plan) => {
                 const active = routeMode === plan.mode;
                 return (
@@ -344,12 +370,17 @@ export function FirstSessionLoopOverlay({
                         : "border-slate-700 bg-slate-900/80 text-slate-300 hover:border-slate-500"
                     }`}
                   >
-                    <div className="flex items-center justify-between text-[10.5px] font-black">
-                      <span>{plan.label}</span>
-                      <span className="font-mono">{plan.marchSeconds}초</span>
+                    <div className="flex items-center justify-between gap-1 text-[10.5px] font-black">
+                      <span className="whitespace-normal break-keep">{plan.label}</span>
+                      <span className="shrink-0 font-mono">{plan.marchSeconds}초</span>
                     </div>
-                    <p className="mt-0.5 text-[9.5px] opacity-90">
+                    <p className="mt-0.5 whitespace-normal break-keep text-[9.5px] leading-snug opacity-90">
                       예상 손실 {plan.expectedLossMin}~{plan.expectedLossMax}명 ({plan.expectedLossPctLabel}) · 체력 -{plan.staminaCost}
+                    </p>
+                    <p className="mt-0.5 whitespace-normal break-keep text-[9px] leading-snug text-slate-300/90">
+                      {plan.mode === "FLANK_DETOUR"
+                        ? "도로 5초/타일 측면 우회 · 예상 병력 손실 20% 경감"
+                        : "최단 거리 정면 돌파 · 행군 중 취소/우회/증원 가능"}
                     </p>
                   </button>
                 );
@@ -373,7 +404,7 @@ export function FirstSessionLoopOverlay({
           </div>
         )}
 
-        {/* 대기/진행 중 공통: 90초 무결정 대기 금지 — 정찰 · 증원 · 우회 · 취소 상시 제시 (C-10) */}
+        {/* 행군/교전 진행 중: 90초 무결정 대기 금지 — 정찰 · 증원 · 우회 · 취소 상시 제시 */}
         {(step === "MARCHING_AND_BATTLE" || step === "REDEPLOY_BATTLE") && (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -429,17 +460,17 @@ export function FirstSessionLoopOverlay({
           </div>
         )}
 
-        {/* Step 3 (A-3: 자동 진행 완전 제거! 플레이어가 2택 중 직접 고르기 전까지 대기) */}
+        {/* Step 3 (A-4: 결정 단계 자동 진행 0건 — 직접 고르기 전까지 대기) */}
         {step === "VICTORY_REWARD" && battleSummary && (
           <div className="space-y-2">
             <div className="text-[11px]">
               <p className="font-black text-emerald-300">
                 <Trophy className="mr-1 inline h-3.5 w-3.5 text-amber-300" />
-                ② 첫 전투 승리! ({battleSummary.targetLabel} 점령 · 손실 {battleSummary.losses}명 [
-                {Math.round(battleSummary.lossPct * 100)}%] · 식량+{battleSummary.rewardFood} / 목재+{battleSummary.rewardWood})
+                ② 첫 전투 승리! ({battleSummary.targetLabel} 점령 · 병력 -{battleSummary.losses} [
+                {formatPct1(battleSummary.lossPct)}] · 식량+{battleSummary.rewardFood} / 목재+{battleSummary.rewardWood})
               </p>
               <p className="mt-0.5 text-[10px] text-amber-100">
-                <strong className="text-[#FEF08A]">직접 선택 필수:</strong> 아래 두 전략 중 하나를 고르면 다음 단계로 진행됩니다.
+                <strong className="text-[#FEF08A]">직접 선택 필수 (자동 진행 없음):</strong> 아래 두 전략 중 하나를 고르세요.
               </p>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -453,9 +484,9 @@ export function FirstSessionLoopOverlay({
                   }}
                   className="rounded border border-[#BDA06E]/55 bg-[#17202C]/95 p-2.5 text-left transition hover:border-[#FACC15] hover:bg-[#1E2A3A]"
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-1">
                     <span className="text-[11px] font-black text-[#FEF08A]">{opt.title}</span>
-                    <span className="font-mono text-[9.5px] text-amber-300">{opt.costLabel}</span>
+                    <span className="shrink-0 font-mono text-[9.5px] text-amber-300">{opt.costLabel}</span>
                   </div>
                   <p className="mt-0.5 text-[10px] font-bold text-emerald-300">{opt.immediateEffect}</p>
                   <ul className="mt-1 space-y-0.5 text-[9.5px] text-slate-300">
@@ -477,14 +508,12 @@ export function FirstSessionLoopOverlay({
                 <Hammer className="mr-1 inline h-3.5 w-3.5 text-amber-300" />
                 ③{" "}
                 {investmentChoice === "RECRUIT_BOOST"
-                  ? "즉시 징병 증강 완료! (화력 보강)"
-                  : "전방 막사 건설 완료! (체력 분당 +10 · 전선 2타일 단축)"}
+                  ? "즉시 징병 증강 완료! (병력 보강)"
+                  : "전방 막사 건설 완료! (체력 분당 +30 회복 · 전선 2타일 단축)"}
               </p>
               <p className="text-[10px] text-slate-300">
-                징병 {recruitWaitSec}초 / 회복 {staminaRecSec}초 병렬 →{" "}
-                <strong className="text-sky-300">
-                  긴 쪽만 적용({effectiveDelay.effectiveWaitSeconds}초, {effectiveDelay.savedOverlapSeconds}초 절감)
-                </strong>
+                통일 정비 기준(최대 90초): 징병 {unifiedRecovery.recruitWaitSeconds}초 / 회복 {unifiedRecovery.staminaRecoverySeconds}초 →{" "}
+                <strong className="text-sky-300">긴 쪽만 적용({unifiedRecovery.effectiveFullPrepSeconds}초)</strong>
               </p>
             </div>
             <div className="flex items-center gap-1.5">
@@ -494,7 +523,7 @@ export function FirstSessionLoopOverlay({
                 className="rounded border border-emerald-400/60 bg-emerald-950/75 px-2.5 py-1.5 text-[10.5px] font-black text-emerald-200 hover:bg-emerald-900/80"
               >
                 <Shield className="mr-1 inline h-3 w-3" />
-                순찰 실제 교전 (800)
+                순찰 실제 교전 (병력 800)
               </button>
               <button
                 type="button"
@@ -502,23 +531,35 @@ export function FirstSessionLoopOverlay({
                 className="rounded border border-rose-400/60 bg-rose-950/75 px-2.5 py-1.5 text-[10.5px] font-black text-rose-200 hover:bg-rose-900/80"
               >
                 <Swords className="mr-1 inline h-3 w-3" />
-                라이벌 도전 (1,200)
+                라이벌 도전 (병력 1,200)
               </button>
             </div>
           </div>
         )}
 
-        {/* B-4: 순찰(800) 승리 직후 → 라이벌(1,200) 도전 선택지 제시 (누적 3회 교전 시 도로 건설 자동 개방) */}
-        {step === "PATROL_VICTORY_NEXT" && battleSummary && (
+        {/* A-2 수정: 순찰 승리 / 정비 완료 재출격 / 바로 재출격 3가지 문구 정확 분기! */}
+        {step === "PATROL_VICTORY_NEXT" && (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="space-y-0.5 text-[11px]">
-              <p className="font-black text-emerald-300">
-                <Trophy className="mr-1 inline h-3.5 w-3.5 text-amber-300" />
-                순찰 AI(800) 격파 승리! (손실 {battleSummary.losses}명 · 누적 교전 {totalBattlesFought}/3회)
-              </p>
+              {redeployBannerMode === "PATROL_WIN" && battleSummary ? (
+                <p className="font-black text-emerald-300">
+                  <Trophy className="mr-1 inline h-3.5 w-3.5 text-amber-300" />
+                  순찰 AI(병력 800) 격파 승리! (병력 -{battleSummary.losses} [{formatPct1(battleSummary.lossPct)}] · 누적 교전 {totalBattlesFought}/3회)
+                </p>
+              ) : redeployBannerMode === "POST_PREP" ? (
+                <p className="font-black text-emerald-300">
+                  <CheckCircle2 className="mr-1 inline h-3.5 w-3.5 text-emerald-300" />
+                  정비 완료 · 재출격 준비 완료! (병력 {currentTroops.toLocaleString()} · 체력 {currentStamina}/100 · 누적 교전 {totalBattlesFought}/3회)
+                </p>
+              ) : (
+                <p className="font-black text-amber-300">
+                  <Swords className="mr-1 inline h-3.5 w-3.5 text-amber-300" />
+                  바로 재출격 준비! (잔여 병력 {currentTroops.toLocaleString()} · 체력 {currentStamina}/100 · 누적 교전 {totalBattlesFought}/3회)
+                </p>
+              )}
               <p className="text-[10px] text-amber-100">
-                다음 도전: <strong>정예 라이벌(1,200)</strong>을 격파하거나 3회 교전 달성 시{" "}
-                <strong className="text-orange-300">[공성 도로 건설]</strong> 목표가 열립니다! (패배해도 산개 귀환 후 재도전 가능)
+                다음 도전: <strong>정예 라이벌(병력 1,200)</strong>을 격파하거나 3회 교전 달성 시{" "}
+                <strong className="text-orange-300">[공성 도로 건설]</strong> 목표가 열립니다!
               </p>
             </div>
             <div className="flex items-center gap-1.5">
@@ -527,7 +568,7 @@ export function FirstSessionLoopOverlay({
                 onClick={() => onRedeployRealBattle("PATROL")}
                 className="rounded border border-emerald-400/55 bg-emerald-950/65 px-2.5 py-1.5 text-[10px] font-bold text-emerald-200 hover:bg-emerald-900/75"
               >
-                순찰 1회 더 (800)
+                순찰 교전 (800)
               </button>
               <button
                 type="button"
@@ -541,35 +582,35 @@ export function FirstSessionLoopOverlay({
           </div>
         )}
 
-        {/* C-11: 패배 비용 체감 (예비병 보충 비용 + 정비 시간 표시, [바로 재출격] vs [정비 후 재출격] 선택) */}
+        {/* A-7 & B-11: 패배 손실 정확한 소수점 표기(-304 = 30.4%) + 통일된 정비 시간(≤90초) + 2택 */}
         {step === "DEFEAT_RETURN" && battleSummary && (
           <div className="space-y-2">
             <div className="text-[11px]">
               <p className="font-black text-orange-300">
                 <RotateCcw className="mr-1 inline h-3.5 w-3.5" />
-                고전 패배! 손실 상한 적용(-{battleSummary.losses}명 [{Math.round(battleSummary.lossPct * 100)}%] · 초반 전멸 0% · 막사 파괴 없음)
+                고전 패배! 손실 상한 적용(병력 -{battleSummary.losses} [{formatPct1(battleSummary.lossPct)}] · 초반 전멸 0% · 막사 파괴 없음)
               </p>
               <p className="mt-0.5 text-[10px] text-slate-300">
                 {remainDefeatReturnSec > 0
                   ? `산개 귀환 중(6초/타일 · 막사 도착 ${remainDefeatReturnSec}초 남음)`
                   : "막사 도착 완료!"}{" "}
-                · 예비병 {defeatRecovery.lossesToRefill}명 보충 비용:{" "}
+                · 예비병 {unifiedRecovery.lossesToRefill}명 보충 비용:{" "}
                 <strong className="text-amber-200">
-                  식량 {defeatRecovery.refillFoodCost} · 목재 {defeatRecovery.refillWoodCost} · 철광 {defeatRecovery.refillIronCost}
+                  식량 {unifiedRecovery.refillFoodCost} · 목재 {unifiedRecovery.refillWoodCost} · 철광 {unifiedRecovery.refillIronCost}
                 </strong>{" "}
                 · 정비 시간{" "}
-                <strong className="font-mono text-sky-300">{defeatRecovery.effectiveFullPrepSeconds}초</strong> (징병·회복 중 긴 쪽)
+                <strong className="font-mono text-sky-300">{unifiedRecovery.effectiveFullPrepSeconds}초</strong> (분당 30 회복 · 상한 90초)
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => onDefeatRedeployChoice("IMMEDIATE")}
                 className="rounded border border-amber-400/65 bg-amber-950/60 px-2.5 py-1.5 text-left transition hover:bg-amber-900/70"
               >
-                <p className="text-[10.5px] font-black text-amber-200">⚡ 바로 재출격 (비용 0 · 대기 0초)</p>
+                <p className="text-[10.5px] font-black text-amber-200">⚡ 바로 재출격 (자원 비용 0 · 대기 0초)</p>
                 <p className="text-[9.5px] text-slate-300">
-                  잔여 전력 {defeatRecovery.immediateRedeployTroops} · 체력 {defeatRecovery.immediateRedeployStamina} 그대로 속공 재도전
+                  잔여 병력 {unifiedRecovery.immediateRedeployTroops} · 체력 {unifiedRecovery.immediateRedeployStamina} 그대로 속공 재도전
                 </p>
               </button>
               <button
@@ -578,17 +619,81 @@ export function FirstSessionLoopOverlay({
                 className="rounded border border-emerald-400/75 bg-emerald-950/65 px-2.5 py-1.5 text-left transition hover:bg-emerald-900/75"
               >
                 <p className="text-[10.5px] font-black text-emerald-200">
-                  ⛺ 정비 후 재출격 (정비 {defeatRecovery.effectiveFullPrepSeconds}초)
+                  ⛺ 정비 후 재출격 (실제 대기 {unifiedRecovery.effectiveFullPrepSeconds}초)
                 </p>
                 <p className="text-[9.5px] text-slate-300">
-                  보충 비용 지불 → 전력 {defeatRecovery.fullPrepTroops + 150} · 체력 {defeatRecovery.fullPrepStamina} 풀컨디션 재도전
+                  보충 비용 지불 후 {unifiedRecovery.effectiveFullPrepSeconds}초 정비 → 병력 {unifiedRecovery.fullPrepTroops + 150} · 체력 100 회복
                 </p>
               </button>
             </div>
           </div>
         )}
 
-        {/* B-5: 두 번째 목표 사슬 ① 도로 건설 목표 (공병 모집 선택 → 도로 건설 → 완성 표시) */}
+        {/* B-12: 정비 대기 실제 카운트다운 적용 (즉시 적용 금지! 대기 중 정찰·증원·우회 제시) */}
+        {step === "DEFEAT_PREP_WAITING" && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5 text-[11px]">
+                {!prepCompletedReady && remainPhaseSec > 0 ? (
+                  <p className="font-bold text-amber-200">
+                    <Hammer className="mr-1 inline h-3.5 w-3.5 animate-pulse text-emerald-400" />
+                    막사 정비 진행 중 (징병 + 체력 분당 30 동시 회복) · 잔여{" "}
+                    <span className="font-mono text-white">{remainPhaseSec}초</span> (최대 90초 이내)
+                  </p>
+                ) : (
+                  <p className="font-black text-emerald-300">
+                    <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" />
+                    ✓ 막사 정비 완료! 병력 1,150 · 체력 100/100 복구되었습니다.
+                  </p>
+                )}
+                {activeMidDecisionNote && (
+                  <p className="text-[10px] font-bold text-emerald-300">✓ 정비 중 결정 반영: {activeMidDecisionNote}</p>
+                )}
+              </div>
+              {prepCompletedReady || remainPhaseSec === 0 ? (
+                <button
+                  type="button"
+                  onClick={onCompletePrepAndProceed}
+                  className="tactics-btn-gold flex items-center gap-1 rounded px-3 py-1.5 text-[11px] font-black"
+                >
+                  재출격 목표 선택 <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <span className="rounded border border-slate-600 bg-slate-900 px-2.5 py-1 font-mono text-[10px] font-bold text-amber-200">
+                  실제 정비 중 {remainPhaseSec}초
+                </span>
+              )}
+            </div>
+            {!prepCompletedReady && remainPhaseSec > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-bold text-slate-400">정비 대기 중 결정:</span>
+                <button
+                  type="button"
+                  onClick={() => onMidWaitDecision("SCOUT")}
+                  className="rounded border border-purple-400/65 bg-purple-950/60 px-2 py-1 text-[10px] font-bold text-purple-200"
+                >
+                  🔍 라이벌 진형 정찰
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onMidWaitDecision("REINFORCE")}
+                  className="rounded border border-emerald-400/65 bg-emerald-950/60 px-2 py-1 text-[10px] font-bold text-emerald-200"
+                >
+                  🛡️ 추가 예비병 증원 (+150)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onMidWaitDecision("DETOUR")}
+                  className="rounded border border-sky-400/65 bg-sky-950/60 px-2 py-1 text-[10px] font-bold text-sky-200"
+                >
+                  🛣️ 측면 우회로 사전 확보
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* B-5: 두 번째 목표 사슬 ① 도로 건설 목표 */}
         {step === "SECOND_CHAIN_ROAD" && (
           <div className="space-y-2">
             <div className="text-[11px]">
@@ -596,7 +701,7 @@ export function FirstSessionLoopOverlay({
                 🛣️ [2차 사슬 ① 도로 건설] 공성 전선 4칸 도로를 부설할 공병 규모를 결정하세요!
               </p>
               <p className="text-[10px] text-slate-300">
-                공병 부대 수에 비례해 건설 속도가 빨라집니다 (완공 후 충차 운송 가능).
+                공병 부대 수에 비례해 건설 속도가 빨라집니다 (완공 시 상단 도로 수치가 4/16으로 갱신됩니다).
               </p>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -622,7 +727,7 @@ export function FirstSessionLoopOverlay({
           </div>
         )}
 
-        {/* B-5 진행: 도로 타일 건설 중 (대기 중 정찰·증원·우회 제공) → 완성 표시 */}
+        {/* B-5 진행: 도로 타일 건설 중 → 완성 표시 */}
         {step === "SECOND_CHAIN_ROAD_BUILDING" && (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -636,7 +741,7 @@ export function FirstSessionLoopOverlay({
                 ) : (
                   <p className="font-black text-emerald-300">
                     <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" />
-                    ✓ 공성 도로 4칸 완성! 이제 도로 위로 충차를 운송할 수 있습니다.
+                    ✓ 공성 도로 4칸 완성! (상단 도로 4/16 갱신 완료 · 이제 충차 운송 가능)
                   </p>
                 )}
                 {activeMidDecisionNote && (
@@ -690,7 +795,7 @@ export function FirstSessionLoopOverlay({
           </div>
         )}
 
-        {/* B-6: 도로 완성 후 충차 운송 목표 — 호위 부대 편성 결정 */}
+        {/* B-6: 충차 운송 호위 편성 결정 */}
         {step === "SECOND_CHAIN_CONVOY" && (
           <div className="space-y-2">
             <div className="text-[11px]">
@@ -723,7 +828,9 @@ export function FirstSessionLoopOverlay({
                     <p className="mt-0.5 font-mono text-[9.5px] font-bold text-sky-300">
                       속도 배율 ×{evalRes.speedMultiplier.toFixed(2)} · 체력 -{opt.staminaExtraCost}
                     </p>
-                    <p className="mt-0.5 text-[9.5px] text-slate-300">{opt.summary}</p>
+                    <p className="mt-0.5 whitespace-normal break-keep text-[9.5px] leading-snug text-slate-300">
+                      {opt.summary}
+                    </p>
                   </button>
                 );
               })}
@@ -731,66 +838,97 @@ export function FirstSessionLoopOverlay({
           </div>
         )}
 
-        {/* B-7: 관문/부두 병목 교전 — 운송 중 AI 습격 예고 + 호위 전투 + 대기 중 결정 */}
+        {/* A-6 & B-7: 관문/부두 병목 교전 → 격파 성공 문구 선명히 표시 후 다음 단계 버튼으로 이동! */}
         {step === "SECOND_CHAIN_AMBUSH" && (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5 text-[11px]">
-                <p className="font-black text-rose-300">
-                  <Flame className="mr-1 inline h-3.5 w-3.5 animate-pulse text-orange-400" />
-                  ⚠️ [2차 사슬 ③ 병목 습격 예고] 관문 병목에서 적 기습대(전력 750) 출현! 호위 교전 잔여{" "}
-                  <span className="font-mono text-white">{remainPhaseSec}초</span>
-                </p>
-                <p className="text-[10px] text-slate-300">
-                  편성: <strong>{selectedEscortOption?.label ?? "균형 호위"}</strong>
-                  {activeMidDecisionNote ? ` · ✓ ${activeMidDecisionNote}` : " · 대기 중 정찰·증원·우회로 피해를 줄이세요!"}
-                </p>
+                {!ambushCleared ? (
+                  <>
+                    <p className="font-black text-rose-300">
+                      <Flame className="mr-1 inline h-3.5 w-3.5 animate-pulse text-orange-400" />
+                      ⚠️ [2차 사슬 ③ 병목 습격 예고] 관문 병목에서 적 기습대(병력 750) 출현! 호위 교전 잔여{" "}
+                      <span className="font-mono text-white">{remainPhaseSec}초</span>
+                    </p>
+                    <p className="text-[10px] text-slate-300">
+                      편성: <strong>{selectedEscortOption?.label ?? "균형 호위"}</strong>
+                      {activeMidDecisionNote ? ` · ✓ ${activeMidDecisionNote}` : " · 대기 중 정찰·증원·우회로 피해를 줄이세요!"}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-black text-emerald-300">
+                      <Trophy className="mr-1 inline h-3.5 w-3.5 text-amber-300" />
+                      🏆 관문 병목 AI 습격 격파 성공! (적 기습대 750 격퇴 · 보강 충차 무사 통과)
+                    </p>
+                    <p className="text-[10px] text-amber-100">
+                      충차가 {primaryCityName} 성문 앞에 도착했습니다. 이제 성벽 1틱 공방에 돌입하세요!
+                    </p>
+                  </>
+                )}
               </div>
-              <button
-                type="button"
-                onClick={onFinishPhaseNow}
-                className="tactics-btn-gold rounded px-2.5 py-1 text-[10.5px] font-black"
-              >
-                호위 교전 돌파 → 성문 도착
-              </button>
+              {!ambushCleared ? (
+                <button
+                  type="button"
+                  onClick={onFinishPhaseNow}
+                  className="rounded border border-emerald-400/60 bg-emerald-950/75 px-2.5 py-1 text-[10px] font-black text-emerald-200"
+                >
+                  호위 교전 결과 확인
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onProceedToOneTick}
+                  className="tactics-btn-gold flex items-center gap-1 rounded px-3 py-1.5 text-[11px] font-black"
+                >
+                  다음: 성벽 1틱 공방 돌입 <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-bold text-slate-400">습격 대응 결정:</span>
-              <button
-                type="button"
-                onClick={() => onMidWaitDecision("SCOUT")}
-                className="rounded border border-purple-400/65 bg-purple-950/60 px-2 py-1 text-[10px] font-bold text-purple-200"
-              >
-                🔍 매복 위치 정찰
-              </button>
-              <button
-                type="button"
-                onClick={() => onMidWaitDecision("REINFORCE")}
-                className="rounded border border-emerald-400/65 bg-emerald-950/60 px-2 py-1 text-[10px] font-bold text-emerald-200"
-              >
-                🛡️ 호위대 긴급 증원 (+150)
-              </button>
-              <button
-                type="button"
-                onClick={() => onMidWaitDecision("DETOUR")}
-                className="rounded border border-sky-400/65 bg-sky-950/60 px-2 py-1 text-[10px] font-bold text-sky-200"
-              >
-                🛣️ 측면 교란 우회
-              </button>
-            </div>
+            {!ambushCleared && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-bold text-slate-400">습격 대응 결정:</span>
+                <button
+                  type="button"
+                  onClick={() => onMidWaitDecision("SCOUT")}
+                  className="rounded border border-purple-400/65 bg-purple-950/60 px-2 py-1 text-[10px] font-bold text-purple-200"
+                >
+                  🔍 매복 위치 정찰
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onMidWaitDecision("REINFORCE")}
+                  className="rounded border border-emerald-400/65 bg-emerald-950/60 px-2 py-1 text-[10px] font-bold text-emerald-200"
+                >
+                  🛡️ 호위대 긴급 증원 (+150)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onMidWaitDecision("DETOUR")}
+                  className="rounded border border-sky-400/65 bg-sky-950/60 px-2 py-1 text-[10px] font-bold text-sky-200"
+                >
+                  🛣️ 측면 교란 우회
+                </button>
+              </div>
+            )}
           </div>
         )}
 
-        {/* B-8: 성벽 1틱 공방 실제 플레이 — 원거리 마무리 불가 체험 + 근접 투입 타이밍 버튼 */}
+        {/* A-1 & B-8: 성벽 1틱 공방 실제 플레이 — 원거리 차단 인라인 피드백 + 근접 투입 버튼 */}
         {step === "SECOND_CHAIN_ONE_TICK" && (
           <div className="space-y-2">
             <div className="text-[11px]">
               <p className="font-black text-rose-300">
-                🛡️ [2차 사슬 ④ 성벽 1틱 공방] 성벽 내구도 5% 임계선 도달! 원거리·공성병기만으로 마무리 불가!
+                🛡️ [2차 사슬 ④ 성벽 1틱 공방] {primaryCityName} 성벽 내구도 5% 임계선 도달!
               </p>
               <p className="mt-0.5 text-[10px] text-amber-100">
                 수비군 격파 완료 — 지금 <strong>[⚔ 근접 막타 투입!]</strong> 타이밍 버튼을 눌러 성벽을 직접 함락하세요!
               </p>
+              {oneTickFeedbackText && (
+                <div className="mt-1.5 rounded border border-rose-400/75 bg-rose-950/80 px-2.5 py-1.5 text-[10.5px] font-black text-rose-200">
+                  ⚠️ {oneTickFeedbackText}
+                </div>
+              )}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
               <button
@@ -811,27 +949,20 @@ export function FirstSessionLoopOverlay({
           </div>
         )}
 
-        {/* B-9 & A-2: 공성 성공 마무리 (기부물품 개시 · 기부처 · 다음 시즌 목표 + 천하무쌍 10연참+ 체험 연동) */}
+        {/* A-3 & A-10 & B-9: 공성 성공 마무리 — 통일된 기부처/물품 + 루프 완주 한 줄 요약 */}
         {step === "SECOND_CHAIN_FINALE" && (
           <div className="space-y-2">
+            <div className="rounded border border-emerald-400/50 bg-emerald-950/50 px-2.5 py-1.5 text-[10.5px] font-black text-emerald-200">
+              📊 루프 완주 요약: 총 교전 {totalBattlesFought}회 · 누적 병력 손실 {totalLosses.toLocaleString()}명 · 기부 확정 [{primaryCityName} · {primaryDonationItem} → {primaryDonationRecipient}]
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5 text-[11px]">
-                <p className="font-black text-emerald-300">
+                <p className="font-bold text-emerald-300">
                   <Gift className="mr-1 inline h-3.5 w-3.5 text-amber-300" />
-                  👑 공성 성공 · 기부물품 개시! (기부처: 사예 · 낙양 지역아동센터 연합회 · K-물품기부)
+                  기부물품 개시: {primaryDonationItem} (기부처: {primaryDonationRecipient})
                 </p>
                 <p className="text-[10px] text-amber-100">
                   🚩 <strong>다음 시즌 목표:</strong> 연맹 집결 3성채 동시 공략 · 주성 Lv.10 · 천하 패업 랭킹 진입
-                </p>
-                <p className="text-[10px] text-slate-300">
-                  체험 현황:{" "}
-                  <span className={seenSiegeShowcase ? "font-bold text-emerald-300" : "text-slate-400"}>
-                    {seenSiegeShowcase ? "✓ 공성 4단계 완료" : "○ 공성 체험"}
-                  </span>{" "}
-                  ·{" "}
-                  <span className={seenStreakShowcase ? "font-bold text-emerald-300" : "text-slate-400"}>
-                    {seenStreakShowcase ? "✓ 천하무쌍(10연참+) 완료" : "○ 천하무쌍 체험 대기"}
-                  </span>
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">

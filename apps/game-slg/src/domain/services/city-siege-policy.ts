@@ -330,3 +330,26 @@ export function formatDonationWinnerLabel(params: {
   }
   return `${params.mvpNickname} 군주`;
 }
+
+/**
+ * A-3. 기부 패널 · 속보 · 성채 인스펙터 · 공성 승리 배너 · 루프 요약 5곳 단일 출처 기부 표시 헬퍼
+ * - 어떤 화면에서도 동일 성채의 기부 물품명과 기부처(수혜/후원처)가 100% 일치하도록 통일!
+ */
+export function resolveCityDonationInfo(city: Pick<CityEntity, "name" | "regionName" | "bounty"> | null | undefined): {
+  readonly itemLabel: string;
+  readonly recipientLabel: string;
+  readonly valueKrw: number;
+} {
+  if (!city) {
+    return {
+      itemLabel: "PosMul K-물품기부 패키지",
+      recipientLabel: "PosMul K-물품기부 파트너 기관",
+      valueKrw: 0,
+    };
+  }
+  const itemLabel = city.bounty?.bountyTitle?.trim() || "PosMul K-물품기부 패키지";
+  const recipientLabel =
+    city.bounty?.sponsorName?.trim() || `${city.regionName} 지역아동센터 연합회`;
+  const valueKrw = city.bounty?.estimatedValueKrw ?? 0;
+  return { itemLabel, recipientLabel, valueKrw };
+}
