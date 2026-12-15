@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { RotateCcw, Sparkles } from "lucide-react";
-import type { MarchEntity, PlayerGeneralEntity, SquadEntity } from "@/domain/entities/game-models";
-import { evaluateSquadSynergies } from "@/domain/services/synergy-and-formation";
+import { RotateCcw } from "lucide-react";
+import type { MarchEntity, PlayerEntity, PlayerGeneralEntity, SquadEntity } from "@/domain/entities/game-models";
+import { PLAYER_LOOP_NUMBERS } from "@/domain/services/player-loop-config";
+import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 
 interface RightSquadsHudProps {
+  readonly myPlayer?: PlayerEntity | null;
   readonly squads: ReadonlyArray<SquadEntity>;
   readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
   readonly activeMarches: ReadonlyArray<MarchEntity>;
@@ -17,10 +19,12 @@ interface RightSquadsHudProps {
 }
 
 /**
- * 우측 상단 내 부대 1~3 주장 원형 얼굴 퀵슬롯 HUD
- * - 부대별 상태(대기 / 주둔 / 출진 / 교전 / 연전 / 귀환) + 병력 바 + 주둔/연전 즉시 귀환 버튼
+ * 삼국지: 천하결전 기준 우측 무장 초상 세로 열 (C-6 · C-7)
+ * - 보유 무장 초상을 세로로 배치하고 체력바(0~100)와 상태(대기/출진/주둔/교전/귀환) 표시
+ * - 초상 클릭 시 해당 부대(또는 본성) 좌표로 즉시 지도 이동
  */
 export function RightSquadsHud({
+  myPlayer = null,
   squads,
   myGenerals,
   activeMarches,
@@ -36,168 +40,161 @@ export function RightSquadsHud({
     return () => window.clearInterval(id);
   }, []);
 
-  if (squads.length === 0) return null;
-
   const pgById = new Map(myGenerals.map((pg) => [pg.id, pg]));
   const marchBySquadId = new Map(activeMarches.map((m) => [m.squadId, m]));
 
-  return (
-    <div className="pointer-events-auto flex flex-col items-end gap-2">
-      {squads.map((sq) => {
-        const commander = sq.commanderPgId ? pgById.get(sq.commanderPgId) : null;
-        const vice1 = sq.vice1PgId ? pgById.get(sq.vice1PgId) : null;
-        const vice2 = sq.vice2PgId ? pgById.get(sq.vice2PgId) : null;
-        const squadMembers = [commander, vice1, vice2].filter(
-          (pg): pg is PlayerGeneralEntity => Boolean(pg)
-        );
-        const synergyCount = evaluateSquadSynergies(
-          squadMembers.map((m) => m.general),
-          squadMembers.flatMap((m) =>
-            [m.equippedTactic1, m.equippedTactic2].filter((t): t is string => Boolean(t))
-          )
-        ).length;
-        const march = marchBySquadId.get(sq.id);
-        const troopsPct = sq.maxTroops > 0 ? Math.min(100, Math.round((sq.troopsCount / sq.maxTroops) * 100)) : 0;
+  // 편성된 부대 주장 우선 + 미편성 보유 무장 보강 (최대 5명 세로 열)
+  const usedPgIds = new Set<string>();
+  const squadEntries = squads.map((sq) => {
+    const commander = sq.commanderPgId ? pgById.get(sq.commanderPgId) ?? null : null;
+    if (commander) usedPgIds.add(commander.id);
+    const march = marchBySquadId.get(sq.id) ?? null;
+    return {
+      key: sq.id,
+      squad: sq,
+      commander,
+      march,
+    };
+  });
 
+  const extraGenerals = myGenerals
+    .filter((pg) => !usedPgIds.has(pg.id))
+    .slice(0, Math.max(0, 5 - squadEntries.length))
+    .map((pg) => ({
+      key: `pg-${pg.id}`,
+      squad: null as SquadEntity | null,
+      commander: pg,
+      march: null as MarchEntity | null,
+    }));
+
+  const entries = [...squadEntries, ...extraGenerals].slice(0, 5);
+  if (entries.length === 0) return null;
+
+  return (
+    <div className="pointer-events-auto flex max-h-[calc(100vh-225px)] flex-col items-end gap-1.5 overflow-y-auto pr-0.5">
+      {entries.map(({ key, squad, commander, march }) => {
         const isRematch = march?.actionType === "REMATCH";
         const isOutgoing = Boolean(march && march.actionType !== "RETURN" && !isRematch);
-        const isGarrisoned = !march && sq.status === "GARRISONED";
-        const canRecall = Boolean(onRecallSquad && (isGarrisoned || isRematch || isOutgoing));
+        const isGarrisoned = Boolean(squad && !march && squad.status === "GARRISONED");
+        const canRecall = Boolean(squad && onRecallSquad && (isGarrisoned || isRematch || isOutgoing));
 
-        let badgeLabel = "대기";
-        let badgeTone = "bg-[#25303D] text-[#C4D0DC] border-[#536478]";
+        let statusLabel = squad ? "대기" : "보유";
+        let statusCls = "border-slate-500/80 bg-[#1B2430] text-slate-200";
         if (march) {
           const isReturn = march.actionType === "RETURN";
           const battleEndsMs = march.battleEndsAt ? new Date(march.battleEndsAt).getTime() : 0;
           if (isRematch) {
-            badgeLabel = "연전";
-            badgeTone = "bg-red-900/95 text-red-100 border-red-400 animate-pulse";
+            statusLabel = "연전";
+            statusCls = "border-rose-400 bg-rose-950/95 text-rose-100 animate-pulse";
           } else if (isReturn && nowMs < battleEndsMs) {
-            badgeLabel = "교전";
-            badgeTone = "bg-red-900/95 text-red-100 border-red-400 animate-pulse";
+            statusLabel = "교전";
+            statusCls = "border-rose-400 bg-rose-950/95 text-rose-100 animate-pulse";
           } else if (isReturn) {
-            badgeLabel = "귀환";
-            badgeTone = "bg-emerald-900/95 text-emerald-200 border-emerald-400";
+            statusLabel = "귀환";
+            statusCls = "border-emerald-400 bg-emerald-950/95 text-emerald-200";
           } else {
-            badgeLabel = "출진";
-            badgeTone = "bg-sky-900/95 text-sky-200 border-sky-400";
+            statusLabel = "행군";
+            statusCls = "border-sky-400 bg-sky-950/95 text-sky-200";
           }
         } else if (isGarrisoned) {
-          badgeLabel = "주둔";
-          badgeTone = "bg-emerald-950/95 text-[#F0D395] border-emerald-400/80";
+          statusLabel = "주둔";
+          statusCls = "border-emerald-400/80 bg-emerald-950/90 text-amber-200";
         }
 
+        const stamina = Math.max(
+          0,
+          Math.min(PLAYER_LOOP_NUMBERS.MAX_STAMINA, Math.round(commander?.stamina ?? PLAYER_LOOP_NUMBERS.MAX_STAMINA))
+        );
+        const staminaPct = Math.round((stamina / PLAYER_LOOP_NUMBERS.MAX_STAMINA) * 100);
+        const portraitUrl = commander?.general ? resolveGeneralPortraitUrl(commander.general) : null;
+        const displayName = commander?.general.name ?? (squad ? `${squad.slotIndex}군` : "무장");
+
+        const handlePortraitClick = () => {
+          soundEngine.playClick();
+          if (march) {
+            onFocusCoord(
+              march.actionType === "RETURN" ? march.originQ : march.targetQ,
+              march.actionType === "RETURN" ? march.originR : march.targetR
+            );
+          } else if (squad && squad.currentQ !== null && squad.currentR !== null) {
+            onFocusCoord(squad.currentQ, squad.currentR);
+          } else if (myPlayer) {
+            onFocusCoord(myPlayer.homeQ, myPlayer.homeR);
+          } else {
+            onOpenSquadModal();
+          }
+        };
+
         return (
-          <div key={sq.id} className="flex flex-col items-center">
+          <div key={key} className="flex flex-col items-center">
             <button
               type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                if (march) {
-                  onFocusCoord(
-                    march.actionType === "RETURN" ? march.originQ : march.targetQ,
-                    march.actionType === "RETURN" ? march.originR : march.targetR
-                  );
-                } else if (isGarrisoned) {
-                  onFocusCoord(sq.currentQ, sq.currentR);
-                } else {
-                  onOpenSquadModal();
-                }
-              }}
-              title={`${sq.name} (${squadMembers.map((m) => m.general.name).join("·") || "미편성"} · 시너지 ${synergyCount}종 · ${sq.troopsCount.toLocaleString()}/${sq.maxTroops.toLocaleString()})${isGarrisoned ? ` · 주둔 (${sq.currentQ}, ${sq.currentR})` : ""}`}
+              onClick={handlePortraitClick}
+              title={`${displayName} · 체력 ${stamina}/100 · 상태 ${statusLabel} (클릭 시 부대 위치로 지도 이동)`}
               className="group relative flex flex-col items-center"
             >
-              <div className="relative flex items-end gap-1">
-                {/* 부장 1·2 미니 얼굴 스택 (3인 1부대 편성 상태 즉시 시각화) */}
-                <div className="flex flex-col gap-0.5 pb-1">
-                  {[vice1, vice2].map((vice, vIdx) => (
-                    <div
-                      key={`${sq.id}-v-${vIdx}`}
-                      title={vice ? `부장 ${vIdx + 1}: ${vice.general.name}` : `부장 ${vIdx + 1} 미배치`}
-                      className={`h-5 w-5 overflow-hidden rounded-full border bg-[#141C25] shadow ${
-                        vice ? "border-[#BDA06E]/80" : "border-dashed border-[#536478]/80"
-                      }`}
-                    >
-                      {vice?.general.portraitUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={vice.general.portraitUrl}
-                          alt={vice.general.name}
-                          className="h-full w-full object-cover object-top"
-                        />
-                      ) : (
-                        <span className="flex h-full w-full items-center justify-center text-[8px] font-bold text-[#9EB0C4]">
-                          {vice ? vice.general.name.slice(0, 1) : "+"}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                <div
-                  className={`relative h-12 w-12 overflow-hidden rounded-full border-2 bg-[#171F28] shadow-[0_4px_14px_rgba(0,0,0,0.75)] transition group-hover:scale-105 ${
-                    isRematch
-                      ? "border-red-400"
+              <div
+                className={`relative h-11 w-11 overflow-hidden rounded-full border-2 bg-[#171F28] shadow-[0_4px_12px_rgba(0,0,0,0.8)] transition group-hover:scale-105 ${
+                  isRematch
+                    ? "border-rose-400"
+                    : march
+                      ? "border-sky-400"
                       : isGarrisoned
                         ? "border-emerald-400"
-                        : "border-[#DFC186]"
-                  }`}
-                >
-                  {commander?.general.portraitUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={commander.general.portraitUrl}
-                      alt={commander.general.name}
-                      className="h-full w-full object-cover object-top"
-                    />
-                  ) : (
-                    <span className="flex h-full w-full items-center justify-center text-xs font-bold text-[#DFC186]">
-                      {commander ? commander.general.name.slice(0, 1) : `${sq.slotIndex}군`}
-                    </span>
-                  )}
-                </div>
-
-                {/* 활성 시너지 개수 황금 뱃지 */}
-                {synergyCount > 0 && (
-                  <span
-                    title={`활성 시너지 ${synergyCount}종`}
-                    className="absolute -right-1 -top-1 z-20 inline-flex items-center gap-0.5 rounded-full border border-[#F0D395] bg-[#2D2210] px-1 py-0.2 font-mono text-[8.5px] font-black text-[#FFF2CF] shadow"
-                  >
-                    <Sparkles className="h-2 w-2 text-[#F0D395]" />
-                    {synergyCount}
+                        : "border-[#E0C078]"
+                }`}
+              >
+                {portraitUrl ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={portraitUrl}
+                    alt={displayName}
+                    className="h-full w-full object-cover object-top"
+                  />
+                ) : (
+                  <span className="flex h-full w-full items-center justify-center text-xs font-black text-[#FEF08A]">
+                    {displayName.slice(0, 1)}
                   </span>
                 )}
               </div>
 
-              {/* 상태 미니 배지 */}
+              {/* 상태 배지 */}
               <span
-                className={`-mt-2 z-10 rounded-[2px] border px-1.5 py-0.5 text-[9px] font-bold shadow ${badgeTone}`}
+                className={`-mt-2 rounded-full border px-1.5 py-px text-[8.5px] font-black leading-tight shadow ${statusCls}`}
               >
-                {badgeLabel}
+                {displayName.slice(0, 2)}·{statusLabel}
               </span>
 
-              {/* 병력 녹색 바 */}
-              <div className="mt-0.5 h-1.5 w-11 overflow-hidden rounded-full border border-black/80 bg-[#12171E]">
-                <div
-                  className="h-full bg-gradient-to-r from-emerald-500 to-lime-400 transition-all"
-                  style={{ width: `${troopsPct}%` }}
-                />
+              {/* 체력바 (stamina / 100) */}
+              <div className="mt-0.5 flex w-12 items-center gap-0.5">
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full border border-black/70 bg-[#121822]">
+                  <div
+                    className={`h-full transition-all ${
+                      staminaPct >= 60
+                        ? "bg-emerald-400"
+                        : staminaPct >= 30
+                          ? "bg-amber-400"
+                          : "bg-rose-500"
+                    }`}
+                    style={{ width: `${staminaPct}%` }}
+                  />
+                </div>
+                <span className="font-mono text-[8px] font-bold text-slate-200">{stamina}</span>
               </div>
             </button>
 
-            {canRecall && onRecallSquad && (
+            {canRecall && squad && (
               <button
                 type="button"
                 disabled={isPending}
                 onClick={() => {
                   soundEngine.playClick();
-                  onRecallSquad(sq.id);
+                  onRecallSquad?.(squad.id);
                 }}
-                title={isOutgoing ? "출진 취소 및 2x 회군" : isRematch ? "연전 중단 및 2x 철수" : "본성으로 2x 고속 귀환"}
-                className="mt-1 flex items-center gap-0.5 rounded-[2px] border border-[#BDA06E]/60 bg-[#18202A]/95 px-1.5 py-0.5 text-[9px] font-bold text-[#F0D395] shadow hover:border-[#F0D395] hover:bg-[#26313E] disabled:opacity-45"
+                className="mt-0.5 flex items-center gap-0.5 rounded border border-amber-400/60 bg-[#231B0E]/95 px-1.5 py-px text-[8px] font-bold text-amber-200 hover:bg-[#352915] disabled:opacity-45"
               >
                 <RotateCcw className="h-2.5 w-2.5" />
-                {isOutgoing ? "취소" : isRematch ? "철수" : "귀환"}
+                귀환
               </button>
             )}
           </div>

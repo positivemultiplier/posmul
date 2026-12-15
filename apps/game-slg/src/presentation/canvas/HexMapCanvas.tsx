@@ -14,6 +14,7 @@ import { HexCoord } from "@/domain/value-objects/hex-coord";
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import type { GarrisonedSquadMarker } from "./garrison-rematch-overlay";
 import { renderTopWorldOverlay } from "./hud-overlay-renderer";
+import { computeZoomLodState, type MapZoomTier } from "./map-zoom-lod";
 import type { InWorldKillStreakEvent } from "./inworld-killstreak-vfx";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "./live-battle-march-overlay";
 import type { SiegeBowlingOverlayData } from "./siege-bowling-vfx-overlay";
@@ -21,11 +22,11 @@ import { MAP_HEX_SIZE, MAP_ISO_Y } from "./map-projection";
 import { PixiWorldEngine, type WorldCameraState } from "./pixi-world-engine";
 import type { AtmosphereMode } from "./world-atmosphere-overlay";
 
-export type { AtmosphereMode, GarrisonedSquadMarker };
+export type { AtmosphereMode, GarrisonedSquadMarker, MapZoomTier };
 
 const HEX_SIZE = MAP_HEX_SIZE;
 const ISO_Y = MAP_ISO_Y;
-const MIN_ZOOM = 0.45;
+const MIN_ZOOM = 0.30;
 const MAX_ZOOM = 2.1;
 const INERTIA_DAMPING = 0.9;
 const CAMERA_LERP = 0.16;
@@ -90,6 +91,7 @@ interface HexMapCanvasProps {
   readonly onSelectTile: (q: number, r: number) => void;
   readonly onViewportBoundsChange?: (bounds: ViewportTileBounds) => void;
   readonly onStrategicZoomChange?: (isStrategic: boolean) => void;
+  readonly onZoomTierChange?: (tier: MapZoomTier, zoom: number) => void;
 }
 
 function clampZoom(z: number): number {
@@ -138,6 +140,7 @@ export function HexMapCanvas({
   onSelectTile,
   onViewportBoundsChange,
   onStrategicZoomChange,
+  onZoomTierChange,
 }: HexMapCanvasProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const pixiHostRef = useRef<HTMLDivElement | null>(null);
@@ -150,6 +153,7 @@ export function HexMapCanvas({
   const velocityRef = useRef<{ vx: number; vy: number }>({ vx: 0, vy: 0 });
   const targetCamRef = useRef<TargetCameraState | null>(null);
   const preStrategicZoomRef = useRef<number>(1.0);
+  const lastZoomTierRef = useRef<MapZoomTier>("DEFAULT");
   const lastBoundsEmitMsRef = useRef<number>(0);
   const lastBoundsKeyRef = useRef<string>("");
 
@@ -199,6 +203,7 @@ export function HexMapCanvas({
     firstGoalTarget,
     onViewportBoundsChange,
     onStrategicZoomChange,
+    onZoomTierChange,
   });
   renderPropsRef.current = {
     tiles,
@@ -223,6 +228,7 @@ export function HexMapCanvas({
     firstGoalTarget,
     onViewportBoundsChange,
     onStrategicZoomChange,
+    onZoomTierChange,
   };
 
   // 1. PixiJS v8 WebGL 엔진 마운트
@@ -287,14 +293,14 @@ export function HexMapCanvas({
 
     let rawZoom = base.zoom;
     if (zoomCommand.toggleStrategic) {
-      if (base.zoom < 0.62) {
-        rawZoom = Math.max(0.68, preStrategicZoomRef.current || 1.0);
+      if (base.zoom < 0.72) {
+        rawZoom = Math.max(0.85, preStrategicZoomRef.current || 1.0);
       } else {
         preStrategicZoomRef.current = base.zoom;
-        rawZoom = 0.5;
+        rawZoom = 0.54;
       }
     } else if (zoomCommand.targetZoom !== undefined) {
-      if (zoomCommand.targetZoom < 0.62 && base.zoom >= 0.62) {
+      if (zoomCommand.targetZoom < 0.72 && base.zoom >= 0.72) {
         preStrategicZoomRef.current = base.zoom;
       }
       rawZoom = zoomCommand.targetZoom;
@@ -303,7 +309,7 @@ export function HexMapCanvas({
     }
 
     const nextZoom = clampZoom(rawZoom);
-    if (nextZoom >= 0.62) {
+    if (nextZoom >= 0.72) {
       preStrategicZoomRef.current = nextZoom;
     }
     velocityRef.current = { vx: 0, vy: 0 };
@@ -313,10 +319,15 @@ export function HexMapCanvas({
       zoom: nextZoom,
       lockCenterWorld: { x: centerWorldX, y: centerWorldY },
     };
-    renderPropsRef.current.onStrategicZoomChange?.(nextZoom < 0.62);
+    const nextTier = computeZoomLodState(nextZoom).tier;
+    if (lastZoomTierRef.current !== nextTier) {
+      lastZoomTierRef.current = nextTier;
+      renderPropsRef.current.onZoomTierChange?.(nextTier, nextZoom);
+    }
+    renderPropsRef.current.onStrategicZoomChange?.(nextZoom < 0.72);
   }, [zoomCommand]);
 
-  // 5. Non-passive 휠 이벤트 리스너 (줌을 바꿔도 보던 화면 중심 100% 유지 + 콘솔 passive 에러 0건)
+  // 5. Non-passive 휠 이벤트 리스너 (줌을 바꿔도 보던 화면 중심 100% 유지 + 4단계 티어 동기화)
   useEffect(() => {
     const el = wrapperRef.current;
     if (!el) return;
@@ -328,7 +339,7 @@ export function HexMapCanvas({
       const centerWorldX = -base.x / safeBaseZoom;
       const centerWorldY = -base.y / (safeBaseZoom * ISO_Y);
       const nextZoom = clampZoom(base.zoom * factor);
-      if (nextZoom >= 0.62) {
+      if (nextZoom >= 0.72) {
         preStrategicZoomRef.current = nextZoom;
       }
       velocityRef.current = { vx: 0, vy: 0 };
@@ -338,7 +349,12 @@ export function HexMapCanvas({
         zoom: nextZoom,
         lockCenterWorld: { x: centerWorldX, y: centerWorldY },
       };
-      renderPropsRef.current.onStrategicZoomChange?.(nextZoom < 0.62);
+      const nextTier = computeZoomLodState(nextZoom).tier;
+      if (lastZoomTierRef.current !== nextTier) {
+        lastZoomTierRef.current = nextTier;
+        renderPropsRef.current.onZoomTierChange?.(nextTier, nextZoom);
+      }
+      renderPropsRef.current.onStrategicZoomChange?.(nextZoom < 0.72);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);

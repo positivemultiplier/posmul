@@ -4,18 +4,17 @@ import { useState } from "react";
 import {
   Backpack,
   BookOpen,
-  Building2,
+  Briefcase,
   ChevronDown,
   ChevronUp,
-  Crown,
+  Compass,
   Flag,
   Gift,
-  Home,
   Palette,
   ScrollText,
-  Settings,
   Sparkles,
   Swords,
+  Trophy,
   Users,
 } from "lucide-react";
 import { soundEngine } from "../assets/sound-engine";
@@ -24,6 +23,7 @@ interface BottomCommandDockProps {
   readonly hasPlayer: boolean;
   readonly reportCount: number;
   readonly chronicleBadgeCount?: number;
+  readonly generalBadgeCount?: number;
   readonly hideGachaInFirstSession?: boolean;
   readonly onOpenCastle: () => void;
   readonly onOpenSquad: () => void;
@@ -36,19 +36,22 @@ interface BottomCommandDockProps {
   readonly onOpenReports: () => void;
   readonly onOpenBackpack?: () => void;
   readonly onOpenAppearance?: () => void;
+  readonly onOpenRanking?: () => void;
+  readonly onOpenRoleProfession?: () => void;
   readonly onOpenSettings?: () => void;
   readonly onFocusHome: () => void;
 }
 
 /**
- * 정통 삼국지 SLG 깔끔한 하단 Dock + ▲ 올려보기 확장 서랍
- * - 메인 5탭: 무장(카드 창고) · 전법 · 편성 · 동맹 · 내정 + ▲ 올려보기
- * - 올려보기 서랍: 패업 · 배낭 · 외형 · 설정 · 등용(주점) · 기부성채 · 전보 · 본성
+ * 삼국지: 천하결전 기준 하단 중앙 대형 5대 메뉴바 (D-8 · D-9)
+ * - 메인 5버튼: 무장 · 동맹 · 직업 · 출전 · 탐방 + 빨간 점/숫자 알림 배지
+ * - 보조 메뉴는 우측 최소 [▲] 확장 서랍에 모아 중복 버튼 제거
  */
 export function BottomCommandDock({
   hasPlayer,
   reportCount,
   chronicleBadgeCount = 0,
+  generalBadgeCount = 0,
   hideGachaInFirstSession = false,
   onOpenCastle,
   onOpenSquad,
@@ -61,8 +64,8 @@ export function BottomCommandDock({
   onOpenReports,
   onOpenBackpack,
   onOpenAppearance,
-  onOpenSettings,
-  onFocusHome,
+  onOpenRanking,
+  onOpenRoleProfession,
 }: BottomCommandDockProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -72,161 +75,165 @@ export function BottomCommandDock({
     fn?.();
   };
 
-  const drawerBadgeTotal = chronicleBadgeCount + (reportCount > 0 ? 1 : 0);
+  const extraBadgeCount = reportCount + chronicleBadgeCount;
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col items-center">
-      {/* ▲ 올려보기 확장 서랍 (패업 · 배낭 · 외형 · 설정 · 등용 · 기부성채 · 전보 · 본성) */}
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center pb-1.5">
       {drawerOpen && (
         <>
           <button
             type="button"
-            aria-label="올려보기 닫기"
+            aria-label="확장 메뉴 닫기"
             onClick={() => setDrawerOpen(false)}
-            className="fixed inset-0 z-[32] bg-black/45 backdrop-blur-[1px]"
+            className="pointer-events-auto fixed inset-0 z-[32] bg-black/45 backdrop-blur-[1px]"
           />
-          <div className="slg-frame relative z-[35] mb-1.5 w-[calc(100%-16px)] max-w-2xl rounded-t-xl border border-[#BDA06E]/55 bg-[#121820]/98 p-3 shadow-[0_-12px_40px_rgba(0,0,0,0.85)]">
-            <div className="mb-2 flex items-center justify-between border-b border-[#BDA06E]/25 pb-1.5">
-              <span className="text-[11px] font-bold tracking-wider text-[#DFC186]">
-                전체 명령 메뉴
-              </span>
+          <div className="slg-frame pointer-events-auto relative z-[35] mb-1.5 w-[calc(100%-24px)] max-w-lg rounded-lg border border-[#BDA06E]/60 bg-[#121822]/98 p-2.5 shadow-[0_-12px_40px_rgba(0,0,0,0.88)]">
+            <div className="mb-2 flex items-center justify-between border-b border-[#BDA06E]/25 pb-1">
+              <span className="text-[11px] font-black text-[#DFC186]">보조 메뉴</span>
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
                 className="text-[10px] text-slate-400 hover:text-white"
               >
-                접기 ▼
+                닫기 ▼
               </button>
             </div>
-            <div className="grid grid-cols-4 gap-2">
-              {onOpenChronicle && (
-                <DrawerButton
-                  icon={<Crown className="h-4 w-4 text-amber-300" />}
-                  label="패업"
-                  badgeCount={chronicleBadgeCount}
-                  onClick={() => runAndClose(onOpenChronicle)}
+            <div className="grid grid-cols-4 gap-1.5">
+              {onOpenTactics && (
+                <MiniDrawerBtn
+                  icon={<BookOpen className="h-4 w-4 text-sky-300" />}
+                  label="전법"
+                  onClick={() => runAndClose(onOpenTactics)}
                 />
               )}
+              <MiniDrawerBtn
+                icon={<Gift className="h-4 w-4 text-emerald-300" />}
+                label="기부성채"
+                onClick={() => runAndClose(onOpenDonation)}
+              />
+              {onOpenRanking && (
+                <MiniDrawerBtn
+                  icon={<Trophy className="h-4 w-4 text-amber-300" />}
+                  label="명예전당"
+                  onClick={() => runAndClose(onOpenRanking)}
+                />
+              )}
+              <MiniDrawerBtn
+                icon={<ScrollText className="h-4 w-4 text-sky-200" />}
+                label="전보"
+                badge={reportCount}
+                onClick={() => runAndClose(onOpenReports)}
+              />
               {onOpenBackpack && (
-                <DrawerButton
-                  icon={<Backpack className="h-4 w-4 text-emerald-300" />}
+                <MiniDrawerBtn
+                  icon={<Backpack className="h-4 w-4 text-amber-200" />}
                   label="배낭"
                   disabled={!hasPlayer}
                   onClick={() => runAndClose(onOpenBackpack)}
                 />
               )}
+              {onOpenChronicle && (
+                <MiniDrawerBtn
+                  icon={<Sparkles className="h-4 w-4 text-yellow-300" />}
+                  label="패업"
+                  badge={chronicleBadgeCount}
+                  onClick={() => runAndClose(onOpenChronicle)}
+                />
+              )}
               {onOpenAppearance && (
-                <DrawerButton
+                <MiniDrawerBtn
                   icon={<Palette className="h-4 w-4 text-purple-300" />}
-                  label="외형"
-                  disabled={!hasPlayer}
+                  label="구독·치장"
                   onClick={() => runAndClose(onOpenAppearance)}
                 />
               )}
-              {onOpenSettings && (
-                <DrawerButton
-                  icon={<Settings className="h-4 w-4 text-slate-300" />}
-                  label="설정"
-                  onClick={() => runAndClose(onOpenSettings)}
-                />
-              )}
-              {!hideGachaInFirstSession && (
-                <DrawerButton
-                  icon={<Sparkles className="h-4 w-4 text-[#F0D395]" />}
-                  label="등용(주점)"
-                  disabled={!hasPlayer}
-                  onClick={() => runAndClose(onOpenTavern)}
-                />
-              )}
-              <DrawerButton
-                icon={<Gift className="h-4 w-4 text-[#1E1910]" />}
-                label="기부성채"
-                highlight
-                onClick={() => runAndClose(onOpenDonation)}
-              />
-              <DrawerButton
-                icon={<ScrollText className="h-4 w-4 text-sky-300" />}
-                label={`전보(${reportCount})`}
+              <MiniDrawerBtn
+                icon={<Compass className="h-4 w-4 text-[#DFC186]" />}
+                label="내성"
                 disabled={!hasPlayer}
-                onClick={() => runAndClose(onOpenReports)}
-              />
-              <DrawerButton
-                icon={<Home className="h-4 w-4 text-[#DFC186]" />}
-                label="본성 이동"
-                disabled={!hasPlayer}
-                onClick={() => runAndClose(onFocusHome)}
+                onClick={() => runAndClose(onOpenCastle)}
               />
             </div>
           </div>
         </>
       )}
 
-      {/* 하단 핵심 5탭 + ▲ 올려보기 바 (지저분함 최소화) */}
-      <nav className="relative z-[35] flex w-full items-center justify-center border-t border-[#BDA06E]/55 bg-[#121820]/96 px-2 py-2 shadow-[0_-6px_24px_rgba(0,0,0,0.75)] backdrop-blur-md">
-        <div className="flex w-full max-w-2xl items-center justify-around gap-1.5">
-          {onOpenGenerals && (
-            <DockButton
-              icon={<Users className="h-4 w-4 text-[#F0D395]" />}
-              label="무장"
-              disabled={!hasPlayer}
-              onClick={() => runAndClose(onOpenGenerals)}
-            />
+      {/* D-8 & D-9: 하단 중앙 대형 5대 버튼 (무장 · 동맹 · 직업 · 출전 · 탐방) + 알림 배지 */}
+      <nav
+        aria-label="하단 주 메뉴"
+        className="pointer-events-auto relative z-[34] flex items-center gap-1 rounded-xl border-2 border-[#BDA06E]/65 bg-gradient-to-b from-[#1D2532]/96 to-[#0E131B]/98 px-2 py-1.5 shadow-[0_-6px_28px_rgba(0,0,0,0.85)] backdrop-blur-md sm:gap-1.5 sm:px-3"
+      >
+        <MainDockButton
+          icon={<Users className="h-4 w-4 sm:h-5 sm:w-5" />}
+          label="무장"
+          badgeCount={generalBadgeCount}
+          disabled={!hasPlayer}
+          onClick={() => runAndClose(onOpenGenerals ?? onOpenSquad)}
+        />
+        <MainDockButton
+          icon={<Flag className="h-4 w-4 sm:h-5 sm:w-5" />}
+          label="동맹"
+          badgeCount={0}
+          disabled={!hasPlayer}
+          onClick={() => runAndClose(onOpenAlliance)}
+        />
+        <MainDockButton
+          icon={<Briefcase className="h-4 w-4 sm:h-5 sm:w-5" />}
+          label="직업"
+          badgeCount={chronicleBadgeCount > 0 ? chronicleBadgeCount : 0}
+          onClick={() => runAndClose(onOpenRoleProfession ?? onOpenCastle)}
+        />
+        <MainDockButton
+          icon={<Swords className="h-4 w-4 sm:h-5 sm:w-5" />}
+          label="출전"
+          highlight
+          badgeCount={0}
+          disabled={!hasPlayer}
+          onClick={() => runAndClose(onOpenSquad)}
+        />
+        <MainDockButton
+          icon={<Compass className="h-4 w-4 sm:h-5 sm:w-5" />}
+          label="탐방"
+          badgeCount={hideGachaInFirstSession ? 0 : 1}
+          disabled={!hasPlayer}
+          onClick={() => runAndClose(hideGachaInFirstSession ? onOpenDonation : onOpenTavern)}
+        />
+
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            setDrawerOpen((v) => !v);
+          }}
+          title="더보기 메뉴"
+          className="relative flex h-11 w-9 flex-col items-center justify-center rounded-lg border border-slate-600/70 bg-[#141B25] text-[#DFC186] transition hover:border-[#F0D395] sm:h-12 sm:w-10"
+        >
+          {drawerOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
+          <span className="text-[9px] font-bold">더보기</span>
+          {extraBadgeCount > 0 && (
+            <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-white/60 bg-[#DC2626] px-1 font-mono text-[8.5px] font-black text-white">
+              {extraBadgeCount > 9 ? "9+" : extraBadgeCount}
+            </span>
           )}
-          {onOpenTactics && (
-            <DockButton
-              icon={<BookOpen className="h-4 w-4 text-sky-300" />}
-              label="전법"
-              disabled={!hasPlayer}
-              onClick={() => runAndClose(onOpenTactics)}
-            />
-          )}
-          <DockButton
-            icon={<Swords className="h-4 w-4 text-amber-300" />}
-            label="편성"
-            disabled={!hasPlayer}
-            onClick={() => runAndClose(onOpenSquad)}
-          />
-          <DockButton
-            icon={<Flag className="h-4 w-4 text-emerald-300" />}
-            label="동맹"
-            disabled={!hasPlayer}
-            onClick={() => runAndClose(onOpenAlliance)}
-          />
-          <DockButton
-            icon={<Building2 className="h-4 w-4 text-[#DFC186]" />}
-            label="내정"
-            disabled={!hasPlayer}
-            onClick={() => runAndClose(onOpenCastle)}
-          />
-          <DockButton
-            icon={drawerOpen ? <ChevronDown className="h-4 w-4 text-[#1E1910]" /> : <ChevronUp className="h-4 w-4 text-[#F0D395]" />}
-            label={drawerOpen ? "접기" : "올려보기"}
-            highlight={drawerOpen}
-            badgeCount={!drawerOpen ? drawerBadgeTotal : 0}
-            onClick={() => {
-              soundEngine.playClick();
-              setDrawerOpen((v) => !v);
-            }}
-          />
-        </div>
+        </button>
       </nav>
     </div>
   );
 }
 
-function DockButton({
+function MainDockButton({
   icon,
   label,
-  disabled,
-  highlight,
   badgeCount = 0,
+  highlight = false,
+  disabled = false,
   onClick,
 }: {
   readonly icon: React.ReactNode;
   readonly label: string;
-  readonly disabled?: boolean;
-  readonly highlight?: boolean;
   readonly badgeCount?: number;
+  readonly highlight?: boolean;
+  readonly disabled?: boolean;
   readonly onClick: () => void;
 }) {
   return (
@@ -234,36 +241,34 @@ function DockButton({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-[3px] px-2 py-1.5 text-[11px] font-bold transition ${
+      className={`relative flex h-11 min-w-[54px] flex-col items-center justify-center gap-0.5 rounded-lg border px-2.5 transition disabled:opacity-40 sm:h-12 sm:min-w-[68px] sm:px-3.5 ${
         highlight
-          ? "tactics-btn-gold border border-[#F0D395]"
-          : "border border-[#465567]/40 bg-[#171F2A]/80 text-[#EFE7D6] hover:border-[#BDA06E]/70 hover:bg-[#1E2733] disabled:opacity-45"
+          ? "border-[#FACC15] bg-gradient-to-b from-[#6B4E19] to-[#3B2A0B] text-[#FEF08A] shadow-[0_0_14px_rgba(250,204,21,0.32)] hover:brightness-110"
+          : "border-[#5E6E82]/65 bg-gradient-to-b from-[#232D3B] to-[#151C26] text-[#EFE7D6] hover:border-[#E8C56E] hover:text-[#FEF08A]"
       }`}
     >
       {icon}
-      <span className="truncate">{label}</span>
+      <span className="text-[10.5px] font-black tracking-wide sm:text-[11px]">{label}</span>
       {badgeCount > 0 && (
-        <span className="absolute right-1.5 top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-[#C93B32] px-1 font-mono text-[9px] font-black text-white shadow">
-          {badgeCount}
+        <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-white/70 bg-[#DC2626] px-1 font-mono text-[8.5px] font-black text-white shadow">
+          {badgeCount > 9 ? "9+" : badgeCount}
         </span>
       )}
     </button>
   );
 }
 
-function DrawerButton({
+function MiniDrawerBtn({
   icon,
   label,
-  disabled,
-  highlight,
-  badgeCount = 0,
+  badge = 0,
+  disabled = false,
   onClick,
 }: {
   readonly icon: React.ReactNode;
   readonly label: string;
+  readonly badge?: number;
   readonly disabled?: boolean;
-  readonly highlight?: boolean;
-  readonly badgeCount?: number;
   readonly onClick: () => void;
 }) {
   return (
@@ -271,17 +276,13 @@ function DrawerButton({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`relative flex flex-col items-center justify-center gap-1 rounded-md border px-2 py-2.5 text-[11px] font-bold transition ${
-        highlight
-          ? "tactics-btn-gold border-[#F0D395]"
-          : "border-[#465567]/60 bg-[#18212C] text-[#EFE7D6] hover:border-[#E8CFA0]/70 hover:bg-[#222D3B] disabled:opacity-40"
-      }`}
+      className="relative flex flex-col items-center justify-center gap-1 rounded border border-slate-700/80 bg-[#18212E] py-2 text-[10px] font-bold text-slate-100 hover:border-[#E8C56E] disabled:opacity-40"
     >
       {icon}
-      <span className="truncate">{label}</span>
-      {badgeCount > 0 && (
-        <span className="absolute right-1.5 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#C93B32] px-1 font-mono text-[9px] font-black text-white">
-          {badgeCount}
+      <span>{label}</span>
+      {badge > 0 && (
+        <span className="absolute right-1 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#DC2626] px-1 font-mono text-[8.5px] font-black text-white">
+          {badge}
         </span>
       )}
     </button>

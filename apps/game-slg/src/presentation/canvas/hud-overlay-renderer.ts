@@ -32,6 +32,7 @@ import {
   LabelCollisionRegistry,
   resolveMapLabelLod,
 } from "./label-layout";
+import { computeZoomLodState } from "./map-zoom-lod";
 import {
   drawAnimatedMarchArrowPath,
   drawLiveBattleMarchEvents,
@@ -221,7 +222,10 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   const maxY = (height / 2 - camera.y) / (camera.zoom * ISO_Y) + margin;
 
   const lod = resolveMapLabelLod(camera.zoom);
-  const isStrategic = lod === "STRATEGIC";
+  const zoomLod = computeZoomLodState(camera.zoom);
+  const isStrategic = zoomLod.tier === "STRATEGIC" || zoomLod.tier === "WORLD_ATLAS";
+  const isWorldAtlas = zoomLod.tier === "WORLD_ATLAS";
+  void lod;
 
   const myAllianceId = myPlayerId ? players.find((pl) => pl.id === myPlayerId)?.allianceId ?? null : null;
   const playersById = new Map(players.map((pl) => [pl.id, pl]));
@@ -347,36 +351,72 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.restore();
   }
 
-  // 행군 경로선 전용 패스: AI 경로선 먼저(더 옅게, opacity 0.22 · 중앙 겹침 해소) → 내 부대 경로선 위(또렷, opacity 0.96)
-  // 이름표보다 먼저 그려 중앙부에서 경로선이 이름표를 덮지 않도록 원천 차단!
-  for (let passIdx = 0; passIdx < 2; passIdx++) {
-    const renderMine = passIdx === 1;
-    for (const cm of computedMarches) {
-      if (cm.isMine !== renderMine) continue;
-      if (cm.isClashPhase || cm.isRematch) continue;
-      drawAnimatedMarchArrowPath({
-        ctx,
-        x1: cm.originPx.x,
-        y1: cm.originPx.y,
-        x2: cm.targetPx.x,
-        y2: cm.targetPx.y,
-        strokeColor: cm.isDefeatReturn ? "#FB923C" : cm.isMine ? "#3B82F6" : cm.styleHex,
-        glowColor: cm.isDefeatReturn ? "#FDE68A" : cm.isMine ? "#DBEAFE" : "#E2E8F0",
-        lineWidth: cm.isMine ? 3.8 : 1.5,
-        dashed: cm.isDefeatReturn,
-        nowMs,
-        speedDivisor: cm.isReturn ? 16 : 24,
-        opacity: cm.isMine ? 0.96 : isStrategic ? 0.34 : 0.22,
-      });
+  // 행군 경로선 전용 패스: 천하지도에서는 부드럽게 페이드아웃(0), 축소(전략)에서는 굵은 선만, 기본/확대는 일반 선
+  if (zoomLod.routeAlpha > 0.02) {
+    ctx.save();
+    ctx.globalAlpha = zoomLod.routeAlpha;
+    for (let passIdx = 0; passIdx < 2; passIdx++) {
+      const renderMine = passIdx === 1;
+      for (const cm of computedMarches) {
+        if (cm.isMine !== renderMine) continue;
+        if (cm.isClashPhase || cm.isRematch) continue;
+        drawAnimatedMarchArrowPath({
+          ctx,
+          x1: cm.originPx.x,
+          y1: cm.originPx.y,
+          x2: cm.targetPx.x,
+          y2: cm.targetPx.y,
+          strokeColor: cm.isDefeatReturn ? "#FB923C" : cm.isMine ? "#3B82F6" : cm.styleHex,
+          glowColor: cm.isDefeatReturn ? "#FDE68A" : cm.isMine ? "#DBEAFE" : "#E2E8F0",
+          lineWidth: zoomLod.useThickRouteOnly
+            ? cm.isMine
+              ? 5.4
+              : 3.0
+            : cm.isMine
+              ? 3.8
+              : 1.5,
+          dashed: cm.isDefeatReturn && !zoomLod.useThickRouteOnly,
+          nowMs,
+          speedDivisor: cm.isReturn ? 16 : 24,
+          opacity: cm.isMine ? 0.96 : zoomLod.useThickRouteOnly ? 0.42 : 0.22,
+        });
+      }
     }
+    ctx.restore();
   }
 
-  // === PASS 1: 이름표 우선순위 등록 (내 부대/본성 > 보스 > 공성 목표 > AI, 겹치면 하위 숨김!) ===
+  // === G-17: 축소(전략) 단계 전용 — 프롭을 색상 블록과 간략 아이콘으로 단순화 (부드러운 알파 보간) ===
+  if (zoomLod.strategicBlockAlpha > 0.02) {
+    ctx.save();
+    ctx.globalAlpha = zoomLod.strategicBlockAlpha;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const tile of tiles) {
+      if (tile.buildingType !== "FORT" && tile.terrain !== "PASS" && tile.terrain !== "CITY") continue;
+      const { x, y } = new HexCoord(tile.q, tile.r).toPixel(HEX_SIZE);
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
+      const isFort = tile.buildingType === "FORT";
+      const isPass = tile.terrain === "PASS";
+      ctx.fillStyle = isFort ? "rgba(37, 99, 235, 0.85)" : isPass ? "rgba(217, 119, 6, 0.88)" : "rgba(180, 83, 9, 0.72)";
+      ctx.beginPath();
+      ctx.roundRect(x - 10, y - 10, 20, 20, 4);
+      ctx.fill();
+      ctx.strokeStyle = "#FEF08A";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "900 10px sans-serif";
+      ctx.fillText(isFort ? "⛺" : isPass ? "⛩" : "🏯", x, y + 0.5);
+    }
+    ctx.restore();
+  }
+
+  // === PASS 1: 이름표 우선순위 등록 (좌측 원형 아이콘·우측 무장 열·상/하단 메뉴 여백 확보! — H-22) ===
   const labelRegistry = new LabelCollisionRegistry();
-  const safeLeft = 14;
-  const safeRight = width - 14;
-  const safeTop = 108;
-  const safeBottom = height - 92;
+  const safeLeft = 74;
+  const safeRight = width - 84;
+  const safeTop = 94;
+  const safeBottom = height - 104;
 
   const drawPlayerHomePlate = (p: PlayerEntity, isPrioritySelf: boolean) => {
     const p0 = new HexCoord(p.homeQ, p.homeR).toPixel(HEX_SIZE);
@@ -491,25 +531,133 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     drawWorldBossMarkers(ctx, HEX_SIZE, worldBosses, minX, maxX, minY, maxY, nowMs, labelRegistry, "LABELS_ONLY");
   }
 
-  // 3순위: 5대 공성 목표 성채 명패 (전략 줌에서는 1줄 도시명만)
-  drawWorldCityLabels({
-    ctx,
-    hexSize: HEX_SIZE,
-    zoom: camera.zoom,
-    cameraX: camera.x,
-    cameraY: camera.y,
-    viewportWidth: width,
-    viewportHeight: height,
-    cities,
-    tiles,
-    activeMarches,
-    minX,
-    maxX,
-    minY,
-    maxY,
-    nowMs,
-    labelRegistry,
-  });
+  // 3순위: 5대 공성 목표 성채 명패 (축소 단계에서는 성채·주요 거점만, 천하지도에서는 이름표 전부 숨김!)
+  if (zoomLod.majorHubLabelAlpha > 0.02) {
+    ctx.save();
+    ctx.globalAlpha = zoomLod.majorHubLabelAlpha;
+    drawWorldCityLabels({
+      ctx,
+      hexSize: HEX_SIZE,
+      zoom: camera.zoom,
+      cameraX: camera.x,
+      cameraY: camera.y,
+      viewportWidth: width,
+      viewportHeight: height,
+      cities,
+      tiles,
+      activeMarches,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      nowMs,
+      labelRegistry,
+    });
+    ctx.restore();
+  }
+
+  // === G-15: 확대(근접) 전용 — 본성 내부 건물명(군왕전 · 연구소 · 병영 · 창고) 부드럽게 표시 ===
+  if (zoomLod.buildingNameAlpha > 0.02 && myPlayerId) {
+    const me = playersById.get(myPlayerId);
+    if (me) {
+      const p0 = new HexCoord(me.homeQ, me.homeR).toPixel(HEX_SIZE);
+      const p1 = new HexCoord(me.homeQ + 1, me.homeR + 1).toPixel(HEX_SIZE);
+      const hx = (p0.x + p1.x) * 0.5;
+      const hy = (p0.y + p1.y) * 0.5;
+      if (hx >= minX && hx <= maxX && hy >= minY && hy <= maxY) {
+        const subBuildings = [
+          { label: `군왕전 Lv.${me.buildings.hall ?? 1}`, dx: 0, dy: -26 },
+          { label: `병영 Lv.${me.buildings.barracks ?? 1}`, dx: -34, dy: -4 },
+          { label: `연구소 Lv.${me.buildings.warehouse ?? 1}`, dx: 34, dy: -4 },
+          { label: `성벽 Lv.${me.buildings.wall ?? 1}`, dx: 0, dy: 16 },
+        ];
+        ctx.save();
+        ctx.globalAlpha = zoomLod.buildingNameAlpha;
+        ctx.font = "bold 8px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        for (const sb of subBuildings) {
+          const bw = Math.ceil(ctx.measureText(sb.label).width) + 10;
+          const bx = hx + sb.dx - bw / 2;
+          const by = hy + sb.dy - 6.5;
+          ctx.fillStyle = "rgba(12, 18, 28, 0.90)";
+          ctx.beginPath();
+          ctx.roundRect(bx, by, bw, 13, 3);
+          ctx.fill();
+          ctx.strokeStyle = "rgba(250, 204, 21, 0.72)";
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
+          ctx.fillStyle = "#FEF08A";
+          ctx.fillText(sb.label, hx + sb.dx, hy + sb.dy + 0.3);
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  // === G-17: 축소(전략) 전용 — 부대는 원형 점과 ×N만 부드럽게 표시 (천하지도에서는 전부 숨김!) ===
+  if (zoomLod.strategicUnitDotAlpha > 0.02) {
+    ctx.save();
+    ctx.globalAlpha = zoomLod.strategicUnitDotAlpha;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const sq of garrisonedSquads) {
+      const { x, y } = new HexCoord(sq.q, sq.r).toPixel(HEX_SIZE);
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
+      const isFriend = sq.side !== "ENEMY";
+      ctx.fillStyle = isFriend ? "#3B82F6" : sq.accentHex ?? "#E879F9";
+      ctx.beginPath();
+      ctx.arc(x, y, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      const cnt = sq.stackCount ?? 1;
+      if (cnt >= 1) {
+        ctx.fillStyle = "#FEF08A";
+        ctx.font = "900 9px monospace";
+        ctx.fillText(`×${cnt}`, x, y - 12);
+      }
+    }
+    for (const cm of computedMarches) {
+      ctx.fillStyle = cm.isMine ? "#60A5FA" : cm.styleHex;
+      ctx.beginPath();
+      ctx.arc(cm.curX, cm.curY, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // === G-18: 천하지도(최대 축소) 전용 — 성채 아이콘 + 레벨 숫자(Lv.N)만 선명하게 표시 (부대·이름표 전부 숨김!) ===
+  if (zoomLod.atlasCityBadgeAlpha > 0.02) {
+    ctx.save();
+    ctx.globalAlpha = zoomLod.atlasCityBadgeAlpha;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const c of cities) {
+      const { x, y } = new HexCoord(c.centerQ, c.centerR).toPixel(HEX_SIZE);
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
+      const lv = c.tier === 1 ? 10 : c.tier === 2 ? 7 : 5;
+      const r = c.tier === 1 ? 22 : c.tier === 2 ? 17 : 14;
+      ctx.fillStyle = c.tier === 1 ? "rgba(180, 83, 9, 0.94)" : "rgba(30, 41, 59, 0.92)";
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = c.tier === 1 ? "#FACC15" : "#CBD5E1";
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.fillStyle = "#FEF08A";
+      ctx.font = "900 12px sans-serif";
+      ctx.fillText("🏯", x, y - 4);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "900 10px monospace";
+      ctx.fillText(`Lv.${lv}`, x, y + 10);
+    }
+    ctx.restore();
+  }
 
   if (!isStrategic) {
     // 4순위: AI 본성 · AI 주둔 군단 · AI 행군 이름표 (겹치면 자동 숨김!)
@@ -935,19 +1083,21 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     });
   }
 
-  // 전략 줌아웃 모드 (zoom < 0.62): 웅장한 금빛 고지도 주(州) 대지명
-  drawStrategicMacroOverlay({
-    ctx,
-    hexSize: HEX_SIZE,
-    camera,
-    cities,
-    players,
-    minX,
-    maxX,
-    minY,
-    maxY,
-    nowMs,
-  });
+  // 전략 줌아웃 모드 (축소 단계에서만 고지도 주 대지명, 천하지도에서는 성채 아이콘+레벨만!)
+  if (!isWorldAtlas) {
+    drawStrategicMacroOverlay({
+      ctx,
+      hexSize: HEX_SIZE,
+      camera,
+      cities,
+      players,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      nowMs,
+    });
+  }
 
   // === PASS 4.8: 첫 목표 화살표 & 목표 타일 강조 (모든 이름표·스프라이트보다 위에 그려 가림 0건 보장! — B-10) ===
   if (!isStrategic && firstGoalTarget) {

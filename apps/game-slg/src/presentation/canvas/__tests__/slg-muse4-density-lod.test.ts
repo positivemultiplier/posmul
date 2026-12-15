@@ -5,6 +5,12 @@ import {
   computeAmbientAiTargetCount,
 } from "@/domain/services/ai-ambient-battlefield.service";
 import {
+  ATLAS_FILTER_OPTIONS,
+  computeZoomLodState,
+  MAP_ZOOM_TIER_SPECS,
+  resolveMapZoomTier,
+} from "../map-zoom-lod";
+import {
   LABEL_PRIORITY,
   LabelCollisionRegistry,
   resolveMapLabelLod,
@@ -116,5 +122,49 @@ describe("Muse 4차 후속: AI 간격·역할·인원비례 및 이름표 우선
     expect(CORPS_DISPLAY_CAP).toBe(99);
     expect(formatCorpsCountBadge(12)).toBe("×12");
     expect(formatCorpsCountBadge(150)).toBe("×99+");
+  });
+
+  it("4단계 맵 줌(확대/기본/축소/천하지도) 부드러운 알파 보간 및 천하지도 9종 필터가 정합하다", () => {
+    expect(MAP_ZOOM_TIER_SPECS).toHaveLength(4);
+    expect(ATLAS_FILTER_OPTIONS).toHaveLength(9);
+
+    // 1) 확대(근접): 건물명·스프라이트·이름표·타이머·경로선 전부 표시
+    expect(resolveMapZoomTier(1.48)).toBe("CLOSE");
+    const close = computeZoomLodState(1.48);
+    expect(close.buildingNameAlpha).toBe(1);
+    expect(close.propDetailAlpha).toBe(1);
+    expect(close.unitLabelAlpha).toBe(1);
+
+    // 2) 기본: 막사·성채 프롭·이름표·경로선 표시, 건물 세부명 숨김
+    expect(resolveMapZoomTier(1.0)).toBe("DEFAULT");
+    const def = computeZoomLodState(1.0);
+    expect(def.buildingNameAlpha).toBe(0);
+    expect(def.propDetailAlpha).toBe(1);
+    expect(def.routeAlpha).toBe(1);
+
+    // 3) 축소(전략): 색상 블록 + 부대 점/×N + 성채 거점명 + 굵은 경로선
+    expect(resolveMapZoomTier(0.54)).toBe("STRATEGIC");
+    const strat = computeZoomLodState(0.54);
+    expect(strat.strategicBlockAlpha).toBeGreaterThan(0.8);
+    expect(strat.strategicUnitDotAlpha).toBeGreaterThan(0.8);
+    expect(strat.useThickRouteOnly).toBe(true);
+    expect(strat.majorHubLabelAlpha).toBe(1);
+    expect(strat.timerAlpha).toBe(0);
+
+    // 4) 천하지도(최대 축소): 성채 아이콘+레벨 숫자만, 부대·이름표·경로선 전부 숨김
+    expect(resolveMapZoomTier(0.34)).toBe("WORLD_ATLAS");
+    const atlas = computeZoomLodState(0.34);
+    expect(atlas.atlasCityBadgeAlpha).toBe(1);
+    expect(atlas.unitSpriteAlpha).toBe(0);
+    expect(atlas.strategicUnitDotAlpha).toBe(0);
+    expect(atlas.majorHubLabelAlpha).toBe(0);
+    expect(atlas.routeAlpha).toBe(0);
+
+    // 5) 중간 전환 구간 부드러운 페이드(0 < alpha < 1) 확인
+    const midTransition = computeZoomLodState(0.67);
+    expect(midTransition.propDetailAlpha).toBeGreaterThan(0);
+    expect(midTransition.propDetailAlpha).toBeLessThan(1);
+    expect(midTransition.strategicBlockAlpha).toBeGreaterThan(0);
+    expect(midTransition.strategicBlockAlpha).toBeLessThan(1);
   });
 });

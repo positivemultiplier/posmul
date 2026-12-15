@@ -11,6 +11,7 @@ import {
   MAIN_CASTLE_FOOTPRINT_RADIUS,
 } from "@/domain/services/map-footprint-policy";
 import { HexCoord, SQUARE_DIRECTIONS } from "@/domain/value-objects/hex-coord";
+import { computeZoomLodState } from "./map-zoom-lod";
 import {
   MUSE_PROP_ANCHOR_X,
   MUSE_PROP_ANCHOR_Y,
@@ -676,11 +677,28 @@ export class PixiWorldEngine {
     this.worldContainer.y = height / 2 + camera.y;
     this.worldContainer.scale.set(camera.zoom, camera.zoom * ISO_Y);
 
+    // G-15~19: 4단계 줌(확대/기본/축소/천하지도) 부드러운 연속 페이드 보간
+    const lod = computeZoomLodState(camera.zoom);
     if (this.gridGraphics) {
-      this.gridGraphics.alpha = camera.zoom < 0.55 ? 0.0 : Math.min(1, (camera.zoom - 0.55) * 2.2);
+      this.gridGraphics.alpha = lod.gridAlpha;
+    }
+    if (this.layerProps) {
+      this.layerProps.alpha = lod.propDetailAlpha;
+    }
+    if (this.layerShadows) {
+      this.layerShadows.alpha = lod.propDetailAlpha;
+    }
+    if (this.layerStructures) {
+      this.layerStructures.alpha = Math.max(lod.propDetailAlpha, lod.strategicBlockAlpha * 0.28);
+    }
+    if (this.layerFortressBase) {
+      this.layerFortressBase.alpha = lod.propDetailAlpha;
+    }
+    if (this.layerRoads) {
+      this.layerRoads.alpha = lod.routeAlpha;
     }
     if (this.layerTerritory) {
-      this.layerTerritory.alpha = camera.zoom < 0.68 ? 0.88 : 1.0;
+      this.layerTerritory.alpha = lod.tier === "WORLD_ATLAS" ? 1.0 : lod.tier === "STRATEGIC" ? 0.94 : 1.0;
     }
   }
 

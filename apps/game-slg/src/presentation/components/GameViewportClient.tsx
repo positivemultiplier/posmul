@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { Compass, Crown } from "lucide-react";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import {
@@ -53,7 +52,13 @@ import {
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
-import { HexMapCanvas, type AtmosphereMode, type GarrisonedSquadMarker, type ViewportTileBounds } from "../canvas/HexMapCanvas";
+import {
+  HexMapCanvas,
+  type AtmosphereMode,
+  type GarrisonedSquadMarker,
+  type MapZoomTier,
+  type ViewportTileBounds,
+} from "../canvas/HexMapCanvas";
 import type { InWorldKillStreakEvent } from "../canvas/inworld-killstreak-vfx";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "../canvas/live-battle-march-overlay";
 import { useCoreGameActions } from "../hooks/useCoreGameActions";
@@ -75,16 +80,15 @@ import {
 } from "./FirstSessionLoopOverlay";
 import { GameModalLayer, type ActiveModal } from "./GameModalLayer";
 import { GarrisonBreakthroughModal } from "./GarrisonBreakthroughModal";
+import { LeftRailIconsHud } from "./LeftRailIconsHud";
 import { MapControlWidget, type ZoomCommand } from "./MapControlWidget";
-import { MinimapOverlay } from "./MinimapOverlay";
 import { NpcCityInspectorOverlay } from "./NpcCityInspectorOverlay";
-import { QuestAndRankHud } from "./QuestAndRankHud";
 import { RightSquadsHud } from "./RightSquadsHud";
 import { SeasonThreeDayModal, type SeasonThreeDayTab } from "./SeasonThreeDayModal";
 import { SiegeVictoryBannerOverlay } from "./SiegeVictoryBannerOverlay";
 import { TileInspectorSheet } from "./TileInspectorSheet";
-import { TileSearchPanel } from "./TileSearchPanel";
 import { TopResourceBar } from "./TopResourceBar";
+import { WorldAtlasModal } from "./WorldAtlasModal";
 import { WorldTickerBar } from "./WorldTickerBar";
 
 interface GameViewportClientProps {
@@ -165,6 +169,8 @@ export function GameViewportClient({
   const [loopSeenStreak, setLoopSeenStreak] = useState<boolean>(false);
   const [loungeSelection, setLoungeSelection] = useState<SeasonLoungeSelection | null>(null);
   const [seasonModalTab, setSeasonModalTab] = useState<SeasonThreeDayTab | null>(null);
+  const [worldAtlasOpen, setWorldAtlasOpen] = useState<boolean>(false);
+  const [mapZoomTier, setMapZoomTier] = useState<MapZoomTier>("DEFAULT");
   const [seasonPreviewElapsedSec, setSeasonPreviewElapsedSec] = useState<number | null>(null);
   const [isNextSeasonPreRegistered, setIsNextSeasonPreRegistered] = useState<boolean>(false);
   const loopTimerRef = useRef<number | null>(null);
@@ -217,8 +223,8 @@ export function GameViewportClient({
     }
   }, []);
   const [isStrategicZoom, setIsStrategicZoom] = useState<boolean>(false);
-  const [highlightedTileKeys, setHighlightedTileKeys] = useState<Set<string>>(() => new Set());
-  const [viewportBounds, setViewportBounds] = useState<ViewportTileBounds | null>(null);
+  const [highlightedTileKeys] = useState<Set<string>>(() => new Set());
+  const [, setViewportBounds] = useState<ViewportTileBounds | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const cycleAtmosphere = () => {
@@ -1335,68 +1341,33 @@ export function GameViewportClient({
         }}
         onViewportBoundsChange={setViewportBounds}
         onStrategicZoomChange={setIsStrategicZoom}
+        onZoomTierChange={(tier) => setMapZoomTier(tier)}
       />
 
-      {/* 상단 자원 & 시즌 HUD + 실시간 천하 전황 속보 티커 */}
+      {/* A-1~3: 삼국지: 천하결전 상단 자원바 + 슬림 DEMO 배지(중복 버튼 제거) + 전황 속보 */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-30">
         {isGuestPreview && (
-          <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/45 bg-amber-950/90 px-3 py-1.5 text-[11px] text-amber-100 backdrop-blur-md">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/35 bg-amber-950/88 px-3 py-1 text-[10.5px] text-amber-100 backdrop-blur-md">
             <div className="flex items-center gap-2">
-              <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider text-ink-950">
+              <span className="rounded bg-amber-400 px-1.5 py-px text-[9.5px] font-extrabold tracking-wider text-ink-950">
                 DEMO · PREVIEW
               </span>
-              <span>
+              <span className="hidden sm:inline">
                 게스트 프리뷰(읽기 전용 · 가상 시드 수치 · 실제 운영/결제 데이터 변경 없음)
               </span>
             </div>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => {
-                  setSquadDefaultViewMode("SQUAD");
-                  setModal("SQUAD");
-                }}
-                className="rounded-md border border-amber-300/40 bg-ink-900/80 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-400/20"
-              >
-                부대 편성
-              </button>
-              <button
-                type="button"
-                onClick={() => setSeasonModalTab("SCHEDULE")}
-                className="rounded-md border border-emerald-300/45 bg-ink-900/80 px-2 py-0.5 font-semibold text-emerald-200 hover:bg-emerald-400/20"
-              >
-                72h 3일천하
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAppearanceDefaultTab("SUBSCRIPTION");
-                  setModal("APPEARANCE");
-                }}
-                className="rounded-md border border-sky-300/45 bg-ink-900/80 px-2 py-0.5 font-semibold text-sky-200 hover:bg-sky-400/20"
-              >
-                구독·치장
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  siegeArena.launchCitySiegeWithNpcRetreatDemo();
-                }}
-                className="rounded-md border border-amber-300/40 bg-ink-900/80 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-400/20"
+                onClick={() => siegeArena.launchCitySiegeWithNpcRetreatDemo()}
+                className="rounded border border-amber-300/45 bg-ink-900/80 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-400/20"
               >
                 공성 아레나
-              </button>
-              <button
-                type="button"
-                onClick={() => setDevLabOpen(true)}
-                className="rounded-md border border-slate-400/40 bg-ink-900/80 px-2 py-0.5 font-semibold text-slate-200 hover:bg-slate-400/20"
-              >
-                DEV 테스트실
               </button>
               {!isFirstSessionActive && (
                 <a
                   href="/gacha-lab"
-                  className="rounded-md border border-amber-300/40 bg-ink-900/80 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-400/20"
+                  className="rounded border border-amber-300/45 bg-ink-900/80 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-400/20"
                 >
                   가챠 연출
                 </a>
@@ -1407,82 +1378,90 @@ export function GameViewportClient({
         <TopResourceBar
           season={snapshot.season}
           player={snapshot.myPlayer}
+          myGenerals={season1Snapshot.myGenerals}
           ownedTileCount={ownedTileCount}
           roadCount={roadCount + loopBuiltRoadCount}
           loungeSelection={loungeSelection}
           seasonPreviewElapsedSec={seasonPreviewElapsedSec}
           resourceDelta={loopResourceDelta}
-          squads={snapshot.mySquads}
-          showTileLevels={showTileLevels}
-          showSupplyRange={showSupplyRange}
-          isPending={isPending}
-          onToggleTileLevels={() => setShowTileLevels((v) => !v)}
-          onToggleSupplyRange={() => setShowSupplyRange((v) => !v)}
-          onUpdateQol={handleUpdateQol}
-          onJumpToCoord={focusMap}
-          onSaveBookmarks={s5.handleSaveBookmarks}
           onOpenSeasonModal={(tab) => {
             setModal("NONE");
             setDevLabOpen(false);
+            setWorldAtlasOpen(false);
             setSeasonModalTab(tab ?? "SCHEDULE");
           }}
           onOpenSubscriptionCosmetics={() => {
             setAppearanceDefaultTab("SUBSCRIPTION");
             setModal("APPEARANCE");
           }}
-          onOpenWelfare={() => setModal("WELFARE")}
           onOpenSettings={() => setModal("SETTINGS")}
           onOpenAuth={() => setModal("AUTH")}
-          onOpenRanking={() => setModal("RANKING")}
           onOpenDevLab={() => setDevLabOpen((v) => !v)}
+          onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
         />
         <WorldTickerBar cities={snapshot.cities} players={snapshot.players} />
       </div>
 
-      {/* 좌측 상단 패업 임무 · 세력판 + 실시간 출진 행군 HUD */}
-      <div className="pointer-events-none fixed left-3 top-24 z-20 space-y-2 sm:top-20">
-        <QuestAndRankHud
-          myPlayer={snapshot.myPlayer}
-          players={snapshot.players}
-          tiles={snapshot.tiles}
-          myGenerals={snapshot.myGenerals}
-          isPending={isPending}
-          onClaimQuest={handleClaimQuest}
-          onOpenModal={(m) => {
-            if (m === "SQUAD") setSquadDefaultViewMode("TRAINING");
-            setModal(m);
-          }}
-        />
-        <ActiveMarchesHud
-          marches={snapshot.activeMarches}
-          myPlayerId={snapshot.myPlayer?.id ?? null}
-          isPending={isPending}
-          onFocusCoord={(q, r) => focusMap(q, r)}
-          onRecallSquad={handleRecallSquad}
-          onMidMarchAction={(_marchId, _squadId, action) => {
-            if (action === "DETOUR") {
-              showToast("ok", "🛣️ 행군 중인 부대를 측면 도로 우회 기동으로 전환했습니다 (예상 손실 경감).");
-            } else {
-              showToast("ok", "🛡️ 후속 예비병 +150명을 행군 부대에 긴급 증원 배치했습니다.");
+      {/* B-4 & B-5: 좌측 세로 원형 아이콘 열 + 좌하단 큰 원형 [귀환/출성] 버튼 */}
+      <LeftRailIconsHud
+        hasPlayer={Boolean(snapshot.myPlayer)}
+        welfareBadgeCount={
+          snapshot.myPlayer
+            ? (snapshot.myPlayer.mailbox?.filter((m) => !m.claimed).length ?? 0) + 1
+            : 0
+        }
+        chronicleBadgeCount={chronicleBadgeCount}
+        isCastleOpen={modal === "CASTLE"}
+        onOpenFormation={() => {
+          setSquadDefaultViewMode("SQUAD");
+          setModal("SQUAD");
+        }}
+        onOpenEvents={() => setModal("WELFARE")}
+        onOpenAlliancePolicy={() => setModal("ALLIANCE")}
+        onOpenCommunityLounge={() => setSeasonModalTab("SCHEDULE")}
+        onOpenCosmetics={() => {
+          setAppearanceDefaultTab("COSMETICS");
+          setModal("APPEARANCE");
+        }}
+        onToggleReturnOrExitCastle={() => {
+          if (modal === "CASTLE") {
+            setModal("NONE");
+          } else {
+            if (snapshot.myPlayer) {
+              focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR);
             }
-          }}
-        />
-      </div>
+            setCastleDefaultTab("CASTLE");
+            setModal("CASTLE");
+          }
+        }}
+      />
 
-      {/* 우측 상단 40x40 미니맵 + 부대 주장 얼굴 퀵슬롯 HUD */}
-      <div className="pointer-events-none fixed right-3 top-24 z-20 flex flex-col items-end gap-2.5 sm:top-20">
-        <MinimapOverlay
-          mapSize={snapshot.season.mapSize}
-          tiles={snapshot.tiles}
-          cities={snapshot.cities}
-          playersById={playersById}
-          myPlayer={snapshot.myPlayer}
-          viewportBounds={viewportBounds}
-          onJumpToCoord={(q, r) => focusMap(q, r)}
-        />
+      {/* 좌측 상단 여백 내 실시간 출진 행군 HUD (활성 행군이 있을 때만 슬림 표시) */}
+      {snapshot.activeMarches.length > 0 && (
+        <div className="pointer-events-none fixed left-[68px] top-[96px] z-20 sm:left-[76px]">
+          <ActiveMarchesHud
+            marches={snapshot.activeMarches}
+            myPlayerId={snapshot.myPlayer?.id ?? null}
+            isPending={isPending}
+            onFocusCoord={(q, r) => focusMap(q, r)}
+            onRecallSquad={handleRecallSquad}
+            onMidMarchAction={(_marchId, _squadId, action) => {
+              if (action === "DETOUR") {
+                showToast("ok", "🛣️ 행군 중인 부대를 측면 도로 우회 기동으로 전환했습니다 (예상 손실 경감).");
+              } else {
+                showToast("ok", "🛡️ 후속 예비병 +150명을 행군 부대에 긴급 증원 배치했습니다.");
+              }
+            }}
+          />
+        </div>
+      )}
+
+      {/* C-6 & C-7: 우측 보유 무장 초상 세로 열 (체력바 · 상태 · 클릭 시 부대 이동) */}
+      <div className="pointer-events-none fixed right-2 top-[88px] z-20 flex flex-col items-end sm:right-3 sm:top-[92px]">
         <RightSquadsHud
+          myPlayer={snapshot.myPlayer}
           squads={snapshot.mySquads}
-          myGenerals={snapshot.myGenerals}
+          myGenerals={season1Snapshot.myGenerals}
           activeMarches={snapshot.activeMarches}
           isPending={isPending}
           onFocusCoord={(q, r) => focusMap(q, r)}
@@ -1491,64 +1470,28 @@ export function GameViewportClient({
         />
       </div>
 
-      {/* 우측 하단 천하·보스 & 탐방 퀵 버튼 + 토지 검색 팝업 */}
-      <div className="pointer-events-none fixed bottom-20 right-3 z-20 flex flex-col items-end gap-2">
-        <button
-          type="button"
-          onClick={() => openChronicleModal()}
-          title="천하대세 · 중원 보스 · 연맹 집결"
-          className="pointer-events-auto relative flex h-11 w-11 flex-col items-center justify-center rounded-[3px] border border-[#DFC186]/75 bg-[#1B232D]/95 text-[#F0D395] shadow-lg backdrop-blur-md transition hover:border-[#F0D395] hover:bg-[#26313E]"
-        >
-          <Crown className="h-4 w-4" />
-          <span className="mt-0.5 text-[8px] font-black leading-none">천하·보스</span>
-          {chronicleBadgeCount > 0 && (
-            <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#C93B32] px-1 font-mono text-[9px] font-black text-white shadow">
-              {chronicleBadgeCount}
-            </span>
-          )}
-        </button>
-
-        {snapshot.myPlayer && (
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              setCastleDefaultTab("POLICY");
-              setModal("CASTLE");
-            }}
-            title="천하 탐방 · 치세 정책"
-            className="tactics-btn-gold pointer-events-auto flex h-10 w-10 flex-col items-center justify-center rounded-[3px] border border-[#F0D395] shadow-lg"
-          >
-            <Compass className="h-4 w-4" />
-            <span className="text-[9px] font-black leading-none">탐방</span>
-          </button>
-        )}
+      {/* 우측 하단 4단계 줌 & 천하지도 컨트롤 바 (중복 버튼 제거) */}
+      <div className="pointer-events-none fixed bottom-[68px] right-2 z-20 flex flex-col items-end gap-1.5 sm:right-3">
         <MapControlWidget
           atmosphere={atmosphere}
           isStrategicZoom={isStrategicZoom}
-          onZoomIn={() => triggerZoomDelta(1.25)}
-          onZoomOut={() => triggerZoomDelta(0.8)}
+          zoomTier={mapZoomTier}
+          onZoomIn={() => triggerZoomDelta(1.28)}
+          onZoomOut={() => triggerZoomDelta(0.76)}
+          onSelectZoomTier={(targetZoom) => setZoomCommand({ targetZoom, nonce: Date.now() })}
           onToggleStrategicZoom={toggleStrategicZoom}
+          onOpenWorldAtlas={() => setWorldAtlasOpen(true)}
           onCycleAtmosphere={cycleAtmosphere}
-        />
-        <TileSearchPanel
-          tiles={snapshot.tiles}
-          myPlayer={snapshot.myPlayer}
-          showTileLevels={showTileLevels}
-          showSupplyRange={showSupplyRange}
-          onToggleTileLevels={() => setShowTileLevels((v) => !v)}
-          onToggleSupplyRange={() => setShowSupplyRange((v) => !v)}
-          onHighlightChange={setHighlightedTileKeys}
-          onJumpToTile={(q, r) => focusMap(q, r)}
         />
       </div>
 
-      {/* 실시간 세계 · 동맹 채팅 위젯 */}
+      {/* E-10: 좌하단 동맹 채팅 미리보기 박스 (좌표 링크 클릭 시 지도 이동) */}
       <ChatDrawerWidget
         messages={snapshot.chatMessages}
         myPlayer={snapshot.myPlayer}
         isPending={isPending}
         onSendMessage={handleSendChat}
+        onJumpToCoord={(q, r) => focusMap(q, r)}
       />
 
       {/* 연참·천하무쌍은 화면 전체 팝업(MusouStreakBanner) 대신 교전 타일 위 인-월드 VFX로만 렌더링! */}
@@ -1796,6 +1739,7 @@ export function GameViewportClient({
         hasPlayer={Boolean(snapshot.myPlayer)}
         reportCount={snapshot.myBattleReports.length}
         chronicleBadgeCount={chronicleBadgeCount}
+        generalBadgeCount={season1Snapshot.myGenerals.length > 0 ? 1 : 0}
         hideGachaInFirstSession={isFirstSessionActive}
         onOpenCastle={() => { setCastleDefaultTab("CASTLE"); setModal("CASTLE"); }}
         onOpenSquad={() => { setSquadDefaultViewMode("SQUAD"); setModal("SQUAD"); }}
@@ -1811,8 +1755,27 @@ export function GameViewportClient({
           setAppearanceDefaultTab("COSMETICS");
           setModal("APPEARANCE");
         }}
+        onOpenRanking={() => setModal("RANKING")}
+        onOpenRoleProfession={() => {
+          setSeasonModalTab(null);
+          setLoopStep("PICK_STARTER");
+        }}
         onOpenSettings={() => setModal("SETTINGS")}
         onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
+      />
+
+      {/* F-11~14: 천하지도 전체 화면 모달 (성지·전투·동맹·개인 탭 / 9종 필터 / 동맹·진영 색상 토글 / 좌표 이동) */}
+      <WorldAtlasModal
+        open={worldAtlasOpen}
+        mapSize={snapshot.season.mapSize}
+        tiles={snapshot.tiles}
+        cities={snapshot.cities}
+        players={snapshot.players}
+        alliances={snapshot.alliances}
+        activeMarches={combinedActiveMarches}
+        myPlayer={snapshot.myPlayer}
+        onJumpToCoord={(q, r) => focusMap(q, r)}
+        onClose={() => setWorldAtlasOpen(false)}
       />
 
       {breakthroughResult && (
