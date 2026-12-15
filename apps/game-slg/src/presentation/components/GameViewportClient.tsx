@@ -41,6 +41,7 @@ import {
 } from "@/domain/services/player-loop-config";
 import { countOwnedTilesAndRoads, findAutoRoadPath, findLowestAbandonableTile } from "@/domain/services/road-and-region-policy";
 import {
+  filterSeason1ThreeKingdomsGenerals,
   getSeasonFactionSpec,
   getSeasonRoleSpec,
   type SeasonLoungeSelection,
@@ -58,6 +59,7 @@ import { useSprint5Actions } from "../hooks/useSprint5Actions";
 import { useSprint6Actions } from "../hooks/useSprint6Actions";
 import { useWorldRealtime } from "../hooks/useWorldRealtime";
 import { ActiveMarchesHud } from "./ActiveMarchesHud";
+import type { AppearanceModalTab } from "./AppearanceModal";
 import { BottomCommandDock } from "./BottomCommandDock";
 import { ChatDrawerWidget } from "./ChatDrawerWidget";
 import type { ChronicleModalTab } from "./ChronicleAndBossModal";
@@ -108,6 +110,7 @@ export function GameViewportClient({
   );
   const [castleDefaultTab, setCastleDefaultTab] = useState<"CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">("CASTLE");
   const [squadDefaultViewMode, setSquadDefaultViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING">("SQUAD");
+  const [appearanceDefaultTab, setAppearanceDefaultTab] = useState<AppearanceModalTab>("SUBSCRIPTION");
   const [chronicleDefaultTab, setChronicleDefaultTab] = useState<ChronicleModalTab>("CHRONICLE");
   const [lastExpedition, setLastExpedition] = useState<{ readonly title: string; readonly description: string } | null>(null);
   const [lastPull, setLastPull] = useState<GachaPullResponseDto | null>(null);
@@ -221,6 +224,18 @@ export function GameViewportClient({
       window.setTimeout(() => setToast((cur) => (cur?.text === normalized ? null : cur)), 3800);
     },
     [isGuestPreview]
+  );
+
+  // A-1: 시즌 1 로스터 삼국지 정통 통일 가드 (타 문명 무장 노출 0건 보장)
+  const season1Snapshot = useMemo<WorldSnapshotDto>(
+    () => ({
+      ...snapshot,
+      allGenerals: [...filterSeason1ThreeKingdomsGenerals(snapshot.allGenerals)],
+      myGenerals: snapshot.myGenerals.filter((pg) =>
+        filterSeason1ThreeKingdomsGenerals([pg.general]).length > 0
+      ),
+    }),
+    [snapshot]
   );
 
   const refreshWorld = useCallback(async () => {
@@ -1330,6 +1345,16 @@ export function GameViewportClient({
               <button
                 type="button"
                 onClick={() => {
+                  setAppearanceDefaultTab("SUBSCRIPTION");
+                  setModal("APPEARANCE");
+                }}
+                className="rounded-md border border-sky-300/45 bg-ink-900/80 px-2 py-0.5 font-semibold text-sky-200 hover:bg-sky-400/20"
+              >
+                구독·치장
+              </button>
+              <button
+                type="button"
+                onClick={() => {
                   siegeArena.launchCitySiegeWithNpcRetreatDemo();
                 }}
                 className="rounded-md border border-amber-300/40 bg-ink-900/80 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-400/20"
@@ -1372,6 +1397,10 @@ export function GameViewportClient({
           onJumpToCoord={focusMap}
           onSaveBookmarks={s5.handleSaveBookmarks}
           onOpenSeasonModal={(tab) => setSeasonModalTab(tab ?? "SCHEDULE")}
+          onOpenSubscriptionCosmetics={() => {
+            setAppearanceDefaultTab("SUBSCRIPTION");
+            setModal("APPEARANCE");
+          }}
           onOpenWelfare={() => setModal("WELFARE")}
           onOpenSettings={() => setModal("SETTINGS")}
           onOpenAuth={() => setModal("AUTH")}
@@ -1749,7 +1778,10 @@ export function GameViewportClient({
         onOpenAlliance={() => setModal("ALLIANCE")}
         onOpenReports={() => setModal("REPORTS")}
         onOpenBackpack={() => setModal("BACKPACK")}
-        onOpenAppearance={() => setModal("APPEARANCE")}
+        onOpenAppearance={() => {
+          setAppearanceDefaultTab("COSMETICS");
+          setModal("APPEARANCE");
+        }}
         onOpenSettings={() => setModal("SETTINGS")}
         onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
       />
@@ -1863,7 +1895,7 @@ export function GameViewportClient({
       {/* 모달 레이어 */}
       <GameModalLayer
         modal={modal}
-        snapshot={snapshot}
+        snapshot={season1Snapshot}
         playersById={playersById}
         isAuth={isAuth}
         actorEmail={initialActorEmail}
@@ -1919,6 +1951,11 @@ export function GameViewportClient({
         mySelectedRole={loungeSelection?.roleId ?? null}
         myLoopRoadBuiltCount={loopBuiltRoadCount}
         myLoopConvoyCompleted={loopAmbushCleared || loopSeenSiege}
+        appearanceDefaultTab={appearanceDefaultTab}
+        activeKillStreakSkin={siegeArena.killStreakSkin}
+        activeDefeatBrandSkin={siegeArena.defeatBrandSkin}
+        onSelectKillStreakSkin={siegeArena.setKillStreakSkin}
+        onSelectDefeatBrandSkin={siegeArena.setDefeatBrandSkin}
         onToggleTileLevels={() => setShowTileLevels((v) => !v)}
         onToggleSupplyRange={() => setShowSupplyRange((v) => !v)}
         onUpdateQol={handleUpdateQol}

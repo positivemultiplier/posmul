@@ -31,6 +31,7 @@ import {
 } from "../services/season-clock.service";
 import {
   computeSeasonContributionRanking,
+  filterSeason1ThreeKingdomsGenerals,
   NEXT_SEASON_PREVIEW,
   SEASON_FACTION_CHOICES,
   SEASON_ROLE_CHOICES,
@@ -341,5 +342,14 @@ describe("본 엔진 수치 통합 · 손실 상한 · 파밍 방지 · 체력 �
     expect(engRow.f2pRoleBonusScore).toBe(Math.round(engRow.engineerRoadScore * 0.5));
     expect(NEXT_SEASON_PREVIEW.nextSeasonNumber).toBe(2);
     expect(NEXT_SEASON_PREVIEW.title).toContain("72시간 3일천하");
+    expect(NEXT_SEASON_PREVIEW.expansionHint).toContain("삼국지");
+
+    // A-1: 시즌 1 삼국지 외 타 문명 무장 노출 차단 필터
+    const filtered = filterSeason1ThreeKingdomsGenerals([
+      { code: "ZHAO_YUN", faction: "SHU" },
+      { code: "CAO_CAO", faction: "WEI" },
+      { code: "MOCK_OTHER_CIV", faction: "WESTERN" },
+    ]);
+    expect(filtered.map((g) => g.code)).toEqual(["ZHAO_YUN", "CAO_CAO"]);
   });
 });

@@ -246,7 +246,10 @@ export function FirstSessionLoopOverlay({
                   72시간 3일천하 · 시즌 시작 전 라운지 &amp; 드래프트
                 </span>
                 <span className="rounded border border-emerald-400/55 bg-emerald-950/70 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
-                  🏅 무과금 공병·운송 역할 랭킹 ×1.5 우대
+                  🏅 무과금 공병·운송 역할 랭킹 ×1.5 우대 (구독 비중첩)
+                </span>
+                <span className="rounded border border-sky-400/50 bg-sky-950/70 px-2 py-0.5 text-[10px] font-bold text-sky-200">
+                  시즌 1 삼국지 정통 · 공정 상한(병력 1,000 · Lv.30 · 2★)
                 </span>
               </div>
               <h2 className="mt-1 font-serif text-lg font-black text-[#FEF08A]">

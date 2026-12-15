@@ -6,11 +6,12 @@ import type { AllianceTechKey, OfficerRole, PlayerEntity, PolicyCode } from "@/d
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import type { GachaBannerId } from "@/domain/services/gacha-policy";
 import type { SeasonRoleId } from "@/domain/services/season-macro-policy";
+import type { DefeatBrandSkinId, KillStreakSkinId } from "@/domain/services/siege-convoy-and-limit.service";
 import type { FormationType } from "@/domain/services/synergy-and-formation";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import { AllianceModal } from "./AllianceModal";
-import { AppearanceModal } from "./AppearanceModal";
+import { AppearanceModal, type AppearanceModalTab } from "./AppearanceModal";
 import { AuthOnboardingModal } from "./AuthOnboardingModal";
 import { BackpackModal } from "./BackpackModal";
 import { BattleReportModal } from "./BattleReportModal";
@@ -120,6 +121,11 @@ interface GameModalLayerProps {
   readonly mySelectedRole?: SeasonRoleId | null;
   readonly myLoopRoadBuiltCount?: number;
   readonly myLoopConvoyCompleted?: boolean;
+  readonly appearanceDefaultTab?: AppearanceModalTab;
+  readonly activeKillStreakSkin?: KillStreakSkinId;
+  readonly activeDefeatBrandSkin?: DefeatBrandSkinId;
+  readonly onSelectKillStreakSkin?: (id: KillStreakSkinId) => void;
+  readonly onSelectDefeatBrandSkin?: (id: DefeatBrandSkinId) => void;
   readonly onToggleTileLevels?: () => void;
   readonly onToggleSupplyRange?: () => void;
   readonly onUpdateQol?: (input: QolUpdatePayload) => void;
@@ -173,6 +179,11 @@ export function GameModalLayer({
   mySelectedRole = null,
   myLoopRoadBuiltCount = 0,
   myLoopConvoyCompleted = false,
+  appearanceDefaultTab = "SUBSCRIPTION",
+  activeKillStreakSkin = "DEFAULT_FLAME",
+  activeDefeatBrandSkin = "FLAME_BRAND",
+  onSelectKillStreakSkin,
+  onSelectDefeatBrandSkin,
   onToggleTileLevels,
   onToggleSupplyRange,
   onUpdateQol,
@@ -350,8 +361,16 @@ export function GameModalLayer({
         />
       )}
 
-      {modal === "APPEARANCE" && snapshot.myPlayer && (
-        <AppearanceModal nickname={snapshot.myPlayer.nickname} onClose={onCloseModal} />
+      {modal === "APPEARANCE" && (
+        <AppearanceModal
+          nickname={snapshot.myPlayer?.nickname ?? "중원 군주"}
+          initialTab={appearanceDefaultTab}
+          activeKillStreakSkin={activeKillStreakSkin}
+          activeDefeatBrandSkin={activeDefeatBrandSkin}
+          onSelectKillStreakSkin={onSelectKillStreakSkin}
+          onSelectDefeatBrandSkin={onSelectDefeatBrandSkin}
+          onClose={onCloseModal}
+        />
       )}
 
       {modal === "SETTINGS" && (

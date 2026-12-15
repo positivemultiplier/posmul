@@ -60,6 +60,7 @@ export interface NextSeasonPreviewSpec {
   readonly title: string;
   readonly durationLabel: string;
   readonly themeSummary: string;
+  readonly expansionHint: string;
   readonly featuredDonationPool: string;
   readonly preRegisterRewardNote: string;
   readonly basePreRegisteredCount: number;
@@ -140,10 +141,20 @@ export const NEXT_SEASON_PREVIEW: NextSeasonPreviewSpec = {
   title: "시즌 2 · 호로관 72시간 3일천하",
   durationLabel: "72시간 (Day 1 진출 · Day 2 공성 준비 · Day 3 최종 공성)",
   themeSummary: "반동탁 연합 호로관 돌파 · 여포 연참 대첩 · 신규 기부 성채 3곳 개방",
+  expansionHint: "시즌 1은 삼국지 정통 로스터 전용 · 차기 시즌 확장 힌트: 추후 시즌에서 타 문명(서방·신화·초원) 영웅 확장 검토 예정",
   featuredDonationPool: "취약계층 아동·어르신 생활·방한 구호물품 3단 기부 성채",
   preRegisterRewardNote: "사전 등록 시 시즌 2 라운지 우선 세력 배정 · 무과금 공병/운송 출발 보급품 지급",
   basePreRegisteredCount: 148,
 };
+
+/** A-1: 시즌 1 삼국지 정통 진영(WEI/SHU/WU/QUN) 외 타 문명 무장 노출 차단 필터 */
+export const SEASON1_THREE_KINGDOMS_FACTIONS = new Set(["WEI", "SHU", "WU", "QUN"]);
+
+export function filterSeason1ThreeKingdomsGenerals<T extends { readonly faction: string }>(
+  generals: ReadonlyArray<T>
+): ReadonlyArray<T> {
+  return generals.filter((g) => SEASON1_THREE_KINGDOMS_FACTIONS.has(g.faction.toUpperCase()));
+}
 
 export function getSeasonRoleSpec(roleId: SeasonRoleId): SeasonRoleChoice {
   return SEASON_ROLE_CHOICES.find((r) => r.id === roleId) ?? SEASON_ROLE_CHOICES[0]!;

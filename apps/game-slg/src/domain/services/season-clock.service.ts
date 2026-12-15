@@ -257,7 +257,7 @@ export function getSeasonPhaseInfo(currentGameSeconds: number): SeasonPhaseInfo 
 }
 
 /**
- * 월정액·소과금 공정 경쟁을 위한 시즌 단계적 상한 캡
+ * 구독 등급(소대장/연대장/사단장)·무과금 공정 경쟁을 위한 시즌 단계적 상한 캡
  * - S1 통솔 상한 19코(도원결의 7+6+6 편성 보장) · 주인공 전법 캡 S1=7코 / S2+=8코
  */
 export function getSeasonProgressionCap(seasonNumber: number): SeasonProgressionCap {

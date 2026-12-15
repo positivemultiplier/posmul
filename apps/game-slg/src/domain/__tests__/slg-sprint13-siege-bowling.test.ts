@@ -7,10 +7,17 @@ import {
   buildCityGarrisonRetreatSequence,
   calculateRoadConstructionRate,
   CIVILIZATION_SYNERGIES,
+  clampSquadPowerToSeasonCap,
   COMMANDER_SUBSCRIPTION_SPECS,
+  DEFEAT_BRAND_SKINS,
   evaluateSiegeConvoyMovement,
   evaluateSiegeWallHit,
+  FORWARD_CAMP_SKINS,
   KILL_STREAK_SKINS,
+  resolveRoleAndSubscriptionRankingMultiplier,
+  SEASON1_FAIR_POWER_CAP,
+  SEASON1_WORLDVIEW_SCOPE,
+  SUBSCRIPTION_ROLE_OVERLAP_RULES,
 } from "../services/siege-convoy-and-limit.service";
 
 describe("Sprint 13: 공성 도로 · 공성병기 운송 · 1틱 공방 Limit · 수비병 NPC 귀환 · 볼링 스트라이크", () => {
@@ -138,13 +145,51 @@ describe("Sprint 13: 공성 도로 · 공성병기 운송 · 1틱 공방 Limit �
     );
   });
 
-  it("Macro 구독 티어(사단장/연대장/소대장 장비 미제공) · 4대 문명 · 5종 연참 치장 스킨 및 막타 집계가 정합한다", () => {
+  it("Macro 구독 티어(사단장/연대장/소대장 + 시즌 1 공정 상한 + 역할 우대 비중첩) · 시즌 1 삼국지 통일 · 연참/막사/낙인 치장 스킨 및 막타 집계가 정합한다", () => {
     const division = COMMANDER_SUBSCRIPTION_SPECS.find((s) => s.tier === "DIVISION");
     expect(division?.requiredStars).toBe(3_000_000);
     expect(division?.rentalGeneralStars).toBe(4);
+    expect(division?.season1AppliedStars).toBe(SEASON1_FAIR_POWER_CAP.maxEffectiveStars);
     expect(division?.includesEquipment).toBe(false);
-    expect(Object.keys(CIVILIZATION_SYNERGIES)).toHaveLength(4);
+    expect(division?.powerBonusPct).toBe(0);
+
+    // B-4: 사단장 4성 대여 무장도 시즌 1 공정 상한(병력 1,000 · Lv.30 · 전법 Lv.5 · 2★) 초과 불가
+    const clamped = clampSquadPowerToSeasonCap({
+      rawTroops: 1500,
+      rawGeneralLevel: 45,
+      rawTacticLevel: 8,
+      rawStars: 4,
+      subscriptionTier: "DIVISION",
+    });
+    expect(clamped.wasCapped).toBe(true);
+    expect(clamped.effectiveTroops).toBe(1000);
+    expect(clamped.effectiveGeneralLevel).toBe(30);
+    expect(clamped.effectiveTacticLevel).toBe(5);
+    expect(clamped.effectiveStars).toBe(2);
+
+    // B-5: 무과금 역할 우대(공병·운송 ×1.5)와 구독 중복 시 비중첩(최대 ×1.5, 구독 추가 +0%)
+    const overlap = resolveRoleAndSubscriptionRankingMultiplier({
+      roleId: "ENGINEER",
+      subscriptionTier: "DIVISION",
+    });
+    expect(overlap.finalMultiplier).toBe(1.5);
+    expect(overlap.subscriptionBonusMultiplier).toBe(0);
+    expect(SUBSCRIPTION_ROLE_OVERLAP_RULES.length).toBeGreaterThanOrEqual(3);
+
+    // A-1: 시즌 1은 삼국지 정통(EASTERN)만 활성, 타 문명 무장 노출 0건
+    expect(SEASON1_WORLDVIEW_SCOPE).toBe("THREE_KINGDOMS_ONLY");
+    expect(CIVILIZATION_SYNERGIES.EASTERN.activeInSeason1).toBe(true);
+    expect(CIVILIZATION_SYNERGIES.WESTERN.activeInSeason1).toBe(false);
+    expect(CIVILIZATION_SYNERGIES.MYTHIC.activeInSeason1).toBe(false);
+    expect(CIVILIZATION_SYNERGIES.STEPPE_DESERT.activeInSeason1).toBe(false);
+    expect(CIVILIZATION_SYNERGIES.WESTERN.signatureHeroes).toHaveLength(0);
+    expect(CIVILIZATION_SYNERGIES.MYTHIC.signatureHeroes).toHaveLength(0);
+    expect(CIVILIZATION_SYNERGIES.STEPPE_DESERT.signatureHeroes).toHaveLength(0);
+
+    // C-6 & C-7: 연참 5종 · 막사 4종 · 패배 낙인 5종 (전부 삼국지 테마)
     expect(Object.keys(KILL_STREAK_SKINS)).toHaveLength(5);
+    expect(Object.keys(FORWARD_CAMP_SKINS)).toHaveLength(4);
+    expect(Object.keys(DEFEAT_BRAND_SKINS)).toHaveLength(5);
 
     const rankings = aggregateCitySiegeRankings({
       cityId: "city-1",

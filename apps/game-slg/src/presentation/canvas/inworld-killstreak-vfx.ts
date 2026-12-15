@@ -29,7 +29,7 @@ function drawCivilizationSignatureEffect(
   isSuper: boolean
 ): void {
   if (skinId === "ZEUS_LIGHTNING") {
-    // 제우스 청백 낙뢰: 사방에서 지그재그 번개 볼트 6갈래 내리꽂힘
+    // 태평 천둥 낙뢰: 사방에서 지그재그 번개 볼트 6갈래 내리꽂힘
     ctx.save();
     const boltCount = isSuper ? 6 : 4;
     for (let b = 0; b < boltCount; b++) {
@@ -86,7 +86,7 @@ function drawCivilizationSignatureEffect(
   }
 
   if (skinId === "YISUNSHIN_DRAGON") {
-    // 이순신 청룡 해일: 이중 파도 소용돌이 + 에메랄드 물보라 링
+    // 적벽 청룡 해일: 이중 파도 소용돌이 + 에메랄드 물보라 링
     ctx.save();
     const waveR = haloR * (0.9 + ((nowMs / 650) % 1) * 0.42);
     const waveAlpha = Math.max(0, 1 - ((nowMs / 650) % 1));

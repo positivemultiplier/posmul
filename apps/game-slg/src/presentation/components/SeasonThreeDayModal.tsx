@@ -477,6 +477,9 @@ export function SeasonThreeDayModal({
                       {NEXT_SEASON_PREVIEW.title}
                     </h4>
                     <p className="text-[11px] text-sky-100/90">{NEXT_SEASON_PREVIEW.themeSummary}</p>
+                    <p className="rounded border border-indigo-400/35 bg-indigo-950/45 px-2 py-1 text-[10px] font-semibold text-indigo-200">
+                      🌍 {NEXT_SEASON_PREVIEW.expansionHint}
+                    </p>
                     <p className="text-[10.5px] text-emerald-200">
                       🎁 예고 기부 풀: {NEXT_SEASON_PREVIEW.featuredDonationPool}
                     </p>

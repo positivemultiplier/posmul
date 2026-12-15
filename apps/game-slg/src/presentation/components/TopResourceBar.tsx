@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarClock, Compass, Crown, Gift, Settings, Shield, ShieldCheck, Trophy, Wrench } from "lucide-react";
+import { CalendarClock, Compass, Crown, Gift, Palette, Settings, Shield, ShieldCheck, Trophy, Wrench } from "lucide-react";
 import type { MapBookmark, PlayerEntity, SeasonConfig, SquadEntity } from "@/domain/entities/game-models";
 import { computeSyncedResources } from "@/domain/services/resource-sync.service";
 import {
@@ -51,6 +51,7 @@ interface TopResourceBarProps {
   readonly onJumpToCoord?: (q: number, r: number) => void;
   readonly onSaveBookmarks?: (bookmarks: ReadonlyArray<MapBookmark>) => void;
   readonly onOpenSeasonModal?: (tab?: "SCHEDULE" | "FINALE") => void;
+  readonly onOpenSubscriptionCosmetics?: () => void;
   readonly onOpenWelfare?: () => void;
   readonly onOpenSettings?: () => void;
   readonly onOpenAuth: () => void;
@@ -71,6 +72,7 @@ export function TopResourceBar({
   onJumpToCoord,
   onSaveBookmarks,
   onOpenSeasonModal,
+  onOpenSubscriptionCosmetics,
   onOpenWelfare,
   onOpenSettings,
   onOpenAuth,
@@ -253,6 +255,20 @@ export function TopResourceBar({
               onDeleteBookmark={onSaveBookmarks}
             />
           )}
+          {onOpenSubscriptionCosmetics && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenSubscriptionCosmetics();
+              }}
+              title="지휘관 구독 등급(사단장/연대장/소대장) · 공정 상한 · 치장 스킨 미리보기 (결제 미연동)"
+              className="flex h-7 items-center gap-1 rounded-[2px] border border-sky-400/55 bg-sky-950/60 px-2 text-[11px] font-bold text-sky-200 transition hover:border-sky-300 hover:bg-sky-900/70"
+            >
+              <Palette className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">구독·치장</span>
+            </button>
+          )}
           {onOpenRanking && (
             <button
               type="button"
@@ -298,6 +314,20 @@ export function TopResourceBar({
         </div>
       ) : (
         <div className="flex items-center gap-1.5">
+          {onOpenSubscriptionCosmetics && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenSubscriptionCosmetics();
+              }}
+              title="지휘관 구독 등급(사단장/연대장/소대장) · 공정 상한 · 치장 스킨 미리보기 (결제 미연동)"
+              className="flex h-7 items-center gap-1 rounded-[2px] border border-sky-400/55 bg-sky-950/60 px-2 text-[11px] font-bold text-sky-200 transition hover:border-sky-300 hover:bg-sky-900/70"
+            >
+              <Palette className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">구독·치장</span>
+            </button>
+          )}
           {onOpenRanking && (
             <button
               type="button"
