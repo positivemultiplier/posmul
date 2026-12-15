@@ -880,55 +880,6 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     }
   }
 
-  // === PASS 3.8: 첫 15분 루프 — 가까운 첫 목표 자원지 황금 화살표 지목 (C-12) ===
-  if (!isStrategic && firstGoalTarget) {
-    const { x, y } = new HexCoord(firstGoalTarget.q, firstGoalTarget.r).toPixel(HEX_SIZE);
-    if (x >= minX && x <= maxX && y >= minY && y <= maxY) {
-      const bob = Math.sin(nowMs / 210) * 5;
-      const pulse = 0.55 + 0.45 * Math.sin(nowMs / 260);
-      ctx.save();
-      // 황금 맥동 타일 외곽선
-      drawHexOutline(ctx, x, y, HEX_SIZE - 0.5, `rgba(250, 204, 21, ${pulse.toFixed(2)})`, 3.2);
-      // 위에서 아래로 꽂히는 황금 지목 화살표
-      const arrowTipY = y - 24 + bob;
-      ctx.fillStyle = "#FACC15";
-      ctx.strokeStyle = "#1E1B18";
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(x, arrowTipY);
-      ctx.lineTo(x - 11, arrowTipY - 14);
-      ctx.lineTo(x - 4.5, arrowTipY - 14);
-      ctx.lineTo(x - 4.5, arrowTipY - 28);
-      ctx.lineTo(x + 4.5, arrowTipY - 28);
-      ctx.lineTo(x + 4.5, arrowTipY - 14);
-      ctx.lineTo(x + 11, arrowTipY - 14);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // 상단 목표 배너 캡슐
-      ctx.font = "900 10px sans-serif";
-      const tw = Math.max(118, Math.ceil(ctx.measureText(firstGoalTarget.label).width) + 18);
-      const bx = x - tw / 2;
-      const by = arrowTipY - 62;
-      ctx.fillStyle = "rgba(18, 14, 8, 0.96)";
-      ctx.beginPath();
-      ctx.roundRect(bx, by, tw, 30, 5);
-      ctx.fill();
-      ctx.strokeStyle = "#FACC15";
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = "#FEF08A";
-      ctx.fillText(firstGoalTarget.label, x, by + 10);
-      ctx.font = "bold 8.5px sans-serif";
-      ctx.fillStyle = "#A7F3D0";
-      ctx.fillText(firstGoalTarget.subLabel, x, by + 22);
-      ctx.restore();
-    }
-  }
-
   // === PASS 4: 실시간 전투/공성 오버레이 (전략 줌에서는 소형 라벨 숨김!) ===
   if (!isStrategic && (liveMarchArrows.length > 0 || liveClashBursts.length > 0)) {
     drawLiveBattleMarchEvents({
@@ -969,6 +920,52 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     maxY,
     nowMs,
   });
+
+  // === PASS 4.8: 첫 목표 화살표 & 목표 타일 강조 (모든 이름표·스프라이트보다 위에 그려 가림 0건 보장! — B-10) ===
+  if (!isStrategic && firstGoalTarget) {
+    const { x, y } = new HexCoord(firstGoalTarget.q, firstGoalTarget.r).toPixel(HEX_SIZE);
+    if (x >= minX && x <= maxX && y >= minY && y <= maxY) {
+      const bob = Math.sin(nowMs / 210) * 5;
+      const pulse = 0.62 + 0.38 * Math.sin(nowMs / 260);
+      ctx.save();
+      drawHexOutline(ctx, x, y, HEX_SIZE - 0.5, `rgba(250, 204, 21, ${pulse.toFixed(2)})`, 3.6);
+      const arrowTipY = y - 16 + bob;
+      ctx.fillStyle = "#FACC15";
+      ctx.strokeStyle = "#120F0A";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(x, arrowTipY);
+      ctx.lineTo(x - 12, arrowTipY - 15);
+      ctx.lineTo(x - 5, arrowTipY - 15);
+      ctx.lineTo(x - 5, arrowTipY - 30);
+      ctx.lineTo(x + 5, arrowTipY - 30);
+      ctx.lineTo(x + 5, arrowTipY - 15);
+      ctx.lineTo(x + 12, arrowTipY - 15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = "900 10px sans-serif";
+      const tw = Math.max(124, Math.ceil(ctx.measureText(firstGoalTarget.label).width) + 20);
+      const bx = x - tw / 2;
+      const by = arrowTipY - 64;
+      ctx.fillStyle = "rgba(14, 12, 8, 0.97)";
+      ctx.beginPath();
+      ctx.roundRect(bx, by, tw, 31, 5);
+      ctx.fill();
+      ctx.strokeStyle = "#FACC15";
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#FEF08A";
+      ctx.fillText(firstGoalTarget.label, x, by + 10.5);
+      ctx.font = "bold 8.5px sans-serif";
+      ctx.fillStyle = "#A7F3D0";
+      ctx.fillText(firstGoalTarget.subLabel, x, by + 22.5);
+      ctx.restore();
+    }
+  }
 
   // === PASS 5 (월드 최상단): 인-월드 연참/천하무쌍 카운터 (교전 타일 위 고정, 이름표보다 무조건 위!) ===
   const allStreaks: InWorldKillStreakEvent[] = [

@@ -31,6 +31,8 @@ import {
   calculateLoopStaminaCost,
   findFirstLoopTargetTile,
   PLAYER_LOOP_NUMBERS,
+  type FirstVictoryInvestmentChoice,
+  type MarchRouteMode,
   type StarterGeneralChoice,
 } from "@/domain/services/player-loop-config";
 import { countOwnedTilesAndRoads, findAutoRoadPath, findLowestAbandonableTile } from "@/domain/services/road-and-region-policy";
@@ -117,7 +119,14 @@ export function GameViewportClient({
   const [loopTroops, setLoopTroops] = useState<number>(PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER);
   const [loopBattleSummary, setLoopBattleSummary] = useState<FirstSessionBattleSummary | null>(null);
   const [loopBattleEndsAtMs, setLoopBattleEndsAtMs] = useState<number | null>(null);
-  const [loopBarracksBuilt, setLoopBarracksBuilt] = useState<boolean>(false);
+  const [loopDefeatReturnEndsAtMs, setLoopDefeatReturnEndsAtMs] = useState<number | null>(null);
+  const [loopInvestment, setLoopInvestment] = useState<FirstVictoryInvestmentChoice | null>(null);
+  const [loopActiveBattleKind, setLoopActiveBattleKind] = useState<"FIRST" | "PATROL" | "RIVAL">("FIRST");
+  const [loopActiveBattleLabel, setLoopActiveBattleLabel] = useState<string | null>(null);
+  const [loopMidDecisionNote, setLoopMidDecisionNote] = useState<string | null>(null);
+  const [loopRouteMode, setLoopRouteMode] = useState<MarchRouteMode>("DIRECT");
+  const [loopSeenSiege, setLoopSeenSiege] = useState<boolean>(false);
+  const [loopSeenStreak, setLoopSeenStreak] = useState<boolean>(false);
   const loopTimerRef = useRef<number | null>(null);
   const [ambientNowMs, setAmbientNowMs] = useState<number>(() => Date.now());
 
@@ -271,27 +280,59 @@ export function GameViewportClient({
 
   const isFirstSessionActive = loopStep !== "COMPLETED";
 
-  const completeFirstLoopBattle = useCallback(() => {
+  const resolveCurrentLoopBattle = useCallback(() => {
     if (loopTimerRef.current !== null) {
       window.clearTimeout(loopTimerRef.current);
       loopTimerRef.current = null;
     }
     const target = firstLoopTarget;
-    const dist = target?.distance ?? PLAYER_LOOP_NUMBERS.FIRST_TARGET_IDEAL_DISTANCE;
-    const marchSec = calculateLoopMarchDurationSeconds({ distanceTiles: dist, onRoad: false });
+    const isDetour = loopRouteMode === "FLANK_DETOUR";
+    const baseDist =
+      loopActiveBattleKind === "FIRST"
+        ? target?.distance ?? PLAYER_LOOP_NUMBERS.FIRST_TARGET_IDEAL_DISTANCE
+        : loopInvestment === "FORWARD_BARRACKS"
+          ? 2
+          : 4;
+    const dist = isDetour ? baseDist + 2 : baseDist;
+    const marchSec = calculateLoopMarchDurationSeconds({ distanceTiles: dist, onRoad: isDetour });
     const staminaSpent = calculateLoopStaminaCost({ distanceTiles: dist, includeBattle: true });
     const nextStamina = Math.max(0, loopStamina - staminaSpent);
+
+    // 정예 라이벌(1,200)은 아군 전력이 1,050 미만이면 고전 패배(패배→산개 귀환→막사 도착→바로 재출격 흐름 검증!),
+    // 증원/징병 보강(>=1,050)이거나 첫 목표(600)·순찰(800)이면 승리!
+    const isDefeat = loopActiveBattleKind === "RIVAL" && loopTroops < 1050;
+    const outcome: "VICTORY" | "DEFEAT" = isDefeat ? "DEFEAT" : "VICTORY";
+    const baseRawLoss =
+      loopActiveBattleKind === "FIRST"
+        ? 0.12
+        : loopActiveBattleKind === "PATROL"
+          ? 0.15
+          : isDefeat
+            ? 0.38
+            : 0.18;
+    const adjustedRawLoss = isDetour ? baseRawLoss * 0.8 : baseRawLoss;
     const lossRes = applyEarlyLoopLossCaps({
-      outcome: "VICTORY",
+      outcome,
       initialTroops: loopTroops,
-      rawLossRatio: 0.12,
+      rawLossRatio: adjustedRawLoss,
       isEarlySession: true,
     });
+
     setLoopStamina(nextStamina);
     setLoopTroops(lossRes.remainingTroops);
     setLoopBattleEndsAtMs(null);
+    setLoopMidDecisionNote(null);
+
+    const targetLabel =
+      loopActiveBattleKind === "FIRST"
+        ? target?.label ?? "첫 목표 자원지"
+        : loopActiveBattleKind === "PATROL"
+          ? "순찰 AI (전력 800)"
+          : "정예 라이벌 AI (전력 1,200)";
+
     setLoopBattleSummary({
-      targetLabel: target?.label ?? "첫 목표 자원지",
+      targetLabel,
+      outcome,
       distance: dist,
       marchSec,
       battleSec: PLAYER_LOOP_NUMBERS.BATTLE_DURATION_DEFAULT_SEC,
@@ -300,22 +341,73 @@ export function GameViewportClient({
       losses: lossRes.losses,
       lossPct: lossRes.lossRatio,
       remainingTroops: lossRes.remainingTroops,
-      rewardFood: 1200,
-      rewardWood: 1200,
-      rewardMerit: 350,
+      rewardFood: outcome === "VICTORY" ? 1200 : 0,
+      rewardWood: outcome === "VICTORY" ? 1200 : 0,
+      rewardMerit: outcome === "VICTORY" ? 350 : 90,
     });
+
+    if (outcome === "DEFEAT") {
+      // C-15: 패배 시 산개 귀환(6초/타일) → 막사 도착 → 바로 재출격 흐름!
+      const now = Date.now();
+      const returnSec = calculateLoopMarchDurationSeconds({ distanceTiles: Math.max(2, dist), isDefeatReturn: true });
+      setLoopDefeatReturnEndsAtMs(now + returnSec * 1000);
+      const fromSpot = ambientAi.garrisons[1] ?? target;
+      if (fromSpot && snapshot.myPlayer) {
+        setLiveMarchArrows((prev) => [
+          ...prev.filter((e) => e.endMs > now),
+          {
+            id: `defeat-scatter-return-${now}`,
+            kind: "ENEMY_RETREAT",
+            originQ: fromSpot.q,
+            originR: fromSpot.r,
+            targetQ: target?.q ?? snapshot.myPlayer!.homeQ,
+            targetR: target?.r ?? snapshot.myPlayer!.homeR,
+            startMs: now,
+            endMs: now + Math.min(returnSec * 1000, 6000),
+            commanderName: starterGeneral?.name ?? "선봉",
+            portraitUrl: starterGeneral?.portraitUrl ?? null,
+            badgeText: `↩ 산개 귀환 (${returnSec}초 · 6초/타일)`,
+          },
+        ]);
+      }
+      soundEngine.playSwordClash();
+      setLoopStep("DEFEAT_RETURN");
+      return;
+    }
+
     soundEngine.playFanfare(false);
-    setLoopStep("VICTORY_REWARD");
-  }, [firstLoopTarget, loopStamina, loopTroops]);
+    if (loopActiveBattleKind === "FIRST") {
+      setLoopStep("VICTORY_REWARD");
+    } else {
+      showToast("ok", `🏆 ${targetLabel} 격파 승리! 이제 공성전과 연참 천하무쌍을 이어서 체험하세요.`);
+      setLoopStep("SIEGE_SHOWCASE");
+    }
+  }, [
+    firstLoopTarget,
+    loopRouteMode,
+    loopActiveBattleKind,
+    loopInvestment,
+    loopStamina,
+    loopTroops,
+    ambientAi.garrisons,
+    snapshot.myPlayer,
+    starterGeneral,
+    showToast,
+  ]);
 
   const handleDispatchFirstLoopBattle = useCallback(
-    (onRoad: boolean) => {
+    (mode: MarchRouteMode) => {
       if (!firstLoopTarget || !snapshot.myPlayer) return;
       const now = Date.now();
-      const dist = firstLoopTarget.distance;
-      const marchSec = calculateLoopMarchDurationSeconds({ distanceTiles: dist, onRoad });
+      const isDetour = mode === "FLANK_DETOUR";
+      const dist = isDetour ? firstLoopTarget.distance + 2 : firstLoopTarget.distance;
+      const marchSec = calculateLoopMarchDurationSeconds({ distanceTiles: dist, onRoad: isDetour });
       const totalBattleSec = PLAYER_LOOP_NUMBERS.BATTLE_DURATION_DEFAULT_SEC;
       soundEngine.playMarchCavalry();
+      setLoopRouteMode(mode);
+      setLoopActiveBattleKind("FIRST");
+      setLoopActiveBattleLabel(`${firstLoopTarget.label} (${isDetour ? "도로 우회" : "직행 돌파"})`);
+      setLoopMidDecisionNote(null);
       setFocusCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r, nonce: now });
       setLiveMarchArrows((prev) => [
         ...prev.filter((e) => e.endMs > now),
@@ -327,60 +419,114 @@ export function GameViewportClient({
           targetQ: firstLoopTarget.q,
           targetR: firstLoopTarget.r,
           startMs: now,
-          endMs: now + 2600,
+          endMs: now + 3200,
           commanderName: starterGeneral?.name ?? "선봉",
           portraitUrl: starterGeneral?.portraitUrl ?? null,
-          badgeText: `⚔ 첫 목표 출진 (${marchSec}초)`,
+          badgeText: `⚔ ${isDetour ? "도로 우회" : "직행"} 출진 (${marchSec}초)`,
         },
       ]);
       setLoopBattleEndsAtMs(now + totalBattleSec * 1000);
       setLoopStep("MARCHING_AND_BATTLE");
       if (loopTimerRef.current !== null) window.clearTimeout(loopTimerRef.current);
       loopTimerRef.current = window.setTimeout(() => {
-        completeFirstLoopBattle();
+        resolveCurrentLoopBattle();
       }, totalBattleSec * 1000);
     },
-    [firstLoopTarget, snapshot.myPlayer, starterGeneral, completeFirstLoopBattle]
+    [firstLoopTarget, snapshot.myPlayer, starterGeneral, resolveCurrentLoopBattle]
   );
 
-  const handleBuildFirstLoopBarracks = useCallback(() => {
-    soundEngine.playConscriptDone();
-    setLoopBarracksBuilt(true);
-    setLoopStamina(PLAYER_LOOP_NUMBERS.MAX_STAMINA);
-    setLoopTroops(PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER);
-    showToast("ok", "⛺ 전방 막사 건설 완료! 징병·체력 회복 동시 진행(긴 쪽만 적용)으로 재출격 준비가 완료되었습니다.");
-  }, [showToast]);
+  const handleMidMarchDecision = useCallback(
+    (action: "CANCEL" | "DETOUR" | "REINFORCE") => {
+      if (action === "CANCEL") {
+        if (loopTimerRef.current !== null) {
+          window.clearTimeout(loopTimerRef.current);
+          loopTimerRef.current = null;
+        }
+        setLoopBattleEndsAtMs(null);
+        setLoopMidDecisionNote(null);
+        soundEngine.playClick();
+        showToast("ok", "↩ 행군을 취소하고 회군했습니다. 다른 경로 또는 목표로 다시 출진하세요.");
+        setLoopStep(loopActiveBattleKind === "FIRST" ? "FIRST_TARGET" : "BARRACKS_REDEPLOY");
+        return;
+      }
+      if (action === "DETOUR") {
+        soundEngine.playClick();
+        setLoopRouteMode("FLANK_DETOUR");
+        setLoopMidDecisionNote("도로 측면 우회 전환 완료 (예상 병력 손실 -20% 경감)");
+        showToast("ok", "🛣️ 행군 중 측면 도로 우회로 전환했습니다! 예상 손실이 20% 경감됩니다.");
+        return;
+      }
+      soundEngine.playWarDrum();
+      setLoopTroops((prev) => Math.min(1200, prev + 150));
+      setLoopMidDecisionNote("후속 예비병 +150 긴급 증원 투입 완료!");
+      showToast("ok", "🛡️ 행군 중 후속 예비병 +150명을 긴급 증원 투입했습니다!");
+    },
+    [loopActiveBattleKind, showToast]
+  );
 
-  const handleRedeployFirstLoop = useCallback(
+  const handleSelectVictoryInvestment = useCallback(
+    (choice: FirstVictoryInvestmentChoice) => {
+      setLoopInvestment(choice);
+      if (choice === "RECRUIT_BOOST") {
+        setLoopTroops((prev) => Math.min(1150, prev + 200));
+        showToast("ok", "⚔️ [즉시 징병 증강] 선택! 병력 +200 보충으로 다음 5분 교전 화력이 강화됩니다.");
+      } else {
+        setLoopStamina(PLAYER_LOOP_NUMBERS.MAX_STAMINA);
+        setLoopTroops(PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER);
+        showToast("ok", "⛺ [전방 막사 전진 건설] 선택! 전선 거리 6→2타일 단축 + 징병·회복 병렬 정비 완료.");
+      }
+      setLoopStep("BARRACKS_REDEPLOY");
+    },
+    [showToast]
+  );
+
+  const handleRedeployRealBattle = useCallback(
     (kind: "PATROL" | "RIVAL") => {
       const now = Date.now();
       const targetSpot = ambientAi.garrisons[kind === "PATROL" ? 0 : 1] ?? firstLoopTarget;
-      const powerLabel = kind === "PATROL" ? "순찰(800)" : "라이벌(1,200)";
+      const powerLabel = kind === "PATROL" ? "순찰 AI (800)" : "정예 라이벌 AI (1,200)";
+      const totalBattleSec = PLAYER_LOOP_NUMBERS.BATTLE_DURATION_DEFAULT_SEC;
       soundEngine.playWarDrum();
+      setLoopActiveBattleKind(kind);
+      setLoopActiveBattleLabel(`막사 재출격 · ${powerLabel}`);
+      setLoopMidDecisionNote(null);
       if (targetSpot && snapshot.myPlayer) {
         setFocusCoord({ q: targetSpot.q, r: targetSpot.r, nonce: now });
         setLiveMarchArrows((prev) => [
           ...prev.filter((e) => e.endMs > now),
           {
-            id: `redeploy-${kind}-${now}`,
+            id: `redeploy-real-${kind}-${now}`,
             kind: "ATTACK_CHARGE",
             originQ: firstLoopTarget?.q ?? snapshot.myPlayer!.homeQ,
             originR: firstLoopTarget?.r ?? snapshot.myPlayer!.homeR,
             targetQ: targetSpot.q,
             targetR: targetSpot.r,
             startMs: now,
-            endMs: now + 2400,
+            endMs: now + 3200,
             commanderName: starterGeneral?.name ?? "선봉",
             portraitUrl: starterGeneral?.portraitUrl ?? null,
-            badgeText: `⚔ 막사 재출격 → ${powerLabel}`,
+            badgeText: `⚔ 재출격 교전 → ${powerLabel}`,
           },
         ]);
       }
-      showToast("ok", `⚔ 막사에서 ${powerLabel} 목표로 재출격했습니다! 이제 중원 공성·연참 전장에 합류하세요.`);
-      setLoopStep("SIEGE_SHOWCASE");
+      setLoopBattleEndsAtMs(now + totalBattleSec * 1000);
+      setLoopStep("REDEPLOY_BATTLE");
+      if (loopTimerRef.current !== null) window.clearTimeout(loopTimerRef.current);
+      loopTimerRef.current = window.setTimeout(() => {
+        resolveCurrentLoopBattle();
+      }, totalBattleSec * 1000);
     },
-    [ambientAi.garrisons, firstLoopTarget, snapshot.myPlayer, starterGeneral, showToast]
+    [ambientAi.garrisons, firstLoopTarget, snapshot.myPlayer, starterGeneral, resolveCurrentLoopBattle]
   );
+
+  const handleInstantRedeployAfterDefeat = useCallback(() => {
+    setLoopDefeatReturnEndsAtMs(null);
+    setLoopTroops(PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER + 100);
+    setLoopStamina(PLAYER_LOOP_NUMBERS.MAX_STAMINA);
+    soundEngine.playWarDrum();
+    showToast("ok", "⛺ 막사 보충 완료! (전력 1,100 · 체력 100) 즉시 재출격 준비가 되었습니다.");
+    setLoopStep("BARRACKS_REDEPLOY");
+  }, [showToast]);
 
   const squadTroopById = useMemo(() => {
     const map = new Map(snapshot.mySquads.map((sq) => [sq.id, sq.troopType]));
@@ -982,10 +1128,19 @@ export function GameViewportClient({
               </button>
               <button
                 type="button"
-                onClick={() => setDevLabOpen(true)}
+                onClick={() => {
+                  siegeArena.launchCitySiegeWithNpcRetreatDemo();
+                }}
                 className="rounded-md border border-amber-300/40 bg-ink-900/80 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-400/20"
               >
                 공성 아레나
+              </button>
+              <button
+                type="button"
+                onClick={() => setDevLabOpen(true)}
+                className="rounded-md border border-slate-400/40 bg-ink-900/80 px-2 py-0.5 font-semibold text-slate-200 hover:bg-slate-400/20"
+              >
+                DEV 테스트실
               </button>
               {!isFirstSessionActive && (
                 <a
@@ -1041,6 +1196,13 @@ export function GameViewportClient({
           isPending={isPending}
           onFocusCoord={(q, r) => focusMap(q, r)}
           onRecallSquad={handleRecallSquad}
+          onMidMarchAction={(_marchId, _squadId, action) => {
+            if (action === "DETOUR") {
+              showToast("ok", "🛣️ 행군 중인 부대를 측면 도로 우회 기동으로 전환했습니다 (예상 손실 경감).");
+            } else {
+              showToast("ok", "🛡️ 후속 예비병 +150명을 행군 부대에 긴급 증원 배치했습니다.");
+            }
+          }}
         />
       </div>
 
@@ -1240,17 +1402,22 @@ export function GameViewportClient({
         </div>
       )}
 
-      {/* 첫 15분 플레이어 코어 루프 가이드 (3택1 무장 지급 · 첫 목표 화살표 · 승리 보상 · 막사 재출격 · 공성/연참 동선) */}
+      {/* 첫 15분 플레이어 코어 루프 가이드 (3택1 · 첫 목표 화살표 · 행군 중 결정 · 승리 자원 2택 · 실제 재출격 · 공성+연참 둘 다 체험) */}
       {modal === "NONE" && !selectedTile && !selectedCity && !devLabOpen && (
         <FirstSessionLoopOverlay
           step={loopStep}
           starter={starterGeneral}
           firstTarget={firstLoopTarget}
           battleSummary={loopBattleSummary}
+          activeBattleLabel={loopActiveBattleLabel}
+          activeMidDecisionNote={loopMidDecisionNote}
           currentStamina={loopStamina}
           currentTroops={loopTroops}
           battleEndsAtMs={loopBattleEndsAtMs}
-          barracksBuilt={loopBarracksBuilt}
+          defeatReturnEndsAtMs={loopDefeatReturnEndsAtMs}
+          investmentChoice={loopInvestment}
+          seenSiegeShowcase={loopSeenSiege}
+          seenStreakShowcase={loopSeenStreak}
           onPickStarter={(choice) => {
             setStarterGeneral(choice);
             setLoopStamina(choice.startingStamina);
@@ -1267,16 +1434,19 @@ export function GameViewportClient({
             }
           }}
           onDispatchFirstBattle={handleDispatchFirstLoopBattle}
-          onFinishBattleNow={completeFirstLoopBattle}
-          onProceedToBarracks={() => setLoopStep("BARRACKS_REDEPLOY")}
-          onBuildBarracksAndRecover={handleBuildFirstLoopBarracks}
-          onRedeployToPatrolOrRival={handleRedeployFirstLoop}
+          onMidMarchDecision={handleMidMarchDecision}
+          onFinishBattleNow={resolveCurrentLoopBattle}
+          onSelectVictoryInvestment={handleSelectVictoryInvestment}
+          onRedeployRealBattle={handleRedeployRealBattle}
+          onInstantRedeployAfterDefeat={handleInstantRedeployAfterDefeat}
           onLaunchSiegeOrStreak={(kind) => {
-            setLoopStep("COMPLETED");
             if (kind === "SIEGE") {
+              setLoopSeenSiege(true);
               siegeArena.launchCitySiegeWithNpcRetreatDemo();
             } else {
-              siegeArena.launchStreakMomentPreview("MUSOU");
+              setLoopSeenStreak(true);
+              // B-8: DEV 시연과 완전히 동일한 인-월드 연참·천하무쌍 볼링 연출 재사용!
+              siegeArena.launchBowlingStrikeDemo("SIEGE_CONVOY");
             }
           }}
           onDismissLoop={() => setLoopStep("COMPLETED")}

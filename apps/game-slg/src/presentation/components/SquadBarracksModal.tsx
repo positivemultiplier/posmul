@@ -429,7 +429,7 @@ export function SquadBarracksModal({
                             <div className="flex justify-between text-[#A8B7C7]">
                               <span>체력</span>
                               <span className="font-mono text-[#EFE7D6] underline decoration-[#BDA06E]/50">
-                                {pg ? `${pg.stamina}/120` : "0/120"}
+                                {pg ? `${Math.min(100, pg.stamina)}/100` : "0/100"}
                               </span>
                             </div>
                           </div>

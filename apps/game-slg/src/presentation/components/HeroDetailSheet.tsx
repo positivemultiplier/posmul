@@ -143,8 +143,8 @@ export function HeroDetailSheet({
 
   const level = pg?.level ?? 1;
   const stars = pg?.stars ?? 0;
-  const stamina = pg?.stamina ?? 120;
-  const maxStamina = 120;
+  const stamina = Math.min(100, pg?.stamina ?? 100);
+  const maxStamina = 100;
   const exp = pg?.exp ?? 0;
   const nextExp = Math.max(250, level * 250);
 

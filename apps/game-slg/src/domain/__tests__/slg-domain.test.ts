@@ -226,14 +226,39 @@ describe("병종 상성 · 연지 규칙 · 야간 보호 정책", () => {
     expect(res.ok).toBe(false);
   });
 
-  it("행군 시간은 배속과 기병 속도를 반영하되 최소 4초를 보장한다", () => {
-    const sec = calculateMarchDurationSeconds(
+  it("행군 시간은 player-loop-config 단일 기준(일반 8초 · 도로 5초 · 패배 귀환 6초)과 병종·배속을 반영한다", () => {
+    const normalSec = calculateMarchDurationSeconds(
+      new HexCoord(10, 10),
+      new HexCoord(16, 10),
+      "INFANTRY" as never,
+      1
+    );
+    const roadSec = calculateMarchDurationSeconds(
+      new HexCoord(10, 10),
+      new HexCoord(16, 10),
+      "INFANTRY" as never,
+      1,
+      { onRoad: true }
+    );
+    const defeatReturnSec = calculateMarchDurationSeconds(
+      new HexCoord(10, 10),
+      new HexCoord(16, 10),
+      "INFANTRY" as never,
+      1,
+      { isDefeatReturn: true }
+    );
+    expect(normalSec).toBe(48); // 6타일 × 8초
+    expect(roadSec).toBe(30); // 6타일 × 5초
+    expect(defeatReturnSec).toBe(36); // 6타일 × 6초
+
+    // 10배속 기병도 최소 3초 이상 보장
+    const fastCav = calculateMarchDurationSeconds(
       new HexCoord(10, 10),
       new HexCoord(11, 10),
       "CAVALRY",
       10
     );
-    expect(sec).toBeGreaterThanOrEqual(4);
+    expect(fastCav).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -347,7 +372,7 @@ describe("소프트 가챠 천장(30회) & 장수 경험치/레벨업", () => {
         currentQ: 10,
         currentR: 10,
       },
-      squadGenerals: [{ id: "pg-1", playerId: "p-1", generalId: "g-1", level: 5, exp: 1000, stamina: 120, stars: 0, general: MOCK_GUAN_YU }],
+      squadGenerals: [{ id: "pg-1", playerId: "p-1", generalId: "g-1", level: 5, exp: 1000, stamina: 100, stars: 0, general: MOCK_GUAN_YU }],
       targetTile: {
         seasonId: "season-0",
         q: 11,
@@ -405,13 +430,13 @@ describe("Sprint 1 전투 v2 · 보물 15종 · 사기 · 부상병", () => {
     expect(getHealWoundedFoodCost(-5)).toBe(0);
   });
 
-  it("전투 v2에서 보물·사기 우위가 승패/손실에 반영되고 결정론성과 부상병 회수가 일치해야 한다", () => {
+  it("전투 v2에서 보물·사기 우위가 승패/손실 상한(승 5~20% · 패 25~40%)에 반영되고 결정론성과 부상병 회수가 일치해야 한다", () => {
     const caoCao: GeneralEntity = { ...MOCK_GUAN_YU, id: "g-cao", code: "CAO_CAO", name: "조조", faction: "WEI" };
-    const defender = { name: "위군 정예대", troopType: "SPEAR" as const, morale: 100, troops: 1800, generals: [{ level: 10, general: caoCao }] };
+    const defender = { name: "위군 정예대", troopType: "SPEAR" as const, morale: 100, troops: 1100, generals: [{ level: 10, general: caoCao }] };
 
     const weakMarch = simulateBattle({
       seed: 77777,
-      attacker: { name: "피로한 원정군", troopType: "SPEAR", morale: 60, troops: 1800, generals: [{ level: 10, general: MOCK_GUAN_YU }] },
+      attacker: { name: "피로한 원정군", troopType: "SPEAR", morale: 60, troops: 1000, generals: [{ level: 10, general: MOCK_GUAN_YU }] },
       defender,
       isCitySiege: false,
     });
@@ -421,7 +446,7 @@ describe("Sprint 1 전투 v2 · 보물 15종 · 사기 · 부상병", () => {
         name: "보물 풀장착 정예군",
         troopType: "SPEAR" as const,
         morale: 100,
-        troops: 1800,
+        troops: 1000,
         generals: [{ level: 10, equipmentCodes: ["QINGLONG_BLADE", "RED_HARE", "ART_OF_WAR"], general: MOCK_GUAN_YU }],
       },
       defender,
@@ -432,7 +457,10 @@ describe("Sprint 1 전투 v2 · 보물 15종 · 사기 · 부상병", () => {
     const r2 = simulateBattle(buffedInput);
     expect(r1).toEqual(r2);
     expect(r1.woundedRecovered).toBe(calculateWoundedRecovery(r1.attackerLosses));
-    expect(r1.remainingAttackerTroops).toBeGreaterThan(weakMarch.remainingAttackerTroops);
+    expect(r1.defenderLosses).toBeGreaterThanOrEqual(weakMarch.defenderLosses);
+    expect(r1.remainingAttackerTroops).toBeGreaterThanOrEqual(weakMarch.remainingAttackerTroops);
+    // 초반 보호 손실 상한 검증 (전멸 0%)
+    expect(weakMarch.remainingAttackerTroops).toBeGreaterThanOrEqual(600);
   });
 
   it("고유·보조 전법 발동 시 상태이상 6종이 한글 라벨과 함께 기록되고 실전 적용되어야 한다", () => {

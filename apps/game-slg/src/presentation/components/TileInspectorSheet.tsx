@@ -14,9 +14,13 @@ import type {
   WorldBossEntity,
 } from "@/domain/entities/game-models";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
-import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
+import { TROOP_LABELS, TROOP_SPEED_FACTOR } from "@/domain/value-objects/troop-type";
 import { evaluateMainCastleEligibility } from "@/domain/services/map-footprint-policy";
 import type { TileGarrisonStack } from "@/domain/services/garrison-stack-breakthrough.service";
+import {
+  predictMarchRoutePlans,
+  type MarchRouteMode,
+} from "@/domain/services/player-loop-config";
 import { calculateMarchDurationSeconds } from "@/domain/services/territory-policy";
 import {
   calculateMarchMorale,
@@ -93,6 +97,7 @@ export function TileInspectorSheet({
     (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
   );
   const [selectedSquadId, setSelectedSquadId] = useState<string>(dispatchableSquads[0]?.id ?? "");
+  const [routeMode, setRouteMode] = useState<MarchRouteMode>("DIRECT");
   const [autoReturnOverride, setAutoReturnOverride] = useState<{
     readonly squadId: string;
     readonly value: boolean;
@@ -161,6 +166,32 @@ export function TileInspectorSheet({
       .filter((pg): pg is PlayerGeneralEntity => Boolean(pg));
     return estimateBattleOdds({ squad: activeSquad, squadGenerals, targetTile: tile });
   }, [activeSquad, myGenerals, tile]);
+
+  const routePlans = useMemo(() => {
+    if (!activeSquad) return null;
+    return predictMarchRoutePlans({
+      distanceTiles: Math.max(1, marchDistance),
+      attackerTroops: activeSquad.troopsCount,
+      defenderPower: tile.garrisonPower,
+      onRoad: Boolean(tile.isRoad || roadStepCount > 0),
+      troopSpeedFactor: TROOP_SPEED_FACTOR[activeSquad.troopType] ?? 1.0,
+    });
+  }, [activeSquad, marchDistance, tile.garrisonPower, tile.isRoad, roadStepCount]);
+
+  const activeRoutePlan = routePlans
+    ? routeMode === "FLANK_DETOUR"
+      ? routePlans.detour
+      : routePlans.direct
+    : null;
+
+  const arrivalTimeLabel = activeRoutePlan
+    ? new Date(activeRoutePlan.arrivalAtIso).toLocaleTimeString("ko-KR", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      })
+    : null;
 
   const isMyHome = Boolean(
     myPlayer &&
@@ -476,6 +507,51 @@ export function TileInspectorSheet({
                 </span>
               </div>
 
+              {/* C-13: 출진 전 예상 손실 · 예상 도착 시각 · 직행 vs 우회 선택지 */}
+              {routePlans && activeRoutePlan && (
+                <div className="space-y-1.5 rounded-[2px] border border-[#BDA06E]/45 bg-[#121822]/95 p-2 text-[10.5px]">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {([routePlans.direct, routePlans.detour] as const).map((plan) => {
+                      const active = routeMode === plan.mode;
+                      return (
+                        <button
+                          key={plan.mode}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            setRouteMode(plan.mode);
+                          }}
+                          className={`rounded-[2px] border px-2 py-1.5 text-left transition ${
+                            active
+                              ? "border-[#FACC15] bg-amber-950/55 text-[#FEF08A]"
+                              : "border-slate-700 bg-slate-900/75 text-slate-300 hover:border-slate-500"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between font-black">
+                            <span>{plan.label}</span>
+                            <span className="font-mono text-[10px]">{plan.marchSeconds}초</span>
+                          </div>
+                          <p className="mt-0.5 text-[9.5px] opacity-85">
+                            손실 {plan.expectedLossPctLabel} · 체력 -{plan.staminaCost}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-300">
+                    <span>
+                      예상 손실:{" "}
+                      <strong className="font-mono text-rose-300">
+                        {activeRoutePlan.expectedLossMin}~{activeRoutePlan.expectedLossMax}명 ({activeRoutePlan.expectedLossPctLabel})
+                      </strong>
+                    </span>
+                    <span>
+                      도착 시각: <strong className="font-mono text-sky-300">{arrivalTimeLabel}</strong>
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {/* 점령 후 자동 귀환 / 현지 주둔 체크박스 */}
               <label className="flex cursor-pointer items-center gap-2 rounded-[2px] border border-[#435263]/70 bg-[#151C24] px-2.5 py-1.5 text-[11px] text-[#E4ECF4] hover:border-[#BDA06E]/65">
                 <input
@@ -509,7 +585,11 @@ export function TileInspectorSheet({
                       : dispatchOrigin?.isGarrisoned
                         ? "주둔지 연쇄 개척 출진"
                         : "인접 영토 개척 출진"}
-                {estSeconds !== null ? ` (${estSeconds}초)` : ""}
+                {activeRoutePlan
+                  ? ` (${activeRoutePlan.marchSeconds}초 · ${activeRoutePlan.label})`
+                  : estSeconds !== null
+                    ? ` (${estSeconds}초)`
+                    : ""}
               </button>
 
               {city && myPlayer.allianceId && onCreateRally && activeSquad && (

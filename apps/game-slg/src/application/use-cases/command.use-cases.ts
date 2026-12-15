@@ -233,6 +233,11 @@ export class DispatchMarchUseCase {
       ? await this.playerRepo.findById(targetTile.ownerPlayerId)
       : null;
 
+    const dispatchOrigin = getSquadDispatchOrigin(squad, player);
+    const origin = new HexCoord(dispatchOrigin.q, dispatchOrigin.r);
+    const target = new HexCoord(targetTile.q, targetTile.r);
+    const distanceTiles = Math.max(1, origin.distanceTo(target));
+
     const now = new Date();
     const validation = validateMarchTarget({
       player,
@@ -242,6 +247,7 @@ export class DispatchMarchUseCase {
       allowAutoRoad: roadPath.reachable && roadPath.roadSteps.length > 0,
       canAutoReplaceLowest: Boolean(autoReplaceVictim),
       defenderPlayer,
+      distanceTiles,
       season,
       now,
     });
@@ -265,15 +271,13 @@ export class DispatchMarchUseCase {
       }
     }
 
-    const dispatchOrigin = getSquadDispatchOrigin(squad, player);
-    const origin = new HexCoord(dispatchOrigin.q, dispatchOrigin.r);
-    const target = new HexCoord(targetTile.q, targetTile.r);
     const hasNearbyFort = tiles.some(
       (t) =>
         t.ownerPlayerId === player.id &&
         t.buildingType === "FORT" &&
         new HexCoord(t.q, t.r).distanceTo(target) <= 3
     );
+    const onRoad = Boolean(targetTile.isRoad || roadPath.roadSteps.length > 0);
     const policySpeedMult = player.policyCode === "EXPEDITION" ? 1.2 : 1.0;
     const fortMult = hasNearbyFort ? 1.65 : 1.0;
     let allianceSpeedMult = 1.0;
@@ -286,7 +290,8 @@ export class DispatchMarchUseCase {
       origin,
       target,
       squad.troopType,
-      season.speedMultiplier * policySpeedMult * fortMult * allianceSpeedMult
+      season.speedMultiplier * policySpeedMult * fortMult * allianceSpeedMult,
+      { onRoad }
     );
     const arrivesAt = new Date(now.getTime() + durationSec * 1000).toISOString();
 

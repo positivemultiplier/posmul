@@ -4,6 +4,10 @@ import type {
   PlayerGeneralEntity,
   SquadEntity,
 } from "@/domain/entities/game-models";
+import {
+  PLAYER_LOOP_NUMBERS,
+  scaleLegacyPowerTo1000,
+} from "@/domain/services/player-loop-config";
 
 const PREFERRED_PREVIEW_CODES = [
   "LU_BU",
@@ -86,8 +90,8 @@ export function applyGuestPreviewSnapshot(snapshot: WorldSnapshotDto): WorldSnap
     resources: { food: 48000, wood: 45000, iron: 42000, stone: 39000, gold: 12000 },
     hourlyRates: { food: 1800, wood: 1650, iron: 1500, stone: 1350, gold: 400 },
     storageCap: 120000,
-    reserveTroops: 18000,
-    maxReserveTroops: 30000,
+    reserveTroops: scaleLegacyPowerTo1000(18000),
+    maxReserveTroops: scaleLegacyPowerTo1000(30000),
     woundedTroops: 0,
     fameMaxTiles: 25,
     buildings: {
@@ -131,7 +135,7 @@ export function applyGuestPreviewSnapshot(snapshot: WorldSnapshotDto): WorldSnap
     generalId: general.id,
     level: 30 - idx,
     exp: 0,
-    stamina: 120,
+    stamina: PLAYER_LOOP_NUMBERS.MAX_STAMINA,
     stars: 2,
     isAwakened: idx < 3,
     tacticLevel: 5,
@@ -149,8 +153,8 @@ export function applyGuestPreviewSnapshot(snapshot: WorldSnapshotDto): WorldSnap
       commanderPgId: previewGenerals[0]?.id ?? null,
       vice1PgId: previewGenerals[1]?.id ?? null,
       vice2PgId: previewGenerals[2]?.id ?? null,
-      troopsCount: 9000,
-      maxTroops: 9000,
+      troopsCount: PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER,
+      maxTroops: PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER,
       status: "GARRISONED",
       currentQ: squad1Coord.q,
       currentR: squad1Coord.r,
@@ -165,8 +169,8 @@ export function applyGuestPreviewSnapshot(snapshot: WorldSnapshotDto): WorldSnap
       commanderPgId: previewGenerals[3]?.id ?? null,
       vice1PgId: previewGenerals[4]?.id ?? null,
       vice2PgId: previewGenerals[5]?.id ?? null,
-      troopsCount: 8400,
-      maxTroops: 9000,
+      troopsCount: scaleLegacyPowerTo1000(8400),
+      maxTroops: PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER,
       status: "GARRISONED",
       currentQ: squad2Coord.q,
       currentR: squad2Coord.r,

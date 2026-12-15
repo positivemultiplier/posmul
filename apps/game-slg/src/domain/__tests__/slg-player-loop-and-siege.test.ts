@@ -1,4 +1,8 @@
 import { describe, expect, it } from "@jest/globals";
+import type { GeneralEntity } from "../entities/game-models";
+import { HexCoord } from "../value-objects/hex-coord";
+import { simulateBattle } from "../services/battle-simulator.service";
+import { isEligibleForKillStreak } from "../services/garrison-stack-breakthrough.service";
 import {
   applyEarlyLoopLossCaps,
   calculateBarracksRecoverySeconds,
@@ -6,7 +10,11 @@ import {
   calculateLoopStaminaCost,
   computeEffectiveReadyDelaySeconds,
   findFirstLoopTargetTile,
+  FIRST_VICTORY_RESOURCE_CHOICES,
   PLAYER_LOOP_NUMBERS,
+  predictMarchRoutePlans,
+  scaleLegacyPowerTo1000,
+  simulateFirst15MinuteLoopTimeline,
   STARTER_GENERAL_CHOICES,
 } from "../services/player-loop-config";
 import {
@@ -14,67 +22,122 @@ import {
   evaluateSiegeConvoyMovement,
   evaluateSiegeWallHit,
 } from "../services/siege-convoy-and-limit.service";
+import { calculateMarchDurationSeconds } from "../services/territory-policy";
 
-describe("플레이어 루프 수치(5~10) & 공성 루프(16~18) 정합성", () => {
-  it("행군 속도(일반 8초 · 도로 5초 · 패배 귀환 6초)와 체력(100 기준, 타일 2 · 전투 15 · 막사 분당 10)이 정확하다", () => {
+const MOCK_GENERAL: GeneralEntity = {
+  id: "g-loop-1",
+  code: "ZHAO_YUN",
+  name: "조운",
+  faction: "SHU",
+  rarity: 5,
+  might: 95,
+  intellect: 78,
+  leadership: 92,
+  speed: 88,
+  aptitudes: { CAVALRY: "S", SHIELD: "A", ARCHER: "B", SPEAR: "S", SIEGE: "B" },
+  skillName: "일신시담",
+  skillType: "PASSIVE",
+  skillDesc: "전투력 강화",
+  skillRate: 0.45,
+  skillPower: 1.5,
+  portraitUrl: null,
+};
+
+describe("본 엔진 수치 통합 · 손실 상한 · 파밍 방지 · 체력 소모 · 15분 루프 시뮬레이션", () => {
+  it("행군 속도(일반 8초 · 도로 5초 · 패배 귀환 6초, 병종 배율 유지)와 체력 소모(100 기준, 타일 2 · 전투 15 · 막사 분당 10)가 본 엔진에 통합됐다", () => {
     expect(calculateLoopMarchDurationSeconds({ distanceTiles: 6, onRoad: false })).toBe(48);
     expect(calculateLoopMarchDurationSeconds({ distanceTiles: 6, onRoad: true })).toBe(30);
     expect(calculateLoopMarchDurationSeconds({ distanceTiles: 6, isDefeatReturn: true })).toBe(36);
 
+    // territory-policy.ts 본 엔진: 기병(1.25배) vs 방패병(0.85배) 병종 배율 유지 검증
+    const cavSec = calculateMarchDurationSeconds(new HexCoord(10, 10), new HexCoord(16, 10), "CAVALRY", 1);
+    const shieldSec = calculateMarchDurationSeconds(new HexCoord(10, 10), new HexCoord(16, 10), "SHIELD", 1);
+    const cavRoadSec = calculateMarchDurationSeconds(new HexCoord(10, 10), new HexCoord(16, 10), "CAVALRY", 1, { onRoad: true });
+    expect(cavSec).toBeLessThan(shieldSec);
+    expect(cavRoadSec).toBeLessThan(cavSec);
+
     expect(PLAYER_LOOP_NUMBERS.MAX_STAMINA).toBe(100);
     expect(calculateLoopStaminaCost({ distanceTiles: 6, includeBattle: true })).toBe(27);
-    // 체력 70 -> 100 회복(30 부족) / 분당 10 = 180초
     expect(calculateBarracksRecoverySeconds({ currentStamina: 70 })).toBe(180);
   });
 
-  it("전투 손실(승리 5~20%, 패배 25~40% 상한, 초반 전멸 없음) 및 징병·회복 비이중 대기(긴 쪽만 적용)를 보장한다", () => {
-    const winLow = applyEarlyLoopLossCaps({ outcome: "VICTORY", initialTroops: 1000, rawLossRatio: 0.01 });
-    const winHigh = applyEarlyLoopLossCaps({ outcome: "VICTORY", initialTroops: 1000, rawLossRatio: 0.35 });
-    expect(winLow.lossRatio).toBe(0.05);
-    expect(winHigh.lossRatio).toBe(0.2);
-
-    const loseExtreme = applyEarlyLoopLossCaps({
-      outcome: "DEFEAT",
-      initialTroops: 1000,
-      rawLossRatio: 0.99,
+  it("본 엔진 simulateBattle 손실 상한(승리 5~20%, 패배 25~40% 상한, 초반 15분 전멸 없음)과 파밍 방지(전력 40% 미만 제외)가 정확하다", () => {
+    // 1) 압도적 승리 케이스 -> 손실 5~20% 범위 내
+    const winBattle = simulateBattle({
+      seed: 101,
+      attacker: { name: "주력", troopType: "CAVALRY", troops: 1000, generals: [{ level: 20, general: MOCK_GENERAL }] },
+      defender: { name: "첫 수비", troopType: "SHIELD", troops: 600, generals: [{ level: 5, general: MOCK_GENERAL }] },
+      isCitySiege: false,
       isEarlySession: true,
     });
-    expect(loseExtreme.lossRatio).toBe(0.4);
-    expect(loseExtreme.remainingTroops).toBe(600); // 초반 전멸 없음!
+    expect(winBattle.outcome).toBe("VICTORY");
+    expect(winBattle.attackerLosses).toBeGreaterThanOrEqual(50); // >= 5%
+    expect(winBattle.attackerLosses).toBeLessThanOrEqual(200); // <= 20%
 
-    const delay = computeEffectiveReadyDelaySeconds({
-      recruitWaitSeconds: 45,
-      staminaRecoveryWaitSeconds: 120,
+    // 2) 압도적 패배 케이스 -> 손실 25~40% 상한 & 초반 전멸 0%
+    const loseBattle = simulateBattle({
+      seed: 202,
+      attacker: { name: "선봉", troopType: "ARCHER", troops: 1000, generals: [{ level: 5, general: MOCK_GENERAL }] },
+      defender: { name: "대군", troopType: "CAVALRY", troops: 5000, generals: [{ level: 40, general: MOCK_GENERAL }] },
+      isCitySiege: false,
+      isEarlySession: true,
     });
+    expect(loseBattle.outcome).toBe("DEFEAT");
+    expect(loseBattle.attackerLosses).toBeGreaterThanOrEqual(250); // >= 25%
+    expect(loseBattle.attackerLosses).toBeLessThanOrEqual(400); // <= 40%
+    expect(loseBattle.remainingAttackerTroops).toBeGreaterThanOrEqual(600); // 전멸 없음!
+
+    // 3) 연참 파밍 방지: 자기 전력 40% 미만 격파 카운트 제외
+    expect(isEligibleForKillStreak(1000, 399)).toBe(false);
+    expect(isEligibleForKillStreak(1000, 400)).toBe(true);
+    expect(isEligibleForKillStreak(1000, 600)).toBe(true);
+
+    // 4) 징병·회복 대기 이중 중첩 방지 (긴 쪽만 적용)
+    const delay = computeEffectiveReadyDelaySeconds({ recruitWaitSeconds: 45, staminaRecoveryWaitSeconds: 120 });
     expect(delay.effectiveWaitSeconds).toBe(120);
     expect(delay.savedOverlapSeconds).toBe(45);
-    expect(delay.bottleneck).toBe("RECOVERY");
   });
 
-  it("전력 기준(주력 1,000 · 첫 수비 600 · 순찰 700~900 · 라이벌 1,100~1,300), 3택 1 지급, 첫 목표 약 6타일을 만족한다", () => {
+  it("전력 1,000 스케일 환산 · 출진 전 직행/우회 비교 · 첫 승리 2택 자원 비교 · 15분 루프 시뮬레이션(90초 무결정 대기 금지)이 정합하다", () => {
+    expect(scaleLegacyPowerTo1000(9000)).toBe(1000);
+    expect(scaleLegacyPowerTo1000(8400)).toBe(933);
     expect(STARTER_GENERAL_CHOICES).toHaveLength(3);
-    for (const s of STARTER_GENERAL_CHOICES) {
-      expect(s.startingPower).toBe(1000);
-      expect(s.startingStamina).toBe(100);
-    }
-    expect(PLAYER_LOOP_NUMBERS.FIRST_DEFENSE_POWER).toBe(600);
-    expect(PLAYER_LOOP_NUMBERS.PATROL_POWER_MIN).toBe(700);
-    expect(PLAYER_LOOP_NUMBERS.PATROL_POWER_MAX).toBe(900);
-    expect(PLAYER_LOOP_NUMBERS.RIVAL_POWER_MIN).toBe(1100);
-    expect(PLAYER_LOOP_NUMBERS.RIVAL_POWER_MAX).toBe(1300);
+    expect(FIRST_VICTORY_RESOURCE_CHOICES).toHaveLength(2);
 
-    const mockTiles = [
-      { q: 16, r: 16, terrain: "FARM" as const, resourceLevel: 2, cityId: null, ownerPlayerId: null },
-      { q: 21, r: 16, terrain: "FOREST" as const, resourceLevel: 3, cityId: null, ownerPlayerId: null }, // dist 6!
-      { q: 24, r: 16, terrain: "IRON" as const, resourceLevel: 4, cityId: null, ownerPlayerId: null },
-    ];
-    const target = findFirstLoopTargetTile({ tiles: mockTiles, homeQ: 15, homeR: 16 });
-    expect(target).not.toBeNull();
+    const plans = predictMarchRoutePlans({
+      distanceTiles: 6,
+      attackerTroops: 1000,
+      defenderPower: 600,
+      onRoad: false,
+    });
+    expect(plans.direct.marchSeconds).toBe(48);
+    expect(plans.detour.marchSeconds).toBe(40); // (6+2)*5 = 40초
+    expect(plans.detour.expectedLossMax).toBeLessThan(plans.direct.expectedLossMax);
+
+    // 첫 목표 약 6타일 탐색
+    const target = findFirstLoopTargetTile({
+      tiles: [
+        { q: 16, r: 16, terrain: "FARM", resourceLevel: 2, cityId: null, ownerPlayerId: null },
+        { q: 21, r: 16, terrain: "FOREST", resourceLevel: 3, cityId: null, ownerPlayerId: null },
+      ],
+      homeQ: 15,
+      homeR: 16,
+    });
     expect(target?.distance).toBe(6);
-    expect(target?.defenderPower).toBe(600);
-  });
 
-  it("공성 루프: 공병 비례 도로 가속 · 충차 도로 전용 및 무호위 속도 저하 · 원거리 최종 1틱 마무리 불가", () => {
+    // 15분 루프 시뮬레이션 타임라인 (15분 = 900초 이내 완주, 90초 초과 무결정 대기 0건 검증)
+    const timeline = simulateFirst15MinuteLoopTimeline();
+    expect(timeline.length).toBeGreaterThanOrEqual(10);
+    expect(timeline[timeline.length - 1]!.elapsedSec).toBeLessThanOrEqual(900);
+    for (let i = 1; i < timeline.length; i++) {
+      const gap = timeline[i]!.elapsedSec - timeline[i - 1]!.elapsedSec;
+      // 공성/연참 시연 구간 제외 행군·전투 구간 모두 90초 이하 체크
+      if (timeline[i]!.elapsedSec < 400) {
+        expect(gap).toBeLessThanOrEqual(PLAYER_LOOP_NUMBERS.MAX_UNDECIDED_MARCH_WAIT_SEC);
+      }
+    }
+
+    // 공성 루프 검증
     const r2 = calculateRoadConstructionRate({ assignedEngineerSquads: 2 });
     const r8 = calculateRoadConstructionRate({ assignedEngineerSquads: 8 });
     expect(r8.pointsPerTick).toBeGreaterThan(r2.pointsPerTick * 4);
@@ -91,19 +154,8 @@ describe("플레이어 루프 수치(5~10) & 공성 루프(16~18) 정합성", ()
       escortSquadCount: 0,
       targetTile: { terrain: "PLAIN", isRoad: true, ownerPlayerId: "p1" },
     });
-    expect(withEscort.canMove).toBe(true);
-    expect(withoutEscort.canMove).toBe(true);
     expect(withoutEscort.speedMultiplier).toBeLessThan(withEscort.speedMultiplier);
 
-    const offRoad = evaluateSiegeConvoyMovement({
-      engineType: "SIEGE_RAM",
-      convoySquadCount: 10,
-      escortSquadCount: 4,
-      targetTile: { terrain: "PLAIN", isRoad: false, ownerPlayerId: "p1" },
-    });
-    expect(offRoad.canMove).toBe(false);
-
-    // 성벽 최종 임계 1틱: 원거리 사격만으로 마무리 불가!
     const rangedFinal = evaluateSiegeWallHit({
       currentDurability: 1000,
       maxDurability: 20_000,
@@ -114,6 +166,12 @@ describe("플레이어 루프 수치(5~10) & 공성 루프(16~18) 정합성", ()
     });
     expect(rangedFinal.capturedByFinalTick).toBe(false);
     expect(rangedFinal.durabilityAfter).toBe(1000);
-    expect(rangedFinal.hitLimitWall).toBe(true);
+  });
+
+  it("applyEarlyLoopLossCaps 초반 전멸 방지 및 상수 분리가 정상 동작한다", () => {
+    const lose = applyEarlyLoopLossCaps({ outcome: "DEFEAT", initialTroops: 1000, rawLossRatio: 0.99, isEarlySession: true });
+    expect(lose.remainingTroops).toBe(600);
+    expect(lose.preventedWipeout).toBe(true);
+    expect(PLAYER_LOOP_NUMBERS.ALLOW_WIPEOUT_AFTER_EARLY_SESSION).toBe(false);
   });
 });

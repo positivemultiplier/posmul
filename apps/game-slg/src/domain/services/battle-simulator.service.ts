@@ -21,6 +21,7 @@ import {
 import { sumEquipmentBonuses } from "./equipment-catalog";
 import { evaluateGeneralTacticBuild } from "./general-build-guide";
 import { calculateWoundedRecovery, getMoraleCombatMultiplier } from "./morale-and-wounded";
+import { applyEarlyLoopLossCaps } from "./player-loop-config";
 import { evaluateEquippedTacticEffect, POLICY_SPECS } from "./policy-and-tactics";
 import { getGeneralAwakenAndTacticBonus } from "./slg-depth-systems";
 import {
@@ -63,6 +64,8 @@ export interface BattleSimulationInput {
   readonly attacker: BattleUnitInput;
   readonly defender: BattleUnitInput;
   readonly isCitySiege: boolean;
+  /** 초반 15분 보호 구간 여부 (기본 true: 승리 5~20% · 패배 25~40% 상한 · 전멸 없음) */
+  readonly isEarlySession?: boolean;
 }
 
 export interface BattleSimulationResult {
@@ -1335,7 +1338,7 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
     captureTurnSnapshot(round);
   }
 
-  const finalAtkTroops = getSideTroops(atkSide);
+  const rawAtkTroops = getSideTroops(atkSide);
   const finalDefTroops = getSideTroops(defSide);
   const atkDefeated = isSideDefeated(atkSide);
   const defDefeated = isSideDefeated(defSide);
@@ -1346,10 +1349,20 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
   } else if (atkDefeated) {
     outcome = "DEFEAT";
   } else {
-    outcome = finalAtkTroops >= finalDefTroops ? "DRAW" : "DEFEAT";
+    outcome = rawAtkTroops >= finalDefTroops ? "DRAW" : "DEFEAT";
   }
 
-  const attackerLosses = Math.max(0, atkSide.initialTroops - finalAtkTroops);
+  // 본 엔진 손실 상/하한 단일 기준 적용 (승리 5~20%, 패배 25~40% 상한, 초반 15분 전멸 없음)
+  const rawAttackerLosses = Math.max(0, atkSide.initialTroops - rawAtkTroops);
+  const rawLossRatio = atkSide.initialTroops > 0 ? rawAttackerLosses / atkSide.initialTroops : 0;
+  const cappedLoss = applyEarlyLoopLossCaps({
+    outcome,
+    initialTroops: atkSide.initialTroops,
+    rawLossRatio,
+    isEarlySession: input.isEarlySession ?? true,
+  });
+  const attackerLosses = cappedLoss.losses;
+  const finalAtkTroops = cappedLoss.remainingTroops;
   const defenderLosses = Math.max(0, defSide.initialTroops - finalDefTroops);
   const woundedRecovered = calculateWoundedRecovery(attackerLosses);
 

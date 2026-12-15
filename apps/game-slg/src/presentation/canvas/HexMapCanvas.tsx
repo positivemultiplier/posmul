@@ -259,17 +259,22 @@ export function HexMapCanvas({
     });
   }, [engineReady, tiles, cities, players, myPlayerId, showSupplyRange]);
 
-  // 3. focusCoord 변경 시 순간이동 대신 targetCamRef로 부드러운 활공 보간 (lerp 0.16)
+  // 3. focusCoord 변경 시 목표 타일을 화면 정중앙으로 확실히 이동 (전략 줌 중이면 기본 줌 1.05x로 자동 복귀)
   useEffect(() => {
     if (!focusCoord) return;
     const px = new HexCoord(focusCoord.q, focusCoord.r).toPixel(HEX_SIZE);
-    const baseZoom = targetCamRef.current?.zoom ?? cameraRef.current.zoom;
+    const curZoom = targetCamRef.current?.zoom ?? cameraRef.current.zoom;
+    const nextZoom = curZoom < 0.72 ? 1.05 : curZoom;
     velocityRef.current = { vx: 0, vy: 0 };
+    dragRef.current.active = false;
     targetCamRef.current = {
-      x: -px.x * baseZoom,
-      y: -px.y * baseZoom * ISO_Y,
-      zoom: baseZoom,
+      x: -px.x * nextZoom,
+      y: -px.y * nextZoom * ISO_Y,
+      zoom: nextZoom,
     };
+    if (curZoom < 0.72) {
+      renderPropsRef.current.onStrategicZoomChange?.(false);
+    }
   }, [focusCoord]);
 
   // 4. zoomCommand 변경 시 전략 줌 토글(직전 배율 기억·복귀) + 화면 중심 월드 좌표 100% 고정 유지!

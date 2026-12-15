@@ -1,6 +1,10 @@
 import type { HexTileEntity, PlayerEntity, SeasonConfig, TerrainType } from "../entities/game-models";
 import { HexCoord } from "../value-objects/hex-coord";
 import { TROOP_SPEED_FACTOR, type TroopType } from "../value-objects/troop-type";
+import {
+  calculateLoopMarchDurationSeconds,
+  calculateLoopStaminaCost,
+} from "./player-loop-config";
 
 /** 통행 가능 지형 여부 (산맥·강은 장애물, 관문·성채·자원지는 통행 가능) */
 export function isPassableTerrain(terrain: TerrainType): boolean {
@@ -32,6 +36,7 @@ export function validateMarchTarget(params: {
   readonly allowAutoRoad?: boolean;
   readonly canAutoReplaceLowest?: boolean;
   readonly defenderPlayer?: PlayerEntity | null;
+  readonly distanceTiles?: number;
   readonly season: SeasonConfig;
   readonly now: Date;
 }): { readonly ok: true; readonly staminaCost: number } | { readonly ok: false; readonly reason: string } {
@@ -43,6 +48,7 @@ export function validateMarchTarget(params: {
     allowAutoRoad = false,
     canAutoReplaceLowest = false,
     defenderPlayer,
+    distanceTiles = 1,
     season,
     now,
   } = params;
@@ -105,24 +111,38 @@ export function validateMarchTarget(params: {
     };
   }
 
-  const isPlayerNewbie = new Date(player.newbieShieldUntil).getTime() > now.getTime();
-  const baseStamina = isPlayerNewbie ? 8 : 15;
+  // 체력 100 기준 단일 상수: 행군 타일당 2 + 전투당 15 소모 (야간 보호 시 2배)
+  const baseStamina = calculateLoopStaminaCost({
+    distanceTiles: Math.max(1, Math.round(distanceTiles)),
+    includeBattle: true,
+  });
   const staminaCost = nightActive ? baseStamina * 2 : baseStamina;
 
   return { ok: true, staminaCost };
 }
 
-/** 거리·병종·시즌 배속을 반영한 행군 소요 시간(초) 계산 */
+/**
+ * 거리·도로 여부·패배 귀환·병종 속도 배율·시즌 배속을 반영한 행군 소요 시간(초) 계산
+ * - player-loop-config.ts 단일 기준: 일반 8초/타일 · 도로 위 5초/타일 · 패배 귀환 6초/타일
+ * - 병종 속도 배율(TROOP_SPEED_FACTOR) 유지
+ */
 export function calculateMarchDurationSeconds(
   origin: HexCoord,
   target: HexCoord,
   troopType: TroopType,
-  speedMultiplier: number
+  speedMultiplier: number,
+  options?: {
+    readonly onRoad?: boolean;
+    readonly isDefeatReturn?: boolean;
+  }
 ): number {
   const dist = Math.max(1, origin.distanceTo(target));
-  const baseSecondsPerTile = 45;
-  const speed = TROOP_SPEED_FACTOR[troopType] ?? 1.0;
-  const rawSeconds = (dist * baseSecondsPerTile) / (speed * Math.max(0.5, speedMultiplier));
-  // 테스트 시즌에서도 행군 연출이 보이도록 최소 4초 보장
-  return Math.max(4, Math.round(rawSeconds));
+  const troopSpeedFactor = TROOP_SPEED_FACTOR[troopType] ?? 1.0;
+  return calculateLoopMarchDurationSeconds({
+    distanceTiles: dist,
+    onRoad: options?.onRoad,
+    isDefeatReturn: options?.isDefeatReturn,
+    troopSpeedFactor,
+    speedMultiplier,
+  });
 }

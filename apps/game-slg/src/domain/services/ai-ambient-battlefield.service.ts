@@ -7,6 +7,7 @@ import type {
 } from "../entities/game-models";
 import { HexCoord } from "../value-objects/hex-coord";
 import type { TroopType } from "../value-objects/troop-type";
+import { PLAYER_LOOP_NUMBERS } from "./player-loop-config";
 
 /** AI 전장 4대 역할 구분 (수비 · 순찰 · 공병/운송 · 라이벌) */
 export type AiBattlefieldRole = "DEFENSE" | "PATROL" | "ENGINEER_CONVOY" | "RIVAL";
@@ -233,6 +234,16 @@ export function buildAmbientAiBattlefield(params: {
     const roster = AI_ROSTER[idx % AI_ROSTER.length]!;
     const aiOwner = aiPlayers[idx % Math.max(1, aiPlayers.length)];
 
+    // 1,000 스케일 역할별 전력 기준 (첫 수비 600 · 순찰 700~900 · 공병 550~650 · 라이벌 1,100~1,300)
+    const unitPowerByRole =
+      roster.role === "RIVAL"
+        ? PLAYER_LOOP_NUMBERS.RIVAL_POWER_MIN + ((idx * 73) % (PLAYER_LOOP_NUMBERS.RIVAL_POWER_MAX - PLAYER_LOOP_NUMBERS.RIVAL_POWER_MIN + 1))
+        : roster.role === "PATROL"
+          ? PLAYER_LOOP_NUMBERS.PATROL_POWER_MIN + ((idx * 61) % (PLAYER_LOOP_NUMBERS.PATROL_POWER_MAX - PLAYER_LOOP_NUMBERS.PATROL_POWER_MIN + 1))
+          : roster.role === "ENGINEER_CONVOY"
+            ? 550 + ((idx * 37) % 101)
+            : PLAYER_LOOP_NUMBERS.FIRST_DEFENSE_POWER;
+
     garrisons.push({
       id: `ambient-ai-garrison-${idx + 1}`,
       factionName: aiOwner?.nickname ?? roster.faction,
@@ -242,7 +253,7 @@ export function buildAmbientAiBattlefield(params: {
       troopType: roster.troop,
       q: coord.q,
       r: coord.r,
-      troopsCount: 2400 * stackCount + ((idx * 370) % 900),
+      troopsCount: unitPowerByRole * stackCount,
       stackCount,
     });
   });
