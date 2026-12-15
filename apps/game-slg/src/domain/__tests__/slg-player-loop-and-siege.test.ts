@@ -6,15 +6,19 @@ import { isEligibleForKillStreak } from "../services/garrison-stack-breakthrough
 import {
   applyEarlyLoopLossCaps,
   calculateBarracksRecoverySeconds,
+  calculateDefeatRecoveryPlan,
   calculateLoopMarchDurationSeconds,
   calculateLoopStaminaCost,
   computeEffectiveReadyDelaySeconds,
+  CONVOY_ESCORT_OPTIONS,
   findFirstLoopTargetTile,
   FIRST_VICTORY_RESOURCE_CHOICES,
   PLAYER_LOOP_NUMBERS,
   predictMarchRoutePlans,
+  ROAD_ENGINEER_PLAN_OPTIONS,
   scaleLegacyPowerTo1000,
   simulateFirst15MinuteLoopTimeline,
+  simulateSecondGoalChainTimeline,
   STARTER_GENERAL_CHOICES,
 } from "../services/player-loop-config";
 import {
@@ -173,5 +177,45 @@ describe("본 엔진 수치 통합 · 손실 상한 · 파밍 방지 · 체력 �
     expect(lose.remainingTroops).toBe(600);
     expect(lose.preventedWipeout).toBe(true);
     expect(PLAYER_LOOP_NUMBERS.ALLOW_WIPEOUT_AFTER_EARLY_SESSION).toBe(false);
+  });
+
+  it("두 번째 목표 사슬(패배 비용 체감 · 공병 도로 · 충차 호위 편성 · 7~15분 타임라인 90초 무결정 대기 0건)이 정합하다", () => {
+    // 패배 비용 체감 (잔여 640명, 체력 55 -> 보충 360명)
+    const rec = calculateDefeatRecoveryPlan({ remainingTroops: 640, currentStamina: 55 });
+    expect(rec.lossesToRefill).toBe(360);
+    expect(rec.refillFoodCost).toBe(720);
+    expect(rec.refillWoodCost).toBe(360);
+    expect(rec.refillIronCost).toBe(360);
+    expect(rec.effectiveFullPrepSeconds).toBe(Math.max(rec.recruitWaitSeconds, rec.staminaRecoverySeconds));
+    expect(rec.immediateRedeployTroops).toBe(640);
+    expect(rec.fullPrepTroops).toBe(1000);
+
+    // 공병 모집 2종 & 충차 호위 3종 속도 계층 검증
+    expect(ROAD_ENGINEER_PLAN_OPTIONS).toHaveLength(2);
+    expect(ROAD_ENGINEER_PLAN_OPTIONS[1]!.buildDurationSec).toBeLessThan(
+      ROAD_ENGINEER_PLAN_OPTIONS[0]!.buildDurationSec
+    );
+    expect(CONVOY_ESCORT_OPTIONS).toHaveLength(3);
+    const speeds = CONVOY_ESCORT_OPTIONS.map(
+      (opt) =>
+        evaluateSiegeConvoyMovement({
+          engineType: "SIEGE_RAM",
+          convoySquadCount: opt.convoySquadCount,
+          escortSquadCount: opt.escortSquadCount,
+          targetTile: { terrain: "PLAIN", isRoad: true, ownerPlayerId: "me" },
+        }).speedMultiplier
+    );
+    expect(speeds[0]!).toBeLessThan(speeds[1]!);
+    expect(speeds[1]!).toBeLessThan(speeds[2]!);
+
+    // 두 번째 목표 사슬 시뮬레이션: 7~15분(420~900초) 완주 & 전 구간 90초 초과 무결정 대기 0건
+    const chain = simulateSecondGoalChainTimeline();
+    expect(chain.length).toBeGreaterThanOrEqual(9);
+    expect(chain[0]!.elapsedSec).toBeGreaterThanOrEqual(420);
+    expect(chain[chain.length - 1]!.elapsedSec).toBeLessThanOrEqual(900);
+    for (let i = 1; i < chain.length; i++) {
+      const gap = chain[i]!.elapsedSec - chain[i - 1]!.elapsedSec;
+      expect(gap).toBeLessThanOrEqual(PLAYER_LOOP_NUMBERS.MAX_UNDECIDED_MARCH_WAIT_SEC);
+    }
   });
 });

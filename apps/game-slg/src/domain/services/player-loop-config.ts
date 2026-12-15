@@ -426,6 +426,186 @@ function formatMinSec(sec: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+/** C-11: 패배 후 예비병 보충 비용·정비 시간 및 [바로 재출격 vs 정비 후 재출격] 비교 계산 */
+export interface DefeatRecoveryPlan {
+  readonly lossesToRefill: number;
+  readonly refillFoodCost: number;
+  readonly refillWoodCost: number;
+  readonly refillIronCost: number;
+  readonly recruitWaitSeconds: number;
+  readonly staminaRecoverySeconds: number;
+  readonly effectiveFullPrepSeconds: number;
+  readonly savedOverlapSeconds: number;
+  readonly immediateRedeployTroops: number;
+  readonly immediateRedeployStamina: number;
+  readonly fullPrepTroops: number;
+  readonly fullPrepStamina: number;
+}
+
+export function calculateDefeatRecoveryPlan(params: {
+  readonly remainingTroops: number;
+  readonly targetTroops?: number;
+  readonly currentStamina: number;
+}): DefeatRecoveryPlan {
+  const targetTroops = params.targetTroops ?? PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER;
+  const remaining = Math.max(1, Math.round(params.remainingTroops));
+  const lossesToRefill = Math.max(0, targetTroops - remaining);
+  const refillFoodCost = lossesToRefill * 2;
+  const refillWoodCost = lossesToRefill * 1;
+  const refillIronCost = lossesToRefill * 1;
+  const recruitWaitSeconds = Math.ceil(lossesToRefill * 0.25);
+  const staminaRecoverySeconds = calculateBarracksRecoverySeconds({
+    currentStamina: params.currentStamina,
+  });
+  const effective = computeEffectiveReadyDelaySeconds({
+    recruitWaitSeconds,
+    staminaRecoveryWaitSeconds: staminaRecoverySeconds,
+  });
+
+  return {
+    lossesToRefill,
+    refillFoodCost,
+    refillWoodCost,
+    refillIronCost,
+    recruitWaitSeconds,
+    staminaRecoverySeconds,
+    effectiveFullPrepSeconds: effective.effectiveWaitSeconds,
+    savedOverlapSeconds: effective.savedOverlapSeconds,
+    immediateRedeployTroops: remaining,
+    immediateRedeployStamina: Math.max(0, Math.round(params.currentStamina)),
+    fullPrepTroops: targetTroops,
+    fullPrepStamina: PLAYER_LOOP_NUMBERS.MAX_STAMINA,
+  };
+}
+
+/** B-5 & B-6: 두 번째 목표 사슬 공병 도로 건설 · 충차 호위 편성 선택지 */
+export interface RoadEngineerPlanOption {
+  readonly id: "SMALL_ENG" | "MASS_ENG";
+  readonly label: string;
+  readonly engineerSquads: number;
+  readonly costLabel: string;
+  readonly buildDurationSec: number;
+  readonly riskNote: string;
+}
+
+export const ROAD_ENGINEER_PLAN_OPTIONS: ReadonlyArray<RoadEngineerPlanOption> = [
+  {
+    id: "SMALL_ENG",
+    label: "소규모 공병 4부대",
+    engineerSquads: 4,
+    costLabel: "목재 400 · 석재 300",
+    buildDurationSec: 28,
+    riskNote: "안전 건설 · 적 습격 위험 낮음 · 완공 28초",
+  },
+  {
+    id: "MASS_ENG",
+    label: "대규모 공병 10부대 (협동 가속)",
+    engineerSquads: 10,
+    costLabel: "목재 700 · 석재 500",
+    buildDurationSec: 12,
+    riskNote: "공병 수 비례 고속 완공(12초) · 밀집 표적 주의",
+  },
+];
+
+export interface ConvoyEscortOption {
+  readonly id: "NO_ESCORT" | "LIGHT_ESCORT" | "HEAVY_ESCORT";
+  readonly label: string;
+  readonly convoySquadCount: number;
+  readonly escortSquadCount: number;
+  readonly staminaExtraCost: number;
+  readonly summary: string;
+}
+
+export const CONVOY_ESCORT_OPTIONS: ReadonlyArray<ConvoyEscortOption> = [
+  {
+    id: "NO_ESCORT",
+    label: "무호위 강행 (호위 0)",
+    convoySquadCount: 10,
+    escortSquadCount: 0,
+    staminaExtraCost: 0,
+    summary: "이동 속도 ×0.55 저하 · 병목 AI 습격 시 피해↑ · 체력 보존",
+  },
+  {
+    id: "LIGHT_ESCORT",
+    label: "균형 호위 (호위 2부대)",
+    convoySquadCount: 10,
+    escortSquadCount: 2,
+    staminaExtraCost: 8,
+    summary: "이동 속도 ×0.80 · 병목 AI 습격 방어 가능 · 표준 선택",
+  },
+  {
+    id: "HEAVY_ESCORT",
+    label: "철벽 호위 (호위 4부대)",
+    convoySquadCount: 10,
+    escortSquadCount: 4,
+    staminaExtraCost: 15,
+    summary: "이동 속도 ×1.00 최고속 · 습격 즉시 격퇴 · 체력 추가 -15",
+  },
+];
+
+/** D-12: 두 번째 목표 사슬 시뮬레이션 타임라인 (7~15분: 순찰 승리 → 라이벌 도전/패배·정비 → 도로 건설 → 충차 운송 → 병목 교전 → 1틱 근접 막타 → 기부·다음 시즌 목표) */
+export function simulateSecondGoalChainTimeline(): ReadonlyArray<First15MinSimulationEntry> {
+  const log: First15MinSimulationEntry[] = [];
+  let t = 420; // 07:00 (1차 루프 순찰 승리 직후 시작)
+  let troops: number = 880;
+  let stamina: number = 76;
+
+  const push = (decision: string, outcome: string) => {
+    log.push({ elapsedSec: t, timeLabel: formatMinSec(t), decision, outcome, troops, stamina });
+  };
+
+  // 07:00 순찰 승리 후 라이벌(1,200) 도전 선택
+  push("순찰(800) 승리 → 정예 라이벌(1,200) 도전 선택", "누적 교전 2회차 · 3타일 직행 출진(24초, 무결정 대기 0초)");
+
+  // 07:24 행군 중 정찰 결정 (90초 무결정 대기 방지)
+  t += 24;
+  push("행군 중 전술 결정: [🔍 정찰] 적 진형 확인", "라이벌 창병 진형 확인 · 교전 24초 돌입");
+
+  // 07:48 라이벌 1차전 패배 → 산개 귀환(6초/타일 = 18초) + 패배 비용 체감
+  t += 24;
+  const lose1 = applyEarlyLoopLossCaps({ outcome: "DEFEAT", initialTroops: troops, rawLossRatio: 0.36, isEarlySession: true });
+  troops = lose1.remainingTroops;
+  stamina = Math.max(0, stamina - calculateLoopStaminaCost({ distanceTiles: 3, includeBattle: true }));
+  const recovery = calculateDefeatRecoveryPlan({ remainingTroops: troops, currentStamina: stamina });
+  push(
+    "라이벌 1차전 패배 → 산개 귀환(6초/타일, 18초) & 비용 확인",
+    `손실 ${lose1.losses}명(36% · 전멸 없음) · 보충 비용 식량 ${recovery.refillFoodCost}/목재 ${recovery.refillWoodCost}/철광 ${recovery.refillIronCost} · 정비 ${recovery.effectiveFullPrepSeconds}초 (바로 재출격 vs 정비 후 재출격 제시)`
+  );
+
+  // 08:38 [정비 후 재출격] 선택 → 라이벌 2차전 격파 (누적 3회 교전 달성)
+  t += 50;
+  troops = PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER;
+  stamina = PLAYER_LOOP_NUMBERS.MAX_STAMINA;
+  push("[정비 후 재출격] + [🛡️ 증원]으로 라이벌(1,200) 재도전", "전력 1,000+증원 150 투입 → 24초 교전 후 라이벌 격파! (누적 3회 교전 달성)");
+
+  t += 36;
+  const winRival = applyEarlyLoopLossCaps({ outcome: "VICTORY", initialTroops: troops, rawLossRatio: 0.16, isEarlySession: true });
+  troops = winRival.remainingTroops;
+  stamina = Math.max(0, stamina - 21);
+  push("라이벌 격파 완료 → 두 번째 사슬 [도로 건설 목표] 개방", `승리(손실 ${winRival.losses}명) · 공병 모집 선택지(4부대 vs 10부대) 제시`);
+
+  // 09:50 공병 10부대 모집 → 도로 타일 4칸 건설 → 완성 표시
+  t += 40;
+  push("공병 10부대 모집 · 공성 도로 4칸 건설 개시", "공병 수 비례 협동 가속(12초 완공) · 대기 중 [🔍 정찰]으로 적 매복 탐지");
+
+  t += 12;
+  push("공성 도로 4칸 완공 표시 → [충차 운송] 호위 편성 선택", "✓ 도로 완성! [균형 호위 2부대(×0.80)] 선택해 충차 도로 운송 개시");
+
+  // 10:42 관문/부두 병목 교전: AI 습격 예고 → 호위 전투 돌파
+  t += 40;
+  push("병목 관문 AI 습격 예고(12초) → [🛡️ 증원] 호위 전투", "기습 AI(전력 750) 격퇴! 충차 손상 없이 낙양 성문 앞 도착");
+
+  // 11:30 성벽 1틱 공방: 원거리 마무리 불가 확인 → [⚔ 근접 막타 투입!]
+  t += 48;
+  push("성벽 내구 5% 임계 도달 · 원거리 차단 확인 → [⚔ 근접 막타 투입!]", "1틱 공방 직접 결전 돌파 → 낙양 성벽 함락 성공!");
+
+  // 12:10 공성 성공 배너(기부물품 개시 · 기부처 · 다음 시즌 목표) + 마무리
+  t += 40;
+  push("공성 성공 결산 & 기부 개시 확인", "🎁 PosMul K-물품기부 개시 · 기부처(지역아동센터 연합회) · 다음 시즌 목표(연맹 3성채 동시 공략) 제시로 마무리 (12:10 < 15:00)");
+
+  return log;
+}
+
 /** D-18: 90초 무결정 대기 없이 15분 안에 모든 루프(3택1 → 출진 → 중도 결정 → 첫 승리·자원선택 → 막사 → 순찰/라이벌 → 패배 귀환·즉시 재출격 → 공성·연참)를 완주하는 결정론적 시뮬레이션 */
 export function simulateFirst15MinuteLoopTimeline(): ReadonlyArray<First15MinSimulationEntry> {
   const log: First15MinSimulationEntry[] = [];

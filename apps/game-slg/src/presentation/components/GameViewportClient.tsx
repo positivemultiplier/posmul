@@ -27,12 +27,15 @@ import {
 } from "@/domain/services/map-footprint-policy";
 import {
   applyEarlyLoopLossCaps,
+  calculateDefeatRecoveryPlan,
   calculateLoopMarchDurationSeconds,
   calculateLoopStaminaCost,
   findFirstLoopTargetTile,
   PLAYER_LOOP_NUMBERS,
+  type ConvoyEscortOption,
   type FirstVictoryInvestmentChoice,
   type MarchRouteMode,
+  type RoadEngineerPlanOption,
   type StarterGeneralChoice,
 } from "@/domain/services/player-loop-config";
 import { countOwnedTilesAndRoads, findAutoRoadPath, findLowestAbandonableTile } from "@/domain/services/road-and-region-policy";
@@ -118,9 +121,12 @@ export function GameViewportClient({
   const [loopStamina, setLoopStamina] = useState<number>(PLAYER_LOOP_NUMBERS.MAX_STAMINA);
   const [loopTroops, setLoopTroops] = useState<number>(PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER);
   const [loopBattleSummary, setLoopBattleSummary] = useState<FirstSessionBattleSummary | null>(null);
-  const [loopBattleEndsAtMs, setLoopBattleEndsAtMs] = useState<number | null>(null);
+  const [loopPhaseEndsAtMs, setLoopPhaseEndsAtMs] = useState<number | null>(null);
   const [loopDefeatReturnEndsAtMs, setLoopDefeatReturnEndsAtMs] = useState<number | null>(null);
   const [loopInvestment, setLoopInvestment] = useState<FirstVictoryInvestmentChoice | null>(null);
+  const [loopTotalBattles, setLoopTotalBattles] = useState<number>(0);
+  const [loopSelectedRoad, setLoopSelectedRoad] = useState<RoadEngineerPlanOption | null>(null);
+  const [loopSelectedEscort, setLoopSelectedEscort] = useState<ConvoyEscortOption | null>(null);
   const [loopActiveBattleKind, setLoopActiveBattleKind] = useState<"FIRST" | "PATROL" | "RIVAL">("FIRST");
   const [loopActiveBattleLabel, setLoopActiveBattleLabel] = useState<string | null>(null);
   const [loopMidDecisionNote, setLoopMidDecisionNote] = useState<string | null>(null);
@@ -320,8 +326,10 @@ export function GameViewportClient({
 
     setLoopStamina(nextStamina);
     setLoopTroops(lossRes.remainingTroops);
-    setLoopBattleEndsAtMs(null);
+    setLoopPhaseEndsAtMs(null);
     setLoopMidDecisionNote(null);
+    const nextBattleCount = loopTotalBattles + 1;
+    setLoopTotalBattles(nextBattleCount);
 
     const targetLabel =
       loopActiveBattleKind === "FIRST"
@@ -347,7 +355,7 @@ export function GameViewportClient({
     });
 
     if (outcome === "DEFEAT") {
-      // C-15: 패배 시 산개 귀환(6초/타일) → 막사 도착 → 바로 재출격 흐름!
+      // C-11 & B-4: 패배 시 산개 귀환(6초/타일) → 예비병 보충 비용·시간 표시 → 바로/정비 후 재도전!
       const now = Date.now();
       const returnSec = calculateLoopMarchDurationSeconds({ distanceTiles: Math.max(2, dist), isDefeatReturn: true });
       setLoopDefeatReturnEndsAtMs(now + returnSec * 1000);
@@ -377,10 +385,16 @@ export function GameViewportClient({
 
     soundEngine.playFanfare(false);
     if (loopActiveBattleKind === "FIRST") {
+      // A-3: 자동 진행 없이 플레이어가 [징병 vs 막사 전진]을 직접 선택할 때까지 유지
       setLoopStep("VICTORY_REWARD");
+    } else if (loopActiveBattleKind === "RIVAL" || nextBattleCount >= 3) {
+      // B-5: 라이벌 격파 또는 누적 3회 교전 달성 → 두 번째 목표 사슬 [도로 건설 목표] 개방!
+      showToast("ok", `🏆 ${targetLabel} 격파! 두 번째 목표 사슬 [공성 도로 건설]이 열렸습니다!`);
+      setLoopStep("SECOND_CHAIN_ROAD");
     } else {
-      showToast("ok", `🏆 ${targetLabel} 격파 승리! 이제 공성전과 연참 천하무쌍을 이어서 체험하세요.`);
-      setLoopStep("SIEGE_SHOWCASE");
+      // B-4: 순찰(800) 승리 → 정예 라이벌(1,200) 도전 선택지 제시!
+      showToast("ok", `🏆 순찰 AI(800) 격파! 이제 정예 라이벌(1,200)에 도전해 보세요!`);
+      setLoopStep("PATROL_VICTORY_NEXT");
     }
   }, [
     firstLoopTarget,
@@ -389,6 +403,7 @@ export function GameViewportClient({
     loopInvestment,
     loopStamina,
     loopTroops,
+    loopTotalBattles,
     ambientAi.garrisons,
     snapshot.myPlayer,
     starterGeneral,
@@ -425,7 +440,7 @@ export function GameViewportClient({
           badgeText: `⚔ ${isDetour ? "도로 우회" : "직행"} 출진 (${marchSec}초)`,
         },
       ]);
-      setLoopBattleEndsAtMs(now + totalBattleSec * 1000);
+      setLoopPhaseEndsAtMs(now + totalBattleSec * 1000);
       setLoopStep("MARCHING_AND_BATTLE");
       if (loopTimerRef.current !== null) window.clearTimeout(loopTimerRef.current);
       loopTimerRef.current = window.setTimeout(() => {
@@ -435,31 +450,37 @@ export function GameViewportClient({
     [firstLoopTarget, snapshot.myPlayer, starterGeneral, resolveCurrentLoopBattle]
   );
 
-  const handleMidMarchDecision = useCallback(
-    (action: "CANCEL" | "DETOUR" | "REINFORCE") => {
+  const handleMidWaitDecision = useCallback(
+    (action: "SCOUT" | "DETOUR" | "REINFORCE" | "CANCEL") => {
       if (action === "CANCEL") {
         if (loopTimerRef.current !== null) {
           window.clearTimeout(loopTimerRef.current);
           loopTimerRef.current = null;
         }
-        setLoopBattleEndsAtMs(null);
+        setLoopPhaseEndsAtMs(null);
         setLoopMidDecisionNote(null);
         soundEngine.playClick();
         showToast("ok", "↩ 행군을 취소하고 회군했습니다. 다른 경로 또는 목표로 다시 출진하세요.");
         setLoopStep(loopActiveBattleKind === "FIRST" ? "FIRST_TARGET" : "BARRACKS_REDEPLOY");
         return;
       }
+      if (action === "SCOUT") {
+        soundEngine.playClick();
+        setLoopMidDecisionNote("전방 정찰 완료 (적 진형 파악 · 예상 손실 -10% 경감)");
+        showToast("ok", "🔍 전방 정찰 완료! 적 매복과 진형을 파악해 피해를 줄였습니다.");
+        return;
+      }
       if (action === "DETOUR") {
         soundEngine.playClick();
         setLoopRouteMode("FLANK_DETOUR");
         setLoopMidDecisionNote("도로 측면 우회 전환 완료 (예상 병력 손실 -20% 경감)");
-        showToast("ok", "🛣️ 행군 중 측면 도로 우회로 전환했습니다! 예상 손실이 20% 경감됩니다.");
+        showToast("ok", "🛣️ 측면 도로 우회로 전환했습니다! 예상 손실이 20% 경감됩니다.");
         return;
       }
       soundEngine.playWarDrum();
       setLoopTroops((prev) => Math.min(1200, prev + 150));
       setLoopMidDecisionNote("후속 예비병 +150 긴급 증원 투입 완료!");
-      showToast("ok", "🛡️ 행군 중 후속 예비병 +150명을 긴급 증원 투입했습니다!");
+      showToast("ok", "🛡️ 후속 예비병 +150명을 긴급 증원 투입했습니다!");
     },
     [loopActiveBattleKind, showToast]
   );
@@ -509,7 +530,7 @@ export function GameViewportClient({
           },
         ]);
       }
-      setLoopBattleEndsAtMs(now + totalBattleSec * 1000);
+      setLoopPhaseEndsAtMs(now + totalBattleSec * 1000);
       setLoopStep("REDEPLOY_BATTLE");
       if (loopTimerRef.current !== null) window.clearTimeout(loopTimerRef.current);
       loopTimerRef.current = window.setTimeout(() => {
@@ -519,14 +540,28 @@ export function GameViewportClient({
     [ambientAi.garrisons, firstLoopTarget, snapshot.myPlayer, starterGeneral, resolveCurrentLoopBattle]
   );
 
-  const handleInstantRedeployAfterDefeat = useCallback(() => {
-    setLoopDefeatReturnEndsAtMs(null);
-    setLoopTroops(PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER + 100);
-    setLoopStamina(PLAYER_LOOP_NUMBERS.MAX_STAMINA);
-    soundEngine.playWarDrum();
-    showToast("ok", "⛺ 막사 보충 완료! (전력 1,100 · 체력 100) 즉시 재출격 준비가 되었습니다.");
-    setLoopStep("BARRACKS_REDEPLOY");
-  }, [showToast]);
+  const handleDefeatRedeployChoice = useCallback(
+    (mode: "IMMEDIATE" | "FULL_PREP") => {
+      const plan = calculateDefeatRecoveryPlan({ remainingTroops: loopTroops, currentStamina: loopStamina });
+      setLoopDefeatReturnEndsAtMs(null);
+      soundEngine.playWarDrum();
+      if (mode === "IMMEDIATE") {
+        showToast(
+          "ok",
+          `⚡ [바로 재출격] 비용 0 · 대기 0초! 잔여 전력 ${plan.immediateRedeployTroops} 그대로 속공 재도전합니다.`
+        );
+      } else {
+        setLoopTroops(plan.fullPrepTroops + 150);
+        setLoopStamina(plan.fullPrepStamina);
+        showToast(
+          "ok",
+          `⛺ [정비 후 재출격] 보충 비용(식량 ${plan.refillFoodCost}/목재 ${plan.refillWoodCost}/철광 ${plan.refillIronCost}) · 정비 ${plan.effectiveFullPrepSeconds}초 완료 → 전력 1,150 재도전!`
+        );
+      }
+      setLoopStep("PATROL_VICTORY_NEXT");
+    },
+    [loopTroops, loopStamina, showToast]
+  );
 
   const squadTroopById = useMemo(() => {
     const map = new Map(snapshot.mySquads.map((sq) => [sq.id, sq.troopType]));
@@ -732,6 +767,69 @@ export function GameViewportClient({
     onZoomTo: (zoom) => setZoomCommand({ targetZoom: zoom, nonce: Date.now() }),
     onToast: showToast,
   });
+
+  const handleStartRoadConstruction = useCallback(
+    (opt: RoadEngineerPlanOption) => {
+      const now = Date.now();
+      setLoopSelectedRoad(opt);
+      setLoopMidDecisionNote(null);
+      siegeArena.visualizeSecondChainStage("ROAD_BUILDING");
+      setLoopPhaseEndsAtMs(now + opt.buildDurationSec * 1000);
+      setLoopStep("SECOND_CHAIN_ROAD_BUILDING");
+      if (loopTimerRef.current !== null) window.clearTimeout(loopTimerRef.current);
+      loopTimerRef.current = window.setTimeout(() => {
+        setLoopPhaseEndsAtMs(null);
+        siegeArena.visualizeSecondChainStage("ROAD_DONE");
+        showToast("ok", "✓ 공성 도로 4칸 완성! 이제 도로 위 충차 운송 호위 편성을 결정하세요.");
+      }, opt.buildDurationSec * 1000);
+    },
+    [siegeArena, showToast]
+  );
+
+  const handleStartConvoyAndAmbush = useCallback(
+    (opt: ConvoyEscortOption) => {
+      const now = Date.now();
+      setLoopSelectedEscort(opt);
+      setLoopStamina((prev) => Math.max(0, prev - opt.staminaExtraCost));
+      setLoopMidDecisionNote(null);
+      siegeArena.visualizeSecondChainStage("CONVOY_AMBUSH");
+      const ambushSec = opt.escortSquadCount === 0 ? 22 : opt.escortSquadCount >= 4 ? 14 : 18;
+      setLoopPhaseEndsAtMs(now + ambushSec * 1000);
+      setLoopStep("SECOND_CHAIN_AMBUSH");
+      showToast("ok", `⚠️ 병목 관문 AI 습격 예고(${ambushSec}초)! 대기 중 정찰·증원·우회로 충차를 방어하세요!`);
+      if (loopTimerRef.current !== null) window.clearTimeout(loopTimerRef.current);
+      loopTimerRef.current = window.setTimeout(() => {
+        setLoopPhaseEndsAtMs(null);
+        siegeArena.visualizeSecondChainStage("ONE_TICK_LOCKED");
+        setLoopStep("SECOND_CHAIN_ONE_TICK");
+        showToast("ok", "🛡️ 병목 돌파 → 성벽 1틱 임계선 도달! [⚔ 근접 막타 투입!]으로 함락하세요!");
+      }, ambushSec * 1000);
+    },
+    [siegeArena, showToast]
+  );
+
+  const handleFinishCurrentPhaseNow = useCallback(() => {
+    if (loopTimerRef.current !== null) {
+      window.clearTimeout(loopTimerRef.current);
+      loopTimerRef.current = null;
+    }
+    if (loopStep === "MARCHING_AND_BATTLE" || loopStep === "REDEPLOY_BATTLE") {
+      resolveCurrentLoopBattle();
+      return;
+    }
+    if (loopStep === "SECOND_CHAIN_ROAD_BUILDING") {
+      setLoopPhaseEndsAtMs(null);
+      siegeArena.visualizeSecondChainStage("ROAD_DONE");
+      showToast("ok", "✓ 공성 도로 4칸 완성! 다음 버튼으로 충차 운송 편성을 진행하세요.");
+      return;
+    }
+    if (loopStep === "SECOND_CHAIN_AMBUSH") {
+      setLoopPhaseEndsAtMs(null);
+      siegeArena.visualizeSecondChainStage("ONE_TICK_LOCKED");
+      setLoopStep("SECOND_CHAIN_ONE_TICK");
+      showToast("ok", "🛡️ 병목 호위 교전 돌파! 이제 성벽 1틱 공방에서 근접 막타를 투입하세요!");
+    }
+  }, [loopStep, resolveCurrentLoopBattle, siegeArena, showToast]);
 
   const handleTriggerAiTick = useCallback(
     async (silent = false) => {
@@ -1402,7 +1500,32 @@ export function GameViewportClient({
         </div>
       )}
 
-      {/* 첫 15분 플레이어 코어 루프 가이드 (3택1 · 첫 목표 화살표 · 행군 중 결정 · 승리 자원 2택 · 실제 재출격 · 공성+연참 둘 다 체험) */}
+      {/* 상단 공성 체험 4단계(도로 건설→충차 운송→1틱 공방→함락) 독립 1틱 근접 투입 버튼 (A-1: 즉시 완료 모달 금지!) */}
+      {siegeArena.siegeStage === "ONE_TICK_READY" && loopStep !== "SECOND_CHAIN_ONE_TICK" && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[164px] z-[30] flex justify-center px-3">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-xl border-2 border-[#FACC15] bg-[#16120B]/96 px-3.5 py-2 text-xs text-amber-100 shadow-[0_0_28px_rgba(250,204,21,0.45)]">
+            <span className="font-black text-[#FEF08A]">
+              🛡️ [3/4 1틱 공방 임계선] 원거리 마무리 불가 — 근접 투입 타이밍!
+            </span>
+            <button
+              type="button"
+              onClick={() => siegeArena.executeManualFinalTickCapture("RANGED_SQUAD")}
+              className="rounded border border-slate-500 bg-slate-900 px-2.5 py-1 text-[10.5px] font-bold text-slate-200 hover:bg-slate-800"
+            >
+              🏹 원거리 시도
+            </button>
+            <button
+              type="button"
+              onClick={() => siegeArena.executeManualFinalTickCapture("FINAL_TICK_ASSAULT")}
+              className="tactics-btn-gold animate-pulse rounded px-3 py-1 text-[11px] font-black"
+            >
+              ⚔ 근접 막타 투입! (함락)
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 첫 15분 플레이어 루프 + 두 번째 목표 사슬(7~15분) 통합 가이드 */}
       {modal === "NONE" && !selectedTile && !selectedCity && !devLabOpen && (
         <FirstSessionLoopOverlay
           step={loopStep}
@@ -1413,9 +1536,12 @@ export function GameViewportClient({
           activeMidDecisionNote={loopMidDecisionNote}
           currentStamina={loopStamina}
           currentTroops={loopTroops}
-          battleEndsAtMs={loopBattleEndsAtMs}
+          totalBattlesFought={loopTotalBattles}
+          phaseEndsAtMs={loopPhaseEndsAtMs}
           defeatReturnEndsAtMs={loopDefeatReturnEndsAtMs}
           investmentChoice={loopInvestment}
+          selectedRoadOption={loopSelectedRoad}
+          selectedEscortOption={loopSelectedEscort}
           seenSiegeShowcase={loopSeenSiege}
           seenStreakShowcase={loopSeenStreak}
           onPickStarter={(choice) => {
@@ -1434,18 +1560,28 @@ export function GameViewportClient({
             }
           }}
           onDispatchFirstBattle={handleDispatchFirstLoopBattle}
-          onMidMarchDecision={handleMidMarchDecision}
-          onFinishBattleNow={resolveCurrentLoopBattle}
+          onMidWaitDecision={handleMidWaitDecision}
+          onFinishPhaseNow={handleFinishCurrentPhaseNow}
           onSelectVictoryInvestment={handleSelectVictoryInvestment}
           onRedeployRealBattle={handleRedeployRealBattle}
-          onInstantRedeployAfterDefeat={handleInstantRedeployAfterDefeat}
+          onDefeatRedeployChoice={handleDefeatRedeployChoice}
+          onStartRoadConstruction={handleStartRoadConstruction}
+          onProceedToConvoy={() => setLoopStep("SECOND_CHAIN_CONVOY")}
+          onStartConvoyAndAmbush={handleStartConvoyAndAmbush}
+          onTryOneTickAttack={(kind) => {
+            const ok = siegeArena.executeManualFinalTickCapture(kind);
+            if (ok) {
+              setLoopSeenSiege(true);
+              setLoopStep("SECOND_CHAIN_FINALE");
+            }
+          }}
           onLaunchSiegeOrStreak={(kind) => {
             if (kind === "SIEGE") {
               setLoopSeenSiege(true);
               siegeArena.launchCitySiegeWithNpcRetreatDemo();
             } else {
               setLoopSeenStreak(true);
-              // B-8: DEV 시연과 완전히 동일한 인-월드 연참·천하무쌍 볼링 연출 재사용!
+              // A-2: 14부대 볼링 스트라이크 → 10연참 이상 '천하무쌍' 28px 황금 붓글씨까지 확정 도달!
               siegeArena.launchBowlingStrikeDemo("SIEGE_CONVOY");
             }
           }}

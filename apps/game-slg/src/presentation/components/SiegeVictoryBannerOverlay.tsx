@@ -11,6 +11,7 @@ export interface SiegeVictorySummary {
   readonly lastHitNickname: string;
   readonly donationItemLabel: string;
   readonly donationRecipient?: string;
+  readonly nextSeasonGoalLabel?: string;
 }
 
 interface SiegeVictoryBannerOverlayProps {
@@ -130,6 +131,12 @@ export function SiegeVictoryBannerOverlay({
             </div>
             <p className="mt-0.5 text-[10px] text-emerald-100/85">
               기부처: <strong className="text-white">{summary.donationRecipient ?? "지역아동센터 연합회 (PosMul K-물품기부)"}</strong> · 수성 완료 시 승리 동맹 명의로 실제 전달
+            </p>
+            <p className="mt-1 border-t border-emerald-400/25 pt-1 text-[10px] font-bold text-amber-200">
+              🚩 다음 시즌 목표:{" "}
+              <span className="text-white">
+                {summary.nextSeasonGoalLabel ?? "연맹 집결 3성채 동시 공략 · 주성 Lv.10 · 천하 패업 명예의 전당 진입"}
+              </span>
             </p>
           </div>
         </div>

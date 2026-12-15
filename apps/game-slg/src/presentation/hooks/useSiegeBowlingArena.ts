@@ -85,6 +85,9 @@ export function useSiegeBowlingArena({
   const [defeatBrandSkin, setDefeatBrandSkin] = useState<DefeatBrandSkinId>("FLAME_BRAND");
   const [activeStatusText, setActiveStatusText] = useState<string | null>(null);
   const [victorySummary, setVictorySummary] = useState<SiegeVictorySummary | null>(null);
+  const [siegeStage, setSiegeStage] = useState<
+    "IDLE" | "ROAD_BUILD" | "CONVOY_MARCH" | "ONE_TICK_READY" | "CAPTURED"
+  >("IDLE");
   const timersRef = useRef<number[]>([]);
 
   const clearTimers = useCallback(() => {
@@ -99,6 +102,7 @@ export function useSiegeBowlingArena({
     setOverlay(EMPTY_OVERLAY);
     setActiveStatusText(null);
     setVictorySummary(null);
+    setSiegeStage("IDLE");
   }, [clearTimers]);
 
   const resolveMyHero = useCallback(() => {
@@ -390,12 +394,13 @@ export function useSiegeBowlingArena({
     const maxDur = 4_000_000;
     const limitFloor = getSiegeLastTickLimitFloor(maxDur); // 200,000 (5%)
 
-    // 4칸 연속 공성 도로 체인 (막사 → 벽력차 → 보강 충차 → 성문 앞)
-    const roadChain: SiegeRoadTileNode[] = [
-      { q: Math.max(1, roadQ - 1), r: Math.min(39, roadR + 1), completed: true },
-      { q: roadQ, r: roadR, completed: true },
-      { q: trebQ, r: trebR, completed: true },
-      { q: siegeQ, r: siegeR, completed: true },
+    // 1단계(도로 건설) → 2단계(충차 운송) → 3단계(1틱 공방 임계선 대기) → 4단계(플레이어 근접 투입 막타 함락)
+    // 즉시 완료 모달 금지! 반드시 4단계를 화면에서 순차 체험하고 플레이어 근접 막타 버튼으로 함락!
+    const roadChainInitial: SiegeRoadTileNode[] = [
+      { q: Math.max(1, roadQ - 1), r: Math.min(39, roadR + 1), completed: false },
+      { q: roadQ, r: roadR, completed: false },
+      { q: trebQ, r: trebR, completed: false },
+      { q: siegeQ, r: siegeR, completed: false },
     ];
 
     // 48가닥 Additive 대군 공성 행군선 부채꼴!
@@ -412,12 +417,21 @@ export function useSiegeBowlingArena({
         targetQ: targetCity.centerQ,
         targetR: targetCity.centerR,
         colorHex: i % 4 === 0 ? "#FACC15" : "#38BDF8",
-        startMs: t0,
-        endMs: t0 + 13_000,
+        startMs: t0 + 2200,
+        endMs: t0 + 24_000,
       });
     }
 
-    const siegeSites: ActiveSiegeSiteMarker[] = [
+    const initialRoadSite: ActiveSiegeSiteMarker = {
+      id: `siege-road-${t0}`,
+      q: roadQ,
+      r: roadR,
+      kind: "ROAD_CONSTRUCTION",
+      title: "공성 보급 도로 건설 중",
+      stackCount: 10,
+    };
+
+    const fullSiegeSites: ActiveSiegeSiteMarker[] = [
       {
         id: `siege-ram-${t0}`,
         q: siegeQ,
@@ -443,7 +457,7 @@ export function useSiegeBowlingArena({
         q: roadQ,
         r: roadR,
         kind: "ROAD_CONSTRUCTION",
-        title: "공성 보급 도로",
+        title: "공성 도로 완공",
         stackCount: 10,
       },
     ];
@@ -484,10 +498,11 @@ export function useSiegeBowlingArena({
       },
     ];
 
+    setSiegeStage("ROAD_BUILD");
     setOverlay({
       forwardCamps,
-      roadChain,
-      siegeSites,
+      roadChain: roadChainInitial,
+      siegeSites: [initialRoadSite],
       additiveRays,
       projectiles: [],
       spriteMovements: [],
@@ -502,17 +517,72 @@ export function useSiegeBowlingArena({
         limitFloor,
         aliveGarrisonSquads: 6,
         totalGarrisonSquads: 6,
-        phaseText: "① 수비병 NPC 성문 출격 교전",
-        burningIntensity: 0.28,
+        phaseText: "① 도로 건설 중 (공병 10부대 투입)",
+        burningIntensity: 0.15,
       },
-      shakeUntilMs: t0 + 280,
-      shakeIntensity: 4,
+      shakeUntilMs: t0 + 220,
+      shakeIntensity: 3,
     });
 
-    setActiveStatusText(`🏰 ${targetCity.name} 총공성 개시! 수비병 NPC 6부대 성문 외곽 출격!`);
-    onToast("ok", `🏰 [${targetCity.name}] 충차·벽력차 총공성 + 수비병 NPC 성내 본진(집) 귀환 시연!`);
+    setActiveStatusText(`🛣️ [1/4 도로 건설] ${targetCity.name} 전선 공성 도로 4칸 부설 중...`);
+    onToast("ok", `🛣️ [1/4 도로 건설] 공성 과정 시작: 도로 건설 → 충차 운송 → 1틱 공방 → 함락!`);
 
-    // 수비병 NPC 6부대 출격 지점 (외곽 2~3칸 공성 전선으로 뚜렷하게 튀어나왔다가 성채 본진(집)으로 쫓겨 들어감!)
+    // ① 도로 4칸 순차 완공 (0.5s, 1.0s, 1.5s, 2.0s)
+    roadChainInitial.forEach((_, rIdx) => {
+      const roadTimer = window.setTimeout(() => {
+        setOverlay((prev) => ({
+          ...prev,
+          roadChain: prev.roadChain.map((node, i) => (i <= rIdx ? { ...node, completed: true } : node)),
+          liveCityHud: prev.liveCityHud
+            ? {
+                ...prev.liveCityHud,
+                phaseText:
+                  rIdx === roadChainInitial.length - 1
+                    ? "② 도로 완공! 충차 도로 운송 개시"
+                    : `① 도로 건설 (${rIdx + 1}/4칸 완공)`,
+              }
+            : null,
+        }));
+      }, (rIdx + 1) * 500);
+      timersRef.current.push(roadTimer);
+    });
+
+    // ② T=2.2s: 도로 완공 → 충차 도로 운송 & 호위 교전 진입!
+    const convoyTimer = window.setTimeout(() => {
+      const now = Date.now();
+      setSiegeStage("CONVOY_MARCH");
+      soundEngine.playMarchCavalry();
+      const convoyMove: SpriteUnitMovementEvent = {
+        id: `convoy-advance-${now}`,
+        spriteKind: "ENGINEER_CONVOY",
+        mode: "NPC_SORTIE",
+        originQ: roadQ,
+        originR: roadR,
+        targetQ: siegeQ,
+        targetR: siegeR,
+        startMs: now,
+        endMs: now + 1800,
+        badgeText: "🚛 충차 도로 운송 (호위 동행)",
+        hpRatio: 1.0,
+        defeatBrand: "NONE",
+      };
+      setOverlay((prev) => ({
+        ...prev,
+        siegeSites: fullSiegeSites,
+        spriteMovements: [...prev.spriteMovements.filter((m) => m.endMs > now), convoyMove],
+        liveCityHud: prev.liveCityHud
+          ? {
+              ...prev.liveCityHud,
+              phaseText: "② 충차 도로 운송 · 성문 호위 교전!",
+              burningIntensity: 0.35,
+            }
+          : null,
+      }));
+      setActiveStatusText(`🚛 [2/4 충차 운송] 완공된 도로 위로 보강 충차·벽력차 진격!`);
+    }, 2200);
+    timersRef.current.push(convoyTimer);
+
+    // 수비병 NPC 6부대 출격 → 패퇴 귀환 (T=2.6s~)
     const npcFrontlineSpots: ReadonlyArray<{ readonly q: number; readonly r: number; readonly label: string }> = [
       { q: siegeQ, r: siegeR, label: "금군 선봉 수비대" },
       { q: Math.max(1, center.q - 2), r: center.r, label: "서성문 철갑 창병대" },
@@ -523,10 +593,9 @@ export function useSiegeBowlingArena({
     ];
 
     npcFrontlineSpots.forEach((spot, idx) => {
-      const sortieAt = 300 + idx * 520;
-      const retreatAt = 1500 + idx * 720;
+      const sortieAt = 2600 + idx * 420;
+      const retreatAt = 3500 + idx * 540;
 
-      // A) 성채 본진 → 외곽 2~3칸 공성 전선으로 붉은 깃발 수비병 NPC 출격!
       const sortieTimer = window.setTimeout(() => {
         const now = Date.now();
         const sortieEv: SpriteUnitMovementEvent = {
@@ -538,7 +607,7 @@ export function useSiegeBowlingArena({
           targetQ: spot.q,
           targetR: spot.r,
           startMs: now,
-          endMs: now + 1050,
+          endMs: now + 950,
           badgeText: `⚔ ${spot.label} 출격!`,
           hpRatio: 1.0,
           curveOffset: (idx % 2 === 0 ? 1 : -1) * 18,
@@ -551,7 +620,6 @@ export function useSiegeBowlingArena({
       }, sortieAt);
       timersRef.current.push(sortieTimer);
 
-      // B) 격파 → 외곽 전선에서 성문 통과 → 성채 중앙 본진(집)으로 패퇴 귀환!!
       const retreatTimer = window.setTimeout(() => {
         const now = Date.now();
         const streakCount = idx + 1;
@@ -568,8 +636,8 @@ export function useSiegeBowlingArena({
           targetQ: center.q,
           targetR: center.r,
           startMs: now,
-          endMs: now + 2750,
-          badgeText: `🏠 ${targetCity.name} 본진(집) 귀환!`,
+          endMs: now + 2400,
+          badgeText: `🏠 ${targetCity.name} 본진 귀환!`,
           speechBubble: NPC_RETREAT_LINES[idx % NPC_RETREAT_LINES.length],
           curveOffset: (idx % 2 === 0 ? -1 : 1) * 24,
           defeatBrand: defeatBrandSkin,
@@ -587,7 +655,7 @@ export function useSiegeBowlingArena({
                 playerNickname: hero.nickname,
                 portraitUrl: hero.portraitUrl,
                 skinId: killStreakSkin,
-                tauntMessage: streakCount >= 4 ? skin.defaultTaunt : undefined,
+                tauntMessage: streakCount >= 5 ? skin.defaultTaunt : undefined,
               }
             : null;
 
@@ -599,48 +667,37 @@ export function useSiegeBowlingArena({
             ? {
                 ...prev.liveCityHud,
                 aliveGarrisonSquads: aliveLeft,
-                phaseText:
-                  aliveLeft === 0
-                    ? "③ 수비군 전멸 · 최후 1틱 막타 쟁탈!"
-                    : `② 수비병 격파 → 성내 귀환 중!`,
               }
             : null,
           shakeUntilMs: now + 220,
           shakeIntensity: streakCount >= 5 ? 6 : 3.5,
         }));
-        setActiveStatusText(
-          `🏠 ${spot.label} 격파 → ${targetCity.name} 성내 본진(집)으로 도주 귀환 중! (${streakCount}/6)`
-        );
       }, retreatAt);
       timersRef.current.push(retreatTimer);
     });
 
-    // Phase 2: 벽력차 불타는 투석 바위 포물선 + 보강 충차 타격 → 내구도 급감 → 1틱 Limit 잠금 → 마지막 일격!
+    // ③ 성벽 타격 → 1틱 공방 임계선(5%) 도달까지 진행 후 대기 (즉시 완료 모달 금지! 플레이어가 근접 막타 타이밍 버튼으로 직접 함락!)
     const hitTimeline: ReadonlyArray<{
       readonly fireAtMs: number;
       readonly impactAtMs: number;
-      readonly kind: "SIEGE_ENGINE" | "FINAL_TICK_ASSAULT";
-      readonly engine?: "SIEGE_RAM_HEAVY" | "SIEGE_TREBUCHET";
+      readonly engine: "SIEGE_RAM_HEAVY" | "SIEGE_TREBUCHET";
       readonly displayDmg: number;
       readonly nextSimDur: number;
       readonly aliveGarrison: number;
       readonly label: string;
       readonly burning: number;
     }> = [
-      { fireAtMs: 1100, impactAtMs: 1850, kind: "SIEGE_ENGINE", engine: "SIEGE_TREBUCHET", displayDmg: 600, nextSimDur: 2_680_000, aliveGarrison: 5, label: "벽력차 화염 투석", burning: 0.45 },
-      { fireAtMs: 2100, impactAtMs: 2850, kind: "SIEGE_ENGINE", engine: "SIEGE_RAM_HEAVY", displayDmg: 690, nextSimDur: 1_540_000, aliveGarrison: 4, label: "보강 충차 성문 강타", burning: 0.68 },
-      { fireAtMs: 3100, impactAtMs: 3850, kind: "SIEGE_ENGINE", engine: "SIEGE_TREBUCHET", displayDmg: 600, nextSimDur: limitFloor, aliveGarrison: 2, label: "🛡️ 1틱 공방 Limit 도달!", burning: 0.92 },
-      { fireAtMs: 4200, impactAtMs: 4950, kind: "SIEGE_ENGINE", engine: "SIEGE_RAM_HEAVY", displayDmg: 690, nextSimDur: limitFloor, aliveGarrison: 1, label: "🛡️ 공성병기 Limit 저지!", burning: 1.0 },
-      { fireAtMs: 5850, impactAtMs: 6550, kind: "FINAL_TICK_ASSAULT", displayDmg: 330, nextSimDur: 0, aliveGarrison: 0, label: `마지막 일격: ${hero.nickname}`, burning: 1.0 },
+      { fireAtMs: 3600, impactAtMs: 4300, engine: "SIEGE_TREBUCHET", displayDmg: 600, nextSimDur: 2_680_000, aliveGarrison: 4, label: "벽력차 화염 투석", burning: 0.45 },
+      { fireAtMs: 4600, impactAtMs: 5300, engine: "SIEGE_RAM_HEAVY", displayDmg: 690, nextSimDur: 1_540_000, aliveGarrison: 2, label: "보강 충차 성문 강타", burning: 0.72 },
+      { fireAtMs: 5700, impactAtMs: 6400, engine: "SIEGE_TREBUCHET", displayDmg: 600, nextSimDur: limitFloor, aliveGarrison: 0, label: "🛡️ 1틱 임계 도달! 원거리 마무리 불가", burning: 0.96 },
     ];
 
     hitTimeline.forEach((step, idx) => {
-      // 불타는 투석 바위 포물선 발사
       const fireTimer = window.setTimeout(() => {
         const now = Date.now();
         const proj: SiegeProjectileEvent = {
           id: `boulder-${idx}-${now}`,
-          kind: step.kind === "FINAL_TICK_ASSAULT" ? "ARROW_VOLLEY" : "FIRE_BOULDER",
+          kind: "FIRE_BOULDER",
           originQ: step.engine === "SIEGE_RAM_HEAVY" ? siegeQ : trebQ,
           originR: step.engine === "SIEGE_RAM_HEAVY" ? siegeR : trebR,
           targetQ: center.q,
@@ -656,100 +713,250 @@ export function useSiegeBowlingArena({
       }, step.fireAtMs);
       timersRef.current.push(fireTimer);
 
-      // 성벽 직격 폭발 + 굵은 흰색 690/600 숫자 + 내구도 바 실시간 갱신 + 화면 쉐이크!
       const impactTimer = window.setTimeout(() => {
         const now = Date.now();
-        const check = evaluateSiegeWallHit({
-          currentDurability: step.kind === "FINAL_TICK_ASSAULT" ? limitFloor : step.nextSimDur + 690,
-          maxDurability: maxDur,
-          sourceKind: step.kind,
-          engineType: step.engine,
-          rawDamage: step.displayDmg,
-          attackerName: hero.nickname,
-          aliveGarrisonSquads: step.aliveGarrison,
-        });
-
-        if (check.capturedByFinalTick) {
-          soundEngine.playFanfare(true);
-        } else {
-          soundEngine.playCatapultHit();
-        }
-
+        soundEngine.playCatapultHit();
+        const isLimit = step.nextSimDur === limitFloor;
         const popEv: SiegeWallTickPopEvent = {
           id: `wall-hit-${idx}-${now}`,
           q: center.q,
           r: center.r,
           startMs: now,
-          endMs: now + (check.capturedByFinalTick ? 3000 : 1500),
+          endMs: now + 1800,
           damageValue: step.displayDmg,
           sourceLabel: step.label,
-          isLimitWarning: step.nextSimDur === limitFloor && !check.capturedByFinalTick,
-          isFinalCapture: check.capturedByFinalTick,
+          isLimitWarning: isLimit,
+          isFinalCapture: false,
         };
 
         setOverlay((prev) => ({
           ...prev,
           siegeSites: prev.siegeSites.map((s) =>
-            s.id === `siege-ram-${t0}`
-              ? { ...s, limitLocked: step.nextSimDur === limitFloor }
-              : s
+            s.id === `siege-ram-${t0}` ? { ...s, limitLocked: isLimit } : s
           ),
           wallTickPops: [...prev.wallTickPops.filter((p) => p.endMs > now), popEv],
           liveCityHud: prev.liveCityHud
             ? {
                 ...prev.liveCityHud,
                 currentDurability: step.nextSimDur,
+                aliveGarrisonSquads: step.aliveGarrison,
                 burningIntensity: step.burning,
-                phaseText: check.capturedByFinalTick
-                  ? `👑 ${targetCity.name} 함락 성공!!`
-                  : step.nextSimDur === limitFloor
-                    ? "🛡️ 1틱 공방 Limit — 수비 전멸 후 막타!"
-                    : "② 충차·벽력차 성벽 집중 타격!",
+                phaseText: isLimit
+                  ? "③ 1틱 공방 임계! [근접 막타 투입] 대기 중"
+                  : "③ 충차·벽력차 성벽 집중 타격!",
               }
             : null,
-          shakeUntilMs: now + (check.capturedByFinalTick ? 520 : 260),
-          shakeIntensity: check.capturedByFinalTick ? 9 : 5,
+          shakeUntilMs: now + 260,
+          shakeIntensity: 5,
         }));
-        setActiveStatusText(check.feedbackLabel);
 
-        // 함락 직후 천하결전 스타일 금빛 [점령 성공] 결산 모달 오픈!
-        if (check.capturedByFinalTick) {
-          const modalTimer = window.setTimeout(() => {
-            setVictorySummary({
-              cityName: targetCity.name,
-              allianceName: "호표기",
-              elapsedLabel: "35분 41초",
-              killTop3: [
-                { nickname: "산군", score: 593_737 },
-                { nickname: "곽가", score: 445_923 },
-                { nickname: "갈수록", score: 418_780 },
-              ],
-              siegeTop3: [
-                { nickname: "전위", score: 87_300 },
-                { nickname: "비파", score: 87_025 },
-                { nickname: "법정", score: 81_475 },
-              ],
-              lastHitNickname: hero.nickname,
-              donationItemLabel: targetCity.bounty?.bountyTitle || "PosMul K-물품기부 패키지",
-              donationRecipient:
-                targetCity.bounty?.sponsorName
-                  ? `${targetCity.regionName} 지역아동센터 · ${targetCity.bounty.sponsorName} 후원`
-                  : `${targetCity.regionName} 지역아동센터 연합회 (K-물품기부)`,
-            });
-          }, 1500);
-          timersRef.current.push(modalTimer);
-
-          // 공성 시연 종료 후 잔여 시연 라벨 확실히 정리
-          const endCleanup = window.setTimeout(() => {
-            setOverlay(EMPTY_OVERLAY);
-            setActiveStatusText(null);
-          }, 4200);
-          timersRef.current.push(endCleanup);
+        if (isLimit) {
+          setSiegeStage("ONE_TICK_READY");
+          setActiveStatusText(
+            `🛡️ [3/4 1틱 공방] 성벽 5% 임계선 도달! 원거리 마무리 불가 → 하단 [⚔ 근접 막타 투입!]을 눌러 함락하세요!`
+          );
+          onToast("ok", "🛡️ 1틱 공방 임계 도달! 하단 [⚔ 근접 막타 투입!] 버튼으로 성벽을 함락하세요!");
+        } else {
+          setActiveStatusText(`💥 [3/4 성벽 타격] ${step.label} (-${step.displayDmg})`);
         }
       }, step.impactAtMs);
       timersRef.current.push(impactTimer);
     });
   }, [clearTimers, resolveMyHero, cities, killStreakSkin, defeatBrandSkin, onFocusCoord, onZoomTo, onToast]);
+
+  /**
+   * 2-b. [성벽 1틱 공방 — 플레이어 근접 막타 투입 실행] (B-8 & A-1: 원거리 불가, 근접 투입으로만 함락!)
+   */
+  const executeManualFinalTickCapture = useCallback(
+    (sourceKind: "RANGED_SQUAD" | "FINAL_TICK_ASSAULT") => {
+      const targetCity = cities[0];
+      if (!targetCity) return false;
+      const hero = resolveMyHero();
+      const maxDur = 4_000_000;
+      const limitFloor = getSiegeLastTickLimitFloor(maxDur);
+      const check = evaluateSiegeWallHit({
+        currentDurability: limitFloor,
+        maxDurability: maxDur,
+        sourceKind,
+        rawDamage: 330,
+        attackerName: hero.nickname,
+        aliveGarrisonSquads: 0,
+      });
+
+      if (!check.capturedByFinalTick) {
+        soundEngine.playSwordClash();
+        onToast("err", check.feedbackLabel);
+        setActiveStatusText(check.feedbackLabel);
+        return false;
+      }
+
+      const now = Date.now();
+      soundEngine.playFanfare(true);
+      const popEv: SiegeWallTickPopEvent = {
+        id: `wall-final-${now}`,
+        q: targetCity.centerQ,
+        r: targetCity.centerR,
+        startMs: now,
+        endMs: now + 2800,
+        damageValue: 330,
+        sourceLabel: `마지막 일격: ${hero.nickname}`,
+        isFinalCapture: true,
+      };
+      setSiegeStage("CAPTURED");
+      setOverlay((prev) => ({
+        ...prev,
+        wallTickPops: [...prev.wallTickPops.filter((p) => p.endMs > now), popEv],
+        liveCityHud: prev.liveCityHud
+          ? {
+              ...prev.liveCityHud,
+              currentDurability: 0,
+              aliveGarrisonSquads: 0,
+              burningIntensity: 1.0,
+              phaseText: `④ 👑 ${targetCity.name} 함락 성공!!`,
+            }
+          : null,
+        shakeUntilMs: now + 520,
+        shakeIntensity: 9,
+      }));
+      setActiveStatusText(`👑 [4/4 함락 성공] 마지막 일격: ${hero.nickname}! 기부물품 수성 개시!`);
+
+      const modalTimer = window.setTimeout(() => {
+        setVictorySummary({
+          cityName: targetCity.name,
+          allianceName: "호표기",
+          elapsedLabel: "12분 10초",
+          killTop3: [
+            { nickname: hero.nickname, score: 593_737 },
+            { nickname: "곽가", score: 445_923 },
+            { nickname: "산군", score: 418_780 },
+          ],
+          siegeTop3: [
+            { nickname: hero.nickname, score: 87_300 },
+            { nickname: "전위", score: 87_025 },
+            { nickname: "법정", score: 81_475 },
+          ],
+          lastHitNickname: hero.nickname,
+          donationItemLabel: targetCity.bounty?.bountyTitle || "PosMul K-물품기부 패키지",
+          donationRecipient: targetCity.bounty?.sponsorName
+            ? `${targetCity.regionName} 지역아동센터 · ${targetCity.bounty.sponsorName} 후원`
+            : `${targetCity.regionName} 지역아동센터 연합회 (K-물품기부)`,
+          nextSeasonGoalLabel: "연맹 집결 3성채 동시 공략 · 주성 Lv.10 · 천하 패업 랭킹 진입",
+        });
+      }, 1100);
+      timersRef.current.push(modalTimer);
+
+      const endCleanup = window.setTimeout(() => {
+        setOverlay(EMPTY_OVERLAY);
+        setActiveStatusText(null);
+        setSiegeStage("IDLE");
+      }, 4200);
+      timersRef.current.push(endCleanup);
+      return true;
+    },
+    [cities, resolveMyHero, onToast]
+  );
+
+  /**
+   * 2-c. 두 번째 목표 사슬 전용 맵 시각화 헬퍼 (도로 4칸 건설 / 충차 운송+병목 습격 / 1틱 공방 대기)
+   */
+  const visualizeSecondChainStage = useCallback(
+    (stage: "ROAD_BUILDING" | "ROAD_DONE" | "CONVOY_AMBUSH" | "ONE_TICK_LOCKED") => {
+      const targetCity = cities[0];
+      if (!targetCity) return;
+      const now = Date.now();
+      const siegeQ = Math.max(2, targetCity.centerQ - 2);
+      const siegeR = Math.min(38, targetCity.centerR + 1);
+      const trebQ = Math.max(2, targetCity.centerQ - 3);
+      const trebR = Math.min(38, targetCity.centerR + 2);
+      const roadQ = Math.max(2, targetCity.centerQ - 4);
+      const roadR = Math.min(38, targetCity.centerR + 3);
+      const maxDur = 4_000_000;
+      const limitFloor = getSiegeLastTickLimitFloor(maxDur);
+
+      onFocusCoord(stage === "ONE_TICK_LOCKED" ? targetCity.centerQ : siegeQ, stage === "ONE_TICK_LOCKED" ? targetCity.centerR : siegeR);
+
+      const roadNodes: SiegeRoadTileNode[] = [
+        { q: Math.max(1, roadQ - 1), r: Math.min(39, roadR + 1), completed: true },
+        { q: roadQ, r: roadR, completed: stage !== "ROAD_BUILDING" },
+        { q: trebQ, r: trebR, completed: stage !== "ROAD_BUILDING" },
+        { q: siegeQ, r: siegeR, completed: stage !== "ROAD_BUILDING" },
+      ];
+
+      if (stage === "ROAD_BUILDING" || stage === "ROAD_DONE") {
+        setSiegeStage("ROAD_BUILD");
+        setOverlay({
+          ...EMPTY_OVERLAY,
+          roadChain: roadNodes,
+          siegeSites: [
+            {
+              id: `chain-road-${now}`,
+              q: roadQ,
+              r: roadR,
+              kind: "ROAD_CONSTRUCTION",
+              title: stage === "ROAD_DONE" ? "공성 도로 4칸 완성!" : "공병 도로 건설 중",
+              stackCount: 10,
+            },
+          ],
+        });
+        return;
+      }
+
+      if (stage === "CONVOY_AMBUSH") {
+        setSiegeStage("CONVOY_MARCH");
+        setOverlay({
+          ...EMPTY_OVERLAY,
+          roadChain: roadNodes,
+          siegeSites: [
+            {
+              id: `chain-convoy-${now}`,
+              q: trebQ,
+              r: trebR,
+              kind: "SIEGE_RAM",
+              title: "충차 운송대 · 병목 습격 교전!",
+              stackCount: 10,
+              isHotChokeTile: true,
+              ramTargetQ: targetCity.centerQ,
+              ramTargetR: targetCity.centerR,
+            },
+          ],
+        });
+        return;
+      }
+
+      setSiegeStage("ONE_TICK_READY");
+      setOverlay({
+        ...EMPTY_OVERLAY,
+        roadChain: roadNodes,
+        siegeSites: [
+          {
+            id: `chain-ram-1tick-${now}`,
+            q: siegeQ,
+            r: siegeR,
+            kind: "SIEGE_RAM",
+            title: "보강 충차 (1틱 Limit 잠금)",
+            stackCount: 10,
+            limitLocked: true,
+            isHotChokeTile: true,
+            ramTargetQ: targetCity.centerQ,
+            ramTargetR: targetCity.centerR,
+          },
+        ],
+        liveCityHud: {
+          cityName: targetCity.name,
+          q: targetCity.centerQ,
+          r: targetCity.centerR,
+          currentDurability: limitFloor,
+          maxDurability: maxDur,
+          limitFloor,
+          aliveGarrisonSquads: 0,
+          totalGarrisonSquads: 6,
+          phaseText: "🛡️ 1틱 임계 도달! 근접 막타 투입 대기!",
+          burningIntensity: 0.95,
+        },
+      });
+    },
+    [cities, onFocusCoord]
+  );
 
   /**
    * 3. [3연참 점화 / 천하무쌍 순간 즉시 프리뷰] — 교전 타일 위 인-월드 연출을 4.5초 안정적으로 재현 (화면 전체 팝업 없음!)
@@ -835,6 +1042,7 @@ export function useSiegeBowlingArena({
 
   return {
     overlay,
+    siegeStage,
     killStreakSkin,
     setKillStreakSkin,
     defeatBrandSkin,
@@ -844,6 +1052,8 @@ export function useSiegeBowlingArena({
     closeVictorySummary: () => setVictorySummary(null),
     launchBowlingStrikeDemo,
     launchCitySiegeWithNpcRetreatDemo,
+    executeManualFinalTickCapture,
+    visualizeSecondChainStage,
     launchStreakMomentPreview,
     clearArena,
   };
