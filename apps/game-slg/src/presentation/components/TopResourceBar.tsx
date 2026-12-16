@@ -85,8 +85,8 @@ export function TopResourceBar({
     return () => window.clearInterval(id);
   }, []);
 
-  // A-1 · A-2 · A-4 단일 출처: 상단바 표시 시간당 생산량과 computeSyncedResources 실제 증가량을 1x 정본(배속 뻥튀기 방지)으로 완전 일치!
-  const effectiveResourceSpeed = 1;
+  // C-8 · C-9 · C-10 단일 출처: 상단바 표시 시간당 생산량과 실제 증가 속도를 동일한 season.speedMultiplier로 일치!
+  const effectiveResourceSpeed = Math.max(1, season.speedMultiplier ?? 1);
   const rawLiveRes = player ? computeSyncedResources(player, effectiveResourceSpeed, nowMs) : null;
   const liveRes = rawLiveRes
     ? {
@@ -227,31 +227,31 @@ export function TopResourceBar({
             label="목재"
             value={liveRes.wood}
             cap={storageCap}
-            rate={Math.round(player.hourlyRates.wood ?? 0)}
+            rate={Math.round((player.hourlyRates.wood ?? 0) * effectiveResourceSpeed)}
           />
           <ResourceRateChip
             iconSrc="/assets/ui/resources/res-iron.svg"
             label="철광"
             value={liveRes.iron}
             cap={storageCap}
-            rate={Math.round(player.hourlyRates.iron ?? 0)}
+            rate={Math.round((player.hourlyRates.iron ?? 0) * effectiveResourceSpeed)}
           />
           <ResourceRateChip
             iconSrc="/assets/ui/resources/res-stone.svg"
             label="석재"
             value={liveRes.stone}
             cap={storageCap}
-            rate={Math.round(player.hourlyRates.stone ?? 0)}
+            rate={Math.round((player.hourlyRates.stone ?? 0) * effectiveResourceSpeed)}
           />
           <ResourceRateChip
             iconSrc="/assets/ui/resources/res-food.svg"
             label="식량"
             value={liveRes.food}
             cap={storageCap}
-            rate={Math.round(player.hourlyRates.food ?? 0)}
+            rate={Math.round((player.hourlyRates.food ?? 0) * effectiveResourceSpeed)}
           />
           <span
-            title={`자원별 보관 상한 ${storageCap.toLocaleString()} (상한 도달 시 초과 생산·보상이 버려집니다. 창고 증축으로 확장)`}
+            title={`자원별 보관 상한 ${storageCap.toLocaleString()} (상한 도달/초과 시 기존 초과분은 보존하되 추가 생산 중단 · 보상 초과분 손실)`}
             className={`hidden rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-bold xl:inline ${
               cappedResourceNames.length > 0
                 ? "border-rose-400/70 bg-rose-950/80 text-rose-200 animate-pulse"
@@ -259,7 +259,7 @@ export function TopResourceBar({
             }`}
           >
             {cappedResourceNames.length > 0
-              ? `⚠️ ${cappedResourceNames.join("·")} 상한(${formatCompactNum(storageCap)}) 초과분 손실`
+              ? `⚠️ ${cappedResourceNames.join("·")} 상한(${formatCompactNum(storageCap)}) 생산 중단`
               : `상한 ${formatCompactNum(storageCap)}`}
           </span>
         </div>
@@ -319,7 +319,7 @@ export function TopResourceBar({
           </span>
         </button>
 
-        {/* 배속 표시 */}
+        {/* 배속 표시 (C-9: 생산·행군·타이머 공통 배속 명시) */}
         <button
           type="button"
           onClick={() => {
@@ -328,7 +328,7 @@ export function TopResourceBar({
               onOpenDevLab();
             }
           }}
-          title="현재 시즌 가상 시계 배속 (클릭 시 테스트실)"
+          title={`현재 ${Math.round(season.speedMultiplier)}x 배속 적용 (생산·행군·타이머 공통 · 클릭 시 테스트실)`}
           className={`flex h-7 items-center gap-0.5 rounded border px-1.5 font-mono text-[10px] font-black transition ${
             isAccelerated
               ? "border-emerald-400/70 bg-emerald-950/75 text-emerald-200"
@@ -409,7 +409,7 @@ function ResourceRateChip({
           {formatCompactNum(value)}
         </p>
         <p className="font-mono text-[8.5px] font-semibold text-emerald-300" suppressHydrationWarning>
-          {isCapped ? "상한!" : `+${formatCompactNum(rate)}/h`}
+          {isCapped ? "상한 중단" : `+${formatCompactNum(rate)}/h`}
         </p>
       </div>
     </div>

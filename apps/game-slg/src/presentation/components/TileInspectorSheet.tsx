@@ -14,15 +14,23 @@ import type {
   WorldBossEntity,
 } from "@/domain/entities/game-models";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
-import { TROOP_LABELS, TROOP_SPEED_FACTOR } from "@/domain/value-objects/troop-type";
+import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
+import {
+  isTerminalQueueCommand,
+  MAX_COMMAND_QUEUE_LENGTH,
+  SQUAD_QUEUE_COMMAND_SPECS,
+  type SquadActiveCommandQueue,
+  type SquadQueueCommandItem,
+  type SquadQueueCommandType,
+} from "@/domain/services/command-queue-policy";
 import { evaluateMainCastleEligibility } from "@/domain/services/map-footprint-policy";
 import type { TileGarrisonStack } from "@/domain/services/garrison-stack-breakthrough.service";
 import {
+  calculateUnifiedMarchDurationSeconds,
   predictMarchRoutePlans,
   resolveEffectiveDefenderPower,
   type MarchRouteMode,
 } from "@/domain/services/player-loop-config";
-import { calculateMarchDurationSeconds } from "@/domain/services/territory-policy";
 import {
   calculateMarchMorale,
   getMoraleCombatMultiplier,
@@ -52,7 +60,19 @@ interface TileInspectorSheetProps {
   readonly isPending: boolean;
   readonly roadStepCount?: number;
   readonly autoReplaceVictim?: HexTileEntity | null;
-  readonly onDispatchMarch: (squadId: string, q: number, r: number, autoReturn?: boolean) => void;
+  readonly onDispatchMarch: (
+    squadId: string,
+    q: number,
+    r: number,
+    autoReturn?: boolean,
+    onRoadOverride?: boolean
+  ) => void;
+  readonly commandQueues?: Readonly<Record<string, SquadActiveCommandQueue>>;
+  readonly commandQueueDrafts?: Readonly<Record<string, ReadonlyArray<SquadQueueCommandItem>>>;
+  readonly onAppendQueueDraft?: (squadId: string, item: Omit<SquadQueueCommandItem, "id">) => void;
+  readonly onRemoveQueueDraft?: (squadId: string, index: number) => void;
+  readonly onStartCommandQueue?: (squadId: string) => void;
+  readonly onAbortCommandQueue?: (squadId: string) => void;
   readonly onRecallSquad?: (squadId: string) => void;
   readonly onFieldSupply?: (squadId: string) => void;
   readonly onRelocateCapital?: (q: number, r: number) => void;
@@ -92,13 +112,16 @@ const TERRAIN_KR: Record<string, string> = {
 export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   roadStepCount = 0, autoReplaceVictim = null,
-  onDispatchMarch, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onOpenMyCastle, onOpenMySquad, onClose,
+  onDispatchMarch, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
   const dispatchableSquads = mySquads.filter(
     (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
   );
   const [selectedSquadId, setSelectedSquadId] = useState<string>(dispatchableSquads[0]?.id ?? "");
   const [routeMode, setRouteMode] = useState<MarchRouteMode>("DIRECT");
+  const [queueCmdType, setQueueCmdType] = useState<SquadQueueCommandType>(
+    city ? "SIEGE" : "MOVE"
+  );
   const [autoReturnOverride, setAutoReturnOverride] = useState<{
     readonly squadId: string;
     readonly value: boolean;
@@ -128,12 +151,16 @@ export function TileInspectorSheet({
 
   const estSeconds =
     myPlayer && activeSquad && dispatchOrigin
-      ? calculateMarchDurationSeconds(
-          new HexCoord(dispatchOrigin.q, dispatchOrigin.r),
-          new HexCoord(tile.q, tile.r),
-          activeSquad.troopType,
-          season.speedMultiplier * (myPlayer.policyCode === "EXPEDITION" ? 1.2 : 1.0)
-        )
+      ? calculateUnifiedMarchDurationSeconds({
+          distanceTiles: Math.max(
+            1,
+            new HexCoord(dispatchOrigin.q, dispatchOrigin.r).distanceTo(
+              new HexCoord(tile.q, tile.r)
+            )
+          ),
+          onRoad: Boolean(tile.isRoad || roadStepCount > 0),
+          speedMultiplier: Math.max(1, season.speedMultiplier ?? 1),
+        })
       : null;
 
   const { marchDistance, expectedMorale, moraleMultiplier } = useMemo(() => {
@@ -180,14 +207,13 @@ export function TileInspectorSheet({
 
   const routePlans = useMemo(() => {
     if (!activeSquad) return null;
-    // C-10 · C-11 · B-5 단일 출처: 손실 명수는 실제 병력(troopsCount), 승세는 effectiveAttackPower, 시간은 season.speedMultiplier 사용!
+    // A-1 · B-4 · B-5 · B-7 단일 출처: 손실 명수는 실제 병력(troopsCount), 승세는 단일 총전력, 시간은 일반 8초/도로 5초 단일 공식!
     return predictMarchRoutePlans({
       distanceTiles: Math.max(1, marchDistance),
       attackerTroops: activeSquad.troopsCount,
       effectiveAttackPower: scout?.effectiveAttackPower ?? activeSquad.troopsCount,
       defenderPower: effectiveDefenderPower,
       onRoad: Boolean(tile.isRoad || roadStepCount > 0),
-      troopSpeedFactor: TROOP_SPEED_FACTOR[activeSquad.troopType] ?? 1.0,
       speedMultiplier: Math.max(1, season.speedMultiplier ?? 1),
     });
   }, [activeSquad, marchDistance, scout, effectiveDefenderPower, tile.isRoad, roadStepCount, season.speedMultiplier]);
@@ -485,6 +511,24 @@ export function TileInspectorSheet({
                       style={{ width: `${scout.winRatePercent}%` }}
                     />
                   </div>
+                  {/* B-7 단일 출처 전력 분해 표시 (승률 · 예상 손실 · 전투 정산이 이 합계 하나만 사용) */}
+                  <p className="mt-1.5 font-mono text-[10px] text-[#C8D4E0]">
+                    단일 전력{" "}
+                    <strong className="text-[#FFF7E2]">
+                      {scout.effectiveAttackPower.toLocaleString()}
+                    </strong>{" "}
+                    = 병력 {scout.breakdown.troopsPower.toLocaleString()} + 무장{" "}
+                    {scout.breakdown.generalBonus >= 0 ? "+" : ""}
+                    {scout.breakdown.generalBonus.toLocaleString()} + 전법/진형{" "}
+                    {scout.breakdown.tacticSynergyBonus >= 0 ? "+" : ""}
+                    {scout.breakdown.tacticSynergyBonus.toLocaleString()}
+                    {scout.troopCounterMultiplier !== 1
+                      ? ` × 상성 ${scout.troopCounterMultiplier.toFixed(2)}`
+                      : ""}{" "}
+                    <span className="text-slate-400">
+                      vs 수비 {scout.effectiveDefenderPower.toLocaleString()}
+                    </span>
+                  </p>
                   {scout.activeSynergies.length > 0 && (
                     <p className="mt-1 text-[10px] text-[#F0D395]">
                       발동 인연: {scout.activeSynergies.map((s) => s.title).join(" · ")}
@@ -546,10 +590,12 @@ export function TileInspectorSheet({
                             <span className="shrink-0 font-mono text-[10px]">{plan.marchSeconds}초</span>
                           </div>
                           <p className="mt-0.5 whitespace-normal break-keep text-[9.5px] leading-snug opacity-90">
-                            손실 {plan.expectedLossPctLabel} · 체력 -{plan.staminaCost}
+                            예상 손실 {plan.expectedLossMin}~{plan.expectedLossMax}명 ({plan.expectedLossPctLabel}) · 체력 -{plan.staminaCost}
                           </p>
                           <p className="mt-0.5 whitespace-normal break-keep text-[9px] leading-snug text-slate-300/90">
-                            {plan.mode === "FLANK_DETOUR" ? "도로 5초/타일 · 손실 -20% 경감" : "최단 직행 · 정면 돌파"}
+                            {plan.mode === "FLANK_DETOUR"
+                              ? `도로 5초/타일${season.speedMultiplier > 1 ? ` · ${season.speedMultiplier}x` : ""} · 손실 -20%`
+                              : `${tile.isRoad || roadStepCount > 0 ? "도로 5초/타일" : "일반 8초/타일"}${season.speedMultiplier > 1 ? ` · ${season.speedMultiplier}x` : ""}`}
                           </p>
                         </button>
                       );
@@ -589,7 +635,16 @@ export function TileInspectorSheet({
               <button
                 type="button"
                 disabled={isPending || !activeSquad}
-                onClick={() => activeSquad && onDispatchMarch(activeSquad.id, effectiveTargetQ, effectiveTargetR, autoReturn)}
+                onClick={() =>
+                  activeSquad &&
+                  onDispatchMarch(
+                    activeSquad.id,
+                    effectiveTargetQ,
+                    effectiveTargetR,
+                    autoReturn,
+                    routeMode === "FLANK_DETOUR" || Boolean(tile.isRoad || roadStepCount > 0)
+                  )
+                }
                 className="flex w-full items-center justify-center gap-2 rounded-[2px] bg-[#A3362C] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#BE3E32] disabled:opacity-50"
               >
                 <Swords className="h-4 w-4" />
@@ -608,6 +663,135 @@ export function TileInspectorSheet({
                     ? ` (${estSeconds}초)`
                     : ""}
               </button>
+
+              {/* E-12 ~ E-17: 부대 지령대열 편성 (최대 3개 · 초안 유지 · 1번 삭제 불가 · 실행 중 편집 불가) */}
+              {activeSquad && onAppendQueueDraft && onRemoveQueueDraft && onStartCommandQueue && (() => {
+                const runningQ = commandQueues?.[activeSquad.id];
+                const draft = commandQueueDrafts?.[activeSquad.id] ?? [];
+                const isRunning = runningQ?.status === "RUNNING";
+                const lastInDraft = draft[draft.length - 1];
+                const draftClosedByTerminal = Boolean(
+                  lastInDraft && isTerminalQueueCommand(lastInDraft.type)
+                );
+                const queueFull = draft.length >= MAX_COMMAND_QUEUE_LENGTH;
+                const tileLabel = city
+                  ? `${city.name} (${effectiveTargetQ},${effectiveTargetR})`
+                  : `${TERRAIN_KR[tile.terrain] ?? tile.terrain} (${effectiveTargetQ},${effectiveTargetR})`;
+
+                return (
+                  <div className="space-y-1.5 rounded-[2px] border border-sky-400/45 bg-[#101824] p-2 text-[10.5px]">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-black text-sky-200">
+                        🧭 지령대열 ({draft.length}/{MAX_COMMAND_QUEUE_LENGTH} · 초안 유지)
+                      </span>
+                      <span className="text-[9.5px] text-slate-400">
+                        {isRunning ? "실행 중 · 편집 불가" : "1번 삭제 불가 · 종결명령은 마지막만"}
+                      </span>
+                    </div>
+
+                    {isRunning && runningQ ? (
+                      <div className="space-y-1 rounded border border-amber-400/45 bg-amber-950/35 px-2 py-1.5 text-[10px] text-amber-100">
+                        <p className="font-bold">
+                          실행 중 ({runningQ.currentIndex + 1}/{runningQ.commands.length}) — 편집 불가 · 다른 단독 명령 시 중단
+                        </p>
+                        <div className="flex flex-wrap gap-1">
+                          {runningQ.commands.map((c, idx) => (
+                            <span
+                              key={c.id}
+                              className={`rounded px-1.5 py-px font-mono text-[9.5px] ${
+                                idx === runningQ.currentIndex
+                                  ? "bg-amber-400 font-black text-ink-950"
+                                  : "bg-slate-800 text-slate-300"
+                              }`}
+                            >
+                              {idx + 1}.{SQUAD_QUEUE_COMMAND_SPECS[c.type].label}({c.targetQ},{c.targetR})
+                            </span>
+                          ))}
+                        </div>
+                        {onAbortCommandQueue && (
+                          <button
+                            type="button"
+                            onClick={() => onAbortCommandQueue(activeSquad.id)}
+                            className="rounded border border-rose-400/60 bg-rose-950/60 px-2 py-0.5 text-[9.5px] font-bold text-rose-200 hover:bg-rose-900/70"
+                          >
+                            대열 예약 중단
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {(["MOVE", "OCCUPY", "GARRISON", "SIEGE", "MINE", "MOBILIZE"] as const).map(
+                            (ct) => (
+                              <button
+                                key={ct}
+                                type="button"
+                                onClick={() => setQueueCmdType(ct)}
+                                title={SQUAD_QUEUE_COMMAND_SPECS[ct].hint}
+                                className={`rounded border px-1.5 py-0.5 text-[9.5px] font-bold ${
+                                  queueCmdType === ct
+                                    ? "border-sky-300 bg-sky-900/70 text-white"
+                                    : "border-slate-700 bg-slate-900 text-slate-300"
+                                }`}
+                              >
+                                {SQUAD_QUEUE_COMMAND_SPECS[ct].label}
+                              </button>
+                            )
+                          )}
+                          <button
+                            type="button"
+                            disabled={queueFull || draftClosedByTerminal}
+                            onClick={() =>
+                              onAppendQueueDraft(activeSquad.id, {
+                                type: queueCmdType,
+                                targetQ: effectiveTargetQ,
+                                targetR: effectiveTargetR,
+                                targetLabel: tileLabel,
+                                onRoad: Boolean(tile.isRoad || roadStepCount > 0),
+                              })
+                            }
+                            className="ml-auto rounded border border-sky-400/70 bg-sky-700/80 px-2 py-0.5 text-[10px] font-black text-white hover:bg-sky-600 disabled:opacity-40"
+                          >
+                            + 이 타일 대열 추가
+                          </button>
+                        </div>
+                        {draft.length > 0 && (
+                          <div className="space-y-1">
+                            {draft.map((cmd, idx) => (
+                              <div
+                                key={cmd.id}
+                                className="flex items-center justify-between gap-1 rounded border border-slate-700/80 bg-slate-900/80 px-2 py-1 text-[10px]"
+                              >
+                                <span className="font-mono text-slate-200">
+                                  {idx + 1}. [{SQUAD_QUEUE_COMMAND_SPECS[cmd.type].label}] {cmd.targetLabel}
+                                </span>
+                                {idx === 0 ? (
+                                  <span className="text-[9px] text-slate-400">1번 삭제불가</span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => onRemoveQueueDraft(activeSquad.id, idx)}
+                                    className="rounded border border-rose-400/50 px-1.5 py-px text-[9px] text-rose-300 hover:bg-rose-950/60"
+                                  >
+                                    삭제
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => onStartCommandQueue(activeSquad.id)}
+                              className="tactics-btn-gold w-full rounded py-1.5 text-[11px] font-black"
+                            >
+                              🧭 지령대열 {draft.length}단계 순차 실행 (대열 중 자동 징병 없음)
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
 
               {city && myPlayer.allianceId && onCreateRally && activeSquad && (
                 <button
@@ -699,6 +883,40 @@ export function TileInspectorSheet({
             onBuildStructure={(action) => onTileAction({ q: tile.q, r: tile.r, action })}
             onRelocateCapital={onRelocateCapital}
           />
+
+          {/* E-12 ~ E-17: 아군 영토에서도 이동·주둔·채굴·동원 지령대열 추가 지원 */}
+          {activeSquad && onAppendQueueDraft && onStartCommandQueue && (
+            <div className="flex flex-wrap items-center gap-1 rounded-[2px] border border-sky-400/40 bg-[#101824] px-2 py-1.5 text-[10px]">
+              <span className="font-bold text-sky-200">🧭 대열 추가:</span>
+              {(["MOVE", "GARRISON", "MINE", "MOBILIZE"] as const).map((ct) => (
+                <button
+                  key={ct}
+                  type="button"
+                  onClick={() =>
+                    onAppendQueueDraft(activeSquad.id, {
+                      type: ct,
+                      targetQ: tile.q,
+                      targetR: tile.r,
+                      targetLabel: `${TERRAIN_KR[tile.terrain] ?? tile.terrain} (${tile.q},${tile.r})`,
+                      onRoad: Boolean(tile.isRoad),
+                    })
+                  }
+                  className="rounded border border-sky-400/50 bg-sky-950/60 px-1.5 py-0.5 font-bold text-sky-100 hover:bg-sky-800/70"
+                >
+                  +{SQUAD_QUEUE_COMMAND_SPECS[ct].label}
+                </button>
+              ))}
+              {(commandQueueDrafts?.[activeSquad.id]?.length ?? 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onStartCommandQueue(activeSquad.id)}
+                  className="tactics-btn-gold ml-auto rounded px-2 py-0.5 font-black"
+                >
+                  실행({commandQueueDrafts?.[activeSquad.id]?.length})
+                </button>
+              )}
+            </div>
+          )}
 
           <button
             type="button"

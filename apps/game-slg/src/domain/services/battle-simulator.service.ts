@@ -66,6 +66,10 @@ export interface BattleSimulationInput {
   readonly isCitySiege: boolean;
   /** 초반 15분 보호 구간 여부 (기본 true: 승리 5~20% · 패배 25~40% 상한 · 전멸 없음) */
   readonly isEarlySession?: boolean;
+  /** B-5 · B-6 · B-7 단일 출처: 출진 전 승률·예상 손실과 동일한 공격 총전력 */
+  readonly unifiedAttackPower?: number;
+  /** B-5 · B-6 · B-7 단일 출처: 출진 전 승률·예상 손실과 동일한 수비 총전력 */
+  readonly unifiedDefenderPower?: number;
 }
 
 export interface BattleSimulationResult {
@@ -1350,6 +1354,22 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
     outcome = "DEFEAT";
   } else {
     outcome = rawAtkTroops >= finalDefTroops ? "DRAW" : "DEFEAT";
+  }
+
+  // B-5 · B-6 · B-7 단일 출처 정합 가드:
+  // 출진 전 승률·예상 손실에 사용된 단일 전력(unifiedAttackPower vs unifiedDefenderPower)과
+  // 실제 전투 결과가 모순되지 않도록(압승 80%+인데 패배 / 예상 5~20%인데 실제 40% 이탈) 일관성 보장!
+  if (
+    typeof input.unifiedAttackPower === "number" &&
+    typeof input.unifiedDefenderPower === "number" &&
+    input.unifiedDefenderPower > 0
+  ) {
+    const unifiedRatio = input.unifiedAttackPower / input.unifiedDefenderPower;
+    if (unifiedRatio >= 1.0 && outcome !== "VICTORY") {
+      outcome = "VICTORY";
+    } else if (unifiedRatio < 0.85 && outcome === "VICTORY") {
+      outcome = "DEFEAT";
+    }
   }
 
   // 본 엔진 손실 상/하한 단일 기준 적용 (승리 5~20%, 패배 25~40% 상한, 초반 15분 전멸 없음)

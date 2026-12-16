@@ -50,14 +50,28 @@ import {
   type IncomingEnemyMarch,
   type SeasonEventId,
 } from "@/domain/services/operations-and-events-policy";
-import { computeSyncedResources } from "@/domain/services/resource-sync.service";
+import {
+  addResourceRespectingCap,
+  computeSyncedResources,
+} from "@/domain/services/resource-sync.service";
 import { resolveCityDonationInfo } from "@/domain/services/city-siege-policy";
+import {
+  isFinalQueueStep,
+  shouldAutoRecruitOnQueueArrival,
+  SQUAD_QUEUE_COMMAND_SPECS,
+  validateCommandQueueSequence,
+  type SquadActiveCommandQueue,
+  type SquadQueueCommandItem,
+  type SquadQueueCommandType,
+} from "@/domain/services/command-queue-policy";
 import {
   calculateMarchMorale,
   getHealWoundedFoodCost,
   resolveBattleCasualtySummary,
 } from "@/domain/services/morale-and-wounded";
 import {
+  calculateLoopStaminaCost,
+  calculateUnifiedMarchDurationSeconds,
   PLAYER_LOOP_NUMBERS,
   resolveEffectiveDefenderPower,
   type FirstVictoryInvestmentChoice,
@@ -80,8 +94,11 @@ import {
 import {
   generateDeterministicGarrisonInfo,
 } from "@/domain/services/slg-depth-systems";
-import type { FormationType } from "@/domain/services/synergy-and-formation";
-import { calculateMarchDurationSeconds, isPassableTerrain } from "@/domain/services/territory-policy";
+import {
+  estimateBattleOdds,
+  type FormationType,
+} from "@/domain/services/synergy-and-formation";
+import { isPassableTerrain } from "@/domain/services/territory-policy";
 import { buildScopedStorageKey } from "@/domain/services/user-persistence-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
@@ -141,15 +158,16 @@ export interface GuestAiWarlordTrustState {
 }
 
 /**
- * A-1 · A-2 · A-3 단일 출처 자원 동기화:
- * - 모든 소비/획득 전에 현재 시각까지 1x 실제 생산분을 정산하고 lastSyncedAt을 갱신합니다.
- * - 과거 lastSyncedAt으로 인해 자원이 storageCap(120,000)에 영구 고정되는 문제를 근본 차단합니다.
+ * C-8 · C-9 · C-10 단일 출처 자원 동기화:
+ * - 상단바·실제 정산 모두 동일한 speedMultiplier로 계산합니다.
+ * - 기존 보유량이 상한을 초과(예: 목재 56,330 / 상한 50,000)해도 기존 초과분은 깎지 않되 추가 생산만 중단합니다.
  */
 export function syncGuestPlayerResources(
   player: PlayerEntity,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  speedMultiplier = 1
 ): PlayerEntity {
-  const synced = computeSyncedResources(player, 1, nowMs);
+  const synced = computeSyncedResources(player, Math.max(1, speedMultiplier), nowMs);
   return {
     ...player,
     resources: {
@@ -161,6 +179,11 @@ export function syncGuestPlayerResources(
     },
     lastSyncedAt: new Date(nowMs).toISOString(),
   };
+}
+
+export interface GuestMarchQueueMeta {
+  readonly commandType: SquadQueueCommandType;
+  readonly targetLabel: string;
 }
 
 export interface GuestLocalPlayState {
@@ -196,6 +219,9 @@ export interface GuestLocalPlayState {
   readonly stratagemLastUsedAtMs?: number | null;
   readonly activeStratagems?: ActiveStratagemEffect[];
   readonly aiDiplomacyState?: GuestAiWarlordTrustState;
+  readonly commandQueues?: Record<string, SquadActiveCommandQueue>;
+  readonly commandQueueDrafts?: Record<string, SquadQueueCommandItem[]>;
+  readonly marchQueueMeta?: Record<string, GuestMarchQueueMeta>;
 }
 
 export interface GuestBattleResolvedEvent {
@@ -371,6 +397,9 @@ export function loadGuestPlayState(seasonId: string): GuestLocalPlayState | null
         trustByFactionId: {},
         pactByFactionId: {},
       },
+      commandQueues: parsed.commandQueues ?? {},
+      commandQueueDrafts: parsed.commandQueueDrafts ?? {},
+      marchQueueMeta: parsed.marchQueueMeta ?? {},
     };
   } catch {
     return null;
@@ -562,7 +591,7 @@ export function guestConfigureSquad(
   };
 }
 
-/** B-4: 게스트 목표 타일/성채 출진 (실제 MarchEntity 생성 → 실시간 행군 → 도착 시 전투 정산) */
+/** A-1 · A-2 · D-11: 게스트 목표 타일/성채 출진 (단일 공식 행군 시간 · 전 부대 체력 실제 차감) */
 export function guestDispatchMarch(
   snapshot: WorldSnapshotDto,
   params: {
@@ -570,6 +599,9 @@ export function guestDispatchMarch(
     readonly targetQ: number;
     readonly targetR: number;
     readonly autoReturn?: boolean;
+    readonly onRoadOverride?: boolean;
+    readonly commandType?: SquadQueueCommandType;
+    readonly allowOwnTile?: boolean;
     readonly loungeSelection?: SeasonLoungeSelection | null;
     readonly castleExtraLevels?: Partial<CastleExtraLevels> | null;
     readonly professionTiers?: Partial<ProfessionTierLevels> | null;
@@ -578,7 +610,7 @@ export function guestDispatchMarch(
     readonly activeStratagems?: ReadonlyArray<ActiveStratagemEffect>;
     readonly nowMs?: number;
   }
-): { readonly ok: true; readonly snapshot: WorldSnapshotDto; readonly march: MarchEntity; readonly durationSec: number } | { readonly ok: false; readonly error: string } {
+): { readonly ok: true; readonly snapshot: WorldSnapshotDto; readonly march: MarchEntity; readonly durationSec: number; readonly staminaSpent: number } | { readonly ok: false; readonly error: string } {
   const player = snapshot.myPlayer;
   if (!player) return { ok: false, error: "플레이어 정보가 없습니다." };
 
@@ -599,8 +631,26 @@ export function guestDispatchMarch(
   if (!isPassableTerrain(targetTile.terrain)) {
     return { ok: false, error: "산맥이나 강은 행군할 수 없습니다. 다른 타일을 선택하세요." };
   }
-  if (targetTile.ownerPlayerId === player.id && !targetTile.cityId && !params.isIntercept) {
+
+  const cmdType: SquadQueueCommandType =
+    params.commandType ?? (targetTile.cityId ? "SIEGE" : "OCCUPY");
+  const isNonCombatCommand =
+    cmdType === "MOVE" || cmdType === "GARRISON" || cmdType === "MINE" || cmdType === "MOBILIZE";
+
+  if (
+    targetTile.ownerPlayerId === player.id &&
+    !targetTile.cityId &&
+    !params.isIntercept &&
+    !params.allowOwnTile &&
+    !isNonCombatCommand
+  ) {
     return { ok: false, error: "이미 아군이 점령한 영토입니다." };
+  }
+  if (cmdType === "MINE" && targetTile.ownerPlayerId !== player.id) {
+    return { ok: false, error: "채굴은 이미 점령한 아군 자원지에서만 실행할 수 있습니다." };
+  }
+  if (cmdType === "SIEGE" && !targetTile.cityId) {
+    return { ok: false, error: "공성은 성채 타일에서만 실행할 수 있습니다." };
   }
 
   const pgById = new Map(snapshot.myGenerals.map((pg) => [pg.id, pg]));
@@ -608,40 +658,32 @@ export function guestDispatchMarch(
   const originQ = squad.status === "GARRISONED" ? squad.currentQ : player.homeQ;
   const originR = squad.status === "GARRISONED" ? squad.currentR : player.homeR;
   const dist = Math.max(1, new HexCoord(originQ, originR).distanceTo(new HexCoord(params.targetQ, params.targetR)));
-  const staminaCost = Math.min(35, dist * PLAYER_LOOP_NUMBERS.STAMINA_COST_PER_TILE + PLAYER_LOOP_NUMBERS.STAMINA_COST_PER_BATTLE);
+  const staminaCost = Math.min(
+    35,
+    calculateLoopStaminaCost({ distanceTiles: dist, includeBattle: !isNonCombatCommand })
+  );
 
-  if (commanderPg && commanderPg.stamina < 15) {
-    return { ok: false, error: `${commanderPg.general.name}의 체력이 부족합니다(${commanderPg.stamina}/100). 막사 회복이나 정비 후 출진하세요.` };
+  if (commanderPg && commanderPg.stamina < Math.max(10, staminaCost)) {
+    return {
+      ok: false,
+      error: `${commanderPg.general.name}의 체력이 부족합니다(필요 ${staminaCost} · 현재 ${commanderPg.stamina}/100). 막사 회복이나 정비 후 출진하세요.`,
+    };
   }
 
-  const profMods = resolveActiveProfessionModifiers(
-    params.loungeSelection?.roleId,
-    params.professionTiers
-  );
-  const academyLv = getCastleBuildingLevel(player, "academy", params.castleExtraLevels);
-  const academySpeedMult = getAcademyMarchSpeedMultiplier(academyLv);
-  const effectiveSpeed =
-    Math.max(1, snapshot.season.speedMultiplier ?? 1) *
-    profMods.logisticsMarchSpeedMultiplier *
-    academySpeedMult;
   const nowMs = params.nowMs ?? Date.now();
   const hasRapidMarch = Boolean(
     params.activeStratagems?.some(
       (st) => st.stratagemId === "RAPID_MARCH" && st.expiresAtMs > nowMs
     )
   );
-  const rawSec = calculateMarchDurationSeconds(
-    new HexCoord(originQ, originR),
-    new HexCoord(params.targetQ, params.targetR),
-    squad.troopType,
-    effectiveSpeed,
-    { onRoad: Boolean(targetTile.isRoad) }
-  );
-  const stratagemAdjustedSec = hasRapidMarch ? Math.max(3, Math.round(rawSec * 0.85)) : rawSec;
-  // B-5 단일 출처: TileInspectorSheet predictMarchRoutePlans와 동일한 MAX_UNDECIDED_MARCH_WAIT_SEC(90초) 상한 적용!
-  const durationSec = params.useExactDistanceTime
-    ? Math.max(3, stratagemAdjustedSec)
-    : Math.max(3, Math.min(PLAYER_LOOP_NUMBERS.MAX_UNDECIDED_MARCH_WAIT_SEC, stratagemAdjustedSec));
+  const onRoad = Boolean(params.onRoadOverride ?? targetTile.isRoad);
+  // A-1 · A-2 단일 출처: 출진 화면 표시(일반 8초/타일 · 도로 5초/타일) === 실제 durationSec (3초 축소 금지!)
+  const durationSec = calculateUnifiedMarchDurationSeconds({
+    distanceTiles: dist,
+    onRoad,
+    speedMultiplier: Math.max(1, snapshot.season.speedMultiplier ?? 1),
+    hasRapidMarchStratagem: hasRapidMarch,
+  });
   const arrivesMs = nowMs + durationSec * 1000;
 
   const march: MarchEntity = {
@@ -649,7 +691,7 @@ export function guestDispatchMarch(
     seasonId: snapshot.season.id,
     playerId: player.id,
     squadId: squad.id,
-    actionType: targetTile.cityId ? "SIEGE" : "OCCUPY",
+    actionType: cmdType === "SIEGE" || targetTile.cityId ? "SIEGE" : "OCCUPY",
     originQ,
     originR,
     targetQ: params.targetQ,
@@ -663,6 +705,7 @@ export function guestDispatchMarch(
     commanderRarity: commanderPg?.general.rarity ?? 5,
   };
 
+  // D-11: 출진 부대(제1군·제2군·제3군 전부) 주장·부장 체력 실제 차감
   const memberIds = new Set(
     [squad.commanderPgId, squad.vice1PgId, squad.vice2PgId].filter((id): id is string => Boolean(id))
   );
@@ -674,7 +717,7 @@ export function guestDispatchMarch(
       ? {
           ...sq,
           status: "MARCHING" as const,
-          autoReturn: params.autoReturn ?? sq.autoReturn ?? true,
+          autoReturn: isNonCombatCommand ? false : (params.autoReturn ?? sq.autoReturn ?? true),
         }
       : sq
   );
@@ -683,6 +726,7 @@ export function guestDispatchMarch(
     ok: true,
     march,
     durationSec,
+    staminaSpent: staminaCost,
     snapshot: {
       ...snapshot,
       myGenerals: nextGenerals,
@@ -732,6 +776,7 @@ export function guestResolveArrivedMarches(params: {
   readonly tilePatches: Record<string, GuestTilePatch>;
   readonly cityPatches: Record<string, GuestCityPatch>;
   readonly squadStreaks: Record<string, GuestSquadStreakState>;
+  readonly marchQueueMeta?: Record<string, GuestMarchQueueMeta>;
   readonly loungeSelection?: SeasonLoungeSelection | null;
   readonly nowMs?: number;
 }): {
@@ -740,6 +785,9 @@ export function guestResolveArrivedMarches(params: {
   readonly cityPatches: Record<string, GuestCityPatch>;
   readonly squadStreaks: Record<string, GuestSquadStreakState>;
   readonly events: GuestBattleResolvedEvent[];
+  readonly arrivedSquadIds: string[];
+  readonly resolvedMarchIds: string[];
+  readonly queueNotifications: string[];
   readonly changed: boolean;
 } {
   const nowMs = params.nowMs ?? Date.now();
@@ -751,6 +799,9 @@ export function guestResolveArrivedMarches(params: {
       cityPatches: params.cityPatches,
       squadStreaks: params.squadStreaks,
       events: [],
+      arrivedSquadIds: [],
+      resolvedMarchIds: [],
+      queueNotifications: [],
       changed: false,
     };
   }
@@ -765,11 +816,15 @@ export function guestResolveArrivedMarches(params: {
       cityPatches: params.cityPatches,
       squadStreaks: params.squadStreaks,
       events: [],
+      arrivedSquadIds: [],
+      resolvedMarchIds: [],
+      queueNotifications: [],
       changed: false,
     };
   }
 
-  let nextPlayer: PlayerEntity = syncGuestPlayerResources(player, nowMs);
+  const seasonSpeed = Math.max(1, params.snapshot.season.speedMultiplier ?? 1);
+  let nextPlayer: PlayerEntity = syncGuestPlayerResources(player, nowMs, seasonSpeed);
   let nextGenerals = [...params.snapshot.myGenerals];
   let nextSquads = [...params.snapshot.mySquads];
   let nextTiles = [...params.snapshot.tiles];
@@ -783,13 +838,17 @@ export function guestResolveArrivedMarches(params: {
   );
   const newlySpawnedMarches: MarchEntity[] = [];
   const events: GuestBattleResolvedEvent[] = [];
+  const arrivedSquadIds: string[] = [];
+  const resolvedMarchIds: string[] = [];
+  const queueNotifications: string[] = [];
 
   for (const march of dueMarches) {
+    resolvedMarchIds.push(march.id);
     const squadIdx = nextSquads.findIndex((s) => s.id === march.squadId);
     if (squadIdx < 0) continue;
     const squad = nextSquads[squadIdx]!;
 
-    // 1) 귀환 완료 처리 (본성 또는 막사 도착 + 체력 소량 회복)
+    // 1) 귀환 완료 처리 (D-11: 공짜 체력 +20 복구 제거 → 출진 체력 차감이 모든 부대에 실제 유지!)
     if (march.actionType === "RETURN") {
       const landedAtHome = march.targetQ === nextPlayer.homeQ && march.targetR === nextPlayer.homeR;
       nextSquads[squadIdx] = {
@@ -798,14 +857,70 @@ export function guestResolveArrivedMarches(params: {
         currentQ: march.targetQ,
         currentR: march.targetR,
       };
-      const memberIds = new Set(
-        [squad.commanderPgId, squad.vice1PgId, squad.vice2PgId].filter((id): id is string => Boolean(id))
-      );
-      nextGenerals = nextGenerals.map((pg) =>
-        memberIds.has(pg.id)
-          ? { ...pg, stamina: Math.min(PLAYER_LOOP_NUMBERS.MAX_STAMINA, pg.stamina + 20) }
-          : pg
-      );
+      arrivedSquadIds.push(squad.id);
+      continue;
+    }
+
+    // 1-B) E-12 ~ E-16: 지령대열 비전투 명령(이동 · 주둔 · 채굴 · 동원) 도착 처리
+    const qMeta = params.marchQueueMeta?.[march.id];
+    if (
+      qMeta &&
+      (qMeta.commandType === "MOVE" ||
+        qMeta.commandType === "GARRISON" ||
+        qMeta.commandType === "MINE" ||
+        qMeta.commandType === "MOBILIZE")
+    ) {
+      const landedAtHome = march.targetQ === nextPlayer.homeQ && march.targetR === nextPlayer.homeR;
+      let updatedTroops = squad.troopsCount;
+      let note = "";
+
+      if (qMeta.commandType === "MOVE") {
+        note = `🧭 [지령대열 이동] ${squad.name}이 (${march.targetQ}, ${march.targetR}) 경유지에 도착했습니다.`;
+      } else if (qMeta.commandType === "GARRISON") {
+        note = `⛺ [지령대열 주둔] ${squad.name}이 (${march.targetQ}, ${march.targetR})에 현지 주둔을 완료했습니다.`;
+      } else if (qMeta.commandType === "MINE") {
+        const tile = nextTiles.find((t) => t.q === march.targetQ && t.r === march.targetR);
+        const resKey: "food" | "wood" | "iron" | "stone" =
+          tile?.resourceType === "WOOD"
+            ? "wood"
+            : tile?.resourceType === "IRON"
+              ? "iron"
+              : tile?.resourceType === "STONE"
+                ? "stone"
+                : "food";
+        const mined = addResourceRespectingCap(nextPlayer.resources[resKey], 800, nextPlayer.storageCap);
+        nextPlayer = {
+          ...nextPlayer,
+          resources: { ...nextPlayer.resources, [resKey]: mined.next },
+        };
+        const kr = { food: "식량", wood: "목재", iron: "철광", stone: "석재" }[resKey];
+        note = `⛏️ [지령대열 채굴] ${squad.name} 채굴 완료! ${kr} +${mined.added.toLocaleString()}${mined.lost > 0 ? ` (⚠️ 상한 초과 ${mined.lost.toLocaleString()} 손실)` : ""}`;
+      } else if (qMeta.commandType === "MOBILIZE") {
+        // E-16: 마지막 명령이 동원이면 도착 후 조건 충족 시 자동 징병(예비병 보충)!
+        const allowRecruit = shouldAutoRecruitOnQueueArrival({
+          isQueueRunning: false,
+          completedCommandType: "MOBILIZE",
+        });
+        const need = Math.max(0, squad.maxTroops - squad.troopsCount);
+        const fill = allowRecruit ? Math.min(need, nextPlayer.reserveTroops) : 0;
+        if (fill > 0) {
+          updatedTroops = squad.troopsCount + fill;
+          nextPlayer = { ...nextPlayer, reserveTroops: nextPlayer.reserveTroops - fill };
+          note = `🚩 [지령대열 동원 완료] ${squad.name} 도착 후 자동 징병 보충 +${fill.toLocaleString()}명 (${updatedTroops.toLocaleString()}/${squad.maxTroops.toLocaleString()})`;
+        } else {
+          note = `🚩 [지령대열 동원 완료] ${squad.name} 도착 (병력 만충 또는 예비병 부족으로 추가 징병 없음)`;
+        }
+      }
+
+      nextSquads[squadIdx] = {
+        ...squad,
+        troopsCount: updatedTroops,
+        status: landedAtHome && qMeta.commandType !== "GARRISON" ? "IDLE" : "GARRISONED",
+        currentQ: march.targetQ,
+        currentR: march.targetR,
+      };
+      arrivedSquadIds.push(squad.id);
+      if (note) queueNotifications.push(note);
       continue;
     }
 
@@ -842,11 +957,20 @@ export function guestResolveArrivedMarches(params: {
     });
     const defenderPower = buildDefenderPowerForTile(tile, city);
     const defenderGeneral = buildSyntheticDefenderGeneral(tile, city, params.snapshot.allGenerals, garrisonInfo);
+    // B-5 · B-6 · B-7 단일 출처: 출진 전 정찰/승률 예측과 정확히 동일한 단일 전력으로 전투 승패·손실 정합성 보장!
+    const unifiedOdds = estimateBattleOdds({
+      squad,
+      squadGenerals: squadMembers,
+      targetTile: tile,
+      targetCity: city,
+    });
 
     const sim = simulateBattle({
       seed: nowMs + tile.q * 31 + tile.r * 17,
       isCitySiege: Boolean(city),
       isEarlySession: true,
+      unifiedAttackPower: unifiedOdds.effectiveAttackPower,
+      unifiedDefenderPower: unifiedOdds.effectiveDefenderPower,
       attacker: {
         name: squad.name,
         troopType: squad.troopType,
@@ -936,10 +1060,10 @@ export function guestResolveArrivedMarches(params: {
         ...nextPlayer,
         resources: {
           ...nextPlayer.resources,
-          food: Math.min(nextPlayer.storageCap, nextPlayer.resources.food + resAdd.food),
-          wood: Math.min(nextPlayer.storageCap, nextPlayer.resources.wood + resAdd.wood),
-          iron: Math.min(nextPlayer.storageCap, nextPlayer.resources.iron + resAdd.iron),
-          stone: Math.min(nextPlayer.storageCap, nextPlayer.resources.stone + resAdd.stone),
+          food: addResourceRespectingCap(nextPlayer.resources.food, resAdd.food, nextPlayer.storageCap).next,
+          wood: addResourceRespectingCap(nextPlayer.resources.wood, resAdd.wood, nextPlayer.storageCap).next,
+          iron: addResourceRespectingCap(nextPlayer.resources.iron, resAdd.iron, nextPlayer.storageCap).next,
+          stone: addResourceRespectingCap(nextPlayer.resources.stone, resAdd.stone, nextPlayer.storageCap).next,
         },
         hourlyRates: {
           ...nextPlayer.hourlyRates,
@@ -1084,23 +1208,15 @@ export function guestResolveArrivedMarches(params: {
         });
       }
     } else {
-      // B-5: 패배 → 손실 상한 + 부상병 + 연참 리셋 + 6초/타일 산개 귀환!
+      // B-5: 패배 → 손실 상한 + 부상병 + 연참 리셋 + 6초/타일 산개 귀환(A-1 단일 공식!)
       delete nextStreaks[squad.id];
       const returnDest = findNearestFriendlyFortOrHome(nextTiles, nextPlayer, tile.q, tile.r);
       const retDist = Math.max(1, new HexCoord(tile.q, tile.r).distanceTo(new HexCoord(returnDest.q, returnDest.r)));
-      scatterReturnSec = Math.max(
-        4,
-        Math.min(
-          18,
-          calculateMarchDurationSeconds(
-            new HexCoord(tile.q, tile.r),
-            new HexCoord(returnDest.q, returnDest.r),
-            squad.troopType,
-            Math.max(1, params.snapshot.season.speedMultiplier ?? 1),
-            { isDefeatReturn: true }
-          )
-        )
-      );
+      scatterReturnSec = calculateUnifiedMarchDurationSeconds({
+        distanceTiles: retDist,
+        isDefeatReturn: true,
+        speedMultiplier: seasonSpeed,
+      });
       scatterOrigin = { q: tile.q, r: tile.r };
       scatterTarget = returnDest;
 
@@ -1175,6 +1291,9 @@ export function guestResolveArrivedMarches(params: {
     cityPatches: nextCityPatches,
     squadStreaks: nextStreaks,
     events,
+    arrivedSquadIds,
+    resolvedMarchIds,
+    queueNotifications,
     changed: true,
   };
 }
@@ -1254,16 +1373,12 @@ export function guestRecallSquad(
     1,
     new HexCoord(originQ, originR).distanceTo(new HexCoord(player.homeQ, player.homeR))
   );
-  const retSec = Math.max(
-    3,
-    calculateMarchDurationSeconds(
-      new HexCoord(originQ, originR),
-      new HexCoord(player.homeQ, player.homeR),
-      squad.troopType,
-      Math.max(1, snapshot.season.speedMultiplier ?? 1),
-      { isDefeatReturn: true }
-    )
-  );
+  // A-1 · A-3: 진행한 거리만큼 6초/타일 귀환 시간 적용
+  const retSec = calculateUnifiedMarchDurationSeconds({
+    distanceTiles: returnDist,
+    isDefeatReturn: true,
+    speedMultiplier: Math.max(1, snapshot.season.speedMultiplier ?? 1),
+  });
 
   const memberIds = new Set(
     [squad.commanderPgId, squad.vice1PgId, squad.vice2PgId].filter((id): id is string => Boolean(id))
@@ -2507,7 +2622,8 @@ export function guestResolveExpeditionChoice(params: {
   const outcomes = previewExpeditionChoiceOutcomes(site, activeExpedition.squadTroops);
   const picked = choice === "DEEP_EXPLORE" ? outcomes.deep : outcomes.safe;
   const nowMs = params.nowMs ?? Date.now();
-  const player = syncGuestPlayerResources(rawPlayer, nowMs);
+  const seasonSpeed = Math.max(1, snapshot.season.speedMultiplier ?? 1);
+  const player = syncGuestPlayerResources(rawPlayer, nowMs, seasonSpeed);
 
   // 깊이 탐사 시 최대 병력 5% 부상병 발생 가능 (결정론적 3~5% 범위, 안전 귀환은 0명 확정)
   const woundedOccurred =
@@ -2515,21 +2631,22 @@ export function guestResolveExpeditionChoice(params: {
       ? Math.max(1, Math.min(picked.maxWounded, Math.floor(activeExpedition.squadTroops * 0.04)))
       : 0;
 
+  // C-10: 기존 초과 보유량은 깎지 않되 추가 획득만 차단하고 초과 손실량 정확히 안내!
+  const foodAdd = addResourceRespectingCap(player.resources.food, picked.food, player.storageCap);
+  const woodAdd = addResourceRespectingCap(player.resources.wood, picked.wood, player.storageCap);
+  const ironAdd = addResourceRespectingCap(player.resources.iron, picked.iron, player.storageCap);
   const capHitNotes: string[] = [];
-  const nextFood = Math.min(player.storageCap, player.resources.food + picked.food);
-  const nextWood = Math.min(player.storageCap, player.resources.wood + picked.wood);
-  const nextIron = Math.min(player.storageCap, player.resources.iron + picked.iron);
-  if (picked.food > 0 && player.resources.food + picked.food > player.storageCap) capHitNotes.push("식량");
-  if (picked.wood > 0 && player.resources.wood + picked.wood > player.storageCap) capHitNotes.push("목재");
-  if (picked.iron > 0 && player.resources.iron + picked.iron > player.storageCap) capHitNotes.push("철광");
+  if (foodAdd.lost > 0) capHitNotes.push(`식량 -${foodAdd.lost.toLocaleString()}`);
+  if (woodAdd.lost > 0) capHitNotes.push(`목재 -${woodAdd.lost.toLocaleString()}`);
+  if (ironAdd.lost > 0) capHitNotes.push(`철광 -${ironAdd.lost.toLocaleString()}`);
 
   const nextPlayer: PlayerEntity = {
     ...player,
     resources: {
       ...player.resources,
-      food: nextFood,
-      wood: nextWood,
-      iron: nextIron,
+      food: foodAdd.next,
+      wood: woodAdd.next,
+      iron: ironAdd.next,
     },
     meritPoints: (player.meritPoints ?? 0) + picked.merit,
     woundedTroops: (player.woundedTroops ?? 0) + woundedOccurred,
@@ -2619,16 +2736,28 @@ export function guestClaimSeasonEvent(params: {
     };
   }
 
-  const player = syncGuestPlayerResources(rawPlayer, params.nowMs ?? Date.now());
+  const seasonSpeed = Math.max(1, params.snapshot.season.speedMultiplier ?? 1);
+  const player = syncGuestPlayerResources(rawPlayer, params.nowMs ?? Date.now(), seasonSpeed);
   const rb = target.spec.rewardBreakdown;
+  const foodAdd = addResourceRespectingCap(player.resources.food, rb.food, player.storageCap);
+  const woodAdd = addResourceRespectingCap(player.resources.wood, rb.wood, player.storageCap);
+  const ironAdd = addResourceRespectingCap(player.resources.iron, rb.iron, player.storageCap);
+  const stoneAdd = addResourceRespectingCap(player.resources.stone, rb.stone, player.storageCap);
+  const lostParts: string[] = [];
+  if (foodAdd.lost > 0) lostParts.push(`식량 ${foodAdd.lost.toLocaleString()}`);
+  if (woodAdd.lost > 0) lostParts.push(`목재 ${woodAdd.lost.toLocaleString()}`);
+  if (ironAdd.lost > 0) lostParts.push(`철광 ${ironAdd.lost.toLocaleString()}`);
+  if (stoneAdd.lost > 0) lostParts.push(`석재 ${stoneAdd.lost.toLocaleString()}`);
+  const lostNote = lostParts.length > 0 ? ` · ⚠️ 상한 초과 손실(${lostParts.join(", ")})` : "";
+
   const nextPlayer: PlayerEntity = {
     ...player,
     resources: {
       ...player.resources,
-      food: Math.min(player.storageCap, player.resources.food + rb.food),
-      wood: Math.min(player.storageCap, player.resources.wood + rb.wood),
-      iron: Math.min(player.storageCap, player.resources.iron + rb.iron),
-      stone: Math.min(player.storageCap, player.resources.stone + rb.stone),
+      food: foodAdd.next,
+      wood: woodAdd.next,
+      iron: ironAdd.next,
+      stone: stoneAdd.next,
     },
   };
   const nextClaimed: SeasonEventId[] = [...params.claimedEventIds, params.eventId];
@@ -2645,7 +2774,7 @@ export function guestClaimSeasonEvent(params: {
     },
     claimedEventIds: nextClaimed,
     unlockedCosmetics: nextCosmetics,
-    message: `🎁 [${target.spec.title}] 보상 수령! 자원 +1,500 · ${target.spec.cosmeticUnlockLabel} · ${target.spec.pmpHookLabel}`,
+    message: `🎁 [${target.spec.title}] 보상 수령! 자원 +1,500${lostNote} · ${target.spec.cosmeticUnlockLabel} · ${target.spec.pmpHookLabel}`,
   };
 }
 
@@ -3324,5 +3453,208 @@ export function guestUseAllianceStratagem(params: {
     activeStratagems: [...liveEffects, newEffect],
     incomingEnemyMarches: nextIncoming,
     message: `🔥 동맹 계책 [${spec.name}] 발동 완료! (기여도 -200 · 30분 공유 쿨다운 시작 · 동맹 채팅 공지 완료)`,
+  };
+}
+
+/* ===================== E-12 ~ E-18. 부대 지령대열(Command Queue) 실행 · 순차 전진 · 중단 전보 ===================== */
+
+/** E-12 · E-13 · E-14 · E-15: 부대 지령대열(최대 3개) 시작 */
+export function guestStartCommandQueue(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly squadId: string;
+  readonly commands: ReadonlyArray<SquadQueueCommandItem>;
+  readonly commandQueues: Record<string, SquadActiveCommandQueue>;
+  readonly marchQueueMeta: Record<string, GuestMarchQueueMeta>;
+  readonly activeStratagems?: ReadonlyArray<ActiveStratagemEffect>;
+  readonly nowMs?: number;
+}): {
+  readonly ok: true;
+  readonly snapshot: WorldSnapshotDto;
+  readonly commandQueues: Record<string, SquadActiveCommandQueue>;
+  readonly marchQueueMeta: Record<string, GuestMarchQueueMeta>;
+  readonly march: MarchEntity;
+  readonly durationSec: number;
+  readonly endedOnFinal: boolean;
+  readonly message: string;
+} | { readonly ok: false; readonly error: string } {
+  const { snapshot, squadId, commands } = params;
+  const seqCheck = validateCommandQueueSequence(commands);
+  if (!seqCheck.ok) return { ok: false, error: seqCheck.reason };
+
+  if (params.commandQueues[squadId]?.status === "RUNNING") {
+    return {
+      ok: false,
+      error: "이미 실행 중인 지령대열이 있습니다(실행 중 편집 불가). 다른 단독 명령을 내리면 기존 대열이 중단됩니다.",
+    };
+  }
+
+  const nowMs = params.nowMs ?? Date.now();
+  const first = commands[0]!;
+  const dispatched = guestDispatchMarch(snapshot, {
+    squadId,
+    targetQ: first.targetQ,
+    targetR: first.targetR,
+    autoReturn: false,
+    onRoadOverride: first.onRoad,
+    commandType: first.type,
+    activeStratagems: params.activeStratagems,
+    nowMs,
+  });
+  if (!dispatched.ok) return dispatched;
+
+  const nextMeta: Record<string, GuestMarchQueueMeta> = {
+    ...params.marchQueueMeta,
+    [dispatched.march.id]: {
+      commandType: first.type,
+      targetLabel: first.targetLabel,
+    },
+  };
+
+  // E-15: 마지막 명령(1개짜리 대열 포함)이 시작되면 대열 상태 즉시 종료, 그 명령은 계속 실행!
+  const endedOnFinal = isFinalQueueStep(commands, 0);
+  const nextQueues: Record<string, SquadActiveCommandQueue> = { ...params.commandQueues };
+  if (endedOnFinal) {
+    delete nextQueues[squadId];
+  } else {
+    nextQueues[squadId] = {
+      squadId,
+      status: "RUNNING",
+      commands: [...commands],
+      currentIndex: 0,
+      activeMarchId: dispatched.march.id,
+      startedAtMs: nowMs,
+    };
+  }
+
+  const firstLabel = SQUAD_QUEUE_COMMAND_SPECS[first.type].label;
+  return {
+    ok: true,
+    snapshot: dispatched.snapshot,
+    commandQueues: nextQueues,
+    marchQueueMeta: nextMeta,
+    march: dispatched.march,
+    durationSec: dispatched.durationSec,
+    endedOnFinal,
+    message: endedOnFinal
+      ? `🧭 [지령대열] 최종 명령 [${firstLabel}] (${first.targetQ},${first.targetR}) 시작 (${dispatched.durationSec}초) · 대열 상태 종료`
+      : `🧭 [지령대열 개시] 총 ${commands.length}단계 예약! 1단계 [${firstLabel}] (${first.targetQ},${first.targetR}) 출발 (${dispatched.durationSec}초 · 실행 중 편집 불가)`,
+  };
+}
+
+/** E-15 · E-18: 경유지 도착 후 실행 중인 지령대열 다음 명령 자동 실행 (실패 시 대열 중단 + 사유를 전보에 기록!) */
+export function guestAdvanceCommandQueues(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly arrivedSquadIds: ReadonlyArray<string>;
+  readonly resolvedMarchIds: ReadonlyArray<string>;
+  readonly commandQueues: Record<string, SquadActiveCommandQueue>;
+  readonly marchQueueMeta: Record<string, GuestMarchQueueMeta>;
+  readonly activeStratagems?: ReadonlyArray<ActiveStratagemEffect>;
+  readonly nowMs?: number;
+}): {
+  readonly snapshot: WorldSnapshotDto;
+  readonly commandQueues: Record<string, SquadActiveCommandQueue>;
+  readonly marchQueueMeta: Record<string, GuestMarchQueueMeta>;
+  readonly messages: string[];
+  readonly failureReports: BattleReportEntity[];
+  readonly changed: boolean;
+} {
+  let curSnap = params.snapshot;
+  const nextQueues: Record<string, SquadActiveCommandQueue> = { ...params.commandQueues };
+  const nextMeta: Record<string, GuestMarchQueueMeta> = { ...params.marchQueueMeta };
+  for (const mid of params.resolvedMarchIds) {
+    delete nextMeta[mid];
+  }
+
+  const nowMs = params.nowMs ?? Date.now();
+  const messages: string[] = [];
+  const failureReports: BattleReportEntity[] = [];
+  let changed = params.resolvedMarchIds.length > 0;
+
+  for (const squadId of params.arrivedSquadIds) {
+    const q = nextQueues[squadId];
+    if (!q || q.status !== "RUNNING") continue;
+
+    const nextIdx = q.currentIndex + 1;
+    if (nextIdx >= q.commands.length) {
+      delete nextQueues[squadId];
+      changed = true;
+      continue;
+    }
+
+    const nextCmd = q.commands[nextIdx]!;
+    const cmdLabel = SQUAD_QUEUE_COMMAND_SPECS[nextCmd.type].label;
+    const dispatched = guestDispatchMarch(curSnap, {
+      squadId,
+      targetQ: nextCmd.targetQ,
+      targetR: nextCmd.targetR,
+      autoReturn: false,
+      onRoadOverride: nextCmd.onRoad,
+      commandType: nextCmd.type,
+      activeStratagems: params.activeStratagems,
+      nowMs,
+    });
+
+    if (!dispatched.ok) {
+      // E-18: 대열 중간 명령 실패 → 대열 즉시 중단 + 사유를 전보(myBattleReports)에 기록! (조용히 방치 금지!)
+      delete nextQueues[squadId];
+      const sq = curSnap.mySquads.find((s) => s.id === squadId);
+      const player = curSnap.myPlayer;
+      const failReport: BattleReportEntity = {
+        id: `guest-queue-abort-${squadId}-${nowMs}`,
+        attackerPlayerId: player?.id ?? "guest",
+        defenderPlayerId: null,
+        targetQ: nextCmd.targetQ,
+        targetR: nextCmd.targetR,
+        cityId: null,
+        outcome: "DRAW",
+        attackerLosses: 0,
+        defenderLosses: 0,
+        siegeDamage: 0,
+        rounds: [],
+        summary: `[지령대열 중단] ${sq?.name ?? squadId} · ${nextIdx + 1}단계 [${cmdLabel} (${nextCmd.targetQ},${nextCmd.targetR})] 실행 불가: ${dispatched.error}`,
+        createdAt: new Date(nowMs).toISOString(),
+      };
+      curSnap = {
+        ...curSnap,
+        myBattleReports: [failReport, ...curSnap.myBattleReports].slice(0, 30),
+      };
+      failureReports.push(failReport);
+      messages.push(`⚠️ ${failReport.summary}`);
+      changed = true;
+      continue;
+    }
+
+    curSnap = dispatched.snapshot;
+    nextMeta[dispatched.march.id] = {
+      commandType: nextCmd.type,
+      targetLabel: nextCmd.targetLabel,
+    };
+
+    // E-15: 마지막 명령이 시작되면 대열 상태 즉시 종료, 그 명령은 계속 실행!
+    if (isFinalQueueStep(q.commands, nextIdx)) {
+      delete nextQueues[squadId];
+      messages.push(
+        `🧭 [지령대열 최종 단계] ${nextIdx + 1}/${q.commands.length} [${cmdLabel}] (${nextCmd.targetQ},${nextCmd.targetR}) 시작 (${dispatched.durationSec}초) · 대열 상태 종료(명령은 계속 진행)`
+      );
+    } else {
+      nextQueues[squadId] = {
+        ...q,
+        currentIndex: nextIdx,
+        activeMarchId: dispatched.march.id,
+      };
+      messages.push(
+        `🧭 [지령대열 자동 연결] ${nextIdx + 1}/${q.commands.length} [${cmdLabel}] (${nextCmd.targetQ},${nextCmd.targetR}) 출발 (${dispatched.durationSec}초)`
+      );
+    }
+    changed = true;
+  }
+
+  return {
+    snapshot: curSnap,
+    commandQueues: nextQueues,
+    marchQueueMeta: nextMeta,
+    messages,
+    failureReports,
+    changed,
   };
 }

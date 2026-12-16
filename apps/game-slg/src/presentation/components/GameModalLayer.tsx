@@ -4,6 +4,10 @@ import type { GachaPullResponseDto } from "@/application/use-cases/progression.u
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import type { GuestAiWarlordTrustState } from "@/application/guest-local-engine";
 import type { AiDiplomacyCardType } from "@/domain/services/ai-ecosystem-policy";
+import type {
+  SquadActiveCommandQueue,
+  SquadQueueCommandItem,
+} from "@/domain/services/command-queue-policy";
 import type { AllianceTechKey, OfficerRole, PlayerEntity, PolicyCode } from "@/domain/entities/game-models";
 import type {
   ActiveCastleUpgrade,
@@ -142,6 +146,10 @@ interface GameModalLayerProps {
     aiFactionId: string,
     card: AiDiplomacyCardType
   ) => { readonly ok: true; readonly accepted: boolean; readonly nextTrust: number; readonly letter: string } | { readonly ok: false; readonly error: string };
+  readonly commandQueues?: Readonly<Record<string, SquadActiveCommandQueue>>;
+  readonly commandQueueDrafts?: Readonly<Record<string, ReadonlyArray<SquadQueueCommandItem>>>;
+  readonly onAbortCommandQueue?: (squadId: string) => void;
+  readonly onStartCommandQueue?: (squadId: string) => void;
   readonly onRecruitTroops: (amount: number) => void;
   readonly onHealWounded: (amount: number) => void;
   readonly onMarketTrade: (params: {
@@ -262,6 +270,10 @@ export function GameModalLayer({
   onUseStratagem,
   aiDiplomacyState,
   onGuestDiplomacyCard,
+  commandQueues,
+  commandQueueDrafts,
+  onAbortCommandQueue,
+  onStartCommandQueue,
   onRecruitTroops,
   onHealWounded,
   onMarketTrade,
@@ -496,6 +508,10 @@ export function GameModalLayer({
           activeExpedition={activeExpedition}
           incomingEnemyMarches={incomingEnemyMarches}
           activeStratagems={activeStratagems}
+          commandQueues={commandQueues}
+          commandQueueDrafts={commandQueueDrafts}
+          onAbortCommandQueue={onAbortCommandQueue}
+          onStartCommandQueue={onStartCommandQueue}
           onFocusCoord={onFocusCoord}
           onCancelOrRecallMarch={(squadId) => onRecallSquad?.(squadId)}
           onSpawnIncomingEnemy={() => onSpawnIncomingEnemy?.()}

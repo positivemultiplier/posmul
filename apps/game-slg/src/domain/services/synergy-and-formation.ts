@@ -667,6 +667,14 @@ export function recommendBestSynergySquad(params: {
   };
 }
 
+/** B-7 단일 출처 전력 분해: 화면 표기 · 승률 · 예상 손실 · 전투 정산이 모두 동일한 합계 하나만 사용 */
+export interface SquadPowerBreakdown {
+  readonly troopsPower: number;
+  readonly generalBonus: number;
+  readonly tacticSynergyBonus: number;
+  readonly totalPower: number;
+}
+
 export interface ScoutEstimateResult {
   readonly winRatePercent: number;
   readonly verdict: "OVERWHELMING" | "FAVORABLE" | "EVEN" | "RISKY";
@@ -674,18 +682,28 @@ export interface ScoutEstimateResult {
   readonly activeSynergies: ActiveSynergyBonus[];
   readonly effectiveAttackPower: number;
   readonly effectiveDefenderPower: number;
+  readonly breakdown: SquadPowerBreakdown;
+  readonly troopCounterMultiplier: number;
 }
 
-/** E-17: 주장·부장 교체 · 병종 적성 · 진형 · 시너지를 즉시 반영하는 단일 출처 부대 유효 전투력 */
+/**
+ * B-7 단일 출처 부대 전력 분해(1,000 스케일 정합):
+ * - 병력 전력 = 실제 병력(squad.troopsCount)
+ * - 무장 보정 = 레벨·스탯·병종적성·인원 수 보정 (병력의 0 ~ +25% 상한)
+ * - 전법·진형·시너지 보정 = 장착 전법·진형·국가/인연 보정 (병력의 -5% ~ +20% 상한)
+ * - 총합 전력 = troopsPower + generalBonus + tacticSynergyBonus (과도한 3배 뻥튀기 원천 차단!)
+ */
 export function calculateEffectiveSquadPower(params: {
   readonly squad: Pick<SquadEntity, "troopsCount" | "troopType" | "formation">;
   readonly squadGenerals: ReadonlyArray<PlayerGeneralEntity>;
 }): {
   readonly effectivePower: number;
+  readonly breakdown: SquadPowerBreakdown;
   readonly synergies: ActiveSynergyBonus[];
   readonly qualityMultiplier: number;
 } {
   const { squad, squadGenerals } = params;
+  const troopsPower = Math.max(1, Math.round(squad.troopsCount));
   const generals = squadGenerals.map((pg) => pg.general);
   const tactics = squadGenerals.flatMap((pg) =>
     [pg.equippedTactic1, pg.equippedTactic2].filter((t): t is string => Boolean(t))
@@ -693,34 +711,49 @@ export function calculateEffectiveSquadPower(params: {
   const synergies = evaluateSquadSynergies(generals, tactics);
   const formation = FORMATION_SPECS[squad.formation ?? "BALANCED"];
 
-  const synOff = 1 + synergies.reduce((acc, s) => acc + s.offenseBonus, 0);
-  const synDef = 1 + synergies.reduce((acc, s) => acc + s.defenseBonus, 0);
-
-  let avgQuality = 0.72;
+  // 1) 무장 보정 (0% ~ +25%)
+  let generalBonusRate = 0;
   if (squadGenerals.length > 0) {
-    let total = 0;
+    let qualitySum = 0;
     for (const pg of squadGenerals) {
       const apt = getAptitudeMultiplier(pg.general.aptitudes[squad.troopType] ?? "B");
-      const lv = 1 + (Math.min(30, pg.level) - 1) * 0.025;
-      const stat =
-        (Math.max(pg.general.might + (pg.bonusMight ?? 0), pg.general.intellect + (pg.bonusIntellect ?? 0)) +
+      const lvNorm = Math.min(30, Math.max(1, pg.level)) / 30;
+      const statNorm =
+        (Math.max(
+          pg.general.might + (pg.bonusMight ?? 0),
+          pg.general.intellect + (pg.bonusIntellect ?? 0)
+        ) +
           pg.general.leadership +
           (pg.bonusLeadership ?? 0)) /
-        170;
-      total += stat * apt * lv;
+        200;
+      qualitySum += Math.max(0.5, statNorm * apt * (0.75 + lvNorm * 0.25));
     }
-    avgQuality = total / squadGenerals.length;
+    const avgQ = qualitySum / squadGenerals.length;
+    const memberStep = squadGenerals.length >= 3 ? 0.08 : squadGenerals.length === 2 ? 0.04 : 0.01;
+    generalBonusRate = Math.max(0, Math.min(0.25, (avgQ - 0.65) * 0.24 + memberStep));
   }
+  const generalBonus = Math.round(troopsPower * generalBonusRate);
 
-  const memberCountMult =
-    squadGenerals.length >= 3 ? 1.24 : squadGenerals.length === 2 ? 1.12 : squadGenerals.length === 1 ? 1.0 : 0.7;
-  const qualityMultiplier =
-    avgQuality * memberCountMult * ((formation.offenseMult * synOff + formation.defenseMult * synDef) / 2);
-  const effectivePower = Math.max(1, Math.round(Math.max(1, squad.troopsCount) * qualityMultiplier));
-  return { effectivePower, synergies, qualityMultiplier };
+  // 2) 전법·진형·시너지 보정 (-5% ~ +20%)
+  const synAvg =
+    synergies.reduce((acc, s) => acc + (s.offenseBonus + s.defenseBonus) / 2, 0);
+  const formDelta = (formation.offenseMult + formation.defenseMult) / 2 - 1;
+  const tacticSlotBonus = Math.min(0.06, tactics.length * 0.015);
+  const tacticSynergyRate = Math.max(-0.05, Math.min(0.2, synAvg * 0.6 + formDelta + tacticSlotBonus));
+  const tacticSynergyBonus = Math.round(troopsPower * tacticSynergyRate);
+
+  const totalPower = Math.max(1, troopsPower + generalBonus + tacticSynergyBonus);
+  const qualityMultiplier = Number((totalPower / troopsPower).toFixed(3));
+  const breakdown: SquadPowerBreakdown = {
+    troopsPower,
+    generalBonus,
+    tacticSynergyBonus,
+    totalPower,
+  };
+  return { effectivePower: totalPower, breakdown, synergies, qualityMultiplier };
 }
 
-/** 출진 전 정찰/승률 예측 계산 (A-1 단일 출처 수비 병력 + E-17 주장·부장 편성 전력 즉시 반영) */
+/** 출진 전 정찰/승률 예측 계산 (B-5 · B-6 · B-7: 전력 분해 · 승률 · 전투 시뮬레이터 단일 출처!) */
 export function estimateBattleOdds(params: {
   readonly squad: SquadEntity;
   readonly squadGenerals: ReadonlyArray<PlayerGeneralEntity>;
@@ -732,11 +765,16 @@ export function estimateBattleOdds(params: {
 
   const defTroop: TroopType = targetTile.cityId ? "SHIELD" : "SPEAR";
   const counter = getTroopCounterMultiplier(squad.troopType, defTroop);
-  const effectiveAttackPower = Math.max(1, Math.round(power.effectivePower * counter));
+  const effectiveAttackPower = Math.max(1, Math.round(power.breakdown.totalPower * counter));
   const effectiveDefenderPower = resolveEffectiveDefenderPower(targetTile, targetCity);
 
-  const ratio = effectiveAttackPower / Math.max(1, effectiveAttackPower + effectiveDefenderPower * 1.05);
-  const winRatePercent = Math.max(5, Math.min(98, Math.round(ratio * 100)));
+  // B-5 단일 승률 공식: 전력비 1.00 = 55%, 1.25 = 75%, 1.45+ = 85%+ (실제 전투 우세 판정과 100% 연동)
+  const powerRatio = effectiveAttackPower / Math.max(1, effectiveDefenderPower);
+  const rawWinPct =
+    powerRatio >= 1.0
+      ? 55 + Math.min(41, (powerRatio - 1.0) * 65)
+      : 55 - Math.min(47, (1.0 - powerRatio) * 95);
+  const winRatePercent = Math.max(8, Math.min(96, Math.round(rawWinPct)));
 
   if (winRatePercent >= 80) {
     return {
@@ -746,6 +784,8 @@ export function estimateBattleOdds(params: {
       activeSynergies: power.synergies,
       effectiveAttackPower,
       effectiveDefenderPower,
+      breakdown: power.breakdown,
+      troopCounterMultiplier: counter,
     };
   }
   if (winRatePercent >= 62) {
@@ -756,6 +796,8 @@ export function estimateBattleOdds(params: {
       activeSynergies: power.synergies,
       effectiveAttackPower,
       effectiveDefenderPower,
+      breakdown: power.breakdown,
+      troopCounterMultiplier: counter,
     };
   }
   if (winRatePercent >= 45) {
@@ -766,6 +808,8 @@ export function estimateBattleOdds(params: {
       activeSynergies: power.synergies,
       effectiveAttackPower,
       effectiveDefenderPower,
+      breakdown: power.breakdown,
+      troopCounterMultiplier: counter,
     };
   }
   return {
@@ -775,5 +819,7 @@ export function estimateBattleOdds(params: {
     activeSynergies: power.synergies,
     effectiveAttackPower,
     effectiveDefenderPower,
+    breakdown: power.breakdown,
+    troopCounterMultiplier: counter,
   };
 }

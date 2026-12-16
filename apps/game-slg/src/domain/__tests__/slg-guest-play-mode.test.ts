@@ -388,7 +388,7 @@ describe("게스트 플레이 모드 로컬 엔진 검증", () => {
       });
       expect(d.ok).toBe(true);
       if (!d.ok) return;
-      t += 30_000;
+      t += (d.durationSec + 2) * 1000;
       const r = guestResolveArrivedMarches({
         snapshot: d.snapshot,
         tilePatches,
@@ -1201,5 +1201,369 @@ describe("17차 검토 문제 수정 20건 단일 출처 통합 검증", () => {
     expect(day1Info.virtualDay).toBe(1);
     expect(day2Info.virtualDay).toBe(2);
     expect(day3Info.virtualDay).toBe(3);
+  });
+});
+
+import {
+  guestAdvanceCommandQueues,
+  guestStartCommandQueue,
+} from "@/application/guest-local-engine";
+import {
+  validateAppendQueueCommand,
+  validateRemoveQueueCommand,
+  type SquadQueueCommandItem,
+} from "@/domain/services/command-queue-policy";
+import { calculateUnifiedMarchDurationSeconds } from "@/domain/services/player-loop-config";
+import { computeSyncedResources } from "@/domain/services/resource-sync.service";
+
+describe("18차 검토 문제 수정 + 지령대열 20건 통합 검증", () => {
+  test("A-1~3: 거리 5칸 일반 40초 · 도로 25초 · 패배 귀환 30초 실측 일치 & 10초 이내 취소 50% 환급", () => {
+    expect(calculateUnifiedMarchDurationSeconds({ distanceTiles: 5, onRoad: false, speedMultiplier: 1 })).toBe(40);
+    expect(calculateUnifiedMarchDurationSeconds({ distanceTiles: 5, onRoad: true, speedMultiplier: 1 })).toBe(25);
+    expect(calculateUnifiedMarchDurationSeconds({ distanceTiles: 5, isDefeatReturn: true, speedMultiplier: 1 })).toBe(30);
+
+    const base = buildMockBaseSnapshot();
+    const t0 = 1_700_100_000_000;
+    const sq1 = base.mySquads[0]!;
+    const originQ = sq1.status === "GARRISONED" ? sq1.currentQ : base.myPlayer!.homeQ;
+    const originR = sq1.status === "GARRISONED" ? sq1.currentR : base.myPlayer!.homeR;
+    const dist5Tile = base.tiles.find(
+      (t) =>
+        t.ownerPlayerId !== base.myPlayer!.id &&
+        !t.cityId &&
+        Math.abs(t.q - originQ) + Math.abs(t.r - originR) === 5
+    )!;
+    expect(dist5Tile).toBeDefined();
+
+    // 일반 5칸 출진 = 정확히 40초!
+    const dNormal = guestDispatchMarch(base, {
+      squadId: sq1.id,
+      targetQ: dist5Tile.q,
+      targetR: dist5Tile.r,
+      onRoadOverride: false,
+      nowMs: t0,
+    });
+    expect(dNormal.ok).toBe(true);
+    if (!dNormal.ok) return;
+    expect(dNormal.durationSec).toBe(40);
+
+    // 도로 5칸 출진 = 정확히 25초!
+    const dRoad = guestDispatchMarch(base, {
+      squadId: sq1.id,
+      targetQ: dist5Tile.q,
+      targetR: dist5Tile.r,
+      onRoadOverride: true,
+      nowMs: t0,
+    });
+    expect(dRoad.ok).toBe(true);
+    if (!dRoad.ok) return;
+    expect(dRoad.durationSec).toBe(25);
+
+    // 출발 5초(≤10초) 취소 → 체력 50% 환급 + 귀환 행군 생성
+    const cancelled = guestRecallSquad(dNormal.snapshot, sq1.id, t0 + 5_000);
+    expect(cancelled.ok).toBe(true);
+    if (!cancelled.ok) return;
+    expect(cancelled.refundedStamina).toBe(Math.floor(dNormal.staminaSpent * 0.5));
+  });
+
+  test("B-4~7: 병력 506명→25~101명 · 전력 분해 합계 단일 출처 · 압승 80%+ 실전투 승리 및 예상 손실 범위 일치", () => {
+    // B-4: 병력 506명의 5~20% = 25~101명
+    const p506 = predictMarchRoutePlans({
+      distanceTiles: 5,
+      attackerTroops: 506,
+      effectiveAttackPower: 620,
+      defenderPower: 500,
+    }).direct;
+    expect(p506.expectedLossMin).toBe(25);
+    expect(p506.expectedLossMax).toBe(101);
+    expect(p506.expectedLossPctLabel).toBe("5~20%");
+
+    // B-7: 전력 분해(병력 + 무장 + 전법/진형 === totalPower, 과도한 3배 뻥튀기 없음)
+    const base = buildMockBaseSnapshot();
+    const sq1 = { ...base.mySquads[0]!, troopsCount: 950 };
+    const snap950: WorldSnapshotDto = {
+      ...base,
+      mySquads: [sq1, ...base.mySquads.slice(1)],
+    };
+    const pgMap = new Map(snap950.myGenerals.map((g) => [g.id, g]));
+    const sq1Gens = [sq1.commanderPgId, sq1.vice1PgId, sq1.vice2PgId]
+      .map((id) => (id ? pgMap.get(id) : undefined))
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+    const power = calculateEffectiveSquadPower({ squad: sq1, squadGenerals: sq1Gens });
+    expect(
+      power.breakdown.troopsPower + power.breakdown.generalBonus + power.breakdown.tacticSynergyBonus
+    ).toBe(power.breakdown.totalPower);
+    expect(power.breakdown.totalPower).toBeLessThan(1500); // 기존 2,890 3배 뻥튀기 제거!
+
+    // B-5 · B-6: 압승 예상 타일 출진 → 실전투 반드시 VICTORY + 실제 손실 ∈ [expectedLossMin, expectedLossMax]
+    const targetTile = snap950.tiles.find((t) => t.q === 16 && t.r === 16)!;
+    const odds = estimateBattleOdds({ squad: sq1, squadGenerals: sq1Gens, targetTile });
+    expect(odds.winRatePercent).toBeGreaterThanOrEqual(80);
+    const pred = predictMarchRoutePlans({
+      distanceTiles: 1,
+      attackerTroops: sq1.troopsCount,
+      effectiveAttackPower: odds.effectiveAttackPower,
+      defenderPower: odds.effectiveDefenderPower,
+    }).direct;
+
+    const t0 = 1_700_110_000_000;
+    const disp = guestDispatchMarch(snap950, {
+      squadId: sq1.id,
+      targetQ: 16,
+      targetR: 16,
+      nowMs: t0,
+    });
+    expect(disp.ok).toBe(true);
+    if (!disp.ok) return;
+    const res = guestResolveArrivedMarches({
+      snapshot: disp.snapshot,
+      tilePatches: {},
+      cityPatches: {},
+      squadStreaks: {},
+      nowMs: t0 + (disp.durationSec + 2) * 1000,
+    });
+    const ev = res.events[0]!;
+    expect(ev.outcome).toBe("VICTORY");
+    expect(ev.report.attackerLosses).toBeGreaterThanOrEqual(pred.expectedLossMin);
+    expect(ev.report.attackerLosses).toBeLessThanOrEqual(pred.expectedLossMax);
+  });
+
+  test("C-8~10 · D-11: 생산 속도 실측(+2,090/h → 10초 +5) · 상한(50,000) 초과 보유분 비훼손·생산 중단 · 제2군 체력 차감 유지", () => {
+    const base = buildMockBaseSnapshot();
+    const t0 = Date.parse(base.myPlayer!.lastSyncedAt);
+
+    // C-8: 표시 +2,090/h (1x) → 10초 실제 증가 = floor(2090 * 10 / 3600) = +5 (2.2배 폭증 0건!)
+    const ratePlayer = {
+      ...base.myPlayer!,
+      resources: { food: 10000, wood: 10000, iron: 10000, stone: 10000, gold: 3000 },
+      hourlyRates: { food: 2090, wood: 2090, iron: 1000, stone: 1000, gold: 300 },
+      storageCap: 50000,
+    };
+    const after10s = computeSyncedResources(ratePlayer, 1, t0 + 10_000);
+    expect(after10s.food - 10000).toBe(5);
+
+    // C-9: 5x 배속 적용 시 10초 실제 증가도 정확히 5배(floor(2090*5*10/3600) = +29)
+    const after10s5x = computeSyncedResources(ratePlayer, 5, t0 + 10_000);
+    expect(after10s5x.food - 10000).toBe(29);
+
+    // C-10: 상한(50,000) 초과 기존 보유분(목재 56,330 · 식량 57,908) 1시간 경과 → 깎지 않고 그대로 보존 + 추가 생산 0!
+    const overCapPlayer = {
+      ...base.myPlayer!,
+      resources: { food: 57908, wood: 56330, iron: 10000, stone: 10000, gold: 3000 },
+      storageCap: 50000,
+    };
+    const after1hOver = computeSyncedResources(overCapPlayer, 1, t0 + 3600_000);
+    expect(after1hOver.food).toBe(57908);
+    expect(after1hOver.wood).toBe(56330);
+    expect(after1hOver.iron).toBe(11000); // 상한 미만 자원은 정상 증가
+
+    // 탐방 보상 시에도 초과 보유량 보존 + 초과 손실 안내
+    const overSnap: WorldSnapshotDto = { ...base, myPlayer: overCapPlayer };
+    const expStart = guestStartExpedition({
+      snapshot: overSnap,
+      siteId: "ABANDONED_VILLAGE",
+      squadId: overSnap.mySquads[1]!.id,
+      currentDay: 1,
+      usage: { day: 1, usedCount: 0, totalCompleted: 0, enemyReconUntilMs: 0 },
+      activeExpedition: null,
+      nowMs: t0,
+    });
+    expect(expStart.ok).toBe(true);
+    if (!expStart.ok) return;
+    const expDone = guestResolveExpeditionChoice({
+      snapshot: expStart.snapshot,
+      activeExpedition: expStart.activeExpedition,
+      choice: "SAFE_RETURN",
+      usage: expStart.usage,
+      nowMs: t0 + 30_000,
+    });
+    expect(expDone.ok).toBe(true);
+    if (!expDone.ok) return;
+    expect(expDone.snapshot.myPlayer!.resources.food).toBe(57908);
+    expect(expDone.snapshot.myPlayer!.resources.wood).toBe(56330);
+    expect(expDone.message).toContain("상한 도달로 초과분 손실");
+
+    // D-11: 제2군 출진 → 전투 → 귀환 완료 후에도 제2군 주장 체력이 100으로 공짜 복구되지 않음!
+    const sq2 = base.mySquads[1]!;
+    const cmd2Before = base.myGenerals.find((g) => g.id === sq2.commanderPgId)!.stamina;
+    expect(cmd2Before).toBe(100);
+    const d2 = guestDispatchMarch(base, {
+      squadId: sq2.id,
+      targetQ: 16,
+      targetR: 16,
+      autoReturn: true,
+      nowMs: t0,
+    });
+    expect(d2.ok).toBe(true);
+    if (!d2.ok) return;
+    const cmd2AfterDepart = d2.snapshot.myGenerals.find((g) => g.id === sq2.commanderPgId)!.stamina;
+    expect(cmd2AfterDepart).toBe(cmd2Before - d2.staminaSpent);
+
+    // 전투 도착 → 자동 귀환 생성 → 귀환 완료까지 진행해도 체력은 그대로 차감 상태 유지!
+    const battleDone = guestResolveArrivedMarches({
+      snapshot: d2.snapshot,
+      tilePatches: {},
+      cityPatches: {},
+      squadStreaks: {},
+      nowMs: t0 + (d2.durationSec + 2) * 1000,
+    });
+    const returnDone = guestResolveArrivedMarches({
+      snapshot: battleDone.snapshot,
+      tilePatches: battleDone.tilePatches,
+      cityPatches: battleDone.cityPatches,
+      squadStreaks: battleDone.squadStreaks,
+      nowMs: t0 + (d2.durationSec + 120) * 1000,
+    });
+    const cmd2Final = returnDone.snapshot.myGenerals.find((g) => g.id === sq2.commanderPgId)!.stamina;
+    expect(cmd2Final).toBe(cmd2AfterDepart);
+    expect(cmd2Final).toBeLessThan(100);
+  });
+
+  test("E-12~18 · F-20: 지령대열 규칙 · 3개 순차 실행(마지막 시작 시 대열 종료) · 중간 실패 중단 전보 · 동원 자동 징병", () => {
+    // 규칙 검증: 종결 명령(OCCUPY) 뒤 추가 불가 · 1번 명령 삭제 불가 · 실행 중 편집 불가
+    const draftOcc: SquadQueueCommandItem[] = [
+      { id: "c1", type: "OCCUPY", targetQ: 16, targetR: 16, targetLabel: "농장(16,16)" },
+    ];
+    expect(validateAppendQueueCommand(draftOcc, "MOVE").ok).toBe(false);
+    expect(validateRemoveQueueCommand(draftOcc, 0, false).ok).toBe(false);
+    expect(validateRemoveQueueCommand([...draftOcc, { id: "c2", type: "MOVE", targetQ: 17, targetR: 16, targetLabel: "이동" }], 1, true).ok).toBe(false);
+
+    const base = buildMockBaseSnapshot();
+    const t0 = 1_700_120_000_000;
+    const sq1 = base.mySquads[0]!;
+
+    // 3단계 순차 실행: MOVE(16,16) → MOVE(17,16) → OCCUPY(18,15) (미점령 타일 보장)
+    const cmds3: SquadQueueCommandItem[] = [
+      { id: "q1", type: "MOVE", targetQ: 16, targetR: 16, targetLabel: "경유1(16,16)" },
+      { id: "q2", type: "MOVE", targetQ: 17, targetR: 16, targetLabel: "경유2(17,16)" },
+      { id: "q3", type: "OCCUPY", targetQ: 18, targetR: 15, targetLabel: "점령(18,15)" },
+    ];
+    const started = guestStartCommandQueue({
+      snapshot: base,
+      squadId: sq1.id,
+      commands: cmds3,
+      commandQueues: {},
+      marchQueueMeta: {},
+      nowMs: t0,
+    });
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+    expect(started.endedOnFinal).toBe(false);
+    expect(started.commandQueues[sq1.id]?.status).toBe("RUNNING");
+
+    // 1단계 도착 → 2단계 MOVE 자동 출발
+    const t1 = t0 + (started.durationSec + 2) * 1000;
+    const arr1 = guestResolveArrivedMarches({
+      snapshot: started.snapshot,
+      tilePatches: {},
+      cityPatches: {},
+      squadStreaks: {},
+      marchQueueMeta: started.marchQueueMeta,
+      nowMs: t1,
+    });
+    const adv1 = guestAdvanceCommandQueues({
+      snapshot: arr1.snapshot,
+      arrivedSquadIds: arr1.arrivedSquadIds,
+      resolvedMarchIds: arr1.resolvedMarchIds,
+      commandQueues: started.commandQueues,
+      marchQueueMeta: started.marchQueueMeta,
+      nowMs: t1,
+    });
+    expect(adv1.commandQueues[sq1.id]?.currentIndex).toBe(1);
+
+    // 2단계 도착 → 3단계(마지막 OCCUPY) 시작과 동시에 대열 상태 종료(E-15), 3단계 행군은 계속 실행!
+    const m2 = adv1.snapshot.activeMarches.find((m) => m.squadId === sq1.id)!;
+    const t2 = Date.parse(m2.arrivesAt) + 1000;
+    const arr2 = guestResolveArrivedMarches({
+      snapshot: adv1.snapshot,
+      tilePatches: arr1.tilePatches,
+      cityPatches: arr1.cityPatches,
+      squadStreaks: arr1.squadStreaks,
+      marchQueueMeta: adv1.marchQueueMeta,
+      nowMs: t2,
+    });
+    const adv2 = guestAdvanceCommandQueues({
+      snapshot: arr2.snapshot,
+      arrivedSquadIds: arr2.arrivedSquadIds,
+      resolvedMarchIds: arr2.resolvedMarchIds,
+      commandQueues: adv1.commandQueues,
+      marchQueueMeta: adv1.marchQueueMeta,
+      nowMs: t2,
+    });
+    expect(adv2.commandQueues[sq1.id]).toBeUndefined(); // 마지막 명령 시작 시 대열 상태 종료!
+    const m3 = adv2.snapshot.activeMarches.find((m) => m.squadId === sq1.id)!;
+    expect(m3.targetQ).toBe(18);
+    expect(m3.targetR).toBe(15);
+
+    // E-18: 대열 중간 명령 실패 중단 1회 (목표 타일이 선점되어 이미 아군 영토인 경우 → 대열 중단 + 전보 기록!)
+    const sq2 = base.mySquads[1]!;
+    const failCmds: SquadQueueCommandItem[] = [
+      { id: "f1", type: "MOVE", targetQ: 16, targetR: 16, targetLabel: "경유(16,16)" },
+      { id: "f2", type: "OCCUPY", targetQ: 17, targetR: 16, targetLabel: "선점될타일(17,16)" },
+    ];
+    const startFail = guestStartCommandQueue({
+      snapshot: base,
+      squadId: sq2.id,
+      commands: failCmds,
+      commandQueues: {},
+      marchQueueMeta: {},
+      nowMs: t0,
+    });
+    expect(startFail.ok).toBe(true);
+    if (!startFail.ok) return;
+    // 경유 이동 중 (17,16)이 이미 아군 점령됨(목표 선점 시뮬레이션!)
+    const preEmptedSnap: WorldSnapshotDto = {
+      ...startFail.snapshot,
+      tiles: startFail.snapshot.tiles.map((t) =>
+        t.q === 17 && t.r === 16 ? { ...t, ownerPlayerId: base.myPlayer!.id } : t
+      ),
+    };
+    const tf1 = t0 + (startFail.durationSec + 2) * 1000;
+    const arrF = guestResolveArrivedMarches({
+      snapshot: preEmptedSnap,
+      tilePatches: {},
+      cityPatches: {},
+      squadStreaks: {},
+      marchQueueMeta: startFail.marchQueueMeta,
+      nowMs: tf1,
+    });
+    const advF = guestAdvanceCommandQueues({
+      snapshot: arrF.snapshot,
+      arrivedSquadIds: arrF.arrivedSquadIds,
+      resolvedMarchIds: arrF.resolvedMarchIds,
+      commandQueues: startFail.commandQueues,
+      marchQueueMeta: startFail.marchQueueMeta,
+      nowMs: tf1,
+    });
+    expect(advF.commandQueues[sq2.id]).toBeUndefined();
+    expect(advF.failureReports.length).toBe(1);
+    expect(advF.snapshot.myBattleReports[0]!.summary).toContain("[지령대열 중단]");
+
+    // E-16: 마지막 명령이 MOBILIZE(동원)이면 도착 후 조건 충족 시 자동 징병(예비병 보충) 실행!
+    const lowTroopSnap: WorldSnapshotDto = {
+      ...base,
+      mySquads: base.mySquads.map((s) => (s.id === sq1.id ? { ...s, troopsCount: 700, maxTroops: 1000 } : s)),
+    };
+    const mobStart = guestStartCommandQueue({
+      snapshot: lowTroopSnap,
+      squadId: sq1.id,
+      commands: [
+        { id: "m1", type: "MOBILIZE", targetQ: base.myPlayer!.homeQ, targetR: base.myPlayer!.homeR, targetLabel: "본성 동원" },
+      ],
+      commandQueues: {},
+      marchQueueMeta: {},
+      nowMs: t0,
+    });
+    expect(mobStart.ok).toBe(true);
+    if (!mobStart.ok) return;
+    const mobArr = guestResolveArrivedMarches({
+      snapshot: mobStart.snapshot,
+      tilePatches: {},
+      cityPatches: {},
+      squadStreaks: {},
+      marchQueueMeta: mobStart.marchQueueMeta,
+      nowMs: t0 + (mobStart.durationSec + 2) * 1000,
+    });
+    expect(mobArr.snapshot.mySquads.find((s) => s.id === sq1.id)!.troopsCount).toBe(1000);
   });
 });

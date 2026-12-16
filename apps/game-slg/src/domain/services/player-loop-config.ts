@@ -149,7 +149,12 @@ export function resolveEffectiveDefenderPower(
   return DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL[lv] ?? 700;
 }
 
-/** 행군 소요 시간(초) 산출: 일반 8초/타일 · 도로 위 5초/타일 · 패배 귀환 6초/타일 */
+/**
+ * 행군 소요 시간(초) 단일 공식 (A-1 · A-2)
+ * - 일반 8초/타일 · 도로 위 5초/타일 · 패배 귀환 6초/타일
+ * - 1x 기준 거리 5칸: 일반 40초 · 도로 25초 · 패배 귀환 30초
+ * - 배속(speedMultiplier)이 걸리면 생산·행군·타이머가 동일 배속 적용
+ */
 export function calculateLoopMarchDurationSeconds(params: {
   readonly distanceTiles: number;
   readonly onRoad?: boolean;
@@ -165,7 +170,33 @@ export function calculateLoopMarchDurationSeconds(params: {
       : PLAYER_LOOP_NUMBERS.MARCH_SEC_PER_TILE_NORMAL;
   const troopSpeed = Math.max(0.5, params.troopSpeedFactor ?? 1.0);
   const seasonMult = Math.max(0.5, params.speedMultiplier ?? 1.0);
-  return Math.max(3, Math.round((dist * secPerTile) / (troopSpeed * seasonMult)));
+  const rawSec = Math.round((dist * secPerTile) / (troopSpeed * seasonMult));
+  const floorSec = seasonMult > 1 ? 3 : 1;
+  return Math.max(floorSec, rawSec);
+}
+
+/**
+ * A-1 · A-2 단일 출처 행군 시간(초): 출진 화면 표시 · 실제 행군 durationSec · 지도 도착 타이머 공통 사용
+ * - 일반 8초/타일, 도로 5초/타일, 패배 귀환 6초/타일 (거리 5칸 = 일반 40초 / 도로 25초 / 패배 귀환 30초)
+ */
+export function calculateUnifiedMarchDurationSeconds(params: {
+  readonly distanceTiles: number;
+  readonly onRoad?: boolean;
+  readonly isDefeatReturn?: boolean;
+  readonly speedMultiplier?: number;
+  readonly hasRapidMarchStratagem?: boolean;
+}): number {
+  const baseSec = calculateLoopMarchDurationSeconds({
+    distanceTiles: params.distanceTiles,
+    onRoad: params.onRoad,
+    isDefeatReturn: params.isDefeatReturn,
+    troopSpeedFactor: 1.0,
+    speedMultiplier: Math.max(1, params.speedMultiplier ?? 1),
+  });
+  if (params.hasRapidMarchStratagem && !params.isDefeatReturn) {
+    return Math.max(1, Math.round(baseSec * 0.85));
+  }
+  return baseSec;
 }
 
 /** 행군 + 전투 체력 소모 산출 (100 기준: 타일당 2 + 전투당 15) */
@@ -290,58 +321,59 @@ export interface MarchRoutePlan {
 
 export function predictMarchRoutePlans(params: {
   readonly distanceTiles: number;
-  /** C-10: 예상 손실 명수는 반드시 실제 부대 병력(squad.troopsCount) 기준으로 계산 */
+  /** B-4: 예상 손실 명수는 반드시 실제 부대 병력(squad.troopsCount) 기준으로 계산 (506명 → 25~101명) */
   readonly attackerTroops: number;
-  /** C-11: 승세 판정용 유효 공격력 (미지정 시 attackerTroops 사용) */
+  /** B-5 · B-7: 승세 판정용 단일 출처 총전력 (병력 + 무장 + 전법/진형 합계) */
   readonly effectiveAttackPower?: number;
   readonly defenderPower: number;
   readonly onRoad?: boolean;
   readonly troopSpeedFactor?: number;
   readonly speedMultiplier?: number;
+  readonly hasRapidMarchStratagem?: boolean;
   readonly nowMs?: number;
 }): { readonly direct: MarchRoutePlan; readonly detour: MarchRoutePlan } {
   const nowMs = params.nowMs ?? Date.now();
   const baseDist = Math.max(1, Math.round(params.distanceTiles));
-  const troops = Math.max(100, Math.round(params.attackerTroops));
+  const troops = Math.max(1, Math.round(params.attackerTroops));
   const atkPowerForOdds = Math.max(1, Math.round(params.effectiveAttackPower ?? troops));
-  const ratio = params.defenderPower / atkPowerForOdds;
-  const likelyWin = ratio <= 1.05;
+  const defPower = Math.max(1, Math.round(params.defenderPower));
+  // B-5 단일 출처: estimateBattleOdds / simulateBattle과 동일한 전력 우세 기준(atk >= def)
+  const likelyWin = atkPowerForOdds >= defPower;
   const speedMult = Math.max(1, params.speedMultiplier ?? 1);
 
-  const directRawSec = calculateLoopMarchDurationSeconds({
+  // A-1 · A-2: 3초 축소나 90초 강제 절삭 없이 실제 단일 공식(일반 8초/타일 · 도로 5초/타일) 그대로 표시!
+  const directSec = calculateUnifiedMarchDurationSeconds({
     distanceTiles: baseDist,
     onRoad: params.onRoad,
-    troopSpeedFactor: params.troopSpeedFactor,
     speedMultiplier: speedMult,
+    hasRapidMarchStratagem: params.hasRapidMarchStratagem,
   });
-  const directSec = Math.max(3, Math.min(PLAYER_LOOP_NUMBERS.MAX_UNDECIDED_MARCH_WAIT_SEC, directRawSec));
   const directMinPct = likelyWin ? PLAYER_LOOP_NUMBERS.WIN_LOSS_MIN_PCT : PLAYER_LOOP_NUMBERS.LOSE_LOSS_MIN_PCT;
   const directMaxPct = likelyWin ? PLAYER_LOOP_NUMBERS.WIN_LOSS_MAX_PCT : PLAYER_LOOP_NUMBERS.LOSE_LOSS_MAX_PCT;
 
   const detourDist = baseDist + 2;
-  const detourRawSec = calculateLoopMarchDurationSeconds({
+  const detourSec = calculateUnifiedMarchDurationSeconds({
     distanceTiles: detourDist,
-    onRoad: true, // 우회 기동은 도로/측면 기동 속도(5초/타일) 적용
-    troopSpeedFactor: params.troopSpeedFactor,
+    onRoad: true, // 우회 기동은 도로(5초/타일) 적용
     speedMultiplier: speedMult,
+    hasRapidMarchStratagem: params.hasRapidMarchStratagem,
   });
-  const detourSec = Math.max(3, Math.min(PLAYER_LOOP_NUMBERS.MAX_UNDECIDED_MARCH_WAIT_SEC, detourRawSec));
   const detourMinPct = Math.max(PLAYER_LOOP_NUMBERS.WIN_LOSS_MIN_PCT, Number((directMinPct * 0.8).toFixed(2)));
   const detourMaxPct = Math.max(PLAYER_LOOP_NUMBERS.WIN_LOSS_MIN_PCT, Number((directMaxPct * 0.8).toFixed(2)));
 
   return {
     direct: {
       mode: "DIRECT",
-      label: "직행 돌파",
+      label: params.onRoad ? "도로 직행" : "직행 돌파",
       distanceTiles: baseDist,
       marchSeconds: directSec,
       arrivalAtIso: new Date(nowMs + directSec * 1000).toISOString(),
-      expectedLossMin: Math.round(troops * directMinPct),
-      expectedLossMax: Math.round(troops * directMaxPct),
+      expectedLossMin: Math.max(1, Math.round(troops * directMinPct)),
+      expectedLossMax: Math.max(1, Math.round(troops * directMaxPct)),
       expectedLossPctLabel: `${Math.round(directMinPct * 100)}~${Math.round(directMaxPct * 100)}%`,
       staminaCost: calculateLoopStaminaCost({ distanceTiles: baseDist, includeBattle: true }),
-      requiresMidMarchDecision: directRawSec > 35,
-      summary: `최단 거리(${baseDist}타일) 정면 돌입 · 행군 중 취소/우회/증원 가능`,
+      requiresMidMarchDecision: directSec > 35,
+      summary: `${baseDist}칸 · ${params.onRoad ? "도로 5초/타일" : "일반 8초/타일"} · ${directSec}초 · 행군 중 취소/우회/증원 가능`,
     },
     detour: {
       mode: "FLANK_DETOUR",
@@ -349,12 +381,12 @@ export function predictMarchRoutePlans(params: {
       distanceTiles: detourDist,
       marchSeconds: detourSec,
       arrivalAtIso: new Date(nowMs + detourSec * 1000).toISOString(),
-      expectedLossMin: Math.round(troops * detourMinPct),
-      expectedLossMax: Math.round(troops * detourMaxPct),
+      expectedLossMin: Math.max(1, Math.round(troops * detourMinPct)),
+      expectedLossMax: Math.max(1, Math.round(troops * detourMaxPct)),
       expectedLossPctLabel: `${Math.round(detourMinPct * 100)}~${Math.round(detourMaxPct * 100)}%`,
       staminaCost: calculateLoopStaminaCost({ distanceTiles: detourDist, includeBattle: true }),
-      requiresMidMarchDecision: detourRawSec > 35,
-      summary: `도로 5초/타일 측면 우회(+2타일) · 예상 병력 손실 약 20% 경감`,
+      requiresMidMarchDecision: detourSec > 35,
+      summary: `도로 5초/타일 측면 우회(${detourDist}칸 · ${detourSec}초) · 예상 병력 손실 약 20% 경감`,
     },
   };
 }

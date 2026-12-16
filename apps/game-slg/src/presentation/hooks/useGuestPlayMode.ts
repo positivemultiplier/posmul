@@ -6,6 +6,7 @@ import {
   applyGuestPlayStateToSnapshot,
   clearGuestPlayStorage,
   guestAbandonTile,
+  guestAdvanceCommandQueues,
   guestApplyLoungeSelection,
   guestApplyResourceDelta,
   guestAutoClaimUnclaimedSeasonEvents,
@@ -36,6 +37,7 @@ import {
   guestSimplePlayerMutation,
   guestSpawnIncomingEnemyMarch,
   guestStartCastleUpgrade,
+  guestStartCommandQueue,
   guestStartExpedition,
   guestTileAction,
   guestUpgradeBuilding,
@@ -49,9 +51,16 @@ import {
   type GuestBattleResolvedEvent,
   type GuestCityPatch,
   type GuestLoopPersistedState,
+  type GuestMarchQueueMeta,
   type GuestSquadStreakState,
   type GuestTilePatch,
 } from "@/application/guest-local-engine";
+import {
+  validateAppendQueueCommand,
+  validateRemoveQueueCommand,
+  type SquadActiveCommandQueue,
+  type SquadQueueCommandItem,
+} from "@/domain/services/command-queue-policy";
 import type {
   AllianceTechKey,
   BookmarkKind,
@@ -163,6 +172,9 @@ export function useGuestPlayMode({
     trustByFactionId: {},
     pactByFactionId: {},
   });
+  const [commandQueues, setCommandQueues] = useState<Record<string, SquadActiveCommandQueue>>({});
+  const [commandQueueDrafts, setCommandQueueDrafts] = useState<Record<string, SquadQueueCommandItem[]>>({});
+  const [marchQueueMeta, setMarchQueueMeta] = useState<Record<string, GuestMarchQueueMeta>>({});
   const [lastBattleEvent, setLastBattleEvent] = useState<GuestBattleResolvedEvent | null>(null);
   const [hydrated, setHydrated] = useState<boolean>(!isGuestPreview);
 
@@ -208,6 +220,12 @@ export function useGuestPlayMode({
   activeStratagemsRef.current = activeStratagems;
   const aiDiplomacyRef = useRef(aiDiplomacyState);
   aiDiplomacyRef.current = aiDiplomacyState;
+  const commandQueuesRef = useRef(commandQueues);
+  commandQueuesRef.current = commandQueues;
+  const commandQueueDraftsRef = useRef(commandQueueDrafts);
+  commandQueueDraftsRef.current = commandQueueDrafts;
+  const marchQueueMetaRef = useRef(marchQueueMeta);
+  marchQueueMetaRef.current = marchQueueMeta;
 
   // 1) 마운트 시 게스트 전용 localStorage에서 상태 복원 (새로고침해도 내성·직업·동맹·전투 진행 상태 100% 유지)
   useEffect(() => {
@@ -256,6 +274,9 @@ export function useGuestPlayMode({
       setAiDiplomacyState(
         saved.aiDiplomacyState ?? { trustByFactionId: {}, pactByFactionId: {} }
       );
+      setCommandQueues(saved.commandQueues ?? {});
+      setCommandQueueDrafts(saved.commandQueueDrafts ?? {});
+      setMarchQueueMeta(saved.marchQueueMeta ?? {});
       setSnapshot(merged);
       onHydrateGuestExtras({
         loungeSelection: saved.loungeSelection,
@@ -303,6 +324,9 @@ export function useGuestPlayMode({
       stratagemLastUsedAtMs,
       activeStratagems,
       aiDiplomacyState,
+      commandQueues,
+      commandQueueDrafts,
+      marchQueueMeta,
     });
   }, [
     isGuestPreview,
@@ -328,6 +352,9 @@ export function useGuestPlayMode({
     stratagemLastUsedAtMs,
     activeStratagems,
     aiDiplomacyState,
+    commandQueues,
+    commandQueueDrafts,
+    marchQueueMeta,
   ]);
 
   // 3) 게스트 실시간 행군 도착 정산 + 내성 건물 업그레이드 자동 완료 틱 (800ms)
@@ -374,15 +401,34 @@ export function useGuestPlayMode({
         tilePatches: tilePatchesRef.current,
         cityPatches: cityPatchesRef.current,
         squadStreaks: squadStreaksRef.current,
+        marchQueueMeta: marchQueueMetaRef.current,
         loungeSelection: loungeRef.current,
         nowMs,
       });
       if (!resolved.changed) return;
 
-      setSnapshot(resolved.snapshot);
+      // E-15 · E-18: 경유지 도착 직후 지령대열 다음 명령 자동 실행 (실패 시 대열 중단 + 전보 기록!)
+      const advanced = guestAdvanceCommandQueues({
+        snapshot: resolved.snapshot,
+        arrivedSquadIds: resolved.arrivedSquadIds,
+        resolvedMarchIds: resolved.resolvedMarchIds,
+        commandQueues: commandQueuesRef.current,
+        marchQueueMeta: marchQueueMetaRef.current,
+        activeStratagems: activeStratagemsRef.current,
+        nowMs,
+      });
+
+      setSnapshot(advanced.snapshot);
       setTilePatches(resolved.tilePatches);
       setCityPatches(resolved.cityPatches);
       setSquadStreaks(resolved.squadStreaks);
+      if (advanced.changed) {
+        setCommandQueues(advanced.commandQueues);
+        setMarchQueueMeta(advanced.marchQueueMeta);
+      }
+      for (const note of [...resolved.queueNotifications, ...advanced.messages]) {
+        showToast(note.startsWith("⚠️") ? "err" : "ok", note);
+      }
       if (resolved.events.length > 0) {
         // C-8: 실제 전투 행동만 시즌 이벤트 진행도에 자동 반영!
         let capturedAdd = 0;
@@ -439,6 +485,9 @@ export function useGuestPlayMode({
     setStratagemLastUsedAtMs(null);
     setActiveStratagems([]);
     setAiDiplomacyState({ trustByFactionId: {}, pactByFactionId: {} });
+    setCommandQueues({});
+    setCommandQueueDrafts({});
+    setMarchQueueMeta({});
     setLastBattleEvent(null);
     setSnapshot(initialSnapshot);
     onResetExtras();
@@ -519,24 +568,41 @@ export function useGuestPlayMode({
   );
 
   const handleDispatchMarch = useCallback(
-    (squadId: string, q: number, r: number, autoReturn?: boolean, onSuccess?: () => void) => {
+    (
+      squadId: string,
+      q: number,
+      r: number,
+      autoReturn?: boolean,
+      onSuccess?: () => void,
+      onRoadOverride?: boolean
+    ) => {
+      // E-14: 다른 단독 명령을 내리면 해당 부대의 기존 지령대열 자동 중단!
+      const hadRunningQueue = Boolean(commandQueuesRef.current[squadId]);
       const res = guestDispatchMarch(snapshotRef.current, {
         squadId,
         targetQ: q,
         targetR: r,
         autoReturn,
+        onRoadOverride,
         loungeSelection: loungeRef.current,
         castleExtraLevels: castleExtraRef.current,
         professionTiers: professionTiersRef.current,
         activeStratagems: activeStratagemsRef.current,
       });
       if (res.ok) {
+        if (hadRunningQueue) {
+          setCommandQueues((prev) => {
+            const next = { ...prev };
+            delete next[squadId];
+            return next;
+          });
+        }
         setSnapshot(res.snapshot);
         soundEngine.playWarDrum();
         onSuccess?.();
         showToast(
           "ok",
-          `⚔️ (${q}, ${r}) 출진 개시! 도착까지 약 ${res.durationSec}초 (도착 시 실제 전투 자동 진행)`
+          `⚔️ (${q}, ${r}) 출진 개시! 도착까지 ${res.durationSec}초 (체력 -${res.staminaSpent}${hadRunningQueue ? " · 기존 지령대열 중단" : ""})`
         );
       } else {
         showToast("err", res.error);
@@ -547,11 +613,19 @@ export function useGuestPlayMode({
 
   const handleRecallSquad = useCallback(
     (squadId: string) => {
+      const hadRunningQueue = Boolean(commandQueuesRef.current[squadId]);
       const res = guestRecallSquad(snapshotRef.current, squadId);
       if (res.ok) {
+        if (hadRunningQueue) {
+          setCommandQueues((prev) => {
+            const next = { ...prev };
+            delete next[squadId];
+            return next;
+          });
+        }
         setSnapshot(res.snapshot);
         soundEngine.playClick();
-        showToast("ok", res.message);
+        showToast("ok", hadRunningQueue ? `${res.message} (기존 지령대열 중단)` : res.message);
       } else {
         showToast("err", res.error);
       }
@@ -1249,6 +1323,95 @@ export function useGuestPlayMode({
     [setSnapshot, showToast]
   );
 
+  // E-12 ~ E-18: 부대 지령대열 초안 편성(초안 유지 · 1번 삭제 불가 · 실행 중 편집 불가) & 실행 & 중단
+  const handleAppendQueueDraft = useCallback(
+    (squadId: string, item: Omit<SquadQueueCommandItem, "id">) => {
+      if (commandQueuesRef.current[squadId]?.status === "RUNNING") {
+        showToast("err", "실행 중인 지령대열은 편집할 수 없습니다. 다른 단독 명령 시 기존 대열이 중단됩니다.");
+        return;
+      }
+      const curDraft = commandQueueDraftsRef.current[squadId] ?? [];
+      const check = validateAppendQueueCommand(curDraft, item.type);
+      if (!check.ok) {
+        showToast("err", check.reason);
+        return;
+      }
+      const nextItem: SquadQueueCommandItem = {
+        ...item,
+        id: `qcmd-${Date.now()}-${curDraft.length + 1}`,
+      };
+      setCommandQueueDrafts((prev) => ({
+        ...prev,
+        [squadId]: [...(prev[squadId] ?? []), nextItem],
+      }));
+      soundEngine.playClick();
+      showToast("ok", `🧭 지령대열 ${curDraft.length + 1}단계 추가: (${item.targetQ}, ${item.targetR})`);
+    },
+    [showToast]
+  );
+
+  const handleRemoveQueueDraft = useCallback(
+    (squadId: string, index: number) => {
+      const isRunning = commandQueuesRef.current[squadId]?.status === "RUNNING";
+      const curDraft = commandQueueDraftsRef.current[squadId] ?? [];
+      const check = validateRemoveQueueCommand(curDraft, index, isRunning);
+      if (!check.ok) {
+        showToast("err", check.reason);
+        return;
+      }
+      setCommandQueueDrafts((prev) => ({
+        ...prev,
+        [squadId]: (prev[squadId] ?? []).filter((_, i) => i !== index),
+      }));
+      soundEngine.playClick();
+    },
+    [showToast]
+  );
+
+  const handleStartCommandQueue = useCallback(
+    (squadId: string, onSuccess?: () => void) => {
+      const draft = commandQueueDraftsRef.current[squadId] ?? [];
+      const res = guestStartCommandQueue({
+        snapshot: snapshotRef.current,
+        squadId,
+        commands: draft,
+        commandQueues: commandQueuesRef.current,
+        marchQueueMeta: marchQueueMetaRef.current,
+        activeStratagems: activeStratagemsRef.current,
+      });
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        setCommandQueues(res.commandQueues);
+        setMarchQueueMeta(res.marchQueueMeta);
+        setCommandQueueDrafts((prev) => {
+          const next = { ...prev };
+          delete next[squadId];
+          return next;
+        });
+        soundEngine.playWarDrum();
+        onSuccess?.();
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
+  const handleAbortCommandQueue = useCallback(
+    (squadId: string) => {
+      if (!commandQueuesRef.current[squadId]) return;
+      setCommandQueues((prev) => {
+        const next = { ...prev };
+        delete next[squadId];
+        return next;
+      });
+      soundEngine.playClick();
+      showToast("ok", "지령대열 예약을 중단했습니다. (현재 진행 중인 행군은 유지됩니다)");
+    },
+    [showToast]
+  );
+
   return {
     hydrated,
     squadStreaks,
@@ -1267,6 +1430,9 @@ export function useGuestPlayMode({
     stratagemLastUsedAtMs,
     activeStratagems,
     aiDiplomacyState,
+    commandQueues,
+    commandQueueDrafts,
+    marchQueueMeta,
     lastBattleEvent,
     clearLastBattleEvent,
     resetGuestData,
@@ -1283,6 +1449,10 @@ export function useGuestPlayMode({
     handleUseAllianceStratagem,
     handleDonateAllianceTech,
     handleSendAiDiplomacyCard,
+    handleAppendQueueDraft,
+    handleRemoveQueueDraft,
+    handleStartCommandQueue,
+    handleAbortCommandQueue,
     handleSaveSquad,
     handleDispatchMarch,
     handleRecallSquad,

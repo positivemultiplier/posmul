@@ -17,6 +17,12 @@ import {
   type EnemyResponseMode,
   type IncomingEnemyMarch,
 } from "@/domain/services/operations-and-events-policy";
+import {
+  MAX_COMMAND_QUEUE_LENGTH,
+  SQUAD_QUEUE_COMMAND_SPECS,
+  type SquadActiveCommandQueue,
+  type SquadQueueCommandItem,
+} from "@/domain/services/command-queue-policy";
 import { PLAYER_LOOP_NUMBERS } from "@/domain/services/player-loop-config";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { soundEngine } from "../assets/sound-engine";
@@ -28,6 +34,10 @@ interface MarchFormationModalProps {
   readonly activeExpedition: ActiveExpeditionRun | null;
   readonly incomingEnemyMarches: ReadonlyArray<IncomingEnemyMarch>;
   readonly activeStratagems: ReadonlyArray<ActiveStratagemEffect>;
+  readonly commandQueues?: Readonly<Record<string, SquadActiveCommandQueue>>;
+  readonly commandQueueDrafts?: Readonly<Record<string, ReadonlyArray<SquadQueueCommandItem>>>;
+  readonly onAbortCommandQueue?: (squadId: string) => void;
+  readonly onStartCommandQueue?: (squadId: string) => void;
   readonly onFocusCoord: (q: number, r: number) => void;
   readonly onCancelOrRecallMarch: (squadId: string) => void;
   readonly onSpawnIncomingEnemy: () => void;
@@ -53,6 +63,10 @@ export function MarchFormationModal({
   activeExpedition,
   incomingEnemyMarches,
   activeStratagems,
+  commandQueues = {},
+  commandQueueDrafts = {},
+  onAbortCommandQueue,
+  onStartCommandQueue,
   onFocusCoord,
   onCancelOrRecallMarch,
   onSpawnIncomingEnemy,
@@ -247,6 +261,100 @@ export function MarchFormationModal({
                     </div>
                   );
                 })}
+              </div>
+            )}
+          </section>
+
+          {/* E-12 ~ E-18: 부대 지령대열(최대 3개) 실행 현황 및 초안 목록 */}
+          <section className="space-y-2 rounded border border-amber-400/40 bg-[#141A24] p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-1.5 font-black text-[#F0D395]">
+                <Navigation className="h-4 w-4 text-amber-300" />
+                부대 지령대열 (최대 {MAX_COMMAND_QUEUE_LENGTH}개 순차 예약)
+              </h3>
+              <span className="text-[10px] text-slate-400">
+                1번 삭제 불가 · 실행 중 편집 불가 · 다른 명령 시 중단 · 실패 시 전보 기록
+              </span>
+            </div>
+            {Object.values(commandQueues).length === 0 &&
+            Object.values(commandQueueDrafts).every((d) => d.length === 0) ? (
+              <p className="rounded border border-slate-700/60 bg-slate-900/50 p-2.5 text-center text-[11px] text-slate-400">
+                실행 중이거나 편성된 지령대열이 없습니다. 지도에서 타일을 눌러 [지령대열 추가]로 최대 3개 명령을 순서대로 예약하세요.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {Object.values(commandQueues).map((q) => {
+                  const sq = squads.find((s) => s.id === q.squadId);
+                  return (
+                    <div
+                      key={q.squadId}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-400/50 bg-amber-950/25 px-3 py-2 text-[11px]"
+                    >
+                      <div className="space-y-1">
+                        <p className="font-bold text-[#FEF08A]">
+                          {sq?.name ?? q.squadId} · 실행 중 ({q.currentIndex + 1}/{q.commands.length}) — 편집 불가
+                        </p>
+                        <div className="flex flex-wrap gap-1">
+                          {q.commands.map((c, idx) => (
+                            <span
+                              key={c.id}
+                              className={`rounded px-1.5 py-px font-mono text-[10px] ${
+                                idx === q.currentIndex
+                                  ? "bg-amber-400 font-black text-ink-950"
+                                  : "bg-slate-800 text-slate-300"
+                              }`}
+                            >
+                              {idx + 1}.{SQUAD_QUEUE_COMMAND_SPECS[c.type].label}({c.targetQ},{c.targetR})
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      {onAbortCommandQueue && (
+                        <button
+                          type="button"
+                          onClick={() => onAbortCommandQueue(q.squadId)}
+                          className="rounded border border-rose-400/60 bg-rose-950/60 px-2.5 py-1 text-[10.5px] font-bold text-rose-200 hover:bg-rose-900/70"
+                        >
+                          대열 중단
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                {Object.entries(commandQueueDrafts)
+                  .filter(([, draft]) => draft.length > 0)
+                  .map(([squadId, draft]) => {
+                    const sq = squads.find((s) => s.id === squadId);
+                    return (
+                      <div
+                        key={`draft-${squadId}`}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded border border-sky-400/40 bg-sky-950/20 px-3 py-2 text-[11px]"
+                      >
+                        <div className="space-y-0.5">
+                          <p className="font-bold text-sky-200">
+                            [초안 유지] {sq?.name ?? squadId} ({draft.length}/{MAX_COMMAND_QUEUE_LENGTH})
+                          </p>
+                          <p className="font-mono text-[10px] text-slate-300">
+                            {draft
+                              .map(
+                                (c, i) =>
+                                  `${i + 1}.${SQUAD_QUEUE_COMMAND_SPECS[c.type].label}(${c.targetQ},${c.targetR})`
+                              )
+                              .join(" → ")}
+                          </p>
+                        </div>
+                        {onStartCommandQueue && (
+                          <button
+                            type="button"
+                            onClick={() => onStartCommandQueue(squadId)}
+                            className="tactics-btn-gold rounded px-2.5 py-1 text-[10.5px] font-black"
+                          >
+                            지령대열 실행
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
               </div>
             )}
           </section>

@@ -61,12 +61,19 @@ export class ResourceBundle implements ResourceValues {
   }
 
   add(delta: ResourceValues, storageCap?: number): ResourceBundle {
-    const cap = (v: number) => (storageCap !== undefined ? Math.min(storageCap, v) : v);
+    // C-10: 기존 보유량이 이미 상한을 초과(예: 목재 56,330 / 상한 50,000)한 상태에서는
+    // 기존 초과분을 깎지 않고 그대로 보존하되, 추가 획득·생산분만 0으로 차단한다!
+    const capAdd = (current: number, inc: number) => {
+      if (storageCap === undefined) return current + inc;
+      if (inc <= 0) return Math.max(0, current + inc);
+      if (current >= storageCap) return current;
+      return Math.min(storageCap, current + inc);
+    };
     return new ResourceBundle(
-      cap(this.food + delta.food),
-      cap(this.wood + delta.wood),
-      cap(this.iron + delta.iron),
-      cap(this.stone + delta.stone),
+      capAdd(this.food, delta.food),
+      capAdd(this.wood, delta.wood),
+      capAdd(this.iron, delta.iron),
+      capAdd(this.stone, delta.stone),
       this.gold + delta.gold
     );
   }

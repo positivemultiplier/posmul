@@ -185,7 +185,8 @@ export function SquadBarracksModal({
     });
     const totalCost = picked.reduce((acc, pg) => acc + (pg.general.rarity >= 5 ? 6 : 5), 0);
     return {
-      effectivePower: power.effectivePower,
+      effectivePower: power.breakdown.totalPower,
+      breakdown: power.breakdown,
       lossLabel: plans.direct.expectedLossPctLabel,
       lossRange: `${plans.direct.expectedLossMin}~${plans.direct.expectedLossMax}명`,
       totalCost,
@@ -325,23 +326,32 @@ export function SquadBarracksModal({
                         </span>
                         <span className="font-mono text-[#DFC186]">100/100</span>
                       </div>
-                      {/* E-17: 주장·부장 교체 시 즉시 반응하는 출진 전력 · 예상 손실 · 공정 상한(19코스트) 요약 */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#DFC186]/35 bg-[#121822] px-2.5 py-1.5 text-[10.5px]">
-                        <span className="text-sky-200">
-                          출진 유효 전력{" "}
-                          <strong className="font-mono text-white">
-                            {liveCombatPreview.effectivePower.toLocaleString()}
-                          </strong>
-                        </span>
-                        <span className="text-rose-200">
-                          예상 손실(Lv.3 기준){" "}
-                          <strong className="font-mono text-rose-100">
-                            {liveCombatPreview.lossLabel} ({liveCombatPreview.lossRange})
-                          </strong>
-                        </span>
-                        <span className="font-mono text-emerald-300">
-                          코스트 {liveCombatPreview.totalCost}/19
-                        </span>
+                      {/* B-7 & E-17: 주장·부장 교체 시 즉시 반응하는 단일 출처 전력 분해 · 예상 손실 · 공정 상한(19코스트) 요약 */}
+                      <div className="space-y-1 rounded border border-[#DFC186]/35 bg-[#121822] px-2.5 py-1.5 text-[10.5px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sky-200">
+                            단일 총전력{" "}
+                            <strong className="font-mono text-white">
+                              {liveCombatPreview.effectivePower.toLocaleString()}
+                            </strong>
+                          </span>
+                          <span className="text-rose-200">
+                            예상 손실(Lv.3 기준){" "}
+                            <strong className="font-mono text-rose-100">
+                              {liveCombatPreview.lossRange} ({liveCombatPreview.lossLabel})
+                            </strong>
+                          </span>
+                          <span className="font-mono text-emerald-300">
+                            코스트 {liveCombatPreview.totalCost}/19
+                          </span>
+                        </div>
+                        <p className="font-mono text-[9.5px] text-slate-400">
+                          분해: 병력 {liveCombatPreview.breakdown.troopsPower.toLocaleString()} + 무장{" "}
+                          {liveCombatPreview.breakdown.generalBonus >= 0 ? "+" : ""}
+                          {liveCombatPreview.breakdown.generalBonus.toLocaleString()} + 전법/진형{" "}
+                          {liveCombatPreview.breakdown.tacticSynergyBonus >= 0 ? "+" : ""}
+                          {liveCombatPreview.breakdown.tacticSynergyBonus.toLocaleString()}
+                        </p>
                       </div>
                     </div>
 

@@ -2016,9 +2016,16 @@ export function GameViewportClient({
             isPending={isPending}
             roadStepCount={previewRoadSteps.length}
             autoReplaceVictim={autoReplaceVictim}
-            onDispatchMarch={(squadId, q, r, autoReturn) => {
+            onDispatchMarch={(squadId, q, r, autoReturn, onRoadOverride) => {
               if (isGuestPreview) {
-                guestPlay.handleDispatchMarch(squadId, q, r, autoReturn, () => setSelectedCoord(null));
+                guestPlay.handleDispatchMarch(
+                  squadId,
+                  q,
+                  r,
+                  autoReturn,
+                  () => setSelectedCoord(null),
+                  onRoadOverride
+                );
                 return;
               }
               runAction(
@@ -2030,6 +2037,16 @@ export function GameViewportClient({
                 }
               );
             }}
+            commandQueues={guestPlay.commandQueues}
+            commandQueueDrafts={guestPlay.commandQueueDrafts}
+            onAppendQueueDraft={isGuestPreview ? guestPlay.handleAppendQueueDraft : undefined}
+            onRemoveQueueDraft={isGuestPreview ? guestPlay.handleRemoveQueueDraft : undefined}
+            onStartCommandQueue={
+              isGuestPreview
+                ? (squadId) => guestPlay.handleStartCommandQueue(squadId, () => setSelectedCoord(null))
+                : undefined
+            }
+            onAbortCommandQueue={isGuestPreview ? guestPlay.handleAbortCommandQueue : undefined}
             onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
             onFieldSupply={isGuestPreview ? guestPlay.handleFieldSupply : s6.handleFieldSupply}
             onRelocateCapital={(q, r) => { s6.handleRelocateCapital(q, r); setSelectedCoord(null); }}
@@ -2458,6 +2475,10 @@ export function GameViewportClient({
         onUseStratagem={guestPlay.handleUseAllianceStratagem}
         aiDiplomacyState={guestPlay.aiDiplomacyState}
         onGuestDiplomacyCard={guestPlay.handleSendAiDiplomacyCard}
+        commandQueues={guestPlay.commandQueues}
+        commandQueueDrafts={guestPlay.commandQueueDrafts}
+        onAbortCommandQueue={guestPlay.handleAbortCommandQueue}
+        onStartCommandQueue={guestPlay.handleStartCommandQueue}
         onRecruitTroops={(amount: number) =>
           isGuestPreview
             ? guestPlay.handleRecruitTroops(amount)
