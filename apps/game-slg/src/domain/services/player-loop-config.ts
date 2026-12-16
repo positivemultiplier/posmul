@@ -339,6 +339,7 @@ export function predictMarchRoutePlans(params: {
   readonly troopSpeedFactor?: number;
   readonly speedMultiplier?: number;
   readonly hasRapidMarchStratagem?: boolean;
+  readonly extraDetourTiles?: number;
   readonly nowMs?: number;
 }): { readonly direct: MarchRoutePlan; readonly detour: MarchRoutePlan } {
   const nowMs = params.nowMs ?? Date.now();
@@ -360,7 +361,7 @@ export function predictMarchRoutePlans(params: {
   const directMinPct = likelyWin ? PLAYER_LOOP_NUMBERS.WIN_LOSS_MIN_PCT : PLAYER_LOOP_NUMBERS.LOSE_LOSS_MIN_PCT;
   const directMaxPct = likelyWin ? PLAYER_LOOP_NUMBERS.WIN_LOSS_MAX_PCT : PLAYER_LOOP_NUMBERS.LOSE_LOSS_MAX_PCT;
 
-  const detourDist = baseDist + 2;
+  const detourDist = baseDist + Math.max(1, Math.round(params.extraDetourTiles ?? 2));
   const detourSec = calculateUnifiedMarchDurationSeconds({
     distanceTiles: detourDist,
     onRoad: true, // 우회 기동은 도로(5초/타일) 적용

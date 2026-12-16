@@ -146,6 +146,7 @@ export interface RenderTopOverlayParams {
   readonly highlightedTileKeys: ReadonlySet<string>;
   readonly showTileLevels: boolean;
   readonly atmosphere?: AtmosphereMode;
+  readonly seasonDay?: 1 | 2 | 3;
   readonly firstGoalTarget?: {
     readonly q: number;
     readonly r: number;
@@ -213,6 +214,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     highlightedTileKeys,
     showTileLevels,
     atmosphere = "DAY",
+    seasonDay = 1,
     firstGoalTarget = null,
     nowMs,
   } = params;
@@ -959,6 +961,20 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
       const tileKey = `${tile.q},${tile.r}`;
 
+      // 23차 #15: 막사(FORT)·둔전(TUNTIAN) 거점 프롭 2중 타원 접지 그림자 강화!
+      if (tile.buildingType === "FORT" || tile.buildingType === "TUNTIAN") {
+        ctx.save();
+        ctx.fillStyle = "rgba(4, 7, 10, 0.24)";
+        ctx.beginPath();
+        ctx.ellipse(x, y + 8, 22, 9.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(4, 7, 10, 0.46)";
+        ctx.beginPath();
+        ctx.ellipse(x, y + 6, 15, 6.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       // 막사(FORT) / 둔전(TUNTIAN) 상단 배지 + #7 타 플레이어 막사 이름표·세력색·병력 규모 표시
       if (tile.buildingType === "FORT" || tile.buildingType === "TUNTIAN") {
         const returnSec = returningToFortSec.get(tileKey);
@@ -1131,17 +1147,88 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     const avatarR = marchUnitImg ? 10.5 : 17;
     const unitSz = Math.round(HEX_SIZE * 1.52);
 
-    if (isDefeatReturn) {
-      for (const offset of [0.05, 0.11, 0.17]) {
-        const tp = Math.max(0, cm.progress - offset);
-        const arc = Math.sin(tp * Math.PI) * 20;
-        const tx = originPx.x + dxLine * tp + (-dyLine / lenLine) * arc;
-        const ty = originPx.y + dyLine * tp + (dxLine / lenLine) * arc;
-        ctx.fillStyle = `rgba(251, 146, 60, ${Math.max(0.08, 0.36 - offset * 1.6).toFixed(2)})`;
+    // 23차 #5: 병종별 행군 움직임(기병 질주 / 보병 행진 / 궁병 경보 / 공병·운송 느린 이동) + 진행 방향 좌우 플립!
+    const motion =
+      troopType === "CAVALRY"
+        ? {
+            bounceY: -Math.abs(Math.sin(nowMs / 58)) * 4.4,
+            tilt: (dxLine < 0 ? -1 : 1) * 0.14 + Math.sin(nowMs / 65) * 0.06,
+            speedLines: true,
+          }
+        : troopType === "SIEGE"
+          ? {
+              bounceY: Math.sin(nowMs / 230) * 1.1,
+              tilt: Math.sin(nowMs / 250) * 0.03,
+              speedLines: false,
+            }
+          : troopType === "ARCHER"
+            ? {
+                bounceY: -Math.abs(Math.sin(nowMs / 95)) * 2.5,
+                tilt: Math.sin(nowMs / 110) * 0.05,
+                speedLines: false,
+              }
+            : {
+                bounceY: -Math.abs(Math.sin(nowMs / 130)) * 2.1,
+                tilt: Math.sin(nowMs / 145) * 0.08,
+                speedLines: false,
+              };
+    const facingLeft = dxLine < 0;
+
+    // 23차 #6: 행군 먼지 & 발자국/말굽 이동 흔적 (줌아웃 시 zoomLod.unitSpriteAlpha에 비례해 자연 소멸!)
+    if (!isStrategic && zoomLod.unitSpriteAlpha > 0.15) {
+      ctx.save();
+      ctx.globalAlpha = zoomLod.unitSpriteAlpha;
+      for (let i = 1; i <= 4; i++) {
+        const tp = Math.max(0, cm.progress - i * 0.036);
+        const fx = originPx.x + dxLine * tp;
+        const fy = originPx.y + dyLine * tp;
+        const perpX = (-dyLine / lenLine) * (i % 2 === 0 ? 3.2 : -3.2);
+        const perpY = (dxLine / lenLine) * (i % 2 === 0 ? 3.2 : -3.2);
+        // 발자국 / 말굽 점
+        ctx.fillStyle = `rgba(120, 92, 60, ${Math.max(0.08, 0.5 - i * 0.1).toFixed(2)})`;
         ctx.beginPath();
-        ctx.arc(tx, ty + 4, 7 + offset * 18, 0, Math.PI * 2);
+        ctx.ellipse(fx + perpX, fy + 6 + perpY, troopType === "CAVALRY" ? 2.6 : 1.9, 1.3, cm.angle, 0, Math.PI * 2);
+        ctx.fill();
+        // 흩날리는 모래먼지 퍼프
+        const puffP = (nowMs / 620 + i * 0.24) % 1;
+        const puffR = (troopType === "CAVALRY" ? 4.2 : 3.0) + puffP * 6.5;
+        ctx.fillStyle = `rgba(214, 198, 168, ${((1 - puffP) * 0.34).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(fx - (dxLine / lenLine) * (puffP * 8), fy + 4 - puffP * 5, puffR, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
+    }
+
+    // 23차 #8: 패배 부대 부채꼴 산개 → 각자 경로선으로 막사 귀환 강화 연출!
+    if (isDefeatReturn) {
+      const fanAngles = [-0.68, 0, 0.68];
+      const scatterPhase = cm.progress < 0.28 ? cm.progress / 0.28 : 1 - (cm.progress - 0.28) / 0.72;
+      const spreadPx = Math.max(0, Math.sin(Math.min(1, cm.progress * 1.45) * Math.PI)) * 28;
+      ctx.save();
+      for (let f = 0; f < fanAngles.length; f++) {
+        const ang = cm.angle + fanAngles[f]!;
+        const sx = cm.curX + Math.cos(ang + Math.PI / 2) * spreadPx * (f - 1) * 0.7;
+        const sy = cm.curY + Math.sin(ang + Math.PI / 2) * spreadPx * (f - 1) * 0.7;
+        // 각 산개 잔병이 막사 목표까지 돌아가는 주황 점선 경로선
+        ctx.strokeStyle = `rgba(251, 146, 60, ${(0.42 * Math.max(0.25, scatterPhase)).toFixed(2)})`;
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(targetPx.x, targetPx.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // 산개 잔병 마커
+        ctx.fillStyle = "rgba(234, 88, 12, 0.85)";
+        ctx.beginPath();
+        ctx.arc(sx, sy + 2, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#FED7AA";
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+      }
+      ctx.restore();
     } else if (isReturn) {
       for (const offset of [0.06, 0.12]) {
         const tp = Math.max(0, cm.progress - offset);
@@ -1155,14 +1242,34 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     }
 
     if (marchUnitImg) {
-      ctx.fillStyle = "rgba(4, 7, 6, 0.45)";
+      // 2중 타원 접지 그림자
+      ctx.fillStyle = "rgba(4, 7, 6, 0.26)";
       ctx.beginPath();
-      ctx.ellipse(cm.curX + 1, cm.curY + 6, 18, 7.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(cm.curX + 1, cm.curY + 7, 22, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(4, 7, 6, 0.50)";
+      ctx.beginPath();
+      ctx.ellipse(cm.curX + 1, cm.curY + 6, 15, 6.2, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      // 기병 질주 속력 잔상선
+      if (motion.speedLines && !isStrategic) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(191, 219, 254, 0.58)";
+        ctx.lineWidth = 1.4;
+        for (const oy of [-8, 0]) {
+          ctx.beginPath();
+          ctx.moveTo(cm.curX - (dxLine / lenLine) * 14, cm.curY + oy);
+          ctx.lineTo(cm.curX - (dxLine / lenLine) * 28, cm.curY + oy);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       ctx.save();
-      ctx.translate(cm.curX, cm.curY + 5 + cm.bounceY);
-      ctx.rotate(cm.tiltRad);
+      ctx.translate(cm.curX, cm.curY + 5 + motion.bounceY);
+      if (facingLeft) ctx.scale(-1, 1);
+      ctx.rotate(facingLeft ? -motion.tilt : motion.tilt);
       if (isDefeatReturn) ctx.globalAlpha = 0.85;
       ctx.shadowColor = isDefeatReturn
         ? "rgba(251, 146, 60, 0.72)"
@@ -1389,18 +1496,73 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     }
   }
 
-  // === #11 관문·나루·잔도 전략 병목 배지 + #13 도로·충차 호위 반경 & 호위 기여도 지도 시각화 ===
+  // === #11 성벽 4단계 피해 & 1틱 긴장감 + #12 충차 행렬·호위 부대 + #13 도로 건설 3단계 + #14 관문·나루·잔도 지형 장식 ===
   if (!isStrategic) {
     const tileByKey = new Map(tiles.map((t) => [`${t.q},${t.r}`, t]));
     const roadProjByKey = new Map(roadProjects.map((rp) => [`${rp.q},${rp.r}`, rp]));
 
-    // #13: 충차 호위 진행 중 성채 주변 반경 2칸 황금 점선 호위 링 + 기여도 배지
     ctx.save();
     for (const c of cities) {
+      const { x, y } = new HexCoord(c.centerQ, c.centerR).toPixel(HEX_SIZE);
+      if (x < minX - 140 || x > maxX + 140 || y < minY - 140 || y > maxY + 140) continue;
+
+      // #11: 성벽 피해 4단계 시각화 (정상 >70% / 균열 35~70% / 화재 6~35% / 함락 임박·1틱 공방 ≤5%)
+      const durRatio = c.currentDurability / Math.max(1, c.maxDurability);
+      const isFinalTick = durRatio <= 0.05 || Boolean(c.oneTickReady);
+      if (durRatio <= 0.7) {
+        // 균열 지그재그 선
+        ctx.strokeStyle = "rgba(15, 12, 10, 0.88)";
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(x - 16, y - 4);
+        ctx.lineTo(x - 9, y + 3);
+        ctx.lineTo(x - 2, y - 2);
+        ctx.lineTo(x + 7, y + 5);
+        ctx.stroke();
+      }
+      if (durRatio <= 0.35) {
+        // 화재 일렁이는 불꽃 + 연기
+        const fPulse = 0.75 + 0.35 * Math.sin(nowMs / 100 + c.centerQ);
+        for (const [ox, oy] of [[-14, -6], [12, -4], [0, -14]] as const) {
+          ctx.fillStyle = "rgba(251, 146, 60, 0.82)";
+          ctx.beginPath();
+          ctx.ellipse(x + ox, y + oy, 5 * fPulse, 9 * fPulse, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "rgba(254, 240, 138, 0.9)";
+          ctx.beginPath();
+          ctx.arc(x + ox, y + oy + 2, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      if (isFinalTick) {
+        // 1틱 공방 임박 긴장감 (붉은 맥동 링 + 진동 배지)
+        const warnPulse = 0.55 + 0.45 * Math.sin(nowMs / 140);
+        ctx.strokeStyle = `rgba(239, 68, 68, ${warnPulse.toFixed(2)})`;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(x, y, HEX_SIZE * (1.28 + warnPulse * 0.14), 0, Math.PI * 2);
+        ctx.stroke();
+
+        const jitter = Math.sin(nowMs / 45) * 1.4;
+        const wText = "⚡ 함락 임박 · 1틱 공방! (근접 투입)";
+        ctx.font = "900 9px sans-serif";
+        const ww = Math.max(134, Math.ceil(ctx.measureText(wText).width) + 14);
+        ctx.fillStyle = "rgba(127, 29, 29, 0.96)";
+        ctx.beginPath();
+        ctx.roundRect(x - ww / 2 + jitter, y - HEX_SIZE * 1.12, ww, 16, 4);
+        ctx.fill();
+        ctx.strokeStyle = "#FDE047";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.fillStyle = "#FEF08A";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(wText, x + jitter, y - HEX_SIZE * 1.12 + 8);
+      }
+
+      // #12: 충차 운송 행렬 실제 도로 이동 + 좌우 호위 부대 동행 + 호위 반경 링!
       const prog = Number(c.convoyProgress ?? 0);
       if (prog <= 0) continue;
-      const { x, y } = new HexCoord(c.centerQ, c.centerR).toPixel(HEX_SIZE);
-      if (x < minX - 120 || x > maxX + 120 || y < minY - 120 || y > maxY + 120) continue;
       ctx.beginPath();
       ctx.arc(x, y, HEX_SIZE * 2.4, 0, Math.PI * 2);
       ctx.strokeStyle = c.oneTickReady ? "rgba(52, 211, 153, 0.78)" : "rgba(250, 204, 21, 0.65)";
@@ -1408,6 +1570,53 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       ctx.setLineDash([8, 6]);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // 성채 접근 도로 위에서 실제 전진하는 충차 + 호위 부대 3기!
+      const ratio = Math.min(1, prog / Math.max(1, c.convoyTarget ?? 100));
+      const startConvoyX = x - HEX_SIZE * 2.2;
+      const startConvoyY = y + HEX_SIZE * 0.9;
+      const ramX = startConvoyX + (x - HEX_SIZE * 0.65 - startConvoyX) * ratio;
+      const ramY = startConvoyY + (y + HEX_SIZE * 0.15 - startConvoyY) * ratio;
+      const wheelVib = Math.sin(nowMs / 110) * 1.1;
+
+      // 충차 경로선
+      ctx.strokeStyle = "rgba(250, 204, 21, 0.65)";
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(startConvoyX, startConvoyY);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 충차 차체 (목재 지붕 + 바퀴)
+      ctx.fillStyle = "#78350F";
+      ctx.strokeStyle = "#FDE68A";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(ramX - 11, ramY - 6 + wheelVib, 22, 11, 2.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#FEF08A";
+      ctx.font = "900 8px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("충차", ramX, ramY + wheelVib);
+
+      // 주변에 바짝 붙어 동행하는 호위 부대 3기!
+      for (const [ex, ey] of [[-16, 4], [16, -2], [0, 12]] as const) {
+        const bob = Math.sin(nowMs / 130 + ex) * 1.4;
+        ctx.fillStyle = "#1D4ED8";
+        ctx.beginPath();
+        ctx.arc(ramX + ex, ramY + ey + bob, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#93C5FD";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = "#FFFFFF";
+        ctx.font = "900 7px sans-serif";
+        ctx.fillText("호", ramX + ex, ramY + ey + bob + 0.3);
+      }
 
       const label = `🪵 충차 호위 ${prog}/${c.convoyTarget ?? 100}${c.oneTickReady ? " · 1틱 준비!" : ""}`;
       ctx.font = "bold 9px sans-serif";
@@ -1425,7 +1634,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       ctx.fillText(label, x, y + HEX_SIZE * 0.95 + 8);
     }
 
-    // #11 병목 타일(관문·나루·잔도) 배지 & #13 공유 도로 건설 진행도 배지 (프레임당 최대 18개 상한!)
+    // #13 도로 건설 3단계 + 공병 작업/남은 시간 & #14 병목(관문·나루·잔도) 전용 지형 장식 (프레임당 최대 18개 상한!)
     let strategicBadgeDrawn = 0;
     for (const tile of tiles) {
       if (strategicBadgeDrawn >= 18) break;
@@ -1435,35 +1644,83 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const rp = roadProjByKey.get(key);
       if (rp && rp.status === "BUILDING" && rp.currentPoints > 0) {
         const contribCount = Object.keys(rp.contributors ?? {}).length;
-        const rText = `🛣️ 도로 ${rp.currentPoints}/${rp.requiredPoints} (${contribCount}명)`;
-        ctx.font = "bold 8px sans-serif";
-        const rw = Math.max(66, Math.ceil(ctx.measureText(rText).width) + 10);
-        ctx.fillStyle = "rgba(12, 24, 42, 0.92)";
-        ctx.beginPath();
-        ctx.roundRect(x - rw / 2, y - HEX_SIZE * 0.52, rw, 13, 3);
-        ctx.fill();
+        const pct = Math.min(99, Math.round((rp.currentPoints / Math.max(1, rp.requiredPoints)) * 100));
+        const phaseTxt = pct < 34 ? "1단계 측량" : pct < 67 ? "2단계 자갈" : "3단계 포장";
+        const remainSec = Math.max(5, Math.round(((100 - pct) / 100) * 60 / Math.max(1, contribCount)));
+
+        // 타일 위 단계별 건설 장식 (말뚝/자갈/포장 막대)
+        ctx.fillStyle = pct < 34 ? "#A16207" : pct < 67 ? "#64748B" : "#CBD5E1";
+        ctx.fillRect(x - 14, y - 3, Math.round(28 * (pct / 100)), 6);
         ctx.strokeStyle = "#38BDF8";
         ctx.lineWidth = 1.0;
+        ctx.strokeRect(x - 14, y - 3, 28, 6);
+
+        const rText = `⚒️ ${phaseTxt} ${pct}% · 약 ${remainSec}s (${contribCount}명)`;
+        ctx.font = "bold 8px sans-serif";
+        const rw = Math.max(88, Math.ceil(ctx.measureText(rText).width) + 10);
+        ctx.fillStyle = "rgba(12, 24, 42, 0.94)";
+        ctx.beginPath();
+        ctx.roundRect(x - rw / 2, y - HEX_SIZE * 0.56, rw, 14, 3);
+        ctx.fill();
+        ctx.strokeStyle = "#38BDF8";
+        ctx.lineWidth = 1.1;
         ctx.stroke();
         ctx.fillStyle = "#BAE6FD";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(rText, x, y - HEX_SIZE * 0.52 + 6.5);
+        ctx.fillText(rText, x, y - HEX_SIZE * 0.56 + 7);
         strategicBadgeDrawn += 1;
         continue;
       }
 
       const choke = classifyChokepointTile(tile, tileByKey);
       if (choke) {
-        const cText = `⛰ ${choke.shortBadge}`;
-        ctx.font = "900 8px sans-serif";
-        const cw = Math.max(32, Math.ceil(ctx.measureText(cText).width) + 10);
-        ctx.fillStyle = "rgba(15, 18, 28, 0.90)";
+        // #14: 관문(성문 아치) · 나루(목교 널빤지) · 잔도(협곡 목책) 전용 벡터 장식!
+        if (choke.kind === "PASS") {
+          ctx.fillStyle = "#78350F";
+          ctx.strokeStyle = "#F59E0B";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.roundRect(x - 12, y - 6, 24, 12, 3);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#1E1B18";
+          ctx.beginPath();
+          ctx.arc(x, y + 6, 5, Math.PI, 0);
+          ctx.fill();
+        } else if (choke.kind === "FORD") {
+          ctx.strokeStyle = "#92400E";
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.moveTo(x - 12, y);
+          ctx.lineTo(x + 12, y);
+          ctx.stroke();
+          ctx.strokeStyle = "#7DD3FC";
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(x - 10, y + 5);
+          ctx.lineTo(x + 10, y + 5);
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = "#A78BFA";
+          ctx.lineWidth = 2.0;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(x - 12, y - 4);
+          ctx.lineTo(x + 12, y + 4);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        const cText = `${choke.kind === "PASS" ? "⛩" : choke.kind === "FORD" ? "🌉" : "⛰"} ${choke.shortBadge}`;
+        ctx.font = "900 8.5px sans-serif";
+        const cw = Math.max(36, Math.ceil(ctx.measureText(cText).width) + 10);
+        ctx.fillStyle = "rgba(15, 18, 28, 0.92)";
         ctx.beginPath();
         ctx.roundRect(x - cw / 2, y + HEX_SIZE * 0.25, cw, 13, 3);
         ctx.fill();
         ctx.strokeStyle = choke.colorHex;
-        ctx.lineWidth = 1.1;
+        ctx.lineWidth = 1.2;
         ctx.stroke();
         ctx.fillStyle = choke.colorHex;
         ctx.textAlign = "center";
@@ -1511,7 +1768,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
 
   ctx.restore();
 
-  // 스크린 공간 주간/황혼/야전 시네마틱 라이팅
+  // 스크린 공간 주간/황혼/야전 + Day 1·2·3 시네마틱 라이팅 (#16)
   drawAtmosphereLighting({
     ctx,
     width,
@@ -1520,6 +1777,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     isoY: ISO_Y,
     camera,
     atmosphere,
+    seasonDay,
     tiles,
     cities,
     players,

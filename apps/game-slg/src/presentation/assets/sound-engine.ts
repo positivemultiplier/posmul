@@ -52,6 +52,7 @@ const SFX_URLS: Record<SfxKey, string> = {
 class SlgSoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private userUnlocked = false;
   private bgmVolume = 0.46;
   private sfxVolume = 0.78;
   private bgmMode: BgmTrackMode = "OFF";
@@ -74,7 +75,30 @@ class SlgSoundEngine {
       } catch {
         // 기본값 유지
       }
+      // 23차 #17: 브라우저 자동재생 정책 준수 — 첫 사용자 클릭/키입력 이후에만 사운드 잠금 해제!
+      const unlock = () => {
+        this.userUnlocked = true;
+      };
+      window.addEventListener("pointerdown", unlock, { once: true, capture: true });
+      window.addEventListener("keydown", unlock, { once: true, capture: true });
     }
+  }
+
+  isMuted(): boolean {
+    return this.muted;
+  }
+
+  setMuted(next: boolean): void {
+    this.muted = next;
+    if (this.bgmAudio) this.bgmAudio.muted = next;
+    if (this.gachaAudio) this.gachaAudio.muted = next;
+    this.persistAudioPrefs();
+  }
+
+  toggleMute(): boolean {
+    this.userUnlocked = true;
+    this.setMuted(!this.muted);
+    return this.muted;
   }
 
   private persistAudioPrefs(): void {
@@ -110,7 +134,7 @@ class SlgSoundEngine {
   }
 
   private getContext(): AudioContext | null {
-    if (this.muted || typeof window === "undefined") return null;
+    if (this.muted || !this.userUnlocked || typeof window === "undefined") return null;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -186,24 +210,12 @@ class SlgSoundEngine {
     });
   }
 
-  isMuted(): boolean {
-    return this.muted;
-  }
-
   isBgmPlaying(): boolean {
     return this.bgmMode !== "OFF";
   }
 
   getBgmMode(): BgmTrackMode {
     return this.bgmMode;
-  }
-
-  toggleMute(): boolean {
-    this.muted = !this.muted;
-    if (this.bgmAudio) this.bgmAudio.muted = this.muted;
-    if (this.gachaAudio) this.gachaAudio.muted = this.muted;
-    this.persistAudioPrefs();
-    return this.muted;
   }
 
   /** BGM 4트랙 순환: OFF → 주성 평화(CALM) → 중원 심포니(PEACE) → 전장 군악(WAR) → 배수진 결전(LAST_STAND) → OFF */
@@ -348,6 +360,30 @@ class SlgSoundEngine {
 
   playLevelupChime(): void {
     this.playSample("levelupChime", 0.72);
+  }
+
+  /** 23차 #17: 연참·천하무쌍 / 저지 역전 / 공성 전용 효과음 */
+  playKillStreak(count: number, isMusou: boolean): void {
+    if (isMusou || count >= 10) {
+      this.playSample("warDrum", 0.88);
+      this.playSample("fanfare", 0.85);
+    } else if (count >= 5) {
+      this.playSample("warDrum", 0.82);
+    } else if (count >= 3) {
+      this.playSample("rallyHorn", 0.76);
+    }
+  }
+
+  playShutdownReverse(): void {
+    this.playSample("lastStandHorn", 0.86);
+  }
+
+  playSiegeImpact(isFinalTick = false): void {
+    if (isFinalTick) {
+      this.playSample("wallBreach", 0.9);
+    } else {
+      this.playSample("catapultHit", 0.8);
+    }
   }
 }
 

@@ -149,6 +149,7 @@ interface GameModalLayerProps {
   readonly commandQueues?: Readonly<Record<string, SquadActiveCommandQueue>>;
   readonly commandQueueDrafts?: Readonly<Record<string, ReadonlyArray<SquadQueueCommandItem>>>;
   readonly onAbortCommandQueue?: (squadId: string) => void;
+  readonly onClearCommandQueueDrafts?: () => void;
   readonly onStartCommandQueue?: (squadId: string) => void;
   readonly onRecruitTroops: (amount: number) => void;
   readonly onHealWounded: (amount: number) => void;
@@ -274,6 +275,7 @@ export function GameModalLayer({
   commandQueues,
   commandQueueDrafts,
   onAbortCommandQueue,
+  onClearCommandQueueDrafts,
   onStartCommandQueue,
   onRecruitTroops,
   onHealWounded,
@@ -514,6 +516,7 @@ export function GameModalLayer({
           commandQueues={commandQueues}
           commandQueueDrafts={commandQueueDrafts}
           onAbortCommandQueue={onAbortCommandQueue}
+          onClearCommandQueueDrafts={onClearCommandQueueDrafts}
           onStartCommandQueue={onStartCommandQueue}
           onFocusCoord={onFocusCoord}
           onCancelOrRecallMarch={(squadId) => onRecallSquad?.(squadId)}

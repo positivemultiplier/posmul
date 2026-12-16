@@ -7,16 +7,18 @@ export interface LabelRect {
 }
 
 /**
- * 이름표 우선순위 단계 (높을수록 우선 표시, 겹치면 낮은 우선순위부터 숨김)
- * - MY_UNIT (4): 내 부대 · 내 본성
- * - BOSS (3): 중원 보스
- * - SIEGE_TARGET (2): 공성 목표 성채 · 상태 표식
- * - AI_UNIT (1): AI 부대 · AI 본성
+ * 23차 #18 이름표 우선순위 단계 (밀집 구역에서 중요한 부대 우선 표시, 겹치면 하위 숨김)
+ * - MY_UNIT (5): 내 부대 · 내 본성
+ * - KILL_STREAK (4): 연참·천하무쌍 진행 중 부대
+ * - SIEGE_TARGET (3): 공성 중 성채 · 상태 표식
+ * - BOSS (2): 중원 보스
+ * - AI_UNIT (1): 일반 AI 부대 · AI 본성
  */
 export const LABEL_PRIORITY = {
-  MY_UNIT: 4,
-  BOSS: 3,
-  SIEGE_TARGET: 2,
+  MY_UNIT: 5,
+  KILL_STREAK: 4,
+  SIEGE_TARGET: 3,
+  BOSS: 2,
   AI_UNIT: 1,
 } as const;
 

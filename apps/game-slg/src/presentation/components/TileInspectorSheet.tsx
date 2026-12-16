@@ -217,36 +217,7 @@ export function TileInspectorSheet({
     });
   }, [activeSquad, myGenerals, tile, city, expectedMorale]);
 
-  const routePlans = useMemo(() => {
-    if (!activeSquad) return null;
-    // A-1 · B-4 · B-5 · B-7 단일 출처: 손실 명수는 실제 병력(troopsCount), 승세는 단일 총전력, 시간은 일반 8초/도로 5초 단일 공식!
-    return predictMarchRoutePlans({
-      distanceTiles: Math.max(1, marchDistance),
-      attackerTroops: activeSquad.troopsCount,
-      effectiveAttackPower: scout?.effectiveAttackPower ?? activeSquad.troopsCount,
-      defenderPower: effectiveDefenderPower,
-      onRoad: Boolean(tile.isRoad || roadStepCount > 0),
-      speedMultiplier: Math.max(1, season.speedMultiplier ?? 1),
-    });
-  }, [activeSquad, marchDistance, scout, effectiveDefenderPower, tile.isRoad, roadStepCount, season.speedMultiplier]);
-
-  const activeRoutePlan = routePlans
-    ? routeMode === "FLANK_DETOUR"
-      ? routePlans.detour
-      : routePlans.direct
-    : null;
-
-  // #8 · #11 · #12: 체력 판정 단일 기준 · 병목(관문/나루/잔도) vs 우회 시간차 · 막사 거리별 보급선 영향
-  const activeCommanderPg = useMemo(() => {
-    if (!activeSquad?.commanderPgId) return null;
-    return myGenerals.find((g) => g.id === activeSquad.commanderPgId) ?? null;
-  }, [activeSquad, myGenerals]);
-
-  const requiredDispatchStamina = useMemo(
-    () => calculateLoopStaminaCost({ distanceTiles: Math.max(1, marchDistance), includeBattle: true }),
-    [marchDistance]
-  );
-
+  // #8 · #11 · #12 · 23차 #2: 병목 우회 추가 칸수를 먼저 산출해 본문·우회 카드·출진 버튼 3곳이 100% 단일 출처 일치!
   const chokepointComparison = useMemo(() => {
     if (!dispatchOrigin) return null;
     return compareChokepointVsDetour({
@@ -259,6 +230,50 @@ export function TileInspectorSheet({
       speedMultiplier: Math.max(1, season.speedMultiplier ?? 1),
     });
   }, [dispatchOrigin, tile.q, tile.r, tile.isRoad, allTiles, roadStepCount, season.speedMultiplier]);
+
+  const routePlans = useMemo(() => {
+    if (!activeSquad) return null;
+    return predictMarchRoutePlans({
+      distanceTiles: Math.max(1, marchDistance),
+      attackerTroops: activeSquad.troopsCount,
+      effectiveAttackPower: scout?.effectiveAttackPower ?? activeSquad.troopsCount,
+      defenderPower: effectiveDefenderPower,
+      onRoad: Boolean(tile.isRoad || roadStepCount > 0),
+      speedMultiplier: Math.max(1, season.speedMultiplier ?? 1),
+      extraDetourTiles: chokepointComparison?.extraDetourTiles ?? 2,
+    });
+  }, [
+    activeSquad,
+    marchDistance,
+    scout,
+    effectiveDefenderPower,
+    tile.isRoad,
+    roadStepCount,
+    season.speedMultiplier,
+    chokepointComparison?.extraDetourTiles,
+  ]);
+
+  const activeRoutePlan = routePlans
+    ? routeMode === "FLANK_DETOUR"
+      ? routePlans.detour
+      : routePlans.direct
+    : null;
+
+  const activeCommanderPg = useMemo(() => {
+    if (!activeSquad?.commanderPgId) return null;
+    return myGenerals.find((g) => g.id === activeSquad.commanderPgId) ?? null;
+  }, [activeSquad, myGenerals]);
+
+  const requiredDispatchStamina = useMemo(
+    () =>
+      activeRoutePlan?.staminaCost ??
+      calculateLoopStaminaCost({ distanceTiles: Math.max(1, marchDistance), includeBattle: true }),
+    [activeRoutePlan?.staminaCost, marchDistance]
+  );
+
+  const isStaminaShort = Boolean(
+    activeCommanderPg && activeCommanderPg.stamina < requiredDispatchStamina
+  );
 
   const supplyLine = useMemo(
     () =>
@@ -797,23 +812,33 @@ export function TileInspectorSheet({
                     routeMode === "FLANK_DETOUR" || Boolean(tile.isRoad || roadStepCount > 0)
                   )
                 }
-                className="flex w-full items-center justify-center gap-2 rounded-[2px] bg-[#A3362C] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#BE3E32] disabled:opacity-50"
+                className={`flex w-full items-center justify-center gap-2 rounded-[2px] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50 ${
+                  isStaminaShort
+                    ? "border border-rose-400/70 bg-rose-950/85 text-rose-100 hover:bg-rose-900/90"
+                    : "bg-[#A3362C] hover:bg-[#BE3E32]"
+                }`}
               >
                 <Swords className="h-4 w-4" />
-                {city
-                  ? "기부 성채 공성 출진"
-                  : isEnemyHomeCluster
-                    ? `${occupyingHomeOwner?.nickname ?? "적"} 주성 공성 출진`
-                    : roadStepCount > 0
-                      ? `도로 ${roadStepCount}칸 자동 연결 + 개척 출진`
-                      : dispatchOrigin?.isGarrisoned
-                        ? "주둔지 연쇄 개척 출진"
-                        : "인접 영토 개척 출진"}
-                {activeRoutePlan
-                  ? ` (${formatMarchSecondsLabel(activeRoutePlan.marchSeconds)} · ${activeRoutePlan.label})`
-                  : estSeconds !== null
-                    ? ` (${formatMarchSecondsLabel(estSeconds)})`
-                    : ""}
+                {isStaminaShort && activeCommanderPg
+                  ? `⚡ 체력 부족 (${activeCommanderPg.stamina}/${requiredDispatchStamina}) — 클릭 시 회복 안내`
+                  : (
+                    <>
+                      {city
+                        ? "기부 성채 공성 출진"
+                        : isEnemyHomeCluster
+                          ? `${occupyingHomeOwner?.nickname ?? "적"} 주성 공성 출진`
+                          : roadStepCount > 0
+                            ? `도로 ${roadStepCount}칸 자동 연결 + 개척 출진`
+                            : dispatchOrigin?.isGarrisoned
+                              ? "주둔지 연쇄 개척 출진"
+                              : "인접 영토 개척 출진"}
+                      {activeRoutePlan
+                        ? ` (${activeRoutePlan.distanceTiles}칸 · ${formatMarchSecondsLabel(activeRoutePlan.marchSeconds)} · 체력 -${activeRoutePlan.staminaCost})`
+                        : estSeconds !== null
+                          ? ` (${formatMarchSecondsLabel(estSeconds)})`
+                          : ""}
+                    </>
+                  )}
               </button>
 
               {/* E-12 ~ E-17: 부대 지령대열 편성 (최대 3개 · 초안 유지 · 1번 삭제 불가 · 실행 중 편집 불가) */}

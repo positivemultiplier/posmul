@@ -605,9 +605,30 @@ export function GameViewportClient({
           ]);
         }
 
-        // B-8: 실제 전투 연쇄에서 3연참 이상 또는 천하무쌍 발생 시 교전 타일 위 인-월드 연출 발동!
-        if (ev.streakCount >= 3 || ev.isMusou) {
-          if (ev.isMusou) soundEngine.playWarDrum();
+        // B-8 + 23차 #9 · #10 · #17: 실제 전투 연쇄 3연참+/천하무쌍 + 천하무쌍 저지 역전(SHUTDOWN) + 효과음!
+        if (ev.cityCapturedName || ev.rangedFinalTickBlocked) {
+          soundEngine.playSiegeImpact(Boolean(ev.cityCapturedName));
+        }
+        if (ev.shutdownByName && (ev.shutdownStreakCount ?? 0) >= 3) {
+          soundEngine.playShutdownReverse();
+          setExtraInWorldStreaks([
+            {
+              id: `guest-shutdown-${ev.report.id}`,
+              q: ev.targetQ,
+              r: ev.targetR,
+              startMs: now,
+              endMs: now + 3400,
+              streakCount: ev.shutdownStreakCount ?? 3,
+              playerNickname: ev.commanderName,
+              portraitUrl: ev.commanderPortraitUrl,
+              skinId: siegeArena.killStreakSkin,
+              kind: "SHUTDOWN",
+              stoppedByNickname: ev.shutdownByName,
+              stoppedStreakCount: ev.shutdownStreakCount ?? 3,
+            },
+          ]);
+        } else if (ev.streakCount >= 3 || ev.isMusou) {
+          soundEngine.playKillStreak(ev.streakCount, ev.isMusou);
           setExtraInWorldStreaks([
             {
               id: `guest-real-streak-${ev.report.id}`,
@@ -1769,6 +1790,7 @@ export function GameViewportClient({
         showTileLevels={showTileLevels}
         showSupplyRange={showSupplyRange}
         atmosphere={atmosphere}
+        seasonDay={seasonPhaseSummary.currentDay}
         firstGoalTarget={
           loopStep === "FIRST_TARGET" && firstLoopTarget
             ? {
@@ -1863,7 +1885,11 @@ export function GameViewportClient({
               return Number.isFinite(ts) && Date.now() - ts <= 90_000;
             }).length
           }
-          activeRoomCode={snapshot.myPlayer?.roomCode ?? snapshot.currentPrivateRoom?.code ?? null}
+          activeRoomCode={
+            isGuestPreview || !isAuth
+              ? null
+              : (snapshot.myPlayer?.roomCode ?? snapshot.currentPrivateRoom?.code ?? null)
+          }
           onChangeGuestSpeed={isGuestPreview ? guestPlay.handleChangeSpeed : undefined}
           onOpenMultiplayerRoom={() => setMultiplayerRoomOpen(true)}
           resourceDelta={isGuestPreview ? undefined : loopResourceDelta}
@@ -2530,6 +2556,13 @@ export function GameViewportClient({
         currentRoom={snapshot.currentPrivateRoom ?? null}
         isPending={isPending}
         onCreateRoom={(name) => {
+          // 23차 #1: 비공개 테스트방은 로그인 전용 — 게스트 시 방 코드 발급 전 로그인 안내!
+          if (!isAuth || isGuestPreview) {
+            showToast("err", "🔒 비공개 테스트방 코드 발급은 PosMul 로그인 후 이용할 수 있습니다.");
+            setMultiplayerRoomOpen(false);
+            setModal("AUTH");
+            return;
+          }
           startTransition(async () => {
             const res = await createPrivateRoomAction({ name });
             if (!res.ok) {
@@ -2541,6 +2574,12 @@ export function GameViewportClient({
           });
         }}
         onJoinRoom={(code) => {
+          if (!isAuth || isGuestPreview) {
+            showToast("err", "🔒 비공개 테스트방 참가는 PosMul 로그인 후 이용할 수 있습니다.");
+            setMultiplayerRoomOpen(false);
+            setModal("AUTH");
+            return;
+          }
           startTransition(async () => {
             const res = await joinPrivateRoomAction({ code });
             if (!res.ok) {
@@ -2890,6 +2929,7 @@ export function GameViewportClient({
             "서버 지령대열을 중단했습니다."
           );
         }}
+        onClearCommandQueueDrafts={guestPlay.handleClearCommandQueueDrafts}
         onStartCommandQueue={(squadId) => {
           if (isGuestPreview) {
             guestPlay.handleStartCommandQueue(squadId);

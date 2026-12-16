@@ -1455,6 +1455,12 @@ export function useGuestPlayMode({
     [setSnapshot, showToast]
   );
 
+  const handleClearCommandQueueDrafts = useCallback(() => {
+    setCommandQueueDrafts({});
+    soundEngine.playClick();
+    showToast("ok", "🗑️ 대기 중인 지령대열 초안을 모두 삭제했습니다.");
+  }, [showToast]);
+
   return {
     hydrated,
     squadStreaks,
@@ -1496,6 +1502,7 @@ export function useGuestPlayMode({
     handleRemoveQueueDraft,
     handleStartCommandQueue,
     handleAbortCommandQueue,
+    handleClearCommandQueueDrafts,
     handleSaveSquad,
     handleDispatchMarch,
     handleRecallSquad,

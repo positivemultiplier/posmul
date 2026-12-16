@@ -42,6 +42,7 @@ interface MarchFormationModalProps {
   readonly commandQueues?: Readonly<Record<string, SquadActiveCommandQueue>>;
   readonly commandQueueDrafts?: Readonly<Record<string, ReadonlyArray<SquadQueueCommandItem>>>;
   readonly onAbortCommandQueue?: (squadId: string) => void;
+  readonly onClearCommandQueueDrafts?: () => void;
   readonly onStartCommandQueue?: (squadId: string) => void;
   readonly onFocusCoord: (q: number, r: number) => void;
   readonly onCancelOrRecallMarch: (squadId: string) => void;
@@ -72,6 +73,7 @@ export function MarchFormationModal({
   commandQueues = {},
   commandQueueDrafts = {},
   onAbortCommandQueue,
+  onClearCommandQueueDrafts,
   onStartCommandQueue,
   onFocusCoord,
   onCancelOrRecallMarch,
@@ -295,24 +297,32 @@ export function MarchFormationModal({
                   1번 삭제 불가 · 실행 중 편집 불가 · 다른 명령 시 중단 · 실패 시 전보 기록
                 </span>
               </div>
-              {onAbortCommandQueue && (
+              {(onAbortCommandQueue || onClearCommandQueueDrafts) && (
                 <button
                   type="button"
-                  disabled={runningCount === 0}
+                  disabled={runningCount === 0 && draftCount === 0}
                   onClick={() => {
-                    for (const sqId of runningIds) {
-                      onAbortCommandQueue(sqId);
+                    if (runningCount > 0 && onAbortCommandQueue) {
+                      for (const sqId of runningIds) {
+                        onAbortCommandQueue(sqId);
+                      }
+                    } else if (draftCount > 0 && onClearCommandQueueDrafts) {
+                      onClearCommandQueueDrafts();
                     }
                   }}
                   className={`rounded border px-3 py-1 text-[10.5px] font-black transition ${
                     runningCount > 0
                       ? "border-rose-300 bg-rose-700 text-white shadow-[0_0_12px_rgba(244,63,94,0.45)] hover:bg-rose-600"
-                      : "border-slate-700 bg-slate-900/70 text-slate-400 opacity-60"
+                      : draftCount > 0
+                        ? "border-amber-300/75 bg-amber-900/80 text-amber-100 hover:bg-amber-800"
+                        : "border-slate-700 bg-slate-900/70 text-slate-400 opacity-60"
                   }`}
                 >
                   {runningCount > 0
-                    ? `🛑 실행 중 대열 중단 (${runningCount}건)`
-                    : `🛑 실행 중 대열 없음 (초안 ${draftCount}건)`}
+                    ? `🛑 실행 중 중단 (${runningCount}건)`
+                    : draftCount > 0
+                      ? `🗑️ 초안 삭제 (${draftCount}건)`
+                      : "지령대열 없음 (0건)"}
                 </button>
               )}
             </div>

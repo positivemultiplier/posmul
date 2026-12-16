@@ -10,6 +10,7 @@ import {
   guestRecruitTroops,
   guestResolveArrivedMarches,
   guestTileAction,
+  type GuestSquadStreakState,
 } from "@/application/guest-local-engine";
 import { applyGuestPreviewSnapshot } from "@/application/guest-preview-snapshot";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
@@ -23,6 +24,8 @@ import {
   evaluateSupplyLinePenalty,
 } from "@/domain/services/strategic-terrain-policy";
 import { buildScopedStorageKey } from "@/domain/services/user-persistence-policy";
+import { soundEngine } from "@/presentation/assets/sound-engine";
+import { LABEL_PRIORITY } from "@/presentation/canvas/label-layout";
 
 function buildMockBaseSnapshot(): WorldSnapshotDto {
   const nowIso = "2026-12-16T01:00:00.000Z";
@@ -2022,5 +2025,140 @@ describe("19차 검토 후속 20건 실측·단일 출처 통합 검증", () => 
     expect(computeZoomLodState(1.0).tier).toBe("DEFAULT");
     expect(computeZoomLodState(0.56).tier).toBe("STRATEGIC");
     expect(computeZoomLodState(0.36).tier).toBe("WORLD_ATLAS");
+  });
+
+  test("23차 화면 체감 20건 통합 검증: 우회 단일 출처(#2) · 이름표 5단계(#18) · 효과음 음소거(#17) · 행군→전투→연참→저지 역전→산개→공성 풀루프(#8~#11, #20)", () => {
+    const base = applyGuestPreviewSnapshot(buildMockBaseSnapshot());
+    const init = createInitialGuestPlayState(base);
+    let snap = applyGuestPlayStateToSnapshot(base, init);
+
+    // #2: 관문 병목 우회 수치 단일 출처 — compareChokepointVsDetour와 predictMarchRoutePlans 100% 일치
+    const passTile = { ...snap.tiles[0]!, q: 17, r: 15, terrain: "PASS" as const, cityId: null };
+    const cmp = compareChokepointVsDetour({
+      originQ: 15,
+      originR: 15,
+      targetQ: 21,
+      targetR: 15,
+      allTiles: [passTile],
+      onRoad: false,
+      speedMultiplier: 1,
+    });
+    const plans = predictMarchRoutePlans({
+      distanceTiles: cmp.directTiles,
+      attackerTroops: 1000,
+      effectiveAttackPower: 1000,
+      defenderPower: 750,
+      extraDetourTiles: cmp.extraDetourTiles,
+    });
+    expect(plans.detour.distanceTiles).toBe(cmp.detourTiles);
+    expect(plans.detour.marchSeconds).toBe(cmp.detourSec);
+    expect(cmp.extraDetourTiles).toBe(3);
+    expect(plans.detour.distanceTiles).toBe(9);
+    expect(plans.detour.marchSeconds).toBe(45);
+
+    // #18: 밀집 구역 이름표 5단계 우선순위 (내 부대 5 > 연참 중 4 > 공성 중 3 > 보스 2 > AI 1)
+    expect(LABEL_PRIORITY.MY_UNIT).toBeGreaterThan(LABEL_PRIORITY.KILL_STREAK);
+    expect(LABEL_PRIORITY.KILL_STREAK).toBeGreaterThan(LABEL_PRIORITY.SIEGE_TARGET);
+    expect(LABEL_PRIORITY.SIEGE_TARGET).toBeGreaterThan(LABEL_PRIORITY.BOSS);
+    expect(LABEL_PRIORITY.BOSS).toBeGreaterThan(LABEL_PRIORITY.AI_UNIT);
+
+    // #17: 효과음 음소거 토글 상태 일관성
+    const initialMuted = soundEngine.isMuted();
+    expect(soundEngine.toggleMute()).toBe(!initialMuted);
+    expect(soundEngine.isMuted()).toBe(!initialMuted);
+    expect(soundEngine.toggleMute()).toBe(initialMuted);
+
+    // #8 · #9 · #10 · #20: 게스트 DEMO 행군 → 전투 3연참 → 패배 저지 역전(SHUTDOWN) + 산개 귀환 → 공성 1틱 공방 풀루프
+    const sq1 = snap.mySquads[0]!;
+    let tNow = Date.parse("2026-12-17T06:00:00.000Z");
+    let tilePatches: Record<string, Partial<HexTileEntity>> = {};
+    let cityPatches: Record<string, Partial<CityEntity>> = {};
+    let squadStreaks: Record<string, GuestSquadStreakState> = {};
+
+    // 아군 1군을 주력 병력 1,000 + 체력 100으로 정비 후 약체 수비 타일 3연승(연참 3 달성)
+    const enemyTargets = snap.tiles
+      .filter((t) => t.ownerPlayerId !== snap.myPlayer!.id && !t.cityId && t.resourceLevel <= 3)
+      .slice(0, 3);
+    expect(enemyTargets.length).toBeGreaterThanOrEqual(3);
+
+    let achievedStreak3 = false;
+    for (let i = 0; i < 3; i++) {
+      const target = enemyTargets[i]!;
+      snap = {
+        ...snap,
+        mySquads: snap.mySquads.map((s) =>
+          s.id === sq1.id ? { ...s, troopsCount: 1000, status: "GARRISONED" as const } : s
+        ),
+        myGenerals: snap.myGenerals.map((g) =>
+          g.id === sq1.commanderPgId ? { ...g, stamina: 100 } : g
+        ),
+      };
+      const disp = guestDispatchMarch(snap, {
+        squadId: sq1.id,
+        targetQ: target.q,
+        targetR: target.r,
+        autoReturn: false,
+        nowMs: tNow,
+      });
+      expect(disp.ok).toBe(true);
+      if (!disp.ok) return;
+      tNow += (disp.durationSec + 2) * 1000;
+      const res = guestResolveArrivedMarches({
+        snapshot: disp.snapshot,
+        tilePatches,
+        cityPatches,
+        squadStreaks,
+        nowMs: tNow,
+      });
+      snap = res.snapshot;
+      tilePatches = res.tilePatches;
+      cityPatches = res.cityPatches;
+      squadStreaks = res.squadStreaks;
+      const ev = res.events[0]!;
+      expect(ev.report.outcome).toBe("VICTORY");
+      if (ev.streakCount >= 3) {
+        achievedStreak3 = true;
+      }
+    }
+    expect(achievedStreak3).toBe(true);
+    expect(squadStreaks[sq1.id]?.count).toBe(3);
+
+    // #10 · #8: 3연참 중인 부대가 강적 성채(높은 수비력)에 패배 → 저지 역전(shutdownByName, shutdownStreakCount=3) + 부채꼴 산개 귀환!
+    const strongCity = snap.cities[0]!;
+    snap = {
+      ...snap,
+      mySquads: snap.mySquads.map((s) =>
+        s.id === sq1.id ? { ...s, troopsCount: 200, status: "GARRISONED" as const } : s
+      ),
+      myGenerals: snap.myGenerals.map((g) =>
+        g.id === sq1.commanderPgId ? { ...g, stamina: 100 } : g
+      ),
+    };
+    const dispDefeat = guestDispatchMarch(snap, {
+      squadId: sq1.id,
+      targetQ: strongCity.centerQ,
+      targetR: strongCity.centerR,
+      commandType: "SIEGE",
+      autoReturn: true,
+      nowMs: tNow,
+    });
+    expect(dispDefeat.ok).toBe(true);
+    if (!dispDefeat.ok) return;
+    tNow += (dispDefeat.durationSec + 2) * 1000;
+    const resDefeat = guestResolveArrivedMarches({
+      snapshot: dispDefeat.snapshot,
+      tilePatches,
+      cityPatches,
+      squadStreaks,
+      nowMs: tNow,
+    });
+    const defeatEv = resDefeat.events[0]!;
+    expect(defeatEv.report.outcome).toBe("DEFEAT");
+    expect(defeatEv.shutdownStreakCount).toBe(3);
+    expect(defeatEv.shutdownByName).toBeTruthy();
+    expect(defeatEv.scatterReturnOrigin).not.toBeNull();
+    expect(defeatEv.scatterReturnTarget).not.toBeNull();
+    expect(defeatEv.scatterReturnSec).toBeGreaterThanOrEqual(3);
+    expect(resDefeat.squadStreaks[sq1.id]?.count ?? 0).toBe(0);
   });
 });

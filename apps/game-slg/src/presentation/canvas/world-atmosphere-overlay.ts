@@ -60,6 +60,7 @@ export interface AtmosphereLightingParams {
   readonly isoY: number;
   readonly camera: WorldCameraState;
   readonly atmosphere: AtmosphereMode;
+  readonly seasonDay?: 1 | 2 | 3;
   readonly tiles: ReadonlyArray<HexTileEntity>;
   readonly cities: ReadonlyArray<CityEntity>;
   readonly players: ReadonlyArray<PlayerEntity>;
@@ -360,7 +361,7 @@ function drawNightTorchAtCoord(params: {
  * - NIGHT: 청남빛 야전 달빛 필터 + 화면 내 성채·본성·전진 요새(FORT) 황금 성화 등불 글로우
  */
 export function drawAtmosphereLighting(params: AtmosphereLightingParams): void {
-  const { ctx, width, height, hexSize, isoY, camera, atmosphere, tiles, cities, players, nowMs } = params;
+  const { ctx, width, height, hexSize, isoY, camera, atmosphere, seasonDay = 1, tiles, cities, players, nowMs } = params;
   const maxDim = Math.max(width, height);
   ctx.save();
 
@@ -440,13 +441,54 @@ export function drawAtmosphereLighting(params: AtmosphereLightingParams): void {
     ctx.restore();
   }
 
+  // 23차 #16: Day 1·2·3 시간대 분위기 차별화 (특히 Day 3 최종 공성 진홍/불씨 결전 톤!)
+  if (seasonDay === 1) {
+    // Day 1 진출: 맑고 청량한 아침 황금빛 햇살 톤
+    const d1 = ctx.createLinearGradient(0, 0, width, height);
+    d1.addColorStop(0, "rgba(254, 249, 195, 0.06)");
+    d1.addColorStop(1, "rgba(56, 189, 248, 0.03)");
+    ctx.fillStyle = d1;
+    ctx.fillRect(0, 0, width, height);
+  } else if (seasonDay === 2) {
+    // Day 2 공성 준비: 묵직한 석양 호박빛 전운 톤
+    const d2 = ctx.createLinearGradient(0, 0, 0, height);
+    d2.addColorStop(0, "rgba(217, 119, 6, 0.11)");
+    d2.addColorStop(1, "rgba(120, 53, 15, 0.10)");
+    ctx.fillStyle = d2;
+    ctx.fillRect(0, 0, width, height);
+  } else {
+    // Day 3 최종 공성: 강렬한 진홍 결전 톤 + 상공 불씨 입자!
+    const d3 = ctx.createRadialGradient(
+      width * 0.5,
+      height * 0.45,
+      Math.min(width, height) * 0.22,
+      width * 0.5,
+      height * 0.5,
+      maxDim * 0.78
+    );
+    d3.addColorStop(0, "rgba(251, 146, 60, 0.06)");
+    d3.addColorStop(0.6, "rgba(185, 28, 28, 0.14)");
+    d3.addColorStop(1, "rgba(69, 10, 10, 0.34)");
+    ctx.fillStyle = d3;
+    ctx.fillRect(0, 0, width, height);
+
+    for (let i = 0; i < 14; i++) {
+      const ex = ((i * 223 + nowMs * (0.025 + (i % 3) * 0.008)) % (width + 40)) - 20;
+      const ey = (height - ((nowMs * (0.032 + (i % 4) * 0.007) + i * 97) % (height + 40)));
+      const eAlpha = 0.35 + 0.35 * Math.sin(nowMs / 260 + i * 1.7);
+      fillCircle(ctx, ex, ey, 1.5 + (i % 2) * 0.8, `rgba(253, 186, 116, ${eAlpha.toFixed(2)})`);
+    }
+  }
+
   // 공통 시네마틱 비네팅
   const vigColor =
-    atmosphere === "NIGHT"
-      ? "rgba(4, 9, 22, 0.62)"
-      : atmosphere === "DUSK"
-        ? "rgba(28, 12, 18, 0.54)"
-        : "rgba(10, 15, 20, 0.44)";
+    seasonDay === 3
+      ? "rgba(42, 8, 12, 0.62)"
+      : atmosphere === "NIGHT"
+        ? "rgba(4, 9, 22, 0.62)"
+        : atmosphere === "DUSK"
+          ? "rgba(28, 12, 18, 0.54)"
+          : "rgba(10, 15, 20, 0.44)";
   const vig = ctx.createRadialGradient(
     width / 2, height / 2, Math.min(width, height) * 0.36,
     width / 2, height / 2, maxDim * 0.82

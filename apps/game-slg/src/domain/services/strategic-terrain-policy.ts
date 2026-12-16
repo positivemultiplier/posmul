@@ -80,6 +80,7 @@ export interface ChokepointRouteComparison {
     readonly r: number;
     readonly info: ChokepointInfo;
   }>;
+  readonly extraDetourTiles: number;
   readonly directTiles: number;
   readonly directSec: number;
   readonly detourTiles: number;
@@ -88,7 +89,7 @@ export interface ChokepointRouteComparison {
   readonly summaryLabel: string;
 }
 
-/** #11: 병목 돌파(직행) vs 우회로(병목 회피) 거리·시간 차이 단일 계산 */
+/** #11 · 23차 #2: 병목 돌파(직행) vs 우회로(병목 회피) 거리·시간 차이 단일 출처 계산 */
 export function compareChokepointVsDetour(params: {
   readonly originQ: number;
   readonly originR: number;
@@ -121,6 +122,7 @@ export function compareChokepointVsDetour(params: {
     if (info) chokepointsOnPath.push({ q: sq, r: sr, info });
   }
 
+  // 23차 #2 단일 출처: 병목 우회 추가 칸수(extraDetourTiles)를 반환해 predictMarchRoutePlans·출진 버튼과 100% 동일 수치 보장!
   const extraDetourTiles = chokepointsOnPath.length > 0 ? 3 : 2;
   const detourTiles = directTiles + extraDetourTiles;
 
@@ -129,7 +131,6 @@ export function compareChokepointVsDetour(params: {
     onRoad: params.onRoad,
     speedMultiplier: params.speedMultiplier,
   });
-  // 우회로는 병목 교전을 피하되 거리 +2~3칸 추가(도로가 없으면 일반 속도, 도로 우회면 5초/칸)
   const detourSec = calculateUnifiedMarchDurationSeconds({
     distanceTiles: detourTiles,
     onRoad: true,
@@ -145,6 +146,7 @@ export function compareChokepointVsDetour(params: {
 
   return {
     chokepointsOnPath,
+    extraDetourTiles,
     directTiles,
     directSec,
     detourTiles,

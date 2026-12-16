@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarClock, Gauge, Gem, LogIn, Settings, Shield, ShieldCheck, UserCheck, Users, Wrench } from "lucide-react";
+import { CalendarClock, Gauge, Gem, LogIn, Settings, Shield, ShieldCheck, UserCheck, Users, Volume2, VolumeX, Wrench } from "lucide-react";
 import type {
   PlayerEntity,
   PlayerGeneralEntity,
@@ -93,6 +93,11 @@ export function TopResourceBar({
         ? Date.parse(season.speedChangedAt)
         : 0
   );
+  const [audioMuted, setAudioMuted] = useState<boolean>(false);
+
+  useEffect(() => {
+    setAudioMuted(soundEngine.isMuted());
+  }, []);
 
   useEffect(() => {
     setNowMs(Date.now());
@@ -429,6 +434,25 @@ export function TopResourceBar({
             </span>
           </button>
         )}
+
+        {/* 23차 #17: 효과음 음소거 토글 버튼 (첫 클릭 이후에만 사운드 재생) */}
+        <button
+          type="button"
+          onClick={() => {
+            const nextMuted = soundEngine.toggleMute();
+            setAudioMuted(nextMuted);
+            if (!nextMuted) soundEngine.playClick();
+          }}
+          title={audioMuted ? "음소거 상태 (클릭해 전투·연참·공성 효과음 켜기)" : "효과음 켜짐 (클릭해 음소거)"}
+          aria-label={audioMuted ? "음소거 해제" : "음소거"}
+          className={`flex h-7 w-7 items-center justify-center rounded border transition ${
+            audioMuted
+              ? "border-rose-400/55 bg-rose-950/60 text-rose-300"
+              : "border-slate-600/70 bg-[#151D27] text-amber-300 hover:border-[#DFC186]"
+          }`}
+        >
+          {audioMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+        </button>
 
         {onOpenSettings && (
           <button

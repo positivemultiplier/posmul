@@ -85,6 +85,7 @@ interface HexMapCanvasProps {
   readonly showTileLevels: boolean;
   readonly showSupplyRange: boolean;
   readonly atmosphere?: AtmosphereMode;
+  readonly seasonDay?: 1 | 2 | 3;
   readonly firstGoalTarget?: {
     readonly q: number;
     readonly r: number;
@@ -141,6 +142,7 @@ export function HexMapCanvas({
   showTileLevels,
   showSupplyRange,
   atmosphere = "DAY",
+  seasonDay = 1,
   firstGoalTarget = null,
   zoomCommand = null,
   onSelectTile,
@@ -208,6 +210,7 @@ export function HexMapCanvas({
     highlightedTileKeys,
     showTileLevels,
     atmosphere,
+    seasonDay,
     firstGoalTarget,
     onViewportBoundsChange,
     onStrategicZoomChange,
@@ -235,6 +238,7 @@ export function HexMapCanvas({
     highlightedTileKeys,
     showTileLevels,
     atmosphere,
+    seasonDay,
     firstGoalTarget,
     onViewportBoundsChange,
     onStrategicZoomChange,
@@ -519,6 +523,7 @@ export function HexMapCanvas({
         highlightedTileKeys: latest.highlightedTileKeys,
         showTileLevels: latest.showTileLevels,
         atmosphere: latest.atmosphere,
+        seasonDay: latest.seasonDay,
         firstGoalTarget: latest.firstGoalTarget,
         nowMs,
       });

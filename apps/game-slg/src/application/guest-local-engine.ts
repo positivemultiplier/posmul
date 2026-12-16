@@ -248,6 +248,9 @@ export interface GuestBattleResolvedEvent {
   readonly rangedFinalTickBlocked?: boolean;
   readonly cityCapturedName?: string | null;
   readonly donationNote?: string | null;
+  /** 23차 #10: 연참·천하무쌍 저지 역전 정보 */
+  readonly shutdownByName?: string | null;
+  readonly shutdownStreakCount?: number;
 }
 
 const FACTION_COLOR_MAP: Record<string, string> = {
@@ -1087,6 +1090,8 @@ export function guestResolveArrivedMarches(params: {
     let streakCount = 0;
     let streakMerit = 0;
     let isMusou = false;
+    let shutdownByName: string | null = null;
+    let shutdownStreakCount = 0;
     let scatterOrigin: { q: number; r: number } | null = null;
     let scatterTarget: { q: number; r: number } | null = null;
     let scatterReturnSec = 0;
@@ -1262,7 +1267,12 @@ export function guestResolveArrivedMarches(params: {
         });
       }
     } else {
-      // B-5: 패배 → 손실 상한 + 부상병 + 연참 리셋 + 6초/타일 산개 귀환(A-1 단일 공식!)
+      // B-5 + 23차 #10: 패배 → 연참 중이었다면 [천하무쌍/연참 저지 역전] 기록 + 6초/타일 산개 귀환!
+      const brokenStreak = nextStreaks[squad.id];
+      if (brokenStreak && brokenStreak.count >= 3) {
+        shutdownByName = city ? `${city.name} 수비군` : garrisonInfo.defenderName;
+        shutdownStreakCount = brokenStreak.count;
+      }
       delete nextStreaks[squad.id];
       const returnDest = findNearestFriendlyFortOrHome(nextTiles, nextPlayer, tile.q, tile.r);
       const retDist = Math.max(1, new HexCoord(tile.q, tile.r).distanceTo(new HexCoord(returnDest.q, returnDest.r)));
@@ -1303,6 +1313,8 @@ export function guestResolveArrivedMarches(params: {
       if (city && squad.troopType === "ARCHER" && city.currentDurability <= Math.max(1, Math.ceil(city.maxDurability * 0.05))) {
         rangedFinalTickBlocked = true;
         summaryToast = `🏹 성벽 5% 이하(${city.currentDurability}/${city.maxDurability})! 원거리로 마무리 불가 — 근접 부대를 투입하세요! (손실 -${sim.attackerLosses}명)`;
+      } else if (shutdownByName && shutdownStreakCount >= 3) {
+        summaryToast = `⚡ [연참 저지 역전!] ${shutdownByName}이(가) ${commanderName}의 ${shutdownStreakCount}연참을 종결! 손실 -${sim.attackerLosses}명(${lossPct}%) · 산개 귀환(${scatterReturnSec}초)`;
       } else {
         summaryToast = `↩ (${tile.q}, ${tile.r}) 전투 패배! 손실 -${sim.attackerLosses}명(${lossPct}%) · 부상병 +${woundedAdded} · 산개 귀환(${scatterReturnSec}초, ${retDist}칸)`;
       }
@@ -1326,6 +1338,8 @@ export function guestResolveArrivedMarches(params: {
       rangedFinalTickBlocked,
       cityCapturedName,
       donationNote,
+      shutdownByName,
+      shutdownStreakCount,
     });
   }
 

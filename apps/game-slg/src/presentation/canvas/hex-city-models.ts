@@ -26,6 +26,18 @@ export function drawDifferentiatedCity(
   const profile = getNpcCityProfile(city);
   const cityLv = profile.level;
 
+  // 23차 #15: 거점 성채 2중 타원 접지 그림자 (지도 위에 떠 보이지 않게 착지감 강화!)
+  ctx.save();
+  ctx.fillStyle = "rgba(4, 7, 12, 0.28)";
+  ctx.beginPath();
+  ctx.ellipse(x, y + 11 * scale, 28 * scale, 12 * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(4, 7, 12, 0.48)";
+  ctx.beginPath();
+  ctx.ellipse(x, y + 9 * scale, 21 * scale, 8.5 * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
   // 성채 오라
   const auraR = hexSize * (isImperial ? 1.25 : isMetro ? 1.05 : 0.9);
   const aura = ctx.createRadialGradient(x, y, 4, x, y, auraR);
@@ -349,19 +361,58 @@ export function drawTileBattleClash(params: {
   const ringR = 14 + ((nowMs / 420) % 1) * 24;
   const ringAlpha = 1 - ((nowMs / 420) % 1);
 
+  // 23차 #7: 3단계 전투 체감 연출 (1단계 개전 격돌+충돌 섬광 → 2단계 난전 공방 → 3단계 결착!)
+  const stage = progress < 0.30 ? 1 : progress < 0.75 ? 2 : 3;
+  const stageLabel =
+    stage === 1 ? "① 개전 격돌!" : stage === 2 ? "② 난전 공방" : "③ 최종 결착";
+  const clashImpulse = stage === 1 ? Math.max(0, 1 - progress / 0.3) : 0;
+
   ctx.save();
 
-  // 1. 타일 충격파 링
-  ctx.strokeStyle = `rgba(248, 113, 113, ${ringAlpha * 0.85})`;
-  ctx.lineWidth = 2.6;
+  // 1. 타일 충격파 링 + 1단계/3단계 백색-황금 타격 섬광
+  ctx.strokeStyle =
+    stage === 1
+      ? `rgba(254, 240, 138, ${Math.min(0.95, ringAlpha + 0.25).toFixed(2)})`
+      : `rgba(248, 113, 113, ${(ringAlpha * 0.85).toFixed(2)})`;
+  ctx.lineWidth = stage === 1 ? 3.8 : 2.6;
   ctx.beginPath();
-  ctx.arc(x, y, ringR, 0, Math.PI * 2);
+  ctx.arc(x, y, ringR * (stage === 1 ? 1.25 : 1), 0, Math.PI * 2);
   ctx.stroke();
 
-  // 2. 격돌하는 주장 장수 원형 얼굴
-  const ax = x - 8 + shakeX;
+  if (stage === 1 || stage === 3) {
+    const flashAlpha = stage === 1 ? 0.35 + clashImpulse * 0.45 : 0.28 + 0.25 * Math.sin(nowMs / 65);
+    const flashGrad = ctx.createRadialGradient(x + 2, y - 2, 2, x + 2, y - 2, 26);
+    flashGrad.addColorStop(0, `rgba(255, 255, 255, ${flashAlpha.toFixed(2)})`);
+    flashGrad.addColorStop(0.45, `rgba(253, 224, 71, ${(flashAlpha * 0.75).toFixed(2)})`);
+    flashGrad.addColorStop(1, "rgba(251, 146, 60, 0)");
+    ctx.fillStyle = flashGrad;
+    ctx.beginPath();
+    ctx.arc(x + 2, y - 2, 26, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2. 좌우 양쪽 부대 충돌 돌진 모션 (1단계에서 중앙으로 쾅 격돌!)
+  const approachGap = stage === 1 ? (1 - progress / 0.3) * 14 : 0;
+  const ax = x - 8 - approachGap + shakeX;
   const ay = y - 2 + shakeY;
-  const r = 15;
+  const ex = x + 12 + approachGap - shakeX * 0.8;
+  const ey = y - 2 - shakeY * 0.8;
+  const r = 14;
+
+  // 적 수비군 원형 방패 마커 (양쪽 부대 충돌 시각화)
+  ctx.fillStyle = "#7F1D1D";
+  ctx.beginPath();
+  ctx.arc(ex, ey, 11, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#FCA5A5";
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  ctx.fillStyle = "#FEF2F2";
+  ctx.font = "900 9px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("적", ex, ey + 0.5);
+
   ctx.save();
   ctx.beginPath();
   ctx.arc(ax, ay, r, 0, Math.PI * 2);
@@ -451,7 +502,7 @@ export function drawTileBattleClash(params: {
     ctx.fillStyle = "#FECACA";
     ctx.font = "bold 8.5px sans-serif";
     ctx.textBaseline = "middle";
-    ctx.fillText("교전 중", x, y + 22);
+    ctx.fillText(stageLabel, x, y + 22);
   }
 
   ctx.restore();

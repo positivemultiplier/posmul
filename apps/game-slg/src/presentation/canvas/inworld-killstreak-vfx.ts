@@ -18,6 +18,10 @@ export interface InWorldKillStreakEvent {
   readonly portraitUrl: string | null;
   readonly skinId: KillStreakSkinId;
   readonly tauntMessage?: string;
+  /** 23차 #10: 연참·천하무쌍 저지 역전 연출 */
+  readonly kind?: "STREAK" | "SHUTDOWN";
+  readonly stoppedByNickname?: string;
+  readonly stoppedStreakCount?: number;
 }
 
 /** 문명 치장 스킨별 고유 기하 시그니처 VFX (단순 색상 변경 X -> 형태 차별화!) */
@@ -157,6 +161,61 @@ export function drawInWorldKillStreaksV2(params: {
 
   for (const st of streaks) {
     if (nowMs < st.startMs || nowMs > st.endMs) continue;
+
+    // 23차 #10: 천하무쌍/연참 저지 역전(SHUTDOWN) 전용 인월드 배너!
+    if (st.kind === "SHUTDOWN") {
+      const p = Math.max(0, Math.min(1, (nowMs - st.startMs) / Math.max(1, st.endMs - st.startMs)));
+      const { x, y } = new HexCoord(st.q, st.r).toPixel(hexSize);
+      const cy = y - 94;
+      const alpha = p > 0.8 ? Math.max(0, (1 - p) / 0.2) : 1;
+      const scaleIn = p < 0.12 ? 0.65 + (p / 0.12) * 0.45 : p < 0.22 ? 1.1 - ((p - 0.12) / 0.1) * 0.1 : 1.0;
+
+      ctx.save();
+      ctx.translate(x, cy);
+      ctx.scale(scaleIn, scaleIn);
+      ctx.globalAlpha = alpha;
+
+      // 청백색 번개 역전 충격파 링
+      const ringR = 46 + p * 36;
+      ctx.strokeStyle = `rgba(56, 189, 248, ${(1 - p * 0.7).toFixed(2)})`;
+      ctx.lineWidth = 4.2 * (1 - p * 0.5);
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 역전 가로 배너
+      const stopper = st.stoppedByNickname ?? "수비 영웅";
+      const brokenCnt = st.stoppedStreakCount ?? st.streakCount;
+      const mainTitle = `⚡ 연참 저지! 역전!`;
+      const subTitle = `[${stopper}]님이 [${st.playerNickname}] ${brokenCnt}연참 종결!`;
+      ctx.font = "900 11px sans-serif";
+      const bw = Math.max(196, Math.ceil(ctx.measureText(subTitle).width) + 28);
+
+      const bgGrad = ctx.createLinearGradient(-bw / 2, -26, bw / 2, 26);
+      bgGrad.addColorStop(0, "rgba(12, 26, 48, 0.96)");
+      bgGrad.addColorStop(0.5, "rgba(23, 37, 84, 0.98)");
+      bgGrad.addColorStop(1, "rgba(12, 26, 48, 0.96)");
+      ctx.fillStyle = bgGrad;
+      ctx.beginPath();
+      ctx.roundRect(-bw / 2, -26, bw, 52, 8);
+      ctx.fill();
+      ctx.strokeStyle = "#38BDF8";
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = '900 18px "Gungsuh", "Batang", serif';
+      ctx.fillStyle = "#E0F2FE";
+      ctx.fillText(mainTitle, 0, -8);
+
+      ctx.font = "900 11px sans-serif";
+      ctx.fillStyle = "#FDE047";
+      ctx.fillText(subTitle, 0, 13);
+      ctx.restore();
+      continue;
+    }
+
     // 1~2부대 격파는 인-월드 연참 카운터 무표시, 3부대부터(또는 무훈 임계 천하무쌍) 표시
     const isTenMusou =
       st.streakCount >= 10 || (st.meritEarned ?? 0) >= 3000 || Boolean(st.isMusou);

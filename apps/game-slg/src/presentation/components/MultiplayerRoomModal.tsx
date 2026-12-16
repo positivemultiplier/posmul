@@ -101,7 +101,10 @@ export function MultiplayerRoomModal({
   const [copied, setCopied] = useState(false);
 
   const nowMs = Date.now();
-  const activeRoomCode = myPlayer?.roomCode ?? currentRoom?.code ?? null;
+  const activeRoomCode =
+    !isAuthenticated || isGuestPreview
+      ? null
+      : (myPlayer?.roomCode ?? currentRoom?.code ?? null);
 
   const participantRows = useMemo(() => {
     const humans = players.filter((p) => p.factionType === "USER");
@@ -203,10 +206,10 @@ export function MultiplayerRoomModal({
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/50 bg-amber-950/35 p-3">
                   <div>
                     <p className="font-black text-amber-200">
-                      현재 게스트 DEMO 모드입니다 (로컬 저장)
+                      🔒 비공개 테스트방은 로그인 전용입니다 (현재 게스트 DEMO)
                     </p>
                     <p className="mt-0.5 text-[11px] text-slate-300">
-                      비공개 테스트방을 만들거나 두 계정 멀티플레이에 참여하려면 PosMul 계정으로 로그인해 주세요.
+                      방 코드 발급 및 참가는 PosMul 계정 로그인 후에만 사용할 수 있습니다. 로그인 전에는 방 코드가 발급되지 않습니다.
                     </p>
                   </div>
                   <button
