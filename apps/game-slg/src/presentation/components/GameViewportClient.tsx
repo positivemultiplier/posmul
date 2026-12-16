@@ -39,7 +39,14 @@ import {
   type RoadEngineerPlanOption,
   type StarterGeneralChoice,
 } from "@/domain/services/player-loop-config";
+import {
+  classifySquadDeployments,
+} from "@/domain/services/operations-and-events-policy";
 import { countOwnedTilesAndRoads, findAutoRoadPath, findLowestAbandonableTile } from "@/domain/services/road-and-region-policy";
+import {
+  computeDisplay72hElapsedSeconds,
+  getSeasonPhaseInfo,
+} from "@/domain/services/season-clock.service";
 import {
   filterSeason1ThreeKingdomsGenerals,
   getSeasonFactionSpec,
@@ -969,9 +976,19 @@ export function GameViewportClient({
   const garrisonedSquads = useMemo<ReadonlyArray<GarrisonedSquadMarker>>(() => {
     const pgById = new Map(snapshot.myGenerals.map((pg) => [pg.id, pg]));
     const generalByCode = new Map(snapshot.allGenerals.map((g) => [g.code, g]));
-    const friendlyMarkers: GarrisonedSquadMarker[] = snapshot.mySquads
-      .filter((sq) => sq.status === "GARRISONED" && sq.currentQ !== null && sq.currentR !== null)
-      .map((sq) => {
+    // A-1 단일 출처: classifySquadDeployments에서 state === "GARRISONED"인 부대만 지도 주둔 표시!
+    const expSet = guestPlay.activeExpedition
+      ? new Set([guestPlay.activeExpedition.squadId])
+      : new Set<string>();
+    const deployment = classifySquadDeployments({
+      squads: snapshot.mySquads,
+      activeMarches: snapshot.activeMarches,
+      activeExpeditionSquadIds: expSet,
+      nowMs: ambientNowMs,
+    });
+    const friendlyMarkers: GarrisonedSquadMarker[] = deployment.rows
+      .filter((r) => r.state === "GARRISONED" && r.squad.currentQ !== null && r.squad.currentR !== null)
+      .map(({ squad: sq }) => {
         const cmd = sq.commanderPgId ? pgById.get(sq.commanderPgId) : null;
         return {
           id: sq.id,
@@ -1024,7 +1041,47 @@ export function GameViewportClient({
     }));
 
     return [...friendlyMarkers, ...enemyMarkers, ...ambientMarkers];
-  }, [snapshot.mySquads, snapshot.myGenerals, snapshot.allGenerals, enemyStacksByKey, ambientAi.garrisons]);
+  }, [snapshot.mySquads, snapshot.activeMarches, snapshot.myGenerals, snapshot.allGenerals, enemyStacksByKey, ambientAi.garrisons, guestPlay.activeExpedition, ambientNowMs]);
+
+  const seasonPhaseSummary = useMemo(() => {
+    const elapsedSec = computeDisplay72hElapsedSeconds({
+      clock: {
+        accumulatedGameSeconds: snapshot.season.accumulatedGameSeconds ?? 0,
+        speedMultiplier: snapshot.season.speedMultiplier,
+        speedChangedAtMs: snapshot.season.speedChangedAt
+          ? Date.parse(snapshot.season.speedChangedAt)
+          : ambientNowMs,
+      },
+      nowMs: ambientNowMs,
+      previewOverrideSeconds: seasonPreviewElapsedSec,
+      wrapCycleIfExceeded: true,
+    });
+    const info = getSeasonPhaseInfo(elapsedSec);
+    const day = (Math.max(1, Math.min(3, info.virtualDay)) as 1 | 2 | 3);
+    const nextDayThresholdSec = day * 24 * 3600;
+    const remNextDaySec = Math.max(0, nextDayThresholdSec - info.elapsedSeconds);
+    const nh = Math.floor(remNextDaySec / 3600);
+    const nm = Math.floor((remNextDaySec % 3600) / 60);
+    const ns = Math.floor(remNextDaySec % 60);
+    const nextDayLabel =
+      day >= 3
+        ? "최종 Day 3 (시즌 종료까지)"
+        : `${String(nh).padStart(2, "0")}:${String(nm).padStart(2, "0")}:${String(ns).padStart(2, "0")}`;
+    return {
+      currentDay: day,
+      countdownLabel: info.countdownLabel,
+      nextDayLabel,
+      isSeasonEnded: info.isSeasonEnded,
+    };
+  }, [snapshot.season, ambientNowMs, seasonPreviewElapsedSec]);
+
+  // C-9: 시즌 종료 도달 시 달성했으나 미수령한 이벤트 보상 자동 수령!
+  useEffect(() => {
+    if (isGuestPreview && seasonPhaseSummary.isSeasonEnded) {
+      guestPlay.handleAutoClaimSeasonEndEvents();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isGuestPreview, seasonPhaseSummary.isSeasonEnded]);
 
   const { territoryCount: ownedTileCount, roadCount } = useMemo(
     () => countOwnedTilesAndRoads(snapshot.tiles, snapshot.myPlayer?.id),
@@ -1186,6 +1243,7 @@ export function GameViewportClient({
         // A-6 & A-4: 병목 습격 격파 성공 문구 표시 후 플레이어가 다음 버튼 클릭 시 성벽 1틱 공방으로 이동!
         setLoopPhaseEndsAtMs(null);
         setLoopAmbushCleared(true);
+        if (isGuestPreview) guestPlay.recordConvoyEscort();
         soundEngine.playFanfare(false);
         showToast("ok", "🏆 관문 병목 AI 습격 격파 성공! [다음: 성벽 1틱 공방 돌입]을 눌러 진행하세요!");
       }, ambushSec * 1000);
@@ -1219,6 +1277,7 @@ export function GameViewportClient({
     if (loopStep === "SECOND_CHAIN_AMBUSH") {
       setLoopPhaseEndsAtMs(null);
       setLoopAmbushCleared(true);
+      if (isGuestPreview) guestPlay.recordConvoyEscort();
       soundEngine.playFanfare(false);
       showToast("ok", "🏆 관문 병목 AI 습격 격파 성공! [다음: 성벽 1틱 공방 돌입]을 눌러 진행하세요!");
     }
@@ -1677,21 +1736,16 @@ export function GameViewportClient({
         <WorldTickerBar cities={snapshot.cities} players={snapshot.players} />
       </div>
 
-      {/* B-4 & B-5: 좌측 세로 원형 아이콘 열 + 좌하단 큰 원형 [귀환/출성] 버튼 */}
+      {/* B-4 & B-5: 좌측 세로 원형 아이콘 열 + 좌하단 큰 원형 [귀환/출성] 버튼 (F-17 전수 연결) */}
       <LeftRailIconsHud
         hasPlayer={Boolean(snapshot.myPlayer)}
         welfareBadgeCount={
-          snapshot.myPlayer
-            ? (snapshot.myPlayer.mailbox?.filter((m) => !m.claimed).length ?? 0) + 1
-            : 0
+          guestPlay.incomingEnemyMarches.filter((m) => m.status === "INCOMING").length
         }
         chronicleBadgeCount={chronicleBadgeCount}
         isCastleOpen={modal === "CASTLE"}
-        onOpenFormation={() => {
-          setSquadDefaultViewMode("SQUAD");
-          setModal("SQUAD");
-        }}
-        onOpenEvents={() => setModal("WELFARE")}
+        onOpenFormation={() => setModal("MARCH_FORMATION")}
+        onOpenEvents={() => setModal("EVENTS")}
         onOpenAlliancePolicy={() => setModal("ALLIANCE")}
         onOpenCommunityLounge={() => setSeasonModalTab("SCHEDULE")}
         onOpenCosmetics={() => {
@@ -1738,6 +1792,7 @@ export function GameViewportClient({
           squads={snapshot.mySquads}
           myGenerals={season1Snapshot.myGenerals}
           activeMarches={snapshot.activeMarches}
+          activeExpedition={guestPlay.activeExpedition}
           isPending={isPending}
           onFocusCoord={(q, r) => focusMap(q, r)}
           onOpenSquadModal={() => setModal("SQUAD")}
@@ -2129,6 +2184,7 @@ export function GameViewportClient({
         onOpenGenerals={() => { setSquadDefaultViewMode("WAREHOUSE"); setModal("SQUAD"); }}
         onOpenTactics={() => setModal("TACTICS")}
         onOpenTavern={() => setModal("TAVERN")}
+        onOpenExpedition={() => setModal("EXPEDITION")}
         onOpenDonation={() => setModal("DONATION")}
         onOpenChronicle={() => openChronicleModal()}
         onOpenAlliance={() => setModal("ALLIANCE")}
@@ -2357,6 +2413,33 @@ export function GameViewportClient({
           }
           showToast("ok", "🎯 목표 타일을 선택했습니다! [개척 출진] 버튼을 눌러 실제 전투를 진행하세요.");
         }}
+        currentSeasonDay={seasonPhaseSummary.currentDay}
+        seasonCountdownLabel={seasonPhaseSummary.countdownLabel}
+        nextDayCountdownLabel={seasonPhaseSummary.nextDayLabel}
+        isSeasonEnded={seasonPhaseSummary.isSeasonEnded}
+        expeditionUsage={guestPlay.expeditionUsage}
+        activeExpedition={guestPlay.activeExpedition}
+        onStartExpedition={guestPlay.handleStartExpedition}
+        onResolveExpeditionChoice={guestPlay.handleResolveExpeditionChoice}
+        eventLedger={guestPlay.eventLedger}
+        claimedEventIds={guestPlay.claimedEventIds}
+        unlockedCosmetics={guestPlay.unlockedCosmetics}
+        onClaimSeasonEvent={(eventId) =>
+          guestPlay.handleClaimSeasonEvent(
+            eventId,
+            seasonPhaseSummary.currentDay,
+            seasonPhaseSummary.isSeasonEnded
+          )
+        }
+        onAutoClaimSeasonEnd={guestPlay.handleAutoClaimSeasonEndEvents}
+        incomingEnemyMarches={guestPlay.incomingEnemyMarches}
+        onSpawnIncomingEnemy={guestPlay.handleSpawnIncomingEnemy}
+        onRespondIncomingEnemy={guestPlay.handleRespondIncomingEnemy}
+        onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
+        allianceContributionPoints={guestPlay.allianceContributionPoints}
+        stratagemLastUsedAtMs={guestPlay.stratagemLastUsedAtMs}
+        activeStratagems={guestPlay.activeStratagems}
+        onUseStratagem={guestPlay.handleUseAllianceStratagem}
         onRecruitTroops={(amount: number) =>
           isGuestPreview
             ? guestPlay.handleRecruitTroops(amount)

@@ -3,6 +3,10 @@
 import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import type { MarchEntity, PlayerEntity, PlayerGeneralEntity, SquadEntity } from "@/domain/entities/game-models";
+import {
+  classifySquadDeployments,
+  type ActiveExpeditionRun,
+} from "@/domain/services/operations-and-events-policy";
 import { PLAYER_LOOP_NUMBERS } from "@/domain/services/player-loop-config";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
@@ -12,6 +16,7 @@ interface RightSquadsHudProps {
   readonly squads: ReadonlyArray<SquadEntity>;
   readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
   readonly activeMarches: ReadonlyArray<MarchEntity>;
+  readonly activeExpedition?: ActiveExpeditionRun | null;
   readonly isPending?: boolean;
   readonly onFocusCoord: (q: number, r: number) => void;
   readonly onOpenSquadModal: () => void;
@@ -28,6 +33,7 @@ export function RightSquadsHud({
   squads,
   myGenerals,
   activeMarches,
+  activeExpedition = null,
   isPending = false,
   onFocusCoord,
   onOpenSquadModal,
@@ -41,19 +47,26 @@ export function RightSquadsHud({
   }, []);
 
   const pgById = new Map(myGenerals.map((pg) => [pg.id, pg]));
-  const marchBySquadId = new Map(activeMarches.map((m) => [m.squadId, m]));
+  const activeExpSet = activeExpedition ? new Set([activeExpedition.squadId]) : new Set<string>();
+  const deployment = classifySquadDeployments({
+    squads,
+    activeMarches,
+    activeExpeditionSquadIds: activeExpSet,
+    nowMs,
+  });
 
-  // 편성된 부대 주장 우선 + 미편성 보유 무장 보강 (최대 5명 세로 열)
+  // A-1 단일 출처: classifySquadDeployments 결과 그대로 우측 세로 열에 표시!
   const usedPgIds = new Set<string>();
-  const squadEntries = squads.map((sq) => {
-    const commander = sq.commanderPgId ? pgById.get(sq.commanderPgId) ?? null : null;
+  const squadEntries = deployment.rows.map((row) => {
+    const commander = row.squad.commanderPgId ? pgById.get(row.squad.commanderPgId) ?? null : null;
     if (commander) usedPgIds.add(commander.id);
-    const march = marchBySquadId.get(sq.id) ?? null;
     return {
-      key: sq.id,
-      squad: sq,
+      key: row.squad.id,
+      squad: row.squad,
       commander,
-      march,
+      march: row.march,
+      unifiedState: row.state,
+      unifiedLabel: row.stateLabel,
     };
   });
 
@@ -65,6 +78,8 @@ export function RightSquadsHud({
       squad: null as SquadEntity | null,
       commander: pg,
       march: null as MarchEntity | null,
+      unifiedState: null,
+      unifiedLabel: "보유",
     }));
 
   const entries = [...squadEntries, ...extraGenerals].slice(0, 5);
@@ -72,34 +87,25 @@ export function RightSquadsHud({
 
   return (
     <div className="pointer-events-auto flex max-h-[calc(100vh-225px)] flex-col items-end gap-1.5 overflow-y-auto pr-0.5">
-      {entries.map(({ key, squad, commander, march }) => {
-        const isRematch = march?.actionType === "REMATCH";
-        const isOutgoing = Boolean(march && march.actionType !== "RETURN" && !isRematch);
-        const isGarrisoned = Boolean(squad && !march && squad.status === "GARRISONED");
+      {entries.map(({ key, squad, commander, march, unifiedState, unifiedLabel }) => {
+        const isRematch = unifiedState === "CLASHING";
+        const isOutgoing = unifiedState === "MARCHING";
+        const isGarrisoned = unifiedState === "GARRISONED";
         const canRecall = Boolean(squad && onRecallSquad && (isGarrisoned || isRematch || isOutgoing));
 
-        let statusLabel = squad ? "대기" : "보유";
-        let statusCls = "border-slate-500/80 bg-[#1B2430] text-slate-200";
-        if (march) {
-          const isReturn = march.actionType === "RETURN";
-          const battleEndsMs = march.battleEndsAt ? new Date(march.battleEndsAt).getTime() : 0;
-          if (isRematch) {
-            statusLabel = "연전";
-            statusCls = "border-rose-400 bg-rose-950/95 text-rose-100 animate-pulse";
-          } else if (isReturn && nowMs < battleEndsMs) {
-            statusLabel = "교전";
-            statusCls = "border-rose-400 bg-rose-950/95 text-rose-100 animate-pulse";
-          } else if (isReturn) {
-            statusLabel = "귀환";
-            statusCls = "border-emerald-400 bg-emerald-950/95 text-emerald-200";
-          } else {
-            statusLabel = "행군";
-            statusCls = "border-sky-400 bg-sky-950/95 text-sky-200";
-          }
-        } else if (isGarrisoned) {
-          statusLabel = "주둔";
-          statusCls = "border-emerald-400/80 bg-emerald-950/90 text-amber-200";
-        }
+        const statusLabel = unifiedLabel;
+        const statusCls =
+          unifiedState === "CLASHING"
+            ? "border-rose-400 bg-rose-950/95 text-rose-100 animate-pulse"
+            : unifiedState === "RETURNING"
+              ? "border-emerald-400 bg-emerald-950/95 text-emerald-200"
+              : unifiedState === "MARCHING"
+                ? "border-sky-400 bg-sky-950/95 text-sky-200"
+                : unifiedState === "GARRISONED"
+                  ? "border-emerald-400/80 bg-emerald-950/90 text-amber-200"
+                  : unifiedState === "EXPEDITION"
+                    ? "border-amber-400/80 bg-amber-950/90 text-amber-200"
+                    : "border-slate-500/80 bg-[#1B2430] text-slate-200";
 
         const stamina = Math.max(
           0,

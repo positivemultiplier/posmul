@@ -12,10 +12,19 @@ import type {
   SquadEntity,
 } from "@/domain/entities/game-models";
 import {
+  ALLIANCE_STRATAGEMS,
+  ALLIANCE_STRATAGEM_CONTRIBUTION_COST,
+  getStratagemSharedCooldownSec,
+  type ActiveStratagemEffect,
+  type AllianceStratagemId,
+} from "@/domain/services/operations-and-events-policy";
+import {
   getSeasonRoleSpec,
   type SeasonLoungeSelection,
   type SeasonRoleId,
 } from "@/domain/services/season-macro-policy";
+import { calculateMarchDurationSeconds } from "@/domain/services/territory-policy";
+import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { soundEngine } from "../assets/sound-engine";
 import { AiWarlordDiplomacyPanel } from "./AiWarlordDiplomacyPanel";
 import { AllianceDiplomacyPanel } from "./AllianceDiplomacyPanel";
@@ -30,6 +39,15 @@ interface AllianceModalProps {
   readonly loungeSelection?: SeasonLoungeSelection | null;
   readonly loopBuiltRoadCount?: number;
   readonly loopConvoyCompleted?: boolean;
+  readonly speedMultiplier?: number;
+  readonly allianceContributionPoints?: number;
+  readonly stratagemLastUsedAtMs?: number | null;
+  readonly activeStratagems?: ReadonlyArray<ActiveStratagemEffect>;
+  readonly onUseStratagem?: (
+    stratagemId: AllianceStratagemId,
+    targetKey: string,
+    targetLabel: string
+  ) => void;
   readonly isPending: boolean;
   readonly onCreate: (params: { name: string; tag: string; bannerColor: string }) => void;
   readonly onJoin: (allianceId: string) => void;
@@ -74,6 +92,11 @@ export function AllianceModal({
   loungeSelection = null,
   loopBuiltRoadCount = 0,
   loopConvoyCompleted = false,
+  speedMultiplier = 1,
+  allianceContributionPoints = 600,
+  stratagemLastUsedAtMs = null,
+  activeStratagems = [],
+  onUseStratagem,
   isPending,
   onCreate,
   onJoin,
@@ -339,18 +362,58 @@ export function AllianceModal({
                       0,
                       Math.ceil((new Date(rally.launchesAt).getTime() - nowMs) / 1000)
                     );
+                    const isExpired = remSec <= 0 || rally.status !== "GATHERING";
                     const mm = Math.floor(remSec / 60);
                     const ss = remSec % 60;
                     const alreadyJoined = rally.memberPlayerIds.includes(player.id);
+
+                    // A-3: 선택된 부대의 거리 기준 실제 행군 시간과 집결 시작 전 도착 가능 여부 사전 계산!
+                    const originQ =
+                      activeSquadForRally?.status === "GARRISONED"
+                        ? activeSquadForRally.currentQ
+                        : player.homeQ;
+                    const originR =
+                      activeSquadForRally?.status === "GARRISONED"
+                        ? activeSquadForRally.currentR
+                        : player.homeR;
+                    const distTiles = Math.max(
+                      1,
+                      new HexCoord(originQ, originR).distanceTo(
+                        new HexCoord(rally.targetQ, rally.targetR)
+                      )
+                    );
+                    const estMarchSec = activeSquadForRally
+                      ? Math.max(
+                          3,
+                          calculateMarchDurationSeconds(
+                            new HexCoord(originQ, originR),
+                            new HexCoord(rally.targetQ, rally.targetR),
+                            activeSquadForRally.troopType,
+                            Math.max(1, speedMultiplier)
+                          )
+                        )
+                      : 0;
+                    const cannotArriveBeforeLaunch = !isExpired && estMarchSec > remSec;
+
                     return (
                       <div
                         key={rally.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/35 bg-amber-950/20 px-3 py-2 text-xs"
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                          isExpired
+                            ? "border-slate-700 bg-slate-900/60 opacity-75"
+                            : "border-amber-400/35 bg-amber-950/20"
+                        }`}
                       >
                         <div className="space-y-0.5">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="rounded bg-amber-400 px-1.5 py-px text-[9.5px] font-black text-ink-950">
-                              [{rally.allianceTag}] 집결 중
+                            <span
+                              className={`rounded px-1.5 py-px text-[9.5px] font-black ${
+                                isExpired
+                                  ? "bg-slate-700 text-slate-300"
+                                  : "bg-amber-400 text-ink-950"
+                              }`}
+                            >
+                              {isExpired ? "만료됨" : `[${rally.allianceTag}] 집결 중`}
                             </span>
                             <strong className="text-white">{rally.targetName}</strong>
                             <button
@@ -367,20 +430,36 @@ export function AllianceModal({
                           </div>
                           <p className="flex flex-wrap items-center gap-2 text-[10.5px] text-slate-300">
                             <span className="inline-flex items-center gap-1 font-mono text-amber-200">
-                              <Clock className="h-3 w-3" /> 남은 시간 {mm}:{String(ss).padStart(2, "0")}
+                              <Clock className="h-3 w-3" />{" "}
+                              {isExpired ? "만료됨 (새 집결 소집 필요)" : `남은 시간 ${mm}:${String(ss).padStart(2, "0")}`}
                             </span>
                             <span>참가 부대 {rally.memberCount}개</span>
                             <span className="font-mono text-emerald-300">
                               총 병력 {rally.totalTroops.toLocaleString()}명
                             </span>
+                            {!isExpired && activeSquadForRally && (
+                              <span className="font-mono text-sky-200">
+                                이동 {distTiles}칸 · 예상 {estMarchSec}초
+                              </span>
+                            )}
                           </p>
+                          {isExpired && (
+                            <p className="text-[10px] text-rose-300">
+                              만료된 집결입니다. 상단 [+ 공성 집결 소집]으로 새 집결을 생성하세요.
+                            </p>
+                          )}
+                          {cannotArriveBeforeLaunch && (
+                            <p className="text-[10px] font-bold text-rose-300">
+                              ⚠️ 집결 시작 전 도착 불가 (예상 행군 {estMarchSec}초 &gt; 남은 {remSec}초) — 출발 후 지연 합류됩니다.
+                            </p>
+                          )}
                         </div>
                         {onJoinRally && (
                           <button
                             type="button"
-                            disabled={isPending || !activeSquadForRally}
+                            disabled={isPending || isExpired || !activeSquadForRally}
                             onClick={() => {
-                              if (!activeSquadForRally) return;
+                              if (!activeSquadForRally || isExpired) return;
                               soundEngine.playRallyHorn();
                               onJoinRally(rally.id, activeSquadForRally.id);
                               onFocusCoord?.(rally.targetQ, rally.targetR);
@@ -388,7 +467,11 @@ export function AllianceModal({
                             }}
                             className="tactics-btn-gold rounded px-3 py-1.5 text-[11px] font-black disabled:opacity-45"
                           >
-                            {alreadyJoined ? "추가 부대 집결 참가" : "집결 참가 (부대 이동)"}
+                            {isExpired
+                              ? "만료됨 (참가 불가)"
+                              : alreadyJoined
+                                ? "추가 부대 집결 참가"
+                                : "집결 참가 (부대 이동)"}
                           </button>
                         )}
                       </div>
@@ -397,6 +480,95 @@ export function AllianceModal({
                 </div>
               )}
             </div>
+
+            {/* E-14 & E-15: 동맹계책 4종 (기여도 200 · 30분 공유 쿨다운 · 중복 차단 · 공정 상한 전력 +0%) */}
+            {onUseStratagem && (() => {
+              const cdSec = getStratagemSharedCooldownSec(stratagemLastUsedAtMs, nowMs);
+              const cdMin = Math.floor(cdSec / 60);
+              const cdRemS = cdSec % 60;
+              const liveEffects = activeStratagems.filter((e) => e.expiresAtMs > nowMs);
+              return (
+                <div className="space-y-2.5 rounded-xl border border-purple-400/40 bg-ink-950/90 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-black text-purple-200">
+                      <Shield className="h-4 w-4 text-purple-300" />
+                      동맹계책 4종 (기여도 {ALLIANCE_STRATAGEM_CONTRIBUTION_COST} 소비 · 공유 쿨다운 30분)
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px]">
+                      <span className="rounded border border-emerald-400/45 bg-emerald-950/55 px-2 py-0.5 font-bold text-emerald-200">
+                        보유 기여도 {allianceContributionPoints.toLocaleString()}
+                      </span>
+                      <span className="rounded border border-purple-400/45 bg-purple-950/55 px-2 py-0.5 font-bold text-purple-200">
+                        {cdSec > 0 ? `공유 쿨다운 ${cdMin}분 ${cdRemS}초` : "발동 가능"}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="text-[10.5px] text-slate-300">
+                    ⚖️ 공정 상한 준수: 모든 계책은 <strong>전력 증가 +0%</strong>이며, 같은 대상 중복 적용 불가 · 화공 1틱 마무리 불가 · 기부 확정 주체 불가.
+                  </p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {ALLIANCE_STRATAGEMS.map((st) => {
+                      const targetKey =
+                        st.targetKind === "SIEGE_CITY"
+                          ? `city:${primaryCity?.id ?? "luoyang"}`
+                          : st.targetKind === "ENEMY_MARCH"
+                            ? "enemy:frontline"
+                            : st.targetKind === "ALLY_MARCH"
+                              ? `ally:${myAlliance.id}`
+                              : `defense:${player.id}`;
+                      const targetLabel =
+                        st.targetKind === "SIEGE_CITY"
+                          ? primaryCity?.name ?? "낙양 성채"
+                          : st.targetKind === "ENEMY_MARCH"
+                            ? "접근 중 적 행군"
+                            : st.targetKind === "ALLY_MARCH"
+                              ? `${myAlliance.name} 아군 행군`
+                              : "내 영지 방어선";
+                      const activeOnTarget = liveEffects.find(
+                        (e) => e.stratagemId === st.id && e.targetKey === targetKey
+                      );
+                      const activeRem = activeOnTarget
+                        ? Math.max(0, Math.ceil((activeOnTarget.expiresAtMs - nowMs) / 1000))
+                        : 0;
+                      const blocked =
+                        cdSec > 0 ||
+                        allianceContributionPoints < st.contributionCost ||
+                        Boolean(activeOnTarget);
+
+                      return (
+                        <div
+                          key={st.id}
+                          className="flex flex-col justify-between rounded-lg border border-slate-700/70 bg-slate-900/75 p-2.5 text-[11px]"
+                        >
+                          <div>
+                            <div className="flex items-center justify-between">
+                              <strong className="text-[#FFF7E2]">{st.name}</strong>
+                              <span className="font-mono text-[10px] text-amber-300">
+                                기여 -{st.contributionCost} · {Math.round(st.durationSec / 60)}분
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[10.5px] text-sky-200">{st.effectSummary}</p>
+                            <p className="mt-0.5 text-[9.5px] text-slate-400">{st.fairCapNote}</p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={blocked}
+                            onClick={() => onUseStratagem(st.id, targetKey, targetLabel)}
+                            className="tactics-btn-gold mt-2 w-full rounded py-1.5 text-[10.5px] font-black disabled:opacity-40"
+                          >
+                            {activeOnTarget
+                              ? `적용 중 (${activeRem}초 남음 · 중복 불가)`
+                              : cdSec > 0
+                                ? `쿨다운 대기 (${cdMin}:${String(cdRemS).padStart(2, "0")})`
+                                : `[${st.name}] 발동 → ${targetLabel}`}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
             {onDonateTech && onUpdateNotice && (
               <AllianceTechPanel
                 alliance={myAlliance}

@@ -30,6 +30,7 @@ interface BottomCommandDockProps {
   readonly onOpenGenerals?: () => void;
   readonly onOpenTactics?: () => void;
   readonly onOpenTavern: () => void;
+  readonly onOpenExpedition?: () => void;
   readonly onOpenDonation: () => void;
   readonly onOpenChronicle?: () => void;
   readonly onOpenAlliance: () => void;
@@ -58,6 +59,7 @@ export function BottomCommandDock({
   onOpenGenerals,
   onOpenTactics,
   onOpenTavern,
+  onOpenExpedition,
   onOpenDonation,
   onOpenChronicle,
   onOpenAlliance,
@@ -153,6 +155,14 @@ export function BottomCommandDock({
                 disabled={!hasPlayer}
                 onClick={() => runAndClose(onOpenCastle)}
               />
+              {!hideGachaInFirstSession && (
+                <MiniDrawerBtn
+                  icon={<Gift className="h-4 w-4 text-amber-300" />}
+                  label="등용 주점"
+                  disabled={!hasPlayer}
+                  onClick={() => runAndClose(onOpenTavern)}
+                />
+              )}
             </div>
           </div>
         </>
@@ -194,9 +204,9 @@ export function BottomCommandDock({
         <MainDockButton
           icon={<Compass className="h-4 w-4 sm:h-5 sm:w-5" />}
           label="탐방"
-          badgeCount={hideGachaInFirstSession ? 0 : 1}
+          badgeCount={0}
           disabled={!hasPlayer}
-          onClick={() => runAndClose(hideGachaInFirstSession ? onOpenDonation : onOpenTavern)}
+          onClick={() => runAndClose(onOpenExpedition ?? onOpenTavern)}
         />
 
         <button

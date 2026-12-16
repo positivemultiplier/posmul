@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Award, Briefcase, CheckCircle2, Clock, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Award, Briefcase, CheckCircle2, Clock, Lock, ShieldCheck, Sparkles, X } from "lucide-react";
 import type { PlayerEntity } from "@/domain/entities/game-models";
 import {
   getRoleChangeRemainingSeconds,
@@ -187,7 +187,12 @@ export function ProfessionTreeModal({
                           {tree.rankingBadge}
                         </span>
                       </div>
-                      <span className="font-mono text-[11px] font-bold text-[#DFC186]">
+                      <span className="flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#DFC186]">
+                        {!isActive && (
+                          <span className="inline-flex items-center gap-0.5 rounded border border-slate-600 bg-slate-900 px-1.5 py-px font-sans text-[9.5px] text-slate-300">
+                            <Lock className="h-2.5 w-2.5" /> 비활성 유지
+                          </span>
+                        )}
                         {curTier} / {MAX_PROFESSION_TIER}단계
                       </span>
                     </div>
@@ -253,17 +258,26 @@ export function ProfessionTreeModal({
                     {nextNode ? (
                       <button
                         type="button"
-                        disabled={!canAffordNext}
+                        disabled={!isActive || !canAffordNext}
                         onClick={() => {
+                          if (!isActive) return;
                           soundEngine.playClick();
                           onUpgradeTier(tree.roleId);
                         }}
                         className="rounded border border-sky-400/55 bg-sky-950/65 px-3 py-1.5 text-[11px] font-bold text-sky-100 hover:bg-sky-900/75 disabled:opacity-45"
                       >
-                        {nextNode.tier}단계 승급 (목 {nextNode.upgradeWoodCost} · 철 {nextNode.upgradeIronCost})
+                        {!isActive ? (
+                          <span className="inline-flex items-center gap-1">
+                            <Lock className="h-3 w-3" /> 역할 변경 후 승급 가능
+                          </span>
+                        ) : (
+                          `${nextNode.tier}단계 승급 (목 ${nextNode.upgradeWoodCost} · 철 ${nextNode.upgradeIronCost})`
+                        )}
                       </button>
                     ) : (
-                      <span className="text-[11px] font-bold text-emerald-300">최고 단계 완료</span>
+                      <span className="text-[11px] font-bold text-emerald-300">
+                        {isActive ? "최고 단계 완료" : "최고 단계 보유 (비활성)"}
+                      </span>
                     )}
                   </div>
                 </div>

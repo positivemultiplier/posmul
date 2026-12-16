@@ -10,6 +10,18 @@ import type {
 } from "@/domain/services/castle-buildings-policy";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import type { GachaBannerId } from "@/domain/services/gacha-policy";
+import type {
+  ActiveExpeditionRun,
+  ActiveStratagemEffect,
+  AllianceStratagemId,
+  EnemyResponseMode,
+  EventActionLedger,
+  ExpeditionChoiceMode,
+  ExpeditionDayUsageState,
+  ExpeditionSiteId,
+  IncomingEnemyMarch,
+  SeasonEventId,
+} from "@/domain/services/operations-and-events-policy";
 import type { ProfessionTierLevels } from "@/domain/services/profession-tree-policy";
 import type { SeasonLoungeSelection, SeasonRoleId } from "@/domain/services/season-macro-policy";
 import type { DefeatBrandSkinId, KillStreakSkinId } from "@/domain/services/siege-convoy-and-limit.service";
@@ -28,11 +40,14 @@ import {
   type CreateRallyInput,
 } from "./ChronicleAndBossModal";
 import { DonationSiegeModal } from "./DonationSiegeModal";
+import { ExpeditionModal } from "./ExpeditionModal";
 import { GameSettingsModal } from "./GameSettingsModal";
 import { MailCheckinMeritModal } from "./MailCheckinMeritModal";
+import { MarchFormationModal } from "./MarchFormationModal";
 import { ProfessionTreeModal } from "./ProfessionTreeModal";
 import type { QolUpdatePayload } from "./QolSettingsPopover";
 import { RecruitTavernModal } from "./RecruitTavernModal";
+import { SeasonEventsModal } from "./SeasonEventsModal";
 import { SeasonRankingModal } from "./SeasonRankingModal";
 import { SquadBarracksModal } from "./SquadBarracksModal";
 import { TacticsCodexModal } from "./TacticsCodexModal";
@@ -46,6 +61,9 @@ export type ActiveModal =
   | "TAVERN"
   | "ALLIANCE"
   | "PROFESSION"
+  | "EXPEDITION"
+  | "EVENTS"
+  | "MARCH_FORMATION"
   | "DONATION"
   | "CHRONICLE"
   | "RANKING"
@@ -86,6 +104,35 @@ interface GameModalLayerProps {
   readonly onUpgradeProfessionTier?: (roleId: SeasonRoleId) => void;
   readonly onOpenLoungeFromProfession?: () => void;
   readonly onGoSelectTarget?: () => void;
+  readonly currentSeasonDay?: 1 | 2 | 3;
+  readonly seasonCountdownLabel?: string;
+  readonly nextDayCountdownLabel?: string;
+  readonly isSeasonEnded?: boolean;
+  readonly expeditionUsage?: ExpeditionDayUsageState;
+  readonly activeExpedition?: ActiveExpeditionRun | null;
+  readonly onStartExpedition?: (siteId: ExpeditionSiteId, squadId: string, currentDay: 1 | 2 | 3) => void;
+  readonly onResolveExpeditionChoice?: (choice: ExpeditionChoiceMode) => void;
+  readonly eventLedger?: EventActionLedger;
+  readonly claimedEventIds?: ReadonlyArray<SeasonEventId>;
+  readonly unlockedCosmetics?: ReadonlyArray<string>;
+  readonly onClaimSeasonEvent?: (eventId: SeasonEventId) => void;
+  readonly onAutoClaimSeasonEnd?: () => void;
+  readonly incomingEnemyMarches?: ReadonlyArray<IncomingEnemyMarch>;
+  readonly onSpawnIncomingEnemy?: () => void;
+  readonly onRespondIncomingEnemy?: (
+    marchId: string,
+    mode: EnemyResponseMode,
+    interceptSquadId?: string | null
+  ) => void;
+  readonly onRecallSquad?: (squadId: string) => void;
+  readonly allianceContributionPoints?: number;
+  readonly stratagemLastUsedAtMs?: number | null;
+  readonly activeStratagems?: ReadonlyArray<ActiveStratagemEffect>;
+  readonly onUseStratagem?: (
+    stratagemId: AllianceStratagemId,
+    targetKey: string,
+    targetLabel: string
+  ) => void;
   readonly onRecruitTroops: (amount: number) => void;
   readonly onHealWounded: (amount: number) => void;
   readonly onMarketTrade: (params: {
@@ -182,6 +229,27 @@ export function GameModalLayer({
   onUpgradeProfessionTier,
   onOpenLoungeFromProfession,
   onGoSelectTarget,
+  currentSeasonDay = 1,
+  seasonCountdownLabel = "72:00:00",
+  nextDayCountdownLabel = "24:00:00",
+  isSeasonEnded = false,
+  expeditionUsage,
+  activeExpedition = null,
+  onStartExpedition,
+  onResolveExpeditionChoice,
+  eventLedger,
+  claimedEventIds = [],
+  unlockedCosmetics = [],
+  onClaimSeasonEvent,
+  onAutoClaimSeasonEnd,
+  incomingEnemyMarches = [],
+  onSpawnIncomingEnemy,
+  onRespondIncomingEnemy,
+  onRecallSquad,
+  allianceContributionPoints = 600,
+  stratagemLastUsedAtMs = null,
+  activeStratagems = [],
+  onUseStratagem,
   onRecruitTroops,
   onHealWounded,
   onMarketTrade,
@@ -232,6 +300,9 @@ export function GameModalLayer({
         <CastleInteriorModal
           season={snapshot.season}
           player={snapshot.myPlayer}
+          squads={snapshot.mySquads}
+          activeMarches={snapshot.activeMarches}
+          activeExpedition={activeExpedition}
           generals={snapshot.myGenerals}
           equipments={snapshot.myEquipments}
           isPending={isPending}
@@ -318,6 +389,11 @@ export function GameModalLayer({
           loungeSelection={loungeSelection}
           loopBuiltRoadCount={myLoopRoadBuiltCount}
           loopConvoyCompleted={myLoopConvoyCompleted}
+          speedMultiplier={snapshot.season.speedMultiplier}
+          allianceContributionPoints={allianceContributionPoints}
+          stratagemLastUsedAtMs={stratagemLastUsedAtMs}
+          activeStratagems={activeStratagems}
+          onUseStratagem={onUseStratagem}
           isPending={isPending}
           onCreate={onCreateAlliance}
           onJoin={onJoinAlliance}
@@ -344,6 +420,73 @@ export function GameModalLayer({
           onUpgradeTier={(roleId) => onUpgradeProfessionTier?.(roleId)}
           onOpenLounge={onOpenLoungeFromProfession}
           onOpenRanking={() => onSwitchModal?.("RANKING")}
+          onClose={onCloseModal}
+        />
+      )}
+
+      {modal === "EXPEDITION" && (
+        <ExpeditionModal
+          player={snapshot.myPlayer}
+          squads={snapshot.mySquads}
+          myGenerals={snapshot.myGenerals}
+          activeMarches={snapshot.activeMarches}
+          currentDay={currentSeasonDay}
+          nextDayCountdownLabel={nextDayCountdownLabel}
+          usage={
+            expeditionUsage ?? {
+              day: currentSeasonDay,
+              usedCount: 0,
+              totalCompleted: 0,
+              enemyReconUntilMs: 0,
+            }
+          }
+          activeExpedition={activeExpedition}
+          onStartExpedition={(siteId, squadId, day) =>
+            onStartExpedition?.(siteId, squadId, day)
+          }
+          onResolveChoice={(choice) => onResolveExpeditionChoice?.(choice)}
+          onClose={onCloseModal}
+        />
+      )}
+
+      {modal === "EVENTS" && (
+        <SeasonEventsModal
+          currentDay={currentSeasonDay}
+          seasonCountdownLabel={seasonCountdownLabel}
+          isSeasonEnded={isSeasonEnded}
+          ledger={
+            eventLedger ?? {
+              tilesCaptured: 0,
+              fortsBuilt: 0,
+              roadsBuilt: 0,
+              convoysEscorted: 0,
+              ralliesJoined: 0,
+              siegeBattlesFought: 0,
+            }
+          }
+          claimedEventIds={claimedEventIds}
+          unlockedCosmetics={unlockedCosmetics}
+          onClaimEvent={(eventId) => onClaimSeasonEvent?.(eventId)}
+          onAutoClaimSeasonEnd={() => onAutoClaimSeasonEnd?.()}
+          onClose={onCloseModal}
+        />
+      )}
+
+      {modal === "MARCH_FORMATION" && (
+        <MarchFormationModal
+          player={snapshot.myPlayer}
+          squads={snapshot.mySquads}
+          activeMarches={snapshot.activeMarches}
+          activeExpedition={activeExpedition}
+          incomingEnemyMarches={incomingEnemyMarches}
+          activeStratagems={activeStratagems}
+          onFocusCoord={onFocusCoord}
+          onCancelOrRecallMarch={(squadId) => onRecallSquad?.(squadId)}
+          onSpawnIncomingEnemy={() => onSpawnIncomingEnemy?.()}
+          onRespondIncomingEnemy={(marchId, mode, squadId) =>
+            onRespondIncomingEnemy?.(marchId, mode, squadId)
+          }
+          onOpenSquadFormation={() => onSwitchModal?.("SQUAD", "SQUAD")}
           onClose={onCloseModal}
         />
       )}

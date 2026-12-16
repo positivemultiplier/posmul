@@ -20,11 +20,34 @@ import {
   getAcademyMarchSpeedMultiplier,
   getCastleBuildingLevel,
   getCastleBuildingUpgradePlan,
+  getEffectiveCastleUpgradeDurationSeconds,
   getMarketExchangeRatio,
   type ActiveCastleUpgrade,
   type CastleExtraLevels,
   type CastleSixBuildingKey,
 } from "@/domain/services/castle-buildings-policy";
+import {
+  ALLIANCE_STRATAGEMS,
+  ALLIANCE_STRATAGEM_CONTRIBUTION_COST,
+  EMPTY_EVENT_LEDGER,
+  EXPEDITION_SITES,
+  evaluateSeasonEvents,
+  getExpeditionRemainingCount,
+  getMarchCancelRefundInfo,
+  getStratagemSharedCooldownSec,
+  previewExpeditionChoiceOutcomes,
+  SEASON_DAY_EVENTS,
+  type ActiveExpeditionRun,
+  type ActiveStratagemEffect,
+  type AllianceStratagemId,
+  type EnemyResponseMode,
+  type EventActionLedger,
+  type ExpeditionChoiceMode,
+  type ExpeditionDayUsageState,
+  type ExpeditionSiteId,
+  type IncomingEnemyMarch,
+  type SeasonEventId,
+} from "@/domain/services/operations-and-events-policy";
 import { resolveCityDonationInfo } from "@/domain/services/city-siege-policy";
 import {
   calculateMarchMorale,
@@ -131,6 +154,15 @@ export interface GuestLocalPlayState {
   readonly activeCastleUpgrade?: ActiveCastleUpgrade | null;
   readonly professionTiers?: ProfessionTierLevels;
   readonly roleLastChangedAtMs?: number | null;
+  readonly expeditionUsage?: ExpeditionDayUsageState;
+  readonly activeExpedition?: ActiveExpeditionRun | null;
+  readonly eventLedger?: EventActionLedger;
+  readonly claimedEventIds?: SeasonEventId[];
+  readonly unlockedCosmetics?: string[];
+  readonly incomingEnemyMarches?: IncomingEnemyMarch[];
+  readonly allianceContributionPoints?: number;
+  readonly stratagemLastUsedAtMs?: number | null;
+  readonly activeStratagems?: ActiveStratagemEffect[];
 }
 
 export interface GuestBattleResolvedEvent {
@@ -278,6 +310,25 @@ export function loadGuestPlayState(seasonId: string): GuestLocalPlayState | null
       activeCastleUpgrade: parsed.activeCastleUpgrade ?? null,
       professionTiers: parsed.professionTiers ?? { ...DEFAULT_PROFESSION_TIERS },
       roleLastChangedAtMs: parsed.roleLastChangedAtMs ?? null,
+      expeditionUsage: parsed.expeditionUsage ?? {
+        day: 1,
+        usedCount: 0,
+        totalCompleted: 0,
+        enemyReconUntilMs: 0,
+      },
+      activeExpedition: parsed.activeExpedition ?? null,
+      eventLedger: parsed.eventLedger ?? { ...EMPTY_EVENT_LEDGER },
+      claimedEventIds: Array.isArray(parsed.claimedEventIds) ? parsed.claimedEventIds : [],
+      unlockedCosmetics: Array.isArray(parsed.unlockedCosmetics) ? parsed.unlockedCosmetics : [],
+      incomingEnemyMarches: Array.isArray(parsed.incomingEnemyMarches)
+        ? parsed.incomingEnemyMarches
+        : [],
+      allianceContributionPoints:
+        typeof parsed.allianceContributionPoints === "number"
+          ? parsed.allianceContributionPoints
+          : 600,
+      stratagemLastUsedAtMs: parsed.stratagemLastUsedAtMs ?? null,
+      activeStratagems: Array.isArray(parsed.activeStratagems) ? parsed.activeStratagems : [],
     };
   } catch {
     return null;
@@ -480,6 +531,8 @@ export function guestDispatchMarch(
     readonly loungeSelection?: SeasonLoungeSelection | null;
     readonly castleExtraLevels?: Partial<CastleExtraLevels> | null;
     readonly professionTiers?: Partial<ProfessionTierLevels> | null;
+    readonly useExactDistanceTime?: boolean;
+    readonly activeStratagems?: ReadonlyArray<ActiveStratagemEffect>;
     readonly nowMs?: number;
   }
 ): { readonly ok: true; readonly snapshot: WorldSnapshotDto; readonly march: MarchEntity; readonly durationSec: number } | { readonly ok: false; readonly error: string } {
@@ -528,6 +581,12 @@ export function guestDispatchMarch(
     Math.max(1, snapshot.season.speedMultiplier ?? 1) *
     profMods.logisticsMarchSpeedMultiplier *
     academySpeedMult;
+  const nowMs = params.nowMs ?? Date.now();
+  const hasRapidMarch = Boolean(
+    params.activeStratagems?.some(
+      (st) => st.stratagemId === "RAPID_MARCH" && st.expiresAtMs > nowMs
+    )
+  );
   const rawSec = calculateMarchDurationSeconds(
     new HexCoord(originQ, originR),
     new HexCoord(params.targetQ, params.targetR),
@@ -535,9 +594,11 @@ export function guestDispatchMarch(
     effectiveSpeed,
     { onRoad: Boolean(targetTile.isRoad) }
   );
-  // 게스트 체감상 너무 길지 않게 최대 24초, 최소 3초로 완만히 클램프 (단, 1x 기준 타일당 8초 감각 유지)
-  const durationSec = Math.max(3, Math.min(24, rawSec));
-  const nowMs = params.nowMs ?? Date.now();
+  const stratagemAdjustedSec = hasRapidMarch ? Math.max(3, Math.round(rawSec * 0.85)) : rawSec;
+  // A-3 집결 참가 시에는 거리 기준 실제 행군 시간 적용, 일반 출진도 실제 거리 기반(최소 3초)
+  const durationSec = params.useExactDistanceTime
+    ? Math.max(3, stratagemAdjustedSec)
+    : Math.max(3, Math.min(48, stratagemAdjustedSec));
   const arrivesMs = nowMs + durationSec * 1000;
 
   const march: MarchEntity = {
@@ -1096,12 +1157,12 @@ function findNearestFriendlyFortOrHome(
   return best;
 }
 
-/** 게스트 행군 취소 / 2배속 귀환 */
+/** D-11: 게스트 행군 취소(출발 10초 이내 체력 50% 환급 · 이후 환급 없음) 및 실제 거리 기준 귀환 */
 export function guestRecallSquad(
   snapshot: WorldSnapshotDto,
   squadId: string,
   nowMs = Date.now()
-): { readonly ok: true; readonly snapshot: WorldSnapshotDto; readonly message: string } | { readonly ok: false; readonly error: string } {
+): { readonly ok: true; readonly snapshot: WorldSnapshotDto; readonly message: string; readonly refundedStamina: number; readonly returnSec: number } | { readonly ok: false; readonly error: string } {
   const player = snapshot.myPlayer;
   if (!player) return { ok: false, error: "플레이어 정보가 없습니다." };
 
@@ -1116,11 +1177,64 @@ export function guestRecallSquad(
     return { ok: false, error: "이미 본성에 대기 중인 부대입니다." };
   }
 
-  const originQ = existingMarch ? existingMarch.targetQ : squad.currentQ;
-  const originR = existingMarch ? existingMarch.targetR : squad.currentR;
-  const pg = snapshot.myGenerals.find((g) => g.id === squad.commanderPgId);
-  const retSec = 3;
+  let originQ = squad.currentQ;
+  let originR = squad.currentR;
+  let refundedStamina = 0;
+  let refundNote = "";
 
+  if (existingMarch) {
+    // 현재 행군 진행률에 따른 중간 좌표에서 실제 거리만큼 귀환
+    const startMs = Date.parse(existingMarch.departedAt);
+    const endMs = Date.parse(existingMarch.arrivesAt);
+    const prog = Math.max(0.15, Math.min(1, (nowMs - startMs) / Math.max(1, endMs - startMs)));
+    originQ = Math.round(existingMarch.originQ + (existingMarch.targetQ - existingMarch.originQ) * prog);
+    originR = Math.round(existingMarch.originR + (existingMarch.targetR - existingMarch.originR) * prog);
+
+    const origDist = Math.max(
+      1,
+      new HexCoord(existingMarch.originQ, existingMarch.originR).distanceTo(
+        new HexCoord(existingMarch.targetQ, existingMarch.targetR)
+      )
+    );
+    const spentStamina = Math.min(
+      35,
+      origDist * PLAYER_LOOP_NUMBERS.STAMINA_COST_PER_TILE + PLAYER_LOOP_NUMBERS.STAMINA_COST_PER_BATTLE
+    );
+    const refund = getMarchCancelRefundInfo(existingMarch.departedAt, spentStamina, nowMs);
+    refundedStamina = refund.refundStamina;
+    refundNote = refund.withinWindow
+      ? `출발 10초 이내 취소 · 체력 +${refundedStamina} (50% 환급)`
+      : "출발 10초 경과 · 체력 환급 없음";
+  }
+
+  const returnDist = Math.max(
+    1,
+    new HexCoord(originQ, originR).distanceTo(new HexCoord(player.homeQ, player.homeR))
+  );
+  const retSec = Math.max(
+    3,
+    calculateMarchDurationSeconds(
+      new HexCoord(originQ, originR),
+      new HexCoord(player.homeQ, player.homeR),
+      squad.troopType,
+      Math.max(1, snapshot.season.speedMultiplier ?? 1),
+      { isDefeatReturn: true }
+    )
+  );
+
+  const memberIds = new Set(
+    [squad.commanderPgId, squad.vice1PgId, squad.vice2PgId].filter((id): id is string => Boolean(id))
+  );
+  const nextGenerals =
+    refundedStamina > 0
+      ? snapshot.myGenerals.map((pg) =>
+          memberIds.has(pg.id)
+            ? { ...pg, stamina: Math.min(PLAYER_LOOP_NUMBERS.MAX_STAMINA, pg.stamina + refundedStamina) }
+            : pg
+        )
+      : snapshot.myGenerals;
+
+  const pg = snapshot.myGenerals.find((g) => g.id === squad.commanderPgId);
   const returnMarch: MarchEntity = {
     id: `guest-recall-${squad.id}-${nowMs}`,
     seasonId: snapshot.season.id,
@@ -1142,8 +1256,11 @@ export function guestRecallSquad(
 
   return {
     ok: true,
+    refundedStamina,
+    returnSec: retSec,
     snapshot: {
       ...snapshot,
+      myGenerals: nextGenerals,
       activeMarches: [
         ...snapshot.activeMarches.filter((m) => m.id !== existingMarch?.id),
         returnMarch,
@@ -1152,7 +1269,7 @@ export function guestRecallSquad(
         s.id === squadId ? { ...s, status: "MARCHING" as const } : s
       ),
     },
-    message: `${squad.name} 부대가 2배속으로 본성 귀환을 시작했습니다 (${retSec}초).`,
+    message: `${squad.name} 귀환 개시 (${returnDist}칸 · ${retSec}초 소요${refundNote ? ` · ${refundNote}` : ""}).`,
   };
 }
 
@@ -1665,8 +1782,12 @@ export function guestStartCastleUpgrade(params: {
     };
   }
   const nowMs = params.nowMs ?? Date.now();
-  const speedMult = Math.max(1, snapshot.season.speedMultiplier ?? 1);
-  const actualDurationSec = Math.max(4, Math.min(90, Math.round(plan.durationSec / Math.min(speedMult, 5))));
+  // A-2 단일 출처: UI 소요 시간 표기와 실제 완료 시각이 배속 배율 포함 동일 함수 사용!
+  const timing = getEffectiveCastleUpgradeDurationSeconds(
+    plan.durationSec,
+    snapshot.season.speedMultiplier ?? 1
+  );
+  const actualDurationSec = timing.effectiveSec;
   const nextUpgrade: ActiveCastleUpgrade = {
     buildingKey,
     fromLevel: curLv,
@@ -1887,10 +2008,11 @@ export function guestChangeProfessionRole(params: {
   };
 }
 
-/** C-10: 직업 전문화 단계 승급 (1→2→3단계) */
+/** C-10 & A-4: 직업 전문화 단계 승급 (현재 활성 역할만 승급 가능 · 비활성 역할 차단) */
 export function guestUpgradeProfessionTier(params: {
   readonly snapshot: WorldSnapshotDto;
   readonly roleId: SeasonRoleId;
+  readonly activeRoleId?: SeasonRoleId;
   readonly professionTiers: ProfessionTierLevels;
 }): {
   readonly ok: true;
@@ -1900,6 +2022,14 @@ export function guestUpgradeProfessionTier(params: {
 } | { readonly ok: false; readonly error: string } {
   const player = params.snapshot.myPlayer;
   if (!player) return { ok: false, error: "플레이어 정보가 없습니다." };
+
+  // A-4: 현재 활성 역할이 아니면 승급 차단
+  if (params.activeRoleId && params.activeRoleId !== params.roleId) {
+    return {
+      ok: false,
+      error: "현재 활성 역할만 승급할 수 있습니다. 먼저 역할을 변경한 뒤 승급해 주세요.",
+    };
+  }
 
   const curTier = params.professionTiers[params.roleId] ?? 1;
   if (curTier >= MAX_PROFESSION_TIER) {
@@ -2141,6 +2271,15 @@ export function guestJoinRally(
   if (!squad) return { ok: false, error: "참가할 부대를 찾을 수 없습니다." };
 
   const nowMs = params.nowMs ?? Date.now();
+  // A-3: 만료된 집결 참가 차단!
+  const launchesMs = new Date(rally.launchesAt).getTime();
+  if (launchesMs <= nowMs || rally.status !== "GATHERING") {
+    return {
+      ok: false,
+      error: "만료된 집결에는 참가할 수 없습니다. 새 집결을 생성해 주세요.",
+    };
+  }
+
   const dispatched = guestDispatchMarch(snapshot, {
     squadId: squad.id,
     targetQ: rally.targetQ,
@@ -2149,6 +2288,7 @@ export function guestJoinRally(
     loungeSelection: params.loungeSelection,
     castleExtraLevels: params.castleExtraLevels,
     professionTiers: params.professionTiers,
+    useExactDistanceTime: true,
     nowMs,
   });
   if (!dispatched.ok) return dispatched;
@@ -2186,5 +2326,558 @@ export function guestJoinRally(
       chatMessages: [...dispatched.snapshot.chatMessages, joinNotice],
     },
     message: `🚩 [${rally.targetName}] 집결 참가 완료! ${squad.name}이 (${rally.targetQ}, ${rally.targetR})로 실제 이동합니다 (${dispatched.durationSec}초).`,
+  };
+}
+
+/* ===================== B-5~7. 탐방 (부대 체력을 쓰는 짧은 원정) ===================== */
+export function guestStartExpedition(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly siteId: ExpeditionSiteId;
+  readonly squadId: string;
+  readonly currentDay: 1 | 2 | 3;
+  readonly usage: ExpeditionDayUsageState;
+  readonly activeExpedition: ActiveExpeditionRun | null;
+  readonly nowMs?: number;
+}): {
+  readonly ok: true;
+  readonly snapshot: WorldSnapshotDto;
+  readonly activeExpedition: ActiveExpeditionRun;
+  readonly usage: ExpeditionDayUsageState;
+  readonly message: string;
+} | { readonly ok: false; readonly error: string } {
+  const { snapshot, siteId, squadId, currentDay, usage, activeExpedition } = params;
+  const player = snapshot.myPlayer;
+  if (!player) return { ok: false, error: "플레이어 정보가 없습니다." };
+  if (activeExpedition) {
+    return { ok: false, error: "이미 진행 중인 탐방 원정이 있습니다. 완료 후 새 탐방을 출발하세요." };
+  }
+
+  const effectiveUsed = usage.day === currentDay ? usage.usedCount : 0;
+  const remaining = getExpeditionRemainingCount(currentDay, effectiveUsed);
+  if (remaining <= 0) {
+    return {
+      ok: false,
+      error: `Day ${currentDay} 탐방 횟수를 모두 사용했습니다 (과금 추가 불가 · 다음 Day 전환 시 충전).`,
+    };
+  }
+
+  const site = EXPEDITION_SITES.find((s) => s.id === siteId);
+  if (!site) return { ok: false, error: "탐방지를 찾을 수 없습니다." };
+
+  const squad = snapshot.mySquads.find((s) => s.id === squadId);
+  if (!squad) return { ok: false, error: "탐방에 보낼 부대를 찾을 수 없습니다." };
+  if (squad.status === "MARCHING") {
+    return { ok: false, error: "행군·교전 중인 부대는 탐방 원정에 보낼 수 없습니다." };
+  }
+  const hasMarch = snapshot.activeMarches.some(
+    (m) => m.squadId === squad.id && m.status === "MARCHING"
+  );
+  if (hasMarch) {
+    return { ok: false, error: "행군 중인 부대는 탐방에 보낼 수 없습니다." };
+  }
+  if (!squad.commanderPgId) {
+    return { ok: false, error: "주장이 배치된 부대만 탐방에 보낼 수 있습니다." };
+  }
+  const cmdPg = snapshot.myGenerals.find((pg) => pg.id === squad.commanderPgId);
+  if (!cmdPg || cmdPg.stamina < site.staminaCost) {
+    return {
+      ok: false,
+      error: `주장 체력이 부족합니다 (필요 ${site.staminaCost} · 현재 ${cmdPg?.stamina ?? 0}/100).`,
+    };
+  }
+
+  const nowMs = params.nowMs ?? Date.now();
+  const memberIds = new Set(
+    [squad.commanderPgId, squad.vice1PgId, squad.vice2PgId].filter((id): id is string => Boolean(id))
+  );
+  const nextGenerals = snapshot.myGenerals.map((pg) =>
+    memberIds.has(pg.id) ? { ...pg, stamina: Math.max(0, pg.stamina - site.staminaCost) } : pg
+  );
+
+  const run: ActiveExpeditionRun = {
+    id: `guest-exp-${site.id}-${nowMs}`,
+    siteId: site.id,
+    squadId: squad.id,
+    squadName: squad.name,
+    squadTroops: squad.troopsCount,
+    startedAtMs: nowMs,
+    endsAtMs: nowMs + site.durationSec * 1000,
+    choiceMade: null,
+  };
+
+  const nextUsage: ExpeditionDayUsageState = {
+    day: currentDay,
+    usedCount: effectiveUsed + 1,
+    totalCompleted: usage.totalCompleted,
+    enemyReconUntilMs: usage.enemyReconUntilMs,
+  };
+
+  return {
+    ok: true,
+    snapshot: { ...snapshot, myGenerals: nextGenerals },
+    activeExpedition: run,
+    usage: nextUsage,
+    message: `🧭 [${site.name}] 탐방 원정 출발! (${site.durationSec}초 · 체력 -${site.staminaCost}) 탐방 중 [안전 귀환 vs 깊이 탐사]를 선택하세요.`,
+  };
+}
+
+export function guestResolveExpeditionChoice(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly activeExpedition: ActiveExpeditionRun | null;
+  readonly choice: ExpeditionChoiceMode;
+  readonly usage: ExpeditionDayUsageState;
+  readonly nowMs?: number;
+}): {
+  readonly ok: true;
+  readonly snapshot: WorldSnapshotDto;
+  readonly usage: ExpeditionDayUsageState;
+  readonly woundedOccurred: number;
+  readonly pmpHookTriggered: "EXPEDITION_COMPLETE";
+  readonly message: string;
+} | { readonly ok: false; readonly error: string } {
+  const { snapshot, activeExpedition, choice, usage } = params;
+  const player = snapshot.myPlayer;
+  if (!player || !activeExpedition) {
+    return { ok: false, error: "진행 중인 탐방 원정이 없습니다." };
+  }
+  const site = EXPEDITION_SITES.find((s) => s.id === activeExpedition.siteId);
+  if (!site) return { ok: false, error: "탐방지 정보를 찾을 수 없습니다." };
+
+  const outcomes = previewExpeditionChoiceOutcomes(site, activeExpedition.squadTroops);
+  const picked = choice === "DEEP_EXPLORE" ? outcomes.deep : outcomes.safe;
+  const nowMs = params.nowMs ?? Date.now();
+
+  // 깊이 탐사 시 최대 병력 5% 부상병 발생 가능 (결정론적 3~5% 범위, 안전 귀환은 0명 확정)
+  const woundedOccurred =
+    choice === "DEEP_EXPLORE"
+      ? Math.max(1, Math.min(picked.maxWounded, Math.floor(activeExpedition.squadTroops * 0.04)))
+      : 0;
+
+  const nextPlayer: PlayerEntity = {
+    ...player,
+    resources: {
+      ...player.resources,
+      food: Math.min(player.storageCap, player.resources.food + picked.food),
+      wood: Math.min(player.storageCap, player.resources.wood + picked.wood),
+      iron: Math.min(player.storageCap, player.resources.iron + picked.iron),
+    },
+    meritPoints: (player.meritPoints ?? 0) + picked.merit,
+    woundedTroops: (player.woundedTroops ?? 0) + woundedOccurred,
+  };
+
+  const nextSquads =
+    woundedOccurred > 0
+      ? snapshot.mySquads.map((sq) =>
+          sq.id === activeExpedition.squadId
+            ? { ...sq, troopsCount: Math.max(100, sq.troopsCount - woundedOccurred) }
+            : sq
+        )
+      : snapshot.mySquads;
+
+  const nextUsage: ExpeditionDayUsageState = {
+    ...usage,
+    totalCompleted: usage.totalCompleted + 1,
+    enemyReconUntilMs:
+      picked.reconSec > 0
+        ? Math.max(usage.enemyReconUntilMs, nowMs + picked.reconSec * 1000)
+        : usage.enemyReconUntilMs,
+  };
+
+  const rewardParts: string[] = [];
+  if (picked.food > 0) rewardParts.push(`식량 +${picked.food.toLocaleString()}`);
+  if (picked.wood > 0) rewardParts.push(`목재 +${picked.wood.toLocaleString()}`);
+  if (picked.iron > 0) rewardParts.push(`철광 +${picked.iron.toLocaleString()}`);
+  if (picked.merit > 0) rewardParts.push(`전공 +${picked.merit.toLocaleString()}`);
+  if (picked.reconSec > 0) rewardParts.push(`적 행군 정보 ${picked.reconSec}초 공개`);
+
+  const modeLabel = choice === "DEEP_EXPLORE" ? "깊이 탐사(2배)" : "안전 귀환(확정)";
+  const woundNote = woundedOccurred > 0 ? ` · 부상병 +${woundedOccurred}명` : " · 부상병 0명";
+
+  return {
+    ok: true,
+    snapshot: {
+      ...snapshot,
+      myPlayer: nextPlayer,
+      players: [...snapshot.players.filter((p) => p.id !== player.id), nextPlayer],
+      mySquads: nextSquads,
+    },
+    usage: nextUsage,
+    woundedOccurred,
+    pmpHookTriggered: "EXPEDITION_COMPLETE",
+    message: `🧭 [${site.name} · ${modeLabel}] 완료! ${rewardParts.join(" · ")}${woundNote} (PMP 훅 기록 · PMC 지급 없음)`,
+  };
+}
+
+/* ===================== C-8~10. 시즌 이벤트 보상 수령 & 시즌 종료 자동 수령 ===================== */
+export function guestClaimSeasonEvent(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly eventId: SeasonEventId;
+  readonly ledger: EventActionLedger;
+  readonly claimedEventIds: ReadonlyArray<SeasonEventId>;
+  readonly unlockedCosmetics: ReadonlyArray<string>;
+  readonly currentDay: 1 | 2 | 3;
+  readonly isSeasonEnded: boolean;
+}): {
+  readonly ok: true;
+  readonly snapshot: WorldSnapshotDto;
+  readonly claimedEventIds: SeasonEventId[];
+  readonly unlockedCosmetics: string[];
+  readonly message: string;
+} | { readonly ok: false; readonly error: string } {
+  const player = params.snapshot.myPlayer;
+  if (!player) return { ok: false, error: "플레이어 정보가 없습니다." };
+  if (params.claimedEventIds.includes(params.eventId)) {
+    return { ok: false, error: "이미 수령 완료된 이벤트 보상입니다 (중복 수령 차단)." };
+  }
+
+  const evaluated = evaluateSeasonEvents({
+    ledger: params.ledger,
+    claimedEventIds: params.claimedEventIds,
+    currentDay: params.currentDay,
+    isSeasonEnded: params.isSeasonEnded,
+  });
+  const target = evaluated.find((e) => e.spec.id === params.eventId);
+  if (!target) return { ok: false, error: "이벤트 정보를 찾을 수 없습니다." };
+  if (!target.isAchieved) {
+    return {
+      ok: false,
+      error: `실제 행동 목표를 먼저 달성해야 합니다 (${target.spec.req1Label} ${target.req1Current}/${target.spec.req1Target} · ${target.spec.req2Label} ${target.req2Current}/${target.spec.req2Target}).`,
+    };
+  }
+
+  const rb = target.spec.rewardBreakdown;
+  const nextPlayer: PlayerEntity = {
+    ...player,
+    resources: {
+      ...player.resources,
+      food: Math.min(player.storageCap, player.resources.food + rb.food),
+      wood: Math.min(player.storageCap, player.resources.wood + rb.wood),
+      iron: Math.min(player.storageCap, player.resources.iron + rb.iron),
+      stone: Math.min(player.storageCap, player.resources.stone + rb.stone),
+    },
+  };
+  const nextClaimed: SeasonEventId[] = [...params.claimedEventIds, params.eventId];
+  const nextCosmetics = params.unlockedCosmetics.includes(target.spec.cosmeticUnlockLabel)
+    ? [...params.unlockedCosmetics]
+    : [...params.unlockedCosmetics, target.spec.cosmeticUnlockLabel];
+
+  return {
+    ok: true,
+    snapshot: {
+      ...params.snapshot,
+      myPlayer: nextPlayer,
+      players: [...params.snapshot.players.filter((p) => p.id !== player.id), nextPlayer],
+    },
+    claimedEventIds: nextClaimed,
+    unlockedCosmetics: nextCosmetics,
+    message: `🎁 [${target.spec.title}] 보상 수령! 자원 +1,500 · ${target.spec.cosmeticUnlockLabel} · ${target.spec.pmpHookLabel}`,
+  };
+}
+
+/** C-9: 시즌 종료 시 달성했으나 미수령한 이벤트 보상 일괄 자동 수령 */
+export function guestAutoClaimUnclaimedSeasonEvents(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly ledger: EventActionLedger;
+  readonly claimedEventIds: ReadonlyArray<SeasonEventId>;
+  readonly unlockedCosmetics: ReadonlyArray<string>;
+}): {
+  readonly snapshot: WorldSnapshotDto;
+  readonly claimedEventIds: SeasonEventId[];
+  readonly unlockedCosmetics: string[];
+  readonly autoClaimedCount: number;
+} {
+  let snap = params.snapshot;
+  let claimed = [...params.claimedEventIds];
+  let cosmetics = [...params.unlockedCosmetics];
+  let autoClaimedCount = 0;
+
+  for (const spec of SEASON_DAY_EVENTS) {
+    if (claimed.includes(spec.id)) continue;
+    const res = guestClaimSeasonEvent({
+      snapshot: snap,
+      eventId: spec.id,
+      ledger: params.ledger,
+      claimedEventIds: claimed,
+      unlockedCosmetics: cosmetics,
+      currentDay: 3,
+      isSeasonEnded: true,
+    });
+    if (res.ok) {
+      snap = res.snapshot;
+      claimed = res.claimedEventIds;
+      cosmetics = res.unlockedCosmetics;
+      autoClaimedCount += 1;
+    }
+  }
+  return { snapshot: snap, claimedEventIds: claimed, unlockedCosmetics: cosmetics, autoClaimedCount };
+}
+
+/* ===================== D-12. 적 행군 예고(도착 60초 전) & 3종 대응 ===================== */
+export function guestSpawnIncomingEnemyMarch(
+  snapshot: WorldSnapshotDto,
+  nowMs = Date.now()
+): IncomingEnemyMarch | null {
+  const player = snapshot.myPlayer;
+  if (!player) return null;
+
+  const myFortOrTile =
+    snapshot.tiles.find((t) => t.ownerPlayerId === player.id && t.buildingType === "FORT") ??
+    snapshot.tiles.find((t) => t.ownerPlayerId === player.id && !(t.q === player.homeQ && t.r === player.homeR));
+
+  const targetQ = myFortOrTile?.q ?? player.homeQ;
+  const targetR = myFortOrTile?.r ?? player.homeR;
+  const targetLabel = myFortOrTile
+    ? myFortOrTile.buildingType === "FORT"
+      ? `전진 막사 (${targetQ}, ${targetR})`
+      : `아군 영지 (${targetQ}, ${targetR})`
+    : `아군 본성 (${targetQ}, ${targetR})`;
+
+  return {
+    id: `enemy-inc-${nowMs}`,
+    attackerName: "서량 철기 선봉대",
+    attackerTroops: 850,
+    originQ: Math.min(snapshot.season.mapSize - 2, targetQ + 4),
+    originR: Math.max(1, targetR - 3),
+    targetQ,
+    targetR,
+    targetLabel,
+    startedAtMs: nowMs,
+    arrivesAtMs: nowMs + 55_000, // 도착 60초 전 예고 윈도우 내
+    status: "INCOMING",
+    defenseBonusTroops: 0,
+  };
+}
+
+export function guestRespondIncomingEnemyMarch(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly tilePatches: Record<string, GuestTilePatch>;
+  readonly incomingList: ReadonlyArray<IncomingEnemyMarch>;
+  readonly marchId: string;
+  readonly mode: EnemyResponseMode;
+  readonly interceptSquadId?: string | null;
+  readonly activeStratagems?: ReadonlyArray<ActiveStratagemEffect>;
+  readonly nowMs?: number;
+}): {
+  readonly ok: true;
+  readonly snapshot: WorldSnapshotDto;
+  readonly tilePatches: Record<string, GuestTilePatch>;
+  readonly incomingList: IncomingEnemyMarch[];
+  readonly message: string;
+} | { readonly ok: false; readonly error: string } {
+  const player = params.snapshot.myPlayer;
+  if (!player) return { ok: false, error: "플레이어 정보가 없습니다." };
+
+  const target = params.incomingList.find((m) => m.id === params.marchId && m.status === "INCOMING");
+  if (!target) return { ok: false, error: "대응 가능한 접근 중 적 행군을 찾을 수 없습니다." };
+
+  const nowMs = params.nowMs ?? Date.now();
+  const hasAmbush = Boolean(
+    params.activeStratagems?.some(
+      (st) => st.stratagemId === "AMBUSH" && st.expiresAtMs > nowMs
+    )
+  );
+
+  // 1) 수비 배치: 예비병 250명 투입 → 방어 승리 확정 (매복 활성 시 손실 -10% 추가 경감)
+  if (params.mode === "DEFEND") {
+    const deployReserve = Math.min(250, player.reserveTroops);
+    if (deployReserve < 100) {
+      return { ok: false, error: "수비 배치에 필요한 예비병(최소 100명)이 부족합니다." };
+    }
+    const baseLoss = Math.round(deployReserve * (hasAmbush ? 0.22 : 0.25));
+    const casualty = resolveBattleCasualtySummary(baseLoss);
+    const nextPlayer: PlayerEntity = {
+      ...player,
+      reserveTroops: player.reserveTroops - deployReserve + (deployReserve - baseLoss),
+      woundedTroops: (player.woundedTroops ?? 0) + casualty.woundedRecovered,
+      meritPoints: (player.meritPoints ?? 0) + 180,
+    };
+    const nextList = params.incomingList.map((m) =>
+      m.id === target.id
+        ? { ...m, status: "DEFENDED" as const, defenseBonusTroops: deployReserve }
+        : m
+    );
+    return {
+      ok: true,
+      snapshot: {
+        ...params.snapshot,
+        myPlayer: nextPlayer,
+        players: [...params.snapshot.players.filter((p) => p.id !== player.id), nextPlayer],
+      },
+      tilePatches: params.tilePatches,
+      incomingList: nextList,
+      message: `🛡️ [수비 배치] 예비병 ${deployReserve}명 투입 방어 성공! 손실 -${baseLoss}명(부상 +${casualty.woundedRecovered})${hasAmbush ? " · 매복 손실 -10% 적용" : ""}`,
+    };
+  }
+
+  // 2) 막사 후퇴: 영지 포기하고 주둔 병력 100% 보존하여 본성 복귀
+  if (params.mode === "RETREAT") {
+    const isHome = target.targetQ === player.homeQ && target.targetR === player.homeR;
+    let nextTiles = params.snapshot.tiles;
+    const nextPatches = { ...params.tilePatches };
+    if (!isHome) {
+      nextTiles = params.snapshot.tiles.map((t) =>
+        t.q === target.targetQ && t.r === target.targetR
+          ? { ...t, ownerPlayerId: null, ownerAllianceId: null, buildingType: "NONE" as const }
+          : t
+      );
+      nextPatches[`${target.targetQ},${target.targetR}`] = {
+        ownerPlayerId: null,
+        ownerAllianceId: null,
+        buildingType: "NONE",
+      };
+    }
+    const nextSquads = params.snapshot.mySquads.map((sq) =>
+      sq.status === "GARRISONED" && sq.currentQ === target.targetQ && sq.currentR === target.targetR
+        ? { ...sq, status: "IDLE" as const, currentQ: player.homeQ, currentR: player.homeR }
+        : sq
+    );
+    const nextList = params.incomingList.map((m) =>
+      m.id === target.id ? { ...m, status: "RETREATED" as const } : m
+    );
+    return {
+      ok: true,
+      snapshot: {
+        ...params.snapshot,
+        tiles: nextTiles,
+        mySquads: nextSquads,
+      },
+      tilePatches: nextPatches,
+      incomingList: nextList,
+      message: `↩ [막사 후퇴] (${target.targetQ}, ${target.targetR}) 영지를 포기하고 주둔 병력을 손실 0으로 보존 복귀시켰습니다!`,
+    };
+  }
+
+  // 3) 요격 출진: 경로 중간 좌표로 실제 부대 출진 + 교전
+  const squad =
+    params.snapshot.mySquads.find((s) => s.id === params.interceptSquadId && s.status !== "MARCHING") ??
+    params.snapshot.mySquads.find((s) => s.status !== "MARCHING" && s.troopsCount >= 100);
+  if (!squad) {
+    return { ok: false, error: "요격 출진 가능한 대기/주둔 부대가 없습니다." };
+  }
+  const midQ = Math.round((target.originQ + target.targetQ) / 2);
+  const midR = Math.round((target.originR + target.targetR) / 2);
+  const dispatched = guestDispatchMarch(params.snapshot, {
+    squadId: squad.id,
+    targetQ: midQ,
+    targetR: midR,
+    autoReturn: true,
+    activeStratagems: params.activeStratagems,
+    nowMs,
+  });
+  if (!dispatched.ok) return dispatched;
+
+  const nextList = params.incomingList.map((m) =>
+    m.id === target.id ? { ...m, status: "INTERCEPTED" as const } : m
+  );
+  return {
+    ok: true,
+    snapshot: dispatched.snapshot,
+    tilePatches: params.tilePatches,
+    incomingList: nextList,
+    message: `⚔️ [요격 출진] ${squad.name}이 적 경로 중간 지점 (${midQ}, ${midR})으로 요격 출진했습니다 (${dispatched.durationSec}초)!`,
+  };
+}
+
+/* ===================== E-14~15. 동맹계책 4종 (기여도 200 · 30분 공유 쿨다운 · 중복 차단) ===================== */
+export function guestUseAllianceStratagem(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly stratagemId: AllianceStratagemId;
+  readonly targetKey: string;
+  readonly targetLabel: string;
+  readonly contributionPoints: number;
+  readonly lastUsedAtMs: number | null;
+  readonly activeStratagems: ReadonlyArray<ActiveStratagemEffect>;
+  readonly incomingEnemyMarches: ReadonlyArray<IncomingEnemyMarch>;
+  readonly nowMs?: number;
+}): {
+  readonly ok: true;
+  readonly snapshot: WorldSnapshotDto;
+  readonly contributionPoints: number;
+  readonly lastUsedAtMs: number;
+  readonly activeStratagems: ActiveStratagemEffect[];
+  readonly incomingEnemyMarches: IncomingEnemyMarch[];
+  readonly message: string;
+} | { readonly ok: false; readonly error: string } {
+  const player = params.snapshot.myPlayer;
+  if (!player) return { ok: false, error: "플레이어 정보가 없습니다." };
+  if (!player.allianceId) {
+    return { ok: false, error: "동맹에 가입해야 동맹 계책을 발동할 수 있습니다." };
+  }
+
+  const nowMs = params.nowMs ?? Date.now();
+  const cdSec = getStratagemSharedCooldownSec(params.lastUsedAtMs, nowMs);
+  if (cdSec > 0) {
+    const mm = Math.floor(cdSec / 60);
+    const ss = cdSec % 60;
+    return {
+      ok: false,
+      error: `동맹 공유 계책 쿨다운이 ${mm}분 ${ss}초 남았습니다 (30분 공유 쿨다운).`,
+    };
+  }
+
+  if (params.contributionPoints < ALLIANCE_STRATAGEM_CONTRIBUTION_COST) {
+    return {
+      ok: false,
+      error: `동맹 기여도가 부족합니다 (필요 ${ALLIANCE_STRATAGEM_CONTRIBUTION_COST} · 보유 ${params.contributionPoints}).`,
+    };
+  }
+
+  const spec = ALLIANCE_STRATAGEMS.find((s) => s.id === params.stratagemId);
+  if (!spec) return { ok: false, error: "알 수 없는 계책입니다." };
+
+  const liveEffects = params.activeStratagems.filter((e) => e.expiresAtMs > nowMs);
+  const alreadyOnTarget = liveEffects.some(
+    (e) => e.stratagemId === params.stratagemId && e.targetKey === params.targetKey
+  );
+  if (alreadyOnTarget) {
+    return {
+      ok: false,
+      error: `[${params.targetLabel}]에는 이미 [${spec.name}] 계책이 적용 중입니다 (중복 적용 불가).`,
+    };
+  }
+
+  const newEffect: ActiveStratagemEffect = {
+    id: `strat-${spec.id}-${nowMs}`,
+    stratagemId: spec.id,
+    targetKey: params.targetKey,
+    targetLabel: params.targetLabel,
+    appliedAtMs: nowMs,
+    expiresAtMs: nowMs + spec.durationSec * 1000,
+  };
+
+  // 군량차단(CUT_SUPPLY): 접근 중인 적 행군 도착 시간 +20% 실제 연장!
+  let nextIncoming = [...params.incomingEnemyMarches];
+  if (spec.id === "CUT_SUPPLY") {
+    nextIncoming = nextIncoming.map((inc) => {
+      if (inc.status !== "INCOMING") return inc;
+      const remMs = Math.max(5000, inc.arrivesAtMs - nowMs);
+      return { ...inc, arrivesAtMs: nowMs + Math.round(remMs * 1.2) };
+    });
+  }
+
+  const myAlliance = params.snapshot.alliances.find((a) => a.id === player.allianceId);
+  const noticeMsg: ChatMessageEntity = {
+    id: `guest-strat-chat-${nowMs}`,
+    seasonId: params.snapshot.season.id,
+    channel: "ALLIANCE",
+    allianceId: player.allianceId,
+    senderPlayerId: player.id,
+    senderNickname: player.nickname,
+    senderTag: myAlliance?.tag ?? "동맹",
+    message: `[동맹 계책 공지] [${spec.name}] 발동! 대상: ${params.targetLabel} · 효과: ${spec.effectSummary} (지속 ${Math.round(spec.durationSec / 60)}분 · 공정 상한 전력 +0%)`,
+    createdAt: new Date(nowMs).toISOString(),
+  };
+
+  return {
+    ok: true,
+    snapshot: {
+      ...params.snapshot,
+      chatMessages: [...params.snapshot.chatMessages, noticeMsg],
+    },
+    contributionPoints: params.contributionPoints - ALLIANCE_STRATAGEM_CONTRIBUTION_COST,
+    lastUsedAtMs: nowMs,
+    activeStratagems: [...liveEffects, newEffect],
+    incomingEnemyMarches: nextIncoming,
+    message: `🔥 동맹 계책 [${spec.name}] 발동 완료! (기여도 -200 · 30분 공유 쿨다운 시작 · 동맹 채팅 공지 완료)`,
   };
 }

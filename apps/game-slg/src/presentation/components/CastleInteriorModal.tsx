@@ -2,17 +2,33 @@
 
 import { useEffect, useState } from "react";
 import { ArrowRightLeft, Building2, Clock, Compass, Crown, HeartPulse, Users, X, Zap } from "lucide-react";
-import type { AcademyTechKey, EquipmentSlot, OfficerRole, PlayerEntity, PlayerEquipmentEntity, PlayerGeneralEntity, PolicyCode, SeasonConfig } from "@/domain/entities/game-models";
+import type {
+  AcademyTechKey,
+  EquipmentSlot,
+  MarchEntity,
+  OfficerRole,
+  PlayerEntity,
+  PlayerEquipmentEntity,
+  PlayerGeneralEntity,
+  PolicyCode,
+  SeasonConfig,
+  SquadEntity,
+} from "@/domain/entities/game-models";
 import {
   CASTLE_SIX_BUILDINGS,
   formatCastleBuildingEffect,
   getCastleBuildingLevel,
   getCastleBuildingUpgradePlan,
+  getEffectiveCastleUpgradeDurationSeconds,
   getMarketExchangeRatio,
   type ActiveCastleUpgrade,
   type CastleExtraLevels,
   type CastleSixBuildingKey,
 } from "@/domain/services/castle-buildings-policy";
+import {
+  classifySquadDeployments,
+  type ActiveExpeditionRun,
+} from "@/domain/services/operations-and-events-policy";
 import { getHealWoundedFoodCost } from "@/domain/services/morale-and-wounded";
 import { getExpeditionCooldownSeconds, POLICY_SPECS } from "@/domain/services/policy-and-tactics";
 import {
@@ -26,6 +42,9 @@ import { OfficersAndTaxPanel } from "./OfficersAndTaxPanel";
 interface CastleInteriorModalProps {
   readonly season: SeasonConfig;
   readonly player: PlayerEntity;
+  readonly squads?: ReadonlyArray<SquadEntity>;
+  readonly activeMarches?: ReadonlyArray<MarchEntity>;
+  readonly activeExpedition?: ActiveExpeditionRun | null;
   readonly generals?: ReadonlyArray<PlayerGeneralEntity>;
   readonly equipments?: ReadonlyArray<PlayerEquipmentEntity>;
   readonly isPending: boolean;
@@ -64,7 +83,7 @@ function activeUpgradeUpgradeLabel(u: ActiveCastleUpgrade): string {
 }
 
 export function CastleInteriorModal({
-  season, player, generals = [], equipments = [], isPending, defaultTab = "CASTLE", lastExpedition,
+  season, player, squads = [], activeMarches = [], activeExpedition = null, generals = [], equipments = [], isPending, defaultTab = "CASTLE", lastExpedition,
   castleExtraLevels = { academy: 1, market: 1 }, activeCastleUpgrade = null,
   onUpgradeBuilding, onStartCastleSixUpgrade, onInstantFinishCastleUpgrade, onRecruitTroops, onEmergencyDraft, onHealWounded, onMarketTrade, onRunExpedition,
   onSetPolicy, onCollectTax, onAssignOfficer, onResearchAcademy, onForgeOrEnhance, onClose,
@@ -77,14 +96,25 @@ export function CastleInteriorModal({
   const [sellAmount, setSellAmount] = useState<number>(1000);
 
   useEffect(() => {
-    if (!activeCastleUpgrade) return;
     const id = window.setInterval(() => setNowMs(Date.now()), 500);
     return () => window.clearInterval(id);
-  }, [activeCastleUpgrade]);
+  }, []);
 
   const spec = CASTLE_SIX_BUILDINGS.find((b) => b.key === selectedKey) ?? CASTLE_SIX_BUILDINGS[0]!;
   const level = getCastleBuildingLevel(player, selectedKey, castleExtraLevels);
   const plan = getCastleBuildingUpgradePlan(selectedKey, level);
+  // A-2 단일 출처: 소요 시간과 실제 완료 카운트다운이 배속 배율 포함 동일 함수 사용
+  const upgradeTiming = getEffectiveCastleUpgradeDurationSeconds(
+    plan.durationSec,
+    season.speedMultiplier ?? 1
+  );
+  const activeExpSet = activeExpedition ? new Set([activeExpedition.squadId]) : new Set<string>();
+  const squadSummary = classifySquadDeployments({
+    squads,
+    activeMarches,
+    activeExpeditionSquadIds: activeExpSet,
+    nowMs,
+  });
   const isMax = level >= spec.maxLevel;
   const expCdSec = getExpeditionCooldownSeconds(player.lastExpeditionAt, season.speedMultiplier);
   const marketLv = getCastleBuildingLevel(player, "market", castleExtraLevels);
@@ -159,14 +189,43 @@ export function CastleInteriorModal({
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
           {tab === "CASTLE" && (
             <>
+              {/* A-1: 본성 패널 대기부대·주둔·행군·교전 단일 출처 요약 바 */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-[#4A5B6E]/60 bg-[#141A24] px-3 py-1.5 text-[11px]">
+                <span className="font-bold text-[#F0D395]">본성 부대 배치 현황:</span>
+                <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                  <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-200">
+                    본성 대기 {squadSummary.idleCount}
+                  </span>
+                  <span className="rounded bg-emerald-950/70 px-2 py-0.5 text-emerald-200">
+                    주둔 중 {squadSummary.garrisonedCount}
+                  </span>
+                  <span className="rounded bg-sky-950/70 px-2 py-0.5 text-sky-200">
+                    행군 중 {squadSummary.marchingCount}
+                  </span>
+                  <span className="rounded bg-rose-950/70 px-2 py-0.5 text-rose-200">
+                    교전 중 {squadSummary.clashingCount}
+                  </span>
+                  {squadSummary.expeditionCount > 0 && (
+                    <span className="rounded bg-amber-950/70 px-2 py-0.5 text-amber-200">
+                      탐방 중 {squadSummary.expeditionCount}
+                    </span>
+                  )}
+                </div>
+              </div>
+
               {/* B-8: 진행 중인 업그레이드 대기 배너 (≤90초 · 대기 중 출성/출진 가능 · 자원 소비 즉시완료) */}
               {activeCastleUpgrade && activeUpgradeSpec && activeUpgradePlan && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-amber-400/60 bg-amber-950/45 px-3.5 py-2.5 text-xs">
                   <div className="space-y-0.5">
                     <p className="flex items-center gap-1.5 font-black text-[#FEF08A]">
                       <Clock className="h-4 w-4 text-amber-300" />
-                      [{activeUpgradeSpec.name}] Lv.{activeUpgradeUpgradeLabel(activeCastleUpgrade)} 증축 진행 중 · 남은 시간{" "}
+                      [{activeUpgradeSpec.name}] Lv.{activeUpgradeUpgradeLabel(activeCastleUpgrade)} 증축 진행 중 · 완료까지{" "}
                       <span className="font-mono text-white">{activeUpgradeRemSec}초</span>
+                      {upgradeTiming.effectiveSpeed > 1 && (
+                        <span className="rounded bg-amber-400/20 px-1.5 py-px font-mono text-[10px] text-amber-200">
+                          배속 {upgradeTiming.effectiveSpeed}x 적용
+                        </span>
+                      )}
                     </p>
                     <p className="text-[10.5px] text-amber-100/85">
                       대기 중에도 [출성 · 지도로 복귀]해 출진·편성·직업·동맹 등 모든 결정을 진행할 수 있습니다.
@@ -241,7 +300,10 @@ export function CastleInteriorModal({
                     </span>
                     {!isMax && (
                       <span className="rounded border border-sky-400/45 bg-sky-950/55 px-2 py-0.5 font-mono text-[10.5px] font-bold text-sky-200">
-                        소요 {plan.durationSec}초 (≤90초 상한)
+                        실제 소요 {upgradeTiming.effectiveSec}초
+                        {upgradeTiming.effectiveSpeed > 1
+                          ? ` (배속 ${upgradeTiming.effectiveSpeed}x · 기본 ${upgradeTiming.baseSec}초)`
+                          : " (1x · ≤90초 상한)"}
                       </span>
                     )}
                   </div>
@@ -277,7 +339,7 @@ export function CastleInteriorModal({
                       ? "최대 레벨 달성"
                       : activeCastleUpgrade
                         ? "다른 건물 증축 중"
-                        : `Lv.${level + 1} 업그레이드 (${plan.durationSec}초)`}
+                        : `Lv.${level + 1} 업그레이드 (${upgradeTiming.effectiveSec}초)`}
                   </button>
                   {selectedKey === "market" && (
                     <button

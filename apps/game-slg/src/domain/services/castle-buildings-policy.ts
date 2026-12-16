@@ -158,6 +158,23 @@ export function getCastleBuildingUpgradePlan(
   };
 }
 
+/**
+ * A-2 단일 출처: 증축 소요 시간 표기와 실제 완료 카운트다운이 배속 배율을 포함해 항상 같은 공식에서 나옵니다.
+ */
+export function getEffectiveCastleUpgradeDurationSeconds(
+  baseDurationSec: number,
+  speedMultiplier: number
+): {
+  readonly baseSec: number;
+  readonly effectiveSpeed: number;
+  readonly effectiveSec: number;
+} {
+  const safeBase = Math.max(4, Math.min(MAX_CASTLE_UPGRADE_WAIT_SEC, Math.round(baseDurationSec)));
+  const effectiveSpeed = Math.max(1, Math.min(5, Math.round(speedMultiplier || 1)));
+  const effectiveSec = Math.max(4, Math.min(MAX_CASTLE_UPGRADE_WAIT_SEC, Math.round(safeBase / effectiveSpeed)));
+  return { baseSec: safeBase, effectiveSpeed, effectiveSec };
+}
+
 /** 연구소 레벨 기반 행군 속도 배율 (Lv.1 = 1.00x, Lv.5 = 1.16x, Lv.10 = 1.36x) */
 export function getAcademyMarchSpeedMultiplier(academyLevel: number): number {
   const lv = Math.max(1, academyLevel);

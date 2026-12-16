@@ -348,7 +348,7 @@ describe("게스트 플레이 모드 로컬 엔진 검증", () => {
       tilePatches: {},
       cityPatches: {},
       squadStreaks: {},
-      nowMs: t0 + 30_000,
+      nowMs: t0 + (disp.durationSec + 2) * 1000,
     });
     expect(res.events[0]?.outcome).toBe("DEFEAT");
     expect(res.events[0]?.scatterReturnOrigin).toEqual({ q: 18, r: 17 });
@@ -413,7 +413,7 @@ describe("게스트 플레이 모드 로컬 엔진 검증", () => {
     });
     expect(rangedDisp.ok).toBe(true);
     if (!rangedDisp.ok) return;
-    t += 30_000;
+    t += (rangedDisp.durationSec + 2) * 1000;
     const rangedRes = guestResolveArrivedMarches({
       snapshot: rangedDisp.snapshot,
       tilePatches,
@@ -434,7 +434,7 @@ describe("게스트 플레이 모드 로컬 엔진 검증", () => {
     });
     expect(meleeDisp.ok).toBe(true);
     if (!meleeDisp.ok) return;
-    t += 30_000;
+    t += (meleeDisp.durationSec + 2) * 1000;
     const meleeRes = guestResolveArrivedMarches({
       snapshot: meleeDisp.snapshot,
       tilePatches: rangedRes.tilePatches,
@@ -511,7 +511,7 @@ describe("15차 버그 수정 + 내성·직업·동맹·무장 20건 통합 검�
       tilePatches: {},
       cityPatches: {},
       squadStreaks: {},
-      nowMs: t0 + 30_000,
+      nowMs: t0 + (disp.durationSec + 2) * 1000,
     });
     const ev = res.events[0]!;
     expect(ev.report.telemetry?.defender.initialTroops).toBe(1300);
@@ -637,5 +637,230 @@ describe("15차 버그 수정 + 내성·직업·동맹·무장 20건 통합 검�
     expect(restored.myPlayer?.allianceId).toBe(allyId);
     expect(restored.myPlayer?.buildings.quarry).toBe(2);
     expect(restored.activeMarches.some((m) => m.squadId === sq1.id)).toBe(true);
+  });
+});
+
+import {
+  guestAutoClaimUnclaimedSeasonEvents,
+  guestClaimSeasonEvent,
+  guestResolveExpeditionChoice,
+  guestRespondIncomingEnemyMarch,
+  guestSpawnIncomingEnemyMarch,
+  guestStartExpedition,
+  guestUseAllianceStratagem,
+} from "@/application/guest-local-engine";
+import {
+  getCastleBuildingUpgradePlan,
+  getEffectiveCastleUpgradeDurationSeconds,
+} from "@/domain/services/castle-buildings-policy";
+import {
+  classifySquadDeployments,
+  EMPTY_EVENT_LEDGER,
+} from "@/domain/services/operations-and-events-policy";
+
+describe("16차 검토 이상 4건 + 탐방·이벤트·행군포진·동맹계책 20건 통합 검증", () => {
+  test("A-1~A-4: 부대 단일 출처 · 증축 시간 일치 · 만료 집결 차단 · 비활성 직업 승급 차단", () => {
+    const base = buildMockBaseSnapshot();
+
+    // A-1: 부대 배치 단일 출처 분류
+    const dep0 = classifySquadDeployments({
+      squads: base.mySquads,
+      activeMarches: base.activeMarches,
+      nowMs: 1_700_003_000_000,
+    });
+    expect(dep0.garrisonedCount).toBe(2);
+    expect(dep0.idleCount + dep0.garrisonedCount + dep0.marchingCount + dep0.clashingCount).toBe(
+      base.mySquads.length
+    );
+
+    // A-2: 배속 5x 기준 증축 소요 시간 표기 == 실제 완료 카운트다운 초 100% 일치
+    const fastSnap: WorldSnapshotDto = {
+      ...base,
+      season: { ...base.season, speedMultiplier: 5 },
+    };
+    const plan = getCastleBuildingUpgradePlan("hall", fastSnap.myPlayer!.buildings.hall);
+    const timing = getEffectiveCastleUpgradeDurationSeconds(plan.durationSec, 5);
+    const up = guestStartCastleUpgrade({
+      snapshot: fastSnap,
+      extraLevels: { academy: 1, market: 1 },
+      activeUpgrade: null,
+      buildingKey: "hall",
+      nowMs: 1_700_003_000_000,
+    });
+    expect(up.ok).toBe(true);
+    if (!up.ok) return;
+    expect((up.activeUpgrade.endsAtMs - up.activeUpgrade.startedAtMs) / 1000).toBe(timing.effectiveSec);
+
+    // A-3: 만료된 집결 참가 차단
+    const expiredSnap: WorldSnapshotDto = {
+      ...base,
+      activeRallies: [
+        {
+          ...base.activeRallies[0]!,
+          launchesAt: new Date(1_700_002_000_000).toISOString(),
+        },
+      ],
+    };
+    const expJoin = guestJoinRally(expiredSnap, {
+      rallyId: expiredSnap.activeRallies[0]!.id,
+      squadId: base.mySquads[0]!.id,
+      nowMs: 1_700_003_000_000,
+    });
+    expect(expJoin.ok).toBe(false);
+
+    // A-4: 비활성 직업 승급 차단
+    const inactiveUp = guestUpgradeProfessionTier({
+      snapshot: base,
+      roleId: "ENGINEER",
+      activeRoleId: "VANGUARD",
+      professionTiers: { ...DEFAULT_PROFESSION_TIERS },
+    });
+    expect(inactiveUp.ok).toBe(false);
+  });
+
+  test("B-5~7 · C-8~10 · D-11~12 · E-14~15 · F-18: 탐방·이벤트·행군취소·적대응·계책·새로고침 유지", () => {
+    const base = buildMockBaseSnapshot();
+    const t0 = 1_700_004_000_000;
+    const sq1 = base.mySquads[0]!;
+    const sq2 = base.mySquads[1]!;
+
+    // B-5~7: 폐촌 탐방(30초, 체력 -10) → 깊이 탐사(보상 2배 식량+1200/목재+1200, 부상병 ≤5%)
+    const foodBefore = base.myPlayer!.resources.food;
+    const expStart = guestStartExpedition({
+      snapshot: base,
+      siteId: "ABANDONED_VILLAGE",
+      squadId: sq1.id,
+      currentDay: 1,
+      usage: { day: 1, usedCount: 0, totalCompleted: 0, enemyReconUntilMs: 0 },
+      activeExpedition: null,
+      nowMs: t0,
+    });
+    expect(expStart.ok).toBe(true);
+    if (!expStart.ok) return;
+    expect((expStart.activeExpedition.endsAtMs - expStart.activeExpedition.startedAtMs) / 1000).toBe(30);
+    expect(expStart.usage.usedCount).toBe(1);
+
+    const expDone = guestResolveExpeditionChoice({
+      snapshot: expStart.snapshot,
+      activeExpedition: expStart.activeExpedition,
+      choice: "DEEP_EXPLORE",
+      usage: expStart.usage,
+      nowMs: t0 + 30_000,
+    });
+    expect(expDone.ok).toBe(true);
+    if (!expDone.ok) return;
+    expect(expDone.snapshot.myPlayer!.resources.food).toBe(foodBefore + 1200);
+    expect(expDone.woundedOccurred).toBeGreaterThan(0);
+    expect(expDone.woundedOccurred).toBeLessThanOrEqual(Math.floor(sq1.troopsCount * 0.05));
+    expect(expDone.pmpHookTriggered).toBe("EXPEDITION_COMPLETE");
+
+    // C-8~10: Day 1 실제 행동 달성 → 보상 +1,500 수령 → 중복 수령 차단 → 시즌 종료 미수령 자동 수령
+    const ledger = {
+      ...EMPTY_EVENT_LEDGER,
+      tilesCaptured: 3,
+      fortsBuilt: 1,
+      roadsBuilt: 4,
+      convoysEscorted: 1,
+    };
+    const claim1 = guestClaimSeasonEvent({
+      snapshot: expDone.snapshot,
+      eventId: "DAY1_ADVANCE",
+      ledger,
+      claimedEventIds: [],
+      unlockedCosmetics: [],
+      currentDay: 1,
+      isSeasonEnded: false,
+    });
+    expect(claim1.ok).toBe(true);
+    if (!claim1.ok) return;
+    const dupClaim = guestClaimSeasonEvent({
+      snapshot: claim1.snapshot,
+      eventId: "DAY1_ADVANCE",
+      ledger,
+      claimedEventIds: claim1.claimedEventIds,
+      unlockedCosmetics: claim1.unlockedCosmetics,
+      currentDay: 1,
+      isSeasonEnded: false,
+    });
+    expect(dupClaim.ok).toBe(false);
+
+    const autoEnd = guestAutoClaimUnclaimedSeasonEvents({
+      snapshot: claim1.snapshot,
+      ledger,
+      claimedEventIds: claim1.claimedEventIds,
+      unlockedCosmetics: claim1.unlockedCosmetics,
+    });
+    expect(autoEnd.autoClaimedCount).toBe(1); // Day 2 달성 미수령분 자동 수령!
+
+    // D-11: 출발 5초(≤10초) 취소 → 체력 50% 환급 + 실제 거리 귀환
+    const disp = guestDispatchMarch(autoEnd.snapshot, {
+      squadId: sq2.id,
+      targetQ: 18,
+      targetR: 18,
+      autoReturn: true,
+      nowMs: t0,
+    });
+    expect(disp.ok).toBe(true);
+    if (!disp.ok) return;
+    const cancelEarly = guestRecallSquad(disp.snapshot, sq2.id, t0 + 5_000);
+    expect(cancelEarly.ok).toBe(true);
+    if (!cancelEarly.ok) return;
+    expect(cancelEarly.refundedStamina).toBeGreaterThan(0);
+    expect(cancelEarly.returnSec).toBeGreaterThanOrEqual(3);
+
+    // D-12 & E-14~15: 적 행군 예고 → 동맹 가입 → 군량차단(적 도착 +20% · 기여 -200 · 30분 쿨다운) → 수비 배치
+    const joined = guestJoinAlliance(cancelEarly.snapshot, base.alliances[0]!.id);
+    expect(joined.ok).toBe(true);
+    if (!joined.ok) return;
+    const inc = guestSpawnIncomingEnemyMarch(joined.snapshot, t0 + 10_000)!;
+    expect(inc).not.toBeNull();
+    const origArrives = inc.arrivesAtMs;
+
+    const strat = guestUseAllianceStratagem({
+      snapshot: joined.snapshot,
+      stratagemId: "CUT_SUPPLY",
+      targetKey: "enemy:frontline",
+      targetLabel: "접근 중 적 행군",
+      contributionPoints: 600,
+      lastUsedAtMs: null,
+      activeStratagems: [],
+      incomingEnemyMarches: [inc],
+      nowMs: t0 + 15_000,
+    });
+    expect(strat.ok).toBe(true);
+    if (!strat.ok) return;
+    expect(strat.contributionPoints).toBe(400);
+    expect(strat.incomingEnemyMarches[0]!.arrivesAtMs).toBeGreaterThan(origArrives);
+    expect(
+      strat.snapshot.chatMessages.some((m) => m.message.includes("[동맹 계책 공지]"))
+    ).toBe(true);
+
+    // 30분 공유 쿨다운 차단 확인
+    const stratCd = guestUseAllianceStratagem({
+      snapshot: strat.snapshot,
+      stratagemId: "RAPID_MARCH",
+      targetKey: "ally:test",
+      targetLabel: "아군 행군",
+      contributionPoints: strat.contributionPoints,
+      lastUsedAtMs: strat.lastUsedAtMs,
+      activeStratagems: strat.activeStratagems,
+      incomingEnemyMarches: strat.incomingEnemyMarches,
+      nowMs: t0 + 25_000,
+    });
+    expect(stratCd.ok).toBe(false);
+
+    // 적 행군 수비 배치 대응
+    const defResp = guestRespondIncomingEnemyMarch({
+      snapshot: strat.snapshot,
+      tilePatches: {},
+      incomingList: strat.incomingEnemyMarches,
+      marchId: inc.id,
+      mode: "DEFEND",
+      activeStratagems: strat.activeStratagems,
+      nowMs: t0 + 20_000,
+    });
+    expect(defResp.ok).toBe(true);
+    if (!defResp.ok) return;
+    expect(defResp.incomingList[0]!.status).toBe("DEFENDED");
   });
 });

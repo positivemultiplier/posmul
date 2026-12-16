@@ -8,7 +8,9 @@ import {
   guestAbandonTile,
   guestApplyLoungeSelection,
   guestApplyResourceDelta,
+  guestAutoClaimUnclaimedSeasonEvents,
   guestChangeProfessionRole,
+  guestClaimSeasonEvent,
   guestCompleteCastleUpgrade,
   guestConfigureSquad,
   guestCreateAlliance,
@@ -25,14 +27,19 @@ import {
   guestRecallSquad,
   guestRecruitTroops,
   guestResolveArrivedMarches,
+  guestResolveExpeditionChoice,
+  guestRespondIncomingEnemyMarch,
   guestSaveBookmarks,
   guestSetPolicy,
   guestSimplePlayerMutation,
+  guestSpawnIncomingEnemyMarch,
   guestStartCastleUpgrade,
+  guestStartExpedition,
   guestTileAction,
   guestUpgradeBuilding,
   guestUpgradeGeneral,
   guestUpgradeProfessionTier,
+  guestUseAllianceStratagem,
   loadGuestPlayState,
   saveGuestPlayState,
   GUEST_PLAY_STORAGE_VERSION,
@@ -52,6 +59,19 @@ import type {
   CastleExtraLevels,
   CastleSixBuildingKey,
 } from "@/domain/services/castle-buildings-policy";
+import {
+  EMPTY_EVENT_LEDGER,
+  type ActiveExpeditionRun,
+  type ActiveStratagemEffect,
+  type AllianceStratagemId,
+  type EnemyResponseMode,
+  type EventActionLedger,
+  type ExpeditionChoiceMode,
+  type ExpeditionDayUsageState,
+  type ExpeditionSiteId,
+  type IncomingEnemyMarch,
+  type SeasonEventId,
+} from "@/domain/services/operations-and-events-policy";
 import type { StarterGeneralChoice } from "@/domain/services/player-loop-config";
 import {
   DEFAULT_PROFESSION_TIERS,
@@ -111,6 +131,20 @@ export function useGuestPlayMode({
     ...DEFAULT_PROFESSION_TIERS,
   });
   const [roleLastChangedAtMs, setRoleLastChangedAtMs] = useState<number | null>(null);
+  const [expeditionUsage, setExpeditionUsage] = useState<ExpeditionDayUsageState>({
+    day: 1,
+    usedCount: 0,
+    totalCompleted: 0,
+    enemyReconUntilMs: 0,
+  });
+  const [activeExpedition, setActiveExpedition] = useState<ActiveExpeditionRun | null>(null);
+  const [eventLedger, setEventLedger] = useState<EventActionLedger>({ ...EMPTY_EVENT_LEDGER });
+  const [claimedEventIds, setClaimedEventIds] = useState<SeasonEventId[]>([]);
+  const [unlockedCosmetics, setUnlockedCosmetics] = useState<string[]>([]);
+  const [incomingEnemyMarches, setIncomingEnemyMarches] = useState<IncomingEnemyMarch[]>([]);
+  const [allianceContributionPoints, setAllianceContributionPoints] = useState<number>(600);
+  const [stratagemLastUsedAtMs, setStratagemLastUsedAtMs] = useState<number | null>(null);
+  const [activeStratagems, setActiveStratagems] = useState<ActiveStratagemEffect[]>([]);
   const [lastBattleEvent, setLastBattleEvent] = useState<GuestBattleResolvedEvent | null>(null);
   const [hydrated, setHydrated] = useState<boolean>(!isGuestPreview);
 
@@ -132,6 +166,24 @@ export function useGuestPlayMode({
   professionTiersRef.current = professionTiers;
   const roleLastChangedRef = useRef(roleLastChangedAtMs);
   roleLastChangedRef.current = roleLastChangedAtMs;
+  const expeditionUsageRef = useRef(expeditionUsage);
+  expeditionUsageRef.current = expeditionUsage;
+  const activeExpeditionRef = useRef(activeExpedition);
+  activeExpeditionRef.current = activeExpedition;
+  const eventLedgerRef = useRef(eventLedger);
+  eventLedgerRef.current = eventLedger;
+  const claimedEventIdsRef = useRef(claimedEventIds);
+  claimedEventIdsRef.current = claimedEventIds;
+  const unlockedCosmeticsRef = useRef(unlockedCosmetics);
+  unlockedCosmeticsRef.current = unlockedCosmetics;
+  const incomingEnemyRef = useRef(incomingEnemyMarches);
+  incomingEnemyRef.current = incomingEnemyMarches;
+  const contributionRef = useRef(allianceContributionPoints);
+  contributionRef.current = allianceContributionPoints;
+  const stratagemLastUsedRef = useRef(stratagemLastUsedAtMs);
+  stratagemLastUsedRef.current = stratagemLastUsedAtMs;
+  const activeStratagemsRef = useRef(activeStratagems);
+  activeStratagemsRef.current = activeStratagems;
 
   // 1) 마운트 시 게스트 전용 localStorage에서 상태 복원 (새로고침해도 내성·직업·동맹·전투 진행 상태 100% 유지)
   useEffect(() => {
@@ -159,6 +211,17 @@ export function useGuestPlayMode({
       setActiveCastleUpgrade(restoredUpgrade);
       setProfessionTiers(saved.professionTiers ?? { ...DEFAULT_PROFESSION_TIERS });
       setRoleLastChangedAtMs(saved.roleLastChangedAtMs ?? null);
+      setExpeditionUsage(
+        saved.expeditionUsage ?? { day: 1, usedCount: 0, totalCompleted: 0, enemyReconUntilMs: 0 }
+      );
+      setActiveExpedition(saved.activeExpedition ?? null);
+      setEventLedger(saved.eventLedger ?? { ...EMPTY_EVENT_LEDGER });
+      setClaimedEventIds(saved.claimedEventIds ?? []);
+      setUnlockedCosmetics(saved.unlockedCosmetics ?? []);
+      setIncomingEnemyMarches(saved.incomingEnemyMarches ?? []);
+      setAllianceContributionPoints(saved.allianceContributionPoints ?? 600);
+      setStratagemLastUsedAtMs(saved.stratagemLastUsedAtMs ?? null);
+      setActiveStratagems(saved.activeStratagems ?? []);
       setSnapshot(merged);
       onHydrateGuestExtras({
         loungeSelection: saved.loungeSelection,
@@ -195,6 +258,15 @@ export function useGuestPlayMode({
       activeCastleUpgrade,
       professionTiers,
       roleLastChangedAtMs,
+      expeditionUsage,
+      activeExpedition,
+      eventLedger,
+      claimedEventIds,
+      unlockedCosmetics,
+      incomingEnemyMarches,
+      allianceContributionPoints,
+      stratagemLastUsedAtMs,
+      activeStratagems,
     });
   }, [
     isGuestPreview,
@@ -209,6 +281,15 @@ export function useGuestPlayMode({
     activeCastleUpgrade,
     professionTiers,
     roleLastChangedAtMs,
+    expeditionUsage,
+    activeExpedition,
+    eventLedger,
+    claimedEventIds,
+    unlockedCosmetics,
+    incomingEnemyMarches,
+    allianceContributionPoints,
+    stratagemLastUsedAtMs,
+    activeStratagems,
   ]);
 
   // 3) 게스트 실시간 행군 도착 정산 + 내성 건물 업그레이드 자동 완료 틱 (800ms)
@@ -254,6 +335,21 @@ export function useGuestPlayMode({
       setCityPatches(resolved.cityPatches);
       setSquadStreaks(resolved.squadStreaks);
       if (resolved.events.length > 0) {
+        // C-8: 실제 전투 행동만 시즌 이벤트 진행도에 자동 반영!
+        let capturedAdd = 0;
+        let siegeAdd = 0;
+        for (const ev of resolved.events) {
+          if (ev.report.cityId) siegeAdd += 1;
+          else if (ev.outcome === "VICTORY") capturedAdd += 1;
+        }
+        if (capturedAdd > 0 || siegeAdd > 0) {
+          setEventLedger((prev) => ({
+            ...prev,
+            tilesCaptured: prev.tilesCaptured + capturedAdd,
+            siegeBattlesFought: prev.siegeBattlesFought + siegeAdd,
+          }));
+          setAllianceContributionPoints((prev) => prev + (capturedAdd + siegeAdd) * 40);
+        }
         setLastBattleEvent(resolved.events[resolved.events.length - 1] ?? null);
         onBattleResolvedEvents(resolved.events);
       }
@@ -272,6 +368,15 @@ export function useGuestPlayMode({
     setActiveCastleUpgrade(null);
     setProfessionTiers({ ...DEFAULT_PROFESSION_TIERS });
     setRoleLastChangedAtMs(null);
+    setExpeditionUsage({ day: 1, usedCount: 0, totalCompleted: 0, enemyReconUntilMs: 0 });
+    setActiveExpedition(null);
+    setEventLedger({ ...EMPTY_EVENT_LEDGER });
+    setClaimedEventIds([]);
+    setUnlockedCosmetics([]);
+    setIncomingEnemyMarches([]);
+    setAllianceContributionPoints(600);
+    setStratagemLastUsedAtMs(null);
+    setActiveStratagems([]);
     setLastBattleEvent(null);
     setSnapshot(initialSnapshot);
     onResetExtras();
@@ -310,9 +415,17 @@ export function useGuestPlayMode({
       );
       setSnapshot(res.snapshot);
       setTilePatches(res.tilePatches);
+      setEventLedger((prev) => ({ ...prev, roadsBuilt: prev.roadsBuilt + roadTileCount }));
+      setAllianceContributionPoints((prev) => prev + roadTileCount * 20);
     },
     [isGuestPreview, setSnapshot]
   );
+
+  const recordConvoyEscort = useCallback(() => {
+    if (!isGuestPreview) return;
+    setEventLedger((prev) => ({ ...prev, convoysEscorted: prev.convoysEscorted + 1 }));
+    setAllianceContributionPoints((prev) => prev + 60);
+  }, [isGuestPreview]);
 
   // 직접 플레이 액션 핸들러 모음
   const handleSaveSquad = useCallback(
@@ -347,6 +460,7 @@ export function useGuestPlayMode({
         loungeSelection: loungeRef.current,
         castleExtraLevels: castleExtraRef.current,
         professionTiers: professionTiersRef.current,
+        activeStratagems: activeStratagemsRef.current,
       });
       if (res.ok) {
         setSnapshot(res.snapshot);
@@ -391,6 +505,10 @@ export function useGuestPlayMode({
       if (res.ok) {
         setSnapshot(res.snapshot);
         setTilePatches(res.tilePatches);
+        if (params.action === "BUILD_FORT") {
+          setEventLedger((prev) => ({ ...prev, fortsBuilt: prev.fortsBuilt + 1 }));
+          setAllianceContributionPoints((prev) => prev + 40);
+        }
         if (params.action === "SWEEP") soundEngine.playSwordClash();
         else soundEngine.playFanfare(false);
         showToast("ok", res.summary);
@@ -744,9 +862,11 @@ export function useGuestPlayMode({
 
   const handleUpgradeProfessionTier = useCallback(
     (roleId: SeasonRoleId) => {
+      const activeRoleId: SeasonRoleId = loungeRef.current?.roleId ?? "VANGUARD";
       const res = guestUpgradeProfessionTier({
         snapshot: snapshotRef.current,
         roleId,
+        activeRoleId,
         professionTiers: professionTiersRef.current,
       });
       if (res.ok) {
@@ -837,7 +957,155 @@ export function useGuestPlayMode({
       });
       if (res.ok) {
         setSnapshot(res.snapshot);
+        setEventLedger((prev) => ({ ...prev, ralliesJoined: prev.ralliesJoined + 1 }));
+        setAllianceContributionPoints((prev) => prev + 50);
         soundEngine.playRallyHorn();
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
+  // B-5~7: 탐방 짧은 원정 출발 및 안전 귀환 vs 깊이 탐사 선택 정산
+  const handleStartExpedition = useCallback(
+    (siteId: ExpeditionSiteId, squadId: string, currentDay: 1 | 2 | 3) => {
+      const res = guestStartExpedition({
+        snapshot: snapshotRef.current,
+        siteId,
+        squadId,
+        currentDay,
+        usage: expeditionUsageRef.current,
+        activeExpedition: activeExpeditionRef.current,
+      });
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        setActiveExpedition(res.activeExpedition);
+        setExpeditionUsage(res.usage);
+        soundEngine.playMarchCavalry();
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
+  const handleResolveExpeditionChoice = useCallback(
+    (choice: ExpeditionChoiceMode) => {
+      const res = guestResolveExpeditionChoice({
+        snapshot: snapshotRef.current,
+        activeExpedition: activeExpeditionRef.current,
+        choice,
+        usage: expeditionUsageRef.current,
+      });
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        setActiveExpedition(null);
+        setExpeditionUsage(res.usage);
+        soundEngine.playFanfare(choice === "DEEP_EXPLORE");
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
+  // C-8~10: 시즌 이벤트 보상 수령 & 시즌 종료 자동 수령
+  const handleClaimSeasonEvent = useCallback(
+    (eventId: SeasonEventId, currentDay: 1 | 2 | 3, isSeasonEnded: boolean) => {
+      const res = guestClaimSeasonEvent({
+        snapshot: snapshotRef.current,
+        eventId,
+        ledger: eventLedgerRef.current,
+        claimedEventIds: claimedEventIdsRef.current,
+        unlockedCosmetics: unlockedCosmeticsRef.current,
+        currentDay,
+        isSeasonEnded,
+      });
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        setClaimedEventIds(res.claimedEventIds);
+        setUnlockedCosmetics(res.unlockedCosmetics);
+        soundEngine.playFanfare(true);
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
+  const handleAutoClaimSeasonEndEvents = useCallback(() => {
+    const res = guestAutoClaimUnclaimedSeasonEvents({
+      snapshot: snapshotRef.current,
+      ledger: eventLedgerRef.current,
+      claimedEventIds: claimedEventIdsRef.current,
+      unlockedCosmetics: unlockedCosmeticsRef.current,
+    });
+    if (res.autoClaimedCount > 0) {
+      setSnapshot(res.snapshot);
+      setClaimedEventIds(res.claimedEventIds);
+      setUnlockedCosmetics(res.unlockedCosmetics);
+      showToast("ok", `🎁 시즌 종료 미수령 이벤트 보상 ${res.autoClaimedCount}건이 자동 수령되었습니다!`);
+    }
+  }, [setSnapshot, showToast]);
+
+  // D-12: 적 행군 예고 생성 & 3종 대응(수비 배치 / 막사 후퇴 / 요격 출진)
+  const handleSpawnIncomingEnemy = useCallback(() => {
+    const inc = guestSpawnIncomingEnemyMarch(snapshotRef.current);
+    if (!inc) return;
+    setIncomingEnemyMarches((prev) => [inc, ...prev.slice(0, 5)]);
+    soundEngine.playWarDrum();
+    showToast("ok", `⚠️ 적 행군 감지! ${inc.attackerName} → ${inc.targetLabel} (55초 후 도착 · 대응 선택 가능)`);
+  }, [showToast]);
+
+  const handleRespondIncomingEnemy = useCallback(
+    (marchId: string, mode: EnemyResponseMode, interceptSquadId?: string | null) => {
+      const res = guestRespondIncomingEnemyMarch({
+        snapshot: snapshotRef.current,
+        tilePatches: tilePatchesRef.current,
+        incomingList: incomingEnemyRef.current,
+        marchId,
+        mode,
+        interceptSquadId,
+        activeStratagems: activeStratagemsRef.current,
+      });
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        setTilePatches(res.tilePatches);
+        setIncomingEnemyMarches(res.incomingList);
+        soundEngine.playSwordClash();
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
+  // E-14~15: 동맹 계책 4종 발동
+  const handleUseAllianceStratagem = useCallback(
+    (stratagemId: AllianceStratagemId, targetKey: string, targetLabel: string) => {
+      const res = guestUseAllianceStratagem({
+        snapshot: snapshotRef.current,
+        stratagemId,
+        targetKey,
+        targetLabel,
+        contributionPoints: contributionRef.current,
+        lastUsedAtMs: stratagemLastUsedRef.current,
+        activeStratagems: activeStratagemsRef.current,
+        incomingEnemyMarches: incomingEnemyRef.current,
+      });
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        setAllianceContributionPoints(res.contributionPoints);
+        setStratagemLastUsedAtMs(res.lastUsedAtMs);
+        setActiveStratagems(res.activeStratagems);
+        setIncomingEnemyMarches(res.incomingEnemyMarches);
+        soundEngine.playWarDrum();
         showToast("ok", res.message);
       } else {
         showToast("err", res.error);
@@ -853,12 +1121,29 @@ export function useGuestPlayMode({
     activeCastleUpgrade,
     professionTiers,
     roleLastChangedAtMs,
+    expeditionUsage,
+    activeExpedition,
+    eventLedger,
+    claimedEventIds,
+    unlockedCosmetics,
+    incomingEnemyMarches,
+    allianceContributionPoints,
+    stratagemLastUsedAtMs,
+    activeStratagems,
     lastBattleEvent,
     clearLastBattleEvent,
     resetGuestData,
     applyLoungeSelection,
     syncLoopResourceDelta,
     syncLoopRoadBuild,
+    recordConvoyEscort,
+    handleStartExpedition,
+    handleResolveExpeditionChoice,
+    handleClaimSeasonEvent,
+    handleAutoClaimSeasonEndEvents,
+    handleSpawnIncomingEnemy,
+    handleRespondIncomingEnemy,
+    handleUseAllianceStratagem,
     handleSaveSquad,
     handleDispatchMarch,
     handleRecallSquad,

@@ -38,6 +38,9 @@ import {
   type SeasonLoungeSelection,
 } from "@/domain/services/season-macro-policy";
 import {
+  OFFICIAL_LOUNGE_NOTICES,
+} from "@/domain/services/operations-and-events-policy";
+import {
   PMP_ACTIVITY_HOOK_POINTS,
   type UserPersistenceSummary,
 } from "@/domain/services/user-persistence-policy";
@@ -141,8 +144,7 @@ export function SeasonThreeDayModal({
 
   const selectedFaction = loungeSelection ? getSeasonFactionSpec(loungeSelection.factionId) : null;
   const selectedRole = loungeSelection ? getSeasonRoleSpec(loungeSelection.roleId) : null;
-  const preRegisteredCount =
-    NEXT_SEASON_PREVIEW.basePreRegisteredCount + (isNextSeasonPreRegistered ? 1 : 0);
+  const isGuestMode = persistenceSummary?.storageMode === "GUEST_DEMO";
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm">
@@ -564,9 +566,40 @@ export function SeasonThreeDayModal({
                     </button>
                     <span className="flex items-center gap-1 font-mono text-[10px] text-slate-300">
                       <Users className="h-3 w-3 text-sky-300" />
-                      현재 사전 등록 {preRegisteredCount.toLocaleString()}명
+                      {isGuestMode
+                        ? `게스트 데모 · 내 사전 등록: ${isNextSeasonPreRegistered ? "완료(로컬)" : "미등록"}`
+                        : `내 사전 등록 상태: ${isNextSeasonPreRegistered ? "등록 완료" : "미등록"}`}
                     </span>
                   </div>
+                </div>
+              </div>
+
+              {/* E-16: 공식라운지 공지 · 패치 노트 (가짜 유저 수치 표기 금지 · 데모 상태 정직 표기) */}
+              <div className="space-y-2 rounded-[4px] border border-[#BDA06E]/40 bg-[#141B26] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-black text-[#F0D395]">
+                    📢 공식라운지 공지 · 패치 노트
+                  </h4>
+                  <span className="rounded border border-slate-600 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-300">
+                    {isGuestMode ? "게스트/데모 환경 (실제 접속자 수 미표시)" : "운영 시즌 서버"}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {OFFICIAL_LOUNGE_NOTICES.map((n) => (
+                    <div
+                      key={n.id}
+                      className="rounded border border-slate-700/70 bg-[#0F151E] p-2.5 text-[11px]"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-amber-400/20 px-1.5 py-px text-[9.5px] font-black text-amber-200">
+                          {n.tag}
+                        </span>
+                        <strong className="text-white">{n.title}</strong>
+                        <span className="ml-auto font-mono text-[10px] text-slate-400">{n.date}</span>
+                      </div>
+                      <p className="mt-1 text-[10.5px] text-slate-300">{n.summary}</p>
+                    </div>
+                  ))}
                 </div>
               </div>
             </>
