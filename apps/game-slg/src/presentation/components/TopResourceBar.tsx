@@ -85,7 +85,9 @@ export function TopResourceBar({
     return () => window.clearInterval(id);
   }, []);
 
-  const rawLiveRes = player ? computeSyncedResources(player, season.speedMultiplier, nowMs) : null;
+  // A-1 · A-2 · A-4 단일 출처: 상단바 표시 시간당 생산량과 computeSyncedResources 실제 증가량을 1x 정본(배속 뻥튀기 방지)으로 완전 일치!
+  const effectiveResourceSpeed = 1;
+  const rawLiveRes = player ? computeSyncedResources(player, effectiveResourceSpeed, nowMs) : null;
   const liveRes = rawLiveRes
     ? {
         wood: Math.max(0, rawLiveRes.wood + (resourceDelta?.wood ?? 0)),
@@ -95,6 +97,16 @@ export function TopResourceBar({
         gold: rawLiveRes.gold,
       }
     : null;
+  const storageCap = player?.storageCap ?? 50000;
+  const cappedResourceNames =
+    liveRes && player
+      ? [
+          liveRes.wood >= storageCap ? "목재" : null,
+          liveRes.iron >= storageCap ? "철광" : null,
+          liveRes.stone >= storageCap ? "석재" : null,
+          liveRes.food >= storageCap ? "식량" : null,
+        ].filter((x): x is string => Boolean(x))
+      : [];
 
   const nightActive = isNightShieldActive(season, new Date(nowMs));
   const shieldSec = getPeaceShieldRemainingSeconds(player?.peaceShieldUntil, nowMs);
@@ -207,33 +219,49 @@ export function TopResourceBar({
         </div>
       </div>
 
-      {/* A-2. 중앙: 자원 4종(목재 / 철광 / 석재 / 식량) 보유량 + 생산량 +N */}
+      {/* A-2. 중앙: 자원 4종(목재 / 철광 / 석재 / 식량) 보유량 + 실제 시간당 생산량 + 창고 상한 & 상한 도달 경고 */}
       {liveRes && player ? (
         <div className="flex flex-wrap items-center justify-center gap-1 text-[10.5px]">
           <ResourceRateChip
             iconSrc="/assets/ui/resources/res-wood.svg"
             label="목재"
             value={liveRes.wood}
-            rate={Math.round((player.hourlyRates.wood ?? 0) * season.speedMultiplier)}
+            cap={storageCap}
+            rate={Math.round(player.hourlyRates.wood ?? 0)}
           />
           <ResourceRateChip
             iconSrc="/assets/ui/resources/res-iron.svg"
             label="철광"
             value={liveRes.iron}
-            rate={Math.round((player.hourlyRates.iron ?? 0) * season.speedMultiplier)}
+            cap={storageCap}
+            rate={Math.round(player.hourlyRates.iron ?? 0)}
           />
           <ResourceRateChip
             iconSrc="/assets/ui/resources/res-stone.svg"
             label="석재"
             value={liveRes.stone}
-            rate={Math.round((player.hourlyRates.stone ?? 0) * season.speedMultiplier)}
+            cap={storageCap}
+            rate={Math.round(player.hourlyRates.stone ?? 0)}
           />
           <ResourceRateChip
             iconSrc="/assets/ui/resources/res-food.svg"
             label="식량"
             value={liveRes.food}
-            rate={Math.round((player.hourlyRates.food ?? 0) * season.speedMultiplier)}
+            cap={storageCap}
+            rate={Math.round(player.hourlyRates.food ?? 0)}
           />
+          <span
+            title={`자원별 보관 상한 ${storageCap.toLocaleString()} (상한 도달 시 초과 생산·보상이 버려집니다. 창고 증축으로 확장)`}
+            className={`hidden rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-bold xl:inline ${
+              cappedResourceNames.length > 0
+                ? "border-rose-400/70 bg-rose-950/80 text-rose-200 animate-pulse"
+                : "border-slate-600/70 bg-slate-900/80 text-slate-300"
+            }`}
+          >
+            {cappedResourceNames.length > 0
+              ? `⚠️ ${cappedResourceNames.join("·")} 상한(${formatCompactNum(storageCap)}) 초과분 손실`
+              : `상한 ${formatCompactNum(storageCap)}`}
+          </span>
         </div>
       ) : (
         <button
@@ -287,7 +315,7 @@ export function TopResourceBar({
           <span suppressHydrationWarning>
             {phaseInfo.isSeasonEnded
               ? "종료 00:00:00"
-              : `D${phaseInfo.virtualDay} ${phaseInfo.countdownLabel}`}
+              : `Day ${phaseInfo.virtualDay} · ${phaseInfo.countdownLabel}`}
           </span>
         </button>
 
@@ -348,26 +376,40 @@ function ResourceRateChip({
   iconSrc,
   label,
   value,
+  cap,
   rate,
 }: {
   readonly iconSrc: string;
   readonly label: string;
   readonly value: number;
+  readonly cap: number;
   readonly rate: number;
 }) {
+  const isCapped = value >= cap;
   return (
     <div
-      title={`${label} 보유 ${value.toLocaleString()} · 생산 +${rate.toLocaleString()}/h`}
-      className="flex items-center gap-1 rounded border border-[#BDA06E]/35 bg-[#141B24]/92 px-1.5 py-0.5 shadow-inner"
+      title={
+        isCapped
+          ? `${label} 상한 도달(${value.toLocaleString()}/${cap.toLocaleString()}) · 초과 생산 및 보상이 버려집니다. 창고를 증축하세요.`
+          : `${label} 보유 ${value.toLocaleString()} / 상한 ${cap.toLocaleString()} · 실제 생산 +${rate.toLocaleString()}/h`
+      }
+      className={`flex items-center gap-1 rounded border px-1.5 py-0.5 shadow-inner ${
+        isCapped
+          ? "border-rose-400/80 bg-rose-950/60"
+          : "border-[#BDA06E]/35 bg-[#141B24]/92"
+      }`}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={iconSrc} alt={label} className="h-3.5 w-3.5 shrink-0 rounded-[2px]" />
       <div className="leading-tight">
-        <p className="font-mono text-[10.5px] font-bold text-[#F5EFE0]" suppressHydrationWarning>
+        <p
+          className={`font-mono text-[10.5px] font-bold ${isCapped ? "text-rose-200" : "text-[#F5EFE0]"}`}
+          suppressHydrationWarning
+        >
           {formatCompactNum(value)}
         </p>
         <p className="font-mono text-[8.5px] font-semibold text-emerald-300" suppressHydrationWarning>
-          +{formatCompactNum(rate)}
+          {isCapped ? "상한!" : `+${formatCompactNum(rate)}/h`}
         </p>
       </div>
     </div>

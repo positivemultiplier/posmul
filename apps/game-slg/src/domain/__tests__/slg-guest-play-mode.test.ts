@@ -307,6 +307,7 @@ describe("게스트 플레이 모드 로컬 엔진 검증", () => {
       q: 16,
       r: 16,
       action: "BUILD_FORT",
+      nowMs: t0 + (disp.durationSec + 2) * 1000,
     });
     expect(fort.ok).toBe(true);
     if (!fort.ok) return;
@@ -862,5 +863,343 @@ describe("16차 검토 이상 4건 + 탐방·이벤트·행군포진·동맹계�
     expect(defResp.ok).toBe(true);
     if (!defResp.ok) return;
     expect(defResp.incomingList[0]!.status).toBe("DEFENDED");
+  });
+});
+
+import {
+  DEFAULT_GUEST_AI_WARLORDS,
+  guestDonateAllianceTech,
+  guestSendAiDiplomacyCard,
+  syncGuestPlayerResources,
+} from "@/application/guest-local-engine";
+import {
+  EMPTY_EVENT_LEDGER_BY_DAY,
+  evaluateSeasonEvents,
+  recordEventActionForDay,
+  type AllianceStratagemId,
+} from "@/domain/services/operations-and-events-policy";
+import { predictMarchRoutePlans } from "@/domain/services/player-loop-config";
+import { getSeasonPhaseInfo } from "@/domain/services/season-clock.service";
+
+describe("17차 검토 문제 수정 20건 단일 출처 통합 검증", () => {
+  test("A-1~4: 자원 120,000 고정 해소 · 상한 50,000 · 소비/획득/시간생산 일치", () => {
+    const base = buildMockBaseSnapshot();
+    const p0 = base.myPlayer!;
+    // 시작 보유량 12,000 / 상한 50,000 / 시간당 1,200 (1x)
+    expect(p0.resources.food).toBe(12000);
+    expect(p0.storageCap).toBe(50000);
+    expect(p0.hourlyRates.food).toBe(1200);
+    expect(base.season.speedMultiplier).toBe(1);
+
+    // 1시간 경과 시 1x 실제 증가량 = +1,200 (상한 50,000 미만에서 정확 증가)
+    const t0 = Date.parse(p0.lastSyncedAt);
+    const synced1h = syncGuestPlayerResources(p0, t0 + 3600_000);
+    expect(synced1h.resources.food).toBe(13200);
+    expect(synced1h.resources.wood).toBe(13200);
+    expect(synced1h.resources.iron).toBe(11000);
+    expect(synced1h.resources.stone).toBe(11000);
+
+    // 소비(내성 증축) 시 실제 차감 + lastSyncedAt 갱신
+    const up = guestStartCastleUpgrade({
+      snapshot: base,
+      extraLevels: { academy: 1, market: 1 },
+      activeUpgrade: null,
+      buildingKey: "hall",
+      nowMs: t0,
+    });
+    expect(up.ok).toBe(true);
+    if (!up.ok) return;
+    expect(up.snapshot.myPlayer!.resources.wood).toBeLessThan(12000);
+    expect(up.snapshot.myPlayer!.resources.stone).toBeLessThan(10000);
+  });
+
+  test("B-5~9: 실제 행군 시간 유지 · 10초 취소(체력 50% 환급) · 요격 좌표 분리/아군타일 허용 · 적 대응 3종 전보 기록", () => {
+    const base = buildMockBaseSnapshot();
+    const t0 = 1_700_050_000_000;
+    const sq1 = base.mySquads[0]!;
+    const sq2 = base.mySquads[1]!;
+
+    // B-5: 1x 배속 실제 행군 시간 유지 (3칸 이상 미점령 타일 → 20초대 행군, 중간 시점에 여전히 MARCHING!)
+    const homeQ = base.myPlayer!.homeQ;
+    const homeR = base.myPlayer!.homeR;
+    const farTile = base.tiles.find(
+      (t) =>
+        t.ownerPlayerId !== base.myPlayer!.id &&
+        !t.cityId &&
+        Math.abs(t.q - homeQ) + Math.abs(t.r - homeR) >= 3
+    )!;
+    const disp = guestDispatchMarch(base, {
+      squadId: sq1.id,
+      targetQ: farTile.q,
+      targetR: farTile.r,
+      autoReturn: true,
+      nowMs: t0,
+    });
+    expect(disp.ok).toBe(true);
+    if (!disp.ok) return;
+    expect(disp.durationSec).toBeGreaterThanOrEqual(15);
+    // 도착 전(10초 경과)에는 절대 즉시 판정되지 않고 행군 유지!
+    const midTick = guestResolveArrivedMarches({
+      snapshot: disp.snapshot,
+      tilePatches: {},
+      cityPatches: {},
+      squadStreaks: {},
+      nowMs: t0 + 10_000,
+    });
+    expect(midTick.changed).toBe(false);
+    expect(midTick.snapshot.activeMarches.some((m) => m.id === disp.march.id)).toBe(true);
+
+    // B-6: 출발 6초(≤10초) 행군 취소 → 체력 50% 환급 + 진행 거리 귀환
+    const staminaAfterDepart = disp.snapshot.myGenerals.find((g) => g.id === sq1.commanderPgId)!.stamina;
+    const recalled = guestRecallSquad(disp.snapshot, sq1.id, t0 + 6_000);
+    expect(recalled.ok).toBe(true);
+    if (!recalled.ok) return;
+    expect(recalled.refundedStamina).toBeGreaterThan(0);
+    const staminaAfterCancel = recalled.snapshot.myGenerals.find((g) => g.id === sq1.commanderPgId)!.stamina;
+    expect(staminaAfterCancel).toBe(staminaAfterDepart + recalled.refundedStamina);
+
+    // B-7 · B-8 · B-9: 적 행군 예고 대응 3종(수비 배치 · 막사 후퇴 · 요격 출진) 각각 1회 실행
+    // 1) 수비 배치 → 전보 기록
+    const inc1 = guestSpawnIncomingEnemyMarch(base, t0 + 1_000)!;
+    const rDef = guestRespondIncomingEnemyMarch({
+      snapshot: base,
+      tilePatches: {},
+      incomingList: [inc1],
+      marchId: inc1.id,
+      mode: "DEFEND",
+      nowMs: t0 + 2_000,
+    });
+    expect(rDef.ok).toBe(true);
+    if (!rDef.ok) return;
+    expect(rDef.incomingList[0]!.status).toBe("DEFENDED");
+    expect(rDef.snapshot.myBattleReports[0]!.summary).toContain("[수비 배치 방어전]");
+
+    // 2) 막사 후퇴 → 영지 포기 · 손실 0 · 전보 기록
+    const inc2 = guestSpawnIncomingEnemyMarch(rDef.snapshot, t0 + 3_000)!;
+    const rRet = guestRespondIncomingEnemyMarch({
+      snapshot: rDef.snapshot,
+      tilePatches: rDef.tilePatches,
+      incomingList: [inc2],
+      marchId: inc2.id,
+      mode: "RETREAT",
+      nowMs: t0 + 4_000,
+    });
+    expect(rRet.ok).toBe(true);
+    if (!rRet.ok) return;
+    expect(rRet.incomingList[0]!.status).toBe("RETREATED");
+    expect(rRet.snapshot.myBattleReports[0]!.summary).toContain("[막사 후퇴]");
+
+    // 3) 요격 출진 → 출발지 ≠ 목표지 보장 + 아군 점령 타일이어도 차단 없이 요격 출진!
+    const inc3 = guestSpawnIncomingEnemyMarch(rRet.snapshot, t0 + 5_000)!;
+    const rInt = guestRespondIncomingEnemyMarch({
+      snapshot: rRet.snapshot,
+      tilePatches: rRet.tilePatches,
+      incomingList: [inc3],
+      marchId: inc3.id,
+      mode: "INTERCEPT",
+      interceptSquadId: sq2.id,
+      nowMs: t0 + 6_000,
+    });
+    expect(rInt.ok).toBe(true);
+    if (!rInt.ok) return;
+    expect(rInt.incomingList[0]!.status).toBe("INTERCEPTED");
+    const interceptMarch = rInt.snapshot.activeMarches.find((m) => m.squadId === sq2.id)!;
+    expect(
+      interceptMarch.originQ !== interceptMarch.targetQ ||
+        interceptMarch.originR !== interceptMarch.targetR
+    ).toBe(true);
+  });
+
+  test("C-10~12: 예상 손실 950명→48~190명 · 760명→38~152명 · 전보 실제 손실 범위 일치 · 탐방 체력 -10 실제 차감", () => {
+    // C-10: 병력 950명 승리 5~20% = 48~190명, 병력 760명 = 38~152명 (effectiveAttackPower=2890 전달해도 명수 부풀림 0!)
+    const plan950 = predictMarchRoutePlans({
+      distanceTiles: 3,
+      attackerTroops: 950,
+      effectiveAttackPower: 2890,
+      defenderPower: 600,
+    }).direct;
+    expect(plan950.expectedLossMin).toBe(48);
+    expect(plan950.expectedLossMax).toBe(190);
+
+    const plan760 = predictMarchRoutePlans({
+      distanceTiles: 3,
+      attackerTroops: 760,
+      effectiveAttackPower: 2300,
+      defenderPower: 600,
+    }).direct;
+    expect(plan760.expectedLossMin).toBe(38);
+    expect(plan760.expectedLossMax).toBe(152);
+
+    // C-11: 출진 전 예상 손실 범위 안에 실제 전보 손실이 들어가는지 검증
+    const base = buildMockBaseSnapshot();
+    const sq1 = { ...base.mySquads[0]!, troopsCount: 950 };
+    const snap950: WorldSnapshotDto = {
+      ...base,
+      mySquads: [sq1, ...base.mySquads.slice(1)],
+    };
+    const targetTile = snap950.tiles.find((t) => t.q === 16 && t.r === 16)!;
+    const defPower = resolveEffectiveDefenderPower(targetTile, null);
+    const pred = predictMarchRoutePlans({
+      distanceTiles: 1,
+      attackerTroops: sq1.troopsCount,
+      effectiveAttackPower: 2500,
+      defenderPower: defPower,
+    }).direct;
+
+    const t0 = 1_700_060_000_000;
+    const disp = guestDispatchMarch(snap950, {
+      squadId: sq1.id,
+      targetQ: 16,
+      targetR: 16,
+      autoReturn: true,
+      nowMs: t0,
+    });
+    expect(disp.ok).toBe(true);
+    if (!disp.ok) return;
+    const resolved = guestResolveArrivedMarches({
+      snapshot: disp.snapshot,
+      tilePatches: {},
+      cityPatches: {},
+      squadStreaks: {},
+      nowMs: t0 + (disp.durationSec + 2) * 1000,
+    });
+    const actualLoss = resolved.events[0]!.report.attackerLosses;
+    expect(actualLoss).toBeGreaterThanOrEqual(pred.expectedLossMin);
+    expect(actualLoss).toBeLessThanOrEqual(pred.expectedLossMax);
+
+    // C-12: 탐방 출발 시 체력 -10 실제 차감 (100 → 90 → 80)
+    const sq2 = base.mySquads[1]!;
+    const cmd2Before = base.myGenerals.find((g) => g.id === sq2.commanderPgId)!.stamina;
+    const exp1 = guestStartExpedition({
+      snapshot: base,
+      siteId: "ABANDONED_VILLAGE",
+      squadId: sq2.id,
+      currentDay: 1,
+      usage: { day: 1, usedCount: 0, totalCompleted: 0, enemyReconUntilMs: 0 },
+      activeExpedition: null,
+      nowMs: t0,
+    });
+    expect(exp1.ok).toBe(true);
+    if (!exp1.ok) return;
+    const cmd2After1 = exp1.snapshot.myGenerals.find((g) => g.id === sq2.commanderPgId)!.stamina;
+    expect(cmd2After1).toBe(cmd2Before - 10);
+
+    // E-16: 탐방 깊이 탐사 실행 → 보상 2배(식량+1200, 목재+1200) + 부상병 ≤ 병력 5% 정산
+    const foodBeforeDeep = exp1.snapshot.myPlayer!.resources.food;
+    const deepRes = guestResolveExpeditionChoice({
+      snapshot: exp1.snapshot,
+      activeExpedition: exp1.activeExpedition,
+      choice: "DEEP_EXPLORE",
+      usage: exp1.usage,
+      nowMs: t0 + 30_000,
+    });
+    expect(deepRes.ok).toBe(true);
+    if (!deepRes.ok) return;
+    expect(deepRes.snapshot.myPlayer!.resources.food).toBeGreaterThanOrEqual(foodBeforeDeep + 1200);
+    expect(deepRes.woundedOccurred).toBeGreaterThan(0);
+    expect(deepRes.woundedOccurred).toBeLessThanOrEqual(Math.ceil(sq2.troopsCount * 0.05));
+  });
+
+  test("D-13~15 · E-17~18: 군량 헌납 · 신뢰도 0→20 · 동맹계책 4종 각각 1회 · Day별 이벤트 동결 · 시즌 Day 단독 표기", () => {
+    const base = buildMockBaseSnapshot();
+    const t0 = Date.parse(base.myPlayer!.lastSyncedAt);
+    const joined = guestJoinAlliance(base, base.alliances[0]!.id);
+    expect(joined.ok).toBe(true);
+    if (!joined.ok) return;
+
+    // D-13 · D-14: 군량 1,000 헌납 → 식량 -1,000 · 신뢰도 0→20 · 동맹 기여도 +150
+    const warlordId = DEFAULT_GUEST_AI_WARLORDS[0]!.id;
+    const food0 = joined.snapshot.myPlayer!.resources.food;
+    const gift = guestSendAiDiplomacyCard({
+      snapshot: joined.snapshot,
+      aiDiplomacyState: { trustByFactionId: {}, pactByFactionId: {} },
+      aiFactionId: warlordId,
+      card: "GIFT_GRAIN",
+      contributionPoints: 600,
+      nowMs: t0,
+    });
+    expect(gift.ok).toBe(true);
+    if (!gift.ok) return;
+    expect(gift.snapshot.myPlayer!.resources.food).toBe(food0 - 1000);
+    expect(gift.nextTrust).toBe(20);
+    expect(gift.contributionPoints).toBe(750);
+
+    // D-13: 동맹 기술 헌납 → 자원 차감 + 기여도 +120
+    const tech = guestDonateAllianceTech({
+      snapshot: gift.snapshot,
+      techCode: "march_speed",
+      food: 0,
+      wood: 1000,
+      iron: 0,
+      stone: 0,
+      contributionPoints: gift.contributionPoints,
+      nowMs: t0 + 1000,
+    });
+    expect(tech.ok).toBe(true);
+    if (!tech.ok) return;
+    expect(tech.contributionPoints).toBe(870);
+
+    // D-15: 동맹계책 4종(매복·화공·군량차단·신속행군) 각각 1회씩 30분 쿨다운 경과 후 전부 발동 검증!
+    const all4: AllianceStratagemId[] = ["AMBUSH", "FIRE_ATTACK", "CUT_SUPPLY", "RAPID_MARCH"];
+    let curSnap = tech.snapshot;
+    let curContrib = tech.contributionPoints;
+    let lastUsed: number | null = null;
+    let activeEffects: ReturnType<typeof guestUseAllianceStratagem> extends infer R
+      ? R extends { ok: true; activeStratagems: infer A }
+        ? A
+        : never
+      : never = [];
+    let curNow = t0 + 10_000;
+    const inc = guestSpawnIncomingEnemyMarch(curSnap, curNow)!;
+    let curInc = [inc];
+
+    for (const sid of all4) {
+      const r = guestUseAllianceStratagem({
+        snapshot: curSnap,
+        stratagemId: sid,
+        targetKey: `target:${sid}`,
+        targetLabel: `대상:${sid}`,
+        contributionPoints: curContrib,
+        lastUsedAtMs: lastUsed,
+        activeStratagems: activeEffects,
+        incomingEnemyMarches: curInc,
+        nowMs: curNow,
+      });
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      expect(r.contributionPoints).toBe(curContrib - 200);
+      curSnap = r.snapshot;
+      curContrib = r.contributionPoints;
+      lastUsed = r.lastUsedAtMs;
+      activeEffects = r.activeStratagems;
+      curInc = r.incomingEnemyMarches;
+      curNow += 1801_000; // 30분 공유 쿨다운 경과 후 다음 계책 실행
+    }
+    expect(curContrib).toBe(70); // 870 - 800 = 70
+
+    // E-17: 행동 시점의 Day에만 이벤트 카운트 — Day 2 점령이 지난 Day 1(영지 2/3)에 소급 반영되지 않음!
+    let byDay = recordEventActionForDay(EMPTY_EVENT_LEDGER_BY_DAY, 1, { tilesCaptured: 2, fortsBuilt: 1 });
+    byDay = recordEventActionForDay(byDay, 2, { tilesCaptured: 2, roadsBuilt: 4, convoysEscorted: 1 });
+    const evList = evaluateSeasonEvents({
+      ledger: EMPTY_EVENT_LEDGER,
+      ledgerByDay: byDay,
+      claimedEventIds: [],
+      currentDay: 2,
+      isSeasonEnded: false,
+    });
+    const day1Ev = evList.find((e) => e.spec.day === 1)!;
+    const day2Ev = evList.find((e) => e.spec.day === 2)!;
+    expect(day1Ev.req1Current).toBe(2); // Day 2 점령이 소급 반영되지 않아 2/3 동결 유지!
+    expect(day1Ev.isAchieved).toBe(false);
+    expect(day1Ev.phaseStatus).toBe("PAST_INCOMPLETE");
+    expect(day2Ev.isAchieved).toBe(true);
+
+    // E-18: 72시간 기준 남은 시간 ↔ Day 1/2/3 정확 일치 (남은 25:50 = 경과 46h10m → Day 2!)
+    const day1Info = getSeasonPhaseInfo(10 * 3600); // 남은 62h → Day 1
+    const day2Info = getSeasonPhaseInfo(46 * 3600 + 10 * 60); // 남은 25:50:00 → Day 2
+    const day3Info = getSeasonPhaseInfo(50 * 3600); // 남은 22h → Day 3
+    expect(day1Info.virtualDay).toBe(1);
+    expect(day2Info.virtualDay).toBe(2);
+    expect(day3Info.virtualDay).toBe(3);
   });
 });

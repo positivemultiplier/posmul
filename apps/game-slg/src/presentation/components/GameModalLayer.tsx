@@ -2,6 +2,8 @@
 
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
+import type { GuestAiWarlordTrustState } from "@/application/guest-local-engine";
+import type { AiDiplomacyCardType } from "@/domain/services/ai-ecosystem-policy";
 import type { AllianceTechKey, OfficerRole, PlayerEntity, PolicyCode } from "@/domain/entities/game-models";
 import type {
   ActiveCastleUpgrade,
@@ -16,6 +18,7 @@ import type {
   AllianceStratagemId,
   EnemyResponseMode,
   EventActionLedger,
+  EventActionLedgerByDay,
   ExpeditionChoiceMode,
   ExpeditionDayUsageState,
   ExpeditionSiteId,
@@ -113,6 +116,7 @@ interface GameModalLayerProps {
   readonly onStartExpedition?: (siteId: ExpeditionSiteId, squadId: string, currentDay: 1 | 2 | 3) => void;
   readonly onResolveExpeditionChoice?: (choice: ExpeditionChoiceMode) => void;
   readonly eventLedger?: EventActionLedger;
+  readonly eventLedgerByDay?: EventActionLedgerByDay;
   readonly claimedEventIds?: ReadonlyArray<SeasonEventId>;
   readonly unlockedCosmetics?: ReadonlyArray<string>;
   readonly onClaimSeasonEvent?: (eventId: SeasonEventId) => void;
@@ -133,6 +137,11 @@ interface GameModalLayerProps {
     targetKey: string,
     targetLabel: string
   ) => void;
+  readonly aiDiplomacyState?: GuestAiWarlordTrustState;
+  readonly onGuestDiplomacyCard?: (
+    aiFactionId: string,
+    card: AiDiplomacyCardType
+  ) => { readonly ok: true; readonly accepted: boolean; readonly nextTrust: number; readonly letter: string } | { readonly ok: false; readonly error: string };
   readonly onRecruitTroops: (amount: number) => void;
   readonly onHealWounded: (amount: number) => void;
   readonly onMarketTrade: (params: {
@@ -238,6 +247,7 @@ export function GameModalLayer({
   onStartExpedition,
   onResolveExpeditionChoice,
   eventLedger,
+  eventLedgerByDay,
   claimedEventIds = [],
   unlockedCosmetics = [],
   onClaimSeasonEvent,
@@ -250,6 +260,8 @@ export function GameModalLayer({
   stratagemLastUsedAtMs = null,
   activeStratagems = [],
   onUseStratagem,
+  aiDiplomacyState,
+  onGuestDiplomacyCard,
   onRecruitTroops,
   onHealWounded,
   onMarketTrade,
@@ -394,6 +406,9 @@ export function GameModalLayer({
           stratagemLastUsedAtMs={stratagemLastUsedAtMs}
           activeStratagems={activeStratagems}
           onUseStratagem={onUseStratagem}
+          isGuestPreview={isGuestPreview}
+          aiDiplomacyState={aiDiplomacyState}
+          onGuestDiplomacyCard={onGuestDiplomacyCard}
           isPending={isPending}
           onCreate={onCreateAlliance}
           onJoin={onJoinAlliance}
@@ -464,6 +479,7 @@ export function GameModalLayer({
               siegeBattlesFought: 0,
             }
           }
+          ledgerByDay={eventLedgerByDay}
           claimedEventIds={claimedEventIds}
           unlockedCosmetics={unlockedCosmetics}
           onClaimEvent={(eventId) => onClaimSeasonEvent?.(eventId)}

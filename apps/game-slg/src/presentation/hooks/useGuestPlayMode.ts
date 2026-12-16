@@ -16,6 +16,7 @@ import {
   guestCreateAlliance,
   guestCreateRally,
   guestDispatchMarch,
+  guestDonateAllianceTech,
   guestFieldSupply,
   guestHealWounded,
   guestInstantFinishCastleUpgrade,
@@ -30,6 +31,7 @@ import {
   guestResolveExpeditionChoice,
   guestRespondIncomingEnemyMarch,
   guestSaveBookmarks,
+  guestSendAiDiplomacyCard,
   guestSetPolicy,
   guestSimplePlayerMutation,
   guestSpawnIncomingEnemyMarch,
@@ -43,6 +45,7 @@ import {
   loadGuestPlayState,
   saveGuestPlayState,
   GUEST_PLAY_STORAGE_VERSION,
+  type GuestAiWarlordTrustState,
   type GuestBattleResolvedEvent,
   type GuestCityPatch,
   type GuestLoopPersistedState,
@@ -50,6 +53,7 @@ import {
   type GuestTilePatch,
 } from "@/application/guest-local-engine";
 import type {
+  AllianceTechKey,
   BookmarkKind,
   MapBookmark,
   PolicyCode,
@@ -61,11 +65,14 @@ import type {
 } from "@/domain/services/castle-buildings-policy";
 import {
   EMPTY_EVENT_LEDGER,
+  EMPTY_EVENT_LEDGER_BY_DAY,
+  recordEventActionForDay,
   type ActiveExpeditionRun,
   type ActiveStratagemEffect,
   type AllianceStratagemId,
   type EnemyResponseMode,
   type EventActionLedger,
+  type EventActionLedgerByDay,
   type ExpeditionChoiceMode,
   type ExpeditionDayUsageState,
   type ExpeditionSiteId,
@@ -87,6 +94,7 @@ import type { QolUpdatePayload } from "../components/QolSettingsPopover";
 
 interface UseGuestPlayModeParams {
   readonly isGuestPreview: boolean;
+  readonly currentSeasonDay?: 1 | 2 | 3;
   readonly initialSnapshot: WorldSnapshotDto;
   readonly snapshot: WorldSnapshotDto;
   readonly setSnapshot: React.Dispatch<React.SetStateAction<WorldSnapshotDto>>;
@@ -108,6 +116,7 @@ interface UseGuestPlayModeParams {
  */
 export function useGuestPlayMode({
   isGuestPreview,
+  currentSeasonDay = 1,
   initialSnapshot,
   snapshot,
   setSnapshot,
@@ -139,15 +148,26 @@ export function useGuestPlayMode({
   });
   const [activeExpedition, setActiveExpedition] = useState<ActiveExpeditionRun | null>(null);
   const [eventLedger, setEventLedger] = useState<EventActionLedger>({ ...EMPTY_EVENT_LEDGER });
+  const [eventLedgerByDay, setEventLedgerByDay] = useState<EventActionLedgerByDay>(() => ({
+    1: { ...EMPTY_EVENT_LEDGER_BY_DAY[1] },
+    2: { ...EMPTY_EVENT_LEDGER_BY_DAY[2] },
+    3: { ...EMPTY_EVENT_LEDGER_BY_DAY[3] },
+  }));
   const [claimedEventIds, setClaimedEventIds] = useState<SeasonEventId[]>([]);
   const [unlockedCosmetics, setUnlockedCosmetics] = useState<string[]>([]);
   const [incomingEnemyMarches, setIncomingEnemyMarches] = useState<IncomingEnemyMarch[]>([]);
   const [allianceContributionPoints, setAllianceContributionPoints] = useState<number>(600);
   const [stratagemLastUsedAtMs, setStratagemLastUsedAtMs] = useState<number | null>(null);
   const [activeStratagems, setActiveStratagems] = useState<ActiveStratagemEffect[]>([]);
+  const [aiDiplomacyState, setAiDiplomacyState] = useState<GuestAiWarlordTrustState>({
+    trustByFactionId: {},
+    pactByFactionId: {},
+  });
   const [lastBattleEvent, setLastBattleEvent] = useState<GuestBattleResolvedEvent | null>(null);
   const [hydrated, setHydrated] = useState<boolean>(!isGuestPreview);
 
+  const currentDayRef = useRef<1 | 2 | 3>(currentSeasonDay);
+  currentDayRef.current = currentSeasonDay;
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
   const tilePatchesRef = useRef(tilePatches);
@@ -172,6 +192,8 @@ export function useGuestPlayMode({
   activeExpeditionRef.current = activeExpedition;
   const eventLedgerRef = useRef(eventLedger);
   eventLedgerRef.current = eventLedger;
+  const eventLedgerByDayRef = useRef(eventLedgerByDay);
+  eventLedgerByDayRef.current = eventLedgerByDay;
   const claimedEventIdsRef = useRef(claimedEventIds);
   claimedEventIdsRef.current = claimedEventIds;
   const unlockedCosmeticsRef = useRef(unlockedCosmetics);
@@ -184,6 +206,8 @@ export function useGuestPlayMode({
   stratagemLastUsedRef.current = stratagemLastUsedAtMs;
   const activeStratagemsRef = useRef(activeStratagems);
   activeStratagemsRef.current = activeStratagems;
+  const aiDiplomacyRef = useRef(aiDiplomacyState);
+  aiDiplomacyRef.current = aiDiplomacyState;
 
   // 1) 마운트 시 게스트 전용 localStorage에서 상태 복원 (새로고침해도 내성·직업·동맹·전투 진행 상태 100% 유지)
   useEffect(() => {
@@ -216,12 +240,22 @@ export function useGuestPlayMode({
       );
       setActiveExpedition(saved.activeExpedition ?? null);
       setEventLedger(saved.eventLedger ?? { ...EMPTY_EVENT_LEDGER });
+      setEventLedgerByDay(
+        saved.eventLedgerByDay ?? {
+          1: { ...(saved.eventLedger ?? EMPTY_EVENT_LEDGER) },
+          2: { ...EMPTY_EVENT_LEDGER },
+          3: { ...EMPTY_EVENT_LEDGER },
+        }
+      );
       setClaimedEventIds(saved.claimedEventIds ?? []);
       setUnlockedCosmetics(saved.unlockedCosmetics ?? []);
       setIncomingEnemyMarches(saved.incomingEnemyMarches ?? []);
       setAllianceContributionPoints(saved.allianceContributionPoints ?? 600);
       setStratagemLastUsedAtMs(saved.stratagemLastUsedAtMs ?? null);
       setActiveStratagems(saved.activeStratagems ?? []);
+      setAiDiplomacyState(
+        saved.aiDiplomacyState ?? { trustByFactionId: {}, pactByFactionId: {} }
+      );
       setSnapshot(merged);
       onHydrateGuestExtras({
         loungeSelection: saved.loungeSelection,
@@ -261,12 +295,14 @@ export function useGuestPlayMode({
       expeditionUsage,
       activeExpedition,
       eventLedger,
+      eventLedgerByDay,
       claimedEventIds,
       unlockedCosmetics,
       incomingEnemyMarches,
       allianceContributionPoints,
       stratagemLastUsedAtMs,
       activeStratagems,
+      aiDiplomacyState,
     });
   }, [
     isGuestPreview,
@@ -284,12 +320,14 @@ export function useGuestPlayMode({
     expeditionUsage,
     activeExpedition,
     eventLedger,
+    eventLedgerByDay,
     claimedEventIds,
     unlockedCosmetics,
     incomingEnemyMarches,
     allianceContributionPoints,
     stratagemLastUsedAtMs,
     activeStratagems,
+    aiDiplomacyState,
   ]);
 
   // 3) 게스트 실시간 행군 도착 정산 + 내성 건물 업그레이드 자동 완료 틱 (800ms)
@@ -313,6 +351,17 @@ export function useGuestPlayMode({
         soundEngine.playFanfare(false);
         showToast("ok", comp.message);
         return;
+      }
+
+      // B-8: 도착 시간이 지난 적 행군 예고가 영원히 남지 않도록 자동 정리
+      if (incomingEnemyRef.current.some((m) => m.status === "INCOMING" && m.arrivesAtMs <= nowMs)) {
+        setIncomingEnemyMarches((prev) =>
+          prev.map((m) =>
+            m.status === "INCOMING" && m.arrivesAtMs <= nowMs
+              ? { ...m, status: "DEFENDED" as const }
+              : m
+          )
+        );
       }
 
       const myId = cur.myPlayer?.id;
@@ -348,6 +397,13 @@ export function useGuestPlayMode({
             tilesCaptured: prev.tilesCaptured + capturedAdd,
             siegeBattlesFought: prev.siegeBattlesFought + siegeAdd,
           }));
+          // E-17: 행동한 시점의 Day 장부에만 누적 (지난 Day 소급 반영 원천 차단!)
+          setEventLedgerByDay((prev) =>
+            recordEventActionForDay(prev, currentDayRef.current, {
+              tilesCaptured: capturedAdd,
+              siegeBattlesFought: siegeAdd,
+            })
+          );
           setAllianceContributionPoints((prev) => prev + (capturedAdd + siegeAdd) * 40);
         }
         setLastBattleEvent(resolved.events[resolved.events.length - 1] ?? null);
@@ -371,12 +427,18 @@ export function useGuestPlayMode({
     setExpeditionUsage({ day: 1, usedCount: 0, totalCompleted: 0, enemyReconUntilMs: 0 });
     setActiveExpedition(null);
     setEventLedger({ ...EMPTY_EVENT_LEDGER });
+    setEventLedgerByDay({
+      1: { ...EMPTY_EVENT_LEDGER_BY_DAY[1] },
+      2: { ...EMPTY_EVENT_LEDGER_BY_DAY[2] },
+      3: { ...EMPTY_EVENT_LEDGER_BY_DAY[3] },
+    });
     setClaimedEventIds([]);
     setUnlockedCosmetics([]);
     setIncomingEnemyMarches([]);
     setAllianceContributionPoints(600);
     setStratagemLastUsedAtMs(null);
     setActiveStratagems([]);
+    setAiDiplomacyState({ trustByFactionId: {}, pactByFactionId: {} });
     setLastBattleEvent(null);
     setSnapshot(initialSnapshot);
     onResetExtras();
@@ -416,6 +478,9 @@ export function useGuestPlayMode({
       setSnapshot(res.snapshot);
       setTilePatches(res.tilePatches);
       setEventLedger((prev) => ({ ...prev, roadsBuilt: prev.roadsBuilt + roadTileCount }));
+      setEventLedgerByDay((prev) =>
+        recordEventActionForDay(prev, currentDayRef.current, { roadsBuilt: roadTileCount })
+      );
       setAllianceContributionPoints((prev) => prev + roadTileCount * 20);
     },
     [isGuestPreview, setSnapshot]
@@ -424,6 +489,9 @@ export function useGuestPlayMode({
   const recordConvoyEscort = useCallback(() => {
     if (!isGuestPreview) return;
     setEventLedger((prev) => ({ ...prev, convoysEscorted: prev.convoysEscorted + 1 }));
+    setEventLedgerByDay((prev) =>
+      recordEventActionForDay(prev, currentDayRef.current, { convoysEscorted: 1 })
+    );
     setAllianceContributionPoints((prev) => prev + 60);
   }, [isGuestPreview]);
 
@@ -507,6 +575,9 @@ export function useGuestPlayMode({
         setTilePatches(res.tilePatches);
         if (params.action === "BUILD_FORT") {
           setEventLedger((prev) => ({ ...prev, fortsBuilt: prev.fortsBuilt + 1 }));
+          setEventLedgerByDay((prev) =>
+            recordEventActionForDay(prev, currentDayRef.current, { fortsBuilt: 1 })
+          );
           setAllianceContributionPoints((prev) => prev + 40);
         }
         if (params.action === "SWEEP") soundEngine.playSwordClash();
@@ -958,6 +1029,9 @@ export function useGuestPlayMode({
       if (res.ok) {
         setSnapshot(res.snapshot);
         setEventLedger((prev) => ({ ...prev, ralliesJoined: prev.ralliesJoined + 1 }));
+        setEventLedgerByDay((prev) =>
+          recordEventActionForDay(prev, currentDayRef.current, { ralliesJoined: 1 })
+        );
         setAllianceContributionPoints((prev) => prev + 50);
         soundEngine.playRallyHorn();
         showToast("ok", res.message);
@@ -1013,13 +1087,14 @@ export function useGuestPlayMode({
     [setSnapshot, showToast]
   );
 
-  // C-8~10: 시즌 이벤트 보상 수령 & 시즌 종료 자동 수령
+  // C-8~10 · E-17: 시즌 이벤트 보상 수령 & 시즌 종료 자동 수령 (Day별 동결 장부 사용!)
   const handleClaimSeasonEvent = useCallback(
     (eventId: SeasonEventId, currentDay: 1 | 2 | 3, isSeasonEnded: boolean) => {
       const res = guestClaimSeasonEvent({
         snapshot: snapshotRef.current,
         eventId,
         ledger: eventLedgerRef.current,
+        ledgerByDay: eventLedgerByDayRef.current,
         claimedEventIds: claimedEventIdsRef.current,
         unlockedCosmetics: unlockedCosmeticsRef.current,
         currentDay,
@@ -1042,6 +1117,7 @@ export function useGuestPlayMode({
     const res = guestAutoClaimUnclaimedSeasonEvents({
       snapshot: snapshotRef.current,
       ledger: eventLedgerRef.current,
+      ledgerByDay: eventLedgerByDayRef.current,
       claimedEventIds: claimedEventIdsRef.current,
       unlockedCosmetics: unlockedCosmeticsRef.current,
     });
@@ -1114,6 +1190,65 @@ export function useGuestPlayMode({
     [setSnapshot, showToast]
   );
 
+  // D-13 · D-15: 게스트 동맹 기술 헌납 & AI 중립 군벌 외교(군량 헌납 → 자원 차감 · 신뢰도 +20 · 기여도 +150)
+  const handleDonateAllianceTech = useCallback(
+    (params: {
+      techKey: AllianceTechKey;
+      resourceType: "FOOD" | "WOOD" | "IRON" | "STONE";
+      amount: number;
+    }) => {
+      const res = guestDonateAllianceTech({
+        snapshot: snapshotRef.current,
+        techCode: params.techKey,
+        food: params.resourceType === "FOOD" ? params.amount : 0,
+        wood: params.resourceType === "WOOD" ? params.amount : 0,
+        iron: params.resourceType === "IRON" ? params.amount : 0,
+        stone: params.resourceType === "STONE" ? params.amount : 0,
+        contributionPoints: contributionRef.current,
+      });
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        setAllianceContributionPoints(res.contributionPoints);
+        soundEngine.playFanfare(false);
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
+  const handleSendAiDiplomacyCard = useCallback(
+    (
+      aiFactionId: string,
+      card: "GIFT_GRAIN" | "PROPOSE_NAP" | "REQUEST_JOINT_RALLY" | "SOW_DISCORD"
+    ) => {
+      const res = guestSendAiDiplomacyCard({
+        snapshot: snapshotRef.current,
+        aiDiplomacyState: aiDiplomacyRef.current,
+        aiFactionId,
+        card,
+        contributionPoints: contributionRef.current,
+      });
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        setAiDiplomacyState(res.aiDiplomacyState);
+        setAllianceContributionPoints(res.contributionPoints);
+        soundEngine.playFanfare(res.accepted);
+        showToast("ok", res.message);
+        return {
+          ok: true as const,
+          accepted: res.accepted,
+          nextTrust: res.nextTrust,
+          letter: res.letter,
+        };
+      }
+      showToast("err", res.error);
+      return { ok: false as const, error: res.error };
+    },
+    [setSnapshot, showToast]
+  );
+
   return {
     hydrated,
     squadStreaks,
@@ -1124,12 +1259,14 @@ export function useGuestPlayMode({
     expeditionUsage,
     activeExpedition,
     eventLedger,
+    eventLedgerByDay,
     claimedEventIds,
     unlockedCosmetics,
     incomingEnemyMarches,
     allianceContributionPoints,
     stratagemLastUsedAtMs,
     activeStratagems,
+    aiDiplomacyState,
     lastBattleEvent,
     clearLastBattleEvent,
     resetGuestData,
@@ -1144,6 +1281,8 @@ export function useGuestPlayMode({
     handleSpawnIncomingEnemy,
     handleRespondIncomingEnemy,
     handleUseAllianceStratagem,
+    handleDonateAllianceTech,
+    handleSendAiDiplomacyCard,
     handleSaveSquad,
     handleDispatchMarch,
     handleRecallSquad,

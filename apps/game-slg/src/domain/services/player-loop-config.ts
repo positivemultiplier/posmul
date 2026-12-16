@@ -290,24 +290,31 @@ export interface MarchRoutePlan {
 
 export function predictMarchRoutePlans(params: {
   readonly distanceTiles: number;
+  /** C-10: 예상 손실 명수는 반드시 실제 부대 병력(squad.troopsCount) 기준으로 계산 */
   readonly attackerTroops: number;
+  /** C-11: 승세 판정용 유효 공격력 (미지정 시 attackerTroops 사용) */
+  readonly effectiveAttackPower?: number;
   readonly defenderPower: number;
   readonly onRoad?: boolean;
   readonly troopSpeedFactor?: number;
+  readonly speedMultiplier?: number;
   readonly nowMs?: number;
 }): { readonly direct: MarchRoutePlan; readonly detour: MarchRoutePlan } {
   const nowMs = params.nowMs ?? Date.now();
   const baseDist = Math.max(1, Math.round(params.distanceTiles));
   const troops = Math.max(100, Math.round(params.attackerTroops));
-  const ratio = params.defenderPower / Math.max(1, troops);
+  const atkPowerForOdds = Math.max(1, Math.round(params.effectiveAttackPower ?? troops));
+  const ratio = params.defenderPower / atkPowerForOdds;
   const likelyWin = ratio <= 1.05;
+  const speedMult = Math.max(1, params.speedMultiplier ?? 1);
 
   const directRawSec = calculateLoopMarchDurationSeconds({
     distanceTiles: baseDist,
     onRoad: params.onRoad,
     troopSpeedFactor: params.troopSpeedFactor,
+    speedMultiplier: speedMult,
   });
-  const directSec = Math.min(PLAYER_LOOP_NUMBERS.MAX_UNDECIDED_MARCH_WAIT_SEC, directRawSec);
+  const directSec = Math.max(3, Math.min(PLAYER_LOOP_NUMBERS.MAX_UNDECIDED_MARCH_WAIT_SEC, directRawSec));
   const directMinPct = likelyWin ? PLAYER_LOOP_NUMBERS.WIN_LOSS_MIN_PCT : PLAYER_LOOP_NUMBERS.LOSE_LOSS_MIN_PCT;
   const directMaxPct = likelyWin ? PLAYER_LOOP_NUMBERS.WIN_LOSS_MAX_PCT : PLAYER_LOOP_NUMBERS.LOSE_LOSS_MAX_PCT;
 
@@ -316,8 +323,9 @@ export function predictMarchRoutePlans(params: {
     distanceTiles: detourDist,
     onRoad: true, // 우회 기동은 도로/측면 기동 속도(5초/타일) 적용
     troopSpeedFactor: params.troopSpeedFactor,
+    speedMultiplier: speedMult,
   });
-  const detourSec = Math.min(PLAYER_LOOP_NUMBERS.MAX_UNDECIDED_MARCH_WAIT_SEC, detourRawSec);
+  const detourSec = Math.max(3, Math.min(PLAYER_LOOP_NUMBERS.MAX_UNDECIDED_MARCH_WAIT_SEC, detourRawSec));
   const detourMinPct = Math.max(PLAYER_LOOP_NUMBERS.WIN_LOSS_MIN_PCT, Number((directMinPct * 0.8).toFixed(2)));
   const detourMaxPct = Math.max(PLAYER_LOOP_NUMBERS.WIN_LOSS_MIN_PCT, Number((directMaxPct * 0.8).toFixed(2)));
 

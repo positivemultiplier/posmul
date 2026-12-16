@@ -27,6 +27,8 @@ import { calculateMarchDurationSeconds } from "@/domain/services/territory-polic
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { soundEngine } from "../assets/sound-engine";
 import { AiWarlordDiplomacyPanel } from "./AiWarlordDiplomacyPanel";
+import type { GuestAiWarlordTrustState } from "@/application/guest-local-engine";
+import type { AiDiplomacyCardType } from "@/domain/services/ai-ecosystem-policy";
 import { AllianceDiplomacyPanel } from "./AllianceDiplomacyPanel";
 import { AllianceTechPanel } from "./AllianceTechPanel";
 
@@ -48,6 +50,12 @@ interface AllianceModalProps {
     targetKey: string,
     targetLabel: string
   ) => void;
+  readonly isGuestPreview?: boolean;
+  readonly aiDiplomacyState?: GuestAiWarlordTrustState;
+  readonly onGuestDiplomacyCard?: (
+    aiFactionId: string,
+    card: AiDiplomacyCardType
+  ) => { readonly ok: true; readonly accepted: boolean; readonly nextTrust: number; readonly letter: string } | { readonly ok: false; readonly error: string };
   readonly isPending: boolean;
   readonly onCreate: (params: { name: string; tag: string; bannerColor: string }) => void;
   readonly onJoin: (allianceId: string) => void;
@@ -97,6 +105,9 @@ export function AllianceModal({
   stratagemLastUsedAtMs = null,
   activeStratagems = [],
   onUseStratagem,
+  isGuestPreview = false,
+  aiDiplomacyState,
+  onGuestDiplomacyCard,
   isPending,
   onCreate,
   onJoin,
@@ -505,6 +516,9 @@ export function AllianceModal({
                   </div>
                   <p className="text-[10.5px] text-slate-300">
                     ⚖️ 공정 상한 준수: 모든 계책은 <strong>전력 증가 +0%</strong>이며, 같은 대상 중복 적용 불가 · 화공 1틱 마무리 불가 · 기부 확정 주체 불가.
+                    <span className="ml-1 text-emerald-300">
+                      (기여도 획득: 군량 헌납 +150 · 동맹 기술 헌납 +120 · 점령/집결 +40~50)
+                    </span>
                   </p>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {ALLIANCE_STRATAGEMS.map((st) => {
@@ -651,7 +665,11 @@ export function AllianceModal({
           )}
 
           {/* 4계층 살아있는 AI 생태계 · 중립 군벌 외교 서신 */}
-          <AiWarlordDiplomacyPanel />
+          <AiWarlordDiplomacyPanel
+            isGuestPreview={isGuestPreview}
+            aiDiplomacyState={aiDiplomacyState}
+            onGuestDiplomacyCard={onGuestDiplomacyCard}
+          />
 
           {/* 시즌 전체 연맹 목록 */}
           <div className="space-y-2">

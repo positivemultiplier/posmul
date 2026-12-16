@@ -288,6 +288,34 @@ export const EMPTY_EVENT_LEDGER: EventActionLedger = {
   siegeBattlesFought: 0,
 };
 
+export type EventActionLedgerByDay = Record<1 | 2 | 3, EventActionLedger>;
+
+export const EMPTY_EVENT_LEDGER_BY_DAY: EventActionLedgerByDay = {
+  1: { ...EMPTY_EVENT_LEDGER },
+  2: { ...EMPTY_EVENT_LEDGER },
+  3: { ...EMPTY_EVENT_LEDGER },
+};
+
+/** E-17: 행동한 시점의 currentDay 장부에만 누적 (지난 Day는 동결 · 소급 반영 금지!) */
+export function recordEventActionForDay(
+  byDay: EventActionLedgerByDay,
+  currentDay: 1 | 2 | 3,
+  delta: Partial<EventActionLedger>
+): EventActionLedgerByDay {
+  const cur = byDay[currentDay] ?? EMPTY_EVENT_LEDGER;
+  return {
+    ...byDay,
+    [currentDay]: {
+      tilesCaptured: cur.tilesCaptured + (delta.tilesCaptured ?? 0),
+      fortsBuilt: cur.fortsBuilt + (delta.fortsBuilt ?? 0),
+      roadsBuilt: cur.roadsBuilt + (delta.roadsBuilt ?? 0),
+      convoysEscorted: cur.convoysEscorted + (delta.convoysEscorted ?? 0),
+      ralliesJoined: cur.ralliesJoined + (delta.ralliesJoined ?? 0),
+      siegeBattlesFought: cur.siegeBattlesFought + (delta.siegeBattlesFought ?? 0),
+    },
+  };
+}
+
 export interface SeasonEventSpec {
   readonly id: SeasonEventId;
   readonly day: 1 | 2 | 3;
@@ -363,25 +391,30 @@ export interface EvaluatedSeasonEvent {
 }
 
 export function evaluateSeasonEvents(params: {
-  readonly ledger: EventActionLedger;
+  readonly ledger?: EventActionLedger;
+  readonly ledgerByDay?: EventActionLedgerByDay;
   readonly claimedEventIds: ReadonlyArray<SeasonEventId>;
   readonly currentDay: 1 | 2 | 3;
   readonly isSeasonEnded: boolean;
 }): EvaluatedSeasonEvent[] {
   const claimedSet = new Set(params.claimedEventIds);
   return SEASON_DAY_EVENTS.map((spec) => {
+    // E-17: Day별 장부(ledgerByDay) 우선 적용 → 행동 시점의 Day에만 카운트, 지난 Day 동결!
+    const dayLedger = params.ledgerByDay
+      ? params.ledgerByDay[spec.day]
+      : params.ledger ?? EMPTY_EVENT_LEDGER;
     const req1Current =
       spec.id === "DAY1_ADVANCE"
-        ? params.ledger.tilesCaptured
+        ? dayLedger.tilesCaptured
         : spec.id === "DAY2_CONVOY"
-          ? params.ledger.roadsBuilt
-          : params.ledger.ralliesJoined;
+          ? dayLedger.roadsBuilt
+          : dayLedger.ralliesJoined;
     const req2Current =
       spec.id === "DAY1_ADVANCE"
-        ? params.ledger.fortsBuilt
+        ? dayLedger.fortsBuilt
         : spec.id === "DAY2_CONVOY"
-          ? params.ledger.convoysEscorted
-          : params.ledger.siegeBattlesFought;
+          ? dayLedger.convoysEscorted
+          : dayLedger.siegeBattlesFought;
     const isAchieved = req1Current >= spec.req1Target && req2Current >= spec.req2Target;
     const isClaimed = claimedSet.has(spec.id);
 

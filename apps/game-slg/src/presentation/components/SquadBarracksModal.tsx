@@ -177,7 +177,8 @@ export function SquadBarracksModal({
     });
     const plans = predictMarchRoutePlans({
       distanceTiles: 4,
-      attackerTroops: Math.max(assignTroops, power.effectivePower),
+      attackerTroops: assignTroops,
+      effectiveAttackPower: power.effectivePower,
       defenderPower: 760, // 표준 Lv.3 자원지 기준 비교
       onRoad: false,
       troopSpeedFactor: TROOP_SPEED_FACTOR[troopType] ?? 1.0,

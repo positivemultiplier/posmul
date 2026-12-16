@@ -180,14 +180,17 @@ export function TileInspectorSheet({
 
   const routePlans = useMemo(() => {
     if (!activeSquad) return null;
+    // C-10 · C-11 · B-5 단일 출처: 손실 명수는 실제 병력(troopsCount), 승세는 effectiveAttackPower, 시간은 season.speedMultiplier 사용!
     return predictMarchRoutePlans({
       distanceTiles: Math.max(1, marchDistance),
-      attackerTroops: scout ? Math.max(activeSquad.troopsCount, scout.effectiveAttackPower) : activeSquad.troopsCount,
+      attackerTroops: activeSquad.troopsCount,
+      effectiveAttackPower: scout?.effectiveAttackPower ?? activeSquad.troopsCount,
       defenderPower: effectiveDefenderPower,
       onRoad: Boolean(tile.isRoad || roadStepCount > 0),
       troopSpeedFactor: TROOP_SPEED_FACTOR[activeSquad.troopType] ?? 1.0,
+      speedMultiplier: Math.max(1, season.speedMultiplier ?? 1),
     });
-  }, [activeSquad, marchDistance, scout, effectiveDefenderPower, tile.isRoad, roadStepCount]);
+  }, [activeSquad, marchDistance, scout, effectiveDefenderPower, tile.isRoad, roadStepCount, season.speedMultiplier]);
 
   const activeRoutePlan = routePlans
     ? routeMode === "FLANK_DETOUR"

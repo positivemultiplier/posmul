@@ -534,8 +534,41 @@ export function GameViewportClient({
     [showToast]
   );
 
+  const seasonPhaseSummary = useMemo(() => {
+    const elapsedSec = computeDisplay72hElapsedSeconds({
+      clock: {
+        accumulatedGameSeconds: snapshot.season.accumulatedGameSeconds ?? 0,
+        speedMultiplier: snapshot.season.speedMultiplier,
+        speedChangedAtMs: snapshot.season.speedChangedAt
+          ? Date.parse(snapshot.season.speedChangedAt)
+          : ambientNowMs,
+      },
+      nowMs: ambientNowMs,
+      previewOverrideSeconds: seasonPreviewElapsedSec,
+      wrapCycleIfExceeded: true,
+    });
+    const info = getSeasonPhaseInfo(elapsedSec);
+    const day = (Math.max(1, Math.min(3, info.virtualDay)) as 1 | 2 | 3);
+    const nextDayThresholdSec = day * 24 * 3600;
+    const remNextDaySec = Math.max(0, nextDayThresholdSec - info.elapsedSeconds);
+    const nh = Math.floor(remNextDaySec / 3600);
+    const nm = Math.floor((remNextDaySec % 3600) / 60);
+    const ns = Math.floor(remNextDaySec % 60);
+    const nextDayLabel =
+      day >= 3
+        ? "최종 Day 3 (시즌 종료까지)"
+        : `${String(nh).padStart(2, "0")}:${String(nm).padStart(2, "0")}:${String(ns).padStart(2, "0")}`;
+    return {
+      currentDay: day,
+      countdownLabel: info.countdownLabel,
+      nextDayLabel,
+      isSeasonEnded: info.isSeasonEnded,
+    };
+  }, [snapshot.season, ambientNowMs, seasonPreviewElapsedSec]);
+
   const guestPlay = useGuestPlayMode({
     isGuestPreview,
+    currentSeasonDay: seasonPhaseSummary.currentDay,
     initialSnapshot,
     snapshot,
     setSnapshot,
@@ -1043,38 +1076,6 @@ export function GameViewportClient({
     return [...friendlyMarkers, ...enemyMarkers, ...ambientMarkers];
   }, [snapshot.mySquads, snapshot.activeMarches, snapshot.myGenerals, snapshot.allGenerals, enemyStacksByKey, ambientAi.garrisons, guestPlay.activeExpedition, ambientNowMs]);
 
-  const seasonPhaseSummary = useMemo(() => {
-    const elapsedSec = computeDisplay72hElapsedSeconds({
-      clock: {
-        accumulatedGameSeconds: snapshot.season.accumulatedGameSeconds ?? 0,
-        speedMultiplier: snapshot.season.speedMultiplier,
-        speedChangedAtMs: snapshot.season.speedChangedAt
-          ? Date.parse(snapshot.season.speedChangedAt)
-          : ambientNowMs,
-      },
-      nowMs: ambientNowMs,
-      previewOverrideSeconds: seasonPreviewElapsedSec,
-      wrapCycleIfExceeded: true,
-    });
-    const info = getSeasonPhaseInfo(elapsedSec);
-    const day = (Math.max(1, Math.min(3, info.virtualDay)) as 1 | 2 | 3);
-    const nextDayThresholdSec = day * 24 * 3600;
-    const remNextDaySec = Math.max(0, nextDayThresholdSec - info.elapsedSeconds);
-    const nh = Math.floor(remNextDaySec / 3600);
-    const nm = Math.floor((remNextDaySec % 3600) / 60);
-    const ns = Math.floor(remNextDaySec % 60);
-    const nextDayLabel =
-      day >= 3
-        ? "최종 Day 3 (시즌 종료까지)"
-        : `${String(nh).padStart(2, "0")}:${String(nm).padStart(2, "0")}:${String(ns).padStart(2, "0")}`;
-    return {
-      currentDay: day,
-      countdownLabel: info.countdownLabel,
-      nextDayLabel,
-      isSeasonEnded: info.isSeasonEnded,
-    };
-  }, [snapshot.season, ambientNowMs, seasonPreviewElapsedSec]);
-
   // C-9: 시즌 종료 도달 시 달성했으나 미수령한 이벤트 보상 자동 수령!
   useEffect(() => {
     if (isGuestPreview && seasonPhaseSummary.isSeasonEnded) {
@@ -1082,6 +1083,20 @@ export function GameViewportClient({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isGuestPreview, seasonPhaseSummary.isSeasonEnded]);
+
+  // C-12 단일 출처: 게스트 제1군 주장 체력 변동(행군·전투·탐방·회복)을 loopStamina와 동기화!
+  const leadSquadCommanderStamina = useMemo(() => {
+    const firstSq = snapshot.mySquads[0];
+    if (!firstSq?.commanderPgId) return null;
+    const cmd = snapshot.myGenerals.find((pg) => pg.id === firstSq.commanderPgId);
+    return cmd ? cmd.stamina : null;
+  }, [snapshot.mySquads, snapshot.myGenerals]);
+
+  useEffect(() => {
+    if (isGuestPreview && leadSquadCommanderStamina !== null && leadSquadCommanderStamina !== loopStamina) {
+      setLoopStamina(leadSquadCommanderStamina);
+    }
+  }, [isGuestPreview, leadSquadCommanderStamina, loopStamina]);
 
   const { territoryCount: ownedTileCount, roadCount } = useMemo(
     () => countOwnedTilesAndRoads(snapshot.tiles, snapshot.myPlayer?.id),
@@ -2422,6 +2437,7 @@ export function GameViewportClient({
         onStartExpedition={guestPlay.handleStartExpedition}
         onResolveExpeditionChoice={guestPlay.handleResolveExpeditionChoice}
         eventLedger={guestPlay.eventLedger}
+        eventLedgerByDay={guestPlay.eventLedgerByDay}
         claimedEventIds={guestPlay.claimedEventIds}
         unlockedCosmetics={guestPlay.unlockedCosmetics}
         onClaimSeasonEvent={(eventId) =>
@@ -2440,6 +2456,8 @@ export function GameViewportClient({
         stratagemLastUsedAtMs={guestPlay.stratagemLastUsedAtMs}
         activeStratagems={guestPlay.activeStratagems}
         onUseStratagem={guestPlay.handleUseAllianceStratagem}
+        aiDiplomacyState={guestPlay.aiDiplomacyState}
+        onGuestDiplomacyCard={guestPlay.handleSendAiDiplomacyCard}
         onRecruitTroops={(amount: number) =>
           isGuestPreview
             ? guestPlay.handleRecruitTroops(amount)
@@ -2460,7 +2478,9 @@ export function GameViewportClient({
         onCollectTax={isGuestPreview ? guestPlay.handleCollectTax : s5.handleCollectTax}
         onAssignOfficer={s5.handleAssignOfficer}
         onAwakenOrUpgradeTactic={s5.handleAwakenOrUpgradeTactic}
-        onDonateAllianceTech={s5.handleDonateAllianceTech}
+        onDonateAllianceTech={
+          isGuestPreview ? guestPlay.handleDonateAllianceTech : s5.handleDonateAllianceTech
+        }
         onUpdateAllianceNotice={s5.handleUpdateAllianceNotice}
         onSaveSquad={(params) =>
           isGuestPreview

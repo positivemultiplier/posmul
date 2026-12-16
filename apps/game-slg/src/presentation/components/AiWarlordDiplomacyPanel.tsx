@@ -7,8 +7,21 @@ import {
   sendAiDiplomacyCardAction,
   type AiFactionDiplomacyView,
 } from "@/app/actions/ai-diplomacy.actions";
+import {
+  DEFAULT_GUEST_AI_WARLORDS,
+  type GuestAiWarlordTrustState,
+} from "@/application/guest-local-engine";
 import type { AiDiplomacyCardType } from "@/domain/services/ai-ecosystem-policy";
 import { soundEngine } from "../assets/sound-engine";
+
+export interface AiWarlordDiplomacyPanelProps {
+  readonly isGuestPreview?: boolean;
+  readonly aiDiplomacyState?: GuestAiWarlordTrustState;
+  readonly onGuestDiplomacyCard?: (
+    aiFactionId: string,
+    card: AiDiplomacyCardType
+  ) => { readonly ok: true; readonly accepted: boolean; readonly nextTrust: number; readonly letter: string } | { readonly ok: false; readonly error: string };
+}
 
 const CARD_BUTTONS: ReadonlyArray<{
   readonly card: AiDiplomacyCardType;
@@ -26,9 +39,13 @@ const CARD_BUTTONS: ReadonlyArray<{
  * 4계층 살아있는 AI 생태계 · Zero-Free-Text 구조화 외교 서신 패널
  * - L1 역사 대적 AI (보라 · 타협 불가) vs L2 외교 중립 군벌 (호박색 · 4종 카드 외교 가능)
  */
-export function AiWarlordDiplomacyPanel() {
-  const [factions, setFactions] = useState<ReadonlyArray<AiFactionDiplomacyView>>([]);
-  const [loading, setLoading] = useState(true);
+export function AiWarlordDiplomacyPanel({
+  isGuestPreview = false,
+  aiDiplomacyState,
+  onGuestDiplomacyCard,
+}: AiWarlordDiplomacyPanelProps = {}) {
+  const [serverFactions, setServerFactions] = useState<ReadonlyArray<AiFactionDiplomacyView>>([]);
+  const [loading, setLoading] = useState(!isGuestPreview);
   const [lastLetter, setLastLetter] = useState<{
     readonly title: string;
     readonly accepted: boolean;
@@ -38,21 +55,54 @@ export function AiWarlordDiplomacyPanel() {
   const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
+    if (isGuestPreview) {
+      setLoading(false);
+      return;
+    }
     let active = true;
     void getAiWarlordDiplomacyStateAction().then((res) => {
       if (!active) return;
-      if (res.ok) setFactions(res.data);
+      if (res.ok) setServerFactions(res.data);
       else setErrorText(res.error);
       setLoading(false);
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [isGuestPreview]);
+
+  const factions: ReadonlyArray<AiFactionDiplomacyView> = isGuestPreview
+    ? DEFAULT_GUEST_AI_WARLORDS.map((w) => ({
+        id: w.id,
+        playerId: w.id,
+        factionCode: w.factionCode,
+        tier: w.tier,
+        displayTitle: w.displayTitle,
+        diplomacyOpen: w.tier === "L2_WARLORD",
+        trustScore: aiDiplomacyState?.trustByFactionId[w.id] ?? w.trustScore,
+        betrayalCount: 0,
+        activePactCode: aiDiplomacyState?.pactByFactionId[w.id] ?? w.activePactCode,
+        isRetired: w.isRetired,
+        latestProclamation: w.latestProclamation,
+      }))
+    : serverFactions;
 
   const handleSendCard = (faction: AiFactionDiplomacyView, card: AiDiplomacyCardType) => {
     soundEngine.playClick();
     setErrorText(null);
+    if (isGuestPreview && onGuestDiplomacyCard) {
+      const res = onGuestDiplomacyCard(faction.id, card);
+      if (!res.ok) {
+        setErrorText(res.error);
+        return;
+      }
+      setLastLetter({
+        title: `${faction.displayTitle} 회신 서신 (신뢰도 ${res.nextTrust}/100)`,
+        accepted: res.accepted,
+        text: res.letter,
+      });
+      return;
+    }
     startTransition(async () => {
       const res = await sendAiDiplomacyCardAction({
         aiFactionId: faction.id,
@@ -63,9 +113,9 @@ export function AiWarlordDiplomacyPanel() {
         setErrorText(res.error);
         return;
       }
-      setFactions(res.data.factions);
+      setServerFactions(res.data.factions);
       setLastLetter({
-        title: `${faction.displayTitle} 회신 서신 (신뢰도 ${res.data.nextTrust})`,
+        title: `${faction.displayTitle} 회신 서신 (신뢰도 ${res.data.nextTrust}/100)`,
         accepted: res.data.accepted,
         text: res.data.letter,
       });
@@ -113,7 +163,8 @@ export function AiWarlordDiplomacyPanel() {
         <div className="space-y-2">
           {factions.map((f) => {
             const isWarlord = f.tier === "L2_WARLORD";
-            const trustPct = Math.max(0, Math.min(100, (f.trustScore + 100) / 2));
+            // D-14 단일 출처: 신뢰도 0이면 게이지 0%, 100이면 100% 직관 스케일!
+            const trustPct = Math.max(0, Math.min(100, f.trustScore));
             return (
               <div
                 key={f.id}

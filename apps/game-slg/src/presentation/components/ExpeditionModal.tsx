@@ -239,7 +239,13 @@ export function ExpeditionModal({
                     <div>
                       <p className="font-bold">{row.squad.name}</p>
                       <p className="font-mono text-[10.5px] text-slate-400">
-                        병력 {row.squad.troopsCount.toLocaleString()} · 체력 {stam}/100
+                        병력 {row.squad.troopsCount.toLocaleString()} · 체력{" "}
+                        <strong className="text-emerald-300">{stam}</strong>/100
+                        {!blocked && !lowStam && (
+                          <span className="ml-1 text-amber-300">
+                            (출발 시 → {Math.max(0, stam - 10)})
+                          </span>
+                        )}
                       </p>
                     </div>
                     <span

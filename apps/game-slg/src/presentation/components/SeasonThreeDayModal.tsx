@@ -161,7 +161,7 @@ export function SeasonThreeDayModal({
                 <span className="rounded border border-amber-400/50 bg-amber-950/60 px-2 py-0.5 font-mono text-[10.5px] font-black text-amber-200">
                   {phaseInfo.isSeasonEnded
                     ? "00:00:00 · 시즌 종료"
-                    : `남은 시간 ${phaseInfo.countdownLabel} · Day ${phaseInfo.virtualDay}/3`}
+                    : `현재 Day ${phaseInfo.virtualDay} · 남은 시간 ${phaseInfo.countdownLabel}`}
                 </span>
               </div>
               <p className="text-[11px] text-slate-300">

@@ -4,6 +4,7 @@ import { CheckCircle2, Clock, Gift, Lock, ShieldCheck, Sparkles, X } from "lucid
 import {
   evaluateSeasonEvents,
   type EventActionLedger,
+  type EventActionLedgerByDay,
   type SeasonEventId,
 } from "@/domain/services/operations-and-events-policy";
 import { soundEngine } from "../assets/sound-engine";
@@ -13,6 +14,7 @@ interface SeasonEventsModalProps {
   readonly seasonCountdownLabel: string;
   readonly isSeasonEnded: boolean;
   readonly ledger: EventActionLedger;
+  readonly ledgerByDay?: EventActionLedgerByDay;
   readonly claimedEventIds: ReadonlyArray<SeasonEventId>;
   readonly unlockedCosmetics: ReadonlyArray<string>;
   readonly onClaimEvent: (eventId: SeasonEventId) => void;
@@ -30,6 +32,7 @@ export function SeasonEventsModal({
   seasonCountdownLabel,
   isSeasonEnded,
   ledger,
+  ledgerByDay,
   claimedEventIds,
   unlockedCosmetics,
   onClaimEvent,
@@ -38,6 +41,7 @@ export function SeasonEventsModal({
 }: SeasonEventsModalProps) {
   const evaluated = evaluateSeasonEvents({
     ledger,
+    ledgerByDay,
     claimedEventIds,
     currentDay,
     isSeasonEnded,
@@ -74,7 +78,7 @@ export function SeasonEventsModal({
           <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#DFC186]/45 bg-[#141A24] px-3.5 py-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded bg-[#DFC186] px-2 py-0.5 text-[10.5px] font-black text-ink-950">
-                {isSeasonEnded ? "시즌 종료" : `현재 Day ${currentDay} / 3`}
+                {isSeasonEnded ? "시즌 종료" : `현재 Day ${currentDay} 진행 중`}
               </span>
               <span className="inline-flex items-center gap-1 font-mono text-[11px] text-amber-200">
                 <Clock className="h-3.5 w-3.5" /> 시즌 남은 시간: {seasonCountdownLabel}
@@ -106,10 +110,10 @@ export function SeasonEventsModal({
                 phaseStatus === "ACTIVE"
                   ? { label: `Day ${spec.day} 진행 중`, cls: "border-amber-400/60 bg-amber-950/65 text-amber-200" }
                   : phaseStatus === "PAST_COMPLETED"
-                    ? { label: `지난 Day ${spec.day} · 완료`, cls: "border-emerald-400/60 bg-emerald-950/65 text-emerald-200" }
+                    ? { label: `Day ${spec.day} 종료 · 완료 (동결)`, cls: "border-emerald-400/60 bg-emerald-950/65 text-emerald-200" }
                     : phaseStatus === "PAST_INCOMPLETE"
-                      ? { label: `지난 Day ${spec.day} · 미완료`, cls: "border-slate-500/60 bg-slate-900 text-slate-400" }
-                      : { label: `Day ${spec.day} 예정 (사전 달성 가능)`, cls: "border-sky-400/50 bg-sky-950/55 text-sky-200" };
+                      ? { label: `Day ${spec.day} 종료 · 미완료 (동결)`, cls: "border-slate-500/60 bg-slate-900 text-slate-400" }
+                      : { label: `Day ${spec.day} 예정 (해당 Day 행동만 카운트)`, cls: "border-sky-400/50 bg-sky-950/55 text-sky-200" };
 
               return (
                 <div
