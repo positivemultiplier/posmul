@@ -11,6 +11,12 @@
  * - E-18: 대열 중간 명령 실패·중단(목표 선점, 체력 부족 등) 시 대열 중단 + 사유를 전보에 기록
  */
 
+import { HexCoord } from "../value-objects/hex-coord";
+import {
+  calculateLoopStaminaCost,
+  calculateUnifiedMarchDurationSeconds,
+} from "./player-loop-config";
+
 export const MAX_COMMAND_QUEUE_LENGTH = 3;
 
 export type SquadQueueCommandType =
@@ -92,10 +98,11 @@ export function isTerminalQueueCommand(type: SquadQueueCommandType): boolean {
   return SQUAD_QUEUE_COMMAND_SPECS[type].terminalOnly;
 }
 
-/** E-12 · E-13: 초안에 새 명령 추가 가능 여부 검사 */
+/** E-12 · E-13 · 19차 #14: 초안에 새 명령 추가 가능 여부 검사 (같은 타일·같은 명령 중복 예약 차단!) */
 export function validateAppendQueueCommand(
   draft: ReadonlyArray<SquadQueueCommandItem>,
-  nextType: SquadQueueCommandType
+  nextType: SquadQueueCommandType,
+  nextCoord?: { readonly targetQ: number; readonly targetR: number }
 ): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
   if (draft.length >= MAX_COMMAND_QUEUE_LENGTH) {
     return {
@@ -110,7 +117,117 @@ export function validateAppendQueueCommand(
       reason: `[${SQUAD_QUEUE_COMMAND_SPECS[prev.type].label}]은 마지막 명령으로만 배치할 수 있어 뒤에 추가할 수 없습니다.`,
     };
   }
+  if (nextCoord) {
+    const isDuplicate = draft.some(
+      (c) =>
+        c.targetQ === nextCoord.targetQ &&
+        c.targetR === nextCoord.targetR &&
+        c.type === nextType
+    );
+    if (isDuplicate) {
+      return {
+        ok: false,
+        reason: `같은 타일(${nextCoord.targetQ},${nextCoord.targetR})에 동일한 [${SQUAD_QUEUE_COMMAND_SPECS[nextType].label}] 명령은 중복 예약할 수 없습니다.`,
+      };
+    }
+  }
   return { ok: true };
+}
+
+/** 19차 #15 단일 출처: 지령대열 개별 단계 체력 소모(guestDispatchMarch와 100% 동일 공식) */
+export function calculateQueueStepStaminaCost(
+  distanceTiles: number,
+  commandType: SquadQueueCommandType
+): number {
+  const isNonCombat =
+    commandType === "MOVE" ||
+    commandType === "GARRISON" ||
+    commandType === "MINE" ||
+    commandType === "MOBILIZE";
+  return Math.min(
+    35,
+    calculateLoopStaminaCost({
+      distanceTiles: Math.max(1, Math.round(distanceTiles)),
+      includeBattle: !isNonCombat,
+    })
+  );
+}
+
+export interface CommandQueueStepPreview {
+  readonly stepIndex: number;
+  readonly command: SquadQueueCommandItem;
+  readonly originQ: number;
+  readonly originR: number;
+  readonly distanceTiles: number;
+  readonly durationSec: number;
+  readonly staminaCost: number;
+  readonly estimatedArrivalAtMs: number;
+}
+
+export interface CommandQueuePlanPreview {
+  readonly steps: ReadonlyArray<CommandQueueStepPreview>;
+  readonly totalDurationSec: number;
+  readonly totalStaminaCost: number;
+}
+
+/** 19차 #15 · #16: 지령대열 단계별 거리·시간·예상 도착 시각·체력 소모 및 전체 합계 단일 산출 */
+export function estimateCommandQueuePlan(params: {
+  readonly originQ: number;
+  readonly originR: number;
+  readonly commands: ReadonlyArray<SquadQueueCommandItem>;
+  readonly speedMultiplier?: number;
+  readonly nowMs?: number;
+  readonly startStepIndex?: number;
+  readonly activeStepEndsAtMs?: number | null;
+}): CommandQueuePlanPreview {
+  const speedMult = Math.max(1, params.speedMultiplier ?? 1);
+  const baseNowMs = params.nowMs ?? Date.now();
+  const startIdx = Math.max(0, params.startStepIndex ?? 0);
+  let curQ = params.originQ;
+  let curR = params.originR;
+  let cursorMs = baseNowMs;
+  let totalDurationSec = 0;
+  let totalStaminaCost = 0;
+  const steps: CommandQueueStepPreview[] = [];
+
+  for (let i = 0; i < params.commands.length; i++) {
+    const cmd = params.commands[i]!;
+    const dist = Math.max(1, new HexCoord(curQ, curR).distanceTo(new HexCoord(cmd.targetQ, cmd.targetR)));
+    const durationSec = calculateUnifiedMarchDurationSeconds({
+      distanceTiles: dist,
+      onRoad: Boolean(cmd.onRoad),
+      speedMultiplier: speedMult,
+    });
+    const staminaCost = calculateQueueStepStaminaCost(dist, cmd.type);
+
+    let estArrivalMs: number;
+    if (i < startIdx) {
+      estArrivalMs = baseNowMs;
+    } else if (i === startIdx && params.activeStepEndsAtMs) {
+      estArrivalMs = params.activeStepEndsAtMs;
+      cursorMs = Math.max(baseNowMs, params.activeStepEndsAtMs);
+    } else {
+      cursorMs += Math.round(durationSec * 1000);
+      estArrivalMs = cursorMs;
+    }
+
+    steps.push({
+      stepIndex: i,
+      command: cmd,
+      originQ: curQ,
+      originR: curR,
+      distanceTiles: dist,
+      durationSec,
+      staminaCost,
+      estimatedArrivalAtMs: estArrivalMs,
+    });
+    totalDurationSec = Math.round((totalDurationSec + durationSec) * 10) / 10;
+    totalStaminaCost += staminaCost;
+    curQ = cmd.targetQ;
+    curR = cmd.targetR;
+  }
+
+  return { steps, totalDurationSec, totalStaminaCost };
 }
 
 /** E-14: 초안에서 특정 인덱스 명령 삭제 가능 여부 검사 (첫 번째 명령 삭제 불가!) */

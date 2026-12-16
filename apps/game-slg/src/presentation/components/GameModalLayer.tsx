@@ -508,6 +508,7 @@ export function GameModalLayer({
           activeExpedition={activeExpedition}
           incomingEnemyMarches={incomingEnemyMarches}
           activeStratagems={activeStratagems}
+          speedMultiplier={isGuestPreview ? snapshot.season.speedMultiplier : 1}
           commandQueues={commandQueues}
           commandQueueDrafts={commandQueueDrafts}
           onAbortCommandQueue={onAbortCommandQueue}

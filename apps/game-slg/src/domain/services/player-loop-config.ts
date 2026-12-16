@@ -176,8 +176,9 @@ export function calculateLoopMarchDurationSeconds(params: {
 }
 
 /**
- * A-1 · A-2 단일 출처 행군 시간(초): 출진 화면 표시 · 실제 행군 durationSec · 지도 도착 타이머 공통 사용
- * - 일반 8초/타일, 도로 5초/타일, 패배 귀환 6초/타일 (거리 5칸 = 일반 40초 / 도로 25초 / 패배 귀환 30초)
+ * A-1 · A-2 · 19차 #2 단일 출처 행군 시간(초):
+ * - 일반 8초/타일, 도로 5초/타일, 패배 귀환 6초/타일
+ * - 3초 하한으로 뭉개지 않고 실제 계산값(소수점 1자리, 예: 40초 ÷ 30x = 1.3초)을 표시·적용한다.
  */
 export function calculateUnifiedMarchDurationSeconds(params: {
   readonly distanceTiles: number;
@@ -186,17 +187,25 @@ export function calculateUnifiedMarchDurationSeconds(params: {
   readonly speedMultiplier?: number;
   readonly hasRapidMarchStratagem?: boolean;
 }): number {
-  const baseSec = calculateLoopMarchDurationSeconds({
-    distanceTiles: params.distanceTiles,
-    onRoad: params.onRoad,
-    isDefeatReturn: params.isDefeatReturn,
-    troopSpeedFactor: 1.0,
-    speedMultiplier: Math.max(1, params.speedMultiplier ?? 1),
-  });
+  const dist = Math.max(1, Math.round(params.distanceTiles));
+  const secPerTile = params.isDefeatReturn
+    ? PLAYER_LOOP_NUMBERS.MARCH_SEC_PER_TILE_DEFEAT_RETURN
+    : params.onRoad
+      ? PLAYER_LOOP_NUMBERS.MARCH_SEC_PER_TILE_ROAD
+      : PLAYER_LOOP_NUMBERS.MARCH_SEC_PER_TILE_NORMAL;
+  const speedMult = Math.max(1, params.speedMultiplier ?? 1);
+  let rawSec = (dist * secPerTile) / speedMult;
   if (params.hasRapidMarchStratagem && !params.isDefeatReturn) {
-    return Math.max(1, Math.round(baseSec * 0.85));
+    rawSec *= 0.85;
   }
-  return baseSec;
+  const rounded1 = Math.round(rawSec * 10) / 10;
+  return Math.max(0.5, rounded1);
+}
+
+/** 행군 시간 표시 포맷터 (정수면 "40초", 소수면 "1.3초") */
+export function formatMarchSecondsLabel(sec: number): string {
+  const rounded = Math.round(sec * 10) / 10;
+  return Number.isInteger(rounded) ? `${rounded}초` : `${rounded.toFixed(1)}초`;
 }
 
 /** 행군 + 전투 체력 소모 산출 (100 기준: 타일당 2 + 전투당 15) */
@@ -361,32 +370,38 @@ export function predictMarchRoutePlans(params: {
   const detourMinPct = Math.max(PLAYER_LOOP_NUMBERS.WIN_LOSS_MIN_PCT, Number((directMinPct * 0.8).toFixed(2)));
   const detourMaxPct = Math.max(PLAYER_LOOP_NUMBERS.WIN_LOSS_MIN_PCT, Number((directMaxPct * 0.8).toFixed(2)));
 
+  const directPerTile = params.onRoad
+    ? PLAYER_LOOP_NUMBERS.MARCH_SEC_PER_TILE_ROAD
+    : PLAYER_LOOP_NUMBERS.MARCH_SEC_PER_TILE_NORMAL;
+  const detourPerTile = PLAYER_LOOP_NUMBERS.MARCH_SEC_PER_TILE_ROAD;
+  const speedSuffix = speedMult > 1 ? ` ÷ ${speedMult}x` : "";
+
   return {
     direct: {
       mode: "DIRECT",
       label: params.onRoad ? "도로 직행" : "직행 돌파",
       distanceTiles: baseDist,
       marchSeconds: directSec,
-      arrivalAtIso: new Date(nowMs + directSec * 1000).toISOString(),
+      arrivalAtIso: new Date(nowMs + Math.round(directSec * 1000)).toISOString(),
       expectedLossMin: Math.max(1, Math.round(troops * directMinPct)),
       expectedLossMax: Math.max(1, Math.round(troops * directMaxPct)),
       expectedLossPctLabel: `${Math.round(directMinPct * 100)}~${Math.round(directMaxPct * 100)}%`,
       staminaCost: calculateLoopStaminaCost({ distanceTiles: baseDist, includeBattle: true }),
       requiresMidMarchDecision: directSec > 35,
-      summary: `${baseDist}칸 · ${params.onRoad ? "도로 5초/타일" : "일반 8초/타일"} · ${directSec}초 · 행군 중 취소/우회/증원 가능`,
+      summary: `직행 ${baseDist}칸×${directPerTile}초${speedSuffix}=${formatMarchSecondsLabel(directSec)}`,
     },
     detour: {
       mode: "FLANK_DETOUR",
       label: "도로 우회(측면)",
       distanceTiles: detourDist,
       marchSeconds: detourSec,
-      arrivalAtIso: new Date(nowMs + detourSec * 1000).toISOString(),
+      arrivalAtIso: new Date(nowMs + Math.round(detourSec * 1000)).toISOString(),
       expectedLossMin: Math.max(1, Math.round(troops * detourMinPct)),
       expectedLossMax: Math.max(1, Math.round(troops * detourMaxPct)),
       expectedLossPctLabel: `${Math.round(detourMinPct * 100)}~${Math.round(detourMaxPct * 100)}%`,
       staminaCost: calculateLoopStaminaCost({ distanceTiles: detourDist, includeBattle: true }),
       requiresMidMarchDecision: detourSec > 35,
-      summary: `도로 5초/타일 측면 우회(${detourDist}칸 · ${detourSec}초) · 예상 병력 손실 약 20% 경감`,
+      summary: `도로 ${detourDist}칸×${detourPerTile}초${speedSuffix}=${formatMarchSecondsLabel(detourSec)} · 손실 -20%`,
     },
   };
 }

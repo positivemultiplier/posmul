@@ -18,12 +18,16 @@ import {
   type IncomingEnemyMarch,
 } from "@/domain/services/operations-and-events-policy";
 import {
+  estimateCommandQueuePlan,
   MAX_COMMAND_QUEUE_LENGTH,
   SQUAD_QUEUE_COMMAND_SPECS,
   type SquadActiveCommandQueue,
   type SquadQueueCommandItem,
 } from "@/domain/services/command-queue-policy";
-import { PLAYER_LOOP_NUMBERS } from "@/domain/services/player-loop-config";
+import {
+  formatMarchSecondsLabel,
+  PLAYER_LOOP_NUMBERS,
+} from "@/domain/services/player-loop-config";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { soundEngine } from "../assets/sound-engine";
 
@@ -34,6 +38,7 @@ interface MarchFormationModalProps {
   readonly activeExpedition: ActiveExpeditionRun | null;
   readonly incomingEnemyMarches: ReadonlyArray<IncomingEnemyMarch>;
   readonly activeStratagems: ReadonlyArray<ActiveStratagemEffect>;
+  readonly speedMultiplier?: number;
   readonly commandQueues?: Readonly<Record<string, SquadActiveCommandQueue>>;
   readonly commandQueueDrafts?: Readonly<Record<string, ReadonlyArray<SquadQueueCommandItem>>>;
   readonly onAbortCommandQueue?: (squadId: string) => void;
@@ -63,6 +68,7 @@ export function MarchFormationModal({
   activeExpedition,
   incomingEnemyMarches,
   activeStratagems,
+  speedMultiplier = 1,
   commandQueues = {},
   commandQueueDrafts = {},
   onAbortCommandQueue,
@@ -200,7 +206,10 @@ export function MarchFormationModal({
             ) : (
               <div className="space-y-2">
                 {myMarches.map((m) => {
-                  const remSec = Math.max(0, Math.ceil((Date.parse(m.arrivesAt) - nowMs) / 1000));
+                  const remSec = Math.max(
+                    0,
+                    Math.round(((Date.parse(m.arrivesAt) - nowMs) / 1000) * 10) / 10
+                  );
                   const dist = Math.max(
                     1,
                     new HexCoord(m.originQ, m.originR).distanceTo(new HexCoord(m.targetQ, m.targetR))
@@ -235,7 +244,7 @@ export function MarchFormationModal({
                           </button>
                         </div>
                         <p className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-slate-300">
-                          <span className="text-[#FEF08A]">도착까지 {remSec}초</span>
+                          <span className="text-[#FEF08A]">도착까지 {formatMarchSecondsLabel(remSec)}</span>
                           {!isReturn && (
                             <span className={refund.withinWindow ? "text-emerald-300" : "text-slate-400"}>
                               {refund.withinWindow
@@ -285,39 +294,76 @@ export function MarchFormationModal({
               <div className="space-y-2">
                 {Object.values(commandQueues).map((q) => {
                   const sq = squads.find((s) => s.id === q.squadId);
+                  const activeMarch = myMarches.find((m) => m.squadId === q.squadId);
+                  const originQ = activeMarch?.originQ ?? sq?.currentQ ?? player?.homeQ ?? 0;
+                  const originR = activeMarch?.originR ?? sq?.currentR ?? player?.homeR ?? 0;
+                  const plan = estimateCommandQueuePlan({
+                    originQ,
+                    originR,
+                    commands: q.commands,
+                    speedMultiplier,
+                    nowMs,
+                    startStepIndex: q.currentIndex,
+                    activeStepEndsAtMs: activeMarch ? Date.parse(activeMarch.arrivesAt) : null,
+                  });
+                  const remainingStepsCount = Math.max(0, q.commands.length - q.currentIndex - 1);
+                  const formatClock = (ms: number) =>
+                    new Date(ms).toLocaleTimeString("ko-KR", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                      hour12: false,
+                    });
                   return (
                     <div
                       key={q.squadId}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-400/50 bg-amber-950/25 px-3 py-2 text-[11px]"
+                      className="space-y-1.5 rounded border border-amber-400/50 bg-amber-950/25 px-3 py-2 text-[11px]"
                     >
-                      <div className="space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="font-bold text-[#FEF08A]">
-                          {sq?.name ?? q.squadId} · 실행 중 ({q.currentIndex + 1}/{q.commands.length}) — 편집 불가
+                          {sq?.name ?? q.squadId} · 현재 {q.currentIndex + 1}/{q.commands.length}단계 실행 중 · 남은 단계 {remainingStepsCount}개 (총 체력 -{plan.totalStaminaCost})
                         </p>
-                        <div className="flex flex-wrap gap-1">
-                          {q.commands.map((c, idx) => (
-                            <span
-                              key={c.id}
-                              className={`rounded px-1.5 py-px font-mono text-[10px] ${
-                                idx === q.currentIndex
-                                  ? "bg-amber-400 font-black text-ink-950"
-                                  : "bg-slate-800 text-slate-300"
+                        {onAbortCommandQueue && (
+                          <button
+                            type="button"
+                            onClick={() => onAbortCommandQueue(q.squadId)}
+                            className="rounded border border-rose-400/60 bg-rose-950/60 px-2.5 py-1 text-[10.5px] font-bold text-rose-200 hover:bg-rose-900/70"
+                          >
+                            지령대열 중단 (전보 기록)
+                          </button>
+                        )}
+                      </div>
+                      <div className="space-y-1">
+                        {plan.steps.map((st) => {
+                          const isCurrent = st.stepIndex === q.currentIndex;
+                          const isDone = st.stepIndex < q.currentIndex;
+                          return (
+                            <div
+                              key={st.command.id}
+                              className={`flex flex-wrap items-center justify-between gap-2 rounded px-2 py-1 font-mono text-[10px] ${
+                                isCurrent
+                                  ? "border border-amber-400/70 bg-amber-400/20 text-[#FEF08A]"
+                                  : isDone
+                                    ? "bg-slate-900/50 text-slate-500 line-through"
+                                    : "bg-slate-900/70 text-slate-200"
                               }`}
                             >
-                              {idx + 1}.{SQUAD_QUEUE_COMMAND_SPECS[c.type].label}({c.targetQ},{c.targetR})
-                            </span>
-                          ))}
-                        </div>
+                              <span>
+                                {st.stepIndex + 1}단계 [{SQUAD_QUEUE_COMMAND_SPECS[st.command.type].label}] (
+                                {st.command.targetQ},{st.command.targetR}) · {st.distanceTiles}칸 ·{" "}
+                                {formatMarchSecondsLabel(st.durationSec)} · 체력 -{st.staminaCost}
+                              </span>
+                              <span className="text-sky-300">
+                                {isDone
+                                  ? "완료"
+                                  : isCurrent
+                                    ? `진행 중 · 도착 예정 ${formatClock(st.estimatedArrivalAtMs)}`
+                                    : `대기 · 예상 도착 ${formatClock(st.estimatedArrivalAtMs)}`}
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
-                      {onAbortCommandQueue && (
-                        <button
-                          type="button"
-                          onClick={() => onAbortCommandQueue(q.squadId)}
-                          className="rounded border border-rose-400/60 bg-rose-950/60 px-2.5 py-1 text-[10.5px] font-bold text-rose-200 hover:bg-rose-900/70"
-                        >
-                          대열 중단
-                        </button>
-                      )}
                     </div>
                   );
                 })}

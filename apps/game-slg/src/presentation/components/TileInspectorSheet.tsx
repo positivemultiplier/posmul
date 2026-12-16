@@ -16,6 +16,7 @@ import type {
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import {
+  estimateCommandQueuePlan,
   isTerminalQueueCommand,
   MAX_COMMAND_QUEUE_LENGTH,
   SQUAD_QUEUE_COMMAND_SPECS,
@@ -27,6 +28,7 @@ import { evaluateMainCastleEligibility } from "@/domain/services/map-footprint-p
 import type { TileGarrisonStack } from "@/domain/services/garrison-stack-breakthrough.service";
 import {
   calculateUnifiedMarchDurationSeconds,
+  formatMarchSecondsLabel,
   predictMarchRoutePlans,
   resolveEffectiveDefenderPower,
   type MarchRouteMode,
@@ -202,8 +204,9 @@ export function TileInspectorSheet({
       squadGenerals,
       targetTile: tile,
       targetCity: city,
+      morale: expectedMorale,
     });
-  }, [activeSquad, myGenerals, tile, city]);
+  }, [activeSquad, myGenerals, tile, city, expectedMorale]);
 
   const routePlans = useMemo(() => {
     if (!activeSquad) return null;
@@ -477,14 +480,15 @@ export function TileInspectorSheet({
               </select>
 
               {scout && (
-                <div className="rounded-[2px] border border-[#4A5B6E]/60 bg-[#141A22]/90 p-2.5 text-xs">
+                <div className="space-y-1.5 rounded-[2px] border border-[#4A5B6E]/60 bg-[#141A22]/90 p-2.5 text-xs">
+                  {/* 19차 #6: 승률 라벨 + 퍼센트 + 판정 구간(압승/우세/호각/열세) 함께 표시 */}
                   <div className="flex items-center justify-between">
                     <span className="flex items-center gap-1 font-bold text-[#C4D0DC]">
                       <Compass className="h-3.5 w-3.5 text-[#DFC186]" />
-                      전황 정찰 예측
+                      승률 예측 · 판정 구간
                     </span>
                     <span
-                      className={`font-bold ${
+                      className={`font-black ${
                         scout.verdict === "OVERWHELMING"
                           ? "text-emerald-300"
                           : scout.verdict === "FAVORABLE"
@@ -494,10 +498,10 @@ export function TileInspectorSheet({
                               : "text-red-400"
                       }`}
                     >
-                      {scout.label} ({scout.winRatePercent}%)
+                      승률 {scout.winRatePercent}% · {scout.verdictTierLabel} ({scout.label})
                     </span>
                   </div>
-                  <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#222B36]">
+                  <div className="h-1.5 w-full overflow-hidden bg-[#222B36]">
                     <div
                       className={`h-full ${
                         scout.verdict === "OVERWHELMING"
@@ -511,58 +515,75 @@ export function TileInspectorSheet({
                       style={{ width: `${scout.winRatePercent}%` }}
                     />
                   </div>
-                  {/* B-7 단일 출처 전력 분해 표시 (승률 · 예상 손실 · 전투 정산이 이 합계 하나만 사용) */}
-                  <p className="mt-1.5 font-mono text-[10px] text-[#C8D4E0]">
-                    단일 전력{" "}
-                    <strong className="text-[#FFF7E2]">
-                      {scout.effectiveAttackPower.toLocaleString()}
-                    </strong>{" "}
-                    = 병력 {scout.breakdown.troopsPower.toLocaleString()} + 무장{" "}
-                    {scout.breakdown.generalBonus >= 0 ? "+" : ""}
-                    {scout.breakdown.generalBonus.toLocaleString()} + 전법/진형{" "}
-                    {scout.breakdown.tacticSynergyBonus >= 0 ? "+" : ""}
-                    {scout.breakdown.tacticSynergyBonus.toLocaleString()}
-                    {scout.troopCounterMultiplier !== 1
-                      ? ` × 상성 ${scout.troopCounterMultiplier.toFixed(2)}`
-                      : ""}{" "}
-                    <span className="text-slate-400">
-                      vs 수비 {scout.effectiveDefenderPower.toLocaleString()}
-                    </span>
-                  </p>
+                  {/* 19차 #7 · #9 · #10: 아군 전력 분해 · 상성 배율 이유 및 적용 전후 · 수비 측 전력 분해 */}
+                  <div className="space-y-0.5 rounded bg-[#0E131B] px-2 py-1.5 font-mono text-[9.5px] leading-relaxed text-[#C8D4E0]">
+                    <p>
+                      <span className="text-sky-300">아군</span> 기본전력{" "}
+                      <strong className="text-white">{scout.powerBeforeCounter.toLocaleString()}</strong>{" "}
+                      (병력 {scout.breakdown.troopsPower.toLocaleString()} + 무장{" "}
+                      {scout.breakdown.generalBonus >= 0 ? "+" : ""}
+                      {scout.breakdown.generalBonus.toLocaleString()} + 전법/진형{" "}
+                      {scout.breakdown.tacticSynergyBonus >= 0 ? "+" : ""}
+                      {scout.breakdown.tacticSynergyBonus.toLocaleString()})
+                    </p>
+                    <p className="text-amber-200">
+                      상성: {scout.counterReason} · 적용 전{" "}
+                      <strong>{scout.powerBeforeCounter.toLocaleString()}</strong> → 적용 후{" "}
+                      <strong>{scout.powerAfterCounter.toLocaleString()}</strong>
+                      {scout.moraleMultiplier < 1
+                        ? ` → 사기(×${scout.moraleMultiplier.toFixed(2)}) 적용 최종 ${scout.effectiveAttackPower.toLocaleString()}`
+                        : ` (최종 ${scout.effectiveAttackPower.toLocaleString()})`}
+                    </p>
+                    <p>
+                      <span className="text-rose-300">수비</span> 총전력{" "}
+                      <strong className="text-white">{scout.defenderBreakdown.totalPower.toLocaleString()}</strong>{" "}
+                      = 병력 {scout.defenderBreakdown.baseTroops.toLocaleString()} + 시설(
+                      {scout.defenderBreakdown.facilityLabel}) +
+                      {scout.defenderBreakdown.facilityBonus.toLocaleString()} + 지형/수비장 +
+                      {scout.defenderBreakdown.terrainGeneralBonus.toLocaleString()}
+                    </p>
+                  </div>
                   {scout.activeSynergies.length > 0 && (
-                    <p className="mt-1 text-[10px] text-[#F0D395]">
+                    <p className="text-[10px] text-[#F0D395]">
                       발동 인연: {scout.activeSynergies.map((s) => s.title).join(" · ")}
                     </p>
                   )}
                 </div>
               )}
 
-              {/* 출진 전 예상 사기(Morale) 배지 */}
-              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-[2px] border border-[#4A5B6E]/60 bg-[#141A22]/90 px-2.5 py-1.5 text-[11px]">
-                <span className="flex items-center gap-1.5 font-semibold text-[#C8D4E0]">
-                  <Flag className="h-3.5 w-3.5 text-[#DFC186]" />
-                  <span>
-                    예상 사기 <strong className="font-mono text-[#FFF7E2]">{expectedMorale}%</strong>
+              {/* 19차 #11: 출진 전 예상 사기(Morale) 수치 의미와 전투 영향 한 줄 설명 (실제 정산 동일 적용) */}
+              <div className="space-y-0.5 rounded-[2px] border border-[#4A5B6E]/60 bg-[#141A22]/90 px-2.5 py-1.5 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="flex items-center gap-1.5 font-semibold text-[#C8D4E0]">
+                    <Flag className="h-3.5 w-3.5 text-[#DFC186]" />
+                    <span>
+                      예상 사기 <strong className="font-mono text-[#FFF7E2]">{expectedMorale}%</strong>
+                    </span>
+                    <span className="font-mono text-[10px] text-[#9EB0C4]">
+                      ({dispatchOrigin?.isGarrisoned ? "주둔지 " : ""}거리 {marchDistance}칸 · ×{moraleMultiplier.toFixed(2)})
+                    </span>
                   </span>
-                  <span className="font-mono text-[10px] text-[#9EB0C4]">
-                    ({dispatchOrigin?.isGarrisoned ? "주둔지 " : ""}거리 {marchDistance}칸 · ×{moraleMultiplier.toFixed(2)})
-                  </span>
-                </span>
-                <span
-                  className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-bold ${
-                    expectedMorale >= 100
-                      ? "border-emerald-400/55 bg-emerald-950/65 text-emerald-200"
+                  <span
+                    className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-bold ${
+                      expectedMorale >= 100
+                        ? "border-emerald-400/55 bg-emerald-950/65 text-emerald-200"
+                        : expectedMorale < 85
+                          ? "border-orange-400/55 bg-orange-950/65 text-orange-200"
+                          : "border-[#DFC186]/55 bg-[#2B251A] text-[#F0D395]"
+                    }`}
+                  >
+                    {expectedMorale >= 100
+                      ? "사기 100% (페널티 없음)"
                       : expectedMorale < 85
-                        ? "border-orange-400/55 bg-orange-950/65 text-orange-200"
-                        : "border-[#DFC186]/55 bg-[#2B251A] text-[#F0D395]"
-                  }`}
-                >
-                  {expectedMorale >= 100
-                    ? "요새 보급 · 사기 100%"
-                    : expectedMorale < 85
-                      ? "원거리 행군 · 전진 요새 권장"
-                      : `행군 사기 ${expectedMorale}%`}
-                </span>
+                        ? "원거리 사기 저하 · 전진 막사 권장"
+                        : `행군 사기 ${expectedMorale}%`}
+                  </span>
+                </div>
+                {scout && (
+                  <p className="text-[9.5px] text-slate-300">
+                    ※ {scout.moraleImpactSummary}
+                  </p>
+                )}
               </div>
 
               {/* C-13: 출진 전 예상 손실 · 예상 도착 시각 · 직행 vs 우회 선택지 */}
@@ -587,15 +608,16 @@ export function TileInspectorSheet({
                         >
                           <div className="flex items-center justify-between gap-1 font-black">
                             <span className="whitespace-normal break-keep">{plan.label}</span>
-                            <span className="shrink-0 font-mono text-[10px]">{plan.marchSeconds}초</span>
+                            <span className="shrink-0 font-mono text-[10px]">
+                              {formatMarchSecondsLabel(plan.marchSeconds)}
+                            </span>
                           </div>
                           <p className="mt-0.5 whitespace-normal break-keep text-[9.5px] leading-snug opacity-90">
                             예상 손실 {plan.expectedLossMin}~{plan.expectedLossMax}명 ({plan.expectedLossPctLabel}) · 체력 -{plan.staminaCost}
                           </p>
-                          <p className="mt-0.5 whitespace-normal break-keep text-[9px] leading-snug text-slate-300/90">
-                            {plan.mode === "FLANK_DETOUR"
-                              ? `도로 5초/타일${season.speedMultiplier > 1 ? ` · ${season.speedMultiplier}x` : ""} · 손실 -20%`
-                              : `${tile.isRoad || roadStepCount > 0 ? "도로 5초/타일" : "일반 8초/타일"}${season.speedMultiplier > 1 ? ` · ${season.speedMultiplier}x` : ""}`}
+                          {/* 19차 #5: 실제 타일 수와 구간별 시간 분해 표시 (예: 직행 5칸×8초=40초 / 도로 7칸×5초=35초) */}
+                          <p className="mt-0.5 whitespace-normal break-keep font-mono text-[9px] leading-snug text-slate-300/95">
+                            {plan.summary}
                           </p>
                         </button>
                       );
@@ -603,7 +625,7 @@ export function TileInspectorSheet({
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-300">
                     <span>
-                      예상 손실:{" "}
+                      예상 손실({city ? city.name : `${TERRAIN_KR[tile.terrain] ?? tile.terrain} Lv.${tile.resourceLevel}`} 기준):{" "}
                       <strong className="font-mono text-rose-300">
                         {activeRoutePlan.expectedLossMin}~{activeRoutePlan.expectedLossMax}명 ({activeRoutePlan.expectedLossPctLabel})
                       </strong>
@@ -658,9 +680,9 @@ export function TileInspectorSheet({
                         ? "주둔지 연쇄 개척 출진"
                         : "인접 영토 개척 출진"}
                 {activeRoutePlan
-                  ? ` (${activeRoutePlan.marchSeconds}초 · ${activeRoutePlan.label})`
+                  ? ` (${formatMarchSecondsLabel(activeRoutePlan.marchSeconds)} · ${activeRoutePlan.label})`
                   : estSeconds !== null
-                    ? ` (${estSeconds}초)`
+                    ? ` (${formatMarchSecondsLabel(estSeconds)})`
                     : ""}
               </button>
 
@@ -755,38 +777,56 @@ export function TileInspectorSheet({
                             + 이 타일 대열 추가
                           </button>
                         </div>
-                        {draft.length > 0 && (
-                          <div className="space-y-1">
-                            {draft.map((cmd, idx) => (
-                              <div
-                                key={cmd.id}
-                                className="flex items-center justify-between gap-1 rounded border border-slate-700/80 bg-slate-900/80 px-2 py-1 text-[10px]"
+                        {draft.length > 0 && (() => {
+                          const qOriginQ = dispatchOrigin?.q ?? myPlayer.homeQ;
+                          const qOriginR = dispatchOrigin?.r ?? myPlayer.homeR;
+                          const planPreview = estimateCommandQueuePlan({
+                            originQ: qOriginQ,
+                            originR: qOriginR,
+                            commands: draft,
+                            speedMultiplier: Math.max(1, season.speedMultiplier ?? 1),
+                          });
+                          return (
+                            <div className="space-y-1">
+                              {planPreview.steps.map((st, idx) => (
+                                <div
+                                  key={st.command.id}
+                                  className="flex items-center justify-between gap-1 rounded border border-slate-700/80 bg-slate-900/80 px-2 py-1 text-[10px]"
+                                >
+                                  <span className="font-mono text-slate-200">
+                                    {idx + 1}. [{SQUAD_QUEUE_COMMAND_SPECS[st.command.type].label}]{" "}
+                                    {st.command.targetLabel}{" "}
+                                    <span className="text-sky-300">
+                                      ({st.distanceTiles}칸·{formatMarchSecondsLabel(st.durationSec)}·체력-{st.staminaCost})
+                                    </span>
+                                  </span>
+                                  {idx === 0 ? (
+                                    <span className="shrink-0 text-[9px] text-slate-400">1번 삭제불가</span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => onRemoveQueueDraft(activeSquad.id, idx)}
+                                      className="shrink-0 rounded border border-rose-400/50 px-1.5 py-px text-[9px] text-rose-300 hover:bg-rose-950/60"
+                                    >
+                                      삭제
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                              <p className="font-mono text-[9.5px] text-amber-200">
+                                총 예상 소요 {formatMarchSecondsLabel(planPreview.totalDurationSec)} · 총 예상 체력 소모{" "}
+                                <strong>-{planPreview.totalStaminaCost}</strong> (실제 단계별 차감 합계와 동일 · 중복 예약 차단)
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => onStartCommandQueue(activeSquad.id)}
+                                className="tactics-btn-gold w-full rounded py-1.5 text-[11px] font-black"
                               >
-                                <span className="font-mono text-slate-200">
-                                  {idx + 1}. [{SQUAD_QUEUE_COMMAND_SPECS[cmd.type].label}] {cmd.targetLabel}
-                                </span>
-                                {idx === 0 ? (
-                                  <span className="text-[9px] text-slate-400">1번 삭제불가</span>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => onRemoveQueueDraft(activeSquad.id, idx)}
-                                    className="rounded border border-rose-400/50 px-1.5 py-px text-[9px] text-rose-300 hover:bg-rose-950/60"
-                                  >
-                                    삭제
-                                  </button>
-                                )}
-                              </div>
-                            ))}
-                            <button
-                              type="button"
-                              onClick={() => onStartCommandQueue(activeSquad.id)}
-                              className="tactics-btn-gold w-full rounded py-1.5 text-[11px] font-black"
-                            >
-                              🧭 지령대열 {draft.length}단계 순차 실행 (대열 중 자동 징병 없음)
-                            </button>
-                          </div>
-                        )}
+                                🧭 지령대열 {draft.length}단계 순차 실행 (총 체력 -{planPreview.totalStaminaCost})
+                              </button>
+                            </div>
+                          );
+                        })()}
                       </>
                     )}
                   </div>

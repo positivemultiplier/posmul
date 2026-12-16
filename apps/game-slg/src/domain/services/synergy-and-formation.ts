@@ -1,5 +1,11 @@
 import type { GeneralEntity, HexTileEntity, PlayerGeneralEntity, SquadEntity } from "../entities/game-models";
-import { getAptitudeMultiplier, getTroopCounterMultiplier, type TroopType } from "../value-objects/troop-type";
+import {
+  getAptitudeMultiplier,
+  getTroopCounterMultiplier,
+  TROOP_LABELS,
+  type TroopType,
+} from "../value-objects/troop-type";
+import { getMoraleCombatMultiplier } from "./morale-and-wounded";
 import { resolveEffectiveDefenderPower } from "./player-loop-config";
 
 /** 삼국지 14 / 천하결전 5대 전술 진형 */
@@ -675,15 +681,79 @@ export interface SquadPowerBreakdown {
   readonly totalPower: number;
 }
 
+/** 19차 #9 수비 측 전력 분해: 아군 총전력과 같은 기준으로 병력/시설/보정 비교 */
+export interface DefenderPowerBreakdown {
+  readonly baseTroops: number;
+  readonly facilityBonus: number;
+  readonly terrainGeneralBonus: number;
+  readonly totalPower: number;
+  readonly facilityLabel: string;
+}
+
 export interface ScoutEstimateResult {
   readonly winRatePercent: number;
   readonly verdict: "OVERWHELMING" | "FAVORABLE" | "EVEN" | "RISKY";
+  readonly verdictTierLabel: "압승" | "우세" | "호각" | "열세";
   readonly label: string;
   readonly activeSynergies: ActiveSynergyBonus[];
   readonly effectiveAttackPower: number;
   readonly effectiveDefenderPower: number;
   readonly breakdown: SquadPowerBreakdown;
+  readonly defenderBreakdown: DefenderPowerBreakdown;
+  readonly attackerTroopType: TroopType;
+  readonly defenderTroopType: TroopType;
+  readonly powerBeforeCounter: number;
+  readonly powerAfterCounter: number;
   readonly troopCounterMultiplier: number;
+  readonly counterReason: string;
+  readonly morale: number;
+  readonly moraleMultiplier: number;
+  readonly moraleImpactSummary: string;
+}
+
+/** 19차 #9: 수비 전력(resolveEffectiveDefenderPower 단일 총합)을 병력/시설/지형·수비장 보정으로 투명 분해 */
+export function resolveDefenderPowerBreakdown(
+  targetTile: HexTileEntity,
+  targetCity?: { readonly garrisonPower: number } | null
+): DefenderPowerBreakdown {
+  const totalPower = resolveEffectiveDefenderPower(targetTile, targetCity);
+  const facilityRate = targetCity
+    ? 0.15
+    : targetTile.terrain === "PASS"
+      ? 0.1
+      : targetTile.buildingType === "FORT" || targetTile.buildingType === "BARRICADE"
+        ? 0.08
+        : 0;
+  const terrainRate = targetTile.resourceLevel >= 5 ? 0.1 : 0.06;
+  const facilityBonus = Math.round(totalPower * facilityRate);
+  const terrainGeneralBonus = Math.round(totalPower * terrainRate);
+  const baseTroops = Math.max(1, totalPower - facilityBonus - terrainGeneralBonus);
+  const facilityLabel = targetCity
+    ? "성벽 방어시설"
+    : targetTile.terrain === "PASS"
+      ? "관문 요새"
+      : targetTile.buildingType === "FORT"
+        ? "방어 막사"
+        : "시설 없음";
+  return {
+    baseTroops,
+    facilityBonus,
+    terrainGeneralBonus,
+    totalPower,
+    facilityLabel,
+  };
+}
+
+function describeTroopCounterReason(attacker: TroopType, defender: TroopType, mult: number): string {
+  const atkLabel = TROOP_LABELS[attacker] ?? attacker;
+  const defLabel = TROOP_LABELS[defender] ?? defender;
+  if (mult > 1.01) {
+    return `${atkLabel}이(가) ${defLabel}에 유리 (상성 우세 ×${mult.toFixed(2)})`;
+  }
+  if (mult < 0.99) {
+    return `${defLabel}이(가) ${atkLabel}을(를) 카운터 (상성 불리 ×${mult.toFixed(2)})`;
+  }
+  return `${atkLabel} vs ${defLabel} 무상성 (×1.00)`;
 }
 
 /**
@@ -753,20 +823,32 @@ export function calculateEffectiveSquadPower(params: {
   return { effectivePower: totalPower, breakdown, synergies, qualityMultiplier };
 }
 
-/** 출진 전 정찰/승률 예측 계산 (B-5 · B-6 · B-7: 전력 분해 · 승률 · 전투 시뮬레이터 단일 출처!) */
+/** 출진 전 정찰/승률 예측 계산 (19차 #6~#11: 승률·구간·수비분해·상성이유·사기배율 단일 출처!) */
 export function estimateBattleOdds(params: {
   readonly squad: SquadEntity;
   readonly squadGenerals: ReadonlyArray<PlayerGeneralEntity>;
   readonly targetTile: HexTileEntity;
   readonly targetCity?: { readonly garrisonPower: number } | null;
+  readonly morale?: number;
 }): ScoutEstimateResult {
-  const { squad, squadGenerals, targetTile, targetCity = null } = params;
+  const { squad, squadGenerals, targetTile, targetCity = null, morale = 100 } = params;
   const power = calculateEffectiveSquadPower({ squad, squadGenerals });
 
   const defTroop: TroopType = targetTile.cityId ? "SHIELD" : "SPEAR";
   const counter = getTroopCounterMultiplier(squad.troopType, defTroop);
-  const effectiveAttackPower = Math.max(1, Math.round(power.breakdown.totalPower * counter));
-  const effectiveDefenderPower = resolveEffectiveDefenderPower(targetTile, targetCity);
+  const powerBeforeCounter = power.breakdown.totalPower;
+  const powerAfterCounter = Math.max(1, Math.round(powerBeforeCounter * counter));
+  const clampedMorale = Math.max(40, Math.min(100, Math.round(morale)));
+  const moraleMultiplier = getMoraleCombatMultiplier(clampedMorale);
+  const effectiveAttackPower = Math.max(1, Math.round(powerAfterCounter * moraleMultiplier));
+
+  const defenderBreakdown = resolveDefenderPowerBreakdown(targetTile, targetCity);
+  const effectiveDefenderPower = defenderBreakdown.totalPower;
+  const counterReason = describeTroopCounterReason(squad.troopType, defTroop, counter);
+  const moraleImpactSummary =
+    clampedMorale >= 100
+      ? `사기 100% (×1.00) — 전투력 페널티 없음 (실제 정산 동일 적용)`
+      : `사기 ${clampedMorale}% (×${moraleMultiplier.toFixed(2)}) — 장거리 행군 사기 저하로 공격·방어력 ${Math.round((1 - moraleMultiplier) * 100)}% 감소 (실제 정산 동일 적용)`;
 
   // B-5 단일 승률 공식: 전력비 1.00 = 55%, 1.25 = 75%, 1.45+ = 85%+ (실제 전투 우세 판정과 100% 연동)
   const powerRatio = effectiveAttackPower / Math.max(1, effectiveDefenderPower);
@@ -776,50 +858,32 @@ export function estimateBattleOdds(params: {
       : 55 - Math.min(47, (1.0 - powerRatio) * 95);
   const winRatePercent = Math.max(8, Math.min(96, Math.round(rawWinPct)));
 
-  if (winRatePercent >= 80) {
-    return {
-      winRatePercent,
-      verdict: "OVERWHELMING",
-      label: "압승 예상",
-      activeSynergies: power.synergies,
-      effectiveAttackPower,
-      effectiveDefenderPower,
-      breakdown: power.breakdown,
-      troopCounterMultiplier: counter,
-    };
-  }
-  if (winRatePercent >= 62) {
-    return {
-      winRatePercent,
-      verdict: "FAVORABLE",
-      label: "승세 우위",
-      activeSynergies: power.synergies,
-      effectiveAttackPower,
-      effectiveDefenderPower,
-      breakdown: power.breakdown,
-      troopCounterMultiplier: counter,
-    };
-  }
-  if (winRatePercent >= 45) {
-    return {
-      winRatePercent,
-      verdict: "EVEN",
-      label: "치열한 접전",
-      activeSynergies: power.synergies,
-      effectiveAttackPower,
-      effectiveDefenderPower,
-      breakdown: power.breakdown,
-      troopCounterMultiplier: counter,
-    };
-  }
-  return {
+  const common = {
     winRatePercent,
-    verdict: "RISKY",
-    label: "열세 · 병력 보강 권장",
     activeSynergies: power.synergies,
     effectiveAttackPower,
     effectiveDefenderPower,
     breakdown: power.breakdown,
+    defenderBreakdown,
+    attackerTroopType: squad.troopType,
+    defenderTroopType: defTroop,
+    powerBeforeCounter,
+    powerAfterCounter,
     troopCounterMultiplier: counter,
+    counterReason,
+    morale: clampedMorale,
+    moraleMultiplier,
+    moraleImpactSummary,
   };
+
+  if (winRatePercent >= 80) {
+    return { ...common, verdict: "OVERWHELMING", verdictTierLabel: "압승", label: "압승 예상" };
+  }
+  if (winRatePercent >= 62) {
+    return { ...common, verdict: "FAVORABLE", verdictTierLabel: "우세", label: "우세 예상" };
+  }
+  if (winRatePercent >= 45) {
+    return { ...common, verdict: "EVEN", verdictTierLabel: "호각", label: "호각 접전" };
+  }
+  return { ...common, verdict: "RISKY", verdictTierLabel: "열세", label: "열세 · 보강 권장" };
 }

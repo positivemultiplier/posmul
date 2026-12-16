@@ -8,6 +8,7 @@ import type {
   SeasonConfig,
 } from "@/domain/entities/game-models";
 import { computeSyncedResources } from "@/domain/services/resource-sync.service";
+import { resolveStorageCapBreakdown } from "@/domain/services/castle-buildings-policy";
 import {
   computeDisplay72hElapsedSeconds,
   getSeasonPhaseInfo,
@@ -30,6 +31,8 @@ interface TopResourceBarProps {
   readonly roadCount?: number;
   readonly loungeSelection?: SeasonLoungeSelection | null;
   readonly seasonPreviewElapsedSec?: number | null;
+  readonly isGuestPreview?: boolean;
+  readonly onChangeGuestSpeed?: (spd: 1 | 5 | 30) => void;
   readonly resourceDelta?: {
     readonly food: number;
     readonly wood: number;
@@ -63,6 +66,8 @@ export function TopResourceBar({
   roadCount = 0,
   loungeSelection = null,
   seasonPreviewElapsedSec = null,
+  isGuestPreview = false,
+  onChangeGuestSpeed,
   resourceDelta,
   onOpenSeasonModal,
   onOpenSubscriptionCosmetics,
@@ -85,9 +90,20 @@ export function TopResourceBar({
     return () => window.clearInterval(id);
   }, []);
 
-  // C-8 · C-9 · C-10 단일 출처: 상단바 표시 시간당 생산량과 실제 증가 속도를 동일한 season.speedMultiplier로 일치!
-  const effectiveResourceSpeed = Math.max(1, season.speedMultiplier ?? 1);
-  const rawLiveRes = player ? computeSyncedResources(player, effectiveResourceSpeed, nowMs) : null;
+  // 19차 #1 · #2 · #12 · #13 단일 출처:
+  // - 로그인·실시즌은 공정성을 위해 1x 고정, 게스트 DEMO에서만 체험 배속(1x/5x/30x) 반영!
+  // - 자원 상한은 창고 레벨 단일 공식(기본 3만 + 창고Lv×1만)으로 통일해 분해 표시!
+  const effectiveResourceSpeed = isGuestPreview
+    ? Math.max(1, season.speedMultiplier ?? 1)
+    : 1;
+  const storageBreakdown = resolveStorageCapBreakdown(player?.buildings?.warehouse ?? 2);
+  const storageCap = storageBreakdown.totalCap;
+  const normalizedPlayerForSync = player
+    ? { ...player, storageCap }
+    : null;
+  const rawLiveRes = normalizedPlayerForSync
+    ? computeSyncedResources(normalizedPlayerForSync, effectiveResourceSpeed, nowMs)
+    : null;
   const liveRes = rawLiveRes
     ? {
         wood: Math.max(0, rawLiveRes.wood + (resourceDelta?.wood ?? 0)),
@@ -97,7 +113,6 @@ export function TopResourceBar({
         gold: rawLiveRes.gold,
       }
     : null;
-  const storageCap = player?.storageCap ?? 50000;
   const cappedResourceNames =
     liveRes && player
       ? [
@@ -251,7 +266,7 @@ export function TopResourceBar({
             rate={Math.round((player.hourlyRates.food ?? 0) * effectiveResourceSpeed)}
           />
           <span
-            title={`자원별 보관 상한 ${storageCap.toLocaleString()} (상한 도달/초과 시 기존 초과분은 보존하되 추가 생산 중단 · 보상 초과분 손실)`}
+            title={`자원 보관 상한 단일 공식: ${storageBreakdown.formulaLabel} (상한 도달/초과 시 기존 초과분 보존 · 추가 생산 중단)`}
             className={`hidden rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-bold xl:inline ${
               cappedResourceNames.length > 0
                 ? "border-rose-400/70 bg-rose-950/80 text-rose-200 animate-pulse"
@@ -260,7 +275,7 @@ export function TopResourceBar({
           >
             {cappedResourceNames.length > 0
               ? `⚠️ ${cappedResourceNames.join("·")} 상한(${formatCompactNum(storageCap)}) 생산 중단`
-              : `상한 ${formatCompactNum(storageCap)}`}
+              : `상한 ${formatCompactNum(storageCap)} (기본3만+창고Lv.${storageBreakdown.warehouseLevel})`}
           </span>
         </div>
       ) : (
@@ -319,25 +334,43 @@ export function TopResourceBar({
           </span>
         </button>
 
-        {/* 배속 표시 (C-9: 생산·행군·타이머 공통 배속 명시) */}
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.playClick();
-            if (season.isTestSandbox !== false && onOpenDevLab) {
-              onOpenDevLab();
-            }
-          }}
-          title={`현재 ${Math.round(season.speedMultiplier)}x 배속 적용 (생산·행군·타이머 공통 · 클릭 시 테스트실)`}
-          className={`flex h-7 items-center gap-0.5 rounded border px-1.5 font-mono text-[10px] font-black transition ${
-            isAccelerated
-              ? "border-emerald-400/70 bg-emerald-950/75 text-emerald-200"
-              : "border-slate-600/70 bg-slate-900/85 text-slate-200 hover:border-amber-300"
-          }`}
-        >
-          <Gauge className="h-3 w-3 text-amber-300" />
-          <span>{Math.round(season.speedMultiplier)}x</span>
-        </button>
+        {/* 19차 #1 · #2: 게스트 DEMO 전용 체험 배속(1x/5x/30x) · 로그인/실시즌 1x 공정 고정 */}
+        {isGuestPreview && onChangeGuestSpeed ? (
+          <div
+            title="게스트 DEMO 체험 배속 (행군·생산·건설·탐방·전투 공통 적용 · 로그인 실시즌은 1x 고정)"
+            className="flex h-7 items-center gap-0.5 rounded border border-amber-400/45 bg-slate-950/90 px-1 font-mono text-[10px]"
+          >
+            <Gauge className="mr-0.5 h-3 w-3 text-amber-300" />
+            {([1, 5, 30] as const).map((spd) => {
+              const active = Math.round(effectiveResourceSpeed) === spd;
+              return (
+                <button
+                  key={spd}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onChangeGuestSpeed(spd);
+                  }}
+                  className={`rounded px-1.5 py-0.5 font-black transition ${
+                    active
+                      ? "bg-amber-400 text-ink-950"
+                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                  }`}
+                >
+                  {spd}x
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div
+            title="로그인·실시즌 공정성 원칙에 따라 기본 1x로 고정됩니다"
+            className="flex h-7 items-center gap-0.5 rounded border border-slate-600/70 bg-slate-900/85 px-1.5 font-mono text-[10px] font-black text-slate-200"
+          >
+            <Gauge className="h-3 w-3 text-emerald-300" />
+            <span>1x 고정</span>
+          </div>
+        )}
 
         {onOpenSettings && (
           <button

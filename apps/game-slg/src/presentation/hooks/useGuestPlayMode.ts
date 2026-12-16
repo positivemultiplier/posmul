@@ -6,6 +6,7 @@ import {
   applyGuestPlayStateToSnapshot,
   clearGuestPlayStorage,
   guestAbandonTile,
+  guestAbortCommandQueue,
   guestAdvanceCommandQueues,
   guestApplyLoungeSelection,
   guestApplyResourceDelta,
@@ -46,6 +47,7 @@ import {
   guestUseAllianceStratagem,
   loadGuestPlayState,
   saveGuestPlayState,
+  syncGuestPlayerResources,
   GUEST_PLAY_STORAGE_VERSION,
   type GuestAiWarlordTrustState,
   type GuestBattleResolvedEvent,
@@ -175,6 +177,7 @@ export function useGuestPlayMode({
   const [commandQueues, setCommandQueues] = useState<Record<string, SquadActiveCommandQueue>>({});
   const [commandQueueDrafts, setCommandQueueDrafts] = useState<Record<string, SquadQueueCommandItem[]>>({});
   const [marchQueueMeta, setMarchQueueMeta] = useState<Record<string, GuestMarchQueueMeta>>({});
+  const [speedExplicitlySetByUser, setSpeedExplicitlySetByUser] = useState<boolean>(false);
   const [lastBattleEvent, setLastBattleEvent] = useState<GuestBattleResolvedEvent | null>(null);
   const [hydrated, setHydrated] = useState<boolean>(!isGuestPreview);
 
@@ -277,6 +280,7 @@ export function useGuestPlayMode({
       setCommandQueues(saved.commandQueues ?? {});
       setCommandQueueDrafts(saved.commandQueueDrafts ?? {});
       setMarchQueueMeta(saved.marchQueueMeta ?? {});
+      setSpeedExplicitlySetByUser(saved.speedExplicitlySetByUser === true);
       setSnapshot(merged);
       onHydrateGuestExtras({
         loungeSelection: saved.loungeSelection,
@@ -296,6 +300,7 @@ export function useGuestPlayMode({
       seasonId: snapshot.season.id,
       savedAtIso: new Date().toISOString(),
       speedMultiplier: snapshot.season.speedMultiplier ?? 1,
+      speedExplicitlySetByUser,
       myPlayer: snapshot.myPlayer,
       myGenerals: snapshot.myGenerals,
       mySquads: snapshot.mySquads,
@@ -355,6 +360,7 @@ export function useGuestPlayMode({
     commandQueues,
     commandQueueDrafts,
     marchQueueMeta,
+    speedExplicitlySetByUser,
   ]);
 
   // 3) 게스트 실시간 행군 도착 정산 + 내성 건물 업그레이드 자동 완료 틱 (800ms)
@@ -455,7 +461,7 @@ export function useGuestPlayMode({
         setLastBattleEvent(resolved.events[resolved.events.length - 1] ?? null);
         onBattleResolvedEvents(resolved.events);
       }
-    }, 800);
+    }, 300);
     return () => window.clearInterval(id);
   }, [isGuestPreview, hydrated, setSnapshot, onBattleResolvedEvents, showToast]);
 
@@ -488,6 +494,7 @@ export function useGuestPlayMode({
     setCommandQueues({});
     setCommandQueueDrafts({});
     setMarchQueueMeta({});
+    setSpeedExplicitlySetByUser(false);
     setLastBattleEvent(null);
     setSnapshot(initialSnapshot);
     onResetExtras();
@@ -866,12 +873,25 @@ export function useGuestPlayMode({
 
   const handleChangeSpeed = useCallback(
     (spd: 1 | 5 | 10 | 30) => {
-      setSnapshot((prev) => ({
-        ...prev,
-        season: { ...prev.season, speedMultiplier: spd },
-      }));
+      const nowMs = Date.now();
+      setSpeedExplicitlySetByUser(true);
+      setSnapshot((prev) => {
+        // 19차 #13: 배속 변경 직전 기존 배속으로 자원을 정산해 lastSyncedAt을 리셋(배속 전환 순간 과거 소급 튐 0건!)
+        const prevSpeed = Math.max(1, prev.season.speedMultiplier ?? 1);
+        const syncedPlayer = prev.myPlayer
+          ? syncGuestPlayerResources(prev.myPlayer, nowMs, prevSpeed)
+          : prev.myPlayer;
+        return {
+          ...prev,
+          myPlayer: syncedPlayer,
+          players: syncedPlayer
+            ? [...prev.players.filter((p) => p.id !== syncedPlayer.id), syncedPlayer]
+            : prev.players,
+          season: { ...prev.season, speedMultiplier: spd },
+        };
+      });
       soundEngine.playClick();
-      showToast("ok", `게스트 로컬 시계 배속을 ${spd}x로 전환했습니다.`);
+      showToast("ok", `게스트 체험 배속을 ${spd}x로 전환했습니다 (행군·생산·건설·탐방·전투 공통 적용).`);
     },
     [setSnapshot, showToast]
   );
@@ -1331,7 +1351,10 @@ export function useGuestPlayMode({
         return;
       }
       const curDraft = commandQueueDraftsRef.current[squadId] ?? [];
-      const check = validateAppendQueueCommand(curDraft, item.type);
+      const check = validateAppendQueueCommand(curDraft, item.type, {
+        targetQ: item.targetQ,
+        targetR: item.targetR,
+      });
       if (!check.ok) {
         showToast("err", check.reason);
         return;
@@ -1400,16 +1423,21 @@ export function useGuestPlayMode({
 
   const handleAbortCommandQueue = useCallback(
     (squadId: string) => {
-      if (!commandQueuesRef.current[squadId]) return;
-      setCommandQueues((prev) => {
-        const next = { ...prev };
-        delete next[squadId];
-        return next;
+      const res = guestAbortCommandQueue({
+        snapshot: snapshotRef.current,
+        squadId,
+        commandQueues: commandQueuesRef.current,
       });
-      soundEngine.playClick();
-      showToast("ok", "지령대열 예약을 중단했습니다. (현재 진행 중인 행군은 유지됩니다)");
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        setCommandQueues(res.commandQueues);
+        soundEngine.playClick();
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
     },
-    [showToast]
+    [setSnapshot, showToast]
   );
 
   return {

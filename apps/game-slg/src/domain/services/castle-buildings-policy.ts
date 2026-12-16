@@ -54,6 +54,35 @@ export interface CastleExtraLevels {
 
 export const MAX_CASTLE_UPGRADE_WAIT_SEC = 90;
 
+export const STORAGE_CAP_BASE = 30_000;
+export const STORAGE_CAP_PER_WAREHOUSE_LV = 10_000;
+
+export interface StorageCapBreakdown {
+  readonly baseCap: number;
+  readonly warehouseLevel: number;
+  readonly warehouseBonus: number;
+  readonly totalCap: number;
+  readonly formulaLabel: string;
+}
+
+/**
+ * 19차 #12 단일 출처 자원 상한 공식:
+ * - 기본 상한 30,000 + 창고 Lv × 10,000 (초기 창고 Lv.2 = 30,000 + 20,000 = 50,000)
+ * - 레거시 저장분 120,000과의 불일치를 원천 제거하고 화면에 분해 공식을 그대로 표시한다.
+ */
+export function resolveStorageCapBreakdown(warehouseLevel: number): StorageCapBreakdown {
+  const lv = Math.max(1, Math.min(10, Math.round(warehouseLevel || 1)));
+  const warehouseBonus = lv * STORAGE_CAP_PER_WAREHOUSE_LV;
+  const totalCap = STORAGE_CAP_BASE + warehouseBonus;
+  return {
+    baseCap: STORAGE_CAP_BASE,
+    warehouseLevel: lv,
+    warehouseBonus,
+    totalCap,
+    formulaLabel: `기본 ${(STORAGE_CAP_BASE / 10_000).toFixed(0)}만 + 창고Lv.${lv} ${(warehouseBonus / 10_000).toFixed(0)}만 = ${totalCap.toLocaleString()}`,
+  };
+}
+
 export const CASTLE_SIX_BUILDINGS: ReadonlyArray<CastleBuildingSpec> = [
   {
     key: "hall",
@@ -90,7 +119,7 @@ export const CASTLE_SIX_BUILDINGS: ReadonlyArray<CastleBuildingSpec> = [
     dbBuildingKey: "warehouse",
     name: "창고",
     shortName: "창고",
-    roleSummary: "4대 자원 보관 상한(+20,000/Lv)",
+    roleSummary: "4대 자원 보관 상한(+10,000/Lv · 기본 3만 + 창고 보정)",
     maxLevel: 10,
     mapX: 162,
     mapY: 222,
@@ -159,7 +188,7 @@ export function getCastleBuildingUpgradePlan(
 }
 
 /**
- * A-2 단일 출처: 증축 소요 시간 표기와 실제 완료 카운트다운이 배속 배율을 포함해 항상 같은 공식에서 나옵니다.
+ * A-2 · 19차 #2 단일 출처: 증축 소요 시간 표기와 실제 완료 카운트다운이 배속 배율(1x/5x/30x)을 포함해 항상 같은 공식에서 나옵니다.
  */
 export function getEffectiveCastleUpgradeDurationSeconds(
   baseDurationSec: number,
@@ -170,8 +199,11 @@ export function getEffectiveCastleUpgradeDurationSeconds(
   readonly effectiveSec: number;
 } {
   const safeBase = Math.max(4, Math.min(MAX_CASTLE_UPGRADE_WAIT_SEC, Math.round(baseDurationSec)));
-  const effectiveSpeed = Math.max(1, Math.min(5, Math.round(speedMultiplier || 1)));
-  const effectiveSec = Math.max(4, Math.min(MAX_CASTLE_UPGRADE_WAIT_SEC, Math.round(safeBase / effectiveSpeed)));
+  const effectiveSpeed = Math.max(1, Number(speedMultiplier || 1));
+  const effectiveSec = Math.max(
+    0.5,
+    Math.min(MAX_CASTLE_UPGRADE_WAIT_SEC, Math.round((safeBase / effectiveSpeed) * 10) / 10)
+  );
   return { baseSec: safeBase, effectiveSpeed, effectiveSec };
 }
 

@@ -260,16 +260,20 @@ export function GameViewportClient({
     [isGuestPreview]
   );
 
-  // A-1: 시즌 1 로스터 삼국지 정통 통일 가드 (타 문명 무장 노출 0건 보장)
+  // A-1 · 19차 #1: 시즌 1 로스터 삼국지 정통 통일 + 로그인/실시즌은 공정성을 위해 1x 고정!
   const season1Snapshot = useMemo<WorldSnapshotDto>(
     () => ({
       ...snapshot,
+      season: {
+        ...snapshot.season,
+        speedMultiplier: isGuestPreview ? Math.max(1, snapshot.season.speedMultiplier ?? 1) : 1,
+      },
       allGenerals: [...filterSeason1ThreeKingdomsGenerals(snapshot.allGenerals)],
       myGenerals: snapshot.myGenerals.filter((pg) =>
         filterSeason1ThreeKingdomsGenerals([pg.general]).length > 0
       ),
     }),
-    [snapshot]
+    [snapshot, isGuestPreview]
   );
 
   const refreshWorld = useCallback(async () => {
@@ -1725,13 +1729,15 @@ export function GameViewportClient({
           </div>
         )}
         <TopResourceBar
-          season={snapshot.season}
+          season={season1Snapshot.season}
           player={snapshot.myPlayer}
           myGenerals={season1Snapshot.myGenerals}
           ownedTileCount={ownedTileCount}
           roadCount={isGuestPreview ? Math.max(roadCount, loopBuiltRoadCount) : roadCount + loopBuiltRoadCount}
           loungeSelection={loungeSelection}
           seasonPreviewElapsedSec={seasonPreviewElapsedSec}
+          isGuestPreview={isGuestPreview}
+          onChangeGuestSpeed={isGuestPreview ? guestPlay.handleChangeSpeed : undefined}
           resourceDelta={isGuestPreview ? undefined : loopResourceDelta}
           onOpenSeasonModal={(tab) => {
             setModal("NONE");
@@ -2012,7 +2018,7 @@ export function GameViewportClient({
             myPlayer={snapshot.myPlayer}
             mySquads={snapshot.mySquads}
             myGenerals={snapshot.myGenerals}
-            season={snapshot.season}
+            season={season1Snapshot.season}
             isPending={isPending}
             roadStepCount={previewRoadSteps.length}
             autoReplaceVictim={autoReplaceVictim}
