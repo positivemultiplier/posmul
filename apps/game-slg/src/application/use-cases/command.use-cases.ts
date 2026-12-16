@@ -13,12 +13,21 @@ import {
   type BuildingKey,
 } from "@/domain/value-objects/resource-bundle";
 import type { TroopType } from "@/domain/value-objects/troop-type";
-import type { FormationType } from "@/domain/services/synergy-and-formation";
+import {
+  estimateBattleOdds,
+  type FormationType,
+} from "@/domain/services/synergy-and-formation";
 import { canAttackCity } from "@/domain/services/city-siege-policy";
 import {
   findOccupyingCity,
   isFriendlyAdjacentToCityFootprint,
 } from "@/domain/services/map-footprint-policy";
+import {
+  calculateLoopStaminaCost,
+  calculateUnifiedMarchDurationSeconds,
+  predictMarchRoutePlans,
+  resolveEffectiveDefenderPower,
+} from "@/domain/services/player-loop-config";
 import { getSquadDispatchOrigin } from "@/domain/services/qol-and-rematch";
 import {
   findAutoRoadPath,
@@ -30,7 +39,6 @@ import {
   getRecruitDiscountMultiplier,
 } from "@/domain/services/slg-depth-systems";
 import {
-  calculateMarchDurationSeconds,
   validateMarchTarget,
 } from "@/domain/services/territory-policy";
 
@@ -236,6 +244,10 @@ export class DispatchMarchUseCase {
     const dispatchOrigin = getSquadDispatchOrigin(squad, player);
     const origin = new HexCoord(dispatchOrigin.q, dispatchOrigin.r);
     const target = new HexCoord(targetTile.q, targetTile.r);
+    // #3: 현재 부대가 위치한 타일로 행군 금지
+    if (origin.q === target.q && origin.r === target.r) {
+      throw new Error("현재 부대가 위치한 타일로는 행군할 수 없습니다.");
+    }
     const distanceTiles = Math.max(1, origin.distanceTo(target));
 
     const now = new Date();
@@ -271,40 +283,74 @@ export class DispatchMarchUseCase {
       }
     }
 
-    const hasNearbyFort = tiles.some(
-      (t) =>
-        t.ownerPlayerId === player.id &&
-        t.buildingType === "FORT" &&
-        new HexCoord(t.q, t.r).distanceTo(target) <= 3
-    );
     const onRoad = Boolean(targetTile.isRoad || roadPath.roadSteps.length > 0);
     const policySpeedMult = player.policyCode === "EXPEDITION" ? 1.2 : 1.0;
-    const fortMult = hasNearbyFort ? 1.65 : 1.0;
     let allianceSpeedMult = 1.0;
     if (player.allianceId) {
       const alliances = await this.worldRepo.getAlliancesBySeason(season.id);
       const myAlliance = alliances.find((a) => a.id === player.allianceId);
       allianceSpeedMult = getAllianceTechBonuses(myAlliance?.techLevels).marchSpeedMultiplier;
     }
-    const durationSec = calculateMarchDurationSeconds(
-      origin,
-      target,
-      squad.troopType,
-      season.speedMultiplier * policySpeedMult * fortMult * allianceSpeedMult,
-      { onRoad }
+    // 로그인 실시즌 공정성: 배속 1x 고정 (일반 8초/칸 · 도로 5초/칸 단일 출처)
+    const rawDurationSec = calculateUnifiedMarchDurationSeconds({
+      distanceTiles,
+      onRoad,
+      speedMultiplier: 1,
+    });
+    const durationSec = Math.max(
+      1,
+      Number((rawDurationSec / (policySpeedMult * allianceSpeedMult)).toFixed(1))
     );
+    const staminaCost = calculateLoopStaminaCost({ distanceTiles, includeBattle: true });
     const arrivesAt = new Date(now.getTime() + durationSec * 1000).toISOString();
+
+    // #11: 출진 전 단일 출처 승률·예상 손실을 서버 행군 레코드에 기록해 전보에서 비교 가능하게!
+    const pGenerals = await this.playerRepo.getPlayerGenerals(player.id);
+    const pgMap = new Map(pGenerals.map((pg) => [pg.id, pg]));
+    const squadGenerals = [squad.commanderPgId, squad.vice1PgId, squad.vice2PgId]
+      .map((id) => (id ? pgMap.get(id) : undefined))
+      .filter((pg): pg is NonNullable<typeof pg> => Boolean(pg));
+    const targetCity = targetTile.cityId
+      ? await this.worldRepo.getCityById(targetTile.cityId)
+      : null;
+    const defenderPower = resolveEffectiveDefenderPower(targetTile, targetCity);
+    const odds = estimateBattleOdds({
+      squad,
+      squadGenerals,
+      targetTile,
+      targetCity,
+      morale: 100,
+    });
+    const routePlans = predictMarchRoutePlans({
+      distanceTiles,
+      attackerTroops: squad.troopsCount,
+      effectiveAttackPower: odds.effectiveAttackPower,
+      defenderPower,
+      onRoad,
+      speedMultiplier: 1,
+    });
 
     return this.marchRepo.createMarch({
       seasonId: season.id,
       playerId: player.id,
       squadId: squad.id,
       actionType: targetTile.cityId ? "SIEGE" : "OCCUPY",
+      commandType: targetTile.cityId ? "SIEGE" : "OCCUPY",
       originQ: origin.q,
       originR: origin.r,
       targetQ: target.q,
       targetR: target.r,
       arrivesAt,
+      staminaCost,
+      durationSec,
+      predictedJson: {
+        winChancePct: odds.winRatePercent,
+        verdictLabel: odds.verdictTierLabel,
+        expectedLossMin: routePlans.direct.expectedLossMin,
+        expectedLossMax: routePlans.direct.expectedLossMax,
+        attackerPower: odds.effectiveAttackPower,
+        defenderPower: odds.effectiveDefenderPower,
+      },
     });
   }
 }

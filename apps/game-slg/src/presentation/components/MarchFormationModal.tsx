@@ -214,11 +214,14 @@ export function MarchFormationModal({
                     1,
                     new HexCoord(m.originQ, m.originR).distanceTo(new HexCoord(m.targetQ, m.targetR))
                   );
-                  const estStam = Math.min(
-                    35,
-                    dist * PLAYER_LOOP_NUMBERS.STAMINA_COST_PER_TILE +
-                      PLAYER_LOOP_NUMBERS.STAMINA_COST_PER_BATTLE
-                  );
+                  const estStam =
+                    typeof m.staminaSpent === "number" && m.staminaSpent > 0
+                      ? m.staminaSpent
+                      : Math.min(
+                          35,
+                          dist * PLAYER_LOOP_NUMBERS.STAMINA_COST_PER_TILE +
+                            PLAYER_LOOP_NUMBERS.STAMINA_COST_PER_BATTLE
+                        );
                   const refund = getMarchCancelRefundInfo(m.departedAt, estStam, nowMs);
                   const isReturn = m.actionType === "RETURN";
                   return (
@@ -274,16 +277,32 @@ export function MarchFormationModal({
             )}
           </section>
 
-          {/* E-12 ~ E-18: 부대 지령대열(최대 3개) 실행 현황 및 초안 목록 */}
+          {/* E-12 ~ E-18 · 잔여 #3: 부대 지령대열(최대 3개) 실행 현황 · 초안 · 지령대열 전용 중단 버튼 */}
           <section className="space-y-2 rounded border border-amber-400/40 bg-[#141A24] p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-1.5 font-black text-[#F0D395]">
-                <Navigation className="h-4 w-4 text-amber-300" />
-                부대 지령대열 (최대 {MAX_COMMAND_QUEUE_LENGTH}개 순차 예약)
-              </h3>
-              <span className="text-[10px] text-slate-400">
-                1번 삭제 불가 · 실행 중 편집 불가 · 다른 명령 시 중단 · 실패 시 전보 기록
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="flex items-center gap-1.5 font-black text-[#F0D395]">
+                  <Navigation className="h-4 w-4 text-amber-300" />
+                  부대 지령대열 (최대 {MAX_COMMAND_QUEUE_LENGTH}개 순차 예약)
+                </h3>
+                <span className="text-[10px] text-slate-400">
+                  1번 삭제 불가 · 실행 중 편집 불가 · 다른 명령 시 중단 · 실패 시 전보 기록
+                </span>
+              </div>
+              {onAbortCommandQueue && (
+                <button
+                  type="button"
+                  disabled={Object.keys(commandQueues).length === 0}
+                  onClick={() => {
+                    for (const sqId of Object.keys(commandQueues)) {
+                      onAbortCommandQueue(sqId);
+                    }
+                  }}
+                  className="rounded border border-rose-400/75 bg-rose-950/75 px-3 py-1 text-[10.5px] font-black text-rose-100 hover:bg-rose-800/80 disabled:opacity-40"
+                >
+                  🛑 지령대열 전용 중단 ({Object.keys(commandQueues).length}건)
+                </button>
+              )}
             </div>
             {Object.values(commandQueues).length === 0 &&
             Object.values(commandQueueDrafts).every((d) => d.length === 0) ? (

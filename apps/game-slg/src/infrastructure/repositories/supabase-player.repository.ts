@@ -4,6 +4,7 @@ import type {
   SquadEntity,
 } from "@/domain/entities/game-models";
 import type { IPlayerRepository } from "@/domain/ports/repositories";
+import type { SquadActiveCommandQueue, SquadQueueCommandItem } from "@/domain/services/command-queue-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import type { BuildingKey, ResourceValues } from "@/domain/value-objects/resource-bundle";
 import type { TroopType } from "@/domain/value-objects/troop-type";
@@ -65,10 +66,13 @@ export class SupabasePlayerRepository implements IPlayerRepository {
     readonly colorHex: string;
     readonly homeQ: number;
     readonly homeR: number;
+    readonly loungeFaction?: "WEI" | "SHU" | "WU" | null;
+    readonly loungeRole?: "VANGUARD" | "ENGINEER" | "LOGISTICS" | "DEFENDER" | null;
+    readonly starterGeneralCode?: string | null;
   }): Promise<PlayerEntity> {
     const db = getGameAdminClient();
 
-    // 1. 군주 생성
+    // 1. 군주 생성 (1,000 전력 스케일 · 창고 상한 50,000 · 라운지 선택 DB 영속)
     const { data: created, error: createErr } = await db
       .schema("vertical_game")
       .from("players")
@@ -80,6 +84,12 @@ export class SupabasePlayerRepository implements IPlayerRepository {
         color_hex: params.colorHex,
         home_q: params.homeQ,
         home_r: params.homeR,
+        storage_cap: 50000,
+        reserve_troops: 1500,
+        max_reserve_troops: 3000,
+        lounge_faction: params.loungeFaction ?? null,
+        lounge_role: params.loungeRole ?? null,
+        starter_general_code: params.starterGeneralCode ?? null,
       })
       .select("*")
       .single();
@@ -127,6 +137,7 @@ export class SupabasePlayerRepository implements IPlayerRepository {
             player_id: player.id,
             general_id: g.id,
             level: 3,
+            stamina: 100,
           }))
         )
         .select("id, general_id");
@@ -136,7 +147,7 @@ export class SupabasePlayerRepository implements IPlayerRepository {
       }
     }
 
-    // 4. 기본 3개 부대 슬롯 생성 (제1군은 즉시 출진 가능하도록 1,800명 배치)
+    // 4. 기본 3개 부대 슬롯 생성 (1,000 공정 상한 스케일 통일)
     await db
       .schema("vertical_game")
       .from("squads")
@@ -150,8 +161,8 @@ export class SupabasePlayerRepository implements IPlayerRepository {
           commander_pg_id: pgInserted[0]?.id ?? null,
           vice1_pg_id: pgInserted[1]?.id ?? null,
           vice2_pg_id: pgInserted[2]?.id ?? null,
-          troops_count: 1800,
-          max_troops: 3000,
+          troops_count: 1000,
+          max_troops: 1000,
           status: "IDLE",
           current_q: params.homeQ,
           current_r: params.homeR,
@@ -165,8 +176,8 @@ export class SupabasePlayerRepository implements IPlayerRepository {
           commander_pg_id: pgInserted[3]?.id ?? null,
           vice1_pg_id: pgInserted[4]?.id ?? null,
           vice2_pg_id: pgInserted[5]?.id ?? null,
-          troops_count: 1200,
-          max_troops: 3000,
+          troops_count: 800,
+          max_troops: 1000,
           status: "IDLE",
           current_q: params.homeQ,
           current_r: params.homeR,
@@ -181,7 +192,7 @@ export class SupabasePlayerRepository implements IPlayerRepository {
           vice1_pg_id: null,
           vice2_pg_id: null,
           troops_count: 0,
-          max_troops: 3000,
+          max_troops: 1000,
           status: "IDLE",
           current_q: params.homeQ,
           current_r: params.homeR,
@@ -234,6 +245,35 @@ export class SupabasePlayerRepository implements IPlayerRepository {
       .order("slot_index");
     if (error) throw new Error(`부대 조회 실패: ${error.message}`);
     return ((data ?? []) as DbSquadRow[]).map(mapSquad);
+  }
+
+  async getSquadCommandQueues(playerId: string): Promise<Record<string, SquadActiveCommandQueue>> {
+    const db = getGameAdminClient();
+    const { data, error } = await db
+      .schema("vertical_game")
+      .from("squad_command_queues")
+      .select("*")
+      .eq("player_id", playerId)
+      .eq("status", "RUNNING");
+    if (error || !data) return {};
+
+    const result: Record<string, SquadActiveCommandQueue> = {};
+    for (const row of data as Array<{
+      squad_id: string;
+      commands_json: SquadQueueCommandItem[];
+      current_index: number;
+      updated_at: string;
+    }>) {
+      result[row.squad_id] = {
+        squadId: row.squad_id,
+        status: "RUNNING",
+        commands: Array.isArray(row.commands_json) ? row.commands_json : [],
+        currentIndex: Number(row.current_index ?? 0),
+        activeMarchId: null,
+        startedAtMs: Date.parse(row.updated_at) || Date.now(),
+      };
+    }
+    return result;
   }
 
   async updateSquadConfig(params: {

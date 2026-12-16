@@ -11,9 +11,12 @@ import type {
   PlayerEquipmentEntity,
   PlayerGeneralEntity,
   SeasonConfig,
+  SeasonSettlementEntity,
+  SharedRoadProjectEntity,
   SquadEntity,
   WorldBossEntity,
 } from "@/domain/entities/game-models";
+import type { SquadActiveCommandQueue, SquadQueueCommandItem } from "@/domain/services/command-queue-policy";
 import type {
   ICitySiegeRepository,
   IDeepGameplayRepository,
@@ -25,8 +28,13 @@ import type {
 import type { IDonationBridgePort, IPredictionBridgePort } from "@/domain/ports/posmul-bridges";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { simulateBattle } from "@/domain/services/battle-simulator.service";
-import { isCityHoldReadyToConfirm } from "@/domain/services/city-siege-policy";
 import { calculateMarchMorale } from "@/domain/services/morale-and-wounded";
+import {
+  calculateLoopStaminaCost,
+  calculateUnifiedMarchDurationSeconds,
+  resolveEffectiveDefenderPower,
+} from "@/domain/services/player-loop-config";
+import { getGameAdminClient } from "@/infrastructure/supabase/admin";
 import {
   evaluateFieldStructureCombatModifiers,
   generateDeterministicGarrisonInfo,
@@ -54,6 +62,9 @@ export interface WorldSnapshotDto {
   readonly mySquads: SquadEntity[];
   readonly myEquipments: PlayerEquipmentEntity[];
   readonly myBattleReports: BattleReportEntity[];
+  readonly roadProjects?: SharedRoadProjectEntity[];
+  readonly seasonSettlement?: SeasonSettlementEntity | null;
+  readonly serverCommandQueues?: Record<string, SquadActiveCommandQueue>;
   readonly serverNowIso: string;
 }
 
@@ -158,9 +169,7 @@ export class ResolvePendingEventsUseCase {
       const targetCity = tile.cityId
         ? await this.worldRepo.getCityById(tile.cityId)
         : null;
-      const cityDefenderTroops = targetCity
-        ? Math.max(800, tile.garrisonPower, Math.round(targetCity.garrisonPower * 0.45))
-        : Math.max(80, tile.garrisonPower);
+      const cityDefenderTroops = resolveEffectiveDefenderPower(tile, targetCity);
       const cityDefenderGenerals = targetCity
         ? [
             {
@@ -213,9 +222,19 @@ export class ResolvePendingEventsUseCase {
         isCitySiege: Boolean(tile.cityId),
       });
 
+      const pred = march.predictedJson;
+      const predictionCompareSuffix =
+        pred && typeof pred.winChancePct === "number"
+          ? ` | [예측 vs 실제] 승률 ${pred.winChancePct}%(${pred.verdictLabel ?? "-"}) · 예상 손실 ${pred.expectedLossMin ?? 0}~${pred.expectedLossMax ?? 0}명 → 실제 ${battle.outcome === "VICTORY" ? "승리" : battle.outcome === "DEFEAT" ? "패배" : "무승부"}(손실 ${battle.attackerLosses}명)`
+          : "";
+      const battleWithCompare = {
+        ...battle,
+        summary: `${battle.summary}${predictionCompareSuffix}`,
+      };
+
       const res = await this.marchRepo.applyBattleAndCaptureAtomic({
         marchId: march.id,
-        battle,
+        battle: battleWithCompare,
         newGarrisonPower: battle.remainingDefenderTroops,
       });
 
@@ -232,39 +251,128 @@ export class ResolvePendingEventsUseCase {
       }
     }
 
-    // 수성 카운트다운 만료 성채 확정 처리
-    const cities = await this.worldRepo.getCitiesBySeason(seasonId);
-    let confirmedCities = 0;
+    // #17: 재접속 시 부재 중 완료된 서버 지령대열 다음 단계 자동 따라잡기
+    await this.advanceServerCommandQueues(seasonId);
 
-    for (const city of cities) {
-      if (isCityHoldReadyToConfirm(city, now.getTime())) {
-        const confirmed = await this.citySiegeRepo.confirmCityDonationHoldAtomic(city.id);
-        if (confirmed.confirmed && confirmed.winnerLabel && city.bounty) {
-          confirmedCities += 1;
-          await this.donationBridge.recordCityDonationVictory({
-            cityId: city.id,
-            cityName: city.name,
-            bountyTitle: city.bounty.bountyTitle,
-            winnerLabel: confirmed.winnerLabel,
-            estimatedValueKrw: city.bounty.estimatedValueKrw,
-          });
-          if (city.bounty.predictionGameId) {
-            await this.predictionBridge.settleCitySiegePrediction({
-              predictionGameId: city.bounty.predictionGameId,
-              winnerLabel: confirmed.winnerLabel,
-            });
-          }
-        }
-      }
-    }
+    // #15 가드레일: 시즌 중 성채 수성 만료 시 자동 기부 확정 금지!
+    // 기부 확정은 오직 시즌 종료 정산(rpc_finalize_season_settlement_atomic)에서만 실행된다.
+    const confirmedCities = 0;
 
     // 만료된 연맹 공성·토벌 집결 일제 정산
     await this.socialBossRepo.resolveDueRallies(seasonId);
 
-    // 살아있는 중원: 90초 쿨다운으로 AI 군웅 3세력 능동 영토 확장 틱 실행
+    // 살아있는 중원: 90초 쿨다운으로 인간 인원 비례 AI 영토 확장 틱 실행 (#16)
     await this.worldRepo.runAiFactionTick(seasonId);
 
     return { resolvedMarches, confirmedCities };
+  }
+
+  /** #17: 서버 지령대열(squad_command_queues) 자동 진행 — 재접속 시 부재 중 명령 이어받기 */
+  private async advanceServerCommandQueues(seasonId: string): Promise<void> {
+    const db = getGameAdminClient();
+    const { data: queues } = await db
+      .schema("vertical_game")
+      .from("squad_command_queues")
+      .select("*")
+      .eq("season_id", seasonId)
+      .eq("status", "RUNNING");
+    if (!queues || queues.length === 0) return;
+
+    for (const qRow of queues as Array<{
+      squad_id: string;
+      player_id: string;
+      commands_json: SquadQueueCommandItem[];
+      current_index: number;
+    }>) {
+      const squads = await this.playerRepo.getPlayerSquads(qRow.player_id);
+      const squad = squads.find((s) => s.id === qRow.squad_id);
+      if (!squad || squad.status === "MARCHING") continue;
+
+      const commands = Array.isArray(qRow.commands_json) ? qRow.commands_json : [];
+      const nextIdx = Number(qRow.current_index ?? 0) + 1;
+      if (nextIdx >= commands.length) {
+        await db
+          .schema("vertical_game")
+          .from("squad_command_queues")
+          .delete()
+          .eq("squad_id", qRow.squad_id);
+        continue;
+      }
+
+      const nextCmd = commands[nextIdx]!;
+      const dist = Math.max(
+        1,
+        Math.abs(squad.currentQ - nextCmd.targetQ) + Math.abs(squad.currentR - nextCmd.targetR)
+      );
+      if (squad.currentQ === nextCmd.targetQ && squad.currentR === nextCmd.targetR) {
+        await db
+          .schema("vertical_game")
+          .from("squad_command_queues")
+          .delete()
+          .eq("squad_id", qRow.squad_id);
+        continue;
+      }
+
+      const isBattleStep = nextCmd.type === "OCCUPY" || nextCmd.type === "SIEGE";
+      const staminaCost = calculateLoopStaminaCost({ distanceTiles: dist, includeBattle: isBattleStep });
+      const durationSec = calculateUnifiedMarchDurationSeconds({
+        distanceTiles: dist,
+        onRoad: Boolean(nextCmd.onRoad),
+        speedMultiplier: 1,
+      });
+
+      try {
+        await this.marchRepo.createMarch({
+          seasonId,
+          playerId: qRow.player_id,
+          squadId: squad.id,
+          actionType: nextCmd.type === "SIEGE" ? "SIEGE" : "OCCUPY",
+          commandType: nextCmd.type,
+          originQ: squad.currentQ,
+          originR: squad.currentR,
+          targetQ: nextCmd.targetQ,
+          targetR: nextCmd.targetR,
+          arrivesAt: new Date(Date.now() + durationSec * 1000).toISOString(),
+          staminaCost,
+          durationSec,
+        });
+
+        // 마지막 명령이 시작되면 대열 상태 종료 (E-15), 아니면 인덱스 전진
+        if (nextIdx >= commands.length - 1) {
+          await db
+            .schema("vertical_game")
+            .from("squad_command_queues")
+            .delete()
+            .eq("squad_id", qRow.squad_id);
+        } else {
+          await db
+            .schema("vertical_game")
+            .from("squad_command_queues")
+            .update({ current_index: nextIdx, updated_at: new Date().toISOString() })
+            .eq("squad_id", qRow.squad_id);
+        }
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : "조건 미충족";
+        await db
+          .schema("vertical_game")
+          .from("squad_command_queues")
+          .delete()
+          .eq("squad_id", qRow.squad_id);
+        await db.schema("vertical_game").from("battle_reports").insert({
+          season_id: seasonId,
+          attacker_player_id: qRow.player_id,
+          defender_player_id: null,
+          target_q: nextCmd.targetQ,
+          target_r: nextCmd.targetR,
+          outcome: "DRAW",
+          attacker_losses: 0,
+          defender_losses: 0,
+          siege_damage: 0,
+          rounds_json: [],
+          summary: `[지령대열 자동 중단] ${squad.name} ${nextIdx + 1}단계(${nextCmd.targetLabel}) 실행 실패 — ${reason}`,
+        });
+      }
+    }
   }
 }
 
@@ -288,7 +396,7 @@ export class GetWorldSnapshotUseCase {
     // 도착한 행군과 수성 완료 성채, 만료 연맹 집결을 최신 상태로 동기화
     await this.resolver.execute(season.id);
 
-    const [tiles, cities, alliances, players, allGenerals, activeMarches, worldBosses, activeRallies] =
+    const [tiles, cities, alliances, players, allGenerals, activeMarches, worldBosses, activeRallies, roadProjects, seasonSettlement] =
       await Promise.all([
         this.worldRepo.getTilesBySeason(season.id),
         this.worldRepo.getCitiesBySeason(season.id),
@@ -298,15 +406,18 @@ export class GetWorldSnapshotUseCase {
         this.marchRepo.getActiveMarches(season.id),
         this.socialBossRepo.getWorldBosses(season.id),
         this.socialBossRepo.getActiveRallies(season.id),
+        this.worldRepo.getRoadProjectsBySeason(season.id),
+        this.worldRepo.getSeasonSettlement(season.id),
       ]);
 
     const myPlayer = userId ? players.find((p) => p.userId === userId) ?? null : null;
-    const [chatMessages, myGenerals, mySquads, myEquipments, myBattleReports] = await Promise.all([
+    const [chatMessages, myGenerals, mySquads, myEquipments, myBattleReports, serverCommandQueues] = await Promise.all([
       this.socialBossRepo.getRecentChatMessages(season.id, myPlayer?.allianceId ?? null, 40),
       myPlayer ? this.playerRepo.getPlayerGenerals(myPlayer.id) : Promise.resolve([]),
       myPlayer ? this.playerRepo.getPlayerSquads(myPlayer.id) : Promise.resolve([]),
       myPlayer ? this.deepRepo.getPlayerEquipments(myPlayer.id) : Promise.resolve([]),
       myPlayer ? this.marchRepo.getRecentBattleReports(myPlayer.id, 15) : Promise.resolve([]),
+      myPlayer ? this.playerRepo.getSquadCommandQueues(myPlayer.id) : Promise.resolve({}),
     ]);
 
     return {
@@ -325,6 +436,9 @@ export class GetWorldSnapshotUseCase {
       mySquads,
       myEquipments,
       myBattleReports,
+      roadProjects,
+      seasonSettlement,
+      serverCommandQueues,
       serverNowIso: new Date().toISOString(),
     };
   }
@@ -337,7 +451,13 @@ export class JoinSeasonUseCase {
     private readonly playerRepo: IPlayerRepository
   ) {}
 
-  async execute(params: { readonly userId: string; readonly nickname: string }): Promise<PlayerEntity> {
+  async execute(params: {
+    readonly userId: string;
+    readonly nickname: string;
+    readonly loungeFaction?: "WEI" | "SHU" | "WU" | null;
+    readonly loungeRole?: "VANGUARD" | "ENGINEER" | "LOGISTICS" | "DEFENDER" | null;
+    readonly starterGeneralCode?: string | null;
+  }): Promise<PlayerEntity> {
     const season = await this.worldRepo.getActiveSeason();
     if (!season) throw new Error("활성 시즌을 찾을 수 없습니다.");
 
@@ -365,11 +485,24 @@ export class JoinSeasonUseCase {
 
     const chosen =
       candidates[Math.floor((params.userId.charCodeAt(0) + players.length * 17) % Math.max(1, candidates.length))] ??
-      tiles.find((t) => t.ownerPlayerId === null && t.terrain === "PLAIN");
+      tiles.find(
+        (t) =>
+          t.ownerPlayerId === null &&
+          t.cityId === null &&
+          t.terrain === "PLAIN" &&
+          occupiedHomes.every((h) => h.distanceTo(new HexCoord(t.q, t.r)) >= 4)
+      );
 
     if (!chosen) throw new Error("배정 가능한 빈 영토가 없습니다.");
 
-    const colorHex = FACTION_PALETTE[players.length % FACTION_PALETTE.length] ?? "#2E8B75";
+    const colorHex =
+      params.loungeFaction === "WEI"
+        ? "#2563EB"
+        : params.loungeFaction === "SHU"
+          ? "#16A34A"
+          : params.loungeFaction === "WU"
+            ? "#DC2626"
+            : FACTION_PALETTE[players.length % FACTION_PALETTE.length] ?? "#2E8B75";
     return this.playerRepo.createPlayerWithStarterPack({
       seasonId: season.id,
       userId: params.userId,
@@ -377,6 +510,9 @@ export class JoinSeasonUseCase {
       colorHex,
       homeQ: chosen.q,
       homeR: chosen.r,
+      loungeFaction: params.loungeFaction ?? null,
+      loungeRole: params.loungeRole ?? null,
+      starterGeneralCode: params.starterGeneralCode ?? null,
     });
   }
 }

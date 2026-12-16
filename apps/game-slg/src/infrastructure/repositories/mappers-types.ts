@@ -89,6 +89,10 @@ export interface DbPlayerRow {
   emergency_draft_count?: number | null;
   last_draft_date?: string | null;
   mailbox?: MailItemEntity[] | null;
+  lounge_faction?: "WEI" | "SHU" | "WU" | null;
+  lounge_role?: "VANGUARD" | "ENGINEER" | "LOGISTICS" | "DEFENDER" | null;
+  starter_general_code?: string | null;
+  next_season_preregistered?: boolean | null;
   last_synced_at: string;
   last_synced_game_seconds?: number | null;
   newbie_shield_until: string;
@@ -155,6 +159,9 @@ export interface DbCityRow {
   occupied_at: string | null;
   hold_confirmed_at: string | null;
   status: CityStatus;
+  convoy_progress?: number | null;
+  convoy_target?: number | null;
+  one_tick_ready?: boolean | null;
 }
 
 export interface DbGeneralRow {
@@ -248,6 +255,56 @@ export interface DbMarchRow {
   status: "MARCHING" | "RESOLVED" | "CANCELLED";
   battle_outcome?: BattleOutcome | null;
   rematch_count?: number;
+  stamina_spent?: number | null;
+  stamina_refunded?: boolean | null;
+  command_type?: string | null;
+  intercept_target_march_id?: string | null;
+  predicted_json?: {
+    readonly winChancePct?: number;
+    readonly verdictLabel?: string;
+    readonly expectedLossMin?: number;
+    readonly expectedLossMax?: number;
+    readonly attackerPower?: number;
+    readonly defenderPower?: number;
+  } | null;
+}
+
+export interface DbRoadProjectRow {
+  id: string;
+  season_id: string;
+  q: number;
+  r: number;
+  required_points: number;
+  current_points: number;
+  status: "BUILDING" | "COMPLETED";
+  contributors_json: Record<string, number> | null;
+  completed_at: string | null;
+}
+
+export interface DbSeasonSettlementRow {
+  season_id: string;
+  settled_at: string;
+  rankings_json: Array<{
+    readonly playerId: string;
+    readonly nickname: string;
+    readonly role: string;
+    readonly score: number;
+  }> | null;
+  alliance_contributions_json: Array<{
+    readonly allianceId: string;
+    readonly name: string;
+    readonly tag: string;
+    readonly totalScore: number;
+    readonly totalDonatedKrw: number;
+  }> | null;
+  confirmed_donations_json: Array<{
+    readonly cityId: string;
+    readonly cityName: string;
+    readonly winnerLabel: string;
+    readonly bountyTitle: string;
+    readonly estimatedValueKrw: number;
+  }> | null;
+  summary: string;
 }
 
 export interface DbBattleReportRow {

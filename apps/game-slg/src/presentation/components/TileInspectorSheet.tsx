@@ -10,6 +10,7 @@ import type {
   PlayerEntity,
   PlayerGeneralEntity,
   SeasonConfig,
+  SharedRoadProjectEntity,
   SquadEntity,
   WorldBossEntity,
 } from "@/domain/entities/game-models";
@@ -94,6 +95,9 @@ interface TileInspectorSheetProps {
     squadId?: string | null;
   }) => void;
   readonly onAbandonTile: (q: number, r: number) => void;
+  readonly roadProject?: SharedRoadProjectEntity | null;
+  readonly onContributeRoad?: (q: number, r: number) => void;
+  readonly onContributeCityConvoy?: (cityId: string) => void;
   readonly onOpenMyCastle?: () => void;
   readonly onOpenMySquad?: () => void;
   readonly onClose: () => void;
@@ -114,7 +118,7 @@ const TERRAIN_KR: Record<string, string> = {
 export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   roadStepCount = 0, autoReplaceVictim = null,
-  onDispatchMarch, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onOpenMyCastle, onOpenMySquad, onClose,
+  onDispatchMarch, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, roadProject = null, onContributeRoad, onContributeCityConvoy, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
   const dispatchableSquads = mySquads.filter(
     (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
@@ -420,6 +424,72 @@ export function TileInspectorSheet({
       {isAllyTile && (
         <div className="mt-3 rounded-[2px] border border-emerald-400/50 bg-emerald-950/35 px-3 py-2 text-xs text-emerald-200">
           같은 동맹 영토입니다. 동맹원 영토와 연지가 공유되어 인접한 적·중립 타일로 바로 확장 출진할 수 있습니다.
+        </div>
+      )}
+
+      {/* #14 공유 도로 건설 프로젝트 카드 (여러 플레이어 공병 기여 합산 → 완성 시 모두 공용 도로 사용!) */}
+      {myPlayer && !tile.isRoad && !city && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && onContributeRoad && (
+        <div className="mt-3 rounded-[2px] border border-sky-400/45 bg-sky-950/35 p-2.5 text-[11px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-sky-200">🛣️ 공유 도로 건설</span>
+            <span className="font-mono text-sky-100">
+              {roadProject?.currentPoints ?? 0} / {roadProject?.requiredPoints ?? 100} pt
+              {roadProject ? ` (${Object.keys(roadProject.contributors).length}명 참여)` : ""}
+            </span>
+          </div>
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className="h-full bg-sky-400 transition-all"
+              style={{
+                width: `${Math.min(100, Math.round(((roadProject?.currentPoints ?? 0) / Math.max(1, roadProject?.requiredPoints ?? 100)) * 100))}%`,
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => {
+              soundEngine.playClick();
+              onContributeRoad(tile.q, tile.r);
+            }}
+            className="mt-2 w-full rounded-[2px] border border-sky-400/60 bg-sky-900/65 px-2.5 py-1.5 text-[11px] font-bold text-sky-100 hover:bg-sky-800/75 disabled:opacity-45"
+          >
+            공병 도로 건설 기여 (+50pt · 공병 역할 ×1.5)
+          </button>
+        </div>
+      )}
+
+      {/* #15 공유 공성 충차 운송·호위 기여 카드 (성벽 체력 · 충차 진행도 · 1틱 준비 상태 모두 공유!) */}
+      {myPlayer && city && onContributeCityConvoy && (
+        <div className="mt-3 rounded-[2px] border border-amber-400/55 bg-amber-950/35 p-2.5 text-[11px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-amber-200">🪵 공유 공성 · 충차 호위</span>
+            <span className="font-mono text-amber-100">
+              {city.convoyProgress ?? 0} / {city.convoyTarget ?? 100} ({city.oneTickReady ? "1틱 공방 준비 완료" : "호위 진행 중"})
+            </span>
+          </div>
+          <p className="mt-1 text-[10px] text-slate-300">
+            성벽 체력 {city.currentDurability.toLocaleString()}/{city.maxDurability.toLocaleString()} · 기부 확정은 시즌 종료 정산에서만 실행
+          </p>
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className="h-full bg-amber-400 transition-all"
+              style={{
+                width: `${Math.min(100, Math.round(((city.convoyProgress ?? 0) / Math.max(1, city.convoyTarget ?? 100)) * 100))}%`,
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => {
+              soundEngine.playWarDrum();
+              onContributeCityConvoy(city.id);
+            }}
+            className="mt-2 w-full rounded-[2px] border border-amber-400/65 bg-amber-900/65 px-2.5 py-1.5 text-[11px] font-bold text-amber-100 hover:bg-amber-800/75 disabled:opacity-45"
+          >
+            충차 운송·호위 기여 (+35pt · 공병/운송 ×1.5)
+          </button>
         </div>
       )}
 

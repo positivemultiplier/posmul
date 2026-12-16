@@ -11,6 +11,8 @@ import type {
   PlayerEquipmentEntity,
   PlayerGeneralEntity,
   SeasonConfig,
+  SeasonSettlementEntity,
+  SharedRoadProjectEntity,
   SquadEntity,
 } from "@/domain/entities/game-models";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
@@ -25,7 +27,9 @@ import type {
   DbPlayerEquipmentRow,
   DbPlayerGeneralRow,
   DbPlayerRow,
+  DbRoadProjectRow,
   DbSeasonRow,
+  DbSeasonSettlementRow,
   DbSquadRow,
 } from "./mappers-types";
 
@@ -40,7 +44,9 @@ export type {
   DbPlayerEquipmentRow,
   DbPlayerGeneralRow,
   DbPlayerRow,
+  DbRoadProjectRow,
   DbSeasonRow,
+  DbSeasonSettlementRow,
   DbSquadRow,
 } from "./mappers-types";
 
@@ -139,6 +145,10 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
     emergencyDraftCount: Number(row.emergency_draft_count ?? 0),
     lastDraftDate: row.last_draft_date ?? null,
     mailbox: Array.isArray(row.mailbox) ? row.mailbox : [],
+    loungeFaction: row.lounge_faction ?? null,
+    loungeRole: row.lounge_role ?? null,
+    starterGeneralCode: row.starter_general_code ?? null,
+    nextSeasonPreregistered: Boolean(row.next_season_preregistered ?? false),
     lastSyncedAt: row.last_synced_at,
     lastSyncedGameSeconds: Number(row.last_synced_game_seconds ?? 0),
     newbieShieldUntil: row.newbie_shield_until,
@@ -229,6 +239,9 @@ export function mapCity(row: DbCityRow, bounty?: CityDonationBountyEntity | null
     occupiedAt: row.occupied_at,
     holdConfirmedAt: row.hold_confirmed_at,
     status: row.status,
+    convoyProgress: Number(row.convoy_progress ?? 0),
+    convoyTarget: Number(row.convoy_target ?? 100),
+    oneTickReady: Boolean(row.one_tick_ready ?? false),
     bounty: bounty ?? null,
   };
 }
@@ -339,6 +352,40 @@ export function mapMarch(row: DbMarchRow): MarchEntity {
     status: row.status,
     battleOutcome: row.battle_outcome ?? null,
     rematchCount: Number(row.rematch_count ?? 0),
+    staminaSpent: row.stamina_spent != null ? Number(row.stamina_spent) : undefined,
+    staminaRefunded: Boolean(row.stamina_refunded ?? false),
+    commandType: row.command_type ?? undefined,
+    interceptTargetMarchId: row.intercept_target_march_id ?? null,
+    predictedJson: row.predicted_json ?? null,
+  };
+}
+
+export function mapRoadProject(row: DbRoadProjectRow): SharedRoadProjectEntity {
+  return {
+    id: row.id,
+    seasonId: row.season_id,
+    q: row.q,
+    r: row.r,
+    requiredPoints: Number(row.required_points ?? 100),
+    currentPoints: Number(row.current_points ?? 0),
+    status: row.status,
+    contributors: row.contributors_json ?? {},
+    completedAt: row.completed_at,
+  };
+}
+
+export function mapSeasonSettlement(row: DbSeasonSettlementRow): SeasonSettlementEntity {
+  return {
+    seasonId: row.season_id,
+    settledAt: row.settled_at,
+    rankings: Array.isArray(row.rankings_json) ? row.rankings_json : [],
+    allianceContributions: Array.isArray(row.alliance_contributions_json)
+      ? row.alliance_contributions_json
+      : [],
+    confirmedDonations: Array.isArray(row.confirmed_donations_json)
+      ? row.confirmed_donations_json
+      : [],
+    summary: row.summary ?? "",
   };
 }
 

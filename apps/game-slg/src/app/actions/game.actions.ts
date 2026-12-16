@@ -19,6 +19,9 @@ export type ActionResult<T> =
 
 const JoinSeasonSchema = z.object({
   nickname: z.string().trim().min(2, "군주명은 2자 이상 입력하세요.").max(14, "군주명은 14자 이하로 입력하세요."),
+  loungeFaction: z.enum(["WEI", "SHU", "WU"]).nullable().optional(),
+  loungeRole: z.enum(["VANGUARD", "ENGINEER", "LOGISTICS", "DEFENDER"]).nullable().optional(),
+  starterGeneralCode: z.string().max(40).nullable().optional(),
 });
 
 const UpgradeBuildingSchema = z.object({
@@ -84,14 +87,25 @@ export async function getWorldSnapshotAction(): Promise<ActionResult<WorldSnapsh
   }
 }
 
-export async function joinSeasonAction(input: { nickname: string }): Promise<ActionResult<WorldSnapshotDto>> {
+export async function joinSeasonAction(input: {
+  nickname: string;
+  loungeFaction?: "WEI" | "SHU" | "WU" | null;
+  loungeRole?: "VANGUARD" | "ENGINEER" | "LOGISTICS" | "DEFENDER" | null;
+  starterGeneralCode?: string | null;
+}): Promise<ActionResult<WorldSnapshotDto>> {
   try {
     const parsed = JoinSeasonSchema.safeParse(input);
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "입력 오류" };
     const container = createGameContainer();
     const actor = await container.authPort.getCurrentActor();
     if (!actor) return { ok: false, error: "로그인이 필요합니다." };
-    await container.joinSeason.execute({ userId: actor.userId, nickname: parsed.data.nickname });
+    await container.joinSeason.execute({
+      userId: actor.userId,
+      nickname: parsed.data.nickname,
+      loungeFaction: parsed.data.loungeFaction ?? null,
+      loungeRole: parsed.data.loungeRole ?? null,
+      starterGeneralCode: parsed.data.starterGeneralCode ?? null,
+    });
     return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
   } catch (err) {
     return { ok: false, error: toErrorMessage(err) };

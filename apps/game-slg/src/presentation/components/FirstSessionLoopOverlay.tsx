@@ -103,6 +103,12 @@ interface FirstSessionLoopOverlayProps {
   readonly primaryDonationItem: string;
   readonly primaryDonationRecipient: string;
   readonly initialLoungeSelection?: SeasonLoungeSelection | null;
+  readonly participantSummary?: {
+    readonly totalHumans: number;
+    readonly weiCount: number;
+    readonly shuCount: number;
+    readonly wuCount: number;
+  } | null;
   readonly seenSiegeShowcase: boolean;
   readonly seenStreakShowcase: boolean;
   readonly onPickStarter: (
@@ -163,6 +169,7 @@ export function FirstSessionLoopOverlay({
   primaryDonationItem,
   primaryDonationRecipient,
   initialLoungeSelection = null,
+  participantSummary = null,
   seenSiegeShowcase,
   seenStreakShowcase,
   onPickStarter,
@@ -287,11 +294,18 @@ export function FirstSessionLoopOverlay({
               ))}
             </div>
 
-            {/* ① 세력 선택 */}
+            {/* ① 세력 선택 + #5 실제 참가 인원 및 세력 분포 표시 */}
             <div>
-              <p className="mb-1.5 text-[11px] font-black text-amber-200">
-                1. 소속 세력 선택
-              </p>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
+                <p className="text-[11px] font-black text-amber-200">
+                  1. 소속 세력 선택
+                </p>
+                {participantSummary && (
+                  <span className="rounded border border-sky-400/40 bg-sky-950/60 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-200">
+                    참가 군주 {participantSummary.totalHumans}명 · 위 {participantSummary.weiCount} / 촉 {participantSummary.shuCount} / 오 {participantSummary.wuCount}
+                  </span>
+                )}
+              </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {SEASON_FACTION_CHOICES.map((f) => {
                   const active = selectedFactionId === f.id;

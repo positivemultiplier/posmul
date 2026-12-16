@@ -5,6 +5,8 @@ import type {
   HexTileEntity,
   PlayerEntity,
   SeasonConfig,
+  SeasonSettlementEntity,
+  SharedRoadProjectEntity,
 } from "@/domain/entities/game-models";
 import type { IGameWorldRepository } from "@/domain/ports/repositories";
 import { getGameAdminClient } from "../supabase/admin";
@@ -14,7 +16,9 @@ import {
   mapCity,
   mapGeneral,
   mapPlayer,
+  mapRoadProject,
   mapSeason,
+  mapSeasonSettlement,
   mapTile,
   type DbAllianceRow,
   type DbBountyRow,
@@ -22,7 +26,9 @@ import {
   type DbGeneralRow,
   type DbHexTileRow,
   type DbPlayerRow,
+  type DbRoadProjectRow,
   type DbSeasonRow,
+  type DbSeasonSettlementRow,
 } from "./mappers";
 
 export class SupabaseGameWorldRepository implements IGameWorldRepository {
@@ -164,6 +170,29 @@ export class SupabaseGameWorldRepository implements IGameWorldRepository {
     return ((allRes.data ?? []) as DbAllianceRow[]).map((a) =>
       mapAlliance(a, countMap.get(a.id) ?? 0)
     );
+  }
+
+  async getRoadProjectsBySeason(seasonId: string): Promise<SharedRoadProjectEntity[]> {
+    const db = getGameAdminClient();
+    const { data, error } = await db
+      .schema("vertical_game")
+      .from("road_projects")
+      .select("*")
+      .eq("season_id", seasonId);
+    if (error) return [];
+    return ((data ?? []) as DbRoadProjectRow[]).map(mapRoadProject);
+  }
+
+  async getSeasonSettlement(seasonId: string): Promise<SeasonSettlementEntity | null> {
+    const db = getGameAdminClient();
+    const { data, error } = await db
+      .schema("vertical_game")
+      .from("season_settlements")
+      .select("*")
+      .eq("season_id", seasonId)
+      .maybeSingle();
+    if (error || !data) return null;
+    return mapSeasonSettlement(data as DbSeasonSettlementRow);
   }
 
   async runAiFactionTick(seasonId: string): Promise<{ readonly expandedTiles: number }> {

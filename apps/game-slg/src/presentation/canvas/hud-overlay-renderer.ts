@@ -875,25 +875,39 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     );
     for (const cm of computedMarches) {
       if (cm.isMine || cm.isClashPhase || cm.isRematch) continue;
+      const marchOwner = playersById.get(cm.march.playerId);
+      const isOtherHuman = marchOwner?.factionType === "USER";
       const roleMeta = cm.role ? AI_ROLE_VISUALS[cm.role] : null;
-      const rolePrefix = roleMeta ? `[AI·${roleMeta.icon}${roleMeta.label}] ` : "[AI] ";
+      const rolePrefix = isOtherHuman
+        ? `[${marchOwner?.nickname ?? "군주"}] `
+        : roleMeta
+          ? `[AI·${roleMeta.icon}${roleMeta.label}] `
+          : "[AI] ";
       const tagText = `${rolePrefix}${cm.march.commanderName ?? "부대"}`;
       ctx.font = "bold 8.5px sans-serif";
       const tagW = Math.max(72, Math.ceil(ctx.measureText(tagText).width) + 14);
       const placedTag = labelRegistry.tryPlace(cm.curX - tagW / 2, cm.curY + 12, tagW, 15, {
-        priority: LABEL_PRIORITY.AI_UNIT,
+        priority: isOtherHuman ? LABEL_PRIORITY.SIEGE_TARGET : LABEL_PRIORITY.AI_UNIT,
         maxShiftSteps: 1,
         hideOnOverlap: true,
       });
       if (!placedTag) continue;
-      ctx.fillStyle = cm.isDefeatReturn ? "rgba(69, 18, 10, 0.92)" : "rgba(18, 16, 28, 0.92)";
+      ctx.fillStyle = cm.isDefeatReturn
+        ? "rgba(69, 18, 10, 0.92)"
+        : isOtherHuman
+          ? "rgba(15, 23, 42, 0.94)"
+          : "rgba(18, 16, 28, 0.92)";
       ctx.beginPath();
       ctx.roundRect(placedTag.x, placedTag.y, tagW, 15, 3);
       ctx.fill();
-      ctx.strokeStyle = cm.isDefeatReturn ? "#FB923C" : roleMeta?.badgeColor ?? cm.styleHex;
-      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = cm.isDefeatReturn
+        ? "#FB923C"
+        : isOtherHuman
+          ? marchOwner?.colorHex ?? "#38BDF8"
+          : roleMeta?.badgeColor ?? cm.styleHex;
+      ctx.lineWidth = isOtherHuman ? 1.5 : 1.1;
       ctx.stroke();
-      ctx.fillStyle = cm.isDefeatReturn ? "#FED7AA" : "#F5D0FE";
+      ctx.fillStyle = cm.isDefeatReturn ? "#FED7AA" : isOtherHuman ? "#E0F2FE" : "#F5D0FE";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(tagText, placedTag.x + tagW / 2, placedTag.y + 7.5);
@@ -929,14 +943,20 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
       const tileKey = `${tile.q},${tile.r}`;
 
-      // 막사(FORT) / 둔전(TUNTIAN) 상단 배지 + 막사 복귀·통일 회복 속도(분당 30) 표시 (임의 가짜 타이머 제거)
+      // 막사(FORT) / 둔전(TUNTIAN) 상단 배지 + #7 타 플레이어 막사 이름표·세력색·병력 규모 표시
       if (tile.buildingType === "FORT" || tile.buildingType === "TUNTIAN") {
         const returnSec = returningToFortSec.get(tileKey);
+        const fortOwner = tile.ownerPlayerId ? playersById.get(tile.ownerPlayerId) : null;
+        const isOtherHumanFort = Boolean(
+          tile.buildingType === "FORT" && fortOwner && fortOwner.id !== myPlayerId && fortOwner.factionType === "USER"
+        );
         const bText =
           tile.buildingType === "FORT"
-            ? returnSec !== undefined
-              ? `막사 · 복귀 ${returnSec}s`
-              : "막사 · 회복 30/분"
+            ? isOtherHumanFort && fortOwner
+              ? `[${fortOwner.nickname}] 막사 · 병력 ${Math.max(tile.garrisonPower, 600).toLocaleString()}`
+              : returnSec !== undefined
+                ? `막사 · 복귀 ${returnSec}s`
+                : "막사 · 회복 30/분"
             : "둔전";
         ctx.font = "bold 8.5px sans-serif";
         const bw = Math.max(36, Math.ceil(ctx.measureText(bText).width) + 12);
@@ -952,17 +972,23 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         if (placedB) {
           ctx.fillStyle =
             tile.buildingType === "FORT"
-              ? returnSec !== undefined
-                ? "rgba(154, 52, 18, 0.95)"
-                : "rgba(30, 58, 138, 0.94)"
+              ? isOtherHumanFort
+                ? "rgba(15, 23, 42, 0.95)"
+                : returnSec !== undefined
+                  ? "rgba(154, 52, 18, 0.95)"
+                  : "rgba(30, 58, 138, 0.94)"
               : "rgba(6, 78, 59, 0.92)";
           ctx.beginPath();
           ctx.roundRect(placedB.x, placedB.y, bw, bh, 3.5);
           ctx.fill();
-          ctx.strokeStyle = returnSec !== undefined ? "#FDBA74" : "#93C5FD";
-          ctx.lineWidth = 1.0;
+          ctx.strokeStyle = isOtherHumanFort
+            ? fortOwner?.colorHex ?? "#F59E0B"
+            : returnSec !== undefined
+              ? "#FDBA74"
+              : "#93C5FD";
+          ctx.lineWidth = isOtherHumanFort ? 1.5 : 1.0;
           ctx.stroke();
-          ctx.fillStyle = "#FEF08A";
+          ctx.fillStyle = isOtherHumanFort ? "#F8FAFC" : "#FEF08A";
           ctx.fillText(bText, placedB.x + bw / 2, placedB.y + bh / 2 + 0.3);
         }
       }

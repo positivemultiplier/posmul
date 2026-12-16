@@ -653,6 +653,16 @@ export function guestDispatchMarch(
     return { ok: false, error: "산맥이나 강은 행군할 수 없습니다. 다른 타일을 선택하세요." };
   }
 
+  const originQ = squad.status === "GARRISONED" ? squad.currentQ : player.homeQ;
+  const originR = squad.status === "GARRISONED" ? squad.currentR : player.homeR;
+  // 잔여 #3: 현재 부대가 위치한 타일과 같은 좌표로의 행군 차단 (모든 명령 유형 공통 최우선 검증!)
+  if (originQ === params.targetQ && originR === params.targetR) {
+    return {
+      ok: false,
+      error: `현재 부대가 위치한 타일 (${originQ}, ${originR})로는 행군할 수 없습니다.`,
+    };
+  }
+
   const cmdType: SquadQueueCommandType =
     params.commandType ?? (targetTile.cityId ? "SIEGE" : "OCCUPY");
   const isNonCombatCommand =
@@ -676,8 +686,6 @@ export function guestDispatchMarch(
 
   const pgById = new Map(snapshot.myGenerals.map((pg) => [pg.id, pg]));
   const commanderPg = pgById.get(squad.commanderPgId);
-  const originQ = squad.status === "GARRISONED" ? squad.currentQ : player.homeQ;
-  const originR = squad.status === "GARRISONED" ? squad.currentR : player.homeR;
   const dist = Math.max(1, new HexCoord(originQ, originR).distanceTo(new HexCoord(params.targetQ, params.targetR)));
   // 19차 #15 단일 출처: 지령대열 예상 체력 공식과 100% 동일한 calculateQueueStepStaminaCost 사용!
   const staminaCost = calculateQueueStepStaminaCost(dist, cmdType);
@@ -722,6 +730,9 @@ export function guestDispatchMarch(
     commanderName: commanderPg?.general.name ?? squad.name,
     commanderPortraitUrl: commanderPg ? resolveGeneralPortraitUrl(commanderPg.general) : null,
     commanderRarity: commanderPg?.general.rarity ?? 5,
+    staminaSpent: staminaCost,
+    staminaRefunded: false,
+    commandType: cmdType,
   };
 
   // D-11: 출진 부대(제1군·제2군·제3군 전부) 주장·부장 체력 실제 차감
@@ -1392,6 +1403,7 @@ export function guestRecallSquad(
   let originQ = squad.currentQ;
   let originR = squad.currentR;
   let refundedStamina = 0;
+  let actualSpentStamina = 0;
   let refundNote = "";
 
   const cmdPgBefore = snapshot.myGenerals.find((g) => g.id === squad.commanderPgId);
@@ -1411,14 +1423,26 @@ export function guestRecallSquad(
         new HexCoord(existingMarch.targetQ, existingMarch.targetR)
       )
     );
-    const spentStamina = calculateQueueStepStaminaCost(
-      origDist,
-      existingMarch.actionType === "SIEGE" ? "SIEGE" : "OCCUPY"
+    // 잔여 #1: 출진 시 실제 지불한 staminaSpent 기준으로 50% 환급 (중복 환급 및 출진 전 초과 방지!)
+    actualSpentStamina =
+      typeof existingMarch.staminaSpent === "number" && existingMarch.staminaSpent >= 0
+        ? existingMarch.staminaSpent
+        : calculateQueueStepStaminaCost(
+            origDist,
+            (existingMarch.commandType as SquadQueueCommandType | undefined) ??
+              (existingMarch.actionType === "SIEGE" ? "SIEGE" : "OCCUPY")
+          );
+    const refund = getMarchCancelRefundInfo(existingMarch.departedAt, actualSpentStamina, nowMs);
+    const rawRefund = existingMarch.staminaRefunded ? 0 : refund.refundStamina;
+    // 취소 후 체력이 출진 전 체력(beforeStamina + actualSpentStamina)을 초과하는 일 원천 차단!
+    const maxAllowedAfterCancel = Math.min(
+      PLAYER_LOOP_NUMBERS.MAX_STAMINA,
+      beforeStamina + actualSpentStamina
     );
-    const refund = getMarchCancelRefundInfo(existingMarch.departedAt, spentStamina, nowMs);
-    refundedStamina = refund.refundStamina;
+    refundedStamina = Math.max(0, Math.min(rawRefund, maxAllowedAfterCancel - beforeStamina));
+    const expectedAfter = beforeStamina + refundedStamina;
     refundNote = refund.withinWindow
-      ? `출발 10초 이내 취소 · 체력 ${beforeStamina}→${Math.min(PLAYER_LOOP_NUMBERS.MAX_STAMINA, beforeStamina + refundedStamina)}/100 (+${refundedStamina}, 50% 환급)`
+      ? `출발 10초 이내 취소 · 체력 ${beforeStamina}→${expectedAfter}/100 (+${refundedStamina}, 지불 ${actualSpentStamina}의 50% 환급)`
       : `출발 10초 경과 · 체력 ${beforeStamina}/100 (환급 없음)`;
   }
 

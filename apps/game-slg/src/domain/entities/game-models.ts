@@ -149,6 +149,11 @@ export interface PlayerEntity {
   readonly lastSyncedAt: string;
   readonly lastSyncedGameSeconds?: number;
   readonly newbieShieldUntil: string;
+  /** 멀티플레이 #4 · #19: DB 저장 라운지 세력·역할·스타터·다음시즌 사전등록 */
+  readonly loungeFaction?: "WEI" | "SHU" | "WU" | null;
+  readonly loungeRole?: "VANGUARD" | "ENGINEER" | "LOGISTICS" | "DEFENDER" | null;
+  readonly starterGeneralCode?: string | null;
+  readonly nextSeasonPreregistered?: boolean;
 }
 
 export interface AllianceEntity {
@@ -214,6 +219,10 @@ export interface CityEntity {
   readonly holdConfirmedAt: string | null;
   readonly status: CityStatus;
   readonly bounty?: CityDonationBountyEntity | null;
+  /** 멀티플레이 #15: 공유 공성 충차 운송·호위·1틱 공방 준비 상태 */
+  readonly convoyProgress?: number;
+  readonly convoyTarget?: number;
+  readonly oneTickReady?: boolean;
 }
 
 export interface GeneralEntity {
@@ -295,6 +304,52 @@ export interface MarchEntity {
   readonly commanderPortraitUrl?: string | null;
   readonly commanderRarity?: number | null;
   readonly rematchCount?: number;
+  /** 잔여 #1 · 멀티플레이 #8 · #10 · #11: 실제 지불 체력 · 환급 여부 · 명령 타입 · 요격 대상 · 출진 전 예측 */
+  readonly staminaSpent?: number;
+  readonly staminaRefunded?: boolean;
+  readonly commandType?: string;
+  readonly interceptTargetMarchId?: string | null;
+  readonly predictedJson?: Record<string, unknown> | null;
+}
+
+/** 멀티플레이 #14: 공유 도로 건설 프로젝트 */
+export interface SharedRoadProjectEntity {
+  readonly id: string;
+  readonly seasonId: string;
+  readonly q: number;
+  readonly r: number;
+  readonly requiredPoints: number;
+  readonly currentPoints: number;
+  readonly status: "BUILDING" | "COMPLETED";
+  readonly contributors: Record<string, number>;
+  readonly completedAt: string | null;
+}
+
+/** 멀티플레이 #19: 공유 시즌 종료 정산 레코드 */
+export interface SeasonSettlementEntity {
+  readonly seasonId: string;
+  readonly settledAt: string;
+  readonly rankings: ReadonlyArray<{
+    readonly playerId: string;
+    readonly nickname: string;
+    readonly role: string;
+    readonly score: number;
+  }>;
+  readonly allianceContributions: ReadonlyArray<{
+    readonly allianceId: string;
+    readonly name: string;
+    readonly tag: string;
+    readonly totalScore: number;
+    readonly totalDonatedKrw: number;
+  }>;
+  readonly confirmedDonations: ReadonlyArray<{
+    readonly cityId: string;
+    readonly cityName: string;
+    readonly winnerLabel: string;
+    readonly bountyTitle: string;
+    readonly estimatedValueKrw: number;
+  }>;
+  readonly summary: string;
 }
 
 export type BattleLogPhase = "PREP" | "START" | "ACTIVE" | "NORMAL" | "PURSUIT" | "DOT";

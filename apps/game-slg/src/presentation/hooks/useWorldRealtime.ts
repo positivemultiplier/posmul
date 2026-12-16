@@ -15,6 +15,12 @@ const REALTIME_TABLES = [
   "world_bosses",
   "alliance_rallies",
   "marches",
+  "hex_tiles",
+  "players",
+  "cities",
+  "road_projects",
+  "squad_command_queues",
+  "season_settlements",
 ] as const;
 
 /**

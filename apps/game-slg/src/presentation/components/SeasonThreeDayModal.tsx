@@ -21,6 +21,7 @@ import type {
   HexTileEntity,
   PlayerEntity,
   SeasonConfig,
+  SeasonSettlementEntity,
 } from "@/domain/entities/game-models";
 import { resolveCityDonationInfo } from "@/domain/services/city-siege-policy";
 import {
@@ -62,6 +63,8 @@ interface SeasonThreeDayModalProps {
   readonly loopBuiltRoadCount: number;
   readonly loopConvoyCompleted: boolean;
   readonly isNextSeasonPreRegistered: boolean;
+  readonly seasonSettlement?: SeasonSettlementEntity | null;
+  readonly onFinalizeSeasonSettlement?: () => void;
   readonly persistenceSummary?: UserPersistenceSummary | null;
   readonly onChangePreviewElapsedSec: (sec: number | null) => void;
   readonly onTogglePreRegister: () => void;
@@ -86,6 +89,8 @@ export function SeasonThreeDayModal({
   loopBuiltRoadCount,
   loopConvoyCompleted,
   isNextSeasonPreRegistered,
+  seasonSettlement = null,
+  onFinalizeSeasonSettlement,
   persistenceSummary = null,
   onChangePreviewElapsedSec,
   onTogglePreRegister,
@@ -426,8 +431,51 @@ export function SeasonThreeDayModal({
                   )}
                 </p>
                 <p className="mt-1 text-[10.5px] text-emerald-200/80">
-                  Day 3 최종 1틱 공방과 수성 확정으로 72시간 시즌이 종료되며, 승리 세력·동맹 명의로 PosMul K-물품기부가 확정 전달됩니다.
+                  Day 3 최종 1틱 공방과 시즌 종료 정산으로만 기부가 확정되며, 승리 세력·동맹 명의로 PosMul K-물품기부가 전달됩니다. (AI 기부 확정 금지)
                 </p>
+
+                {/* #19: 공유 시즌 종료 정산 상태 · 모든 접속자 동일 결과 표시 */}
+                <div className="mt-2.5 rounded border border-emerald-400/45 bg-black/35 p-2.5 text-[10.5px]">
+                  {seasonSettlement ? (
+                    <div className="space-y-1">
+                      <p className="font-black text-emerald-200">
+                        ✅ 서버 공유 시즌 정산 확정 ({new Date(seasonSettlement.settledAt).toLocaleString("ko-KR")})
+                      </p>
+                      <p className="text-slate-200">{seasonSettlement.summary}</p>
+                      {seasonSettlement.confirmedDonations.length > 0 ? (
+                        <ul className="mt-1 space-y-0.5 text-amber-200">
+                          {seasonSettlement.confirmedDonations.map((d) => (
+                            <li key={d.cityId}>
+                              • {d.cityName}: <strong>{d.winnerLabel}</strong> — {d.bountyTitle} ({d.estimatedValueKrw.toLocaleString()}원)
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-slate-400">
+                          인간 세력 점령 성채 0곳 (AI 점령 성채는 기부 확정 제외)
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-slate-300">
+                        아직 시즌 종료 정산이 실행되지 않았습니다. (실시즌 종료 시 서버가 일괄 정산)
+                      </span>
+                      {onFinalizeSeasonSettlement && !isGuestMode && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playFanfare(false);
+                            onFinalizeSeasonSettlement();
+                          }}
+                          className="rounded border border-emerald-300/70 bg-emerald-800/80 px-2.5 py-1 text-[10.5px] font-black text-white hover:bg-emerald-700"
+                        >
+                          🏆 서버 시즌 종료 정산 실행
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* C-9 & B-7: 무과금 역할 우대(공병·운송 ×1.5) 반영 시즌 랭킹 */}

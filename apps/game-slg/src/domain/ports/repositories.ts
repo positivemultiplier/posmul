@@ -20,9 +20,12 @@ import type {
   PolicyCode,
   ScoutReportEntry,
   SeasonConfig,
+  SeasonSettlementEntity,
+  SharedRoadProjectEntity,
   SquadEntity,
   WorldBossEntity,
 } from "../entities/game-models";
+import type { SquadActiveCommandQueue } from "../services/command-queue-policy";
 import type { BuildingKey, ResourceValues } from "../value-objects/resource-bundle";
 import type { TroopType } from "../value-objects/troop-type";
 import type { BattleSimulationResult } from "../services/battle-simulator.service";
@@ -38,6 +41,8 @@ export interface IGameWorldRepository {
   getAllGenerals(): Promise<GeneralEntity[]>;
   getAllPlayersInSeason(seasonId: string): Promise<PlayerEntity[]>;
   getAlliancesBySeason(seasonId: string): Promise<AllianceEntity[]>;
+  getRoadProjectsBySeason(seasonId: string): Promise<SharedRoadProjectEntity[]>;
+  getSeasonSettlement(seasonId: string): Promise<SeasonSettlementEntity | null>;
   runAiFactionTick(seasonId: string): Promise<{ readonly expandedTiles: number }>;
 }
 
@@ -51,9 +56,13 @@ export interface IPlayerRepository {
     readonly colorHex: string;
     readonly homeQ: number;
     readonly homeR: number;
+    readonly loungeFaction?: "WEI" | "SHU" | "WU" | null;
+    readonly loungeRole?: "VANGUARD" | "ENGINEER" | "LOGISTICS" | "DEFENDER" | null;
+    readonly starterGeneralCode?: string | null;
   }): Promise<PlayerEntity>;
   getPlayerGenerals(playerId: string): Promise<PlayerGeneralEntity[]>;
   getPlayerSquads(playerId: string): Promise<SquadEntity[]>;
+  getSquadCommandQueues(playerId: string): Promise<Record<string, SquadActiveCommandQueue>>;
   updateSquadConfig(params: {
     readonly squadId: string;
     readonly playerId: string;
@@ -114,6 +123,10 @@ export interface IMarchRepository {
     readonly targetQ: number;
     readonly targetR: number;
     readonly arrivesAt: string;
+    readonly staminaCost?: number;
+    readonly durationSec?: number;
+    readonly commandType?: string;
+    readonly predictedJson?: MarchEntity["predictedJson"];
   }): Promise<MarchEntity>;
   applyBattleAndCaptureAtomic(params: {
     readonly marchId: string;

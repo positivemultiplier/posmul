@@ -56,6 +56,7 @@ interface NpcCityInspectorOverlayProps {
   readonly isPending: boolean;
   readonly onDispatchMarch: (squadId: string, q: number, r: number, autoReturn?: boolean) => void;
   readonly onCreateRally?: (input: CreateRallyInput) => void;
+  readonly onContributeCityConvoy?: (cityId: string) => void;
   readonly onFieldSupply?: (squadId: string) => void;
   readonly onOpenRecruit: () => void;
   readonly onOpenEntrust: () => void;
@@ -93,6 +94,7 @@ export function NpcCityInspectorOverlay({
   isPending,
   onDispatchMarch,
   onCreateRally,
+  onContributeCityConvoy,
   onFieldSupply,
   onOpenRecruit,
   onOpenEntrust,
@@ -475,6 +477,18 @@ export function NpcCityInspectorOverlay({
               onDispatchMarch(activeSquad.id, city.centerQ, city.centerR, false);
             }}
           />
+          {onContributeCityConvoy && (
+            <CityCommandButton
+              icon={<Flame className="h-4 w-4 text-orange-300" />}
+              label="충차 호위"
+              sub={`${city.convoyProgress ?? 0}/${city.convoyTarget ?? 100}${city.oneTickReady ? " · 1틱 준비" : ""}`}
+              disabled={isPending || !myPlayer}
+              onClick={() => {
+                soundEngine.playWarDrum();
+                onContributeCityConvoy(city.id);
+              }}
+            />
+          )}
           <CityCommandButton
             icon={<Flag className="h-4 w-4 text-emerald-300" />}
             label="동원"

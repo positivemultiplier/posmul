@@ -114,39 +114,54 @@ export class SupabaseMarchRepository implements IMarchRepository, ICitySiegeRepo
     readonly targetQ: number;
     readonly targetR: number;
     readonly arrivesAt: string;
+    readonly staminaCost?: number;
+    readonly durationSec?: number;
+    readonly commandType?: string;
+    readonly predictedJson?: MarchEntity["predictedJson"];
   }): Promise<MarchEntity> {
     const db = getGameAdminClient();
 
-    const { error: squadErr } = await db
+    const fallbackSec = Math.max(
+      1,
+      Math.round((Date.parse(params.arrivesAt) - Date.now()) / 1000)
+    );
+    const durationSec = Math.max(0.5, params.durationSec ?? fallbackSec);
+    const staminaCost = Math.max(0, Math.round(params.staminaCost ?? 17));
+
+    // #8 · #18: 행군 생성 + 장수 체력 1회 차감 + 소유권 검증을 서버 원자 RPC로 통합 처리
+    const { data: rpcRes, error: rpcErr } = await db
       .schema("vertical_game")
-      .from("squads")
-      .update({ status: "MARCHING", updated_at: new Date().toISOString() })
-      .eq("id", params.squadId)
-      .eq("player_id", params.playerId)
-      .in("status", ["IDLE", "GARRISONED"]);
+      .rpc("rpc_dispatch_march_atomic", {
+        p_player_id: params.playerId,
+        p_squad_id: params.squadId,
+        p_target_q: params.targetQ,
+        p_target_r: params.targetR,
+        p_action_type: params.actionType,
+        p_command_type: params.commandType ?? params.actionType,
+        p_stamina_cost: staminaCost,
+        p_duration_sec: durationSec,
+        p_predicted_json: params.predictedJson ?? {},
+        p_intercept_target_march_id: null,
+      });
 
-    if (squadErr) throw new Error(`부대 출진 상태 전환 실패: ${squadErr.message}`);
+    if (rpcErr || !rpcRes) {
+      throw new Error(rpcErr?.message ?? "행군 원자 등록 실패");
+    }
 
-    const { data, error } = await db
+    const marchId = (rpcRes as { march_id?: string }).march_id;
+    if (!marchId) throw new Error("생성된 행군 ID를 확인할 수 없습니다.");
+
+    const { data: marchRow, error: fetchErr } = await db
       .schema("vertical_game")
       .from("marches")
-      .insert({
-        season_id: params.seasonId,
-        player_id: params.playerId,
-        squad_id: params.squadId,
-        action_type: params.actionType,
-        origin_q: params.originQ,
-        origin_r: params.originR,
-        target_q: params.targetQ,
-        target_r: params.targetR,
-        arrives_at: params.arrivesAt,
-        status: "MARCHING",
-      })
       .select("*")
+      .eq("id", marchId)
       .single();
 
-    if (error || !data) throw new Error(`행군 등록 실패: ${error?.message ?? "unknown"}`);
-    return mapMarch(data as DbMarchRow);
+    if (fetchErr || !marchRow) {
+      throw new Error(`생성된 행군 조회 실패: ${fetchErr?.message ?? "unknown"}`);
+    }
+    return mapMarch(marchRow as DbMarchRow);
   }
 
   async applyBattleAndCaptureAtomic(params: {

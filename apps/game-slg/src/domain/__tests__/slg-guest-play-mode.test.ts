@@ -1824,4 +1824,58 @@ describe("19차 검토 후속 20건 실측·단일 출처 통합 검증", () => 
     expect(aborted.report.summary).toContain("[지령대열 수동 중단]");
     expect(aborted.report.summary).toContain("미실행 남은 명령 2건 취소");
   });
+
+  test("멀티플레이 잔여 #1 · #3: 동일 타일 행군 차단 + 행군 취소 환급은 실제 지불 체력의 50% (출진 전 초과 방지)", () => {
+    const base = applyGuestPreviewSnapshot(buildMockBaseSnapshot());
+    const init = createInitialGuestPlayState(base);
+    const snap = applyGuestPlayStateToSnapshot(base, init);
+    const sq1 = snap.mySquads[0]!;
+    const homeQ = snap.myPlayer!.homeQ;
+    const homeR = snap.myPlayer!.homeR;
+    const t0 = Date.parse("2026-12-17T03:00:00.000Z");
+
+    // #3: 현재 부대가 위치한 타일로 행군 시 차단
+    const curOriginQ = sq1.status === "GARRISONED" ? sq1.currentQ : homeQ;
+    const curOriginR = sq1.status === "GARRISONED" ? sq1.currentR : homeR;
+    const sameTile = guestDispatchMarch(snap, {
+      squadId: sq1.id,
+      targetQ: curOriginQ,
+      targetR: curOriginR,
+      commandType: "MOVE",
+      nowMs: t0,
+    });
+    expect(sameTile.ok).toBe(false);
+    if (!sameTile.ok) {
+      expect(sameTile.error).toContain("현재 부대가 위치한 타일");
+    }
+
+    // #1: 출진 전 체력 82에서 2칸 거리 타일 출진 (지불 19 → 63) 후 출발 3초 취소 → +9 환급 (63→72, 82 이하!)
+    const preSnap: WorldSnapshotDto = {
+      ...snap,
+      myGenerals: snap.myGenerals.map((g) =>
+        g.id === sq1.commanderPgId ? { ...g, stamina: 82 } : g
+      ),
+    };
+    const disp = guestDispatchMarch(preSnap, {
+      squadId: sq1.id,
+      targetQ: curOriginQ + 2,
+      targetR: curOriginR,
+      nowMs: t0,
+    });
+    expect(disp.ok).toBe(true);
+    if (!disp.ok) return;
+    expect(disp.staminaSpent).toBe(19);
+    const afterDispStamina = disp.snapshot.myGenerals.find((g) => g.id === sq1.commanderPgId)!.stamina;
+    expect(afterDispStamina).toBe(63);
+
+    const rec = guestRecallSquad(disp.snapshot, sq1.id, t0 + 3000);
+    expect(rec.ok).toBe(true);
+    if (!rec.ok) return;
+    expect(rec.beforeStamina).toBe(63);
+    expect(rec.refundedStamina).toBe(9);
+    expect(rec.afterStamina).toBe(72);
+    expect(rec.afterStamina).toBeLessThanOrEqual(82);
+    expect(rec.message).toContain("63→72");
+    expect(rec.snapshot.myBattleReports[0]?.summary).toContain("63→72");
+  });
 });

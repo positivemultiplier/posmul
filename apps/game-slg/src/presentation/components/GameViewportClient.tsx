@@ -8,6 +8,16 @@ import {
   getWorldSnapshotAction, joinAllianceAction, joinSeasonAction, leaveAllianceAction, recruitTroopsAction,
   setPolicyAction, upgradeBuildingAction, upgradeGeneralAction,
 } from "@/app/actions/game.actions";
+import {
+  abortServerCommandQueueAction,
+  contributeCitySiegeConvoyAction,
+  contributeRoadProjectAction,
+  finalizeSeasonSettlementAction,
+  interceptEnemyMarchAction,
+  preregisterNextSeasonAction,
+  saveLoungeSelectionAction,
+  startServerCommandQueueAction,
+} from "@/app/actions/multiplayer.actions";
 import { setSeasonSpeedAction } from "@/app/actions/dev-harness.actions";
 import type { PolicyCode } from "@/domain/entities/game-models";
 import { buildAmbientAiBattlefield } from "@/domain/services/ai-ambient-battlefield.service";
@@ -41,6 +51,8 @@ import {
 } from "@/domain/services/player-loop-config";
 import {
   classifySquadDeployments,
+  type EnemyResponseMode,
+  type IncomingEnemyMarch,
 } from "@/domain/services/operations-and-events-policy";
 import { countOwnedTilesAndRoads, findAutoRoadPath, findLowestAbandonableTile } from "@/domain/services/road-and-region-policy";
 import {
@@ -177,13 +189,26 @@ export function GameViewportClient({
   const [loopRouteMode, setLoopRouteMode] = useState<MarchRouteMode>("DIRECT");
   const [loopSeenSiege, setLoopSeenSiege] = useState<boolean>(false);
   const [loopSeenStreak, setLoopSeenStreak] = useState<boolean>(false);
-  const [loungeSelection, setLoungeSelection] = useState<SeasonLoungeSelection | null>(null);
+  const [loungeSelection, setLoungeSelection] = useState<SeasonLoungeSelection | null>(() => {
+    const mp = initialSnapshot.myPlayer;
+    if (!isGuestPreview && mp?.loungeFaction && mp?.loungeRole) {
+      return {
+        factionId: mp.loungeFaction,
+        roleId: mp.loungeRole,
+        starterGeneralCode: mp.starterGeneralCode ?? STARTER_GENERAL_CHOICES[0]!.code,
+        selectedAtIso: mp.lastSyncedAt,
+      };
+    }
+    return null;
+  });
   const [seasonModalTab, setSeasonModalTab] = useState<SeasonThreeDayTab | null>(null);
   const [worldAtlasOpen, setWorldAtlasOpen] = useState<boolean>(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState<boolean>(false);
   const [mapZoomTier, setMapZoomTier] = useState<MapZoomTier>("DEFAULT");
   const [seasonPreviewElapsedSec, setSeasonPreviewElapsedSec] = useState<number | null>(null);
-  const [isNextSeasonPreRegistered, setIsNextSeasonPreRegistered] = useState<boolean>(false);
+  const [isNextSeasonPreRegistered, setIsNextSeasonPreRegistered] = useState<boolean>(() =>
+    !isGuestPreview ? Boolean(initialSnapshot.myPlayer?.nextSeasonPreregistered) : false
+  );
   const loopTimerRef = useRef<number | null>(null);
   const [ambientNowMs, setAmbientNowMs] = useState<number>(() => Date.now());
 
@@ -216,14 +241,42 @@ export function GameViewportClient({
     try {
       const raw = window.localStorage.getItem("posmul_slg_enemy_garrison_stacks_v1");
       if (raw) setEnemyStacksByKey(JSON.parse(raw) as Record<string, TileGarrisonStack>);
-      const rawLounge = window.localStorage.getItem(loungeStorageKey);
-      if (rawLounge) setLoungeSelection(JSON.parse(rawLounge) as SeasonLoungeSelection);
-      const rawPreReg = window.localStorage.getItem(preRegStorageKey);
-      if (rawPreReg === "1") setIsNextSeasonPreRegistered(true);
+      // #4: 로그인 실시즌은 DB 컬럼(loungeFaction/loungeRole/nextSeasonPreregistered)만 사용, 로컬 스토리지 의존 제거!
+      if (isGuestPreview) {
+        const rawLounge = window.localStorage.getItem(loungeStorageKey);
+        if (rawLounge) setLoungeSelection(JSON.parse(rawLounge) as SeasonLoungeSelection);
+        const rawPreReg = window.localStorage.getItem(preRegStorageKey);
+        if (rawPreReg === "1") setIsNextSeasonPreRegistered(true);
+      }
     } catch {
       // 무시
     }
-  }, [loungeStorageKey, preRegStorageKey]);
+  }, [isGuestPreview, loungeStorageKey, preRegStorageKey]);
+
+  // #4 · #6: 로그인 상태에서 서버 스냅샷이 갱신될 때 DB 라운지·사전등록 상태를 동기화
+  useEffect(() => {
+    if (isGuestPreview) return;
+    const mp = snapshot.myPlayer;
+    if (!mp) return;
+    if (mp.loungeFaction && mp.loungeRole) {
+      setLoungeSelection({
+        factionId: mp.loungeFaction,
+        roleId: mp.loungeRole,
+        starterGeneralCode: mp.starterGeneralCode ?? STARTER_GENERAL_CHOICES[0]!.code,
+        selectedAtIso: mp.lastSyncedAt,
+      });
+    }
+    if (typeof mp.nextSeasonPreregistered === "boolean") {
+      setIsNextSeasonPreRegistered(mp.nextSeasonPreregistered);
+    }
+  }, [
+    isGuestPreview,
+    snapshot.myPlayer?.loungeFaction,
+    snapshot.myPlayer?.loungeRole,
+    snapshot.myPlayer?.starterGeneralCode,
+    snapshot.myPlayer?.nextSeasonPreregistered,
+    snapshot.myPlayer?.lastSyncedAt,
+  ]);
 
   const persistStacks = useCallback((next: Record<string, TileGarrisonStack>) => {
     setEnemyStacksByKey(next);
@@ -291,7 +344,7 @@ export function GameViewportClient({
     },
   });
 
-  // 작전(출진/교전/귀환) 중 2초 고속 폴링 · 로그인 평시 6초 · 게스트 프리뷰/관전 모드 15초
+  // #9: 로그인 실시즌은 Realtime 구독 + 3초 이내 폴링으로 타 플레이어 행군·소유권 동기화 보장
   const hasActiveMarches = snapshot.activeMarches.length > 0;
   const hasMyPlayer = Boolean(snapshot.myPlayer);
   useEffect(() => {
@@ -300,8 +353,8 @@ export function GameViewportClient({
       : hasActiveMarches
         ? 2000
         : hasMyPlayer
-          ? 6000
-          : 15000;
+          ? 3000
+          : 8000;
     const id = window.setInterval(() => {
       void refreshWorld();
     }, intervalMs);
@@ -1629,6 +1682,21 @@ export function GameViewportClient({
     setModal("CHRONICLE");
   };
 
+  // 잔여 #2: 게스트 새로고침 직후 기본값(상한 50,000·체력 100) 깜빡임 방지 — 저장값 로딩 전 로딩 화면 표시!
+  if (isGuestPreview && !guestPlay.hydrated) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-[#0B1018] text-[#EFE7D6]">
+        <div className="h-9 w-9 animate-spin rounded-full border-2 border-[#E8C56E]/30 border-t-[#E8C56E]" />
+        <p className="font-serif text-sm font-bold tracking-wider text-[#F0D395]">
+          저장된 전장 상태를 불러오는 중...
+        </p>
+        <p className="text-[11px] text-[#9EB0C4]">
+          배속 · 자원 상한 · 부대 체력 · 지령대열 동기화 중
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-ink-950">
       <HexMapCanvas
@@ -1985,6 +2053,26 @@ export function GameViewportClient({
             else handleCreateRally(input);
             setSelectedCoord(null);
           }}
+          onContributeCityConvoy={
+            !isGuestPreview
+              ? (cityId) => {
+                  startTransition(async () => {
+                    const res = await contributeCitySiegeConvoyAction({ cityId, points: 35 });
+                    if (!res.ok) {
+                      showToast("err", res.error);
+                      return;
+                    }
+                    setSnapshot(res.data.snapshot);
+                    showToast(
+                      "ok",
+                      res.data.oneTickReady
+                        ? `🪵 충차 호위 완료 (${res.data.convoyProgress}/${res.data.convoyTarget})! 1틱 공방 준비 완료!`
+                        : `🪵 충차 운송·호위 +${res.data.addedPoints}pt (${res.data.convoyProgress}/${res.data.convoyTarget})`
+                    );
+                  });
+                }
+              : undefined
+          }
           onFieldSupply={isGuestPreview ? guestPlay.handleFieldSupply : s6.handleFieldSupply}
           onOpenRecruit={() => {
             setCastleDefaultTab("CASTLE");
@@ -2043,16 +2131,80 @@ export function GameViewportClient({
                 }
               );
             }}
-            commandQueues={guestPlay.commandQueues}
+            commandQueues={
+              isGuestPreview ? guestPlay.commandQueues : (snapshot.serverCommandQueues ?? {})
+            }
             commandQueueDrafts={guestPlay.commandQueueDrafts}
-            onAppendQueueDraft={isGuestPreview ? guestPlay.handleAppendQueueDraft : undefined}
-            onRemoveQueueDraft={isGuestPreview ? guestPlay.handleRemoveQueueDraft : undefined}
-            onStartCommandQueue={
-              isGuestPreview
-                ? (squadId) => guestPlay.handleStartCommandQueue(squadId, () => setSelectedCoord(null))
+            onAppendQueueDraft={guestPlay.handleAppendQueueDraft}
+            onRemoveQueueDraft={guestPlay.handleRemoveQueueDraft}
+            onStartCommandQueue={(squadId) => {
+              if (isGuestPreview) {
+                guestPlay.handleStartCommandQueue(squadId, () => setSelectedCoord(null));
+                return;
+              }
+              const draft = guestPlay.commandQueueDrafts[squadId] ?? [];
+              if (draft.length === 0) return;
+              runAction(
+                () => startServerCommandQueueAction({ squadId, commands: draft }),
+                `서버 지령대열(${draft.length}단계) 실행을 시작했습니다.`,
+                () => setSelectedCoord(null)
+              );
+            }}
+            onAbortCommandQueue={(squadId) => {
+              if (isGuestPreview) {
+                guestPlay.handleAbortCommandQueue(squadId);
+                return;
+              }
+              runAction(
+                () => abortServerCommandQueueAction({ squadId }),
+                "서버 지령대열을 중단했습니다."
+              );
+            }}
+            roadProject={
+              (snapshot.roadProjects ?? []).find(
+                (rp) => rp.q === selectedTile.q && rp.r === selectedTile.r
+              ) ?? null
+            }
+            onContributeRoad={
+              !isGuestPreview
+                ? (q, r) => {
+                    startTransition(async () => {
+                      const res = await contributeRoadProjectAction({ q, r, points: 50 });
+                      if (!res.ok) {
+                        showToast("err", res.error);
+                        return;
+                      }
+                      setSnapshot(res.data.snapshot);
+                      showToast(
+                        "ok",
+                        res.data.completed
+                          ? `🛣️ (${q},${r}) 공유 도로가 완공되었습니다! 모든 군주가 사용할 수 있습니다.`
+                          : `🛣️ (${q},${r}) 도로 건설 +${res.data.addedPoints}pt (${res.data.currentPoints}/${res.data.requiredPoints}pt)`
+                      );
+                    });
+                  }
                 : undefined
             }
-            onAbortCommandQueue={isGuestPreview ? guestPlay.handleAbortCommandQueue : undefined}
+            onContributeCityConvoy={
+              !isGuestPreview
+                ? (cityId) => {
+                    startTransition(async () => {
+                      const res = await contributeCitySiegeConvoyAction({ cityId, points: 35 });
+                      if (!res.ok) {
+                        showToast("err", res.error);
+                        return;
+                      }
+                      setSnapshot(res.data.snapshot);
+                      showToast(
+                        "ok",
+                        res.data.oneTickReady
+                          ? `🪵 충차 호위 완료 (${res.data.convoyProgress}/${res.data.convoyTarget})! 1틱 공방 준비 완료!`
+                          : `🪵 충차 운송·호위 +${res.data.addedPoints}pt (${res.data.convoyProgress}/${res.data.convoyTarget})`
+                      );
+                    });
+                  }
+                : undefined
+            }
             onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
             onFieldSupply={isGuestPreview ? guestPlay.handleFieldSupply : s6.handleFieldSupply}
             onRelocateCapital={(q, r) => { s6.handleRelocateCapital(q, r); setSelectedCoord(null); }}
@@ -2136,6 +2288,12 @@ export function GameViewportClient({
             primaryDonationItem={primaryDon.itemLabel}
             primaryDonationRecipient={primaryDon.recipientLabel}
             initialLoungeSelection={loungeSelection}
+            participantSummary={{
+              totalHumans: snapshot.players.filter((p) => p.factionType === "USER").length,
+              weiCount: snapshot.players.filter((p) => p.factionType === "USER" && p.loungeFaction === "WEI").length,
+              shuCount: snapshot.players.filter((p) => p.factionType === "USER" && p.loungeFaction === "SHU").length,
+              wuCount: snapshot.players.filter((p) => p.factionType === "USER" && p.loungeFaction === "WU").length,
+            }}
             seenSiegeShowcase={loopSeenSiege}
             seenStreakShowcase={loopSeenStreak}
             onPickStarter={(choice, factionId, roleId) => {
@@ -2146,13 +2304,24 @@ export function GameViewportClient({
                 selectedAtIso: new Date().toISOString(),
               };
               setLoungeSelection(nextSel);
-              try {
-                window.localStorage.setItem(loungeStorageKey, JSON.stringify(nextSel));
-              } catch {
-                // 무시
-              }
               if (isGuestPreview) {
+                try {
+                  window.localStorage.setItem(loungeStorageKey, JSON.stringify(nextSel));
+                } catch {
+                  // 무시
+                }
                 guestPlay.applyLoungeSelection(nextSel, choice);
+              } else {
+                // #4: 로그인 실시즌은 DB 컬럼(vertical_game.players)에 영속 저장!
+                runAction(
+                  () =>
+                    saveLoungeSelectionAction({
+                      factionId,
+                      roleId,
+                      starterGeneralCode: choice.code,
+                    }),
+                  `DB에 [${getSeasonFactionSpec(factionId).shortName} · ${getSeasonRoleSpec(roleId).name}] 세력·역할을 저장했습니다.`
+                );
               }
               setStarterGeneral(choice);
               setLoopStamina(choice.startingStamina);
@@ -2298,6 +2467,22 @@ export function GameViewportClient({
         loopBuiltRoadCount={loopBuiltRoadCount}
         loopConvoyCompleted={loopAmbushCleared || loopSeenSiege}
         isNextSeasonPreRegistered={isNextSeasonPreRegistered}
+        seasonSettlement={snapshot.seasonSettlement ?? null}
+        onFinalizeSeasonSettlement={
+          !isGuestPreview
+            ? () => {
+                startTransition(async () => {
+                  const res = await finalizeSeasonSettlementAction();
+                  if (!res.ok) {
+                    showToast("err", res.error);
+                    return;
+                  }
+                  setSnapshot(res.data.snapshot);
+                  showToast("ok", `🏆 ${res.data.summary}`);
+                });
+              }
+            : undefined
+        }
         persistenceSummary={buildUserPersistenceSummary({
           isAuthenticated: isAuth,
           isGuestPreview,
@@ -2308,6 +2493,14 @@ export function GameViewportClient({
         })}
         onChangePreviewElapsedSec={(sec) => setSeasonPreviewElapsedSec(sec)}
         onTogglePreRegister={() => {
+          if (!isGuestPreview) {
+            runAction(
+              () => preregisterNextSeasonAction(),
+              "🔔 다음 시즌 사전 등록이 서버 계정에 저장되었습니다!",
+              () => setIsNextSeasonPreRegistered(true)
+            );
+            return;
+          }
           setIsNextSeasonPreRegistered((prev) => {
             const next = !prev;
             try {
@@ -2421,19 +2614,17 @@ export function GameViewportClient({
             guestPlay.handleChangeProfessionRole(roleId);
             return;
           }
-          const nextSel: SeasonLoungeSelection = {
-            factionId: loungeSelection?.factionId ?? "SHU",
-            roleId,
-            starterGeneralCode: loungeSelection?.starterGeneralCode ?? "ZHAO_YUN",
-            selectedAtIso: new Date().toISOString(),
-          };
-          setLoungeSelection(nextSel);
-          try {
-            window.localStorage.setItem(loungeStorageKey, JSON.stringify(nextSel));
-          } catch {
-            // 무시
-          }
-          showToast("ok", `역할을 [${getSeasonRoleSpec(roleId).name}]으로 변경했습니다.`);
+          const nextFaction = loungeSelection?.factionId ?? "SHU";
+          const nextStarter = loungeSelection?.starterGeneralCode ?? "ZHAO_YUN";
+          runAction(
+            () =>
+              saveLoungeSelectionAction({
+                factionId: nextFaction,
+                roleId,
+                starterGeneralCode: nextStarter,
+              }),
+            `역할을 [${getSeasonRoleSpec(roleId).name}]으로 변경해 DB에 저장했습니다.`
+          );
         }}
         onUpgradeProfessionTier={
           isGuestPreview ? guestPlay.handleUpgradeProfessionTier : undefined
@@ -2471,9 +2662,75 @@ export function GameViewportClient({
           )
         }
         onAutoClaimSeasonEnd={guestPlay.handleAutoClaimSeasonEndEvents}
-        incomingEnemyMarches={guestPlay.incomingEnemyMarches}
+        incomingEnemyMarches={
+          isGuestPreview
+            ? guestPlay.incomingEnemyMarches
+            : snapshot.activeMarches
+                .filter((m) => {
+                  if (!snapshot.myPlayer) return false;
+                  if (m.playerId === snapshot.myPlayer.id) return false;
+                  if (m.status !== "MARCHING" || m.actionType === "RETURN") return false;
+                  const targetTile = snapshot.tiles.find(
+                    (t) => t.q === m.targetQ && t.r === m.targetR
+                  );
+                  const isTargetingMe =
+                    (m.targetQ === snapshot.myPlayer.homeQ && m.targetR === snapshot.myPlayer.homeR) ||
+                    targetTile?.ownerPlayerId === snapshot.myPlayer.id;
+                  return isTargetingMe;
+                })
+                .map<IncomingEnemyMarch>((m) => {
+                  const attacker = playersById.get(m.playerId);
+                  return {
+                    id: m.id,
+                    attackerName: attacker?.nickname ?? "적 군주",
+                    attackerTroops: Number(m.predictedJson?.attackerPower ?? 1000),
+                    originQ: m.originQ,
+                    originR: m.originR,
+                    targetQ: m.targetQ,
+                    targetR: m.targetR,
+                    targetLabel: `(${m.targetQ}, ${m.targetR})`,
+                    startedAtMs: Date.parse(m.departedAt) || Date.now(),
+                    arrivesAtMs: Date.parse(m.arrivesAt),
+                    status: "INCOMING",
+                    defenseBonusTroops: 0,
+                  };
+                })
+        }
         onSpawnIncomingEnemy={guestPlay.handleSpawnIncomingEnemy}
-        onRespondIncomingEnemy={guestPlay.handleRespondIncomingEnemy}
+        onRespondIncomingEnemy={(marchId, mode: EnemyResponseMode) => {
+          if (isGuestPreview) {
+            guestPlay.handleRespondIncomingEnemy(marchId, mode);
+            return;
+          }
+          if (mode === "INTERCEPT") {
+            const readySquad = snapshot.mySquads.find(
+              (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.troopsCount >= 100
+            );
+            if (!readySquad) {
+              showToast("err", "요격 출진 가능한 대기 부대(병력 100+)가 없습니다.");
+              return;
+            }
+            startTransition(async () => {
+              const res = await interceptEnemyMarchAction({
+                defenderSquadId: readySquad.id,
+                enemyMarchId: marchId,
+              });
+              if (!res.ok) {
+                showToast("err", res.error);
+                return;
+              }
+              setSnapshot(res.data.snapshot);
+              showToast("ok", res.data.summary);
+            });
+            return;
+          }
+          showToast(
+            "ok",
+            mode === "DEFEND"
+              ? "🛡️ 수비 배치 지령: 본성/영지 수비 태세를 유지합니다."
+              : "🏃 막사 후퇴 지령: 부대를 본성으로 안전 귀환시킬 수 있습니다."
+          );
+        }}
         onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
         allianceContributionPoints={guestPlay.allianceContributionPoints}
         stratagemLastUsedAtMs={guestPlay.stratagemLastUsedAtMs}
@@ -2481,10 +2738,32 @@ export function GameViewportClient({
         onUseStratagem={guestPlay.handleUseAllianceStratagem}
         aiDiplomacyState={guestPlay.aiDiplomacyState}
         onGuestDiplomacyCard={guestPlay.handleSendAiDiplomacyCard}
-        commandQueues={guestPlay.commandQueues}
+        commandQueues={
+          isGuestPreview ? guestPlay.commandQueues : (snapshot.serverCommandQueues ?? {})
+        }
         commandQueueDrafts={guestPlay.commandQueueDrafts}
-        onAbortCommandQueue={guestPlay.handleAbortCommandQueue}
-        onStartCommandQueue={guestPlay.handleStartCommandQueue}
+        onAbortCommandQueue={(squadId) => {
+          if (isGuestPreview) {
+            guestPlay.handleAbortCommandQueue(squadId);
+            return;
+          }
+          runAction(
+            () => abortServerCommandQueueAction({ squadId }),
+            "서버 지령대열을 중단했습니다."
+          );
+        }}
+        onStartCommandQueue={(squadId) => {
+          if (isGuestPreview) {
+            guestPlay.handleStartCommandQueue(squadId);
+            return;
+          }
+          const draft = guestPlay.commandQueueDrafts[squadId] ?? [];
+          if (draft.length === 0) return;
+          runAction(
+            () => startServerCommandQueueAction({ squadId, commands: draft }),
+            `서버 지령대열(${draft.length}단계) 실행을 시작했습니다.`
+          );
+        }}
         onRecruitTroops={(amount: number) =>
           isGuestPreview
             ? guestPlay.handleRecruitTroops(amount)
