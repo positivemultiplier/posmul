@@ -3,9 +3,15 @@
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import type { AllianceTechKey, OfficerRole, PlayerEntity, PolicyCode } from "@/domain/entities/game-models";
+import type {
+  ActiveCastleUpgrade,
+  CastleExtraLevels,
+  CastleSixBuildingKey,
+} from "@/domain/services/castle-buildings-policy";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import type { GachaBannerId } from "@/domain/services/gacha-policy";
-import type { SeasonRoleId } from "@/domain/services/season-macro-policy";
+import type { ProfessionTierLevels } from "@/domain/services/profession-tree-policy";
+import type { SeasonLoungeSelection, SeasonRoleId } from "@/domain/services/season-macro-policy";
 import type { DefeatBrandSkinId, KillStreakSkinId } from "@/domain/services/siege-convoy-and-limit.service";
 import type { FormationType } from "@/domain/services/synergy-and-formation";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
@@ -24,6 +30,7 @@ import {
 import { DonationSiegeModal } from "./DonationSiegeModal";
 import { GameSettingsModal } from "./GameSettingsModal";
 import { MailCheckinMeritModal } from "./MailCheckinMeritModal";
+import { ProfessionTreeModal } from "./ProfessionTreeModal";
 import type { QolUpdatePayload } from "./QolSettingsPopover";
 import { RecruitTavernModal } from "./RecruitTavernModal";
 import { SeasonRankingModal } from "./SeasonRankingModal";
@@ -38,6 +45,7 @@ export type ActiveModal =
   | "TACTICS"
   | "TAVERN"
   | "ALLIANCE"
+  | "PROFESSION"
   | "DONATION"
   | "CHRONICLE"
   | "RANKING"
@@ -67,6 +75,17 @@ interface GameModalLayerProps {
   readonly lastExpedition: { readonly title: string; readonly description: string } | null;
   readonly lastPull: GachaPullResponseDto | null;
   readonly onUpgradeBuilding: (buildingKey: BuildingKey) => void;
+  readonly castleExtraLevels?: CastleExtraLevels;
+  readonly activeCastleUpgrade?: ActiveCastleUpgrade | null;
+  readonly onStartCastleSixUpgrade?: (key: CastleSixBuildingKey) => void;
+  readonly onInstantFinishCastleUpgrade?: () => void;
+  readonly loungeSelection?: SeasonLoungeSelection | null;
+  readonly professionTiers?: ProfessionTierLevels;
+  readonly roleLastChangedAtMs?: number | null;
+  readonly onChangeProfessionRole?: (roleId: SeasonRoleId) => void;
+  readonly onUpgradeProfessionTier?: (roleId: SeasonRoleId) => void;
+  readonly onOpenLoungeFromProfession?: () => void;
+  readonly onGoSelectTarget?: () => void;
   readonly onRecruitTroops: (amount: number) => void;
   readonly onHealWounded: (amount: number) => void;
   readonly onMarketTrade: (params: {
@@ -152,6 +171,17 @@ export function GameModalLayer({
   lastExpedition,
   lastPull,
   onUpgradeBuilding,
+  castleExtraLevels,
+  activeCastleUpgrade,
+  onStartCastleSixUpgrade,
+  onInstantFinishCastleUpgrade,
+  loungeSelection = null,
+  professionTiers,
+  roleLastChangedAtMs = null,
+  onChangeProfessionRole,
+  onUpgradeProfessionTier,
+  onOpenLoungeFromProfession,
+  onGoSelectTarget,
   onRecruitTroops,
   onHealWounded,
   onMarketTrade,
@@ -207,7 +237,11 @@ export function GameModalLayer({
           isPending={isPending}
           defaultTab={castleDefaultTab}
           lastExpedition={lastExpedition}
+          castleExtraLevels={castleExtraLevels}
+          activeCastleUpgrade={activeCastleUpgrade}
           onUpgradeBuilding={onUpgradeBuilding}
+          onStartCastleSixUpgrade={onStartCastleSixUpgrade}
+          onInstantFinishCastleUpgrade={onInstantFinishCastleUpgrade}
           onRecruitTroops={onRecruitTroops}
           onEmergencyDraft={sprint6.handleEmergencyDraft}
           onHealWounded={onHealWounded}
@@ -238,6 +272,7 @@ export function GameModalLayer({
           onAwakenOrUpgradeTactic={onAwakenOrUpgradeTactic}
           onTrainGeneralExp={sprint6.handleTrainGeneralExp}
           onOpenTacticsCodex={() => onSwitchModal?.("TACTICS")}
+          onGoSelectTarget={onGoSelectTarget}
           onClose={onCloseModal}
         />
       )}
@@ -277,13 +312,38 @@ export function GameModalLayer({
         <AllianceModal
           player={snapshot.myPlayer}
           alliances={snapshot.alliances}
+          activeRallies={snapshot.activeRallies}
+          mySquads={snapshot.mySquads}
+          cities={snapshot.cities}
+          loungeSelection={loungeSelection}
+          loopBuiltRoadCount={myLoopRoadBuiltCount}
+          loopConvoyCompleted={myLoopConvoyCompleted}
           isPending={isPending}
           onCreate={onCreateAlliance}
           onJoin={onJoinAlliance}
           onLeave={onLeaveAlliance}
+          onCreateRally={onCreateRally}
+          onJoinRally={onJoinRally}
+          onFocusCoord={onFocusCoord}
           onDonateTech={onDonateAllianceTech}
           onUpdateNotice={onUpdateAllianceNotice}
           onSetDiplomacy={sprint6.handleSetDiplomacy}
+          onClose={onCloseModal}
+        />
+      )}
+
+      {modal === "PROFESSION" && (
+        <ProfessionTreeModal
+          player={snapshot.myPlayer}
+          loungeSelection={loungeSelection}
+          professionTiers={
+            professionTiers ?? { VANGUARD: 1, ENGINEER: 1, LOGISTICS: 1, DEFENDER: 1 }
+          }
+          roleLastChangedAtMs={roleLastChangedAtMs}
+          onChangeRole={(roleId) => onChangeProfessionRole?.(roleId)}
+          onUpgradeTier={(roleId) => onUpgradeProfessionTier?.(roleId)}
+          onOpenLounge={onOpenLoungeFromProfession}
+          onOpenRanking={() => onSwitchModal?.("RANKING")}
           onClose={onCloseModal}
         />
       )}

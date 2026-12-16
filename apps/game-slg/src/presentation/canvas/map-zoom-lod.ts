@@ -135,17 +135,17 @@ export function computeZoomLodState(zoom: number): ZoomLodAlphaState {
   const unitLabelAlpha = smoothstep(0.64, 0.80, zoom);
   const timerAlpha = smoothstep(0.68, 0.84, zoom);
 
-  // 축소(전략) 전용 요소: 기본(0.74)에서 서서히 켜지고 천하지도(0.38)에서 서서히 꺼짐
+  // 축소(전략) 전용 요소: 기본(0.74)에서 서서히 켜지고 천하지도(0.42 미만) 진입 시 완전히 0으로 차단
   const enterStrategic = 1 - smoothstep(0.58, 0.76, zoom);
-  const exitToAtlas = smoothstep(0.36, 0.46, zoom);
+  const exitToAtlas = smoothstep(0.42, 0.48, zoom);
   const strategicBlockAlpha = enterStrategic * exitToAtlas;
   const strategicUnitDotAlpha = enterStrategic * exitToAtlas;
 
-  const majorHubLabelAlpha = smoothstep(0.38, 0.48, zoom);
-  const routeAlpha = smoothstep(0.37, 0.47, zoom);
+  const majorHubLabelAlpha = smoothstep(0.42, 0.50, zoom);
+  const routeAlpha = smoothstep(0.42, 0.48, zoom);
   const useThickRouteOnly = zoom < 0.72 && zoom >= 0.42;
 
-  const atlasCityBadgeAlpha = 1 - smoothstep(0.38, 0.48, zoom);
+  const atlasCityBadgeAlpha = 1 - smoothstep(0.40, 0.48, zoom);
   const gridAlpha = smoothstep(0.56, 0.82, zoom);
 
   return {

@@ -7,6 +7,7 @@ import type {
   BattleUnitTelemetry,
   GeneralEntity,
 } from "@/domain/entities/game-models";
+import { resolveBattleCasualtySummary } from "@/domain/services/morale-and-wounded";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 
@@ -219,6 +220,7 @@ export function BattleResultOverviewTab({
   const atkUnits = telemetry.units.filter((u) => u.side === "ATTACKER");
   const defUnits = telemetry.units.filter((u) => u.side === "DEFENDER");
 
+  const atkCasualty = resolveBattleCasualtySummary(telemetry.attacker.losses);
   const atkPct =
     telemetry.attacker.initialTroops > 0
       ? Math.round((telemetry.attacker.remainingTroops / telemetry.attacker.initialTroops) * 100)
@@ -260,7 +262,9 @@ export function BattleResultOverviewTab({
               {telemetry.attacker.remainingTroops.toLocaleString()}/
               {telemetry.attacker.initialTroops.toLocaleString()}
             </span>
-            <span className="text-sky-200">손실: {telemetry.attacker.losses.toLocaleString()}</span>
+            <span className="text-sky-200">
+              손실: {atkCasualty.totalLosses.toLocaleString()} (부상 +{atkCasualty.woundedRecovered.toLocaleString()})
+            </span>
             <span className="font-sans text-[10px] font-bold text-emerald-300">
               {telemetry.attacker.morale >= 80 ? "공급 충분" : `사기 ${telemetry.attacker.morale}`}
             </span>

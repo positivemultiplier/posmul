@@ -10,14 +10,16 @@ import type {
   SquadEntity,
 } from "@/domain/entities/game-models";
 import {
+  calculateEffectiveSquadPower,
   classifyGeneralRole,
   evaluateSquadSynergies,
   recommendBestSynergySquad,
   suggestMissingSynergyHints,
   type FormationType,
 } from "@/domain/services/synergy-and-formation";
+import { predictMarchRoutePlans } from "@/domain/services/player-loop-config";
 import { getRecommendedSubTactics } from "@/domain/services/tactics-catalog";
-import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
+import { TROOP_LABELS, TROOP_SPEED_FACTOR, type TroopType } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
 import { EquipmentSlotBadges } from "./EquipmentSlotBadges";
 import { FormationStagePanel } from "./FormationStagePanel";
@@ -57,6 +59,7 @@ interface SquadBarracksModalProps {
   readonly onAwakenOrUpgradeTactic?: (pgId: string, mode: "AWAKEN" | "UPGRADE_TACTIC") => void;
   readonly onTrainGeneralExp?: (pgId: string) => void;
   readonly onOpenTacticsCodex?: () => void;
+  readonly onGoSelectTarget?: () => void;
   readonly onClose: () => void;
 }
 
@@ -71,7 +74,7 @@ const TROOP_OPTIONS: TroopType[] = ["CAVALRY", "SHIELD", "ARCHER", "SPEAR", "SIE
  */
 export function SquadBarracksModal({
   player, squads, generals, allGenerals, equipments = [], defaultViewMode = "SQUAD", isPending,
-  onSaveSquad, onUpgradeGeneral, onEquipItem, onAwakenOrUpgradeTactic, onTrainGeneralExp, onOpenTacticsCodex, onClose,
+  onSaveSquad, onUpgradeGeneral, onEquipItem, onAwakenOrUpgradeTactic, onTrainGeneralExp, onOpenTacticsCodex, onGoSelectTarget, onClose,
 }: SquadBarracksModalProps) {
   const [viewMode, setViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING" | "SPAR">(defaultViewMode);
   const [selectedTrainingPgId, setSelectedTrainingPgId] = useState<string | null>(null);
@@ -164,6 +167,29 @@ export function SquadBarracksModal({
   const perHeroTroops = filledCount > 0 ? Math.floor(assignTroops / filledCount) : 0;
   const perHeroMax = current ? Math.floor(current.maxTroops / 3) : 1000;
   const troopsPct = current && current.maxTroops > 0 ? Math.min(100, Math.round((assignTroops / current.maxTroops) * 100)) : 0;
+
+  // E-17: 주장·부장 교체 · 병종 · 진형 변경 시 출진 유효 전력과 예상 손실 즉시 재계산!
+  const liveCombatPreview = useMemo(() => {
+    const picked = slotGenerals.filter((pg): pg is PlayerGeneralEntity => Boolean(pg));
+    const power = calculateEffectiveSquadPower({
+      squad: { troopsCount: assignTroops, troopType, formation },
+      squadGenerals: picked,
+    });
+    const plans = predictMarchRoutePlans({
+      distanceTiles: 4,
+      attackerTroops: Math.max(assignTroops, power.effectivePower),
+      defenderPower: 760, // 표준 Lv.3 자원지 기준 비교
+      onRoad: false,
+      troopSpeedFactor: TROOP_SPEED_FACTOR[troopType] ?? 1.0,
+    });
+    const totalCost = picked.reduce((acc, pg) => acc + (pg.general.rarity >= 5 ? 6 : 5), 0);
+    return {
+      effectivePower: power.effectivePower,
+      lossLabel: plans.direct.expectedLossPctLabel,
+      lossRange: `${plans.direct.expectedLossMin}~${plans.direct.expectedLossMax}명`,
+      totalCost,
+    };
+  }, [slotGenerals, assignTroops, troopType, formation]);
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-2 backdrop-blur-sm">
@@ -297,6 +323,24 @@ export function SquadBarracksModal({
                           공급(사기) · 예비병 {player.reserveTroops.toLocaleString()}
                         </span>
                         <span className="font-mono text-[#DFC186]">100/100</span>
+                      </div>
+                      {/* E-17: 주장·부장 교체 시 즉시 반응하는 출진 전력 · 예상 손실 · 공정 상한(19코스트) 요약 */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#DFC186]/35 bg-[#121822] px-2.5 py-1.5 text-[10.5px]">
+                        <span className="text-sky-200">
+                          출진 유효 전력{" "}
+                          <strong className="font-mono text-white">
+                            {liveCombatPreview.effectivePower.toLocaleString()}
+                          </strong>
+                        </span>
+                        <span className="text-rose-200">
+                          예상 손실(Lv.3 기준){" "}
+                          <strong className="font-mono text-rose-100">
+                            {liveCombatPreview.lossLabel} ({liveCombatPreview.lossRange})
+                          </strong>
+                        </span>
+                        <span className="font-mono text-emerald-300">
+                          코스트 {liveCombatPreview.totalCost}/19
+                        </span>
                       </div>
                     </div>
 
@@ -558,25 +602,48 @@ export function SquadBarracksModal({
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={isPending || current.status !== "IDLE"}
-                      onClick={() =>
-                        onSaveSquad({
-                          squadId: current.id,
-                          troopType,
-                          formation,
-                          commanderPgId: commanderPgId || null,
-                          vice1PgId: vice1PgId || null,
-                          vice2PgId: vice2PgId || null,
-                          assignTroops: Math.min(assignTroops, maxAssignable),
-                        })
-                      }
-                      className="tactics-btn-gold flex min-w-[132px] items-center justify-center gap-1.5 rounded-[2px] px-5 py-2 text-xs font-bold disabled:opacity-45"
-                    >
-                      <Swords className="h-3.5 w-3.5" />
-                      {current.status !== "IDLE" ? "행군 중" : "편성"}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isPending || current.status === "MARCHING"}
+                        onClick={() =>
+                          onSaveSquad({
+                            squadId: current.id,
+                            troopType,
+                            formation,
+                            commanderPgId: commanderPgId || null,
+                            vice1PgId: vice1PgId || null,
+                            vice2PgId: vice2PgId || null,
+                            assignTroops: Math.min(assignTroops, maxAssignable),
+                          })
+                        }
+                        className="tactics-btn-gold flex min-w-[116px] items-center justify-center gap-1.5 rounded-[2px] px-4 py-2 text-xs font-bold disabled:opacity-45"
+                      >
+                        <Swords className="h-3.5 w-3.5" />
+                        {current.status === "MARCHING" ? "행군 중" : "편성 저장"}
+                      </button>
+                      {onGoSelectTarget && current.status !== "MARCHING" && (
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => {
+                            onSaveSquad({
+                              squadId: current.id,
+                              troopType,
+                              formation,
+                              commanderPgId: commanderPgId || null,
+                              vice1PgId: vice1PgId || null,
+                              vice2PgId: vice2PgId || null,
+                              assignTroops: Math.min(assignTroops, maxAssignable),
+                            });
+                            onGoSelectTarget();
+                          }}
+                          className="rounded-[2px] border border-emerald-400/60 bg-emerald-950/75 px-3.5 py-2 text-xs font-black text-emerald-100 hover:bg-emerald-900/80 disabled:opacity-45"
+                        >
+                          저장 후 출진 목표 선택 →
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </>
               )}

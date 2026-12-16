@@ -1,5 +1,6 @@
 import type { GeneralEntity, HexTileEntity, PlayerGeneralEntity, SquadEntity } from "../entities/game-models";
 import { getAptitudeMultiplier, getTroopCounterMultiplier, type TroopType } from "../value-objects/troop-type";
+import { resolveEffectiveDefenderPower } from "./player-loop-config";
 
 /** 삼국지 14 / 천하결전 5대 전술 진형 */
 export type FormationType =
@@ -671,58 +672,108 @@ export interface ScoutEstimateResult {
   readonly verdict: "OVERWHELMING" | "FAVORABLE" | "EVEN" | "RISKY";
   readonly label: string;
   readonly activeSynergies: ActiveSynergyBonus[];
+  readonly effectiveAttackPower: number;
+  readonly effectiveDefenderPower: number;
 }
 
-/** 출진 전 정찰/승률 예측 계산 (삼국지 14 / 전략판 전황 분석) */
-export function estimateBattleOdds(params: {
-  readonly squad: SquadEntity;
+/** E-17: 주장·부장 교체 · 병종 적성 · 진형 · 시너지를 즉시 반영하는 단일 출처 부대 유효 전투력 */
+export function calculateEffectiveSquadPower(params: {
+  readonly squad: Pick<SquadEntity, "troopsCount" | "troopType" | "formation">;
   readonly squadGenerals: ReadonlyArray<PlayerGeneralEntity>;
-  readonly targetTile: HexTileEntity;
-}): ScoutEstimateResult {
-  const { squad, squadGenerals, targetTile } = params;
+}): {
+  readonly effectivePower: number;
+  readonly synergies: ActiveSynergyBonus[];
+  readonly qualityMultiplier: number;
+} {
+  const { squad, squadGenerals } = params;
   const generals = squadGenerals.map((pg) => pg.general);
-  const synergies = evaluateSquadSynergies(generals);
+  const tactics = squadGenerals.flatMap((pg) =>
+    [pg.equippedTactic1, pg.equippedTactic2].filter((t): t is string => Boolean(t))
+  );
+  const synergies = evaluateSquadSynergies(generals, tactics);
   const formation = FORMATION_SPECS[squad.formation ?? "BALANCED"];
 
   const synOff = 1 + synergies.reduce((acc, s) => acc + s.offenseBonus, 0);
   const synDef = 1 + synergies.reduce((acc, s) => acc + s.defenseBonus, 0);
 
-  let avgQuality = 0.85;
+  let avgQuality = 0.72;
   if (squadGenerals.length > 0) {
     let total = 0;
     for (const pg of squadGenerals) {
       const apt = getAptitudeMultiplier(pg.general.aptitudes[squad.troopType] ?? "B");
-      const lv = 1 + (pg.level - 1) * 0.035;
-      const stat = (Math.max(pg.general.might, pg.general.intellect) + pg.general.leadership) / 160;
+      const lv = 1 + (Math.min(30, pg.level) - 1) * 0.025;
+      const stat =
+        (Math.max(pg.general.might + (pg.bonusMight ?? 0), pg.general.intellect + (pg.bonusIntellect ?? 0)) +
+          pg.general.leadership +
+          (pg.bonusLeadership ?? 0)) /
+        170;
       total += stat * apt * lv;
     }
     avgQuality = total / squadGenerals.length;
   }
 
-  // 3인 완편성 인원 화력 계수 반영
-  const memberCountMult = squadGenerals.length >= 3 ? 1.24 : squadGenerals.length === 2 ? 1.12 : 1.0;
+  const memberCountMult =
+    squadGenerals.length >= 3 ? 1.24 : squadGenerals.length === 2 ? 1.12 : squadGenerals.length === 1 ? 1.0 : 0.7;
+  const qualityMultiplier =
+    avgQuality * memberCountMult * ((formation.offenseMult * synOff + formation.defenseMult * synDef) / 2);
+  const effectivePower = Math.max(1, Math.round(Math.max(1, squad.troopsCount) * qualityMultiplier));
+  return { effectivePower, synergies, qualityMultiplier };
+}
+
+/** 출진 전 정찰/승률 예측 계산 (A-1 단일 출처 수비 병력 + E-17 주장·부장 편성 전력 즉시 반영) */
+export function estimateBattleOdds(params: {
+  readonly squad: SquadEntity;
+  readonly squadGenerals: ReadonlyArray<PlayerGeneralEntity>;
+  readonly targetTile: HexTileEntity;
+  readonly targetCity?: { readonly garrisonPower: number } | null;
+}): ScoutEstimateResult {
+  const { squad, squadGenerals, targetTile, targetCity = null } = params;
+  const power = calculateEffectiveSquadPower({ squad, squadGenerals });
 
   const defTroop: TroopType = targetTile.cityId ? "SHIELD" : "SPEAR";
   const counter = getTroopCounterMultiplier(squad.troopType, defTroop);
-  const atkScore =
-    Math.max(1, squad.troopsCount) *
-    avgQuality *
-    memberCountMult *
-    counter *
-    ((formation.offenseMult * synOff + formation.defenseMult * synDef) / 2);
-  const defScore = Math.max(80, targetTile.garrisonPower) * 1.05;
+  const effectiveAttackPower = Math.max(1, Math.round(power.effectivePower * counter));
+  const effectiveDefenderPower = resolveEffectiveDefenderPower(targetTile, targetCity);
 
-  const ratio = atkScore / Math.max(1, atkScore + defScore);
+  const ratio = effectiveAttackPower / Math.max(1, effectiveAttackPower + effectiveDefenderPower * 1.05);
   const winRatePercent = Math.max(5, Math.min(98, Math.round(ratio * 100)));
 
   if (winRatePercent >= 80) {
-    return { winRatePercent, verdict: "OVERWHELMING", label: "압승 예상", activeSynergies: synergies };
+    return {
+      winRatePercent,
+      verdict: "OVERWHELMING",
+      label: "압승 예상",
+      activeSynergies: power.synergies,
+      effectiveAttackPower,
+      effectiveDefenderPower,
+    };
   }
   if (winRatePercent >= 62) {
-    return { winRatePercent, verdict: "FAVORABLE", label: "승세 우위", activeSynergies: synergies };
+    return {
+      winRatePercent,
+      verdict: "FAVORABLE",
+      label: "승세 우위",
+      activeSynergies: power.synergies,
+      effectiveAttackPower,
+      effectiveDefenderPower,
+    };
   }
   if (winRatePercent >= 45) {
-    return { winRatePercent, verdict: "EVEN", label: "치열한 접전", activeSynergies: synergies };
+    return {
+      winRatePercent,
+      verdict: "EVEN",
+      label: "치열한 접전",
+      activeSynergies: power.synergies,
+      effectiveAttackPower,
+      effectiveDefenderPower,
+    };
   }
-  return { winRatePercent, verdict: "RISKY", label: "열세 · 병력 보강 권장", activeSynergies: synergies };
+  return {
+    winRatePercent,
+    verdict: "RISKY",
+    label: "열세 · 병력 보강 권장",
+    activeSynergies: power.synergies,
+    effectiveAttackPower,
+    effectiveDefenderPower,
+  };
 }

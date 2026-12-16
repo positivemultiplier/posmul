@@ -222,6 +222,8 @@ interface TacticsHeroCardProps {
   readonly general: GeneralEntity;
   readonly level?: number;
   readonly stars?: number;
+  readonly stamina?: number;
+  readonly showFairCapMeta?: boolean;
   readonly preferredTroop?: TroopType;
   readonly owned?: boolean;
   readonly selected?: boolean;
@@ -239,6 +241,8 @@ export function TacticsHeroCard({
   general,
   level,
   stars = 0,
+  stamina,
+  showFairCapMeta = false,
   preferredTroop,
   owned = true,
   selected = false,
@@ -354,7 +358,9 @@ export function TacticsHeroCard({
         )}
         <div className="flex items-baseline justify-center gap-1 truncate text-center leading-tight">
           {typeof level === "number" && (
-            <span className="font-mono text-[10px] font-semibold text-[#F4D89C]">{level}</span>
+            <span className="font-mono text-[10px] font-semibold text-[#F4D89C]">
+              Lv.{Math.min(30, level)}
+            </span>
           )}
           <span
             className={`truncate font-bold tracking-tight text-[#FFF7E2] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] ${
@@ -364,6 +370,17 @@ export function TacticsHeroCard({
             {general.name}
           </span>
         </div>
+        {showFairCapMeta && (
+          <div className="mt-0.5 space-y-0.5 text-center">
+            <p className="truncate text-[8.5px] font-semibold text-[#FDE68A]/95">
+              전법: {general.skillName}
+            </p>
+            <div className="flex items-center justify-center gap-1 font-mono text-[8px] text-sky-200/95">
+              {typeof stamina === "number" && <span>체력 {stamina}/100</span>}
+              <span className="text-emerald-200/95">상한 2★·Lv.30</span>
+            </div>
+          </div>
+        )}
       </div>
     </Tag>
   );

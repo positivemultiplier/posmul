@@ -115,6 +115,40 @@ export function scaleLegacyPowerTo1000(legacyPower: number): number {
   );
 }
 
+const DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL: Readonly<Record<number, number>> = {
+  1: 450,
+  2: 600,
+  3: 760,
+  4: 920,
+  5: 1120,
+  6: 1280,
+  7: 1450,
+  8: 1620,
+  9: 1800,
+  10: 2000,
+};
+
+/**
+ * A-1 단일 출처: 출진 전 타일 수비 표시 · 승세/예상 손실 계산 · 실제 전투 적 병력이
+ * 모두 동일한 하나의 수비 병력 수치를 사용하도록 통합합니다.
+ */
+export function resolveEffectiveDefenderPower(
+  tile: Pick<HexTileEntity, "resourceLevel" | "garrisonPower" | "cityId">,
+  city?: { readonly garrisonPower: number } | null
+): number {
+  if (city) {
+    const rawCity = Math.max(0, Math.round(city.garrisonPower));
+    if (rawCity <= 0) return 300;
+    return rawCity > 3000 ? Math.max(300, scaleLegacyPowerTo1000(rawCity)) : Math.max(300, rawCity);
+  }
+  const rawTile = Math.max(0, Math.round(tile.garrisonPower ?? 0));
+  if (rawTile > 0) {
+    return rawTile > 3000 ? Math.max(200, scaleLegacyPowerTo1000(rawTile)) : Math.max(200, rawTile);
+  }
+  const lv = Math.max(1, Math.min(10, Math.round(tile.resourceLevel || 1)));
+  return DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL[lv] ?? 700;
+}
+
 /** 행군 소요 시간(초) 산출: 일반 8초/타일 · 도로 위 5초/타일 · 패배 귀환 6초/타일 */
 export function calculateLoopMarchDurationSeconds(params: {
   readonly distanceTiles: number;

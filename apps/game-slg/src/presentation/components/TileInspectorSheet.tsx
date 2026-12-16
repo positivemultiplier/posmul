@@ -19,6 +19,7 @@ import { evaluateMainCastleEligibility } from "@/domain/services/map-footprint-p
 import type { TileGarrisonStack } from "@/domain/services/garrison-stack-breakthrough.service";
 import {
   predictMarchRoutePlans,
+  resolveEffectiveDefenderPower,
   type MarchRouteMode,
 } from "@/domain/services/player-loop-config";
 import { calculateMarchDurationSeconds } from "@/domain/services/territory-policy";
@@ -158,25 +159,35 @@ export function TileInspectorSheet({
     };
   }, [myPlayer, dispatchOrigin, allTiles, tile.q, tile.r]);
 
+  const effectiveDefenderPower = useMemo(
+    () => resolveEffectiveDefenderPower(tile, city),
+    [tile, city]
+  );
+
   const scout = useMemo(() => {
     if (!activeSquad) return null;
     const pgMap = new Map(myGenerals.map((pg) => [pg.id, pg]));
     const squadGenerals = [activeSquad.commanderPgId, activeSquad.vice1PgId, activeSquad.vice2PgId]
       .map((id) => (id ? pgMap.get(id) : undefined))
       .filter((pg): pg is PlayerGeneralEntity => Boolean(pg));
-    return estimateBattleOdds({ squad: activeSquad, squadGenerals, targetTile: tile });
-  }, [activeSquad, myGenerals, tile]);
+    return estimateBattleOdds({
+      squad: activeSquad,
+      squadGenerals,
+      targetTile: tile,
+      targetCity: city,
+    });
+  }, [activeSquad, myGenerals, tile, city]);
 
   const routePlans = useMemo(() => {
     if (!activeSquad) return null;
     return predictMarchRoutePlans({
       distanceTiles: Math.max(1, marchDistance),
-      attackerTroops: activeSquad.troopsCount,
-      defenderPower: tile.garrisonPower,
+      attackerTroops: scout ? Math.max(activeSquad.troopsCount, scout.effectiveAttackPower) : activeSquad.troopsCount,
+      defenderPower: effectiveDefenderPower,
       onRoad: Boolean(tile.isRoad || roadStepCount > 0),
       troopSpeedFactor: TROOP_SPEED_FACTOR[activeSquad.troopType] ?? 1.0,
     });
-  }, [activeSquad, marchDistance, tile.garrisonPower, tile.isRoad, roadStepCount]);
+  }, [activeSquad, marchDistance, scout, effectiveDefenderPower, tile.isRoad, roadStepCount]);
 
   const activeRoutePlan = routePlans
     ? routeMode === "FLANK_DETOUR"
@@ -252,7 +263,7 @@ export function TileInspectorSheet({
           <p className="mt-0.5 text-xs text-[#AEB9C6]">
             {occupyingHomeOwner
               ? `군주: ${occupyingHomeOwner.nickname} · 본성 수비 예비병 ${occupyingHomeOwner.reserveTroops.toLocaleString()}명 · 군왕전 Lv.${occupyingHomeOwner.buildings.hall ?? 1}`
-              : `소유: ${owner ? owner.nickname : "무주지 (중립)"} · 수비 전투력 ${tile.garrisonPower.toLocaleString()}`}
+              : `소유: ${owner ? owner.nickname : "무주지 (중립)"} · 수비 병력 ${effectiveDefenderPower.toLocaleString()}`}
           </p>
         </div>
         <div className="flex items-center gap-0.5">

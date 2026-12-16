@@ -386,7 +386,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   }
 
   // === B-3 · B-4 · B-5: 원거리(축소) 줌 표현 교체 — 영지 다이아몬드(◆) 마커 점 + 거점 작은 아이콘/이름 + 상태 색 글자 ===
-  if (zoomLod.strategicBlockAlpha > 0.02) {
+  if (zoomLod.tier !== "WORLD_ATLAS" && zoomLod.strategicBlockAlpha > 0.02) {
     ctx.save();
     ctx.globalAlpha = zoomLod.strategicBlockAlpha;
     ctx.textAlign = "center";
@@ -648,8 +648,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     drawWorldBossMarkers(ctx, HEX_SIZE, worldBosses, minX, maxX, minY, maxY, nowMs, labelRegistry, "LABELS_ONLY");
   }
 
-  // 3순위: 5대 공성 목표 성채 명패 (축소 단계에서는 성채·주요 거점만, 천하지도에서는 이름표 전부 숨김!)
-  if (zoomLod.majorHubLabelAlpha > 0.02) {
+  // 3순위: 5대 공성 목표 성채 명패 (축소 단계에서는 성채·주요 거점만, 천하지도에서는 이름표·작은 라벨 전부 완전 차단!)
+  if (zoomLod.tier !== "WORLD_ATLAS" && zoomLod.majorHubLabelAlpha > 0.02) {
     ctx.save();
     ctx.globalAlpha = zoomLod.majorHubLabelAlpha;
     drawWorldCityLabels({
@@ -713,7 +713,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   }
 
   // === G-17: 축소(전략) 전용 — 부대는 원형 점과 ×N만 부드럽게 표시 (천하지도에서는 전부 숨김!) ===
-  if (zoomLod.strategicUnitDotAlpha > 0.02) {
+  if (zoomLod.tier !== "WORLD_ATLAS" && zoomLod.strategicUnitDotAlpha > 0.02) {
     ctx.save();
     ctx.globalAlpha = zoomLod.strategicUnitDotAlpha;
     ctx.textAlign = "center";

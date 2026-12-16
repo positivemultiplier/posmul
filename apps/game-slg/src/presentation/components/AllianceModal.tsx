@@ -1,8 +1,22 @@
 "use client";
 
-import { useState } from "react";
-import { Flag, LogOut, PlusCircle, Shield, Trophy, Users, X } from "lucide-react";
-import type { AllianceEntity, AllianceTechKey, DiplomacyStance, PlayerEntity } from "@/domain/entities/game-models";
+import { useEffect, useState } from "react";
+import { Clock, Flag, LogOut, MapPin, PlusCircle, Shield, Swords, Trophy, Users, X } from "lucide-react";
+import type {
+  AllianceEntity,
+  AllianceRallyEntity,
+  AllianceTechKey,
+  CityEntity,
+  DiplomacyStance,
+  PlayerEntity,
+  SquadEntity,
+} from "@/domain/entities/game-models";
+import {
+  getSeasonRoleSpec,
+  type SeasonLoungeSelection,
+  type SeasonRoleId,
+} from "@/domain/services/season-macro-policy";
+import { soundEngine } from "../assets/sound-engine";
 import { AiWarlordDiplomacyPanel } from "./AiWarlordDiplomacyPanel";
 import { AllianceDiplomacyPanel } from "./AllianceDiplomacyPanel";
 import { AllianceTechPanel } from "./AllianceTechPanel";
@@ -10,10 +24,25 @@ import { AllianceTechPanel } from "./AllianceTechPanel";
 interface AllianceModalProps {
   readonly player: PlayerEntity;
   readonly alliances: ReadonlyArray<AllianceEntity>;
+  readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
+  readonly mySquads?: ReadonlyArray<SquadEntity>;
+  readonly cities?: ReadonlyArray<CityEntity>;
+  readonly loungeSelection?: SeasonLoungeSelection | null;
+  readonly loopBuiltRoadCount?: number;
+  readonly loopConvoyCompleted?: boolean;
   readonly isPending: boolean;
   readonly onCreate: (params: { name: string; tag: string; bannerColor: string }) => void;
   readonly onJoin: (allianceId: string) => void;
   readonly onLeave: () => void;
+  readonly onCreateRally?: (input: {
+    squadId: string;
+    targetQ: number;
+    targetR: number;
+    targetName: string;
+    targetCityId?: string | null;
+  }) => void;
+  readonly onJoinRally?: (rallyId: string, squadId: string) => void;
+  readonly onFocusCoord?: (q: number, r: number) => void;
   readonly onDonateTech?: (params: {
     techKey: AllianceTechKey;
     resourceType: "FOOD" | "WOOD" | "IRON" | "STONE";
@@ -24,15 +53,34 @@ interface AllianceModalProps {
   readonly onClose: () => void;
 }
 
+interface AllianceMemberRow {
+  readonly id: string;
+  readonly nickname: string;
+  readonly roleId: SeasonRoleId;
+  readonly isMe: boolean;
+  readonly combatScore: number;
+  readonly engineerRoadScore: number;
+  readonly logisticsConvoyScore: number;
+}
+
 const BANNER_COLORS = ["#2E8B75", "#D97706", "#3B82F6", "#DC2626", "#7C3AED", "#EC4899"];
 
 export function AllianceModal({
   player,
   alliances,
+  activeRallies = [],
+  mySquads = [],
+  cities = [],
+  loungeSelection = null,
+  loopBuiltRoadCount = 0,
+  loopConvoyCompleted = false,
   isPending,
   onCreate,
   onJoin,
   onLeave,
+  onCreateRally,
+  onJoinRally,
+  onFocusCoord,
   onDonateTech,
   onUpdateNotice,
   onSetDiplomacy,
@@ -41,10 +89,86 @@ export function AllianceModal({
   const [name, setName] = useState("");
   const [tag, setTag] = useState("");
   const [color, setColor] = useState(BANNER_COLORS[0] ?? "#2E8B75");
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const readySquads = mySquads.filter((s) => s.status !== "MARCHING" && s.troopsCount >= 100);
+  const [selectedRallySquadId, setSelectedRallySquadId] = useState<string>(readySquads[0]?.id ?? "");
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const activeSquadForRally =
+    readySquads.find((s) => s.id === selectedRallySquadId) ?? readySquads[0] ?? null;
 
   const myAlliance = player.allianceId
     ? alliances.find((a) => a.id === player.allianceId) ?? null
     : null;
+
+  const myRoleId: SeasonRoleId = loungeSelection?.roleId ?? "VANGUARD";
+  const allianceMembers: AllianceMemberRow[] = myAlliance
+    ? [
+        {
+          id: player.id,
+          nickname: `${player.nickname} (나)`,
+          roleId: myRoleId,
+          isMe: true,
+          combatScore: 680 + (player.meritPoints ?? 0),
+          engineerRoadScore: loopBuiltRoadCount * 180 + (myRoleId === "ENGINEER" ? 360 : 120),
+          logisticsConvoyScore: (loopConvoyCompleted ? 500 : 180) + (myRoleId === "LOGISTICS" ? 320 : 100),
+        },
+        {
+          id: "m-zhuge",
+          nickname: "제갈량 · 맹주",
+          roleId: "ENGINEER",
+          isMe: false,
+          combatScore: 820,
+          engineerRoadScore: 960,
+          logisticsConvoyScore: 420,
+        },
+        {
+          id: "m-guanyu",
+          nickname: "관우 · 선봉장",
+          roleId: "VANGUARD",
+          isMe: false,
+          combatScore: 1480,
+          engineerRoadScore: 180,
+          logisticsConvoyScore: 160,
+        },
+        {
+          id: "m-mifang",
+          nickname: "조운 · 치중대장",
+          roleId: "LOGISTICS",
+          isMe: false,
+          combatScore: 760,
+          engineerRoadScore: 340,
+          logisticsConvoyScore: 980,
+        },
+        {
+          id: "m-zhangfei",
+          nickname: "장비 · 성문수비",
+          roleId: "DEFENDER",
+          isMe: false,
+          combatScore: 910,
+          engineerRoadScore: 220,
+          logisticsConvoyScore: 280,
+        },
+      ]
+    : [];
+
+  const rankedMembers = allianceMembers
+    .map((m) => {
+      const roleSpec = getSeasonRoleSpec(m.roleId);
+      const baseTotal = m.combatScore + m.engineerRoadScore + m.logisticsConvoyScore;
+      const weightedScore = Math.round(baseTotal * roleSpec.rankingMultiplier);
+      return { ...m, roleSpec, baseTotal, weightedScore };
+    })
+    .sort((a, b) => b.weightedScore - a.weightedScore);
+
+  const visibleRallies = myAlliance
+    ? activeRallies.filter((r) => r.allianceId === myAlliance.id || activeRallies.length <= 2)
+    : activeRallies;
+  const primaryCity = cities[0] ?? null;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
@@ -100,6 +224,178 @@ export function AllianceModal({
                   연맹 탈퇴
                 </button>
               </div>
+              {myAlliance.notice && (
+                <p className="mt-2 rounded border border-amber-400/30 bg-ink-950/70 px-2.5 py-1.5 text-[11px] text-amber-100">
+                  📢 동맹 공지: {myAlliance.notice}
+                </p>
+              )}
+            </div>
+
+            {/* D-12 & D-15: 내 동맹 구성원 역할 + 동맹 기여 랭킹 (공병·운송 ×1.5 우대 & 계산 규칙 명시) */}
+            <div className="rounded-xl border border-emerald-400/35 bg-ink-950/90 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-black text-emerald-300">
+                  <Trophy className="h-4 w-4" />
+                  동맹 구성원 역할 · 기여 랭킹 (공병·운송 ×1.5 우대 반영)
+                </div>
+                <span className="rounded border border-emerald-400/40 bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                  공식: (전투 + 도로 + 운송) × 역할 배율(상한 ×1.5)
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {rankedMembers.map((m, idx) => (
+                  <div
+                    key={m.id}
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                      m.isMe
+                        ? "border-[#FACC15]/70 bg-amber-950/35 text-[#FFF7E2]"
+                        : "border-slate-700/60 bg-slate-900/60 text-slate-200"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-black text-[#F0D395]">#{idx + 1}</span>
+                      <span className="font-bold">{m.nickname}</span>
+                      <span
+                        className={`rounded border px-1.5 py-px text-[9.5px] font-black ${
+                          m.roleSpec.f2pBoosted
+                            ? "border-emerald-400/60 bg-emerald-950/75 text-emerald-200"
+                            : "border-slate-500/60 bg-slate-800 text-slate-200"
+                        }`}
+                      >
+                        {m.roleSpec.name} ×{m.roleSpec.rankingMultiplier.toFixed(1)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 font-mono text-[10.5px]">
+                      <span className="text-slate-400">
+                        전투 {m.combatScore} · 도로 {m.engineerRoadScore} · 운송 {m.logisticsConvoyScore}
+                      </span>
+                      <strong className="text-emerald-300">{m.weightedScore.toLocaleString()}점</strong>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[10px] text-slate-400">
+                * 무과금 역할 우대(공병·운송 ×1.5 / 수비 ×1.2 / 주력 ×1.0)는 단일 배율 상한 ×1.5로 고정되며 구독 등급과 중복 곱연산되지 않습니다.
+              </p>
+            </div>
+
+            {/* D-13 & D-14: 동맹 합동 집결 (목표 · 남은 시간 · 참가 부대 · 실제 부대 이동 + 동맹 채팅 집결 공지) */}
+            <div className="rounded-xl border border-amber-400/40 bg-ink-950/90 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-black text-[#F0D395]">
+                  <Swords className="h-4 w-4 text-amber-300" />
+                  동맹 합동 집결 ({visibleRallies.length}) · 참가 시 부대 실제 출진 + 채팅 공지
+                </div>
+                {onCreateRally && activeSquadForRally && (
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => {
+                      soundEngine.playRallyHorn();
+                      onCreateRally({
+                        squadId: activeSquadForRally.id,
+                        targetQ: primaryCity?.centerQ ?? 20,
+                        targetR: primaryCity?.centerR ?? 20,
+                        targetName: primaryCity?.name ?? "낙양",
+                        targetCityId: primaryCity?.id ?? null,
+                      });
+                    }}
+                    className="tactics-btn-gold rounded px-2.5 py-1 text-[10.5px] font-black disabled:opacity-45"
+                  >
+                    + {primaryCity?.name ?? "낙양"} 공성 집결 소집
+                  </button>
+                )}
+              </div>
+
+              {readySquads.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="text-slate-300">집결 투입 부대:</span>
+                  <select
+                    value={activeSquadForRally?.id ?? ""}
+                    onChange={(e) => setSelectedRallySquadId(e.target.value)}
+                    className="rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-white"
+                  >
+                    {readySquads.map((sq) => (
+                      <option key={sq.id} value={sq.id}>
+                        {sq.name} ({sq.troopsCount.toLocaleString()}명)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <p className="text-[11px] text-amber-300">
+                  현재 모든 부대가 행군 중입니다. 귀환 후 집결에 참가할 수 있습니다.
+                </p>
+              )}
+
+              {visibleRallies.length === 0 ? (
+                <p className="rounded border border-slate-700/60 bg-slate-900/50 p-3 text-center text-[11px] text-slate-400">
+                  진행 중인 동맹 집결이 없습니다. 위 버튼으로 첫 공성 집결을 소집해 보세요!
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {visibleRallies.map((rally) => {
+                    const remSec = Math.max(
+                      0,
+                      Math.ceil((new Date(rally.launchesAt).getTime() - nowMs) / 1000)
+                    );
+                    const mm = Math.floor(remSec / 60);
+                    const ss = remSec % 60;
+                    const alreadyJoined = rally.memberPlayerIds.includes(player.id);
+                    return (
+                      <div
+                        key={rally.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/35 bg-amber-950/20 px-3 py-2 text-xs"
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded bg-amber-400 px-1.5 py-px text-[9.5px] font-black text-ink-950">
+                              [{rally.allianceTag}] 집결 중
+                            </span>
+                            <strong className="text-white">{rally.targetName}</strong>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundEngine.playClick();
+                                onFocusCoord?.(rally.targetQ, rally.targetR);
+                                onClose();
+                              }}
+                              className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-px font-mono text-[10.5px] font-black text-[#FEF08A] hover:bg-amber-400/30"
+                            >
+                              <MapPin className="h-3 w-3" />({rally.targetQ}, {rally.targetR})
+                            </button>
+                          </div>
+                          <p className="flex flex-wrap items-center gap-2 text-[10.5px] text-slate-300">
+                            <span className="inline-flex items-center gap-1 font-mono text-amber-200">
+                              <Clock className="h-3 w-3" /> 남은 시간 {mm}:{String(ss).padStart(2, "0")}
+                            </span>
+                            <span>참가 부대 {rally.memberCount}개</span>
+                            <span className="font-mono text-emerald-300">
+                              총 병력 {rally.totalTroops.toLocaleString()}명
+                            </span>
+                          </p>
+                        </div>
+                        {onJoinRally && (
+                          <button
+                            type="button"
+                            disabled={isPending || !activeSquadForRally}
+                            onClick={() => {
+                              if (!activeSquadForRally) return;
+                              soundEngine.playRallyHorn();
+                              onJoinRally(rally.id, activeSquadForRally.id);
+                              onFocusCoord?.(rally.targetQ, rally.targetR);
+                              onClose();
+                            }}
+                            className="tactics-btn-gold rounded px-3 py-1.5 text-[11px] font-black disabled:opacity-45"
+                          >
+                            {alreadyJoined ? "추가 부대 집결 참가" : "집결 참가 (부대 이동)"}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
             {onDonateTech && onUpdateNotice && (
               <AllianceTechPanel

@@ -173,6 +173,7 @@ export function GameViewportClient({
   const [loungeSelection, setLoungeSelection] = useState<SeasonLoungeSelection | null>(null);
   const [seasonModalTab, setSeasonModalTab] = useState<SeasonThreeDayTab | null>(null);
   const [worldAtlasOpen, setWorldAtlasOpen] = useState<boolean>(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState<boolean>(false);
   const [mapZoomTier, setMapZoomTier] = useState<MapZoomTier>("DEFAULT");
   const [seasonPreviewElapsedSec, setSeasonPreviewElapsedSec] = useState<number | null>(null);
   const [isNextSeasonPreRegistered, setIsNextSeasonPreRegistered] = useState<boolean>(false);
@@ -532,6 +533,14 @@ export function GameViewportClient({
     snapshot,
     setSnapshot,
     loungeSelection,
+    onUpdateLoungeSelection: (nextSel) => {
+      setLoungeSelection(nextSel);
+      try {
+        window.localStorage.setItem(loungeStorageKey, JSON.stringify(nextSel));
+      } catch {
+        // 무시
+      }
+    },
     loopPersistedState,
     onHydrateGuestExtras: handleHydrateGuestExtras,
     onResetExtras: handleResetGuestExtras,
@@ -1631,13 +1640,8 @@ export function GameViewportClient({
               <button
                 type="button"
                 onClick={() => {
-                  if (
-                    window.confirm(
-                      "이 기기에 저장된 게스트 플레이 기록(부대·영지·전보·라운지)을 모두 초기화하고 처음부터 다시 시작할까요?"
-                    )
-                  ) {
-                    guestPlay.resetGuestData();
-                  }
+                  soundEngine.playClick();
+                  setResetConfirmOpen(true);
                 }}
                 className="rounded border border-rose-400/55 bg-rose-950/80 px-2 py-0.5 text-[10px] font-extrabold text-rose-100 hover:bg-rose-800/80"
               >
@@ -1756,14 +1760,61 @@ export function GameViewportClient({
         />
       </div>
 
-      {/* E-10: 좌하단 동맹 채팅 미리보기 박스 (좌표 링크 클릭 시 지도 이동) */}
+      {/* E-10 & D-14: 좌하단 동맹 채팅 미리보기 박스 (좌표 링크 클릭 시 모달 닫고 지도 이동 + 집결 공지 표시) */}
       <ChatDrawerWidget
         messages={snapshot.chatMessages}
         myPlayer={snapshot.myPlayer}
         isPending={isPending}
         onSendMessage={isGuestPreview ? guestPlay.handleSendChat : handleSendChat}
-        onJumpToCoord={(q, r) => focusMap(q, r)}
+        onJumpToCoord={(q, r) => {
+          setModal("NONE");
+          focusMap(q, r);
+        }}
       />
+
+      {/* A-3: 인앱 게스트 기록 초기화 확인 모달 (window.confirm 무반응 차단 방지 · 확인 후 라운지부터 재시작!) */}
+      {isGuestPreview && resetConfirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="slg-frame w-full max-w-md rounded-lg border border-rose-400/60 bg-[#141A24] p-5 text-xs shadow-2xl">
+            <h3 className="text-base font-black text-rose-200">
+              ↺ 게스트 플레이 기록을 초기화할까요?
+            </h3>
+            <p className="mt-2 leading-relaxed text-slate-300">
+              이 기기에 저장된 <strong className="text-white">내성 건물 · 직업 역할 · 동맹 · 부대 편성 · 점령 영지 · 전보 · 라운지 선택</strong>이
+              모두 초기 상태로 되돌아가며, <strong className="text-[#F0D395]">시즌 라운지(세력·역할·무장 3택 1)</strong>부터 다시 플레이할 수 있습니다.
+            </p>
+            <p className="mt-1.5 text-[11px] text-emerald-300">
+              * 서버 및 로그인 계정 데이터에는 영향을 주지 않습니다.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setResetConfirmOpen(false);
+                }}
+                className="rounded border border-slate-600 bg-slate-800 px-3.5 py-2 font-bold text-slate-200 hover:bg-slate-700"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  guestPlay.resetGuestData();
+                  setResetConfirmOpen(false);
+                  setModal("NONE");
+                  setSeasonModalTab(null);
+                  setDevLabOpen(false);
+                  setWorldAtlasOpen(false);
+                }}
+                className="rounded border border-rose-400/70 bg-rose-600 px-4 py-2 font-black text-white hover:bg-rose-500"
+              >
+                초기화 후 라운지부터 재시작
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 게스트 직접 출진 전투 결과 즉시 확인 바 (승리·패배·손실·연참·상세 전보 바로 열기) */}
       {isGuestPreview && guestPlay.lastBattleEvent && (
@@ -1854,7 +1905,8 @@ export function GameViewportClient({
             );
           }}
           onCreateRally={(input) => {
-            handleCreateRally(input);
+            if (isGuestPreview) guestPlay.handleCreateRally(input);
+            else handleCreateRally(input);
             setSelectedCoord(null);
           }}
           onFieldSupply={isGuestPreview ? guestPlay.handleFieldSupply : s6.handleFieldSupply}
@@ -1916,7 +1968,11 @@ export function GameViewportClient({
             onAttackBoss={(bossId, squadId) => { handleAttackBoss(bossId, squadId); setSelectedCoord(null); }}
             onBreakthroughStack={handleBreakthroughStack}
             onSpawnAiStackAtTile={(q, r) => handleSpawnEnemyGarrisonAt(q, r, "STANDARD")}
-            onCreateRally={(input) => { handleCreateRally(input); setSelectedCoord(null); }}
+            onCreateRally={(input) => {
+              if (isGuestPreview) guestPlay.handleCreateRally(input);
+              else handleCreateRally(input);
+              setSelectedCoord(null);
+            }}
             onTileAction={isGuestPreview ? guestPlay.handleTileAction : handleTileAction}
             onAbandonTile={(q, r) => {
               if (isGuestPreview) {
@@ -2085,7 +2141,7 @@ export function GameViewportClient({
         onOpenRanking={() => setModal("RANKING")}
         onOpenRoleProfession={() => {
           setSeasonModalTab(null);
-          setLoopStep("PICK_STARTER");
+          setModal("PROFESSION");
         }}
         onOpenSettings={() => setModal("SETTINGS")}
         onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
@@ -2255,6 +2311,52 @@ export function GameViewportClient({
             ? guestPlay.handleUpgradeBuilding(buildingKey)
             : runAction(() => upgradeBuildingAction({ buildingKey }), "건물 증축이 완료되었습니다.", () => soundEngine.playFanfare(false))
         }
+        castleExtraLevels={guestPlay.castleExtraLevels}
+        activeCastleUpgrade={guestPlay.activeCastleUpgrade}
+        onStartCastleSixUpgrade={
+          isGuestPreview ? guestPlay.handleStartCastleUpgrade : undefined
+        }
+        onInstantFinishCastleUpgrade={
+          isGuestPreview ? guestPlay.handleInstantFinishCastleUpgrade : undefined
+        }
+        loungeSelection={loungeSelection}
+        professionTiers={guestPlay.professionTiers}
+        roleLastChangedAtMs={guestPlay.roleLastChangedAtMs}
+        onChangeProfessionRole={(roleId) => {
+          if (isGuestPreview) {
+            guestPlay.handleChangeProfessionRole(roleId);
+            return;
+          }
+          const nextSel: SeasonLoungeSelection = {
+            factionId: loungeSelection?.factionId ?? "SHU",
+            roleId,
+            starterGeneralCode: loungeSelection?.starterGeneralCode ?? "ZHAO_YUN",
+            selectedAtIso: new Date().toISOString(),
+          };
+          setLoungeSelection(nextSel);
+          try {
+            window.localStorage.setItem(loungeStorageKey, JSON.stringify(nextSel));
+          } catch {
+            // 무시
+          }
+          showToast("ok", `역할을 [${getSeasonRoleSpec(roleId).name}]으로 변경했습니다.`);
+        }}
+        onUpgradeProfessionTier={
+          isGuestPreview ? guestPlay.handleUpgradeProfessionTier : undefined
+        }
+        onOpenLoungeFromProfession={() => {
+          setModal("NONE");
+          setLoopStep("PICK_STARTER");
+        }}
+        onGoSelectTarget={() => {
+          setModal("NONE");
+          if (firstLoopTarget) {
+            focusMap(firstLoopTarget.q, firstLoopTarget.r);
+          } else if (snapshot.myPlayer) {
+            focusMap(snapshot.myPlayer.homeQ + 2, snapshot.myPlayer.homeR);
+          }
+          showToast("ok", "🎯 목표 타일을 선택했습니다! [개척 출진] 버튼을 눌러 실제 전투를 진행하세요.");
+        }}
         onRecruitTroops={(amount: number) =>
           isGuestPreview
             ? guestPlay.handleRecruitTroops(amount)
@@ -2290,13 +2392,25 @@ export function GameViewportClient({
         onEquipItem={(equipmentId, pgId) => runAction(() => equipItemAction({ equipmentId, pgId }), pgId ? "장수 보물을 장착했습니다." : "장수 보물을 해제했습니다.", () => soundEngine.playFanfare(false))}
         onGachaPull={handleGachaPull}
         onFreeGachaPull={handleFreeGachaPull}
-        onCreateAlliance={(p) => runAction(() => createAllianceAction(p), `[${p.tag}] ${p.name} 연맹이 창설되었습니다!`)}
-        onJoinAlliance={(allianceId) => runAction(() => joinAllianceAction({ allianceId }), "연맹에 가입했습니다! 연맹원 영토 연지가 공유됩니다.")}
-        onLeaveAlliance={() => runAction(() => leaveAllianceAction(), "연맹에서 탈퇴했습니다.")}
+        onCreateAlliance={(p) =>
+          isGuestPreview
+            ? guestPlay.handleCreateAlliance(p)
+            : runAction(() => createAllianceAction(p), `[${p.tag}] ${p.name} 연맹이 창설되었습니다!`)
+        }
+        onJoinAlliance={(allianceId) =>
+          isGuestPreview
+            ? guestPlay.handleJoinAlliance(allianceId)
+            : runAction(() => joinAllianceAction({ allianceId }), "연맹에 가입했습니다! 연맹원 영토 연지가 공유됩니다.")
+        }
+        onLeaveAlliance={() =>
+          isGuestPreview
+            ? guestPlay.handleLeaveAlliance()
+            : runAction(() => leaveAllianceAction(), "연맹에서 탈퇴했습니다.")
+        }
         onClaimChronicle={handleClaimChronicle}
         onAttackBoss={handleAttackBoss}
-        onCreateRally={handleCreateRally}
-        onJoinRally={handleJoinRally}
+        onCreateRally={isGuestPreview ? guestPlay.handleCreateRally : handleCreateRally}
+        onJoinRally={isGuestPreview ? guestPlay.handleJoinRally : handleJoinRally}
         onFocusCoord={(q, r) => focusMap(q, r)}
         onJoinSeason={(nickname) =>
           runAction(() => joinSeasonAction({ nickname }), `${nickname} 군주님, 중원 쟁패에 합류하셨습니다!`, (data) => {
@@ -2320,7 +2434,7 @@ export function GameViewportClient({
         onToggleSupplyRange={() => setShowSupplyRange((v) => !v)}
         onUpdateQol={isGuestPreview ? guestPlay.handleUpdateQol : handleUpdateQol}
         isGuestPreview={isGuestPreview}
-        onResetGuestData={guestPlay.resetGuestData}
+        onResetGuestData={() => setResetConfirmOpen(true)}
         onCloseCastle={() => { setCastleDefaultTab("CASTLE"); setModal("NONE"); }}
         onCloseModal={() => setModal("NONE")}
       />

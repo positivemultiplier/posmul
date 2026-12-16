@@ -452,3 +452,190 @@ describe("게스트 플레이 모드 로컬 엔진 검증", () => {
     expect(recall.ok).toBe(true);
   });
 });
+
+import {
+  guestChangeProfessionRole,
+  guestInstantFinishCastleUpgrade,
+  guestJoinAlliance,
+  guestJoinRally,
+  guestStartCastleUpgrade,
+  guestUpgradeProfessionTier,
+} from "@/application/guest-local-engine";
+import { getMarketExchangeRatio } from "@/domain/services/castle-buildings-policy";
+import { resolveBattleCasualtySummary } from "@/domain/services/morale-and-wounded";
+import { resolveEffectiveDefenderPower } from "@/domain/services/player-loop-config";
+import { DEFAULT_PROFESSION_TIERS } from "@/domain/services/profession-tree-policy";
+import { calculateEffectiveSquadPower, estimateBattleOdds } from "@/domain/services/synergy-and-formation";
+import { computeZoomLodState } from "@/presentation/canvas/map-zoom-lod";
+
+describe("15차 버그 수정 + 내성·직업·동맹·무장 20건 통합 검증", () => {
+  test("A-1·A-2·A-4: 수비력 단일 출처(Lv.9 1,300), 부상병 50% 단일 출처, 최대축소 잔존 라벨 0", () => {
+    const base = buildMockBaseSnapshot();
+    const quarryTile: HexTileEntity = {
+      ...base.tiles.find((t) => t.q === 16 && t.r === 16)!,
+      q: 19,
+      r: 19,
+      terrain: "QUARRY",
+      resourceType: "STONE",
+      resourceLevel: 9,
+      garrisonPower: 1300,
+    };
+    const snapWithQuarry: WorldSnapshotDto = {
+      ...base,
+      tiles: [...base.tiles.filter((t) => !(t.q === 19 && t.r === 19)), quarryTile],
+    };
+    const sq1 = snapWithQuarry.mySquads[0]!;
+    const pgMap = new Map(snapWithQuarry.myGenerals.map((g) => [g.id, g]));
+    const sqGens = [sq1.commanderPgId, sq1.vice1PgId, sq1.vice2PgId]
+      .map((id) => (id ? pgMap.get(id) : undefined))
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    // A-1: 출진 전 수비 표시 = 승세 계산 수비력 = 실제 전투 적 초기 병력(1,300)
+    const displayDef = resolveEffectiveDefenderPower(quarryTile, null);
+    const odds = estimateBattleOdds({ squad: sq1, squadGenerals: sqGens, targetTile: quarryTile });
+    expect(displayDef).toBe(1300);
+    expect(odds.effectiveDefenderPower).toBe(1300);
+
+    const t0 = 1_700_001_000_000;
+    const disp = guestDispatchMarch(snapWithQuarry, {
+      squadId: sq1.id,
+      targetQ: 19,
+      targetR: 19,
+      autoReturn: true,
+      nowMs: t0,
+    });
+    expect(disp.ok).toBe(true);
+    if (!disp.ok) return;
+    const res = guestResolveArrivedMarches({
+      snapshot: disp.snapshot,
+      tilePatches: {},
+      cityPatches: {},
+      squadStreaks: {},
+      nowMs: t0 + 30_000,
+    });
+    const ev = res.events[0]!;
+    expect(ev.report.telemetry?.defender.initialTroops).toBe(1300);
+
+    // A-2: 토스트·플레이어 부상병 증가 == 전보 단일 공식(resolveBattleCasualtySummary)
+    const expectedCasualty = resolveBattleCasualtySummary(ev.report.attackerLosses);
+    expect(res.snapshot.myPlayer!.woundedTroops).toBe(expectedCasualty.woundedRecovered);
+
+    // A-4: 천하지도 최대축소(0.34x) 잔존 라벨 알파 0
+    const atlasLod = computeZoomLodState(0.34);
+    expect(atlasLod.tier).toBe("WORLD_ATLAS");
+    expect(atlasLod.majorHubLabelAlpha).toBe(0);
+    expect(atlasLod.strategicBlockAlpha).toBe(0);
+    expect(atlasLod.strategicUnitDotAlpha).toBe(0);
+  });
+
+  test("B-6~8 · C-9~11 · D-12~15 · E-16~17 · F-20: 내성·직업·동맹·집결·무장·새로고침 유지 전체 흐름", () => {
+    const base = buildMockBaseSnapshot();
+    // E-16: 시즌 1 삼국지 로스터 27종 보장
+    expect(base.allGenerals.length).toBe(27);
+
+    // B-6~8: 내성 시장 업그레이드 개시(≤90초) → 자원 소비 즉시완료 → 교환율 상승 반영
+    const extra0 = { academy: 1, market: 1 };
+    const startUp = guestStartCastleUpgrade({
+      snapshot: base,
+      extraLevels: extra0,
+      activeUpgrade: null,
+      buildingKey: "market",
+      nowMs: 1_700_002_000_000,
+    });
+    expect(startUp.ok).toBe(true);
+    if (!startUp.ok) return;
+    expect((startUp.activeUpgrade.endsAtMs - startUp.activeUpgrade.startedAtMs) / 1000).toBeLessThanOrEqual(90);
+
+    const finUp = guestInstantFinishCastleUpgrade({
+      snapshot: startUp.snapshot,
+      extraLevels: extra0,
+      activeUpgrade: startUp.activeUpgrade,
+    });
+    expect(finUp.ok).toBe(true);
+    if (!finUp.ok) return;
+    expect(finUp.extraLevels.market).toBe(2);
+    expect(getMarketExchangeRatio(finUp.extraLevels.market)).toBeCloseTo(0.84);
+
+    // C-9~11: 직업 역할 변경(주력 → 공병 ×1.5) + 60초 쿨다운 차단 + 2단계 전문화 승급
+    const roleCh = guestChangeProfessionRole({
+      snapshot: finUp.snapshot,
+      currentLounge: null,
+      nextRoleId: "ENGINEER",
+      lastChangedAtMs: null,
+      professionTiers: { ...DEFAULT_PROFESSION_TIERS },
+      nowMs: 1_700_002_100_000,
+    });
+    expect(roleCh.ok).toBe(true);
+    if (!roleCh.ok) return;
+    expect(roleCh.loungeSelection.roleId).toBe("ENGINEER");
+    const blockedCd = guestChangeProfessionRole({
+      snapshot: roleCh.snapshot,
+      currentLounge: roleCh.loungeSelection,
+      nextRoleId: "LOGISTICS",
+      lastChangedAtMs: roleCh.changedAtMs,
+      professionTiers: { ...DEFAULT_PROFESSION_TIERS },
+      nowMs: 1_700_002_110_000,
+    });
+    expect(blockedCd.ok).toBe(false);
+
+    const tierUp = guestUpgradeProfessionTier({
+      snapshot: roleCh.snapshot,
+      roleId: "ENGINEER",
+      professionTiers: { ...DEFAULT_PROFESSION_TIERS },
+    });
+    expect(tierUp.ok).toBe(true);
+    if (!tierUp.ok) return;
+    expect(tierUp.professionTiers.ENGINEER).toBe(2);
+
+    // D-12~14: 동맹 가입 + 집결 참가 → 실제 부대 이동(activeMarches 추가) + 동맹 채팅 공지
+    const allyId = tierUp.snapshot.alliances[0]!.id;
+    const joined = guestJoinAlliance(tierUp.snapshot, allyId);
+    expect(joined.ok).toBe(true);
+    if (!joined.ok) return;
+    expect(joined.snapshot.myPlayer?.allianceId).toBe(allyId);
+
+    const rally = joined.snapshot.activeRallies[0]!;
+    const sq1 = joined.snapshot.mySquads[0]!;
+    const rallyJoin = guestJoinRally(joined.snapshot, {
+      rallyId: rally.id,
+      squadId: sq1.id,
+      loungeSelection: roleCh.loungeSelection,
+      castleExtraLevels: finUp.extraLevels,
+      professionTiers: tierUp.professionTiers,
+      nowMs: 1_700_002_200_000,
+    });
+    expect(rallyJoin.ok).toBe(true);
+    if (!rallyJoin.ok) return;
+    expect(rallyJoin.snapshot.activeMarches.some((m) => m.squadId === sq1.id)).toBe(true);
+    expect(
+      rallyJoin.snapshot.chatMessages.some(
+        (c) => c.channel === "ALLIANCE" && c.message.includes("[집결 공지]")
+      )
+    ).toBe(true);
+
+    // E-17: 주장·부장 교체 시 출진 유효 전력 즉시 변동 확인
+    const sq2 = rallyJoin.snapshot.mySquads[1]!;
+    const p1 = calculateEffectiveSquadPower({
+      squad: sq2,
+      squadGenerals: [rallyJoin.snapshot.myGenerals[0]!],
+    });
+    const p3 = calculateEffectiveSquadPower({
+      squad: sq2,
+      squadGenerals: rallyJoin.snapshot.myGenerals.slice(0, 3),
+    });
+    expect(p3.effectivePower).toBeGreaterThan(p1.effectivePower);
+
+    // F-20: 새로고침 후 내성·직업·동맹 상태 유지 확인
+    const persisted = {
+      ...createInitialGuestPlayState(rallyJoin.snapshot),
+      castleExtraLevels: finUp.extraLevels,
+      professionTiers: tierUp.professionTiers,
+      loungeSelection: roleCh.loungeSelection,
+      roleLastChangedAtMs: roleCh.changedAtMs,
+    };
+    const restored = applyGuestPlayStateToSnapshot(base, persisted);
+    expect(restored.myPlayer?.allianceId).toBe(allyId);
+    expect(restored.myPlayer?.buildings.quarry).toBe(2);
+    expect(restored.activeMarches.some((m) => m.squadId === sq1.id)).toBe(true);
+  });
+});

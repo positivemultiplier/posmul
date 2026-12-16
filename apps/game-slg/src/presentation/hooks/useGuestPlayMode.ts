@@ -8,10 +8,18 @@ import {
   guestAbandonTile,
   guestApplyLoungeSelection,
   guestApplyResourceDelta,
+  guestChangeProfessionRole,
+  guestCompleteCastleUpgrade,
   guestConfigureSquad,
+  guestCreateAlliance,
+  guestCreateRally,
   guestDispatchMarch,
   guestFieldSupply,
   guestHealWounded,
+  guestInstantFinishCastleUpgrade,
+  guestJoinAlliance,
+  guestJoinRally,
+  guestLeaveAlliance,
   guestMarketTrade,
   guestMarkRoadTilesNearHome,
   guestRecallSquad,
@@ -20,9 +28,11 @@ import {
   guestSaveBookmarks,
   guestSetPolicy,
   guestSimplePlayerMutation,
+  guestStartCastleUpgrade,
   guestTileAction,
   guestUpgradeBuilding,
   guestUpgradeGeneral,
+  guestUpgradeProfessionTier,
   loadGuestPlayState,
   saveGuestPlayState,
   GUEST_PLAY_STORAGE_VERSION,
@@ -37,8 +47,17 @@ import type {
   MapBookmark,
   PolicyCode,
 } from "@/domain/entities/game-models";
+import type {
+  ActiveCastleUpgrade,
+  CastleExtraLevels,
+  CastleSixBuildingKey,
+} from "@/domain/services/castle-buildings-policy";
 import type { StarterGeneralChoice } from "@/domain/services/player-loop-config";
-import type { SeasonLoungeSelection } from "@/domain/services/season-macro-policy";
+import {
+  DEFAULT_PROFESSION_TIERS,
+  type ProfessionTierLevels,
+} from "@/domain/services/profession-tree-policy";
+import type { SeasonLoungeSelection, SeasonRoleId } from "@/domain/services/season-macro-policy";
 import { generateDeterministicGarrisonInfo } from "@/domain/services/slg-depth-systems";
 import type { FormationType } from "@/domain/services/synergy-and-formation";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
@@ -52,6 +71,7 @@ interface UseGuestPlayModeParams {
   readonly snapshot: WorldSnapshotDto;
   readonly setSnapshot: React.Dispatch<React.SetStateAction<WorldSnapshotDto>>;
   readonly loungeSelection: SeasonLoungeSelection | null;
+  readonly onUpdateLoungeSelection?: (next: SeasonLoungeSelection) => void;
   readonly loopPersistedState: GuestLoopPersistedState;
   readonly onHydrateGuestExtras: (extras: {
     readonly loungeSelection: SeasonLoungeSelection | null;
@@ -72,6 +92,7 @@ export function useGuestPlayMode({
   snapshot,
   setSnapshot,
   loungeSelection,
+  onUpdateLoungeSelection,
   loopPersistedState,
   onHydrateGuestExtras,
   onResetExtras,
@@ -81,6 +102,15 @@ export function useGuestPlayMode({
   const [tilePatches, setTilePatches] = useState<Record<string, GuestTilePatch>>({});
   const [cityPatches, setCityPatches] = useState<Record<string, GuestCityPatch>>({});
   const [squadStreaks, setSquadStreaks] = useState<Record<string, GuestSquadStreakState>>({});
+  const [castleExtraLevels, setCastleExtraLevels] = useState<CastleExtraLevels>({
+    academy: 1,
+    market: 1,
+  });
+  const [activeCastleUpgrade, setActiveCastleUpgrade] = useState<ActiveCastleUpgrade | null>(null);
+  const [professionTiers, setProfessionTiers] = useState<ProfessionTierLevels>({
+    ...DEFAULT_PROFESSION_TIERS,
+  });
+  const [roleLastChangedAtMs, setRoleLastChangedAtMs] = useState<number | null>(null);
   const [lastBattleEvent, setLastBattleEvent] = useState<GuestBattleResolvedEvent | null>(null);
   const [hydrated, setHydrated] = useState<boolean>(!isGuestPreview);
 
@@ -94,16 +124,41 @@ export function useGuestPlayMode({
   squadStreaksRef.current = squadStreaks;
   const loungeRef = useRef(loungeSelection);
   loungeRef.current = loungeSelection;
+  const castleExtraRef = useRef(castleExtraLevels);
+  castleExtraRef.current = castleExtraLevels;
+  const activeUpgradeRef = useRef(activeCastleUpgrade);
+  activeUpgradeRef.current = activeCastleUpgrade;
+  const professionTiersRef = useRef(professionTiers);
+  professionTiersRef.current = professionTiers;
+  const roleLastChangedRef = useRef(roleLastChangedAtMs);
+  roleLastChangedRef.current = roleLastChangedAtMs;
 
-  // 1) 마운트 시 게스트 전용 localStorage에서 상태 복원 (새로고침해도 진행 상태 100% 유지)
+  // 1) 마운트 시 게스트 전용 localStorage에서 상태 복원 (새로고침해도 내성·직업·동맹·전투 진행 상태 100% 유지)
   useEffect(() => {
     if (!isGuestPreview) return;
     const saved = loadGuestPlayState(initialSnapshot.season.id);
     if (saved) {
-      const merged = applyGuestPlayStateToSnapshot(initialSnapshot, saved);
+      let merged = applyGuestPlayStateToSnapshot(initialSnapshot, saved);
+      let restoredExtra = saved.castleExtraLevels ?? { academy: 1, market: 1 };
+      let restoredUpgrade = saved.activeCastleUpgrade ?? null;
+      // 새로고침 동안 이미 만료된 내성 증축은 자동 완료 반영!
+      if (restoredUpgrade && restoredUpgrade.endsAtMs <= Date.now()) {
+        const comp = guestCompleteCastleUpgrade({
+          snapshot: merged,
+          extraLevels: restoredExtra,
+          upgrade: restoredUpgrade,
+        });
+        merged = comp.snapshot;
+        restoredExtra = comp.extraLevels;
+        restoredUpgrade = null;
+      }
       setTilePatches(saved.tilePatches);
       setCityPatches(saved.cityPatches);
       setSquadStreaks(saved.squadStreaks);
+      setCastleExtraLevels(restoredExtra);
+      setActiveCastleUpgrade(restoredUpgrade);
+      setProfessionTiers(saved.professionTiers ?? { ...DEFAULT_PROFESSION_TIERS });
+      setRoleLastChangedAtMs(saved.roleLastChangedAtMs ?? null);
       setSnapshot(merged);
       onHydrateGuestExtras({
         loungeSelection: saved.loungeSelection,
@@ -129,11 +184,17 @@ export function useGuestPlayMode({
       activeMarches: snapshot.activeMarches.filter((m) => m.playerId === snapshot.myPlayer?.id),
       myBattleReports: snapshot.myBattleReports,
       chatMessages: snapshot.chatMessages.slice(-40),
+      alliances: snapshot.alliances,
+      activeRallies: snapshot.activeRallies,
       tilePatches,
       cityPatches,
       squadStreaks,
       loungeSelection,
       loopState: loopPersistedState,
+      castleExtraLevels,
+      activeCastleUpgrade,
+      professionTiers,
+      roleLastChangedAtMs,
     });
   }, [
     isGuestPreview,
@@ -144,13 +205,35 @@ export function useGuestPlayMode({
     squadStreaks,
     loungeSelection,
     loopPersistedState,
+    castleExtraLevels,
+    activeCastleUpgrade,
+    professionTiers,
+    roleLastChangedAtMs,
   ]);
 
-  // 3) 게스트 실시간 행군 도착 → 실제 simulateBattle 전투 정산 틱 (800ms)
+  // 3) 게스트 실시간 행군 도착 정산 + 내성 건물 업그레이드 자동 완료 틱 (800ms)
   useEffect(() => {
     if (!isGuestPreview || !hydrated) return;
     const id = window.setInterval(() => {
+      const nowMs = Date.now();
       const cur = snapshotRef.current;
+
+      // B-8: 진행 중인 내성 업그레이드 만료 시 자동 완료 (모달 닫고 다른 결정 중에도 자동 완료!)
+      const pendingUpgrade = activeUpgradeRef.current;
+      if (pendingUpgrade && pendingUpgrade.endsAtMs <= nowMs) {
+        const comp = guestCompleteCastleUpgrade({
+          snapshot: cur,
+          extraLevels: castleExtraRef.current,
+          upgrade: pendingUpgrade,
+        });
+        setActiveCastleUpgrade(null);
+        setCastleExtraLevels(comp.extraLevels);
+        setSnapshot(comp.snapshot);
+        soundEngine.playFanfare(false);
+        showToast("ok", comp.message);
+        return;
+      }
+
       const myId = cur.myPlayer?.id;
       if (!myId) return;
       const hasMyMarch = cur.activeMarches.some((m) => m.playerId === myId && m.status === "MARCHING");
@@ -162,7 +245,7 @@ export function useGuestPlayMode({
         cityPatches: cityPatchesRef.current,
         squadStreaks: squadStreaksRef.current,
         loungeSelection: loungeRef.current,
-        nowMs: Date.now(),
+        nowMs,
       });
       if (!resolved.changed) return;
 
@@ -176,20 +259,24 @@ export function useGuestPlayMode({
       }
     }, 800);
     return () => window.clearInterval(id);
-  }, [isGuestPreview, hydrated, setSnapshot, onBattleResolvedEvents]);
+  }, [isGuestPreview, hydrated, setSnapshot, onBattleResolvedEvents, showToast]);
 
-  // 4) C-10: 게스트 기록 초기화 (처음부터 다시 플레이 가능)
+  // 4) A-3 · C-10: 게스트 기록 초기화 (라운지부터 재시작)
   const resetGuestData = useCallback(() => {
     if (!isGuestPreview) return;
     clearGuestPlayStorage();
     setTilePatches({});
     setCityPatches({});
     setSquadStreaks({});
+    setCastleExtraLevels({ academy: 1, market: 1 });
+    setActiveCastleUpgrade(null);
+    setProfessionTiers({ ...DEFAULT_PROFESSION_TIERS });
+    setRoleLastChangedAtMs(null);
     setLastBattleEvent(null);
     setSnapshot(initialSnapshot);
     onResetExtras();
     soundEngine.playClick();
-    showToast("ok", "↺ 게스트 기록이 초기화되었습니다. 처음부터 새로 플레이할 수 있습니다!");
+    showToast("ok", "↺ 게스트 기록이 초기화되었습니다. 라운지 선택부터 다시 시작하세요!");
   }, [isGuestPreview, initialSnapshot, setSnapshot, onResetExtras, showToast]);
 
   const applyLoungeSelection = useCallback(
@@ -258,6 +345,8 @@ export function useGuestPlayMode({
         targetR: r,
         autoReturn,
         loungeSelection: loungeRef.current,
+        castleExtraLevels: castleExtraRef.current,
+        professionTiers: professionTiersRef.current,
       });
       if (res.ok) {
         setSnapshot(res.snapshot);
@@ -375,7 +464,10 @@ export function useGuestPlayMode({
       buyType: "FOOD" | "WOOD" | "IRON" | "STONE";
       sellAmount: number;
     }) => {
-      const res = guestMarketTrade(snapshotRef.current, params);
+      const res = guestMarketTrade(snapshotRef.current, {
+        ...params,
+        castleExtraLevels: castleExtraRef.current,
+      });
       if (res.ok) {
         setSnapshot(res.snapshot);
         showToast("ok", res.message);
@@ -589,9 +681,178 @@ export function useGuestPlayMode({
 
   const clearLastBattleEvent = useCallback(() => setLastBattleEvent(null), []);
 
+  // B-6~8: 내성 6종 건물 업그레이드 개시 & 자원 소비 즉시완료
+  const handleStartCastleUpgrade = useCallback(
+    (buildingKey: CastleSixBuildingKey) => {
+      const res = guestStartCastleUpgrade({
+        snapshot: snapshotRef.current,
+        extraLevels: castleExtraRef.current,
+        activeUpgrade: activeUpgradeRef.current,
+        buildingKey,
+      });
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        setActiveCastleUpgrade(res.activeUpgrade);
+        soundEngine.playClick();
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
+  const handleInstantFinishCastleUpgrade = useCallback(() => {
+    const res = guestInstantFinishCastleUpgrade({
+      snapshot: snapshotRef.current,
+      extraLevels: castleExtraRef.current,
+      activeUpgrade: activeUpgradeRef.current,
+    });
+    if (res.ok) {
+      setSnapshot(res.snapshot);
+      setCastleExtraLevels(res.extraLevels);
+      setActiveCastleUpgrade(null);
+      soundEngine.playFanfare(false);
+      showToast("ok", res.message);
+    } else {
+      showToast("err", res.error);
+    }
+  }, [setSnapshot, showToast]);
+
+  // C-9~11: 직업 역할 변경 (쿨다운 포함) & 전문화 단계 승급
+  const handleChangeProfessionRole = useCallback(
+    (nextRoleId: SeasonRoleId) => {
+      const res = guestChangeProfessionRole({
+        snapshot: snapshotRef.current,
+        currentLounge: loungeRef.current,
+        nextRoleId,
+        lastChangedAtMs: roleLastChangedRef.current,
+        professionTiers: professionTiersRef.current,
+      });
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        setRoleLastChangedAtMs(res.changedAtMs);
+        onUpdateLoungeSelection?.(res.loungeSelection);
+        soundEngine.playFanfare(false);
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, onUpdateLoungeSelection, showToast]
+  );
+
+  const handleUpgradeProfessionTier = useCallback(
+    (roleId: SeasonRoleId) => {
+      const res = guestUpgradeProfessionTier({
+        snapshot: snapshotRef.current,
+        roleId,
+        professionTiers: professionTiersRef.current,
+      });
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        setProfessionTiers(res.professionTiers);
+        soundEngine.playFanfare(false);
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
+  // D-12~15: 게스트 로컬 동맹 창설·가입·탈퇴·집결 생성·집결 참가(실제 부대 이동!)
+  const handleCreateAlliance = useCallback(
+    (params: { name: string; tag: string; bannerColor: string }) => {
+      const res = guestCreateAlliance(snapshotRef.current, params);
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        soundEngine.playFanfare(false);
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
+  const handleJoinAlliance = useCallback(
+    (allianceId: string) => {
+      const res = guestJoinAlliance(snapshotRef.current, allianceId);
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        soundEngine.playFanfare(false);
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
+  const handleLeaveAlliance = useCallback(() => {
+    const res = guestLeaveAlliance(snapshotRef.current);
+    if (res.ok) {
+      setSnapshot(res.snapshot);
+      soundEngine.playClick();
+      showToast("ok", res.message);
+    } else {
+      showToast("err", res.error);
+    }
+  }, [setSnapshot, showToast]);
+
+  const handleCreateRally = useCallback(
+    (input: {
+      squadId: string;
+      targetQ: number;
+      targetR: number;
+      targetName: string;
+      targetCityId?: string | null;
+    }) => {
+      const res = guestCreateRally(snapshotRef.current, {
+        ...input,
+        loungeSelection: loungeRef.current,
+        castleExtraLevels: castleExtraRef.current,
+        professionTiers: professionTiersRef.current,
+      });
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        soundEngine.playRallyHorn();
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
+  const handleJoinRally = useCallback(
+    (rallyId: string, squadId: string) => {
+      const res = guestJoinRally(snapshotRef.current, {
+        rallyId,
+        squadId,
+        loungeSelection: loungeRef.current,
+        castleExtraLevels: castleExtraRef.current,
+        professionTiers: professionTiersRef.current,
+      });
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        soundEngine.playRallyHorn();
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
   return {
     hydrated,
     squadStreaks,
+    castleExtraLevels,
+    activeCastleUpgrade,
+    professionTiers,
+    roleLastChangedAtMs,
     lastBattleEvent,
     clearLastBattleEvent,
     resetGuestData,
@@ -606,6 +867,15 @@ export function useGuestPlayMode({
     handleRecruitTroops,
     handleHealWounded,
     handleUpgradeBuilding,
+    handleStartCastleUpgrade,
+    handleInstantFinishCastleUpgrade,
+    handleChangeProfessionRole,
+    handleUpgradeProfessionTier,
+    handleCreateAlliance,
+    handleJoinAlliance,
+    handleLeaveAlliance,
+    handleCreateRally,
+    handleJoinRally,
     handleMarketTrade,
     handleUpgradeGeneral,
     handleSetPolicy,

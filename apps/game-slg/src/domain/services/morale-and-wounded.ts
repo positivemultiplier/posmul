@@ -31,10 +31,33 @@ export function getMoraleCombatMultiplier(morale: number): number {
 }
 
 /**
- * 전투 손실 병력 중 야전 의무대로 회수되는 부상병 수 (손실의 50%)
+ * 전투 손실 병력 중 야전 의무대로 회수되는 부상병 수 (손실의 50%, 단일 출처)
  */
 export function calculateWoundedRecovery(losses: number): number {
   return Math.floor(Math.max(0, losses) * WOUNDED_RECOVERY_RATE);
+}
+
+export interface BattleCasualtySummary {
+  readonly totalLosses: number;
+  readonly woundedRecovered: number;
+  readonly deadTroops: number;
+  readonly healFoodCost: number;
+}
+
+/**
+ * A-2 단일 출처 공식: 토스트 · 전보 · 의관/막사 패널이 모두 동일한 손실·부상·전사·치료비 수치를 사용합니다.
+ */
+export function resolveBattleCasualtySummary(totalLosses: number): BattleCasualtySummary {
+  const safeLosses = Math.max(0, Math.round(totalLosses));
+  const woundedRecovered = calculateWoundedRecovery(safeLosses);
+  const deadTroops = Math.max(0, safeLosses - woundedRecovered);
+  const healFoodCost = getHealWoundedFoodCost(woundedRecovered);
+  return {
+    totalLosses: safeLosses,
+    woundedRecovered,
+    deadTroops,
+    healFoodCost,
+  };
 }
 
 /**

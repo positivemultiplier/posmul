@@ -1,13 +1,21 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowRightLeft, Building2, Compass, Crown, HeartPulse, Users, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowRightLeft, Building2, Clock, Compass, Crown, HeartPulse, Users, X, Zap } from "lucide-react";
 import type { AcademyTechKey, EquipmentSlot, OfficerRole, PlayerEntity, PlayerEquipmentEntity, PlayerGeneralEntity, PolicyCode, SeasonConfig } from "@/domain/entities/game-models";
+import {
+  CASTLE_SIX_BUILDINGS,
+  formatCastleBuildingEffect,
+  getCastleBuildingLevel,
+  getCastleBuildingUpgradePlan,
+  getMarketExchangeRatio,
+  type ActiveCastleUpgrade,
+  type CastleExtraLevels,
+  type CastleSixBuildingKey,
+} from "@/domain/services/castle-buildings-policy";
 import { getHealWoundedFoodCost } from "@/domain/services/morale-and-wounded";
 import { getExpeditionCooldownSeconds, POLICY_SPECS } from "@/domain/services/policy-and-tactics";
 import {
-  BUILDING_METADATA,
-  getBuildingUpgradeCost,
   getRecruitTroopsCost,
   type BuildingKey,
 } from "@/domain/value-objects/resource-bundle";
@@ -23,7 +31,11 @@ interface CastleInteriorModalProps {
   readonly isPending: boolean;
   readonly defaultTab?: "CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY";
   readonly lastExpedition?: { readonly title: string; readonly description: string } | null;
+  readonly castleExtraLevels?: CastleExtraLevels;
+  readonly activeCastleUpgrade?: ActiveCastleUpgrade | null;
   readonly onUpgradeBuilding: (key: BuildingKey) => void;
+  readonly onStartCastleSixUpgrade?: (key: CastleSixBuildingKey) => void;
+  readonly onInstantFinishCastleUpgrade?: () => void;
   readonly onRecruitTroops: (amount: number) => void;
   readonly onEmergencyDraft?: () => void;
   readonly onHealWounded: (amount: number) => void;
@@ -37,22 +49,6 @@ interface CastleInteriorModalProps {
   readonly onClose: () => void;
 }
 
-const CASTLE_PLOT_POSITIONS: ReadonlyArray<{
-  readonly key: BuildingKey;
-  readonly x: number;
-  readonly y: number;
-  readonly shortName: string;
-}> = [
-  { key: "hall", x: 300, y: 74, shortName: "군왕전" },
-  { key: "barracks", x: 145, y: 125, shortName: "병영" },
-  { key: "warehouse", x: 455, y: 125, shortName: "창고" },
-  { key: "farm", x: 110, y: 205, shortName: "농장" },
-  { key: "lumber", x: 235, y: 215, shortName: "벌목장" },
-  { key: "iron_mine", x: 365, y: 215, shortName: "철광산" },
-  { key: "quarry", x: 490, y: 205, shortName: "채석장" },
-  { key: "wall", x: 300, y: 268, shortName: "성벽·성문" },
-];
-
 const TRADE_RESOURCES: ReadonlyArray<{
   readonly key: "FOOD" | "WOOD" | "IRON" | "STONE";
   readonly label: string;
@@ -63,22 +59,45 @@ const TRADE_RESOURCES: ReadonlyArray<{
   { key: "STONE", label: "석재" },
 ];
 
+function activeUpgradeUpgradeLabel(u: ActiveCastleUpgrade): string {
+  return `${u.fromLevel} → Lv.${u.targetLevel}`;
+}
+
 export function CastleInteriorModal({
   season, player, generals = [], equipments = [], isPending, defaultTab = "CASTLE", lastExpedition,
-  onUpgradeBuilding, onRecruitTroops, onEmergencyDraft, onHealWounded, onMarketTrade, onRunExpedition,
+  castleExtraLevels = { academy: 1, market: 1 }, activeCastleUpgrade = null,
+  onUpgradeBuilding, onStartCastleSixUpgrade, onInstantFinishCastleUpgrade, onRecruitTroops, onEmergencyDraft, onHealWounded, onMarketTrade, onRunExpedition,
   onSetPolicy, onCollectTax, onAssignOfficer, onResearchAcademy, onForgeOrEnhance, onClose,
 }: CastleInteriorModalProps) {
   const [tab, setTab] = useState<"CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">(defaultTab);
-  const [selectedKey, setSelectedKey] = useState<BuildingKey>("hall");
+  const [selectedKey, setSelectedKey] = useState<CastleSixBuildingKey>("hall");
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [sellType, setSellType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("WOOD");
   const [buyType, setBuyType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("IRON");
   const [sellAmount, setSellAmount] = useState<number>(1000);
 
-  const meta = BUILDING_METADATA[selectedKey];
-  const level = player.buildings[selectedKey] ?? 1;
-  const cost = getBuildingUpgradeCost(selectedKey, level);
-  const isMax = level >= meta.maxLevel;
+  useEffect(() => {
+    if (!activeCastleUpgrade) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [activeCastleUpgrade]);
+
+  const spec = CASTLE_SIX_BUILDINGS.find((b) => b.key === selectedKey) ?? CASTLE_SIX_BUILDINGS[0]!;
+  const level = getCastleBuildingLevel(player, selectedKey, castleExtraLevels);
+  const plan = getCastleBuildingUpgradePlan(selectedKey, level);
+  const isMax = level >= spec.maxLevel;
   const expCdSec = getExpeditionCooldownSeconds(player.lastExpeditionAt, season.speedMultiplier);
+  const marketLv = getCastleBuildingLevel(player, "market", castleExtraLevels);
+  const marketRatio = getMarketExchangeRatio(marketLv);
+  const activeUpgradeRemSec = activeCastleUpgrade
+    ? Math.max(0, Math.ceil((activeCastleUpgrade.endsAtMs - nowMs) / 1000))
+    : 0;
+  const activeUpgradeSpec = activeCastleUpgrade
+    ? CASTLE_SIX_BUILDINGS.find((b) => b.key === activeCastleUpgrade.buildingKey) ?? null
+    : null;
+  const activeUpgradePlan = activeCastleUpgrade
+    ? getCastleBuildingUpgradePlan(activeCastleUpgrade.buildingKey, activeCastleUpgrade.fromLevel)
+    : null;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-2 backdrop-blur-sm">
@@ -116,75 +135,163 @@ export function CastleInteriorModal({
               ))}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onClose();
+              }}
+              className="rounded border border-sky-400/55 bg-sky-950/65 px-2.5 py-1 text-[11px] font-black text-sky-100 hover:bg-sky-900/75"
+            >
+              출성 · 지도로 복귀
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
           {tab === "CASTLE" && (
             <>
+              {/* B-8: 진행 중인 업그레이드 대기 배너 (≤90초 · 대기 중 출성/출진 가능 · 자원 소비 즉시완료) */}
+              {activeCastleUpgrade && activeUpgradeSpec && activeUpgradePlan && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-amber-400/60 bg-amber-950/45 px-3.5 py-2.5 text-xs">
+                  <div className="space-y-0.5">
+                    <p className="flex items-center gap-1.5 font-black text-[#FEF08A]">
+                      <Clock className="h-4 w-4 text-amber-300" />
+                      [{activeUpgradeSpec.name}] Lv.{activeUpgradeUpgradeLabel(activeCastleUpgrade)} 증축 진행 중 · 남은 시간{" "}
+                      <span className="font-mono text-white">{activeUpgradeRemSec}초</span>
+                    </p>
+                    <p className="text-[10.5px] text-amber-100/85">
+                      대기 중에도 [출성 · 지도로 복귀]해 출진·편성·직업·동맹 등 모든 결정을 진행할 수 있습니다.
+                    </p>
+                  </div>
+                  {onInstantFinishCastleUpgrade && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        onInstantFinishCastleUpgrade();
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-emerald-400/60 bg-emerald-950/75 px-3 py-1.5 text-[11px] font-black text-emerald-100 hover:bg-emerald-900/80"
+                    >
+                      <Zap className="h-3.5 w-3.5 text-emerald-300" />
+                      자원 즉시완료 (목 {activeUpgradePlan.instantFinishWood} · 석 {activeUpgradePlan.instantFinishStone})
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* B-5 · B-6: 내성 6종 건물 배치도 (군왕전 · 병영 · 연구소 · 성벽 · 창고 · 시장) */}
               <div className="relative overflow-hidden rounded-[2px] border border-[#BDA06E]/45 bg-[#12171E]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/assets/scenes/castle-interior.jpg?v=2"
-                  alt="주성 내성 조감도"
+                  alt="주성 내성 6종 건물 배치도"
                   className="block aspect-video w-full object-cover brightness-100"
                 />
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#12171E]/75 via-transparent to-[#12171E]/30" />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#12171E]/80 via-transparent to-[#12171E]/30" />
                 <div className="absolute inset-0">
-                  {CASTLE_PLOT_POSITIONS.map((b) => {
-                    const lv = player.buildings[b.key] ?? 1;
+                  {CASTLE_SIX_BUILDINGS.map((b) => {
+                    const lv = getCastleBuildingLevel(player, b.key, castleExtraLevels);
                     const isSelected = selectedKey === b.key;
+                    const isUpgradingThis = activeCastleUpgrade?.buildingKey === b.key;
                     return (
                       <button
                         key={b.key}
                         type="button"
-                        style={{ left: `${(b.x / 600) * 100}%`, top: `${(b.y / 300) * 100}%` }}
+                        style={{ left: `${(b.mapX / 600) * 100}%`, top: `${(b.mapY / 300) * 100}%` }}
                         onClick={() => {
                           soundEngine.playClick();
                           setSelectedKey(b.key);
                         }}
-                        className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-[2px] border px-2.5 py-1 text-[11px] font-bold shadow-lg backdrop-blur-md transition ${
+                        className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-[3px] border px-3 py-1.5 text-[11px] font-bold shadow-lg backdrop-blur-md transition ${
                           isSelected
                             ? "tactics-btn-gold scale-110 border-[#F0D395]"
-                            : "border-[#DFC186]/55 bg-[#141A22]/85 text-[#EFE7D6] hover:scale-105"
+                            : isUpgradingThis
+                              ? "border-amber-400 bg-amber-950/90 text-amber-100"
+                              : "border-[#DFC186]/55 bg-[#141A22]/90 text-[#EFE7D6] hover:scale-105"
                         }`}
                       >
                         {b.shortName} <span className="font-mono">Lv.{lv}</span>
+                        {isUpgradingThis && (
+                          <span className="ml-1 font-mono text-[9.5px] text-amber-300">
+                            ({activeUpgradeRemSec}초)
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
+              {/* B-7: 선택 건물 레벨 · 현재/다음 효과 · 비용 · 소요시간(≤90초) */}
               <div className="flex flex-col justify-between gap-3 rounded-[2px] border border-[#BDA06E]/40 bg-[#141A22] p-3.5 sm:flex-row sm:items-center">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-[#FFF7E2]">{meta.label}</span>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-black text-[#FFF7E2]">{spec.name}</span>
                     <span className="rounded-[2px] border border-[#DFC186]/50 bg-[#2C261B] px-2 py-0.5 font-mono text-xs font-bold text-[#F0D395]">
-                      Lv.{level} / {meta.maxLevel}
+                      Lv.{level} / {spec.maxLevel}
                     </span>
+                    {!isMax && (
+                      <span className="rounded border border-sky-400/45 bg-sky-950/55 px-2 py-0.5 font-mono text-[10.5px] font-bold text-sky-200">
+                        소요 {plan.durationSec}초 (≤90초 상한)
+                      </span>
+                    )}
                   </div>
-                  <p className="mt-0.5 text-xs text-[#AEB9C6]">{meta.description}</p>
+                  <p className="text-xs text-[#AEB9C6]">{spec.roleSummary}</p>
+                  <p className="text-[11px] text-emerald-300">
+                    현재 효과: <strong>{formatCastleBuildingEffect(selectedKey, level)}</strong>
+                    {!isMax && (
+                      <span className="text-amber-200">
+                        {" "}→ Lv.{level + 1}: {formatCastleBuildingEffect(selectedKey, level + 1)}
+                      </span>
+                    )}
+                  </p>
                   {!isMax && (
-                    <p className="mt-1.5 font-mono text-[11px] text-[#C8D1DC]">
-                      증축 비용: 식 {cost.food} · 목 {cost.wood} · 철 {cost.iron} · 석 {cost.stone} · 금 {cost.gold}
+                    <p className="font-mono text-[11px] text-[#C8D1DC]">
+                      업그레이드 비용: 식 {plan.food} · 목 {plan.wood} · 철 {plan.iron} · 석 {plan.stone}
                     </p>
                   )}
                 </div>
-                <button
-                  type="button"
-                  disabled={isPending || isMax}
-                  onClick={() => onUpgradeBuilding(selectedKey)}
-                  className="tactics-btn-gold shrink-0 rounded-[2px] px-5 py-2.5 text-xs font-bold disabled:opacity-40"
-                >
-                  {isMax ? "최대 레벨 달성" : `Lv.${level + 1} 증축 실행`}
-                </button>
+                <div className="flex shrink-0 flex-col gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isPending || isMax || Boolean(activeCastleUpgrade)}
+                    onClick={() => {
+                      if (onStartCastleSixUpgrade) {
+                        onStartCastleSixUpgrade(selectedKey);
+                      } else {
+                        onUpgradeBuilding(spec.dbBuildingKey);
+                      }
+                    }}
+                    className="tactics-btn-gold rounded-[2px] px-5 py-2.5 text-xs font-black disabled:opacity-40"
+                  >
+                    {isMax
+                      ? "최대 레벨 달성"
+                      : activeCastleUpgrade
+                        ? "다른 건물 증축 중"
+                        : `Lv.${level + 1} 업그레이드 (${plan.durationSec}초)`}
+                  </button>
+                  {selectedKey === "market" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setTab("MARKET");
+                      }}
+                      className="rounded border border-emerald-400/50 bg-emerald-950/50 px-3 py-1 text-[10.5px] font-bold text-emerald-200 hover:bg-emerald-900/60"
+                    >
+                      시장 자원 교환 열기 ({Math.round(marketRatio * 100)}%)
+                    </button>
+                  )}
+                </div>
               </div>
 
               <section className="rounded-[2px] border border-emerald-500/35 bg-emerald-950/25 p-3">

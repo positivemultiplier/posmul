@@ -77,30 +77,57 @@ export function HeroAndTacticsCodex({
 
   return (
     <div className="flex flex-col gap-3">
-      {/* 상단 타이틀 & 세력 필터 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/25 pb-2">
-        <span className="text-sm font-semibold tracking-wide text-[#EFE7D6]">{title}</span>
-        {subTab === "HEROES" && (
-          <div className="flex flex-wrap gap-1">
-            {(["ALL", "WEI", "SHU", "WU", "QUN"] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setFactionFilter(f);
-                }}
-                className={`rounded-[2px] border px-2.5 py-0.5 text-[11px] font-semibold transition ${
-                  factionFilter === f
-                    ? "tactics-btn-gold border-[#E8CFA0]"
-                    : "border-[#536478]/60 bg-[#1B232D] text-[#C8D1DC] hover:border-[#BDA06E]/60"
-                }`}
-              >
-                {f === "ALL" ? "전체" : f === "WEI" ? "위" : f === "SHU" ? "촉" : f === "WU" ? "오" : "군"}
-              </button>
-            ))}
+      {/* 상단 타이틀 & 세력 필터 + E-16 공정 상한 및 시즌 1 삼국지 27종 로스터 명시 */}
+      <div className="space-y-2 border-b border-[#BDA06E]/25 pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold tracking-wide text-[#EFE7D6]">{title}</span>
+            <span className="rounded border border-emerald-400/45 bg-emerald-950/55 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-200">
+              시즌 1 삼국지 로스터 {allGenerals.length}/27종 · 보유 {myGenerals.length}명
+            </span>
           </div>
-        )}
+          {subTab === "HEROES" && (
+            <div className="flex flex-wrap gap-1">
+              {(["ALL", "WEI", "SHU", "WU", "QUN"] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setFactionFilter(f);
+                  }}
+                  className={`rounded-[2px] border px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                    factionFilter === f
+                      ? "tactics-btn-gold border-[#E8CFA0]"
+                      : "border-[#536478]/60 bg-[#1B232D] text-[#C8D1DC] hover:border-[#BDA06E]/60"
+                  }`}
+                >
+                  {f === "ALL" ? "전체" : f === "WEI" ? "위" : f === "SHU" ? "촉" : f === "WU" ? "오" : "군"}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#DFC186]/35 bg-[#121822] px-2.5 py-1.5 text-[10.5px] text-[#F0D395]">
+          <span>
+            ⚖️ 시즌 1 공정 상한:{" "}
+            <strong className="text-white">
+              병력 1,000 · Lv.30 · 전법 Lv.5 · 2★ · 부대 19코스트
+            </strong>
+          </span>
+          {onBack && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onBack();
+              }}
+              className="tactics-btn-gold rounded px-2.5 py-0.5 text-[10.5px] font-black"
+            >
+              부대 편성으로 이동 →
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 풀페이지 세로형 무장 상세 화면 (카드 클릭 시 즉시 오픈!) */}
@@ -152,6 +179,8 @@ export function HeroAndTacticsCodex({
                 general={g}
                 level={pg?.level}
                 stars={pg?.stars ?? 0}
+                stamina={pg?.stamina}
+                showFairCapMeta
                 owned={Boolean(pg)}
                 selected={detailIdx === gIdx}
                 compact
