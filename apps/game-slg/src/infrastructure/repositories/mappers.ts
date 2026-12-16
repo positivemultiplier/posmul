@@ -10,10 +10,12 @@ import type {
   PlayerEntity,
   PlayerEquipmentEntity,
   PlayerGeneralEntity,
+  PrivateRoomEntity,
   SeasonConfig,
   SeasonSettlementEntity,
   SharedRoadProjectEntity,
   SquadEntity,
+  WorldKillStreakEntity,
 } from "@/domain/entities/game-models";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import type {
@@ -27,10 +29,12 @@ import type {
   DbPlayerEquipmentRow,
   DbPlayerGeneralRow,
   DbPlayerRow,
+  DbPrivateRoomRow,
   DbRoadProjectRow,
   DbSeasonRow,
   DbSeasonSettlementRow,
   DbSquadRow,
+  DbWorldKillStreakRow,
 } from "./mappers-types";
 
 export type {
@@ -44,10 +48,12 @@ export type {
   DbPlayerEquipmentRow,
   DbPlayerGeneralRow,
   DbPlayerRow,
+  DbPrivateRoomRow,
   DbRoadProjectRow,
   DbSeasonRow,
   DbSeasonSettlementRow,
   DbSquadRow,
+  DbWorldKillStreakRow,
 } from "./mappers-types";
 
 export function mapSeason(row: DbSeasonRow): SeasonConfig {
@@ -149,6 +155,8 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
     loungeRole: row.lounge_role ?? null,
     starterGeneralCode: row.starter_general_code ?? null,
     nextSeasonPreregistered: Boolean(row.next_season_preregistered ?? false),
+    roomCode: row.room_code ?? null,
+    lastSeenAt: row.last_seen_at ?? row.last_synced_at,
     lastSyncedAt: row.last_synced_at,
     lastSyncedGameSeconds: Number(row.last_synced_game_seconds ?? 0),
     newbieShieldUntil: row.newbie_shield_until,
@@ -386,6 +394,31 @@ export function mapSeasonSettlement(row: DbSeasonSettlementRow): SeasonSettlemen
       ? row.confirmed_donations_json
       : [],
     summary: row.summary ?? "",
+  };
+}
+
+export function mapPrivateRoom(row: DbPrivateRoomRow): PrivateRoomEntity {
+  return {
+    code: row.code,
+    seasonId: row.season_id,
+    name: row.name,
+    hostPlayerId: row.host_player_id,
+    createdAt: row.created_at,
+  };
+}
+
+export function mapWorldKillStreak(row: DbWorldKillStreakRow): WorldKillStreakEntity {
+  return {
+    id: row.id,
+    seasonId: row.season_id,
+    playerId: row.player_id,
+    playerNickname: row.player_nickname,
+    streakCount: Number(row.streak_count ?? 3),
+    isMusou: Boolean(row.is_musou),
+    q: Number(row.q),
+    r: Number(row.r),
+    expiresAt: row.expires_at,
+    createdAt: row.created_at,
   };
 }
 

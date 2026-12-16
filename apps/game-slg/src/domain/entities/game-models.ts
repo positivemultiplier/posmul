@@ -154,6 +154,9 @@ export interface PlayerEntity {
   readonly loungeRole?: "VANGUARD" | "ENGINEER" | "LOGISTICS" | "DEFENDER" | null;
   readonly starterGeneralCode?: string | null;
   readonly nextSeasonPreregistered?: boolean;
+  /** #4 비공개 테스트 시즌방 코드 · #5 마지막 접속 시각 ISO */
+  readonly roomCode?: string | null;
+  readonly lastSeenAt?: string | null;
 }
 
 export interface AllianceEntity {
@@ -350,6 +353,29 @@ export interface SeasonSettlementEntity {
     readonly estimatedValueKrw: number;
   }>;
   readonly summary: string;
+}
+
+/** #4 비공개 테스트 시즌방 엔티티 (코드 값은 런타임 생성·화면 표시 전용) */
+export interface PrivateRoomEntity {
+  readonly code: string;
+  readonly seasonId: string;
+  readonly name: string;
+  readonly hostPlayerId: string | null;
+  readonly createdAt: string;
+}
+
+/** #14 타 플레이어 화면 공유용 월드 연참·천하무쌍 배너 엔티티 */
+export interface WorldKillStreakEntity {
+  readonly id: string;
+  readonly seasonId: string;
+  readonly playerId: string;
+  readonly playerNickname: string;
+  readonly streakCount: number;
+  readonly isMusou: boolean;
+  readonly q: number;
+  readonly r: number;
+  readonly expiresAt: string;
+  readonly createdAt: string;
 }
 
 export type BattleLogPhase = "PREP" | "START" | "ACTIVE" | "NORMAL" | "PURSUIT" | "DOT";

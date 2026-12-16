@@ -410,3 +410,120 @@ export async function preregisterNextSeasonAction(): Promise<ActionResult<WorldS
     return { ok: false, error: toErrorMessage(err) };
   }
 }
+
+/** #4: 비공개 테스트 시즌방 생성 (방 코드는 런타임 랜덤 생성 · 레포 미커밋) */
+export async function createPrivateRoomAction(input: {
+  name?: string;
+}): Promise<
+  ActionResult<{ readonly roomCode: string; readonly name: string; readonly snapshot: WorldSnapshotDto }>
+> {
+  try {
+    const parsed = z.object({ name: z.string().trim().max(24).optional() }).safeParse(input);
+    if (!parsed.success) return { ok: false, error: "방 이름은 24자 이하로 입력하세요." };
+
+    const { container, actor, db, player } = await resolveAuthenticatedPlayer();
+    const { data, error } = await db.schema("vertical_game").rpc("rpc_create_private_room_atomic", {
+      p_player_id: player.id,
+      p_name: parsed.data.name ?? `${player.nickname} 테스트방`,
+    });
+    if (error) return { ok: false, error: error.message };
+
+    const payload = (data ?? {}) as { room_code?: string; name?: string };
+    return {
+      ok: true,
+      data: {
+        roomCode: String(payload.room_code ?? ""),
+        name: String(payload.name ?? "비공개 테스트방"),
+        snapshot: await container.getWorldSnapshot.execute(actor.userId),
+      },
+    };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+/** #4: 비공개 테스트 시즌방 코드로 참가 */
+export async function joinPrivateRoomAction(input: {
+  code: string;
+}): Promise<
+  ActionResult<{ readonly roomCode: string; readonly name: string; readonly snapshot: WorldSnapshotDto }>
+> {
+  try {
+    const parsed = z
+      .object({
+        code: z.string().trim().min(4, "방 코드를 입력하세요.").max(12),
+      })
+      .safeParse(input);
+    if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "방 코드 오류" };
+
+    const { container, actor, db, player } = await resolveAuthenticatedPlayer();
+    const { data, error } = await db.schema("vertical_game").rpc("rpc_join_private_room_atomic", {
+      p_player_id: player.id,
+      p_code: parsed.data.code,
+    });
+    if (error) return { ok: false, error: error.message };
+
+    const payload = (data ?? {}) as { room_code?: string; name?: string };
+    return {
+      ok: true,
+      data: {
+        roomCode: String(payload.room_code ?? parsed.data.code.toUpperCase()),
+        name: String(payload.name ?? "비공개 테스트방"),
+        snapshot: await container.getWorldSnapshot.execute(actor.userId),
+      },
+    };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+/** #4: 비공개 테스트 시즌방 퇴장 (공개 시즌 복귀) */
+export async function leavePrivateRoomAction(): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const { container, actor, db, player } = await resolveAuthenticatedPlayer();
+    const { error } = await db
+      .schema("vertical_game")
+      .rpc("rpc_leave_private_room_atomic", { p_player_id: player.id });
+    if (error) return { ok: false, error: error.message };
+
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+/** #14: 연참·천하무쌍 월드 인월드 배너 공유 브로드캐스트 */
+export async function broadcastKillStreakAction(input: {
+  streakCount: number;
+  isMusou: boolean;
+  q: number;
+  r: number;
+}): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = z
+      .object({
+        streakCount: z.number().int().min(3).max(99),
+        isMusou: z.boolean(),
+        q: z.number().int().min(0).max(39),
+        r: z.number().int().min(0).max(39),
+      })
+      .safeParse(input);
+    if (!parsed.success) return { ok: false, error: "연참 브로드캐스트 입력 오류" };
+
+    const { container, actor, db, player } = await resolveAuthenticatedPlayer();
+    const { error } = await db
+      .schema("vertical_game")
+      .rpc("rpc_broadcast_kill_streak_atomic", {
+        p_player_id: player.id,
+        p_streak_count: parsed.data.streakCount,
+        p_is_musou: parsed.data.isMusou,
+        p_q: parsed.data.q,
+        p_r: parsed.data.r,
+      });
+    if (error) return { ok: false, error: error.message };
+
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}

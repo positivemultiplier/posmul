@@ -1,23 +1,59 @@
 "use client";
 
 import { useState } from "react";
-import { Crown, LogIn, ShieldCheck, X } from "lucide-react";
+import { AlertCircle, Crown, LogIn, LogOut, ShieldCheck, Swords, X } from "lucide-react";
+import { STARTER_GENERAL_CHOICES } from "@/domain/services/player-loop-config";
+import {
+  SEASON_FACTION_CHOICES,
+  SEASON_ROLE_CHOICES,
+  type SeasonFactionId,
+  type SeasonRoleId,
+} from "@/domain/services/season-macro-policy";
 import { createBrowserSupabaseClient } from "@/infrastructure/supabase/client";
+
+export interface JoinSeasonFormPayload {
+  readonly nickname: string;
+  readonly loungeFaction: SeasonFactionId;
+  readonly loungeRole: SeasonRoleId;
+  readonly starterGeneralCode: string;
+}
 
 interface AuthOnboardingModalProps {
   readonly isAuthenticated: boolean;
   readonly actorEmail: string | null;
   readonly hasPlayer: boolean;
+  readonly playerNickname?: string | null;
   readonly isPending: boolean;
-  readonly onJoinSeason: (nickname: string) => void;
+  readonly onJoinSeason: (payload: JoinSeasonFormPayload) => void;
   readonly onAuthSuccess: () => void;
   readonly onClose?: () => void;
+}
+
+function mapSupabaseAuthError(raw: string): string {
+  const low = raw.toLowerCase();
+  if (low.includes("invalid login credentials")) {
+    return "이메일 또는 비밀번호가 일치하지 않습니다. PosMul 계정을 다시 확인해 주세요.";
+  }
+  if (low.includes("email not confirmed")) {
+    return "이메일 인증이 완료되지 않았습니다. 메일함의 인증 링크를 먼저 눌러 주세요.";
+  }
+  if (low.includes("user already registered")) {
+    return "이미 가입된 이메일입니다. [로그인] 탭에서 기존 비밀번호로 로그인해 주세요.";
+  }
+  if (low.includes("rate limit")) {
+    return "요청이 너무 많습니다. 잠시(약 1분) 후 다시 시도해 주세요.";
+  }
+  if (low.includes("password")) {
+    return "비밀번호는 6자 이상으로 입력해 주세요.";
+  }
+  return `인증 실패: ${raw}`;
 }
 
 export function AuthOnboardingModal({
   isAuthenticated,
   actorEmail,
   hasPlayer,
+  playerNickname = null,
   isPending,
   onJoinSeason,
   onAuthSuccess,
@@ -27,6 +63,9 @@ export function AuthOnboardingModal({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [nickname, setNickname] = useState("");
+  const [selectedFaction, setSelectedFaction] = useState<SeasonFactionId>("SHU");
+  const [selectedRole, setSelectedRole] = useState<SeasonRoleId>("ENGINEER");
+  const [selectedStarter, setSelectedStarter] = useState<string>(STARTER_GENERAL_CHOICES[0]!.code);
   const [authLoading, setAuthLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
@@ -39,11 +78,17 @@ export function AuthOnboardingModal({
     try {
       const supabase = createBrowserSupabaseClient();
       if (mode === "signin") {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
         if (error) throw error;
         onAuthSuccess();
       } else {
-        const { data, error } = await supabase.auth.signUp({ email, password });
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+        });
         if (error) throw error;
         if (data.session) {
           onAuthSuccess();
@@ -52,28 +97,48 @@ export function AuthOnboardingModal({
         }
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "인증에 실패했습니다.");
+      const msg = err instanceof Error ? err.message : "알 수 없는 오류";
+      setErrorMsg(mapSupabaseAuthError(msg));
     } finally {
       setAuthLoading(false);
     }
   };
 
-  if (isAuthenticated && hasPlayer) return null;
+  const handleLogout = async () => {
+    setErrorMsg(null);
+    setAuthLoading(true);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+      onAuthSuccess();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "로그아웃 중 오류가 발생했습니다.");
+    } finally {
+      setAuthLoading(false);
+    }
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-2xl border border-imperial-gold/45 bg-ink-900 p-5 shadow-2xl">
-        <div className="flex items-start justify-between">
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm">
+      <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-imperial-gold/55 bg-[#101620] p-4 text-slate-100 shadow-2xl sm:p-5">
+        <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Crown className="h-5 w-5 text-imperial-gold" />
+            <Crown className="h-5 w-5 shrink-0 text-imperial-gold" />
             <div>
-              <h2 className="text-base font-bold text-imperial-gold">
-                {isAuthenticated ? "중원 출사표 · 군주명 등록" : "PosMul 통합 계정 로그인"}
+              <h2 className="text-base font-black text-imperial-gold">
+                {!isAuthenticated
+                  ? "PosMul 통합 계정 로그인"
+                  : hasPlayer
+                    ? "로그인 계정 · 세션 관리"
+                    : "시즌 참전 · 세력·역할·무장 선택"}
               </h2>
-              <p className="text-[11px] text-bronze-300">
-                {isAuthenticated
-                  ? `${actorEmail ?? "인증 계정"}으로 시즌 0 테스트 월드에 합류합니다.`
-                  : "기존 PosMul 계정으로 바로 로그인하거나 새 테스트 계정을 만드세요."}
+              <p className="text-[11px] text-slate-300">
+                {!isAuthenticated
+                  ? "기존 PosMul 계정으로 로그인하면 1x 실시즌 멀티플레이에 바로 참여할 수 있습니다."
+                  : hasPlayer
+                    ? `${actorEmail ?? "인증 계정"} · 군주 [${playerNickname ?? "참전 중"}] (실시즌 1x 고정)`
+                    : `${actorEmail ?? "인증 계정"}으로 로그인 완료! 세력·역할을 고르면 비중복 스폰 후 즉시 지도로 진입합니다.`}
               </p>
             </div>
           </div>
@@ -81,101 +146,276 @@ export function AuthOnboardingModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-1 text-bronze-300 hover:bg-ink-800 hover:text-white"
+              aria-label="닫기"
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
           )}
         </div>
 
+        {/* 상태 1: 비로그인 → PosMul 로그인 / 신규 가입 */}
         {!isAuthenticated ? (
           <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3">
-            <div className="flex rounded-lg border border-bronze-500/30 bg-ink-950 p-1 text-xs">
+            <div className="rounded-lg border border-sky-500/35 bg-sky-950/30 px-3 py-2 text-[11px] text-sky-200">
+              현재 상태: <strong>게스트 DEMO (이 기기 로컬 저장)</strong> · 로그인 시 서버 멀티플레이(1x 고정)로 전환됩니다.
+            </div>
+
+            <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-1 text-xs">
               <button
                 type="button"
-                onClick={() => setMode("signin")}
-                className={`flex-1 rounded-md py-1.5 font-bold ${
-                  mode === "signin" ? "bg-imperial-gold text-ink-950" : "text-bronze-300"
+                onClick={() => {
+                  setMode("signin");
+                  setErrorMsg(null);
+                }}
+                className={`flex-1 rounded-md py-1.5 font-black ${
+                  mode === "signin" ? "bg-imperial-gold text-slate-950" : "text-slate-300"
                 }`}
               >
-                로그인
+                PosMul 로그인
               </button>
               <button
                 type="button"
-                onClick={() => setMode("signup")}
-                className={`flex-1 rounded-md py-1.5 font-bold ${
-                  mode === "signup" ? "bg-imperial-gold text-ink-950" : "text-bronze-300"
+                onClick={() => {
+                  setMode("signup");
+                  setErrorMsg(null);
+                }}
+                className={`flex-1 rounded-md py-1.5 font-black ${
+                  mode === "signup" ? "bg-imperial-gold text-slate-950" : "text-slate-300"
                 }`}
               >
-                신규 가입
+                테스트 계정 가입
               </button>
             </div>
 
             <input
               type="email"
               required
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="이메일 주소"
-              className="w-full rounded-xl border border-bronze-500/35 bg-ink-950 px-3 py-2.5 text-sm text-white placeholder:text-stone-500"
+              placeholder="PosMul 이메일 주소"
+              className="w-full rounded-xl border border-slate-600 bg-slate-950 px-3 py-2.5 text-sm text-white placeholder:text-slate-500"
             />
             <input
               type="password"
               required
               minLength={6}
+              autoComplete={mode === "signin" ? "current-password" : "new-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="비밀번호 (6자 이상)"
-              className="w-full rounded-xl border border-bronze-500/35 bg-ink-950 px-3 py-2.5 text-sm text-white placeholder:text-stone-500"
+              className="w-full rounded-xl border border-slate-600 bg-slate-950 px-3 py-2.5 text-sm text-white placeholder:text-slate-500"
             />
 
-            {errorMsg && <p className="text-xs text-red-400">{errorMsg}</p>}
-            {infoMsg && <p className="text-xs text-emerald-300">{infoMsg}</p>}
+            {errorMsg && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-rose-400/60 bg-rose-950/75 px-3 py-2 text-xs font-semibold text-rose-100"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+            {infoMsg && (
+              <div className="rounded-lg border border-emerald-400/50 bg-emerald-950/60 px-3 py-2 text-xs text-emerald-200">
+                {infoMsg}
+              </div>
+            )}
 
             <button
               type="submit"
               disabled={authLoading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-imperial-gold py-2.5 text-sm font-bold text-ink-950 hover:bg-amber-300 disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-imperial-gold py-2.5 text-sm font-black text-slate-950 hover:bg-amber-300 disabled:opacity-50"
             >
               <LogIn className="h-4 w-4" />
-              {authLoading ? "처리 중..." : mode === "signin" ? "로그인하고 중원 입장" : "회원가입"}
+              {authLoading
+                ? "인증 처리 중..."
+                : mode === "signin"
+                  ? "로그인하고 멀티플레이 입장"
+                  : "신규 계정 생성 후 입장"}
             </button>
           </form>
-        ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (nickname.trim().length >= 2) onJoinSeason(nickname.trim());
-            }}
-            className="mt-4 space-y-3"
-          >
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/30 p-3 text-xs text-emerald-200">
-              <div className="flex items-center gap-1.5 font-bold">
-                <ShieldCheck className="h-4 w-4" />
-                초기 정착 지원 패키지 자동 지급
-              </div>
-              <p className="mt-1 text-[11px] opacity-85">
-                주성 + 인접 영토 7칸 · 스타터 장수 6명(관우·장비·손상향·곽가·태사자·진궁) · 선봉대 1,800명 & 공성대 1,200명 즉시 출진 가능!
+        ) : hasPlayer ? (
+          /* 상태 2: 로그인 완료 + 이미 참전 중 → 계정 정보 & 로그아웃 */
+          <div className="mt-4 space-y-3">
+            <div className="rounded-xl border border-emerald-400/45 bg-emerald-950/35 p-3.5 text-xs">
+              <p className="font-black text-emerald-200">🟢 서버 멀티플레이 로그인 중 (1x 공정 고정)</p>
+              <p className="mt-1 text-slate-200">
+                계정: <span className="font-mono text-white">{actorEmail ?? "PosMul 계정"}</span>
+              </p>
+              <p className="mt-0.5 text-slate-200">
+                군주명: <strong className="text-amber-300">{playerNickname ?? "참전 군주"}</strong>
+              </p>
+              <p className="mt-1 text-[10.5px] text-slate-400">
+                모든 자원·행군·전투·동맹 상태는 서버 DB에 영속 저장되며, 로그아웃하면 게스트 DEMO로 전환됩니다.
               </p>
             </div>
 
-            <input
-              type="text"
-              required
-              minLength={2}
-              maxLength={14}
-              value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
-              placeholder="군주명 입력 (예: 한중왕 유비)"
-              className="w-full rounded-xl border border-bronze-500/40 bg-ink-950 px-3 py-2.5 text-sm text-white placeholder:text-stone-500"
-            />
-            <button
-              type="submit"
-              disabled={isPending || nickname.trim().length < 2}
-              className="w-full rounded-xl bg-imperial-gold py-2.5 text-sm font-bold text-ink-950 hover:bg-amber-300 disabled:opacity-50"
-            >
-              {isPending ? "주성 건설 중..." : "출사표 올리고 게임 시작"}
-            </button>
+            {errorMsg && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-rose-400/60 bg-rose-950/75 px-3 py-2 text-xs font-semibold text-rose-100"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2">
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-lg border border-slate-600 bg-slate-900 px-4 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800"
+                >
+                  지도로 돌아가기
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={handleLogout}
+                className="flex items-center gap-1.5 rounded-lg border border-rose-400/65 bg-rose-950/75 px-4 py-2 text-xs font-black text-rose-100 hover:bg-rose-800/80 disabled:opacity-50"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                {authLoading ? "로그아웃 중..." : "로그아웃 (게스트로 전환)"}
+              </button>
+            </div>
+          </div>
+        ) : (
+          /* 상태 3: 로그인 완료 + 군주 미생성 → 원스톱 시즌 참가 (군주명 + 세력 + 역할 + 스타터 무장) */
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (nickname.trim().length >= 2) {
+                onJoinSeason({
+                  nickname: nickname.trim(),
+                  loungeFaction: selectedFaction,
+                  loungeRole: selectedRole,
+                  starterGeneralCode: selectedStarter,
+                });
+              }
+            }}
+            className="mt-3 space-y-3 text-xs"
+          >
+            <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 p-2.5 text-[11px] text-emerald-200">
+              <div className="flex items-center gap-1.5 font-bold">
+                <ShieldCheck className="h-4 w-4" />
+                비중복 서버 스폰 + 1,000 공정 스케일 초기 부대 자동 지급
+              </div>
+              <p className="mt-0.5 text-[10.5px] opacity-85">
+                다른 군주와 최소 6칸 이상 떨어진 빈 평야에 주성이 배정되며, 선택 즉시 지도로 진입합니다.
+              </p>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-black text-amber-200">1. 군주명 (2~14자)</label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={14}
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                placeholder="군주명 입력 (예: 한중왕 유비)"
+                className="w-full rounded-xl border border-slate-600 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500"
+              />
+            </div>
+
+            <div>
+              <p className="mb-1 text-[11px] font-black text-amber-200">2. 소속 세력 선택</p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {SEASON_FACTION_CHOICES.map((f) => {
+                  const active = selectedFaction === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setSelectedFaction(f.id)}
+                      className={`rounded-lg border p-2 text-left transition ${
+                        active
+                          ? "border-amber-300 bg-amber-950/45 text-white"
+                          : "border-slate-700 bg-slate-900/80 text-slate-300"
+                      }`}
+                    >
+                      <p className="font-black">{f.name}</p>
+                      <p className="mt-0.5 text-[9.5px] text-slate-400">{f.motto}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-1 text-[11px] font-black text-amber-200">3. 시즌 역할 선택 (공병·운송 무과금 ×1.5 우대)</p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {SEASON_ROLE_CHOICES.map((r) => {
+                  const active = selectedRole === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setSelectedRole(r.id)}
+                      className={`rounded-lg border p-2 text-left transition ${
+                        active
+                          ? "border-emerald-300 bg-emerald-950/45 text-white"
+                          : "border-slate-700 bg-slate-900/80 text-slate-300"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-black">{r.name}</span>
+                        <span className="text-[9.5px] font-bold text-emerald-300">{r.badgeLabel}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-1 text-[11px] font-black text-amber-200">4. 시즌 시작 무장 드래프트 (3택 1)</p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {STARTER_GENERAL_CHOICES.map((g) => {
+                  const active = selectedStarter === g.code;
+                  return (
+                    <button
+                      key={g.code}
+                      type="button"
+                      onClick={() => setSelectedStarter(g.code)}
+                      className={`rounded-lg border p-2 text-left transition ${
+                        active
+                          ? "border-amber-300 bg-amber-950/45 text-white"
+                          : "border-slate-700 bg-slate-900/80 text-slate-300"
+                      }`}
+                    >
+                      <p className="font-black">{g.name}</p>
+                      <p className="text-[9.5px] text-sky-300">{g.troopLabel}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={handleLogout}
+                className="flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-[11px] font-bold text-slate-300 hover:text-white"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                다른 계정
+              </button>
+              <button
+                type="submit"
+                disabled={isPending || nickname.trim().length < 2}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-imperial-gold py-2.5 text-sm font-black text-slate-950 hover:bg-amber-300 disabled:opacity-50"
+              >
+                <Swords className="h-4 w-4" />
+                {isPending ? "스폰 배정 및 지도 진입 중..." : "세력 확정 · 스폰 배정 후 지도 진입"}
+              </button>
+            </div>
           </form>
         )}
       </div>

@@ -12,8 +12,11 @@ import {
   abortServerCommandQueueAction,
   contributeCitySiegeConvoyAction,
   contributeRoadProjectAction,
+  createPrivateRoomAction,
   finalizeSeasonSettlementAction,
   interceptEnemyMarchAction,
+  joinPrivateRoomAction,
+  leavePrivateRoomAction,
   preregisterNextSeasonAction,
   saveLoungeSelectionAction,
   startServerCommandQueueAction,
@@ -69,6 +72,10 @@ import {
   buildScopedStorageKey,
   buildUserPersistenceSummary,
 } from "@/domain/services/user-persistence-policy";
+import {
+  computeAwayReconnectSummary,
+  type AwayReconnectSummary,
+} from "@/domain/services/strategic-terrain-policy";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
@@ -104,6 +111,7 @@ import { GameModalLayer, type ActiveModal } from "./GameModalLayer";
 import { GarrisonBreakthroughModal } from "./GarrisonBreakthroughModal";
 import { LeftRailIconsHud } from "./LeftRailIconsHud";
 import { MapControlWidget, type ZoomCommand } from "./MapControlWidget";
+import { MultiplayerRoomModal } from "./MultiplayerRoomModal";
 import { NpcCityInspectorOverlay } from "./NpcCityInspectorOverlay";
 import { RightSquadsHud } from "./RightSquadsHud";
 import { SeasonThreeDayModal, type SeasonThreeDayTab } from "./SeasonThreeDayModal";
@@ -203,6 +211,8 @@ export function GameViewportClient({
   });
   const [seasonModalTab, setSeasonModalTab] = useState<SeasonThreeDayTab | null>(null);
   const [worldAtlasOpen, setWorldAtlasOpen] = useState<boolean>(false);
+  const [multiplayerRoomOpen, setMultiplayerRoomOpen] = useState<boolean>(false);
+  const [awaySummary, setAwaySummary] = useState<AwayReconnectSummary | null>(null);
   const [resetConfirmOpen, setResetConfirmOpen] = useState<boolean>(false);
   const [mapZoomTier, setMapZoomTier] = useState<MapZoomTier>("DEFAULT");
   const [seasonPreviewElapsedSec, setSeasonPreviewElapsedSec] = useState<number | null>(null);
@@ -252,6 +262,42 @@ export function GameViewportClient({
       // 무시
     }
   }, [isGuestPreview, loungeStorageKey, preRegStorageKey]);
+
+  // #17: 재접속 시 부재 중 일어난 행군 도착·전투·대열 진행 요약 배너 산출 & 마지막 확인 시각 기록
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const seenKey = buildScopedStorageKey({
+      baseKey: "posmul_slg_last_seen_ms_v1",
+      isGuestPreview,
+      playerId: snapshot.myPlayer?.id ?? null,
+    });
+    try {
+      const prevRaw = window.localStorage.getItem(seenKey);
+      const prevMs = prevRaw ? Number(prevRaw) : null;
+      if (prevMs && Number.isFinite(prevMs) && Date.now() - prevMs >= 15_000) {
+        const summary = computeAwayReconnectSummary({
+          reports: snapshot.myBattleReports,
+          serverCommandQueues: isGuestPreview
+            ? undefined
+            : snapshot.serverCommandQueues,
+          lastSeenMs: prevMs,
+        });
+        if (summary) setAwaySummary(summary);
+      }
+      window.localStorage.setItem(seenKey, String(Date.now()));
+    } catch {
+      // 무시
+    }
+    const touchId = window.setInterval(() => {
+      try {
+        window.localStorage.setItem(seenKey, String(Date.now()));
+      } catch {
+        // 무시
+      }
+    }, 10_000);
+    return () => window.clearInterval(touchId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isGuestPreview, snapshot.myPlayer?.id]);
 
   // #4 · #6: 로그인 상태에서 서버 스냅샷이 갱신될 때 DB 라운지·사전등록 상태를 동기화
   useEffect(() => {
@@ -1711,6 +1757,8 @@ export function GameViewportClient({
         liveMarchArrows={liveMarchArrows}
         liveClashBursts={combinedClashBursts}
         extraInWorldStreaks={extraInWorldStreaks}
+        worldKillStreaks={snapshot.worldKillStreaks}
+        roadProjects={snapshot.roadProjects}
         siegeBowlingOverlay={siegeArena.overlay}
         previewRoadSteps={previewRoadSteps}
         worldBosses={snapshot.worldBosses}
@@ -1805,7 +1853,19 @@ export function GameViewportClient({
           loungeSelection={loungeSelection}
           seasonPreviewElapsedSec={seasonPreviewElapsedSec}
           isGuestPreview={isGuestPreview}
+          isAuthenticated={isAuth}
+          actorEmail={initialActorEmail}
+          onlineUserCount={
+            snapshot.players.filter((p) => {
+              if (p.factionType !== "USER") return false;
+              if (p.id === snapshot.myPlayer?.id) return true;
+              const ts = p.lastSeenAt ? Date.parse(p.lastSeenAt) : Date.parse(p.lastSyncedAt);
+              return Number.isFinite(ts) && Date.now() - ts <= 90_000;
+            }).length
+          }
+          activeRoomCode={snapshot.myPlayer?.roomCode ?? snapshot.currentPrivateRoom?.code ?? null}
           onChangeGuestSpeed={isGuestPreview ? guestPlay.handleChangeSpeed : undefined}
+          onOpenMultiplayerRoom={() => setMultiplayerRoomOpen(true)}
           resourceDelta={isGuestPreview ? undefined : loopResourceDelta}
           onOpenSeasonModal={(tab) => {
             setModal("NONE");
@@ -1823,6 +1883,42 @@ export function GameViewportClient({
           onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
         />
         <WorldTickerBar cities={snapshot.cities} players={snapshot.players} />
+
+        {/* #17: 재접속 시 부재 중 일어난 행군 도착·전투·대열 진행 요약 배너 */}
+        {awaySummary && (
+          <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-sky-400/50 bg-[#0F1F34]/95 px-3 py-1.5 text-[11px] text-sky-100 backdrop-blur-md">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-sky-400 px-1.5 py-0.5 text-[9.5px] font-black text-slate-950">
+                재접속 요약
+              </span>
+              <span>
+                부재 중 신규 전보 <strong>{awaySummary.newBattleCount}건</strong>
+                (승리 {awaySummary.victoryCount} · 패배 {awaySummary.defeatCount}) · 대열 이벤트{" "}
+                <strong>{awaySummary.queueEventCount}건</strong> · 실행 중 대열{" "}
+                <strong>{awaySummary.activeRunningQueueCount}건</strong>
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setModal("REPORTS");
+                  setAwaySummary(null);
+                }}
+                className="rounded border border-sky-300/70 bg-sky-800/80 px-2 py-0.5 text-[10px] font-black text-white hover:bg-sky-700"
+              >
+                전보 확인
+              </button>
+              <button
+                type="button"
+                onClick={() => setAwaySummary(null)}
+                className="rounded border border-slate-600 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-300 hover:text-white"
+              >
+                닫기
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* B-4 & B-5: 좌측 세로 원형 아이콘 열 + 좌하단 큰 원형 [귀환/출성] 버튼 (F-17 전수 연결) */}
@@ -2424,6 +2520,48 @@ export function GameViewportClient({
         onClose={() => setWorldAtlasOpen(false)}
       />
 
+      {/* #4 · #5 · #20: 비공개 테스트 시즌방(코드 생성/참가) · 참가자 온라인 목록 · 2브라우저 테스트 가이드 */}
+      <MultiplayerRoomModal
+        open={multiplayerRoomOpen}
+        isAuthenticated={isAuth}
+        isGuestPreview={isGuestPreview}
+        myPlayer={snapshot.myPlayer}
+        players={snapshot.players}
+        currentRoom={snapshot.currentPrivateRoom ?? null}
+        isPending={isPending}
+        onCreateRoom={(name) => {
+          startTransition(async () => {
+            const res = await createPrivateRoomAction({ name });
+            if (!res.ok) {
+              showToast("err", res.error);
+              return;
+            }
+            setSnapshot(res.data.snapshot);
+            showToast("ok", `🔒 비공개 테스트방 [${res.data.name}] 생성! 코드: ${res.data.roomCode}`);
+          });
+        }}
+        onJoinRoom={(code) => {
+          startTransition(async () => {
+            const res = await joinPrivateRoomAction({ code });
+            if (!res.ok) {
+              showToast("err", res.error);
+              return;
+            }
+            setSnapshot(res.data.snapshot);
+            showToast("ok", `🔒 비공개 테스트방 [${res.data.name}] (${res.data.roomCode})에 합류했습니다!`);
+          });
+        }}
+        onLeaveRoom={() => {
+          runAction(
+            () => leavePrivateRoomAction(),
+            "공개 실시즌 로비로 복귀했습니다."
+          );
+        }}
+        onOpenAuth={() => setModal("AUTH")}
+        onFocusCoord={(q, r) => focusMap(q, r)}
+        onClose={() => setMultiplayerRoomOpen(false)}
+      />
+
       {breakthroughResult && (
         <GarrisonBreakthroughModal
           result={breakthroughResult}
@@ -2821,12 +2959,39 @@ export function GameViewportClient({
         onCreateRally={isGuestPreview ? guestPlay.handleCreateRally : handleCreateRally}
         onJoinRally={isGuestPreview ? guestPlay.handleJoinRally : handleJoinRally}
         onFocusCoord={(q, r) => focusMap(q, r)}
-        onJoinSeason={(nickname) =>
-          runAction(() => joinSeasonAction({ nickname }), `${nickname} 군주님, 중원 쟁패에 합류하셨습니다!`, (data) => {
-            setModal("NONE");
-            if (data.myPlayer) focusMap(data.myPlayer.homeQ, data.myPlayer.homeR);
-          })
+        onJoinSeason={(payload) =>
+          runAction(
+            () =>
+              joinSeasonAction({
+                nickname: payload.nickname,
+                loungeFaction: payload.loungeFaction,
+                loungeRole: payload.loungeRole,
+                starterGeneralCode: payload.starterGeneralCode,
+              }),
+            `${payload.nickname} 군주님, 비중복 스폰 배정 완료! 중원 지도로 진입합니다.`,
+            (data) => {
+              setModal("NONE");
+              setLoopStep("FIRST_TARGET");
+              if (data.myPlayer) focusMap(data.myPlayer.homeQ, data.myPlayer.homeR);
+            }
+          )
         }
+        onShareReportToAllianceChat={(report) => {
+          const outcomeKr =
+            report.outcome === "VICTORY" ? "승리" : report.outcome === "DRAW" ? "무승부" : "패배";
+          const msg = `[전보 공유] (${report.targetQ}, ${report.targetR}) ${outcomeKr} · 아군 -${report.attackerLosses.toLocaleString()}명 / 적군 -${report.defenderLosses.toLocaleString()}명 — ${report.summary.slice(0, 80)}`;
+          if (isGuestPreview) {
+            guestPlay.handleSendChat("ALLIANCE", msg);
+            showToast("ok", `📢 (${report.targetQ}, ${report.targetR}) 전보를 동맹 채팅에 좌표 링크와 함께 공유했습니다!`);
+          } else {
+            const channel = snapshot.myPlayer?.allianceId ? "ALLIANCE" : "WORLD";
+            handleSendChat(channel, msg);
+            showToast(
+              "ok",
+              `📢 (${report.targetQ}, ${report.targetR}) 전보를 ${channel === "ALLIANCE" ? "동맹" : "세계"} 채팅에 공유했습니다!`
+            );
+          }
+        }}
         onAuthSuccess={() => { setIsAuth(true); window.location.reload(); }}
         showTileLevels={showTileLevels}
         showSupplyRange={showSupplyRange}

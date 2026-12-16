@@ -93,6 +93,8 @@ export interface DbPlayerRow {
   lounge_role?: "VANGUARD" | "ENGINEER" | "LOGISTICS" | "DEFENDER" | null;
   starter_general_code?: string | null;
   next_season_preregistered?: boolean | null;
+  room_code?: string | null;
+  last_seen_at?: string | null;
   last_synced_at: string;
   last_synced_game_seconds?: number | null;
   newbie_shield_until: string;
@@ -305,6 +307,27 @@ export interface DbSeasonSettlementRow {
     readonly estimatedValueKrw: number;
   }> | null;
   summary: string;
+}
+
+export interface DbPrivateRoomRow {
+  code: string;
+  season_id: string;
+  name: string;
+  host_player_id: string | null;
+  created_at: string;
+}
+
+export interface DbWorldKillStreakRow {
+  id: string;
+  season_id: string;
+  player_id: string;
+  player_nickname: string;
+  streak_count: number;
+  is_musou: boolean;
+  q: number;
+  r: number;
+  expires_at: string;
+  created_at: string;
 }
 
 export interface DbBattleReportRow {

@@ -8,7 +8,7 @@ import type {
   SquadActiveCommandQueue,
   SquadQueueCommandItem,
 } from "@/domain/services/command-queue-policy";
-import type { AllianceTechKey, OfficerRole, PlayerEntity, PolicyCode } from "@/domain/entities/game-models";
+import type { AllianceTechKey, BattleReportEntity, OfficerRole, PlayerEntity, PolicyCode } from "@/domain/entities/game-models";
 import type {
   ActiveCastleUpgrade,
   CastleExtraLevels,
@@ -37,7 +37,7 @@ import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import { AllianceModal } from "./AllianceModal";
 import { AppearanceModal, type AppearanceModalTab } from "./AppearanceModal";
-import { AuthOnboardingModal } from "./AuthOnboardingModal";
+import { AuthOnboardingModal, type JoinSeasonFormPayload } from "./AuthOnboardingModal";
 import { BackpackModal } from "./BackpackModal";
 import { BattleReportModal } from "./BattleReportModal";
 import { CastleInteriorModal } from "./CastleInteriorModal";
@@ -197,7 +197,8 @@ interface GameModalLayerProps {
   readonly onCreateRally: (input: CreateRallyInput) => void;
   readonly onJoinRally: (rallyId: string, squadId: string) => void;
   readonly onFocusCoord: (q: number, r: number) => void;
-  readonly onJoinSeason: (nickname: string) => void;
+  readonly onJoinSeason: (payload: JoinSeasonFormPayload) => void;
+  readonly onShareReportToAllianceChat?: (report: BattleReportEntity) => void;
   readonly onAuthSuccess: () => void;
   readonly showTileLevels?: boolean;
   readonly showSupplyRange?: boolean;
@@ -298,6 +299,7 @@ export function GameModalLayer({
   onJoinRally,
   onFocusCoord,
   onJoinSeason,
+  onShareReportToAllianceChat,
   onAuthSuccess,
   showTileLevels = true,
   showSupplyRange = true,
@@ -552,6 +554,7 @@ export function GameModalLayer({
           alliances={snapshot.alliances}
           bosses={snapshot.worldBosses}
           rallies={snapshot.activeRallies}
+          serverNowIso={snapshot.serverNowIso}
           myPlayer={snapshot.myPlayer}
           mySquads={snapshot.mySquads}
           defaultTab={chronicleDefaultTab}
@@ -587,6 +590,7 @@ export function GameModalLayer({
           reports={snapshot.myBattleReports}
           generals={snapshot.allGenerals}
           cities={snapshot.cities}
+          onShareReportToAllianceChat={onShareReportToAllianceChat}
           onClose={onCloseModal}
         />
       )}
@@ -636,6 +640,7 @@ export function GameModalLayer({
           isAuthenticated={isAuth}
           actorEmail={actorEmail}
           hasPlayer={Boolean(snapshot.myPlayer)}
+          playerNickname={snapshot.myPlayer?.nickname ?? null}
           isPending={isPending}
           onJoinSeason={onJoinSeason}
           onAuthSuccess={onAuthSuccess}

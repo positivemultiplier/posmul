@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ScrollText, X } from "lucide-react";
+import { ScrollText, Share2, X } from "lucide-react";
 import type {
   BattleReportEntity,
   CityEntity,
@@ -14,6 +14,7 @@ interface BattleReportModalProps {
   readonly reports: ReadonlyArray<BattleReportEntity>;
   readonly generals?: ReadonlyArray<GeneralEntity>;
   readonly cities?: ReadonlyArray<CityEntity>;
+  readonly onShareReportToAllianceChat?: (report: BattleReportEntity) => void;
   readonly onClose: () => void;
 }
 
@@ -25,6 +26,7 @@ export function BattleReportModal({
   reports,
   generals = [],
   cities = [],
+  onShareReportToAllianceChat,
   onClose,
 }: BattleReportModalProps) {
   const [selectedId, setSelectedId] = useState<string>(reports[0]?.id ?? "");
@@ -114,9 +116,27 @@ export function BattleReportModal({
               })}
             </div>
 
-            {/* 우측 정통 4탭 전황 뷰어 */}
+            {/* 우측 정통 4탭 전황 뷰어 + #15 동맹 채팅 좌표 링크 공유 버튼 */}
             {selected && (
-              <div className="lg:col-span-9">
+              <div className="space-y-2 lg:col-span-9">
+                {onShareReportToAllianceChat && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-sky-400/45 bg-sky-950/35 px-3 py-1.5 text-[11px]">
+                    <span className="font-mono text-sky-200">
+                      좌표 ({selected.targetQ}, {selected.targetR}) 전보 — 동맹원에게 클릭 가능한 좌표 링크로 공유
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        onShareReportToAllianceChat(selected);
+                      }}
+                      className="flex items-center gap-1 rounded border border-sky-300/70 bg-sky-800/80 px-2.5 py-1 text-[10.5px] font-black text-white hover:bg-sky-700"
+                    >
+                      <Share2 className="h-3 w-3" />
+                      📢 동맹 채팅에 전보 공유
+                    </button>
+                  </div>
+                )}
                 <BattleWarReportView
                   key={selected.id}
                   report={selected}

@@ -690,7 +690,8 @@ export function guestDispatchMarch(
   // 19차 #15 단일 출처: 지령대열 예상 체력 공식과 100% 동일한 calculateQueueStepStaminaCost 사용!
   const staminaCost = calculateQueueStepStaminaCost(dist, cmdType);
 
-  if (commanderPg && commanderPg.stamina < Math.max(10, staminaCost)) {
+  // #8 수정: 현재 체력 >= 필요 체력이면 항상 출진 허용 (별도 최소 10 컷 제거!)
+  if (commanderPg && commanderPg.stamina < staminaCost) {
     return {
       ok: false,
       error: `${commanderPg.general.name}의 체력이 부족합니다(필요 ${staminaCost} · 현재 ${commanderPg.stamina}/100). 막사 회복이나 정비 후 출진하세요.`,

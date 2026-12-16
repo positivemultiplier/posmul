@@ -876,22 +876,37 @@ export function useGuestPlayMode({
       const nowMs = Date.now();
       setSpeedExplicitlySetByUser(true);
       setSnapshot((prev) => {
-        // 19차 #13: 배속 변경 직전 기존 배속으로 자원을 정산해 lastSyncedAt을 리셋(배속 전환 순간 과거 소급 튐 0건!)
+        // 19차 #13 + 22차 #9: 배속 변경 직전 기존 배속으로 자원 + 시즌 72h 누적 시계를 동시에 스냅샷 고정(Day 점프·회귀 0건!)
         const prevSpeed = Math.max(1, prev.season.speedMultiplier ?? 1);
         const syncedPlayer = prev.myPlayer
           ? syncGuestPlayerResources(prev.myPlayer, nowMs, prevSpeed)
           : prev.myPlayer;
+        const prevChangedMs = prev.season.speedChangedAt
+          ? Date.parse(prev.season.speedChangedAt)
+          : nowMs;
+        const deltaGameSec = Math.max(0, (nowMs - prevChangedMs) / 1000) * prevSpeed;
+        const nextAccumulatedGameSeconds = Math.floor(
+          (prev.season.accumulatedGameSeconds ?? 0) + deltaGameSec
+        );
         return {
           ...prev,
           myPlayer: syncedPlayer,
           players: syncedPlayer
             ? [...prev.players.filter((p) => p.id !== syncedPlayer.id), syncedPlayer]
             : prev.players,
-          season: { ...prev.season, speedMultiplier: spd },
+          season: {
+            ...prev.season,
+            speedMultiplier: spd,
+            accumulatedGameSeconds: nextAccumulatedGameSeconds,
+            speedChangedAt: new Date(nowMs).toISOString(),
+          },
         };
       });
       soundEngine.playClick();
-      showToast("ok", `게스트 체험 배속을 ${spd}x로 전환했습니다 (행군·생산·건설·탐방·전투 공통 적용).`);
+      showToast(
+        "ok",
+        `게스트 체험 배속 ${spd}x 적용 (시즌 시계·자원 생산·행군·건설·탐방 동일 배속 · Day 점프 없음).`
+      );
     },
     [setSnapshot, showToast]
   );

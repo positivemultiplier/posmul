@@ -28,6 +28,7 @@ interface ChronicleAndBossModalProps {
   readonly alliances: ReadonlyArray<AllianceEntity>;
   readonly bosses: ReadonlyArray<WorldBossEntity>;
   readonly rallies: ReadonlyArray<AllianceRallyEntity>;
+  readonly serverNowIso?: string;
   readonly myPlayer: PlayerEntity | null;
   readonly mySquads: ReadonlyArray<SquadEntity>;
   readonly defaultTab?: ChronicleModalTab;
@@ -47,6 +48,7 @@ export function ChronicleAndBossModal({
   alliances,
   bosses,
   rallies,
+  serverNowIso,
   myPlayer,
   mySquads,
   defaultTab = "CHRONICLE",
@@ -59,7 +61,11 @@ export function ChronicleAndBossModal({
   onClose,
 }: ChronicleAndBossModalProps) {
   const [tab, setTab] = useState<ChronicleModalTab>(defaultTab);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  // #16: 서버 시각(serverNowIso) 기준 시계 오프셋 보정 → 동맹원 모두 동일한 집결 카운트다운 표시!
+  const [clockOffsetMs] = useState<number>(() =>
+    serverNowIso ? Date.parse(serverNowIso) - Date.now() : 0
+  );
+  const [nowMs, setNowMs] = useState<number>(() => Date.now() + clockOffsetMs);
 
   const idleSquads = useMemo(
     () => mySquads.filter((s) => s.status === "IDLE" && s.commanderPgId && s.troopsCount >= 100),
@@ -69,9 +75,9 @@ export function ChronicleAndBossModal({
   const activeSquad = idleSquads.find((s) => s.id === selectedSquadId) ?? idleSquads[0] ?? null;
 
   useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    const id = window.setInterval(() => setNowMs(Date.now() + clockOffsetMs), 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [clockOffsetMs]);
 
   const chapters = useMemo(
     () =>

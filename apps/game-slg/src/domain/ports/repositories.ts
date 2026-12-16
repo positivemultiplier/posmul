@@ -18,12 +18,14 @@ import type {
   PlayerEquipmentEntity,
   PlayerGeneralEntity,
   PolicyCode,
+  PrivateRoomEntity,
   ScoutReportEntry,
   SeasonConfig,
   SeasonSettlementEntity,
   SharedRoadProjectEntity,
   SquadEntity,
   WorldBossEntity,
+  WorldKillStreakEntity,
 } from "../entities/game-models";
 import type { SquadActiveCommandQueue } from "../services/command-queue-policy";
 import type { BuildingKey, ResourceValues } from "../value-objects/resource-bundle";
@@ -43,6 +45,8 @@ export interface IGameWorldRepository {
   getAlliancesBySeason(seasonId: string): Promise<AllianceEntity[]>;
   getRoadProjectsBySeason(seasonId: string): Promise<SharedRoadProjectEntity[]>;
   getSeasonSettlement(seasonId: string): Promise<SeasonSettlementEntity | null>;
+  getActiveWorldKillStreaks(seasonId: string): Promise<WorldKillStreakEntity[]>;
+  getPrivateRoomByCode(code: string): Promise<PrivateRoomEntity | null>;
   runAiFactionTick(seasonId: string): Promise<{ readonly expandedTiles: number }>;
 }
 

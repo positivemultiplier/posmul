@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarClock, Gauge, Gem, Settings, Shield, ShieldCheck, Wrench } from "lucide-react";
+import { CalendarClock, Gauge, Gem, LogIn, Settings, Shield, ShieldCheck, UserCheck, Users, Wrench } from "lucide-react";
 import type {
   PlayerEntity,
   PlayerGeneralEntity,
@@ -32,7 +32,12 @@ interface TopResourceBarProps {
   readonly loungeSelection?: SeasonLoungeSelection | null;
   readonly seasonPreviewElapsedSec?: number | null;
   readonly isGuestPreview?: boolean;
+  readonly isAuthenticated?: boolean;
+  readonly actorEmail?: string | null;
+  readonly onlineUserCount?: number;
+  readonly activeRoomCode?: string | null;
   readonly onChangeGuestSpeed?: (spd: 1 | 5 | 30) => void;
+  readonly onOpenMultiplayerRoom?: () => void;
   readonly resourceDelta?: {
     readonly food: number;
     readonly wood: number;
@@ -67,7 +72,12 @@ export function TopResourceBar({
   loungeSelection = null,
   seasonPreviewElapsedSec = null,
   isGuestPreview = false,
+  isAuthenticated = false,
+  actorEmail = null,
+  onlineUserCount = 0,
+  activeRoomCode = null,
   onChangeGuestSpeed,
+  onOpenMultiplayerRoom,
   resourceDelta,
   onOpenSeasonModal,
   onOpenSubscriptionCosmetics,
@@ -370,6 +380,54 @@ export function TopResourceBar({
             <Gauge className="h-3 w-3 text-emerald-300" />
             <span>1x 고정</span>
           </div>
+        )}
+
+        {/* #1 · #4 · #5: 현재 상태(게스트 vs 로그인) 명확 표시 + 원클릭 로그인/로그아웃 & 비공개 멀티방 버튼 */}
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            onOpenAuth();
+          }}
+          title={
+            isAuthenticated && !isGuestPreview
+              ? `로그인 계정: ${actorEmail ?? "PosMul"} · 클릭하여 계정 정보·로그아웃`
+              : "게스트 DEMO 모드 · 클릭하여 PosMul 계정으로 로그인하고 멀티플레이 입장"
+          }
+          className={`flex h-7 items-center gap-1 rounded border px-2 text-[10px] font-black transition ${
+            isAuthenticated && !isGuestPreview
+              ? "border-emerald-400/65 bg-emerald-950/75 text-emerald-200 hover:bg-emerald-900/80"
+              : "border-sky-400/75 bg-sky-950/80 text-sky-100 hover:bg-sky-900/85"
+          }`}
+        >
+          {isAuthenticated && !isGuestPreview ? (
+            <>
+              <UserCheck className="h-3 w-3 text-emerald-300" />
+              <span className="max-w-[76px] truncate">{player?.nickname ?? "로그인"}</span>
+            </>
+          ) : (
+            <>
+              <LogIn className="h-3 w-3 text-sky-300" />
+              <span>게스트 · 로그인</span>
+            </>
+          )}
+        </button>
+
+        {onOpenMultiplayerRoom && (
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenMultiplayerRoom();
+            }}
+            title="비공개 테스트방 코드 생성/참가 · 참가자 온라인 목록 · 2브라우저 테스트 도움말"
+            className="flex h-7 items-center gap-1 rounded border border-indigo-400/60 bg-indigo-950/70 px-1.5 font-mono text-[10px] font-black text-indigo-100 hover:border-indigo-300 hover:bg-indigo-900/75"
+          >
+            <Users className="h-3 w-3 text-indigo-300" />
+            <span className="hidden sm:inline">
+              {activeRoomCode ? `방 ${activeRoomCode}` : `멀티(${onlineUserCount})`}
+            </span>
+          </button>
         )}
 
         {onOpenSettings && (

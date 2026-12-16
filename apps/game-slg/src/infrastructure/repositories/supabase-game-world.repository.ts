@@ -4,9 +4,11 @@ import type {
   GeneralEntity,
   HexTileEntity,
   PlayerEntity,
+  PrivateRoomEntity,
   SeasonConfig,
   SeasonSettlementEntity,
   SharedRoadProjectEntity,
+  WorldKillStreakEntity,
 } from "@/domain/entities/game-models";
 import type { IGameWorldRepository } from "@/domain/ports/repositories";
 import { getGameAdminClient } from "../supabase/admin";
@@ -16,19 +18,23 @@ import {
   mapCity,
   mapGeneral,
   mapPlayer,
+  mapPrivateRoom,
   mapRoadProject,
   mapSeason,
   mapSeasonSettlement,
   mapTile,
+  mapWorldKillStreak,
   type DbAllianceRow,
   type DbBountyRow,
   type DbCityRow,
   type DbGeneralRow,
   type DbHexTileRow,
   type DbPlayerRow,
+  type DbPrivateRoomRow,
   type DbRoadProjectRow,
   type DbSeasonRow,
   type DbSeasonSettlementRow,
+  type DbWorldKillStreakRow,
 } from "./mappers";
 
 export class SupabaseGameWorldRepository implements IGameWorldRepository {
@@ -193,6 +199,32 @@ export class SupabaseGameWorldRepository implements IGameWorldRepository {
       .maybeSingle();
     if (error || !data) return null;
     return mapSeasonSettlement(data as DbSeasonSettlementRow);
+  }
+
+  async getActiveWorldKillStreaks(seasonId: string): Promise<WorldKillStreakEntity[]> {
+    const db = getGameAdminClient();
+    const { data, error } = await db
+      .schema("vertical_game")
+      .from("world_kill_streaks")
+      .select("*")
+      .eq("season_id", seasonId)
+      .gt("expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false })
+      .limit(12);
+    if (error || !data) return [];
+    return (data as DbWorldKillStreakRow[]).map(mapWorldKillStreak);
+  }
+
+  async getPrivateRoomByCode(code: string): Promise<PrivateRoomEntity | null> {
+    const db = getGameAdminClient();
+    const { data, error } = await db
+      .schema("vertical_game")
+      .from("private_rooms")
+      .select("*")
+      .eq("code", code.trim().toUpperCase())
+      .maybeSingle();
+    if (error || !data) return null;
+    return mapPrivateRoom(data as DbPrivateRoomRow);
   }
 
   async runAiFactionTick(seasonId: string): Promise<{ readonly expandedTiles: number }> {

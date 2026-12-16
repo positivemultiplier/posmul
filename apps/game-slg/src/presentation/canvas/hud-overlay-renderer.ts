@@ -4,8 +4,11 @@ import type {
   HexTileEntity,
   MarchEntity,
   PlayerEntity,
+  SharedRoadProjectEntity,
   WorldBossEntity,
+  WorldKillStreakEntity,
 } from "@/domain/entities/game-models";
+import { classifyChokepointTile } from "@/domain/services/strategic-terrain-policy";
 import {
   AI_ROLE_VISUALS,
   type AiBattlefieldRole,
@@ -135,6 +138,8 @@ export interface RenderTopOverlayParams {
   readonly liveMarchArrows?: ReadonlyArray<LiveMarchArrowEvent>;
   readonly liveClashBursts?: ReadonlyArray<LiveClashBurstEvent>;
   readonly extraInWorldStreaks?: ReadonlyArray<InWorldKillStreakEvent>;
+  readonly worldKillStreaks?: ReadonlyArray<WorldKillStreakEntity>;
+  readonly roadProjects?: ReadonlyArray<SharedRoadProjectEntity>;
   readonly siegeBowlingOverlay?: SiegeBowlingOverlayData | null;
   readonly previewRoadSteps?: ReadonlyArray<{ readonly q: number; readonly r: number }>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
@@ -200,6 +205,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     liveMarchArrows = EMPTY_LIVE_ARROWS,
     liveClashBursts = EMPTY_LIVE_CLASHES,
     extraInWorldStreaks = EMPTY_INWORLD_STREAKS,
+    worldKillStreaks = [],
+    roadProjects = [],
     siegeBowlingOverlay = null,
     previewRoadSteps,
     selectedCoord,
@@ -230,8 +237,17 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   const myAllianceId = myPlayerId ? players.find((pl) => pl.id === myPlayerId)?.allianceId ?? null : null;
   const playersById = new Map(players.map((pl) => [pl.id, pl]));
 
+  // #19: 대량 행군 프레임 예산 캡 (내 부대 + 타 인간 부대 최우선, 총 40개까지 상세 렌더)
+  const prioritizedMarches = [...activeMarches]
+    .sort((a, b) => {
+      const aMine = a.playerId === myPlayerId ? 2 : playersById.get(a.playerId)?.factionType === "USER" ? 1 : 0;
+      const bMine = b.playerId === myPlayerId ? 2 : playersById.get(b.playerId)?.factionType === "USER" ? 1 : 0;
+      return bMine - aMine;
+    })
+    .slice(0, 40);
+
   // 행군 데이터 사전 계산 (내 부대 우선 정렬)
-  const computedMarches: ComputedMarchRender[] = activeMarches
+  const computedMarches: ComputedMarchRender[] = prioritizedMarches
     .map((march) => {
       const originPx = new HexCoord(march.originQ, march.originR).toPixel(HEX_SIZE);
       const targetPx = new HexCoord(march.targetQ, march.targetR).toPixel(HEX_SIZE);
@@ -1373,10 +1389,115 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     }
   }
 
-  // === PASS 5 (월드 최상단): 인-월드 연참/천하무쌍 카운터 (교전 타일 위 고정, 이름표보다 무조건 위!) ===
+  // === #11 관문·나루·잔도 전략 병목 배지 + #13 도로·충차 호위 반경 & 호위 기여도 지도 시각화 ===
+  if (!isStrategic) {
+    const tileByKey = new Map(tiles.map((t) => [`${t.q},${t.r}`, t]));
+    const roadProjByKey = new Map(roadProjects.map((rp) => [`${rp.q},${rp.r}`, rp]));
+
+    // #13: 충차 호위 진행 중 성채 주변 반경 2칸 황금 점선 호위 링 + 기여도 배지
+    ctx.save();
+    for (const c of cities) {
+      const prog = Number(c.convoyProgress ?? 0);
+      if (prog <= 0) continue;
+      const { x, y } = new HexCoord(c.centerQ, c.centerR).toPixel(HEX_SIZE);
+      if (x < minX - 120 || x > maxX + 120 || y < minY - 120 || y > maxY + 120) continue;
+      ctx.beginPath();
+      ctx.arc(x, y, HEX_SIZE * 2.4, 0, Math.PI * 2);
+      ctx.strokeStyle = c.oneTickReady ? "rgba(52, 211, 153, 0.78)" : "rgba(250, 204, 21, 0.65)";
+      ctx.lineWidth = 2.0;
+      ctx.setLineDash([8, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const label = `🪵 충차 호위 ${prog}/${c.convoyTarget ?? 100}${c.oneTickReady ? " · 1틱 준비!" : ""}`;
+      ctx.font = "bold 9px sans-serif";
+      const lw = Math.max(96, Math.ceil(ctx.measureText(label).width) + 14);
+      ctx.fillStyle = "rgba(18, 22, 32, 0.92)";
+      ctx.beginPath();
+      ctx.roundRect(x - lw / 2, y + HEX_SIZE * 0.95, lw, 16, 4);
+      ctx.fill();
+      ctx.strokeStyle = c.oneTickReady ? "#34D399" : "#FACC15";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = c.oneTickReady ? "#A7F3D0" : "#FEF08A";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, x, y + HEX_SIZE * 0.95 + 8);
+    }
+
+    // #11 병목 타일(관문·나루·잔도) 배지 & #13 공유 도로 건설 진행도 배지 (프레임당 최대 18개 상한!)
+    let strategicBadgeDrawn = 0;
+    for (const tile of tiles) {
+      if (strategicBadgeDrawn >= 18) break;
+      const { x, y } = new HexCoord(tile.q, tile.r).toPixel(HEX_SIZE);
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
+      const key = `${tile.q},${tile.r}`;
+      const rp = roadProjByKey.get(key);
+      if (rp && rp.status === "BUILDING" && rp.currentPoints > 0) {
+        const contribCount = Object.keys(rp.contributors ?? {}).length;
+        const rText = `🛣️ 도로 ${rp.currentPoints}/${rp.requiredPoints} (${contribCount}명)`;
+        ctx.font = "bold 8px sans-serif";
+        const rw = Math.max(66, Math.ceil(ctx.measureText(rText).width) + 10);
+        ctx.fillStyle = "rgba(12, 24, 42, 0.92)";
+        ctx.beginPath();
+        ctx.roundRect(x - rw / 2, y - HEX_SIZE * 0.52, rw, 13, 3);
+        ctx.fill();
+        ctx.strokeStyle = "#38BDF8";
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+        ctx.fillStyle = "#BAE6FD";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(rText, x, y - HEX_SIZE * 0.52 + 6.5);
+        strategicBadgeDrawn += 1;
+        continue;
+      }
+
+      const choke = classifyChokepointTile(tile, tileByKey);
+      if (choke) {
+        const cText = `⛰ ${choke.shortBadge}`;
+        ctx.font = "900 8px sans-serif";
+        const cw = Math.max(32, Math.ceil(ctx.measureText(cText).width) + 10);
+        ctx.fillStyle = "rgba(15, 18, 28, 0.90)";
+        ctx.beginPath();
+        ctx.roundRect(x - cw / 2, y + HEX_SIZE * 0.25, cw, 13, 3);
+        ctx.fill();
+        ctx.strokeStyle = choke.colorHex;
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        ctx.fillStyle = choke.colorHex;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(cText, x, y + HEX_SIZE * 0.25 + 6.5);
+        strategicBadgeDrawn += 1;
+      }
+    }
+    ctx.restore();
+  }
+
+  // === PASS 5 (월드 최상단): 인-월드 연참/천하무쌍 카운터 + #14 타 플레이어 공유 연참 배너 ===
+  const sharedStreakEvents: InWorldKillStreakEvent[] = worldKillStreaks
+    .filter((ws) => Date.parse(ws.expiresAt) > nowMs)
+    .map((ws) => ({
+      id: `world-streak-${ws.id}`,
+      q: ws.q,
+      r: ws.r,
+      startMs: Date.parse(ws.createdAt) || nowMs - 500,
+      endMs: Date.parse(ws.expiresAt),
+      streakCount: ws.streakCount,
+      meritEarned: ws.streakCount * 40,
+      playerNickname: ws.playerNickname,
+      portraitUrl: null,
+      skinId: "ZEUS_LIGHTNING",
+      isMusou: ws.isMusou,
+      tauntMessage: ws.isMusou
+        ? `👑 [${ws.playerNickname}] 천하무쌍(天下無雙) ${ws.streakCount}연참!`
+        : `🔥 [${ws.playerNickname}] ${ws.streakCount}연참 돌파!`,
+    }));
   const allStreaks: InWorldKillStreakEvent[] = [
     ...(siegeBowlingOverlay?.inWorldStreaks ?? EMPTY_INWORLD_STREAKS),
     ...extraInWorldStreaks,
+    ...sharedStreakEvents,
   ];
   if (allStreaks.length > 0) {
     drawInWorldKillStreaksV2({

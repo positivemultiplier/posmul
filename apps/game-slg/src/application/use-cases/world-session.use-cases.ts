@@ -10,11 +10,13 @@ import type {
   PlayerEntity,
   PlayerEquipmentEntity,
   PlayerGeneralEntity,
+  PrivateRoomEntity,
   SeasonConfig,
   SeasonSettlementEntity,
   SharedRoadProjectEntity,
   SquadEntity,
   WorldBossEntity,
+  WorldKillStreakEntity,
 } from "@/domain/entities/game-models";
 import type { SquadActiveCommandQueue, SquadQueueCommandItem } from "@/domain/services/command-queue-policy";
 import type {
@@ -65,6 +67,8 @@ export interface WorldSnapshotDto {
   readonly roadProjects?: SharedRoadProjectEntity[];
   readonly seasonSettlement?: SeasonSettlementEntity | null;
   readonly serverCommandQueues?: Record<string, SquadActiveCommandQueue>;
+  readonly worldKillStreaks?: WorldKillStreakEntity[];
+  readonly currentPrivateRoom?: PrivateRoomEntity | null;
   readonly serverNowIso: string;
 }
 
@@ -248,6 +252,28 @@ export class ResolvePendingEventsUseCase {
             excludeR: tile.r,
           });
         }
+        // #14: 승리 전투 누적 시 3연참 이상 / 천하무쌍을 타 플레이어 화면 인월드 배너로 자동 브로드캐스트!
+        if (battle.outcome === "VICTORY") {
+          const db = getGameAdminClient();
+          const sinceIso = new Date(now.getTime() - 180_000).toISOString();
+          const { count } = await db
+            .schema("vertical_game")
+            .from("battle_reports")
+            .select("id", { count: "exact", head: true })
+            .eq("attacker_player_id", march.playerId)
+            .eq("outcome", "VICTORY")
+            .gte("created_at", sinceIso);
+          const streak = Number(count ?? 0);
+          if (streak >= 3) {
+            await db.schema("vertical_game").rpc("rpc_broadcast_kill_streak_atomic", {
+              p_player_id: march.playerId,
+              p_streak_count: streak,
+              p_is_musou: streak >= 10,
+              p_q: tile.q,
+              p_r: tile.r,
+            });
+          }
+        }
       }
     }
 
@@ -396,7 +422,7 @@ export class GetWorldSnapshotUseCase {
     // 도착한 행군과 수성 완료 성채, 만료 연맹 집결을 최신 상태로 동기화
     await this.resolver.execute(season.id);
 
-    const [tiles, cities, alliances, players, allGenerals, activeMarches, worldBosses, activeRallies, roadProjects, seasonSettlement] =
+    const [tiles, cities, alliances, players, allGenerals, activeMarches, worldBosses, activeRallies, roadProjects, seasonSettlement, worldKillStreaks] =
       await Promise.all([
         this.worldRepo.getTilesBySeason(season.id),
         this.worldRepo.getCitiesBySeason(season.id),
@@ -408,16 +434,25 @@ export class GetWorldSnapshotUseCase {
         this.socialBossRepo.getActiveRallies(season.id),
         this.worldRepo.getRoadProjectsBySeason(season.id),
         this.worldRepo.getSeasonSettlement(season.id),
+        this.worldRepo.getActiveWorldKillStreaks(season.id),
       ]);
 
     const myPlayer = userId ? players.find((p) => p.userId === userId) ?? null : null;
-    const [chatMessages, myGenerals, mySquads, myEquipments, myBattleReports, serverCommandQueues] = await Promise.all([
+    // #5: 로그인 플레이어 온라인 접속 시각(last_seen_at) 자동 갱신
+    if (myPlayer) {
+      const db = getGameAdminClient();
+      void db
+        .schema("vertical_game")
+        .rpc("rpc_touch_player_presence_atomic", { p_player_id: myPlayer.id });
+    }
+    const [chatMessages, myGenerals, mySquads, myEquipments, myBattleReports, serverCommandQueues, currentPrivateRoom] = await Promise.all([
       this.socialBossRepo.getRecentChatMessages(season.id, myPlayer?.allianceId ?? null, 40),
       myPlayer ? this.playerRepo.getPlayerGenerals(myPlayer.id) : Promise.resolve([]),
       myPlayer ? this.playerRepo.getPlayerSquads(myPlayer.id) : Promise.resolve([]),
       myPlayer ? this.deepRepo.getPlayerEquipments(myPlayer.id) : Promise.resolve([]),
       myPlayer ? this.marchRepo.getRecentBattleReports(myPlayer.id, 15) : Promise.resolve([]),
       myPlayer ? this.playerRepo.getSquadCommandQueues(myPlayer.id) : Promise.resolve({}),
+      myPlayer?.roomCode ? this.worldRepo.getPrivateRoomByCode(myPlayer.roomCode) : Promise.resolve(null),
     ]);
 
     return {
@@ -439,6 +474,8 @@ export class GetWorldSnapshotUseCase {
       roadProjects,
       seasonSettlement,
       serverCommandQueues,
+      worldKillStreaks,
+      currentPrivateRoom,
       serverNowIso: new Date().toISOString(),
     };
   }

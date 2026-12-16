@@ -28,12 +28,17 @@ import {
 import { evaluateMainCastleEligibility } from "@/domain/services/map-footprint-policy";
 import type { TileGarrisonStack } from "@/domain/services/garrison-stack-breakthrough.service";
 import {
+  calculateLoopStaminaCost,
   calculateUnifiedMarchDurationSeconds,
   formatMarchSecondsLabel,
   predictMarchRoutePlans,
   resolveEffectiveDefenderPower,
   type MarchRouteMode,
 } from "@/domain/services/player-loop-config";
+import {
+  compareChokepointVsDetour,
+  evaluateSupplyLinePenalty,
+} from "@/domain/services/strategic-terrain-policy";
 import {
   calculateMarchMorale,
   getMoraleCombatMultiplier,
@@ -230,6 +235,42 @@ export function TileInspectorSheet({
       ? routePlans.detour
       : routePlans.direct
     : null;
+
+  // #8 · #11 · #12: 체력 판정 단일 기준 · 병목(관문/나루/잔도) vs 우회 시간차 · 막사 거리별 보급선 영향
+  const activeCommanderPg = useMemo(() => {
+    if (!activeSquad?.commanderPgId) return null;
+    return myGenerals.find((g) => g.id === activeSquad.commanderPgId) ?? null;
+  }, [activeSquad, myGenerals]);
+
+  const requiredDispatchStamina = useMemo(
+    () => calculateLoopStaminaCost({ distanceTiles: Math.max(1, marchDistance), includeBattle: true }),
+    [marchDistance]
+  );
+
+  const chokepointComparison = useMemo(() => {
+    if (!dispatchOrigin) return null;
+    return compareChokepointVsDetour({
+      originQ: dispatchOrigin.q,
+      originR: dispatchOrigin.r,
+      targetQ: tile.q,
+      targetR: tile.r,
+      allTiles,
+      onRoad: Boolean(tile.isRoad || roadStepCount > 0),
+      speedMultiplier: Math.max(1, season.speedMultiplier ?? 1),
+    });
+  }, [dispatchOrigin, tile.q, tile.r, tile.isRoad, allTiles, roadStepCount, season.speedMultiplier]);
+
+  const supplyLine = useMemo(
+    () =>
+      evaluateSupplyLinePenalty({
+        targetQ: tile.q,
+        targetR: tile.r,
+        myPlayer,
+        allTiles,
+        squadTroops: activeSquad?.troopsCount ?? 1000,
+      }),
+    [tile.q, tile.r, myPlayer, allTiles, activeSquad?.troopsCount]
+  );
 
   const arrivalTimeLabel = activeRoutePlan
     ? new Date(activeRoutePlan.arrivalAtIso).toLocaleTimeString("ko-KR", {
@@ -648,6 +689,25 @@ export function TileInspectorSheet({
                         ? "원거리 사기 저하 · 전진 막사 권장"
                         : `행군 사기 ${expectedMorale}%`}
                   </span>
+                </div>
+                {/* #8 · #11 · #12: 체력 판정 기준 · 병목 vs 우회 시간차 · 막사 보급선 거리별 사기/손실 영향 */}
+                <div className="mt-1.5 space-y-1 border-t border-slate-700/70 pt-1.5 font-mono text-[10px] text-slate-200">
+                  {activeCommanderPg && (
+                    <p className={activeCommanderPg.stamina >= requiredDispatchStamina ? "text-emerald-200" : "text-rose-300"}>
+                      ⚡ 체력 판정: 현재 {activeCommanderPg.stamina}/100 · 필요 {requiredDispatchStamina} (현재 ≥ 필요면 출진 · 별도 최소 컷 없음)
+                    </p>
+                  )}
+                  {chokepointComparison && (
+                    <p className="text-sky-200">
+                      🏔️ 지형 경로: {chokepointComparison.summaryLabel}
+                    </p>
+                  )}
+                  <p className={supplyLine.extraLossPct > 0 ? "text-amber-200" : "text-emerald-300"}>
+                    🏕️ 보급선: {supplyLine.nearestBaseLabel}에서 {supplyLine.nearestBaseDistance}칸 · {supplyLine.tierLabel}
+                    {supplyLine.extraLossPct > 0
+                      ? ` (사기 -${supplyLine.moralePenalty} · 예상 추가 손실 +${supplyLine.extraLossPct}% / +${supplyLine.estimatedExtraLossTroops}명)`
+                      : " (사기 -0 · 추가 손실 +0%)"}
+                  </p>
                 </div>
                 {scout && (
                   <p className="text-[9.5px] text-slate-300">

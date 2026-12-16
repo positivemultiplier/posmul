@@ -7,7 +7,9 @@ import type {
   HexTileEntity,
   MarchEntity,
   PlayerEntity,
+  SharedRoadProjectEntity,
   WorldBossEntity,
+  WorldKillStreakEntity,
 } from "@/domain/entities/game-models";
 import type { AiBattlefieldRole } from "@/domain/services/ai-ambient-battlefield.service";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
@@ -73,6 +75,8 @@ interface HexMapCanvasProps {
   readonly liveMarchArrows?: ReadonlyArray<LiveMarchArrowEvent>;
   readonly liveClashBursts?: ReadonlyArray<LiveClashBurstEvent>;
   readonly extraInWorldStreaks?: ReadonlyArray<InWorldKillStreakEvent>;
+  readonly worldKillStreaks?: ReadonlyArray<WorldKillStreakEntity>;
+  readonly roadProjects?: ReadonlyArray<SharedRoadProjectEntity>;
   readonly siegeBowlingOverlay?: SiegeBowlingOverlayData | null;
   readonly previewRoadSteps?: ReadonlyArray<{ readonly q: number; readonly r: number }>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
@@ -127,6 +131,8 @@ export function HexMapCanvas({
   liveMarchArrows,
   liveClashBursts,
   extraInWorldStreaks,
+  worldKillStreaks,
+  roadProjects,
   siegeBowlingOverlay,
   previewRoadSteps,
   selectedCoord,
@@ -194,6 +200,8 @@ export function HexMapCanvas({
     liveMarchArrows,
     liveClashBursts,
     extraInWorldStreaks,
+    worldKillStreaks,
+    roadProjects,
     siegeBowlingOverlay,
     previewRoadSteps,
     selectedCoord,
@@ -219,6 +227,8 @@ export function HexMapCanvas({
     liveMarchArrows,
     liveClashBursts,
     extraInWorldStreaks,
+    worldKillStreaks,
+    roadProjects,
     siegeBowlingOverlay,
     previewRoadSteps,
     selectedCoord,
@@ -501,6 +511,8 @@ export function HexMapCanvas({
         liveMarchArrows: latest.liveMarchArrows,
         liveClashBursts: latest.liveClashBursts,
         extraInWorldStreaks: latest.extraInWorldStreaks,
+        worldKillStreaks: latest.worldKillStreaks,
+        roadProjects: latest.roadProjects,
         siegeBowlingOverlay: latest.siegeBowlingOverlay,
         previewRoadSteps: latest.previewRoadSteps,
         selectedCoord: latest.selectedCoord,

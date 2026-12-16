@@ -15,6 +15,13 @@ import { applyGuestPreviewSnapshot } from "@/application/guest-preview-snapshot"
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import type { CityEntity, GeneralEntity, HexTileEntity } from "@/domain/entities/game-models";
 import { STARTER_GENERAL_CHOICES } from "@/domain/services/player-loop-config";
+import { computeDisplay72hElapsedSeconds } from "@/domain/services/season-clock.service";
+import {
+  classifyChokepointTile,
+  compareChokepointVsDetour,
+  computeAwayReconnectSummary,
+  evaluateSupplyLinePenalty,
+} from "@/domain/services/strategic-terrain-policy";
 import { buildScopedStorageKey } from "@/domain/services/user-persistence-policy";
 
 function buildMockBaseSnapshot(): WorldSnapshotDto {
@@ -1877,5 +1884,143 @@ describe("19차 검토 후속 20건 실측·단일 출처 통합 검증", () => 
     expect(rec.afterStamina).toBeLessThanOrEqual(82);
     expect(rec.message).toContain("63→72");
     expect(rec.snapshot.myBattleReports[0]?.summary).toContain("63→72");
+  });
+
+  test("22차 #8 · #9 · #10: 체력 9 vs 필요 8 정상 출진 + 출발 10초 취소 환급 입금 + 배속 전환 시 Day 점프 0건", () => {
+    const base = applyGuestPreviewSnapshot(buildMockBaseSnapshot());
+    const init = createInitialGuestPlayState(base);
+    const snap = applyGuestPlayStateToSnapshot(base, init);
+    const sq1 = snap.mySquads[0]!;
+    const curQ = sq1.status === "GARRISONED" ? sq1.currentQ : snap.myPlayer!.homeQ;
+    const curR = sq1.status === "GARRISONED" ? sq1.currentR : snap.myPlayer!.homeR;
+    const t0 = Date.parse("2026-12-17T04:00:00.000Z");
+
+    // #8: 현재 체력 9, 필요 체력 8 (MOVE 4칸 = 4*2 = 8) → 차단 없이 정상 출진 (9 → 1)!
+    const lowStamSnap: WorldSnapshotDto = {
+      ...snap,
+      myGenerals: snap.myGenerals.map((g) =>
+        g.id === sq1.commanderPgId ? { ...g, stamina: 9 } : g
+      ),
+    };
+    const disp = guestDispatchMarch(lowStamSnap, {
+      squadId: sq1.id,
+      targetQ: curQ + 4,
+      targetR: curR,
+      commandType: "MOVE",
+      nowMs: t0,
+    });
+    expect(disp.ok).toBe(true);
+    if (!disp.ok) return;
+    expect(disp.staminaSpent).toBe(8);
+    expect(disp.snapshot.myGenerals.find((g) => g.id === sq1.commanderPgId)!.stamina).toBe(1);
+
+    // #10: 출발 2초 후 취소 → 실제 지불 8의 50% (+4) 입금 (1 → 5)
+    const cancel = guestRecallSquad(disp.snapshot, sq1.id, t0 + 2_000);
+    expect(cancel.ok).toBe(true);
+    if (!cancel.ok) return;
+    expect(cancel.beforeStamina).toBe(1);
+    expect(cancel.refundedStamina).toBe(4);
+    expect(cancel.afterStamina).toBe(5);
+    expect(cancel.message).toContain("1→5");
+
+    // #9: 배속 전환(1x → 30x → 1x) 시 accumulatedGameSeconds 스냅샷 고정으로 Day 점프·역행 0초!
+    const clockStart = t0;
+    const switchAt = t0 + 3_600_000; // 실제 1시간 경과
+    const accBefore = 0;
+    const elapsedAtSwitch = computeDisplay72hElapsedSeconds({
+      clock: { accumulatedGameSeconds: accBefore, speedMultiplier: 1, speedChangedAtMs: clockStart },
+      nowMs: switchAt,
+    });
+    expect(elapsedAtSwitch).toBe(3600);
+    // 30x 전환 직후 동일 시각에서 경과 초·Day 동일!
+    const elapsedAfter30x = computeDisplay72hElapsedSeconds({
+      clock: { accumulatedGameSeconds: elapsedAtSwitch, speedMultiplier: 30, speedChangedAtMs: switchAt },
+      nowMs: switchAt,
+    });
+    expect(elapsedAfter30x).toBe(3600);
+    expect(getSeasonPhaseInfo(elapsedAfter30x).virtualDay).toBe(1);
+    // 30x로 10분(=게임 5시간) 지난 뒤 1x로 복귀해도 Day 역행 없음!
+    const backAt = switchAt + 600_000;
+    const accAtBack = computeDisplay72hElapsedSeconds({
+      clock: { accumulatedGameSeconds: elapsedAtSwitch, speedMultiplier: 30, speedChangedAtMs: switchAt },
+      nowMs: backAt,
+    });
+    expect(accAtBack).toBe(3600 + 18000);
+    const afterBack1x = computeDisplay72hElapsedSeconds({
+      clock: { accumulatedGameSeconds: accAtBack, speedMultiplier: 1, speedChangedAtMs: backAt },
+      nowMs: backAt,
+    });
+    expect(afterBack1x).toBe(accAtBack);
+  });
+
+  test("22차 #11 · #12 · #17 · #19: 전략 병목·보급선 약화·재접속 요약·4단계 줌 규칙 검증", () => {
+    const base = applyGuestPreviewSnapshot(buildMockBaseSnapshot());
+    const passTile = { ...base.tiles[0]!, q: 10, r: 10, terrain: "PASS" as const, cityId: null };
+    const tileMap = new Map([[`${passTile.q},${passTile.r}`, passTile]]);
+    expect(classifyChokepointTile(passTile, tileMap)?.shortBadge).toBe("관문");
+
+    const cmp = compareChokepointVsDetour({
+      originQ: 8,
+      originR: 10,
+      targetQ: 12,
+      targetR: 10,
+      allTiles: [passTile],
+      onRoad: false,
+      speedMultiplier: 1,
+    });
+    expect(cmp.chokepointsOnPath.length).toBeGreaterThanOrEqual(1);
+    expect(cmp.detourTiles).toBeGreaterThan(cmp.directTiles);
+
+    // #12: 막사 없을 때 본성에서 9칸 거리 → 보급선 취약(STRAINED: 사기 -18 · 추가 손실 +9% / +90명)
+    const farSupply = evaluateSupplyLinePenalty({
+      targetQ: base.myPlayer!.homeQ + 9,
+      targetR: base.myPlayer!.homeR,
+      myPlayer: base.myPlayer,
+      allTiles: [],
+      squadTroops: 1000,
+    });
+    expect(farSupply.tier).toBe("STRAINED");
+    expect(farSupply.moralePenalty).toBe(18);
+    expect(farSupply.extraLossPct).toBe(9);
+    expect(farSupply.estimatedExtraLossTroops).toBe(90);
+
+    // 전방 막사가 있으면 최근접 거리가 줄어 보급 약화가 경감됨!
+    const withFortSupply = evaluateSupplyLinePenalty({
+      targetQ: base.myPlayer!.homeQ + 9,
+      targetR: base.myPlayer!.homeR,
+      myPlayer: base.myPlayer,
+      allTiles: base.tiles,
+      squadTroops: 1000,
+    });
+    expect(withFortSupply.nearestBaseDistance).toBeLessThanOrEqual(farSupply.nearestBaseDistance);
+
+    const away = computeAwayReconnectSummary({
+      reports: [
+        {
+          id: "rep-1",
+          attackerPlayerId: "p1",
+          defenderPlayerId: null,
+          targetQ: 10,
+          targetR: 10,
+          cityId: null,
+          outcome: "VICTORY",
+          attackerLosses: 50,
+          defenderLosses: 600,
+          siegeDamage: 0,
+          rounds: [],
+          summary: "점령 승리",
+          createdAt: "2026-12-17T04:10:00.000Z",
+        },
+      ],
+      lastSeenMs: Date.parse("2026-12-17T04:00:00.000Z"),
+    });
+    expect(away?.newBattleCount).toBe(1);
+    expect(away?.victoryCount).toBe(1);
+
+    // #19: 4단계 줌 LOD 표시 규칙 불변 확인
+    expect(computeZoomLodState(1.55).tier).toBe("CLOSE");
+    expect(computeZoomLodState(1.0).tier).toBe("DEFAULT");
+    expect(computeZoomLodState(0.56).tier).toBe("STRATEGIC");
+    expect(computeZoomLodState(0.36).tier).toBe("WORLD_ATLAS");
   });
 });

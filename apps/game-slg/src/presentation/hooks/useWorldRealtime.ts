@@ -21,6 +21,8 @@ const REALTIME_TABLES = [
   "road_projects",
   "squad_command_queues",
   "season_settlements",
+  "private_rooms",
+  "world_kill_streaks",
 ] as const;
 
 /**

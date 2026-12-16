@@ -277,13 +277,19 @@ export function MarchFormationModal({
             )}
           </section>
 
-          {/* E-12 ~ E-18 · 잔여 #3: 부대 지령대열(최대 3개) 실행 현황 · 초안 · 지령대열 전용 중단 버튼 */}
+          {/* E-12 ~ E-18 · #7: 부대 지령대열(실행 중 vs 초안 건수 명확 구분 · 실행 중 대열 존재 시 즉시 활성화) */}
+          {(() => {
+            const runningIds = Object.keys(commandQueues);
+            const runningCount = runningIds.length;
+            const draftEntries = Object.entries(commandQueueDrafts).filter(([, d]) => d.length > 0);
+            const draftCount = draftEntries.length;
+            return (
           <section className="space-y-2 rounded border border-amber-400/40 bg-[#141A24] p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="flex items-center gap-1.5 font-black text-[#F0D395]">
                   <Navigation className="h-4 w-4 text-amber-300" />
-                  부대 지령대열 (최대 {MAX_COMMAND_QUEUE_LENGTH}개 순차 예약)
+                  부대 지령대열 (실행 중 {runningCount}건 · 초안 {draftCount}건)
                 </h3>
                 <span className="text-[10px] text-slate-400">
                   1번 삭제 불가 · 실행 중 편집 불가 · 다른 명령 시 중단 · 실패 시 전보 기록
@@ -292,15 +298,21 @@ export function MarchFormationModal({
               {onAbortCommandQueue && (
                 <button
                   type="button"
-                  disabled={Object.keys(commandQueues).length === 0}
+                  disabled={runningCount === 0}
                   onClick={() => {
-                    for (const sqId of Object.keys(commandQueues)) {
+                    for (const sqId of runningIds) {
                       onAbortCommandQueue(sqId);
                     }
                   }}
-                  className="rounded border border-rose-400/75 bg-rose-950/75 px-3 py-1 text-[10.5px] font-black text-rose-100 hover:bg-rose-800/80 disabled:opacity-40"
+                  className={`rounded border px-3 py-1 text-[10.5px] font-black transition ${
+                    runningCount > 0
+                      ? "border-rose-300 bg-rose-700 text-white shadow-[0_0_12px_rgba(244,63,94,0.45)] hover:bg-rose-600"
+                      : "border-slate-700 bg-slate-900/70 text-slate-400 opacity-60"
+                  }`}
                 >
-                  🛑 지령대열 전용 중단 ({Object.keys(commandQueues).length}건)
+                  {runningCount > 0
+                    ? `🛑 실행 중 대열 중단 (${runningCount}건)`
+                    : `🛑 실행 중 대열 없음 (초안 ${draftCount}건)`}
                 </button>
               )}
             </div>
@@ -423,6 +435,8 @@ export function MarchFormationModal({
               </div>
             )}
           </section>
+            );
+          })()}
 
           {/* D-12: 적 행군 예고 (도착 60초 전부터 표시 + 대응 선택지 3종 실제 작동) */}
           <section className="space-y-2.5 rounded border border-rose-400/45 bg-rose-950/20 p-3.5">
