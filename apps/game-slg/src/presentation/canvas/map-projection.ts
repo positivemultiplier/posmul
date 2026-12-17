@@ -14,6 +14,19 @@ import { HexCoord, SQUARE_DIRECTIONS } from "@/domain/value-objects/hex-coord";
 export const MAP_HEX_SIZE = 44;
 export const MAP_ISO_Y = 1.0;
 
+/** #1 안전 투영: 정수/소수(2×2 주성 중심 등) 어느 좌표가 들어와도 HexCoord 정수 예외 없이 정확한 픽셀 좌표 반환 */
+export function resolveFocusWorldPixel(
+  focus: { readonly q: number; readonly r: number; readonly centerSpan2x2?: boolean },
+  tileSize: number = MAP_HEX_SIZE
+): { readonly x: number; readonly y: number } {
+  const fq = focus.centerSpan2x2 ? focus.q + 0.5 : focus.q;
+  const fr = focus.centerSpan2x2 ? focus.r + 0.5 : focus.r;
+  return {
+    x: (fq - fr) * tileSize,
+    y: (fq + fr) * (tileSize * 0.5),
+  };
+}
+
 /**
  * 사각 다이아몬드 4방향 인접 → 꼭짓점 변(Edge) 매핑
  * - 꼭짓점 순서: 0=상(N), 1=우(E), 2=하(S), 3=좌(W)

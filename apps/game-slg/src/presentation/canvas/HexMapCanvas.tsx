@@ -12,6 +12,7 @@ import type {
   WorldKillStreakEntity,
 } from "@/domain/entities/game-models";
 import type { AiBattlefieldRole } from "@/domain/services/ai-ambient-battlefield.service";
+import type { CastleExtraLevels } from "@/domain/services/castle-buildings-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import type { GarrisonedSquadMarker } from "./garrison-rematch-overlay";
@@ -20,7 +21,7 @@ import { computeZoomLodState, type MapZoomTier } from "./map-zoom-lod";
 import type { InWorldKillStreakEvent } from "./inworld-killstreak-vfx";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "./live-battle-march-overlay";
 import type { SiegeBowlingOverlayData } from "./siege-bowling-vfx-overlay";
-import { MAP_HEX_SIZE, MAP_ISO_Y } from "./map-projection";
+import { MAP_HEX_SIZE, MAP_ISO_Y, resolveFocusWorldPixel } from "./map-projection";
 import { PixiWorldEngine, type WorldCameraState } from "./pixi-world-engine";
 import type { AtmosphereMode } from "./world-atmosphere-overlay";
 
@@ -83,6 +84,8 @@ interface HexMapCanvasProps {
   readonly focusCoord: {
     readonly q: number;
     readonly r: number;
+    /** #1: 2×2 주성 정중앙 이동 시 정수 (homeQ, homeR)에서 안전하게 중앙 픽셀 계산 */
+    readonly centerSpan2x2?: boolean;
     readonly targetZoom?: number;
     readonly nonce: number;
   } | null;
@@ -91,6 +94,7 @@ interface HexMapCanvasProps {
   readonly showSupplyRange: boolean;
   readonly atmosphere?: AtmosphereMode;
   readonly seasonDay?: 1 | 2 | 3;
+  readonly castleExtraLevels?: Partial<CastleExtraLevels> | null;
   readonly firstGoalTarget?: {
     readonly q: number;
     readonly r: number;
@@ -148,6 +152,7 @@ export function HexMapCanvas({
   showSupplyRange,
   atmosphere = "DAY",
   seasonDay = 1,
+  castleExtraLevels = null,
   firstGoalTarget = null,
   zoomCommand = null,
   onSelectTile,
@@ -168,6 +173,12 @@ export function HexMapCanvas({
   const preStrategicZoomRef = useRef<number>(1.0);
   const lastZoomTierRef = useRef<MapZoomTier>("DEFAULT");
   const lastEmittedZoomPctRef = useRef<number>(100);
+  const myHomeLabelRectRef = useRef<{
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+    readonly h: number;
+  } | null>(null);
   const lastBoundsEmitMsRef = useRef<number>(0);
   const lastBoundsKeyRef = useRef<string>("");
 
@@ -217,6 +228,7 @@ export function HexMapCanvas({
     showTileLevels,
     atmosphere,
     seasonDay,
+    castleExtraLevels,
     firstGoalTarget,
     onViewportBoundsChange,
     onStrategicZoomChange,
@@ -245,6 +257,7 @@ export function HexMapCanvas({
     showTileLevels,
     atmosphere,
     seasonDay,
+    castleExtraLevels,
     firstGoalTarget,
     onViewportBoundsChange,
     onStrategicZoomChange,
@@ -261,12 +274,30 @@ export function HexMapCanvas({
 
     void engine.init(host).then(() => {
       if (mounted && engine.isReady()) {
+        // #3 진입 직후 첫 프레임부터 지형·주성이 즉시 렌더링되도록 초기 카메라 동기화 선실행!
+        const rect = wrapperRef.current?.getBoundingClientRect();
+        if (rect && rect.width > 0 && rect.height > 0) {
+          engine.syncCamera(cameraRef.current, rect.width, rect.height);
+        }
         setEngineReady(true);
       }
     });
 
+    // #3 호스트 컨테이너 크기 변경(초기 레이아웃 확정 등) 시 WebGL 뷰포트 즉시 재동기화
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver((entries) => {
+            const r = entries[0]?.contentRect;
+            if (r && r.width > 0 && r.height > 0 && engine.isReady()) {
+              engine.syncCamera(cameraRef.current, r.width, r.height);
+            }
+          })
+        : null;
+    if (ro && wrapperRef.current) ro.observe(wrapperRef.current);
+
     return () => {
       mounted = false;
+      ro?.disconnect();
       setEngineReady(false);
       engine.destroy();
       engineRef.current = null;
@@ -285,10 +316,10 @@ export function HexMapCanvas({
     });
   }, [engineReady, tiles, cities, players, myPlayerId, showSupplyRange]);
 
-  // 3. focusCoord 변경 시 목표 타일을 화면 정중앙으로 확실히 이동 (#3 귀환 시 targetZoom 근접 단계 적용!)
+  // 3. focusCoord 변경 시 목표 타일을 화면 정중앙으로 확실히 이동 (#1 소수점 예외 원천 차단 + 근접 줌 적용!)
   useEffect(() => {
     if (!focusCoord) return;
-    const px = new HexCoord(focusCoord.q, focusCoord.r).toPixel(HEX_SIZE);
+    const px = resolveFocusWorldPixel(focusCoord);
     const curZoom = targetCamRef.current?.zoom ?? cameraRef.current.zoom;
     const nextZoom =
       focusCoord.targetZoom !== undefined
@@ -542,6 +573,10 @@ export function HexMapCanvas({
         showTileLevels: latest.showTileLevels,
         atmosphere: latest.atmosphere,
         seasonDay: latest.seasonDay,
+        castleExtraLevels: latest.castleExtraLevels,
+        onRecordMyHomeLabelRect: (r) => {
+          myHomeLabelRectRef.current = r;
+        },
         firstGoalTarget: latest.firstGoalTarget,
         nowMs,
       });
@@ -613,6 +648,33 @@ export function HexMapCanvas({
       const sy = e.clientY - rect.top;
       const worldX = (sx - rect.width / 2 - cam.x) / cam.zoom;
       const worldY = (sy - rect.height / 2 - cam.y) / (cam.zoom * ISO_Y);
+
+      // #5 내 주성 이름표·본체 클릭 판정 최우선: 이름표를 눌러도 아래 철광맥이 아니라 내 주성 패널이 열리게 스냅!
+      const latestMyId = renderPropsRef.current.myPlayerId;
+      const latestPlayers = renderPropsRef.current.players;
+      if (latestMyId) {
+        const me = latestPlayers.find((p) => p.id === latestMyId);
+        if (me) {
+          const hitRect = myHomeLabelRectRef.current;
+          const inHomeLabel =
+            hitRect !== null &&
+            worldX >= hitRect.x &&
+            worldX <= hitRect.x + hitRect.w &&
+            worldY >= hitRect.y &&
+            worldY <= hitRect.y + hitRect.h;
+          const homeCenter = resolveFocusWorldPixel({
+            q: me.homeQ,
+            r: me.homeR,
+            centerSpan2x2: true,
+          });
+          const inHomeBody =
+            Math.hypot(worldX - homeCenter.x, (worldY - homeCenter.y) * 1.4) <= HEX_SIZE * 1.15;
+          if (inHomeLabel || inHomeBody) {
+            onSelectTile(me.homeQ, me.homeR);
+            return;
+          }
+        }
+      }
 
       // 성채 멀티타일 스프라이트 또는 성채 명패를 클릭한 경우 중심 좌표로 정확히 스냅!
       const latestCities = renderPropsRef.current.cities;

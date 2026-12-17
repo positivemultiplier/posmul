@@ -30,7 +30,10 @@ import {
   type PmpHookCode,
 } from "@/domain/services/user-persistence-policy";
 import { soundEngine } from "@/presentation/assets/sound-engine";
+import { resolveFocusWorldPixel } from "@/presentation/canvas/map-projection";
 import { LABEL_PRIORITY } from "@/presentation/canvas/label-layout";
+import { getCastleBuildingLevel } from "@/domain/services/castle-buildings-policy";
+import { HexCoord } from "@/domain/value-objects/hex-coord";
 
 function buildMockBaseSnapshot(): WorldSnapshotDto {
   const nowIso = "2026-12-16T01:00:00.000Z";
@@ -2237,5 +2240,38 @@ describe("19차 검토 후속 20건 실측·단일 출처 통합 검증", () => 
     expect(day2.resources.iron).toBe(50000);
     expect(day3.resources.food).toBe(50000);
     expect(day3.resources.gold).toBe(24600);
+  });
+
+  test("25차 5건 핵심 회귀 검증: #1 귀환 소수점 예외 차단 & 155% 주성 도착 · #4 연구소 레벨 단일 출처 일치", () => {
+    const base = applyGuestPreviewSnapshot(buildMockBaseSnapshot());
+    const me = base.myPlayer!;
+
+    // #1 오류 원인 재현 증명: 소수점 좌표를 HexCoord에 직접 넣으면 클라이언트 예외 발생
+    expect(() => new HexCoord(me.homeQ + 0.5, me.homeR + 0.5)).toThrow(
+      `Invalid GridCoord: (${me.homeQ + 0.5}, ${me.homeR + 0.5}) must be integers`
+    );
+
+    // #1 수정 검증: 정수 (homeQ, homeR) + centerSpan2x2=true로 예외 0건 + 정확한 2×2 중앙 픽셀 좌표 산출
+    const homePx = resolveFocusWorldPixel({ q: me.homeQ, r: me.homeR, centerSpan2x2: true });
+    const p0 = new HexCoord(me.homeQ, me.homeR).toPixel(44);
+    const p1 = new HexCoord(me.homeQ + 1, me.homeR + 1).toPixel(44);
+    expect(homePx.x).toBe((p0.x + p1.x) * 0.5);
+    expect(homePx.y).toBe((p0.y + p1.y) * 0.5);
+    // 방어 검증: 혹시 소수점이 그대로 들어와도 예외 없이 동일 중심 좌표 반환
+    const legacyFloatPx = resolveFocusWorldPixel({ q: me.homeQ + 0.5, r: me.homeR + 0.5 });
+    expect(legacyFloatPx).toEqual(homePx);
+    // 귀환 목표 줌 1.55 (155%) → 근접(CLOSE) 단계 안착 확인
+    expect(computeZoomLodState(1.55).tier).toBe("CLOSE");
+
+    // #4 건물 레벨 단일 출처: 창고가 Lv.5여도 연구소는 extraLevels.academy(Lv.1)로 지도·내성 100% 일치
+    const playerWithLv5Warehouse = {
+      ...me,
+      buildings: { ...me.buildings, warehouse: 5 },
+    };
+    const extraLevels = { academy: 1, market: 1 };
+    expect(getCastleBuildingLevel(playerWithLv5Warehouse, "academy", extraLevels)).toBe(1);
+    expect(getCastleBuildingLevel(playerWithLv5Warehouse, "warehouse", extraLevels)).toBe(5);
+    // 연구소를 Lv.3으로 올리면 지도·내성 모두 Lv.3으로 동기화
+    expect(getCastleBuildingLevel(playerWithLv5Warehouse, "academy", { academy: 3, market: 1 })).toBe(3);
   });
 });

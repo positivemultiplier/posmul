@@ -15,6 +15,10 @@ import {
 } from "@/domain/services/ai-ambient-battlefield.service";
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import { buildReservedStructureFootprintKeys } from "@/domain/services/map-footprint-policy";
+import {
+  getCastleBuildingLevel,
+  type CastleExtraLevels,
+} from "@/domain/services/castle-buildings-policy";
 import { HexCoord, SQUARE_DIRECTIONS } from "@/domain/value-objects/hex-coord";
 import { MUSE_PROP_ANCHOR_Y } from "../assets/muse-square-assets";
 import { drawAllianceRallyMarkers, drawWorldBossMarkers } from "./boss-rally-overlay";
@@ -147,6 +151,12 @@ export interface RenderTopOverlayParams {
   readonly showTileLevels: boolean;
   readonly atmosphere?: AtmosphereMode;
   readonly seasonDay?: 1 | 2 | 3;
+  /** #4 건물 레벨 표시 단일 출처: 내성 화면과 동일한 extraLevels 사용 */
+  readonly castleExtraLevels?: Partial<CastleExtraLevels> | null;
+  /** #5 내 주성 이름표 클릭 판정: 실제 렌더된 월드 좌표 사각형을 상위로 전달 */
+  readonly onRecordMyHomeLabelRect?: (
+    rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null
+  ) => void;
   readonly firstGoalTarget?: {
     readonly q: number;
     readonly r: number;
@@ -215,9 +225,12 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     showTileLevels,
     atmosphere = "DAY",
     seasonDay = 1,
+    castleExtraLevels = null,
+    onRecordMyHomeLabelRect,
     firstGoalTarget = null,
     nowMs,
   } = params;
+  onRecordMyHomeLabelRect?.(null);
 
   ctx.clearRect(0, 0, width, height);
   ctx.save();
@@ -504,6 +517,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
           ctx.font = "900 9.5px sans-serif";
           ctx.fillStyle = "#FEF08A";
           ctx.fillText(`👑 내 주성 Lv.${me.buildings.hall ?? 1}`, mx, my - 17.5);
+          onRecordMyHomeLabelRect?.({ x: mx - 46, y: my - 28, w: 92, h: 22 });
         }
       }
     }
@@ -538,8 +552,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     });
     const hallLv = p.buildings.hall ?? 1;
     const compactNick = p.nickname.replace(/^\[DEMO\]\s*/i, "");
-    // #2 내 주성 식별: 내 주성에만 "내 주성 Lv.N" 상시 이름표 + 고유 깃발/왕관 마커 + 세력색 맥동 테두리!
-    const tag = isPrioritySelf ? `내 주성 Lv.${hallLv} · ${compactNick}` : `Lv.${hallLv} ${compactNick}`;
+    // #2 내 주성 식별: 내 주성에만 "내 주성 Lv.N" 통합 마커 — 건물 본체 바로 아래에 깃발+이름표를 한 덩어리로 집중!
+    const tag = isPrioritySelf ? `🚩 내 주성 Lv.${hallLv} · ${compactNick}` : `Lv.${hallLv} ${compactNick}`;
     const circleChar =
       style.relation === "SELF"
         ? "주"
@@ -550,45 +564,25 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
             : "군";
     const iconPad = 20;
 
-    // 내 주성 고유 마커 (성채 상단 세력색·황금 깃발 핀 + 맥동 다이아몬드 테두리)
+    // 내 주성 본체 외곽 세력색·황금 맥동 다이아몬드 테두리 (북쪽 멀리 뜬 분리 깃발 제거 → 본체 중심으로 집중!)
     if (isPrioritySelf) {
       const pulse = 0.65 + 0.35 * Math.sin(nowMs / 420);
-      const bob = Math.sin(nowMs / 360) * 2.2;
       ctx.save();
-      drawHexOutline(ctx, x, y, HEX_SIZE * 1.94, "#38BDF8", 2.4);
-      drawHexOutline(ctx, x, y, HEX_SIZE * 1.86, `rgba(250, 204, 21, ${pulse.toFixed(2)})`, 1.8);
-      // 성채 위 깃발·왕관 마커 (다른 성채와 확실히 구분)
-      const pinY = y - HEX_SIZE * 0.95 + bob;
-      ctx.strokeStyle = "#FACC15";
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(x, y - HEX_SIZE * 0.42);
-      ctx.lineTo(x, pinY - 12);
-      ctx.stroke();
-      ctx.fillStyle = "#0284C7";
-      ctx.strokeStyle = "#FEF08A";
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.roundRect(x - 36, pinY - 22, 72, 16, 8);
-      ctx.fill();
-      ctx.stroke();
-      ctx.font = "900 8.5px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = "#FEF08A";
-      ctx.fillText(`🚩 내 주성 Lv.${hallLv}`, x, pinY - 14);
+      drawHexOutline(ctx, x, y, HEX_SIZE * 1.90, "#38BDF8", 2.4);
+      drawHexOutline(ctx, x, y, HEX_SIZE * 1.82, `rgba(250, 204, 21, ${pulse.toFixed(2)})`, 1.8);
       ctx.restore();
     }
 
     // 한글 포함 정확한 실측 폭 계산 + 좌측 원형 세력 아이콘 여백 확보!
     ctx.font = isPrioritySelf ? "900 9.5px sans-serif" : "bold 9.5px sans-serif";
-    const w = Math.max(isPrioritySelf ? 124 : 88, Math.ceil(ctx.measureText(tag).width) + 18 + iconPad);
+    const w = Math.max(isPrioritySelf ? 132 : 88, Math.ceil(ctx.measureText(tag).width) + 18 + iconPad);
     const h = isPrioritySelf ? 22 : 20;
 
     const halfWpx = (w * camera.zoom) / 2;
     const clampedSx = Math.max(safeLeft + halfWpx, Math.min(safeRight - halfWpx, centerSx));
     const rawDrawX = (clampedSx - width / 2 - camera.x) / camera.zoom - w / 2;
-    const rawTopY = y + HEX_SIZE * 0.88;
+    // #2: 내 주성 이름표를 본체 바로 아래(HEX_SIZE * 0.44)로 붙여 본체와 분리되지 않게 집중!
+    const rawTopY = y + (isPrioritySelf ? HEX_SIZE * 0.44 : HEX_SIZE * 0.82);
     const rawTopSy = height / 2 + camera.y + rawTopY * camera.zoom;
     const clampedTopSy = Math.max(safeTop, Math.min(safeBottom - h * camera.zoom, rawTopSy));
     const clampedTopY = (clampedTopSy - height / 2 - camera.y) / camera.zoom;
@@ -603,6 +597,16 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
           hideOnOverlap: true,
         });
     if (!placed) return;
+
+    // #5: 내 주성 이름표 실제 렌더 영역을 히트테스트용으로 기록 (상태 배지 상단 16px 포함)
+    if (isPrioritySelf) {
+      onRecordMyHomeLabelRect?.({
+        x: placed.x - 4,
+        y: placed.y - 16,
+        w: w + 8,
+        h: h + 20,
+      });
+    }
 
     // D-9: 상태 배지(내 주성 / 주둔)를 이름표 바로 위에 표시!
     const homeStatus = isPrioritySelf
@@ -671,8 +675,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         const p0 = new HexCoord(p.homeQ, p.homeR).toPixel(HEX_SIZE);
         const p1 = new HexCoord(p.homeQ + 1, p.homeR + 1).toPixel(HEX_SIZE);
         const hx = (p0.x + p1.x) * 0.5;
-        const hy = (p0.y + p1.y) * 0.5 + HEX_SIZE * 0.88;
-        labelRegistry.reserve(hx - 64, hy, 128, 20, LABEL_PRIORITY.MY_UNIT);
+        const hy = (p0.y + p1.y) * 0.5 + HEX_SIZE * 0.44;
+        labelRegistry.reserve(hx - 68, hy, 136, 22, LABEL_PRIORITY.MY_UNIT);
       }
     }
     // 내 주둔 부대 이름표 영역 최우선 예약 후 Pass 3.5에서 스프라이트 위에 선명히 그림!
@@ -743,11 +747,12 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const hx = (p0.x + p1.x) * 0.5;
       const hy = (p0.y + p1.y) * 0.5;
       if (hx >= minX && hx <= maxX && hy >= minY && hy <= maxY) {
+        // #4 건물 레벨 표시 단일 출처: 지도 라벨도 내성 장면과 100% 동일한 getCastleBuildingLevel 사용!
         const subBuildings = [
-          { label: `군왕전 Lv.${me.buildings.hall ?? 1}`, dx: 0, dy: -26 },
-          { label: `병영 Lv.${me.buildings.barracks ?? 1}`, dx: -34, dy: -4 },
-          { label: `연구소 Lv.${me.buildings.warehouse ?? 1}`, dx: 34, dy: -4 },
-          { label: `성벽 Lv.${me.buildings.wall ?? 1}`, dx: 0, dy: 16 },
+          { label: `군왕전 Lv.${getCastleBuildingLevel(me, "hall", castleExtraLevels)}`, dx: 0, dy: -26 },
+          { label: `병영 Lv.${getCastleBuildingLevel(me, "barracks", castleExtraLevels)}`, dx: -34, dy: -4 },
+          { label: `연구소 Lv.${getCastleBuildingLevel(me, "academy", castleExtraLevels)}`, dx: 34, dy: -4 },
+          { label: `성벽 Lv.${getCastleBuildingLevel(me, "wall", castleExtraLevels)}`, dx: 0, dy: 16 },
         ];
         ctx.save();
         ctx.globalAlpha = zoomLod.buildingNameAlpha;

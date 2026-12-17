@@ -86,10 +86,25 @@ const PIXI_MUSE_KEYS: ReadonlyArray<MuseSquareAssetKey> = [
 
 async function loadTextureSafe(url: string): Promise<PIXI.Texture | null> {
   try {
-    return await PIXI.Assets.load<PIXI.Texture>(url);
+    const tex = await PIXI.Assets.load<PIXI.Texture>(url);
+    if (tex && tex.width > 0 && tex.height > 0) return tex;
   } catch {
-    return null;
+    // fallback below
   }
+  if (typeof window === "undefined") return null;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        resolve(PIXI.Texture.from(img));
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
 }
 
 /**
@@ -117,6 +132,9 @@ export class PixiWorldEngine {
   private groundTexture: PIXI.Texture | null = null;
   private waterTexture: PIXI.Texture | null = null;
   private museTextures: Partial<Record<MuseSquareAssetKey, PIXI.Texture>> = {};
+  private lastCamera: WorldCameraState | null = null;
+  private lastViewportW = 0;
+  private lastViewportH = 0;
   private destroyed = false;
   private initialized = false;
 
@@ -391,12 +409,15 @@ export class PixiWorldEngine {
     const sortedTiles = [...tiles].sort((a, b) => a.q + a.r - (b.q + b.r) || a.q - b.q);
     const riverKeySet = new Set(tiles.filter((t) => t.terrain === "RIVER").map((t) => `${t.q},${t.r}`));
 
-    // 1. 2:1 사각 다이아몬드 지형 타일 단품(512×256) + 미세 다이아몬드 격자선
+    // 1. 2:1 사각 다이아몬드 지형 타일 단품(512×256) + 모든 지형 타일 면 채움 + 미세 다이아몬드 격자선
+    // (#3 진입 직후 지형 타일 미렌더링 수정: 모든 지형에 기본 타일 면 채움을 보장하고 rebuildWorld 직후 즉시 렌더!)
     this.layerTerrainTiles.removeChildren().forEach((c) => c.destroy());
     this.gridGraphics.clear();
     for (const tile of sortedTiles) {
       const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
       const tileTex = this.resolveTerrainTileTexture(tile);
+      const verts = getHexVertices(x, y, TILE_SIZE);
+      const flatVerts = verts.flatMap((v) => [v.x, v.y]);
       if (tileTex && !allReservedKeys.has(`${tile.q},${tile.r}`)) {
         const sp = new PIXI.Sprite(tileTex);
         sp.anchor.set(0.5, 0.5);
@@ -405,19 +426,21 @@ export class PixiWorldEngine {
         sp.width = TILE_W + 1.5;
         sp.height = TILE_H + 1.0;
         this.layerTerrainTiles.addChild(sp);
-      } else {
+      } else if (!allReservedKeys.has(`${tile.q},${tile.r}`)) {
         const terrainTint = TERRAIN_GROUND_TINTS[tile.terrain];
-        if (terrainTint && !tile.ownerPlayerId && !allReservedKeys.has(`${tile.q},${tile.r}`)) {
-          const verts = getHexVertices(x, y, TILE_SIZE);
+        if (terrainTint) {
           this.gridGraphics
-            .poly(verts.flatMap((v) => [v.x, v.y]), true)
-            .fill({ color: terrainTint.color, alpha: terrainTint.alpha * 0.45 });
+            .poly(flatVerts, true)
+            .fill({ color: terrainTint.color, alpha: Math.max(0.32, terrainTint.alpha * 0.62) });
+        } else {
+          // 평지(PLAIN) 기본 잔디 다이아몬드 타일 면 채움 (체커 톤 미세 변주로 격자·지형 즉각 인지)
+          const checker = (tile.q + tile.r) % 2 === 0 ? 0x3b532c : 0x344a27;
+          this.gridGraphics.poly(flatVerts, true).fill({ color: checker, alpha: 0.42 });
         }
       }
-      const verts = getHexVertices(x, y, TILE_SIZE);
-      this.gridGraphics.poly(verts.flatMap((v) => [v.x, v.y]), true);
+      this.gridGraphics.poly(flatVerts, true);
     }
-    this.gridGraphics.stroke({ width: 0.75, color: 0xf7ebd0, alpha: 0.14 });
+    this.gridGraphics.stroke({ width: 0.85, color: 0xf7ebd0, alpha: 0.18 });
 
     // 2. 황토·석조 중원 대도로망
     this.layerRoads.clear();
@@ -599,60 +622,77 @@ export class PixiWorldEngine {
       }
     }
 
-    // 유저/AI 주성(2×2 = 4타일) — 중심 (homeQ + 0.5, homeR + 0.5)에 main-castle.png 배치
-    const homeTex = this.museTextures.mainCastle ?? this.museTextures.castle;
-    if (homeTex) {
-      const sortedPlayers = [...players].sort(
-        (a, b) => a.homeQ + a.homeR - (b.homeQ + b.homeR) || a.homeQ - b.homeQ
-      );
-      for (const p of sortedPlayers) {
-        if (citiesById.size > 0 && cities.some((c) => c.centerQ === p.homeQ && c.centerR === p.homeR)) {
-          continue;
-        }
-        const p0 = new HexCoord(p.homeQ, p.homeR).toPixel(TILE_SIZE);
-        const p1 = new HexCoord(p.homeQ + 1, p.homeR + 1).toPixel(TILE_SIZE);
-        const cx = (p0.x + p1.x) * 0.5;
-        const cy = (p0.y + p1.y) * 0.5;
+    // #2 유저/AI 주성(2×2 = 4타일) — 중심 (homeQ + 0.5, homeR + 0.5)에 main-castle.png 배치 + 텍스처 폴백 그래픽 보장!
+    const homeTex = this.museTextures.mainCastle ?? this.museTextures.castle ?? null;
+    const sortedPlayers = [...players].sort(
+      (a, b) => a.homeQ + a.homeR - (b.homeQ + b.homeR) || a.homeQ - b.homeQ
+    );
+    for (const p of sortedPlayers) {
+      if (citiesById.size > 0 && cities.some((c) => c.centerQ === p.homeQ && c.centerR === p.homeR)) {
+        continue;
+      }
+      const p0 = new HexCoord(p.homeQ, p.homeR).toPixel(TILE_SIZE);
+      const p1 = new HexCoord(p.homeQ + 1, p.homeR + 1).toPixel(TILE_SIZE);
+      const cx = (p0.x + p1.x) * 0.5;
+      const cy = (p0.y + p1.y) * 0.5;
 
-        const pStyle = getTerritoryStyle({
-          ownerPlayerId: p.id,
-          ownerAllianceId: p.allianceId,
-          ownerFactionType: p.factionType,
-          ownerAiTier: p.aiTier,
-          myPlayerId,
-          myAllianceId,
-        });
+      const pStyle = getTerritoryStyle({
+        ownerPlayerId: p.id,
+        ownerAllianceId: p.allianceId,
+        ownerFactionType: p.factionType,
+        ownerAiTier: p.aiTier,
+        myPlayerId,
+        myAllianceId,
+      });
 
-        drawHexClusterFortressWall({
-          g: fg,
-          centerQ: p.homeQ,
-          centerR: p.homeR,
-          radius: MAIN_CASTLE_FOOTPRINT_RADIUS,
-          bannerColorNum: pStyle.borderNum,
-          kind: "HOME_CASTLE",
-        });
+      drawHexClusterFortressWall({
+        g: fg,
+        centerQ: p.homeQ,
+        centerR: p.homeR,
+        radius: MAIN_CASTLE_FOOTPRINT_RADIUS,
+        bannerColorNum: pStyle.borderNum,
+        kind: "HOME_CASTLE",
+      });
 
-        const homeAnchorY = cy + TILE_H * 0.30;
-        this.drawContactShadow(sg, cx, homeAnchorY, TILE_W * 0.29, TILE_H * 0.21);
+      const homeAnchorY = cy + TILE_H * 0.34;
+      this.drawContactShadow(sg, cx, homeAnchorY, TILE_W * 0.46, TILE_H * 0.34);
 
-        // #2 내 주성 식별: 내 주성 2×2 풋프린트에만 세력색·황금 이중 발광 테두리 마커 표시!
-        if (p.id === myPlayerId) {
-          const haloVerts = getHexVertices(cx, cy, TILE_SIZE * 1.92);
-          const haloFlat = haloVerts.flatMap((v) => [v.x, v.y]);
-          fg.poly(haloFlat, true).stroke({ width: 4.5, color: 0x38bdf8, alpha: 0.72 });
-          fg.poly(haloFlat, true).stroke({ width: 2.0, color: 0xfacc15, alpha: 0.96 });
-        }
+      // #2 내 주성 식별: 내 주성 2×2 풋프린트에만 세력색·황금 이중 발광 테두리 마커 표시!
+      if (p.id === myPlayerId) {
+        const haloVerts = getHexVertices(cx, cy, TILE_SIZE * 1.92);
+        const haloFlat = haloVerts.flatMap((v) => [v.x, v.y]);
+        fg.poly(haloFlat, true).stroke({ width: 4.5, color: 0x38bdf8, alpha: 0.72 });
+        fg.poly(haloFlat, true).stroke({ width: 2.0, color: 0xfacc15, alpha: 0.96 });
+      }
 
+      if (homeTex && homeTex.width > 0) {
         const sprite = new PIXI.Sprite(homeTex);
         sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
         sprite.x = cx;
         sprite.y = homeAnchorY;
-        const scale = (TILE_W * 0.92) / homeTex.width;
+        // 2×2 다이아몬드 성벽(폭 2×TILE_W = 176px) 내부를 당당히 채우는 1.38×TILE_W 스케일
+        const scale = (TILE_W * 1.38) / homeTex.width;
         sprite.scale.set(scale, scale);
         if (p.factionType === "AI") {
           sprite.tint = p.aiTier === "L2_WARLORD" ? 0xfde68a : 0xe9d5ff;
         }
         this.layerStructures.addChild(sprite);
+      } else {
+        // 텍스처 로드 지연/실패 시에도 빈 타일 없이 2단 기와 주성 본체 그래픽 즉시 표시
+        const fallback = new PIXI.Graphics();
+        fallback
+          .roundRect(cx - 28, cy - 12, 56, 26, 4)
+          .fill({ color: 0x4b3d2a, alpha: 0.96 })
+          .stroke({ width: 2, color: p.id === myPlayerId ? 0xfacc15 : pStyle.borderNum });
+        fallback
+          .poly([cx - 32, cy - 10, cx, cy - 30, cx + 32, cy - 10], true)
+          .fill({ color: p.id === myPlayerId ? 0x1d4ed8 : 0x7c2d12, alpha: 0.96 })
+          .stroke({ width: 1.5, color: 0xfef08a });
+        fallback
+          .poly([cx - 20, cy - 22, cx, cy - 38, cx + 20, cy - 22], true)
+          .fill({ color: 0xd97706, alpha: 0.98 })
+          .stroke({ width: 1.2, color: 0xfef9c3 });
+        this.layerStructures.addChild(fallback);
       }
     }
 
@@ -685,12 +725,32 @@ export class PixiWorldEngine {
       sprite.scale.set(scale, scale);
       this.layerStructures.addChild(sprite);
     }
+
+    // #3 진입 직후 지형 타일 미렌더링 수정: 리빌드 직후 현재 카메라와 뷰포트로 즉시 1프레임 강제 렌더!
+    if (this.lastCamera && this.lastViewportW > 0 && this.lastViewportH > 0) {
+      this.syncCamera(this.lastCamera, this.lastViewportW, this.lastViewportH);
+    }
+    this.app?.render();
   }
 
   syncCamera(camera: WorldCameraState, width: number, height: number): void {
-    if (!this.worldContainer) return;
-    this.worldContainer.x = width / 2 + camera.x;
-    this.worldContainer.y = height / 2 + camera.y;
+    if (!this.worldContainer || !this.app) return;
+    this.lastCamera = camera;
+    const safeW = Math.max(1, Math.round(width));
+    const safeH = Math.max(1, Math.round(height));
+    // #3 진입 직후 host 레이아웃이 뒤늦게 확정되어도 WebGL 캔버스 크기를 즉시 동기화!
+    if (
+      safeW > 1 &&
+      safeH > 1 &&
+      (Math.abs(this.app.screen.width - safeW) > 1 || Math.abs(this.app.screen.height - safeH) > 1)
+    ) {
+      this.app.renderer.resize(safeW, safeH);
+    }
+    this.lastViewportW = safeW;
+    this.lastViewportH = safeH;
+
+    this.worldContainer.x = safeW / 2 + camera.x;
+    this.worldContainer.y = safeH / 2 + camera.y;
     this.worldContainer.scale.set(camera.zoom, camera.zoom * ISO_Y);
 
     // G-15~19: 4단계 줌(확대/기본/축소/천하지도) 부드러운 연속 페이드 보간

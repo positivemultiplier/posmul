@@ -144,12 +144,13 @@ export function GameViewportClient({
   const [focusCoord, setFocusCoord] = useState<{
     q: number;
     r: number;
+    centerSpan2x2?: boolean;
     targetZoom?: number;
     nonce: number;
   } | null>(
     () =>
       initialSnapshot.myPlayer
-        ? { q: initialSnapshot.myPlayer.homeQ, r: initialSnapshot.myPlayer.homeR, nonce: 1 }
+        ? { q: initialSnapshot.myPlayer.homeQ, r: initialSnapshot.myPlayer.homeR, centerSpan2x2: true, nonce: 1 }
         : { q: 20, r: 20, nonce: 1 }
   );
   const [modal, setModal] = useState<ActiveModal>(
@@ -1822,6 +1823,7 @@ export function GameViewportClient({
         showSupplyRange={showSupplyRange}
         atmosphere={atmosphere}
         seasonDay={seasonPhaseSummary.currentDay}
+        castleExtraLevels={guestPlay.castleExtraLevels}
         firstGoalTarget={
           loopStep === "FIRST_TARGET" && firstLoopTarget
             ? {
@@ -2037,12 +2039,13 @@ export function GameViewportClient({
                 setModal("CASTLE");
                 return;
               }
-              // #3 & #4: 맵에서 [귀환] 클릭 → 카메라 내 주성 이동 + 근접 줌(155%) → [내성] 표시 → 0.45초 뒤 내성 장면 전환!
+              // #1 · #3 · #4: 맵에서 [귀환] 클릭 → 정수 (homeQ, homeR) + centerSpan2x2로 오류 없이 주성 정중앙 이동 + 근접 줌(155%) → [내성] 표시 → 0.45초 뒤 내성 장면 전환!
               if (snapshot.myPlayer) {
                 setSelectedCoord(null);
                 setFocusCoord({
-                  q: snapshot.myPlayer.homeQ + 0.5,
-                  r: snapshot.myPlayer.homeR + 0.5,
+                  q: snapshot.myPlayer.homeQ,
+                  r: snapshot.myPlayer.homeR,
+                  centerSpan2x2: true,
                   targetZoom: 1.55,
                   nonce: Date.now(),
                 });
