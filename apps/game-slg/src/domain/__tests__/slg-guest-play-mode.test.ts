@@ -23,7 +23,12 @@ import {
   computeAwayReconnectSummary,
   evaluateSupplyLinePenalty,
 } from "@/domain/services/strategic-terrain-policy";
-import { buildScopedStorageKey } from "@/domain/services/user-persistence-policy";
+import {
+  buildScopedStorageKey,
+  createPmpHookAuditRecord,
+  PMP_ACTIVITY_HOOK_POINTS,
+  type PmpHookCode,
+} from "@/domain/services/user-persistence-policy";
 import { soundEngine } from "@/presentation/assets/sound-engine";
 import { LABEL_PRIORITY } from "@/presentation/canvas/label-layout";
 
@@ -2160,5 +2165,77 @@ describe("19차 검토 후속 20건 실측·단일 출처 통합 검증", () => 
     expect(defeatEv.scatterReturnTarget).not.toBeNull();
     expect(defeatEv.scatterReturnSec).toBeGreaterThanOrEqual(3);
     expect(resDefeat.squadStreaks[sq1.id]?.count ?? 0).toBe(0);
+  });
+
+  test("24차 10건 핵심 검증: #5 우회 선택 경로 체력 부족 토스트 일치 · #9 PMP 훅 5곳 출처 · #10 72시간 자원 수급 검산", () => {
+    const base = applyGuestPreviewSnapshot(buildMockBaseSnapshot());
+    const init = createInitialGuestPlayState(base);
+    const snap = applyGuestPlayStateToSnapshot(base, init);
+    const sq1 = snap.mySquads[0]!;
+    const originQ = sq1.status === "GARRISONED" ? sq1.currentQ : snap.myPlayer!.homeQ;
+    const originR = sq1.status === "GARRISONED" ? sq1.currentR : snap.myPlayer!.homeR;
+
+    // #5: 직행 5칸(필요 25) vs 도로 우회 8칸(필요 31)에서 체력 28인 상태로 우회 출진 시,
+    // 직행(25)이 아닌 선택 우회 경로 실제 필요 체력(31)과 현재 체력(28/100)을 정확히 안내해야 함!
+    const targetTile = snap.tiles.find(
+      (t) =>
+        t.ownerPlayerId !== snap.myPlayer!.id &&
+        !t.cityId &&
+        t.terrain !== "MOUNTAIN" &&
+        t.terrain !== "RIVER" &&
+        Math.abs(t.q - originQ) + Math.abs(t.r - originR) === 5
+    )!;
+    expect(targetTile).toBeDefined();
+    const lowStamSnap: WorldSnapshotDto = {
+      ...snap,
+      myGenerals: snap.myGenerals.map((g) =>
+        g.id === sq1.commanderPgId ? { ...g, stamina: 28 } : g
+      ),
+    };
+    const detourRes = guestDispatchMarch(lowStamSnap, {
+      squadId: sq1.id,
+      targetQ: targetTile.q,
+      targetR: targetTile.r,
+      onRoadOverride: true,
+      effectiveDistanceTiles: 8,
+      routeLabel: "도로 우회",
+      nowMs: Date.parse("2026-12-17T06:30:00.000Z"),
+    });
+    expect(detourRes.ok).toBe(false);
+    if (!detourRes.ok) {
+      expect(detourRes.error).toContain("[도로 우회]");
+      expect(detourRes.error).toContain("선택 경로 필요 31");
+      expect(detourRes.error).toContain("현재 28/100");
+    }
+
+    // #9: PMP 훅 5곳(TILE_OCCUPY, ROAD_BUILD, CONVOY_ESCORT, CITY_SIEGE, SEASON_COMPLETE) 출처 기록 생성 검증
+    const fiveCodes: ReadonlyArray<PmpHookCode> = [
+      "TILE_OCCUPY",
+      "ROAD_BUILD",
+      "CONVOY_ESCORT",
+      "CITY_SIEGE",
+      "SEASON_COMPLETE",
+    ];
+    expect(PMP_ACTIVITY_HOOK_POINTS.map((p) => p.hookCode)).toEqual(fiveCodes);
+    for (const code of fiveCodes) {
+      const rec = createPmpHookAuditRecord(code, `${code} 테스트 행동`);
+      expect(rec.code).toBe(code);
+      expect(rec.actionLabel.length).toBeGreaterThan(0);
+      expect(rec.settlementNote).toContain("PMC 직접 지급 없음");
+    }
+
+    // #10: 72시간 시즌 자원 수급표 코드 상수 검산 (창고 Lv.2 상한 50,000, 1x 무소비 기준)
+    const p0 = base.myPlayer!;
+    expect(p0.storageCap).toBe(50000);
+    const t0 = Date.parse(p0.lastSyncedAt);
+    const day1 = syncGuestPlayerResources(p0, t0 + 24 * 3600_000);
+    const day2 = syncGuestPlayerResources(p0, t0 + 48 * 3600_000);
+    const day3 = syncGuestPlayerResources(p0, t0 + 72 * 3600_000);
+    expect(day1.resources.food).toBe(40800);
+    expect(day1.resources.iron).toBe(34000);
+    expect(day2.resources.food).toBe(50000);
+    expect(day2.resources.iron).toBe(50000);
+    expect(day3.resources.food).toBe(50000);
+    expect(day3.resources.gold).toBe(24600);
   });
 });

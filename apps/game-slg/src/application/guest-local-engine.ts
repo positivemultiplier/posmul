@@ -624,6 +624,9 @@ export function guestDispatchMarch(
     readonly targetR: number;
     readonly autoReturn?: boolean;
     readonly onRoadOverride?: boolean;
+    /** #5: 선택한 경로(우회 포함)의 실제 이동 타일 수 및 경로명 단일 출처 */
+    readonly effectiveDistanceTiles?: number;
+    readonly routeLabel?: string;
     readonly commandType?: SquadQueueCommandType;
     readonly allowOwnTile?: boolean;
     readonly loungeSelection?: SeasonLoungeSelection | null;
@@ -689,15 +692,21 @@ export function guestDispatchMarch(
 
   const pgById = new Map(snapshot.myGenerals.map((pg) => [pg.id, pg]));
   const commanderPg = pgById.get(squad.commanderPgId);
-  const dist = Math.max(1, new HexCoord(originQ, originR).distanceTo(new HexCoord(params.targetQ, params.targetR)));
+  const directDist = Math.max(1, new HexCoord(originQ, originR).distanceTo(new HexCoord(params.targetQ, params.targetR)));
+  // #5: 선택한 경로(직행 vs 도로 우회)의 실제 거리를 단일 출처로 사용해 체력·행군시간·토스트 100% 일치!
+  const dist =
+    params.effectiveDistanceTiles !== undefined && params.effectiveDistanceTiles > 0
+      ? Math.max(directDist, Math.round(params.effectiveDistanceTiles))
+      : directDist;
+  const routeTag = params.routeLabel ? `[${params.routeLabel}] ` : "";
   // 19차 #15 단일 출처: 지령대열 예상 체력 공식과 100% 동일한 calculateQueueStepStaminaCost 사용!
   const staminaCost = calculateQueueStepStaminaCost(dist, cmdType);
 
-  // #8 수정: 현재 체력 >= 필요 체력이면 항상 출진 허용 (별도 최소 10 컷 제거!)
+  // #8 · #5 수정: 현재 체력 >= 선택 경로 필요 체력이면 항상 출진 허용, 부족 시 선택 경로 필요/현재 체력 정확 안내!
   if (commanderPg && commanderPg.stamina < staminaCost) {
     return {
       ok: false,
-      error: `${commanderPg.general.name}의 체력이 부족합니다(필요 ${staminaCost} · 현재 ${commanderPg.stamina}/100). 막사 회복이나 정비 후 출진하세요.`,
+      error: `${routeTag}${commanderPg.general.name}의 체력이 부족합니다(선택 경로 필요 ${staminaCost} · 현재 ${commanderPg.stamina}/100). 막사 회복(분당 +30)이나 정비 후 출진하세요.`,
     };
   }
 

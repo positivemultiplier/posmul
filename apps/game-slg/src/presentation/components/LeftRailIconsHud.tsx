@@ -16,6 +16,13 @@ interface LeftRailIconsHudProps {
   readonly welfareBadgeCount: number;
   readonly chronicleBadgeCount: number;
   readonly isCastleOpen: boolean;
+  /** #3 · #4: 맵 탐색 중(RETURN=귀환) → 주성 도착(INNER_CASTLE=내성) → 내성 장면(EXIT_CASTLE=출성) */
+  readonly castleButtonMode?: "RETURN" | "INNER_CASTLE" | "EXIT_CASTLE";
+  /** #3: 현재 카메라 줌 비율(%) */
+  readonly zoomPercent?: number;
+  /** #3: 주성 주둔·대기 병력 및 상한 */
+  readonly homeGarrisonTroops?: number;
+  readonly homeGarrisonCap?: number;
   readonly onOpenFormation: () => void;
   readonly onOpenEvents: () => void;
   readonly onOpenAlliancePolicy: () => void;
@@ -33,6 +40,10 @@ export function LeftRailIconsHud({
   welfareBadgeCount,
   chronicleBadgeCount,
   isCastleOpen,
+  castleButtonMode,
+  zoomPercent = 100,
+  homeGarrisonTroops = 0,
+  homeGarrisonCap = 2000,
   onOpenFormation,
   onOpenEvents,
   onOpenAlliancePolicy,
@@ -40,6 +51,10 @@ export function LeftRailIconsHud({
   onOpenCosmetics,
   onToggleReturnOrExitCastle,
 }: LeftRailIconsHudProps) {
+  const effectiveMode: "RETURN" | "INNER_CASTLE" | "EXIT_CASTLE" =
+    castleButtonMode ?? (isCastleOpen ? "EXIT_CASTLE" : "RETURN");
+  const garrisonPct =
+    homeGarrisonCap > 0 ? Math.min(100, Math.round((homeGarrisonTroops / homeGarrisonCap) * 100)) : 0;
   const railButtons = [
     {
       id: "formation",
@@ -118,26 +133,53 @@ export function LeftRailIconsHud({
         })}
       </div>
 
-      {/* B-5. 좌하단 큰 원형 [귀환 / 출성] 버튼 */}
+      {/* B-5 · #3 · #4: 좌하단 큰 원형 [귀환 / 내성 / 출성] 버튼 — 내성 장면(z-40) 위(z-[45]) 같은 자리에 유지! */}
       {hasPlayer && (
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.playClick();
-            onToggleReturnOrExitCastle();
-          }}
-          title={isCastleOpen ? "전장 지도로 출성" : "본성 내성 귀환 · 본성 중심 이동"}
-          className="pointer-events-auto fixed bottom-[64px] left-2 z-20 flex h-14 w-14 flex-col items-center justify-center rounded-full border-2 border-[#F0D395] bg-gradient-to-b from-[#3A2B14]/95 to-[#18120B]/95 text-[#FEF08A] shadow-[0_6px_22px_rgba(0,0,0,0.85)] transition hover:scale-105 hover:brightness-110 sm:bottom-[68px] sm:left-3 sm:h-16 sm:w-16"
-        >
-          {isCastleOpen ? (
-            <Compass className="h-5 w-5 text-emerald-300" />
-          ) : (
-            <Castle className="h-5 w-5 text-[#FACC15]" />
-          )}
-          <span className="mt-0.5 text-[10px] font-black tracking-wider">
-            {isCastleOpen ? "출성" : "귀환"}
+        <div className="pointer-events-none fixed bottom-[64px] left-2 z-[45] flex flex-col items-center gap-1 sm:bottom-[68px] sm:left-3">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onToggleReturnOrExitCastle();
+            }}
+            title={
+              effectiveMode === "EXIT_CASTLE"
+                ? "내성에서 전장 지도로 출성"
+                : effectiveMode === "INNER_CASTLE"
+                  ? "주성 도착 · 클릭하여 내성 장면으로 진입"
+                  : "내 주성으로 귀환 및 근접 줌(155%) 이동"
+            }
+            className={`pointer-events-auto flex h-16 w-16 flex-col items-center justify-center rounded-full border-2 shadow-[0_6px_22px_rgba(0,0,0,0.88)] transition hover:scale-105 hover:brightness-110 sm:h-[72px] sm:w-[72px] ${
+              effectiveMode === "EXIT_CASTLE"
+                ? "border-emerald-300 bg-gradient-to-b from-[#0E3A2F]/96 to-[#081C17]/96 text-emerald-100"
+                : effectiveMode === "INNER_CASTLE"
+                  ? "border-[#FACC15] bg-gradient-to-b from-[#4C3210]/96 to-[#1E1409]/96 text-[#FEF08A] ring-2 ring-amber-400/50"
+                  : "border-[#F0D395] bg-gradient-to-b from-[#3A2B14]/95 to-[#18120B]/95 text-[#FEF08A]"
+            }`}
+          >
+            {effectiveMode === "EXIT_CASTLE" ? (
+              <Compass className="h-4 w-4 text-emerald-300" />
+            ) : (
+              <Castle className="h-4 w-4 text-[#FACC15]" />
+            )}
+            <span className="text-[11px] font-black leading-tight tracking-wider">
+              {effectiveMode === "EXIT_CASTLE"
+                ? "출성"
+                : effectiveMode === "INNER_CASTLE"
+                  ? "내성"
+                  : "귀환"}
+            </span>
+            <span className="font-mono text-[8.5px] font-bold leading-none text-sky-200">
+              줌 {zoomPercent}%
+            </span>
+            <span className="mt-0.5 font-mono text-[8px] font-bold leading-none text-amber-200/95">
+              주둔 {garrisonPct}%
+            </span>
+          </button>
+          <span className="rounded border border-[#BDA06E]/55 bg-[#0C121C]/92 px-1.5 py-0.5 font-mono text-[8.5px] font-bold text-[#EFE7D6] shadow">
+            {homeGarrisonTroops.toLocaleString()}/{homeGarrisonCap.toLocaleString()}
           </span>
-        </button>
+        </div>
       )}
     </>
   );

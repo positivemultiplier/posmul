@@ -71,7 +71,11 @@ import {
 import {
   buildScopedStorageKey,
   buildUserPersistenceSummary,
+  createPmpHookAuditRecord,
+  type PmpHookAuditRecord,
+  type PmpHookCode,
 } from "@/domain/services/user-persistence-policy";
+import { resolveBattleCasualtySummary } from "@/domain/services/morale-and-wounded";
 import {
   computeAwayReconnectSummary,
   type AwayReconnectSummary,
@@ -137,7 +141,12 @@ export function GameViewportClient({
   const [snapshot, setSnapshot] = useState<WorldSnapshotDto>(initialSnapshot);
   const [isAuth, setIsAuth] = useState<boolean>(initialAuth);
   const [selectedCoord, setSelectedCoord] = useState<{ q: number; r: number } | null>(null);
-  const [focusCoord, setFocusCoord] = useState<{ q: number; r: number; nonce: number } | null>(
+  const [focusCoord, setFocusCoord] = useState<{
+    q: number;
+    r: number;
+    targetZoom?: number;
+    nonce: number;
+  } | null>(
     () =>
       initialSnapshot.myPlayer
         ? { q: initialSnapshot.myPlayer.homeQ, r: initialSnapshot.myPlayer.homeR, nonce: 1 }
@@ -215,6 +224,13 @@ export function GameViewportClient({
   const [awaySummary, setAwaySummary] = useState<AwayReconnectSummary | null>(null);
   const [resetConfirmOpen, setResetConfirmOpen] = useState<boolean>(false);
   const [mapZoomTier, setMapZoomTier] = useState<MapZoomTier>("DEFAULT");
+  const [currentZoomPct, setCurrentZoomPct] = useState<number>(100);
+  const [atHomeCastleView, setAtHomeCastleView] = useState<boolean>(false);
+  const [recentPmpHook, setRecentPmpHook] = useState<PmpHookAuditRecord | null>(null);
+  const returnToCastleTimerRef = useRef<number | null>(null);
+  const recordPmpHookSource = useCallback((code: PmpHookCode, sourceDetail: string) => {
+    setRecentPmpHook(createPmpHookAuditRecord(code, sourceDetail));
+  }, []);
   const [seasonPreviewElapsedSec, setSeasonPreviewElapsedSec] = useState<number | null>(null);
   const [isNextSeasonPreRegistered, setIsNextSeasonPreRegistered] = useState<boolean>(() =>
     !isGuestPreview ? Boolean(initialSnapshot.myPlayer?.nextSeasonPreregistered) : false
@@ -605,7 +621,15 @@ export function GameViewportClient({
           ]);
         }
 
-        // B-8 + 23차 #9 · #10 · #17: 실제 전투 연쇄 3연참+/천하무쌍 + 천하무쌍 저지 역전(SHUTDOWN) + 효과음!
+        // B-8 + 23차 #9 · #10 · #17 + 24차 #9 PMP 훅 출처 기록 (TILE_OCCUPY / CITY_SIEGE)
+        if (ev.report.cityId || ev.cityCapturedName) {
+          recordPmpHookSource(
+            "CITY_SIEGE",
+            `${ev.cityCapturedName ? `${ev.cityCapturedName} 공성 함락` : `성채 (${ev.targetQ},${ev.targetR}) 공성 참여`}`
+          );
+        } else if (ev.outcome === "VICTORY") {
+          recordPmpHookSource("TILE_OCCUPY", `영지 (${ev.targetQ},${ev.targetR}) 점령 승리`);
+        }
         if (ev.cityCapturedName || ev.rangedFinalTickBlocked) {
           soundEngine.playSiegeImpact(Boolean(ev.cityCapturedName));
         }
@@ -1322,9 +1346,12 @@ export function GameViewportClient({
       ? playersById.get(selectedTile.ownerPlayerId) ?? null
       : null;
 
-  const focusMap = useCallback((q: number, r: number) => {
-    setFocusCoord({ q, r, nonce: Date.now() });
+  const focusMap = useCallback((q: number, r: number, targetZoom?: number) => {
+    setFocusCoord({ q, r, targetZoom, nonce: Date.now() });
     setSelectedCoord({ q, r });
+    if (targetZoom === undefined) {
+      setAtHomeCastleView(false);
+    }
   }, []);
 
   const siegeArena = useSiegeBowlingArena({
@@ -1358,6 +1385,7 @@ export function GameViewportClient({
         setLoopPhaseEndsAtMs(null);
         setLoopBuiltRoadCount((prev) => Math.max(prev, 4));
         if (isGuestPreview) guestPlay.syncLoopRoadBuild(4);
+        recordPmpHookSource("ROAD_BUILD", `공성 도로 4칸 개척 완성 (${opt.label})`);
         siegeArena.visualizeSecondChainStage("ROAD_DONE");
         showToast("ok", "✓ 공성 도로 4칸 완성! 상단 헤더 도로 4/16이 갱신되었습니다.");
       }, opt.buildDurationSec * 1000);
@@ -1383,6 +1411,7 @@ export function GameViewportClient({
         setLoopPhaseEndsAtMs(null);
         setLoopAmbushCleared(true);
         if (isGuestPreview) guestPlay.recordConvoyEscort();
+        recordPmpHookSource("CONVOY_ESCORT", `충차 호위 · 관문 병목 AI 습격 격파 (${opt.label})`);
         soundEngine.playFanfare(false);
         showToast("ok", "🏆 관문 병목 AI 습격 격파 성공! [다음: 성벽 1틱 공방 돌입]을 눌러 진행하세요!");
       }, ambushSec * 1000);
@@ -1409,6 +1438,7 @@ export function GameViewportClient({
       setLoopPhaseEndsAtMs(null);
       setLoopBuiltRoadCount((prev) => Math.max(prev, 4));
       if (isGuestPreview) guestPlay.syncLoopRoadBuild(4);
+      recordPmpHookSource("ROAD_BUILD", "공성 도로 4칸 완공 확인");
       siegeArena.visualizeSecondChainStage("ROAD_DONE");
       showToast("ok", "✓ 공성 도로 4칸 완성! 상단 헤더 도로 4/16이 갱신되었습니다.");
       return;
@@ -1417,6 +1447,7 @@ export function GameViewportClient({
       setLoopPhaseEndsAtMs(null);
       setLoopAmbushCleared(true);
       if (isGuestPreview) guestPlay.recordConvoyEscort();
+      recordPmpHookSource("CONVOY_ESCORT", "관문 병목 AI 습격 격파 및 충차 호위 완주");
       soundEngine.playFanfare(false);
       showToast("ok", "🏆 관문 병목 AI 습격 격파 성공! [다음: 성벽 1틱 공방 돌입]을 눌러 진행하세요!");
     }
@@ -1808,7 +1839,14 @@ export function GameViewportClient({
         }}
         onViewportBoundsChange={setViewportBounds}
         onStrategicZoomChange={setIsStrategicZoom}
-        onZoomTierChange={(tier) => setMapZoomTier(tier)}
+        onZoomTierChange={(tier, zoom) => {
+          setMapZoomTier(tier);
+          const pct = Math.round(zoom * 100);
+          setCurrentZoomPct(pct);
+          if (zoom < 1.25) {
+            setAtHomeCastleView(false);
+          }
+        }}
       />
 
       {/* A-1~3: 삼국지: 천하결전 상단 자원바 + 게스트 플레이 안내 배너(로컬 저장·초기화) + 전황 속보 */}
@@ -1947,34 +1985,80 @@ export function GameViewportClient({
         )}
       </div>
 
-      {/* B-4 & B-5: 좌측 세로 원형 아이콘 열 + 좌하단 큰 원형 [귀환/출성] 버튼 (F-17 전수 연결) */}
-      <LeftRailIconsHud
-        hasPlayer={Boolean(snapshot.myPlayer)}
-        welfareBadgeCount={
-          guestPlay.incomingEnemyMarches.filter((m) => m.status === "INCOMING").length
-        }
-        chronicleBadgeCount={chronicleBadgeCount}
-        isCastleOpen={modal === "CASTLE"}
-        onOpenFormation={() => setModal("MARCH_FORMATION")}
-        onOpenEvents={() => setModal("EVENTS")}
-        onOpenAlliancePolicy={() => setModal("ALLIANCE")}
-        onOpenCommunityLounge={() => setSeasonModalTab("SCHEDULE")}
-        onOpenCosmetics={() => {
-          setAppearanceDefaultTab("COSMETICS");
-          setModal("APPEARANCE");
-        }}
-        onToggleReturnOrExitCastle={() => {
-          if (modal === "CASTLE") {
-            setModal("NONE");
-          } else {
-            if (snapshot.myPlayer) {
-              focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR);
+      {/* B-4 & B-5 & #3 & #4: 좌측 세로 원형 아이콘 열 + 좌하단 큰 원형 [귀환/내성/출성] 버튼 */}
+      {(() => {
+        const homeTroops = snapshot.mySquads
+          .filter((s) => s.status === "IDLE")
+          .reduce((acc, s) => acc + s.troopsCount, 0) + (snapshot.myPlayer?.reserveTroops ?? 0);
+        const homeCap =
+          snapshot.mySquads.reduce((acc, s) => acc + s.maxTroops, 0) +
+          (snapshot.myPlayer?.maxReserveTroops ?? 2000);
+        const castleButtonMode: "RETURN" | "INNER_CASTLE" | "EXIT_CASTLE" =
+          modal === "CASTLE"
+            ? "EXIT_CASTLE"
+            : atHomeCastleView
+              ? "INNER_CASTLE"
+              : "RETURN";
+        return (
+          <LeftRailIconsHud
+            hasPlayer={Boolean(snapshot.myPlayer)}
+            welfareBadgeCount={
+              guestPlay.incomingEnemyMarches.filter((m) => m.status === "INCOMING").length
             }
-            setCastleDefaultTab("CASTLE");
-            setModal("CASTLE");
-          }
-        }}
-      />
+            chronicleBadgeCount={chronicleBadgeCount}
+            isCastleOpen={modal === "CASTLE"}
+            castleButtonMode={castleButtonMode}
+            zoomPercent={currentZoomPct}
+            homeGarrisonTroops={homeTroops}
+            homeGarrisonCap={Math.max(1, homeCap)}
+            onOpenFormation={() => setModal("MARCH_FORMATION")}
+            onOpenEvents={() => setModal("EVENTS")}
+            onOpenAlliancePolicy={() => setModal("ALLIANCE")}
+            onOpenCommunityLounge={() => setSeasonModalTab("SCHEDULE")}
+            onOpenCosmetics={() => {
+              setAppearanceDefaultTab("COSMETICS");
+              setModal("APPEARANCE");
+            }}
+            onToggleReturnOrExitCastle={() => {
+              if (returnToCastleTimerRef.current !== null) {
+                window.clearTimeout(returnToCastleTimerRef.current);
+                returnToCastleTimerRef.current = null;
+              }
+              if (modal === "CASTLE") {
+                // #4: 내성 장면에서 같은 자리 [출성] 버튼 클릭 → 전장 지도로 복귀 (주성 근접 뷰 유지 → 버튼은 [내성])
+                setModal("NONE");
+                setAtHomeCastleView(true);
+                return;
+              }
+              if (atHomeCastleView) {
+                // #4: 주성 도착 상태([내성] 표시) → 내성 장면으로 즉시 진입!
+                setSelectedCoord(null);
+                setCastleDefaultTab("CASTLE");
+                setModal("CASTLE");
+                return;
+              }
+              // #3 & #4: 맵에서 [귀환] 클릭 → 카메라 내 주성 이동 + 근접 줌(155%) → [내성] 표시 → 0.45초 뒤 내성 장면 전환!
+              if (snapshot.myPlayer) {
+                setSelectedCoord(null);
+                setFocusCoord({
+                  q: snapshot.myPlayer.homeQ + 0.5,
+                  r: snapshot.myPlayer.homeR + 0.5,
+                  targetZoom: 1.55,
+                  nonce: Date.now(),
+                });
+                setCurrentZoomPct(155);
+                setMapZoomTier("CLOSE");
+                setAtHomeCastleView(true);
+                returnToCastleTimerRef.current = window.setTimeout(() => {
+                  setCastleDefaultTab("CASTLE");
+                  setModal("CASTLE");
+                  returnToCastleTimerRef.current = null;
+                }, 450);
+              }
+            }}
+          />
+        );
+      })()}
 
       {/* 좌측 상단 여백 내 실시간 출진 행군 HUD (활성 행군이 있을 때만 슬림 표시) */}
       {snapshot.activeMarches.length > 0 && (
@@ -2082,39 +2166,65 @@ export function GameViewportClient({
         </div>
       )}
 
-      {/* 게스트 직접 출진 전투 결과 즉시 확인 바 (승리·패배·손실·연참·상세 전보 바로 열기) */}
-      {isGuestPreview && guestPlay.lastBattleEvent && (
-        <div className="fixed left-1/2 top-[154px] z-40 flex max-w-[92vw] -translate-x-1/2 flex-wrap items-center gap-2 rounded-xl border border-[#DFC186]/70 bg-[#141A24]/95 px-3.5 py-2 text-[11px] text-[#FFF7E2] shadow-2xl backdrop-blur-md">
-          <span
-            className={`rounded px-1.5 py-0.5 text-[10px] font-black ${
-              guestPlay.lastBattleEvent.outcome === "VICTORY"
-                ? "bg-emerald-500 text-ink-950"
-                : "bg-rose-600 text-white"
-            }`}
-          >
-            {guestPlay.lastBattleEvent.outcome === "VICTORY" ? "전투 승리" : "전투 패배 · 산개 귀환"}
+      {/* 게스트 직접 출진 전투 결과 즉시 확인 바 (#6: 이번 전투 단일 값 라벨 명시!) */}
+      {isGuestPreview && guestPlay.lastBattleEvent && (() => {
+        const lastCasualty = resolveBattleCasualtySummary(
+          guestPlay.lastBattleEvent.report.attackerLosses
+        );
+        return (
+          <div className="fixed left-1/2 top-[154px] z-40 flex max-w-[92vw] -translate-x-1/2 flex-wrap items-center gap-2 rounded-xl border border-[#DFC186]/70 bg-[#141A24]/95 px-3.5 py-2 text-[11px] text-[#FFF7E2] shadow-2xl backdrop-blur-md">
+            <span
+              className={`rounded px-1.5 py-0.5 text-[10px] font-black ${
+                guestPlay.lastBattleEvent.outcome === "VICTORY"
+                  ? "bg-emerald-500 text-ink-950"
+                  : "bg-rose-600 text-white"
+              }`}
+            >
+              {guestPlay.lastBattleEvent.outcome === "VICTORY" ? "전투 승리" : "전투 패배 · 산개 귀환"}
+            </span>
+            <span className="font-semibold">
+              ({guestPlay.lastBattleEvent.targetQ}, {guestPlay.lastBattleEvent.targetR}) 이번 전투 손실 -
+              {lastCasualty.totalLosses.toLocaleString()}명 · 이번 전투 부상 회수 +
+              {lastCasualty.woundedRecovered.toLocaleString()}명
+              {guestPlay.lastBattleEvent.streakCount >= 2
+                ? ` · 🔥 누적 ${guestPlay.lastBattleEvent.streakCount}연승`
+                : ""}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setModal("REPORTS");
+                guestPlay.clearLastBattleEvent();
+              }}
+              className="tactics-btn-gold rounded px-2.5 py-0.5 text-[10.5px] font-black"
+            >
+              상세 전보 보기
+            </button>
+            <button
+              type="button"
+              onClick={guestPlay.clearLastBattleEvent}
+              className="rounded border border-slate-600 px-1.5 py-0.5 text-[10px] text-slate-300 hover:text-white"
+            >
+              닫기
+            </button>
+          </div>
+        );
+      })()}
+
+      {/* #9 PMP 훅 5곳 발동 출처 표시 배지 (실제 PMP 미지급 · 플랫폼 배치 연동 예정 · PMC 직접 지급 금지) */}
+      {recentPmpHook && (
+        <div className="fixed right-2 top-[116px] z-40 flex max-w-[92vw] items-center gap-2 rounded-lg border border-emerald-400/60 bg-[#0A1F1B]/95 px-3 py-1.5 text-[10.5px] text-emerald-100 shadow-xl backdrop-blur-md sm:right-4">
+          <span className="rounded bg-emerald-400 px-1.5 py-0.5 font-mono text-[9px] font-black text-slate-950">
+            PMP 훅 · {recentPmpHook.code}
           </span>
-          <span className="font-semibold">
-            ({guestPlay.lastBattleEvent.targetQ}, {guestPlay.lastBattleEvent.targetR}) 손실 -
-            {guestPlay.lastBattleEvent.report.attackerLosses.toLocaleString()}명
-            {guestPlay.lastBattleEvent.streakCount >= 2
-              ? ` · 🔥 ${guestPlay.lastBattleEvent.streakCount}연승`
-              : ""}
+          <span className="leading-snug">
+            출처: <strong className="text-white">{recentPmpHook.actionLabel}</strong> ({recentPmpHook.sourceDetail}) ·{" "}
+            <span className="text-amber-200">기록만 완료(실지급은 플랫폼 배치)</span>
           </span>
           <button
             type="button"
-            onClick={() => {
-              setModal("REPORTS");
-              guestPlay.clearLastBattleEvent();
-            }}
-            className="tactics-btn-gold rounded px-2.5 py-0.5 text-[10.5px] font-black"
-          >
-            상세 전보 보기
-          </button>
-          <button
-            type="button"
-            onClick={guestPlay.clearLastBattleEvent}
-            className="rounded border border-slate-600 px-1.5 py-0.5 text-[10px] text-slate-300 hover:text-white"
+            onClick={() => setRecentPmpHook(null)}
+            className="rounded border border-emerald-500/40 px-1.5 py-0.5 text-[9.5px] text-emerald-200 hover:text-white"
           >
             닫기
           </button>
@@ -2232,7 +2342,7 @@ export function GameViewportClient({
             isPending={isPending}
             roadStepCount={previewRoadSteps.length}
             autoReplaceVictim={autoReplaceVictim}
-            onDispatchMarch={(squadId, q, r, autoReturn, onRoadOverride) => {
+            onDispatchMarch={(squadId, q, r, autoReturn, onRoadOverride, routeMeta) => {
               if (isGuestPreview) {
                 guestPlay.handleDispatchMarch(
                   squadId,
@@ -2240,7 +2350,8 @@ export function GameViewportClient({
                   r,
                   autoReturn,
                   () => setSelectedCoord(null),
-                  onRoadOverride
+                  onRoadOverride,
+                  routeMeta
                 );
                 return;
               }
@@ -2253,6 +2364,7 @@ export function GameViewportClient({
                 }
               );
             }}
+            onStaminaShortToast={(msg) => showToast("err", msg)}
             commandQueues={
               isGuestPreview ? guestPlay.commandQueues : (snapshot.serverCommandQueues ?? {})
             }
@@ -2355,26 +2467,29 @@ export function GameViewportClient({
         </div>
       )}
 
-      {/* 상단 공성 체험 4단계(도로 건설→충차 운송→1틱 공방→함락) 독립 1틱 근접 투입 버튼 (A-1: 즉시 완료 모달 금지!) */}
+      {/* #7 공성 배너 겹침 해소: 중앙 전장 부대와 하단 메뉴를 가리지 않게 상단 슬림 영역(top-[116px])으로 분리 배치! */}
       {siegeArena.siegeStage === "ONE_TICK_READY" && loopStep !== "SECOND_CHAIN_ONE_TICK" && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[164px] z-[30] flex justify-center px-3">
-          <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-xl border-2 border-[#FACC15] bg-[#16120B]/96 px-3.5 py-2 text-xs text-amber-100 shadow-[0_0_28px_rgba(250,204,21,0.45)]">
+        <div className="pointer-events-none fixed inset-x-0 top-[116px] z-[30] flex justify-center px-2 sm:top-[122px]">
+          <div className="pointer-events-auto flex max-w-[94vw] flex-wrap items-center justify-center gap-1.5 rounded-lg border border-[#FACC15]/85 bg-[#16120B]/95 px-2.5 py-1.5 text-[11px] text-amber-100 shadow-[0_6px_22px_rgba(0,0,0,0.82)] sm:max-w-xl sm:gap-2 sm:px-3">
             <span className="font-black text-[#FEF08A]">
-              🛡️ [3/4 1틱 공방 임계선] 원거리 마무리 불가 — 근접 투입 타이밍!
+              🛡️ [3/4 1틱 공방] 원거리 마무리 불가 — 근접 투입!
             </span>
             <button
               type="button"
               onClick={() => siegeArena.executeManualFinalTickCapture("RANGED_SQUAD")}
-              className="rounded border border-slate-500 bg-slate-900 px-2.5 py-1 text-[10.5px] font-bold text-slate-200 hover:bg-slate-800"
+              className="rounded border border-slate-500 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-200 hover:bg-slate-800"
             >
               🏹 원거리 시도
             </button>
             <button
               type="button"
-              onClick={() => siegeArena.executeManualFinalTickCapture("FINAL_TICK_ASSAULT")}
-              className="tactics-btn-gold animate-pulse rounded px-3 py-1 text-[11px] font-black"
+              onClick={() => {
+                const ok = siegeArena.executeManualFinalTickCapture("FINAL_TICK_ASSAULT");
+                if (ok) recordPmpHookSource("CITY_SIEGE", "성채 1틱 공방 근접 막타 함락");
+              }}
+              className="tactics-btn-gold animate-pulse rounded px-2.5 py-0.5 text-[10.5px] font-black"
             >
-              ⚔ 근접 막타 투입! (함락)
+              ⚔ 근접 막타! (함락)
             </button>
           </div>
         </div>
@@ -2459,7 +2574,10 @@ export function GameViewportClient({
                 `🎖️ [${fSpec.shortName} · ${rSpec.name}${rSpec.f2pBoosted ? " ×1.5" : ""}] ${choice.name}(병력 ${choice.startingPower.toLocaleString()}) 72시간 3일천하 참전! 화살표 목표를 점령하세요.`
               );
             }}
-            onOpenSeasonFinale={() => setSeasonModalTab("FINALE")}
+            onOpenSeasonFinale={() => {
+              recordPmpHookSource("SEASON_COMPLETE", "72시간 3일천하 시즌 종료 결산 진입");
+              setSeasonModalTab("FINALE");
+            }}
             onFocusFirstTarget={() => {
               if (firstLoopTarget) {
                 setFocusCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r, nonce: Date.now() });
@@ -2485,6 +2603,7 @@ export function GameViewportClient({
               } else {
                 setLoopOneTickFeedback(null);
                 setLoopSeenSiege(true);
+                recordPmpHookSource("CITY_SIEGE", "성채 1틱 공방 근접 막타 함락");
                 setLoopStep("SECOND_CHAIN_FINALE");
               }
             }}

@@ -488,14 +488,22 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     if (myPlayerId) {
       const me = playersById.get(myPlayerId);
       if (me) {
-        const { x, y } = new HexCoord(me.homeQ, me.homeR).toPixel(HEX_SIZE);
-        if (x >= minX && x <= maxX && y >= minY && y <= maxY) {
+        const p0 = new HexCoord(me.homeQ, me.homeR).toPixel(HEX_SIZE);
+        const p1 = new HexCoord(me.homeQ + 1, me.homeR + 1).toPixel(HEX_SIZE);
+        const mx = (p0.x + p1.x) * 0.5;
+        const my = (p0.y + p1.y) * 0.5;
+        if (mx >= minX && mx <= maxX && my >= minY && my <= maxY) {
+          // #2 내 주성 식별: 축소(전략) 줌에서도 내 주성 깃발·레벨 상시 표시!
+          ctx.fillStyle = "rgba(12, 34, 62, 0.94)";
+          ctx.strokeStyle = "#FACC15";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.roundRect(mx - 44, my - 26, 88, 17, 6);
+          ctx.fill();
+          ctx.stroke();
           ctx.font = "900 9.5px sans-serif";
-          ctx.lineWidth = 2.8;
-          ctx.strokeStyle = "rgba(10, 12, 18, 0.95)";
-          ctx.strokeText("본성 부지", x, y - 18);
-          ctx.fillStyle = "#38BDF8";
-          ctx.fillText("본성 부지", x, y - 18);
+          ctx.fillStyle = "#FEF08A";
+          ctx.fillText(`👑 내 주성 Lv.${me.buildings.hall ?? 1}`, mx, my - 17.5);
         }
       }
     }
@@ -530,10 +538,11 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     });
     const hallLv = p.buildings.hall ?? 1;
     const compactNick = p.nickname.replace(/^\[DEMO\]\s*/i, "");
-    const tag = `Lv.${hallLv} ${compactNick}`;
+    // #2 내 주성 식별: 내 주성에만 "내 주성 Lv.N" 상시 이름표 + 고유 깃발/왕관 마커 + 세력색 맥동 테두리!
+    const tag = isPrioritySelf ? `내 주성 Lv.${hallLv} · ${compactNick}` : `Lv.${hallLv} ${compactNick}`;
     const circleChar =
       style.relation === "SELF"
-        ? "나"
+        ? "주"
         : style.relation === "ALLY"
           ? "맹"
           : style.relation === "NEUTRAL_WARLORD"
@@ -541,10 +550,40 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
             : "군";
     const iconPad = 20;
 
+    // 내 주성 고유 마커 (성채 상단 세력색·황금 깃발 핀 + 맥동 다이아몬드 테두리)
+    if (isPrioritySelf) {
+      const pulse = 0.65 + 0.35 * Math.sin(nowMs / 420);
+      const bob = Math.sin(nowMs / 360) * 2.2;
+      ctx.save();
+      drawHexOutline(ctx, x, y, HEX_SIZE * 1.94, "#38BDF8", 2.4);
+      drawHexOutline(ctx, x, y, HEX_SIZE * 1.86, `rgba(250, 204, 21, ${pulse.toFixed(2)})`, 1.8);
+      // 성채 위 깃발·왕관 마커 (다른 성채와 확실히 구분)
+      const pinY = y - HEX_SIZE * 0.95 + bob;
+      ctx.strokeStyle = "#FACC15";
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(x, y - HEX_SIZE * 0.42);
+      ctx.lineTo(x, pinY - 12);
+      ctx.stroke();
+      ctx.fillStyle = "#0284C7";
+      ctx.strokeStyle = "#FEF08A";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(x - 36, pinY - 22, 72, 16, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = "900 8.5px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#FEF08A";
+      ctx.fillText(`🚩 내 주성 Lv.${hallLv}`, x, pinY - 14);
+      ctx.restore();
+    }
+
     // 한글 포함 정확한 실측 폭 계산 + 좌측 원형 세력 아이콘 여백 확보!
-    ctx.font = "bold 9.5px sans-serif";
-    const w = Math.max(88, Math.ceil(ctx.measureText(tag).width) + 16 + iconPad);
-    const h = 20;
+    ctx.font = isPrioritySelf ? "900 9.5px sans-serif" : "bold 9.5px sans-serif";
+    const w = Math.max(isPrioritySelf ? 124 : 88, Math.ceil(ctx.measureText(tag).width) + 18 + iconPad);
+    const h = isPrioritySelf ? 22 : 20;
 
     const halfWpx = (w * camera.zoom) / 2;
     const clampedSx = Math.max(safeLeft + halfWpx, Math.min(safeRight - halfWpx, centerSx));
@@ -554,16 +593,20 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     const clampedTopSy = Math.max(safeTop, Math.min(safeBottom - h * camera.zoom, rawTopSy));
     const clampedTopY = (clampedTopSy - height / 2 - camera.y) / camera.zoom;
 
-    const placed = labelRegistry.tryPlace(rawDrawX, clampedTopY, w, h, {
-      priority: isPrioritySelf ? LABEL_PRIORITY.MY_UNIT : LABEL_PRIORITY.AI_UNIT,
-      maxShiftSteps: isPrioritySelf ? 3 : 1,
-      hideOnOverlap: !isPrioritySelf,
-    });
+    const placed = isPrioritySelf
+      ? labelRegistry.place(rawDrawX, clampedTopY, w, h, {
+          priority: LABEL_PRIORITY.MY_UNIT,
+        })
+      : labelRegistry.tryPlace(rawDrawX, clampedTopY, w, h, {
+          priority: LABEL_PRIORITY.AI_UNIT,
+          maxShiftSteps: 1,
+          hideOnOverlap: true,
+        });
     if (!placed) return;
 
-    // D-9: 상태 배지(부지 / 주둔)를 이름표 바로 위에 표시!
+    // D-9: 상태 배지(내 주성 / 주둔)를 이름표 바로 위에 표시!
     const homeStatus = isPrioritySelf
-      ? { text: "부지", color: "#38BDF8", bg: "rgba(12, 34, 62, 0.92)" }
+      ? { text: "👑 내 주성", color: "#FEF08A", bg: "rgba(3, 105, 161, 0.96)" }
       : p.factionType === "AI"
         ? { text: "주둔", color: style.hex, bg: "rgba(24, 16, 38, 0.90)" }
         : null;
@@ -1144,8 +1187,10 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     const lenLine = Math.max(1, Math.hypot(dxLine, dyLine));
     const troopType = squadTroopById?.get(march.squadId);
     const marchUnitImg = getSquadUnitSprite(troopType);
-    const avatarR = marchUnitImg ? 10.5 : 17;
-    const unitSz = Math.round(HEX_SIZE * 1.52);
+    const avatarR = marchUnitImg ? 9.5 : 15;
+    // #1 에셋 접지: 행군 부대도 1타일 풋프린트 안(50px)으로 축소 + 발밑 y+11 밀착
+    const unitSz = Math.round(HEX_SIZE * 1.14);
+    const unitGroundY = cm.curY + Math.round(HEX_SIZE * 0.25);
 
     // 23차 #5: 병종별 행군 움직임(기병 질주 / 보병 행진 / 궁병 경보 / 공병·운송 느린 이동) + 진행 방향 좌우 플립!
     const motion =
@@ -1174,27 +1219,47 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
               };
     const facingLeft = dxLine < 0;
 
-    // 23차 #6: 행군 먼지 & 발자국/말굽 이동 흔적 (줌아웃 시 zoomLod.unitSpriteAlpha에 비례해 자연 소멸!)
+    // 23차 #6 · 24차 #8: 행군 먼지 & 발자국/말굽 이동 흔적 — 기본 줌에서 행군 방향이 바로 읽히도록 대비 보강 (줌아웃 시 자연 소멸!)
     if (!isStrategic && zoomLod.unitSpriteAlpha > 0.15) {
       ctx.save();
       ctx.globalAlpha = zoomLod.unitSpriteAlpha;
-      for (let i = 1; i <= 4; i++) {
-        const tp = Math.max(0, cm.progress - i * 0.036);
+      const ux = dxLine / lenLine;
+      const uy = dyLine / lenLine;
+      // 방향성 먼지 꼬리 (부대 뒤쪽에서 퍼지는 황토빛 기류)
+      const tailLen = troopType === "CAVALRY" ? 28 : 20;
+      const dustGrad = ctx.createLinearGradient(
+        cm.curX - ux * 4,
+        unitGroundY - uy * 4,
+        cm.curX - ux * tailLen,
+        unitGroundY - uy * tailLen
+      );
+      dustGrad.addColorStop(0, "rgba(226, 206, 168, 0.54)");
+      dustGrad.addColorStop(1, "rgba(226, 206, 168, 0)");
+      ctx.strokeStyle = dustGrad;
+      ctx.lineWidth = troopType === "CAVALRY" ? 8.5 : 6.2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(cm.curX - ux * 4, unitGroundY - 2);
+      ctx.lineTo(cm.curX - ux * tailLen, unitGroundY - uy * tailLen);
+      ctx.stroke();
+
+      for (let i = 1; i <= 5; i++) {
+        const tp = Math.max(0, cm.progress - i * 0.032);
         const fx = originPx.x + dxLine * tp;
         const fy = originPx.y + dyLine * tp;
-        const perpX = (-dyLine / lenLine) * (i % 2 === 0 ? 3.2 : -3.2);
-        const perpY = (dxLine / lenLine) * (i % 2 === 0 ? 3.2 : -3.2);
-        // 발자국 / 말굽 점
-        ctx.fillStyle = `rgba(120, 92, 60, ${Math.max(0.08, 0.5 - i * 0.1).toFixed(2)})`;
+        const perpX = -uy * (i % 2 === 0 ? 3.2 : -3.2);
+        const perpY = ux * (i % 2 === 0 ? 3.2 : -3.2);
+        // 발자국 / 말굽 점 (방향성 명확하게)
+        ctx.fillStyle = `rgba(92, 68, 42, ${Math.max(0.18, 0.72 - i * 0.11).toFixed(2)})`;
         ctx.beginPath();
-        ctx.ellipse(fx + perpX, fy + 6 + perpY, troopType === "CAVALRY" ? 2.6 : 1.9, 1.3, cm.angle, 0, Math.PI * 2);
+        ctx.ellipse(fx + perpX, fy + 10 + perpY, troopType === "CAVALRY" ? 3.0 : 2.2, 1.5, cm.angle, 0, Math.PI * 2);
         ctx.fill();
         // 흩날리는 모래먼지 퍼프
-        const puffP = (nowMs / 620 + i * 0.24) % 1;
-        const puffR = (troopType === "CAVALRY" ? 4.2 : 3.0) + puffP * 6.5;
-        ctx.fillStyle = `rgba(214, 198, 168, ${((1 - puffP) * 0.34).toFixed(2)})`;
+        const puffP = (nowMs / 560 + i * 0.20) % 1;
+        const puffR = (troopType === "CAVALRY" ? 4.8 : 3.6) + puffP * 6.8;
+        ctx.fillStyle = `rgba(228, 212, 178, ${((1 - puffP) * 0.56).toFixed(2)})`;
         ctx.beginPath();
-        ctx.arc(fx - (dxLine / lenLine) * (puffP * 8), fy + 4 - puffP * 5, puffR, 0, Math.PI * 2);
+        ctx.arc(fx - ux * (puffP * 11), fy + 8 - puffP * 5.5, puffR, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -1242,14 +1307,14 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     }
 
     if (marchUnitImg) {
-      // 2중 타원 접지 그림자
-      ctx.fillStyle = "rgba(4, 7, 6, 0.26)";
+      // #1 에셋 접지: 타일 안쪽 발밑 2중 타원 그림자 + 82.5% 바닥 밀착
+      ctx.fillStyle = "rgba(4, 7, 6, 0.32)";
       ctx.beginPath();
-      ctx.ellipse(cm.curX + 1, cm.curY + 7, 22, 9, 0, 0, Math.PI * 2);
+      ctx.ellipse(cm.curX + 0.8, unitGroundY + 0.8, 16.5, 6.8, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "rgba(4, 7, 6, 0.50)";
+      ctx.fillStyle = "rgba(4, 7, 6, 0.56)";
       ctx.beginPath();
-      ctx.ellipse(cm.curX + 1, cm.curY + 6, 15, 6.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(cm.curX + 0.4, unitGroundY, 11.5, 4.6, 0, 0, Math.PI * 2);
       ctx.fill();
 
       // 기병 질주 속력 잔상선
@@ -1259,15 +1324,15 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         ctx.lineWidth = 1.4;
         for (const oy of [-8, 0]) {
           ctx.beginPath();
-          ctx.moveTo(cm.curX - (dxLine / lenLine) * 14, cm.curY + oy);
-          ctx.lineTo(cm.curX - (dxLine / lenLine) * 28, cm.curY + oy);
+          ctx.moveTo(cm.curX - (dxLine / lenLine) * 14, unitGroundY - 6 + oy);
+          ctx.lineTo(cm.curX - (dxLine / lenLine) * 28, unitGroundY - 6 + oy);
           ctx.stroke();
         }
         ctx.restore();
       }
 
       ctx.save();
-      ctx.translate(cm.curX, cm.curY + 5 + motion.bounceY);
+      ctx.translate(cm.curX, unitGroundY + motion.bounceY);
       if (facingLeft) ctx.scale(-1, 1);
       ctx.rotate(facingLeft ? -motion.tilt : motion.tilt);
       if (isDefeatReturn) ctx.globalAlpha = 0.85;
@@ -1276,7 +1341,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         : isMine
           ? "rgba(96, 165, 250, 0.78)"
           : "rgba(232, 121, 249, 0.65)";
-      ctx.shadowBlur = 6;
+      ctx.shadowBlur = 5;
       ctx.drawImage(
         marchUnitImg,
         -unitSz / 2,

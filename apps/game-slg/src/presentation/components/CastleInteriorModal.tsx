@@ -130,13 +130,19 @@ export function CastleInteriorModal({
     : null;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-2 backdrop-blur-sm">
-      <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/30 bg-[#18202A]/95 px-4 py-2.5">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-gradient-to-b from-[#17120A]/94 via-[#0E131D]/95 to-[#090D14]/96 p-2 pb-20 sm:p-4 sm:pl-24">
+      <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[4px] border-2 border-[#D4AF37]/75 shadow-[0_18px_64px_rgba(0,0,0,0.92)]">
+        {/* #4 내성 진입 장면 헤더 배너 (기존 6종 건물·업그레이드 로직 그대로 유지) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D4AF37]/40 bg-gradient-to-r from-[#261B0D]/98 via-[#192230]/98 to-[#171E2A]/98 px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <span className="rounded bg-[#FACC15] px-2 py-0.5 text-[10px] font-black tracking-wider text-slate-950">
+                🏰 내성 장면
+              </span>
               <Building2 className="h-4 w-4 text-[#DFC186]" />
-              <h2 className="text-sm font-bold text-[#EFE7D6]">{player.nickname} 주성 내정</h2>
+              <h2 className="text-sm font-black text-[#FEF08A]">
+                {player.nickname} 주성 내성 (군왕전 Lv.{player.buildings.hall ?? 1})
+              </h2>
             </div>
             <div className="flex border border-[#4A5B6E]/60 bg-[#141A22] text-xs">
               {(

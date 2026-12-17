@@ -581,7 +581,8 @@ export function useGuestPlayMode({
       r: number,
       autoReturn?: boolean,
       onSuccess?: () => void,
-      onRoadOverride?: boolean
+      onRoadOverride?: boolean,
+      routeMeta?: { readonly distanceTiles: number; readonly routeLabel: string; readonly requiredStamina: number }
     ) => {
       // E-14: 다른 단독 명령을 내리면 해당 부대의 기존 지령대열 자동 중단!
       const hadRunningQueue = Boolean(commandQueuesRef.current[squadId]);
@@ -591,6 +592,8 @@ export function useGuestPlayMode({
         targetR: r,
         autoReturn,
         onRoadOverride,
+        effectiveDistanceTiles: routeMeta?.distanceTiles,
+        routeLabel: routeMeta?.routeLabel,
         loungeSelection: loungeRef.current,
         castleExtraLevels: castleExtraRef.current,
         professionTiers: professionTiersRef.current,

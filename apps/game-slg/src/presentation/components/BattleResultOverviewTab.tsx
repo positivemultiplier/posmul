@@ -263,7 +263,7 @@ export function BattleResultOverviewTab({
               {telemetry.attacker.initialTroops.toLocaleString()}
             </span>
             <span className="text-sky-200">
-              손실: {atkCasualty.totalLosses.toLocaleString()} (부상 +{atkCasualty.woundedRecovered.toLocaleString()})
+              이번 전투 손실: {atkCasualty.totalLosses.toLocaleString()}명 (이번 전투 부상 회수 +{atkCasualty.woundedRecovered.toLocaleString()}명)
             </span>
             <span className="font-sans text-[10px] font-bold text-emerald-300">
               {telemetry.attacker.morale >= 80 ? "공급 충분" : `사기 ${telemetry.attacker.morale}`}
@@ -302,7 +302,7 @@ export function BattleResultOverviewTab({
             <span className="font-sans text-[10px] font-bold text-emerald-300">
               {telemetry.defender.morale >= 80 ? "공급 충분" : `사기 ${telemetry.defender.morale}`}
             </span>
-            <span className="text-rose-200">손실: {telemetry.defender.losses.toLocaleString()}</span>
+            <span className="text-rose-200">이번 전투 적 손실: {telemetry.defender.losses.toLocaleString()}명</span>
             <span className="font-bold text-[#FFF7E2]">
               {telemetry.defender.remainingTroops.toLocaleString()}/
               {telemetry.defender.initialTroops.toLocaleString()}

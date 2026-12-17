@@ -80,7 +80,12 @@ interface HexMapCanvasProps {
   readonly siegeBowlingOverlay?: SiegeBowlingOverlayData | null;
   readonly previewRoadSteps?: ReadonlyArray<{ readonly q: number; readonly r: number }>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
-  readonly focusCoord: { readonly q: number; readonly r: number; readonly nonce: number } | null;
+  readonly focusCoord: {
+    readonly q: number;
+    readonly r: number;
+    readonly targetZoom?: number;
+    readonly nonce: number;
+  } | null;
   readonly highlightedTileKeys: ReadonlySet<string>;
   readonly showTileLevels: boolean;
   readonly showSupplyRange: boolean;
@@ -162,6 +167,7 @@ export function HexMapCanvas({
   const targetCamRef = useRef<TargetCameraState | null>(null);
   const preStrategicZoomRef = useRef<number>(1.0);
   const lastZoomTierRef = useRef<MapZoomTier>("DEFAULT");
+  const lastEmittedZoomPctRef = useRef<number>(100);
   const lastBoundsEmitMsRef = useRef<number>(0);
   const lastBoundsKeyRef = useRef<string>("");
 
@@ -279,12 +285,17 @@ export function HexMapCanvas({
     });
   }, [engineReady, tiles, cities, players, myPlayerId, showSupplyRange]);
 
-  // 3. focusCoord 변경 시 목표 타일을 화면 정중앙으로 확실히 이동 (전략 줌 중이면 기본 줌 1.05x로 자동 복귀)
+  // 3. focusCoord 변경 시 목표 타일을 화면 정중앙으로 확실히 이동 (#3 귀환 시 targetZoom 근접 단계 적용!)
   useEffect(() => {
     if (!focusCoord) return;
     const px = new HexCoord(focusCoord.q, focusCoord.r).toPixel(HEX_SIZE);
     const curZoom = targetCamRef.current?.zoom ?? cameraRef.current.zoom;
-    const nextZoom = curZoom < 0.72 ? 1.05 : curZoom;
+    const nextZoom =
+      focusCoord.targetZoom !== undefined
+        ? clampZoom(focusCoord.targetZoom)
+        : curZoom < 0.72
+          ? 1.05
+          : curZoom;
     velocityRef.current = { vx: 0, vy: 0 };
     dragRef.current.active = false;
     targetCamRef.current = {
@@ -292,11 +303,13 @@ export function HexMapCanvas({
       y: -px.y * nextZoom * ISO_Y,
       zoom: nextZoom,
     };
-    if (curZoom < 0.72) {
-      const nextTier = computeZoomLodState(nextZoom).tier;
+    const nextTier = computeZoomLodState(nextZoom).tier;
+    const nextPct = Math.round(nextZoom * 100);
+    if (lastZoomTierRef.current !== nextTier || lastEmittedZoomPctRef.current !== nextPct) {
       lastZoomTierRef.current = nextTier;
+      lastEmittedZoomPctRef.current = nextPct;
       renderPropsRef.current.onZoomTierChange?.(nextTier, nextZoom);
-      renderPropsRef.current.onStrategicZoomChange?.(false);
+      renderPropsRef.current.onStrategicZoomChange?.(nextZoom < 0.72);
     }
   }, [focusCoord]);
 
@@ -433,10 +446,15 @@ export function HexMapCanvas({
         }
       }
 
-      // C-8: 좌표 이동·휠 줌·버튼 줌 어느 경로로 변해도 현재 실제 cam.zoom과 줌 단계 표시 UI를 100% 실시간 일치!
+      // C-8 · #3: 좌표 이동·휠 줌·버튼 줌 어느 경로로 변해도 현재 실제 cam.zoom(%)과 줌 단계 표시 UI를 실시간 일치!
       const liveTier = computeZoomLodState(cam.zoom).tier;
-      if (lastZoomTierRef.current !== liveTier) {
+      const liveZoomPct = Math.round(cam.zoom * 100);
+      if (
+        lastZoomTierRef.current !== liveTier ||
+        Math.abs(lastEmittedZoomPctRef.current - liveZoomPct) >= 1
+      ) {
         lastZoomTierRef.current = liveTier;
+        lastEmittedZoomPctRef.current = liveZoomPct;
         renderPropsRef.current.onZoomTierChange?.(liveTier, cam.zoom);
         renderPropsRef.current.onStrategicZoomChange?.(cam.zoom < 0.72);
       }

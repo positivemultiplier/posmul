@@ -73,8 +73,11 @@ interface TileInspectorSheetProps {
     q: number,
     r: number,
     autoReturn?: boolean,
-    onRoadOverride?: boolean
+    onRoadOverride?: boolean,
+    routeMeta?: { readonly distanceTiles: number; readonly routeLabel: string; readonly requiredStamina: number }
   ) => void;
+  /** #5: 체력 부족 시 선택 경로 실제 필요/현재 체력과 회복 안내 토스트 발송 (무반응 0건) */
+  readonly onStaminaShortToast?: (message: string) => void;
   readonly commandQueues?: Readonly<Record<string, SquadActiveCommandQueue>>;
   readonly commandQueueDrafts?: Readonly<Record<string, ReadonlyArray<SquadQueueCommandItem>>>;
   readonly onAppendQueueDraft?: (squadId: string, item: Omit<SquadQueueCommandItem, "id">) => void;
@@ -123,7 +126,7 @@ const TERRAIN_KR: Record<string, string> = {
 export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   roadStepCount = 0, autoReplaceVictim = null,
-  onDispatchMarch, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, roadProject = null, onContributeRoad, onContributeCityConvoy, onOpenMyCastle, onOpenMySquad, onClose,
+  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, roadProject = null, onContributeRoad, onContributeCityConvoy, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
   const dispatchableSquads = mySquads.filter(
     (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
@@ -802,16 +805,30 @@ export function TileInspectorSheet({
               <button
                 type="button"
                 disabled={isPending || !activeSquad}
-                onClick={() =>
-                  activeSquad &&
+                onClick={() => {
+                  if (!activeSquad) return;
+                  const chosenLabel = activeRoutePlan?.label ?? (routeMode === "FLANK_DETOUR" ? "도로 우회" : "직행");
+                  const chosenDist = activeRoutePlan?.distanceTiles ?? Math.max(1, marchDistance);
+                  if (isStaminaShort && activeCommanderPg) {
+                    const msg = `[${chosenLabel}] ${activeCommanderPg.general.name}의 체력이 부족합니다 (선택 경로 필요 ${requiredDispatchStamina} · 현재 ${activeCommanderPg.stamina}/100). 막사 회복(분당 +30) 또는 정비 후 출진하세요.`;
+                    if (onStaminaShortToast) {
+                      onStaminaShortToast(msg);
+                      return;
+                    }
+                  }
                   onDispatchMarch(
                     activeSquad.id,
                     effectiveTargetQ,
                     effectiveTargetR,
                     autoReturn,
-                    routeMode === "FLANK_DETOUR" || Boolean(tile.isRoad || roadStepCount > 0)
-                  )
-                }
+                    routeMode === "FLANK_DETOUR" || Boolean(tile.isRoad || roadStepCount > 0),
+                    {
+                      distanceTiles: chosenDist,
+                      routeLabel: chosenLabel,
+                      requiredStamina: requiredDispatchStamina,
+                    }
+                  );
+                }}
                 className={`flex w-full items-center justify-center gap-2 rounded-[2px] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50 ${
                   isStaminaShort
                     ? "border border-rose-400/70 bg-rose-950/85 text-rose-100 hover:bg-rose-900/90"

@@ -41,8 +41,8 @@ export function SiegeVictoryBannerOverlay({
   const objParticle = getKoreanObjectParticle(summary.cityName);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 px-3 backdrop-blur-[2px]">
-      <div className="animate-cutin relative w-full max-w-lg overflow-hidden rounded-[4px] border-2 border-[#D4AF37] bg-gradient-to-b from-[#231911]/98 via-[#161B24]/98 to-[#12161E]/98 p-4 text-slate-100 shadow-[0_0_72px_rgba(250,204,21,0.48)]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 px-3 pb-16 pt-12 backdrop-blur-[2px] sm:py-4">
+      <div className="animate-cutin relative max-h-[82vh] w-full max-w-lg overflow-y-auto rounded-[4px] border-2 border-[#D4AF37] bg-gradient-to-b from-[#231911]/98 via-[#161B24]/98 to-[#12161E]/98 p-4 text-slate-100 shadow-[0_0_72px_rgba(250,204,21,0.48)]">
         {/* 삼국지 금장 모서리 장식 4방 */}
         <span className="pointer-events-none absolute left-1.5 top-1.5 h-3.5 w-3.5 border-l-2 border-t-2 border-[#FEF08A]" />
         <span className="pointer-events-none absolute right-1.5 top-1.5 h-3.5 w-3.5 border-r-2 border-t-2 border-[#FEF08A]" />

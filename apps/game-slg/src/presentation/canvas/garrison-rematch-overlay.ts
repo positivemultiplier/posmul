@@ -222,14 +222,16 @@ export function drawGarrisonedSquadMarkers(
     const accent = squad.accentHex ?? (isEnemy ? "#EF4444" : "#10B981");
     const portraitImg = getCachedPortrait(squad.commanderPortraitUrl);
     const unitImg = getSquadUnitSprite(squad.troopType);
-    const unitSz = Math.round(hexSize * 1.66);
+    // #1 에셋 접지: 주둔 부대를 1타일 다이아몬드 풋프린트 안(52px)으로 축소 + 발밑 y+11 밀착
+    const unitSz = Math.round(hexSize * 1.18);
+    const groundY = y + Math.round(hexSize * 0.25);
     const isLargeCorps = totalUnits >= CORPS_COLLAPSE_THRESHOLD;
     const roleMeta = squad.aiRole ? AI_ROLE_VISUALS[squad.aiRole] : null;
 
     // 주장 원형 초상 칩은 스프라이트 좌상단 어깨 밖으로 분리
-    const chipR = 10.5;
-    const cx = x - unitSz * 0.34;
-    const cy = y - unitSz * 0.48;
+    const chipR = 9.5;
+    const cx = x - unitSz * 0.36;
+    const cy = groundY - unitSz * 0.62;
 
     ctx.save();
 
@@ -322,36 +324,37 @@ export function drawGarrisonedSquadMarkers(
     // Pass 2: 부대 스프라이트 + (비전략 줌 전용) 초상 칩 + 우상단 군단 xN 뱃지
     if (pass === "ALL" || pass === "SPRITES_ONLY") {
       ctx.strokeStyle = accent;
-      ctx.lineWidth = isStrategic ? 2.6 : 2.0;
+      ctx.lineWidth = isStrategic ? 2.4 : 1.8;
       ctx.beginPath();
-      ctx.ellipse(x, y + 6, isStrategic ? 28 : 25, isStrategic ? 12 : 10.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, groundY, isStrategic ? 22 : 19, isStrategic ? 9.5 : 8.0, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      const aura = ctx.createRadialGradient(x, y - 14, 4, x, y - 14, unitSz * 0.54);
+      const aura = ctx.createRadialGradient(x, groundY - 12, 3, x, groundY - 12, unitSz * 0.48);
       aura.addColorStop(
         0,
-        isEnemy ? "rgba(254, 215, 170, 0.28)" : "rgba(167, 243, 208, 0.32)"
+        isEnemy ? "rgba(254, 215, 170, 0.24)" : "rgba(167, 243, 208, 0.28)"
       );
       aura.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = aura;
       ctx.beginPath();
-      ctx.arc(x, y - 14, unitSz * 0.54, 0, Math.PI * 2);
+      ctx.arc(x, groundY - 12, unitSz * 0.48, 0, Math.PI * 2);
       ctx.fill();
 
       if (unitImg) {
-        ctx.fillStyle = "rgba(5, 10, 8, 0.32)";
+        // #1 에셋 접지: 타일 안쪽 발밑 2중 타원 그림자 + 82.5% 접지점 바닥 밀착
+        ctx.fillStyle = "rgba(5, 10, 8, 0.34)";
         ctx.beginPath();
-        ctx.ellipse(x + 2, y + 7, 24, 10.2, 0, 0, Math.PI * 2);
+        ctx.ellipse(x + 1, groundY + 0.8, 17.5, 7.2, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "rgba(4, 7, 6, 0.52)";
+        ctx.fillStyle = "rgba(4, 7, 6, 0.58)";
         ctx.beginPath();
-        ctx.ellipse(x + 1, y + 6, 15.5, 6.8, 0, 0, Math.PI * 2);
+        ctx.ellipse(x + 0.5, groundY, 12.0, 4.8, 0, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.save();
-        ctx.shadowColor = isEnemy ? "rgba(254, 202, 202, 0.56)" : "rgba(167, 243, 208, 0.65)";
-        ctx.shadowBlur = 7;
-        ctx.drawImage(unitImg, x - unitSz / 2, y + 6 - unitSz * MUSE_PROP_ANCHOR_Y, unitSz, unitSz);
+        ctx.shadowColor = isEnemy ? "rgba(254, 202, 202, 0.50)" : "rgba(167, 243, 208, 0.58)";
+        ctx.shadowBlur = 5;
+        ctx.drawImage(unitImg, x - unitSz / 2, groundY - unitSz * MUSE_PROP_ANCHOR_Y, unitSz, unitSz);
         ctx.restore();
       }
 

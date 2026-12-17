@@ -674,8 +674,8 @@ export function FirstSessionLoopOverlay({
             <div className="text-[11px]">
               <p className="font-black text-emerald-300">
                 <Trophy className="mr-1 inline h-3.5 w-3.5 text-amber-300" />
-                ② 첫 전투 승리! ({battleSummary.targetLabel} 점령 · 병력 -{battleSummary.losses} [
-                {formatPct1(battleSummary.lossPct)}] · 식량+{battleSummary.rewardFood} / 목재+{battleSummary.rewardWood})
+                ② 첫 전투 승리! ({battleSummary.targetLabel} 점령 · 이번 전투 손실 -{battleSummary.losses}명 [
+                {formatPct1(battleSummary.lossPct)}] · 이번 전투 보상 식량+{battleSummary.rewardFood} / 목재+{battleSummary.rewardWood})
               </p>
               <p className="mt-0.5 text-[10px] text-amber-100">
                 <strong className="text-[#FEF08A]">직접 선택 필수 (자동 진행 없음):</strong> 아래 두 전략 중 하나를 고르세요.
@@ -1161,7 +1161,7 @@ export function FirstSessionLoopOverlay({
         {step === "SECOND_CHAIN_FINALE" && (
           <div className="space-y-2">
             <div className="rounded border border-emerald-400/50 bg-emerald-950/50 px-2.5 py-1.5 text-[10.5px] font-black text-emerald-200">
-              📊 루프 완주 요약: 총 교전 {totalBattlesFought}회 · 누적 병력 손실 {totalLosses.toLocaleString()}명 · 기부 확정 [{primaryCityName} · {primaryDonationItem} → {primaryDonationRecipient}]
+              📊 루프 완주 요약: 누적 교전 {totalBattlesFought}회 · 누적 병력 손실 {totalLosses.toLocaleString()}명 · 기부 확정 [{primaryCityName} · {primaryDonationItem} → {primaryDonationRecipient}]
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5 text-[11px]">
