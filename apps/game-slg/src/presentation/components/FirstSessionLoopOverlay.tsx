@@ -25,6 +25,7 @@ import {
   PLAYER_LOOP_NUMBERS,
   predictMarchRoutePlans,
   ROAD_ENGINEER_PLAN_OPTIONS,
+  SIEGE_DAY2_SINK_COSTS,
   STARTER_GENERAL_CHOICES,
   type ConvoyEscortOption,
   type FirstLoopTargetTile,
@@ -1011,7 +1012,10 @@ export function FirstSessionLoopOverlay({
                 🚛 [2차 사슬 ② 충차 운송] 완공된 도로 위로 보강 충차를 운송합니다. 호위 부대 편성을 결정하세요!
               </p>
               <p className="text-[10px] text-slate-300">
-                충차는 도로 위에서만 이동하며, 호위가 없으면 속도 저하(×0.55) 및 병목 AI 습격 위험이 급증합니다.
+                충차 1대 제작비(식 {SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.food.toLocaleString()} · 목{" "}
+                {SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.wood.toLocaleString()} · 철{" "}
+                {SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.iron.toLocaleString()} · 석{" "}
+                {SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.stone.toLocaleString()}) + 호위 보급비가 소비됩니다.
               </p>
             </div>
             <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
@@ -1033,6 +1037,9 @@ export function FirstSessionLoopOverlay({
                     className="rounded border border-[#BDA06E]/55 bg-[#17202C]/95 p-2 text-left transition hover:border-[#FACC15] hover:bg-[#1E2A3A]"
                   >
                     <p className="text-[10.5px] font-black text-[#FEF08A]">{opt.label}</p>
+                    <p className="mt-0.5 font-mono text-[9.5px] font-bold text-amber-200">
+                      {opt.supplyCostLabel}
+                    </p>
                     <p className="mt-0.5 font-mono text-[9.5px] font-bold text-sky-300">
                       속도 배율 ×{evalRes.speedMultiplier.toFixed(2)} · 체력 -{opt.staminaExtraCost}
                     </p>

@@ -657,12 +657,14 @@ export class PixiWorldEngine {
       const homeAnchorY = cy + TILE_H * 0.34;
       this.drawContactShadow(sg, cx, homeAnchorY, TILE_W * 0.46, TILE_H * 0.34);
 
-      // #2 내 주성 식별: 내 주성 2×2 풋프린트에만 세력색·황금 이중 발광 테두리 마커 표시!
+      // #1 내 주성 건물 스프라이트·그림자는 2D 최상단 오버레이(Pass 2.5)에서 60fps 직접 렌더링해
+      // WebGL 리빌드 타이밍/텍스처 바인딩 누락을 원천 차단 (여기서는 2×2 석판·외곽 성벽·이중 테두리만 유지!)
       if (p.id === myPlayerId) {
         const haloVerts = getHexVertices(cx, cy, TILE_SIZE * 1.92);
         const haloFlat = haloVerts.flatMap((v) => [v.x, v.y]);
         fg.poly(haloFlat, true).stroke({ width: 4.5, color: 0x38bdf8, alpha: 0.72 });
         fg.poly(haloFlat, true).stroke({ width: 2.0, color: 0xfacc15, alpha: 0.96 });
+        continue;
       }
 
       if (homeTex && homeTex.width > 0) {

@@ -106,6 +106,8 @@ interface HexMapCanvasProps {
   readonly onViewportBoundsChange?: (bounds: ViewportTileBounds) => void;
   readonly onStrategicZoomChange?: (isStrategic: boolean) => void;
   readonly onZoomTierChange?: (tier: MapZoomTier, zoom: number) => void;
+  /** #2 귀환 버튼 흐름 단일 고정: 카메라가 내 주성 근접 줌 범위(≤3.5타일 & ≥125%)에 있는지 실시간 통지 */
+  readonly onHomeProximityChange?: (atHomeCloseView: boolean) => void;
 }
 
 function clampZoom(z: number): number {
@@ -159,6 +161,7 @@ export function HexMapCanvas({
   onViewportBoundsChange,
   onStrategicZoomChange,
   onZoomTierChange,
+  onHomeProximityChange,
 }: HexMapCanvasProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const pixiHostRef = useRef<HTMLDivElement | null>(null);
@@ -173,6 +176,7 @@ export function HexMapCanvas({
   const preStrategicZoomRef = useRef<number>(1.0);
   const lastZoomTierRef = useRef<MapZoomTier>("DEFAULT");
   const lastEmittedZoomPctRef = useRef<number>(100);
+  const lastHomeProximityRef = useRef<boolean>(false);
   const myHomeLabelRectRef = useRef<{
     readonly x: number;
     readonly y: number;
@@ -233,6 +237,7 @@ export function HexMapCanvas({
     onViewportBoundsChange,
     onStrategicZoomChange,
     onZoomTierChange,
+    onHomeProximityChange,
   });
   renderPropsRef.current = {
     tiles,
@@ -262,6 +267,7 @@ export function HexMapCanvas({
     onViewportBoundsChange,
     onStrategicZoomChange,
     onZoomTierChange,
+    onHomeProximityChange,
   };
 
   // 1. PixiJS v8 WebGL 엔진 마운트
@@ -488,6 +494,29 @@ export function HexMapCanvas({
         lastEmittedZoomPctRef.current = liveZoomPct;
         renderPropsRef.current.onZoomTierChange?.(liveTier, cam.zoom);
         renderPropsRef.current.onStrategicZoomChange?.(cam.zoom < 0.72);
+      }
+
+      // #2 귀환 버튼 흐름 단일 고정: 실제 카메라(이동 중에는 목표 카메라)가 주성 근접 줌(≤3.5타일 & ≥125%)인지 판정!
+      const latestForProx = renderPropsRef.current;
+      if (latestForProx.onHomeProximityChange && latestForProx.myPlayerId) {
+        const meProx = latestForProx.players.find((pl) => pl.id === latestForProx.myPlayerId);
+        if (meProx) {
+          const evalCam = targetCamRef.current && !drag.active ? targetCamRef.current : cam;
+          const safeZ = Math.max(0.01, evalCam.zoom);
+          const camWorldX = -evalCam.x / safeZ;
+          const camWorldY = -evalCam.y / (safeZ * ISO_Y);
+          const homePx = resolveFocusWorldPixel({
+            q: meProx.homeQ,
+            r: meProx.homeR,
+            centerSpan2x2: true,
+          });
+          const distPx = Math.hypot(camWorldX - homePx.x, (camWorldY - homePx.y) * 1.5);
+          const nearHomeClose = evalCam.zoom >= 1.25 && distPx <= HEX_SIZE * 3.5;
+          if (lastHomeProximityRef.current !== nearHomeClose) {
+            lastHomeProximityRef.current = nearHomeClose;
+            latestForProx.onHomeProximityChange(nearHomeClose);
+          }
+        }
       }
 
       const rect = wrapper.getBoundingClientRect();

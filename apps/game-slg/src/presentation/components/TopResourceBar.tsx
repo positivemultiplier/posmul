@@ -517,14 +517,24 @@ function ResourceRateChip({
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={iconSrc} alt={label} className="h-3.5 w-3.5 shrink-0 rounded-[2px]" />
       <div className="leading-tight">
+        <div className="flex items-center gap-1">
+          <p
+            className={`font-mono text-[10.5px] font-bold ${isCapped ? "text-rose-200" : "text-[#F5EFE0]"}`}
+            suppressHydrationWarning
+          >
+            {formatCompactNum(value)}
+          </p>
+          {isCapped && (
+            <span className="animate-pulse rounded bg-rose-500/30 px-1 py-px text-[8px] font-black text-rose-200">
+              ⚠️버림
+            </span>
+          )}
+        </div>
         <p
-          className={`font-mono text-[10.5px] font-bold ${isCapped ? "text-rose-200" : "text-[#F5EFE0]"}`}
+          className={`font-mono text-[8.5px] font-semibold ${isCapped ? "text-rose-300" : "text-emerald-300"}`}
           suppressHydrationWarning
         >
-          {formatCompactNum(value)}
-        </p>
-        <p className="font-mono text-[8.5px] font-semibold text-emerald-300" suppressHydrationWarning>
-          {isCapped ? "상한 중단" : `+${formatCompactNum(rate)}/h`}
+          {isCapped ? "상한·생산버림" : `+${formatCompactNum(rate)}/h`}
         </p>
       </div>
     </div>

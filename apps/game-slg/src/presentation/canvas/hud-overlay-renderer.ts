@@ -20,7 +20,7 @@ import {
   type CastleExtraLevels,
 } from "@/domain/services/castle-buildings-policy";
 import { HexCoord, SQUARE_DIRECTIONS } from "@/domain/value-objects/hex-coord";
-import { MUSE_PROP_ANCHOR_Y } from "../assets/muse-square-assets";
+import { MUSE_PROP_ANCHOR_Y, MUSE_SQUARE_ASSETS } from "../assets/muse-square-assets";
 import { drawAllianceRallyMarkers, drawWorldBossMarkers } from "./boss-rally-overlay";
 import { drawWorldCityLabels } from "./city-label-overlay";
 import {
@@ -95,6 +95,14 @@ function getCachedPortrait(url: string | null | undefined): HTMLImageElement | n
   img.onerror = () => portraitCache.set(url, "ERROR");
   img.src = url;
   return null;
+}
+
+/** #1 내 주성 건물 스프라이트 (2D 캔버스 직접 렌더링 — WebGL 리빌드/레이어 누락 원천 차단!) */
+function getCachedHomeCastleSprite(): HTMLImageElement | null {
+  return (
+    getCachedPortrait(MUSE_SQUARE_ASSETS.mainCastle) ??
+    getCachedPortrait(MUSE_SQUARE_ASSETS.castle)
+  );
 }
 
 function getLevelColor(lv: number): string {
@@ -736,6 +744,71 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       labelRegistry,
     });
     ctx.restore();
+  }
+
+  // === PASS 2.5 (#1 내 주성 건물 스프라이트 + 2중 타원 접지 그림자 — 기본/확대 줌에서 다른 성채처럼 상시 표시!) ===
+  if (zoomLod.propDetailAlpha > 0.02 && myPlayerId) {
+    const me = playersById.get(myPlayerId);
+    if (me) {
+      const p0 = new HexCoord(me.homeQ, me.homeR).toPixel(HEX_SIZE);
+      const p1 = new HexCoord(me.homeQ + 1, me.homeR + 1).toPixel(HEX_SIZE);
+      const hx = (p0.x + p1.x) * 0.5;
+      const hy = (p0.y + p1.y) * 0.5;
+      if (hx >= minX && hx <= maxX && hy >= minY && hy <= maxY) {
+        const homeAnchorY = hy + HEX_SIZE * 0.34;
+        const drawSize = HEX_SIZE * 2 * 1.44;
+        const homeImg = getCachedHomeCastleSprite();
+        ctx.save();
+        ctx.globalAlpha = zoomLod.propDetailAlpha;
+        // 2중 타원 접지 그림자 (다른 성채와 동일한 착지감)
+        ctx.fillStyle = "rgba(5, 10, 8, 0.36)";
+        ctx.beginPath();
+        ctx.ellipse(hx + 1.5, homeAnchorY + 1.5, HEX_SIZE * 1.02, HEX_SIZE * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(4, 7, 6, 0.60)";
+        ctx.beginPath();
+        ctx.ellipse(hx + 0.5, homeAnchorY, HEX_SIZE * 0.72, HEX_SIZE * 0.29, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (homeImg) {
+          ctx.drawImage(
+            homeImg,
+            hx - drawSize / 2,
+            homeAnchorY - drawSize * MUSE_PROP_ANCHOR_Y,
+            drawSize,
+            drawSize
+          );
+        } else {
+          // 이미지 로딩 직전 프레임용 2단 기와 주성 즉시 폴백
+          ctx.fillStyle = "#4B3D2A";
+          ctx.strokeStyle = "#FACC15";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(hx - 30, hy - 14, 60, 28, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#1D4ED8";
+          ctx.strokeStyle = "#FEF08A";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(hx - 36, hy - 12);
+          ctx.lineTo(hx, hy - 34);
+          ctx.lineTo(hx + 36, hy - 12);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#D97706";
+          ctx.beginPath();
+          ctx.moveTo(hx - 22, hy - 25);
+          ctx.lineTo(hx, hy - 44);
+          ctx.lineTo(hx + 22, hy - 25);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
   }
 
   // === G-15: 확대(근접) 전용 — 본성 내부 건물명(군왕전 · 연구소 · 병영 · 창고) 부드럽게 표시 ===

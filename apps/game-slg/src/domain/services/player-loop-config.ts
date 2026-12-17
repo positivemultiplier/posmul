@@ -578,11 +578,34 @@ export function calculateDefeatRecoveryPlan(params: {
   };
 }
 
+/**
+ * #4 Day 2 공성 준비 자원 싱크 단일 출처 상수
+ * - 생산량·시작 보유량·상한 공식은 불변, 도로 타일·충차 제작·호위 보급 비용만 조정해
+ *   72시간 표준 총소비를 식량·목재 40,000~55,000 / 철광·석재 28,000~40,000 구간에 안착!
+ */
+export const SIEGE_DAY2_SINK_COSTS = {
+  /** 공성 도로 1타일 기준 비용 (표준 Day 2 = 16타일) */
+  ROAD_PER_TILE_SMALL: { wood: 900, stone: 1250, iron: 250 },
+  ROAD_PER_TILE_MASS: { wood: 1000, stone: 1375, iron: 300 },
+  /** 공성병기(충차) 1대 제작 비용 (표준 Day 2 = 2대 제작) */
+  RAM_CRAFT_PER_UNIT: { food: 1500, wood: 4500, iron: 4200, stone: 2000 },
+  /** 충차 운송 호위 보급 1회 비용 (표준 Day 2 = 균형 호위 3구간 보급) */
+  ESCORT_SUPPLY: {
+    NO_ESCORT: { food: 2400, wood: 0, iron: 400 },
+    LIGHT_ESCORT: { food: 6000, wood: 400, iron: 1200 },
+    HEAVY_ESCORT: { food: 8500, wood: 800, iron: 2000 },
+  },
+} as const;
+
 /** B-5 & B-6: 두 번째 목표 사슬 공병 도로 건설 · 충차 호위 편성 선택지 */
 export interface RoadEngineerPlanOption {
   readonly id: "SMALL_ENG" | "MASS_ENG";
   readonly label: string;
   readonly engineerSquads: number;
+  readonly tileCount: number;
+  readonly woodCost: number;
+  readonly stoneCost: number;
+  readonly ironCost: number;
   readonly costLabel: string;
   readonly buildDurationSec: number;
   readonly riskNote: string;
@@ -591,17 +614,25 @@ export interface RoadEngineerPlanOption {
 export const ROAD_ENGINEER_PLAN_OPTIONS: ReadonlyArray<RoadEngineerPlanOption> = [
   {
     id: "SMALL_ENG",
-    label: "소규모 공병 4부대",
+    label: "소규모 공병 4부대 (도로 4칸)",
     engineerSquads: 4,
-    costLabel: "목재 400 · 석재 300",
+    tileCount: 4,
+    woodCost: SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_SMALL.wood * 4,
+    stoneCost: SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_SMALL.stone * 4,
+    ironCost: SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_SMALL.iron * 4,
+    costLabel: "목재 3,600 · 석재 5,000 · 철광 1,000 (칸당 목900·석1,250·철250)",
     buildDurationSec: 28,
     riskNote: "안전 건설 · 적 습격 위험 낮음 · 완공 28초",
   },
   {
     id: "MASS_ENG",
-    label: "대규모 공병 10부대 (협동 가속)",
+    label: "대규모 공병 10부대 (협동 가속 · 도로 4칸)",
     engineerSquads: 10,
-    costLabel: "목재 700 · 석재 500",
+    tileCount: 4,
+    woodCost: SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_MASS.wood * 4,
+    stoneCost: SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_MASS.stone * 4,
+    ironCost: SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_MASS.iron * 4,
+    costLabel: "목재 4,000 · 석재 5,500 · 철광 1,200 (칸당 목1,000·석1,375·철300)",
     buildDurationSec: 12,
     riskNote: "공병 수 비례 고속 완공(12초) · 밀집 표적 주의",
   },
@@ -613,6 +644,10 @@ export interface ConvoyEscortOption {
   readonly convoySquadCount: number;
   readonly escortSquadCount: number;
   readonly staminaExtraCost: number;
+  readonly supplyFoodCost: number;
+  readonly supplyWoodCost: number;
+  readonly supplyIronCost: number;
+  readonly supplyCostLabel: string;
   readonly summary: string;
 }
 
@@ -623,6 +658,10 @@ export const CONVOY_ESCORT_OPTIONS: ReadonlyArray<ConvoyEscortOption> = [
     convoySquadCount: 10,
     escortSquadCount: 0,
     staminaExtraCost: 0,
+    supplyFoodCost: SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.NO_ESCORT.food,
+    supplyWoodCost: SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.NO_ESCORT.wood,
+    supplyIronCost: SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.NO_ESCORT.iron,
+    supplyCostLabel: "호위 보급: 식량 2,400 · 철광 400",
     summary: "이동 속도 ×0.55 저하 · 병목 AI 습격 시 피해↑ · 체력 보존",
   },
   {
@@ -631,6 +670,10 @@ export const CONVOY_ESCORT_OPTIONS: ReadonlyArray<ConvoyEscortOption> = [
     convoySquadCount: 10,
     escortSquadCount: 2,
     staminaExtraCost: 8,
+    supplyFoodCost: SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.food,
+    supplyWoodCost: SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.wood,
+    supplyIronCost: SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.iron,
+    supplyCostLabel: "호위 보급: 식량 6,000 · 목재 400 · 철광 1,200",
     summary: "이동 속도 ×0.80 · 병목 AI 습격 방어 가능 · 표준 선택",
   },
   {
@@ -639,6 +682,10 @@ export const CONVOY_ESCORT_OPTIONS: ReadonlyArray<ConvoyEscortOption> = [
     convoySquadCount: 10,
     escortSquadCount: 4,
     staminaExtraCost: 15,
+    supplyFoodCost: SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.HEAVY_ESCORT.food,
+    supplyWoodCost: SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.HEAVY_ESCORT.wood,
+    supplyIronCost: SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.HEAVY_ESCORT.iron,
+    supplyCostLabel: "호위 보급: 식량 8,500 · 목재 800 · 철광 2,000",
     summary: "이동 속도 ×1.00 최고속 · 습격 즉시 격퇴 · 체력 추가 -15",
   },
 ];

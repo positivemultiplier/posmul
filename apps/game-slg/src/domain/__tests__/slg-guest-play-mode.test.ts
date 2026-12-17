@@ -15,7 +15,12 @@ import {
 import { applyGuestPreviewSnapshot } from "@/application/guest-preview-snapshot";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import type { CityEntity, GeneralEntity, HexTileEntity } from "@/domain/entities/game-models";
-import { STARTER_GENERAL_CHOICES } from "@/domain/services/player-loop-config";
+import {
+  CONVOY_ESCORT_OPTIONS,
+  ROAD_ENGINEER_PLAN_OPTIONS,
+  SIEGE_DAY2_SINK_COSTS,
+  STARTER_GENERAL_CHOICES,
+} from "@/domain/services/player-loop-config";
 import { computeDisplay72hElapsedSeconds } from "@/domain/services/season-clock.service";
 import {
   classifyChokepointTile,
@@ -2273,5 +2278,38 @@ describe("19차 검토 후속 20건 실측·단일 출처 통합 검증", () => 
     expect(getCastleBuildingLevel(playerWithLv5Warehouse, "warehouse", extraLevels)).toBe(5);
     // 연구소를 Lv.3으로 올리면 지도·내성 모두 Lv.3으로 동기화
     expect(getCastleBuildingLevel(playerWithLv5Warehouse, "academy", { academy: 3, market: 1 })).toBe(3);
+  });
+
+  test("26차 #4 Day 2 공성 준비 자원 싱크 조정 검증 (표준 총소비 식량·목재 40,000~55,000 / 철광·석재 28,000~40,000)", () => {
+    const massRoad = ROAD_ENGINEER_PLAN_OPTIONS.find((o) => o.id === "MASS_ENG")!;
+    const lightEscort = CONVOY_ESCORT_OPTIONS.find((o) => o.id === "LIGHT_ESCORT")!;
+    const ramCraft = SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT;
+
+    // Day 2 공성 준비 싱크 (도로 16칸=4묶음 + 충차 2대 제작 + 균형 호위 3구간 보급)
+    const day2SinkFood = ramCraft.food * 2 + lightEscort.supplyFoodCost * 3;
+    const day2SinkWood = massRoad.woodCost * 4 + ramCraft.wood * 2 + lightEscort.supplyWoodCost * 3;
+    const day2SinkIron = massRoad.ironCost * 4 + ramCraft.iron * 2 + lightEscort.supplyIronCost * 3;
+    const day2SinkStone = massRoad.stoneCost * 4 + ramCraft.stone * 2;
+
+    // 기존 Day 1 + Day 2(내정·징병) + Day 3 고정 소비 + 조정된 Day 2 공성 준비 싱크
+    const totalFood = 6991 + (8497 + day2SinkFood) + 11072;
+    const totalWood = 6961 + (6725 + day2SinkWood) + 7771;
+    const totalIron = 4756 + (5743 + day2SinkIron) + 6562;
+    const totalStone = 3366 + (2887 + day2SinkStone) + 2025;
+
+    expect(totalFood).toBeGreaterThanOrEqual(40000);
+    expect(totalFood).toBeLessThanOrEqual(55000);
+    expect(totalWood).toBeGreaterThanOrEqual(40000);
+    expect(totalWood).toBeLessThanOrEqual(55000);
+    expect(totalIron).toBeGreaterThanOrEqual(28000);
+    expect(totalIron).toBeLessThanOrEqual(40000);
+    expect(totalStone).toBeGreaterThanOrEqual(28000);
+    expect(totalStone).toBeLessThanOrEqual(40000);
+
+    // 생산량·시작 보유량·상한 공식 불변 확인
+    const base = applyGuestPreviewSnapshot(buildMockBaseSnapshot());
+    expect(base.myPlayer!.resources.food).toBe(12000);
+    expect(base.myPlayer!.hourlyRates.food).toBe(1200);
+    expect(base.myPlayer!.storageCap).toBe(50000);
   });
 });

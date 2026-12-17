@@ -45,6 +45,7 @@ import {
   calculateLoopStaminaCost,
   findFirstLoopTargetTile,
   PLAYER_LOOP_NUMBERS,
+  SIEGE_DAY2_SINK_COSTS,
   STARTER_GENERAL_CHOICES,
   type ConvoyEscortOption,
   type FirstVictoryInvestmentChoice,
@@ -228,7 +229,6 @@ export function GameViewportClient({
   const [currentZoomPct, setCurrentZoomPct] = useState<number>(100);
   const [atHomeCastleView, setAtHomeCastleView] = useState<boolean>(false);
   const [recentPmpHook, setRecentPmpHook] = useState<PmpHookAuditRecord | null>(null);
-  const returnToCastleTimerRef = useRef<number | null>(null);
   const recordPmpHookSource = useCallback((code: PmpHookCode, sourceDetail: string) => {
     setRecentPmpHook(createPmpHookAuditRecord(code, sourceDetail));
   }, []);
@@ -1368,16 +1368,24 @@ export function GameViewportClient({
   const handleStartRoadConstruction = useCallback(
     (opt: RoadEngineerPlanOption) => {
       const now = Date.now();
-      const woodCost = opt.id === "MASS_ENG" ? 700 : 400;
-      const stoneCost = opt.id === "MASS_ENG" ? 500 : 300;
+      const woodCost = opt.woodCost;
+      const stoneCost = opt.stoneCost;
+      const ironCost = opt.ironCost;
       setLoopSelectedRoad(opt);
       setLoopMidDecisionNote(null);
       if (isGuestPreview) {
-        guestPlay.syncLoopResourceDelta({ wood: -woodCost, stone: -stoneCost });
+        guestPlay.syncLoopResourceDelta({ wood: -woodCost, stone: -stoneCost, iron: -ironCost });
       } else {
-        setLoopResourceDelta((prev) => ({ ...prev, wood: prev.wood - woodCost, stone: prev.stone - stoneCost }));
+        setLoopResourceDelta((prev) => ({
+          ...prev,
+          wood: prev.wood - woodCost,
+          stone: prev.stone - stoneCost,
+          iron: prev.iron - ironCost,
+        }));
       }
-      setLoopLastResourceReceipt(`공성 도로 건설 소비(${opt.label}): 목재 -${woodCost} · 석재 -${stoneCost}`);
+      setLoopLastResourceReceipt(
+        `공성 도로 건설 소비(${opt.label}): 목재 -${woodCost.toLocaleString()} · 석재 -${stoneCost.toLocaleString()} · 철광 -${ironCost.toLocaleString()}`
+      );
       siegeArena.visualizeSecondChainStage("ROAD_BUILDING");
       setLoopPhaseEndsAtMs(now + opt.buildDurationSec * 1000);
       setLoopStep("SECOND_CHAIN_ROAD_BUILDING");
@@ -1397,8 +1405,31 @@ export function GameViewportClient({
   const handleStartConvoyAndAmbush = useCallback(
     (opt: ConvoyEscortOption) => {
       const now = Date.now();
+      const ramCraft = SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT;
+      const totalFood = ramCraft.food + opt.supplyFoodCost;
+      const totalWood = ramCraft.wood + opt.supplyWoodCost;
+      const totalIron = ramCraft.iron + opt.supplyIronCost;
+      const totalStone = ramCraft.stone;
       setLoopSelectedEscort(opt);
       setLoopStamina((prev) => Math.max(0, prev - opt.staminaExtraCost));
+      if (isGuestPreview) {
+        guestPlay.syncLoopResourceDelta({
+          food: -totalFood,
+          wood: -totalWood,
+          iron: -totalIron,
+          stone: -totalStone,
+        });
+      } else {
+        setLoopResourceDelta((prev) => ({
+          food: prev.food - totalFood,
+          wood: prev.wood - totalWood,
+          iron: prev.iron - totalIron,
+          stone: prev.stone - totalStone,
+        }));
+      }
+      setLoopLastResourceReceipt(
+        `충차 제작+호위 보급(${opt.label}): 식량 -${totalFood.toLocaleString()} · 목재 -${totalWood.toLocaleString()} · 철광 -${totalIron.toLocaleString()} · 석재 -${totalStone.toLocaleString()}`
+      );
       setLoopMidDecisionNote(null);
       setLoopAmbushCleared(false);
       siegeArena.visualizeSecondChainStage("CONVOY_AMBUSH");
@@ -1843,12 +1874,9 @@ export function GameViewportClient({
         onStrategicZoomChange={setIsStrategicZoom}
         onZoomTierChange={(tier, zoom) => {
           setMapZoomTier(tier);
-          const pct = Math.round(zoom * 100);
-          setCurrentZoomPct(pct);
-          if (zoom < 1.25) {
-            setAtHomeCastleView(false);
-          }
+          setCurrentZoomPct(Math.round(zoom * 100));
         }}
+        onHomeProximityChange={setAtHomeCastleView}
       />
 
       {/* A-1~3: 삼국지: 천하결전 상단 자원바 + 게스트 플레이 안내 배너(로컬 저장·초기화) + 전황 속보 */}
@@ -2022,24 +2050,20 @@ export function GameViewportClient({
               setModal("APPEARANCE");
             }}
             onToggleReturnOrExitCastle={() => {
-              if (returnToCastleTimerRef.current !== null) {
-                window.clearTimeout(returnToCastleTimerRef.current);
-                returnToCastleTimerRef.current = null;
-              }
               if (modal === "CASTLE") {
-                // #4: 내성 장면에서 같은 자리 [출성] 버튼 클릭 → 전장 지도로 복귀 (주성 근접 뷰 유지 → 버튼은 [내성])
+                // #2: 출성 → 지도로 복귀하고 카메라는 주성 근접 줌 유지 → 버튼은 [내성] 유지!
                 setModal("NONE");
                 setAtHomeCastleView(true);
                 return;
               }
               if (atHomeCastleView) {
-                // #4: 주성 도착 상태([내성] 표시) → 내성 장면으로 즉시 진입!
+                // #2: 주성 근접 도착 상태([내성] 표시)에서 클릭 → 내성 장면으로 진입!
                 setSelectedCoord(null);
                 setCastleDefaultTab("CASTLE");
                 setModal("CASTLE");
                 return;
               }
-              // #1 · #3 · #4: 맵에서 [귀환] 클릭 → 정수 (homeQ, homeR) + centerSpan2x2로 오류 없이 주성 정중앙 이동 + 근접 줌(155%) → [내성] 표시 → 0.45초 뒤 내성 장면 전환!
+              // #2: [귀환] 클릭 → 주성 중심 지도 도착(근접 줌 155%)만 수행, 버튼이 [내성]으로 전환됨 (자동 모달 오픈 금지!)
               if (snapshot.myPlayer) {
                 setSelectedCoord(null);
                 setFocusCoord({
@@ -2052,11 +2076,6 @@ export function GameViewportClient({
                 setCurrentZoomPct(155);
                 setMapZoomTier("CLOSE");
                 setAtHomeCastleView(true);
-                returnToCastleTimerRef.current = window.setTimeout(() => {
-                  setCastleDefaultTab("CASTLE");
-                  setModal("CASTLE");
-                  returnToCastleTimerRef.current = null;
-                }, 450);
               }
             }}
           />
