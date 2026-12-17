@@ -24,6 +24,10 @@ import type {
   SeasonSettlementEntity,
 } from "@/domain/entities/game-models";
 import { resolveCityDonationInfo } from "@/domain/services/city-siege-policy";
+import { resolveStorageCapBreakdown } from "@/domain/services/castle-buildings-policy";
+import { SIEGE_DAY2_SINK_COSTS } from "@/domain/services/player-loop-config";
+import { computeSyncedResources } from "@/domain/services/resource-sync.service";
+import type { Day2SiegePrepAction } from "@/application/guest-local-engine";
 import {
   computeDisplay72hElapsedSeconds,
   getSeasonPhaseInfo,
@@ -66,6 +70,8 @@ interface SeasonThreeDayModalProps {
   readonly seasonSettlement?: SeasonSettlementEntity | null;
   readonly onFinalizeSeasonSettlement?: () => void;
   readonly persistenceSummary?: UserPersistenceSummary | null;
+  /** #2 Day 2 공성 준비(도로 건설 · 충차 제작 · 호위 보급) 실제 비용 표시 및 자원 차감 실행 */
+  readonly onExecuteDay2SiegePrep?: (action: Day2SiegePrepAction) => void;
   readonly onChangePreviewElapsedSec: (sec: number | null) => void;
   readonly onTogglePreRegister: () => void;
   readonly onOpenLoungeDraft: () => void;
@@ -92,6 +98,7 @@ export function SeasonThreeDayModal({
   seasonSettlement = null,
   onFinalizeSeasonSettlement,
   persistenceSummary = null,
+  onExecuteDay2SiegePrep,
   onChangePreviewElapsedSec,
   onTogglePreRegister,
   onOpenLoungeDraft,
@@ -150,6 +157,16 @@ export function SeasonThreeDayModal({
   const selectedFaction = loungeSelection ? getSeasonFactionSpec(loungeSelection.factionId) : null;
   const selectedRole = loungeSelection ? getSeasonRoleSpec(loungeSelection.roleId) : null;
   const isGuestMode = persistenceSummary?.storageMode === "GUEST_DEMO";
+
+  // #3 오래된 스냅샷 숫자 정리: 상단바(TopResourceBar)와 100% 동일한 실시간 동기화 자원 숫자 사용!
+  const myPlayer = myPlayerId ? players.find((p) => p.id === myPlayerId) ?? null : null;
+  const liveResourcesLabel = useMemo(() => {
+    if (!myPlayer) return persistenceSummary?.resourcesSummary ?? "미생성";
+    const cap = resolveStorageCapBreakdown(myPlayer.buildings?.warehouse ?? 2).totalCap;
+    const speed = isGuestMode ? Math.max(1, season.speedMultiplier ?? 1) : 1;
+    const synced = computeSyncedResources({ ...myPlayer, storageCap: cap }, speed, nowMs);
+    return `식량 ${synced.food.toLocaleString()} · 목재 ${synced.wood.toLocaleString()} · 철광 ${synced.iron.toLocaleString()} · 석재 ${synced.stone.toLocaleString()} (상한 ${cap.toLocaleString()})`;
+  }, [myPlayer, isGuestMode, season.speedMultiplier, nowMs, persistenceSummary?.resourcesSummary]);
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm">
@@ -371,6 +388,74 @@ export function SeasonThreeDayModal({
                 })}
               </div>
 
+              {/* #2 Day 2 공성 준비 자원 싱크 실행 패널 (도로 타일 · 충차 제작 · 호위 보급 비용 명시 + 클릭 시 실제 자원 차감!) */}
+              {onExecuteDay2SiegePrep && myPlayer && (
+                <div className="rounded-[4px] border border-amber-400/55 bg-[#191E2A] p-3 text-[10.5px]">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-black text-[#FEF08A]">
+                      🏗️ Day 2 공성 준비 실행 (도로 건설 · 충차 제작 · 호위 보급 — 클릭 시 즉시 자원 차감)
+                    </span>
+                    <span className="font-mono text-[9.5px] text-amber-200/90">
+                      단일 출처: SIEGE_DAY2_SINK_COSTS
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <button
+                      type="button"
+                      onClick={() => onExecuteDay2SiegePrep({ kind: "ROAD_TILE", tileCount: 1, planId: "SMALL_ENG" })}
+                      className="rounded border border-sky-400/55 bg-sky-950/55 p-2 text-left transition hover:border-sky-300 hover:bg-sky-900/65"
+                    >
+                      <p className="font-black text-sky-200">🛣️ 공성 도로 1칸 건설</p>
+                      <p className="mt-0.5 font-mono text-[9.5px] text-white">
+                        목재 {SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_SMALL.wood.toLocaleString()} · 석재{" "}
+                        {SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_SMALL.stone.toLocaleString()} · 철광{" "}
+                        {SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_SMALL.iron.toLocaleString()}
+                      </p>
+                      <p className="mt-0.5 text-[9px] text-sky-200/80">
+                        4칸 묶음 기준 목3,600·석5,000·철1,000
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onExecuteDay2SiegePrep({ kind: "CRAFT_RAM", count: 1 })}
+                      className="rounded border border-amber-400/55 bg-amber-950/55 p-2 text-left transition hover:border-amber-300 hover:bg-amber-900/65"
+                    >
+                      <p className="font-black text-amber-200">🪵 보강 충차 1대 제작</p>
+                      <p className="mt-0.5 font-mono text-[9.5px] text-white">
+                        식 {SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.food.toLocaleString()} · 목{" "}
+                        {SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.wood.toLocaleString()} · 철{" "}
+                        {SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.iron.toLocaleString()} · 석{" "}
+                        {SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.stone.toLocaleString()}
+                      </p>
+                      <p className="mt-0.5 text-[9px] text-amber-200/80">
+                        성채 1틱 공방 돌파용 공성병기 제작
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onExecuteDay2SiegePrep({
+                          kind: "ESCORT_SUPPLY",
+                          optionId: "LIGHT_ESCORT",
+                          cityId: primaryCity?.id,
+                        })
+                      }
+                      className="rounded border border-emerald-400/55 bg-emerald-950/55 p-2 text-left transition hover:border-emerald-300 hover:bg-emerald-900/65"
+                    >
+                      <p className="font-black text-emerald-200">🛡️ 충차 호위 보급 (균형)</p>
+                      <p className="mt-0.5 font-mono text-[9.5px] text-white">
+                        식량 {SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.food.toLocaleString()} · 목재{" "}
+                        {SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.wood.toLocaleString()} · 철광{" "}
+                        {SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.iron.toLocaleString()}
+                      </p>
+                      <p className="mt-0.5 text-[9px] text-emerald-200/80">
+                        {primaryCity?.name ?? "낙양"} 충차 호위 +35pt 반영
+                      </p>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* D-13 · D-14 · D-15: 계정 저장 구조(게스트 분리) & 활동 PMP 지급 연결 지점 */}
               {persistenceSummary && (
                 <div className="rounded-[4px] border border-slate-700/80 bg-[#141C28] p-3 text-[10.5px]">
@@ -383,7 +468,7 @@ export function SeasonThreeDayModal({
                     </span>
                   </div>
                   <p className="mt-1 text-slate-300">
-                    자원: <span className="font-mono text-amber-200">{persistenceSummary.resourcesSummary}</span>
+                    현재 자원(상단바 동일): <span className="font-mono text-amber-200">{liveResourcesLabel}</span>
                   </p>
                   <p className="mt-0.5 text-[10px] text-slate-400">{persistenceSummary.isolationNote}</p>
 

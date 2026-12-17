@@ -78,6 +78,7 @@ import {
   PLAYER_LOOP_NUMBERS,
   predictMarchRoutePlans,
   resolveEffectiveDefenderPower,
+  SIEGE_DAY2_SINK_COSTS,
   type FirstVictoryInvestmentChoice,
   type StarterGeneralChoice,
 } from "@/domain/services/player-loop-config";
@@ -132,6 +133,9 @@ export interface GuestCityPatch {
   readonly ownerAllianceId?: string | null;
   readonly occupiedAt?: string | null;
   readonly status?: CityEntity["status"];
+  readonly convoyProgress?: number;
+  readonly convoyTarget?: number;
+  readonly oneTickReady?: boolean;
 }
 
 export interface GuestSquadStreakState {
@@ -3849,5 +3853,211 @@ export function guestAbortCommandQueue(params: {
     commandQueues: nextQueues,
     report,
     message: `🛑 ${report.summary}`,
+  };
+}
+
+export type Day2SiegePrepAction =
+  | {
+      readonly kind: "ROAD_TILE";
+      readonly tileCount?: number;
+      readonly planId?: "SMALL_ENG" | "MASS_ENG";
+      readonly targetQ?: number;
+      readonly targetR?: number;
+    }
+  | {
+      readonly kind: "CRAFT_RAM";
+      readonly count?: number;
+    }
+  | {
+      readonly kind: "ESCORT_SUPPLY";
+      readonly optionId?: "NO_ESCORT" | "LIGHT_ESCORT" | "HEAVY_ESCORT";
+      readonly cityId?: string;
+    };
+
+/**
+ * #2 Day 2 공성 준비 자원 싱크(도로 건설 · 충차 제작 · 호위 보급) 단일 실행 엔진
+ * - SIEGE_DAY2_SINK_COSTS 상수 기준으로 실행 전 비용과 실제 차감량을 100% 일치시킴
+ */
+export function guestExecuteDay2SiegePrepAction(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly tilePatches: Record<string, GuestTilePatch>;
+  readonly cityPatches: Record<string, GuestCityPatch>;
+  readonly action: Day2SiegePrepAction;
+  readonly nowMs?: number;
+}):
+  | {
+      readonly ok: true;
+      readonly snapshot: WorldSnapshotDto;
+      readonly tilePatches: Record<string, GuestTilePatch>;
+      readonly cityPatches: Record<string, GuestCityPatch>;
+      readonly cost: { readonly food: number; readonly wood: number; readonly iron: number; readonly stone: number };
+      readonly before: { readonly food: number; readonly wood: number; readonly iron: number; readonly stone: number };
+      readonly after: { readonly food: number; readonly wood: number; readonly iron: number; readonly stone: number };
+      readonly roadsAdded: number;
+      readonly convoysAdded: number;
+      readonly message: string;
+    }
+  | { readonly ok: false; readonly error: string } {
+  const rawPlayer = params.snapshot.myPlayer;
+  if (!rawPlayer) return { ok: false, error: "플레이어 정보가 없습니다." };
+
+  const nowMs = params.nowMs ?? Date.now();
+  const speed = Math.max(1, params.snapshot.season.speedMultiplier ?? 1);
+  const syncedCap = resolveStorageCapBreakdown(rawPlayer.buildings?.warehouse ?? 2).totalCap;
+  const syncedPlayer: PlayerEntity = {
+    ...syncGuestPlayerResources({ ...rawPlayer, storageCap: syncedCap }, nowMs, speed),
+    storageCap: syncedCap,
+  };
+
+  const before = {
+    food: syncedPlayer.resources.food,
+    wood: syncedPlayer.resources.wood,
+    iron: syncedPlayer.resources.iron,
+    stone: syncedPlayer.resources.stone,
+  };
+
+  let cost = { food: 0, wood: 0, iron: 0, stone: 0 };
+  let label = "";
+  let roadsAdded = 0;
+  let convoysAdded = 0;
+
+  if (params.action.kind === "ROAD_TILE") {
+    const cnt = Math.max(1, Math.round(params.action.tileCount ?? 1));
+    const unit =
+      params.action.planId === "MASS_ENG"
+        ? SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_MASS
+        : SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_SMALL;
+    cost = { food: 0, wood: unit.wood * cnt, iron: unit.iron * cnt, stone: unit.stone * cnt };
+    label = `공성 도로 ${cnt}칸 건설`;
+    roadsAdded = cnt;
+  } else if (params.action.kind === "CRAFT_RAM") {
+    const cnt = Math.max(1, Math.round(params.action.count ?? 1));
+    const unit = SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT;
+    cost = {
+      food: unit.food * cnt,
+      wood: unit.wood * cnt,
+      iron: unit.iron * cnt,
+      stone: unit.stone * cnt,
+    };
+    label = `보강 충차 ${cnt}대 제작`;
+  } else {
+    const optId = params.action.optionId ?? "LIGHT_ESCORT";
+    const unit = SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY[optId];
+    cost = { food: unit.food, wood: unit.wood, iron: unit.iron, stone: 0 };
+    label =
+      optId === "HEAVY_ESCORT"
+        ? "충차 철벽 호위 보급"
+        : optId === "NO_ESCORT"
+          ? "충차 무호위 보급"
+          : "충차 균형 호위 보급";
+    convoysAdded = 1;
+  }
+
+  if (
+    before.food < cost.food ||
+    before.wood < cost.wood ||
+    before.iron < cost.iron ||
+    before.stone < cost.stone
+  ) {
+    return {
+      ok: false,
+      error: `[${label}] 자원이 부족합니다 (필요: 식${cost.food.toLocaleString()}·목${cost.wood.toLocaleString()}·철${cost.iron.toLocaleString()}·석${cost.stone.toLocaleString()}).`,
+    };
+  }
+
+  const after = {
+    food: before.food - cost.food,
+    wood: before.wood - cost.wood,
+    iron: before.iron - cost.iron,
+    stone: before.stone - cost.stone,
+  };
+
+  const nextPlayer: PlayerEntity = {
+    ...syncedPlayer,
+    resources: {
+      ...syncedPlayer.resources,
+      ...after,
+    },
+    lastSyncedAt: new Date(nowMs).toISOString(),
+  };
+
+  let nextTiles = params.snapshot.tiles;
+  let nextTilePatches = { ...params.tilePatches };
+  let nextCities = params.snapshot.cities;
+  let nextCityPatches = { ...params.cityPatches };
+
+  const action = params.action;
+  if (action.kind === "ROAD_TILE") {
+    const { targetQ, targetR } = action;
+    if (targetQ !== undefined && targetR !== undefined) {
+      const k = `${targetQ},${targetR}`;
+      nextTiles = params.snapshot.tiles.map((t) =>
+        t.q === targetQ && t.r === targetR
+          ? { ...t, isRoad: true, ownerPlayerId: t.ownerPlayerId ?? nextPlayer.id }
+          : t
+      );
+      nextTilePatches[k] = {
+        ...(nextTilePatches[k] ?? {}),
+        isRoad: true,
+        ownerPlayerId: nextPlayer.id,
+      };
+    } else {
+      const marked = guestMarkRoadTilesNearHome(
+        { ...params.snapshot, myPlayer: nextPlayer },
+        nextTilePatches,
+        roadsAdded
+      );
+      nextTiles = marked.snapshot.tiles;
+      nextTilePatches = marked.tilePatches;
+    }
+  } else if (action.kind === "ESCORT_SUPPLY") {
+    const { cityId } = action;
+    const targetCity =
+      (cityId
+        ? params.snapshot.cities.find((c) => c.id === cityId)
+        : params.snapshot.cities[0]) ?? null;
+    if (targetCity) {
+      const nextTarget = targetCity.convoyTarget ?? 100;
+      const nextProgress = Math.min(nextTarget, (targetCity.convoyProgress ?? 0) + 35);
+      const nextOneTick = nextProgress >= nextTarget;
+      nextCities = params.snapshot.cities.map((c) =>
+        c.id === targetCity.id
+          ? { ...c, convoyProgress: nextProgress, convoyTarget: nextTarget, oneTickReady: nextOneTick }
+          : c
+      );
+      nextCityPatches[targetCity.id] = {
+        ...(nextCityPatches[targetCity.id] ?? {}),
+        convoyProgress: nextProgress,
+        convoyTarget: nextTarget,
+        oneTickReady: nextOneTick,
+      };
+    }
+  }
+
+  const nextSnapshot: WorldSnapshotDto = {
+    ...params.snapshot,
+    tiles: nextTiles,
+    cities: nextCities,
+    myPlayer: nextPlayer,
+    players: [...params.snapshot.players.filter((p) => p.id !== nextPlayer.id), nextPlayer],
+  };
+
+  const parts: string[] = [];
+  if (cost.food > 0) parts.push(`식량 -${cost.food.toLocaleString()}(${before.food.toLocaleString()}→${after.food.toLocaleString()})`);
+  if (cost.wood > 0) parts.push(`목재 -${cost.wood.toLocaleString()}(${before.wood.toLocaleString()}→${after.wood.toLocaleString()})`);
+  if (cost.iron > 0) parts.push(`철광 -${cost.iron.toLocaleString()}(${before.iron.toLocaleString()}→${after.iron.toLocaleString()})`);
+  if (cost.stone > 0) parts.push(`석재 -${cost.stone.toLocaleString()}(${before.stone.toLocaleString()}→${after.stone.toLocaleString()})`);
+
+  return {
+    ok: true,
+    snapshot: nextSnapshot,
+    tilePatches: nextTilePatches,
+    cityPatches: nextCityPatches,
+    cost,
+    before,
+    after,
+    roadsAdded,
+    convoysAdded,
+    message: `✓ [${label}] 완료! ${parts.join(" · ")}`,
   };
 }

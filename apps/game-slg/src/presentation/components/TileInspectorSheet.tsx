@@ -33,6 +33,7 @@ import {
   formatMarchSecondsLabel,
   predictMarchRoutePlans,
   resolveEffectiveDefenderPower,
+  SIEGE_DAY2_SINK_COSTS,
   type MarchRouteMode,
 } from "@/domain/services/player-loop-config";
 import {
@@ -504,6 +505,11 @@ export function TileInspectorSheet({
               }}
             />
           </div>
+          <p className="mt-1 font-mono text-[9.5px] text-sky-200/90">
+            1칸 비용: 목재 {SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_SMALL.wood.toLocaleString()} · 석재{" "}
+            {SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_SMALL.stone.toLocaleString()} · 철광{" "}
+            {SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_SMALL.iron.toLocaleString()}
+          </p>
           <button
             type="button"
             disabled={isPending}
@@ -513,7 +519,7 @@ export function TileInspectorSheet({
             }}
             className="mt-2 w-full rounded-[2px] border border-sky-400/60 bg-sky-900/65 px-2.5 py-1.5 text-[11px] font-bold text-sky-100 hover:bg-sky-800/75 disabled:opacity-45"
           >
-            공병 도로 건설 기여 (+50pt · 공병 역할 ×1.5)
+            공성 도로 건설 (목900·석1,250·철250 · 공병 ×1.5)
           </button>
         </div>
       )}
@@ -538,6 +544,11 @@ export function TileInspectorSheet({
               }}
             />
           </div>
+          <p className="mt-1 font-mono text-[9.5px] text-amber-200/90">
+            호위 보급 비용: 식량 {SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.food.toLocaleString()} · 목재{" "}
+            {SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.wood.toLocaleString()} · 철광{" "}
+            {SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.iron.toLocaleString()}
+          </p>
           <button
             type="button"
             disabled={isPending}
@@ -547,7 +558,7 @@ export function TileInspectorSheet({
             }}
             className="mt-2 w-full rounded-[2px] border border-amber-400/65 bg-amber-900/65 px-2.5 py-1.5 text-[11px] font-bold text-amber-100 hover:bg-amber-800/75 disabled:opacity-45"
           >
-            충차 운송·호위 기여 (+35pt · 공병/운송 ×1.5)
+            충차 운송·호위 보급 (식6,000·목400·철1,200 · +35pt)
           </button>
         </div>
       )}

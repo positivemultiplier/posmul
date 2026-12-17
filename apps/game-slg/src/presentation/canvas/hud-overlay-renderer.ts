@@ -746,7 +746,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.restore();
   }
 
-  // === PASS 2.5 (#1 내 주성 건물 스프라이트 + 2중 타원 접지 그림자 — 기본/확대 줌에서 다른 성채처럼 상시 표시!) ===
+  // === PASS 2.5 (#1 내 주성 건물 스프라이트 — 2×2 다이아몬드 중앙 꽉 채움 · 런타임 타원 그림자 제거!) ===
   if (zoomLod.propDetailAlpha > 0.02 && myPlayerId) {
     const me = playersById.get(myPlayerId);
     if (me) {
@@ -755,21 +755,12 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const hx = (p0.x + p1.x) * 0.5;
       const hy = (p0.y + p1.y) * 0.5;
       if (hx >= minX && hx <= maxX && hy >= minY && hy <= maxY) {
-        const homeAnchorY = hy + HEX_SIZE * 0.34;
-        const drawSize = HEX_SIZE * 2 * 1.44;
+        // 2×2 다이아몬드 전체 폭 176px(±88), 하단 꼭짓점 hy+44px에 512×512 받침대(하단 82.5%·가로 86%)를 정확히 중앙 밀착!
+        const homeAnchorY = hy + HEX_SIZE * 0.90;
+        const drawSize = HEX_SIZE * 2 * 2.15;
         const homeImg = getCachedHomeCastleSprite();
         ctx.save();
         ctx.globalAlpha = zoomLod.propDetailAlpha;
-        // 2중 타원 접지 그림자 (다른 성채와 동일한 착지감)
-        ctx.fillStyle = "rgba(5, 10, 8, 0.36)";
-        ctx.beginPath();
-        ctx.ellipse(hx + 1.5, homeAnchorY + 1.5, HEX_SIZE * 1.02, HEX_SIZE * 0.42, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "rgba(4, 7, 6, 0.60)";
-        ctx.beginPath();
-        ctx.ellipse(hx + 0.5, homeAnchorY, HEX_SIZE * 0.72, HEX_SIZE * 0.29, 0, 0, Math.PI * 2);
-        ctx.fill();
-
         if (homeImg) {
           ctx.drawImage(
             homeImg,
@@ -784,24 +775,24 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
           ctx.strokeStyle = "#FACC15";
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.roundRect(hx - 30, hy - 14, 60, 28, 4);
+          ctx.roundRect(hx - 36, hy - 12, 72, 32, 4);
           ctx.fill();
           ctx.stroke();
           ctx.fillStyle = "#1D4ED8";
           ctx.strokeStyle = "#FEF08A";
           ctx.lineWidth = 1.4;
           ctx.beginPath();
-          ctx.moveTo(hx - 36, hy - 12);
+          ctx.moveTo(hx - 44, hy - 8);
           ctx.lineTo(hx, hy - 34);
-          ctx.lineTo(hx + 36, hy - 12);
+          ctx.lineTo(hx + 44, hy - 8);
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
           ctx.fillStyle = "#D97706";
           ctx.beginPath();
-          ctx.moveTo(hx - 22, hy - 25);
+          ctx.moveTo(hx - 26, hy - 22);
           ctx.lineTo(hx, hy - 44);
-          ctx.lineTo(hx + 22, hy - 25);
+          ctx.lineTo(hx + 26, hy - 22);
           ctx.closePath();
           ctx.fill();
           ctx.stroke();

@@ -26,19 +26,7 @@ export function drawDifferentiatedCity(
   const profile = getNpcCityProfile(city);
   const cityLv = profile.level;
 
-  // 23차 #15: 거점 성채 2중 타원 접지 그림자 (지도 위에 떠 보이지 않게 착지감 강화!)
-  ctx.save();
-  ctx.fillStyle = "rgba(4, 7, 12, 0.28)";
-  ctx.beginPath();
-  ctx.ellipse(x, y + 11 * scale, 28 * scale, 12 * scale, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "rgba(4, 7, 12, 0.48)";
-  ctx.beginPath();
-  ctx.ellipse(x, y + 9 * scale, 21 * scale, 8.5 * scale, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
-  // 성채 오라
+  // 성채 오라 (건물 런타임 타원 그림자 제거 — 에셋 자체 받침대·음영 사용)
   const auraR = hexSize * (isImperial ? 1.25 : isMetro ? 1.05 : 0.9);
   const aura = ctx.createRadialGradient(x, y, 4, x, y, auraR);
   aura.addColorStop(

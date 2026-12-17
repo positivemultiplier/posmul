@@ -19,7 +19,9 @@ import {
   guestCreateRally,
   guestDispatchMarch,
   guestDonateAllianceTech,
+  guestExecuteDay2SiegePrepAction,
   guestFieldSupply,
+  type Day2SiegePrepAction,
   guestHealWounded,
   guestInstantFinishCastleUpgrade,
   guestJoinAlliance,
@@ -1458,6 +1460,42 @@ export function useGuestPlayMode({
     [setSnapshot, showToast]
   );
 
+  const handleExecuteDay2SiegePrep = useCallback(
+    (action: Day2SiegePrepAction) => {
+      const res = guestExecuteDay2SiegePrepAction({
+        snapshot: snapshotRef.current,
+        tilePatches: tilePatchesRef.current,
+        cityPatches: cityPatchesRef.current,
+        action,
+      });
+      if (!res.ok) {
+        showToast("err", res.error);
+        return false;
+      }
+      setSnapshot(res.snapshot);
+      setTilePatches(res.tilePatches);
+      setCityPatches(res.cityPatches);
+      if (res.roadsAdded > 0) {
+        setEventLedger((prev) => ({ ...prev, roadsBuilt: prev.roadsBuilt + res.roadsAdded }));
+        setEventLedgerByDay((prev) =>
+          recordEventActionForDay(prev, currentDayRef.current, { roadsBuilt: res.roadsAdded })
+        );
+        setAllianceContributionPoints((prev) => prev + res.roadsAdded * 20);
+      }
+      if (res.convoysAdded > 0) {
+        setEventLedger((prev) => ({ ...prev, convoysEscorted: prev.convoysEscorted + res.convoysAdded }));
+        setEventLedgerByDay((prev) =>
+          recordEventActionForDay(prev, currentDayRef.current, { convoysEscorted: res.convoysAdded })
+        );
+        setAllianceContributionPoints((prev) => prev + 60);
+      }
+      soundEngine.playConscriptDone();
+      showToast("ok", res.message);
+      return true;
+    },
+    [setSnapshot, showToast]
+  );
+
   const handleClearCommandQueueDrafts = useCallback(() => {
     setCommandQueueDrafts({});
     soundEngine.playClick();
@@ -1492,6 +1530,7 @@ export function useGuestPlayMode({
     syncLoopResourceDelta,
     syncLoopRoadBuild,
     recordConvoyEscort,
+    handleExecuteDay2SiegePrep,
     handleStartExpedition,
     handleResolveExpeditionChoice,
     handleClaimSeasonEvent,

@@ -2308,8 +2308,16 @@ export function GameViewportClient({
             setSelectedCoord(null);
           }}
           onContributeCityConvoy={
-            !isGuestPreview
+            isGuestPreview
               ? (cityId) => {
+                  const ok = guestPlay.handleExecuteDay2SiegePrep({
+                    kind: "ESCORT_SUPPLY",
+                    optionId: "LIGHT_ESCORT",
+                    cityId,
+                  });
+                  if (ok) recordPmpHookSource("CONVOY_ESCORT", `${selectedCity.name} 충차 호위 보급`);
+                }
+              : (cityId) => {
                   startTransition(async () => {
                     const res = await contributeCitySiegeConvoyAction({ cityId, points: 35 });
                     if (!res.ok) {
@@ -2317,6 +2325,7 @@ export function GameViewportClient({
                       return;
                     }
                     setSnapshot(res.data.snapshot);
+                    recordPmpHookSource("CONVOY_ESCORT", `${selectedCity.name} 충차 호위 보급`);
                     showToast(
                       "ok",
                       res.data.oneTickReady
@@ -2325,7 +2334,6 @@ export function GameViewportClient({
                     );
                   });
                 }
-              : undefined
           }
           onFieldSupply={isGuestPreview ? guestPlay.handleFieldSupply : s6.handleFieldSupply}
           onOpenRecruit={() => {
@@ -2422,8 +2430,18 @@ export function GameViewportClient({
               ) ?? null
             }
             onContributeRoad={
-              !isGuestPreview
+              isGuestPreview
                 ? (q, r) => {
+                    const ok = guestPlay.handleExecuteDay2SiegePrep({
+                      kind: "ROAD_TILE",
+                      tileCount: 1,
+                      planId: "SMALL_ENG",
+                      targetQ: q,
+                      targetR: r,
+                    });
+                    if (ok) recordPmpHookSource("ROAD_BUILD", `(${q},${r}) 공성 도로 1칸 건설`);
+                  }
+                : (q, r) => {
                     startTransition(async () => {
                       const res = await contributeRoadProjectAction({ q, r, points: 50 });
                       if (!res.ok) {
@@ -2431,6 +2449,7 @@ export function GameViewportClient({
                         return;
                       }
                       setSnapshot(res.data.snapshot);
+                      recordPmpHookSource("ROAD_BUILD", `(${q},${r}) 공유 도로 건설 기여`);
                       showToast(
                         "ok",
                         res.data.completed
@@ -2439,11 +2458,18 @@ export function GameViewportClient({
                       );
                     });
                   }
-                : undefined
             }
             onContributeCityConvoy={
-              !isGuestPreview
+              isGuestPreview
                 ? (cityId) => {
+                    const ok = guestPlay.handleExecuteDay2SiegePrep({
+                      kind: "ESCORT_SUPPLY",
+                      optionId: "LIGHT_ESCORT",
+                      cityId,
+                    });
+                    if (ok) recordPmpHookSource("CONVOY_ESCORT", "충차 운송·호위 보급");
+                  }
+                : (cityId) => {
                     startTransition(async () => {
                       const res = await contributeCitySiegeConvoyAction({ cityId, points: 35 });
                       if (!res.ok) {
@@ -2451,6 +2477,7 @@ export function GameViewportClient({
                         return;
                       }
                       setSnapshot(res.data.snapshot);
+                      recordPmpHookSource("CONVOY_ESCORT", "충차 운송·호위 보급");
                       showToast(
                         "ok",
                         res.data.oneTickReady
@@ -2459,7 +2486,6 @@ export function GameViewportClient({
                       );
                     });
                   }
-                : undefined
             }
             onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
             onFieldSupply={isGuestPreview ? guestPlay.handleFieldSupply : s6.handleFieldSupply}
@@ -2809,6 +2835,19 @@ export function GameViewportClient({
           myGenerals: season1Snapshot.myGenerals,
           loungeSelection,
         })}
+        onExecuteDay2SiegePrep={
+          isGuestPreview
+            ? (action) => {
+                const ok = guestPlay.handleExecuteDay2SiegePrep(action);
+                if (!ok) return;
+                if (action.kind === "ROAD_TILE") {
+                  recordPmpHookSource("ROAD_BUILD", "Day 2 패널 공성 도로 건설");
+                } else if (action.kind === "ESCORT_SUPPLY") {
+                  recordPmpHookSource("CONVOY_ESCORT", "Day 2 패널 충차 호위 보급");
+                }
+              }
+            : undefined
+        }
         onChangePreviewElapsedSec={(sec) => setSeasonPreviewElapsedSec(sec)}
         onTogglePreRegister={() => {
           if (!isGuestPreview) {

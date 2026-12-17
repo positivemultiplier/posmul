@@ -554,14 +554,7 @@ export class PixiWorldEngine {
       // #1 에셋 접지: 512×512 하단 82.5% 접지점을 다이아몬드 타일 면 안쪽(y + TILE_H * 0.24)에 밀착!
       const groundY = y + TILE_H * 0.24;
 
-      this.drawContactShadow(
-        sg,
-        x,
-        groundY,
-        Math.min(TILE_W * 0.24, drawW * 0.30),
-        Math.min(TILE_H * 0.20, drawW * 0.13)
-      );
-
+      // #1: 에셋 자체에 받침대·음영이 구워져 있으므로 건물·프롭 런타임 타원 접지 그림자 제거!
       const sprite = new PIXI.Sprite(resolved.tex);
       sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
       sprite.x = x;
@@ -609,7 +602,6 @@ export class PixiWorldEngine {
       if (tex) {
         const spanTiles = radius >= 2 ? 2.05 : 1.28;
         const anchorY = y + TILE_H * (radius >= 2 ? 0.62 : 0.36);
-        this.drawContactShadow(sg, x, anchorY, TILE_W * spanTiles * 0.24, TILE_H * spanTiles * 0.18);
 
         const sprite = new PIXI.Sprite(tex);
         sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
@@ -654,11 +646,9 @@ export class PixiWorldEngine {
         kind: "HOME_CASTLE",
       });
 
-      const homeAnchorY = cy + TILE_H * 0.34;
-      this.drawContactShadow(sg, cx, homeAnchorY, TILE_W * 0.46, TILE_H * 0.34);
+      const homeAnchorY = cy + TILE_H * 0.90;
 
-      // #1 내 주성 건물 스프라이트·그림자는 2D 최상단 오버레이(Pass 2.5)에서 60fps 직접 렌더링해
-      // WebGL 리빌드 타이밍/텍스처 바인딩 누락을 원천 차단 (여기서는 2×2 석판·외곽 성벽·이중 테두리만 유지!)
+      // #1 내 주성 건물 스프라이트는 2D 최상단 오버레이(Pass 2.5)에서 2×2 다이아몬드 중앙을 채워 직접 렌더링!
       if (p.id === myPlayerId) {
         const haloVerts = getHexVertices(cx, cy, TILE_SIZE * 1.92);
         const haloFlat = haloVerts.flatMap((v) => [v.x, v.y]);
@@ -672,8 +662,7 @@ export class PixiWorldEngine {
         sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
         sprite.x = cx;
         sprite.y = homeAnchorY;
-        // 2×2 다이아몬드 성벽(폭 2×TILE_W = 176px) 내부를 당당히 채우는 1.38×TILE_W 스케일
-        const scale = (TILE_W * 1.38) / homeTex.width;
+        const scale = (TILE_W * 2.10) / homeTex.width;
         sprite.scale.set(scale, scale);
         if (p.factionType === "AI") {
           sprite.tint = p.aiTier === "L2_WARLORD" ? 0xfde68a : 0xe9d5ff;
@@ -717,7 +706,6 @@ export class PixiWorldEngine {
       const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
       const span = bt === "FORT" ? 0.62 : bt === "WATCHTOWER" ? 0.54 : 0.54;
       const anchorY = y + TILE_H * 0.26;
-      this.drawContactShadow(sg, x, anchorY, TILE_W * span * 0.30, TILE_H * span * 0.22);
 
       const sprite = new PIXI.Sprite(tex);
       sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);

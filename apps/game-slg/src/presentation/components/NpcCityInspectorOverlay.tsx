@@ -36,6 +36,7 @@ import {
   resolveCityDonationInfo,
 } from "@/domain/services/city-siege-policy";
 import { getCityFootprintRadius } from "@/domain/services/map-footprint-policy";
+import { SIEGE_DAY2_SINK_COSTS } from "@/domain/services/player-loop-config";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
 import type { CreateRallyInput } from "./ChronicleAndBossModal";
@@ -480,8 +481,8 @@ export function NpcCityInspectorOverlay({
           {onContributeCityConvoy && (
             <CityCommandButton
               icon={<Flame className="h-4 w-4 text-orange-300" />}
-              label="충차 호위"
-              sub={`${city.convoyProgress ?? 0}/${city.convoyTarget ?? 100}${city.oneTickReady ? " · 1틱 준비" : ""}`}
+              label="충차 호위 보급"
+              sub={`${city.convoyProgress ?? 0}/${city.convoyTarget ?? 100} · 식${SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.food.toLocaleString()}·목${SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.wood}·철${SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.iron.toLocaleString()}`}
               disabled={isPending || !myPlayer}
               onClick={() => {
                 soundEngine.playWarDrum();

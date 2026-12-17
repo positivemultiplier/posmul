@@ -1,4 +1,6 @@
 import type { PlayerEntity, PlayerGeneralEntity, SeasonConfig } from "../entities/game-models";
+import { resolveStorageCapBreakdown } from "./castle-buildings-policy";
+import { computeSyncedResources } from "./resource-sync.service";
 import type { SeasonLoungeSelection } from "./season-macro-policy";
 
 /**
@@ -90,6 +92,7 @@ export function buildUserPersistenceSummary(params: {
   readonly player: PlayerEntity | null;
   readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
   readonly loungeSelection: SeasonLoungeSelection | null;
+  readonly nowMs?: number;
 }): UserPersistenceSummary {
   const isServerBacked = params.isAuthenticated && !params.isGuestPreview && Boolean(params.player);
   const roleMap: Record<string, string> = {
@@ -103,9 +106,22 @@ export function buildUserPersistenceSummary(params: {
     ? `${factionMap[params.loungeSelection.factionId] ?? params.loungeSelection.factionId} · ${roleMap[params.loungeSelection.roleId] ?? params.loungeSelection.roleId}`
     : "라운지 미선택";
 
-  const res = params.player?.resources;
-  const resourcesSummary = res
-    ? `식량 ${res.food.toLocaleString()} · 목재 ${res.wood.toLocaleString()} · 철광 ${res.iron.toLocaleString()} · 석재 ${res.stone.toLocaleString()}`
+  // #3 오래된 스냅샷 숫자 정리: TopResourceBar와 동일한 computeSyncedResources + 창고 상한 공식 사용!
+  const effectiveSpeed = params.isGuestPreview
+    ? Math.max(1, params.season.speedMultiplier ?? 1)
+    : 1;
+  const syncedRes = params.player
+    ? computeSyncedResources(
+        {
+          ...params.player,
+          storageCap: resolveStorageCapBreakdown(params.player.buildings?.warehouse ?? 2).totalCap,
+        },
+        effectiveSpeed,
+        params.nowMs ?? Date.now()
+      )
+    : null;
+  const resourcesSummary = syncedRes
+    ? `식량 ${syncedRes.food.toLocaleString()} · 목재 ${syncedRes.wood.toLocaleString()} · 철광 ${syncedRes.iron.toLocaleString()} · 석재 ${syncedRes.stone.toLocaleString()}`
     : "미생성";
 
   return {

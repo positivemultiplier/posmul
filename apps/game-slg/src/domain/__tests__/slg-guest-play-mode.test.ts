@@ -5,6 +5,7 @@ import {
   guestApplyLoungeSelection,
   guestConfigureSquad,
   guestDispatchMarch,
+  guestExecuteDay2SiegePrepAction,
   guestMarkRoadTilesNearHome,
   guestRecallSquad,
   guestRecruitTroops,
@@ -30,6 +31,7 @@ import {
 } from "@/domain/services/strategic-terrain-policy";
 import {
   buildScopedStorageKey,
+  buildUserPersistenceSummary,
   createPmpHookAuditRecord,
   PMP_ACTIVITY_HOOK_POINTS,
   type PmpHookCode,
@@ -2311,5 +2313,74 @@ describe("19차 검토 후속 20건 실측·단일 출처 통합 검증", () => 
     expect(base.myPlayer!.resources.food).toBe(12000);
     expect(base.myPlayer!.hourlyRates.food).toBe(1200);
     expect(base.myPlayer!.storageCap).toBe(50000);
+  });
+
+  test("27차 #2 · #3 검증: 도로 건설·충차 제작·호위 보급 실제 자원 차감 + 상태 저장 줄 상단바 동기화 일치", () => {
+    const base = applyGuestPreviewSnapshot(buildMockBaseSnapshot());
+    const init = createInitialGuestPlayState(base);
+    let snap = applyGuestPlayStateToSnapshot(base, init);
+    const t0 = Date.parse(snap.myPlayer!.lastSyncedAt);
+
+    // 시작 자원: 식량 12,000 · 목재 12,000 · 철광 10,000 · 석재 10,000
+    // 1) 공성 도로 1칸 건설 (목 -900 · 석 -1,250 · 철 -250)
+    const rRoad = guestExecuteDay2SiegePrepAction({
+      snapshot: snap,
+      tilePatches: {},
+      cityPatches: {},
+      action: { kind: "ROAD_TILE", tileCount: 1, planId: "SMALL_ENG" },
+      nowMs: t0,
+    });
+    expect(rRoad.ok).toBe(true);
+    if (!rRoad.ok) return;
+    expect(rRoad.before).toEqual({ food: 12000, wood: 12000, iron: 10000, stone: 10000 });
+    expect(rRoad.after).toEqual({ food: 12000, wood: 11100, iron: 9750, stone: 8750 });
+    snap = rRoad.snapshot;
+
+    // 2) 보강 충차 1대 제작 (식 -1,500 · 목 -4,500 · 철 -4,200 · 석 -2,000)
+    const rRam = guestExecuteDay2SiegePrepAction({
+      snapshot: snap,
+      tilePatches: rRoad.tilePatches,
+      cityPatches: rRoad.cityPatches,
+      action: { kind: "CRAFT_RAM", count: 1 },
+      nowMs: t0,
+    });
+    expect(rRam.ok).toBe(true);
+    if (!rRam.ok) return;
+    expect(rRam.after).toEqual({ food: 10500, wood: 6600, iron: 5550, stone: 6750 });
+    snap = rRam.snapshot;
+
+    // 3) 충차 균형 호위 보급 1회 (식 -6,000 · 목 -400 · 철 -1,200)
+    const rEscort = guestExecuteDay2SiegePrepAction({
+      snapshot: snap,
+      tilePatches: rRam.tilePatches,
+      cityPatches: rRam.cityPatches,
+      action: { kind: "ESCORT_SUPPLY", optionId: "LIGHT_ESCORT", cityId: snap.cities[0]?.id },
+      nowMs: t0,
+    });
+    expect(rEscort.ok).toBe(true);
+    if (!rEscort.ok) return;
+    expect(rEscort.after).toEqual({ food: 4500, wood: 6200, iron: 4350, stone: 6750 });
+    expect(rEscort.snapshot.cities[0]?.convoyProgress).toBe(35);
+
+    // #3: 창고 Lv.5(상한 80,000)에서 24시간 경과 시 오래된 스냅샷(철광 68,859·석재 63,350)이 아니라
+    // 상단바와 100% 동일한 실시간 동기화 값(80,000/80,000)이 상태 저장 줄에 표시되어야 함!
+    const stalePlayer = {
+      ...snap.myPlayer!,
+      buildings: { ...snap.myPlayer!.buildings, warehouse: 5 },
+      storageCap: 80000,
+      resources: { food: 72000, wood: 72000, iron: 68859, stone: 63350, gold: 5000 },
+      lastSyncedAt: new Date(t0).toISOString(),
+    };
+    const summary24h = buildUserPersistenceSummary({
+      isAuthenticated: false,
+      isGuestPreview: true,
+      season: { ...snap.season, speedMultiplier: 1 },
+      player: stalePlayer,
+      myGenerals: snap.myGenerals,
+      loungeSelection: null,
+      nowMs: t0 + 24 * 3600_000,
+    });
+    expect(summary24h.resourcesSummary).toContain("철광 80,000");
+    expect(summary24h.resourcesSummary).toContain("석재 80,000");
   });
 });
