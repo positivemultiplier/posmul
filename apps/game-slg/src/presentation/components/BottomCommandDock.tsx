@@ -40,6 +40,7 @@ interface BottomCommandDockProps {
   readonly onOpenRanking?: () => void;
   readonly onOpenRoleProfession?: () => void;
   readonly onOpenCommunityLounge?: () => void;
+  readonly onOpenArenaStrategist?: () => void;
   readonly onOpenSettings?: () => void;
   readonly onFocusHome: () => void;
 }
@@ -69,6 +70,7 @@ export function BottomCommandDock({
   onOpenRanking,
   onOpenRoleProfession,
   onOpenCommunityLounge,
+  onOpenArenaStrategist,
 }: BottomCommandDockProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -102,6 +104,13 @@ export function BottomCommandDock({
               </button>
             </div>
             <div className="grid grid-cols-4 gap-1.5">
+              {onOpenArenaStrategist && (
+                <MiniDrawerBtn
+                  icon={<Trophy className="h-4 w-4 text-yellow-300" />}
+                  label="연무·군사"
+                  onClick={() => runAndClose(onOpenArenaStrategist)}
+                />
+              )}
               <MiniDrawerBtn
                 icon={<Briefcase className="h-4 w-4 text-sky-300" />}
                 label="직업"

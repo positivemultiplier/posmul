@@ -125,6 +125,10 @@ import { SLG_MILESTONES_STORAGE_KEY, SlgMilestoneHud } from "./SlgMilestoneHud";
 import { TileInspectorSheet } from "./TileInspectorSheet";
 import { TopResourceBar } from "./TopResourceBar";
 
+const ArenaAndStrategistModal = dynamic(
+  () => import("./ArenaAndStrategistModal").then((m) => m.ArenaAndStrategistModal),
+  { ssr: false }
+);
 const DevTestSuiteDrawer = dynamic(
   () => import("./DevTestSuiteDrawer").then((m) => m.DevTestSuiteDrawer),
   { ssr: false }
@@ -241,6 +245,7 @@ export function GameViewportClient({
     return null;
   });
   const [seasonModalTab, setSeasonModalTab] = useState<SeasonThreeDayTab | null>(null);
+  const [arenaModalTab, setArenaModalTab] = useState<"ARENA" | "STRATEGIST" | null>(null);
   const [worldAtlasOpen, setWorldAtlasOpen] = useState<boolean>(false);
   const [multiplayerRoomOpen, setMultiplayerRoomOpen] = useState<boolean>(false);
   const [awaySummary, setAwaySummary] = useState<AwayReconnectSummary | null>(null);
@@ -2026,6 +2031,7 @@ export function GameViewportClient({
             homeGarrisonTroops={homeTroops}
             homeGarrisonCap={Math.max(1, homeCap)}
             onOpenFormation={() => setModal("MARCH_FORMATION")}
+            onOpenArenaStrategist={() => setArenaModalTab("ARENA")}
             onOpenEvents={() => setModal("EVENTS")}
             onOpenAlliancePolicy={() => setModal("ALLIANCE")}
             onOpenCommunityLounge={() => setSeasonModalTab("SCHEDULE")}
@@ -2761,8 +2767,20 @@ export function GameViewportClient({
           setModal("PROFESSION");
         }}
         onOpenCommunityLounge={() => setSeasonModalTab("SCHEDULE")}
+        onOpenArenaStrategist={() => setArenaModalTab("ARENA")}
         onOpenSettings={() => setModal("SETTINGS")}
         onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
+      />
+
+      {/* Phase A: 1일 연무전(24시간 Bo3) × AI 군사(3안 추천) 통합 모달 */}
+      <ArenaAndStrategistModal
+        open={arenaModalTab !== null}
+        player={snapshot.myPlayer}
+        allGenerals={season1Snapshot.allGenerals}
+        myGenerals={season1Snapshot.myGenerals}
+        defaultTab={arenaModalTab ?? "ARENA"}
+        onNotify={(kind, message) => showToast(kind, message)}
+        onClose={() => setArenaModalTab(null)}
       />
 
       {/* F-11~14: 천하지도 전체 화면 모달 (성지·전투·동맹·개인 탭 / 9종 필터 / 동맹·진영 색상 토글 / 좌표 이동) */}

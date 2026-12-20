@@ -5,6 +5,7 @@ import {
   Compass,
   Gift,
   Swords,
+  Trophy,
 } from "lucide-react";
 import { soundEngine } from "../assets/sound-engine";
 
@@ -21,6 +22,7 @@ interface LeftRailIconsHudProps {
   readonly homeGarrisonTroops?: number;
   readonly homeGarrisonCap?: number;
   readonly onOpenFormation: () => void;
+  readonly onOpenArenaStrategist?: () => void;
   readonly onOpenEvents: () => void;
   readonly onOpenAlliancePolicy?: () => void;
   readonly onOpenCommunityLounge?: () => void;
@@ -29,7 +31,7 @@ interface LeftRailIconsHudProps {
 }
 
 /**
- * 삼국지: 천하결전 기준 좌측 슬림 아이콘 열(핵심 2개: 행군포진 · 이벤트) + 좌하단 큰 원형 [귀환/내성/출성] 버튼
+ * 삼국지: 천하결전 기준 좌측 슬림 아이콘 열(핵심 3개: 행군포진 · 연무·군사 · 이벤트) + 좌하단 큰 원형 [귀환/내성/출성] 버튼
  * - 지도 시야 90% 확보를 위해 동맹계책·공식라운지·구독치장은 하단 [▲ 더보기] 서랍으로 통합
  */
 export function LeftRailIconsHud({
@@ -41,6 +43,7 @@ export function LeftRailIconsHud({
   homeGarrisonTroops = 0,
   homeGarrisonCap = 2000,
   onOpenFormation,
+  onOpenArenaStrategist,
   onOpenEvents,
   onToggleReturnOrExitCastle,
 }: LeftRailIconsHudProps) {
@@ -57,6 +60,18 @@ export function LeftRailIconsHud({
       accent: "border-sky-400/55 text-sky-200",
       onClick: onOpenFormation,
     },
+    ...(onOpenArenaStrategist
+      ? [
+          {
+            id: "arena",
+            label: "연무·군사",
+            icon: Trophy,
+            badge: 0,
+            accent: "border-yellow-400/70 text-yellow-200",
+            onClick: onOpenArenaStrategist,
+          },
+        ]
+      : []),
     {
       id: "events",
       label: "이벤트",
