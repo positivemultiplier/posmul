@@ -153,7 +153,6 @@ export function drawCityFortressRampart(
   const radius = tier === 1 ? MAP_HEX_SIZE * 2.5 : tier === 2 ? MAP_HEX_SIZE * 1.65 : MAP_HEX_SIZE * 1.35;
   const verts = getHexVertices(cx, cy, radius);
   const flatOuter = verts.flatMap((v) => [v.x, v.y]);
-  g.ellipse(cx + 8, cy + 12, radius * 1.05, radius * 0.55).fill({ color: 0x0a1008, alpha: 0.28 });
   g.poly(flatOuter, true).stroke({ width: 1.5, color: bannerColorNum, alpha: 0.5 });
 }
 

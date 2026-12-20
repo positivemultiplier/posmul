@@ -58,6 +58,7 @@ interface NpcCityInspectorOverlayProps {
   readonly onDispatchMarch: (squadId: string, q: number, r: number, autoReturn?: boolean) => void;
   readonly onCreateRally?: (input: CreateRallyInput) => void;
   readonly onContributeCityConvoy?: (cityId: string) => void;
+  readonly onCraftSiegeRam?: () => void;
   readonly onFieldSupply?: (squadId: string) => void;
   readonly onOpenRecruit: () => void;
   readonly onOpenEntrust: () => void;
@@ -96,6 +97,7 @@ export function NpcCityInspectorOverlay({
   onDispatchMarch,
   onCreateRally,
   onContributeCityConvoy,
+  onCraftSiegeRam,
   onFieldSupply,
   onOpenRecruit,
   onOpenEntrust,
@@ -196,17 +198,15 @@ export function NpcCityInspectorOverlay({
             </p>
           </div>
 
-          <div className="max-h-[46vh] space-y-2.5 overflow-y-auto p-3 text-[11px]">
-            {/* 주둔 수비군(다부대) · 성벽 내구도 · 3단계 공성 가이드 카드 */}
-            <div className="space-y-2 rounded-[2px] border border-orange-400/45 bg-gradient-to-b from-[#23191A] to-[#161B23] p-2.5">
+          <div className="max-h-[46vh] space-y-2 overflow-y-auto p-3 text-[11px]">
+            {/* 핵심 3지표: 수비군 · 성벽 · 기부/예측 */}
+            <div className="space-y-1.5 rounded-[2px] border border-orange-400/45 bg-gradient-to-b from-[#23191A] to-[#161B23] p-2.5">
               <div className="flex items-center justify-between text-[10.5px]">
                 <span className="flex items-center gap-1 font-black text-orange-200">
-                  <Shield className="h-3.5 w-3.5 text-rose-400" />
-                  성채 주둔 수비군 ({garrisonStatus.commanderTitle})
+                  <Shield className="h-3.5 w-3.5 text-rose-400" /> 수비군
                 </span>
                 <span className="font-mono font-bold text-rose-200">
-                  {garrisonStatus.aliveSquads}/{garrisonStatus.totalSquads} 부대 ·{" "}
-                  {garrisonStatus.currentTroops.toLocaleString()}명
+                  {garrisonStatus.aliveSquads}/{garrisonStatus.totalSquads}부대 · {garrisonStatus.currentTroops.toLocaleString()}
                 </span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/65">
@@ -222,9 +222,9 @@ export function NpcCityInspectorOverlay({
               </div>
 
               <div className="flex items-center justify-between pt-0.5 text-[10.5px]">
-                <span className="font-bold text-amber-200">🧱 성벽 내구도</span>
+                <span className="font-bold text-amber-200">🧱 성벽</span>
                 <span className="font-mono font-bold text-[#FFF3D1]">
-                  {city.currentDurability.toLocaleString()} / {city.maxDurability.toLocaleString()} ({durabilityPct}%)
+                  {city.currentDurability.toLocaleString()}/{city.maxDurability.toLocaleString()} ({durabilityPct}%)
                 </span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/65">
@@ -234,39 +234,33 @@ export function NpcCityInspectorOverlay({
                 />
               </div>
 
-              <div className="space-y-1 rounded-[2px] border border-[#445263]/65 bg-black/35 px-2 py-1.5 text-[10px] leading-relaxed text-[#CBD6E2]">
-                <div>
-                  <span className="font-bold text-amber-300">공성 루프 규칙:</span>{" "}
-                  ① 공병 수 비례 도로 건설 → ② 충차 도로 운송(호위 없으면 감속) → ③ 성벽 최종 1틱 공방(원거리만으로 마무리 불가, 근접 결전 필수)
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[9.5px]">
-                  <span className="rounded border border-sky-400/50 bg-sky-950/70 px-1.5 py-0.5 font-bold text-sky-200">
-                    {garrisonStatus.isUnderSiege || city.status === "HOLDING" || city.status === "DONATED"
-                      ? "🔒 예측 마켓 마감 (공성 개시 전 마감 규칙)"
-                      : "⏱ 공성 예측 마켓: 공성 개시 전 마감"}
-                  </span>
-                  {(() => {
-                    const don = resolveCityDonationInfo(city);
-                    return (
-                      <span className="rounded border border-emerald-400/45 bg-emerald-950/60 px-1.5 py-0.5 font-bold text-emerald-200">
-                        🎁 {don.itemLabel} · 기부처: {don.recipientLabel}
-                      </span>
-                    );
-                  })()}
-                </div>
-                {!isOwnerMine && (
-                  <span className="mt-0.5 block font-semibold text-emerald-300">
-                    {isAdjacentToCity
-                      ? "✓ 아군 영토가 성채 외곽에 인접해 즉시 공성할 수 있습니다!"
-                      : roadStepCount > 0
-                        ? `🛣️ 성채까지 도로 ${roadStepCount}칸을 자동 개척하며 바로 공성 출진합니다.`
-                        : "⚠ 성채 외곽까지 산맥/강이 막고 있어 인접 영토를 먼저 확보해 주세요."}
-                  </span>
-                )}
+              <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[9.5px]">
+                <span className="rounded border border-sky-400/50 bg-sky-950/70 px-1.5 py-0.5 font-bold text-sky-200">
+                  {garrisonStatus.isUnderSiege || city.status === "HOLDING" || city.status === "DONATED"
+                    ? "🔒 예측 마감"
+                    : "⏱ 개시 전 마감"}
+                </span>
+                {(() => {
+                  const don = resolveCityDonationInfo(city);
+                  return (
+                    <span className="rounded border border-emerald-400/45 bg-emerald-950/60 px-1.5 py-0.5 font-bold text-emerald-200">
+                      🎁 {don.itemLabel} · {don.recipientLabel}
+                    </span>
+                  );
+                })()}
               </div>
+              {!isOwnerMine && (
+                <p className="font-mono text-[10px] font-semibold text-emerald-300">
+                  {isAdjacentToCity
+                    ? "✓ 인접 · 즉시 공성"
+                    : roadStepCount > 0
+                      ? `🛣️ 도로 ${roadStepCount}칸 자동 연결`
+                      : "⚠ 인접 영토 필요"}
+                </p>
+              )}
             </div>
 
-            {/* 점령 동맹 배지 */}
+            {/* 점령 상태 */}
             <div className="flex items-center justify-between rounded-[2px] border border-amber-400/35 bg-[#1B212A] px-2.5 py-1.5">
               <span className="flex items-center gap-1.5 font-bold text-[#F4D89C]">
                 <Crown className="h-3.5 w-3.5 text-amber-300" />
@@ -277,53 +271,47 @@ export function NpcCityInspectorOverlay({
               </span>
             </div>
 
-            {/* 6대 핵심 지표 테이블 (유양 Lv.13 레퍼런스 직계) */}
-            <div className="space-y-1 rounded-[2px] border border-[#323C4A] bg-[#131820]/90 px-2.5 py-2">
-              <MetricRow label="동맹 전체 자원" value={`+${profile.allianceHourlyResource.toLocaleString()}/시간`} accent />
-              <MetricRow label="주민 자원" value={`+${profile.residentHourlyResource.toLocaleString()}/시간`} />
-              <MetricRow label="주민 수" value={`${residentCount}/${profile.maxResidents}`} />
-              <MetricRow label="동원 수량" value={`${Math.min(profile.maxMobilization, Math.round(city.garrisonPower / 10))}/${profile.maxMobilization}`} />
-              <MetricRow label="보급품" value={`${formatMan(currentSupply)}/${formatMan(profile.maxSupply)}`} />
-              <MetricRow label="패업 점수" value={`${profile.hegemonyScore}`} accent />
-            </div>
-
-            {/* 성채 고유 특성 카드 */}
-            <div className="rounded-[2px] border border-[#BDA06E]/35 bg-[#1A2029] p-2.5">
-              <p className="flex items-center gap-1 text-xs font-black text-[#F0D395]">
-                <ScrollText className="h-3.5 w-3.5 text-amber-300" />
-                {profile.traitTitle}
-              </p>
-              <p className="mt-1 leading-relaxed text-[10.5px] text-[#C5CFD9]">
-                {profile.traitHistoryDesc}
-              </p>
-              <ul className="mt-1.5 space-y-0.5 text-[10px] text-emerald-300">
-                {profile.traitEffects.map((eff) => (
-                  <li key={eff}>• {eff}</li>
-                ))}
-              </ul>
-            </div>
-
-            {/* PosMul 기부 성채 보너스 연동 */}
             {city.bounty && (
-              <div className="rounded-[2px] border border-amber-400/55 bg-amber-950/35 p-2.5">
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="flex items-center gap-1 font-bold text-amber-200">
-                    <Gift className="h-3.5 w-3.5" /> 기부 성채 보상
-                  </span>
-                  <span className="font-mono font-bold text-amber-300">
-                    {city.bounty.estimatedValueKrw.toLocaleString()}원 상당
-                  </span>
-                </div>
-                <p className="mt-0.5 text-xs font-bold text-white">{city.bounty.bountyTitle}</p>
-                <p className="mt-0.5 text-[10px] text-amber-200/90">
+              <div className="flex items-center justify-between rounded-[2px] border border-amber-400/55 bg-amber-950/35 px-2.5 py-1.5 text-[10.5px]">
+                <span className="flex items-center gap-1 truncate font-bold text-white">
+                  <Gift className="h-3.5 w-3.5 shrink-0 text-amber-300" /> {city.bounty.bountyTitle}
+                </span>
+                <span className="shrink-0 font-mono font-bold text-amber-300">
                   {city.status === "HOLDING"
-                    ? `수성 카운트다운 남음: ${Math.floor(holdRemain / 60)}분 ${holdRemain % 60}초`
-                    : city.status === "DONATED"
-                      ? `기부 확정 완료: ${city.bounty.winnerLabel ?? "완료"}`
-                      : `수비군 전투력 ${city.garrisonPower.toLocaleString()} · 점령 후 수성 시 실제 기부!`}
-                </p>
+                    ? `⏱ ${Math.floor(holdRemain / 60)}:${String(holdRemain % 60).padStart(2, "0")}`
+                    : `${city.bounty.estimatedValueKrw.toLocaleString()}원`}
+                </span>
               </div>
             )}
+
+            {/* 상세 지표 · 특성 · 공성 규칙은 접기 */}
+            <details className="rounded-[2px] border border-[#323C4A] bg-[#131820]/90 px-2.5 py-1.5 text-[10.5px]">
+              <summary className="cursor-pointer font-bold text-[#F0D395]">
+                상세 지표 · 특성 · 규칙
+              </summary>
+              <div className="mt-2 space-y-2">
+                <div className="space-y-0.5">
+                  <MetricRow label="동맹 자원" value={`+${profile.allianceHourlyResource.toLocaleString()}/h`} accent />
+                  <MetricRow label="주민 자원" value={`+${profile.residentHourlyResource.toLocaleString()}/h`} />
+                  <MetricRow label="주민" value={`${residentCount}/${profile.maxResidents}`} />
+                  <MetricRow label="보급" value={`${formatMan(currentSupply)}/${formatMan(profile.maxSupply)}`} />
+                  <MetricRow label="패업" value={`${profile.hegemonyScore}`} accent />
+                </div>
+                <div className="border-t border-[#323C4A] pt-1.5">
+                  <p className="flex items-center gap-1 font-bold text-[#F0D395]">
+                    <ScrollText className="h-3 w-3 text-amber-300" /> {profile.traitTitle}
+                  </p>
+                  <ul className="mt-1 space-y-0.5 text-[10px] text-emerald-300">
+                    {profile.traitEffects.map((eff) => (
+                      <li key={eff}>• {eff}</li>
+                    ))}
+                  </ul>
+                </div>
+                <p className="border-t border-[#323C4A] pt-1.5 text-[10px] text-[#AEB9C6]">
+                  ① 도로 건설 → ② 충차 운송 → ③ 1틱 근접 결전(원거리 마무리 불가)
+                </p>
+              </div>
+            </details>
           </div>
         </section>
 
@@ -458,17 +446,17 @@ export function NpcCityInspectorOverlay({
                 <Swords className="h-4 w-4 text-amber-300" />
               )
             }
-            label={isOwnerMine ? "성채 주둔" : "공성 출진"}
+            label={isOwnerMine ? "주둔" : "공성"}
             sub={
               isOwnerMine
-                ? "성채 방어 주둔 이동"
+                ? "방어 이동"
                 : !attackCheck.ok
-                  ? "보호막 대기"
+                  ? "보호 대기"
                   : isAdjacentToCity
-                    ? `수비 ${garrisonStatus.aliveSquads}부대 즉시 공격`
+                    ? `수비 ${garrisonStatus.aliveSquads}부대`
                     : roadStepCount > 0
-                      ? `도로 ${roadStepCount}칸 자동 연결 공성`
-                      : "인접 영토 필요"
+                      ? `도로 +${roadStepCount}칸`
+                      : "인접 필요"
             }
             disabled={isPending || !activeSquad || (!isOwnerMine && !attackCheck.ok)}
             highlight
@@ -478,11 +466,23 @@ export function NpcCityInspectorOverlay({
               onDispatchMarch(activeSquad.id, city.centerQ, city.centerR, false);
             }}
           />
+          {onCraftSiegeRam && (
+            <CityCommandButton
+              icon={<Package className="h-4 w-4 text-amber-300" />}
+              label="충차 제작"
+              sub={`🌾${SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.food.toLocaleString()} 🪵${SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.wood.toLocaleString()} ⛏${SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.iron.toLocaleString()} 🪨${SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.stone.toLocaleString()}`}
+              disabled={isPending || !myPlayer}
+              onClick={() => {
+                soundEngine.playConscriptDone();
+                onCraftSiegeRam();
+              }}
+            />
+          )}
           {onContributeCityConvoy && (
             <CityCommandButton
               icon={<Flame className="h-4 w-4 text-orange-300" />}
-              label="충차 호위 보급"
-              sub={`${city.convoyProgress ?? 0}/${city.convoyTarget ?? 100} · 식${SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.food.toLocaleString()}·목${SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.wood}·철${SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.iron.toLocaleString()}`}
+              label="호위"
+              sub={`${city.convoyProgress ?? 0}/${city.convoyTarget ?? 100} · 🌾${SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.food.toLocaleString()} 🪵${SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.wood} ⛏${SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.iron.toLocaleString()}`}
               disabled={isPending || !myPlayer}
               onClick={() => {
                 soundEngine.playWarDrum();
@@ -492,8 +492,8 @@ export function NpcCityInspectorOverlay({
           )}
           <CityCommandButton
             icon={<Flag className="h-4 w-4 text-emerald-300" />}
-            label="동원"
-            sub={myPlayer?.allianceId ? "동맹 공성 집결" : "동맹 가입 필요"}
+            label="집결"
+            sub={myPlayer?.allianceId ? "동맹 동원" : "동맹 필요"}
             disabled={isPending || !myPlayer}
             onClick={() => {
               soundEngine.playRallyHorn();
@@ -513,7 +513,7 @@ export function NpcCityInspectorOverlay({
           <CityCommandButton
             icon={<Users className="h-4 w-4 text-sky-300" />}
             label="징병"
-            sub="병영 즉시 징병"
+            sub="병영"
             disabled={!myPlayer}
             onClick={() => {
               soundEngine.playClick();
@@ -522,8 +522,8 @@ export function NpcCityInspectorOverlay({
           />
           <CityCommandButton
             icon={<Package className="h-4 w-4 text-amber-200" />}
-            label="보급품 생산"
-            sub={garrisonedSupplySquad && onFieldSupply ? "주둔 부대 야전 보급" : "내정 보급 · 징병 관리"}
+            label="보급"
+            sub={garrisonedSupplySquad && onFieldSupply ? "야전 보급" : "내정"}
             disabled={isPending || !myPlayer}
             onClick={() => {
               soundEngine.playClick();
@@ -537,7 +537,7 @@ export function NpcCityInspectorOverlay({
           <CityCommandButton
             icon={<Sparkles className="h-4 w-4 text-purple-300" />}
             label="위탁"
-            sub="관직 · 자동 위탁"
+            sub="자동 내정"
             disabled={!myPlayer}
             onClick={() => {
               soundEngine.playClick();

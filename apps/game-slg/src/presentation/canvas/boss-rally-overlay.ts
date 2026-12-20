@@ -254,21 +254,8 @@ function drawAliveWorldBoss(
 
     const unitImg = getBossUnitSprite(troopKind);
     if (unitImg) {
-      ctx.fillStyle = "rgba(5, 10, 8, 0.34)";
-      ctx.beginPath();
-      ctx.ellipse(x + 2, y + 7, 27, 11.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "rgba(4, 7, 6, 0.56)";
-      ctx.beginPath();
-      ctx.ellipse(x + 1, y + 6, 18, 7.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-
       const sz = Math.round(hexSize * 1.72);
-      ctx.save();
-      ctx.shadowColor = "rgba(255, 237, 213, 0.65)";
-      ctx.shadowBlur = 7;
       ctx.drawImage(unitImg, x - sz / 2, y + 6 - sz * MUSE_PROP_ANCHOR_Y, sz, sz);
-      ctx.restore();
     } else {
       const badgeR = 17.5;
       const badgeGrad = ctx.createRadialGradient(x - 4, centerY - 5, 2, x, centerY, badgeR);

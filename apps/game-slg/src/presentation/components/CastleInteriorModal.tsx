@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ArrowRightLeft, Building2, Clock, Compass, Crown, HeartPulse, Users, X, Zap } from "lucide-react";
+import { useSharedNowMs } from "../hooks/useSharedClock";
 import type {
   AcademyTechKey,
   EquipmentSlot,
@@ -90,15 +91,10 @@ export function CastleInteriorModal({
 }: CastleInteriorModalProps) {
   const [tab, setTab] = useState<"CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">(defaultTab);
   const [selectedKey, setSelectedKey] = useState<CastleSixBuildingKey>("hall");
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const nowMs = useSharedNowMs(500);
   const [sellType, setSellType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("WOOD");
   const [buyType, setBuyType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("IRON");
   const [sellAmount, setSellAmount] = useState<number>(1000);
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 500);
-    return () => window.clearInterval(id);
-  }, []);
 
   const spec = CASTLE_SIX_BUILDINGS.find((b) => b.key === selectedKey) ?? CASTLE_SIX_BUILDINGS[0]!;
   const level = getCastleBuildingLevel(player, selectedKey, castleExtraLevels);
@@ -178,9 +174,9 @@ export function CastleInteriorModal({
                 soundEngine.playClick();
                 onClose();
               }}
-              className="rounded border border-sky-400/55 bg-sky-950/65 px-2.5 py-1 text-[11px] font-black text-sky-100 hover:bg-sky-900/75"
+              className="rounded border border-sky-400/55 bg-sky-950/65 px-3 py-1 text-[11px] font-black text-sky-100 hover:bg-sky-900/75"
             >
-              출성 · 지도로 복귀
+              출성
             </button>
             <button
               type="button"
@@ -195,48 +191,40 @@ export function CastleInteriorModal({
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
           {tab === "CASTLE" && (
             <>
-              {/* A-1: 본성 패널 대기부대·주둔·행군·교전 단일 출처 요약 바 */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-[#4A5B6E]/60 bg-[#141A24] px-3 py-1.5 text-[11px]">
-                <span className="font-bold text-[#F0D395]">본성 부대 배치 현황:</span>
-                <div className="flex flex-wrap items-center gap-1.5 font-mono">
-                  <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-200">
-                    본성 대기 {squadSummary.idleCount}
+              {/* 부대 현황 요약 */}
+              <div className="flex flex-wrap items-center gap-1.5 rounded-[3px] border border-[#4A5B6E]/60 bg-[#141A24] px-3 py-1.5 font-mono text-[11px]">
+                <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-200">
+                  대기 {squadSummary.idleCount}
+                </span>
+                <span className="rounded bg-emerald-950/70 px-2 py-0.5 text-emerald-200">
+                  주둔 {squadSummary.garrisonedCount}
+                </span>
+                <span className="rounded bg-sky-950/70 px-2 py-0.5 text-sky-200">
+                  행군 {squadSummary.marchingCount}
+                </span>
+                <span className="rounded bg-rose-950/70 px-2 py-0.5 text-rose-200">
+                  교전 {squadSummary.clashingCount}
+                </span>
+                {squadSummary.expeditionCount > 0 && (
+                  <span className="rounded bg-amber-950/70 px-2 py-0.5 text-amber-200">
+                    탐방 {squadSummary.expeditionCount}
                   </span>
-                  <span className="rounded bg-emerald-950/70 px-2 py-0.5 text-emerald-200">
-                    주둔 중 {squadSummary.garrisonedCount}
-                  </span>
-                  <span className="rounded bg-sky-950/70 px-2 py-0.5 text-sky-200">
-                    행군 중 {squadSummary.marchingCount}
-                  </span>
-                  <span className="rounded bg-rose-950/70 px-2 py-0.5 text-rose-200">
-                    교전 중 {squadSummary.clashingCount}
-                  </span>
-                  {squadSummary.expeditionCount > 0 && (
-                    <span className="rounded bg-amber-950/70 px-2 py-0.5 text-amber-200">
-                      탐방 중 {squadSummary.expeditionCount}
-                    </span>
-                  )}
-                </div>
+                )}
               </div>
 
-              {/* B-8: 진행 중인 업그레이드 대기 배너 (≤90초 · 대기 중 출성/출진 가능 · 자원 소비 즉시완료) */}
+              {/* 진행 중인 증축 */}
               {activeCastleUpgrade && activeUpgradeSpec && activeUpgradePlan && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-amber-400/60 bg-amber-950/45 px-3.5 py-2.5 text-xs">
-                  <div className="space-y-0.5">
-                    <p className="flex items-center gap-1.5 font-black text-[#FEF08A]">
-                      <Clock className="h-4 w-4 text-amber-300" />
-                      [{activeUpgradeSpec.name}] Lv.{activeUpgradeUpgradeLabel(activeCastleUpgrade)} 증축 진행 중 · 완료까지{" "}
-                      <span className="font-mono text-white">{activeUpgradeRemSec}초</span>
-                      {upgradeTiming.effectiveSpeed > 1 && (
-                        <span className="rounded bg-amber-400/20 px-1.5 py-px font-mono text-[10px] text-amber-200">
-                          배속 {upgradeTiming.effectiveSpeed}x 적용
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-[10.5px] text-amber-100/85">
-                      대기 중에도 [출성 · 지도로 복귀]해 출진·편성·직업·동맹 등 모든 결정을 진행할 수 있습니다.
-                    </p>
-                  </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-amber-400/60 bg-amber-950/45 px-3 py-2 text-xs">
+                  <p className="flex items-center gap-1.5 font-black text-[#FEF08A]">
+                    <Clock className="h-4 w-4 text-amber-300" />
+                    {activeUpgradeSpec.name} Lv.{activeUpgradeUpgradeLabel(activeCastleUpgrade)} ·{" "}
+                    <span className="font-mono text-white">{activeUpgradeRemSec}초</span>
+                    {upgradeTiming.effectiveSpeed > 1 && (
+                      <span className="rounded bg-amber-400/20 px-1.5 py-px font-mono text-[10px] text-amber-200">
+                        {upgradeTiming.effectiveSpeed}x
+                      </span>
+                    )}
+                  </p>
                   {onInstantFinishCastleUpgrade && (
                     <button
                       type="button"
@@ -244,10 +232,10 @@ export function CastleInteriorModal({
                         soundEngine.playClick();
                         onInstantFinishCastleUpgrade();
                       }}
-                      className="inline-flex items-center gap-1 rounded border border-emerald-400/60 bg-emerald-950/75 px-3 py-1.5 text-[11px] font-black text-emerald-100 hover:bg-emerald-900/80"
+                      className="inline-flex items-center gap-1 rounded border border-emerald-400/60 bg-emerald-950/75 px-3 py-1 text-[11px] font-black text-emerald-100 hover:bg-emerald-900/80"
                     >
                       <Zap className="h-3.5 w-3.5 text-emerald-300" />
-                      자원 즉시완료 (목 {activeUpgradePlan.instantFinishWood} · 석 {activeUpgradePlan.instantFinishStone})
+                      완료 (🪵{activeUpgradePlan.instantFinishWood} 🪨{activeUpgradePlan.instantFinishStone})
                     </button>
                   )}
                 </div>
@@ -296,35 +284,32 @@ export function CastleInteriorModal({
                 </div>
               </div>
 
-              {/* B-7: 선택 건물 레벨 · 현재/다음 효과 · 비용 · 소요시간(≤90초) */}
-              <div className="flex flex-col justify-between gap-3 rounded-[2px] border border-[#BDA06E]/40 bg-[#141A22] p-3.5 sm:flex-row sm:items-center">
+              {/* 선택 건물 핵심 3지표: 레벨/시간 · 효과 · 비용 */}
+              <div className="flex flex-col justify-between gap-3 rounded-[2px] border border-[#BDA06E]/40 bg-[#141A22] p-3 sm:flex-row sm:items-center">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-black text-[#FFF7E2]">{spec.name}</span>
                     <span className="rounded-[2px] border border-[#DFC186]/50 bg-[#2C261B] px-2 py-0.5 font-mono text-xs font-bold text-[#F0D395]">
-                      Lv.{level} / {spec.maxLevel}
+                      Lv.{level}/{spec.maxLevel}
                     </span>
                     {!isMax && (
                       <span className="rounded border border-sky-400/45 bg-sky-950/55 px-2 py-0.5 font-mono text-[10.5px] font-bold text-sky-200">
-                        실제 소요 {upgradeTiming.effectiveSec}초
-                        {upgradeTiming.effectiveSpeed > 1
-                          ? ` (배속 ${upgradeTiming.effectiveSpeed}x · 기본 ${upgradeTiming.baseSec}초)`
-                          : " (1x · ≤90초 상한)"}
+                        ⏱ {upgradeTiming.effectiveSec}초
+                        {upgradeTiming.effectiveSpeed > 1 ? ` (${upgradeTiming.effectiveSpeed}x)` : ""}
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-[#AEB9C6]">{spec.roleSummary}</p>
                   <p className="text-[11px] text-emerald-300">
-                    현재 효과: <strong>{formatCastleBuildingEffect(selectedKey, level)}</strong>
+                    <strong>{formatCastleBuildingEffect(selectedKey, level)}</strong>
                     {!isMax && (
                       <span className="text-amber-200">
-                        {" "}→ Lv.{level + 1}: {formatCastleBuildingEffect(selectedKey, level + 1)}
+                        {" "}→ {formatCastleBuildingEffect(selectedKey, level + 1)}
                       </span>
                     )}
                   </p>
                   {!isMax && (
                     <p className="font-mono text-[11px] text-[#C8D1DC]">
-                      업그레이드 비용: 식 {plan.food} · 목 {plan.wood} · 철 {plan.iron} · 석 {plan.stone}
+                      🌾{plan.food} · 🪵{plan.wood} · ⛏{plan.iron} · 🪨{plan.stone}
                     </p>
                   )}
                 </div>
@@ -339,13 +324,9 @@ export function CastleInteriorModal({
                         onUpgradeBuilding(spec.dbBuildingKey);
                       }
                     }}
-                    className="tactics-btn-gold rounded-[2px] px-5 py-2.5 text-xs font-black disabled:opacity-40"
+                    className="tactics-btn-gold rounded-[2px] px-5 py-2 text-xs font-black disabled:opacity-40"
                   >
-                    {isMax
-                      ? "최대 레벨 달성"
-                      : activeCastleUpgrade
-                        ? "다른 건물 증축 중"
-                        : `Lv.${level + 1} 업그레이드 (${upgradeTiming.effectiveSec}초)`}
+                    {isMax ? "MAX" : activeCastleUpgrade ? "대기" : "증축"}
                   </button>
                   {selectedKey === "market" && (
                     <button
@@ -356,21 +337,21 @@ export function CastleInteriorModal({
                       }}
                       className="rounded border border-emerald-400/50 bg-emerald-950/50 px-3 py-1 text-[10.5px] font-bold text-emerald-200 hover:bg-emerald-900/60"
                     >
-                      시장 자원 교환 열기 ({Math.round(marketRatio * 100)}%)
+                      교환 ({Math.round(marketRatio * 100)}%)
                     </button>
                   )}
                 </div>
               </div>
 
-              <section className="rounded-[2px] border border-emerald-500/35 bg-emerald-950/25 p-3">
+              <section className="rounded-[2px] border border-emerald-500/35 bg-emerald-950/25 p-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Users className="h-4 w-4 text-emerald-300" />
-                    <span className="text-sm font-bold text-white">
-                      예비병 징병 ({player.reserveTroops.toLocaleString()} / {player.maxReserveTroops.toLocaleString()})
+                    <span className="font-mono text-xs font-bold text-white">
+                      예비병 {player.reserveTroops.toLocaleString()}/{player.maxReserveTroops.toLocaleString()}
                     </span>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex gap-1.5">
                     {[200, 500, 1000].map((amt) => {
                       const rCost = getRecruitTroopsCost(amt);
                       return (
@@ -380,9 +361,9 @@ export function CastleInteriorModal({
                           disabled={isPending}
                           onClick={() => onRecruitTroops(amt)}
                           title={`식량 ${rCost.food} · 목재 ${rCost.wood} · 철 ${rCost.iron}`}
-                          className="rounded-[2px] border border-emerald-400/45 bg-emerald-900/45 px-3 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-800/55 disabled:opacity-50"
+                          className="rounded-[2px] border border-emerald-400/45 bg-emerald-900/45 px-2.5 py-1 text-xs font-bold text-emerald-200 hover:bg-emerald-800/55 disabled:opacity-50"
                         >
-                          +{amt}명 징병
+                          +{amt}
                         </button>
                       );
                     })}
@@ -391,49 +372,42 @@ export function CastleInteriorModal({
                         type="button"
                         disabled={isPending}
                         onClick={onEmergencyDraft}
-                        title="하루 3회 · 금화 150으로 예비병 +600 즉시 소집"
-                        className="tactics-btn-gold rounded-[2px] px-3 py-1.5 text-xs font-bold disabled:opacity-45"
+                        title="금화 150 · 예비병 +600"
+                        className="tactics-btn-gold rounded-[2px] px-2.5 py-1 text-xs font-bold disabled:opacity-45"
                       >
-                        긴급동원 +600
+                        동원 +600
                       </button>
                     )}
                   </div>
                 </div>
               </section>
 
-              {/* 의관 · 부상병 치료 */}
+              {/* 부상병 치료 */}
               {(() => {
                 const wounded = Math.max(0, player.woundedTroops ?? 0);
                 return (
                   <section
-                    className={`rounded-[2px] border p-3 transition ${
+                    className={`rounded-[2px] border p-2.5 transition ${
                       wounded > 0
                         ? "border-[#DFC186]/55 bg-gradient-to-r from-[#1E2733] via-[#1B252E] to-[#162028]"
                         : "border-[#4A5B6E]/45 bg-[#151C24]"
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <HeartPulse
-                            className={`h-4 w-4 ${wounded > 0 ? "text-[#F0D395]" : "text-[#7D8E9E]"}`}
-                          />
-                          <span className="text-sm font-bold text-[#EFE7D6]">
-                            의관 · 부상병 치료
-                          </span>
-                          <span
-                            className={`rounded-[2px] border px-2 py-0.5 font-mono text-[11px] font-bold ${
-                              wounded > 0
-                                ? "border-[#DFC186]/60 bg-[#2D2618] text-[#F0D395]"
-                                : "border-[#4A5B6E]/60 bg-[#1A222C] text-[#9EB0C4]"
-                            }`}
-                          >
-                            {wounded.toLocaleString()}명 대기
-                          </span>
-                        </div>
-                        <p className="mt-1 text-[11px] text-[#B6C3D1]">
-                          부상병 {wounded.toLocaleString()}명 대기 중 (식량 1당 1명 즉시 복귀 · 징병 대비 자원 대폭 절약)
-                        </p>
+                      <div className="flex items-center gap-2">
+                        <HeartPulse
+                          className={`h-4 w-4 ${wounded > 0 ? "text-[#F0D395]" : "text-[#7D8E9E]"}`}
+                        />
+                        <span className="text-xs font-bold text-[#EFE7D6]">치료</span>
+                        <span
+                          className={`rounded-[2px] border px-2 py-0.5 font-mono text-[11px] font-bold ${
+                            wounded > 0
+                              ? "border-[#DFC186]/60 bg-[#2D2618] text-[#F0D395]"
+                              : "border-[#4A5B6E]/60 bg-[#1A222C] text-[#9EB0C4]"
+                          }`}
+                        >
+                          {wounded.toLocaleString()}명 (🌾1:1)
+                        </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {[200, 500].map((amt) => {
@@ -448,9 +422,9 @@ export function CastleInteriorModal({
                                 onHealWounded(targetAmt);
                               }}
                               title={`식량 ${getHealWoundedFoodCost(targetAmt).toLocaleString()} 소모`}
-                              className="rounded-[2px] border border-[#BDA06E]/55 bg-[#202935] px-3 py-1.5 text-xs font-bold text-[#EFE7D6] hover:border-[#F0D395] hover:bg-[#293444] disabled:opacity-40"
+                              className="rounded-[2px] border border-[#BDA06E]/55 bg-[#202935] px-2.5 py-1 text-xs font-bold text-[#EFE7D6] hover:border-[#F0D395] hover:bg-[#293444] disabled:opacity-40"
                             >
-                              +{amt}명 치료
+                              +{amt}
                             </button>
                           );
                         })}
@@ -462,9 +436,9 @@ export function CastleInteriorModal({
                             onHealWounded(Math.min(20000, wounded));
                           }}
                           title={`식량 ${getHealWoundedFoodCost(Math.min(20000, wounded)).toLocaleString()} 소모`}
-                          className="tactics-btn-gold rounded-[2px] px-3.5 py-1.5 text-xs font-bold disabled:opacity-40"
+                          className="tactics-btn-gold rounded-[2px] px-3 py-1 text-xs font-bold disabled:opacity-40"
                         >
-                          전원 치료
+                          전체
                         </button>
                       </div>
                     </div>
@@ -560,7 +534,7 @@ export function CastleInteriorModal({
                   onClick={() => onMarketTrade({ sellType, buyType, sellAmount })}
                   className="tactics-btn-gold rounded-[2px] px-5 py-2 text-xs font-bold disabled:opacity-40"
                 >
-                  {sellAmount.toLocaleString()} 판매 → {Math.round(sellAmount * 0.8).toLocaleString()} 교환
+                  교환 ({sellAmount.toLocaleString()}→{Math.round(sellAmount * 0.8).toLocaleString()})
                 </button>
               </div>
             </div>
@@ -574,19 +548,16 @@ export function CastleInteriorModal({
                   <div>
                     <div className="flex items-center gap-1.5 text-sm font-bold text-[#F0D395]">
                       <Compass className="h-4 w-4" />
-                      천하 탐방 (사신 파견 이벤트)
+                      사신 탐방
                     </div>
-                    <p className="mt-0.5 text-xs text-[#C4D0DC]">
-                      고대 병법서(전법점), 의용군, 대상단 황금, 숨은 광맥 등 랜덤 역사 이벤트를 탐색합니다.
-                    </p>
                   </div>
                   <button
                     type="button"
                     disabled={isPending || expCdSec > 0}
                     onClick={onRunExpedition}
-                    className="tactics-btn-gold rounded-[2px] px-4 py-2 text-xs font-bold disabled:opacity-45"
+                    className="tactics-btn-gold rounded-[2px] px-4 py-1.5 text-xs font-bold disabled:opacity-45"
                   >
-                    {expCdSec > 0 ? `복귀 중 (${expCdSec}초)` : "사신 탐방 파견"}
+                    {expCdSec > 0 ? `${expCdSec}초` : "파견"}
                   </button>
                 </div>
                 {lastExpedition && (

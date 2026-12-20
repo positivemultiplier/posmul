@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { CheckCircle2, Crown, Sparkles, X } from "lucide-react";
+import { useSharedNowMs } from "../hooks/useSharedClock";
 import type {
   AllianceEntity,
   AllianceRallyEntity,
@@ -65,7 +66,8 @@ export function ChronicleAndBossModal({
   const [clockOffsetMs] = useState<number>(() =>
     serverNowIso ? Date.parse(serverNowIso) - Date.now() : 0
   );
-  const [nowMs, setNowMs] = useState<number>(() => Date.now() + clockOffsetMs);
+  const rawNowMs = useSharedNowMs(1000);
+  const nowMs = rawNowMs + clockOffsetMs;
 
   const idleSquads = useMemo(
     () => mySquads.filter((s) => s.status === "IDLE" && s.commanderPgId && s.troopsCount >= 100),
@@ -73,11 +75,6 @@ export function ChronicleAndBossModal({
   );
   const [selectedSquadId, setSelectedSquadId] = useState<string>(idleSquads[0]?.id ?? "");
   const activeSquad = idleSquads.find((s) => s.id === selectedSquadId) ?? idleSquads[0] ?? null;
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now() + clockOffsetMs), 1000);
-    return () => window.clearInterval(id);
-  }, [clockOffsetMs]);
 
   const chapters = useMemo(
     () =>

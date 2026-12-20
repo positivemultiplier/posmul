@@ -227,11 +227,6 @@ function drawForwardCamps(
     if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
     ctx.save();
-    ctx.fillStyle = "rgba(8, 12, 16, 0.5)";
-    ctx.beginPath();
-    ctx.ellipse(x, y + 10, 30, 14, 0, 0, Math.PI * 2);
-    ctx.fill();
-
     if (campImg) {
       const campSz = 78;
       ctx.drawImage(campImg, x - campSz / 2, y + 6 - campSz * MUSE_PROP_ANCHOR_Y, campSz, campSz);
@@ -376,13 +371,7 @@ function drawActiveSiegeSites(
       ramOffY = Math.sin(ang) * thrust;
     }
 
-    // 접지 그림자
-    ctx.fillStyle = "rgba(8, 12, 16, 0.52)";
-    ctx.beginPath();
-    ctx.ellipse(x + ramOffX, y + ramOffY + 12, 36, 16, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 2.5D 대형 프롭 스프라이트 (76~96px 스케일업!)
+    // 2.5D 대형 프롭 스프라이트 (런타임 타원 그림자 제거 · 82.5% 접지 앵커 밀착)
     if (img) {
       const sz =
         site.kind === "PIER_BRIDGE"

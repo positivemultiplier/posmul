@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Clock, Flag, LogOut, MapPin, PlusCircle, Shield, Swords, Trophy, Users, X } from "lucide-react";
+import { useSharedNowMs } from "../hooks/useSharedClock";
 import type {
   AllianceEntity,
   AllianceRallyEntity,
@@ -123,14 +124,9 @@ export function AllianceModal({
   const [name, setName] = useState("");
   const [tag, setTag] = useState("");
   const [color, setColor] = useState(BANNER_COLORS[0] ?? "#2E8B75");
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const nowMs = useSharedNowMs(1000);
   const readySquads = mySquads.filter((s) => s.status !== "MARCHING" && s.troopsCount >= 100);
   const [selectedRallySquadId, setSelectedRallySquadId] = useState<string>(readySquads[0]?.id ?? "");
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
 
   const activeSquadForRally =
     readySquads.find((s) => s.id === selectedRallySquadId) ?? readySquads[0] ?? null;
@@ -254,26 +250,24 @@ export function AllianceModal({
                   onClick={onLeave}
                   className="flex items-center gap-1 rounded-lg border border-red-400/40 bg-red-950/50 px-2.5 py-1.5 text-xs font-bold text-red-300 hover:bg-red-900/60"
                 >
-                  <LogOut className="h-3.5 w-3.5" />
-                  연맹 탈퇴
+                  <LogOut className="h-3.5 w-3.5" /> 탈퇴
                 </button>
               </div>
               {myAlliance.notice && (
-                <p className="mt-2 rounded border border-amber-400/30 bg-ink-950/70 px-2.5 py-1.5 text-[11px] text-amber-100">
-                  📢 동맹 공지: {myAlliance.notice}
+                <p className="mt-2 rounded border border-amber-400/30 bg-ink-950/70 px-2.5 py-1 text-[11px] text-amber-100">
+                  📢 {myAlliance.notice}
                 </p>
               )}
             </div>
 
-            {/* D-12 & D-15: 내 동맹 구성원 역할 + 동맹 기여 랭킹 (공병·운송 ×1.5 우대 & 계산 규칙 명시) */}
-            <div className="rounded-xl border border-emerald-400/35 bg-ink-950/90 p-3.5 space-y-2.5">
+            {/* 동맹 기여 랭킹 */}
+            <div className="space-y-2 rounded-xl border border-emerald-400/35 bg-ink-950/90 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-black text-emerald-300">
-                  <Trophy className="h-4 w-4" />
-                  동맹 구성원 역할 · 기여 랭킹 (공병·운송 ×1.5 우대 반영)
+                  <Trophy className="h-4 w-4" /> 동맹 랭킹
                 </div>
-                <span className="rounded border border-emerald-400/40 bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
-                  공식: (전투 + 도로 + 운송) × 역할 배율(상한 ×1.5)
+                <span className="rounded border border-emerald-400/40 bg-emerald-950/60 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-200">
+                  공병·운송 ×1.5
                 </span>
               </div>
               <div className="space-y-1.5">
@@ -301,24 +295,26 @@ export function AllianceModal({
                     </div>
                     <div className="flex items-center gap-2 font-mono text-[10.5px]">
                       <span className="text-slate-400">
-                        전투 {m.combatScore} · 도로 {m.engineerRoadScore} · 운송 {m.logisticsConvoyScore}
+                        ⚔️{m.combatScore} 🛣️{m.engineerRoadScore} 🪵{m.logisticsConvoyScore}
                       </span>
-                      <strong className="text-emerald-300">{m.weightedScore.toLocaleString()}점</strong>
+                      <strong className="text-emerald-300">{m.weightedScore.toLocaleString()}</strong>
                     </div>
                   </div>
                 ))}
               </div>
-              <p className="text-[10px] text-slate-400">
-                * 무과금 역할 우대(공병·운송 ×1.5 / 수비 ×1.2 / 주력 ×1.0)는 단일 배율 상한 ×1.5로 고정되며 구독 등급과 중복 곱연산되지 않습니다.
-              </p>
+              <details className="text-[10px] text-slate-400">
+                <summary className="cursor-pointer font-bold text-emerald-300/80">우대 규칙</summary>
+                <p className="mt-1">
+                  (전투+도로+운송)×역할 배율(공병·운송 ×1.5 / 수비 ×1.2 / 주력 ×1.0, 상한 ×1.5, 구독 중복 없음).
+                </p>
+              </details>
             </div>
 
-            {/* D-13 & D-14: 동맹 합동 집결 (목표 · 남은 시간 · 참가 부대 · 실제 부대 이동 + 동맹 채팅 집결 공지) */}
-            <div className="rounded-xl border border-amber-400/40 bg-ink-950/90 p-3.5 space-y-2.5">
+            {/* 동맹 집결 */}
+            <div className="space-y-2 rounded-xl border border-amber-400/40 bg-ink-950/90 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-black text-[#F0D395]">
-                  <Swords className="h-4 w-4 text-amber-300" />
-                  동맹 합동 집결 ({visibleRallies.length}) · 참가 시 부대 실제 출진 + 채팅 공지
+                  <Swords className="h-4 w-4 text-amber-300" /> 집결 ({visibleRallies.length})
                 </div>
                 {onCreateRally && activeSquadForRally && (
                   <button
@@ -336,14 +332,14 @@ export function AllianceModal({
                     }}
                     className="tactics-btn-gold rounded px-2.5 py-1 text-[10.5px] font-black disabled:opacity-45"
                   >
-                    + {primaryCity?.name ?? "낙양"} 공성 집결 소집
+                    + 소집
                   </button>
                 )}
               </div>
 
               {readySquads.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                  <span className="text-slate-300">집결 투입 부대:</span>
+                  <span className="text-slate-300">부대</span>
                   <select
                     value={activeSquadForRally?.id ?? ""}
                     onChange={(e) => setSelectedRallySquadId(e.target.value)}
@@ -351,20 +347,18 @@ export function AllianceModal({
                   >
                     {readySquads.map((sq) => (
                       <option key={sq.id} value={sq.id}>
-                        {sq.name} ({sq.troopsCount.toLocaleString()}명)
+                        {sq.name} ({sq.troopsCount.toLocaleString()})
                       </option>
                     ))}
                   </select>
                 </div>
               ) : (
-                <p className="text-[11px] text-amber-300">
-                  현재 모든 부대가 행군 중입니다. 귀환 후 집결에 참가할 수 있습니다.
-                </p>
+                <p className="text-[11px] text-amber-300">대기 부대 없음</p>
               )}
 
               {visibleRallies.length === 0 ? (
-                <p className="rounded border border-slate-700/60 bg-slate-900/50 p-3 text-center text-[11px] text-slate-400">
-                  진행 중인 동맹 집결이 없습니다. 위 버튼으로 첫 공성 집결을 소집해 보세요!
+                <p className="rounded border border-slate-700/60 bg-slate-900/50 p-2 text-center text-[11px] text-slate-400">
+                  진행 중인 집결 없음
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -378,7 +372,6 @@ export function AllianceModal({
                     const ss = remSec % 60;
                     const alreadyJoined = rally.memberPlayerIds.includes(player.id);
 
-                    // A-3: 선택된 부대의 거리 기준 실제 행군 시간과 집결 시작 전 도착 가능 여부 사전 계산!
                     const originQ =
                       activeSquadForRally?.status === "GARRISONED"
                         ? activeSquadForRally.currentQ
@@ -424,7 +417,7 @@ export function AllianceModal({
                                   : "bg-amber-400 text-ink-950"
                               }`}
                             >
-                              {isExpired ? "만료됨" : `[${rally.allianceTag}] 집결 중`}
+                              {isExpired ? "만료" : `[${rally.allianceTag}]`}
                             </span>
                             <strong className="text-white">{rally.targetName}</strong>
                             <button
@@ -436,32 +429,21 @@ export function AllianceModal({
                               }}
                               className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-px font-mono text-[10.5px] font-black text-[#FEF08A] hover:bg-amber-400/30"
                             >
-                              <MapPin className="h-3 w-3" />({rally.targetQ}, {rally.targetR})
+                              <MapPin className="h-3 w-3" />({rally.targetQ},{rally.targetR})
                             </button>
                           </div>
-                          <p className="flex flex-wrap items-center gap-2 text-[10.5px] text-slate-300">
-                            <span className="inline-flex items-center gap-1 font-mono text-amber-200">
-                              <Clock className="h-3 w-3" />{" "}
-                              {isExpired ? "만료됨 (새 집결 소집 필요)" : `남은 시간 ${mm}:${String(ss).padStart(2, "0")}`}
+                          <p className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-slate-300">
+                            <span className="inline-flex items-center gap-1 text-amber-200">
+                              <Clock className="h-3 w-3" /> {isExpired ? "만료" : `${mm}:${String(ss).padStart(2, "0")}`}
                             </span>
-                            <span>참가 부대 {rally.memberCount}개</span>
-                            <span className="font-mono text-emerald-300">
-                              총 병력 {rally.totalTroops.toLocaleString()}명
-                            </span>
+                            <span>{rally.memberCount}부대 · {rally.totalTroops.toLocaleString()}</span>
                             {!isExpired && activeSquadForRally && (
-                              <span className="font-mono text-sky-200">
-                                이동 {distTiles}칸 · 예상 {estMarchSec}초
-                              </span>
+                              <span className="text-sky-200">{distTiles}칸·{estMarchSec}초</span>
                             )}
                           </p>
-                          {isExpired && (
-                            <p className="text-[10px] text-rose-300">
-                              만료된 집결입니다. 상단 [+ 공성 집결 소집]으로 새 집결을 생성하세요.
-                            </p>
-                          )}
                           {cannotArriveBeforeLaunch && (
-                            <p className="text-[10px] font-bold text-rose-300">
-                              ⚠️ 집결 시작 전 도착 불가 (예상 행군 {estMarchSec}초 &gt; 남은 {remSec}초) — 출발 후 지연 합류됩니다.
+                            <p className="font-mono text-[10px] font-bold text-rose-300">
+                              ⚠️ 지연 합류 ({estMarchSec}초 &gt; {remSec}초)
                             </p>
                           )}
                         </div>
@@ -478,11 +460,7 @@ export function AllianceModal({
                             }}
                             className="tactics-btn-gold rounded px-3 py-1.5 text-[11px] font-black disabled:opacity-45"
                           >
-                            {isExpired
-                              ? "만료됨 (참가 불가)"
-                              : alreadyJoined
-                                ? "추가 부대 집결 참가"
-                                : "집결 참가 (부대 이동)"}
+                            {isExpired ? "만료" : alreadyJoined ? "추가" : "참가"}
                           </button>
                         )}
                       </div>
@@ -492,34 +470,27 @@ export function AllianceModal({
               )}
             </div>
 
-            {/* E-14 & E-15: 동맹계책 4종 (기여도 200 · 30분 공유 쿨다운 · 중복 차단 · 공정 상한 전력 +0%) */}
+            {/* 동맹계책 4종 */}
             {onUseStratagem && (() => {
               const cdSec = getStratagemSharedCooldownSec(stratagemLastUsedAtMs, nowMs);
               const cdMin = Math.floor(cdSec / 60);
               const cdRemS = cdSec % 60;
               const liveEffects = activeStratagems.filter((e) => e.expiresAtMs > nowMs);
               return (
-                <div className="space-y-2.5 rounded-xl border border-purple-400/40 bg-ink-950/90 p-3.5">
+                <div className="space-y-2 rounded-xl border border-purple-400/40 bg-ink-950/90 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-xs font-black text-purple-200">
-                      <Shield className="h-4 w-4 text-purple-300" />
-                      동맹계책 4종 (기여도 {ALLIANCE_STRATAGEM_CONTRIBUTION_COST} 소비 · 공유 쿨다운 30분)
+                      <Shield className="h-4 w-4 text-purple-300" /> 동맹계책 (-{ALLIANCE_STRATAGEM_CONTRIBUTION_COST})
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px]">
+                    <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
                       <span className="rounded border border-emerald-400/45 bg-emerald-950/55 px-2 py-0.5 font-bold text-emerald-200">
-                        보유 기여도 {allianceContributionPoints.toLocaleString()}
+                        기여 {allianceContributionPoints.toLocaleString()}
                       </span>
                       <span className="rounded border border-purple-400/45 bg-purple-950/55 px-2 py-0.5 font-bold text-purple-200">
-                        {cdSec > 0 ? `공유 쿨다운 ${cdMin}분 ${cdRemS}초` : "발동 가능"}
+                        {cdSec > 0 ? `⏱ ${cdMin}:${String(cdRemS).padStart(2, "0")}` : "가능"}
                       </span>
                     </div>
                   </div>
-                  <p className="text-[10.5px] text-slate-300">
-                    ⚖️ 공정 상한 준수: 모든 계책은 <strong>전력 증가 +0%</strong>이며, 같은 대상 중복 적용 불가 · 화공 1틱 마무리 불가 · 기부 확정 주체 불가.
-                    <span className="ml-1 text-emerald-300">
-                      (기여도 획득: 군량 헌납 +150 · 동맹 기술 헌납 +120 · 점령/집결 +40~50)
-                    </span>
-                  </p>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {ALLIANCE_STRATAGEMS.map((st) => {
                       const targetKey =
@@ -532,12 +503,12 @@ export function AllianceModal({
                               : `defense:${player.id}`;
                       const targetLabel =
                         st.targetKind === "SIEGE_CITY"
-                          ? primaryCity?.name ?? "낙양 성채"
+                          ? primaryCity?.name ?? "낙양"
                           : st.targetKind === "ENEMY_MARCH"
-                            ? "접근 중 적 행군"
+                            ? "적 행군"
                             : st.targetKind === "ALLY_MARCH"
-                              ? `${myAlliance.name} 아군 행군`
-                              : "내 영지 방어선";
+                              ? "아군 행군"
+                              : "방어선";
                       const activeOnTarget = liveEffects.find(
                         (e) => e.stratagemId === st.id && e.targetKey === targetKey
                       );
@@ -558,28 +529,31 @@ export function AllianceModal({
                             <div className="flex items-center justify-between">
                               <strong className="text-[#FFF7E2]">{st.name}</strong>
                               <span className="font-mono text-[10px] text-amber-300">
-                                기여 -{st.contributionCost} · {Math.round(st.durationSec / 60)}분
+                                -{st.contributionCost} · {Math.round(st.durationSec / 60)}분
                               </span>
                             </div>
-                            <p className="mt-1 text-[10.5px] text-sky-200">{st.effectSummary}</p>
-                            <p className="mt-0.5 text-[9.5px] text-slate-400">{st.fairCapNote}</p>
+                            <p className="mt-0.5 text-[10.5px] text-sky-200">{st.effectSummary}</p>
                           </div>
                           <button
                             type="button"
                             disabled={blocked}
                             onClick={() => onUseStratagem(st.id, targetKey, targetLabel)}
-                            className="tactics-btn-gold mt-2 w-full rounded py-1.5 text-[10.5px] font-black disabled:opacity-40"
+                            className="tactics-btn-gold mt-2 w-full rounded py-1 text-[10.5px] font-black disabled:opacity-40"
                           >
                             {activeOnTarget
-                              ? `적용 중 (${activeRem}초 남음 · 중복 불가)`
+                              ? `${activeRem}초`
                               : cdSec > 0
-                                ? `쿨다운 대기 (${cdMin}:${String(cdRemS).padStart(2, "0")})`
-                                : `[${st.name}] 발동 → ${targetLabel}`}
+                                ? `${cdMin}:${String(cdRemS).padStart(2, "0")}`
+                                : "발동"}
                           </button>
                         </div>
                       );
                     })}
                   </div>
+                  <details className="text-[10px] text-slate-400">
+                    <summary className="cursor-pointer font-bold text-purple-300">계책 규칙</summary>
+                    <p className="mt-1">전력 +0%(공정 상한), 공유 쿨다운 30분, 중복 적용·1틱 마무리·기부 확정 불가. 기여도는 헌납(+120~150)·점령/집결(+40~50)로 획득.</p>
+                  </details>
                 </div>
               );
             })()}
@@ -658,7 +632,7 @@ export function AllianceModal({
                   disabled={isPending}
                   className="rounded-lg bg-imperial-gold px-4 py-1.5 text-xs font-bold text-ink-950 hover:bg-amber-300 disabled:opacity-50"
                 >
-                  연맹 창설
+                  창설
                 </button>
               </div>
             </form>

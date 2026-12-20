@@ -755,9 +755,9 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const hx = (p0.x + p1.x) * 0.5;
       const hy = (p0.y + p1.y) * 0.5;
       if (hx >= minX && hx <= maxX && hy >= minY && hy <= maxY) {
-        // 2×2 다이아몬드 전체 폭 176px(±88), 하단 꼭짓점 hy+44px에 512×512 받침대(하단 82.5%·가로 86%)를 정확히 중앙 밀착!
-        const homeAnchorY = hy + HEX_SIZE * 0.90;
-        const drawSize = HEX_SIZE * 2 * 2.15;
+        // 2×2 다이아몬드(폭 176px, 중심 hy, 남쪽 꼭짓점 hy+44px) 정중앙에 main-castle.png(폭 87.9%, 좌우 꼭짓점선 y=54.9%, 바닥 82.2%) 밀착!
+        const drawSize = HEX_SIZE * 2 * 2.28;
+        const homeAnchorY = hy + HEX_SIZE * 1.24;
         const homeImg = getCachedHomeCastleSprite();
         ctx.save();
         ctx.globalAlpha = zoomLod.propDetailAlpha;
@@ -1073,21 +1073,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
       const tileKey = `${tile.q},${tile.r}`;
 
-      // 23차 #15: 막사(FORT)·둔전(TUNTIAN) 거점 프롭 2중 타원 접지 그림자 강화!
-      if (tile.buildingType === "FORT" || tile.buildingType === "TUNTIAN") {
-        ctx.save();
-        ctx.fillStyle = "rgba(4, 7, 10, 0.24)";
-        ctx.beginPath();
-        ctx.ellipse(x, y + 8, 22, 9.5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "rgba(4, 7, 10, 0.46)";
-        ctx.beginPath();
-        ctx.ellipse(x, y + 6, 15, 6.2, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      // 막사(FORT) / 둔전(TUNTIAN) 상단 배지 + #7 타 플레이어 막사 이름표·세력색·병력 규모 표시
+      // 막사(FORT) / 둔전(TUNTIAN) 상단 배지 + #7 타 플레이어 막사 이름표·세력색·병력 규모 표시 (런타임 타원 그림자 제거)
       if (tile.buildingType === "FORT" || tile.buildingType === "TUNTIAN") {
         const returnSec = returningToFortSec.get(tileKey);
         const fortOwner = tile.ownerPlayerId ? playersById.get(tile.ownerPlayerId) : null;
@@ -1376,17 +1362,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     }
 
     if (marchUnitImg) {
-      // #1 에셋 접지: 타일 안쪽 발밑 2중 타원 그림자 + 82.5% 바닥 밀착
-      ctx.fillStyle = "rgba(4, 7, 6, 0.32)";
-      ctx.beginPath();
-      ctx.ellipse(cm.curX + 0.8, unitGroundY + 0.8, 16.5, 6.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "rgba(4, 7, 6, 0.56)";
-      ctx.beginPath();
-      ctx.ellipse(cm.curX + 0.4, unitGroundY, 11.5, 4.6, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 기병 질주 속력 잔상선
+      // 기병 질주 속력 잔상선 (런타임 타원 그림자·shadowBlur 전부 제거 · 82.5% 접지 앵커 밀착)
       if (motion.speedLines && !isStrategic) {
         ctx.save();
         ctx.strokeStyle = "rgba(191, 219, 254, 0.58)";
@@ -1405,12 +1381,6 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       if (facingLeft) ctx.scale(-1, 1);
       ctx.rotate(facingLeft ? -motion.tilt : motion.tilt);
       if (isDefeatReturn) ctx.globalAlpha = 0.85;
-      ctx.shadowColor = isDefeatReturn
-        ? "rgba(251, 146, 60, 0.72)"
-        : isMine
-          ? "rgba(96, 165, 250, 0.78)"
-          : "rgba(232, 121, 249, 0.65)";
-      ctx.shadowBlur = 5;
       ctx.drawImage(
         marchUnitImg,
         -unitSz / 2,

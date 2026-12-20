@@ -1,10 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { subscribeSharedClock } from "./useSharedClock";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import {
   applyGuestPlayStateToSnapshot,
   clearGuestPlayStorage,
+  createGuestPlayStateFromPreset,
+  GUEST_START_PRESETS,
+  type GuestStartPresetId,
   guestAbandonTile,
   guestAbortCommandQueue,
   guestAdvanceCommandQueues,
@@ -301,6 +305,8 @@ export function useGuestPlayMode({
       version: GUEST_PLAY_STORAGE_VERSION,
       seasonId: snapshot.season.id,
       savedAtIso: new Date().toISOString(),
+      seasonAccumulatedGameSeconds: snapshot.season.accumulatedGameSeconds ?? 0,
+      seasonSpeedChangedAtIso: snapshot.season.speedChangedAt ?? new Date().toISOString(),
       speedMultiplier: snapshot.season.speedMultiplier ?? 1,
       speedExplicitlySetByUser,
       myPlayer: snapshot.myPlayer,
@@ -365,11 +371,10 @@ export function useGuestPlayMode({
     speedExplicitlySetByUser,
   ]);
 
-  // 3) 게스트 실시간 행군 도착 정산 + 내성 건물 업그레이드 자동 완료 틱 (800ms)
+  // 3) 게스트 실시간 행군 도착 정산 + 내성 건물 업그레이드 자동 완료 틱 (공유 타이머 500ms)
   useEffect(() => {
     if (!isGuestPreview || !hydrated) return;
-    const id = window.setInterval(() => {
-      const nowMs = Date.now();
+    return subscribeSharedClock((nowMs) => {
       const cur = snapshotRef.current;
 
       // B-8: 진행 중인 내성 업그레이드 만료 시 자동 완료 (모달 닫고 다른 결정 중에도 자동 완료!)
@@ -463,8 +468,7 @@ export function useGuestPlayMode({
         setLastBattleEvent(resolved.events[resolved.events.length - 1] ?? null);
         onBattleResolvedEvents(resolved.events);
       }
-    }, 300);
-    return () => window.clearInterval(id);
+    }, 500);
   }, [isGuestPreview, hydrated, setSnapshot, onBattleResolvedEvents, showToast]);
 
   // 4) A-3 · C-10: 게스트 기록 초기화 (라운지부터 재시작)
@@ -504,9 +508,95 @@ export function useGuestPlayMode({
     showToast("ok", "↺ 게스트 기록이 초기화되었습니다. 라운지 선택부터 다시 시작하세요!");
   }, [isGuestPreview, initialSnapshot, setSnapshot, onResetExtras, showToast]);
 
-  const applyLoungeSelection = useCallback(
-    (selection: SeasonLoungeSelection, starterChoice: StarterGeneralChoice) => {
+  const applyStartPreset = useCallback(
+    (
+      presetId: GuestStartPresetId,
+      opts?: {
+        readonly loungeSelection?: SeasonLoungeSelection;
+        readonly starterChoice?: StarterGeneralChoice;
+        readonly silent?: boolean;
+      }
+    ) => {
       if (!isGuestPreview) return;
+      clearGuestPlayStorage();
+      const presetState = createGuestPlayStateFromPreset(initialSnapshot, presetId, Date.now());
+      let nextSnap = applyGuestPlayStateToSnapshot(initialSnapshot, presetState);
+      if (opts?.loungeSelection && opts?.starterChoice) {
+        const applied = guestApplyLoungeSelection({
+          snapshot: nextSnap,
+          selection: opts.loungeSelection,
+          starterChoice: opts.starterChoice,
+        });
+        nextSnap = applied.snapshot;
+      }
+      setTilePatches(presetState.tilePatches);
+      setCityPatches(presetState.cityPatches);
+      setSquadStreaks({});
+      setCastleExtraLevels(presetState.castleExtraLevels ?? { academy: 1, market: 1 });
+      setActiveCastleUpgrade(null);
+      setProfessionTiers({ ...DEFAULT_PROFESSION_TIERS });
+      setRoleLastChangedAtMs(null);
+      setExpeditionUsage({
+        day: presetId === "DAY3_FINAL_SIEGE" ? 3 : presetId === "DAY2_SIEGE_PREP" ? 2 : 1,
+        usedCount: 0,
+        totalCompleted: 0,
+        enemyReconUntilMs: 0,
+      });
+      setActiveExpedition(null);
+      setEventLedger({ ...EMPTY_EVENT_LEDGER });
+      setEventLedgerByDay({
+        1: { ...EMPTY_EVENT_LEDGER_BY_DAY[1] },
+        2: { ...EMPTY_EVENT_LEDGER_BY_DAY[2] },
+        3: { ...EMPTY_EVENT_LEDGER_BY_DAY[3] },
+      });
+      setClaimedEventIds([]);
+      setUnlockedCosmetics([]);
+      setIncomingEnemyMarches([]);
+      setAllianceContributionPoints(presetState.allianceContributionPoints ?? 600);
+      setStratagemLastUsedAtMs(null);
+      setActiveStratagems([]);
+      setAiDiplomacyState({ trustByFactionId: {}, pactByFactionId: {} });
+      setCommandQueues({});
+      setCommandQueueDrafts({});
+      setMarchQueueMeta({});
+      setSpeedExplicitlySetByUser(false);
+      setLastBattleEvent(null);
+      setSnapshot(nextSnap);
+      if (presetState.loopState) {
+        onHydrateGuestExtras({
+          loungeSelection: presetState.loungeSelection ?? null,
+          loopState: presetState.loopState,
+        });
+      } else {
+        onResetExtras();
+      }
+      if (!opts?.silent) {
+        const spec = GUEST_START_PRESETS.find((p) => p.id === presetId);
+        soundEngine.playFanfare(false);
+        showToast("ok", `🎯 [${spec?.title ?? presetId}] 시작 지점으로 세팅했습니다!`);
+      }
+    },
+    [
+      isGuestPreview,
+      initialSnapshot,
+      setSnapshot,
+      onResetExtras,
+      onHydrateGuestExtras,
+      showToast,
+    ]
+  );
+
+  const applyLoungeSelection = useCallback(
+    (
+      selection: SeasonLoungeSelection,
+      starterChoice: StarterGeneralChoice,
+      presetId?: GuestStartPresetId
+    ) => {
+      if (!isGuestPreview) return;
+      if (presetId && presetId !== "DAY1_START") {
+        applyStartPreset(presetId, { loungeSelection: selection, starterChoice, silent: false });
+        return;
+      }
       const res = guestApplyLoungeSelection({
         snapshot: snapshotRef.current,
         selection,
@@ -514,7 +604,7 @@ export function useGuestPlayMode({
       });
       setSnapshot(res.snapshot);
     },
-    [isGuestPreview, setSnapshot]
+    [isGuestPreview, setSnapshot, applyStartPreset]
   );
 
   const syncLoopResourceDelta = useCallback(
@@ -1526,6 +1616,7 @@ export function useGuestPlayMode({
     lastBattleEvent,
     clearLastBattleEvent,
     resetGuestData,
+    applyStartPreset,
     applyLoungeSelection,
     syncLoopResourceDelta,
     syncLoopRoadBuild,

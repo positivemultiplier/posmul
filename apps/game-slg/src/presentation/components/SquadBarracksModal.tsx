@@ -326,32 +326,16 @@ export function SquadBarracksModal({
                         </span>
                         <span className="font-mono text-[#DFC186]">100/100</span>
                       </div>
-                      {/* B-7 & E-17: 주장·부장 교체 시 즉시 반응하는 단일 출처 전력 분해 · 예상 손실 · 공정 상한(19코스트) 요약 */}
-                      <div className="space-y-1 rounded border border-[#DFC186]/35 bg-[#121822] px-2.5 py-1.5 text-[10.5px]">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-sky-200">
-                            단일 총전력{" "}
-                            <strong className="font-mono text-white">
-                              {liveCombatPreview.effectivePower.toLocaleString()}
-                            </strong>
-                          </span>
-                          <span className="text-rose-200">
-                            예상 손실(Lv.3 기준){" "}
-                            <strong className="font-mono text-rose-100">
-                              {liveCombatPreview.lossRange} ({liveCombatPreview.lossLabel})
-                            </strong>
-                          </span>
-                          <span className="font-mono text-emerald-300">
-                            코스트 {liveCombatPreview.totalCost}/19
-                          </span>
-                        </div>
-                        <p className="font-mono text-[9.5px] text-slate-400">
-                          분해: 병력 {liveCombatPreview.breakdown.troopsPower.toLocaleString()} + 무장{" "}
-                          {liveCombatPreview.breakdown.generalBonus >= 0 ? "+" : ""}
-                          {liveCombatPreview.breakdown.generalBonus.toLocaleString()} + 전법/진형{" "}
-                          {liveCombatPreview.breakdown.tacticSynergyBonus >= 0 ? "+" : ""}
-                          {liveCombatPreview.breakdown.tacticSynergyBonus.toLocaleString()}
-                        </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#DFC186]/35 bg-[#121822] px-2.5 py-1 font-mono text-[10.5px]">
+                        <span className="text-sky-200">
+                          ⚔️ <strong className="text-white">{liveCombatPreview.effectivePower.toLocaleString()}</strong>
+                        </span>
+                        <span className="text-rose-200">
+                          💀 <strong className="text-rose-100">{liveCombatPreview.lossRange}</strong>
+                        </span>
+                        <span className="text-emerald-300">
+                          COST {liveCombatPreview.totalCost}/19
+                        </span>
                       </div>
                     </div>
 
@@ -567,16 +551,14 @@ export function SquadBarracksModal({
                     </div>
                   )}
 
-                  {/* 하단 액션 바: [추천 편성] [무장 창고] [편성] */}
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#BDA06E]/30 pt-3">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={handleAutoRecommend}
-                        className="flex items-center gap-1.5 rounded-[2px] border border-[#546579] bg-[#1C242F] px-3 py-2 text-xs font-semibold text-[#EFE7D6] hover:border-[#DFC186]"
+                        className="flex items-center gap-1 rounded-[2px] border border-[#546579] bg-[#1C242F] px-2.5 py-1.5 text-xs font-semibold text-[#EFE7D6] hover:border-[#DFC186]"
                       >
-                        <Sparkles className="h-3.5 w-3.5 text-[#DFC186]" />
-                        추천 편성
+                        <Sparkles className="h-3.5 w-3.5 text-[#DFC186]" /> 추천
                       </button>
                       <button
                         type="button"
@@ -584,10 +566,9 @@ export function SquadBarracksModal({
                           soundEngine.playClick();
                           setViewMode("TRAINING");
                         }}
-                        className="flex items-center gap-1.5 rounded-[2px] border border-[#DFC186]/55 bg-[#2A2418] px-3 py-2 text-xs font-semibold text-[#F0D395] hover:bg-[#383020]"
+                        className="flex items-center gap-1 rounded-[2px] border border-[#DFC186]/55 bg-[#2A2418] px-2.5 py-1.5 text-xs font-semibold text-[#F0D395] hover:bg-[#383020]"
                       >
-                        <ScrollText className="h-3.5 w-3.5 text-[#DFC186]" />
-                        보물·전법 육성
+                        <ScrollText className="h-3.5 w-3.5 text-[#DFC186]" /> 육성
                       </button>
                       <button
                         type="button"
@@ -595,10 +576,9 @@ export function SquadBarracksModal({
                           soundEngine.playClick();
                           setViewMode("SPAR");
                         }}
-                        className="flex items-center gap-1.5 rounded-[2px] border border-orange-400/65 bg-orange-950/65 px-3 py-2 text-xs font-bold text-orange-200 hover:bg-orange-900/70"
+                        className="flex items-center gap-1 rounded-[2px] border border-orange-400/65 bg-orange-950/65 px-2.5 py-1.5 text-xs font-bold text-orange-200 hover:bg-orange-900/70"
                       >
-                        <Swords className="h-3.5 w-3.5 text-orange-300" />
-                        모의전 · 덱 실험
+                        <Swords className="h-3.5 w-3.5 text-orange-300" /> 모의전
                       </button>
                       <button
                         type="button"
@@ -606,14 +586,13 @@ export function SquadBarracksModal({
                           soundEngine.playClick();
                           setViewMode("WAREHOUSE");
                         }}
-                        className="flex items-center gap-1.5 rounded-[2px] border border-[#546579] bg-[#1C242F] px-3 py-2 text-xs font-semibold text-[#EFE7D6] hover:border-[#DFC186]"
+                        className="flex items-center gap-1 rounded-[2px] border border-[#546579] bg-[#1C242F] px-2.5 py-1.5 text-xs font-semibold text-[#EFE7D6] hover:border-[#DFC186]"
                       >
-                        <BookOpen className="h-3.5 w-3.5 text-[#DFC186]" />
-                        무장 창고 ({generals.length})
+                        <BookOpen className="h-3.5 w-3.5 text-[#DFC186]" /> 창고 ({generals.length})
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         disabled={isPending || current.status === "MARCHING"}
@@ -628,10 +607,10 @@ export function SquadBarracksModal({
                             assignTroops: Math.min(assignTroops, maxAssignable),
                           })
                         }
-                        className="tactics-btn-gold flex min-w-[116px] items-center justify-center gap-1.5 rounded-[2px] px-4 py-2 text-xs font-bold disabled:opacity-45"
+                        className="tactics-btn-gold flex items-center justify-center gap-1.5 rounded-[2px] px-4 py-1.5 text-xs font-bold disabled:opacity-45"
                       >
                         <Swords className="h-3.5 w-3.5" />
-                        {current.status === "MARCHING" ? "행군 중" : "편성 저장"}
+                        {current.status === "MARCHING" ? "행군 중" : "저장"}
                       </button>
                       {onGoSelectTarget && current.status !== "MARCHING" && (
                         <button
@@ -649,9 +628,9 @@ export function SquadBarracksModal({
                             });
                             onGoSelectTarget();
                           }}
-                          className="rounded-[2px] border border-emerald-400/60 bg-emerald-950/75 px-3.5 py-2 text-xs font-black text-emerald-100 hover:bg-emerald-900/80 disabled:opacity-45"
+                          className="rounded-[2px] border border-emerald-400/60 bg-emerald-950/75 px-3.5 py-1.5 text-xs font-black text-emerald-100 hover:bg-emerald-900/80 disabled:opacity-45"
                         >
-                          저장 후 출진 목표 선택 →
+                          출진 →
                         </button>
                       )}
                     </div>

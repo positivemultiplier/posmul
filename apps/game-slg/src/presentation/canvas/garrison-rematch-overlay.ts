@@ -341,21 +341,8 @@ export function drawGarrisonedSquadMarkers(
       ctx.fill();
 
       if (unitImg) {
-        // #1 에셋 접지: 타일 안쪽 발밑 2중 타원 그림자 + 82.5% 접지점 바닥 밀착
-        ctx.fillStyle = "rgba(5, 10, 8, 0.34)";
-        ctx.beginPath();
-        ctx.ellipse(x + 1, groundY + 0.8, 17.5, 7.2, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "rgba(4, 7, 6, 0.58)";
-        ctx.beginPath();
-        ctx.ellipse(x + 0.5, groundY, 12.0, 4.8, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.save();
-        ctx.shadowColor = isEnemy ? "rgba(254, 202, 202, 0.50)" : "rgba(167, 243, 208, 0.58)";
-        ctx.shadowBlur = 5;
+        // 런타임 타원 그림자·shadowBlur 전부 제거 · 82.5% 접지 앵커 바닥 밀착
         ctx.drawImage(unitImg, x - unitSz / 2, groundY - unitSz * MUSE_PROP_ANCHOR_Y, unitSz, unitSz);
-        ctx.restore();
       }
 
       // 전략 줌(0.50x)에서는 ×N 배지와 초상 칩을 숨기고 군단 덩어리(스프라이트 + 링)만 깔끔히 표시!

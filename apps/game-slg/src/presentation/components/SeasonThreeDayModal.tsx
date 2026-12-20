@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useSharedNowMs } from "../hooks/useSharedClock";
 import {
   BellRing,
   CalendarClock,
@@ -105,18 +106,11 @@ export function SeasonThreeDayModal({
   onClose,
 }: SeasonThreeDayModalProps) {
   const [tab, setTab] = useState<SeasonThreeDayTab>(initialTab);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const nowMs = useSharedNowMs(1000, open);
 
   useEffect(() => {
     if (open) setTab(initialTab);
   }, [open, initialTab]);
-
-  useEffect(() => {
-    if (!open) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [open]);
 
   const elapsedSec = computeDisplay72hElapsedSeconds({
     clock: {
@@ -152,13 +146,12 @@ export function SeasonThreeDayModal({
     [players, alliances, tiles, cities, myPlayerId, loungeSelection?.roleId, loopBuiltRoadCount, loopConvoyCompleted]
   );
 
-  if (!open) return null;
-
   const selectedFaction = loungeSelection ? getSeasonFactionSpec(loungeSelection.factionId) : null;
   const selectedRole = loungeSelection ? getSeasonRoleSpec(loungeSelection.roleId) : null;
   const isGuestMode = persistenceSummary?.storageMode === "GUEST_DEMO";
 
   // #3 오래된 스냅샷 숫자 정리: 상단바(TopResourceBar)와 100% 동일한 실시간 동기화 자원 숫자 사용!
+  // (주의: React Hook 규칙 준수 — 반드시 early return(`if (!open) return null`) 위에 배치!)
   const myPlayer = myPlayerId ? players.find((p) => p.id === myPlayerId) ?? null : null;
   const liveResourcesLabel = useMemo(() => {
     if (!myPlayer) return persistenceSummary?.resourcesSummary ?? "미생성";
@@ -167,6 +160,8 @@ export function SeasonThreeDayModal({
     const synced = computeSyncedResources({ ...myPlayer, storageCap: cap }, speed, nowMs);
     return `식량 ${synced.food.toLocaleString()} · 목재 ${synced.wood.toLocaleString()} · 철광 ${synced.iron.toLocaleString()} · 석재 ${synced.stone.toLocaleString()} (상한 ${cap.toLocaleString()})`;
   }, [myPlayer, isGuestMode, season.speedMultiplier, nowMs, persistenceSummary?.resourcesSummary]);
+
+  if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm">
@@ -178,17 +173,15 @@ export function SeasonThreeDayModal({
             <div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <h2 className="font-serif text-base font-black text-[#FEF08A]">
-                  시즌 {season.seasonNumber ?? 1} · 72시간 3일천하
+                  S{season.seasonNumber ?? 1} · 3일천하
                 </h2>
                 <span className="rounded border border-amber-400/50 bg-amber-950/60 px-2 py-0.5 font-mono text-[10.5px] font-black text-amber-200">
                   {phaseInfo.isSeasonEnded
-                    ? "00:00:00 · 시즌 종료"
-                    : `현재 Day ${phaseInfo.virtualDay} · 남은 시간 ${phaseInfo.countdownLabel}`}
+                    ? "종료"
+                    : `Day ${phaseInfo.virtualDay} · ${phaseInfo.countdownLabel}`}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-300">
-                정본 72시간 시즌 · Day 1 진출 → Day 2 공성 준비 → Day 3 최종 공성 · 기부 확정
-              </p>
+              <p className="text-[11px] text-slate-300">Day 1 진출 · Day 2 준비 · Day 3 공성</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -200,7 +193,7 @@ export function SeasonThreeDayModal({
               }}
               className="rounded border border-sky-400/55 bg-sky-950/60 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-900/70"
             >
-              라운지·드래프트
+              라운지
             </button>
             <button
               type="button"
@@ -229,7 +222,7 @@ export function SeasonThreeDayModal({
               }`}
             >
               <Clock className="h-3.5 w-3.5" />
-              72시간 3일천하 일정 (Day 1~3)
+              일정 (Day 1~3)
             </button>
             <button
               type="button"
@@ -244,7 +237,7 @@ export function SeasonThreeDayModal({
               }`}
             >
               <Gift className="h-3.5 w-3.5" />
-              시즌 종료 · 기부 확정 &amp; 다음 시즌
+              결산 · 기부
             </button>
           </div>
 
@@ -388,31 +381,21 @@ export function SeasonThreeDayModal({
                 })}
               </div>
 
-              {/* #2 Day 2 공성 준비 자원 싱크 실행 패널 (도로 타일 · 충차 제작 · 호위 보급 비용 명시 + 클릭 시 실제 자원 차감!) */}
+              {/* #2 Day 2 공성 준비 실행 (비용 + 짧은 동사) */}
               {onExecuteDay2SiegePrep && myPlayer && (
                 <div className="rounded-[4px] border border-amber-400/55 bg-[#191E2A] p-3 text-[10.5px]">
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-black text-[#FEF08A]">
-                      🏗️ Day 2 공성 준비 실행 (도로 건설 · 충차 제작 · 호위 보급 — 클릭 시 즉시 자원 차감)
-                    </span>
-                    <span className="font-mono text-[9.5px] text-amber-200/90">
-                      단일 출처: SIEGE_DAY2_SINK_COSTS
-                    </span>
-                  </div>
+                  <p className="mb-2 font-black text-[#FEF08A]">🏗️ Day 2 공성 준비</p>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     <button
                       type="button"
                       onClick={() => onExecuteDay2SiegePrep({ kind: "ROAD_TILE", tileCount: 1, planId: "SMALL_ENG" })}
                       className="rounded border border-sky-400/55 bg-sky-950/55 p-2 text-left transition hover:border-sky-300 hover:bg-sky-900/65"
                     >
-                      <p className="font-black text-sky-200">🛣️ 공성 도로 1칸 건설</p>
+                      <p className="font-black text-sky-200">🛣️ 건설 (+1칸)</p>
                       <p className="mt-0.5 font-mono text-[9.5px] text-white">
-                        목재 {SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_SMALL.wood.toLocaleString()} · 석재{" "}
-                        {SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_SMALL.stone.toLocaleString()} · 철광{" "}
+                        🪵{SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_SMALL.wood.toLocaleString()} · 🪨
+                        {SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_SMALL.stone.toLocaleString()} · ⛏
                         {SIEGE_DAY2_SINK_COSTS.ROAD_PER_TILE_SMALL.iron.toLocaleString()}
-                      </p>
-                      <p className="mt-0.5 text-[9px] text-sky-200/80">
-                        4칸 묶음 기준 목3,600·석5,000·철1,000
                       </p>
                     </button>
                     <button
@@ -420,15 +403,12 @@ export function SeasonThreeDayModal({
                       onClick={() => onExecuteDay2SiegePrep({ kind: "CRAFT_RAM", count: 1 })}
                       className="rounded border border-amber-400/55 bg-amber-950/55 p-2 text-left transition hover:border-amber-300 hover:bg-amber-900/65"
                     >
-                      <p className="font-black text-amber-200">🪵 보강 충차 1대 제작</p>
+                      <p className="font-black text-amber-200">🪵 제작 (충차 1)</p>
                       <p className="mt-0.5 font-mono text-[9.5px] text-white">
-                        식 {SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.food.toLocaleString()} · 목{" "}
-                        {SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.wood.toLocaleString()} · 철{" "}
-                        {SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.iron.toLocaleString()} · 석{" "}
+                        🌾{SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.food.toLocaleString()} 🪵
+                        {SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.wood.toLocaleString()} ⛏
+                        {SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.iron.toLocaleString()} 🪨
                         {SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.stone.toLocaleString()}
-                      </p>
-                      <p className="mt-0.5 text-[9px] text-amber-200/80">
-                        성채 1틱 공방 돌파용 공성병기 제작
                       </p>
                     </button>
                     <button
@@ -442,40 +422,29 @@ export function SeasonThreeDayModal({
                       }
                       className="rounded border border-emerald-400/55 bg-emerald-950/55 p-2 text-left transition hover:border-emerald-300 hover:bg-emerald-900/65"
                     >
-                      <p className="font-black text-emerald-200">🛡️ 충차 호위 보급 (균형)</p>
+                      <p className="font-black text-emerald-200">🛡️ 호위 (+35pt)</p>
                       <p className="mt-0.5 font-mono text-[9.5px] text-white">
-                        식량 {SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.food.toLocaleString()} · 목재{" "}
-                        {SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.wood.toLocaleString()} · 철광{" "}
+                        🌾{SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.food.toLocaleString()} · 🪵
+                        {SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.wood.toLocaleString()} · ⛏
                         {SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.iron.toLocaleString()}
-                      </p>
-                      <p className="mt-0.5 text-[9px] text-emerald-200/80">
-                        {primaryCity?.name ?? "낙양"} 충차 호위 +35pt 반영
                       </p>
                     </button>
                   </div>
                 </div>
               )}
 
-              {/* D-13 · D-14 · D-15: 계정 저장 구조(게스트 분리) & 활동 PMP 지급 연결 지점 */}
+              {/* 상태 저장 + PMP 훅(접기) */}
               {persistenceSummary && (
-                <div className="rounded-[4px] border border-slate-700/80 bg-[#141C28] p-3 text-[10.5px]">
+                <div className="rounded-[4px] border border-slate-700/80 bg-[#141C28] p-2.5 text-[10.5px]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-black text-sky-200">
-                      💾 상태 저장 구조 ({persistenceSummary.storageBadgeLabel})
-                    </span>
-                    <span className="font-mono text-[10px] text-slate-400">
-                      S{persistenceSummary.seasonNumber} · {persistenceSummary.factionAndRoleLabel} · 보유 무장 {persistenceSummary.generalCount}명
-                    </span>
+                    <span className="font-black text-sky-200">💾 {persistenceSummary.storageBadgeLabel}</span>
+                    <span className="font-mono text-[10px] text-amber-200">{liveResourcesLabel}</span>
                   </div>
-                  <p className="mt-1 text-slate-300">
-                    현재 자원(상단바 동일): <span className="font-mono text-amber-200">{liveResourcesLabel}</span>
-                  </p>
-                  <p className="mt-0.5 text-[10px] text-slate-400">{persistenceSummary.isolationNote}</p>
-
-                  <div className="mt-2 border-t border-slate-700/70 pt-2">
-                    <p className="font-black text-emerald-300">
-                      🪙 게임 활동 PMP 지급 연결 지점 (실제 원장 지급은 플랫폼 배치에서 연동 · PMC 직접 지급 금지)
-                    </p>
+                  <details className="mt-1.5 border-t border-slate-700/60 pt-1.5">
+                    <summary className="cursor-pointer font-bold text-emerald-300">
+                      🪙 PMP 활동 훅 · 저장 안내 (도움말)
+                    </summary>
+                    <p className="mt-1 text-[10px] text-slate-400">{persistenceSummary.isolationNote}</p>
                     <ul className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
                       {PMP_ACTIVITY_HOOK_POINTS.map((hp) => (
                         <li
@@ -487,7 +456,7 @@ export function SeasonThreeDayModal({
                         </li>
                       ))}
                     </ul>
-                  </div>
+                  </details>
                 </div>
               )}
             </>
@@ -504,48 +473,26 @@ export function SeasonThreeDayModal({
                     {primaryCity?.name ?? "낙양 황성"} 최종 공성 결산
                   </span>
                 </div>
-                <h3 className="mt-2 font-serif text-lg font-black text-[#FEF08A]">
-                  🎁 확정 기부물품: {donationInfo.itemLabel}
+                <h3 className="mt-1.5 font-serif text-base font-black text-[#FEF08A]">
+                  🎁 {donationInfo.itemLabel}
                 </h3>
-                <p className="mt-1 text-xs text-emerald-100">
-                  기부처: <strong className="text-white">{donationInfo.recipientLabel}</strong>
+                <p className="mt-0.5 text-xs text-emerald-100">
+                  {donationInfo.recipientLabel}
                   {donationInfo.valueKrw > 0 && (
                     <span className="ml-1.5 font-mono text-amber-200">
-                      (환산 가치 {donationInfo.valueKrw.toLocaleString()}원)
+                      · {donationInfo.valueKrw.toLocaleString()}원
                     </span>
                   )}
                 </p>
-                <p className="mt-1 text-[10.5px] text-emerald-200/80">
-                  Day 3 최종 1틱 공방과 시즌 종료 정산으로만 기부가 확정되며, 승리 세력·동맹 명의로 PosMul K-물품기부가 전달됩니다. (AI 기부 확정 금지)
-                </p>
 
-                {/* #19: 공유 시즌 종료 정산 상태 · 모든 접속자 동일 결과 표시 */}
-                <div className="mt-2.5 rounded border border-emerald-400/45 bg-black/35 p-2.5 text-[10.5px]">
+                <div className="mt-2 rounded border border-emerald-400/45 bg-black/35 p-2 text-[10.5px]">
                   {seasonSettlement ? (
-                    <div className="space-y-1">
-                      <p className="font-black text-emerald-200">
-                        ✅ 서버 공유 시즌 정산 확정 ({new Date(seasonSettlement.settledAt).toLocaleString("ko-KR")})
-                      </p>
-                      <p className="text-slate-200">{seasonSettlement.summary}</p>
-                      {seasonSettlement.confirmedDonations.length > 0 ? (
-                        <ul className="mt-1 space-y-0.5 text-amber-200">
-                          {seasonSettlement.confirmedDonations.map((d) => (
-                            <li key={d.cityId}>
-                              • {d.cityName}: <strong>{d.winnerLabel}</strong> — {d.bountyTitle} ({d.estimatedValueKrw.toLocaleString()}원)
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p className="text-slate-400">
-                          인간 세력 점령 성채 0곳 (AI 점령 성채는 기부 확정 제외)
-                        </p>
-                      )}
-                    </div>
+                    <p className="font-bold text-emerald-200">
+                      ✅ 정산 완료 · {seasonSettlement.summary}
+                    </p>
                   ) : (
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-slate-300">
-                        아직 시즌 종료 정산이 실행되지 않았습니다. (실시즌 종료 시 서버가 일괄 정산)
-                      </span>
+                      <span className="text-slate-300">시즌 종료 시 일괄 정산 (AI 제외)</span>
                       {onFinalizeSeasonSettlement && !isGuestMode && (
                         <button
                           type="button"
@@ -555,7 +502,7 @@ export function SeasonThreeDayModal({
                           }}
                           className="rounded border border-emerald-300/70 bg-emerald-800/80 px-2.5 py-1 text-[10.5px] font-black text-white hover:bg-emerald-700"
                         >
-                          🏆 서버 시즌 종료 정산 실행
+                          정산
                         </button>
                       )}
                     </div>
@@ -563,25 +510,23 @@ export function SeasonThreeDayModal({
                 </div>
               </div>
 
-              {/* C-9 & B-7: 무과금 역할 우대(공병·운송 ×1.5) 반영 시즌 랭킹 */}
-              <div className="rounded-[4px] border border-[#BDA06E]/45 bg-[#151C27] p-3.5">
+              {/* 시즌 랭킹 */}
+              <div className="rounded-[4px] border border-[#BDA06E]/45 bg-[#151C27] p-3">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <h4 className="flex items-center gap-1.5 text-xs font-black text-[#F0D395]">
                     <Trophy className="h-4 w-4 text-amber-300" />
-                    시즌 {season.seasonNumber ?? 1} 최종 기여도 랭킹 (공병·운송 무과금 우대 반영)
+                    시즌 {season.seasonNumber ?? 1} 랭킹
                   </h4>
                   <span className="rounded border border-emerald-400/45 bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
-                    🏅 공병(도로)·운송(충차) 기여도 ×1.5 우대 적용
+                    🏅 공병·운송 ×1.5
                   </span>
                 </div>
-                <div className="mb-2.5 rounded border border-slate-700/80 bg-slate-900/80 px-2.5 py-2 text-[10px] leading-relaxed text-slate-200">
-                  <p>
-                    <strong className="text-amber-300">우대 점수·기여 계산 규칙:</strong> 전투·영토(성채×120 + 영토×10 + 군왕전Lv×15) + 공병(도로×35 + 막사×45 + 역할기본 90) + 운송(충차호위×140 + 공성지원×40 + 역할기본 110)
+                <details className="mb-2 rounded border border-slate-700/80 bg-slate-900/70 px-2.5 py-1.5 text-[10px] text-slate-300">
+                  <summary className="cursor-pointer font-bold text-amber-300">계산 규칙 (도움말)</summary>
+                  <p className="mt-1">
+                    전투·영토(성채×120+영토×10+군왕전Lv×15) + 공병(도로×35+막사×45+90) + 운송(호위×140+지원×40+110). 공병·운송 무과금 우대 상한 ×1.5 고정(구독 가산 +0%), PMC 직접 환금 금지.
                   </p>
-                  <p className="mt-0.5 text-emerald-200">
-                    <strong>우대 상한 및 금액 원칙:</strong> 공병·운송 무과금 역할 우대는 기여 점수의 <strong>+50% (최종 배율 상한 ×1.5 고정, 구독 추가 가산 +0%)</strong>입니다. 랭킹은 현금·PMC로 직접 환금되지 않으며, PosMul 세후 순이익(EAT) 기반 <strong>기부물품 풀(35%) · MoneyWave(25%)</strong> 및 일일 활동 PMP 상한(Cap) 내에서만 반영됩니다.
-                  </p>
-                </div>
+                </details>
 
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-left text-[11px]">
@@ -649,79 +594,53 @@ export function SeasonThreeDayModal({
                 </div>
               </div>
 
-              {/* C-10: 다음 시즌 예고 & 사전 등록 버튼 */}
-              <div className="rounded-[4px] border border-sky-400/55 bg-gradient-to-r from-[#132033] via-[#172338] to-[#1E1B32] p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <span className="inline-flex items-center gap-1 rounded bg-sky-500/25 px-2 py-0.5 text-[10px] font-black text-sky-200">
-                      <Sparkles className="h-3 w-3" />
-                      다음 시즌 예고 · 72시간 3일천하
-                    </span>
-                    <h4 className="font-serif text-base font-black text-white">
-                      {NEXT_SEASON_PREVIEW.title}
-                    </h4>
-                    <p className="text-[11px] text-sky-100/90">{NEXT_SEASON_PREVIEW.themeSummary}</p>
-                    <p className="rounded border border-indigo-400/35 bg-indigo-950/45 px-2 py-1 text-[10px] font-semibold text-indigo-200">
-                      🌍 {NEXT_SEASON_PREVIEW.expansionHint}
-                    </p>
-                    <p className="text-[10.5px] text-emerald-200">
-                      🎁 예고 기부 풀: {NEXT_SEASON_PREVIEW.featuredDonationPool}
-                    </p>
-                    <p className="text-[10px] text-amber-200/90">
-                      ✨ {NEXT_SEASON_PREVIEW.preRegisterRewardNote}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-col items-end gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playFanfare(false);
-                        onTogglePreRegister();
-                      }}
-                      className={`flex items-center gap-1.5 rounded-[4px] px-4 py-2 text-xs font-black transition ${
-                        isNextSeasonPreRegistered
-                          ? "border border-emerald-400/70 bg-emerald-900/80 text-emerald-100 hover:bg-emerald-800/80"
-                          : "tactics-btn-gold"
-                      }`}
-                    >
-                      {isNextSeasonPreRegistered ? (
-                        <>
-                          <CheckCircle2 className="h-4 w-4 text-emerald-300" />
-                          시즌 {NEXT_SEASON_PREVIEW.nextSeasonNumber} 사전 등록 완료
-                        </>
-                      ) : (
-                        <>
-                          <BellRing className="h-4 w-4" />
-                          다음 시즌 사전 등록
-                        </>
-                      )}
-                    </button>
-                    <span className="flex items-center gap-1 font-mono text-[10px] text-slate-300">
-                      <Users className="h-3 w-3 text-sky-300" />
-                      {isGuestMode
-                        ? `게스트 데모 · 내 사전 등록: ${isNextSeasonPreRegistered ? "완료(로컬)" : "미등록"}`
-                        : `내 사전 등록 상태: ${isNextSeasonPreRegistered ? "등록 완료" : "미등록"}`}
-                    </span>
-                  </div>
+              {/* 다음 시즌 사전 등록 */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-sky-400/55 bg-gradient-to-r from-[#132033] via-[#172338] to-[#1E1B32] p-3">
+                <div>
+                  <h4 className="flex items-center gap-1.5 font-serif text-sm font-black text-white">
+                    <Sparkles className="h-3.5 w-3.5 text-sky-300" /> {NEXT_SEASON_PREVIEW.title}
+                  </h4>
+                  <p className="mt-0.5 text-[10.5px] text-emerald-200">
+                    🎁 {NEXT_SEASON_PREVIEW.featuredDonationPool} · 🌍 {NEXT_SEASON_PREVIEW.expansionHint}
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playFanfare(false);
+                    onTogglePreRegister();
+                  }}
+                  className={`flex items-center gap-1.5 rounded-[4px] px-4 py-1.5 text-xs font-black transition ${
+                    isNextSeasonPreRegistered
+                      ? "border border-emerald-400/70 bg-emerald-900/80 text-emerald-100"
+                      : "tactics-btn-gold"
+                  }`}
+                >
+                  {isNextSeasonPreRegistered ? (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" /> 완료
+                    </>
+                  ) : (
+                    <>
+                      <BellRing className="h-3.5 w-3.5" /> 사전 등록
+                    </>
+                  )}
+                </button>
               </div>
 
-              {/* E-16: 공식라운지 공지 · 패치 노트 (가짜 유저 수치 표기 금지 · 데모 상태 정직 표기) */}
-              <div className="space-y-2 rounded-[4px] border border-[#BDA06E]/40 bg-[#141B26] p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="text-xs font-black text-[#F0D395]">
-                    📢 공식라운지 공지 · 패치 노트
-                  </h4>
-                  <span className="rounded border border-slate-600 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-300">
-                    {isGuestMode ? "게스트/데모 환경 (실제 접속자 수 미표시)" : "운영 시즌 서버"}
+              {/* 공식라운지 공지(접기) */}
+              <details className="rounded-[4px] border border-[#BDA06E]/40 bg-[#141B26] px-3 py-2 text-[11px]">
+                <summary className="flex cursor-pointer items-center justify-between font-black text-[#F0D395]">
+                  <span>📢 공지 · 패치 노트 ({OFFICIAL_LOUNGE_NOTICES.length})</span>
+                  <span className="font-mono text-[10px] font-normal text-slate-400">
+                    {isGuestMode ? "데모" : "라이브"}
                   </span>
-                </div>
-                <div className="space-y-2">
+                </summary>
+                <div className="mt-2 space-y-1.5">
                   {OFFICIAL_LOUNGE_NOTICES.map((n) => (
                     <div
                       key={n.id}
-                      className="rounded border border-slate-700/70 bg-[#0F151E] p-2.5 text-[11px]"
+                      className="rounded border border-slate-700/70 bg-[#0F151E] p-2 text-[10.5px]"
                     >
                       <div className="flex items-center gap-2">
                         <span className="rounded bg-amber-400/20 px-1.5 py-px text-[9.5px] font-black text-amber-200">
@@ -730,11 +649,11 @@ export function SeasonThreeDayModal({
                         <strong className="text-white">{n.title}</strong>
                         <span className="ml-auto font-mono text-[10px] text-slate-400">{n.date}</span>
                       </div>
-                      <p className="mt-1 text-[10.5px] text-slate-300">{n.summary}</p>
+                      <p className="mt-0.5 text-slate-300">{n.summary}</p>
                     </div>
                   ))}
                 </div>
-              </div>
+              </details>
             </>
           )}
         </div>

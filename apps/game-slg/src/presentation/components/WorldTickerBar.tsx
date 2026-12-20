@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Megaphone } from "lucide-react";
+import { subscribeSharedClock } from "../hooks/useSharedClock";
 import type { CityEntity, PlayerEntity } from "@/domain/entities/game-models";
 import { resolveCityDonationInfo } from "@/domain/services/city-siege-policy";
 
@@ -40,8 +41,7 @@ export function WorldTickerBar({ cities, players }: WorldTickerBarProps) {
   const [idx, setIdx] = useState(0);
   useEffect(() => {
     if (messages.length <= 1) return;
-    const id = window.setInterval(() => setIdx((p) => (p + 1) % messages.length), 5200);
-    return () => window.clearInterval(id);
+    return subscribeSharedClock(() => setIdx((p) => (p + 1) % messages.length), 5200);
   }, [messages.length]);
 
   const current = messages[idx % Math.max(1, messages.length)] ?? "";

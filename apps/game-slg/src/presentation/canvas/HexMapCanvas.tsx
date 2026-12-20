@@ -185,6 +185,9 @@ export function HexMapCanvas({
   } | null>(null);
   const lastBoundsEmitMsRef = useRef<number>(0);
   const lastBoundsKeyRef = useRef<string>("");
+  // 성능 최적화: PixiJS + 2D 오버레이 이중 60fps 루프를 dirty-flag 단일 루프로 통합
+  const dirtyRef = useRef<boolean>(true);
+  const lastRenderMsRef = useRef<number>(0);
 
   const dragRef = useRef<{
     active: boolean;
@@ -269,6 +272,7 @@ export function HexMapCanvas({
     onZoomTierChange,
     onHomeProximityChange,
   };
+  dirtyRef.current = true;
 
   // 1. PixiJS v8 WebGL 엔진 마운트
   useEffect(() => {
@@ -285,6 +289,7 @@ export function HexMapCanvas({
         if (rect && rect.width > 0 && rect.height > 0) {
           engine.syncCamera(cameraRef.current, rect.width, rect.height);
         }
+        dirtyRef.current = true;
         setEngineReady(true);
       }
     });
@@ -296,6 +301,7 @@ export function HexMapCanvas({
             const r = entries[0]?.contentRect;
             if (r && r.width > 0 && r.height > 0 && engine.isReady()) {
               engine.syncCamera(cameraRef.current, r.width, r.height);
+              dirtyRef.current = true;
             }
           })
         : null;
@@ -320,6 +326,7 @@ export function HexMapCanvas({
       myPlayerId,
       showSupplyRange,
     });
+    dirtyRef.current = true;
   }, [engineReady, tiles, cities, players, myPlayerId, showSupplyRange]);
 
   // 3. focusCoord 변경 시 목표 타일을 화면 정중앙으로 확실히 이동 (#1 소수점 예외 원천 차단 + 근접 줌 적용!)
@@ -340,6 +347,7 @@ export function HexMapCanvas({
       y: -px.y * nextZoom * ISO_Y,
       zoom: nextZoom,
     };
+    dirtyRef.current = true;
     const nextTier = computeZoomLodState(nextZoom).tier;
     const nextPct = Math.round(nextZoom * 100);
     if (lastZoomTierRef.current !== nextTier || lastEmittedZoomPctRef.current !== nextPct) {
@@ -386,6 +394,7 @@ export function HexMapCanvas({
       zoom: nextZoom,
       lockCenterWorld: { x: centerWorldX, y: centerWorldY },
     };
+    dirtyRef.current = true;
     const nextTier = computeZoomLodState(nextZoom).tier;
     if (lastZoomTierRef.current !== nextTier) {
       lastZoomTierRef.current = nextTier;
@@ -443,8 +452,10 @@ export function HexMapCanvas({
       const drag = dragRef.current;
 
       // (A) 목표 카메라 스무스 활공/줌 보간 (줌 전환 시 lockCenterWorld로 매 프레임 화면 중심 드리프트 0px 보장!)
+      let cameraMoved = false;
       const target = targetCamRef.current;
       if (target && !drag.active) {
+        cameraMoved = true;
         const dz = target.zoom - cam.zoom;
         cam.zoom += dz * CAMERA_LERP;
         if (target.lockCenterWorld) {
@@ -472,6 +483,7 @@ export function HexMapCanvas({
         // (B) 포인터 업 이후 드래그 관성 감쇠 (0.90)
         const vel = velocityRef.current;
         if (Math.abs(vel.vx) > 0.05 || Math.abs(vel.vy) > 0.05) {
+          cameraMoved = true;
           cam.x += vel.vx;
           cam.y += vel.vy;
           vel.vx *= INERTIA_DAMPING;
@@ -481,6 +493,10 @@ export function HexMapCanvas({
             vel.vy = 0;
           }
         }
+      }
+
+      if (cameraMoved) {
+        dirtyRef.current = true;
       }
 
       // C-8 · #3: 좌표 이동·휠 줌·버튼 줌 어느 경로로 변해도 현재 실제 cam.zoom(%)과 줌 단계 표시 UI를 실시간 일치!
@@ -527,14 +543,42 @@ export function HexMapCanvas({
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW;
         canvas.height = targetH;
+        dirtyRef.current = true;
       }
 
       const latest = renderPropsRef.current;
 
       // 타격 임팩트 마이크로 카메라 쉐이크 (Pixi WebGL + 2D 오버레이 동기화!)
       const shakeOverlay = latest.siegeBowlingOverlay;
+      const isShaking = Boolean(
+        shakeOverlay && shakeOverlay.shakeUntilMs > nowMs && shakeOverlay.shakeIntensity > 0
+      );
+      const hasFastAnim =
+        isShaking ||
+        drag.active ||
+        latest.activeMarches.some((m) => m.status === "MARCHING") ||
+        (latest.liveMarchArrows?.length ?? 0) > 0 ||
+        (latest.liveClashBursts?.length ?? 0) > 0 ||
+        (latest.extraInWorldStreaks?.length ?? 0) > 0 ||
+        (latest.worldKillStreaks?.length ?? 0) > 0;
+      const hasMediumAnim = Boolean(
+        latest.siegeBowlingOverlay || latest.firstGoalTarget || (latest.roadProjects?.length ?? 0) > 0
+      );
+      const elapsedSinceLastRender =
+        lastRenderMsRef.current > 0 ? nowMs - lastRenderMsRef.current : 1000;
+      const shouldRender =
+        dirtyRef.current ||
+        hasFastAnim ||
+        (hasMediumAnim && elapsedSinceLastRender >= 200) ||
+        elapsedSinceLastRender >= 1000;
+
+      if (!shouldRender) {
+        animId = window.requestAnimationFrame(tick);
+        return;
+      }
+
       let renderCam: WorldCameraState = cam;
-      if (shakeOverlay && shakeOverlay.shakeUntilMs > nowMs && shakeOverlay.shakeIntensity > 0) {
+      if (isShaking && shakeOverlay) {
         const remainRatio = Math.min(1, (shakeOverlay.shakeUntilMs - nowMs) / 360);
         const amp = shakeOverlay.shakeIntensity * remainRatio;
         renderCam = {
@@ -545,6 +589,9 @@ export function HexMapCanvas({
       }
 
       engineRef.current?.syncCamera(renderCam, rect.width, rect.height);
+      engineRef.current?.stepAndRender(elapsedSinceLastRender);
+      dirtyRef.current = false;
+      lastRenderMsRef.current = nowMs;
 
       // (C) 미니맵용 현재 화면 뷰포트 좌표 계산 통지 (150ms 스로틀 + 변경 감지)
       if (
@@ -652,6 +699,7 @@ export function HexMapCanvas({
     const cam = cameraRef.current;
     cam.x = drag.camX + dx;
     cam.y = drag.camY + dy;
+    dirtyRef.current = true;
 
     // EMA 속도 스무딩으로 포인터 업 시 자연스러운 관성 미끄러짐 구현
     const vel = velocityRef.current;

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AlertTriangle, Clock, MapPin, Navigation, RotateCcw, Shield, Swords, X } from "lucide-react";
+import { useSharedNowMs } from "../hooks/useSharedClock";
 import type {
   MarchEntity,
   PlayerEntity,
@@ -82,11 +83,7 @@ export function MarchFormationModal({
   onOpenSquadFormation,
   onClose,
 }: MarchFormationModalProps) {
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 400);
-    return () => window.clearInterval(id);
-  }, []);
+  const nowMs = useSharedNowMs(500);
 
   const activeExpSet = activeExpedition ? new Set([activeExpedition.squadId]) : new Set<string>();
   const deployment = classifySquadDeployments({
@@ -120,12 +117,8 @@ export function MarchFormationModal({
           <div className="flex items-center gap-2">
             <Navigation className="h-4 w-4 text-sky-300" />
             <div>
-              <h2 className="text-sm font-black text-[#FFF7E2]">
-                행군포진 · 내 행군 통제 &amp; 적 행군 60초 예고 대응
-              </h2>
-              <p className="text-[11px] text-[#AEB9C6]">
-                지도 경로선·도착 타이머와 동일 수치 · 창을 닫아도 행군은 백그라운드에서 계속 진행됩니다
-              </p>
+              <h2 className="text-sm font-black text-[#FFF7E2]">행군포진</h2>
+              <p className="text-[11px] text-[#AEB9C6]">행군 · 지령대열 · 적 예고</p>
             </div>
           </div>
           <div className="flex items-center gap-1.5">
@@ -137,7 +130,7 @@ export function MarchFormationModal({
               }}
               className="rounded border border-[#DFC186]/55 bg-[#2A2418] px-2.5 py-1 text-[11px] font-bold text-[#F0D395] hover:bg-[#383020]"
             >
-              부대 편성 열기
+              편성
             </button>
             <button
               type="button"
@@ -150,25 +143,24 @@ export function MarchFormationModal({
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
-          {/* A-1: 부대 배치 단일 출처 요약 */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#DFC186]/45 bg-[#141A24] px-3.5 py-2">
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              <span className="font-bold text-[#F0D395]">부대 현황 (단일 출처):</span>
-              <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-slate-200">
-                본성 대기 {deployment.idleCount}
+          {/* 부대 현황 요약 */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#DFC186]/45 bg-[#141A24] px-3 py-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+              <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-200">
+                대기 {deployment.idleCount}
               </span>
-              <span className="rounded bg-emerald-950/70 px-2 py-0.5 font-mono text-emerald-200">
-                주둔 중 {deployment.garrisonedCount}
+              <span className="rounded bg-emerald-950/70 px-2 py-0.5 text-emerald-200">
+                주둔 {deployment.garrisonedCount}
               </span>
-              <span className="rounded bg-sky-950/70 px-2 py-0.5 font-mono text-sky-200">
-                행군 중 {deployment.marchingCount}
+              <span className="rounded bg-sky-950/70 px-2 py-0.5 text-sky-200">
+                행군 {deployment.marchingCount}
               </span>
-              <span className="rounded bg-rose-950/70 px-2 py-0.5 font-mono text-rose-200">
-                교전 중 {deployment.clashingCount}
+              <span className="rounded bg-rose-950/70 px-2 py-0.5 text-rose-200">
+                교전 {deployment.clashingCount}
               </span>
               {deployment.expeditionCount > 0 && (
-                <span className="rounded bg-amber-950/70 px-2 py-0.5 font-mono text-amber-200">
-                  탐방 중 {deployment.expeditionCount}
+                <span className="rounded bg-amber-950/70 px-2 py-0.5 text-amber-200">
+                  탐방 {deployment.expeditionCount}
                 </span>
               )}
             </div>
@@ -182,7 +174,7 @@ export function MarchFormationModal({
                       key={st.id}
                       className="rounded border border-amber-400/55 bg-amber-950/60 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-200"
                     >
-                      계책 [{spec?.name}] {rem}초
+                      {spec?.name} {rem}초
                     </span>
                   );
                 })}
@@ -190,20 +182,18 @@ export function MarchFormationModal({
             )}
           </div>
 
-          {/* D-11: 내 행군 목록 */}
-          <section className="space-y-2 rounded border border-sky-400/35 bg-[#121822] p-3.5">
+          {/* 내 행군 목록 */}
+          <section className="space-y-2 rounded border border-sky-400/35 bg-[#121822] p-3">
             <div className="flex items-center justify-between">
               <h3 className="flex items-center gap-1.5 font-black text-sky-200">
-                <Swords className="h-4 w-4" /> 내 행군 목록 ({myMarches.length})
+                <Swords className="h-4 w-4" /> 행군 ({myMarches.length})
               </h3>
-              <span className="text-[10.5px] text-slate-400">
-                취소 규칙: 출발 10초 이내 체력 50% 환급 · 이후 환급 없음 · 실제 거리 귀환
-              </span>
+              <span className="font-mono text-[10px] text-slate-400">≤10초 취소 체력 50% 환급</span>
             </div>
 
             {myMarches.length === 0 ? (
-              <p className="rounded border border-slate-700/60 bg-slate-900/50 p-3 text-center text-[11px] text-slate-400">
-                현재 이동 중인 내 부대가 없습니다. 지도에서 타일을 선택해 출진하거나 동맹 집결에 참가하세요.
+              <p className="rounded border border-slate-700/60 bg-slate-900/50 p-2 text-center text-[11px] text-slate-400">
+                이동 중 부대 없음
               </p>
             ) : (
               <div className="space-y-2">
@@ -234,7 +224,7 @@ export function MarchFormationModal({
                       <div className="space-y-0.5">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-bold text-white">
-                            {m.commanderName ?? "부대"} ({isReturn ? "귀환 중" : m.actionType === "SIEGE" ? "공성 행군" : "개척 행군"})
+                            {m.commanderName ?? "부대"} · {isReturn ? "귀환" : m.actionType === "SIEGE" ? "공성" : "개척"}
                           </span>
                           <button
                             type="button"
@@ -245,16 +235,16 @@ export function MarchFormationModal({
                             }}
                             className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-1.5 py-px font-mono text-[10.5px] font-bold text-sky-200 hover:bg-sky-500/35"
                           >
-                            <MapPin className="h-3 w-3" />({m.originQ},{m.originR}) → ({m.targetQ},{m.targetR})
+                            <MapPin className="h-3 w-3" />({m.originQ},{m.originR})→({m.targetQ},{m.targetR})
                           </button>
                         </div>
                         <p className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-slate-300">
-                          <span className="text-[#FEF08A]">도착까지 {formatMarchSecondsLabel(remSec)}</span>
+                          <span className="text-[#FEF08A]">⏱ {formatMarchSecondsLabel(remSec)}</span>
                           {!isReturn && (
                             <span className={refund.withinWindow ? "text-emerald-300" : "text-slate-400"}>
                               {refund.withinWindow
-                                ? `취소 시 체력 +${refund.refundStamina} 환급 (${refund.remainingWindowSec}초 남음)`
-                                : "10초 경과 · 취소 시 체력 환급 없음"}
+                                ? `⚡+${refund.refundStamina} (${refund.remainingWindowSec}초)`
+                                : "환급 만료"}
                             </span>
                           )}
                         </p>
@@ -269,7 +259,7 @@ export function MarchFormationModal({
                           className="inline-flex items-center gap-1 rounded border border-amber-400/60 bg-amber-950/70 px-3 py-1.5 text-[11px] font-black text-amber-100 hover:bg-amber-900/80"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
-                          행군 취소 · 귀환
+                          취소
                         </button>
                       )}
                     </div>
@@ -279,24 +269,19 @@ export function MarchFormationModal({
             )}
           </section>
 
-          {/* E-12 ~ E-18 · #7: 부대 지령대열(실행 중 vs 초안 건수 명확 구분 · 실행 중 대열 존재 시 즉시 활성화) */}
+          {/* 부대 지령대열 */}
           {(() => {
             const runningIds = Object.keys(commandQueues);
             const runningCount = runningIds.length;
             const draftEntries = Object.entries(commandQueueDrafts).filter(([, d]) => d.length > 0);
             const draftCount = draftEntries.length;
             return (
-          <section className="space-y-2 rounded border border-amber-400/40 bg-[#141A24] p-3.5">
+          <section className="space-y-2 rounded border border-amber-400/40 bg-[#141A24] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="flex items-center gap-1.5 font-black text-[#F0D395]">
-                  <Navigation className="h-4 w-4 text-amber-300" />
-                  부대 지령대열 (실행 중 {runningCount}건 · 초안 {draftCount}건)
-                </h3>
-                <span className="text-[10px] text-slate-400">
-                  1번 삭제 불가 · 실행 중 편집 불가 · 다른 명령 시 중단 · 실패 시 전보 기록
-                </span>
-              </div>
+              <h3 className="flex items-center gap-1.5 font-black text-[#F0D395]">
+                <Navigation className="h-4 w-4 text-amber-300" />
+                지령대열 (실행 {runningCount} · 초안 {draftCount})
+              </h3>
               {(onAbortCommandQueue || onClearCommandQueueDrafts) && (
                 <button
                   type="button"
@@ -319,17 +304,17 @@ export function MarchFormationModal({
                   }`}
                 >
                   {runningCount > 0
-                    ? `🛑 실행 중 중단 (${runningCount}건)`
+                    ? `중단 (${runningCount})`
                     : draftCount > 0
-                      ? `🗑️ 초안 삭제 (${draftCount}건)`
-                      : "지령대열 없음 (0건)"}
+                      ? `삭제 (${draftCount})`
+                      : "없음 (0)"}
                 </button>
               )}
             </div>
             {Object.values(commandQueues).length === 0 &&
             Object.values(commandQueueDrafts).every((d) => d.length === 0) ? (
-              <p className="rounded border border-slate-700/60 bg-slate-900/50 p-2.5 text-center text-[11px] text-slate-400">
-                실행 중이거나 편성된 지령대열이 없습니다. 지도에서 타일을 눌러 [지령대열 추가]로 최대 3개 명령을 순서대로 예약하세요.
+              <p className="rounded border border-slate-700/60 bg-slate-900/50 p-2 text-center text-[11px] text-slate-400">
+                예약된 지령대열 없음 (최대 3단계)
               </p>
             ) : (
               <div className="space-y-2">
@@ -361,8 +346,8 @@ export function MarchFormationModal({
                       className="space-y-1.5 rounded border border-amber-400/50 bg-amber-950/25 px-3 py-2 text-[11px]"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="font-bold text-[#FEF08A]">
-                          {sq?.name ?? q.squadId} · 현재 {q.currentIndex + 1}/{q.commands.length}단계 실행 중 · 남은 단계 {remainingStepsCount}개 (총 체력 -{plan.totalStaminaCost})
+                        <p className="font-mono font-bold text-[#FEF08A]">
+                          {sq?.name ?? q.squadId} · {q.currentIndex + 1}/{q.commands.length} (잔여 {remainingStepsCount}) · ⚡-{plan.totalStaminaCost}
                         </p>
                         {onAbortCommandQueue && (
                           <button
@@ -370,7 +355,7 @@ export function MarchFormationModal({
                             onClick={() => onAbortCommandQueue(q.squadId)}
                             className="rounded border border-rose-400/60 bg-rose-950/60 px-2.5 py-1 text-[10.5px] font-bold text-rose-200 hover:bg-rose-900/70"
                           >
-                            지령대열 중단 (전보 기록)
+                            중단
                           </button>
                         )}
                       </div>
@@ -390,16 +375,10 @@ export function MarchFormationModal({
                               }`}
                             >
                               <span>
-                                {st.stepIndex + 1}단계 [{SQUAD_QUEUE_COMMAND_SPECS[st.command.type].label}] (
-                                {st.command.targetQ},{st.command.targetR}) · {st.distanceTiles}칸 ·{" "}
-                                {formatMarchSecondsLabel(st.durationSec)} · 체력 -{st.staminaCost}
+                                {st.stepIndex + 1}. {SQUAD_QUEUE_COMMAND_SPECS[st.command.type].label} ({st.command.targetQ},{st.command.targetR}) · {st.distanceTiles}칸 · {formatMarchSecondsLabel(st.durationSec)} · ⚡-{st.staminaCost}
                               </span>
                               <span className="text-sky-300">
-                                {isDone
-                                  ? "완료"
-                                  : isCurrent
-                                    ? `진행 중 · 도착 예정 ${formatClock(st.estimatedArrivalAtMs)}`
-                                    : `대기 · 예상 도착 ${formatClock(st.estimatedArrivalAtMs)}`}
+                                {isDone ? "완료" : formatClock(st.estimatedArrivalAtMs)}
                               </span>
                             </div>
                           );
@@ -419,7 +398,7 @@ export function MarchFormationModal({
                       >
                         <div className="space-y-0.5">
                           <p className="font-bold text-sky-200">
-                            [초안 유지] {sq?.name ?? squadId} ({draft.length}/{MAX_COMMAND_QUEUE_LENGTH})
+                            초안 · {sq?.name ?? squadId} ({draft.length}/{MAX_COMMAND_QUEUE_LENGTH})
                           </p>
                           <p className="font-mono text-[10px] text-slate-300">
                             {draft
@@ -434,9 +413,9 @@ export function MarchFormationModal({
                           <button
                             type="button"
                             onClick={() => onStartCommandQueue(squadId)}
-                            className="tactics-btn-gold rounded px-2.5 py-1 text-[10.5px] font-black"
+                            className="tactics-btn-gold rounded px-3 py-1 text-[10.5px] font-black"
                           >
-                            지령대열 실행
+                            실행
                           </button>
                         )}
                       </div>
@@ -448,12 +427,12 @@ export function MarchFormationModal({
             );
           })()}
 
-          {/* D-12: 적 행군 예고 (도착 60초 전부터 표시 + 대응 선택지 3종 실제 작동) */}
-          <section className="space-y-2.5 rounded border border-rose-400/45 bg-rose-950/20 p-3.5">
+          {/* 적 행군 예고 */}
+          <section className="space-y-2 rounded border border-rose-400/45 bg-rose-950/20 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="flex items-center gap-1.5 font-black text-rose-200">
                 <AlertTriangle className="h-4 w-4 text-rose-400" />
-                적 행군 예고 (도착 60초 전 경보 · {liveEnemyWarnings.length}건)
+                적 예고 ({liveEnemyWarnings.length})
               </h3>
               <button
                 type="button"
@@ -463,13 +442,13 @@ export function MarchFormationModal({
                 }}
                 className="rounded border border-rose-400/60 bg-rose-900/70 px-2.5 py-1 text-[10.5px] font-black text-rose-100 hover:bg-rose-800/80"
               >
-                + 전선 적 접근 감지 (55초 예고)
+                + 감지
               </button>
             </div>
 
             {readyForIntercept.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                <span className="text-slate-300">요격 출진 부대:</span>
+                <span className="text-slate-300">요격 부대</span>
                 <select
                   value={interceptSquadId || readyForIntercept[0]?.squad.id || ""}
                   onChange={(e) => setInterceptSquadId(e.target.value)}
@@ -477,7 +456,7 @@ export function MarchFormationModal({
                 >
                   {readyForIntercept.map((r) => (
                     <option key={r.squad.id} value={r.squad.id}>
-                      {r.squad.name} ({r.squad.troopsCount.toLocaleString()}명 · {r.stateLabel})
+                      {r.squad.name} ({r.squad.troopsCount.toLocaleString()})
                     </option>
                   ))}
                 </select>
@@ -485,11 +464,11 @@ export function MarchFormationModal({
             )}
 
             {liveEnemyWarnings.length === 0 ? (
-              <p className="rounded border border-rose-400/20 bg-black/25 p-3 text-center text-[11px] text-slate-300">
-                현재 도착 60초 이내 접근 중인 적 행군이 없습니다. 상단 [+ 전선 적 접근 감지]로 적 행군 대응 3종을 바로 테스트할 수 있습니다.
+              <p className="rounded border border-rose-400/20 bg-black/25 p-2 text-center text-[11px] text-slate-300">
+                접근 중인 적 없음 (≤60초 경보)
               </p>
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {liveEnemyWarnings.map((inc) => {
                   const remSec = Math.max(0, Math.ceil((inc.arrivesAtMs - nowMs) / 1000));
                   const midQ = Math.round((inc.originQ + inc.targetQ) / 2);
@@ -497,42 +476,42 @@ export function MarchFormationModal({
                   return (
                     <div
                       key={inc.id}
-                      className="space-y-2 rounded border border-rose-400/60 bg-[#1B1218] p-3"
+                      className="space-y-2 rounded border border-rose-400/60 bg-[#1B1218] p-2.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <p className="font-black text-rose-100">
-                            🚨 {inc.attackerName} ({inc.attackerTroops.toLocaleString()}명) → {inc.targetLabel}
+                            🚨 {inc.attackerName} ({inc.attackerTroops.toLocaleString()}) → {inc.targetLabel}
                           </p>
                           <p className="font-mono text-[10.5px] text-rose-200/85">
-                            경로 ({inc.originQ},{inc.originR}) → ({inc.targetQ},{inc.targetR}) · 중간 요격 지점 ({midQ},{midR})
+                            ({inc.originQ},{inc.originR})→({inc.targetQ},{inc.targetR}) · 요격 ({midQ},{midR})
                           </p>
                         </div>
                         <span className="inline-flex items-center gap-1 rounded bg-rose-600 px-2 py-0.5 font-mono text-xs font-black text-white">
-                          <Clock className="h-3.5 w-3.5" /> 도착 {remSec}초 전
+                          <Clock className="h-3.5 w-3.5" /> {remSec}초
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                      <div className="grid grid-cols-3 gap-1.5">
                         <button
                           type="button"
                           onClick={() => onRespondIncomingEnemy(inc.id, "DEFEND")}
-                          className="flex flex-col items-center rounded border border-emerald-400/60 bg-emerald-950/60 px-2.5 py-2 text-center hover:bg-emerald-900/70"
+                          className="flex flex-col items-center rounded border border-emerald-400/60 bg-emerald-950/60 px-2 py-1.5 text-center hover:bg-emerald-900/70"
                         >
                           <span className="inline-flex items-center gap-1 font-black text-emerald-200">
-                            <Shield className="h-3.5 w-3.5" /> 수비 배치
+                            <Shield className="h-3.5 w-3.5" /> 수비
                           </span>
-                          <span className="text-[10px] text-emerald-100/85">예비병 250명 투입 방어</span>
+                          <span className="font-mono text-[9.5px] text-emerald-100/85">예비병 250</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => onRespondIncomingEnemy(inc.id, "RETREAT")}
-                          className="flex flex-col items-center rounded border border-amber-400/60 bg-amber-950/60 px-2.5 py-2 text-center hover:bg-amber-900/70"
+                          className="flex flex-col items-center rounded border border-amber-400/60 bg-amber-950/60 px-2 py-1.5 text-center hover:bg-amber-900/70"
                         >
                           <span className="inline-flex items-center gap-1 font-black text-amber-200">
-                            <RotateCcw className="h-3.5 w-3.5" /> 막사 후퇴
+                            <RotateCcw className="h-3.5 w-3.5" /> 후퇴
                           </span>
-                          <span className="text-[10px] text-amber-100/85">영지 포기 · 병력 100% 보존</span>
+                          <span className="font-mono text-[9.5px] text-amber-100/85">병력 100%</span>
                         </button>
                         <button
                           type="button"
@@ -544,12 +523,12 @@ export function MarchFormationModal({
                               interceptSquadId || readyForIntercept[0]?.squad.id
                             )
                           }
-                          className="flex flex-col items-center rounded border border-sky-400/60 bg-sky-950/60 px-2.5 py-2 text-center hover:bg-sky-900/70 disabled:opacity-40"
+                          className="flex flex-col items-center rounded border border-sky-400/60 bg-sky-950/60 px-2 py-1.5 text-center hover:bg-sky-900/70 disabled:opacity-40"
                         >
                           <span className="inline-flex items-center gap-1 font-black text-sky-200">
-                            <Swords className="h-3.5 w-3.5" /> 요격 출진
+                            <Swords className="h-3.5 w-3.5" /> 요격
                           </span>
-                          <span className="text-[10px] text-sky-100/85">중간 ({midQ},{midR}) 실제 교전</span>
+                          <span className="font-mono text-[9.5px] text-sky-100/85">({midQ},{midR})</span>
                         </button>
                       </div>
                     </div>

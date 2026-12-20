@@ -216,31 +216,11 @@ export class PixiWorldEngine {
       layerRiverWater.addChild(riverMask);
     }
 
-    const cloudShadows: PIXI.Graphics[] = [];
-    for (let i = 0; i < 6; i++) {
-      const g = new PIXI.Graphics();
-      const rx = 190 + (i % 3) * 80;
-      const ry = 85 + (i % 2) * 40;
-      g.ellipse(0, 0, rx, ry).fill({ color: 0x0b140d, alpha: 0.06 });
-      g.x = ((i * 710) % 3800) - 1900;
-      g.y = ((i * 380) % 2000) - 100;
-      layerAtmosphere.addChild(g);
-      cloudShadows.push(g);
-    }
-    app.ticker.add((ticker) => {
-      const dt = ticker.deltaTime;
-      if (riverWaterTiling) {
-        riverWaterTiling.tilePosition.x += 0.16 * dt;
-        riverWaterTiling.tilePosition.y += 0.05 * dt;
-      }
-      for (let i = 0; i < cloudShadows.length; i++) {
-        const c = cloudShadows[i]!;
-        c.x += (0.22 + (i % 3) * 0.07) * dt;
-        c.y += 0.06 * dt;
-        if (c.x > 2200) c.x = -2200;
-        if (c.y > 2100) c.y = -200;
-      }
-    });
+    // 27차 #4 + 성능 최적화:
+    // - 런타임 구름 타원 그림자(cloudShadows) 제거
+    // - PixiJS 독립 60fps ticker를 중단하고, HexMapCanvas 단일 dirty-flag 루프가 stepAndRender()로 수동 렌더링
+    app.ticker.autoStart = false;
+    app.ticker.stop();
 
     if (this.groundTexture) {
       const tiling = new PIXI.TilingSprite({
@@ -347,12 +327,6 @@ export class PixiWorldEngine {
       return tex ? { tex, widthMult: 0.64 } : null;
     }
     return null;
-  }
-
-  /** #1 에셋 접지: 타일 면 안쪽에 딱 붙는 2중 소프트 접지 타원 그림자 (옆 타일 침범 차단) */
-  private drawContactShadow(g: PIXI.Graphics, cx: number, cy: number, rx: number, ry: number): void {
-    g.ellipse(cx + 1.0, cy + 1.2, rx * 1.06, ry * 1.06).fill({ color: 0x050a08, alpha: 0.34 });
-    g.ellipse(cx + 0.5, cy + 0.4, rx * 0.72, ry * 0.70).fill({ color: 0x040706, alpha: 0.56 });
   }
 
   rebuildWorld(params: PixiWorldUpdateParams): void {
@@ -646,7 +620,7 @@ export class PixiWorldEngine {
         kind: "HOME_CASTLE",
       });
 
-      const homeAnchorY = cy + TILE_H * 0.90;
+      const homeAnchorY = cy + TILE_H * 1.24;
 
       // #1 내 주성 건물 스프라이트는 2D 최상단 오버레이(Pass 2.5)에서 2×2 다이아몬드 중앙을 채워 직접 렌더링!
       if (p.id === myPlayerId) {
@@ -662,7 +636,7 @@ export class PixiWorldEngine {
         sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
         sprite.x = cx;
         sprite.y = homeAnchorY;
-        const scale = (TILE_W * 2.10) / homeTex.width;
+        const scale = (TILE_W * 2.28) / homeTex.width;
         sprite.scale.set(scale, scale);
         if (p.factionType === "AI") {
           sprite.tint = p.aiTier === "L2_WARLORD" ? 0xfde68a : 0xe9d5ff;
@@ -770,6 +744,20 @@ export class PixiWorldEngine {
       this.layerTerritory.alpha =
         lod.tier === "WORLD_ATLAS" ? 0.0 : lod.tier === "STRATEGIC" ? 0.18 : 1.0;
     }
+  }
+
+  /**
+   * 단일 dirty-flag 루프에서 호출하는 수동 WebGL 1프레임 스텝 & 렌더.
+   * PixiJS 독립 60fps ticker 없이 필요한 프레임에만 강물 오프셋을 전진시키고 app.render()를 1회 실행한다.
+   */
+  stepAndRender(deltaMs: number): void {
+    if (!this.app || this.destroyed || !this.initialized) return;
+    if (this.riverWaterTiling && deltaMs > 0) {
+      const dtUnits = Math.min(60, deltaMs / 16.6667);
+      this.riverWaterTiling.tilePosition.x += 0.16 * dtUnits;
+      this.riverWaterTiling.tilePosition.y += 0.05 * dtUnits;
+    }
+    this.app.render();
   }
 
   destroy(): void {

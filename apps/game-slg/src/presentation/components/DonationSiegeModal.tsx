@@ -20,6 +20,7 @@ import {
   resolveCityDonationInfo,
 } from "@/domain/services/city-siege-policy";
 import { soundEngine } from "../assets/sound-engine";
+import { useSharedNowMs } from "../hooks/useSharedClock";
 
 interface DonationSiegeModalProps {
   readonly cities: ReadonlyArray<CityEntity>;
@@ -52,13 +53,8 @@ export function DonationSiegeModal({
   onFocusCity,
   onClose,
 }: DonationSiegeModalProps) {
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const nowMs = useSharedNowMs(1000);
   const [predictions, setPredictions] = useState<Record<string, PredictionChoiceKey>>({});
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
 
   useEffect(() => {
     try {

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
+import { useSharedNowMs } from "../hooks/useSharedClock";
 import type { MarchEntity, PlayerEntity, PlayerGeneralEntity, SquadEntity } from "@/domain/entities/game-models";
 import {
   classifySquadDeployments,
@@ -39,12 +39,7 @@ export function RightSquadsHud({
   onOpenSquadModal,
   onRecallSquad,
 }: RightSquadsHudProps) {
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 500);
-    return () => window.clearInterval(id);
-  }, []);
+  const nowMs = useSharedNowMs(500);
 
   const pgById = new Map(myGenerals.map((pg) => [pg.id, pg]));
   const activeExpSet = activeExpedition ? new Set([activeExpedition.squadId]) : new Set<string>();

@@ -26,27 +26,27 @@ type SfxKey =
   | "levelupChime";
 
 const BGM_URLS: Record<Exclude<BgmTrackMode, "OFF">, string> = {
-  PEACE: "/assets/audio/bgm-middle-plains.wav?v=3",
-  WAR: "/assets/audio/bgm-war-siege.wav?v=3",
-  CALM: "/assets/audio/bgm-castle-calm.wav?v=3",
-  LAST_STAND: "/assets/audio/bgm-last-stand.wav?v=1",
+  PEACE: "/assets/audio/bgm-middle-plains.mp3?v=4",
+  WAR: "/assets/audio/bgm-war-siege.mp3?v=4",
+  CALM: "/assets/audio/bgm-castle-calm.mp3?v=4",
+  LAST_STAND: "/assets/audio/bgm-last-stand.mp3?v=4",
 };
 
 const SFX_URLS: Record<SfxKey, string> = {
-  click: "/assets/audio/sfx-click-jade.wav?v=3",
-  warDrum: "/assets/audio/sfx-war-drum.wav?v=3",
-  swordClash: "/assets/audio/sfx-sword-clash.wav?v=2",
-  rallyHorn: "/assets/audio/sfx-rally-horn.wav?v=2",
-  bossRoar: "/assets/audio/sfx-boss-roar.wav?v=2",
-  treasure: "/assets/audio/sfx-treasure-chime.wav?v=2",
-  heal: "/assets/audio/sfx-heal-chime.wav?v=2",
-  fanfare: "/assets/audio/sfx-fanfare-victory.wav?v=3",
-  conscriptDone: "/assets/audio/sfx-conscript-done.wav?v=1",
-  marchCavalry: "/assets/audio/sfx-march-cavalry.wav?v=1",
-  catapultHit: "/assets/audio/sfx-catapult-hit.wav?v=1",
-  wallBreach: "/assets/audio/sfx-wall-breach.wav?v=3",
-  lastStandHorn: "/assets/audio/sfx-last-stand-horn.wav?v=3",
-  levelupChime: "/assets/audio/sfx-levelup-chime.wav?v=3",
+  click: "/assets/audio/sfx-click-jade.mp3?v=4",
+  warDrum: "/assets/audio/sfx-war-drum.mp3?v=4",
+  swordClash: "/assets/audio/sfx-sword-clash.mp3?v=4",
+  rallyHorn: "/assets/audio/sfx-rally-horn.mp3?v=4",
+  bossRoar: "/assets/audio/sfx-boss-roar.mp3?v=4",
+  treasure: "/assets/audio/sfx-treasure-chime.mp3?v=4",
+  heal: "/assets/audio/sfx-heal-chime.mp3?v=4",
+  fanfare: "/assets/audio/sfx-fanfare-victory.mp3?v=4",
+  conscriptDone: "/assets/audio/sfx-conscript-done.mp3?v=4",
+  marchCavalry: "/assets/audio/sfx-march-cavalry.mp3?v=4",
+  catapultHit: "/assets/audio/sfx-catapult-hit.mp3?v=4",
+  wallBreach: "/assets/audio/sfx-wall-breach.mp3?v=4",
+  lastStandHorn: "/assets/audio/sfx-last-stand-horn.mp3?v=4",
+  levelupChime: "/assets/audio/sfx-levelup-chime.mp3?v=4",
 };
 
 class SlgSoundEngine {
@@ -267,7 +267,7 @@ class SlgSoundEngine {
       this.gachaAudio.pause();
       this.gachaAudio.currentTime = 0;
     } else {
-      this.gachaAudio = new Audio("/assets/audio/gacha-summon-epic.wav?v=3");
+      this.gachaAudio = new Audio("/assets/audio/gacha-summon-epic.mp3?v=4");
     }
 
     if (this.bgmAudio && this.bgmMode !== "OFF") {

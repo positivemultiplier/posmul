@@ -1,3 +1,5 @@
+> **[DEPRECATED / 구 스냅샷 문서]** 본 문서는 초기 커밋(`ffd4fb16`, 육각 타일 전환 직전) 기준 스냅샷으로 최신 구현 현황과 다릅니다. 사각 다이아몬드 전환 및 이후 27차 패치 기준 정본은 `SQUARE_TILE_SPEC.md` 및 최신 코드베이스를 참조하세요.
+
 # PosMul Game-SLG 구현 현황 및 제약 사항 (`IMPLEMENTATION_STATUS.md`)
 
 > - **기준 코드 커밋**: `ffd4fb16` (`ffd4fb16f54e9e0f03cdda13ad1b434e5b541c78`)

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { Flame, Navigation, RotateCcw, Swords } from "lucide-react";
 import type { MarchEntity } from "@/domain/entities/game-models";
 import { soundEngine } from "../assets/sound-engine";
+import { useSharedNowMs } from "../hooks/useSharedClock";
 
 interface ActiveMarchesHudProps {
   readonly marches: ReadonlyArray<MarchEntity>;
@@ -23,13 +23,7 @@ export function ActiveMarchesHud({
   onRecallSquad,
   onMidMarchAction,
 }: ActiveMarchesHudProps) {
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
-
-  useEffect(() => {
-    if (marches.length === 0) return;
-    const id = window.setInterval(() => setNowMs(Date.now()), 300);
-    return () => window.clearInterval(id);
-  }, [marches.length]);
+  const nowMs = useSharedNowMs(500, marches.length > 0);
 
   const myMarches = marches.filter((m) => m.playerId === myPlayerId);
   if (myMarches.length === 0) return null;

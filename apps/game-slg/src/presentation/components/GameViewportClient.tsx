@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
@@ -96,6 +97,7 @@ import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "../canvas/live-ba
 import type { GuestBattleResolvedEvent, GuestLoopPersistedState } from "@/application/guest-local-engine";
 import { useCoreGameActions } from "../hooks/useCoreGameActions";
 import { useGuestPlayMode } from "../hooks/useGuestPlayMode";
+import { subscribeSharedClock, useSharedNowMs } from "../hooks/useSharedClock";
 import { useSiegeBowlingArena } from "../hooks/useSiegeBowlingArena";
 import { useSocialActions } from "../hooks/useSocialActions";
 import { useSprint5Actions } from "../hooks/useSprint5Actions";
@@ -106,25 +108,42 @@ import type { AppearanceModalTab } from "./AppearanceModal";
 import { BottomCommandDock } from "./BottomCommandDock";
 import { ChatDrawerWidget } from "./ChatDrawerWidget";
 import type { ChronicleModalTab } from "./ChronicleAndBossModal";
-import { DevTestSuiteDrawer } from "./DevTestSuiteDrawer";
 import {
   FirstSessionLoopOverlay,
   type FirstSessionBattleSummary,
   type FirstSessionStep,
 } from "./FirstSessionLoopOverlay";
 import { GameModalLayer, type ActiveModal } from "./GameModalLayer";
-import { GarrisonBreakthroughModal } from "./GarrisonBreakthroughModal";
 import { LeftRailIconsHud } from "./LeftRailIconsHud";
 import { MapControlWidget, type ZoomCommand } from "./MapControlWidget";
-import { MultiplayerRoomModal } from "./MultiplayerRoomModal";
 import { NpcCityInspectorOverlay } from "./NpcCityInspectorOverlay";
 import { RightSquadsHud } from "./RightSquadsHud";
-import { SeasonThreeDayModal, type SeasonThreeDayTab } from "./SeasonThreeDayModal";
+import type { SeasonThreeDayTab } from "./SeasonThreeDayModal";
 import { SiegeVictoryBannerOverlay } from "./SiegeVictoryBannerOverlay";
 import { TileInspectorSheet } from "./TileInspectorSheet";
 import { TopResourceBar } from "./TopResourceBar";
-import { WorldAtlasModal } from "./WorldAtlasModal";
 import { WorldTickerBar } from "./WorldTickerBar";
+
+const DevTestSuiteDrawer = dynamic(
+  () => import("./DevTestSuiteDrawer").then((m) => m.DevTestSuiteDrawer),
+  { ssr: false }
+);
+const GarrisonBreakthroughModal = dynamic(
+  () => import("./GarrisonBreakthroughModal").then((m) => m.GarrisonBreakthroughModal),
+  { ssr: false }
+);
+const MultiplayerRoomModal = dynamic(
+  () => import("./MultiplayerRoomModal").then((m) => m.MultiplayerRoomModal),
+  { ssr: false }
+);
+const SeasonThreeDayModal = dynamic(
+  () => import("./SeasonThreeDayModal").then((m) => m.SeasonThreeDayModal),
+  { ssr: false }
+);
+const WorldAtlasModal = dynamic(
+  () => import("./WorldAtlasModal").then((m) => m.WorldAtlasModal),
+  { ssr: false }
+);
 
 interface GameViewportClientProps {
   readonly initialSnapshot: WorldSnapshotDto;
@@ -237,12 +256,7 @@ export function GameViewportClient({
     !isGuestPreview ? Boolean(initialSnapshot.myPlayer?.nextSeasonPreregistered) : false
   );
   const loopTimerRef = useRef<number | null>(null);
-  const [ambientNowMs, setAmbientNowMs] = useState<number>(() => Date.now());
-
-  useEffect(() => {
-    const id = window.setInterval(() => setAmbientNowMs(Date.now()), 3500);
-    return () => window.clearInterval(id);
-  }, []);
+  const ambientNowMs = useSharedNowMs(3500);
 
   useEffect(() => {
     return () => {
@@ -305,14 +319,13 @@ export function GameViewportClient({
     } catch {
       // 무시
     }
-    const touchId = window.setInterval(() => {
+    return subscribeSharedClock(() => {
       try {
         window.localStorage.setItem(seenKey, String(Date.now()));
       } catch {
         // 무시
       }
     }, 10_000);
-    return () => window.clearInterval(touchId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isGuestPreview, snapshot.myPlayer?.id]);
 
@@ -418,10 +431,9 @@ export function GameViewportClient({
         : hasMyPlayer
           ? 3000
           : 8000;
-    const id = window.setInterval(() => {
+    return subscribeSharedClock(() => {
       void refreshWorld();
     }, intervalMs);
-    return () => window.clearInterval(id);
   }, [refreshWorld, hasActiveMarches, hasMyPlayer, isGuestPreview]);
 
   // 전역 ESC 단축키: 열린 모달 → 선택 타일 인스펙터 순서로 깔끔하게 닫기
@@ -1519,10 +1531,9 @@ export function GameViewportClient({
   useEffect(() => {
     if (snapshot.season.isTestSandbox === false) return;
     if ((snapshot.season.speedMultiplier ?? 1) < 10) return;
-    const id = window.setInterval(() => {
+    return subscribeSharedClock(() => {
       void handleTriggerAiTick(true);
     }, 35_000);
-    return () => window.clearInterval(id);
   }, [snapshot.season.isTestSandbox, snapshot.season.speedMultiplier, handleTriggerAiTick]);
 
   const handleSpawnEnemyGarrisonAt = useCallback(
@@ -2158,6 +2169,39 @@ export function GameViewportClient({
             <p className="mt-1.5 text-[11px] text-emerald-300">
               * 서버 및 로그인 계정 데이터에는 영향을 주지 않습니다.
             </p>
+            <div className="mt-3 space-y-1.5">
+              <p className="text-[11px] font-black text-sky-300">🎯 시작 지점 바로 리셋</p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: "DAY1_START", label: "Day 1", sub: "처음 (72h)" },
+                    { id: "DAY2_SIEGE_PREP", label: "Day 2", sub: "공성 준비" },
+                    { id: "DAY3_FINAL_SIEGE", label: "Day 3", sub: "최종 공성" },
+                  ] as const
+                ).map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      if (p.id === "DAY1_START") {
+                        guestPlay.resetGuestData();
+                      } else {
+                        guestPlay.applyStartPreset(p.id);
+                      }
+                      setResetConfirmOpen(false);
+                      setModal("NONE");
+                      setSeasonModalTab(null);
+                      setDevLabOpen(false);
+                      setWorldAtlasOpen(false);
+                    }}
+                    className="rounded border border-sky-400/55 bg-sky-950/60 px-2 py-2 text-center hover:bg-sky-900/75"
+                  >
+                    <p className="font-black text-white">{p.label}</p>
+                    <p className="text-[9.5px] text-sky-200">{p.sub}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
@@ -2181,7 +2225,7 @@ export function GameViewportClient({
                 }}
                 className="rounded border border-rose-400/70 bg-rose-600 px-4 py-2 font-black text-white hover:bg-rose-500"
               >
-                초기화 후 라운지부터 재시작
+                라운지부터 재시작
               </button>
             </div>
           </div>
@@ -2307,6 +2351,14 @@ export function GameViewportClient({
             else handleCreateRally(input);
             setSelectedCoord(null);
           }}
+          onCraftSiegeRam={
+            isGuestPreview
+              ? () => {
+                  const ok = guestPlay.handleExecuteDay2SiegePrep({ kind: "CRAFT_RAM", count: 1 });
+                  if (ok) recordPmpHookSource("CONVOY_ESCORT", `${selectedCity.name} 보강 충차 제작`);
+                }
+              : undefined
+          }
           onContributeCityConvoy={
             isGuestPreview
               ? (cityId) => {
@@ -2459,6 +2511,14 @@ export function GameViewportClient({
                     });
                   }
             }
+            onCraftSiegeRam={
+              isGuestPreview
+                ? () => {
+                    const ok = guestPlay.handleExecuteDay2SiegePrep({ kind: "CRAFT_RAM", count: 1 });
+                    if (ok) recordPmpHookSource("CONVOY_ESCORT", "보강 충차 1대 제작");
+                  }
+                : undefined
+            }
             onContributeCityConvoy={
               isGuestPreview
                 ? (cityId) => {
@@ -2579,9 +2639,10 @@ export function GameViewportClient({
               shuCount: snapshot.players.filter((p) => p.factionType === "USER" && p.loungeFaction === "SHU").length,
               wuCount: snapshot.players.filter((p) => p.factionType === "USER" && p.loungeFaction === "WU").length,
             }}
+            isGuestPreview={isGuestPreview}
             seenSiegeShowcase={loopSeenSiege}
             seenStreakShowcase={loopSeenStreak}
-            onPickStarter={(choice, factionId, roleId) => {
+            onPickStarter={(choice, factionId, roleId, startPresetId) => {
               const nextSel: SeasonLoungeSelection = {
                 factionId,
                 roleId,
@@ -2595,7 +2656,7 @@ export function GameViewportClient({
                 } catch {
                   // 무시
                 }
-                guestPlay.applyLoungeSelection(nextSel, choice);
+                guestPlay.applyLoungeSelection(nextSel, choice, startPresetId);
               } else {
                 // #4: 로그인 실시즌은 DB 컬럼(vertical_game.players)에 영속 저장!
                 runAction(
@@ -2611,9 +2672,19 @@ export function GameViewportClient({
               setStarterGeneral(choice);
               setLoopStamina(choice.startingStamina);
               setLoopTroops(choice.startingPower);
-              setLoopStep("FIRST_TARGET");
-              if (firstLoopTarget) {
-                setFocusCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r, nonce: Date.now() });
+              if (isGuestPreview && startPresetId === "DAY2_SIEGE_PREP") {
+                setLoopBuiltRoadCount(4);
+                setLoopStep("SECOND_CHAIN_ROAD");
+              } else if (isGuestPreview && startPresetId === "DAY3_FINAL_SIEGE") {
+                setLoopBuiltRoadCount(8);
+                setLoopStep("SECOND_CHAIN_ONE_TICK");
+                const pCity = snapshot.cities.find((c) => c.tier === 1) ?? snapshot.cities[0];
+                if (pCity) setFocusCoord({ q: pCity.centerQ, r: pCity.centerR, nonce: Date.now() });
+              } else {
+                setLoopStep("FIRST_TARGET");
+                if (firstLoopTarget) {
+                  setFocusCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r, nonce: Date.now() });
+                }
               }
               const fSpec = getSeasonFactionSpec(factionId);
               const rSpec = getSeasonRoleSpec(roleId);

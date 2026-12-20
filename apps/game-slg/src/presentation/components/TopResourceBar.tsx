@@ -22,6 +22,7 @@ import { getPeaceShieldRemainingSeconds } from "@/domain/services/slg-mega-syste
 import { isNightShieldActive } from "@/domain/services/territory-policy";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
+import { useSharedNowMs } from "../hooks/useSharedClock";
 
 interface TopResourceBarProps {
   readonly season: SeasonConfig;
@@ -86,23 +87,11 @@ export function TopResourceBar({
   onOpenDevLab,
   onFocusHome,
 }: TopResourceBarProps) {
-  const [nowMs, setNowMs] = useState<number>(() =>
-    player?.lastSyncedAt
-      ? Date.parse(player.lastSyncedAt)
-      : season.speedChangedAt
-        ? Date.parse(season.speedChangedAt)
-        : 0
-  );
+  const nowMs = useSharedNowMs(1000);
   const [audioMuted, setAudioMuted] = useState<boolean>(false);
 
   useEffect(() => {
     setAudioMuted(soundEngine.isMuted());
-  }, []);
-
-  useEffect(() => {
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
   }, []);
 
   // 19차 #1 · #2 · #12 · #13 단일 출처:
@@ -289,8 +278,8 @@ export function TopResourceBar({
             }`}
           >
             {cappedResourceNames.length > 0
-              ? `⚠️ ${cappedResourceNames.join("·")} 상한(${formatCompactNum(storageCap)}) 생산 중단`
-              : `상한 ${formatCompactNum(storageCap)} (기본3만+창고Lv.${storageBreakdown.warehouseLevel})`}
+              ? `⚠️ ${cappedResourceNames.join("·")} 상한`
+              : `📦 ${formatCompactNum(storageCap)}`}
           </span>
         </div>
       ) : (

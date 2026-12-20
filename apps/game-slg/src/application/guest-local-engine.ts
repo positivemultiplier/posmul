@@ -198,6 +198,9 @@ export interface GuestLocalPlayState {
   readonly version: number;
   readonly seasonId: string;
   readonly savedAtIso: string;
+  readonly startPresetId?: GuestStartPresetId;
+  readonly seasonAccumulatedGameSeconds?: number;
+  readonly seasonSpeedChangedAtIso?: string;
   readonly speedMultiplier: number;
   /** 19차 #1 · #19: 사용자가 게스트 체험 배속 버튼으로 명시 선택한 경우에만 새로고침 시 유지, 레거시 30x 저장값은 첫 진입 1x로 정규화 */
   readonly speedExplicitlySetByUser?: boolean;
@@ -263,6 +266,44 @@ const FACTION_COLOR_MAP: Record<string, string> = {
   WU: "#DC2626",
 };
 
+export type GuestStartPresetId = "DAY1_START" | "DAY2_SIEGE_PREP" | "DAY3_FINAL_SIEGE";
+
+export interface GuestStartPresetSpec {
+  readonly id: GuestStartPresetId;
+  readonly day: 1 | 2 | 3;
+  readonly title: string;
+  readonly shortLabel: string;
+  readonly summary: string;
+  readonly elapsedSeconds: number;
+}
+
+export const GUEST_START_PRESETS: ReadonlyArray<GuestStartPresetSpec> = [
+  {
+    id: "DAY1_START",
+    day: 1,
+    title: "처음부터 · Day 1",
+    shortLabel: "Day 1",
+    summary: "남은 72h · 자원 1.2만 · 도로 0 · 개척 시작",
+    elapsedSeconds: 0,
+  },
+  {
+    id: "DAY2_SIEGE_PREP",
+    day: 2,
+    title: "중간부터 · Day 2 공성 준비",
+    shortLabel: "Day 2",
+    summary: "남은 46h · 자원 3.8만 · 건물 Lv.4 · 도로 4 · 충차·호위 준비",
+    elapsedSeconds: 26 * 3600,
+  },
+  {
+    id: "DAY3_FINAL_SIEGE",
+    day: 3,
+    title: "마지막날 · Day 3 최종 공성",
+    shortLabel: "Day 3",
+    summary: "남은 18h · 자원 4.2만 · 건물 Lv.5 · 도로 8 · 호위 100%·1틱 직전",
+    elapsedSeconds: 54 * 3600,
+  },
+];
+
 export function createInitialGuestPlayState(
   snapshot: WorldSnapshotDto
 ): GuestLocalPlayState {
@@ -270,10 +311,14 @@ export function createInitialGuestPlayState(
   if (!player) {
     throw new Error("게스트 플레이 초기 스냅샷에 플레이어 정보가 없습니다.");
   }
+  const nowIso = new Date().toISOString();
   return {
     version: GUEST_PLAY_STORAGE_VERSION,
     seasonId: snapshot.season.id,
-    savedAtIso: new Date().toISOString(),
+    savedAtIso: nowIso,
+    startPresetId: "DAY1_START",
+    seasonAccumulatedGameSeconds: snapshot.season.accumulatedGameSeconds ?? 0,
+    seasonSpeedChangedAtIso: nowIso,
     speedMultiplier: snapshot.season.speedMultiplier ?? 1,
     myPlayer: player,
     myGenerals: [...snapshot.myGenerals],
@@ -292,6 +337,144 @@ export function createInitialGuestPlayState(
     activeCastleUpgrade: null,
     professionTiers: { ...DEFAULT_PROFESSION_TIERS },
     roleLastChangedAtMs: null,
+  };
+}
+
+/**
+ * 게스트 DEMO 전용 테스트 시작 지점(Day 1 / Day 2 공성 준비 / Day 3 최종 공성 직전) 생성기
+ * - 로그인 실시즌에는 전혀 영향을 주지 않으며, 언제든 리셋·전환 가능
+ */
+export function createGuestPlayStateFromPreset(
+  baseSnapshot: WorldSnapshotDto,
+  presetId: GuestStartPresetId,
+  nowMs: number = Date.now()
+): GuestLocalPlayState {
+  const init = createInitialGuestPlayState(baseSnapshot);
+  if (presetId === "DAY1_START") return init;
+
+  const isDay3 = presetId === "DAY3_FINAL_SIEGE";
+  const nowIso = new Date(nowMs).toISOString();
+  const whLv = isDay3 ? 5 : 4;
+  const storageCap = resolveStorageCapBreakdown(whLv).totalCap;
+
+  const myPlayer: PlayerEntity = {
+    ...init.myPlayer,
+    storageCap,
+    reserveTroops: isDay3 ? 4000 : 2500,
+    maxReserveTroops: isDay3 ? 6000 : 4500,
+    resources: isDay3
+      ? { food: 42000, wood: 42000, iron: 32000, stone: 30000, gold: 3500 }
+      : { food: 36000, wood: 38000, iron: 26000, stone: 26000, gold: 2400 },
+    buildings: {
+      ...init.myPlayer.buildings,
+      hall: isDay3 ? 5 : 4,
+      barracks: isDay3 ? 5 : 3,
+      wall: isDay3 ? 5 : 3,
+      warehouse: whLv,
+    },
+    lastSyncedAt: nowIso,
+  };
+
+  // 무장 체력 100 · 레벨 상승
+  const myGenerals = init.myGenerals.map((pg, idx) => ({
+    ...pg,
+    level: Math.min(30, isDay3 ? Math.max(pg.level, 22 - idx) : Math.max(pg.level, 14 - idx)),
+    stamina: PLAYER_LOOP_NUMBERS.MAX_STAMINA,
+  }));
+
+  // 부대 풀 병력 (1,000명 상한)
+  const squadLimit = isDay3 ? 3 : 2;
+  const mySquads = init.mySquads.map((sq, idx) => {
+    const cmd = myGenerals[idx] ?? myGenerals[0] ?? null;
+    if (idx < squadLimit && cmd) {
+      return {
+        ...sq,
+        commanderPgId: sq.commanderPgId ?? cmd.id,
+        troopsCount: Math.min(sq.maxTroops || 1000, PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER),
+        status: "IDLE" as const,
+        currentQ: myPlayer.homeQ,
+        currentR: myPlayer.homeR,
+      };
+    }
+    return sq;
+  });
+
+  // 본성 주변 영지 점령 + 공성 도로 + 전방 막사 세팅
+  const home = new HexCoord(myPlayer.homeQ, myPlayer.homeR);
+  const candidates = baseSnapshot.tiles
+    .filter(
+      (t) =>
+        !t.cityId &&
+        isPassableTerrain(t.terrain) &&
+        home.distanceTo(new HexCoord(t.q, t.r)) >= 2 &&
+        home.distanceTo(new HexCoord(t.q, t.r)) <= 9
+    )
+    .sort((a, b) => home.distanceTo(new HexCoord(a.q, a.r)) - home.distanceTo(new HexCoord(b.q, b.r)));
+
+  const territoryCount = isDay3 ? 10 : 6;
+  const roadCount = isDay3 ? 8 : 4;
+  const fortCount = isDay3 ? 2 : 1;
+  const tilePatches: Record<string, GuestTilePatch> = {};
+  candidates.slice(0, territoryCount).forEach((t, idx) => {
+    const k = `${t.q},${t.r}`;
+    tilePatches[k] = {
+      ownerPlayerId: myPlayer.id,
+      isRoad: idx < roadCount,
+      buildingType: idx < fortCount ? "FORT" : t.buildingType,
+    };
+  });
+
+  // 주 성채(낙양) 충차 호위 · 성벽 세팅
+  const primaryCity = baseSnapshot.cities.find((c) => c.tier === 1) ?? baseSnapshot.cities[0] ?? null;
+  const cityPatches: Record<string, GuestCityPatch> = {};
+  if (primaryCity) {
+    if (isDay3) {
+      cityPatches[primaryCity.id] = {
+        convoyProgress: primaryCity.convoyTarget ?? 100,
+        convoyTarget: primaryCity.convoyTarget ?? 100,
+        oneTickReady: true,
+        currentDurability: Math.max(1, Math.round(primaryCity.maxDurability * 0.15)),
+        garrisonPower: Math.max(600, Math.round((primaryCity.garrisonPower || 1200) * 0.45)),
+      };
+    } else {
+      cityPatches[primaryCity.id] = {
+        convoyProgress: 35,
+        convoyTarget: primaryCity.convoyTarget ?? 100,
+        oneTickReady: false,
+      };
+    }
+  }
+
+  return {
+    ...init,
+    savedAtIso: nowIso,
+    startPresetId: presetId,
+    seasonAccumulatedGameSeconds: isDay3 ? 54 * 3600 : 26 * 3600,
+    seasonSpeedChangedAtIso: nowIso,
+    myPlayer,
+    myGenerals,
+    mySquads,
+    tilePatches,
+    cityPatches,
+    castleExtraLevels: isDay3 ? { academy: 5, market: 5 } : { academy: 3, market: 3 },
+    allianceContributionPoints: isDay3 ? 900 : 500,
+    loopState: {
+      loopStep: isDay3 ? "SECOND_CHAIN_ONE_TICK" : "SECOND_CHAIN_ROAD",
+      starterGeneralCode: myGenerals[0]?.general.code ?? "ZHAO_YUN",
+      loopStamina: PLAYER_LOOP_NUMBERS.MAX_STAMINA,
+      loopTroops: PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER,
+      loopTotalBattles: isDay3 ? 5 : 3,
+      loopTotalLosses: isDay3 ? 420 : 180,
+      loopBuiltRoadCount: roadCount,
+      loopDetourRoadSecured: true,
+      loopInvestment: "FORWARD_BARRACKS",
+      loopSeenSiege: false,
+      loopSeenStreak: false,
+      loopAmbushCleared: isDay3,
+      loopLastResourceReceipt: isDay3
+        ? "Day 3 최종 공성 직전 프리셋 로드 (도로 8칸 · 호위 100% · 성벽 15%)"
+        : "Day 2 공성 준비 프리셋 로드 (도로 4칸 · 호위 35/100 · 충차 제작 가능)",
+    },
   };
 }
 
@@ -326,6 +509,9 @@ export function applyGuestPlayStateToSnapshot(
     season: {
       ...baseSnapshot.season,
       speedMultiplier: state.speedMultiplier,
+      accumulatedGameSeconds:
+        state.seasonAccumulatedGameSeconds ?? baseSnapshot.season.accumulatedGameSeconds ?? 0,
+      speedChangedAt: state.seasonSpeedChangedAtIso ?? baseSnapshot.season.speedChangedAt,
     },
     tiles,
     cities,
@@ -378,6 +564,12 @@ export function loadGuestPlayState(seasonId: string): GuestLocalPlayState | null
       version: GUEST_PLAY_STORAGE_VERSION,
       seasonId: parsed.seasonId,
       savedAtIso: parsed.savedAtIso ?? new Date().toISOString(),
+      startPresetId: parsed.startPresetId ?? "DAY1_START",
+      seasonAccumulatedGameSeconds:
+        typeof parsed.seasonAccumulatedGameSeconds === "number"
+          ? parsed.seasonAccumulatedGameSeconds
+          : undefined,
+      seasonSpeedChangedAtIso: parsed.seasonSpeedChangedAtIso,
       speedMultiplier: restoredSpeed,
       speedExplicitlySetByUser: parsed.speedExplicitlySetByUser === true,
       myPlayer: normalizedPlayer,

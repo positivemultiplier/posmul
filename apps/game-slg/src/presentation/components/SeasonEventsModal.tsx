@@ -56,12 +56,8 @@ export function SeasonEventsModal({
           <div className="flex items-center gap-2">
             <Gift className="h-4 w-4 text-[#F0D395]" />
             <div>
-              <h2 className="text-sm font-black text-[#FFF7E2]">
-                시즌 이벤트 3종 · 실제 행동 기반 Day 연동 (Day 1 / 2 / 3)
-              </h2>
-              <p className="text-[11px] text-[#AEB9C6]">
-                실제 영지 점령·막사·도로·충차 호위·집결 참가·공성 전투 행동만 카운트됩니다
-              </p>
+              <h2 className="text-sm font-black text-[#FFF7E2]">시즌 이벤트</h2>
+              <p className="text-[11px] text-[#AEB9C6]">Day 1~3 실제 행동 집계</p>
             </div>
           </div>
           <button
@@ -74,14 +70,13 @@ export function SeasonEventsModal({
         </div>
 
         <div className="flex-1 space-y-3.5 overflow-y-auto p-4 text-xs">
-          {/* 기간 · 남은 시간 · 내 실제 행동 요약 */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#DFC186]/45 bg-[#141A24] px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#DFC186]/45 bg-[#141A24] px-3.5 py-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded bg-[#DFC186] px-2 py-0.5 text-[10.5px] font-black text-ink-950">
-                {isSeasonEnded ? "시즌 종료" : `현재 Day ${currentDay} 진행 중`}
+                {isSeasonEnded ? "종료" : `Day ${currentDay}`}
               </span>
               <span className="inline-flex items-center gap-1 font-mono text-[11px] text-amber-200">
-                <Clock className="h-3.5 w-3.5" /> 시즌 남은 시간: {seasonCountdownLabel}
+                <Clock className="h-3.5 w-3.5" /> {seasonCountdownLabel}
               </span>
             </div>
             {isSeasonEnded && hasUnclaimedAchieved && (
@@ -93,13 +88,12 @@ export function SeasonEventsModal({
                 }}
                 className="tactics-btn-gold rounded px-3 py-1 text-[11px] font-black"
               >
-                시즌 종료 미수령 보상 일괄 수령
+                수령
               </button>
             )}
           </div>
 
-          {/* 3종 시즌 이벤트 카드 */}
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             {evaluated.map((item) => {
               const { spec, req1Current, req2Current, isAchieved, isClaimed, phaseStatus } = item;
               const pct = Math.round(
@@ -108,17 +102,17 @@ export function SeasonEventsModal({
 
               const statusBadge =
                 phaseStatus === "ACTIVE"
-                  ? { label: `Day ${spec.day} 진행 중`, cls: "border-amber-400/60 bg-amber-950/65 text-amber-200" }
+                  ? { label: `Day ${spec.day}`, cls: "border-amber-400/60 bg-amber-950/65 text-amber-200" }
                   : phaseStatus === "PAST_COMPLETED"
-                    ? { label: `Day ${spec.day} 종료 · 완료 (동결)`, cls: "border-emerald-400/60 bg-emerald-950/65 text-emerald-200" }
+                    ? { label: "완료", cls: "border-emerald-400/60 bg-emerald-950/65 text-emerald-200" }
                     : phaseStatus === "PAST_INCOMPLETE"
-                      ? { label: `Day ${spec.day} 종료 · 미완료 (동결)`, cls: "border-slate-500/60 bg-slate-900 text-slate-400" }
-                      : { label: `Day ${spec.day} 예정 (해당 Day 행동만 카운트)`, cls: "border-sky-400/50 bg-sky-950/55 text-sky-200" };
+                      ? { label: "종료", cls: "border-slate-500/60 bg-slate-900 text-slate-400" }
+                      : { label: `Day ${spec.day} 예정`, cls: "border-sky-400/50 bg-sky-950/55 text-sky-200" };
 
               return (
                 <div
                   key={spec.id}
-                  className={`rounded border p-3.5 ${
+                  className={`rounded border p-3 ${
                     phaseStatus === "ACTIVE"
                       ? "border-[#FACC15]/70 bg-[#1B2230]"
                       : phaseStatus === "PAST_INCOMPLETE"
@@ -126,20 +120,15 @@ export function SeasonEventsModal({
                         : "border-[#3E4E63]/70 bg-[#141B25]"
                   }`}
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm font-black text-[#FFF7E2]">{spec.title}</h3>
-                        <span className={`rounded border px-2 py-0.5 text-[10px] font-black ${statusBadge.cls}`}>
-                          {statusBadge.label}
-                        </span>
-                        {isClaimed && (
-                          <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-black text-emerald-300">
-                            <CheckCircle2 className="h-3 w-3" /> 수령 완료
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-[11px] text-slate-300">{spec.subtitle}</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-black text-[#FFF7E2]">{spec.title}</h3>
+                      <span className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${statusBadge.cls}`}>
+                        {statusBadge.label}
+                      </span>
+                      {isClaimed && (
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
+                      )}
                     </div>
 
                     <button
@@ -149,7 +138,7 @@ export function SeasonEventsModal({
                         soundEngine.playClick();
                         onClaimEvent(spec.id);
                       }}
-                      className={`shrink-0 rounded px-3.5 py-2 text-xs font-black transition disabled:opacity-45 ${
+                      className={`shrink-0 rounded px-3.5 py-1.5 text-xs font-black transition disabled:opacity-45 ${
                         isClaimed
                           ? "border border-emerald-400/40 bg-emerald-950/50 text-emerald-300"
                           : isAchieved
@@ -158,52 +147,46 @@ export function SeasonEventsModal({
                       }`}
                     >
                       {isClaimed ? (
-                        "수령 완료 (중복 불가)"
+                        "완료"
                       ) : isAchieved ? (
-                        "보상 수령 (+1,500)"
+                        "수령"
                       ) : (
                         <span className="inline-flex items-center gap-1">
-                          <Lock className="h-3 w-3" /> 조건 미달성
+                          <Lock className="h-3 w-3" /> 미달
                         </span>
                       )}
                     </button>
                   </div>
 
-                  {/* 실제 행동 진행도 바 */}
-                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <div className="rounded bg-[#0F141D] px-2.5 py-1.5 text-[11px]">
-                      <div className="flex justify-between">
-                        <span className="text-slate-300">{spec.req1Label}</span>
-                        <span className="font-mono font-bold text-[#FEF08A]">
-                          {req1Current} / {spec.req1Target}
-                        </span>
-                      </div>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <div className="flex justify-between rounded bg-[#0F141D] px-2.5 py-1 text-[11px]">
+                      <span className="text-slate-300">{spec.req1Label}</span>
+                      <span className="font-mono font-bold text-[#FEF08A]">
+                        {req1Current}/{spec.req1Target}
+                      </span>
                     </div>
-                    <div className="rounded bg-[#0F141D] px-2.5 py-1.5 text-[11px]">
-                      <div className="flex justify-between">
-                        <span className="text-slate-300">{spec.req2Label}</span>
-                        <span className="font-mono font-bold text-[#FEF08A]">
-                          {req2Current} / {spec.req2Target}
-                        </span>
-                      </div>
+                    <div className="flex justify-between rounded bg-[#0F141D] px-2.5 py-1 text-[11px]">
+                      <span className="text-slate-300">{spec.req2Label}</span>
+                      <span className="font-mono font-bold text-[#FEF08A]">
+                        {req2Current}/{spec.req2Target}
+                      </span>
                     </div>
                   </div>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
                     <div
                       className="h-full bg-gradient-to-r from-[#DFC186] to-emerald-400 transition-all"
                       style={{ width: `${pct}%` }}
                     />
                   </div>
 
-                  {/* 보상 상세 */}
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[10.5px] text-slate-300">
-                    <span className="rounded border border-emerald-400/40 bg-emerald-950/40 px-2 py-0.5 font-bold text-emerald-200">
-                      자원 +{spec.rewardResourceTotal.toLocaleString()}
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                    <span className="rounded border border-emerald-400/40 bg-emerald-950/40 px-1.5 py-0.5 font-mono font-bold text-emerald-200">
+                      📦 +{spec.rewardResourceTotal.toLocaleString()}
                     </span>
-                    <span className="inline-flex items-center gap-1 rounded border border-purple-400/40 bg-purple-950/40 px-2 py-0.5 font-bold text-purple-200">
+                    <span className="inline-flex items-center gap-1 rounded border border-purple-400/40 bg-purple-950/40 px-1.5 py-0.5 font-bold text-purple-200">
                       <Sparkles className="h-3 w-3" /> {spec.cosmeticUnlockLabel}
                     </span>
-                    <span className="rounded border border-sky-400/40 bg-sky-950/40 px-2 py-0.5 font-bold text-sky-200">
+                    <span className="rounded border border-sky-400/40 bg-sky-950/40 px-1.5 py-0.5 font-bold text-sky-200">
                       {spec.pmpHookLabel}
                     </span>
                   </div>
@@ -213,17 +196,19 @@ export function SeasonEventsModal({
           </div>
 
           {unlockedCosmetics.length > 0 && (
-            <div className="rounded border border-purple-400/40 bg-purple-950/25 p-2.5 text-[11px] text-purple-200">
-              해금된 이벤트 치장 미리보기: <strong>{unlockedCosmetics.join(" · ")}</strong>
+            <div className="rounded border border-purple-400/40 bg-purple-950/25 px-3 py-1.5 text-[11px] text-purple-200">
+              ✨ {unlockedCosmetics.join(" · ")}
             </div>
           )}
 
-          <div className="flex items-center gap-2 rounded border border-emerald-400/35 bg-emerald-950/20 px-3 py-2 text-[10.5px] text-emerald-200">
-            <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-300" />
-            <span>
-              달성 후 미수령한 보상은 시즌 종료 시 자동 수령 처리됩니다. 모든 보상은 자원·치장 미리보기·PMP 활동 훅만 연결되며 PMC 직접 지급은 금지됩니다.
-            </span>
-          </div>
+          <details className="rounded border border-emerald-400/30 bg-emerald-950/15 px-3 py-1.5 text-[10.5px] text-emerald-200">
+            <summary className="flex cursor-pointer items-center gap-1.5 font-bold">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" /> 이벤트 규칙 (도움말)
+            </summary>
+            <p className="mt-1.5 text-emerald-100/90">
+              해당 Day 실제 행동만 집계되며 지난 Day 진행도는 동결됩니다. 달성 미수령 보상은 시즌 종료 시 자동 수령됩니다. 보상은 자원·치장·PMP 훅만 제공(PMC 지급 금지).
+            </p>
+          </details>
         </div>
       </div>
     </div>

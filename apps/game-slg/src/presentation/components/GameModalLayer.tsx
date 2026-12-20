@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import type { GuestAiWarlordTrustState } from "@/application/guest-local-engine";
@@ -35,30 +36,30 @@ import type { DefeatBrandSkinId, KillStreakSkinId } from "@/domain/services/sieg
 import type { FormationType } from "@/domain/services/synergy-and-formation";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import type { TroopType } from "@/domain/value-objects/troop-type";
-import { AllianceModal } from "./AllianceModal";
-import { AppearanceModal, type AppearanceModalTab } from "./AppearanceModal";
-import { AuthOnboardingModal, type JoinSeasonFormPayload } from "./AuthOnboardingModal";
-import { BackpackModal } from "./BackpackModal";
-import { BattleReportModal } from "./BattleReportModal";
-import { CastleInteriorModal } from "./CastleInteriorModal";
-import {
-  ChronicleAndBossModal,
-  type ChronicleModalTab,
-  type CreateRallyInput,
-} from "./ChronicleAndBossModal";
-import { DonationSiegeModal } from "./DonationSiegeModal";
-import { ExpeditionModal } from "./ExpeditionModal";
-import { GameSettingsModal } from "./GameSettingsModal";
-import { MailCheckinMeritModal } from "./MailCheckinMeritModal";
-import { MarchFormationModal } from "./MarchFormationModal";
-import { ProfessionTreeModal } from "./ProfessionTreeModal";
+import type { AppearanceModalTab } from "./AppearanceModal";
+import type { JoinSeasonFormPayload } from "./AuthOnboardingModal";
+import type { ChronicleModalTab, CreateRallyInput } from "./ChronicleAndBossModal";
 import type { QolUpdatePayload } from "./QolSettingsPopover";
-import { RecruitTavernModal } from "./RecruitTavernModal";
-import { SeasonEventsModal } from "./SeasonEventsModal";
-import { SeasonRankingModal } from "./SeasonRankingModal";
-import { SquadBarracksModal } from "./SquadBarracksModal";
-import { TacticsCodexModal } from "./TacticsCodexModal";
 import type { Sprint6ActionHandlers } from "../hooks/useSprint6Actions";
+
+const AllianceModal = dynamic(() => import("./AllianceModal").then((m) => m.AllianceModal), { ssr: false });
+const AppearanceModal = dynamic(() => import("./AppearanceModal").then((m) => m.AppearanceModal), { ssr: false });
+const AuthOnboardingModal = dynamic(() => import("./AuthOnboardingModal").then((m) => m.AuthOnboardingModal), { ssr: false });
+const BackpackModal = dynamic(() => import("./BackpackModal").then((m) => m.BackpackModal), { ssr: false });
+const BattleReportModal = dynamic(() => import("./BattleReportModal").then((m) => m.BattleReportModal), { ssr: false });
+const CastleInteriorModal = dynamic(() => import("./CastleInteriorModal").then((m) => m.CastleInteriorModal), { ssr: false });
+const ChronicleAndBossModal = dynamic(() => import("./ChronicleAndBossModal").then((m) => m.ChronicleAndBossModal), { ssr: false });
+const DonationSiegeModal = dynamic(() => import("./DonationSiegeModal").then((m) => m.DonationSiegeModal), { ssr: false });
+const ExpeditionModal = dynamic(() => import("./ExpeditionModal").then((m) => m.ExpeditionModal), { ssr: false });
+const GameSettingsModal = dynamic(() => import("./GameSettingsModal").then((m) => m.GameSettingsModal), { ssr: false });
+const MailCheckinMeritModal = dynamic(() => import("./MailCheckinMeritModal").then((m) => m.MailCheckinMeritModal), { ssr: false });
+const MarchFormationModal = dynamic(() => import("./MarchFormationModal").then((m) => m.MarchFormationModal), { ssr: false });
+const ProfessionTreeModal = dynamic(() => import("./ProfessionTreeModal").then((m) => m.ProfessionTreeModal), { ssr: false });
+const RecruitTavernModal = dynamic(() => import("./RecruitTavernModal").then((m) => m.RecruitTavernModal), { ssr: false });
+const SeasonEventsModal = dynamic(() => import("./SeasonEventsModal").then((m) => m.SeasonEventsModal), { ssr: false });
+const SeasonRankingModal = dynamic(() => import("./SeasonRankingModal").then((m) => m.SeasonRankingModal), { ssr: false });
+const SquadBarracksModal = dynamic(() => import("./SquadBarracksModal").then((m) => m.SquadBarracksModal), { ssr: false });
+const TacticsCodexModal = dynamic(() => import("./TacticsCodexModal").then((m) => m.TacticsCodexModal), { ssr: false });
 
 export type ActiveModal =
   | "NONE"

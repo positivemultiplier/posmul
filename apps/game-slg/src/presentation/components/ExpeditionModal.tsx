@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AlertTriangle, Clock, Compass, Eye, ShieldCheck, Sparkles, X } from "lucide-react";
+import { useSharedNowMs } from "../hooks/useSharedClock";
 import type {
   MarchEntity,
   PlayerEntity,
@@ -54,7 +55,7 @@ export function ExpeditionModal({
   onResolveChoice,
   onClose,
 }: ExpeditionModalProps) {
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const nowMs = useSharedNowMs(500);
   const activeExpSet = activeExpedition ? new Set([activeExpedition.squadId]) : new Set<string>();
   const deployment = classifySquadDeployments({
     squads,
@@ -68,11 +69,6 @@ export function ExpeditionModal({
   const [selectedSquadId, setSelectedSquadId] = useState<string>(
     eligibleRows[0]?.squad.id ?? squads[0]?.id ?? ""
   );
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 500);
-    return () => window.clearInterval(id);
-  }, []);
 
   const pgById = new Map(myGenerals.map((pg) => [pg.id, pg]));
   const effectiveUsed = usage.day === currentDay ? usage.usedCount : 0;
@@ -95,12 +91,8 @@ export function ExpeditionModal({
           <div className="flex items-center gap-2">
             <Compass className="h-4 w-4 text-[#F0D395]" />
             <div>
-              <h2 className="text-sm font-black text-[#FFF7E2]">
-                탐방 원정 · 부대 체력을 쓰는 짧은 원정 (30 / 60 / 90초)
-              </h2>
-              <p className="text-[11px] text-[#AEB9C6]">
-                자원·전공·적 행군 정보 획득 + PMP 활동 훅 연결 · 과금 횟수 추가 및 PMC 직접 지급 없음
-              </p>
+              <h2 className="text-sm font-black text-[#FFF7E2]">탐방</h2>
+              <p className="text-[11px] text-[#AEB9C6]">체력 -10 · 30 / 60 / 90초 원정</p>
             </div>
           </div>
           <button
@@ -113,59 +105,42 @@ export function ExpeditionModal({
         </div>
 
         <div className="flex-1 space-y-3.5 overflow-y-auto p-4 text-xs">
-          {/* B-7: 남은 탐방 횟수 + 다음 Day 충전 시점 + 봉화대 정찰 상태 */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#DFC186]/45 bg-[#141A24] px-3.5 py-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-[#DFC186] px-2 py-0.5 text-[10.5px] font-black text-ink-950">
-                Day {currentDay} 탐방 잔여 {remainingCount} / {dayLimit}회
-              </span>
-              <span className="text-[11px] text-slate-300">
-                Day 1·2 각 3회 · Day 3 2회 (과금 추가 불가)
-              </span>
-            </div>
+          {/* 핵심 요약 3개: 잔여 횟수 · 충전 시점 · 정찰 상태 */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#DFC186]/45 bg-[#141A24] px-3.5 py-2">
+            <span className="rounded bg-[#DFC186] px-2 py-0.5 text-[10.5px] font-black text-ink-950">
+              Day {currentDay} · {remainingCount}/{dayLimit}회
+            </span>
             <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-              <span className="text-sky-200">
-                다음 Day 충전까지: <strong>{nextDayCountdownLabel}</strong>
-              </span>
+              <span className="text-sky-200">⏱ {nextDayCountdownLabel}</span>
               {reconRemSec > 0 && (
                 <span className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
-                  <Eye className="h-3 w-3" /> 봉화대 적 행군 공개 {reconRemSec}초
+                  <Eye className="h-3 w-3" /> {reconRemSec}초
                 </span>
               )}
             </div>
           </div>
 
-          {/* B-6: 진행 중인 탐방 원정 + 선택 1회(안전 귀환 vs 깊이 탐사) */}
+          {/* 진행 중인 탐방 선택 */}
           {activeExpedition && activeSite && (() => {
             const preview = previewExpeditionChoiceOutcomes(activeSite, activeExpedition.squadTroops);
             return (
-              <div className="space-y-3 rounded border-2 border-[#FACC15]/70 bg-[#1B2230] p-4 shadow-lg">
+              <div className="space-y-2.5 rounded border-2 border-[#FACC15]/70 bg-[#1B2230] p-3.5 shadow-lg">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-black text-[#FEF08A]">
-                      🧭 [{activeSite.name}] 원정 진행 중 · {activeExpedition.squadName} ({activeExpedition.squadTroops.toLocaleString()}명)
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-slate-300">
-                      탐방 중 1회 선택: 안전 귀환(보상 확정) vs 깊이 탐사(보상 2배 · 부상병 발생 가능)
-                    </p>
-                  </div>
-                  <span className="inline-flex items-center gap-1 rounded border border-amber-400/60 bg-amber-950/70 px-2.5 py-1 font-mono text-xs font-black text-amber-200">
+                  <p className="text-sm font-black text-[#FEF08A]">
+                    🧭 {activeSite.name} · {activeExpedition.squadName} ({activeExpedition.squadTroops.toLocaleString()})
+                  </p>
+                  <span className="inline-flex items-center gap-1 rounded border border-amber-400/60 bg-amber-950/70 px-2 py-0.5 font-mono text-xs font-black text-amber-200">
                     <Clock className="h-3.5 w-3.5" />
-                    {activeRemSec > 0 ? `남은 시간 ${activeRemSec}초` : "원정 도착 · 선택 대기"}
+                    {activeRemSec > 0 ? `${activeRemSec}초` : "선택"}
                   </span>
                 </div>
 
-                {/* 선택 전 양쪽 결과 숫자 비교 */}
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div className="flex flex-col justify-between rounded border border-emerald-400/55 bg-emerald-950/30 p-3">
                     <div>
-                      <p className="font-black text-emerald-200">🛡️ 안전 귀환 (보상 1배 확정)</p>
-                      <p className="mt-1 text-[11px] text-emerald-100">
-                        {activeSite.safeRewardLabel}
-                      </p>
-                      <p className="mt-1 font-mono text-[10.5px] text-emerald-300">
-                        예상 부상병: 0명 (병력 손실 0%)
-                      </p>
+                      <p className="font-black text-emerald-200">🛡️ 안전 · ×1</p>
+                      <p className="mt-1 text-[11px] text-emerald-100">{activeSite.safeRewardLabel}</p>
+                      <p className="mt-0.5 font-mono text-[10.5px] text-emerald-300">부상 0명</p>
                     </div>
                     <button
                       type="button"
@@ -173,23 +148,20 @@ export function ExpeditionModal({
                         soundEngine.playClick();
                         onResolveChoice("SAFE_RETURN");
                       }}
-                      className="mt-3 w-full rounded border border-emerald-400/70 bg-emerald-700/80 py-2 text-xs font-black text-white hover:bg-emerald-600"
+                      className="mt-2.5 w-full rounded border border-emerald-400/70 bg-emerald-700/80 py-1.5 text-xs font-black text-white hover:bg-emerald-600"
                     >
-                      안전 귀환 선택 (확정 보상 수령)
+                      귀환
                     </button>
                   </div>
 
                   <div className="flex flex-col justify-between rounded border border-amber-400/65 bg-amber-950/35 p-3">
                     <div>
                       <p className="flex items-center gap-1 font-black text-[#FEF08A]">
-                        <Sparkles className="h-3.5 w-3.5" /> 깊이 탐사 (보상 2배 · 리스크)
+                        <Sparkles className="h-3.5 w-3.5" /> 심층 · ×2
                       </p>
-                      <p className="mt-1 text-[11px] text-amber-100">
-                        {activeSite.deepRewardLabel}
-                      </p>
-                      <p className="mt-1 flex items-center gap-1 font-mono text-[10.5px] text-rose-300">
-                        <AlertTriangle className="h-3 w-3" />
-                        예상 부상병: 최대 {preview.deep.maxWounded}명 (병력의 5% 상한)
+                      <p className="mt-1 text-[11px] text-amber-100">{activeSite.deepRewardLabel}</p>
+                      <p className="mt-0.5 flex items-center gap-1 font-mono text-[10.5px] text-rose-300">
+                        <AlertTriangle className="h-3 w-3" /> 부상 ≤{preview.deep.maxWounded}명 (5%)
                       </p>
                     </div>
                     <button
@@ -198,9 +170,9 @@ export function ExpeditionModal({
                         soundEngine.playClick();
                         onResolveChoice("DEEP_EXPLORE");
                       }}
-                      className="tactics-btn-gold mt-3 w-full rounded py-2 text-xs font-black"
+                      className="tactics-btn-gold mt-2.5 w-full rounded py-1.5 text-xs font-black"
                     >
-                      깊이 탐사 선택 (보상 2배 도전)
+                      탐사
                     </button>
                   </div>
                 </div>
@@ -208,11 +180,9 @@ export function ExpeditionModal({
             );
           })()}
 
-          {/* 출진 부대 선택 (행군 중 부대 탐방 불가 표시) */}
+          {/* 출진 부대 선택 */}
           <div className="rounded border border-slate-700/80 bg-[#131922] p-3">
-            <p className="mb-2 text-[11px] font-bold text-[#DFC186]">
-              1. 탐방 출진 부대 선택 (체력 10 소비 · 행군/교전 중 부대 불가)
-            </p>
+            <p className="mb-2 text-[11px] font-bold text-[#DFC186]">부대 선택 (체력 -10)</p>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {deployment.rows.map((row) => {
                 const cmd = row.squad.commanderPgId ? pgById.get(row.squad.commanderPgId) : null;
@@ -239,12 +209,10 @@ export function ExpeditionModal({
                     <div>
                       <p className="font-bold">{row.squad.name}</p>
                       <p className="font-mono text-[10.5px] text-slate-400">
-                        병력 {row.squad.troopsCount.toLocaleString()} · 체력{" "}
-                        <strong className="text-emerald-300">{stam}</strong>/100
+                        ⚔️ {row.squad.troopsCount.toLocaleString()} · ⚡
+                        <strong className="text-emerald-300">{stam}</strong>
                         {!blocked && !lowStam && (
-                          <span className="ml-1 text-amber-300">
-                            (출발 시 → {Math.max(0, stam - 10)})
-                          </span>
+                          <span className="ml-1 text-amber-300">→{Math.max(0, stam - 10)}</span>
                         )}
                       </p>
                     </div>
@@ -255,7 +223,7 @@ export function ExpeditionModal({
                           : "bg-emerald-950 text-emerald-200"
                       }`}
                     >
-                      {blocked ? `${row.stateLabel} (불가)` : row.stateLabel}
+                      {row.stateLabel}
                     </span>
                   </button>
                 );
@@ -263,33 +231,26 @@ export function ExpeditionModal({
             </div>
           </div>
 
-          {/* B-5: 탐방지 3종 (폐촌 · 고전장 · 봉화대) */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          {/* 탐방지 3종 */}
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
             {EXPEDITION_SITES.map((site) => {
               const disabled =
                 Boolean(activeExpedition) || remainingCount <= 0 || !pickedSquad || !player;
               return (
                 <div
                   key={site.id}
-                  className="flex flex-col justify-between rounded border border-[#BDA06E]/45 bg-[#151C26] p-3.5"
+                  className="flex flex-col justify-between rounded border border-[#BDA06E]/45 bg-[#151C26] p-3"
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <h3 className="text-sm font-black text-[#FFF7E2]">{site.name}</h3>
-                      <span className="rounded border border-sky-400/50 bg-sky-950/60 px-2 py-0.5 font-mono text-[10.5px] font-black text-sky-200">
-                        {site.durationSec}초
+                      <span className="rounded border border-sky-400/50 bg-sky-950/60 px-1.5 py-0.5 font-mono text-[10px] font-black text-sky-200">
+                        ⏱ {site.durationSec}초 · ⚡-{site.staminaCost}
                       </span>
                     </div>
-                    <p className="font-mono text-[10.5px] text-amber-200">
-                      체력 소비: -{site.staminaCost} · PMP 훅 연결
-                    </p>
-                    <div className="rounded bg-[#10161F] p-2 text-[10.5px] leading-relaxed text-slate-200">
-                      <p>
-                        <strong className="text-emerald-300">안전 귀환:</strong> {site.safeRewardLabel}
-                      </p>
-                      <p className="mt-1">
-                        <strong className="text-amber-300">깊이 탐사:</strong> {site.deepRewardLabel}
-                      </p>
+                    <div className="rounded bg-[#10161F] p-2 text-[10.5px] text-slate-200">
+                      <p>🛡️ {site.safeRewardLabel}</p>
+                      <p className="mt-0.5 text-amber-200">✨ ×2: {site.deepRewardLabel}</p>
                     </div>
                   </div>
                   <button
@@ -299,25 +260,23 @@ export function ExpeditionModal({
                       if (!pickedSquad) return;
                       onStartExpedition(site.id, pickedSquad.id, currentDay);
                     }}
-                    className="tactics-btn-gold mt-3 w-full rounded py-2 text-xs font-black disabled:opacity-40"
+                    className="tactics-btn-gold mt-2.5 w-full rounded py-1.5 text-xs font-black disabled:opacity-40"
                   >
-                    {activeExpedition
-                      ? "원정 진행 중"
-                      : remainingCount <= 0
-                        ? `Day ${currentDay} 횟수 소진`
-                        : `${site.name} 원정 출발 (${site.durationSec}초)`}
+                    {activeExpedition ? "진행 중" : remainingCount <= 0 ? "소진" : "출발"}
                   </button>
                 </div>
               );
             })}
           </div>
 
-          <div className="flex items-center gap-2 rounded border border-emerald-400/35 bg-emerald-950/20 px-3 py-2 text-[10.5px] text-emerald-200">
-            <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-300" />
-            <span>
-              PosMul 경제 가드레일: 탐방 보상은 자원·전공·정찰 정보와 <strong>PMP 활동 훅(EXPEDITION_COMPLETE)</strong>만 연결되며, PMC 직접 지급 및 과금 횟수 추가는 전면 금지됩니다.
-            </span>
-          </div>
+          <details className="rounded border border-emerald-400/30 bg-emerald-950/15 px-3 py-1.5 text-[10.5px] text-emerald-200">
+            <summary className="flex cursor-pointer items-center gap-1.5 font-bold">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" /> 탐방 규칙 (도움말)
+            </summary>
+            <p className="mt-1.5 text-emerald-100/90">
+              Day 1·2 각 3회, Day 3 2회(과금 추가 불가). 행군·교전 중 부대는 불가. 보상은 자원·전공·정찰 및 PMP 활동 훅(EXPEDITION_COMPLETE)만 기록되며 PMC 직접 지급은 없습니다.
+            </p>
+          </details>
         </div>
       </div>
     </div>
