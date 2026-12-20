@@ -800,7 +800,8 @@ export function HexMapCanvas({
       }
 
       const coord = HexCoord.fromPixel(worldX, worldY, HEX_SIZE);
-      if (coord.isInsideMap(40)) {
+      const effectiveMapSize = renderPropsRef.current.mapSize ?? 120;
+      if (coord.isInsideMap(effectiveMapSize)) {
         onSelectTile(coord.q, coord.r);
       }
     }

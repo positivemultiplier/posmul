@@ -2530,13 +2530,13 @@ export function GameViewportClient({
 
       {/* 연참·천하무쌍은 화면 전체 팝업(MusouStreakBanner) 대신 교전 타일 위 인-월드 VFX로만 렌더링! */}
 
-      {/* 토스트 알림 (z-[90]으로 모달 백드롭(z-50) 및 시네마틱(z-[70]) 위 최상단 보장!) */}
+      {/* 토스트 알림 (z-[90] · top-3.5로 상단 배치해 모달 헤더·연장전(+12%) 배지와 겹침 완전 제거!) */}
       {toast && (
         <div
-          className={`fixed left-1/2 top-[112px] z-[90] -translate-x-1/2 rounded-xl border px-4 py-2 text-xs font-bold shadow-xl backdrop-blur-md ${
+          className={`fixed left-1/2 top-3.5 z-[90] -translate-x-1/2 rounded-xl border px-4 py-2 text-xs font-bold shadow-xl backdrop-blur-md ${
             toast.type === "ok"
-              ? "border-emerald-400/50 bg-emerald-950/90 text-emerald-200"
-              : "border-red-400/50 bg-red-950/90 text-red-200"
+              ? "border-emerald-400/50 bg-emerald-950/92 text-emerald-200"
+              : "border-red-400/50 bg-red-950/92 text-red-200"
           }`}
         >
           {toast.text}
@@ -2694,7 +2694,7 @@ export function GameViewportClient({
         <div className="pointer-events-none fixed inset-x-0 bottom-[68px] z-[29] flex justify-center px-3">
           <TileInspectorSheet
             tile={selectedTile}
-            allTiles={snapshot.tiles}
+            allTiles={threeLaneStreamedTiles}
             city={null}
             occupyingHomeOwner={selectedHomeOwner}
             enemyGarrisonStack={enemyStacksByKey[`${selectedTile.q},${selectedTile.r}`] ?? null}
