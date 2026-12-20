@@ -350,6 +350,51 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   drawRoadsAndPreviewPath({ ctx, hexSize: HEX_SIZE, camera, tiles, previewRoadSteps, selectedCoord, minX, maxX, minY, maxY, nowMs });
 
   if (!isStrategic) {
+    // Cycle 1-3: 개척 가능 인접 전선(Frontier Highlight) — 내 영토·본성 2×2와 4방향 맞닿은 비아군 통행 가능 타일(뷰포트 내 최대 28개)
+    if (myPlayerId && !isWorldAtlas) {
+      const mePlayer = playersById.get(myPlayerId);
+      const myFriendlySet = new Set<string>();
+      if (mePlayer) {
+        for (let dq = 0; dq < 2; dq++) {
+          for (let dr = 0; dr < 2; dr++) {
+            myFriendlySet.add(`${mePlayer.homeQ + dq},${mePlayer.homeR + dr}`);
+          }
+        }
+      }
+      for (const t of tiles) {
+        if (
+          t.ownerPlayerId === myPlayerId ||
+          (myAllianceId && t.ownerAllianceId === myAllianceId)
+        ) {
+          myFriendlySet.add(`${t.q},${t.r}`);
+        }
+      }
+      if (capturingTiles) {
+        for (const ck of Object.keys(capturingTiles)) {
+          myFriendlySet.add(ck);
+        }
+      }
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      let frontierDrawn = 0;
+      for (const t of tiles) {
+        if (frontierDrawn >= 28) break;
+        if (t.terrain === "MOUNTAIN" || t.terrain === "RIVER") continue;
+        const tk = `${t.q},${t.r}`;
+        if (myFriendlySet.has(tk)) continue;
+        const touchesFriendly = SQUARE_DIRECTIONS.some((d) =>
+          myFriendlySet.has(`${t.q + d.dq},${t.r + d.dr}`)
+        );
+        if (!touchesFriendly) continue;
+        const { x, y } = new HexCoord(t.q, t.r).toPixel(HEX_SIZE);
+        if (x < minX || x > maxX || y < minY || y > maxY) continue;
+        drawHexOutline(ctx, x, y, HEX_SIZE - 2.5, "rgba(250, 204, 21, 0.34)", 1.3);
+        frontierDrawn += 1;
+      }
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
     ctx.save();
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";

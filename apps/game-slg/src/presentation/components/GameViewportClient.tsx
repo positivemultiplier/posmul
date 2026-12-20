@@ -37,6 +37,7 @@ import {
 import {
   findOccupyingCity,
   findOccupyingHomeCastle,
+  getMainCastleFootprintCoords,
   isFriendlyAdjacentToCityFootprint,
 } from "@/domain/services/map-footprint-policy";
 import {
@@ -120,6 +121,7 @@ import { NpcCityInspectorOverlay } from "./NpcCityInspectorOverlay";
 import { RightSquadsHud } from "./RightSquadsHud";
 import type { SeasonThreeDayTab } from "./SeasonThreeDayModal";
 import { SiegeVictoryBannerOverlay } from "./SiegeVictoryBannerOverlay";
+import { SLG_MILESTONES_STORAGE_KEY, SlgMilestoneHud } from "./SlgMilestoneHud";
 import { TileInspectorSheet } from "./TileInspectorSheet";
 import { TopResourceBar } from "./TopResourceBar";
 import { WorldTickerBar } from "./WorldTickerBar";
@@ -244,6 +246,7 @@ export function GameViewportClient({
   const [multiplayerRoomOpen, setMultiplayerRoomOpen] = useState<boolean>(false);
   const [awaySummary, setAwaySummary] = useState<AwayReconnectSummary | null>(null);
   const [resetConfirmOpen, setResetConfirmOpen] = useState<boolean>(false);
+  const [milestoneResetNonce, setMilestoneResetNonce] = useState<number>(0);
   const [mapZoomTier, setMapZoomTier] = useState<MapZoomTier>("DEFAULT");
   const [currentZoomPct, setCurrentZoomPct] = useState<number>(100);
   const [atHomeCastleView, setAtHomeCastleView] = useState<boolean>(false);
@@ -577,6 +580,12 @@ export function GameViewportClient({
     setLiveMarchArrows([]);
     setLiveClashBursts([]);
     setSelectedCoord(null);
+    try {
+      window.localStorage.removeItem(SLG_MILESTONES_STORAGE_KEY);
+    } catch {
+      // 무시
+    }
+    setMilestoneResetNonce((n) => n + 1);
   }, []);
 
   const handleGuestBattleResolvedEvents = useCallback(
@@ -1267,6 +1276,9 @@ export function GameViewportClient({
   const friendlyKeys = useMemo(() => {
     const set = new Set<string>();
     if (!snapshot.myPlayer) return set;
+    for (const pt of getMainCastleFootprintCoords(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)) {
+      set.add(`${pt.q},${pt.r}`);
+    }
     for (const t of snapshot.tiles) {
       if (
         t.ownerPlayerId === snapshot.myPlayer.id ||
@@ -1991,6 +2003,19 @@ export function GameViewportClient({
         />
         <WorldTickerBar cities={snapshot.cities} players={snapshot.players} />
 
+        {/* Cycle 3-2: 컴팩트 5단계 SLG 개척 마일스톤 HUD (장문 설명 없이 목표·진행도·원클릭 보상만) */}
+        {isGuestPreview && snapshot.myPlayer && (
+          <SlgMilestoneHud
+            player={snapshot.myPlayer}
+            tiles={snapshot.tiles}
+            cities={snapshot.cities}
+            reports={snapshot.myBattleReports}
+            ownedTileCount={ownedTileCount}
+            resetNonce={milestoneResetNonce}
+            onClaimReward={guestPlay.handleClaimMilestoneReward}
+          />
+        )}
+
         {/* #17: 재접속 시 부재 중 일어난 행군 도착·전투·대열 진행 요약 배너 */}
         {awaySummary && (
           <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-sky-400/50 bg-[#0F1F34]/95 px-3 py-1.5 text-[11px] text-sky-100 backdrop-blur-md">
@@ -2430,6 +2455,23 @@ export function GameViewportClient({
             autoReplaceVictim={autoReplaceVictim}
             capturingTile={guestPlay.capturingTiles[`${selectedTile.q},${selectedTile.r}`] ?? null}
             onAbortTileCapture={isGuestPreview ? guestPlay.handleAbortTileCapture : undefined}
+            onQuickChangeSquadTroop={isGuestPreview ? guestPlay.handleQuickChangeSquadTroop : undefined}
+            onQuickRefillSquad={isGuestPreview ? guestPlay.handleQuickRefillSquad : undefined}
+            onQuickRecruit300={
+              isGuestPreview
+                ? () => guestPlay.handleRecruitTroops(300)
+                : () =>
+                    runAction(
+                      () => recruitTroopsAction({ amount: 300 }),
+                      "예비병 300명을 징병했습니다.",
+                      () => soundEngine.playWarDrum()
+                    )
+            }
+            onQuickHealWounded={
+              isGuestPreview
+                ? () => guestPlay.handleHealWounded(snapshot.myPlayer?.woundedTroops ?? 0)
+                : undefined
+            }
             onDispatchMarch={(squadId, q, r, autoReturn, onRoadOverride, routeMeta) => {
               if (isGuestPreview) {
                 guestPlay.handleDispatchMarch(

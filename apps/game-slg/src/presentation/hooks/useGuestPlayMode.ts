@@ -34,11 +34,14 @@ import {
   guestLeaveAlliance,
   guestMarketTrade,
   guestMarkRoadTilesNearHome,
+  guestQuickChangeSquadTroop,
+  guestQuickRefillSquad,
   guestRecallSquad,
   guestRecruitTroops,
   guestRescaleTimersForSpeedChange,
   guestResolveArrivedMarches,
   guestResolveExpeditionChoice,
+  guestResolveIncomingBorderInvasion,
   guestRespondIncomingEnemyMarch,
   guestSaveBookmarks,
   guestSendAiDiplomacyCard,
@@ -48,6 +51,7 @@ import {
   guestStartCastleUpgrade,
   guestStartCommandQueue,
   guestStartExpedition,
+  guestTickAiFrontlineWar,
   guestTickCapturingTiles,
   guestTileAction,
   guestUpgradeBuilding,
@@ -244,6 +248,7 @@ export function useGuestPlayMode({
   marchQueueMetaRef.current = marchQueueMeta;
   const capturingTilesRef = useRef(capturingTiles);
   capturingTilesRef.current = capturingTiles;
+  const lastAiFrontlineStepMsRef = useRef<number>(Date.now());
 
   const pushFloatingTexts = useCallback((items: ReadonlyArray<WorldFloatingTextEvent>) => {
     if (items.length === 0) return;
@@ -414,17 +419,6 @@ export function useGuestPlayMode({
         return;
       }
 
-      // B-8: 도착 시간이 지난 적 행군 예고가 영원히 남지 않도록 자동 정리
-      if (incomingEnemyRef.current.some((m) => m.status === "INCOMING" && m.arrivesAtMs <= nowMs)) {
-        setIncomingEnemyMarches((prev) =>
-          prev.map((m) =>
-            m.status === "INCOMING" && m.arrivesAtMs <= nowMs
-              ? { ...m, status: "DEFENDED" as const }
-              : m
-          )
-        );
-      }
-
       const myId = cur.myPlayer?.id;
       if (!myId) return;
 
@@ -433,7 +427,57 @@ export function useGuestPlayMode({
       let workingCityPatches = cityPatchesRef.current;
       let workingSquadStreaks = squadStreaksRef.current;
       let workingCapturing = capturingTilesRef.current;
+      let workingIncoming = incomingEnemyRef.current;
+      let incomingMutated = false;
       let anyMutated = false;
+
+      // Cycle 3-1: 도착한 국경 침공군 실제 방어 판정(주둔 부대 · 거마책 · 막사 · 화살탑 vs 무방비 피탈!)
+      if (workingIncoming.some((m) => m.status === "INCOMING" && m.arrivesAtMs <= nowMs)) {
+        const invRes = guestResolveIncomingBorderInvasion({
+          snapshot: workingSnapshot,
+          tilePatches: workingTilePatches,
+          incomingEnemyMarches: workingIncoming,
+          nowMs,
+        });
+        if (invRes.changed) {
+          anyMutated = true;
+          incomingMutated = true;
+          workingSnapshot = invRes.snapshot;
+          workingTilePatches = invRes.tilePatches;
+          workingIncoming = invRes.incomingEnemyMarches;
+          if (invRes.defendedCount > 0) soundEngine.playFanfare(false);
+          if (invRes.lostTileCount > 0) soundEngine.playSwordClash();
+          if (invRes.floatingTexts.length > 0) pushFloatingTexts(invRes.floatingTexts);
+          for (const n of invRes.notifications) showToast(n.type, n.text);
+        }
+      }
+
+      // Cycle 3-1: 살아 움직이는 AI 세력 영토 확장 + 외곽 국경 침공 경보 틱 (1x 60초, 배속 연동 최소 10초)
+      const aiIntervalMs = Math.max(
+        10_000,
+        Math.round(60_000 / Math.max(1, workingSnapshot.season.speedMultiplier ?? 1))
+      );
+      if (nowMs - lastAiFrontlineStepMsRef.current >= aiIntervalMs) {
+        lastAiFrontlineStepMsRef.current = nowMs;
+        const aiTick = guestTickAiFrontlineWar({
+          snapshot: workingSnapshot,
+          tilePatches: workingTilePatches,
+          incomingEnemyMarches: workingIncoming,
+          nowMs,
+        });
+        if (aiTick.changed) {
+          anyMutated = true;
+          workingSnapshot = aiTick.snapshot;
+          workingTilePatches = aiTick.tilePatches;
+          if (aiTick.incomingEnemyMarches.length !== workingIncoming.length) {
+            incomingMutated = true;
+            workingIncoming = aiTick.incomingEnemyMarches;
+            soundEngine.playWarDrum();
+          }
+          if (aiTick.floatingTexts.length > 0) pushFloatingTexts(aiTick.floatingTexts);
+          for (const n of aiTick.notifications) showToast(n.type, n.text);
+        }
+      }
 
       const hasMyMarch = workingSnapshot.activeMarches.some(
         (m) => m.playerId === myId && m.status === "MARCHING"
@@ -447,6 +491,7 @@ export function useGuestPlayMode({
           capturingTiles: workingCapturing,
           marchQueueMeta: marchQueueMetaRef.current,
           loungeSelection: loungeRef.current,
+          enableClashAndCapturePhases: true,
           nowMs,
         });
         if (resolved.changed) {
@@ -557,6 +602,9 @@ export function useGuestPlayMode({
         setCityPatches(workingCityPatches);
         setSquadStreaks(workingSquadStreaks);
         setCapturingTiles(workingCapturing);
+      }
+      if (incomingMutated) {
+        setIncomingEnemyMarches(workingIncoming);
       }
     }, 500);
   }, [isGuestPreview, hydrated, setSnapshot, onBattleResolvedEvents, showToast, pushFloatingTexts]);
@@ -778,6 +826,9 @@ export function useGuestPlayMode({
         onRoadOverride,
         effectiveDistanceTiles: routeMeta?.distanceTiles,
         routeLabel: routeMeta?.routeLabel,
+        enforceAdjacencyRule: true,
+        capturingTiles: capturingTilesRef.current,
+        tilePatches: tilePatchesRef.current,
         loungeSelection: loungeRef.current,
         castleExtraLevels: castleExtraRef.current,
         professionTiers: professionTiersRef.current,
@@ -791,12 +842,19 @@ export function useGuestPlayMode({
             return next;
           });
         }
+        if (res.steppingRoadPatches && (res.steppingRoadCount ?? 0) > 0) {
+          setTilePatches((prev) => ({ ...prev, ...res.steppingRoadPatches }));
+        }
         setSnapshot(res.snapshot);
         soundEngine.playWarDrum();
         onSuccess?.();
+        const stepNote =
+          (res.steppingRoadCount ?? 0) > 0
+            ? ` · 🛤️ 디딤돌 ${res.steppingRoadCount}칸 자동 연결`
+            : "";
         showToast(
           "ok",
-          `⚔️ (${q}, ${r}) 출진 개시! 도착까지 ${res.durationSec}초 (체력 -${res.staminaSpent}${hadRunningQueue ? " · 기존 지령대열 중단" : ""})`
+          `⚔️ (${q}, ${r}) 출진 개시! 도착까지 ${res.durationSec}초 (체력 -${res.staminaSpent}${stepNote}${hadRunningQueue ? " · 기존 지령대열 중단" : ""})`
         );
       } else {
         showToast("err", res.error);
@@ -974,33 +1032,114 @@ export function useGuestPlayMode({
     showToast("ok", "징세 완료! 금화 +600 (이 기기 로컬 저장)");
   }, [setSnapshot, showToast]);
 
-  const handleScoutTile = useCallback(
-    (q: number, r: number) => {
-      const tile = snapshotRef.current.tiles.find((t) => t.q === q && t.r === r);
-      if (!tile) return;
-      const info = generateDeterministicGarrisonInfo({
-        seasonId: snapshotRef.current.season.id,
-        tile,
-      });
+  const handleQuickChangeSquadTroop = useCallback(
+    (squadId: string, troopType: TroopType) => {
+      const res = guestQuickChangeSquadTroop(snapshotRef.current, squadId, troopType);
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        soundEngine.playClick();
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
+  const handleQuickRefillSquad = useCallback(
+    (squadId: string) => {
+      const res = guestQuickRefillSquad(snapshotRef.current, squadId);
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        soundEngine.playConscriptDone();
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
+  const handleClaimMilestoneReward = useCallback(
+    (reward: {
+      readonly title: string;
+      readonly food?: number;
+      readonly wood?: number;
+      readonly iron?: number;
+      readonly stone?: number;
+      readonly gold?: number;
+      readonly reserveTroops?: number;
+      readonly tacticPoints?: number;
+    }) => {
       setSnapshot((prev) =>
         guestSimplePlayerMutation(prev, (p) => ({
           ...p,
+          reserveTroops: Math.min(p.maxReserveTroops, p.reserveTroops + (reward.reserveTroops ?? 0)),
+          tacticPoints: p.tacticPoints + (reward.tacticPoints ?? 0),
+          resources: {
+            food: Math.min(p.storageCap, p.resources.food + (reward.food ?? 0)),
+            wood: Math.min(p.storageCap, p.resources.wood + (reward.wood ?? 0)),
+            iron: Math.min(p.storageCap, p.resources.iron + (reward.iron ?? 0)),
+            stone: Math.min(p.storageCap, p.resources.stone + (reward.stone ?? 0)),
+            gold: p.resources.gold + (reward.gold ?? 0),
+          },
+        }))
+      );
+      soundEngine.playFanfare(false);
+      showToast("ok", `🏆 [${reward.title}] 마일스톤 보상 수령 완료!`);
+    },
+    [setSnapshot, showToast]
+  );
+
+  const handleScoutTile = useCallback(
+    (q: number, r: number) => {
+      const cur = snapshotRef.current;
+      const tile = cur.tiles.find((t) => t.q === q && t.r === r);
+      const player = cur.myPlayer;
+      if (!tile || !player) return;
+      if (player.resources.food < 50) {
+        showToast("err", "척후 정찰 식량이 부족합니다 (필요: 식량 50).");
+        return;
+      }
+      const info = generateDeterministicGarrisonInfo({
+        seasonId: cur.season.id,
+        tile,
+      });
+      const nowMs = Date.now();
+      setSnapshot((prev) =>
+        guestSimplePlayerMutation(prev, (p) => ({
+          ...p,
+          resources: {
+            ...p.resources,
+            food: Math.max(0, p.resources.food - 50),
+          },
           scoutedTiles: {
             ...(p.scoutedTiles ?? {}),
             [`${q},${r}`]: {
               ...info,
-              scoutedAt: new Date().toISOString(),
+              scoutedAt: new Date(nowMs).toISOString(),
             },
           },
         }))
       );
+      pushFloatingTexts([
+        {
+          id: `ft-scout-${q}-${r}-${nowMs}`,
+          q,
+          r,
+          text: `🦅 정찰: ${TROOP_LABELS[info.troopType]} (추천 ${TROOP_LABELS[info.counterTroop]})`,
+          color: "#38BDF8",
+          startMs: nowMs,
+          endMs: nowMs + 2400,
+        },
+      ]);
       soundEngine.playClick();
       showToast(
         "ok",
-        `정찰 완료! [${info.defenderName}] ${TROOP_LABELS[info.troopType]} 확인 → 추천 상성: ${TROOP_LABELS[info.counterTroop]}`
+        `🦅 척후 정찰 완료(식량 -50)! [${info.defenderName}] ${TROOP_LABELS[info.troopType]} 확인 → 추천 상성: ${TROOP_LABELS[info.counterTroop]} (+14% 기습)`
       );
     },
-    [setSnapshot, showToast]
+    [setSnapshot, showToast, pushFloatingTexts]
   );
 
   const handleToggleBookmark = useCallback(
@@ -1085,11 +1224,13 @@ export function useGuestPlayMode({
       const rescaled = guestRescaleTimersForSpeedChange({
         activeMarches: snapshotRef.current.activeMarches,
         capturingTiles: capturingTilesRef.current,
+        incomingEnemyMarches: incomingEnemyRef.current,
         prevSpeed,
         nextSpeed: spd,
         nowMs,
       });
       setCapturingTiles(rescaled.capturingTiles);
+      setIncomingEnemyMarches(rescaled.incomingEnemyMarches);
       setSnapshot((prev) => {
         // 19차 #13 + 22차 #9 + 전장 손맛 #4: 배속 변경 시 자원·시즌 시계뿐 아니라 진행 중인 행군·교전·점령·난입 타이머까지 즉시 비례 가속!
         const curPrevSpeed = Math.max(1, prev.season.speedMultiplier ?? 1);
@@ -1761,6 +1902,9 @@ export function useGuestPlayMode({
     handleAbortCommandQueue,
     handleClearCommandQueueDrafts,
     handleSaveSquad,
+    handleQuickChangeSquadTroop,
+    handleQuickRefillSquad,
+    handleClaimMilestoneReward,
     handleDispatchMarch,
     handleRecallSquad,
     handleTileAction,

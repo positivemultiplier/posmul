@@ -17,7 +17,11 @@ import type {
 } from "@/domain/entities/game-models";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
-import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
+import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
+import {
+  evaluateFieldStructureCombatModifiers,
+  isScoutReportValid,
+} from "@/domain/services/slg-depth-systems";
 import {
   estimateCommandQueuePlan,
   isTerminalQueueCommand,
@@ -27,7 +31,10 @@ import {
   type SquadQueueCommandItem,
   type SquadQueueCommandType,
 } from "@/domain/services/command-queue-policy";
-import { evaluateMainCastleEligibility } from "@/domain/services/map-footprint-policy";
+import {
+  evaluateMainCastleEligibility,
+  getMainCastleFootprintCoords,
+} from "@/domain/services/map-footprint-policy";
 import type { TileGarrisonStack } from "@/domain/services/garrison-stack-breakthrough.service";
 import {
   calculateLoopStaminaCost,
@@ -112,6 +119,11 @@ interface TileInspectorSheetProps {
   readonly onCraftSiegeRam?: () => void;
   readonly capturingTile?: TileCaptureProgressEntity | null;
   readonly onAbortTileCapture?: (tileKey: string) => void;
+  /** Cycle 2-2: 출진 창 원클릭 병종 전환 · 병력 보충 · 즉시 징병 · 부상 치료 */
+  readonly onQuickChangeSquadTroop?: (squadId: string, troopType: TroopType) => void;
+  readonly onQuickRefillSquad?: (squadId: string) => void;
+  readonly onQuickRecruit300?: () => void;
+  readonly onQuickHealWounded?: () => void;
   readonly onOpenMyCastle?: () => void;
   readonly onOpenMySquad?: () => void;
   readonly onClose: () => void;
@@ -132,7 +144,7 @@ const TERRAIN_KR: Record<string, string> = {
 export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   roadStepCount = 0, autoReplaceVictim = null,
-  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, onOpenMyCastle, onOpenMySquad, onClose,
+  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
   const captureNowMs = useSharedNowMs(500, Boolean(capturingTile));
   const dispatchableSquads = mySquads.filter(
@@ -338,6 +350,36 @@ export function TileInspectorSheet({
   const effectiveTargetQ = occupyingHomeOwner ? occupyingHomeOwner.homeQ : tile.q;
   const effectiveTargetR = occupyingHomeOwner ? occupyingHomeOwner.homeR : tile.r;
 
+  // Cycle 2-1 & 2-2: 전장의 안개(Lv.4+/성채 미정찰) · 야전 축성물 보정 · 본성/전진 막사 원클릭 정비 가능 여부
+  const scoutEntry = myPlayer?.scoutedTiles?.[`${tile.q},${tile.r}`];
+  const isScouted = isScoutReportValid(scoutEntry);
+  const isFoggedTarget = Boolean(
+    !isMyTile && !isAllyTile && (tile.resourceLevel >= 4 || Boolean(city)) && !isScouted
+  );
+  const recommendedCounterTroop = isScouted && scoutEntry ? scoutEntry.counterTroop : null;
+  const fieldStructureMod = useMemo(() => {
+    if (!myPlayer || allTiles.length === 0) return null;
+    return evaluateFieldStructureCombatModifiers({
+      allTiles,
+      targetTile: tile,
+      attackerPlayerId: myPlayer.id,
+      attackerAllianceId: myPlayer.allianceId,
+    });
+  }, [myPlayer, allTiles, tile]);
+
+  const canRefitActiveSquad = useMemo(() => {
+    if (!myPlayer || !activeSquad || activeSquad.status === "MARCHING") return false;
+    if (activeSquad.status === "IDLE") return true;
+    const homeKeys = new Set(
+      getMainCastleFootprintCoords(myPlayer.homeQ, myPlayer.homeR).map((pt) => `${pt.q},${pt.r}`)
+    );
+    if (homeKeys.has(`${activeSquad.currentQ},${activeSquad.currentR}`)) return true;
+    const sqTile = allTiles.find(
+      (t) => t.q === activeSquad.currentQ && t.r === activeSquad.currentR
+    );
+    return Boolean(sqTile && sqTile.ownerPlayerId === myPlayer.id && sqTile.buildingType === "FORT");
+  }, [myPlayer, activeSquad, allTiles]);
+
   return (
     <div className="slg-frame pointer-events-auto w-full max-w-md rounded-[3px] border border-[#BDA06E]/55 p-4">
       <div className="flex items-start justify-between gap-2">
@@ -386,7 +428,13 @@ export function TileInspectorSheet({
         </div>
       </div>
       {myPlayer && !isMyTile && !isAllyTile && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && onScoutTile && (
-        <TileScoutCard tile={tile} scoutEntry={myPlayer.scoutedTiles?.[`${tile.q},${tile.r}`]} isPending={isPending} onScoutTile={onScoutTile} />
+        <TileScoutCard
+          tile={tile}
+          scoutEntry={scoutEntry}
+          isFoggedHighRisk={isFoggedTarget}
+          isPending={isPending}
+          onScoutTile={onScoutTile}
+        />
       )}
 
       {/* 현재 타일 현지 주둔 부대 고속 귀환 배너 */}
@@ -708,27 +756,138 @@ export function TileInspectorSheet({
                 ))}
               </select>
 
+              {/* Cycle 2-2: 본성/전진 막사 원클릭 병종 전환 & 병력 만충/징병/부상 치료 바 */}
+              {activeSquad && (onQuickChangeSquadTroop || onQuickRefillSquad) && (
+                canRefitActiveSquad ? (
+                  <div className="space-y-1.5 rounded-[2px] border border-[#4A5B6E]/65 bg-[#101722] p-2">
+                    {onQuickChangeSquadTroop && (
+                      <div className="grid grid-cols-4 gap-1">
+                        {([
+                          { key: "CAVALRY", label: "🐎기병" },
+                          { key: "SHIELD", label: "🛡️방패" },
+                          { key: "ARCHER", label: "🏹궁병" },
+                          { key: "SPEAR", label: "🔱창병" },
+                        ] as const).map((item) => {
+                          const selected = activeSquad.troopType === item.key;
+                          const isRec = recommendedCounterTroop === item.key;
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              disabled={isPending}
+                              onClick={() => onQuickChangeSquadTroop(activeSquad.id, item.key)}
+                              className={`relative rounded-[2px] border px-1 py-1 text-[10px] font-black transition ${
+                                selected
+                                  ? "border-[#FACC15] bg-amber-950/70 text-[#FEF08A]"
+                                  : isRec
+                                    ? "border-emerald-400/80 bg-emerald-950/55 text-emerald-200 hover:bg-emerald-900/60"
+                                    : "border-slate-700 bg-slate-900/80 text-slate-300 hover:border-slate-500"
+                              }`}
+                            >
+                              <span>{item.label}</span>
+                              {isRec && (
+                                <span className="ml-0.5 text-[8.5px] text-emerald-300">★</span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-1">
+                      {activeSquad.troopsCount < activeSquad.maxTroops && myPlayer.reserveTroops > 0 && onQuickRefillSquad && (
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => onQuickRefillSquad(activeSquad.id)}
+                          className="flex-1 rounded-[2px] border border-emerald-400/70 bg-emerald-950/65 px-2 py-1 text-[10px] font-black text-emerald-200 hover:bg-emerald-900/70"
+                        >
+                          +병력 만충 ({activeSquad.troopsCount}→{Math.min(activeSquad.maxTroops, activeSquad.troopsCount + myPlayer.reserveTroops)})
+                        </button>
+                      )}
+                      {activeSquad.troopsCount < activeSquad.maxTroops && myPlayer.reserveTroops <= 0 && onQuickRecruit300 && (
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={onQuickRecruit300}
+                          className="flex-1 rounded-[2px] border border-amber-400/70 bg-amber-950/65 px-2 py-1 text-[10px] font-black text-amber-200 hover:bg-amber-900/70"
+                        >
+                          +즉시 징병 300 (🌾450·🪵300)
+                        </button>
+                      )}
+                      {myPlayer.woundedTroops > 0 && onQuickHealWounded && (
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={onQuickHealWounded}
+                          className="rounded-[2px] border border-sky-400/70 bg-sky-950/65 px-2 py-1 text-[10px] font-black text-sky-200 hover:bg-sky-900/70"
+                        >
+                          💊 치료 ({myPlayer.woundedTroops})
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="rounded-[2px] border border-slate-700/80 bg-[#101620] px-2 py-1 text-[10px] text-slate-300">
+                    🏕️ 야전 주둔 중 — 병종 전환·무료 충원은 본성 또는 [전진 막사]에서만 가능
+                  </p>
+                )
+              )}
+
               {scout && (
                 <div className="space-y-1.5 rounded-[2px] border border-[#4A5B6E]/60 bg-[#141A22]/90 p-2 text-xs">
-                  {/* 핵심 3지표: 승률 · 전력비 · 체력/사기 */}
-                  <div className="flex items-center justify-between">
+                  {/* 핵심 3지표: 승률(미정찰 시 안개 경고) · 상성/축성 배지 · 체력/사기 */}
+                  <div className="flex items-center justify-between gap-1">
                     <span className="flex items-center gap-1 font-bold text-[#C4D0DC]">
                       <Compass className="h-3.5 w-3.5 text-[#DFC186]" /> 승률
                     </span>
-                    <span
-                      className={`font-black ${
-                        scout.verdict === "OVERWHELMING"
-                          ? "text-emerald-300"
-                          : scout.verdict === "FAVORABLE"
-                            ? "text-sky-300"
-                            : scout.verdict === "EVEN"
-                              ? "text-amber-300"
-                              : "text-red-400"
-                      }`}
-                    >
-                      {scout.winRatePercent}% · {scout.verdictTierLabel}
-                    </span>
+                    {isFoggedTarget ? (
+                      <span className="font-black text-amber-300">
+                        🌫️ ??% · 미정찰 (매복 -10% 위험)
+                      </span>
+                    ) : (
+                      <span
+                        className={`font-black ${
+                          scout.verdict === "OVERWHELMING"
+                            ? "text-emerald-300"
+                            : scout.verdict === "FAVORABLE"
+                              ? "text-sky-300"
+                              : scout.verdict === "EVEN"
+                                ? "text-amber-300"
+                                : "text-red-400"
+                        }`}
+                      >
+                        {scout.winRatePercent}% · {scout.verdictTierLabel}
+                      </span>
+                    )}
                   </div>
+                  {/* 상성 & 야전 축성물 전술 배지 */}
+                  {!isFoggedTarget && (
+                    <div className="flex flex-wrap items-center gap-1 text-[9.5px] font-black">
+                      {recommendedCounterTroop && activeSquad?.troopType === recommendedCounterTroop ? (
+                        <span className="rounded border border-emerald-400/70 bg-emerald-950/70 px-1.5 py-0.5 text-emerald-200">
+                          🔥 상성 압도 +34% (카운터+정찰 기습)
+                        </span>
+                      ) : scout.troopCounterMultiplier > 1.01 ? (
+                        <span className="rounded border border-emerald-400/60 bg-emerald-950/60 px-1.5 py-0.5 text-emerald-200">
+                          🔥 상성 유리 ×{scout.troopCounterMultiplier.toFixed(2)}
+                        </span>
+                      ) : scout.troopCounterMultiplier < 0.99 ? (
+                        <span className="rounded border border-rose-400/70 bg-rose-950/70 px-1.5 py-0.5 text-rose-200">
+                          ⚠️ 역상성 열세 ×{scout.troopCounterMultiplier.toFixed(2)} (병종 변경 권장!)
+                        </span>
+                      ) : null}
+                      {fieldStructureMod && fieldStructureMod.attackerWatchtowerMult > 1 && (
+                        <span className="rounded border border-amber-400/70 bg-amber-950/65 px-1.5 py-0.5 text-amber-200">
+                          🎯 인접 화살탑 +12%
+                        </span>
+                      )}
+                      {fieldStructureMod && fieldStructureMod.defenderBarricadeMult > 1 && (
+                        <span className="rounded border border-indigo-400/70 bg-indigo-950/65 px-1.5 py-0.5 text-indigo-200">
+                          🛡️ 적 축성 방어 +{Math.round((fieldStructureMod.defenderBarricadeMult - 1) * 100)}%
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <div className="h-1.5 w-full overflow-hidden bg-[#222B36]">
                     <div
                       className={`h-full ${

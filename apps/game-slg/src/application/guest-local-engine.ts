@@ -99,8 +99,19 @@ import {
   type SeasonRoleId,
 } from "@/domain/services/season-macro-policy";
 import {
+  evaluateFieldStructureCombatModifiers,
   generateDeterministicGarrisonInfo,
+  isScoutReportValid,
 } from "@/domain/services/slg-depth-systems";
+import {
+  getMainCastleFootprintCoords,
+  isFriendlyAdjacentToCityFootprint,
+} from "@/domain/services/map-footprint-policy";
+import {
+  countOwnedTilesAndRoads,
+  findAutoRoadPath,
+  findLowestAbandonableTile,
+} from "@/domain/services/road-and-region-policy";
 import {
   estimateBattleOdds,
   type FormationType,
@@ -109,7 +120,7 @@ import { isPassableTerrain } from "@/domain/services/territory-policy";
 import { buildScopedStorageKey } from "@/domain/services/user-persistence-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
-import type { TroopType } from "@/domain/value-objects/troop-type";
+import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 import { resolveGeneralPortraitUrl } from "@/presentation/assets/portrait-resolver";
 
 export const GUEST_PLAY_STORAGE_VERSION = 1;
@@ -830,7 +841,116 @@ export function guestConfigureSquad(
   };
 }
 
-/** A-1 · A-2 · D-11: 게스트 목표 타일/성채 출진 (단일 공식 행군 시간 · 전 부대 체력 실제 차감) */
+/** Cycle 1-1: 아군 연지(連地) 기준 좌표 집합 (소유 타일 + 동맹 타일 + 본성 2×2 + 점령 진행 중 + 아군 주둔지) */
+export function buildFriendlyFrontierKeySet(
+  snapshot: WorldSnapshotDto,
+  capturingTiles?: Record<string, TileCaptureProgressEntity>
+): Set<string> {
+  const keys = new Set<string>();
+  const player = snapshot.myPlayer;
+  if (!player) return keys;
+  for (const pt of getMainCastleFootprintCoords(player.homeQ, player.homeR)) {
+    keys.add(`${pt.q},${pt.r}`);
+  }
+  for (const t of snapshot.tiles) {
+    if (
+      t.ownerPlayerId === player.id ||
+      (player.allianceId && t.ownerAllianceId === player.allianceId)
+    ) {
+      keys.add(`${t.q},${t.r}`);
+    }
+  }
+  if (capturingTiles) {
+    for (const ck of Object.keys(capturingTiles)) {
+      keys.add(ck);
+    }
+  }
+  for (const sq of snapshot.mySquads) {
+    if (sq.status === "GARRISONED") {
+      keys.add(`${sq.currentQ},${sq.currentR}`);
+    }
+  }
+  return keys;
+}
+
+/** Cycle 2-2: 본성 대기 또는 내 전진 막사(FORT) 주둔 부대 여부 판정 (원클릭 병종 전환·무료 충원 가능 거점) */
+export function canSquadRefitAtCurrentPosition(
+  snapshot: WorldSnapshotDto,
+  squad: SquadEntity
+): boolean {
+  const player = snapshot.myPlayer;
+  if (!player || squad.status === "MARCHING") return false;
+  if (squad.status === "IDLE") return true;
+  const homeKeys = new Set(
+    getMainCastleFootprintCoords(player.homeQ, player.homeR).map((pt) => `${pt.q},${pt.r}`)
+  );
+  if (homeKeys.has(`${squad.currentQ},${squad.currentR}`)) return true;
+  const tile = snapshot.tiles.find((t) => t.q === squad.currentQ && t.r === squad.currentR);
+  return Boolean(tile && tile.ownerPlayerId === player.id && tile.buildingType === "FORT");
+}
+
+/** Cycle 2-2: 출진 창 원클릭 병종 전환 (본성 또는 내 전진 막사 주둔 시에만 허용) */
+export function guestQuickChangeSquadTroop(
+  snapshot: WorldSnapshotDto,
+  squadId: string,
+  troopType: TroopType
+): { readonly ok: true; readonly snapshot: WorldSnapshotDto; readonly message: string } | { readonly ok: false; readonly error: string } {
+  const squad = snapshot.mySquads.find((s) => s.id === squadId);
+  if (!squad) return { ok: false, error: "부대를 찾을 수 없습니다." };
+  if (!canSquadRefitAtCurrentPosition(snapshot, squad)) {
+    return { ok: false, error: "야전 주둔 중에는 병종을 바꿀 수 없습니다. 본성이나 [전진 막사]에서 전환하세요." };
+  }
+  if (squad.troopType === troopType) {
+    return { ok: true, snapshot, message: `${squad.name}은(는) 이미 ${TROOP_LABELS[troopType]}입니다.` };
+  }
+  const nextSquads = snapshot.mySquads.map((s) =>
+    s.id === squadId ? { ...s, troopType } : s
+  );
+  return {
+    ok: true,
+    snapshot: { ...snapshot, mySquads: nextSquads },
+    message: `🔄 ${squad.name} 병종을 [${TROOP_LABELS[troopType]}]으로 즉시 전환했습니다!`,
+  };
+}
+
+/** Cycle 2-2: 출진 창 원클릭 병력 만충 (본성 또는 내 전진 막사 주둔 시 예비병 투입) */
+export function guestQuickRefillSquad(
+  snapshot: WorldSnapshotDto,
+  squadId: string
+): { readonly ok: true; readonly snapshot: WorldSnapshotDto; readonly added: number; readonly message: string } | { readonly ok: false; readonly error: string } {
+  const player = snapshot.myPlayer;
+  if (!player) return { ok: false, error: "플레이어 정보가 없습니다." };
+  const squad = snapshot.mySquads.find((s) => s.id === squadId);
+  if (!squad) return { ok: false, error: "부대를 찾을 수 없습니다." };
+  if (!canSquadRefitAtCurrentPosition(snapshot, squad)) {
+    return { ok: false, error: "무료 병력 보충은 본성 또는 [전진 막사]에서만 가능합니다." };
+  }
+  const need = Math.max(0, squad.maxTroops - squad.troopsCount);
+  if (need <= 0) {
+    return { ok: false, error: `${squad.name}은(는) 이미 만충(${squad.troopsCount}/${squad.maxTroops}) 상태입니다.` };
+  }
+  if (player.reserveTroops <= 0) {
+    return { ok: false, error: "예비병이 부족합니다. [즉시 징병]으로 예비병을 먼저 확보하세요." };
+  }
+  const added = Math.min(need, player.reserveTroops);
+  const nextPlayer: PlayerEntity = { ...player, reserveTroops: player.reserveTroops - added };
+  const nextSquads = snapshot.mySquads.map((s) =>
+    s.id === squadId ? { ...s, troopsCount: s.troopsCount + added } : s
+  );
+  return {
+    ok: true,
+    added,
+    snapshot: {
+      ...snapshot,
+      myPlayer: nextPlayer,
+      players: [...snapshot.players.filter((p) => p.id !== player.id), nextPlayer],
+      mySquads: nextSquads,
+    },
+    message: `🛡️ ${squad.name} 병력 +${added.toLocaleString()}명 보충 완료 (${(squad.troopsCount + added).toLocaleString()}/${squad.maxTroops.toLocaleString()})`,
+  };
+}
+
+/** A-1 · A-2 · D-11 · Cycle 1-2: 게스트 목표 타일/성채 출진 (정통 연지·디딤돌 개척·영토 상한·단일 공식 행군 시간) */
 export function guestDispatchMarch(
   snapshot: WorldSnapshotDto,
   params: {
@@ -844,6 +964,10 @@ export function guestDispatchMarch(
     readonly routeLabel?: string;
     readonly commandType?: SquadQueueCommandType;
     readonly allowOwnTile?: boolean;
+    /** Cycle 1-2: 정통 SLG 연지(인접 개척) + 최대 4칸 무주지 디딤돌 도로 개척 강제 (런타임 true, 레거시 테스트 false) */
+    readonly enforceAdjacencyRule?: boolean;
+    readonly capturingTiles?: Record<string, TileCaptureProgressEntity>;
+    readonly tilePatches?: Record<string, GuestTilePatch>;
     readonly loungeSelection?: SeasonLoungeSelection | null;
     readonly castleExtraLevels?: Partial<CastleExtraLevels> | null;
     readonly professionTiers?: Partial<ProfessionTierLevels> | null;
@@ -852,7 +976,15 @@ export function guestDispatchMarch(
     readonly activeStratagems?: ReadonlyArray<ActiveStratagemEffect>;
     readonly nowMs?: number;
   }
-): { readonly ok: true; readonly snapshot: WorldSnapshotDto; readonly march: MarchEntity; readonly durationSec: number; readonly staminaSpent: number } | { readonly ok: false; readonly error: string } {
+): {
+  readonly ok: true;
+  readonly snapshot: WorldSnapshotDto;
+  readonly march: MarchEntity;
+  readonly durationSec: number;
+  readonly staminaSpent: number;
+  readonly steppingRoadPatches?: Record<string, GuestTilePatch>;
+  readonly steppingRoadCount?: number;
+} | { readonly ok: false; readonly error: string } {
   const player = snapshot.myPlayer;
   if (!player) return { ok: false, error: "플레이어 정보가 없습니다." };
 
@@ -903,6 +1035,93 @@ export function guestDispatchMarch(
   }
   if (cmdType === "SIEGE" && !targetTile.cityId) {
     return { ok: false, error: "공성은 성채 타일에서만 실행할 수 있습니다." };
+  }
+
+  // Cycle 1-2: 정통 SLG 연지(인접 개척) + 최대 4칸 무주지 디딤돌 자동 개척 + 영토 상한 검증
+  let workingPlayer = player;
+  let workingTiles = snapshot.tiles;
+  const steppingRoadPatches: Record<string, GuestTilePatch> = {};
+  let steppingRoadCount = 0;
+
+  if (params.enforceAdjacencyRule && !isNonCombatCommand && !params.isIntercept) {
+    const friendlyKeys = buildFriendlyFrontierKeySet(snapshot, params.capturingTiles);
+    const targetCity = targetTile.cityId
+      ? snapshot.cities.find((c) => c.id === targetTile.cityId) ?? null
+      : null;
+    const isAdjacent = targetCity
+      ? isFriendlyAdjacentToCityFootprint(targetCity, friendlyKeys)
+      : new HexCoord(params.targetQ, params.targetR)
+          .neighbors()
+          .some((n) => friendlyKeys.has(n.key()));
+
+    if (!isAdjacent) {
+      const roadPlan = findAutoRoadPath({
+        allTiles: snapshot.tiles,
+        friendlyTileKeys: friendlyKeys,
+        targetQ: params.targetQ,
+        targetR: params.targetR,
+        maxRoadSteps: 4,
+      });
+      if (!roadPlan.reachable || roadPlan.roadSteps.length === 0 || roadPlan.roadSteps.length > 4) {
+        return {
+          ok: false,
+          error:
+            "연지 규칙: 내 영토·전진 막사와 맞닿은 인접 타일(또는 무주지 4칸 디딤돌 이내)부터 개척해야 합니다. 강·산맥 너머는 관문(⛩)을 먼저 점령하세요!",
+        };
+      }
+      const woodCost = roadPlan.roadSteps.length * 150;
+      const stoneCost = roadPlan.roadSteps.length * 100;
+      if (workingPlayer.resources.wood < woodCost || workingPlayer.resources.stone < stoneCost) {
+        return {
+          ok: false,
+          error: `디딤돌 개척 비용 부족 (경유 ${roadPlan.roadSteps.length}칸: 목재 ${woodCost.toLocaleString()} · 석재 ${stoneCost.toLocaleString()} 필요).`,
+        };
+      }
+      workingPlayer = {
+        ...workingPlayer,
+        resources: {
+          ...workingPlayer.resources,
+          wood: workingPlayer.resources.wood - woodCost,
+          stone: workingPlayer.resources.stone - stoneCost,
+        },
+      };
+      const stepKeySet = new Set(roadPlan.roadSteps.map((s) => `${s.q},${s.r}`));
+      workingTiles = snapshot.tiles.map((t) => {
+        const tk = `${t.q},${t.r}`;
+        if (!stepKeySet.has(tk)) return t;
+        steppingRoadPatches[tk] = {
+          ...(params.tilePatches?.[tk] ?? {}),
+          ownerPlayerId: workingPlayer.id,
+          ownerAllianceId: workingPlayer.allianceId,
+          isRoad: true,
+        };
+        return {
+          ...t,
+          ownerPlayerId: workingPlayer.id,
+          ownerAllianceId: workingPlayer.allianceId,
+          isRoad: true,
+        };
+      });
+      steppingRoadCount = roadPlan.roadSteps.length;
+    }
+
+    // 영토 상한 체크 (자동 저레벨 교체가 불가능할 때만 차단)
+    if (!targetTile.cityId) {
+      const { territoryCount } = countOwnedTilesAndRoads(workingTiles, workingPlayer.id);
+      if (territoryCount >= workingPlayer.fameMaxTiles) {
+        const victim = findLowestAbandonableTile({
+          allTiles: workingTiles,
+          player: workingPlayer,
+          squads: snapshot.mySquads,
+        });
+        if (!victim || workingPlayer.autoAbandonLowest === false) {
+          return {
+            ok: false,
+            error: `영토 상한(${workingPlayer.fameMaxTiles}칸)에 도달했습니다. 군왕전을 증축하거나 기존 저레벨 영토를 포기하세요.`,
+          };
+        }
+      }
+    }
   }
 
   const pgById = new Map(snapshot.myGenerals.map((pg) => [pg.id, pg]));
@@ -985,8 +1204,13 @@ export function guestDispatchMarch(
     march,
     durationSec,
     staminaSpent: staminaCost,
+    steppingRoadPatches: steppingRoadCount > 0 ? steppingRoadPatches : undefined,
+    steppingRoadCount,
     snapshot: {
       ...snapshot,
+      tiles: workingTiles,
+      myPlayer: workingPlayer,
+      players: [...snapshot.players.filter((p) => p.id !== workingPlayer.id), workingPlayer],
       myGenerals: nextGenerals,
       mySquads: nextSquads,
       activeMarches: [...snapshot.activeMarches, march],
@@ -1037,6 +1261,8 @@ export function guestResolveArrivedMarches(params: {
   readonly capturingTiles?: Record<string, TileCaptureProgressEntity>;
   readonly marchQueueMeta?: Record<string, GuestMarchQueueMeta>;
   readonly loungeSelection?: SeasonLoungeSelection | null;
+  /** Step 0: 런타임에서는 true(10초 교전 + 3분 점령 + 적 난입 + 전술 보정), 레거시 1회 호출 테스트는 기본 false 호환 */
+  readonly enableClashAndCapturePhases?: boolean;
   readonly nowMs?: number;
 }): {
   readonly snapshot: WorldSnapshotDto;
@@ -1136,12 +1362,33 @@ export function guestResolveArrivedMarches(params: {
     }
     const squad = nextSquads[squadIdx]!;
 
-    // 1) 귀환 완료 처리 (D-11: 공짜 체력 +20 복구 제거 → 출진 체력 차감이 모든 부대에 실제 유지!)
+    // 1) 귀환 완료 처리 (D-11: 공짜 체력 +20 복구 제거 + Cycle 2-2: 본성/막사 복귀 시 예비병 자동 만충!)
     if (march.actionType === "RETURN") {
       resolvedMarchIds.push(march.id);
-      const landedAtHome = march.targetQ === nextPlayer.homeQ && march.targetR === nextPlayer.homeR;
+      const homeKeys = new Set(
+        getMainCastleFootprintCoords(nextPlayer.homeQ, nextPlayer.homeR).map((pt) => `${pt.q},${pt.r}`)
+      );
+      const landedAtHome = homeKeys.has(`${march.targetQ},${march.targetR}`);
+      const landedTile = nextTiles.find((t) => t.q === march.targetQ && t.r === march.targetR);
+      const landedAtFort = Boolean(
+        landedTile && landedTile.ownerPlayerId === nextPlayer.id && landedTile.buildingType === "FORT"
+      );
+      let nextTroops = squad.troopsCount;
+      let autoRefilled = 0;
+      if (
+        params.enableClashAndCapturePhases &&
+        (landedAtHome || landedAtFort) &&
+        squad.autoRefill !== false &&
+        nextPlayer.reserveTroops > 0 &&
+        squad.troopsCount < squad.maxTroops
+      ) {
+        autoRefilled = Math.min(squad.maxTroops - squad.troopsCount, nextPlayer.reserveTroops);
+        nextTroops = squad.troopsCount + autoRefilled;
+        nextPlayer = { ...nextPlayer, reserveTroops: nextPlayer.reserveTroops - autoRefilled };
+      }
       nextSquads[squadIdx] = {
         ...squad,
+        troopsCount: nextTroops,
         status: landedAtHome ? "IDLE" : "GARRISONED",
         currentQ: march.targetQ,
         currentR: march.targetR,
@@ -1151,7 +1398,11 @@ export function guestResolveArrivedMarches(params: {
         id: `ft-ret-${march.id}-${nowMs}`,
         q: march.targetQ,
         r: march.targetR,
-        text: landedAtHome ? "🏠 본성 귀환 완료" : "⛺ 막사 복귀 완료",
+        text: autoRefilled > 0
+          ? `${landedAtHome ? "🏠 귀환" : "⛺ 복귀"} · 병력 +${autoRefilled} 자동충원`
+          : landedAtHome
+            ? "🏠 본성 귀환 완료"
+            : "⛺ 막사 복귀 완료",
         color: "#7DD3FC",
         startMs: nowMs,
         endMs: nowMs + 1900,
@@ -1264,11 +1515,35 @@ export function guestResolveArrivedMarches(params: {
       targetCity: city,
       morale,
     });
+    // Cycle 2-1: 런타임 교전(enableClashAndCapturePhases) 시 정찰 기습·미정찰 매복·야전 축성물(화살탑/거마책/막사) 실제 전투 반영!
+    let tacticalAtkMult = 1.0;
+    let tacticalDefMult = 1.0;
+    if (params.enableClashAndCapturePhases) {
+      const scoutEntry = nextPlayer.scoutedTiles?.[`${tile.q},${tile.r}`];
+      const scouted = isScoutReportValid(scoutEntry, nowMs);
+      if (scouted && scoutEntry) {
+        tacticalAtkMult *= scoutEntry.counterTroop === squad.troopType ? 1.14 : 1.06;
+      } else if (tile.resourceLevel >= 4 || Boolean(city)) {
+        // Lv.4+ 고위험 타일 미정찰 강행 시 매복 위험 -10%
+        tacticalAtkMult *= 0.9;
+      }
+      const fieldMod = evaluateFieldStructureCombatModifiers({
+        allTiles: nextTiles,
+        targetTile: tile,
+        attackerPlayerId: nextPlayer.id,
+        attackerAllianceId: nextPlayer.allianceId,
+      });
+      tacticalAtkMult *= fieldMod.attackerWatchtowerMult;
+      tacticalDefMult *= fieldMod.defenderBarricadeMult;
+    }
+    const finalUnifiedAttackPower = Math.round(unifiedOdds.effectiveAttackPower * tacticalAtkMult);
+    const finalUnifiedDefenderPower = Math.round(unifiedOdds.effectiveDefenderPower * tacticalDefMult);
+
     const preBattlePlan = predictMarchRoutePlans({
       distanceTiles: dist,
       attackerTroops: squad.troopsCount,
-      effectiveAttackPower: unifiedOdds.effectiveAttackPower,
-      defenderPower: unifiedOdds.effectiveDefenderPower,
+      effectiveAttackPower: finalUnifiedAttackPower,
+      defenderPower: finalUnifiedDefenderPower,
       onRoad: Boolean(tile.isRoad),
       speedMultiplier: seasonSpeed,
       nowMs,
@@ -1279,8 +1554,8 @@ export function guestResolveArrivedMarches(params: {
       seed: battleSeed,
       isCitySiege: Boolean(city),
       isEarlySession: true,
-      unifiedAttackPower: unifiedOdds.effectiveAttackPower,
-      unifiedDefenderPower: unifiedOdds.effectiveDefenderPower,
+      unifiedAttackPower: finalUnifiedAttackPower,
+      unifiedDefenderPower: finalUnifiedDefenderPower,
       attacker: {
         name: squad.name,
         troopType: squad.troopType,
@@ -1315,9 +1590,8 @@ export function guestResolveArrivedMarches(params: {
       },
     });
 
-    // ★ 전장 손맛 핵심 1: 도착 직후 아직 교전 모션을 거치지 않았으면 0초 즉석 정산 금지!
-    // → 1x 기준 10초(배속 연동 최소 2.5초) 동안 쌍검 충돌 · 병력바 감소 · 전법 외침 모션을 먼저 실행!
-    if (!march.battleEndsAt) {
+    // ★ 전장 손맛 핵심 1 (enableClashAndCapturePhases === true): 도착 직후 0초 즉석 정산 금지 → 10초 쌍검 교전 모션 개시!
+    if (params.enableClashAndCapturePhases && !march.battleEndsAt) {
       const clashMs = calculateEffectiveClashDurationMs(seasonSpeed);
       const skillName = commanderPg?.general.skillName ?? "돌격 진군";
       newlySpawnedMarches.push({
@@ -1409,8 +1683,8 @@ export function guestResolveArrivedMarches(params: {
         iron: tile.resourceType === "IRON" ? gainBase : Math.round(gainBase * 0.35),
         stone: tile.resourceType === "STONE" ? gainBase : Math.round(gainBase * 0.35),
       };
-      // 성채 공성 승리는 즉시 전리품 지급, 일반 토지는 3분 점령 완료 시점에 pendingRewards로 수령 (중복 지급 0건!)
-      if (city && cityIdx >= 0) {
+      // 성채 공성 승리 또는 레거시 즉시 정산 모드에서는 즉시 전리품 지급; 런타임 3분 점령 모드에서는 점령 완료 시 수령
+      if ((city && cityIdx >= 0) || !params.enableClashAndCapturePhases) {
         nextPlayer = {
           ...nextPlayer,
           resources: {
@@ -1529,7 +1803,7 @@ export function guestResolveArrivedMarches(params: {
             endMs: nowMs + 2000,
           });
         }
-      } else {
+      } else if (params.enableClashAndCapturePhases) {
         // ★ 전장 손맛 핵심 2: 일반 토지는 0초 즉시 점령 금지!
         // 수비군 격파 → 1x 기준 3분(180초, 배속 연동) 점령 진행 중 + 적 AI 방해 부대 난입 가능!
         // 점령 완료 시점에 영토 소유권·자원 보상 지급 후 귀환/현지주둔 분기!
@@ -1615,6 +1889,20 @@ export function guestResolveArrivedMarches(params: {
           startMs: nowMs,
           endMs: nowMs + 2000,
         });
+      } else {
+        // 레거시 1회 호출 즉시 정산 호환 분기 (기존 단위 테스트 하위 호환)
+        nextTiles[tileIdx] = {
+          ...tile,
+          ownerPlayerId: nextPlayer.id,
+          ownerAllianceId: nextPlayer.allianceId,
+        };
+        nextTilePatches[`${tile.q},${tile.r}`] = {
+          ...(nextTilePatches[`${tile.q},${tile.r}`] ?? {}),
+          ownerPlayerId: nextPlayer.id,
+          ownerAllianceId: nextPlayer.allianceId,
+        };
+        const streakSuffix = streakCount >= 3 ? ` · 🔥 ${streakCount}연참 달성!` : "";
+        summaryToast = `🏆 (${tile.q}, ${tile.r}) 점령 승리! 손실 -${sim.attackerLosses}명 · 식량+${resAdd.food}/목재+${resAdd.wood}${streakSuffix}`;
       }
 
       // 성채 공성 승리 후 자동 귀환 vs 현지 주둔 (일반 토지는 점령 완료 시점에 분기!)
@@ -2027,11 +2315,38 @@ export function guestTickCapturingTiles(params: {
       continue;
     }
 
-    // 4) 점령 3분 카운트다운 완료! → 영토 확정 + 자원 지급 + 귀환 vs 현지 잔류 분기!
+    // 4) 점령 3분 카운트다운 완료! → 영토 확정(+ 상한 초과 시 최저 레벨 자동 교체) + 자원 지급 + 귀환 vs 현지 잔류 분기!
     if (cap.completesAtMs <= nowMs) {
       changed = true;
       captureCompletedCount += 1;
       delete nextCapturing[cap.tileKey];
+
+      // Cycle 1-2: 영토 상한 도달 시 최저 레벨 일반 토지 1칸 자동 포기(교체) — 본성 2×2 자동 보호!
+      const { territoryCount: curTerritoryCount } = countOwnedTilesAndRoads(nextTiles, nextPlayer.id);
+      if (curTerritoryCount >= nextPlayer.fameMaxTiles && nextPlayer.autoAbandonLowest !== false) {
+        const victim = findLowestAbandonableTile({
+          allTiles: nextTiles,
+          player: nextPlayer,
+          squads: nextSquads,
+        });
+        if (victim && (victim.q !== cap.q || victim.r !== cap.r)) {
+          const vKey = `${victim.q},${victim.r}`;
+          nextTiles = nextTiles.map((t) =>
+            t.q === victim.q && t.r === victim.r
+              ? { ...t, ownerPlayerId: null, ownerAllianceId: null }
+              : t
+          );
+          nextTilePatches[vKey] = {
+            ...(nextTilePatches[vKey] ?? {}),
+            ownerPlayerId: null,
+            ownerAllianceId: null,
+          };
+          notifications.push({
+            type: "ok",
+            text: `♻️ 영토 상한 자동 교체: 저레벨 토지 (${victim.q},${victim.r} Lv.${victim.resourceLevel})를 정리하고 신규 영토를 확보했습니다.`,
+          });
+        }
+      }
 
       const tIdx = nextTiles.findIndex((t) => t.q === cap.q && t.r === cap.r);
       if (tIdx >= 0) {
@@ -2244,18 +2559,21 @@ export function guestAbortTileCapture(params: {
 export function guestRescaleTimersForSpeedChange(params: {
   readonly activeMarches: ReadonlyArray<MarchEntity>;
   readonly capturingTiles: Record<string, TileCaptureProgressEntity>;
+  readonly incomingEnemyMarches?: ReadonlyArray<IncomingEnemyMarch>;
   readonly prevSpeed: number;
   readonly nextSpeed: number;
   readonly nowMs: number;
 }): {
   readonly activeMarches: MarchEntity[];
   readonly capturingTiles: Record<string, TileCaptureProgressEntity>;
+  readonly incomingEnemyMarches: IncomingEnemyMarch[];
 } {
   const ratio = Math.max(1, params.prevSpeed) / Math.max(1, params.nextSpeed);
   if (Math.abs(ratio - 1) < 0.001) {
     return {
       activeMarches: [...params.activeMarches],
       capturingTiles: params.capturingTiles,
+      incomingEnemyMarches: [...(params.incomingEnemyMarches ?? [])],
     };
   }
   const nowMs = params.nowMs;
@@ -2326,7 +2644,394 @@ export function guestRescaleTimersForSpeedChange(params: {
     };
   }
 
-  return { activeMarches: nextMarches, capturingTiles: nextCapturing };
+  const nextIncoming: IncomingEnemyMarch[] = (params.incomingEnemyMarches ?? []).map((inc) => {
+    if (inc.status !== "INCOMING" || inc.arrivesAtMs <= nowMs) return inc;
+    const remInc = Math.max(1500, Math.round((inc.arrivesAtMs - nowMs) * ratio));
+    return {
+      ...inc,
+      arrivesAtMs: nowMs + remInc,
+    };
+  });
+
+  return {
+    activeMarches: nextMarches,
+    capturingTiles: nextCapturing,
+    incomingEnemyMarches: nextIncoming,
+  };
+}
+
+/**
+ * Cycle 3-1: 살아 움직이는 AI 세력 영토 확장 + 외곽 국경 침공(Border War) 틱
+ * - 동작 A: AI 소유 타일과 4방향 인접한 무주지 1칸을 AI 세력이 점령해 국경을 넓힘 (플레이어 본성 반경 3칸·성채 보호)
+ * - 동작 B: 플레이어 보유 일반 타일이 4칸 이상이고 활성 침공 경보가 없을 때, 외곽 자원지(본성 2×2 제외)로 실제 국경 침공 행군 발진!
+ */
+export function guestTickAiFrontlineWar(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly tilePatches: Record<string, GuestTilePatch>;
+  readonly incomingEnemyMarches: ReadonlyArray<IncomingEnemyMarch>;
+  readonly nowMs?: number;
+}): {
+  readonly snapshot: WorldSnapshotDto;
+  readonly tilePatches: Record<string, GuestTilePatch>;
+  readonly incomingEnemyMarches: IncomingEnemyMarch[];
+  readonly notifications: Array<{ readonly type: "ok" | "err"; readonly text: string }>;
+  readonly floatingTexts: WorldFloatingTextEvent[];
+  readonly changed: boolean;
+} {
+  const nowMs = params.nowMs ?? Date.now();
+  const player = params.snapshot.myPlayer;
+  if (!player) {
+    return {
+      snapshot: params.snapshot,
+      tilePatches: params.tilePatches,
+      incomingEnemyMarches: [...params.incomingEnemyMarches],
+      notifications: [],
+      floatingTexts: [],
+      changed: false,
+    };
+  }
+
+  const aiPlayers = params.snapshot.players.filter((p) => p.factionType === "AI");
+  if (aiPlayers.length === 0) {
+    return {
+      snapshot: params.snapshot,
+      tilePatches: params.tilePatches,
+      incomingEnemyMarches: [...params.incomingEnemyMarches],
+      notifications: [],
+      floatingTexts: [],
+      changed: false,
+    };
+  }
+
+  const aiById = new Map(aiPlayers.map((p) => [p.id, p]));
+  const tileByKey = new Map(params.snapshot.tiles.map((t) => [`${t.q},${t.r}`, t]));
+  const homeFootprintKeys = new Set(
+    getMainCastleFootprintCoords(player.homeQ, player.homeR).map((pt) => `${pt.q},${pt.r}`)
+  );
+  const seasonSpeed = Math.max(1, params.snapshot.season.speedMultiplier ?? 1);
+
+  let nextTiles = [...params.snapshot.tiles];
+  const nextTilePatches: Record<string, GuestTilePatch> = { ...params.tilePatches };
+  const nextIncoming: IncomingEnemyMarch[] = [...params.incomingEnemyMarches];
+  const notifications: Array<{ readonly type: "ok" | "err"; readonly text: string }> = [];
+  const floatingTexts: WorldFloatingTextEvent[] = [];
+  let changed = false;
+
+  // (A) AI 영토 인접 무주지 1칸 확장
+  const aiOwnedTiles = params.snapshot.tiles.filter(
+    (t) => t.ownerPlayerId && aiById.has(t.ownerPlayerId)
+  );
+  if (aiOwnedTiles.length > 0) {
+    const startIdx = Math.abs(Math.floor(nowMs / 1000)) % aiOwnedTiles.length;
+    for (let offset = 0; offset < Math.min(aiOwnedTiles.length, 16); offset++) {
+      const src = aiOwnedTiles[(startIdx + offset) % aiOwnedTiles.length]!;
+      const aiOwner = aiById.get(src.ownerPlayerId!)!;
+      let expanded = false;
+      for (const n of new HexCoord(src.q, src.r).neighbors()) {
+        const nt = tileByKey.get(n.key());
+        if (!nt || nt.ownerPlayerId || nt.cityId || !isPassableTerrain(nt.terrain)) continue;
+        const distHome = Math.abs(nt.q - player.homeQ) + Math.abs(nt.r - player.homeR);
+        if (distHome <= 3) continue;
+        const idx = nextTiles.findIndex((t) => t.q === nt.q && t.r === nt.r);
+        if (idx >= 0) {
+          nextTiles[idx] = { ...nextTiles[idx]!, ownerPlayerId: aiOwner.id, ownerAllianceId: aiOwner.allianceId };
+          nextTilePatches[n.key()] = {
+            ...(nextTilePatches[n.key()] ?? {}),
+            ownerPlayerId: aiOwner.id,
+            ownerAllianceId: aiOwner.allianceId,
+          };
+          floatingTexts.push({
+            id: `ft-aiexp-${n.key()}-${nowMs}`,
+            q: nt.q,
+            r: nt.r,
+            text: `🚩 ${aiOwner.nickname} 세력 확장`,
+            color: "#F87171",
+            startMs: nowMs,
+            endMs: nowMs + 2000,
+          });
+          changed = true;
+          expanded = true;
+          break;
+        }
+      }
+      if (expanded) break;
+    }
+  }
+
+  // (B) 플레이어 외곽 자원지 국경 침공 경보 발진 (보유 일반 타일 4칸 이상 & 진행 중 침공 0건일 때)
+  const hasActiveIncoming = nextIncoming.some((m) => m.status === "INCOMING" && m.arrivesAtMs > nowMs);
+  const vulnerablePlayerTiles = nextTiles.filter(
+    (t) =>
+      t.ownerPlayerId === player.id &&
+      !t.cityId &&
+      !t.isRoad &&
+      !homeFootprintKeys.has(`${t.q},${t.r}`)
+  );
+  if (!hasActiveIncoming && vulnerablePlayerTiles.length >= 4) {
+    // 본성에서 가장 먼 외곽 타일을 침공 목표로 선정
+    const sortedOuter = [...vulnerablePlayerTiles].sort(
+      (a, b) =>
+        Math.abs(b.q - player.homeQ) + Math.abs(b.r - player.homeR) -
+        (Math.abs(a.q - player.homeQ) + Math.abs(a.r - player.homeR))
+    );
+    const target = sortedOuter[0]!;
+    const attacker = aiPlayers[Math.abs(target.q + target.r + Math.floor(nowMs / 1000)) % aiPlayers.length]!;
+    const arrivalSec = Math.max(8, Math.round(36 / seasonSpeed));
+    const power = Math.min(1150, Math.max(550, 520 + (target.resourceLevel || 2) * 110));
+
+    nextIncoming.push({
+      id: `ai-border-${attacker.id}-${target.q}-${target.r}-${nowMs}`,
+      attackerName: attacker.nickname,
+      attackerTroops: power,
+      originQ: attacker.homeQ,
+      originR: attacker.homeR,
+      targetQ: target.q,
+      targetR: target.r,
+      targetLabel: `아군 영토 Lv.${target.resourceLevel} (${target.q},${target.r})`,
+      startedAtMs: nowMs,
+      arrivesAtMs: nowMs + arrivalSec * 1000,
+      status: "INCOMING",
+      defenseBonusTroops: 0,
+    });
+    notifications.push({
+      type: "err",
+      text: `🚨 [국경 침공!] ${attacker.nickname}(전력 ${power.toLocaleString()})이 아군 외곽 영토 (${target.q},${target.r})를 노리고 진군 중 (${arrivalSec}초)! 주둔·거마책·행군포진 요격으로 막으세요!`,
+    });
+    floatingTexts.push({
+      id: `ft-borderwarn-${target.q}-${target.r}-${nowMs}`,
+      q: target.q,
+      r: target.r,
+      text: `🚨 ${attacker.nickname} 침공 (${arrivalSec}s)`,
+      color: "#F87171",
+      startMs: nowMs,
+      endMs: nowMs + 2400,
+    });
+    changed = true;
+  }
+
+  return {
+    snapshot: changed ? { ...params.snapshot, tiles: nextTiles } : params.snapshot,
+    tilePatches: nextTilePatches,
+    incomingEnemyMarches: nextIncoming,
+    notifications,
+    floatingTexts,
+    changed,
+  };
+}
+
+/**
+ * Cycle 3-1: 도착한 국경 침공군 실제 방어 판정 (주둔 부대 · 거마책 · 막사 · 인접 화살탑 vs 무방비 영토 피탈)
+ * - Pitfall #4 반학살 보호: 본성 2×2 및 플레이어 보유 일반 타일이 3칸 이하일 때는 영토를 빼앗기지 않음!
+ */
+export function guestResolveIncomingBorderInvasion(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly tilePatches: Record<string, GuestTilePatch>;
+  readonly incomingEnemyMarches: ReadonlyArray<IncomingEnemyMarch>;
+  readonly nowMs?: number;
+}): {
+  readonly snapshot: WorldSnapshotDto;
+  readonly tilePatches: Record<string, GuestTilePatch>;
+  readonly incomingEnemyMarches: IncomingEnemyMarch[];
+  readonly notifications: Array<{ readonly type: "ok" | "err"; readonly text: string }>;
+  readonly floatingTexts: WorldFloatingTextEvent[];
+  readonly defendedCount: number;
+  readonly lostTileCount: number;
+  readonly changed: boolean;
+} {
+  const nowMs = params.nowMs ?? Date.now();
+  const player = params.snapshot.myPlayer;
+  const due = params.incomingEnemyMarches.filter(
+    (m) => m.status === "INCOMING" && m.arrivesAtMs <= nowMs
+  );
+  if (!player || due.length === 0) {
+    return {
+      snapshot: params.snapshot,
+      tilePatches: params.tilePatches,
+      incomingEnemyMarches: [...params.incomingEnemyMarches],
+      notifications: [],
+      floatingTexts: [],
+      defendedCount: 0,
+      lostTileCount: 0,
+      changed: false,
+    };
+  }
+
+  const homeFootprintKeys = new Set(
+    getMainCastleFootprintCoords(player.homeQ, player.homeR).map((pt) => `${pt.q},${pt.r}`)
+  );
+  const aiPlayers = params.snapshot.players.filter((p) => p.factionType === "AI");
+  let nextPlayer = player;
+  let nextTiles = [...params.snapshot.tiles];
+  let nextSquads = [...params.snapshot.mySquads];
+  let nextReports = [...params.snapshot.myBattleReports];
+  const nextTilePatches: Record<string, GuestTilePatch> = { ...params.tilePatches };
+  const notifications: Array<{ readonly type: "ok" | "err"; readonly text: string }> = [];
+  const floatingTexts: WorldFloatingTextEvent[] = [];
+  let defendedCount = 0;
+  let lostTileCount = 0;
+
+  const dueIds = new Set(due.map((d) => d.id));
+  const resolvedOutcomeById = new Map<string, IncomingEnemyMarch["status"]>();
+
+  for (const inc of due) {
+    const tKey = `${inc.targetQ},${inc.targetR}`;
+    const tIdx = nextTiles.findIndex((t) => t.q === inc.targetQ && t.r === inc.targetR);
+    const tile = tIdx >= 0 ? nextTiles[tIdx]! : null;
+    if (!tile || tile.ownerPlayerId !== nextPlayer.id || homeFootprintKeys.has(tKey)) {
+      resolvedOutcomeById.set(inc.id, "DEFENDED");
+      continue;
+    }
+
+    // 방어 전력 산출: 현지 주둔 부대 + 거마책(+35%) / 전진 막사(+20% + 수비대 500) + 인접 화살탑(+350 지원 사격)
+    const garrisonIdx = nextSquads.findIndex(
+      (s) => s.status === "GARRISONED" && s.currentQ === tile.q && s.currentR === tile.r && s.troopsCount >= 100
+    );
+    const garrisonSq = garrisonIdx >= 0 ? nextSquads[garrisonIdx]! : null;
+    const fieldMod = evaluateFieldStructureCombatModifiers({
+      allTiles: nextTiles,
+      targetTile: tile,
+      attackerPlayerId: nextPlayer.id,
+      attackerAllianceId: nextPlayer.allianceId,
+    });
+    const hasWatchtowerSupport = fieldMod.attackerWatchtowerMult > 1;
+    const hasFortOrBarricade = tile.buildingType === "BARRICADE" || tile.buildingType === "FORT";
+    const structureBaseDefense =
+      (tile.buildingType === "BARRICADE" ? 680 : tile.buildingType === "FORT" ? 720 : 0) +
+      (hasWatchtowerSupport ? 380 : 0);
+    const totalDefensePower = Math.round(
+      ((garrisonSq?.troopsCount ?? 0) + structureBaseDefense) *
+        (tile.buildingType === "BARRICADE" ? 1.35 : tile.buildingType === "FORT" ? 1.2 : 1.0)
+    );
+
+    const ownedNonHomeCount = nextTiles.filter(
+      (t) => t.ownerPlayerId === nextPlayer.id && !t.isRoad && !homeFootprintKeys.has(`${t.q},${t.r}`)
+    ).length;
+
+    // 방어 성공 조건: 방어 전력 >= 침공 전력 85%, 또는 반학살 보호(잔여 외곽 영토 <= 3칸)
+    const protectedByAntiSlaughter = ownedNonHomeCount <= 3;
+    const defenseWon =
+      totalDefensePower + (inc.defenseBonusTroops ?? 0) >= Math.round(inc.attackerTroops * 0.85) ||
+      (protectedByAntiSlaughter && (hasFortOrBarricade || garrisonSq !== null || ownedNonHomeCount <= 3));
+
+    if (defenseWon) {
+      defendedCount += 1;
+      resolvedOutcomeById.set(inc.id, "DEFENDED");
+      if (garrisonSq && garrisonIdx >= 0) {
+        const loss = Math.min(garrisonSq.troopsCount - 100, Math.round(garrisonSq.troopsCount * 0.14));
+        nextSquads[garrisonIdx] = {
+          ...garrisonSq,
+          troopsCount: Math.max(100, garrisonSq.troopsCount - Math.max(0, loss)),
+        };
+      }
+      const rewardGold = garrisonSq || hasFortOrBarricade || hasWatchtowerSupport ? 150 : 60;
+      const rewardMerit = garrisonSq || hasFortOrBarricade || hasWatchtowerSupport ? 250 : 80;
+      nextPlayer = {
+        ...nextPlayer,
+        resources: { ...nextPlayer.resources, gold: nextPlayer.resources.gold + rewardGold },
+        meritPoints: (nextPlayer.meritPoints ?? 0) + rewardMerit,
+      };
+      nextReports = [
+        {
+          id: `guest-border-def-${inc.id}`,
+          attackerPlayerId: nextPlayer.id,
+          defenderPlayerId: null,
+          targetQ: tile.q,
+          targetR: tile.r,
+          cityId: null,
+          outcome: "VICTORY" as const,
+          attackerLosses: garrisonSq ? Math.round(garrisonSq.troopsCount * 0.14) : 0,
+          defenderLosses: Math.round(inc.attackerTroops * 0.78),
+          siegeDamage: 0,
+          rounds: [],
+          summary: `[국경 방어 승리] (${tile.q},${tile.r}) ${inc.attackerName} 침공 격퇴! 금화 +${rewardGold} · 전공 +${rewardMerit}`,
+          createdAt: new Date(nowMs).toISOString(),
+        },
+        ...nextReports,
+      ].slice(0, 30);
+      notifications.push({
+        type: "ok",
+        text: `🛡️ 국경 수호 성공! (${tile.q},${tile.r})에서 ${inc.attackerName} 격퇴 · 금화 +${rewardGold} · 전공 +${rewardMerit}`,
+      });
+      floatingTexts.push({
+        id: `ft-bdef-${inc.id}`,
+        q: tile.q,
+        r: tile.r,
+        text: `🛡️ 국경 방어! +금${rewardGold}`,
+        color: "#34D399",
+        startMs: nowMs,
+        endMs: nowMs + 2400,
+      });
+    } else {
+      // 무방비 외곽 영토 피탈!
+      lostTileCount += 1;
+      resolvedOutcomeById.set(inc.id, "RETREATED");
+      const aiOwner =
+        aiPlayers.find((p) => p.nickname === inc.attackerName) ?? aiPlayers[0] ?? null;
+      nextTiles[tIdx] = {
+        ...tile,
+        ownerPlayerId: aiOwner?.id ?? null,
+        ownerAllianceId: aiOwner?.allianceId ?? null,
+      };
+      nextTilePatches[tKey] = {
+        ...(nextTilePatches[tKey] ?? {}),
+        ownerPlayerId: aiOwner?.id ?? null,
+        ownerAllianceId: aiOwner?.allianceId ?? null,
+      };
+      nextReports = [
+        {
+          id: `guest-border-loss-${inc.id}`,
+          attackerPlayerId: aiOwner?.id ?? "ai-raider",
+          defenderPlayerId: nextPlayer.id,
+          targetQ: tile.q,
+          targetR: tile.r,
+          cityId: null,
+          outcome: "DEFEAT" as const,
+          attackerLosses: Math.round(inc.attackerTroops * 0.12),
+          defenderLosses: 0,
+          siegeDamage: 0,
+          rounds: [],
+          summary: `[국경 피탈] 무방비 외곽 영토 (${tile.q},${tile.r})을 ${inc.attackerName}에게 빼앗겼습니다! 반격하여 탈환하세요.`,
+          createdAt: new Date(nowMs).toISOString(),
+        },
+        ...nextReports,
+      ].slice(0, 30);
+      notifications.push({
+        type: "err",
+        text: `💥 무방비 외곽 영토 (${tile.q},${tile.r}) 피탈! ${inc.attackerName}에게 빼앗겼습니다 — 반격 탈환하거나 거마책·화살탑을 세우세요!`,
+      });
+      floatingTexts.push({
+        id: `ft-bloss-${inc.id}`,
+        q: tile.q,
+        r: tile.r,
+        text: "💥 영토 피탈!",
+        color: "#F87171",
+        startMs: nowMs,
+        endMs: nowMs + 2500,
+      });
+    }
+  }
+
+  const nextIncoming = params.incomingEnemyMarches.map((m) =>
+    dueIds.has(m.id) ? { ...m, status: resolvedOutcomeById.get(m.id) ?? ("DEFENDED" as const) } : m
+  );
+
+  return {
+    snapshot: {
+      ...params.snapshot,
+      tiles: nextTiles,
+      myPlayer: nextPlayer,
+      players: [...params.snapshot.players.filter((p) => p.id !== nextPlayer.id), nextPlayer],
+      mySquads: nextSquads,
+      myBattleReports: nextReports,
+    },
+    tilePatches: nextTilePatches,
+    incomingEnemyMarches: nextIncoming,
+    notifications,
+    floatingTexts,
+    defendedCount,
+    lostTileCount,
+    changed: true,
+  };
 }
 
 function findNearestFriendlyFortOrHome(

@@ -11,6 +11,7 @@ import {
   PLAYER_LOOP_NUMBERS,
   scaleLegacyPowerTo1000,
 } from "@/domain/services/player-loop-config";
+import { getMainCastleFootprintCoords } from "@/domain/services/map-footprint-policy";
 import { filterSeason1ThreeKingdomsGenerals } from "@/domain/services/season-macro-policy";
 
 /** E-16: 시즌 1 삼국지 정통 27종 로스터 보장용 보충 시드 */
@@ -143,16 +144,161 @@ export function applyGuestPreviewSnapshot(snapshot: WorldSnapshotDto): WorldSnap
   const openCamps = campCandidates.filter(isCleanLand);
   const openSquads = squadCandidates.filter(isCleanLand);
   const campKeys = new Set(openCamps.slice(0, 2).map((c) => `${c.q},${c.r}`));
+  const homeFootprintKeys = new Set(
+    getMainCastleFootprintCoords(homeQ, homeR).map((pt) => `${pt.q},${pt.r}`)
+  );
   const squad1Coord = openSquads[0] ?? { q: homeQ + 3, r: homeR - 2 };
   const squad2Coord = openSquads[1] ?? { q: homeQ - 3, r: homeR + 2 };
 
+  // Cycle 1-1: 내 본성에서 거리 5~9 범위에 실제 AI 군벌 3세력(조조·손권·여포) 영토 클러스터(각 4~5타일 + 중심 전진 막사) 시딩!
+  const existingAiPlayers = snapshot.players.filter((p) => p.factionType === "AI");
+  const fallbackAiSeeds: PlayerEntity[] = [
+    {
+      id: "ai-wei-caocao",
+      seasonId: snapshot.season.id,
+      userId: null,
+      nickname: "조조 위군",
+      factionType: "AI",
+      aiTier: "L1_EMPIRE",
+      allianceId: null,
+      colorHex: "#2563EB",
+      homeQ: Math.min(37, homeQ + 7),
+      homeR: Math.max(2, homeR - 4),
+      resources: { food: 20000, wood: 20000, iron: 18000, stone: 18000, gold: 2000 },
+      hourlyRates: { food: 1200, wood: 1200, iron: 1000, stone: 1000, gold: 200 },
+      storageCap: 50000,
+      reserveTroops: 3000,
+      maxReserveTroops: 5000,
+      woundedTroops: 0,
+      fameMaxTiles: 30,
+      buildings: { hall: 4, farm: 3, lumber: 3, iron_mine: 3, quarry: 3, warehouse: 3, barracks: 4, wall: 3 },
+      gachaPityCount: 0,
+      claimedQuests: [],
+      lastFreeSummonAt: null,
+      policyCode: "STRONG_ARMY",
+      lastExpeditionAt: null,
+      tacticPoints: 1000,
+      lastSyncedAt: nowIso,
+      newbieShieldUntil: nowIso,
+    },
+    {
+      id: "ai-wu-sunquan",
+      seasonId: snapshot.season.id,
+      userId: null,
+      nickname: "손권 오군",
+      factionType: "AI",
+      aiTier: "L1_EMPIRE",
+      allianceId: null,
+      colorHex: "#DC2626",
+      homeQ: Math.min(37, homeQ + 6),
+      homeR: Math.min(37, homeR + 6),
+      resources: { food: 20000, wood: 20000, iron: 18000, stone: 18000, gold: 2000 },
+      hourlyRates: { food: 1200, wood: 1200, iron: 1000, stone: 1000, gold: 200 },
+      storageCap: 50000,
+      reserveTroops: 3000,
+      maxReserveTroops: 5000,
+      woundedTroops: 0,
+      fameMaxTiles: 30,
+      buildings: { hall: 4, farm: 3, lumber: 3, iron_mine: 3, quarry: 3, warehouse: 3, barracks: 4, wall: 3 },
+      gachaPityCount: 0,
+      claimedQuests: [],
+      lastFreeSummonAt: null,
+      policyCode: "STRONG_ARMY",
+      lastExpeditionAt: null,
+      tacticPoints: 1000,
+      lastSyncedAt: nowIso,
+      newbieShieldUntil: nowIso,
+    },
+    {
+      id: "ai-qun-lubu",
+      seasonId: snapshot.season.id,
+      userId: null,
+      nickname: "여포 군벌",
+      factionType: "AI",
+      aiTier: "L2_WARLORD",
+      allianceId: null,
+      colorHex: "#9333EA",
+      homeQ: Math.max(2, homeQ - 6),
+      homeR: Math.max(2, homeR - 3),
+      resources: { food: 18000, wood: 18000, iron: 16000, stone: 16000, gold: 1500 },
+      hourlyRates: { food: 1000, wood: 1000, iron: 900, stone: 900, gold: 150 },
+      storageCap: 50000,
+      reserveTroops: 2600,
+      maxReserveTroops: 4500,
+      woundedTroops: 0,
+      fameMaxTiles: 25,
+      buildings: { hall: 3, farm: 3, lumber: 3, iron_mine: 3, quarry: 3, warehouse: 3, barracks: 3, wall: 3 },
+      gachaPityCount: 0,
+      claimedQuests: [],
+      lastFreeSummonAt: null,
+      policyCode: "STRONG_ARMY",
+      lastExpeditionAt: null,
+      tacticPoints: 800,
+      lastSyncedAt: nowIso,
+      newbieShieldUntil: nowIso,
+    },
+  ];
+  const addedAiPlayers: PlayerEntity[] = [];
+  const frontierAiFactions: PlayerEntity[] = [...existingAiPlayers.slice(0, 3)];
+  for (const fb of fallbackAiSeeds) {
+    if (frontierAiFactions.length >= 3) break;
+    if (!snapshot.players.some((p) => p.id === fb.id)) {
+      frontierAiFactions.push(fb);
+      addedAiPlayers.push(fb);
+    }
+  }
+
+  const aiTileOwnerMap = new Map<string, { readonly playerId: string; readonly isFort: boolean }>();
+  const clusterAnchors = [
+    { q: Math.min(36, homeQ + 6), r: Math.max(3, homeR - 4) },
+    { q: Math.min(36, homeQ + 5), r: Math.min(36, homeR + 6) },
+    { q: Math.max(3, homeQ - 6), r: Math.max(3, homeR - 2) },
+  ];
+  const clusterOffsets = [
+    [0, 0],
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ] as const;
+
+  frontierAiFactions.slice(0, 3).forEach((aiP, idx) => {
+    const anchor = clusterAnchors[idx]!;
+    for (let oi = 0; oi < clusterOffsets.length; oi++) {
+      const [dq, dr] = clusterOffsets[oi]!;
+      const tq = anchor.q + dq;
+      const tr = anchor.r + dr;
+      const k = `${tq},${tr}`;
+      if (homeFootprintKeys.has(k) || campKeys.has(k) || aiTileOwnerMap.has(k)) continue;
+      const distHome = Math.abs(tq - homeQ) + Math.abs(tr - homeR);
+      if (distHome < 5) continue;
+      const t = tileByKey.get(k);
+      if (!t || t.cityId || t.terrain === "MOUNTAIN" || t.terrain === "RIVER" || t.ownerPlayerId) continue;
+      aiTileOwnerMap.set(k, { playerId: aiP.id, isFort: oi === 0 });
+    }
+  });
+
   const previewTiles = snapshot.tiles.map((t) => {
     const key = `${t.q},${t.r}`;
+    if (t.q === homeQ && t.r === homeR) {
+      return {
+        ...t,
+        ownerPlayerId: previewPlayerId,
+      };
+    }
     if (campKeys.has(key)) {
       return {
         ...t,
         ownerPlayerId: previewPlayerId,
         buildingType: "FORT" as const,
+      };
+    }
+    const aiAssign = aiTileOwnerMap.get(key);
+    if (aiAssign) {
+      return {
+        ...t,
+        ownerPlayerId: aiAssign.playerId,
+        buildingType: aiAssign.isFort ? ("FORT" as const) : t.buildingType,
       };
     }
     return t;
@@ -341,7 +487,7 @@ export function applyGuestPreviewSnapshot(snapshot: WorldSnapshotDto): WorldSnap
     alliances: seededAlliances,
     activeRallies: seededRallies,
     tiles: previewTiles,
-    players: [...snapshot.players, previewPlayer],
+    players: [...snapshot.players, ...addedAiPlayers, previewPlayer],
     myPlayer: previewPlayer,
     myGenerals: previewGenerals,
     mySquads: previewSquads,
