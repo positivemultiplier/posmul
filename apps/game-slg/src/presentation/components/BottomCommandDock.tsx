@@ -39,14 +39,14 @@ interface BottomCommandDockProps {
   readonly onOpenAppearance?: () => void;
   readonly onOpenRanking?: () => void;
   readonly onOpenRoleProfession?: () => void;
+  readonly onOpenCommunityLounge?: () => void;
   readonly onOpenSettings?: () => void;
   readonly onFocusHome: () => void;
 }
 
 /**
- * 삼국지: 천하결전 기준 하단 중앙 대형 5대 메뉴바 (D-8 · D-9)
- * - 메인 5버튼: 무장 · 동맹 · 직업 · 출전 · 탐방 + 빨간 점/숫자 알림 배지
- * - 보조 메뉴는 우측 최소 [▲] 확장 서랍에 모아 중복 버튼 제거
+ * 삼국지: 천하결전 기준 하단 중앙 핵심 5대 메뉴바 (무장 · 등용 · 출전 · 동맹 · 전보) + [▲ 더보기]
+ * - 지도 시야를 극대화하고, 좌측에서 옮긴 공식라운지·구독치장 및 직업·탐방·보조 기능을 확장 서랍에 정돈
  */
 export function BottomCommandDock({
   hasPlayer,
@@ -68,6 +68,7 @@ export function BottomCommandDock({
   onOpenAppearance,
   onOpenRanking,
   onOpenRoleProfession,
+  onOpenCommunityLounge,
 }: BottomCommandDockProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -77,7 +78,7 @@ export function BottomCommandDock({
     fn?.();
   };
 
-  const extraBadgeCount = reportCount + chronicleBadgeCount;
+  const extraBadgeCount = chronicleBadgeCount;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center pb-1.5">
@@ -101,6 +102,17 @@ export function BottomCommandDock({
               </button>
             </div>
             <div className="grid grid-cols-4 gap-1.5">
+              <MiniDrawerBtn
+                icon={<Briefcase className="h-4 w-4 text-sky-300" />}
+                label="직업"
+                onClick={() => runAndClose(onOpenRoleProfession ?? onOpenCastle)}
+              />
+              <MiniDrawerBtn
+                icon={<Compass className="h-4 w-4 text-emerald-300" />}
+                label="탐방"
+                disabled={!hasPlayer}
+                onClick={() => runAndClose(onOpenExpedition ?? onOpenTavern)}
+              />
               {onOpenTactics && (
                 <MiniDrawerBtn
                   icon={<BookOpen className="h-4 w-4 text-sky-300" />}
@@ -120,12 +132,14 @@ export function BottomCommandDock({
                   onClick={() => runAndClose(onOpenRanking)}
                 />
               )}
-              <MiniDrawerBtn
-                icon={<ScrollText className="h-4 w-4 text-sky-200" />}
-                label="전보"
-                badge={reportCount}
-                onClick={() => runAndClose(onOpenReports)}
-              />
+              {onOpenCommunityLounge && (
+                <MiniDrawerBtn
+                  icon={<ScrollText className="h-4 w-4 text-purple-300" />}
+                  label="공식라운지"
+                  badge={chronicleBadgeCount}
+                  onClick={() => runAndClose(onOpenCommunityLounge)}
+                />
+              )}
               {onOpenBackpack && (
                 <MiniDrawerBtn
                   icon={<Backpack className="h-4 w-4 text-amber-200" />}
@@ -144,7 +158,7 @@ export function BottomCommandDock({
               )}
               {onOpenAppearance && (
                 <MiniDrawerBtn
-                  icon={<Palette className="h-4 w-4 text-purple-300" />}
+                  icon={<Palette className="h-4 w-4 text-rose-300" />}
                   label="구독·치장"
                   onClick={() => runAndClose(onOpenAppearance)}
                 />
@@ -155,46 +169,42 @@ export function BottomCommandDock({
                 disabled={!hasPlayer}
                 onClick={() => runAndClose(onOpenCastle)}
               />
-              {!hideGachaInFirstSession && (
-                <MiniDrawerBtn
-                  icon={<Gift className="h-4 w-4 text-amber-300" />}
-                  label="등용 주점"
-                  disabled={!hasPlayer}
-                  onClick={() => runAndClose(onOpenTavern)}
-                />
-              )}
             </div>
           </div>
         </>
       )}
 
-      {/* D-8 & D-9: 하단 중앙 대형 5대 버튼 (무장 · 동맹 · 직업 · 출전 · 탐방) + 알림 배지 */}
+      {/* 삼국지: 천하결전 핵심 5대 버튼 (무장 · 등용 · 출전 · 동맹 · 전보) + 더보기 */}
       <nav
         aria-label="하단 주 메뉴"
-        className="pointer-events-auto relative z-[34] flex items-center gap-1 rounded-xl border-2 border-[#BDA06E]/65 bg-gradient-to-b from-[#1D2532]/96 to-[#0E131B]/98 px-2 py-1.5 shadow-[0_-6px_28px_rgba(0,0,0,0.85)] backdrop-blur-md sm:gap-1.5 sm:px-3"
+        className="pointer-events-auto relative z-[34] flex items-center gap-1 rounded-xl border border-[#BDA06E]/60 bg-gradient-to-b from-[#1A222E]/92 to-[#0D121A]/95 px-2 py-1 shadow-[0_-6px_26px_rgba(0,0,0,0.82)] backdrop-blur-md sm:gap-1.5 sm:px-2.5"
       >
         <MainDockButton
-          icon={<Users className="h-4 w-4 sm:h-5 sm:w-5" />}
+          icon={<Users className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />}
           label="무장"
           badgeCount={generalBadgeCount}
           disabled={!hasPlayer}
           onClick={() => runAndClose(onOpenGenerals ?? onOpenSquad)}
         />
+        {!hideGachaInFirstSession ? (
+          <MainDockButton
+            icon={<Sparkles className="h-4 w-4 text-amber-300 sm:h-[18px] sm:w-[18px]" />}
+            label="등용"
+            badgeCount={0}
+            disabled={!hasPlayer}
+            onClick={() => runAndClose(onOpenTavern)}
+          />
+        ) : (
+          <MainDockButton
+            icon={<Compass className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />}
+            label="탐방"
+            badgeCount={0}
+            disabled={!hasPlayer}
+            onClick={() => runAndClose(onOpenExpedition ?? onOpenTavern)}
+          />
+        )}
         <MainDockButton
-          icon={<Flag className="h-4 w-4 sm:h-5 sm:w-5" />}
-          label="동맹"
-          badgeCount={0}
-          disabled={!hasPlayer}
-          onClick={() => runAndClose(onOpenAlliance)}
-        />
-        <MainDockButton
-          icon={<Briefcase className="h-4 w-4 sm:h-5 sm:w-5" />}
-          label="직업"
-          badgeCount={chronicleBadgeCount > 0 ? chronicleBadgeCount : 0}
-          onClick={() => runAndClose(onOpenRoleProfession ?? onOpenCastle)}
-        />
-        <MainDockButton
-          icon={<Swords className="h-4 w-4 sm:h-5 sm:w-5" />}
+          icon={<Swords className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />}
           label="출전"
           highlight
           badgeCount={0}
@@ -202,11 +212,18 @@ export function BottomCommandDock({
           onClick={() => runAndClose(onOpenSquad)}
         />
         <MainDockButton
-          icon={<Compass className="h-4 w-4 sm:h-5 sm:w-5" />}
-          label="탐방"
+          icon={<Flag className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />}
+          label="동맹"
           badgeCount={0}
           disabled={!hasPlayer}
-          onClick={() => runAndClose(onOpenExpedition ?? onOpenTavern)}
+          onClick={() => runAndClose(onOpenAlliance)}
+        />
+        <MainDockButton
+          icon={<ScrollText className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />}
+          label="전보"
+          badgeCount={reportCount}
+          disabled={!hasPlayer}
+          onClick={() => runAndClose(onOpenReports)}
         />
 
         <button

@@ -1,0 +1,167 @@
+{
+  "provider": "Artlist",
+  "version": 1,
+  "basePath": "/assets/audio/artlist",
+  "note": "Artlist.io에서 라이선스 다운로드한 MP3/OGG/WAV 파일을 이 폴더에 넣고 각 슬롯의 file 값을 파일명(예: 'epic-plains.mp3')으로 입력하면 코드 수정 없이 즉시 Artlist 음원이 최우선 재생됩니다. file이 null이면 기본 임시 음원으로 폴백됩니다.",
+  "bgm": {
+    "PEACE": {
+      "file": null,
+      "fallback": "/assets/audio/bgm-middle-plains.mp3?v=4",
+      "label": "중원 대서사시 (월드맵 기본)",
+      "artlistTitle": "",
+      "artist": "",
+      "licenseId": "",
+      "recommendedQuery": "Epic Chinese Orchestra Cinematic War"
+    },
+    "WAR": {
+      "file": null,
+      "fallback": "/assets/audio/bgm-war-siege.mp3?v=4",
+      "label": "전장 공성 군악 (교전·공성)",
+      "artlistTitle": "",
+      "artist": "",
+      "licenseId": "",
+      "recommendedQuery": "Epic Battle Drums Asian Orchestral Tension"
+    },
+    "CALM": {
+      "file": null,
+      "fallback": "/assets/audio/bgm-castle-calm.mp3?v=4",
+      "label": "내성 평온 (내정·징병)",
+      "artlistTitle": "",
+      "artist": "",
+      "licenseId": "",
+      "recommendedQuery": "Calm Guzheng Flute Ancient China Ambient"
+    },
+    "LAST_STAND": {
+      "file": null,
+      "fallback": "/assets/audio/bgm-last-stand.mp3?v=4",
+      "label": "Day 3 최종 결전 (배수진)",
+      "artlistTitle": "",
+      "artist": "",
+      "licenseId": "",
+      "recommendedQuery": "Heroic Final Battle Choir Brass Percussion"
+    },
+    "GACHA_SUMMON": {
+      "file": null,
+      "fallback": "/assets/audio/gacha-summon-epic.mp3?v=4",
+      "label": "명장 등용 시네마틱 테마 (9초)",
+      "artlistTitle": "",
+      "artist": "",
+      "licenseId": "",
+      "recommendedQuery": "Epic Reveal Logo Sting Orchestra Brass"
+    }
+  },
+  "sfx": {
+    "click": {
+      "file": null,
+      "fallback": "/assets/audio/sfx-click-jade.mp3?v=4",
+      "label": "UI 옥패 클릭",
+      "artlistTitle": "",
+      "licenseId": "",
+      "recommendedQuery": "UI Wood Jade Click Soft"
+    },
+    "warDrum": {
+      "file": null,
+      "fallback": "/assets/audio/sfx-war-drum.mp3?v=4",
+      "label": "출진·연참 북소리",
+      "artlistTitle": "",
+      "licenseId": "",
+      "recommendedQuery": "Taiko War Drum Hit Cinematic"
+    },
+    "swordClash": {
+      "file": null,
+      "fallback": "/assets/audio/sfx-sword-clash.mp3?v=4",
+      "label": "교전 칼 부딪힘",
+      "artlistTitle": "",
+      "licenseId": "",
+      "recommendedQuery": "Sword Metal Clash Battle Fight"
+    },
+    "rallyHorn": {
+      "file": null,
+      "fallback": "/assets/audio/sfx-rally-horn.mp3?v=4",
+      "label": "집결·3연참 뿔나팔",
+      "artlistTitle": "",
+      "licenseId": "",
+      "recommendedQuery": "War Horn Brass Call Army"
+    },
+    "bossRoar": {
+      "file": null,
+      "fallback": "/assets/audio/sfx-boss-roar.mp3?v=4",
+      "label": "월드 보스 포효",
+      "artlistTitle": "",
+      "licenseId": "",
+      "recommendedQuery": "Monster Dragon War Cry Roar"
+    },
+    "treasure": {
+      "file": null,
+      "fallback": "/assets/audio/sfx-treasure-chime.mp3?v=4",
+      "label": "보상·기부물품 획득",
+      "artlistTitle": "",
+      "licenseId": "",
+      "recommendedQuery": "Gold Coins Treasure Chime Reward"
+    },
+    "heal": {
+      "file": null,
+      "fallback": "/assets/audio/sfx-heal-chime.mp3?v=4",
+      "label": "부상 치료·회복",
+      "artlistTitle": "",
+      "licenseId": "",
+      "recommendedQuery": "Magic Heal Shimmer Chime"
+    },
+    "fanfare": {
+      "file": null,
+      "fallback": "/assets/audio/sfx-fanfare-victory.mp3?v=4",
+      "label": "승리·5성 명장·천하무쌍 팡파르",
+      "artlistTitle": "",
+      "licenseId": "",
+      "recommendedQuery": "Epic Victory Brass Fanfare Triumph"
+    },
+    "conscriptDone": {
+      "file": null,
+      "fallback": "/assets/audio/sfx-conscript-done.mp3?v=4",
+      "label": "징병·충차 제작 완료",
+      "artlistTitle": "",
+      "licenseId": "",
+      "recommendedQuery": "Armor March Soldiers Ready Metal"
+    },
+    "marchCavalry": {
+      "file": null,
+      "fallback": "/assets/audio/sfx-march-cavalry.mp3?v=4",
+      "label": "기병 출진 말발굽",
+      "artlistTitle": "",
+      "licenseId": "",
+      "recommendedQuery": "Horse Gallop Cavalry Charge"
+    },
+    "catapultHit": {
+      "file": null,
+      "fallback": "/assets/audio/sfx-catapult-hit.mp3?v=4",
+      "label": "충차·투석기 성벽 타격",
+      "artlistTitle": "",
+      "licenseId": "",
+      "recommendedQuery": "Heavy Wood Impact Siege Explosion"
+    },
+    "wallBreach": {
+      "file": null,
+      "fallback": "/assets/audio/sfx-wall-breach.mp3?v=4",
+      "label": "성벽 함락 붕괴",
+      "artlistTitle": "",
+      "licenseId": "",
+      "recommendedQuery": "Stone Wall Collapse Crumble Boom"
+    },
+    "lastStandHorn": {
+      "file": null,
+      "fallback": "/assets/audio/sfx-last-stand-horn.mp3?v=4",
+      "label": "저지 역전·침공 경보 나팔",
+      "artlistTitle": "",
+      "licenseId": "",
+      "recommendedQuery": "Deep Battle Horn Warning Dramatic"
+    },
+    "levelupChime": {
+      "file": null,
+      "fallback": "/assets/audio/sfx-levelup-chime.mp3?v=4",
+      "label": "건물 증축·4성 공개 효과음",
+      "artlistTitle": "",
+      "licenseId": "",
+      "recommendedQuery": "Level Up Bell Sparkle Achievement"
+    }
+  }
+}

@@ -2760,6 +2760,7 @@ export function GameViewportClient({
           setSeasonModalTab(null);
           setModal("PROFESSION");
         }}
+        onOpenCommunityLounge={() => setSeasonModalTab("SCHEDULE")}
         onOpenSettings={() => setModal("SETTINGS")}
         onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
       />

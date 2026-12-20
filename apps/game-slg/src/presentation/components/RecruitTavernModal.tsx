@@ -75,6 +75,8 @@ export function RecruitTavernModal({
   const [forceFakeOut, setForceFakeOut] = useState(false);
   const [simPull, setSimPull] = useState<GachaPullResponseDto | null>(null);
   const [showcaseIdx, setShowcaseIdx] = useState(0);
+  // 삼국지: 천하결전 스타일 세션 멸망전 누적 전적 (총 뽑기 수 · 5★ 수 · 소비 금화)
+  const [sessionStats, setSessionStats] = useState({ totalRolls: 0, fiveStarCount: 0 });
   const awaitingRealPullRef = useRef(false);
 
   const completedChronicleIds = useMemo(
@@ -128,6 +130,11 @@ export function RecruitTavernModal({
     awaitingRealPullRef.current = false;
     setSimPull(null);
     setForceFakeOut(false);
+    const fiveCount = lastPull.items.filter((i) => i.general.rarity >= 5).length;
+    setSessionStats((prev) => ({
+      totalRolls: prev.totalRolls + lastPull.items.length,
+      fiveStarCount: prev.fiveStarCount + fiveCount,
+    }));
     setStageKey((k) => k + 1);
     setStageOpen(true);
   }, [lastPull]);
@@ -168,11 +175,16 @@ export function RecruitTavernModal({
       seed: Date.now(),
       bannerId,
     });
+    const simItems = rolled.pickedGenerals.map((g) => ({ general: g, isDuplicate: false }));
     setSimPull({
-      items: rolled.pickedGenerals.map((g) => ({ general: g, isDuplicate: false })),
+      items: simItems,
       triggeredPity: rolled.triggeredPity,
       nextPityCount: rolled.nextPityCount,
     });
+    setSessionStats((prev) => ({
+      totalRolls: prev.totalRolls + simItems.length,
+      fiveStarCount: prev.fiveStarCount + simItems.filter((i) => i.general.rarity >= 5).length,
+    }));
     setForceFakeOut(withFakeOut);
     soundEngine.playGachaSummonEpic();
     setStageKey((k) => k + 1);
@@ -204,6 +216,7 @@ export function RecruitTavernModal({
           triggeredPity={activeReveal.triggeredPity}
           isSimulation={Boolean(simPull)}
           forceFakeOut={forceFakeOut}
+          remainToPity={remainToPity}
           onPullAgain={
             simPull
               ? () => triggerSimulatedSummon(forceFakeOut)
@@ -257,8 +270,18 @@ export function RecruitTavernModal({
             </div>
             <span className="inline-flex items-center gap-1 rounded border border-amber-400/40 bg-amber-950/50 px-2 py-0.5 text-[11px] font-bold text-amber-200">
               <Crown className="h-3.5 w-3.5 text-amber-300" />
-              패업 해금팩 {unlockedHegemonyCount}/{hegemonyBanners.length} 오픈
+              패업 해금팩 {unlockedHegemonyCount}/{hegemonyBanners.length}
             </span>
+            <span className="inline-flex items-center gap-1 rounded border border-yellow-400/45 bg-yellow-950/45 px-2 py-0.5 font-mono text-[11px] font-black text-yellow-200">
+              <Coins className="h-3.5 w-3.5 text-yellow-300" />
+              보유 금화 {player.resources.gold.toLocaleString()}
+            </span>
+            {sessionStats.totalRolls > 0 && (
+              <span className="inline-flex items-center gap-1 rounded border border-rose-400/45 bg-rose-950/45 px-2 py-0.5 font-mono text-[10.5px] font-black text-rose-200">
+                🔥 세션 {sessionStats.totalRolls}회 · 5★ {sessionStats.fiveStarCount}장 (
+                {((sessionStats.fiveStarCount / sessionStats.totalRolls) * 100).toFixed(1)}%)
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

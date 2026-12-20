@@ -3,10 +3,7 @@
 import {
   Castle,
   Compass,
-  Flag,
   Gift,
-  Palette,
-  ScrollText,
   Swords,
 } from "lucide-react";
 import { soundEngine } from "../assets/sound-engine";
@@ -14,7 +11,7 @@ import { soundEngine } from "../assets/sound-engine";
 interface LeftRailIconsHudProps {
   readonly hasPlayer: boolean;
   readonly welfareBadgeCount: number;
-  readonly chronicleBadgeCount: number;
+  readonly chronicleBadgeCount?: number;
   readonly isCastleOpen: boolean;
   /** #3 · #4: 맵 탐색 중(RETURN=귀환) → 주성 도착(INNER_CASTLE=내성) → 내성 장면(EXIT_CASTLE=출성) */
   readonly castleButtonMode?: "RETURN" | "INNER_CASTLE" | "EXIT_CASTLE";
@@ -25,20 +22,19 @@ interface LeftRailIconsHudProps {
   readonly homeGarrisonCap?: number;
   readonly onOpenFormation: () => void;
   readonly onOpenEvents: () => void;
-  readonly onOpenAlliancePolicy: () => void;
-  readonly onOpenCommunityLounge: () => void;
-  readonly onOpenCosmetics: () => void;
+  readonly onOpenAlliancePolicy?: () => void;
+  readonly onOpenCommunityLounge?: () => void;
+  readonly onOpenCosmetics?: () => void;
   readonly onToggleReturnOrExitCastle: () => void;
 }
 
 /**
- * 삼국지: 천하결전 기준 좌측 세로 원형 아이콘 열(B-4) + 좌하단 큰 원형 [귀환/출성] 버튼(B-5)
- * - 모바일 가로 화면에서도 여백을 유지하며 동일 구조 유지
+ * 삼국지: 천하결전 기준 좌측 슬림 아이콘 열(핵심 2개: 행군포진 · 이벤트) + 좌하단 큰 원형 [귀환/내성/출성] 버튼
+ * - 지도 시야 90% 확보를 위해 동맹계책·공식라운지·구독치장은 하단 [▲ 더보기] 서랍으로 통합
  */
 export function LeftRailIconsHud({
   hasPlayer,
   welfareBadgeCount,
-  chronicleBadgeCount,
   isCastleOpen,
   castleButtonMode,
   zoomPercent = 100,
@@ -46,9 +42,6 @@ export function LeftRailIconsHud({
   homeGarrisonCap = 2000,
   onOpenFormation,
   onOpenEvents,
-  onOpenAlliancePolicy,
-  onOpenCommunityLounge,
-  onOpenCosmetics,
   onToggleReturnOrExitCastle,
 }: LeftRailIconsHudProps) {
   const effectiveMode: "RETURN" | "INNER_CASTLE" | "EXIT_CASTLE" =
@@ -61,7 +54,7 @@ export function LeftRailIconsHud({
       label: "행군포진",
       icon: Swords,
       badge: 0,
-      accent: "border-sky-400/60 text-sky-200",
+      accent: "border-sky-400/55 text-sky-200",
       onClick: onOpenFormation,
     },
     {
@@ -69,32 +62,8 @@ export function LeftRailIconsHud({
       label: "이벤트",
       icon: Gift,
       badge: welfareBadgeCount,
-      accent: "border-amber-400/65 text-amber-200",
+      accent: "border-amber-400/60 text-amber-200",
       onClick: onOpenEvents,
-    },
-    {
-      id: "alliance-policy",
-      label: "동맹계책",
-      icon: Flag,
-      badge: 0,
-      accent: "border-emerald-400/60 text-emerald-200",
-      onClick: onOpenAlliancePolicy,
-    },
-    {
-      id: "lounge",
-      label: "공식라운지",
-      icon: ScrollText,
-      badge: chronicleBadgeCount,
-      accent: "border-purple-400/60 text-purple-200",
-      onClick: onOpenCommunityLounge,
-    },
-    {
-      id: "cosmetics",
-      label: "구독치장",
-      icon: Palette,
-      badge: 0,
-      accent: "border-rose-400/55 text-rose-200",
-      onClick: onOpenCosmetics,
     },
   ] as const;
 

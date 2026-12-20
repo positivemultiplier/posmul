@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Castle, Compass, Flame, Flag, RotateCcw, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
 import type {
   BookmarkKind,
@@ -159,6 +159,12 @@ export function TileInspectorSheet({
     readonly squadId: string;
     readonly value: boolean;
   } | null>(null);
+  // 삼국지: 천하결전 2단계 슬림 퀵메뉴 (기본 QUICK 1줄 버튼 → 출진/도로/축성 클릭 시 상세 패널 펼침)
+  const [actionPanel, setActionPanel] = useState<"QUICK" | "DISPATCH" | "ROAD" | "FORTIFY">("QUICK");
+
+  useEffect(() => {
+    setActionPanel("QUICK");
+  }, [tile.q, tile.r]);
 
   const activeSquad =
     dispatchableSquads.find((s) => s.id === selectedSquadId) ?? dispatchableSquads[0] ?? null;
@@ -380,8 +386,24 @@ export function TileInspectorSheet({
     return Boolean(sqTile && sqTile.ownerPlayerId === myPlayer.id && sqTile.buildingType === "FORT");
   }, [myPlayer, activeSquad, allTiles]);
 
+  const canAttackTile = Boolean(
+    myPlayer &&
+      (isEnemyHomeCluster || (tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER")) &&
+      !isMyTile &&
+      !isAllyTile
+  );
+  const canBuildRoadHere = Boolean(
+    myPlayer &&
+      !tile.isRoad &&
+      !city &&
+      tile.terrain !== "MOUNTAIN" &&
+      tile.terrain !== "RIVER" &&
+      onContributeRoad
+  );
+  const canConvoyHere = Boolean(myPlayer && city && onContributeCityConvoy);
+
   return (
-    <div className="slg-frame pointer-events-auto w-full max-w-md rounded-[3px] border border-[#BDA06E]/55 p-4">
+    <div className="slg-frame pointer-events-auto w-full max-w-md rounded-[4px] border border-[#BDA06E]/60 bg-[#0F151F]/94 p-3 shadow-[0_10px_32px_rgba(0,0,0,0.82)] backdrop-blur-md">
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -389,28 +411,40 @@ export function TileInspectorSheet({
               {city
                 ? `${city.name} (${city.regionName})`
                 : occupyingHomeOwner
-                  ? `${occupyingHomeOwner.nickname} 주성 · Lv.${occupyingHomeOwner.buildings.hall ?? 1} (7타일 본성)`
+                  ? `${occupyingHomeOwner.nickname} 주성 · Lv.${occupyingHomeOwner.buildings.hall ?? 1}`
                   : `${TERRAIN_KR[tile.terrain] ?? tile.terrain} Lv.${tile.resourceLevel}`}
             </h3>
             <span className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-bold ${territoryStyle.badgeClass}`}>
-              {occupyingHomeOwner ? (isMyHome ? "내 주성 7타일" : "군주 주성 7타일") : territoryStyle.label}
+              {occupyingHomeOwner ? (isMyHome ? "내 주성" : "군주 주성") : territoryStyle.label}
             </span>
             <span className="rounded-[2px] bg-[#222B36] px-1.5 py-0.5 font-mono text-[10px] text-[#C4D0DC]">
               ({effectiveTargetQ}, {effectiveTargetR})
             </span>
             {tile.isRoad && <span className="rounded-[2px] border border-[#F0D395]/65 bg-[#312816] px-1.5 py-0.5 text-[10px] font-bold text-[#FDE68A]">도로</span>}
-            {tile.buildingType === "FORT" && <span className="rounded-[2px] border border-amber-400/50 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">전진 막사</span>}
+            {tile.buildingType === "FORT" && <span className="rounded-[2px] border border-amber-400/50 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">막사</span>}
             {tile.buildingType === "WATCHTOWER" && <span className="rounded-[2px] border border-amber-400/50 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">화살탑</span>}
             {tile.buildingType === "BARRICADE" && <span className="rounded-[2px] border border-indigo-400/50 bg-indigo-950/60 px-1.5 py-0.5 text-[10px] font-bold text-indigo-200">거마책</span>}
-            {tile.buildingType === "TUNTIAN" && <span className="rounded-[2px] border border-emerald-400/50 bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">둔전 활성</span>}
+            {tile.buildingType === "TUNTIAN" && <span className="rounded-[2px] border border-emerald-400/50 bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">둔전</span>}
           </div>
-          <p className="mt-0.5 text-xs text-[#AEB9C6]">
+          <p className="mt-0.5 text-[11px] text-[#AEB9C6]">
             {occupyingHomeOwner
-              ? `군주: ${occupyingHomeOwner.nickname} · 본성 수비 예비병 ${occupyingHomeOwner.reserveTroops.toLocaleString()}명 · 군왕전 Lv.${occupyingHomeOwner.buildings.hall ?? 1}`
-              : `소유: ${owner ? owner.nickname : "무주지 (중립)"} · 수비 병력 ${effectiveDefenderPower.toLocaleString()}`}
+              ? `${occupyingHomeOwner.nickname} · 예비병 ${occupyingHomeOwner.reserveTroops.toLocaleString()} · 군왕전 Lv.${occupyingHomeOwner.buildings.hall ?? 1}`
+              : `${owner ? owner.nickname : "무주지"} · 수비 ${effectiveDefenderPower.toLocaleString()}`}
           </p>
         </div>
         <div className="flex items-center gap-0.5">
+          {actionPanel !== "QUICK" && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setActionPanel("QUICK");
+              }}
+              className="rounded border border-[#BDA06E]/45 bg-[#1B2432] px-2 py-0.5 text-[10px] font-bold text-[#F0D395] hover:bg-[#263347]"
+            >
+              ← 퀵메뉴
+            </button>
+          )}
           {myPlayer && onToggleBookmark && (
             <TileBookmarkButton
               q={tile.q}
@@ -427,7 +461,75 @@ export function TileInspectorSheet({
           </button>
         </div>
       </div>
-      {myPlayer && !isMyTile && !isAllyTile && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && onScoutTile && (
+
+      {/* 삼국지: 천하결전 1단계 슬림 퀵 액션 바 — 지도를 가리지 않고 1클릭 행동 선택 */}
+      {actionPanel === "QUICK" && canAttackTile && (
+        <div className="mt-2.5 grid grid-cols-3 gap-1.5 border-t border-[#4A5B6E]/40 pt-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setActionPanel("DISPATCH");
+            }}
+            className="flex flex-col items-center justify-center gap-0.5 rounded-[3px] border border-[#F0D395]/75 bg-gradient-to-b from-[#8E2A22] to-[#581914] px-2 py-2 text-xs font-black text-[#FFF4D6] shadow hover:brightness-110"
+          >
+            <Swords className="h-4 w-4 text-amber-200" />
+            <span>{city || isEnemyHomeCluster ? "공성 출진" : "출진·점령"}</span>
+            <span className="font-mono text-[9.5px] font-normal text-amber-200/90">
+              {isFoggedTarget
+                ? "🌫️ 미정찰"
+                : scout
+                  ? `승률 ${scout.winRatePercent}%${estSeconds !== null ? ` · ${formatMarchSecondsLabel(estSeconds)}` : ""}`
+                  : "부대 선택"}
+            </span>
+          </button>
+
+          {onScoutTile && (
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => {
+                soundEngine.playClick();
+                onScoutTile(tile.q, tile.r);
+              }}
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-[3px] border px-2 py-2 text-xs font-bold transition disabled:opacity-45 ${
+                isScouted
+                  ? "border-emerald-400/55 bg-emerald-950/50 text-emerald-200"
+                  : isFoggedTarget
+                    ? "border-amber-400/75 bg-amber-950/60 text-amber-100 hover:bg-amber-900/60"
+                    : "border-sky-400/50 bg-[#152030] text-sky-200 hover:bg-[#1C2C42]"
+              }`}
+            >
+              <Compass className="h-4 w-4" />
+              <span>{isScouted ? "정찰 완료" : "척후 정찰"}</span>
+              <span className="font-mono text-[9.5px] font-normal opacity-85">
+                {isScouted && scoutEntry ? `추천 ${TROOP_LABELS[scoutEntry.counterTroop]}` : "🌾50 · 3분"}
+              </span>
+            </button>
+          )}
+
+          {(canBuildRoadHere || canConvoyHere) && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setActionPanel("ROAD");
+              }}
+              className="flex flex-col items-center justify-center gap-0.5 rounded-[3px] border border-sky-400/55 bg-[#132234] px-2 py-2 text-xs font-bold text-sky-100 hover:bg-[#1A2F48]"
+            >
+              <Flag className="h-4 w-4 text-sky-300" />
+              <span>{canConvoyHere ? "충차·호위" : "도로 건설"}</span>
+              <span className="font-mono text-[9.5px] font-normal text-sky-300/90">
+                {canConvoyHere
+                  ? `${city?.convoyProgress ?? 0}/${city?.convoyTarget ?? 100}`
+                  : `${roadProject?.currentPoints ?? 0}/${roadProject?.requiredPoints ?? 100}pt`}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {myPlayer && actionPanel === "DISPATCH" && !isMyTile && !isAllyTile && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && onScoutTile && (
         <TileScoutCard
           tile={tile}
           scoutEntry={scoutEntry}
@@ -541,8 +643,8 @@ export function TileInspectorSheet({
         </div>
       )}
 
-      {/* 공유 도로 건설 */}
-      {myPlayer && !tile.isRoad && !city && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && onContributeRoad && (
+      {/* 공유 도로 건설 (2단계 ROAD 펼침 또는 아군 타일에서 바로 표시) */}
+      {canBuildRoadHere && (actionPanel === "ROAD" || isMyTile) && onContributeRoad && (
         <div className="mt-2.5 rounded-[2px] border border-sky-400/45 bg-sky-950/35 p-2 text-[11px]">
           <div className="flex items-center justify-between gap-2">
             <span className="font-bold text-sky-200">🛣️ 도로 건설</span>
@@ -579,8 +681,8 @@ export function TileInspectorSheet({
         </div>
       )}
 
-      {/* 공유 공성 충차 호위 */}
-      {myPlayer && city && onContributeCityConvoy && (
+      {/* 공유 공성 충차 호위 (2단계 ROAD 펼침 시 표시) */}
+      {myPlayer && city && canConvoyHere && actionPanel === "ROAD" && onContributeCityConvoy && (
         <div className="mt-2.5 rounded-[2px] border border-amber-400/55 bg-amber-950/35 p-2 text-[11px]">
           <div className="flex items-center justify-between gap-2">
             <span className="font-bold text-amber-200">🪵 충차 호위</span>
@@ -734,8 +836,8 @@ export function TileInspectorSheet({
         </div>
       )}
 
-      {/* 적/중립 타일 및 적/AI 주성 7타일 출진 */}
-      {myPlayer && (isEnemyHomeCluster || (tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER")) && !isMyTile && !isAllyTile && (
+      {/* 적/중립 타일 및 적/AI 주성 7타일 출진 (2단계 DISPATCH 펼침 시 표시) */}
+      {myPlayer && canAttackTile && actionPanel === "DISPATCH" && (
         <div className="mt-3 space-y-2 border-t border-[#4A5B6E]/45 pt-3">
           {dispatchableSquads.length > 0 ? (
             <>
@@ -1254,7 +1356,7 @@ export function TileInspectorSheet({
             </select>
           )}
 
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-4 gap-1.5">
             <button
               type="button"
               disabled={isPending || !activeSquad}
@@ -1262,7 +1364,7 @@ export function TileInspectorSheet({
                 activeSquad &&
                 onTileAction({ q: tile.q, r: tile.r, action: "SWEEP", squadId: activeSquad.id })
               }
-              className="flex flex-col items-center gap-0.5 rounded-[2px] border border-[#DFC186]/55 bg-[#2A2418] px-2 py-1.5 text-[11px] font-bold text-[#F0D395] hover:bg-[#383020] disabled:opacity-40"
+              className="flex flex-col items-center gap-0.5 rounded-[2px] border border-[#DFC186]/55 bg-[#2A2418] px-1.5 py-1.5 text-[11px] font-bold text-[#F0D395] hover:bg-[#383020] disabled:opacity-40"
             >
               <Swords className="h-3.5 w-3.5" />
               <span>소탕</span>
@@ -1273,7 +1375,7 @@ export function TileInspectorSheet({
               type="button"
               disabled={isPending}
               onClick={() => onTileAction({ q: tile.q, r: tile.r, action: "TUNTIAN" })}
-              className="flex flex-col items-center gap-0.5 rounded-[2px] border border-emerald-400/50 bg-emerald-950/50 px-2 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-40"
+              className="flex flex-col items-center gap-0.5 rounded-[2px] border border-emerald-400/50 bg-emerald-950/50 px-1.5 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-40"
             >
               <Sprout className="h-3.5 w-3.5" />
               <span>둔전</span>
@@ -1284,63 +1386,87 @@ export function TileInspectorSheet({
               type="button"
               disabled={isPending || tile.buildingType === "FORT"}
               onClick={() => onTileAction({ q: tile.q, r: tile.r, action: "BUILD_FORT" })}
-              className="flex flex-col items-center gap-0.5 rounded-[2px] border border-sky-400/50 bg-sky-950/50 px-2 py-1.5 text-[11px] font-bold text-sky-200 hover:bg-sky-900/50 disabled:opacity-40"
+              className="flex flex-col items-center gap-0.5 rounded-[2px] border border-sky-400/50 bg-sky-950/50 px-1.5 py-1.5 text-[11px] font-bold text-sky-200 hover:bg-sky-900/50 disabled:opacity-40"
             >
               <Castle className="h-3.5 w-3.5" />
               <span>{tile.buildingType === "FORT" ? "완공" : "막사"}</span>
               <span className="font-mono text-[9px] font-normal text-sky-300/80">×1.65</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setActionPanel((v) => (v === "FORTIFY" ? "QUICK" : "FORTIFY"));
+              }}
+              className={`flex flex-col items-center gap-0.5 rounded-[2px] border px-1.5 py-1.5 text-[11px] font-bold transition ${
+                actionPanel === "FORTIFY"
+                  ? "border-amber-300 bg-amber-950/70 text-amber-100"
+                  : "border-slate-600/70 bg-[#17202E] text-slate-200 hover:border-amber-400/60"
+              }`}
+            >
+              <Flag className="h-3.5 w-3.5" />
+              <span>축성·기타</span>
+              <span className="font-mono text-[9px] font-normal opacity-80">
+                {actionPanel === "FORTIFY" ? "접기 ▲" : "펼치기 ▼"}
+              </span>
+            </button>
           </div>
-          <FieldStructuresBar
-            tile={tile}
-            isPending={isPending}
-            castleEligibility={castleEligibility}
-            onBuildStructure={(action) => onTileAction({ q: tile.q, r: tile.r, action })}
-            onRelocateCapital={onRelocateCapital}
-          />
 
-          {/* 아군 영토 대열 추가 */}
-          {activeSquad && onAppendQueueDraft && onStartCommandQueue && (
-            <div className="flex flex-wrap items-center gap-1 rounded-[2px] border border-sky-400/40 bg-[#101824] px-2 py-1 text-[10px]">
-              <span className="font-bold text-sky-200">🧭</span>
-              {(["MOVE", "GARRISON", "MINE", "MOBILIZE"] as const).map((ct) => (
-                <button
-                  key={ct}
-                  type="button"
-                  onClick={() =>
-                    onAppendQueueDraft(activeSquad.id, {
-                      type: ct,
-                      targetQ: tile.q,
-                      targetR: tile.r,
-                      targetLabel: `${TERRAIN_KR[tile.terrain] ?? tile.terrain}(${tile.q},${tile.r})`,
-                      onRoad: Boolean(tile.isRoad),
-                    })
-                  }
-                  className="rounded border border-sky-400/50 bg-sky-950/60 px-1.5 py-0.5 font-bold text-sky-100 hover:bg-sky-800/70"
-                >
-                  +{SQUAD_QUEUE_COMMAND_SPECS[ct].label}
-                </button>
-              ))}
-              {(commandQueueDrafts?.[activeSquad.id]?.length ?? 0) > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onStartCommandQueue(activeSquad.id)}
-                  className="tactics-btn-gold ml-auto rounded px-2 py-0.5 font-black"
-                >
-                  실행({commandQueueDrafts?.[activeSquad.id]?.length})
-                </button>
+          {actionPanel === "FORTIFY" && (
+            <>
+              <FieldStructuresBar
+                tile={tile}
+                isPending={isPending}
+                castleEligibility={castleEligibility}
+                onBuildStructure={(action) => onTileAction({ q: tile.q, r: tile.r, action })}
+                onRelocateCapital={onRelocateCapital}
+              />
+
+              {/* 아군 영토 대열 추가 */}
+              {activeSquad && onAppendQueueDraft && onStartCommandQueue && (
+                <div className="flex flex-wrap items-center gap-1 rounded-[2px] border border-sky-400/40 bg-[#101824] px-2 py-1 text-[10px]">
+                  <span className="font-bold text-sky-200">🧭</span>
+                  {(["MOVE", "GARRISON", "MINE", "MOBILIZE"] as const).map((ct) => (
+                    <button
+                      key={ct}
+                      type="button"
+                      onClick={() =>
+                        onAppendQueueDraft(activeSquad.id, {
+                          type: ct,
+                          targetQ: tile.q,
+                          targetR: tile.r,
+                          targetLabel: `${TERRAIN_KR[tile.terrain] ?? tile.terrain}(${tile.q},${tile.r})`,
+                          onRoad: Boolean(tile.isRoad),
+                        })
+                      }
+                      className="rounded border border-sky-400/50 bg-sky-950/60 px-1.5 py-0.5 font-bold text-sky-100 hover:bg-sky-800/70"
+                    >
+                      +{SQUAD_QUEUE_COMMAND_SPECS[ct].label}
+                    </button>
+                  ))}
+                  {(commandQueueDrafts?.[activeSquad.id]?.length ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onStartCommandQueue(activeSquad.id)}
+                      className="tactics-btn-gold ml-auto rounded px-2 py-0.5 font-black"
+                    >
+                      실행({commandQueueDrafts?.[activeSquad.id]?.length})
+                    </button>
+                  )}
+                </div>
               )}
-            </div>
-          )}
 
-          <button
-            type="button"
-            disabled={isPending}
-            onClick={() => onAbandonTile(tile.q, tile.r)}
-            className="flex w-full items-center justify-center gap-1.5 rounded-[2px] border border-red-400/35 bg-red-950/35 px-3 py-1.5 text-[11px] font-semibold text-red-300 hover:bg-red-900/45 disabled:opacity-50"
-          >
-            <Trash2 className="h-3.5 w-3.5" /> 포기
-          </button>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => onAbandonTile(tile.q, tile.r)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-[2px] border border-red-400/35 bg-red-950/35 px-3 py-1.5 text-[11px] font-semibold text-red-300 hover:bg-red-900/45 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> 포기
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

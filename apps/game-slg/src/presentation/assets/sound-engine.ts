@@ -1,15 +1,13 @@
 /**
- * 삼국지 천하결전 AAA 심포니 오케스트라 BGM & 고품격 샘플 SFX 엔진 v2
- * - 8비트 전자 Oscillator 효과음을 전면 폐기하고, 44.1kHz 스테레오 콘서트홀 리버브 마스터링 WAV 샘플 재생
- * - BGM 2트랙 전환 지원:
- *   - "PEACE": 중원 대서사시 심포니 오케스트라 (bgm-middle-plains.wav?v=2)
- *   - "WAR":   적벽·공성 전장 군악 교향곡 (bgm-war-siege.wav?v=2)
- * - 무장 등용 시네마틱 테마: gacha-summon-epic.wav?v=2 (자동 덕킹)
+ * 삼국지 천하결전 Artlist 드롭인 BGM & SFX 오디오 엔진 v3
+ * - 최우선 음원: `/assets/audio/artlist/manifest.json`에 등록된 Artlist.io 정품 음원 자동 로드
+ * - 폴백 음원: Artlist 미등록 슬롯은 `/assets/audio/*.mp3`로 안전 폴백
+ * - 브라우저 자동재생 정책 준수: 첫 사용자 클릭/키입력 이후에만 재생
  */
 
 export type BgmTrackMode = "OFF" | "PEACE" | "WAR" | "CALM" | "LAST_STAND";
 
-type SfxKey =
+export type SfxKey =
   | "click"
   | "warDrum"
   | "swordClash"
@@ -25,14 +23,41 @@ type SfxKey =
   | "lastStandHorn"
   | "levelupChime";
 
-const BGM_URLS: Record<Exclude<BgmTrackMode, "OFF">, string> = {
+interface ArtlistSlotEntry {
+  readonly file?: string | null;
+  readonly artlistTitle?: string;
+  readonly artist?: string;
+  readonly licenseId?: string;
+}
+
+interface ArtlistAudioManifest {
+  readonly provider?: string;
+  readonly version?: number;
+  readonly basePath?: string;
+  readonly bgm?: Partial<Record<Exclude<BgmTrackMode, "OFF"> | "GACHA_SUMMON", ArtlistSlotEntry>>;
+  readonly sfx?: Partial<Record<SfxKey, ArtlistSlotEntry>>;
+}
+
+export interface ArtlistAudioStatus {
+  readonly loaded: boolean;
+  readonly appliedBgmCount: number;
+  readonly totalBgmCount: number;
+  readonly appliedSfxCount: number;
+  readonly totalSfxCount: number;
+}
+
+const ARTLIST_MANIFEST_URL = "/assets/audio/artlist/manifest.json";
+
+const DEFAULT_BGM_URLS: Record<Exclude<BgmTrackMode, "OFF">, string> = {
   PEACE: "/assets/audio/bgm-middle-plains.mp3?v=4",
   WAR: "/assets/audio/bgm-war-siege.mp3?v=4",
   CALM: "/assets/audio/bgm-castle-calm.mp3?v=4",
   LAST_STAND: "/assets/audio/bgm-last-stand.mp3?v=4",
 };
 
-const SFX_URLS: Record<SfxKey, string> = {
+const DEFAULT_GACHA_URL = "/assets/audio/gacha-summon-epic.mp3?v=4";
+
+const DEFAULT_SFX_URLS: Record<SfxKey, string> = {
   click: "/assets/audio/sfx-click-jade.mp3?v=4",
   warDrum: "/assets/audio/sfx-war-drum.mp3?v=4",
   swordClash: "/assets/audio/sfx-sword-clash.mp3?v=4",
@@ -58,9 +83,13 @@ class SlgSoundEngine {
   private bgmMode: BgmTrackMode = "OFF";
   private bgmAudio: HTMLAudioElement | null = null;
   private gachaAudio: HTMLAudioElement | null = null;
+  private gachaAudioUrl = "";
   private restoreTimer: number | null = null;
   private sfxBuffers = new Map<SfxKey, AudioBuffer>();
   private loadingSfx = new Map<SfxKey, Promise<AudioBuffer | null>>();
+  private artlistManifest: ArtlistAudioManifest | null = null;
+  private artlistLoaded = false;
+  private manifestPromise: Promise<void> | null = null;
 
   constructor() {
     if (typeof window !== "undefined") {
@@ -81,7 +110,79 @@ class SlgSoundEngine {
       };
       window.addEventListener("pointerdown", unlock, { once: true, capture: true });
       window.addEventListener("keydown", unlock, { once: true, capture: true });
+      void this.loadArtlistManifest();
     }
+  }
+
+  /** Artlist 드롭인 매니페스트 1회 로드 (실패 시 조용히 기본 폴백 유지) */
+  private loadArtlistManifest(): Promise<void> {
+    if (this.manifestPromise) return this.manifestPromise;
+    if (typeof window === "undefined" || typeof fetch === "undefined") {
+      this.artlistLoaded = true;
+      return Promise.resolve();
+    }
+    this.manifestPromise = fetch(ARTLIST_MANIFEST_URL)
+      .then((res) => (res.ok ? (res.json() as Promise<ArtlistAudioManifest>) : null))
+      .then((manifest) => {
+        if (manifest) {
+          this.artlistManifest = manifest;
+          // Artlist에 새 SFX가 등록돼 있으면 기존 캐시 무효화해 즉시 반영
+          this.sfxBuffers.clear();
+        }
+        this.artlistLoaded = true;
+      })
+      .catch(() => {
+        this.artlistLoaded = true;
+      });
+    return this.manifestPromise;
+  }
+
+  private buildArtlistUrl(fileName: string | null | undefined): string | null {
+    if (!fileName || !fileName.trim()) return null;
+    const base = (this.artlistManifest?.basePath ?? "/assets/audio/artlist").replace(/\/+$/, "");
+    const clean = fileName.trim().replace(/^\/+/, "");
+    const ver = this.artlistManifest?.version ?? 1;
+    return `${base}/${clean}?artlist_v=${ver}`;
+  }
+
+  private resolveBgmUrl(mode: Exclude<BgmTrackMode, "OFF">): string {
+    const artlistUrl = this.buildArtlistUrl(this.artlistManifest?.bgm?.[mode]?.file);
+    return artlistUrl ?? DEFAULT_BGM_URLS[mode];
+  }
+
+  private resolveGachaUrl(): string {
+    const artlistUrl = this.buildArtlistUrl(this.artlistManifest?.bgm?.GACHA_SUMMON?.file);
+    return artlistUrl ?? DEFAULT_GACHA_URL;
+  }
+
+  private resolveSfxUrl(key: SfxKey): string {
+    const artlistUrl = this.buildArtlistUrl(this.artlistManifest?.sfx?.[key]?.file);
+    return artlistUrl ?? DEFAULT_SFX_URLS[key];
+  }
+
+  /** 현재 Artlist 음원 적용 슬롯 현황 반환 (설정·디버그 확인용) */
+  getArtlistStatus(): ArtlistAudioStatus {
+    const bgmKeys: ReadonlyArray<Exclude<BgmTrackMode, "OFF"> | "GACHA_SUMMON"> = [
+      "PEACE",
+      "WAR",
+      "CALM",
+      "LAST_STAND",
+      "GACHA_SUMMON",
+    ];
+    const sfxKeys = Object.keys(DEFAULT_SFX_URLS) as SfxKey[];
+    const appliedBgmCount = bgmKeys.filter((k) =>
+      Boolean(this.artlistManifest?.bgm?.[k]?.file?.trim())
+    ).length;
+    const appliedSfxCount = sfxKeys.filter((k) =>
+      Boolean(this.artlistManifest?.sfx?.[k]?.file?.trim())
+    ).length;
+    return {
+      loaded: this.artlistLoaded,
+      appliedBgmCount,
+      totalBgmCount: bgmKeys.length,
+      appliedSfxCount,
+      totalSfxCount: sfxKeys.length,
+    };
   }
 
   isMuted(): boolean {
@@ -157,9 +258,17 @@ class SlgSoundEngine {
     const ctx = this.getContext();
     if (!ctx) return null;
 
-    const task = fetch(SFX_URLS[key])
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
-      .then((arr) => (arr ? ctx.decodeAudioData(arr) : null))
+    const primaryUrl = this.resolveSfxUrl(key);
+    const fallbackUrl = DEFAULT_SFX_URLS[key];
+
+    const fetchAndDecode = (url: string): Promise<AudioBuffer | null> =>
+      fetch(url)
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .then((arr) => (arr ? ctx.decodeAudioData(arr) : null))
+        .catch(() => null);
+
+    const task = fetchAndDecode(primaryUrl)
+      .then((buf) => (buf ? buf : primaryUrl !== fallbackUrl ? fetchAndDecode(fallbackUrl) : null))
       .then((buf) => {
         if (buf) this.sfxBuffers.set(key, buf);
         this.loadingSfx.delete(key);
@@ -243,11 +352,26 @@ class SlgSoundEngine {
       return;
     }
 
-    const targetUrl = BGM_URLS[mode];
+    const targetUrl = this.resolveBgmUrl(mode);
+    const fallbackUrl = DEFAULT_BGM_URLS[mode];
     if (!this.bgmAudio || !this.bgmAudio.src.endsWith(targetUrl)) {
       if (this.bgmAudio) this.bgmAudio.pause();
-      this.bgmAudio = new Audio(targetUrl);
-      this.bgmAudio.loop = true;
+      const audio = new Audio(targetUrl);
+      audio.loop = true;
+      // Artlist 파일이 누락/오류 시 기본 폴백 음원으로 자동 전환
+      if (targetUrl !== fallbackUrl) {
+        audio.addEventListener(
+          "error",
+          () => {
+            if (this.bgmAudio === audio && this.bgmMode === mode) {
+              audio.src = fallbackUrl;
+              void audio.play().catch(() => undefined);
+            }
+          },
+          { once: true }
+        );
+      }
+      this.bgmAudio = audio;
     }
 
     this.bgmAudio.volume = this.bgmVolume;
@@ -259,15 +383,29 @@ class SlgSoundEngine {
     });
   }
 
-  /** 무장 뽑기(명장 등용) 웅장한 9.2초 심포니 시네마틱 테마 재생 (메인 BGM 자동 덕킹) */
+  /** 무장 뽑기(명장 등용) 시네마틱 테마 재생 (Artlist 우선 · 메인 BGM 자동 덕킹) */
   playGachaSummonEpic(): void {
     if (this.muted || typeof window === "undefined") return;
 
-    if (this.gachaAudio) {
+    const targetUrl = this.resolveGachaUrl();
+    if (this.gachaAudio && this.gachaAudioUrl === targetUrl) {
       this.gachaAudio.pause();
       this.gachaAudio.currentTime = 0;
     } else {
-      this.gachaAudio = new Audio("/assets/audio/gacha-summon-epic.mp3?v=4");
+      if (this.gachaAudio) this.gachaAudio.pause();
+      const audio = new Audio(targetUrl);
+      if (targetUrl !== DEFAULT_GACHA_URL) {
+        audio.addEventListener(
+          "error",
+          () => {
+            audio.src = DEFAULT_GACHA_URL;
+            void audio.play().catch(() => undefined);
+          },
+          { once: true }
+        );
+      }
+      this.gachaAudio = audio;
+      this.gachaAudioUrl = targetUrl;
     }
 
     if (this.bgmAudio && this.bgmMode !== "OFF") {

@@ -116,36 +116,69 @@ export function BattleReportModal({
               })}
             </div>
 
-            {/* 우측 정통 4탭 전황 뷰어 + #15 동맹 채팅 좌표 링크 공유 버튼 */}
-            {selected && (
-              <div className="space-y-2 lg:col-span-9">
-                {onShareReportToAllianceChat && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-sky-400/45 bg-sky-950/35 px-3 py-1.5 text-[11px]">
-                    <span className="font-mono text-sky-200">
-                      좌표 ({selected.targetQ}, {selected.targetR}) 전보 — 동맹원에게 클릭 가능한 좌표 링크로 공유
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playClick();
-                        onShareReportToAllianceChat(selected);
-                      }}
-                      className="flex items-center gap-1 rounded border border-sky-300/70 bg-sky-800/80 px-2.5 py-1 text-[10.5px] font-black text-white hover:bg-sky-700"
-                    >
-                      <Share2 className="h-3 w-3" />
-                      📢 동맹 채팅에 전보 공유
-                    </button>
+            {/* 우측 정통 4탭 전황 뷰어 + 한눈 피해 비교 바 + #15 동맹 채팅 좌표 링크 공유 버튼 */}
+            {selected && (() => {
+              const totalCasualties = Math.max(1, selected.attackerLosses + selected.defenderLosses);
+              // 적에게 입힌 피해(아군 처치량) 비중
+              const dealSharePct = Math.round((selected.defenderLosses / totalCasualties) * 100);
+              const exchangeRatio = (
+                selected.defenderLosses / Math.max(1, selected.attackerLosses)
+              ).toFixed(2);
+              return (
+                <div className="space-y-2 lg:col-span-9">
+                  {/* 삼국지: 천하결전 스타일 1초 판독 아군 vs 적군 교환비 비교 스트립 */}
+                  <div className="rounded-[2px] border border-[#BDA06E]/45 bg-[#141C27] px-3 py-2 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-black text-sky-300">
+                        ⚔️ 아군 격파(적 손실) {selected.defenderLosses.toLocaleString()}명
+                      </span>
+                      <span className="rounded border border-amber-400/45 bg-amber-950/50 px-2 py-0.5 font-mono text-[10px] font-black text-amber-200">
+                        교환비 {exchangeRatio}:1 · 처치 비중 {dealSharePct}%
+                      </span>
+                      <span className="font-black text-rose-300">
+                        아군 손실 {selected.attackerLosses.toLocaleString()}명 🛡️
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        className="h-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all"
+                        style={{ width: `${Math.max(4, Math.min(96, dealSharePct))}%` }}
+                      />
+                      <div
+                        className="h-full bg-gradient-to-r from-rose-600 to-rose-400 transition-all"
+                        style={{ width: `${Math.max(4, 100 - Math.max(4, Math.min(96, dealSharePct)))}%` }}
+                      />
+                    </div>
                   </div>
-                )}
-                <BattleWarReportView
-                  key={selected.id}
-                  report={selected}
-                  generals={generals}
-                  cityBountyTitle={relatedCity?.bounty?.bountyTitle ?? null}
-                  defaultTab="RESULT"
-                />
-              </div>
-            )}
+
+                  {onShareReportToAllianceChat && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-sky-400/45 bg-sky-950/35 px-3 py-1.5 text-[11px]">
+                      <span className="font-mono text-sky-200">
+                        좌표 ({selected.targetQ}, {selected.targetR}) 전보 — 동맹원에게 클릭 가능한 좌표 링크로 공유
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          onShareReportToAllianceChat(selected);
+                        }}
+                        className="flex items-center gap-1 rounded border border-sky-300/70 bg-sky-800/80 px-2.5 py-1 text-[10.5px] font-black text-white hover:bg-sky-700"
+                      >
+                        <Share2 className="h-3 w-3" />
+                        📢 동맹 채팅에 전보 공유
+                      </button>
+                    </div>
+                  )}
+                  <BattleWarReportView
+                    key={selected.id}
+                    report={selected}
+                    generals={generals}
+                    cityBountyTitle={relatedCity?.bounty?.bountyTitle ?? null}
+                    defaultTab="RESULT"
+                  />
+                </div>
+              );
+            })()}
           </div>
         )}
       </div>

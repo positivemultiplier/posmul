@@ -414,7 +414,8 @@ export class PixiWorldEngine {
       }
       this.gridGraphics.poly(flatVerts, true);
     }
-    this.gridGraphics.stroke({ width: 0.85, color: 0xf7ebd0, alpha: 0.18 });
+    // 삼국지: 천하결전 스타일 초미세 반투명 격자선 — 지형 질감이 자연스럽게 이어지게 톤 다운
+    this.gridGraphics.stroke({ width: 0.65, color: 0xf7ebd0, alpha: 0.09 });
 
     // 2. 황토·석조 중원 대도로망
     this.layerRoads.clear();
@@ -462,11 +463,11 @@ export class PixiWorldEngine {
         const flat = verts.flatMap((v) => [v.x, v.y]);
 
         if (tile.isRoad) {
-          tg.poly(flat, true).fill({ color: style.roadFillNum, alpha: 0.25 });
-          tg.poly(flat, true).stroke({ width: 1.6, color: 0xfde68a, alpha: 0.8 });
+          tg.poly(flat, true).fill({ color: style.roadFillNum, alpha: 0.20 });
+          tg.poly(flat, true).stroke({ width: 1.3, color: 0xfde68a, alpha: 0.68 });
         } else {
           tg.poly(flat, true).fill({ color: style.fillNum, alpha: style.fillAlpha });
-          tg.poly(flat, true).stroke({ width: 0.85, color: style.borderNum, alpha: 0.28 });
+          tg.poly(flat, true).stroke({ width: 0.75, color: style.borderNum, alpha: 0.22 });
         }
 
         const myGroup = ownerGroupByCoord.get(`${tile.q},${tile.r}`);
@@ -480,12 +481,13 @@ export class PixiWorldEngine {
             const p1 = verts[edge[0]];
             const p2 = verts[edge[1]];
             if (p1 && p2) {
+              // 삼국지: 천하결전 스타일 부드러운 세력색 발광 글로우 + 정교한 내곽 경계선
               tg.moveTo(p1.x, p1.y)
                 .lineTo(p2.x, p2.y)
-                .stroke({ width: 5.4, color: style.outerBorderNum, alpha: 0.84, cap: "round" });
+                .stroke({ width: 4.8, color: style.borderNum, alpha: 0.34, cap: "round" });
               tg.moveTo(p1.x, p1.y)
                 .lineTo(p2.x, p2.y)
-                .stroke({ width: 3.2, color: style.borderNum, alpha: 1.0, cap: "round" });
+                .stroke({ width: 1.9, color: style.borderNum, alpha: 0.94, cap: "round" });
             }
           }
         }
@@ -496,11 +498,12 @@ export class PixiWorldEngine {
         tile.terrain !== "RIVER" &&
         new HexCoord(tile.q, tile.r).neighbors().some((n) => friendlyKeys.has(n.key()))
       ) {
+        // 인접 개척 가능 타일은 아주 은은한 반투명 테두리만 유지해 시야 방해 제거
         const verts = getHexVertices(x, y, TILE_SIZE - 2.2);
         tg.poly(verts.flatMap((v) => [v.x, v.y]), true).stroke({
-          width: 1.4,
+          width: 1.0,
           color: 0x7dd3fc,
-          alpha: 0.55,
+          alpha: 0.22,
         });
       }
     }
@@ -542,6 +545,41 @@ export class PixiWorldEngine {
     const fg = this.layerFortressBase;
     fg.clear();
     this.layerStructures.removeChildren().forEach((c) => c.destroy());
+
+    // 6-0. 점령된 일반 영토 타일에 삼국지: 천하결전 스타일 소형 세력 깃발 배치 (시야 깔끔 · 점령 직관성)
+    for (const tile of sortedTiles) {
+      if (
+        !tile.ownerPlayerId ||
+        tile.cityId ||
+        tile.buildingType ||
+        tile.terrain === "PASS" ||
+        allReservedKeys.has(`${tile.q},${tile.r}`)
+      ) {
+        continue;
+      }
+      const owner = playersById.get(tile.ownerPlayerId);
+      if (!owner) continue;
+      const style = getTerritoryStyle({
+        ownerPlayerId: tile.ownerPlayerId,
+        ownerAllianceId: tile.ownerAllianceId ?? owner.allianceId,
+        ownerFactionType: owner.factionType,
+        ownerAiTier: owner.aiTier,
+        myPlayerId,
+        myAllianceId,
+      });
+      const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
+      // 프롭 중앙을 가리지 않게 타일 좌상단 가장자리 안쪽에 세련된 소형 세력 깃발 배치
+      const fx = x - TILE_W * 0.14;
+      const fy = y - TILE_H * 0.04;
+      // 미세 바닥 고정 점 + 은빛 깃대
+      fg.ellipse(fx, fy, 3.2, 1.5).fill({ color: 0x090d14, alpha: 0.42 });
+      fg.moveTo(fx, fy).lineTo(fx, fy - 17).stroke({ width: 1.4, color: 0xe2e8f0, alpha: 0.92 });
+      // 세력색 깃발(삼각 배너) + 금빛 꼭지
+      fg.poly([fx + 0.6, fy - 16.5, fx + 10.5, fy - 13.5, fx + 0.6, fy - 9.8], true)
+        .fill({ color: style.borderNum, alpha: 0.94 })
+        .stroke({ width: 0.7, color: 0x0f172a, alpha: 0.7 });
+      fg.circle(fx, fy - 17.5, 1.4).fill({ color: 0xfde68a, alpha: 0.95 });
+    }
 
     const sortedCities = [...cities].sort(
       (a, b) => a.centerQ + a.centerR - (b.centerQ + b.centerR) || a.centerQ - b.centerQ

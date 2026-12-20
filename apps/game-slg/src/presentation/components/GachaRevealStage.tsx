@@ -46,6 +46,7 @@ interface GachaRevealStageProps {
   readonly isSimulation: boolean;
   readonly onDone: () => void;
   readonly forceFakeOut?: boolean;
+  readonly remainToPity?: number;
   readonly onPullAgain?: () => void;
 }
 
@@ -59,6 +60,7 @@ export function GachaRevealStage({
   triggeredPity,
   isSimulation,
   onDone,
+  remainToPity,
   onPullAgain,
 }: GachaRevealStageProps) {
   const maxRarity = useMemo(() => Math.max(...items.map((i) => i.general.rarity), 3), [items]);
@@ -376,10 +378,25 @@ export function GachaRevealStage({
          ============================================================ */}
       {phase === "BOARD" && (
         <div className="relative z-20 mx-auto w-full max-w-5xl px-4">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-xl font-black text-white sm:text-2xl">등용 영웅패 공개</h2>
-              <p className="text-xs text-slate-300">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xl font-black text-white sm:text-2xl">등용 영웅패 공개</h2>
+                {fiveStarItems.length >= 2 ? (
+                  <span className="rounded-full border border-amber-300 bg-gradient-to-r from-amber-600 to-rose-600 px-3 py-0.5 text-xs font-black text-white shadow-[0_0_18px_rgba(251,191,36,0.7)]">
+                    🔥 신화 대박! 5★ {fiveStarItems.length}장 동시 강림
+                  </span>
+                ) : fiveStarItems.length === 1 ? (
+                  <span className="rounded-full border border-amber-300/80 bg-amber-500/25 px-3 py-0.5 text-xs font-black text-amber-200">
+                    ✨ 5★ 천하 명장 획득!
+                  </span>
+                ) : (
+                  <span className="rounded-full border border-slate-500/70 bg-slate-800/85 px-3 py-0.5 text-xs font-bold text-slate-200">
+                    💀 멸망전 진행 중{typeof remainToPity === "number" ? ` · 천장까지 ${remainToPity}회` : ""}
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs text-slate-300">
                 카드를 클릭해 3D로 뒤집어 보세요 · 5★ 명장은 클릭 시 3D 시네마틱 컷인이 다시 열립니다
               </p>
             </div>
@@ -397,10 +414,10 @@ export function GachaRevealStage({
                 <button
                   type="button"
                   onClick={onPullAgain}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-950/60 px-4 py-2 text-xs font-bold text-amber-200 hover:bg-amber-900/70"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300/80 bg-gradient-to-r from-amber-900/85 to-rose-900/75 px-4 py-2 text-xs font-black text-amber-100 shadow hover:brightness-115"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  다시 뽑기
+                  {items.length === 5 ? "5연속 재도전 🔥" : "다시 뽑기"}
                 </button>
               )}
               <button
