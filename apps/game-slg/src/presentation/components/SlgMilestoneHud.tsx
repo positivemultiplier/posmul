@@ -175,27 +175,19 @@ export function SlgMilestoneHud({
   };
 
   return (
-    <div className="pointer-events-auto mx-auto mt-1 flex max-w-[94vw] items-center gap-2 rounded-full border border-[#DFC186]/55 bg-[#0E1520]/90 px-3 py-1 text-[10.5px] shadow-lg backdrop-blur-md">
-      <Award className="h-3.5 w-3.5 shrink-0 text-[#FACC15]" />
-      <span className="shrink-0 font-black text-[#FEF08A]">{current.title}</span>
-      <span className="truncate text-[#DCE6F0]">
-        {current.goalLabel}{" "}
-        <strong className="font-mono text-sky-300">({status.text})</strong>
-      </span>
-      {status.done ? (
+    <div className="pointer-events-auto ml-2 mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-[#DFC186]/50 bg-[#0C121B]/82 px-2.5 py-0.5 text-[10px] shadow backdrop-blur-sm">
+      <Award className="h-3 w-3 shrink-0 text-[#FACC15]" />
+      <span className="font-bold text-[#FEF08A]">{current.title.split("·")[0]?.trim()}</span>
+      <span className="font-mono text-sky-300">{status.text}</span>
+      {status.done && (
         <button
           type="button"
           onClick={handleClaim}
-          className="flex shrink-0 animate-pulse items-center gap-1 rounded-full border border-amber-300 bg-amber-400 px-2.5 py-0.5 text-[10px] font-black text-ink-950 hover:bg-amber-300"
+          className="flex items-center gap-0.5 rounded-full bg-amber-400 px-2 py-px text-[9.5px] font-black text-ink-950 hover:bg-amber-300"
         >
-          <Gift className="h-3 w-3" />
-          보상 수령
+          <Gift className="h-2.5 w-2.5" />
+          수령
         </button>
-      ) : (
-        <span className="hidden shrink-0 items-center gap-0.5 font-mono text-[9.5px] text-emerald-300/90 sm:inline-flex">
-          <CheckCircle2 className="h-3 w-3" />
-          {current.rewardLabel}
-        </span>
       )}
     </div>
   );

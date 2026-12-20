@@ -124,7 +124,6 @@ import { SiegeVictoryBannerOverlay } from "./SiegeVictoryBannerOverlay";
 import { SLG_MILESTONES_STORAGE_KEY, SlgMilestoneHud } from "./SlgMilestoneHud";
 import { TileInspectorSheet } from "./TileInspectorSheet";
 import { TopResourceBar } from "./TopResourceBar";
-import { WorldTickerBar } from "./WorldTickerBar";
 
 const DevTestSuiteDrawer = dynamic(
   () => import("./DevTestSuiteDrawer").then((m) => m.DevTestSuiteDrawer),
@@ -1904,61 +1903,8 @@ export function GameViewportClient({
         onHomeProximityChange={setAtHomeCastleView}
       />
 
-      {/* A-1~3: 삼국지: 천하결전 상단 자원바 + 게스트 플레이 안내 배너(로컬 저장·초기화) + 전황 속보 */}
+      {/* 상단 자원바만 단일 배치 (긴 데모 띠 · 속보 티커 제거 → 레퍼런스처럼 지도 시야 90% 확보!) */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-30">
-        {isGuestPreview && (
-          <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-emerald-400/40 bg-emerald-950/90 px-3 py-1 text-[10.5px] text-emerald-50 backdrop-blur-md">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-emerald-400 px-1.5 py-px text-[9.5px] font-extrabold tracking-wider text-ink-950">
-                DEMO · PLAY
-              </span>
-              <span className="font-semibold text-emerald-100">
-                게스트 플레이 중, 기록은 이 기기에만 저장
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setModal("REPORTS")}
-                className="rounded border border-emerald-300/45 bg-ink-900/80 px-2 py-0.5 text-[10px] font-bold text-emerald-100 hover:bg-emerald-400/20"
-              >
-                전보 ({snapshot.myBattleReports.length})
-              </button>
-              <button
-                type="button"
-                onClick={handleSpawnFrontlineEnemyGarrison}
-                className="rounded border border-amber-300/45 bg-ink-900/80 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-400/20"
-              >
-                연참 적군 소환
-              </button>
-              <button
-                type="button"
-                onClick={() => siegeArena.launchCitySiegeWithNpcRetreatDemo()}
-                className="rounded border border-amber-300/45 bg-ink-900/80 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-400/20"
-              >
-                공성 아레나
-              </button>
-              {!isFirstSessionActive && (
-                <a
-                  href="/gacha-lab"
-                  className="rounded border border-amber-300/45 bg-ink-900/80 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-400/20"
-                >
-                  가챠 연출
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setResetConfirmOpen(true);
-                }}
-                className="rounded border border-rose-400/55 bg-rose-950/80 px-2 py-0.5 text-[10px] font-extrabold text-rose-100 hover:bg-rose-800/80"
-              >
-                ↺ 기록 초기화
-              </button>
-            </div>
-          </div>
-        )}
         <TopResourceBar
           season={season1Snapshot.season}
           player={snapshot.myPlayer}
@@ -1999,11 +1945,11 @@ export function GameViewportClient({
           onOpenSettings={() => setModal("SETTINGS")}
           onOpenAuth={() => setModal("AUTH")}
           onOpenDevLab={() => setDevLabOpen((v) => !v)}
+          onOpenResetGuest={isGuestPreview ? () => setResetConfirmOpen(true) : undefined}
           onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
         />
-        <WorldTickerBar cities={snapshot.cities} players={snapshot.players} />
 
-        {/* Cycle 3-2: 컴팩트 5단계 SLG 개척 마일스톤 HUD (장문 설명 없이 목표·진행도·원클릭 보상만) */}
+        {/* 초슬림 목표 알약 칩 (좌상단 소형, 지도 가림 최소화) */}
         {isGuestPreview && snapshot.myPlayer && (
           <SlgMilestoneHud
             player={snapshot.myPlayer}

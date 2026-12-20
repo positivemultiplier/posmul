@@ -345,71 +345,9 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     })
     .sort((a, b) => Number(b.isMine) - Number(a.isMine));
 
-  // === PASS 0: 권역·도로·지역 워터마크·선택·행군 경로선 (이름표와 타일 숫자 아래!) ===
+  // === PASS 0: 권역·도로·선택·행군 경로선 (주 워터마크·과다 점선 제거 → 레퍼런스처럼 지형이 시원하게 숨 쉬도록!) ===
   drawMacroCityRegionColors({ ctx, hexSize: HEX_SIZE, camera, tiles, cities, players, myPlayerId, minX, maxX, minY, maxY });
   drawRoadsAndPreviewPath({ ctx, hexSize: HEX_SIZE, camera, tiles, previewRoadSteps, selectedCoord, minX, maxX, minY, maxY, nowMs });
-
-  if (!isStrategic) {
-    // Cycle 1-3: 개척 가능 인접 전선(Frontier Highlight) — 내 영토·본성 2×2와 4방향 맞닿은 비아군 통행 가능 타일(뷰포트 내 최대 28개)
-    if (myPlayerId && !isWorldAtlas) {
-      const mePlayer = playersById.get(myPlayerId);
-      const myFriendlySet = new Set<string>();
-      if (mePlayer) {
-        for (let dq = 0; dq < 2; dq++) {
-          for (let dr = 0; dr < 2; dr++) {
-            myFriendlySet.add(`${mePlayer.homeQ + dq},${mePlayer.homeR + dr}`);
-          }
-        }
-      }
-      for (const t of tiles) {
-        if (
-          t.ownerPlayerId === myPlayerId ||
-          (myAllianceId && t.ownerAllianceId === myAllianceId)
-        ) {
-          myFriendlySet.add(`${t.q},${t.r}`);
-        }
-      }
-      if (capturingTiles) {
-        for (const ck of Object.keys(capturingTiles)) {
-          myFriendlySet.add(ck);
-        }
-      }
-      ctx.save();
-      ctx.setLineDash([4, 4]);
-      let frontierDrawn = 0;
-      for (const t of tiles) {
-        if (frontierDrawn >= 28) break;
-        if (t.terrain === "MOUNTAIN" || t.terrain === "RIVER") continue;
-        const tk = `${t.q},${t.r}`;
-        if (myFriendlySet.has(tk)) continue;
-        const touchesFriendly = SQUARE_DIRECTIONS.some((d) =>
-          myFriendlySet.has(`${t.q + d.dq},${t.r + d.dr}`)
-        );
-        if (!touchesFriendly) continue;
-        const { x, y } = new HexCoord(t.q, t.r).toPixel(HEX_SIZE);
-        if (x < minX || x > maxX || y < minY || y > maxY) continue;
-        drawHexOutline(ctx, x, y, HEX_SIZE - 2.5, "rgba(250, 204, 21, 0.34)", 1.3);
-        frontierDrawn += 1;
-      }
-      ctx.setLineDash([]);
-      ctx.restore();
-    }
-
-    ctx.save();
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    for (const prov of PROVINCE_LABELS) {
-      const { x, y } = new HexCoord(prov.q, prov.r).toPixel(HEX_SIZE);
-      if (x < minX || x > maxX || y < minY || y > maxY) continue;
-      ctx.fillStyle = "rgba(255, 250, 235, 0.22)";
-      ctx.font = "900 18px sans-serif";
-      ctx.fillText(prov.title, x, y);
-      ctx.fillStyle = "rgba(223, 193, 134, 0.40)";
-      ctx.font = "600 9.5px sans-serif";
-      ctx.fillText(prov.sub, x, y + 16);
-    }
-    ctx.restore();
-  }
 
   if (selectedCoord) {
     const { x, y } = new HexCoord(selectedCoord.q, selectedCoord.r).toPixel(HEX_SIZE);
@@ -476,15 +414,15 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
                 : "#E2E8F0",
           lineWidth: zoomLod.useThickRouteOnly
             ? cm.isMine
-              ? 5.4
-              : 3.0
+              ? 3.2
+              : 1.8
             : cm.isMine
-              ? 3.8
-              : 1.5,
+              ? 2.0
+              : 1.2,
           dashed: cm.isDefeatReturn && !zoomLod.useThickRouteOnly,
           nowMs,
           speedDivisor: cm.isReturn ? 16 : 24,
-          opacity: cm.isMine ? 0.96 : zoomLod.useThickRouteOnly ? 0.42 : 0.22,
+          opacity: cm.isMine ? 0.92 : zoomLod.useThickRouteOnly ? 0.38 : 0.26,
         });
       }
     }
@@ -627,37 +565,23 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     });
     const hallLv = p.buildings.hall ?? 1;
     const compactNick = p.nickname.replace(/^\[DEMO\]\s*/i, "");
-    // #2 내 주성 식별: 내 주성에만 "내 주성 Lv.N" 통합 마커 — 건물 본체 바로 아래에 깃발+이름표를 한 덩어리로 집중!
-    const tag = isPrioritySelf ? `🚩 내 주성 Lv.${hallLv} · ${compactNick}` : `Lv.${hallLv} ${compactNick}`;
-    const circleChar =
-      style.relation === "SELF"
-        ? "주"
-        : style.relation === "ALLY"
-          ? "맹"
-          : style.relation === "NEUTRAL_WARLORD"
-            ? "벌"
-            : "군";
-    const iconPad = 20;
+    // 레퍼런스 스타일 초슬림 본성 이름표: 박스·상태 알약·원형 배지 전부 제거 → 깔끔한 외곽선 텍스트 1줄!
+    const tag = isPrioritySelf ? `내 주성` : compactNick.slice(0, 4);
 
-    // 내 주성 본체 외곽 세력색·황금 맥동 다이아몬드 테두리 (북쪽 멀리 뜬 분리 깃발 제거 → 본체 중심으로 집중!)
     if (isPrioritySelf) {
-      const pulse = 0.65 + 0.35 * Math.sin(nowMs / 420);
       ctx.save();
-      drawHexOutline(ctx, x, y, HEX_SIZE * 1.90, "#38BDF8", 2.4);
-      drawHexOutline(ctx, x, y, HEX_SIZE * 1.82, `rgba(250, 204, 21, ${pulse.toFixed(2)})`, 1.8);
+      drawHexOutline(ctx, x, y, HEX_SIZE * 1.88, "rgba(56, 189, 248, 0.72)", 1.8);
       ctx.restore();
     }
 
-    // 한글 포함 정확한 실측 폭 계산 + 좌측 원형 세력 아이콘 여백 확보!
-    ctx.font = isPrioritySelf ? "900 9.5px sans-serif" : "bold 9.5px sans-serif";
-    const w = Math.max(isPrioritySelf ? 132 : 88, Math.ceil(ctx.measureText(tag).width) + 18 + iconPad);
-    const h = isPrioritySelf ? 22 : 20;
+    ctx.font = isPrioritySelf ? "900 11.5px sans-serif" : "bold 10px sans-serif";
+    const w = Math.max(46, Math.ceil(ctx.measureText(tag).width) + 10);
+    const h = 16;
 
     const halfWpx = (w * camera.zoom) / 2;
     const clampedSx = Math.max(safeLeft + halfWpx, Math.min(safeRight - halfWpx, centerSx));
     const rawDrawX = (clampedSx - width / 2 - camera.x) / camera.zoom - w / 2;
-    // #2: 내 주성 이름표를 본체 바로 아래(HEX_SIZE * 0.44)로 붙여 본체와 분리되지 않게 집중!
-    const rawTopY = y + (isPrioritySelf ? HEX_SIZE * 0.44 : HEX_SIZE * 0.82);
+    const rawTopY = y + (isPrioritySelf ? HEX_SIZE * 0.44 : HEX_SIZE * 0.65);
     const rawTopSy = height / 2 + camera.y + rawTopY * camera.zoom;
     const clampedTopSy = Math.max(safeTop, Math.min(safeBottom - h * camera.zoom, rawTopSy));
     const clampedTopY = (clampedTopSy - height / 2 - camera.y) / camera.zoom;
@@ -673,115 +597,40 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         });
     if (!placed) return;
 
-    // #5: 내 주성 이름표 실제 렌더 영역을 히트테스트용으로 기록 (상태 배지 상단 16px 포함)
     if (isPrioritySelf) {
       onRecordMyHomeLabelRect?.({
-        x: placed.x - 4,
-        y: placed.y - 16,
-        w: w + 8,
-        h: h + 20,
+        x: placed.x - 10,
+        y: placed.y - 8,
+        w: w + 20,
+        h: h + 16,
       });
     }
 
-    // D-9: 상태 배지(내 주성 / 주둔)를 이름표 바로 위에 표시!
-    const homeStatus = isPrioritySelf
-      ? { text: "👑 내 주성", color: "#FEF08A", bg: "rgba(3, 105, 161, 0.96)" }
-      : p.factionType === "AI"
-        ? { text: "주둔", color: style.hex, bg: "rgba(24, 16, 38, 0.90)" }
-        : null;
-    if (homeStatus) {
-      ctx.font = "900 7.5px sans-serif";
-      const sw = Math.max(28, Math.ceil(ctx.measureText(homeStatus.text).width) + 8);
-      const sx = placed.x + w / 2 - sw / 2;
-      const sy = placed.y - 12.5;
-      ctx.fillStyle = homeStatus.bg;
-      ctx.beginPath();
-      ctx.roundRect(sx, sy, sw, 11, 5);
-      ctx.fill();
-      ctx.strokeStyle = homeStatus.color;
-      ctx.lineWidth = 0.95;
-      ctx.stroke();
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = homeStatus.color;
-      ctx.fillText(homeStatus.text, placed.x + w / 2, sy + 5.7);
-    }
-
-    ctx.fillStyle = "rgba(14, 20, 28, 0.95)";
-    ctx.beginPath();
-    ctx.roundRect(placed.x, placed.y, w, h, 4);
-    ctx.fill();
-    ctx.strokeStyle = style.hex;
-    ctx.lineWidth = style.relation === "SELF" ? 1.8 : 1.4;
-    ctx.stroke();
-
-    // D-10: 원형 세력 아이콘 이름표로 통일!
-    const cr = 7.2;
-    const icx = placed.x + cr + 3.5;
-    const icy = placed.y + h / 2;
-    ctx.fillStyle = style.hex;
-    ctx.beginPath();
-    ctx.arc(icx, icy, cr, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#0F172A";
-    ctx.lineWidth = 1.1;
-    ctx.stroke();
-    ctx.fillStyle = "#0B1120";
-    ctx.font = "900 8px sans-serif";
+    ctx.save();
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(circleChar, icx, icy + 0.3);
-
-    ctx.fillStyle = style.relation === "SELF" ? "#E0F2FE" : style.hex;
-    ctx.font = "bold 9.5px sans-serif";
-    ctx.fillText(tag, placed.x + iconPad + (w - iconPad) / 2, placed.y + h / 2 + 0.2);
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 3.4;
+    ctx.strokeStyle = "rgba(6, 10, 16, 0.94)";
+    ctx.strokeText(tag, placed.x + w / 2, placed.y + h / 2);
+    ctx.fillStyle = style.relation === "SELF" ? "#FEF08A" : "#E9D5FF";
+    ctx.fillText(tag, placed.x + w / 2, placed.y + h / 2);
+    ctx.restore();
   };
 
-  // 중앙 밀집 구역에서 스프라이트가 내 부대 이름표·병력수를 덮지 않도록
-  // Pass 1에서는 내 부대/내 본성 영역을 labelRegistry에 우선 예약만 하고, 실제 그리기는 Pass 3.5(스프라이트 위)에서 실행!
   const deferredSelfLabelDraws: Array<() => void> = [];
 
   if (!isStrategic) {
-    // 1순위: 내 본성 + 내 주둔 부대 + 내 행군 이름표 (충돌 영역 최우선 점유)
+    // 1순위: 내 본성만 최우선 예약 (행군 하단 박스는 제거하고 부대 머리 위 이름+타이머로 단일화!)
     for (const p of players) {
       if (p.id === myPlayerId) {
         deferredSelfLabelDraws.push(() => drawPlayerHomePlate(p, true));
-        // 본성 이름표 박스 사전 예약 (보스·성채·AI가 침범 불가)
         const p0 = new HexCoord(p.homeQ, p.homeR).toPixel(HEX_SIZE);
         const p1 = new HexCoord(p.homeQ + 1, p.homeR + 1).toPixel(HEX_SIZE);
         const hx = (p0.x + p1.x) * 0.5;
         const hy = (p0.y + p1.y) * 0.5 + HEX_SIZE * 0.44;
-        labelRegistry.reserve(hx - 68, hy, 136, 22, LABEL_PRIORITY.MY_UNIT);
+        labelRegistry.reserve(hx - 32, hy, 64, 18, LABEL_PRIORITY.MY_UNIT);
       }
-    }
-    // 내 주둔 부대 이름표 영역 최우선 예약 후 Pass 3.5에서 스프라이트 위에 선명히 그림!
-    for (const sq of garrisonedSquads) {
-      if (sq.side === "ENEMY") continue;
-      const { x, y } = new HexCoord(sq.q, sq.r).toPixel(HEX_SIZE);
-      labelRegistry.reserve(x - 62, y + 12, 124, 17, LABEL_PRIORITY.MY_UNIT);
-    }
-    for (const cm of computedMarches) {
-      if (!cm.isMine || cm.isClashPhase || cm.isRematch) continue;
-      const tagText = `${cm.march.commanderName ?? "부대"} ${cm.isDefeatReturn ? "패퇴" : cm.isReturn ? "귀환" : "행군"}`;
-      ctx.font = "bold 8.5px sans-serif";
-      const tagW = Math.max(66, Math.ceil(ctx.measureText(tagText).width) + 14);
-      const placedTag = labelRegistry.place(cm.curX - tagW / 2, cm.curY + 12, tagW, 15, {
-        priority: LABEL_PRIORITY.MY_UNIT,
-      });
-      deferredSelfLabelDraws.push(() => {
-        ctx.fillStyle = cm.isDefeatReturn ? "rgba(69, 18, 10, 0.94)" : "rgba(14, 24, 42, 0.95)";
-        ctx.beginPath();
-        ctx.roundRect(placedTag.x, placedTag.y, tagW, 15, 3);
-        ctx.fill();
-        ctx.strokeStyle = cm.isDefeatReturn ? "#FB923C" : "#60A5FA";
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-        ctx.fillStyle = cm.isDefeatReturn ? "#FED7AA" : "#DBEAFE";
-        ctx.font = "bold 8.5px sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(tagText, placedTag.x + tagW / 2, placedTag.y + 7.5);
-      });
     }
 
     // 2순위: 월드 보스 이름표
@@ -1053,7 +902,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   }
 
   if (!isStrategic) {
-    // 4순위: AI 본성 · AI 주둔 군단 · AI 행군 이름표 (겹치면 자동 숨김!)
+    // 4순위: AI 본성 · AI 주둔 군단 이름표 (AI 행군 하단 긴 박스 제거 → 부대 머리 위 짧은 이름 1단어로 통일!)
     for (const p of players) {
       if (p.id !== myPlayerId) drawPlayerHomePlate(p, false);
     }
@@ -1070,45 +919,6 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       "LABELS_ONLY",
       { zoom: camera.zoom, sideFilter: "ENEMY_ONLY" }
     );
-    for (const cm of computedMarches) {
-      if (cm.isMine || cm.isClashPhase || cm.isRematch) continue;
-      const marchOwner = playersById.get(cm.march.playerId);
-      const isOtherHuman = marchOwner?.factionType === "USER";
-      const roleMeta = cm.role ? AI_ROLE_VISUALS[cm.role] : null;
-      const rolePrefix = isOtherHuman
-        ? `[${marchOwner?.nickname ?? "군주"}] `
-        : roleMeta
-          ? `[AI·${roleMeta.icon}${roleMeta.label}] `
-          : "[AI] ";
-      const tagText = `${rolePrefix}${cm.march.commanderName ?? "부대"}`;
-      ctx.font = "bold 8.5px sans-serif";
-      const tagW = Math.max(72, Math.ceil(ctx.measureText(tagText).width) + 14);
-      const placedTag = labelRegistry.tryPlace(cm.curX - tagW / 2, cm.curY + 12, tagW, 15, {
-        priority: isOtherHuman ? LABEL_PRIORITY.SIEGE_TARGET : LABEL_PRIORITY.AI_UNIT,
-        maxShiftSteps: 1,
-        hideOnOverlap: true,
-      });
-      if (!placedTag) continue;
-      ctx.fillStyle = cm.isDefeatReturn
-        ? "rgba(69, 18, 10, 0.92)"
-        : isOtherHuman
-          ? "rgba(15, 23, 42, 0.94)"
-          : "rgba(18, 16, 28, 0.92)";
-      ctx.beginPath();
-      ctx.roundRect(placedTag.x, placedTag.y, tagW, 15, 3);
-      ctx.fill();
-      ctx.strokeStyle = cm.isDefeatReturn
-        ? "#FB923C"
-        : isOtherHuman
-          ? marchOwner?.colorHex ?? "#38BDF8"
-          : roleMeta?.badgeColor ?? cm.styleHex;
-      ctx.lineWidth = isOtherHuman ? 1.5 : 1.1;
-      ctx.stroke();
-      ctx.fillStyle = cm.isDefeatReturn ? "#FED7AA" : isOtherHuman ? "#E0F2FE" : "#F5D0FE";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(tagText, placedTag.x + tagW / 2, placedTag.y + 7.5);
-    }
   }
 
   // === PASS 2: 타일 레벨 숫자 & 막사 복귀·재출격 타이머 (경로선·건물 프롭 위 + 이름표 회피!) ===
@@ -1140,64 +950,37 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
       const tileKey = `${tile.q},${tile.r}`;
 
-      // 막사(FORT) / 둔전(TUNTIAN) 상단 배지 + #7 타 플레이어 막사 이름표·세력색·병력 규모 표시 (런타임 타원 그림자 제거)
+      // 막사(FORT) / 둔전(TUNTIAN): 박스 삭제 → 레퍼런스처럼 깔끔한 외곽선 2글자("막사" / "둔전") + 복귀 중일 때만 밑에 00:14!
       if (tile.buildingType === "FORT" || tile.buildingType === "TUNTIAN") {
         const returnSec = returningToFortSec.get(tileKey);
-        const fortOwner = tile.ownerPlayerId ? playersById.get(tile.ownerPlayerId) : null;
-        const isOtherHumanFort = Boolean(
-          tile.buildingType === "FORT" && fortOwner && fortOwner.id !== myPlayerId && fortOwner.factionType === "USER"
-        );
-        const bText =
-          tile.buildingType === "FORT"
-            ? isOtherHumanFort && fortOwner
-              ? `[${fortOwner.nickname}] 막사 · 병력 ${Math.max(tile.garrisonPower, 600).toLocaleString()}`
-              : returnSec !== undefined
-                ? `막사 · 복귀 ${returnSec}s`
-                : "막사 · 회복 30/분"
-            : "둔전";
-        ctx.font = "bold 8.5px sans-serif";
-        const bw = Math.max(36, Math.ceil(ctx.measureText(bText).width) + 12);
-        const bh = 14;
-        const desiredBx = x - bw / 2;
-        const desiredBy = y - HEX_SIZE * 0.72;
-        const placedB = labelRegistry.tryPlace(desiredBx, desiredBy, bw, bh, {
-          priority: LABEL_PRIORITY.SIEGE_TARGET,
-          maxShiftSteps: 2,
-          hideOnOverlap: false,
-          preferUpFirst: true,
-        });
-        if (placedB) {
-          ctx.fillStyle =
-            tile.buildingType === "FORT"
-              ? isOtherHumanFort
-                ? "rgba(15, 23, 42, 0.95)"
-                : returnSec !== undefined
-                  ? "rgba(154, 52, 18, 0.95)"
-                  : "rgba(30, 58, 138, 0.94)"
-              : "rgba(6, 78, 59, 0.92)";
-          ctx.beginPath();
-          ctx.roundRect(placedB.x, placedB.y, bw, bh, 3.5);
-          ctx.fill();
-          ctx.strokeStyle = isOtherHumanFort
-            ? fortOwner?.colorHex ?? "#F59E0B"
-            : returnSec !== undefined
-              ? "#FDBA74"
-              : "#93C5FD";
-          ctx.lineWidth = isOtherHumanFort ? 1.5 : 1.0;
-          ctx.stroke();
-          ctx.fillStyle = isOtherHumanFort ? "#F8FAFC" : "#FEF08A";
-          ctx.fillText(bText, placedB.x + bw / 2, placedB.y + bh / 2 + 0.3);
+        const bText = tile.buildingType === "FORT" ? "막사" : "둔전";
+        ctx.font = "900 9.5px sans-serif";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = 3.0;
+        ctx.strokeStyle = "rgba(6, 10, 16, 0.92)";
+        ctx.strokeText(bText, x, y - HEX_SIZE * 0.54);
+        ctx.fillStyle = "#F8FAFC";
+        ctx.fillText(bText, x, y - HEX_SIZE * 0.54);
+        if (returnSec !== undefined) {
+          const rm = Math.floor(returnSec / 60);
+          const rs = returnSec % 60;
+          const tStr = `${String(rm).padStart(2, "0")}:${String(rs).padStart(2, "0")}`;
+          ctx.font = "bold 9px monospace";
+          ctx.lineWidth = 2.6;
+          ctx.strokeText(tStr, x, y - HEX_SIZE * 0.54 + 11);
+          ctx.fillStyle = "#FEF08A";
+          ctx.fillText(tStr, x, y - HEX_SIZE * 0.54 + 11);
         }
       }
 
-      // 기본/확대 줌 토지 레벨 숫자 (경로선 위, 이름표·프롭 가림 0건 보장!)
+      // 레퍼런스 스타일 토지 레벨 숫자: 검은 캡슐 박스 완전 삭제! Lv.3 이상 주요 자원지에만 부드러운 그림자 외곽선 숫자 표시!
       if (!showTileLevels) continue;
       if (
         tile.terrain === "PLAIN" ||
         tile.terrain === "MOUNTAIN" ||
         tile.terrain === "RIVER" ||
         tile.terrain === "CITY" ||
-        tile.resourceLevel <= 0
+        tile.resourceLevel < 3
       ) {
         continue;
       }
@@ -1205,37 +988,17 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       if (occupiedUnitKeys.has(tileKey)) continue;
 
       const text = `${tile.resourceLevel}`;
-      const capW = 19;
-      const capH = 14;
-      // 타일 하단 꼭짓점 우선 → 이름표와 겹치면 좌/우 꼭짓점 빈 공간으로 자동 회피!
-      const candidateOffsets: ReadonlyArray<readonly [number, number]> = [
-        [0, HEX_SIZE * 0.42],
-        [HEX_SIZE * 0.42, HEX_SIZE * 0.12],
-        [-HEX_SIZE * 0.42, HEX_SIZE * 0.12],
-      ];
-      let chosenX: number | null = null;
-      let chosenY: number | null = null;
-      for (const [ox, oy] of candidateOffsets) {
-        const cx = x + ox;
-        const cy = y + oy;
-        if (!labelRegistry.overlaps(cx - capW / 2, cy - capH / 2, capW, capH, 2)) {
-          chosenX = cx;
-          chosenY = cy;
-          break;
-        }
-      }
-      if (chosenX === null || chosenY === null) continue;
+      const chosenX = x;
+      const chosenY = y + HEX_SIZE * 0.32;
+      if (labelRegistry.overlaps(chosenX - 8, chosenY - 6, 16, 12, 1)) continue;
 
-      ctx.fillStyle = "rgba(8, 12, 18, 0.90)";
-      ctx.beginPath();
-      ctx.roundRect(chosenX - capW / 2, chosenY - capH / 2, capW, capH, 4);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
-      ctx.lineWidth = 0.8;
-      ctx.stroke();
-      ctx.font = tile.resourceLevel >= 8 ? "900 11px sans-serif" : "bold 10px sans-serif";
-      ctx.fillStyle = getLevelColor(tile.resourceLevel);
-      ctx.fillText(text, chosenX, chosenY + 0.5);
+      ctx.font = tile.resourceLevel >= 8 ? "900 11.5px sans-serif" : "bold 10.5px sans-serif";
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 2.8;
+      ctx.strokeStyle = "rgba(6, 10, 16, 0.88)";
+      ctx.strokeText(text, chosenX, chosenY);
+      ctx.fillStyle = tile.resourceLevel >= 7 ? "#FEF08A" : "#E5E7EB";
+      ctx.fillText(text, chosenX, chosenY);
     }
     ctx.restore();
   }
@@ -1459,117 +1222,52 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       ctx.restore();
     }
 
-    // 전략 줌(0.50x)에서는 초상 칩·도착 타이머를 숨기고 군단 덩어리(스프라이트 + 경로선)만 깔끔히 표시!
+    // 전략 줌(0.50x)에서는 이름·타이머를 숨기고 스프라이트 + 경로선만 깔끔히 표시!
     if (isStrategic) continue;
 
-    // C-11: 행군 부대 병종 구분 배지 (기병/보병/궁병/창병 한눈에 식별!)
-    const troopMeta =
-      troopType === "CAVALRY"
-        ? { label: "기", bg: "#1D4ED8", border: "#93C5FD" }
-        : troopType === "ARCHER"
-          ? { label: "궁", bg: "#047857", border: "#6EE7B7" }
-          : troopType === "SPEAR"
-            ? { label: "창", bg: "#0E7490", border: "#67E8F9" }
-            : troopType === "SIEGE"
-              ? { label: "공", bg: "#B45309", border: "#FCD34D" }
-              : { label: "보", bg: "#92400E", border: "#FDE68A" };
-    const badgeX = cm.curX + unitSz * 0.28;
-    const badgeY = cm.curY - unitSz * 0.14 + cm.bounceY;
-    ctx.save();
-    ctx.fillStyle = troopMeta.bg;
-    ctx.beginPath();
-    ctx.arc(badgeX, badgeY, 7.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = troopMeta.border;
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "900 8.5px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(troopMeta.label, badgeX, badgeY + 0.4);
-    ctx.restore();
-
-    const chipX = marchUnitImg ? cm.curX - unitSz * 0.32 : cm.curX;
-    const chipY = marchUnitImg ? cm.curY - unitSz * 0.46 + cm.bounceY : cm.curY + cm.bounceY;
-
-    if (!marchUnitImg) {
-      ctx.save();
-      ctx.translate(cm.curX, cm.curY + cm.bounceY);
-      ctx.rotate(cm.angle);
-      ctx.fillStyle = isMine ? "#3B82F6" : cm.styleHex;
-      ctx.beginPath();
-      ctx.moveTo(avatarR + 8, 0);
-      ctx.lineTo(avatarR + 1, -5);
-      ctx.lineTo(avatarR + 1, 5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(chipX, chipY, avatarR - 1, 0, Math.PI * 2);
-    ctx.clip();
-    if (cm.portraitImg) {
-      ctx.drawImage(cm.portraitImg, chipX - avatarR, chipY - avatarR, avatarR * 2, avatarR * 2);
-    } else {
-      ctx.fillStyle = isDefeatReturn ? "#9A3412" : isMine ? "#1D4ED8" : "#581C87";
-      ctx.fillRect(chipX - avatarR, chipY - avatarR, avatarR * 2, avatarR * 2);
-      ctx.fillStyle = "#FFFBEB";
-      ctx.font = "bold 10.5px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText((march.commanderName ?? "군").slice(0, 1), chipX, chipY);
-    }
-    ctx.restore();
-
-    ctx.strokeStyle = isDefeatReturn ? "#FB923C" : isMine ? "#60A5FA" : cm.styleHex;
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.arc(chipX, chipY, avatarR, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // 도착 타이머: 귀환/후퇴/행군을 아이콘으로 명확히 구분 (겹치면 내 부대 최우선!)
-    const timerText = isDefeatReturn
-      ? `↩ 후퇴 ${cm.remainSec}s`
-      : isReturn
-        ? `🏠 귀환 ${cm.remainSec}s`
-        : `⚔ ${cm.remainSec}s`;
-    ctx.font = "900 8.5px monospace";
-    const timerW = Math.max(46, Math.ceil(ctx.measureText(timerText).width) + 10);
-    const timerH = 14;
-    const timerX = cm.curX - timerW / 2;
-    const timerY = cm.curY - unitSz * 0.78 + cm.bounceY;
-    const placedTimer = timerRegistry.tryPlace(timerX, timerY, timerW, timerH, {
-      priority: isMine ? LABEL_PRIORITY.MY_UNIT : LABEL_PRIORITY.AI_UNIT,
-      maxShiftSteps: isMine ? 2 : 0,
-      hideOnOverlap: !isMine,
-      gap: 4,
-    });
+    // 레퍼런스 스타일(꿈토 / 02:44): 병종 원형 배지 · 초상 칩 · 검은 알약 타이머 박스 전부 제거!
+    // 부대 스프라이트 머리 바로 위에 깔끔한 외곽선 이름 1단어 + (내 부대만) 바로 아래 MM:SS 타이머!
+    const shortName = (march.commanderName ?? "부대").slice(0, 4);
+    const rm = Math.floor(cm.remainSec / 60);
+    const rs = cm.remainSec % 60;
+    const clockStr = `${String(rm).padStart(2, "0")}:${String(rs).padStart(2, "0")}`;
+    const labelW = Math.max(40, shortName.length * 11 + 8);
+    const labelH = isMine ? 24 : 13;
+    const placedTimer = timerRegistry.tryPlace(
+      cm.curX - labelW / 2,
+      cm.curY - unitSz * 0.76 + cm.bounceY,
+      labelW,
+      labelH,
+      {
+        priority: isMine ? LABEL_PRIORITY.MY_UNIT : LABEL_PRIORITY.AI_UNIT,
+        maxShiftSteps: isMine ? 2 : 0,
+        hideOnOverlap: !isMine,
+        gap: 3,
+      }
+    );
     if (!placedTimer) continue;
 
-    ctx.fillStyle = isDefeatReturn
-      ? "rgba(124, 45, 18, 0.94)"
-      : isReturn && isMine
-        ? "rgba(6, 78, 59, 0.94)"
-        : "rgba(8, 12, 20, 0.92)";
-    ctx.beginPath();
-    ctx.roundRect(placedTimer.x, placedTimer.y, timerW, timerH, 7);
-    ctx.fill();
-    ctx.strokeStyle = isDefeatReturn
-      ? "#FB923C"
-      : isReturn && isMine
-        ? "#34D399"
-        : isMine
-          ? "#60A5FA"
-          : cm.styleHex;
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.fillStyle = isReturn && !isDefeatReturn ? "#A7F3D0" : "#FEF08A";
+    const tx = placedTimer.x + labelW / 2;
+    const ty = placedTimer.y + 6;
+    ctx.save();
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(timerText, placedTimer.x + timerW / 2, placedTimer.y + timerH / 2 + 0.2);
+    ctx.lineJoin = "round";
+    ctx.font = "900 10.5px sans-serif";
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = "rgba(6, 10, 16, 0.94)";
+    ctx.strokeText(shortName, tx, ty);
+    ctx.fillStyle = isDefeatReturn ? "#FDBA74" : isMine ? "#93C5FD" : "#E9D5FF";
+    ctx.fillText(shortName, tx, ty);
+
+    if (isMine) {
+      ctx.font = "bold 9.5px monospace";
+      ctx.lineWidth = 2.8;
+      ctx.strokeText(clockStr, tx, ty + 11.5);
+      ctx.fillStyle = isDefeatReturn ? "#FED7AA" : isReturn ? "#A7F3D0" : "#F8FAFC";
+      ctx.fillText(clockStr, tx, ty + 11.5);
+    }
+    ctx.restore();
   }
 
   // === PASS 3.5: 내 부대 이름표·병력수 & 내 본성 (스프라이트 위에 그려 중앙 밀집 구역 가림 0건 보장!) ===
@@ -1794,33 +1492,12 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         const bob = Math.sin(nowMs / 130 + ex) * 1.4;
         ctx.fillStyle = "#1D4ED8";
         ctx.beginPath();
-        ctx.arc(ramX + ex, ramY + ey + bob, 5.2, 0, Math.PI * 2);
+        ctx.arc(ramX + ex, ramY + ey + bob, 4.5, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = "#93C5FD";
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-        ctx.fillStyle = "#FFFFFF";
-        ctx.font = "900 7px sans-serif";
-        ctx.fillText("호", ramX + ex, ramY + ey + bob + 0.3);
       }
-
-      const label = `🪵 충차 호위 ${prog}/${c.convoyTarget ?? 100}${c.oneTickReady ? " · 1틱 준비!" : ""}`;
-      ctx.font = "bold 9px sans-serif";
-      const lw = Math.max(96, Math.ceil(ctx.measureText(label).width) + 14);
-      ctx.fillStyle = "rgba(18, 22, 32, 0.92)";
-      ctx.beginPath();
-      ctx.roundRect(x - lw / 2, y + HEX_SIZE * 0.95, lw, 16, 4);
-      ctx.fill();
-      ctx.strokeStyle = c.oneTickReady ? "#34D399" : "#FACC15";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-      ctx.fillStyle = c.oneTickReady ? "#A7F3D0" : "#FEF08A";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(label, x, y + HEX_SIZE * 0.95 + 8);
     }
 
-    // #13 도로 건설 3단계 + 공병 작업/남은 시간 & #14 병목(관문·나루·잔도) 전용 지형 장식 (프레임당 최대 18개 상한!)
+    // 도로 건설 진행 막대 (긴 텍스트 박스 제거) & 병목 지형 벡터 장식만 표시 (하단 텍스트 박스 제거!)
     let strategicBadgeDrawn = 0;
     for (const tile of tiles) {
       if (strategicBadgeDrawn >= 18) break;
@@ -1829,39 +1506,17 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const key = `${tile.q},${tile.r}`;
       const rp = roadProjByKey.get(key);
       if (rp && rp.status === "BUILDING" && rp.currentPoints > 0) {
-        const contribCount = Object.keys(rp.contributors ?? {}).length;
         const pct = Math.min(99, Math.round((rp.currentPoints / Math.max(1, rp.requiredPoints)) * 100));
-        const phaseTxt = pct < 34 ? "1단계 측량" : pct < 67 ? "2단계 자갈" : "3단계 포장";
-        const remainSec = Math.max(5, Math.round(((100 - pct) / 100) * 60 / Math.max(1, contribCount)));
-
-        // 타일 위 단계별 건설 장식 (말뚝/자갈/포장 막대)
-        ctx.fillStyle = pct < 34 ? "#A16207" : pct < 67 ? "#64748B" : "#CBD5E1";
-        ctx.fillRect(x - 14, y - 3, Math.round(28 * (pct / 100)), 6);
-        ctx.strokeStyle = "#38BDF8";
-        ctx.lineWidth = 1.0;
-        ctx.strokeRect(x - 14, y - 3, 28, 6);
-
-        const rText = `⚒️ ${phaseTxt} ${pct}% · 약 ${remainSec}s (${contribCount}명)`;
-        ctx.font = "bold 8px sans-serif";
-        const rw = Math.max(88, Math.ceil(ctx.measureText(rText).width) + 10);
-        ctx.fillStyle = "rgba(12, 24, 42, 0.94)";
-        ctx.beginPath();
-        ctx.roundRect(x - rw / 2, y - HEX_SIZE * 0.56, rw, 14, 3);
-        ctx.fill();
-        ctx.strokeStyle = "#38BDF8";
-        ctx.lineWidth = 1.1;
-        ctx.stroke();
-        ctx.fillStyle = "#BAE6FD";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(rText, x, y - HEX_SIZE * 0.56 + 7);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.7)";
+        ctx.fillRect(x - 14, y - 3, 28, 5);
+        ctx.fillStyle = "#38BDF8";
+        ctx.fillRect(x - 14, y - 3, Math.round(28 * (pct / 100)), 5);
         strategicBadgeDrawn += 1;
         continue;
       }
 
       const choke = classifyChokepointTile(tile, tileByKey);
       if (choke) {
-        // #14: 관문(성문 아치) · 나루(목교 널빤지) · 잔도(협곡 목책) 전용 벡터 장식!
         if (choke.kind === "PASS") {
           ctx.fillStyle = "#78350F";
           ctx.strokeStyle = "#F59E0B";
@@ -1870,55 +1525,21 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
           ctx.roundRect(x - 12, y - 6, 24, 12, 3);
           ctx.fill();
           ctx.stroke();
-          ctx.fillStyle = "#1E1B18";
-          ctx.beginPath();
-          ctx.arc(x, y + 6, 5, Math.PI, 0);
-          ctx.fill();
         } else if (choke.kind === "FORD") {
           ctx.strokeStyle = "#92400E";
-          ctx.lineWidth = 3.2;
+          ctx.lineWidth = 3.0;
           ctx.beginPath();
           ctx.moveTo(x - 12, y);
           ctx.lineTo(x + 12, y);
           ctx.stroke();
-          ctx.strokeStyle = "#7DD3FC";
-          ctx.lineWidth = 1.1;
-          ctx.beginPath();
-          ctx.moveTo(x - 10, y + 5);
-          ctx.lineTo(x + 10, y + 5);
-          ctx.stroke();
-        } else {
-          ctx.strokeStyle = "#A78BFA";
-          ctx.lineWidth = 2.0;
-          ctx.setLineDash([4, 3]);
-          ctx.beginPath();
-          ctx.moveTo(x - 12, y - 4);
-          ctx.lineTo(x + 12, y + 4);
-          ctx.stroke();
-          ctx.setLineDash([]);
         }
-
-        const cText = `${choke.kind === "PASS" ? "⛩" : choke.kind === "FORD" ? "🌉" : "⛰"} ${choke.shortBadge}`;
-        ctx.font = "900 8.5px sans-serif";
-        const cw = Math.max(36, Math.ceil(ctx.measureText(cText).width) + 10);
-        ctx.fillStyle = "rgba(15, 18, 28, 0.92)";
-        ctx.beginPath();
-        ctx.roundRect(x - cw / 2, y + HEX_SIZE * 0.25, cw, 13, 3);
-        ctx.fill();
-        ctx.strokeStyle = choke.colorHex;
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-        ctx.fillStyle = choke.colorHex;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(cText, x, y + HEX_SIZE * 0.25 + 6.5);
         strategicBadgeDrawn += 1;
       }
     }
     ctx.restore();
   }
 
-  // === PASS 4-C: 진행 중인 3분 토지 점령 원형 게이지 + 적 AI 방해 부대 난입 경로 & 방어 교전! ===
+  // === PASS 4-C: 진행 중인 3분 토지 점령 (레퍼런스 스타일: 은은한 원형 링 + 박스 없는 깔끔한 "02:44" 타이머만!) ===
   if (capturingTiles && !isWorldAtlas) {
     const capList = Object.values(capturingTiles);
     for (const cap of capList) {
@@ -1932,38 +1553,33 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const remSec = Math.max(0, Math.ceil((cap.completesAtMs - nowMs) / 1000));
       const remMin = Math.floor(remSec / 60);
       const remRem = remSec % 60;
-      const timeLabel = remMin > 0 ? `${remMin}:${String(remRem).padStart(2, "0")}` : `${remRem}s`;
+      const timeLabel = `${String(remMin).padStart(2, "0")}:${String(remRem).padStart(2, "0")}`;
 
-      // 1) 타일 점령 진행 원형 링 (에메랄드-황금 호)
+      // 1) 타일 점령 진행 원형 링
       ctx.save();
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.85)";
-      ctx.lineWidth = 5.0;
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.arc(x, y, HEX_SIZE * 0.62, 0, Math.PI * 2);
+      ctx.arc(x, y, HEX_SIZE * 0.54, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.strokeStyle = cap.interceptor && !cap.interceptor.resolved ? "#FACC15" : "#34D399";
-      ctx.lineWidth = 3.4;
+      ctx.lineWidth = 2.6;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.arc(x, y, HEX_SIZE * 0.62, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * capPct);
+      ctx.arc(x, y, HEX_SIZE * 0.54, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * capPct);
       ctx.stroke();
 
-      // 2) 타일 상단 점령 카운트다운 배지
-      const capText = `🚩 점령 중 ${timeLabel} (${Math.round(capPct * 100)}%)`;
-      ctx.font = "900 9px monospace";
-      const cw = Math.max(92, Math.ceil(ctx.measureText(capText).width) + 14);
-      ctx.fillStyle = "rgba(6, 78, 59, 0.95)";
-      ctx.beginPath();
-      ctx.roundRect(x - cw / 2, y - HEX_SIZE * 0.96, cw, 16, 4);
-      ctx.fill();
-      ctx.strokeStyle = "#34D399";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-      ctx.fillStyle = "#FEF08A";
+      // 2) 레퍼런스 스타일: 박스 없이 외곽선 숫자 "02:44"만 깔끔하게!
+      ctx.font = "bold 9.5px monospace";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(capText, x, y - HEX_SIZE * 0.96 + 8);
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 2.8;
+      ctx.strokeStyle = "rgba(6, 10, 16, 0.94)";
+      ctx.strokeText(timeLabel, x, y - HEX_SIZE * 0.62);
+      ctx.fillStyle = "#F8FAFC";
+      ctx.fillText(timeLabel, x, y - HEX_SIZE * 0.62);
       ctx.restore();
 
       // 3) 적 AI 방해 부대 난입 연출 (빨간 점선 접근 → 도착 시 쌍검 방어 교전!)
@@ -2048,33 +1664,29 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
           ctx.arc(x, y, HEX_SIZE * (0.76 + warnPulse * 0.12), 0, Math.PI * 2);
           ctx.stroke();
 
-          // 접근 중인 적 방해 부대 마커 + 경고 배지
-          const bob = -Math.abs(Math.sin(nowMs / 85)) * 3.5;
+          // 접근 중인 적 방해 부대 마커 + 박스 없는 짧은 외곽선 경고("조조 00:18")
+          const bob = -Math.abs(Math.sin(nowMs / 85)) * 3.0;
           ctx.fillStyle = "#991B1B";
           ctx.beginPath();
-          ctx.arc(icX, icY + bob, 11, 0, Math.PI * 2);
+          ctx.arc(icX, icY + bob, 9, 0, Math.PI * 2);
           ctx.fill();
           ctx.strokeStyle = "#FCA5A5";
-          ctx.lineWidth = 2.0;
+          ctx.lineWidth = 1.5;
           ctx.stroke();
           ctx.fillStyle = "#FFFFFF";
-          ctx.font = "900 9px sans-serif";
+          ctx.font = "900 8.5px sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText("적", icX, icY + bob + 0.4);
 
-          const warnTxt = `⚠️ ${ic.attackerName} 방해 ${icRemSec}s`;
-          ctx.font = "900 8.5px sans-serif";
-          const ww = Math.max(94, Math.ceil(ctx.measureText(warnTxt).width) + 12);
-          ctx.fillStyle = "rgba(127, 29, 29, 0.96)";
-          ctx.beginPath();
-          ctx.roundRect(icX - ww / 2, icY - 26 + bob, ww, 15, 4);
-          ctx.fill();
-          ctx.strokeStyle = "#F87171";
-          ctx.lineWidth = 1.1;
-          ctx.stroke();
-          ctx.fillStyle = "#FEF2F2";
-          ctx.fillText(warnTxt, icX, icY - 18.5 + bob);
+          const warnTxt = `${ic.attackerName.slice(0, 3)} ${icRemSec}s`;
+          ctx.font = "900 9.5px sans-serif";
+          ctx.lineJoin = "round";
+          ctx.lineWidth = 3.0;
+          ctx.strokeStyle = "rgba(6, 10, 16, 0.94)";
+          ctx.strokeText(warnTxt, icX, icY - 17 + bob);
+          ctx.fillStyle = "#FCA5A5";
+          ctx.fillText(warnTxt, icX, icY - 17 + bob);
           ctx.restore();
         }
       }

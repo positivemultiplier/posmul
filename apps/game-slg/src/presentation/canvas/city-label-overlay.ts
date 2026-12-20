@@ -93,71 +93,14 @@ export function drawWorldCityLabels({
       ctx.restore();
     }
 
-    // 1-b. 공성 교전 중 상단 라이브 화염 배지 (이름표·병력수와 겹치지 않게 상단 독립 슬롯 + 충돌 검사!)
-    if (!isStrategic && garrison.isUnderSiege) {
-      const pulse = 0.78 + 0.22 * Math.sin(nowMs / 180);
-      const badgeText = `🔥 공성 교전 중 · 내구 ${garrison.durabilityPct}%`;
-      ctx.save();
-      ctx.font = "900 9.5px sans-serif";
-      const bw = Math.max(108, Math.ceil(ctx.measureText(badgeText).width) + 14);
-      const bh = 18;
-      const desiredBx = x - bw / 2;
-      const desiredBy = y - (isKing ? 84 : 62) - bh / 2;
-      const placedBadge = labelRegistry
-        ? labelRegistry.tryPlace(desiredBx, desiredBy, bw, bh, {
-            priority: LABEL_PRIORITY.SIEGE_TARGET,
-            maxShiftSteps: 2,
-            hideOnOverlap: true,
-            preferUpFirst: true,
-          })
-        : { x: desiredBx, y: desiredBy };
-      if (placedBadge) {
-        ctx.fillStyle = `rgba(127, 29, 29, ${pulse.toFixed(2)})`;
-        ctx.beginPath();
-        ctx.roundRect(placedBadge.x, placedBadge.y, bw, bh, 4);
-        ctx.fill();
-        ctx.strokeStyle = "#FDBA74";
-        ctx.lineWidth = 1.3;
-        ctx.stroke();
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillStyle = "#FEF3C7";
-        ctx.fillText(badgeText, placedBadge.x + bw / 2, placedBadge.y + bh / 2);
-      }
-      ctx.restore();
-    }
-
-    // 2. 확대 줌(DETAIL, >= 1.25x) 전용 좌측 성곽 외곽 성문 서브 배지 (예: "13 서성문")
-    if (isDetail) {
-      const primaryGate = profile.gateLabel.split("·")[0]?.trim() || "서성문";
-      const gateTag = `${profile.level} ${primaryGate}`;
-      ctx.save();
-      ctx.font = "bold 8.5px sans-serif";
-      const gateW = Math.max(48, Math.ceil(ctx.measureText(gateTag).width) + 12);
-      const gx = x - (isKing ? 72 : 52);
-      const gy = y - (isKing ? 22 : 16);
-
-      ctx.fillStyle = "rgba(18, 24, 34, 0.88)";
-      ctx.beginPath();
-      ctx.roundRect(gx - gateW / 2, gy - 8, gateW, 15, 3);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(189, 160, 110, 0.62)";
-      ctx.lineWidth = 0.9;
-      ctx.stroke();
-
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = "#E9DFC8";
-      ctx.fillText(gateTag, gx, gy - 0.5);
-      ctx.restore();
-    }
-
-    // 3. 성채 메인 명패 (B-4: 원거리 줌에서도 레벨 배지 + 이름 표시! D-9: 이름표 위 상태 배지, D-10: 원형 세력 아이콘 통일)
+    // 레퍼런스 스타일 초슬림 성채 명패: 2줄 장문·성문 서브배지·내구/수비 텍스트 전부 제거 → 깔끔한 외곽선 1줄("10 낙양") + 공성/수성 중일 때만 짧은 타이머!
     const isZoomedOut = isStrategic;
-    const labelW = isZoomedOut ? (isKing ? 114 : 102) : isKing ? 128 : 114;
-    const labelH = isZoomedOut ? 22 : 36;
+    const cityTitle = `${profile.level} ${city.name}`;
+    ctx.font = isKing ? "900 11.5px sans-serif" : "bold 10.5px sans-serif";
+    const labelW = Math.max(58, Math.ceil(ctx.measureText(cityTitle).width) + 14);
+    const labelH = 18;
     let labelCenterX = x;
-    let topY = y + offsetY;
+    let topY = y + (isKing ? hexSize * 1.15 : hexSize * 0.85);
 
     if (hasViewport) {
       const centerSx = viewportWidth / 2 + cameraX + x * zoom;
@@ -188,155 +131,42 @@ export function drawWorldCityLabels({
       labelCenterX = leftX + labelW / 2;
     }
 
-    // D-9 & B-5: 이름표 위 상태 배지 (집결 중 / 공성 중 / 수성 중 / 기부확정)
-    const cityStatusTag =
-      garrison.isUnderSiege
-        ? { text: "공성 중", color: "#FB923C", bg: "rgba(127, 29, 29, 0.92)" }
-        : city.status === "HOLDING"
-          ? { text: "수성 중", color: "#FCA5A5", bg: "rgba(69, 10, 10, 0.90)" }
-          : city.status === "DONATED"
-            ? { text: "기부확정", color: "#6EE7B7", bg: "rgba(6, 78, 59, 0.90)" }
-            : garrison.activeSiegeMarchCount > 0
-              ? { text: "집결 중", color: "#FDBA74", bg: "rgba(124, 45, 18, 0.92)" }
-              : null;
-
     ctx.save();
-    if (cityStatusTag) {
-      ctx.font = "900 8.5px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      if (isZoomedOut) {
-        // B-5: 원거리에서는 상태 문구를 색 글자로 잔존!
-        ctx.lineWidth = 2.6;
-        ctx.strokeStyle = "rgba(10, 14, 22, 0.92)";
-        ctx.strokeText(cityStatusTag.text, labelCenterX, topY - 8);
-        ctx.fillStyle = cityStatusTag.color;
-        ctx.fillText(cityStatusTag.text, labelCenterX, topY - 8);
-      } else {
-        // D-9: 기본/확대에서는 이름표 바로 위 상태 배지!
-        const sw = Math.max(44, Math.ceil(ctx.measureText(cityStatusTag.text).width) + 10);
-        const sx = labelCenterX - sw / 2;
-        const sy = topY - 14;
-        ctx.fillStyle = cityStatusTag.bg;
-        ctx.beginPath();
-        ctx.roundRect(sx, sy, sw, 12.5, 6);
-        ctx.fill();
-        ctx.strokeStyle = cityStatusTag.color;
-        ctx.lineWidth = 1.0;
-        ctx.stroke();
-        ctx.fillStyle = cityStatusTag.color;
-        ctx.fillText(cityStatusTag.text, labelCenterX, sy + 6.4);
-      }
-    }
-
-    ctx.fillStyle = "rgba(16, 22, 30, 0.95)";
-    ctx.beginPath();
-    ctx.roundRect(leftX, topY, labelW, labelH, 4);
-    ctx.fill();
-    ctx.strokeStyle = garrison.isUnderSiege ? "#FB923C" : "#DFC186";
-    ctx.lineWidth = garrison.isUnderSiege ? 1.6 : 1.3;
-    ctx.stroke();
-
-    // D-10: 좌측 원형 세력 아이콘 통일 (황성 금색 / 점령 세력색)
-    const factionCircleR = isZoomedOut ? 7.5 : 8.5;
-    const factionCircleX = leftX + factionCircleR + 4;
-    const factionCircleY = topY + (isZoomedOut ? labelH / 2 : 10);
-    ctx.fillStyle = city.ownerPlayerId ? "#2563EB" : isKing ? "#B45309" : "#475569";
-    ctx.beginPath();
-    ctx.arc(factionCircleX, factionCircleY, factionCircleR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#FEF08A";
-    ctx.lineWidth = 1.1;
-    ctx.stroke();
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = "#FFFBEB";
-    ctx.font = "900 8px sans-serif";
-    ctx.fillText(city.ownerPlayerId ? "점" : isKing ? "황" : "성", factionCircleX, factionCircleY + 0.3);
+    ctx.lineJoin = "round";
 
-    // B-4: 원거리(축소) 줌에서는 [레벨 배지 + 성 이름] 표시!
-    if (isZoomedOut) {
-      const lvX = factionCircleX + factionCircleR + 4;
-      const lvW = 24;
-      ctx.fillStyle = isKing ? "rgba(180, 122, 24, 0.92)" : "rgba(49, 59, 74, 0.95)";
-      ctx.beginPath();
-      ctx.roundRect(lvX, topY + 4, lvW, 14, 2);
-      ctx.fill();
-      ctx.fillStyle = "#FEF08A";
-      ctx.font = "900 9px monospace";
-      ctx.fillText(`L${profile.level}`, lvX + lvW / 2, topY + 11.2);
-
-      ctx.fillStyle = "#FFF7E2";
-      ctx.font = isKing ? "900 10.5px sans-serif" : "bold 10px sans-serif";
-      const nameStartX = lvX + lvW + 3;
-      const nameCenterX = nameStartX + (leftX + labelW - nameStartX) / 2;
-      ctx.fillText(city.name, nameCenterX, topY + labelH / 2 + 0.4);
-      ctx.restore();
-      continue;
-    }
-
-    // 좌측 레벨 금빛 배지 칸 (기본/확대 줌 전용)
-    const lvBoxX = factionCircleX + factionCircleR + 4;
-    const lvBoxW = 22;
-    ctx.fillStyle = isKing ? "rgba(180, 122, 24, 0.88)" : "rgba(49, 59, 74, 0.95)";
-    ctx.beginPath();
-    ctx.roundRect(lvBoxX, topY + 3, lvBoxW, 14, 2);
-    ctx.fill();
-
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = "#FFF7D6";
-    ctx.font = "900 9px monospace";
-    ctx.fillText(`${profile.level}`, lvBoxX + lvBoxW / 2, topY + 10);
-
-    // 성 이름
-    ctx.fillStyle = "#FFF7E2";
-    ctx.font = isKing ? "bold 10.5px sans-serif" : "bold 10px sans-serif";
-    const nameX = lvBoxX + lvBoxW + 2;
-    ctx.fillText(city.name, nameX + (leftX + labelW - nameX) / 2, topY + 10);
-
-    // 중단 상태 & 주둔 수비군 표시
-    if (city.status === "HOLDING") {
-      const remain = getRemainingHoldSeconds(city, nowMs);
-      ctx.fillStyle = "#FCA5A5";
-      ctx.font = "bold 8.5px monospace";
-      ctx.fillText(`수성 ${formatShortTimer(remain)} · 수비 ${garrison.aliveSquads}부대`, labelCenterX, topY + 21.5);
-    } else if (city.status === "DONATED") {
-      ctx.fillStyle = "#6EE7B7";
-      ctx.font = "bold 8.5px sans-serif";
-      ctx.fillText(`기부확정 · 수비 ${garrison.aliveSquads}부대`, labelCenterX, topY + 21.5);
-    } else {
-      ctx.fillStyle = garrison.isUnderSiege ? "#FDBA74" : "#F0D395";
-      ctx.font = "bold 8.5px sans-serif";
-      ctx.fillText(
-        `수비 ${garrison.aliveSquads}/${garrison.totalSquads}부대 · ${isKing ? "5×5" : "3×3"}`,
-        labelCenterX,
-        topY + 21.5
-      );
-    }
-
-    // 최하단 성벽 내구도 미니 게이지 바
-    const barX = leftX + 5;
-    const barY = topY + 29;
-    const barW = labelW - 10;
-    ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
-    ctx.fillRect(barX, barY, barW, 3.5);
-    ctx.fillStyle =
-      garrison.durabilityPct < 45
-        ? "#EF4444"
-        : garrison.durabilityPct < 80
-          ? "#F97316"
-          : "#FACC15";
-    ctx.fillRect(barX, barY, Math.max(2, (barW * garrison.durabilityPct) / 100), 3.5);
-
-    // 4. 확대 줌(DETAIL, >= 1.25x) 전용 성채 고유 전략 특성 금빛 타이틀
-    if (isDetail) {
-      ctx.font = "900 10px sans-serif";
+    // 공성/수성 중일 때만 이름 위에 아주 짧은 외곽선 상태/타이머 표시
+    if (garrison.isUnderSiege || city.status === "HOLDING") {
+      const subTxt =
+        city.status === "HOLDING"
+          ? formatShortTimer(getRemainingHoldSeconds(city, nowMs))
+          : `공성 ${garrison.durabilityPct}%`;
+      ctx.font = "900 9.5px monospace";
       ctx.lineWidth = 3;
-      ctx.strokeStyle = "rgba(10, 12, 16, 0.92)";
-      ctx.strokeText(profile.traitTitle, labelCenterX, topY + labelH + 10);
-      ctx.fillStyle = "#F6D992";
-      ctx.fillText(profile.traitTitle, labelCenterX, topY + labelH + 10);
+      ctx.strokeStyle = "rgba(8, 12, 18, 0.92)";
+      ctx.strokeText(subTxt, labelCenterX, topY - 7);
+      ctx.fillStyle = "#FCA5A5";
+      ctx.fillText(subTxt, labelCenterX, topY - 7);
+    }
+
+    // 성채 이름: 박스 없이 깔끔한 외곽선 1줄 (황성 금색 / 일반 성채 크림색)
+    ctx.font = isKing ? "900 11.5px sans-serif" : "bold 10.5px sans-serif";
+    ctx.lineWidth = 3.4;
+    ctx.strokeStyle = "rgba(6, 10, 16, 0.94)";
+    ctx.strokeText(cityTitle, labelCenterX, topY + labelH / 2);
+    ctx.fillStyle = city.ownerPlayerId ? "#93C5FD" : isKing ? "#FEF08A" : "#F8FAFC";
+    ctx.fillText(cityTitle, labelCenterX, topY + labelH / 2);
+
+    // 공성 피해가 있을 때만 아주 얇은 3px 내구도 바 표시
+    if (!isZoomedOut && garrison.durabilityPct < 100) {
+      const barW = 46;
+      const barX = labelCenterX - barW / 2;
+      const barY = topY + labelH + 1;
+      ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+      ctx.fillRect(barX, barY, barW, 3);
+      ctx.fillStyle = garrison.durabilityPct < 45 ? "#EF4444" : "#FACC15";
+      ctx.fillRect(barX, barY, Math.max(2, (barW * garrison.durabilityPct) / 100), 3);
     }
     ctx.restore();
   }

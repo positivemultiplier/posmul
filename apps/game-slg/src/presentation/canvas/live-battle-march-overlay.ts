@@ -67,22 +67,21 @@ export function drawAnimatedMarchArrowPath(params: {
   const angle = Math.atan2(dy, dx);
 
   ctx.save();
-  ctx.globalAlpha = Math.max(0.1, Math.min(1, opacity));
-  // 1. 어두운 외곽 받침선 (지형 위에서도 화살표가 100% 선명하게! 옅은 AI 경로선은 받침도 은은하게)
-  ctx.strokeStyle = opacity >= 0.7 ? "rgba(8, 12, 18, 0.72)" : "rgba(8, 12, 18, 0.30)";
-  ctx.lineWidth = lineWidth + 3.2;
+  ctx.globalAlpha = Math.max(0.12, Math.min(1, opacity));
+  // 레퍼런스 스타일: 과한 검정 외곽선·촘촘한 셰브론 제거 → 얇고 세련된 실선 + 깔끔한 화살촉 1개!
+  ctx.strokeStyle = "rgba(8, 12, 18, 0.36)";
+  ctx.lineWidth = lineWidth + 1.4;
   ctx.lineCap = "round";
   ctx.beginPath();
   ctx.moveTo(x1, y1);
   ctx.lineTo(x2, y2);
   ctx.stroke();
 
-  // 2. 메인 흐르는 화살표 줄기
   ctx.strokeStyle = strokeColor;
   ctx.lineWidth = lineWidth;
   if (dashed) {
-    ctx.setLineDash([11, 6]);
-    ctx.lineDashOffset = -(nowMs / speedDivisor) % 17;
+    ctx.setLineDash([7, 5]);
+    ctx.lineDashOffset = -(nowMs / speedDivisor) % 12;
   }
   ctx.beginPath();
   ctx.moveTo(x1, y1);
@@ -90,46 +89,39 @@ export function drawAnimatedMarchArrowPath(params: {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // 3. 경로를 따라 전진하는 빛나는 셰브론 화살표 (>>>)
-  const spacing = 36;
-  const phase = (nowMs / (speedDivisor * 18)) % 1;
-  const count = Math.max(1, Math.floor(dist / spacing));
-  ctx.strokeStyle = glowColor;
-  ctx.lineWidth = 2.0;
-  for (let i = 0; i < count; i++) {
-    const t = (i + phase) / count;
-    if (t < 0.08 || t > 0.92) continue;
-    const cx = x1 + dx * t;
-    const cy = y1 + dy * t;
+  // 경로 중간 은은한 방향 화살촉 1개 (거리가 충분할 때만)
+  if (dist >= 48) {
+    const midPhase = 0.25 + ((nowMs / (speedDivisor * 35)) % 0.55);
+    const mx = x1 + dx * midPhase;
+    const my = y1 + dy * midPhase;
     ctx.save();
-    ctx.translate(cx, cy);
+    ctx.translate(mx, my);
     ctx.rotate(angle);
+    ctx.strokeStyle = glowColor;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(-4.5, -4.5);
-    ctx.lineTo(2.5, 0);
-    ctx.lineTo(-4.5, 4.5);
+    ctx.moveTo(-4, -3.5);
+    ctx.lineTo(2, 0);
+    ctx.lineTo(-4, 3.5);
     ctx.stroke();
     ctx.restore();
   }
 
-  // 4. 목표 좌표(도착지) 굵은 화살촉(Arrowhead) + 타겟 링
-  const tipDist = Math.max(0, dist - 12);
+  // 목표 지점 슬림 화살촉
+  const tipDist = Math.max(0, dist - 10);
   const tipX = x1 + (dx / dist) * tipDist;
   const tipY = y1 + (dy / dist) * tipDist;
   ctx.save();
   ctx.translate(tipX, tipY);
   ctx.rotate(angle);
   ctx.fillStyle = strokeColor;
-  ctx.strokeStyle = "rgba(10, 14, 20, 0.85)";
-  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.moveTo(10, 0);
-  ctx.lineTo(-7, -7.5);
-  ctx.lineTo(-3.5, 0);
-  ctx.lineTo(-7, 7.5);
+  ctx.moveTo(7, 0);
+  ctx.lineTo(-5, -4.8);
+  ctx.lineTo(-2.5, 0);
+  ctx.lineTo(-5, 4.8);
   ctx.closePath();
   ctx.fill();
-  ctx.stroke();
   ctx.restore();
 
   ctx.restore();

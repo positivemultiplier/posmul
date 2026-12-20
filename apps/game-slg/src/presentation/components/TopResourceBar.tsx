@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarClock, Gauge, Gem, LogIn, Settings, Shield, ShieldCheck, UserCheck, Users, Volume2, VolumeX, Wrench } from "lucide-react";
+import { CalendarClock, Gauge, Gem, LogIn, RotateCcw, Settings, Shield, ShieldCheck, UserCheck, Users, Volume2, VolumeX, Wrench } from "lucide-react";
 import type {
   PlayerEntity,
   PlayerGeneralEntity,
@@ -50,6 +50,7 @@ interface TopResourceBarProps {
   readonly onOpenSettings?: () => void;
   readonly onOpenAuth: () => void;
   readonly onOpenDevLab?: () => void;
+  readonly onOpenResetGuest?: () => void;
   readonly onFocusHome?: () => void;
 }
 
@@ -85,6 +86,7 @@ export function TopResourceBar({
   onOpenSettings,
   onOpenAuth,
   onOpenDevLab,
+  onOpenResetGuest,
   onFocusHome,
 }: TopResourceBarProps) {
   const nowMs = useSharedNowMs(1000);
@@ -454,6 +456,21 @@ export function TopResourceBar({
             className="flex h-7 w-7 items-center justify-center rounded border border-slate-600/70 bg-[#151D27] text-slate-300 hover:border-[#DFC186] hover:text-white"
           >
             <Settings className="h-3.5 w-3.5" />
+          </button>
+        )}
+
+        {isGuestPreview && onOpenResetGuest && (
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenResetGuest();
+            }}
+            title="게스트 로컬 기록 초기화 (Day 1/2/3 프리셋 선택)"
+            aria-label="게스트 기록 초기화"
+            className="flex h-7 w-7 items-center justify-center rounded border border-rose-400/55 bg-rose-950/60 text-rose-200 hover:bg-rose-900/75"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
           </button>
         )}
 
