@@ -106,6 +106,7 @@ interface HexMapCanvasProps {
     readonly subLabel: string;
   } | null;
   readonly zoomCommand?: ZoomCommand | null;
+  readonly mapSize?: number;
   readonly onSelectTile: (q: number, r: number) => void;
   readonly onViewportBoundsChange?: (bounds: ViewportTileBounds) => void;
   readonly onStrategicZoomChange?: (isStrategic: boolean) => void;
@@ -123,8 +124,10 @@ function clampVelocity(v: number): number {
 }
 
 function createInitialCamera(): MutableCameraState {
-  const center = new HexCoord(20, 20).toPixel(HEX_SIZE);
-  return { x: -center.x, y: -center.y * ISO_Y, zoom: 1.0 };
+  // 120×120 3라인 산맥 맵: 미드 라인 중앙(낙양 버프성 60,60) + 0.78x 조망으로 산맥 벽·회랑·샛길 즉시 노출
+  const center = new HexCoord(60, 60).toPixel(HEX_SIZE);
+  const zoom = 0.78;
+  return { x: -center.x * zoom, y: -center.y * zoom * ISO_Y, zoom };
 }
 
 /**
@@ -163,6 +166,7 @@ export function HexMapCanvas({
   castleExtraLevels = null,
   firstGoalTarget = null,
   zoomCommand = null,
+  mapSize = 120,
   onSelectTile,
   onViewportBoundsChange,
   onStrategicZoomChange,
@@ -245,6 +249,7 @@ export function HexMapCanvas({
     seasonDay,
     castleExtraLevels,
     firstGoalTarget,
+    mapSize,
     onViewportBoundsChange,
     onStrategicZoomChange,
     onZoomTierChange,
@@ -277,6 +282,7 @@ export function HexMapCanvas({
     seasonDay,
     castleExtraLevels,
     firstGoalTarget,
+    mapSize,
     onViewportBoundsChange,
     onStrategicZoomChange,
     onZoomTierChange,
@@ -605,7 +611,7 @@ export function HexMapCanvas({
       dirtyRef.current = false;
       lastRenderMsRef.current = nowMs;
 
-      // (C) 미니맵용 현재 화면 뷰포트 좌표 계산 통지 (150ms 스로틀 + 변경 감지)
+      // (C) 32×32 AOI 청크 스트리밍 & 미니맵용 현재 화면 뷰포트 4코너 정확한 타일 좌표 계산 통지 (150ms 스로틀)
       if (
         latest.onViewportBoundsChange &&
         rect.width > 0 &&
@@ -617,13 +623,20 @@ export function HexMapCanvas({
         const wx2 = (rect.width / 2 - cam.x) / cam.zoom;
         const wy1 = (-rect.height / 2 - cam.y) / (cam.zoom * ISO_Y);
         const wy2 = (rect.height / 2 - cam.y) / (cam.zoom * ISO_Y);
-        const c1 = HexCoord.fromPixel(wx1, wy1, HEX_SIZE);
-        const c2 = HexCoord.fromPixel(wx2, wy2, HEX_SIZE);
+        const corners = [
+          HexCoord.fromPixel(wx1, wy1, HEX_SIZE),
+          HexCoord.fromPixel(wx2, wy1, HEX_SIZE),
+          HexCoord.fromPixel(wx1, wy2, HEX_SIZE),
+          HexCoord.fromPixel(wx2, wy2, HEX_SIZE),
+        ];
+        const maxIdx = Math.max(39, (latest.mapSize ?? 120) - 1);
+        const qs = corners.map((c) => c.q);
+        const rs = corners.map((c) => c.r);
         const bounds: ViewportTileBounds = {
-          minQ: Math.max(0, Math.min(c1.q, c2.q)),
-          maxQ: Math.min(40, Math.max(c1.q, c2.q)),
-          minR: Math.max(0, Math.min(c1.r, c2.r)),
-          maxR: Math.min(40, Math.max(c1.r, c2.r)),
+          minQ: Math.max(0, Math.min(...qs)),
+          maxQ: Math.min(maxIdx, Math.max(...qs)),
+          minR: Math.max(0, Math.min(...rs)),
+          maxR: Math.min(maxIdx, Math.max(...rs)),
         };
         const key = `${bounds.minQ},${bounds.maxQ},${bounds.minR},${bounds.maxR}`;
         if (key !== lastBoundsKeyRef.current) {

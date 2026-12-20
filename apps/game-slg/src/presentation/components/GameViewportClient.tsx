@@ -126,6 +126,14 @@ import {
   type MapZoomTier,
   type ViewportTileBounds,
 } from "../canvas/HexMapCanvas";
+import {
+  buildThreeLaneCityEntities,
+  buildThreeLaneStreamedTiles,
+  buildThreeLaneWorldPlayers,
+  computeThreeLaneStreamWindow,
+  resolveSingleThreeLaneHexTile,
+  THREE_LANE_INITIAL_FOCUS,
+} from "../canvas/mountain-3lane-world-adapter";
 import type { InWorldKillStreakEvent } from "../canvas/inworld-killstreak-vfx";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "../canvas/live-battle-march-overlay";
 import type { GuestBattleResolvedEvent, GuestLoopPersistedState } from "@/application/guest-local-engine";
@@ -140,6 +148,7 @@ import { useWorldRealtime } from "../hooks/useWorldRealtime";
 import { ActiveMarchesHud } from "./ActiveMarchesHud";
 import type { AppearanceModalTab } from "./AppearanceModal";
 import { BottomCommandDock } from "./BottomCommandDock";
+import { BuffCityQuickSheet } from "./BuffCityQuickSheet";
 import { ChatDrawerWidget } from "./ChatDrawerWidget";
 import type { ChronicleModalTab } from "./ChronicleAndBossModal";
 import {
@@ -216,12 +225,12 @@ export function GameViewportClient({
     centerSpan2x2?: boolean;
     targetZoom?: number;
     nonce: number;
-  } | null>(
-    () =>
-      initialSnapshot.myPlayer
-        ? { q: initialSnapshot.myPlayer.homeQ, r: initialSnapshot.myPlayer.homeR, centerSpan2x2: true, nonce: 1 }
-        : { q: 20, r: 20, nonce: 1 }
-  );
+  } | null>(() => ({
+    q: THREE_LANE_INITIAL_FOCUS.q,
+    r: THREE_LANE_INITIAL_FOCUS.r,
+    targetZoom: THREE_LANE_INITIAL_FOCUS.zoom,
+    nonce: 1,
+  }));
   const [modal, setModal] = useState<ActiveModal>(
     initialAuth && !initialSnapshot.myPlayer ? "AUTH" : "NONE"
   );
@@ -306,6 +315,7 @@ export function GameViewportClient({
     createInitialFactionDeployments()
   );
   const [scoutedEnemyLanes, setScoutedEnemyLanes] = useState<ReadonlySet<LaneId>>(() => new Set());
+  const [selectedBuffCityId, setSelectedBuffCityId] = useState<string | null>(null);
   // Phase C: 72시간 3일천하 타임라인 · 구단/용병 역할 · 관료 보급/공병 · 핵심성 공성 & 기부 원장
   const [season3DayWarTab, setSeason3DayWarTab] = useState<Season3DayWarTab | null>(null);
   const [season3DayElapsedHours, setSeason3DayElapsedHours] = useState<number>(10);
@@ -462,7 +472,7 @@ export function GameViewportClient({
   }, []);
   const [isStrategicZoom, setIsStrategicZoom] = useState<boolean>(false);
   const [highlightedTileKeys] = useState<Set<string>>(() => new Set());
-  const [, setViewportBounds] = useState<ViewportTileBounds | null>(null);
+  const [viewportBounds, setViewportBounds] = useState<ViewportTileBounds | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const cycleAtmosphere = () => {
@@ -1385,22 +1395,112 @@ export function GameViewportClient({
     return set;
   }, [snapshot.myPlayer, snapshot.tiles]);
 
-  const selectedTile = selectedCoord
-    ? tileMap.get(`${selectedCoord.q},${selectedCoord.r}`) ?? null
-    : null;
-  // 19타일 황성 / 7타일 주부 어느 칸을 클릭해도 해당 대형 성채로 정확히 매핑!
+  // 120×120 3라인 산맥 맵 실시간 AOI 청크 스트리밍 + 17성·청/홍 대표 군주 월드 어댑터
+  const threeLaneStreamWindow = useMemo(() => {
+    const centerQ = viewportBounds
+      ? Math.round((viewportBounds.minQ + viewportBounds.maxQ) / 2)
+      : THREE_LANE_INITIAL_FOCUS.q;
+    const centerR = viewportBounds
+      ? Math.round((viewportBounds.minR + viewportBounds.maxR) / 2)
+      : THREE_LANE_INITIAL_FOCUS.r;
+    return computeThreeLaneStreamWindow({ centerQ, centerR, halfSpan: 22, mapSize: 120 });
+  }, [viewportBounds]);
+
+  const threeLaneWorldPlayers = useMemo(
+    () =>
+      buildThreeLaneWorldPlayers({
+        basePlayers: snapshot.players,
+        myPlayer: snapshot.myPlayer,
+        seasonId: snapshot.season.id,
+      }),
+    [snapshot.players, snapshot.myPlayer, snapshot.season.id]
+  );
+
+  const threeLaneCityEntities = useMemo(
+    () =>
+      buildThreeLaneCityEntities({
+        cities: threeLaneCities,
+        cityOwners: threeLaneCityOwners,
+        buffCities: buffCityStates,
+        myPlayerId: snapshot.myPlayer?.id ?? null,
+        myAllianceId: snapshot.myPlayer?.allianceId ?? null,
+        seasonId: snapshot.season.id,
+      }),
+    [
+      threeLaneCities,
+      threeLaneCityOwners,
+      buffCityStates,
+      snapshot.myPlayer?.id,
+      snapshot.myPlayer?.allianceId,
+      snapshot.season.id,
+    ]
+  );
+
+  const threeLaneStreamedTiles = useMemo(
+    () =>
+      buildThreeLaneStreamedTiles({
+        window: threeLaneStreamWindow,
+        seasonId: snapshot.season.id,
+        cities: threeLaneCities,
+        cityOwners: threeLaneCityOwners,
+        myPlayerId: snapshot.myPlayer?.id ?? null,
+        myAllianceId: snapshot.myPlayer?.allianceId ?? null,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      threeLaneStreamWindow.key,
+      snapshot.season.id,
+      threeLaneCities,
+      threeLaneCityOwners,
+      snapshot.myPlayer?.id,
+      snapshot.myPlayer?.allianceId,
+    ]
+  );
+
+  const selectedTile = useMemo(() => {
+    if (!selectedCoord) return null;
+    return resolveSingleThreeLaneHexTile({
+      q: selectedCoord.q,
+      r: selectedCoord.r,
+      seasonId: snapshot.season.id,
+      cities: threeLaneCities,
+      cityOwners: threeLaneCityOwners,
+      myPlayerId: snapshot.myPlayer?.id ?? null,
+      myAllianceId: snapshot.myPlayer?.allianceId ?? null,
+    });
+  }, [
+    selectedCoord,
+    snapshot.season.id,
+    threeLaneCities,
+    threeLaneCityOwners,
+    snapshot.myPlayer?.id,
+    snapshot.myPlayer?.allianceId,
+  ]);
+
   const selectedCity = useMemo(() => {
     if (!selectedCoord) return null;
-    if (selectedTile?.cityId) {
-      const direct = citiesById.get(selectedTile.cityId);
-      if (direct) return direct;
-    }
-    return findOccupyingCity(selectedCoord.q, selectedCoord.r, snapshot.cities);
-  }, [selectedCoord, selectedTile, citiesById, snapshot.cities]);
+    return findOccupyingCity(selectedCoord.q, selectedCoord.r, threeLaneCityEntities);
+  }, [selectedCoord, threeLaneCityEntities]);
 
-  const selectedCityCenterTile = selectedCity
-    ? tileMap.get(`${selectedCity.centerQ},${selectedCity.centerR}`) ?? selectedTile
-    : null;
+  const selectedCityCenterTile = useMemo(() => {
+    if (!selectedCity) return null;
+    return resolveSingleThreeLaneHexTile({
+      q: selectedCity.centerQ,
+      r: selectedCity.centerR,
+      seasonId: snapshot.season.id,
+      cities: threeLaneCities,
+      cityOwners: threeLaneCityOwners,
+      myPlayerId: snapshot.myPlayer?.id ?? null,
+      myAllianceId: snapshot.myPlayer?.allianceId ?? null,
+    });
+  }, [
+    selectedCity,
+    snapshot.season.id,
+    threeLaneCities,
+    threeLaneCityOwners,
+    snapshot.myPlayer?.id,
+    snapshot.myPlayer?.allianceId,
+  ]);
 
   // 7타일 유저/AI 주성 어느 칸을 클릭해도 해당 군주 본성 영지로 매핑!
   const selectedHomeOwner = useMemo(() => {
@@ -1948,10 +2048,11 @@ export function GameViewportClient({
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-ink-950">
       <HexMapCanvas
-        tiles={snapshot.tiles}
-        cities={snapshot.cities}
-        players={snapshot.players}
+        tiles={threeLaneStreamedTiles}
+        cities={threeLaneCityEntities}
+        players={threeLaneWorldPlayers}
         myPlayerId={snapshot.myPlayer?.id ?? null}
+        mapSize={120}
         activeMarches={combinedActiveMarches}
         garrisonedSquads={garrisonedSquads}
         squadTroopById={squadTroopById}
@@ -1988,6 +2089,25 @@ export function GameViewportClient({
         zoomCommand={zoomCommand}
         onSelectTile={(q, r) => {
           soundEngine.playClick();
+          // 1) 적 핵심성(홍진영 본진 108,10 반경 2칸) 직접 클릭 → Phase C 핵심성 공성 모달 즉시 연결!
+          const redCore = threeLaneCities.find((c) => c.id === "core-red");
+          if (redCore && Math.abs(redCore.q - q) <= 2 && Math.abs(redCore.r - r) <= 2) {
+            setSelectedCoord(null);
+            setSelectedBuffCityId(null);
+            setSeason3DayWarTab("TIMELINE");
+            showToast("ok", "🏰 홍진영 핵심성(본진) 선택 — 핵심성 공성 지휘 패널을 열었습니다.");
+            return;
+          }
+          // 2) 3번째 버프성(호로·낙양·적벽 반경 2칸) 직접 클릭 → 버프성 점령/4종 버프 즉시 선택 패널 오픈!
+          const hitBuffCity = threeLaneCities.find(
+            (c) => c.isBuffCity && Math.abs(c.q - q) <= 2 && Math.abs(c.r - r) <= 2
+          );
+          if (hitBuffCity) {
+            setSelectedCoord(null);
+            setSelectedBuffCityId(hitBuffCity.id);
+            return;
+          }
+          setSelectedBuffCityId(null);
           setSelectedCoord({ q, r });
         }}
         onViewportBoundsChange={setViewportBounds}
@@ -2212,7 +2332,11 @@ export function GameViewportClient({
               : "border-[#BDA06E]/70 bg-[#121926]/94 text-[#F4D89C]"
           }`}
         >
-          <span>⏳ 3일천하 · {season3DayTimeline.spec.shortBadge}</span>
+          <span>
+            {coreSiegeState.capturedBySide
+              ? `🏆 결판 (${season3DayTimeline.phase === "OVERTIME_ARENA" ? "연장전" : season3DayTimeline.spec.shortBadge})`
+              : `⏳ 3일천하 · ${season3DayTimeline.spec.shortBadge}`}
+          </span>
           <span className="font-mono text-[9.5px] text-sky-200">
             {season3DayTimeline.countdownLabel}
           </span>
@@ -2229,10 +2353,10 @@ export function GameViewportClient({
           deployments={factionDeployments}
           mySide="BLUE"
           onFocusCity={(city: Mountain3LaneCityNode) => {
-            focusMap(city.world32Coord.q, city.world32Coord.r);
+            focusMap(city.q, city.r, 0.86);
             showToast(
               "ok",
-              `🗺️ ${city.name} (${city.q},${city.r} · 청크 ${city.aoiChunk.key}) 구역으로 카메라를 이동했습니다.`
+              `🗺️ ${city.name} (${city.q},${city.r} · 청크 ${city.aoiChunk.key})로 메인 맵 카메라를 이동했습니다.`
             );
           }}
           onOpenCommandModal={(t) => setThreeLaneModalTab(t ?? "CITIES")}
@@ -2406,10 +2530,10 @@ export function GameViewportClient({
 
       {/* 연참·천하무쌍은 화면 전체 팝업(MusouStreakBanner) 대신 교전 타일 위 인-월드 VFX로만 렌더링! */}
 
-      {/* 토스트 알림 (상단 전광판과 겹치지 않도록 하단 분리!) */}
+      {/* 토스트 알림 (z-[90]으로 모달 백드롭(z-50) 및 시네마틱(z-[70]) 위 최상단 보장!) */}
       {toast && (
         <div
-          className={`fixed left-1/2 top-[112px] z-50 -translate-x-1/2 rounded-xl border px-4 py-2 text-xs font-bold shadow-xl backdrop-blur-md ${
+          className={`fixed left-1/2 top-[112px] z-[90] -translate-x-1/2 rounded-xl border px-4 py-2 text-xs font-bold shadow-xl backdrop-blur-md ${
             toast.type === "ok"
               ? "border-emerald-400/50 bg-emerald-950/90 text-emerald-200"
               : "border-red-400/50 bg-red-950/90 text-red-200"
@@ -2418,6 +2542,58 @@ export function GameViewportClient({
           {toast.text}
         </div>
       )}
+
+      {/* 메인 맵 3번째 버프성 직접 클릭 시 즉시 점령·4종 버프 선택 퀵 패널 */}
+      {selectedBuffCityId && (() => {
+        const buffCityNode = threeLaneCities.find((c) => c.id === selectedBuffCityId);
+        const buffState = buffCityStates.find((b) => b.cityId === selectedBuffCityId);
+        if (!buffCityNode || !buffState) return null;
+        return (
+          <BuffCityQuickSheet
+            city={buffCityNode}
+            state={buffState}
+            mySide="BLUE"
+            onCapture={(cityId, side) => {
+              const res = captureBuffCity({ states: buffCityStates, cityId, newOwnerSide: side });
+              if (!res.ok) {
+                showToast("err", res.reason ?? "버프성 점령 변경 실패");
+                return;
+              }
+              setBuffCityStates(res.states);
+              setThreeLaneCityOwners((prev) => ({ ...prev, [cityId]: side }));
+              showToast(
+                "ok",
+                side === "BLUE"
+                  ? `🏰 ${buffCityNode.name} 청진영 점령! 아래에서 4종 버프 중 1종을 활성화하세요.`
+                  : `⚠️ ${buffCityNode.name}을 홍진영에 빼앗겨 기존 버프가 즉시 해제(OFF)되었습니다.`
+              );
+            }}
+            onSelectBuff={(cityId, opt) => {
+              const res = selectBuffCityOption({
+                states: buffCityStates,
+                cityId,
+                actorSide: "BLUE",
+                option: opt,
+                nowIso: new Date().toISOString(),
+              });
+              if (!res.ok) {
+                showToast("err", res.reason ?? "버프 선택 불가");
+                return;
+              }
+              setBuffCityStates(res.states);
+              showToast(
+                "ok",
+                `★ ${buffCityNode.name} 버프 [${BUFF_CITY_SPECS[opt].label}] 활성화! (4시간 고정 · 상실 시 즉시 해제)`
+              );
+            }}
+            onOpenCommandModal={() => {
+              setSelectedBuffCityId(null);
+              setThreeLaneModalTab("CITIES");
+            }}
+            onClose={() => setSelectedBuffCityId(null)}
+          />
+        );
+      })()}
 
       {/* 선택 타일 인스펙터 (19/7타일 NPC 성채 어느 칸을 눌러도 전용 3단 전술 오버레이 오픈!) */}
       {selectedCityCenterTile && selectedCity && (
@@ -3010,10 +3186,10 @@ export function GameViewportClient({
         scoutedLanes={scoutedEnemyLanes}
         mySide="BLUE"
         onFocusCity={(city) => {
-          focusMap(city.world32Coord.q, city.world32Coord.r);
+          focusMap(city.q, city.r, 0.86);
           showToast(
             "ok",
-            `🗺️ ${city.name} (${city.q},${city.r}) 구역으로 카메라를 이동했습니다.`
+            `🗺️ ${city.name} (${city.q},${city.r} · 청크 ${city.aoiChunk.key})로 메인 맵 카메라를 이동했습니다.`
           );
         }}
         onCaptureBuffCity={(cityId, newOwnerSide) => {

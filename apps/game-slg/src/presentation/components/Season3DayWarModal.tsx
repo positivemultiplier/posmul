@@ -161,11 +161,19 @@ export function Season3DayWarModal({
           </button>
         </div>
 
-        {/* 현재 페이즈 요약 띠 */}
+        {/* 현재 페이즈 요약 띠 (함락 시 연장전/Day 3 결판 상태 일관 표기) */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/70 bg-[#101722] px-4 py-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded border border-amber-400/60 bg-amber-950/60 px-2 py-0.5 font-black text-amber-200">
-              {timeline.spec.title}
+            <span
+              className={`rounded border px-2 py-0.5 font-black ${
+                coreSiege.capturedBySide
+                  ? "border-emerald-400/70 bg-emerald-950/65 text-emerald-200"
+                  : "border-amber-400/60 bg-amber-950/60 text-amber-200"
+              }`}
+            >
+              {coreSiege.capturedBySide
+                ? `🏆 시즌 결판 완료 (${timeline.phase === "OVERTIME_ARENA" ? "연장전" : timeline.spec.shortBadge})`
+                : timeline.spec.title}
             </span>
             <span className="font-mono text-sky-200">{timeline.countdownLabel}</span>
             {timeline.overtimeBuffAmpPct > 0 && (

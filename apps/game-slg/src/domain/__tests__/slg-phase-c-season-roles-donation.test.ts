@@ -39,6 +39,12 @@ describe("Phase C: 72시간 3일천하 타임라인 & 연장전 버프 증폭", 
     expect(ot4.spec.arenaTiebreakerActive).toBe(true);
     expect(ot4.overtimeBuffAmpPct).toBe(12);
 
+    // 72시간 초과 + 함락 완료 시에도 연장전 페이즈 및 증폭 수치(+12%)가 Day 3으로 되돌아가지 않고 일관 유지!
+    const otCaptured = resolveSeason3DayTimeline({ elapsedHours: 76, coreCityCaptured: true });
+    expect(otCaptured.phase).toBe("OVERTIME_ARENA");
+    expect(otCaptured.overtimeBuffAmpPct).toBe(12);
+    expect(otCaptured.coreCityCaptured).toBe(true);
+
     // 최대 +24% 상한 검증
     expect(calculateOvertimeBuffAmplificationPct(90)).toBe(OVERTIME_BUFF_MAX_PCT);
   });

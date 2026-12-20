@@ -392,7 +392,31 @@ export class PixiWorldEngine {
       const tileTex = this.resolveTerrainTileTexture(tile);
       const verts = getHexVertices(x, y, TILE_SIZE);
       const flatVerts = verts.flatMap((v) => [v.x, v.y]);
-      if (tileTex && !allReservedKeys.has(`${tile.q},${tile.r}`)) {
+      if (tile.terrain === "MOUNTAIN" && !allReservedKeys.has(`${tile.q},${tile.r}`)) {
+        // 이동 불가 거대 산맥: 짙은 암벽 바닥 + 입체 암봉 실루엣/능선으로 "뚫을 수 없는 벽" 확실히 구분
+        this.gridGraphics.poly(flatVerts, true).fill({ color: 0x111824, alpha: 0.94 });
+        const peakH = TILE_H * (0.42 + (((tile.q * 13 + tile.r * 7) & 3) * 0.05));
+        const baseY = y + TILE_H * 0.16;
+        // 좌측 어두운 암벽 사면
+        this.gridGraphics
+          .poly([x - TILE_W * 0.34, baseY, x, y - peakH, x, baseY + 3], true)
+          .fill({ color: 0x1e293b, alpha: 0.96 });
+        // 우측 능선 사면
+        this.gridGraphics
+          .poly([x, y - peakH, x + TILE_W * 0.34, baseY, x, baseY + 3], true)
+          .fill({ color: 0x334155, alpha: 0.92 });
+        // 능선 하이라이트 & 산맥 외곽 경계
+        this.gridGraphics
+          .moveTo(x - TILE_W * 0.16, y - peakH * 0.4)
+          .lineTo(x, y - peakH)
+          .lineTo(x + TILE_W * 0.14, y - peakH * 0.45)
+          .stroke({ width: 1.2, color: 0x94a3b8, alpha: 0.55 });
+        this.gridGraphics.poly(flatVerts, true).stroke({ width: 0.9, color: 0x090d14, alpha: 0.72 });
+      } else if (tile.terrain === "PASS" && !allReservedKeys.has(`${tile.q},${tile.r}`)) {
+        // 산맥 샛길(로밍 관문): 황토·호박 협곡 바닥 + 선명한 관문 경계
+        this.gridGraphics.poly(flatVerts, true).fill({ color: 0x92400e, alpha: 0.46 });
+        this.gridGraphics.poly(flatVerts, true).stroke({ width: 1.25, color: 0xf59e0b, alpha: 0.74 });
+      } else if (tileTex && !allReservedKeys.has(`${tile.q},${tile.r}`)) {
         const sp = new PIXI.Sprite(tileTex);
         sp.anchor.set(0.5, 0.5);
         sp.x = x;
@@ -405,14 +429,16 @@ export class PixiWorldEngine {
         if (terrainTint) {
           this.gridGraphics
             .poly(flatVerts, true)
-            .fill({ color: terrainTint.color, alpha: Math.max(0.32, terrainTint.alpha * 0.62) });
+            .fill({ color: terrainTint.color, alpha: Math.max(0.36, terrainTint.alpha * 0.68) });
         } else {
-          // 평지(PLAIN) 기본 잔디 다이아몬드 타일 면 채움 (체커 톤 미세 변주로 격자·지형 즉각 인지)
-          const checker = (tile.q + tile.r) % 2 === 0 ? 0x3b532c : 0x344a27;
-          this.gridGraphics.poly(flatVerts, true).fill({ color: checker, alpha: 0.42 });
+          // 3라인 회랑 기본 진군로 초원 (거대 산맥과 선명한 명도 대비)
+          const checker = (tile.q + tile.r) % 2 === 0 ? 0x456632 : 0x3c592b;
+          this.gridGraphics.poly(flatVerts, true).fill({ color: checker, alpha: 0.66 });
         }
       }
-      this.gridGraphics.poly(flatVerts, true);
+      if (tile.terrain !== "MOUNTAIN") {
+        this.gridGraphics.poly(flatVerts, true);
+      }
     }
     // 삼국지: 천하결전 스타일 초미세 반투명 격자선 — 지형 질감이 자연스럽게 이어지게 톤 다운
     this.gridGraphics.stroke({ width: 0.65, color: 0xf7ebd0, alpha: 0.09 });
@@ -600,15 +626,30 @@ export class PixiWorldEngine {
       const isUnderSiege =
         city.status === "HOLDING" || city.currentDurability < city.maxDurability;
 
+      const isBuffCity = city.id.endsWith("-c3") || city.name.startsWith("★");
+      const isCoreCity = city.id === "core-blue" || city.id === "core-red";
+
       drawHexClusterFortressWall({
         g: fg,
         centerQ: city.centerQ,
         centerR: city.centerR,
         radius,
-        bannerColorNum: bannerColor,
+        bannerColorNum: isBuffCity ? 0xfacc15 : bannerColor,
         kind: radius >= 2 ? "IMPERIAL_CITY" : "PROVINCIAL_CITY",
         isUnderSiege,
       });
+
+      // 3번째 버프성(★ 황금 오라) 및 청/홍 핵심성(대형 본진 오라) 직접 시각 강조
+      if (isBuffCity) {
+        const auraVerts = getHexVertices(x, y, TILE_SIZE * 2.25).flatMap((v) => [v.x, v.y]);
+        fg.poly(auraVerts, true).stroke({ width: 6.5, color: 0xfacc15, alpha: 0.38 });
+        fg.poly(auraVerts, true).stroke({ width: 2.4, color: 0xfef08a, alpha: 0.96 });
+      } else if (isCoreCity) {
+        const coreColor = city.id === "core-blue" ? 0x38bdf8 : 0xf87171;
+        const auraVerts = getHexVertices(x, y, TILE_SIZE * 2.9).flatMap((v) => [v.x, v.y]);
+        fg.poly(auraVerts, true).stroke({ width: 7.5, color: coreColor, alpha: 0.36 });
+        fg.poly(auraVerts, true).stroke({ width: 2.6, color: coreColor, alpha: 0.96 });
+      }
 
       const tex = radius >= 2 ? this.museTextures.mainCastle : this.museTextures.castle ?? this.museTextures.mainCastle;
       if (tex) {

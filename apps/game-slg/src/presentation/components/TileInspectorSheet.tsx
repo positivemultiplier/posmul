@@ -55,6 +55,10 @@ import {
 } from "@/domain/services/morale-and-wounded";
 import { getSquadDispatchOrigin } from "@/domain/services/qol-and-rematch";
 import { estimateBattleOdds, FORMATION_SPECS } from "@/domain/services/synergy-and-formation";
+import {
+  evaluateReserveTroopRisk,
+  resolveTileGarrisonPreset,
+} from "@/domain/services/tile-defender-tiers";
 import { soundEngine } from "../assets/sound-engine";
 import { getTerritoryStyle } from "../canvas/territory-palette";
 import type { CreateRallyInput } from "./ChronicleAndBossModal";
@@ -229,6 +233,13 @@ export function TileInspectorSheet({
     () => resolveEffectiveDefenderPower(tile, city),
     [tile, city]
   );
+  const garrisonPreset = useMemo(
+    () =>
+      city || occupyingHomeOwner
+        ? null
+        : resolveTileGarrisonPreset({ q: tile.q, r: tile.r, resourceLevel: tile.resourceLevel }),
+    [city, occupyingHomeOwner, tile.q, tile.r, tile.resourceLevel]
+  );
 
   const scout = useMemo(() => {
     if (!activeSquad) return null;
@@ -302,6 +313,15 @@ export function TileInspectorSheet({
   const isStaminaShort = Boolean(
     activeCommanderPg && activeCommanderPg.stamina < requiredDispatchStamina
   );
+
+  const reserveRisk = useMemo(() => {
+    if (!myPlayer || !activeSquad || !activeRoutePlan) return null;
+    return evaluateReserveTroopRisk({
+      expectedLoss: activeRoutePlan.expectedLossMax,
+      currentReserveTroops: myPlayer.reserveTroops,
+      squadTroops: activeSquad.troopsCount,
+    });
+  }, [myPlayer, activeSquad, activeRoutePlan]);
 
   const supplyLine = useMemo(
     () =>
@@ -425,12 +445,30 @@ export function TileInspectorSheet({
             {tile.buildingType === "WATCHTOWER" && <span className="rounded-[2px] border border-amber-400/50 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">화살탑</span>}
             {tile.buildingType === "BARRICADE" && <span className="rounded-[2px] border border-indigo-400/50 bg-indigo-950/60 px-1.5 py-0.5 text-[10px] font-bold text-indigo-200">거마책</span>}
             {tile.buildingType === "TUNTIAN" && <span className="rounded-[2px] border border-emerald-400/50 bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">둔전</span>}
+            {garrisonPreset && !isMyTile && !isAllyTile && (
+              <span
+                className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-bold ${
+                  garrisonPreset.difficulty === "EASY"
+                    ? "border-emerald-400/60 bg-emerald-950/70 text-emerald-200"
+                    : garrisonPreset.difficulty === "HARD"
+                      ? "border-rose-400/60 bg-rose-950/70 text-rose-200"
+                      : "border-amber-400/50 bg-amber-950/60 text-amber-200"
+                }`}
+              >
+                {garrisonPreset.difficultyLabel}
+              </span>
+            )}
           </div>
           <p className="mt-0.5 text-[11px] text-[#AEB9C6]">
             {occupyingHomeOwner
               ? `${occupyingHomeOwner.nickname} · 예비병 ${occupyingHomeOwner.reserveTroops.toLocaleString()} · 군왕전 Lv.${occupyingHomeOwner.buildings.hall ?? 1}`
               : `${owner ? owner.nickname : "무주지"} · 수비 ${effectiveDefenderPower.toLocaleString()}`}
           </p>
+          {garrisonPreset && !isMyTile && !isAllyTile && (isScouted || actionPanel === "DISPATCH") && (
+            <p className="mt-0.5 text-[10.5px] text-[#C8D4E0]">
+              수비 편성: <strong className="text-[#F0D395]">{garrisonPreset.defenderLineup}</strong> · 추천 상성 {TROOP_LABELS[garrisonPreset.counterTroop]} — {garrisonPreset.tacticalTip}
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-0.5">
           {actionPanel !== "QUICK" && (
@@ -461,6 +499,26 @@ export function TileInspectorSheet({
           </button>
         </div>
       </div>
+
+      {/* 이동 불가 거대 산맥(MOUNTAIN) 직접 클릭 시 명확한 차단 안내 및 비활성 출정 버튼 */}
+      {tile.terrain === "MOUNTAIN" && (
+        <div className="mt-2.5 space-y-2 border-t border-rose-500/40 pt-2.5">
+          <div className="rounded-[3px] border border-rose-400/60 bg-rose-950/50 px-3 py-2 text-xs text-rose-100">
+            <div className="font-black text-rose-200">⛰️ 이동 불가 거대 산맥 (행군·출정 차단)</div>
+            <p className="mt-0.5 text-[11px] text-rose-200/85">
+              탑·미드·바텀 3라인을 분리하는 험준한 천연 장벽입니다. 2~3번째 성채 구간의 산맥 샛길(관문)을 통해서만 인접 라인으로 이동할 수 있습니다.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled
+            className="flex w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-[3px] border border-slate-600 bg-slate-800/85 py-2 text-xs font-black text-slate-400 opacity-75"
+          >
+            <Swords className="h-3.5 w-3.5" />
+            출정 차단 (이동 불가 산맥)
+          </button>
+        </div>
+      )}
 
       {/* 삼국지: 천하결전 1단계 슬림 퀵 액션 바 — 지도를 가리지 않고 1클릭 행동 선택 */}
       {actionPanel === "QUICK" && canAttackTile && (
@@ -537,6 +595,19 @@ export function TileInspectorSheet({
           isPending={isPending}
           onScoutTile={onScoutTile}
         />
+      )}
+
+      {actionPanel === "DISPATCH" && canAttackTile && reserveRisk && reserveRisk.level !== "SAFE" && (
+        <div
+          className={`mt-2 flex items-start gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-[11px] font-semibold ${
+            reserveRisk.level === "CRITICAL"
+              ? "border-rose-400/70 bg-rose-950/65 text-rose-100"
+              : "border-amber-400/60 bg-amber-950/55 text-amber-100"
+          }`}
+        >
+          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>{reserveRisk.warningLabel}</span>
+        </div>
       )}
 
       {/* 현재 타일 현지 주둔 부대 고속 귀환 배너 */}

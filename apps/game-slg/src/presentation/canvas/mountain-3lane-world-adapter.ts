@@ -1,0 +1,302 @@
+import type {
+  CityEntity,
+  HexTileEntity,
+  PlayerEntity,
+} from "@/domain/entities/game-models";
+import type { BuffCityState, FactionSide } from "@/domain/services/arena-tournament.service";
+import { BUFF_CITY_SPECS, LANE_LABELS } from "@/domain/services/faction-lane-buff.service";
+import {
+  DEFAULT_3LANE_CONFIG,
+  getAoiChunkCoord,
+  resolveMountain3LaneTile,
+  type Mountain3LaneCityNode,
+  type Mountain3LaneMapConfig,
+} from "@/domain/services/mountain-3lane-map.service";
+
+export const THREE_LANE_BLUE_LORD_ID = "three-lane-blue-lord";
+export const THREE_LANE_RED_LORD_ID = "three-lane-red-lord";
+/** 첫 접속 시 미드 라인 중앙(낙양 버프성 · 산맥 벽 · 샛길 관문 한눈 조망) 초기 카메라 좌표 */
+export const THREE_LANE_INITIAL_FOCUS = { q: 60, r: 60, zoom: 0.78 } as const;
+
+/** 청/홍 진영 대표 군주를 플레이어 목록에 병합 (성채·영토 색상 자동 매핑) */
+export function buildThreeLaneWorldPlayers(params: {
+  readonly basePlayers: ReadonlyArray<PlayerEntity>;
+  readonly myPlayer: PlayerEntity | null;
+  readonly seasonId: string;
+}): ReadonlyArray<PlayerEntity> {
+  const zeroRes = { food: 0, wood: 0, iron: 0, stone: 0, gold: 0 };
+  const baseBuildings = {
+    hall: 5,
+    barracks: 5,
+    wall: 5,
+    farm: 5,
+    lumber: 5,
+    iron_mine: 5,
+    quarry: 5,
+    warehouse: 5,
+  };
+  const nowIso = new Date().toISOString();
+
+  const blueCore = { q: 10, r: 108 };
+  const redCore = { q: 108, r: 10 };
+
+  const blueLord: PlayerEntity = {
+    id: THREE_LANE_BLUE_LORD_ID,
+    seasonId: params.seasonId,
+    userId: null,
+    nickname: "청진영 연합군",
+    factionType: "USER",
+    allianceId: params.myPlayer?.allianceId ?? "blue-coalition",
+    colorHex: "#38BDF8",
+    homeQ: blueCore.q,
+    homeR: blueCore.r,
+    resources: zeroRes,
+    hourlyRates: zeroRes,
+    storageCap: 50000,
+    reserveTroops: 3000,
+    maxReserveTroops: 5000,
+    woundedTroops: 0,
+    fameMaxTiles: 100,
+    buildings: baseBuildings,
+    gachaPityCount: 0,
+    claimedQuests: [],
+    lastFreeSummonAt: null,
+    policyCode: "STRONG_ARMY",
+    lastExpeditionAt: null,
+    tacticPoints: 0,
+    lastSyncedAt: nowIso,
+    newbieShieldUntil: nowIso,
+  };
+
+  const redLord: PlayerEntity = {
+    ...blueLord,
+    id: THREE_LANE_RED_LORD_ID,
+    nickname: "홍진영 연합군",
+    factionType: "USER",
+    allianceId: "red-coalition",
+    colorHex: "#F87171",
+    homeQ: redCore.q,
+    homeR: redCore.r,
+  };
+
+  // 기존 플레이어 중 120×120 본진과 충돌하지 않는 내 플레이어만 청진영 본진 좌표로 정렬
+  const normalizedBase = params.basePlayers.map((p) =>
+    params.myPlayer && p.id === params.myPlayer.id
+      ? { ...p, homeQ: blueCore.q, homeR: blueCore.r }
+      : p
+  );
+
+  return [...normalizedBase, blueLord, redLord];
+}
+
+/** 17개 3라인 성채를 메인 캔버스 CityEntity[]로 변환 */
+export function buildThreeLaneCityEntities(params: {
+  readonly cities: ReadonlyArray<Mountain3LaneCityNode>;
+  readonly cityOwners: Readonly<Record<string, FactionSide | null>>;
+  readonly buffCities: ReadonlyArray<BuffCityState>;
+  readonly myPlayerId: string | null;
+  readonly myAllianceId: string | null;
+  readonly seasonId: string;
+}): ReadonlyArray<CityEntity> {
+  const buffByCityId = new Map(params.buffCities.map((b) => [b.cityId, b]));
+
+  const nowIso = new Date().toISOString();
+  return params.cities.map((c) => {
+    const ownerSide = params.cityOwners[c.id] ?? c.initialOwnerSide;
+    const ownerPlayerId =
+      ownerSide === "BLUE"
+        ? params.myPlayerId ?? THREE_LANE_BLUE_LORD_ID
+        : ownerSide === "RED"
+          ? THREE_LANE_RED_LORD_ID
+          : null;
+    const ownerAllianceId =
+      ownerSide === "BLUE"
+        ? params.myAllianceId ?? "blue-coalition"
+        : ownerSide === "RED"
+          ? "red-coalition"
+          : null;
+    const buffState = c.isBuffCity ? buffByCityId.get(c.id) : null;
+    const activeBuffText = buffState?.activeBuff
+      ? `★ ${BUFF_CITY_SPECS[buffState.activeBuff].shortLabel}`
+      : c.isBuffCity
+        ? "★ 버프성"
+        : c.kind === "CORE"
+          ? "핵심성 (본진)"
+          : c.lane !== "CORE"
+            ? `${LANE_LABELS[c.lane]} 라인`
+            : "핵심성";
+
+    const tier = c.kind === "CORE" ? 1 : c.isBuffCity ? 2 : 3;
+    const maxDurability = c.kind === "CORE" ? 10000 : c.isBuffCity ? 4500 : 2500;
+    const garrison = c.kind === "CORE" ? 3200 : c.isBuffCity ? 1800 : 1200;
+
+    return {
+      id: c.id,
+      seasonId: params.seasonId,
+      code: c.id.toUpperCase(),
+      name: c.isBuffCity ? `★ ${c.name}` : c.name,
+      tier,
+      centerQ: c.q,
+      centerR: c.r,
+      regionName: activeBuffText,
+      maxDurability,
+      currentDurability: maxDurability,
+      garrisonPower: garrison,
+      maxGarrisonPower: garrison,
+      ownerPlayerId,
+      ownerAllianceId,
+      status: ownerSide ? "HOLDING" : "OPEN",
+      siegeOpensAt: nowIso,
+      occupiedAt: null,
+      holdEndsAt: null,
+      holdConfirmedAt: null,
+      convoyProgress: 0,
+      convoyTarget: 100,
+      bounty: null,
+    };
+  });
+}
+
+/** 단일 좌표 (q, r)에 대한 3라인 산맥 HexTileEntity 즉시 산출 (클릭 인스펙터용) */
+export function resolveSingleThreeLaneHexTile(params: {
+  readonly q: number;
+  readonly r: number;
+  readonly seasonId: string;
+  readonly cities: ReadonlyArray<Mountain3LaneCityNode>;
+  readonly cityOwners: Readonly<Record<string, FactionSide | null>>;
+  readonly myPlayerId: string | null;
+  readonly myAllianceId: string | null;
+  readonly config?: Mountain3LaneMapConfig;
+}): HexTileEntity {
+  const cfg = params.config ?? DEFAULT_3LANE_CONFIG;
+  const sparse = resolveMountain3LaneTile(params.q, params.r, cfg);
+  const matchedCity = params.cities.find((c) => c.q === params.q && c.r === params.r) ?? null;
+
+  // 회랑 내 성채 반경 2타일은 해당 성채 진영의 전선 영토로 자연 표시
+  let ownerSide: FactionSide | null = null;
+  if (matchedCity) {
+    ownerSide = params.cityOwners[matchedCity.id] ?? matchedCity.initialOwnerSide;
+  } else if (sparse.passable) {
+    let bestDist = 999;
+    for (const c of params.cities) {
+      const d = Math.abs(c.q - params.q) + Math.abs(c.r - params.r);
+      const radius = c.kind === "CORE" ? 5 : c.isBuffCity ? 3 : 2;
+      if (d <= radius && d < bestDist) {
+        bestDist = d;
+        ownerSide = params.cityOwners[c.id] ?? c.initialOwnerSide;
+      }
+    }
+  }
+
+  const ownerPlayerId =
+    ownerSide === "BLUE"
+      ? params.myPlayerId ?? THREE_LANE_BLUE_LORD_ID
+      : ownerSide === "RED"
+        ? THREE_LANE_RED_LORD_ID
+        : null;
+  const ownerAllianceId =
+    ownerSide === "BLUE"
+      ? params.myAllianceId ?? "blue-coalition"
+      : ownerSide === "RED"
+        ? "red-coalition"
+        : null;
+
+  const terrain = matchedCity ? "CITY" : sparse.terrain;
+  const resourceType =
+    terrain === "FARM"
+      ? "FOOD"
+      : terrain === "FOREST"
+        ? "WOOD"
+        : terrain === "IRON"
+          ? "IRON"
+          : terrain === "QUARRY"
+            ? "STONE"
+            : null;
+
+  return {
+    seasonId: params.seasonId,
+    q: params.q,
+    r: params.r,
+    terrain,
+    resourceType,
+    resourceLevel: matchedCity ? (matchedCity.kind === "CORE" ? 10 : 7) : sparse.resourceLevel,
+    ownerPlayerId,
+    ownerAllianceId,
+    cityId: matchedCity?.id ?? null,
+    garrisonPower: !sparse.passable
+      ? 0
+      : matchedCity
+        ? matchedCity.kind === "CORE"
+          ? 3200
+          : 1500
+        : 550 + sparse.resourceLevel * 120,
+    isRoad: sparse.lane === "ROAM_PASS",
+    buildingType: undefined,
+  };
+}
+
+/**
+ * 32×32 AOI 청크 스트리밍 윈도우 키 계산 (청크/섹터 이동 시에만 리빌드해 60fps 보장)
+ */
+export function computeThreeLaneStreamWindow(params: {
+  readonly centerQ: number;
+  readonly centerR: number;
+  readonly halfSpan?: number;
+  readonly mapSize?: number;
+}): {
+  readonly key: string;
+  readonly minQ: number;
+  readonly maxQ: number;
+  readonly minR: number;
+  readonly maxR: number;
+  readonly chunkKey: string;
+} {
+  const mapSize = params.mapSize ?? DEFAULT_3LANE_CONFIG.mapSize;
+  const half = params.halfSpan ?? 22;
+  // 8타일 스텝 양자화로 미세 팬 시 불필요한 재빌드 방지
+  const snapQ = Math.max(0, Math.min(mapSize - 1, Math.round(params.centerQ / 8) * 8));
+  const snapR = Math.max(0, Math.min(mapSize - 1, Math.round(params.centerR / 8) * 8));
+  const minQ = Math.max(0, snapQ - half);
+  const maxQ = Math.min(mapSize - 1, snapQ + half);
+  const minR = Math.max(0, snapR - half);
+  const maxR = Math.min(mapSize - 1, snapR + half);
+  const chunk = getAoiChunkCoord(snapQ, snapR, DEFAULT_3LANE_CONFIG.chunkSize);
+  return {
+    key: `${minQ}:${maxQ}:${minR}:${maxR}`,
+    minQ,
+    maxQ,
+    minR,
+    maxR,
+    chunkKey: chunk.key,
+  };
+}
+
+/** 현재 AOI 스트리밍 윈도우 내 120×120 3라인 산맥 타일 배치 생성 */
+export function buildThreeLaneStreamedTiles(params: {
+  readonly window: { readonly minQ: number; readonly maxQ: number; readonly minR: number; readonly maxR: number };
+  readonly seasonId: string;
+  readonly cities: ReadonlyArray<Mountain3LaneCityNode>;
+  readonly cityOwners: Readonly<Record<string, FactionSide | null>>;
+  readonly myPlayerId: string | null;
+  readonly myAllianceId: string | null;
+  readonly config?: Mountain3LaneMapConfig;
+}): ReadonlyArray<HexTileEntity> {
+  const out: HexTileEntity[] = [];
+  for (let r = params.window.minR; r <= params.window.maxR; r++) {
+    for (let q = params.window.minQ; q <= params.window.maxQ; q++) {
+      out.push(
+        resolveSingleThreeLaneHexTile({
+          q,
+          r,
+          seasonId: params.seasonId,
+          cities: params.cities,
+          cityOwners: params.cityOwners,
+          myPlayerId: params.myPlayerId,
+          myAllianceId: params.myAllianceId,
+          config: params.config,
+        })
+      );
+    }
+  }
+  return out;
+}

@@ -127,9 +127,10 @@ export function resolveSeason3DayTimeline(params: {
     phase = "DAY_1_EXPANSION";
   } else if (elapsedHours < 48) {
     phase = "DAY_2_WARFARE";
-  } else if (elapsedHours < SEASON_TOTAL_HOURS || coreCityCaptured) {
+  } else if (elapsedHours < SEASON_TOTAL_HOURS) {
     phase = "DAY_3_SIEGE";
   } else {
+    // 72h 초과 시에는 함락 여부와 무관하게 연장전 페이즈·증폭 수치를 일관되게 유지!
     phase = "OVERTIME_ARENA";
   }
 

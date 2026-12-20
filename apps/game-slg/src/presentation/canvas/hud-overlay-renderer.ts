@@ -1390,6 +1390,53 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const { x, y } = new HexCoord(c.centerQ, c.centerR).toPixel(HEX_SIZE);
       if (x < minX - 140 || x > maxX + 140 || y < minY - 140 || y > maxY + 140) continue;
 
+      // 3라인 산맥 맵: 3번째 버프성(★ 황금 오라 + 활성 버프) 및 청/홍 핵심성 직접 시각 배지
+      const isBuffCity = c.id.endsWith("-c3") || c.name.startsWith("★");
+      const isCoreCity = c.id === "core-blue" || c.id === "core-red";
+      if (isBuffCity && !isWorldAtlas) {
+        const pulse = 0.62 + 0.38 * Math.sin(nowMs / 280 + c.centerQ);
+        ctx.strokeStyle = `rgba(250, 204, 21, ${(pulse * 0.85).toFixed(2)})`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(x, y - 4, HEX_SIZE * 1.45, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = "900 12px sans-serif";
+        ctx.lineWidth = 3.6;
+        ctx.strokeStyle = "rgba(10, 14, 22, 0.94)";
+        ctx.strokeText(c.name, x, y - HEX_SIZE * 1.15);
+        ctx.fillStyle = "#FEF08A";
+        ctx.fillText(c.name, x, y - HEX_SIZE * 1.15);
+
+        ctx.font = "800 10.5px sans-serif";
+        ctx.strokeText(c.regionName, x, y - HEX_SIZE * 0.72);
+        ctx.fillStyle = c.regionName.includes("+") ? "#4ADE80" : "#FDE68A";
+        ctx.fillText(c.regionName, x, y - HEX_SIZE * 0.72);
+      } else if (isCoreCity && !isWorldAtlas) {
+        const coreHex = c.id === "core-blue" ? "#38BDF8" : "#FB7185";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = "900 13px sans-serif";
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = "rgba(10, 14, 22, 0.95)";
+        const label = c.id === "core-blue" ? "🔵 청진영 핵심성 (본진)" : "🔴 홍진영 핵심성 (클릭→공성)";
+        ctx.strokeText(label, x, y - HEX_SIZE * 1.4);
+        ctx.fillStyle = coreHex;
+        ctx.fillText(label, x, y - HEX_SIZE * 1.4);
+      } else if (!isStrategic) {
+        // 일반 라인 성(1·2·4·5성) 간결 이름표
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = "800 11px sans-serif";
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = "rgba(10, 14, 22, 0.92)";
+        ctx.strokeText(c.name, x, y - HEX_SIZE * 0.95);
+        ctx.fillStyle = c.ownerPlayerId === myPlayerId ? "#BAE6FD" : c.ownerPlayerId ? "#FECDD3" : "#F8FAFC";
+        ctx.fillText(c.name, x, y - HEX_SIZE * 0.95);
+      }
+
       // #11: 성벽 피해 4단계 시각화 (정상 >70% / 균열 35~70% / 화재 6~35% / 함락 임박·1틱 공방 ≤5%)
       const durRatio = c.currentDurability / Math.max(1, c.maxDurability);
       const isFinalTick = durRatio <= 0.05 || Boolean(c.oneTickReady);
