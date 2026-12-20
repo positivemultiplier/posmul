@@ -14,6 +14,8 @@ import type {
   PolicyCode,
   SquadEntity,
   TileBuildingType,
+  TileCaptureProgressEntity,
+  WorldFloatingTextEvent,
 } from "@/domain/entities/game-models";
 import { simulateBattle } from "@/domain/services/battle-simulator.service";
 import {
@@ -235,6 +237,23 @@ export interface GuestLocalPlayState {
   readonly commandQueues?: Record<string, SquadActiveCommandQueue>;
   readonly commandQueueDrafts?: Record<string, SquadQueueCommandItem[]>;
   readonly marchQueueMeta?: Record<string, GuestMarchQueueMeta>;
+  /** 토지 점령 진행 중(3분 카운트다운 + 적 AI 난입 방해) 영속 상태 */
+  readonly capturingTiles?: Record<string, TileCaptureProgressEntity>;
+}
+
+/** 전장 손맛 상수: 1x 기준 교전 모션 10초, 일반 토지 점령 3분(180초), 적 난입 방어 교전 6초 */
+export const BATTLE_CLASH_BASE_SECONDS = 10;
+export const TILE_CAPTURE_BASE_SECONDS = 180;
+export const INTERCEPT_CLASH_BASE_SECONDS = 6;
+
+export function calculateEffectiveClashDurationMs(speedMultiplier: number): number {
+  const spd = Math.max(1, speedMultiplier || 1);
+  return Math.max(2500, Math.round((BATTLE_CLASH_BASE_SECONDS * 1000) / spd));
+}
+
+export function calculateEffectiveTileCaptureDurationMs(speedMultiplier: number): number {
+  const spd = Math.max(1, speedMultiplier || 1);
+  return Math.max(4000, Math.round((TILE_CAPTURE_BASE_SECONDS * 1000) / spd));
 }
 
 export interface GuestBattleResolvedEvent {
@@ -1009,12 +1028,13 @@ function buildSyntheticDefenderGeneral(
   };
 }
 
-/** B-4·5·7·8: 도착한 게스트 행군 정산 (실제 simulateBattle + 손실 상한 + 산개 귀환 + 공성 1틱 방어 + 연참 추적) */
+/** B-4·5·7·8 + 전장 손맛 v2: 도착한 행군 → 교전 모션(10초, 배속 연동) → 3분 토지 점령 + 적 난입 방해 / 귀환·주둔 */
 export function guestResolveArrivedMarches(params: {
   readonly snapshot: WorldSnapshotDto;
   readonly tilePatches: Record<string, GuestTilePatch>;
   readonly cityPatches: Record<string, GuestCityPatch>;
   readonly squadStreaks: Record<string, GuestSquadStreakState>;
+  readonly capturingTiles?: Record<string, TileCaptureProgressEntity>;
   readonly marchQueueMeta?: Record<string, GuestMarchQueueMeta>;
   readonly loungeSelection?: SeasonLoungeSelection | null;
   readonly nowMs?: number;
@@ -1023,13 +1043,21 @@ export function guestResolveArrivedMarches(params: {
   readonly tilePatches: Record<string, GuestTilePatch>;
   readonly cityPatches: Record<string, GuestCityPatch>;
   readonly squadStreaks: Record<string, GuestSquadStreakState>;
+  readonly capturingTiles: Record<string, TileCaptureProgressEntity>;
   readonly events: GuestBattleResolvedEvent[];
+  readonly battleStartedAlerts: ReadonlyArray<{
+    readonly q: number;
+    readonly r: number;
+    readonly text: string;
+  }>;
+  readonly floatingTexts: WorldFloatingTextEvent[];
   readonly arrivedSquadIds: string[];
   readonly resolvedMarchIds: string[];
   readonly queueNotifications: string[];
   readonly changed: boolean;
 } {
   const nowMs = params.nowMs ?? Date.now();
+  const baseCapturing = params.capturingTiles ?? {};
   const player = params.snapshot.myPlayer;
   if (!player) {
     return {
@@ -1037,7 +1065,10 @@ export function guestResolveArrivedMarches(params: {
       tilePatches: params.tilePatches,
       cityPatches: params.cityPatches,
       squadStreaks: params.squadStreaks,
+      capturingTiles: baseCapturing,
       events: [],
+      battleStartedAlerts: [],
+      floatingTexts: [],
       arrivedSquadIds: [],
       resolvedMarchIds: [],
       queueNotifications: [],
@@ -1045,16 +1076,29 @@ export function guestResolveArrivedMarches(params: {
     };
   }
 
-  const dueMarches = params.snapshot.activeMarches.filter(
-    (m) => m.playerId === player.id && m.status === "MARCHING" && new Date(m.arrivesAt).getTime() <= nowMs
-  );
+  // 처리 대상:
+  // (a) 귀환/비전투 행군이 arrivesAt 도달
+  // (b) 전투 행군이 arrivesAt 도달 & 아직 교전 미시작 (!battleEndsAt) → 교전 페이즈 개시!
+  // (c) 교전 중 행군이 battleEndsAt 도달 → 실제 승패 정산 & 3분 점령 시작!
+  const dueMarches = params.snapshot.activeMarches.filter((m) => {
+    if (m.playerId !== player.id || m.status !== "MARCHING") return false;
+    const arriveMs = new Date(m.arrivesAt).getTime();
+    if (arriveMs > nowMs) return false;
+    if (m.battleEndsAt) {
+      return new Date(m.battleEndsAt).getTime() <= nowMs;
+    }
+    return true;
+  });
   if (dueMarches.length === 0) {
     return {
       snapshot: params.snapshot,
       tilePatches: params.tilePatches,
       cityPatches: params.cityPatches,
       squadStreaks: params.squadStreaks,
+      capturingTiles: baseCapturing,
       events: [],
+      battleStartedAlerts: [],
+      floatingTexts: [],
       arrivedSquadIds: [],
       resolvedMarchIds: [],
       queueNotifications: [],
@@ -1072,23 +1116,29 @@ export function guestResolveArrivedMarches(params: {
   const nextTilePatches: Record<string, GuestTilePatch> = { ...params.tilePatches };
   const nextCityPatches: Record<string, GuestCityPatch> = { ...params.cityPatches };
   const nextStreaks: Record<string, GuestSquadStreakState> = { ...params.squadStreaks };
+  const nextCapturingTiles: Record<string, TileCaptureProgressEntity> = { ...baseCapturing };
   const remainingMarches = params.snapshot.activeMarches.filter(
     (m) => !dueMarches.some((d) => d.id === m.id)
   );
   const newlySpawnedMarches: MarchEntity[] = [];
   const events: GuestBattleResolvedEvent[] = [];
+  const battleStartedAlerts: Array<{ readonly q: number; readonly r: number; readonly text: string }> = [];
+  const floatingTexts: WorldFloatingTextEvent[] = [];
   const arrivedSquadIds: string[] = [];
   const resolvedMarchIds: string[] = [];
   const queueNotifications: string[] = [];
 
   for (const march of dueMarches) {
-    resolvedMarchIds.push(march.id);
     const squadIdx = nextSquads.findIndex((s) => s.id === march.squadId);
-    if (squadIdx < 0) continue;
+    if (squadIdx < 0) {
+      resolvedMarchIds.push(march.id);
+      continue;
+    }
     const squad = nextSquads[squadIdx]!;
 
     // 1) 귀환 완료 처리 (D-11: 공짜 체력 +20 복구 제거 → 출진 체력 차감이 모든 부대에 실제 유지!)
     if (march.actionType === "RETURN") {
+      resolvedMarchIds.push(march.id);
       const landedAtHome = march.targetQ === nextPlayer.homeQ && march.targetR === nextPlayer.homeR;
       nextSquads[squadIdx] = {
         ...squad,
@@ -1097,6 +1147,15 @@ export function guestResolveArrivedMarches(params: {
         currentR: march.targetR,
       };
       arrivedSquadIds.push(squad.id);
+      floatingTexts.push({
+        id: `ft-ret-${march.id}-${nowMs}`,
+        q: march.targetQ,
+        r: march.targetR,
+        text: landedAtHome ? "🏠 본성 귀환 완료" : "⛺ 막사 복귀 완료",
+        color: "#7DD3FC",
+        startMs: nowMs,
+        endMs: nowMs + 1900,
+      });
       continue;
     }
 
@@ -1109,6 +1168,7 @@ export function guestResolveArrivedMarches(params: {
         qMeta.commandType === "MINE" ||
         qMeta.commandType === "MOBILIZE")
     ) {
+      resolvedMarchIds.push(march.id);
       const landedAtHome = march.targetQ === nextPlayer.homeQ && march.targetR === nextPlayer.homeR;
       let updatedTroops = squad.troopsCount;
       let note = "";
@@ -1214,8 +1274,9 @@ export function guestResolveArrivedMarches(params: {
       nowMs,
     }).direct;
 
+    const battleSeed = march.battlePreview?.seed ?? (nowMs + tile.q * 31 + tile.r * 17);
     const sim = simulateBattle({
-      seed: nowMs + tile.q * 31 + tile.r * 17,
+      seed: battleSeed,
       isCitySiege: Boolean(city),
       isEarlySession: true,
       unifiedAttackPower: unifiedOdds.effectiveAttackPower,
@@ -1253,6 +1314,38 @@ export function guestResolveArrivedMarches(params: {
         ],
       },
     });
+
+    // ★ 전장 손맛 핵심 1: 도착 직후 아직 교전 모션을 거치지 않았으면 0초 즉석 정산 금지!
+    // → 1x 기준 10초(배속 연동 최소 2.5초) 동안 쌍검 충돌 · 병력바 감소 · 전법 외침 모션을 먼저 실행!
+    if (!march.battleEndsAt) {
+      const clashMs = calculateEffectiveClashDurationMs(seasonSpeed);
+      const skillName = commanderPg?.general.skillName ?? "돌격 진군";
+      newlySpawnedMarches.push({
+        ...march,
+        arrivesAt: new Date(nowMs).toISOString(),
+        battleEndsAt: new Date(nowMs + clashMs).toISOString(),
+        battleOutcome: sim.outcome,
+        battlePreview: {
+          defenderName: city ? `${city.name} 수비군` : garrisonInfo.defenderName,
+          attackerStartTroops: Math.max(100, squad.troopsCount),
+          attackerEndTroops: Math.max(0, sim.remainingAttackerTroops),
+          defenderStartTroops: defenderPower,
+          defenderEndTroops: Math.max(0, defenderPower - sim.defenderLosses),
+          skillCallout: `${commanderName} · ${skillName}!`,
+          outcome: sim.outcome,
+          seed: battleSeed,
+        },
+      });
+      battleStartedAlerts.push({
+        q: tile.q,
+        r: tile.r,
+        text: `⚔️ (${tile.q},${tile.r}) ${commanderName} vs ${city ? city.name : garrisonInfo.defenderName} 교전 개시!`,
+      });
+      continue;
+    }
+
+    // 교전 모션 완료 → 실제 승패·손실 정산 확정!
+    resolvedMarchIds.push(march.id);
 
     const isVictory = sim.outcome === "VICTORY";
     const remainingTroops = Math.max(100, sim.remainingAttackerTroops);
@@ -1316,23 +1409,26 @@ export function guestResolveArrivedMarches(params: {
         iron: tile.resourceType === "IRON" ? gainBase : Math.round(gainBase * 0.35),
         stone: tile.resourceType === "STONE" ? gainBase : Math.round(gainBase * 0.35),
       };
-      nextPlayer = {
-        ...nextPlayer,
-        resources: {
-          ...nextPlayer.resources,
-          food: addResourceRespectingCap(nextPlayer.resources.food, resAdd.food, nextPlayer.storageCap).next,
-          wood: addResourceRespectingCap(nextPlayer.resources.wood, resAdd.wood, nextPlayer.storageCap).next,
-          iron: addResourceRespectingCap(nextPlayer.resources.iron, resAdd.iron, nextPlayer.storageCap).next,
-          stone: addResourceRespectingCap(nextPlayer.resources.stone, resAdd.stone, nextPlayer.storageCap).next,
-        },
-        hourlyRates: {
-          ...nextPlayer.hourlyRates,
-          food: nextPlayer.hourlyRates.food + (tile.resourceType === "FOOD" ? lv * 60 : 20),
-          wood: nextPlayer.hourlyRates.wood + (tile.resourceType === "WOOD" ? lv * 60 : 20),
-          iron: nextPlayer.hourlyRates.iron + (tile.resourceType === "IRON" ? lv * 50 : 15),
-          stone: nextPlayer.hourlyRates.stone + (tile.resourceType === "STONE" ? lv * 50 : 15),
-        },
-      };
+      // 성채 공성 승리는 즉시 전리품 지급, 일반 토지는 3분 점령 완료 시점에 pendingRewards로 수령 (중복 지급 0건!)
+      if (city && cityIdx >= 0) {
+        nextPlayer = {
+          ...nextPlayer,
+          resources: {
+            ...nextPlayer.resources,
+            food: addResourceRespectingCap(nextPlayer.resources.food, resAdd.food, nextPlayer.storageCap).next,
+            wood: addResourceRespectingCap(nextPlayer.resources.wood, resAdd.wood, nextPlayer.storageCap).next,
+            iron: addResourceRespectingCap(nextPlayer.resources.iron, resAdd.iron, nextPlayer.storageCap).next,
+            stone: addResourceRespectingCap(nextPlayer.resources.stone, resAdd.stone, nextPlayer.storageCap).next,
+          },
+          hourlyRates: {
+            ...nextPlayer.hourlyRates,
+            food: nextPlayer.hourlyRates.food + (tile.resourceType === "FOOD" ? lv * 60 : 20),
+            wood: nextPlayer.hourlyRates.wood + (tile.resourceType === "WOOD" ? lv * 60 : 20),
+            iron: nextPlayer.hourlyRates.iron + (tile.resourceType === "IRON" ? lv * 50 : 15),
+            stone: nextPlayer.hourlyRates.stone + (tile.resourceType === "STONE" ? lv * 50 : 15),
+          },
+        };
+      }
 
       // 무장 경험치 지급
       const memberIds = new Set(squadMembers.map((m) => m.id));
@@ -1362,7 +1458,8 @@ export function guestResolveArrivedMarches(params: {
         };
       }
 
-      // B-7: 성채 공성(1틱 공방 임계선: 원거리 5% 이하 마무리 불가) vs 일반 영토 점령
+      // B-7: 성채 공성(1틱 공방 임계선: 원거리 5% 이하 마무리 불가) vs 일반 토지 3분 점령 진행!
+      let startedTileCapture = false;
       if (city && cityIdx >= 0) {
         const threshold = Math.max(1, Math.ceil(city.maxDurability * 0.05));
         const siegeDmg = Math.max(120, Math.round(sim.siegeDamage * 1.4));
@@ -1402,6 +1499,15 @@ export function guestResolveArrivedMarches(params: {
             status: "HOLDING",
           };
           summaryToast = `👑 [${city.name}] 함락 완료! 기부 개시: ${donationNote}`;
+          floatingTexts.push({
+            id: `ft-city-${city.id}-${nowMs}`,
+            q: tile.q,
+            r: tile.r,
+            text: `👑 ${city.name} 함락!`,
+            color: "#FDE047",
+            startMs: nowMs,
+            endMs: nowMs + 2400,
+          });
         } else {
           nextCities[cityIdx] = {
             ...city,
@@ -1413,26 +1519,80 @@ export function guestResolveArrivedMarches(params: {
             garrisonPower: nextCities[cityIdx]!.garrisonPower,
           };
           summaryToast = `⚔️ [${city.name}] 공성 승리! 성벽 내구도 -${siegeDmg} (${rawNextDur}/${city.maxDurability})`;
+          floatingTexts.push({
+            id: `ft-siege-${city.id}-${nowMs}`,
+            q: tile.q,
+            r: tile.r,
+            text: `💥 성벽 -${siegeDmg}`,
+            color: "#FB923C",
+            startMs: nowMs,
+            endMs: nowMs + 2000,
+          });
         }
       } else {
-        // 일반 타일 점령
-        nextTiles[tileIdx] = {
-          ...tile,
-          ownerPlayerId: nextPlayer.id,
-          ownerAllianceId: nextPlayer.allianceId,
-        };
-        nextTilePatches[`${tile.q},${tile.r}`] = {
-          ...(nextTilePatches[`${tile.q},${tile.r}`] ?? {}),
-          ownerPlayerId: nextPlayer.id,
-          ownerAllianceId: nextPlayer.allianceId,
-        };
-        const streakSuffix =
-          streakCount >= 3 ? ` · 🔥 ${streakCount}연참 달성!` : "";
-        summaryToast = `🏆 (${tile.q}, ${tile.r}) 점령 승리! 손실 -${sim.attackerLosses}명 · 식량+${resAdd.food}/목재+${resAdd.wood}${streakSuffix}`;
-      }
+        // ★ 전장 손맛 핵심 2: 일반 토지는 0초 즉시 점령 금지!
+        // 수비군 격파 → 1x 기준 3분(180초, 배속 연동) 점령 진행 중 + 적 AI 방해 부대 난입 가능!
+        // 점령 완료 시점에 영토 소유권·자원 보상 지급 후 귀환/현지주둔 분기!
+        startedTileCapture = true;
+        const captureDurMs = calculateEffectiveTileCaptureDurationMs(seasonSpeed);
+        const tileKey = `${tile.q},${tile.r}`;
+        // Lv.2 이상은 80%, Lv.1도 45% 확률로 주변 AI 군벌이 점령 방해 출격!
+        const seedRoll = ((tile.q * 37 + tile.r * 53 + Math.floor(nowMs / 1000)) % 100 + 100) % 100;
+        const spawnInterceptor = lv >= 2 ? seedRoll < 80 : seedRoll < 45;
+        const interceptorOrigin = findInterceptorOriginCoord(tile.q, tile.r, nextPlayer.homeQ, nextPlayer.homeR);
+        const raiderSpecs = [
+          { name: "조조 선봉기병", color: "#2563EB" },
+          { name: "여포 기습대", color: "#DC2626" },
+          { name: "손권 유격대", color: "#EA580C" },
+          { name: "원소 순찰군", color: "#9333EA" },
+        ] as const;
+        const raider = raiderSpecs[(tile.q + tile.r) % raiderSpecs.length]!;
+        const interceptorArrivesMs = nowMs + Math.max(2500, Math.round(captureDurMs * 0.45));
+        const interceptorPower = Math.max(
+          280,
+          Math.round(remainingTroops * (0.68 + ((seedRoll % 25) / 100)))
+        );
 
-      // 자동 귀환 vs 현지 주둔
-      if (squad.autoReturn === false && !city) {
+        nextCapturingTiles[tileKey] = {
+          tileKey,
+          q: tile.q,
+          r: tile.r,
+          squadId: squad.id,
+          squadName: squad.name,
+          commanderName,
+          commanderPortraitUrl,
+          troopType: squad.troopType,
+          startedAtMs: nowMs,
+          completesAtMs: nowMs + captureDurMs,
+          totalDurationMs: captureDurMs,
+          autoReturnAfterCapture: squad.autoReturn !== false,
+          pendingRewards: {
+            food: resAdd.food,
+            wood: resAdd.wood,
+            iron: resAdd.iron,
+            stone: resAdd.stone,
+            hourlyFood: tile.resourceType === "FOOD" ? lv * 60 : 20,
+            hourlyWood: tile.resourceType === "WOOD" ? lv * 60 : 20,
+            hourlyIron: tile.resourceType === "IRON" ? lv * 50 : 15,
+            hourlyStone: tile.resourceType === "STONE" ? lv * 50 : 15,
+          },
+          interceptor: spawnInterceptor
+            ? {
+                id: `intercept-${tileKey}-${nowMs}`,
+                attackerName: raider.name,
+                factionColor: raider.color,
+                originQ: interceptorOrigin.q,
+                originR: interceptorOrigin.r,
+                power: interceptorPower,
+                departedAtMs: nowMs,
+                arrivesAtMs: interceptorArrivesMs,
+                battleEndsAtMs: null,
+                resolved: false,
+              }
+            : null,
+        };
+
+        // 부대는 점령 완료까지 해당 타일에 잔류(수비 주둔)하며 깃발을 지킴!
         nextSquads[squadIdx] = {
           ...squad,
           troopsCount: remainingTroops,
@@ -1440,36 +1600,66 @@ export function guestResolveArrivedMarches(params: {
           currentQ: tile.q,
           currentR: tile.r,
         };
-      } else {
-        const retSec = calculateUnifiedMarchDurationSeconds({
-          distanceTiles: dist,
-          isDefeatReturn: true,
-          speedMultiplier: seasonSpeed,
+
+        const capSecLabel = formatCaptureSecShort(Math.ceil(captureDurMs / 1000));
+        const streakSuffix = streakCount >= 3 ? ` · 🔥 ${streakCount}연참!` : "";
+        summaryToast = spawnInterceptor
+          ? `🚩 (${tile.q},${tile.r}) 수비군 격파! 점령 진행(${capSecLabel}) — ⚠️ ${raider.name} 방해 출격 포착!${streakSuffix}`
+          : `🚩 (${tile.q},${tile.r}) 수비군 격파! 점령 진행 시작 (${capSecLabel}, 완료 시 영토 확정)${streakSuffix}`;
+        floatingTexts.push({
+          id: `ft-capstart-${tileKey}-${nowMs}`,
+          q: tile.q,
+          r: tile.r,
+          text: `🚩 점령 개시 (${capSecLabel})`,
+          color: "#FDE047",
+          startMs: nowMs,
+          endMs: nowMs + 2000,
         });
-        nextSquads[squadIdx] = {
-          ...squad,
-          troopsCount: remainingTroops,
-          status: "MARCHING",
-        };
-        newlySpawnedMarches.push({
-          id: `guest-return-${squad.id}-${nowMs}`,
-          seasonId: params.snapshot.season.id,
-          playerId: nextPlayer.id,
-          squadId: squad.id,
-          actionType: "RETURN",
-          originQ: tile.q,
-          originR: tile.r,
-          targetQ: nextPlayer.homeQ,
-          targetR: nextPlayer.homeR,
-          departedAt: new Date(nowMs).toISOString(),
-          battleEndsAt: null,
-          arrivesAt: new Date(nowMs + Math.round(retSec * 1000)).toISOString(),
-          status: "MARCHING",
-          battleOutcome: "VICTORY",
-          commanderName,
-          commanderPortraitUrl,
-          commanderRarity: commanderPg?.general.rarity ?? 5,
-        });
+      }
+
+      // 성채 공성 승리 후 자동 귀환 vs 현지 주둔 (일반 토지는 점령 완료 시점에 분기!)
+      if (!startedTileCapture) {
+        if (squad.autoReturn === false && !city) {
+          nextSquads[squadIdx] = {
+            ...squad,
+            troopsCount: remainingTroops,
+            status: "GARRISONED",
+            currentQ: tile.q,
+            currentR: tile.r,
+          };
+        } else {
+          const rawRetSec = calculateUnifiedMarchDurationSeconds({
+            distanceTiles: dist,
+            isDefeatReturn: true,
+            speedMultiplier: seasonSpeed,
+          });
+          // 귀환 행군이 화면에서 분명히 보이도록 최소 2.2초 보장
+          const retSec = Math.max(2.2, rawRetSec);
+          nextSquads[squadIdx] = {
+            ...squad,
+            troopsCount: remainingTroops,
+            status: "MARCHING",
+          };
+          newlySpawnedMarches.push({
+            id: `guest-return-${squad.id}-${nowMs}`,
+            seasonId: params.snapshot.season.id,
+            playerId: nextPlayer.id,
+            squadId: squad.id,
+            actionType: "RETURN",
+            originQ: tile.q,
+            originR: tile.r,
+            targetQ: nextPlayer.homeQ,
+            targetR: nextPlayer.homeR,
+            departedAt: new Date(nowMs).toISOString(),
+            battleEndsAt: null,
+            arrivesAt: new Date(nowMs + Math.round(retSec * 1000)).toISOString(),
+            status: "MARCHING",
+            battleOutcome: "VICTORY",
+            commanderName,
+            commanderPortraitUrl,
+            commanderRarity: commanderPg?.general.rarity ?? 5,
+          });
+        }
       }
     } else {
       // B-5 + 23차 #10: 패배 → 연참 중이었다면 [천하무쌍/연참 저지 역전] 기록 + 6초/타일 산개 귀환!
@@ -1481,11 +1671,12 @@ export function guestResolveArrivedMarches(params: {
       delete nextStreaks[squad.id];
       const returnDest = findNearestFriendlyFortOrHome(nextTiles, nextPlayer, tile.q, tile.r);
       const retDist = Math.max(1, new HexCoord(tile.q, tile.r).distanceTo(new HexCoord(returnDest.q, returnDest.r)));
-      scatterReturnSec = calculateUnifiedMarchDurationSeconds({
+      const rawScatterReturnSec = calculateUnifiedMarchDurationSeconds({
         distanceTiles: retDist,
         isDefeatReturn: true,
         speedMultiplier: seasonSpeed,
       });
+      scatterReturnSec = Math.max(2.4, rawScatterReturnSec);
       scatterOrigin = { q: tile.q, r: tile.r };
       scatterTarget = returnDest;
 
@@ -1563,12 +1754,579 @@ export function guestResolveArrivedMarches(params: {
     tilePatches: nextTilePatches,
     cityPatches: nextCityPatches,
     squadStreaks: nextStreaks,
+    capturingTiles: nextCapturingTiles,
     events,
+    battleStartedAlerts,
+    floatingTexts,
     arrivedSquadIds,
     resolvedMarchIds,
     queueNotifications,
     changed: true,
   };
+}
+
+function formatCaptureSecShort(sec: number): string {
+  const s = Math.max(0, Math.ceil(sec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return m > 0 ? `${m}분 ${rem}초` : `${rem}초`;
+}
+
+function findInterceptorOriginCoord(
+  targetQ: number,
+  targetR: number,
+  homeQ: number,
+  homeR: number
+): { readonly q: number; readonly r: number } {
+  // 본성 반대편 방향 4칸 떨어진 좌표에서 적 방해 부대가 접근하도록 계산
+  const dq = targetQ >= homeQ ? 4 : -4;
+  const dr = targetR >= homeR ? 3 : -3;
+  return {
+    q: Math.max(1, Math.min(39, targetQ + dq)),
+    r: Math.max(1, Math.min(39, targetR + dr)),
+  };
+}
+
+/**
+ * ★ 전장 손맛 핵심 2-B: 진행 중인 3분 토지 점령 카운트다운 + 적 AI 난입 방해 전투 틱
+ * - 적 방해 부대 도착 시 6초(배속 연동 최소 2.5초) 방어 교전 모션
+ * - 방어 승리: 연참 +1 · 점령 20% 보너스 단축
+ * - 방어 패배: 점령 즉시 무산 · 아군 부대 산개 귀환
+ * - 카운트다운 0 도달: 영토 소유 확정 · 보상 지급 · (귀환 or 현지 잔류) 분기!
+ */
+export function guestTickCapturingTiles(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly tilePatches: Record<string, GuestTilePatch>;
+  readonly squadStreaks: Record<string, GuestSquadStreakState>;
+  readonly capturingTiles: Record<string, TileCaptureProgressEntity>;
+  readonly nowMs?: number;
+}): {
+  readonly snapshot: WorldSnapshotDto;
+  readonly tilePatches: Record<string, GuestTilePatch>;
+  readonly squadStreaks: Record<string, GuestSquadStreakState>;
+  readonly capturingTiles: Record<string, TileCaptureProgressEntity>;
+  readonly notifications: Array<{ readonly type: "ok" | "err"; readonly text: string }>;
+  readonly floatingTexts: WorldFloatingTextEvent[];
+  readonly clashStarted: boolean;
+  readonly captureCompletedCount: number;
+  readonly changed: boolean;
+} {
+  const nowMs = params.nowMs ?? Date.now();
+  const entries = Object.values(params.capturingTiles);
+  const player = params.snapshot.myPlayer;
+  if (!player || entries.length === 0) {
+    return {
+      snapshot: params.snapshot,
+      tilePatches: params.tilePatches,
+      squadStreaks: params.squadStreaks,
+      capturingTiles: params.capturingTiles,
+      notifications: [],
+      floatingTexts: [],
+      clashStarted: false,
+      captureCompletedCount: 0,
+      changed: false,
+    };
+  }
+
+  const seasonSpeed = Math.max(1, params.snapshot.season.speedMultiplier ?? 1);
+  let nextPlayer = player;
+  let nextTiles = [...params.snapshot.tiles];
+  let nextSquads = [...params.snapshot.mySquads];
+  let nextReports = [...params.snapshot.myBattleReports];
+  let nextMarches = [...params.snapshot.activeMarches];
+  const nextTilePatches: Record<string, GuestTilePatch> = { ...params.tilePatches };
+  const nextStreaks: Record<string, GuestSquadStreakState> = { ...params.squadStreaks };
+  const nextCapturing: Record<string, TileCaptureProgressEntity> = { ...params.capturingTiles };
+  const notifications: Array<{ readonly type: "ok" | "err"; readonly text: string }> = [];
+  const floatingTexts: WorldFloatingTextEvent[] = [];
+  let clashStarted = false;
+  let captureCompletedCount = 0;
+  let changed = false;
+
+  for (const cap of entries) {
+    const squadIdx = nextSquads.findIndex((s) => s.id === cap.squadId);
+    const squad = squadIdx >= 0 ? nextSquads[squadIdx]! : null;
+
+    // 1) 적 AI 방해 부대가 도착해 방어 교전 개시!
+    if (
+      cap.interceptor &&
+      !cap.interceptor.resolved &&
+      !cap.interceptor.battleEndsAtMs &&
+      cap.interceptor.arrivesAtMs <= nowMs
+    ) {
+      const clashDurMs = Math.max(2500, Math.round((INTERCEPT_CLASH_BASE_SECONDS * 1000) / seasonSpeed));
+      const myTroops = Math.max(100, squad?.troopsCount ?? 600);
+      const enemyPower = cap.interceptor.power;
+      // 아군 현지 수비 보너스(+12% 진지 방어) 반영
+      const playerWins = myTroops * 1.12 >= enemyPower * (0.85 + (((cap.q * 13 + cap.r * 7) % 25) / 100));
+      const myLoss = Math.round(myTroops * (playerWins ? 0.12 : 0.32));
+      const enemyLoss = Math.round(enemyPower * (playerWins ? 0.85 : 0.35));
+
+      nextCapturing[cap.tileKey] = {
+        ...cap,
+        interceptor: {
+          ...cap.interceptor,
+          battleEndsAtMs: nowMs + clashDurMs,
+          battlePreview: {
+            attackerStartTroops: myTroops,
+            attackerEndTroops: Math.max(100, myTroops - myLoss),
+            defenderStartTroops: enemyPower,
+            defenderEndTroops: Math.max(0, enemyPower - enemyLoss),
+            skillCallout: `${cap.commanderName} · 점령 진지 사수!`,
+            playerWins,
+          },
+        },
+      };
+      clashStarted = true;
+      changed = true;
+      notifications.push({
+        type: "err",
+        text: `⚔️ [적 난입!] ${cap.interceptor.attackerName}이(가) (${cap.q},${cap.r}) 점령을 방해하러 교전 개시!`,
+      });
+      continue;
+    }
+
+    // 2) 적 AI 방해 교전 종료 정산!
+    if (
+      cap.interceptor &&
+      !cap.interceptor.resolved &&
+      cap.interceptor.battleEndsAtMs &&
+      cap.interceptor.battleEndsAtMs <= nowMs
+    ) {
+      changed = true;
+      const preview = cap.interceptor.battlePreview;
+      const playerWins = preview ? preview.playerWins : true;
+      const myTroops = Math.max(100, squad?.troopsCount ?? 600);
+      const afterTroops = preview ? preview.attackerEndTroops : Math.max(100, Math.round(myTroops * 0.86));
+      const losses = Math.max(10, myTroops - afterTroops);
+      const casualty = resolveBattleCasualtySummary(losses);
+
+      nextPlayer = {
+        ...nextPlayer,
+        woundedTroops: (nextPlayer.woundedTroops ?? 0) + casualty.woundedRecovered,
+        meritPoints: (nextPlayer.meritPoints ?? 0) + (playerWins ? 260 : 60),
+      };
+
+      const report: BattleReportEntity = {
+        id: `guest-intercept-report-${nowMs}-${cap.q}-${cap.r}`,
+        attackerPlayerId: nextPlayer.id,
+        defenderPlayerId: null,
+        targetQ: cap.q,
+        targetR: cap.r,
+        cityId: null,
+        outcome: playerWins ? "VICTORY" : "DEFEAT",
+        attackerLosses: losses,
+        defenderLosses: preview
+          ? Math.max(0, preview.defenderStartTroops - preview.defenderEndTroops)
+          : Math.round(cap.interceptor.power * 0.7),
+        siegeDamage: 0,
+        rounds: [],
+        summary: playerWins
+          ? `[점령 방어 승리] (${cap.q},${cap.r}) 난입한 ${cap.interceptor.attackerName} 격퇴! 손실 -${losses}명 · 점령 지속`
+          : `[점령 방어 패배] (${cap.q},${cap.r}) ${cap.interceptor.attackerName} 난입으로 점령 무산 · 손실 -${losses}명 · 후퇴`,
+        createdAt: new Date(nowMs).toISOString(),
+      };
+      nextReports = [report, ...nextReports].slice(0, 30);
+
+      if (playerWins) {
+        if (squadIdx >= 0 && squad) {
+          nextSquads[squadIdx] = { ...squad, troopsCount: afterTroops };
+        }
+        const prevStreak = nextStreaks[cap.squadId];
+        const nextCount = (prevStreak?.count ?? 0) + 1;
+        nextStreaks[cap.squadId] = {
+          count: nextCount,
+          totalMerit: (prevStreak?.totalMerit ?? 0) + 260,
+          lastBattleAtMs: nowMs,
+        };
+        // 방어 승리 보너스: 남은 점령 시간 20% 단축!
+        const remMs = Math.max(0, cap.completesAtMs - nowMs);
+        const bonusCutMs = Math.round(remMs * 0.2);
+        nextCapturing[cap.tileKey] = {
+          ...cap,
+          completesAtMs: Math.max(nowMs + 1000, cap.completesAtMs - bonusCutMs),
+          interceptor: { ...cap.interceptor, resolved: true },
+        };
+        notifications.push({
+          type: "ok",
+          text: `🛡️ (${cap.q},${cap.r}) ${cap.interceptor.attackerName} 난입 격퇴! 손실 -${losses}명 · ${nextCount >= 2 ? `${nextCount}연참 · ` : ""}점령 20% 가속!`,
+        });
+        floatingTexts.push({
+          id: `ft-defwin-${cap.tileKey}-${nowMs}`,
+          q: cap.q,
+          r: cap.r,
+          text: nextCount >= 3 ? `🛡️ 난입 격퇴! 🔥${nextCount}연참` : "🛡️ 난입 격퇴! 점령 가속",
+          color: "#34D399",
+          startMs: nowMs,
+          endMs: nowMs + 2200,
+        });
+      } else {
+        // 방어 패배 → 점령 무산 + 본성/막사로 산개 귀환!
+        delete nextCapturing[cap.tileKey];
+        delete nextStreaks[cap.squadId];
+        const retDest = findNearestFriendlyFortOrHome(nextTiles, nextPlayer, cap.q, cap.r);
+        const retDist = Math.max(1, new HexCoord(cap.q, cap.r).distanceTo(new HexCoord(retDest.q, retDest.r)));
+        const retSec = Math.max(
+          2.5,
+          calculateUnifiedMarchDurationSeconds({
+            distanceTiles: retDist,
+            isDefeatReturn: true,
+            speedMultiplier: seasonSpeed,
+          })
+        );
+        if (squadIdx >= 0 && squad) {
+          nextSquads[squadIdx] = {
+            ...squad,
+            troopsCount: afterTroops,
+            status: "MARCHING",
+          };
+        }
+        nextMarches.push({
+          id: `guest-capfail-ret-${cap.squadId}-${nowMs}`,
+          seasonId: params.snapshot.season.id,
+          playerId: nextPlayer.id,
+          squadId: cap.squadId,
+          actionType: "RETURN",
+          originQ: cap.q,
+          originR: cap.r,
+          targetQ: retDest.q,
+          targetR: retDest.r,
+          departedAt: new Date(nowMs).toISOString(),
+          battleEndsAt: null,
+          arrivesAt: new Date(nowMs + Math.round(retSec * 1000)).toISOString(),
+          status: "MARCHING",
+          battleOutcome: "DEFEAT",
+          commanderName: cap.commanderName,
+          commanderPortraitUrl: cap.commanderPortraitUrl,
+          commanderRarity: 5,
+        });
+        notifications.push({
+          type: "err",
+          text: `💥 (${cap.q},${cap.r}) ${cap.interceptor.attackerName} 난입 방어 패배! 점령이 무산되어 후퇴합니다(${retSec}초).`,
+        });
+        floatingTexts.push({
+          id: `ft-capfail-${cap.tileKey}-${nowMs}`,
+          q: cap.q,
+          r: cap.r,
+          text: "💥 점령 무산! 후퇴",
+          color: "#F87171",
+          startMs: nowMs,
+          endMs: nowMs + 2400,
+        });
+      }
+      continue;
+    }
+
+    // 3) 방어 교전 진행 중이면 완료 보류
+    if (
+      cap.interceptor &&
+      !cap.interceptor.resolved &&
+      cap.interceptor.battleEndsAtMs &&
+      cap.interceptor.battleEndsAtMs > nowMs
+    ) {
+      continue;
+    }
+
+    // 4) 점령 3분 카운트다운 완료! → 영토 확정 + 자원 지급 + 귀환 vs 현지 잔류 분기!
+    if (cap.completesAtMs <= nowMs) {
+      changed = true;
+      captureCompletedCount += 1;
+      delete nextCapturing[cap.tileKey];
+
+      const tIdx = nextTiles.findIndex((t) => t.q === cap.q && t.r === cap.r);
+      if (tIdx >= 0) {
+        nextTiles[tIdx] = {
+          ...nextTiles[tIdx]!,
+          ownerPlayerId: nextPlayer.id,
+          ownerAllianceId: nextPlayer.allianceId,
+        };
+      }
+      nextTilePatches[cap.tileKey] = {
+        ...(nextTilePatches[cap.tileKey] ?? {}),
+        ownerPlayerId: nextPlayer.id,
+        ownerAllianceId: nextPlayer.allianceId,
+      };
+
+      // 자원 + 시간당 생산량 지급 (점령 완료 시점에 실제 수령!)
+      const rew = cap.pendingRewards;
+      nextPlayer = syncGuestPlayerResources(nextPlayer, nowMs, seasonSpeed);
+      nextPlayer = {
+        ...nextPlayer,
+        resources: {
+          ...nextPlayer.resources,
+          food: addResourceRespectingCap(nextPlayer.resources.food, rew.food, nextPlayer.storageCap).next,
+          wood: addResourceRespectingCap(nextPlayer.resources.wood, rew.wood, nextPlayer.storageCap).next,
+          iron: addResourceRespectingCap(nextPlayer.resources.iron, rew.iron, nextPlayer.storageCap).next,
+          stone: addResourceRespectingCap(nextPlayer.resources.stone, rew.stone, nextPlayer.storageCap).next,
+        },
+        hourlyRates: {
+          ...nextPlayer.hourlyRates,
+          food: nextPlayer.hourlyRates.food + rew.hourlyFood,
+          wood: nextPlayer.hourlyRates.wood + rew.hourlyWood,
+          iron: nextPlayer.hourlyRates.iron + rew.hourlyIron,
+          stone: nextPlayer.hourlyRates.stone + rew.hourlyStone,
+        },
+      };
+
+      if (cap.autoReturnAfterCapture) {
+        const retDist = Math.max(
+          1,
+          new HexCoord(cap.q, cap.r).distanceTo(new HexCoord(nextPlayer.homeQ, nextPlayer.homeR))
+        );
+        const retSec = Math.max(
+          2.4,
+          calculateUnifiedMarchDurationSeconds({
+            distanceTiles: retDist,
+            isDefeatReturn: true,
+            speedMultiplier: seasonSpeed,
+          })
+        );
+        if (squadIdx >= 0 && squad) {
+          nextSquads[squadIdx] = { ...squad, status: "MARCHING" };
+        }
+        nextMarches.push({
+          id: `guest-capdone-ret-${cap.squadId}-${nowMs}`,
+          seasonId: params.snapshot.season.id,
+          playerId: nextPlayer.id,
+          squadId: cap.squadId,
+          actionType: "RETURN",
+          originQ: cap.q,
+          originR: cap.r,
+          targetQ: nextPlayer.homeQ,
+          targetR: nextPlayer.homeR,
+          departedAt: new Date(nowMs).toISOString(),
+          battleEndsAt: null,
+          arrivesAt: new Date(nowMs + Math.round(retSec * 1000)).toISOString(),
+          status: "MARCHING",
+          battleOutcome: "VICTORY",
+          commanderName: cap.commanderName,
+          commanderPortraitUrl: cap.commanderPortraitUrl,
+          commanderRarity: 5,
+        });
+        notifications.push({
+          type: "ok",
+          text: `🚩 (${cap.q},${cap.r}) 토지 점령 완료! 식+${rew.food}·목+${rew.wood} → 본성 귀환 중(${retSec}초)`,
+        });
+      } else {
+        if (squadIdx >= 0 && squad) {
+          nextSquads[squadIdx] = {
+            ...squad,
+            status: "GARRISONED",
+            currentQ: cap.q,
+            currentR: cap.r,
+          };
+        }
+        notifications.push({
+          type: "ok",
+          text: `⛺ (${cap.q},${cap.r}) 토지 점령 완료! 식+${rew.food}·목+${rew.wood} · 부대 현지 주둔 유지`,
+        });
+      }
+
+      floatingTexts.push({
+        id: `ft-capdone-${cap.tileKey}-${nowMs}`,
+        q: cap.q,
+        r: cap.r,
+        text: `🚩 점령 완료! +🌾${rew.food} +🪵${rew.wood}`,
+        color: "#4ADE80",
+        startMs: nowMs,
+        endMs: nowMs + 2500,
+      });
+    }
+  }
+
+  if (!changed) {
+    return {
+      snapshot: params.snapshot,
+      tilePatches: params.tilePatches,
+      squadStreaks: params.squadStreaks,
+      capturingTiles: params.capturingTiles,
+      notifications: [],
+      floatingTexts: [],
+      clashStarted: false,
+      captureCompletedCount: 0,
+      changed: false,
+    };
+  }
+
+  return {
+    snapshot: {
+      ...params.snapshot,
+      tiles: nextTiles,
+      myPlayer: nextPlayer,
+      players: [...params.snapshot.players.filter((p) => p.id !== nextPlayer.id), nextPlayer],
+      mySquads: nextSquads,
+      activeMarches: nextMarches,
+      myBattleReports: nextReports,
+    },
+    tilePatches: nextTilePatches,
+    squadStreaks: nextStreaks,
+    capturingTiles: nextCapturing,
+    notifications,
+    floatingTexts,
+    clashStarted,
+    captureCompletedCount,
+    changed: true,
+  };
+}
+
+/** 점령 진행 중인 타일에서 긴급 철수(점령 포기 + 본성 귀환 행군 시작) */
+export function guestAbortTileCapture(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly capturingTiles: Record<string, TileCaptureProgressEntity>;
+  readonly tileKey: string;
+  readonly nowMs?: number;
+}): {
+  readonly ok: boolean;
+  readonly snapshot: WorldSnapshotDto;
+  readonly capturingTiles: Record<string, TileCaptureProgressEntity>;
+  readonly message: string;
+} {
+  const nowMs = params.nowMs ?? Date.now();
+  const cap = params.capturingTiles[params.tileKey];
+  const player = params.snapshot.myPlayer;
+  if (!cap || !player) {
+    return { ok: false, snapshot: params.snapshot, capturingTiles: params.capturingTiles, message: "진행 중인 점령이 없습니다." };
+  }
+  const nextCapturing = { ...params.capturingTiles };
+  delete nextCapturing[params.tileKey];
+
+  const seasonSpeed = Math.max(1, params.snapshot.season.speedMultiplier ?? 1);
+  const retDist = Math.max(
+    1,
+    new HexCoord(cap.q, cap.r).distanceTo(new HexCoord(player.homeQ, player.homeR))
+  );
+  const retSec = Math.max(
+    2.4,
+    calculateUnifiedMarchDurationSeconds({
+      distanceTiles: retDist,
+      isDefeatReturn: true,
+      speedMultiplier: seasonSpeed,
+    })
+  );
+  const nextSquads = params.snapshot.mySquads.map((s) =>
+    s.id === cap.squadId ? { ...s, status: "MARCHING" as const } : s
+  );
+  const returnMarch: MarchEntity = {
+    id: `guest-capabort-ret-${cap.squadId}-${nowMs}`,
+    seasonId: params.snapshot.season.id,
+    playerId: player.id,
+    squadId: cap.squadId,
+    actionType: "RETURN",
+    originQ: cap.q,
+    originR: cap.r,
+    targetQ: player.homeQ,
+    targetR: player.homeR,
+    departedAt: new Date(nowMs).toISOString(),
+    battleEndsAt: null,
+    arrivesAt: new Date(nowMs + Math.round(retSec * 1000)).toISOString(),
+    status: "MARCHING",
+    battleOutcome: null,
+    commanderName: cap.commanderName,
+    commanderPortraitUrl: cap.commanderPortraitUrl,
+    commanderRarity: 5,
+  };
+  return {
+    ok: true,
+    snapshot: {
+      ...params.snapshot,
+      mySquads: nextSquads,
+      activeMarches: [...params.snapshot.activeMarches, returnMarch],
+    },
+    capturingTiles: nextCapturing,
+    message: `🏃 (${cap.q},${cap.r}) 점령을 포기하고 본성으로 철수합니다 (${retSec}초).`,
+  };
+}
+
+/**
+ * ★ 전장 손맛 핵심 4: 배속(1x/3x/5x/30x) 변경 시 진행 중인 모든 행군·교전·점령·난입 타이머를 실시간 비례 재계산!
+ * - 진행률(p)을 그대로 보존해 부대가 순간이동·뒤로 튐 없이 그 자리에서 바로 빨라짐!
+ */
+export function guestRescaleTimersForSpeedChange(params: {
+  readonly activeMarches: ReadonlyArray<MarchEntity>;
+  readonly capturingTiles: Record<string, TileCaptureProgressEntity>;
+  readonly prevSpeed: number;
+  readonly nextSpeed: number;
+  readonly nowMs: number;
+}): {
+  readonly activeMarches: MarchEntity[];
+  readonly capturingTiles: Record<string, TileCaptureProgressEntity>;
+} {
+  const ratio = Math.max(1, params.prevSpeed) / Math.max(1, params.nextSpeed);
+  if (Math.abs(ratio - 1) < 0.001) {
+    return {
+      activeMarches: [...params.activeMarches],
+      capturingTiles: params.capturingTiles,
+    };
+  }
+  const nowMs = params.nowMs;
+
+  const nextMarches = params.activeMarches.map((m) => {
+    if (m.status !== "MARCHING") return m;
+    const startMs = Date.parse(m.departedAt);
+    const arrMs = Date.parse(m.arrivesAt);
+    const battleMs = m.battleEndsAt ? Date.parse(m.battleEndsAt) : null;
+
+    // (a) 현재 교전 모션 중
+    if (battleMs && nowMs >= arrMs && battleMs > nowMs) {
+      const remBattle = Math.max(1500, Math.round((battleMs - nowMs) * ratio));
+      return {
+        ...m,
+        battleEndsAt: new Date(nowMs + remBattle).toISOString(),
+      };
+    }
+
+    // (b) 행군/귀환 이동 중 (현재 진행률 p를 유지하면서 남은 시간만 ratio로 조정!)
+    if (arrMs > nowMs) {
+      const total = Math.max(1000, arrMs - startMs);
+      const p = Math.max(0, Math.min(0.96, (nowMs - startMs) / total));
+      const remMs = Math.max(800, Math.round((arrMs - nowMs) * ratio));
+      const newArrMs = nowMs + remMs;
+      const newElapsedMs = Math.round((remMs * p) / Math.max(0.04, 1 - p));
+      const newStartMs = nowMs - newElapsedMs;
+      return {
+        ...m,
+        departedAt: new Date(newStartMs).toISOString(),
+        arrivesAt: new Date(newArrMs).toISOString(),
+      };
+    }
+    return m;
+  });
+
+  const nextCapturing: Record<string, TileCaptureProgressEntity> = {};
+  for (const [key, cap] of Object.entries(params.capturingTiles)) {
+    const remCapMs = Math.max(1500, Math.round((cap.completesAtMs - nowMs) * ratio));
+    const capP = Math.max(0, Math.min(0.96, (nowMs - cap.startedAtMs) / Math.max(1000, cap.totalDurationMs)));
+    const newTotalCapMs = Math.round(remCapMs / Math.max(0.04, 1 - capP));
+    const newStartCapMs = nowMs - (newTotalCapMs - remCapMs);
+
+    let nextInt = cap.interceptor ?? null;
+    if (nextInt && !nextInt.resolved) {
+      if (nextInt.battleEndsAtMs && nextInt.battleEndsAtMs > nowMs) {
+        const remB = Math.max(1500, Math.round((nextInt.battleEndsAtMs - nowMs) * ratio));
+        nextInt = { ...nextInt, battleEndsAtMs: nowMs + remB };
+      } else if (nextInt.arrivesAtMs > nowMs) {
+        const intTotal = Math.max(1000, nextInt.arrivesAtMs - nextInt.departedAtMs);
+        const intP = Math.max(0, Math.min(0.96, (nowMs - nextInt.departedAtMs) / intTotal));
+        const remInt = Math.max(1000, Math.round((nextInt.arrivesAtMs - nowMs) * ratio));
+        const newIntStart = nowMs - Math.round((remInt * intP) / Math.max(0.04, 1 - intP));
+        nextInt = {
+          ...nextInt,
+          departedAtMs: newIntStart,
+          arrivesAtMs: nowMs + remInt,
+        };
+      }
+    }
+
+    nextCapturing[key] = {
+      ...cap,
+      startedAtMs: newStartCapMs,
+      completesAtMs: nowMs + remCapMs,
+      totalDurationMs: newTotalCapMs,
+      interceptor: nextInt,
+    };
+  }
+
+  return { activeMarches: nextMarches, capturingTiles: nextCapturing };
 }
 
 function findNearestFriendlyFortOrHome(

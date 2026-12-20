@@ -1,48 +1,121 @@
 "use client";
 
 import { Flame, Navigation, RotateCcw, Swords } from "lucide-react";
-import type { MarchEntity } from "@/domain/entities/game-models";
+import type { MarchEntity, TileCaptureProgressEntity } from "@/domain/entities/game-models";
 import { soundEngine } from "../assets/sound-engine";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 
 interface ActiveMarchesHudProps {
   readonly marches: ReadonlyArray<MarchEntity>;
+  readonly capturingTiles?: Readonly<Record<string, TileCaptureProgressEntity>>;
   readonly myPlayerId: string | null;
   readonly isPending?: boolean;
   readonly onFocusCoord: (q: number, r: number) => void;
   readonly onRecallSquad?: (squadId: string) => void;
+  readonly onAbortTileCapture?: (tileKey: string) => void;
   readonly onMidMarchAction?: (marchId: string, squadId: string, action: "DETOUR" | "REINFORCE") => void;
 }
 
-/** 좌측 실시간 행군 HUD (출진 · 타일 교전 · 무승부 연속 전투 · 2배속 고속 귀환) */
+/** 좌측 실시간 행군·교전·점령 HUD (출진 · 쌍검 교전 · 3분 점령 + 적 난입 · 본성 귀환) */
 export function ActiveMarchesHud({
   marches,
+  capturingTiles,
   myPlayerId,
   isPending = false,
   onFocusCoord,
   onRecallSquad,
+  onAbortTileCapture,
   onMidMarchAction,
 }: ActiveMarchesHudProps) {
-  const nowMs = useSharedNowMs(500, marches.length > 0);
+  const capList = capturingTiles ? Object.values(capturingTiles) : [];
+  const nowMs = useSharedNowMs(500, marches.length > 0 || capList.length > 0);
 
   const myMarches = marches.filter((m) => m.playerId === myPlayerId);
-  if (myMarches.length === 0) return null;
+  if (myMarches.length === 0 && capList.length === 0) return null;
 
   return (
     <div className="slg-frame pointer-events-auto w-68 max-w-[276px] space-y-1.5 rounded-[3px] border border-[#BDA06E]/45 p-2.5">
       <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#DFC186]">
         <Navigation className="h-3.5 w-3.5" />
-        작전 중인 부대 ({myMarches.length})
+        작전 중인 부대 ({myMarches.length + capList.length})
       </div>
+      {capList.map((cap) => {
+        const remSec = Math.max(0, Math.ceil((cap.completesAtMs - nowMs) / 1000));
+        const remMin = Math.floor(remSec / 60);
+        const remRem = remSec % 60;
+        const timeStr = remMin > 0 ? `${remMin}:${String(remRem).padStart(2, "0")}` : `${remRem}s`;
+        const pct = Math.max(
+          0,
+          Math.min(100, ((nowMs - cap.startedAtMs) / Math.max(1, cap.totalDurationMs)) * 100)
+        );
+        const ic = cap.interceptor;
+        const icActive = Boolean(ic && !ic.resolved);
+        const icInBattle = Boolean(icActive && ic?.battleEndsAtMs && ic.battleEndsAtMs > nowMs);
+        const icRemSec = icActive && ic
+          ? Math.max(0, Math.ceil(((icInBattle ? ic.battleEndsAtMs! : ic.arrivesAtMs) - nowMs) / 1000))
+          : 0;
+        return (
+          <div
+            key={cap.tileKey}
+            className={`rounded-[2px] border p-2 transition ${
+              icActive
+                ? "border-rose-400/80 bg-rose-950/55"
+                : "border-emerald-400/60 bg-emerald-950/40"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onFocusCoord(cap.q, cap.r);
+                }}
+                className="min-w-0 flex-1 text-left"
+              >
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="truncate font-bold text-emerald-100">
+                    🚩 {cap.commanderName} ({cap.q},{cap.r})
+                  </span>
+                  <span className="font-mono text-[10px] font-black text-amber-200">{timeStr}</span>
+                </div>
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full bg-gradient-to-r from-emerald-400 to-amber-300"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                {icActive && ic && (
+                  <p className="mt-1 truncate text-[9.5px] font-bold text-rose-200">
+                    {icInBattle
+                      ? `⚔️ ${ic.attackerName} 방어 교전 중 (${icRemSec}s)`
+                      : `⚠️ ${ic.attackerName} 방해 접근 (${icRemSec}s)`}
+                  </p>
+                )}
+              </button>
+              {onAbortTileCapture && !icInBattle && (
+                <button
+                  type="button"
+                  onClick={() => onAbortTileCapture(cap.tileKey)}
+                  title="점령 포기 및 본성 철수"
+                  className="shrink-0 rounded border border-rose-400/60 bg-rose-950/75 px-1.5 py-1 text-[9.5px] font-black text-rose-200 hover:bg-rose-900/80"
+                >
+                  철수
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
       {myMarches.map((m) => {
         const start = new Date(m.departedAt).getTime();
         const battleEnd = m.battleEndsAt ? new Date(m.battleEndsAt).getTime() : start;
         const end = new Date(m.arrivesAt).getTime();
         const isRematch = m.actionType === "REMATCH";
         const isReturn = m.actionType === "RETURN";
-        const isClashing = isReturn && nowMs < battleEnd;
+        const isEngageClash = !isReturn && Boolean(m.battleEndsAt) && nowMs >= end && nowMs < battleEnd;
+        const isClashing = isEngageClash || (isReturn && nowMs < battleEnd);
 
-        const segStart = isClashing ? start : isReturn ? battleEnd : start;
+        const segStart = isEngageClash ? end : isClashing ? start : isReturn ? battleEnd : start;
         const segEnd = isClashing ? battleEnd : end;
         const pct = Math.max(0, Math.min(100, ((nowMs - segStart) / Math.max(1, segEnd - segStart)) * 100));
         const remainSec = Math.max(0, Math.ceil((segEnd - nowMs) / 1000));
@@ -51,12 +124,14 @@ export function ActiveMarchesHud({
         const statusLabel = isRematch
           ? `연속 전투 ${rematchRound}차 (${remainSec}초)`
           : isClashing
-            ? "교전 중"
+            ? `⚔️ 쌍검 교전 중 (${remainSec}초)`
             : isReturn
-              ? "2x 고속 귀환"
+              ? m.battleOutcome === "DEFEAT"
+                ? `↩ 산개 후퇴 (${remainSec}초)`
+                : `🏠 본성 귀환 (${remainSec}초)`
               : m.actionType === "SIEGE"
                 ? "공성 출진"
-                : "개척 출진";
+                : "토지 출진";
 
         const barClass =
           isRematch || isClashing
@@ -82,8 +157,8 @@ export function ActiveMarchesHud({
               type="button"
               onClick={() =>
                 onFocusCoord(
-                  isClashing ? m.originQ : m.targetQ,
-                  isClashing ? m.originR : m.targetR
+                  isReturn && isClashing ? m.originQ : m.targetQ,
+                  isReturn && isClashing ? m.originR : m.targetR
                 )
               }
               className="flex min-w-0 flex-1 items-center gap-2 text-left"

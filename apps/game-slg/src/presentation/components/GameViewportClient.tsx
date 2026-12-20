@@ -1854,6 +1854,8 @@ export function GameViewportClient({
         extraInWorldStreaks={extraInWorldStreaks}
         worldKillStreaks={snapshot.worldKillStreaks}
         roadProjects={snapshot.roadProjects}
+        capturingTiles={guestPlay.capturingTiles}
+        floatingTexts={guestPlay.floatingTexts}
         siegeBowlingOverlay={siegeArena.overlay}
         previewRoadSteps={previewRoadSteps}
         worldBosses={snapshot.worldBosses}
@@ -2094,14 +2096,16 @@ export function GameViewportClient({
       })()}
 
       {/* 좌측 상단 여백 내 실시간 출진 행군 HUD (활성 행군이 있을 때만 슬림 표시) */}
-      {snapshot.activeMarches.length > 0 && (
+      {(snapshot.activeMarches.length > 0 || Object.keys(guestPlay.capturingTiles).length > 0) && (
         <div className="pointer-events-none fixed left-[68px] top-[96px] z-20 sm:left-[76px]">
           <ActiveMarchesHud
             marches={snapshot.activeMarches}
+            capturingTiles={guestPlay.capturingTiles}
             myPlayerId={snapshot.myPlayer?.id ?? null}
             isPending={isPending}
             onFocusCoord={(q, r) => focusMap(q, r)}
             onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
+            onAbortTileCapture={isGuestPreview ? guestPlay.handleAbortTileCapture : undefined}
             onMidMarchAction={(_marchId, _squadId, action) => {
               if (action === "DETOUR") {
                 showToast("ok", "🛣️ 행군 중인 부대를 측면 도로 우회 기동으로 전환했습니다 (예상 손실 경감).");
@@ -2424,6 +2428,8 @@ export function GameViewportClient({
             isPending={isPending}
             roadStepCount={previewRoadSteps.length}
             autoReplaceVictim={autoReplaceVictim}
+            capturingTile={guestPlay.capturingTiles[`${selectedTile.q},${selectedTile.r}`] ?? null}
+            onAbortTileCapture={isGuestPreview ? guestPlay.handleAbortTileCapture : undefined}
             onDispatchMarch={(squadId, q, r, autoReturn, onRoadOverride, routeMeta) => {
               if (isGuestPreview) {
                 guestPlay.handleDispatchMarch(

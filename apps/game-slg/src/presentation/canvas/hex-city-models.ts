@@ -89,69 +89,137 @@ export function drawTileBattleClash(params: {
   ctx.arc(ax, ay, r, 0, Math.PI * 2);
   ctx.stroke();
 
-  // 3. 교차 쌍검 충돌 모션
-  const swordSwing = Math.sin(nowMs / 75) * 0.42;
+  // 3. 교차 쌍검 충돌 모션 (크고 선명한 쌍검이 부딪히며 튕기는 타격감!)
+  const swordSwing = Math.sin(nowMs / 68) * 0.56;
+  const clashImpact = Math.abs(Math.sin(nowMs / 68)) < 0.25 ? 1 : 0;
   for (const dir of [-1, 1] as const) {
     ctx.save();
-    ctx.translate(x + 6, y - 4);
-    ctx.rotate(dir * (0.62 + swordSwing));
-    ctx.strokeStyle = "#F8FAFC";
+    ctx.translate(x + 2, y - 5);
+    ctx.rotate(dir * (0.58 + swordSwing));
+    // 검신 외곽 그림자 + 은빛 칼날
+    ctx.strokeStyle = "#0F172A";
+    ctx.lineWidth = 5.2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, 13);
+    ctx.lineTo(0, -19);
+    ctx.stroke();
+    ctx.strokeStyle = clashImpact ? "#FEF08A" : "#F8FAFC";
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    ctx.moveTo(0, 12);
+    ctx.lineTo(0, -18);
+    ctx.stroke();
+    // 금빛 코등이(가드)
+    ctx.strokeStyle = "#FACC15";
     ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(0, 10);
-    ctx.lineTo(0, -14);
-    ctx.stroke();
-    ctx.strokeStyle = "#FACC15";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-4, 5);
-    ctx.lineTo(4, 5);
+    ctx.moveTo(-6, 5);
+    ctx.lineTo(6, 5);
     ctx.stroke();
     ctx.restore();
   }
 
-  // 4. 번쩍이는 검기 슬래시 & 10개 불꽃 스파크 파티클
-  ctx.strokeStyle = `rgba(254, 240, 138, ${1 - slashPhase})`;
-  ctx.lineWidth = 3.2 * (1 - slashPhase);
+  // 4. 번쩍이는 검기 슬래시 & 14개 불꽃 스파크 파티클
+  ctx.strokeStyle = `rgba(254, 240, 138, ${Math.min(1, (1 - slashPhase) + 0.18).toFixed(2)})`;
+  ctx.lineWidth = 3.8 * (1 - slashPhase * 0.7);
   ctx.beginPath();
-  ctx.arc(x + 4, y - 3, 18, -0.8 + slashPhase * 1.4, 0.7 + slashPhase * 1.4);
+  ctx.arc(x + 2, y - 4, 21, -0.9 + slashPhase * 1.6, 0.8 + slashPhase * 1.6);
   ctx.stroke();
 
-  for (let i = 0; i < 10; i++) {
-    const p = ((nowMs / 360) + i * 0.13) % 1;
-    const ang = i * 0.63 + 0.3;
-    const dist = 6 + p * 22;
+  for (let i = 0; i < 14; i++) {
+    const p = ((nowMs / 320) + i * 0.11) % 1;
+    const ang = i * 0.48 + 0.2;
+    const dist = 5 + p * 26;
     ctx.fillStyle = i % 2 === 0 ? `rgba(251, 146, 60, ${1 - p})` : `rgba(254, 240, 138, ${1 - p})`;
     ctx.beginPath();
-    ctx.arc(x + 4 + Math.cos(ang) * dist, y - 3 + Math.sin(ang) * dist, 2.2 * (1 - p * 0.5), 0, Math.PI * 2);
+    ctx.arc(x + 2 + Math.cos(ang) * dist, y - 4 + Math.sin(ang) * dist, 2.5 * (1 - p * 0.45), 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // 5. 플로팅 피해 수치 (-284, 전법! -490)
-  const dmgCycle = Math.floor(nowMs / 520) % 3;
-  const floatP = (nowMs % 520) / 520;
-  const dmgLabels = ["-245", "전법! -480", "-192"];
-  ctx.fillStyle = dmgCycle === 1 ? `rgba(253, 224, 71, ${1 - floatP})` : `rgba(248, 113, 113, ${1 - floatP})`;
-  ctx.font = dmgCycle === 1 ? "900 11px sans-serif" : "bold 10px monospace";
-  ctx.textAlign = "center";
-  ctx.fillText(dmgLabels[dmgCycle] ?? "-210", x + 10, y - 18 - floatP * 18);
+  // 5. 실시간 아군 vs 적군 병력(HP) 감소 바 (battlePreview 연동!)
+  const bp = march.battlePreview;
+  if (bp) {
+    const easeP = Math.min(1, progress * 1.05);
+    const curAtk = Math.round(bp.attackerStartTroops - (bp.attackerStartTroops - bp.attackerEndTroops) * easeP);
+    const curDef = Math.round(bp.defenderStartTroops - (bp.defenderStartTroops - bp.defenderEndTroops) * easeP);
+    const atkRatio = Math.max(0, Math.min(1, curAtk / Math.max(1, bp.attackerStartTroops)));
+    const defRatio = Math.max(0, Math.min(1, curDef / Math.max(1, bp.defenderStartTroops)));
 
-  // 6. 상단 교전 게이지 or 막판 승패 배너
-  if (progress >= 0.76) {
-    const win = march.battleOutcome === "VICTORY";
-    const banner = win ? "점령 성공!" : "교전 종료 · 퇴각";
-    ctx.fillStyle = win ? "rgba(6, 78, 59, 0.95)" : "rgba(127, 29, 29, 0.95)";
+    ctx.fillStyle = "rgba(8, 13, 22, 0.92)";
     ctx.beginPath();
-    ctx.roundRect(x - 36, y - 38, 72, 17, 4);
+    ctx.roundRect(x - 46, y + 17, 92, 22, 4);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(250, 204, 21, 0.55)";
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+
+    // 아군 HP 바 (좌)
+    ctx.fillStyle = "#1E293B";
+    ctx.fillRect(x - 42, y + 20, 39, 5);
+    ctx.fillStyle = "#38BDF8";
+    ctx.fillRect(x - 42, y + 20, Math.round(39 * atkRatio), 5);
+    // 적군 HP 바 (우)
+    ctx.fillStyle = "#1E293B";
+    ctx.fillRect(x + 3, y + 20, 39, 5);
+    ctx.fillStyle = "#F87171";
+    ctx.fillRect(x + 3, y + 20, Math.round(39 * defRatio), 5);
+
+    ctx.font = "bold 8px monospace";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#BAE6FD";
+    ctx.fillText(`아 ${curAtk}`, x - 42, y + 32);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#FECACA";
+    ctx.fillText(`적 ${curDef}`, x + 42, y + 32);
+
+    // 중반(25~68%) 무장 고유 전법 발동 말풍선!
+    if (progress >= 0.24 && progress <= 0.72) {
+      const skillTxt = `⚡ ${bp.skillCallout}`;
+      ctx.font = "900 9px sans-serif";
+      const sw = Math.max(76, Math.ceil(ctx.measureText(skillTxt).width) + 14);
+      ctx.fillStyle = "rgba(120, 53, 15, 0.96)";
+      ctx.beginPath();
+      ctx.roundRect(x - sw / 2, y - 42, sw, 17, 4);
+      ctx.fill();
+      ctx.strokeStyle = "#FDE047";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.fillStyle = "#FEF08A";
+      ctx.textAlign = "center";
+      ctx.fillText(skillTxt, x, y - 33.5);
+    }
+  }
+
+  // 6. 플로팅 피해 수치 (실제 전투 손실 기반)
+  const dmgCycle = Math.floor(nowMs / 460) % 3;
+  const floatP = (nowMs % 460) / 460;
+  const baseStepDmg = bp
+    ? Math.max(40, Math.round((bp.defenderStartTroops - bp.defenderEndTroops) / 4))
+    : 220;
+  const dmgLabels = [`-${baseStepDmg}`, `전법! -${Math.round(baseStepDmg * 1.6)}`, `-${Math.round(baseStepDmg * 0.85)}`];
+  ctx.fillStyle = dmgCycle === 1 ? `rgba(253, 224, 71, ${1 - floatP})` : `rgba(248, 113, 113, ${1 - floatP})`;
+  ctx.font = dmgCycle === 1 ? "900 11.5px sans-serif" : "bold 10px monospace";
+  ctx.textAlign = "center";
+  ctx.fillText(dmgLabels[dmgCycle] ?? "-210", x + 10, y - 20 - floatP * 18);
+
+  // 7. 막판 승패 결착 배너 or 진행 단계 바
+  if (progress >= 0.78) {
+    const win = (bp?.outcome ?? march.battleOutcome) === "VICTORY";
+    const banner = win ? "⚔️ 격파! 점령 개시" : "↩ 교전 패배 · 후퇴";
+    ctx.fillStyle = win ? "rgba(6, 78, 59, 0.96)" : "rgba(127, 29, 29, 0.96)";
+    ctx.beginPath();
+    ctx.roundRect(x - 44, y - 42, 88, 18, 4);
     ctx.fill();
     ctx.strokeStyle = win ? "#34D399" : "#F87171";
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.4;
     ctx.stroke();
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = "bold 9.5px sans-serif";
+    ctx.font = "900 9.5px sans-serif";
     ctx.textBaseline = "middle";
-    ctx.fillText(banner, x, y - 29.5);
-  } else {
+    ctx.fillText(banner, x, y - 33);
+  } else if (!bp) {
     ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
     ctx.beginPath();
     ctx.roundRect(x - 28, y + 17, 56, 13, 3);

@@ -313,6 +313,74 @@ export interface MarchEntity {
   readonly commandType?: string;
   readonly interceptTargetMarchId?: string | null;
   readonly predictedJson?: Record<string, unknown> | null;
+  /** 전장 교전 모션용 실시간 병력·전법 프리뷰 (arrivesAt <= now < battleEndsAt 구간 렌더링) */
+  readonly battlePreview?: {
+    readonly defenderName: string;
+    readonly attackerStartTroops: number;
+    readonly attackerEndTroops: number;
+    readonly defenderStartTroops: number;
+    readonly defenderEndTroops: number;
+    readonly skillCallout: string;
+    readonly outcome: BattleOutcome;
+    readonly seed: number;
+  } | null;
+}
+
+/** 토지 점령 진행 중(1x 기준 3분 카운트다운 + 적 AI 난입 방해) 상태 */
+export interface TileCaptureProgressEntity {
+  readonly tileKey: string;
+  readonly q: number;
+  readonly r: number;
+  readonly squadId: string;
+  readonly squadName: string;
+  readonly commanderName: string;
+  readonly commanderPortraitUrl: string | null;
+  readonly troopType: TroopType;
+  readonly startedAtMs: number;
+  readonly completesAtMs: number;
+  readonly totalDurationMs: number;
+  readonly autoReturnAfterCapture: boolean;
+  readonly pendingRewards: {
+    readonly food: number;
+    readonly wood: number;
+    readonly iron: number;
+    readonly stone: number;
+    readonly hourlyFood: number;
+    readonly hourlyWood: number;
+    readonly hourlyIron: number;
+    readonly hourlyStone: number;
+  };
+  readonly interceptor?: {
+    readonly id: string;
+    readonly attackerName: string;
+    readonly factionColor: string;
+    readonly originQ: number;
+    readonly originR: number;
+    readonly power: number;
+    readonly departedAtMs: number;
+    readonly arrivesAtMs: number;
+    readonly battleEndsAtMs?: number | null;
+    readonly resolved?: boolean;
+    readonly battlePreview?: {
+      readonly attackerStartTroops: number;
+      readonly attackerEndTroops: number;
+      readonly defenderStartTroops: number;
+      readonly defenderEndTroops: number;
+      readonly skillCallout: string;
+      readonly playerWins: boolean;
+    } | null;
+  } | null;
+}
+
+/** 지도 위 플로팅 피드백 텍스트 (자원 획득 · 점령 완료 · 난입 격퇴 등) */
+export interface WorldFloatingTextEvent {
+  readonly id: string;
+  readonly q: number;
+  readonly r: number;
+  readonly text: string;
+  readonly color: string;
+  readonly startMs: number;
+  readonly endMs: number;
 }
 
 /** 멀티플레이 #14: 공유 도로 건설 프로젝트 */

@@ -5,7 +5,9 @@ import type {
   MarchEntity,
   PlayerEntity,
   SharedRoadProjectEntity,
+  TileCaptureProgressEntity,
   WorldBossEntity,
+  WorldFloatingTextEvent,
   WorldKillStreakEntity,
 } from "@/domain/entities/game-models";
 import { classifyChokepointTile } from "@/domain/services/strategic-terrain-policy";
@@ -152,6 +154,8 @@ export interface RenderTopOverlayParams {
   readonly extraInWorldStreaks?: ReadonlyArray<InWorldKillStreakEvent>;
   readonly worldKillStreaks?: ReadonlyArray<WorldKillStreakEntity>;
   readonly roadProjects?: ReadonlyArray<SharedRoadProjectEntity>;
+  readonly capturingTiles?: Readonly<Record<string, TileCaptureProgressEntity>>;
+  readonly floatingTexts?: ReadonlyArray<WorldFloatingTextEvent>;
   readonly siegeBowlingOverlay?: SiegeBowlingOverlayData | null;
   readonly previewRoadSteps?: ReadonlyArray<{ readonly q: number; readonly r: number }>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
@@ -226,6 +230,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     extraInWorldStreaks = EMPTY_INWORLD_STREAKS,
     worldKillStreaks = [],
     roadProjects = [],
+    capturingTiles,
+    floatingTexts = [],
     siegeBowlingOverlay = null,
     previewRoadSteps,
     selectedCoord,
@@ -281,9 +287,13 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const isReturn = march.actionType === "RETURN";
       const isRematch = march.actionType === "REMATCH";
       const isDefeatReturn = isReturn && march.battleOutcome === "DEFEAT";
-      const isClashPhase = (isReturn || isRematch) && nowMs < battleEndsMs;
+      // ★ 전장 손맛 핵심 1: 일반 출진(OCCUPY/SIEGE)도 도착 직후 battleEndsAt까지 목표 타일에서 쌍검 교전 모션 실행!
+      const isEngageClash =
+        !isReturn && Boolean(march.battleEndsAt) && nowMs >= endMs && nowMs < battleEndsMs;
+      const isClashPhase = isEngageClash || ((isReturn || isRematch) && nowMs < battleEndsMs);
+      const clashStartMs = isEngageClash ? endMs : startMs;
       const clashProgress = isClashPhase
-        ? Math.max(0, Math.min(1, (nowMs - startMs) / Math.max(1, battleEndsMs - startMs)))
+        ? Math.max(0, Math.min(1, (nowMs - clashStartMs) / Math.max(1, battleEndsMs - clashStartMs)))
         : 0;
       const moveStartMs = isReturn ? battleEndsMs : startMs;
       const progress = Math.max(0, Math.min(1, (nowMs - moveStartMs) / Math.max(1, endMs - moveStartMs)));
@@ -405,8 +415,20 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
           y1: cm.originPx.y,
           x2: cm.targetPx.x,
           y2: cm.targetPx.y,
-          strokeColor: cm.isDefeatReturn ? "#FB923C" : cm.isMine ? "#3B82F6" : cm.styleHex,
-          glowColor: cm.isDefeatReturn ? "#FDE68A" : cm.isMine ? "#DBEAFE" : "#E2E8F0",
+          strokeColor: cm.isDefeatReturn
+            ? "#FB923C"
+            : cm.isReturn && cm.isMine
+              ? "#34D399"
+              : cm.isMine
+                ? "#3B82F6"
+                : cm.styleHex,
+          glowColor: cm.isDefeatReturn
+            ? "#FDE68A"
+            : cm.isReturn && cm.isMine
+              ? "#A7F3D0"
+              : cm.isMine
+                ? "#DBEAFE"
+                : "#E2E8F0",
           lineWidth: zoomLod.useThickRouteOnly
             ? cm.isMine
               ? 5.4
@@ -1219,7 +1241,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     const { march, originPx, targetPx, isMine, isReturn, isRematch, isDefeatReturn, isClashPhase } = cm;
 
     if (isClashPhase) {
-      const clashPx = isRematch ? targetPx : originPx;
+      // 일반 출진·연전은 목표 타일(targetPx)에서, 귀환 전 교전은 출발 타일(originPx)에서 쌍검 교전!
+      const clashPx = isReturn ? originPx : targetPx;
       drawTileBattleClash({
         ctx,
         x: clashPx.x,
@@ -1462,10 +1485,14 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.arc(chipX, chipY, avatarR, 0, Math.PI * 2);
     ctx.stroke();
 
-    // 도착 타이머: 겹치면 내 부대 것만 남기고 나머지 숨김!
-    const timerText = `⏱ ${cm.remainSec}s`;
+    // 도착 타이머: 귀환/후퇴/행군을 아이콘으로 명확히 구분 (겹치면 내 부대 최우선!)
+    const timerText = isDefeatReturn
+      ? `↩ 후퇴 ${cm.remainSec}s`
+      : isReturn
+        ? `🏠 귀환 ${cm.remainSec}s`
+        : `⚔ ${cm.remainSec}s`;
     ctx.font = "900 8.5px monospace";
-    const timerW = Math.max(38, Math.ceil(ctx.measureText(timerText).width) + 10);
+    const timerW = Math.max(46, Math.ceil(ctx.measureText(timerText).width) + 10);
     const timerH = 14;
     const timerX = cm.curX - timerW / 2;
     const timerY = cm.curY - unitSz * 0.78 + cm.bounceY;
@@ -1477,14 +1504,24 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     });
     if (!placedTimer) continue;
 
-    ctx.fillStyle = "rgba(8, 12, 20, 0.92)";
+    ctx.fillStyle = isDefeatReturn
+      ? "rgba(124, 45, 18, 0.94)"
+      : isReturn && isMine
+        ? "rgba(6, 78, 59, 0.94)"
+        : "rgba(8, 12, 20, 0.92)";
     ctx.beginPath();
     ctx.roundRect(placedTimer.x, placedTimer.y, timerW, timerH, 7);
     ctx.fill();
-    ctx.strokeStyle = isDefeatReturn ? "#FB923C" : isMine ? "#60A5FA" : cm.styleHex;
-    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = isDefeatReturn
+      ? "#FB923C"
+      : isReturn && isMine
+        ? "#34D399"
+        : isMine
+          ? "#60A5FA"
+          : cm.styleHex;
+    ctx.lineWidth = 1.2;
     ctx.stroke();
-    ctx.fillStyle = "#FEF08A";
+    ctx.fillStyle = isReturn && !isDefeatReturn ? "#A7F3D0" : "#FEF08A";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(timerText, placedTimer.x + timerW / 2, placedTimer.y + timerH / 2 + 0.2);
@@ -1836,6 +1873,169 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.restore();
   }
 
+  // === PASS 4-C: 진행 중인 3분 토지 점령 원형 게이지 + 적 AI 방해 부대 난입 경로 & 방어 교전! ===
+  if (capturingTiles && !isWorldAtlas) {
+    const capList = Object.values(capturingTiles);
+    for (const cap of capList) {
+      const { x, y } = new HexCoord(cap.q, cap.r).toPixel(HEX_SIZE);
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
+
+      const capPct = Math.max(
+        0,
+        Math.min(1, (nowMs - cap.startedAtMs) / Math.max(1, cap.totalDurationMs))
+      );
+      const remSec = Math.max(0, Math.ceil((cap.completesAtMs - nowMs) / 1000));
+      const remMin = Math.floor(remSec / 60);
+      const remRem = remSec % 60;
+      const timeLabel = remMin > 0 ? `${remMin}:${String(remRem).padStart(2, "0")}` : `${remRem}s`;
+
+      // 1) 타일 점령 진행 원형 링 (에메랄드-황금 호)
+      ctx.save();
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.85)";
+      ctx.lineWidth = 5.0;
+      ctx.beginPath();
+      ctx.arc(x, y, HEX_SIZE * 0.62, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = cap.interceptor && !cap.interceptor.resolved ? "#FACC15" : "#34D399";
+      ctx.lineWidth = 3.4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(x, y, HEX_SIZE * 0.62, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * capPct);
+      ctx.stroke();
+
+      // 2) 타일 상단 점령 카운트다운 배지
+      const capText = `🚩 점령 중 ${timeLabel} (${Math.round(capPct * 100)}%)`;
+      ctx.font = "900 9px monospace";
+      const cw = Math.max(92, Math.ceil(ctx.measureText(capText).width) + 14);
+      ctx.fillStyle = "rgba(6, 78, 59, 0.95)";
+      ctx.beginPath();
+      ctx.roundRect(x - cw / 2, y - HEX_SIZE * 0.96, cw, 16, 4);
+      ctx.fill();
+      ctx.strokeStyle = "#34D399";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = "#FEF08A";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(capText, x, y - HEX_SIZE * 0.96 + 8);
+      ctx.restore();
+
+      // 3) 적 AI 방해 부대 난입 연출 (빨간 점선 접근 → 도착 시 쌍검 방어 교전!)
+      const ic = cap.interceptor;
+      if (ic && !ic.resolved) {
+        const icInBattle = Boolean(ic.battleEndsAtMs && ic.battleEndsAtMs > nowMs);
+        if (icInBattle && ic.battleEndsAtMs) {
+          const icDur = Math.max(1, ic.battleEndsAtMs - ic.arrivesAtMs);
+          const icProg = Math.max(0, Math.min(1, (nowMs - ic.arrivesAtMs) / icDur));
+          const bp = ic.battlePreview;
+          const syntheticMarch: MarchEntity = {
+            id: ic.id,
+            seasonId: "",
+            playerId: myPlayerId ?? "",
+            squadId: cap.squadId,
+            actionType: "OCCUPY",
+            originQ: ic.originQ,
+            originR: ic.originR,
+            targetQ: cap.q,
+            targetR: cap.r,
+            departedAt: new Date(ic.departedAtMs).toISOString(),
+            arrivesAt: new Date(ic.arrivesAtMs).toISOString(),
+            battleEndsAt: new Date(ic.battleEndsAtMs).toISOString(),
+            status: "MARCHING",
+            battleOutcome: bp?.playerWins ? "VICTORY" : "DEFEAT",
+            commanderName: cap.commanderName,
+            commanderPortraitUrl: cap.commanderPortraitUrl,
+            battlePreview: bp
+              ? {
+                  defenderName: ic.attackerName,
+                  attackerStartTroops: bp.attackerStartTroops,
+                  attackerEndTroops: bp.attackerEndTroops,
+                  defenderStartTroops: bp.defenderStartTroops,
+                  defenderEndTroops: bp.defenderEndTroops,
+                  skillCallout: bp.skillCallout,
+                  outcome: bp.playerWins ? "VICTORY" : "DEFEAT",
+                  seed: 0,
+                }
+              : null,
+          };
+          drawTileBattleClash({
+            ctx,
+            x,
+            y,
+            march: syntheticMarch,
+            portraitImg: getCachedPortrait(cap.commanderPortraitUrl),
+            progress: icProg,
+            nowMs,
+          });
+        } else {
+          // 적 방해 부대 접근 경로 + 경고 펄스!
+          const origPx = new HexCoord(ic.originQ, ic.originR).toPixel(HEX_SIZE);
+          const prog = Math.max(
+            0,
+            Math.min(1, (nowMs - ic.departedAtMs) / Math.max(1, ic.arrivesAtMs - ic.departedAtMs))
+          );
+          const icX = origPx.x + (x - origPx.x) * prog;
+          const icY = origPx.y + (y - origPx.y) * prog;
+          const icRemSec = Math.max(0, Math.ceil((ic.arrivesAtMs - nowMs) / 1000));
+
+          drawAnimatedMarchArrowPath({
+            ctx,
+            x1: origPx.x,
+            y1: origPx.y,
+            x2: x,
+            y2: y,
+            strokeColor: "#EF4444",
+            glowColor: "#FECACA",
+            lineWidth: 3.4,
+            dashed: true,
+            nowMs,
+            speedDivisor: 15,
+            opacity: 0.95,
+          });
+
+          // 점령 타일 붉은 경고 맥동 링
+          const warnPulse = 0.5 + 0.5 * Math.sin(nowMs / 150);
+          ctx.save();
+          ctx.strokeStyle = `rgba(239, 68, 68, ${(0.45 + warnPulse * 0.5).toFixed(2)})`;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(x, y, HEX_SIZE * (0.76 + warnPulse * 0.12), 0, Math.PI * 2);
+          ctx.stroke();
+
+          // 접근 중인 적 방해 부대 마커 + 경고 배지
+          const bob = -Math.abs(Math.sin(nowMs / 85)) * 3.5;
+          ctx.fillStyle = "#991B1B";
+          ctx.beginPath();
+          ctx.arc(icX, icY + bob, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#FCA5A5";
+          ctx.lineWidth = 2.0;
+          ctx.stroke();
+          ctx.fillStyle = "#FFFFFF";
+          ctx.font = "900 9px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("적", icX, icY + bob + 0.4);
+
+          const warnTxt = `⚠️ ${ic.attackerName} 방해 ${icRemSec}s`;
+          ctx.font = "900 8.5px sans-serif";
+          const ww = Math.max(94, Math.ceil(ctx.measureText(warnTxt).width) + 12);
+          ctx.fillStyle = "rgba(127, 29, 29, 0.96)";
+          ctx.beginPath();
+          ctx.roundRect(icX - ww / 2, icY - 26 + bob, ww, 15, 4);
+          ctx.fill();
+          ctx.strokeStyle = "#F87171";
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+          ctx.fillStyle = "#FEF2F2";
+          ctx.fillText(warnTxt, icX, icY - 18.5 + bob);
+          ctx.restore();
+        }
+      }
+    }
+  }
+
   // === PASS 5 (월드 최상단): 인-월드 연참/천하무쌍 카운터 + #14 타 플레이어 공유 연참 배너 ===
   const sharedStreakEvents: InWorldKillStreakEvent[] = worldKillStreaks
     .filter((ws) => Date.parse(ws.expiresAt) > nowMs)
@@ -1868,6 +2068,29 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       getCachedPortrait,
       nowMs,
     });
+  }
+
+  // === PASS 5-B: 지도 위 플로팅 텍스트 (점령 완료 · 자원 획득 · 난입 격퇴 · 귀환 완료 도파민 피드백!) ===
+  if (floatingTexts.length > 0) {
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const ft of floatingTexts) {
+      if (nowMs < ft.startMs || nowMs > ft.endMs) continue;
+      const p = Math.max(0, Math.min(1, (nowMs - ft.startMs) / Math.max(1, ft.endMs - ft.startMs)));
+      const { x, y } = new HexCoord(ft.q, ft.r).toPixel(HEX_SIZE);
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
+      const fy = y - HEX_SIZE * 0.72 - p * 34;
+      const alpha = p < 0.75 ? 1 : Math.max(0, 1 - (p - 0.75) / 0.25);
+      ctx.globalAlpha = alpha;
+      ctx.font = "900 10.5px sans-serif";
+      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = "rgba(8, 12, 20, 0.94)";
+      ctx.strokeText(ft.text, x, fy);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, x, fy);
+    }
+    ctx.restore();
   }
 
   ctx.restore();

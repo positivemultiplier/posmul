@@ -37,7 +37,7 @@ interface TopResourceBarProps {
   readonly actorEmail?: string | null;
   readonly onlineUserCount?: number;
   readonly activeRoomCode?: string | null;
-  readonly onChangeGuestSpeed?: (spd: 1 | 5 | 30) => void;
+  readonly onChangeGuestSpeed?: (spd: 1 | 3 | 5 | 30) => void;
   readonly onOpenMultiplayerRoom?: () => void;
   readonly resourceDelta?: {
     readonly food: number;
@@ -338,14 +338,14 @@ export function TopResourceBar({
           </span>
         </button>
 
-        {/* 19차 #1 · #2: 게스트 DEMO 전용 체험 배속(1x/5x/30x) · 로그인/실시즌 1x 공정 고정 */}
+        {/* 19차 #1 · #2 + 전장 손맛 #4: 게스트 DEMO 체험 배속(1x/3x/5x/30x) · 진행 중 행군/교전/점령 즉시 가속! */}
         {isGuestPreview && onChangeGuestSpeed ? (
           <div
-            title="게스트 DEMO 체험 배속 (행군·생산·건설·탐방·전투 공통 적용 · 로그인 실시즌은 1x 고정)"
+            title="게스트 DEMO 체험 배속 (진행 중 행군·교전·점령·생산 즉시 가속 · 로그인 실시즌 1x 고정)"
             className="flex h-7 items-center gap-0.5 rounded border border-amber-400/45 bg-slate-950/90 px-1 font-mono text-[10px]"
           >
             <Gauge className="mr-0.5 h-3 w-3 text-amber-300" />
-            {([1, 5, 30] as const).map((spd) => {
+            {([1, 3, 5, 30] as const).map((spd) => {
               const active = Math.round(effectiveResourceSpeed) === spd;
               return (
                 <button

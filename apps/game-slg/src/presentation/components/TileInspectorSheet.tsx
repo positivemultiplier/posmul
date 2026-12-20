@@ -12,8 +12,10 @@ import type {
   SeasonConfig,
   SharedRoadProjectEntity,
   SquadEntity,
+  TileCaptureProgressEntity,
   WorldBossEntity,
 } from "@/domain/entities/game-models";
+import { useSharedNowMs } from "../hooks/useSharedClock";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import {
@@ -108,6 +110,8 @@ interface TileInspectorSheetProps {
   readonly onContributeRoad?: (q: number, r: number) => void;
   readonly onContributeCityConvoy?: (cityId: string) => void;
   readonly onCraftSiegeRam?: () => void;
+  readonly capturingTile?: TileCaptureProgressEntity | null;
+  readonly onAbortTileCapture?: (tileKey: string) => void;
   readonly onOpenMyCastle?: () => void;
   readonly onOpenMySquad?: () => void;
   readonly onClose: () => void;
@@ -128,8 +132,9 @@ const TERRAIN_KR: Record<string, string> = {
 export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   roadStepCount = 0, autoReplaceVictim = null,
-  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, onOpenMyCastle, onOpenMySquad, onClose,
+  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
+  const captureNowMs = useSharedNowMs(500, Boolean(capturingTile));
   const dispatchableSquads = mySquads.filter(
     (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
   );
@@ -585,6 +590,70 @@ export function TileInspectorSheet({
         </div>
       )}
 
+      {/* ★ 전장 손맛 핵심 2: 토지 점령 진행 중(3분 카운트다운 + 적 AI 난입 방해 경고 + 긴급 철수) */}
+      {capturingTile && (() => {
+        const remSec = Math.max(0, Math.ceil((capturingTile.completesAtMs - captureNowMs) / 1000));
+        const remMin = Math.floor(remSec / 60);
+        const remRem = remSec % 60;
+        const pct = Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round(
+              ((captureNowMs - capturingTile.startedAtMs) /
+                Math.max(1, capturingTile.totalDurationMs)) *
+                100
+            )
+          )
+        );
+        const ic = capturingTile.interceptor;
+        const icActive = Boolean(ic && !ic.resolved);
+        const icInBattle = Boolean(icActive && ic?.battleEndsAtMs && ic.battleEndsAtMs > captureNowMs);
+        const icRemainSec = icActive && ic
+          ? Math.max(0, Math.ceil(((icInBattle ? ic.battleEndsAtMs! : ic.arrivesAtMs) - captureNowMs) / 1000))
+          : 0;
+        return (
+          <div className="mt-2.5 space-y-1.5 rounded-[2px] border border-emerald-400/65 bg-emerald-950/40 p-2 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-black text-emerald-200">
+                🚩 점령 진행 중 ({capturingTile.commanderName})
+              </span>
+              <span className="font-mono font-black text-amber-200">
+                {remMin > 0 ? `${remMin}:${String(remRem).padStart(2, "0")}` : `${remRem}s`} ({pct}%)
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-500 to-amber-300 transition-all"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            {icActive && ic && (
+              <div className="flex items-center justify-between rounded border border-rose-400/70 bg-rose-950/65 px-2 py-1 text-[10px] font-bold text-rose-100">
+                <span>
+                  {icInBattle
+                    ? `⚔️ ${ic.attackerName}과 방어 교전 중!`
+                    : `⚠️ ${ic.attackerName}(전력 ${ic.power.toLocaleString()}) 점령 방해 접근 중!`}
+                </span>
+                <span className="font-mono text-amber-200">{icRemainSec}s</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px] text-slate-300">
+              <span>완료 후: {capturingTile.autoReturnAfterCapture ? "🏠 본성 귀환" : "⛺ 현지 주둔"}</span>
+              {onAbortTileCapture && !icInBattle && (
+                <button
+                  type="button"
+                  onClick={() => onAbortTileCapture(capturingTile.tileKey)}
+                  className="rounded border border-rose-400/60 bg-rose-950/70 px-2 py-0.5 text-[10px] font-black text-rose-200 hover:bg-rose-900/80"
+                >
+                  철수(포기)
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* 내 주성 클릭 시 */}
       {isMyHome && myPlayer && (onOpenMyCastle || onOpenMySquad) && (
         <div className="mt-2.5 space-y-2 border-t border-[#4A5B6E]/45 pt-2.5">
@@ -761,20 +830,39 @@ export function TileInspectorSheet({
                 </div>
               )}
 
-              {/* 점령 후 자동 귀환 */}
-              <label className="flex cursor-pointer items-center gap-2 rounded-[2px] border border-[#435263]/70 bg-[#151C24] px-2.5 py-1 text-[11px] text-[#E4ECF4] hover:border-[#BDA06E]/65">
-                <input
-                  type="checkbox"
-                  checked={autoReturn}
-                  onChange={(e) => {
+              {/* ★ 전장 손맛 핵심 3: 점령 완료 후 행동 선택 (본성 귀환 vs 현지 잔류 주둔) */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
                     if (!activeSquad) return;
                     soundEngine.playClick();
-                    setAutoReturnOverride({ squadId: activeSquad.id, value: e.target.checked });
+                    setAutoReturnOverride({ squadId: activeSquad.id, value: true });
                   }}
-                  className="h-3.5 w-3.5 accent-[#DFC186]"
-                />
-                <span>자동 귀환</span>
-              </label>
+                  className={`rounded-[2px] border px-2 py-1.5 text-[10.5px] font-black transition ${
+                    autoReturn
+                      ? "border-[#DFC186] bg-[#2B2416] text-[#FEF08A]"
+                      : "border-slate-700 bg-[#141A22] text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  🏠 점령 후 귀환
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!activeSquad) return;
+                    soundEngine.playClick();
+                    setAutoReturnOverride({ squadId: activeSquad.id, value: false });
+                  }}
+                  className={`rounded-[2px] border px-2 py-1.5 text-[10.5px] font-black transition ${
+                    !autoReturn
+                      ? "border-emerald-400 bg-emerald-950/65 text-emerald-200"
+                      : "border-slate-700 bg-[#141A22] text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  ⛺ 현지 잔류(주둔)
+                </button>
+              </div>
 
               <TileRoadAndReplaceNotice roadStepCount={roadStepCount} autoReplaceVictim={autoReplaceVictim} />
 

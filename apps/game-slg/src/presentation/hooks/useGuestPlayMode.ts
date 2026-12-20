@@ -11,6 +11,7 @@ import {
   type GuestStartPresetId,
   guestAbandonTile,
   guestAbortCommandQueue,
+  guestAbortTileCapture,
   guestAdvanceCommandQueues,
   guestApplyLoungeSelection,
   guestApplyResourceDelta,
@@ -35,6 +36,7 @@ import {
   guestMarkRoadTilesNearHome,
   guestRecallSquad,
   guestRecruitTroops,
+  guestRescaleTimersForSpeedChange,
   guestResolveArrivedMarches,
   guestResolveExpeditionChoice,
   guestRespondIncomingEnemyMarch,
@@ -46,6 +48,7 @@ import {
   guestStartCastleUpgrade,
   guestStartCommandQueue,
   guestStartExpedition,
+  guestTickCapturingTiles,
   guestTileAction,
   guestUpgradeBuilding,
   guestUpgradeGeneral,
@@ -74,6 +77,8 @@ import type {
   BookmarkKind,
   MapBookmark,
   PolicyCode,
+  TileCaptureProgressEntity,
+  WorldFloatingTextEvent,
 } from "@/domain/entities/game-models";
 import type {
   ActiveCastleUpgrade,
@@ -183,6 +188,8 @@ export function useGuestPlayMode({
   const [commandQueues, setCommandQueues] = useState<Record<string, SquadActiveCommandQueue>>({});
   const [commandQueueDrafts, setCommandQueueDrafts] = useState<Record<string, SquadQueueCommandItem[]>>({});
   const [marchQueueMeta, setMarchQueueMeta] = useState<Record<string, GuestMarchQueueMeta>>({});
+  const [capturingTiles, setCapturingTiles] = useState<Record<string, TileCaptureProgressEntity>>({});
+  const [floatingTexts, setFloatingTexts] = useState<WorldFloatingTextEvent[]>([]);
   const [speedExplicitlySetByUser, setSpeedExplicitlySetByUser] = useState<boolean>(false);
   const [lastBattleEvent, setLastBattleEvent] = useState<GuestBattleResolvedEvent | null>(null);
   const [hydrated, setHydrated] = useState<boolean>(!isGuestPreview);
@@ -235,6 +242,17 @@ export function useGuestPlayMode({
   commandQueueDraftsRef.current = commandQueueDrafts;
   const marchQueueMetaRef = useRef(marchQueueMeta);
   marchQueueMetaRef.current = marchQueueMeta;
+  const capturingTilesRef = useRef(capturingTiles);
+  capturingTilesRef.current = capturingTiles;
+
+  const pushFloatingTexts = useCallback((items: ReadonlyArray<WorldFloatingTextEvent>) => {
+    if (items.length === 0) return;
+    const now = Date.now();
+    setFloatingTexts((prev) => [
+      ...prev.filter((ft) => ft.endMs > now).slice(-18),
+      ...items,
+    ]);
+  }, []);
 
   // 1) 마운트 시 게스트 전용 localStorage에서 상태 복원 (새로고침해도 내성·직업·동맹·전투 진행 상태 100% 유지)
   useEffect(() => {
@@ -286,6 +304,7 @@ export function useGuestPlayMode({
       setCommandQueues(saved.commandQueues ?? {});
       setCommandQueueDrafts(saved.commandQueueDrafts ?? {});
       setMarchQueueMeta(saved.marchQueueMeta ?? {});
+      setCapturingTiles(saved.capturingTiles ?? {});
       setSpeedExplicitlySetByUser(saved.speedExplicitlySetByUser === true);
       setSnapshot(merged);
       onHydrateGuestExtras({
@@ -340,6 +359,7 @@ export function useGuestPlayMode({
       commandQueues,
       commandQueueDrafts,
       marchQueueMeta,
+      capturingTiles,
     });
   }, [
     isGuestPreview,
@@ -368,6 +388,7 @@ export function useGuestPlayMode({
     commandQueues,
     commandQueueDrafts,
     marchQueueMeta,
+    capturingTiles,
     speedExplicitlySetByUser,
   ]);
 
@@ -406,70 +427,139 @@ export function useGuestPlayMode({
 
       const myId = cur.myPlayer?.id;
       if (!myId) return;
-      const hasMyMarch = cur.activeMarches.some((m) => m.playerId === myId && m.status === "MARCHING");
-      if (!hasMyMarch) return;
 
-      const resolved = guestResolveArrivedMarches({
-        snapshot: cur,
-        tilePatches: tilePatchesRef.current,
-        cityPatches: cityPatchesRef.current,
-        squadStreaks: squadStreaksRef.current,
-        marchQueueMeta: marchQueueMetaRef.current,
-        loungeSelection: loungeRef.current,
-        nowMs,
-      });
-      if (!resolved.changed) return;
+      let workingSnapshot = cur;
+      let workingTilePatches = tilePatchesRef.current;
+      let workingCityPatches = cityPatchesRef.current;
+      let workingSquadStreaks = squadStreaksRef.current;
+      let workingCapturing = capturingTilesRef.current;
+      let anyMutated = false;
 
-      // E-15 · E-18: 경유지 도착 직후 지령대열 다음 명령 자동 실행 (실패 시 대열 중단 + 전보 기록!)
-      const advanced = guestAdvanceCommandQueues({
-        snapshot: resolved.snapshot,
-        arrivedSquadIds: resolved.arrivedSquadIds,
-        resolvedMarchIds: resolved.resolvedMarchIds,
-        commandQueues: commandQueuesRef.current,
-        marchQueueMeta: marchQueueMetaRef.current,
-        activeStratagems: activeStratagemsRef.current,
-        nowMs,
-      });
+      const hasMyMarch = workingSnapshot.activeMarches.some(
+        (m) => m.playerId === myId && m.status === "MARCHING"
+      );
+      if (hasMyMarch) {
+        const resolved = guestResolveArrivedMarches({
+          snapshot: workingSnapshot,
+          tilePatches: workingTilePatches,
+          cityPatches: workingCityPatches,
+          squadStreaks: workingSquadStreaks,
+          capturingTiles: workingCapturing,
+          marchQueueMeta: marchQueueMetaRef.current,
+          loungeSelection: loungeRef.current,
+          nowMs,
+        });
+        if (resolved.changed) {
+          anyMutated = true;
+          workingTilePatches = resolved.tilePatches;
+          workingCityPatches = resolved.cityPatches;
+          workingSquadStreaks = resolved.squadStreaks;
+          workingCapturing = resolved.capturingTiles;
 
-      setSnapshot(advanced.snapshot);
-      setTilePatches(resolved.tilePatches);
-      setCityPatches(resolved.cityPatches);
-      setSquadStreaks(resolved.squadStreaks);
-      if (advanced.changed) {
-        setCommandQueues(advanced.commandQueues);
-        setMarchQueueMeta(advanced.marchQueueMeta);
-      }
-      for (const note of [...resolved.queueNotifications, ...advanced.messages]) {
-        showToast(note.startsWith("⚠️") ? "err" : "ok", note);
-      }
-      if (resolved.events.length > 0) {
-        // C-8: 실제 전투 행동만 시즌 이벤트 진행도에 자동 반영!
-        let capturedAdd = 0;
-        let siegeAdd = 0;
-        for (const ev of resolved.events) {
-          if (ev.report.cityId) siegeAdd += 1;
-          else if (ev.outcome === "VICTORY") capturedAdd += 1;
+          // 교전 모션 개시 시 칼 부딪힘 + 전고 사운드 및 토스트!
+          if (resolved.battleStartedAlerts.length > 0) {
+            soundEngine.playSwordClash();
+            soundEngine.playWarDrum();
+            for (const al of resolved.battleStartedAlerts) {
+              showToast("ok", al.text);
+            }
+          }
+          if (resolved.floatingTexts.length > 0) {
+            pushFloatingTexts(resolved.floatingTexts);
+          }
+
+          // E-15 · E-18: 경유지 도착 직후 지령대열 다음 명령 자동 실행 (실패 시 대열 중단 + 전보 기록!)
+          const advanced = guestAdvanceCommandQueues({
+            snapshot: resolved.snapshot,
+            arrivedSquadIds: resolved.arrivedSquadIds,
+            resolvedMarchIds: resolved.resolvedMarchIds,
+            commandQueues: commandQueuesRef.current,
+            marchQueueMeta: marchQueueMetaRef.current,
+            activeStratagems: activeStratagemsRef.current,
+            nowMs,
+          });
+          workingSnapshot = advanced.snapshot;
+          if (advanced.changed) {
+            setCommandQueues(advanced.commandQueues);
+            setMarchQueueMeta(advanced.marchQueueMeta);
+          }
+          for (const note of [...resolved.queueNotifications, ...advanced.messages]) {
+            showToast(note.startsWith("⚠️") ? "err" : "ok", note);
+          }
+          if (resolved.events.length > 0) {
+            // C-8: 실제 전투 행동만 시즌 이벤트 진행도에 자동 반영!
+            let siegeAdd = 0;
+            for (const ev of resolved.events) {
+              if (ev.report.cityId) siegeAdd += 1;
+            }
+            if (siegeAdd > 0) {
+              setEventLedger((prev) => ({
+                ...prev,
+                siegeBattlesFought: prev.siegeBattlesFought + siegeAdd,
+              }));
+              setEventLedgerByDay((prev) =>
+                recordEventActionForDay(prev, currentDayRef.current, {
+                  siegeBattlesFought: siegeAdd,
+                })
+              );
+              setAllianceContributionPoints((prev) => prev + siegeAdd * 40);
+            }
+            setLastBattleEvent(resolved.events[resolved.events.length - 1] ?? null);
+            onBattleResolvedEvents(resolved.events);
+          }
         }
-        if (capturedAdd > 0 || siegeAdd > 0) {
-          setEventLedger((prev) => ({
-            ...prev,
-            tilesCaptured: prev.tilesCaptured + capturedAdd,
-            siegeBattlesFought: prev.siegeBattlesFought + siegeAdd,
-          }));
-          // E-17: 행동한 시점의 Day 장부에만 누적 (지난 Day 소급 반영 원천 차단!)
-          setEventLedgerByDay((prev) =>
-            recordEventActionForDay(prev, currentDayRef.current, {
-              tilesCaptured: capturedAdd,
-              siegeBattlesFought: siegeAdd,
-            })
-          );
-          setAllianceContributionPoints((prev) => prev + (capturedAdd + siegeAdd) * 40);
+      }
+
+      // ★ 전장 손맛 핵심 2-B: 진행 중인 3분 토지 점령 카운트다운 + 적 AI 난입 방해 전투 틱!
+      if (Object.keys(workingCapturing).length > 0) {
+        const capTick = guestTickCapturingTiles({
+          snapshot: workingSnapshot,
+          tilePatches: workingTilePatches,
+          squadStreaks: workingSquadStreaks,
+          capturingTiles: workingCapturing,
+          nowMs,
+        });
+        if (capTick.changed) {
+          anyMutated = true;
+          workingSnapshot = capTick.snapshot;
+          workingTilePatches = capTick.tilePatches;
+          workingSquadStreaks = capTick.squadStreaks;
+          workingCapturing = capTick.capturingTiles;
+          if (capTick.clashStarted) {
+            soundEngine.playSwordClash();
+            soundEngine.playWarDrum();
+          }
+          if (capTick.captureCompletedCount > 0) {
+            soundEngine.playFanfare(false);
+            setEventLedger((prev) => ({
+              ...prev,
+              tilesCaptured: prev.tilesCaptured + capTick.captureCompletedCount,
+            }));
+            setEventLedgerByDay((prev) =>
+              recordEventActionForDay(prev, currentDayRef.current, {
+                tilesCaptured: capTick.captureCompletedCount,
+              })
+            );
+            setAllianceContributionPoints((prev) => prev + capTick.captureCompletedCount * 40);
+          }
+          if (capTick.floatingTexts.length > 0) {
+            pushFloatingTexts(capTick.floatingTexts);
+          }
+          for (const n of capTick.notifications) {
+            showToast(n.type, n.text);
+          }
         }
-        setLastBattleEvent(resolved.events[resolved.events.length - 1] ?? null);
-        onBattleResolvedEvents(resolved.events);
+      }
+
+      if (anyMutated) {
+        setSnapshot(workingSnapshot);
+        setTilePatches(workingTilePatches);
+        setCityPatches(workingCityPatches);
+        setSquadStreaks(workingSquadStreaks);
+        setCapturingTiles(workingCapturing);
       }
     }, 500);
-  }, [isGuestPreview, hydrated, setSnapshot, onBattleResolvedEvents, showToast]);
+  }, [isGuestPreview, hydrated, setSnapshot, onBattleResolvedEvents, showToast, pushFloatingTexts]);
 
   // 4) A-3 · C-10: 게스트 기록 초기화 (라운지부터 재시작)
   const resetGuestData = useCallback(() => {
@@ -559,6 +649,8 @@ export function useGuestPlayMode({
       setCommandQueues({});
       setCommandQueueDrafts({});
       setMarchQueueMeta({});
+      setCapturingTiles({});
+      setFloatingTexts([]);
       setSpeedExplicitlySetByUser(false);
       setLastBattleEvent(null);
       setSnapshot(nextSnap);
@@ -966,25 +1058,54 @@ export function useGuestPlayMode({
     showToast("ok", "긴급 동원 완료! 예비병 +400명 보충되었습니다.");
   }, [setSnapshot, showToast]);
 
+  const handleAbortTileCapture = useCallback(
+    (tileKey: string) => {
+      const res = guestAbortTileCapture({
+        snapshot: snapshotRef.current,
+        capturingTiles: capturingTilesRef.current,
+        tileKey,
+      });
+      if (!res.ok) {
+        showToast("err", res.message);
+        return;
+      }
+      setSnapshot(res.snapshot);
+      setCapturingTiles(res.capturingTiles);
+      soundEngine.playClick();
+      showToast("ok", res.message);
+    },
+    [setSnapshot, showToast]
+  );
+
   const handleChangeSpeed = useCallback(
-    (spd: 1 | 5 | 10 | 30) => {
+    (spd: 1 | 3 | 5 | 10 | 30) => {
       const nowMs = Date.now();
       setSpeedExplicitlySetByUser(true);
+      const prevSpeed = Math.max(1, snapshotRef.current.season.speedMultiplier ?? 1);
+      const rescaled = guestRescaleTimersForSpeedChange({
+        activeMarches: snapshotRef.current.activeMarches,
+        capturingTiles: capturingTilesRef.current,
+        prevSpeed,
+        nextSpeed: spd,
+        nowMs,
+      });
+      setCapturingTiles(rescaled.capturingTiles);
       setSnapshot((prev) => {
-        // 19차 #13 + 22차 #9: 배속 변경 직전 기존 배속으로 자원 + 시즌 72h 누적 시계를 동시에 스냅샷 고정(Day 점프·회귀 0건!)
-        const prevSpeed = Math.max(1, prev.season.speedMultiplier ?? 1);
+        // 19차 #13 + 22차 #9 + 전장 손맛 #4: 배속 변경 시 자원·시즌 시계뿐 아니라 진행 중인 행군·교전·점령·난입 타이머까지 즉시 비례 가속!
+        const curPrevSpeed = Math.max(1, prev.season.speedMultiplier ?? 1);
         const syncedPlayer = prev.myPlayer
-          ? syncGuestPlayerResources(prev.myPlayer, nowMs, prevSpeed)
+          ? syncGuestPlayerResources(prev.myPlayer, nowMs, curPrevSpeed)
           : prev.myPlayer;
         const prevChangedMs = prev.season.speedChangedAt
           ? Date.parse(prev.season.speedChangedAt)
           : nowMs;
-        const deltaGameSec = Math.max(0, (nowMs - prevChangedMs) / 1000) * prevSpeed;
+        const deltaGameSec = Math.max(0, (nowMs - prevChangedMs) / 1000) * curPrevSpeed;
         const nextAccumulatedGameSeconds = Math.floor(
           (prev.season.accumulatedGameSeconds ?? 0) + deltaGameSec
         );
         return {
           ...prev,
+          activeMarches: rescaled.activeMarches,
           myPlayer: syncedPlayer,
           players: syncedPlayer
             ? [...prev.players.filter((p) => p.id !== syncedPlayer.id), syncedPlayer]
@@ -1000,7 +1121,7 @@ export function useGuestPlayMode({
       soundEngine.playClick();
       showToast(
         "ok",
-        `게스트 체험 배속 ${spd}x 적용 (시즌 시계·자원 생산·행군·건설·탐방 동일 배속 · Day 점프 없음).`
+        `⚡ 체험 배속 ${spd}x 적용 — 진행 중인 행군·교전·점령·생산 속도가 즉시 ${spd}배 반영됩니다.`
       );
     },
     [setSnapshot, showToast]
@@ -1613,6 +1734,9 @@ export function useGuestPlayMode({
     commandQueues,
     commandQueueDrafts,
     marchQueueMeta,
+    capturingTiles,
+    floatingTexts,
+    handleAbortTileCapture,
     lastBattleEvent,
     clearLastBattleEvent,
     resetGuestData,

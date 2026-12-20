@@ -8,7 +8,9 @@ import type {
   MarchEntity,
   PlayerEntity,
   SharedRoadProjectEntity,
+  TileCaptureProgressEntity,
   WorldBossEntity,
+  WorldFloatingTextEvent,
   WorldKillStreakEntity,
 } from "@/domain/entities/game-models";
 import type { AiBattlefieldRole } from "@/domain/services/ai-ambient-battlefield.service";
@@ -78,6 +80,8 @@ interface HexMapCanvasProps {
   readonly extraInWorldStreaks?: ReadonlyArray<InWorldKillStreakEvent>;
   readonly worldKillStreaks?: ReadonlyArray<WorldKillStreakEntity>;
   readonly roadProjects?: ReadonlyArray<SharedRoadProjectEntity>;
+  readonly capturingTiles?: Readonly<Record<string, TileCaptureProgressEntity>>;
+  readonly floatingTexts?: ReadonlyArray<WorldFloatingTextEvent>;
   readonly siegeBowlingOverlay?: SiegeBowlingOverlayData | null;
   readonly previewRoadSteps?: ReadonlyArray<{ readonly q: number; readonly r: number }>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
@@ -145,6 +149,8 @@ export function HexMapCanvas({
   extraInWorldStreaks,
   worldKillStreaks,
   roadProjects,
+  capturingTiles,
+  floatingTexts,
   siegeBowlingOverlay,
   previewRoadSteps,
   selectedCoord,
@@ -228,6 +234,8 @@ export function HexMapCanvas({
     extraInWorldStreaks,
     worldKillStreaks,
     roadProjects,
+    capturingTiles,
+    floatingTexts,
     siegeBowlingOverlay,
     previewRoadSteps,
     selectedCoord,
@@ -258,6 +266,8 @@ export function HexMapCanvas({
     extraInWorldStreaks,
     worldKillStreaks,
     roadProjects,
+    capturingTiles,
+    floatingTexts,
     siegeBowlingOverlay,
     previewRoadSteps,
     selectedCoord,
@@ -560,7 +570,9 @@ export function HexMapCanvas({
         (latest.liveMarchArrows?.length ?? 0) > 0 ||
         (latest.liveClashBursts?.length ?? 0) > 0 ||
         (latest.extraInWorldStreaks?.length ?? 0) > 0 ||
-        (latest.worldKillStreaks?.length ?? 0) > 0;
+        (latest.worldKillStreaks?.length ?? 0) > 0 ||
+        Object.keys(latest.capturingTiles ?? {}).length > 0 ||
+        (latest.floatingTexts?.length ?? 0) > 0;
       const hasMediumAnim = Boolean(
         latest.siegeBowlingOverlay || latest.firstGoalTarget || (latest.roadProjects?.length ?? 0) > 0
       );
@@ -642,6 +654,8 @@ export function HexMapCanvas({
         extraInWorldStreaks: latest.extraInWorldStreaks,
         worldKillStreaks: latest.worldKillStreaks,
         roadProjects: latest.roadProjects,
+        capturingTiles: latest.capturingTiles,
+        floatingTexts: latest.floatingTexts,
         siegeBowlingOverlay: latest.siegeBowlingOverlay,
         previewRoadSteps: latest.previewRoadSteps,
         selectedCoord: latest.selectedCoord,
