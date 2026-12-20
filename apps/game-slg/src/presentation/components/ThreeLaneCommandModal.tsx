@@ -485,7 +485,7 @@ export function ThreeLaneCommandModal({
                       전체 좌표: {terrainStats.totalTiles.toLocaleString()}칸
                     </div>
                     <div className="rounded bg-black/35 p-2 text-amber-200">
-                      이동 불가 산맥: {terrainStats.mountainRatioPct}% ({terrainStats.mountainTiles.toLocaleString()}칸)
+                      이동 불가 산맥: {terrainStats.mountainRatioPct}% (기준: 축소 120×120 65%+ / 정규 1000×1000 70%+)
                     </div>
                     <div className="rounded bg-black/35 p-2 text-emerald-300">
                       실효 3라인 회랑: {terrainStats.passableTiles.toLocaleString()}칸
@@ -500,6 +500,23 @@ export function ThreeLaneCommandModal({
                   카메라 주변 3×3(최대 9청크)만 구독하며, 탑·미드·바텀 사이는 이동 불가 거대 산맥으로 차단되어
                   전선이 고착화됩니다. 2~3번째 성채 구간의 산맥 샛길(주황색)을 통해서만 자유 2연맹 로밍이 가능합니다.
                 </p>
+                {/* 우측 하단 균형용 요약 레전드 & 3라인 전략 팁 카드 */}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="rounded border border-amber-400/40 bg-amber-950/25 p-2.5">
+                    <div className="text-[11px] font-black text-amber-200">★ 3번째 버프성 쟁탈 전략</div>
+                    <p className="mt-1 text-[10.5px] leading-snug text-slate-300">
+                      각 라인 3번째 성(호로·낙양·적벽) 점령 시 공격/방어/자원/행군 4종 중 1종 활성화(4시간 고정).
+                      빼앗기면 즉시 해제되므로 수성과 재탈환이 Day 2의 핵심입니다.
+                    </p>
+                  </div>
+                  <div className="rounded border border-sky-400/40 bg-sky-950/25 p-2.5">
+                    <div className="text-[11px] font-black text-sky-200">🕵️ 샛길 로밍 & 관료 정찰 팁</div>
+                    <p className="mt-1 text-[10.5px] leading-snug text-slate-300">
+                      관료 정찰로 상대 자유 2연맹 위치를 먼저 파악한 뒤, 산맥 샛길(주황 협로)에 소수 방어대를
+                      배치해 역습을 차단하고 약한 라인으로 총공세를 집중하세요.
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
           )}

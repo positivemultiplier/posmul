@@ -110,9 +110,9 @@ export function AiStrategistPanel({
                 </span>
               </div>
 
-              <div className="min-h-[56px]">
-                <h4 className="truncate text-sm font-black text-white">{rec.title}</h4>
-                <p className="mt-0.5 line-clamp-2 min-h-[32px] text-[11px] leading-snug text-slate-300">
+              <div className="min-h-[64px] pb-0.5">
+                <h4 className="truncate text-sm font-black leading-snug text-white">{rec.title}</h4>
+                <p className="mt-1 line-clamp-2 overflow-hidden text-[11px] leading-[1.45] text-slate-300">
                   {rec.rationale}
                 </p>
               </div>

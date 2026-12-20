@@ -7,6 +7,7 @@ import {
   Briefcase,
   ChevronDown,
   ChevronUp,
+  Clock,
   Compass,
   Flag,
   Gift,
@@ -44,6 +45,7 @@ interface BottomCommandDockProps {
   readonly onOpenCommunityLounge?: () => void;
   readonly onOpenArenaStrategist?: () => void;
   readonly onOpenThreeLaneCommand?: () => void;
+  readonly onOpenSeason3DayWar?: () => void;
   readonly onOpenSettings?: () => void;
   readonly onFocusHome: () => void;
 }
@@ -75,6 +77,7 @@ export function BottomCommandDock({
   onOpenCommunityLounge,
   onOpenArenaStrategist,
   onOpenThreeLaneCommand,
+  onOpenSeason3DayWar,
 }: BottomCommandDockProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -120,6 +123,13 @@ export function BottomCommandDock({
                   icon={<MapIcon className="h-4 w-4 text-emerald-300" />}
                   label="3라인 전장"
                   onClick={() => runAndClose(onOpenThreeLaneCommand)}
+                />
+              )}
+              {onOpenSeason3DayWar && (
+                <MiniDrawerBtn
+                  icon={<Clock className="h-4 w-4 text-amber-300" />}
+                  label="3일천하"
+                  onClick={() => runAndClose(onOpenSeason3DayWar)}
                 />
               )}
               <MiniDrawerBtn

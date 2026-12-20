@@ -25,6 +25,12 @@ import {
 import { setSeasonSpeedAction } from "@/app/actions/dev-harness.actions";
 import type { PolicyCode } from "@/domain/entities/game-models";
 import { buildAmbientAiBattlefield } from "@/domain/services/ai-ambient-battlefield.service";
+import {
+  aggregateRoleContributions,
+  createInitialClubRoster,
+  type ClubRoleMember,
+  type OfficerLogisticsStatus,
+} from "@/domain/services/alliance-role-merc.service";
 import type { BuffCityOption, BuffCityState, FactionSide, LaneId } from "@/domain/services/arena-tournament.service";
 import {
   assignFlexAllianceLane,
@@ -35,6 +41,7 @@ import {
   LANE_LABELS,
   scoutEnemyLaneDeployments,
   selectBuffCityOption,
+  summarizeActiveFactionBuffs,
   type ManagedAllianceDeployment,
 } from "@/domain/services/faction-lane-buff.service";
 import {
@@ -42,6 +49,15 @@ import {
   DEFAULT_3LANE_CONFIG,
   type Mountain3LaneCityNode,
 } from "@/domain/services/mountain-3lane-map.service";
+import { resolveSeason3DayTimeline } from "@/domain/services/season-3day-timeline.service";
+import {
+  createInitialCoreSiegeState,
+  createInitialDonationLedger,
+  executeCoreCitySiegeAttack,
+  type CoreCitySiegeState,
+  type DonationPledgeRecord,
+  type PersonalSeasonReward,
+} from "@/domain/services/siege-donation-ledger.service";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import { resolveCityDonationInfo } from "@/domain/services/city-siege-policy";
 import {
@@ -139,6 +155,7 @@ import { RightSquadsHud } from "./RightSquadsHud";
 import type { SeasonThreeDayTab } from "./SeasonThreeDayModal";
 import { SiegeVictoryBannerOverlay } from "./SiegeVictoryBannerOverlay";
 import { SLG_MILESTONES_STORAGE_KEY, SlgMilestoneHud } from "./SlgMilestoneHud";
+import type { Season3DayWarTab } from "./Season3DayWarModal";
 import type { ThreeLaneCommandTab } from "./ThreeLaneCommandModal";
 import { ThreeLaneMiniMapWidget } from "./ThreeLaneMiniMapWidget";
 import { TileInspectorSheet } from "./TileInspectorSheet";
@@ -146,6 +163,10 @@ import { TopResourceBar } from "./TopResourceBar";
 
 const ArenaAndStrategistModal = dynamic(
   () => import("./ArenaAndStrategistModal").then((m) => m.ArenaAndStrategistModal),
+  { ssr: false }
+);
+const Season3DayWarModal = dynamic(
+  () => import("./Season3DayWarModal").then((m) => m.Season3DayWarModal),
   { ssr: false }
 );
 const ThreeLaneCommandModal = dynamic(
@@ -285,6 +306,37 @@ export function GameViewportClient({
     createInitialFactionDeployments()
   );
   const [scoutedEnemyLanes, setScoutedEnemyLanes] = useState<ReadonlySet<LaneId>>(() => new Set());
+  // Phase C: 72시간 3일천하 타임라인 · 구단/용병 역할 · 관료 보급/공병 · 핵심성 공성 & 기부 원장
+  const [season3DayWarTab, setSeason3DayWarTab] = useState<Season3DayWarTab | null>(null);
+  const [season3DayElapsedHours, setSeason3DayElapsedHours] = useState<number>(10);
+  const [officerLogistics, setOfficerLogistics] = useState<OfficerLogisticsStatus>({
+    supplyActive: true,
+    engineersDeployed: true,
+    scoutIntelFresh: false,
+    buffCityMaintained: true,
+  });
+  const [clubRoster] = useState<ReadonlyArray<ClubRoleMember>>(() =>
+    createInitialClubRoster(initialSnapshot.myPlayer?.nickname ?? "주군")
+  );
+  const [coreSiegeState, setCoreSiegeState] = useState<CoreCitySiegeState>(() =>
+    createInitialCoreSiegeState()
+  );
+  const [donationLedger, setDonationLedger] = useState<ReadonlyArray<DonationPledgeRecord>>(() =>
+    createInitialDonationLedger()
+  );
+  const [lastSeasonReward, setLastSeasonReward] = useState<PersonalSeasonReward | null>(null);
+  const season3DayTimeline = useMemo(
+    () =>
+      resolveSeason3DayTimeline({
+        elapsedHours: season3DayElapsedHours,
+        coreCityCaptured: Boolean(coreSiegeState.capturedBySide),
+      }),
+    [season3DayElapsedHours, coreSiegeState.capturedBySide]
+  );
+  const blueActiveAttackBuffPct = useMemo(
+    () => summarizeActiveFactionBuffs(buffCityStates, "BLUE").attackBonusPct,
+    [buffCityStates]
+  );
   const [worldAtlasOpen, setWorldAtlasOpen] = useState<boolean>(false);
   const [multiplayerRoomOpen, setMultiplayerRoomOpen] = useState<boolean>(false);
   const [awaySummary, setAwaySummary] = useState<AwayReconnectSummary | null>(null);
@@ -2148,8 +2200,28 @@ export function GameViewportClient({
         />
       </div>
 
-      {/* 우측 하단: Phase B 3라인 전략 미니맵(버프성·정찰·카메라 연동) + 4단계 줌 컨트롤 바 */}
+      {/* 우측 하단: Phase C [⏳ 3일천하 · Day N] 시즌 페이즈 배지 + Phase B 3라인 전략 미니맵 + 4단계 줌 바 */}
       <div className="pointer-events-none fixed bottom-[68px] right-2 z-20 flex flex-col items-end gap-1.5 sm:right-3">
+        <button
+          type="button"
+          onClick={() => setSeason3DayWarTab("TIMELINE")}
+          title="72시간 3일천하 타임라인 · 구단/관료 역할 · 핵심성 공성 & 기부 원장 열기"
+          className={`pointer-events-auto flex items-center gap-1.5 rounded-[4px] border px-2.5 py-1 text-[10.5px] font-black shadow-[0_6px_18px_rgba(0,0,0,0.75)] backdrop-blur-md transition hover:brightness-115 ${
+            season3DayTimeline.phase === "OVERTIME_ARENA"
+              ? "border-rose-400/80 bg-rose-950/92 text-rose-100"
+              : "border-[#BDA06E]/70 bg-[#121926]/94 text-[#F4D89C]"
+          }`}
+        >
+          <span>⏳ 3일천하 · {season3DayTimeline.spec.shortBadge}</span>
+          <span className="font-mono text-[9.5px] text-sky-200">
+            {season3DayTimeline.countdownLabel}
+          </span>
+          {season3DayTimeline.overtimeBuffAmpPct > 0 && (
+            <span className="rounded bg-rose-600/80 px-1 text-[9px] text-white">
+              +{season3DayTimeline.overtimeBuffAmpPct}%
+            </span>
+          )}
+        </button>
         <ThreeLaneMiniMapWidget
           cities={threeLaneCities}
           cityOwners={threeLaneCityOwners}
@@ -2823,8 +2895,97 @@ export function GameViewportClient({
         onOpenCommunityLounge={() => setSeasonModalTab("SCHEDULE")}
         onOpenArenaStrategist={() => setArenaModalTab("ARENA")}
         onOpenThreeLaneCommand={() => setThreeLaneModalTab("CITIES")}
+        onOpenSeason3DayWar={() => setSeason3DayWarTab("TIMELINE")}
         onOpenSettings={() => setModal("SETTINGS")}
         onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
+      />
+
+      {/* Phase C: 72시간 3일천하 · 구단/용병 역할(1·3·9·관료) · 핵심성 공성 & PosMul 기부 약정 원장 */}
+      <Season3DayWarModal
+        open={season3DayWarTab !== null}
+        defaultTab={season3DayWarTab ?? "TIMELINE"}
+        elapsedHours={season3DayElapsedHours}
+        factionAttackBuffPct={blueActiveAttackBuffPct}
+        logistics={officerLogistics}
+        roster={clubRoster}
+        coreSiege={coreSiegeState}
+        donationLedger={donationLedger}
+        lastPersonalReward={lastSeasonReward}
+        onWarpElapsedHours={(hours) => {
+          setSeason3DayElapsedHours(hours);
+          const nextTl = resolveSeason3DayTimeline({
+            elapsedHours: hours,
+            coreCityCaptured: Boolean(coreSiegeState.capturedBySide),
+          });
+          showToast("ok", `⏱️ 시점 전환: ${nextTl.spec.title} (${nextTl.countdownLabel})`);
+        }}
+        onToggleSupply={() => {
+          setOfficerLogistics((prev) => {
+            const nextVal = !prev.supplyActive;
+            showToast(
+              nextVal ? "ok" : "err",
+              nextVal
+                ? "📦 관료 보급선 정상 복구 — 아군 사기·공격력 100% 회복!"
+                : "⚠️ 보급선 차단됨 — 아군 사기·공격력 -20% 페널티 적용!"
+            );
+            return { ...prev, supplyActive: nextVal };
+          });
+        }}
+        onToggleEngineers={() => {
+          setOfficerLogistics((prev) => {
+            const nextVal = !prev.engineersDeployed;
+            showToast(
+              nextVal ? "ok" : "err",
+              nextVal
+                ? "🛠️ 관료 공병대 투입 완료 — 핵심성 성벽 피해 100% 정상화!"
+                : "⚠️ 공병 미투입 — 성벽 파괴 피해 -70% 페널티 적용!"
+            );
+            return { ...prev, engineersDeployed: nextVal };
+          });
+        }}
+        onExecuteCoreSiege={() => {
+          const contrib = aggregateRoleContributions(clubRoster);
+          const res = executeCoreCitySiegeAttack({
+            siegeState: coreSiegeState,
+            elapsedHours: season3DayElapsedHours,
+            attackerSide: "BLUE",
+            baseSiegePower: 2600,
+            logistics: officerLogistics,
+            factionAttackBuffPct: blueActiveAttackBuffPct,
+            seasonNumber: snapshot.season.seasonNumber ?? 1,
+            seasonCode: snapshot.season.code,
+            mvpVanguardName: contrib.topVanguard?.nickname ?? "연무용병·천하무쌍",
+            mvpOfficerName: contrib.topOfficer?.nickname ?? "목우유마·보급관",
+            nowIso: new Date().toISOString(),
+          });
+          if (!res.ok) {
+            showToast("err", res.reason ?? "핵심성 공성 불가");
+            return;
+          }
+          setCoreSiegeState(res.nextSiegeState);
+          if (res.capturedNow && res.confirmedPledge) {
+            setDonationLedger((prev) => [res.confirmedPledge!, ...prev]);
+            setLastSeasonReward(res.personalReward);
+            recordPmpHookSource("SEASON_COMPLETE", "3일천하 핵심성 함락 & 기부 약정 확정");
+            showToast(
+              "ok",
+              `🏆 핵심성 함락! 공익 기부 약정 ₩${res.confirmedPledge.pledgeBudgetKrw.toLocaleString()} 확정 (개인 보상 +${res.personalReward?.pmpReward ?? 0} PMP · 0 PMC)`
+            );
+          } else {
+            showToast(
+              "ok",
+              `⚔️ 적 핵심성 공성 타격 -${res.damageDealt.toLocaleString()} (잔여 내구도 ${res.nextSiegeState.currentDurability.toLocaleString()})`
+            );
+          }
+        }}
+        onResetCoreSiege={() => {
+          setCoreSiegeState(createInitialCoreSiegeState());
+          setLastSeasonReward(null);
+          showToast("ok", "🔄 핵심성 공성 시뮬레이션을 초기화했습니다.");
+        }}
+        onOpenArenaModal={() => setArenaModalTab("ARENA")}
+        onOpenThreeLaneModal={(t) => setThreeLaneModalTab(t)}
+        onClose={() => setSeason3DayWarTab(null)}
       />
 
       {/* Phase A: 1일 연무전(24시간 Bo3) × AI 군사(3안 추천) 통합 모달 */}

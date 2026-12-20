@@ -4,8 +4,8 @@ import {
   Castle,
   Compass,
   Gift,
+  Shield,
   Swords,
-  Trophy,
 } from "lucide-react";
 import { soundEngine } from "../assets/sound-engine";
 
@@ -65,7 +65,7 @@ export function LeftRailIconsHud({
           {
             id: "arena",
             label: "연무·군사",
-            icon: Trophy,
+            icon: Shield,
             badge: 0,
             accent: "border-yellow-400/70 text-yellow-200",
             onClick: onOpenArenaStrategist,
