@@ -83,6 +83,7 @@ export function ArenaAndStrategistModal({
   const [pickedSide, setPickedSide] = useState<FactionSide>("BLUE");
   const [stakePmp, setStakePmp] = useState<number>(100);
   const [ticket, setTicket] = useState<ArenaPredictionTicket | null>(null);
+  const [deckError, setDeckError] = useState<string | null>(null);
   const [predictionError, setPredictionError] = useState<string | null>(null);
   const [seriesResult, setSeriesResult] = useState<ArenaSeriesResult | null>(null);
   const [activeSetIdx, setActiveSetIdx] = useState<number>(0);
@@ -139,9 +140,12 @@ export function ArenaAndStrategistModal({
   const handleSubmitBlindDeck = () => {
     const check = validateArenaDeckSet(playerDecks);
     if (!check.ok) {
-      onNotify?.("err", check.reason ?? "덱 편성 오류");
+      const msg = check.reason ?? "단일 세트(3인) 내 중복 무장이 있어 제출할 수 없습니다.";
+      setDeckError(msg);
+      onNotify?.("err", msg);
       return;
     }
+    setDeckError(null);
     const nextMatchId = `arena-${Date.now()}`;
     const hash = computeBlindDeckHash({
       matchId: nextMatchId,
@@ -347,7 +351,7 @@ export function ArenaAndStrategistModal({
 
                   {/* 내 청진영 3인 1부대 3세트 편성 */}
                   <div className="rounded border border-[#BDA06E]/45 bg-[#121924] p-3">
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-black text-[#F0D395]">
                         청진영 출진 덱 (3판 2선승 · 3인 1부대 × 3세트)
                       </span>
@@ -360,6 +364,15 @@ export function ArenaAndStrategistModal({
                         AI 군사 추천 불러오기
                       </button>
                     </div>
+                    <p className="mb-2 text-[10.5px] text-slate-300">
+                      편성 규칙: <strong className="text-amber-200">단일 세트(3인) 내 중복 무장 금지</strong> · 1~3세트 간 중복 출전 허용 (게스트/MVP 무장 풀 기준)
+                    </p>
+                    {deckError && (
+                      <div className="mb-2 flex items-center gap-1.5 rounded border border-rose-400/65 bg-rose-950/55 px-2.5 py-1.5 text-xs font-bold text-rose-200">
+                        <ShieldAlert className="h-4 w-4 shrink-0" />
+                        <span>{deckError}</span>
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
                       {playerDecks.map((deck, idx) => (
@@ -477,9 +490,14 @@ export function ArenaAndStrategistModal({
                   {/* 3분 승자 예측 마켓 패널 */}
                   <div className="space-y-2.5 rounded border border-[#BDA06E]/55 bg-[#121924] p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-black text-[#F0D395]">
-                        📊 승자 예측 마켓 (PMP 참여 → 적중 시 Prediction 마켓 PMC 정산 훅)
-                      </span>
+                      <div>
+                        <span className="font-black text-[#F0D395]">
+                          📊 승자 예측 마켓 (교전 전 3분 · PMP 참여)
+                        </span>
+                        <p className="mt-0.5 text-[10.5px] font-semibold text-emerald-300">
+                          게임 내 PMC 직접 지급 없음 (Prediction 마켓 정산 전용)
+                        </p>
+                      </div>
                       <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
                         <input
                           type="checkbox"

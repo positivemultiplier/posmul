@@ -25,6 +25,23 @@ import {
 import { setSeasonSpeedAction } from "@/app/actions/dev-harness.actions";
 import type { PolicyCode } from "@/domain/entities/game-models";
 import { buildAmbientAiBattlefield } from "@/domain/services/ai-ambient-battlefield.service";
+import type { BuffCityOption, BuffCityState, FactionSide, LaneId } from "@/domain/services/arena-tournament.service";
+import {
+  assignFlexAllianceLane,
+  BUFF_CITY_SPECS,
+  captureBuffCity,
+  createInitialBuffCityStates,
+  createInitialFactionDeployments,
+  LANE_LABELS,
+  scoutEnemyLaneDeployments,
+  selectBuffCityOption,
+  type ManagedAllianceDeployment,
+} from "@/domain/services/faction-lane-buff.service";
+import {
+  createMountain3LaneCities,
+  DEFAULT_3LANE_CONFIG,
+  type Mountain3LaneCityNode,
+} from "@/domain/services/mountain-3lane-map.service";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import { resolveCityDonationInfo } from "@/domain/services/city-siege-policy";
 import {
@@ -122,11 +139,17 @@ import { RightSquadsHud } from "./RightSquadsHud";
 import type { SeasonThreeDayTab } from "./SeasonThreeDayModal";
 import { SiegeVictoryBannerOverlay } from "./SiegeVictoryBannerOverlay";
 import { SLG_MILESTONES_STORAGE_KEY, SlgMilestoneHud } from "./SlgMilestoneHud";
+import type { ThreeLaneCommandTab } from "./ThreeLaneCommandModal";
+import { ThreeLaneMiniMapWidget } from "./ThreeLaneMiniMapWidget";
 import { TileInspectorSheet } from "./TileInspectorSheet";
 import { TopResourceBar } from "./TopResourceBar";
 
 const ArenaAndStrategistModal = dynamic(
   () => import("./ArenaAndStrategistModal").then((m) => m.ArenaAndStrategistModal),
+  { ssr: false }
+);
+const ThreeLaneCommandModal = dynamic(
+  () => import("./ThreeLaneCommandModal").then((m) => m.ThreeLaneCommandModal),
   { ssr: false }
 );
 const DevTestSuiteDrawer = dynamic(
@@ -246,6 +269,22 @@ export function GameViewportClient({
   });
   const [seasonModalTab, setSeasonModalTab] = useState<SeasonThreeDayTab | null>(null);
   const [arenaModalTab, setArenaModalTab] = useState<"ARENA" | "STRATEGIST" | null>(null);
+  const [threeLaneModalTab, setThreeLaneModalTab] = useState<ThreeLaneCommandTab | null>(null);
+  const threeLaneCities = useMemo(() => createMountain3LaneCities(DEFAULT_3LANE_CONFIG), []);
+  const [threeLaneCityOwners, setThreeLaneCityOwners] = useState<Record<string, FactionSide | null>>(() => {
+    const map: Record<string, FactionSide | null> = {};
+    for (const c of createMountain3LaneCities(DEFAULT_3LANE_CONFIG)) {
+      map[c.id] = c.initialOwnerSide;
+    }
+    return map;
+  });
+  const [buffCityStates, setBuffCityStates] = useState<ReadonlyArray<BuffCityState>>(() =>
+    createInitialBuffCityStates(createMountain3LaneCities(DEFAULT_3LANE_CONFIG))
+  );
+  const [factionDeployments, setFactionDeployments] = useState<ReadonlyArray<ManagedAllianceDeployment>>(() =>
+    createInitialFactionDeployments()
+  );
+  const [scoutedEnemyLanes, setScoutedEnemyLanes] = useState<ReadonlySet<LaneId>>(() => new Set());
   const [worldAtlasOpen, setWorldAtlasOpen] = useState<boolean>(false);
   const [multiplayerRoomOpen, setMultiplayerRoomOpen] = useState<boolean>(false);
   const [awaySummary, setAwaySummary] = useState<AwayReconnectSummary | null>(null);
@@ -2109,8 +2148,23 @@ export function GameViewportClient({
         />
       </div>
 
-      {/* 우측 하단 4단계 줌 & 천하지도 컨트롤 바 (중복 버튼 제거) */}
+      {/* 우측 하단: Phase B 3라인 전략 미니맵(버프성·정찰·카메라 연동) + 4단계 줌 컨트롤 바 */}
       <div className="pointer-events-none fixed bottom-[68px] right-2 z-20 flex flex-col items-end gap-1.5 sm:right-3">
+        <ThreeLaneMiniMapWidget
+          cities={threeLaneCities}
+          cityOwners={threeLaneCityOwners}
+          buffCities={buffCityStates}
+          deployments={factionDeployments}
+          mySide="BLUE"
+          onFocusCity={(city: Mountain3LaneCityNode) => {
+            focusMap(city.world32Coord.q, city.world32Coord.r);
+            showToast(
+              "ok",
+              `🗺️ ${city.name} (${city.q},${city.r} · 청크 ${city.aoiChunk.key}) 구역으로 카메라를 이동했습니다.`
+            );
+          }}
+          onOpenCommandModal={(t) => setThreeLaneModalTab(t ?? "CITIES")}
+        />
         <MapControlWidget
           atmosphere={atmosphere}
           isStrategicZoom={isStrategicZoom}
@@ -2768,6 +2822,7 @@ export function GameViewportClient({
         }}
         onOpenCommunityLounge={() => setSeasonModalTab("SCHEDULE")}
         onOpenArenaStrategist={() => setArenaModalTab("ARENA")}
+        onOpenThreeLaneCommand={() => setThreeLaneModalTab("CITIES")}
         onOpenSettings={() => setModal("SETTINGS")}
         onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
       />
@@ -2781,6 +2836,93 @@ export function GameViewportClient({
         defaultTab={arenaModalTab ?? "ARENA"}
         onNotify={(kind, message) => showToast(kind, message)}
         onClose={() => setArenaModalTab(null)}
+      />
+
+      {/* Phase B: 3라인 산맥 전장(120×120) · 3번째 버프성 · 5연맹(3고정+2숨김) 배치 & 관료 정찰 모달 */}
+      <ThreeLaneCommandModal
+        open={threeLaneModalTab !== null}
+        defaultTab={threeLaneModalTab ?? "CITIES"}
+        cities={threeLaneCities}
+        cityOwners={threeLaneCityOwners}
+        buffCities={buffCityStates}
+        deployments={factionDeployments}
+        scoutedLanes={scoutedEnemyLanes}
+        mySide="BLUE"
+        onFocusCity={(city) => {
+          focusMap(city.world32Coord.q, city.world32Coord.r);
+          showToast(
+            "ok",
+            `🗺️ ${city.name} (${city.q},${city.r}) 구역으로 카메라를 이동했습니다.`
+          );
+        }}
+        onCaptureBuffCity={(cityId, newOwnerSide) => {
+          const res = captureBuffCity({ states: buffCityStates, cityId, newOwnerSide });
+          if (!res.ok) {
+            showToast("err", res.reason ?? "버프성 점령 변경 실패");
+            return;
+          }
+          setBuffCityStates(res.states);
+          setThreeLaneCityOwners((prev) => ({ ...prev, [cityId]: newOwnerSide }));
+          const cityName = threeLaneCities.find((c) => c.id === cityId)?.name ?? cityId;
+          showToast(
+            "ok",
+            newOwnerSide === "BLUE"
+              ? `🏰 ${cityName} 청진영 점령! 이제 4종 버프 중 1종을 활성화할 수 있습니다.`
+              : `⚠️ ${cityName}을 홍진영에 빼앗겨 기존 진영 버프가 즉시 해제(OFF)되었습니다.`
+          );
+        }}
+        onSelectBuffOption={(cityId, option: BuffCityOption) => {
+          const res = selectBuffCityOption({
+            states: buffCityStates,
+            cityId,
+            actorSide: "BLUE",
+            option,
+            nowIso: new Date().toISOString(),
+          });
+          if (!res.ok) {
+            showToast("err", res.reason ?? "버프 선택 불가");
+            return;
+          }
+          setBuffCityStates(res.states);
+          const cityName = threeLaneCities.find((c) => c.id === cityId)?.name ?? cityId;
+          showToast(
+            "ok",
+            `★ ${cityName} 버프 [${BUFF_CITY_SPECS[option].label}] 활성화! (4시간 고정 · 상실 시 즉시 해제)`
+          );
+        }}
+        onAssignFlexLane={(allianceId, lane) => {
+          const res = assignFlexAllianceLane({
+            deployments: factionDeployments,
+            allianceId,
+            actorSide: "BLUE",
+            targetLane: lane,
+          });
+          if (!res.ok) {
+            showToast("err", res.reason ?? "자유 연맹 배치 실패");
+            return;
+          }
+          setFactionDeployments(res.deployments);
+          showToast(
+            "ok",
+            `🕵️ 아군 자유 전략 연맹을 ${LANE_LABELS[lane]}에 비공개 배치했습니다 (상대에게는 안개 처리).`
+          );
+        }}
+        onScoutEnemyLane={(lane) => {
+          const res = scoutEnemyLaneDeployments({
+            deployments: factionDeployments,
+            scoutSide: "BLUE",
+            targetLane: lane,
+            actorRole: "OFFICER",
+          });
+          if (!res.ok) {
+            showToast("err", res.reason ?? "정찰 실패");
+            return;
+          }
+          setFactionDeployments(res.deployments);
+          setScoutedEnemyLanes((prev) => new Set([...prev, lane]));
+          showToast("ok", res.summary);
+        }}
+        onClose={() => setThreeLaneModalTab(null)}
       />
 
       {/* F-11~14: 천하지도 전체 화면 모달 (성지·전투·동맹·개인 탭 / 9종 필터 / 동맹·진영 색상 토글 / 좌표 이동) */}

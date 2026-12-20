@@ -55,7 +55,7 @@ export function AiStrategistPanel({
               AI 군사 취향 선택 — 보유 무장 {myGenerals.length}명 기반 3안 자동 편성
             </span>
           </div>
-          <span className="rounded border border-emerald-400/45 bg-emerald-950/50 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+          <span className="rounded border border-emerald-400/45 bg-emerald-950/50 px-2 py-0.5 text-[10.5px] font-bold tracking-normal text-emerald-200">
             0티어 복붙 억제: 점유율 ≥20% 시 받는 피해 +3~5%
           </span>
         </div>
@@ -68,13 +68,14 @@ export function AiStrategistPanel({
               <button
                 key={st}
                 type="button"
+                aria-pressed={active}
                 onClick={() => {
                   soundEngine.playClick();
                   setStyle(st);
                 }}
-                className={`rounded border px-2.5 py-2 text-left transition ${
+                className={`rounded border px-2.5 py-2 text-left focus:outline-none ${
                   active
-                    ? "border-[#FACC15] bg-amber-950/55 text-[#FEF08A]"
+                    ? "border-[#FACC15] bg-amber-950/65 text-[#FEF08A] ring-1 ring-[#FACC15]/50"
                     : "border-slate-700 bg-[#0F151E] text-slate-300 hover:border-[#BDA06E]/60"
                 }`}
               >
@@ -109,9 +110,11 @@ export function AiStrategistPanel({
                 </span>
               </div>
 
-              <div>
-                <h4 className="text-sm font-black text-white">{rec.title}</h4>
-                <p className="mt-0.5 text-[11px] text-slate-300">{rec.rationale}</p>
+              <div className="min-h-[56px]">
+                <h4 className="truncate text-sm font-black text-white">{rec.title}</h4>
+                <p className="mt-0.5 line-clamp-2 min-h-[32px] text-[11px] leading-snug text-slate-300">
+                  {rec.rationale}
+                </p>
               </div>
 
               {/* 3인 편성 */}

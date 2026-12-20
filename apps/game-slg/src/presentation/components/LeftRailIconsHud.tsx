@@ -84,8 +84,8 @@ export function LeftRailIconsHud({
 
   return (
     <>
-      {/* B-4. 좌측 세로 원형 아이콘 열 */}
-      <div className="pointer-events-none fixed left-2 top-[84px] z-20 flex flex-col gap-1.5 sm:left-3 sm:top-[88px]">
+      {/* B-4. 좌측 슬림 세로 원형 아이콘 열 (아이콘·라벨 겹침 제거: mt-0.5 + leading-tight) */}
+      <div className="pointer-events-none fixed left-2 top-[84px] z-20 flex flex-col gap-2 sm:left-3 sm:top-[88px]">
         {railButtons.map((btn) => {
           const Icon = btn.icon;
           return (
@@ -97,14 +97,14 @@ export function LeftRailIconsHud({
                 btn.onClick();
               }}
               title={btn.label}
-              className="pointer-events-auto group relative flex flex-col items-center"
+              className="pointer-events-auto group relative flex flex-col items-center focus:outline-none"
             >
               <span
                 className={`flex h-9 w-9 items-center justify-center rounded-full border-2 bg-[#111824]/92 shadow-[0_4px_14px_rgba(0,0,0,0.72)] backdrop-blur-sm transition group-hover:scale-105 group-hover:bg-[#1B2638] sm:h-10 sm:w-10 ${btn.accent}`}
               >
                 <Icon className="h-4 w-4" />
               </span>
-              <span className="-mt-1.5 rounded bg-[#0C111A]/92 px-1 py-px text-[8.5px] font-black tracking-tight text-[#EFE7D6] shadow">
+              <span className="mt-0.5 rounded bg-[#0C111A]/94 px-1.5 py-0.5 text-[9px] font-black leading-tight tracking-normal text-[#EFE7D6] shadow">
                 {btn.label}
               </span>
               {btn.badge > 0 && (

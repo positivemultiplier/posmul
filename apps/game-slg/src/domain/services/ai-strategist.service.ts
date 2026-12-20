@@ -369,12 +369,16 @@ function buildRecommendation(params: {
   const synergyBonus =
     1 + synergies.reduce((acc, s) => acc + s.offenseBonus + s.defenseBonus, 0) * 0.5;
   const formSpec = FORMATION_SPECS[params.formation];
+  const formPowerFactor =
+    params.style === "SIEGE"
+      ? (formSpec.offenseMult + formSpec.defenseMult + formSpec.siegeMult) / 3
+      : (formSpec.offenseMult + formSpec.defenseMult) / 2;
   const estimatedPower = Math.round(
     1000 *
       (0.82 + avgStat / 260) *
       avgApt *
       synergyBonus *
-      ((formSpec.offenseMult + formSpec.defenseMult) / 2) *
+      formPowerFactor *
       (1 + metaPenalty.counterAttackBonusRate - metaPenalty.extraDamageTakenRate * 0.5)
   );
 
@@ -456,12 +460,42 @@ export function recommendStrategistDecks(params: {
     (a, b) => scoreGeneralForStyle(b.general, params.style) - scoreGeneralForStyle(a.general, params.style)
   );
 
-  // ① 정석 덱 (META): 취향 최고 점수 상위 3인
-  const metaTrio: readonly [StrategistDeckMember, StrategistDeckMember, StrategistDeckMember] = [
+  // ① 정석 덱 (META): 상위 후보 중 시너지·적성·취향 종합 전투력이 가장 높은 최강 정석 3인 조합 선정
+  const topCandidates = sortedByStyle.slice(0, Math.min(7, sortedByStyle.length));
+  let metaTrio: readonly [StrategistDeckMember, StrategistDeckMember, StrategistDeckMember] = [
     sortedByStyle[0]!,
     sortedByStyle[1]!,
     sortedByStyle[2]!,
   ];
+  let bestMetaScore = -1;
+  for (let i = 0; i < topCandidates.length; i++) {
+    for (let j = i + 1; j < topCandidates.length; j++) {
+      for (let k = j + 1; k < topCandidates.length; k++) {
+        const cand: readonly [StrategistDeckMember, StrategistDeckMember, StrategistDeckMember] = [
+          topCandidates[i]!,
+          topCandidates[j]!,
+          topCandidates[k]!,
+        ];
+        const gens: readonly [GeneralEntity, GeneralEntity, GeneralEntity] = [
+          cand[0].general,
+          cand[1].general,
+          cand[2].general,
+        ];
+        const bestTroop = getBestTroopForTrio(gens);
+        const syns = evaluateSquadSynergies(gens);
+        const synMult = 1 + syns.reduce((acc, s) => acc + s.offenseBonus + s.defenseBonus, 0) * 0.5;
+        const aptAvg =
+          gens.reduce((acc, g) => acc + getAptitudeMultiplier(g.aptitudes[bestTroop] ?? "B"), 0) / 3;
+        const styleAvg =
+          gens.reduce((acc, g) => acc + scoreGeneralForStyle(g, params.style), 0) / 3;
+        const score = styleAvg * aptAvg * synMult;
+        if (score > bestMetaScore) {
+          bestMetaScore = score;
+          metaTrio = cand;
+        }
+      }
+    }
+  }
 
   // ② 개성 덱 (SIGNATURE): 동일 진영 2인 이상 또는 화공·제어 역할 시너지 극대화
   const byFaction = new Map<GeneralEntity["faction"], StrategistDeckMember[]>();

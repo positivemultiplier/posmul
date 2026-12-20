@@ -10,8 +10,10 @@ import {
   Compass,
   Flag,
   Gift,
+  Map as MapIcon,
   Palette,
   ScrollText,
+  Shield,
   Sparkles,
   Swords,
   Trophy,
@@ -41,6 +43,7 @@ interface BottomCommandDockProps {
   readonly onOpenRoleProfession?: () => void;
   readonly onOpenCommunityLounge?: () => void;
   readonly onOpenArenaStrategist?: () => void;
+  readonly onOpenThreeLaneCommand?: () => void;
   readonly onOpenSettings?: () => void;
   readonly onFocusHome: () => void;
 }
@@ -71,6 +74,7 @@ export function BottomCommandDock({
   onOpenRoleProfession,
   onOpenCommunityLounge,
   onOpenArenaStrategist,
+  onOpenThreeLaneCommand,
 }: BottomCommandDockProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -106,9 +110,16 @@ export function BottomCommandDock({
             <div className="grid grid-cols-4 gap-1.5">
               {onOpenArenaStrategist && (
                 <MiniDrawerBtn
-                  icon={<Trophy className="h-4 w-4 text-yellow-300" />}
+                  icon={<Shield className="h-4 w-4 text-yellow-300" />}
                   label="연무·군사"
                   onClick={() => runAndClose(onOpenArenaStrategist)}
+                />
+              )}
+              {onOpenThreeLaneCommand && (
+                <MiniDrawerBtn
+                  icon={<MapIcon className="h-4 w-4 text-emerald-300" />}
+                  label="3라인 전장"
+                  onClick={() => runAndClose(onOpenThreeLaneCommand)}
                 />
               )}
               <MiniDrawerBtn
