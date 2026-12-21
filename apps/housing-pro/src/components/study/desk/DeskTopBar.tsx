@@ -5,15 +5,23 @@ import {
   ArrowLeft,
   BookMarked,
   Flame,
+  Layers,
+  LayoutGrid,
   Moon,
   Printer,
   Search,
   Sparkles,
   Sun,
+  Trophy,
   Type,
   Users,
 } from "lucide-react";
-import type { DeskChapterOption, DeskMode, DeskStageFilter } from "@/domain/desk/desk-types";
+import type {
+  DeskChapterOption,
+  DeskCourseStep,
+  DeskMode,
+  DeskStageFilter,
+} from "@/domain/desk/desk-types";
 
 const STAGE_SUBJECTS: Record<DeskStageFilter, string[]> = {
   "2차": ["ALL", "주택관리관계법규", "공동주택관리실무"],
@@ -24,14 +32,18 @@ const STAGE_SUBJECTS: Record<DeskStageFilter, string[]> = {
 interface DeskTopBarProps {
   stage: DeskStageFilter;
   subject: string;
-  mode: DeskMode;
-  selectedDetailCode: string | null;
+  courseStep: DeskCourseStep;
+  finalSubMode: "AUTOPILOT" | "WEAK_DRILL" | "SUBJECTIVE";
   activeChapter: DeskChapterOption | null;
+  onlyWeak: boolean;
+  learnedChapterCount: number;
   theme: "dark" | "light";
   largeFont: boolean;
   onChangeStage: (st: DeskStageFilter) => void;
   onChangeSubject: (subj: string) => void;
-  onChangeMode: (m: DeskMode) => void;
+  onSelectStep: (step: "CHAPTER_MAP" | "CUMULATIVE" | "FINAL") => void;
+  onChangeFinalSubMode: (m: Extract<DeskMode, "AUTOPILOT" | "WEAK_DRILL" | "SUBJECTIVE">) => void;
+  onToggleOnlyWeak: () => void;
   onOpenChapterDrawer: () => void;
   onOpenSpotlight: () => void;
   onToggleLargeFont: () => void;
@@ -41,14 +53,18 @@ interface DeskTopBarProps {
 export function DeskTopBar({
   stage,
   subject,
-  mode,
-  selectedDetailCode,
+  courseStep,
+  finalSubMode,
   activeChapter,
+  onlyWeak,
+  learnedChapterCount,
   theme,
   largeFont,
   onChangeStage,
   onChangeSubject,
-  onChangeMode,
+  onSelectStep,
+  onChangeFinalSubMode,
+  onToggleOnlyWeak,
   onOpenChapterDrawer,
   onOpenSpotlight,
   onToggleLargeFont,
@@ -58,6 +74,7 @@ export function DeskTopBar({
 
   return (
     <header className="sticky top-0 z-30 bg-[var(--hp-surface)]/95 backdrop-blur-md border-b border-[var(--hp-border)] print:hidden">
+      {/* 1줄: 앱 헤더 · 트랙 전환 · 다크모드 · 도구 */}
       <div className="max-w-[1440px] mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <Link
@@ -77,7 +94,7 @@ export function DeskTopBar({
               </span>
             </div>
             <p className="text-[11px] text-[var(--hp-text-3)] hidden sm:block">
-              손가락·정전식 펜 어절 형광펜 · 찍기 판별 텔레메트리 · Pass Autopilot
+              1단계 단원 정복 → 2단계 배운 범위 누적 종합 → 3단계 전범위 파이널
             </p>
           </div>
         </div>
@@ -107,7 +124,7 @@ export function DeskTopBar({
           >
             <BookMarked className="w-4 h-4 text-[var(--hp-brand)]" />
             <span className="max-w-[140px] truncate">
-              {activeChapter ? activeChapter.title : stage === "2차" ? "30단원 범위" : "단원 범위"}
+              {activeChapter ? activeChapter.title : "단원 바로가기"}
             </span>
           </button>
 
@@ -128,7 +145,7 @@ export function DeskTopBar({
                 ? "bg-[var(--hp-brand-soft)] border-[var(--hp-brand)] text-[var(--hp-brand)]"
                 : "border-[var(--hp-border)] text-[var(--hp-text-2)]"
             }`}
-            title="큰 글씨 토글 (10.4인치 가독성)"
+            title="큰 글씨 토글"
           >
             <Type className="w-4 h-4" />
           </button>
@@ -166,33 +183,92 @@ export function DeskTopBar({
         </div>
       </div>
 
+      {/* 2줄: 3단계 합격 코스 탭 + 단계별 서브 컨트롤 & 과목 필터 */}
       <div className="max-w-[1440px] mx-auto px-3 sm:px-5 pb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {(
-            [
-              { id: "AUTOPILOT", label: "자동 합격 스트림", icon: Sparkles },
-              { id: "WEAK_DRILL", label: "위장·착각 폭격", icon: Flame },
-              { id: "SUBJECTIVE", label: "2차 주관식 집중", icon: BookMarked },
-            ] as const
-          ).map((m) => {
-            const Icon = m.icon;
-            const active = !selectedDetailCode && mode === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => onChangeMode(m.id)}
-                className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
-                  active
-                    ? "bg-[var(--hp-brand-soft)] border-[var(--hp-brand)] text-[var(--hp-brand)]"
-                    : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)]"
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{m.label}</span>
-              </button>
-            );
-          })}
+          <button
+            type="button"
+            onClick={() => onSelectStep("CHAPTER_MAP")}
+            className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
+              courseStep === "CHAPTER_MAP" || courseStep === "CHAPTER_STUDY"
+                ? "hp-cta-brand border-transparent"
+                : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)]"
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            <span>1단계 · 단원별 정복</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectStep("CUMULATIVE")}
+            className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
+              courseStep === "CUMULATIVE"
+                ? "hp-cta-brand border-transparent"
+                : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)]"
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>2단계 · 누적 종합 ({learnedChapterCount}단원)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectStep("FINAL")}
+            className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
+              courseStep === "FINAL"
+                ? "hp-cta-brand border-transparent"
+                : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)]"
+            }`}
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            <span>3단계 · 전범위 파이널</span>
+          </button>
+
+          {courseStep === "CHAPTER_STUDY" && activeChapter && (
+            <button
+              type="button"
+              onClick={onToggleOnlyWeak}
+              className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1 whitespace-nowrap ${
+                onlyWeak
+                  ? "bg-[var(--hp-warn-soft)] border-[var(--hp-warn)] text-[var(--hp-warn)]"
+                  : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)]"
+              }`}
+            >
+              <Flame className="w-3.5 h-3.5" />
+              <span>{onlyWeak ? "단원 약점만 ON" : "단원 약점만"}</span>
+            </button>
+          )}
+
+          {courseStep === "FINAL" && (
+            <div className="flex items-center gap-1 pl-1">
+              {(
+                [
+                  { id: "AUTOPILOT", label: "전범위 자동", icon: Sparkles },
+                  { id: "WEAK_DRILL", label: "위장·착각 폭격", icon: Flame },
+                  { id: "SUBJECTIVE", label: "2차 주관식", icon: BookMarked },
+                ] as const
+              ).map((sub) => {
+                const Icon = sub.icon;
+                const active = finalSubMode === sub.id;
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => onChangeFinalSubMode(sub.id)}
+                    className={`min-h-[34px] px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap ${
+                      active
+                        ? "bg-[var(--hp-brand-soft)] border-[var(--hp-brand)] text-[var(--hp-brand)]"
+                        : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text-2)]"
+                    }`}
+                  >
+                    <Icon className="w-3 h-3" />
+                    <span>{sub.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">

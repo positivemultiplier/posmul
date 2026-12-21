@@ -1,5 +1,12 @@
-import type { DeskQuestionItem, OptionVerdict } from "./desk-types";
+import type {
+  AttemptHistoryItem,
+  DeskQuestionItem,
+  OptionVerdict,
+  QuestionHighlightMap,
+  SvgStroke,
+} from "./desk-types";
 import { extractBoxSubItems, inferBoxItemCorrectness, isBoxCombinationOptions } from "@/lib/box-items";
+import { extractSubjectiveSlots, gradeSubjectiveBySlots } from "@/lib/subjective-answer";
 
 /**
  * 태블릿 스터디 데스크 정밀 해설 정책 (외부 의존성 0 순수 모듈)
@@ -162,4 +169,53 @@ export function buildSubmissionVerdictMaps(params: {
     }
   }
   return { isBoxCombo: true, optIdsByNum, optCorrectMap, effectiveVerdicts };
+}
+
+/**
+ * 객관식·주관식 문항의 정오답을 일관되게 채점합니다.
+ */
+export function gradeDeskQuestion(
+  question: DeskQuestionItem,
+  selectedOption: number | null,
+  subjectiveInput: string
+): boolean {
+  if (question.questionType === "OBJECTIVE") {
+    return selectedOption !== null && question.correctOptions.includes(selectedOption);
+  }
+  const slots = extractSubjectiveSlots(
+    question.subjectiveAnswer,
+    question.questionText,
+    question.boxContent
+  );
+  return Boolean(gradeSubjectiveBySlots(subjectiveInput, question.subjectiveAnswer, slots).isAllCorrect);
+}
+
+/**
+ * 제출 직후 로컬 문항 목록의 히스토리와 회독 흔적 레이어를 불변 갱신합니다.
+ */
+export function appendAttemptToQuestionList(params: {
+  questions: DeskQuestionItem[];
+  questionId: string;
+  historyItem: AttemptHistoryItem;
+  highlights: QuestionHighlightMap;
+  eliminatedOptions: number[];
+  stickyNote: string;
+  svgStrokes: SvgStroke[];
+}): DeskQuestionItem[] {
+  const { questions, questionId, historyItem, highlights, eliminatedOptions, stickyNote, svgStrokes } = params;
+  return questions.map((q) =>
+    q.id !== questionId
+      ? q
+      : {
+          ...q,
+          history: [historyItem, ...q.history],
+          trace: {
+            highlights,
+            roundLayers: { ...q.trace.roundLayers, [String(historyItem.attemptNo)]: highlights },
+            eliminatedOptions,
+            stickyNote,
+            svgStrokes,
+          },
+        }
+  );
 }

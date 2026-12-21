@@ -164,9 +164,9 @@ export default function TodayCoachingHomePage() {
             </Link>
             <div className="grid grid-cols-3 gap-1.5">
               {[
-                { href: "/study/desk?mode=AUTOPILOT", label: "자동 합격 스트림" },
-                { href: "/study/desk?mode=WEAK_DRILL", label: "위장·착각 폭격" },
-                { href: "/study/desk?mode=SUBJECTIVE", label: "2차 주관식 집중" },
+                { href: "/study/desk", label: "1단계 · 단원 정복" },
+                { href: "/study/desk?mode=CUMULATIVE", label: "2단계 · 누적 종합" },
+                { href: "/study/desk?mode=AUTOPILOT", label: "3단계 · 전범위 파이널" },
               ].map((item) => (
                 <Link
                   key={item.href}

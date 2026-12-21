@@ -65,11 +65,10 @@ function diagnosisToReasonTag(diagnosis: DeskDiagnosis): DeskReasonTag {
 }
 
 /**
- * 69단원(2차 30단원) 적응형 문제 배급 엔진 (Pass Autopilot)
- * - AUTOPILOT: 60% 진도 전진 + 30% 취약·위장정답·망각곡선 보완 + 10% 고빈출(S/A) 핀셋
- * - WEAK_DRILL: 위험한 착각 -> 위장정답 -> 오답 -> 시간초과 -> 망각도래 순 집중 공략
- * - SUBJECTIVE: 2차 주관식(16문항×회차)만 추출해 취약 -> 미풀이 진도 순 출제
- * - CHAPTER: 선택한 단원의 미풀이/취약 문항을 연도·번호 순 출제
+ * 3단계 합격 코스 적응형 배급 엔진:
+ * - CHAPTER (1단계 단원별 정복): 미풀이 객관식 -> 미풀이 주관식 -> 단원 취약 -> 전체 순환 (onlyWeak 시 취약만)
+ * - CUMULATIVE (2단계 누적 종합): 내가 배운 단원(learnedDetailCodes) 안에서만 취약·위장정답·망각곡선 종합 출제
+ * - AUTOPILOT / WEAK_DRILL / SUBJECTIVE (3단계 전범위 파이널)
  */
 export function planDeskQueue(params: {
   catalog: AutopilotCatalogItem[];
@@ -78,6 +77,8 @@ export function planDeskQueue(params: {
   batchSize: number;
   nowMs?: number;
   excludeIds?: Set<string>;
+  onlyWeak?: boolean;
+  learnedDetailCodes?: Set<string>;
 }): PlannedDeskEntry[] {
   const {
     catalog,
@@ -86,18 +87,23 @@ export function planDeskQueue(params: {
     batchSize,
     nowMs = Date.now(),
     excludeIds = new Set<string>(),
+    onlyWeak = false,
+    learnedDetailCodes,
   } = params;
 
-  const limit = Math.max(1, Math.min(30, batchSize));
+  const limit = Math.max(1, Math.min(40, batchSize));
   const eligible = catalog.filter((item) => {
     if (excludeIds.has(item.id)) return false;
     if (mode === "SUBJECTIVE" && item.questionType !== "SUBJECTIVE") return false;
+    if (mode === "CUMULATIVE") {
+      if (!learnedDetailCodes || learnedDetailCodes.size === 0) return false;
+      if (!item.detailCode || !learnedDetailCodes.has(item.detailCode)) return false;
+    }
     return true;
   });
 
   if (eligible.length === 0) return [];
 
-  // 공식 커리큘럼 순서 정렬 (단원 globalOrder -> 최신 기출 연도 -> 문항 번호)
   const ordered = [...eligible].sort((a, b) => {
     if (a.globalOrder !== b.globalOrder) return a.globalOrder - b.globalOrder;
     if (a.examYear !== b.examYear) return b.examYear - a.examYear;
@@ -121,7 +127,6 @@ export function planDeskQueue(params: {
 
     if (snap.diagnosis !== "REAL_SKILL") {
       const prio = getWeakPriority(snap.diagnosis);
-      // 오래 전에 틀린 문항을 먼저 불러와 간격 반복 효과 극대화
       const ageHours = Math.min(720, Math.max(0, (nowMs - snap.createdAtMs) / 3_600_000));
       weakPool.push({ item, snap, score: prio * 1000 - ageHours });
       if (item.importanceTier === "S" || item.importanceTier === "A") {
@@ -149,46 +154,59 @@ export function planDeskQueue(params: {
     return true;
   };
 
+  // 1단계: 단원 집중 정복 모드 (객관식으로 개념 잡기 -> 주관식 인출 -> 취약 보완)
+  if (mode === "CHAPTER") {
+    if (onlyWeak) {
+      for (const w of weakPool) pushUnique(w.item.id, diagnosisToReasonTag(w.snap.diagnosis));
+      for (const f of forgettingPool) pushUnique(f.item.id, "망각곡선 복습");
+      return picked;
+    }
+
+    const unseenObj = unseenPool.filter((u) => u.questionType === "OBJECTIVE");
+    const unseenSubj = unseenPool.filter((u) => u.questionType === "SUBJECTIVE");
+
+    for (const u of unseenObj) pushUnique(u.id, "단원 진도");
+    for (const u of unseenSubj) pushUnique(u.id, "2차 주관식 집중");
+    for (const w of weakPool) pushUnique(w.item.id, diagnosisToReasonTag(w.snap.diagnosis));
+    for (const f of forgettingPool) pushUnique(f.item.id, "망각곡선 복습");
+    // 단원 전체를 이미 1회 이상 다 풀고 다시 재도전하는 경우: 객관식 -> 주관식 순환
+    const allObj = ordered.filter((o) => o.questionType === "OBJECTIVE");
+    const allSubj = ordered.filter((o) => o.questionType === "SUBJECTIVE");
+    for (const o of allObj) pushUnique(o.id, "단원 진도");
+    for (const s of allSubj) pushUnique(s.id, "2차 주관식 집중");
+    return picked;
+  }
+
+  // 2단계: 내가 배운 단원들 범위 안에서만 종합 훈련 (안 배운 단원 0건!)
+  if (mode === "CUMULATIVE") {
+    for (const w of weakPool) pushUnique(w.item.id, diagnosisToReasonTag(w.snap.diagnosis));
+    for (const f of forgettingPool) pushUnique(f.item.id, "망각곡선 복습");
+    for (const u of unseenPool) pushUnique(u.id, "누적 범위 종합");
+    // 배운 단원들의 오래된 문항부터 재복습
+    const byOldest = [...ordered].sort((a, b) => {
+      const ta = latestByQuestion.get(a.id)?.createdAtMs ?? 0;
+      const tb = latestByQuestion.get(b.id)?.createdAtMs ?? 0;
+      return ta - tb;
+    });
+    for (const item of byOldest) pushUnique(item.id, "누적 범위 종합");
+    return picked;
+  }
+
   if (mode === "WEAK_DRILL") {
-    for (const w of weakPool) {
-      pushUnique(w.item.id, diagnosisToReasonTag(w.snap.diagnosis));
-    }
-    for (const f of forgettingPool) {
-      pushUnique(f.item.id, "망각곡선 복습");
-    }
-    for (const u of highFreqUnmastered) {
-      pushUnique(u.id, "고빈출 핀셋");
-    }
+    for (const w of weakPool) pushUnique(w.item.id, diagnosisToReasonTag(w.snap.diagnosis));
+    for (const f of forgettingPool) pushUnique(f.item.id, "망각곡선 복습");
+    for (const u of highFreqUnmastered) pushUnique(u.id, "고빈출 핀셋");
     return picked;
   }
 
   if (mode === "SUBJECTIVE") {
-    for (const w of weakPool) {
-      pushUnique(w.item.id, diagnosisToReasonTag(w.snap.diagnosis));
-    }
-    for (const u of unseenPool) {
-      pushUnique(u.id, "2차 주관식 집중");
-    }
-    for (const item of ordered) {
-      pushUnique(item.id, "2차 주관식 집중");
-    }
+    for (const w of weakPool) pushUnique(w.item.id, diagnosisToReasonTag(w.snap.diagnosis));
+    for (const u of unseenPool) pushUnique(u.id, "2차 주관식 집중");
+    for (const item of ordered) pushUnique(item.id, "2차 주관식 집중");
     return picked;
   }
 
-  if (mode === "CHAPTER") {
-    for (const w of weakPool) {
-      pushUnique(w.item.id, diagnosisToReasonTag(w.snap.diagnosis));
-    }
-    for (const u of unseenPool) {
-      pushUnique(u.id, "단원 진도");
-    }
-    for (const item of ordered) {
-      pushUnique(item.id, "단원 진도");
-    }
-    return picked;
-  }
-
-  // AUTOPILOT (기본 60% 진도 + 30% 취약·위장정답·망각곡선 + 10% 고빈출 핀셋 — 교차 배치!)
+  // 3단계 전범위 파이널 AUTOPILOT (60% 진도 + 30% 취약·망각 + 10% 고빈출 핀셋)
   const targetWeak = Math.round(limit * 0.3);
   const targetPinset = Math.max(1, Math.round(limit * 0.1));
   const targetProgress = Math.max(1, limit - targetWeak - targetPinset);
@@ -203,63 +221,42 @@ export function planDeskQueue(params: {
     weakQueue.push({ questionId: f.item.id, reasonTag: "망각곡선 복습" });
   }
 
-  const progressQueue: PlannedDeskEntry[] = [];
-  for (const u of unseenPool) {
-    if (progressQueue.length >= targetProgress) break;
-    progressQueue.push({ questionId: u.id, reasonTag: "단원 진도" });
-  }
+  const progressQueue: PlannedDeskEntry[] = unseenPool
+    .slice(0, targetProgress)
+    .map((u) => ({ questionId: u.id, reasonTag: "단원 진도" }));
 
   const pinsetQueue: PlannedDeskEntry[] = [];
   for (const h of highFreqUnmastered) {
     if (pinsetQueue.length >= targetPinset) break;
-    if (
-      weakQueue.some((e) => e.questionId === h.id) ||
-      progressQueue.some((e) => e.questionId === h.id)
-    ) {
+    if (weakQueue.some((e) => e.questionId === h.id) || progressQueue.some((e) => e.questionId === h.id)) {
       continue;
     }
     pinsetQueue.push({ questionId: h.id, reasonTag: "고빈출 핀셋" });
   }
 
-  // 진도 2문항마다 보완/핀셋 1문항을 자연스럽게 인터리빙 (지루함 방지 + 간격 반복)
   let pIdx = 0;
   let wIdx = 0;
   let sIdx = 0;
   while (picked.length < limit) {
     let addedAny = false;
     for (let k = 0; k < 2 && pIdx < progressQueue.length; k += 1) {
-      if (pushUnique(progressQueue[pIdx].questionId, progressQueue[pIdx].reasonTag)) {
-        addedAny = true;
-      }
+      if (pushUnique(progressQueue[pIdx].questionId, progressQueue[pIdx].reasonTag)) addedAny = true;
       pIdx += 1;
     }
     if (wIdx < weakQueue.length) {
-      if (pushUnique(weakQueue[wIdx].questionId, weakQueue[wIdx].reasonTag)) {
-        addedAny = true;
-      }
+      if (pushUnique(weakQueue[wIdx].questionId, weakQueue[wIdx].reasonTag)) addedAny = true;
       wIdx += 1;
     } else if (sIdx < pinsetQueue.length) {
-      if (pushUnique(pinsetQueue[sIdx].questionId, pinsetQueue[sIdx].reasonTag)) {
-        addedAny = true;
-      }
+      if (pushUnique(pinsetQueue[sIdx].questionId, pinsetQueue[sIdx].reasonTag)) addedAny = true;
       sIdx += 1;
     }
     if (!addedAny) break;
   }
 
-  // 남은 슬롯 채우기 (취약 -> 미풀이 -> 망각도래 -> 전체 순환)
-  for (const w of weakPool) {
-    pushUnique(w.item.id, diagnosisToReasonTag(w.snap.diagnosis));
-  }
-  for (const u of unseenPool) {
-    pushUnique(u.id, "단원 진도");
-  }
-  for (const f of forgettingPool) {
-    pushUnique(f.item.id, "망각곡선 복습");
-  }
-  for (const item of ordered) {
-    pushUnique(item.id, "단원 진도");
-  }
+  for (const w of weakPool) pushUnique(w.item.id, diagnosisToReasonTag(w.snap.diagnosis));
+  for (const u of unseenPool) pushUnique(u.id, "단원 진도");
+  for (const f of forgettingPool) pushUnique(f.item.id, "망각곡선 복습");
+  for (const item of ordered) pushUnique(item.id, "단원 진도");
 
   return picked;
 }

@@ -15,6 +15,7 @@ import type {
   AttemptHistoryItem,
   DeskChapterOption,
   DeskConfidence,
+  DeskCourseStep,
   DeskDetailedExplanation,
   DeskDiagnosis,
   DeskMode,
@@ -27,11 +28,6 @@ import type {
   SvgStroke,
 } from "@/domain/desk/desk-types";
 import {
-  extractBoxSubItems,
-  isBoxCombinationOptions,
-} from "@/lib/box-items";
-import { buildSubmissionVerdictMaps } from "@/domain/desk/explanation-policy";
-import {
   applyAttemptToSummary,
   computeBubbleAdjustedStats,
   diagnoseAttempt,
@@ -39,17 +35,19 @@ import {
   toggleHighlightInMap,
 } from "@/domain/desk/telemetry-policy";
 import {
-  extractSubjectiveSlots,
-  gradeSubjectiveBySlots,
-} from "@/lib/subjective-answer";
-import {
-  TheoryBottomSheet,
-  type TheorySheetTarget,
-} from "@/components/study/theory-bottom-sheet";
+  appendAttemptToQuestionList,
+  buildSubmissionVerdictMaps,
+  gradeDeskQuestion,
+} from "@/domain/desk/explanation-policy";
+import { computeRoadmapOverview } from "@/domain/desk/chapter-roadmap-policy";
+import { extractBoxSubItems, isBoxCombinationOptions } from "@/lib/box-items";
+import { TheoryBottomSheet, type TheorySheetTarget } from "@/components/study/theory-bottom-sheet";
 import { DeskTopBar } from "./DeskTopBar";
 import { DeskQuestionCanvas } from "./DeskQuestionCanvas";
 import { DeskSideDock } from "./DeskSideDock";
 import { DeskChapterDrawer } from "./DeskChapterDrawer";
+import { DeskChapterRoadmapView } from "./DeskChapterRoadmapView";
+import { DeskChapterCompleteCard } from "./DeskChapterCompleteCard";
 import { useDeskTimer } from "./useDeskTimer";
 
 const EMPTY_SUMMARY = computeBubbleAdjustedStats({
@@ -65,8 +63,11 @@ export function TabletStudyDeskClient() {
 
   const [stage, setStage] = useState<DeskStageFilter>("2차");
   const [subject, setSubject] = useState<string>("ALL");
-  const [mode, setMode] = useState<DeskMode>("AUTOPILOT");
+  const [courseStep, setCourseStep] = useState<DeskCourseStep>("CHAPTER_MAP");
+  const [finalSubMode, setFinalSubMode] = useState<"AUTOPILOT" | "WEAK_DRILL" | "SUBJECTIVE">("AUTOPILOT");
   const [selectedDetailCode, setSelectedDetailCode] = useState<string | null>(null);
+  const [onlyWeak, setOnlyWeak] = useState(false);
+  const [chapterDoneBanner, setChapterDoneBanner] = useState(false);
   const [chapterDrawerOpen, setChapterDrawerOpen] = useState(false);
   const [urlHydrated, setUrlHydrated] = useState(false);
 
@@ -105,14 +106,22 @@ export function TabletStudyDeskClient() {
   const selectionChangesRef = useRef(0);
   const seenIdsRef = useRef<string[]>([]);
 
-  const currentQ = questions[index] ?? null;
+  const activeMode: DeskMode =
+    courseStep === "CHAPTER_STUDY"
+      ? "CHAPTER"
+      : courseStep === "CUMULATIVE"
+        ? "CUMULATIVE"
+        : finalSubMode;
+
+  const currentQ = courseStep === "CHAPTER_MAP" ? null : (questions[index] ?? null);
   const currentIsBoxCombo = useMemo(() => {
     if (!currentQ || currentQ.questionType !== "OBJECTIVE") return false;
     const items = extractBoxSubItems(currentQ.boxContent);
     return items.length >= 2 && isBoxCombinationOptions(currentQ.options);
   }, [currentQ]);
+
   const { activeMs, activeMsRef, isIdlePaused, resetTimer } = useDeskTimer(
-    Boolean(currentQ) && !checked
+    Boolean(currentQ) && !checked && !chapterDoneBanner
   );
 
   useEffect(() => {
@@ -121,39 +130,30 @@ export function TabletStudyDeskClient() {
       const qMode = sp.get("mode");
       const qStage = sp.get("stage");
       const qChapter = sp.get("chapter");
-      if (qMode === "AUTOPILOT" || qMode === "WEAK_DRILL" || qMode === "SUBJECTIVE") setMode(qMode);
       if (qStage === "2차" || qStage === "1차" || qStage === "ALL") setStage(qStage);
-      if (qChapter) setSelectedDetailCode(qChapter);
+      if (qChapter) { setSelectedDetailCode(qChapter); setCourseStep("CHAPTER_STUDY"); }
+      else if (qMode === "CUMULATIVE") { setCourseStep("CUMULATIVE"); }
+      else if (qMode === "AUTOPILOT" || qMode === "WEAK_DRILL" || qMode === "SUBJECTIVE") {
+        setFinalSubMode(qMode); setCourseStep("FINAL");
+      }
     }
     setUrlHydrated(true);
   }, []);
 
   const pushToast = useCallback((msg: string) => {
     setToastMsg(msg);
-    window.setTimeout(() => setToastMsg(null), 2400);
+    window.setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
   const hydrateQuestionState = useCallback(
     (q: DeskQuestionItem | null) => {
       if (!q) return;
-      setSelectedOption(null);
-      setSubjectiveInput("");
-      setChecked(false);
-      setIsCorrect(null);
-      setLastDiagnosis(null);
-      setGrantedPmp(0);
-      setOptionVerdicts({});
-      setBoxVerdicts({});
+      setSelectedOption(null); setSubjectiveInput(""); setChecked(false); setIsCorrect(null);
+      setLastDiagnosis(null); setGrantedPmp(0); setOptionVerdicts({}); setBoxVerdicts({});
       setHighlights(q.history.length > 0 ? {} : q.trace.highlights ?? {});
-      setStickyNote(q.trace.stickyNote ?? "");
-      setSvgStrokes(q.trace.svgStrokes ?? []);
-      setDrawMode(false);
-      setShowPriorOverlay(false);
-      setCompareAttemptId(null);
-      resetTimer();
-      firstPickMsRef.current = null;
-      selectionTraceRef.current = [];
-      selectionChangesRef.current = 0;
+      setStickyNote(q.trace.stickyNote ?? ""); setSvgStrokes(q.trace.svgStrokes ?? []);
+      setDrawMode(false); setShowPriorOverlay(false); setCompareAttemptId(null); resetTimer();
+      firstPickMsRef.current = null; selectionTraceRef.current = []; selectionChangesRef.current = 0;
     },
     [resetTimer]
   );
@@ -162,13 +162,16 @@ export function TabletStudyDeskClient() {
     async (opts?: { append?: boolean; exclude?: string[] }) => {
       setLoading(true);
       setErrorMsg(null);
+      setChapterDoneBanner(false);
       try {
+        const isMapOnly = courseStep === "CHAPTER_MAP";
         const res = await fetchDeskStreamAction({
           stage,
           subject,
-          detailCode: selectedDetailCode,
-          mode: selectedDetailCode ? "CHAPTER" : mode,
-          batchSize: 15,
+          detailCode: courseStep === "CHAPTER_STUDY" ? selectedDetailCode : null,
+          mode: isMapOnly ? "AUTOPILOT" : activeMode,
+          batchSize: isMapOnly ? 5 : courseStep === "CHAPTER_STUDY" ? 40 : 15,
+          onlyWeak: courseStep === "CHAPTER_STUDY" ? onlyWeak : false,
           excludeQuestionIds: opts?.exclude ?? [],
         });
         if (!res.success) {
@@ -178,6 +181,8 @@ export function TabletStudyDeskClient() {
         setIsAuthenticated(res.isAuthenticated);
         setSummary(res.summary);
         setChapters(res.chapters);
+        if (isMapOnly) return;
+
         if (opts?.append && res.questions.length > 0) {
           seenIdsRef.current = [...seenIdsRef.current, ...res.questions.map((q) => q.id)];
           setQuestions((prev) => {
@@ -198,7 +203,7 @@ export function TabletStudyDeskClient() {
         setLoading(false);
       }
     },
-    [stage, subject, selectedDetailCode, mode, hydrateQuestionState]
+    [stage, subject, courseStep, selectedDetailCode, activeMode, onlyWeak, hydrateQuestionState]
   );
 
   useEffect(() => {
@@ -218,6 +223,13 @@ export function TabletStudyDeskClient() {
       : null;
   }, [currentQ, compareAttemptId]);
 
+  const handleStartChapter = (detailCode: string, weakOnly = false) => {
+    setSelectedDetailCode(detailCode);
+    setOnlyWeak(weakOnly);
+    setChapterDoneBanner(false);
+    setCourseStep("CHAPTER_STUDY");
+  };
+
   const handleSelectOption = (optNum: number) => {
     if (checked) return;
     if (firstPickMsRef.current === null) firstPickMsRef.current = activeMsRef.current;
@@ -229,80 +241,48 @@ export function TabletStudyDeskClient() {
   const handleSaveTraceOnly = async () => {
     if (!currentQ || savingTrace) return;
     setSavingTrace(true);
-    const xNums = currentQ.options
-      .filter((o) => optionVerdicts[o.id] === "X")
-      .map((o) => o.optionNumber);
-    const res = await saveQuestionTraceAction({ questionId: currentQ.id, highlights, eliminatedOptions: xNums, stickyNote, svgStrokes });
+    const xNums = currentQ.options.filter((o) => optionVerdicts[o.id] === "X").map((o) => o.optionNumber);
+    const res = await saveQuestionTraceAction({
+      questionId: currentQ.id, highlights, eliminatedOptions: xNums, stickyNote, svgStrokes,
+    });
     setSavingTrace(false);
-    pushToast(!res.authenticated ? "임시 반영됨 · 로그인하면 클라우드에 영구 저장됩니다." : res.success ? "어절 형광펜·포스트잇 흔적을 저장했습니다." : res.error || "저장 실패");
+    pushToast(!res.authenticated ? "임시 반영됨 · 로그인하면 영구 저장됩니다." : res.success ? "어절 형광펜·포스트잇 흔적을 저장했습니다." : res.error || "저장 실패");
   };
 
   const handleSubmitAnswer = async (confidence: DeskConfidence) => {
     if (!currentQ || checked || submitting) return;
     if (currentQ.questionType === "OBJECTIVE" && selectedOption === null) return;
 
-    const gradedCorrect =
-      currentQ.questionType === "OBJECTIVE"
-        ? currentQ.correctOptions.includes(selectedOption as number)
-        : Boolean(
-            gradeSubjectiveBySlots(
-              subjectiveInput,
-              currentQ.subjectiveAnswer,
-              extractSubjectiveSlots(currentQ.subjectiveAnswer, currentQ.questionText, currentQ.boxContent)
-            ).isAllCorrect
-          );
-
+    const gradedCorrect = gradeDeskQuestion(currentQ, selectedOption, subjectiveInput);
     const { optIdsByNum, optCorrectMap, effectiveVerdicts } = buildSubmissionVerdictMaps({
-      question: currentQ,
-      optionVerdicts,
-      boxVerdicts,
+      question: currentQ, optionVerdicts, boxVerdicts,
     });
 
     const elapsedMs = activeMsRef.current;
     const changes = selectionChangesRef.current;
-    const localVerdicts = evaluateOptionVerdictsBatch({
-      optionVerdicts: effectiveVerdicts,
-      optionCorrectMap: optCorrectMap,
-    });
+    const localVerdicts = evaluateOptionVerdictsBatch({ optionVerdicts: effectiveVerdicts, optionCorrectMap: optCorrectMap });
     const instantDiag = diagnoseAttempt({
-      isCorrect: gradedCorrect,
-      confidence,
-      activeMs: elapsedMs,
-      selectionChanges: changes,
+      isCorrect: gradedCorrect, confidence, activeMs: elapsedMs, selectionChanges: changes,
       questionType: currentQ.questionType,
       hadPriorRealSkill: currentQ.history.some((h) => h.diagnosis === "REAL_SKILL"),
-      triangleCount: localVerdicts.triangleCount,
-      illusionOptionCount: localVerdicts.illusionOptionCount,
+      triangleCount: localVerdicts.triangleCount, illusionOptionCount: localVerdicts.illusionOptionCount,
     });
 
     setChecked(true);
     setIsCorrect(gradedCorrect);
     setLastDiagnosis(instantDiag);
     setSubmitting(true);
-
     const xNums = currentQ.options.filter((o) => optionVerdicts[o.id] === "X").map((o) => o.optionNumber);
 
     try {
       const res = await recordDeskAttemptAction({
-        questionId: currentQ.id,
-        questionType: currentQ.questionType,
-        mode: selectedDetailCode ? "CHAPTER" : mode,
-        selectedOption,
-        subjectiveInput: subjectiveInput.trim() || null,
-        isCorrect: gradedCorrect,
-        confidence,
-        activeMs: elapsedMs,
-        firstPickMs: firstPickMsRef.current,
-        selectionChanges: changes,
-        selectionTrace: selectionTraceRef.current,
-        eliminatedOptions: xNums,
-        optionMarks: localVerdicts.masteryByOptionId,
-        optionVerdicts: effectiveVerdicts,
-        optionCorrectMap: optCorrectMap,
-        highlights,
-        stickyNote,
-        svgStrokes,
-        correctOptions: currentQ.correctOptions,
+        questionId: currentQ.id, questionType: currentQ.questionType, mode: activeMode,
+        selectedOption, subjectiveInput: subjectiveInput.trim() || null, isCorrect: gradedCorrect,
+        confidence, activeMs: elapsedMs, firstPickMs: firstPickMsRef.current,
+        selectionChanges: changes, selectionTrace: selectionTraceRef.current,
+        eliminatedOptions: xNums, optionMarks: localVerdicts.masteryByOptionId,
+        optionVerdicts: effectiveVerdicts, optionCorrectMap: optCorrectMap,
+        highlights, stickyNote, svgStrokes, correctOptions: currentQ.correctOptions,
         optionIdsByNumber: optIdsByNum,
       });
 
@@ -310,40 +290,31 @@ export function TabletStudyDeskClient() {
       setLastDiagnosis(finalDiag);
       if (res.grantedPmp > 0) setGrantedPmp(res.grantedPmp);
       if (typeof res.newBalance === "number") setLocalPmpBalance(res.newBalance);
+      if (res.chapterProgress) {
+        const cp = res.chapterProgress;
+        setChapters((prev) => prev.map((c) => (c.detailCode !== cp.detailCode ? c : { ...c, ...cp })));
+        if (cp.justCompletedRound) pushToast(`단원 ${cp.completedRounds}회독 완료! DB에 영구 기록되었습니다.`);
+      }
 
       setSummary((prev) =>
         applyAttemptToSummary({
-          prev,
-          diagnosis: finalDiag,
-          questionType: currentQ.questionType,
-          isFirstEverAttempt: currentQ.history.length === 0,
-          elapsedMs,
+          prev, diagnosis: finalDiag, questionType: currentQ.questionType,
+          isFirstEverAttempt: currentQ.history.length === 0, elapsedMs,
           verdictRecords: res.verdictRecords ?? localVerdicts.records,
         })
       );
 
-      const newHistoryItem: AttemptHistoryItem = res.savedEvent ?? {
-        id: `local-${Date.now()}`, attemptNo: currentQ.history.length + 1, mode, selectedOption,
-        subjectiveInput: subjectiveInput.trim() || null, isCorrect: gradedCorrect, confidence,
-        diagnosis: finalDiag, activeMs: elapsedMs, selectionChanges: changes,
+      const historyItem: AttemptHistoryItem = res.savedEvent ?? {
+        id: `local-${Date.now()}`, attemptNo: currentQ.history.length + 1, mode: activeMode,
+        selectedOption, subjectiveInput: subjectiveInput.trim() || null, isCorrect: gradedCorrect,
+        confidence, diagnosis: finalDiag, activeMs: elapsedMs, selectionChanges: changes,
         eliminatedOptions: xNums, snapshotHighlights: highlights, createdAt: new Date().toISOString(),
       };
       setQuestions((prev) =>
-        prev.map((q) =>
-          q.id !== currentQ.id
-            ? q
-            : {
-                ...q,
-                history: [newHistoryItem, ...q.history],
-                trace: {
-                  highlights,
-                  roundLayers: { ...q.trace.roundLayers, [String(newHistoryItem.attemptNo)]: highlights },
-                  eliminatedOptions: xNums,
-                  stickyNote,
-                  svgStrokes,
-                },
-              }
-        )
+        appendAttemptToQuestionList({
+          questions: prev, questionId: currentQ.id, historyItem,
+          highlights, eliminatedOptions: xNums, stickyNote, svgStrokes,
+        })
       );
     } finally {
       setSubmitting(false);
@@ -371,26 +342,43 @@ export function TabletStudyDeskClient() {
     if (index + 1 < questions.length) {
       setIndex(index + 1);
       hydrateQuestionState(questions[index + 1]);
+    } else if (courseStep === "CHAPTER_STUDY") {
+      setChapterDoneBanner(true);
     } else {
       void loadStream({ append: true, exclude: [...seenIdsRef.current] });
     }
   };
 
+  const overview = useMemo(() => computeRoadmapOverview(chapters), [chapters]);
   const activeChapter = chapters.find((c) => c.detailCode === selectedDetailCode) ?? null;
+  const nextChapter = useMemo(() => {
+    if (!activeChapter) return null;
+    const idx = chapters.findIndex((c) => c.detailCode === activeChapter.detailCode);
+    return idx >= 0 && idx + 1 < chapters.length ? chapters[idx + 1] : null;
+  }, [chapters, activeChapter]);
 
   return (
     <div className="min-h-screen bg-[var(--hp-bg)] text-[var(--hp-text)] flex flex-col">
       <DeskTopBar
         stage={stage}
         subject={subject}
-        mode={mode}
-        selectedDetailCode={selectedDetailCode}
+        courseStep={courseStep}
+        finalSubMode={finalSubMode}
         activeChapter={activeChapter}
+        onlyWeak={onlyWeak}
+        learnedChapterCount={overview.startedCount}
         theme={theme}
         largeFont={largeFont}
-        onChangeStage={(st) => { setStage(st); setSubject("ALL"); setSelectedDetailCode(null); }}
-        onChangeSubject={(subj) => { setSubject(subj); setSelectedDetailCode(null); }}
-        onChangeMode={(m) => { setSelectedDetailCode(null); setMode(m); }}
+        onChangeStage={(st) => { setStage(st); setSubject("ALL"); setSelectedDetailCode(null); setCourseStep("CHAPTER_MAP"); }}
+        onChangeSubject={(subj) => setSubject(subj)}
+        onSelectStep={(step) => {
+          setChapterDoneBanner(false);
+          if (step === "CHAPTER_MAP") setCourseStep("CHAPTER_MAP");
+          else if (step === "CUMULATIVE") { setSelectedDetailCode(null); setCourseStep("CUMULATIVE"); }
+          else { setSelectedDetailCode(null); setCourseStep("FINAL"); }
+        }}
+        onChangeFinalSubMode={(m) => { setFinalSubMode(m); setCourseStep("FINAL"); }}
+        onToggleOnlyWeak={() => setOnlyWeak((v) => !v)}
         onOpenChapterDrawer={() => setChapterDrawerOpen(true)}
         onOpenSpotlight={() => openSpotlight()}
         onToggleLargeFont={toggleLargeFont}
@@ -399,7 +387,7 @@ export function TabletStudyDeskClient() {
 
       {!isAuthenticated && (
         <div className="bg-[var(--hp-brand-soft)] border-b border-[var(--hp-brand-border)] px-4 py-2 text-center text-xs text-[var(--hp-text)] flex items-center justify-center gap-2 print:hidden">
-          <span>체험 모드입니다. 로그인하면 풀이시간·O·△·X 판정·형광펜 흔적이 클라우드에 영구 저장됩니다.</span>
+          <span>체험 모드입니다. 로그인하면 단원별 회독 도장·O·△·X 판정·형광펜 흔적이 클라우드에 영구 기록됩니다.</span>
           <Link href="/auth/login?next=/study/desk" className="px-2.5 py-1 rounded-lg hp-cta-brand text-[11px] font-bold shrink-0">
             로그인
           </Link>
@@ -413,30 +401,57 @@ export function TabletStudyDeskClient() {
       )}
 
       <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 py-4">
-        {loading && !currentQ ? (
+        {loading && chapters.length === 0 ? (
           <div className="py-24 flex flex-col items-center justify-center gap-3 text-sm text-[var(--hp-text-2)]">
             <Loader2 className="w-6 h-6 animate-spin text-[var(--hp-brand)]" />
-            <span>대표님의 2차 적응형 합격 스트림을 조합하는 중...</span>
+            <span>대표님의 3단계 합격 코스 및 단원 기록을 불러오는 중...</span>
+          </div>
+        ) : courseStep === "CHAPTER_MAP" ? (
+          <DeskChapterRoadmapView
+            stage={stage}
+            subjectFilter={subject}
+            chapters={chapters}
+            summary={summary}
+            onStartChapter={handleStartChapter}
+            onEnterCumulative={() => setCourseStep("CUMULATIVE")}
+            onEnterFinal={() => setCourseStep("FINAL")}
+          />
+        ) : chapterDoneBanner && activeChapter ? (
+          <DeskChapterCompleteCard
+            chapter={activeChapter}
+            nextChapter={nextChapter}
+            learnedChapterCount={overview.startedCount}
+            onlyWeakSession={onlyWeak}
+            onRetryWeakOnly={() => handleStartChapter(activeChapter.detailCode, true)}
+            onStartNextChapter={(code) => handleStartChapter(code, false)}
+            onEnterCumulative={() => { setChapterDoneBanner(false); setCourseStep("CUMULATIVE"); }}
+            onBackToRoadmap={() => { setChapterDoneBanner(false); setCourseStep("CHAPTER_MAP"); }}
+          />
+        ) : loading && !currentQ ? (
+          <div className="py-24 flex flex-col items-center justify-center gap-3 text-sm text-[var(--hp-text-2)]">
+            <Loader2 className="w-6 h-6 animate-spin text-[var(--hp-brand)]" />
+            <span>선택한 코스의 기출 문항을 준비하는 중...</span>
           </div>
         ) : errorMsg || !currentQ ? (
           <div className="max-w-lg mx-auto my-16 rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border)] p-6 text-center space-y-3">
             <p className={`text-sm font-semibold ${errorMsg ? "text-[var(--hp-danger)]" : "text-[var(--hp-text)]"}`}>
-              {errorMsg || "선택한 조건에 해당하는 문항이 없습니다."}
+              {errorMsg ||
+                (courseStep === "CUMULATIVE"
+                  ? "아직 1단계에서 학습한 단원이 없습니다. 먼저 첫 단원부터 정복하면 배운 범위 누적 종합이 열립니다!"
+                  : onlyWeak
+                    ? "이 단원에 남은 약점·위장정답 문항이 없습니다!"
+                    : "선택한 조건에 해당하는 문항이 없습니다.")}
             </p>
             <button
               type="button"
               onClick={() => {
                 if (errorMsg) void loadStream();
-                else {
-                  setSelectedDetailCode(null);
-                  setSubject("ALL");
-                  setMode("AUTOPILOT");
-                }
+                else { setOnlyWeak(false); setCourseStep("CHAPTER_MAP"); }
               }}
               className="min-h-[44px] px-4 rounded-xl hp-cta-brand text-xs font-bold inline-flex items-center gap-1.5"
             >
               <RefreshCw className="w-4 h-4" />
-              <span>{errorMsg ? "다시 불러오기" : "2차 자동 합격 스트림으로 돌아가기"}</span>
+              <span>{errorMsg ? "다시 불러오기" : "1단계 · 30단원 로드맵으로 가기"}</span>
             </button>
           </div>
         ) : (
@@ -496,10 +511,7 @@ export function TabletStudyDeskClient() {
               onSaveStickyNote={() => void handleSaveTraceOnly()}
               savingTrace={savingTrace}
               compareAttemptId={compareAttemptId}
-              onSelectCompareAttempt={(a) => {
-                setCompareAttemptId(a ? a.id : null);
-                setShowPriorOverlay(Boolean(a));
-              }}
+              onSelectCompareAttempt={(a) => { setCompareAttemptId(a ? a.id : null); setShowPriorOverlay(Boolean(a)); }}
               onExplanationLoaded={handleExplanationLoaded}
               onOpenTheory={setTheoryTarget}
               onSubmitFeedback={async (category, note) =>
@@ -511,10 +523,8 @@ export function TabletStudyDeskClient() {
       </main>
 
       <DeskChapterDrawer
-        open={chapterDrawerOpen}
-        chapters={chapters}
-        selectedDetailCode={selectedDetailCode}
-        onSelectChapter={(code) => setSelectedDetailCode(code)}
+        open={chapterDrawerOpen} chapters={chapters} selectedDetailCode={selectedDetailCode}
+        onSelectChapter={(code) => { if (code) handleStartChapter(code, false); else setCourseStep("CHAPTER_MAP"); }}
         onClose={() => setChapterDrawerOpen(false)}
       />
 

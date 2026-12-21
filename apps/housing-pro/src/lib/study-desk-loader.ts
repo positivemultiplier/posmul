@@ -29,6 +29,7 @@ import {
   type AttemptMetricSample,
 } from "@/domain/desk/telemetry-policy";
 import { parseStoredDetailedExplanation } from "@/domain/desk/explanation-policy";
+import { evaluateChapterStatus } from "@/domain/desk/chapter-roadmap-policy";
 import {
   planDeskQueue,
   type AutopilotCatalogItem,
@@ -44,6 +45,7 @@ export interface LoadDeskStreamParams {
   detailCode: string | null;
   mode: DeskMode;
   batchSize: number;
+  onlyWeak?: boolean;
   excludeQuestionIds: string[];
 }
 
@@ -80,10 +82,18 @@ interface RawTraceRow {
   svg_strokes: SvgStroke[] | null;
 }
 
+interface RawChapterProgressRow {
+  detail_code: string;
+  completed_rounds: number;
+  last_studied_at: string | null;
+  next_review_at: string | null;
+}
+
 export async function loadDeskStreamFromDb(
   params: LoadDeskStreamParams
 ): Promise<LoadedDeskStream> {
-  const { userId, stage, subject, detailCode, mode, batchSize, excludeQuestionIds } = params;
+  const { userId, stage, subject, detailCode, mode, batchSize, onlyWeak = false, excludeQuestionIds } =
+    params;
   const excludeSet = new Set(excludeQuestionIds.filter((id) => UUID_RE.test(id)));
 
   const catalogRows = await getCachedExamQuestionCatalog();
@@ -91,7 +101,7 @@ export async function loadDeskStreamFromDb(
     stage === "ALL" ? true : row.exam_stage === stage
   );
 
-  // 대상 트랙의 문항 유형(OBJECTIVE/SUBJECTIVE) 및 중요도 조회
+  // 1. 대상 트랙 문항 유형·중요도·문항번호 조회
   const stageIds = stageRows.map((r) => r.id);
   const metaById = new Map<
     string,
@@ -115,22 +125,34 @@ export async function loadDeskStreamFromDb(
     }
   }
 
-  // 로그인 유저의 시도 이벤트 조회 (최근 2,000건)
+  // 2. 로그인 유저의 누적 시도 이벤트 + 영구 단원 진도 병렬 조회
   const latestByQuestion = new Map<string, LatestAttemptSnapshot>();
   const historyByQuestion = new Map<string, AttemptHistoryItem[]>();
   const eventOptionMarksList: Array<Record<string, unknown> | null> = [];
+  const savedChapterProg = new Map<string, RawChapterProgressRow>();
   let totalAttempts = 0;
 
   if (userId) {
-    const { data: evRows } = await supabaseAdmin
-      .schema("vertical_housing")
-      .from("study_attempt_events")
-      .select(
-        "id, question_id, attempt_no, mode, selected_option, subjective_input, is_correct, confidence, diagnosis, active_ms, selection_changes, eliminated_options, option_marks, snapshot_highlights, created_at"
-      )
-      .eq("user_id", userId)
-      .order("created_at", { ascending: false })
-      .limit(2000);
+    const [{ data: evRows }, { data: chProgRows }] = await Promise.all([
+      supabaseAdmin
+        .schema("vertical_housing")
+        .from("study_attempt_events")
+        .select(
+          "id, question_id, attempt_no, mode, selected_option, subjective_input, is_correct, confidence, diagnosis, active_ms, selection_changes, eliminated_options, option_marks, snapshot_highlights, created_at"
+        )
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(2000),
+      supabaseAdmin
+        .schema("vertical_housing")
+        .from("study_chapter_progress")
+        .select("detail_code, completed_rounds, last_studied_at, next_review_at")
+        .eq("user_id", userId),
+    ]);
+
+    for (const row of (chProgRows ?? []) as RawChapterProgressRow[]) {
+      savedChapterProg.set(row.detail_code, row);
+    }
 
     const events = (evRows ?? []) as RawEventRow[];
     totalAttempts = events.length;
@@ -168,8 +190,25 @@ export async function loadDeskStreamFromDb(
     }
   }
 
-  // 단원별 진도 & 약점 집계
-  const chapterMap = new Map<string, DeskChapterOption>();
+  // 3. 단원별 마스터리·순수실력·회독 수 집계 (기존 시도 이력과 study_chapter_progress 통합)
+  interface ChapterAcc {
+    detailCode: string;
+    subject: string;
+    subjectShort: string;
+    title: string;
+    globalOrder: number;
+    totalQuestions: number;
+    objectiveCount: number;
+    subjectiveCount: number;
+    solvedCount: number;
+    realSkillCount: number;
+    weakCount: number;
+    rawCorrect: number;
+    adjustedCredit: number;
+    latestAttemptMs: number;
+  }
+
+  const chapterAccMap = new Map<string, ChapterAcc>();
   const autopilotCatalog: AutopilotCatalogItem[] = [];
   const latestStageSamples: AttemptMetricSample[] = [];
 
@@ -179,8 +218,8 @@ export async function loadDeskStreamFromDb(
     const globalOrder = orderMeta?.globalOrder ?? 999;
     const meta = metaById.get(row.id);
     const qType = meta?.question_type ?? "OBJECTIVE";
-
     const snap = latestByQuestion.get(row.id);
+
     if (snap) {
       latestStageSamples.push({
         questionId: row.id,
@@ -191,23 +230,47 @@ export async function loadDeskStreamFromDb(
       });
     }
 
-    const existingCh = chapterMap.get(code);
-    const isWeak = Boolean(snap && snap.diagnosis !== "REAL_SKILL");
-    if (!existingCh) {
-      chapterMap.set(code, {
+    let acc = chapterAccMap.get(code);
+    if (!acc) {
+      acc = {
         detailCode: code,
         subject: row.subject,
         subjectShort: orderMeta?.subjectShort || row.subject.slice(0, 4),
         title: orderMeta?.title || row.detail_title || row.chapter_title || code,
         globalOrder,
-        totalQuestions: 1,
-        solvedCount: snap ? 1 : 0,
-        weakCount: isWeak ? 1 : 0,
-      });
-    } else {
-      existingCh.totalQuestions += 1;
-      if (snap) existingCh.solvedCount += 1;
-      if (isWeak) existingCh.weakCount += 1;
+        totalQuestions: 0,
+        objectiveCount: 0,
+        subjectiveCount: 0,
+        solvedCount: 0,
+        realSkillCount: 0,
+        weakCount: 0,
+        rawCorrect: 0,
+        adjustedCredit: 0,
+        latestAttemptMs: 0,
+      };
+      chapterAccMap.set(code, acc);
+    }
+
+    acc.totalQuestions += 1;
+    if (qType === "SUBJECTIVE") acc.subjectiveCount += 1;
+    else acc.objectiveCount += 1;
+
+    if (snap) {
+      acc.solvedCount += 1;
+      if (snap.createdAtMs > acc.latestAttemptMs) acc.latestAttemptMs = snap.createdAtMs;
+      if (snap.isCorrect) acc.rawCorrect += 1;
+      if (snap.diagnosis === "REAL_SKILL") {
+        acc.realSkillCount += 1;
+        acc.adjustedCredit += 1;
+      } else if (snap.diagnosis === "SLOW_CORRECT") {
+        acc.weakCount += 1;
+        acc.adjustedCredit += 0.85;
+      } else if (snap.diagnosis === "DISGUISED_CORRECT") {
+        acc.weakCount += 1;
+        acc.adjustedCredit += qType === "SUBJECTIVE" ? 0.5 : 0.25;
+      } else {
+        acc.weakCount += 1;
+      }
     }
 
     if (subject && row.subject !== subject) continue;
@@ -226,7 +289,51 @@ export async function loadDeskStreamFromDb(
     });
   }
 
-  const chapters = Array.from(chapterMap.values()).sort((a, b) => a.globalOrder - b.globalOrder);
+  const learnedDetailCodes = new Set<string>();
+  const chapters: DeskChapterOption[] = Array.from(chapterAccMap.values())
+    .sort((a, b) => a.globalOrder - b.globalOrder)
+    .map((acc) => {
+      const saved = savedChapterProg.get(acc.detailCode);
+      const completedRounds = Math.max(
+        saved?.completed_rounds ?? 0,
+        acc.totalQuestions > 0 && acc.solvedCount >= acc.totalQuestions ? 1 : 0
+      );
+      const rawAccuracyPct =
+        acc.solvedCount > 0 ? Math.round((acc.rawCorrect / acc.solvedCount) * 100) : null;
+      const trueSkillScore =
+        acc.solvedCount > 0 ? Math.round((acc.adjustedCredit / acc.solvedCount) * 100) : null;
+      const status = evaluateChapterStatus({
+        solvedCount: acc.solvedCount,
+        totalQuestions: acc.totalQuestions,
+        trueSkillScore,
+        weakCount: acc.weakCount,
+        completedRounds,
+      });
+      if (acc.solvedCount > 0 || completedRounds > 0) learnedDetailCodes.add(acc.detailCode);
+
+      return {
+        detailCode: acc.detailCode,
+        subject: acc.subject,
+        subjectShort: acc.subjectShort,
+        title: acc.title,
+        globalOrder: acc.globalOrder,
+        totalQuestions: acc.totalQuestions,
+        objectiveCount: acc.objectiveCount,
+        subjectiveCount: acc.subjectiveCount,
+        solvedCount: acc.solvedCount,
+        realSkillCount: acc.realSkillCount,
+        weakCount: acc.weakCount,
+        rawAccuracyPct,
+        trueSkillScore,
+        completedRounds,
+        status,
+        lastStudiedAt:
+          saved?.last_studied_at ??
+          (acc.latestAttemptMs > 0 ? new Date(acc.latestAttemptMs).toISOString() : null),
+        nextReviewAt: saved?.next_review_at ?? null,
+      };
+    });
+
   const verdictAnalytics = computeVerdictAnalytics(eventOptionMarksList);
   const summary = computeBubbleAdjustedStats({
     latestSamples: latestStageSamples,
@@ -236,11 +343,14 @@ export async function loadDeskStreamFromDb(
     verdictAnalytics,
   });
 
+  const effectiveMode: DeskMode = detailCode ? "CHAPTER" : mode;
   const planned = planDeskQueue({
     catalog: autopilotCatalog,
     latestByQuestion,
-    mode: detailCode ? "CHAPTER" : mode,
-    batchSize,
+    mode: effectiveMode,
+    batchSize: effectiveMode === "CHAPTER" ? Math.min(40, batchSize) : Math.min(25, batchSize),
+    onlyWeak,
+    learnedDetailCodes,
     excludeIds: excludeSet,
   });
 

@@ -4,9 +4,11 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { resolveAuthenticatedUser } from "@/lib/auth-provision";
 import { loadDeskStreamFromDb } from "@/lib/study-desk-loader";
 import { syncDeskAttemptSideEffects } from "@/lib/study-desk-sync";
+import { syncChapterProgressAfterAttempt } from "@/lib/study-desk-chapter-sync";
 import type { MarkStatus } from "@/app/actions/exam-study.actions";
 import type {
   AttemptHistoryItem,
+  ChapterProgressSnapshot,
   DeskChapterOption,
   DeskConfidence,
   DeskDiagnosis,
@@ -34,6 +36,7 @@ export interface FetchDeskStreamInput {
   detailCode?: string | null;
   mode?: DeskMode;
   batchSize?: number;
+  onlyWeak?: boolean;
   excludeQuestionIds?: string[];
 }
 
@@ -54,13 +57,16 @@ export async function fetchDeskStreamAction(
 ): Promise<FetchDeskStreamResult> {
   try {
     const user = await resolveAuthenticatedUser();
+    const mode: DeskMode = input.mode ?? "AUTOPILOT";
+    const maxBatch = mode === "CHAPTER" || Boolean(input.detailCode) ? 40 : 25;
     const loaded = await loadDeskStreamFromDb({
       userId: user?.id ?? null,
       stage: input.stage ?? "2차",
       subject: input.subject && input.subject !== "ALL" ? input.subject : null,
       detailCode: input.detailCode || null,
-      mode: input.mode ?? "AUTOPILOT",
-      batchSize: Math.max(5, Math.min(25, Math.floor(input.batchSize ?? 15))),
+      mode,
+      batchSize: Math.max(5, Math.min(maxBatch, Math.floor(input.batchSize ?? (maxBatch === 40 ? 40 : 15)))),
+      onlyWeak: Boolean(input.onlyWeak),
       excludeQuestionIds: input.excludeQuestionIds ?? [],
     });
 
@@ -118,6 +124,7 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
   newBalance?: number;
   savedEvent?: AttemptHistoryItem;
   verdictRecords: OptionVerdictRecord[];
+  chapterProgress?: ChapterProgressSnapshot | null;
   error?: string;
 }> {
   const safeActiveMs = Math.max(0, Math.min(3_600_000, Math.floor(input.activeMs)));
@@ -206,7 +213,8 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
     const storedOptionMarks =
       Object.keys(verdictEval.recordMap).length > 0 ? verdictEval.recordMap : (input.optionMarks ?? {});
 
-    // 1. Append-Only 텔레메트리 이벤트 저장
+    // 1. Append-Only 텔레메트리 이벤트 저장 (CUMULATIVE는 DB CHECK 호환을 위해 AUTOPILOT로 매핑)
+    const dbMode = input.mode === "CUMULATIVE" ? "AUTOPILOT" : input.mode;
     const { data: insertedEv, error: evErr } = await supabaseAdmin
       .schema("vertical_housing")
       .from("study_attempt_events")
@@ -214,7 +222,7 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
         user_id: user.id,
         question_id: input.questionId,
         attempt_no: attemptNo,
-        mode: input.mode,
+        mode: dbMode,
         selected_option: input.selectedOption,
         subjective_input: input.subjectiveInput?.trim() || null,
         is_correct: input.isCorrect,
@@ -267,26 +275,33 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
         { onConflict: "user_id,question_id" }
       );
 
-    // 3. 기존 O/X 복습 DB 동기화 + 성실 풀이 PMP 적립 + 라운지 활동 기록
+    // 3. 기존 O/X 복습 DB 동기화 + 성실 풀이 PMP 적립 + 단원 진도 영구 기록 병렬 처리
     const effectiveOptionMarks: Record<string, MarkStatus> = {
       ...(input.optionMarks ?? {}),
       ...verdictEval.masteryByOptionId,
     };
-    const { grantedPmp, newBalance } = await syncDeskAttemptSideEffects({
-      user,
-      questionId: input.questionId,
-      questionType: input.questionType,
-      mode: input.mode,
-      selectedOption: input.selectedOption,
-      subjectiveInput: input.subjectiveInput,
-      isCorrect: input.isCorrect,
-      diagnosis,
-      safeActiveMs,
-      effectiveOptionMarks,
-      correctOptions: input.correctOptions,
-      optionIdsByNumber: input.optionIdsByNumber,
-      nowIso,
-    });
+    const [{ grantedPmp, newBalance }, chapterProgress] = await Promise.all([
+      syncDeskAttemptSideEffects({
+        user,
+        questionId: input.questionId,
+        questionType: input.questionType,
+        mode: input.mode,
+        selectedOption: input.selectedOption,
+        subjectiveInput: input.subjectiveInput,
+        isCorrect: input.isCorrect,
+        diagnosis,
+        safeActiveMs,
+        effectiveOptionMarks,
+        correctOptions: input.correctOptions,
+        optionIdsByNumber: input.optionIdsByNumber,
+        nowIso,
+      }),
+      syncChapterProgressAfterAttempt({
+        userId: user.id,
+        questionId: input.questionId,
+        nowIso,
+      }).catch(() => null),
+    ]);
 
     return {
       success: true,
@@ -296,6 +311,7 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
       grantedPmp,
       newBalance,
       verdictRecords: verdictEval.records,
+      chapterProgress,
       savedEvent: {
         id: insertedEv.id,
         attemptNo,

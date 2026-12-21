@@ -44,7 +44,11 @@ export type DeskDiagnosis =
   | "DANGEROUS_ILLUSION"
   | "UNLEARNED";
 
-export type DeskMode = "AUTOPILOT" | "CHAPTER" | "WEAK_DRILL" | "SUBJECTIVE";
+export type DeskMode = "CHAPTER" | "CUMULATIVE" | "AUTOPILOT" | "WEAK_DRILL" | "SUBJECTIVE";
+
+export type ChapterProgressStatus = "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED_1R" | "MASTERED";
+
+export type DeskCourseStep = "CHAPTER_MAP" | "CHAPTER_STUDY" | "CUMULATIVE" | "FINAL";
 
 export type DeskStageFilter = "2차" | "1차" | "ALL";
 
@@ -100,6 +104,7 @@ export type DeskReasonTag =
   | "시간단축 훈련"
   | "망각곡선 복습"
   | "단원 진도"
+  | "누적 범위 종합"
   | "고빈출 핀셋"
   | "2차 주관식 집중";
 
@@ -172,8 +177,32 @@ export interface DeskChapterOption {
   title: string;
   globalOrder: number;
   totalQuestions: number;
+  objectiveCount: number;
+  subjectiveCount: number;
   solvedCount: number;
+  realSkillCount: number;
   weakCount: number;
+  rawAccuracyPct: number | null;
+  trueSkillScore: number | null;
+  completedRounds: number;
+  status: ChapterProgressStatus;
+  lastStudiedAt: string | null;
+  nextReviewAt: string | null;
+}
+
+export interface ChapterProgressSnapshot {
+  detailCode: string;
+  status: ChapterProgressStatus;
+  completedRounds: number;
+  solvedCount: number;
+  totalQuestions: number;
+  realSkillCount: number;
+  weakCount: number;
+  rawAccuracyPct: number | null;
+  trueSkillScore: number | null;
+  lastStudiedAt: string;
+  nextReviewAt: string | null;
+  justCompletedRound: boolean;
 }
 
 export const EMPTY_QUESTION_TRACE: QuestionTraceData = {
