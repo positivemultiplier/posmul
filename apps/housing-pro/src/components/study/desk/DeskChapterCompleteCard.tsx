@@ -3,6 +3,7 @@
 import { ArrowRight, Award, Flame, Layers, LayoutGrid, RotateCw } from "lucide-react";
 import type { DeskChapterOption } from "@/domain/desk/desk-types";
 import { formatShortReviewDate } from "@/domain/desk/chapter-roadmap-policy";
+import { formatStudyDurationKo } from "@/domain/desk/study-time-policy";
 
 interface DeskChapterCompleteCardProps {
   chapter: DeskChapterOption;
@@ -50,7 +51,7 @@ export function DeskChapterCompleteCard({
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <div className="rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] p-3 text-center">
           <div className="text-[11px] text-[var(--hp-text-3)]">단원 풀이</div>
           <div className="text-lg font-bold hp-tabular text-[var(--hp-text)]">
@@ -58,7 +59,7 @@ export function DeskChapterCompleteCard({
           </div>
         </div>
         <div className="rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-brand-border)] p-3 text-center">
-          <div className="text-[11px] text-[var(--hp-brand)] font-semibold">거품 제거 순수 실력</div>
+          <div className="text-[11px] text-[var(--hp-brand)] font-semibold">순수 실력</div>
           <div className="text-lg font-bold hp-tabular text-[var(--hp-brand)]">
             {chapter.trueSkillScore !== null ? `${chapter.trueSkillScore}점` : "-"}
           </div>
@@ -67,6 +68,16 @@ export function DeskChapterCompleteCard({
           <div className="text-[11px] text-[var(--hp-text-3)]">잔여 약점·위장</div>
           <div className="text-lg font-bold hp-tabular text-[var(--hp-danger)]">
             {chapter.weakCount}제
+          </div>
+        </div>
+        <div className="rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] p-3 text-center">
+          <div className="text-[11px] text-[var(--hp-text-3)]">단원 총 학습</div>
+          <div className="text-sm font-bold hp-tabular text-[var(--hp-text)] mt-0.5">
+            {formatStudyDurationKo(chapter.totalSolveMs + chapter.totalReviewMs)}
+          </div>
+          <div className="text-[10px] hp-tabular text-[var(--hp-text-3)]">
+            풀이 {formatStudyDurationKo(chapter.totalSolveMs)} · 복기{" "}
+            {formatStudyDurationKo(chapter.totalReviewMs)}
           </div>
         </div>
       </div>

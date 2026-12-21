@@ -8,6 +8,36 @@ import {
   computeNextChapterReviewIso,
   evaluateChapterStatus,
 } from "@/domain/desk/chapter-roadmap-policy";
+import { clampReviewMs, clampSolveMs } from "@/domain/desk/study-time-policy";
+
+/**
+ * 사용자의 전체 누적 집중 초(study_user_profiles.total_focus_seconds)에
+ * 검증된 유효 학습시간(회당 최대 600초 상한)을 안전하게 누적합니다.
+ */
+export async function incrementUserTotalFocusSeconds(
+  userId: string,
+  rawAddSeconds: number
+): Promise<void> {
+  const safeAdd = Math.max(0, Math.min(600, Math.floor(rawAddSeconds)));
+  if (safeAdd <= 0) return;
+  try {
+    const { data } = await supabaseAdmin
+      .schema("vertical_housing")
+      .from("study_user_profiles")
+      .select("total_focus_seconds")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (!data) return;
+    const nextSec = Number(data.total_focus_seconds ?? 0) + safeAdd;
+    await supabaseAdmin
+      .schema("vertical_housing")
+      .from("study_user_profiles")
+      .update({ total_focus_seconds: nextSec, updated_at: new Date().toISOString() })
+      .eq("user_id", userId);
+  } catch {
+    // 프로필 시간 누적 실패가 학습 저장을 막지 않음
+  }
+}
 
 /**
  * 문항 1건 제출 직후 해당 단원(detail_code)의 전체 진도·순수 실력·회독 완료 여부를 집계해
@@ -53,7 +83,7 @@ export async function syncChapterProgressAfterAttempt(params: {
     supabaseAdmin
       .schema("vertical_housing")
       .from("study_attempt_events")
-      .select("question_id, is_correct, diagnosis, created_at")
+      .select("question_id, is_correct, diagnosis, active_ms, review_ms, created_at")
       .eq("user_id", userId)
       .in("question_id", qIds)
       .order("created_at", { ascending: false })
@@ -75,13 +105,19 @@ export async function syncChapterProgressAfterAttempt(params: {
   const prevLastCompletedMs = prevRow?.last_completed_at
     ? new Date(prevRow.last_completed_at as string).getTime()
     : 0;
+  let totalSolveMs = 0;
+  let totalReviewMs = 0;
 
   for (const ev of (evRows ?? []) as Array<{
     question_id: string;
     is_correct: boolean;
     diagnosis: DeskDiagnosis;
+    active_ms: number;
+    review_ms: number;
     created_at: string;
   }>) {
+    totalSolveMs += clampSolveMs(ev.active_ms ?? 0).ms;
+    totalReviewMs += clampReviewMs(ev.review_ms ?? 0).ms;
     if (!latestByQ.has(ev.question_id)) {
       latestByQ.set(ev.question_id, ev);
     }
@@ -161,6 +197,8 @@ export async function syncChapterProgressAfterAttempt(params: {
         weak_count: weakCount,
         raw_accuracy_pct: rawAccuracyPct,
         true_skill_score: trueSkillScore,
+        total_solve_ms: totalSolveMs,
+        total_review_ms: totalReviewMs,
         first_started_at: (prevRow?.first_started_at as string | null) ?? nowIso,
         last_studied_at: nowIso,
         last_completed_at: lastCompletedAt,
@@ -189,6 +227,8 @@ export async function syncChapterProgressAfterAttempt(params: {
     weakCount,
     rawAccuracyPct,
     trueSkillScore,
+    totalSolveMs,
+    totalReviewMs,
     lastStudiedAt: nowIso,
     nextReviewAt,
     justCompletedRound,

@@ -4,7 +4,11 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { resolveAuthenticatedUser } from "@/lib/auth-provision";
 import { loadDeskStreamFromDb } from "@/lib/study-desk-loader";
 import { syncDeskAttemptSideEffects } from "@/lib/study-desk-sync";
-import { syncChapterProgressAfterAttempt } from "@/lib/study-desk-chapter-sync";
+import {
+  incrementUserTotalFocusSeconds,
+  syncChapterProgressAfterAttempt,
+} from "@/lib/study-desk-chapter-sync";
+import { clampReviewMs, clampSolveMs } from "@/domain/desk/study-time-policy";
 import type { MarkStatus } from "@/app/actions/exam-study.actions";
 import type {
   AttemptHistoryItem,
@@ -127,7 +131,8 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
   chapterProgress?: ChapterProgressSnapshot | null;
   error?: string;
 }> {
-  const safeActiveMs = Math.max(0, Math.min(3_600_000, Math.floor(input.activeMs)));
+  const clampedSolve = clampSolveMs(input.activeMs);
+  const safeActiveMs = clampedSolve.ms;
   const safeChanges = Math.max(0, Math.min(50, Math.floor(input.selectionChanges)));
   const verdictEval = evaluateOptionVerdictsBatch({
     optionVerdicts: input.optionVerdicts,
@@ -229,6 +234,7 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
         confidence: input.confidence,
         diagnosis,
         active_ms: safeActiveMs,
+        is_time_capped: clampedSolve.capped,
         first_pick_ms: input.firstPickMs !== null ? Math.max(0, Math.floor(input.firstPickMs)) : null,
         selection_changes: safeChanges,
         selection_trace: (input.selectionTrace ?? []).slice(0, 30),
@@ -301,6 +307,7 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
         questionId: input.questionId,
         nowIso,
       }).catch(() => null),
+      incrementUserTotalFocusSeconds(user.id, Math.round(safeActiveMs / 1000)),
     ]);
 
     return {
@@ -338,6 +345,66 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
       verdictRecords: verdictEval.records,
       error: err instanceof Error ? err.message : "풀이 기록 저장 실패",
     };
+  }
+}
+
+/**
+ * 채점 후 해설 읽기 · 이론 확인 · 메모 작성에 사용한 복기 시간(review_ms)을
+ * 상한 캡(최대 10분) 적용 후 이벤트·단원 총 학습시간·프로필 순공시간에 누적합니다.
+ */
+export async function recordAttemptReviewTimeAction(input: {
+  eventId: string;
+  questionId: string;
+  reviewMs: number;
+}): Promise<{
+  success: boolean;
+  recordedMs: number;
+  chapterProgress?: ChapterProgressSnapshot | null;
+}> {
+  const clamped = clampReviewMs(input.reviewMs);
+  if (clamped.ms < 1000 || !UUID_RE.test(input.eventId) || !UUID_RE.test(input.questionId)) {
+    return { success: true, recordedMs: 0, chapterProgress: null };
+  }
+  try {
+    const user = await resolveAuthenticatedUser();
+    if (!user) return { success: true, recordedMs: 0, chapterProgress: null };
+
+    const { data: ev } = await supabaseAdmin
+      .schema("vertical_housing")
+      .from("study_attempt_events")
+      .select("review_ms")
+      .eq("id", input.eventId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    const prevReview = Number(ev?.review_ms ?? 0);
+    const nextReview = Math.min(600_000, prevReview + clamped.ms);
+    const deltaRecorded = Math.max(0, nextReview - prevReview);
+
+    if (deltaRecorded > 0) {
+      await supabaseAdmin
+        .schema("vertical_housing")
+        .from("study_attempt_events")
+        .update({
+          review_ms: nextReview,
+          ...(clamped.capped ? { is_time_capped: true } : {}),
+        })
+        .eq("id", input.eventId)
+        .eq("user_id", user.id);
+    }
+
+    const [chapterProgress] = await Promise.all([
+      syncChapterProgressAfterAttempt({
+        userId: user.id,
+        questionId: input.questionId,
+        nowIso: new Date().toISOString(),
+      }).catch(() => null),
+      incrementUserTotalFocusSeconds(user.id, Math.round(deltaRecorded / 1000)),
+    ]);
+
+    return { success: true, recordedMs: deltaRecorded, chapterProgress };
+  } catch {
+    return { success: false, recordedMs: 0, chapterProgress: null };
   }
 }
 

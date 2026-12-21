@@ -30,6 +30,7 @@ import {
 } from "@/domain/desk/telemetry-policy";
 import { parseStoredDetailedExplanation } from "@/domain/desk/explanation-policy";
 import { evaluateChapterStatus } from "@/domain/desk/chapter-roadmap-policy";
+import { clampReviewMs, clampSolveMs } from "@/domain/desk/study-time-policy";
 import {
   planDeskQueue,
   type AutopilotCatalogItem,
@@ -66,6 +67,7 @@ interface RawEventRow {
   confidence: DeskConfidence;
   diagnosis: DeskDiagnosis;
   active_ms: number;
+  review_ms: number | null;
   selection_changes: number;
   eliminated_options: number[] | null;
   option_marks: Record<string, unknown> | null;
@@ -85,6 +87,8 @@ interface RawTraceRow {
 interface RawChapterProgressRow {
   detail_code: string;
   completed_rounds: number;
+  total_solve_ms: number | null;
+  total_review_ms: number | null;
   last_studied_at: string | null;
   next_review_at: string | null;
 }
@@ -128,6 +132,7 @@ export async function loadDeskStreamFromDb(
   // 2. 로그인 유저의 누적 시도 이벤트 + 영구 단원 진도 병렬 조회
   const latestByQuestion = new Map<string, LatestAttemptSnapshot>();
   const historyByQuestion = new Map<string, AttemptHistoryItem[]>();
+  const timeByQuestion = new Map<string, { solveMs: number; reviewMs: number }>();
   const eventOptionMarksList: Array<Record<string, unknown> | null> = [];
   const savedChapterProg = new Map<string, RawChapterProgressRow>();
   let totalAttempts = 0;
@@ -138,7 +143,7 @@ export async function loadDeskStreamFromDb(
         .schema("vertical_housing")
         .from("study_attempt_events")
         .select(
-          "id, question_id, attempt_no, mode, selected_option, subjective_input, is_correct, confidence, diagnosis, active_ms, selection_changes, eliminated_options, option_marks, snapshot_highlights, created_at"
+          "id, question_id, attempt_no, mode, selected_option, subjective_input, is_correct, confidence, diagnosis, active_ms, review_ms, selection_changes, eliminated_options, option_marks, snapshot_highlights, created_at"
         )
         .eq("user_id", userId)
         .order("created_at", { ascending: false })
@@ -146,7 +151,7 @@ export async function loadDeskStreamFromDb(
       supabaseAdmin
         .schema("vertical_housing")
         .from("study_chapter_progress")
-        .select("detail_code, completed_rounds, last_studied_at, next_review_at")
+        .select("detail_code, completed_rounds, total_solve_ms, total_review_ms, last_studied_at, next_review_at")
         .eq("user_id", userId),
     ]);
 
@@ -159,6 +164,11 @@ export async function loadDeskStreamFromDb(
 
     for (const ev of events) {
       if (ev.option_marks) eventOptionMarksList.push(ev.option_marks);
+      const qTime = timeByQuestion.get(ev.question_id) ?? { solveMs: 0, reviewMs: 0 };
+      qTime.solveMs += clampSolveMs(ev.active_ms ?? 0).ms;
+      qTime.reviewMs += clampReviewMs(ev.review_ms ?? 0).ms;
+      timeByQuestion.set(ev.question_id, qTime);
+
       if (!latestByQuestion.has(ev.question_id)) {
         latestByQuestion.set(ev.question_id, {
           questionId: ev.question_id,
@@ -180,6 +190,7 @@ export async function loadDeskStreamFromDb(
           confidence: ev.confidence,
           diagnosis: ev.diagnosis,
           activeMs: ev.active_ms,
+          reviewMs: ev.review_ms ?? 0,
           selectionChanges: ev.selection_changes,
           eliminatedOptions: Array.isArray(ev.eliminated_options) ? ev.eliminated_options : [],
           snapshotHighlights: ev.snapshot_highlights ?? {},
@@ -205,12 +216,16 @@ export async function loadDeskStreamFromDb(
     weakCount: number;
     rawCorrect: number;
     adjustedCredit: number;
+    solveMs: number;
+    reviewMs: number;
     latestAttemptMs: number;
   }
 
   const chapterAccMap = new Map<string, ChapterAcc>();
   const autopilotCatalog: AutopilotCatalogItem[] = [];
   const latestStageSamples: AttemptMetricSample[] = [];
+  let stageTotalSolveMs = 0;
+  let stageTotalReviewMs = 0;
 
   for (const row of stageRows) {
     const code = row.detail_code || row.chapter_code || "ETC";
@@ -219,6 +234,12 @@ export async function loadDeskStreamFromDb(
     const meta = metaById.get(row.id);
     const qType = meta?.question_type ?? "OBJECTIVE";
     const snap = latestByQuestion.get(row.id);
+    const qTime = timeByQuestion.get(row.id);
+
+    if (qTime) {
+      stageTotalSolveMs += qTime.solveMs;
+      stageTotalReviewMs += qTime.reviewMs;
+    }
 
     if (snap) {
       latestStageSamples.push({
@@ -246,6 +267,8 @@ export async function loadDeskStreamFromDb(
         weakCount: 0,
         rawCorrect: 0,
         adjustedCredit: 0,
+        solveMs: 0,
+        reviewMs: 0,
         latestAttemptMs: 0,
       };
       chapterAccMap.set(code, acc);
@@ -254,6 +277,10 @@ export async function loadDeskStreamFromDb(
     acc.totalQuestions += 1;
     if (qType === "SUBJECTIVE") acc.subjectiveCount += 1;
     else acc.objectiveCount += 1;
+    if (qTime) {
+      acc.solveMs += qTime.solveMs;
+      acc.reviewMs += qTime.reviewMs;
+    }
 
     if (snap) {
       acc.solvedCount += 1;
@@ -327,6 +354,8 @@ export async function loadDeskStreamFromDb(
         trueSkillScore,
         completedRounds,
         status,
+        totalSolveMs: Math.max(Number(saved?.total_solve_ms ?? 0), acc.solveMs),
+        totalReviewMs: Math.max(Number(saved?.total_review_ms ?? 0), acc.reviewMs),
         lastStudiedAt:
           saved?.last_studied_at ??
           (acc.latestAttemptMs > 0 ? new Date(acc.latestAttemptMs).toISOString() : null),
@@ -340,6 +369,8 @@ export async function loadDeskStreamFromDb(
     totalAttempts,
     totalCatalogCount: stageRows.length,
     targetPassScore: stage === "2차" ? 80 : 60,
+    totalSolveMs: stageTotalSolveMs,
+    totalReviewMs: stageTotalReviewMs,
     verdictAnalytics,
   });
 

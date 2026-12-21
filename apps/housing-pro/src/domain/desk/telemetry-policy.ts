@@ -8,6 +8,7 @@ import type {
   QuestionHighlightMap,
   VerdictAnalyticsSummary,
 } from "./desk-types";
+import { clampReviewMs, clampSolveMs, isValidPaceSampleMs } from "./study-time-policy";
 
 export const DIAGNOSIS_META: Record<
   DeskDiagnosis,
@@ -338,6 +339,8 @@ export function computeBubbleAdjustedStats(params: {
   totalAttempts: number;
   totalCatalogCount: number;
   targetPassScore?: number;
+  totalSolveMs?: number;
+  totalReviewMs?: number;
   verdictAnalytics?: VerdictAnalyticsSummary;
 }): DeskTelemetrySummary {
   const {
@@ -345,6 +348,8 @@ export function computeBubbleAdjustedStats(params: {
     totalAttempts,
     totalCatalogCount,
     targetPassScore = 80,
+    totalSolveMs = 0,
+    totalReviewMs = 0,
     verdictAnalytics = EMPTY_VERDICT_ANALYTICS,
   } = params;
 
@@ -368,6 +373,8 @@ export function computeBubbleAdjustedStats(params: {
       slowCount: 0,
       counts,
       targetPassScore,
+      totalSolveMs,
+      totalReviewMs,
       verdictAnalytics,
     };
   }
@@ -399,7 +406,7 @@ export function computeBubbleAdjustedStats(params: {
         counts.unlearned += 1;
         break;
     }
-    if (s.activeMs > 0 && s.activeMs < 600_000) {
+    if (isValidPaceSampleMs(s.activeMs)) {
       totalMs += s.activeMs;
       validMsCount += 1;
     }
@@ -420,6 +427,8 @@ export function computeBubbleAdjustedStats(params: {
     slowCount: counts.slowCorrect,
     counts,
     targetPassScore,
+    totalSolveMs,
+    totalReviewMs,
     verdictAnalytics,
   };
 }
@@ -492,6 +501,13 @@ export function applyAttemptToSummary(params: {
   const rawPct = totalDiagnosed > 0 ? Math.round((rawCorrect / totalDiagnosed) * 100) : null;
   const trueScore = totalDiagnosed > 0 ? Math.round((credit / totalDiagnosed) * 100) : null;
 
+  const clampedSolve = clampSolveMs(elapsedMs).ms;
+  const nextAvg = isValidPaceSampleMs(clampedSolve)
+    ? prev.avgActiveMs > 0
+      ? Math.round((prev.avgActiveMs + clampedSolve) / 2)
+      : clampedSolve
+    : prev.avgActiveMs;
+
   return {
     ...prev,
     totalAttempts: prev.totalAttempts + 1,
@@ -499,9 +515,19 @@ export function applyAttemptToSummary(params: {
     rawAccuracyPct: rawPct,
     trueSkillScore: trueScore,
     bubbleGap: rawPct !== null && trueScore !== null ? Math.max(0, rawPct - trueScore) : 0,
-    avgActiveMs: prev.avgActiveMs > 0 ? Math.round((prev.avgActiveMs + elapsedMs) / 2) : elapsedMs,
+    avgActiveMs: nextAvg,
     slowCount: nextCounts.slowCorrect,
     counts: nextCounts,
+    totalSolveMs: prev.totalSolveMs + clampedSolve,
     verdictAnalytics: applyVerdictRecordsToAnalytics(prev.verdictAnalytics, verdictRecords),
   };
+}
+
+export function addReviewTimeToSummary(
+  prev: DeskTelemetrySummary,
+  reviewMs: number
+): DeskTelemetrySummary {
+  const clamped = clampReviewMs(reviewMs).ms;
+  if (clamped <= 0) return prev;
+  return { ...prev, totalReviewMs: prev.totalReviewMs + clamped };
 }

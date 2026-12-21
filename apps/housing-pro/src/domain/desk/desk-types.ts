@@ -91,6 +91,7 @@ export interface AttemptHistoryItem {
   confidence: DeskConfidence;
   diagnosis: DeskDiagnosis;
   activeMs: number;
+  reviewMs?: number;
   selectionChanges: number;
   eliminatedOptions: number[];
   snapshotHighlights: QuestionHighlightMap;
@@ -167,6 +168,8 @@ export interface DeskTelemetrySummary {
     unlearned: number;
   };
   targetPassScore: number;
+  totalSolveMs: number;
+  totalReviewMs: number;
   verdictAnalytics: VerdictAnalyticsSummary;
 }
 
@@ -186,6 +189,8 @@ export interface DeskChapterOption {
   trueSkillScore: number | null;
   completedRounds: number;
   status: ChapterProgressStatus;
+  totalSolveMs: number;
+  totalReviewMs: number;
   lastStudiedAt: string | null;
   nextReviewAt: string | null;
 }
@@ -200,6 +205,8 @@ export interface ChapterProgressSnapshot {
   weakCount: number;
   rawAccuracyPct: number | null;
   trueSkillScore: number | null;
+  totalSolveMs: number;
+  totalReviewMs: number;
   lastStudiedAt: string;
   nextReviewAt: string | null;
   justCompletedRound: boolean;

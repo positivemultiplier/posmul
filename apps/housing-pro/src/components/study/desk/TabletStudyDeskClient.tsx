@@ -36,8 +36,10 @@ import {
 } from "@/domain/desk/telemetry-policy";
 import {
   appendAttemptToQuestionList,
+  applyExplanationToQuestionList,
   buildSubmissionVerdictMaps,
   gradeDeskQuestion,
+  resolveOverlayHighlights,
 } from "@/domain/desk/explanation-policy";
 import { computeRoadmapOverview } from "@/domain/desk/chapter-roadmap-policy";
 import { extractBoxSubItems, isBoxCombinationOptions } from "@/lib/box-items";
@@ -49,12 +51,10 @@ import { DeskChapterDrawer } from "./DeskChapterDrawer";
 import { DeskChapterRoadmapView } from "./DeskChapterRoadmapView";
 import { DeskChapterCompleteCard } from "./DeskChapterCompleteCard";
 import { useDeskTimer } from "./useDeskTimer";
+import { useDeskReviewFlush } from "./useDeskReviewFlush";
 
 const EMPTY_SUMMARY = computeBubbleAdjustedStats({
-  latestSamples: [],
-  totalAttempts: 0,
-  totalCatalogCount: 0,
-  targetPassScore: 80,
+  latestSamples: [], totalAttempts: 0, totalCatalogCount: 0, targetPassScore: 80,
 });
 
 export function TabletStudyDeskClient() {
@@ -120,9 +120,12 @@ export function TabletStudyDeskClient() {
     return items.length >= 2 && isBoxCombinationOptions(currentQ.options);
   }, [currentQ]);
 
-  const { activeMs, activeMsRef, isIdlePaused, resetTimer } = useDeskTimer(
-    Boolean(currentQ) && !checked && !chapterDoneBanner
-  );
+  const timerPhase = !currentQ || chapterDoneBanner ? "IDLE" : checked ? "REVIEW" : "SOLVE";
+  const {
+    solveMs, solveMsRef, reviewMs, reviewMsRef, sessionTotalMs,
+    pauseReason, idleTrimmedNotice, toggleManualPause,
+    resetCurrentPhaseTime, commitQuestionToSessionBase,
+  } = useDeskTimer(timerPhase);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -145,6 +148,13 @@ export function TabletStudyDeskClient() {
     window.setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
+  const { markAttemptSaved, flushReviewAndFocusSession } = useDeskReviewFlush({
+    solveMsRef,
+    reviewMsRef,
+    setSummary,
+    setChapters,
+  });
+
   const hydrateQuestionState = useCallback(
     (q: DeskQuestionItem | null) => {
       if (!q) return;
@@ -152,10 +162,11 @@ export function TabletStudyDeskClient() {
       setLastDiagnosis(null); setGrantedPmp(0); setOptionVerdicts({}); setBoxVerdicts({});
       setHighlights(q.history.length > 0 ? {} : q.trace.highlights ?? {});
       setStickyNote(q.trace.stickyNote ?? ""); setSvgStrokes(q.trace.svgStrokes ?? []);
-      setDrawMode(false); setShowPriorOverlay(false); setCompareAttemptId(null); resetTimer();
+      setDrawMode(false); setShowPriorOverlay(false); setCompareAttemptId(null);
+      commitQuestionToSessionBase();
       firstPickMsRef.current = null; selectionTraceRef.current = []; selectionChangesRef.current = 0;
     },
-    [resetTimer]
+    [commitQuestionToSessionBase]
   );
 
   const loadStream = useCallback(
@@ -211,17 +222,10 @@ export function TabletStudyDeskClient() {
     void loadStream();
   }, [urlHydrated, loadStream]);
 
-  const overlayHighlights = useMemo<QuestionHighlightMap | null>(() => {
-    if (!currentQ) return null;
-    if (compareAttemptId) {
-      return currentQ.history.find((h) => h.id === compareAttemptId)?.snapshotHighlights ?? null;
-    }
-    const latestSnap = currentQ.history[0]?.snapshotHighlights;
-    if (latestSnap && Object.keys(latestSnap).length > 0) return latestSnap;
-    return Object.keys(currentQ.trace.highlights).length > 0 && currentQ.history.length > 0
-      ? currentQ.trace.highlights
-      : null;
-  }, [currentQ, compareAttemptId]);
+  const overlayHighlights = useMemo(
+    () => resolveOverlayHighlights(currentQ, compareAttemptId),
+    [currentQ, compareAttemptId]
+  );
 
   const handleStartChapter = (detailCode: string, weakOnly = false) => {
     setSelectedDetailCode(detailCode);
@@ -232,9 +236,9 @@ export function TabletStudyDeskClient() {
 
   const handleSelectOption = (optNum: number) => {
     if (checked) return;
-    if (firstPickMsRef.current === null) firstPickMsRef.current = activeMsRef.current;
+    if (firstPickMsRef.current === null) firstPickMsRef.current = solveMsRef.current;
     if (selectedOption !== null && selectedOption !== optNum) selectionChangesRef.current += 1;
-    selectionTraceRef.current.push({ opt: optNum, ms: activeMsRef.current });
+    selectionTraceRef.current.push({ opt: optNum, ms: solveMsRef.current });
     setSelectedOption(optNum);
   };
 
@@ -258,7 +262,7 @@ export function TabletStudyDeskClient() {
       question: currentQ, optionVerdicts, boxVerdicts,
     });
 
-    const elapsedMs = activeMsRef.current;
+    const elapsedMs = solveMsRef.current;
     const changes = selectionChangesRef.current;
     const localVerdicts = evaluateOptionVerdictsBatch({ optionVerdicts: effectiveVerdicts, optionCorrectMap: optCorrectMap });
     const instantDiag = diagnoseAttempt({
@@ -288,6 +292,7 @@ export function TabletStudyDeskClient() {
 
       const finalDiag = res.success ? res.diagnosis : instantDiag;
       setLastDiagnosis(finalDiag);
+      markAttemptSaved(res.savedEvent?.id ?? null, currentQ);
       if (res.grantedPmp > 0) setGrantedPmp(res.grantedPmp);
       if (typeof res.newBalance === "number") setLocalPmpBalance(res.newBalance);
       if (res.chapterProgress) {
@@ -322,27 +327,16 @@ export function TabletStudyDeskClient() {
   };
 
   const handleExplanationLoaded = useCallback((qId: string, explanation: DeskDetailedExplanation) => {
-    setQuestions((prev) =>
-      prev.map((q) =>
-        q.id !== qId
-          ? q
-          : {
-              ...q,
-              detailedExplanation: explanation,
-              options: q.options.map((o) => {
-                const gen = explanation.optionExplains[String(o.optionNumber)];
-                return gen ? { ...o, trapSummary: gen.summary, legalCitation: gen.citation || o.legalCitation } : o;
-              }),
-            }
-      )
-    );
+    setQuestions((prev) => applyExplanationToQuestionList(prev, qId, explanation));
   }, []);
 
   const handleNextQuestion = () => {
+    flushReviewAndFocusSession();
     if (index + 1 < questions.length) {
       setIndex(index + 1);
       hydrateQuestionState(questions[index + 1]);
     } else if (courseStep === "CHAPTER_STUDY") {
+      commitQuestionToSessionBase();
       setChapterDoneBanner(true);
     } else {
       void loadStream({ append: true, exclude: [...seenIdsRef.current] });
@@ -372,6 +366,7 @@ export function TabletStudyDeskClient() {
         onChangeStage={(st) => { setStage(st); setSubject("ALL"); setSelectedDetailCode(null); setCourseStep("CHAPTER_MAP"); }}
         onChangeSubject={(subj) => setSubject(subj)}
         onSelectStep={(step) => {
+          flushReviewAndFocusSession();
           setChapterDoneBanner(false);
           if (step === "CHAPTER_MAP") setCourseStep("CHAPTER_MAP");
           else if (step === "CUMULATIVE") { setSelectedDetailCode(null); setCourseStep("CUMULATIVE"); }
@@ -460,8 +455,13 @@ export function TabletStudyDeskClient() {
               question={currentQ}
               indexInBatch={index}
               batchLength={questions.length}
-              activeMs={activeMs}
-              isIdlePaused={isIdlePaused}
+              activeMs={solveMs}
+              reviewMs={reviewMs}
+              sessionTotalMs={sessionTotalMs}
+              pauseReason={pauseReason}
+              idleTrimmedNotice={idleTrimmedNotice}
+              onToggleManualPause={toggleManualPause}
+              onResetCurrentPhaseTime={resetCurrentPhaseTime}
               selectedOption={selectedOption}
               subjectiveInput={subjectiveInput}
               checked={checked}
@@ -502,7 +502,7 @@ export function TabletStudyDeskClient() {
               isBoxCombo={currentIsBoxCombo}
               boxVerdicts={boxVerdicts}
               lastDiagnosis={lastDiagnosis}
-              lastActiveMs={activeMs}
+              lastActiveMs={solveMs}
               selectionChanges={selectionChangesRef.current}
               grantedPmp={grantedPmp}
               summary={summary}

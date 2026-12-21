@@ -9,7 +9,9 @@ import {
   Eye,
   EyeOff,
   Highlighter,
+  Pause,
   PenTool,
+  Play,
   RotateCcw,
   Star,
 } from "lucide-react";
@@ -21,6 +23,8 @@ import type {
   SvgStroke,
 } from "@/domain/desk/desk-types";
 import { formatElapsedCompact } from "@/domain/desk/telemetry-policy";
+import { formatStudyDurationKo } from "@/domain/desk/study-time-policy";
+import type { DeskPauseReason } from "./useDeskTimer";
 import { extractBoxSubItems, isBoxCombinationOptions } from "@/lib/box-items";
 import { HighlightableText } from "./HighlightableText";
 import { SvgScratchpadOverlay } from "./SvgScratchpadOverlay";
@@ -32,7 +36,12 @@ interface DeskQuestionCanvasProps {
   indexInBatch: number;
   batchLength: number;
   activeMs: number;
-  isIdlePaused: boolean;
+  reviewMs: number;
+  sessionTotalMs: number;
+  pauseReason: DeskPauseReason;
+  idleTrimmedNotice: boolean;
+  onToggleManualPause: () => void;
+  onResetCurrentPhaseTime: () => void;
   selectedOption: number | null;
   subjectiveInput: string;
   checked: boolean;
@@ -68,7 +77,12 @@ export function DeskQuestionCanvas({
   indexInBatch,
   batchLength,
   activeMs,
-  isIdlePaused,
+  reviewMs,
+  sessionTotalMs,
+  pauseReason,
+  idleTrimmedNotice,
+  onToggleManualPause,
+  onResetCurrentPhaseTime,
   selectedOption,
   subjectiveInput,
   checked,
@@ -165,19 +179,55 @@ export function DeskQuestionCanvas({
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
-          <div
-            className={`h-10 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold hp-tabular ${
-              isIdlePaused
-                ? "bg-[var(--hp-surface-2)] border-[var(--hp-border)] text-[var(--hp-text-3)]"
-                : isOverTime
-                  ? "bg-[var(--hp-danger-soft)] border-[var(--hp-danger)]/40 text-[var(--hp-danger)]"
-                  : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text)]"
-            }`}
-            title={`권장 기준 ${targetSec}초 (45초 무입력·화면 이탈 시 자동 일시정지)`}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>{formatElapsedCompact(activeMs)}</span>
-            {isIdlePaused && <span className="text-[10px]">일시정지</span>}
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onToggleManualPause}
+              className={`h-10 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold hp-tabular transition ${
+                pauseReason !== "NONE"
+                  ? "bg-[var(--hp-surface-2)] border-[var(--hp-border-strong)] text-[var(--hp-text-3)]"
+                  : checked
+                    ? "bg-[var(--hp-brand-soft)] border-[var(--hp-brand-border)] text-[var(--hp-brand)]"
+                    : isOverTime
+                      ? "bg-[var(--hp-danger-soft)] border-[var(--hp-danger)]/40 text-[var(--hp-danger)]"
+                      : "bg-[var(--hp-bg)] border-[var(--hp-border)] text-[var(--hp-text)]"
+              }`}
+              title={`클릭하여 일시정지/재개 · ${checked ? "해설·복기(60초 무입력 자동정지·회수, 최대 10분)" : `풀이 권장 ${targetSec}초(45초 무입력 자동정지·회수, 최대 5분)`}`}
+            >
+              {pauseReason === "MANUAL" ? (
+                <Play className="w-3.5 h-3.5" />
+              ) : pauseReason !== "NONE" ? (
+                <Pause className="w-3.5 h-3.5" />
+              ) : (
+                <Clock className="w-3.5 h-3.5" />
+              )}
+              <span>{checked ? `복기 ${formatElapsedCompact(reviewMs)}` : `풀이 ${formatElapsedCompact(activeMs)}`}</span>
+              {pauseReason === "IDLE" && <span className="text-[10px]">자리비움 제외</span>}
+              {pauseReason === "MANUAL" && <span className="text-[10px]">일시정지</span>}
+              {pauseReason === "CAPPED" && <span className="text-[10px]">상한</span>}
+              {pauseReason === "NONE" && idleTrimmedNotice && (
+                <span className="text-[10px] text-[var(--hp-warn)]">방치제외</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onResetCurrentPhaseTime}
+              className="w-9 h-10 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-text-3)] hover:text-[var(--hp-text)] flex items-center justify-center"
+              title="딴짓한 현재 구간 시간 0초로 초기화"
+              aria-label="현재 구간 시간 초기화"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+
+            {sessionTotalMs >= 60_000 && (
+              <span
+                className="hidden sm:inline-flex h-10 px-2.5 rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] items-center text-[11px] font-semibold hp-tabular text-[var(--hp-text-2)]"
+                title="이번 세션 유효 누적 학습시간 (풀이 + 복기)"
+              >
+                세션 {formatStudyDurationKo(sessionTotalMs)}
+              </span>
+            )}
           </div>
 
           <button

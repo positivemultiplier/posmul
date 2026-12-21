@@ -12,6 +12,7 @@ import type {
   OptionVerdict,
 } from "@/domain/desk/desk-types";
 import { DIAGNOSIS_META, formatElapsedCompact } from "@/domain/desk/telemetry-policy";
+import { formatStudyDurationKo } from "@/domain/desk/study-time-policy";
 import type { TheorySheetTarget } from "@/components/study/theory-bottom-sheet";
 import { DeskNoteFeedbackTab } from "./DeskNoteFeedbackTab";
 import { DeskExplainSection } from "./DeskExplainSection";
@@ -109,6 +110,15 @@ export function DeskSideDock({
           <div className="py-1 rounded-lg bg-[var(--hp-surface-2)] text-[var(--hp-text-2)] font-medium">
             보완 {summary.counts.unlearned}
           </div>
+        </div>
+
+        <div className="flex items-center justify-between text-[11px] hp-tabular text-[var(--hp-text-2)] bg-[var(--hp-bg)] border border-[var(--hp-border)] rounded-xl px-3 py-1.5">
+          <span className="font-semibold text-[var(--hp-text)]">누적 총 학습</span>
+          <span>
+            {formatStudyDurationKo(summary.totalSolveMs + summary.totalReviewMs)} (풀이{" "}
+            {formatStudyDurationKo(summary.totalSolveMs)} · 복기{" "}
+            {formatStudyDurationKo(summary.totalReviewMs)})
+          </span>
         </div>
 
         {/* 선지 O·△·X 메타인지 정밀 분석 */}

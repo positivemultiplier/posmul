@@ -24,6 +24,7 @@ import {
   formatShortReviewDate,
   pickRecommendedChapter,
 } from "@/domain/desk/chapter-roadmap-policy";
+import { formatStudyDurationKo } from "@/domain/desk/study-time-policy";
 
 interface DeskChapterRoadmapViewProps {
   stage: DeskStageFilter;
@@ -167,9 +168,13 @@ export function DeskChapterRoadmapView({
               </div>
             </div>
             <div className="rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] p-2.5">
-              <div className="text-[10.5px] text-[var(--hp-text-3)]">순수 실력</div>
-              <div className="text-base font-bold hp-tabular text-[var(--hp-text)]">
-                {summary.trueSkillScore !== null ? `${summary.trueSkillScore}점` : "-"}
+              <div className="text-[10.5px] text-[var(--hp-text-3)]">총 학습시간</div>
+              <div className="text-sm font-bold hp-tabular text-[var(--hp-text)] mt-0.5">
+                {formatStudyDurationKo(summary.totalSolveMs + summary.totalReviewMs)}
+              </div>
+              <div className="text-[9.5px] hp-tabular text-[var(--hp-text-3)]">
+                풀이 {formatStudyDurationKo(summary.totalSolveMs)} · 복기{" "}
+                {formatStudyDurationKo(summary.totalReviewMs)}
               </div>
             </div>
           </div>
@@ -295,9 +300,15 @@ export function DeskChapterRoadmapView({
                         </div>
                       </div>
 
-                      {(ch.weakCount > 0 || reviewLabel) && (
-                        <div className="flex items-center justify-between text-[11px] hp-tabular">
-                          {ch.weakCount > 0 ? (
+                      {(ch.weakCount > 0 || reviewLabel || ch.totalSolveMs + ch.totalReviewMs > 0) && (
+                        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] hp-tabular">
+                          {ch.totalSolveMs + ch.totalReviewMs > 0 ? (
+                            <span className="text-[var(--hp-text-2)] font-medium">
+                              학습 {formatStudyDurationKo(ch.totalSolveMs + ch.totalReviewMs)} (풀이{" "}
+                              {formatStudyDurationKo(ch.totalSolveMs)} · 복기{" "}
+                              {formatStudyDurationKo(ch.totalReviewMs)})
+                            </span>
+                          ) : ch.weakCount > 0 ? (
                             <span className="text-[var(--hp-danger)] font-semibold">
                               보완·위장 {ch.weakCount}제
                             </span>

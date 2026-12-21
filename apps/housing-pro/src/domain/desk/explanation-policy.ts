@@ -219,3 +219,43 @@ export function appendAttemptToQuestionList(params: {
         }
   );
 }
+
+/**
+ * AI/RAG 상세 해설이 로드되었을 때 문항과 선지 요약에 불변 반영합니다.
+ */
+export function applyExplanationToQuestionList(
+  questions: DeskQuestionItem[],
+  questionId: string,
+  explanation: DeskDetailedExplanation
+): DeskQuestionItem[] {
+  return questions.map((q) =>
+    q.id !== questionId
+      ? q
+      : {
+          ...q,
+          detailedExplanation: explanation,
+          options: q.options.map((o) => {
+            const gen = explanation.optionExplains[String(o.optionNumber)];
+            return gen ? { ...o, trapSummary: gen.summary, legalCitation: gen.citation || o.legalCitation } : o;
+          }),
+        }
+  );
+}
+
+/**
+ * 이전 회독 형광펜 오버레이로 표시할 하이라이트 맵을 선택합니다.
+ */
+export function resolveOverlayHighlights(
+  question: DeskQuestionItem | null,
+  compareAttemptId: string | null
+): QuestionHighlightMap | null {
+  if (!question) return null;
+  if (compareAttemptId) {
+    return question.history.find((h) => h.id === compareAttemptId)?.snapshotHighlights ?? null;
+  }
+  const latestSnap = question.history[0]?.snapshotHighlights;
+  if (latestSnap && Object.keys(latestSnap).length > 0) return latestSnap;
+  return Object.keys(question.trace.highlights).length > 0 && question.history.length > 0
+    ? question.trace.highlights
+    : null;
+}
