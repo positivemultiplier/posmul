@@ -21,6 +21,7 @@ import {
   Sun,
   Type,
   UserCheck,
+  Users,
   X,
 } from "lucide-react";
 import { useStudyAuth } from "@/components/auth/study-auth-provider";
@@ -225,6 +226,7 @@ export function StudyMenuDrawer({
               핵심 학습 도구
             </div>
             {[
+              { href: "/lounge", label: "함께 달리기 (페이스메이커 라운지)", icon: Users },
               { href: "/scan", label: "AI 라이브 회독 코치 · 스캔", icon: Camera },
               { href: "/study/planner", label: "69단원 회독표", icon: Calendar },
               { href: "/study/solve", label: "기출 1,400제 실전 풀이", icon: FileCheck2 },

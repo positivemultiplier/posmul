@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   BookOpen,
   Camera,
   CheckCircle2,
+  ChevronRight,
   Coins,
   FileCheck2,
   Mic,
@@ -19,6 +20,11 @@ import { MobileAppShell } from "@/components/mobile/mobile-app-shell";
 import { useStudyAuth } from "@/components/auth/study-auth-provider";
 import { useStudyCurriculum } from "@/lib/study-curriculum-store";
 import { diffDaysISO } from "@/data/study-textbooks";
+import {
+  getLoungeHomeSummaryAction,
+  type LoungeHomeSummary,
+} from "@/app/actions/lounge.actions";
+import { LOUNGE_LEAGUE_SPECS } from "@/domain/lounge/ranking-policy";
 import {
   MetricTile,
   SectionHeader,
@@ -38,6 +44,17 @@ export default function TodayCoachingHomePage() {
   const { isLoggedIn, pmpBalance } = useStudyAuth();
   const { todayISO, examDate, subjects, roundsByTopic, studySessions } =
     useStudyCurriculum();
+  const [loungeSummary, setLoungeSummary] = useState<LoungeHomeSummary | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getLoungeHomeSummaryAction().then((res) => {
+      if (active) setLoungeSummary(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isLoggedIn]);
 
   const dDayInfo = useMemo(() => {
     if (!examDate) return { label: "D-Day", dateText: "시험일 설정 필요" };
@@ -92,6 +109,25 @@ export default function TodayCoachingHomePage() {
   return (
     <MobileAppShell>
       <div className="px-4 py-4 space-y-5">
+        {/* 0. '함께 달리기' 페이스메이커 라운지 슬림 라이브 바 */}
+        <Link
+          href="/lounge"
+          className="h-10 px-3.5 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)] hover:border-[var(--hp-border-strong)] flex items-center justify-between gap-2 transition"
+        >
+          <span className="flex items-center gap-2 min-w-0 text-[12.5px] font-medium text-[var(--hp-text)]">
+            <span className="w-2 h-2 rounded-full bg-[var(--hp-success)] shrink-0" />
+            <span className="truncate hp-tabular">
+              이번 주 {loungeSummary?.activeCount ?? 0}명 함께 회독 중
+              {loungeSummary?.isAuthenticated && loungeSummary.myLeague
+                ? loungeSummary.myRank !== null
+                  ? ` · ${LOUNGE_LEAGUE_SPECS[loungeSummary.myLeague].label} 내 순위 #${loungeSummary.myRank}`
+                  : ` · ${LOUNGE_LEAGUE_SPECS[loungeSummary.myLeague].label} 합류`
+                : " · 리그 보기"}
+            </span>
+          </span>
+          <ChevronRight className="w-4 h-4 stroke-[1.75] text-[var(--hp-text-3)] shrink-0" />
+        </Link>
+
         {/* 1. 히어로: AI 라이브 회독 코치 & 종이책 빠른 스캔 */}
         <section className="hp-hero-card rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">

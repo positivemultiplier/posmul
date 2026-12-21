@@ -2,6 +2,7 @@
 
 import { ensurePosmulUserLinked, resolveAuthenticatedUser } from "@/lib/auth-provision";
 import { supabaseAdmin } from "@/lib/supabase";
+import { recordLoungeActivityForUser } from "@/lib/lounge-server";
 
 export interface ScanRewardResult {
   success: boolean;
@@ -223,6 +224,14 @@ export async function recordAiScanAndRewardPmp(params: {
         scanned_date: today,
       });
 
+    // '함께 달리기' 주간 페이스메이커 점수(+4) 및 실시간 활동 피드 자동 기록
+    await recordLoungeActivityForUser({
+      userId: effectiveUserId,
+      activityType: "PAGE_SCAN",
+      count: 1,
+      summaryText: `종이책 p.${pageNumber} AI 스캔 채점 완료`,
+    });
+
     return {
       success: true,
       message:
@@ -285,6 +294,14 @@ export async function recordOxMasteryAndRewardPmp(params: {
       );
       grantedPmp = creditResult.granted;
       newBalance = creditResult.newBalance;
+
+      // '함께 달리기' 주간 약점 O/X 졸업(+3) 및 실시간 활동 피드 자동 기록
+      await recordLoungeActivityForUser({
+        userId: effectiveUserId,
+        activityType: "OX_GRADUATED",
+        count: 1,
+        summaryText: "약점 O/X 3회 연속 졸업 (O 승격)",
+      });
     }
 
     return {

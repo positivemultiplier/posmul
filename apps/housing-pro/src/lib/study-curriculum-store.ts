@@ -36,6 +36,7 @@ import {
   type ChapterProgressSummary,
 } from "@/app/actions/exam-study.actions";
 import { syncPlannerStateToDbAction } from "@/app/actions/auth-profile.actions";
+import { recordLoungeRoundAction } from "@/app/actions/lounge.actions";
 import { useStudyAuth } from "@/components/auth/study-auth-provider";
 
 const STORAGE_KEY = "housing_pro_curriculum_v5";
@@ -2343,6 +2344,9 @@ function useStudyCurriculumInternal() {
   /** 단원별 회독 도장 3단 순환: 미체크 -> 완료(오늘날짜) -> 재복습필요 -> 체크 해제(취소) */
   const cycleTopicRound = useCallback(
     (topicId: string, round: number, dateISO: string) => {
+      const wasUnchecked = !(state.roundsByTopic?.[topicId] || []).some(
+        (r) => r.round === round
+      );
       updateState((prev) => {
         const prevMap = prev.roundsByTopic || {};
         const currentList = [...(prevMap[topicId] || [])];
@@ -2369,8 +2373,16 @@ function useStudyCurriculumInternal() {
           },
         };
       });
+
+      if (wasUnchecked && isLoggedIn) {
+        const meta = findTopicMetaInSubjects(subjects, topicId);
+        void recordLoungeRoundAction({
+          topicTitle: meta?.topic.title || "69단원 회독",
+          round,
+        });
+      }
     },
-    [updateState]
+    [isLoggedIn, state.roundsByTopic, subjects, updateState]
   );
 
   /** 단원의 가장 최근 회독 도장 1건 취소 (실수 클릭 시 -1R 즉시 수정) */

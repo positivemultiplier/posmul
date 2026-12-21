@@ -104,6 +104,7 @@ export function MobileAppShell({
       return "소장Pro · 단지홈";
     }
     if (pathname === "/") return "오늘 코칭";
+    if (pathname.startsWith("/lounge")) return "함께 달리기";
     if (pathname.startsWith("/scan")) return "AI 라이브 회독 코치";
     if (pathname.startsWith("/study/solve")) return "기출 20제 실전";
     if (pathname.startsWith("/study/ox")) return "약점 O/X 드릴";
