@@ -15,6 +15,7 @@ import type {
   AttemptHistoryItem,
   DeskChapterOption,
   DeskConfidence,
+  DeskDetailedExplanation,
   DeskDiagnosis,
   DeskMode,
   DeskQuestionItem,
@@ -25,6 +26,11 @@ import type {
   SelectionTraceEntry,
   SvgStroke,
 } from "@/domain/desk/desk-types";
+import {
+  extractBoxSubItems,
+  isBoxCombinationOptions,
+} from "@/lib/box-items";
+import { buildSubmissionVerdictMaps } from "@/domain/desk/explanation-policy";
 import {
   applyAttemptToSummary,
   computeBubbleAdjustedStats,
@@ -100,6 +106,11 @@ export function TabletStudyDeskClient() {
   const seenIdsRef = useRef<string[]>([]);
 
   const currentQ = questions[index] ?? null;
+  const currentIsBoxCombo = useMemo(() => {
+    if (!currentQ || currentQ.questionType !== "OBJECTIVE") return false;
+    const items = extractBoxSubItems(currentQ.boxContent);
+    return items.length >= 2 && isBoxCombinationOptions(currentQ.options);
+  }, [currentQ]);
   const { activeMs, activeMsRef, isIdlePaused, resetTimer } = useDeskTimer(
     Boolean(currentQ) && !checked
   );
@@ -241,16 +252,18 @@ export function TabletStudyDeskClient() {
             ).isAllCorrect
           );
 
-    const optIdsByNum: Record<number, string> = {};
-    const optCorrectMap: Record<string, boolean> = {};
-    for (const o of currentQ.options) {
-      optIdsByNum[o.optionNumber] = o.id;
-      optCorrectMap[o.id] = o.isCorrect;
-    }
+    const { optIdsByNum, optCorrectMap, effectiveVerdicts } = buildSubmissionVerdictMaps({
+      question: currentQ,
+      optionVerdicts,
+      boxVerdicts,
+    });
 
     const elapsedMs = activeMsRef.current;
     const changes = selectionChangesRef.current;
-    const localVerdicts = evaluateOptionVerdictsBatch({ optionVerdicts, optionCorrectMap: optCorrectMap });
+    const localVerdicts = evaluateOptionVerdictsBatch({
+      optionVerdicts: effectiveVerdicts,
+      optionCorrectMap: optCorrectMap,
+    });
     const instantDiag = diagnoseAttempt({
       isCorrect: gradedCorrect,
       confidence,
@@ -284,7 +297,7 @@ export function TabletStudyDeskClient() {
         selectionTrace: selectionTraceRef.current,
         eliminatedOptions: xNums,
         optionMarks: localVerdicts.masteryByOptionId,
-        optionVerdicts,
+        optionVerdicts: effectiveVerdicts,
         optionCorrectMap: optCorrectMap,
         highlights,
         stickyNote,
@@ -310,24 +323,16 @@ export function TabletStudyDeskClient() {
       );
 
       const newHistoryItem: AttemptHistoryItem = res.savedEvent ?? {
-        id: `local-${Date.now()}`,
-        attemptNo: currentQ.history.length + 1,
-        mode,
-        selectedOption,
-        subjectiveInput: subjectiveInput.trim() || null,
-        isCorrect: gradedCorrect,
-        confidence,
-        diagnosis: finalDiag,
-        activeMs: elapsedMs,
-        selectionChanges: changes,
-        eliminatedOptions: xNums,
-        snapshotHighlights: highlights,
-        createdAt: new Date().toISOString(),
+        id: `local-${Date.now()}`, attemptNo: currentQ.history.length + 1, mode, selectedOption,
+        subjectiveInput: subjectiveInput.trim() || null, isCorrect: gradedCorrect, confidence,
+        diagnosis: finalDiag, activeMs: elapsedMs, selectionChanges: changes,
+        eliminatedOptions: xNums, snapshotHighlights: highlights, createdAt: new Date().toISOString(),
       };
       setQuestions((prev) =>
         prev.map((q) =>
-          q.id === currentQ.id
-            ? {
+          q.id !== currentQ.id
+            ? q
+            : {
                 ...q,
                 history: [newHistoryItem, ...q.history],
                 trace: {
@@ -338,13 +343,29 @@ export function TabletStudyDeskClient() {
                   svgStrokes,
                 },
               }
-            : q
         )
       );
     } finally {
       setSubmitting(false);
     }
   };
+
+  const handleExplanationLoaded = useCallback((qId: string, explanation: DeskDetailedExplanation) => {
+    setQuestions((prev) =>
+      prev.map((q) =>
+        q.id !== qId
+          ? q
+          : {
+              ...q,
+              detailedExplanation: explanation,
+              options: q.options.map((o) => {
+                const gen = explanation.optionExplains[String(o.optionNumber)];
+                return gen ? { ...o, trapSummary: gen.summary, legalCitation: gen.citation || o.legalCitation } : o;
+              }),
+            }
+      )
+    );
+  }, []);
 
   const handleNextQuestion = () => {
     if (index + 1 < questions.length) {
@@ -439,33 +460,20 @@ export function TabletStudyDeskClient() {
               drawMode={drawMode}
               strokeColor={strokeColor}
               svgStrokes={svgStrokes}
-              onToggleHighlightMode={() => {
-                setDrawMode(false);
-                setHighlightMode((v) => !v);
-              }}
+              onToggleHighlightMode={() => { setDrawMode(false); setHighlightMode((v) => !v); }}
               onToggleDrawMode={() => setDrawMode((v) => !v)}
               onChangeStrokeColor={setStrokeColor}
               onUndoStroke={() => setSvgStrokes((prev) => prev.slice(0, -1))}
               onClearStrokes={() => setSvgStrokes([])}
               onAddStroke={(st) => setSvgStrokes((prev) => [...prev, st])}
               onTogglePriorOverlay={() => setShowPriorOverlay((v) => !v)}
-              onToggleTokenHighlight={(zone, tok) =>
-                setHighlights((prev) => toggleHighlightInMap(prev, zone, tok))
-              }
+              onToggleTokenHighlight={(zone, tok) => setHighlights((prev) => toggleHighlightInMap(prev, zone, tok))}
               onSelectOption={handleSelectOption}
               onToggleOptionVerdict={(optId, v) =>
-                setOptionVerdicts((prev) => {
-                  const next = { ...prev };
-                  if (next[optId] === v) delete next[optId]; else next[optId] = v;
-                  return next;
-                })
+                setOptionVerdicts((prev) => { const next = { ...prev }; if (next[optId] === v) delete next[optId]; else next[optId] = v; return next; })
               }
               onToggleBoxVerdict={(lbl, v) =>
-                setBoxVerdicts((prev) => {
-                  const next = { ...prev };
-                  if (next[lbl] === v) delete next[lbl]; else next[lbl] = v;
-                  return next;
-                })
+                setBoxVerdicts((prev) => { const next = { ...prev }; if (next[lbl] === v) delete next[lbl]; else next[lbl] = v; return next; })
               }
               onChangeSubjectiveInput={setSubjectiveInput}
               onSubmitAnswer={(conf) => void handleSubmitAnswer(conf)}
@@ -476,6 +484,8 @@ export function TabletStudyDeskClient() {
             <DeskSideDock
               question={currentQ}
               checked={checked}
+              isBoxCombo={currentIsBoxCombo}
+              boxVerdicts={boxVerdicts}
               lastDiagnosis={lastDiagnosis}
               lastActiveMs={activeMs}
               selectionChanges={selectionChangesRef.current}
@@ -490,6 +500,7 @@ export function TabletStudyDeskClient() {
                 setCompareAttemptId(a ? a.id : null);
                 setShowPriorOverlay(Boolean(a));
               }}
+              onExplanationLoaded={handleExplanationLoaded}
               onOpenTheory={setTheoryTarget}
               onSubmitFeedback={async (category, note) =>
                 (await submitQuestionFeedbackAction({ questionId: currentQ.id, category, note })).message

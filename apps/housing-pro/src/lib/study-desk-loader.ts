@@ -28,6 +28,7 @@ import {
   computeVerdictAnalytics,
   type AttemptMetricSample,
 } from "@/domain/desk/telemetry-policy";
+import { parseStoredDetailedExplanation } from "@/domain/desk/explanation-policy";
 import {
   planDeskQueue,
   type AutopilotCatalogItem,
@@ -362,7 +363,7 @@ export async function loadDeskStreamFromDb(
       law_status: LawStatus | null;
       amended_note: string | null;
       original_snapshot: OriginalQuestionSnapshot | null;
-      metadata: { isNegativeQuestion?: boolean } | null;
+      metadata: Record<string, unknown> | null;
     }>).map((q) => [q.id, q])
   );
 
@@ -391,6 +392,7 @@ export async function loadDeskStreamFromDb(
       isNegativeQuestion: Boolean(q.metadata?.isNegativeQuestion),
       options: optsByQ.get(q.id) ?? [],
       reasonTag: reasonById.get(q.id) ?? "단원 진도",
+      detailedExplanation: parseStoredDetailedExplanation(q.metadata),
       trace: traceByQ.get(q.id) ?? EMPTY_QUESTION_TRACE,
       history: historyByQuestion.get(q.id) ?? [],
     });

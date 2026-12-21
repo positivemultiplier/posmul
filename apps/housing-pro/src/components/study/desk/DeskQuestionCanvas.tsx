@@ -107,11 +107,16 @@ export function DeskQuestionCanvas({
   const isOverTime = activeMs > targetSec * 1000;
   const activeOverlay = showPriorOverlay ? overlayHighlights : null;
 
+  const isBoxCombo = useMemo(() => {
+    if (question.questionType !== "OBJECTIVE") return false;
+    const items = extractBoxSubItems(question.boxContent);
+    return items.length >= 2 && isBoxCombinationOptions(question.options);
+  }, [question.questionType, question.boxContent, question.options]);
+
   // 박스 조합형(ㄱ·ㄴ·ㄷ·ㄹ)에서 사용자가 체크한 O/X 조합과 일치하는 객관식 선지 자동 추천
   const suggestedComboOption = useMemo(() => {
-    if (question.questionType !== "OBJECTIVE") return null;
+    if (!isBoxCombo) return null;
     const boxItems = extractBoxSubItems(question.boxContent);
-    if (boxItems.length < 2 || !isBoxCombinationOptions(question.options)) return null;
 
     const isNeg =
       question.isNegativeQuestion ||
@@ -308,6 +313,8 @@ export function DeskQuestionCanvas({
           selectedOption={selectedOption}
           subjectiveInput={subjectiveInput}
           checked={checked}
+          isBoxCombo={isBoxCombo}
+          boxVerdicts={boxVerdicts}
           optionVerdicts={optionVerdicts}
           suggestedComboOption={suggestedComboOption}
           highlights={highlights}

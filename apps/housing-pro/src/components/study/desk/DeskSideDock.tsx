@@ -2,33 +2,27 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import {
-  AlertTriangle,
-  ArrowRight,
-  BookOpen,
-  CheckCircle2,
-  Clock,
-  History,
-  Layers,
-  Sparkles,
-  StickyNote,
-} from "lucide-react";
+import { ArrowRight, History, Layers, Sparkles, StickyNote } from "lucide-react";
 import type {
   AttemptHistoryItem,
+  DeskDetailedExplanation,
   DeskDiagnosis,
   DeskQuestionItem,
   DeskTelemetrySummary,
+  OptionVerdict,
 } from "@/domain/desk/desk-types";
 import { DIAGNOSIS_META, formatElapsedCompact } from "@/domain/desk/telemetry-policy";
 import type { TheorySheetTarget } from "@/components/study/theory-bottom-sheet";
 import { DeskNoteFeedbackTab } from "./DeskNoteFeedbackTab";
+import { DeskExplainSection } from "./DeskExplainSection";
 
 type DockTab = "explain" | "history" | "note";
-const OPTION_CIRCLES = ["①", "②", "③", "④", "⑤"] as const;
 
 interface DeskSideDockProps {
   question: DeskQuestionItem;
   checked: boolean;
+  isBoxCombo: boolean;
+  boxVerdicts: Record<string, OptionVerdict>;
   lastDiagnosis: DeskDiagnosis | null;
   lastActiveMs: number;
   selectionChanges: number;
@@ -40,6 +34,7 @@ interface DeskSideDockProps {
   savingTrace: boolean;
   compareAttemptId: string | null;
   onSelectCompareAttempt: (attempt: AttemptHistoryItem | null) => void;
+  onExplanationLoaded: (questionId: string, explanation: DeskDetailedExplanation) => void;
   onOpenTheory: (target: TheorySheetTarget) => void;
   onSubmitFeedback: (
     category: "LAW_AMENDED" | "TYPO_OR_ANSWER" | "UX_IDEA" | "OTHER",
@@ -50,6 +45,8 @@ interface DeskSideDockProps {
 export function DeskSideDock({
   question,
   checked,
+  isBoxCombo,
+  boxVerdicts,
   lastDiagnosis,
   lastActiveMs,
   selectionChanges,
@@ -61,20 +58,18 @@ export function DeskSideDock({
   savingTrace,
   compareAttemptId,
   onSelectCompareAttempt,
+  onExplanationLoaded,
   onOpenTheory,
   onSubmitFeedback,
 }: DeskSideDockProps) {
   const [tab, setTab] = useState<DockTab>("explain");
-  const diagMeta = lastDiagnosis ? DIAGNOSIS_META[lastDiagnosis] : null;
 
   return (
     <aside className="flex flex-col gap-3 min-w-0">
-      {/* ① 실시간 거품 제거 합격 스코어보드 */}
+      {/* ① 실시간 거품 제거 합격 스코어보드 + 선지 O·△·X 메타인지 분석 */}
       <section className="rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border)] p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-[var(--hp-text)]">
-            거품 제거 실력 진단
-          </span>
+          <span className="text-xs font-semibold text-[var(--hp-text)]">거품 제거 실력 진단</span>
           <span className="text-[11px] hp-tabular text-[var(--hp-text-3)]">
             목표 {summary.targetPassScore}점 · 누적 {summary.uniqueSolvedCount}/{summary.totalCatalogCount}제
           </span>
@@ -116,14 +111,12 @@ export function DeskSideDock({
           </div>
         </div>
 
-        {/* 선지 O·△·X 메타인지 정밀 분석 (함정 속음 vs 과잉 의심 · 약점 O/X 직결) */}
+        {/* 선지 O·△·X 메타인지 정밀 분석 */}
         <div className="pt-2.5 border-t border-[var(--hp-border)] space-y-2">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-semibold text-[var(--hp-text)]">
-              선지 O·△·X 메타인지 분석
-            </span>
+            <span className="font-semibold text-[var(--hp-text)]">선지 O·△·X 메타인지 분석</span>
             <span className="hp-tabular text-[var(--hp-text-3)]">
-              판정 {summary.verdictAnalytics.totalJudged}선지 · 완승 {summary.verdictAnalytics.cleanSweepCount}제
+              판정 {summary.verdictAnalytics.totalJudged}건 · 완승 {summary.verdictAnalytics.cleanSweepCount}제
             </span>
           </div>
 
@@ -203,189 +196,69 @@ export function DeskSideDock({
           })}
         </div>
 
-        <div className="p-3.5 space-y-3 max-h-[540px] overflow-y-auto">
-          {tab === "explain" && (
-            <>
-              {!checked ? (
-                <div className="space-y-3">
-                  <div className="rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] p-3.5 space-y-2">
-                    <div className="flex items-center justify-between text-xs font-semibold text-[var(--hp-text)]">
-                      <span>출제 이유</span>
-                      <span className="px-2 py-0.5 rounded-md bg-[var(--hp-brand-soft)] text-[var(--hp-brand)] text-[11px]">
-                        {question.reasonTag}
-                      </span>
+        <div className="p-3.5 space-y-3 max-h-[580px] overflow-y-auto">
+          {tab === "explain" &&
+            (!checked ? (
+              <div className="space-y-3">
+                <div className="rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-[var(--hp-text)]">
+                    <span>출제 이유</span>
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--hp-brand-soft)] text-[var(--hp-brand)] text-[11px]">
+                      {question.reasonTag}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--hp-text-2)] leading-relaxed">
+                    {isBoxCombo
+                      ? "박스 ㄱ·ㄴ·ㄷ·ㄹ 각 항목 옆에 O · △ · X를 체크하면 일치하는 조합 번호를 자동으로 표시해 드립니다. 채점 즉시 항목별 법령 정밀 해설이 펼쳐집니다."
+                      : "지문 속 숫자·기한·주체를 손가락으로 톡 탭해 형광펜을 칠하고, 각 보기 옆 O · △ · X로 맞음·긴가민가·틀림을 체크하며 풀어보세요."}
+                  </p>
+                </div>
+
+                {stickyNote.trim() && (
+                  <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 space-y-1">
+                    <div className="text-[11px] font-semibold text-[var(--hp-warn)]">
+                      내가 남긴 포스트잇 메모
                     </div>
-                    <p className="text-xs text-[var(--hp-text-2)] leading-relaxed">
-                      지문 속 숫자·기한·주체를 <strong>손가락으로 톡 탭</strong>해 형광펜을 칠하고,
-                      각 보기 옆 <strong>O · △ · X</strong>로 맞음·긴가민가·틀림을 체크하며 풀어보세요.
-                      채점 즉시 선지 착각과 함정 속음 성향까지 자동 분석합니다.
+                    <p className="text-xs text-[var(--hp-text)] whitespace-pre-wrap leading-relaxed">
+                      {stickyNote}
                     </p>
                   </div>
+                )}
 
-                  {stickyNote.trim() && (
-                    <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 space-y-1">
-                      <div className="text-[11px] font-semibold text-[var(--hp-warn)]">
-                        내가 남긴 포스트잇 메모
-                      </div>
-                      <p className="text-xs text-[var(--hp-text)] whitespace-pre-wrap leading-relaxed">
-                        {stickyNote}
-                      </p>
+                {question.history.length > 0 && (
+                  <div className="rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] p-3 space-y-1.5">
+                    <div className="text-[11px] font-semibold text-[var(--hp-text-2)]">
+                      직전 회독 기록 ({question.history[0].attemptNo}회독)
                     </div>
-                  )}
-
-                  {question.history.length > 0 && (
-                    <div className="rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] p-3 space-y-1.5">
-                      <div className="text-[11px] font-semibold text-[var(--hp-text-2)]">
-                        직전 회독 기록 ({question.history[0].attemptNo}회독)
-                      </div>
-                      <div className="flex items-center justify-between text-xs hp-tabular">
-                        <span className="font-medium text-[var(--hp-text)]">
-                          {DIAGNOSIS_META[question.history[0].diagnosis].label}
-                        </span>
-                        <span className="text-[var(--hp-text-3)]">
-                          {formatElapsedCompact(question.history[0].activeMs)} · 번복{" "}
-                          {question.history[0].selectionChanges}회
-                        </span>
-                      </div>
+                    <div className="flex items-center justify-between text-xs hp-tabular">
+                      <span className="font-medium text-[var(--hp-text)]">
+                        {DIAGNOSIS_META[question.history[0].diagnosis].label}
+                      </span>
+                      <span className="text-[var(--hp-text-3)]">
+                        {formatElapsedCompact(question.history[0].activeMs)} · 번복{" "}
+                        {question.history[0].selectionChanges}회
+                      </span>
                     </div>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {diagMeta && (
-                    <div
-                      className={`rounded-xl p-3.5 border space-y-1.5 ${
-                        diagMeta.tone === "success"
-                          ? "bg-[var(--hp-success-soft)] border-[var(--hp-success)]/35"
-                          : diagMeta.tone === "warn"
-                            ? "bg-[var(--hp-warn-soft)] border-[var(--hp-warn)]/40"
-                            : diagMeta.tone === "danger"
-                              ? "bg-[var(--hp-danger-soft)] border-[var(--hp-danger)]/40"
-                              : "bg-[var(--hp-brand-soft)] border-[var(--hp-brand-border)]"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-[var(--hp-text)] flex items-center gap-1.5">
-                          {diagMeta.tone === "success" ? (
-                            <CheckCircle2 className="w-4 h-4 text-[var(--hp-success)]" />
-                          ) : (
-                            <AlertTriangle className="w-4 h-4 text-[var(--hp-danger)]" />
-                          )}
-                          <span>{diagMeta.label}</span>
-                        </span>
-                        <span className="text-[11px] hp-tabular text-[var(--hp-text-2)] flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          <span>{formatElapsedCompact(lastActiveMs)}</span>
-                          {selectionChanges > 0 && <span>· 번복 {selectionChanges}회</span>}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[var(--hp-text-2)] leading-relaxed">
-                        {diagMeta.description}
-                      </p>
-                      {grantedPmp > 0 && (
-                        <div className="text-[11px] font-semibold text-[var(--hp-brand)]">
-                          성실 풀이 검증 완료 · +{grantedPmp} PMP 적립
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {question.amendedNote && (
-                    <div className="rounded-xl bg-[var(--hp-success-soft)] border border-[var(--hp-success)]/30 p-3 text-xs text-[var(--hp-text)]">
-                      <div className="font-semibold text-[var(--hp-success)] mb-0.5">
-                        개정법령 반영 노트
-                      </div>
-                      <p className="leading-relaxed">{question.amendedNote}</p>
-                    </div>
-                  )}
-
-                  {question.questionType === "SUBJECTIVE" && question.subjectiveAnswer && (
-                    <div className="rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border-strong)] p-3 space-y-1">
-                      <div className="text-[11px] font-semibold text-[var(--hp-text-3)]">
-                        공식 주관식 모범답안
-                      </div>
-                      <div className="text-sm font-bold text-[var(--hp-success)]">
-                        {question.subjectiveAnswer}
-                      </div>
-                    </div>
-                  )}
-
-                  {question.options.length > 0 && (
-                    <div className="space-y-2">
-                      <div className="text-xs font-semibold text-[var(--hp-text)]">
-                        선지별 핵심 교정 · 법령 근거
-                      </div>
-                      {question.options.map((opt) => (
-                        <div
-                          key={opt.id}
-                          className="rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] p-3 space-y-1.5 text-xs"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-bold text-[var(--hp-text)]">
-                                {OPTION_CIRCLES[opt.optionNumber - 1] || `${opt.optionNumber}.`}
-                              </span>
-                              <span
-                                className={`px-1.5 py-0.5 rounded text-[10.5px] font-semibold ${
-                                  opt.isCorrect
-                                    ? "bg-[var(--hp-success-soft)] text-[var(--hp-success)]"
-                                    : "bg-[var(--hp-danger-soft)] text-[var(--hp-danger)]"
-                                }`}
-                              >
-                                {opt.isCorrect ? "옳음(O)" : "틀림(X)"}
-                              </span>
-                              {opt.repeatCount >= 2 && (
-                                <span className="px-1.5 py-0.5 rounded bg-[var(--hp-surface)] border border-[var(--hp-border)] text-[10.5px] hp-tabular text-[var(--hp-text-2)]">
-                                  {opt.repeatCount}회 빈출
-                                </span>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onOpenTheory({
-                                  subject: question.subject,
-                                  detailCode: question.detailCode,
-                                  sectionCode: opt.theorySectionCode,
-                                  chapterTitle: question.chapterTitle,
-                                  statement: opt.optionText,
-                                  isCorrectStatement: opt.isCorrect,
-                                  citation: opt.legalCitation,
-                                  trapSummary: opt.trapSummary,
-                                })
-                              }
-                              className="px-2 py-1 rounded-lg border border-[var(--hp-border)] text-[11px] text-[var(--hp-text-2)] hover:text-[var(--hp-text)] flex items-center gap-1"
-                            >
-                              <BookOpen className="w-3 h-3" />
-                              <span>이론</span>
-                            </button>
-                          </div>
-
-                          {opt.trapSummary && (
-                            <p className="text-[var(--hp-text-2)] leading-relaxed">
-                              {opt.trapSummary}
-                            </p>
-                          )}
-                          {opt.legalCitation && (
-                            <div className="text-[11px] text-[var(--hp-text-3)]">
-                              근거: {opt.legalCitation}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </>
-          )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <DeskExplainSection
+                question={question}
+                lastDiagnosis={lastDiagnosis}
+                lastActiveMs={lastActiveMs}
+                selectionChanges={selectionChanges}
+                grantedPmp={grantedPmp}
+                boxVerdicts={boxVerdicts}
+                onExplanationLoaded={onExplanationLoaded}
+                onOpenTheory={onOpenTheory}
+              />
+            ))}
 
           {tab === "history" && (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[var(--hp-text)]">
-                  내 회독 성장 블랙박스
-                </span>
+                <span className="font-semibold text-[var(--hp-text)]">내 회독 성장 블랙박스</span>
                 {compareAttemptId && (
                   <button
                     type="button"

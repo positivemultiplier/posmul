@@ -4,6 +4,9 @@ import type {
   OriginalQuestionSnapshot,
   OxCitationItem,
 } from "@/app/actions/exam-study.actions";
+import type { DeskDetailedExplanation } from "./explanation-policy";
+
+export type { DeskDetailedExplanation } from "./explanation-policy";
 
 export type DeskConfidence = "SURE" | "UNSURE" | "GUESS";
 
@@ -137,6 +140,7 @@ export interface DeskQuestionItem {
   isNegativeQuestion: boolean;
   options: DeskOptionItem[];
   reasonTag: DeskReasonTag;
+  detailedExplanation: DeskDetailedExplanation | null;
   trace: QuestionTraceData;
   history: AttemptHistoryItem[];
 }

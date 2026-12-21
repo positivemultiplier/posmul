@@ -96,7 +96,8 @@ export function DeskBoxVerdictPanel({
 
   if (!question.boxContent) return null;
 
-  if (boxItems.length < 2) {
+  // 조합형(① ㄱ, ㄴ 등) 문항일 때만 박스 항목별 O·△·X 3버튼 노출 (화살표 순서 나열형은 일반 박스 유지)
+  if (!isCombo) {
     return (
       <div className="rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border-strong)] p-4 text-[14.5px] leading-[1.8] text-[var(--hp-text)] whitespace-pre-line">
         <HighlightableText
