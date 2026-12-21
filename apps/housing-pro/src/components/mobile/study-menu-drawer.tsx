@@ -226,6 +226,7 @@ export function StudyMenuDrawer({
               핵심 학습 도구
             </div>
             {[
+              { href: "/study/desk", label: "태블릿 합격 스터디 데스크 (2차 집중)", icon: Sparkles },
               { href: "/lounge", label: "함께 달리기 (페이스메이커 라운지)", icon: Users },
               { href: "/scan", label: "AI 라이브 회독 코치 · 스캔", icon: Camera },
               { href: "/study/planner", label: "69단원 회독표", icon: Calendar },

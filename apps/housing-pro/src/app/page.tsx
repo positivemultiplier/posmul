@@ -11,7 +11,6 @@ import {
   ChevronRight,
   Coins,
   FileCheck2,
-  Mic,
   ShieldCheck,
   Sparkles,
   Target,
@@ -142,34 +141,34 @@ export default function TodayCoachingHomePage() {
 
           <div className="space-y-1.5">
             <h1 className="text-[20px] font-bold tracking-tight text-[var(--hp-text)] leading-snug">
-              종이책을 비추고,
+              태블릿으로 바로 풀고,
               <br />
-              말로 약점을 정리하세요.
+              위장 정답까지 합격으로 연결하세요.
             </h1>
             <p className="text-[13px] text-[var(--hp-text-2)] leading-relaxed">
-              O · ★ · X 마킹 페이지를 스캔하면 위장 정답까지 찾아내고
-              69단원 회독표와 망각곡선 O/X 큐를 자동으로 갱신합니다.
+              손가락 어절 형광펜 · 풀이시간/찍기 판별 텔레메트리 · 2차 30단원 자동 보완 스트림이
+              합격선까지 계속 유도합니다.
             </p>
           </div>
 
           <div className="grid grid-cols-1 gap-2 pt-1">
             <Link
-              href="/scan?mode=live"
+              href="/study/desk"
               className="h-12 px-4 rounded-xl hp-cta-brand text-[14px] font-semibold flex items-center justify-between transition"
             >
               <span className="flex items-center gap-2.5">
-                <Mic className="w-4.5 h-4.5 stroke-[2]" />
-                <span>AI 라이브 회독 코치 시작</span>
+                <Sparkles className="w-4.5 h-4.5 stroke-[2]" />
+                <span>태블릿 합격 스터디 데스크 시작</span>
               </span>
               <ArrowRight className="w-4 h-4 stroke-[2]" />
             </Link>
             <Link
-              href="/scan?mode=quick"
+              href="/scan?mode=live"
               className="h-11 px-4 rounded-xl bg-[var(--hp-surface-2)] hover:bg-[var(--hp-border)] text-[var(--hp-text)] border border-[var(--hp-border)] text-[13.5px] font-medium flex items-center justify-between transition"
             >
               <span className="flex items-center gap-2.5">
                 <Camera className="w-4 h-4 stroke-[1.8] text-[var(--hp-text-2)]" />
-                <span>종이책 1장 빠른 채점 스캔</span>
+                <span>종이책 AI 라이브 회독 코치 · 스캔</span>
               </span>
               <ArrowRight className="w-4 h-4 stroke-[1.6] text-[var(--hp-text-3)]" />
             </Link>
