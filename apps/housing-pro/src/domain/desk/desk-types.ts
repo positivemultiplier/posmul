@@ -183,6 +183,7 @@ export interface DeskChapterOption {
   objectiveCount: number;
   subjectiveCount: number;
   solvedCount: number;
+  currentRoundSolvedCount: number;
   realSkillCount: number;
   weakCount: number;
   rawAccuracyPct: number | null;
@@ -200,6 +201,7 @@ export interface ChapterProgressSnapshot {
   status: ChapterProgressStatus;
   completedRounds: number;
   solvedCount: number;
+  currentRoundSolvedCount: number;
   totalQuestions: number;
   realSkillCount: number;
   weakCount: number;

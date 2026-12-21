@@ -217,11 +217,18 @@ export async function syncChapterProgressAfterAttempt(params: {
     }).catch(() => {});
   }
 
+  const currentRoundSolvedCount = justCompletedRound
+    ? 0
+    : completedRounds === 0
+      ? solvedCount
+      : postCompleteSolved.size;
+
   return {
     detailCode,
     status,
     completedRounds,
     solvedCount,
+    currentRoundSolvedCount,
     totalQuestions,
     realSkillCount,
     weakCount,

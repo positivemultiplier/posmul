@@ -333,9 +333,13 @@ export function DeskChapterRoadmapView({
                       >
                         {ch.solvedCount === 0
                           ? "1회독 시작"
-                          : ch.solvedCount < ch.totalQuestions
-                            ? "이어 풀기"
-                            : `${ch.completedRounds + 1}회독 도전`}
+                          : ch.completedRounds === 0 && ch.solvedCount < ch.totalQuestions
+                            ? `이어 풀기 (남은 ${ch.totalQuestions - ch.solvedCount}제)`
+                            : ch.completedRounds >= 1 &&
+                                ch.currentRoundSolvedCount > 0 &&
+                                ch.currentRoundSolvedCount < ch.totalQuestions
+                              ? `${ch.completedRounds + 1}회독 이어 풀기 (${ch.currentRoundSolvedCount}/${ch.totalQuestions})`
+                              : `${ch.completedRounds + 1}회독 도전`}
                       </button>
 
                       {ch.weakCount > 0 && (

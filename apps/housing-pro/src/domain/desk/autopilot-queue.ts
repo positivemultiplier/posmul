@@ -79,6 +79,7 @@ export function planDeskQueue(params: {
   excludeIds?: Set<string>;
   onlyWeak?: boolean;
   learnedDetailCodes?: Set<string>;
+  chapterRoundDoneIds?: Set<string>;
 }): PlannedDeskEntry[] {
   const {
     catalog,
@@ -89,9 +90,10 @@ export function planDeskQueue(params: {
     excludeIds = new Set<string>(),
     onlyWeak = false,
     learnedDetailCodes,
+    chapterRoundDoneIds,
   } = params;
 
-  const limit = Math.max(1, Math.min(40, batchSize));
+  const limit = Math.max(1, Math.min(50, batchSize));
   const eligible = catalog.filter((item) => {
     if (excludeIds.has(item.id)) return false;
     if (mode === "SUBJECTIVE" && item.questionType !== "SUBJECTIVE") return false;
@@ -154,7 +156,7 @@ export function planDeskQueue(params: {
     return true;
   };
 
-  // 1단계: 단원 집중 정복 모드 (객관식으로 개념 잡기 -> 주관식 인출 -> 취약 보완)
+  // 1단계: 단원 집중 정복 모드 (현재 회독에 아직 안 푼 문항만 객관식 -> 주관식 고정 순으로 출제)
   if (mode === "CHAPTER") {
     if (onlyWeak) {
       for (const w of weakPool) pushUnique(w.item.id, diagnosisToReasonTag(w.snap.diagnosis));
@@ -162,18 +164,25 @@ export function planDeskQueue(params: {
       return picked;
     }
 
-    const unseenObj = unseenPool.filter((u) => u.questionType === "OBJECTIVE");
-    const unseenSubj = unseenPool.filter((u) => u.questionType === "SUBJECTIVE");
+    const roundDoneIds = chapterRoundDoneIds ?? new Set(latestByQuestion.keys());
+    const remainingInRound = ordered.filter((item) => !roundDoneIds.has(item.id));
+    if (remainingInRound.length > 0) {
+      for (const u of remainingInRound) {
+        if (u.questionType === "OBJECTIVE") pushUnique(u.id, "단원 진도");
+      }
+      for (const u of remainingInRound) {
+        if (u.questionType === "SUBJECTIVE") pushUnique(u.id, "2차 주관식 집중");
+      }
+      return picked;
+    }
 
-    for (const u of unseenObj) pushUnique(u.id, "단원 진도");
-    for (const u of unseenSubj) pushUnique(u.id, "2차 주관식 집중");
-    for (const w of weakPool) pushUnique(w.item.id, diagnosisToReasonTag(w.snap.diagnosis));
-    for (const f of forgettingPool) pushUnique(f.item.id, "망각곡선 복습");
-    // 단원 전체를 이미 1회 이상 다 풀고 다시 재도전하는 경우: 객관식 -> 주관식 순환
-    const allObj = ordered.filter((o) => o.questionType === "OBJECTIVE");
-    const allSubj = ordered.filter((o) => o.questionType === "SUBJECTIVE");
-    for (const o of allObj) pushUnique(o.id, "단원 진도");
-    for (const s of allSubj) pushUnique(s.id, "2차 주관식 집중");
+    // 현재 회독을 모두 완료한 뒤 새 회독을 처음부터 시작하는 경우: 객관식 -> 주관식 순환
+    for (const o of ordered) {
+      if (o.questionType === "OBJECTIVE") pushUnique(o.id, "단원 진도");
+    }
+    for (const s of ordered) {
+      if (s.questionType === "SUBJECTIVE") pushUnique(s.id, "2차 주관식 집중");
+    }
     return picked;
   }
 

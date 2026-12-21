@@ -62,14 +62,14 @@ export async function fetchDeskStreamAction(
   try {
     const user = await resolveAuthenticatedUser();
     const mode: DeskMode = input.mode ?? "AUTOPILOT";
-    const maxBatch = mode === "CHAPTER" || Boolean(input.detailCode) ? 40 : 25;
+    const maxBatch = mode === "CHAPTER" || Boolean(input.detailCode) ? 50 : 25;
     const loaded = await loadDeskStreamFromDb({
       userId: user?.id ?? null,
       stage: input.stage ?? "2차",
       subject: input.subject && input.subject !== "ALL" ? input.subject : null,
       detailCode: input.detailCode || null,
       mode,
-      batchSize: Math.max(5, Math.min(maxBatch, Math.floor(input.batchSize ?? (maxBatch === 40 ? 40 : 15)))),
+      batchSize: Math.max(5, Math.min(maxBatch, Math.floor(input.batchSize ?? (maxBatch === 50 ? 50 : 15)))),
       onlyWeak: Boolean(input.onlyWeak),
       excludeQuestionIds: input.excludeQuestionIds ?? [],
     });

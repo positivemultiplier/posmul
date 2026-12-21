@@ -12,20 +12,10 @@ import {
   submitQuestionFeedbackAction,
 } from "@/app/actions/study-desk.actions";
 import type {
-  AttemptHistoryItem,
-  DeskChapterOption,
-  DeskConfidence,
-  DeskCourseStep,
-  DeskDetailedExplanation,
-  DeskDiagnosis,
-  DeskMode,
-  DeskQuestionItem,
-  DeskStageFilter,
-  DeskTelemetrySummary,
-  OptionVerdict,
-  QuestionHighlightMap,
-  SelectionTraceEntry,
-  SvgStroke,
+  AttemptHistoryItem, DeskChapterOption, DeskConfidence, DeskCourseStep,
+  DeskDetailedExplanation, DeskDiagnosis, DeskMode, DeskQuestionItem,
+  DeskStageFilter, DeskTelemetrySummary, OptionVerdict, QuestionHighlightMap,
+  SelectionTraceEntry, SvgStroke,
 } from "@/domain/desk/desk-types";
 import {
   applyAttemptToSummary,
@@ -41,7 +31,7 @@ import {
   gradeDeskQuestion,
   resolveOverlayHighlights,
 } from "@/domain/desk/explanation-policy";
-import { computeRoadmapOverview } from "@/domain/desk/chapter-roadmap-policy";
+import { computeRoadmapOverview, formatDeskProgressBadge, resolveChapterResumeState } from "@/domain/desk/chapter-roadmap-policy";
 import { extractBoxSubItems, isBoxCombinationOptions } from "@/lib/box-items";
 import { TheoryBottomSheet, type TheorySheetTarget } from "@/components/study/theory-bottom-sheet";
 import { DeskTopBar } from "./DeskTopBar";
@@ -68,6 +58,7 @@ export function TabletStudyDeskClient() {
   const [selectedDetailCode, setSelectedDetailCode] = useState<string | null>(null);
   const [onlyWeak, setOnlyWeak] = useState(false);
   const [chapterDoneBanner, setChapterDoneBanner] = useState(false);
+  const [chapterResumeBase, setChapterResumeBase] = useState<{ solvedBefore: number; total: number; roundNo: number } | null>(null);
   const [chapterDrawerOpen, setChapterDrawerOpen] = useState(false);
   const [urlHydrated, setUrlHydrated] = useState(false);
 
@@ -181,7 +172,7 @@ export function TabletStudyDeskClient() {
           subject,
           detailCode: courseStep === "CHAPTER_STUDY" ? selectedDetailCode : null,
           mode: isMapOnly ? "AUTOPILOT" : activeMode,
-          batchSize: isMapOnly ? 5 : courseStep === "CHAPTER_STUDY" ? 40 : 15,
+          batchSize: isMapOnly ? 5 : courseStep === "CHAPTER_STUDY" ? 50 : 15,
           onlyWeak: courseStep === "CHAPTER_STUDY" ? onlyWeak : false,
           excludeQuestionIds: opts?.exclude ?? [],
         });
@@ -206,6 +197,12 @@ export function TabletStudyDeskClient() {
           setQuestions(res.questions);
           setIndex(0);
           seenIdsRef.current = res.questions.map((q) => q.id);
+          const resume = resolveChapterResumeState({
+            courseStep, onlyWeak, detailCode: selectedDetailCode,
+            chapters: res.chapters, loadedCount: res.questions.length,
+          });
+          setChapterResumeBase(resume.resumeBase);
+          if (resume.toastMessage) pushToast(resume.toastMessage);
           hydrateQuestionState(res.questions[0] ?? null);
         }
       } catch {
@@ -344,6 +341,7 @@ export function TabletStudyDeskClient() {
   };
 
   const overview = useMemo(() => computeRoadmapOverview(chapters), [chapters]);
+  const progressBadge = formatDeskProgressBadge({ courseStep, onlyWeak, indexInBatch: index, batchLength: questions.length, resumeBase: chapterResumeBase });
   const activeChapter = chapters.find((c) => c.detailCode === selectedDetailCode) ?? null;
   const nextChapter = useMemo(() => {
     if (!activeChapter) return null;
@@ -455,6 +453,8 @@ export function TabletStudyDeskClient() {
               question={currentQ}
               indexInBatch={index}
               batchLength={questions.length}
+              progressLabel={progressBadge.primary}
+              progressSubLabel={progressBadge.secondary}
               activeMs={solveMs}
               reviewMs={reviewMs}
               sessionTotalMs={sessionTotalMs}

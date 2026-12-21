@@ -9,19 +9,10 @@ import type {
   OxCitationItem,
 } from "@/app/actions/exam-study.actions";
 import {
-  EMPTY_QUESTION_TRACE,
-  type AttemptHistoryItem,
-  type DeskChapterOption,
-  type DeskConfidence,
-  type DeskDiagnosis,
-  type DeskMode,
-  type DeskOptionItem,
-  type DeskQuestionItem,
-  type DeskStageFilter,
-  type DeskTelemetrySummary,
-  type QuestionHighlightMap,
-  type QuestionTraceData,
-  type SvgStroke,
+  EMPTY_QUESTION_TRACE, type AttemptHistoryItem, type DeskChapterOption,
+  type DeskConfidence, type DeskDiagnosis, type DeskMode, type DeskOptionItem,
+  type DeskQuestionItem, type DeskStageFilter, type DeskTelemetrySummary,
+  type QuestionHighlightMap, type QuestionTraceData, type SvgStroke,
 } from "@/domain/desk/desk-types";
 import {
   computeBubbleAdjustedStats,
@@ -90,6 +81,7 @@ interface RawChapterProgressRow {
   total_solve_ms: number | null;
   total_review_ms: number | null;
   last_studied_at: string | null;
+  last_completed_at: string | null;
   next_review_at: string | null;
 }
 
@@ -147,11 +139,11 @@ export async function loadDeskStreamFromDb(
         )
         .eq("user_id", userId)
         .order("created_at", { ascending: false })
-        .limit(2000),
+        .limit(5000),
       supabaseAdmin
         .schema("vertical_housing")
         .from("study_chapter_progress")
-        .select("detail_code, completed_rounds, total_solve_ms, total_review_ms, last_studied_at, next_review_at")
+        .select("detail_code, completed_rounds, total_solve_ms, total_review_ms, last_studied_at, last_completed_at, next_review_at")
         .eq("user_id", userId),
     ]);
 
@@ -212,6 +204,7 @@ export async function loadDeskStreamFromDb(
     objectiveCount: number;
     subjectiveCount: number;
     solvedCount: number;
+    postCompleteSolved: number;
     realSkillCount: number;
     weakCount: number;
     rawCorrect: number;
@@ -222,6 +215,7 @@ export async function loadDeskStreamFromDb(
   }
 
   const chapterAccMap = new Map<string, ChapterAcc>();
+  const chapterRoundDoneIds = new Set<string>();
   const autopilotCatalog: AutopilotCatalogItem[] = [];
   const latestStageSamples: AttemptMetricSample[] = [];
   let stageTotalSolveMs = 0;
@@ -263,6 +257,7 @@ export async function loadDeskStreamFromDb(
         objectiveCount: 0,
         subjectiveCount: 0,
         solvedCount: 0,
+        postCompleteSolved: 0,
         realSkillCount: 0,
         weakCount: 0,
         rawCorrect: 0,
@@ -284,6 +279,12 @@ export async function loadDeskStreamFromDb(
 
     if (snap) {
       acc.solvedCount += 1;
+      const savedCh = savedChapterProg.get(code);
+      const lastCompMs = savedCh?.last_completed_at ? new Date(savedCh.last_completed_at).getTime() : 0;
+      if (lastCompMs > 0 && snap.createdAtMs > lastCompMs) acc.postCompleteSolved += 1;
+      if (detailCode && code === detailCode && ((savedCh?.completed_rounds ?? 0) === 0 || (lastCompMs > 0 && snap.createdAtMs > lastCompMs))) {
+        chapterRoundDoneIds.add(row.id);
+      }
       if (snap.createdAtMs > acc.latestAttemptMs) acc.latestAttemptMs = snap.createdAtMs;
       if (snap.isCorrect) acc.rawCorrect += 1;
       if (snap.diagnosis === "REAL_SKILL") {
@@ -337,6 +338,8 @@ export async function loadDeskStreamFromDb(
         completedRounds,
       });
       if (acc.solvedCount > 0 || completedRounds > 0) learnedDetailCodes.add(acc.detailCode);
+      const currentRoundSolvedCount =
+        completedRounds === 0 ? acc.solvedCount : acc.postCompleteSolved >= acc.totalQuestions ? 0 : acc.postCompleteSolved;
 
       return {
         detailCode: acc.detailCode,
@@ -348,6 +351,7 @@ export async function loadDeskStreamFromDb(
         objectiveCount: acc.objectiveCount,
         subjectiveCount: acc.subjectiveCount,
         solvedCount: acc.solvedCount,
+        currentRoundSolvedCount,
         realSkillCount: acc.realSkillCount,
         weakCount: acc.weakCount,
         rawAccuracyPct,
@@ -375,13 +379,19 @@ export async function loadDeskStreamFromDb(
   });
 
   const effectiveMode: DeskMode = detailCode ? "CHAPTER" : mode;
+  const selectedCh = detailCode ? chapters.find((c) => c.detailCode === detailCode) : null;
+  const effectiveRoundDoneIds =
+    selectedCh && selectedCh.completedRounds >= 1 && selectedCh.currentRoundSolvedCount === 0
+      ? new Set<string>()
+      : chapterRoundDoneIds;
   const planned = planDeskQueue({
     catalog: autopilotCatalog,
     latestByQuestion,
     mode: effectiveMode,
-    batchSize: effectiveMode === "CHAPTER" ? Math.min(40, batchSize) : Math.min(25, batchSize),
+    batchSize: effectiveMode === "CHAPTER" ? Math.min(50, batchSize) : Math.min(25, batchSize),
     onlyWeak,
     learnedDetailCodes,
+    chapterRoundDoneIds: effectiveMode === "CHAPTER" ? effectiveRoundDoneIds : undefined,
     excludeIds: excludeSet,
   });
 
@@ -451,60 +461,30 @@ export async function loadDeskStreamFromDb(
 
   const optsByQ = new Map<string, DeskOptionItem[]>();
   for (const o of (optRows ?? []) as Array<{
-    id: string;
-    question_id: string;
-    option_number: number;
-    option_text: string;
-    is_correct: boolean;
-    trap_summary: string | null;
-    legal_citation: string | null;
-    theory_section_code: string | null;
-    repeat_count: number | null;
-    appeared_citations: unknown;
-    is_amended: boolean | null;
-    amended_note: string | null;
-    original_option_text: string | null;
+    id: string; question_id: string; option_number: number; option_text: string;
+    is_correct: boolean; trap_summary: string | null; legal_citation: string | null;
+    theory_section_code: string | null; repeat_count: number | null; appeared_citations: unknown;
+    is_amended: boolean | null; amended_note: string | null; original_option_text: string | null;
   }>) {
     if (!optsByQ.has(o.question_id)) optsByQ.set(o.question_id, []);
     optsByQ.get(o.question_id)!.push({
-      id: o.id,
-      optionNumber: o.option_number,
-      optionText: o.option_text,
-      isCorrect: o.is_correct,
-      trapSummary: o.trap_summary ?? null,
-      legalCitation: o.legal_citation ?? null,
-      theorySectionCode: o.theory_section_code ?? null,
-      repeatCount: o.repeat_count ?? 1,
-      appearedCitations: Array.isArray(o.appeared_citations)
-        ? (o.appeared_citations as OxCitationItem[])
-        : [],
-      isAmended: Boolean(o.is_amended),
-      amendedNote: o.amended_note ?? null,
-      originalOptionText: o.original_option_text ?? null,
-      savedMark: markByOpt.get(o.id) ?? null,
+      id: o.id, optionNumber: o.option_number, optionText: o.option_text, isCorrect: o.is_correct,
+      trapSummary: o.trap_summary ?? null, legalCitation: o.legal_citation ?? null,
+      theorySectionCode: o.theory_section_code ?? null, repeatCount: o.repeat_count ?? 1,
+      appearedCitations: Array.isArray(o.appeared_citations) ? (o.appeared_citations as OxCitationItem[]) : [],
+      isAmended: Boolean(o.is_amended), amendedNote: o.amended_note ?? null,
+      originalOptionText: o.original_option_text ?? null, savedMark: markByOpt.get(o.id) ?? null,
     });
   }
 
   const qById = new Map(
     ((qRows ?? []) as Array<{
-      id: string;
-      exam_year: number;
-      exam_round: number;
-      exam_stage: string;
-      subject: string;
-      detail_code: string | null;
-      chapter_title: string | null;
-      importance_tier: string | null;
-      question_number: number;
-      question_type: "OBJECTIVE" | "SUBJECTIVE";
-      question_text: string;
-      box_content: string | null;
-      correct_options: number[] | null;
-      subjective_answer: string | null;
-      law_status: LawStatus | null;
-      amended_note: string | null;
-      original_snapshot: OriginalQuestionSnapshot | null;
-      metadata: Record<string, unknown> | null;
+      id: string; exam_year: number; exam_round: number; exam_stage: string; subject: string;
+      detail_code: string | null; chapter_title: string | null; importance_tier: string | null;
+      question_number: number; question_type: "OBJECTIVE" | "SUBJECTIVE"; question_text: string;
+      box_content: string | null; correct_options: number[] | null; subjective_answer: string | null;
+      law_status: LawStatus | null; amended_note: string | null;
+      original_snapshot: OriginalQuestionSnapshot | null; metadata: Record<string, unknown> | null;
     }>).map((q) => [q.id, q])
   );
 

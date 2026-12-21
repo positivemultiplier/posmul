@@ -35,6 +35,8 @@ interface DeskQuestionCanvasProps {
   question: DeskQuestionItem;
   indexInBatch: number;
   batchLength: number;
+  progressLabel?: string;
+  progressSubLabel?: string | null;
   activeMs: number;
   reviewMs: number;
   sessionTotalMs: number;
@@ -76,6 +78,8 @@ export function DeskQuestionCanvas({
   question,
   indexInBatch,
   batchLength,
+  progressLabel,
+  progressSubLabel,
   activeMs,
   reviewMs,
   sessionTotalMs,
@@ -164,8 +168,13 @@ export function DeskQuestionCanvas({
       <div className="rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 flex-wrap min-w-0">
           <span className="px-2.5 py-1 rounded-lg bg-[var(--hp-brand-soft)] text-[var(--hp-brand)] text-xs font-bold hp-tabular">
-            {indexInBatch + 1} / {batchLength}
+            {progressLabel || `${indexInBatch + 1} / ${batchLength}`}
           </span>
+          {progressSubLabel && (
+            <span className="px-2 py-0.5 rounded-md bg-[var(--hp-surface-2)] text-[var(--hp-text-2)] text-[11px] font-semibold hp-tabular">
+              {progressSubLabel}
+            </span>
+          )}
           <span className="px-2 py-1 rounded-lg bg-[var(--hp-surface-2)] text-[var(--hp-text)] text-xs font-semibold">
             {question.subject}
           </span>

@@ -65,17 +65,25 @@ export function pickRecommendedChapter(
   }
 
   const inProgress = chapters
-    .filter((c) => c.status === "IN_PROGRESS")
+    .filter(
+      (c) =>
+        c.status === "IN_PROGRESS" ||
+        (c.currentRoundSolvedCount > 0 && c.currentRoundSolvedCount < c.totalQuestions)
+    )
     .sort((a, b) => {
       const ta = a.lastStudiedAt ? new Date(a.lastStudiedAt).getTime() : 0;
       const tb = b.lastStudiedAt ? new Date(b.lastStudiedAt).getTime() : 0;
       return tb - ta;
     });
   if (inProgress.length > 0) {
+    const target = inProgress[0];
+    const isNextRound = target.completedRounds >= 1;
     return {
-      chapter: inProgress[0],
-      badge: "진행 중 이어하기",
-      actionLabel: `이어서 풀기 (${inProgress[0].solvedCount}/${inProgress[0].totalQuestions}제)`,
+      chapter: target,
+      badge: isNextRound ? `${target.completedRounds + 1}회독 이어하기` : "진행 중 이어하기",
+      actionLabel: isNextRound
+        ? `${target.completedRounds + 1}회독 이어 풀기 (${target.currentRoundSolvedCount}/${target.totalQuestions}제)`
+        : `이어서 풀기 (${target.solvedCount}/${target.totalQuestions}제)`,
     };
   }
 
@@ -164,4 +172,59 @@ export function formatShortReviewDate(iso: string | null): string | null {
   if (diffDays <= 0) return "오늘 복습";
   if (diffDays === 1) return "내일 복습";
   return `${diffDays}일 뒤 복습`;
+}
+
+/**
+ * 풀이 캔버스 좌상단 진도 배지 텍스트 산출:
+ * - 단원 이어하기 시 세션 기준 '1 / 18' 대신 단원 전체 절대 위치('17 / 34' + '이어하기 · 남은 18제') 표시
+ */
+export function formatDeskProgressBadge(params: {
+  courseStep: "CHAPTER_MAP" | "CHAPTER_STUDY" | "CUMULATIVE" | "FINAL";
+  onlyWeak: boolean;
+  indexInBatch: number;
+  batchLength: number;
+  resumeBase: { solvedBefore: number; total: number; roundNo: number } | null;
+}): { primary: string; secondary: string | null } {
+  const { courseStep, onlyWeak, indexInBatch, batchLength, resumeBase } = params;
+  if (courseStep === "CHAPTER_STUDY" && onlyWeak) {
+    return { primary: `약점 ${indexInBatch + 1} / ${batchLength}`, secondary: null };
+  }
+  if (courseStep === "CHAPTER_STUDY" && !onlyWeak && resumeBase && resumeBase.total > 0) {
+    const currentPos = Math.min(resumeBase.total, resumeBase.solvedBefore + indexInBatch + 1);
+    const remaining = Math.max(0, batchLength - indexInBatch);
+    const prefix = resumeBase.roundNo >= 2 ? `${resumeBase.roundNo}회독 · ` : "";
+    return {
+      primary: `${prefix}${currentPos} / ${resumeBase.total}`,
+      secondary: resumeBase.solvedBefore > 0 ? `이어하기 · 남은 ${remaining}제` : `남은 ${remaining}제`,
+    };
+  }
+  return { primary: `${indexInBatch + 1} / ${batchLength}`, secondary: null };
+}
+
+/**
+ * 단원 이어하기 세션 진입 시 고정 기준점(solvedBefore · total · roundNo)과 토스트 메시지를 산출합니다.
+ */
+export function resolveChapterResumeState(params: {
+  courseStep: "CHAPTER_MAP" | "CHAPTER_STUDY" | "CUMULATIVE" | "FINAL";
+  onlyWeak: boolean;
+  detailCode: string | null;
+  chapters: DeskChapterOption[];
+  loadedCount: number;
+}): {
+  resumeBase: { solvedBefore: number; total: number; roundNo: number } | null;
+  toastMessage: string | null;
+} {
+  const { courseStep, onlyWeak, detailCode, chapters, loadedCount } = params;
+  if (courseStep !== "CHAPTER_STUDY" || onlyWeak || !detailCode) {
+    return { resumeBase: null, toastMessage: null };
+  }
+  const ch = chapters.find((c) => c.detailCode === detailCode) ?? null;
+  if (!ch) return { resumeBase: null, toastMessage: null };
+  const solvedBefore = loadedCount < ch.totalQuestions ? ch.currentRoundSolvedCount : 0;
+  const roundNo = ch.completedRounds + 1;
+  const toastMessage =
+    solvedBefore > 0 && loadedCount > 0
+      ? `${roundNo}회독 이어하기: ${solvedBefore + 1}번부터 남은 ${loadedCount}문항을 시작합니다.`
+      : null;
+  return { resumeBase: { solvedBefore, total: ch.totalQuestions, roundNo }, toastMessage };
 }
