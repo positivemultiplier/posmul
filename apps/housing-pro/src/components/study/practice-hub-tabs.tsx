@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, Camera, GitCompareArrows, Zap } from "lucide-react";
+import { BookOpen, Camera, GitCompareArrows, LayoutPanelLeft, Zap } from "lucide-react";
 
 /**
  * 하단 '기출·볼트' 탭 통합 상단 네비게이션
@@ -13,6 +13,7 @@ import { BookOpen, Camera, GitCompareArrows, Zap } from "lucide-react";
  */
 export function PracticeHubTabs() {
   const pathname = usePathname();
+  const isDesk = pathname.startsWith("/study/desk");
   const isSolve = pathname.startsWith("/study/solve");
   const isOx = pathname.startsWith("/study/ox");
   const isGraph = pathname.startsWith("/study/graph");
@@ -21,7 +22,19 @@ export function PracticeHubTabs() {
   return (
     <div className="px-4 pt-3 pb-1 bg-[var(--hp-bg)]">
       <div className="flex items-center gap-1.5">
-        <div className="flex-1 grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)]">
+        <div className="flex-1 grid grid-cols-4 gap-1 p-0.5 rounded-xl bg-[var(--hp-surface)] border border-[var(--hp-border)]">
+          <Link
+            href="/study/desk"
+            className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+              isDesk
+                ? "hp-cta-brand"
+                : "text-[var(--hp-brand)] bg-[var(--hp-brand-soft)] hover:brightness-95"
+            }`}
+          >
+            <LayoutPanelLeft className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">데스크</span>
+          </Link>
+
           <Link
             href="/study/solve"
             className={`min-h-[38px] px-1.5 rounded-lg text-[11.5px] font-bold flex items-center justify-center gap-1 transition ${

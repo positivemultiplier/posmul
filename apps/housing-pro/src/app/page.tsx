@@ -162,6 +162,21 @@ export default function TodayCoachingHomePage() {
               </span>
               <ArrowRight className="w-4 h-4 stroke-[2]" />
             </Link>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                { href: "/study/desk?mode=AUTOPILOT", label: "자동 합격 스트림" },
+                { href: "/study/desk?mode=WEAK_DRILL", label: "위장·착각 폭격" },
+                { href: "/study/desk?mode=SUBJECTIVE", label: "2차 주관식 집중" },
+              ].map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="min-h-[38px] px-2 rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border-strong)] hover:border-[var(--hp-brand)] text-[11px] font-semibold text-[var(--hp-text)] flex items-center justify-center text-center transition"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
             <Link
               href="/scan?mode=live"
               className="h-11 px-4 rounded-xl bg-[var(--hp-surface-2)] hover:bg-[var(--hp-border)] text-[var(--hp-text)] border border-[var(--hp-border)] text-[13.5px] font-medium flex items-center justify-between transition"

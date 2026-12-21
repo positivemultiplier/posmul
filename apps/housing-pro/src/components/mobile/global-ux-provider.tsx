@@ -88,12 +88,15 @@ export function GlobalUxProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
-      if (savedTheme === "dark") {
+      const preferDark =
+        savedTheme === "dark" ||
+        (!savedTheme && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      if (preferDark) {
         setTheme("dark");
-        document.documentElement.classList.add("hp-theme-dark");
+        document.documentElement.classList.add("hp-theme-dark", "dark");
       } else {
         setTheme("light");
-        document.documentElement.classList.remove("hp-theme-dark");
+        document.documentElement.classList.remove("hp-theme-dark", "dark");
       }
 
       const savedGoal = Number(window.localStorage.getItem(DAILY_GOAL_STORAGE_KEY));
@@ -167,9 +170,9 @@ export function GlobalUxProvider({ children }: { children: ReactNode }) {
         // 스토리지 오류 무시
       }
       if (next === "dark") {
-        document.documentElement.classList.add("hp-theme-dark");
+        document.documentElement.classList.add("hp-theme-dark", "dark");
       } else {
-        document.documentElement.classList.remove("hp-theme-dark");
+        document.documentElement.classList.remove("hp-theme-dark", "dark");
       }
       return next;
     });

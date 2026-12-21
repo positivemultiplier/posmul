@@ -60,7 +60,14 @@ export default function RootLayout({
   const gaId = process.env.NEXT_PUBLIC_GA_ID;
 
   return (
-    <html lang="ko">
+    <html lang="ko" suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem('housing_pro_theme_v1');var d=t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d){document.documentElement.classList.add('hp-theme-dark','dark');}if(localStorage.getItem('housing_pro_large_font_v1')==='1'){document.documentElement.classList.add('hp-font-lg');}}catch(e){}})();`,
+          }}
+        />
+      </head>
       <body className="min-h-screen bg-[var(--hp-outer)] text-[var(--hp-text)] antialiased">
         <StudyAuthProvider>
           <StudyCurriculumProvider>

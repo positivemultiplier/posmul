@@ -1,9 +1,13 @@
 "use client";
 
 import { useMemo } from "react";
-import { Check, Star, Strikethrough, X } from "lucide-react";
-import type { MarkStatus } from "@/app/actions/exam-study.actions";
-import type { DeskQuestionItem, QuestionHighlightMap } from "@/domain/desk/desk-types";
+import { Circle, Triangle, X } from "lucide-react";
+import type {
+  DeskQuestionItem,
+  OptionVerdict,
+  QuestionHighlightMap,
+} from "@/domain/desk/desk-types";
+import { evaluateOptionVerdict } from "@/domain/desk/telemetry-policy";
 import {
   extractSubjectiveSlots,
   gradeSubjectiveBySlots,
@@ -14,42 +18,67 @@ import { HighlightableText } from "./HighlightableText";
 
 const OPTION_CIRCLES = ["①", "②", "③", "④", "⑤"] as const;
 
+const VERDICT_BUTTONS: ReadonlyArray<{
+  code: OptionVerdict;
+  icon: typeof Circle;
+  title: string;
+  activeClass: string;
+}> = [
+  {
+    code: "O",
+    icon: Circle,
+    title: "O (옳은 지문)",
+    activeClass: "bg-[var(--hp-success)] text-white border-transparent",
+  },
+  {
+    code: "TRIANGLE",
+    icon: Triangle,
+    title: "△ (긴가민가 · 자동 복습 수집)",
+    activeClass: "bg-[var(--hp-warn)] text-white border-transparent",
+  },
+  {
+    code: "X",
+    icon: X,
+    title: "X (틀린 지문)",
+    activeClass: "bg-[var(--hp-danger)] text-white border-transparent",
+  },
+];
+
 interface DeskOptionListProps {
   question: DeskQuestionItem;
   selectedOption: number | null;
   subjectiveInput: string;
   checked: boolean;
-  eliminatedOptions: number[];
-  optionMarks: Record<string, MarkStatus>;
+  optionVerdicts: Record<string, OptionVerdict>;
+  suggestedComboOption: number | null;
   highlights: QuestionHighlightMap;
   activeOverlay: QuestionHighlightMap | null;
   highlightMode: boolean;
   drawMode: boolean;
   onToggleTokenHighlight: (zoneKey: string, tokenIndex: number) => void;
   onSelectOption: (optionNumber: number) => void;
-  onToggleEliminate: (optionNumber: number) => void;
-  onToggleOptionMark: (optionId: string, mark: MarkStatus) => void;
+  onToggleOptionVerdict: (optionId: string, verdict: OptionVerdict) => void;
   onChangeSubjectiveInput: (val: string) => void;
 }
 
 /**
- * 객관식 1~5번 보기(손가락/정전식 펜 44px 터치 타겟 + 취소선 소거 + O/★/X 태깅) & 2차 주관식 다중 슬롯 입력기
+ * 객관식 1~5번 보기 (시험지 문법 그대로 O · △ · X 3버튼 상시 배치 + 채점 시 1:1 자동 대조)
+ * & 2차 주관식 다중 슬롯 입력기
  */
 export function DeskOptionList({
   question,
   selectedOption,
   subjectiveInput,
   checked,
-  eliminatedOptions,
-  optionMarks,
+  optionVerdicts,
+  suggestedComboOption,
   highlights,
   activeOverlay,
   highlightMode,
   drawMode,
   onToggleTokenHighlight,
   onSelectOption,
-  onToggleEliminate,
-  onToggleOptionMark,
+  onToggleOptionVerdict,
   onChangeSubjectiveInput,
 }: DeskOptionListProps) {
   const subjectiveSlots = useMemo(
@@ -124,9 +153,10 @@ export function DeskOptionList({
       {question.options.map((opt) => {
         const isPicked = selectedOption === opt.optionNumber;
         const isAnswer = question.correctOptions.includes(opt.optionNumber);
-        const isEliminated = eliminatedOptions.includes(opt.optionNumber);
-        const optMark = optionMarks[opt.id];
+        const verdict = optionVerdicts[opt.id];
+        const isSuggested = !checked && suggestedComboOption === opt.optionNumber;
         const zoneKey = `opt:${opt.id}`;
+        const evalRes = checked && verdict ? evaluateOptionVerdict(verdict, opt.isCorrect) : null;
 
         let rowClass = "border-[var(--hp-border)] bg-[var(--hp-bg)]";
         if (checked) {
@@ -137,11 +167,20 @@ export function DeskOptionList({
           }
         } else if (isPicked) {
           rowClass = "border-[var(--hp-brand)] bg-[var(--hp-brand-soft)]";
+        } else if (isSuggested) {
+          rowClass = "border-[var(--hp-warn)] bg-[var(--hp-warn-soft)]";
+        } else if (verdict === "O") {
+          rowClass = "border-[var(--hp-success)]/45 bg-[var(--hp-bg)]";
+        } else if (verdict === "TRIANGLE") {
+          rowClass = "border-[var(--hp-warn)]/55 bg-[var(--hp-warn-soft)]";
+        } else if (verdict === "X") {
+          rowClass = "border-[var(--hp-danger)]/35 bg-[var(--hp-bg)]";
         }
 
         return (
-          <li key={opt.id} className={`rounded-xl border p-3 sm:p-3.5 transition ${rowClass}`}>
+          <li key={opt.id} className={`rounded-xl border p-3 sm:p-3.5 space-y-2 transition ${rowClass}`}>
             <div className="flex items-start gap-2.5">
+              {/* 좌측 44px 최종 정답 번호 선택 버튼 */}
               <button
                 type="button"
                 disabled={checked}
@@ -156,15 +195,14 @@ export function DeskOptionList({
                 {OPTION_CIRCLES[opt.optionNumber - 1] || opt.optionNumber}
               </button>
 
+              {/* 중앙 선지 텍스트 (X 판정 시 은은한 흐림으로 자연 소거, 취소선 없음) */}
               <div
                 onClick={() => {
-                  if (!highlightMode && !checked) {
-                    onSelectOption(opt.optionNumber);
-                  }
+                  if (!highlightMode && !checked) onSelectOption(opt.optionNumber);
                 }}
-                className={`flex-1 min-w-0 pt-1.5 text-[15px] leading-[1.7] text-[var(--hp-text)] ${
-                  !highlightMode && !checked ? "cursor-pointer" : ""
-                }`}
+                className={`flex-1 min-w-0 pt-1.5 text-[15px] leading-[1.7] text-[var(--hp-text)] transition-opacity ${
+                  !checked && verdict === "X" ? "opacity-55" : ""
+                } ${!highlightMode && !checked ? "cursor-pointer" : ""}`}
               >
                 <HighlightableText
                   text={opt.optionText}
@@ -172,60 +210,56 @@ export function DeskOptionList({
                   activeHighlights={highlights[zoneKey]}
                   overlayHighlights={activeOverlay?.[zoneKey]}
                   highlightMode={highlightMode && !drawMode}
-                  struck={isEliminated && !checked}
                   onToggleToken={onToggleTokenHighlight}
                 />
               </div>
 
+              {/* 우측 O · △ · X 3버튼 (풀이 중·채점 후 일관 유지) */}
               <div className="flex items-center gap-1 shrink-0 pt-0.5">
-                {!checked ? (
-                  <button
-                    type="button"
-                    onClick={() => onToggleEliminate(opt.optionNumber)}
-                    className={`w-11 h-11 rounded-xl border flex items-center justify-center transition ${
-                      isEliminated
-                        ? "bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] border-transparent"
-                        : "bg-[var(--hp-surface)] border-[var(--hp-border)] text-[var(--hp-text-3)] hover:text-[var(--hp-text)]"
-                    }`}
-                    title="이 선지 소거(취소선)"
-                    aria-label={`${opt.optionNumber}번 선지 소거`}
-                  >
-                    <Strikethrough className="w-4 h-4" />
-                  </button>
-                ) : (
-                  (
-                    [
-                      { code: "O", icon: Check, title: "확실함(O)" },
-                      { code: "STAR", icon: Star, title: "위장·헷갈림(★)" },
-                      { code: "X", icon: X, title: "모름(X)" },
-                    ] as const
-                  ).map((btn) => {
-                    const Icon = btn.icon;
-                    const active = optMark === btn.code;
-                    return (
-                      <button
-                        key={btn.code}
-                        type="button"
-                        onClick={() => onToggleOptionMark(opt.id, btn.code)}
-                        className={`w-10 h-10 rounded-xl border flex items-center justify-center transition ${
-                          active
-                            ? btn.code === "O"
-                              ? "bg-[var(--hp-success)] text-white border-transparent"
-                              : btn.code === "STAR"
-                                ? "bg-[var(--hp-warn)] text-white border-transparent"
-                                : "bg-[var(--hp-danger)] text-white border-transparent"
-                            : "bg-[var(--hp-surface)] border-[var(--hp-border)] text-[var(--hp-text-3)]"
-                        }`}
-                        title={btn.title}
-                        aria-label={btn.title}
-                      >
-                        <Icon className="w-4 h-4" />
-                      </button>
-                    );
-                  })
-                )}
+                {VERDICT_BUTTONS.map((btn) => {
+                  const Icon = btn.icon;
+                  const active = verdict === btn.code;
+                  return (
+                    <button
+                      key={btn.code}
+                      type="button"
+                      onClick={() => onToggleOptionVerdict(opt.id, btn.code)}
+                      className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl border flex items-center justify-center transition ${
+                        active
+                          ? btn.activeClass
+                          : "bg-[var(--hp-surface)] border-[var(--hp-border)] text-[var(--hp-text-3)] hover:text-[var(--hp-text)]"
+                      }`}
+                      title={btn.title}
+                      aria-label={`${opt.optionNumber}번 ${btn.title}`}
+                    >
+                      <Icon className="w-4 h-4 stroke-[2]" />
+                    </button>
+                  );
+                })}
               </div>
             </div>
+
+            {isSuggested && (
+              <div className="pl-[54px] text-[11px] font-semibold text-[var(--hp-warn)]">
+                박스 O · X 판정 기준 일치 선지
+              </div>
+            )}
+
+            {checked && evalRes && (
+              <div className="pl-[54px] pt-1 border-t border-[var(--hp-border)] flex items-center gap-2 flex-wrap text-[11.5px] font-semibold">
+                <span
+                  className={
+                    evalRes.outcome === "EXACT"
+                      ? "text-[var(--hp-success)]"
+                      : evalRes.outcome === "UNSURE"
+                        ? "text-[var(--hp-warn)]"
+                        : "text-[var(--hp-danger)]"
+                  }
+                >
+                  {evalRes.badgeText}
+                </span>
+              </div>
+            )}
           </li>
         );
       })}

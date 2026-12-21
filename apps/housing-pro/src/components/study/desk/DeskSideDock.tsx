@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
+  ArrowRight,
   BookOpen,
   CheckCircle2,
   Clock,
@@ -113,6 +115,62 @@ export function DeskSideDock({
             보완 {summary.counts.unlearned}
           </div>
         </div>
+
+        {/* 선지 O·△·X 메타인지 정밀 분석 (함정 속음 vs 과잉 의심 · 약점 O/X 직결) */}
+        <div className="pt-2.5 border-t border-[var(--hp-border)] space-y-2">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-[var(--hp-text)]">
+              선지 O·△·X 메타인지 분석
+            </span>
+            <span className="hp-tabular text-[var(--hp-text-3)]">
+              판정 {summary.verdictAnalytics.totalJudged}선지 · 완승 {summary.verdictAnalytics.cleanSweepCount}제
+            </span>
+          </div>
+
+          <div className="grid grid-cols-4 gap-1.5 text-center text-[10.5px] hp-tabular">
+            <div className="py-1.5 px-1 rounded-lg bg-[var(--hp-bg)] border border-[var(--hp-border)]">
+              <div className="text-[9.5px] text-[var(--hp-text-3)]">선지판독</div>
+              <div className="font-bold text-[var(--hp-brand)]">
+                {summary.verdictAnalytics.verdictAccuracyPct !== null
+                  ? `${summary.verdictAnalytics.verdictAccuracyPct}%`
+                  : "-"}
+              </div>
+            </div>
+            <div className="py-1.5 px-1 rounded-lg bg-[var(--hp-bg)] border border-[var(--hp-border)]">
+              <div className="text-[9.5px] text-[var(--hp-text-3)]">함정속음</div>
+              <div className="font-bold text-[var(--hp-danger)]">
+                {summary.verdictAnalytics.trapFooledCount}
+              </div>
+            </div>
+            <div className="py-1.5 px-1 rounded-lg bg-[var(--hp-bg)] border border-[var(--hp-border)]">
+              <div className="text-[9.5px] text-[var(--hp-text-3)]">과잉의심</div>
+              <div className="font-bold text-[var(--hp-orange)]">
+                {summary.verdictAnalytics.overDoubtCount}
+              </div>
+            </div>
+            <div className="py-1.5 px-1 rounded-lg bg-[var(--hp-bg)] border border-[var(--hp-border)]">
+              <div className="text-[9.5px] text-[var(--hp-text-3)]">세모(△)</div>
+              <div className="font-bold text-[var(--hp-warn)]">
+                {summary.verdictAnalytics.triangleCount}
+              </div>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-[var(--hp-text-2)] leading-snug">
+            {summary.verdictAnalytics.biasAdvice}
+          </p>
+
+          {(summary.verdictAnalytics.triangleCount > 0 ||
+            summary.verdictAnalytics.trapFooledCount + summary.verdictAnalytics.overDoubtCount > 0) && (
+            <Link
+              href="/study/ox?mode=weak"
+              className="w-full min-h-[36px] px-3 rounded-xl bg-[var(--hp-brand-soft)] border border-[var(--hp-brand-border)] text-[11px] font-bold text-[var(--hp-brand)] flex items-center justify-between transition hover:brightness-95"
+            >
+              <span>△·착각 선지 1문장 O/X 바로 복습</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          )}
+        </div>
       </section>
 
       {/* ② 우측 사이드 독 3탭 */}
@@ -159,8 +217,8 @@ export function DeskSideDock({
                     </div>
                     <p className="text-xs text-[var(--hp-text-2)] leading-relaxed">
                       지문 속 숫자·기한·주체를 <strong>손가락으로 톡 탭</strong>해 형광펜을 칠하고,
-                      틀린 보기는 우측 <strong>취소선</strong>으로 지우며 풀어보세요. 채점 즉시 해설과
-                      진짜 실력 진단이 이 자리에 펼쳐집니다.
+                      각 보기 옆 <strong>O · △ · X</strong>로 맞음·긴가민가·틀림을 체크하며 풀어보세요.
+                      채점 즉시 선지 착각과 함정 속음 성향까지 자동 분석합니다.
                     </p>
                   </div>
 

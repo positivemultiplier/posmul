@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import {
   ArrowRight,
   Check,
@@ -12,16 +13,18 @@ import {
   RotateCcw,
   Star,
 } from "lucide-react";
-import type { MarkStatus } from "@/app/actions/exam-study.actions";
 import type {
   DeskConfidence,
   DeskQuestionItem,
+  OptionVerdict,
   QuestionHighlightMap,
   SvgStroke,
 } from "@/domain/desk/desk-types";
 import { formatElapsedCompact } from "@/domain/desk/telemetry-policy";
+import { extractBoxSubItems, isBoxCombinationOptions } from "@/lib/box-items";
 import { HighlightableText } from "./HighlightableText";
 import { SvgScratchpadOverlay } from "./SvgScratchpadOverlay";
+import { DeskBoxVerdictPanel } from "./DeskBoxVerdictPanel";
 import { DeskOptionList } from "./DeskOptionList";
 
 interface DeskQuestionCanvasProps {
@@ -34,8 +37,8 @@ interface DeskQuestionCanvasProps {
   subjectiveInput: string;
   checked: boolean;
   isCorrect: boolean | null;
-  eliminatedOptions: number[];
-  optionMarks: Record<string, MarkStatus>;
+  optionVerdicts: Record<string, OptionVerdict>;
+  boxVerdicts: Record<string, OptionVerdict>;
   highlights: QuestionHighlightMap;
   overlayHighlights: QuestionHighlightMap | null;
   showPriorOverlay: boolean;
@@ -52,8 +55,8 @@ interface DeskQuestionCanvasProps {
   onTogglePriorOverlay: () => void;
   onToggleTokenHighlight: (zoneKey: string, tokenIndex: number) => void;
   onSelectOption: (optionNumber: number) => void;
-  onToggleEliminate: (optionNumber: number) => void;
-  onToggleOptionMark: (optionId: string, mark: MarkStatus) => void;
+  onToggleOptionVerdict: (optionId: string, verdict: OptionVerdict) => void;
+  onToggleBoxVerdict: (label: string, verdict: OptionVerdict) => void;
   onChangeSubjectiveInput: (val: string) => void;
   onSubmitAnswer: (confidence: DeskConfidence) => void;
   onNextQuestion: () => void;
@@ -70,8 +73,8 @@ export function DeskQuestionCanvas({
   subjectiveInput,
   checked,
   isCorrect,
-  eliminatedOptions,
-  optionMarks,
+  optionVerdicts,
+  boxVerdicts,
   highlights,
   overlayHighlights,
   showPriorOverlay,
@@ -88,8 +91,8 @@ export function DeskQuestionCanvas({
   onTogglePriorOverlay,
   onToggleTokenHighlight,
   onSelectOption,
-  onToggleEliminate,
-  onToggleOptionMark,
+  onToggleOptionVerdict,
+  onToggleBoxVerdict,
   onChangeSubjectiveInput,
   onSubmitAnswer,
   onNextQuestion,
@@ -103,6 +106,38 @@ export function DeskQuestionCanvas({
   const targetSec = question.questionType === "SUBJECTIVE" ? 90 : 75;
   const isOverTime = activeMs > targetSec * 1000;
   const activeOverlay = showPriorOverlay ? overlayHighlights : null;
+
+  // 박스 조합형(ㄱ·ㄴ·ㄷ·ㄹ)에서 사용자가 체크한 O/X 조합과 일치하는 객관식 선지 자동 추천
+  const suggestedComboOption = useMemo(() => {
+    if (question.questionType !== "OBJECTIVE") return null;
+    const boxItems = extractBoxSubItems(question.boxContent);
+    if (boxItems.length < 2 || !isBoxCombinationOptions(question.options)) return null;
+
+    const isNeg =
+      question.isNegativeQuestion ||
+      /(옳지\s*않은|틀린\s*것|아닌\s*것|해당하지\s*않는|포함되지\s*않는|잘못\s*연결|바르지\s*않은)/.test(
+        question.questionText
+      );
+    const targetVerdict: OptionVerdict = isNeg ? "X" : "O";
+    const markedCnt = boxItems.filter((it) => Boolean(boxVerdicts[it.label])).length;
+    if (markedCnt === 0) return null;
+
+    const targetLabels = boxItems
+      .filter((it) => boxVerdicts[it.label] === targetVerdict)
+      .map((it) => it.label);
+    if (targetLabels.length === 0 && markedCnt < boxItems.length) return null;
+
+    const matched = question.options.find((opt) => {
+      const clean = opt.optionText.replace(/[\s,·ㆍ]/g, "");
+      if (targetLabels.length === 0) return clean === "없음";
+      const optLabels = Array.from(opt.optionText.matchAll(/[ㄱㄴㄷㄹㅁ]/g)).map((m) => m[0]);
+      return (
+        optLabels.length === targetLabels.length &&
+        targetLabels.every((lbl, i) => optLabels[i] === lbl)
+      );
+    });
+    return matched ? matched.optionNumber : null;
+  }, [question, boxVerdicts]);
 
   return (
     <section className="flex flex-col gap-3 min-w-0">
@@ -256,34 +291,32 @@ export function DeskQuestionCanvas({
           </h2>
         </div>
 
-        {question.boxContent && (
-          <div className="rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border-strong)] p-4 text-[14.5px] leading-[1.8] text-[var(--hp-text)] whitespace-pre-line">
-            <HighlightableText
-              text={question.boxContent}
-              zoneKey="box"
-              activeHighlights={highlights.box}
-              overlayHighlights={activeOverlay?.box}
-              highlightMode={highlightMode && !drawMode}
-              onToggleToken={onToggleTokenHighlight}
-            />
-          </div>
-        )}
+        <DeskBoxVerdictPanel
+          question={question}
+          checked={checked}
+          boxVerdicts={boxVerdicts}
+          highlights={highlights}
+          activeOverlay={activeOverlay}
+          highlightMode={highlightMode}
+          drawMode={drawMode}
+          onToggleBoxVerdict={onToggleBoxVerdict}
+          onToggleTokenHighlight={onToggleTokenHighlight}
+        />
 
         <DeskOptionList
           question={question}
           selectedOption={selectedOption}
           subjectiveInput={subjectiveInput}
           checked={checked}
-          eliminatedOptions={eliminatedOptions}
-          optionMarks={optionMarks}
+          optionVerdicts={optionVerdicts}
+          suggestedComboOption={suggestedComboOption}
           highlights={highlights}
           activeOverlay={activeOverlay}
           highlightMode={highlightMode}
           drawMode={drawMode}
           onToggleTokenHighlight={onToggleTokenHighlight}
           onSelectOption={onSelectOption}
-          onToggleEliminate={onToggleEliminate}
-          onToggleOptionMark={onToggleOptionMark}
+          onToggleOptionVerdict={onToggleOptionVerdict}
           onChangeSubjectiveInput={onChangeSubjectiveInput}
         />
       </div>

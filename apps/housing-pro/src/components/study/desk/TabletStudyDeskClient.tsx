@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Loader2, RefreshCw } from "lucide-react";
 import { useStudyAuth } from "@/components/auth/study-auth-provider";
 import { useGlobalUx } from "@/components/mobile/global-ux-provider";
-import type { MarkStatus } from "@/app/actions/exam-study.actions";
 import {
   fetchDeskStreamAction,
   recordDeskAttemptAction,
@@ -21,6 +20,7 @@ import type {
   DeskQuestionItem,
   DeskStageFilter,
   DeskTelemetrySummary,
+  OptionVerdict,
   QuestionHighlightMap,
   SelectionTraceEntry,
   SvgStroke,
@@ -29,6 +29,7 @@ import {
   applyAttemptToSummary,
   computeBubbleAdjustedStats,
   diagnoseAttempt,
+  evaluateOptionVerdictsBatch,
   toggleHighlightInMap,
 } from "@/domain/desk/telemetry-policy";
 import {
@@ -56,12 +57,12 @@ export function TabletStudyDeskClient() {
   const { isLoggedIn, setLocalPmpBalance } = useStudyAuth();
   const { theme, toggleTheme, largeFont, toggleLargeFont, openSpotlight } = useGlobalUx();
 
-  // 기본값: 대표님 맞춤 2차 중심 + Pass Autopilot
   const [stage, setStage] = useState<DeskStageFilter>("2차");
   const [subject, setSubject] = useState<string>("ALL");
   const [mode, setMode] = useState<DeskMode>("AUTOPILOT");
   const [selectedDetailCode, setSelectedDetailCode] = useState<string | null>(null);
   const [chapterDrawerOpen, setChapterDrawerOpen] = useState(false);
+  const [urlHydrated, setUrlHydrated] = useState(false);
 
   const [questions, setQuestions] = useState<DeskQuestionItem[]>([]);
   const [chapters, setChapters] = useState<DeskChapterOption[]>([]);
@@ -77,8 +78,8 @@ export function TabletStudyDeskClient() {
   const [isCorrect, setIsCorrect] = useState<boolean | null>(null);
   const [lastDiagnosis, setLastDiagnosis] = useState<DeskDiagnosis | null>(null);
   const [grantedPmp, setGrantedPmp] = useState(0);
-  const [eliminatedOptions, setEliminatedOptions] = useState<number[]>([]);
-  const [optionMarks, setOptionMarks] = useState<Record<string, MarkStatus>>({});
+  const [optionVerdicts, setOptionVerdicts] = useState<Record<string, OptionVerdict>>({});
+  const [boxVerdicts, setBoxVerdicts] = useState<Record<string, OptionVerdict>>({});
   const [highlights, setHighlights] = useState<QuestionHighlightMap>({});
   const [stickyNote, setStickyNote] = useState("");
   const [svgStrokes, setSvgStrokes] = useState<SvgStroke[]>([]);
@@ -103,6 +104,19 @@ export function TabletStudyDeskClient() {
     Boolean(currentQ) && !checked
   );
 
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const qMode = sp.get("mode");
+      const qStage = sp.get("stage");
+      const qChapter = sp.get("chapter");
+      if (qMode === "AUTOPILOT" || qMode === "WEAK_DRILL" || qMode === "SUBJECTIVE") setMode(qMode);
+      if (qStage === "2차" || qStage === "1차" || qStage === "ALL") setStage(qStage);
+      if (qChapter) setSelectedDetailCode(qChapter);
+    }
+    setUrlHydrated(true);
+  }, []);
+
   const pushToast = useCallback((msg: string) => {
     setToastMsg(msg);
     window.setTimeout(() => setToastMsg(null), 2400);
@@ -117,12 +131,8 @@ export function TabletStudyDeskClient() {
       setIsCorrect(null);
       setLastDiagnosis(null);
       setGrantedPmp(0);
-      setEliminatedOptions(q.trace.eliminatedOptions ?? []);
-      const initialMarks: Record<string, MarkStatus> = {};
-      for (const o of q.options) {
-        if (o.savedMark) initialMarks[o.id] = o.savedMark;
-      }
-      setOptionMarks(initialMarks);
+      setOptionVerdicts({});
+      setBoxVerdicts({});
       setHighlights(q.history.length > 0 ? {} : q.trace.highlights ?? {});
       setStickyNote(q.trace.stickyNote ?? "");
       setSvgStrokes(q.trace.svgStrokes ?? []);
@@ -150,16 +160,13 @@ export function TabletStudyDeskClient() {
           batchSize: 15,
           excludeQuestionIds: opts?.exclude ?? [],
         });
-
         if (!res.success) {
           setErrorMsg(res.error || "문항 스트림을 불러오지 못했습니다.");
           return;
         }
-
         setIsAuthenticated(res.isAuthenticated);
         setSummary(res.summary);
         setChapters(res.chapters);
-
         if (opts?.append && res.questions.length > 0) {
           seenIdsRef.current = [...seenIdsRef.current, ...res.questions.map((q) => q.id)];
           setQuestions((prev) => {
@@ -184,21 +191,20 @@ export function TabletStudyDeskClient() {
   );
 
   useEffect(() => {
+    if (!urlHydrated) return;
     void loadStream();
-  }, [loadStream]);
+  }, [urlHydrated, loadStream]);
 
   const overlayHighlights = useMemo<QuestionHighlightMap | null>(() => {
     if (!currentQ) return null;
     if (compareAttemptId) {
-      const target = currentQ.history.find((h) => h.id === compareAttemptId);
-      return target ? target.snapshotHighlights : null;
+      return currentQ.history.find((h) => h.id === compareAttemptId)?.snapshotHighlights ?? null;
     }
     const latestSnap = currentQ.history[0]?.snapshotHighlights;
     if (latestSnap && Object.keys(latestSnap).length > 0) return latestSnap;
-    if (Object.keys(currentQ.trace.highlights).length > 0 && currentQ.history.length > 0) {
-      return currentQ.trace.highlights;
-    }
-    return null;
+    return Object.keys(currentQ.trace.highlights).length > 0 && currentQ.history.length > 0
+      ? currentQ.trace.highlights
+      : null;
   }, [currentQ, compareAttemptId]);
 
   const handleSelectOption = (optNum: number) => {
@@ -212,41 +218,39 @@ export function TabletStudyDeskClient() {
   const handleSaveTraceOnly = async () => {
     if (!currentQ || savingTrace) return;
     setSavingTrace(true);
-    const res = await saveQuestionTraceAction({
-      questionId: currentQ.id,
-      highlights,
-      eliminatedOptions,
-      stickyNote,
-      svgStrokes,
-    });
+    const xNums = currentQ.options
+      .filter((o) => optionVerdicts[o.id] === "X")
+      .map((o) => o.optionNumber);
+    const res = await saveQuestionTraceAction({ questionId: currentQ.id, highlights, eliminatedOptions: xNums, stickyNote, svgStrokes });
     setSavingTrace(false);
-    if (!res.authenticated) {
-      pushToast("임시 반영됨 · 로그인하면 클라우드에 영구 저장됩니다.");
-      return;
-    }
-    pushToast(res.success ? "어절 형광펜·포스트잇 흔적을 저장했습니다." : res.error || "저장 실패");
+    pushToast(!res.authenticated ? "임시 반영됨 · 로그인하면 클라우드에 영구 저장됩니다." : res.success ? "어절 형광펜·포스트잇 흔적을 저장했습니다." : res.error || "저장 실패");
   };
 
   const handleSubmitAnswer = async (confidence: DeskConfidence) => {
     if (!currentQ || checked || submitting) return;
+    if (currentQ.questionType === "OBJECTIVE" && selectedOption === null) return;
 
-    let gradedCorrect = false;
-    if (currentQ.questionType === "OBJECTIVE") {
-      if (selectedOption === null) return;
-      gradedCorrect = currentQ.correctOptions.includes(selectedOption);
-    } else {
-      const slots = extractSubjectiveSlots(
-        currentQ.subjectiveAnswer,
-        currentQ.questionText,
-        currentQ.boxContent
-      );
-      gradedCorrect = Boolean(
-        gradeSubjectiveBySlots(subjectiveInput, currentQ.subjectiveAnswer, slots).isAllCorrect
-      );
+    const gradedCorrect =
+      currentQ.questionType === "OBJECTIVE"
+        ? currentQ.correctOptions.includes(selectedOption as number)
+        : Boolean(
+            gradeSubjectiveBySlots(
+              subjectiveInput,
+              currentQ.subjectiveAnswer,
+              extractSubjectiveSlots(currentQ.subjectiveAnswer, currentQ.questionText, currentQ.boxContent)
+            ).isAllCorrect
+          );
+
+    const optIdsByNum: Record<number, string> = {};
+    const optCorrectMap: Record<string, boolean> = {};
+    for (const o of currentQ.options) {
+      optIdsByNum[o.optionNumber] = o.id;
+      optCorrectMap[o.id] = o.isCorrect;
     }
 
     const elapsedMs = activeMsRef.current;
     const changes = selectionChangesRef.current;
+    const localVerdicts = evaluateOptionVerdictsBatch({ optionVerdicts, optionCorrectMap: optCorrectMap });
     const instantDiag = diagnoseAttempt({
       isCorrect: gradedCorrect,
       confidence,
@@ -254,6 +258,8 @@ export function TabletStudyDeskClient() {
       selectionChanges: changes,
       questionType: currentQ.questionType,
       hadPriorRealSkill: currentQ.history.some((h) => h.diagnosis === "REAL_SKILL"),
+      triangleCount: localVerdicts.triangleCount,
+      illusionOptionCount: localVerdicts.illusionOptionCount,
     });
 
     setChecked(true);
@@ -261,8 +267,7 @@ export function TabletStudyDeskClient() {
     setLastDiagnosis(instantDiag);
     setSubmitting(true);
 
-    const optIdsByNum: Record<number, string> = {};
-    for (const o of currentQ.options) optIdsByNum[o.optionNumber] = o.id;
+    const xNums = currentQ.options.filter((o) => optionVerdicts[o.id] === "X").map((o) => o.optionNumber);
 
     try {
       const res = await recordDeskAttemptAction({
@@ -277,8 +282,10 @@ export function TabletStudyDeskClient() {
         firstPickMs: firstPickMsRef.current,
         selectionChanges: changes,
         selectionTrace: selectionTraceRef.current,
-        eliminatedOptions,
-        optionMarks,
+        eliminatedOptions: xNums,
+        optionMarks: localVerdicts.masteryByOptionId,
+        optionVerdicts,
+        optionCorrectMap: optCorrectMap,
         highlights,
         stickyNote,
         svgStrokes,
@@ -298,6 +305,7 @@ export function TabletStudyDeskClient() {
           questionType: currentQ.questionType,
           isFirstEverAttempt: currentQ.history.length === 0,
           elapsedMs,
+          verdictRecords: res.verdictRecords ?? localVerdicts.records,
         })
       );
 
@@ -312,7 +320,7 @@ export function TabletStudyDeskClient() {
         diagnosis: finalDiag,
         activeMs: elapsedMs,
         selectionChanges: changes,
-        eliminatedOptions,
+        eliminatedOptions: xNums,
         snapshotHighlights: highlights,
         createdAt: new Date().toISOString(),
       };
@@ -325,7 +333,7 @@ export function TabletStudyDeskClient() {
                 trace: {
                   highlights,
                   roundLayers: { ...q.trace.roundLayers, [String(newHistoryItem.attemptNo)]: highlights },
-                  eliminatedOptions,
+                  eliminatedOptions: xNums,
                   stickyNote,
                   svgStrokes,
                 },
@@ -340,9 +348,8 @@ export function TabletStudyDeskClient() {
 
   const handleNextQuestion = () => {
     if (index + 1 < questions.length) {
-      const nextIdx = index + 1;
-      setIndex(nextIdx);
-      hydrateQuestionState(questions[nextIdx]);
+      setIndex(index + 1);
+      hydrateQuestionState(questions[index + 1]);
     } else {
       void loadStream({ append: true, exclude: [...seenIdsRef.current] });
     }
@@ -360,19 +367,9 @@ export function TabletStudyDeskClient() {
         activeChapter={activeChapter}
         theme={theme}
         largeFont={largeFont}
-        onChangeStage={(st) => {
-          setStage(st);
-          setSubject("ALL");
-          setSelectedDetailCode(null);
-        }}
-        onChangeSubject={(subj) => {
-          setSubject(subj);
-          setSelectedDetailCode(null);
-        }}
-        onChangeMode={(m) => {
-          setSelectedDetailCode(null);
-          setMode(m);
-        }}
+        onChangeStage={(st) => { setStage(st); setSubject("ALL"); setSelectedDetailCode(null); }}
+        onChangeSubject={(subj) => { setSubject(subj); setSelectedDetailCode(null); }}
+        onChangeMode={(m) => { setSelectedDetailCode(null); setMode(m); }}
         onOpenChapterDrawer={() => setChapterDrawerOpen(true)}
         onOpenSpotlight={() => openSpotlight()}
         onToggleLargeFont={toggleLargeFont}
@@ -381,13 +378,8 @@ export function TabletStudyDeskClient() {
 
       {!isAuthenticated && (
         <div className="bg-[var(--hp-brand-soft)] border-b border-[var(--hp-brand-border)] px-4 py-2 text-center text-xs text-[var(--hp-text)] flex items-center justify-center gap-2 print:hidden">
-          <span>
-            체험 모드입니다. 로그인하면 풀이시간·위장정답·어절 형광펜 흔적이 클라우드에 영구 저장됩니다.
-          </span>
-          <Link
-            href="/auth/login?next=/study/desk"
-            className="px-2.5 py-1 rounded-lg hp-cta-brand text-[11px] font-bold shrink-0"
-          >
+          <span>체험 모드입니다. 로그인하면 풀이시간·O·△·X 판정·형광펜 흔적이 클라우드에 영구 저장됩니다.</span>
+          <Link href="/auth/login?next=/study/desk" className="px-2.5 py-1 rounded-lg hp-cta-brand text-[11px] font-bold shrink-0">
             로그인
           </Link>
         </div>
@@ -413,9 +405,8 @@ export function TabletStudyDeskClient() {
             <button
               type="button"
               onClick={() => {
-                if (errorMsg) {
-                  void loadStream();
-                } else {
+                if (errorMsg) void loadStream();
+                else {
                   setSelectedDetailCode(null);
                   setSubject("ALL");
                   setMode("AUTOPILOT");
@@ -439,8 +430,8 @@ export function TabletStudyDeskClient() {
               subjectiveInput={subjectiveInput}
               checked={checked}
               isCorrect={isCorrect}
-              eliminatedOptions={eliminatedOptions}
-              optionMarks={optionMarks}
+              optionVerdicts={optionVerdicts}
+              boxVerdicts={boxVerdicts}
               highlights={highlights}
               overlayHighlights={overlayHighlights}
               showPriorOverlay={showPriorOverlay}
@@ -462,16 +453,17 @@ export function TabletStudyDeskClient() {
                 setHighlights((prev) => toggleHighlightInMap(prev, zone, tok))
               }
               onSelectOption={handleSelectOption}
-              onToggleEliminate={(optNum) =>
-                setEliminatedOptions((prev) =>
-                  prev.includes(optNum) ? prev.filter((n) => n !== optNum) : [...prev, optNum]
-                )
-              }
-              onToggleOptionMark={(optId, mark) =>
-                setOptionMarks((prev) => {
+              onToggleOptionVerdict={(optId, v) =>
+                setOptionVerdicts((prev) => {
                   const next = { ...prev };
-                  if (next[optId] === mark) delete next[optId];
-                  else next[optId] = mark;
+                  if (next[optId] === v) delete next[optId]; else next[optId] = v;
+                  return next;
+                })
+              }
+              onToggleBoxVerdict={(lbl, v) =>
+                setBoxVerdicts((prev) => {
+                  const next = { ...prev };
+                  if (next[lbl] === v) delete next[lbl]; else next[lbl] = v;
                   return next;
                 })
               }
@@ -494,24 +486,14 @@ export function TabletStudyDeskClient() {
               onSaveStickyNote={() => void handleSaveTraceOnly()}
               savingTrace={savingTrace}
               compareAttemptId={compareAttemptId}
-              onSelectCompareAttempt={(attempt) => {
-                if (!attempt) {
-                  setCompareAttemptId(null);
-                  setShowPriorOverlay(false);
-                  return;
-                }
-                setCompareAttemptId(attempt.id);
-                setShowPriorOverlay(true);
+              onSelectCompareAttempt={(a) => {
+                setCompareAttemptId(a ? a.id : null);
+                setShowPriorOverlay(Boolean(a));
               }}
               onOpenTheory={setTheoryTarget}
-              onSubmitFeedback={async (category, note) => {
-                const res = await submitQuestionFeedbackAction({
-                  questionId: currentQ.id,
-                  category,
-                  note,
-                });
-                return res.message;
-              }}
+              onSubmitFeedback={async (category, note) =>
+                (await submitQuestionFeedbackAction({ questionId: currentQ.id, category, note })).message
+              }
             />
           </div>
         )}

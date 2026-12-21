@@ -9,6 +9,7 @@ import {
   Building2,
   CheckCircle2,
   FileText,
+  LayoutPanelLeft,
   Menu,
   MessageSquare,
   Monitor,
@@ -66,8 +67,9 @@ export function MobileAppShell({
   // 현직 소장 Pro View 영역은 기존 동작·색상 100% 보존
   const isProShell = pathname.startsWith("/pro") || isProMode;
 
-  // v2 수험생 모드 하단 4대 탭: 오늘 코칭 · 회독·기출 · 약점 O/X · 분석·연동
+  // v2 수험생 모드 하단 5대 탭: 오늘 코칭 · 데스크 · 회독·기출 · 약점 O/X · 분석
   const isHomeTab = pathname === "/" && !isProShell;
+  const isDeskTab = pathname.startsWith("/study/desk");
   const isStudyTab =
     pathname.startsWith("/study/planner") ||
     pathname.startsWith("/planner") ||
@@ -205,6 +207,17 @@ export function MobileAppShell({
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
+              {!isProShell && !isDeskTab && (
+                <Link
+                  href="/study/desk"
+                  className="h-8 px-2.5 rounded-lg hp-cta-brand text-[11px] font-bold flex items-center gap-1 transition shrink-0"
+                  title="태블릿 합격 스터디 데스크 바로가기"
+                >
+                  <LayoutPanelLeft className="w-3.5 h-3.5 stroke-[2]" />
+                  <span>데스크</span>
+                </Link>
+              )}
+
               <button
                 type="button"
                 onClick={() => openSpotlight()}
@@ -372,9 +385,15 @@ export function MobileAppShell({
               })}
             </div>
           ) : (
-            <div className="grid grid-cols-4 items-center px-2 pt-1.5 pb-1">
+            <div className="grid grid-cols-5 items-center px-1 pt-1.5 pb-1">
               {[
                 { href: "/", label: "오늘 코칭", icon: Sparkles, active: isHomeTab },
+                {
+                  href: "/study/desk",
+                  label: "데스크",
+                  icon: LayoutPanelLeft,
+                  active: isDeskTab,
+                },
                 {
                   href: "/study/planner",
                   label: "회독·기출",
@@ -389,7 +408,7 @@ export function MobileAppShell({
                 },
                 {
                   href: "/study/stats",
-                  label: "분석·연동",
+                  label: "분석",
                   icon: BarChart3,
                   active: isAnalysisTab,
                 },

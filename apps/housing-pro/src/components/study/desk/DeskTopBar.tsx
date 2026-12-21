@@ -136,10 +136,15 @@ export function DeskTopBar({
           <button
             type="button"
             onClick={onToggleTheme}
-            className="w-10 h-10 rounded-xl border border-[var(--hp-border)] flex items-center justify-center text-[var(--hp-text-2)]"
-            title="다크/라이트 전환"
+            className={`min-h-[40px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition ${
+              theme === "dark"
+                ? "bg-amber-400/15 border-amber-400/45 text-amber-300"
+                : "bg-[var(--hp-bg)] border-[var(--hp-border-strong)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+            }`}
+            title={theme === "dark" ? "라이트모드로 전환" : "다크모드로 전환"}
           >
             {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            <span>{theme === "dark" ? "라이트" : "다크"}</span>
           </button>
 
           <button

@@ -1,13 +1,9 @@
 "use server";
 
 import { supabaseAdmin } from "@/lib/supabase";
-import {
-  ensurePosmulUserLinked,
-  makeUserOwnerKey,
-  resolveAuthenticatedUser,
-} from "@/lib/auth-provision";
-import { recordLoungeActivityForUser } from "@/lib/lounge-server";
+import { resolveAuthenticatedUser } from "@/lib/auth-provision";
 import { loadDeskStreamFromDb } from "@/lib/study-desk-loader";
+import { syncDeskAttemptSideEffects } from "@/lib/study-desk-sync";
 import type { MarkStatus } from "@/app/actions/exam-study.actions";
 import type {
   AttemptHistoryItem,
@@ -18,6 +14,8 @@ import type {
   DeskQuestionItem,
   DeskStageFilter,
   DeskTelemetrySummary,
+  OptionVerdict,
+  OptionVerdictRecord,
   QuestionHighlightMap,
   SelectionTraceEntry,
   SvgStroke,
@@ -25,11 +23,10 @@ import type {
 import {
   computeBubbleAdjustedStats,
   diagnoseAttempt,
+  evaluateOptionVerdictsBatch,
 } from "@/domain/desk/telemetry-policy";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const VERTICAL_DAILY_MAX_PMP = 300;
-const DESK_SOLVE_PMP = 5;
 
 export interface FetchDeskStreamInput {
   stage?: DeskStageFilter;
@@ -67,11 +64,7 @@ export async function fetchDeskStreamAction(
       excludeQuestionIds: input.excludeQuestionIds ?? [],
     });
 
-    return {
-      success: true,
-      isAuthenticated: Boolean(user),
-      ...loaded,
-    };
+    return { success: true, isAuthenticated: Boolean(user), ...loaded };
   } catch (err) {
     return {
       success: false,
@@ -102,6 +95,10 @@ export interface RecordDeskAttemptInput {
   selectionTrace: SelectionTraceEntry[];
   eliminatedOptions: number[];
   optionMarks: Record<string, MarkStatus>;
+  /** 수험생이 풀이 중 각 선지에 체크한 O / △ / X 정오 판정 */
+  optionVerdicts?: Record<string, OptionVerdict>;
+  /** 선지 ID별 실제 정오 맵 (O·△·X 자동 대조용) */
+  optionCorrectMap?: Record<string, boolean>;
   highlights: QuestionHighlightMap;
   stickyNote: string;
   svgStrokes: SvgStroke[];
@@ -110,7 +107,7 @@ export interface RecordDeskAttemptInput {
 }
 
 /**
- * 문항 제출 시 누적 이벤트 로그 기록 + 회독별 흔적 레이어 보존 + 기존 O/★/X DB 호환 동기화 + 성실 풀이 PMP 적립
+ * 문항 제출 시 누적 이벤트 로그 + O·△·X 선지 대조 저장 + 회독별 흔적 레이어 + O/X 복습 및 PMP 동기화
  */
 export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Promise<{
   success: boolean;
@@ -120,10 +117,15 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
   grantedPmp: number;
   newBalance?: number;
   savedEvent?: AttemptHistoryItem;
+  verdictRecords: OptionVerdictRecord[];
   error?: string;
 }> {
   const safeActiveMs = Math.max(0, Math.min(3_600_000, Math.floor(input.activeMs)));
   const safeChanges = Math.max(0, Math.min(50, Math.floor(input.selectionChanges)));
+  const verdictEval = evaluateOptionVerdictsBatch({
+    optionVerdicts: input.optionVerdicts,
+    optionCorrectMap: input.optionCorrectMap,
+  });
 
   const localDiagnosis = diagnoseAttempt({
     isCorrect: input.isCorrect,
@@ -131,6 +133,8 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
     activeMs: safeActiveMs,
     selectionChanges: safeChanges,
     questionType: input.questionType,
+    triangleCount: verdictEval.triangleCount,
+    illusionOptionCount: verdictEval.illusionOptionCount,
   });
 
   if (!UUID_RE.test(input.questionId)) {
@@ -140,6 +144,7 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
       attemptNo: 1,
       diagnosis: localDiagnosis,
       grantedPmp: 0,
+      verdictRecords: verdictEval.records,
       error: "유효하지 않은 문항 ID입니다.",
     };
   }
@@ -153,6 +158,7 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
         attemptNo: 1,
         diagnosis: localDiagnosis,
         grantedPmp: 0,
+        verdictRecords: verdictEval.records,
       };
     }
 
@@ -185,11 +191,20 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
       selectionChanges: safeChanges,
       questionType: input.questionType,
       hadPriorRealSkill,
+      triangleCount: verdictEval.triangleCount,
+      illusionOptionCount: verdictEval.illusionOptionCount,
     });
 
     const nowIso = new Date().toISOString();
     const trimmedNote = input.stickyNote.trim().slice(0, 500);
     const trimmedStrokes = (input.svgStrokes ?? []).slice(0, 60);
+    const derivedEliminated = Object.entries(input.optionIdsByNumber)
+      .filter(([, optId]) => input.optionVerdicts?.[optId] === "X")
+      .map(([num]) => Number(num));
+    const savedEliminated =
+      derivedEliminated.length > 0 ? derivedEliminated : (input.eliminatedOptions ?? []);
+    const storedOptionMarks =
+      Object.keys(verdictEval.recordMap).length > 0 ? verdictEval.recordMap : (input.optionMarks ?? {});
 
     // 1. Append-Only 텔레메트리 이벤트 저장
     const { data: insertedEv, error: evErr } = await supabaseAdmin
@@ -209,8 +224,8 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
         first_pick_ms: input.firstPickMs !== null ? Math.max(0, Math.floor(input.firstPickMs)) : null,
         selection_changes: safeChanges,
         selection_trace: (input.selectionTrace ?? []).slice(0, 30),
-        eliminated_options: input.eliminatedOptions ?? [],
-        option_marks: input.optionMarks ?? {},
+        eliminated_options: savedEliminated,
+        option_marks: storedOptionMarks,
         snapshot_highlights: input.highlights ?? {},
         created_at: nowIso,
       })
@@ -224,6 +239,7 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
         attemptNo,
         diagnosis,
         grantedPmp: 0,
+        verdictRecords: verdictEval.records,
         error: evErr.message,
       };
     }
@@ -243,7 +259,7 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
           question_id: input.questionId,
           highlights: input.highlights ?? {},
           round_layers: nextRoundLayers,
-          eliminated_options: input.eliminatedOptions ?? [],
+          eliminated_options: savedEliminated,
           sticky_note: trimmedNote || null,
           svg_strokes: trimmedStrokes,
           updated_at: nowIso,
@@ -251,122 +267,26 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
         { onConflict: "user_id,question_id" }
       );
 
-    // 3. 기존 study_question_logs & study_option_logs 호환 동기화 (/study/ox · /study/stats 자동 연동)
-    const ownerKey = makeUserOwnerKey(user.id);
-    const derivedQMark: MarkStatus =
-      diagnosis === "REAL_SKILL" || diagnosis === "SLOW_CORRECT"
-        ? "O"
-        : diagnosis === "DISGUISED_CORRECT"
-          ? "STAR"
-          : "X";
-
-    await supabaseAdmin
-      .schema("vertical_housing")
-      .from("study_question_logs")
-      .upsert(
-        {
-          client_key: ownerKey,
-          user_id: user.id,
-          set_key: `DESK::${input.mode}`,
-          question_id: input.questionId,
-          selected_option: input.selectedOption,
-          subjective_input: input.subjectiveInput?.trim() || null,
-          is_correct: input.isCorrect,
-          question_mark: derivedQMark,
-          box_marks: {},
-          updated_at: nowIso,
-        },
-        { onConflict: "client_key,question_id" }
-      );
-
-    const optRowsToUpsert: Array<{
-      client_key: string;
-      user_id: string;
-      question_id: string;
-      option_id: string;
-      mark_status: MarkStatus;
-      mastered_by_ox: boolean;
-      updated_at: string;
-    }> = [];
-
-    const addedOptIds = new Set<string>();
-    for (const [optId, mark] of Object.entries(input.optionMarks ?? {})) {
-      if (!UUID_RE.test(optId)) continue;
-      addedOptIds.add(optId);
-      optRowsToUpsert.push({
-        client_key: ownerKey,
-        user_id: user.id,
-        question_id: input.questionId,
-        option_id: optId,
-        mark_status: mark,
-        mastered_by_ox: false,
-        updated_at: nowIso,
-      });
-    }
-
-    if (diagnosis === "DISGUISED_CORRECT" || !input.isCorrect) {
-      const targetOptNums = new Set<number>([
-        ...input.correctOptions,
-        ...(input.selectedOption ? [input.selectedOption] : []),
-      ]);
-      for (const num of targetOptNums) {
-        const optId = input.optionIdsByNumber[num];
-        if (optId && UUID_RE.test(optId) && !addedOptIds.has(optId)) {
-          addedOptIds.add(optId);
-          optRowsToUpsert.push({
-            client_key: ownerKey,
-            user_id: user.id,
-            question_id: input.questionId,
-            option_id: optId,
-            mark_status: "STAR",
-            mastered_by_ox: false,
-            updated_at: nowIso,
-          });
-        }
-      }
-    }
-
-    if (optRowsToUpsert.length > 0) {
-      await supabaseAdmin
-        .schema("vertical_housing")
-        .from("study_option_logs")
-        .upsert(optRowsToUpsert, { onConflict: "client_key,option_id" });
-    }
-
-    // 4. 성실 풀이 검증(최소 3초 이상 또는 주관식) + 정답 시 코어 경제 엔진 PMP 지급 (일일 300 Cap)
-    let grantedPmp = 0;
-    let newBalance: number | undefined;
-    const isSincere = safeActiveMs >= 3000 || input.questionType === "SUBJECTIVE";
-
-    if (input.isCorrect && isSincere) {
-      try {
-        await ensurePosmulUserLinked(user);
-        const { data: rpcResult } = await supabaseAdmin
-          .schema("economy")
-          .rpc("grant_vertical_pmp_capped", {
-            p_user_id: user.id,
-            p_requested_pmp: DESK_SOLVE_PMP,
-            p_daily_cap: VERTICAL_DAILY_MAX_PMP,
-            p_tx_type: "VERTICAL_HOUSING_STUDY",
-            p_description: `태블릿 스터디 데스크 성실 풀이 (${diagnosis})`,
-            p_metadata: { source: "housing-pro-desk", diagnosis, active_ms: safeActiveMs },
-          });
-        const row = Array.isArray(rpcResult) ? rpcResult[0] : rpcResult;
-        grantedPmp = Number(row?.granted_pmp ?? 0);
-        if (row?.new_pmp_balance !== undefined) {
-          newBalance = Number(row.new_pmp_balance);
-        }
-      } catch {
-        // 원장 오류는 학습 저장을 막지 않음
-      }
-
-      void recordLoungeActivityForUser({
-        userId: user.id,
-        activityType: "OX_GRADUATED",
-        count: 1,
-        summaryText: "태블릿 스터디 데스크 2차 기출 1문항 정복",
-      }).catch(() => {});
-    }
+    // 3. 기존 O/X 복습 DB 동기화 + 성실 풀이 PMP 적립 + 라운지 활동 기록
+    const effectiveOptionMarks: Record<string, MarkStatus> = {
+      ...(input.optionMarks ?? {}),
+      ...verdictEval.masteryByOptionId,
+    };
+    const { grantedPmp, newBalance } = await syncDeskAttemptSideEffects({
+      user,
+      questionId: input.questionId,
+      questionType: input.questionType,
+      mode: input.mode,
+      selectedOption: input.selectedOption,
+      subjectiveInput: input.subjectiveInput,
+      isCorrect: input.isCorrect,
+      diagnosis,
+      safeActiveMs,
+      effectiveOptionMarks,
+      correctOptions: input.correctOptions,
+      optionIdsByNumber: input.optionIdsByNumber,
+      nowIso,
+    });
 
     return {
       success: true,
@@ -375,6 +295,7 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
       diagnosis,
       grantedPmp,
       newBalance,
+      verdictRecords: verdictEval.records,
       savedEvent: {
         id: insertedEv.id,
         attemptNo,
@@ -386,7 +307,7 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
         diagnosis,
         activeMs: safeActiveMs,
         selectionChanges: safeChanges,
-        eliminatedOptions: input.eliminatedOptions ?? [],
+        eliminatedOptions: savedEliminated,
         snapshotHighlights: input.highlights ?? {},
         createdAt: insertedEv.created_at,
       },
@@ -398,13 +319,14 @@ export async function recordDeskAttemptAction(input: RecordDeskAttemptInput): Pr
       attemptNo: 1,
       diagnosis: localDiagnosis,
       grantedPmp: 0,
+      verdictRecords: verdictEval.records,
       error: err instanceof Error ? err.message : "풀이 기록 저장 실패",
     };
   }
 }
 
 /**
- * 문항 흔적(어절 형광펜 · 포스트잇 메모 · 취소선 · SVG 낙서)만 단독 저장
+ * 문항 흔적(어절 형광펜 · 포스트잇 메모 · X 소거 · SVG 낙서)만 단독 저장
  */
 export async function saveQuestionTraceAction(input: {
   questionId: string;

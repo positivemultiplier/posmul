@@ -25,6 +25,7 @@ import {
 } from "@/domain/desk/desk-types";
 import {
   computeBubbleAdjustedStats,
+  computeVerdictAnalytics,
   type AttemptMetricSample,
 } from "@/domain/desk/telemetry-policy";
 import {
@@ -64,6 +65,7 @@ interface RawEventRow {
   active_ms: number;
   selection_changes: number;
   eliminated_options: number[] | null;
+  option_marks: Record<string, unknown> | null;
   snapshot_highlights: QuestionHighlightMap | null;
   created_at: string;
 }
@@ -115,6 +117,7 @@ export async function loadDeskStreamFromDb(
   // 로그인 유저의 시도 이벤트 조회 (최근 2,000건)
   const latestByQuestion = new Map<string, LatestAttemptSnapshot>();
   const historyByQuestion = new Map<string, AttemptHistoryItem[]>();
+  const eventOptionMarksList: Array<Record<string, unknown> | null> = [];
   let totalAttempts = 0;
 
   if (userId) {
@@ -122,7 +125,7 @@ export async function loadDeskStreamFromDb(
       .schema("vertical_housing")
       .from("study_attempt_events")
       .select(
-        "id, question_id, attempt_no, mode, selected_option, subjective_input, is_correct, confidence, diagnosis, active_ms, selection_changes, eliminated_options, snapshot_highlights, created_at"
+        "id, question_id, attempt_no, mode, selected_option, subjective_input, is_correct, confidence, diagnosis, active_ms, selection_changes, eliminated_options, option_marks, snapshot_highlights, created_at"
       )
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
@@ -132,6 +135,7 @@ export async function loadDeskStreamFromDb(
     totalAttempts = events.length;
 
     for (const ev of events) {
+      if (ev.option_marks) eventOptionMarksList.push(ev.option_marks);
       if (!latestByQuestion.has(ev.question_id)) {
         latestByQuestion.set(ev.question_id, {
           questionId: ev.question_id,
@@ -222,11 +226,13 @@ export async function loadDeskStreamFromDb(
   }
 
   const chapters = Array.from(chapterMap.values()).sort((a, b) => a.globalOrder - b.globalOrder);
+  const verdictAnalytics = computeVerdictAnalytics(eventOptionMarksList);
   const summary = computeBubbleAdjustedStats({
     latestSamples: latestStageSamples,
     totalAttempts,
     totalCatalogCount: stageRows.length,
     targetPassScore: stage === "2차" ? 80 : 60,
+    verdictAnalytics,
   });
 
   const planned = planDeskQueue({

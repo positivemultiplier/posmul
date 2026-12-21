@@ -7,6 +7,33 @@ import type {
 
 export type DeskConfidence = "SURE" | "UNSURE" | "GUESS";
 
+/** 수험생이 풀이 중 각 선지·<보기> 항목 옆에 체크하는 정오 판정 (O: 옳음 / TRIANGLE: △ 긴가민가 / X: 틀림) */
+export type OptionVerdict = "O" | "TRIANGLE" | "X";
+
+export interface OptionVerdictRecord {
+  v: OptionVerdict;
+  actual: boolean;
+  outcome: "EXACT" | "UNSURE" | "ILLUSION";
+}
+
+export interface VerdictAnalyticsSummary {
+  totalJudged: number;
+  exactCount: number;
+  triangleCount: number;
+  /** 내 판정 O ≠ 실제 X (거짓 함정에 속음) */
+  trapFooledCount: number;
+  /** 내 판정 X ≠ 실제 O (맞는 지문을 과잉 의심해 지움) */
+  overDoubtCount: number;
+  /** 확신 판정(O/X) 중 실제 지문 정오와 일치한 비율(%) */
+  verdictAccuracyPct: number | null;
+  /** 전체 판정 중 세모(△) 비중(%) */
+  triangleRatePct: number;
+  /** 한 문항에서 3개 이상 선지를 판정하고 세모·착각 0건으로 완전 정복한 문항 수 */
+  cleanSweepCount: number;
+  /** 함정 취약 / 과잉 의심 / △ 의존도 성향별 1줄 코칭 */
+  biasAdvice: string;
+}
+
 export type DeskDiagnosis =
   | "REAL_SKILL"
   | "SLOW_CORRECT"
@@ -131,6 +158,7 @@ export interface DeskTelemetrySummary {
     unlearned: number;
   };
   targetPassScore: number;
+  verdictAnalytics: VerdictAnalyticsSummary;
 }
 
 export interface DeskChapterOption {
