@@ -4,11 +4,10 @@ import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  BarChart2,
+  BarChart3,
+  BookOpen,
   Building2,
-  CalendarCheck2,
-  Clock,
-  FileCheck2,
+  CheckCircle2,
   FileText,
   Menu,
   MessageSquare,
@@ -16,14 +15,13 @@ import {
   Moon,
   Pause,
   Play,
-  Plus,
   Search,
   ShieldAlert,
   Smartphone,
+  Sparkles,
   Square,
   Sun,
   TrendingUp,
-  Users,
 } from "lucide-react";
 import { setSavedPersonaMode } from "@/lib/pro-workspace-store";
 import { useGlobalUx } from "@/components/mobile/global-ux-provider";
@@ -32,25 +30,25 @@ import { useStudyCurriculum } from "@/lib/study-curriculum-store";
 import { diffDaysISO } from "@/data/study-textbooks";
 import { formatClockHHMMSS } from "@/lib/study-theme";
 import { StudyMenuDrawer } from "@/components/mobile/study-menu-drawer";
-import { StudyFabSheet } from "@/components/mobile/study-fab-sheet";
 
 interface MobileAppShellProps {
   children: ReactNode;
   isProMode?: boolean;
   onSelectProMode?: (pro: boolean) => void;
   activeStudyCount?: number;
+  defaultWideView?: boolean;
 }
 
 export function MobileAppShell({
   children,
   isProMode = false,
   onSelectProMode,
+  defaultWideView = false,
 }: MobileAppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [isWideView, setIsWideView] = useState(false);
+  const [isWideView, setIsWideView] = useState(defaultWideView);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isFabOpen, setIsFabOpen] = useState(false);
   const [shellToast, setShellToast] = useState<string | null>(null);
 
   const { isLoggedIn, profile } = useStudyAuth();
@@ -68,23 +66,20 @@ export function MobileAppShell({
   // 현직 소장 Pro View 영역은 기존 동작·색상 100% 보존
   const isProShell = pathname.startsWith("/pro") || isProMode;
 
-  // Power J 스터디앱 하단 5대 탭: 타이머 · 플래너 · 스터디룸 · 기출·볼트 · 통계
-  const isTimerTab = pathname === "/" && !isProShell;
-  const isPlannerTab =
+  // v2 수험생 모드 하단 4대 탭: 오늘 코칭 · 회독·기출 · 약점 O/X · 분석·연동
+  const isHomeTab = pathname === "/" && !isProShell;
+  const isStudyTab =
     pathname.startsWith("/study/planner") ||
     pathname.startsWith("/planner") ||
-    pathname.startsWith("/study/books");
-  const isStudyRoomTab = pathname.startsWith("/study-room");
-  const isPracticeTab =
     pathname.startsWith("/study/solve") ||
-    pathname.startsWith("/study/ox") ||
-    pathname.startsWith("/study/graph") ||
-    pathname.startsWith("/scan");
-  const isStatsTab =
+    pathname.startsWith("/study/books");
+  const isWeakOxTab =
+    pathname.startsWith("/study/ox") || pathname.startsWith("/scan");
+  const isAnalysisTab =
     pathname.startsWith("/study/stats") ||
-    pathname.startsWith("/garden") ||
-    pathname.startsWith("/archive") ||
-    pathname.startsWith("/ai-gardener");
+    pathname.startsWith("/study/graph") ||
+    pathname.startsWith("/ai-gardener") ||
+    pathname.startsWith("/archive");
 
   // 소장 Pro 5탭
   const isProHomeTab = pathname === "/pro";
@@ -108,18 +103,17 @@ export function MobileAppShell({
       if (isProCommunityTab) return "소장Pro · 커뮤니티";
       return "소장Pro · 단지홈";
     }
-    if (pathname === "/") return "타이머 · 순공";
-    if (pathname.startsWith("/garden")) return "나의 사과나무 정원";
-    if (pathname.startsWith("/study/solve")) return "기출 · 볼트 풀이";
-    if (pathname.startsWith("/study/ox")) return "선지 O/X 집중복습";
-    if (pathname.startsWith("/study/graph")) return "볼트 · 지식그래프";
-    if (pathname.startsWith("/scan")) return "종이책 AI 스캔";
+    if (pathname === "/") return "오늘 코칭";
+    if (pathname.startsWith("/scan")) return "AI 라이브 회독 코치";
+    if (pathname.startsWith("/study/solve")) return "기출 20제 실전";
+    if (pathname.startsWith("/study/ox")) return "약점 O/X 드릴";
+    if (pathname.startsWith("/study/graph")) return "기출 지식그래프";
     if (pathname.startsWith("/study/books")) return "교재 · 목차 관리";
-    if (isPlannerTab) return "플래너 · 10분 타임라인";
-    if (isStudyRoomTab) return "스터디룸 · 순공 랭킹";
-    if (pathname.startsWith("/ai-gardener")) return "AI 학습 코치";
-    if (pathname.startsWith("/archive")) return "노력 증명서 아카이브";
-    if (pathname.startsWith("/study/stats")) return "학습 통계 · 일치율";
+    if (pathname.startsWith("/study/planner") || pathname.startsWith("/planner"))
+      return "69단원 회독표";
+    if (pathname.startsWith("/ai-gardener")) return "AI 코치 · 외부 연동";
+    if (pathname.startsWith("/archive")) return "학습 아카이브";
+    if (pathname.startsWith("/study/stats")) return "분석 · 외부 연동";
     if (pathname.startsWith("/study/more")) return "설정 · 메뉴";
     return "pro.posmul.com";
   }, [
@@ -128,8 +122,6 @@ export function MobileAppShell({
     isProDocsTab,
     isProPredictTab,
     isProCommunityTab,
-    isPlannerTab,
-    isStudyRoomTab,
     pathname,
   ]);
 
@@ -339,36 +331,17 @@ export function MobileAppShell({
         )}
 
         {/* 본문 영역 */}
-        <main className="flex-1 flex flex-col pb-24">{children}</main>
+        <main className="flex-1 flex flex-col pb-20">{children}</main>
 
-        {/* 우하단 스마트 플로팅 + 버튼 (Study 전용) */}
-        {!isProShell && (
-          <div
-            className={`fixed bottom-[76px] left-1/2 -translate-x-1/2 w-full pointer-events-none z-40 px-4 flex justify-end ${
-              isWideView ? "max-w-5xl" : "max-w-[460px]"
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => setIsFabOpen(true)}
-              className="pointer-events-auto w-12 h-12 rounded-full hp-cta-brand border border-emerald-300/35 flex items-center justify-center hover:scale-[1.04] active:scale-95 transition"
-              aria-label="빠른 기록 및 실행"
-            >
-              <Plus className="w-5 h-5 stroke-[2.2]" />
-            </button>
-          </div>
-        )}
-
-        {/* 하단 고정 5탭 네비게이션 */}
+        {/* 하단 고정 네비게이션 (수험생 4탭 / 소장Pro 5탭) */}
         <nav
           className={`fixed bottom-0 left-1/2 -translate-x-1/2 w-full z-40 border-t backdrop-blur-md pb-safe ${
             isProShell
               ? "bg-[#0D1426]/95 border-white/[0.08]"
-              : "bg-[var(--hp-bg)]/94 border-[var(--hp-border)]"
+              : "bg-[var(--hp-surface)]/95 border-[var(--hp-border)]"
           } ${isWideView ? "max-w-5xl" : "max-w-[460px]"}`}
         >
           {isProShell ? (
-            /* 현직 소장 Pro 5탭 (기존 유지) */
             <div className="grid grid-cols-5 items-center px-1 pt-1.5 pb-1">
               {[
                 { href: "/pro", label: "단지홈", icon: Building2, active: isProHomeTab },
@@ -398,24 +371,27 @@ export function MobileAppShell({
               })}
             </div>
           ) : (
-            /* Power J 스터디앱 하단 5대 탭: 타이머 · 플래너 · 스터디룸 · 기출·볼트 · 통계 */
-            <div className="grid grid-cols-5 items-center px-1 pt-1.5 pb-1">
+            <div className="grid grid-cols-4 items-center px-2 pt-1.5 pb-1">
               {[
-                { href: "/", label: "타이머", icon: Clock, active: isTimerTab },
+                { href: "/", label: "오늘 코칭", icon: Sparkles, active: isHomeTab },
                 {
                   href: "/study/planner",
-                  label: "플래너",
-                  icon: CalendarCheck2,
-                  active: isPlannerTab,
+                  label: "회독·기출",
+                  icon: BookOpen,
+                  active: isStudyTab,
                 },
-                { href: "/study-room", label: "스터디룸", icon: Users, active: isStudyRoomTab },
                 {
-                  href: "/study/solve",
-                  label: "기출·볼트",
-                  icon: FileCheck2,
-                  active: isPracticeTab,
+                  href: "/study/ox",
+                  label: "약점 O/X",
+                  icon: CheckCircle2,
+                  active: isWeakOxTab,
                 },
-                { href: "/study/stats", label: "통계", icon: BarChart2, active: isStatsTab },
+                {
+                  href: "/study/stats",
+                  label: "분석·연동",
+                  icon: BarChart3,
+                  active: isAnalysisTab,
+                },
               ].map((item) => {
                 const Icon = item.icon;
                 return (
@@ -429,16 +405,18 @@ export function MobileAppShell({
                     }`}
                   >
                     {item.active && (
-                      <span className="absolute top-0 w-6 h-[2px] rounded-full bg-[var(--hp-brand)]" />
+                      <span className="absolute top-0 w-7 h-[2px] rounded-full bg-[var(--hp-brand)]" />
                     )}
                     <span
                       className={`px-3 py-1 rounded-full flex items-center justify-center transition ${
                         item.active ? "bg-[var(--hp-brand-soft)]" : ""
                       }`}
                     >
-                      <Icon className={`w-[19px] h-[19px] ${item.active ? "stroke-[2.2]" : "stroke-[1.6]"}`} />
+                      <Icon
+                        className={`w-[19px] h-[19px] ${item.active ? "stroke-[2.1]" : "stroke-[1.6]"}`}
+                      />
                     </span>
-                    <span className={`text-[10.5px] ${item.active ? "font-bold" : "font-medium"}`}>
+                    <span className={`text-[11px] ${item.active ? "font-semibold" : "font-medium"}`}>
                       {item.label}
                     </span>
                   </Link>
@@ -456,14 +434,6 @@ export function MobileAppShell({
           dDayLabel={dDayLabel}
           onClose={() => setIsMenuOpen(false)}
           onSwitchMode={handleSwitchMode}
-        />
-
-        {/* 우하단 스마트 플로팅 + 바텀시트 */}
-        <StudyFabSheet
-          open={isFabOpen}
-          pathname={pathname || "/"}
-          onClose={() => setIsFabOpen(false)}
-          onToast={showToast}
         />
       </div>
     </div>

@@ -40,7 +40,7 @@ export default function ProLegalSchedulePage() {
   const [activeTab, setActiveTab] = useState<"matrix" | "dday">("matrix");
 
   return (
-    <MobileAppShell isProMode>
+    <MobileAppShell isProMode defaultWideView>
       <header className="px-4 py-3 bg-[#0D1322] border-b border-white/[0.06] space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">

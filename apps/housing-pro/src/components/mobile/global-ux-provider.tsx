@@ -76,7 +76,7 @@ const GlobalUxContext = createContext<GlobalUxContextValue | null>(null);
 export function GlobalUxProvider({ children }: { children: ReactNode }) {
   const { subjects, recordFocusSession } = useStudyCurriculum();
 
-  const [theme, setTheme] = useState<StudyThemeMode>("dark");
+  const [theme, setTheme] = useState<StudyThemeMode>("light");
   const [dailyGoalMinutes, setDailyGoalMinutesState] = useState<number>(360);
   const [largeFont, setLargeFont] = useState(false);
   const [isSpotlightOpen, setIsSpotlightOpen] = useState(false);
@@ -88,11 +88,12 @@ export function GlobalUxProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
-      if (savedTheme === "light") {
-        setTheme("light");
-        document.documentElement.classList.add("hp-theme-light");
+      if (savedTheme === "dark") {
+        setTheme("dark");
+        document.documentElement.classList.add("hp-theme-dark");
       } else {
-        document.documentElement.classList.remove("hp-theme-light");
+        setTheme("light");
+        document.documentElement.classList.remove("hp-theme-dark");
       }
 
       const savedGoal = Number(window.localStorage.getItem(DAILY_GOAL_STORAGE_KEY));
@@ -165,10 +166,10 @@ export function GlobalUxProvider({ children }: { children: ReactNode }) {
       } catch {
         // 스토리지 오류 무시
       }
-      if (next === "light") {
-        document.documentElement.classList.add("hp-theme-light");
+      if (next === "dark") {
+        document.documentElement.classList.add("hp-theme-dark");
       } else {
-        document.documentElement.classList.remove("hp-theme-light");
+        document.documentElement.classList.remove("hp-theme-dark");
       }
       return next;
     });

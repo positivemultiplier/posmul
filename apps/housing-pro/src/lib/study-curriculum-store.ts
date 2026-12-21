@@ -754,7 +754,7 @@ function useStudyCurriculumInternal() {
         ...(cb.publisher ? { publisher: cb.publisher } : {}),
         ...(cb.coverImageUrl ? { coverImageUrl: cb.coverImageUrl } : {}),
         requiresSerial: false,
-        defaultExamDate: state.examDate || "2026-12-12",
+        defaultExamDate: state.examDate || "2027-09-11",
         subjects: bookSubjects,
         seedOffsets: [],
         seedTodos: [],

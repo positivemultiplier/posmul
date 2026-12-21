@@ -50,7 +50,7 @@ const DEFAULT_PROFILE: StudyAuthProfileDTO = {
   displayName: "게스트 수험생",
   pmpBalance: 0,
   pmcBalance: 0,
-  examDate: "2026-09-12",
+  examDate: "2027-09-11",
   activeTrack: "app_only_69",
   totalFocusSeconds: 0,
   plannerState: {},

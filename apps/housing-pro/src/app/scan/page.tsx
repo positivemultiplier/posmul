@@ -7,7 +7,6 @@ import {
   Camera,
   Sparkles,
   Star,
-  X,
   RefreshCw,
   ArrowRight,
   KeyRound,
@@ -24,6 +23,7 @@ import {
   Check,
 } from "lucide-react";
 import { MobileAppShell } from "@/components/mobile/mobile-app-shell";
+import { useStudyAuth } from "@/components/auth/study-auth-provider";
 import { getUserSerialStatusAction } from "@/app/actions/serial.actions";
 import { SerialRegisterModal } from "@/components/auth/serial-register-modal";
 import { REAL_2026_EXAM_QUESTIONS, ExamQuestionMaster } from "@/data/mock-exam-questions";
@@ -31,6 +31,10 @@ import type {
   OptionMarkType,
   ScannedQuestionGrading,
 } from "@/app/api/scan/vision/route";
+import {
+  LiveCoachPanel,
+  type AgentToolEvent,
+} from "@/components/scan/live-coach-panel";
 
 interface PagePreset {
   pageNumber: number;
@@ -49,11 +53,14 @@ type ScanInputMode = "LIVE_CAMERA" | "PAPER_MARKING" | "PHOTO_UPLOAD";
 
 export default function BookAiScanPage() {
   const router = useRouter();
+  const { isLoggedIn, pmpBalance } = useStudyAuth();
 
   // 입력 모드: 실시간 카메라 | 시험지 손글씨 마킹 시뮬레이터 | 사진 업로드
+  const [entryMode, setEntryMode] = useState<"live" | "quick">("live");
   const [inputMode, setInputMode] = useState<ScanInputMode>("LIVE_CAMERA");
   const [selectedPresetIndex, setSelectedPresetIndex] = useState(0);
   const currentPreset = EXAM_PAGE_PRESETS[selectedPresetIndex];
+  const cameraSectionRef = useRef<HTMLDivElement | null>(null);
 
   // 카메라 스트림 상태
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -93,16 +100,35 @@ export default function BookAiScanPage() {
     6: { 1: "O", 2: "O", 3: "STAR", 4: "O", 5: "O" },
   });
 
-  // 스캔 및 정품 시리얼 상태
+  // 스캔 및 정품 시리얼 상태 (가짜 초기 잔액 1,000 제거 → 실제 인증 잔액 기준 0 시작)
   const [isScanning, setIsScanning] = useState(false);
-  const [userBalance, setUserBalance] = useState(1000);
+  const [userBalance, setUserBalance] = useState<number>(0);
   const [isSerialVerified, setIsSerialVerified] = useState(false);
   const [isSerialModalOpen, setIsSerialModalOpen] = useState(false);
-  const [verifiedBookTitle, setVerifiedBookTitle] = useState<string | null>(null);
+
+  useEffect(() => {
+    setUserBalance(isLoggedIn ? pmpBalance : 0);
+  }, [isLoggedIn, pmpBalance]);
+
+  // ?mode=live | ?mode=quick URL 쿼리 연동
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mode = new URLSearchParams(window.location.search).get("mode");
+    if (mode === "quick") {
+      setEntryMode("quick");
+      setInputMode("LIVE_CAMERA");
+      window.setTimeout(() => {
+        cameraSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 120);
+    } else if (mode === "live") {
+      setEntryMode("live");
+    }
+  }, []);
 
   // Vision AI 판독 및 채점 결과 상태
   const [engineUsed, setEngineUsed] = useState<string>("");
   const [gradedQuestions, setGradedQuestions] = useState<ScannedQuestionGrading[]>([]);
+  const [toolEvents, setToolEvents] = useState<AgentToolEvent[]>([]);
   const [rewardInfo, setRewardInfo] = useState<{
     earnedPmp: number;
     message: string;
@@ -118,7 +144,6 @@ export default function BookAiScanPage() {
           const parsed = JSON.parse(cached);
           if (parsed.serialCode) {
             setIsSerialVerified(true);
-            setVerifiedBookTitle(parsed.bookTitle || null);
           }
         } catch (e) {
           console.error(e);
@@ -129,7 +154,6 @@ export default function BookAiScanPage() {
     void getUserSerialStatusAction().then((res) => {
       if (res.isRegistered) {
         setIsSerialVerified(true);
-        if (res.bookTitle) setVerifiedBookTitle(res.bookTitle);
       }
     });
   }, []);
@@ -395,9 +419,34 @@ export default function BookAiScanPage() {
 
       const data = await response.json();
       if (data.success && Array.isArray(data.gradedQuestions)) {
+        const graded = data.gradedQuestions as ScannedQuestionGrading[];
+        const disguisedNum = graded.filter((q) => q.isDisguisedCorrect).length;
+        const weakNum = graded.reduce(
+          (acc, q) =>
+            acc +
+            q.options.filter((o) => o.userMark === "STAR" || o.userMark === "X")
+              .length,
+          0
+        );
+        const nowLabel = new Date().toLocaleTimeString("ko-KR", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        });
+
         setEngineUsed(data.engineUsed || "Vision AI");
-        setGradedQuestions(data.gradedQuestions);
-        syncScannedMarksToStorage(data.gradedQuestions);
+        setGradedQuestions(graded);
+        syncScannedMarksToStorage(graded);
+        setToolEvents((prev) => [
+          {
+            id: `scan-${Date.now()}`,
+            toolName: "scan_and_grade_page",
+            summary: `${graded.length}문항 채점 완료 · 위장 정답 ${disguisedNum}건 · 약점 선지 ${weakNum}건 동기화`,
+            status: "done",
+            timestamp: nowLabel,
+          },
+          ...prev,
+        ]);
 
         if (data.reward) {
           setRewardInfo({
@@ -525,20 +574,22 @@ export default function BookAiScanPage() {
   return (
     <MobileAppShell>
       {/* 상단 앱 헤더 */}
-      <header className="px-4 py-3 bg-[#16161C] border-b border-white/[0.06] flex items-center justify-between gap-2">
+      <header className="px-4 py-3 bg-[var(--hp-surface)] border-b border-[var(--hp-border)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <Link
-            href="/study/books"
-            className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-black text-slate-300 shrink-0 transition"
+            href="/"
+            className="px-2 py-1 rounded-lg bg-[var(--hp-surface-2)] hover:bg-[var(--hp-border)] text-[11px] font-medium text-[var(--hp-text-2)] shrink-0 transition"
           >
-            ← 학습
+            ← 오늘
           </Link>
-          <Camera className="w-4 h-4 text-[#FF5A36] shrink-0" />
-          <h1 className="text-sm font-black text-white truncate">AI 종이책 스캐너</h1>
+          <Camera className="w-4 h-4 text-[var(--hp-brand)] shrink-0" />
+          <h1 className="text-[14px] font-semibold text-[var(--hp-text)] truncate">
+            AI 라이브 회독 코치
+          </h1>
         </div>
 
         {isSerialVerified ? (
-          <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-amber-950/80 text-amber-300 border border-amber-500/30 flex items-center gap-1">
+          <span className="text-[10.5px] font-semibold px-2.5 py-0.5 rounded-md bg-[var(--hp-warn-soft)] text-[var(--hp-warn)] flex items-center gap-1 shrink-0">
             <Sparkles className="w-3 h-3" />
             <span>정품인증 (+40 PMP)</span>
           </span>
@@ -546,7 +597,7 @@ export default function BookAiScanPage() {
           <button
             type="button"
             onClick={() => setIsSerialModalOpen(true)}
-            className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white/[0.08] text-amber-300 border border-amber-500/30 flex items-center gap-1"
+            className="text-[10.5px] font-medium px-2.5 py-0.5 rounded-md bg-[var(--hp-surface-2)] text-[var(--hp-text-2)] border border-[var(--hp-border)] flex items-center gap-1 shrink-0"
           >
             <KeyRound className="w-3 h-3" />
             <span>정품 키 등록</span>
@@ -554,35 +605,52 @@ export default function BookAiScanPage() {
         )}
       </header>
 
+      {/* AI 라이브 회독 코치 (음성 파형 + Agent Tool 로그) */}
+      <div className="px-4 pt-3 pb-1">
+        <LiveCoachPanel
+          onTriggerQuickCapture={() => void handleCaptureFromLiveCamera()}
+          isScanning={isScanning}
+          cameraActive={cameraActive}
+          onToggleCamera={() => {
+            if (cameraActive) stopCamera();
+            else void startCamera(facingMode);
+          }}
+          toolEvents={toolEvents}
+          weakOptionCount={totalWeakOptions}
+          disguisedCount={disguisedCorrectCount}
+          entryMode={entryMode}
+        />
+      </div>
+
       {/* 시리얼 미등록 배너 */}
       {!isSerialVerified && (
-        <div className="bg-amber-950/40 border-b border-amber-500/30 px-4 py-2 flex items-center justify-between gap-2 text-[11px]">
-          <div className="flex items-center gap-1.5 text-amber-200 min-w-0">
-            <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+        <div className="mx-4 mt-2 rounded-xl bg-[var(--hp-warn-soft)] border border-[var(--hp-border)] px-3.5 py-2 flex items-center justify-between gap-2 text-[11.5px]">
+          <div className="flex items-center gap-1.5 text-[var(--hp-warn)] min-w-0">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">
-              정품 시리얼 등록 시 스캔당 <strong>+40 PMP</strong> 즉시 적립!
+              정품 시리얼 등록 시 스캔당 <strong>+40 PMP</strong> 적립 (일일 300 상한)
             </span>
           </div>
           <button
             type="button"
             onClick={() => setIsSerialModalOpen(true)}
-            className="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-black text-[10px] shrink-0"
+            className="px-2.5 py-1 rounded-lg bg-[var(--hp-warn)] text-white font-semibold text-[10.5px] shrink-0"
           >
             등록
           </button>
         </div>
       )}
 
-      <div className="px-4 py-3 space-y-3.5">
+      <div ref={cameraSectionRef} className="px-4 py-3 space-y-3.5">
         {/* 1. 스캔 입력 모드 3탭 전환 바 */}
-        <div className="grid grid-cols-3 gap-1.5 bg-[#0E0E12] p-1 rounded-2xl border border-white/[0.06]">
+        <div className="grid grid-cols-3 gap-1.5 bg-[var(--hp-surface-2)] p-1 rounded-xl border border-[var(--hp-border)]">
           <button
             type="button"
             onClick={() => setInputMode("LIVE_CAMERA")}
-            className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
+            className={`py-2 rounded-lg text-[11.5px] font-semibold flex items-center justify-center gap-1 transition ${
               inputMode === "LIVE_CAMERA"
-                ? "bg-[#FF5A36] text-white shadow"
-                : "text-slate-400 hover:text-white"
+                ? "hp-cta-brand shadow-sm"
+                : "text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
             }`}
           >
             <Camera className="w-3.5 h-3.5" />
@@ -595,10 +663,10 @@ export default function BookAiScanPage() {
               stopCamera();
               setInputMode("PAPER_MARKING");
             }}
-            className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
+            className={`py-2 rounded-lg text-[11.5px] font-semibold flex items-center justify-center gap-1 transition ${
               inputMode === "PAPER_MARKING"
-                ? "bg-[#FF5A36] text-white shadow"
-                : "text-slate-400 hover:text-white"
+                ? "hp-cta-brand shadow-sm"
+                : "text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
             }`}
           >
             <FileText className="w-3.5 h-3.5" />
@@ -611,10 +679,10 @@ export default function BookAiScanPage() {
               stopCamera();
               setInputMode("PHOTO_UPLOAD");
             }}
-            className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
+            className={`py-2 rounded-lg text-[11.5px] font-semibold flex items-center justify-center gap-1 transition ${
               inputMode === "PHOTO_UPLOAD"
-                ? "bg-[#FF5A36] text-white shadow"
-                : "text-slate-400 hover:text-white"
+                ? "hp-cta-brand shadow-sm"
+                : "text-[var(--hp-text-2)] hover:text-[var(--hp-text)]"
             }`}
           >
             <Upload className="w-3.5 h-3.5" />
@@ -623,9 +691,9 @@ export default function BookAiScanPage() {
         </div>
 
         {/* 2. 스캔할 기출문제집 페이지 선택 바 */}
-        <div className="flex items-center justify-between gap-2 bg-[#16161C] px-3 py-2 rounded-xl border border-white/[0.06]">
-          <span className="text-[11px] font-bold text-slate-300 shrink-0">
-            스캔 페이지:
+        <div className="flex items-center justify-between gap-2 bg-[var(--hp-surface)] px-3 py-2 rounded-xl border border-[var(--hp-border)]">
+          <span className="text-[11px] font-semibold text-[var(--hp-text-2)] shrink-0">
+            스캔 페이지
           </span>
           <div className="grid grid-cols-4 gap-1 flex-1">
             {EXAM_PAGE_PRESETS.map((preset, idx) => (
@@ -633,10 +701,10 @@ export default function BookAiScanPage() {
                 key={preset.pageNumber}
                 type="button"
                 onClick={() => setSelectedPresetIndex(idx)}
-                className={`py-1 rounded-lg text-[10px] font-black transition ${
+                className={`py-1 rounded-lg text-[10px] font-semibold hp-tabular transition ${
                   selectedPresetIndex === idx
-                    ? "bg-white text-slate-950"
-                    : "bg-[#0E0E12] text-slate-400 hover:text-white border border-white/[0.05]"
+                    ? "bg-[var(--hp-accent)] text-[var(--hp-accent-fg)]"
+                    : "bg-[var(--hp-surface-2)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)] border border-[var(--hp-border)]"
                 }`}
               >
                 p.{preset.pageNumber} ({preset.questionNumbers[0]}~{preset.questionNumbers[2]}번)
@@ -660,17 +728,17 @@ export default function BookAiScanPage() {
         {/* 모드 A: 📷 실시간 카메라 촬영 (WebRTC getUserMedia + 뷰파인더) */}
         {/* ================================================================= */}
         {inputMode === "LIVE_CAMERA" && (
-          <div className="relative rounded-3xl bg-[#0A0A0D] border border-white/[0.1] p-4 overflow-hidden shadow-2xl space-y-3">
-            <div className="relative rounded-2xl border border-white/[0.08] bg-[#121216] overflow-hidden min-h-[250px] flex flex-col items-center justify-center">
+          <div className="relative rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border)] p-4 overflow-hidden shadow-sm space-y-3">
+            <div className="relative rounded-xl border border-[var(--hp-border-strong)] bg-slate-950 overflow-hidden min-h-[240px] flex flex-col items-center justify-center">
               {/* 모서리 L자 스캔 가이드라인 */}
-              <span className="absolute top-2.5 left-2.5 w-6 h-6 border-t-2 border-l-2 border-[#FF5A36] rounded-tl-lg z-20 pointer-events-none" />
-              <span className="absolute top-2.5 right-2.5 w-6 h-6 border-t-2 border-r-2 border-[#FF5A36] rounded-tr-lg z-20 pointer-events-none" />
-              <span className="absolute bottom-2.5 left-2.5 w-6 h-6 border-b-2 border-l-2 border-[#FF5A36] rounded-bl-lg z-20 pointer-events-none" />
-              <span className="absolute bottom-2.5 right-2.5 w-6 h-6 border-b-2 border-r-2 border-[#FF5A36] rounded-br-lg z-20 pointer-events-none" />
+              <span className="absolute top-2.5 left-2.5 w-6 h-6 border-t-2 border-l-2 border-[var(--hp-brand)] rounded-tl-lg z-20 pointer-events-none" />
+              <span className="absolute top-2.5 right-2.5 w-6 h-6 border-t-2 border-r-2 border-[var(--hp-brand)] rounded-tr-lg z-20 pointer-events-none" />
+              <span className="absolute bottom-2.5 left-2.5 w-6 h-6 border-b-2 border-l-2 border-[var(--hp-brand)] rounded-bl-lg z-20 pointer-events-none" />
+              <span className="absolute bottom-2.5 right-2.5 w-6 h-6 border-b-2 border-r-2 border-[var(--hp-brand)] rounded-br-lg z-20 pointer-events-none" />
 
               {/* 레이저 스캔바 애니메이션 */}
               <div
-                className={`absolute left-3 right-3 h-0.5 bg-gradient-to-r from-transparent via-[#FF5A36] to-transparent shadow-[0_0_12px_#FF5A36] z-20 pointer-events-none transition-all duration-700 ${
+                className={`absolute left-3 right-3 h-0.5 bg-gradient-to-r from-transparent via-indigo-400 to-transparent shadow-[0_0_12px_#6366F1] z-20 pointer-events-none transition-all duration-700 ${
                   isScanning ? "top-3/4 opacity-100 animate-pulse" : "top-1/2 opacity-75"
                 }`}
               />
@@ -686,23 +754,23 @@ export default function BookAiScanPage() {
               {/* 카메라 비활성 시 안내 화면 */}
               {!cameraActive && (
                 <div className="p-5 text-center space-y-3">
-                  <div className="w-12 h-12 rounded-2xl bg-[#FF5A36]/15 border border-[#FF5A36]/40 text-[#FF5A36] flex items-center justify-center mx-auto">
+                  <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-400/40 text-indigo-300 flex items-center justify-center mx-auto">
                     <ScanLine className="w-6 h-6" />
                   </div>
                   <div className="space-y-1">
-                    <div className="text-[10.5px] font-black text-[#FF7A59]">
+                    <div className="text-[10.5px] font-semibold text-indigo-300">
                       문제 정답(①~⑤) 자동 채점 + 선지별 O · ★ · X 동시 판독
                     </div>
-                    <h2 className="text-sm font-black text-white">
+                    <h2 className="text-sm font-bold text-white">
                       스마트폰 카메라로 문제집을 비추세요
                     </h2>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-slate-300">
                       문제에 체크한 내 답과 선지 옆 ★/X 표시를 AI가 한 번에 인식합니다
                     </p>
                   </div>
 
                   {cameraError && (
-                    <div className="p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-[10.5px] text-rose-200 text-left">
+                    <div className="p-2.5 rounded-xl bg-rose-950/70 border border-rose-500/40 text-[10.5px] text-rose-200 text-left">
                       {cameraError}
                     </div>
                   )}
@@ -711,16 +779,16 @@ export default function BookAiScanPage() {
                     <button
                       type="button"
                       onClick={() => startCamera("environment")}
-                      className="px-3.5 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-white text-xs font-black flex items-center gap-1.5 border border-white/[0.1]"
+                      className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold flex items-center gap-1.5 border border-white/15"
                     >
-                      <Camera className="w-3.5 h-3.5 text-[#FF5A36]" />
+                      <Camera className="w-3.5 h-3.5 text-indigo-300" />
                       <span>실시간 카메라 켜기</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setInputMode("PAPER_MARKING")}
-                      className="px-3.5 py-2 rounded-xl bg-[#FF5A36]/20 hover:bg-[#FF5A36]/30 text-[#FF7A59] text-xs font-black flex items-center gap-1.5 border border-[#FF5A36]/30"
+                      className="px-3.5 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 text-xs font-semibold flex items-center gap-1.5 border border-indigo-400/35"
                     >
                       <FileText className="w-3.5 h-3.5" />
                       <span>시험지 직접 마킹·스캔</span>
@@ -761,7 +829,7 @@ export default function BookAiScanPage() {
               type="button"
               onClick={handleCaptureFromLiveCamera}
               disabled={isScanning}
-              className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#FF5A36] to-[#FF8008] hover:brightness-110 text-white font-black text-xs flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(255,90,54,0.4)] transition disabled:opacity-50"
+              className="w-full py-3 rounded-xl hp-cta-brand font-semibold text-xs flex items-center justify-center gap-2 transition disabled:opacity-50"
             >
               {isScanning ? (
                 <>
@@ -786,13 +854,13 @@ export default function BookAiScanPage() {
         {/* 모드 B: 📝 시험지 손글씨 마킹 스튜디오 (O·★·X 및 문제 답안 직접 체크 후 스캔) */}
         {/* ================================================================= */}
         {inputMode === "PAPER_MARKING" && (
-          <div className="rounded-3xl bg-[#16161C] border border-white/[0.1] p-4 space-y-3.5 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/[0.06] pb-2.5">
+          <div className="rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border)] p-4 space-y-3.5 shadow-sm">
+            <div className="flex items-center justify-between border-b border-[var(--hp-border)] pb-2.5">
               <div>
-                <span className="text-[10px] font-black text-[#FF7A59]">
-                  실제 시험지 마킹 ➔ 카메라 캡처 ➔ Vision AI 판독·채점
+                <span className="text-[10.5px] font-semibold text-[var(--hp-brand)]">
+                  실제 시험지 마킹 → 카메라 캡처 → Vision AI 판독·채점
                 </span>
-                <h2 className="text-xs font-black text-white">
+                <h2 className="text-xs font-bold text-[var(--hp-text)] mt-0.5">
                   종이 시험지에 내 답안(①~⑤)과 선지별 O · ★ · X를 마킹해보세요
                 </h2>
               </div>
@@ -816,18 +884,18 @@ export default function BookAiScanPage() {
                 return (
                   <div
                     key={qNum}
-                    className="p-3 rounded-2xl bg-[#0E0E12] border border-white/[0.06] space-y-2.5"
+                    className="p-3 rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] space-y-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-black text-white">
-                        제{qNum}문. <span className="text-slate-400 font-normal text-[11px]">{qData.questionText.slice(0, 28)}...</span>
+                      <span className="text-xs font-bold text-[var(--hp-text)]">
+                        제{qNum}문. <span className="text-[var(--hp-text-3)] font-normal text-[11px]">{qData.questionText.slice(0, 28)}...</span>
                       </span>
                     </div>
 
                     {/* 수험생이 선택한 문제 정답 (①~⑤) */}
-                    <div className="flex items-center justify-between bg-[#16161C] px-2.5 py-1.5 rounded-xl border border-white/[0.05]">
-                      <span className="text-[10.5px] font-bold text-amber-300">
-                        내가 고른 문제 답안:
+                    <div className="flex items-center justify-between bg-[var(--hp-surface)] px-2.5 py-1.5 rounded-lg border border-[var(--hp-border)]">
+                      <span className="text-[10.5px] font-semibold text-[var(--hp-warn)]">
+                        내가 고른 문제 답안
                       </span>
                       <div className="flex items-center gap-1">
                         {[1, 2, 3, 4, 5].map((optNum) => (
@@ -840,10 +908,10 @@ export default function BookAiScanPage() {
                                 [qNum]: optNum,
                               }))
                             }
-                            className={`w-6 h-6 rounded-full text-[11px] font-black transition ${
+                            className={`w-6 h-6 rounded-full text-[11px] font-bold transition ${
                               selectedAns === optNum
-                                ? "bg-rose-600 text-white ring-2 ring-rose-400"
-                                : "bg-[#0E0E12] text-slate-400 hover:text-white border border-white/[0.08]"
+                                ? "bg-[var(--hp-danger)] text-white"
+                                : "bg-[var(--hp-surface-2)] text-[var(--hp-text-2)] hover:text-[var(--hp-text)] border border-[var(--hp-border)]"
                             }`}
                           >
                             {optNum}
@@ -859,10 +927,10 @@ export default function BookAiScanPage() {
                         return (
                           <div
                             key={opt.id}
-                            className="flex items-center justify-between gap-2 text-[11px] bg-[#141419] px-2.5 py-1.5 rounded-xl border border-white/[0.04]"
+                            className="flex items-center justify-between gap-2 text-[11px] bg-[var(--hp-surface)] px-2.5 py-1.5 rounded-lg border border-[var(--hp-border)]"
                           >
-                            <span className="text-slate-300 truncate flex-1">
-                              <strong className="text-white mr-1">
+                            <span className="text-[var(--hp-text-2)] truncate flex-1">
+                              <strong className="text-[var(--hp-text)] mr-1">
                                 {opt.optionNumber}번.
                               </strong>
                               {opt.optionText}
@@ -876,7 +944,7 @@ export default function BookAiScanPage() {
                                   m === "O"
                                     ? "bg-emerald-600 text-white"
                                     : m === "STAR"
-                                    ? "bg-amber-500 text-slate-950"
+                                    ? "bg-amber-500 text-white"
                                     : "bg-rose-600 text-white";
 
                                 return (
@@ -898,10 +966,10 @@ export default function BookAiScanPage() {
                                         },
                                       }))
                                     }
-                                    className={`w-6 h-6 rounded-lg text-[10.5px] font-black transition ${
+                                    className={`w-6 h-6 rounded-lg text-[10.5px] font-bold transition ${
                                       active
                                         ? activeStyle
-                                        : "bg-[#0A0A0D] text-slate-500 border border-white/[0.06]"
+                                        : "bg-[var(--hp-surface-2)] text-[var(--hp-text-3)] border border-[var(--hp-border)]"
                                     }`}
                                   >
                                     {label}
@@ -920,11 +988,11 @@ export default function BookAiScanPage() {
 
             {/* 실제 생성된 종이 시험지 캔버스 프리뷰 */}
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[10.5px] text-slate-400">
+              <div className="flex items-center justify-between text-[10.5px] text-[var(--hp-text-3)]">
                 <span>카메라 스캔 대상 실제 시험지 렌더링 프리뷰</span>
-                <span className="font-mono text-[#FF7A59]">720×920 JPEG</span>
+                <span className="font-mono text-[var(--hp-brand)]">720×920 JPEG</span>
               </div>
-              <div className="rounded-2xl overflow-hidden border border-white/[0.12] bg-[#FAF8F2]">
+              <div className="rounded-xl overflow-hidden border border-[var(--hp-border-strong)] bg-[#FAF8F2]">
                 <canvas
                   ref={paperCanvasRef}
                   className="w-full h-auto block"
@@ -936,7 +1004,7 @@ export default function BookAiScanPage() {
               type="button"
               onClick={handleScanMarkedPaper}
               disabled={isScanning}
-              className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#FF5A36] to-[#FF8008] hover:brightness-110 text-white font-black text-xs flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(255,90,54,0.4)] transition disabled:opacity-50"
+              className="w-full py-3 rounded-xl hp-cta-brand font-semibold text-xs flex items-center justify-center gap-2 transition disabled:opacity-50"
             >
               {isScanning ? (
                 <>
@@ -957,16 +1025,16 @@ export default function BookAiScanPage() {
         {/* 모드 C: 🖼️ 스마트폰 카메라 사진 직접 촬영 / 갤러리 이미지 업로드 */}
         {/* ================================================================= */}
         {inputMode === "PHOTO_UPLOAD" && (
-          <div className="rounded-3xl bg-[#16161C] border border-white/[0.1] p-5 text-center space-y-4 shadow-2xl">
-            <div className="w-14 h-14 rounded-2xl bg-[#FF5A36]/15 border border-[#FF5A36]/40 text-[#FF5A36] flex items-center justify-center mx-auto">
+          <div className="rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-border)] p-5 text-center space-y-4 shadow-sm">
+            <div className="w-14 h-14 rounded-2xl bg-[var(--hp-brand-soft)] border border-[var(--hp-brand-border)] text-[var(--hp-brand)] flex items-center justify-center mx-auto">
               <Upload className="w-7 h-7" />
             </div>
 
             <div className="space-y-1">
-              <h2 className="text-sm font-black text-white">
+              <h2 className="text-sm font-bold text-[var(--hp-text)]">
                 스마트폰 기본 카메라 촬영 또는 시험지 사진 선택
               </h2>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11.5px] text-[var(--hp-text-2)]">
                 종이 문제집에 답안과 O · ★ · X를 표시한 사진을 올리면 AI가 즉시 채점하고 선지를 분류합니다.
               </p>
             </div>
@@ -975,7 +1043,7 @@ export default function BookAiScanPage() {
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={isScanning}
-              className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#FF5A36] to-[#FF8008] text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg"
+              className="w-full py-3 rounded-xl hp-cta-brand font-semibold text-xs flex items-center justify-center gap-2"
             >
               <Upload className="w-4 h-4" />
               <span>사진 찍기 / 갤러리에서 문제집 이미지 선택</span>
@@ -987,37 +1055,37 @@ export default function BookAiScanPage() {
         {/* 🎯 3. AI 카메라 스캔 결과: 문제 정답 채점 + 선지별 O · ★ · X 판별 보드 */}
         {/* ================================================================= */}
         {gradedQuestions.length > 0 && (
-          <div className="rounded-3xl bg-[#1A1A21] border border-[#FF5A36]/40 p-4 space-y-4 shadow-2xl">
+          <div className="rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-brand-border)] p-4 space-y-4 shadow-sm">
             {/* 상단 요약 헤더 */}
-            <div className="flex items-start justify-between gap-2 border-b border-white/[0.08] pb-3">
+            <div className="flex items-start justify-between gap-2 border-b border-[var(--hp-border)] pb-3">
               <div className="space-y-0.5">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#FF5A36]/20 text-[#FF7A59]">
+                  <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-[var(--hp-brand-soft)] text-[var(--hp-brand)]">
                     {engineUsed}
                   </span>
-                  <span className="text-[10px] font-mono text-slate-400">
+                  <span className="text-[10px] font-mono text-[var(--hp-text-3)]">
                     p.{currentPreset.pageNumber} 판독 완료
                   </span>
                 </div>
-                <h3 className="text-sm font-black text-white pt-0.5">
+                <h3 className="text-sm font-bold text-[var(--hp-text)] pt-0.5">
                   문제 자동 채점 & 선지 O · ★ · X 분류 결과
                 </h3>
               </div>
 
               {rewardInfo && rewardInfo.earnedPmp > 0 ? (
                 <div className="text-right shrink-0">
-                  <span className="text-[11px] font-black text-amber-300 bg-amber-950/80 px-2.5 py-1 rounded-full border border-amber-500/30">
+                  <span className="text-[11px] font-semibold text-[var(--hp-success)] bg-[var(--hp-success-soft)] px-2.5 py-1 rounded-full">
                     +{rewardInfo.earnedPmp} PMP 적립
                   </span>
-                  <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                    잔액 {userBalance.toLocaleString()}
+                  <div className="text-[10px] text-[var(--hp-text-3)] hp-tabular mt-0.5">
+                    잔액 {userBalance.toLocaleString()} PMP
                   </div>
                 </div>
               ) : (
                 <button
                   type="button"
                   onClick={() => setIsSerialModalOpen(true)}
-                  className="text-[10px] font-black text-amber-300 bg-amber-950/70 px-2.5 py-1 rounded-full border border-amber-500/30 flex items-center gap-1 shrink-0"
+                  className="text-[10px] font-semibold text-[var(--hp-warn)] bg-[var(--hp-warn-soft)] px-2.5 py-1 rounded-full flex items-center gap-1 shrink-0"
                 >
                   <Lock className="w-3 h-3" />
                   <span>정품인증 시 +40 PMP</span>
@@ -1027,34 +1095,34 @@ export default function BookAiScanPage() {
 
             {/* 촬영 이미지 썸네일 & 문제 채점 스코어보드 */}
             <div className="grid grid-cols-3 gap-2">
-              <div className="p-3 rounded-2xl bg-[#121216] border border-white/[0.06] text-center">
-                <div className="text-[10px] text-slate-400 font-bold">문제 정답률</div>
-                <div className="text-base font-black text-white mt-0.5">
+              <div className="p-3 rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] text-center">
+                <div className="text-[10px] text-[var(--hp-text-3)] font-medium">문제 정답률</div>
+                <div className="text-base font-bold text-[var(--hp-text)] hp-tabular mt-0.5">
                   {correctQuestionsCount} / {totalQuestions}문항
                 </div>
-                <div className="text-[10px] font-bold text-emerald-400">
+                <div className="text-[10px] font-semibold text-[var(--hp-success)] hp-tabular">
                   ({Math.round((correctQuestionsCount / Math.max(1, totalQuestions)) * 100)}점)
                 </div>
               </div>
 
-              <div className="p-3 rounded-2xl bg-[#121216] border border-white/[0.06] text-center">
-                <div className="text-[10px] text-slate-400 font-bold">위장 정답 적발</div>
-                <div className="text-base font-black text-amber-400 mt-0.5">
+              <div className="p-3 rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] text-center">
+                <div className="text-[10px] text-[var(--hp-text-3)] font-medium">위장 정답 적발</div>
+                <div className="text-base font-bold text-[var(--hp-warn)] hp-tabular mt-0.5">
                   {disguisedCorrectCount}문항
                 </div>
-                <div className="text-[10px] text-amber-300/80">
+                <div className="text-[10px] text-[var(--hp-text-3)]">
                   맞혔지만 ★/X 포함
                 </div>
               </div>
 
-              <div className="p-3 rounded-2xl bg-[#121216] border border-white/[0.06] text-center">
-                <div className="text-[10px] text-slate-400 font-bold">선지 O·★·X 구분</div>
-                <div className="flex items-center justify-center gap-1.5 text-xs font-black mt-1">
-                  <span className="text-emerald-400">O {totalO}</span>
-                  <span className="text-amber-400">★ {totalStar}</span>
-                  <span className="text-rose-400">X {totalX}</span>
+              <div className="p-3 rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] text-center">
+                <div className="text-[10px] text-[var(--hp-text-3)] font-medium">선지 O·★·X 구분</div>
+                <div className="flex items-center justify-center gap-1.5 text-xs font-bold hp-tabular mt-1">
+                  <span className="text-[var(--hp-success)]">O {totalO}</span>
+                  <span className="text-[var(--hp-warn)]">★ {totalStar}</span>
+                  <span className="text-[var(--hp-danger)]">X {totalX}</span>
                 </div>
-                <div className="text-[10px] text-slate-400 mt-0.5">
+                <div className="text-[10px] text-[var(--hp-text-3)] mt-0.5">
                   약점 {totalWeakOptions}개 추출
                 </div>
               </div>
@@ -1062,20 +1130,20 @@ export default function BookAiScanPage() {
 
             {/* 캡처된 이미지 미니 프리뷰 */}
             {capturedImageUrl && (
-              <div className="flex items-center gap-3 p-2.5 rounded-2xl bg-[#121216] border border-white/[0.06]">
+              <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={capturedImageUrl}
                   alt="스캔된 시험지"
-                  className="w-14 h-16 object-cover rounded-lg border border-white/10 shrink-0"
+                  className="w-14 h-16 object-cover rounded-lg border border-[var(--hp-border-strong)] shrink-0"
                 />
-                <div className="text-[11px] text-slate-300 space-y-0.5">
-                  <div className="font-black text-white flex items-center gap-1">
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <div className="text-[11px] text-[var(--hp-text-2)] space-y-0.5">
+                  <div className="font-semibold text-[var(--hp-text)] flex items-center gap-1">
+                    <Check className="w-3.5 h-3.5 text-[var(--hp-success)]" />
                     <span>카메라 이미지 비전 인식 완료</span>
                   </div>
-                  <p className="text-[10.5px] text-slate-400 leading-snug">
-                    아래에서 문항별 <strong>내 답안 채점 결과(/)</strong>와 선지별 <strong>O · ★ · X 구분</strong>을 확인·터치 보정할 수 있습니다.
+                  <p className="text-[10.5px] text-[var(--hp-text-3)] leading-snug">
+                    아래에서 문항별 <strong>내 답안 채점 결과</strong>와 선지별 <strong>O · ★ · X 구분</strong>을 확인·터치 보정할 수 있습니다.
                   </p>
                 </div>
               </div>
@@ -1086,27 +1154,27 @@ export default function BookAiScanPage() {
               {gradedQuestions.map((q) => (
                 <div
                   key={q.questionNumber}
-                  className={`p-3.5 rounded-2xl border space-y-3 ${
+                  className={`p-3.5 rounded-xl border space-y-3 bg-[var(--hp-bg)] ${
                     q.isQuestionCorrect
-                      ? "bg-[#121615] border-emerald-500/30"
-                      : "bg-[#191215] border-rose-500/40"
+                      ? "border-emerald-500/35"
+                      : "border-rose-500/40"
                   }`}
                 >
                   {/* 문항 채점 결과 배너 */}
-                  <div className="flex items-start justify-between gap-2 border-b border-white/[0.06] pb-2.5">
+                  <div className="flex items-start justify-between gap-2 border-b border-[var(--hp-border)] pb-2.5">
                     <div className="space-y-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs font-black text-white">
+                        <span className="text-xs font-bold text-[var(--hp-text)]">
                           제{q.questionNumber}문
                         </span>
 
                         {q.isQuestionCorrect ? (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-950/90 text-emerald-300 border border-emerald-500/40 text-[10.5px] font-black flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-full bg-[var(--hp-success-soft)] text-[var(--hp-success)] text-[10.5px] font-semibold flex items-center gap-1">
                             <CheckCircle2 className="w-3 h-3" />
-                            <span>문제 정답! (내 답 {q.selectedOption}번)</span>
+                            <span>문제 정답 (내 답 {q.selectedOption}번)</span>
                           </span>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-full bg-rose-950/90 text-rose-300 border border-rose-500/40 text-[10.5px] font-black flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-full bg-[var(--hp-danger-soft)] text-[var(--hp-danger)] text-[10.5px] font-semibold flex items-center gap-1">
                             <XCircle className="w-3 h-3" />
                             <span>
                               오답 (내 답 {q.selectedOption}번 → 실제 정답 {q.correctOption}번)
@@ -1115,24 +1183,24 @@ export default function BookAiScanPage() {
                         )}
 
                         {q.isDisguisedCorrect && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-950/90 text-amber-300 border border-amber-500/40 text-[10px] font-black flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-full bg-[var(--hp-warn-soft)] text-[var(--hp-warn)] text-[10px] font-semibold flex items-center gap-1">
                             <AlertTriangle className="w-3 h-3" />
                             <span>위장정답 주의</span>
                           </span>
                         )}
                       </div>
 
-                      <p className="text-[11.5px] text-slate-300 font-bold leading-snug">
+                      <p className="text-[11.5px] text-[var(--hp-text-2)] font-medium leading-snug">
                         {q.questionText}
                       </p>
                     </div>
                   </div>
 
                   {/* 내 선택 답안 빠른 수정 바 */}
-                  <div className="flex items-center justify-between text-[10.5px] bg-black/30 px-2.5 py-1.5 rounded-xl">
-                    <span className="text-slate-400">
-                      인식된 내 답안: <strong className="text-white">{q.selectedOption}번</strong>{" "}
-                      / 실제 정답: <strong className="text-emerald-400">{q.correctOption}번</strong>
+                  <div className="flex items-center justify-between text-[10.5px] bg-[var(--hp-surface)] border border-[var(--hp-border)] px-2.5 py-1.5 rounded-lg">
+                    <span className="text-[var(--hp-text-3)]">
+                      인식된 내 답안: <strong className="text-[var(--hp-text)]">{q.selectedOption}번</strong>{" "}
+                      / 실제 정답: <strong className="text-[var(--hp-success)]">{q.correctOption}번</strong>
                     </span>
                     <div className="flex items-center gap-1">
                       {[1, 2, 3, 4, 5].map((num) => (
@@ -1140,14 +1208,14 @@ export default function BookAiScanPage() {
                           key={num}
                           type="button"
                           onClick={() => handleChangeSelectedAnswer(q.questionNumber, num)}
-                          className={`w-5 h-5 rounded-full text-[10px] font-black transition ${
+                          className={`w-5 h-5 rounded-full text-[10px] font-bold transition ${
                             q.selectedOption === num
                               ? q.isQuestionCorrect
-                                ? "bg-emerald-500 text-slate-950"
-                                : "bg-rose-500 text-white"
+                                ? "bg-emerald-600 text-white"
+                                : "bg-rose-600 text-white"
                               : num === q.correctOption
-                              ? "border border-emerald-400 text-emerald-300"
-                              : "bg-white/[0.06] text-slate-400"
+                              ? "border border-emerald-500 text-[var(--hp-success)]"
+                              : "bg-[var(--hp-surface-2)] text-[var(--hp-text-3)]"
                           }`}
                         >
                           {num}
@@ -1163,20 +1231,20 @@ export default function BookAiScanPage() {
                       return (
                         <div
                           key={opt.optionId}
-                          className={`p-2.5 rounded-xl border text-[11px] space-y-1.5 transition ${
+                          className={`p-2.5 rounded-lg border text-[11px] space-y-1.5 transition ${
                             opt.userMark === "STAR"
-                              ? "bg-amber-950/25 border-amber-500/40"
+                              ? "bg-[var(--hp-warn-soft)] border-amber-500/35"
                               : opt.userMark === "X"
-                              ? "bg-rose-950/25 border-rose-500/40"
-                              : "bg-[#14141A] border-white/[0.05]"
+                              ? "bg-[var(--hp-danger-soft)] border-rose-500/35"
+                              : "bg-[var(--hp-surface)] border-[var(--hp-border)]"
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex-1 space-y-0.5">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span
-                                  className={`font-black ${
-                                    isAnswerOpt ? "text-emerald-400" : "text-slate-300"
+                                  className={`font-semibold ${
+                                    isAnswerOpt ? "text-[var(--hp-success)]" : "text-[var(--hp-text)]"
                                   }`}
                                 >
                                   {opt.optionNumber}번 선지
@@ -1184,17 +1252,17 @@ export default function BookAiScanPage() {
                                 </span>
 
                                 <span
-                                  className={`text-[9.5px] font-black px-1.5 py-0.2 rounded ${
+                                  className={`text-[9.5px] font-semibold px-1.5 py-0.5 rounded ${
                                     opt.isCorrectStatement
-                                      ? "bg-emerald-950 text-emerald-300 border border-emerald-500/30"
-                                      : "bg-rose-950 text-rose-300 border border-rose-500/30"
+                                      ? "bg-[var(--hp-success-soft)] text-[var(--hp-success)]"
+                                      : "bg-[var(--hp-danger-soft)] text-[var(--hp-danger)]"
                                   }`}
                                 >
                                   법령상 {opt.isCorrectStatement ? "옳음(O)" : "틀림(X)"}
                                 </span>
                               </div>
 
-                              <p className="text-slate-200 leading-snug">{opt.optionText}</p>
+                              <p className="text-[var(--hp-text-2)] leading-snug">{opt.optionText}</p>
                             </div>
 
                             {/* O / ★ / X 구분 버튼 (터치로 즉시 변경 가능) */}
@@ -1204,15 +1272,15 @@ export default function BookAiScanPage() {
                                 const btnStyle =
                                   markType === "O"
                                     ? active
-                                      ? "bg-emerald-600 text-white shadow"
-                                      : "bg-black/40 text-slate-500"
+                                      ? "bg-emerald-600 text-white shadow-sm"
+                                      : "bg-[var(--hp-surface-2)] text-[var(--hp-text-3)]"
                                     : markType === "STAR"
                                     ? active
-                                      ? "bg-amber-400 text-slate-950 shadow"
-                                      : "bg-black/40 text-slate-500"
+                                      ? "bg-amber-500 text-white shadow-sm"
+                                      : "bg-[var(--hp-surface-2)] text-[var(--hp-text-3)]"
                                     : active
-                                    ? "bg-rose-600 text-white shadow"
-                                    : "bg-black/40 text-slate-500";
+                                    ? "bg-rose-600 text-white shadow-sm"
+                                    : "bg-[var(--hp-surface-2)] text-[var(--hp-text-3)]";
 
                                 return (
                                   <button
@@ -1225,7 +1293,7 @@ export default function BookAiScanPage() {
                                         markType
                                       )
                                     }
-                                    className={`w-6 h-6 rounded-lg font-black text-[10.5px] transition ${btnStyle}`}
+                                    className={`w-6 h-6 rounded-lg font-bold text-[10.5px] transition ${btnStyle}`}
                                   >
                                     {markType === "STAR" ? "★" : markType}
                                   </button>
@@ -1236,9 +1304,9 @@ export default function BookAiScanPage() {
 
                           {/* ★ 또는 X로 분류된 선지(또는 오답 문항)는 즉시 1줄 함정 해설 노출 */}
                           {(opt.userMark !== "O" || !q.isQuestionCorrect) && (
-                            <div className="text-[10.5px] text-amber-300/90 bg-black/30 px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2">
+                            <div className="text-[10.5px] text-[var(--hp-warn)] bg-[var(--hp-surface)] border border-[var(--hp-border)] px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2">
                               <span>{opt.trapCorrection}</span>
-                              <span className="text-[9.5px] text-slate-400 font-mono shrink-0">
+                              <span className="text-[9.5px] text-[var(--hp-text-3)] font-mono shrink-0">
                                 {opt.masteryTier}회독
                               </span>
                             </div>
@@ -1255,9 +1323,9 @@ export default function BookAiScanPage() {
             <button
               type="button"
               onClick={() => router.push("/study/ox?mode=scan")}
-              className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#FF5A36] to-[#FF8008] hover:brightness-110 text-white font-black text-xs flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(255,90,54,0.4)] transition"
+              className="w-full py-3 rounded-xl hp-cta-brand font-semibold text-xs flex items-center justify-center gap-2 transition"
             >
-              <Star className="w-4 h-4 fill-white" />
+              <Star className="w-4 h-4 fill-current" />
               <span>
                 검출된 ★/X 약점 선지 ({totalWeakOptions}개) 3초 컷 O/X 복습 시작
               </span>
@@ -1271,9 +1339,8 @@ export default function BookAiScanPage() {
       <SerialRegisterModal
         isOpen={isSerialModalOpen}
         onClose={() => setIsSerialModalOpen(false)}
-        onSuccess={(data) => {
+        onSuccess={() => {
           setIsSerialVerified(true);
-          setVerifiedBookTitle(data.bookTitle);
         }}
       />
     </MobileAppShell>

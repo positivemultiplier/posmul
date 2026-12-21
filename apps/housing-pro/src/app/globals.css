@@ -3,35 +3,38 @@
 @tailwind utilities;
 
 /* ==========================================================================
-   PosMul Pro Power J Study 시맨틱 디자인 토큰 (Obsidian × Emerald-Amber)
-   기본 테마: 딥 옵시디언 다크 (#0A0C10 / #13161D / 시그니처 에메랄드 #10B981)
-   전환 테마: 웜 페이퍼 라이트 (html.hp-theme-light: #FAFBFD / #FFFFFF / #059669)
+   PosMul Pro v2 Minimal Editorial 디자인 토큰 (Toss × Linear × 종이 교재)
+   기본 테마: 클린 페이퍼 라이트 (#F7F8FA / #FFFFFF / 딥 인디고 #4F46E5)
+   전환 테마: 딥 슬레이트 다크 (html.hp-theme-dark: #0B0F17 / #111827 / #6366F1)
    ========================================================================== */
 :root {
-  color-scheme: dark;
-  --hp-outer: #050609;
-  --hp-bg: #0a0c10;
-  --hp-surface: #13161e;
-  --hp-surface-2: #1c202b;
-  --hp-border: rgba(255, 255, 255, 0.1);
-  --hp-border-strong: rgba(255, 255, 255, 0.19);
-  --hp-text: #f5f7fa;
-  --hp-text-2: #b4bac6;
-  --hp-text-3: #838a99;
-  --hp-accent: #f8fafc;
-  --hp-accent-fg: #090b0f;
-  --hp-overlay: rgba(3, 5, 9, 0.74);
+  color-scheme: light;
+  --hp-outer: #eef1f5;
+  --hp-bg: #f7f8fa;
+  --hp-surface: #ffffff;
+  --hp-surface-2: #f1f4f8;
+  --hp-border: rgba(15, 23, 42, 0.08);
+  --hp-border-strong: rgba(15, 23, 42, 0.16);
+  --hp-text: #0f172a;
+  --hp-text-2: #475569;
+  --hp-text-3: #64748b;
+  --hp-accent: #0f172a;
+  --hp-accent-fg: #ffffff;
+  --hp-overlay: rgba(15, 23, 42, 0.42);
 
-  /* 시그니처 브랜드 & 시맨틱 컬러 (WCAG AA 대비 보장) */
-  --hp-brand: #10b981;
-  --hp-brand-soft: rgba(16, 185, 129, 0.15);
-  --hp-brand-border: rgba(16, 185, 129, 0.38);
-  --hp-brand-fg: #041b13;
-  --hp-danger: #f4727d;
-  --hp-success: #34d399;
-  --hp-warn: #fbbf24;
-  --hp-info: #38bdf8;
-  --hp-orange: #fb923c;
+  /* 브랜드 액센트(딥 인디고) & 3종 상태색(O / ★·위장정답 / X·경고) */
+  --hp-brand: #4f46e5;
+  --hp-brand-soft: rgba(79, 70, 229, 0.08);
+  --hp-brand-border: rgba(79, 70, 229, 0.28);
+  --hp-brand-fg: #ffffff;
+  --hp-danger: #e11d48;
+  --hp-danger-soft: rgba(225, 29, 72, 0.08);
+  --hp-success: #059669;
+  --hp-success-soft: rgba(5, 150, 105, 0.09);
+  --hp-warn: #d97706;
+  --hp-warn-soft: rgba(217, 119, 6, 0.1);
+  --hp-info: #4f46e5;
+  --hp-orange: #c2410c;
 
   --background: var(--hp-outer);
   --foreground: var(--hp-text);
@@ -39,33 +42,36 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-html.hp-theme-light {
-  color-scheme: light;
-  --hp-outer: #e9edf4;
-  --hp-bg: #f9fafc;
-  --hp-surface: #ffffff;
-  --hp-surface-2: #eef2f7;
-  --hp-border: rgba(15, 23, 42, 0.09);
-  --hp-border-strong: rgba(15, 23, 42, 0.18);
-  --hp-text: #0f172a;
-  --hp-text-2: #475569;
-  --hp-text-3: #64748b;
-  --hp-accent: #0f172a;
-  --hp-accent-fg: #ffffff;
-  --hp-overlay: rgba(15, 23, 42, 0.45);
+html.hp-theme-dark {
+  color-scheme: dark;
+  --hp-outer: #06090f;
+  --hp-bg: #0b0f17;
+  --hp-surface: #121826;
+  --hp-surface-2: #1a2234;
+  --hp-border: rgba(255, 255, 255, 0.09);
+  --hp-border-strong: rgba(255, 255, 255, 0.18);
+  --hp-text: #f8fafc;
+  --hp-text-2: #cbd5e1;
+  --hp-text-3: #94a3b8;
+  --hp-accent: #f8fafc;
+  --hp-accent-fg: #0f172a;
+  --hp-overlay: rgba(2, 6, 23, 0.72);
 
-  --hp-brand: #059669;
-  --hp-brand-soft: rgba(5, 150, 105, 0.1);
-  --hp-brand-border: rgba(5, 150, 105, 0.34);
+  --hp-brand: #6366f1;
+  --hp-brand-soft: rgba(99, 102, 241, 0.15);
+  --hp-brand-border: rgba(99, 102, 241, 0.38);
   --hp-brand-fg: #ffffff;
-  --hp-danger: #dc2626;
-  --hp-success: #059669;
-  --hp-warn: #b45309;
-  --hp-info: #0284c7;
-  --hp-orange: #c2410c;
+  --hp-danger: #fb7185;
+  --hp-danger-soft: rgba(251, 113, 133, 0.14);
+  --hp-success: #34d399;
+  --hp-success-soft: rgba(52, 211, 153, 0.14);
+  --hp-warn: #fbbf24;
+  --hp-warn-soft: rgba(251, 191, 36, 0.14);
+  --hp-info: #818cf8;
+  --hp-orange: #fb923c;
 }
 
-/* 장시간 학습 가독성 큰 글씨 모드 (햄버거 드로어에서 1탭 전환) */
+/* 장시간 학습 가독성 큰 글씨 모드 (메뉴 드로어에서 1탭 전환) */
 html.hp-font-lg {
   font-size: 112.5%;
 }
@@ -73,39 +79,28 @@ html.hp-font-lg {
 body {
   color: var(--hp-text);
   background: var(--hp-outer);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Pretendard", sans-serif;
-  line-height: 1.5;
+  font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
 }
 
-/* 시그니처 히어로 카드 은은한 오로라 림 */
+/* 미니멀 에디토리얼 히어로 서피스 */
 .hp-hero-card {
-  background:
-    radial-gradient(120% 80% at 50% 0%, rgba(16, 185, 129, 0.12) 0%, transparent 62%),
-    radial-gradient(90% 70% at 95% 10%, rgba(56, 189, 248, 0.08) 0%, transparent 55%),
-    var(--hp-surface);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.06) inset,
-    0 12px 30px -18px rgba(0, 0, 0, 0.55);
+  background: var(--hp-surface);
+  border: 1px solid var(--hp-border);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
-html.hp-theme-light .hp-hero-card {
-  background:
-    radial-gradient(110% 80% at 50% 0%, rgba(16, 185, 129, 0.09) 0%, transparent 62%),
-    radial-gradient(90% 70% at 95% 10%, rgba(14, 165, 233, 0.07) 0%, transparent 55%),
-    var(--hp-surface);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.9) inset,
-    0 10px 26px -16px rgba(15, 23, 42, 0.14);
+html.hp-theme-dark .hp-hero-card {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
 }
 
-/* 시그니처 브랜드 프라이머리 CTA */
+/* 단일 브랜드 프라이머리 CTA (딥 인디고) */
 .hp-cta-brand {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-  color: #ffffff;
-  box-shadow: 0 8px 20px -8px rgba(16, 185, 129, 0.55);
+  background: var(--hp-brand);
+  color: var(--hp-brand-fg);
 }
 
 .hp-cta-brand:hover {

@@ -10,39 +10,30 @@ import "./globals.css";
 export const metadata: Metadata = {
   metadataBase: new URL("https://pro.posmul.com"),
   title: {
-    default: "PosMul Pro | 10분 타임라인 · 목차 스캔 · 주택관리사 수험 스터디",
+    default: "PosMul Pro | 주택관리사 AI 라이브 회독 코치 · 소장Pro",
     template: "%s | PosMul Pro",
   },
   description:
-    "목차 사진 AI 자동구성 · 10분 타임라인 일치율 · 회독표 · 기출 1,400제 · 선지 O/X · 볼트 지식그래프 · 실시간 스터디룸까지 하나로 연결한 Power J 스터디 플랫폼",
+    "종이책 O·★·X 정밀 채점, 위장 정답 검출, 69단원 회독표·망각곡선 O/X부터 현직 관리소장 과태료 방어 법정일정까지 하나로 연결한 주택관리사 AI 플랫폼",
   manifest: "/manifest.json",
   openGraph: {
     type: "website",
     locale: "ko_KR",
     url: "https://pro.posmul.com",
     siteName: "PosMul Pro",
-    title: "PosMul Pro | Power J 10분 플래너 · 목차 스캔 · 기출·O/X·볼트",
+    title: "PosMul Pro | 주택관리사 AI 라이브 회독 코치 · 소장Pro",
     description:
-      "교재 목차 사진만 찍으면 PART·단원·회독표·10분 타임라인·기출/O/X까지 3초 자동 구성되는 수험생 전용 Power J 스터디앱",
-    images: [
-      {
-        url: "/art/garden-lush.jpg",
-        width: 1200,
-        height: 630,
-        alt: "PosMul Pro Power J 스터디 플랫폼",
-      },
-    ],
+      "종이책 마킹 스캔 → 위장 정답 검출 → 69단원 회독표 · 망각곡선 O/X 자동 동기화 · 현직 소장 과태료 방어 스케줄러",
   },
   twitter: {
     card: "summary_large_image",
-    title: "PosMul Pro | Power J 10분 타임라인 · 목차 스캔 스터디앱",
+    title: "PosMul Pro | 주택관리사 AI 라이브 회독 코치 · 소장Pro",
     description:
-      "목차 사진 자동구성 · 10분 타임라인 · 회독표 · 기출 1,400제 · 선지 O/X · 실시간 스터디룸",
-    images: ["/art/garden-lush.jpg"],
+      "종이책 O·★·X 스캔 채점 · 69단원 회독표 · 망각곡선 O/X · 소장Pro 과태료 방어 법정일정",
   },
   appleWebApp: {
     capable: true,
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
     title: "PosMul Pro",
   },
   verification: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
@@ -55,7 +46,10 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   viewportFit: "cover",
-  themeColor: "#0B0B0D",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F7F8FA" },
+    { media: "(prefers-color-scheme: dark)", color: "#0B0F17" },
+  ],
 };
 
 export default function RootLayout({

@@ -16,11 +16,14 @@ export function ContextualPredictionWidget({
   onBalanceChange,
   userId,
 }: ContextualPredictionWidgetProps) {
-  const [selectedGameId, setSelectedGameId] = useState<string>(
-    HOUSING_PREDICTION_GAMES[0].id
-  );
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const firstActiveGame =
+    HOUSING_PREDICTION_GAMES.find((g) => g.dueDate >= todayIso) ||
+    HOUSING_PREDICTION_GAMES[0];
+
+  const [selectedGameId, setSelectedGameId] = useState<string>(firstActiveGame.id);
   const [selectedOptionId, setSelectedOptionId] = useState<string>(
-    HOUSING_PREDICTION_GAMES[0].options[0].id
+    firstActiveGame.options[0].id
   );
   const [stakedAmount, setStakedAmount] = useState<number>(100);
   const [isLoading, setIsLoading] = useState(false);
@@ -28,10 +31,11 @@ export function ContextualPredictionWidget({
 
   const currentGame =
     HOUSING_PREDICTION_GAMES.find((g) => g.id === selectedGameId) ||
-    HOUSING_PREDICTION_GAMES[0];
+    firstActiveGame;
   const currentOption =
     currentGame.options.find((o) => o.id === selectedOptionId) ||
     currentGame.options[0];
+  const isCurrentGameClosed = currentGame.dueDate < todayIso;
 
   const handleGameChange = (gameId: string) => {
     setSelectedGameId(gameId);
@@ -104,7 +108,14 @@ export function ContextualPredictionWidget({
       <div className="p-3.5 rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border)] space-y-3">
         <div className="space-y-1">
           <div className="flex items-center justify-between text-[11px] hp-tabular text-[var(--hp-text-3)]">
-            <span>마감 {currentGame.dueDate}</span>
+            <span className="flex items-center gap-1.5">
+              <span>마감 {currentGame.dueDate}</span>
+              {isCurrentGameClosed && (
+                <span className="px-1.5 py-0.5 rounded bg-[var(--hp-danger-soft)] text-[var(--hp-danger)] text-[10px] font-semibold">
+                  마감됨
+                </span>
+              )}
+            </span>
             <span>풀 {currentGame.totalPoolPmc.toLocaleString()} PMC</span>
           </div>
           <h4 className="font-medium text-sm leading-snug text-[var(--hp-text)]">
@@ -194,11 +205,17 @@ export function ContextualPredictionWidget({
           <button
             type="button"
             onClick={() => void handleParticipate()}
-            disabled={isLoading}
+            disabled={isLoading || isCurrentGameClosed}
             className="w-full h-10 rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-fg)] font-medium text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 hover:opacity-90 transition"
           >
             <TrendingUp className="w-3.5 h-3.5 stroke-[1.75]" />
-            <span>{isLoading ? "처리 중..." : `${stakedAmount} PMP 예측 참여`}</span>
+            <span>
+              {isCurrentGameClosed
+                ? "마감된 예측 마켓입니다"
+                : isLoading
+                  ? "처리 중..."
+                  : `${stakedAmount} PMP 예측 참여`}
+            </span>
           </button>
         </div>
 
