@@ -22,9 +22,9 @@ const RATE_LIMIT_MAX_PER_MIN = 20;
 const userHits = new Map<string, number[]>();
 
 const GEMINI_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-3-flash-preview",
-  "gemini-2.5-flash-lite",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-flash-lite-latest",
 ] as const;
 
 function checkRateLimit(userId: string): boolean {
@@ -226,6 +226,41 @@ async function generateExplanationWithGemini(prompt: string): Promise<Record<str
   return null;
 }
 
+async function generateExplanationWithExaone(prompt: string): Promise<Record<string, unknown> | null> {
+  const apiKey = process.env.EXAONE_API_KEY?.trim();
+  const baseUrl = (process.env.EXAONE_BASE_URL?.trim() || "https://api.exaone.ai/v1").replace(/\/+$/, "");
+  const model = process.env.EXAONE_MODEL?.trim() || "k-exaone_v2.5";
+  if (!apiKey) return null;
+
+  try {
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.2,
+      }),
+    });
+    if (!res.ok) return null;
+    const payload = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const rawText = payload.choices?.[0]?.message?.content;
+    if (!rawText) return null;
+    const parsed = JSON.parse(stripJsonCodeFence(rawText)) as Record<string, unknown>;
+    if (parsed && typeof parsed.coreTakeaway === "string") {
+      return parsed;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json().catch(() => ({}))) as {
@@ -338,7 +373,9 @@ export async function POST(req: NextRequest) {
       theoryContext,
     });
 
-    const aiRaw = await generateExplanationWithGemini(prompt);
+    const aiRaw =
+      (await generateExplanationWithGemini(prompt)) ??
+      (await generateExplanationWithExaone(prompt));
     if (!aiRaw) {
       const fallback = buildTheoryFallbackExplanation({
         q,
