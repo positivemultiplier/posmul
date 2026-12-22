@@ -26,6 +26,27 @@ import type { SiegeBowlingOverlayData } from "./siege-bowling-vfx-overlay";
 import { MAP_HEX_SIZE, MAP_ISO_Y, resolveFocusWorldPixel } from "./map-projection";
 import { PixiWorldEngine, type WorldCameraState } from "./pixi-world-engine";
 import type { AtmosphereMode } from "./world-atmosphere-overlay";
+import {
+  beginRenderCrashGuard,
+  detectHardwarePerfTier,
+  loadPerfPreference,
+  markRenderStable,
+  PERF_CHANGE_EVENT,
+  PERF_TIER_CONFIGS,
+  probeClientHardwareHints,
+  recordWebGlContextLost,
+  resolveEffectivePerfConfig,
+  RuntimeFpsMonitor,
+  type ClientPerfConfig,
+  type ClientPerfTier,
+} from "./client-perf-profile";
+import {
+  VIS_ATMOSPHERE,
+  VIS_PARTICLES,
+  VIS_TILE_LEVELS,
+  VisibilityBitmaskController,
+} from "./visibility-bitmask";
+import { slgClientApm } from "./client-apm-telemetry";
 
 export type { AtmosphereMode, GarrisonedSquadMarker, MapZoomTier };
 
@@ -198,6 +219,13 @@ export function HexMapCanvas({
   // 성능 최적화: PixiJS + 2D 오버레이 이중 60fps 루프를 dirty-flag 단일 루프로 통합
   const dirtyRef = useRef<boolean>(true);
   const lastRenderMsRef = useRef<number>(0);
+  // AAA 클라이언트 P0: 크래시가드 · 동적 30fps 안전 폴백 · 비트마스크 가시성 · FPS APM 워치독
+  const perfConfigRef = useRef<ClientPerfConfig>(PERF_TIER_CONFIGS.HIGH);
+  const hardwareTierRef = useRef<ClientPerfTier>("HIGH");
+  const recoveredFromCrashRef = useRef<boolean>(false);
+  const stableFrameCountRef = useRef<number>(0);
+  const fpsMonitorRef = useRef<RuntimeFpsMonitor>(new RuntimeFpsMonitor());
+  const visibilityCtrlRef = useRef<VisibilityBitmaskController>(new VisibilityBitmaskController());
 
   const dragRef = useRef<{
     active: boolean;
@@ -290,25 +318,63 @@ export function HexMapCanvas({
   };
   dirtyRef.current = true;
 
-  // 1. PixiJS v8 WebGL 엔진 마운트
+  // 1. PixiJS v8 WebGL 엔진 마운트 (render_crash_guard + GPU 자동 프로파일링 + 핫스왑 리스너)
   useEffect(() => {
     const host = pixiHostRef.current;
     if (!host) return;
+    const { recoveredFromCrash } = beginRenderCrashGuard();
+    recoveredFromCrashRef.current = recoveredFromCrash;
+    const hwHints = probeClientHardwareHints(recoveredFromCrash);
+    const hwTier = detectHardwarePerfTier(hwHints);
+    hardwareTierRef.current = hwTier;
+    const pref = loadPerfPreference();
+    const initialPerf = resolveEffectivePerfConfig({
+      preference: pref,
+      hardwareTier: hwTier,
+      recoveredFromCrash,
+    });
+    perfConfigRef.current = initialPerf;
+    stableFrameCountRef.current = 0;
+    fpsMonitorRef.current.reset();
+
     const engine = new PixiWorldEngine();
     engineRef.current = engine;
     let mounted = true;
 
-    void engine.init(host).then(() => {
-      if (mounted && engine.isReady()) {
-        // #3 진입 직후 첫 프레임부터 지형·주성이 즉시 렌더링되도록 초기 카메라 동기화 선실행!
-        const rect = wrapperRef.current?.getBoundingClientRect();
-        if (rect && rect.width > 0 && rect.height > 0) {
-          engine.syncCamera(cameraRef.current, rect.width, rect.height);
+    void engine
+      .init(host, {
+        perfConfig: initialPerf,
+        onContextLost: () => {
+          recordWebGlContextLost();
+          perfConfigRef.current = PERF_TIER_CONFIGS.SAFE_LOW;
+          engine.applyPerfConfig(PERF_TIER_CONFIGS.SAFE_LOW);
+          dirtyRef.current = true;
+        },
+      })
+      .then(() => {
+        if (mounted && engine.isReady()) {
+          const rect = wrapperRef.current?.getBoundingClientRect();
+          if (rect && rect.width > 0 && rect.height > 0) {
+            engine.syncCamera(cameraRef.current, rect.width, rect.height);
+          }
+          dirtyRef.current = true;
+          setEngineReady(true);
         }
-        dirtyRef.current = true;
-        setEngineReady(true);
-      }
-    });
+      });
+
+    const onPerfChange = () => {
+      const nextPref = loadPerfPreference();
+      const nextPerf = resolveEffectivePerfConfig({
+        preference: nextPref,
+        hardwareTier: hardwareTierRef.current,
+        recoveredFromCrash: recoveredFromCrashRef.current,
+      });
+      perfConfigRef.current = nextPerf;
+      fpsMonitorRef.current.reset();
+      engine.applyPerfConfig(nextPerf);
+      dirtyRef.current = true;
+    };
+    window.addEventListener(PERF_CHANGE_EVENT, onPerfChange);
 
     // #3 호스트 컨테이너 크기 변경(초기 레이아웃 확정 등) 시 WebGL 뷰포트 즉시 재동기화
     const ro =
@@ -325,6 +391,7 @@ export function HexMapCanvas({
 
     return () => {
       mounted = false;
+      window.removeEventListener(PERF_CHANGE_EVENT, onPerfChange);
       ro?.disconnect();
       setEngineReady(false);
       engine.destroy();
@@ -552,7 +619,8 @@ export function HexMapCanvas({
       }
 
       const rect = wrapper.getBoundingClientRect();
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const perf = perfConfigRef.current;
+      const dpr = Math.min(perf.overlayDprCap, window.devicePixelRatio || 1);
       const targetW = Math.max(1, Math.floor(rect.width * dpr));
       const targetH = Math.max(1, Math.floor(rect.height * dpr));
 
@@ -569,7 +637,9 @@ export function HexMapCanvas({
       const isShaking = Boolean(
         shakeOverlay && shakeOverlay.shakeUntilMs > nowMs && shakeOverlay.shakeIntensity > 0
       );
+      const hasPendingSpawns = engineRef.current?.hasPendingSpawns() ?? false;
       const hasFastAnim =
+        hasPendingSpawns ||
         isShaking ||
         drag.active ||
         latest.activeMarches.some((m) => m.status === "MARCHING") ||
@@ -590,7 +660,13 @@ export function HexMapCanvas({
         (hasMediumAnim && elapsedSinceLastRender >= 200) ||
         elapsedSinceLastRender >= 1000;
 
-      if (!shouldRender) {
+      // SAFE_LOW 30fps 프레임 캡 (저사양 기기 발열·배터리 절감)
+      if (
+        !shouldRender ||
+        (!dirtyRef.current &&
+          perf.minFrameIntervalMs > 0 &&
+          elapsedSinceLastRender < perf.minFrameIntervalMs)
+      ) {
         animId = window.requestAnimationFrame(tick);
         return;
       }
@@ -610,6 +686,49 @@ export function HexMapCanvas({
       engineRef.current?.stepAndRender(elapsedSinceLastRender);
       dirtyRef.current = false;
       lastRenderMsRef.current = nowMs;
+
+      // 안정 12프레임 도달 시 크래시 가드 해제 + LOADING→IN_GAME 동적 버짓 전환(4ms) + 부팅 완료 APM 마킹
+      if (stableFrameCountRef.current < 12) {
+        stableFrameCountRef.current += 1;
+        if (stableFrameCountRef.current === 12) {
+          markRenderStable();
+          engineRef.current?.setLoadingPhase("IN_GAME");
+          slgClientApm.markPhase("interactive");
+        }
+      }
+
+      // 런타임 FPS APM 워치독 (AUTO 모드에서 3초 연속 <22fps 시 자동 1단계 하향)
+      const fpsTick = fpsMonitorRef.current.recordRenderedFrame(nowMs, perf.tier);
+      if (fpsTick.downgradeTo && loadPerfPreference() === "AUTO") {
+        const nextPerf = PERF_TIER_CONFIGS[fpsTick.downgradeTo];
+        perfConfigRef.current = nextPerf;
+        engineRef.current?.applyPerfConfig(nextPerf);
+      }
+      if (fpsTick.fps !== null) {
+        const poolStats = engineRef.current?.getPoolStats() ?? { active: 0, pooled: 0 };
+        slgClientApm.recordRuntimeSample({
+          fps: fpsTick.fps,
+          tier: perfConfigRef.current.tier,
+          recoveredFromCrash: recoveredFromCrashRef.current,
+          pendingSpawns: engineRef.current?.hasPendingSpawns() ? 1 : 0,
+          activeSprites: poolStats.active,
+          pooledSprites: poolStats.pooled,
+        });
+      }
+
+      // 비트마스크 기반 레이어 가시성 계산 (저사양 안전 모드 · 전략 줌 · 유저 토글 충돌 제로)
+      const visCtrl = visibilityCtrlRef.current;
+      let lowPerfHide = 0;
+      if (!perfConfigRef.current.enableParticles) lowPerfHide |= VIS_PARTICLES;
+      if (!perfConfigRef.current.enableAtmosphere) lowPerfHide |= VIS_ATMOSPHERE;
+      visCtrl.setReason("LOW_PERF_TIER", lowPerfHide);
+      visCtrl.setReason("USER_HIDE_LEVELS", latest.showTileLevels ? 0 : VIS_TILE_LEVELS);
+      visCtrl.setReason("LOD_STRATEGIC", liveTier === "STRATEGIC" ? VIS_PARTICLES : 0);
+      visCtrl.setReason(
+        "LOD_WORLD_ATLAS",
+        liveTier === "WORLD_ATLAS" ? VIS_PARTICLES | VIS_TILE_LEVELS : 0
+      );
+      const visibilityMask = visCtrl.getEffectiveMask();
 
       // (C) 32×32 AOI 청크 스트리밍 & 미니맵용 현재 화면 뷰포트 4코너 정확한 타일 좌표 계산 통지 (150ms 스로틀)
       if (
@@ -681,6 +800,7 @@ export function HexMapCanvas({
           myHomeLabelRectRef.current = r;
         },
         firstGoalTarget: latest.firstGoalTarget,
+        visibilityMask,
         nowMs,
       });
 

@@ -57,6 +57,7 @@ import { DIR_TO_SQUARE_EDGE, getHexVertices, MAP_HEX_SIZE, MAP_ISO_Y } from "./m
 import type { WorldCameraState } from "./pixi-world-engine";
 import { getTerritoryStyle } from "./territory-palette";
 import { drawAtmosphereLighting, drawBattlefieldParticles, drawStrategicMacroOverlay, type AtmosphereMode } from "./world-atmosphere-overlay";
+import { VIS_ALL, VIS_ATMOSPHERE, VIS_PARTICLES } from "./visibility-bitmask";
 
 const HEX_SIZE = MAP_HEX_SIZE;
 const ISO_Y = MAP_ISO_Y;
@@ -175,6 +176,7 @@ export interface RenderTopOverlayParams {
     readonly label: string;
     readonly subLabel: string;
   } | null;
+  readonly visibilityMask?: number;
   readonly nowMs: number;
 }
 
@@ -242,6 +244,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     castleExtraLevels = null,
     onRecordMyHomeLabelRect,
     firstGoalTarget = null,
+    visibilityMask = VIS_ALL,
     nowMs,
   } = params;
   onRecordMyHomeLabelRect?.(null);
@@ -1027,7 +1030,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.restore();
   }
 
-  if (!isStrategic) {
+  if (!isStrategic && (visibilityMask & VIS_PARTICLES) !== 0) {
     drawBattlefieldParticles({
       ctx,
       hexSize: HEX_SIZE,
@@ -1799,21 +1802,23 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
 
   ctx.restore();
 
-  // 스크린 공간 주간/황혼/야전 + Day 1·2·3 시네마틱 라이팅 (#16)
-  drawAtmosphereLighting({
-    ctx,
-    width,
-    height,
-    hexSize: HEX_SIZE,
-    isoY: ISO_Y,
-    camera,
-    atmosphere,
-    seasonDay,
-    tiles,
-    cities,
-    players,
-    nowMs,
-  });
+  // 스크린 공간 주간/황혼/야전 + Day 1·2·3 시네마틱 라이팅 (#16, SAFE_LOW 안전 모드 시 비트마스크 차단)
+  if ((visibilityMask & VIS_ATMOSPHERE) !== 0) {
+    drawAtmosphereLighting({
+      ctx,
+      width,
+      height,
+      hexSize: HEX_SIZE,
+      isoY: ISO_Y,
+      camera,
+      atmosphere,
+      seasonDay,
+      tiles,
+      cities,
+      players,
+      nowMs,
+    });
+  }
 
   if (
     siegeBowlingOverlay &&

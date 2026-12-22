@@ -31,6 +31,14 @@ import {
   resolveTileRelation,
   TERRAIN_GROUND_TINTS,
 } from "./territory-palette";
+import {
+  PERF_TIER_CONFIGS,
+  type ClientPerfConfig,
+  type LoadingPerfPhase,
+} from "./client-perf-profile";
+import { FrameBudgetSpawnQueue, PixiSpritePool } from "./sprite-pool-and-spawner";
+import { TerritoryLutLayer } from "./territory-lut-layer";
+import { slgClientApm } from "./client-apm-telemetry";
 
 export interface WorldCameraState {
   readonly x: number;
@@ -44,6 +52,20 @@ export interface PixiWorldUpdateParams {
   readonly players: ReadonlyArray<PlayerEntity>;
   readonly myPlayerId: string | null;
   readonly showSupplyRange: boolean;
+}
+
+export interface PixiWorldInitOptions {
+  readonly perfConfig?: ClientPerfConfig;
+  readonly onContextLost?: () => void;
+}
+
+interface PendingPropSpawn {
+  readonly tex: PIXI.Texture;
+  readonly x: number;
+  readonly groundY: number;
+  readonly scaleX: number;
+  readonly scaleY: number;
+  readonly tint?: number;
 }
 
 const TILE_SIZE = MAP_HEX_SIZE;
@@ -123,29 +145,46 @@ export class PixiWorldEngine {
   private layerRiverBank: PIXI.Graphics | null = null;
   private riverMask: PIXI.Graphics | null = null;
   private riverWaterTiling: PIXI.TilingSprite | null = null;
-  private layerTerritory: PIXI.Graphics | null = null;
+  private layerTerritory: PIXI.Container | null = null;
+  private territoryFallbackGraphics: PIXI.Graphics | null = null;
+  private territoryLut = new TerritoryLutLayer();
   private layerShadows: PIXI.Graphics | null = null;
   private layerProps: PIXI.Container | null = null;
   private layerFortressBase: PIXI.Graphics | null = null;
   private layerStructures: PIXI.Container | null = null;
+  private layerStructureFallbacks: PIXI.Container | null = null;
   private layerAtmosphere: PIXI.Container | null = null;
   private groundTexture: PIXI.Texture | null = null;
   private waterTexture: PIXI.Texture | null = null;
   private museTextures: Partial<Record<MuseSquareAssetKey, PIXI.Texture>> = {};
+  private readonly terrainTilePool = new PixiSpritePool();
+  private readonly propPool = new PixiSpritePool();
+  private readonly structurePool = new PixiSpritePool();
+  private readonly propSpawnQueue = new FrameBudgetSpawnQueue<PendingPropSpawn>();
+  private perfConfig: ClientPerfConfig = PERF_TIER_CONFIGS.HIGH;
+  private loadingPhase: LoadingPerfPhase = "LOADING";
+  private lastWorldParams: PixiWorldUpdateParams | null = null;
+  private contextLostHandler: ((e: Event) => void) | null = null;
   private lastCamera: WorldCameraState | null = null;
   private lastViewportW = 0;
   private lastViewportH = 0;
   private destroyed = false;
   private initialized = false;
 
-  async init(host: HTMLElement): Promise<void> {
+  async init(host: HTMLElement, options?: PixiWorldInitOptions): Promise<void> {
+    if (options?.perfConfig) {
+      this.perfConfig = options.perfConfig;
+    }
+    slgClientApm.markPhase("boot_start");
+
     const app = new PIXI.Application();
+    const resCap = this.perfConfig.pixiResolution;
     await app.init({
       resizeTo: host,
       backgroundColor: 0x24331e,
-      antialias: true,
+      antialias: this.perfConfig.antialias,
       autoDensity: true,
-      resolution: Math.min(1.5, window.devicePixelRatio || 1),
+      resolution: Math.min(resCap, window.devicePixelRatio || 1),
       preference: "webgl",
     });
 
@@ -161,7 +200,14 @@ export class PixiWorldEngine {
     canvas.style.display = "block";
     host.appendChild(canvas);
 
+    this.contextLostHandler = (e: Event) => {
+      e.preventDefault();
+      options?.onContextLost?.();
+    };
+    canvas.addEventListener("webglcontextlost", this.contextLostHandler, false);
+
     this.app = app;
+    slgClientApm.markPhase("webgl_init");
 
     const [groundTex, waterTex, museEntries] = await Promise.all([
       loadTextureSafe("/assets/map/ground-seamless.jpg?v=4"),
@@ -184,6 +230,7 @@ export class PixiWorldEngine {
     for (const [k, tex] of museEntries) {
       if (tex) this.museTextures[k] = tex;
     }
+    slgClientApm.markPhase("textures_ready");
 
     const world = new PIXI.Container();
     const layerGround = new PIXI.Container();
@@ -192,11 +239,14 @@ export class PixiWorldEngine {
     const layerRiverBank = new PIXI.Graphics();
     const layerRiverWater = new PIXI.Container();
     const riverMask = new PIXI.Graphics();
-    const layerTerritory = new PIXI.Graphics();
+    const layerTerritory = new PIXI.Container();
+    const territoryFallbackGraphics = new PIXI.Graphics();
+    layerTerritory.addChild(territoryFallbackGraphics);
     const layerShadows = new PIXI.Graphics();
     const layerProps = new PIXI.Container();
     const layerFortressBase = new PIXI.Graphics();
     const layerStructures = new PIXI.Container();
+    const layerStructureFallbacks = new PIXI.Container();
     const layerAtmosphere = new PIXI.Container();
 
     // 40×40 다이아몬드 좌표계 전체(x ∈ [-1800, 1800], y ∈ [0, 1800])를 커버하는 강물·지면 TilingSprite
@@ -249,6 +299,7 @@ export class PixiWorldEngine {
       layerProps,
       layerFortressBase,
       layerStructures,
+      layerStructureFallbacks,
       layerAtmosphere
     );
     app.stage.addChild(world);
@@ -262,12 +313,74 @@ export class PixiWorldEngine {
     this.riverMask = riverMask;
     this.riverWaterTiling = riverWaterTiling;
     this.layerTerritory = layerTerritory;
+    this.territoryFallbackGraphics = territoryFallbackGraphics;
     this.layerShadows = layerShadows;
     this.layerProps = layerProps;
     this.layerFortressBase = layerFortressBase;
     this.layerStructures = layerStructures;
+    this.layerStructureFallbacks = layerStructureFallbacks;
     this.layerAtmosphere = layerAtmosphere;
     this.initialized = true;
+  }
+
+  setLoadingPhase(phase: LoadingPerfPhase): void {
+    this.loadingPhase = phase;
+  }
+
+  applyPerfConfig(config: ClientPerfConfig): void {
+    const prevLutScale = this.perfConfig.territoryLutScale;
+    this.perfConfig = config;
+    if (this.app && !this.destroyed && this.initialized) {
+      const nextRes = Math.min(config.pixiResolution, window.devicePixelRatio || 1);
+      if (Math.abs(this.app.renderer.resolution - nextRes) > 0.02) {
+        this.app.renderer.resolution = nextRes;
+        if (this.lastViewportW > 0 && this.lastViewportH > 0) {
+          this.app.renderer.resize(this.lastViewportW, this.lastViewportH);
+        }
+      }
+      if (Math.abs(prevLutScale - config.territoryLutScale) > 0.02 && this.lastWorldParams) {
+        this.rebuildWorld(this.lastWorldParams);
+      }
+    }
+  }
+
+  hasPendingSpawns(): boolean {
+    return this.propSpawnQueue.pendingCount() > 0;
+  }
+
+  getPoolStats(): { readonly active: number; readonly pooled: number } {
+    const t = this.terrainTilePool.getStats();
+    const p = this.propPool.getStats();
+    const s = this.structurePool.getStats();
+    return {
+      active: t.active + p.active + s.active,
+      pooled: t.pooled + p.pooled + s.pooled,
+    };
+  }
+
+  private spawnOneProp(item: PendingPropSpawn): void {
+    if (!this.layerProps) return;
+    const sprite = this.propPool.acquire(item.tex);
+    sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
+    sprite.x = item.x;
+    sprite.y = item.groundY;
+    sprite.scale.set(item.scaleX, item.scaleY);
+    if (item.tint !== undefined) sprite.tint = item.tint;
+    this.layerProps.addChild(sprite);
+  }
+
+  private flushPropSpawnBudget(): void {
+    if (this.propSpawnQueue.pendingCount() === 0) return;
+    const isLoading = this.loadingPhase === "LOADING";
+    this.propSpawnQueue.processBudget({
+      budgetMs: isLoading
+        ? this.perfConfig.spawnBudgetMsLoading
+        : this.perfConfig.spawnBudgetMsInGame,
+      maxItems: isLoading
+        ? this.perfConfig.maxSpawnsPerFrameLoading
+        : this.perfConfig.maxSpawnsPerFrameInGame,
+      spawnOne: (item) => this.spawnOneProp(item),
+    });
   }
 
   isReady(): boolean {
@@ -338,13 +451,16 @@ export class PixiWorldEngine {
       !this.layerRiverBank ||
       !this.riverMask ||
       !this.layerTerritory ||
+      !this.territoryFallbackGraphics ||
       !this.layerShadows ||
       !this.layerProps ||
       !this.layerFortressBase ||
-      !this.layerStructures
+      !this.layerStructures ||
+      !this.layerStructureFallbacks
     ) {
       return;
     }
+    this.lastWorldParams = params;
 
     const { tiles, cities, players, myPlayerId, showSupplyRange } = params;
     const citiesById = new Map(cities.map((c) => [c.id, c]));
@@ -383,9 +499,8 @@ export class PixiWorldEngine {
     const sortedTiles = [...tiles].sort((a, b) => a.q + a.r - (b.q + b.r) || a.q - b.q);
     const riverKeySet = new Set(tiles.filter((t) => t.terrain === "RIVER").map((t) => `${t.q},${t.r}`));
 
-    // 1. 2:1 사각 다이아몬드 지형 타일 단품(512×256) + 모든 지형 타일 면 채움 + 미세 다이아몬드 격자선
-    // (#3 진입 직후 지형 타일 미렌더링 수정: 모든 지형에 기본 타일 면 채움을 보장하고 rebuildWorld 직후 즉시 렌더!)
-    this.layerTerrainTiles.removeChildren().forEach((c) => c.destroy());
+    // 1. 2:1 사각 다이아몬드 지형 타일 단품(512×256) — Zero-Allocation 객체 풀 재사용
+    this.terrainTilePool.releaseAll(this.layerTerrainTiles);
     this.gridGraphics.clear();
     for (const tile of sortedTiles) {
       const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
@@ -417,7 +532,7 @@ export class PixiWorldEngine {
         this.gridGraphics.poly(flatVerts, true).fill({ color: 0x92400e, alpha: 0.46 });
         this.gridGraphics.poly(flatVerts, true).stroke({ width: 1.25, color: 0xf59e0b, alpha: 0.74 });
       } else if (tileTex && !allReservedKeys.has(`${tile.q},${tile.r}`)) {
-        const sp = new PIXI.Sprite(tileTex);
+        const sp = this.terrainTilePool.acquire(tileTex);
         sp.anchor.set(0.5, 0.5);
         sp.x = x;
         sp.y = y;
@@ -468,76 +583,90 @@ export class PixiWorldEngine {
         .fill({ color: waterMaskColor, alpha: 0.75 });
     }
 
-    // 4. 점령 영토 바닥색 + 4방향 병합 외곽 국경선
-    const tg = this.layerTerritory;
+    // 4. 점령 영토 바닥색 + 4방향 병합 외곽 국경선 (오프스크린 LUT 1패스 단일 DrawCall 우선, 실패 시 Graphics 폴백)
+    const tg = this.territoryFallbackGraphics;
     tg.clear();
+    const lutSprite = this.territoryLut.update({
+      tiles,
+      playersById,
+      myPlayerId,
+      myAllianceId,
+      showSupplyRange,
+      lutScale: this.perfConfig.territoryLutScale,
+      ownerGroupByCoord,
+      friendlyKeys,
+    });
+    if (lutSprite) {
+      if (lutSprite.parent !== this.layerTerritory) {
+        this.layerTerritory.addChild(lutSprite);
+      }
+    } else {
+      for (const tile of tiles) {
+        const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
+        const owner = tile.ownerPlayerId ? playersById.get(tile.ownerPlayerId) : null;
 
-    for (const tile of tiles) {
-      const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
-      const owner = tile.ownerPlayerId ? playersById.get(tile.ownerPlayerId) : null;
+        if (owner) {
+          const style = getTerritoryStyle({
+            ownerPlayerId: tile.ownerPlayerId,
+            ownerAllianceId: tile.ownerAllianceId ?? owner.allianceId,
+            ownerFactionType: owner.factionType,
+            ownerAiTier: owner.aiTier,
+            myPlayerId,
+            myAllianceId,
+          });
+          const verts = getHexVertices(x, y, TILE_SIZE - 0.5);
+          const flat = verts.flatMap((v) => [v.x, v.y]);
 
-      if (owner) {
-        const style = getTerritoryStyle({
-          ownerPlayerId: tile.ownerPlayerId,
-          ownerAllianceId: tile.ownerAllianceId ?? owner.allianceId,
-          ownerFactionType: owner.factionType,
-          ownerAiTier: owner.aiTier,
-          myPlayerId,
-          myAllianceId,
-        });
-        const verts = getHexVertices(x, y, TILE_SIZE - 0.5);
-        const flat = verts.flatMap((v) => [v.x, v.y]);
+          if (tile.isRoad) {
+            tg.poly(flat, true).fill({ color: style.roadFillNum, alpha: 0.20 });
+            tg.poly(flat, true).stroke({ width: 1.3, color: 0xfde68a, alpha: 0.68 });
+          } else {
+            tg.poly(flat, true).fill({ color: style.fillNum, alpha: style.fillAlpha });
+            tg.poly(flat, true).stroke({ width: 0.75, color: style.borderNum, alpha: 0.22 });
+          }
 
-        if (tile.isRoad) {
-          tg.poly(flat, true).fill({ color: style.roadFillNum, alpha: 0.20 });
-          tg.poly(flat, true).stroke({ width: 1.3, color: 0xfde68a, alpha: 0.68 });
-        } else {
-          tg.poly(flat, true).fill({ color: style.fillNum, alpha: style.fillAlpha });
-          tg.poly(flat, true).stroke({ width: 0.75, color: style.borderNum, alpha: 0.22 });
-        }
-
-        const myGroup = ownerGroupByCoord.get(`${tile.q},${tile.r}`);
-        for (let i = 0; i < SQUARE_DIRECTIONS.length; i++) {
-          const d = SQUARE_DIRECTIONS[i];
-          if (!d) continue;
-          const nGroup = ownerGroupByCoord.get(`${tile.q + d.dq},${tile.r + d.dr}`);
-          if (nGroup !== myGroup) {
-            const edge = DIR_TO_SQUARE_EDGE[i];
-            if (!edge) continue;
-            const p1 = verts[edge[0]];
-            const p2 = verts[edge[1]];
-            if (p1 && p2) {
-              // 삼국지: 천하결전 스타일 부드러운 세력색 발광 글로우 + 정교한 내곽 경계선
-              tg.moveTo(p1.x, p1.y)
-                .lineTo(p2.x, p2.y)
-                .stroke({ width: 4.8, color: style.borderNum, alpha: 0.34, cap: "round" });
-              tg.moveTo(p1.x, p1.y)
-                .lineTo(p2.x, p2.y)
-                .stroke({ width: 1.9, color: style.borderNum, alpha: 0.94, cap: "round" });
+          const myGroup = ownerGroupByCoord.get(`${tile.q},${tile.r}`);
+          for (let i = 0; i < SQUARE_DIRECTIONS.length; i++) {
+            const d = SQUARE_DIRECTIONS[i];
+            if (!d) continue;
+            const nGroup = ownerGroupByCoord.get(`${tile.q + d.dq},${tile.r + d.dr}`);
+            if (nGroup !== myGroup) {
+              const edge = DIR_TO_SQUARE_EDGE[i];
+              if (!edge) continue;
+              const p1 = verts[edge[0]];
+              const p2 = verts[edge[1]];
+              if (p1 && p2) {
+                tg.moveTo(p1.x, p1.y)
+                  .lineTo(p2.x, p2.y)
+                  .stroke({ width: 4.8, color: style.borderNum, alpha: 0.34, cap: "round" });
+                tg.moveTo(p1.x, p1.y)
+                  .lineTo(p2.x, p2.y)
+                  .stroke({ width: 1.9, color: style.borderNum, alpha: 0.94, cap: "round" });
+              }
             }
           }
+        } else if (
+          showSupplyRange &&
+          myPlayerId &&
+          tile.terrain !== "MOUNTAIN" &&
+          tile.terrain !== "RIVER" &&
+          new HexCoord(tile.q, tile.r).neighbors().some((n) => friendlyKeys.has(n.key()))
+        ) {
+          const verts = getHexVertices(x, y, TILE_SIZE - 2.2);
+          tg.poly(verts.flatMap((v) => [v.x, v.y]), true).stroke({
+            width: 1.0,
+            color: 0x7dd3fc,
+            alpha: 0.22,
+          });
         }
-      } else if (
-        showSupplyRange &&
-        myPlayerId &&
-        tile.terrain !== "MOUNTAIN" &&
-        tile.terrain !== "RIVER" &&
-        new HexCoord(tile.q, tile.r).neighbors().some((n) => friendlyKeys.has(n.key()))
-      ) {
-        // 인접 개척 가능 타일은 아주 은은한 반투명 테두리만 유지해 시야 방해 제거
-        const verts = getHexVertices(x, y, TILE_SIZE - 2.2);
-        tg.poly(verts.flatMap((v) => [v.x, v.y]), true).stroke({
-          width: 1.0,
-          color: 0x7dd3fc,
-          alpha: 0.22,
-        });
       }
     }
 
-    // 5. 자원지·관문 프롭 (Muse 512×512 투명 PNG, 접지점 앵커 0.5 / 0.825)
+    // 5. 자원지·관문 프롭 (Zero-Allocation Sprite Pool + 프레임 예산 기반 AOI 분산 스폰)
     const sg = this.layerShadows;
     sg.clear();
-    this.layerProps.removeChildren().forEach((c) => c.destroy());
+    this.propPool.releaseAll(this.layerProps);
+    const pendingProps: PendingPropSpawn[] = [];
 
     for (const tile of sortedTiles) {
       if (tile.terrain === "PLAIN" || tile.terrain === "CITY" || tile.terrain === "RIVER" || tile.terrain === "MOUNTAIN") {
@@ -554,23 +683,25 @@ export class PixiWorldEngine {
       const levelScaleMult = 0.90 + (lv - 1) * 0.008;
       const drawW = Math.min(TILE_W * 0.68, TILE_W * resolved.widthMult * levelScaleMult);
       const scale = drawW / resolved.tex.width;
-      // #1 에셋 접지: 512×512 하단 82.5% 접지점을 다이아몬드 타일 면 안쪽(y + TILE_H * 0.24)에 밀착!
       const groundY = y + TILE_H * 0.24;
 
-      // #1: 에셋 자체에 받침대·음영이 구워져 있으므로 건물·프롭 런타임 타원 접지 그림자 제거!
-      const sprite = new PIXI.Sprite(resolved.tex);
-      sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
-      sprite.x = x;
-      sprite.y = groundY;
-      sprite.scale.set(scale * (tile.terrain === "PASS" ? 1 : hash % 2 === 0 ? 1 : -1), scale);
-      if (resolved.tint) sprite.tint = resolved.tint;
-      this.layerProps.addChild(sprite);
+      pendingProps.push({
+        tex: resolved.tex,
+        x,
+        groundY,
+        scaleX: scale * (tile.terrain === "PASS" ? 1 : hash % 2 === 0 ? 1 : -1),
+        scaleY: scale,
+        tint: resolved.tint,
+      });
     }
+    this.propSpawnQueue.replaceQueue(pendingProps);
+    this.flushPropSpawnBudget();
 
-    // 6. 멀티타일 성채(황성 5×5 / 주부·주성 3×3) + 유저 주성(2×2) + 야전 축성물(막사/망루/성벽/둔전)
+    // 6. 멀티타일 성채(황성 5×5 / 주부·주성 3×3) + 유저 주성(2×2) + 야전 축성물 (Zero-Allocation Sprite Pool)
     const fg = this.layerFortressBase;
     fg.clear();
-    this.layerStructures.removeChildren().forEach((c) => c.destroy());
+    this.structurePool.releaseAll(this.layerStructures);
+    this.layerStructureFallbacks.removeChildren().forEach((c) => c.destroy());
 
     // 6-0. 점령된 일반 영토 타일에 삼국지: 천하결전 스타일 소형 세력 깃발 배치 (시야 깔끔 · 점령 직관성)
     for (const tile of sortedTiles) {
@@ -656,7 +787,7 @@ export class PixiWorldEngine {
         const spanTiles = radius >= 2 ? 2.05 : 1.28;
         const anchorY = y + TILE_H * (radius >= 2 ? 0.62 : 0.36);
 
-        const sprite = new PIXI.Sprite(tex);
+        const sprite = this.structurePool.acquire(tex);
         sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
         sprite.x = x;
         sprite.y = anchorY;
@@ -711,7 +842,7 @@ export class PixiWorldEngine {
       }
 
       if (homeTex && homeTex.width > 0) {
-        const sprite = new PIXI.Sprite(homeTex);
+        const sprite = this.structurePool.acquire(homeTex);
         sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
         sprite.x = cx;
         sprite.y = homeAnchorY;
@@ -736,7 +867,7 @@ export class PixiWorldEngine {
           .poly([cx - 20, cy - 22, cx, cy - 38, cx + 20, cy - 22], true)
           .fill({ color: 0xd97706, alpha: 0.98 })
           .stroke({ width: 1.2, color: 0xfef9c3 });
-        this.layerStructures.addChild(fallback);
+        this.layerStructureFallbacks.addChild(fallback);
       }
     }
 
@@ -760,7 +891,7 @@ export class PixiWorldEngine {
       const span = bt === "FORT" ? 0.62 : bt === "WATCHTOWER" ? 0.54 : 0.54;
       const anchorY = y + TILE_H * 0.26;
 
-      const sprite = new PIXI.Sprite(tex);
+      const sprite = this.structurePool.acquire(tex);
       sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
       sprite.x = x;
       sprite.y = anchorY;
@@ -774,6 +905,7 @@ export class PixiWorldEngine {
       this.syncCamera(this.lastCamera, this.lastViewportW, this.lastViewportH);
     }
     this.app?.render();
+    slgClientApm.markPhase("world_first_render");
   }
 
   syncCamera(camera: WorldCameraState, width: number, height: number): void {
@@ -810,6 +942,9 @@ export class PixiWorldEngine {
     if (this.layerStructures) {
       this.layerStructures.alpha = Math.max(lod.propDetailAlpha, lod.strategicBlockAlpha * 0.28);
     }
+    if (this.layerStructureFallbacks) {
+      this.layerStructureFallbacks.alpha = Math.max(lod.propDetailAlpha, lod.strategicBlockAlpha * 0.28);
+    }
     if (this.layerFortressBase) {
       this.layerFortressBase.alpha = lod.propDetailAlpha;
     }
@@ -831,6 +966,9 @@ export class PixiWorldEngine {
    */
   stepAndRender(deltaMs: number): void {
     if (!this.app || this.destroyed || !this.initialized) return;
+    if (this.propSpawnQueue.pendingCount() > 0) {
+      this.flushPropSpawnBudget();
+    }
     if (this.riverWaterTiling && deltaMs > 0) {
       const dtUnits = Math.min(60, deltaMs / 16.6667);
       this.riverWaterTiling.tilePosition.x += 0.16 * dtUnits;
@@ -842,6 +980,15 @@ export class PixiWorldEngine {
   destroy(): void {
     this.destroyed = true;
     this.initialized = false;
+    this.propSpawnQueue.clear();
+    if (this.app && this.contextLostHandler) {
+      this.app.canvas.removeEventListener("webglcontextlost", this.contextLostHandler);
+      this.contextLostHandler = null;
+    }
+    this.terrainTilePool.destroyAll();
+    this.propPool.destroyAll();
+    this.structurePool.destroyAll();
+    this.territoryLut.destroy();
     if (this.app) {
       this.app.destroy(true, { children: true });
       this.app = null;
@@ -855,10 +1002,13 @@ export class PixiWorldEngine {
     this.riverMask = null;
     this.riverWaterTiling = null;
     this.layerTerritory = null;
+    this.territoryFallbackGraphics = null;
     this.layerShadows = null;
     this.layerProps = null;
     this.layerFortressBase = null;
     this.layerStructures = null;
+    this.layerStructureFallbacks = null;
     this.layerAtmosphere = null;
+    this.lastWorldParams = null;
   }
 }

@@ -1,9 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Map, Music, Settings, ShieldCheck, Volume2, VolumeX, X } from "lucide-react";
+import { Cpu, Map, Music, Settings, ShieldCheck, Volume2, VolumeX, X } from "lucide-react";
 import type { PlayerEntity } from "@/domain/entities/game-models";
 import { soundEngine, type BgmTrackMode } from "../assets/sound-engine";
+import {
+  loadPerfPreference,
+  PERF_TIER_LABELS,
+  savePerfPreference,
+  type ClientPerfPreference,
+} from "../canvas/client-perf-profile";
+import { slgClientApm, type ClientApmSnapshot } from "../canvas/client-apm-telemetry";
 import type { QolUpdatePayload } from "./QolSettingsPopover";
 
 interface GameSettingsModalProps {
@@ -49,6 +56,17 @@ export function GameSettingsModal({
   const [sfxVol, setSfxVol] = useState<number>(() => Math.round(soundEngine.getSfxVolume() * 100));
   const [screenShake, setScreenShake] = useState(true);
   const [autoSkipWeakAnim, setAutoSkipWeakAnim] = useState(false);
+  const [perfPref, setPerfPref] = useState<ClientPerfPreference>(() => loadPerfPreference());
+  const [apmSnap, setApmSnap] = useState<ClientApmSnapshot>(() => slgClientApm.getSnapshot());
+
+  useEffect(() => {
+    if (section !== "DISPLAY") return;
+    setApmSnap(slgClientApm.getSnapshot());
+    const timer = window.setInterval(() => {
+      setApmSnap(slgClientApm.getSnapshot());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [section]);
 
   useEffect(() => {
     try {
@@ -249,6 +267,58 @@ export function GameSettingsModal({
                     saveUiPref({ autoSkipWeakAnim: !autoSkipWeakAnim });
                   }}
                 />
+
+                {/* AAA 클라이언트 그래픽 품질 & 크래시 자동 복구 APM */}
+                <div className="mt-4 space-y-2.5 border-t border-[#34404F] pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Cpu className="h-4 w-4 text-[#F0D395]" />
+                      <span className="text-xs font-bold text-[#F0D395]">
+                        그래픽 성능 · 자동 크래시 보호 (60fps / 안전 30fps)
+                      </span>
+                    </div>
+                    <span className="rounded bg-[#0E141B] px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                      현재: {PERF_TIER_LABELS[apmSnap.tier]}
+                      {apmSnap.currentFps !== null ? ` · ${apmSnap.currentFps} FPS` : ""}
+                      {apmSnap.bootTotalMs !== null ? ` · 부팅 ${apmSnap.bootTotalMs}ms` : ""}
+                    </span>
+                  </div>
+
+                  <p className="text-[11px] text-slate-400">
+                    자동 권장 모드에서는 보급형 기기·WebGL 비정상 종료 감지 시 안전 30fps·파티클 축소로 자동 전환됩니다.
+                    {apmSnap.recoveredFromCrash ? " (직전 크래시 감지 → 안전 모드 자동 복구됨)" : ""}
+                  </p>
+
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                    {(
+                      [
+                        { id: "AUTO", label: "자동 권장", desc: "기기·FPS 자동" },
+                        { id: "HIGH", label: "고화질 60fps", desc: "풀 연출·LUT 1x" },
+                        { id: "BALANCED", label: "균형 60fps", desc: "중급 모바일" },
+                        { id: "SAFE_LOW", label: "안전 30fps", desc: "저발열·보급형" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setPerfPref(opt.id);
+                          savePerfPreference(opt.id);
+                          setApmSnap(slgClientApm.getSnapshot());
+                        }}
+                        className={`rounded border px-2.5 py-2 text-left transition ${
+                          perfPref === opt.id
+                            ? "border-[#E8CFA0] bg-[#2C2418] text-[#FFF7E2]"
+                            : "border-[#3E4B5C] bg-[#1A222C] text-[#C8D1DC] hover:border-[#BDA06E]"
+                        }`}
+                      >
+                        <p className="text-[11px] font-bold">{opt.label}</p>
+                        <p className="mt-0.5 text-[9.5px] text-slate-400">{opt.desc}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
 
