@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Circle, Triangle, X } from "lucide-react";
 import type {
   DeskQuestionItem,
@@ -98,13 +98,23 @@ export function DeskOptionList({
     [question]
   );
 
-  const subjectiveMap = useMemo(
-    () =>
-      subjectiveSlots.length > 0
-        ? parseSubjectiveInputToMap(subjectiveInput, subjectiveSlots)
-        : {},
-    [subjectiveInput, subjectiveSlots]
+  const [draftMap, setDraftMap] = useState<Record<string, string>>(() =>
+    subjectiveSlots.length > 0 ? parseSubjectiveInputToMap(subjectiveInput, subjectiveSlots) : {}
   );
+
+  // 문항이 바뀌거나 외부에서 입력값이 초기화될 때만 드래프트 맵을 동기화 (타이핑 중 공백·빈칸 보존)
+  useEffect(() => {
+    setDraftMap(
+      subjectiveSlots.length > 0 ? parseSubjectiveInputToMap(subjectiveInput, subjectiveSlots) : {}
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [question.id]);
+
+  useEffect(() => {
+    if (!subjectiveInput && subjectiveSlots.length > 0) {
+      setDraftMap(parseSubjectiveInputToMap("", subjectiveSlots));
+    }
+  }, [subjectiveInput, subjectiveSlots]);
 
   const subjectiveGrade = useMemo(() => {
     if (!checked || question.questionType !== "SUBJECTIVE") return null;
@@ -126,9 +136,10 @@ export function DeskOptionList({
                 <input
                   type="text"
                   disabled={checked}
-                  value={subjectiveMap[slot.key] ?? ""}
+                  value={draftMap[slot.key] ?? ""}
                   onChange={(e) => {
-                    const nextMap = { ...subjectiveMap, [slot.key]: e.target.value };
+                    const nextMap = { ...draftMap, [slot.key]: e.target.value };
+                    setDraftMap(nextMap);
                     onChangeSubjectiveInput(serializeSubjectiveMap(nextMap, subjectiveSlots));
                   }}
                   placeholder={`${slot.label} 정답 입력`}

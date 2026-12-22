@@ -26,6 +26,7 @@ import { formatElapsedCompact } from "@/domain/desk/telemetry-policy";
 import { formatStudyDurationKo } from "@/domain/desk/study-time-policy";
 import type { DeskPauseReason } from "./useDeskTimer";
 import { extractBoxSubItems, isBoxCombinationOptions } from "@/lib/box-items";
+import { normalizeExamQuestionParts } from "@/domain/desk/exam-text-format";
 import { HighlightableText } from "./HighlightableText";
 import { SvgScratchpadOverlay } from "./SvgScratchpadOverlay";
 import { DeskBoxVerdictPanel } from "./DeskBoxVerdictPanel";
@@ -125,21 +126,35 @@ export function DeskQuestionCanvas({
   const isOverTime = activeMs > targetSec * 1000;
   const activeOverlay = showPriorOverlay ? overlayHighlights : null;
 
+  const normalizedParts = useMemo(
+    () => normalizeExamQuestionParts(question.questionText, question.boxContent),
+    [question.questionText, question.boxContent]
+  );
+
+  const normalizedQuestion = useMemo(
+    () => ({
+      ...question,
+      questionText: normalizedParts.questionText,
+      boxContent: normalizedParts.boxContent,
+    }),
+    [question, normalizedParts]
+  );
+
   const isBoxCombo = useMemo(() => {
     if (question.questionType !== "OBJECTIVE") return false;
-    const items = extractBoxSubItems(question.boxContent);
+    const items = extractBoxSubItems(normalizedParts.boxContent);
     return items.length >= 2 && isBoxCombinationOptions(question.options);
-  }, [question.questionType, question.boxContent, question.options]);
+  }, [question.questionType, normalizedParts.boxContent, question.options]);
 
   // 박스 조합형(ㄱ·ㄴ·ㄷ·ㄹ)에서 사용자가 체크한 O/X 조합과 일치하는 객관식 선지 자동 추천
   const suggestedComboOption = useMemo(() => {
     if (!isBoxCombo) return null;
-    const boxItems = extractBoxSubItems(question.boxContent);
+    const boxItems = extractBoxSubItems(normalizedParts.boxContent);
 
     const isNeg =
       question.isNegativeQuestion ||
       /(옳지\s*않은|틀린\s*것|아닌\s*것|해당하지\s*않는|포함되지\s*않는|잘못\s*연결|바르지\s*않은)/.test(
-        question.questionText
+        normalizedParts.questionText
       );
     const targetVerdict: OptionVerdict = isNeg ? "X" : "O";
     const markedCnt = boxItems.filter((it) => Boolean(boxVerdicts[it.label])).length;
@@ -160,7 +175,7 @@ export function DeskQuestionCanvas({
       );
     });
     return matched ? matched.optionNumber : null;
-  }, [question, boxVerdicts]);
+  }, [isBoxCombo, normalizedParts.boxContent, normalizedParts.questionText, question.isNegativeQuestion, question.options, boxVerdicts]);
 
   return (
     <section className="flex flex-col gap-3 min-w-0">
@@ -335,17 +350,22 @@ export function DeskQuestionCanvas({
           onAddStroke={onAddStroke}
         />
 
-        <div className="space-y-2.5">
-          {question.chapterTitle && (
-            <div className="text-xs font-medium text-[var(--hp-text-3)]">
-              {question.detailCode ? `[${question.detailCode}] ` : ""}
-              {question.chapterTitle}
-            </div>
-          )}
+        <div className="space-y-2 pb-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="px-2 py-0.5 rounded-md bg-[var(--hp-brand-soft)] text-[var(--hp-brand)] text-[10.5px] font-bold">
+              질문
+            </span>
+            {question.chapterTitle && (
+              <span className="text-xs font-medium text-[var(--hp-text-3)]">
+                {question.detailCode ? `[${question.detailCode}] ` : ""}
+                {question.chapterTitle}
+              </span>
+            )}
+          </div>
 
           <h2 className="text-[16.5px] sm:text-[17.5px] font-semibold leading-[1.75] text-[var(--hp-text)]">
             <HighlightableText
-              text={question.questionText}
+              text={normalizedParts.questionText}
               zoneKey="q"
               activeHighlights={highlights.q}
               overlayHighlights={activeOverlay?.q}
@@ -356,7 +376,7 @@ export function DeskQuestionCanvas({
         </div>
 
         <DeskBoxVerdictPanel
-          question={question}
+          question={normalizedQuestion}
           checked={checked}
           boxVerdicts={boxVerdicts}
           highlights={highlights}
@@ -368,7 +388,7 @@ export function DeskQuestionCanvas({
         />
 
         <DeskOptionList
-          question={question}
+          question={normalizedQuestion}
           selectedOption={selectedOption}
           subjectiveInput={subjectiveInput}
           checked={checked}

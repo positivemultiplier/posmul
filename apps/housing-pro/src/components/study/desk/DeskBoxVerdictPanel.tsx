@@ -13,6 +13,7 @@ import {
   inferBoxItemCorrectness,
   isBoxCombinationOptions,
 } from "@/lib/box-items";
+import { formatExamBoxContent } from "@/domain/desk/exam-text-format";
 import { HighlightableText } from "./HighlightableText";
 
 interface DeskBoxVerdictPanelProps {
@@ -96,18 +97,32 @@ export function DeskBoxVerdictPanel({
 
   if (!question.boxContent) return null;
 
-  // 조합형(① ㄱ, ㄴ 등) 문항일 때만 박스 항목별 O·△·X 3버튼 노출 (화살표 순서 나열형은 일반 박스 유지)
+  // 조합형(① ㄱ, ㄴ 등) 문항일 때만 박스 항목별 O·△·X 3버튼 노출 (일반/주관식 지문은 헤더+보더로 질문지와 명확히 분리)
   if (!isCombo) {
+    const formattedBox = formatExamBoxContent(question.boxContent);
+    const isSubjective = question.questionType === "SUBJECTIVE";
     return (
-      <div className="rounded-xl bg-[var(--hp-bg)] border border-[var(--hp-border-strong)] p-4 text-[14.5px] leading-[1.8] text-[var(--hp-text)] whitespace-pre-line">
-        <HighlightableText
-          text={question.boxContent}
-          zoneKey="box"
-          activeHighlights={highlights.box}
-          overlayHighlights={activeOverlay?.box}
-          highlightMode={highlightMode && !drawMode}
-          onToggleToken={onToggleTokenHighlight}
-        />
+      <div className="rounded-xl overflow-hidden border-2 border-[var(--hp-border-strong)] border-l-4 border-l-[var(--hp-brand)] bg-[var(--hp-surface-2)]/55 dark:bg-slate-900/75">
+        <div className="px-4 py-2 border-b border-[var(--hp-border)] bg-[var(--hp-surface-2)]/80 dark:bg-slate-800/80 flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-[11.5px] font-bold tracking-wide text-[var(--hp-brand)]">
+            {isSubjective ? "< 법령 지문 · 빈칸 보기 >" : "< 보 기 · 지 문 >"}
+          </span>
+          {isSubjective && (
+            <span className="text-[11px] text-[var(--hp-text-3)]">
+              지문 속 괄호 빈칸을 확인해 아래 입력칸에 기입하세요
+            </span>
+          )}
+        </div>
+        <div className="p-4 text-[14.5px] leading-[1.9] text-[var(--hp-text)] whitespace-pre-line">
+          <HighlightableText
+            text={formattedBox}
+            zoneKey="box"
+            activeHighlights={highlights.box}
+            overlayHighlights={activeOverlay?.box}
+            highlightMode={highlightMode && !drawMode}
+            onToggleToken={onToggleTokenHighlight}
+          />
+        </div>
       </div>
     );
   }

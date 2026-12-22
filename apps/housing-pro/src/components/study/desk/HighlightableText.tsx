@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import type { HighlightTone } from "@/domain/desk/desk-types";
-import { tokenizeTextForHighlight } from "@/domain/desk/telemetry-policy";
+import { tokenizeExamTextForHighlight } from "@/domain/desk/exam-text-format";
 
 interface HighlightableTextProps {
   text: string;
@@ -35,11 +35,33 @@ export function HighlightableText({
   onToggleToken,
   className = "",
 }: HighlightableTextProps) {
-  const tokens = useMemo(() => tokenizeTextForHighlight(text), [text]);
+  const tokens = useMemo(() => tokenizeExamTextForHighlight(text), [text]);
 
   return (
     <span className={`${struck ? "line-through opacity-45" : ""} ${className}`}>
       {tokens.map((tok, idx) => {
+        if (tok.kind === "blank_empty") {
+          return (
+            <span
+              key={idx}
+              className="inline-block whitespace-nowrap mx-0.5 px-1 rounded border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)]/70 font-semibold text-[var(--hp-text)]"
+            >
+              {tok.text}
+            </span>
+          );
+        }
+
+        if (tok.kind === "blank_label") {
+          return (
+            <span
+              key={idx}
+              className="inline-block whitespace-nowrap mx-0.5 px-1.5 rounded-md border border-[var(--hp-brand)]/45 bg-[var(--hp-brand-soft)] text-[var(--hp-brand)] font-bold"
+            >
+              {tok.text}
+            </span>
+          );
+        }
+
         if (!tok.clickable) {
           return <span key={idx}>{tok.text}</span>;
         }

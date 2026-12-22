@@ -60,18 +60,24 @@ export function parseSubjectiveInputToMap(
     return result;
   }
 
-  // "ㄱ: 50 ㄴ: 25" 또는 "ㄱ: 1 ㄴ: 승강기안전종합 정보망" 파싱
-  const regex = /(ㄱ|ㄴ|ㄷ|ㄹ)\s*:\s*([\s\S]*?)(?=(?:\s+(?:ㄱ|ㄴ|ㄷ|ㄹ)\s*:)|$)/g;
-  let matched = false;
-  for (const m of text.matchAll(regex)) {
-    matched = true;
-    const key = m[1];
-    if (key in result) {
-      result[key] = m[2].trim();
+  // 라벨 토큰("(ㄱ|ㄴ|ㄷ|ㄹ):") 위치를 모두 찾아 구간별로 정확히 슬라이스 (빈 슬롯 뒤 다음 라벨 침범 방지 + 끝 쉼표 제거)
+  const labelRe = /(?:^|[\s,])(ㄱ|ㄴ|ㄷ|ㄹ)\s*:/g;
+  const matches = Array.from(text.matchAll(labelRe));
+  if (matches.length > 0) {
+    for (let i = 0; i < matches.length; i += 1) {
+      const m = matches[i];
+      const key = m[1];
+      const valueStart = (m.index ?? 0) + m[0].length;
+      const valueEnd = i + 1 < matches.length ? (matches[i + 1].index ?? text.length) : text.length;
+      const rawVal = text.slice(valueStart, valueEnd).trim().replace(/[,;]\s*$/, "").trim();
+      if (key in result) {
+        result[key] = rawVal;
+      }
     }
+    return result;
   }
 
-  if (!matched && slots.length > 0) {
+  if (slots.length > 0) {
     const parts = text.split(/,\s*/);
     slots.forEach((s, idx) => {
       if (parts[idx] !== undefined) result[s.key] = parts[idx].trim();
@@ -83,6 +89,7 @@ export function parseSubjectiveInputToMap(
 
 /**
  * 슬롯별 입력값을 DB 저장용 문자열("ㄱ: 50 ㄴ: 25" 또는 단일 문자열)로 직렬화합니다.
+ * - 값이 비어 있는 슬롯은 직렬화에서 생략해 빈 라벨 침범을 원천 차단합니다.
  */
 export function serializeSubjectiveMap(
   map: Record<string, string>,
@@ -95,7 +102,7 @@ export function serializeSubjectiveMap(
     .map((s) => ({ key: s.key, val: (map[s.key] ?? "").trim() }))
     .filter((item) => item.val.length > 0);
   if (filled.length === 0) return "";
-  return slots.map((s) => `${s.key}: ${(map[s.key] ?? "").trim()}`).join(" ");
+  return filled.map((item) => `${item.key}: ${item.val}`).join(" ");
 }
 
 function normalizeToken(val: string): string {
