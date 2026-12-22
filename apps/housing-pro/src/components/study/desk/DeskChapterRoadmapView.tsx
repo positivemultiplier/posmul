@@ -1,10 +1,12 @@
 "use client";
 
 import { useMemo } from "react";
+import Link from "next/link";
 import {
   ArrowRight,
   Award,
   BookOpen,
+  Brain,
   CheckCircle2,
   Flame,
   Layers,
@@ -207,6 +209,19 @@ export function DeskChapterRoadmapView({
               </span>
               <ArrowRight className="w-3.5 h-3.5 text-[var(--hp-text-3)] shrink-0" />
             </button>
+
+            <Link
+              href="/study/stats"
+              className="w-full min-h-[44px] px-3.5 rounded-xl bg-[var(--hp-brand-soft)] border border-[var(--hp-brand-border)] hover:border-[var(--hp-brand)] flex items-center justify-between gap-2 text-left transition"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <Brain className="w-4 h-4 text-[var(--hp-brand)] shrink-0" />
+                <span className="text-xs font-bold text-[var(--hp-brand)] truncate">
+                  내 학습 MRI · 6대 정밀 분석 리포트 보기
+                </span>
+              </span>
+              <ArrowRight className="w-3.5 h-3.5 text-[var(--hp-brand)] shrink-0" />
+            </Link>
           </div>
         </div>
       </section>

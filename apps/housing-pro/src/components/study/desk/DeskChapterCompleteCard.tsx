@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowRight, Award, Flame, Layers, LayoutGrid, RotateCw } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, Award, Brain, Flame, Layers, LayoutGrid, RotateCw } from "lucide-react";
 import type { DeskChapterOption } from "@/domain/desk/desk-types";
 import { formatShortReviewDate } from "@/domain/desk/chapter-roadmap-policy";
 import { formatStudyDurationKo } from "@/domain/desk/study-time-policy";
@@ -30,6 +31,12 @@ export function DeskChapterCompleteCard({
   onBackToRoadmap,
 }: DeskChapterCompleteCardProps) {
   const reviewLabel = formatShortReviewDate(chapter.nextReviewAt);
+  const totalTimeMs = chapter.totalSolveMs + chapter.totalReviewMs;
+  const reviewSharePct = totalTimeMs > 0 ? Math.round((chapter.totalReviewMs / totalTimeMs) * 100) : 0;
+  const bubbleGap =
+    chapter.rawAccuracyPct !== null && chapter.trueSkillScore !== null
+      ? Math.max(0, chapter.rawAccuracyPct - chapter.trueSkillScore)
+      : 0;
 
   return (
     <div className="max-w-2xl mx-auto my-8 rounded-2xl bg-[var(--hp-surface)] border border-[var(--hp-brand-border)] p-6 space-y-5">
@@ -80,6 +87,33 @@ export function DeskChapterCompleteCard({
             {formatStudyDurationKo(chapter.totalReviewMs)}
           </div>
         </div>
+      </div>
+
+      {/* 미니 학습 MRI 부검 스트립 + 전체 MRI 리포트 직결 */}
+      <div className="rounded-xl bg-[var(--hp-brand-soft)] border border-[var(--hp-brand-border)] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1 text-xs">
+          <div className="font-bold text-[var(--hp-brand)] flex items-center gap-1.5">
+            <Brain className="w-4 h-4 shrink-0" />
+            <span>
+              단원 미니 MRI ·{" "}
+              {reviewSharePct >= 35
+                ? `복기 ${reviewSharePct}% 합격 정석 리듬!`
+                : `복기 ${reviewSharePct}% (해설 정독을 조금 더 늘려보세요)`}
+            </span>
+          </div>
+          <p className="text-[11.5px] text-[var(--hp-text-2)]">
+            {bubbleGap > 0
+              ? `표면 정답률(${chapter.rawAccuracyPct}%) 대비 찍기 거품 ${bubbleGap}점이 감지되었습니다. 4사분면 두뇌 MRI와 함정 레이더에서 상세 부검을 확인하세요.`
+              : "풀이 시간×확신 4사분면 산점도, O·△·X 함정 편향, 내일 망각 방어 곡선이 자동 업데이트되었습니다."}
+          </p>
+        </div>
+        <Link
+          href="/study/stats"
+          className="min-h-[42px] px-4 rounded-xl hp-cta-brand text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0"
+        >
+          <span>내 학습 MRI 보기</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </Link>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">

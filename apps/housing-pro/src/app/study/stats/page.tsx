@@ -26,8 +26,12 @@ import {
   fetchStudyAnalyticsAction,
   type StudyAnalyticsResult,
 } from "@/app/actions/exam-study.actions";
+import { fetchDeskMriAction } from "@/app/actions/study-mri.actions";
+import type { DeskStageFilter } from "@/domain/desk/desk-types";
+import type { DeskMriReport } from "@/domain/stats/desk-mri-policy";
 import { getMutedSubjectColor, getMutedTopicColor } from "@/lib/study-theme";
 import { formatTimelineBlockLabel } from "@/domain/planner/toc-heading-format";
+import { DeskMriStatsView } from "@/components/study/stats/DeskMriStatsView";
 import {
   TimeHabitStatsView,
   type SubjectDrilldownRow,
@@ -36,7 +40,7 @@ import { PassRoiStatsView } from "@/components/study/stats/PassRoiStatsView";
 import { RoundMemoryStatsView } from "@/components/study/stats/RoundMemoryStatsView";
 
 type StatsPeriod = "day" | "week" | "month" | "all";
-type StatsViewTab = "time" | "roi" | "memory";
+type StatsViewTab = "mri" | "time" | "roi" | "memory";
 
 const PERIOD_OPTIONS: ReadonlyArray<{ id: StatsPeriod; label: string; days: number }> = [
   { id: "day", label: "일간", days: 1 },
@@ -59,9 +63,28 @@ export default function StudyStatsPage() {
   const { dailyGoalMinutes } = useGlobalUx();
 
   const [period, setPeriod] = useState<StatsPeriod>("week");
-  const [viewTab, setViewTab] = useState<StatsViewTab>("time");
+  const [viewTab, setViewTab] = useState<StatsViewTab>("mri");
+  const [mriStage, setMriStage] = useState<DeskStageFilter>("2차");
+  const [mriReport, setMriReport] = useState<DeskMriReport | null>(null);
+  const [loadingMri, setLoadingMri] = useState(true);
   const [analytics, setAnalytics] = useState<StudyAnalyticsResult | null>(null);
   const [loadingAnalytics, setLoadingAnalytics] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingMri(true);
+    void fetchDeskMriAction(mriStage)
+      .then((res) => {
+        if (!cancelled && res.success) setMriReport(res.report);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingMri(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mriStage, effectiveOwnerKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -259,11 +282,12 @@ export default function StudyStatsPage() {
 
   return (
     <MobileAppShell>
-      {/* 상단 고정: 기간 필터 + 3대 분석 뷰 탭 */}
+      {/* 상단 고정: 기간 필터 + 4대 분석 뷰 탭 */}
       <div className="px-4 py-3 border-b border-[var(--hp-border)] bg-[var(--hp-bg)] space-y-2.5">
-        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)]">
+        <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-[var(--hp-surface)] border border-[var(--hp-border)]">
           {(
             [
+              { id: "mri", label: "학습 MRI" },
               { id: "time", label: "시간 · 습관" },
               { id: "roi", label: "합격 · ROI" },
               { id: "memory", label: "회독 · 망각" },
@@ -283,6 +307,15 @@ export default function StudyStatsPage() {
             </button>
           ))}
         </div>
+
+        {viewTab === "mri" && (
+          <DeskMriStatsView
+            report={mriReport}
+            loading={loadingMri}
+            stage={mriStage}
+            onChangeStage={setMriStage}
+          />
+        )}
 
         {viewTab === "time" && (
           <div className="grid grid-cols-4 gap-1">
@@ -329,6 +362,15 @@ export default function StudyStatsPage() {
             <span className="truncate">AI 코치</span>
           </Link>
         </div>
+
+        {viewTab === "mri" && (
+          <DeskMriStatsView
+            report={mriReport}
+            loading={loadingMri}
+            stage={mriStage}
+            onChangeStage={setMriStage}
+          />
+        )}
 
         {viewTab === "time" && (
           <TimeHabitStatsView
