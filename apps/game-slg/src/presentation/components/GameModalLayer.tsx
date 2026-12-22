@@ -189,7 +189,7 @@ interface GameModalLayerProps {
     addSpeed: number;
   }) => void;
   readonly onEquipItem: (equipmentId: string, pgId: string | null) => void;
-  readonly onGachaPull: (rolls: 1 | 5, bannerId: GachaBannerId) => void;
+  readonly onGachaPull: (rolls: 1 | 5 | 20, bannerId: GachaBannerId) => void;
   readonly onFreeGachaPull: (bannerId: GachaBannerId) => void;
   readonly onCreateAlliance: (params: { name: string; tag: string; bannerColor: string }) => void;
   readonly onJoinAlliance: (allianceId: string) => void;

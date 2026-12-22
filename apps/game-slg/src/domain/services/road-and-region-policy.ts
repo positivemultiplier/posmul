@@ -1,5 +1,6 @@
 import type { CityEntity, HexTileEntity, PlayerEntity, SquadEntity } from "../entities/game-models";
 import { HexCoord } from "../value-objects/hex-coord";
+import { getMainCastleFootprintCoords } from "./map-footprint-policy";
 
 /** 자동 도로 개척 최대 허용 칸 수 (목표 직전 도로 타일 기준) */
 export const MAX_AUTO_ROAD_STEPS = 7;

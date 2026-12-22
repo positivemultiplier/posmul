@@ -22,12 +22,14 @@ import type { GeneralEntity, PlayerEntity, PlayerGeneralEntity, SeasonConfig } f
 import type { ChronicleEvaluation } from "@/domain/services/chronicle-and-boss";
 import {
   GACHA_BANNERS,
+  GACHA_MULTI20_GOLD_COST,
   GACHA_MULTI5_GOLD_COST,
   GACHA_SINGLE_GOLD_COST,
   getBannerEffectiveRules,
   isGachaBannerUnlocked,
   rollGachaGenerals,
   type GachaBannerId,
+  type GachaRollCount,
 } from "@/domain/services/gacha-policy";
 import { getFreeSummonCooldownSeconds } from "@/domain/services/quest-policy";
 import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
@@ -45,7 +47,7 @@ interface RecruitTavernModalProps {
   readonly chronicles?: ReadonlyArray<ChronicleEvaluation>;
   readonly isPending: boolean;
   readonly lastPull: GachaPullResponseDto | null;
-  readonly onPull: (rolls: 1 | 5, bannerId: GachaBannerId) => void;
+  readonly onPull: (rolls: GachaRollCount, bannerId: GachaBannerId) => void;
   readonly onFreePull: (bannerId: GachaBannerId) => void;
   readonly onOpenChronicle?: () => void;
   readonly onClose: () => void;
@@ -143,7 +145,7 @@ export function RecruitTavernModal({
     return () => soundEngine.stopGachaPreview();
   }, []);
 
-  const triggerRealSummon = (rolls: 1 | 5) => {
+  const triggerRealSummon = (rolls: GachaRollCount) => {
     if (!activeUnlocked) return;
     setSimPull(null);
     setForceFakeOut(false);
@@ -221,7 +223,10 @@ export function RecruitTavernModal({
             simPull
               ? () => triggerSimulatedSummon(forceFakeOut)
               : activeUnlocked
-                ? () => triggerRealSummon(activeReveal.items.length === 5 ? 5 : 1)
+                ? () =>
+                    triggerRealSummon(
+                      activeReveal.items.length >= 20 ? 20 : activeReveal.items.length === 5 ? 5 : 1
+                    )
                 : undefined
           }
           onDone={() => {
@@ -496,8 +501,8 @@ export function RecruitTavernModal({
                 )}
               </div>
 
-              {/* 소환 실행 버튼 5종 (시네마틱 5단계 연출 즉시 진입!) */}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              {/* 소환 실행 버튼 6종 (시네마틱 연출 + 20연차 고속 등용!) */}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
                 <button
                   type="button"
                   disabled={isPending || !activeUnlocked || freeCooldownSec > 0}
@@ -544,6 +549,15 @@ export function RecruitTavernModal({
                 >
                   <Sparkles className="h-4 w-4" />
                   {activeUnlocked ? `5연속 (${GACHA_MULTI5_GOLD_COST})` : "🔒 패업 필요"}
+                </button>
+                <button
+                  type="button"
+                  disabled={isPending || !activeUnlocked}
+                  onClick={() => triggerRealSummon(20)}
+                  className="flex items-center justify-center gap-1.5 rounded-[2px] border border-amber-300/80 bg-gradient-to-r from-[#8E2A22] via-[#B45309] to-[#8E2A22] py-2.5 text-xs font-black text-[#FFF7E2] shadow hover:brightness-110 disabled:opacity-45"
+                >
+                  <Flame className="h-4 w-4 text-amber-200" />
+                  {activeUnlocked ? `20연차 (${GACHA_MULTI20_GOLD_COST.toLocaleString()})` : "🔒 패업 필요"}
                 </button>
               </div>
             </>

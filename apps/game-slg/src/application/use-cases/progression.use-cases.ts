@@ -1,6 +1,6 @@
 import type { GeneralEntity } from "@/domain/entities/game-models";
 import type { IGameWorldRepository, IPlayerRepository } from "@/domain/ports/repositories";
-import { rollGachaGenerals, type GachaBannerId } from "@/domain/services/gacha-policy";
+import { rollGachaGenerals, type GachaBannerId, type GachaRollCount } from "@/domain/services/gacha-policy";
 import { IMPERIAL_QUESTS, isQuestConditionMet } from "@/domain/services/quest-policy";
 
 export interface GachaPullItemDto {
@@ -23,7 +23,7 @@ export class GachaRecruitUseCase {
 
   async execute(params: {
     readonly userId: string;
-    readonly rolls: 1 | 5;
+    readonly rolls: GachaRollCount;
     readonly bannerId?: GachaBannerId;
   }): Promise<GachaPullResponseDto> {
     const season = await this.worldRepo.getActiveSeason();

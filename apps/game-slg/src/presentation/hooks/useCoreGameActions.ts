@@ -63,7 +63,7 @@ export function useCoreGameActions({
     });
   };
 
-  const handleGachaPull = (rolls: 1 | 5, bannerId: GachaBannerId) => {
+  const handleGachaPull = (rolls: 1 | 5 | 20, bannerId: GachaBannerId) => {
     if (blockIfGuestPreview()) return;
     startTransition(async () => {
       const res = await gachaRecruitAction({ rolls, bannerId });

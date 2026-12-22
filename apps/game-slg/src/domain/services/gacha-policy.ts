@@ -161,9 +161,45 @@ export const GENERAL_SUMMON_QUOTES: Record<string, string> = {
   DIAO_CHAN: "달빛 아래 한 번의 미소로 난세의 판을 바꾸겠어요.",
 };
 
+export type GachaRollCount = 1 | 5 | 20;
+
 export const GACHA_PITY_LIMIT = 30;
 export const GACHA_SINGLE_GOLD_COST = 200;
 export const GACHA_MULTI5_GOLD_COST = 950;
+export const GACHA_MULTI20_GOLD_COST = 3600;
+/** 시즌 1 공정 상한(2★) — 초과 중복 무장은 P2W 승품 대신 전법점·치장 오라로 전환 */
+export const FAIR_CAP_MAX_STARS = 2;
+
+export interface DuplicateOverflowReward {
+  readonly convertedToOverflow: boolean;
+  readonly tacticPoints: number;
+  readonly cosmeticAuraGauge: number;
+  readonly label: string;
+}
+
+/** 2★ 공정 상한 도달 후 중복 획득 시 P2W 스펙 인플레 없이 전법점·치장 게이지로 전환 */
+export function calculateDuplicateOverflowReward(
+  currentStars: number,
+  rarity: number
+): DuplicateOverflowReward {
+  if (currentStars < FAIR_CAP_MAX_STARS) {
+    return {
+      convertedToOverflow: false,
+      tacticPoints: 0,
+      cosmeticAuraGauge: 0,
+      label: `돌파 강화 (+1★ → ${Math.min(FAIR_CAP_MAX_STARS, currentStars + 1)}★)`,
+    };
+  }
+  const isFiveStar = rarity >= 5;
+  const tacticPoints = isFiveStar ? 240 : rarity === 4 ? 90 : 30;
+  const cosmeticAuraGauge = isFiveStar ? 25 : rarity === 4 ? 8 : 2;
+  return {
+    convertedToOverflow: true,
+    tacticPoints,
+    cosmeticAuraGauge,
+    label: `공정 상한(${FAIR_CAP_MAX_STARS}★) 초과 전환 · 전법점 +${tacticPoints} · 치장 오라 +${cosmeticAuraGauge}%`,
+  };
+}
 
 export const GACHA_RATES = {
   rarity5: 0.08,
@@ -227,7 +263,7 @@ function createSeededRng(seed: number): () => number {
 /** 소프트 가챠 추첨 순수 도메인 서비스 (배너 픽업 가중치 + 패업 팩 우대 확률/단축 천장 보장) */
 export function rollGachaGenerals(params: {
   readonly pool: ReadonlyArray<GeneralEntity>;
-  readonly rolls: 1 | 5;
+  readonly rolls: GachaRollCount;
   readonly currentPityCount: number;
   readonly seed: number;
   readonly bannerId?: GachaBannerId;
@@ -286,10 +322,17 @@ export function rollGachaGenerals(params: {
     if (chosen) pickedGenerals.push(chosen);
   }
 
+  const goldCost =
+    rolls === 20
+      ? GACHA_MULTI20_GOLD_COST
+      : rolls === 5
+        ? GACHA_MULTI5_GOLD_COST
+        : GACHA_SINGLE_GOLD_COST;
+
   return {
     pickedGenerals,
     nextPityCount: pity,
     triggeredPity,
-    goldCost: rolls === 5 ? GACHA_MULTI5_GOLD_COST : GACHA_SINGLE_GOLD_COST,
+    goldCost,
   };
 }

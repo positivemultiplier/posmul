@@ -266,6 +266,8 @@ export interface PlayerGeneralEntity {
   readonly bookCode?: string | null;
   readonly isAwakened?: boolean;
   readonly tacticLevel?: number;
+  /** Lv.20 해금 병법(전술 특성) 코드 */
+  readonly doctrineCode?: string | null;
   readonly general: GeneralEntity;
 }
 

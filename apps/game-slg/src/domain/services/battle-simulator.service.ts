@@ -19,6 +19,7 @@ import {
   type TroopType,
 } from "../value-objects/troop-type";
 import { sumEquipmentBonuses } from "./equipment-catalog";
+import { getDoctrineCombatBonus } from "./general-progression";
 import { evaluateGeneralTacticBuild } from "./general-build-guide";
 import { calculateWoundedRecovery, getMoraleCombatMultiplier } from "./morale-and-wounded";
 import { applyEarlyLoopLossCaps } from "./player-loop-config";
@@ -53,6 +54,7 @@ export interface BattleUnitInput {
     readonly bonusSpeed?: number;
     readonly isAwakened?: boolean;
     readonly tacticLevel?: number;
+    readonly doctrineCode?: string | null;
     readonly equippedTactics?: ReadonlyArray<string>;
     readonly equipmentCodes?: ReadonlyArray<string>;
     readonly general: GeneralEntity;
@@ -347,9 +349,10 @@ function buildSideRuntime(side: "ATTACKER" | "DEFENDER", unit: BattleUnitInput):
       buildEval.offenseMultiplier;
     const memberBaseDef = (effLead * 0.7 + effInt * 0.3) * apt * lvBonus;
 
-    let tacOff = 0;
-    let tacDef = 0;
-    let tacSkill = awBonus.tacticRateBonus + buildEval.skillRateBonus;
+    const doctrineBonus = getDoctrineCombatBonus(member.doctrineCode, member.level);
+    let tacOff = doctrineBonus.offenseBonus;
+    let tacDef = doctrineBonus.defenseBonus;
+    let tacSkill = awBonus.tacticRateBonus + buildEval.skillRateBonus + doctrineBonus.skillRateBonus;
     const catalogItems: TacticCatalogItem[] = [];
     for (const tac of member.equippedTactics ?? []) {
       const meta = getTacticByName(tac);

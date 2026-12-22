@@ -1,0 +1,187 @@
+import type { TroopType } from "../value-objects/troop-type";
+
+/**
+ * 토지 수비군 난이도 티어(쉬움 · 보통 · 어려움) 및 예비병 손실 경고 순수 도메인 서비스
+ * - 삼국지 SLG 개척의 핵심 재미인 "토지별 수비군 편성 편차 골라먹기"와
+ *   "무리한 개척으로 인한 예비병 고갈 방지"를 72시간 3일천하 템포에 맞게 구현합니다.
+ * - 외부 의존성 0 (순수 함수)
+ */
+
+export type TileDifficultyTier = "EASY" | "NORMAL" | "HARD";
+
+export interface TileGarrisonPreset {
+  readonly id: string;
+  readonly minLevel: number;
+  readonly maxLevel: number;
+  readonly difficulty: TileDifficultyTier;
+  readonly difficultyLabel: string;
+  readonly defenderLineup: string;
+  readonly troopType: TroopType;
+  readonly counterTroop: TroopType;
+  /** 수비군 편성 난이도 보정 계수 (EASY 0.90x · NORMAL 1.00x · HARD 1.12x) */
+  readonly powerModifier: number;
+  readonly tacticalTip: string;
+}
+
+const TILE_GARRISON_PRESETS: ReadonlyArray<TileGarrisonPreset> = [
+  // Lv.4~6 중급 개척지
+  {
+    id: "MID_EASY_DENG",
+    minLevel: 4,
+    maxLevel: 6,
+    difficulty: "EASY",
+    difficultyLabel: "쉬움 · 개척 추천",
+    defenderLineup: "둔전 수비대 (창병 주력)",
+    troopType: "SPEAR",
+    counterTroop: "ARCHER",
+    powerModifier: 0.9,
+    tacticalTip: "화력이 낮아 궁병 선제 타격 시 예비병 손실이 가장 적습니다.",
+  },
+  {
+    id: "MID_NORMAL_ZANG",
+    minLevel: 4,
+    maxLevel: 6,
+    difficulty: "NORMAL",
+    difficultyLabel: "보통",
+    defenderLineup: "변경 수비군 (방패병 주력)",
+    troopType: "SHIELD",
+    counterTroop: "CAVALRY",
+    powerModifier: 1.0,
+    tacticalTip: "방어력이 준수하므로 기병 돌파로 빠르게 정리하는 것이 유리합니다.",
+  },
+  {
+    id: "MID_HARD_CAVALRY",
+    minLevel: 4,
+    maxLevel: 6,
+    difficulty: "HARD",
+    difficultyLabel: "어려움 · 우회 권장",
+    defenderLineup: "서량 유격기 (기병 돌격)",
+    troopType: "CAVALRY",
+    counterTroop: "SPEAR",
+    powerModifier: 1.12,
+    tacticalTip: "초반 폭딜로 예비병이 크게 갈릴 수 있어 창병 상성 확보 후 공략하세요.",
+  },
+  // Lv.7~10 고급 개척지
+  {
+    id: "HIGH_EASY_LOGISTICS",
+    minLevel: 7,
+    maxLevel: 10,
+    difficulty: "EASY",
+    difficultyLabel: "쉬움 · 개척 추천",
+    defenderLineup: "등애·곽도 수비진 (창병)",
+    troopType: "SPEAR",
+    counterTroop: "ARCHER",
+    powerModifier: 0.9,
+    tacticalTip: "고레벨 토지 중 손실이 가장 적은 핵심 개척 표적입니다.",
+  },
+  {
+    id: "HIGH_NORMAL_MIXED",
+    minLevel: 7,
+    maxLevel: 10,
+    difficulty: "NORMAL",
+    difficultyLabel: "보통",
+    defenderLineup: "장합·정보 정예진 (방패병)",
+    troopType: "SHIELD",
+    counterTroop: "CAVALRY",
+    powerModifier: 1.0,
+    tacticalTip: "회합이 길어지므로 병법 해금(Lv.20) 및 보물 장착 후 도전을 권장합니다.",
+  },
+  {
+    id: "HIGH_HARD_ELITE",
+    minLevel: 7,
+    maxLevel: 10,
+    difficulty: "HARD",
+    difficultyLabel: "어려움 · 우회 권장",
+    defenderLineup: "장비·손상향 맹공진 (궁병)",
+    troopType: "ARCHER",
+    counterTroop: "SHIELD",
+    powerModifier: 1.12,
+    tacticalTip: "전복 위험이 높은 강적 조합입니다. 방패병·예비병 여유를 확인하세요.",
+  },
+  {
+    id: "HIGH_HARD_CONTROL",
+    minLevel: 7,
+    maxLevel: 10,
+    difficulty: "HARD",
+    difficultyLabel: "어려움 · 우회 권장",
+    defenderLineup: "여몽·초선 제어진 (기병)",
+    troopType: "CAVALRY",
+    counterTroop: "SPEAR",
+    powerModifier: 1.12,
+    tacticalTip: "상태이상 제어가 까다로워 초반 랭킹전에서는 우회 개척을 추천합니다.",
+  },
+];
+
+/** 좌표(q, r)와 토지 레벨(4~10) 기준으로 결정론적 수비군 프리셋 반환 (Lv.3 이하 null) */
+export function resolveTileGarrisonPreset(params: {
+  readonly q: number;
+  readonly r: number;
+  readonly resourceLevel: number;
+}): TileGarrisonPreset | null {
+  const lv = Math.round(params.resourceLevel || 1);
+  if (lv < 4) return null;
+
+  const candidates = TILE_GARRISON_PRESETS.filter(
+    (p) => lv >= p.minLevel && lv <= p.maxLevel
+  );
+  if (candidates.length === 0) return null;
+
+  const hash = Math.abs(params.q * 73856093 ^ params.r * 19349663 ^ lv * 83492791);
+  return candidates[hash % candidates.length] ?? candidates[0] ?? null;
+}
+
+export type ReserveRiskLevel = "SAFE" | "CAUTION" | "CRITICAL";
+
+export interface ReserveTroopRiskAssessment {
+  readonly level: ReserveRiskLevel;
+  readonly expectedLoss: number;
+  readonly postBattleReserve: number;
+  readonly lossToReservePct: number;
+  readonly warningLabel: string;
+}
+
+/**
+ * 개척 출진 전 예비병 고갈 위험도 평가
+ * - 예상 손실이 가용 예비병의 50% 초과 또는 전투 후 예비병 300 미만 -> CRITICAL
+ * - 예상 손실이 가용 예비병의 30% 초과 또는 전투 후 예비병 600 미만 -> CAUTION
+ * - 그 외 -> SAFE
+ */
+export function evaluateReserveTroopRisk(params: {
+  readonly expectedLoss: number;
+  readonly currentReserveTroops: number;
+  readonly squadTroops: number;
+}): ReserveTroopRiskAssessment {
+  const loss = Math.max(0, Math.round(params.expectedLoss));
+  const reserve = Math.max(0, Math.round(params.currentReserveTroops));
+  const postBattleReserve = Math.max(0, reserve - loss);
+  const lossToReservePct =
+    reserve <= 0 ? (loss > 0 ? 100 : 0) : Math.min(100, Math.round((loss / reserve) * 100));
+
+  if (loss > 0 && (lossToReservePct >= 50 || postBattleReserve < 300)) {
+    return {
+      level: "CRITICAL",
+      expectedLoss: loss,
+      postBattleReserve,
+      lossToReservePct,
+      warningLabel: `예비병 고갈 위험! 예상 손실 ${loss.toLocaleString()}명 (보유 예비병의 ${lossToReservePct}%) — 둔전·쉬운 토지 우회 권장`,
+    };
+  }
+
+  if (loss > 0 && (lossToReservePct >= 30 || postBattleReserve < 600)) {
+    return {
+      level: "CAUTION",
+      expectedLoss: loss,
+      postBattleReserve,
+      lossToReservePct,
+      warningLabel: `예비병 주의: 예상 손실 ${loss.toLocaleString()}명 · 전투 후 잔여 ${postBattleReserve.toLocaleString()}명`,
+    };
+  }
+
+  return {
+    level: "SAFE",
+    expectedLoss: loss,
+    postBattleReserve,
+    lossToReservePct,
+    warningLabel: `예비병 안정 (전투 후 잔여 약 ${postBattleReserve.toLocaleString()}명)`,
+  };
+}

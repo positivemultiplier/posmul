@@ -52,7 +52,7 @@ const DispatchMarchSchema = z.object({
 const BannerEnum = z.enum(GACHA_BANNER_IDS);
 
 const GachaRecruitSchema = z.object({
-  rolls: z.union([z.literal(1), z.literal(5)]),
+  rolls: z.union([z.literal(1), z.literal(5), z.literal(20)]),
   bannerId: BannerEnum.optional(),
 });
 
@@ -182,7 +182,7 @@ export async function dispatchMarchAction(input: {
 }
 
 export async function gachaRecruitAction(input: {
-  rolls: 1 | 5;
+  rolls: 1 | 5 | 20;
   bannerId?: GachaBannerId;
 }): Promise<ActionResult<{ readonly pull: GachaPullResponseDto; readonly snapshot: WorldSnapshotDto }>> {
   try {
