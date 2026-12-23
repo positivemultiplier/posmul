@@ -54,6 +54,7 @@ export interface CombatV3RoundLog {
   readonly healed: number;
   readonly explosion?: ElementalExplosionCode;
   readonly reaction?: ReactionTriggerEvent;
+  readonly streakEvent?: "STREAK_CHAIN" | "STREAK_UNRIVALED" | "STREAK_SHUTDOWN";
 }
 
 export interface UnitV3 {
@@ -101,6 +102,8 @@ export interface SimCtx {
   reactionsTriggered: number;
   shutdownTriggered: boolean;
   maxChainDepthReached: number;
+  attackerHealed: number;
+  defenderHealed: number;
   round: number;
 }
 

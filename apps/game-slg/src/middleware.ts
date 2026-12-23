@@ -5,7 +5,7 @@ import {
   verifyAccessGateCookieToken,
 } from "@/lib/access-gate";
 
-const PUBLIC_PREFIXES = ["/_next", "/assets", "/gate", "/api/gate", "/api/cron"];
+const PUBLIC_PREFIXES = ["/_next", "/assets", "/gate", "/api/gate", "/api/cron", "/battle-lab"];
 const PUBLIC_EXACT = new Set(["/favicon.ico", "/icon.svg", "/robots.txt"]);
 
 function isPublicPath(pathname: string): boolean {

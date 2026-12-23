@@ -58,6 +58,10 @@ export function healUnit(
   const after = Math.min(target.maxTroops, target.troops + gain);
   const actual = Math.max(0, after - target.troops);
   target.troops = after;
+  if (actual > 0) {
+    if (allies.side === "ATTACKER") ctx.attackerHealed += actual;
+    else ctx.defenderHealed += actual;
+  }
   if (actual > 0 && canTriggerNextChain(depth)) {
     const chengYu = enemies.units.find(
       (e) => e.troops > 0 && e.spec.code === "CHENG_YU" && e.awakening === "C"
@@ -65,7 +69,17 @@ export function healUnit(
     if (chengYu) {
       ctx.reactionsTriggered += 1;
       ctx.maxChainDepthReached = Math.max(ctx.maxChainDepthReached, depth + 1);
-      target.troops = Math.max(0, target.troops - Math.round(actual * 0.7));
+      const counterHit = Math.round(actual * 0.7);
+      target.troops = Math.max(0, target.troops - counterHit);
+      ctx.logs.push({
+        round: ctx.round,
+        actorSide: enemies.side,
+        actorName: chengYu.spec.name,
+        action: `역치유의 덫 반격 → ${target.spec.name}`,
+        damage: counterHit,
+        healed: 0,
+        reaction: "ON_ENEMY_HEAL",
+      });
     }
   }
   return actual;
@@ -201,7 +215,16 @@ function applyFinalHpLoss(
       if (other) {
         addStatus(other, "BURN", 2, luXun.awakening === "A" ? 2 : 1, 5);
         other.marks.add("MARK_FIRE");
-        if (getStatus(other, "BURN") >= 3) addStatus(other, "SILENCE", 1, 1, 1);
+        const silenced = getStatus(other, "BURN") >= 3 && addStatus(other, "SILENCE", 1, 1, 1);
+        ctx.logs.push({
+          round: ctx.round,
+          actorSide: killerSide.side,
+          actorName: luXun.spec.name,
+          action: `화소연영 전이 → ${other.spec.name}${silenced ? " (침묵!)" : ""}`,
+          damage: 0,
+          healed: 0,
+          reaction: "ON_ENEMY_BURN_HIT",
+        });
       }
     }
   }
@@ -212,8 +235,9 @@ function applyFinalHpLoss(
     const step = diaoC && (killer.spec.code === "LU_BU" || killer.spec.code === "PROTAGONIST") ? 2 : 1;
     killerSide.streakCount += step + (hasItem(killer, "BLOOD_BUTCHER_BLADE") ? 1 : 0);
 
+    let totalKillHeal = 0;
     if (killer.spec.code === "LU_BU" && killer.awakening === "A") {
-      healUnit(killer, killer.maxTroops * 0.2, false, killerSide, victimSide, ctx, Math.max(1, chainDepth));
+      totalKillHeal += healUnit(killer, killer.maxTroops * 0.2, false, killerSide, victimSide, ctx, Math.max(1, chainDepth));
       const nextTarget = pickTarget(victimSide);
       if (nextTarget && canTriggerNextChain(chainDepth) && killer.extraKillStrikesThisRound < 2) {
         killer.extraKillStrikesThisRound += 1;
@@ -226,22 +250,41 @@ function applyFinalHpLoss(
       }
     }
     if (hasItem(killer, "BLOOD_BUTCHER_BLADE")) {
-      healUnit(killer, killer.maxTroops * 0.35, false, killerSide, victimSide, ctx, Math.max(1, chainDepth));
+      totalKillHeal += healUnit(killer, killer.maxTroops * 0.35, false, killerSide, victimSide, ctx, Math.max(1, chainDepth));
     }
     if (hasResonance(killerSide, "STREAK_BATTERY")) {
       for (const a of killerSide.units) {
-        healUnit(a, a.maxTroops * 0.15, true, killerSide, victimSide, ctx, Math.max(1, chainDepth));
+        totalKillHeal += healUnit(a, a.maxTroops * 0.15, true, killerSide, victimSide, ctx, Math.max(1, chainDepth));
       }
     }
     if (hasSet(killerSide, "STREAK_BANNER") && ctx.round <= 5) {
       for (const a of killerSide.units) a.streakBannerBuffTurns = 2;
     }
-    if (victimSide.startedUnrivaled || victimSide.streakCount >= 5) {
+    const isShutdownKill = victimSide.startedUnrivaled || victimSide.streakCount >= 5;
+    if (isShutdownKill) {
       ctx.shutdownTriggered = true;
       for (const a of killerSide.units) {
-        healUnit(a, a.maxTroops * 0.18, true, killerSide, victimSide, ctx, Math.max(1, chainDepth));
+        totalKillHeal += healUnit(a, a.maxTroops * 0.18, true, killerSide, victimSide, ctx, Math.max(1, chainDepth));
       }
     }
+    const streakEvent = isShutdownKill
+      ? "STREAK_SHUTDOWN"
+      : killerSide.streakCount >= 5
+        ? "STREAK_UNRIVALED"
+        : killerSide.streakCount >= 2
+          ? "STREAK_CHAIN"
+          : undefined;
+    ctx.logs.push({
+      round: ctx.round,
+      actorSide: killerSide.side,
+      actorName: killer.spec.name,
+      action: isShutdownKill
+        ? `무쌍 저지!! ${target.spec.name} 격파 (부대 전원 부상병 회수)`
+        : `${target.spec.name} 사출 (${killerSide.streakCount}연참)`,
+      damage: dealt,
+      healed: totalKillHeal,
+      ...(streakEvent ? { streakEvent } : {}),
+    });
   }
   return dealt;
 }
@@ -265,9 +308,18 @@ function triggerOnTakeDamageReaction(
     addStatus(attacker, "BLEED", 2, victim.awakening === "A" ? 2 : 1, 5);
     const thornRatio = hasItem(victim, "THORN_IRON_ARMOR") ? 0.35 : 0;
     const counterDmg = Math.round(Math.sqrt(Math.max(1, victim.troops)) * (1.8 + thornRatio * 5.2) * (victim.leadership / 80));
-    dealDamage({
+    const reflected = dealDamage({
       ctx, source: victim, target: attacker, allies: victimSide, enemies: attackerSide,
       rawDamage: counterDmg, isTrueDamage: thornRatio > 0, isAoe: false, isIntellect: false, isFire: false, chainDepth: nextDepth,
+    });
+    ctx.logs.push({
+      round: ctx.round,
+      actorSide: victimSide.side,
+      actorName: victim.spec.name,
+      action: `악래의 호위 반격${thornRatio > 0 ? " (가시철갑 고정피해)" : ""} → ${attacker.spec.name}`,
+      damage: reflected,
+      healed: 0,
+      reaction: "ON_TAKE_DAMAGE",
     });
   } else if (victim.spec.code === "HUANG_GAI" && !victim.reactionUsedThisRound) {
     victim.reactionUsedThisRound = true;
@@ -277,6 +329,15 @@ function triggerOnTakeDamageReaction(
       addStatus(e, "BURN", 2, victim.awakening === "A" ? 2 : 1, 5);
       e.marks.add("MARK_FIRE");
     }
+    ctx.logs.push({
+      round: ctx.round,
+      actorSide: victimSide.side,
+      actorName: victim.spec.name,
+      action: "고육지계 피격 반응 → 적 전체 화기·화상 부착",
+      damage: 0,
+      healed: 0,
+      reaction: "ON_TAKE_DAMAGE",
+    });
   }
 }
 

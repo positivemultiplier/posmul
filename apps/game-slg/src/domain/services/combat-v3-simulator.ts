@@ -50,6 +50,8 @@ export interface CombatV3Result {
   readonly roundsPlayed: number;
   readonly attackerLosses: number;
   readonly defenderLosses: number;
+  readonly attackerHealed: number;
+  readonly defenderHealed: number;
   readonly remainingAttackerTroops: number;
   readonly remainingDefenderTroops: number;
   readonly explosionsTriggered: Readonly<Partial<Record<ElementalExplosionCode, number>>>;
@@ -96,13 +98,26 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
   if (actor.spec.code === "FA_ZHENG" && (countBuffs(target) >= 3 || enemyIsUnrivaled)) {
     ctx.reactionsTriggered += 1;
     ctx.maxChainDepthReached = Math.max(ctx.maxChainDepthReached, 1);
+    let stolenKey: StatusEffectCodeV3 | null = null;
     for (const k of ["UNYIELDING", "CRITICAL", "MULTI_STRIKE", "IRON_WALL"] as StatusEffectCodeV3[]) {
       if (target.statuses.delete(k)) {
+        stolenKey = k;
         const leader = allies.units[0];
         if (leader && leader.troops > 0) addStatus(leader, k, 2, actor.awakening === "A" ? 2 : 1, 3);
         break;
       }
     }
+    ctx.logs.push({
+      round: ctx.round,
+      actorSide: allies.side,
+      actorName: actor.spec.name,
+      action: stolenKey
+        ? `이아치아 버프 강탈(${stolenKey}) → 아군 주장 이식`
+        : "이아치아 반응 → 적 천하무쌍 견제",
+      damage: 0,
+      healed: 0,
+      reaction: "ON_ENEMY_BUFF_3",
+    });
   }
 
   // 장춘화 선제 스탯 강탈 + 천하무쌍 2배 절단
@@ -140,12 +155,21 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
     } else {
       const compound = actor.awakening === "A" ? Math.pow(1.15, Math.max(0, ctx.round - 4)) : 1.0;
       const overpowerBase = actor.troops * 0.17 * compound * counterMult * aoeLaneMult;
+      let totalDmg = 0;
       for (const e of enemies.units.filter((u) => u.troops > 0)) {
-        dealDamage({
+        totalDmg += dealDamage({
           ctx, source: actor, target: e, allies, enemies,
           rawDamage: overpowerBase, isTrueDamage: false, isAoe: true, isIntellect: true, isFire: false, chainDepth: 0,
         });
       }
+      ctx.logs.push({
+        round: ctx.round,
+        actorSide: allies.side,
+        actorName: actor.spec.name,
+        action: "낭고지상 · 압도(OVERPOWER) 광역 강타",
+        damage: totalDmg,
+        healed: 0,
+      });
       return;
     }
   }
@@ -153,14 +177,23 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
   // 주유: 적 전체 화기 + 화상 2스택
   if (actor.spec.code === "ZHOU_YU" && getStatus(actor, "SILENCE") === 0) {
     const fireDmg = Math.sqrt(Math.max(1, actor.troops)) * 3.1 * (actor.intellect / 85) * counterMult * aoeLaneMult * bannerMult;
+    let totalDmg = 0;
     for (const e of enemies.units.filter((u) => u.troops > 0)) {
       addStatus(e, "BURN", 2, 2, 5);
-      dealDamage({
+      totalDmg += dealDamage({
         ctx, source: actor, target: e, allies, enemies,
         rawDamage: fireDmg, isTrueDamage: false, isAoe: true, isIntellect: true, isFire: true, chainDepth: 0,
       });
       applyMarkAndMaybeExplode(actor, e, "MARK_FIRE", allies, enemies, ctx, 0);
     }
+    ctx.logs.push({
+      round: ctx.round,
+      actorSide: allies.side,
+      actorName: actor.spec.name,
+      action: "신화계 · 적 전체 화기 + 화상 2스택",
+      damage: totalDmg,
+      healed: 0,
+    });
     return;
   }
 
@@ -183,21 +216,32 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
     const giantSlayerHit = actor.awakening === "C" && (enemyIsUnrivaled || enemyTotal > allyTotal);
     const dmgMult = (giantSlayerHit ? 2.15 : 1.15) * counterMult * giantMult * bannerMult * hairpinMult;
     const base = Math.sqrt(Math.max(1, actor.troops)) * 4.5 * (actor.might / 82) * dmgMult;
+    let totalDmg = 0;
+    let executed = false;
     for (const e of enemies.units.filter((u) => u.troops > 0).slice(0, 2)) {
       applyMarkAndMaybeExplode(actor, e, "MARK_WET", allies, enemies, ctx, 0);
       if (giantSlayerHit) applyCurse(e, actor, "HEAL_BLOCK", 2);
       const isTrue = hasResonance(allies, "GIANT_SLAYER") && (enemyIsUnrivaled || countBuffs(e) >= 3);
-      dealDamage({
+      totalDmg += dealDamage({
         ctx, source: actor, target: e, allies, enemies,
         rawDamage: base * (isTrue ? 1.3 : 1.0), isTrueDamage: isTrue, isAoe: false, isIntellect: false, isFire: false, chainDepth: 0,
       });
       if (e.troops > 0 && e.troops / e.maxTroops < 0.3 && actor.awakening !== "B") {
-        dealDamage({
+        executed = true;
+        totalDmg += dealDamage({
           ctx, source: actor, target: e, allies, enemies,
           rawDamage: e.troops + e.shieldHp + 50, isTrueDamage: true, isAoe: false, isIntellect: false, isFire: false, chainDepth: 0,
         });
       }
     }
+    ctx.logs.push({
+      round: ctx.round,
+      actorSide: allies.side,
+      actorName: actor.spec.name,
+      action: `${giantSlayerHit ? "거인 도살자(2배+치유봉쇄)" : "위진화하"}${executed ? " + 처형!" : ""}`,
+      damage: totalDmg,
+      healed: 0,
+    });
     return;
   }
 
@@ -238,9 +282,17 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
     if (isCrit && hasCoC && !actor.cocUsedThisRound && canTriggerNextChain(0) && curTarget.troops > 0) {
       actor.cocUsedThisRound = true;
       ctx.maxChainDepthReached = Math.max(ctx.maxChainDepthReached, 1);
-      dealDamage({
+      const cocDmg = dealDamage({
         ctx, source: actor, target: curTarget, allies, enemies,
         rawDamage: power * 0.88, isTrueDamage: false, isAoe: false, isIntellect: false, isFire: false, chainDepth: 1,
+      });
+      ctx.logs.push({
+        round: ctx.round,
+        actorSide: allies.side,
+        actorName: actor.spec.name,
+        action: `치명타 시 시전(CoC) 무료 추가타 → ${curTarget.spec.name}`,
+        damage: cocDmg,
+        healed: 0,
       });
     }
 
@@ -249,6 +301,15 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
       ctx.reactionsTriggered += 1;
       ctx.maxChainDepthReached = Math.max(ctx.maxChainDepthReached, 1);
       addStatus(actor, "DISARM", 1, 1, 1);
+      ctx.logs.push({
+        round: ctx.round,
+        actorSide: enemies.side,
+        actorName: curTarget.spec.name,
+        action: `속박의 철사슬 반격 → ${actor.spec.name} 무장해제`,
+        damage: 0,
+        healed: 0,
+        reaction: "ON_ENEMY_MULTI_STRIKE",
+      });
     }
 
     if (actor.keystone === "BLOOD_PACT" && dealt > 0) {
@@ -274,6 +335,8 @@ export function simulateCombatV3(input: CombatV3Input): CombatV3Result {
     reactionsTriggered: 0,
     shutdownTriggered: false,
     maxChainDepthReached: 0,
+    attackerHealed: 0,
+    defenderHealed: 0,
     round: 0,
   };
 
@@ -322,6 +385,8 @@ export function simulateCombatV3(input: CombatV3Input): CombatV3Result {
     roundsPlayed,
     attackerLosses: Math.max(0, initialAtk - remAtk),
     defenderLosses: Math.max(0, initialDef - remDef),
+    attackerHealed: ctx.attackerHealed,
+    defenderHealed: ctx.defenderHealed,
     remainingAttackerTroops: remAtk,
     remainingDefenderTroops: remDef,
     explosionsTriggered: ctx.explosions,
