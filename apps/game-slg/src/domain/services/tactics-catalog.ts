@@ -276,3 +276,36 @@ export function getRecommendedSubTactics(params: {
   }
   return ["결사 돌진", "용맹한 삼군"];
 }
+
+/** 5번째 신규 타이밍 '반응(REACTION)'을 포함한 v3 타이밍 메타 */
+export type TacticCategoryV3 = TacticCategory | "반응";
+
+export const TACTIC_TIMING_V3_META: Readonly<
+  Record<TacticCategoryV3, { readonly label: string; readonly summary: string; readonly badgeCls: string }>
+> = {
+  ...TACTIC_CATEGORY_META,
+  반응: {
+    label: "반응",
+    summary: "적의 특정 행동(회복·버프·연타·피격)에 즉시 개입하는 인터럽트 카운터 (체인 깊이 1 제한)",
+    badgeCls: "border-fuchsia-400/70 bg-fuchsia-950/75 text-fuchsia-200",
+  },
+};
+
+// ── v3 무장 30인(90종 각성 도략) · Phase 1 4대 완성 덱 프리셋 ──
+export {
+  countAllAwakeningDoctrines,
+  createProtagonistV3Spec,
+  getAwakeningSpecV3,
+  getGeneralV3ByCode,
+  PHASE1_FOUR_DECK_PRESETS,
+  ROSTER_30_GENERALS_V3,
+  type AwakeningBranch,
+  type AwakeningDoctrineSpec,
+  type GeneralStatsV3,
+  type GeneralV3Spec,
+  type MechanismTagV3,
+  type Phase1DeckPreset,
+  type Phase1DeckPresetMember,
+  type RosterTierV3,
+  type UniqueSkillV3Spec,
+} from "./roster-30-generals-v3";

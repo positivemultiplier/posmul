@@ -357,3 +357,94 @@ export function getVisibleDeploymentsForViewer(
     };
   });
 }
+
+/**
+ * 3라인(탑·미드·바텀) + 2전략 연맹(기동 로밍 / 지원 무쌍저지) 전장 특성 버프
+ * - 정본 근거: 06_시너지_아이템과_무장_30인_3라인_매트릭스.md (5절)
+ */
+export type StrategicLanePosition = "TOP" | "MID" | "BOT" | "FLEX_ROAM" | "FLEX_ANTI_META";
+
+export interface LanePositionCombatBuffSpec {
+  readonly position: StrategicLanePosition;
+  readonly label: string;
+  readonly theme: string;
+  readonly defenseBonus: number;
+  readonly siegeBonus: number;
+  readonly aoeAndExplosionBonus: number;
+  readonly dotAndSustainBonus: number;
+  readonly speedBonus: number;
+  readonly antiUnrivaledBonus: number;
+  readonly description: string;
+}
+
+export const LANE_POSITION_COMBAT_BUFFS: Readonly<
+  Record<StrategicLanePosition, LanePositionCombatBuffSpec>
+> = {
+  TOP: {
+    position: "TOP",
+    label: "상단 (탑 · 요새 철벽 공성)",
+    theme: "요새 · 철벽 · 방패 분쇄",
+    defenseBonus: 0.08,
+    siegeBonus: 0.12,
+    aoeAndExplosionBonus: 0,
+    dotAndSustainBonus: 0,
+    speedBonus: 0,
+    antiUnrivaledBonus: 0,
+    description: "탑 라인 전장 특성: 방어·보강 효율 +8%, 공성 성벽 피해 +12%",
+  },
+  MID: {
+    position: "MID",
+    label: "중앙 (미드 · 도로 밀집 한타)",
+    theme: "광역 원소폭발 · 연쇄 한타",
+    defenseBonus: 0,
+    siegeBonus: 0.06,
+    aoeAndExplosionBonus: 0.12,
+    dotAndSustainBonus: 0,
+    speedBonus: 0,
+    antiUnrivaledBonus: 0,
+    description: "미드 라인 전장 특성: 6대 원소폭발 및 광역 피해 +12%, 중앙 관문 공성 +6%",
+  },
+  BOT: {
+    position: "BOT",
+    label: "하단 (바텀 · 보급선 소모전)",
+    theme: "지속 DOT · 정화 유지",
+    defenseBonus: 0.04,
+    siegeBonus: 0,
+    aoeAndExplosionBonus: 0,
+    dotAndSustainBonus: 0.12,
+    speedBonus: 0,
+    antiUnrivaledBonus: 0,
+    description: "바텀 라인 전장 특성: 지속 피해(DOT)·회복/정화 효율 +12%, 장기전 방어 +4%",
+  },
+  FLEX_ROAM: {
+    position: "FLEX_ROAM",
+    label: "전략 1연맹 (기동 · 정글 로밍 갱킹)",
+    theme: "초고속 선공 · 은신 유격 · 연참",
+    defenseBonus: 0,
+    siegeBonus: 0,
+    aoeAndExplosionBonus: 0,
+    dotAndSustainBonus: 0,
+    speedBonus: 8,
+    antiUnrivaledBonus: 0,
+    description: "기동 전략 연맹 특성: 전 부대 선공 +8, 개전 첫 턴 암살·로밍 우위",
+  },
+  FLEX_ANTI_META: {
+    position: "FLEX_ANTI_META",
+    label: "전략 2연맹 (지원 · 무쌍 저지 저격)",
+    theme: "천하무쌍 절단 · CoC 봉쇄",
+    defenseBonus: 0.04,
+    siegeBonus: 0,
+    aoeAndExplosionBonus: 0,
+    dotAndSustainBonus: 0,
+    speedBonus: 4,
+    antiUnrivaledBonus: 0.15,
+    description: "지원 전략 연맹 특성: 천하무쌍(5연참+)·버프 누적 적 대상 피해 +15%, 선공 +4",
+  },
+};
+
+export function resolveLanePositionCombatBuff(
+  position: StrategicLanePosition | null | undefined
+): LanePositionCombatBuffSpec | null {
+  if (!position) return null;
+  return LANE_POSITION_COMBAT_BUFFS[position] ?? null;
+}

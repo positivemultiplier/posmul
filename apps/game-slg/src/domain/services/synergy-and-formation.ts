@@ -887,3 +887,21 @@ export function estimateBattleOdds(params: {
   }
   return { ...common, verdict: "RISKY", verdictTierLabel: "열세", label: "열세 · 보강 권장" };
 }
+
+// ── v3 3인 부대 18코스트 상한 · 태그 공명 6종 · 역사 인연 6종 · 3라인 전장 버프 통합 ──
+export {
+  DEFAULT_SQUAD_COST_CAP,
+  evaluateHistoricalBondsV3,
+  evaluateSquadCompositionV3,
+  evaluateTagResonancesV3,
+  EXPANDED_SQUAD_COST_CAP,
+  resolveMemberGeneralSpec,
+  validateSquadCostCap,
+  type HistoricalBondBonusV3,
+  type HistoricalBondCodeV3,
+  type SquadCompositionV3Result,
+  type SquadCostValidation,
+  type SquadMemberV3Input,
+  type TagResonanceBonusV3,
+  type TagResonanceCodeV3,
+} from "./squad-composition-v3";

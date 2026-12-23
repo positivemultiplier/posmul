@@ -275,3 +275,21 @@ export function sumEquipmentBonuses(
     speedBonus,
   };
 }
+
+// ── v3 시너지 아이템 18선 · 3인 장비 이원화 · 주인공 PoE 4대 키스톤 ──
+export {
+  evaluateActiveSquadItemSets,
+  getSynergyItemByCode,
+  PROTAGONIST_KEYSTONES,
+  SYNERGY_ITEM_CATALOG,
+  validateDualEquipmentLoadout,
+  type DualEquipmentMemberInput,
+  type DualEquipmentValidationResult,
+  type ProtagonistKeystoneCode,
+  type ProtagonistKeystoneSpec,
+  type SynergyItemCategory,
+  type SynergyItemEffectSpec,
+  type SynergyItemPenaltySpec,
+  type SynergyItemSlot,
+  type SynergyItemSpec,
+} from "./synergy-items-v3";

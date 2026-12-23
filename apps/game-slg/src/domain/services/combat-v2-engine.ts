@@ -574,3 +574,36 @@ export function simulateCombatV2(input: CombatV2Input): CombatV2Result {
     rounds,
   };
 }
+
+// ── v3 전투 엔진 확장(36종 상태효과 · 6대 원소폭발 · 비선형 감쇠 · REACTION 훅 · 연참/무쌍저지) ──
+export {
+  ALL_STATUS_CODES_V3,
+  applyNonlinearDiminishing,
+  canTriggerNextChain,
+  combineNonlinearRates,
+  computeStreakModifier,
+  ELEMENTAL_EXPLOSION_RECIPES,
+  MAX_TRIGGER_CHAIN_DEPTH,
+  NON_CONTROL_MARK_CODES,
+  resolveElementalExplosion,
+  STATUS_EFFECT_REGISTRY_V3,
+  type ControlEffectCode,
+  type CurseEffectCode,
+  type ElementalExplosionCode,
+  type ElementalExplosionRecipe,
+  type NonControlMarkCode,
+  type ReactionTriggerEvent,
+  type SkillTimingV3,
+  type StatusCategoryV3,
+  type StatusEffectCodeV3,
+  type StatusEffectSpecV3,
+  type StreakCombatModifier,
+} from "./combat-v3-status-registry";
+export {
+  simulateCombatV3,
+  triggerMarkCombinationStep,
+  type CombatV3Input,
+  type CombatV3Result,
+  type CombatV3RoundLog,
+  type CombatV3SquadInput,
+} from "./combat-v3-simulator";
