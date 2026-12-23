@@ -181,7 +181,10 @@ export class SupabaseMarchRepository implements IMarchRepository, ICitySiegeRepo
       p_attacker_losses: params.battle.attackerLosses,
       p_defender_losses: params.battle.defenderLosses,
       p_siege_damage: params.battle.siegeDamage,
-      p_rounds_json: params.battle.rounds,
+      p_rounds_json: {
+        rounds: params.battle.rounds,
+        telemetry: params.battle.telemetry ?? null,
+      },
       p_summary: params.battle.summary,
       p_new_garrison_power: params.newGarrisonPower,
     });

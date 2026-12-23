@@ -2,6 +2,8 @@ import type {
   AllianceEntity,
   AllianceTechKey,
   BattleReportEntity,
+  BattleRoundLog,
+  BattleTelemetry,
   CityDonationBountyEntity,
   CityEntity,
   GeneralEntity,
@@ -423,6 +425,13 @@ export function mapWorldKillStreak(row: DbWorldKillStreakRow): WorldKillStreakEn
 }
 
 export function mapBattleReport(row: DbBattleReportRow): BattleReportEntity {
+  const raw = row.rounds_json as
+    | BattleRoundLog[]
+    | { readonly rounds?: BattleRoundLog[]; readonly telemetry?: BattleTelemetry | null }
+    | null;
+  const rounds = Array.isArray(raw) ? raw : (raw?.rounds ?? []);
+  const telemetry = Array.isArray(raw) ? null : (raw?.telemetry ?? null);
+
   return {
     id: row.id,
     attackerPlayerId: row.attacker_player_id,
@@ -434,7 +443,8 @@ export function mapBattleReport(row: DbBattleReportRow): BattleReportEntity {
     attackerLosses: row.attacker_losses,
     defenderLosses: row.defender_losses,
     siegeDamage: row.siege_damage,
-    rounds: row.rounds_json ?? [],
+    rounds,
+    telemetry,
     summary: row.summary,
     createdAt: row.created_at,
   };

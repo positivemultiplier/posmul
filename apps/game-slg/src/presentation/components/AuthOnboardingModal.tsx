@@ -157,8 +157,8 @@ export function AuthOnboardingModal({
                 {!isAuthenticated
                   ? "PosMul 계정 로그인 또는 1클릭 익명 게스트로 1x 실서버(v3 전투 엔진)에 바로 참전할 수 있습니다."
                   : hasPlayer
-                    ? `${actorEmail ?? "익명 게스트 (실서버)"} · 군주 [${playerNickname ?? "참전 중"}] (실시즌 1x 고정)`
-                    : `${actorEmail ?? "익명 게스트 (실서버)"} 입장 완료! 세력·역할을 고르면 비중복 스폰 후 즉시 지도로 진입합니다.`}
+                    ? `${actorEmail?.trim() || "익명 게스트 (실서버)"} · 군주 [${playerNickname ?? "참전 중"}] (실시즌 1x 고정)`
+                    : `${actorEmail?.trim() || "익명 게스트 (실서버)"} 입장 완료! 세력·역할을 고르면 비중복 스폰 후 즉시 지도로 진입합니다.`}
               </p>
             </div>
           </div>
@@ -279,7 +279,7 @@ export function AuthOnboardingModal({
             <div className="rounded-xl border border-emerald-400/45 bg-emerald-950/35 p-3.5 text-xs">
               <p className="font-black text-emerald-200">🟢 서버 멀티플레이 로그인 중 (1x 공정 고정)</p>
               <p className="mt-1 text-slate-200">
-                계정: <span className="font-mono text-white">{actorEmail ?? "익명 게스트 (실서버 연동)"}</span>
+                계정: <span className="font-mono text-white">{actorEmail?.trim() || "익명 게스트 (실서버 연동)"}</span>
               </p>
               <p className="mt-0.5 text-slate-200">
                 군주명: <strong className="text-amber-300">{playerNickname ?? "참전 군주"}</strong>

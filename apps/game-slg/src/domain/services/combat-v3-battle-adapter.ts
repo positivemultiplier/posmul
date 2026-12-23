@@ -192,15 +192,19 @@ function mapV3ResultToBattleSimulationResult(
       const remT = Math.max(0, Math.min(initT, Math.round(st.remainingTroops)));
       const deadT = Math.max(0, initT - remT);
       const woundedT = calculateWoundedRecovery(deadT);
-      const displayName = srcGen?.general.name ?? st.generalName;
-      const innateName = srcGen?.general.skillName ?? "고유 전법";
+      const displayName =
+        srcGen?.general.name ?? (side === "DEFENDER" ? unitInput.name : st.generalName);
+      const innateName =
+        srcGen?.general.skillName ?? (side === "DEFENDER" ? defFallbackSkill : "선봉 돌파");
+      const npcLevelMatch = unitInput.name.match(/Lv\.(\d+)/i);
+      const fallbackLevel = npcLevelMatch ? Number(npcLevelMatch[1]) : 1;
       const tactics: BattleTacticTelemetry[] = [
         {
           slot: "INNATE",
           name: innateName,
           category: "고유",
           level: srcGen?.tacticLevel ?? 1,
-          casts: Math.max(1, st.explosionCount + st.reactionCount + (st.totalDamageDealt > 0 ? 1 : 0)),
+          casts: st.explosionCount + st.reactionCount + (st.totalDamageDealt > 0 ? 1 : 0),
           damage: st.totalDamageDealt,
           healed: st.totalHealed,
         },
@@ -214,8 +218,8 @@ function mapV3ResultToBattleSimulationResult(
         code: srcGen?.general.code ?? st.generalCode,
         name: displayName,
         faction: srcGen?.general.faction ?? "QUN",
-        rarity: srcGen?.general.rarity ?? 5,
-        level: srcGen?.level ?? 20,
+        rarity: srcGen?.general.rarity ?? (side === "DEFENDER" ? 3 : 5),
+        level: srcGen?.level ?? fallbackLevel,
         troopType: unitInput.troopType,
         portraitUrl: srcGen?.general.portraitUrl ?? null,
         equipmentCodes: srcGen?.equipmentCodes ?? [],

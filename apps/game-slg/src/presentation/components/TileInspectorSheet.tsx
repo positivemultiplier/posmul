@@ -1305,20 +1305,22 @@ export function TileInspectorSheet({
                 }`}
               >
                 <Swords className="h-4 w-4" />
-                {!isAdjacentToFriendly && roadStepCount === 0 && !tile.isRoad
-                  ? "🚫 인접 영토 필요 (연지 규칙)"
-                  : isStaminaShort && activeCommanderPg
-                    ? `⚡ 체력 부족 (${activeCommanderPg.stamina}/${requiredDispatchStamina})`
-                    : (
-                      <>
-                        {city || isEnemyHomeCluster ? "공성" : "출진"}
-                        {activeRoutePlan
-                          ? ` (${activeRoutePlan.distanceTiles}칸 · ${formatMarchSecondsLabel(activeRoutePlan.marchSeconds)} · ⚡-${activeRoutePlan.staminaCost})`
-                          : estSeconds !== null
-                            ? ` (${formatMarchSecondsLabel(estSeconds)})`
-                            : ""}
-                      </>
-                    )}
+                {isPending
+                  ? "출진 처리 중..."
+                  : !isAdjacentToFriendly && roadStepCount === 0 && !tile.isRoad
+                    ? "🚫 인접 영토 필요 (연지 규칙)"
+                    : isStaminaShort && activeCommanderPg
+                      ? `⚡ 체력 부족 (${activeCommanderPg.stamina}/${requiredDispatchStamina})`
+                      : (
+                        <>
+                          {city || isEnemyHomeCluster ? "공성" : "출진"}
+                          {activeRoutePlan
+                            ? ` (${activeRoutePlan.distanceTiles}칸 · ${formatMarchSecondsLabel(activeRoutePlan.marchSeconds)} · ⚡-${activeRoutePlan.staminaCost})`
+                            : estSeconds !== null
+                              ? ` (${formatMarchSecondsLabel(estSeconds)})`
+                              : ""}
+                        </>
+                      )}
               </button>
 
               {/* 지령대열 (접기/간결화) */}
