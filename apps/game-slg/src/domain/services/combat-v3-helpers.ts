@@ -23,6 +23,7 @@ import {
 import type { TroopType } from "../value-objects/troop-type";
 import { getCommonTacticV3ById, type CommonTacticIdV3 } from "./common-tactics-v3";
 import {
+  josaIg,
   pushTrace,
   recordStackTrace,
   recordStatDeltaTrace,
@@ -466,7 +467,7 @@ export function tickEndOfRound(side: SideRuntime, opp: SideRuntime, ctx?: SimCtx
           isDetail: true,
           isHighlight: false,
           category: "피해/회복",
-          message: `[${u.spec.name}]이(가) 지속 피해(${totalDots}스택)로 병력이 ${dotDmg.toLocaleString()}(${Math.round(u.troops).toLocaleString()}) 손실됐습니다.`,
+          message: `[${u.spec.name}]${josaIg(u.spec.name)} 지속 피해(${totalDots}스택)로 병력이 ${dotDmg.toLocaleString()}(${Math.round(u.troops).toLocaleString()}) 손실됐습니다.`,
         });
       }
     }
@@ -481,7 +482,7 @@ export function tickEndOfRound(side: SideRuntime, opp: SideRuntime, ctx?: SimCtx
           isDetail: false,
           isHighlight: false,
           category: "아이템/키스톤",
-          message: `[${u.spec.name}]이(가) 【역병의 향로】 2세트 효과로 병력이 ${censerDmg.toLocaleString()}(${Math.round(u.troops).toLocaleString()}) 손실됐습니다.`,
+          message: `[${u.spec.name}]${josaIg(u.spec.name)} 【역병의 향로】 2세트 효과로 병력이 ${censerDmg.toLocaleString()}(${Math.round(u.troops).toLocaleString()}) 손실됐습니다.`,
         });
       }
     }

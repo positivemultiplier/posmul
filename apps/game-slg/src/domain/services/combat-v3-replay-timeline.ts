@@ -234,9 +234,7 @@ export function buildReplayTimelineV3(params: {
   for (const entry of result.traceEntries) {
     if (entry.phase === "ACTION_ORDER" && entry.orderSnapshot) {
       currentOrder = entry.orderSnapshot;
-      if (turnStartFrameIndices[entry.turn] === undefined) {
-        turnStartFrameIndices[entry.turn] = frames.length;
-      }
+      turnStartFrameIndices[entry.turn] = frames.length;
       frames.push({
         index: frames.length,
         turn: entry.turn,
@@ -269,18 +267,18 @@ export function buildReplayTimelineV3(params: {
     let attackStyle: ReplayAttackStyle = "NONE";
     let sfxHint: ReplaySfxHint = "NONE";
 
-    // 1) 피해 패턴: [대상]이(가) [시전자]의 【스킬】 효과로 병력이 X(Y) 손실됐습니다.
-    const dmgMatch = msg.match(/^\[([^\]]+)\]이\(가\) \[([^\]]+)\]의 【([^】]+)】 효과로 병력이 ([\d,]+)\(([\d,]+)\) 손실됐습니다\./);
-    // 2) DOT/세트 피해 패턴: [대상]이(가) ... 병력이 X(Y) 손실됐습니다.
+    // 1) 피해 패턴: [대상]이/가 [시전자]의 【스킬】 효과로 병력이 X(Y) 손실됐습니다.
+    const dmgMatch = msg.match(/^\[([^\]]+)\](?:이|가|이\(가\)) \[([^\]]+)\]의 【([^】]+)】 효과로 병력이 ([\d,]+)\(([\d,]+)\) 손실됐습니다\./);
+    // 2) DOT/세트 피해 패턴: [대상]이/가 ... 병력이 X(Y) 손실됐습니다.
     const dotMatch = !dmgMatch
-      ? msg.match(/^\[([^\]]+)\]이\(가\) .+ 병력이 ([\d,]+)\(([\d,]+)\) 손실됐습니다\./)
+      ? msg.match(/^\[([^\]]+)\](?:이|가|이\(가\)) .+ 병력이 ([\d,]+)\(([\d,]+)\) 손실됐습니다\./)
       : null;
-    // 3) 회복 패턴: [대상]이(가) 【스킬】 효과로 병력이 X(Y) 회복됐습니다.
-    const healMatch = msg.match(/^\[([^\]]+)\]이\(가\) 【([^】]+)】 효과로 병력이 ([\d,]+)\(([\d,]+)\) 회복됐습니다\./);
-    // 4) 스탯 변동 패턴: [대상]의 【무력】이(가) X(Y) 증가/감소했습니다.
-    const statMatch = msg.match(/^\[([^\]]+)\]의 【(무력|지력|통솔|선공)】이\(가\) ([\d.]+)\(([\d.]+)\) (증가|감소)했습니다\./);
+    // 3) 회복 패턴: [대상]이/가 【스킬】 효과로 병력이 X(Y) 회복됐습니다.
+    const healMatch = msg.match(/^\[([^\]]+)\](?:이|가|이\(가\)) 【([^】]+)】 효과로 병력이 ([\d,]+)\(([\d,]+)\) 회복됐습니다\./);
+    // 4) 스탯 변동 패턴: [대상]의 【무력】이/가 X(Y) 증가/감소했습니다.
+    const statMatch = msg.match(/^\[([^\]]+)\]의 【(무력|지력|통솔|선공)】(?:이|가|이\(가\)) ([\d.]+)\(([\d.]+)\) (증가|감소)했습니다\./);
     // 5) 비선형 받피감 패턴
-    const drMatch = msg.match(/^\[([^\]]+)\]의 【받는 피해】이\(가\) ([\d.]+)%\(-([\d.]+)%\) 감소했습니다\./);
+    const drMatch = msg.match(/^\[([^\]]+)\]의 【받는 피해】(?:이|가|이\(가\)) ([\d.]+)%\(-([\d.]+)%\) 감소했습니다\./);
 
     if (dmgMatch) {
       const targetName = dmgMatch[1];

@@ -31,9 +31,12 @@ import {
   type GachaBannerId,
   type GachaRollCount,
 } from "@/domain/services/gacha-policy";
+import { resolveStorageCapBreakdown } from "@/domain/services/castle-buildings-policy";
 import { getFreeSummonCooldownSeconds } from "@/domain/services/quest-policy";
+import { computeSyncedResources } from "@/domain/services/resource-sync.service";
 import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
+import { useSharedNowMs } from "../hooks/useSharedClock";
 import { GachaBannerSidebar } from "./GachaBannerSidebar";
 import { GachaRevealStage } from "./GachaRevealStage";
 import { HeroAndTacticsCodex } from "./HeroAndTacticsCodex";
@@ -80,6 +83,12 @@ export function RecruitTavernModal({
   // 삼국지: 천하결전 스타일 세션 멸망전 누적 전적 (총 뽑기 수 · 5★ 수 · 소비 금화)
   const [sessionStats, setSessionStats] = useState({ totalRolls: 0, fiveStarCount: 0 });
   const awaitingRealPullRef = useRef(false);
+  const nowMs = useSharedNowMs(1000);
+  const syncedGold = useMemo(() => {
+    const storageCap = resolveStorageCapBreakdown(player.buildings?.warehouse ?? 2).totalCap;
+    const effectiveSpeed = Math.max(1, season.speedMultiplier ?? 1);
+    return computeSyncedResources({ ...player, storageCap }, effectiveSpeed, nowMs).gold;
+  }, [player, season.speedMultiplier, nowMs]);
 
   const completedChronicleIds = useMemo(
     () => new Set(chronicles.filter((c) => c.completed).map((c) => c.spec.id)),
@@ -279,7 +288,7 @@ export function RecruitTavernModal({
             </span>
             <span className="inline-flex items-center gap-1 rounded border border-yellow-400/45 bg-yellow-950/45 px-2 py-0.5 font-mono text-[11px] font-black text-yellow-200">
               <Coins className="h-3.5 w-3.5 text-yellow-300" />
-              보유 금화 {player.resources.gold.toLocaleString()}
+              <span suppressHydrationWarning>보유 금화 {syncedGold.toLocaleString()}</span>
             </span>
             {sessionStats.totalRolls > 0 && (
               <span className="inline-flex items-center gap-1 rounded border border-rose-400/45 bg-rose-950/45 px-2 py-0.5 font-mono text-[10.5px] font-black text-rose-200">

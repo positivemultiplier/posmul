@@ -161,7 +161,7 @@ export function RightSquadsHud({
 
               {/* 상태 배지 */}
               <span
-                className={`-mt-2 rounded-full border px-1.5 py-px text-[8.5px] font-black leading-tight shadow ${statusCls}`}
+                className={`mt-0.5 whitespace-nowrap rounded-full border px-1.5 py-px text-[8.5px] font-black leading-tight shadow ${statusCls}`}
               >
                 {displayName.slice(0, 2)}·{statusLabel}
               </span>

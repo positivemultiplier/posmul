@@ -10,6 +10,16 @@ import {
 import { PROTAGONIST_KEYSTONES } from "./synergy-items-v3";
 import type { SideRuntime, SimCtx, UnitV3 } from "./combat-v3-helpers";
 
+export function josaIg(word: string): "이" | "가" {
+  const trimmed = word.trim();
+  if (!trimmed) return "이";
+  const code = trimmed.charCodeAt(trimmed.length - 1);
+  if (code >= 0xac00 && code <= 0xd7a3) {
+    return (code - 0xac00) % 28 !== 0 ? "이" : "가";
+  }
+  return "이";
+}
+
 /**
  * PosMul Game-SLG 전투 엔진 v3 풀 트레이스 · 무장별 통계 · 턴별 스냅샷 기록기
  * - 삼국지: 천하결전식 상세 전황판용 구조화 데이터 생성 (외부 의존성 0)
@@ -164,7 +174,7 @@ export function recordStatDeltaTrace(params: {
     isDetail: true,
     isHighlight: false,
     category: "스킬",
-    message: `[${targetName}]의 【${statLabel}】이(가) ${formatDec2(Math.abs(delta))}(${formatDec2(currentValue)}) ${isIncrease ? "증가" : "감소"}했습니다.`,
+    message: `[${targetName}]의 【${statLabel}】${josaIg(statLabel)} ${formatDec2(Math.abs(delta))}(${formatDec2(currentValue)}) ${isIncrease ? "증가" : "감소"}했습니다.`,
   });
 }
 
@@ -184,7 +194,7 @@ export function recordRateDiminishTrace(params: {
     isDetail: true,
     isHighlight: false,
     category: "피해/회복",
-    message: `[${targetName}]의 【받는 피해】이(가) ${formatDec2(deltaRate * 100)}%(-${formatDec2(cumulativeRate * 100)}%) 감소했습니다.`,
+    message: `[${targetName}]의 【받는 피해】가 ${formatDec2(deltaRate * 100)}%(-${formatDec2(cumulativeRate * 100)}%) 감소했습니다.`,
   });
 }
 
@@ -206,7 +216,7 @@ export function recordStackTrace(params: {
     isDetail: true,
     isHighlight: false,
     category: "스킬",
-    message: `[${targetName}]의 「${label}」이(가) ${addedStacks}스택(총 ${totalStacks}스택) 중첩됐습니다.`,
+    message: `[${targetName}]의 「${label}」${josaIg(label)} ${addedStacks}스택(총 ${totalStacks}스택) 중첩됐습니다.`,
   });
 }
 
@@ -230,7 +240,7 @@ export function recordDamageTrace(params: {
     isDetail: false,
     isHighlight,
     category: phase === "EXPLOSION" ? "폭발" : phase === "REACTION" ? "반응" : "피해/회복",
-    message: `[${target.spec.name}]이(가) [${source.spec.name}]의 【${skillLabel}】 효과로 병력이 ${damage.toLocaleString()}(${Math.max(0, Math.round(target.troops)).toLocaleString()}) 손실됐습니다.`,
+    message: `[${target.spec.name}]${josaIg(target.spec.name)} [${source.spec.name}]의 【${skillLabel}】 효과로 병력이 ${damage.toLocaleString()}(${Math.max(0, Math.round(target.troops)).toLocaleString()}) 손실됐습니다.`,
   });
 }
 
@@ -252,7 +262,7 @@ export function recordHealTrace(params: {
     isDetail: false,
     isHighlight: false,
     category: "피해/회복",
-    message: `[${target.spec.name}]이(가) 【${skillLabel}】 효과로 병력이 ${healed.toLocaleString()}(${Math.round(target.troops).toLocaleString()}) 회복됐습니다.`,
+    message: `[${target.spec.name}]${josaIg(target.spec.name)} 【${skillLabel}】 효과로 병력이 ${healed.toLocaleString()}(${Math.round(target.troops).toLocaleString()}) 회복됐습니다.`,
   });
 }
 

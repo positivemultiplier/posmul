@@ -346,7 +346,7 @@ export function Season3DayWarModal({
                       <Swords className="h-4 w-4" />
                       {timeline.spec.coreSiegeUnlocked
                         ? `적 핵심성 공성 타격 (예상 -${damagePreview.finalDamage.toLocaleString()})`
-                        : "Day 3(48h+) 타임 워프 후 핵심성 공성 개시 가능"}
+                        : "Day 3 공성 개방(60h+) 타임 워프 후 핵심성 공성 개시 가능"}
                     </button>
                   )}
                 </div>

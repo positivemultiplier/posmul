@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, Crown, Eye, Map as MapIcon, Shield } from "lucide-react";
+import { ChevronDown, ChevronUp, CloudFog, Crown, Eye, Map as MapIcon, Shield } from "lucide-react";
 import type { BuffCityState, FactionSide, LaneId } from "@/domain/services/arena-tournament.service";
 import {
   BUFF_CITY_SPECS,
@@ -219,11 +219,15 @@ export function ThreeLaneMiniMapWidget({
                       enemyRevealedFlexCount > 0 ? "text-rose-300" : "text-slate-400"
                     }`}
                   >
-                    {enemyRevealedFlexCount > 0
-                      ? `적+${enemyRevealedFlexCount}`
-                      : enemyHiddenTotal > 0
-                        ? "🌫️?"
-                        : "청정"}
+                    {enemyRevealedFlexCount > 0 ? (
+                      `적+${enemyRevealedFlexCount}`
+                    ) : enemyHiddenTotal > 0 ? (
+                      <span className="inline-flex items-center justify-end gap-0.5">
+                        <CloudFog className="h-3 w-3 shrink-0" />?
+                      </span>
+                    ) : (
+                      "청정"
+                    )}
                   </span>
                 </div>
               );

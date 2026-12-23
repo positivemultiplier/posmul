@@ -70,14 +70,14 @@ export function ReplayTopHud({
 }: ReplayTopHudProps) {
   const atkUnits = frame.units.filter((u) => u.side === "ATTACKER");
   const defUnits = frame.units.filter((u) => u.side === "DEFENDER");
-  const atkPct = Math.min(
-    100,
-    Math.round((frame.attackerTotalTroops / Math.max(1, attackerInitialTroops)) * 100)
-  );
-  const defPct = Math.min(
-    100,
-    Math.round((frame.defenderTotalTroops / Math.max(1, defenderInitialTroops)) * 100)
-  );
+  const atkPct =
+    frame.attackerTotalTroops <= 0
+      ? 0
+      : Math.min(100, Math.round((frame.attackerTotalTroops / Math.max(1, attackerInitialTroops)) * 100));
+  const defPct =
+    frame.defenderTotalTroops <= 0
+      ? 0
+      : Math.min(100, Math.round((frame.defenderTotalTroops / Math.max(1, defenderInitialTroops)) * 100));
   const atkLoss = Math.max(0, attackerInitialTroops - frame.attackerTotalTroops);
   const defLoss = Math.max(0, defenderInitialTroops - frame.defenderTotalTroops);
 
@@ -102,7 +102,7 @@ export function ReplayTopHud({
           </div>
           <div className="h-3 overflow-hidden rounded-full border border-sky-400/40 bg-slate-900">
             <div
-              className="h-full bg-gradient-to-r from-sky-500 to-cyan-300 transition-all duration-300"
+              className={`h-full bg-gradient-to-r from-sky-500 to-cyan-300 transition-all ${atkPct === 0 ? "duration-75" : "duration-200"}`}
               style={{ width: `${atkPct}%` }}
             />
           </div>
@@ -140,7 +140,7 @@ export function ReplayTopHud({
           </div>
           <div className="h-3 overflow-hidden rounded-full border border-rose-400/40 bg-slate-900">
             <div
-              className="ml-auto h-full bg-gradient-to-l from-rose-500 to-orange-300 transition-all duration-300"
+              className={`ml-auto h-full bg-gradient-to-l from-rose-500 to-orange-300 transition-all ${defPct === 0 ? "duration-75" : "duration-200"}`}
               style={{ width: `${defPct}%` }}
             />
           </div>

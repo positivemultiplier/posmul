@@ -84,8 +84,8 @@ export function LeftRailIconsHud({
 
   return (
     <>
-      {/* B-4. 좌측 슬림 세로 원형 아이콘 열 (아이콘·라벨 겹침 제거: mt-0.5 + leading-tight) */}
-      <div className="pointer-events-none fixed left-2 top-[84px] z-20 flex flex-col gap-2 sm:left-3 sm:top-[88px]">
+      {/* B-4. 좌측 슬림 세로 원형 아이콘 열 (좌상단 마일스톤 알약 아래로 배치해 겹침 방지) */}
+      <div className="pointer-events-none fixed left-2 top-[106px] z-20 flex flex-col gap-2 sm:left-3 sm:top-[110px]">
         {railButtons.map((btn) => {
           const Icon = btn.icon;
           return (
@@ -117,9 +117,13 @@ export function LeftRailIconsHud({
         })}
       </div>
 
-      {/* B-5 · #3 · #4: 좌하단 큰 원형 [귀환 / 내성 / 출성] 버튼 — 내성 장면(z-40) 위(z-[45]) 같은 자리에 유지! */}
+      {/* B-5 · #3 · #4: 좌하단 큰 원형 [귀환 / 내성 / 출성] 버튼 — 내성 장면(EXIT_CASTLE)에서만 z-[45], 일반 모달 위에선 z-20 유지 */}
       {hasPlayer && (
-        <div className="pointer-events-none fixed bottom-[64px] left-2 z-[45] flex flex-col items-center gap-1 sm:bottom-[68px] sm:left-3">
+        <div
+          className={`pointer-events-none fixed bottom-[64px] left-2 flex flex-col items-center gap-1 sm:bottom-[68px] sm:left-3 ${
+            effectiveMode === "EXIT_CASTLE" ? "z-[45]" : "z-20"
+          }`}
+        >
           <button
             type="button"
             onClick={() => {
@@ -146,17 +150,17 @@ export function LeftRailIconsHud({
             ) : (
               <Castle className="h-4 w-4 text-[#FACC15]" />
             )}
-            <span className="text-[11px] font-black leading-tight tracking-wider">
+            <span className="text-[10.5px] font-black leading-none tracking-wider">
               {effectiveMode === "EXIT_CASTLE"
                 ? "출성"
                 : effectiveMode === "INNER_CASTLE"
                   ? "내성"
                   : "귀환"}
             </span>
-            <span className="font-mono text-[8.5px] font-bold leading-none text-sky-200">
+            <span className="mt-0.5 whitespace-nowrap font-mono text-[8px] font-bold leading-none text-sky-200">
               줌 {zoomPercent}%
             </span>
-            <span className="mt-0.5 font-mono text-[8px] font-bold leading-none text-amber-200/95">
+            <span className="mt-0.5 whitespace-nowrap font-mono text-[7.5px] font-bold leading-none text-amber-200/95">
               주둔 {garrisonPct}%
             </span>
           </button>

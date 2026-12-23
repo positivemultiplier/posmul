@@ -155,7 +155,6 @@ export function TopResourceBar({
   const maxRoads = player?.maxRoads ?? 31;
   const maxTiles = player?.fameMaxTiles ?? 65;
 
-  const isAccelerated = season.speedMultiplier >= 5;
   const speedTopBarClass =
     season.speedMultiplier >= 30
       ? "border-t-2 border-t-amber-400"
@@ -242,7 +241,7 @@ export function TopResourceBar({
 
       {/* A-2. 중앙: 자원 4종(목재 / 철광 / 석재 / 식량) 보유량 + 실제 시간당 생산량 + 창고 상한 & 상한 도달 경고 */}
       {liveRes && player ? (
-        <div className="flex flex-wrap items-center justify-center gap-1 text-[10.5px]">
+        <div className="flex flex-wrap items-center justify-center gap-1 text-[10.5px] lg:flex-nowrap">
           <ResourceRateChip
             iconSrc="/assets/ui/resources/res-wood.svg"
             label="목재"
@@ -514,7 +513,7 @@ function ResourceRateChip({
           ? `${label} 상한 도달(${value.toLocaleString()}/${cap.toLocaleString()}) · 초과 생산 및 보상이 버려집니다. 창고를 증축하세요.`
           : `${label} 보유 ${value.toLocaleString()} / 상한 ${cap.toLocaleString()} · 실제 생산 +${rate.toLocaleString()}/h`
       }
-      className={`flex items-center gap-1 rounded border px-1.5 py-0.5 shadow-inner ${
+      className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 shadow-inner ${
         isCapped
           ? "border-rose-400/80 bg-rose-950/60"
           : "border-[#BDA06E]/35 bg-[#141B24]/92"
@@ -523,24 +522,17 @@ function ResourceRateChip({
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={iconSrc} alt={label} className="h-3.5 w-3.5 shrink-0 rounded-[2px]" />
       <div className="leading-tight">
-        <div className="flex items-center gap-1">
-          <p
-            className={`font-mono text-[10.5px] font-bold ${isCapped ? "text-rose-200" : "text-[#F5EFE0]"}`}
-            suppressHydrationWarning
-          >
-            {formatCompactNum(value)}
-          </p>
-          {isCapped && (
-            <span className="animate-pulse rounded bg-rose-500/30 px-1 py-px text-[8px] font-black text-rose-200">
-              ⚠️버림
-            </span>
-          )}
-        </div>
+        <p
+          className={`font-mono text-[10.5px] font-bold ${isCapped ? "text-rose-200" : "text-[#F5EFE0]"}`}
+          suppressHydrationWarning
+        >
+          {formatCompactNum(value)}
+        </p>
         <p
           className={`font-mono text-[8.5px] font-semibold ${isCapped ? "text-rose-300" : "text-emerald-300"}`}
           suppressHydrationWarning
         >
-          {isCapped ? "상한·생산버림" : `+${formatCompactNum(rate)}/h`}
+          {isCapped ? "상한 도달" : `+${formatCompactNum(rate)}/h`}
         </p>
       </div>
     </div>

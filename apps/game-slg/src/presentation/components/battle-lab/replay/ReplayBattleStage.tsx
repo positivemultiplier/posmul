@@ -21,6 +21,8 @@ const BUFF_LEGEND = [
   { name: "보강", desc: "최대 병력 비례 보호막" },
   { name: "피해분담", desc: "주장 피격 피해 대신 흡수" },
   { name: "은신", desc: "단일 타겟 지정 불가" },
+  { name: "치명", desc: "회심 발동률 및 치명 피해 상승" },
+  { name: "연타", desc: "일반 공격 추가 1회 발동" },
 ] as const;
 
 const DEBUFF_LEGEND = [
@@ -29,7 +31,10 @@ const DEBUFF_LEGEND = [
   { name: "침묵", desc: "액티브 전법 시전 봉쇄" },
   { name: "혼란", desc: "화력 불안정·타겟 오인" },
   { name: "치유봉쇄", desc: "회복·부상병 회수 -70%" },
+  { name: "취약", desc: "받는 모든 피해 증가" },
   { name: "화기", desc: "질풍/균열 중첩 시 원소폭발" },
+  { name: "화상", desc: "매 턴 종료 시 화염 지속 피해" },
+  { name: "질풍", desc: "화기 중첩 시 화풍폭발 유발" },
   { name: "수침", desc: "전격 중첩 시 감전연쇄" },
   { name: "균열", desc: "화기/맹독 중첩 시 용해·부패" },
 ] as const;
@@ -127,8 +132,8 @@ export function ReplayBattleStage({ frame }: ReplayBattleStageProps) {
 
   const renderUnitCard = (unit: ReplayUnitSnapshot) => {
     const url = resolveGeneralPortraitUrl({ code: unit.generalCode, portraitUrl: null });
-    const hpRatio = unit.troops / Math.max(1, unit.maxTroops);
-    const hpPct = Math.min(100, Math.round(hpRatio * 100));
+    const hpRatio = unit.isDefeated || unit.troops <= 0 ? 0 : unit.troops / Math.max(1, unit.maxTroops);
+    const hpPct = hpRatio <= 0 ? 0 : Math.min(100, Math.round(hpRatio * 100));
     const isActor = frame.actorSide === unit.side && frame.actorSlotIndex === unit.slotIndex;
     const isTarget =
       (frame.targetSide === unit.side && frame.targetSlotIndex === unit.slotIndex) ||
@@ -214,7 +219,7 @@ export function ReplayBattleStage({ frame }: ReplayBattleStageProps) {
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-slate-800">
             <div
-              className={`h-full transition-all duration-300 ${
+              className={`h-full transition-all ${hpPct === 0 ? "duration-75" : "duration-200"} ${
                 unit.side === "ATTACKER" ? "bg-sky-400" : "bg-rose-400"
               }`}
               style={{ width: `${hpPct}%` }}
@@ -264,7 +269,10 @@ export function ReplayBattleStage({ frame }: ReplayBattleStageProps) {
               (u) => u.side === ord.side && u.generalName === ord.generalName
             );
             const isActive =
-              frame.actorSide === ord.side && frame.actorName === ord.generalName;
+              frame.actorSide !== "SYSTEM" &&
+              frame.actorName !== null &&
+              frame.actorSide === ord.side &&
+              frame.actorName === ord.generalName;
             const url = matched
               ? resolveGeneralPortraitUrl({ code: matched.generalCode, portraitUrl: null })
               : null;
