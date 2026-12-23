@@ -77,7 +77,7 @@ export function DevTestSuiteDrawer({
   if (!open) return null;
 
   return (
-    <div className="pointer-events-none fixed inset-y-0 right-0 z-50 flex items-start justify-end p-3 pt-16 sm:pt-14">
+    <div className="pointer-events-none fixed inset-y-0 right-0 z-40 flex items-start justify-end p-3 pt-16 sm:pt-14">
       <aside className="pointer-events-auto flex max-h-[calc(100vh-88px)] w-[332px] flex-col overflow-hidden rounded-[5px] border-2 border-slate-500/80 bg-[#0F141D]/96 text-xs text-slate-100 shadow-[0_18px_60px_rgba(0,0,0,0.92)] backdrop-blur-md">
         {/* 헤더 */}
         <div className="flex items-center justify-between border-b border-slate-700/80 bg-slate-900/95 px-3.5 py-2.5">
@@ -360,6 +360,14 @@ export function DevTestSuiteDrawer({
             >
               <Sparkles className="h-3.5 w-3.5 text-purple-300" />
               5단계 가챠 · 사운드 연출 랩 (/gacha-lab)
+            </Link>
+
+            <Link
+              href="/battle-lab"
+              className="mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-[3px] border border-amber-400/55 bg-amber-950/70 px-2.5 py-1.5 text-[10.5px] font-bold text-amber-100 hover:bg-amber-900/80"
+            >
+              <Swords className="h-3.5 w-3.5 text-amber-300" />
+              v3 전투 생태계 실험실 (/battle-lab)
             </Link>
           </section>
         </div>

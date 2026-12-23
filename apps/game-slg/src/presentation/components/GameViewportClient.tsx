@@ -548,7 +548,9 @@ export function GameViewportClient({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (devLabOpen) {
+      if (arenaModalTab !== null) {
+        setArenaModalTab(null);
+      } else if (devLabOpen) {
         setDevLabOpen(false);
       } else if (modal !== "NONE") {
         setModal("NONE");
@@ -558,7 +560,31 @@ export function GameViewportClient({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [devLabOpen, modal, selectedCoord]);
+  }, [arenaModalTab, devLabOpen, modal, selectedCoord]);
+
+  /** DEV 통합 테스트실 ↔ 연무·군사 등 오버레이 패널 상호 배타적 토글 */
+  const handleToggleDevLab = useCallback(() => {
+    setDevLabOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setArenaModalTab(null);
+        setThreeLaneModalTab(null);
+        setSeason3DayWarTab(null);
+        setSeasonModalTab(null);
+        setModal("NONE");
+      }
+      return next;
+    });
+  }, []);
+
+  const handleOpenArenaStrategist = useCallback((tab: "ARENA" | "STRATEGIST" = "ARENA") => {
+    setDevLabOpen(false);
+    setThreeLaneModalTab(null);
+    setSeason3DayWarTab(null);
+    setSeasonModalTab(null);
+    setModal("NONE");
+    setArenaModalTab(tab);
+  }, []);
 
   const { runAction, handleGachaPull, handleFreeGachaPull, handleClaimQuest, handleHealWounded, handleTileAction, handleMarketTrade, handleRunExpedition } =
     useCoreGameActions({
@@ -2160,7 +2186,7 @@ export function GameViewportClient({
           }}
           onOpenSettings={() => setModal("SETTINGS")}
           onOpenAuth={() => setModal("AUTH")}
-          onOpenDevLab={() => setDevLabOpen((v) => !v)}
+          onOpenDevLab={handleToggleDevLab}
           onOpenResetGuest={isGuestPreview ? () => setResetConfirmOpen(true) : undefined}
           onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
         />
@@ -2242,10 +2268,13 @@ export function GameViewportClient({
             homeGarrisonTroops={homeTroops}
             homeGarrisonCap={Math.max(1, homeCap)}
             onOpenFormation={() => setModal("MARCH_FORMATION")}
-            onOpenArenaStrategist={() => setArenaModalTab("ARENA")}
+            onOpenArenaStrategist={() => handleOpenArenaStrategist("ARENA")}
             onOpenEvents={() => setModal("EVENTS")}
             onOpenAlliancePolicy={() => setModal("ALLIANCE")}
-            onOpenCommunityLounge={() => setSeasonModalTab("SCHEDULE")}
+            onOpenCommunityLounge={() => {
+              setDevLabOpen(false);
+              setSeasonModalTab("SCHEDULE");
+            }}
             onOpenCosmetics={() => {
               setAppearanceDefaultTab("COSMETICS");
               setModal("APPEARANCE");
@@ -3068,10 +3097,19 @@ export function GameViewportClient({
           setSeasonModalTab(null);
           setModal("PROFESSION");
         }}
-        onOpenCommunityLounge={() => setSeasonModalTab("SCHEDULE")}
-        onOpenArenaStrategist={() => setArenaModalTab("ARENA")}
-        onOpenThreeLaneCommand={() => setThreeLaneModalTab("CITIES")}
-        onOpenSeason3DayWar={() => setSeason3DayWarTab("TIMELINE")}
+        onOpenCommunityLounge={() => {
+          setDevLabOpen(false);
+          setSeasonModalTab("SCHEDULE");
+        }}
+        onOpenArenaStrategist={() => handleOpenArenaStrategist("ARENA")}
+        onOpenThreeLaneCommand={() => {
+          setDevLabOpen(false);
+          setThreeLaneModalTab("CITIES");
+        }}
+        onOpenSeason3DayWar={() => {
+          setDevLabOpen(false);
+          setSeason3DayWarTab("TIMELINE");
+        }}
         onOpenSettings={() => setModal("SETTINGS")}
         onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
       />
@@ -3159,8 +3197,11 @@ export function GameViewportClient({
           setLastSeasonReward(null);
           showToast("ok", "🔄 핵심성 공성 시뮬레이션을 초기화했습니다.");
         }}
-        onOpenArenaModal={() => setArenaModalTab("ARENA")}
-        onOpenThreeLaneModal={(t) => setThreeLaneModalTab(t)}
+        onOpenArenaModal={() => handleOpenArenaStrategist("ARENA")}
+        onOpenThreeLaneModal={(t) => {
+          setDevLabOpen(false);
+          setThreeLaneModalTab(t);
+        }}
         onClose={() => setSeason3DayWarTab(null)}
       />
 
