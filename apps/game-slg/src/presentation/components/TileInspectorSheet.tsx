@@ -448,7 +448,7 @@ export function TileInspectorSheet({
   const canConvoyHere = Boolean(myPlayer && city && onContributeCityConvoy);
 
   return (
-    <div className="slg-frame pointer-events-auto max-h-[calc(100vh-148px)] w-full max-w-md overflow-y-auto rounded-[4px] border border-[#BDA06E]/60 bg-[#0F151F]/94 p-3 shadow-[0_10px_32px_rgba(0,0,0,0.82)] backdrop-blur-md">
+    <div className="slg-frame pointer-events-auto max-h-[calc(100vh-176px)] w-full max-w-md overflow-y-auto rounded-[4px] border border-[#BDA06E]/60 bg-[#0F151F]/94 p-3 shadow-[0_10px_32px_rgba(0,0,0,0.82)] backdrop-blur-md">
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="flex flex-wrap items-center gap-1.5">

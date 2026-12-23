@@ -214,10 +214,10 @@ export function resolveSingleThreeLaneHexTile(params: {
             ? "STONE"
             : null;
 
-  const liveTile = !matchedCity && sparse.passable
+  const liveTile = !matchedCity
     ? params.snapshotTileByKey?.get(`${params.q},${params.r}`)
     : undefined;
-  if (liveTile && !liveTile.cityId && liveTile.terrain !== "MOUNTAIN" && liveTile.terrain !== "RIVER") {
+  if (liveTile && !liveTile.cityId) {
     return {
       ...liveTile,
       isRoad: Boolean(liveTile.isRoad || sparse.lane === "ROAM_PASS"),

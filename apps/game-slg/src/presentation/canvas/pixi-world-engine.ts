@@ -249,18 +249,19 @@ export class PixiWorldEngine {
     const layerStructureFallbacks = new PIXI.Container();
     const layerAtmosphere = new PIXI.Container();
 
-    // 40×40 다이아몬드 좌표계 전체(x ∈ [-1800, 1800], y ∈ [0, 1800])를 커버하는 강물·지면 TilingSprite
+    // 120×120 3라인 다이아몬드 좌표계 전체(x ∈ [-5800, 5800], y ∈ [0, 5800])를 커버하는 강물·지면 TilingSprite
     let riverWaterTiling: PIXI.TilingSprite | null = null;
     if (this.waterTexture) {
       riverWaterTiling = new PIXI.TilingSprite({
         texture: this.waterTexture,
-        width: 5200,
-        height: 3200,
+        width: 16000,
+        height: 9000,
       });
-      riverWaterTiling.x = -2600;
-      riverWaterTiling.y = -500;
+      riverWaterTiling.x = -8000;
+      riverWaterTiling.y = -1000;
       riverWaterTiling.tileScale.set(0.45, 0.45);
       riverWaterTiling.mask = riverMask;
+      riverWaterTiling.visible = false;
       layerRiverWater.addChild(riverWaterTiling, riverMask);
     } else {
       layerRiverWater.addChild(riverMask);
@@ -275,11 +276,11 @@ export class PixiWorldEngine {
     if (this.groundTexture) {
       const tiling = new PIXI.TilingSprite({
         texture: this.groundTexture,
-        width: 5200,
-        height: 3200,
+        width: 16000,
+        height: 9000,
       });
-      tiling.x = -2600;
-      tiling.y = -500;
+      tiling.x = -8000;
+      tiling.y = -1000;
       tiling.tileScale.set(0.62, 0.62);
       layerGround.addChild(tiling);
     }
@@ -566,10 +567,13 @@ export class PixiWorldEngine {
     );
     drawImperialRoadNetwork(this.layerRoads, roadSegments);
 
-    // 3. 강물 마스킹 (4방향 사각 다이아몬드 수로 연결)
+    // 3. 강물 마스킹 (4방향 사각 다이아몬드 수로 연결 · 강 타일 0개일 때 수면 TilingSprite 비노출로 전체 수면 덮임 방지)
     this.layerRiverBank.clear();
     this.riverMask.clear();
     const riverTiles = tiles.filter((t) => t.terrain === "RIVER");
+    if (this.riverWaterTiling) {
+      this.riverWaterTiling.visible = riverTiles.length > 0;
+    }
     const waterMaskColor = this.waterTexture ? 0xffffff : 0x1d4d5e;
     for (const t of riverTiles) {
       const p1 = new HexCoord(t.q, t.r).toPixel(TILE_SIZE);
@@ -683,7 +687,12 @@ export class PixiWorldEngine {
       const levelScaleMult = 0.90 + (lv - 1) * 0.008;
       const drawW = Math.min(TILE_W * 0.68, TILE_W * resolved.widthMult * levelScaleMult);
       const scale = drawW / resolved.tex.width;
-      const groundY = y + TILE_H * 0.24;
+      const groundY = y + TILE_H * 0.18;
+      // 에셋 접지 그림자(타일 중앙 착지감 확보 · 붕 떠 보임 방지)
+      sg.ellipse(x, y + TILE_H * 0.12, drawW * 0.32, TILE_H * 0.2).fill({
+        color: 0x090d14,
+        alpha: 0.3,
+      });
 
       pendingProps.push({
         tex: resolved.tex,
@@ -785,7 +794,11 @@ export class PixiWorldEngine {
       const tex = radius >= 2 ? this.museTextures.mainCastle : this.museTextures.castle ?? this.museTextures.mainCastle;
       if (tex) {
         const spanTiles = radius >= 2 ? 2.05 : 1.28;
-        const anchorY = y + TILE_H * (radius >= 2 ? 0.62 : 0.36);
+        const anchorY = y + TILE_H * (radius >= 2 ? 0.48 : 0.28);
+        sg.ellipse(x, y + TILE_H * (radius >= 2 ? 0.34 : 0.18), TILE_W * spanTiles * 0.36, TILE_H * spanTiles * 0.26).fill({
+          color: 0x090d14,
+          alpha: 0.34,
+        });
 
         const sprite = this.structurePool.acquire(tex);
         sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
