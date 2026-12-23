@@ -135,6 +135,8 @@ function mapV3ResultToBattleSimulationResult(
           healed: st.totalHealed,
         },
       ];
+      const statusInflicted: Record<string, number> =
+        st.debuffsApplied > 0 ? { DEBUFF: st.debuffsApplied } : {};
       return {
         unitKey: `${side === "ATTACKER" ? "ATK" : "DEF"}_${idx}`,
         side,
@@ -160,7 +162,7 @@ function mapV3ResultToBattleSimulationResult(
         healedReceived: st.totalHealed,
         defenseCount: st.reactionCount,
         tactics,
-        statusInflicted: st.debuffsApplied > 0 ? { DEBUFF: st.debuffsApplied } : {},
+        statusInflicted,
         statusReceived: {},
       };
     });
@@ -204,7 +206,7 @@ function mapV3ResultToBattleSimulationResult(
     attacker: {
       name: input.attacker.name,
       formationCode: input.attacker.formation ?? "BALANCED",
-      formationName: atkForm.label,
+      formationName: atkForm.name,
       morale: input.attacker.morale ?? 100,
       initialTroops: atkInitial,
       remainingTroops: atkRem,
@@ -214,7 +216,7 @@ function mapV3ResultToBattleSimulationResult(
     defender: {
       name: input.defender.name,
       formationCode: input.defender.formation ?? "BALANCED",
-      formationName: defForm.label,
+      formationName: defForm.name,
       morale: input.defender.morale ?? 100,
       initialTroops: defInitial,
       remainingTroops: defRem,
