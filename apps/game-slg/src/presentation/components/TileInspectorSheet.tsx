@@ -580,16 +580,28 @@ export function TileInspectorSheet({
               soundEngine.playClick();
               setActionPanel("DISPATCH");
             }}
-            className="flex flex-col items-center justify-center gap-0.5 rounded-[3px] border border-[#F0D395]/75 bg-gradient-to-b from-[#8E2A22] to-[#581914] px-2 py-2 text-xs font-black text-[#FFF4D6] shadow hover:brightness-110"
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-[3px] border px-2 py-2 text-xs font-black shadow hover:brightness-110 ${
+              !isAdjacentToFriendly && roadStepCount === 0 && !tile.isRoad
+                ? "border-slate-500/70 bg-slate-800/90 text-slate-200"
+                : "border-[#F0D395]/75 bg-gradient-to-b from-[#8E2A22] to-[#581914] text-[#FFF4D6]"
+            }`}
           >
             <Swords className="h-4 w-4 text-amber-200" />
-            <span>{city || isEnemyHomeCluster ? "공성 출진" : "출진·점령"}</span>
+            <span>
+              {!isAdjacentToFriendly && roadStepCount === 0 && !tile.isRoad
+                ? "연지 필요"
+                : city || isEnemyHomeCluster
+                  ? "공성 출진"
+                  : "출진·점령"}
+            </span>
             <span className="font-mono text-[9.5px] font-normal text-amber-200/90">
-              {isFoggedTarget
-                ? "🌫️ 미정찰"
-                : scout
-                  ? `승률 ${scout.winRatePercent}%${estSeconds !== null ? ` · ${formatMarchSecondsLabel(estSeconds)}` : ""}`
-                  : "부대 선택"}
+              {!isAdjacentToFriendly && roadStepCount === 0 && !tile.isRoad
+                ? "🚫 인접 영토 필요"
+                : isFoggedTarget
+                  ? "🌫️ 미정찰"
+                  : scout
+                    ? `승률 ${scout.winRatePercent}%${estSeconds !== null ? ` · ${formatMarchSecondsLabel(estSeconds)}` : ""}`
+                    : "부대 선택"}
             </span>
           </button>
 

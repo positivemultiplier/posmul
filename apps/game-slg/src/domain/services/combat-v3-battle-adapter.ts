@@ -96,7 +96,21 @@ function mapV3ResultToBattleSimulationResult(
       defNameMap.set(st.generalName, realName);
     });
 
-  const rewriteActionNames = (rawAction: string): string => {
+  const isAtkFallback =
+    input.attacker.generals.length > 0 &&
+    !getGeneralV3ByCode(input.attacker.generals[0]!.general.code);
+  const isDefGenericNpc = input.defender.generals.length === 0;
+  const atkPrimarySkill = input.attacker.generals[0]?.general.skillName ?? "선봉 돌파";
+  const defGenericSkillByTroop: Readonly<Record<TroopType, string>> = {
+    CAVALRY: "수비 기병 돌격",
+    SHIELD: "철벽 방진 반격",
+    ARCHER: "강궁 일제 사격",
+    SPEAR: "장창 방진 반격",
+    SIEGE: "성벽 투석 반격",
+  };
+  const defFallbackSkill = defGenericSkillByTroop[input.defender.troopType] ?? "수비군 반격";
+
+  const rewriteActionNames = (rawAction: string, actorSide: "ATTACKER" | "DEFENDER"): string => {
     let text = rawAction;
     for (const [v3Name, realName] of defNameMap.entries()) {
       if (v3Name !== realName) {
@@ -110,7 +124,16 @@ function mapV3ResultToBattleSimulationResult(
         text = text.split(v3Name).join(realName);
       }
     }
-    return text.replace(/ 사출/g, " 격파");
+    text = text.replace(/ 사출/g, " 격파");
+    // v3 폴백 무장(예: 태사자→관우, 중립 NPC→주유)의 타인 고유 전법명 혼선 차단
+    const isStreak = text.includes("격파");
+    if (!isStreak && actorSide === "DEFENDER" && isDefGenericNpc) {
+      return defFallbackSkill;
+    }
+    if (!isStreak && actorSide === "ATTACKER" && isAtkFallback) {
+      return atkPrimarySkill;
+    }
+    return text;
   };
 
   let runningAtk = atkInitial;
@@ -129,7 +152,7 @@ function mapV3ResultToBattleSimulationResult(
       r.actorSide === "ATTACKER"
         ? (atkNameMap.get(r.actorName) ?? input.attacker.generals[0]?.general.name ?? input.attacker.name)
         : (defNameMap.get(r.actorName) ?? input.defender.generals[0]?.general.name ?? input.defender.name);
-    const cleanedAction = rewriteActionNames(r.action || "");
+    const cleanedAction = rewriteActionNames(r.action || "", r.actorSide);
     const isKillStreakLog = Boolean(r.streakEvent) || cleanedAction.includes("격파");
     const comboLabel = r.explosion ? (EXPLOSION_SHORT_KR[r.explosion] ?? r.explosion) : null;
     const isPrep = r.round === 0;

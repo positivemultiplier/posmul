@@ -117,14 +117,27 @@ export class SupabasePlayerRepository implements IPlayerRepository {
         .not("terrain", "in", "(MOUNTAIN,RIVER)");
     }
 
-    // 3. 스타터 장수 6명 지급 (1단계 테스트 즉시 2개 부대 운용 가능)
+    // 3. 스타터 장수 지급 (유저가 선택한 시작 무장을 1군 주장으로 최우선 배정)
+    const wantedCodes = Array.from(
+      new Set([
+        ...(params.starterGeneralCode ? [params.starterGeneralCode] : []),
+        ...STARTER_GENERAL_CODES,
+      ])
+    );
     const { data: genRows } = await db
       .schema("vertical_game")
       .from("generals")
       .select("id, code")
-      .in("code", STARTER_GENERAL_CODES);
+      .in("code", wantedCodes);
 
-    const starterGenerals = (genRows ?? []) as Array<{ id: string; code: string }>;
+    const rawStarterGenerals = (genRows ?? []) as Array<{ id: string; code: string }>;
+    const starterGenerals = [...rawStarterGenerals].sort((a, b) => {
+      if (params.starterGeneralCode) {
+        if (a.code === params.starterGeneralCode) return -1;
+        if (b.code === params.starterGeneralCode) return 1;
+      }
+      return wantedCodes.indexOf(a.code) - wantedCodes.indexOf(b.code);
+    });
     const pgInserted: Array<{ id: string; general_id: string }> = [];
 
     if (starterGenerals.length > 0) {
@@ -143,9 +156,30 @@ export class SupabasePlayerRepository implements IPlayerRepository {
         .select("id, general_id");
 
       if (pgRows) {
-        pgInserted.push(...(pgRows as Array<{ id: string; general_id: string }>));
+        const byGeneralId = new Map(
+          (pgRows as Array<{ id: string; general_id: string }>).map((row) => [row.general_id, row])
+        );
+        for (const g of starterGenerals) {
+          const matched = byGeneralId.get(g.id);
+          if (matched) pgInserted.push(matched);
+        }
       }
     }
+
+    const starterTroopByCode: Readonly<Record<string, "CAVALRY" | "SPEAR" | "ARCHER" | "SHIELD">> = {
+      ZHAO_YUN: "CAVALRY",
+      LU_BU: "CAVALRY",
+      MA_CHAO: "CAVALRY",
+      ZHOU_YU: "ARCHER",
+      HUANG_ZHONG: "ARCHER",
+      SUN_SHANGXIANG: "ARCHER",
+      CAO_CAO: "SHIELD",
+      DIAN_WEI: "SHIELD",
+      GUAN_YU: "SPEAR",
+      ZHANG_FEI: "SPEAR",
+    };
+    const squad1TroopType =
+      (params.starterGeneralCode ? starterTroopByCode[params.starterGeneralCode] : undefined) ?? "SPEAR";
 
     // 4. 기본 3개 부대 슬롯 생성 (1,000 공정 상한 스케일 통일)
     await db
@@ -157,7 +191,7 @@ export class SupabasePlayerRepository implements IPlayerRepository {
           player_id: player.id,
           slot_index: 1,
           name: "제1군 · 선봉대",
-          troop_type: "SPEAR",
+          troop_type: squad1TroopType,
           commander_pg_id: pgInserted[0]?.id ?? null,
           vice1_pg_id: pgInserted[1]?.id ?? null,
           vice2_pg_id: pgInserted[2]?.id ?? null,

@@ -316,7 +316,7 @@ export function AuthOnboardingModal({
                 className="flex items-center gap-1.5 rounded-lg border border-rose-400/65 bg-rose-950/75 px-4 py-2 text-xs font-black text-rose-100 hover:bg-rose-800/80 disabled:opacity-50"
               >
                 <LogOut className="h-3.5 w-3.5" />
-                {authLoading ? "로그아웃 중..." : "로그아웃 (게스트로 전환)"}
+                {authLoading === "logout" ? "로그아웃 중..." : "로그아웃"}
               </button>
             </div>
           </div>
