@@ -1,0 +1,266 @@
+import type {
+  BattleRoundLog,
+  BattleTacticTelemetry,
+  BattleTelemetry,
+  BattleTurnSnapshot,
+  BattleTurnUnitPoint,
+  BattleUnitTelemetry,
+} from "../entities/game-models";
+import { TROOP_SIEGE_MULTIPLIER, type TroopType } from "../value-objects/troop-type";
+import type {
+  BattleSimulationInput,
+  BattleSimulationResult,
+  BattleUnitInput,
+} from "./battle-simulator.service";
+import { simulateCombatV3, type CombatV3Result } from "./combat-v3-simulator";
+import { EXPLOSION_SHORT_KR } from "./combat-v3-trace";
+import { calculateWoundedRecovery } from "./morale-and-wounded";
+import { getGeneralV3ByCode } from "./roster-30-generals-v3";
+import type { SquadMemberV3Input } from "./squad-composition-v3";
+import { FORMATION_SPECS } from "./synergy-and-formation";
+
+/**
+ * 본게임 실서버(world-session.use-cases) ↔ 신규 v3 전투 엔진(simulateCombatV3) 공용 어댑터
+ * - 외부 의존성 0 순수 도메인 서비스
+ * - 기존 DB 스키마(BattleSimulationResult / BattleTelemetry / BattleRoundLog) 100% 호환 유지
+ * - v3 30인 무장·원소 폭발·리액션·무장별 실적 통계를 실서버 전투·전보에 직결
+ */
+
+const FALLBACK_V3_CODE_BY_TROOP: Readonly<Record<TroopType, readonly string[]>> = {
+  CAVALRY: ["ZHAO_YUN", "LU_BU", "MA_CHAO"],
+  SHIELD: ["CAO_CAO", "DIAN_WEI", "XIAHOU_DUN"],
+  ARCHER: ["ZHOU_YU", "HUANG_ZHONG", "SUN_SHANGXIANG"],
+  SPEAR: ["GUAN_YU", "ZHANG_FEI", "GAN_NING"],
+  SIEGE: ["ZHUGE_LIANG", "SIMA_YI", "LU_XUN"],
+};
+
+function mapBattleUnitToV3Members(unit: BattleUnitInput): SquadMemberV3Input[] {
+  const fallbacks = FALLBACK_V3_CODE_BY_TROOP[unit.troopType] ?? FALLBACK_V3_CODE_BY_TROOP.SPEAR;
+  if (unit.generals.length === 0) {
+    return [
+      {
+        generalCode: fallbacks[0] ?? "ZHAO_YUN",
+        awakening: "A",
+      },
+    ];
+  }
+  return unit.generals.slice(0, 3).map((g, idx) => {
+    const direct = getGeneralV3ByCode(g.general.code);
+    const generalCode = direct ? direct.code : (fallbacks[idx % fallbacks.length] ?? "ZHAO_YUN");
+    const awakening = g.isAwakened ? "B" : "A";
+    const itemCodes = (g.equipmentCodes ?? []).slice(0, 2);
+    const commonTacticIds = (g.equippedTactics ?? []).slice(0, 2);
+    return {
+      generalCode,
+      awakening,
+      itemCodes: itemCodes.length > 0 ? itemCodes : undefined,
+      commonTacticIds: commonTacticIds.length > 0 ? commonTacticIds : undefined,
+    };
+  });
+}
+
+function mapV3ResultToBattleSimulationResult(
+  input: BattleSimulationInput,
+  v3: CombatV3Result
+): BattleSimulationResult {
+  const atkInitial = Math.max(100, Math.round(input.attacker.troops));
+  const defInitial = Math.max(100, Math.round(input.defender.troops));
+
+  const atkRem = Math.max(0, Math.min(atkInitial, Math.round(v3.remainingAttackerTroops)));
+  const defRem = Math.max(0, Math.min(defInitial, Math.round(v3.remainingDefenderTroops)));
+  const atkLosses = Math.max(0, atkInitial - atkRem);
+  const defLosses = Math.max(0, defInitial - defRem);
+  const woundedRecovered = calculateWoundedRecovery(atkLosses);
+
+  const siegeMult =
+    (TROOP_SIEGE_MULTIPLIER[input.attacker.troopType] ?? 1.0) *
+    (input.attacker.externalSiegeMult ?? 1.0);
+  const siegeDamage =
+    input.isCitySiege && v3.outcome === "VICTORY"
+      ? Math.max(15, Math.round((atkRem / 25) * siegeMult))
+      : 0;
+
+  let runningAtk = atkInitial;
+  let runningDef = defInitial;
+  const rounds: BattleRoundLog[] = v3.rounds.map((r) => {
+    if (r.actorSide === "ATTACKER") {
+      runningDef = Math.max(defRem, runningDef - r.damage);
+      runningAtk = Math.min(atkInitial, runningAtk + r.healed);
+    } else {
+      runningAtk = Math.max(atkRem, runningAtk - r.damage);
+      runningDef = Math.min(defInitial, runningDef + r.healed);
+    }
+    const comboLabel = r.explosion ? (EXPLOSION_SHORT_KR[r.explosion] ?? r.explosion) : null;
+    const isPrep = r.round === 0;
+    return {
+      round: r.round,
+      actor: r.actorSide,
+      generalName: r.actorName,
+      phase: isPrep ? "PREP" : "ACTIVE",
+      tacticCategory: r.explosion ? "액티브" : r.damage > 0 ? "고유" : "지휘",
+      skillTriggered: r.action || null,
+      damage: r.damage,
+      healed: r.healed,
+      attackerTroopsAfter: runningAtk,
+      defenderTroopsAfter: runningDef,
+      comboLabel,
+      isKeyTacticCombo: Boolean(r.explosion || r.reaction),
+      note: `[제${r.round}회합] ${r.actorName} — ${r.action}${r.damage > 0 ? ` (피해 ${r.damage.toLocaleString()})` : ""}${r.healed > 0 ? ` (회복 +${r.healed.toLocaleString()})` : ""}${comboLabel ? ` · ${comboLabel}` : ""}`,
+    };
+  });
+
+  const buildUnitTelemetry = (
+    side: "ATTACKER" | "DEFENDER",
+    unitInput: BattleUnitInput
+  ): BattleUnitTelemetry[] => {
+    const sideStats = v3.generalStats.filter((s) => s.side === side);
+    const totalInit = Math.max(100, Math.round(unitInput.troops));
+    const count = Math.max(1, sideStats.length);
+    return sideStats.map((st, idx) => {
+      const srcGen = unitInput.generals[idx];
+      const initT = Math.max(1, Math.round(st.maxTroops || totalInit / count));
+      const remT = Math.max(0, Math.min(initT, Math.round(st.remainingTroops)));
+      const deadT = Math.max(0, initT - remT);
+      const woundedT = calculateWoundedRecovery(deadT);
+      const displayName = srcGen?.general.name ?? st.generalName;
+      const innateName = srcGen?.general.skillName ?? "고유 전법";
+      const tactics: BattleTacticTelemetry[] = [
+        {
+          slot: "INNATE",
+          name: innateName,
+          category: "고유",
+          level: srcGen?.tacticLevel ?? 1,
+          casts: Math.max(1, st.explosionCount + st.reactionCount + (st.totalDamageDealt > 0 ? 1 : 0)),
+          damage: st.totalDamageDealt,
+          healed: st.totalHealed,
+        },
+      ];
+      return {
+        unitKey: `${side === "ATTACKER" ? "ATK" : "DEF"}_${idx}`,
+        side,
+        slotIndex: idx,
+        code: srcGen?.general.code ?? st.generalCode,
+        name: displayName,
+        faction: srcGen?.general.faction ?? "QUN",
+        rarity: srcGen?.general.rarity ?? 5,
+        level: srcGen?.level ?? 20,
+        troopType: unitInput.troopType,
+        portraitUrl: srcGen?.general.portraitUrl ?? null,
+        equipmentCodes: srcGen?.equipmentCodes ?? [],
+        initialTroops: initT,
+        remainingTroops: remT,
+        deadTroops: deadT,
+        woundedTroops: woundedT,
+        isEliminated: remT <= 0,
+        totalDamage: st.totalDamageDealt,
+        tacticDamage: st.totalDamageDealt,
+        normalDamage: 0,
+        damageTaken: deadT,
+        totalHealed: st.totalHealed,
+        healedReceived: st.totalHealed,
+        defenseCount: st.reactionCount,
+        tactics,
+        statusInflicted: st.debuffsApplied > 0 ? { DEBUFF: st.debuffsApplied } : {},
+        statusReceived: {},
+      };
+    });
+  };
+
+  const atkUnits = buildUnitTelemetry("ATTACKER", input.attacker);
+  const defUnits = buildUnitTelemetry("DEFENDER", input.defender);
+  const allUnits = [...atkUnits, ...defUnits];
+
+  const turns: BattleTurnSnapshot[] = v3.turnSnapshots.map((snap) => {
+    const unitPoints: Record<string, BattleTurnUnitPoint> = {};
+    for (const u of allUnits) {
+      unitPoints[u.unitKey] = {
+        remainingTroops:
+          u.side === "ATTACKER"
+            ? Math.round(snap.attackerTroops / Math.max(1, atkUnits.length))
+            : Math.round(snap.defenderTroops / Math.max(1, defUnits.length)),
+        damageDealt: 0,
+        damageTaken: 0,
+        healed: 0,
+        skillsCast: snap.events.slice(0, 2),
+      };
+    }
+    return { round: snap.turn, units: unitPoints };
+  });
+
+  const atkForm = FORMATION_SPECS[input.attacker.formation ?? "BALANCED"] ?? FORMATION_SPECS.BALANCED;
+  const defForm = FORMATION_SPECS[input.defender.formation ?? "BALANCED"] ?? FORMATION_SPECS.BALANCED;
+  const atkSynergies = [
+    ...v3.composition.attacker.historicalBonds.map((b) => b.title),
+    ...v3.composition.attacker.tagResonances.map((r) => r.title),
+  ];
+  const defSynergies = [
+    ...v3.composition.defender.historicalBonds.map((b) => b.title),
+    ...v3.composition.defender.tagResonances.map((r) => r.title),
+  ];
+
+  const telemetry: BattleTelemetry = {
+    totalRounds: v3.roundsPlayed,
+    meritEarned: Math.max(40, Math.round(defLosses * 0.45 + v3.totalExplosions * 35)),
+    attacker: {
+      name: input.attacker.name,
+      formationCode: input.attacker.formation ?? "BALANCED",
+      formationName: atkForm.label,
+      morale: input.attacker.morale ?? 100,
+      initialTroops: atkInitial,
+      remainingTroops: atkRem,
+      losses: atkLosses,
+      synergyNames: atkSynergies,
+    },
+    defender: {
+      name: input.defender.name,
+      formationCode: input.defender.formation ?? "BALANCED",
+      formationName: defForm.label,
+      morale: input.defender.morale ?? 100,
+      initialTroops: defInitial,
+      remainingTroops: defRem,
+      losses: defLosses,
+      synergyNames: defSynergies,
+    },
+    units: allUnits,
+    turns,
+  };
+
+  const outcomeKr = v3.outcome === "VICTORY" ? "승리" : v3.outcome === "DEFEAT" ? "패배" : "무승부";
+  const explosionText = v3.totalExplosions > 0 ? ` · 원소폭발 ${v3.totalExplosions}회` : "";
+  const summary = `[v3 실전] ${v3.roundsPlayed}회합 ${outcomeKr} · 아군 손실 ${atkLosses.toLocaleString()}명(부상 회수 +${woundedRecovered.toLocaleString()}명) · 적 손실 ${defLosses.toLocaleString()}명${explosionText}`;
+
+  return {
+    outcome: v3.outcome,
+    attackerLosses: atkLosses,
+    defenderLosses: defLosses,
+    woundedRecovered,
+    remainingAttackerTroops: atkRem,
+    remainingDefenderTroops: defRem,
+    siegeDamage,
+    rounds,
+    summary,
+    telemetry,
+  };
+}
+
+/** 실서버 · 본게임 전투를 v3 전투 엔진(simulateCombatV3)으로 실행하고 BattleSimulationResult로 반환 */
+export function simulateBattleWithV3(input: BattleSimulationInput): BattleSimulationResult {
+  const v3 = simulateCombatV3({
+    seed: input.seed,
+    isCitySiege: input.isCitySiege,
+    maxRounds: 8,
+    attacker: {
+      name: input.attacker.name,
+      troopType: input.attacker.troopType,
+      troops: Math.max(100, Math.round(input.attacker.troops)),
+      members: mapBattleUnitToV3Members(input.attacker),
+    },
+    defender: {
+      name: input.defender.name,
+      troopType: input.defender.troopType,
+      troops: Math.max(100, Math.round(input.defender.troops)),
+      members: mapBattleUnitToV3Members(input.defender),
+    },
+  });
+  return mapV3ResultToBattleSimulationResult(input, v3);
+}

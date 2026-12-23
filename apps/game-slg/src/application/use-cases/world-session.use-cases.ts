@@ -29,7 +29,7 @@ import type {
 } from "@/domain/ports/repositories";
 import type { IDonationBridgePort, IPredictionBridgePort } from "@/domain/ports/posmul-bridges";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
-import { simulateBattle } from "@/domain/services/battle-simulator.service";
+import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter";
 import { calculateMarchMorale } from "@/domain/services/morale-and-wounded";
 import {
   calculateLoopStaminaCost,
@@ -202,7 +202,7 @@ export class ResolvePendingEventsUseCase {
         : [];
 
       const seed = Array.from(march.id).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 17);
-      const battle = simulateBattle({
+      const battle = simulateBattleWithV3({
         seed,
         attacker: {
           name: squad.name,

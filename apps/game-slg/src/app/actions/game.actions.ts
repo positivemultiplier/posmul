@@ -44,8 +44,8 @@ const ConfigureSquadSchema = z.object({
 
 const DispatchMarchSchema = z.object({
   squadId: z.string().uuid(),
-  targetQ: z.number().int().min(0).max(39),
-  targetR: z.number().int().min(0).max(39),
+  targetQ: z.number().int().min(0).max(119),
+  targetR: z.number().int().min(0).max(119),
   autoReturn: z.boolean().optional(),
 });
 
@@ -57,8 +57,8 @@ const GachaRecruitSchema = z.object({
 });
 
 const AbandonTileSchema = z.object({
-  q: z.number().int().min(0).max(39),
-  r: z.number().int().min(0).max(39),
+  q: z.number().int().min(0).max(119),
+  r: z.number().int().min(0).max(119),
 });
 
 const CreateAllianceSchema = z.object({

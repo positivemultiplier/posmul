@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertCircle, Crown, LogIn, LogOut, ShieldCheck, Swords, X } from "lucide-react";
+import { AlertCircle, Crown, LogIn, LogOut, ShieldCheck, Sparkles, Swords, X } from "lucide-react";
 import { STARTER_GENERAL_CHOICES } from "@/domain/services/player-loop-config";
 import {
   SEASON_FACTION_CHOICES,
@@ -39,6 +39,9 @@ function mapSupabaseAuthError(raw: string): string {
   }
   if (low.includes("user already registered")) {
     return "이미 가입된 이메일입니다. [로그인] 탭에서 기존 비밀번호로 로그인해 주세요.";
+  }
+  if (low.includes("anonymous sign-ins are disabled") || low.includes("anonymous_provider_disabled")) {
+    return "Supabase 대시보드(Authentication → Providers)에서 Anonymous Sign-ins를 활성화하면 1클릭 실서버 게스트 입장이 가능합니다.";
   }
   if (low.includes("rate limit")) {
     return "요청이 너무 많습니다. 잠시(약 1분) 후 다시 시도해 주세요.";
@@ -104,6 +107,23 @@ export function AuthOnboardingModal({
     }
   };
 
+  const handleAnonymousGuestSignIn = async () => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setAuthLoading(true);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      const { error } = await supabase.auth.signInAnonymously();
+      if (error) throw error;
+      onAuthSuccess();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "알 수 없는 오류";
+      setErrorMsg(mapSupabaseAuthError(msg));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
   const handleLogout = async () => {
     setErrorMsg(null);
     setAuthLoading(true);
@@ -135,10 +155,10 @@ export function AuthOnboardingModal({
               </h2>
               <p className="text-[11px] text-slate-300">
                 {!isAuthenticated
-                  ? "기존 PosMul 계정으로 로그인하면 1x 실시즌 멀티플레이에 바로 참여할 수 있습니다."
+                  ? "PosMul 계정 로그인 또는 1클릭 익명 게스트로 1x 실서버(v3 전투 엔진)에 바로 참전할 수 있습니다."
                   : hasPlayer
-                    ? `${actorEmail ?? "인증 계정"} · 군주 [${playerNickname ?? "참전 중"}] (실시즌 1x 고정)`
-                    : `${actorEmail ?? "인증 계정"}으로 로그인 완료! 세력·역할을 고르면 비중복 스폰 후 즉시 지도로 진입합니다.`}
+                    ? `${actorEmail ?? "익명 게스트 (실서버)"} · 군주 [${playerNickname ?? "참전 중"}] (실시즌 1x 고정)`
+                    : `${actorEmail ?? "익명 게스트 (실서버)"} 입장 완료! 세력·역할을 고르면 비중복 스폰 후 즉시 지도로 진입합니다.`}
               </p>
             </div>
           </div>
@@ -157,8 +177,25 @@ export function AuthOnboardingModal({
         {/* 상태 1: 비로그인 → PosMul 로그인 / 신규 가입 */}
         {!isAuthenticated ? (
           <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3">
-            <div className="rounded-lg border border-sky-500/35 bg-sky-950/30 px-3 py-2 text-[11px] text-sky-200">
-              현재 상태: <strong>게스트 DEMO (이 기기 로컬 저장)</strong> · 로그인 시 서버 멀티플레이(1x 고정)로 전환됩니다.
+            <div className="rounded-xl border border-emerald-400/50 bg-emerald-950/35 p-3">
+              <p className="text-[11px] font-semibold text-emerald-200">
+                개발·테스트 중에는 이메일 없이 <strong>실서버 DB + v3 전투 엔진</strong>으로 바로 입장할 수 있습니다.
+              </p>
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={handleAnonymousGuestSignIn}
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-300/60 bg-emerald-500/90 py-2.5 text-sm font-black text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              >
+                <Sparkles className="h-4 w-4" />
+                {authLoading ? "실서버 입장 중..." : "게스트로 실서버 즉시 입장 (익명 계정)"}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              <span className="h-px flex-1 bg-slate-800" />
+              <span>또는 PosMul 이메일 계정</span>
+              <span className="h-px flex-1 bg-slate-800" />
             </div>
 
             <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-1 text-xs">
@@ -242,7 +279,7 @@ export function AuthOnboardingModal({
             <div className="rounded-xl border border-emerald-400/45 bg-emerald-950/35 p-3.5 text-xs">
               <p className="font-black text-emerald-200">🟢 서버 멀티플레이 로그인 중 (1x 공정 고정)</p>
               <p className="mt-1 text-slate-200">
-                계정: <span className="font-mono text-white">{actorEmail ?? "PosMul 계정"}</span>
+                계정: <span className="font-mono text-white">{actorEmail ?? "익명 게스트 (실서버 연동)"}</span>
               </p>
               <p className="mt-0.5 text-slate-200">
                 군주명: <strong className="text-amber-300">{playerNickname ?? "참전 군주"}</strong>

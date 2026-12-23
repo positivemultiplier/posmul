@@ -15,6 +15,7 @@ import {
   type ElementalExplosionCode,
   type NonControlMarkCode,
 } from "../services/combat-v2-engine";
+import { simulateBattleWithV3 } from "../services/combat-v3-battle-adapter";
 import {
   PROTAGONIST_KEYSTONES,
   SYNERGY_ITEM_CATALOG,
@@ -473,5 +474,53 @@ describe("SLG v3 — 천하결전식 풀 트레이스 · 0턴 포진 · 행동�
     expect(lastFrame.attackerTotalTroops).toBe(res.remainingAttackerTroops);
     expect(lastFrame.defenderTotalTroops).toBe(res.remainingDefenderTroops);
     expect(lastFrame.units).toHaveLength(6);
+  });
+
+  test("실서버 v3 전투 어댑터(simulateBattleWithV3): 결정론적 결과·개별 무장 딜 집계·표준 BattleTelemetry 호환 검증", () => {
+    const makeGen = (code: string, name: string) => ({
+      level: 25,
+      general: {
+        id: `gen-${code}`,
+        code,
+        name,
+        faction: "SHU" as const,
+        rarity: 5,
+        might: 92,
+        intellect: 78,
+        leadership: 88,
+        speed: 85,
+        aptitudes: { CAVALRY: "S" as const, SPEAR: "A" as const, ARCHER: "B" as const, SHIELD: "A" as const, SIEGE: "B" as const },
+        skillName: "칠진칠출",
+        skillType: "ACTIVE" as const,
+        skillDesc: "고유 전법",
+        skillRate: 45,
+        skillPower: 160,
+        portraitUrl: null,
+      },
+    });
+    const input = {
+      seed: 20261224,
+      isCitySiege: false,
+      attacker: {
+        name: "제1군",
+        troopType: "CAVALRY" as const,
+        troops: 3000,
+        generals: [makeGen("ZHAO_YUN", "조운"), makeGen("GUAN_YU", "관우"), makeGen("ZHANG_FEI", "장비")],
+      },
+      defender: {
+        name: "Lv.4 변경 수비군",
+        troopType: "SHIELD" as const,
+        troops: 1200,
+        generals: [makeGen("NPC_1", "변경 수비장")],
+      },
+    };
+    const r1 = simulateBattleWithV3(input);
+    const r2 = simulateBattleWithV3(input);
+    expect(r1.outcome).toBe(r2.outcome);
+    expect(r1.attackerLosses).toBe(r2.attackerLosses);
+    expect(r1.defenderLosses).toBe(r2.defenderLosses);
+    expect(r1.summary).toContain("[v3 실전]");
+    expect(r1.telemetry.units.length).toBe(4);
+    expect(r1.telemetry.units.some((u) => u.side === "ATTACKER" && u.totalDamage > 0)).toBe(true);
   });
 });
