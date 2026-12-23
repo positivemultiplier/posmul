@@ -29,6 +29,7 @@ import {
   createBuilderStateFromPreset,
   LANE_OPTIONS,
   PRESET_BUTTON_LIST,
+  SQUAD_SET_LABELS,
   TROOP_OPTIONS,
   type BuilderSlotState,
   type BuilderSquadState,
@@ -441,7 +442,7 @@ export function SquadBuilderPanel({
               key={setCode}
               className="rounded-full border border-purple-400/60 bg-purple-950/75 px-2.5 py-0.5 text-[11px] font-bold text-purple-200"
             >
-              ◆ 2세트: {setCode}
+              ◆ 2세트: {SQUAD_SET_LABELS[setCode] ?? setCode}
             </span>
           ))}
           {composition.tagResonances.length === 0 &&

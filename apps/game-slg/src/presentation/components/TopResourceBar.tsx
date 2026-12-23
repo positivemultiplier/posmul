@@ -167,7 +167,7 @@ export function TopResourceBar({
 
   return (
     <header
-      className={`pointer-events-auto flex flex-wrap items-center justify-between gap-1.5 border-b border-[#BDA06E]/40 bg-[#0D131C]/94 px-2 py-1.5 backdrop-blur-md lg:flex-nowrap lg:px-3 ${speedTopBarClass}`}
+      className={`pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/40 bg-[#0D131C]/94 px-2 py-1.5 backdrop-blur-md lg:flex-nowrap lg:px-3 ${speedTopBarClass}`}
     >
       {/* A-1. 좌상단: 무장 초상 + 번영 수치 + 영지 N/M + 도로 N/M */}
       <div className="flex min-w-0 items-center gap-2">
@@ -296,7 +296,7 @@ export function TopResourceBar({
       )}
 
       {/* A-3. 우상단: 옥벽 · 금화 · 시즌 카운트다운 · 배속 표시 */}
-      <div className="flex items-center gap-1 text-[10.5px]">
+      <div className="flex shrink-0 flex-nowrap items-center gap-1.5 text-[10.5px]">
         {/* 옥벽 (클릭 시 구독·치장 미리보기 모달) */}
         <button
           type="button"
@@ -305,20 +305,20 @@ export function TopResourceBar({
             onOpenSubscriptionCosmetics?.();
           }}
           title="옥벽 (치장·구독 미리보기 · 결제 미연동)"
-          className="flex h-7 items-center gap-1 rounded border border-emerald-400/40 bg-[#121D24] px-1.5 font-mono font-bold text-emerald-200 transition hover:border-emerald-300"
+          className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-emerald-400/40 bg-[#121D24] px-2 font-mono font-bold text-emerald-200 transition hover:border-emerald-300"
         >
-          <Gem className="h-3 w-3 text-emerald-300" />
-          <span className="hidden xl:inline text-[9.5px] text-emerald-300/80">옥벽</span>
+          <Gem className="h-3 w-3 shrink-0 text-emerald-300" />
+          <span className="hidden text-[9.5px] text-emerald-300/80 xl:inline">옥벽</span>
           <span>0</span>
         </button>
 
         {/* 금화 */}
         <div
           title="금화 (영구 보유)"
-          className="flex h-7 items-center gap-1 rounded border border-amber-400/40 bg-[#1B1912] px-1.5 font-mono font-bold text-[#FEF08A]"
+          className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-amber-400/40 bg-[#1B1912] px-2 font-mono font-bold text-[#FEF08A]"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/assets/ui/resources/res-gold.svg" alt="금화" className="h-3.5 w-3.5" />
+          <img src="/assets/ui/resources/res-gold.svg" alt="금화" className="h-3.5 w-3.5 shrink-0" />
           <span suppressHydrationWarning>{formatCompactNum(liveRes?.gold ?? 0)}</span>
         </div>
 
@@ -330,9 +330,9 @@ export function TopResourceBar({
             onOpenSeasonModal?.(phaseInfo.isSeasonEnded ? "FINALE" : "SCHEDULE");
           }}
           title="72시간 3일천하 일정(Day 1/2/3) · 기부 확정 · 다음 시즌 사전 등록"
-          className="inline-flex h-7 items-center gap-1 rounded border border-amber-400/55 bg-amber-950/60 px-2 font-mono text-[10px] font-black text-[#FEF08A] transition hover:border-amber-300 hover:bg-amber-900/75"
+          className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-amber-400/55 bg-amber-950/60 px-2 font-mono text-[10px] font-black text-[#FEF08A] transition hover:border-amber-300 hover:bg-amber-900/75"
         >
-          <CalendarClock className="h-3 w-3 text-amber-300" />
+          <CalendarClock className="h-3 w-3 shrink-0 text-amber-300" />
           <span suppressHydrationWarning>
             {phaseInfo.isSeasonEnded
               ? "종료 00:00:00"
@@ -344,7 +344,7 @@ export function TopResourceBar({
         {isGuestPreview && onChangeGuestSpeed ? (
           <div
             title="게스트 DEMO 체험 배속 (진행 중 행군·교전·점령·생산 즉시 가속 · 로그인 실시즌 1x 고정)"
-            className="flex h-7 items-center gap-0.5 rounded border border-amber-400/45 bg-slate-950/90 px-1 font-mono text-[10px]"
+            className="flex h-7 shrink-0 items-center gap-0.5 whitespace-nowrap rounded border border-amber-400/45 bg-slate-950/90 px-1 font-mono text-[10px]"
           >
             <Gauge className="mr-0.5 h-3 w-3 text-amber-300" />
             {([1, 3, 5, 30] as const).map((spd) => {

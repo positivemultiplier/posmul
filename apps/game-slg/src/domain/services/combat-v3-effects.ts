@@ -27,6 +27,15 @@ import {
  * - 비선형 감쇠, 체인 깊이 1 차단, On-Kill 부상병 회수/연참/무쌍저지
  */
 
+const EXPLOSION_LOG_LABEL: Readonly<Record<ElementalExplosionCode, string>> = {
+  FIRE_STORM: "화염폭풍 폭발 (적 전체 화상 전염)",
+  CHAIN_LIGHTNING: "감전연쇄 폭발 (방어무시+기절)",
+  ROT_BURST: "부패폭발 (지속피해 2배 정산+치유봉쇄)",
+  STEAM_FOG: "증발안개 폭발 (아군 회피↑·적 허약)",
+  THUNDER_VORTEX: "뇌전소용돌이 폭발 (버프 삭제+노화)",
+  ARMOR_MELT: "갑옷용해 폭발 (저항 음수 관통)",
+};
+
 export function healUnit(
   target: UnitV3,
   amount: number,
@@ -437,7 +446,7 @@ export function applyMarkAndMaybeExplode(
 
   ctx.logs.push({
     round: ctx.round, actorSide: allies.side, actorName: caster.spec.name,
-    action: `원소폭발:${step.explosion}`, damage: Math.round(base), healed: 0, explosion: step.explosion,
+    action: EXPLOSION_LOG_LABEL[step.explosion], damage: Math.round(base), healed: 0, explosion: step.explosion,
   });
   return step.explosion;
 }

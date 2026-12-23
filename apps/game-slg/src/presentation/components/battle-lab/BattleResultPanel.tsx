@@ -131,7 +131,7 @@ export function BattleResultPanel({
               20시드 몬테카를로 승률 검증 결과
             </h3>
             <span className="rounded-full border border-emerald-400/50 bg-emerald-950/70 px-2.5 py-0.5 text-[11px] font-bold text-emerald-200">
-              Max Chain Depth ≤ {batchSummary.maxChainDepthObserved} (무한재귀 차단 정상)
+              연쇄 깊이 상한 ≤ {batchSummary.maxChainDepthObserved} (무한재귀 차단 정상)
             </span>
           </div>
 
@@ -216,9 +216,14 @@ export function BattleResultPanel({
                 />
               </div>
               <div className="flex flex-wrap gap-2 text-[11px] text-slate-300">
-                <span>손실 -{singleResult.attackerLosses.toLocaleString()}</span>
-                <span className="inline-flex items-center gap-0.5 font-bold text-emerald-300">
-                  <HeartPulse className="h-3 w-3" /> 부상병 회수 +{singleResult.attackerHealed.toLocaleString()}
+                <span title="초기 병력 대비 전투 종료 시점 순손실">
+                  순손실 -{singleResult.attackerLosses.toLocaleString()}
+                </span>
+                <span
+                  title="1~8라운드 동안 스킬·아이템·연참 보상으로 회복된 총 누적 병력"
+                  className="inline-flex items-center gap-0.5 font-bold text-emerald-300"
+                >
+                  <HeartPulse className="h-3 w-3" /> 누적 회복 +{singleResult.attackerHealed.toLocaleString()}
                 </span>
                 <span className="text-amber-200">연참 {singleResult.attackerStreakAfter}</span>
               </div>
@@ -270,9 +275,14 @@ export function BattleResultPanel({
                 />
               </div>
               <div className="flex flex-wrap gap-2 text-[11px] text-slate-300">
-                <span>손실 -{singleResult.defenderLosses.toLocaleString()}</span>
-                <span className="inline-flex items-center gap-0.5 font-bold text-emerald-300">
-                  <HeartPulse className="h-3 w-3" /> 부상병 회수 +{singleResult.defenderHealed.toLocaleString()}
+                <span title="초기 병력 대비 전투 종료 시점 순손실">
+                  순손실 -{singleResult.defenderLosses.toLocaleString()}
+                </span>
+                <span
+                  title="1~8라운드 동안 스킬·아이템·연참 보상으로 회복된 총 누적 병력"
+                  className="inline-flex items-center gap-0.5 font-bold text-emerald-300"
+                >
+                  <HeartPulse className="h-3 w-3" /> 누적 회복 +{singleResult.defenderHealed.toLocaleString()}
                 </span>
                 <span className="text-amber-200">연참 {singleResult.defenderStreakAfter}</span>
               </div>

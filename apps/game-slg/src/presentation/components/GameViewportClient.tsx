@@ -318,7 +318,7 @@ export function GameViewportClient({
   const [selectedBuffCityId, setSelectedBuffCityId] = useState<string | null>(null);
   // Phase C: 72시간 3일천하 타임라인 · 구단/용병 역할 · 관료 보급/공병 · 핵심성 공성 & 기부 원장
   const [season3DayWarTab, setSeason3DayWarTab] = useState<Season3DayWarTab | null>(null);
-  const [season3DayElapsedHours, setSeason3DayElapsedHours] = useState<number>(10);
+  const [season3DayWarpHours, setSeason3DayWarpHours] = useState<number | null>(null);
   const [officerLogistics, setOfficerLogistics] = useState<OfficerLogisticsStatus>({
     supplyActive: true,
     engineersDeployed: true,
@@ -335,14 +335,6 @@ export function GameViewportClient({
     createInitialDonationLedger()
   );
   const [lastSeasonReward, setLastSeasonReward] = useState<PersonalSeasonReward | null>(null);
-  const season3DayTimeline = useMemo(
-    () =>
-      resolveSeason3DayTimeline({
-        elapsedHours: season3DayElapsedHours,
-        coreCityCaptured: Boolean(coreSiegeState.capturedBySide),
-      }),
-    [season3DayElapsedHours, coreSiegeState.capturedBySide]
-  );
   const blueActiveAttackBuffPct = useMemo(
     () => summarizeActiveFactionBuffs(buffCityStates, "BLUE").attackBonusPct,
     [buffCityStates]
@@ -861,11 +853,23 @@ export function GameViewportClient({
         : `${String(nh).padStart(2, "0")}:${String(nm).padStart(2, "0")}:${String(ns).padStart(2, "0")}`;
     return {
       currentDay: day,
+      elapsedHours: info.elapsedSeconds / 3600,
       countdownLabel: info.countdownLabel,
       nextDayLabel,
       isSeasonEnded: info.isSeasonEnded,
     };
   }, [snapshot.season, ambientNowMs, seasonPreviewElapsedSec]);
+
+  // 상단 TopResourceBar와 우측 하단 미니맵·3일천하 모달의 일차 단일 시계 동기화
+  const season3DayElapsedHours = season3DayWarpHours ?? seasonPhaseSummary.elapsedHours;
+  const season3DayTimeline = useMemo(
+    () =>
+      resolveSeason3DayTimeline({
+        elapsedHours: season3DayElapsedHours,
+        coreCityCaptured: Boolean(coreSiegeState.capturedBySide),
+      }),
+    [season3DayElapsedHours, coreSiegeState.capturedBySide]
+  );
 
   const guestPlay = useGuestPlayMode({
     isGuestPreview,
@@ -3126,7 +3130,8 @@ export function GameViewportClient({
         donationLedger={donationLedger}
         lastPersonalReward={lastSeasonReward}
         onWarpElapsedHours={(hours) => {
-          setSeason3DayElapsedHours(hours);
+          setSeason3DayWarpHours(hours);
+          setSeasonPreviewElapsedSec(Math.min(72 * 3600 - 1, Math.max(0, Math.round(hours * 3600))));
           const nextTl = resolveSeason3DayTimeline({
             elapsedHours: hours,
             coreCityCaptured: Boolean(coreSiegeState.capturedBySide),
@@ -3452,7 +3457,10 @@ export function GameViewportClient({
               }
             : undefined
         }
-        onChangePreviewElapsedSec={(sec) => setSeasonPreviewElapsedSec(sec)}
+        onChangePreviewElapsedSec={(sec) => {
+          setSeason3DayWarpHours(null);
+          setSeasonPreviewElapsedSec(sec);
+        }}
         onTogglePreRegister={() => {
           if (!isGuestPreview) {
             runAction(
@@ -3516,6 +3524,7 @@ export function GameViewportClient({
           onLaunchCitySiege={siegeArena.launchCitySiegeWithNpcRetreatDemo}
           onLaunchStreakMoment={siegeArena.launchStreakMomentPreview}
           onJumpSeasonPreviewDay={(elapsedSec, openFinale) => {
+            setSeason3DayWarpHours(null);
             setSeasonPreviewElapsedSec(elapsedSec);
             setSeasonModalTab(openFinale ? "FINALE" : "SCHEDULE");
           }}

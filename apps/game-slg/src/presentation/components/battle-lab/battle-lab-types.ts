@@ -84,11 +84,19 @@ export const PRESET_BUTTON_LIST: ReadonlyArray<{
 ];
 
 export const TROOP_OPTIONS: ReadonlyArray<{ readonly code: TroopType; readonly label: string }> = [
-  { code: "CAVALRY", label: "기병 (궁병↑)" },
-  { code: "SHIELD", label: "방패 (기병↑)" },
+  { code: "CAVALRY", label: "기병 (방패↑)" },
+  { code: "SHIELD", label: "방패병 (궁병↑)" },
   { code: "ARCHER", label: "궁병 (창병↑)" },
   { code: "SPEAR", label: "창병 (기병↑)" },
 ];
+
+export const SQUAD_SET_LABELS: Readonly<
+  Record<"STREAK_BANNER" | "PLAGUE_CENSER" | "GIANT_HUNTER_MARK", string>
+> = {
+  STREAK_BANNER: "연참의 군기",
+  PLAGUE_CENSER: "역병의 향로",
+  GIANT_HUNTER_MARK: "거인 사냥꾼의 징표",
+};
 
 export const LANE_OPTIONS: ReadonlyArray<{
   readonly code: StrategicLanePosition;

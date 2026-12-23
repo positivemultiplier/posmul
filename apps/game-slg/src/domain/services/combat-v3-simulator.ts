@@ -3,6 +3,7 @@ import { getTroopCounterMultiplier } from "../value-objects/troop-type";
 import {
   canTriggerNextChain,
   computeStreakModifier,
+  STATUS_EFFECT_REGISTRY_V3,
   type ElementalExplosionCode,
   type StatusEffectCodeV3,
 } from "./combat-v3-status-registry";
@@ -112,7 +113,7 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
       actorSide: allies.side,
       actorName: actor.spec.name,
       action: stolenKey
-        ? `이아치아 버프 강탈(${stolenKey}) → 아군 주장 이식`
+        ? `이아치아 버프 강탈(${STATUS_EFFECT_REGISTRY_V3[stolenKey].label}) → 아군 주장 이식`
         : "이아치아 반응 → 적 천하무쌍 견제",
       damage: 0,
       healed: 0,
@@ -166,7 +167,7 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
         round: ctx.round,
         actorSide: allies.side,
         actorName: actor.spec.name,
-        action: "낭고지상 · 압도(OVERPOWER) 광역 강타",
+        action: "낭고지상 · 압도 광역 강타",
         damage: totalDmg,
         healed: 0,
       });
