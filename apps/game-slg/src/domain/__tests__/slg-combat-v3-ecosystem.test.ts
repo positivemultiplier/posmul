@@ -371,3 +371,48 @@ describe("SLG v3 — Phase 1 핵심 4대 완성 덱 간 먹이사슬 상성 순�
     expect(stats.maxChainDepthObserved).toBeLessThanOrEqual(1);
   });
 });
+
+describe("SLG v3 — 천하결전식 풀 트레이스 · 0턴 포진 · 행동순서 · 변화량(누적치) · 집계", () => {
+  test("0턴 포진, 턴별 행동 순서, 소수점 2자리 변화량(누적치), 통계 6인 및 턴 스냅샷이 생성된다", () => {
+    const guanyu = buildSquadFromPreset(PHASE1_FOUR_DECK_PRESETS.FLEX2_GIANT_SLAYER, 9000, 0);
+    const lubuUnrivaled = buildSquadFromPreset(PHASE1_FOUR_DECK_PRESETS.FLEX1_LUBU_BLITZ, 9000, 5);
+    const res = simulateCombatV3({
+      seed: 20260401,
+      attacker: guanyu,
+      defender: lubuUnrivaled,
+      maxRounds: 8,
+    });
+
+    // 1. 0턴 포진 기록 존재
+    const formation = res.traceEntries.filter((e) => e.turn === 0 && e.phase === "FORMATION");
+    expect(formation.length).toBeGreaterThanOrEqual(4);
+
+    // 2. 턴별 행동 순서 판단 완료 + orderSnapshot 존재
+    const orders = res.traceEntries.filter((e) => e.phase === "ACTION_ORDER");
+    expect(orders.length).toBe(res.roundsPlayed);
+    expect(orders[0]?.orderSnapshot?.length).toBe(6);
+
+    // 3. 소수점 2자리 변화량(누적치) 포맷 검증 (스탯 감소 · 비선형 피감 · 피해 손실)
+    const allMessages = res.traceEntries.map((e) => e.message).join("\n");
+    expect(allMessages).toMatch(/【무력】이\(가\) \d+\.\d{2}\(\d+\.\d{2}\) 감소했습니다\./);
+    expect(allMessages).toMatch(/【받는 피해】이\(가\) \d+\.\d{2}%\(-\d+\.\d{2}%\) 감소했습니다\./);
+    expect(allMessages).toMatch(/병력이 [\d,]+\([\d,]+\) 손실됐습니다\./);
+
+    // 4. isDetail: false 압축 모드 vs 풀 트레이스 구분
+    const coreOnly = res.traceEntries.filter((e) => !e.isDetail);
+    expect(coreOnly.length).toBeGreaterThan(0);
+    expect(coreOnly.length).toBeLessThan(res.traceEntries.length);
+
+    // 5. 영문 Enum 키 노출 0건
+    for (const forbidden of ["FIRE_STORM", "GIANT_HUNTER_MARK", "STREAK_BANNER", "UNYIELDING", "OVERPOWER"]) {
+      expect(allMessages).not.toContain(forbidden);
+    }
+
+    // 6. 무장별 통계 6인 및 0~종료턴 스냅샷
+    expect(res.generalStats).toHaveLength(6);
+    expect(res.generalStats.some((g) => g.totalDamageDealt > 0)).toBe(true);
+    expect(res.turnSnapshots.length).toBe(res.roundsPlayed + 1);
+    expect(res.turnSnapshots[0]?.turn).toBe(0);
+    expect(res.turnSnapshots[0]?.attackerTroops).toBe(9000);
+  });
+});

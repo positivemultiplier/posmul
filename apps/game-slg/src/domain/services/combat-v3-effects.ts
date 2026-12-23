@@ -1,4 +1,5 @@
 import {
+  applyNonlinearDiminishing,
   canTriggerNextChain,
   combineNonlinearRates,
   computeStreakModifier,
@@ -6,6 +7,15 @@ import {
   type NonControlMarkCode,
   type StatusEffectCodeV3,
 } from "./combat-v3-status-registry";
+import {
+  EXPLOSION_LOG_LABEL,
+  EXPLOSION_SHORT_KR,
+  pushTrace,
+  recordDamageTrace,
+  recordHealTrace,
+  recordRateDiminishTrace,
+  unitStatKey,
+} from "./combat-v3-trace";
 import { PROTAGONIST_KEYSTONES } from "./synergy-items-v3";
 import {
   addStatus,
@@ -27,15 +37,6 @@ import {
  * - 비선형 감쇠, 체인 깊이 1 차단, On-Kill 부상병 회수/연참/무쌍저지
  */
 
-const EXPLOSION_LOG_LABEL: Readonly<Record<ElementalExplosionCode, string>> = {
-  FIRE_STORM: "화염폭풍 폭발 (적 전체 화상 전염)",
-  CHAIN_LIGHTNING: "감전연쇄 폭발 (방어무시+기절)",
-  ROT_BURST: "부패폭발 (지속피해 2배 정산+치유봉쇄)",
-  STEAM_FOG: "증발안개 폭발 (아군 회피↑·적 허약)",
-  THUNDER_VORTEX: "뇌전소용돌이 폭발 (버프 삭제+노화)",
-  ARMOR_MELT: "갑옷용해 폭발 (저항 음수 관통)",
-};
-
 export function healUnit(
   target: UnitV3,
   amount: number,
@@ -43,7 +44,8 @@ export function healUnit(
   allies: SideRuntime,
   enemies: SideRuntime,
   ctx: SimCtx,
-  depth: number
+  depth: number,
+  skillLabel = "부상병 회복"
 ): number {
   if (amount <= 0 || target.troops <= 0) return 0;
   const ks = target.keystone ? PROTAGONIST_KEYSTONES[target.keystone] : null;
@@ -70,6 +72,7 @@ export function healUnit(
   if (actual > 0) {
     if (allies.side === "ATTACKER") ctx.attackerHealed += actual;
     else ctx.defenderHealed += actual;
+    recordHealTrace({ ctx, target, skillLabel, healed: actual });
   }
   if (actual > 0 && canTriggerNextChain(depth)) {
     const chengYu = enemies.units.find(
@@ -78,6 +81,8 @@ export function healUnit(
     if (chengYu) {
       ctx.reactionsTriggered += 1;
       ctx.maxChainDepthReached = Math.max(ctx.maxChainDepthReached, depth + 1);
+      const stat = ctx.generalStatsMap.get(unitStatKey(chengYu));
+      if (stat) stat.reactionCount += 1;
       const counterHit = Math.round(actual * 0.7);
       target.troops = Math.max(0, target.troops - counterHit);
       ctx.logs.push({
@@ -88,6 +93,9 @@ export function healUnit(
         damage: counterHit,
         healed: 0,
         reaction: "ON_ENEMY_HEAL",
+      });
+      recordDamageTrace({
+        ctx, target, source: chengYu, skillLabel: "역치유의 덫", damage: counterHit, phase: "REACTION", isHighlight: true,
       });
     }
   }
@@ -106,8 +114,10 @@ export function dealDamage(params: {
   isIntellect: boolean;
   isFire: boolean;
   chainDepth: number;
+  skillLabel?: string;
 }): number {
   const { ctx, source, target, allies, enemies, isTrueDamage, isAoe, isIntellect, isFire, chainDepth } = params;
+  const skillLabel = params.skillLabel ?? source.spec.uniqueSkill.name;
   if (target.troops <= 0 || params.rawDamage <= 0) return 0;
 
   let dmg = params.rawDamage;
@@ -149,7 +159,24 @@ export function dealDamage(params: {
     }
     if (enemies.comp.laneBuff?.defenseBonus) drRates.push(enemies.comp.laneBuff.defenseBonus);
     if (getStatus(source, "WEAKEN") > 0) drRates.push(0.4);
-    if (drRates.length > 0) dmg *= 1 - combineNonlinearRates(drRates, 0.72);
+    if (drRates.length > 0) {
+      let acc = 0;
+      for (const r of drRates) {
+        const next = Math.min(0.72, applyNonlinearDiminishing(acc, r));
+        const delta = Math.max(0, next - acc);
+        if (delta > 0.001) {
+          recordRateDiminishTrace({
+            ctx,
+            side: target.side,
+            targetName: target.spec.name,
+            deltaRate: delta,
+            cumulativeRate: next,
+          });
+        }
+        acc = next;
+      }
+      dmg *= 1 - acc;
+    }
 
     const iw = target.statuses.get("IRON_WALL");
     if (iw && iw.stacks > 0) {
@@ -174,7 +201,8 @@ export function dealDamage(params: {
       const shareRatio = Math.min(0.8, 0.55 + (hasBond(enemies, "WEI_IRON_WALL") && ctx.round <= 4 ? 0.2 : 0));
       const absorbed = Math.round(dmg * shareRatio);
       dmg = Math.max(1, Math.round(dmg - absorbed));
-      applyFinalHpLoss(guard, absorbed, ctx, source, allies, enemies, isFire, chainDepth);
+      const guardDealt = applyFinalHpLoss(guard, absorbed, ctx, source, allies, enemies, isFire, chainDepth);
+      recordDamageTrace({ ctx, target: guard, source, skillLabel: `${skillLabel} (호위 분담)`, damage: guardDealt });
       if (guard.troops > 0 && canTriggerNextChain(chainDepth)) {
         triggerOnTakeDamageReaction(guard, source, enemies, allies, ctx, chainDepth);
       }
@@ -182,6 +210,7 @@ export function dealDamage(params: {
   }
 
   const finalDmg = applyFinalHpLoss(target, Math.max(1, Math.round(dmg)), ctx, source, allies, enemies, isFire, chainDepth);
+  recordDamageTrace({ ctx, target, source, skillLabel, damage: finalDmg });
   if (target.troops > 0 && canTriggerNextChain(chainDepth)) {
     triggerOnTakeDamageReaction(target, source, enemies, allies, ctx, chainDepth);
   }
@@ -220,19 +249,27 @@ function applyFinalHpLoss(
       luXun.reactionUsedThisRound = true;
       ctx.reactionsTriggered += 1;
       ctx.maxChainDepthReached = Math.max(ctx.maxChainDepthReached, chainDepth + 1);
+      const stat = ctx.generalStatsMap.get(unitStatKey(luXun));
+      if (stat) stat.reactionCount += 1;
       const other = victimSide.units.find((e) => e.troops > 0 && e.slotIndex !== target.slotIndex);
       if (other) {
-        addStatus(other, "BURN", 2, luXun.awakening === "A" ? 2 : 1, 5);
+        addStatus(other, "BURN", 2, luXun.awakening === "A" ? 2 : 1, 5, ctx, luXun);
         other.marks.add("MARK_FIRE");
-        const silenced = getStatus(other, "BURN") >= 3 && addStatus(other, "SILENCE", 1, 1, 1);
+        const silenced = getStatus(other, "BURN") >= 3 && addStatus(other, "SILENCE", 1, 1, 1, ctx, luXun);
+        const msg = `화소연영 전이 → ${other.spec.name}${silenced ? " (침묵!)" : ""}`;
         ctx.logs.push({
           round: ctx.round,
           actorSide: killerSide.side,
           actorName: luXun.spec.name,
-          action: `화소연영 전이 → ${other.spec.name}${silenced ? " (침묵!)" : ""}`,
+          action: msg,
           damage: 0,
           healed: 0,
           reaction: "ON_ENEMY_BURN_HIT",
+        });
+        pushTrace(ctx, {
+          turn: ctx.round, phase: "REACTION", side: killerSide.side,
+          isDetail: false, isHighlight: true, category: "반응",
+          message: `[${luXun.spec.name}] 반응 발동 — ${msg}`,
         });
       }
     }
@@ -283,16 +320,27 @@ function applyFinalHpLoss(
         : killerSide.streakCount >= 2
           ? "STREAK_CHAIN"
           : undefined;
+    const killMsg = isShutdownKill
+      ? `무쌍 저지!! ${target.spec.name} 격파 (부대 전원 부상병 회수)`
+      : `${target.spec.name} 사출 (${killerSide.streakCount}연참)`;
     ctx.logs.push({
       round: ctx.round,
       actorSide: killerSide.side,
       actorName: killer.spec.name,
-      action: isShutdownKill
-        ? `무쌍 저지!! ${target.spec.name} 격파 (부대 전원 부상병 회수)`
-        : `${target.spec.name} 사출 (${killerSide.streakCount}연참)`,
+      action: killMsg,
       damage: dealt,
       healed: totalKillHeal,
       ...(streakEvent ? { streakEvent } : {}),
+    });
+    if (isShutdownKill) ctx.currentTurnEvents.push("⚡ 무쌍 저지!!");
+    pushTrace(ctx, {
+      turn: ctx.round,
+      phase: "ACTION",
+      side: killerSide.side,
+      isDetail: false,
+      isHighlight: Boolean(isShutdownKill || killerSide.streakCount >= 5),
+      category: "피해/회복",
+      message: `[${killer.spec.name}] ${killMsg}`,
     });
   }
   return dealt;
@@ -312,14 +360,18 @@ function triggerOnTakeDamageReaction(
   if (victim.spec.code === "DIAN_WEI") {
     ctx.reactionsTriggered += 1;
     ctx.maxChainDepthReached = Math.max(ctx.maxChainDepthReached, nextDepth);
+    const stat = ctx.generalStatsMap.get(unitStatKey(victim));
+    if (stat) stat.reactionCount += 1;
     const shieldGain = Math.round(victim.maxTroops * (hasResonance(victimSide, "IRON_FORTRESS") ? 0.085 : 0.07));
     victim.shieldHp = Math.min(victim.maxTroops * 0.4, victim.shieldHp + shieldGain);
-    addStatus(attacker, "BLEED", 2, victim.awakening === "A" ? 2 : 1, 5);
+    addStatus(attacker, "BLEED", 2, victim.awakening === "A" ? 2 : 1, 5, ctx, victim);
     const thornRatio = hasItem(victim, "THORN_IRON_ARMOR") ? 0.35 : 0;
     const counterDmg = Math.round(Math.sqrt(Math.max(1, victim.troops)) * (1.8 + thornRatio * 5.2) * (victim.leadership / 80));
+    const skillName = thornRatio > 0 ? "악래의 호위 · 가시철갑 반격" : "악래의 호위 반격";
     const reflected = dealDamage({
       ctx, source: victim, target: attacker, allies: victimSide, enemies: attackerSide,
       rawDamage: counterDmg, isTrueDamage: thornRatio > 0, isAoe: false, isIntellect: false, isFire: false, chainDepth: nextDepth,
+      skillLabel: skillName,
     });
     ctx.logs.push({
       round: ctx.round,
@@ -330,12 +382,19 @@ function triggerOnTakeDamageReaction(
       healed: 0,
       reaction: "ON_TAKE_DAMAGE",
     });
+    pushTrace(ctx, {
+      turn: ctx.round, phase: "REACTION", side: victimSide.side,
+      isDetail: false, isHighlight: true, category: "반응",
+      message: `[${victim.spec.name}] 반응 발동 — 【${skillName}】 (${reflected.toLocaleString()} 피해)`,
+    });
   } else if (victim.spec.code === "HUANG_GAI" && !victim.reactionUsedThisRound) {
     victim.reactionUsedThisRound = true;
     ctx.reactionsTriggered += 1;
     ctx.maxChainDepthReached = Math.max(ctx.maxChainDepthReached, nextDepth);
+    const stat = ctx.generalStatsMap.get(unitStatKey(victim));
+    if (stat) stat.reactionCount += 1;
     for (const e of attackerSide.units.filter((u) => u.troops > 0)) {
-      addStatus(e, "BURN", 2, victim.awakening === "A" ? 2 : 1, 5);
+      addStatus(e, "BURN", 2, victim.awakening === "A" ? 2 : 1, 5, ctx, victim);
       e.marks.add("MARK_FIRE");
     }
     ctx.logs.push({
@@ -346,6 +405,11 @@ function triggerOnTakeDamageReaction(
       damage: 0,
       healed: 0,
       reaction: "ON_TAKE_DAMAGE",
+    });
+    pushTrace(ctx, {
+      turn: ctx.round, phase: "REACTION", side: victimSide.side,
+      isDetail: false, isHighlight: true, category: "반응",
+      message: `[${victim.spec.name}] 반응 발동 — 【고육지계】 적 전체 화기·화상 부착`,
     });
   }
 }
@@ -372,6 +436,18 @@ export function applyMarkAndMaybeExplode(
   ctx.maxChainDepthReached = Math.max(ctx.maxChainDepthReached, step.nextChainDepth);
   ctx.totalExplosions += 1;
   ctx.explosions[step.explosion] = (ctx.explosions[step.explosion] ?? 0) + 1;
+  const casterStat = ctx.generalStatsMap.get(unitStatKey(caster));
+  if (casterStat) casterStat.explosionCount += 1;
+  ctx.currentTurnEvents.push(EXPLOSION_SHORT_KR[step.explosion]);
+  pushTrace(ctx, {
+    turn: ctx.round,
+    phase: "EXPLOSION",
+    side: allies.side,
+    isDetail: false,
+    isHighlight: true,
+    category: "폭발",
+    message: `[${caster.spec.name}] ${EXPLOSION_SHORT_KR[step.explosion]} 기폭 — ${EXPLOSION_LOG_LABEL[step.explosion]}`,
+  });
 
   const resonanceMult =
     (hasResonance(allies, "ELEMENTAL_2_PLUS_1") ? 1.25 : 1.0) *

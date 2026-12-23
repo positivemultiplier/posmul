@@ -21,6 +21,15 @@ import {
   type SynergyItemSpec,
 } from "./synergy-items-v3";
 import type { TroopType } from "../value-objects/troop-type";
+import {
+  pushTrace,
+  recordStackTrace,
+  recordStatDeltaTrace,
+  unitStatKey,
+  type CombatTraceEntry,
+  type GeneralBattleStat,
+  type TurnBattleSnapshot,
+} from "./combat-v3-trace";
 
 /**
  * 전투 엔진 v3 런타임 상태 · 편성 빌더 · 표식 스텝 · 턴 종료 처리 헬퍼
@@ -98,6 +107,11 @@ export interface SimCtx {
   readonly isCitySiege: boolean;
   readonly explosions: Partial<Record<ElementalExplosionCode, number>>;
   readonly logs: CombatV3RoundLog[];
+  readonly traces: CombatTraceEntry[];
+  readonly generalStatsMap: Map<string, GeneralBattleStat>;
+  readonly turnSnapshots: TurnBattleSnapshot[];
+  readonly currentTurnEvents: string[];
+  traceSeq: number;
   totalExplosions: number;
   reactionsTriggered: number;
   shutdownTriggered: boolean;
@@ -149,7 +163,9 @@ export function addStatus(
   code: StatusEffectCodeV3,
   turns: number,
   stacks = 1,
-  maxStacks = 5
+  maxStacks = 5,
+  ctx?: SimCtx,
+  caster?: UnitV3
 ): boolean {
   const isHardCtrl =
     code === "STUN" ||
@@ -164,10 +180,28 @@ export function addStatus(
     return false;
   }
   const cur = u.statuses.get(code);
+  const nextStacks = Math.min(maxStacks, (cur?.stacks ?? 0) + stacks);
   u.statuses.set(code, {
-    stacks: Math.min(maxStacks, (cur?.stacks ?? 0) + stacks),
+    stacks: nextStacks,
     turns: Math.max(cur?.turns ?? 0, turns),
   });
+  if (ctx) {
+    if (caster && caster.side !== u.side) {
+      const stat = ctx.generalStatsMap.get(unitStatKey(caster));
+      if (stat) stat.debuffsApplied += 1;
+    }
+    if (code === "BURN" || code === "POISON" || code === "BLEED" || code === "IRON_WALL") {
+      recordStackTrace({
+        ctx,
+        side: u.side,
+        targetName: u.spec.name,
+        code,
+        addedStacks: stacks,
+        totalStacks: nextStacks,
+        phase: ctx.round === 0 ? "FORMATION" : "ACTION",
+      });
+    }
+  }
   return true;
 }
 
@@ -175,14 +209,26 @@ export function applyCurse(
   target: UnitV3,
   caster: UnitV3,
   code: CurseEffectCode,
-  turns: number
+  turns: number,
+  ctx?: SimCtx
 ): void {
   if (hasItem(target, "MIRROR_SHIELD") && !target.mirrorShieldUsed) {
     target.mirrorShieldUsed = true;
-    addStatus(caster, code, turns, 1, 2);
+    addStatus(caster, code, turns, 1, 2, ctx, target);
+    if (ctx) {
+      pushTrace(ctx, {
+        turn: ctx.round,
+        phase: "REACTION",
+        side: target.side,
+        isDetail: false,
+        isHighlight: true,
+        category: "반응",
+        message: `[${target.spec.name}]의 【거울의 방패】가 저주를 무효화하고 [${caster.spec.name}]에게 반사했습니다.`,
+      });
+    }
     return;
   }
-  addStatus(target, code, turns, 1, 2);
+  addStatus(target, code, turns, 1, 2, ctx, caster);
 }
 
 export function countBuffs(u: UnitV3): number {
@@ -316,35 +362,47 @@ export function buildSide(
   };
 }
 
-export function applyOpeningBuffs(side: SideRuntime, opp: SideRuntime): void {
+export function applyOpeningBuffs(side: SideRuntime, opp: SideRuntime, ctx?: SimCtx): void {
   const leader = side.units[0];
   for (const u of side.units) {
-    if (hasItem(u, "CLEAR_HAIRPIN")) addStatus(u, "UNYIELDING", 2, 1, 1);
-    if (hasItem(u, "SHADOW_CLOAK")) addStatus(u, "STEALTH", 2, 1, 1);
-    if (u.keystone === "MASTER_OF_REVERSAL") addStatus(u, "UNYIELDING", 8, 1, 1);
-    if (u.spec.code === "ZHAO_YUN") addStatus(u, "UNYIELDING", 8, 1, 1);
-    if (u.spec.code === "GAN_NING" && u.awakening !== "C") addStatus(u, "STEALTH", 2, 1, 1);
+    if (hasItem(u, "CLEAR_HAIRPIN")) addStatus(u, "UNYIELDING", 2, 1, 1, ctx);
+    if (hasItem(u, "SHADOW_CLOAK")) addStatus(u, "STEALTH", 2, 1, 1, ctx);
+    if (u.keystone === "MASTER_OF_REVERSAL") addStatus(u, "UNYIELDING", 8, 1, 1, ctx);
+    if (u.spec.code === "ZHAO_YUN") addStatus(u, "UNYIELDING", 8, 1, 1, ctx);
+    if (u.spec.code === "GAN_NING" && u.awakening !== "C") addStatus(u, "STEALTH", 2, 1, 1, ctx);
     if (u.spec.code === "SIMA_YI" && u.awakening !== "C") {
-      addStatus(u, "IRON_WALL", 3, 2, 3);
+      addStatus(u, "IRON_WALL", 3, 2, 3, ctx);
       u.shieldHp += Math.round(u.maxTroops * 0.16);
     }
     if (u.spec.code === "GUO_JIA" && leader) {
-      addStatus(leader, "UNYIELDING", u.awakening === "A" ? 3 : 2, 1, 1);
-      addStatus(leader, "CRITICAL", 3, 1, 3);
-      if (u.awakening === "A") addStatus(leader, "MULTI_STRIKE", 3, 1, 2);
+      addStatus(leader, "UNYIELDING", u.awakening === "A" ? 3 : 2, 1, 1, ctx);
+      addStatus(leader, "CRITICAL", 3, 1, 3, ctx);
+      if (u.awakening === "A") addStatus(leader, "MULTI_STRIKE", 3, 1, 2, ctx);
     }
     if (u.spec.code === "DIAO_CHAN" && leader) {
-      addStatus(leader, "CRITICAL", 3, 1, 3);
+      addStatus(leader, "CRITICAL", 3, 1, 3, ctx);
       const oppLeader = opp.units[0];
       if (oppLeader) {
-        applyCurse(oppLeader, u, "VULNERABLE", hasBond(side, "CHAIN_PLOT") ? 3 : 2);
-        addStatus(oppLeader, "CONFUSE", 2, 1, 1);
+        applyCurse(oppLeader, u, "VULNERABLE", hasBond(side, "CHAIN_PLOT") ? 3 : 2, ctx);
+        addStatus(oppLeader, "CONFUSE", 2, 1, 1, ctx, u);
       }
     }
     if (u.spec.code === "LU_SU" && leader && u.slotIndex !== 0) {
       const ratio = u.awakening === "A" ? 0.4 : 0.25;
-      leader.intellect += Math.round(u.intellect * ratio);
-      leader.leadership += Math.round(u.leadership * ratio);
+      const intGain = Math.round(u.intellect * ratio);
+      const leadGain = Math.round(u.leadership * ratio);
+      leader.intellect += intGain;
+      leader.leadership += leadGain;
+      if (ctx) {
+        recordStatDeltaTrace({
+          ctx, side: side.side, targetName: leader.spec.name, statLabel: "지력",
+          delta: intGain, currentValue: leader.intellect, isIncrease: true, phase: "FORMATION",
+        });
+        recordStatDeltaTrace({
+          ctx, side: side.side, targetName: leader.spec.name, statLabel: "통솔",
+          delta: leadGain, currentValue: leader.leadership, isIncrease: true, phase: "FORMATION",
+        });
+      }
     }
   }
 }
@@ -357,7 +415,7 @@ export function pickTarget(enemies: SideRuntime): UnitV3 | null {
   return pool[0] ?? null;
 }
 
-export function tickEndOfRound(side: SideRuntime, opp: SideRuntime): void {
+export function tickEndOfRound(side: SideRuntime, opp: SideRuntime, ctx?: SimCtx): void {
   const plagueBonus = hasResonance(opp, "VENOM_PLAGUE") ? 0.08 : 0;
   const laneDotMult = 1 + (opp.comp.laneBuff?.dotAndSustainBonus ?? 0);
   for (const u of side.units) {
@@ -373,9 +431,32 @@ export function tickEndOfRound(side: SideRuntime, opp: SideRuntime): void {
       const debuffMult = 1 + Math.min(0.4, countDebuffs(u) * plagueBonus);
       const dotDmg = Math.round(u.maxTroops * 0.02 * totalDots * debuffMult * laneDotMult);
       u.troops = Math.max(0, u.troops - dotDmg);
+      if (ctx && dotDmg > 0) {
+        pushTrace(ctx, {
+          turn: ctx.round,
+          phase: "TURN_END",
+          side: u.side,
+          isDetail: true,
+          isHighlight: false,
+          category: "피해/회복",
+          message: `[${u.spec.name}]이(가) 지속 피해(${totalDots}스택)로 병력이 ${dotDmg.toLocaleString()}(${Math.round(u.troops).toLocaleString()}) 손실됐습니다.`,
+        });
+      }
     }
     if (hasSet(opp, "PLAGUE_CENSER") && countDebuffs(u) >= 3 && totalDots > 0 && u.troops > 0) {
-      u.troops = Math.max(0, u.troops - Math.round(u.maxTroops * 0.02 * totalDots * laneDotMult));
+      const censerDmg = Math.round(u.maxTroops * 0.02 * totalDots * laneDotMult);
+      u.troops = Math.max(0, u.troops - censerDmg);
+      if (ctx && censerDmg > 0) {
+        pushTrace(ctx, {
+          turn: ctx.round,
+          phase: "TURN_END",
+          side: opp.side,
+          isDetail: false,
+          isHighlight: false,
+          category: "아이템/키스톤",
+          message: `[${u.spec.name}]이(가) 【역병의 향로】 2세트 효과로 병력이 ${censerDmg.toLocaleString()}(${Math.round(u.troops).toLocaleString()}) 손실됐습니다.`,
+        });
+      }
     }
 
     for (const [k, v] of Array.from(u.statuses.entries())) {

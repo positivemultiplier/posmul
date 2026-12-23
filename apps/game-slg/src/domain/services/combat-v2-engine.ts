@@ -602,8 +602,14 @@ export {
 export {
   simulateCombatV3,
   triggerMarkCombinationStep,
+  type CombatOrderEntry,
+  type CombatTraceCategory,
+  type CombatTraceEntry,
+  type CombatTracePhase,
   type CombatV3Input,
   type CombatV3Result,
   type CombatV3RoundLog,
   type CombatV3SquadInput,
+  type GeneralBattleStat,
+  type TurnBattleSnapshot,
 } from "./combat-v3-simulator";

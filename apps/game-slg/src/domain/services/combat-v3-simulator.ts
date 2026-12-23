@@ -32,18 +32,33 @@ import {
   type UnitV3,
 } from "./combat-v3-helpers";
 import { applyMarkAndMaybeExplode, dealDamage, healUnit } from "./combat-v3-effects";
-
-/**
- * PosMul Game-SLG 전투 엔진 v3 시뮬레이터
- * - 36종 상태효과 · 6대 원소폭발 · 비선형 감쇠 · 체인 깊이 1 차단 · REACTION 훅 · On-Kill 연참/무쌍저지
- * - 외부 의존성 0 · Mulberry32 결정론적 시뮬레이션
- */
+import {
+  initGeneralStatsMap,
+  pushTrace,
+  recordActionOrderTrace,
+  recordFormationTraces,
+  recordStatDeltaTrace,
+  recordTurnSnapshot,
+  unitStatKey,
+  type CombatOrderEntry,
+  type CombatTraceCategory,
+  type CombatTraceEntry,
+  type CombatTracePhase,
+  type GeneralBattleStat,
+  type TurnBattleSnapshot,
+} from "./combat-v3-trace";
 
 export {
   triggerMarkCombinationStep,
+  type CombatOrderEntry,
+  type CombatTraceCategory,
+  type CombatTraceEntry,
+  type CombatTracePhase,
   type CombatV3Input,
   type CombatV3RoundLog,
   type CombatV3SquadInput,
+  type GeneralBattleStat,
+  type TurnBattleSnapshot,
 };
 
 export interface CombatV3Result {
@@ -67,6 +82,9 @@ export interface CombatV3Result {
     readonly defender: SquadCompositionV3Result;
   };
   readonly rounds: readonly CombatV3RoundLog[];
+  readonly traceEntries: readonly CombatTraceEntry[];
+  readonly generalStats: readonly GeneralBattleStat[];
+  readonly turnSnapshots: readonly TurnBattleSnapshot[];
 }
 
 function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRuntime, ctx: SimCtx): void {
@@ -99,25 +117,33 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
   if (actor.spec.code === "FA_ZHENG" && (countBuffs(target) >= 3 || enemyIsUnrivaled)) {
     ctx.reactionsTriggered += 1;
     ctx.maxChainDepthReached = Math.max(ctx.maxChainDepthReached, 1);
+    const faStat = ctx.generalStatsMap.get(unitStatKey(actor));
+    if (faStat) faStat.reactionCount += 1;
     let stolenKey: StatusEffectCodeV3 | null = null;
     for (const k of ["UNYIELDING", "CRITICAL", "MULTI_STRIKE", "IRON_WALL"] as StatusEffectCodeV3[]) {
       if (target.statuses.delete(k)) {
         stolenKey = k;
         const leader = allies.units[0];
-        if (leader && leader.troops > 0) addStatus(leader, k, 2, actor.awakening === "A" ? 2 : 1, 3);
+        if (leader && leader.troops > 0) addStatus(leader, k, 2, actor.awakening === "A" ? 2 : 1, 3, ctx, actor);
         break;
       }
     }
+    const faMsg = stolenKey
+      ? `이아치아 버프 강탈(${STATUS_EFFECT_REGISTRY_V3[stolenKey].label}) → 아군 주장 이식`
+      : "이아치아 반응 → 적 천하무쌍 견제";
     ctx.logs.push({
       round: ctx.round,
       actorSide: allies.side,
       actorName: actor.spec.name,
-      action: stolenKey
-        ? `이아치아 버프 강탈(${STATUS_EFFECT_REGISTRY_V3[stolenKey].label}) → 아군 주장 이식`
-        : "이아치아 반응 → 적 천하무쌍 견제",
+      action: faMsg,
       damage: 0,
       healed: 0,
       reaction: "ON_ENEMY_BUFF_3",
+    });
+    pushTrace(ctx, {
+      turn: ctx.round, phase: "REACTION", side: allies.side,
+      isDetail: false, isHighlight: true, category: "반응",
+      message: `[${actor.spec.name}] 반응 발동 — ${faMsg}`,
     });
   }
 
@@ -126,16 +152,30 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
     const ratio = actor.awakening === "B" && enemyIsUnrivaled ? 0.38 : 0.18;
     const leader = allies.units[0];
     for (const e of enemies.units.filter((u) => u.troops > 0).slice(0, 2)) {
-      const mSteal = Math.round(e.might * ratio);
-      const iSteal = Math.round(e.intellect * ratio);
-      e.might = Math.max(25, e.might - mSteal);
-      e.intellect = Math.max(25, e.intellect - iSteal);
+      const mSteal = Math.round(e.might * ratio * 100) / 100;
+      const iSteal = Math.round(e.intellect * ratio * 100) / 100;
+      e.might = Math.max(25, Math.round((e.might - mSteal) * 100) / 100);
+      e.intellect = Math.max(25, Math.round((e.intellect - iSteal) * 100) / 100);
+      recordStatDeltaTrace({
+        ctx, side: e.side, targetName: e.spec.name, statLabel: "무력",
+        delta: mSteal, currentValue: e.might, isIncrease: false,
+      });
+      recordStatDeltaTrace({
+        ctx, side: e.side, targetName: e.spec.name, statLabel: "지력",
+        delta: iSteal, currentValue: e.intellect, isIncrease: false,
+      });
       if (leader && leader.troops > 0) {
-        leader.might = Math.min(180, leader.might + Math.round(mSteal * 0.7));
-        leader.intellect = Math.min(180, leader.intellect + Math.round(iSteal * 0.7));
+        const mGain = Math.round(mSteal * 0.7 * 100) / 100;
+        const iGain = Math.round(iSteal * 0.7 * 100) / 100;
+        leader.might = Math.min(180, Math.round((leader.might + mGain) * 100) / 100);
+        leader.intellect = Math.min(180, Math.round((leader.intellect + iGain) * 100) / 100);
+        recordStatDeltaTrace({
+          ctx, side: leader.side, targetName: leader.spec.name, statLabel: "무력",
+          delta: mGain, currentValue: leader.might, isIncrease: true,
+        });
       }
-      applyCurse(e, actor, "WEAKEN", 1);
-      if (actor.awakening === "B" && enemyIsUnrivaled) applyCurse(e, actor, "HEAL_BLOCK", 2);
+      applyCurse(e, actor, "WEAKEN", 1, ctx);
+      if (actor.awakening === "B" && enemyIsUnrivaled) applyCurse(e, actor, "HEAL_BLOCK", 2, ctx);
     }
   }
 
@@ -286,6 +326,7 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
       const cocDmg = dealDamage({
         ctx, source: actor, target: curTarget, allies, enemies,
         rawDamage: power * 0.88, isTrueDamage: false, isAoe: false, isIntellect: false, isFire: false, chainDepth: 1,
+        skillLabel: "치명타 시 시전(폭주의 쌍검)",
       });
       ctx.logs.push({
         round: ctx.round,
@@ -332,6 +373,11 @@ export function simulateCombatV3(input: CombatV3Input): CombatV3Result {
     isCitySiege: Boolean(input.isCitySiege),
     explosions: {},
     logs: [],
+    traces: [],
+    generalStatsMap: initGeneralStatsMap(atkSide, defSide),
+    turnSnapshots: [],
+    currentTurnEvents: [],
+    traceSeq: 0,
     totalExplosions: 0,
     reactionsTriggered: 0,
     shutdownTriggered: false,
@@ -341,8 +387,10 @@ export function simulateCombatV3(input: CombatV3Input): CombatV3Result {
     round: 0,
   };
 
-  applyOpeningBuffs(atkSide, defSide);
-  applyOpeningBuffs(defSide, atkSide);
+  recordFormationTraces(atkSide, defSide, ctx);
+  applyOpeningBuffs(atkSide, defSide, ctx);
+  applyOpeningBuffs(defSide, atkSide, ctx);
+  recordTurnSnapshot(0, initialAtk, initialDef, ctx);
 
   let roundsPlayed = 0;
   for (let round = 1; round <= maxRounds; round++) {
@@ -350,13 +398,20 @@ export function simulateCombatV3(input: CombatV3Input): CombatV3Result {
     ctx.round = round;
     roundsPlayed = round;
 
+    const effSpeed = (u: { speed: number; streakBannerBuffTurns: number; statuses: Map<StatusEffectCodeV3, { stacks: number; turns: number }> }) =>
+      u.speed * ((u.statuses.get("DECAY")?.stacks ?? 0) > 0 ? 0.6 : 1) + (u.streakBannerBuffTurns > 0 ? 20 : 0);
+
     const order = [...atkSide.units, ...defSide.units]
       .filter((u) => u.troops > 0)
-      .sort((a, b) => {
-        const sa = a.speed * (getStatus(a, "DECAY") > 0 ? 0.6 : 1) + (a.streakBannerBuffTurns > 0 ? 20 : 0);
-        const sb = b.speed * (getStatus(b, "DECAY") > 0 ? 0.6 : 1) + (b.streakBannerBuffTurns > 0 ? 20 : 0);
-        return sb - sa || a.slotIndex - b.slotIndex;
-      });
+      .sort((a, b) => effSpeed(b) - effSpeed(a) || a.slotIndex - b.slotIndex);
+
+    recordActionOrderTrace(
+      round,
+      order,
+      (u) => getStatus(u, "DECAY") > 0,
+      (u) => effSpeed(u),
+      ctx
+    );
 
     for (const actor of order) {
       if (sumTroops(atkSide.units) <= 0 || sumTroops(defSide.units) <= 0) break;
@@ -365,8 +420,14 @@ export function simulateCombatV3(input: CombatV3Input): CombatV3Result {
       executeTurnAction(actor, allies, enemies, ctx);
     }
 
-    tickEndOfRound(atkSide, defSide);
-    tickEndOfRound(defSide, atkSide);
+    tickEndOfRound(atkSide, defSide, ctx);
+    tickEndOfRound(defSide, atkSide, ctx);
+    recordTurnSnapshot(round, sumTroops(atkSide.units), sumTroops(defSide.units), ctx);
+  }
+
+  for (const u of [...atkSide.units, ...defSide.units]) {
+    const stat = ctx.generalStatsMap.get(unitStatKey(u));
+    if (stat) stat.remainingTroops = Math.max(0, Math.round(u.troops));
   }
 
   const remAtk = sumTroops(atkSide.units);
@@ -399,5 +460,8 @@ export function simulateCombatV3(input: CombatV3Input): CombatV3Result {
     defenderStreakAfter: defSide.streakCount,
     composition: { attacker: atkSide.comp, defender: defSide.comp },
     rounds: ctx.logs,
+    traceEntries: ctx.traces,
+    generalStats: Array.from(ctx.generalStatsMap.values()),
+    turnSnapshots: ctx.turnSnapshots,
   };
 }
