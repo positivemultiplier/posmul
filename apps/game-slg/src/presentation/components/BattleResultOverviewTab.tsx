@@ -61,6 +61,10 @@ function FormationDots({ code }: { readonly code: string }) {
   );
 }
 
+function dedupeLevelPrefix(name: string): string {
+  return name.replace(/^(Lv\.\d+)\s+\1\b/, "$1");
+}
+
 function HeroWarCard({
   unit,
   portraitUrl,
@@ -68,6 +72,7 @@ function HeroWarCard({
   readonly unit: BattleUnitTelemetry;
   readonly portraitUrl: string | null;
 }) {
+  const displayName = dedupeLevelPrefix(unit.name);
   const fMeta = FACTION_META[unit.faction] ?? FACTION_META.QUN;
   const hpPct =
     unit.initialTroops > 0
@@ -101,7 +106,7 @@ function HeroWarCard({
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-b from-[#232D3A] to-[#121820] px-2 text-center text-[#DFC186]">
             <Shield className="h-6 w-6 opacity-80" />
-            <span className="line-clamp-2 text-[11px] font-black leading-snug">{unit.name}</span>
+            <span className="line-clamp-2 text-[11px] font-black leading-snug">{displayName}</span>
           </div>
         )}
 
@@ -133,7 +138,7 @@ function HeroWarCard({
         <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/65 to-transparent px-1.5 pb-1.5 pt-4 text-center">
           <p className="truncate text-[11px] font-bold text-[#FFF3D1]">
             <span className="mr-1 font-mono text-[10px] text-[#DFC186]">{unit.level}</span>
-            {unit.name}
+            {displayName}
           </p>
         </div>
       </div>
@@ -258,15 +263,15 @@ export function BattleResultOverviewTab({
               style={{ width: `${atkPct}%` }}
             />
           </div>
-          <div className="flex items-center justify-between font-mono text-[10.5px]">
-            <span className="font-bold text-[#FFF7E2]">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 font-mono text-[10.5px]">
+            <span className="shrink-0 whitespace-nowrap font-bold text-[#FFF7E2]">
               {telemetry.attacker.remainingTroops.toLocaleString()}/
               {telemetry.attacker.initialTroops.toLocaleString()}
             </span>
-            <span className="text-sky-200">
-              이번 전투 손실: {atkCasualty.totalLosses.toLocaleString()}명 (이번 전투 부상 회수 +{atkCasualty.woundedRecovered.toLocaleString()}명)
+            <span className="whitespace-nowrap text-sky-200">
+              손실 {atkCasualty.totalLosses.toLocaleString()}명 (부상 +{atkCasualty.woundedRecovered.toLocaleString()}명)
             </span>
-            <span className="font-sans text-[10px] font-bold text-emerald-300">
+            <span className="shrink-0 whitespace-nowrap font-sans text-[10px] font-bold text-emerald-300">
               {telemetry.attacker.morale >= 80 ? "공급 충분" : `사기 ${telemetry.attacker.morale}`}
             </span>
           </div>
@@ -291,7 +296,7 @@ export function BattleResultOverviewTab({
               {telemetry.defender.formationName}
               <FormationDots code={telemetry.defender.formationCode} />
             </span>
-            <span className="truncate font-black text-rose-300">{telemetry.defender.name}</span>
+            <span className="truncate font-black text-rose-300">{dedupeLevelPrefix(telemetry.defender.name)}</span>
           </div>
           <div className="h-2 w-full overflow-hidden rounded-[1px] bg-black/60">
             <div
@@ -299,12 +304,12 @@ export function BattleResultOverviewTab({
               style={{ width: `${defPct}%` }}
             />
           </div>
-          <div className="flex items-center justify-between font-mono text-[10.5px]">
-            <span className="font-sans text-[10px] font-bold text-emerald-300">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 font-mono text-[10.5px]">
+            <span className="shrink-0 whitespace-nowrap font-sans text-[10px] font-bold text-emerald-300">
               {telemetry.defender.morale >= 80 ? "공급 충분" : `사기 ${telemetry.defender.morale}`}
             </span>
-            <span className="text-rose-200">이번 전투 적 손실: {telemetry.defender.losses.toLocaleString()}명</span>
-            <span className="font-bold text-[#FFF7E2]">
+            <span className="whitespace-nowrap text-rose-200">적 손실 {telemetry.defender.losses.toLocaleString()}명</span>
+            <span className="shrink-0 whitespace-nowrap font-bold text-[#FFF7E2]">
               {telemetry.defender.remainingTroops.toLocaleString()}/
               {telemetry.defender.initialTroops.toLocaleString()}
             </span>

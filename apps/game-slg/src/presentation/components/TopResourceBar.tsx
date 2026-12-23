@@ -216,16 +216,16 @@ export function TopResourceBar({
               </span>
             )}
           </div>
-          <div className="mt-0.5 flex items-center gap-2 font-mono text-[10px] text-[#C8D4E0]">
-            <span>
+          <div className="mt-0.5 flex flex-nowrap items-center gap-1.5 whitespace-nowrap font-mono text-[10px] text-[#C8D4E0]">
+            <span className="shrink-0 whitespace-nowrap">
               영지 <strong className="text-white">{ownedTileCount}/{maxTiles}</strong>
             </span>
-            <span className="text-slate-600">|</span>
-            <span>
+            <span className="shrink-0 text-slate-600">|</span>
+            <span className="shrink-0 whitespace-nowrap">
               도로 <strong className="text-amber-300">{roadCount}/{maxRoads}</strong>
             </span>
             {nightActive && (
-              <span className="rounded bg-indigo-500/25 px-1 text-[9px] font-bold text-indigo-200">
+              <span className="shrink-0 whitespace-nowrap rounded bg-indigo-500/25 px-1 text-[9px] font-bold text-indigo-200">
                 야간
               </span>
             )}

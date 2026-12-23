@@ -167,6 +167,7 @@ export function resolveSingleThreeLaneHexTile(params: {
   readonly myPlayerId: string | null;
   readonly myAllianceId: string | null;
   readonly config?: Mountain3LaneMapConfig;
+  readonly snapshotTileByKey?: ReadonlyMap<string, HexTileEntity>;
 }): HexTileEntity {
   const cfg = params.config ?? DEFAULT_3LANE_CONFIG;
   const sparse = resolveMountain3LaneTile(params.q, params.r, cfg);
@@ -212,6 +213,16 @@ export function resolveSingleThreeLaneHexTile(params: {
           : terrain === "QUARRY"
             ? "STONE"
             : null;
+
+  const liveTile = !matchedCity && sparse.passable
+    ? params.snapshotTileByKey?.get(`${params.q},${params.r}`)
+    : undefined;
+  if (liveTile && !liveTile.cityId && liveTile.terrain !== "MOUNTAIN" && liveTile.terrain !== "RIVER") {
+    return {
+      ...liveTile,
+      isRoad: Boolean(liveTile.isRoad || sparse.lane === "ROAM_PASS"),
+    };
+  }
 
   return {
     seasonId: params.seasonId,
@@ -280,6 +291,7 @@ export function buildThreeLaneStreamedTiles(params: {
   readonly myPlayerId: string | null;
   readonly myAllianceId: string | null;
   readonly config?: Mountain3LaneMapConfig;
+  readonly snapshotTileByKey?: ReadonlyMap<string, HexTileEntity>;
 }): ReadonlyArray<HexTileEntity> {
   const out: HexTileEntity[] = [];
   for (let r = params.window.minR; r <= params.window.maxR; r++) {
@@ -294,6 +306,7 @@ export function buildThreeLaneStreamedTiles(params: {
           myPlayerId: params.myPlayerId,
           myAllianceId: params.myAllianceId,
           config: params.config,
+          snapshotTileByKey: params.snapshotTileByKey,
         })
       );
     }

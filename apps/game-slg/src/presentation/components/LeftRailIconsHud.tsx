@@ -85,7 +85,7 @@ export function LeftRailIconsHud({
   return (
     <>
       {/* B-4. 좌측 슬림 세로 원형 아이콘 열 (좌상단 마일스톤 알약 아래로 배치해 겹침 방지) */}
-      <div className="pointer-events-none fixed left-2 top-[106px] z-20 flex flex-col gap-2 sm:left-3 sm:top-[110px]">
+      <div className="pointer-events-none fixed left-2 top-[126px] z-20 flex flex-col gap-2 sm:left-3 sm:top-[130px]">
         {railButtons.map((btn) => {
           const Icon = btn.icon;
           return (

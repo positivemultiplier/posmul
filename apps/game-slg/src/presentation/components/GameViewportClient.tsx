@@ -1466,6 +1466,11 @@ export function GameViewportClient({
     ]
   );
 
+  const snapshotTileByKey = useMemo(
+    () => new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t])),
+    [snapshot.tiles]
+  );
+
   const threeLaneStreamedTiles = useMemo(
     () =>
       buildThreeLaneStreamedTiles({
@@ -1475,6 +1480,7 @@ export function GameViewportClient({
         cityOwners: threeLaneCityOwners,
         myPlayerId: snapshot.myPlayer?.id ?? null,
         myAllianceId: snapshot.myPlayer?.allianceId ?? null,
+        snapshotTileByKey,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
@@ -1484,6 +1490,7 @@ export function GameViewportClient({
       threeLaneCityOwners,
       snapshot.myPlayer?.id,
       snapshot.myPlayer?.allianceId,
+      snapshotTileByKey,
     ]
   );
 
@@ -1497,6 +1504,7 @@ export function GameViewportClient({
       cityOwners: threeLaneCityOwners,
       myPlayerId: snapshot.myPlayer?.id ?? null,
       myAllianceId: snapshot.myPlayer?.allianceId ?? null,
+      snapshotTileByKey,
     });
   }, [
     selectedCoord,
@@ -1505,6 +1513,7 @@ export function GameViewportClient({
     threeLaneCityOwners,
     snapshot.myPlayer?.id,
     snapshot.myPlayer?.allianceId,
+    snapshotTileByKey,
   ]);
 
   const selectedCity = useMemo(() => {
@@ -2318,7 +2327,7 @@ export function GameViewportClient({
 
       {/* 좌측 상단 여백 내 실시간 출진 행군 HUD (활성 행군이 있을 때만 슬림 표시) */}
       {(snapshot.activeMarches.length > 0 || Object.keys(guestPlay.capturingTiles).length > 0) && (
-        <div className="pointer-events-none fixed left-[68px] top-[96px] z-20 sm:left-[76px]">
+        <div className="pointer-events-none fixed left-[76px] top-[126px] z-20 sm:left-[84px] sm:top-[130px]">
           <ActiveMarchesHud
             marches={snapshot.activeMarches}
             capturingTiles={guestPlay.capturingTiles}
@@ -2339,7 +2348,7 @@ export function GameViewportClient({
       )}
 
       {/* C-6 & C-7: 우측 보유 무장 초상 세로 열 (체력바 · 상태 · 클릭 시 부대 이동) */}
-      <div className="pointer-events-none fixed right-2 top-[88px] z-20 flex flex-col items-end sm:right-3 sm:top-[92px]">
+      <div className="pointer-events-none fixed right-2 top-[108px] z-20 flex flex-col items-end sm:right-3 sm:top-[112px]">
         <RightSquadsHud
           myPlayer={snapshot.myPlayer}
           squads={snapshot.mySquads}
