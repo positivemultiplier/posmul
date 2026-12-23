@@ -69,7 +69,7 @@ export function AuthOnboardingModal({
   const [selectedFaction, setSelectedFaction] = useState<SeasonFactionId>("SHU");
   const [selectedRole, setSelectedRole] = useState<SeasonRoleId>("ENGINEER");
   const [selectedStarter, setSelectedStarter] = useState<string>(STARTER_GENERAL_CHOICES[0]!.code);
-  const [authLoading, setAuthLoading] = useState(false);
+  const [authLoading, setAuthLoading] = useState<"idle" | "anon" | "email" | "logout">("idle");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
@@ -77,7 +77,7 @@ export function AuthOnboardingModal({
     e.preventDefault();
     setErrorMsg(null);
     setInfoMsg(null);
-    setAuthLoading(true);
+    setAuthLoading("email");
     try {
       const supabase = createBrowserSupabaseClient();
       if (mode === "signin") {
@@ -103,14 +103,14 @@ export function AuthOnboardingModal({
       const msg = err instanceof Error ? err.message : "알 수 없는 오류";
       setErrorMsg(mapSupabaseAuthError(msg));
     } finally {
-      setAuthLoading(false);
+      setAuthLoading("idle");
     }
   };
 
   const handleAnonymousGuestSignIn = async () => {
     setErrorMsg(null);
     setInfoMsg(null);
-    setAuthLoading(true);
+    setAuthLoading("anon");
     try {
       const supabase = createBrowserSupabaseClient();
       const { error } = await supabase.auth.signInAnonymously();
@@ -120,13 +120,13 @@ export function AuthOnboardingModal({
       const msg = err instanceof Error ? err.message : "알 수 없는 오류";
       setErrorMsg(mapSupabaseAuthError(msg));
     } finally {
-      setAuthLoading(false);
+      setAuthLoading("idle");
     }
   };
 
   const handleLogout = async () => {
     setErrorMsg(null);
-    setAuthLoading(true);
+    setAuthLoading("logout");
     try {
       const supabase = createBrowserSupabaseClient();
       const { error } = await supabase.auth.signOut();
@@ -135,7 +135,7 @@ export function AuthOnboardingModal({
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "로그아웃 중 오류가 발생했습니다.");
     } finally {
-      setAuthLoading(false);
+      setAuthLoading("idle");
     }
   };
 
@@ -183,12 +183,12 @@ export function AuthOnboardingModal({
               </p>
               <button
                 type="button"
-                disabled={authLoading}
+                disabled={authLoading !== "idle"}
                 onClick={handleAnonymousGuestSignIn}
                 className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-300/60 bg-emerald-500/90 py-2.5 text-sm font-black text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
               >
                 <Sparkles className="h-4 w-4" />
-                {authLoading ? "실서버 입장 중..." : "게스트로 실서버 즉시 입장 (익명 계정)"}
+                {authLoading === "anon" ? "실서버 입장 중..." : "게스트로 실서버 즉시 입장 (익명 계정)"}
               </button>
             </div>
 
@@ -262,11 +262,11 @@ export function AuthOnboardingModal({
 
             <button
               type="submit"
-              disabled={authLoading}
+              disabled={authLoading !== "idle"}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-imperial-gold py-2.5 text-sm font-black text-slate-950 hover:bg-amber-300 disabled:opacity-50"
             >
               <LogIn className="h-4 w-4" />
-              {authLoading
+              {authLoading === "email"
                 ? "인증 처리 중..."
                 : mode === "signin"
                   ? "로그인하고 멀티플레이 입장"
@@ -311,7 +311,7 @@ export function AuthOnboardingModal({
               )}
               <button
                 type="button"
-                disabled={authLoading}
+                disabled={authLoading !== "idle"}
                 onClick={handleLogout}
                 className="flex items-center gap-1.5 rounded-lg border border-rose-400/65 bg-rose-950/75 px-4 py-2 text-xs font-black text-rose-100 hover:bg-rose-800/80 disabled:opacity-50"
               >
@@ -437,7 +437,7 @@ export function AuthOnboardingModal({
             <div className="flex items-center justify-between gap-2 pt-1">
               <button
                 type="button"
-                disabled={authLoading}
+                disabled={authLoading !== "idle"}
                 onClick={handleLogout}
                 className="flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-[11px] font-bold text-slate-300 hover:text-white"
               >

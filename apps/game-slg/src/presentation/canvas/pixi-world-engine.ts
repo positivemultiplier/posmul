@@ -63,6 +63,8 @@ interface PendingPropSpawn {
   readonly tex: PIXI.Texture;
   readonly x: number;
   readonly groundY: number;
+  readonly shadowY: number;
+  readonly shadowRx: number;
   readonly scaleX: number;
   readonly scaleY: number;
   readonly tint?: number;
@@ -368,6 +370,13 @@ export class PixiWorldEngine {
     sprite.scale.set(item.scaleX, item.scaleY);
     if (item.tint !== undefined) sprite.tint = item.tint;
     this.layerProps.addChild(sprite);
+    // 프롭이 실제로 스폰된 시점에만 바닥 접촉 그림자를 그려 빈 타일 고아 그림자 방지
+    if (this.layerShadows) {
+      this.layerShadows.ellipse(item.x, item.shadowY, item.shadowRx, TILE_H * 0.2).fill({
+        color: 0x090d14,
+        alpha: 0.36,
+      });
+    }
   }
 
   private flushPropSpawnBudget(): void {
@@ -688,16 +697,13 @@ export class PixiWorldEngine {
       const drawW = Math.min(TILE_W * 0.68, TILE_W * resolved.widthMult * levelScaleMult);
       const scale = drawW / resolved.tex.width;
       const groundY = y + TILE_H * 0.18;
-      // 에셋 접지 그림자(타일 중앙 착지감 확보 · 붕 떠 보임 방지)
-      sg.ellipse(x, y + TILE_H * 0.12, drawW * 0.32, TILE_H * 0.2).fill({
-        color: 0x090d14,
-        alpha: 0.3,
-      });
 
       pendingProps.push({
         tex: resolved.tex,
         x,
         groundY,
+        shadowY: y + TILE_H * 0.13,
+        shadowRx: drawW * 0.32,
         scaleX: scale * (tile.terrain === "PASS" ? 1 : hash % 2 === 0 ? 1 : -1),
         scaleY: scale,
         tint: resolved.tint,
