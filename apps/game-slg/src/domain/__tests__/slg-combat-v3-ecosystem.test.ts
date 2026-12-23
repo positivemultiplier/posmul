@@ -396,11 +396,12 @@ describe("SLG v3 — 천하결전식 풀 트레이스 · 0턴 포진 · 행동�
     expect(orders.length).toBe(res.roundsPlayed);
     expect(orders[0]?.orderSnapshot?.length).toBe(6);
 
-    // 3. 소수점 2자리 변화량(누적치) 포맷 검증 (스탯 감소 · 비선형 피감 · 피해 손실)
+    // 3. 소수점 2자리 변화량(누적치) 포맷 검증 (스탯 감소 · 비선형 피감 · 피해 손실 + 자연스러운 받침 조사)
     const allMessages = res.traceEntries.map((e) => e.message).join("\n");
-    expect(allMessages).toMatch(/【무력】이\(가\) \d+\.\d{2}\(\d+\.\d{2}\) 감소했습니다\./);
-    expect(allMessages).toMatch(/【받는 피해】이\(가\) \d+\.\d{2}%\(-\d+\.\d{2}%\) 감소했습니다\./);
+    expect(allMessages).toMatch(/【무력】이 \d+\.\d{2}\(\d+\.\d{2}\) 감소했습니다\./);
+    expect(allMessages).toMatch(/【받는 피해】가 \d+\.\d{2}%\(-\d+\.\d{2}%\) 감소했습니다\./);
     expect(allMessages).toMatch(/병력이 [\d,]+\([\d,]+\) 손실됐습니다\./);
+    expect(allMessages).not.toContain("이(가)");
 
     // 4. isDetail: false 압축 모드 vs 풀 트레이스 구분
     const coreOnly = res.traceEntries.filter((e) => !e.isDetail);
