@@ -206,6 +206,8 @@ export default function BattleLabPage() {
           <BattleResultPanel
             attackerName={attacker.name}
             defenderName={defender.name}
+            attackerTroopType={attacker.troopType}
+            defenderTroopType={defender.troopType}
             attackerMaxTroops={attacker.troops}
             defenderMaxTroops={defender.troops}
             seed={seed}

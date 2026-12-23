@@ -1,6 +1,7 @@
 import {
   ALL_STATUS_CODES_V3,
   applyNonlinearDiminishing,
+  buildReplayTimelineV3,
   canTriggerNextChain,
   combineNonlinearRates,
   computeStreakModifier,
@@ -450,5 +451,26 @@ describe("SLG v3 — 천하결전식 풀 트레이스 · 0턴 포진 · 행동�
     expect(msgs).toContain("【군사참모】");
     expect(msgs).toContain("【금성철벽】");
     expect(res.maxChainDepthReached).toBeLessThanOrEqual(1);
+  });
+
+  test("리플레이 타임라인 빌더: 프레임 시퀀스·턴 점프 인덱스·베스트 턴·최종 병력 정합성 검증", () => {
+    const zhouyu = buildSquadFromPreset(PHASE1_FOUR_DECK_PRESETS.MID_FIRE_STORM, 9000, 0);
+    const simayi = buildSquadFromPreset(PHASE1_FOUR_DECK_PRESETS.TOP_IRON_WALL, 9000, 0);
+    const res = simulateCombatV3({ seed: 20260401, attacker: zhouyu, defender: simayi, maxRounds: 8 });
+    const timeline = buildReplayTimelineV3({
+      result: res,
+      attackerTroopType: zhouyu.troopType,
+      defenderTroopType: simayi.troopType,
+    });
+
+    expect(timeline.frames.length).toBeGreaterThan(5);
+    expect(timeline.turnStartFrameIndices[0]).toBe(0);
+    expect(timeline.turnStartFrameIndices[1]).toBeGreaterThan(0);
+    expect(timeline.bestTurnMarkers.length).toBeGreaterThan(0);
+
+    const lastFrame = timeline.frames[timeline.frames.length - 1]!;
+    expect(lastFrame.attackerTotalTroops).toBe(res.remainingAttackerTroops);
+    expect(lastFrame.defenderTotalTroops).toBe(res.remainingDefenderTroops);
+    expect(lastFrame.units).toHaveLength(6);
   });
 });

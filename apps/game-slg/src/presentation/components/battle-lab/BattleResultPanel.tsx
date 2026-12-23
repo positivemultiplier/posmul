@@ -16,18 +16,22 @@ import type {
   CombatV3Result,
   ElementalExplosionCode,
 } from "@/domain/services/combat-v2-engine";
+import type { TroopType } from "@/domain/value-objects/troop-type";
 import {
   EXPLOSION_BADGE_META,
   type BatchSeriesSummary,
 } from "./battle-lab-types";
 import { BattleInfoChronicleTab } from "./BattleInfoChronicleTab";
 import { BattleChartTab, BattleStatsTab } from "./BattleStatsChartTabs";
+import { BattleReplayTheaterModal } from "./replay/BattleReplayTheaterModal";
 
 type BattleReportTab = "RESULT" | "STATS" | "INFO" | "CHART";
 
 interface BattleResultPanelProps {
   readonly attackerName: string;
   readonly defenderName: string;
+  readonly attackerTroopType: TroopType;
+  readonly defenderTroopType: TroopType;
   readonly attackerMaxTroops: number;
   readonly defenderMaxTroops: number;
   readonly seed: number;
@@ -54,6 +58,8 @@ const REPORT_TABS: ReadonlyArray<{
 export function BattleResultPanel({
   attackerName,
   defenderName,
+  attackerTroopType,
+  defenderTroopType,
   attackerMaxTroops,
   defenderMaxTroops,
   seed,
@@ -67,6 +73,7 @@ export function BattleResultPanel({
 }: BattleResultPanelProps) {
   // 천하결전식 '정보' 탭을 기본 강조 탭으로 설정
   const [activeTab, setActiveTab] = useState<BattleReportTab>("INFO");
+  const [replayOpen, setReplayOpen] = useState(false);
 
   // '도표' 0턴과 동일한 실제 시작 최대 병력 합계 (질풍의 깃털 -8% 등 반영)
   const effectiveStartAtkTroops = singleResult?.turnSnapshots[0]?.attackerTroops ?? attackerMaxTroops;
@@ -180,33 +187,62 @@ export function BattleResultPanel({
         </div>
       )}
 
-      {/* 4탭 네비게이션 (전투 결과 | 통계 | 정보 | 도표) */}
-      <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-xl border border-[#BDA06E]/35 bg-[#0D131D] p-1.5 sm:grid-cols-4">
-        {REPORT_TABS.map((t) => {
-          const active = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setActiveTab(t.id)}
-              className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-black transition ${
-                active
-                  ? "bg-gradient-to-r from-amber-400 to-amber-500 text-stone-950 shadow-md"
-                  : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
-              }`}
-            >
-              {t.id === "RESULT" && <Trophy className="h-3.5 w-3.5" />}
-              {t.id === "STATS" && <BarChart3 className="h-3.5 w-3.5" />}
-              {t.id === "INFO" && <BookOpenText className="h-3.5 w-3.5" />}
-              {t.id === "CHART" && <LineChart className="h-3.5 w-3.5" />}
-              <span>{t.label}</span>
-              <span className={`hidden text-[10px] xl:inline ${active ? "text-stone-900/80" : "text-slate-500"}`}>
-                ({t.hint})
-              </span>
-            </button>
-          );
-        })}
+      {/* 4탭 네비게이션 (전투 결과 | 통계 | 정보 | 도표) + 우측 ▶ 다시 보기 버튼 */}
+      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="grid flex-1 grid-cols-2 gap-1.5 rounded-xl border border-[#BDA06E]/35 bg-[#0D131D] p-1.5 sm:grid-cols-4">
+          {REPORT_TABS.map((t) => {
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-black transition ${
+                  active
+                    ? "bg-gradient-to-r from-amber-400 to-amber-500 text-stone-950 shadow-md"
+                    : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+                }`}
+              >
+                {t.id === "RESULT" && <Trophy className="h-3.5 w-3.5" />}
+                {t.id === "STATS" && <BarChart3 className="h-3.5 w-3.5" />}
+                {t.id === "INFO" && <BookOpenText className="h-3.5 w-3.5" />}
+                {t.id === "CHART" && <LineChart className="h-3.5 w-3.5" />}
+                <span>{t.label}</span>
+                <span className={`hidden text-[10px] xl:inline ${active ? "text-stone-900/80" : "text-slate-500"}`}>
+                  ({t.hint})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          disabled={!singleResult}
+          onClick={() => setReplayOpen(true)}
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border-2 border-amber-300/85 bg-gradient-to-r from-amber-600 via-orange-500 to-amber-500 px-4 py-2.5 text-xs font-black text-stone-950 shadow-[0_0_20px_rgba(245,158,11,0.4)] transition hover:brightness-110 disabled:opacity-40"
+        >
+          <Play className="h-4 w-4 fill-current" />
+          다시 보기
+        </button>
       </div>
+
+      {/* 풀스크린 천하결전식 3vs3 전투 리플레이 극장 모달 */}
+      {singleResult && (
+        <BattleReplayTheaterModal
+          open={replayOpen}
+          attackerName={attackerName}
+          defenderName={defenderName}
+          attackerTroopType={attackerTroopType}
+          defenderTroopType={defenderTroopType}
+          result={singleResult}
+          onClose={() => setReplayOpen(false)}
+          onSwitchToInfoTab={() => {
+            setReplayOpen(false);
+            setActiveTab("INFO");
+          }}
+        />
+      )}
 
       {/* 탭 본문 */}
       <div className="mt-4">

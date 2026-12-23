@@ -600,6 +600,18 @@ export {
   type StreakCombatModifier,
 } from "./combat-v3-status-registry";
 export {
+  buildReplayTimelineV3,
+  type BestTurnMarker,
+  type ReplayAttackStyle,
+  type ReplayFloatingPopup,
+  type ReplayFrameV3,
+  type ReplayPopupKind,
+  type ReplaySfxHint,
+  type ReplayTimelineV3,
+  type ReplayUnitSnapshot,
+} from "./combat-v3-replay-timeline";
+
+export {
   simulateCombatV3,
   triggerMarkCombinationStep,
   type CombatOrderEntry,
