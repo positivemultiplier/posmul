@@ -80,32 +80,79 @@ function mapV3ResultToBattleSimulationResult(
       ? Math.max(15, Math.round((atkRem / 25) * siegeMult))
       : 0;
 
+  // v3 내부 30인 폴백 무장명(예: 관우/주유) → 실제 출진 무장명(예: 태사자) / 수비군명(예: Lv.1 중원 평야 수비군) 역매핑
+  const atkNameMap = new Map<string, string>();
+  const defNameMap = new Map<string, string>();
+  v3.generalStats
+    .filter((s) => s.side === "ATTACKER")
+    .forEach((st, idx) => {
+      const realName = input.attacker.generals[idx]?.general.name ?? input.attacker.name;
+      atkNameMap.set(st.generalName, realName);
+    });
+  v3.generalStats
+    .filter((s) => s.side === "DEFENDER")
+    .forEach((st, idx) => {
+      const realName = input.defender.generals[idx]?.general.name ?? input.defender.name;
+      defNameMap.set(st.generalName, realName);
+    });
+
+  const rewriteActionNames = (rawAction: string): string => {
+    let text = rawAction;
+    for (const [v3Name, realName] of defNameMap.entries()) {
+      if (v3Name !== realName) {
+        text = text.split(`${v3Name} 사출`).join(`${realName} 격파`);
+        text = text.split(v3Name).join(realName);
+      }
+    }
+    for (const [v3Name, realName] of atkNameMap.entries()) {
+      if (v3Name !== realName) {
+        text = text.split(`${v3Name} 사출`).join(`${realName} 격파`);
+        text = text.split(v3Name).join(realName);
+      }
+    }
+    return text.replace(/ 사출/g, " 격파");
+  };
+
   let runningAtk = atkInitial;
   let runningDef = defInitial;
-  const rounds: BattleRoundLog[] = v3.rounds.map((r) => {
+  const totalLogs = v3.rounds.length;
+  const rounds: BattleRoundLog[] = v3.rounds.map((r, logIdx) => {
+    const isLast = logIdx === totalLogs - 1;
     if (r.actorSide === "ATTACKER") {
-      runningDef = Math.max(defRem, runningDef - r.damage);
-      runningAtk = Math.min(atkInitial, runningAtk + r.healed);
+      runningDef = isLast ? defRem : Math.max(defRem, runningDef - r.damage);
+      runningAtk = isLast ? atkRem : Math.min(atkInitial, runningAtk + r.healed);
     } else {
-      runningAtk = Math.max(atkRem, runningAtk - r.damage);
-      runningDef = Math.min(defInitial, runningDef + r.healed);
+      runningAtk = isLast ? atkRem : Math.max(atkRem, runningAtk - r.damage);
+      runningDef = isLast ? defRem : Math.min(defInitial, runningDef + r.healed);
     }
+    const realActorName =
+      r.actorSide === "ATTACKER"
+        ? (atkNameMap.get(r.actorName) ?? input.attacker.generals[0]?.general.name ?? input.attacker.name)
+        : (defNameMap.get(r.actorName) ?? input.defender.generals[0]?.general.name ?? input.defender.name);
+    const cleanedAction = rewriteActionNames(r.action || "");
+    const isKillStreakLog = Boolean(r.streakEvent) || cleanedAction.includes("격파");
     const comboLabel = r.explosion ? (EXPLOSION_SHORT_KR[r.explosion] ?? r.explosion) : null;
     const isPrep = r.round === 0;
     return {
       round: r.round,
       actor: r.actorSide,
-      generalName: r.actorName,
-      phase: isPrep ? "PREP" : "ACTIVE",
-      tacticCategory: r.explosion ? "액티브" : r.damage > 0 ? "고유" : "지휘",
-      skillTriggered: r.action || null,
+      generalName: realActorName,
+      phase: isPrep ? "PREP" : isKillStreakLog ? "PURSUIT" : "ACTIVE",
+      tacticCategory: isKillStreakLog
+        ? "추격"
+        : r.explosion
+          ? "액티브"
+          : r.damage > 0
+            ? "고유"
+            : "지휘",
+      skillTriggered: cleanedAction || null,
       damage: r.damage,
       healed: r.healed,
       attackerTroopsAfter: runningAtk,
       defenderTroopsAfter: runningDef,
       comboLabel,
       isKeyTacticCombo: Boolean(r.explosion || r.reaction),
-      note: `[제${r.round}회합] ${r.actorName} — ${r.action}${r.damage > 0 ? ` (피해 ${r.damage.toLocaleString()})` : ""}${r.healed > 0 ? ` (회복 +${r.healed.toLocaleString()})` : ""}${comboLabel ? ` · ${comboLabel}` : ""}`,
+      note: `[제${r.round}회합] ${realActorName} — ${cleanedAction}${r.damage > 0 ? ` (피해 ${r.damage.toLocaleString()})` : ""}${r.healed > 0 ? ` (회복 +${r.healed.toLocaleString()})` : ""}${comboLabel ? ` · ${comboLabel}` : ""}`,
     };
   });
 

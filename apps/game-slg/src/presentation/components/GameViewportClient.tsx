@@ -578,7 +578,7 @@ export function GameViewportClient({
     setArenaModalTab(tab);
   }, []);
 
-  const { runAction, handleGachaPull, handleFreeGachaPull, handleClaimQuest, handleHealWounded, handleTileAction, handleMarketTrade, handleRunExpedition } =
+  const { runAction, handleGachaPull, handleFreeGachaPull, handleHealWounded, handleTileAction, handleMarketTrade, handleRunExpedition } =
     useCoreGameActions({
       startTransition,
       setSnapshot,
@@ -894,7 +894,6 @@ export function GameViewportClient({
   });
 
   const playersById = useMemo(() => new Map(snapshot.players.map((p) => [p.id, p])), [snapshot.players]);
-  const citiesById = useMemo(() => new Map(snapshot.cities.map((c) => [c.id, c])), [snapshot.cities]);
   const tileMap = useMemo(() => new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t])), [snapshot.tiles]);
   const bossByCoord = useMemo(() => new Map(snapshot.worldBosses.map((b) => [`${b.q},${b.r}`, b])), [snapshot.worldBosses]);
   const ambientAi = useMemo(
@@ -2572,10 +2571,10 @@ export function GameViewportClient({
 
       {/* 연참·천하무쌍은 화면 전체 팝업(MusouStreakBanner) 대신 교전 타일 위 인-월드 VFX로만 렌더링! */}
 
-      {/* 토스트 알림 (z-[90] · top-3.5로 상단 배치해 모달 헤더·연장전(+12%) 배지와 겹침 완전 제거!) */}
+      {/* 토스트 알림 (z-[90] · 상단 HUD 자원바 아래 배치해 식량·창고·옥벽 가림 완전 제거!) */}
       {toast && (
         <div
-          className={`fixed left-1/2 top-3.5 z-[90] -translate-x-1/2 rounded-xl border px-4 py-2 text-xs font-bold shadow-xl backdrop-blur-md ${
+          className={`pointer-events-none fixed left-1/2 top-[116px] z-[90] -translate-x-1/2 rounded-xl border px-4 py-2 text-xs font-bold shadow-xl backdrop-blur-md sm:top-[120px] ${
             toast.type === "ok"
               ? "border-emerald-400/50 bg-emerald-950/92 text-emerald-200"
               : "border-red-400/50 bg-red-950/92 text-red-200"

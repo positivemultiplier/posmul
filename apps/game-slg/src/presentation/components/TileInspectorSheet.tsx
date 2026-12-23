@@ -437,6 +437,25 @@ export function TileInspectorSheet({
       !isMyTile &&
       !isAllyTile
   );
+  // 연지(인접 영토) 규칙 사전 판정: 본인·동맹 영토 또는 본성 2×2와 맞닿아 있는지 확인
+  const isAdjacentToFriendly = useMemo(() => {
+    if (!myPlayer || allTiles.length === 0) return true;
+    const friendlyKeys = new Set<string>();
+    for (const pt of getMainCastleFootprintCoords(myPlayer.homeQ, myPlayer.homeR)) {
+      friendlyKeys.add(`${pt.q},${pt.r}`);
+    }
+    for (const t of allTiles) {
+      if (
+        t.ownerPlayerId === myPlayer.id ||
+        (myPlayer.allianceId && t.ownerAllianceId === myPlayer.allianceId)
+      ) {
+        friendlyKeys.add(`${t.q},${t.r}`);
+      }
+    }
+    return new HexCoord(effectiveTargetQ, effectiveTargetR)
+      .neighbors()
+      .some((nb) => friendlyKeys.has(nb.key()));
+  }, [myPlayer, allTiles, effectiveTargetQ, effectiveTargetR]);
   const canBuildRoadHere = Boolean(
     myPlayer &&
       !tile.isRoad &&
@@ -1232,9 +1251,15 @@ export function TileInspectorSheet({
 
               <TileRoadAndReplaceNotice roadStepCount={roadStepCount} autoReplaceVictim={autoReplaceVictim} />
 
+              {!isAdjacentToFriendly && roadStepCount === 0 && !tile.isRoad && (
+                <div className="rounded-[2px] border border-amber-500/50 bg-amber-950/45 px-2.5 py-1.5 text-[10.5px] font-semibold text-amber-200">
+                  🚫 인접 영토(연지) 필요 — 본인·동맹 영토와 맞닿은 타일에만 출진할 수 있습니다.
+                </div>
+              )}
+
               <button
                 type="button"
-                disabled={isPending || !activeSquad}
+                disabled={isPending || !activeSquad || (!isAdjacentToFriendly && roadStepCount === 0 && !tile.isRoad)}
                 onClick={() => {
                   if (!activeSquad) return;
                   const chosenLabel = activeRoutePlan?.label ?? (routeMode === "FLANK_DETOUR" ? "도로 우회" : "직행");
@@ -1260,24 +1285,28 @@ export function TileInspectorSheet({
                   );
                 }}
                 className={`flex w-full items-center justify-center gap-2 rounded-[2px] px-4 py-2 text-xs font-black text-white disabled:opacity-50 ${
-                  isStaminaShort
-                    ? "border border-rose-400/70 bg-rose-950/85 text-rose-100 hover:bg-rose-900/90"
-                    : "bg-[#A3362C] hover:bg-[#BE3E32]"
+                  !isAdjacentToFriendly && roadStepCount === 0 && !tile.isRoad
+                    ? "border border-slate-600 bg-slate-800/90 text-slate-300"
+                    : isStaminaShort
+                      ? "border border-rose-400/70 bg-rose-950/85 text-rose-100 hover:bg-rose-900/90"
+                      : "bg-[#A3362C] hover:bg-[#BE3E32]"
                 }`}
               >
                 <Swords className="h-4 w-4" />
-                {isStaminaShort && activeCommanderPg
-                  ? `⚡ 체력 부족 (${activeCommanderPg.stamina}/${requiredDispatchStamina})`
-                  : (
-                    <>
-                      {city || isEnemyHomeCluster ? "공성" : "출진"}
-                      {activeRoutePlan
-                        ? ` (${activeRoutePlan.distanceTiles}칸 · ${formatMarchSecondsLabel(activeRoutePlan.marchSeconds)} · ⚡-${activeRoutePlan.staminaCost})`
-                        : estSeconds !== null
-                          ? ` (${formatMarchSecondsLabel(estSeconds)})`
-                          : ""}
-                    </>
-                  )}
+                {!isAdjacentToFriendly && roadStepCount === 0 && !tile.isRoad
+                  ? "🚫 인접 영토 필요 (연지 규칙)"
+                  : isStaminaShort && activeCommanderPg
+                    ? `⚡ 체력 부족 (${activeCommanderPg.stamina}/${requiredDispatchStamina})`
+                    : (
+                      <>
+                        {city || isEnemyHomeCluster ? "공성" : "출진"}
+                        {activeRoutePlan
+                          ? ` (${activeRoutePlan.distanceTiles}칸 · ${formatMarchSecondsLabel(activeRoutePlan.marchSeconds)} · ⚡-${activeRoutePlan.staminaCost})`
+                          : estSeconds !== null
+                            ? ` (${formatMarchSecondsLabel(estSeconds)})`
+                            : ""}
+                      </>
+                    )}
               </button>
 
               {/* 지령대열 (접기/간결화) */}

@@ -341,7 +341,7 @@ export function TopResourceBar({
           <span suppressHydrationWarning>
             {phaseInfo.isSeasonEnded
               ? "종료 00:00:00"
-              : `Day ${phaseInfo.virtualDay} · ${phaseInfo.countdownLabel}`}
+              : `Day ${phaseInfo.virtualDay} · 잔여 ${phaseInfo.countdownLabel}`}
           </span>
         </button>
 
