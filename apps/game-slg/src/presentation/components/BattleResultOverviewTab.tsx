@@ -99,8 +99,9 @@ function HeroWarCard({
             }`}
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-[#232D3A] to-[#121820] text-lg font-black text-[#DFC186]">
-            {unit.name}
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-b from-[#232D3A] to-[#121820] px-2 text-center text-[#DFC186]">
+            <Shield className="h-6 w-6 opacity-80" />
+            <span className="line-clamp-2 text-[11px] font-black leading-snug">{unit.name}</span>
           </div>
         )}
 

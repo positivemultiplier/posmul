@@ -19,7 +19,6 @@ import type {
 } from "@/domain/entities/game-models";
 import { simulateBattle } from "@/domain/services/battle-simulator.service";
 import {
-  getAcademyMarchSpeedMultiplier,
   getCastleBuildingLevel,
   getCastleBuildingUpgradePlan,
   getEffectiveCastleUpgradeDurationSeconds,
@@ -33,7 +32,6 @@ import {
   ALLIANCE_STRATAGEMS,
   ALLIANCE_STRATAGEM_CONTRIBUTION_COST,
   EMPTY_EVENT_LEDGER,
-  EMPTY_EVENT_LEDGER_BY_DAY,
   EXPEDITION_SITES,
   evaluateSeasonEvents,
   getExpeditionRemainingCount,
@@ -74,7 +72,6 @@ import {
   resolveBattleCasualtySummary,
 } from "@/domain/services/morale-and-wounded";
 import {
-  calculateLoopStaminaCost,
   calculateUnifiedMarchDurationSeconds,
   formatMarchSecondsLabel,
   PLAYER_LOOP_NUMBERS,
@@ -1514,6 +1511,7 @@ export function guestResolveArrivedMarches(params: {
       targetTile: tile,
       targetCity: city,
       morale,
+      defenderTroopType: garrisonInfo.troopType,
     });
     // Cycle 2-1: 런타임 교전(enableClashAndCapturePhases) 시 정찰 기습·미정찰 매복·야전 축성물(화살탑/거마책/막사) 실제 전투 반영!
     let tacticalAtkMult = 1.0;
@@ -1576,7 +1574,7 @@ export function guestResolveArrivedMarches(params: {
         })),
       },
       defender: {
-        name: city ? `${city.name} 수비군` : `Lv.${tile.resourceLevel} ${garrisonInfo.defenderName}`,
+        name: city ? `${city.name} 수비군` : garrisonInfo.defenderName,
         troopType: garrisonInfo.troopType,
         formation: "BALANCED",
         morale: 100,
@@ -1998,7 +1996,13 @@ export function guestResolveArrivedMarches(params: {
         rangedFinalTickBlocked = true;
         summaryToast = `🏹 성벽 5% 이하(${city.currentDurability}/${city.maxDurability})! 원거리로 마무리 불가 — 근접 부대를 투입하세요! (손실 -${sim.attackerLosses}명)`;
       } else if (shutdownByName && shutdownStreakCount >= 3) {
-        summaryToast = `⚡ [연참 저지 역전!] ${shutdownByName}이(가) ${commanderName}의 ${shutdownStreakCount}연참을 종결! 손실 -${sim.attackerLosses}명(${lossPct}%) · 산개 귀환(${scatterReturnSec}초)`;
+        const shutdownParticle =
+          shutdownByName.charCodeAt(shutdownByName.length - 1) >= 0xac00 &&
+          shutdownByName.charCodeAt(shutdownByName.length - 1) <= 0xd7a3 &&
+          (shutdownByName.charCodeAt(shutdownByName.length - 1) - 0xac00) % 28 === 0
+            ? "가"
+            : "이";
+        summaryToast = `⚡ [연참 저지 역전!] ${shutdownByName}${shutdownParticle} ${commanderName}의 ${shutdownStreakCount}연참을 종결! 손실 -${sim.attackerLosses}명(${lossPct}%) · 산개 귀환(${scatterReturnSec}초)`;
       } else {
         summaryToast = `↩ (${tile.q}, ${tile.r}) 전투 패배! 손실 -${sim.attackerLosses}명(${lossPct}%) · 부상병 +${woundedAdded} · 산개 귀환(${scatterReturnSec}초, ${retDist}칸)`;
       }
@@ -2167,9 +2171,12 @@ export function guestTickCapturingTiles(params: {
       };
       clashStarted = true;
       changed = true;
+      const intName = cap.interceptor.attackerName;
+      const intLast = intName.charCodeAt(intName.length - 1);
+      const intParticle = intLast >= 0xac00 && intLast <= 0xd7a3 && (intLast - 0xac00) % 28 === 0 ? "가" : "이";
       notifications.push({
         type: "err",
-        text: `⚔️ [적 난입!] ${cap.interceptor.attackerName}이(가) (${cap.q},${cap.r}) 점령을 방해하러 교전 개시!`,
+        text: `⚔️ [적 난입!] ${intName}${intParticle} (${cap.q},${cap.r}) 점령을 방해하러 교전 개시!`,
       });
       continue;
     }

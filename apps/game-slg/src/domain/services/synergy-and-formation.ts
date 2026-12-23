@@ -744,14 +744,24 @@ export function resolveDefenderPowerBreakdown(
   };
 }
 
+function pickKoParticle(word: string, withBatchim: string, withoutBatchim: string): string {
+  const trimmed = word.trim();
+  if (!trimmed) return withBatchim;
+  const code = trimmed.charCodeAt(trimmed.length - 1);
+  if (code >= 0xac00 && code <= 0xd7a3) {
+    return (code - 0xac00) % 28 !== 0 ? withBatchim : withoutBatchim;
+  }
+  return withBatchim;
+}
+
 function describeTroopCounterReason(attacker: TroopType, defender: TroopType, mult: number): string {
   const atkLabel = TROOP_LABELS[attacker] ?? attacker;
   const defLabel = TROOP_LABELS[defender] ?? defender;
   if (mult > 1.01) {
-    return `${atkLabel}이(가) ${defLabel}에 유리 (상성 우세 ×${mult.toFixed(2)})`;
+    return `${atkLabel}${pickKoParticle(atkLabel, "이", "가")} ${defLabel}에 유리 (상성 우세 ×${mult.toFixed(2)})`;
   }
   if (mult < 0.99) {
-    return `${defLabel}이(가) ${atkLabel}을(를) 카운터 (상성 불리 ×${mult.toFixed(2)})`;
+    return `${defLabel}${pickKoParticle(defLabel, "이", "가")} ${atkLabel}${pickKoParticle(atkLabel, "을", "를")} 카운터 (상성 불리 ×${mult.toFixed(2)})`;
   }
   return `${atkLabel} vs ${defLabel} 무상성 (×1.00)`;
 }
@@ -830,11 +840,12 @@ export function estimateBattleOdds(params: {
   readonly targetTile: HexTileEntity;
   readonly targetCity?: { readonly garrisonPower: number } | null;
   readonly morale?: number;
+  readonly defenderTroopType?: TroopType;
 }): ScoutEstimateResult {
-  const { squad, squadGenerals, targetTile, targetCity = null, morale = 100 } = params;
+  const { squad, squadGenerals, targetTile, targetCity = null, morale = 100, defenderTroopType } = params;
   const power = calculateEffectiveSquadPower({ squad, squadGenerals });
 
-  const defTroop: TroopType = targetTile.cityId ? "SHIELD" : "SPEAR";
+  const defTroop: TroopType = defenderTroopType ?? (targetTile.cityId ? "SHIELD" : "SPEAR");
   const counter = getTroopCounterMultiplier(squad.troopType, defTroop);
   const powerBeforeCounter = power.breakdown.totalPower;
   const powerAfterCounter = Math.max(1, Math.round(powerBeforeCounter * counter));

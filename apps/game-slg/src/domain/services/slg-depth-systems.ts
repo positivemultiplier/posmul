@@ -7,6 +7,7 @@ import type {
 } from "../entities/game-models";
 import { HexCoord } from "../value-objects/hex-coord";
 import type { TroopType } from "../value-objects/troop-type";
+import { resolveTileGarrisonPreset } from "./tile-defender-tiers";
 
 /** 정찰 보고 유효 시간 (24시간) */
 export const SCOUT_VALID_MS = 24 * 60 * 60 * 1000;
@@ -55,9 +56,12 @@ export function generateDeterministicGarrisonInfo(params: {
     hash = ((hash << 5) - hash + seasonId.charCodeAt(i)) | 0;
   }
   const absHash = Math.abs(hash);
+  const preset = tile.cityId
+    ? null
+    : resolveTileGarrisonPreset({ q: tile.q, r: tile.r, resourceLevel: tile.resourceLevel });
   const troopType: TroopType = tile.cityId
     ? "SHIELD"
-    : SCOUT_TROOPS[absHash % SCOUT_TROOPS.length] ?? "SPEAR";
+    : preset?.troopType ?? SCOUT_TROOPS[absHash % SCOUT_TROOPS.length] ?? "SPEAR";
   const defenderName = tile.cityId
     ? "성채 근위 수비군"
     : `Lv.${tile.resourceLevel} ${DEFENDER_NAMES[absHash % DEFENDER_NAMES.length] ?? "토지 수비대"}`;

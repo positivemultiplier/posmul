@@ -271,15 +271,21 @@ export function TopResourceBar({
             rate={Math.round((player.hourlyRates.food ?? 0) * effectiveResourceSpeed)}
           />
           <span
-            title={`자원 보관 상한 단일 공식: ${storageBreakdown.formulaLabel} (상한 도달/초과 시 기존 초과분 보존 · 추가 생산 중단)`}
-            className={`hidden rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-bold xl:inline ${
+            title={
+              cappedResourceNames.length > 0
+                ? `상한 도달 자원: ${cappedResourceNames.join(", ")} · ${storageBreakdown.formulaLabel} (초과 생산 중단)`
+                : `자원 보관 상한 단일 공식: ${storageBreakdown.formulaLabel} (상한 도달/초과 시 기존 초과분 보존 · 추가 생산 중단)`
+            }
+            className={`hidden shrink-0 whitespace-nowrap rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-bold xl:inline-flex xl:items-center ${
               cappedResourceNames.length > 0
                 ? "border-rose-400/70 bg-rose-950/80 text-rose-200 animate-pulse"
                 : "border-slate-600/70 bg-slate-900/80 text-slate-300"
             }`}
           >
             {cappedResourceNames.length > 0
-              ? `⚠️ ${cappedResourceNames.join("·")} 상한`
+              ? cappedResourceNames.length === 1
+                ? `⚠️ ${cappedResourceNames[0]} 상한`
+                : `⚠️ 상한 ${cappedResourceNames.length}종`
               : `📦 ${formatCompactNum(storageCap)}`}
           </span>
         </div>

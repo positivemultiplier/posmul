@@ -415,8 +415,8 @@ export function BattleReplayStage({
             />
           </div>
           <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-[#D7C4C6]">
-            <span className="text-[#9E8B8E]">{maxDef.toLocaleString()} /</span>
             <span>잔여 {curDef.toLocaleString()}명</span>
+            <span className="text-[#9E8B8E]">/ {maxDef.toLocaleString()}</span>
           </div>
 
           <div className="mt-2 grid grid-cols-3 gap-1.5">

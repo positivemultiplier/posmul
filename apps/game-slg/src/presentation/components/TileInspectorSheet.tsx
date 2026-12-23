@@ -20,6 +20,7 @@ import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 import {
   evaluateFieldStructureCombatModifiers,
+  generateDeterministicGarrisonInfo,
   isScoutReportValid,
 } from "@/domain/services/slg-depth-systems";
 import {
@@ -145,6 +146,24 @@ const TERRAIN_KR: Record<string, string> = {
   CITY: "성채",
 };
 
+function formatTileHourlyYield(tile: HexTileEntity): string | null {
+  if (tile.terrain === "MOUNTAIN" || tile.terrain === "RIVER" || tile.cityId) return null;
+  const lv = Math.max(0, tile.resourceLevel || 0);
+  if (lv <= 0) return null;
+  switch (tile.resourceType) {
+    case "FOOD":
+      return `🌾 식량 +${(lv * 60).toLocaleString()}/h`;
+    case "WOOD":
+      return `🪵 목재 +${(lv * 60).toLocaleString()}/h`;
+    case "IRON":
+      return `⛏️ 철광 +${(lv * 50).toLocaleString()}/h`;
+    case "STONE":
+      return `🪨 석재 +${(lv * 50).toLocaleString()}/h`;
+    default:
+      return "🌾 식량 +20/h · 🪵 목재 +20/h";
+  }
+}
+
 export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   roadStepCount = 0, autoReplaceVictim = null,
@@ -206,7 +225,7 @@ export function TileInspectorSheet({
         })
       : null;
 
-  const { marchDistance, expectedMorale, moraleMultiplier } = useMemo(() => {
+  const { marchDistance, expectedMorale } = useMemo(() => {
     if (!myPlayer || !dispatchOrigin) {
       return { marchDistance: 0, expectedMorale: 100, moraleMultiplier: 1 };
     }
@@ -241,6 +260,11 @@ export function TileInspectorSheet({
     [city, occupyingHomeOwner, tile.q, tile.r, tile.resourceLevel]
   );
 
+  const garrisonInfo = useMemo(
+    () => generateDeterministicGarrisonInfo({ seasonId: season.id, tile }),
+    [season.id, tile]
+  );
+
   const scout = useMemo(() => {
     if (!activeSquad) return null;
     const pgMap = new Map(myGenerals.map((pg) => [pg.id, pg]));
@@ -253,8 +277,9 @@ export function TileInspectorSheet({
       targetTile: tile,
       targetCity: city,
       morale: expectedMorale,
+      defenderTroopType: garrisonInfo.troopType,
     });
-  }, [activeSquad, myGenerals, tile, city, expectedMorale]);
+  }, [activeSquad, myGenerals, tile, city, expectedMorale, garrisonInfo.troopType]);
 
   // #8 · #11 · #12 · 23차 #2: 병목 우회 추가 칸수를 먼저 산출해 본문·우회 카드·출진 버튼 3곳이 100% 단일 출처 일치!
   const chokepointComparison = useMemo(() => {
@@ -459,18 +484,25 @@ export function TileInspectorSheet({
               </span>
             )}
           </div>
-          <p className="mt-0.5 text-[11px] text-[#AEB9C6]">
-            {occupyingHomeOwner
-              ? `${occupyingHomeOwner.nickname} · 예비병 ${occupyingHomeOwner.reserveTroops.toLocaleString()} · 군왕전 Lv.${occupyingHomeOwner.buildings.hall ?? 1}`
-              : `${owner ? owner.nickname : "무주지"} · 수비 ${effectiveDefenderPower.toLocaleString()}`}
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[#AEB9C6]">
+            <span>
+              {occupyingHomeOwner
+                ? `${occupyingHomeOwner.nickname} · 예비병 ${occupyingHomeOwner.reserveTroops.toLocaleString()} · 군왕전 Lv.${occupyingHomeOwner.buildings.hall ?? 1}`
+                : `${owner ? owner.nickname : "무주지"} · 수비 ${effectiveDefenderPower.toLocaleString()}`}
+            </span>
+            {!occupyingHomeOwner && formatTileHourlyYield(tile) && (
+              <span className="rounded-[2px] border border-emerald-400/35 bg-emerald-950/55 px-1.5 py-0.2 font-mono text-[10px] font-bold text-emerald-200">
+                {formatTileHourlyYield(tile)}
+              </span>
+            )}
           </p>
-          {garrisonPreset && !isMyTile && !isAllyTile && (isScouted || actionPanel === "DISPATCH") && (
+          {garrisonPreset && !isMyTile && !isAllyTile && (!isFoggedTarget || isScouted) && (
             <p className="mt-0.5 text-[10.5px] text-[#C8D4E0]">
               수비 편성: <strong className="text-[#F0D395]">{garrisonPreset.defenderLineup}</strong> · 추천 상성 {TROOP_LABELS[garrisonPreset.counterTroop]} — {garrisonPreset.tacticalTip}
             </p>
           )}
         </div>
-        <div className="flex items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-0.5">
           {actionPanel !== "QUICK" && (
             <button
               type="button"
@@ -478,7 +510,7 @@ export function TileInspectorSheet({
                 soundEngine.playClick();
                 setActionPanel("QUICK");
               }}
-              className="rounded border border-[#BDA06E]/45 bg-[#1B2432] px-2 py-0.5 text-[10px] font-bold text-[#F0D395] hover:bg-[#263347]"
+              className="shrink-0 whitespace-nowrap rounded border border-[#BDA06E]/45 bg-[#1B2432] px-2 py-0.5 text-[10px] font-bold text-[#F0D395] hover:bg-[#263347]"
             >
               ← 퀵메뉴
             </button>
@@ -1085,7 +1117,7 @@ export function TileInspectorSheet({
                       <strong className="text-[#FFF7E2]">{expectedMorale}%</strong>
                       {activeCommanderPg && (
                         <span className={activeCommanderPg.stamina >= requiredDispatchStamina ? "text-emerald-300" : "text-rose-300"}>
-                          · ⚡{activeCommanderPg.stamina}/{requiredDispatchStamina}
+                          · ⚡체력 {activeCommanderPg.stamina} (소모 -{requiredDispatchStamina})
                         </span>
                       )}
                     </span>
@@ -1101,7 +1133,9 @@ export function TileInspectorSheet({
                         아군 {scout.powerBeforeCounter.toLocaleString()} (병{scout.breakdown.troopsPower.toLocaleString()} 무장{scout.breakdown.generalBonus >= 0 ? "+" : ""}{scout.breakdown.generalBonus} 전법{scout.breakdown.tacticSynergyBonus >= 0 ? "+" : ""}{scout.breakdown.tacticSynergyBonus})
                       </p>
                       <p className="text-amber-200">
-                        {scout.counterReason} · {scout.powerBeforeCounter.toLocaleString()}→{scout.powerAfterCounter.toLocaleString()} (사기×{scout.moraleMultiplier.toFixed(2)}→{scout.effectiveAttackPower.toLocaleString()})
+                        {isFoggedTarget
+                          ? "🌫️ 미정찰 상태 — 척후 정찰 후 적 병종·상성 배율 확인 가능"
+                          : `${scout.counterReason} · ${scout.powerBeforeCounter.toLocaleString()}→${scout.powerAfterCounter.toLocaleString()} (사기×${scout.moraleMultiplier.toFixed(2)}→${scout.effectiveAttackPower.toLocaleString()})`}
                       </p>
                       <p>
                         수비 {scout.defenderBreakdown.totalPower.toLocaleString()} (병{scout.defenderBreakdown.baseTroops.toLocaleString()} +{scout.defenderBreakdown.facilityLabel}{scout.defenderBreakdown.facilityBonus} +지형{scout.defenderBreakdown.terrainGeneralBonus})
@@ -1156,7 +1190,7 @@ export function TileInspectorSheet({
                       💀 <strong className="text-rose-300">{activeRoutePlan.expectedLossMin}~{activeRoutePlan.expectedLossMax}명</strong> ({activeRoutePlan.expectedLossPctLabel})
                     </span>
                     <span>
-                      ⏱ <strong className="text-sky-300">{arrivalTimeLabel}</strong>
+                      ⏱ 도착 예정 <strong className="text-sky-300">{arrivalTimeLabel}</strong>
                     </span>
                   </div>
                 </div>
