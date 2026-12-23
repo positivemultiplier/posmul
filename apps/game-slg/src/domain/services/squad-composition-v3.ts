@@ -1,4 +1,8 @@
 import {
+  validateSquadCommonTactics,
+  type CommonTacticValidationResult,
+} from "./common-tactics-v3";
+import {
   resolveLanePositionCombatBuff,
   type LanePositionCombatBuffSpec,
   type StrategicLanePosition,
@@ -29,6 +33,8 @@ export interface SquadMemberV3Input {
   readonly generalCode: string;
   readonly awakening: AwakeningBranch;
   readonly itemCodes?: readonly string[];
+  /** 07번 정본: 무장당 공용 일반전법 최대 2슬롯 */
+  readonly commonTacticIds?: readonly string[];
   readonly isProtagonist?: boolean;
   readonly keystone?: ProtagonistKeystoneCode | null;
 }
@@ -86,6 +92,7 @@ export interface SquadCompositionV3Result {
   readonly resolvedGenerals: readonly GeneralV3Spec[];
   readonly costCheck: SquadCostValidation;
   readonly equipmentCheck: DualEquipmentValidationResult;
+  readonly commonTacticsCheck: CommonTacticValidationResult;
   readonly activeSquadSets: readonly ("STREAK_BANNER" | "PLAGUE_CENSER" | "GIANT_HUNTER_MARK")[];
   readonly tagResonances: readonly TagResonanceBonusV3[];
   readonly historicalBonds: readonly HistoricalBondBonusV3[];
@@ -396,6 +403,12 @@ export function evaluateSquadCompositionV3(params: {
       keystone: m.keystone ?? null,
     }))
   );
+  const commonTacticsCheck = validateSquadCommonTactics(
+    params.members.map((m, idx) => ({
+      name: resolvedGenerals[idx]?.name ?? m.generalCode,
+      commonTacticIds: m.commonTacticIds ?? [],
+    }))
+  );
   const activeSquadSets = evaluateActiveSquadItemSets(
     params.members.map((m) => ({ itemCodes: m.itemCodes ?? [] }))
   );
@@ -407,6 +420,7 @@ export function evaluateSquadCompositionV3(params: {
     resolvedGenerals,
     costCheck,
     equipmentCheck,
+    commonTacticsCheck,
     activeSquadSets,
     tagResonances,
     historicalBonds,

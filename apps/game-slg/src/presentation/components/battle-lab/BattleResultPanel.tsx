@@ -68,6 +68,10 @@ export function BattleResultPanel({
   // 천하결전식 '정보' 탭을 기본 강조 탭으로 설정
   const [activeTab, setActiveTab] = useState<BattleReportTab>("INFO");
 
+  // '도표' 0턴과 동일한 실제 시작 최대 병력 합계 (질풍의 깃털 -8% 등 반영)
+  const effectiveStartAtkTroops = singleResult?.turnSnapshots[0]?.attackerTroops ?? attackerMaxTroops;
+  const effectiveStartDefTroops = singleResult?.turnSnapshots[0]?.defenderTroops ?? defenderMaxTroops;
+
   const atkWinPct = batchSummary
     ? Math.round((batchSummary.attackerWins / Math.max(1, batchSummary.trials)) * 100)
     : 0;
@@ -239,14 +243,14 @@ export function BattleResultPanel({
                   <div className="flex items-center justify-between text-xs font-bold">
                     <span className="text-sky-300">{attackerName}</span>
                     <span className="font-mono text-white">
-                      {singleResult.remainingAttackerTroops.toLocaleString()} / {attackerMaxTroops.toLocaleString()}
+                      {singleResult.remainingAttackerTroops.toLocaleString()} / {effectiveStartAtkTroops.toLocaleString()}
                     </span>
                   </div>
                   <div className="h-2.5 overflow-hidden rounded-full bg-slate-800">
                     <div
                       className="h-full bg-sky-400"
                       style={{
-                        width: `${Math.min(100, Math.round((singleResult.remainingAttackerTroops / Math.max(1, attackerMaxTroops)) * 100))}%`,
+                        width: `${Math.min(100, Math.round((singleResult.remainingAttackerTroops / Math.max(1, effectiveStartAtkTroops)) * 100))}%`,
                       }}
                     />
                   </div>
@@ -296,14 +300,14 @@ export function BattleResultPanel({
                   <div className="flex items-center justify-between text-xs font-bold">
                     <span className="text-rose-300">{defenderName}</span>
                     <span className="font-mono text-white">
-                      {singleResult.remainingDefenderTroops.toLocaleString()} / {defenderMaxTroops.toLocaleString()}
+                      {singleResult.remainingDefenderTroops.toLocaleString()} / {effectiveStartDefTroops.toLocaleString()}
                     </span>
                   </div>
                   <div className="h-2.5 overflow-hidden rounded-full bg-slate-800">
                     <div
                       className="h-full bg-rose-400"
                       style={{
-                        width: `${Math.min(100, Math.round((singleResult.remainingDefenderTroops / Math.max(1, defenderMaxTroops)) * 100))}%`,
+                        width: `${Math.min(100, Math.round((singleResult.remainingDefenderTroops / Math.max(1, effectiveStartDefTroops)) * 100))}%`,
                       }}
                     />
                   </div>

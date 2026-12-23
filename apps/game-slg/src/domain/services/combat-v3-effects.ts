@@ -22,15 +22,23 @@ import {
   applyCurse,
   getStatus,
   hasBond,
+  hasCommonTactic,
   hasItem,
   hasResonance,
   hasSet,
   pickTarget,
+  sideHasCommonTactic,
+  sumTroops,
   triggerMarkCombinationStep,
   type SideRuntime,
   type SimCtx,
   type UnitV3,
 } from "./combat-v3-helpers";
+import {
+  triggerAntiHealTrapReaction,
+  triggerIronMaidenReaction,
+  triggerOnTakeDamageReaction,
+} from "./combat-v3-tactics";
 
 /**
  * 전투 엔진 v3 피해 · 치유 · REACTION · 6대 원소폭발 처리기
@@ -98,6 +106,7 @@ export function healUnit(
         ctx, target, source: chengYu, skillLabel: "역치유의 덫", damage: counterHit, phase: "REACTION", isHighlight: true,
       });
     }
+    triggerAntiHealTrapReaction({ healedTarget: target, healedAmount: actual, enemies, ctx, chainDepth: depth });
   }
   return actual;
 }
@@ -121,6 +130,7 @@ export function dealDamage(params: {
   if (target.troops <= 0 || params.rawDamage <= 0) return 0;
 
   let dmg = params.rawDamage;
+  if (hasCommonTactic(source, "TRUE_DAMAGE_PIERCE")) dmg *= 0.85;
   if (getStatus(target, "VULNERABLE") > 0) dmg *= 1.25;
   if (getStatus(target, "NEG_PENETRATION") > 0) dmg *= 1.3;
   if (getStatus(source, "CONFUSE") > 0 && ctx.rng() < 0.45) dmg *= 0.55;
@@ -141,7 +151,9 @@ export function dealDamage(params: {
     const hasSureHit =
       hasItem(source, "CLAIRVOYANT_BOWSTRING") ||
       (source.spec.code === "LU_BU" && source.awakening === "B") ||
+      (source.slotIndex === 0 && ctx.round <= 2 && sideHasCommonTactic(allies, "STRATEGIST_BOOST")) ||
       (allies.units.some((a) => a.troops > 0 && a.spec.code === "GUO_JIA") && ctx.round <= 3 && source.slotIndex === 0);
+    if (ctx.round <= 2 && sideHasCommonTactic(enemies, "SHADOW_SKIRMISH")) evasionRates.push(0.18);
 
     if (!hasSureHit && !isAoe && evasionRates.length > 0 && ctx.rng() < combineNonlinearRates(evasionRates, 0.65)) {
       if (target.spec.code === "ZHAO_YUN" && canTriggerNextChain(chainDepth)) {
@@ -154,6 +166,10 @@ export function dealDamage(params: {
 
     const drRates: number[] = [];
     if (ctx.round <= 3 && hasResonance(enemies, "IRON_FORTRESS")) drRates.push(0.12);
+    if (ctx.round <= 3 && sideHasCommonTactic(enemies, "IRON_FORTRESS")) drRates.push(0.18);
+    if (hasCommonTactic(target, "GIANT_SLAYER_OATH") && (allies.startedUnrivaled || allies.streakCount >= 5 || sumTroops(allies.units) > sumTroops(enemies.units))) {
+      drRates.push(0.2);
+    }
     if (ctx.round <= 3 && enemies.units.some((e) => e.troops > 0 && e.spec.code === "GUO_JIA")) {
       drRates.push(target.slotIndex === 0 ? 0.3 : 0.14);
     }
@@ -175,16 +191,21 @@ export function dealDamage(params: {
         }
         acc = next;
       }
-      dmg *= 1 - acc;
+      const trueRatio = hasCommonTactic(source, "TRUE_DAMAGE_PIERCE") ? 0.4 : 0;
+      dmg *= trueRatio + (1 - trueRatio) * (1 - acc);
     }
 
     const iw = target.statuses.get("IRON_WALL");
     if (iw && iw.stacks > 0) {
       const pierceAwl = hasItem(source, "ARMOR_BREAKER_AWL");
+      const strategistPierce = source.slotIndex === 0 && ctx.round <= 2 && sideHasCommonTactic(allies, "STRATEGIST_BOOST");
       iw.stacks -= 1;
       if (iw.stacks <= 0) target.statuses.delete("IRON_WALL");
       if (pierceAwl) {
         addStatus(target, "NEG_PENETRATION", 2, 1, 2);
+        dmg *= 0.65;
+      } else if (strategistPierce && enemies.troopType !== "SHIELD") {
+        // 군사참모 1~2턴 필중 돌파: 비방패병(궁병 등)의 얇은 철벽 반감 관통
         dmg *= 0.65;
       } else {
         dmg *= 0.2;
@@ -192,27 +213,39 @@ export function dealDamage(params: {
     }
   }
 
-  // 전위·주태 단일 호위 피해분담 (광역 화염폭풍에는 적용 안 됨)
+  // 전위·주태·호위결사 단일 호위 피해분담 (광역 화염폭풍에는 적용 안 됨)
   if (!isAoe && target.slotIndex === 0) {
     const guard = enemies.units.find(
-      (e) => e.troops > 0 && e.slotIndex !== 0 && (e.spec.code === "DIAN_WEI" || e.spec.code === "ZHOU_TAI")
+      (e) =>
+        e.troops > 0 &&
+        e.slotIndex !== 0 &&
+        (e.spec.code === "DIAN_WEI" || e.spec.code === "ZHOU_TAI" || hasCommonTactic(e, "GUARDIAN_VOW"))
     );
     if (guard && !(guard.spec.code === "DIAN_WEI" && guard.awakening === "B")) {
-      const shareRatio = Math.min(0.8, 0.55 + (hasBond(enemies, "WEI_IRON_WALL") && ctx.round <= 4 ? 0.2 : 0));
+      const baseShare = guard.spec.code === "DIAN_WEI" || guard.spec.code === "ZHOU_TAI" ? 0.55 : 0.35;
+      const shareRatio = Math.min(0.8, baseShare + (hasBond(enemies, "WEI_IRON_WALL") && ctx.round <= 4 ? 0.2 : 0));
       const absorbed = Math.round(dmg * shareRatio);
       dmg = Math.max(1, Math.round(dmg - absorbed));
       const guardDealt = applyFinalHpLoss(guard, absorbed, ctx, source, allies, enemies, isFire, chainDepth);
       recordDamageTrace({ ctx, target: guard, source, skillLabel: `${skillLabel} (호위 분담)`, damage: guardDealt });
       if (guard.troops > 0 && canTriggerNextChain(chainDepth)) {
-        triggerOnTakeDamageReaction(guard, source, enemies, allies, ctx, chainDepth);
+        triggerOnTakeDamageReaction(guard, source, enemies, allies, ctx, chainDepth, dealDamage);
       }
     }
   }
 
   const finalDmg = applyFinalHpLoss(target, Math.max(1, Math.round(dmg)), ctx, source, allies, enemies, isFire, chainDepth);
   recordDamageTrace({ ctx, target, source, skillLabel, damage: finalDmg });
+  if (finalDmg > 0 && source.slotIndex === 0 && sideHasCommonTactic(allies, "BLOOD_SYPHON_CMD")) {
+    healUnit(source, finalDmg * 0.25, false, allies, enemies, ctx, Math.max(1, chainDepth), "전혈회수");
+  }
+  if (!isAoe && finalDmg > 0 && canTriggerNextChain(chainDepth)) {
+    triggerIronMaidenReaction({
+      victimSide: enemies, attacker: source, attackerSide: allies, damageTaken: finalDmg, ctx, chainDepth, dealDamage,
+    });
+  }
   if (target.troops > 0 && canTriggerNextChain(chainDepth)) {
-    triggerOnTakeDamageReaction(target, source, enemies, allies, ctx, chainDepth);
+    triggerOnTakeDamageReaction(target, source, enemies, allies, ctx, chainDepth, dealDamage);
   }
   return finalDmg;
 }
@@ -296,7 +329,12 @@ function applyFinalHpLoss(
       }
     }
     if (hasItem(killer, "BLOOD_BUTCHER_BLADE")) {
-      totalKillHeal += healUnit(killer, killer.maxTroops * 0.35, false, killerSide, victimSide, ctx, Math.max(1, chainDepth));
+      totalKillHeal += healUnit(killer, killer.maxTroops * 0.35, false, killerSide, victimSide, ctx, Math.max(1, chainDepth), "피의 도살도");
+    }
+    if (hasCommonTactic(killer, "BLOOD_STREAK_ENGINE")) {
+      killerSide.streakCount += 1;
+      killer.bloodStreakBuffTurns = 2;
+      totalKillHeal += healUnit(killer, killer.maxTroops * 0.25, false, killerSide, victimSide, ctx, Math.max(1, chainDepth), "혈전연참");
     }
     if (hasResonance(killerSide, "STREAK_BATTERY")) {
       for (const a of killerSide.units) {
@@ -344,74 +382,6 @@ function applyFinalHpLoss(
     });
   }
   return dealt;
-}
-
-function triggerOnTakeDamageReaction(
-  victim: UnitV3,
-  attacker: UnitV3,
-  victimSide: SideRuntime,
-  attackerSide: SideRuntime,
-  ctx: SimCtx,
-  chainDepth: number
-): void {
-  if (!canTriggerNextChain(chainDepth)) return;
-  const nextDepth = chainDepth + 1;
-
-  if (victim.spec.code === "DIAN_WEI") {
-    ctx.reactionsTriggered += 1;
-    ctx.maxChainDepthReached = Math.max(ctx.maxChainDepthReached, nextDepth);
-    const stat = ctx.generalStatsMap.get(unitStatKey(victim));
-    if (stat) stat.reactionCount += 1;
-    const shieldGain = Math.round(victim.maxTroops * (hasResonance(victimSide, "IRON_FORTRESS") ? 0.085 : 0.07));
-    victim.shieldHp = Math.min(victim.maxTroops * 0.4, victim.shieldHp + shieldGain);
-    addStatus(attacker, "BLEED", 2, victim.awakening === "A" ? 2 : 1, 5, ctx, victim);
-    const thornRatio = hasItem(victim, "THORN_IRON_ARMOR") ? 0.35 : 0;
-    const counterDmg = Math.round(Math.sqrt(Math.max(1, victim.troops)) * (1.8 + thornRatio * 5.2) * (victim.leadership / 80));
-    const skillName = thornRatio > 0 ? "악래의 호위 · 가시철갑 반격" : "악래의 호위 반격";
-    const reflected = dealDamage({
-      ctx, source: victim, target: attacker, allies: victimSide, enemies: attackerSide,
-      rawDamage: counterDmg, isTrueDamage: thornRatio > 0, isAoe: false, isIntellect: false, isFire: false, chainDepth: nextDepth,
-      skillLabel: skillName,
-    });
-    ctx.logs.push({
-      round: ctx.round,
-      actorSide: victimSide.side,
-      actorName: victim.spec.name,
-      action: `악래의 호위 반격${thornRatio > 0 ? " (가시철갑 고정피해)" : ""} → ${attacker.spec.name}`,
-      damage: reflected,
-      healed: 0,
-      reaction: "ON_TAKE_DAMAGE",
-    });
-    pushTrace(ctx, {
-      turn: ctx.round, phase: "REACTION", side: victimSide.side,
-      isDetail: false, isHighlight: true, category: "반응",
-      message: `[${victim.spec.name}] 반응 발동 — 【${skillName}】 (${reflected.toLocaleString()} 피해)`,
-    });
-  } else if (victim.spec.code === "HUANG_GAI" && !victim.reactionUsedThisRound) {
-    victim.reactionUsedThisRound = true;
-    ctx.reactionsTriggered += 1;
-    ctx.maxChainDepthReached = Math.max(ctx.maxChainDepthReached, nextDepth);
-    const stat = ctx.generalStatsMap.get(unitStatKey(victim));
-    if (stat) stat.reactionCount += 1;
-    for (const e of attackerSide.units.filter((u) => u.troops > 0)) {
-      addStatus(e, "BURN", 2, victim.awakening === "A" ? 2 : 1, 5, ctx, victim);
-      e.marks.add("MARK_FIRE");
-    }
-    ctx.logs.push({
-      round: ctx.round,
-      actorSide: victimSide.side,
-      actorName: victim.spec.name,
-      action: "고육지계 피격 반응 → 적 전체 화기·화상 부착",
-      damage: 0,
-      healed: 0,
-      reaction: "ON_TAKE_DAMAGE",
-    });
-    pushTrace(ctx, {
-      turn: ctx.round, phase: "REACTION", side: victimSide.side,
-      isDetail: false, isHighlight: true, category: "반응",
-      message: `[${victim.spec.name}] 반응 발동 — 【고육지계】 적 전체 화기·화상 부착`,
-    });
-  }
 }
 
 export function applyMarkAndMaybeExplode(
@@ -462,7 +432,7 @@ export function applyMarkAndMaybeExplode(
       if (hasBond(allies, "RED_CLIFF_FIRE")) mult *= 1.3;
       if (allies.units.some((a) => a.troops > 0 && a.spec.code === "ZHOU_YU" && a.awakening === "A")) mult *= 1.4;
     }
-    const ratio = isShieldOrSiege ? 0.68 : 0.52;
+    const ratio = isShieldOrSiege ? 0.78 : 0.52;
     for (const e of enemies.units.filter((u) => u.troops > 0)) {
       addStatus(e, "BURN", 2, 1, 5);
       // 방패 밀집 진형 소각: 화염폭풍이 철벽 1스택을 태워 무력화
@@ -479,7 +449,7 @@ export function applyMarkAndMaybeExplode(
       });
     }
     if (hasItem(caster, "CHIBI_FIRE_TALISMAN")) {
-      healUnit(caster, caster.maxTroops * 0.12, false, allies, enemies, ctx, step.nextChainDepth);
+      healUnit(caster, caster.maxTroops * 0.08, false, allies, enemies, ctx, step.nextChainDepth, "적벽의 화부");
     }
   } else if (step.explosion === "CHAIN_LIGHTNING") {
     for (const e of enemies.units.filter((u) => u.troops > 0)) {

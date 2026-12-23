@@ -291,6 +291,18 @@ export const TACTIC_TIMING_V3_META: Readonly<
   },
 };
 
+// ── v3 공용 일반전법 24선 & 9전법 중복 검증 ──
+export {
+  COMMON_TACTIC_ROLE_LABELS,
+  COMMON_TACTICS_V3,
+  getCommonTacticV3ById,
+  validateSquadCommonTactics,
+  type CommonTacticIdV3,
+  type CommonTacticRoleV3,
+  type CommonTacticV3Spec,
+  type CommonTacticValidationResult,
+} from "./common-tactics-v3";
+
 // ── v3 무장 30인(90종 각성 도략) · Phase 1 4대 완성 덱 프리셋 ──
 export {
   countAllAwakeningDoctrines,

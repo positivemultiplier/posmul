@@ -76,9 +76,13 @@ export function BattleInfoChronicleTab({
   }, [turnsList, visibleEntries]);
 
   const jumpToElement = (domId: string, entryId?: string) => {
-    const el = scrollContainerRef.current?.querySelector(`[data-trace-anchor="${domId}"]`);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const container = scrollContainerRef.current;
+    const el = container?.querySelector(`[data-trace-anchor="${domId}"]`) as HTMLElement | null;
+    if (container && el) {
+      container.scrollTo({
+        top: Math.max(0, el.offsetTop - 8),
+        behavior: "smooth",
+      });
     }
     if (entryId) setFocusedEntryId(entryId);
   };
@@ -106,11 +110,11 @@ export function BattleInfoChronicleTab({
     <div className="space-y-2.5">
       <div className="flex flex-col gap-3 md:flex-row">
         {/* 좌측 타임라인 레일 */}
-        <aside className="flex shrink-0 flex-row gap-1 overflow-x-auto rounded-xl border border-white/10 bg-black/45 p-2 md:w-32 md:flex-col md:overflow-x-visible">
+        <aside className="flex shrink-0 flex-row gap-1 overflow-x-auto rounded-xl border border-white/10 bg-black/45 p-2 md:w-36 md:flex-col md:overflow-x-visible">
           <button
             type="button"
             onClick={() => jumpToElement("turn-0")}
-            className="shrink-0 rounded-lg border border-amber-400/50 bg-amber-950/60 px-2.5 py-1.5 text-left text-[11px] font-black text-amber-200 transition hover:bg-amber-900/70"
+            className="shrink-0 whitespace-nowrap rounded-lg border border-amber-400/50 bg-amber-950/60 px-2.5 py-1.5 text-left text-[11px] font-black text-amber-200 transition hover:bg-amber-900/70"
           >
             포진 (0턴)
           </button>
@@ -119,15 +123,15 @@ export function BattleInfoChronicleTab({
             type="button"
             disabled={highlightIds.length === 0}
             onClick={jumpNextHighlight}
-            className="inline-flex shrink-0 items-center justify-between gap-1 rounded-lg border border-orange-400/60 bg-orange-950/70 px-2.5 py-1.5 text-[11px] font-black text-orange-200 transition hover:bg-orange-900/70 disabled:opacity-40"
+            className="inline-flex shrink-0 items-center justify-between gap-1 whitespace-nowrap rounded-lg border border-orange-400/60 bg-orange-950/70 px-2.5 py-1.5 text-[11px] font-black text-orange-200 transition hover:bg-orange-900/70 disabled:opacity-40"
           >
-            <span className="inline-flex items-center gap-1">
-              <Flame className="h-3 w-3" />
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <Flame className="h-3 w-3 shrink-0" />
               하이라이트
             </span>
-            <span className="font-mono text-[10px]">
+            <span className="inline-flex shrink-0 items-center font-mono text-[10px]">
               {highlightIds.length > 0 ? `${(highlightCursor % highlightIds.length) + 1}/${highlightIds.length}` : "0/0"}
-              <ChevronRight className="inline h-3 w-3" />
+              <ChevronRight className="h-3 w-3" />
             </span>
           </button>
 
@@ -169,7 +173,7 @@ export function BattleInfoChronicleTab({
 
           <div
             ref={scrollContainerRef}
-            className="max-h-[470px] space-y-2 overflow-y-auto p-3"
+            className="relative max-h-[470px] space-y-2 overflow-y-auto p-3"
           >
             {turnsList.map((turn) => {
               const entries = groupedByTurn.get(turn) ?? [];

@@ -21,6 +21,7 @@ import {
   type SynergyItemSpec,
 } from "./synergy-items-v3";
 import type { TroopType } from "../value-objects/troop-type";
+import { getCommonTacticV3ById, type CommonTacticIdV3 } from "./common-tactics-v3";
 import {
   pushTrace,
   recordStackTrace,
@@ -72,6 +73,7 @@ export interface UnitV3 {
   readonly spec: GeneralV3Spec;
   readonly awakening: AwakeningBranch;
   readonly items: readonly SynergyItemSpec[];
+  readonly commonTactics: readonly CommonTacticIdV3[];
   readonly keystone: ProtagonistKeystoneCode | null;
   troops: number;
   readonly maxTroops: number;
@@ -87,8 +89,12 @@ export interface UnitV3 {
   firstAttackDone: boolean;
   unyieldingBlockCount: number;
   streakBannerBuffTurns: number;
+  bloodStreakBuffTurns: number;
   disarmCounterUsedThisRound: boolean;
   reactionUsedThisRound: boolean;
+  ironMaidenCountThisRound: number;
+  antiHealTrapCountThisRound: number;
+  buffSiphonUsedThisRound: boolean;
   extraKillStrikesThisRound: number;
   fatalSaveUsed: boolean;
 }
@@ -133,6 +139,14 @@ export function createMulberry32(seed: number): () => number {
 
 export function hasItem(u: UnitV3, code: string): boolean {
   return u.items.some((i) => i.code === code);
+}
+
+export function hasCommonTactic(u: UnitV3, id: CommonTacticIdV3): boolean {
+  return u.commonTactics.includes(id);
+}
+
+export function sideHasCommonTactic(s: SideRuntime, id: CommonTacticIdV3): boolean {
+  return s.units.some((u) => u.troops > 0 && u.commonTactics.includes(id));
 }
 
 export function hasSet(
@@ -304,6 +318,10 @@ export function buildSide(
     const items = (raw?.itemCodes ?? [])
       .map((c) => getSynergyItemByCode(c))
       .filter((i): i is SynergyItemSpec => i !== null);
+    const commonTactics = (raw?.commonTacticIds ?? [])
+      .map((id) => getCommonTacticV3ById(id)?.id ?? null)
+      .filter((id): id is CommonTacticIdV3 => id !== null)
+      .slice(0, 2);
     const keystone = raw?.keystone ?? null;
     const ks = keystone ? PROTAGONIST_KEYSTONES[keystone] : null;
     let maxTroops = perTroops;
@@ -329,6 +347,7 @@ export function buildSide(
       spec,
       awakening: raw?.awakening ?? "A",
       items,
+      commonTactics,
       keystone,
       troops: maxTroops,
       maxTroops,
@@ -344,8 +363,12 @@ export function buildSide(
       firstAttackDone: false,
       unyieldingBlockCount: 0,
       streakBannerBuffTurns: 0,
+      bloodStreakBuffTurns: 0,
       disarmCounterUsedThisRound: false,
       reactionUsedThisRound: false,
+      ironMaidenCountThisRound: 0,
+      antiHealTrapCountThisRound: 0,
+      buffSiphonUsedThisRound: false,
       extraKillStrikesThisRound: 0,
       fatalSaveUsed: false,
     };
@@ -423,8 +446,12 @@ export function tickEndOfRound(side: SideRuntime, opp: SideRuntime, ctx?: SimCtx
     u.cocUsedThisRound = false;
     u.disarmCounterUsedThisRound = false;
     u.reactionUsedThisRound = false;
+    u.ironMaidenCountThisRound = 0;
+    u.antiHealTrapCountThisRound = 0;
+    u.buffSiphonUsedThisRound = false;
     u.extraKillStrikesThisRound = 0;
     if (u.streakBannerBuffTurns > 0) u.streakBannerBuffTurns -= 1;
+    if (u.bloodStreakBuffTurns > 0) u.bloodStreakBuffTurns -= 1;
 
     const totalDots = getStatus(u, "BURN") + getStatus(u, "POISON") + getStatus(u, "BLEED");
     if (totalDots > 0) {

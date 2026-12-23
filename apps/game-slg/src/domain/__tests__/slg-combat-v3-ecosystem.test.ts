@@ -33,6 +33,7 @@ import {
   validateSquadCostCap,
 } from "../services/synergy-and-formation";
 import {
+  COMMON_TACTICS_V3,
   countAllAwakeningDoctrines,
   createProtagonistV3Spec,
   FORBIDDEN_COMMERCIAL_TACTIC_NAMES,
@@ -40,6 +41,7 @@ import {
   PHASE1_FOUR_DECK_PRESETS,
   ROSTER_30_GENERALS_V3,
   TACTIC_TIMING_V3_META,
+  validateSquadCommonTactics,
   type Phase1DeckPreset,
 } from "../services/tactics-catalog";
 
@@ -58,6 +60,7 @@ function buildSquadFromPreset(
       generalCode: m.generalCode,
       awakening: m.awakening,
       itemCodes: m.itemCodes,
+      commonTacticIds: m.commonTacticIds,
     })),
   };
 }
@@ -414,5 +417,38 @@ describe("SLG v3 — 천하결전식 풀 트레이스 · 0턴 포진 · 행동�
     expect(res.turnSnapshots.length).toBe(res.roundsPlayed + 1);
     expect(res.turnSnapshots[0]?.turn).toBe(0);
     expect(res.turnSnapshots[0]?.attackerTroops).toBe(9000);
+  });
+
+  test("공용 일반전법 24선 · 부대 내 중복 금지 검증 · 9전법 프리셋 포진/전투 트레이스 발동", () => {
+    expect(COMMON_TACTICS_V3).toHaveLength(24);
+    for (const t of COMMON_TACTICS_V3) {
+      expect(FORBIDDEN_COMMERCIAL_TACTIC_NAMES).not.toContain(t.name);
+    }
+
+    // 중복 장착 차단 검증
+    const dupCheck = validateSquadCommonTactics([
+      { name: "여포", commonTacticIds: ["CHAIN_ASSAULT", "BLOOD_STREAK_ENGINE"] },
+      { name: "곽가", commonTacticIds: ["CHAIN_ASSAULT", "STRATEGIST_BOOST"] },
+    ]);
+    expect(dupCheck.valid).toBe(false);
+    expect(dupCheck.errors[0]).toContain("중복 장착");
+
+    // 4대 정석 프리셋 모두 9전법(일반전법 6개 비중복) 적합 검증
+    for (const preset of Object.values(PHASE1_FOUR_DECK_PRESETS)) {
+      const check = validateSquadCommonTactics(
+        preset.members.map((m) => ({ name: m.generalCode, commonTacticIds: m.commonTacticIds }))
+      );
+      expect(check.valid).toBe(true);
+      expect(check.totalEquippedCount).toBe(6);
+    }
+
+    // 실제 9전법 전투에서 0턴 지휘 전법 및 턴 중 공용 전법 트레이스 발동 + 연쇄 깊이 <= 1 확인
+    const lubu = buildSquadFromPreset(PHASE1_FOUR_DECK_PRESETS.FLEX1_LUBU_BLITZ, 9000, 0);
+    const zhouyu = buildSquadFromPreset(PHASE1_FOUR_DECK_PRESETS.MID_FIRE_STORM, 9000, 0);
+    const res = simulateCombatV3({ seed: 20260401, attacker: lubu, defender: zhouyu, maxRounds: 8 });
+    const msgs = res.traceEntries.map((e) => e.message).join("\n");
+    expect(msgs).toContain("【군사참모】");
+    expect(msgs).toContain("【금성철벽】");
+    expect(res.maxChainDepthReached).toBeLessThanOrEqual(1);
   });
 });

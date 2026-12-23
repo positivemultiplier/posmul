@@ -17,6 +17,7 @@ import {
   createMulberry32,
   getStatus,
   hasBond,
+  hasCommonTactic,
   hasItem,
   hasResonance,
   hasSet,
@@ -32,6 +33,11 @@ import {
   type UnitV3,
 } from "./combat-v3-helpers";
 import { applyMarkAndMaybeExplode, dealDamage, healUnit } from "./combat-v3-effects";
+import {
+  applyFormationCommonTactics,
+  executePursuitCommonTactics,
+  executeTurnCommonTactics,
+} from "./combat-v3-tactics";
 import {
   initGeneralStatsMap,
   pushTrace,
@@ -98,20 +104,27 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
   const enemyIsUnrivaled = enemies.startedUnrivaled || enemies.streakCount >= 5;
   const antiMetaLaneMult = 1 + (enemyIsUnrivaled ? allies.comp.laneBuff?.antiUnrivaledBonus ?? 0 : 0);
   const hairpinMult = 1 + actor.unyieldingBlockCount * 0.12;
-  const bannerMult = actor.streakBannerBuffTurns > 0 ? 1.25 : 1.0;
+  const bannerMult = (actor.streakBannerBuffTurns > 0 ? 1.25 : 1.0) * (actor.bloodStreakBuffTurns > 0 ? 1.15 : 1.0);
 
   const allyTotal = sumTroops(allies.units);
   const enemyTotal = sumTroops(enemies.units);
   const enemyIsGiant = enemyIsUnrivaled || enemyTotal >= allyTotal * 1.2;
   let giantMult = antiMetaLaneMult;
+  if (hasCommonTactic(actor, "GIANT_SLAYER_OATH") && (enemyIsUnrivaled || enemyTotal > allyTotal)) {
+    giantMult *= 1.35;
+  }
   if (hasSet(allies, "GIANT_HUNTER_MARK")) {
     if (enemyIsGiant) {
       giantMult *= 1.35;
-      applyCurse(target, actor, "HEAL_BLOCK", 2);
+      applyCurse(target, actor, "HEAL_BLOCK", 2, ctx);
     } else if (enemyTotal < allyTotal * 0.9) {
       giantMult *= 0.85;
     }
   }
+
+  // 공용 일반전법(독무살포 · 허실강탈 반응 · 액티브 6종) 실행
+  const tacticCallbacks = { dealDamage, applyMark: applyMarkAndMaybeExplode, healUnit };
+  executeTurnCommonTactics(actor, allies, enemies, ctx, tacticCallbacks);
 
   // 법정 REACTION: 적이 버프 3개↑ 또는 천하무쌍 시 강탈해 아군 주장에게 2배 이식
   if (actor.spec.code === "FA_ZHENG" && (countBuffs(target) >= 3 || enemyIsUnrivaled)) {
@@ -215,17 +228,22 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
     }
   }
 
-  // 주유: 적 전체 화기 + 화상 2스택
+  // 주유: 적 전체 화기 + 화상 2스택 (화염폭풍 광역 기폭은 1회로 제한해 3중 중첩 방지)
   if (actor.spec.code === "ZHOU_YU" && getStatus(actor, "SILENCE") === 0) {
     const fireDmg = Math.sqrt(Math.max(1, actor.troops)) * 3.1 * (actor.intellect / 85) * counterMult * aoeLaneMult * bannerMult;
     let totalDmg = 0;
+    let explodedOnce = false;
     for (const e of enemies.units.filter((u) => u.troops > 0)) {
-      addStatus(e, "BURN", 2, 2, 5);
+      addStatus(e, "BURN", 2, 2, 5, ctx, actor);
       totalDmg += dealDamage({
         ctx, source: actor, target: e, allies, enemies,
         rawDamage: fireDmg, isTrueDamage: false, isAoe: true, isIntellect: true, isFire: true, chainDepth: 0,
       });
-      applyMarkAndMaybeExplode(actor, e, "MARK_FIRE", allies, enemies, ctx, 0);
+      if (!explodedOnce) {
+        if (applyMarkAndMaybeExplode(actor, e, "MARK_FIRE", allies, enemies, ctx, 0)) explodedOnce = true;
+      } else {
+        e.marks.add("MARK_FIRE");
+      }
     }
     ctx.logs.push({
       round: ctx.round,
@@ -238,15 +256,16 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
     return;
   }
 
-  // 황개: 능동 고육지계 자해(3%) → 적 전체 화기+화상, B각성은 전열 1명에게 질풍으로 화염폭풍 1회 기폭
+  // 황개: 능동 고육지계 자해(4%) → 적 전체 화기+화상, B각성은 짝수 턴 또는 주장 생존 시 55% 확률로 전열 질풍 기폭
   if (actor.spec.code === "HUANG_GAI") {
-    actor.troops = Math.max(1, actor.troops - Math.round(actor.maxTroops * 0.03));
+    actor.troops = Math.max(1, actor.troops - Math.round(actor.maxTroops * 0.04));
     const aliveEnemies = enemies.units.filter((u) => u.troops > 0);
     for (const e of aliveEnemies) {
-      addStatus(e, "BURN", 2, 1, 5);
+      addStatus(e, "BURN", 2, 1, 5, ctx, actor);
       e.marks.add("MARK_FIRE");
     }
-    if (actor.awakening === "B" && aliveEnemies[0]) {
+    const leaderAlive = Boolean(allies.units[0] && allies.units[0].troops > 0);
+    if (actor.awakening === "B" && aliveEnemies[0] && (leaderAlive ? ctx.round % 2 === 0 || ctx.rng() < 0.45 : ctx.rng() < 0.35)) {
       applyMarkAndMaybeExplode(actor, aliveEnemies[0], "MARK_WIND", allies, enemies, ctx, 0);
     }
     return;
@@ -286,21 +305,28 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
     return;
   }
 
-  // 일반/추격 공격 (여포 연타 + 폭주의 쌍검 CoC + 질풍의 깃털 1턴 질풍)
+  // 일반/추격 공격 (여포 연타 + 연환돌격 + 폭주의 쌍검/폭주연쇄 CoC + 추격 공용전법)
   if (getStatus(actor, "DISARM") > 0 || actor.keystone === "ELEMENTAL_DETONATOR") return;
-  const isIntellect = actor.intellect > actor.might;
+  const isIntellect = actor.intellect > actor.might || hasCommonTactic(actor, "FORCE_TO_INTEL_CONV");
+  const isFireBasic = hasCommonTactic(actor, "FORCE_TO_INTEL_CONV");
   const atkStat = isIntellect ? actor.intellect : actor.might;
   const defStat = isIntellect ? target.intellect : target.leadership;
   const statRatio = Math.max(0.65, Math.min(2.3, atkStat / Math.max(30, defStat)));
-  const multiStrikeRate = (actor.spec.code === "LU_BU" ? 0.45 : 0) + (getStatus(actor, "MULTI_STRIKE") > 0 ? 0.25 : 0);
-  const hits = multiStrikeRate > 0 && ctx.rng() < multiStrikeRate ? 2 : 1;
+  const multiStrikeRate =
+    (actor.spec.code === "LU_BU" ? 0.45 : 0) +
+    (getStatus(actor, "MULTI_STRIKE") > 0 ? 0.25 : 0) +
+    (hasCommonTactic(actor, "CHAIN_ASSAULT") ? 0.3 : 0);
+  const hits = multiStrikeRate > 0 && ctx.rng() < Math.min(0.95, multiStrikeRate) ? 2 : 1;
 
   for (let h = 0; h < hits; h++) {
     const curTarget = pickTarget(enemies);
     if (!curTarget) break;
 
     const firstHitCrit = !actor.firstAttackDone && actor.spec.code === "LU_BU" && hasBond(allies, "CHAIN_PLOT");
-    const critRate = Math.min(0.85, 0.18 + (getStatus(actor, "CRITICAL") > 0 ? 0.32 : 0));
+    const critRate = Math.min(
+      0.9,
+      0.18 + (getStatus(actor, "CRITICAL") > 0 ? 0.32 : 0) + (hasCommonTactic(actor, "CHAIN_ASSAULT") ? 0.12 : 0)
+    );
     const isCrit = firstHitCrit || ctx.rng() < critRate;
     const critMult = isCrit ? (hasResonance(allies, "GUERRILLA_STEALTH") ? 1.7 : 1.55) : 1.0;
 
@@ -309,8 +335,12 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
 
     const dealt = dealDamage({
       ctx, source: actor, target: curTarget, allies, enemies,
-      rawDamage: power, isTrueDamage: false, isAoe: false, isIntellect, isFire: false, chainDepth: 0,
+      rawDamage: power, isTrueDamage: false, isAoe: false, isIntellect, isFire: isFireBasic, chainDepth: 0,
     });
+
+    if (curTarget.troops > 0) {
+      executePursuitCommonTactics(actor, curTarget, allies, enemies, ctx, tacticCallbacks);
+    }
 
     if (!actor.firstAttackDone) {
       actor.firstAttackDone = true;
@@ -319,14 +349,17 @@ function executeTurnAction(actor: UnitV3, allies: SideRuntime, enemies: SideRunt
       }
     }
 
-    const hasCoC = hasItem(actor, "FRENZY_TWIN_BLADES") || actor.keystone === "GLASS_CANNON_COC";
+    const hasCoC =
+      hasItem(actor, "FRENZY_TWIN_BLADES") ||
+      actor.keystone === "GLASS_CANNON_COC" ||
+      hasCommonTactic(actor, "OVERDRIVE_COC");
     if (isCrit && hasCoC && !actor.cocUsedThisRound && canTriggerNextChain(0) && curTarget.troops > 0) {
       actor.cocUsedThisRound = true;
       ctx.maxChainDepthReached = Math.max(ctx.maxChainDepthReached, 1);
       const cocDmg = dealDamage({
         ctx, source: actor, target: curTarget, allies, enemies,
         rawDamage: power * 0.88, isTrueDamage: false, isAoe: false, isIntellect: false, isFire: false, chainDepth: 1,
-        skillLabel: "치명타 시 시전(폭주의 쌍검)",
+        skillLabel: hasCommonTactic(actor, "OVERDRIVE_COC") ? "폭주연쇄(치명타 시전)" : "치명타 시 시전(폭주의 쌍검)",
       });
       ctx.logs.push({
         round: ctx.round,
@@ -390,6 +423,8 @@ export function simulateCombatV3(input: CombatV3Input): CombatV3Result {
   recordFormationTraces(atkSide, defSide, ctx);
   applyOpeningBuffs(atkSide, defSide, ctx);
   applyOpeningBuffs(defSide, atkSide, ctx);
+  applyFormationCommonTactics(atkSide, defSide, ctx);
+  applyFormationCommonTactics(defSide, atkSide, ctx);
   recordTurnSnapshot(0, initialAtk, initialDef, ctx);
 
   let roundsPlayed = 0;

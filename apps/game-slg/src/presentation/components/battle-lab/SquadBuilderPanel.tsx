@@ -34,6 +34,7 @@ import {
   type BuilderSlotState,
   type BuilderSquadState,
 } from "./battle-lab-types";
+import { SlotCommonTacticsPicker } from "./SlotCommonTacticsPicker";
 
 interface SquadBuilderPanelProps {
   readonly sideLabel: string;
@@ -65,6 +66,7 @@ export function SquadBuilderPanel({
           generalCode: s.isProtagonist ? "PROTAGONIST" : s.generalCode,
           awakening: s.awakening,
           itemCodes: s.itemCodes,
+          commonTacticIds: s.commonTacticIds.filter(Boolean),
           isProtagonist: s.isProtagonist,
           keystone: s.isProtagonist ? s.keystone : null,
         })),
@@ -371,6 +373,20 @@ export function SquadBuilderPanel({
                 )
               )}
 
+              {/* 공용 일반전법 2슬롯 선택 (3무장 × 3전법 = 9전법, 부대 내 중복 불가) */}
+              <SlotCommonTacticsPicker
+                selectedIds={slot.commonTacticIds}
+                usedByOtherMembers={
+                  new Set(
+                    state.slots
+                      .filter((_, otherIdx) => otherIdx !== idx)
+                      .flatMap((other) => other.commonTacticIds)
+                      .filter(Boolean)
+                  )
+                }
+                onChange={(nextIds) => updateSlot(idx, { commonTacticIds: nextIds })}
+              />
+
               {/* 시너지 아이템 18선 선택 */}
               <div className="mt-2 border-t border-white/5 pt-2">
                 <div className="mb-1 flex items-center justify-between text-[10px] text-slate-400">
@@ -456,6 +472,11 @@ export function SquadBuilderPanel({
 
         {!composition.costCheck.valid && (
           <p className="text-[11px] font-bold text-red-300">⚠ {composition.costCheck.reason}</p>
+        )}
+        {!composition.commonTacticsCheck.valid && (
+          <p className="text-[11px] font-bold text-red-300">
+            ⚠ 9전법 중복 오류: {composition.commonTacticsCheck.errors[0]}
+          </p>
         )}
         {!composition.equipmentCheck.valid && (
           <p className="text-[11px] text-amber-300/90">

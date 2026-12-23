@@ -4,6 +4,7 @@ import type {
   ReactionTriggerEvent,
   SkillTimingV3,
 } from "./combat-v3-status-registry";
+import type { CommonTacticIdV3 } from "./common-tactics-v3";
 import type { StrategicLanePosition } from "./faction-lane-buff.service";
 import type { ProtagonistKeystoneCode } from "./synergy-items-v3";
 
@@ -422,6 +423,8 @@ export interface Phase1DeckPresetMember {
   readonly generalCode: string;
   readonly awakening: AwakeningBranch;
   readonly itemCodes: readonly string[];
+  /** 07번 정본 3절: 무장당 공용 일반전법 2슬롯 (3인×3전법 = 총 9전법) */
+  readonly commonTacticIds: readonly [CommonTacticIdV3, CommonTacticIdV3];
 }
 
 export interface Phase1DeckPreset {
@@ -432,7 +435,7 @@ export interface Phase1DeckPreset {
   readonly members: readonly Phase1DeckPresetMember[];
 }
 
-/** 06번 문서 6절 Phase 1 핵심 4대 완성 덱(12인 · 핵심 아이템 8종) */
+/** 06번·07번 정본 Phase 1 핵심 4대 완성 덱(12인 · 핵심 아이템 8종 · 9전법 기본 프리셋) */
 export const PHASE1_FOUR_DECK_PRESETS: Readonly<
   Record<Phase1DeckPreset["id"], Phase1DeckPreset>
 > = {
@@ -442,9 +445,9 @@ export const PHASE1_FOUR_DECK_PRESETS: Readonly<
     lanePosition: "TOP",
     troopType: "SHIELD",
     members: [
-      { generalCode: "SIMA_YI", awakening: "A", itemCodes: ["CLEAR_HAIRPIN"] },
-      { generalCode: "DIAN_WEI", awakening: "A", itemCodes: ["THORN_IRON_ARMOR"] },
-      { generalCode: "LU_SU", awakening: "B", itemCodes: ["CLEAR_HAIRPIN"] },
+      { generalCode: "SIMA_YI", awakening: "A", itemCodes: ["CLEAR_HAIRPIN"], commonTacticIds: ["MOUNTAIN_CRUSH", "BLOOD_SYPHON_CMD"] },
+      { generalCode: "DIAN_WEI", awakening: "A", itemCodes: ["THORN_IRON_ARMOR"], commonTacticIds: ["GUARDIAN_VOW", "IRON_MAIDEN_AURA"] },
+      { generalCode: "LU_SU", awakening: "B", itemCodes: ["CLEAR_HAIRPIN"], commonTacticIds: ["IRON_FORTRESS", "DISARM_DECREE"] },
     ],
   },
   MID_FIRE_STORM: {
@@ -453,9 +456,9 @@ export const PHASE1_FOUR_DECK_PRESETS: Readonly<
     lanePosition: "MID",
     troopType: "ARCHER",
     members: [
-      { generalCode: "ZHOU_YU", awakening: "A", itemCodes: ["CHIBI_FIRE_TALISMAN"] },
-      { generalCode: "LU_XUN", awakening: "A", itemCodes: ["GALE_FEATHER"] },
-      { generalCode: "HUANG_GAI", awakening: "B", itemCodes: ["CHIBI_FIRE_TALISMAN"] },
+      { generalCode: "ZHOU_YU", awakening: "A", itemCodes: ["CHIBI_FIRE_TALISMAN"], commonTacticIds: ["FIRE_WIND_CHAIN", "TRUE_DAMAGE_PIERCE"] },
+      { generalCode: "LU_XUN", awakening: "A", itemCodes: ["GALE_FEATHER"], commonTacticIds: ["SILENCE_SEAL", "ANTI_HEAL_TRAP"] },
+      { generalCode: "HUANG_GAI", awakening: "B", itemCodes: ["CHIBI_FIRE_TALISMAN"], commonTacticIds: ["IRON_FORTRESS", "GUARDIAN_VOW"] },
     ],
   },
   FLEX1_LUBU_BLITZ: {
@@ -464,9 +467,9 @@ export const PHASE1_FOUR_DECK_PRESETS: Readonly<
     lanePosition: "FLEX_ROAM",
     troopType: "CAVALRY",
     members: [
-      { generalCode: "LU_BU", awakening: "A", itemCodes: ["FRENZY_TWIN_BLADES", "STREAK_BANNER"] },
-      { generalCode: "GUO_JIA", awakening: "A", itemCodes: ["STREAK_BANNER"] },
-      { generalCode: "DIAO_CHAN", awakening: "C", itemCodes: ["GALE_FEATHER"] },
+      { generalCode: "LU_BU", awakening: "A", itemCodes: ["FRENZY_TWIN_BLADES", "STREAK_BANNER"], commonTacticIds: ["CHAIN_ASSAULT", "BLOOD_STREAK_ENGINE"] },
+      { generalCode: "GUO_JIA", awakening: "A", itemCodes: ["STREAK_BANNER"], commonTacticIds: ["STRATEGIST_BOOST", "ARMOR_BREAKER_FOLLOW"] },
+      { generalCode: "DIAO_CHAN", awakening: "C", itemCodes: ["GALE_FEATHER"], commonTacticIds: ["CUT_SUPPLY_LINE", "PURE_CLEANSE"] },
     ],
   },
   FLEX2_GIANT_SLAYER: {
@@ -475,9 +478,9 @@ export const PHASE1_FOUR_DECK_PRESETS: Readonly<
     lanePosition: "FLEX_ANTI_META",
     troopType: "SPEAR",
     members: [
-      { generalCode: "GUAN_YU", awakening: "C", itemCodes: ["ARMOR_BREAKER_AWL", "GIANT_HUNTER_MARK"] },
-      { generalCode: "FA_ZHENG", awakening: "A", itemCodes: ["GIANT_HUNTER_MARK"] },
-      { generalCode: "ZHANG_CHUNHUA", awakening: "B", itemCodes: ["CLEAR_HAIRPIN"] },
+      { generalCode: "GUAN_YU", awakening: "C", itemCodes: ["ARMOR_BREAKER_AWL", "GIANT_HUNTER_MARK"], commonTacticIds: ["TRUE_STRIKE_SLASH", "GIANT_SLAYER_OATH"] },
+      { generalCode: "FA_ZHENG", awakening: "A", itemCodes: ["GIANT_HUNTER_MARK"], commonTacticIds: ["BUFF_SIPHON_REACT", "ANTI_HEAL_TRAP"] },
+      { generalCode: "ZHANG_CHUNHUA", awakening: "B", itemCodes: ["CLEAR_HAIRPIN"], commonTacticIds: ["DISARM_DECREE", "CUT_SUPPLY_LINE"] },
     ],
   },
 };

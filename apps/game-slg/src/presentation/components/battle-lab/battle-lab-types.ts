@@ -12,6 +12,7 @@ import {
 import {
   PHASE1_FOUR_DECK_PRESETS,
   type AwakeningBranch,
+  type CommonTacticIdV3,
   type Phase1DeckPreset,
 } from "@/domain/services/tactics-catalog";
 import type { ProtagonistKeystoneCode } from "@/domain/services/equipment-catalog";
@@ -25,6 +26,7 @@ export interface BuilderSlotState {
   readonly keystone: ProtagonistKeystoneCode;
   readonly awakening: AwakeningBranch;
   readonly itemCodes: readonly string[];
+  readonly commonTacticIds: readonly [CommonTacticIdV3 | "", CommonTacticIdV3 | ""];
 }
 
 export interface BuilderSquadState {
@@ -187,6 +189,7 @@ export function createBuilderStateFromPreset(
         keystone: "BLOOD_PACT",
         awakening: m0.awakening,
         itemCodes: [...m0.itemCodes],
+        commonTacticIds: [m0.commonTacticIds[0], m0.commonTacticIds[1]],
       },
       {
         generalCode: m1.generalCode,
@@ -194,6 +197,7 @@ export function createBuilderStateFromPreset(
         keystone: "BLOOD_PACT",
         awakening: m1.awakening,
         itemCodes: [...m1.itemCodes],
+        commonTacticIds: [m1.commonTacticIds[0], m1.commonTacticIds[1]],
       },
       {
         generalCode: m2.generalCode,
@@ -201,6 +205,7 @@ export function createBuilderStateFromPreset(
         keystone: "BLOOD_PACT",
         awakening: m2.awakening,
         itemCodes: [...m2.itemCodes],
+        commonTacticIds: [m2.commonTacticIds[0], m2.commonTacticIds[1]],
       },
     ],
   };
@@ -217,6 +222,7 @@ export function toCombatV3SquadInput(state: BuilderSquadState): CombatV3SquadInp
       generalCode: s.isProtagonist ? "PROTAGONIST" : s.generalCode,
       awakening: s.awakening,
       itemCodes: s.itemCodes,
+      commonTacticIds: s.commonTacticIds.filter((id): id is CommonTacticIdV3 => Boolean(id)),
       isProtagonist: s.isProtagonist,
       keystone: s.isProtagonist ? s.keystone : null,
     })),
