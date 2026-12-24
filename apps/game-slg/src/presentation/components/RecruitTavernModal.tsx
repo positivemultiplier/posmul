@@ -214,8 +214,8 @@ export function RecruitTavernModal({
   };
 
   const activeReveal = simPull ?? lastPull;
-  const pityPct = Math.min(100, Math.round((player.gachaPityCount / activeRules.pityLimit) * 100));
   const remainToPity = Math.max(1, activeRules.pityLimit - player.gachaPityCount);
+  const isPityNear = remainToPity <= 5;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-2 backdrop-blur-md">
@@ -257,48 +257,48 @@ export function RecruitTavernModal({
           </div>
         )}
 
-        {/* 상단 헤더 */}
+        {/* 상단 헤더 (초심플 아이콘·수치 중심) */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/30 bg-[#18202A]/95 px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-sm font-bold tracking-wider text-[#EFE7D6]">명장 등용관</h2>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-sm font-black tracking-wider text-[#EFE7D6]">명장 등용관</h2>
             <div className="flex border border-[#4A5B6E]/60 bg-[#141A22] text-xs">
               <button
                 type="button"
                 onClick={() => setTab("SUMMON")}
-                className={`px-3.5 py-1 font-bold transition ${
+                className={`px-3 py-1 font-bold transition ${
                   tab === "SUMMON" ? "tactics-btn-gold" : "text-[#AEBBC9] hover:text-white"
                 }`}
               >
-                명장 등용 ({GACHA_BANNERS.length}팩)
+                등용
               </button>
               <button
                 type="button"
                 onClick={() => setTab("CODEX")}
-                className={`flex items-center gap-1 px-3.5 py-1 font-bold transition ${
+                className={`flex items-center gap-1 px-3 py-1 font-bold transition ${
                   tab === "CODEX" ? "tactics-btn-gold" : "text-[#AEBBC9] hover:text-white"
                 }`}
               >
                 <BookOpen className="h-3.5 w-3.5" />
-                도감 (무장 · 전법)
+                도감
               </button>
             </div>
             <span className="inline-flex items-center gap-1 rounded border border-amber-400/40 bg-amber-950/50 px-2 py-0.5 text-[11px] font-bold text-amber-200">
               <Crown className="h-3.5 w-3.5 text-amber-300" />
-              패업 해금팩 {unlockedHegemonyCount}/{hegemonyBanners.length}
+              패업 {unlockedHegemonyCount}/{hegemonyBanners.length}
             </span>
             <span className="inline-flex items-center gap-1 rounded border border-yellow-400/45 bg-yellow-950/45 px-2 py-0.5 font-mono text-[11px] font-black text-yellow-200">
               <Coins className="h-3.5 w-3.5 text-yellow-300" />
-              <span suppressHydrationWarning>보유 금화 {syncedGold.toLocaleString()}</span>
+              <span suppressHydrationWarning>{syncedGold.toLocaleString()}</span>
             </span>
             {sessionStats.totalRolls > 0 && (
               <span className="inline-flex items-center gap-1 rounded border border-rose-400/45 bg-rose-950/45 px-2 py-0.5 font-mono text-[10.5px] font-black text-rose-200">
-                🔥 세션 {sessionStats.totalRolls}회 · 5★ {sessionStats.fiveStarCount}장 (
+                🔥 {sessionStats.totalRolls}회 · 5★ {sessionStats.fiveStarCount} (
                 {((sessionStats.fiveStarCount / sessionStats.totalRolls) * 100).toFixed(1)}%)
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {onOpenChronicle && (
               <button
                 type="button"
@@ -309,20 +309,21 @@ export function RecruitTavernModal({
                 className="flex items-center gap-1 rounded-[2px] border border-amber-400/50 bg-amber-950/50 px-2.5 py-1 text-xs font-bold text-amber-200 hover:bg-amber-900/60"
               >
                 <ScrollText className="h-3.5 w-3.5" />
-                패업 현황
+                패업
               </button>
             )}
             <button
               type="button"
               onClick={toggleThemePreview}
-              className={`flex items-center gap-1.5 rounded-[2px] border px-2.5 py-1 text-xs font-semibold transition ${
+              title="등용 테마 오케스트라 미리듣기"
+              className={`flex items-center gap-1 rounded-[2px] border px-2 py-1 text-xs font-semibold transition ${
                 previewingAudio
                   ? "border-[#E8CFA0] bg-[#DFC186]/20 text-[#FFF3D1]"
                   : "border-[#4A5B6E] bg-[#1A222C] text-[#C8D1DC] hover:border-[#DFC186]"
               }`}
             >
               {previewingAudio ? <Volume2 className="h-3.5 w-3.5 animate-pulse" /> : <Music className="h-3.5 w-3.5" />}
-              {previewingAudio ? "등용 OST 재생중" : "등용 OST"}
+              <span>OST</span>
             </button>
             <button
               type="button"
@@ -480,12 +481,28 @@ export function RecruitTavernModal({
                 )}
               </div>
 
-              {/* 천장 게이지 + 게임산업법 확률표 */}
-              <div className="rounded-[2px] border border-[#4A5B6E]/60 bg-[#151B23] p-3">
+              {/* 20칸 천장 게이지 + 게임산업법 확률표 */}
+              <div
+                className={`rounded-[2px] border p-3 transition-colors ${
+                  isPityNear
+                    ? "border-amber-400/75 bg-gradient-to-r from-[#231A0D] via-[#1B1710] to-[#151B23] shadow-[0_0_24px_rgba(245,158,11,0.18)]"
+                    : "border-[#4A5B6E]/60 bg-[#151B23]"
+                }`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[#DFC186]">
-                    5성 명장 확정 천장까지 {remainToPity}회 ({player.gachaPityCount}/{activeRules.pityLimit})
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-[#F0D395]">
+                      5★ 확정까지 <strong className="text-amber-300">{remainToPity}</strong>회
+                    </span>
+                    <span className="rounded-[2px] border border-[#5B6D80]/60 bg-[#0F151C] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[#C9D5E3]">
+                      {player.gachaPityCount}/{activeRules.pityLimit}
+                    </span>
+                    {isPityNear && (
+                      <span className="animate-pulse rounded-full border border-amber-300/80 bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-200">
+                        🔥 천장 임박 · 5연차 내 5★ 확정
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => setShowRates((v) => !v)}
@@ -495,16 +512,45 @@ export function RecruitTavernModal({
                     확률표 {showRates ? "접기" : "보기"}
                   </button>
                 </div>
-                <div className="mt-2 h-1.5 w-full overflow-hidden bg-[#26313E]">
-                  <div
-                    className="h-full bg-gradient-to-r from-[#A8823D] via-[#DFC186] to-[#F5E2B5] transition-all"
-                    style={{ width: `${pityPct}%` }}
-                  />
+                <div
+                  className="mt-2 grid gap-1"
+                  style={{ gridTemplateColumns: `repeat(${activeRules.pityLimit}, minmax(0, 1fr))` }}
+                  aria-label={`천장 게이지 ${player.gachaPityCount}/${activeRules.pityLimit}`}
+                >
+                  {Array.from({ length: activeRules.pityLimit }).map((_, idx) => {
+                    const step = idx + 1;
+                    const filled = step <= player.gachaPityCount;
+                    const isFinal = step === activeRules.pityLimit;
+                    const isMilestone = step % 5 === 0;
+                    return (
+                      <div
+                        key={step}
+                        className={`h-2 rounded-[1px] transition-all ${
+                          filled
+                            ? isPityNear
+                              ? "bg-gradient-to-t from-amber-500 to-yellow-200 shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+                              : "bg-gradient-to-t from-[#A8823D] to-[#F5E2B5]"
+                            : isFinal
+                              ? "border border-amber-400/70 bg-amber-500/20"
+                              : isMilestone
+                                ? "bg-[#364658]"
+                                : "bg-[#232D3A]"
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+                <div className="mt-1 flex items-center justify-between text-[10px] font-semibold tabular-nums text-[#7F93A8]">
+                  <span>1</span>
+                  <span>5</span>
+                  <span>10</span>
+                  <span>15</span>
+                  <span className="font-black text-amber-300">★{activeRules.pityLimit}</span>
                 </div>
                 {showRates && (
                   <p className="mt-2 text-[11px] text-[#B6C3D1]">
-                    [{activeBanner.title}] 5성 명장 {(activeRules.rarity5Rate * 100).toFixed(0)}% (픽업 명장 70% 우대 ·{" "}
-                    {activeRules.pityLimit}회 100% 확정) · 4성 {(activeRules.rarity4Rate * 100).toFixed(0)}% · 3성{" "}
+                    [{activeBanner.title}] 5★ {(activeRules.rarity5Rate * 100).toFixed(0)}% (픽업 70% ·{" "}
+                    {activeRules.pityLimit}회 확정) · 4★ {(activeRules.rarity4Rate * 100).toFixed(0)}% · 3★{" "}
                     {(activeRules.rarity3Rate * 100).toFixed(0)}%
                   </p>
                 )}
