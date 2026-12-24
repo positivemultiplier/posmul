@@ -20,6 +20,8 @@ export const MUSE_SQUARE_ASSETS = {
 
   // 2. 성채 · 주성 · 막사 · 방어물 (512×512, 앵커 y=0.825)
   mainCastle: "/assets/muse-square/main-castle.png?v=2",
+  relocationPlot2x2: "/assets/muse-square/relocation-plot-2x2.png",
+  chokepointFortress2x2: "/assets/muse-square/chokepoint-fortress-2x2.png",
   cityLuoyang: "/assets/cities/city-luoyang-imperial.png",
   cityBuff: "/assets/cities/city-buff-fortress.png",
   cityStandard: "/assets/cities/city-standard-fortress.png",

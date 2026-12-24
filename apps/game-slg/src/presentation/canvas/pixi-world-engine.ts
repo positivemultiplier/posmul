@@ -91,6 +91,8 @@ const PIXI_MUSE_KEYS: ReadonlyArray<MuseSquareAssetKey> = [
   "terrainDesert",
   "terrainSnow",
   "mainCastle",
+  "relocationPlot2x2",
+  "chokepointFortress2x2",
   "cityLuoyang",
   "cityBuff",
   "cityStandard",
@@ -443,9 +445,9 @@ export class PixiWorldEngine {
         .neighbors()
         .some((n) => riverKeySet.has(n.key()));
       const tex = nearRiver
-        ? this.museTextures.bridge ?? this.museTextures.port ?? this.museTextures.gate
-        : this.museTextures.gate;
-      return tex ? { tex, widthMult: 0.82 } : null;
+        ? this.museTextures.bridge ?? this.museTextures.port ?? this.museTextures.chokepointFortress2x2 ?? this.museTextures.gate
+        : this.museTextures.chokepointFortress2x2 ?? this.museTextures.gate;
+      return tex ? { tex, widthMult: nearRiver ? 0.86 : 1.18 } : null;
     }
     if (terrain === "MOUNTAIN") {
       const tex = this.museTextures.terrainMountain;
