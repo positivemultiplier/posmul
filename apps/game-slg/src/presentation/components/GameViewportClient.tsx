@@ -544,7 +544,8 @@ export function GameViewportClient({
     marches: WorldSnapshotDto["activeMarches"];
     marchingSquadIds: Set<string>;
     capturingSquadCoords: Record<string, { readonly q: number; readonly r: number }>;
-  }>({ tilesByKey: {}, marches: [], marchingSquadIds: new Set(), capturingSquadCoords: {} });
+    squadAutoReturnById: Record<string, boolean>;
+  }>({ tilesByKey: {}, marches: [], marchingSquadIds: new Set(), capturingSquadCoords: {}, squadAutoReturnById: {} });
   const [localCapturingTiles, setLocalCapturingTiles] = useState<Record<string, TileCaptureProgressEntity>>({});
   const localCapturingTilesRef = useRef(localCapturingTiles);
   localCapturingTilesRef.current = localCapturingTiles;
@@ -584,9 +585,23 @@ export function GameViewportClient({
       ...overlay.marches.filter((m) => !existingMarchIds.has(m.id)),
     ];
     const mergedSquads = res.data.mySquads.map((sq) => {
-      if (overlay.marchingSquadIds.has(sq.id)) return { ...sq, status: "MARCHING" as const };
+      const hasPendingAutoRoad = (localAutoRoadChainsRef.current[sq.id]?.remainingSteps.length ?? 0) > 0;
+      const preservedAutoReturn = hasPendingAutoRoad
+        ? false
+        : (overlay.squadAutoReturnById[sq.id] ?? sq.autoReturn);
+      if (overlay.marchingSquadIds.has(sq.id)) {
+        return { ...sq, status: "MARCHING" as const, autoReturn: preservedAutoReturn };
+      }
       const capCoord = overlay.capturingSquadCoords[sq.id];
-      if (capCoord) return { ...sq, status: "GARRISONED" as const, currentQ: capCoord.q, currentR: capCoord.r };
+      if (capCoord) {
+        return {
+          ...sq,
+          status: "GARRISONED" as const,
+          currentQ: capCoord.q,
+          currentR: capCoord.r,
+          autoReturn: preservedAutoReturn,
+        };
+      }
       return sq;
     });
     setSnapshot({
@@ -1841,6 +1856,7 @@ export function GameViewportClient({
           if (targetTileAfter) overlay.tilesByKey[`${firstStep.q},${firstStep.r}`] = targetTileAfter;
           overlay.marches = [...overlay.marches.filter((m) => m.id !== res.march.id), res.march];
           overlay.marchingSquadIds.add(squadId);
+          overlay.squadAutoReturnById[squadId] = isMultiStep ? false : (autoReturn ?? true);
           if (isMultiStep) {
             localAutoRoadChainsRef.current[squadId] = {
               remainingSteps: roadPlan.steps.slice(1),
@@ -2063,6 +2079,9 @@ export function GameViewportClient({
                     if (stepTileAfter) {
                       mergedTilePatches[`${nextStep.q},${nextStep.r}`] = stepTileAfter;
                     }
+                    threeLaneLocalOverlayRef.current.squadAutoReturnById[sqId] = isLastStep
+                      ? chain.finalAutoReturn
+                      : false;
                     chain.remainingSteps = chain.remainingSteps.slice(1);
                     if (chain.remainingSteps.length === 0) {
                       delete localAutoRoadChainsRef.current[sqId];
