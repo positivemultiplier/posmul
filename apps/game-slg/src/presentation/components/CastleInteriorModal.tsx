@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRightLeft, ArrowUp, Building2, Clock, Compass, Crown, Hammer, HeartPulse, RefreshCw, Swords, Users, Zap } from "lucide-react";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import type {
@@ -60,6 +60,7 @@ import {
   getRecruitTroopsCost,
   type BuildingKey,
 } from "@/domain/value-objects/resource-bundle";
+import { getTroopCounterMultiplier, TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
 import { AcademyTechPanel, BlacksmithForgePanel } from "./AcademyAndForgePanel";
 import { CastleInnerLandPanel } from "./CastleInnerLandPanel";
@@ -98,6 +99,8 @@ interface CastleInteriorModalProps {
   readonly onResearchAcademy?: (techKey: AcademyTechKey) => void;
   readonly onForgeOrEnhance?: (params: { mode: "FORGE" | "ENHANCE" | "DISMANTLE"; equipmentId?: string | null; slot?: EquipmentSlot | null }) => void;
   readonly onOpenRelocation?: (tab: "RELOCATE" | "RESURGENCE") => void;
+  readonly onOpenSquadBarracks?: () => void;
+  readonly onOpenBattleReports?: () => void;
   readonly onClose: () => void;
 }
 
@@ -130,12 +133,37 @@ export function CastleInteriorModal({
   castleExtraLevels = { academy: 1, market: 1 }, activeCastleUpgrade = null,
   innerLandLevels = DEFAULT_INNER_LAND_LEVELS, innerLandTypes = DEFAULT_INNER_LAND_TYPES, tuntianUsed = 0, onBattleInnerLand, onExecuteInnerLandTuntian, onConvertInnerLand,
   onUpgradeBuilding, onStartCastleSixUpgrade, onInstantFinishCastleUpgrade, onRecruitTroops, onEmergencyDraft, onHealWounded, onMarketTrade, onRunExpedition,
-  onSetPolicy, onCollectTax, onAssignOfficer, onResearchAcademy, onForgeOrEnhance, onOpenRelocation, onClose: _onClose,
+  onSetPolicy, onCollectTax, onAssignOfficer, onResearchAcademy, onForgeOrEnhance, onOpenRelocation, onOpenSquadBarracks, onOpenBattleReports, onClose: _onClose,
 }: CastleInteriorModalProps) {
   const [tab, setTab] = useState<"CASTLE" | "INNER_LAND" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">(defaultTab);
   const [selectedKey, setSelectedKey] = useState<CastleSixBuildingKey>("hall");
   const [selectedPanoramaPlotId, setSelectedPanoramaPlotId] = useState<InnerLandPlotId | null>(null);
   const [focusInnerPlotId, setFocusInnerPlotId] = useState<InnerLandPlotId | null>(null);
+  const [selectedSquadId, setSelectedSquadId] = useState<string | null>(null);
+  const [skipMarchAnim, setSkipMarchAnim] = useState<boolean>(false);
+  const [activeInnerMarch, setActiveInnerMarch] = useState<{
+    readonly plotId: InnerLandPlotId;
+    readonly squadName: string;
+    readonly fromX: number;
+    readonly fromY: number;
+    readonly toX: number;
+    readonly toY: number;
+    readonly startedAtMs: number;
+    readonly durationMs: number;
+    readonly kind: "BATTLE" | "TUNTIAN";
+  } | null>(null);
+  const [marchProgress, setMarchProgress] = useState<number>(0);
+  const [innerClashFx, setInnerClashFx] = useState<{
+    readonly plotId: InnerLandPlotId;
+    readonly x: number;
+    readonly y: number;
+    readonly outcome?: "VICTORY" | "DEFEAT";
+    readonly title: string;
+    readonly subtitle: string;
+    readonly hasReport?: boolean;
+  } | null>(null);
+  const marchTimerRef = useRef<number | null>(null);
+  const clashTimerRef = useRef<number | null>(null);
   const nowMs = useSharedNowMs(500);
   const [sellType, setSellType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("WOOD");
   const [buyType, setBuyType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("IRON");
@@ -143,7 +171,99 @@ export function CastleInteriorModal({
   const normalizedInnerLevels = normalizeInnerLandLevels(innerLandLevels);
   const normalizedInnerTypes = normalizeInnerLandTypes(innerLandTypes);
   const selectedPanoramaPlot = selectedPanoramaPlotId ? getInnerLandPlotSpec(selectedPanoramaPlotId, normalizedInnerTypes) : null;
-  const quickIdleSquad = squads.find((s) => s.status === "IDLE" && s.troopsCount > 0) ?? squads[0] ?? null;
+  const quickIdleSquad =
+    (selectedSquadId ? squads.find((s) => s.id === selectedSquadId) : null) ??
+    squads.find((s) => s.status === "IDLE" && s.troopsCount > 0) ??
+    squads[0] ??
+    null;
+
+  useEffect(() => {
+    if (!activeInnerMarch) {
+      setMarchProgress(0);
+      return;
+    }
+    let rafId = 0;
+    const step = () => {
+      const elapsed = Date.now() - activeInnerMarch.startedAtMs;
+      const p = Math.max(0, Math.min(1, elapsed / activeInnerMarch.durationMs));
+      setMarchProgress(p);
+      if (p < 1) rafId = window.requestAnimationFrame(step);
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [activeInnerMarch]);
+
+  useEffect(() => {
+    return () => {
+      if (marchTimerRef.current !== null) window.clearTimeout(marchTimerRef.current);
+      if (clashTimerRef.current !== null) window.clearTimeout(clashTimerRef.current);
+    };
+  }, []);
+
+  const executeInnerPlotAction = (
+    plot: ReturnType<typeof getInnerLandPlotSpec>,
+    squad: SquadEntity,
+    kind: "BATTLE" | "TUNTIAN"
+  ) => {
+    const runNow = () => {
+      if (kind === "BATTLE" && onBattleInnerLand) {
+        soundEngine.playSwordClash();
+        const res = onBattleInnerLand(plot.id, squad.id);
+        if (res.ok) {
+          setInnerClashFx({
+            plotId: plot.id,
+            x: plot.panoramaX,
+            y: plot.panoramaY,
+            outcome: res.outcome === "VICTORY" ? "VICTORY" : "DEFEAT",
+            title: res.outcome === "VICTORY" ? `⚔️ Lv.${res.innerLandLevels?.[plot.id] ?? 1} 개간 승리!` : "⚔️ 개간 패배",
+            subtitle: res.message ?? "",
+            hasReport: Boolean(res.battleReport),
+          });
+          if (clashTimerRef.current !== null) window.clearTimeout(clashTimerRef.current);
+          clashTimerRef.current = window.setTimeout(() => setInnerClashFx(null), 3500);
+        }
+      } else if (kind === "TUNTIAN" && onExecuteInnerLandTuntian) {
+        const res = onExecuteInnerLandTuntian(plot.id, squad.id);
+        if (res.ok) {
+          setInnerClashFx({
+            plotId: plot.id,
+            x: plot.panoramaX,
+            y: plot.panoramaY,
+            outcome: "VICTORY",
+            title: `🌾 ${plot.shortName} 둔전 완료!`,
+            subtitle: res.message ?? "",
+            hasReport: false,
+          });
+          if (clashTimerRef.current !== null) window.clearTimeout(clashTimerRef.current);
+          clashTimerRef.current = window.setTimeout(() => setInnerClashFx(null), 3000);
+        }
+      }
+    };
+
+    if (skipMarchAnim) {
+      runNow();
+      return;
+    }
+
+    soundEngine.playClick();
+    const durationMs = 1350;
+    setActiveInnerMarch({
+      plotId: plot.id,
+      squadName: `${squad.slotIndex}부대`,
+      fromX: PANORAMA_BUILDING_POS.barracks.x,
+      fromY: PANORAMA_BUILDING_POS.barracks.y,
+      toX: plot.panoramaX,
+      toY: plot.panoramaY,
+      startedAtMs: Date.now(),
+      durationMs,
+      kind,
+    });
+    if (marchTimerRef.current !== null) window.clearTimeout(marchTimerRef.current);
+    marchTimerRef.current = window.setTimeout(() => {
+      setActiveInnerMarch(null);
+      runNow();
+    }, durationMs);
+  };
 
   const spec = CASTLE_SIX_BUILDINGS.find((b) => b.key === selectedKey) ?? CASTLE_SIX_BUILDINGS[0]!;
   const level = getCastleBuildingLevel(player, selectedKey, castleExtraLevels);
@@ -403,8 +523,57 @@ export function CastleInteriorModal({
             );
           })}
 
-          {/* 하단 플로팅 전각 증축 / 내성 토지 즉시 개간·둔전·변환 독 (파노라마 시야 보존) */}
-          <div className="absolute inset-x-3 bottom-3 z-20 mx-auto max-w-5xl rounded-[6px] border border-[#D4AF37]/60 bg-[#101620]/90 px-4 py-3 shadow-[0_14px_40px_rgba(0,0,0,0.85)] backdrop-blur-md">
+          {/* 내성 파노라마 부대 행군 경로 SVG & 이동 마커 + 쌍검 교전 충돌 이펙트 */}
+          {activeInnerMarch && (
+            <>
+              <svg
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+                className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+              >
+                <line
+                  x1={activeInnerMarch.fromX}
+                  y1={activeInnerMarch.fromY}
+                  x2={activeInnerMarch.toX}
+                  y2={activeInnerMarch.toY}
+                  stroke={activeInnerMarch.kind === "BATTLE" ? "#FACC15" : "#34D399"}
+                  strokeWidth="0.45"
+                  strokeDasharray="1.4 0.9"
+                  strokeOpacity="0.9"
+                />
+              </svg>
+              <div
+                style={{
+                  left: `${activeInnerMarch.fromX + (activeInnerMarch.toX - activeInnerMarch.fromX) * marchProgress}%`,
+                  top: `${activeInnerMarch.fromY + (activeInnerMarch.toY - activeInnerMarch.fromY) * marchProgress}%`,
+                }}
+                className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#FEF08A] bg-[#1D1508]/95 px-2.5 py-1 text-[11px] font-black text-[#FEF08A] shadow-[0_0_20px_rgba(250,204,21,0.85)]"
+              >
+                <span className="flex items-center gap-1 whitespace-nowrap">
+                  <span>{activeInnerMarch.kind === "BATTLE" ? "🐎⚔️" : "🌾"}</span>
+                  <span>{activeInnerMarch.squadName}</span>
+                </span>
+              </div>
+            </>
+          )}
+          {innerClashFx && (
+            <div
+              style={{ left: `${innerClashFx.x}%`, top: `${Math.max(12, innerClashFx.y - 7)}%` }}
+              className={`pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-md border px-3 py-1.5 text-center shadow-[0_0_28px_rgba(0,0,0,0.9)] backdrop-blur-md ${
+                innerClashFx.outcome === "DEFEAT"
+                  ? "border-rose-400/85 bg-rose-950/92 text-rose-100"
+                  : "border-[#FACC15] bg-[#1B160B]/95 text-[#FEF08A]"
+              }`}
+            >
+              <div className="text-xs font-black whitespace-nowrap">{innerClashFx.title}</div>
+              {innerClashFx.subtitle && (
+                <div className="text-[10px] font-bold text-white/90 whitespace-nowrap">{innerClashFx.subtitle}</div>
+              )}
+            </div>
+          )}
+
+          {/* 하단 플로팅 전각 전용 기능·증축 / 내성 토지 수비군 정찰·행군 출정 독 (파노라마 시야 보존) */}
+          <div className="absolute inset-x-3 bottom-3 z-20 mx-auto max-w-5xl rounded-[6px] border border-[#D4AF37]/60 bg-[#101620]/92 px-4 py-3 shadow-[0_14px_40px_rgba(0,0,0,0.85)] backdrop-blur-md">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               {selectedPanoramaPlot ? (
                 (() => {
@@ -418,9 +587,19 @@ export function CastleInteriorModal({
                   const otherResources = (["FOOD", "WOOD", "STONE", "IRON"] as const).filter(
                     (r) => r !== selectedPanoramaPlot.resourceType
                   );
+                  const counterMult = quickIdleSquad
+                    ? getTroopCounterMultiplier(quickIdleSquad.troopType, nextStage.troopType)
+                    : 1.0;
+                  const counterBadge =
+                    counterMult > 1.05
+                      ? { label: "상성 유리 ▲", cls: "border-emerald-400/60 bg-emerald-950/75 text-emerald-200" }
+                      : counterMult < 0.95
+                        ? { label: "상성 불리 ▼", cls: "border-rose-400/60 bg-rose-950/75 text-rose-200" }
+                        : { label: "상성 호각", cls: "border-slate-500/60 bg-slate-900/75 text-slate-200" };
+                  const isMarchingThis = activeInnerMarch !== null;
                   return (
                     <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
-                      <div className="space-y-0.5">
+                      <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-base">{selectedPanoramaPlot.icon}</span>
                           <span className="text-sm font-black text-[#FFF7E2]">{selectedPanoramaPlot.name}</span>
@@ -432,59 +611,108 @@ export function CastleInteriorModal({
                               +{curProd.toLocaleString()}/h
                             </span>
                           )}
+                          {!isPlotMax && (
+                            <span className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${counterBadge.cls}`}>
+                              {counterBadge.label}
+                            </span>
+                          )}
                         </div>
                         <p className="text-[11px] text-[#C8D1DC]">
                           {isPlotMax
                             ? "최고 레벨 달성 · 둔전 및 자원 변환으로 맞춤 자원 생산 가능"
-                            : `다음 Lv.${nextLv} 개간 수비군 ${nextStage.troops.toLocaleString()}명 · 승리 시 +${nextProd.toLocaleString()}/h · 무장 EXP +${nextStage.winExp}`}
+                            : `수비군: ${nextStage.defenderName} (${TROOP_LABELS[nextStage.troopType]} ${nextStage.troops.toLocaleString()}명) · 승리 시 +${nextProd.toLocaleString()}/h · EXP +${nextStage.winExp}`}
                         </p>
-                        {plotLv > 0 && onConvertInnerLand && (
-                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                            <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#DFC186]">
-                              <RefreshCw className="h-3 w-3" />
-                              변환(금화 {INNER_LAND_CONVERT_GOLD_COST}):
-                            </span>
-                            {otherResources.map((resKey) => {
-                              const meta = INNER_LAND_RESOURCE_META[resKey];
-                              return (
-                                <button
-                                  key={resKey}
-                                  type="button"
-                                  disabled={isPending || player.resources.gold < INNER_LAND_CONVERT_GOLD_COST}
-                                  onClick={() => onConvertInnerLand(selectedPanoramaPlot.id, resKey)}
-                                  className="rounded border border-sky-400/45 bg-sky-950/65 px-2 py-0.5 text-[10.5px] font-bold text-sky-100 hover:bg-sky-900/80 disabled:opacity-40"
-                                >
-                                  {meta.icon}{meta.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          {squads.length > 0 && (
+                            <div className="flex items-center gap-1">
+                              {squads.slice(0, 3).map((sq) => {
+                                const isActiveSq = quickIdleSquad?.id === sq.id;
+                                return (
+                                  <button
+                                    key={sq.id}
+                                    type="button"
+                                    onClick={() => setSelectedSquadId(sq.id)}
+                                    className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                                      isActiveSq
+                                        ? "border-[#FACC15] bg-[#2D2410] text-[#FEF08A]"
+                                        : "border-[#4A5B6E]/70 bg-[#17202C] text-[#B8C4D0] hover:text-white"
+                                    }`}
+                                  >
+                                    {sq.slotIndex}부대({TROOP_LABELS[sq.troopType]} {sq.troopsCount})
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                          <label className="inline-flex cursor-pointer items-center gap-1 text-[10.5px] font-bold text-[#B8C4D0] hover:text-white">
+                            <input
+                              type="checkbox"
+                              checked={skipMarchAnim}
+                              onChange={(e) => setSkipMarchAnim(e.target.checked)}
+                              className="h-3 w-3 accent-[#FACC15]"
+                            />
+                            ⚡ 모션 생략
+                          </label>
+                          {plotLv > 0 && onConvertInnerLand && (
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#DFC186]">
+                                <RefreshCw className="h-3 w-3" />
+                                변환(금화 {INNER_LAND_CONVERT_GOLD_COST}):
+                              </span>
+                              {otherResources.map((resKey) => {
+                                const meta = INNER_LAND_RESOURCE_META[resKey];
+                                return (
+                                  <button
+                                    key={resKey}
+                                    type="button"
+                                    disabled={isPending || isMarchingThis || player.resources.gold < INNER_LAND_CONVERT_GOLD_COST}
+                                    onClick={() => onConvertInnerLand(selectedPanoramaPlot.id, resKey)}
+                                    className="rounded border border-sky-400/45 bg-sky-950/65 px-2 py-0.5 text-[10.5px] font-bold text-sky-100 hover:bg-sky-900/80 disabled:opacity-40"
+                                  >
+                                    {meta.icon}{meta.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {!isPlotMax && onBattleInnerLand && (
                           <button
                             type="button"
-                            disabled={isPending || !quickIdleSquad}
+                            disabled={isPending || isMarchingThis || !quickIdleSquad}
                             onClick={() => {
-                              if (quickIdleSquad) onBattleInnerLand(selectedPanoramaPlot.id, quickIdleSquad.id);
+                              if (quickIdleSquad) executeInnerPlotAction(selectedPanoramaPlot, quickIdleSquad, "BATTLE");
                             }}
                             className="tactics-btn-gold inline-flex items-center gap-1 rounded-[3px] px-3 py-2 text-xs font-black disabled:opacity-40"
                           >
                             <Swords className="h-3.5 w-3.5" />
-                            Lv.{nextLv} 개간
+                            {isMarchingThis ? "출정 중..." : `Lv.${nextLv} 개간 출정`}
                           </button>
                         )}
                         {plotLv > 0 && onExecuteInnerLandTuntian && (
                           <button
                             type="button"
-                            disabled={isPending || !quickIdleSquad || tuntianRemaining <= 0}
+                            disabled={isPending || isMarchingThis || !quickIdleSquad || tuntianRemaining <= 0}
                             onClick={() => {
-                              if (quickIdleSquad) onExecuteInnerLandTuntian(selectedPanoramaPlot.id, quickIdleSquad.id);
+                              if (quickIdleSquad) executeInnerPlotAction(selectedPanoramaPlot, quickIdleSquad, "TUNTIAN");
                             }}
                             className="rounded-[3px] border border-emerald-400/60 bg-emerald-950/75 px-3 py-2 text-xs font-black text-emerald-100 hover:bg-emerald-900/80 disabled:opacity-40"
                           >
                             둔전 ({tuntianRemaining}/{MAX_DAILY_INNER_LAND_TUNTIAN})
+                          </button>
+                        )}
+                        {innerClashFx?.hasReport && onOpenBattleReports && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playClick();
+                              onOpenBattleReports();
+                            }}
+                            className="rounded-[3px] border border-amber-400/70 bg-amber-950/80 px-2.5 py-2 text-xs font-black text-amber-200 hover:bg-amber-900/80"
+                          >
+                            ▶ v3 리플레이
                           </button>
                         )}
                         <button
@@ -527,7 +755,55 @@ export function CastleInteriorModal({
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {selectedKey === "hall" && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            setTab("OFFICERS");
+                          }}
+                          className="rounded border border-emerald-400/55 bg-emerald-950/70 px-3 py-2 text-[11px] font-black text-emerald-100 hover:bg-emerald-900/80"
+                        >
+                          관직·징세
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            setTab("POLICY");
+                          }}
+                          className="rounded border border-sky-400/55 bg-sky-950/70 px-3 py-2 text-[11px] font-black text-sky-100 hover:bg-sky-900/80"
+                        >
+                          정책 수립
+                        </button>
+                      </>
+                    )}
+                    {selectedKey === "barracks" && onOpenSquadBarracks && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          onOpenSquadBarracks();
+                        }}
+                        className="rounded border border-emerald-400/55 bg-emerald-950/70 px-3 py-2 text-[11px] font-black text-emerald-100 hover:bg-emerald-900/80"
+                      >
+                        부대 편성·징병
+                      </button>
+                    )}
+                    {selectedKey === "academy" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setTab("ACADEMY");
+                        }}
+                        className="rounded border border-sky-400/55 bg-sky-950/70 px-3 py-2 text-[11px] font-black text-sky-100 hover:bg-sky-900/80"
+                      >
+                        태학 연구
+                      </button>
+                    )}
                     {selectedKey === "market" && (
                       <button
                         type="button"
@@ -535,10 +811,46 @@ export function CastleInteriorModal({
                           soundEngine.playClick();
                           setTab("MARKET");
                         }}
-                        className="rounded border border-emerald-400/50 bg-emerald-950/60 px-3 py-2 text-[11px] font-bold text-emerald-200 hover:bg-emerald-900/70"
+                        className="rounded border border-emerald-400/55 bg-emerald-950/70 px-3 py-2 text-[11px] font-black text-emerald-100 hover:bg-emerald-900/80"
                       >
-                        교역 ({Math.round(marketRatio * 100)}%)
+                        자원 교역 ({Math.round(marketRatio * 100)}%)
                       </button>
+                    )}
+                    {selectedKey === "warehouse" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setTab("FORGE");
+                        }}
+                        className="rounded border border-amber-400/55 bg-amber-950/70 px-3 py-2 text-[11px] font-black text-amber-100 hover:bg-amber-900/80"
+                      >
+                        대장간·장비
+                      </button>
+                    )}
+                    {selectedKey === "wall" && onOpenRelocation && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            onOpenRelocation("RELOCATE");
+                          }}
+                          className="rounded border border-emerald-400/55 bg-emerald-950/70 px-3 py-2 text-[11px] font-black text-emerald-100 hover:bg-emerald-900/80"
+                        >
+                          주성 이전
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            onOpenRelocation("RESURGENCE");
+                          }}
+                          className="rounded border border-amber-400/55 bg-amber-950/70 px-3 py-2 text-[11px] font-black text-amber-100 hover:bg-amber-900/80"
+                        >
+                          재기
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
@@ -550,7 +862,7 @@ export function CastleInteriorModal({
                           onUpgradeBuilding(spec.dbBuildingKey);
                         }
                       }}
-                      className={`tactics-btn-gold rounded-[3px] px-5 py-2 text-xs font-black disabled:opacity-40 ${canAffordSelectedBuilding ? "ring-1 ring-[#FEF08A]" : ""}`}
+                      className={`tactics-btn-gold rounded-[3px] px-4 py-2 text-xs font-black disabled:opacity-40 ${canAffordSelectedBuilding ? "ring-1 ring-[#FEF08A]" : ""}`}
                     >
                       {isMax ? "MAX" : activeCastleUpgrade ? "증축 중" : isPending ? "진행 중..." : "증축"}
                     </button>

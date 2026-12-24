@@ -249,6 +249,8 @@ interface GameModalLayerProps {
   readonly isGuestPreview?: boolean;
   readonly onResetGuestData?: () => void;
   readonly onOpenRelocation?: (tab: "RELOCATE" | "RESURGENCE") => void;
+  readonly onOpenSquadBarracks?: () => void;
+  readonly onOpenBattleReports?: () => void;
   readonly onCloseCastle: () => void;
   readonly onCloseModal: () => void;
 }
@@ -358,6 +360,8 @@ export function GameModalLayer({
   isGuestPreview = false,
   onResetGuestData,
   onOpenRelocation,
+  onOpenSquadBarracks,
+  onOpenBattleReports,
   onCloseCastle,
   onCloseModal,
 }: GameModalLayerProps) {
@@ -454,6 +458,8 @@ export function GameModalLayer({
           onResearchAcademy={sprint6.handleResearchAcademy}
           onForgeOrEnhance={sprint6.handleForgeOrEnhance}
           onOpenRelocation={onOpenRelocation}
+          onOpenSquadBarracks={onOpenSquadBarracks}
+          onOpenBattleReports={onOpenBattleReports}
           onClose={handleExitCastleWithMist}
         />
       )}

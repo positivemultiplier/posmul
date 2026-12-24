@@ -5030,6 +5030,11 @@ export function GameViewportClient({
           setModal("NONE");
           setRelocationModalTab(tab);
         }}
+        onOpenSquadBarracks={() => {
+          setSquadDefaultViewMode("SQUAD");
+          setModal("SQUAD");
+        }}
+        onOpenBattleReports={() => setModal("REPORTS")}
         onCloseCastle={() => { setCastleDefaultTab("CASTLE"); setModal("NONE"); }}
         onCloseModal={() => setModal("NONE")}
       />
