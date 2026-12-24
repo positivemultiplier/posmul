@@ -2317,10 +2317,10 @@ export function GameViewportClient({
               if (snapshot.myPlayer) {
                 setSelectedCoord(null);
                 setFocusCoord({
-                  q: snapshot.myPlayer.homeQ,
-                  r: snapshot.myPlayer.homeR,
+                  q: THREE_LANE_MY_HOME_COORD.q,
+                  r: THREE_LANE_MY_HOME_COORD.r,
                   centerSpan2x2: true,
-                  targetZoom: 1.55,
+                  targetZoom: 1.45,
                   nonce: Date.now(),
                 });
                 setCurrentZoomPct(155);
