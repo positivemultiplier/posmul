@@ -13,6 +13,7 @@ import { soundEngine } from "../assets/sound-engine";
 
 interface RightSquadsHudProps {
   readonly myPlayer?: PlayerEntity | null;
+  readonly homeCoord?: { readonly q: number; readonly r: number } | null;
   readonly squads: ReadonlyArray<SquadEntity>;
   readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
   readonly activeMarches: ReadonlyArray<MarchEntity>;
@@ -30,6 +31,7 @@ interface RightSquadsHudProps {
  */
 export function RightSquadsHud({
   myPlayer = null,
+  homeCoord = null,
   squads,
   myGenerals,
   activeMarches,
@@ -112,15 +114,19 @@ export function RightSquadsHud({
 
         const handlePortraitClick = () => {
           soundEngine.playClick();
+          const effectiveHomeQ = homeCoord?.q ?? myPlayer?.homeQ;
+          const effectiveHomeR = homeCoord?.r ?? myPlayer?.homeR;
           if (march) {
             onFocusCoord(
               march.actionType === "RETURN" ? march.originQ : march.targetQ,
               march.actionType === "RETURN" ? march.originR : march.targetR
             );
+          } else if (squad && squad.status === "GARRISONED" && squad.currentQ !== null && squad.currentR !== null) {
+            onFocusCoord(squad.currentQ, squad.currentR);
+          } else if (effectiveHomeQ !== undefined && effectiveHomeR !== undefined) {
+            onFocusCoord(effectiveHomeQ, effectiveHomeR);
           } else if (squad && squad.currentQ !== null && squad.currentR !== null) {
             onFocusCoord(squad.currentQ, squad.currentR);
-          } else if (myPlayer) {
-            onFocusCoord(myPlayer.homeQ, myPlayer.homeR);
           } else {
             onOpenSquadModal();
           }

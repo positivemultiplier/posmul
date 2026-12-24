@@ -498,6 +498,7 @@ export function useGuestPlayMode({
           marchQueueMeta: marchQueueMetaRef.current,
           loungeSelection: loungeRef.current,
           enableClashAndCapturePhases: true,
+          overrideHomeCoord: overrideHomeCoordRef.current,
           nowMs,
         });
         if (resolved.changed) {
@@ -568,6 +569,7 @@ export function useGuestPlayMode({
           tilePatches: workingTilePatches,
           squadStreaks: workingSquadStreaks,
           capturingTiles: workingCapturing,
+          overrideHomeCoord: overrideHomeCoordRef.current,
           nowMs,
         });
         if (capTick.changed) {
@@ -879,7 +881,7 @@ export function useGuestPlayMode({
   const handleRecallSquad = useCallback(
     (squadId: string) => {
       const hadRunningQueue = Boolean(commandQueuesRef.current[squadId]);
-      const res = guestRecallSquad(snapshotRef.current, squadId);
+      const res = guestRecallSquad(snapshotRef.current, squadId, Date.now(), overrideHomeCoordRef.current);
       if (res.ok) {
         if (hadRunningQueue) {
           setCommandQueues((prev) => {
@@ -1216,6 +1218,7 @@ export function useGuestPlayMode({
         snapshot: snapshotRef.current,
         capturingTiles: capturingTilesRef.current,
         tileKey,
+        overrideHomeCoord: overrideHomeCoordRef.current,
       });
       if (!res.ok) {
         showToast("err", res.message);

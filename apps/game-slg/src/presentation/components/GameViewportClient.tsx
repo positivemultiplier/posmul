@@ -1844,6 +1844,7 @@ export function GameViewportClient({
           cityPatches: {},
           squadStreaks: {},
           enableClashAndCapturePhases: false,
+          overrideHomeCoord: relocationState.homeCoord,
           nowMs: Date.now(),
         });
         if (!resolved.changed) return prev;
@@ -2751,12 +2752,22 @@ export function GameViewportClient({
       <div className="pointer-events-none fixed right-2 top-[108px] z-20 flex flex-col items-end sm:right-3 sm:top-[112px]">
         <RightSquadsHud
           myPlayer={snapshot.myPlayer}
+          homeCoord={relocationState.homeCoord}
           squads={snapshot.mySquads}
           myGenerals={season1Snapshot.myGenerals}
           activeMarches={snapshot.activeMarches}
           activeExpedition={guestPlay.activeExpedition}
           isPending={isPending}
-          onFocusCoord={(q, r) => focusMap(q, r)}
+          onFocusCoord={(q, r) => {
+            const isHome = q === relocationState.homeCoord.q && r === relocationState.homeCoord.r;
+            if (isHome) {
+              setSelectedCoord(null);
+              setFocusCoord({ q, r, centerSpan2x2: true, targetZoom: 1.35, nonce: Date.now() });
+              setAtHomeCastleView(true);
+            } else {
+              focusMap(q, r);
+            }
+          }}
           onOpenSquadModal={() => setModal("SQUAD")}
           onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
         />

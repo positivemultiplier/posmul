@@ -1321,6 +1321,8 @@ export function guestResolveArrivedMarches(params: {
   readonly loungeSelection?: SeasonLoungeSelection | null;
   /** Step 0: 런타임에서는 true(10초 교전 + 3분 점령 + 적 난입 + 전술 보정), 레거시 1회 호출 테스트는 기본 false 호환 */
   readonly enableClashAndCapturePhases?: boolean;
+  /** 3라인 확장 월드(120×120) 동적 주성 좌표 — 귀환·패배 후퇴·본성 대기 좌표 단일 출처 */
+  readonly overrideHomeCoord?: { readonly q: number; readonly r: number } | null;
   readonly nowMs?: number;
 }): {
   readonly snapshot: WorldSnapshotDto;
@@ -1392,6 +1394,8 @@ export function guestResolveArrivedMarches(params: {
 
   const seasonSpeed = Math.max(1, params.snapshot.season.speedMultiplier ?? 1);
   let nextPlayer: PlayerEntity = syncGuestPlayerResources(player, nowMs, seasonSpeed);
+  const effectiveHomeQ = params.overrideHomeCoord?.q ?? nextPlayer.homeQ;
+  const effectiveHomeR = params.overrideHomeCoord?.r ?? nextPlayer.homeR;
   let nextGenerals = [...params.snapshot.myGenerals];
   let nextSquads = [...params.snapshot.mySquads];
   let nextTiles = [...params.snapshot.tiles];
@@ -1535,7 +1539,7 @@ export function guestResolveArrivedMarches(params: {
     // 2) 전투 정산
     const tileIdx = nextTiles.findIndex((t) => t.q === march.targetQ && t.r === march.targetR);
     if (tileIdx < 0) {
-      nextSquads[squadIdx] = { ...squad, status: "IDLE", currentQ: nextPlayer.homeQ, currentR: nextPlayer.homeR };
+      nextSquads[squadIdx] = { ...squad, status: "IDLE", currentQ: effectiveHomeQ, currentR: effectiveHomeR };
       continue;
     }
     const tile = nextTiles[tileIdx]!;
@@ -1995,8 +1999,8 @@ export function guestResolveArrivedMarches(params: {
             actionType: "RETURN",
             originQ: tile.q,
             originR: tile.r,
-            targetQ: nextPlayer.homeQ,
-            targetR: nextPlayer.homeR,
+            targetQ: effectiveHomeQ,
+            targetR: effectiveHomeR,
             departedAt: new Date(nowMs).toISOString(),
             battleEndsAt: null,
             arrivesAt: new Date(nowMs + Math.round(retSec * 1000)).toISOString(),
@@ -2016,7 +2020,12 @@ export function guestResolveArrivedMarches(params: {
         shutdownStreakCount = brokenStreak.count;
       }
       delete nextStreaks[squad.id];
-      const returnDest = findNearestFriendlyFortOrHome(nextTiles, nextPlayer, tile.q, tile.r);
+      const returnDest = findNearestFriendlyFortOrHome(
+        nextTiles,
+        { ...nextPlayer, homeQ: effectiveHomeQ, homeR: effectiveHomeR },
+        tile.q,
+        tile.r
+      );
       const retDist = Math.max(1, new HexCoord(tile.q, tile.r).distanceTo(new HexCoord(returnDest.q, returnDest.r)));
       const rawScatterReturnSec = calculateUnifiedMarchDurationSeconds({
         distanceTiles: retDist,
@@ -2152,6 +2161,7 @@ export function guestTickCapturingTiles(params: {
   readonly tilePatches: Record<string, GuestTilePatch>;
   readonly squadStreaks: Record<string, GuestSquadStreakState>;
   readonly capturingTiles: Record<string, TileCaptureProgressEntity>;
+  readonly overrideHomeCoord?: { readonly q: number; readonly r: number } | null;
   readonly nowMs?: number;
 }): {
   readonly snapshot: WorldSnapshotDto;
@@ -2452,9 +2462,11 @@ export function guestTickCapturingTiles(params: {
       };
 
       if (cap.autoReturnAfterCapture) {
+        const effectiveHomeQ = params.overrideHomeCoord?.q ?? nextPlayer.homeQ;
+        const effectiveHomeR = params.overrideHomeCoord?.r ?? nextPlayer.homeR;
         const retDist = Math.max(
           1,
-          new HexCoord(cap.q, cap.r).distanceTo(new HexCoord(nextPlayer.homeQ, nextPlayer.homeR))
+          new HexCoord(cap.q, cap.r).distanceTo(new HexCoord(effectiveHomeQ, effectiveHomeR))
         );
         const retSec = Math.max(
           2.4,
@@ -2475,8 +2487,8 @@ export function guestTickCapturingTiles(params: {
           actionType: "RETURN",
           originQ: cap.q,
           originR: cap.r,
-          targetQ: nextPlayer.homeQ,
-          targetR: nextPlayer.homeR,
+          targetQ: effectiveHomeQ,
+          targetR: effectiveHomeR,
           departedAt: new Date(nowMs).toISOString(),
           battleEndsAt: null,
           arrivesAt: new Date(nowMs + Math.round(retSec * 1000)).toISOString(),
@@ -2557,6 +2569,7 @@ export function guestAbortTileCapture(params: {
   readonly snapshot: WorldSnapshotDto;
   readonly capturingTiles: Record<string, TileCaptureProgressEntity>;
   readonly tileKey: string;
+  readonly overrideHomeCoord?: { readonly q: number; readonly r: number } | null;
   readonly nowMs?: number;
 }): {
   readonly ok: boolean;
@@ -2574,9 +2587,11 @@ export function guestAbortTileCapture(params: {
   delete nextCapturing[params.tileKey];
 
   const seasonSpeed = Math.max(1, params.snapshot.season.speedMultiplier ?? 1);
+  const effectiveHomeQ = params.overrideHomeCoord?.q ?? player.homeQ;
+  const effectiveHomeR = params.overrideHomeCoord?.r ?? player.homeR;
   const retDist = Math.max(
     1,
-    new HexCoord(cap.q, cap.r).distanceTo(new HexCoord(player.homeQ, player.homeR))
+    new HexCoord(cap.q, cap.r).distanceTo(new HexCoord(effectiveHomeQ, effectiveHomeR))
   );
   const retSec = Math.max(
     2.4,
@@ -2597,8 +2612,8 @@ export function guestAbortTileCapture(params: {
     actionType: "RETURN",
     originQ: cap.q,
     originR: cap.r,
-    targetQ: player.homeQ,
-    targetR: player.homeR,
+    targetQ: effectiveHomeQ,
+    targetR: effectiveHomeR,
     departedAt: new Date(nowMs).toISOString(),
     battleEndsAt: null,
     arrivesAt: new Date(nowMs + Math.round(retSec * 1000)).toISOString(),
@@ -3127,7 +3142,8 @@ function findNearestFriendlyFortOrHome(
 export function guestRecallSquad(
   snapshot: WorldSnapshotDto,
   squadId: string,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  overrideHomeCoord?: { readonly q: number; readonly r: number } | null
 ): {
   readonly ok: true;
   readonly snapshot: WorldSnapshotDto;
@@ -3197,9 +3213,11 @@ export function guestRecallSquad(
       : `출발 10초 경과 · 체력 ${beforeStamina}/100 (환급 없음)`;
   }
 
+  const effectiveHomeQ = overrideHomeCoord?.q ?? player.homeQ;
+  const effectiveHomeR = overrideHomeCoord?.r ?? player.homeR;
   const returnDist = Math.max(
     1,
-    new HexCoord(originQ, originR).distanceTo(new HexCoord(player.homeQ, player.homeR))
+    new HexCoord(originQ, originR).distanceTo(new HexCoord(effectiveHomeQ, effectiveHomeR))
   );
   // A-1 · A-3 · 19차 #2: 진행한 거리만큼 6초/타일 ÷ 배속 귀환 시간 적용
   const retSec = calculateUnifiedMarchDurationSeconds({
@@ -3231,8 +3249,8 @@ export function guestRecallSquad(
     actionType: "RETURN",
     originQ,
     originR,
-    targetQ: player.homeQ,
-    targetR: player.homeR,
+    targetQ: effectiveHomeQ,
+    targetR: effectiveHomeR,
     departedAt: new Date(nowMs).toISOString(),
     battleEndsAt: null,
     arrivesAt: new Date(nowMs + Math.round(retSec * 1000)).toISOString(),
@@ -3248,15 +3266,15 @@ export function guestRecallSquad(
         id: `guest-cancel-report-${squad.id}-${nowMs}`,
         attackerPlayerId: player.id,
         defenderPlayerId: null,
-        targetQ: player.homeQ,
-        targetR: player.homeR,
+        targetQ: effectiveHomeQ,
+        targetR: effectiveHomeR,
         cityId: null,
         outcome: "DRAW",
         attackerLosses: 0,
         defenderLosses: 0,
         siegeDamage: 0,
         rounds: [],
-        summary: `[행군 취소 · 체력 환급] ${squad.name} (${existingMarch.targetQ},${existingMarch.targetR}) 행군 취소 — 체력 ${beforeStamina}→${afterStamina}/100 (+${refundedStamina} 환급) · 본성 (${player.homeQ},${player.homeR}) 복귀(${formatMarchSecondsLabel(retSec)}, ${returnDist}칸)`,
+        summary: `[행군 취소 · 체력 환급] ${squad.name} (${existingMarch.targetQ},${existingMarch.targetR}) 행군 취소 — 체력 ${beforeStamina}→${afterStamina}/100 (+${refundedStamina} 환급) · 본성 (${effectiveHomeQ},${effectiveHomeR}) 복귀(${formatMarchSecondsLabel(retSec)}, ${returnDist}칸)`,
         createdAt: new Date(nowMs).toISOString(),
       }
     : null;
