@@ -91,6 +91,9 @@ const PIXI_MUSE_KEYS: ReadonlyArray<MuseSquareAssetKey> = [
   "terrainDesert",
   "terrainSnow",
   "mainCastle",
+  "cityLuoyang",
+  "cityBuff",
+  "cityStandard",
   "castle",
   "gate",
   "wall",
@@ -102,6 +105,7 @@ const PIXI_MUSE_KEYS: ReadonlyArray<MuseSquareAssetKey> = [
   "farm",
   "resourceWood",
   "resourceIron",
+  "resourceStone",
   "bridge",
   "port",
 ];
@@ -429,8 +433,10 @@ export class PixiWorldEngine {
       return tex ? { tex, widthMult: 0.76 } : null;
     }
     if (terrain === "QUARRY") {
-      const tex = this.museTextures.resourceIron;
-      return tex ? { tex, widthMult: 0.74, tint: 0xd6d3d1 } : null;
+      const tex = this.museTextures.resourceStone ?? this.museTextures.resourceIron;
+      return tex
+        ? { tex, widthMult: 0.78, ...(this.museTextures.resourceStone ? {} : { tint: 0xd6d3d1 }) }
+        : null;
     }
     if (terrain === "PASS") {
       const nearRiver = new HexCoord(tile.q, tile.r)
@@ -803,9 +809,14 @@ export class PixiWorldEngine {
         fg.poly(auraVerts, true).stroke({ width: 2.6, color: coreColor, alpha: 0.96 });
       }
 
-      const tex = radius >= 2 ? this.museTextures.mainCastle : this.museTextures.castle ?? this.museTextures.mainCastle;
+      const tex =
+        city.tier === 1 || isCoreCity || radius >= 2
+          ? this.museTextures.cityLuoyang ?? this.museTextures.mainCastle
+          : isBuffCity
+            ? this.museTextures.cityBuff ?? this.museTextures.castle ?? this.museTextures.mainCastle
+            : this.museTextures.cityStandard ?? this.museTextures.castle ?? this.museTextures.mainCastle;
       if (tex) {
-        const spanTiles = radius >= 2 ? 2.05 : 1.32;
+        const spanTiles = radius >= 2 ? 2.15 : isBuffCity ? 1.48 : 1.38;
         const anchorY = y + TILE_H * (radius >= 2 ? 0.56 : 0.38);
 
         const sprite = this.structurePool.acquire(tex);
@@ -814,7 +825,6 @@ export class PixiWorldEngine {
         sprite.y = anchorY;
         const scale = (TILE_W * spanTiles) / tex.width;
         sprite.scale.set(scale, scale);
-        if (city.tier === 1) sprite.tint = 0xfff8dc;
         this.layerStructures.addChild(sprite);
       }
     }

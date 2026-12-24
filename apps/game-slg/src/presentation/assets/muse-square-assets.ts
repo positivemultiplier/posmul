@@ -18,8 +18,11 @@ export const MUSE_SQUARE_ASSETS = {
   terrainDesert: "/assets/muse-square/terrain-desert.png",
   terrainSnow: "/assets/muse-square/terrain-snow.png",
 
-  // 2. 성채 · 주성 · 막사 · 방어물 7종 (512×512, 앵커 y=0.825)
-  mainCastle: "/assets/muse-square/main-castle.png",
+  // 2. 성채 · 주성 · 막사 · 방어물 (512×512, 앵커 y=0.825)
+  mainCastle: "/assets/muse-square/main-castle.png?v=2",
+  cityLuoyang: "/assets/cities/city-luoyang-imperial.png",
+  cityBuff: "/assets/cities/city-buff-fortress.png",
+  cityStandard: "/assets/cities/city-standard-fortress.png",
   castle: "/assets/muse-square/castle.png",
   gate: "/assets/muse-square/gate.png",
   wall: "/assets/muse-square/wall.png",
@@ -28,11 +31,12 @@ export const MUSE_SQUARE_ASSETS = {
   campConstruction: "/assets/muse-square/camp-construction.png",
   campDestroyed: "/assets/muse-square/camp-destroyed.png",
 
-  // 3. 자원지 · 촌락 · 수상 거점 6종 (512×512, 앵커 y=0.825)
+  // 3. 자원지 · 촌락 · 수상 거점 (512×512, 앵커 y=0.825)
   village: "/assets/muse-square/village.png",
-  farm: "/assets/muse-square/farm.png",
-  resourceWood: "/assets/muse-square/resource-wood.png",
-  resourceIron: "/assets/muse-square/resource-iron.png",
+  farm: "/assets/muse-square/farm.png?v=2",
+  resourceWood: "/assets/muse-square/resource-wood.png?v=2",
+  resourceIron: "/assets/muse-square/resource-iron.png?v=2",
+  resourceStone: "/assets/muse-square/resource-stone.png",
   bridge: "/assets/muse-square/bridge.png",
   port: "/assets/muse-square/port.png",
 
