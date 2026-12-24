@@ -373,9 +373,9 @@ export function SquadBarracksModal({
                       key={sq.id}
                       type="button"
                       onClick={() => selectSquadTab(sq)}
-                      className={`relative py-2 text-xs font-bold transition ${active
-                        ? "tactics-btn-gold"
-                        : "border-r border-[#4A5B6E]/40 text-[#AEBBC9] hover:bg-[#242F3C] hover:text-white"
+                      className={`relative py-2 text-xs font-black transition ${active
+                        ? "tactics-btn-gold !text-[#1A1308]"
+                        : "border-r border-[#4A5B6E]/40 text-[#D8E2EC] hover:bg-[#242F3C] hover:text-white"
                         }`}
                     >
                       부대 {idx + 1}

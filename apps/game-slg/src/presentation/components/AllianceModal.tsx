@@ -641,6 +641,7 @@ export function AllianceModal({
           {/* 4계층 살아있는 AI 생태계 · 중립 군벌 외교 서신 */}
           <AiWarlordDiplomacyPanel
             isGuestPreview={isGuestPreview}
+            myFactionId={player?.loungeFaction ?? null}
             aiDiplomacyState={aiDiplomacyState}
             onGuestDiplomacyCard={onGuestDiplomacyCard}
           />

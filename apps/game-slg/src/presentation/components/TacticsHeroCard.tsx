@@ -310,7 +310,7 @@ export function TacticsHeroCard({
       )}
 
       {/* 좌상단 세력 깃발 리본 + 병종 원형 마크 */}
-      <div className="pointer-events-none absolute left-0 top-0 flex flex-col items-center">
+      <div className="pointer-events-none absolute left-0 top-0 z-[2] flex flex-col items-center">
         <div
           className={`flex h-6 w-5 items-center justify-center border-b border-r text-[11px] font-bold shadow-md ${fStyle.ribbonBg}`}
         >
@@ -322,7 +322,7 @@ export function TacticsHeroCard({
       </div>
 
       {/* 우상단 S / Ex 세리프 이탤릭 골드 휘장 */}
-      <div className="pointer-events-none absolute right-1.5 top-1">
+      <div className="pointer-events-none absolute right-1.5 top-1 z-[2]">
         <span
           className={`font-serif italic font-bold leading-none drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] ${
             compact ? "text-xs" : "text-sm"
@@ -340,13 +340,13 @@ export function TacticsHeroCard({
 
       {/* 미획득 가로 띠 */}
       {!owned && (
-        <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 bg-black/68 py-1 text-center text-[11px] font-medium tracking-wide text-stone-200">
+        <div className="pointer-events-none absolute inset-x-0 top-1/2 z-[2] -translate-y-1/2 bg-black/68 py-1 text-center text-[11px] font-medium tracking-wide text-stone-200">
           미획득
         </div>
       )}
 
       {/* 하단 각성 보석 + 황금 그라데이션 이름 띠 */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#241709]/95 via-[#74511E]/72 to-transparent px-1.5 pb-1 pt-6">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-[#241709]/95 via-[#74511E]/72 to-transparent px-1.5 pb-1 pt-6">
         {awakeningCount > 0 && (
           <div className="mb-0.5 flex items-center justify-center gap-0.5">
             {Array.from({ length: awakeningCount }).map((_, idx) => (

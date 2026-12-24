@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowRightLeft, ArrowUp, Building2, Clock, Compass, Crown, Hammer, HeartPulse, LogOut, Sparkles, Users, Zap } from "lucide-react";
+import { ArrowRightLeft, ArrowUp, Building2, Clock, Compass, Crown, Hammer, HeartPulse, Sparkles, Users, Zap } from "lucide-react";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import type {
   AcademyTechKey,
@@ -120,7 +120,7 @@ export function CastleInteriorModal({
   season, player, squads = [], activeMarches = [], activeExpedition = null, generals = [], equipments = [], isPending, defaultTab = "CASTLE", lastExpedition,
   castleExtraLevels = { academy: 1, market: 1 }, activeCastleUpgrade = null,
   onUpgradeBuilding, onStartCastleSixUpgrade, onInstantFinishCastleUpgrade, onRecruitTroops, onEmergencyDraft, onHealWounded, onMarketTrade, onRunExpedition,
-  onSetPolicy, onCollectTax, onAssignOfficer, onResearchAcademy, onForgeOrEnhance, onOpenRelocation, onClose,
+  onSetPolicy, onCollectTax, onAssignOfficer, onResearchAcademy, onForgeOrEnhance, onOpenRelocation, onClose: _onClose,
 }: CastleInteriorModalProps) {
   const [tab, setTab] = useState<"CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">(defaultTab);
   const [selectedKey, setSelectedKey] = useState<CastleSixBuildingKey>("hall");
@@ -300,17 +300,6 @@ export function CastleInteriorModal({
               </button>
             </div>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onClose();
-            }}
-            className="inline-flex items-center gap-1.5 rounded-[3px] border border-[#F0D395]/75 bg-gradient-to-b from-[#1E3A5F] to-[#132640] px-3.5 py-1.5 text-xs font-black text-[#FEF08A] shadow-lg transition hover:brightness-115"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            출성
-          </button>
         </div>
       </header>
 
@@ -478,7 +467,7 @@ export function CastleInteriorModal({
                       </span>
                       {!isMax && (
                         <span className="rounded border border-sky-400/45 bg-sky-950/60 px-2 py-0.5 font-mono text-[10.5px] font-bold text-sky-200">
-                          ⏱ {upgradeTiming.effectiveSec}초
+                          {onStartCastleSixUpgrade ? `⏱ ${upgradeTiming.effectiveSec}초` : "⚡ 즉시 증축"}
                         </span>
                       )}
                     </div>

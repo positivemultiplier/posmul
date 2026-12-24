@@ -34,7 +34,7 @@ const CHANNEL_BADGE: Readonly<Record<ChatChannel, { readonly label: string; read
   },
 };
 
-const COORD_REGEX = /\((\d{1,2})\s*,\s*(\d{1,2})\)/g;
+const COORD_REGEX = /\((\d{1,3})\s*,\s*(\d{1,3})\)/g;
 
 /** 데모·초기 동맹 채팅에 좌표 링크가 즉시 보이도록 하는 기본 동맹 지령 메시지 */
 const DEFAULT_ALLIANCE_COORD_MESSAGES: ReadonlyArray<ChatMessageEntity> = [
@@ -46,7 +46,7 @@ const DEFAULT_ALLIANCE_COORD_MESSAGES: ReadonlyArray<ChatMessageEntity> = [
     senderPlayerId: null,
     senderNickname: "제갈량",
     senderTag: "촉",
-    message: "공병대 (20, 20) 낙양 공성 도로 집결 바랍니다!",
+    message: "공병대 (60, 60) 낙양 공성 도로 집결 바랍니다!",
     createdAt: new Date().toISOString(),
   },
   {
@@ -57,7 +57,7 @@ const DEFAULT_ALLIANCE_COORD_MESSAGES: ReadonlyArray<ChatMessageEntity> = [
     senderPlayerId: null,
     senderNickname: "관우",
     senderTag: "촉",
-    message: "관문 방어선 (16, 18) 충차 호위 합류 완료.",
+    message: "서주 관문 방어선 (32, 86) 충차 호위 합류 완료.",
     createdAt: new Date().toISOString(),
   },
 ];
@@ -283,7 +283,7 @@ export function ChatDrawerWidget({
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="메시지 또는 (20, 20) 좌표 입력..."
+          placeholder="메시지 또는 (60, 60) 좌표 입력..."
           className="min-w-0 flex-1 rounded border border-slate-600/80 bg-[#0D131C] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-[#DFC186] focus:outline-none"
         />
         <button

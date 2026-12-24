@@ -422,7 +422,7 @@ export function applyGuestPreviewSnapshot(snapshot: WorldSnapshotDto): WorldSnap
                 leaderPlayerId: "ai-shu-leader",
                 totalDonatedKrw: 1850000,
                 memberCount: 14,
-                notice: "공병대·운송대 낙양 (20, 20) 공성 도로 합동 집결 중!",
+                notice: "공병대·운송대 낙양 (60, 60) 공성 도로 합동 집결 중!",
               },
               {
                 id: "guest-ally-wei",

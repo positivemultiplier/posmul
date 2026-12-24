@@ -4183,7 +4183,7 @@ export function guestJoinAlliance(
     senderPlayerId: player.id,
     senderNickname: player.nickname,
     senderTag: target.tag,
-    message: `[${target.name}] 동맹에 합류했습니다! 집결 좌표 (20, 20) 확인 바랍니다.`,
+    message: `[${target.name}] 동맹에 합류했습니다! 집결 좌표 (60, 60) 확인 바랍니다.`,
     createdAt: new Date().toISOString(),
   };
 

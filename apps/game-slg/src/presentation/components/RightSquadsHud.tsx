@@ -100,6 +100,10 @@ export function RightSquadsHud({
 
         const handlePortraitClick = () => {
           soundEngine.playClick();
+          if (!squad || !squad.commanderPgId) {
+            onOpenSquadModal();
+            return;
+          }
           const effectiveHomeQ = homeCoord?.q ?? myPlayer?.homeQ;
           const effectiveHomeR = homeCoord?.r ?? myPlayer?.homeR;
           if (march) {
@@ -107,11 +111,11 @@ export function RightSquadsHud({
               march.actionType === "RETURN" ? march.originQ : march.targetQ,
               march.actionType === "RETURN" ? march.originR : march.targetR
             );
-          } else if (squad && squad.status === "GARRISONED" && squad.currentQ !== null && squad.currentR !== null) {
+          } else if (squad.status === "GARRISONED" && squad.currentQ !== null && squad.currentR !== null) {
             onFocusCoord(squad.currentQ, squad.currentR);
           } else if (effectiveHomeQ !== undefined && effectiveHomeR !== undefined) {
             onFocusCoord(effectiveHomeQ, effectiveHomeR);
-          } else if (squad && squad.currentQ !== null && squad.currentR !== null) {
+          } else if (squad.currentQ !== null && squad.currentR !== null) {
             onFocusCoord(squad.currentQ, squad.currentR);
           } else {
             onOpenSquadModal();
@@ -127,7 +131,9 @@ export function RightSquadsHud({
               className="group relative flex flex-col items-center focus:outline-none"
             >
               <span className="pointer-events-none invisible absolute right-full top-1/2 z-50 mr-2 -translate-y-1/2 whitespace-nowrap rounded border border-[#DFC186]/70 bg-[#0E141D]/95 px-2 py-1 text-[10px] font-bold text-[#FFF7E2] opacity-0 shadow-[0_4px_16px_rgba(0,0,0,0.85)] transition-opacity duration-150 group-hover:visible group-hover:opacity-100">
-                {displayName} · ⚡{stamina} · {statusLabel}
+                {squad && !squad.commanderPgId
+                  ? `${displayName} · 미편성 · 클릭해 부대 편성`
+                  : `${displayName} · ⚡${stamina} · ${statusLabel}`}
               </span>
               <div
                 className={`relative h-11 w-11 overflow-hidden rounded-full border-2 bg-[#171F28] shadow-[0_4px_12px_rgba(0,0,0,0.8)] transition group-hover:scale-105 ${

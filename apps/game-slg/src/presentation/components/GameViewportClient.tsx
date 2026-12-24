@@ -960,26 +960,26 @@ export function GameViewportClient({
     () =>
       buildAmbientAiBattlefield({
         seasonId: snapshot.season.id,
-        centerQ: snapshot.myPlayer?.homeQ ?? 20,
-        centerR: snapshot.myPlayer?.homeR ?? 20,
+        centerQ: relocationState.homeCoord.q,
+        centerR: relocationState.homeCoord.r,
         tiles: snapshot.tiles,
         players: snapshot.players,
         cities: snapshot.cities,
         nowMs: ambientNowMs,
         radius: 12,
       }),
-    [snapshot.season.id, snapshot.myPlayer?.homeQ, snapshot.myPlayer?.homeR, snapshot.tiles, snapshot.players, snapshot.cities, ambientNowMs]
+    [snapshot.season.id, relocationState.homeCoord.q, relocationState.homeCoord.r, snapshot.tiles, snapshot.players, snapshot.cities, ambientNowMs]
   );
 
   const firstLoopTarget = useMemo(
     () =>
       findFirstLoopTargetTile({
         tiles: snapshot.tiles,
-        homeQ: snapshot.myPlayer?.homeQ ?? 15,
-        homeR: snapshot.myPlayer?.homeR ?? 16,
+        homeQ: relocationState.homeCoord.q,
+        homeR: relocationState.homeCoord.r,
         myPlayerId: snapshot.myPlayer?.id ?? null,
       }),
-    [snapshot.tiles, snapshot.myPlayer?.homeQ, snapshot.myPlayer?.homeR, snapshot.myPlayer?.id]
+    [snapshot.tiles, relocationState.homeCoord.q, relocationState.homeCoord.r, snapshot.myPlayer?.id]
   );
 
   const isFirstSessionActive = loopStep !== "COMPLETED";
@@ -1471,9 +1471,6 @@ export function GameViewportClient({
     const set = new Set<string>();
     if (!snapshot.myPlayer) return set;
     for (const pt of getMainCastleFootprintCoords(relocationState.homeCoord.q, relocationState.homeCoord.r)) {
-      set.add(`${pt.q},${pt.r}`);
-    }
-    for (const pt of getMainCastleFootprintCoords(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)) {
       set.add(`${pt.q},${pt.r}`);
     }
     for (const t of snapshot.tiles) {
@@ -2185,15 +2182,15 @@ export function GameViewportClient({
     const best = findBestFrontlineGarrisonCoord({
       tiles: snapshot.tiles,
       myPlayerId: snapshot.myPlayer.id,
-      homeQ: snapshot.myPlayer.homeQ,
-      homeR: snapshot.myPlayer.homeR,
+      homeQ: relocationState.homeCoord.q,
+      homeR: relocationState.homeCoord.r,
     });
     if (!best) {
       showToast("err", "적 주둔 방어선을 배치할 인접 전선 타일을 찾지 못했습니다.");
       return;
     }
     handleSpawnEnemyGarrisonAt(best.q, best.r, "STANDARD");
-  }, [snapshot.myPlayer, snapshot.tiles, handleSpawnEnemyGarrisonAt, showToast]);
+  }, [snapshot.myPlayer, snapshot.tiles, relocationState.homeCoord.q, relocationState.homeCoord.r, handleSpawnEnemyGarrisonAt, showToast]);
 
   const handleBreakthroughStack = useCallback(
     (squadId: string, q: number, r: number) => {
@@ -2216,9 +2213,9 @@ export function GameViewportClient({
       const leadName = leadPg.general.name;
       const leadPortrait = resolveGeneralPortraitUrl(leadPg.general);
       const originQ =
-        squad.status === "GARRISONED" && squad.currentQ !== null ? squad.currentQ : snapshot.myPlayer.homeQ;
+        squad.status === "GARRISONED" && squad.currentQ !== null ? squad.currentQ : relocationState.homeCoord.q;
       const originR =
-        squad.status === "GARRISONED" && squad.currentR !== null ? squad.currentR : snapshot.myPlayer.homeR;
+        squad.status === "GARRISONED" && squad.currentR !== null ? squad.currentR : relocationState.homeCoord.r;
 
       const res = simulateGarrisonBreakthrough({
         stack,
@@ -3212,6 +3209,16 @@ export function GameViewportClient({
             myPlayer={snapshot.myPlayer}
             mySquads={snapshot.mySquads}
             isPending={isPending}
+            plotCooldownLabel={(() => {
+              const last = relocationState.lastPlotBuiltAtMs;
+              if (!last) return null;
+              const remainMs = last + 4 * 60 * 60 * 1000 - Date.now();
+              if (remainMs <= 0) return null;
+              const mins = Math.ceil(remainMs / 60_000);
+              const h = Math.floor(mins / 60);
+              const m = mins % 60;
+              return h > 0 ? `${h}시간 ${m}분` : `${m}분`;
+            })()}
             onOccupyTile={(squadId, q, r) => {
               dispatchUnifiedMarch(
                 squadId,
@@ -3523,7 +3530,7 @@ export function GameViewportClient({
                       roleId,
                       starterGeneralCode: choice.code,
                     }),
-                  `DB에 [${getSeasonFactionSpec(factionId).shortName} · ${getSeasonRoleSpec(roleId).name}] 세력·역할을 저장했습니다.`
+                  `[${getSeasonFactionSpec(factionId).shortName} · ${getSeasonRoleSpec(roleId).name}] 세력·역할로 참전 준비를 마쳤습니다.`
                 );
               }
               setStarterGeneral(choice);
@@ -3835,13 +3842,17 @@ export function GameViewportClient({
       {/* F-11~14: 천하지도 전체 화면 모달 (성지·전투·동맹·개인 탭 / 9종 필터 / 동맹·진영 색상 토글 / 좌표 이동) */}
       <WorldAtlasModal
         open={worldAtlasOpen}
-        mapSize={snapshot.season.mapSize}
-        tiles={snapshot.tiles}
-        cities={snapshot.cities}
-        players={snapshot.players}
+        mapSize={120}
+        tiles={threeLaneStreamedTiles}
+        cities={threeLaneCityEntities}
+        players={threeLaneWorldPlayers}
         alliances={snapshot.alliances}
         activeMarches={combinedActiveMarches}
-        myPlayer={snapshot.myPlayer}
+        myPlayer={
+          snapshot.myPlayer
+            ? { ...snapshot.myPlayer, homeQ: relocationState.homeCoord.q, homeR: relocationState.homeCoord.r }
+            : null
+        }
         onJumpToCoord={(q, r) => focusMap(q, r)}
         onClose={() => setWorldAtlasOpen(false)}
       />
@@ -4132,7 +4143,7 @@ export function GameViewportClient({
           if (firstLoopTarget) {
             focusMap(firstLoopTarget.q, firstLoopTarget.r);
           } else if (snapshot.myPlayer) {
-            focusMap(snapshot.myPlayer.homeQ + 2, snapshot.myPlayer.homeR);
+            focusMap(relocationState.homeCoord.q + 2, relocationState.homeCoord.r);
           }
           showToast("ok", "🎯 목표 타일을 선택했습니다! [개척 출진] 버튼을 눌러 실제 전투를 진행하세요.");
         }}
@@ -4168,7 +4179,7 @@ export function GameViewportClient({
                     (t) => t.q === m.targetQ && t.r === m.targetR
                   );
                   const isTargetingMe =
-                    (m.targetQ === snapshot.myPlayer.homeQ && m.targetR === snapshot.myPlayer.homeR) ||
+                    (m.targetQ === relocationState.homeCoord.q && m.targetR === relocationState.homeCoord.r) ||
                     targetTile?.ownerPlayerId === snapshot.myPlayer.id;
                   return isTargetingMe;
                 })
@@ -4329,7 +4340,7 @@ export function GameViewportClient({
             (data) => {
               setModal("NONE");
               setLoopStep("FIRST_TARGET");
-              if (data.myPlayer) focusMap(data.myPlayer.homeQ, data.myPlayer.homeR);
+              if (data.myPlayer) focusMap(relocationState.homeCoord.q, relocationState.homeCoord.r);
             }
           )
         }

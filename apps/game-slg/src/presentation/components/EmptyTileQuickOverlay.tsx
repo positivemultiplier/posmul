@@ -35,6 +35,7 @@ interface EmptyTileQuickOverlayProps {
   readonly myPlayer: PlayerEntity | null;
   readonly mySquads: ReadonlyArray<SquadEntity>;
   readonly isPending: boolean;
+  readonly plotCooldownLabel?: string | null;
   readonly onOccupyTile: (squadId: string, q: number, r: number) => void;
   readonly onMarchTile: (squadId: string, q: number, r: number) => void;
   readonly onStartPlot: (q: number, r: number) => void;
@@ -61,6 +62,7 @@ export function EmptyTileQuickOverlay({
   myPlayer,
   mySquads,
   isPending,
+  plotCooldownLabel = null,
   onOccupyTile,
   onMarchTile,
   onStartPlot,
@@ -89,8 +91,18 @@ export function EmptyTileQuickOverlay({
     tile.terrain === "PLAIN" && tile.resourceLevel <= 3
       ? "공터"
       : `${TERRAIN_LABEL[tile.terrain] ?? "공터"} Lv.${tile.resourceLevel}`;
+  const yieldLabel =
+    tile.terrain === "FARM"
+      ? "군량"
+      : tile.terrain === "FOREST"
+        ? "목재"
+        : tile.terrain === "IRON"
+          ? "철광"
+          : tile.terrain === "QUARRY"
+            ? "석재"
+            : "개척 산출";
   const hourlyYield = Math.max(100, tile.resourceLevel * 100);
-  const canBuildPlot = tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER";
+  const canBuildPlot = tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && !plotCooldownLabel;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-[30] flex flex-col items-center px-3 pb-1 md:pr-44">
@@ -141,7 +153,7 @@ export function EmptyTileQuickOverlay({
             <div className="flex items-center justify-between text-[12px]">
               <span className="flex items-center gap-1.5 text-[#C7D1DC]">
                 <Wheat className="h-3.5 w-3.5 text-amber-300" />
-                군량
+                {yieldLabel}
               </span>
               <span className="font-mono font-bold text-[#FFF3D1]">
                 {hourlyYield.toLocaleString()}/시간
@@ -226,7 +238,9 @@ export function EmptyTileQuickOverlay({
                 <Hammer className="h-4 w-4 text-[#F3D28B]" />
                 <span>부지</span>
               </span>
-              <span className="text-[10px] font-bold text-amber-200/85">주성 이전 · 30분</span>
+              <span className="text-[10px] font-bold text-amber-200/85">
+                {plotCooldownLabel ? `쿨타임 ${plotCooldownLabel}` : "주성 이전 · 30분"}
+              </span>
             </button>
           </div>
         </div>
