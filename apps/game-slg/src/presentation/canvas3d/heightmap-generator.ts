@@ -2,7 +2,7 @@ import { clamp, lerp, smoothstep } from "./math3d";
 
 export type SeasonBiomeId = "zhongyuan" | "chibi" | "northern";
 
-export type AllianceOwner = 0 | 1 | 2 | 3; // 0=중립, 1=촉한(금/노랑), 2=조위(보라), 3=손오(파랑)
+export type AllianceOwner = 0 | 1 | 2 | 3; // 0=중립, 1=촉한(금), 2=조위(보라), 3=손오(파랑)
 
 export type TileStructureKind =
   | "NONE"
@@ -11,7 +11,13 @@ export type TileStructureKind =
   | "RESOURCE_IRON"
   | "RESOURCE_STONE"
   | "FORTRESS"
-  | "CAPITAL";
+  | "CAPITAL"
+  | "BRIDGE";
+
+export const CONTINENT_GRID_COUNT = 1024; // 1,024 x 1,024 = 1,048,576 tiles (104만 칸)
+export const TILE_WORLD_SIZE = 2.0;
+export const CONTINENT_WORLD_SIZE = CONTINENT_GRID_COUNT * TILE_WORLD_SIZE; // 2048.0
+export const STREAM_PATCH_TILES = 84; // Active GPU streaming window = 84x84 tiles around camera
 
 export interface SeasonBiomeConfig {
   readonly id: SeasonBiomeId;
@@ -21,7 +27,6 @@ export interface SeasonBiomeConfig {
   readonly waterLevel: number;
   readonly snowLine: number;
   readonly fogColor: [number, number, number];
-  readonly skyTop: [number, number, number];
   readonly grassColorA: [number, number, number];
   readonly grassColorB: [number, number, number];
   readonly dirtColor: [number, number, number];
@@ -35,31 +40,29 @@ export interface SeasonBiomeConfig {
 export const SEASON_BIOMES: Record<SeasonBiomeId, SeasonBiomeConfig> = {
   zhongyuan: {
     id: "zhongyuan",
-    name: "시즌 1 · 중원 산맥",
-    subtitle: "험준한 중앙 산맥과 비옥한 평원 영토전 (천하결전 오마주)",
+    name: "시즌 1 · 중원 3라인",
+    subtitle: "연결 산맥으로 나뉜 탑·미드·바텀 3전선 + 남부 대하 교량전 (104만 칸)",
     seed: 202604,
-    waterLevel: -0.45,
-    snowLine: 18.5,
+    waterLevel: 0.85,
+    snowLine: 11.5,
     fogColor: [0.68, 0.72, 0.67],
-    skyTop: [0.46, 0.58, 0.70],
-    grassColorA: [0.34, 0.45, 0.19],
-    grassColorB: [0.49, 0.53, 0.24],
+    grassColorA: [0.34, 0.46, 0.20],
+    grassColorB: [0.50, 0.54, 0.25],
     dirtColor: [0.56, 0.47, 0.31],
     rockColorA: [0.31, 0.32, 0.29],
-    rockColorB: [0.52, 0.51, 0.44],
-    snowColor: [0.76, 0.77, 0.72],
+    rockColorB: [0.53, 0.52, 0.45],
+    snowColor: [0.78, 0.79, 0.75],
     treeTintA: [0.13, 0.27, 0.11],
     treeTintB: [0.22, 0.36, 0.14],
   },
   chibi: {
     id: "chibi",
     name: "시즌 2 · 적벽 대강",
-    subtitle: "장강 대하와 양안 절벽 요새를 둘러싼 도하 작전",
+    subtitle: "장강 본류와 3대 나루터 교량을 둘러싼 대규모 도하 공방전",
     seed: 202609,
-    waterLevel: 1.15,
-    snowLine: 19.0,
-    fogColor: [0.64, 0.71, 0.73],
-    skyTop: [0.42, 0.57, 0.72],
+    waterLevel: 1.05,
+    snowLine: 12.0,
+    fogColor: [0.64, 0.71, 0.74],
     grassColorA: [0.28, 0.42, 0.22],
     grassColorB: [0.43, 0.49, 0.26],
     dirtColor: [0.58, 0.50, 0.35],
@@ -72,13 +75,12 @@ export const SEASON_BIOMES: Record<SeasonBiomeId, SeasonBiomeConfig> = {
   northern: {
     id: "northern",
     name: "시즌 3 · 북벌 설산",
-    subtitle: "만년설 빙벽 협곡과 침엽수림 요충지 공방",
+    subtitle: "설산 산맥 협곡과 빙하 계곡을 관통하는 3라인 북벌전",
     seed: 202701,
-    waterLevel: -0.6,
-    snowLine: 5.2,
+    waterLevel: 0.72,
+    snowLine: 3.3,
     fogColor: [0.72, 0.77, 0.82],
-    skyTop: [0.48, 0.59, 0.74],
-    grassColorA: [0.31, 0.37, 0.24],
+    grassColorA: [0.31, 0.38, 0.25],
     grassColorB: [0.44, 0.46, 0.34],
     dirtColor: [0.46, 0.42, 0.36],
     rockColorA: [0.26, 0.29, 0.33],
@@ -89,6 +91,30 @@ export const SEASON_BIOMES: Record<SeasonBiomeId, SeasonBiomeConfig> = {
   },
 };
 
+export interface ContinentLandmark {
+  readonly id: string;
+  readonly name: string;
+  readonly lane: "TOP" | "MID" | "BOT" | "BASE";
+  readonly gx: number;
+  readonly gz: number;
+  readonly kind: "CAPITAL" | "FORTRESS" | "BRIDGE";
+  readonly level: number;
+  readonly defaultOwner: AllianceOwner;
+}
+
+export const CONTINENT_LANDMARKS: readonly ContinentLandmark[] = [
+  { id: "top-gate", name: "기산관 (탑)", lane: "TOP", gx: 512, gz: 174, kind: "FORTRESS", level: 9, defaultOwner: 0 },
+  { id: "mid-luoyang", name: "낙양 (미드)", lane: "MID", gx: 512, gz: 512, kind: "CAPITAL", level: 10, defaultOwner: 0 },
+  { id: "mid-west", name: "동관 (미드서)", lane: "MID", gx: 392, gz: 504, kind: "FORTRESS", level: 9, defaultOwner: 1 },
+  { id: "mid-east", name: "호로관 (미드동)", lane: "MID", gx: 632, gz: 518, kind: "FORTRESS", level: 9, defaultOwner: 2 },
+  { id: "bot-bridge", name: "양양 대교 (바텀)", lane: "BOT", gx: 512, gz: 842, kind: "BRIDGE", level: 9, defaultOwner: 0 },
+  { id: "bot-ferry-w", name: "강릉 나루", lane: "BOT", gx: 318, gz: 834, kind: "BRIDGE", level: 8, defaultOwner: 1 },
+  { id: "bot-ferry-e", name: "적벽 나루", lane: "BOT", gx: 716, gz: 838, kind: "BRIDGE", level: 8, defaultOwner: 3 },
+  { id: "base-shu", name: "성도 (촉한 본진)", lane: "BASE", gx: 148, gz: 512, kind: "CAPITAL", level: 10, defaultOwner: 1 },
+  { id: "base-wei", name: "허창 (조위 본진)", lane: "BASE", gx: 876, gz: 468, kind: "CAPITAL", level: 10, defaultOwner: 2 },
+  { id: "base-wu", name: "건업 (손오 본진)", lane: "BASE", gx: 856, gz: 792, kind: "CAPITAL", level: 10, defaultOwner: 3 },
+];
+
 export interface Slgtile3D {
   readonly gx: number;
   readonly gz: number;
@@ -98,8 +124,12 @@ export interface Slgtile3D {
   readonly slope: number;
   readonly passable: boolean;
   readonly isWater: boolean;
+  readonly isMountain: boolean;
+  readonly isBridge: boolean;
+  readonly isRoad: boolean;
+  readonly lane: "TOP" | "MID" | "BOT" | "WILD";
   readonly level: number;
-  owner: AllianceOwner;
+  readonly owner: AllianceOwner;
   readonly structure: TileStructureKind;
   readonly label?: string;
 }
@@ -126,22 +156,49 @@ export interface BuildingInstance {
   readonly label?: string;
 }
 
-export interface TerrainWorldData {
-  readonly biome: SeasonBiomeConfig;
-  readonly worldSize: number;
-  readonly gridCount: number;
-  readonly heightRes: number;
-  readonly maxHeight: number;
-  readonly heights: Float32Array;
-  readonly slopes: Float32Array;
-  readonly tiles: Slgtile3D[];
+export interface StreamingPatchData {
+  readonly originGx: number;
+  readonly originGz: number;
+  readonly patchTiles: number;
+  readonly centerWorldX: number;
+  readonly centerWorldZ: number;
+  readonly territoryBytes: Uint8Array;
   readonly trees: PropInstance[];
   readonly rocks: PropInstance[];
   readonly buildings: BuildingInstance[];
+  readonly bridges: PropInstance[];
+}
+
+export function tileKey(gx: number, gz: number): number {
+  return gz * CONTINENT_GRID_COUNT + gx;
+}
+
+export function tileToWorld(gx: number, gz: number): [number, number] {
+  return [
+    (gx + 0.5) * TILE_WORLD_SIZE - CONTINENT_WORLD_SIZE * 0.5,
+    (gz + 0.5) * TILE_WORLD_SIZE - CONTINENT_WORLD_SIZE * 0.5,
+  ];
+}
+
+export function worldToTile(worldX: number, worldZ: number): [number, number] {
+  const gx = clamp(
+    Math.floor((worldX + CONTINENT_WORLD_SIZE * 0.5) / TILE_WORLD_SIZE),
+    0,
+    CONTINENT_GRID_COUNT - 1
+  );
+  const gz = clamp(
+    Math.floor((worldZ + CONTINENT_WORLD_SIZE * 0.5) / TILE_WORLD_SIZE),
+    0,
+    CONTINENT_GRID_COUNT - 1
+  );
+  return [gx, gz];
 }
 
 function hash2D(ix: number, iz: number, seed: number): number {
-  let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1442695041);
+  let n =
+    Math.imul(ix, 374761393) +
+    Math.imul(iz, 668265263) +
+    Math.imul(seed, 1442695041);
   n = (n ^ (n >>> 13)) >>> 0;
   n = Math.imul(n, 1274126177) >>> 0;
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
@@ -162,7 +219,7 @@ function valueNoise2D(x: number, z: number, seed: number): number {
   return lerp(lerp(a, b, ux), lerp(c, d, ux), uz);
 }
 
-function fbm2D(x: number, z: number, seed: number, octaves = 5): number {
+function fbm2D(x: number, z: number, seed: number, octaves = 4): number {
   let value = 0;
   let amp = 0.5;
   let freq = 1.0;
@@ -176,7 +233,7 @@ function fbm2D(x: number, z: number, seed: number, octaves = 5): number {
   return value / norm;
 }
 
-function ridgedFbm2D(x: number, z: number, seed: number, octaves = 6): number {
+function ridgedFbm2D(x: number, z: number, seed: number, octaves = 5): number {
   let value = 0;
   let amp = 0.55;
   let freq = 1.0;
@@ -195,352 +252,459 @@ function ridgedFbm2D(x: number, z: number, seed: number, octaves = 6): number {
   return value / norm;
 }
 
-function computeHeightAtNorm(
-  u: number,
-  v: number,
+function getRiverCenterV(u: number, biomeId: SeasonBiomeId): number {
+  if (biomeId === "chibi") {
+    return 0.72 + Math.sin(u * 5.8 + 0.4) * 0.055;
+  }
+  return 0.822 + Math.sin(u * 7.2) * 0.022;
+}
+
+export function isBridgeAtTile(
+  gx: number,
+  gz: number,
+  biome: SeasonBiomeConfig
+): boolean {
+  const u = (gx + 0.5) / CONTINENT_GRID_COUNT;
+  const v = (gz + 0.5) / CONTINENT_GRID_COUNT;
+  const riverV = getRiverCenterV(u, biome.id);
+  const inRiverBand = Math.abs(v - riverV) < 0.017;
+  if (!inRiverBand) return false;
+
+  // 3 strategic wooden bridges spanning the southern river
+  const bridgeXs = [318, 512, 716];
+  return bridgeXs.some((bx) => Math.abs(gx - bx) <= 2);
+}
+
+/**
+ * Deterministic 1,024x1,024 3-Lane Continent Height Field:
+ * - Lower, sleeker mountain chains (peak ~6.8..8.8) so playable plains dominate
+ * - Two connected West-to-East mountain ranges clearly carving TOP / MID / BOT lanes
+ * - Winding southern river (with wooden bridges) + passable central passes
+ */
+export function sampleContinentHeight(
+  worldX: number,
+  worldZ: number,
   biome: SeasonBiomeConfig
 ): number {
-  const nx = (u - 0.5) * 2; // -1..1
-  const nz = (v - 0.5) * 2; // -1..1
+  const u = clamp(worldX / CONTINENT_WORLD_SIZE + 0.5, 0, 1);
+  const v = clamp(worldZ / CONTINENT_WORLD_SIZE + 0.5, 0, 1);
   const seed = biome.seed;
 
-  if (biome.id === "zhongyuan") {
-    // Diagonal dramatic central serrated mountain spine like 천하결전 screenshots
-    const warp = (fbm2D(u * 4.5, v * 4.5, seed + 11, 3) - 0.5) * 0.24;
-    // Spine runs from top-center-left to bottom-center-right with an S-curve
-    const spineDist = Math.abs(nx * 0.88 - nz * 0.44 + Math.sin(nz * 2.4) * 0.08 + warp);
-    // Spine length envelope (taper off slightly at far north/south ends)
-    const lengthMask = smoothstep(0.92, 0.58, Math.abs(nz));
-    const ridgeMask = Math.exp(-Math.pow(spineDist / 0.175, 2)) * (0.28 + 0.72 * lengthMask);
+  const warp = (fbm2D(u * 9.0, v * 9.0, seed + 17, 3) - 0.5) * 0.032;
 
-    // Secondary spur ridge branching southeast
-    const spurDist = Math.abs((nx - 0.16) * 0.55 + (nz - 0.32) * 0.82 + warp * 0.6);
-    const spurMask =
-      Math.exp(-Math.pow(spurDist / 0.12, 2)) *
-      smoothstep(-0.05, 0.25, nz) *
-      smoothstep(0.85, 0.45, nz) *
-      0.72;
+  // 1) Two long, sleek, connected East-West mountain chains dividing TOP / MID / BOT
+  const eastWestEnvelope = smoothstep(0.11, 0.21, u) * smoothstep(0.89, 0.79, u);
 
-    const mountainEnvelope = clamp(Math.max(ridgeMask, spurMask), 0, 1);
-    const crags = ridgedFbm2D(u * 9.5, v * 9.5, seed + 37, 6);
-    const fineRidges = ridgedFbm2D(u * 21.0, v * 21.0, seed + 71, 4);
-    const plains = fbm2D(u * 5.0, v * 5.0, seed + 5, 4) * 1.15;
+  // North Chain (separates TOP lane from MID lane)
+  const northChainV = 0.315 + Math.sin(u * 6.2 + 0.3) * 0.028 + warp;
+  const northDist = Math.abs(v - northChainV);
+  const northChain = Math.exp(-Math.pow(northDist / 0.025, 2)) * eastWestEnvelope;
 
-    // Sharp jagged alpine peaks rising abruptly out of gentle valley plains
-    const peakHeight =
-      Math.pow(mountainEnvelope, 1.35) * (7.2 + crags * 10.5 + fineRidges * 2.6);
+  // South Chain (separates MID lane from BOT lane)
+  const southChainV = 0.675 - Math.sin(u * 5.6 + 0.9) * 0.026 + warp;
+  const southDist = Math.abs(v - southChainV);
+  const southChain = Math.exp(-Math.pow(southDist / 0.025, 2)) * eastWestEnvelope;
 
-    // Slight valley depression near foothills
-    const foothill = smoothstep(0.05, 0.32, mountainEnvelope) * 0.75;
-    return plains + foothill + peakHeight;
-  }
+  // Northern Outer Rim (frames TOP lane into a dramatic mountain pass)
+  const rimNorthV = 0.085 + Math.cos(u * 5.4) * 0.018 + warp * 0.7;
+  const rimNorth = Math.exp(-Math.pow((v - rimNorthV) / 0.024, 2)) * eastWestEnvelope * 0.85;
 
-  if (biome.id === "chibi") {
-    // Great Yangtze river curving diagonally across the map + steep twin-bank cliffs
-    const riverWarp = (fbm2D(u * 3.2, v * 3.2, seed + 19, 3) - 0.5) * 0.28;
-    const riverDist = Math.abs(nx * 0.65 + nz * 0.75 + Math.sin(nx * 2.8) * 0.14 + riverWarp);
-    const riverCarve = Math.exp(-Math.pow(riverDist / 0.13, 2)) * 2.4;
+  // Central Meridian Barrier (connecting North & South chains with narrow gate passes at TOP / MID / BOT)
+  const midSpineU = 0.50 + Math.sin(v * 8.5) * 0.015 + warp * 0.55;
+  const midSpineDist = Math.abs(u - midSpineU);
+  const passTop = Math.exp(-Math.pow((v - 0.17) / 0.036, 2));
+  const passMid = Math.exp(-Math.pow((v - 0.50) / 0.048, 2));
+  const passBot = Math.exp(-Math.pow((v - 0.822) / 0.055, 2));
+  const gateCarve = clamp(passTop + passMid + passBot, 0, 1);
+  const meridianChain =
+    Math.exp(-Math.pow(midSpineDist / 0.020, 2)) *
+    smoothstep(0.06, 0.14, v) *
+    smoothstep(0.94, 0.84, v) *
+    (1.0 - gateCarve) *
+    0.92;
 
-    const northCliffDist = Math.abs(riverDist - 0.26);
-    const cliffMask =
-      Math.exp(-Math.pow(northCliffDist / 0.14, 2)) *
-      (0.5 + 0.5 * fbm2D(u * 4.2, v * 4.2, seed + 41, 3));
-    const crags = ridgedFbm2D(u * 8.5, v * 8.5, seed + 53, 5);
-    const plains = fbm2D(u * 5.0, v * 5.0, seed + 7, 4) * 1.35 + 1.45;
+  // Subtle scattered scenic hills in the wide plains
+  const localSpur =
+    smoothstep(0.70, 0.86, fbm2D(u * 14.0, v * 14.0, seed + 83, 3)) * 0.42;
 
-    return plains + cliffMask * (4.5 + crags * 8.5) - riverCarve;
-  }
+  const ridgeMask = clamp(
+    Math.max(northChain, southChain, rimNorth, meridianChain, localSpur),
+    0,
+    1
+  );
 
-  // Northern snowy mountain passes (북벌 설산): two towering ridges flanking a central pass
-  const warp = (fbm2D(u * 4.0, v * 4.0, seed + 23, 3) - 0.5) * 0.22;
-  const passDist = Math.abs(nx * 0.75 - nz * 0.55 + warp);
-  const valleyCut = Math.exp(-Math.pow(passDist / 0.22, 2));
-  const ridgeWall = (1.0 - valleyCut) * smoothstep(1.15, 0.35, Math.hypot(nx, nz));
-  const crags = ridgedFbm2D(u * 9.0, v * 9.0, seed + 61, 6);
-  const plains = fbm2D(u * 5.5, v * 5.5, seed + 13, 4) * 1.0;
+  // Lower, sharper, sleeker alpine peaks (~6.4..8.8 max instead of 18!)
+  const crags = ridgedFbm2D(u * 42.0, v * 42.0, seed + 37, 5);
+  const fine = ridgedFbm2D(u * 96.0, v * 96.0, seed + 71, 3);
+  const plains = 1.25 + fbm2D(u * 18.0, v * 18.0, seed + 5, 3) * 0.65;
+  const peakScale = biome.id === "northern" ? 1.12 : 0.96;
+  const mountainH =
+    Math.pow(ridgeMask, 1.38) * (2.9 + crags * 4.4 + fine * 1.1) * peakScale;
 
-  return plains + Math.pow(ridgeWall, 1.15) * (4.0 + crags * 12.0);
+  // Winding Southern River (and wide Yangtze in Season 2)
+  const riverV = getRiverCenterV(u, biome.id);
+  const riverHalfWidth = biome.id === "chibi" ? 0.022 : 0.013;
+  const riverDist = Math.abs(v - riverV);
+  const riverCarve = Math.exp(-Math.pow(riverDist / riverHalfWidth, 2)) * 1.45;
+
+  // Secondary tributary stream near western foothills
+  const streamU = 0.29 + Math.sin(v * 9.0) * 0.016;
+  const streamCarve =
+    Math.exp(-Math.pow((u - streamU) / 0.0085, 2)) *
+    smoothstep(0.54, 0.72, v) *
+    smoothstep(0.86, 0.80, v) *
+    0.85;
+
+  return plains + mountainH - riverCarve - streamCarve;
 }
 
-export function sampleHeightBilinear(
-  heights: Float32Array,
-  heightRes: number,
-  worldSize: number,
+export function sampleContinentSlope(
   worldX: number,
-  worldZ: number
+  worldZ: number,
+  biome: SeasonBiomeConfig
 ): number {
-  const u = clamp((worldX / worldSize + 0.5) * (heightRes - 1), 0, heightRes - 1.001);
-  const v = clamp((worldZ / worldSize + 0.5) * (heightRes - 1), 0, heightRes - 1.001);
-  const x0 = Math.floor(u);
-  const z0 = Math.floor(v);
-  const x1 = Math.min(x0 + 1, heightRes - 1);
-  const z1 = Math.min(z0 + 1, heightRes - 1);
-  const tx = u - x0;
-  const tz = v - z0;
-
-  const h00 = heights[z0 * heightRes + x0];
-  const h10 = heights[z0 * heightRes + x1];
-  const h01 = heights[z1 * heightRes + x0];
-  const h11 = heights[z1 * heightRes + x1];
-  return lerp(lerp(h00, h10, tx), lerp(h01, h11, tx), tz);
+  const step = 1.5;
+  const hL = sampleContinentHeight(worldX - step, worldZ, biome);
+  const hR = sampleContinentHeight(worldX + step, worldZ, biome);
+  const hD = sampleContinentHeight(worldX, worldZ - step, biome);
+  const hU = sampleContinentHeight(worldX, worldZ + step, biome);
+  const dhdx = (hR - hL) / (2 * step);
+  const dhdz = (hU - hD) / (2 * step);
+  const ny = 1 / Math.sqrt(dhdx * dhdx + 1 + dhdz * dhdz);
+  return clamp(1 - ny, 0, 1);
 }
 
-export function generateTerrainWorld(biomeId: SeasonBiomeId): TerrainWorldData {
-  const biome = SEASON_BIOMES[biomeId];
-  const worldSize = 120;
-  const gridCount = 48;
-  const heightRes = 256;
+function getLaneAtTile(gx: number, gz: number): "TOP" | "MID" | "BOT" | "WILD" {
+  const v = (gz + 0.5) / CONTINENT_GRID_COUNT;
+  if (v >= 0.11 && v <= 0.27) return "TOP";
+  if (v >= 0.36 && v <= 0.63) return "MID";
+  if (v >= 0.72 && v <= 0.90) return "BOT";
+  return "WILD";
+}
 
-  const heights = new Float32Array(heightRes * heightRes);
-  const slopes = new Float32Array(heightRes * heightRes);
+function isStrategicRoad(gx: number, gz: number): boolean {
+  const u = (gx + 0.5) / CONTINENT_GRID_COUNT;
+  const v = (gz + 0.5) / CONTINENT_GRID_COUNT;
+  if (u < 0.13 || u > 0.88) return false;
+  const onTopRoad = Math.abs(v - 0.170) < 0.0045;
+  const onMidRoad = Math.abs(v - 0.500) < 0.0055;
+  const onBotRoad = Math.abs(v - 0.780) < 0.0045;
+  return onTopRoad || onMidRoad || onBotRoad;
+}
 
-  let maxHeight = 1;
-  for (let iz = 0; iz < heightRes; iz++) {
-    const v = iz / (heightRes - 1);
-    for (let ix = 0; ix < heightRes; ix++) {
-      const u = ix / (heightRes - 1);
-      const h = computeHeightAtNorm(u, v, biome);
-      heights[iz * heightRes + ix] = h;
-      if (h > maxHeight) maxHeight = h;
-    }
+export function getTileInfo(
+  gx: number,
+  gz: number,
+  biome: SeasonBiomeConfig,
+  ownerOverrides: ReadonlyMap<number, AllianceOwner>
+): Slgtile3D {
+  const [worldX, worldZ] = tileToWorld(gx, gz);
+  const elevation = sampleContinentHeight(worldX, worldZ, biome);
+  const slope = sampleContinentSlope(worldX, worldZ, biome);
+
+  const isBridge = isBridgeAtTile(gx, gz, biome);
+  const isWater = elevation < biome.waterLevel && !isBridge;
+  const isMountain = elevation > 2.68 || slope > 0.23;
+  const passable = isBridge || (!isWater && !isMountain);
+  const isRoad = passable && (isBridge || isStrategicRoad(gx, gz));
+  const lane = getLaneAtTile(gx, gz);
+
+  // Check if landmark occupies this exact tile
+  const landmark = CONTINENT_LANDMARKS.find((l) => l.gx === gx && l.gz === gz);
+
+  const r1 = hash2D(gx * 3 + 7, gz * 5 + 11, biome.seed + 501);
+  const r2 = hash2D(gx * 7 + 13, gz * 3 + 17, biome.seed + 709);
+
+  // Default alliance territory distribution (West = 촉한, Northeast = 조위, Southeast = 손오)
+  let owner: AllianceOwner = 0;
+  const override = ownerOverrides.get(tileKey(gx, gz));
+  if (override !== undefined) {
+    owner = override;
+  } else if (landmark) {
+    owner = landmark.defaultOwner;
+  } else if (passable) {
+    const u = gx / CONTINENT_GRID_COUNT;
+    const v = gz / CONTINENT_GRID_COUNT;
+    const n = fbm2D(u * 26, v * 26, biome.seed + 901, 3);
+    if (u < 0.44 && n > 0.48) owner = 1;
+    else if (u > 0.56 && v < 0.66 && n > 0.48) owner = 2;
+    else if (u > 0.56 && v >= 0.66 && n > 0.47) owner = 3;
   }
 
-  const cellStep = worldSize / (heightRes - 1);
-  for (let iz = 0; iz < heightRes; iz++) {
-    for (let ix = 0; ix < heightRes; ix++) {
-      const xm = Math.max(ix - 1, 0);
-      const xp = Math.min(ix + 1, heightRes - 1);
-      const zm = Math.max(iz - 1, 0);
-      const zp = Math.min(iz + 1, heightRes - 1);
-      const dhdx = (heights[iz * heightRes + xp] - heights[iz * heightRes + xm]) / (2 * cellStep);
-      const dhdz = (heights[zp * heightRes + ix] - heights[zm * heightRes + ix]) / (2 * cellStep);
-      const ny = 1 / Math.sqrt(dhdx * dhdx + 1 + dhdz * dhdz);
-      slopes[iz * heightRes + ix] = clamp(1 - ny, 0, 1);
-    }
-  }
+  let level = Math.min(8, Math.max(1, Math.floor(r1 * 7) + 1));
+  let structure: TileStructureKind = "NONE";
+  let label: string | undefined;
 
-  // Generate 48x48 square SLG tiles with territories & structures
-  const tiles: Slgtile3D[] = [];
-  const buildings: BuildingInstance[] = [];
-  const tileSize = worldSize / gridCount;
-  const cityNames = ["허창", "낙양", "호로관", "완성", "양양", "한중"];
-  let cityIdx = 0;
-
-  for (let gz = 0; gz < gridCount; gz++) {
-    for (let gx = 0; gx < gridCount; gx++) {
-      const worldX = (gx + 0.5) * tileSize - worldSize * 0.5;
-      const worldZ = (gz + 0.5) * tileSize - worldSize * 0.5;
-      const elevation = sampleHeightBilinear(heights, heightRes, worldSize, worldX, worldZ);
-
-      const u = clamp(Math.floor(((worldX / worldSize) + 0.5) * (heightRes - 1)), 0, heightRes - 1);
-      const v = clamp(Math.floor(((worldZ / worldSize) + 0.5) * (heightRes - 1)), 0, heightRes - 1);
-      const slope = slopes[v * heightRes + u];
-      const isWater = elevation < biome.waterLevel;
-      const isMountain = elevation > 3.9 || slope > 0.28;
-      const passable = !isWater && !isMountain;
-
-      const r1 = hash2D(gx * 3 + 7, gz * 5 + 11, biome.seed + 501);
-      const r2 = hash2D(gx * 7 + 13, gz * 3 + 17, biome.seed + 709);
-
-      // Assign realistic alliance territory clusters on either side of the mountain spine
-      let owner: AllianceOwner = 0;
-      if (passable) {
-        const territoryNoise = fbm2D(gx * 0.12, gz * 0.12, biome.seed + 901, 3);
-        const side = (gx - gridCount * 0.5) * 0.85 - (gz - gridCount * 0.5) * 0.42;
-        if (side < -4.5) {
-          // West flank: Gold/Yellow alliance (촉한) with scattered outpost tiles
-          if (territoryNoise > 0.45 || (gz < 18 && territoryNoise > 0.36)) {
-            owner = 1;
-          } else if (r1 > 0.86) {
-            owner = 1;
-          }
-        } else if (side > 3.5) {
-          // East flank: Purple (조위) & Blue (손오) competing
-          if (gx > gridCount * 0.78 && gz > gridCount * 0.36 && territoryNoise > 0.42) {
-            owner = 3;
-          } else if (territoryNoise > 0.38) {
-            owner = 2;
-          }
-        }
-      }
-
-      // Level & structures
-      let level = Math.min(8, Math.max(1, Math.floor(r1 * 7) + 1));
-      let structure: TileStructureKind = "NONE";
-      let label: string | undefined;
-
-      if (passable && slope < 0.08 && elevation > biome.waterLevel + 0.25) {
-        // Place iconic Lv.9 / Lv.10 resource tiles & fortresses near valley foothills
-        const nearFoothill = elevation > 1.35 && elevation < 2.8;
-        if (gx % 11 === 4 && gz % 11 === 4 && cityIdx < cityNames.length) {
-          structure = cityIdx === 0 ? "CAPITAL" : "FORTRESS";
-          level = cityIdx === 0 ? 10 : 9;
-          label = cityNames[cityIdx++];
-        } else if (nearFoothill && r2 > 0.915) {
-          level = r1 > 0.52 ? 10 : 9;
-          const kinds: TileStructureKind[] = [
-            "RESOURCE_GRAIN",
-            "RESOURCE_TIMBER",
-            "RESOURCE_IRON",
-            "RESOURCE_STONE",
-          ];
-          structure = kinds[Math.floor(r1 * 100) % kinds.length];
-          label = String(level);
-        } else if (r2 > 0.962) {
-          level = 8;
-          const kinds: TileStructureKind[] = [
-            "RESOURCE_GRAIN",
-            "RESOURCE_TIMBER",
-            "RESOURCE_IRON",
-            "RESOURCE_STONE",
-          ];
-          structure = kinds[Math.floor(r1 * 100) % kinds.length];
-          label = "8";
-        }
-      }
-
-      if (structure !== "NONE") {
-        buildings.push({
-          gx,
-          gz,
-          x: worldX,
-          y: elevation,
-          z: worldZ,
-          scale: structure === "CAPITAL" ? 1.45 : structure === "FORTRESS" ? 1.15 : 0.78,
-          rotY: Math.floor(r1 * 4) * (Math.PI / 2),
-          kind: structure,
-          level,
-          label,
-        });
-      }
-
-      tiles.push({
-        gx,
-        gz,
-        worldX,
-        worldZ,
-        elevation,
-        slope,
-        passable,
-        isWater,
-        level,
-        owner,
-        structure,
-        label,
-      });
-    }
-  }
-
-  // Generate 1,500+ GPU-instanced 3D pine trees hugging mountain foothills & forest groves
-  const trees: PropInstance[] = [];
-  const rocks: PropInstance[] = [];
-
-  const treeAttempts = 5400;
-  for (let i = 0; i < treeAttempts; i++) {
-    const rx = hash2D(i, 19, biome.seed + 111);
-    const rz = hash2D(i, 43, biome.seed + 223);
-    const worldX = (rx - 0.5) * (worldSize * 0.96);
-    const worldZ = (rz - 0.5) * (worldSize * 0.96);
-
-    const elevation = sampleHeightBilinear(heights, heightRes, worldSize, worldX, worldZ);
-    const u = clamp(Math.floor(((worldX / worldSize) + 0.5) * (heightRes - 1)), 0, heightRes - 1);
-    const v = clamp(Math.floor(((worldZ / worldSize) + 0.5) * (heightRes - 1)), 0, heightRes - 1);
-    const slope = slopes[v * heightRes + u];
-
-    if (elevation < biome.waterLevel + 0.25) continue;
-
-    // Dense pine forest belts along foothills (elevation 1.35..5.6, moderate slope)
-    const forestNoise = fbm2D(rx * 11, rz * 11, biome.seed + 307, 3);
-    const inFoothillBand = elevation > 1.25 && elevation < 5.8 && slope < 0.24;
-    const inValleyGrove = elevation <= 1.25 && forestNoise > 0.64 && slope < 0.14;
-
-    if ((inFoothillBand && forestNoise > 0.41) || inValleyGrove) {
-      // Avoid placing trees directly on top of a building
-      const gx = clamp(Math.floor((worldX / worldSize + 0.5) * gridCount), 0, gridCount - 1);
-      const gz = clamp(Math.floor((worldZ / worldSize + 0.5) * gridCount), 0, gridCount - 1);
-      if (tiles[gz * gridCount + gx].structure !== "NONE") continue;
-
-      const rScale = hash2D(i, 71, biome.seed + 313);
-      trees.push({
-        x: worldX,
-        y: elevation - 0.08,
-        z: worldZ,
-        scale: 0.68 + rScale * 0.72,
-        rotY: hash2D(i, 97, biome.seed + 419) * Math.PI * 2,
-        tintMix: hash2D(i, 127, biome.seed + 521),
-      });
-      if (trees.length >= 1650) break;
-    }
-  }
-
-  // Generate 420+ craggy boulders around cliffs & plains
-  for (let i = 0; i < 2400; i++) {
-    const rx = hash2D(i, 151, biome.seed + 613);
-    const rz = hash2D(i, 181, biome.seed + 719);
-    const worldX = (rx - 0.5) * (worldSize * 0.94);
-    const worldZ = (rz - 0.5) * (worldSize * 0.94);
-    const elevation = sampleHeightBilinear(heights, heightRes, worldSize, worldX, worldZ);
-    const u = clamp(Math.floor(((worldX / worldSize) + 0.5) * (heightRes - 1)), 0, heightRes - 1);
-    const v = clamp(Math.floor(((worldZ / worldSize) + 0.5) * (heightRes - 1)), 0, heightRes - 1);
-    const slope = slopes[v * heightRes + u];
-
-    if (elevation < biome.waterLevel + 0.15) continue;
-    if ((slope > 0.09 && slope < 0.34) || (elevation > 1.0 && rx * 17 % 1 > 0.78)) {
-      rocks.push({
-        x: worldX,
-        y: elevation - 0.12,
-        z: worldZ,
-        scale: 0.32 + hash2D(i, 211, biome.seed + 821) * 0.75,
-        rotY: hash2D(i, 233, biome.seed + 911) * Math.PI * 2,
-        tintMix: hash2D(i, 251, biome.seed + 971),
-      });
-      if (rocks.length >= 420) break;
+  if (landmark) {
+    structure = landmark.kind;
+    level = landmark.level;
+    label = landmark.name;
+  } else if (isBridge) {
+    structure = "BRIDGE";
+    level = 8;
+  } else if (passable && slope < 0.08 && !isRoad) {
+    if (r2 > 0.986) {
+      level = r1 > 0.5 ? 10 : 9;
+      const kinds: TileStructureKind[] = [
+        "RESOURCE_GRAIN",
+        "RESOURCE_TIMBER",
+        "RESOURCE_IRON",
+        "RESOURCE_STONE",
+      ];
+      structure = kinds[Math.floor(r1 * 100) % kinds.length];
+      label = String(level);
+    } else if (r2 > 0.972) {
+      level = 8;
+      const kinds: TileStructureKind[] = [
+        "RESOURCE_GRAIN",
+        "RESOURCE_TIMBER",
+        "RESOURCE_IRON",
+        "RESOURCE_STONE",
+      ];
+      structure = kinds[Math.floor(r1 * 100) % kinds.length];
+      label = "8";
     }
   }
 
   return {
-    biome,
-    worldSize,
-    gridCount,
-    heightRes,
-    maxHeight,
-    heights,
-    slopes,
-    tiles,
-    trees,
-    rocks,
-    buildings,
+    gx,
+    gz,
+    worldX,
+    worldZ,
+    elevation,
+    slope,
+    passable,
+    isWater,
+    isMountain,
+    isBridge,
+    isRoad,
+    lane,
+    level,
+    owner,
+    structure,
+    label,
   };
 }
 
-export function renderHeightmapPreview(
+export function buildStreamingPatch(
+  centerGx: number,
+  centerGz: number,
+  biome: SeasonBiomeConfig,
+  ownerOverrides: ReadonlyMap<number, AllianceOwner>
+): StreamingPatchData {
+  const half = Math.floor(STREAM_PATCH_TILES / 2);
+  const originGx = clamp(centerGx - half, 0, CONTINENT_GRID_COUNT - STREAM_PATCH_TILES);
+  const originGz = clamp(centerGz - half, 0, CONTINENT_GRID_COUNT - STREAM_PATCH_TILES);
+
+  const territoryBytes = new Uint8Array(STREAM_PATCH_TILES * STREAM_PATCH_TILES * 4);
+  const trees: PropInstance[] = [];
+  const rocks: PropInstance[] = [];
+  const buildings: BuildingInstance[] = [];
+  const bridges: PropInstance[] = [];
+
+  for (let lz = 0; lz < STREAM_PATCH_TILES; lz++) {
+    const gz = originGz + lz;
+    for (let lx = 0; lx < STREAM_PATCH_TILES; lx++) {
+      const gx = originGx + lx;
+      const tile = getTileInfo(gx, gz, biome, ownerOverrides);
+
+      const idx = (lz * STREAM_PATCH_TILES + lx) * 4;
+      const flags =
+        (tile.passable ? 1 : 0) |
+        (tile.isRoad ? 2 : 0) |
+        (tile.isBridge ? 4 : 0);
+      territoryBytes[idx] = tile.owner;
+      territoryBytes[idx + 1] = flags;
+      territoryBytes[idx + 2] = tile.level;
+      territoryBytes[idx + 3] = 255;
+
+      if (tile.isBridge) {
+        bridges.push({
+          x: tile.worldX,
+          y: biome.waterLevel + 0.08,
+          z: tile.worldZ,
+          scale: 1.0,
+          rotY: Math.PI * 0.5,
+          tintMix: 0.5,
+        });
+      }
+
+      if (tile.structure !== "NONE" && tile.structure !== "BRIDGE") {
+        buildings.push({
+          gx,
+          gz,
+          x: tile.worldX,
+          y: tile.elevation,
+          z: tile.worldZ,
+          scale:
+            tile.structure === "CAPITAL"
+              ? 1.45
+              : tile.structure === "FORTRESS"
+                ? 1.15
+                : 0.72,
+          rotY: Math.floor(hash2D(gx, gz, biome.seed + 31) * 4) * (Math.PI / 2),
+          kind: tile.structure,
+          level: tile.level,
+          label: tile.label,
+        });
+      }
+
+      // Deterministic foothill pine clusters & boulders inside active streaming window
+      if (!tile.isWater && !tile.isRoad && tile.structure === "NONE") {
+        const forestN = fbm2D(gx * 0.08, gz * 0.08, biome.seed + 307, 3);
+        const inFoothill = tile.elevation > 1.78 && tile.elevation < 3.6 && tile.slope < 0.24;
+        const inGrove = tile.elevation <= 1.78 && forestN > 0.65 && tile.slope < 0.14;
+
+        if ((inFoothill && forestN > 0.42) || inGrove) {
+          const count = inFoothill ? 2 : 1;
+          for (let k = 0; k < count; k++) {
+            const ox = (hash2D(gx * 3 + k, gz * 5, biome.seed + 111) - 0.5) * 1.7;
+            const oz = (hash2D(gx * 5, gz * 3 + k, biome.seed + 223) - 0.5) * 1.7;
+            const tx = tile.worldX + ox;
+            const tz = tile.worldZ + oz;
+            const ty = sampleContinentHeight(tx, tz, biome);
+            if (ty < biome.waterLevel + 0.22) continue;
+            trees.push({
+              x: tx,
+              y: ty - 0.06,
+              z: tz,
+              scale: 0.62 + hash2D(gx + k, gz * 7, biome.seed + 313) * 0.68,
+              rotY: hash2D(gx * 7, gz + k, biome.seed + 419) * Math.PI * 2,
+              tintMix: hash2D(gx + 13, gz + k, biome.seed + 521),
+            });
+          }
+        } else if (tile.slope > 0.10 && tile.slope < 0.30 && hash2D(gx, gz, biome.seed + 613) > 0.84) {
+          rocks.push({
+            x: tile.worldX,
+            y: tile.elevation - 0.10,
+            z: tile.worldZ,
+            scale: 0.32 + hash2D(gx, gz, biome.seed + 821) * 0.65,
+            rotY: hash2D(gx, gz, biome.seed + 911) * Math.PI * 2,
+            tintMix: 0.5,
+          });
+        }
+      }
+    }
+  }
+
+  const [wx0, wz0] = tileToWorld(originGx, originGz);
+  const [wx1, wz1] = tileToWorld(
+    originGx + STREAM_PATCH_TILES - 1,
+    originGz + STREAM_PATCH_TILES - 1
+  );
+
+  return {
+    originGx,
+    originGz,
+    patchTiles: STREAM_PATCH_TILES,
+    centerWorldX: (wx0 + wx1) * 0.5,
+    centerWorldZ: (wz0 + wz1) * 0.5,
+    territoryBytes,
+    trees,
+    rocks,
+    buildings,
+    bridges,
+  };
+}
+
+export function renderContinentMinimap(
   canvas: HTMLCanvasElement,
-  world: TerrainWorldData
+  biome: SeasonBiomeConfig,
+  mode: "strategic" | "heightmap",
+  cameraGx: number,
+  cameraGz: number
 ): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
-  const size = world.heightRes;
-  canvas.width = size;
-  canvas.height = size;
+  const size = 192;
+  if (canvas.width !== size || canvas.height !== size) {
+    canvas.width = size;
+    canvas.height = size;
+  }
+
   const img = ctx.createImageData(size, size);
   const data = img.data;
-  const invMax = 1 / Math.max(world.maxHeight, 1);
 
-  for (let i = 0; i < size * size; i++) {
-    const h = world.heights[i];
-    const idx = i * 4;
-    if (h < world.biome.waterLevel) {
-      data[idx] = 36;
-      data[idx + 1] = 88;
-      data[idx + 2] = 132;
-      data[idx + 3] = 255;
-    } else {
-      const g = Math.floor(clamp(h * invMax, 0, 1) * 255);
-      data[idx] = g;
-      data[idx + 1] = g;
-      data[idx + 2] = g;
-      data[idx + 3] = 255;
+  for (let py = 0; py < size; py++) {
+    const gz = Math.floor((py / size) * CONTINENT_GRID_COUNT);
+    const wz = ((py + 0.5) / size - 0.5) * CONTINENT_WORLD_SIZE;
+    for (let px = 0; px < size; px++) {
+      const gx = Math.floor((px / size) * CONTINENT_GRID_COUNT);
+      const wx = ((px + 0.5) / size - 0.5) * CONTINENT_WORLD_SIZE;
+      const h = sampleContinentHeight(wx, wz, biome);
+      const idx = (py * size + px) * 4;
+
+      if (mode === "heightmap") {
+        if (h < biome.waterLevel) {
+          data[idx] = 32;
+          data[idx + 1] = 88;
+          data[idx + 2] = 138;
+        } else {
+          const g = Math.floor(clamp((h - 0.6) / 7.2, 0, 1) * 255);
+          data[idx] = g;
+          data[idx + 1] = g;
+          data[idx + 2] = g;
+        }
+        data[idx + 3] = 255;
+      } else {
+        if (isBridgeAtTile(gx, gz, biome)) {
+          data[idx] = 232;
+          data[idx + 1] = 186;
+          data[idx + 2] = 92;
+        } else if (h < biome.waterLevel) {
+          data[idx] = 40;
+          data[idx + 1] = 114;
+          data[idx + 2] = 166;
+        } else if (h > 2.68) {
+          // Impassable 3-lane mountain barrier
+          const m = Math.floor(clamp((h - 2.4) / 5.5, 0, 1) * 75);
+          data[idx] = 92 + m;
+          data[idx + 1] = 90 + m;
+          data[idx + 2] = 84 + m;
+        } else {
+          // Playable plains tinted lightly by faction zone
+          const u = px / size;
+          const v = py / size;
+          if (u < 0.44) {
+            data[idx] = 116;
+            data[idx + 1] = 132;
+            data[idx + 2] = 64;
+          } else if (u > 0.56 && v < 0.66) {
+            data[idx] = 104;
+            data[idx + 1] = 94;
+            data[idx + 2] = 138;
+          } else if (u > 0.56) {
+            data[idx] = 68;
+            data[idx + 1] = 112;
+            data[idx + 2] = 148;
+          } else {
+            data[idx] = 88;
+            data[idx + 1] = 122;
+            data[idx + 2] = 66;
+          }
+        }
+        data[idx + 3] = 255;
+      }
     }
   }
   ctx.putImageData(img, 0, 0);
+
+  // Draw landmark pins
+  for (const lm of CONTINENT_LANDMARKS) {
+    const lx = (lm.gx / CONTINENT_GRID_COUNT) * size;
+    const ly = (lm.gz / CONTINENT_GRID_COUNT) * size;
+    ctx.fillStyle =
+      lm.kind === "CAPITAL" ? "#fbbf24" : lm.kind === "BRIDGE" ? "#38bdf8" : "#f8fafc";
+    ctx.beginPath();
+    ctx.arc(lx, ly, lm.kind === "CAPITAL" ? 3.2 : 2.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Draw live camera viewport rectangle
+  const cx = (cameraGx / CONTINENT_GRID_COUNT) * size;
+  const cy = (cameraGz / CONTINENT_GRID_COUNT) * size;
+  const box = (STREAM_PATCH_TILES / CONTINENT_GRID_COUNT) * size;
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(cx - box * 0.5, cy - box * 0.5, box, box);
 }

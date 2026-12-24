@@ -1,10 +1,21 @@
 import {
-  generateTerrainWorld,
-  sampleHeightBilinear,
+  buildStreamingPatch,
+  CONTINENT_GRID_COUNT,
+  CONTINENT_WORLD_SIZE,
+  getTileInfo,
+  sampleContinentHeight,
+  SEASON_BIOMES,
+  STREAM_PATCH_TILES,
+  TILE_WORLD_SIZE,
+  tileKey,
+  tileToWorld,
+  worldToTile,
   type AllianceOwner,
+  type PropInstance,
+  type SeasonBiomeConfig,
   type SeasonBiomeId,
   type Slgtile3D,
-  type TerrainWorldData,
+  type StreamingPatchData,
 } from "./heightmap-generator";
 import {
   clamp,
@@ -20,6 +31,24 @@ import {
   type Mat4,
   type Vec3,
 } from "./math3d";
+import {
+  buildBoulderMesh,
+  buildBridgeMesh,
+  buildFortressMesh,
+  buildPineTreeMesh,
+  type RawMeshData,
+} from "./prop-meshes";
+import {
+  INSTANCED_FS,
+  INSTANCED_VS,
+  SHADOW_FS,
+  SHADOW_INSTANCED_VS,
+  SHADOW_TERRAIN_VS,
+  TERRAIN_FS,
+  TERRAIN_VS,
+  WATER_FS,
+  WATER_VS,
+} from "./terrain-shaders";
 
 export type CameraPresetId = "close" | "strategic" | "ridge";
 
@@ -28,8 +57,7 @@ export interface ScreenLabelProjection {
   readonly gx: number;
   readonly gz: number;
   readonly text: string;
-  readonly subtext?: string;
-  readonly kind: "CAPITAL" | "FORTRESS" | "RESOURCE";
+  readonly kind: "CAPITAL" | "FORTRESS" | "RESOURCE" | "BRIDGE";
   readonly level: number;
   readonly owner: AllianceOwner;
   readonly x: number;
@@ -43,6 +71,9 @@ export interface EngineTelemetry {
   readonly drawCalls: number;
   readonly treeCount: number;
   readonly zoomDistance: number;
+  readonly cameraGx: number;
+  readonly cameraGz: number;
+  readonly lodMode: "HIGH" | "STRATEGIC_LOD";
 }
 
 export interface EngineCallbacks {
@@ -50,7 +81,7 @@ export interface EngineCallbacks {
   onHoverTile?: (tile: Slgtile3D | null) => void;
   onTelemetry?: (telemetry: EngineTelemetry) => void;
   onLabelsUpdate?: (labels: ScreenLabelProjection[]) => void;
-  onWorldReady?: (world: TerrainWorldData) => void;
+  onCameraMove?: (gx: number, gz: number) => void;
 }
 
 interface MeshBuffers {
@@ -62,569 +93,15 @@ interface MeshBuffers {
   instanceCount: number;
 }
 
-// ============================================================================
-// GLSL Shaders (WebGL2 GLSL ES 3.00)
-// ============================================================================
-
-const SHADOW_TERRAIN_VS = `#version 300 es
-precision highp float;
-layout(location = 0) in vec3 aPos;
-uniform mat4 uLightViewProj;
-void main() {
-  gl_Position = uLightViewProj * vec4(aPos, 1.0);
-}
-`;
-
-const SHADOW_INSTANCED_VS = `#version 300 es
-precision highp float;
-layout(location = 0) in vec3 aPos;
-layout(location = 3) in vec4 aInstPosScale; // xyz = pos, w = scale
-layout(location = 4) in vec2 aInstRotTint;  // x = rotY, y = tintMix
-uniform mat4 uLightViewProj;
-void main() {
-  float c = cos(aInstRotTint.x);
-  float s = sin(aInstRotTint.x);
-  vec3 p = aPos * aInstPosScale.w;
-  vec3 rot = vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
-  vec3 worldPos = rot + aInstPosScale.xyz;
-  gl_Position = uLightViewProj * vec4(worldPos, 1.0);
-}
-`;
-
-const SHADOW_FS = `#version 300 es
-precision highp float;
-void main() {}
-`;
-
-const TERRAIN_VS = `#version 300 es
-precision highp float;
-layout(location = 0) in vec3 aPos;
-layout(location = 1) in vec3 aNormal;
-layout(location = 2) in vec2 aUv;
-
-uniform mat4 uViewProj;
-uniform mat4 uLightViewProj;
-
-out vec3 vWorldPos;
-out vec3 vNormal;
-out vec2 vUv;
-out vec4 vLightSpacePos;
-
-void main() {
-  vWorldPos = aPos;
-  vNormal = aNormal;
-  vUv = aUv;
-  vLightSpacePos = uLightViewProj * vec4(aPos, 1.0);
-  gl_Position = uViewProj * vec4(aPos, 1.0);
-}
-`;
-
-const TERRAIN_FS = `#version 300 es
-precision highp float;
-
-in vec3 vWorldPos;
-in vec3 vNormal;
-in vec2 vUv;
-in vec4 vLightSpacePos;
-
-uniform sampler2D uShadowMap;
-uniform sampler2D uTerritoryTex;
-uniform vec3 uSunDir;
-uniform vec3 uCameraPos;
-uniform vec3 uFogColor;
-uniform vec3 uGrassA;
-uniform vec3 uGrassB;
-uniform vec3 uDirtColor;
-uniform vec3 uRockA;
-uniform vec3 uRockB;
-uniform vec3 uSnowColor;
-uniform float uWaterLevel;
-uniform float uSnowLine;
-uniform float uWorldSize;
-uniform float uGridCount;
-uniform float uGridOpacity;
-uniform float uTime;
-uniform vec2 uHoverTile;
-uniform vec2 uSelectedTile;
-uniform vec2 uRipplePos;
-uniform float uRippleAge;
-
-out vec4 outColor;
-
-float hash21(vec2 p) {
-  p = fract(p * vec2(234.34, 435.345));
-  p += dot(p, p + 34.23);
-  return fract(p.x * p.y);
-}
-
-float vnoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float a = hash21(i);
-  float b = hash21(i + vec2(1.0, 0.0));
-  float c = hash21(i + vec2(0.0, 1.0));
-  float d = hash21(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-
-float fbm(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-  for (int i = 0; i < 4; i++) {
-    v += a * vnoise(p);
-    p = rot * p * 2.05;
-    a *= 0.5;
-  }
-  return v;
-}
-
-float sampleShadow(vec4 lightSpacePos, float ndotl) {
-  vec3 proj = lightSpacePos.xyz / lightSpacePos.w;
-  proj = proj * 0.5 + 0.5;
-  if (proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0 || proj.z > 1.0) {
-    return 1.0;
-  }
-  float bias = max(0.0024 * (1.0 - ndotl), 0.0009);
-  vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
-  float lit = 0.0;
-  for (int x = -1; x <= 1; x++) {
-    for (int y = -1; y <= 1; y++) {
-      float depth = texture(uShadowMap, proj.xy + vec2(x, y) * texel).r;
-      lit += (proj.z - bias <= depth) ? 1.0 : 0.0;
-    }
-  }
-  return lit / 9.0;
-}
-
-vec3 ownerColor(int owner) {
-  if (owner == 1) return vec3(0.95, 0.77, 0.24); // 촉한 금/황
-  if (owner == 2) return vec3(0.56, 0.44, 0.88); // 조위 보라
-  if (owner == 3) return vec3(0.28, 0.62, 0.96); // 손오 청색
-  return vec3(0.82, 0.82, 0.75);
-}
-
-int getOwnerAt(vec2 tileCoord) {
-  if (tileCoord.x < 0.0 || tileCoord.y < 0.0 || tileCoord.x >= uGridCount || tileCoord.y >= uGridCount) {
-    return 0;
-  }
-  vec2 uv = (tileCoord + 0.5) / uGridCount;
-  return int(floor(texture(uTerritoryTex, uv).r * 255.0 + 0.5));
-}
-
-void main() {
-  vec3 baseN = normalize(vNormal);
-  float h = vWorldPos.y;
-  float slope = 1.0 - clamp(baseN.y, 0.0, 1.0);
-
-  // Multi-scale procedural micro detail for crisp close-up texture splatting
-  float macroNoise = fbm(vWorldPos.xz * 0.065);
-  float medNoise = fbm(vWorldPos.xz * 0.32);
-  float microNoise = vnoise(vWorldPos.xz * 2.2);
-  float strata = vnoise(vec2(vWorldPos.x * 0.55 + vWorldPos.z * 0.35, h * 2.4));
-
-  // Perturb normal slightly for rocky crag micro-facets
-  float bumpStrength = mix(0.06, 0.28, smoothstep(0.14, 0.42, slope));
-  vec3 microN = normalize(baseN + vec3(
-    (medNoise - 0.5) * bumpStrength + (microNoise - 0.5) * bumpStrength * 0.45,
-    0.0,
-    (strata - 0.5) * bumpStrength + (microNoise - 0.5) * bumpStrength * 0.45
-  ));
-
-  // Layer 1: Lush grass with organic meadow variation
-  vec3 grass = mix(uGrassA, uGrassB, smoothstep(0.28, 0.76, macroNoise));
-  grass *= 0.88 + 0.24 * medNoise;
-
-  // Layer 2: Warm ochre soil patches on drier plains & valley roads
-  float dirtMask = smoothstep(0.54, 0.78, fbm(vWorldPos.xz * 0.09 + vec2(4.2, 1.7))) * (1.0 - smoothstep(0.18, 0.36, slope));
-  vec3 ground = mix(grass, uDirtColor * (0.9 + 0.2 * microNoise), dirtMask * 0.62);
-
-  // Riverbank wet sand/mud near water level
-  float shoreMask = 1.0 - smoothstep(uWaterLevel - 0.2, uWaterLevel + 0.65, h);
-  ground = mix(ground, uDirtColor * 0.72, shoreMask * 0.75);
-
-  // Layer 3: Stratified mountain cliff rock (dominant on steep slopes & high peaks)
-  vec3 rock = mix(uRockA, uRockB, smoothstep(0.25, 0.78, strata * 0.65 + medNoise * 0.35));
-  rock *= 0.80 + 0.35 * microNoise;
-  float rockWeight = clamp(
-    smoothstep(0.13, 0.34, slope) + smoothstep(4.2, 9.2, h) * 0.55,
-    0.0,
-    1.0
-  );
-  vec3 albedo = mix(ground, rock, rockWeight);
-
-  // Layer 4: High-altitude alpine highlight / snow
-  float snowWeight = smoothstep(uSnowLine - 1.2, uSnowLine + 2.4, h + (macroNoise - 0.5) * 1.8)
-    * (1.0 - smoothstep(0.22, 0.55, slope));
-  albedo = mix(albedo, uSnowColor, clamp(snowWeight, 0.0, 0.92));
-
-  // Directional Sun + PCF Soft Shadow + Sky Hemisphere Ambient
-  vec3 sunDir = normalize(uSunDir);
-  float ndotl = max(dot(microN, sunDir), 0.0);
-  float shadow = sampleShadow(vLightSpacePos, ndotl);
-
-  // Subtle drifting cloud shadow across valley
-  float cloud = fbm(vWorldPos.xz * 0.028 + vec2(uTime * 0.018, uTime * 0.011));
-  float cloudShadow = mix(0.84, 1.0, smoothstep(0.45, 0.68, 1.0 - cloud));
-
-  vec3 skyAmbient = mix(vec3(0.22, 0.26, 0.29), vec3(0.42, 0.49, 0.56), baseN.y * 0.5 + 0.5);
-  vec3 sunColor = vec3(1.08, 1.01, 0.89);
-  vec3 litColor = albedo * (skyAmbient * 0.62 + sunColor * ndotl * shadow * cloudShadow * 1.05);
-
-  // Subtle warm rim lighting on sunlit mountain ridges
-  vec3 viewDir = normalize(uCameraPos - vWorldPos);
-  float rim = pow(1.0 - max(dot(microN, viewDir), 0.0), 3.0) * smoothstep(2.0, 8.0, h);
-  litColor += vec3(0.14, 0.13, 0.10) * rim * shadow;
-
-  // =========================================================================
-  // Draped Square SLG Territory Grid Overlay (Per-Pixel, Zero Z-Fighting!)
-  // =========================================================================
-  if (uGridOpacity > 0.01) {
-    vec2 gridPos = vUv * uGridCount;
-    vec2 tileIdx = floor(gridPos);
-    vec2 cellUv = fract(gridPos);
-
-    vec4 tileData = texture(uTerritoryTex, (tileIdx + 0.5) / uGridCount);
-    int owner = int(floor(tileData.r * 255.0 + 0.5));
-    float passable = step(0.5, tileData.g);
-
-    // Fade grid cleanly on steep cliffs & underwater
-    float gridFade = passable * (1.0 - smoothstep(0.22, 0.36, slope)) * uGridOpacity;
-
-    // Subtle universal square grid lines
-    float lineW = 0.036;
-    float edgeDist = min(min(cellUv.x, 1.0 - cellUv.x), min(cellUv.y, 1.0 - cellUv.y));
-    float gridLine = 1.0 - smoothstep(0.0, lineW, edgeDist);
-    litColor = mix(litColor, litColor + vec3(0.14, 0.15, 0.11), gridLine * 0.22 * gridFade);
-
-    if (owner > 0 && gridFade > 0.01) {
-      vec3 allyCol = ownerColor(owner);
-      // Translucent alliance tint like 천하결전 strategic map
-      litColor = mix(litColor, allyCol, 0.24 * gridFade);
-
-      // Continuous crisp outer territory border where neighbor differs
-      int nL = getOwnerAt(tileIdx + vec2(-1.0, 0.0));
-      int nR = getOwnerAt(tileIdx + vec2(1.0, 0.0));
-      int nD = getOwnerAt(tileIdx + vec2(0.0, -1.0));
-      int nU = getOwnerAt(tileIdx + vec2(0.0, 1.0));
-
-      float bWidth = 0.095;
-      float outerBorder = 0.0;
-      if (nL != owner) outerBorder = max(outerBorder, 1.0 - smoothstep(0.0, bWidth, cellUv.x));
-      if (nR != owner) outerBorder = max(outerBorder, 1.0 - smoothstep(0.0, bWidth, 1.0 - cellUv.x));
-      if (nD != owner) outerBorder = max(outerBorder, 1.0 - smoothstep(0.0, bWidth, cellUv.y));
-      if (nU != owner) outerBorder = max(outerBorder, 1.0 - smoothstep(0.0, bWidth, 1.0 - cellUv.y));
-
-      // Subtle inner square frame
-      float innerFrame = (1.0 - smoothstep(0.0, 0.042, edgeDist)) * 0.45;
-      litColor = mix(litColor, allyCol * 1.25, max(outerBorder * 0.85, innerFrame) * gridFade);
-    }
-
-    // Hover tile highlight
-    if (abs(tileIdx.x - uHoverTile.x) < 0.2 && abs(tileIdx.y - uHoverTile.y) < 0.2) {
-      float frame = 1.0 - smoothstep(0.0, 0.09, edgeDist);
-      litColor = mix(litColor, vec3(1.0, 0.93, 0.58), max(frame * 0.85, 0.18));
-    }
-
-    // Selected tile pulsing golden highlight (like Lv.9 / Lv.10 selected tile in screenshot 2!)
-    if (abs(tileIdx.x - uSelectedTile.x) < 0.2 && abs(tileIdx.y - uSelectedTile.y) < 0.2) {
-      float pulse = 0.78 + 0.22 * sin(uTime * 4.5);
-      float frame = 1.0 - smoothstep(0.0, 0.11, edgeDist);
-      litColor = mix(litColor, vec3(1.0, 0.82, 0.25), max(frame * 0.95 * pulse, 0.28));
-    }
-  }
-
-  // Capture shockwave ring FX
-  if (uRippleAge >= 0.0 && uRippleAge < 1.35) {
-    float dist = length(vWorldPos.xz - uRipplePos);
-    float radius = uRippleAge * 8.5;
-    float ring = exp(-pow((dist - radius) * 1.5, 2.0)) * (1.0 - uRippleAge / 1.35);
-    litColor += vec3(1.0, 0.84, 0.30) * ring * 1.1;
-  }
-
-  // Atmospheric aerial perspective fog (increases smoothly as camera zooms out)
-  float distToCam = length(uCameraPos - vWorldPos);
-  float fogStart = 46.0;
-  float fogEnd = 175.0;
-  float fogFactor = smoothstep(fogStart, fogEnd, distToCam) * 0.68;
-  // Slightly warmer horizon haze
-  vec3 finalColor = mix(litColor, uFogColor, fogFactor);
-
-  // Filmic tone curve + gamma
-  finalColor = finalColor / (finalColor + vec3(0.28));
-  finalColor = pow(clamp(finalColor, 0.0, 1.0), vec3(1.0 / 1.12));
-
-  outColor = vec4(finalColor, 1.0);
-}
-`;
-
-const INSTANCED_VS = `#version 300 es
-precision highp float;
-layout(location = 0) in vec3 aPos;
-layout(location = 1) in vec3 aNormal;
-layout(location = 2) in vec3 aColor;
-layout(location = 3) in vec4 aInstPosScale;
-layout(location = 4) in vec2 aInstRotTint;
-
-uniform mat4 uViewProj;
-uniform mat4 uLightViewProj;
-uniform float uTime;
-uniform float uWindStrength;
-
-out vec3 vWorldPos;
-out vec3 vNormal;
-out vec3 vColor;
-out float vTintMix;
-out vec4 vLightSpacePos;
-
-void main() {
-  float c = cos(aInstRotTint.x);
-  float s = sin(aInstRotTint.x);
-  vec3 p = aPos * aInstPosScale.w;
-
-  // Gentle wind sway on upper tree foliage
-  if (uWindStrength > 0.001 && aPos.y > 0.35) {
-    float phase = aInstPosScale.x * 0.45 + aInstPosScale.z * 0.37 + uTime * 1.8;
-    p.x += sin(phase) * uWindStrength * aPos.y * aInstPosScale.w;
-    p.z += cos(phase * 0.85) * uWindStrength * 0.6 * aPos.y * aInstPosScale.w;
-  }
-
-  vec3 rotPos = vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
-  vec3 rotN = vec3(aNormal.x * c - aNormal.z * s, aNormal.y, aNormal.x * s + aNormal.z * c);
-  vec3 worldPos = rotPos + aInstPosScale.xyz;
-
-  vWorldPos = worldPos;
-  vNormal = normalize(rotN);
-  vColor = aColor;
-  vTintMix = aInstRotTint.y;
-  vLightSpacePos = uLightViewProj * vec4(worldPos, 1.0);
-  gl_Position = uViewProj * vec4(worldPos, 1.0);
-}
-`;
-
-const INSTANCED_FS = `#version 300 es
-precision highp float;
-
-in vec3 vWorldPos;
-in vec3 vNormal;
-in vec3 vColor;
-in float vTintMix;
-in vec4 vLightSpacePos;
-
-uniform sampler2D uShadowMap;
-uniform vec3 uSunDir;
-uniform vec3 uCameraPos;
-uniform vec3 uFogColor;
-uniform vec3 uTintA;
-uniform vec3 uTintB;
-uniform float uUseTint;
-
-out vec4 outColor;
-
-float sampleShadowSimple(vec4 lightSpacePos, float ndotl) {
-  vec3 proj = lightSpacePos.xyz / lightSpacePos.w;
-  proj = proj * 0.5 + 0.5;
-  if (proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0 || proj.z > 1.0) {
-    return 1.0;
-  }
-  float bias = max(0.0032 * (1.0 - ndotl), 0.0014);
-  float depth = texture(uShadowMap, proj.xy).r;
-  return (proj.z - bias <= depth) ? 1.0 : 0.38;
-}
-
-void main() {
-  vec3 n = normalize(vNormal);
-  vec3 sunDir = normalize(uSunDir);
-  float ndotl = max(dot(n, sunDir), 0.0);
-  float shadow = sampleShadowSimple(vLightSpacePos, ndotl);
-
-  vec3 tint = mix(uTintA, uTintB, vTintMix);
-  vec3 baseCol = mix(vColor, vColor * tint * 2.2, uUseTint);
-
-  vec3 ambient = mix(vec3(0.20, 0.24, 0.25), vec3(0.42, 0.48, 0.52), n.y * 0.5 + 0.5);
-  vec3 lit = baseCol * (ambient * 0.65 + vec3(1.06, 0.99, 0.88) * ndotl * shadow * 1.05);
-
-  float dist = length(uCameraPos - vWorldPos);
-  float fogFactor = smoothstep(46.0, 175.0, dist) * 0.68;
-  vec3 finalColor = mix(lit, uFogColor, fogFactor);
-  finalColor = finalColor / (finalColor + vec3(0.28));
-  finalColor = pow(clamp(finalColor, 0.0, 1.0), vec3(1.0 / 1.12));
-
-  outColor = vec4(finalColor, 1.0);
-}
-`;
-
-const WATER_VS = `#version 300 es
-precision highp float;
-layout(location = 0) in vec3 aPos;
-uniform mat4 uViewProj;
-uniform float uWaterLevel;
-out vec3 vWorldPos;
-void main() {
-  vec3 p = vec3(aPos.x, uWaterLevel, aPos.z);
-  vWorldPos = p;
-  gl_Position = uViewProj * vec4(p, 1.0);
-}
-`;
-
-const WATER_FS = `#version 300 es
-precision highp float;
-in vec3 vWorldPos;
-uniform vec3 uCameraPos;
-uniform vec3 uSunDir;
-uniform vec3 uFogColor;
-uniform float uTime;
-out vec4 outColor;
-
-void main() {
-  vec2 uv = vWorldPos.xz * 0.22;
-  float w1 = sin(uv.x * 2.8 + uTime * 1.4) * cos(uv.y * 2.4 - uTime * 1.1);
-  float w2 = sin(uv.x * 5.2 - uTime * 1.9 + uv.y * 3.1);
-  vec3 n = normalize(vec3((w1 + w2 * 0.5) * 0.06, 1.0, (w1 - w2 * 0.5) * 0.06));
-
-  vec3 viewDir = normalize(uCameraPos - vWorldPos);
-  float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
-  vec3 deepWater = vec3(0.11, 0.26, 0.34);
-  vec3 shallowReflect = vec3(0.36, 0.54, 0.62);
-  vec3 col = mix(deepWater, shallowReflect, clamp(fresnel * 0.85 + 0.18, 0.0, 1.0));
-
-  vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
-  float spec = pow(max(dot(n, halfVec), 0.0), 64.0);
-  col += vec3(1.0, 0.94, 0.80) * spec * 0.65;
-
-  float dist = length(uCameraPos - vWorldPos);
-  float fogFactor = smoothstep(46.0, 175.0, dist) * 0.68;
-  col = mix(col, uFogColor, fogFactor);
-  outColor = vec4(col, 0.84);
-}
-`;
-
-// ============================================================================
-// Procedural 3D Geometry Builders (Pine Tree, Craggy Boulder, Fortress Keep)
-// ============================================================================
-
-interface RawMeshData {
-  vertices: Float32Array; // interleaved: pos(3) + normal(3) + color(3) = 9 floats
-  indices: Uint16Array;
-}
-
-function pushConeTier(
-  verts: number[],
-  inds: number[],
-  yBottom: number,
-  yTop: number,
-  rBottom: number,
-  rTop: number,
-  segments: number,
-  colorBottom: [number, number, number],
-  colorTop: [number, number, number]
-) {
-  const baseIdx = verts.length / 9;
-  for (let i = 0; i <= segments; i++) {
-    const a = (i / segments) * Math.PI * 2;
-    const ca = Math.cos(a);
-    const sa = Math.sin(a);
-    const nx = ca * 0.85;
-    const ny = 0.52;
-    const nz = sa * 0.85;
-
-    // Bottom ring
-    verts.push(ca * rBottom, yBottom, sa * rBottom, nx, ny, nz, colorBottom[0], colorBottom[1], colorBottom[2]);
-    // Top ring
-    verts.push(ca * rTop, yTop, sa * rTop, nx, ny, nz, colorTop[0], colorTop[1], colorTop[2]);
-  }
-  for (let i = 0; i < segments; i++) {
-    const b0 = baseIdx + i * 2;
-    const t0 = b0 + 1;
-    const b1 = b0 + 2;
-    const t1 = b0 + 3;
-    inds.push(b0, b1, t0, t0, b1, t1);
-  }
-}
-
-function pushBox(
-  verts: number[],
-  inds: number[],
-  cx: number,
-  cy: number,
-  cz: number,
-  sx: number,
-  sy: number,
-  sz: number,
-  color: [number, number, number]
-) {
-  const hx = sx * 0.5;
-  const hy = sy * 0.5;
-  const hz = sz * 0.5;
-  const faces: Array<{ n: Vec3; pts: Vec3[] }> = [
-    { n: [0, 1, 0], pts: [[-hx, hy, -hz], [-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz]] },
-    { n: [0, 0, 1], pts: [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]] },
-    { n: [0, 0, -1], pts: [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]] },
-    { n: [1, 0, 0], pts: [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]] },
-    { n: [-1, 0, 0], pts: [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]] },
-  ];
-  for (const face of faces) {
-    const base = verts.length / 9;
-    for (const p of face.pts) {
-      verts.push(
-        cx + p[0], cy + p[1], cz + p[2],
-        face.n[0], face.n[1], face.n[2],
-        color[0], color[1], color[2]
-      );
-    }
-    inds.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  }
-}
-
-function buildPineTreeMesh(): RawMeshData {
-  const verts: number[] = [];
-  const inds: number[] = [];
-  // Trunk
-  pushConeTier(verts, inds, 0.0, 0.55, 0.11, 0.07, 5, [0.24, 0.16, 0.10], [0.30, 0.20, 0.13]);
-  // 3 layered pine foliage tiers
-  pushConeTier(verts, inds, 0.36, 1.15, 0.56, 0.10, 6, [0.32, 0.38, 0.28], [0.46, 0.52, 0.38]);
-  pushConeTier(verts, inds, 0.78, 1.55, 0.44, 0.07, 6, [0.36, 0.42, 0.30], [0.52, 0.58, 0.42]);
-  pushConeTier(verts, inds, 1.18, 1.92, 0.30, 0.02, 6, [0.40, 0.46, 0.34], [0.58, 0.64, 0.48]);
-  return { vertices: new Float32Array(verts), indices: new Uint16Array(inds) };
-}
-
-function buildBoulderMesh(): RawMeshData {
-  const verts: number[] = [];
-  const inds: number[] = [];
-  pushConeTier(verts, inds, -0.05, 0.48, 0.62, 0.46, 6, [0.34, 0.33, 0.30], [0.48, 0.47, 0.42]);
-  pushConeTier(verts, inds, 0.46, 0.72, 0.46, 0.08, 6, [0.46, 0.45, 0.40], [0.58, 0.56, 0.50]);
-  return { vertices: new Float32Array(verts), indices: new Uint16Array(inds) };
-}
-
-function buildFortressMesh(): RawMeshData {
-  const verts: number[] = [];
-  const inds: number[] = [];
-  // Stone base plinth
-  pushBox(verts, inds, 0, 0.18, 0, 1.45, 0.36, 1.45, [0.52, 0.49, 0.43]);
-  // Main citadel wall
-  pushBox(verts, inds, 0, 0.55, 0, 1.05, 0.52, 1.05, [0.64, 0.60, 0.52]);
-  // Pagoda/pitched dark slate roof
-  pushConeTier(verts, inds, 0.78, 1.32, 0.88, 0.12, 4, [0.24, 0.25, 0.29], [0.36, 0.34, 0.36]);
-  // Corner watchtower
-  pushBox(verts, inds, 0.56, 0.64, 0.56, 0.32, 0.68, 0.32, [0.58, 0.54, 0.46]);
-  pushConeTier(verts, inds, 0.96, 1.24, 0.28, 0.04, 4, [0.30, 0.22, 0.18], [0.44, 0.30, 0.22]);
-  // Banner pole + gold pennant
-  pushBox(verts, inds, -0.52, 0.95, -0.52, 0.06, 1.2, 0.06, [0.32, 0.24, 0.16]);
-  pushBox(verts, inds, -0.35, 1.38, -0.52, 0.36, 0.22, 0.05, [0.92, 0.72, 0.22]);
-  return { vertices: new Float32Array(verts), indices: new Uint16Array(inds) };
-}
-
-// ============================================================================
-// Main WebGL2 3D Terrain Engine
-// ============================================================================
-
 export class WebGL2TerrainEngine {
   private canvas: HTMLCanvasElement;
   private gl: WebGL2RenderingContext;
   private callbacks: EngineCallbacks;
 
-  private world!: TerrainWorldData;
+  private biome: SeasonBiomeConfig;
+  private ownerOverrides = new Map<number, AllianceOwner>();
+  private patch!: StreamingPatchData;
+
   private territoryTex!: WebGLTexture;
   private shadowFbo!: WebGLFramebuffer;
   private shadowDepthTex!: WebGLTexture;
@@ -640,24 +117,29 @@ export class WebGL2TerrainEngine {
   private treeMesh!: MeshBuffers;
   private rockMesh!: MeshBuffers;
   private buildingMesh!: MeshBuffers;
+  private bridgeMesh!: MeshBuffers;
   private waterMesh!: MeshBuffers;
 
-  // Camera state (smooth damped orbit/pan/zoom)
-  private camTarget: Vec3 = [0, 1.2, 0];
-  private desiredTarget: Vec3 = [0, 1.2, 0];
-  private camDistance = 42;
-  private desiredDistance = 42;
-  private camYaw = 0.62;
-  private desiredYaw = 0.62;
-  private camPitch = 0.78; // ~45 degrees tilt
-  private desiredPitch = 0.78;
+  // Streaming patch center tracking (snaps in 8-tile increments)
+  private streamCenterGx = 512;
+  private streamCenterGz = 512;
+
+  // Camera state (world space across full 2048x2048 continent)
+  private camTarget: Vec3 = [0, 1.4, 0];
+  private desiredTarget: Vec3 = [0, 1.4, 0];
+  private camDistance = 36;
+  private desiredDistance = 36;
+  private camYaw = 0.52;
+  private desiredYaw = 0.52;
+  private camPitch = 0.72;
+  private desiredPitch = 0.72;
 
   private sunAzimuthDeg = 42;
   private sunElevationDeg = 34;
   private gridOpacity = 0.92;
 
   private hoverTile: [number, number] = [-1, -1];
-  private selectedTile: [number, number] = [-1, -1];
+  private selectedTile: [number, number] = [512, 512];
   private ripplePos: [number, number] = [0, 0];
   private rippleStartTime = -10;
 
@@ -673,14 +155,11 @@ export class WebGL2TerrainEngine {
   private currentFps = 60;
   private lastHudEmit = 0;
 
-  // Pointer interaction state
   private isDragging = false;
   private dragMode: "pan" | "orbit" = "pan";
-  private pointerDownPos: [number, number] = [0, 0];
   private lastPointerPos: [number, number] = [0, 0];
   private pointerMovedDist = 0;
   private pinchDist = 0;
-
   private disposed = false;
 
   constructor(
@@ -690,12 +169,21 @@ export class WebGL2TerrainEngine {
   ) {
     this.canvas = canvas;
     this.callbacks = callbacks;
+    this.biome = SEASON_BIOMES[initialBiome];
 
-    const gl = canvas.getContext("webgl2", {
-      antialias: true,
-      alpha: false,
-      powerPreference: "high-performance",
-    });
+    const gl =
+      canvas.getContext("webgl2", {
+        antialias: true,
+        alpha: false,
+        powerPreference: "high-performance",
+        failIfMajorPerformanceCaveat: false,
+      }) ??
+      canvas.getContext("webgl2", {
+        antialias: false,
+        alpha: false,
+        failIfMajorPerformanceCaveat: false,
+      });
+
     if (!gl) {
       throw new Error("WebGL2를 지원하지 않는 브라우저입니다.");
     }
@@ -753,8 +241,7 @@ export class WebGL2TerrainEngine {
 
   private initShadowFramebuffer(): void {
     const gl = this.gl;
-    const tex = gl.createTexture();
-    if (!tex) throw new Error("Failed to create shadow texture");
+    const tex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(
       gl.TEXTURE_2D,
@@ -772,16 +259,9 @@ export class WebGL2TerrainEngine {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-    const fbo = gl.createFramebuffer();
-    if (!fbo) throw new Error("Failed to create shadow framebuffer");
+    const fbo = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-    gl.framebufferTexture2D(
-      gl.FRAMEBUFFER,
-      gl.DEPTH_ATTACHMENT,
-      gl.TEXTURE_2D,
-      tex,
-      0
-    );
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0);
     gl.drawBuffers([gl.NONE]);
     gl.readBuffer(gl.NONE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -792,13 +272,8 @@ export class WebGL2TerrainEngine {
 
   private initWaterMesh(): void {
     const gl = this.gl;
-    const s = 62;
-    const verts = new Float32Array([
-      -s, 0, -s,
-       s, 0, -s,
-       s, 0,  s,
-      -s, 0,  s,
-    ]);
+    const half = STREAM_PATCH_TILES * TILE_WORLD_SIZE * 0.52;
+    const verts = new Float32Array([-half, 0, -half, half, 0, -half, half, 0, half, -half, 0, half]);
     const inds = new Uint16Array([0, 2, 1, 0, 3, 2]);
     const vao = gl.createVertexArray()!;
     const vbo = gl.createBuffer()!;
@@ -824,55 +299,63 @@ export class WebGL2TerrainEngine {
   }
 
   public loadBiome(biomeId: SeasonBiomeId): void {
-    this.world = generateTerrainWorld(biomeId);
-    this.buildTerrainMesh();
-    this.buildInstancedProps();
-    this.uploadTerritoryTexture();
-
-    // Auto-select a nice Lv.9/10 tile if available so user immediately sees highlight
-    const featured = this.world.buildings.find((b) => b.level >= 9);
-    if (featured) {
-      this.selectedTile = [featured.gx, featured.gz];
-      this.callbacks.onSelectTile?.(
-        this.world.tiles[featured.gz * this.world.gridCount + featured.gx]
-      );
-    } else {
-      this.selectedTile = [-1, -1];
-      this.callbacks.onSelectTile?.(null);
-    }
-
+    this.biome = SEASON_BIOMES[biomeId];
+    this.ownerOverrides.clear();
+    this.jumpToTile(512, 512, true);
     this.setCameraPreset("close");
-    this.callbacks.onWorldReady?.(this.world);
+    this.selectedTile = [512, 512];
+    this.callbacks.onSelectTile?.(getTileInfo(512, 512, this.biome, this.ownerOverrides));
   }
 
-  private buildTerrainMesh(): void {
+  public jumpToTile(gx: number, gz: number, instant = false): void {
+    const clampedGx = clamp(Math.round(gx), 8, CONTINENT_GRID_COUNT - 9);
+    const clampedGz = clamp(Math.round(gz), 8, CONTINENT_GRID_COUNT - 9);
+    const [wx, wz] = tileToWorld(clampedGx, clampedGz);
+    const h = sampleContinentHeight(wx, wz, this.biome);
+    this.desiredTarget = [wx, Math.max(h, this.biome.waterLevel), wz];
+    if (instant) {
+      this.camTarget = [...this.desiredTarget];
+    }
+    this.rebuildStreamingPatch(clampedGx, clampedGz);
+    this.selectedTile = [clampedGx, clampedGz];
+    this.callbacks.onSelectTile?.(
+      getTileInfo(clampedGx, clampedGz, this.biome, this.ownerOverrides)
+    );
+    this.callbacks.onCameraMove?.(clampedGx, clampedGz);
+  }
+
+  private rebuildStreamingPatch(centerGx: number, centerGz: number): void {
+    this.streamCenterGx = centerGx;
+    this.streamCenterGz = centerGz;
+    this.patch = buildStreamingPatch(centerGx, centerGz, this.biome, this.ownerOverrides);
+    this.buildPatchTerrainMesh();
+    this.buildPatchInstancedProps();
+    this.uploadPatchTerritoryTexture();
+  }
+
+  private buildPatchTerrainMesh(): void {
     this.deleteMesh(this.terrainMesh);
     const gl = this.gl;
-    const segs = 192;
+    const segs = 128;
     const vertsPerSide = segs + 1;
-    const worldSize = this.world.worldSize;
-    const half = worldSize * 0.5;
-    const step = worldSize / segs;
+    const patchWorldSize = STREAM_PATCH_TILES * TILE_WORLD_SIZE;
+    const startWx = this.patch.originGx * TILE_WORLD_SIZE - CONTINENT_WORLD_SIZE * 0.5;
+    const startWz = this.patch.originGz * TILE_WORLD_SIZE - CONTINENT_WORLD_SIZE * 0.5;
+    const step = patchWorldSize / segs;
 
     const verts = new Float32Array(vertsPerSide * vertsPerSide * 8);
     let ptr = 0;
     for (let iz = 0; iz < vertsPerSide; iz++) {
       const v = iz / segs;
-      const wz = v * worldSize - half;
+      const wz = startWz + v * patchWorldSize;
       for (let ix = 0; ix < vertsPerSide; ix++) {
         const u = ix / segs;
-        const wx = u * worldSize - half;
-        const h = sampleHeightBilinear(
-          this.world.heights,
-          this.world.heightRes,
-          worldSize,
-          wx,
-          wz
-        );
-        const hL = sampleHeightBilinear(this.world.heights, this.world.heightRes, worldSize, wx - step, wz);
-        const hR = sampleHeightBilinear(this.world.heights, this.world.heightRes, worldSize, wx + step, wz);
-        const hD = sampleHeightBilinear(this.world.heights, this.world.heightRes, worldSize, wx, wz - step);
-        const hU = sampleHeightBilinear(this.world.heights, this.world.heightRes, worldSize, wx, wz + step);
+        const wx = startWx + u * patchWorldSize;
+        const h = sampleContinentHeight(wx, wz, this.biome);
+        const hL = sampleContinentHeight(wx - step, wz, this.biome);
+        const hR = sampleContinentHeight(wx + step, wz, this.biome);
+        const hD = sampleContinentHeight(wx, wz - step, this.biome);
+        const hU = sampleContinentHeight(wx, wz + step, this.biome);
         const n = normalizeVec3([hL - hR, 2 * step, hD - hU]);
 
         verts[ptr++] = wx;
@@ -922,20 +405,24 @@ export class WebGL2TerrainEngine {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
 
-    this.terrainMesh = {
-      vao,
-      vbo,
-      ibo,
-      indexCount: indices.length,
-      instanceCount: 1,
-    };
+    this.terrainMesh = { vao, vbo, ibo, indexCount: indices.length, instanceCount: 1 };
   }
 
-  private createInstancedMesh(
-    raw: RawMeshData,
-    instanceData: Float32Array,
-    instanceCount: number
-  ): MeshBuffers {
+  private packInstances(items: readonly PropInstance[]): Float32Array {
+    const arr = new Float32Array(Math.max(1, items.length) * 6);
+    items.forEach((it, i) => {
+      const o = i * 6;
+      arr[o] = it.x;
+      arr[o + 1] = it.y;
+      arr[o + 2] = it.z;
+      arr[o + 3] = it.scale;
+      arr[o + 4] = it.rotY;
+      arr[o + 5] = it.tintMix;
+    });
+    return arr;
+  }
+
+  private createInstancedMesh(raw: RawMeshData, instData: Float32Array, count: number): MeshBuffers {
     const gl = this.gl;
     const vao = gl.createVertexArray()!;
     const vbo = gl.createBuffer()!;
@@ -955,7 +442,7 @@ export class WebGL2TerrainEngine {
     gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 24);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, instanceVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, instanceData, gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, instData, gl.STATIC_DRAW);
     const instStride = 6 * 4;
     gl.enableVertexAttribArray(3);
     gl.vertexAttribPointer(3, 4, gl.FLOAT, false, instStride, 0);
@@ -968,92 +455,60 @@ export class WebGL2TerrainEngine {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, raw.indices, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
 
-    return {
-      vao,
-      vbo,
-      ibo,
-      indexCount: raw.indices.length,
-      instanceVbo,
-      instanceCount,
-    };
+    return { vao, vbo, ibo, indexCount: raw.indices.length, instanceVbo, instanceCount: count };
   }
 
-  private buildInstancedProps(): void {
+  private buildPatchInstancedProps(): void {
     this.deleteMesh(this.treeMesh);
     this.deleteMesh(this.rockMesh);
     this.deleteMesh(this.buildingMesh);
+    this.deleteMesh(this.bridgeMesh);
 
-    const treeRaw = buildPineTreeMesh();
-    const treeInst = new Float32Array(this.world.trees.length * 6);
-    this.world.trees.forEach((t, i) => {
-      const o = i * 6;
-      treeInst[o] = t.x;
-      treeInst[o + 1] = t.y;
-      treeInst[o + 2] = t.z;
-      treeInst[o + 3] = t.scale;
-      treeInst[o + 4] = t.rotY;
-      treeInst[o + 5] = t.tintMix;
-    });
-    this.treeMesh = this.createInstancedMesh(treeRaw, treeInst, this.world.trees.length);
+    this.treeMesh = this.createInstancedMesh(
+      buildPineTreeMesh(),
+      this.packInstances(this.patch.trees),
+      this.patch.trees.length
+    );
+    this.rockMesh = this.createInstancedMesh(
+      buildBoulderMesh(),
+      this.packInstances(this.patch.rocks),
+      this.patch.rocks.length
+    );
 
-    const rockRaw = buildBoulderMesh();
-    const rockInst = new Float32Array(this.world.rocks.length * 6);
-    this.world.rocks.forEach((r, i) => {
-      const o = i * 6;
-      rockInst[o] = r.x;
-      rockInst[o + 1] = r.y;
-      rockInst[o + 2] = r.z;
-      rockInst[o + 3] = r.scale;
-      rockInst[o + 4] = r.rotY;
-      rockInst[o + 5] = r.tintMix;
-    });
-    this.rockMesh = this.createInstancedMesh(rockRaw, rockInst, this.world.rocks.length);
-
-    const bldRaw = buildFortressMesh();
-    const bldInst = new Float32Array(this.world.buildings.length * 6);
-    this.world.buildings.forEach((b, i) => {
-      const o = i * 6;
-      bldInst[o] = b.x;
-      bldInst[o + 1] = b.y;
-      bldInst[o + 2] = b.z;
-      bldInst[o + 3] = b.scale;
-      bldInst[o + 4] = b.rotY;
-      bldInst[o + 5] = b.kind === "CAPITAL" ? 1 : 0.4;
-    });
+    const bldInst: PropInstance[] = this.patch.buildings.map((b) => ({
+      x: b.x,
+      y: b.y,
+      z: b.z,
+      scale: b.scale,
+      rotY: b.rotY,
+      tintMix: b.kind === "CAPITAL" ? 1 : 0.4,
+    }));
     this.buildingMesh = this.createInstancedMesh(
-      bldRaw,
-      bldInst,
-      this.world.buildings.length
+      buildFortressMesh(),
+      this.packInstances(bldInst),
+      bldInst.length
+    );
+    this.bridgeMesh = this.createInstancedMesh(
+      buildBridgeMesh(),
+      this.packInstances(this.patch.bridges),
+      this.patch.bridges.length
     );
   }
 
-  public uploadTerritoryTexture(): void {
+  private uploadPatchTerritoryTexture(): void {
     const gl = this.gl;
-    const count = this.world.gridCount;
-    const data = new Uint8Array(count * count * 4);
-    for (let i = 0; i < this.world.tiles.length; i++) {
-      const t = this.world.tiles[i];
-      const o = i * 4;
-      data[o] = t.owner;
-      data[o + 1] = t.passable ? 255 : 0;
-      data[o + 2] = t.level;
-      data[o + 3] = 255;
-    }
-
-    if (!this.territoryTex) {
-      this.territoryTex = gl.createTexture()!;
-    }
+    if (!this.territoryTex) this.territoryTex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, this.territoryTex);
     gl.texImage2D(
       gl.TEXTURE_2D,
       0,
       gl.RGBA,
-      count,
-      count,
+      STREAM_PATCH_TILES,
+      STREAM_PATCH_TILES,
       0,
       gl.RGBA,
       gl.UNSIGNED_BYTE,
-      data
+      this.patch.territoryBytes
     );
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -1062,15 +517,23 @@ export class WebGL2TerrainEngine {
   }
 
   public captureTile(gx: number, gz: number, newOwner: AllianceOwner): Slgtile3D | null {
-    const idx = gz * this.world.gridCount + gx;
-    const tile = this.world.tiles[idx];
-    if (!tile || !tile.passable) return null;
-    tile.owner = newOwner;
-    this.uploadTerritoryTexture();
+    const tile = getTileInfo(gx, gz, this.biome, this.ownerOverrides);
+    if (!tile.passable) return null;
+    this.ownerOverrides.set(tileKey(gx, gz), newOwner);
+
+    // Update active patch texture immediately if inside current window
+    const lx = gx - this.patch.originGx;
+    const lz = gz - this.patch.originGz;
+    if (lx >= 0 && lx < STREAM_PATCH_TILES && lz >= 0 && lz < STREAM_PATCH_TILES) {
+      this.patch.territoryBytes[(lz * STREAM_PATCH_TILES + lx) * 4] = newOwner;
+      this.uploadPatchTerritoryTexture();
+    }
+
     this.ripplePos = [tile.worldX, tile.worldZ];
     this.rippleStartTime = (performance.now() - this.startTime) / 1000;
-    this.callbacks.onSelectTile?.({ ...tile });
-    return tile;
+    const updated = getTileInfo(gx, gz, this.biome, this.ownerOverrides);
+    this.callbacks.onSelectTile?.(updated);
+    return updated;
   }
 
   public setSunAngle(azimuthDeg: number, elevationDeg = 34): void {
@@ -1084,19 +547,16 @@ export class WebGL2TerrainEngine {
 
   public setCameraPreset(preset: CameraPresetId): void {
     if (preset === "close") {
-      this.desiredTarget = [-4, 1.8, 2];
-      this.desiredDistance = 30;
-      this.desiredYaw = 0.56;
+      this.desiredDistance = 28;
+      this.desiredYaw = 0.50;
       this.desiredPitch = 0.66;
     } else if (preset === "strategic") {
-      this.desiredTarget = [0, 1.0, 0];
-      this.desiredDistance = 76;
-      this.desiredYaw = 0.48;
-      this.desiredPitch = 0.88;
+      this.desiredDistance = 74;
+      this.desiredYaw = 0.42;
+      this.desiredPitch = 0.92;
     } else {
-      this.desiredTarget = [2, 3.2, -6];
       this.desiredDistance = 24;
-      this.desiredYaw = -0.35;
+      this.desiredYaw = -0.32;
       this.desiredPitch = 0.48;
     }
   }
@@ -1115,11 +575,7 @@ export class WebGL2TerrainEngine {
   private getSunDir(): Vec3 {
     const az = (this.sunAzimuthDeg * Math.PI) / 180;
     const el = (this.sunElevationDeg * Math.PI) / 180;
-    return normalizeVec3([
-      Math.cos(el) * Math.cos(az),
-      Math.sin(el),
-      Math.cos(el) * Math.sin(az),
-    ]);
+    return normalizeVec3([Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)]);
   }
 
   private pickTileAtClientPos(clientX: number, clientY: number): Slgtile3D | null {
@@ -1129,33 +585,24 @@ export class WebGL2TerrainEngine {
     const ndcY = 1 - ((clientY - rect.top) / rect.height) * 2;
     const { origin, dir } = unprojectRay(ndcX, ndcY, this.invViewProj);
 
-    const half = this.world.worldSize * 0.5;
     let prevT = 0;
     let hitT = -1;
-
-    for (let t = 4; t <= 220; t += 1.2) {
+    for (let t = 4; t <= 220; t += 1.4) {
       const px = origin[0] + dir[0] * t;
       const py = origin[1] + dir[1] * t;
       const pz = origin[2] + dir[2] * t;
-      if (Math.abs(px) <= half && Math.abs(pz) <= half) {
-        const terrainH = sampleHeightBilinear(
-          this.world.heights,
-          this.world.heightRes,
-          this.world.worldSize,
-          px,
-          pz
-        );
-        if (py <= terrainH) {
-          hitT = t;
-          break;
-        }
+      const terrainH = Math.max(
+        sampleContinentHeight(px, pz, this.biome),
+        this.biome.waterLevel
+      );
+      if (py <= terrainH) {
+        hitT = t;
+        break;
       }
       prevT = t;
     }
-
     if (hitT < 0) return null;
 
-    // Binary refine hit point for razor-sharp tile picking
     let lo = prevT;
     let hi = hitT;
     for (let i = 0; i < 6; i++) {
@@ -1163,40 +610,26 @@ export class WebGL2TerrainEngine {
       const px = origin[0] + dir[0] * mid;
       const py = origin[1] + dir[1] * mid;
       const pz = origin[2] + dir[2] * mid;
-      const terrainH = sampleHeightBilinear(
-        this.world.heights,
-        this.world.heightRes,
-        this.world.worldSize,
-        px,
-        pz
+      const terrainH = Math.max(
+        sampleContinentHeight(px, pz, this.biome),
+        this.biome.waterLevel
       );
       if (py <= terrainH) hi = mid;
       else lo = mid;
     }
 
-    const fx = origin[0] + dir[0] * hi;
-    const fz = origin[2] + dir[2] * hi;
-    const gx = clamp(
-      Math.floor((fx / this.world.worldSize + 0.5) * this.world.gridCount),
-      0,
-      this.world.gridCount - 1
-    );
-    const gz = clamp(
-      Math.floor((fz / this.world.worldSize + 0.5) * this.world.gridCount),
-      0,
-      this.world.gridCount - 1
-    );
-    return this.world.tiles[gz * this.world.gridCount + gx] ?? null;
+    const [gx, gz] = worldToTile(origin[0] + dir[0] * hi, origin[2] + dir[2] * hi);
+    return getTileInfo(gx, gz, this.biome, this.ownerOverrides);
   }
 
   private bindEvents(): void {
     const onResize = () => this.resize();
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
+    const limit = CONTINENT_WORLD_SIZE * 0.46;
 
     const onMouseDown = (e: MouseEvent) => {
       this.isDragging = true;
       this.dragMode = e.button === 2 || e.shiftKey ? "orbit" : "pan";
-      this.pointerDownPos = [e.clientX, e.clientY];
       this.lastPointerPos = [e.clientX, e.clientY];
       this.pointerMovedDist = 0;
     };
@@ -1212,22 +645,18 @@ export class WebGL2TerrainEngine {
           this.desiredYaw -= dx * 0.0065;
           this.desiredPitch = clamp(this.desiredPitch + dy * 0.0055, 0.34, 1.24);
         } else {
-          const panSpeed = this.camDistance * 0.0021;
+          const panSpeed = this.camDistance * 0.0022;
           const sinY = Math.sin(this.camYaw);
           const cosY = Math.cos(this.camYaw);
-          const rightX = cosY;
-          const rightZ = -sinY;
-          const fwdX = -sinY;
-          const fwdZ = -cosY;
           this.desiredTarget[0] = clamp(
-            this.desiredTarget[0] - (dx * rightX - dy * fwdX) * panSpeed,
-            -44,
-            44
+            this.desiredTarget[0] - (dx * cosY + dy * sinY) * panSpeed,
+            -limit,
+            limit
           );
           this.desiredTarget[2] = clamp(
-            this.desiredTarget[2] - (dx * rightZ - dy * fwdZ) * panSpeed,
-            -44,
-            44
+            this.desiredTarget[2] - (-dx * sinY + dy * cosY) * panSpeed,
+            -limit,
+            limit
           );
         }
       } else {
@@ -1249,7 +678,7 @@ export class WebGL2TerrainEngine {
         const tile = this.pickTileAtClientPos(e.clientX, e.clientY);
         if (tile) {
           this.selectedTile = [tile.gx, tile.gz];
-          this.callbacks.onSelectTile?.({ ...tile });
+          this.callbacks.onSelectTile?.(tile);
         }
       }
       this.isDragging = false;
@@ -1290,13 +719,13 @@ export class WebGL2TerrainEngine {
         const cosY = Math.cos(this.camYaw);
         this.desiredTarget[0] = clamp(
           this.desiredTarget[0] - (dx * cosY + dy * sinY) * panSpeed,
-          -44,
-          44
+          -limit,
+          limit
         );
         this.desiredTarget[2] = clamp(
           this.desiredTarget[2] - (-dx * sinY + dy * cosY) * panSpeed,
-          -44,
-          44
+          -limit,
+          limit
         );
       } else if (e.touches.length === 2) {
         const d = Math.hypot(
@@ -1304,8 +733,7 @@ export class WebGL2TerrainEngine {
           e.touches[0].clientY - e.touches[1].clientY
         );
         if (this.pinchDist > 0) {
-          const ratio = this.pinchDist / d;
-          this.desiredDistance = clamp(this.desiredDistance * ratio, 16, 92);
+          this.desiredDistance = clamp(this.desiredDistance * (this.pinchDist / d), 16, 92);
         }
         this.pinchDist = d;
       }
@@ -1319,7 +747,7 @@ export class WebGL2TerrainEngine {
         );
         if (tile) {
           this.selectedTile = [tile.gx, tile.gz];
-          this.callbacks.onSelectTile?.({ ...tile });
+          this.callbacks.onSelectTile?.(tile);
         }
       }
       if (e.touches.length === 0) {
@@ -1366,7 +794,6 @@ export class WebGL2TerrainEngine {
     this.lastFrameTime = nowMs;
     const elapsed = (nowMs - this.startTime) / 1000;
 
-    // FPS tracking
     this.fpsAccum += dt;
     this.fpsFrames++;
     if (this.fpsAccum >= 0.4) {
@@ -1375,7 +802,6 @@ export class WebGL2TerrainEngine {
       this.fpsFrames = 0;
     }
 
-    // Smooth camera damping
     const damp = 1 - Math.exp(-dt * 9.5);
     this.camTarget[0] = lerp(this.camTarget[0], this.desiredTarget[0], damp);
     this.camTarget[1] = lerp(this.camTarget[1], this.desiredTarget[1], damp);
@@ -1383,6 +809,13 @@ export class WebGL2TerrainEngine {
     this.camDistance = lerp(this.camDistance, this.desiredDistance, damp);
     this.camYaw = lerp(this.camYaw, this.desiredYaw, damp);
     this.camPitch = lerp(this.camPitch, this.desiredPitch, damp);
+
+    // Automatic seamless chunk streaming across all 1,024x1,024 tiles!
+    const [curGx, curGz] = worldToTile(this.camTarget[0], this.camTarget[2]);
+    if (Math.abs(curGx - this.streamCenterGx) >= 8 || Math.abs(curGz - this.streamCenterGz) >= 8) {
+      this.rebuildStreamingPatch(curGx, curGz);
+      this.callbacks.onCameraMove?.(curGx, curGz);
+    }
 
     const horiz = this.camDistance * Math.cos(this.camPitch);
     this.camEye = [
@@ -1392,23 +825,26 @@ export class WebGL2TerrainEngine {
     ];
 
     const aspect = this.canvas.width / Math.max(1, this.canvas.height);
-    const proj = perspectiveMat4((42 * Math.PI) / 180, aspect, 0.5, 320);
+    const proj = perspectiveMat4((42 * Math.PI) / 180, aspect, 0.5, 340);
     const view = lookAtMat4(this.camEye, this.camTarget, [0, 1, 0]);
     this.viewProj = multiplyMat4(proj, view);
     this.invViewProj = invertMat4(this.viewProj);
 
     const sunDir = this.getSunDir();
-    const lightEye: Vec3 = [sunDir[0] * 92, sunDir[1] * 92, sunDir[2] * 92];
-    const lightView = lookAtMat4(lightEye, [0, 2, 0], [0, 1, 0]);
-    const lightProj = orthoMat4(-68, 68, -68, 68, 8, 210);
+    const lightCenter: Vec3 = [this.patch.centerWorldX, 1.5, this.patch.centerWorldZ];
+    const lightEye: Vec3 = [
+      lightCenter[0] + sunDir[0] * 92,
+      lightCenter[1] + sunDir[1] * 92,
+      lightCenter[2] + sunDir[2] * 92,
+    ];
+    const lightView = lookAtMat4(lightEye, lightCenter, [0, 1, 0]);
+    const lightProj = orthoMat4(-88, 88, -88, 88, 8, 220);
     const lightViewProj = multiplyMat4(lightProj, lightView);
 
-    const biome = this.world.biome;
+    const strategicLod = this.camDistance > 62;
     let drawCalls = 0;
 
-    // =======================================================================
-    // PASS 1: Directional Sun Shadow Map (2048x2048)
-    // =======================================================================
+    // PASS 1: Shadow Map
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
     gl.viewport(0, 0, this.shadowSize, this.shadowSize);
     gl.enable(gl.DEPTH_TEST);
@@ -1417,7 +853,6 @@ export class WebGL2TerrainEngine {
     gl.cullFace(gl.BACK);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
-    // Terrain into shadow map
     gl.useProgram(this.shadowTerrainProg);
     gl.uniformMatrix4fv(
       gl.getUniformLocation(this.shadowTerrainProg, "uLightViewProj"),
@@ -1428,47 +863,45 @@ export class WebGL2TerrainEngine {
     gl.drawElements(gl.TRIANGLES, this.terrainMesh.indexCount, gl.UNSIGNED_INT, 0);
     drawCalls++;
 
-    // Trees & Buildings into shadow map
     gl.useProgram(this.shadowInstancedProg);
     gl.uniformMatrix4fv(
       gl.getUniformLocation(this.shadowInstancedProg, "uLightViewProj"),
       false,
       lightViewProj
     );
-    gl.bindVertexArray(this.treeMesh.vao);
-    gl.drawElementsInstanced(
-      gl.TRIANGLES,
-      this.treeMesh.indexCount,
-      gl.UNSIGNED_SHORT,
-      0,
-      this.treeMesh.instanceCount
-    );
-    drawCalls++;
+    if (!strategicLod && this.treeMesh.instanceCount > 0) {
+      gl.bindVertexArray(this.treeMesh.vao);
+      gl.drawElementsInstanced(
+        gl.TRIANGLES,
+        this.treeMesh.indexCount,
+        gl.UNSIGNED_SHORT,
+        0,
+        this.treeMesh.instanceCount
+      );
+      drawCalls++;
+    }
+    if (this.buildingMesh.instanceCount > 0) {
+      gl.bindVertexArray(this.buildingMesh.vao);
+      gl.drawElementsInstanced(
+        gl.TRIANGLES,
+        this.buildingMesh.indexCount,
+        gl.UNSIGNED_SHORT,
+        0,
+        this.buildingMesh.instanceCount
+      );
+      drawCalls++;
+    }
 
-    gl.bindVertexArray(this.buildingMesh.vao);
-    gl.drawElementsInstanced(
-      gl.TRIANGLES,
-      this.buildingMesh.indexCount,
-      gl.UNSIGNED_SHORT,
-      0,
-      this.buildingMesh.instanceCount
-    );
-    drawCalls++;
-
-    // =======================================================================
     // PASS 2: Main 3D Scene
-    // =======================================================================
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.clearColor(biome.fogColor[0], biome.fogColor[1], biome.fogColor[2], 1.0);
+    gl.clearColor(this.biome.fogColor[0], this.biome.fogColor[1], this.biome.fogColor[2], 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    // 2A. Terrain with Texture Splatting + Soft Shadows + Draped Square Grid
     gl.useProgram(this.terrainProg);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.shadowDepthTex);
     gl.uniform1i(gl.getUniformLocation(this.terrainProg, "uShadowMap"), 0);
-
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.territoryTex);
     gl.uniform1i(gl.getUniformLocation(this.terrainProg, "uTerritoryTex"), 1);
@@ -1477,17 +910,21 @@ export class WebGL2TerrainEngine {
     gl.uniformMatrix4fv(gl.getUniformLocation(this.terrainProg, "uLightViewProj"), false, lightViewProj);
     gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uSunDir"), sunDir);
     gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uCameraPos"), this.camEye);
-    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uFogColor"), biome.fogColor);
-    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uGrassA"), biome.grassColorA);
-    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uGrassB"), biome.grassColorB);
-    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uDirtColor"), biome.dirtColor);
-    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uRockA"), biome.rockColorA);
-    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uRockB"), biome.rockColorB);
-    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uSnowColor"), biome.snowColor);
-    gl.uniform1f(gl.getUniformLocation(this.terrainProg, "uWaterLevel"), biome.waterLevel);
-    gl.uniform1f(gl.getUniformLocation(this.terrainProg, "uSnowLine"), biome.snowLine);
-    gl.uniform1f(gl.getUniformLocation(this.terrainProg, "uWorldSize"), this.world.worldSize);
-    gl.uniform1f(gl.getUniformLocation(this.terrainProg, "uGridCount"), this.world.gridCount);
+    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uFogColor"), this.biome.fogColor);
+    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uGrassA"), this.biome.grassColorA);
+    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uGrassB"), this.biome.grassColorB);
+    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uDirtColor"), this.biome.dirtColor);
+    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uRockA"), this.biome.rockColorA);
+    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uRockB"), this.biome.rockColorB);
+    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uSnowColor"), this.biome.snowColor);
+    gl.uniform1f(gl.getUniformLocation(this.terrainProg, "uWaterLevel"), this.biome.waterLevel);
+    gl.uniform1f(gl.getUniformLocation(this.terrainProg, "uSnowLine"), this.biome.snowLine);
+    gl.uniform1f(gl.getUniformLocation(this.terrainProg, "uPatchTiles"), STREAM_PATCH_TILES);
+    gl.uniform2f(
+      gl.getUniformLocation(this.terrainProg, "uPatchOriginTile"),
+      this.patch.originGx,
+      this.patch.originGz
+    );
     gl.uniform1f(gl.getUniformLocation(this.terrainProg, "uGridOpacity"), this.gridOpacity);
     gl.uniform1f(gl.getUniformLocation(this.terrainProg, "uTime"), elapsed);
     gl.uniform2fv(gl.getUniformLocation(this.terrainProg, "uHoverTile"), this.hoverTile);
@@ -1499,7 +936,7 @@ export class WebGL2TerrainEngine {
     gl.drawElements(gl.TRIANGLES, this.terrainMesh.indexCount, gl.UNSIGNED_INT, 0);
     drawCalls++;
 
-    // 2B. Instanced 3D Pine Trees, Boulders & Miniature Castles
+    // Instanced Props (auto-culled in Strategic LOD for ultra-light zoom-out!)
     gl.useProgram(this.instancedProg);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.shadowDepthTex);
@@ -1508,94 +945,105 @@ export class WebGL2TerrainEngine {
     gl.uniformMatrix4fv(gl.getUniformLocation(this.instancedProg, "uLightViewProj"), false, lightViewProj);
     gl.uniform3fv(gl.getUniformLocation(this.instancedProg, "uSunDir"), sunDir);
     gl.uniform3fv(gl.getUniformLocation(this.instancedProg, "uCameraPos"), this.camEye);
-    gl.uniform3fv(gl.getUniformLocation(this.instancedProg, "uFogColor"), biome.fogColor);
+    gl.uniform3fv(gl.getUniformLocation(this.instancedProg, "uFogColor"), this.biome.fogColor);
     gl.uniform1f(gl.getUniformLocation(this.instancedProg, "uTime"), elapsed);
 
-    // Pine Trees (with wind sway + biome foliage tint)
-    gl.uniform1f(gl.getUniformLocation(this.instancedProg, "uWindStrength"), 0.032);
-    gl.uniform3fv(gl.getUniformLocation(this.instancedProg, "uTintA"), biome.treeTintA);
-    gl.uniform3fv(gl.getUniformLocation(this.instancedProg, "uTintB"), biome.treeTintB);
-    gl.uniform1f(gl.getUniformLocation(this.instancedProg, "uUseTint"), 1.0);
-    gl.bindVertexArray(this.treeMesh.vao);
-    gl.drawElementsInstanced(
-      gl.TRIANGLES,
-      this.treeMesh.indexCount,
-      gl.UNSIGNED_SHORT,
-      0,
-      this.treeMesh.instanceCount
-    );
-    drawCalls++;
-
-    // Boulders
-    gl.uniform1f(gl.getUniformLocation(this.instancedProg, "uWindStrength"), 0.0);
-    gl.uniform1f(gl.getUniformLocation(this.instancedProg, "uUseTint"), 0.0);
-    gl.bindVertexArray(this.rockMesh.vao);
-    gl.drawElementsInstanced(
-      gl.TRIANGLES,
-      this.rockMesh.indexCount,
-      gl.UNSIGNED_SHORT,
-      0,
-      this.rockMesh.instanceCount
-    );
-    drawCalls++;
-
-    // Miniature Castles & Lv.8~10 Resource Structures
-    gl.bindVertexArray(this.buildingMesh.vao);
-    gl.drawElementsInstanced(
-      gl.TRIANGLES,
-      this.buildingMesh.indexCount,
-      gl.UNSIGNED_SHORT,
-      0,
-      this.buildingMesh.instanceCount
-    );
-    drawCalls++;
-
-    // 2C. Animated Shimmering Water Plane (for rivers / Chibi biome)
-    if (biome.waterLevel > 0.0) {
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.useProgram(this.waterProg);
-      gl.uniformMatrix4fv(gl.getUniformLocation(this.waterProg, "uViewProj"), false, this.viewProj);
-      gl.uniform1f(gl.getUniformLocation(this.waterProg, "uWaterLevel"), biome.waterLevel);
-      gl.uniform3fv(gl.getUniformLocation(this.waterProg, "uCameraPos"), this.camEye);
-      gl.uniform3fv(gl.getUniformLocation(this.waterProg, "uSunDir"), sunDir);
-      gl.uniform3fv(gl.getUniformLocation(this.waterProg, "uFogColor"), biome.fogColor);
-      gl.uniform1f(gl.getUniformLocation(this.waterProg, "uTime"), elapsed);
-      gl.bindVertexArray(this.waterMesh.vao);
-      gl.drawElements(gl.TRIANGLES, this.waterMesh.indexCount, gl.UNSIGNED_SHORT, 0);
-      gl.disable(gl.BLEND);
+    if (!strategicLod && this.treeMesh.instanceCount > 0) {
+      gl.uniform1f(gl.getUniformLocation(this.instancedProg, "uWindStrength"), 0.03);
+      gl.uniform3fv(gl.getUniformLocation(this.instancedProg, "uTintA"), this.biome.treeTintA);
+      gl.uniform3fv(gl.getUniformLocation(this.instancedProg, "uTintB"), this.biome.treeTintB);
+      gl.uniform1f(gl.getUniformLocation(this.instancedProg, "uUseTint"), 1.0);
+      gl.bindVertexArray(this.treeMesh.vao);
+      gl.drawElementsInstanced(
+        gl.TRIANGLES,
+        this.treeMesh.indexCount,
+        gl.UNSIGNED_SHORT,
+        0,
+        this.treeMesh.instanceCount
+      );
       drawCalls++;
     }
 
+    gl.uniform1f(gl.getUniformLocation(this.instancedProg, "uWindStrength"), 0.0);
+    gl.uniform1f(gl.getUniformLocation(this.instancedProg, "uUseTint"), 0.0);
+
+    if (!strategicLod && this.rockMesh.instanceCount > 0) {
+      gl.bindVertexArray(this.rockMesh.vao);
+      gl.drawElementsInstanced(
+        gl.TRIANGLES,
+        this.rockMesh.indexCount,
+        gl.UNSIGNED_SHORT,
+        0,
+        this.rockMesh.instanceCount
+      );
+      drawCalls++;
+    }
+
+    if (this.buildingMesh.instanceCount > 0) {
+      gl.bindVertexArray(this.buildingMesh.vao);
+      gl.drawElementsInstanced(
+        gl.TRIANGLES,
+        this.buildingMesh.indexCount,
+        gl.UNSIGNED_SHORT,
+        0,
+        this.buildingMesh.instanceCount
+      );
+      drawCalls++;
+    }
+
+    if (this.bridgeMesh.instanceCount > 0) {
+      gl.bindVertexArray(this.bridgeMesh.vao);
+      gl.drawElementsInstanced(
+        gl.TRIANGLES,
+        this.bridgeMesh.indexCount,
+        gl.UNSIGNED_SHORT,
+        0,
+        this.bridgeMesh.instanceCount
+      );
+      drawCalls++;
+    }
+
+    // Animated River Water Plane
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(this.waterProg);
+    gl.uniformMatrix4fv(gl.getUniformLocation(this.waterProg, "uViewProj"), false, this.viewProj);
+    gl.uniform2f(
+      gl.getUniformLocation(this.waterProg, "uPatchCenter"),
+      this.patch.centerWorldX,
+      this.patch.centerWorldZ
+    );
+    gl.uniform1f(gl.getUniformLocation(this.waterProg, "uWaterLevel"), this.biome.waterLevel);
+    gl.uniform3fv(gl.getUniformLocation(this.waterProg, "uCameraPos"), this.camEye);
+    gl.uniform3fv(gl.getUniformLocation(this.waterProg, "uSunDir"), sunDir);
+    gl.uniform3fv(gl.getUniformLocation(this.waterProg, "uFogColor"), this.biome.fogColor);
+    gl.uniform1f(gl.getUniformLocation(this.waterProg, "uTime"), elapsed);
+    gl.bindVertexArray(this.waterMesh.vao);
+    gl.drawElements(gl.TRIANGLES, this.waterMesh.indexCount, gl.UNSIGNED_SHORT, 0);
+    gl.disable(gl.BLEND);
+    drawCalls++;
     gl.bindVertexArray(null);
 
-    // Project 3D world labels (Lv.9, Lv.10, 성채 이름) to 2D screen overlay
+    // Project floating 3D labels
     const rect = this.canvas.getBoundingClientRect();
     if (this.callbacks.onLabelsUpdate && rect.width > 0) {
       const projected: ScreenLabelProjection[] = [];
-      for (const b of this.world.buildings) {
+      for (const b of this.patch.buildings) {
         if (!b.label) continue;
-        // Hide Lv.8 labels when zoomed far out for clean strategic view
-        if (b.kind !== "CAPITAL" && b.kind !== "FORTRESS" && this.camDistance > 62) continue;
+        if (b.kind !== "CAPITAL" && b.kind !== "FORTRESS" && strategicLod) continue;
         const p = projectPoint(
-          [b.x, b.y + (b.kind === "CAPITAL" ? 2.2 : b.kind === "FORTRESS" ? 1.8 : 0.45), b.z],
+          [b.x, b.y + (b.kind === "CAPITAL" ? 2.1 : b.kind === "FORTRESS" ? 1.7 : 0.4), b.z],
           this.viewProj,
           rect.width,
           rect.height
         );
         if (!p.visible) continue;
-        const tile = this.world.tiles[b.gz * this.world.gridCount + b.gx];
+        const tile = getTileInfo(b.gx, b.gz, this.biome, this.ownerOverrides);
         projected.push({
           id: `${b.gx}-${b.gz}`,
           gx: b.gx,
           gz: b.gz,
           text: b.label,
-          subtext:
-            b.kind === "CAPITAL"
-              ? "주성 Lv.10"
-              : b.kind === "FORTRESS"
-                ? "관문 Lv.9"
-                : undefined,
           kind:
             b.kind === "CAPITAL"
               ? "CAPITAL"
@@ -1603,7 +1051,7 @@ export class WebGL2TerrainEngine {
                 ? "FORTRESS"
                 : "RESOURCE",
           level: b.level,
-          owner: tile?.owner ?? 0,
+          owner: tile.owner,
           x: p.x,
           y: p.y,
           scale: clamp(38 / Math.max(16, this.camDistance), 0.72, 1.15),
@@ -1614,17 +1062,20 @@ export class WebGL2TerrainEngine {
 
     if (nowMs - this.lastHudEmit > 250 && this.callbacks.onTelemetry) {
       this.lastHudEmit = nowMs;
+      const activeTrees = strategicLod ? 0 : this.treeMesh.instanceCount;
       const totalTris =
         Math.floor(this.terrainMesh.indexCount / 3) +
-        Math.floor(this.treeMesh.indexCount / 3) * this.treeMesh.instanceCount +
-        Math.floor(this.rockMesh.indexCount / 3) * this.rockMesh.instanceCount +
+        Math.floor(this.treeMesh.indexCount / 3) * activeTrees +
         Math.floor(this.buildingMesh.indexCount / 3) * this.buildingMesh.instanceCount;
       this.callbacks.onTelemetry({
         fps: this.currentFps,
         triangles: totalTris,
         drawCalls,
-        treeCount: this.treeMesh.instanceCount,
+        treeCount: activeTrees,
         zoomDistance: Math.round(this.camDistance),
+        cameraGx: curGx,
+        cameraGz: curGz,
+        lodMode: strategicLod ? "STRATEGIC_LOD" : "HIGH",
       });
     }
   }
@@ -1644,6 +1095,7 @@ export class WebGL2TerrainEngine {
     this.deleteMesh(this.treeMesh);
     this.deleteMesh(this.rockMesh);
     this.deleteMesh(this.buildingMesh);
+    this.deleteMesh(this.bridgeMesh);
     this.deleteMesh(this.waterMesh);
     if (this.territoryTex) gl.deleteTexture(this.territoryTex);
     if (this.shadowDepthTex) gl.deleteTexture(this.shadowDepthTex);

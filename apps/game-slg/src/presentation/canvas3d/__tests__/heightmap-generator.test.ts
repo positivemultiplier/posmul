@@ -1,47 +1,80 @@
 import {
-  generateTerrainWorld,
-  sampleHeightBilinear,
+  buildStreamingPatch,
+  CONTINENT_GRID_COUNT,
+  getTileInfo,
+  isBridgeAtTile,
+  sampleContinentHeight,
+  SEASON_BIOMES,
+  STREAM_PATCH_TILES,
+  type AllianceOwner,
   type SeasonBiomeId,
 } from "../heightmap-generator";
 import { invertMat4, lookAtMat4, multiplyMat4, perspectiveMat4, projectPoint } from "../math3d";
 
-describe("3D Heightmap Terrain Generator", () => {
+describe("1,024x1,024 3-Lane Streaming 3D Continent Generator", () => {
   const biomes: SeasonBiomeId[] = ["zhongyuan", "chibi", "northern"];
 
-  it.each(biomes)("generates deterministic 3D terrain world for biome %s", (biomeId) => {
-    const worldA = generateTerrainWorld(biomeId);
-    const worldB = generateTerrainWorld(biomeId);
+  it.each(biomes)("builds deterministic streaming patch for biome %s", (biomeId) => {
+    const biome = SEASON_BIOMES[biomeId];
+    const empty = new Map<number, AllianceOwner>();
+    const patchA = buildStreamingPatch(512, 512, biome, empty);
+    const patchB = buildStreamingPatch(512, 512, biome, empty);
 
-    expect(worldA.heights.length).toBe(worldA.heightRes * worldA.heightRes);
-    expect(worldA.tiles.length).toBe(worldA.gridCount * worldA.gridCount);
-    expect(worldA.maxHeight).toBeGreaterThan(6);
-    expect(worldA.trees.length).toBeGreaterThan(200);
-    expect(worldA.buildings.length).toBeGreaterThan(3);
-
-    // Deterministic check
-    expect(worldA.heights[1024]).toBeCloseTo(worldB.heights[1024], 6);
-    expect(worldA.tiles[500].elevation).toBeCloseTo(worldB.tiles[500].elevation, 6);
+    expect(CONTINENT_GRID_COUNT).toBe(1024);
+    expect(patchA.patchTiles).toBe(STREAM_PATCH_TILES);
+    expect(patchA.territoryBytes.length).toBe(STREAM_PATCH_TILES * STREAM_PATCH_TILES * 4);
+    expect(patchA.trees.length).toBeGreaterThan(20);
+    expect(patchA.trees.length).toBe(patchB.trees.length);
   });
 
-  it("samples smooth bilinear terrain height within bounds", () => {
-    const world = generateTerrainWorld("zhongyuan");
-    const centerH = sampleHeightBilinear(
-      world.heights,
-      world.heightRes,
-      world.worldSize,
-      0,
-      0
-    );
-    expect(Number.isFinite(centerH)).toBe(true);
-    expect(centerH).toBeGreaterThan(0);
+  it("enforces lower sleek mountain heights and impassable barrier rules", () => {
+    const biome = SEASON_BIOMES.zhongyuan;
+    const empty = new Map<number, AllianceOwner>();
+
+    // Mid-lane central pass (512, 512) must be passable
+    const midPass = getTileInfo(512, 512, biome, empty);
+    expect(midPass.passable).toBe(true);
+    expect(midPass.lane).toBe("MID");
+
+    // North mountain chain separating TOP and MID (~gz=322) must contain impassable mountain tiles
+    let foundMountainBarrier = false;
+    let peakHeight = 0;
+    for (let gz = 280; gz <= 360; gz++) {
+      const t = getTileInfo(420, gz, biome, empty);
+      if (t.elevation > peakHeight) peakHeight = t.elevation;
+      if (t.isMountain && !t.passable) foundMountainBarrier = true;
+    }
+    expect(foundMountainBarrier).toBe(true);
+    expect(peakHeight).toBeLessThan(11.5); // Lower, sleeker ridge than v1 (~18)
   });
 
-  it("projects and inverts camera view-projection matrices accurately", () => {
-    const proj = perspectiveMat4((42 * Math.PI) / 180, 16 / 9, 0.5, 320);
+  it("carves southern river with passable wooden bridge crossings", () => {
+    const biome = SEASON_BIOMES.zhongyuan;
+    const empty = new Map<number, AllianceOwner>();
+
+    let foundWater = false;
+    let foundBridge = false;
+    for (let gz = 815; gz <= 875; gz++) {
+      const riverTile = getTileInfo(460, gz, biome, empty);
+      if (riverTile.isWater && !riverTile.passable) foundWater = true;
+
+      if (isBridgeAtTile(512, gz, biome)) {
+        const bridgeTile = getTileInfo(512, gz, biome, empty);
+        if (bridgeTile.isBridge && bridgeTile.passable) foundBridge = true;
+      }
+    }
+    expect(foundWater).toBe(true);
+    expect(foundBridge).toBe(true);
+  });
+
+  it("samples finite heights and projects 3D camera matrices cleanly", () => {
+    const h = sampleContinentHeight(0, 0, SEASON_BIOMES.zhongyuan);
+    expect(Number.isFinite(h)).toBe(true);
+
+    const proj = perspectiveMat4((42 * Math.PI) / 180, 16 / 9, 0.5, 340);
     const view = lookAtMat4([0, 30, 30], [0, 0, 0], [0, 1, 0]);
     const vp = multiplyMat4(proj, view);
-    const inv = invertMat4(vp);
-    expect(inv).not.toBeNull();
+    expect(invertMat4(vp)).not.toBeNull();
 
     const p = projectPoint([0, 0, 0], vp, 1280, 720);
     expect(p.visible).toBe(true);
