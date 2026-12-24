@@ -392,7 +392,7 @@ export function TopResourceBar({
           }}
           title={
             isAuthenticated && !isGuestPreview
-              ? `로그인 계정: ${actorEmail ?? "PosMul"} · 클릭하여 계정 정보·로그아웃`
+              ? `로그인 계정: ${actorEmail?.trim() || "익명 게스트"} · 클릭하여 계정 정보·로그아웃`
               : "게스트 DEMO 모드 · 클릭하여 PosMul 계정으로 로그인하고 멀티플레이 입장"
           }
           className={`flex h-7 items-center gap-1 rounded border px-2 text-[10px] font-black transition ${

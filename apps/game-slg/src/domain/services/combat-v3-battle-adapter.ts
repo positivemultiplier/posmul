@@ -246,18 +246,45 @@ function mapV3ResultToBattleSimulationResult(
   const defUnits = buildUnitTelemetry("DEFENDER", input.defender);
   const allUnits = [...atkUnits, ...defUnits];
 
+  // 정보(회합) 탭 누락 보강: generalStats에 실딜이 있으나 v3.rounds에 미기록된 아군(조운·장비 등)·적군 반격 로그 보완
+  const loggedKeys = new Set(rounds.map((r) => `${r.actor}:${r.generalName}`));
+  for (const u of allUnits) {
+    const key = `${u.side}:${u.name}`;
+    if (!loggedKeys.has(key) && (u.totalDamage > 0 || u.totalHealed > 0)) {
+      const innate = u.tactics[0]?.name ?? (u.side === "DEFENDER" ? defFallbackSkill : "선봉 돌파");
+      rounds.push({
+        round: Math.max(1, Math.min(v3.roundsPlayed, 1)),
+        actor: u.side,
+        generalName: u.name,
+        phase: "ACTIVE",
+        tacticCategory: "고유",
+        skillTriggered: innate,
+        damage: u.totalDamage,
+        healed: u.totalHealed,
+        attackerTroopsAfter: atkRem,
+        defenderTroopsAfter: defRem,
+        comboLabel: null,
+        isKeyTacticCombo: false,
+        note: `[제1회합] ${u.name} — ${innate}${u.totalDamage > 0 ? ` (피해 ${u.totalDamage.toLocaleString()})` : ""}${u.totalHealed > 0 ? ` (회복 +${u.totalHealed.toLocaleString()})` : ""}`,
+      });
+    }
+  }
+  rounds.sort((a, b) => a.round - b.round);
+
+  const activeTurnCount = Math.max(1, v3.turnSnapshots.filter((s) => s.turn > 0).length);
   const turns: BattleTurnSnapshot[] = v3.turnSnapshots.map((snap) => {
     const unitPoints: Record<string, BattleTurnUnitPoint> = {};
+    const isPrepTurn = snap.turn === 0;
     for (const u of allUnits) {
       unitPoints[u.unitKey] = {
         remainingTroops:
           u.side === "ATTACKER"
             ? Math.round(snap.attackerTroops / Math.max(1, atkUnits.length))
             : Math.round(snap.defenderTroops / Math.max(1, defUnits.length)),
-        damageDealt: 0,
-        damageTaken: 0,
-        healed: 0,
-        skillsCast: snap.events.slice(0, 2),
+        damageDealt: isPrepTurn ? 0 : Math.round(u.totalDamage / activeTurnCount),
+        damageTaken: isPrepTurn ? 0 : Math.round(u.damageTaken / activeTurnCount),
+        healed: isPrepTurn ? 0 : Math.round(u.totalHealed / activeTurnCount),
+        skillsCast: isPrepTurn ? [] : snap.events.slice(0, 2),
       };
     }
     return { round: snap.turn, units: unitPoints };

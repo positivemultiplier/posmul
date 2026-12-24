@@ -385,7 +385,9 @@ export function BattleResultOverviewTab({
             ) : (
               <p className="text-[10px] text-[#7E90A3]">
                 <Shield className="mr-1 inline h-3 w-3" />
-                단독 편성 (3인 조합 시 시너지 발동)
+                {atkUnits.length >= 3
+                  ? "기본 3인 편성 (역사 인연·태그 공명 조합 시 추가 버프)"
+                  : "단독 편성 (3인 조합 시 시너지 발동)"}
               </p>
             )}
           </div>
