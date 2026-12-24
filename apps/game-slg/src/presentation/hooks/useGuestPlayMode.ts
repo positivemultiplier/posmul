@@ -839,6 +839,7 @@ export function useGuestPlayMode({
         effectiveDistanceTiles: routeMeta?.distanceTiles,
         routeLabel: routeMeta?.routeLabel,
         enforceAdjacencyRule: true,
+        allowAutoSteppingRoad: false,
         capturingTiles: capturingTilesRef.current,
         tilePatches: tilePatchesRef.current,
         loungeSelection: loungeRef.current,

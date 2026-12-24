@@ -23,7 +23,7 @@ import {
   startServerCommandQueueAction,
 } from "@/app/actions/multiplayer.actions";
 import { setSeasonSpeedAction } from "@/app/actions/dev-harness.actions";
-import type { PolicyCode } from "@/domain/entities/game-models";
+import type { PolicyCode, TileCaptureProgressEntity } from "@/domain/entities/game-models";
 import { buildAmbientAiBattlefield } from "@/domain/services/ai-ambient-battlefield.service";
 import {
   aggregateRoleContributions,
@@ -138,8 +138,10 @@ import {
 import type { InWorldKillStreakEvent } from "../canvas/inworld-killstreak-vfx";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "../canvas/live-battle-march-overlay";
 import {
+  guestAbortTileCapture,
   guestDispatchMarch,
   guestResolveArrivedMarches,
+  guestTickCapturingTiles,
   type GuestBattleResolvedEvent,
   type GuestLoopPersistedState,
 } from "@/application/guest-local-engine";
@@ -534,12 +536,19 @@ export function GameViewportClient({
     [snapshot, isGuestPreview]
   );
 
-  // 120×120 3라인 확장 좌표에서 로그인/익명 세션이 실행한 로컬 행군·점령 타일 보존 (서버 40×40 폴링 덮어쓰기 방지)
+  // 120×120 3라인 확장 좌표에서 로그인/익명 세션이 실행한 로컬 행군·교전·점령 타일 보존 (서버 40×40 폴링 덮어쓰기 방지)
   const threeLaneLocalOverlayRef = useRef<{
     tilesByKey: Record<string, WorldSnapshotDto["tiles"][number]>;
     marches: WorldSnapshotDto["activeMarches"];
     marchingSquadIds: Set<string>;
-  }>({ tilesByKey: {}, marches: [], marchingSquadIds: new Set() });
+    capturingSquadCoords: Record<string, { readonly q: number; readonly r: number }>;
+  }>({ tilesByKey: {}, marches: [], marchingSquadIds: new Set(), capturingSquadCoords: {} });
+  const [localCapturingTiles, setLocalCapturingTiles] = useState<Record<string, TileCaptureProgressEntity>>({});
+  const localCapturingTilesRef = useRef(localCapturingTiles);
+  localCapturingTilesRef.current = localCapturingTiles;
+  const [localFloatingTexts, setLocalFloatingTexts] = useState<
+    ReadonlyArray<ReturnType<typeof guestTickCapturingTiles>["floatingTexts"][number]>
+  >([]);
 
   const refreshWorld = useCallback(async () => {
     // A-9: 게스트 프리뷰에서는 메모리 시드 자원이 서버 빈 스냅샷으로 덮여 줄어드는 현상 원천 차단!
@@ -548,7 +557,8 @@ export function GameViewportClient({
     if (!res.ok) return;
     const overlay = threeLaneLocalOverlayRef.current;
     const localTileEntries = Object.entries(overlay.tilesByKey);
-    if (localTileEntries.length === 0 && overlay.marches.length === 0 && overlay.marchingSquadIds.size === 0) {
+    const hasCapturingSquads = Object.keys(overlay.capturingSquadCoords).length > 0;
+    if (localTileEntries.length === 0 && overlay.marches.length === 0 && overlay.marchingSquadIds.size === 0 && !hasCapturingSquads) {
       setSnapshot(res.data);
       return;
     }
@@ -559,9 +569,12 @@ export function GameViewportClient({
       ...res.data.activeMarches,
       ...overlay.marches.filter((m) => !existingMarchIds.has(m.id)),
     ];
-    const mergedSquads = res.data.mySquads.map((sq) =>
-      overlay.marchingSquadIds.has(sq.id) ? { ...sq, status: "MARCHING" as const } : sq
-    );
+    const mergedSquads = res.data.mySquads.map((sq) => {
+      if (overlay.marchingSquadIds.has(sq.id)) return { ...sq, status: "MARCHING" as const };
+      const capCoord = overlay.capturingSquadCoords[sq.id];
+      if (capCoord) return { ...sq, status: "GARRISONED" as const, currentQ: capCoord.q, currentR: capCoord.r };
+      return sq;
+    });
     setSnapshot({
       ...res.data,
       tiles: Array.from(mergedTileMap.values()),
@@ -1774,6 +1787,8 @@ export function GameViewportClient({
           effectiveDistanceTiles: routeMeta?.distanceTiles,
           routeLabel: routeMeta?.routeLabel,
           enforceAdjacencyRule: true,
+          allowAutoSteppingRoad: false,
+          capturingTiles: localCapturingTilesRef.current,
           overrideHomeCoord: relocationState.homeCoord,
           fallbackTile: marchCtx.fallbackTile,
           extraAllTiles: marchCtx.extraAllTiles,
@@ -1782,24 +1797,14 @@ export function GameViewportClient({
           const overlay = threeLaneLocalOverlayRef.current;
           const targetTileAfter = res.snapshot.tiles.find((t) => t.q === q && t.r === r);
           if (targetTileAfter) overlay.tilesByKey[`${q},${r}`] = targetTileAfter;
-          if (res.steppingRoadPatches) {
-            for (const tk of Object.keys(res.steppingRoadPatches)) {
-              const rt = res.snapshot.tiles.find((t) => `${t.q},${t.r}` === tk);
-              if (rt) overlay.tilesByKey[tk] = rt;
-            }
-          }
           overlay.marches = [...overlay.marches.filter((m) => m.id !== res.march.id), res.march];
           overlay.marchingSquadIds.add(squadId);
           setSnapshot(res.snapshot);
           soundEngine.playWarDrum();
           onSuccess?.();
-          const stepNote =
-            (res.steppingRoadCount ?? 0) > 0
-              ? ` · 🛤️ 디딤돌 ${res.steppingRoadCount}칸 자동 연결`
-              : "";
           showToast(
             "ok",
-            `⚔️ (${q}, ${r}) 출진 개시! 도착까지 ${res.durationSec}초 (체력 -${res.staminaSpent}${stepNote})`
+            `⚔️ (${q}, ${r}) 출진 개시! 도착까지 ${res.durationSec}초 (체력 -${res.staminaSpent})`
           );
         } else {
           showToast("err", res.error);
@@ -1827,47 +1832,144 @@ export function GameViewportClient({
     ]
   );
 
-  // 로그인/익명 세션에서 3라인 확장 좌표로 출진한 모든 로컬 행군(출진·귀환·산개복귀 등 guest-*) 도착·전투·점령 자동 정산
-  const hasLocalThreeLaneMarches =
-    !isGuestPreview && snapshot.activeMarches.some((m) => m.id.startsWith("guest-"));
+  const handleAbortLocalTileCapture = useCallback(
+    (tileKey: string) => {
+      const res = guestAbortTileCapture({
+        snapshot,
+        capturingTiles: localCapturingTilesRef.current,
+        tileKey,
+        overrideHomeCoord: relocationState.homeCoord,
+        nowMs: Date.now(),
+      });
+      if (!res.ok) {
+        showToast("err", res.message);
+        return;
+      }
+      const overlay = threeLaneLocalOverlayRef.current;
+      const remainingLocalMarches = res.snapshot.activeMarches.filter((m) => m.id.startsWith("guest-"));
+      overlay.marches = remainingLocalMarches;
+      overlay.marchingSquadIds = new Set(remainingLocalMarches.map((m) => m.squadId));
+      const nextCapCoords: Record<string, { readonly q: number; readonly r: number }> = {};
+      for (const cap of Object.values(res.capturingTiles)) {
+        nextCapCoords[cap.squadId] = { q: cap.q, r: cap.r };
+      }
+      overlay.capturingSquadCoords = nextCapCoords;
+      localCapturingTilesRef.current = res.capturingTiles;
+      setLocalCapturingTiles(res.capturingTiles);
+      setSnapshot(res.snapshot);
+      showToast("ok", res.message);
+    },
+    [snapshot, relocationState.homeCoord, showToast]
+  );
+
+  // 로그인/익명 세션에서 3라인 확장 좌표로 출진한 모든 로컬 행군(출진·쌍검 교전·타일 점령 타이머·귀환) 정통 SLG 실시간 정산
+  const hasLocalThreeLaneActivity =
+    !isGuestPreview &&
+    (snapshot.activeMarches.some((m) => m.id.startsWith("guest-")) ||
+      Object.keys(localCapturingTiles).length > 0);
   useEffect(() => {
-    if (!hasLocalThreeLaneMarches) return;
+    if (!hasLocalThreeLaneActivity) return;
     return subscribeSharedClock(() => {
+      const nowMs = Date.now();
       setSnapshot((prev) => {
-        if (!prev.activeMarches.some((m) => m.id.startsWith("guest-"))) return prev;
-        const resolved = guestResolveArrivedMarches({
-          snapshot: prev,
-          tilePatches: {},
-          cityPatches: {},
-          squadStreaks: {},
-          enableClashAndCapturePhases: false,
-          overrideHomeCoord: relocationState.homeCoord,
-          nowMs: Date.now(),
-        });
-        if (!resolved.changed) return prev;
+        const hasLocalMarches = prev.activeMarches.some((m) => m.id.startsWith("guest-"));
+        let workingCapturing = localCapturingTilesRef.current;
+        const hasCapturing = Object.keys(workingCapturing).length > 0;
+        if (!hasLocalMarches && !hasCapturing) return prev;
+
+        let workingSnapshot = prev;
+        let changed = false;
+        const newFloatTexts: Array<ReturnType<typeof guestTickCapturingTiles>["floatingTexts"][number]> = [];
+        const mergedTilePatches: Record<string, Partial<WorldSnapshotDto["tiles"][number]>> = {};
+
+        if (hasLocalMarches) {
+          const resolved = guestResolveArrivedMarches({
+            snapshot: workingSnapshot,
+            tilePatches: {},
+            cityPatches: {},
+            squadStreaks: {},
+            capturingTiles: workingCapturing,
+            enableClashAndCapturePhases: true,
+            overrideHomeCoord: relocationState.homeCoord,
+            nowMs,
+          });
+          if (resolved.changed) {
+            changed = true;
+            workingSnapshot = resolved.snapshot;
+            workingCapturing = resolved.capturingTiles;
+            Object.assign(mergedTilePatches, resolved.tilePatches);
+            if (resolved.floatingTexts.length > 0) newFloatTexts.push(...resolved.floatingTexts);
+            for (const alert of resolved.battleStartedAlerts) {
+              soundEngine.playSwordClash();
+              showToast("ok", alert.text);
+            }
+            for (const ev of resolved.events) {
+              if (ev.outcome === "VICTORY") {
+                soundEngine.playFanfare(false);
+                showToast("ok", ev.summaryToast || `🚩 (${ev.targetQ}, ${ev.targetR}) 수비군 격파! 점령을 시작합니다.`);
+              } else {
+                soundEngine.playSwordClash();
+                showToast("err", ev.summaryToast || `⚔️ (${ev.targetQ}, ${ev.targetR}) 교전 패배 — 부대가 복귀합니다.`);
+              }
+            }
+          }
+        }
+
+        if (Object.keys(workingCapturing).length > 0) {
+          const capTick = guestTickCapturingTiles({
+            snapshot: workingSnapshot,
+            tilePatches: {},
+            squadStreaks: {},
+            capturingTiles: workingCapturing,
+            overrideHomeCoord: relocationState.homeCoord,
+            nowMs,
+          });
+          if (capTick.changed) {
+            changed = true;
+            workingSnapshot = capTick.snapshot;
+            workingCapturing = capTick.capturingTiles;
+            Object.assign(mergedTilePatches, capTick.tilePatches);
+            if (capTick.floatingTexts.length > 0) newFloatTexts.push(...capTick.floatingTexts);
+            if (capTick.clashStarted) {
+              soundEngine.playSwordClash();
+              soundEngine.playWarDrum();
+            }
+            if (capTick.captureCompletedCount > 0) {
+              soundEngine.playFanfare(false);
+            }
+            for (const n of capTick.notifications) {
+              showToast(n.type, n.text);
+            }
+          }
+        }
+
+        if (!changed) return prev;
+
         const overlay = threeLaneLocalOverlayRef.current;
-        const remainingLocalMarches = resolved.snapshot.activeMarches.filter((m) =>
+        const remainingLocalMarches = workingSnapshot.activeMarches.filter((m) =>
           m.id.startsWith("guest-")
         );
         overlay.marches = remainingLocalMarches;
         overlay.marchingSquadIds = new Set(remainingLocalMarches.map((m) => m.squadId));
-        for (const [tk, patch] of Object.entries(resolved.tilePatches)) {
-          const updatedTile = resolved.snapshot.tiles.find((t) => `${t.q},${t.r}` === tk);
+        const nextCapCoords: Record<string, { readonly q: number; readonly r: number }> = {};
+        for (const cap of Object.values(workingCapturing)) {
+          nextCapCoords[cap.squadId] = { q: cap.q, r: cap.r };
+        }
+        overlay.capturingSquadCoords = nextCapCoords;
+        for (const [tk, patch] of Object.entries(mergedTilePatches)) {
+          const updatedTile = workingSnapshot.tiles.find((t) => `${t.q},${t.r}` === tk);
           if (updatedTile) overlay.tilesByKey[tk] = { ...updatedTile, ...patch };
         }
-        for (const ev of resolved.events) {
-          if (ev.outcome === "VICTORY") {
-            soundEngine.playFanfare(false);
-            showToast("ok", ev.summaryToast || `🏆 (${ev.targetQ}, ${ev.targetR}) 전투 승리 및 점령 완료!`);
-          } else {
-            soundEngine.playSwordClash();
-            showToast("err", ev.summaryToast || `⚔️ (${ev.targetQ}, ${ev.targetR}) 교전 패배 — 부대가 복귀합니다.`);
-          }
+
+        localCapturingTilesRef.current = workingCapturing;
+        setLocalCapturingTiles(workingCapturing);
+        if (newFloatTexts.length > 0) {
+          setLocalFloatingTexts((curr) => [...curr.filter((ft) => ft.endMs > nowMs), ...newFloatTexts]);
         }
-        return resolved.snapshot;
+        return workingSnapshot;
       });
-    }, 1000);
-  }, [hasLocalThreeLaneMarches, relocationState.homeCoord, showToast]);
+    }, 500);
+  }, [hasLocalThreeLaneActivity, relocationState.homeCoord, showToast]);
 
   const selectedTile = useMemo(() => {
     if (!selectedCoord) return null;
@@ -2481,8 +2583,8 @@ export function GameViewportClient({
         extraInWorldStreaks={extraInWorldStreaks}
         worldKillStreaks={snapshot.worldKillStreaks}
         roadProjects={snapshot.roadProjects}
-        capturingTiles={guestPlay.capturingTiles}
-        floatingTexts={guestPlay.floatingTexts}
+        capturingTiles={isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles}
+        floatingTexts={isGuestPreview ? guestPlay.floatingTexts : localFloatingTexts}
         siegeBowlingOverlay={siegeArena.overlay}
         previewRoadSteps={previewRoadSteps}
         worldBosses={snapshot.worldBosses}
@@ -2723,17 +2825,17 @@ export function GameViewportClient({
         );
       })()}
 
-      {/* 좌측 상단 여백 내 실시간 출진 행군 HUD (활성 행군이 있을 때만 슬림 표시) */}
-      {(snapshot.activeMarches.length > 0 || Object.keys(guestPlay.capturingTiles).length > 0) && (
+      {/* 좌측 상단 여백 내 실시간 출진 행군 HUD (활성 행군·교전·점령 중 슬림 표시) */}
+      {(snapshot.activeMarches.length > 0 || Object.keys(isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles).length > 0) && (
         <div className="pointer-events-none fixed left-[76px] top-[126px] z-20 sm:left-[84px] sm:top-[130px]">
           <ActiveMarchesHud
             marches={snapshot.activeMarches}
-            capturingTiles={guestPlay.capturingTiles}
+            capturingTiles={isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles}
             myPlayerId={snapshot.myPlayer?.id ?? null}
             isPending={isPending}
             onFocusCoord={(q, r) => focusMap(q, r)}
             onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
-            onAbortTileCapture={isGuestPreview ? guestPlay.handleAbortTileCapture : undefined}
+            onAbortTileCapture={isGuestPreview ? guestPlay.handleAbortTileCapture : handleAbortLocalTileCapture}
             onMidMarchAction={(_marchId, _squadId, action) => {
               if (action === "DETOUR") {
                 showToast("ok", "🛣️ 행군 중인 부대를 측면 도로 우회 기동으로 전환했습니다 (예상 손실 경감).");
@@ -3224,7 +3326,7 @@ export function GameViewportClient({
                 squadId,
                 q,
                 r,
-                false,
+                true,
                 `(${q}, ${r}) 점령 출진했습니다.`,
                 () => setSelectedCoord(null)
               );
@@ -3234,7 +3336,7 @@ export function GameViewportClient({
                 squadId,
                 q,
                 r,
-                true,
+                false,
                 `(${q}, ${r}) 행군 출진했습니다.`,
                 () => setSelectedCoord(null)
               );
@@ -3276,8 +3378,8 @@ export function GameViewportClient({
             isPending={isPending}
             roadStepCount={previewRoadSteps.length}
             autoReplaceVictim={autoReplaceVictim}
-            capturingTile={guestPlay.capturingTiles[`${selectedTile.q},${selectedTile.r}`] ?? null}
-            onAbortTileCapture={isGuestPreview ? guestPlay.handleAbortTileCapture : undefined}
+            capturingTile={(isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles)[`${selectedTile.q},${selectedTile.r}`] ?? null}
+            onAbortTileCapture={isGuestPreview ? guestPlay.handleAbortTileCapture : handleAbortLocalTileCapture}
             onQuickChangeSquadTroop={isGuestPreview ? guestPlay.handleQuickChangeSquadTroop : undefined}
             onQuickRefillSquad={isGuestPreview ? guestPlay.handleQuickRefillSquad : undefined}
             onQuickRecruit300={

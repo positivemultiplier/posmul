@@ -995,8 +995,10 @@ export function guestDispatchMarch(
     readonly routeLabel?: string;
     readonly commandType?: SquadQueueCommandType;
     readonly allowOwnTile?: boolean;
-    /** Cycle 1-2: 정통 SLG 연지(인접 개척) + 최대 4칸 무주지 디딤돌 도로 개척 강제 (런타임 true, 레거시 테스트 false) */
+    /** Cycle 1-2: 정통 SLG 연지(인접 개척) 강제 (런타임 true, 레거시 테스트 false) */
     readonly enforceAdjacencyRule?: boolean;
+    /** true일 때만 레거시 4칸 디딤돌 자동 연결 허용 (런타임은 false로 한 칸씩 점령 강제) */
+    readonly allowAutoSteppingRoad?: boolean;
     readonly capturingTiles?: Record<string, TileCaptureProgressEntity>;
     readonly tilePatches?: Record<string, GuestTilePatch>;
     readonly loungeSelection?: SeasonLoungeSelection | null;
@@ -1097,6 +1099,13 @@ export function guestDispatchMarch(
           .some((n) => friendlyKeys.has(n.key()));
 
     if (!isAdjacent) {
+      if (params.allowAutoSteppingRoad === false) {
+        return {
+          ok: false,
+          error:
+            "연지 규칙: 도로를 건너뛰어 점령할 수 없습니다. 내 영토·주성과 맞닿은 인접 타일부터 한 칸씩 차례대로 개척하세요!",
+        };
+      }
       const mergedTilesByKey = new Map<string, HexTileEntity>();
       if (params.extraAllTiles) {
         for (const et of params.extraAllTiles) mergedTilesByKey.set(`${et.q},${et.r}`, et);
@@ -1876,7 +1885,7 @@ export function guestResolveArrivedMarches(params: {
         // Lv.2 이상은 80%, Lv.1도 45% 확률로 주변 AI 군벌이 점령 방해 출격!
         const seedRoll = ((tile.q * 37 + tile.r * 53 + Math.floor(nowMs / 1000)) % 100 + 100) % 100;
         const spawnInterceptor = lv >= 2 ? seedRoll < 80 : seedRoll < 45;
-        const interceptorOrigin = findInterceptorOriginCoord(tile.q, tile.r, nextPlayer.homeQ, nextPlayer.homeR);
+        const interceptorOrigin = findInterceptorOriginCoord(tile.q, tile.r, effectiveHomeQ, effectiveHomeR);
         const raiderSpecs = [
           { name: "조조 선봉기병", color: "#2563EB" },
           { name: "여포 기습대", color: "#DC2626" },
