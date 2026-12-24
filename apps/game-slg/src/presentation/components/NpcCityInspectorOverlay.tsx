@@ -38,6 +38,7 @@ import {
 import { getCityFootprintRadius } from "@/domain/services/map-footprint-policy";
 import { SIEGE_DAY2_SINK_COSTS } from "@/domain/services/player-loop-config";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
+import { MUSE_SQUARE_ASSETS } from "../assets/muse-square-assets";
 import { soundEngine } from "../assets/sound-engine";
 import type { CreateRallyInput } from "./ChronicleAndBossModal";
 import { TileBookmarkButton } from "./TileScoutAndBookmarkBar";
@@ -152,10 +153,10 @@ export function NpcCityInspectorOverlay({
 
   const cityThumbSrc =
     city.tier >= 4
-      ? "/sprites/city-luoyang-imperial.png"
+      ? MUSE_SQUARE_ASSETS.cityLuoyang
       : city.tier === 3
-        ? "/sprites/city-buff-fortress.png"
-        : "/sprites/city-standard-fortress.png";
+        ? MUSE_SQUARE_ASSETS.cityBuff
+        : MUSE_SQUARE_ASSETS.cityStandard;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-[29] flex flex-col items-center justify-end gap-2 px-3 pb-1 md:pr-44">
