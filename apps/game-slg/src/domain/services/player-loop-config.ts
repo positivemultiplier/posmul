@@ -115,18 +115,30 @@ export function scaleLegacyPowerTo1000(legacyPower: number): number {
   );
 }
 
-const DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL: Readonly<Record<number, number>> = {
-  1: 450,
-  2: 600,
-  3: 760,
+export const DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL: Readonly<Record<number, number>> = {
+  1: 280,
+  2: 460,
+  3: 680,
   4: 920,
   5: 1120,
-  6: 1280,
-  7: 1450,
-  8: 1620,
-  9: 1800,
-  10: 2000,
+  6: 1350,
+  7: 1550,
+  8: 1800,
+  9: 2100,
+  10: 2450,
 };
+
+/**
+ * 토지 수비군 부대 수 (Lv.1~5: 1부대, Lv.6~10: 2부대 연속전투)
+ */
+export function resolveTileGarrisonWaveCount(
+  tile: Pick<HexTileEntity, "resourceLevel" | "cityId">,
+  city?: { readonly garrisonPower: number } | null
+): 1 | 2 {
+  if (city || tile.cityId) return 1;
+  const lv = Math.max(1, Math.min(10, Math.round(tile.resourceLevel || 1)));
+  return lv >= 6 ? 2 : 1;
+}
 
 /**
  * A-1 단일 출처: 출진 전 타일 수비 표시 · 승세/예상 손실 계산 · 실제 전투 적 병력이

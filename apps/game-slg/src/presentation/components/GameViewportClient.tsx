@@ -545,7 +545,8 @@ export function GameViewportClient({
     marchingSquadIds: Set<string>;
     capturingSquadCoords: Record<string, { readonly q: number; readonly r: number }>;
     squadAutoReturnById: Record<string, boolean>;
-  }>({ tilesByKey: {}, marches: [], marchingSquadIds: new Set(), capturingSquadCoords: {}, squadAutoReturnById: {} });
+    squadTroopsById: Record<string, number>;
+  }>({ tilesByKey: {}, marches: [], marchingSquadIds: new Set(), capturingSquadCoords: {}, squadAutoReturnById: {}, squadTroopsById: {} });
   const [localCapturingTiles, setLocalCapturingTiles] = useState<Record<string, TileCaptureProgressEntity>>({});
   const localCapturingTilesRef = useRef(localCapturingTiles);
   localCapturingTilesRef.current = localCapturingTiles;
@@ -573,7 +574,8 @@ export function GameViewportClient({
     const overlay = threeLaneLocalOverlayRef.current;
     const localTileEntries = Object.entries(overlay.tilesByKey);
     const hasCapturingSquads = Object.keys(overlay.capturingSquadCoords).length > 0;
-    if (localTileEntries.length === 0 && overlay.marches.length === 0 && overlay.marchingSquadIds.size === 0 && !hasCapturingSquads) {
+    const hasLocalTroops = Object.keys(overlay.squadTroopsById).length > 0;
+    if (localTileEntries.length === 0 && overlay.marches.length === 0 && overlay.marchingSquadIds.size === 0 && !hasCapturingSquads && !hasLocalTroops) {
       setSnapshot(res.data);
       return;
     }
@@ -589,8 +591,9 @@ export function GameViewportClient({
       const preservedAutoReturn = hasPendingAutoRoad
         ? false
         : (overlay.squadAutoReturnById[sq.id] ?? sq.autoReturn);
+      const preservedTroops = overlay.squadTroopsById[sq.id] ?? sq.troopsCount;
       if (overlay.marchingSquadIds.has(sq.id)) {
-        return { ...sq, status: "MARCHING" as const, autoReturn: preservedAutoReturn };
+        return { ...sq, status: "MARCHING" as const, autoReturn: preservedAutoReturn, troopsCount: preservedTroops };
       }
       const capCoord = overlay.capturingSquadCoords[sq.id];
       if (capCoord) {
@@ -600,9 +603,10 @@ export function GameViewportClient({
           currentQ: capCoord.q,
           currentR: capCoord.r,
           autoReturn: preservedAutoReturn,
+          troopsCount: preservedTroops,
         };
       }
-      return sq;
+      return { ...sq, troopsCount: preservedTroops };
     });
     setSnapshot({
       ...res.data,
@@ -2114,6 +2118,9 @@ export function GameViewportClient({
         );
         overlay.marches = remainingLocalMarches;
         overlay.marchingSquadIds = new Set(remainingLocalMarches.map((m) => m.squadId));
+        for (const sq of workingSnapshot.mySquads) {
+          overlay.squadTroopsById[sq.id] = sq.troopsCount;
+        }
         const nextCapCoords: Record<string, { readonly q: number; readonly r: number }> = {};
         for (const cap of Object.values(workingCapturing)) {
           nextCapCoords[cap.squadId] = { q: cap.q, r: cap.r };

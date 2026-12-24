@@ -12,6 +12,7 @@ import {
   type Mountain3LaneCityNode,
   type Mountain3LaneMapConfig,
 } from "@/domain/services/mountain-3lane-map.service";
+import { DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL } from "@/domain/services/player-loop-config";
 
 export const THREE_LANE_BLUE_LORD_ID = "three-lane-blue-lord";
 export const THREE_LANE_RED_LORD_ID = "three-lane-red-lord";
@@ -296,7 +297,7 @@ export function resolveSingleThreeLaneHexTile(params: {
         ? matchedCity.kind === "CORE"
           ? 3200
           : 1500
-        : 550 + sparse.resourceLevel * 120,
+        : (DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL[Math.max(1, Math.min(10, Math.round(sparse.resourceLevel || 1)))] ?? 700),
     isRoad: sparse.lane === "ROAM_PASS",
     buildingType: undefined,
   };

@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import type { BookmarkKind, HexTileEntity, MapBookmark, PlayerEntity, SquadEntity } from "@/domain/entities/game-models";
+import { resolveEffectiveDefenderPower, resolveTileGarrisonWaveCount } from "@/domain/services/player-loop-config";
 import { resolveTileGarrisonPreset } from "@/domain/services/tile-defender-tiers";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
@@ -85,8 +86,8 @@ export function EmptyTileQuickOverlay({
     r: tile.r,
     resourceLevel: tile.resourceLevel,
   });
-  const garrisonTroops = Math.max(100, tile.garrisonPower || tile.resourceLevel * 250);
-  const garrisonSquads = tile.resourceLevel >= 7 ? 2 : 1;
+  const garrisonTroops = resolveEffectiveDefenderPower(tile, null);
+  const garrisonSquads = resolveTileGarrisonWaveCount(tile, null);
   const titleLabel =
     tile.terrain === "PLAIN" && tile.resourceLevel <= 3
       ? "공터"

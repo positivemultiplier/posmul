@@ -77,6 +77,7 @@ import {
   PLAYER_LOOP_NUMBERS,
   predictMarchRoutePlans,
   resolveEffectiveDefenderPower,
+  resolveTileGarrisonWaveCount,
   SIEGE_DAY2_SINK_COSTS,
   type FirstVictoryInvestmentChoice,
   type StarterGeneralChoice,
@@ -1622,7 +1623,19 @@ export function guestResolveArrivedMarches(params: {
     }).direct;
 
     const battleSeed = march.battlePreview?.seed ?? (nowMs + tile.q * 31 + tile.r * 17);
-    const sim = simulateBattle({
+    const waveCount = resolveTileGarrisonWaveCount(tile, city);
+    const attackerGeneralInputs = squadMembers.map((pg) => ({
+      level: pg.level,
+      bonusMight: pg.bonusMight ?? 0,
+      bonusIntellect: pg.bonusIntellect ?? 0,
+      bonusLeadership: pg.bonusLeadership ?? 0,
+      bonusSpeed: pg.bonusSpeed ?? 0,
+      isAwakened: pg.isAwakened,
+      tacticLevel: pg.tacticLevel,
+      equippedTactics: [pg.equippedTactic1, pg.equippedTactic2].filter((t): t is string => Boolean(t)),
+      general: pg.general,
+    }));
+    const sim1 = simulateBattle({
       seed: battleSeed,
       isCitySiege: Boolean(city),
       isEarlySession: true,
@@ -1635,20 +1648,10 @@ export function guestResolveArrivedMarches(params: {
         policyCode: nextPlayer.policyCode,
         morale,
         troops: Math.max(100, squad.troopsCount),
-        generals: squadMembers.map((pg) => ({
-          level: pg.level,
-          bonusMight: pg.bonusMight ?? 0,
-          bonusIntellect: pg.bonusIntellect ?? 0,
-          bonusLeadership: pg.bonusLeadership ?? 0,
-          bonusSpeed: pg.bonusSpeed ?? 0,
-          isAwakened: pg.isAwakened,
-          tacticLevel: pg.tacticLevel,
-          equippedTactics: [pg.equippedTactic1, pg.equippedTactic2].filter((t): t is string => Boolean(t)),
-          general: pg.general,
-        })),
+        generals: attackerGeneralInputs,
       },
       defender: {
-        name: city ? `${city.name} 수비군` : garrisonInfo.defenderName,
+        name: city ? `${city.name} 수비군` : waveCount >= 2 ? `${garrisonInfo.defenderName} 1부대` : garrisonInfo.defenderName,
         troopType: garrisonInfo.troopType,
         formation: "BALANCED",
         morale: 100,
@@ -1662,22 +1665,89 @@ export function guestResolveArrivedMarches(params: {
       },
     });
 
+    // Lv.6 이상 토지: 2부대 연속전투 — 1차 수비군 격파 후 깎인 잔여 병력으로 2차 수비군 교전!
+    let sim = sim1;
+    let waveSummaryNote = "";
+    if (waveCount >= 2) {
+      if (sim1.outcome === "VICTORY" && sim1.remainingAttackerTroops > 0) {
+        const wave2AttackerTroops = Math.max(1, sim1.remainingAttackerTroops);
+        const wave2Ratio = wave2AttackerTroops / Math.max(1, squad.troopsCount);
+        const wave2AttackPower = Math.max(1, Math.round(finalUnifiedAttackPower * wave2Ratio));
+        const sim2 = simulateBattle({
+          seed: battleSeed + 7919,
+          isCitySiege: false,
+          isEarlySession: true,
+          unifiedAttackPower: wave2AttackPower,
+          unifiedDefenderPower: finalUnifiedDefenderPower,
+          attacker: {
+            name: squad.name,
+            troopType: squad.troopType,
+            formation: squad.formation,
+            policyCode: nextPlayer.policyCode,
+            morale,
+            troops: wave2AttackerTroops,
+            generals: attackerGeneralInputs,
+          },
+          defender: {
+            name: `${garrisonInfo.defenderName} 2부대`,
+            troopType: garrisonInfo.troopType,
+            formation: "BALANCED",
+            morale: 100,
+            troops: defenderPower,
+            generals: [
+              {
+                level: Math.max(10, (tile.resourceLevel || 1) * 5),
+                general: defenderGeneral,
+              },
+            ],
+          },
+        });
+        sim = {
+          ...sim2,
+          attackerLosses: sim1.attackerLosses + sim2.attackerLosses,
+          defenderLosses: sim1.defenderLosses + sim2.defenderLosses,
+          remainingAttackerTroops: sim2.remainingAttackerTroops,
+          rounds: [...sim1.rounds, ...sim2.rounds],
+          telemetry: {
+            ...sim2.telemetry,
+            attacker: {
+              ...sim2.telemetry.attacker,
+              initialTroops: Math.max(100, squad.troopsCount),
+            },
+            defender: {
+              ...sim1.telemetry.defender,
+              initialTroops: defenderPower,
+            },
+            meritEarned: (sim1.telemetry.meritEarned ?? 0) + (sim2.telemetry.meritEarned ?? 0),
+          },
+        };
+        waveSummaryNote = ` [2부대 연전: 1차 잔여 ${wave2AttackerTroops.toLocaleString()}명 → 2차 ${sim2.outcome === "VICTORY" ? "격파" : "패배"}]`;
+      } else {
+        waveSummaryNote = " [2부대 연전: 1차 수비군 돌파 실패]";
+      }
+    }
+
     // ★ 전장 손맛 핵심 1 (enableClashAndCapturePhases === true): 도착 직후 0초 즉석 정산 금지 → 10초 쌍검 교전 모션 개시!
     if (params.enableClashAndCapturePhases && !march.battleEndsAt) {
       const clashMs = calculateEffectiveClashDurationMs(seasonSpeed);
       const skillName = commanderPg?.general.skillName ?? "돌격 진군";
+      const totalDefenderStart = defenderPower * waveCount;
       newlySpawnedMarches.push({
         ...march,
         arrivesAt: new Date(nowMs).toISOString(),
         battleEndsAt: new Date(nowMs + clashMs).toISOString(),
         battleOutcome: sim.outcome,
         battlePreview: {
-          defenderName: city ? `${city.name} 수비군` : garrisonInfo.defenderName,
+          defenderName: city
+            ? `${city.name} 수비군`
+            : waveCount >= 2
+              ? `${garrisonInfo.defenderName} (2부대)`
+              : garrisonInfo.defenderName,
           attackerStartTroops: Math.max(100, squad.troopsCount),
           attackerEndTroops: Math.max(0, sim.remainingAttackerTroops),
-          defenderStartTroops: defenderPower,
-          defenderEndTroops: Math.max(0, defenderPower - sim.defenderLosses),
-          skillCallout: `${commanderName} · ${skillName}!`,
+          defenderStartTroops: totalDefenderStart,
+          defenderEndTroops: Math.max(0, totalDefenderStart - sim.defenderLosses),
+          skillCallout: waveCount >= 2 ? `${commanderName} · 2부대 연전 돌격!` : `${commanderName} · ${skillName}!`,
           outcome: sim.outcome,
           seed: battleSeed,
         },
@@ -1685,7 +1755,7 @@ export function guestResolveArrivedMarches(params: {
       battleStartedAlerts.push({
         q: tile.q,
         r: tile.r,
-        text: `⚔️ (${tile.q},${tile.r}) ${commanderName} vs ${city ? city.name : garrisonInfo.defenderName} 교전 개시!`,
+        text: `⚔️ (${tile.q},${tile.r}) ${commanderName} vs ${city ? city.name : garrisonInfo.defenderName}${waveCount >= 2 ? " (2부대 연전)" : ""} 교전 개시! (출전 ${Math.max(100, squad.troopsCount).toLocaleString()}명)`,
       });
       continue;
     }
@@ -1882,23 +1952,7 @@ export function guestResolveArrivedMarches(params: {
         startedTileCapture = true;
         const captureDurMs = calculateEffectiveTileCaptureDurationMs(seasonSpeed);
         const tileKey = `${tile.q},${tile.r}`;
-        // Lv.2 이상은 80%, Lv.1도 45% 확률로 주변 AI 군벌이 점령 방해 출격!
-        const seedRoll = ((tile.q * 37 + tile.r * 53 + Math.floor(nowMs / 1000)) % 100 + 100) % 100;
-        const spawnInterceptor = lv >= 2 ? seedRoll < 80 : seedRoll < 45;
-        const interceptorOrigin = findInterceptorOriginCoord(tile.q, tile.r, effectiveHomeQ, effectiveHomeR);
-        const raiderSpecs = [
-          { name: "조조 선봉기병", color: "#2563EB" },
-          { name: "여포 기습대", color: "#DC2626" },
-          { name: "손권 유격대", color: "#EA580C" },
-          { name: "원소 순찰군", color: "#9333EA" },
-        ] as const;
-        const raider = raiderSpecs[(tile.q + tile.r) % raiderSpecs.length]!;
-        const interceptorArrivesMs = nowMs + Math.max(2500, Math.round(captureDurMs * 0.45));
-        const interceptorPower = Math.max(
-          280,
-          Math.round(remainingTroops * (0.68 + ((seedRoll % 25) / 100)))
-        );
-
+        // 원거리 AI 방해 난입 제거: 수비군 격파 후 방해 출격 없이 순수 점령 타이머 진행
         nextCapturingTiles[tileKey] = {
           tileKey,
           q: tile.q,
@@ -1922,23 +1976,10 @@ export function guestResolveArrivedMarches(params: {
             hourlyIron: tile.resourceType === "IRON" ? lv * 50 : 15,
             hourlyStone: tile.resourceType === "STONE" ? lv * 50 : 15,
           },
-          interceptor: spawnInterceptor
-            ? {
-                id: `intercept-${tileKey}-${nowMs}`,
-                attackerName: raider.name,
-                factionColor: raider.color,
-                originQ: interceptorOrigin.q,
-                originR: interceptorOrigin.r,
-                power: interceptorPower,
-                departedAtMs: nowMs,
-                arrivesAtMs: interceptorArrivesMs,
-                battleEndsAtMs: null,
-                resolved: false,
-              }
-            : null,
+          interceptor: null,
         };
 
-        // 부대는 점령 완료까지 해당 타일에 잔류(수비 주둔)하며 깃발을 지킴!
+        // 부대는 점령 완료까지 해당 타일에 잔류(수비 주둔)하며 잔여 병력을 유지!
         nextSquads[squadIdx] = {
           ...squad,
           troopsCount: remainingTroops,
@@ -1949,9 +1990,7 @@ export function guestResolveArrivedMarches(params: {
 
         const capSecLabel = formatCaptureSecShort(Math.ceil(captureDurMs / 1000));
         const streakSuffix = streakCount >= 3 ? ` · 🔥 ${streakCount}연참!` : "";
-        summaryToast = spawnInterceptor
-          ? `🚩 (${tile.q},${tile.r}) 수비군 격파! 점령 진행(${capSecLabel}) — ⚠️ ${raider.name} 방해 출격 포착!${streakSuffix}`
-          : `🚩 (${tile.q},${tile.r}) 수비군 격파! 점령 진행 시작 (${capSecLabel}, 완료 시 영토 확정)${streakSuffix}`;
+        summaryToast = `⚔️ (${tile.q},${tile.r}) 수비군 격파!${waveSummaryNote} 잔여 ${remainingTroops.toLocaleString()}명 · 점령 진행 (${capSecLabel})${streakSuffix}`;
         floatingTexts.push({
           id: `ft-capstart-${tileKey}-${nowMs}`,
           q: tile.q,
@@ -2141,21 +2180,6 @@ function formatCaptureSecShort(sec: number): string {
   const m = Math.floor(s / 60);
   const rem = s % 60;
   return m > 0 ? `${m}분 ${rem}초` : `${rem}초`;
-}
-
-function findInterceptorOriginCoord(
-  targetQ: number,
-  targetR: number,
-  homeQ: number,
-  homeR: number
-): { readonly q: number; readonly r: number } {
-  // 본성 반대편 방향 4칸 떨어진 좌표에서 적 방해 부대가 접근하도록 계산
-  const dq = targetQ >= homeQ ? 4 : -4;
-  const dr = targetR >= homeR ? 3 : -3;
-  return {
-    q: Math.max(1, Math.min(39, targetQ + dq)),
-    r: Math.max(1, Math.min(39, targetR + dr)),
-  };
 }
 
 /**

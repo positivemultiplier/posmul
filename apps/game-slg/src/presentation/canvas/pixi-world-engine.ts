@@ -728,39 +728,7 @@ export class PixiWorldEngine {
     this.structurePool.releaseAll(this.layerStructures);
     this.layerStructureFallbacks.removeChildren().forEach((c) => c.destroy());
 
-    // 6-0. 점령된 일반 영토 타일에 삼국지: 천하결전 스타일 소형 세력 깃발 배치 (시야 깔끔 · 점령 직관성)
-    for (const tile of sortedTiles) {
-      if (
-        !tile.ownerPlayerId ||
-        tile.cityId ||
-        tile.buildingType ||
-        tile.terrain === "PASS" ||
-        allReservedKeys.has(`${tile.q},${tile.r}`)
-      ) {
-        continue;
-      }
-      const owner = playersById.get(tile.ownerPlayerId);
-      if (!owner) continue;
-      const style = getTerritoryStyle({
-        ownerPlayerId: tile.ownerPlayerId,
-        ownerAllianceId: tile.ownerAllianceId ?? owner.allianceId,
-        ownerFactionType: owner.factionType,
-        ownerAiTier: owner.aiTier,
-        myPlayerId,
-        myAllianceId,
-      });
-      const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
-      // 프롭 중앙을 가리지 않게 타일 좌상단 가장자리 안쪽에 세련된 소형 세력 깃발 배치
-      const fx = x - TILE_W * 0.14;
-      const fy = y - TILE_H * 0.04;
-      // 은빛 깃대 (바닥 그림자 없이 심플하게)
-      fg.moveTo(fx, fy).lineTo(fx, fy - 17).stroke({ width: 1.4, color: 0xe2e8f0, alpha: 0.92 });
-      // 세력색 깃발(삼각 배너) + 금빛 꼭지
-      fg.poly([fx + 0.6, fy - 16.5, fx + 10.5, fy - 13.5, fx + 0.6, fy - 9.8], true)
-        .fill({ color: style.borderNum, alpha: 0.94 })
-        .stroke({ width: 0.7, color: 0x0f172a, alpha: 0.7 });
-      fg.circle(fx, fy - 17.5, 1.4).fill({ color: 0xfde68a, alpha: 0.95 });
-    }
+    // 6-0. 일반 영토 타일은 테두리·색상으로 소유를 표시하며 별도 깃발은 배치하지 않음
 
     const sortedCities = [...cities].sort(
       (a, b) => a.centerQ + a.centerR - (b.centerQ + b.centerR) || a.centerQ - b.centerQ

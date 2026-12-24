@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-imports */
 import {
   BATTLE_CLASH_BASE_SECONDS,
   buildFriendlyFrontierKeySet,
@@ -10,8 +11,6 @@ import {
   guestTickAiFrontlineWar,
   guestTickCapturingTiles,
   TILE_CAPTURE_BASE_SECONDS,
-  type GuestSquadStreakState,
-  type GuestTilePatch,
 } from "@/application/guest-local-engine";
 import { applyGuestPreviewSnapshot } from "@/application/guest-preview-snapshot";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
@@ -237,7 +236,7 @@ describe("정통 SLG 3단계 재귀 개선(연지·정찰/상성/축성·교전/
     };
     const lv5Tiles = challengeSnap.tiles.map((t) =>
       t.q === targetQ && t.r === targetR
-        ? { ...t, resourceLevel: 9, garrisonPower: 1300, ownerPlayerId: null }
+        ? { ...t, resourceLevel: 5, garrisonPower: 1300, ownerPlayerId: null }
         : t
     );
     const targetTile = lv5Tiles.find((t) => t.q === targetQ && t.r === targetR)!;
