@@ -195,7 +195,7 @@ export function Season3DayWarModal({
               <div className="rounded border border-[#BDA06E]/45 bg-[#121924] p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-black text-[#F0D395]">
-                    ⏱️ MVP 시점 전환 (Day 1 → Day 2 → Day 3 → 연장전 체험)
+                    ⏱️ 시즌 시점 전환 (Day 1 → Day 2 → Day 3 → 연장전)
                   </span>
                   <span className="text-[11px] text-slate-300">{timeline.spec.objective}</span>
                 </div>

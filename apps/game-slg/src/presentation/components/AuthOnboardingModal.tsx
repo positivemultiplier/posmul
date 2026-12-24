@@ -178,7 +178,7 @@ export function AuthOnboardingModal({
           <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3">
             <div className="rounded-xl border border-emerald-400/50 bg-emerald-950/35 p-3">
               <p className="text-[11px] font-semibold text-emerald-200">
-                개발·테스트 중에는 이메일 없이 <strong>실서버 DB + v3 전투 엔진</strong>으로 바로 입장할 수 있습니다.
+                이메일 가입 없이 즉시 참전하여 <strong>실시간 천하 전장</strong>을 체험할 수 있습니다.
               </p>
               <button
                 type="button"
@@ -187,7 +187,7 @@ export function AuthOnboardingModal({
                 className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-300/60 bg-emerald-500/90 py-2.5 text-sm font-black text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
               >
                 <Sparkles className="h-4 w-4" />
-                {authLoading === "anon" ? "실서버 입장 중..." : "게스트로 실서버 즉시 입장 (익명 계정)"}
+                {authLoading === "anon" ? "전장 입장 중..." : "빠른 참전 (즉시 시작)"}
               </button>
             </div>
 

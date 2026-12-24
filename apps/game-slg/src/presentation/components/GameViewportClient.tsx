@@ -18,6 +18,14 @@ import {
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import {
+  CASTLE_SIX_BUILDINGS,
+  getCastleBuildingLevel,
+  getCastleBuildingUpgradePlan,
+  getEffectiveCastleUpgradeDurationSeconds,
+  type ActiveCastleUpgrade,
+  type CastleSixBuildingKey,
+} from "@/domain/services/castle-buildings-policy";
+import {
   DEFAULT_INNER_LAND_LEVELS,
   DEFAULT_INNER_LAND_TYPES,
   normalizeInnerLandLevels,
@@ -686,10 +694,29 @@ export function GameViewportClient({
     [isGuestPreview]
   );
 
-  // A-1 · 19차 #1: 시즌 1 로스터 삼국지 정통 통일 + 로그인/실시즌은 공정성을 위해 1x 고정 + 내성 토지 오버레이 보존
+  // P3.6: 상단 자원바와 내성·병영·모든 모달이 100% 동일한 단일 자원 출처(season1Snapshot)를 사용하도록 통일
   const season1Snapshot = useMemo<WorldSnapshotDto>(() => {
+    const syncedPlayer = snapshot.myPlayer
+      ? !isGuestPreview &&
+        (loopResourceDelta.food !== 0 ||
+          loopResourceDelta.wood !== 0 ||
+          loopResourceDelta.iron !== 0 ||
+          loopResourceDelta.stone !== 0)
+        ? {
+            ...snapshot.myPlayer,
+            resources: {
+              ...snapshot.myPlayer.resources,
+              food: Math.max(0, Math.min(snapshot.myPlayer.storageCap, Math.round(snapshot.myPlayer.resources.food + loopResourceDelta.food))),
+              wood: Math.max(0, Math.min(snapshot.myPlayer.storageCap, Math.round(snapshot.myPlayer.resources.wood + loopResourceDelta.wood))),
+              iron: Math.max(0, Math.min(snapshot.myPlayer.storageCap, Math.round(snapshot.myPlayer.resources.iron + loopResourceDelta.iron))),
+              stone: Math.max(0, Math.min(snapshot.myPlayer.storageCap, Math.round(snapshot.myPlayer.resources.stone + loopResourceDelta.stone))),
+            },
+          }
+        : snapshot.myPlayer
+      : null;
     const base: WorldSnapshotDto = {
       ...snapshot,
+      myPlayer: syncedPlayer,
       season: {
         ...snapshot.season,
         speedMultiplier: isGuestPreview ? Math.max(1, snapshot.season.speedMultiplier ?? 1) : 1,
@@ -700,7 +727,83 @@ export function GameViewportClient({
       ),
     };
     return applyInnerLandOverlayToSnapshot(base, innerLandLevels, innerLandTypes, innerLandLedger);
-  }, [snapshot, isGuestPreview, innerLandLevels, innerLandTypes, innerLandLedger]);
+  }, [snapshot, isGuestPreview, loopResourceDelta, innerLandLevels, innerLandTypes, innerLandLedger]);
+
+  // P3.6: 실제 세션 내성 6종 건물 건설 카운트다운 타이머 (즉시 완료 일색 해소 · 새로고침 유지)
+  const liveCastleUpgStorageKey = useMemo(
+    () => `posmul_slg_live_castle_upg_v1_${snapshot.season.id}_${snapshot.myPlayer?.id ?? "guest"}`,
+    [snapshot.season.id, snapshot.myPlayer?.id]
+  );
+  const [liveCastleUpgrade, setLiveCastleUpgrade] = useState<ActiveCastleUpgrade | null>(null);
+  const liveCastleUpgradeCompletingRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (isGuestPreview || !snapshot.myPlayer?.id) return;
+    try {
+      const raw = window.localStorage.getItem(liveCastleUpgStorageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as ActiveCastleUpgrade | null;
+      if (parsed && typeof parsed.buildingKey === "string" && typeof parsed.endsAtMs === "number") {
+        setLiveCastleUpgrade(parsed);
+      }
+    } catch {
+      // ignore
+    }
+  }, [isGuestPreview, liveCastleUpgStorageKey, snapshot.myPlayer?.id]);
+
+  const persistLiveCastleUpgrade = useCallback(
+    (next: ActiveCastleUpgrade | null) => {
+      setLiveCastleUpgrade(next);
+      try {
+        if (next) window.localStorage.setItem(liveCastleUpgStorageKey, JSON.stringify(next));
+        else window.localStorage.removeItem(liveCastleUpgStorageKey);
+      } catch {
+        // ignore
+      }
+    },
+    [liveCastleUpgStorageKey]
+  );
+
+  // 건설 카운트다운 만료 시 자동 완공 처리
+  useEffect(() => {
+    if (isGuestPreview || !liveCastleUpgrade) return;
+    return subscribeSharedClock(() => {
+      if (liveCastleUpgradeCompletingRef.current) return;
+      if (Date.now() < liveCastleUpgrade.endsAtMs) return;
+      const spec = CASTLE_SIX_BUILDINGS.find((b) => b.key === liveCastleUpgrade.buildingKey);
+      if (!spec) {
+        persistLiveCastleUpgrade(null);
+        return;
+      }
+      liveCastleUpgradeCompletingRef.current = true;
+      persistLiveCastleUpgrade(null);
+      void (async () => {
+        try {
+          const res = await upgradeBuildingAction({ buildingKey: spec.dbBuildingKey });
+          if (res.ok) {
+            const fresh = await getWorldSnapshotAction();
+            if (fresh.ok) {
+              const overlay = threeLaneLocalOverlayRef.current;
+              setSnapshot(
+                mergePersistedOverlayIntoSnapshot(fresh.data, {
+                  tilesByKey: overlay.tilesByKey,
+                  squadTroopsById: overlay.squadTroopsById,
+                  loopBuiltRoadCount: loopBuiltRoadCountRef.current,
+                  updatedAt: Date.now(),
+                })
+              );
+            }
+            soundEngine.playFanfare(false);
+            showToast("ok", `🏯 ${spec.name} Lv.${liveCastleUpgrade.targetLevel} 완공되었습니다!`);
+          } else {
+            showToast("err", res.error);
+          }
+        } finally {
+          liveCastleUpgradeCompletingRef.current = false;
+        }
+      })();
+    }, 1000);
+  }, [isGuestPreview, liveCastleUpgrade, persistLiveCastleUpgrade, showToast]);
 
   const persistInnerLandState = useCallback(
     (params: {
@@ -3364,7 +3467,7 @@ export function GameViewportClient({
       <div className="pointer-events-none fixed inset-x-0 top-0 z-30">
         <TopResourceBar
           season={season1Snapshot.season}
-          player={snapshot.myPlayer}
+          player={season1Snapshot.myPlayer}
           myGenerals={season1Snapshot.myGenerals}
           ownedTileCount={ownedTileCount}
           roadCount={isGuestPreview ? Math.max(roadCount, loopBuiltRoadCount) : roadCount + loopBuiltRoadCount}
@@ -3388,7 +3491,7 @@ export function GameViewportClient({
           }
           onChangeGuestSpeed={isGuestPreview ? guestPlay.handleChangeSpeed : undefined}
           onOpenMultiplayerRoom={() => setMultiplayerRoomOpen(true)}
-          resourceDelta={isGuestPreview ? undefined : loopResourceDelta}
+          resourceDelta={undefined}
           onOpenSeasonModal={(tab) => {
             setModal("NONE");
             setDevLabOpen(false);
@@ -4681,9 +4784,8 @@ export function GameViewportClient({
         currentRoom={snapshot.currentPrivateRoom ?? null}
         isPending={isPending}
         onCreateRoom={(name) => {
-          // 23차 #1: 비공개 테스트방은 로그인 전용 — 게스트 시 방 코드 발급 전 로그인 안내!
           if (!isAuth || isGuestPreview) {
-            showToast("err", "🔒 비공개 테스트방 코드 발급은 PosMul 로그인 후 이용할 수 있습니다.");
+            showToast("err", "🔒 비공개 전장방 코드 발급은 PosMul 로그인 후 이용할 수 있습니다.");
             setMultiplayerRoomOpen(false);
             setModal("AUTH");
             return;
@@ -4695,12 +4797,12 @@ export function GameViewportClient({
               return;
             }
             setSnapshot(res.data.snapshot);
-            showToast("ok", `🔒 비공개 테스트방 [${res.data.name}] 생성! 코드: ${res.data.roomCode}`);
+            showToast("ok", `🔒 비공개 전장방 [${res.data.name}] 생성! 코드: ${res.data.roomCode}`);
           });
         }}
         onJoinRoom={(code) => {
           if (!isAuth || isGuestPreview) {
-            showToast("err", "🔒 비공개 테스트방 참가는 PosMul 로그인 후 이용할 수 있습니다.");
+            showToast("err", "🔒 비공개 전장방 참가는 PosMul 로그인 후 이용할 수 있습니다.");
             setMultiplayerRoomOpen(false);
             setModal("AUTH");
             return;
@@ -4712,7 +4814,7 @@ export function GameViewportClient({
               return;
             }
             setSnapshot(res.data.snapshot);
-            showToast("ok", `🔒 비공개 테스트방 [${res.data.name}] (${res.data.roomCode})에 합류했습니다!`);
+            showToast("ok", `🔒 비공개 전장방 [${res.data.name}] (${res.data.roomCode})에 합류했습니다!`);
           });
         }}
         onLeaveRoom={() => {
@@ -4918,7 +5020,7 @@ export function GameViewportClient({
             : runAction(() => upgradeBuildingAction({ buildingKey }), "건물 증축이 완료되었습니다.", () => soundEngine.playFanfare(false))
         }
         castleExtraLevels={guestPlay.castleExtraLevels}
-        activeCastleUpgrade={guestPlay.activeCastleUpgrade}
+        activeCastleUpgrade={isGuestPreview ? guestPlay.activeCastleUpgrade : liveCastleUpgrade}
         innerLandLevels={innerLandLevels}
         innerLandTypes={innerLandTypes}
         tuntianUsed={innerLandTuntianUsed}
@@ -4926,10 +5028,50 @@ export function GameViewportClient({
         onExecuteInnerLandTuntian={handleExecuteInnerLandTuntian}
         onConvertInnerLand={handleConvertInnerLand}
         onStartCastleSixUpgrade={
-          isGuestPreview ? guestPlay.handleStartCastleUpgrade : undefined
+          isGuestPreview
+            ? guestPlay.handleStartCastleUpgrade
+            : (buildingKey: CastleSixBuildingKey) => {
+                const player = season1Snapshot.myPlayer;
+                if (!player) return;
+                if (liveCastleUpgrade) {
+                  showToast("err", "이미 진행 중인 내성 건설이 있습니다. 완료 후 진행하세요.");
+                  return;
+                }
+                const spec = CASTLE_SIX_BUILDINGS.find((b) => b.key === buildingKey);
+                if (!spec) return;
+                const curLv = getCastleBuildingLevel(player, buildingKey, guestPlay.castleExtraLevels);
+                if (curLv >= spec.maxLevel) {
+                  showToast("err", `${spec.name}은(는) 이미 최고 레벨(Lv.${spec.maxLevel})입니다.`);
+                  return;
+                }
+                const plan = getCastleBuildingUpgradePlan(buildingKey, curLv);
+                const timing = getEffectiveCastleUpgradeDurationSeconds(plan.durationSec, 1);
+                const nowMs = Date.now();
+                persistLiveCastleUpgrade({
+                  buildingKey,
+                  fromLevel: curLv,
+                  targetLevel: curLv + 1,
+                  startedAtMs: nowMs,
+                  endsAtMs: nowMs + Math.round(timing.effectiveSec * 1000),
+                });
+                soundEngine.playClick();
+                showToast("ok", `🏗️ ${spec.name} Lv.${curLv + 1} 건설 시작! (${timing.effectiveSec}초 후 완공)`);
+              }
         }
         onInstantFinishCastleUpgrade={
-          isGuestPreview ? guestPlay.handleInstantFinishCastleUpgrade : undefined
+          isGuestPreview
+            ? guestPlay.handleInstantFinishCastleUpgrade
+            : () => {
+                if (!liveCastleUpgrade) return;
+                const spec = CASTLE_SIX_BUILDINGS.find((b) => b.key === liveCastleUpgrade.buildingKey);
+                if (!spec) return;
+                persistLiveCastleUpgrade(null);
+                runAction(
+                  () => upgradeBuildingAction({ buildingKey: spec.dbBuildingKey }),
+                  `⚡ ${spec.name} Lv.${liveCastleUpgrade.targetLevel} 가속 완공!`,
+                  () => soundEngine.playFanfare(false)
+                );
+              }
         }
         loungeSelection={loungeSelection}
         professionTiers={guestPlay.professionTiers}

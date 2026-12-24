@@ -241,7 +241,7 @@ export function ArenaAndStrategistModal({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#161E29] px-4 py-2.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="text-sm font-black tracking-wide text-[#F4D89C]">
-              1일 연무전 × AI 군사 (v3.0 MVP)
+              1일 연무전 · 책사 전략실
             </h2>
             <div className="flex rounded border border-[#4A5B6E]/70 bg-[#0F141C] text-xs">
               <button
@@ -365,7 +365,7 @@ export function ArenaAndStrategistModal({
                       </button>
                     </div>
                     <p className="mb-2 text-[10.5px] text-slate-300">
-                      편성 규칙: <strong className="text-amber-200">단일 세트(3인) 내 중복 무장 금지</strong> · 1~3세트 간 중복 출전 허용 (게스트/MVP 무장 풀 기준)
+                      편성 규칙: <strong className="text-amber-200">단일 세트(3인) 내 중복 무장 금지</strong> · 1~3세트 간 중복 출전 허용 (보유·체험 무장 풀 기준)
                     </p>
                     {deckError && (
                       <div className="mb-2 flex items-center gap-1.5 rounded border border-rose-400/65 bg-rose-950/55 px-2.5 py-1.5 text-xs font-bold text-rose-200">

@@ -117,8 +117,8 @@ export class WebGL2TerrainEngine {
   private detailTex!: WebGLTexture;
   private shadowFbo!: WebGLFramebuffer;
   private shadowDepthTex!: WebGLTexture;
-  private qualityPreset: GraphicsQualityPreset = GRAPHICS_QUALITY_PRESETS.HIGH;
-  private shadowSize = GRAPHICS_QUALITY_PRESETS.HIGH.shadowMapSize;
+  private qualityPreset: GraphicsQualityPreset = GRAPHICS_QUALITY_PRESETS.MEDIUM;
+  private shadowSize = GRAPHICS_QUALITY_PRESETS.MEDIUM.shadowMapSize;
 
   private shadowTerrainProg!: WebGLProgram;
   private shadowInstancedProg!: WebGLProgram;

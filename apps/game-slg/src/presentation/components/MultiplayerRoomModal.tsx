@@ -57,8 +57,8 @@ const TWO_BROWSER_GUIDE_STEPS: ReadonlyArray<{
   },
   {
     step: 4,
-    title: "비공개 테스트방 만들기 & 생성된 방 코드로 두 번째 계정 합류",
-    detail: "계정 A가 [멀티방] → [비공개 테스트방 만들기]를 눌러 런타임 생성된 6자리 코드를 복사해 계정 B의 [방 코드 참가]에 입력합니다.",
+    title: "비공개 전장방 개설 및 6자리 방 코드 공유",
+    detail: "방장이 [멀티방] → [비공개 전장방 만들기]를 눌러 발급된 6자리 코드를 공유하면 동료 군주가 [방 코드 참가]로 바로 합류합니다.",
   },
   {
     step: 5,
@@ -96,7 +96,7 @@ export function MultiplayerRoomModal({
   onClose,
 }: MultiplayerRoomModalProps) {
   const [tab, setTab] = useState<"ROOM" | "GUIDE">("ROOM");
-  const [roomNameInput, setRoomNameInput] = useState("Park 비공개 테스트방");
+  const [roomNameInput, setRoomNameInput] = useState("연맹 비공개 전장방");
   const [joinCodeInput, setJoinCodeInput] = useState("");
   const [copied, setCopied] = useState(false);
 
@@ -144,12 +144,12 @@ export function MultiplayerRoomModal({
             <Users className="h-4 w-4 text-sky-300" />
             <div>
               <h2 className="text-sm font-black text-[#FEF08A]">
-                멀티플레이 테스트방 · 참가자 현황 &amp; 2브라우저 가이드
+                비공개 전장방 · 참가자 현황 및 합류 안내
               </h2>
               <p className="text-[10.5px] text-slate-300">
                 {activeRoomCode
-                  ? `비공개 방 [${currentRoom?.name ?? "테스트방"}] · 코드 ${activeRoomCode}`
-                  : "공개 시즌 1x 실시즌 · 비공개 테스트방 코드를 만들어 친구/보조 계정과 바로 테스트하세요"}
+                  ? `비공개 전장방 [${currentRoom?.name ?? "전장방"}] · 코드 ${activeRoomCode}`
+                  : "공개 시즌 1x · 비공개 전장방 코드를 만들어 지인·연맹원과 함께 대전하세요"}
               </p>
             </div>
           </div>
@@ -193,7 +193,7 @@ export function MultiplayerRoomModal({
             }`}
           >
             <BookOpen className="h-3.5 w-3.5" />
-            2브라우저 테스트 순서 (도움말)
+            함께 즐기기 안내
           </button>
         </div>
 
@@ -201,12 +201,12 @@ export function MultiplayerRoomModal({
         <div className="flex-1 space-y-3.5 overflow-y-auto p-4 text-xs">
           {tab === "ROOM" ? (
             <>
-              {/* 비공개 테스트방 생성 / 참가 패널 */}
+              {/* 비공개 전장방 생성 / 참가 패널 */}
               {!isAuthenticated || isGuestPreview ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/50 bg-amber-950/35 p-3">
                   <div>
                     <p className="font-black text-amber-200">
-                      🔒 비공개 테스트방은 로그인 전용입니다 (현재 게스트 DEMO)
+                      🔒 비공개 전장방은 로그인 전용입니다
                     </p>
                     <p className="mt-0.5 text-[11px] text-slate-300">
                       방 코드 발급 및 참가는 PosMul 계정 로그인 후에만 사용할 수 있습니다. 로그인 전에는 방 코드가 발급되지 않습니다.
@@ -231,7 +231,7 @@ export function MultiplayerRoomModal({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="text-[11px] font-bold text-sky-200">
-                          🔒 현재 참여 중인 비공개 테스트방: <strong>{currentRoom?.name ?? "테스트방"}</strong>
+                          🔒 현재 참여 중인 비공개 전장방: <strong>{currentRoom?.name ?? "전장방"}</strong>
                         </p>
                         <div className="mt-1 flex items-center gap-2">
                           <span className="rounded border border-amber-400/65 bg-amber-950/60 px-2.5 py-1 font-mono text-sm font-black tracking-widest text-[#FEF08A]">
@@ -264,14 +264,14 @@ export function MultiplayerRoomModal({
                       {/* 방 만들기 */}
                       <div className="space-y-1.5 rounded border border-slate-700 bg-slate-950/65 p-2.5">
                         <p className="flex items-center gap-1 font-black text-amber-200">
-                          <PlusCircle className="h-3.5 w-3.5" /> 비공개 테스트방 만들기
+                          <PlusCircle className="h-3.5 w-3.5" /> 비공개 전장방 만들기
                         </p>
                         <input
                           type="text"
                           maxLength={24}
                           value={roomNameInput}
                           onChange={(e) => setRoomNameInput(e.target.value)}
-                          placeholder="테스트방 이름"
+                          placeholder="전장방 이름"
                           className="w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
                         />
                         <button

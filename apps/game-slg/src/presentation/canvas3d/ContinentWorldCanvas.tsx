@@ -175,11 +175,12 @@ export function ContinentWorldCanvas({
   const [projectedGates, setProjectedGates] = useState<ReadonlyArray<ProjectedGateOverlay>>([]);
   const [projectedRallies, setProjectedRallies] = useState<ReadonlyArray<ProjectedRallyOverlay>>([]);
   const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQualityLevel>(() => {
-    if (typeof window === "undefined") return "HIGH";
+    if (typeof window === "undefined") return "MEDIUM";
     const saved = window.localStorage.getItem(GRAPHICS_QUALITY_STORAGE_KEY);
     if (saved === "LOW" || saved === "MEDIUM" || saved === "HIGH") return saved;
-    return "HIGH";
+    return "MEDIUM";
   });
+  const lowFpsStreakRef = useRef<number>(0);
 
   const activeMarchesRef = useRef(activeMarches);
   activeMarchesRef.current = activeMarches;
@@ -222,6 +223,16 @@ export function ContinentWorldCanvas({
           onStrategicRef.current?.(t.zoomStage >= 4);
           const { tier, zoom } = zoomDistToTier(t.zoomDistance);
           onZoomTierRef.current?.(tier, zoom);
+          // P3.6: 저사양/내장 GPU 자동 FPS 보호 (2회 연속 18 FPS 미만이면 자동으로 그래픽 단계 하향)
+          if (t.fps > 0 && t.fps < 18) {
+            lowFpsStreakRef.current += 1;
+            if (lowFpsStreakRef.current >= 2) {
+              lowFpsStreakRef.current = 0;
+              setGraphicsQuality((curr) => (curr === "HIGH" ? "MEDIUM" : curr === "MEDIUM" ? "LOW" : curr));
+            }
+          } else {
+            lowFpsStreakRef.current = 0;
+          }
         },
       });
       engineRef.current = engine;

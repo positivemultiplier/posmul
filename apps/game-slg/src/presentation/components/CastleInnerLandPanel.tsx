@@ -175,7 +175,7 @@ export function CastleInnerLandPanel({
               개간 {reclaimedCount}/{CASTLE_INNER_LAND_PLOTS.length} 필지
             </span>
             <span className="rounded border border-sky-400/45 bg-sky-950/70 px-2 py-0.5 text-[10.5px] font-bold text-sky-200">
-              행군 0초 · 약탈 불가 · v3 실전
+              즉시 출진 · 약탈 보호 · 실전 전투
             </span>
           </div>
           <p className="font-mono text-[11px] text-[#C8D4E2]">
