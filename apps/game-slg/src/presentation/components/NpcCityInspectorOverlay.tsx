@@ -149,7 +149,7 @@ export function NpcCityInspectorOverlay({
       : "중립 NPC 수비군";
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[68px] z-[29] flex items-end justify-center px-2.5 pb-1">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-[29] flex items-end justify-center px-3 pb-1 md:pr-44">
       <div className="pointer-events-auto relative grid w-full max-w-3xl grid-cols-1 items-end gap-2 md:grid-cols-12">
         {/* ============================================================
             좌측: NPC 성 정보 카드 (레벨·등급·6대 지표·고유 특성·기부)
@@ -157,16 +157,16 @@ export function NpcCityInspectorOverlay({
         <section className="slg-frame overflow-hidden rounded-[3px] border border-[#BDA06E]/60 md:col-span-5">
           {/* 성 헤더 + 배너 */}
           <div className="relative border-b border-[#BDA06E]/35 bg-gradient-to-r from-[#27303C] via-[#1C242E] to-[#141A22] px-3.5 py-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-black text-[#FFF3D1]">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="whitespace-nowrap text-sm font-black text-[#FFF3D1]">
                   {city.name} <span className="font-mono text-xs text-amber-300">Lv.{profile.level}</span>
                 </span>
-                <span className="rounded-[2px] border border-purple-400/60 bg-purple-950/75 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
+                <span className="whitespace-nowrap rounded-[2px] border border-purple-400/60 bg-purple-950/75 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
                   {profile.gradeLabel} · {footprintTiles}타일
                 </span>
                 {garrisonStatus.isUnderSiege && (
-                  <span className="inline-flex items-center gap-0.5 rounded-[2px] border border-orange-400/80 bg-red-950/85 px-1.5 py-0.5 text-[9.5px] font-black text-orange-200">
+                  <span className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-[2px] border border-orange-400/80 bg-red-950/85 px-1.5 py-0.5 text-[9.5px] font-black text-orange-200">
                     <Flame className="h-3 w-3 animate-pulse text-orange-300" />
                     공성전 진행 중
                   </span>

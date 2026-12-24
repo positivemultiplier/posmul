@@ -328,11 +328,11 @@ export function BattleReplayStage({
                     )}
                   </div>
                   <span title={name} className="mt-1 line-clamp-2 w-full break-keep text-[10px] font-bold leading-tight">{name}</span>
-                  <span className="font-mono text-[9px] text-amber-200/85">
+                  <span className="font-mono text-[9px] text-amber-200/90">
                     {unitOut && unitOut.damage > 0
-                      ? `-${unitOut.damage.toLocaleString()}`
+                      ? `가함 ${unitOut.damage.toLocaleString()}`
                       : unitOut && unitOut.healed > 0
-                        ? `+${unitOut.healed.toLocaleString()}`
+                        ? `치유 +${unitOut.healed.toLocaleString()}`
                         : "대기"}
                   </span>
                 </div>
@@ -449,11 +449,11 @@ export function BattleReplayStage({
                     )}
                   </div>
                   <span title={name} className="mt-1 line-clamp-2 w-full break-keep text-[10px] font-bold leading-tight">{name}</span>
-                  <span className="font-mono text-[9px] text-rose-200/80">
+                  <span className="font-mono text-[9px] text-rose-200/90">
                     {unitOut && unitOut.damage > 0
-                      ? `-${unitOut.damage.toLocaleString()}`
+                      ? `가함 ${unitOut.damage.toLocaleString()}`
                       : unitOut && unitOut.healed > 0
-                        ? `+${unitOut.healed.toLocaleString()}`
+                        ? `치유 +${unitOut.healed.toLocaleString()}`
                         : "대기"}
                   </span>
                 </div>

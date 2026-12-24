@@ -1377,22 +1377,15 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const isBuffCity = c.id.endsWith("-c3") || c.name.startsWith("★");
       const isCoreCity = c.id === "core-blue" || c.id === "core-red";
       if (isBuffCity && !isWorldAtlas) {
-        const pulse = 0.62 + 0.38 * Math.sin(nowMs / 280 + c.centerQ);
-        ctx.strokeStyle = `rgba(250, 204, 21, ${(pulse * 0.85).toFixed(2)})`;
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.arc(x, y - 4, HEX_SIZE * 1.45, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // 성채 정식 명패는 drawWorldCityLabels가 하단에 단일 렌더링하므로, 상단에는 짧은 버프 상태 배지 1줄만 표시
+        // 성채 정식 명패는 drawWorldCityLabels가 하단에 단일 렌더링하므로, 상단 지붕 위로 짧은 버프 배지 1줄만 심플하게 표시
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.font = "800 10.5px sans-serif";
         ctx.lineWidth = 3.2;
         ctx.strokeStyle = "rgba(10, 14, 22, 0.94)";
-        ctx.strokeText(c.regionName, x, y - HEX_SIZE * 0.92);
+        ctx.strokeText(c.regionName, x, y - HEX_SIZE * 1.18);
         ctx.fillStyle = c.regionName.includes("+") ? "#4ADE80" : "#FDE68A";
-        ctx.fillText(c.regionName, x, y - HEX_SIZE * 0.92);
+        ctx.fillText(c.regionName, x, y - HEX_SIZE * 1.18);
       } else if (isCoreCity && !isWorldAtlas) {
         const coreHex = c.id === "core-blue" ? "#38BDF8" : "#FB7185";
         ctx.textAlign = "center";
