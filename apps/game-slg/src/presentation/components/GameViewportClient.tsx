@@ -546,7 +546,8 @@ export function GameViewportClient({
     capturingSquadCoords: Record<string, { readonly q: number; readonly r: number }>;
     squadAutoReturnById: Record<string, boolean>;
     squadTroopsById: Record<string, number>;
-  }>({ tilesByKey: {}, marches: [], marchingSquadIds: new Set(), capturingSquadCoords: {}, squadAutoReturnById: {}, squadTroopsById: {} });
+    battleReports: WorldSnapshotDto["myBattleReports"];
+  }>({ tilesByKey: {}, marches: [], marchingSquadIds: new Set(), capturingSquadCoords: {}, squadAutoReturnById: {}, squadTroopsById: {}, battleReports: [] });
   const [localCapturingTiles, setLocalCapturingTiles] = useState<Record<string, TileCaptureProgressEntity>>({});
   const localCapturingTilesRef = useRef(localCapturingTiles);
   localCapturingTilesRef.current = localCapturingTiles;
@@ -575,7 +576,8 @@ export function GameViewportClient({
     const localTileEntries = Object.entries(overlay.tilesByKey);
     const hasCapturingSquads = Object.keys(overlay.capturingSquadCoords).length > 0;
     const hasLocalTroops = Object.keys(overlay.squadTroopsById).length > 0;
-    if (localTileEntries.length === 0 && overlay.marches.length === 0 && overlay.marchingSquadIds.size === 0 && !hasCapturingSquads && !hasLocalTroops) {
+    const hasLocalReports = overlay.battleReports.length > 0;
+    if (localTileEntries.length === 0 && overlay.marches.length === 0 && overlay.marchingSquadIds.size === 0 && !hasCapturingSquads && !hasLocalTroops && !hasLocalReports) {
       setSnapshot(res.data);
       return;
     }
@@ -608,11 +610,17 @@ export function GameViewportClient({
       }
       return { ...sq, troopsCount: preservedTroops };
     });
+    const existingReportIds = new Set(res.data.myBattleReports.map((r) => r.id));
+    const mergedReports = [
+      ...overlay.battleReports.filter((r) => !existingReportIds.has(r.id)),
+      ...res.data.myBattleReports,
+    ].slice(0, 30);
     setSnapshot({
       ...res.data,
       tiles: Array.from(mergedTileMap.values()),
       activeMarches: mergedMarches,
       mySquads: mergedSquads,
+      myBattleReports: mergedReports,
     });
   }, [isGuestPreview]);
 
@@ -2120,6 +2128,17 @@ export function GameViewportClient({
         overlay.marchingSquadIds = new Set(remainingLocalMarches.map((m) => m.squadId));
         for (const sq of workingSnapshot.mySquads) {
           overlay.squadTroopsById[sq.id] = sq.troopsCount;
+        }
+        if (workingSnapshot.myBattleReports.length > 0) {
+          const seenIds = new Set<string>();
+          const mergedLocalReports: WorldSnapshotDto["myBattleReports"] = [];
+          for (const rep of [...workingSnapshot.myBattleReports, ...overlay.battleReports]) {
+            if (seenIds.has(rep.id)) continue;
+            seenIds.add(rep.id);
+            mergedLocalReports.push(rep);
+            if (mergedLocalReports.length >= 30) break;
+          }
+          overlay.battleReports = mergedLocalReports;
         }
         const nextCapCoords: Record<string, { readonly q: number; readonly r: number }> = {};
         for (const cap of Object.values(workingCapturing)) {
