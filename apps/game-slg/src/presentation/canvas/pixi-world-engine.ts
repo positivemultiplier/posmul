@@ -63,8 +63,6 @@ interface PendingPropSpawn {
   readonly tex: PIXI.Texture;
   readonly x: number;
   readonly groundY: number;
-  readonly shadowY: number;
-  readonly shadowRx: number;
   readonly scaleX: number;
   readonly scaleY: number;
   readonly tint?: number;
@@ -371,13 +369,6 @@ export class PixiWorldEngine {
     sprite.scale.set(item.scaleX, item.scaleY);
     if (item.tint !== undefined) sprite.tint = item.tint;
     this.layerProps.addChild(sprite);
-    // 프롭이 실제로 스폰된 시점에만 바닥 접촉 그림자를 그려 빈 타일 고아 그림자 방지
-    if (this.layerShadows) {
-      this.layerShadows.ellipse(item.x, item.shadowY, item.shadowRx, TILE_H * 0.2).fill({
-        color: 0x090d14,
-        alpha: 0.36,
-      });
-    }
   }
 
   private flushPropSpawnBudget(): void {
@@ -427,19 +418,19 @@ export class PixiWorldEngine {
       const tex = tile.resourceLevel <= 3 && this.museTextures.village
         ? this.museTextures.village
         : this.museTextures.farm;
-      return tex ? { tex, widthMult: 0.54 } : null;
+      return tex ? { tex, widthMult: 0.78 } : null;
     }
     if (terrain === "FOREST") {
       const tex = this.museTextures.resourceWood;
-      return tex ? { tex, widthMult: 0.56 } : null;
+      return tex ? { tex, widthMult: 0.80 } : null;
     }
     if (terrain === "IRON") {
       const tex = this.museTextures.resourceIron;
-      return tex ? { tex, widthMult: 0.54 } : null;
+      return tex ? { tex, widthMult: 0.76 } : null;
     }
     if (terrain === "QUARRY") {
       const tex = this.museTextures.resourceIron;
-      return tex ? { tex, widthMult: 0.52, tint: 0xd6d3d1 } : null;
+      return tex ? { tex, widthMult: 0.74, tint: 0xd6d3d1 } : null;
     }
     if (terrain === "PASS") {
       const nearRiver = new HexCoord(tile.q, tile.r)
@@ -448,7 +439,7 @@ export class PixiWorldEngine {
       const tex = nearRiver
         ? this.museTextures.bridge ?? this.museTextures.port ?? this.museTextures.gate
         : this.museTextures.gate;
-      return tex ? { tex, widthMult: 0.64 } : null;
+      return tex ? { tex, widthMult: 0.82 } : null;
     }
     return null;
   }
@@ -692,18 +683,17 @@ export class PixiWorldEngine {
       const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
       const hash = Math.abs(tile.q * 31 + tile.r * 17);
       const lv = Math.max(1, Math.min(10, tile.resourceLevel || 1));
-      const levelScaleMult = 0.90 + (lv - 1) * 0.008;
-      const drawW = Math.min(TILE_W * 0.68, TILE_W * resolved.widthMult * levelScaleMult);
+      const levelScaleMult = 0.94 + (lv - 1) * 0.006;
+      const drawW = Math.min(TILE_W * 0.88, TILE_W * resolved.widthMult * levelScaleMult);
       const scale = drawW / resolved.tex.width;
-      const groundY = y + TILE_H * 0.18;
+      // 인공 그림자 없이 다이아몬드 타일 중앙 바닥에 심플하게 딱 밀착 배치
+      const groundY = y + TILE_H * 0.32;
 
       propSigParts.push(`${tile.q},${tile.r},${tile.terrain},${lv}`);
       pendingProps.push({
         tex: resolved.tex,
         x,
         groundY,
-        shadowY: y + TILE_H * 0.13,
-        shadowRx: drawW * 0.32,
         scaleX: scale * (tile.terrain === "PASS" ? 1 : hash % 2 === 0 ? 1 : -1),
         scaleY: scale,
         tint: resolved.tint,
@@ -712,8 +702,7 @@ export class PixiWorldEngine {
     const nextPropSignature = propSigParts.join("|");
     if (nextPropSignature !== this.lastPropSignature) {
       this.lastPropSignature = nextPropSignature;
-      const sg = this.layerShadows;
-      sg.clear();
+      this.layerShadows.clear();
       this.propPool.releaseAll(this.layerProps);
       if (this.loadingPhase === "IN_GAME") {
         this.propSpawnQueue.clear();
@@ -757,8 +746,7 @@ export class PixiWorldEngine {
       // 프롭 중앙을 가리지 않게 타일 좌상단 가장자리 안쪽에 세련된 소형 세력 깃발 배치
       const fx = x - TILE_W * 0.14;
       const fy = y - TILE_H * 0.04;
-      // 미세 바닥 고정 점 + 은빛 깃대
-      fg.ellipse(fx, fy, 3.2, 1.5).fill({ color: 0x090d14, alpha: 0.42 });
+      // 은빛 깃대 (바닥 그림자 없이 심플하게)
       fg.moveTo(fx, fy).lineTo(fx, fy - 17).stroke({ width: 1.4, color: 0xe2e8f0, alpha: 0.92 });
       // 세력색 깃발(삼각 배너) + 금빛 꼭지
       fg.poly([fx + 0.6, fy - 16.5, fx + 10.5, fy - 13.5, fx + 0.6, fy - 9.8], true)
@@ -813,12 +801,8 @@ export class PixiWorldEngine {
 
       const tex = radius >= 2 ? this.museTextures.mainCastle : this.museTextures.castle ?? this.museTextures.mainCastle;
       if (tex) {
-        const spanTiles = radius >= 2 ? 2.05 : 1.28;
-        const anchorY = y + TILE_H * (radius >= 2 ? 0.48 : 0.28);
-        fg.ellipse(x, y + TILE_H * (radius >= 2 ? 0.34 : 0.18), TILE_W * spanTiles * 0.36, TILE_H * spanTiles * 0.26).fill({
-          color: 0x090d14,
-          alpha: 0.34,
-        });
+        const spanTiles = radius >= 2 ? 2.05 : 1.32;
+        const anchorY = y + TILE_H * (radius >= 2 ? 0.56 : 0.38);
 
         const sprite = this.structurePool.acquire(tex);
         sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
