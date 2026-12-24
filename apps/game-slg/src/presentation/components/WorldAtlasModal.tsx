@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Compass, Crosshair, Filter, Layers, MapPin, Swords, Users, X } from "lucide-react";
 import type {
   AllianceEntity,
@@ -9,6 +9,10 @@ import type {
   MarchEntity,
   PlayerEntity,
 } from "@/domain/entities/game-models";
+import {
+  DEFAULT_3LANE_CONFIG,
+  resolveMountain3LaneTile,
+} from "@/domain/services/mountain-3lane-map.service";
 import { soundEngine } from "../assets/sound-engine";
 import { ATLAS_FILTER_OPTIONS, type AtlasFilterKey } from "../canvas/map-zoom-lod";
 
@@ -126,6 +130,104 @@ export function WorldAtlasModal({
     onClose();
   };
 
+  // P3.5: 전체 120×120 천하지도 결정론적 지형 캔버스 렌더링 (카메라 AOI 청크 밖 검은 빈 공간 제거)
+  const atlasCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const canvas = atlasCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const safeSize = Math.max(20, Math.round(mapSize));
+    const cellPx = 3;
+    canvas.width = safeSize * cellPx;
+    canvas.height = safeSize * cellPx;
+
+    const cfg = { ...DEFAULT_3LANE_CONFIG, mapSize: safeSize };
+    const tileByKey = new Map(tiles.map((t) => [`${t.q},${t.r}`, t]));
+
+    for (let r = 0; r < safeSize; r++) {
+      for (let q = 0; q < safeSize; q++) {
+        const live = tileByKey.get(`${q},${r}`);
+        const sparse = resolveMountain3LaneTile(q, r, cfg);
+        const terrain = live?.terrain ?? sparse.terrain;
+        let fill = "#25402C";
+
+        if (terrain === "MOUNTAIN") {
+          const ridgeShade = (q * 13 + r * 7) % 3;
+          fill = ridgeShade === 0 ? "#4D483F" : ridgeShade === 1 ? "#5D574C" : "#3E3B34";
+        } else if (terrain === "RIVER") {
+          fill = "#1B5678";
+        } else if (terrain === "CITY") {
+          fill = "#8F632C";
+        } else if (live?.ownerPlayerId) {
+          const owner = playersById.get(live.ownerPlayerId);
+          const ally = owner?.allianceId ? alliancesById.get(owner.allianceId) : null;
+          const isMine = myPlayer && live.ownerPlayerId === myPlayer.id;
+          if (tab === "PERSONAL") {
+            fill = isMine ? "#38BDF8" : "#25382E";
+          } else if (colorMode === "ALLIANCE") {
+            fill = ally?.bannerColor ?? owner?.colorHex ?? "#64748B";
+          } else {
+            fill = getFactionColor(owner);
+          }
+        } else if (sparse.lane === "CORE") {
+          fill = "#38633C";
+        } else if (sparse.lane === "TOP" || sparse.lane === "MID" || sparse.lane === "BOT") {
+          fill = terrain === "FOREST" ? "#274D32" : terrain === "FARM" ? "#3D6938" : "#315B37";
+        } else if (sparse.lane === "ROAM_PASS") {
+          fill = "#6A5D41";
+        } else if (terrain === "FOREST") {
+          fill = "#1F3B27";
+        } else if (terrain === "IRON") {
+          fill = "#3F4952";
+        } else if (terrain === "QUARRY") {
+          fill = "#4F493E";
+        }
+
+        ctx.fillStyle = fill;
+        ctx.fillRect(q * cellPx, r * cellPx, cellPx, cellPx);
+      }
+    }
+
+    // 성채 세력권 소프트 하이라이트 (전역 세력 판도 가독성 강화)
+    for (const c of cities) {
+      if (!c.ownerPlayerId && !c.ownerAllianceId) continue;
+      const owner = c.ownerPlayerId ? playersById.get(c.ownerPlayerId) : undefined;
+      const ally = c.ownerAllianceId ? alliancesById.get(c.ownerAllianceId) : null;
+      const isMine = Boolean(myPlayer && c.ownerPlayerId === myPlayer.id);
+      const color =
+        tab === "PERSONAL"
+          ? isMine
+            ? "rgba(56, 189, 248, 0.35)"
+            : "rgba(148, 163, 184, 0.16)"
+          : colorMode === "ALLIANCE"
+            ? `${ally?.bannerColor ?? owner?.colorHex ?? "#64748B"}44`
+            : `${getFactionColor(owner)}44`;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc((c.centerQ + 0.5) * cellPx, (c.centerR + 0.5) * cellPx, 4.5 * cellPx, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 격자 가이드선 (30칸 단위 대륙 구역선)
+    ctx.strokeStyle = "rgba(212, 175, 55, 0.16)";
+    ctx.lineWidth = 1;
+    const step = Math.max(10, Math.round(safeSize / 4));
+    for (let g = step; g < safeSize; g += step) {
+      ctx.beginPath();
+      ctx.moveTo(g * cellPx, 0);
+      ctx.lineTo(g * cellPx, safeSize * cellPx);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, g * cellPx);
+      ctx.lineTo(safeSize * cellPx, g * cellPx);
+      ctx.stroke();
+    }
+  }, [open, mapSize, tiles, cities, playersById, alliancesById, myPlayer, tab, colorMode]);
+
   if (!open) return null;
 
   const filterMetaByKey = new Map(ATLAS_FILTER_OPTIONS.map((f) => [f.key, f]));
@@ -234,10 +336,19 @@ export function WorldAtlasModal({
               </span>
             </div>
 
-            <div className="relative aspect-[16/10] w-full overflow-hidden rounded border border-slate-700/80 bg-[#17261E]">
+            <div className="relative aspect-[16/10] w-full overflow-hidden rounded border border-[#BDA06E]/55 bg-[#1B2D22]">
+              {/* 전체 120×120 결정론적 대륙 지형 캔버스 */}
+              <canvas
+                ref={atlasCanvasRef}
+                data-testid="world-atlas-terrain-canvas"
+                className="pointer-events-none absolute inset-0 h-full w-full"
+              />
+
+              {/* 벡터 오버레이: 행군선 · 거점/성채 · 내 본성 · 클릭 이동 */}
               <svg
                 viewBox={`0 0 ${mapSize} ${mapSize}`}
-                className="h-full w-full cursor-crosshair select-none"
+                preserveAspectRatio="none"
+                className="relative z-10 h-full w-full cursor-crosshair select-none"
                 onClick={(e) => {
                   const rect = e.currentTarget.getBoundingClientRect();
                   const q = Math.max(0, Math.min(mapSize - 1, Math.floor(((e.clientX - rect.left) / rect.width) * mapSize)));
@@ -249,37 +360,6 @@ export function WorldAtlasModal({
                   onClose();
                 }}
               >
-                {/* 지형 색상 영역 + 세력/동맹 색상 표시 */}
-                {tiles.map((t) => {
-                  let fill = "#233627";
-                  if (t.terrain === "RIVER") fill = "#1D4E6B";
-                  else if (t.terrain === "MOUNTAIN") fill = "#3F3D39";
-                  else if (t.terrain === "CITY") fill = "#785327";
-                  else if (t.ownerPlayerId) {
-                    const owner = playersById.get(t.ownerPlayerId);
-                    const ally = owner?.allianceId ? alliancesById.get(owner.allianceId) : null;
-                    const isMine = myPlayer && t.ownerPlayerId === myPlayer.id;
-                    if (tab === "PERSONAL") {
-                      fill = isMine ? "#38BDF8" : "#24302B";
-                    } else if (colorMode === "ALLIANCE") {
-                      fill = ally?.bannerColor ?? owner?.colorHex ?? "#64748B";
-                    } else {
-                      fill = getFactionColor(owner);
-                    }
-                  }
-                  return (
-                    <rect
-                      key={`${t.q}-${t.r}`}
-                      x={t.q}
-                      y={t.r}
-                      width={1.04}
-                      height={1.04}
-                      fill={fill}
-                      opacity={t.ownerPlayerId ? 0.85 : 0.65}
-                    />
-                  );
-                })}
-
                 {/* 전투 탭: 활성 행군 경로선(굵은 선) */}
                 {tab === "BATTLE" &&
                   activeMarches.map((m) => (

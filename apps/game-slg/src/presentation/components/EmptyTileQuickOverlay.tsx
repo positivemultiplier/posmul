@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   Eye,
   Hammer,
@@ -13,10 +14,22 @@ import {
   Wheat,
   X,
 } from "lucide-react";
-import type { BookmarkKind, HexTileEntity, MapBookmark, PlayerEntity, SquadEntity } from "@/domain/entities/game-models";
-import { resolveEffectiveDefenderPower, resolveTileGarrisonWaveCount } from "@/domain/services/player-loop-config";
+import type {
+  BookmarkKind,
+  HexTileEntity,
+  MapBookmark,
+  PlayerEntity,
+  PlayerGeneralEntity,
+  SquadEntity,
+} from "@/domain/entities/game-models";
+import {
+  predictMarchRoutePlans,
+  resolveEffectiveDefenderPower,
+  resolveTileGarrisonWaveCount,
+} from "@/domain/services/player-loop-config";
+import { calculateEffectiveSquadPower } from "@/domain/services/synergy-and-formation";
 import { resolveTileGarrisonPreset } from "@/domain/services/tile-defender-tiers";
-import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
+import { TROOP_LABELS, TROOP_SPEED_FACTOR } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
 import { TileBookmarkButton } from "./TileScoutAndBookmarkBar";
 
@@ -38,6 +51,7 @@ interface EmptyTileQuickOverlayProps {
   readonly regionName: string;
   readonly myPlayer: PlayerEntity | null;
   readonly mySquads: ReadonlyArray<SquadEntity>;
+  readonly myGenerals?: ReadonlyArray<PlayerGeneralEntity>;
   readonly isPending: boolean;
   readonly autoRoadStepCount?: number;
   readonly plotCooldownLabel?: string | null;
@@ -57,7 +71,7 @@ interface EmptyTileQuickOverlayProps {
 /**
  * 《삼국지: 천하결전》 공터(빈 토지) 클릭 시 3단 퀵 오버레이
  * - 중앙 상단: [공터] (또는 자원지 Lv.N) 마름모 배너
- * - 좌측: 수비군 병력 · 시간당 산출량 콤팩트 카드 + ⓘ 상세 보기
+ * - 좌측: 수비군 병력 · 시간당 산출량 · 점령 전 예상 손실/승패 예측 카드 + ⓘ 상세 보기
  * - 우측: [⚔ 점령] (적색) · [🐴 행군] (네이비) · [🔨 부지] (브라운) 세로 3단 버튼 스택
  * - 하단: 좌표 표시 + 3개 원형 퀵 버튼 (즐겨찾기 · 정찰 · 공유)
  */
@@ -66,6 +80,7 @@ export function EmptyTileQuickOverlay({
   regionName,
   myPlayer,
   mySquads,
+  myGenerals = [],
   isPending,
   autoRoadStepCount = 0,
   plotCooldownLabel = null,
@@ -85,6 +100,11 @@ export function EmptyTileQuickOverlay({
   const activeSquad =
     dispatchableSquads.find((s) => s.id === selectedSquadId) ?? dispatchableSquads[0] ?? null;
   const [copied, setCopied] = useState(false);
+  const [confirmForceOccupy, setConfirmForceOccupy] = useState(false);
+
+  useEffect(() => {
+    setConfirmForceOccupy(false);
+  }, [tile.q, tile.r, activeSquad?.id]);
 
   const preset = resolveTileGarrisonPreset({
     q: tile.q,
@@ -93,6 +113,55 @@ export function EmptyTileQuickOverlay({
   });
   const garrisonTroops = resolveEffectiveDefenderPower(tile, null);
   const garrisonSquads = resolveTileGarrisonWaveCount(tile, null);
+  const totalDefenderPower = garrisonTroops * garrisonSquads;
+
+  const combatPrediction = useMemo(() => {
+    if (!activeSquad) return null;
+    const generalIds = [
+      activeSquad.commanderPgId,
+      activeSquad.vice1PgId,
+      activeSquad.vice2PgId,
+    ].filter((id): id is string => Boolean(id));
+    const squadGenerals = myGenerals.filter((g) => generalIds.includes(g.id));
+    const power = calculateEffectiveSquadPower({
+      squad: activeSquad,
+      squadGenerals,
+    });
+    const dist = Math.max(
+      1,
+      Math.abs(tile.q - activeSquad.currentQ) + Math.abs(tile.r - activeSquad.currentR)
+    );
+    const plans = predictMarchRoutePlans({
+      distanceTiles: dist,
+      attackerTroops: activeSquad.troopsCount,
+      effectiveAttackPower: power.effectivePower,
+      defenderPower: totalDefenderPower,
+      onRoad: Boolean(tile.isRoad),
+      troopSpeedFactor: TROOP_SPEED_FACTOR[activeSquad.troopType] ?? 1.0,
+    });
+    const ratio = power.effectivePower / Math.max(1, totalDefenderPower);
+    const recommendedTroops = Math.ceil(totalDefenderPower * 1.15);
+    const isWipeoutRisk = ratio < 0.85;
+    const verdict =
+      ratio >= 1.45
+        ? { label: "압승 예상", tone: "emerald" as const }
+        : ratio >= 1.05
+          ? { label: "우세", tone: "amber" as const }
+          : ratio >= 0.85
+            ? { label: "접전 · 손실 주의", tone: "orange" as const }
+            : { label: "전멸 위험!", tone: "rose" as const };
+    return {
+      effectivePower: power.effectivePower,
+      ratio,
+      verdict,
+      isWipeoutRisk,
+      recommendedTroops,
+      lossMin: plans.direct.expectedLossMin,
+      lossMax: plans.direct.expectedLossMax,
+      lossPctLabel: plans.direct.expectedLossPctLabel,
+    };
+  }, [activeSquad, myGenerals, tile.q, tile.r, tile.isRoad, totalDefenderPower]);
+
   const titleLabel =
     tile.terrain === "PLAIN" && tile.resourceLevel <= 3
       ? "공터"
@@ -202,6 +271,48 @@ export function EmptyTileQuickOverlay({
               </div>
             )}
 
+            {/* P3.5: 점령 전 예상 손실 · 승패 예측 · 전멸 위험 경고 */}
+            {combatPrediction && (
+              <div
+                data-testid="empty-tile-combat-prediction"
+                className={`rounded-[3px] border px-2.5 py-2 text-[11px] ${
+                  combatPrediction.verdict.tone === "emerald"
+                    ? "border-emerald-400/55 bg-emerald-950/55 text-emerald-100"
+                    : combatPrediction.verdict.tone === "amber"
+                      ? "border-amber-400/55 bg-amber-950/55 text-amber-100"
+                      : combatPrediction.verdict.tone === "orange"
+                        ? "border-orange-400/60 bg-orange-950/60 text-orange-100"
+                        : "border-rose-400/80 bg-rose-950/75 text-rose-100"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1 font-black">
+                    {combatPrediction.isWipeoutRisk && (
+                      <AlertTriangle className="h-3.5 w-3.5 text-rose-300" />
+                    )}
+                    전투 예측: {combatPrediction.verdict.label}
+                  </span>
+                  <span className="font-mono text-[10.5px] font-bold opacity-90">
+                    내 전력 {combatPrediction.effectivePower.toLocaleString()} vs 수비{" "}
+                    {totalDefenderPower.toLocaleString()}
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center justify-between text-[10.5px]">
+                  <span className="opacity-85">예상 병력 손실</span>
+                  <span className="font-mono font-bold">
+                    약 {combatPrediction.lossMin.toLocaleString()}~
+                    {combatPrediction.lossMax.toLocaleString()}명 ({combatPrediction.lossPctLabel})
+                  </span>
+                </div>
+                {combatPrediction.isWipeoutRisk && (
+                  <p className="mt-1 border-t border-rose-400/35 pt-1 text-[10px] font-bold text-rose-200">
+                    ⚠️ 병력 부족 — 첫 출진 시 전멸할 수 있습니다! 권장 병력{" "}
+                    {combatPrediction.recommendedTroops.toLocaleString()}명 이상 (징병·장수 배치 후 출진 권장)
+                  </p>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -221,18 +332,42 @@ export function EmptyTileQuickOverlay({
               type="button"
               disabled={isPending || !myPlayer}
               onClick={() => {
+                if (activeSquad && combatPrediction?.isWipeoutRisk && !confirmForceOccupy) {
+                  soundEngine.playClick();
+                  setConfirmForceOccupy(true);
+                  return;
+                }
                 soundEngine.playMarchCavalry();
+                setConfirmForceOccupy(false);
                 if (activeSquad) {
                   onOccupyTile(activeSquad.id, tile.q, tile.r);
                 } else {
                   onOpenFullDetail();
                 }
               }}
-              className="flex items-center justify-between gap-2 rounded-[3px] border border-rose-400/70 bg-gradient-to-r from-[#5B211E] via-[#732A26] to-[#5B211E] px-4 py-2.5 text-sm font-black text-[#FFF1DC] shadow-[0_6px_18px_rgba(0,0,0,0.6)] hover:brightness-110 disabled:opacity-45"
+              className={`flex items-center justify-between gap-2 rounded-[3px] border px-4 py-2.5 text-sm font-black shadow-[0_6px_18px_rgba(0,0,0,0.6)] hover:brightness-110 disabled:opacity-45 ${
+                combatPrediction?.isWipeoutRisk
+                  ? confirmForceOccupy
+                    ? "border-rose-300 bg-gradient-to-r from-[#8C1D18] via-[#B42318] to-[#8C1D18] text-white"
+                    : "border-rose-400/80 bg-gradient-to-r from-[#4C181B] via-[#662024] to-[#4C181B] text-rose-100"
+                  : "border-rose-400/70 bg-gradient-to-r from-[#5B211E] via-[#732A26] to-[#5B211E] text-[#FFF1DC]"
+              }`}
             >
-              <span className="flex items-center gap-3">
-                <Swords className="h-4 w-4 text-rose-200" />
-                <span>{autoRoadStepCount > 0 ? "자동 도로 점령" : "점령"}</span>
+              <span className="flex items-center gap-2.5">
+                {combatPrediction?.isWipeoutRisk ? (
+                  <AlertTriangle className="h-4 w-4 text-rose-200" />
+                ) : (
+                  <Swords className="h-4 w-4 text-rose-200" />
+                )}
+                <span>
+                  {combatPrediction?.isWipeoutRisk
+                    ? confirmForceOccupy
+                      ? "전멸 위험 확인 · 강행 출진"
+                      : "강행 점령 (전멸 위험)"
+                    : autoRoadStepCount > 0
+                      ? "자동 도로 점령"
+                      : "점령"}
+                </span>
               </span>
               {autoRoadStepCount > 0 && (
                 <span className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">

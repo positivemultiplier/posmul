@@ -3,6 +3,11 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
+  loadThreeLaneOverlayState,
+  mergePersistedOverlayIntoSnapshot,
+  saveThreeLaneOverlayState,
+} from "../hooks/three-lane-overlay-storage";
+import {
   applyInnerLandOverlayToSnapshot,
   convertInnerCastleLandResource,
   EMPTY_INNER_LAND_LEDGER,
@@ -930,6 +935,56 @@ export function GameViewportClient({
     squadTroopsById: Record<string, number>;
     battleReports: WorldSnapshotDto["myBattleReports"];
   }>({ tilesByKey: {}, marches: [], marchingSquadIds: new Set(), capturingSquadCoords: {}, squadAutoReturnById: {}, squadTroopsById: {}, battleReports: [] });
+  const overlayHydratedKeyRef = useRef<string | null>(null);
+  const loopBuiltRoadCountRef = useRef<number>(loopBuiltRoadCount);
+  loopBuiltRoadCountRef.current = loopBuiltRoadCount;
+
+  const persistThreeLaneOverlay = useCallback(
+    (seasonId: string, playerId: string | null | undefined, roadCountOverride?: number) => {
+      if (isGuestPreview) return;
+      const overlay = threeLaneLocalOverlayRef.current;
+      saveThreeLaneOverlayState(seasonId, playerId, {
+        tilesByKey: overlay.tilesByKey,
+        squadTroopsById: overlay.squadTroopsById,
+        loopBuiltRoadCount: roadCountOverride ?? loopBuiltRoadCountRef.current,
+        updatedAt: Date.now(),
+      });
+    },
+    [isGuestPreview]
+  );
+
+  // P3.5: 새로고침 시 120×120/256×256 점령 타일·도로·병력 로컬 오버레이 자동 복원 (영지 6→5, 도로 1→0 초기화 방지)
+  useEffect(() => {
+    if (isGuestPreview) return;
+    const seasonId = snapshot.season.id;
+    const playerId = snapshot.myPlayer?.id ?? null;
+    if (!seasonId || !playerId) return;
+    const hydrateKey = `${seasonId}:${playerId}`;
+    if (overlayHydratedKeyRef.current === hydrateKey) return;
+    overlayHydratedKeyRef.current = hydrateKey;
+    const saved = loadThreeLaneOverlayState(seasonId, playerId);
+    if (!saved) return;
+    const overlay = threeLaneLocalOverlayRef.current;
+    overlay.tilesByKey = { ...saved.tilesByKey, ...overlay.tilesByKey };
+    overlay.squadTroopsById = { ...saved.squadTroopsById, ...overlay.squadTroopsById };
+    if (saved.loopBuiltRoadCount > 0) {
+      setLoopBuiltRoadCount((prev) => Math.max(prev, saved.loopBuiltRoadCount));
+    }
+    if (
+      Object.keys(saved.tilesByKey).length > 0 ||
+      Object.keys(saved.squadTroopsById).length > 0
+    ) {
+      setSnapshot((prev) => mergePersistedOverlayIntoSnapshot(prev, saved));
+    }
+  }, [isGuestPreview, snapshot.season.id, snapshot.myPlayer?.id]);
+
+  // 도로 수 증가 시에도 즉시 영속화
+  useEffect(() => {
+    if (isGuestPreview || loopBuiltRoadCount <= 0) return;
+    if (!snapshot.season.id || !snapshot.myPlayer?.id) return;
+    persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer.id, loopBuiltRoadCount);
+  }, [isGuestPreview, loopBuiltRoadCount, persistThreeLaneOverlay, snapshot.season.id, snapshot.myPlayer?.id]);
+
   const [localCapturingTiles, setLocalCapturingTiles] = useState<Record<string, TileCaptureProgressEntity>>({});
   const localCapturingTilesRef = useRef(localCapturingTiles);
   localCapturingTilesRef.current = localCapturingTiles;
@@ -2247,7 +2302,10 @@ export function GameViewportClient({
           const targetTileAfter = res.snapshot.tiles.find(
             (t) => t.q === firstStep.q && t.r === firstStep.r
           );
-          if (targetTileAfter) overlay.tilesByKey[`${firstStep.q},${firstStep.r}`] = targetTileAfter;
+          if (targetTileAfter) {
+            overlay.tilesByKey[`${firstStep.q},${firstStep.r}`] = targetTileAfter;
+            persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer?.id);
+          }
           overlay.marches = [...overlay.marches.filter((m) => m.id !== res.march.id), res.march];
           overlay.marchingSquadIds.add(squadId);
           overlay.squadAutoReturnById[squadId] = isMultiStep ? false : (autoReturn ?? true);
@@ -2531,6 +2589,7 @@ export function GameViewportClient({
           const updatedTile = workingSnapshot.tiles.find((t) => `${t.q},${t.r}` === tk);
           if (updatedTile) overlay.tilesByKey[tk] = { ...updatedTile, ...patch };
         }
+        persistThreeLaneOverlay(workingSnapshot.season.id, workingSnapshot.myPlayer?.id);
 
         localCapturingTilesRef.current = workingCapturing;
         setLocalCapturingTiles(workingCapturing);
@@ -3946,6 +4005,7 @@ export function GameViewportClient({
             }
             myPlayer={snapshot.myPlayer}
             mySquads={snapshot.mySquads}
+            myGenerals={snapshot.myGenerals}
             isPending={isPending}
             autoRoadStepCount={previewRoadSteps.length}
             plotCooldownLabel={(() => {
@@ -5045,6 +5105,7 @@ export function GameViewportClient({
             return;
           }
           threeLaneLocalOverlayRef.current.squadTroopsById[params.squadId] = params.assignTroops;
+          persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer?.id);
           runAction(
             () => configureSquadAction(params),
             "부대 편성 및 전술 진형이 저장되었습니다."
