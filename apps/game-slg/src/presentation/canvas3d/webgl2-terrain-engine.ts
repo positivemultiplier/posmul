@@ -835,6 +835,13 @@ export class WebGL2TerrainEngine {
       this.camTarget[1] + Math.sin(this.camPitch) * eyeDist,
       this.camTarget[2] + Math.cos(this.camYaw) * horiz,
     ];
+    // Keep fog & lighting camera position at actual zoom distance so ortho mode stays crystal sharp
+    const shaderHoriz = this.camDistance * Math.cos(this.camPitch);
+    const shaderCamPos: Vec3 = [
+      this.camTarget[0] + Math.sin(this.camYaw) * shaderHoriz,
+      this.camTarget[1] + Math.sin(this.camPitch) * this.camDistance,
+      this.camTarget[2] + Math.cos(this.camYaw) * shaderHoriz,
+    ];
 
     const aspect = this.canvas.width / Math.max(1, this.canvas.height);
     let proj: Mat4;
@@ -928,7 +935,7 @@ export class WebGL2TerrainEngine {
     gl.uniformMatrix4fv(gl.getUniformLocation(this.terrainProg, "uViewProj"), false, this.viewProj);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.terrainProg, "uLightViewProj"), false, lightViewProj);
     gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uSunDir"), sunDir);
-    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uCameraPos"), this.camEye);
+    gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uCameraPos"), shaderCamPos);
     gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uFogColor"), this.biome.fogColor);
     gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uGrassA"), this.biome.grassColorA);
     gl.uniform3fv(gl.getUniformLocation(this.terrainProg, "uGrassB"), this.biome.grassColorB);
@@ -963,7 +970,7 @@ export class WebGL2TerrainEngine {
     gl.uniformMatrix4fv(gl.getUniformLocation(this.instancedProg, "uViewProj"), false, this.viewProj);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.instancedProg, "uLightViewProj"), false, lightViewProj);
     gl.uniform3fv(gl.getUniformLocation(this.instancedProg, "uSunDir"), sunDir);
-    gl.uniform3fv(gl.getUniformLocation(this.instancedProg, "uCameraPos"), this.camEye);
+    gl.uniform3fv(gl.getUniformLocation(this.instancedProg, "uCameraPos"), shaderCamPos);
     gl.uniform3fv(gl.getUniformLocation(this.instancedProg, "uFogColor"), this.biome.fogColor);
     gl.uniform1f(gl.getUniformLocation(this.instancedProg, "uTime"), elapsed);
 
@@ -1033,7 +1040,7 @@ export class WebGL2TerrainEngine {
       this.patch.centerWorldZ
     );
     gl.uniform1f(gl.getUniformLocation(this.waterProg, "uWaterLevel"), this.biome.waterLevel);
-    gl.uniform3fv(gl.getUniformLocation(this.waterProg, "uCameraPos"), this.camEye);
+    gl.uniform3fv(gl.getUniformLocation(this.waterProg, "uCameraPos"), shaderCamPos);
     gl.uniform3fv(gl.getUniformLocation(this.waterProg, "uSunDir"), sunDir);
     gl.uniform3fv(gl.getUniformLocation(this.waterProg, "uFogColor"), this.biome.fogColor);
     gl.uniform1f(gl.getUniformLocation(this.waterProg, "uTime"), elapsed);
