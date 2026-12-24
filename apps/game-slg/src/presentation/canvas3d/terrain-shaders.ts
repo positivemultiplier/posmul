@@ -75,6 +75,8 @@ uniform float uSnowLine;
 uniform float uPatchTiles;
 uniform vec2 uPatchOriginTile;
 uniform float uGridOpacity;
+uniform float uGridFade;
+uniform float uStrategicBlend;
 uniform float uTime;
 uniform vec2 uHoverTile;
 uniform vec2 uSelectedTile;
@@ -153,13 +155,16 @@ void main() {
   float macroNoise = fbm(vWorldPos.xz * 0.055);
   float medNoise = fbm(vWorldPos.xz * 0.28);
   float microNoise = vnoise(vWorldPos.xz * 2.1);
+  // Vertical erosion gullies carved down steep cliff flanks (Cheonha-style crag creases)
   float strata = vnoise(vec2(vWorldPos.x * 0.5 + vWorldPos.z * 0.35, h * 2.6));
+  float gully = vnoise(vec2(vWorldPos.x * 1.35 + vWorldPos.z * 1.15, h * 0.42));
+  float gullySharp = abs(gully * 2.0 - 1.0);
 
-  float bumpStrength = mix(0.05, 0.26, smoothstep(0.12, 0.36, slope));
+  float bumpStrength = mix(0.05, 0.36, smoothstep(0.10, 0.34, slope));
   vec3 microN = normalize(baseN + vec3(
-    (medNoise - 0.5) * bumpStrength + (microNoise - 0.5) * bumpStrength * 0.45,
+    (gully - 0.5) * bumpStrength + (microNoise - 0.5) * bumpStrength * 0.42,
     0.0,
-    (strata - 0.5) * bumpStrength + (microNoise - 0.5) * bumpStrength * 0.45
+    (strata - 0.5) * bumpStrength + (gully - 0.5) * bumpStrength * 0.45
   ));
 
   // Layer 1: Lush grass with organic meadow variation
@@ -175,31 +180,32 @@ void main() {
   float shoreMask = 1.0 - smoothstep(uWaterLevel - 0.15, uWaterLevel + 0.52, h);
   ground = mix(ground, uDirtColor * 0.72, shoreMask * 0.78);
 
-  // Layer 3: Stratified cliff rock on sleek mountain ridges
-  vec3 rock = mix(uRockA, uRockB, smoothstep(0.25, 0.78, strata * 0.65 + medNoise * 0.35));
-  rock *= 0.82 + 0.34 * microNoise;
+  // Layer 3: Sharp eroded limestone cliff rock on ultra-slim mountain spines
+  vec3 rock = mix(uRockA, uRockB, smoothstep(0.22, 0.76, gullySharp * 0.58 + strata * 0.42));
+  rock *= 0.78 + 0.38 * microNoise;
   float rockWeight = clamp(
-    smoothstep(0.11, 0.30, slope) + smoothstep(2.6, 5.6, h) * 0.62,
+    smoothstep(0.10, 0.28, slope) + smoothstep(2.4, 5.2, h) * 0.66,
     0.0,
     1.0
   );
   vec3 albedo = mix(ground, rock, rockWeight);
 
-  // Layer 4: Alpine highlight / snow
-  float snowWeight = smoothstep(uSnowLine - 0.9, uSnowLine + 1.8, h + (macroNoise - 0.5) * 1.2)
-    * (1.0 - smoothstep(0.22, 0.52, slope));
-  albedo = mix(albedo, uSnowColor, clamp(snowWeight, 0.0, 0.92));
+  // Layer 4: Alpine highlight / snow on razor peaks
+  float snowWeight = smoothstep(uSnowLine - 1.2, uSnowLine + 1.8, h + (macroNoise - 0.5) * 1.2)
+    * (1.0 - smoothstep(0.24, 0.56, slope));
+  albedo = mix(albedo, uSnowColor, clamp(snowWeight, 0.0, 0.90));
 
-  // Directional Sun + Soft PCF Shadows + Drifting Cloud Shadows
+  // Crisp Cheonha-style sunlit limestone vs cool slate-blue shadow contrast
   vec3 sunDir = normalize(uSunDir);
   float ndotl = max(dot(microN, sunDir), 0.0);
   float shadow = sampleShadow(vLightSpacePos, ndotl);
   float cloud = fbm(vWorldPos.xz * 0.022 + vec2(uTime * 0.016, uTime * 0.009));
-  float cloudShadow = mix(0.86, 1.0, smoothstep(0.46, 0.68, 1.0 - cloud));
+  float cloudShadow = mix(0.88, 1.0, smoothstep(0.46, 0.68, 1.0 - cloud));
 
-  vec3 skyAmbient = mix(vec3(0.22, 0.26, 0.29), vec3(0.43, 0.50, 0.56), baseN.y * 0.5 + 0.5);
-  vec3 sunColor = vec3(1.08, 1.01, 0.89);
-  vec3 litColor = albedo * (skyAmbient * 0.62 + sunColor * ndotl * shadow * cloudShadow * 1.05);
+  vec3 skyAmbient = mix(vec3(0.18, 0.23, 0.31), vec3(0.42, 0.48, 0.54), baseN.y * 0.5 + 0.5);
+  vec3 sunColor = vec3(1.14, 1.05, 0.90);
+  float lightLum = 0.58 + ndotl * shadow * 1.12;
+  vec3 litColor = albedo * (skyAmbient * 0.56 + sunColor * ndotl * shadow * cloudShadow * 1.14);
 
   vec3 viewDir = normalize(uCameraPos - vWorldPos);
   float rim = pow(1.0 - max(dot(microN, viewDir), 0.0), 3.0) * smoothstep(1.8, 5.5, h);
@@ -219,15 +225,31 @@ void main() {
     bool isRoad = (flags & 2) != 0;
     bool isBridge = (flags & 4) != 0;
 
-    // Warm stone/earth lane road highlight along the 3 strategic corridors
+    // Curved ochre road network — warms to crisp golden route lines in Strategic Zoom!
     if (isRoad && !isBridge) {
-      litColor = mix(litColor, litColor * vec3(1.08, 1.02, 0.88) + vec3(0.04, 0.03, 0.01), 0.42);
+      vec3 roadCol = mix(uDirtColor * 1.18, vec3(0.95, 0.80, 0.42), uStrategicBlend);
+      litColor = mix(litColor, roadCol * clamp(lightLum, 0.65, 1.2), mix(0.55, 0.82, uStrategicBlend));
     }
 
-    float gridFade = (passable ? 1.0 : 0.0) * (1.0 - smoothstep(0.20, 0.32, slope)) * uGridOpacity;
+    // Seamless Strategic Map Overlay (Zoom Stage 4-5: alliance tint multiplied over 3D mountain relief!)
+    if (uStrategicBlend > 0.01) {
+      float gu = (globalIdx.x + 0.5) / 1024.0;
+      float gv = (globalIdx.y + 0.5) / 1024.0;
+      vec3 zoneTint = vec3(0.58, 0.30, 0.46);
+      if (gu < 0.44) zoneTint = vec3(0.46, 0.52, 0.26);
+      else if (gu > 0.56 && gv < 0.66) zoneTint = vec3(0.44, 0.32, 0.62);
+      else if (gu > 0.56) zoneTint = vec3(0.24, 0.44, 0.64);
+      vec3 reliefTint = zoneTint * clamp(lightLum * 1.08, 0.38, 1.38);
+      // Preserve crisp dark mountain spines bleeding through the strategic tint
+      float ridgeEmph = smoothstep(2.4, 7.5, h);
+      reliefTint = mix(reliefTint, litColor * 0.72 + reliefTint * 0.28, ridgeEmph * 0.55);
+      litColor = mix(litColor, reliefTint, uStrategicBlend * (isRoad ? 0.25 : 0.76));
+    }
+
+    float gridFade = (passable ? 1.0 : 0.0) * (1.0 - smoothstep(0.20, 0.32, slope)) * uGridOpacity * uGridFade;
     float edgeDist = min(min(cellUv.x, 1.0 - cellUv.x), min(cellUv.y, 1.0 - cellUv.y));
-    float gridLine = 1.0 - smoothstep(0.0, 0.038, edgeDist);
-    litColor = mix(litColor, litColor + vec3(0.13, 0.14, 0.10), gridLine * 0.22 * gridFade);
+    float gridLine = 1.0 - smoothstep(0.0, 0.032, edgeDist);
+    litColor = mix(litColor, litColor + vec3(0.11, 0.12, 0.09), gridLine * 0.16 * gridFade);
 
     if (owner > 0 && gridFade > 0.01) {
       vec3 allyCol = ownerColor(owner);

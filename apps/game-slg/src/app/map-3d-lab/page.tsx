@@ -24,12 +24,31 @@ import {
   type Slgtile3D,
 } from "@/presentation/canvas3d/heightmap-generator";
 import {
+  diamondClickToTile,
+  renderDiamondWorldMap,
+  type DiamondMapFilters,
+} from "@/presentation/canvas3d/diamond-world-map";
+import {
   WebGL2TerrainEngine,
   type CameraPresetId,
   type EngineTelemetry,
   type ProjectionMode,
   type ScreenLabelProjection,
+  type ZoomStageId,
 } from "@/presentation/canvas3d/webgl2-terrain-engine";
+
+const ZOOM_STAGES: ReadonlyArray<{
+  readonly id: ZoomStageId;
+  readonly label: string;
+  readonly dist: number;
+}> = [
+  { id: 1, label: "1. 초근접 전술", dist: 26 },
+  { id: 2, label: "2. 중거리 전선", dist: 46 },
+  { id: 3, label: "3. 지역 도로망", dist: 68 },
+  { id: 4, label: "4. 전략 세력맵", dist: 96 },
+  { id: 5, label: "5. 군/주 광역", dist: 120 },
+  { id: 6, label: "6. 천하지도 전체", dist: 142 },
+];
 
 const BIOME_LIST: SeasonBiomeId[] = ["zhongyuan", "chibi", "northern"];
 
@@ -68,6 +87,7 @@ const LANE_LABEL: Record<Slgtile3D["lane"], string> = {
 export default function Map3DLabPage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
+  const diamondRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<WebGL2TerrainEngine | null>(null);
 
   const [biomeId, setBiomeId] = useState<SeasonBiomeId>("zhongyuan");
@@ -78,6 +98,13 @@ export default function Map3DLabPage() {
   const [sunElevation, setSunElevation] = useState(34);
   const [gridOpacity, setGridOpacity] = useState(0.92);
   const [panelOpen, setPanelOpen] = useState(true);
+  const [mapFilters, setMapFilters] = useState<DiamondMapFilters>({
+    showCapitals: true,
+    showGates: true,
+    showBridges: true,
+    showAllianceColor: true,
+    showRoads: true,
+  });
 
   const [cameraCoord, setCameraCoord] = useState<[number, number]>([512, 512]);
   const [selectedTile, setSelectedTile] = useState<Slgtile3D | null>(null);
@@ -88,7 +115,8 @@ export default function Map3DLabPage() {
     triangles: 0,
     drawCalls: 0,
     treeCount: 0,
-    zoomDistance: 36,
+    zoomDistance: 32,
+    zoomStage: 1,
     cameraGx: 512,
     cameraGz: 512,
     lodMode: "HIGH",
@@ -131,6 +159,18 @@ export default function Map3DLabPage() {
       );
     }
   }, [biomeId, minimapMode, cameraCoord, panelOpen]);
+
+  useEffect(() => {
+    if (telemetry.zoomStage === 6 && diamondRef.current) {
+      renderDiamondWorldMap(
+        diamondRef.current,
+        SEASON_BIOMES[biomeId],
+        cameraCoord[0],
+        cameraCoord[1],
+        mapFilters
+      );
+    }
+  }, [telemetry.zoomStage, biomeId, cameraCoord, mapFilters]);
 
   const handleBiomeChange = (nextBiome: SeasonBiomeId) => {
     setBiomeId(nextBiome);
@@ -177,15 +217,49 @@ export default function Map3DLabPage() {
     engineRef.current?.jumpToTile(gx, gz, false);
   };
 
+  const handleDiamondClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const hit = diamondClickToTile(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
+    if (!hit) return;
+    engineRef.current?.jumpToTile(hit[0], hit[1], false);
+    engineRef.current?.setZoomDistance(32);
+  };
+
+  const handleDiamondWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    if (e.deltaY < 0) {
+      engineRef.current?.setZoomDistance(118);
+    }
+  };
+
+  const toggleFilter = (key: keyof DiamondMapFilters) => {
+    setMapFilters((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      if (key === "showAllianceColor") {
+        engineRef.current?.setShowAllianceOverlay(next.showAllianceColor);
+      }
+      return next;
+    });
+  };
+
   const activeBiome = SEASON_BIOMES[biomeId];
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-stone-950 text-stone-100 select-none">
-      {/* Full-Bleed WebGL2 3D Streaming Continent Canvas */}
+      {/* Full-Bleed WebGL2 2.5D/3D Streaming Continent Canvas */}
       <canvas
         ref={canvasRef}
         className="block h-full w-full cursor-grab active:cursor-grabbing"
       />
+
+      {/* Stage 6 Seamless 45-Degree Diamond World Map Overlay (Cheonha Style) */}
+      {telemetry.zoomStage === 6 && (
+        <canvas
+          ref={diamondRef}
+          onClick={handleDiamondClick}
+          onWheel={handleDiamondWheel}
+          title="대륙 아무 곳이나 클릭하면 해당 좌표로 즉시 2.5D 줌인"
+          className="absolute inset-0 z-10 block h-full w-full cursor-crosshair transition-opacity duration-300"
+        />
+      )}
 
       {webglError && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-stone-950/90 p-6">
@@ -334,31 +408,39 @@ export default function Map3DLabPage() {
             3D 원근
           </button>
         </div>
-        {(
-          [
-            { id: "close", label: "근접 전투뷰", icon: Eye },
-            { id: "strategic", label: "전략 광역뷰 (LOD)", icon: Compass },
-            { id: "ridge", label: "산맥 능선뷰", icon: Mountain },
-          ] as const
-        ).map((item) => {
-          const Icon = item.icon;
-          const active = cameraPreset === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => handlePreset(item.id)}
-              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold backdrop-blur-md transition ${
-                active
-                  ? "border-amber-400/80 bg-amber-500/25 text-amber-100"
-                  : "border-stone-700/70 bg-stone-950/75 text-stone-300 hover:bg-stone-900"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {item.label}
-            </button>
-          );
-        })}
+        <div className="rounded-lg border border-stone-700/70 bg-stone-950/85 p-1.5 backdrop-blur-md">
+          <div className="mb-1 flex items-center gap-1 text-[10px] font-bold text-amber-300">
+            <Compass className="h-3 w-3" />
+            6단계 천하 줌 (휠/클릭)
+          </div>
+          <div className="flex flex-col gap-0.5">
+            {ZOOM_STAGES.map((st) => {
+              const active = telemetry.zoomStage === st.id;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => engineRef.current?.setZoomDistance(st.dist)}
+                  className={`rounded px-2 py-1 text-left text-[11px] font-semibold transition ${
+                    active
+                      ? "bg-amber-500 text-stone-950"
+                      : "text-stone-300 hover:bg-stone-800 hover:text-amber-200"
+                  }`}
+                >
+                  {st.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => handlePreset(cameraPreset === "ridge" ? "close" : "ridge")}
+          className="flex items-center gap-1.5 rounded-lg border border-stone-700/70 bg-stone-950/75 px-2.5 py-1.5 text-xs font-semibold text-stone-300 backdrop-blur-md hover:bg-stone-900"
+        >
+          <Eye className="h-3.5 w-3.5" />
+          {cameraPreset === "ridge" ? "기본 45° 복귀" : "산맥 능선뷰"}
+        </button>
 
         <div className="mt-1.5 rounded-lg border border-stone-700/70 bg-stone-950/80 p-2 backdrop-blur-md">
           <div className="mb-1.5 flex items-center gap-1 text-[10px] font-bold text-amber-300">
@@ -422,8 +504,33 @@ export default function Map3DLabPage() {
             />
           </div>
           <p className="mt-1.5 text-[10px] leading-snug text-stone-400">
-            미니맵 클릭 시 104만 칸 어디든 즉시 청크 스트리밍 이동. 회색 띠=통행불가 산맥, 파란 선=강물, 노란 점=교량/주성.
+            휠 줌아웃으로 1~6단계 천하지도 자동 전환. 대륙 클릭 시 해당 좌표로 즉시 2.5D 줌인.
           </p>
+
+          <div className="mt-2.5 grid grid-cols-2 gap-1 border-t border-stone-800 pt-2 text-[10px]">
+            {(
+              [
+                ["showAllianceColor", "동맹 색상"],
+                ["showRoads", "황금 도로"],
+                ["showCapitals", "주성 표시"],
+                ["showGates", "관문 표시"],
+                ["showBridges", "교량·나루"],
+              ] as Array<[keyof DiamondMapFilters, string]>
+            ).map(([k, lbl]) => (
+              <label
+                key={k}
+                className="flex cursor-pointer items-center gap-1.5 rounded bg-stone-900/70 px-1.5 py-1 text-stone-200"
+              >
+                <input
+                  type="checkbox"
+                  checked={mapFilters[k]}
+                  onChange={() => toggleFilter(k)}
+                  className="accent-amber-400"
+                />
+                {lbl}
+              </label>
+            ))}
+          </div>
 
           <div className="mt-3 space-y-2 border-t border-stone-800 pt-2.5">
             <div className="text-[11px] font-bold text-stone-200">{activeBiome.name}</div>

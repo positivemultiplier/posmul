@@ -278,13 +278,13 @@ export function isBridgeAtTile(
 function razorRidge(dist: number, halfWidth: number): number {
   const norm = Math.abs(dist) / halfWidth;
   if (norm >= 1.0) return 0;
-  // Knife-edge triangular ridge: razor-sharp alpine spine with steep narrow flanks
-  return Math.pow(1.0 - norm, 1.45);
+  // Ultra-slim knife-edge ridge (Cheonha Gyeoljeon 2.5~4 tile spine width!)
+  return Math.pow(1.0 - norm, 1.62);
 }
 
 /**
  * Deterministic 1,024x1,024 3-Lane Continent Height Field:
- * - Tall, razor-sharp, narrow mountain spines (peak ~12.5..17.5, half-width ~5 tiles)
+ * - Ultra-slim, tall, razor-sharp mountain spines (~3.5..4.5 tile base, peak ~12.5..17.5)
  * - Two connected West-to-East mountain ranges carving TOP / MID / BOT lanes
  * - Pinched cliff choke-points framing gates (기산관·동관·낙양·호로관) + southern river bridges
  */
@@ -296,46 +296,46 @@ export function sampleContinentHeight(
   const u = clamp(worldX / CONTINENT_WORLD_SIZE + 0.5, 0, 1);
   const seed = biome.seed;
 
-  // World-space warp so mountain ridges snake organically while staying narrow & jagged
-  const warpW = (fbm2D(worldX * 0.016, worldZ * 0.016, seed + 17, 3) - 0.5) * 12.0;
+  // World-space warp so mountain ridges snake organically while staying ultra-slim
+  const warpW = (fbm2D(worldX * 0.017, worldZ * 0.017, seed + 17, 3) - 0.5) * 11.0;
 
-  // 1) Two narrow, razor-sharp connected East-West mountain chains dividing TOP / MID / BOT
+  // 1) Two ultra-slim razor-sharp East-West mountain chains dividing TOP / MID / BOT
   const eastWestEnv = smoothstep(0.10, 0.16, u) * smoothstep(0.90, 0.84, u);
 
   // North Chain (Z ~ -380) separating TOP lane from MID lane
   const northChainZ = -380 + Math.sin(u * 6.2 + 0.3) * 44 + warpW;
-  const northChain = razorRidge(worldZ - northChainZ, 11.8) * eastWestEnv;
+  const northChain = razorRidge(worldZ - northChainZ, 9.6) * eastWestEnv;
 
   // South Chain (Z ~ +360) separating MID lane from BOT lane
   const southChainZ = 360 - Math.sin(u * 5.6 + 0.9) * 42 + warpW;
-  const southChain = razorRidge(worldZ - southChainZ, 11.8) * eastWestEnv;
+  const southChain = razorRidge(worldZ - southChainZ, 9.6) * eastWestEnv;
 
   // Northern Outer Rim (Z ~ -850) framing TOP lane canyon
   const rimNorthZ = -850 + Math.cos(u * 5.4) * 30 + warpW * 0.6;
-  const rimNorth = razorRidge(worldZ - rimNorthZ, 12.8) * eastWestEnv * 0.94;
+  const rimNorth = razorRidge(worldZ - rimNorthZ, 10.6) * eastWestEnv * 0.94;
 
   // 2) Central Meridian Mountain Spine right through X ~ 0 (gx=512)
-  //    Pinched canyon choke-points (~10.5 units = ~5 tiles) hugging 기산관, 낙양, 양양 대교!
-  const midSpineX = Math.sin(worldZ * 0.013) * 10.5 + warpW * 0.32;
+  //    Pinched canyon choke-points (~9.5 units = ~4.7 tiles) hugging 기산관, 낙양, 양양 대교!
+  const midSpineX = Math.sin(worldZ * 0.014) * 9.5 + warpW * 0.30;
   const midSpineDist = Math.abs(worldX - midSpineX);
 
-  const passTop = Math.exp(-Math.pow((worldZ + 676) / 10.5, 2));
-  const passMid = Math.exp(-Math.pow((worldZ - 0) / 11.0, 2));
-  const passBot = Math.exp(-Math.pow((worldZ - 660) / 22.0, 2));
+  const passTop = Math.exp(-Math.pow((worldZ + 676) / 9.8, 2));
+  const passMid = Math.exp(-Math.pow((worldZ - 0) / 10.2, 2));
+  const passBot = Math.exp(-Math.pow((worldZ - 660) / 21.0, 2));
   const gateCarve = clamp(passTop + passMid + passBot, 0, 1);
 
   const meridianChain =
-    razorRidge(midSpineDist, 10.8) *
+    razorRidge(midSpineDist, 8.8) *
     smoothstep(-940, -820, worldZ) *
     smoothstep(940, 820, worldZ) *
     (1.0 - gateCarve);
 
   // 3) Flanking tactical mountain walls framing 동관(west) & 호로관(east)
   const flankMask =
-    razorRidge(Math.abs(worldX) - 240, 10.5) *
-    (1.0 - Math.exp(-Math.pow(worldZ / 13.5, 2))) *
-    (1.0 - Math.exp(-Math.pow((worldZ + 676) / 13.5, 2))) *
-    (1.0 - Math.exp(-Math.pow((worldZ - 660) / 30.0, 2))) *
+    razorRidge(Math.abs(worldX) - 240, 8.6) *
+    (1.0 - Math.exp(-Math.pow(worldZ / 12.5, 2))) *
+    (1.0 - Math.exp(-Math.pow((worldZ + 676) / 12.5, 2))) *
+    (1.0 - Math.exp(-Math.pow((worldZ - 660) / 28.0, 2))) *
     0.92;
 
   const ridgeMask = clamp(
@@ -344,13 +344,13 @@ export function sampleContinentHeight(
     1
   );
 
-  // Tall, jagged alpine spires (~12.5..17.2 tall on narrow 5-tile spines -> crisp cliffs & shadows!)
-  const crags = ridgedFbm2D(worldX * 0.052, worldZ * 0.052, seed + 37, 5);
-  const fine = ridgedFbm2D(worldX * 0.125, worldZ * 0.125, seed + 71, 3);
-  const plains = 1.25 + fbm2D(worldX * 0.015, worldZ * 0.015, seed + 5, 3) * 0.45;
+  // Tall, jagged alpine spires (~12.5..17.2 tall on ultra-slim spines -> crisp cliffs & shadows!)
+  const crags = ridgedFbm2D(worldX * 0.056, worldZ * 0.056, seed + 37, 5);
+  const fine = ridgedFbm2D(worldX * 0.135, worldZ * 0.135, seed + 71, 3);
+  const plains = 1.25 + fbm2D(worldX * 0.015, worldZ * 0.015, seed + 5, 3) * 0.40;
   const peakScale = biome.id === "northern" ? 1.12 : 1.0;
   const mountainH =
-    Math.pow(ridgeMask, 1.05) * (5.8 + crags * 8.2 + fine * 2.5) * peakScale;
+    Math.pow(ridgeMask, 1.02) * (6.0 + crags * 8.4 + fine * 2.6) * peakScale;
 
   // Winding Southern River (and wide Yangtze in Season 2)
   const riverV = getRiverCenterV(u, biome.id);
@@ -390,10 +390,17 @@ function isStrategicRoad(gx: number, gz: number): boolean {
   const u = (gx + 0.5) / CONTINENT_GRID_COUNT;
   const v = (gz + 0.5) / CONTINENT_GRID_COUNT;
   if (u < 0.13 || u > 0.88) return false;
-  const onTopRoad = Math.abs(v - 0.170) < 0.0045;
-  const onMidRoad = Math.abs(v - 0.500) < 0.0055;
-  const onBotRoad = Math.abs(v - 0.780) < 0.0045;
-  return onTopRoad || onMidRoad || onBotRoad;
+  // Organic curved ochre road network threading cleanly through all 3 lane passes
+  const topCurveV = 0.170 + Math.sin((u - 0.5) * 9.5) * 0.014;
+  const midCurveV = 0.500 + Math.sin((u - 0.5) * 11.0) * 0.011;
+  const botCurveV = 0.790 + Math.sin((u - 0.5) * 8.5) * 0.016;
+  const onTopRoad = Math.abs(v - topCurveV) < 0.0042;
+  const onMidRoad = Math.abs(v - midCurveV) < 0.0052;
+  const onBotRoad = Math.abs(v - botCurveV) < 0.0042;
+  // Vertical approach spurs connecting Western/Eastern bases to the 3 lanes
+  const onWestSpur = Math.abs(u - 0.145) < 0.0045 && v >= 0.17 && v <= 0.82;
+  const onEastSpur = Math.abs(u - 0.855) < 0.0045 && v >= 0.17 && v <= 0.82;
+  return onTopRoad || onMidRoad || onBotRoad || onWestSpur || onEastSpur;
 }
 
 export function getTileInfo(
@@ -553,17 +560,17 @@ export function buildStreamingPatch(
         });
       }
 
-      // Deterministic foothill pine clusters & boulders inside active streaming window
+      // Cheonha-style foothill forest belt hugging mountain bases (masks ridge seam cleanly!)
       if (!tile.isWater && !tile.isRoad && tile.structure === "NONE") {
-        const forestN = fbm2D(gx * 0.08, gz * 0.08, biome.seed + 307, 3);
-        const inFoothill = tile.elevation > 1.78 && tile.elevation < 3.6 && tile.slope < 0.24;
-        const inGrove = tile.elevation <= 1.78 && forestN > 0.65 && tile.slope < 0.14;
+        const forestN = fbm2D(gx * 0.09, gz * 0.09, biome.seed + 307, 3);
+        const inFoothill = tile.elevation > 1.62 && tile.elevation < 3.55 && tile.slope < 0.28;
+        const inGrove = tile.elevation <= 1.62 && forestN > 0.72 && tile.slope < 0.12;
 
-        if ((inFoothill && forestN > 0.42) || inGrove) {
-          const count = inFoothill ? 2 : 1;
+        if ((inFoothill && forestN > 0.34) || inGrove) {
+          const count = inFoothill ? 3 : 1;
           for (let k = 0; k < count; k++) {
-            const ox = (hash2D(gx * 3 + k, gz * 5, biome.seed + 111) - 0.5) * 1.7;
-            const oz = (hash2D(gx * 5, gz * 3 + k, biome.seed + 223) - 0.5) * 1.7;
+            const ox = (hash2D(gx * 3 + k, gz * 5, biome.seed + 111) - 0.5) * 1.75;
+            const oz = (hash2D(gx * 5, gz * 3 + k, biome.seed + 223) - 0.5) * 1.75;
             const tx = tile.worldX + ox;
             const tz = tile.worldZ + oz;
             const ty = sampleContinentHeight(tx, tz, biome);
@@ -572,7 +579,7 @@ export function buildStreamingPatch(
               x: tx,
               y: ty - 0.06,
               z: tz,
-              scale: 0.62 + hash2D(gx + k, gz * 7, biome.seed + 313) * 0.68,
+              scale: 0.68 + hash2D(gx + k, gz * 7, biome.seed + 313) * 0.72,
               rotY: hash2D(gx * 7, gz + k, biome.seed + 419) * Math.PI * 2,
               tintMix: hash2D(gx + 13, gz + k, biome.seed + 521),
             });

@@ -66,12 +66,15 @@ export interface ScreenLabelProjection {
   readonly scale: number;
 }
 
+export type ZoomStageId = 1 | 2 | 3 | 4 | 5 | 6;
+
 export interface EngineTelemetry {
   readonly fps: number;
   readonly triangles: number;
   readonly drawCalls: number;
   readonly treeCount: number;
   readonly zoomDistance: number;
+  readonly zoomStage: ZoomStageId;
   readonly cameraGx: number;
   readonly cameraGz: number;
   readonly lodMode: "HIGH" | "STRATEGIC_LOD";
@@ -139,6 +142,7 @@ export class WebGL2TerrainEngine {
   private sunAzimuthDeg = 42;
   private sunElevationDeg = 34;
   private gridOpacity = 0.92;
+  private showAllianceOverlay = true;
 
   private hoverTile: [number, number] = [-1, -1];
   private selectedTile: [number, number] = [512, 512];
@@ -547,6 +551,14 @@ export class WebGL2TerrainEngine {
     this.gridOpacity = clamp(opacity, 0, 1);
   }
 
+  public setShowAllianceOverlay(show: boolean): void {
+    this.showAllianceOverlay = show;
+  }
+
+  public setZoomDistance(dist: number): void {
+    this.desiredDistance = clamp(dist, 16, 146);
+  }
+
   public setProjectionMode(mode: ProjectionMode): void {
     this.projectionMode = mode;
     if (mode === "isometric") {
@@ -698,9 +710,9 @@ export class WebGL2TerrainEngine {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       this.desiredDistance = clamp(
-        this.desiredDistance * (1 + Math.sign(e.deltaY) * 0.11),
+        this.desiredDistance * (1 + Math.sign(e.deltaY) * 0.12),
         16,
-        92
+        146
       );
     };
 
@@ -744,7 +756,7 @@ export class WebGL2TerrainEngine {
           e.touches[0].clientY - e.touches[1].clientY
         );
         if (this.pinchDist > 0) {
-          this.desiredDistance = clamp(this.desiredDistance * (this.pinchDist / d), 16, 92);
+          this.desiredDistance = clamp(this.desiredDistance * (this.pinchDist / d), 16, 146);
         }
         this.pinchDist = d;
       }
@@ -835,11 +847,12 @@ export class WebGL2TerrainEngine {
       this.camTarget[1] + Math.sin(this.camPitch) * eyeDist,
       this.camTarget[2] + Math.cos(this.camYaw) * horiz,
     ];
-    // Keep fog & lighting camera position at actual zoom distance so ortho mode stays crystal sharp
-    const shaderHoriz = this.camDistance * Math.cos(this.camPitch);
+    // Keep fog & lighting camera position crisp across all 6 zoom stages in 2.5D isometric mode
+    const effectiveFogDist = this.projectionMode === "isometric" ? Math.min(this.camDistance, 44) : this.camDistance;
+    const shaderHoriz = effectiveFogDist * Math.cos(this.camPitch);
     const shaderCamPos: Vec3 = [
       this.camTarget[0] + Math.sin(this.camYaw) * shaderHoriz,
-      this.camTarget[1] + Math.sin(this.camPitch) * this.camDistance,
+      this.camTarget[1] + Math.sin(this.camPitch) * effectiveFogDist,
       this.camTarget[2] + Math.cos(this.camYaw) * shaderHoriz,
     ];
 
@@ -867,7 +880,24 @@ export class WebGL2TerrainEngine {
     const lightProj = orthoMat4(-88, 88, -88, 88, 8, 220);
     const lightViewProj = multiplyMat4(lightProj, lightView);
 
-    const strategicLod = this.camDistance > 62;
+    // Cheonha 6-Stage Seamless Zoom LOD thresholds
+    const zoomStage: ZoomStageId =
+      this.camDistance < 36
+        ? 1
+        : this.camDistance < 56
+          ? 2
+          : this.camDistance < 82
+            ? 3
+            : this.camDistance < 108
+              ? 4
+              : this.camDistance < 130
+                ? 5
+                : 6;
+    const strategicLod = this.camDistance > 44;
+    const gridFade = 1.0 - clamp((this.camDistance - 50) / 26, 0, 1);
+    const strategicBlend = this.showAllianceOverlay
+      ? clamp((this.camDistance - 78) / 28, 0, 1)
+      : 0.0;
     let drawCalls = 0;
 
     // PASS 1: Shadow Map
@@ -952,6 +982,8 @@ export class WebGL2TerrainEngine {
       this.patch.originGz
     );
     gl.uniform1f(gl.getUniformLocation(this.terrainProg, "uGridOpacity"), this.gridOpacity);
+    gl.uniform1f(gl.getUniformLocation(this.terrainProg, "uGridFade"), gridFade);
+    gl.uniform1f(gl.getUniformLocation(this.terrainProg, "uStrategicBlend"), strategicBlend);
     gl.uniform1f(gl.getUniformLocation(this.terrainProg, "uTime"), elapsed);
     gl.uniform2fv(gl.getUniformLocation(this.terrainProg, "uHoverTile"), this.hoverTile);
     gl.uniform2fv(gl.getUniformLocation(this.terrainProg, "uSelectedTile"), this.selectedTile);
@@ -1099,6 +1131,7 @@ export class WebGL2TerrainEngine {
         drawCalls,
         treeCount: activeTrees,
         zoomDistance: Math.round(this.camDistance),
+        zoomStage,
         cameraGx: curGx,
         cameraGz: curGz,
         lodMode: strategicLod ? "STRATEGIC_LOD" : "HIGH",
