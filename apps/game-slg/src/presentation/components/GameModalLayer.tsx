@@ -54,26 +54,24 @@ function ModalLoadingOverlay() {
   );
 }
 
-const dynamicModalOpts = { ssr: false, loading: () => <ModalLoadingOverlay /> } as const;
-
-const AllianceModal = dynamic(() => import("./AllianceModal").then((m) => m.AllianceModal), dynamicModalOpts);
-const AppearanceModal = dynamic(() => import("./AppearanceModal").then((m) => m.AppearanceModal), dynamicModalOpts);
-const AuthOnboardingModal = dynamic(() => import("./AuthOnboardingModal").then((m) => m.AuthOnboardingModal), dynamicModalOpts);
-const BackpackModal = dynamic(() => import("./BackpackModal").then((m) => m.BackpackModal), dynamicModalOpts);
-const BattleReportModal = dynamic(() => import("./BattleReportModal").then((m) => m.BattleReportModal), dynamicModalOpts);
-const CastleInteriorModal = dynamic(() => import("./CastleInteriorModal").then((m) => m.CastleInteriorModal), dynamicModalOpts);
-const ChronicleAndBossModal = dynamic(() => import("./ChronicleAndBossModal").then((m) => m.ChronicleAndBossModal), dynamicModalOpts);
-const DonationSiegeModal = dynamic(() => import("./DonationSiegeModal").then((m) => m.DonationSiegeModal), dynamicModalOpts);
-const ExpeditionModal = dynamic(() => import("./ExpeditionModal").then((m) => m.ExpeditionModal), dynamicModalOpts);
-const GameSettingsModal = dynamic(() => import("./GameSettingsModal").then((m) => m.GameSettingsModal), dynamicModalOpts);
-const MailCheckinMeritModal = dynamic(() => import("./MailCheckinMeritModal").then((m) => m.MailCheckinMeritModal), dynamicModalOpts);
-const MarchFormationModal = dynamic(() => import("./MarchFormationModal").then((m) => m.MarchFormationModal), dynamicModalOpts);
-const ProfessionTreeModal = dynamic(() => import("./ProfessionTreeModal").then((m) => m.ProfessionTreeModal), dynamicModalOpts);
-const RecruitTavernModal = dynamic(() => import("./RecruitTavernModal").then((m) => m.RecruitTavernModal), dynamicModalOpts);
-const SeasonEventsModal = dynamic(() => import("./SeasonEventsModal").then((m) => m.SeasonEventsModal), dynamicModalOpts);
-const SeasonRankingModal = dynamic(() => import("./SeasonRankingModal").then((m) => m.SeasonRankingModal), dynamicModalOpts);
-const SquadBarracksModal = dynamic(() => import("./SquadBarracksModal").then((m) => m.SquadBarracksModal), dynamicModalOpts);
-const TacticsCodexModal = dynamic(() => import("./TacticsCodexModal").then((m) => m.TacticsCodexModal), dynamicModalOpts);
+const AllianceModal = dynamic(() => import("./AllianceModal").then((m) => m.AllianceModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const AppearanceModal = dynamic(() => import("./AppearanceModal").then((m) => m.AppearanceModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const AuthOnboardingModal = dynamic(() => import("./AuthOnboardingModal").then((m) => m.AuthOnboardingModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const BackpackModal = dynamic(() => import("./BackpackModal").then((m) => m.BackpackModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const BattleReportModal = dynamic(() => import("./BattleReportModal").then((m) => m.BattleReportModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const CastleInteriorModal = dynamic(() => import("./CastleInteriorModal").then((m) => m.CastleInteriorModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const ChronicleAndBossModal = dynamic(() => import("./ChronicleAndBossModal").then((m) => m.ChronicleAndBossModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const DonationSiegeModal = dynamic(() => import("./DonationSiegeModal").then((m) => m.DonationSiegeModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const ExpeditionModal = dynamic(() => import("./ExpeditionModal").then((m) => m.ExpeditionModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const GameSettingsModal = dynamic(() => import("./GameSettingsModal").then((m) => m.GameSettingsModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const MailCheckinMeritModal = dynamic(() => import("./MailCheckinMeritModal").then((m) => m.MailCheckinMeritModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const MarchFormationModal = dynamic(() => import("./MarchFormationModal").then((m) => m.MarchFormationModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const ProfessionTreeModal = dynamic(() => import("./ProfessionTreeModal").then((m) => m.ProfessionTreeModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const RecruitTavernModal = dynamic(() => import("./RecruitTavernModal").then((m) => m.RecruitTavernModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const SeasonEventsModal = dynamic(() => import("./SeasonEventsModal").then((m) => m.SeasonEventsModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const SeasonRankingModal = dynamic(() => import("./SeasonRankingModal").then((m) => m.SeasonRankingModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const SquadBarracksModal = dynamic(() => import("./SquadBarracksModal").then((m) => m.SquadBarracksModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
+const TacticsCodexModal = dynamic(() => import("./TacticsCodexModal").then((m) => m.TacticsCodexModal), { ssr: false, loading: () => <ModalLoadingOverlay /> });
 
 export type ActiveModal =
   | "NONE"
