@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   Backpack,
   BookOpen,
@@ -199,6 +200,17 @@ export function BottomCommandDock({
                 disabled={!hasPlayer}
                 onClick={() => runAndClose(onOpenCastle)}
               />
+              <Link
+                href="/map-3d-lab"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setDrawerOpen(false);
+                }}
+                className="relative flex flex-col items-center justify-center gap-1 rounded-md border border-amber-400/50 bg-amber-950/55 px-1.5 py-2 text-[10px] font-bold text-amber-200 transition hover:bg-amber-900/65"
+              >
+                <MapIcon className="h-4 w-4 text-amber-300" />
+                <span>3D 지형 LAB</span>
+              </Link>
             </div>
           </div>
         </>
