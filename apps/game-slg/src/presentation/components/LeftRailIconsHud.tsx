@@ -222,8 +222,11 @@ export function LeftRailIconsHud({
                   : "귀환"}
             </span>
           </button>
-          <span className="whitespace-nowrap rounded-md border border-[#DFC186]/75 bg-[#080D16]/96 px-2 py-0.5 font-mono text-[10px] font-bold tracking-tight text-[#F5ECD7] shadow-[0_3px_12px_rgba(0,0,0,0.88)] backdrop-blur-md">
-            줌 {zoomPercent}% · 주둔 {garrisonPct}% ({homeGarrisonTroops.toLocaleString()}/{homeGarrisonCap.toLocaleString()})
+          <span
+            title={`현재 줌 ${zoomPercent}% · 본성 주둔 병력 ${homeGarrisonTroops.toLocaleString()}/${homeGarrisonCap.toLocaleString()}`}
+            className="whitespace-nowrap rounded-md border border-[#DFC186]/75 bg-[#080D16]/96 px-2 py-0.5 font-mono text-[10px] font-bold tracking-tight text-[#F5ECD7] shadow-[0_3px_12px_rgba(0,0,0,0.88)] backdrop-blur-md"
+          >
+            주둔 {garrisonPct}%
           </span>
         </div>
       )}

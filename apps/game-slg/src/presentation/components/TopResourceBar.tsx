@@ -300,8 +300,8 @@ export function TopResourceBar({
         </button>
       )}
 
-      {/* A-3. 우상단: 옥벽 · 금화 · 시즌 카운트다운 · 배속 표시 */}
-      <div className="flex shrink-0 flex-nowrap items-center gap-1.5 text-[10.5px]">
+      {/* A-3. 우상단: 옥벽 · 금화 · 시즌 카운트다운 · 계정/멀티 (《삼국지: 천하결전》 미니멀 아이콘 우선) */}
+      <div className="flex shrink-0 flex-nowrap items-center gap-1 text-[10.5px]">
         {/* 옥벽 (클릭 시 구독·치장 미리보기 모달) */}
         <button
           type="button"
@@ -313,7 +313,6 @@ export function TopResourceBar({
           className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-emerald-400/40 bg-[#121D24] px-2 font-mono font-bold text-emerald-200 transition hover:border-emerald-300"
         >
           <Gem className="h-3 w-3 shrink-0 text-emerald-300" />
-          <span className="hidden text-[9.5px] text-emerald-300/80 xl:inline">옥벽</span>
           <span>0</span>
         </button>
 
@@ -339,14 +338,12 @@ export function TopResourceBar({
         >
           <CalendarClock className="h-3 w-3 shrink-0 text-amber-300" />
           <span suppressHydrationWarning>
-            {phaseInfo.isSeasonEnded
-              ? "종료 00:00:00"
-              : `Day ${phaseInfo.virtualDay} · 잔여 ${phaseInfo.countdownLabel}`}
+            {phaseInfo.isSeasonEnded ? "종료" : `D${phaseInfo.virtualDay} ${phaseInfo.countdownLabel}`}
           </span>
         </button>
 
-        {/* 19차 #1 · #2 + 전장 손맛 #4: 게스트 DEMO 체험 배속(1x/3x/5x/30x) · 진행 중 행군/교전/점령 즉시 가속! */}
-        {isGuestPreview && onChangeGuestSpeed ? (
+        {/* 게스트 DEMO 체험 배속 (실시즌 1x 고정일 때는 불필요한 배지 숨김) */}
+        {isGuestPreview && onChangeGuestSpeed && (
           <div
             title="게스트 DEMO 체험 배속 (진행 중 행군·교전·점령·생산 즉시 가속 · 로그인 실시즌 1x 고정)"
             className="flex h-7 shrink-0 items-center gap-0.5 whitespace-nowrap rounded border border-amber-400/45 bg-slate-950/90 px-1 font-mono text-[10px]"
@@ -373,17 +370,9 @@ export function TopResourceBar({
               );
             })}
           </div>
-        ) : (
-          <div
-            title="로그인·실시즌 공정성 원칙에 따라 기본 1x로 고정됩니다"
-            className="flex h-7 items-center gap-0.5 rounded border border-slate-600/70 bg-slate-900/85 px-1.5 font-mono text-[10px] font-black text-slate-200"
-          >
-            <Gauge className="h-3 w-3 text-emerald-300" />
-            <span>1x 고정</span>
-          </div>
         )}
 
-        {/* #1 · #4 · #5: 현재 상태(게스트 vs 로그인) 명확 표시 + 원클릭 로그인/로그아웃 & 비공개 멀티방 버튼 */}
+        {/* 계정 버튼 (로그인 시 좌측 닉네임과 중복 제거 → 아이콘 컴팩트) */}
         <button
           type="button"
           onClick={() => {
@@ -392,7 +381,7 @@ export function TopResourceBar({
           }}
           title={
             isAuthenticated && !isGuestPreview
-              ? `로그인 계정: ${actorEmail?.trim() || "익명 게스트"} · 클릭하여 계정 정보·로그아웃`
+              ? `로그인 계정: ${player?.nickname ?? actorEmail?.trim() ?? "군주"} · 클릭하여 계정 정보·로그아웃`
               : "실서버 입장 전 · 클릭하여 익명 게스트 또는 PosMul 계정으로 입장"
           }
           className={`flex h-7 items-center gap-1 rounded border px-2 text-[10px] font-black transition ${
@@ -402,14 +391,11 @@ export function TopResourceBar({
           }`}
         >
           {isAuthenticated && !isGuestPreview ? (
-            <>
-              <UserCheck className="h-3 w-3 text-emerald-300" />
-              <span className="max-w-[76px] truncate">{player?.nickname ?? "로그인"}</span>
-            </>
+            <UserCheck className="h-3.5 w-3.5 text-emerald-300" />
           ) : (
             <>
               <LogIn className="h-3 w-3 text-sky-300" />
-              <span>게스트 · 로그인</span>
+              <span>로그인</span>
             </>
           )}
         </button>
@@ -421,13 +407,11 @@ export function TopResourceBar({
               soundEngine.playClick();
               onOpenMultiplayerRoom();
             }}
-            title="비공개 테스트방 코드 생성/참가 · 참가자 온라인 목록 · 2브라우저 테스트 도움말"
+            title={`비공개 멀티방 · 현재 접속 ${onlineUserCount}명`}
             className="flex h-7 items-center gap-1 rounded border border-indigo-400/60 bg-indigo-950/70 px-1.5 font-mono text-[10px] font-black text-indigo-100 hover:border-indigo-300 hover:bg-indigo-900/75"
           >
             <Users className="h-3 w-3 text-indigo-300" />
-            <span className="hidden sm:inline">
-              {activeRoomCode ? `방 ${activeRoomCode}` : `멀티(${onlineUserCount})`}
-            </span>
+            <span>{activeRoomCode ? activeRoomCode : onlineUserCount}</span>
           </button>
         )}
 

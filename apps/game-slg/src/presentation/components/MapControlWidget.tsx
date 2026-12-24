@@ -2,7 +2,6 @@
 
 import { Compass, Minus, Moon, Plus, Sun, Sunset } from "lucide-react";
 import type { AtmosphereMode, MapZoomTier } from "../canvas/HexMapCanvas";
-import { MAP_ZOOM_TIER_SPECS } from "../canvas/map-zoom-lod";
 import { soundEngine } from "../assets/sound-engine";
 
 export interface ZoomCommand {
@@ -32,20 +31,18 @@ const ATMOSPHERE_META: Readonly<
   NIGHT: { label: "야전", nextLabel: "주간으로 전환", cls: "text-sky-300" },
 };
 
-/** 우측 하단 4단계 줌(확대/기본/축소/천하지도) · 천하지도 전체화면 · 낮/황혼/야전 컨트롤 바 */
+/** 우측 하단 컴팩트 줌(+/-) · 천하지도 · 낮/황혼/야전 컨트롤 바 */
 export function MapControlWidget({
   atmosphere,
-  zoomTier = "DEFAULT",
   onZoomIn,
   onZoomOut,
-  onSelectZoomTier,
   onOpenWorldAtlas,
   onCycleAtmosphere,
 }: MapControlWidgetProps) {
   const atmo = ATMOSPHERE_META[atmosphere];
 
   return (
-    <div className="pointer-events-auto flex flex-wrap items-center gap-0.5 rounded-[4px] border border-[#BDA06E]/55 bg-[#141A22]/94 p-1 shadow-[0_6px_20px_rgba(0,0,0,0.72)] backdrop-blur-md">
+    <div className="pointer-events-auto flex items-center gap-1 rounded-[4px] border border-[#BDA06E]/55 bg-[#141A22]/94 p-1 shadow-[0_6px_20px_rgba(0,0,0,0.72)] backdrop-blur-md">
       <button
         type="button"
         title="지도 확대 (+)"
@@ -70,52 +67,19 @@ export function MapControlWidget({
         <Minus className="h-3.5 w-3.5" />
       </button>
 
-      {/* G-15~19: 4단계 줌 프리셋 버튼 (확대 / 기본 / 축소 / 천하지도) */}
-      <div className="hidden items-center gap-0.5 sm:flex">
-        {MAP_ZOOM_TIER_SPECS.map((spec) => {
-          const active = zoomTier === spec.tier;
-          const shortName =
-            spec.tier === "CLOSE"
-              ? "확대"
-              : spec.tier === "DEFAULT"
-                ? "기본"
-                : spec.tier === "STRATEGIC"
-                  ? "축소"
-                  : "천하";
-          return (
-            <button
-              key={spec.tier}
-              type="button"
-              title={`${spec.label} (${spec.zoomRangeLabel}): ${spec.visibleSummary}`}
-              onClick={() => {
-                soundEngine.playClick();
-                onSelectZoomTier?.(spec.presetZoom);
-              }}
-              className={`flex h-7 items-center rounded-[2px] border px-1.5 text-[10px] font-black transition ${
-                active
-                  ? "tactics-btn-gold border-[#F0D395]"
-                  : "border-[#435263]/65 bg-[#1B232D] text-[#C4D0DC] hover:border-[#DFC186] hover:text-white"
-              }`}
-            >
-              {shortName}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* F-11: 천하지도 전체 모달 바로가기 */}
+      {/* 천하지도 전체 모달 바로가기 */}
       {onOpenWorldAtlas && (
         <button
           type="button"
-          title="천하지도 전체 화면 (성지·전투·동맹·개인 탭 · 9종 필터 · 좌표 이동)"
+          title="천하지도 전체 화면"
           onClick={() => {
             soundEngine.playClick();
             onOpenWorldAtlas();
           }}
           className="flex h-7 items-center gap-1 rounded-[2px] border border-amber-400/60 bg-amber-950/65 px-2 text-[10px] font-black text-amber-200 transition hover:bg-amber-900/75"
         >
-          <Compass className="h-3 w-3" />
-          <span>천하지도</span>
+          <Compass className="h-3.5 w-3.5" />
+          <span>천하</span>
         </button>
       )}
 
@@ -126,7 +90,7 @@ export function MapControlWidget({
           soundEngine.playClick();
           onCycleAtmosphere();
         }}
-        className="flex h-7 items-center gap-1 rounded-[2px] border border-[#BDA06E]/55 bg-[#1D2530] px-1.5 text-[10px] font-bold text-[#EFE7D6] transition hover:border-[#F0D395]"
+        className="flex h-7 w-7 items-center justify-center rounded-[2px] border border-[#BDA06E]/55 bg-[#1D2530] text-[#EFE7D6] transition hover:border-[#F0D395]"
       >
         {atmosphere === "DAY" ? (
           <Sun className={`h-3.5 w-3.5 ${atmo.cls}`} />
@@ -135,7 +99,6 @@ export function MapControlWidget({
         ) : (
           <Moon className={`h-3.5 w-3.5 ${atmo.cls}`} />
         )}
-        <span className={`hidden md:inline ${atmo.cls}`}>{atmo.label}</span>
       </button>
     </div>
   );

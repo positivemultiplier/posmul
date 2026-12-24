@@ -131,7 +131,6 @@ export function ThreeLaneMiniMapWidget({
                 청 본진
               </button>
             )}
-            <span className="font-mono text-[9px] text-slate-400">120×120 · 산맥분리</span>
             {redCore && (
               <button
                 type="button"
@@ -234,7 +233,7 @@ export function ThreeLaneMiniMapWidget({
             })}
           </div>
 
-          {/* 하단 지휘본부 & 정찰 바로가기 */}
+          {/* 하단 버프성 & 정찰 바로가기 */}
           <div className="grid grid-cols-2 gap-1 pt-0.5">
             <button
               type="button"
@@ -244,7 +243,7 @@ export function ThreeLaneMiniMapWidget({
               }}
               className="rounded border border-amber-400/55 bg-amber-950/55 py-1 text-[10px] font-black text-amber-200 hover:bg-amber-900/65"
             >
-              ★ 버프성 지휘
+              ★ 버프성
             </button>
             <button
               type="button"
@@ -255,7 +254,7 @@ export function ThreeLaneMiniMapWidget({
               className="flex items-center justify-center gap-0.5 rounded border border-sky-400/55 bg-sky-950/55 py-1 text-[10px] font-black text-sky-200 hover:bg-sky-900/65"
             >
               <Eye className="h-3 w-3" />
-              배치·정찰
+              정찰
             </button>
           </div>
         </div>

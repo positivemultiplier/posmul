@@ -2367,32 +2367,29 @@ export function GameViewportClient({
         />
       </div>
 
-      {/* 우측 하단: Phase C [⏳ 3일천하 · Day N] 시즌 페이즈 배지 + Phase B 3라인 전략 미니맵 + 4단계 줌 바 */}
+      {/* 우측 하단: Phase B 3라인 전략 미니맵 + 컴팩트 줌 바 (평시 중복 타이머 제거, 결판·연장전만 긴급 배지 노출) */}
       <div className="pointer-events-none fixed bottom-[68px] right-2 z-20 flex flex-col items-end gap-1.5 sm:right-3">
-        <button
-          type="button"
-          onClick={() => setSeason3DayWarTab("TIMELINE")}
-          title="72시간 3일천하 타임라인 · 구단/관료 역할 · 핵심성 공성 & 기부 원장 열기"
-          className={`pointer-events-auto flex items-center gap-1.5 rounded-[4px] border px-2.5 py-1 text-[10.5px] font-black shadow-[0_6px_18px_rgba(0,0,0,0.75)] backdrop-blur-md transition hover:brightness-115 ${
-            season3DayTimeline.phase === "OVERTIME_ARENA"
-              ? "border-rose-400/80 bg-rose-950/92 text-rose-100"
-              : "border-[#BDA06E]/70 bg-[#121926]/94 text-[#F4D89C]"
-          }`}
-        >
-          <span>
-            {coreSiegeState.capturedBySide
-              ? `🏆 결판 (${season3DayTimeline.phase === "OVERTIME_ARENA" ? "연장전" : season3DayTimeline.spec.shortBadge})`
-              : `⏳ 3일천하 · ${season3DayTimeline.spec.shortBadge}`}
-          </span>
-          <span className="font-mono text-[9.5px] text-sky-200">
-            {season3DayTimeline.countdownLabel}
-          </span>
-          {season3DayTimeline.overtimeBuffAmpPct > 0 && (
-            <span className="rounded bg-rose-600/80 px-1 text-[9px] text-white">
-              +{season3DayTimeline.overtimeBuffAmpPct}%
+        {(coreSiegeState.capturedBySide || season3DayTimeline.phase === "OVERTIME_ARENA") && (
+          <button
+            type="button"
+            onClick={() => setSeason3DayWarTab("TIMELINE")}
+            title="72시간 3일천하 타임라인 · 핵심성 공성 & 기부 원장 열기"
+            className={`pointer-events-auto flex items-center gap-1.5 rounded-[4px] border px-2.5 py-1 text-[10px] font-black shadow-[0_6px_18px_rgba(0,0,0,0.75)] backdrop-blur-md transition hover:brightness-115 ${
+              season3DayTimeline.phase === "OVERTIME_ARENA"
+                ? "border-rose-400/80 bg-rose-950/92 text-rose-100"
+                : "border-[#BDA06E]/70 bg-[#121926]/94 text-[#F4D89C]"
+            }`}
+          >
+            <span>
+              {coreSiegeState.capturedBySide ? "🏆 결판" : "🔥 연장전"}
             </span>
-          )}
-        </button>
+            {season3DayTimeline.overtimeBuffAmpPct > 0 && (
+              <span className="rounded bg-rose-600/80 px-1 text-[9px] text-white">
+                +{season3DayTimeline.overtimeBuffAmpPct}%
+              </span>
+            )}
+          </button>
+        )}
         <ThreeLaneMiniMapWidget
           cities={threeLaneCities}
           cityOwners={threeLaneCityOwners}

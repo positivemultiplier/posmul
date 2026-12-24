@@ -159,28 +159,38 @@ export function RightSquadsHud({
                 )}
               </div>
 
-              {/* 상태 배지 */}
+              {/* 초심플 이름표 + 활성 상태일 때만 2글자 배지 (《천하결전》식 직관 표기) */}
               <span
-                className={`mt-0.5 whitespace-nowrap rounded-full border px-1.5 py-px text-[8.5px] font-black leading-tight shadow ${statusCls}`}
+                className={`mt-0.5 whitespace-nowrap rounded-full border px-1.5 py-px text-[9px] font-black leading-tight shadow ${statusCls}`}
               >
-                {displayName.slice(0, 2)}·{statusLabel}
+                {displayName}
+                {unifiedState && unifiedState !== "IDLE"
+                  ? `·${
+                      unifiedState === "CLASHING"
+                        ? "교전"
+                        : unifiedState === "MARCHING"
+                          ? "출진"
+                          : unifiedState === "RETURNING"
+                            ? "귀환"
+                            : unifiedState === "GARRISONED"
+                              ? "주둔"
+                              : "탐방"
+                    }`
+                  : ""}
               </span>
 
-              {/* 체력바 (stamina / 100) */}
-              <div className="mt-0.5 flex w-12 items-center gap-0.5">
-                <div className="h-1.5 flex-1 overflow-hidden rounded-full border border-black/70 bg-[#121822]">
-                  <div
-                    className={`h-full transition-all ${
-                      staminaPct >= 60
-                        ? "bg-emerald-400"
-                        : staminaPct >= 30
-                          ? "bg-amber-400"
-                          : "bg-rose-500"
-                    }`}
-                    style={{ width: `${staminaPct}%` }}
-                  />
-                </div>
-                <span className="font-mono text-[8px] font-bold text-slate-200">{stamina}</span>
+              {/* 체력바 (숫자 제거하고 컬러 바로 심플하게 · 수치는 툴팁) */}
+              <div className="mt-0.5 h-1.5 w-11 overflow-hidden rounded-full border border-black/70 bg-[#121822]">
+                <div
+                  className={`h-full transition-all ${
+                    staminaPct >= 60
+                      ? "bg-emerald-400"
+                      : staminaPct >= 30
+                        ? "bg-amber-400"
+                        : "bg-rose-500"
+                  }`}
+                  style={{ width: `${staminaPct}%` }}
+                />
               </div>
             </button>
 
