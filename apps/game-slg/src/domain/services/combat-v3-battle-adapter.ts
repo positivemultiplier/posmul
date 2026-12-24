@@ -34,8 +34,14 @@ const FALLBACK_V3_CODE_BY_TROOP: Readonly<Record<TroopType, readonly string[]>> 
   SIEGE: ["ZHUGE_LIANG", "SIMA_YI", "LU_XUN"],
 };
 
-function mapBattleUnitToV3Members(unit: BattleUnitInput): SquadMemberV3Input[] {
+function mapBattleUnitToV3Members(unit: BattleUnitInput, fillThreeForSiege = false): SquadMemberV3Input[] {
   const fallbacks = FALLBACK_V3_CODE_BY_TROOP[unit.troopType] ?? FALLBACK_V3_CODE_BY_TROOP.SPEAR;
+  if (fillThreeForSiege && unit.troops >= 1000 && unit.generals.length <= 1) {
+    return fallbacks.slice(0, 3).map((code) => ({
+      generalCode: code,
+      awakening: "A" as const,
+    }));
+  }
   if (unit.generals.length === 0) {
     return [
       {
@@ -75,9 +81,10 @@ function mapV3ResultToBattleSimulationResult(
   const siegeMult =
     (TROOP_SIEGE_MULTIPLIER[input.attacker.troopType] ?? 1.0) *
     (input.attacker.externalSiegeMult ?? 1.0);
+  const atkGeneralCount = Math.max(1, input.attacker.generals.length);
   const siegeDamage =
     input.isCitySiege && v3.outcome === "VICTORY"
-      ? Math.max(15, Math.round((atkRem / 25) * siegeMult))
+      ? Math.max(80, Math.round((120 + atkGeneralCount * 45 + Math.sqrt(atkRem) * 4.5) * siegeMult))
       : 0;
 
   // v3 내부 30인 폴백 무장명(예: 관우/주유) → 실제 출진 무장명(예: 태사자) / 수비군명(예: Lv.1 중원 평야 수비군) 역매핑
@@ -391,14 +398,16 @@ export function simulateBattleWithV3(input: BattleSimulationInput): BattleSimula
     attacker: {
       name: input.attacker.name,
       troopType: input.attacker.troopType,
-      troops: Math.max(100, Math.round(input.attacker.troops)),
+      troops: Math.max(1, Math.round(input.attacker.troops)),
+      tacticalPowerMultiplier: input.attacker.externalOffenseMult ?? 1,
       members: mapBattleUnitToV3Members(input.attacker),
     },
     defender: {
       name: input.defender.name,
       troopType: input.defender.troopType,
-      troops: Math.max(100, Math.round(input.defender.troops)),
-      members: mapBattleUnitToV3Members(input.defender),
+      troops: Math.max(1, Math.round(input.defender.troops)),
+      tacticalPowerMultiplier: input.defender.externalOffenseMult ?? 1,
+      members: mapBattleUnitToV3Members(input.defender, Boolean(input.isCitySiege)),
     },
   });
   return mapV3ResultToBattleSimulationResult(input, v3);

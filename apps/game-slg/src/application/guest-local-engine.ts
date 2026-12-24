@@ -17,7 +17,6 @@ import type {
   TileCaptureProgressEntity,
   WorldFloatingTextEvent,
 } from "@/domain/entities/game-models";
-import { simulateBattle } from "@/domain/services/battle-simulator.service";
 import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter";
 import {
   getCastleBuildingLevel,
@@ -1636,7 +1635,7 @@ export function guestResolveArrivedMarches(params: {
       equippedTactics: [pg.equippedTactic1, pg.equippedTactic2].filter((t): t is string => Boolean(t)),
       general: pg.general,
     }));
-    const sim1 = simulateBattle({
+    const sim1 = simulateBattleWithV3({
       seed: battleSeed,
       isCitySiege: Boolean(city),
       isEarlySession: true,
@@ -1648,7 +1647,8 @@ export function guestResolveArrivedMarches(params: {
         formation: squad.formation,
         policyCode: nextPlayer.policyCode,
         morale,
-        troops: Math.max(100, squad.troopsCount),
+        externalOffenseMult: tacticalAtkMult,
+        troops: Math.max(1, squad.troopsCount),
         generals: attackerGeneralInputs,
       },
       defender: {
@@ -1656,6 +1656,7 @@ export function guestResolveArrivedMarches(params: {
         troopType: garrisonInfo.troopType,
         formation: "BALANCED",
         morale: 100,
+        externalOffenseMult: tacticalDefMult,
         troops: defenderPower,
         generals: [
           {
@@ -1674,7 +1675,7 @@ export function guestResolveArrivedMarches(params: {
         const wave2AttackerTroops = Math.max(1, sim1.remainingAttackerTroops);
         const wave2Ratio = wave2AttackerTroops / Math.max(1, squad.troopsCount);
         const wave2AttackPower = Math.max(1, Math.round(finalUnifiedAttackPower * wave2Ratio));
-        const sim2 = simulateBattle({
+        const sim2 = simulateBattleWithV3({
           seed: battleSeed + 7919,
           isCitySiege: false,
           isEarlySession: true,
@@ -1686,6 +1687,7 @@ export function guestResolveArrivedMarches(params: {
             formation: squad.formation,
             policyCode: nextPlayer.policyCode,
             morale,
+            externalOffenseMult: tacticalAtkMult,
             troops: wave2AttackerTroops,
             generals: attackerGeneralInputs,
           },
@@ -1694,6 +1696,7 @@ export function guestResolveArrivedMarches(params: {
             troopType: garrisonInfo.troopType,
             formation: "BALANCED",
             morale: 100,
+            externalOffenseMult: tacticalDefMult,
             troops: defenderPower,
             generals: [
               {
@@ -1784,34 +1787,6 @@ export function guestResolveArrivedMarches(params: {
     // 19차 #8: 전투 종료 전보에 출진 전 승률·예상 손실과 실제 손실·결과를 나란히 기록!
     const predictVsActualLine = `[예측 vs 실제] 출진 전 승률 ${unifiedOdds.winRatePercent}%(${unifiedOdds.verdictTierLabel} · 사기 ${unifiedOdds.morale}% ×${unifiedOdds.moraleMultiplier.toFixed(2)}) · 예상 손실 ${preBattlePlan.expectedLossMin}~${preBattlePlan.expectedLossMax}명(${preBattlePlan.expectedLossPctLabel}) → 실제 ${outcomeKr} · 손실 ${sim.attackerLosses}명(${actualLossPct}%, ${withinPredictedRange ? "범위 내 수렴 ✓" : "범위 외"})`;
 
-    // v3 전투 리플레이 극장용 타임라인 페이로드 병행 생성 (기존 승패·손실 정합성 100% 유지)
-    const v3ReplaySim = simulateBattleWithV3({
-      seed: battleSeed,
-      isCitySiege: Boolean(city),
-      attacker: {
-        name: squad.name,
-        troopType: squad.troopType,
-        formation: squad.formation,
-        policyCode: nextPlayer.policyCode,
-        morale,
-        troops: Math.max(100, squad.troopsCount),
-        generals: attackerGeneralInputs,
-      },
-      defender: {
-        name: city ? `${city.name} 수비군` : garrisonInfo.defenderName,
-        troopType: garrisonInfo.troopType,
-        formation: "BALANCED",
-        morale: 100,
-        troops: defenderPower,
-        generals: [
-          {
-            level: Math.max(10, (tile.resourceLevel || 1) * 5),
-            general: defenderGeneral,
-          },
-        ],
-      },
-    });
-
     const report: BattleReportEntity = {
       id: `guest-report-${nowMs}-${tile.q}-${tile.r}`,
       attackerPlayerId: nextPlayer.id,
@@ -1825,10 +1800,7 @@ export function guestResolveArrivedMarches(params: {
       siegeDamage: sim.siegeDamage,
       rounds: sim.rounds,
       summary: `${predictVsActualLine} | ${sim.summary}`,
-      telemetry: {
-        ...sim.telemetry,
-        v3Replay: v3ReplaySim.telemetry.v3Replay ?? null,
-      },
+      telemetry: sim.telemetry,
       createdAt: new Date(nowMs).toISOString(),
     };
     nextReports = [report, ...nextReports].slice(0, 30);

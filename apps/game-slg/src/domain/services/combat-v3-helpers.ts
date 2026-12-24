@@ -45,6 +45,8 @@ export interface CombatV3SquadInput {
   readonly lanePosition?: StrategicLanePosition | null;
   /** 전투 진입 시 누적 연참 수 (5 이상이면 천하무쌍 현상수배 상태) */
   readonly initialStreakCount?: number;
+  /** 월드맵 전술 배율 (정찰·매복·망루·목책·사기 등, 기본 1.0) */
+  readonly tacticalPowerMultiplier?: number;
   readonly members: ReadonlyArray<SquadMemberV3Input>;
 }
 
@@ -311,8 +313,11 @@ export function buildSide(
     lanePosition: input.lanePosition ?? null,
   });
   const count = Math.max(1, comp.resolvedGenerals.length);
-  const perTroops = Math.max(100, Math.round(input.troops / count));
+  const totalTroops = Math.max(1, Math.round(input.troops));
+  const basePerTroops = Math.floor(totalTroops / count);
+  const remainderTroops = totalTroops - basePerTroops * count;
   const laneSpeedBonus = comp.laneBuff?.speedBonus ?? 0;
+  const tacticalMult = Math.max(0.5, Math.min(2.0, input.tacticalPowerMultiplier ?? 1));
 
   const units: UnitV3[] = comp.resolvedGenerals.map((spec, idx) => {
     const raw = input.members[idx];
@@ -325,10 +330,10 @@ export function buildSide(
       .slice(0, 2);
     const keystone = raw?.keystone ?? null;
     const ks = keystone ? PROTAGONIST_KEYSTONES[keystone] : null;
-    let maxTroops = perTroops;
+    let maxTroops = Math.max(1, basePerTroops + (idx === 0 ? remainderTroops : 0));
     let speed = spec.stats.speed + (ks?.speedDelta ?? 0) + laneSpeedBonus;
-    let might = spec.stats.might;
-    let intellect = spec.stats.intellect;
+    let might = Math.round(spec.stats.might * tacticalMult);
+    let intellect = Math.round(spec.stats.intellect * tacticalMult);
     const leadership = spec.stats.leadership;
 
     for (const item of items) {
