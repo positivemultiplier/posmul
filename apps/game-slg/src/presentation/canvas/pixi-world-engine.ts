@@ -215,7 +215,7 @@ export class PixiWorldEngine {
     slgClientApm.markPhase("webgl_init");
 
     const [groundTex, waterTex, museEntries] = await Promise.all([
-      loadTextureSafe("/assets/map/ground-seamless.jpg?v=4"),
+      loadTextureSafe("/assets/map/ground-seamless.jpg?v=5"),
       loadTextureSafe("/assets/map/water-seamless.jpg?v=1"),
       Promise.all(
         PIXI_MUSE_KEYS.map(async (key) => {
@@ -401,13 +401,13 @@ export class PixiWorldEngine {
       case "FOREST":
         return this.museTextures.terrainForest ?? null;
       case "MOUNTAIN":
-        return this.museTextures.terrainMountain ?? null;
+        return null;
       case "RIVER":
         return this.museTextures.terrainRiver ?? null;
       case "PLAIN":
         if (tile.r < 6) return this.museTextures.terrainSnow ?? null;
         if (tile.q < 10 && tile.r >= 10 && tile.r <= 24) return this.museTextures.terrainDesert ?? null;
-        return (tile.q + tile.r) % 5 === 0 ? this.museTextures.terrainGrassRoad ?? null : null;
+        return null;
       default:
         return null;
     }
@@ -446,6 +446,13 @@ export class PixiWorldEngine {
         ? this.museTextures.bridge ?? this.museTextures.port ?? this.museTextures.gate
         : this.museTextures.gate;
       return tex ? { tex, widthMult: 0.82 } : null;
+    }
+    if (terrain === "MOUNTAIN") {
+      const tex = this.museTextures.terrainMountain;
+      if (tex) {
+        const sizeJitter = 0.94 + (((tile.q * 11 + tile.r * 17) & 3) * 0.05);
+        return { tex, widthMult: sizeJitter };
+      }
     }
     return null;
   }
@@ -516,29 +523,12 @@ export class PixiWorldEngine {
       const verts = getHexVertices(x, y, TILE_SIZE);
       const flatVerts = verts.flatMap((v) => [v.x, v.y]);
       if (tile.terrain === "MOUNTAIN" && !allReservedKeys.has(`${tile.q},${tile.r}`)) {
-        // 이동 불가 거대 산맥: 자연 암석·이끼 바닥 + 입체 능선 실루엣(검은 빈 타일 느낌 완전 제거)
-        this.gridGraphics.poly(flatVerts, true).fill({ color: 0x2a362e, alpha: 0.94 });
-        const peakH = TILE_H * (0.42 + (((tile.q * 13 + tile.r * 7) & 3) * 0.05));
-        const baseY = y + TILE_H * 0.16;
-        // 좌측 그늘 암벽 사면
-        this.gridGraphics
-          .poly([x - TILE_W * 0.34, baseY, x, y - peakH, x, baseY + 3], true)
-          .fill({ color: 0x36434d, alpha: 0.96 });
-        // 우측 햇빛 능선 사면
-        this.gridGraphics
-          .poly([x, y - peakH, x + TILE_W * 0.34, baseY, x, baseY + 3], true)
-          .fill({ color: 0x526270, alpha: 0.94 });
-        // 능선 하이라이트 & 산맥 외곽 경계
-        this.gridGraphics
-          .moveTo(x - TILE_W * 0.16, y - peakH * 0.4)
-          .lineTo(x, y - peakH)
-          .lineTo(x + TILE_W * 0.14, y - peakH * 0.45)
-          .stroke({ width: 1.2, color: 0xcbd5e1, alpha: 0.52 });
-        this.gridGraphics.poly(flatVerts, true).stroke({ width: 0.85, color: 0x1e293b, alpha: 0.55 });
+        // 입체 산맥 스프라이트(terrain-mountain.png) 하단 이끼·암석 음영 지반
+        this.gridGraphics.poly(flatVerts, true).fill({ color: 0x26332c, alpha: 0.42 });
       } else if (tile.terrain === "PASS" && !allReservedKeys.has(`${tile.q},${tile.r}`)) {
-        // 산맥 샛길(로밍 관문): 황토·호박 협곡 바닥 + 선명한 관문 경계
-        this.gridGraphics.poly(flatVerts, true).fill({ color: 0x92400e, alpha: 0.46 });
-        this.gridGraphics.poly(flatVerts, true).stroke({ width: 1.25, color: 0xf59e0b, alpha: 0.74 });
+        // 산맥 샛길(로밍 관문): 황토 협곡 바닥 + 은은한 관문 경계
+        this.gridGraphics.poly(flatVerts, true).fill({ color: 0x92400e, alpha: 0.34 });
+        this.gridGraphics.poly(flatVerts, true).stroke({ width: 1.0, color: 0xf59e0b, alpha: 0.56 });
       } else if (tileTex && !allReservedKeys.has(`${tile.q},${tile.r}`)) {
         const sp = this.terrainTilePool.acquire(tileTex);
         sp.anchor.set(0.5, 0.5);
@@ -552,23 +542,23 @@ export class PixiWorldEngine {
         if (terrainTint) {
           this.gridGraphics
             .poly(flatVerts, true)
-            .fill({ color: terrainTint.color, alpha: Math.max(0.36, terrainTint.alpha * 0.68) });
+            .fill({ color: terrainTint.color, alpha: Math.max(0.14, terrainTint.alpha * 0.32) });
         } else {
-          // 3라인 회랑 기본 진군로 초원 (거대 산맥과 선명한 명도 대비)
-          const checker = (tile.q + tile.r) % 2 === 0 ? 0x456632 : 0x3c592b;
-          this.gridGraphics.poly(flatVerts, true).fill({ color: checker, alpha: 0.66 });
+          // 단색 체커보드 제거 → 심리스 초원(ground-seamless.jpg?v=5) 질감을 자연스럽게 투과
+          const subtleTint = (tile.q + tile.r) % 2 === 0 ? 0x4b6a37 : 0x3f5b2e;
+          this.gridGraphics.poly(flatVerts, true).fill({ color: subtleTint, alpha: 0.11 });
         }
       } else {
-        // 성채·주성 예약 풋프린트 타일에도 따뜻한 석재/토대 지반 채움으로 검은 빈 칸 완전 차단
+        // 성채·주성 예약 풋프린트 타일: 따뜻한 석재 토대 지반
         const foundation = (tile.q + tile.r) % 2 === 0 ? 0x5c5342 : 0x51493a;
-        this.gridGraphics.poly(flatVerts, true).fill({ color: foundation, alpha: 0.64 });
+        this.gridGraphics.poly(flatVerts, true).fill({ color: foundation, alpha: 0.38 });
       }
       if (tile.terrain !== "MOUNTAIN") {
         this.gridGraphics.poly(flatVerts, true);
       }
     }
-    // 삼국지: 천하결전 스타일 초미세 반투명 격자선 — 지형 질감이 자연스럽게 이어지게 톤 다운
-    this.gridGraphics.stroke({ width: 0.65, color: 0xf7ebd0, alpha: 0.09 });
+    // 삼국지: 천하결전 스타일 초미세 반투명 격자선 — 심리스 초원 질감 최대 보존
+    this.gridGraphics.stroke({ width: 0.6, color: 0xf7ebd0, alpha: 0.055 });
 
     // 2. 황토·석조 중원 대도로망
     this.layerRoads.clear();

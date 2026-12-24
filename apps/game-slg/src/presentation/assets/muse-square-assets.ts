@@ -9,11 +9,11 @@ export const MUSE_PROP_ANCHOR_X = 0.5;
 export const MUSE_PROP_ANCHOR_Y = 0.825;
 
 export const MUSE_SQUARE_ASSETS = {
-  // 1. 지형 타일 7종 (512×256, 2:1 다이아몬드)
+  // 1. 지형 타일 7종 (512×256, 2:1 다이아몬드 / 산맥·숲 512×512 입체 프롭)
   terrainGrassRoad: "/assets/muse-square/terrain-grass-road.png",
   terrainRoadStraight: "/assets/muse-square/terrain-road-straight.png",
-  terrainForest: "/assets/muse-square/terrain-forest.png",
-  terrainMountain: "/assets/muse-square/terrain-mountain.png",
+  terrainForest: "/assets/muse-square/terrain-forest.png?v=2",
+  terrainMountain: "/assets/muse-square/terrain-mountain.png?v=2",
   terrainRiver: "/assets/muse-square/terrain-river.png",
   terrainDesert: "/assets/muse-square/terrain-desert.png",
   terrainSnow: "/assets/muse-square/terrain-snow.png",

@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowRightLeft, Building2, Clock, Compass, Crown, HeartPulse, Users, X, Zap } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowRightLeft, ArrowUp, Building2, Clock, Compass, Crown, Hammer, HeartPulse, LogOut, Sparkles, Users, Zap } from "lucide-react";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import type {
   AcademyTechKey,
@@ -79,6 +79,38 @@ const TRADE_RESOURCES: ReadonlyArray<{
   { key: "STONE", label: "석재" },
 ];
 
+/** 신규 16:9 풀스크린 내성 파노라마(castle-interior.jpg?v=3) 위 전각 6종 실좌표(%) */
+const PANORAMA_BUILDING_POS: Readonly<Record<CastleSixBuildingKey, { readonly x: number; readonly y: number }>> = {
+  hall: { x: 46, y: 22 },
+  barracks: { x: 21, y: 43 },
+  academy: { x: 79, y: 44 },
+  warehouse: { x: 20, y: 73 },
+  market: { x: 40, y: 78 },
+  wall: { x: 76, y: 74 },
+};
+
+type ReclaimPlotKey = "reclaim_farm" | "reclaim_wood" | "reclaim_stone" | "reclaim_iron";
+
+interface ReclaimPlotSpec {
+  readonly key: ReclaimPlotKey;
+  readonly name: string;
+  readonly shortName: string;
+  readonly icon: string;
+  readonly resourceLabel: string;
+  readonly bonusPerLv: number;
+  readonly x: number;
+  readonly y: number;
+  readonly maxLevel: number;
+}
+
+/** 내성 안뜰 공터 4곳(개간 슬롯) — 천하결전식 성내 개간 및 증축 */
+const RECLAIM_PLOTS: ReadonlyArray<ReclaimPlotSpec> = [
+  { key: "reclaim_farm", name: "성내 둔전", shortName: "둔전", icon: "🌾", resourceLabel: "식량", bonusPerLv: 140, x: 63, y: 17, maxLevel: 5 },
+  { key: "reclaim_wood", name: "성내 목공소", shortName: "목공소", icon: "🪵", resourceLabel: "목재", bonusPerLv: 140, x: 71, y: 26, maxLevel: 5 },
+  { key: "reclaim_stone", name: "성내 석공소", shortName: "석공소", icon: "🪨", resourceLabel: "석재", bonusPerLv: 120, x: 54, y: 57, maxLevel: 5 },
+  { key: "reclaim_iron", name: "성내 제련소", shortName: "제련소", icon: "⛏", resourceLabel: "철광", bonusPerLv: 120, x: 62, y: 69, maxLevel: 5 },
+];
+
 function activeUpgradeUpgradeLabel(u: ActiveCastleUpgrade): string {
   return `${u.fromLevel} → Lv.${u.targetLevel}`;
 }
@@ -91,10 +123,56 @@ export function CastleInteriorModal({
 }: CastleInteriorModalProps) {
   const [tab, setTab] = useState<"CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">(defaultTab);
   const [selectedKey, setSelectedKey] = useState<CastleSixBuildingKey>("hall");
+  const [selectedPlotKey, setSelectedPlotKey] = useState<ReclaimPlotKey | null>(null);
+  const [reclaimLevels, setReclaimLevels] = useState<Record<ReclaimPlotKey, number>>({
+    reclaim_farm: 0,
+    reclaim_wood: 0,
+    reclaim_stone: 0,
+    reclaim_iron: 0,
+  });
+  const [reclaimToast, setReclaimToast] = useState<string | null>(null);
   const nowMs = useSharedNowMs(500);
   const [sellType, setSellType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("WOOD");
   const [buyType, setBuyType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("IRON");
   const [sellAmount, setSellAmount] = useState<number>(1000);
+
+  const storageKey = `slg_castle_reclaim_${season.id}_${player.id}`;
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<Record<ReclaimPlotKey, number>>;
+        setReclaimLevels({
+          reclaim_farm: parsed.reclaim_farm ?? 0,
+          reclaim_wood: parsed.reclaim_wood ?? 0,
+          reclaim_stone: parsed.reclaim_stone ?? 0,
+          reclaim_iron: parsed.reclaim_iron ?? 0,
+        });
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [storageKey]);
+
+  const handleReclaimOrUpgradePlot = (plot: ReclaimPlotSpec) => {
+    const cur = reclaimLevels[plot.key] ?? 0;
+    if (cur >= plot.maxLevel) return;
+    const nextLv = cur + 1;
+    const nextState = { ...reclaimLevels, [plot.key]: nextLv };
+    setReclaimLevels(nextState);
+    soundEngine.playClick();
+    setReclaimToast(
+      cur === 0
+        ? `${plot.icon} ${plot.name} 개간 완료! (${plot.resourceLabel} +${plot.bonusPerLv}/h)`
+        : `${plot.icon} ${plot.name} Lv.${nextLv} 증축 완료! (${plot.resourceLabel} +${plot.bonusPerLv * nextLv}/h)`
+    );
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(nextState));
+    } catch {
+      // ignore
+    }
+    window.setTimeout(() => setReclaimToast(null), 2600);
+  };
 
   const spec = CASTLE_SIX_BUILDINGS.find((b) => b.key === selectedKey) ?? CASTLE_SIX_BUILDINGS[0]!;
   const level = getCastleBuildingLevel(player, selectedKey, castleExtraLevels);
@@ -125,385 +203,360 @@ export function CastleInteriorModal({
     ? getCastleBuildingUpgradePlan(activeCastleUpgrade.buildingKey, activeCastleUpgrade.fromLevel)
     : null;
 
+  const selectedPlot = selectedPlotKey ? RECLAIM_PLOTS.find((p) => p.key === selectedPlotKey) ?? null : null;
+  const selectedPlotLv = selectedPlot ? reclaimLevels[selectedPlot.key] ?? 0 : 0;
+  const totalReclaimedCount = Object.values(reclaimLevels).filter((v) => v > 0).length;
+  const canAffordSelectedBuilding =
+    !isMax &&
+    player.resources.food >= plan.food &&
+    player.resources.wood >= plan.wood &&
+    player.resources.iron >= plan.iron &&
+    player.resources.stone >= plan.stone;
+  const wounded = Math.max(0, player.woundedTroops ?? 0);
+
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-gradient-to-b from-[#17120A]/94 via-[#0E131D]/95 to-[#090D14]/96 p-2 pb-20 sm:p-4 sm:pl-24">
-      <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[4px] border-2 border-[#D4AF37]/75 shadow-[0_18px_64px_rgba(0,0,0,0.92)]">
-        {/* #4 내성 진입 장면 헤더 배너 (기존 6종 건물·업그레이드 로직 그대로 유지) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D4AF37]/40 bg-gradient-to-r from-[#261B0D]/98 via-[#192230]/98 to-[#171E2A]/98 px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2">
-              <span className="rounded bg-[#FACC15] px-2 py-0.5 text-[10px] font-black tracking-wider text-slate-950">
-                🏰 내성 장면
-              </span>
-              <Building2 className="h-4 w-4 text-[#DFC186]" />
-              <h2 className="text-sm font-black text-[#FEF08A]">
-                {player.nickname} 주성 내성 (군왕전 Lv.{player.buildings.hall ?? 1})
-              </h2>
-            </div>
-            <div className="flex border border-[#4A5B6E]/60 bg-[#141A22] text-xs">
-              {(
-                [
-                  { id: "CASTLE", label: "증축·징병" },
-                  { id: "OFFICERS", label: "관직·징세" },
-                  { id: "ACADEMY", label: "태학연구" },
-                  { id: "FORGE", label: "대장간" },
-                  { id: "MARKET", label: "시장" },
-                  { id: "POLICY", label: "탐방·정책" },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setTab(t.id);
-                  }}
-                  className={`px-3 py-1 font-bold transition ${
-                    tab === t.id ? "tactics-btn-gold" : "text-[#AEBBC9] hover:text-white"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+    <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#0E131B] select-none">
+      {/* 풀스크린 내성 파노라마 배경 (100vw × 100vh) */}
+      <div className="absolute inset-0">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/assets/scenes/castle-interior.jpg?v=3"
+          alt="주성 내성 전경"
+          className={`h-full w-full object-cover transition duration-300 ${tab === "CASTLE" ? "brightness-100" : "scale-[1.02] brightness-[0.38] blur-[2px]"}`}
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0C121A]/75 via-transparent to-[#0C121A]/85" />
+      </div>
+
+      {/* 상단 천하결전식 투명 HUD 바 */}
+      <header className="relative z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[#D4AF37]/35 bg-[#101620]/82 px-3 py-2 backdrop-blur-md sm:px-5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-1 rounded bg-gradient-to-r from-[#FACC15] to-[#D4AF37] px-2.5 py-0.5 text-[11px] font-black tracking-wider text-slate-950 shadow">
+            <Building2 className="h-3.5 w-3.5" />
+            내성
+          </span>
+          <h2 className="text-sm font-black text-[#FEF08A]">
+            {player.nickname} 주성 <span className="font-mono text-xs text-[#DFC186]">Lv.{player.buildings.hall ?? 1}</span>
+          </h2>
+          <span className="hidden rounded border border-emerald-400/40 bg-emerald-950/60 px-2 py-0.5 font-mono text-[10.5px] font-bold text-emerald-200 md:inline-block">
+            개간 {totalReclaimedCount}/{RECLAIM_PLOTS.length}
+          </span>
+          <div className="hidden items-center gap-2 rounded border border-[#BDA06E]/35 bg-[#141C28]/80 px-2.5 py-0.5 font-mono text-[11px] text-[#EFE7D6] lg:flex">
+            <span>🌾{Math.floor(player.resources.food).toLocaleString()}</span>
+            <span>🪵{Math.floor(player.resources.wood).toLocaleString()}</span>
+            <span>⛏{Math.floor(player.resources.iron).toLocaleString()}</span>
+            <span>🪨{Math.floor(player.resources.stone).toLocaleString()}</span>
           </div>
-          <div className="flex items-center gap-2">
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex overflow-hidden rounded-[3px] border border-[#BDA06E]/45 bg-[#121923]/90 text-[11px]">
+            {(
+              [
+                { id: "CASTLE", label: "전각·개간" },
+                { id: "OFFICERS", label: "관직·징세" },
+                { id: "ACADEMY", label: "태학" },
+                { id: "FORGE", label: "대장간" },
+                { id: "MARKET", label: "시장" },
+                { id: "POLICY", label: "정책" },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setTab(t.id);
+                }}
+                className={`px-2.5 py-1 font-bold transition sm:px-3 ${
+                  tab === t.id ? "tactics-btn-gold" : "text-[#C4D0DC] hover:bg-[#1E2938] hover:text-white"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onClose();
+            }}
+            className="inline-flex items-center gap-1.5 rounded-[3px] border border-[#F0D395]/75 bg-gradient-to-b from-[#1E3A5F] to-[#132640] px-3.5 py-1.5 text-xs font-black text-[#FEF08A] shadow-lg transition hover:brightness-115"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            출성
+          </button>
+        </div>
+      </header>
+
+      {/* 개간 토스트 알림 */}
+      {reclaimToast && (
+        <div className="pointer-events-none fixed left-1/2 top-16 z-50 -translate-x-1/2 rounded-full border border-[#FACC15]/80 bg-[#141C28]/95 px-4 py-1.5 text-xs font-black text-[#FEF08A] shadow-2xl backdrop-blur-md">
+          {reclaimToast}
+        </div>
+      )}
+
+      {/* 진행 중 증축 플로팅 배너 */}
+      {tab === "CASTLE" && activeCastleUpgrade && activeUpgradeSpec && activeUpgradePlan && (
+        <div className="relative z-20 mx-auto mt-2 flex items-center gap-3 rounded-full border border-amber-400/70 bg-[#1A160D]/90 px-4 py-1.5 text-xs shadow-xl backdrop-blur-md">
+          <span className="flex items-center gap-1.5 font-black text-[#FEF08A]">
+            <Clock className="h-3.5 w-3.5 text-amber-300" />
+            {activeUpgradeSpec.name} Lv.{activeUpgradeUpgradeLabel(activeCastleUpgrade)} ·{" "}
+            <span className="font-mono text-white">{activeUpgradeRemSec}초</span>
+          </span>
+          {onInstantFinishCastleUpgrade && (
             <button
               type="button"
               onClick={() => {
                 soundEngine.playClick();
-                onClose();
+                onInstantFinishCastleUpgrade();
               }}
-              className="rounded border border-sky-400/55 bg-sky-950/65 px-3 py-1 text-[11px] font-black text-sky-100 hover:bg-sky-900/75"
+              className="inline-flex items-center gap-1 rounded-full border border-emerald-400/70 bg-emerald-950/85 px-2.5 py-0.5 text-[10.5px] font-black text-emerald-100 hover:bg-emerald-900"
             >
-              출성
+              <Zap className="h-3 w-3 text-emerald-300" />
+              즉시완료
             </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
+          )}
         </div>
+      )}
 
-        <div className="flex-1 space-y-3 overflow-y-auto p-4">
-          {tab === "CASTLE" && (
-            <>
-              {/* 부대 현황 요약 */}
-              <div className="flex flex-wrap items-center gap-1.5 rounded-[3px] border border-[#4A5B6E]/60 bg-[#141A24] px-3 py-1.5 font-mono text-[11px]">
-                <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-200">
-                  대기 {squadSummary.idleCount}
-                </span>
-                <span className="rounded bg-emerald-950/70 px-2 py-0.5 text-emerald-200">
-                  주둔 {squadSummary.garrisonedCount}
-                </span>
-                <span className="rounded bg-sky-950/70 px-2 py-0.5 text-sky-200">
-                  행군 {squadSummary.marchingCount}
-                </span>
-                <span className="rounded bg-rose-950/70 px-2 py-0.5 text-rose-200">
-                  교전 {squadSummary.clashingCount}
-                </span>
-                {squadSummary.expeditionCount > 0 && (
-                  <span className="rounded bg-amber-950/70 px-2 py-0.5 text-amber-200">
-                    탐방 {squadSummary.expeditionCount}
+      {/* 메인 풀스크린 인터랙티브 내성 전각 + 개간 슬롯 레이어 */}
+      {tab === "CASTLE" ? (
+        <div className="relative z-10 flex-1">
+          {/* 6대 핵심 전각 직접 클릭 핫스팟 */}
+          {CASTLE_SIX_BUILDINGS.map((b) => {
+            const lv = getCastleBuildingLevel(player, b.key, castleExtraLevels);
+            const bPlan = getCastleBuildingUpgradePlan(b.key, lv);
+            const canUp =
+              lv < b.maxLevel &&
+              !activeCastleUpgrade &&
+              player.resources.food >= bPlan.food &&
+              player.resources.wood >= bPlan.wood &&
+              player.resources.iron >= bPlan.iron &&
+              player.resources.stone >= bPlan.stone;
+            const isSelected = selectedPlotKey === null && selectedKey === b.key;
+            const isUpgradingThis = activeCastleUpgrade?.buildingKey === b.key;
+            const pos = PANORAMA_BUILDING_POS[b.key];
+            return (
+              <button
+                key={b.key}
+                type="button"
+                style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
+                onClick={() => {
+                  soundEngine.playClick();
+                  setSelectedPlotKey(null);
+                  setSelectedKey(b.key);
+                }}
+                className={`group absolute -translate-x-1/2 -translate-y-1/2 rounded-[4px] border px-3 py-1.5 text-xs font-black shadow-[0_6px_20px_rgba(0,0,0,0.72)] backdrop-blur-md transition-all ${
+                  isSelected
+                    ? "tactics-btn-gold scale-110 border-[#FFF3C4] ring-2 ring-[#FACC15]/70"
+                    : isUpgradingThis
+                      ? "border-amber-400 bg-amber-950/92 text-amber-100"
+                      : "border-[#DFC186]/75 bg-[#121822]/88 text-[#FFF7E2] hover:scale-105 hover:border-[#FACC15]"
+                } ${canUp && !isSelected ? "animate-castle-hotspot-pulse" : ""}`}
+              >
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span>{b.shortName}</span>
+                  <span className={`rounded px-1.5 py-px font-mono text-[10.5px] ${isSelected ? "bg-black/25 text-slate-950" : "bg-[#2B2418] text-[#F0D395]"}`}>
+                    Lv.{lv}
                   </span>
-                )}
-              </div>
+                  {canUp && (
+                    <ArrowUp className={`h-3.5 w-3.5 ${isSelected ? "text-slate-950" : "text-emerald-300"}`} />
+                  )}
+                  {isUpgradingThis && (
+                    <span className="font-mono text-[10px] text-amber-300">{activeUpgradeRemSec}s</span>
+                  )}
+                </span>
+              </button>
+            );
+          })}
 
-              {/* 진행 중인 증축 */}
-              {activeCastleUpgrade && activeUpgradeSpec && activeUpgradePlan && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-amber-400/60 bg-amber-950/45 px-3 py-2 text-xs">
-                  <p className="flex items-center gap-1.5 font-black text-[#FEF08A]">
-                    <Clock className="h-4 w-4 text-amber-300" />
-                    {activeUpgradeSpec.name} Lv.{activeUpgradeUpgradeLabel(activeCastleUpgrade)} ·{" "}
-                    <span className="font-mono text-white">{activeUpgradeRemSec}초</span>
-                    {upgradeTiming.effectiveSpeed > 1 && (
-                      <span className="rounded bg-amber-400/20 px-1.5 py-px font-mono text-[10px] text-amber-200">
-                        {upgradeTiming.effectiveSpeed}x
+          {/* 4대 안뜰 공터 개간 슬롯 (천하결전식 성내 개간) */}
+          {RECLAIM_PLOTS.map((plot) => {
+            const lv = reclaimLevels[plot.key] ?? 0;
+            const isSelected = selectedPlotKey === plot.key;
+            const isReclaimed = lv > 0;
+            return (
+              <button
+                key={plot.key}
+                type="button"
+                style={{ left: `${plot.x}%`, top: `${plot.y}%` }}
+                onClick={() => {
+                  soundEngine.playClick();
+                  setSelectedPlotKey(plot.key);
+                }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-[4px] border px-2.5 py-1.5 text-[11px] font-black shadow-[0_6px_18px_rgba(0,0,0,0.68)] backdrop-blur-md transition-all ${
+                  isSelected
+                    ? "scale-110 border-emerald-300 bg-emerald-900/95 text-white ring-2 ring-emerald-400/70"
+                    : isReclaimed
+                      ? "border-emerald-400/75 bg-[#0F241D]/90 text-emerald-100 hover:scale-105"
+                      : "animate-castle-hotspot-pulse border-dashed border-[#FACC15]/85 bg-[#1D1910]/85 text-[#FEF08A] hover:scale-105 hover:bg-[#2A2315]/95"
+                }`}
+              >
+                <span className="flex items-center gap-1 whitespace-nowrap">
+                  {isReclaimed ? (
+                    <>
+                      <span>{plot.icon}</span>
+                      <span>{plot.shortName}</span>
+                      <span className="rounded bg-emerald-950 px-1 py-px font-mono text-[10px] text-emerald-300">
+                        Lv.{lv}
                       </span>
+                    </>
+                  ) : (
+                    <>
+                      <Hammer className="h-3 w-3 text-[#FACC15]" />
+                      <span>{plot.shortName} 개간</span>
+                    </>
+                  )}
+                </span>
+              </button>
+            );
+          })}
+
+          {/* 하단 플로팅 전각 증축 / 개간 / 빠른 징병 독 (파노라마 시야 보존) */}
+          <div className="absolute inset-x-3 bottom-3 z-20 mx-auto max-w-5xl rounded-[6px] border border-[#D4AF37]/60 bg-[#101620]/90 px-4 py-3 shadow-[0_14px_40px_rgba(0,0,0,0.85)] backdrop-blur-md">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              {selectedPlot ? (
+                <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-base">{selectedPlot.icon}</span>
+                      <span className="text-sm font-black text-[#FFF7E2]">{selectedPlot.name}</span>
+                      <span className="rounded border border-emerald-400/50 bg-emerald-950/60 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-200">
+                        {selectedPlotLv === 0 ? "미개간 공터" : `Lv.${selectedPlotLv}/${selectedPlot.maxLevel}`}
+                      </span>
+                    </div>
+                    <p className="text-xs text-emerald-300">
+                      {selectedPlotLv === 0
+                        ? `개간 시 성내 ${selectedPlot.resourceLabel} 산출 +${selectedPlot.bonusPerLv}/h 즉시 가동`
+                        : `현재 ${selectedPlot.resourceLabel} +${selectedPlot.bonusPerLv * selectedPlotLv}/h${selectedPlotLv < selectedPlot.maxLevel ? ` → 다음 +${selectedPlot.bonusPerLv * (selectedPlotLv + 1)}/h` : " (최고 등급)"}`}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={selectedPlotLv >= selectedPlot.maxLevel}
+                    onClick={() => handleReclaimOrUpgradePlot(selectedPlot)}
+                    className="tactics-btn-gold inline-flex items-center gap-1.5 rounded-[3px] px-5 py-2 text-xs font-black disabled:opacity-40"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {selectedPlotLv === 0 ? "개간하기" : selectedPlotLv >= selectedPlot.maxLevel ? "MAX" : `Lv.${selectedPlotLv + 1} 증축`}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Crown className="h-4 w-4 text-[#FACC15]" />
+                      <span className="text-sm font-black text-[#FFF7E2]">{spec.name}</span>
+                      <span className="rounded border border-[#DFC186]/55 bg-[#2A2316] px-2 py-0.5 font-mono text-[11px] font-bold text-[#F0D395]">
+                        Lv.{level}/{spec.maxLevel}
+                      </span>
+                      {!isMax && (
+                        <span className="rounded border border-sky-400/45 bg-sky-950/60 px-2 py-0.5 font-mono text-[10.5px] font-bold text-sky-200">
+                          ⏱ {upgradeTiming.effectiveSec}초
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11.5px] text-emerald-300">
+                      <strong>{formatCastleBuildingEffect(selectedKey, level)}</strong>
+                      {!isMax && <span className="text-amber-200"> → {formatCastleBuildingEffect(selectedKey, level + 1)}</span>}
+                    </p>
+                    {!isMax && (
+                      <p className="font-mono text-[11px] text-[#C8D1DC]">
+                        🌾{plan.food} · 🪵{plan.wood} · ⛏{plan.iron} · 🪨{plan.stone}
+                      </p>
                     )}
-                  </p>
-                  {onInstantFinishCastleUpgrade && (
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {selectedKey === "market" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setTab("MARKET");
+                        }}
+                        className="rounded border border-emerald-400/50 bg-emerald-950/60 px-3 py-2 text-[11px] font-bold text-emerald-200 hover:bg-emerald-900/70"
+                      >
+                        교역 ({Math.round(marketRatio * 100)}%)
+                      </button>
+                    )}
                     <button
                       type="button"
+                      disabled={isPending || isMax || Boolean(activeCastleUpgrade)}
                       onClick={() => {
-                        soundEngine.playClick();
-                        onInstantFinishCastleUpgrade();
+                        if (onStartCastleSixUpgrade) {
+                          onStartCastleSixUpgrade(selectedKey);
+                        } else {
+                          onUpgradeBuilding(spec.dbBuildingKey);
+                        }
                       }}
-                      className="inline-flex items-center gap-1 rounded border border-emerald-400/60 bg-emerald-950/75 px-3 py-1 text-[11px] font-black text-emerald-100 hover:bg-emerald-900/80"
+                      className={`tactics-btn-gold rounded-[3px] px-5 py-2 text-xs font-black disabled:opacity-40 ${canAffordSelectedBuilding ? "ring-1 ring-[#FEF08A]" : ""}`}
                     >
-                      <Zap className="h-3.5 w-3.5 text-emerald-300" />
-                      완료 (🪵{activeUpgradePlan.instantFinishWood} 🪨{activeUpgradePlan.instantFinishStone})
+                      {isMax ? "MAX" : activeCastleUpgrade ? "증축 중" : isPending ? "진행 중..." : "증축"}
                     </button>
-                  )}
+                  </div>
                 </div>
               )}
 
-              {/* B-5 · B-6: 내성 6종 건물 배치도 (군왕전 · 병영 · 연구소 · 성벽 · 창고 · 시장) */}
-              <div className="relative overflow-hidden rounded-[2px] border border-[#BDA06E]/45 bg-[#12171E]">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/assets/scenes/castle-interior.jpg?v=2"
-                  alt="주성 내성 6종 건물 배치도"
-                  className="block aspect-video w-full object-cover brightness-100"
-                />
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#12171E]/80 via-transparent to-[#12171E]/30" />
-                <div className="absolute inset-0">
-                  {CASTLE_SIX_BUILDINGS.map((b) => {
-                    const lv = getCastleBuildingLevel(player, b.key, castleExtraLevels);
-                    const isSelected = selectedKey === b.key;
-                    const isUpgradingThis = activeCastleUpgrade?.buildingKey === b.key;
+              {/* 빠른 예비병 징병 · 부상병 치료 바 */}
+              <div className="flex flex-wrap items-center gap-2 border-t border-[#4A5B6E]/45 pt-2 lg:border-l lg:border-t-0 lg:pl-3 lg:pt-0">
+                <div className="flex items-center gap-1.5">
+                  <Users className="h-3.5 w-3.5 text-emerald-300" />
+                  <span className="font-mono text-[11px] font-bold text-emerald-100">
+                    {player.reserveTroops.toLocaleString()}/{player.maxReserveTroops.toLocaleString()}
+                  </span>
+                  {[200, 1000].map((amt) => {
+                    const rCost = getRecruitTroopsCost(amt);
                     return (
                       <button
-                        key={b.key}
+                        key={amt}
                         type="button"
-                        style={{ left: `${(b.mapX / 600) * 100}%`, top: `${(b.mapY / 300) * 100}%` }}
-                        onClick={() => {
-                          soundEngine.playClick();
-                          setSelectedKey(b.key);
-                        }}
-                        className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-[3px] border px-3 py-1.5 text-[11px] font-bold shadow-lg backdrop-blur-md transition ${
-                          isSelected
-                            ? "tactics-btn-gold scale-110 border-[#F0D395]"
-                            : isUpgradingThis
-                              ? "border-amber-400 bg-amber-950/90 text-amber-100"
-                              : "border-[#DFC186]/55 bg-[#141A22]/90 text-[#EFE7D6] hover:scale-105"
-                        }`}
+                        disabled={isPending}
+                        onClick={() => onRecruitTroops(amt)}
+                        title={`식량 ${rCost.food} · 목재 ${rCost.wood} · 철 ${rCost.iron}`}
+                        className="rounded border border-emerald-400/50 bg-emerald-950/65 px-2 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-900/75 disabled:opacity-45"
                       >
-                        {b.shortName} <span className="font-mono">Lv.{lv}</span>
-                        {isUpgradingThis && (
-                          <span className="ml-1 font-mono text-[9.5px] text-amber-300">
-                            ({activeUpgradeRemSec}초)
-                          </span>
-                        )}
+                        +{amt}
                       </button>
                     );
                   })}
-                </div>
-              </div>
-
-              {/* 선택 건물 핵심 3지표: 레벨/시간 · 효과 · 비용 */}
-              <div className="flex flex-col justify-between gap-3 rounded-[2px] border border-[#BDA06E]/40 bg-[#141A22] p-3 sm:flex-row sm:items-center">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-black text-[#FFF7E2]">{spec.name}</span>
-                    <span className="rounded-[2px] border border-[#DFC186]/50 bg-[#2C261B] px-2 py-0.5 font-mono text-xs font-bold text-[#F0D395]">
-                      Lv.{level}/{spec.maxLevel}
-                    </span>
-                    {!isMax && (
-                      onStartCastleSixUpgrade ? (
-                        <span className="rounded border border-sky-400/45 bg-sky-950/55 px-2 py-0.5 font-mono text-[10.5px] font-bold text-sky-200">
-                          ⏱ {upgradeTiming.effectiveSec}초
-                          {upgradeTiming.effectiveSpeed > 1 ? ` (${upgradeTiming.effectiveSpeed}x)` : ""}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded border border-emerald-400/60 bg-emerald-950/70 px-2 py-0.5 text-[10.5px] font-black text-emerald-200">
-                          <Zap className="h-3 w-3 text-emerald-300" />
-                          즉시 완료
-                        </span>
-                      )
-                    )}
-                  </div>
-                  <p className="text-[11px] text-emerald-300">
-                    <strong>{formatCastleBuildingEffect(selectedKey, level)}</strong>
-                    {!isMax && (
-                      <span className="text-amber-200">
-                        {" "}→ {formatCastleBuildingEffect(selectedKey, level + 1)}
-                      </span>
-                    )}
-                  </p>
-                  {!isMax && (
-                    <p className="font-mono text-[11px] text-[#C8D1DC]">
-                      🌾{plan.food} · 🪵{plan.wood} · ⛏{plan.iron} · 🪨{plan.stone}
-                    </p>
-                  )}
-                </div>
-                <div className="flex shrink-0 flex-col gap-1.5">
-                  <button
-                    type="button"
-                    disabled={isPending || isMax || Boolean(activeCastleUpgrade)}
-                    onClick={() => {
-                      if (onStartCastleSixUpgrade) {
-                        onStartCastleSixUpgrade(selectedKey);
-                      } else {
-                        onUpgradeBuilding(spec.dbBuildingKey);
-                      }
-                    }}
-                    className="tactics-btn-gold rounded-[2px] px-5 py-2 text-xs font-black disabled:opacity-40"
-                  >
-                    {isMax ? "MAX" : activeCastleUpgrade ? "대기" : isPending ? "증축 중..." : "증축"}
-                  </button>
-                  {selectedKey === "market" && (
+                  {onEmergencyDraft && (
                     <button
                       type="button"
-                      onClick={() => {
-                        soundEngine.playClick();
-                        setTab("MARKET");
-                      }}
-                      className="rounded border border-emerald-400/50 bg-emerald-950/50 px-3 py-1 text-[10.5px] font-bold text-emerald-200 hover:bg-emerald-900/60"
+                      disabled={isPending}
+                      onClick={onEmergencyDraft}
+                      title="금화 150 · 예비병 +600"
+                      className="tactics-btn-gold rounded px-2 py-1 text-[11px] font-black disabled:opacity-45"
                     >
-                      교환 ({Math.round(marketRatio * 100)}%)
+                      동원
                     </button>
                   )}
                 </div>
-              </div>
-
-              {/* 군왕전 레벨별 핵심 해금 로드맵 (《삼국지: 천하결전》식 직관 마일스톤) */}
-              {(() => {
-                const hallLv = player.buildings.hall ?? 1;
-                const milestones = [
-                  { lv: 2, label: "영지 상한 확장", sub: "자원지 개척 가속" },
-                  { lv: 4, label: "제2군 편성 강화", sub: "예비병·보급 확대" },
-                  { lv: 6, label: "중급 공성 준비", sub: "성채 공략 본대" },
-                  { lv: 8, label: "제3군 완편 해금", sub: "3부대 동시 운용" },
-                ] as const;
-                const nextTarget = milestones.find((m) => hallLv < m.lv)?.lv ?? null;
-                return (
-                  <div className="rounded-[2px] border border-[#BDA06E]/35 bg-[#121822] px-3 py-2">
-                    <div className="mb-1.5 flex items-center justify-between text-[10.5px]">
-                      <span className="flex items-center gap-1 font-black text-[#F0D395]">
-                        <Crown className="h-3.5 w-3.5 text-amber-300" />
-                        군왕전 해금 로드맵
-                      </span>
-                      <span className="font-mono text-[10px] text-[#9EB0C4]">
-                        현재 Lv.{hallLv} {nextTarget ? `· 다음 목표 Lv.${nextTarget}` : "· 전 구간 달성"}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                      {milestones.map((m) => {
-                        const unlocked = hallLv >= m.lv;
-                        const isNext = nextTarget === m.lv;
-                        return (
-                          <div
-                            key={m.lv}
-                            className={`rounded-[2px] border px-2 py-1 text-[10px] ${
-                              unlocked
-                                ? "border-emerald-400/50 bg-emerald-950/35 text-emerald-100"
-                                : isNext
-                                  ? "border-amber-400/65 bg-amber-950/30 text-amber-100"
-                                  : "border-slate-700/60 bg-slate-900/50 text-slate-400"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between font-mono font-black">
-                              <span>Lv.{m.lv}</span>
-                              <span>{unlocked ? "✓ 달성" : isNext ? "★ 목표" : "잠금"}</span>
-                            </div>
-                            <p className="mt-0.5 truncate font-bold text-white/95">{m.label}</p>
-                            <p className="truncate text-[9px] opacity-80">{m.sub}</p>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <section className="rounded-[2px] border border-emerald-500/35 bg-emerald-950/25 p-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Users className="h-4 w-4 text-emerald-300" />
-                    <span className="font-mono text-xs font-bold text-white">
-                      예비병 {player.reserveTroops.toLocaleString()}/{player.maxReserveTroops.toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="flex gap-1.5">
-                    {[200, 500, 1000].map((amt) => {
-                      const rCost = getRecruitTroopsCost(amt);
-                      return (
-                        <button
-                          key={amt}
-                          type="button"
-                          disabled={isPending}
-                          onClick={() => onRecruitTroops(amt)}
-                          title={`식량 ${rCost.food} · 목재 ${rCost.wood} · 철 ${rCost.iron}`}
-                          className="rounded-[2px] border border-emerald-400/45 bg-emerald-900/45 px-2.5 py-1 text-xs font-bold text-emerald-200 hover:bg-emerald-800/55 disabled:opacity-50"
-                        >
-                          +{amt}
-                        </button>
-                      );
-                    })}
-                    {onEmergencyDraft && (
-                      <button
-                        type="button"
-                        disabled={isPending}
-                        onClick={onEmergencyDraft}
-                        title="금화 150 · 예비병 +600"
-                        className="tactics-btn-gold rounded-[2px] px-2.5 py-1 text-xs font-bold disabled:opacity-45"
-                      >
-                        동원 +600
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </section>
-
-              {/* 부상병 치료 */}
-              {(() => {
-                const wounded = Math.max(0, player.woundedTroops ?? 0);
-                return (
-                  <section
-                    className={`rounded-[2px] border p-2.5 transition ${
-                      wounded > 0
-                        ? "border-[#DFC186]/55 bg-gradient-to-r from-[#1E2733] via-[#1B252E] to-[#162028]"
-                        : "border-[#4A5B6E]/45 bg-[#151C24]"
-                    }`}
+                {wounded > 0 && (
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onHealWounded(Math.min(20000, wounded));
+                    }}
+                    title={`식량 ${getHealWoundedFoodCost(Math.min(20000, wounded)).toLocaleString()} 소모`}
+                    className="inline-flex items-center gap-1 rounded border border-amber-400/60 bg-amber-950/75 px-2.5 py-1 text-[11px] font-black text-amber-100 hover:bg-amber-900/80"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <HeartPulse
-                          className={`h-4 w-4 ${wounded > 0 ? "text-[#F0D395]" : "text-[#7D8E9E]"}`}
-                        />
-                        <span className="text-xs font-bold text-[#EFE7D6]">치료</span>
-                        <span
-                          className={`rounded-[2px] border px-2 py-0.5 font-mono text-[11px] font-bold ${
-                            wounded > 0
-                              ? "border-[#DFC186]/60 bg-[#2D2618] text-[#F0D395]"
-                              : "border-[#4A5B6E]/60 bg-[#1A222C] text-[#9EB0C4]"
-                          }`}
-                        >
-                          {wounded.toLocaleString()}명 (🌾1:1)
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {[200, 500].map((amt) => {
-                          const targetAmt = Math.min(amt, wounded);
-                          return (
-                            <button
-                              key={amt}
-                              type="button"
-                              disabled={isPending || wounded <= 0}
-                              onClick={() => {
-                                soundEngine.playClick();
-                                onHealWounded(targetAmt);
-                              }}
-                              title={`식량 ${getHealWoundedFoodCost(targetAmt).toLocaleString()} 소모`}
-                              className="rounded-[2px] border border-[#BDA06E]/55 bg-[#202935] px-2.5 py-1 text-xs font-bold text-[#EFE7D6] hover:border-[#F0D395] hover:bg-[#293444] disabled:opacity-40"
-                            >
-                              +{amt}
-                            </button>
-                          );
-                        })}
-                        <button
-                          type="button"
-                          disabled={isPending || wounded <= 0}
-                          onClick={() => {
-                            soundEngine.playClick();
-                            onHealWounded(Math.min(20000, wounded));
-                          }}
-                          title={`식량 ${getHealWoundedFoodCost(Math.min(20000, wounded)).toLocaleString()} 소모`}
-                          className="tactics-btn-gold rounded-[2px] px-3 py-1 text-xs font-bold disabled:opacity-40"
-                        >
-                          전체
-                        </button>
-                      </div>
-                    </div>
-                  </section>
-                );
-              })()}
-            </>
-          )}
+                    <HeartPulse className="h-3.5 w-3.5 text-amber-300" />
+                    치료 {wounded}
+                  </button>
+                )}
+                <span className="hidden font-mono text-[10px] text-[#9EB0C4] xl:inline">
+                  대기{squadSummary.idleCount}·행군{squadSummary.marchingCount}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="relative z-10 flex-1 overflow-y-auto p-4">
+          <div className="mx-auto max-w-4xl space-y-3 rounded-[6px] border border-[#D4AF37]/55 bg-[#121822]/92 p-4 shadow-2xl backdrop-blur-md">
 
           {tab === "OFFICERS" && onCollectTax && onAssignOfficer && (
             <OfficersAndTaxPanel
@@ -661,8 +714,9 @@ export function CastleInteriorModal({
               </div>
             </div>
           )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

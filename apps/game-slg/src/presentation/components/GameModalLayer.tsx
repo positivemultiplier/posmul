@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { CloudMistTransition } from "./CloudMistTransition";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import type { GuestAiWarlordTrustState } from "@/application/guest-local-engine";
@@ -335,6 +336,44 @@ export function GameModalLayer({
   onCloseCastle,
   onCloseModal,
 }: GameModalLayerProps) {
+  // 천하결전식 운무(연기) 내성 입장·출성 전환 상태
+  const [renderedCastleOpen, setRenderedCastleOpen] = useState(false);
+  const [mistNonce, setMistNonce] = useState(0);
+  const [mistLabel, setMistLabel] = useState<string>("내성 입장");
+  const pendingMistActionRef = useRef<"OPEN" | "CLOSE" | null>(null);
+
+  useEffect(() => {
+    if (modal === "CASTLE" && !renderedCastleOpen && pendingMistActionRef.current !== "OPEN") {
+      pendingMistActionRef.current = "OPEN";
+      setMistLabel("내성 입장");
+      setMistNonce((n) => n + 1);
+    } else if (modal !== "CASTLE" && renderedCastleOpen && pendingMistActionRef.current !== "CLOSE") {
+      setRenderedCastleOpen(false);
+    }
+  }, [modal, renderedCastleOpen]);
+
+  const handleExitCastleWithMist = useCallback(() => {
+    if (pendingMistActionRef.current === "CLOSE") return;
+    pendingMistActionRef.current = "CLOSE";
+    setMistLabel("천하 출성");
+    setMistNonce((n) => n + 1);
+  }, []);
+
+  const handleMistMidpoint = useCallback(() => {
+    const act = pendingMistActionRef.current;
+    if (act === "OPEN") {
+      setRenderedCastleOpen(true);
+    } else if (act === "CLOSE") {
+      setRenderedCastleOpen(false);
+      onCloseCastle();
+    }
+  }, [onCloseCastle]);
+
+  const handleMistComplete = useCallback(() => {
+    pendingMistActionRef.current = null;
+    setMistNonce(0);
+  }, []);
+
   // 4대 핵심 모달(내성·부대·등용·동맹) + 직업 모달 백그라운드 프리페치 → 클릭 시 0ms 즉각 오픈
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -349,7 +388,14 @@ export function GameModalLayer({
 
   return (
     <>
-      {modal === "CASTLE" && snapshot.myPlayer && (
+      <CloudMistTransition
+        triggerNonce={mistNonce}
+        label={mistLabel}
+        onMidpoint={handleMistMidpoint}
+        onComplete={handleMistComplete}
+      />
+
+      {renderedCastleOpen && snapshot.myPlayer && (
         <CastleInteriorModal
           season={snapshot.season}
           player={snapshot.myPlayer}
@@ -376,7 +422,7 @@ export function GameModalLayer({
           onAssignOfficer={onAssignOfficer}
           onResearchAcademy={sprint6.handleResearchAcademy}
           onForgeOrEnhance={sprint6.handleForgeOrEnhance}
-          onClose={onCloseCastle}
+          onClose={handleExitCastleWithMist}
         />
       )}
 

@@ -205,3 +205,43 @@ body {
     inset 0 0 0 1px rgba(255, 238, 198, 0.14),
     0 6px 16px rgba(0, 0, 0, 0.45);
 }
+
+/* 천하결전식 운무(연기) 내성↔월드맵 화면 전환 (60fps GPU 가속) */
+@keyframes cloudMistSweepLeft {
+  0% { opacity: 0; transform: translate3d(-48%, 0, 0) scale(1.12); }
+  36% { opacity: 0.98; transform: translate3d(-2%, 0, 0) scale(1.04); }
+  52% { opacity: 0.98; transform: translate3d(0%, 0, 0) scale(1.02); }
+  100% { opacity: 0; transform: translate3d(-52%, -4%, 0) scale(1.18); }
+}
+
+@keyframes cloudMistSweepRight {
+  0% { opacity: 0; transform: translate3d(48%, 0, 0) scale(1.12); }
+  36% { opacity: 0.98; transform: translate3d(2%, 0, 0) scale(1.04); }
+  52% { opacity: 0.98; transform: translate3d(0%, 0, 0) scale(1.02); }
+  100% { opacity: 0; transform: translate3d(52%, 4%, 0) scale(1.18); }
+}
+
+@keyframes cloudMistVeilCenter {
+  0% { opacity: 0; transform: scale(0.94); }
+  38% { opacity: 0.96; transform: scale(1.02); }
+  54% { opacity: 0.92; transform: scale(1.04); }
+  100% { opacity: 0; transform: scale(1.14); }
+}
+
+@keyframes castleHotspotPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.55); }
+  50% { box-shadow: 0 0 0 8px rgba(250, 204, 21, 0); }
+}
+
+.animate-cloud-mist-left {
+  animation: cloudMistSweepLeft 0.74s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.animate-cloud-mist-right {
+  animation: cloudMistSweepRight 0.74s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.animate-cloud-mist-center {
+  animation: cloudMistVeilCenter 0.74s ease-in-out forwards;
+}
+.animate-castle-hotspot-pulse {
+  animation: castleHotspotPulse 1.9s ease-in-out infinite;
+}

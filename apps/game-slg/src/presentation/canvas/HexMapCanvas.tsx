@@ -202,12 +202,29 @@ export function HexMapCanvas({
 
   // Ref 기반 60fps 물리 카메라 상태 (React state 과다 리렌더 원천 제거)
   const cameraRef = useRef<MutableCameraState>(createInitialCamera());
+  const hasAutoFocusedHomeRef = useRef<boolean>(false);
   const velocityRef = useRef<{ vx: number; vy: number }>({ vx: 0, vy: 0 });
   const targetCamRef = useRef<TargetCameraState | null>(null);
   const preStrategicZoomRef = useRef<number>(1.0);
   const lastZoomTierRef = useRef<MapZoomTier>("DEFAULT");
   const lastEmittedZoomPctRef = useRef<number>(100);
   const lastHomeProximityRef = useRef<boolean>(false);
+
+  // 접속 직후 내 주성(2×2 중심) 즉시 포커스 — "내 주성이 어디 있지?" 해소
+  useEffect(() => {
+    if (hasAutoFocusedHomeRef.current || !myPlayerId || players.length === 0) return;
+    const me = players.find((p) => p.id === myPlayerId);
+    if (!me) return;
+    hasAutoFocusedHomeRef.current = true;
+    const p0 = new HexCoord(me.homeQ, me.homeR).toPixel(HEX_SIZE);
+    const p1 = new HexCoord(me.homeQ + 1, me.homeR + 1).toPixel(HEX_SIZE);
+    const cx = (p0.x + p1.x) * 0.5;
+    const cy = (p0.y + p1.y) * 0.5;
+    const zoom = 1.08;
+    cameraRef.current = { x: -cx * zoom, y: -cy * zoom * ISO_Y, zoom };
+    targetCamRef.current = null;
+    dirtyRef.current = true;
+  }, [myPlayerId, players]);
   const myHomeLabelRectRef = useRef<{
     readonly x: number;
     readonly y: number;

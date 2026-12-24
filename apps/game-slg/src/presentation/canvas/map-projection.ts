@@ -156,23 +156,27 @@ export function drawCityFortressRampart(
   g.poly(flatOuter, true).stroke({ width: 1.5, color: bannerColorNum, alpha: 0.5 });
 }
 
-/** 중원 성채 간 황토·석조 대도로망 (3단 자연 블렌딩) */
+/** 중원 성채 간 자연스러운 곡선 황토 오솔길 (초원 지형과 부드럽게 블렌딩) */
 export function drawImperialRoadNetwork(
   g: PIXI.Graphics,
   segments: ReadonlyArray<readonly [{ readonly x: number; readonly y: number }, { readonly x: number; readonly y: number }]>
 ): void {
-  for (const [p1, p2] of segments) {
-    g.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y);
-  }
-  g.stroke({ width: 10.5, color: 0x5d4c32, alpha: 0.42, cap: "round" });
+  const drawCurvedPath = (p1: { readonly x: number; readonly y: number }, p2: { readonly x: number; readonly y: number }, idx: number) => {
+    const mx = (p1.x + p2.x) * 0.5;
+    const my = (p1.y + p2.y) * 0.5;
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const bend = (idx % 2 === 0 ? 1 : -1) * 0.08;
+    const cx = mx - dy * bend;
+    const cy = my + dx * bend;
+    g.moveTo(p1.x, p1.y).quadraticCurveTo(cx, cy, p2.x, p2.y);
+  };
 
-  for (const [p1, p2] of segments) {
-    g.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y);
-  }
-  g.stroke({ width: 6.2, color: 0xc2ab7e, alpha: 0.54, cap: "round" });
+  // 외곽 부드러운 흙길 가장자리 (자연 블렌딩)
+  segments.forEach(([p1, p2], idx) => drawCurvedPath(p1, p2, idx));
+  g.stroke({ width: 9.0, color: 0x6b5b3e, alpha: 0.16, cap: "round" });
 
-  for (const [p1, p2] of segments) {
-    g.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y);
-  }
-  g.stroke({ width: 2.2, color: 0xe6d4a8, alpha: 0.48, cap: "round" });
+  // 중앙 은은한 황토길
+  segments.forEach(([p1, p2], idx) => drawCurvedPath(p1, p2, idx));
+  g.stroke({ width: 4.2, color: 0xbba57a, alpha: 0.22, cap: "round" });
 }
