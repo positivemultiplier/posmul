@@ -126,15 +126,15 @@ function HeroWarCard({
               {TROOP_LABELS[unit.troopType].slice(0, 1)}
             </span>
           </div>
-          <div className="flex flex-col items-end gap-0.5">
+          <div className="flex items-center gap-1">
+            {isMvp && (
+              <span className="whitespace-nowrap rounded-[2px] border border-amber-300/90 bg-amber-950/92 px-1 py-px text-[8px] font-black leading-none text-[#FEF08A] shadow">
+                MVP
+              </span>
+            )}
             <span className="font-serif text-xs font-black italic text-[#F3DCA8] drop-shadow">
               {gradeLabel}
             </span>
-            {isMvp && (
-              <span className="rounded-[2px] border border-amber-300/90 bg-amber-950/90 px-1 py-px text-[8px] font-black text-[#FEF08A] shadow">
-                👑 MVP
-              </span>
-            )}
           </div>
         </div>
 
