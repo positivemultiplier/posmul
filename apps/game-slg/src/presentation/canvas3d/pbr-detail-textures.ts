@@ -18,10 +18,10 @@ export const GRAPHICS_QUALITY_PRESETS: Record<GraphicsQualityLevel, GraphicsQual
     level: "LOW",
     label: "하 (절전)",
     shortLabel: "하",
-    dprCap: 0.85,
+    dprCap: 0.75,
     shadowMapSize: 256,
     shadowsEnabled: false,
-    pbrDetailStrength: 0.2,
+    pbrDetailStrength: 0.0,
     treeDensityRatio: 0.25,
   },
   MEDIUM: {

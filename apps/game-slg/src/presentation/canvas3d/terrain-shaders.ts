@@ -107,12 +107,12 @@ float vnoise(vec2 p) {
 
 float fbm(vec2 p) {
   float v = 0.0;
-  float a = 0.5;
+  float a = 0.58;
   mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 2; i++) {
     v += a * vnoise(p);
     p = rot * p * 2.05;
-    a *= 0.5;
+    a *= 0.48;
   }
   return v;
 }
@@ -125,6 +125,10 @@ float sampleShadow(vec4 lightSpacePos, float ndotl) {
     return 1.0;
   }
   float bias = max(0.0024 * (1.0 - ndotl), 0.0009);
+  if (uPbrDetailStrength < 0.8) {
+    float depth = texture(uShadowMap, proj.xy).r;
+    return (proj.z - bias <= depth) ? 1.0 : 0.0;
+  }
   vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
   float lit = 0.0;
   for (int x = -1; x <= 1; x++) {
@@ -157,12 +161,15 @@ void main() {
   float slope = 1.0 - clamp(baseN.y, 0.0, 1.0);
 
   float macroNoise = fbm(vWorldPos.xz * 0.055);
-  float medNoise = fbm(vWorldPos.xz * 0.28);
+  float medNoise = vnoise(vWorldPos.xz * 0.28);
   float microNoise = vnoise(vWorldPos.xz * 2.1);
-  // P3: 512px Mipmapped Procedural PBR Detail Atlas (R=grass grain, G=rock crag, B=roughness, A=AO)
-  vec4 detMacro = texture(uDetailTex, vWorldPos.xz * 0.22);
-  vec4 detMicro = texture(uDetailTex, vWorldPos.xz * 0.88);
-  vec4 pbrDet = mix(vec4(0.5, 0.5, 0.75, 1.0), detMacro * 0.58 + detMicro * 0.42, uPbrDetailStrength);
+  // P3: 512px Mipmapped Procedural PBR Detail Atlas (skipped on LOW preset for max FPS)
+  vec4 pbrDet = vec4(0.5, 0.5, 0.75, 1.0);
+  if (uPbrDetailStrength > 0.05) {
+    vec4 detMacro = texture(uDetailTex, vWorldPos.xz * 0.22);
+    vec4 detMicro = texture(uDetailTex, vWorldPos.xz * 0.88);
+    pbrDet = mix(pbrDet, detMacro * 0.58 + detMicro * 0.42, uPbrDetailStrength);
+  }
 
   // Vertical erosion gullies carved down steep cliff flanks (Cheonha-style crag creases)
   float strata = vnoise(vec2(vWorldPos.x * 0.5 + vWorldPos.z * 0.35, h * 2.6));

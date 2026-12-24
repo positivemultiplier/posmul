@@ -223,8 +223,11 @@ export function ContinentWorldCanvas({
           onStrategicRef.current?.(t.zoomStage >= 4);
           const { tier, zoom } = zoomDistToTier(t.zoomDistance);
           onZoomTierRef.current?.(tier, zoom);
-          // P3.6: 저사양/내장 GPU 자동 FPS 보호 (2회 연속 18 FPS 미만이면 자동으로 그래픽 단계 하향)
-          if (t.fps > 0 && t.fps < 18) {
+          // P3.6: 저사양/내장 GPU 자동 FPS 보호 (12 FPS 미만 시 즉시, 18 FPS 미만 2회 연속 시 자동 하향)
+          if (t.fps > 0 && t.fps < 12) {
+            lowFpsStreakRef.current = 0;
+            setGraphicsQuality((curr) => (curr === "HIGH" ? "MEDIUM" : curr === "MEDIUM" ? "LOW" : curr));
+          } else if (t.fps > 0 && t.fps < 18) {
             lowFpsStreakRef.current += 1;
             if (lowFpsStreakRef.current >= 2) {
               lowFpsStreakRef.current = 0;
