@@ -3778,7 +3778,7 @@ export function GameViewportClient({
             prepCompletedReady={loopPrepCompletedReady}
             currentStamina={loopStamina}
             currentTroops={loopTroops}
-            totalBattlesFought={loopTotalBattles}
+            totalBattlesFought={Math.max(loopTotalBattles, snapshot.myBattleReports.length)}
             totalLosses={loopTotalLosses}
             phaseEndsAtMs={loopPhaseEndsAtMs}
             defeatReturnEndsAtMs={loopDefeatReturnEndsAtMs}
@@ -4586,11 +4586,17 @@ export function GameViewportClient({
           isGuestPreview ? guestPlay.handleDonateAllianceTech : s5.handleDonateAllianceTech
         }
         onUpdateAllianceNotice={s5.handleUpdateAllianceNotice}
-        onSaveSquad={(params) =>
-          isGuestPreview
-            ? guestPlay.handleSaveSquad(params)
-            : runAction(() => configureSquadAction(params), "부대 편성 및 전술 진형이 저장되었습니다.")
-        }
+        onSaveSquad={(params) => {
+          if (isGuestPreview) {
+            guestPlay.handleSaveSquad(params);
+            return;
+          }
+          threeLaneLocalOverlayRef.current.squadTroopsById[params.squadId] = params.assignTroops;
+          runAction(
+            () => configureSquadAction(params),
+            "부대 편성 및 전술 진형이 저장되었습니다."
+          );
+        }}
         onUpgradeGeneral={(params) =>
           isGuestPreview
             ? guestPlay.handleUpgradeGeneral(params)

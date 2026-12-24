@@ -503,8 +503,8 @@ export function FirstSessionLoopOverlay({
   const isSecondChain = step.startsWith("SECOND_CHAIN_");
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[82px] z-[26] flex justify-center px-2.5 sm:bottom-[76px] sm:px-3 md:pl-[340px] md:pr-24">
-      <div className="pointer-events-auto max-h-[44vh] w-full max-w-xl overflow-y-auto rounded-xl border border-amber-400/65 bg-[#101620]/96 px-3.5 py-2.5 text-xs text-slate-100 shadow-[0_12px_36px_rgba(0,0,0,0.85)] backdrop-blur-md">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[82px] z-[26] flex justify-center px-2.5 sm:bottom-[76px] sm:px-3 md:pl-[260px] md:pr-[240px]">
+      <div className="pointer-events-auto max-h-[44vh] w-full max-w-lg overflow-y-auto rounded-xl border border-amber-400/65 bg-[#101620]/96 px-3.5 py-2.5 text-xs text-slate-100 shadow-[0_12px_36px_rgba(0,0,0,0.85)] backdrop-blur-md">
         {/* 상단 진행 헤더 (용어: 병력 통일 + 자원 소비/보상 내역 배지) */}
         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/70 pb-1.5">
           <div className="flex flex-wrap items-center gap-2">

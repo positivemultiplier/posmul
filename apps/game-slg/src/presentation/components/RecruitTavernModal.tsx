@@ -289,7 +289,9 @@ export function RecruitTavernModal({
                 type="button"
                 onClick={() => setTab("SUMMON")}
                 className={`px-3 py-1 font-bold transition ${
-                  tab === "SUMMON" ? "tactics-btn-gold" : "text-[#AEBBC9] hover:text-white"
+                  tab === "SUMMON"
+                    ? "tactics-btn-gold !text-[#1A1308]"
+                    : "text-[#DCE6F0] hover:bg-[#222C38] hover:text-white"
                 }`}
               >
                 등용
@@ -298,7 +300,9 @@ export function RecruitTavernModal({
                 type="button"
                 onClick={() => setTab("CODEX")}
                 className={`flex items-center gap-1 px-3 py-1 font-bold transition ${
-                  tab === "CODEX" ? "tactics-btn-gold" : "text-[#AEBBC9] hover:text-white"
+                  tab === "CODEX"
+                    ? "tactics-btn-gold !text-[#1A1308]"
+                    : "text-[#DCE6F0] hover:bg-[#222C38] hover:text-white"
                 }`}
               >
                 <BookOpen className="h-3.5 w-3.5" />

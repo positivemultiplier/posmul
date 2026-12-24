@@ -449,9 +449,24 @@ export function SquadBarracksModal({
                     <div className="space-y-1.5 sm:col-span-7">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-[#B6C3D1]">병력</span>
-                        <span className="font-mono font-semibold text-[#FFF7E2]">
-                          {assignTroops.toLocaleString()}/{current.maxTroops.toLocaleString()}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-semibold text-[#FFF7E2]">
+                            {assignTroops.toLocaleString()}/{current.maxTroops.toLocaleString()}
+                          </span>
+                          {assignTroops < maxAssignable && (
+                            <button
+                              type="button"
+                              disabled={isPending || current.status === "MARCHING"}
+                              onClick={() => {
+                                soundEngine.playClick();
+                                setAssignTroops(maxAssignable);
+                              }}
+                              className="rounded-[2px] border border-emerald-400/70 bg-emerald-950/75 px-1.5 py-0.5 text-[10px] font-black text-emerald-200 transition hover:bg-emerald-900/80 disabled:opacity-40"
+                            >
+                              ⚡ 만충
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <div className="h-1.5 w-full overflow-hidden bg-[#12171E]">
                         <div
@@ -463,10 +478,10 @@ export function SquadBarracksModal({
                         type="range"
                         min={0}
                         max={maxAssignable}
-                        step={100}
+                        step={10}
                         value={Math.min(assignTroops, maxAssignable)}
                         onChange={(e) => setAssignTroops(Number(e.target.value))}
-                        className="h-1 w-full cursor-pointer accent-[#DFC186]"
+                        className="h-2 w-full cursor-pointer accent-[#DFC186]"
                       />
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-[#9EB0C4]">

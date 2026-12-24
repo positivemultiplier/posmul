@@ -166,6 +166,7 @@ export function BattleWarReportView({
         {tab === "REPLAY" && (
           <BattleReplayStage
             report={report}
+            telemetry={telemetry}
             rounds={rounds}
             generals={generals}
             effectiveIdx={effectiveIdx}

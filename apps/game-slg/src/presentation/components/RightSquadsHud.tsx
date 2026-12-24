@@ -122,18 +122,23 @@ export function RightSquadsHud({
           }
         };
 
+        const troopsCount = squad?.troopsCount ?? 0;
+        const maxTroops = Math.max(1, squad?.maxTroops ?? 1000);
+        const troopsPct = Math.max(0, Math.min(100, Math.round((troopsCount / maxTroops) * 100)));
+        const isDamaged = Boolean(squad?.commanderPgId) && troopsCount < maxTroops;
+
         return (
           <div key={key} className="flex flex-col items-center">
             <button
               type="button"
               onClick={handlePortraitClick}
-              aria-label={`${displayName} · 체력 ${stamina}/100 · ${statusLabel}`}
+              aria-label={`${displayName} · 병력 ${troopsCount}/${maxTroops} · 체력 ${stamina}/100 · ${statusLabel}`}
               className="group relative flex flex-col items-center focus:outline-none"
             >
               <span className="pointer-events-none invisible absolute right-full top-1/2 z-50 mr-2 -translate-y-1/2 whitespace-nowrap rounded border border-[#DFC186]/70 bg-[#0E141D]/95 px-2 py-1 text-[10px] font-bold text-[#FFF7E2] opacity-0 shadow-[0_4px_16px_rgba(0,0,0,0.85)] transition-opacity duration-150 group-hover:visible group-hover:opacity-100">
                 {squad && !squad.commanderPgId
                   ? `${displayName} · 미편성 · 클릭해 부대 편성`
-                  : `${displayName} · ⚡${stamina} · ${statusLabel}`}
+                  : `${displayName} · ⚔${troopsCount.toLocaleString()}/${maxTroops.toLocaleString()} · ⚡${stamina} · ${statusLabel}`}
               </span>
               <div
                 className={`relative h-11 w-11 overflow-hidden rounded-full border-2 bg-[#171F28] shadow-[0_4px_12px_rgba(0,0,0,0.8)] transition group-hover:scale-105 ${
@@ -179,6 +184,29 @@ export function RightSquadsHud({
                     }`
                   : ""}
               </span>
+
+              {/* 병력바 (손실 시 즉시 가시화) */}
+              {squad?.commanderPgId && (
+                <div className="mt-0.5 flex flex-col items-center">
+                  <div className="h-1.5 w-11 overflow-hidden rounded-full border border-black/70 bg-[#121822]">
+                    <div
+                      className={`h-full transition-all ${
+                        troopsPct >= 75
+                          ? "bg-[#E0C078]"
+                          : troopsPct >= 40
+                            ? "bg-amber-400"
+                            : "bg-rose-500"
+                      }`}
+                      style={{ width: `${troopsPct}%` }}
+                    />
+                  </div>
+                  {isDamaged && (
+                    <span className="font-mono text-[8.5px] font-bold leading-none text-amber-200 drop-shadow">
+                      {troopsCount.toLocaleString()}
+                    </span>
+                  )}
+                </div>
+              )}
 
               {/* 체력바 (숫자 제거하고 컬러 바로 심플하게 · 수치는 툴팁) */}
               <div className="mt-0.5 h-1.5 w-11 overflow-hidden rounded-full border border-black/70 bg-[#121822]">

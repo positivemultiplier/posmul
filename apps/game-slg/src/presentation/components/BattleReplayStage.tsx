@@ -17,6 +17,7 @@ import {
 import type {
   BattleReportEntity,
   BattleRoundLog,
+  BattleTelemetry,
   GeneralEntity,
   StatusEffectCode,
 } from "@/domain/entities/game-models";
@@ -158,6 +159,7 @@ function computeActiveStatuses(
 
 interface BattleReplayStageProps {
   readonly report: BattleReportEntity;
+  readonly telemetry?: BattleTelemetry | null;
   readonly rounds: ReadonlyArray<BattleRoundLog>;
   readonly generals?: ReadonlyArray<GeneralEntity>;
   readonly effectiveIdx: number;
@@ -176,6 +178,7 @@ interface BattleReplayStageProps {
 /** 3vs3 시네마틱 전투 리플레이 스테이지 (무장 초상화 · 누적 딜량 · 콤보 폭발 컷인 · 결정적 한 수 점프) */
 export function BattleReplayStage({
   report,
+  telemetry = null,
   rounds,
   generals = [],
   effectiveIdx,
@@ -193,11 +196,23 @@ export function BattleReplayStage({
   const last = rounds[rounds.length - 1];
   const estStartAtk = (last?.attackerTroopsAfter ?? 0) + report.attackerLosses;
   const estStartDef = (last?.defenderTroopsAfter ?? 0) + report.defenderLosses;
-  const maxAtk = Math.max(100, estStartAtk, ...rounds.map((r) => r.attackerTroopsAfter));
-  const maxDef = Math.max(100, estStartDef, ...rounds.map((r) => r.defenderTroopsAfter));
+  const maxAtk = Math.max(
+    1,
+    telemetry?.attacker.initialTroops ?? Math.max(100, estStartAtk, ...rounds.map((r) => r.attackerTroopsAfter))
+  );
+  const maxDef = Math.max(
+    1,
+    telemetry?.defender.initialTroops ?? Math.max(100, estStartDef, ...rounds.map((r) => r.defenderTroopsAfter))
+  );
 
-  const curAtk = activeStep ? activeStep.attackerTroopsAfter : maxAtk;
-  const curDef = activeStep ? activeStep.defenderTroopsAfter : maxDef;
+  const rawCurAtk = activeStep ? activeStep.attackerTroopsAfter : maxAtk;
+  const rawCurDef = activeStep ? activeStep.defenderTroopsAfter : maxDef;
+  const curAtk = isFinalStep
+    ? Math.max(0, maxAtk - report.attackerLosses)
+    : Math.max(0, Math.min(maxAtk, rawCurAtk));
+  const curDef = isFinalStep
+    ? Math.max(0, maxDef - report.defenderLosses)
+    : Math.max(0, Math.min(maxDef, rawCurDef));
   const atkPct = Math.max(0, Math.min(100, Math.round((curAtk / maxAtk) * 100)));
   const defPct = Math.max(0, Math.min(100, Math.round((curDef / maxDef) * 100)));
 
@@ -209,6 +224,12 @@ export function BattleReplayStage({
     }
     return m;
   }, [generals]);
+  const lookupPortrait = (rawName: string): string | null => {
+    const exact = portraitByName.get(rawName);
+    if (exact) return exact;
+    const stripped = rawName.replace(/\s*\([^)]*\)\s*$/, "").trim();
+    return portraitByName.get(stripped) ?? null;
+  };
 
   const atkUnits = extractSideGenerals(rounds, "ATTACKER", ["주장", "부장 1", "부장 2"]);
   const defUnits = extractSideGenerals(rounds, "DEFENDER", ["수비 선봉", "수비 중군", "수비 후위"]);
@@ -345,7 +366,7 @@ export function BattleReplayStage({
           <div className="mt-2 grid grid-cols-3 gap-1.5">
             {atkUnits.map((name, idx) => {
               const acting = activeStep?.actor === "ATTACKER" && activeStep.generalName === name;
-              const portrait = portraitByName.get(name);
+              const portrait = lookupPortrait(name);
               const unitOut = runningStats.get(`ATTACKER:${name}`);
               return (
                 <div
@@ -357,13 +378,14 @@ export function BattleReplayStage({
                   }`}
                   title={name}
                 >
-                  <div className="relative h-9 w-9 overflow-hidden rounded-full border border-[#DFC186]/65 bg-[#0F151D]">
+                  <div className="relative h-9 w-9 overflow-hidden rounded-full border border-[#DFC186]/65 bg-[#1B2430]">
                     {portrait ? (
                       /* eslint-disable-next-line @next/next/no-img-element */
                       <img
                         src={portrait}
                         alt={name}
-                        className="h-full w-full object-cover object-[50%_18%]"
+                        loading="eager"
+                        className="h-full w-full object-cover object-top"
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center text-[#DFC186]/75">
@@ -509,7 +531,7 @@ export function BattleReplayStage({
           <div className="mt-2 grid grid-cols-3 gap-1.5">
             {defUnits.map((name, idx) => {
               const acting = activeStep?.actor === "DEFENDER" && activeStep.generalName === name;
-              const portrait = portraitByName.get(name);
+              const portrait = lookupPortrait(name);
               const unitOut = runningStats.get(`DEFENDER:${name}`);
               return (
                 <div

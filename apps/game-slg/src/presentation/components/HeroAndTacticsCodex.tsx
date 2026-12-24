@@ -81,9 +81,13 @@ export function HeroAndTacticsCodex({
       <div className="space-y-2 border-b border-[#BDA06E]/25 pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold tracking-wide text-[#EFE7D6]">{title}</span>
+            <span className="text-sm font-semibold tracking-wide text-[#EFE7D6]">
+              {subTab === "TACTICS" ? "전법 도감" : title}
+            </span>
             <span className="rounded border border-emerald-400/45 bg-emerald-950/55 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-200">
-              시즌 1 삼국지 로스터 {allGenerals.length}/27종 · 보유 {myGenerals.length}명
+              {subTab === "TACTICS"
+                ? `전법 ${TACTICS_CATALOG.length}종 · 해금 ${unlockedTacticCount}종`
+                : `시즌 1 삼국지 로스터 ${allGenerals.length}/27종 · 보유 ${myGenerals.length}명`}
             </span>
           </div>
           {subTab === "HEROES" && (
@@ -193,7 +197,7 @@ export function HeroAndTacticsCodex({
           })}
         </div>
       ) : (
-        <div className="grid max-h-[58vh] grid-cols-4 gap-2 overflow-y-auto pr-1 sm:grid-cols-4 md:grid-cols-6">
+        <div className="grid max-h-[58vh] grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-4 md:grid-cols-6">
           {TACTICS_CATALOG.map((t) => {
             const unlocked = t.unlockedByDefault;
             return (
@@ -204,7 +208,7 @@ export function HeroAndTacticsCodex({
                   soundEngine.playClick();
                   setSelectedTactic(t);
                 }}
-                className={`tactics-card-frame group relative aspect-[2/3] w-full overflow-hidden rounded-[2px] bg-[#161E27] text-left transition ${
+                className={`tactics-card-frame group relative block aspect-[2/3] min-h-[148px] w-full overflow-hidden rounded-[2px] bg-gradient-to-b from-[#2A2216] via-[#1A222D] to-[#10151C] text-left transition ${
                   selectedTactic?.id === t.id ? "ring-2 ring-[#E8CFA0]" : "hover:brightness-110"
                 }`}
               >
@@ -212,19 +216,23 @@ export function HeroAndTacticsCodex({
                 <img
                   src={t.artUrl}
                   alt={t.name}
-                  className={`h-full w-full object-cover transition duration-300 ${
+                  loading="eager"
+                  className={`absolute inset-0 z-[1] h-full w-full object-cover transition duration-300 ${
                     unlocked ? "group-hover:scale-105" : "brightness-[0.38] saturate-[0.35]"
                   }`}
                 />
-                <span className="pointer-events-none absolute right-1.5 top-1 font-serif italic text-xs font-bold text-[#F2D59B] drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+                <span className="pointer-events-none absolute left-1.5 top-1 z-[2] rounded-[2px] border border-[#DFC186]/50 bg-[#121822]/85 px-1 py-0.5 text-[9px] font-bold text-[#F0D395]">
+                  {t.category}
+                </span>
+                <span className="pointer-events-none absolute right-1.5 top-1 z-[2] font-serif italic text-xs font-bold text-[#F2D59B] drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                   {t.grade}
                 </span>
                 {!unlocked && (
-                  <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 bg-black/68 py-1 text-center text-[11px] font-medium text-stone-200">
+                  <div className="pointer-events-none absolute inset-x-0 top-1/2 z-[2] -translate-y-1/2 bg-black/68 py-1 text-center text-[11px] font-medium text-stone-200">
                     미획득
                   </div>
                 )}
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#241709]/95 via-[#74511E]/70 to-transparent px-1 pb-1.5 pt-6 text-center">
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-[#160E05]/96 via-[#4E3514]/80 to-transparent px-1 pb-1.5 pt-6 text-center">
                   {unlocked && (
                     <div className="mb-0.5 flex justify-center">
                       <span className="inline-block h-1.5 w-1.5 rotate-45 border border-[#FFE5A8]/80 bg-[#F0862B]" />
@@ -251,8 +259,8 @@ export function HeroAndTacticsCodex({
             }}
             className={`min-w-[84px] rounded-[2px] border px-4 py-1.5 text-xs font-bold transition ${
               subTab === "HEROES"
-                ? "tactics-btn-gold border-[#E8CFA0]"
-                : "border-[#4A5A6D] bg-[#161D26] text-[#AEB9C6] hover:text-white"
+                ? "tactics-btn-gold border-[#E8CFA0] !text-[#1A1308]"
+                : "border-[#4A5A6D] bg-[#161D26] text-[#D8E2EC] hover:text-white"
             }`}
           >
             무장
@@ -265,8 +273,8 @@ export function HeroAndTacticsCodex({
             }}
             className={`min-w-[84px] rounded-[2px] border px-4 py-1.5 text-xs font-bold transition ${
               subTab === "TACTICS"
-                ? "tactics-btn-gold border-[#E8CFA0]"
-                : "border-[#4A5A6D] bg-[#161D26] text-[#AEB9C6] hover:text-white"
+                ? "tactics-btn-gold border-[#E8CFA0] !text-[#1A1308]"
+                : "border-[#4A5A6D] bg-[#161D26] text-[#D8E2EC] hover:text-white"
             }`}
           >
             전법
