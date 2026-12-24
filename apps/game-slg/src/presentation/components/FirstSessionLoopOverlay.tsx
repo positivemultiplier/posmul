@@ -214,9 +214,7 @@ export function FirstSessionLoopOverlay({
   const [selectedRoleId, setSelectedRoleId] = useState<SeasonRoleId>(
     initialLoungeSelection?.roleId ?? "ENGINEER"
   );
-  const [draftGeneralCode, setDraftGeneralCode] = useState<string>(
-    initialLoungeSelection?.starterGeneralCode ?? STARTER_GENERAL_CHOICES[0]!.code
-  );
+  const draftGeneralCode = initialLoungeSelection?.starterGeneralCode ?? STARTER_GENERAL_CHOICES[0]!.code;
   const [selectedStartPreset, setSelectedStartPreset] = useState<GuestStartPresetId>("DAY1_START");
 
   const dist = firstTarget?.distance ?? PLAYER_LOOP_NUMBERS.FIRST_TARGET_IDEAL_DISTANCE;
@@ -261,7 +259,7 @@ export function FirstSessionLoopOverlay({
                 </span>
               </div>
               <h2 className="mt-1 font-serif text-base font-black text-[#FEF08A]">
-                세력 · 역할 · 무장 선택
+                세력 · 역할 선택
               </h2>
             </div>
             <button
@@ -401,56 +399,6 @@ export function FirstSessionLoopOverlay({
                 })}
               </div>
             </div>
-
-            {/* ③ 무장 3택 1 */}
-            <div>
-              <p className="mb-1.5 text-[11px] font-black text-amber-200">3. 무장 (3택 1)</p>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {STARTER_GENERAL_CHOICES.map((g) => {
-                  const active = draftGeneralCode === g.code;
-                  return (
-                    <button
-                      key={g.code}
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playClick();
-                        setDraftGeneralCode(g.code);
-                      }}
-                      className={`group flex flex-col justify-between rounded-[4px] border p-2 text-left transition ${
-                        active
-                          ? "border-[#FACC15] bg-[#232D3C]"
-                          : "border-[#BDA06E]/45 bg-[#1A222E]/95 hover:border-[#FACC15]/70"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={g.portraitUrl}
-                          alt={g.name}
-                          className="h-10 w-10 rounded-full border-2 border-[#D4AF37] object-cover"
-                        />
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-black text-white">{g.name}</p>
-                          <p className="font-mono text-[10px] text-sky-200">
-                            {g.troopLabel} · ⚔️{g.startingPower.toLocaleString()}
-                          </p>
-                          <p className="truncate text-[10px] font-bold text-emerald-300">{g.skillName}</p>
-                        </div>
-                      </div>
-                      <div
-                        className={`mt-1.5 rounded-[3px] py-0.5 text-center text-[10px] font-black ${
-                          active
-                            ? "bg-amber-400 text-slate-950"
-                            : "border border-slate-600 bg-slate-900 text-slate-300"
-                        }`}
-                      >
-                        {active ? "✓" : "선택"}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#BDA06E]/35 bg-[#161E2B] px-4 py-2.5">
@@ -458,8 +406,7 @@ export function FirstSessionLoopOverlay({
               <strong className="text-amber-300">{pickedFaction.shortName}</strong> ·{" "}
               <strong className={pickedRole.f2pBoosted ? "text-emerald-300" : "text-white"}>
                 {pickedRole.name}
-              </strong>{" "}
-              · <strong className="text-[#FEF08A]">{pickedGeneral.name}</strong>
+              </strong>
             </div>
             <button
               type="button"

@@ -160,7 +160,7 @@ export function BattleReplayTheaterModal({
     : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#070A10]/96 text-slate-100 backdrop-blur-md">
+    <div className="fixed inset-0 z-[80] flex flex-col bg-[#070A10]/96 text-slate-100 backdrop-blur-md">
       {/* 1. 상단 HUD */}
       <ReplayTopHud
         attackerName={attackerName}

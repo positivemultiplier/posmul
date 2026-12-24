@@ -68,7 +68,6 @@ export function AuthOnboardingModal({
   const [nickname, setNickname] = useState("");
   const [selectedFaction, setSelectedFaction] = useState<SeasonFactionId>("SHU");
   const [selectedRole, setSelectedRole] = useState<SeasonRoleId>("ENGINEER");
-  const [selectedStarter, setSelectedStarter] = useState<string>(STARTER_GENERAL_CHOICES[0]!.code);
   const [authLoading, setAuthLoading] = useState<"idle" | "anon" | "email" | "logout">("idle");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
@@ -151,14 +150,14 @@ export function AuthOnboardingModal({
                   ? "PosMul 통합 계정 로그인"
                   : hasPlayer
                     ? "로그인 계정 · 세션 관리"
-                    : "시즌 참전 · 세력·역할·무장 선택"}
+                    : "시즌 참전 · 세력 선택"}
               </h2>
               <p className="text-[11px] text-slate-300">
                 {!isAuthenticated
                   ? "PosMul 계정 로그인 또는 1클릭 익명 게스트로 1x 실서버(v3 전투 엔진)에 바로 참전할 수 있습니다."
                   : hasPlayer
                     ? `${actorEmail?.trim() || "익명 게스트 (실서버)"} · 군주 [${playerNickname ?? "참전 중"}] (실시즌 1x 고정)`
-                    : `${actorEmail?.trim() || "익명 게스트 (실서버)"} 입장 완료! 세력·역할을 고르면 비중복 스폰 후 즉시 지도로 진입합니다.`}
+                    : `${actorEmail?.trim() || "익명 게스트 (실서버)"} 입장 완료! 소속 세력을 고르면 비중복 스폰 후 즉시 지도로 진입합니다.`}
               </p>
             </div>
           </div>
@@ -321,7 +320,7 @@ export function AuthOnboardingModal({
             </div>
           </div>
         ) : (
-          /* 상태 3: 로그인 완료 + 군주 미생성 → 원스톱 시즌 참가 (군주명 + 세력 + 역할 + 스타터 무장) */
+          /* 상태 3: 로그인 완료 + 군주 미생성 → 정통 SLG 원스톱 시즌 참가 (군주명 + 소속 세력 + 역할, 초기 부대 자동 지급) */
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -330,7 +329,7 @@ export function AuthOnboardingModal({
                   nickname: nickname.trim(),
                   loungeFaction: selectedFaction,
                   loungeRole: selectedRole,
-                  starterGeneralCode: selectedStarter,
+                  starterGeneralCode: STARTER_GENERAL_CHOICES[0]!.code,
                 });
               }
             }}
@@ -410,29 +409,6 @@ export function AuthOnboardingModal({
               </div>
             </div>
 
-            <div>
-              <p className="mb-1 text-[11px] font-black text-amber-200">4. 시즌 시작 무장 드래프트 (3택 1)</p>
-              <div className="grid grid-cols-3 gap-1.5">
-                {STARTER_GENERAL_CHOICES.map((g) => {
-                  const active = selectedStarter === g.code;
-                  return (
-                    <button
-                      key={g.code}
-                      type="button"
-                      onClick={() => setSelectedStarter(g.code)}
-                      className={`rounded-lg border p-2 text-left transition ${
-                        active
-                          ? "border-amber-300 bg-amber-950/45 text-white"
-                          : "border-slate-700 bg-slate-900/80 text-slate-300"
-                      }`}
-                    >
-                      <p className="font-black">{g.name}</p>
-                      <p className="text-[9.5px] text-sky-300">{g.troopLabel}</p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
 
             <div className="flex items-center justify-between gap-2 pt-1">
               <button

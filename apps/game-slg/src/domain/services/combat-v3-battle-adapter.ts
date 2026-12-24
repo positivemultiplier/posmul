@@ -357,6 +357,11 @@ function mapV3ResultToBattleSimulationResult(
     },
     units: allUnits,
     turns,
+    v3Replay: {
+      attackerTroopType: input.attacker.troopType,
+      defenderTroopType: input.defender.troopType,
+      result: v3,
+    },
   };
 
   const outcomeKr = v3.outcome === "VICTORY" ? "승리" : v3.outcome === "DEFEAT" ? "패배" : "무승부";

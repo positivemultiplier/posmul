@@ -8,6 +8,7 @@ import { resolveBattleTelemetry } from "@/domain/services/battle-telemetry-fallb
 import { soundEngine } from "../assets/sound-engine";
 import { BattleChartsTab } from "./BattleChartsTab";
 import { BattleReplayStage } from "./BattleReplayStage";
+import { BattleReplayTheaterModal } from "./battle-lab/replay/BattleReplayTheaterModal";
 import { BattleResultOverviewTab } from "./BattleResultOverviewTab";
 import { BattleStatisticsMatrixTab } from "./BattleStatisticsMatrixTab";
 import { BattleTwoColumnLogTab } from "./BattleTwoColumnLogTab";
@@ -39,6 +40,7 @@ export function BattleWarReportView({
   defaultTab = "RESULT",
 }: BattleWarReportViewProps) {
   const [tab, setTab] = useState<WarReportTab>(defaultTab);
+  const [v3TheaterOpen, setV3TheaterOpen] = useState<boolean>(false);
   const [stepIdx, setStepIdx] = useState<number>(0);
   const [playing, setPlaying] = useState<boolean>(false);
   const [speed, setSpeed] = useState<1 | 2>(2);
@@ -112,18 +114,23 @@ export function BattleWarReportView({
             type="button"
             onClick={() => {
               soundEngine.playWarDrum();
-              setTab("REPLAY");
-              setStepIdx(0);
-              setPlaying(true);
+              if (telemetry.v3Replay) {
+                setPlaying(false);
+                setV3TheaterOpen(true);
+              } else {
+                setTab("REPLAY");
+                setStepIdx(0);
+                setPlaying(true);
+              }
             }}
             className={`flex items-center gap-1 rounded-[2px] border px-2.5 py-1.5 font-black ${
-              tab === "REPLAY"
+              tab === "REPLAY" || v3TheaterOpen
                 ? "tactics-btn-gold border-[#DFC186] shadow"
                 : "border-[#4A5B6E] bg-[#1E2733] text-[#EFE7D6] hover:border-[#DFC186]"
             }`}
           >
             <PlayCircle className="h-3.5 w-3.5 text-[#F0D395]" />
-            다시 보기
+            {telemetry.v3Replay ? "다시 보기 (v3 극장)" : "다시 보기"}
           </button>
           <span className="inline-flex items-center gap-1 rounded-[2px] border border-[#3B4A5B] bg-[#131922] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#C4D0DC]">
             <MapPin className="h-3.5 w-3.5 text-[#DFC186]" />
@@ -201,6 +208,22 @@ export function BattleWarReportView({
           />
         )}
       </div>
+
+      {telemetry.v3Replay && (
+        <BattleReplayTheaterModal
+          open={v3TheaterOpen}
+          attackerName={telemetry.attacker.name}
+          defenderName={telemetry.defender.name}
+          attackerTroopType={telemetry.v3Replay.attackerTroopType}
+          defenderTroopType={telemetry.v3Replay.defenderTroopType}
+          result={telemetry.v3Replay.result}
+          onClose={() => setV3TheaterOpen(false)}
+          onSwitchToInfoTab={() => {
+            setV3TheaterOpen(false);
+            setTab("INFO");
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import type { BuildingKey, ResourceValues } from "../value-objects/resource-bundle";
 import type { TroopType } from "../value-objects/troop-type";
 import type { FormationType } from "../services/synergy-and-formation";
+import type { CombatV3Result } from "../services/combat-v3-simulator";
 
 export type TerrainType =
   | "PLAIN"
@@ -546,6 +547,12 @@ export interface BattleSideSummaryTelemetry {
   readonly synergyNames: ReadonlyArray<string>;
 }
 
+export interface BattleV3ReplayPayload {
+  readonly attackerTroopType: TroopType;
+  readonly defenderTroopType: TroopType;
+  readonly result: CombatV3Result;
+}
+
 export interface BattleTelemetry {
   readonly totalRounds: number;
   readonly meritEarned: number;
@@ -553,6 +560,7 @@ export interface BattleTelemetry {
   readonly defender: BattleSideSummaryTelemetry;
   readonly units: ReadonlyArray<BattleUnitTelemetry>;
   readonly turns: ReadonlyArray<BattleTurnSnapshot>;
+  readonly v3Replay?: BattleV3ReplayPayload | null;
 }
 
 export interface BattleReportEntity {
