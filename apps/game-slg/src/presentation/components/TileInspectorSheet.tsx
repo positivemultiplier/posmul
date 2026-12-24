@@ -362,6 +362,7 @@ export function TileInspectorSheet({
 
   const arrivalTimeLabel = activeRoutePlan
     ? new Date(activeRoutePlan.arrivalAtIso).toLocaleTimeString("ko-KR", {
+        timeZone: "Asia/Seoul",
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit",

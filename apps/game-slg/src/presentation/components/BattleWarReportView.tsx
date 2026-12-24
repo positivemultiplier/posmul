@@ -71,6 +71,57 @@ export function BattleWarReportView({
 
   return (
     <div className="flex flex-col overflow-hidden rounded-[2px] border border-[#BDA06E]/55 bg-[#121720]">
+      {/* 상단 고정 정통 4탭 바: 스크롤이 긴 통계·도표 탭에서도 언제든 즉시 탭 전환 */}
+      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/45 bg-[#181F29]/95 px-2 py-1.5 backdrop-blur-sm">
+        <div className="flex items-center gap-1">
+          {TABS.map((t) => {
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setPlaying(false);
+                  setTab(t.id);
+                }}
+                className={`min-w-[78px] rounded-[2px] px-3.5 py-1.5 text-xs font-black tracking-wide transition ${
+                  active
+                    ? "tactics-btn-gold shadow"
+                    : "border border-transparent text-[#B4C2D1] hover:border-[#4E5E70] hover:bg-[#222C38] hover:text-white"
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2 text-xs">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playWarDrum();
+              setTab("REPLAY");
+              setStepIdx(0);
+              setPlaying(true);
+            }}
+            className={`flex items-center gap-1 rounded-[2px] border px-2.5 py-1.5 font-bold transition ${
+              tab === "REPLAY"
+                ? "border-[#F0D395] bg-[#362B16] text-[#FFF3D1]"
+                : "border-[#4A5B6E] bg-[#1E2733] text-[#EFE7D6] hover:border-[#DFC186]"
+            }`}
+          >
+            <PlayCircle className="h-3.5 w-3.5 text-[#F0D395]" />
+            다시 보기
+          </button>
+          <span className="inline-flex items-center gap-1 rounded-[2px] border border-[#3B4A5B] bg-[#131922] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#C4D0DC]">
+            <MapPin className="h-3.5 w-3.5 text-[#DFC186]" />
+            좌표 ({report.targetQ}, {report.targetR})
+          </span>
+        </div>
+      </div>
+
       {/* 탭 본문 영역 */}
       <div className="p-3">
         {tab === "RESULT" && (
@@ -138,57 +189,6 @@ export function BattleWarReportView({
             }}
           />
         )}
-      </div>
-
-      {/* 하단 정통 4탭 고정 바: [전투 결과] [통계] [정보] [도표]  |  [다시 보기] [좌표] */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#BDA06E]/45 bg-[#181F29] px-2 py-1.5">
-        <div className="flex items-center gap-1">
-          {TABS.map((t) => {
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setPlaying(false);
-                  setTab(t.id);
-                }}
-                className={`min-w-[78px] rounded-[2px] px-3.5 py-1.5 text-xs font-black tracking-wide transition ${
-                  active
-                    ? "tactics-btn-gold shadow"
-                    : "border border-transparent text-[#B4C2D1] hover:border-[#4E5E70] hover:bg-[#222C38] hover:text-white"
-                }`}
-              >
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-2 text-xs">
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playWarDrum();
-              setTab("REPLAY");
-              setStepIdx(0);
-              setPlaying(true);
-            }}
-            className={`flex items-center gap-1 rounded-[2px] border px-2.5 py-1.5 font-bold transition ${
-              tab === "REPLAY"
-                ? "border-[#F0D395] bg-[#362B16] text-[#FFF3D1]"
-                : "border-[#4A5B6E] bg-[#1E2733] text-[#EFE7D6] hover:border-[#DFC186]"
-            }`}
-          >
-            <PlayCircle className="h-3.5 w-3.5 text-[#F0D395]" />
-            다시 보기
-          </button>
-          <span className="inline-flex items-center gap-1 rounded-[2px] border border-[#3B4A5B] bg-[#131922] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#C4D0DC]">
-            <MapPin className="h-3.5 w-3.5 text-[#DFC186]" />
-            좌표 ({report.targetQ}, {report.targetR})
-          </span>
-        </div>
       </div>
     </div>
   );

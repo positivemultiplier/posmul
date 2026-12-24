@@ -17,7 +17,7 @@ import { EXPLOSION_SHORT_KR } from "./combat-v3-trace";
 import { calculateWoundedRecovery } from "./morale-and-wounded";
 import { getGeneralV3ByCode } from "./roster-30-generals-v3";
 import type { SquadMemberV3Input } from "./squad-composition-v3";
-import { FORMATION_SPECS } from "./synergy-and-formation";
+import { evaluateSquadSynergies, FORMATION_SPECS } from "./synergy-and-formation";
 
 /**
  * 본게임 실서버(world-session.use-cases) ↔ 신규 v3 전투 엔진(simulateCombatV3) 공용 어댑터
@@ -110,7 +110,14 @@ function mapV3ResultToBattleSimulationResult(
   };
   const defFallbackSkill = defGenericSkillByTroop[input.defender.troopType] ?? "수비군 반격";
 
-  const rewriteActionNames = (rawAction: string, actorSide: "ATTACKER" | "DEFENDER"): string => {
+  const atkSkillByRealName = new Map<string, string>(
+    input.attacker.generals.map((g) => [g.general.name, g.general.skillName])
+  );
+  const rewriteActionNames = (
+    rawAction: string,
+    actorSide: "ATTACKER" | "DEFENDER",
+    realActorName: string
+  ): string => {
     let text = rawAction;
     for (const [v3Name, realName] of defNameMap.entries()) {
       if (v3Name !== realName) {
@@ -125,13 +132,14 @@ function mapV3ResultToBattleSimulationResult(
       }
     }
     text = text.replace(/ 사출/g, " 격파");
-    // v3 폴백 무장(예: 태사자→관우, 중립 NPC→주유)의 타인 고유 전법명 혼선 차단
     const isStreak = text.includes("격파");
     if (!isStreak && actorSide === "DEFENDER" && isDefGenericNpc) {
       return defFallbackSkill;
     }
-    if (!isStreak && actorSide === "ATTACKER" && isAtkFallback) {
-      return atkPrimarySkill;
+    if (!isStreak && actorSide === "ATTACKER") {
+      const dbSkill = atkSkillByRealName.get(realActorName);
+      if (dbSkill) return dbSkill;
+      if (isAtkFallback) return atkPrimarySkill;
     }
     return text;
   };
@@ -152,7 +160,7 @@ function mapV3ResultToBattleSimulationResult(
       r.actorSide === "ATTACKER"
         ? (atkNameMap.get(r.actorName) ?? input.attacker.generals[0]?.general.name ?? input.attacker.name)
         : (defNameMap.get(r.actorName) ?? input.defender.generals[0]?.general.name ?? input.defender.name);
-    const cleanedAction = rewriteActionNames(r.action || "", r.actorSide);
+    const cleanedAction = rewriteActionNames(r.action || "", r.actorSide, realActorName);
     const isKillStreakLog = Boolean(r.streakEvent) || cleanedAction.includes("격파");
     const comboLabel = r.explosion ? (EXPLOSION_SHORT_KR[r.explosion] ?? r.explosion) : null;
     const isPrep = r.round === 0;
@@ -181,15 +189,26 @@ function mapV3ResultToBattleSimulationResult(
 
   const buildUnitTelemetry = (
     side: "ATTACKER" | "DEFENDER",
-    unitInput: BattleUnitInput
+    unitInput: BattleUnitInput,
+    sideTargetInit: number,
+    sideTargetRem: number
   ): BattleUnitTelemetry[] => {
     const sideStats = v3.generalStats.filter((s) => s.side === side);
-    const totalInit = Math.max(100, Math.round(unitInput.troops));
     const count = Math.max(1, sideStats.length);
+    const rawInits = sideStats.map((st) => Math.max(1, Math.round(st.maxTroops || sideTargetInit / count)));
+    const initDiff = sideTargetInit - rawInits.reduce((a, b) => a + b, 0);
+    if (rawInits.length > 0) rawInits[0] = Math.max(1, rawInits[0]! + initDiff);
+
+    const rawRems = sideStats.map((st, idx) => Math.max(0, Math.min(rawInits[idx]!, Math.round(st.remainingTroops))));
+    const remDiff = sideTargetRem - rawRems.reduce((a, b) => a + b, 0);
+    if (rawRems.length > 0) {
+      rawRems[0] = Math.max(0, Math.min(rawInits[0]!, rawRems[0]! + remDiff));
+    }
+
     return sideStats.map((st, idx) => {
       const srcGen = unitInput.generals[idx];
-      const initT = Math.max(1, Math.round(st.maxTroops || totalInit / count));
-      const remT = Math.max(0, Math.min(initT, Math.round(st.remainingTroops)));
+      const initT = rawInits[idx]!;
+      const remT = rawRems[idx]!;
       const deadT = Math.max(0, initT - remT);
       const woundedT = calculateWoundedRecovery(deadT);
       const displayName =
@@ -242,8 +261,8 @@ function mapV3ResultToBattleSimulationResult(
     });
   };
 
-  const atkUnits = buildUnitTelemetry("ATTACKER", input.attacker);
-  const defUnits = buildUnitTelemetry("DEFENDER", input.defender);
+  const atkUnits = buildUnitTelemetry("ATTACKER", input.attacker, atkInitial, atkRem);
+  const defUnits = buildUnitTelemetry("DEFENDER", input.defender, defInitial, defRem);
   const allUnits = [...atkUnits, ...defUnits];
 
   // 정보(회합) 탭 누락 보강: generalStats에 실딜이 있으나 v3.rounds에 미기록된 아군(조운·장비 등)·적군 반격 로그 보완
@@ -292,14 +311,26 @@ function mapV3ResultToBattleSimulationResult(
 
   const atkForm = FORMATION_SPECS[input.attacker.formation ?? "BALANCED"] ?? FORMATION_SPECS.BALANCED;
   const defForm = FORMATION_SPECS[input.defender.formation ?? "BALANCED"] ?? FORMATION_SPECS.BALANCED;
-  const atkSynergies = [
-    ...v3.composition.attacker.historicalBonds.map((b) => b.title),
-    ...v3.composition.attacker.tagResonances.map((r) => r.title),
-  ];
-  const defSynergies = [
-    ...v3.composition.defender.historicalBonds.map((b) => b.title),
-    ...v3.composition.defender.tagResonances.map((r) => r.title),
-  ];
+  const atkRosterSynergies = evaluateSquadSynergies(
+    input.attacker.generals.map((g) => g.general)
+  ).map((s) => s.title);
+  const defRosterSynergies = evaluateSquadSynergies(
+    input.defender.generals.map((g) => g.general)
+  ).map((s) => s.title);
+  const atkSynergies = Array.from(
+    new Set([
+      ...v3.composition.attacker.historicalBonds.map((b) => b.title),
+      ...v3.composition.attacker.tagResonances.map((r) => r.title),
+      ...atkRosterSynergies,
+    ])
+  );
+  const defSynergies = Array.from(
+    new Set([
+      ...v3.composition.defender.historicalBonds.map((b) => b.title),
+      ...v3.composition.defender.tagResonances.map((r) => r.title),
+      ...defRosterSynergies,
+    ])
+  );
 
   const telemetry: BattleTelemetry = {
     totalRounds: v3.roundsPlayed,
