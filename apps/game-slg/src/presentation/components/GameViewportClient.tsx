@@ -232,7 +232,7 @@ export function GameViewportClient({
     nonce: 1,
   }));
   const [modal, setModal] = useState<ActiveModal>(
-    initialAuth && !initialSnapshot.myPlayer ? "AUTH" : "NONE"
+    !initialAuth || !initialSnapshot.myPlayer ? "AUTH" : "NONE"
   );
   const [castleDefaultTab, setCastleDefaultTab] = useState<"CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">("CASTLE");
   const [squadDefaultViewMode, setSquadDefaultViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING">("SQUAD");
@@ -545,6 +545,7 @@ export function GameViewportClient({
       } else if (devLabOpen) {
         setDevLabOpen(false);
       } else if (modal !== "NONE") {
+        if (modal === "AUTH" && (!isAuth || !snapshot.myPlayer)) return;
         setModal("NONE");
       } else if (selectedCoord) {
         setSelectedCoord(null);
@@ -552,7 +553,7 @@ export function GameViewportClient({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [arenaModalTab, devLabOpen, modal, selectedCoord]);
+  }, [arenaModalTab, devLabOpen, modal, selectedCoord, isAuth, snapshot.myPlayer]);
 
   /** DEV 통합 테스트실 ↔ 연무·군사 등 오버레이 패널 상호 배타적 토글 */
   const handleToggleDevLab = useCallback(() => {

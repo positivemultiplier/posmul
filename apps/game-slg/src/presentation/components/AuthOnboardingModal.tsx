@@ -285,7 +285,7 @@ export function AuthOnboardingModal({
                 군주명: <strong className="text-amber-300">{playerNickname ?? "참전 군주"}</strong>
               </p>
               <p className="mt-1 text-[10.5px] text-slate-400">
-                모든 자원·행군·전투·동맹 상태는 서버 DB에 영속 저장되며, 로그아웃하면 게스트 DEMO로 전환됩니다.
+                모든 자원·행군·전투·동맹 상태는 실서버 DB에 영속 저장되며, 로그아웃하면 로그인 화면으로 돌아갑니다.
               </p>
             </div>
 

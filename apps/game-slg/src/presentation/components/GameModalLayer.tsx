@@ -639,7 +639,7 @@ export function GameModalLayer({
         />
       )}
 
-      {modal === "AUTH" && (
+      {(modal === "AUTH" || !isAuth || !snapshot.myPlayer) && (
         <AuthOnboardingModal
           isAuthenticated={isAuth}
           actorEmail={actorEmail}
@@ -648,7 +648,7 @@ export function GameModalLayer({
           isPending={isPending}
           onJoinSeason={onJoinSeason}
           onAuthSuccess={onAuthSuccess}
-          onClose={onCloseModal}
+          onClose={isAuth && Boolean(snapshot.myPlayer) ? onCloseModal : undefined}
         />
       )}
     </>

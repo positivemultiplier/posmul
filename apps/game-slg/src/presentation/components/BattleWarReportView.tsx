@@ -85,10 +85,10 @@ export function BattleWarReportView({
                   setPlaying(false);
                   setTab(t.id);
                 }}
-                className={`min-w-[78px] rounded-[2px] px-3.5 py-1.5 text-xs font-black tracking-wide transition focus:outline-none ${
+                className={`min-w-[78px] rounded-[2px] border px-3.5 py-1.5 text-xs font-black tracking-wide focus:outline-none ${
                   active
-                    ? "tactics-btn-gold shadow"
-                    : "border border-transparent text-[#B4C2D1] hover:border-[#4E5E70] hover:bg-[#222C38] hover:text-white"
+                    ? "tactics-btn-gold border-[#DFC186] shadow"
+                    : "border-transparent text-[#B4C2D1] hover:border-[#4E5E70] hover:bg-[#222C38] hover:text-white"
                 }`}
               >
                 {t.label}

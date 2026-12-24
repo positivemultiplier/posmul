@@ -154,7 +154,7 @@ export function BattleReportModal({
                   {onShareReportToAllianceChat && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-sky-400/45 bg-sky-950/35 px-3 py-1.5 text-[11px]">
                       <span className="font-mono text-sky-200">
-                        좌표 ({selected.targetQ}, {selected.targetR}) 전보 — 동맹원에게 클릭 가능한 좌표 링크로 공유
+                        좌표 ({selected.targetQ}, {selected.targetR}) 전보 — 채팅창에 클릭 가능한 좌표 링크로 공유
                       </span>
                       <button
                         type="button"

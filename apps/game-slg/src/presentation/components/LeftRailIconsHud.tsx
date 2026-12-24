@@ -120,7 +120,7 @@ export function LeftRailIconsHud({
       {/* B-5 · #3 · #4: 좌하단 큰 원형 [귀환 / 내성 / 출성] 버튼 — 내성 장면(EXIT_CASTLE)에서만 z-[45], 일반 모달 위에선 z-20 유지 */}
       {hasPlayer && (
         <div
-          className={`pointer-events-none fixed bottom-[64px] left-2 flex flex-col items-center gap-1 sm:bottom-[68px] sm:left-3 ${
+          className={`pointer-events-none fixed bottom-[138px] left-2 flex flex-col items-start gap-1 sm:bottom-[142px] sm:left-3 ${
             effectiveMode === "EXIT_CASTLE" ? "z-[45]" : "z-20"
           }`}
         >
