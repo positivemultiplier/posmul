@@ -17,6 +17,7 @@ interface RightSquadsHudProps {
   readonly squads: ReadonlyArray<SquadEntity>;
   readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
   readonly activeMarches: ReadonlyArray<MarchEntity>;
+  readonly capturingSquadIds?: ReadonlyArray<string>;
   readonly activeExpedition?: ActiveExpeditionRun | null;
   readonly isPending?: boolean;
   readonly onFocusCoord: (q: number, r: number) => void;
@@ -35,6 +36,7 @@ export function RightSquadsHud({
   squads,
   myGenerals,
   activeMarches,
+  capturingSquadIds = [],
   activeExpedition = null,
   isPending = false,
   onFocusCoord,
@@ -45,6 +47,7 @@ export function RightSquadsHud({
 
   const pgById = new Map(myGenerals.map((pg) => [pg.id, pg]));
   const activeExpSet = activeExpedition ? new Set([activeExpedition.squadId]) : new Set<string>();
+  const capturingSet = new Set(capturingSquadIds);
   const deployment = classifySquadDeployments({
     squads,
     activeMarches,
@@ -71,14 +74,16 @@ export function RightSquadsHud({
   return (
     <div className="pointer-events-auto flex flex-col items-end gap-1.5 overflow-visible pr-0.5">
       {entries.map(({ key, squad, commander, march, unifiedState, unifiedLabel }) => {
+        const isCapturing = Boolean(squad && capturingSet.has(squad.id));
         const isRematch = unifiedState === "CLASHING";
         const isOutgoing = unifiedState === "MARCHING";
         const isGarrisoned = unifiedState === "GARRISONED";
         const canRecall = Boolean(squad && onRecallSquad && (isGarrisoned || isRematch || isOutgoing));
 
-        const statusLabel = unifiedLabel;
-        const statusCls =
-          unifiedState === "CLASHING"
+        const statusLabel = isCapturing ? "점령 진행" : unifiedLabel;
+        const statusCls = isCapturing
+          ? "border-amber-400 bg-amber-950/95 text-amber-200 animate-pulse"
+          : unifiedState === "CLASHING"
             ? "border-rose-400 bg-rose-950/95 text-rose-100 animate-pulse"
             : unifiedState === "RETURNING"
               ? "border-emerald-400 bg-emerald-950/95 text-emerald-200"
@@ -170,19 +175,21 @@ export function RightSquadsHud({
                 className={`mt-0.5 whitespace-nowrap rounded-full border px-1.5 py-px text-[9px] font-black leading-tight shadow ${statusCls}`}
               >
                 {displayName}
-                {unifiedState && unifiedState !== "IDLE"
-                  ? `·${
-                      unifiedState === "CLASHING"
-                        ? "교전"
-                        : unifiedState === "MARCHING"
-                          ? "출진"
-                          : unifiedState === "RETURNING"
-                            ? "귀환"
-                            : unifiedState === "GARRISONED"
-                              ? "주둔"
-                              : "탐방"
-                    }`
-                  : ""}
+                {isCapturing
+                  ? "·점령"
+                  : unifiedState && unifiedState !== "IDLE"
+                    ? `·${
+                        unifiedState === "CLASHING"
+                          ? "교전"
+                          : unifiedState === "MARCHING"
+                            ? "출진"
+                            : unifiedState === "RETURNING"
+                              ? "귀환"
+                              : unifiedState === "GARRISONED"
+                                ? "주둔"
+                                : "탐방"
+                      }`
+                    : ""}
               </span>
 
               {/* 병력바 (손실 시 즉시 가시화) */}

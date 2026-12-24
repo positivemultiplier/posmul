@@ -267,6 +267,7 @@ export function FirstSessionLoopOverlay({
             <button
               type="button"
               onClick={onDismissLoop}
+              aria-label="닫기"
               className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
               title="닫기"
             >

@@ -33,6 +33,7 @@ import {
 import { getHealWoundedFoodCost } from "@/domain/services/morale-and-wounded";
 import { getExpeditionCooldownSeconds, POLICY_SPECS } from "@/domain/services/policy-and-tactics";
 import {
+  getBuildingUpgradeCost,
   getRecruitTroopsCost,
   type BuildingKey,
 } from "@/domain/value-objects/resource-bundle";
@@ -178,6 +179,9 @@ export function CastleInteriorModal({
   const spec = CASTLE_SIX_BUILDINGS.find((b) => b.key === selectedKey) ?? CASTLE_SIX_BUILDINGS[0]!;
   const level = getCastleBuildingLevel(player, selectedKey, castleExtraLevels);
   const plan = getCastleBuildingUpgradePlan(selectedKey, level);
+  const effectiveCost = onStartCastleSixUpgrade
+    ? { food: plan.food, wood: plan.wood, iron: plan.iron, stone: plan.stone }
+    : getBuildingUpgradeCost(spec.dbBuildingKey, level);
   // A-2 단일 출처: 소요 시간과 실제 완료 카운트다운이 배속 배율 포함 동일 함수 사용
   const upgradeTiming = getEffectiveCastleUpgradeDurationSeconds(
     plan.durationSec,
@@ -209,10 +213,10 @@ export function CastleInteriorModal({
   const totalReclaimedCount = Object.values(reclaimLevels).filter((v) => v > 0).length;
   const canAffordSelectedBuilding =
     !isMax &&
-    player.resources.food >= plan.food &&
-    player.resources.wood >= plan.wood &&
-    player.resources.iron >= plan.iron &&
-    player.resources.stone >= plan.stone;
+    player.resources.food >= effectiveCost.food &&
+    player.resources.wood >= effectiveCost.wood &&
+    player.resources.iron >= effectiveCost.iron &&
+    player.resources.stone >= effectiveCost.stone;
   const wounded = Math.max(0, player.woundedTroops ?? 0);
 
   return (
@@ -242,10 +246,10 @@ export function CastleInteriorModal({
             개간 {totalReclaimedCount}/{RECLAIM_PLOTS.length}
           </span>
           <div className="hidden items-center gap-2 rounded border border-[#BDA06E]/35 bg-[#141C28]/80 px-2.5 py-0.5 font-mono text-[11px] text-[#EFE7D6] lg:flex">
-            <span>🌾{Math.floor(player.resources.food).toLocaleString()}</span>
             <span>🪵{Math.floor(player.resources.wood).toLocaleString()}</span>
             <span>⛏{Math.floor(player.resources.iron).toLocaleString()}</span>
             <span>🪨{Math.floor(player.resources.stone).toLocaleString()}</span>
+            <span>🌾{Math.floor(player.resources.food).toLocaleString()}</span>
           </div>
         </div>
 
@@ -477,7 +481,7 @@ export function CastleInteriorModal({
                     </p>
                     {!isMax && (
                       <p className="font-mono text-[11px] text-[#C8D1DC]">
-                        🌾{plan.food} · 🪵{plan.wood} · ⛏{plan.iron} · 🪨{plan.stone}
+                        🪵{effectiveCost.wood.toLocaleString()} · ⛏{effectiveCost.iron.toLocaleString()} · 🪨{effectiveCost.stone.toLocaleString()} · 🌾{effectiveCost.food.toLocaleString()}
                       </p>
                     )}
                   </div>

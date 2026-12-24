@@ -286,7 +286,16 @@ export function GameViewportClient({
   const actionTimersRef = useRef<number[]>([]);
   const [zoomCommand, setZoomCommand] = useState<ZoomCommand | null>(null);
   const [devLabOpen, setDevLabOpen] = useState<boolean>(false);
-  const [loopStep, setLoopStep] = useState<FirstSessionStep>("PICK_STARTER");
+  const [loopStep, setLoopStep] = useState<FirstSessionStep>(() => {
+    const mp = initialSnapshot.myPlayer;
+    if (
+      !isGuestPreview &&
+      ((mp?.loungeFaction && mp?.loungeRole) || initialSnapshot.myBattleReports.length > 0)
+    ) {
+      return "COMPLETED";
+    }
+    return "PICK_STARTER";
+  });
   const [starterGeneral, setStarterGeneral] = useState<StarterGeneralChoice | null>(null);
   const [loopStamina, setLoopStamina] = useState<number>(PLAYER_LOOP_NUMBERS.MAX_STAMINA);
   const [loopTroops, setLoopTroops] = useState<number>(PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER);
@@ -3050,6 +3059,7 @@ export function GameViewportClient({
           squads={snapshot.mySquads}
           myGenerals={season1Snapshot.myGenerals}
           activeMarches={snapshot.activeMarches}
+          capturingSquadIds={Object.values(localCapturingTiles).map((c) => c.squadId)}
           activeExpedition={guestPlay.activeExpedition}
           isPending={isPending}
           onFocusCoord={(q, r) => {

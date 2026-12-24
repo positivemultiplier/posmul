@@ -267,8 +267,11 @@ export function SquadBarracksModal({
   };
 
   const filledCount = slotGenerals.filter(Boolean).length;
-  const perHeroTroops = filledCount > 0 ? Math.floor(assignTroops / filledCount) : 0;
-  const perHeroMax = current ? Math.floor(current.maxTroops / 3) : 1000;
+  const firstFilledSlotIdx = slotGenerals.findIndex(Boolean);
+  const perHeroTroopsBase = filledCount > 0 ? Math.floor(assignTroops / filledCount) : 0;
+  const troopsRemainder = filledCount > 0 ? assignTroops - perHeroTroopsBase * filledCount : 0;
+  const perHeroMaxBase = current ? Math.floor(current.maxTroops / 3) : 1000;
+  const maxRemainder = current ? current.maxTroops - perHeroMaxBase * 3 : 0;
   const troopsPct = current && current.maxTroops > 0 ? Math.min(100, Math.round((assignTroops / current.maxTroops) * 100)) : 0;
 
   // E-17: 주장·부장 교체 · 병종 · 진형 변경 시 출진 유효 전력과 예상 손실 즉시 재계산!
@@ -625,7 +628,7 @@ export function SquadBarracksModal({
                             <div className="flex justify-between text-[#A8B7C7]">
                               <span>병력</span>
                               <span className="font-mono text-[#EFE7D6] underline decoration-[#BDA06E]/50">
-                                {pg ? perHeroTroops.toLocaleString() : 0}/{perHeroMax.toLocaleString()}
+                                {pg ? (perHeroTroopsBase + (slotIdx === firstFilledSlotIdx ? troopsRemainder : 0)).toLocaleString() : 0}/{(perHeroMaxBase + (slotIdx === 0 ? maxRemainder : 0)).toLocaleString()}
                               </span>
                             </div>
                             <div className="flex justify-between text-[#A8B7C7]">

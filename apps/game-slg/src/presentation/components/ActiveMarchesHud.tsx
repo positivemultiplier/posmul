@@ -43,7 +43,7 @@ export function ActiveMarchesHud({
         const remSec = Math.max(0, Math.ceil((cap.completesAtMs - nowMs) / 1000));
         const remMin = Math.floor(remSec / 60);
         const remRem = remSec % 60;
-        const timeStr = remMin > 0 ? `${remMin}:${String(remRem).padStart(2, "0")}` : `${remRem}s`;
+        const timeStr = remMin > 0 ? `${remMin}:${String(remRem).padStart(2, "0")}` : `${remRem}초`;
         const pct = Math.max(
           0,
           Math.min(100, ((nowMs - cap.startedAtMs) / Math.max(1, cap.totalDurationMs)) * 100)
@@ -72,11 +72,11 @@ export function ActiveMarchesHud({
                 }}
                 className="min-w-0 flex-1 text-left"
               >
-                <div className="flex items-center justify-between text-[11px]">
+                <div className="flex items-center justify-between gap-1.5 text-[11px]">
                   <span className="truncate font-bold text-emerald-100">
                     🚩 {cap.commanderName} ({cap.q},{cap.r})
                   </span>
-                  <span className="font-mono text-[10px] font-black text-amber-200">{timeStr}</span>
+                  <span className="shrink-0 font-mono text-[10px] font-black text-amber-200">{timeStr}</span>
                 </div>
                 <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
                   <div
@@ -87,8 +87,8 @@ export function ActiveMarchesHud({
                 {icActive && ic && (
                   <p className="mt-1 truncate text-[9.5px] font-bold text-rose-200">
                     {icInBattle
-                      ? `⚔️ ${ic.attackerName} 방어 교전 중 (${icRemSec}s)`
-                      : `⚠️ ${ic.attackerName} 방해 접근 (${icRemSec}s)`}
+                      ? `⚔️ ${ic.attackerName} 방어 교전 중 (${icRemSec}초)`
+                      : `⚠️ ${ic.attackerName} 방해 접근 (${icRemSec}초)`}
                   </p>
                 )}
               </button>
@@ -124,11 +124,11 @@ export function ActiveMarchesHud({
         const statusLabel = isRematch
           ? `연속 전투 ${rematchRound}차 (${remainSec}초)`
           : isClashing
-            ? `⚔️ 쌍검 교전 중 (${remainSec}초)`
+            ? "⚔️ 쌍검 교전 중"
             : isReturn
               ? m.battleOutcome === "DEFEAT"
-                ? `↩ 산개 후퇴 (${remainSec}초)`
-                : `🏠 본성 귀환 (${remainSec}초)`
+                ? "↩ 산개 후퇴"
+                : "🏠 본성 귀환"
               : m.actionType === "SIEGE"
                 ? "공성 출진"
                 : "토지 출진";

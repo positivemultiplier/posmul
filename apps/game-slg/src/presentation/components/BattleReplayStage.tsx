@@ -207,12 +207,28 @@ export function BattleReplayStage({
 
   const rawCurAtk = activeStep ? activeStep.attackerTroopsAfter : maxAtk;
   const rawCurDef = activeStep ? activeStep.defenderTroopsAfter : maxDef;
-  const curAtk = isFinalStep
-    ? Math.max(0, maxAtk - report.attackerLosses)
-    : Math.max(0, Math.min(maxAtk, rawCurAtk));
-  const curDef = isFinalStep
-    ? Math.max(0, maxDef - report.defenderLosses)
-    : Math.max(0, Math.min(maxDef, rawCurDef));
+  const rawFinalAtkLoss = Math.max(0, maxAtk - (last?.attackerTroopsAfter ?? maxAtk));
+  const rawFinalDefLoss = Math.max(0, maxDef - (last?.defenderTroopsAfter ?? maxDef));
+  const stepRatio = rounds.length > 1 ? Math.max(0, Math.min(1, effectiveIdx / (rounds.length - 1))) : 1;
+
+  const reconcileTroops = (
+    maxTroops: number,
+    rawCur: number,
+    rawFinalLoss: number,
+    actualFinalLoss: number
+  ): number => {
+    if (isFinalStep) return Math.max(0, maxTroops - actualFinalLoss);
+    if (!activeStep) return maxTroops;
+    const rawStepLoss = Math.max(0, maxTroops - rawCur);
+    const scaledLoss =
+      rawFinalLoss > 0
+        ? Math.round((rawStepLoss / rawFinalLoss) * actualFinalLoss)
+        : Math.round(stepRatio * actualFinalLoss);
+    return Math.max(0, Math.min(maxTroops, maxTroops - scaledLoss));
+  };
+
+  const curAtk = reconcileTroops(maxAtk, rawCurAtk, rawFinalAtkLoss, report.attackerLosses);
+  const curDef = reconcileTroops(maxDef, rawCurDef, rawFinalDefLoss, report.defenderLosses);
   const atkPct = Math.max(0, Math.min(100, Math.round((curAtk / maxAtk) * 100)));
   const defPct = Math.max(0, Math.min(100, Math.round((curDef / maxDef) * 100)));
 
