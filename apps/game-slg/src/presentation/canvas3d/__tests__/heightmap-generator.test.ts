@@ -45,8 +45,8 @@ describe("1,024x1,024 3-Lane Streaming 3D Continent Generator", () => {
       if (t.isMountain && !t.passable) foundMountainBarrier = true;
     }
     expect(foundMountainBarrier).toBe(true);
-    expect(peakHeight).toBeGreaterThan(5.0);
-    expect(peakHeight).toBeLessThan(15.0); // Sleek sharp ridge (taller than hills, lower than v1 ~18)
+    expect(peakHeight).toBeGreaterThan(7.5);
+    expect(peakHeight).toBeLessThan(20.0); // Tall razor-sharp alpine ridge on narrow 5-tile spine
   });
 
   it("carves southern river with passable wooden bridge crossings", () => {

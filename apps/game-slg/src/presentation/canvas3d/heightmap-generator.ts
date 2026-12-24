@@ -44,7 +44,7 @@ export const SEASON_BIOMES: Record<SeasonBiomeId, SeasonBiomeConfig> = {
     subtitle: "연결 산맥으로 나뉜 탑·미드·바텀 3전선 + 남부 대하 교량전 (104만 칸)",
     seed: 202604,
     waterLevel: 0.85,
-    snowLine: 11.5,
+    snowLine: 13.2,
     fogColor: [0.68, 0.72, 0.67],
     grassColorA: [0.34, 0.46, 0.20],
     grassColorB: [0.50, 0.54, 0.25],
@@ -275,11 +275,18 @@ export function isBridgeAtTile(
   return bridgeXs.some((bx) => Math.abs(gx - bx) <= 2);
 }
 
+function razorRidge(dist: number, halfWidth: number): number {
+  const norm = Math.abs(dist) / halfWidth;
+  if (norm >= 1.0) return 0;
+  // Knife-edge triangular ridge: razor-sharp alpine spine with steep narrow flanks
+  return Math.pow(1.0 - norm, 1.45);
+}
+
 /**
  * Deterministic 1,024x1,024 3-Lane Continent Height Field:
- * - Lower, sleeker mountain chains (peak ~6.8..8.8) so playable plains dominate
- * - Two connected West-to-East mountain ranges clearly carving TOP / MID / BOT lanes
- * - Winding southern river (with wooden bridges) + passable central passes
+ * - Tall, razor-sharp, narrow mountain spines (peak ~12.5..17.5, half-width ~5 tiles)
+ * - Two connected West-to-East mountain ranges carving TOP / MID / BOT lanes
+ * - Pinched cliff choke-points framing gates (기산관·동관·낙양·호로관) + southern river bridges
  */
 export function sampleContinentHeight(
   worldX: number,
@@ -289,49 +296,47 @@ export function sampleContinentHeight(
   const u = clamp(worldX / CONTINENT_WORLD_SIZE + 0.5, 0, 1);
   const seed = biome.seed;
 
-  // World-space warp so mountain ridges stay sleek & sharp regardless of continent scale
-  const warpW = (fbm2D(worldX * 0.014, worldZ * 0.014, seed + 17, 3) - 0.5) * 14.0;
+  // World-space warp so mountain ridges snake organically while staying narrow & jagged
+  const warpW = (fbm2D(worldX * 0.016, worldZ * 0.016, seed + 17, 3) - 0.5) * 12.0;
 
-  // 1) Two sleek, narrow, connected East-West mountain chains dividing TOP / MID / BOT
-  //    Half-width is 13.5 world units (~6.7 tiles) -> steep 45~55 deg craggy cliffs!
-  const eastWestEnv = smoothstep(0.10, 0.17, u) * smoothstep(0.90, 0.83, u);
+  // 1) Two narrow, razor-sharp connected East-West mountain chains dividing TOP / MID / BOT
+  const eastWestEnv = smoothstep(0.10, 0.16, u) * smoothstep(0.90, 0.84, u);
 
   // North Chain (Z ~ -380) separating TOP lane from MID lane
   const northChainZ = -380 + Math.sin(u * 6.2 + 0.3) * 44 + warpW;
-  const northChain = Math.exp(-Math.pow((worldZ - northChainZ) / 14.0, 2)) * eastWestEnv;
+  const northChain = razorRidge(worldZ - northChainZ, 11.8) * eastWestEnv;
 
   // South Chain (Z ~ +360) separating MID lane from BOT lane
   const southChainZ = 360 - Math.sin(u * 5.6 + 0.9) * 42 + warpW;
-  const southChain = Math.exp(-Math.pow((worldZ - southChainZ) / 14.0, 2)) * eastWestEnv;
+  const southChain = razorRidge(worldZ - southChainZ, 11.8) * eastWestEnv;
 
   // Northern Outer Rim (Z ~ -850) framing TOP lane canyon
   const rimNorthZ = -850 + Math.cos(u * 5.4) * 30 + warpW * 0.6;
-  const rimNorth = Math.exp(-Math.pow((worldZ - rimNorthZ) / 15.0, 2)) * eastWestEnv * 0.92;
+  const rimNorth = razorRidge(worldZ - rimNorthZ, 12.8) * eastWestEnv * 0.94;
 
   // 2) Central Meridian Mountain Spine right through X ~ 0 (gx=512)
-  //    Tightly pinched choke-point gates (~13 world units = 6.5 tiles wide!) so
-  //    dramatic jagged cliffs frame TOP (기산관), MID (낙양), and BOT (양양 대교) RIGHT IN VIEW!
-  const midSpineX = Math.sin(worldZ * 0.012) * 12 + warpW * 0.35;
+  //    Pinched canyon choke-points (~10.5 units = ~5 tiles) hugging 기산관, 낙양, 양양 대교!
+  const midSpineX = Math.sin(worldZ * 0.013) * 10.5 + warpW * 0.32;
   const midSpineDist = Math.abs(worldX - midSpineX);
 
-  const passTop = Math.exp(-Math.pow((worldZ + 676) / 13.0, 2));
-  const passMid = Math.exp(-Math.pow((worldZ - 0) / 13.5, 2));
-  const passBot = Math.exp(-Math.pow((worldZ - 660) / 24.0, 2));
+  const passTop = Math.exp(-Math.pow((worldZ + 676) / 10.5, 2));
+  const passMid = Math.exp(-Math.pow((worldZ - 0) / 11.0, 2));
+  const passBot = Math.exp(-Math.pow((worldZ - 660) / 22.0, 2));
   const gateCarve = clamp(passTop + passMid + passBot, 0, 1);
 
   const meridianChain =
-    Math.exp(-Math.pow(midSpineDist / 12.5, 2)) *
+    razorRidge(midSpineDist, 10.8) *
     smoothstep(-940, -820, worldZ) *
     smoothstep(940, 820, worldZ) *
     (1.0 - gateCarve);
 
-  // 3) Flanking tactical mountain ridges inside each lane (~240-unit spacing)
+  // 3) Flanking tactical mountain walls framing 동관(west) & 호로관(east)
   const flankMask =
-    Math.exp(-Math.pow((Math.abs(worldX) - 240) / 12.5, 2)) *
-    (1.0 - Math.exp(-Math.pow(worldZ / 18.0, 2))) *
-    (1.0 - Math.exp(-Math.pow((worldZ + 676) / 18.0, 2))) *
-    (1.0 - Math.exp(-Math.pow((worldZ - 660) / 34.0, 2))) *
-    0.88;
+    razorRidge(Math.abs(worldX) - 240, 10.5) *
+    (1.0 - Math.exp(-Math.pow(worldZ / 13.5, 2))) *
+    (1.0 - Math.exp(-Math.pow((worldZ + 676) / 13.5, 2))) *
+    (1.0 - Math.exp(-Math.pow((worldZ - 660) / 30.0, 2))) *
+    0.92;
 
   const ridgeMask = clamp(
     Math.max(northChain, southChain, rimNorth, meridianChain, flankMask),
@@ -339,13 +344,13 @@ export function sampleContinentHeight(
     1
   );
 
-  // Sharp, craggy alpine peaks (~9.5..12.8 tall on narrow 12.5-unit ridges -> crisp rock cliffs & sun shadows!)
-  const crags = ridgedFbm2D(worldX * 0.042, worldZ * 0.042, seed + 37, 5);
-  const fine = ridgedFbm2D(worldX * 0.10, worldZ * 0.10, seed + 71, 3);
-  const plains = 1.25 + fbm2D(worldX * 0.015, worldZ * 0.015, seed + 5, 3) * 0.50;
-  const peakScale = biome.id === "northern" ? 1.15 : 1.0;
+  // Tall, jagged alpine spires (~12.5..17.2 tall on narrow 5-tile spines -> crisp cliffs & shadows!)
+  const crags = ridgedFbm2D(worldX * 0.052, worldZ * 0.052, seed + 37, 5);
+  const fine = ridgedFbm2D(worldX * 0.125, worldZ * 0.125, seed + 71, 3);
+  const plains = 1.25 + fbm2D(worldX * 0.015, worldZ * 0.015, seed + 5, 3) * 0.45;
+  const peakScale = biome.id === "northern" ? 1.12 : 1.0;
   const mountainH =
-    Math.pow(ridgeMask, 1.15) * (4.4 + crags * 6.4 + fine * 1.8) * peakScale;
+    Math.pow(ridgeMask, 1.05) * (5.8 + crags * 8.2 + fine * 2.5) * peakScale;
 
   // Winding Southern River (and wide Yangtze in Season 2)
   const riverV = getRiverCenterV(u, biome.id);

@@ -100,28 +100,62 @@ export function buildBoulderMesh(): RawMeshData {
 export function buildFortressMesh(): RawMeshData {
   const verts: number[] = [];
   const inds: number[] = [];
-  pushBox(verts, inds, 0, 0.16, 0, 1.35, 0.32, 1.35, [0.52, 0.49, 0.43]);
-  pushBox(verts, inds, 0, 0.48, 0, 0.96, 0.46, 0.96, [0.64, 0.60, 0.52]);
-  pushConeTier(verts, inds, 0.68, 1.18, 0.80, 0.10, 4, [0.24, 0.25, 0.29], [0.36, 0.34, 0.36]);
-  pushBox(verts, inds, 0.50, 0.56, 0.50, 0.28, 0.58, 0.28, [0.58, 0.54, 0.46]);
-  pushConeTier(verts, inds, 0.84, 1.10, 0.25, 0.04, 4, [0.30, 0.22, 0.18], [0.44, 0.30, 0.22]);
-  pushBox(verts, inds, -0.46, 0.85, -0.46, 0.05, 1.05, 0.05, [0.32, 0.24, 0.16]);
-  pushBox(verts, inds, -0.32, 1.24, -0.46, 0.32, 0.20, 0.05, [0.92, 0.72, 0.22]);
+  // Stepped stone foundation & outer fortified perimeter wall
+  pushBox(verts, inds, 0, 0.16, 0, 1.85, 0.32, 1.85, [0.46, 0.44, 0.39]);
+  pushBox(verts, inds, 0, 0.46, 0, 1.56, 0.34, 1.56, [0.58, 0.55, 0.48]);
+  // Dark arched gatehouse portals (East-West & North-South choke pass)
+  pushBox(verts, inds, 0, 0.34, 0.79, 0.42, 0.42, 0.06, [0.14, 0.12, 0.10]);
+  pushBox(verts, inds, 0, 0.34, -0.79, 0.42, 0.42, 0.06, [0.14, 0.12, 0.10]);
+  pushBox(verts, inds, 0.79, 0.34, 0, 0.06, 0.42, 0.42, [0.14, 0.12, 0.10]);
+  pushBox(verts, inds, -0.79, 0.34, 0, 0.06, 0.42, 0.42, [0.14, 0.12, 0.10]);
+
+  // Central multi-story East Asian gatehouse keep (성루)
+  pushBox(verts, inds, 0, 0.82, 0, 0.96, 0.44, 0.96, [0.68, 0.62, 0.52]);
+  // Lower sweeping slate roof (1단 기와지붕)
+  pushConeTier(verts, inds, 0.96, 1.32, 0.92, 0.48, 4, [0.22, 0.24, 0.29], [0.34, 0.35, 0.40]);
+  // Upper watchtower floor & crown roof (2단 기와지붕)
+  pushBox(verts, inds, 0, 1.44, 0, 0.56, 0.28, 0.56, [0.72, 0.64, 0.52]);
+  pushConeTier(verts, inds, 1.54, 1.94, 0.62, 0.06, 4, [0.20, 0.22, 0.27], [0.38, 0.36, 0.40]);
+
+  // Four corner watch turrets (각루)
+  const corners: Array<[number, number]> = [
+    [0.68, 0.68],
+    [-0.68, 0.68],
+    [0.68, -0.68],
+    [-0.68, -0.68],
+  ];
+  for (const [cx, cz] of corners) {
+    pushBox(verts, inds, cx, 0.74, cz, 0.34, 0.54, 0.34, [0.56, 0.52, 0.45]);
+    pushConeTier(verts, inds, 1.00, 1.28, 0.30, 0.04, 4, [0.26, 0.23, 0.22], [0.40, 0.32, 0.28]);
+  }
+
+  // Tall crimson & gold command banner
+  pushBox(verts, inds, -0.58, 1.32, -0.58, 0.05, 1.25, 0.05, [0.30, 0.22, 0.14]);
+  pushBox(verts, inds, -0.38, 1.76, -0.58, 0.42, 0.26, 0.05, [0.88, 0.20, 0.16]);
+  pushBox(verts, inds, -0.38, 1.76, -0.57, 0.18, 0.12, 0.06, [0.96, 0.78, 0.24]);
   return { vertices: new Float32Array(verts), indices: new Uint16Array(inds) };
 }
 
 export function buildBridgeMesh(): RawMeshData {
   const verts: number[] = [];
   const inds: number[] = [];
-  // Wooden plank deck spanning 1 tile width
-  pushBox(verts, inds, 0, 0.18, 0, 2.15, 0.18, 2.15, [0.58, 0.42, 0.24]);
-  // Stone/timber side rails
-  pushBox(verts, inds, 0, 0.36, -0.96, 2.15, 0.22, 0.16, [0.42, 0.30, 0.18]);
-  pushBox(verts, inds, 0, 0.36, 0.96, 2.15, 0.22, 0.16, [0.42, 0.30, 0.18]);
-  // Support pilings into water
-  pushBox(verts, inds, -0.82, -0.35, -0.82, 0.24, 0.95, 0.24, [0.32, 0.24, 0.16]);
-  pushBox(verts, inds, 0.82, -0.35, -0.82, 0.24, 0.95, 0.24, [0.32, 0.24, 0.16]);
-  pushBox(verts, inds, -0.82, -0.35, 0.82, 0.24, 0.95, 0.24, [0.32, 0.24, 0.16]);
-  pushBox(verts, inds, 0.82, -0.35, 0.82, 0.24, 0.95, 0.24, [0.32, 0.24, 0.16]);
+  // 3-segment gently arched timber/stone deck spanning the river tile
+  pushBox(verts, inds, 0, 0.26, 0, 1.10, 0.18, 2.18, [0.62, 0.45, 0.26]);
+  pushBox(verts, inds, -0.78, 0.18, 0, 0.62, 0.16, 2.18, [0.56, 0.40, 0.23]);
+  pushBox(verts, inds, 0.78, 0.18, 0, 0.62, 0.16, 2.18, [0.56, 0.40, 0.23]);
+
+  // Crimson-lacquered side railings & bridge posts (전통 목조 난간)
+  pushBox(verts, inds, 0, 0.46, -0.96, 2.16, 0.14, 0.12, [0.62, 0.20, 0.16]);
+  pushBox(verts, inds, 0, 0.46, 0.96, 2.16, 0.14, 0.12, [0.62, 0.20, 0.16]);
+  for (const px of [-0.92, 0, 0.92]) {
+    pushBox(verts, inds, px, 0.44, -0.96, 0.16, 0.36, 0.16, [0.46, 0.16, 0.12]);
+    pushBox(verts, inds, px, 0.44, 0.96, 0.16, 0.36, 0.16, [0.46, 0.16, 0.12]);
+  }
+
+  // Heavy stone river piers anchoring bridge into the water
+  pushBox(verts, inds, -0.82, -0.35, -0.82, 0.28, 1.05, 0.28, [0.42, 0.40, 0.37]);
+  pushBox(verts, inds, 0.82, -0.35, -0.82, 0.28, 1.05, 0.28, [0.42, 0.40, 0.37]);
+  pushBox(verts, inds, -0.82, -0.35, 0.82, 0.28, 1.05, 0.28, [0.42, 0.40, 0.37]);
+  pushBox(verts, inds, 0.82, -0.35, 0.82, 0.28, 1.05, 0.28, [0.42, 0.40, 0.37]);
   return { vertices: new Float32Array(verts), indices: new Uint16Array(inds) };
 }
