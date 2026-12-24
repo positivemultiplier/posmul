@@ -27,6 +27,7 @@ import {
   WebGL2TerrainEngine,
   type CameraPresetId,
   type EngineTelemetry,
+  type ProjectionMode,
   type ScreenLabelProjection,
 } from "@/presentation/canvas3d/webgl2-terrain-engine";
 
@@ -70,6 +71,7 @@ export default function Map3DLabPage() {
   const engineRef = useRef<WebGL2TerrainEngine | null>(null);
 
   const [biomeId, setBiomeId] = useState<SeasonBiomeId>("zhongyuan");
+  const [projectionMode, setProjectionMode] = useState<ProjectionMode>("isometric");
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>("close");
   const [minimapMode, setMinimapMode] = useState<"strategic" | "heightmap">("strategic");
   const [sunAzimuth, setSunAzimuth] = useState(42);
@@ -134,6 +136,11 @@ export default function Map3DLabPage() {
     setBiomeId(nextBiome);
     setCameraPreset("close");
     engineRef.current?.loadBiome(nextBiome);
+  };
+
+  const handleProjectionChange = (mode: ProjectionMode) => {
+    setProjectionMode(mode);
+    engineRef.current?.setProjectionMode(mode);
   };
 
   const handlePreset = (preset: CameraPresetId) => {
@@ -244,7 +251,7 @@ export default function Map3DLabPage() {
           <div className="flex items-center gap-2 rounded-lg border border-amber-500/35 bg-stone-950/80 px-3 py-1.5 backdrop-blur-md">
             <Mountain className="h-4 w-4 text-amber-400" />
             <span className="text-xs font-bold tracking-wide text-amber-200 sm:text-sm">
-              104만 칸 3라인 3D 대륙 v2
+              104만 칸 3라인 2.5D·3D 대륙
             </span>
           </div>
         </div>
@@ -301,8 +308,32 @@ export default function Map3DLabPage() {
         </div>
       </header>
 
-      {/* Left Controls: Camera Presets + 3-Lane Quick Jump */}
+      {/* Left Controls: Projection Mode + Camera Presets + 3-Lane Quick Jump */}
       <div className="pointer-events-auto absolute left-3 top-16 z-20 flex flex-col gap-1.5 sm:left-5">
+        <div className="flex rounded-lg border border-amber-500/45 bg-stone-950/90 p-0.5 backdrop-blur-md">
+          <button
+            type="button"
+            onClick={() => handleProjectionChange("isometric")}
+            className={`flex-1 rounded-md px-2 py-1 text-[11px] font-bold transition ${
+              projectionMode === "isometric"
+                ? "bg-amber-500 text-stone-950 shadow-sm"
+                : "text-stone-300 hover:text-white"
+            }`}
+          >
+            2.5D 아이소
+          </button>
+          <button
+            type="button"
+            onClick={() => handleProjectionChange("perspective")}
+            className={`flex-1 rounded-md px-2 py-1 text-[11px] font-bold transition ${
+              projectionMode === "perspective"
+                ? "bg-amber-500 text-stone-950 shadow-sm"
+                : "text-stone-300 hover:text-white"
+            }`}
+          >
+            3D 원근
+          </button>
+        </div>
         {(
           [
             { id: "close", label: "근접 전투뷰", icon: Eye },

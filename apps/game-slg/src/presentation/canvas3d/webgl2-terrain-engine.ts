@@ -51,6 +51,7 @@ import {
 } from "./terrain-shaders";
 
 export type CameraPresetId = "close" | "strategic" | "ridge";
+export type ProjectionMode = "isometric" | "perspective";
 
 export interface ScreenLabelProjection {
   readonly id: string;
@@ -125,14 +126,15 @@ export class WebGL2TerrainEngine {
   private streamCenterGz = 512;
 
   // Camera state (world space across full 2048x2048 continent)
+  private projectionMode: ProjectionMode = "isometric";
   private camTarget: Vec3 = [0, 1.4, 0];
   private desiredTarget: Vec3 = [0, 1.4, 0];
-  private camDistance = 36;
-  private desiredDistance = 36;
-  private camYaw = 0.52;
-  private desiredYaw = 0.52;
-  private camPitch = 0.72;
-  private desiredPitch = 0.72;
+  private camDistance = 32;
+  private desiredDistance = 32;
+  private camYaw = Math.PI / 4;
+  private desiredYaw = Math.PI / 4;
+  private camPitch = 0.66;
+  private desiredPitch = 0.66;
 
   private sunAzimuthDeg = 42;
   private sunElevationDeg = 34;
@@ -545,18 +547,27 @@ export class WebGL2TerrainEngine {
     this.gridOpacity = clamp(opacity, 0, 1);
   }
 
+  public setProjectionMode(mode: ProjectionMode): void {
+    this.projectionMode = mode;
+    if (mode === "isometric") {
+      this.desiredYaw = Math.PI / 4;
+      this.desiredPitch = 0.66;
+    }
+  }
+
   public setCameraPreset(preset: CameraPresetId): void {
+    const isoYaw = this.projectionMode === "isometric" ? Math.PI / 4 : 0.50;
     if (preset === "close") {
-      this.desiredDistance = 28;
-      this.desiredYaw = 0.50;
+      this.desiredDistance = 30;
+      this.desiredYaw = isoYaw;
       this.desiredPitch = 0.66;
     } else if (preset === "strategic") {
       this.desiredDistance = 74;
-      this.desiredYaw = 0.42;
-      this.desiredPitch = 0.92;
+      this.desiredYaw = this.projectionMode === "isometric" ? Math.PI / 4 : 0.42;
+      this.desiredPitch = this.projectionMode === "isometric" ? 0.78 : 0.92;
     } else {
-      this.desiredDistance = 24;
-      this.desiredYaw = -0.32;
+      this.desiredDistance = 26;
+      this.desiredYaw = this.projectionMode === "isometric" ? -Math.PI / 4 : -0.32;
       this.desiredPitch = 0.48;
     }
   }
@@ -587,7 +598,7 @@ export class WebGL2TerrainEngine {
 
     let prevT = 0;
     let hitT = -1;
-    for (let t = 4; t <= 220; t += 1.4) {
+    for (let t = 2; t <= 340; t += 1.4) {
       const px = origin[0] + dir[0] * t;
       const py = origin[1] + dir[1] * t;
       const pz = origin[2] + dir[2] * t;
@@ -817,15 +828,23 @@ export class WebGL2TerrainEngine {
       this.callbacks.onCameraMove?.(curGx, curGz);
     }
 
-    const horiz = this.camDistance * Math.cos(this.camPitch);
+    const eyeDist = this.projectionMode === "isometric" ? 140 : this.camDistance;
+    const horiz = eyeDist * Math.cos(this.camPitch);
     this.camEye = [
       this.camTarget[0] + Math.sin(this.camYaw) * horiz,
-      this.camTarget[1] + Math.sin(this.camPitch) * this.camDistance,
+      this.camTarget[1] + Math.sin(this.camPitch) * eyeDist,
       this.camTarget[2] + Math.cos(this.camYaw) * horiz,
     ];
 
     const aspect = this.canvas.width / Math.max(1, this.canvas.height);
-    const proj = perspectiveMat4((42 * Math.PI) / 180, aspect, 0.5, 340);
+    let proj: Mat4;
+    if (this.projectionMode === "isometric") {
+      const halfH = this.camDistance * 0.46;
+      const halfW = halfH * aspect;
+      proj = orthoMat4(-halfW, halfW, -halfH, halfH, 5, 360);
+    } else {
+      proj = perspectiveMat4((42 * Math.PI) / 180, aspect, 0.5, 340);
+    }
     const view = lookAtMat4(this.camEye, this.camTarget, [0, 1, 0]);
     this.viewProj = multiplyMat4(proj, view);
     this.invViewProj = invertMat4(this.viewProj);
