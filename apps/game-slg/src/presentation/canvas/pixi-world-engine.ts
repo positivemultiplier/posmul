@@ -825,7 +825,11 @@ export class PixiWorldEngine {
       (a, b) => a.homeQ + a.homeR - (b.homeQ + b.homeR) || a.homeQ - b.homeQ
     );
     for (const p of sortedPlayers) {
-      if (citiesById.size > 0 && cities.some((c) => c.centerQ === p.homeQ && c.centerR === p.homeR)) {
+      if (
+        p.id !== myPlayerId &&
+        citiesById.size > 0 &&
+        cities.some((c) => c.centerQ === p.homeQ && c.centerR === p.homeR)
+      ) {
         continue;
       }
       const p0 = new HexCoord(p.homeQ, p.homeR).toPixel(TILE_SIZE);

@@ -15,8 +15,10 @@ import {
 
 export const THREE_LANE_BLUE_LORD_ID = "three-lane-blue-lord";
 export const THREE_LANE_RED_LORD_ID = "three-lane-red-lord";
-/** 첫 접속 시 미드 라인 중앙(낙양 버프성 · 산맥 벽 · 샛길 관문 한눈 조망) 초기 카메라 좌표 */
-export const THREE_LANE_INITIAL_FOCUS = { q: 60, r: 60, zoom: 0.78 } as const;
+/** 내 주성 전용 좌표 (청진영 핵심성 10,108과 겹치지 않는 본진 평야 회랑 — 2×2 주성 상시 렌더링 보장) */
+export const THREE_LANE_MY_HOME_COORD = { q: 16, r: 102 } as const;
+/** 첫 접속 시 내 주성(16,102) 정중앙 즉시 포커스 */
+export const THREE_LANE_INITIAL_FOCUS = { q: THREE_LANE_MY_HOME_COORD.q, r: THREE_LANE_MY_HOME_COORD.r, zoom: 1.08 } as const;
 
 /** 청/홍 진영 대표 군주를 플레이어 목록에 병합 (성채·영토 색상 자동 매핑) */
 export function buildThreeLaneWorldPlayers(params: {
@@ -79,10 +81,10 @@ export function buildThreeLaneWorldPlayers(params: {
     homeR: redCore.r,
   };
 
-  // 기존 플레이어 중 120×120 본진과 충돌하지 않는 내 플레이어만 청진영 본진 좌표로 정렬
+  // 내 주성은 core-blue(10,108)와 겹치지 않는 전용 좌표(16,102)에 배치해 성채와 겹쳐 숨겨지는 문제 원천 차단
   const normalizedBase = params.basePlayers.map((p) =>
     params.myPlayer && p.id === params.myPlayer.id
-      ? { ...p, homeQ: blueCore.q, homeR: blueCore.r }
+      ? { ...p, homeQ: THREE_LANE_MY_HOME_COORD.q, homeR: THREE_LANE_MY_HOME_COORD.r }
       : p
   );
 

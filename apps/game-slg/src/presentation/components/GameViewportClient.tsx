@@ -133,6 +133,7 @@ import {
   computeThreeLaneStreamWindow,
   resolveSingleThreeLaneHexTile,
   THREE_LANE_INITIAL_FOCUS,
+  THREE_LANE_MY_HOME_COORD,
 } from "../canvas/mountain-3lane-world-adapter";
 import type { InWorldKillStreakEvent } from "../canvas/inworld-killstreak-vfx";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "../canvas/live-battle-march-overlay";
@@ -228,6 +229,7 @@ export function GameViewportClient({
   } | null>(() => ({
     q: THREE_LANE_INITIAL_FOCUS.q,
     r: THREE_LANE_INITIAL_FOCUS.r,
+    centerSpan2x2: true,
     targetZoom: THREE_LANE_INITIAL_FOCUS.zoom,
     nonce: 1,
   }));
@@ -1605,8 +1607,8 @@ export function GameViewportClient({
       ? playersById.get(selectedTile.ownerPlayerId) ?? null
       : null;
 
-  const focusMap = useCallback((q: number, r: number, targetZoom?: number) => {
-    setFocusCoord({ q, r, targetZoom, nonce: Date.now() });
+  const focusMap = useCallback((q: number, r: number, targetZoom?: number, centerSpan2x2?: boolean) => {
+    setFocusCoord({ q, r, targetZoom, centerSpan2x2, nonce: Date.now() });
     setSelectedCoord({ q, r });
     if (targetZoom === undefined) {
       setAtHomeCastleView(false);
@@ -2201,7 +2203,7 @@ export function GameViewportClient({
           onOpenAuth={() => { setSelectedCoord(null); setModal("AUTH"); }}
           onOpenDevLab={handleToggleDevLab}
           onOpenResetGuest={isGuestPreview ? () => setResetConfirmOpen(true) : undefined}
-          onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
+          onFocusHome={() => focusMap(THREE_LANE_MY_HOME_COORD.q, THREE_LANE_MY_HOME_COORD.r, 1.15, true)}
         />
 
         {/* 초슬림 목표 알약 칩 (좌상단 소형, 지도 가림 최소화) */}
@@ -3130,7 +3132,7 @@ export function GameViewportClient({
           setSeason3DayWarTab("TIMELINE");
         }}
         onOpenSettings={() => setModal("SETTINGS")}
-        onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
+        onFocusHome={() => focusMap(THREE_LANE_MY_HOME_COORD.q, THREE_LANE_MY_HOME_COORD.r, 1.15, true)}
       />
 
       {/* Phase C: 72시간 3일천하 · 구단/용병 역할(1·3·9·관료) · 핵심성 공성 & PosMul 기부 약정 원장 */}

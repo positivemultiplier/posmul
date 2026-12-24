@@ -294,11 +294,13 @@ function drawAliveWorldBoss(
     return;
   }
 
-  // 4. 스프라이트 바로 아래 컴팩트 고정 명패 (우선순위 3: 보스 — HUD·내 부대 겹침 최소화)
-  const titleText = `Lv.${boss.level} ${boss.name}`;
-  ctx.font = "bold 9.5px sans-serif";
-  const plateW = Math.max(102, Math.ceil(ctx.measureText(titleText).width) + 18);
-  const plateH = 34;
+  // 4. 스프라이트 바로 아래 컴팩트 2행 명패 (시끄러운 '전설 보물' 문구 제거 · 레이드 보스 정체성 직관화)
+  const shortBossName = boss.name.split(/\s+/)[0] ?? boss.name;
+  const hpRatio = boss.maxHp > 0 ? Math.max(0, Math.min(1, boss.currentHp / boss.maxHp)) : 0;
+  const titleText = `⚔ 레이드 ${shortBossName} ${Math.round(hpRatio * 100)}%`;
+  ctx.font = "bold 9px sans-serif";
+  const plateW = Math.max(88, Math.ceil(ctx.measureText(titleText).width) + 14);
+  const plateH = 22;
   const rawPlateX = x - plateW / 2;
   const rawPlateY = y + 9;
   const placed = labelRegistry
@@ -316,78 +318,42 @@ function drawAliveWorldBoss(
   const plateY = placed.y;
   const centerLabelX = plateX + plateW / 2;
 
-  ctx.fillStyle = "rgba(20, 10, 14, 0.95)";
+  ctx.fillStyle = "rgba(20, 10, 14, 0.90)";
   ctx.beginPath();
   ctx.roundRect(plateX, plateY, plateW, plateH, 4);
   ctx.fill();
-  ctx.strokeStyle = "#EF4444";
-  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = "rgba(239, 68, 68, 0.8)";
+  ctx.lineWidth = 1.1;
   ctx.stroke();
 
-  // 명패 1행: 보스 레벨 및 이름
+  // 명패 1행: 레이드 보스명 + HP%
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#FFF7ED";
-  ctx.fillText(titleText, centerLabelX, plateY + 9);
+  ctx.fillText(titleText, centerLabelX, plateY + 8);
 
-  // 명패 2행: 실시간 HP 게이지 바 (크림슨 → 오렌지 그라데이션)
-  const hpRatio = boss.maxHp > 0 ? Math.max(0, Math.min(1, boss.currentHp / boss.maxHp)) : 0;
-  const barPad = 7;
+  // 명패 2행: 슬림 HP 게이지 바
+  const barPad = 6;
   const barX = plateX + barPad;
-  const barY = plateY + 16;
+  const barY = plateY + 14.5;
   const barW = plateW - barPad * 2;
-  const barH = 5.5;
+  const barH = 4;
 
   ctx.fillStyle = "rgba(15, 23, 42, 0.96)";
   ctx.beginPath();
-  ctx.roundRect(barX, barY, barW, barH, 2.5);
+  ctx.roundRect(barX, barY, barW, barH, 2);
   ctx.fill();
 
   if (hpRatio > 0) {
     const fillW = Math.max(3, barW * hpRatio);
     const hpGrad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
     hpGrad.addColorStop(0, "#DC2626");
-    hpGrad.addColorStop(0.55, "#EF4444");
     hpGrad.addColorStop(1, "#FB923C");
     ctx.fillStyle = hpGrad;
     ctx.beginPath();
-    ctx.roundRect(barX, barY, fillW, barH, 2.5);
+    ctx.roundRect(barX, barY, fillW, barH, 2);
     ctx.fill();
-    ctx.fillStyle = "rgba(255, 255, 255, 0.25)";
-    ctx.fillRect(barX + 1.5, barY + 0.8, Math.max(0, fillW - 3), 1.2);
   }
-
-  ctx.strokeStyle = "rgba(248, 113, 113, 0.4)";
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.roundRect(barX, barY, barW, barH, 2.5);
-  ctx.stroke();
-
-  // 명패 3행: 작은 골드 태그 '전설 보물' + 실시간 HP%
-  const tagW = 46;
-  const tagH = 11;
-  const tagX = barX;
-  const tagY = plateY + 23.5;
-  const goldGrad = ctx.createLinearGradient(tagX, tagY, tagX + tagW, tagY);
-  goldGrad.addColorStop(0, "#92400E");
-  goldGrad.addColorStop(1, "#B45309");
-  ctx.fillStyle = goldGrad;
-  ctx.beginPath();
-  ctx.roundRect(tagX, tagY, tagW, tagH, 2.5);
-  ctx.fill();
-  ctx.strokeStyle = "#FACC15";
-  ctx.lineWidth = 0.85;
-  ctx.stroke();
-
-  ctx.fillStyle = "#FEF08A";
-  ctx.font = "bold 7.5px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("전설 보물", tagX + tagW / 2, tagY + tagH / 2 + 0.3);
-
-  ctx.fillStyle = "#FDBA74";
-  ctx.font = "bold 8px monospace";
-  ctx.textAlign = "right";
-  ctx.fillText(`${Math.round(hpRatio * 100)}%`, barX + barW, tagY + tagH / 2 + 0.3);
 
   ctx.restore();
 }
