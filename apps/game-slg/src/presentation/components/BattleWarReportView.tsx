@@ -63,11 +63,21 @@ export function BattleWarReportView({
       return;
     }
     const timer = window.setTimeout(() => {
-      setStepIdx((prev) => Math.min(rounds.length - 1, prev < 0 ? 0 : prev + 1));
-      soundEngine.playSwordClash();
-    }, speed === 2 ? 320 : 680);
+      const nextIdx = Math.min(rounds.length - 1, effectiveIdx < 0 ? 0 : effectiveIdx + 1);
+      setStepIdx(nextIdx);
+      const nextStep = rounds[nextIdx];
+      if (nextStep?.comboLabel || nextStep?.isKeyTacticCombo) {
+        soundEngine.playWallBreach();
+      } else if (nextStep?.skillTriggered) {
+        soundEngine.playWarDrum();
+      } else if ((nextStep?.healed ?? 0) > 0 && (nextStep?.damage ?? 0) === 0) {
+        soundEngine.playHealChime();
+      } else {
+        soundEngine.playSwordClash();
+      }
+    }, speed === 2 ? 360 : 720);
     return () => window.clearTimeout(timer);
-  }, [tab, playing, effectiveIdx, rounds.length, speed]);
+  }, [tab, playing, effectiveIdx, rounds, speed]);
 
   return (
     <div className="flex flex-col rounded-[2px] border border-[#BDA06E]/55 bg-[#121720]">

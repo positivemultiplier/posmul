@@ -124,6 +124,45 @@ body {
   animation: cardDeal 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes battleHitShake {
+  0%, 100% { transform: translate(0, 0); }
+  18% { transform: translate(-6px, 2px); }
+  36% { transform: translate(6px, -2px); }
+  54% { transform: translate(-4px, -1px); }
+  72% { transform: translate(3px, 1px); }
+}
+
+@keyframes critDamagePop {
+  0% { opacity: 0; transform: scale(0.55) translateY(10px); }
+  35% { opacity: 1; transform: scale(1.24) translateY(-4px); }
+  65% { opacity: 1; transform: scale(0.96) translateY(-2px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes slashSweep {
+  0% { opacity: 0; transform: translate(-24px, -18px) rotate(-32deg) scaleX(0.2); }
+  35% { opacity: 1; transform: translate(0, 0) rotate(-32deg) scaleX(1.15); }
+  100% { opacity: 0; transform: translate(24px, 18px) rotate(-32deg) scaleX(0.6); }
+}
+
+@keyframes cutinSlide {
+  0% { opacity: 0; transform: translateX(-26px) scale(0.96); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+.animate-battle-shake {
+  animation: battleHitShake 0.32s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+.animate-crit-pop {
+  animation: critDamagePop 0.44s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.animate-slash-sweep {
+  animation: slashSweep 0.42s ease-out both;
+}
+.animate-cutin-slide {
+  animation: cutinSlide 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 /* AAA 삼국지 SLG 스틸 슬레이트 · 샴페인 골드 패널 */
 .slg-frame {
   background: linear-gradient(180deg, rgba(46, 58, 72, 0.97) 0%, rgba(26, 33, 43, 0.98) 28%, rgba(20, 26, 34, 0.99) 100%);

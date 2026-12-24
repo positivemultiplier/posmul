@@ -219,6 +219,24 @@ export function BattleReplayStage({
   const activeStatuses = computeActiveStatuses(rounds, effectiveIdx);
   const woundedRecovered = calculateWoundedRecovery(report.attackerLosses);
   const isComboStep = Boolean(activeStep?.comboLabel || activeStep?.isKeyTacticCombo);
+  const critThreshold = Math.max(140, Math.round(Math.max(maxAtk, maxDef) * 0.09));
+  const isCritStep = Boolean(
+    activeStep &&
+      activeStep.damage > 0 &&
+      (isComboStep ||
+        activeStep.damage >= critThreshold ||
+        (activeStep.skillTriggered && activeStep.damage >= Math.max(95, Math.round(critThreshold * 0.72))))
+  );
+  const attackerHit = Boolean(activeStep && activeStep.actor === "DEFENDER" && activeStep.damage > 0);
+  const defenderHit = Boolean(activeStep && activeStep.actor === "ATTACKER" && activeStep.damage > 0);
+  const statusTargetSide: "ATTACKER" | "DEFENDER" | null = activeStep?.statusApplied
+    ? SELF_BUFF_STATUSES.has(activeStep.statusApplied)
+      ? activeStep.actor
+      : activeStep.actor === "ATTACKER"
+        ? "DEFENDER"
+        : "ATTACKER"
+    : null;
+  const activeCasterPortrait = activeStep ? portraitByName.get(activeStep.generalName) ?? null : null;
 
   const uniqueRounds = useMemo(() => {
     const firstIdxByRound = new Map<number, number>();
@@ -250,23 +268,28 @@ export function BattleReplayStage({
             </span>
           )}
           <span className="font-mono text-[11px] text-[#9EB0C4]">
-            {rounds.length > 0 ? `행동 ${effectiveIdx + 1} / ${rounds.length}` : "단일 결산"}
+            {rounds.length > 0 ? `${effectiveIdx + 1} / ${rounds.length}` : "결산"}
           </span>
-          {isComboStep && (
-            <span className="inline-flex items-center gap-1 rounded-[2px] border border-orange-400/75 bg-orange-950/80 px-1.5 py-0.5 text-[10px] font-black text-orange-200">
+          {isComboStep ? (
+            <span className="inline-flex items-center gap-1 rounded-[2px] border border-orange-400/80 bg-orange-950/85 px-1.5 py-0.5 text-[10px] font-black text-orange-200">
               <Flame className="h-3 w-3 text-orange-300" />
-              콤보 폭발!
+              콤보 폭발
             </span>
-          )}
+          ) : isCritStep ? (
+            <span className="inline-flex items-center gap-1 rounded-[2px] border border-amber-300/80 bg-amber-950/85 px-1.5 py-0.5 text-[10px] font-black text-amber-200">
+              <Zap className="h-3 w-3 text-amber-300" />
+              치명타
+            </span>
+          ) : null}
         </div>
         <div className="flex items-center gap-2 text-[11px]">
           {report.siegeDamage > 0 && (
             <span className="rounded-[2px] border border-amber-400/50 bg-amber-950/60 px-2 py-0.5 font-mono font-bold text-amber-200">
-              성벽 피해 -{report.siegeDamage.toLocaleString()}
+              성벽 -{report.siegeDamage.toLocaleString()}
             </span>
           )}
           <span className="font-mono text-[#AEB9C6]">
-            전장 ({report.targetQ}, {report.targetR})
+            ({report.targetQ}, {report.targetR})
           </span>
         </div>
       </div>
@@ -275,16 +298,37 @@ export function BattleReplayStage({
       <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-11 sm:items-stretch">
         {/* 아군 패널 */}
         <div
-          className={`rounded-[2px] border bg-[#161E28]/90 p-2.5 transition sm:col-span-5 ${
+          key={`atk-panel-${attackerHit ? effectiveIdx : "idle"}`}
+          className={`relative overflow-hidden rounded-[2px] border bg-[#161E28]/90 p-2.5 transition sm:col-span-5 ${
+            attackerHit ? "animate-battle-shake border-rose-400/90" : ""
+          } ${
             activeStep?.actor === "ATTACKER"
               ? isComboStep
-                ? "border-orange-300 shadow-[0_0_20px_rgba(251,146,60,0.38)]"
-                : "border-[#F0D395] shadow-[0_0_16px_rgba(223,193,134,0.28)]"
-              : "border-[#BDA06E]/45"
+                ? "border-orange-300 shadow-[0_0_20px_rgba(251,146,60,0.42)]"
+                : "border-[#F0D395] shadow-[0_0_16px_rgba(223,193,134,0.3)]"
+              : !attackerHit
+                ? "border-[#BDA06E]/45"
+                : ""
           }`}
         >
+          {attackerHit && (
+            <div
+              key={`atk-flash-${effectiveIdx}`}
+              className={`animate-flash-burst pointer-events-none absolute inset-0 z-10 ${
+                isCritStep ? "bg-rose-500/35" : "bg-rose-400/18"
+              }`}
+            />
+          )}
+          {statusTargetSide === "ATTACKER" && activeStep?.statusApplied && (
+            <div
+              key={`atk-status-pop-${effectiveIdx}`}
+              className={`animate-crit-pop pointer-events-none absolute right-2 top-2 z-20 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-black shadow-md ${STATUS_BADGE_STYLES[activeStep.statusApplied].className}`}
+            >
+              {activeStep.statusLabel ?? STATUS_BADGE_STYLES[activeStep.statusApplied].label}!
+            </div>
+          )}
           <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-[#F0D395]">아군 주력 (공격)</span>
+            <span className="font-bold text-[#F0D395]">아군 주력</span>
             <span className="font-mono text-[11px] font-bold text-[#FFF7E2]">{atkPct}%</span>
           </div>
           <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-[1px] border border-[#BDA06E]/40 bg-[#0F141B]">
@@ -294,7 +338,7 @@ export function BattleReplayStage({
             />
           </div>
           <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-[#C8D3DF]">
-            <span>잔여 {curAtk.toLocaleString()}명</span>
+            <span>{curAtk.toLocaleString()}명</span>
             <span className="text-[#9EB0C4]">/ {maxAtk.toLocaleString()}</span>
           </div>
 
@@ -308,7 +352,7 @@ export function BattleReplayStage({
                   key={`atk-${idx}-${name}`}
                   className={`flex flex-col items-center rounded-[2px] border p-1.5 text-center transition ${
                     acting
-                      ? "scale-[1.03] border-[#F0D395] bg-[#3A301C] text-[#FFF4D6] shadow-[0_0_12px_rgba(240,211,149,0.4)]"
+                      ? "scale-[1.04] border-[#F0D395] bg-[#3A301C] text-[#FFF4D6] shadow-[0_0_14px_rgba(240,211,149,0.48)]"
                       : "border-[#435263]/70 bg-[#1B2430] text-[#B8C5D4]"
                   }`}
                   title={name}
@@ -352,43 +396,61 @@ export function BattleReplayStage({
           </div>
         </div>
 
-        {/* 중앙 충돌 존 */}
-        <div className="flex flex-row items-center justify-center gap-2 py-1 sm:col-span-1 sm:flex-col">
+        {/* 중앙 충돌 존 (대각선 참격 스윕 + 치명타 탄성 팝업 VFX) */}
+        <div className="relative flex flex-row items-center justify-center gap-2 py-1 sm:col-span-1 sm:flex-col">
+          {activeStep && activeStep.damage > 0 && (
+            <div
+              key={`slash-${effectiveIdx}`}
+              className={`animate-slash-sweep pointer-events-none absolute h-1 w-14 rounded-full blur-[0.5px] ${
+                isComboStep
+                  ? "bg-gradient-to-r from-transparent via-orange-300 to-transparent shadow-[0_0_12px_#fb923c]"
+                  : isCritStep
+                    ? "bg-gradient-to-r from-transparent via-[#FEF08A] to-transparent shadow-[0_0_12px_#facc15]"
+                    : "bg-gradient-to-r from-transparent via-rose-300/90 to-transparent"
+              }`}
+            />
+          )}
           <div
-            className={`flex h-9 w-9 items-center justify-center rounded-full border ${
+            className={`relative z-10 flex h-9 w-9 items-center justify-center rounded-full border transition ${
               isComboStep
-                ? "border-orange-300 bg-gradient-to-br from-orange-700 to-red-900 text-amber-100 shadow-[0_0_16px_rgba(251,146,60,0.65)]"
-                : activeStep?.skillTriggered
-                  ? "border-[#F0D395] bg-[#362C19] text-[#F0D395] shadow-[0_0_12px_rgba(240,211,149,0.45)]"
-                  : "border-[#536478] bg-[#1B232D] text-[#DFC186]"
+                ? "scale-110 border-orange-300 bg-gradient-to-br from-orange-600 to-red-900 text-amber-100 shadow-[0_0_20px_rgba(251,146,60,0.75)]"
+                : isCritStep
+                  ? "scale-105 border-amber-300 bg-gradient-to-br from-amber-600/90 to-amber-950 text-[#FEF08A] shadow-[0_0_16px_rgba(250,204,21,0.6)]"
+                  : activeStep?.skillTriggered
+                    ? "border-[#F0D395] bg-[#362C19] text-[#F0D395] shadow-[0_0_12px_rgba(240,211,149,0.45)]"
+                    : "border-[#536478] bg-[#1B232D] text-[#DFC186]"
             }`}
           >
             {isComboStep ? (
               <Flame className="h-4 w-4 animate-pulse" />
+            ) : isCritStep ? (
+              <Zap className="h-4 w-4 animate-pulse" />
             ) : (
               <Swords className={`h-4 w-4 ${playing ? "animate-pulse" : ""}`} />
             )}
           </div>
           {activeStep && (
-            <div className="text-center font-mono">
+            <div key={`dmg-pop-${effectiveIdx}`} className="animate-crit-pop relative z-10 text-center font-mono">
               <div className="text-[10px] text-[#9EB0C4]">
-                {activeStep.actor === "ATTACKER" ? "아군 → 적" : "아군 ← 적"}
+                {activeStep.actor === "ATTACKER" ? "→" : "←"}
               </div>
               {activeStep.damage > 0 && (
                 <div
-                  className={`font-black leading-tight ${
+                  className={`font-black leading-tight drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] ${
                     isComboStep
-                      ? "text-sm text-orange-300"
-                      : activeStep.skillTriggered
-                        ? "text-sm text-[#F0D395]"
-                        : "text-xs text-rose-300"
+                      ? "text-[15px] text-orange-300"
+                      : isCritStep
+                        ? "text-[15px] text-[#FEF08A]"
+                        : activeStep.skillTriggered
+                          ? "text-sm text-[#F0D395]"
+                          : "text-xs text-rose-300"
                   }`}
                 >
-                  -{activeStep.damage.toLocaleString()}
+                  {isCritStep ? "치명 " : ""}-{activeStep.damage.toLocaleString()}
                 </div>
               )}
               {activeStep.healed > 0 && (
-                <div className="text-[11px] font-bold text-emerald-300">
+                <div className="text-[11px] font-black text-emerald-300 drop-shadow">
                   +{activeStep.healed.toLocaleString()}
                 </div>
               )}
@@ -398,12 +460,37 @@ export function BattleReplayStage({
 
         {/* 적군 패널 */}
         <div
-          className={`rounded-[2px] border bg-[#1B161B]/90 p-2.5 transition sm:col-span-5 ${
+          key={`def-panel-${defenderHit ? effectiveIdx : "idle"}`}
+          className={`relative overflow-hidden rounded-[2px] border bg-[#1B161B]/90 p-2.5 transition sm:col-span-5 ${
+            defenderHit ? "animate-battle-shake border-amber-300/90" : ""
+          } ${
             activeStep?.actor === "DEFENDER"
-              ? "border-rose-400 shadow-[0_0_16px_rgba(225,75,75,0.3)]"
-              : "border-[#A3362C]/55"
+              ? "border-rose-400 shadow-[0_0_16px_rgba(225,75,75,0.34)]"
+              : !defenderHit
+                ? "border-[#A3362C]/55"
+                : ""
           }`}
         >
+          {defenderHit && (
+            <div
+              key={`def-flash-${effectiveIdx}`}
+              className={`animate-flash-burst pointer-events-none absolute inset-0 z-10 ${
+                isComboStep
+                  ? "bg-orange-400/35"
+                  : isCritStep
+                    ? "bg-amber-300/30"
+                    : "bg-rose-400/18"
+              }`}
+            />
+          )}
+          {statusTargetSide === "DEFENDER" && activeStep?.statusApplied && (
+            <div
+              key={`def-status-pop-${effectiveIdx}`}
+              className={`animate-crit-pop pointer-events-none absolute left-2 top-2 z-20 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-black shadow-md ${STATUS_BADGE_STYLES[activeStep.statusApplied].className}`}
+            >
+              {activeStep.statusLabel ?? STATUS_BADGE_STYLES[activeStep.statusApplied].label}!
+            </div>
+          )}
           <div className="flex items-center justify-between text-xs">
             <span className="font-mono text-[11px] font-bold text-rose-200">{defPct}%</span>
             <span className="font-bold text-rose-300">적군 · 수비대</span>
@@ -415,7 +502,7 @@ export function BattleReplayStage({
             />
           </div>
           <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-[#D7C4C6]">
-            <span>잔여 {curDef.toLocaleString()}명</span>
+            <span>{curDef.toLocaleString()}명</span>
             <span className="text-[#9E8B8E]">/ {maxDef.toLocaleString()}</span>
           </div>
 
@@ -429,7 +516,7 @@ export function BattleReplayStage({
                   key={`def-${idx}-${name}`}
                   className={`flex flex-col items-center rounded-[2px] border p-1.5 text-center transition ${
                     acting
-                      ? "scale-[1.03] border-rose-400 bg-rose-950/85 text-rose-100 shadow-[0_0_12px_rgba(244,63,94,0.38)]"
+                      ? "scale-[1.04] border-rose-400 bg-rose-950/85 text-rose-100 shadow-[0_0_14px_rgba(244,63,94,0.42)]"
                       : "border-[#5C3A40]/70 bg-[#231A1F] text-[#C9B3B7]"
                   }`}
                   title={name}
@@ -474,46 +561,73 @@ export function BattleReplayStage({
         </div>
       </div>
 
-      {/* 황금 전법 / 콤보 폭발 컷인 배너 */}
+      {/* 《삼국지: 천하결전》식 무장 초상화 전법 발동 시네마틱 컷인 배너 */}
       {activeStep?.skillTriggered && (
         <div
           key={`${report.id}-cutin-${effectiveIdx}`}
-          className={`animate-cutin mt-2.5 flex flex-wrap items-center justify-center gap-2 rounded-[2px] border px-3 py-1.5 text-xs font-bold shadow-lg ${
+          className={`animate-cutin-slide relative mt-2.5 flex flex-wrap items-center justify-between gap-2 overflow-hidden rounded-[3px] border px-3 py-2 text-xs font-bold shadow-[0_6px_24px_rgba(0,0,0,0.65)] ${
             isComboStep
-              ? "border-orange-300/90 bg-gradient-to-r from-[#3B130B] via-[#7A240E] to-[#3B130B] text-amber-100"
-              : "border-[#E8CFA0]/80 bg-gradient-to-r from-[#2D2415] via-[#4C3B1C] to-[#2D2415] text-[#FFF2CF]"
+              ? "border-orange-300/95 bg-gradient-to-r from-[#2D0D08] via-[#7C250F] to-[#2D0D08] text-amber-100"
+              : isCritStep
+                ? "border-[#FACC15]/90 bg-gradient-to-r from-[#281D0B] via-[#5C4315] to-[#281D0B] text-[#FFF7D6]"
+                : "border-[#E8CFA0]/80 bg-gradient-to-r from-[#1E1910] via-[#41331A] to-[#1E1910] text-[#FFF2CF]"
           }`}
         >
-          {isComboStep ? (
-            <Flame className="h-4 w-4 text-orange-300" />
-          ) : (
-            <Sparkles className="h-3.5 w-3.5 text-[#F0D395]" />
-          )}
-          <span>
-            {activeStep.generalName} · 전법 [{activeStep.skillTriggered}] 발동
-          </span>
-          {activeStep.comboLabel && (
-            <span className="rounded-[2px] border border-amber-300/75 bg-black/45 px-2 py-0.5 text-[10px] font-black text-amber-200">
-              ★ {activeStep.comboLabel}
-            </span>
-          )}
-          {activeStep.damage > 0 && (
-            <span className="rounded-[2px] bg-black/40 px-1.5 py-0.5 font-mono text-[11px] text-[#F7D78C]">
-              피해 -{activeStep.damage.toLocaleString()}
-            </span>
-          )}
-          {activeStep.healed > 0 && (
-            <span className="rounded-[2px] bg-emerald-950/75 px-1.5 py-0.5 font-mono text-[11px] text-emerald-300">
-              회복 +{activeStep.healed.toLocaleString()}
-            </span>
-          )}
-          {activeStep.statusApplied && (
-            <span
-              className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-bold ${STATUS_BADGE_STYLES[activeStep.statusApplied].className}`}
-            >
-              {activeStep.statusLabel ?? STATUS_BADGE_STYLES[activeStep.statusApplied].label} 부여
-            </span>
-          )}
+          <div className="flex items-center gap-2.5">
+            <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full border-2 border-[#F0D395] bg-[#141820] shadow-[0_0_12px_rgba(240,211,149,0.55)]">
+              {activeCasterPortrait ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={activeCasterPortrait}
+                  alt={activeStep.generalName}
+                  className="h-full w-full object-cover object-[50%_15%]"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-[#F0D395]">
+                  {isComboStep ? <Flame className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
+                </div>
+              )}
+            </div>
+            <div className="flex flex-col">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-bold text-[#DFC186]">{activeStep.generalName}</span>
+                {activeStep.comboLabel && (
+                  <span className="rounded-[2px] border border-orange-300/80 bg-orange-950/80 px-1.5 py-px text-[9.5px] font-black text-orange-200">
+                    ★ {activeStep.comboLabel}
+                  </span>
+                )}
+              </div>
+              <span className="font-serif text-sm font-black tracking-wide text-white drop-shadow">
+                {activeStep.skillTriggered}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeStep.damage > 0 && (
+              <span
+                className={`rounded-[2px] border px-2 py-0.5 font-mono text-xs font-black ${
+                  isCritStep
+                    ? "border-amber-300/80 bg-black/55 text-[#FEF08A]"
+                    : "border-[#DFC186]/45 bg-black/45 text-[#F7D78C]"
+                }`}
+              >
+                {isCritStep ? "⚡ 치명 " : ""}-{activeStep.damage.toLocaleString()}
+              </span>
+            )}
+            {activeStep.healed > 0 && (
+              <span className="rounded-[2px] border border-emerald-400/60 bg-emerald-950/80 px-2 py-0.5 font-mono text-xs font-black text-emerald-300">
+                +{activeStep.healed.toLocaleString()}
+              </span>
+            )}
+            {activeStep.statusApplied && (
+              <span
+                className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-black ${STATUS_BADGE_STYLES[activeStep.statusApplied].className}`}
+              >
+                {activeStep.statusLabel ?? STATUS_BADGE_STYLES[activeStep.statusApplied].label}
+              </span>
+            )}
+          </div>
         </div>
       )}
 

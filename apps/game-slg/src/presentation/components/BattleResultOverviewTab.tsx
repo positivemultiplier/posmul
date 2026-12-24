@@ -68,9 +68,11 @@ function dedupeLevelPrefix(name: string): string {
 function HeroWarCard({
   unit,
   portraitUrl,
+  isMvp = false,
 }: {
   readonly unit: BattleUnitTelemetry;
   readonly portraitUrl: string | null;
+  readonly isMvp?: boolean;
 }) {
   const displayName = dedupeLevelPrefix(unit.name);
   const fMeta = FACTION_META[unit.faction] ?? FACTION_META.QUN;
@@ -81,6 +83,7 @@ function HeroWarCard({
   const isAtk = unit.side === "ATTACKER";
   const gradeLabel = unit.rarity >= 5 ? "Ex" : unit.rarity === 4 ? "S" : "A";
   const slots = [unit.tactics[0] ?? null, unit.tactics[1] ?? null, unit.tactics[2] ?? null];
+  const topSlotImpact = Math.max(0, ...slots.map((t) => (t ? t.damage + t.healed : 0)));
 
   return (
     <div className="flex flex-col">
@@ -89,9 +92,11 @@ function HeroWarCard({
         className={`relative aspect-[3/4] overflow-hidden rounded-[2px] border bg-[#141A22] shadow-md ${
           unit.isEliminated
             ? "border-[#4A3B3D]"
-            : isAtk
-              ? "border-[#DFC186]/80"
-              : "border-[#9C4C47]/80"
+            : isMvp
+              ? "border-[#FACC15] shadow-[0_0_14px_rgba(250,204,21,0.45)]"
+              : isAtk
+                ? "border-[#DFC186]/80"
+                : "border-[#9C4C47]/80"
         }`}
       >
         {portraitUrl ? (
@@ -109,7 +114,7 @@ function HeroWarCard({
           </div>
         )}
 
-        {/* 상단 그라데이션 & 세력/등급 배지 */}
+        {/* 상단 그라데이션 & 세력/등급/MVP 배지 */}
         <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between bg-gradient-to-b from-black/75 via-black/30 to-transparent p-1.5">
           <div className="flex flex-col items-center gap-0.5">
             <span
@@ -121,9 +126,16 @@ function HeroWarCard({
               {TROOP_LABELS[unit.troopType].slice(0, 1)}
             </span>
           </div>
-          <span className="font-serif text-xs font-black italic text-[#F3DCA8] drop-shadow">
-            {gradeLabel}
-          </span>
+          <div className="flex flex-col items-end gap-0.5">
+            <span className="font-serif text-xs font-black italic text-[#F3DCA8] drop-shadow">
+              {gradeLabel}
+            </span>
+            {isMvp && (
+              <span className="rounded-[2px] border border-amber-300/90 bg-amber-950/90 px-1 py-px text-[8px] font-black text-[#FEF08A] shadow">
+                👑 MVP
+              </span>
+            )}
+          </div>
         </div>
 
         {/* 궤멸 오버레이 도장 */}
@@ -162,45 +174,52 @@ function HeroWarCard({
         </div>
       </div>
 
-      {/* 전법 3슬롯별 실적 표 (상단 전법명 풀폭 · 하단 시전 횟수 ×N · 처치량 ⚔ · 치유량 💧) */}
+      {/* 전법 3슬롯별 실적 표 (핵심 전법 좌측 골드 강조) */}
       <div className="mt-1.5 divide-y divide-[#2B3645]/80 rounded-[2px] border border-[#3B4A5B]/75 bg-[#121821]/95">
-        {slots.map((tac, idx) => (
-          <div
-            key={`${unit.unitKey}-tac-${idx}`}
-            className="flex flex-col gap-0.5 px-1.5 py-1 text-[9.5px]"
-          >
-            <p
-              title={tac ? tac.name : undefined}
-              className="truncate font-semibold leading-tight text-[#E5EDF5]"
+        {slots.map((tac, idx) => {
+          const isTopSlot = Boolean(tac && topSlotImpact > 0 && tac.damage + tac.healed === topSlotImpact);
+          return (
+            <div
+              key={`${unit.unitKey}-tac-${idx}`}
+              className={`flex flex-col gap-0.5 px-1.5 py-1 text-[9.5px] ${
+                isTopSlot ? "border-l-2 border-l-[#FACC15] bg-[#1E1A12]/65" : ""
+              }`}
             >
-              {tac ? tac.name : "—"}
-            </p>
-            {tac ? (
-              <div className="flex items-center justify-between gap-1 font-mono text-[9px] leading-tight">
-                <span className="text-[#AEB9C6]">×{tac.casts}</span>
-                <span className="flex items-center gap-1">
-                  {tac.damage > 0 && (
-                    <span className="inline-flex items-center gap-0.5 font-bold text-rose-300">
-                      <Swords className="h-2.5 w-2.5" />
-                      {tac.damage.toLocaleString()}
-                    </span>
-                  )}
-                  {tac.healed > 0 && (
-                    <span className="inline-flex items-center gap-0.5 font-bold text-emerald-300">
-                      <Droplet className="h-2.5 w-2.5" />
-                      {tac.healed.toLocaleString()}
-                    </span>
-                  )}
-                  {tac.damage === 0 && tac.healed === 0 && (
-                    <span className="text-[#6F8093]">⚔0</span>
-                  )}
-                </span>
-              </div>
-            ) : (
-              <span className="font-mono text-[9px] text-[#536478]">-</span>
-            )}
-          </div>
-        ))}
+              <p
+                title={tac ? tac.name : undefined}
+                className={`truncate font-semibold leading-tight ${
+                  isTopSlot ? "text-[#FEF08A]" : "text-[#E5EDF5]"
+                }`}
+              >
+                {tac ? tac.name : "—"}
+              </p>
+              {tac ? (
+                <div className="flex items-center justify-between gap-1 font-mono text-[9px] leading-tight">
+                  <span className="text-[#AEB9C6]">×{tac.casts}</span>
+                  <span className="flex items-center gap-1">
+                    {tac.damage > 0 && (
+                      <span className="inline-flex items-center gap-0.5 font-bold text-rose-300">
+                        <Swords className="h-2.5 w-2.5" />
+                        {tac.damage.toLocaleString()}
+                      </span>
+                    )}
+                    {tac.healed > 0 && (
+                      <span className="inline-flex items-center gap-0.5 font-bold text-emerald-300">
+                        <Droplet className="h-2.5 w-2.5" />
+                        {tac.healed.toLocaleString()}
+                      </span>
+                    )}
+                    {tac.damage === 0 && tac.healed === 0 && (
+                      <span className="text-[#6F8093]">⚔0</span>
+                    )}
+                  </span>
+                </div>
+              ) : (
+                <span className="font-mono text-[9px] text-[#536478]">-</span>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -323,22 +342,35 @@ export function BattleResultOverviewTab({
       </div>
 
       {/* 메인 3vs3 카드 + 중앙 전투 결과 보상 컬럼 */}
-      <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-11">
-        {/* 좌측 아군 3장수 */}
-        <div className="grid grid-cols-3 gap-2 lg:col-span-4">
-          {atkUnits.map((u) => (
-            <HeroWarCard
-              key={u.unitKey}
-              unit={u}
-              portraitUrl={
-                (u.portraitUrl?.trim() || null) ??
-                portraitByCode.get(u.code.toUpperCase()) ??
-                portraitByName.get(u.name.trim()) ??
-                null
-              }
-            />
-          ))}
-        </div>
+      {(() => {
+        const mvpPool = outcome === "DEFEAT" && defUnits.length > 0 ? defUnits : atkUnits;
+        let mvpUnitKey: string | null = null;
+        let maxImpact = 0;
+        for (const u of mvpPool) {
+          const impact = u.tactics.reduce((acc, t) => acc + t.damage + t.healed, 0);
+          if (impact > maxImpact) {
+            maxImpact = impact;
+            mvpUnitKey = u.unitKey;
+          }
+        }
+        return (
+          <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-11">
+            {/* 좌측 아군 3장수 */}
+            <div className="grid grid-cols-3 gap-2 lg:col-span-4">
+              {atkUnits.map((u) => (
+                <HeroWarCard
+                  key={u.unitKey}
+                  unit={u}
+                  isMvp={u.unitKey === mvpUnitKey}
+                  portraitUrl={
+                    (u.portraitUrl?.trim() || null) ??
+                    portraitByCode.get(u.code.toUpperCase()) ??
+                    portraitByName.get(u.name.trim()) ??
+                    null
+                  }
+                />
+              ))}
+            </div>
 
         {/* 중앙 전투 결과 / 무훈 / 발동 시너지 컬럼 */}
         <div className="flex flex-col justify-between gap-2 rounded-[2px] border border-[#435263]/70 bg-[#151C25]/95 p-2.5 lg:col-span-3">
@@ -404,6 +436,7 @@ export function BattleResultOverviewTab({
             <HeroWarCard
               key={u.unitKey}
               unit={u}
+              isMvp={u.unitKey === mvpUnitKey}
               portraitUrl={
                 (u.portraitUrl?.trim() || null) ??
                 portraitByCode.get(u.code.toUpperCase()) ??
@@ -414,6 +447,8 @@ export function BattleResultOverviewTab({
           ))}
         </div>
       </div>
+        );
+      })()}
     </div>
   );
 }
