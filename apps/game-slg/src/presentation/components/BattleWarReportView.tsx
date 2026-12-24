@@ -106,9 +106,9 @@ export function BattleWarReportView({
               setStepIdx(0);
               setPlaying(true);
             }}
-            className={`flex items-center gap-1 rounded-[2px] border px-2.5 py-1.5 font-bold transition ${
+            className={`flex items-center gap-1 rounded-[2px] border px-2.5 py-1.5 font-black ${
               tab === "REPLAY"
-                ? "border-[#F0D395] bg-[#362B16] text-[#FFF3D1]"
+                ? "tactics-btn-gold border-[#DFC186] shadow"
                 : "border-[#4A5B6E] bg-[#1E2733] text-[#EFE7D6] hover:border-[#DFC186]"
             }`}
           >

@@ -223,8 +223,8 @@ export function BattleResultOverviewTab({
   for (const g of generals) {
     const url = resolveGeneralPortraitUrl(g);
     if (url) {
-      portraitByCode.set(g.code, url);
-      portraitByName.set(g.name, url);
+      portraitByCode.set(g.code.toUpperCase(), url);
+      portraitByName.set(g.name.trim(), url);
     }
   }
 
@@ -331,9 +331,9 @@ export function BattleResultOverviewTab({
               key={u.unitKey}
               unit={u}
               portraitUrl={
-                u.portraitUrl ??
-                portraitByCode.get(u.code) ??
-                portraitByName.get(u.name) ??
+                (u.portraitUrl?.trim() || null) ??
+                portraitByCode.get(u.code.toUpperCase()) ??
+                portraitByName.get(u.name.trim()) ??
                 null
               }
             />
@@ -405,9 +405,9 @@ export function BattleResultOverviewTab({
               key={u.unitKey}
               unit={u}
               portraitUrl={
-                u.portraitUrl ??
-                portraitByCode.get(u.code) ??
-                portraitByName.get(u.name) ??
+                (u.portraitUrl?.trim() || null) ??
+                portraitByCode.get(u.code.toUpperCase()) ??
+                portraitByName.get(u.name.trim()) ??
                 null
               }
             />

@@ -327,7 +327,7 @@ export function BattleReplayStage({
                       </div>
                     )}
                   </div>
-                  <span className="mt-1 w-full truncate text-[10px] font-bold">{name}</span>
+                  <span title={name} className="mt-1 line-clamp-2 w-full break-keep text-[10px] font-bold leading-tight">{name}</span>
                   <span className="font-mono text-[9px] text-amber-200/85">
                     {unitOut && unitOut.damage > 0
                       ? `-${unitOut.damage.toLocaleString()}`
@@ -448,7 +448,7 @@ export function BattleReplayStage({
                       </div>
                     )}
                   </div>
-                  <span className="mt-1 w-full truncate text-[10px] font-bold">{name}</span>
+                  <span title={name} className="mt-1 line-clamp-2 w-full break-keep text-[10px] font-bold leading-tight">{name}</span>
                   <span className="font-mono text-[9px] text-rose-200/80">
                     {unitOut && unitOut.damage > 0
                       ? `-${unitOut.damage.toLocaleString()}`

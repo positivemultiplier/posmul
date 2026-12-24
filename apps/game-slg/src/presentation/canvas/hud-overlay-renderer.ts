@@ -1384,19 +1384,15 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         ctx.arc(x, y - 4, HEX_SIZE * 1.45, 0, Math.PI * 2);
         ctx.stroke();
 
+        // 성채 정식 명패는 drawWorldCityLabels가 하단에 단일 렌더링하므로, 상단에는 짧은 버프 상태 배지 1줄만 표시
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.font = "900 12px sans-serif";
-        ctx.lineWidth = 3.6;
-        ctx.strokeStyle = "rgba(10, 14, 22, 0.94)";
-        ctx.strokeText(c.name, x, y - HEX_SIZE * 1.15);
-        ctx.fillStyle = "#FEF08A";
-        ctx.fillText(c.name, x, y - HEX_SIZE * 1.15);
-
         ctx.font = "800 10.5px sans-serif";
-        ctx.strokeText(c.regionName, x, y - HEX_SIZE * 0.72);
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = "rgba(10, 14, 22, 0.94)";
+        ctx.strokeText(c.regionName, x, y - HEX_SIZE * 0.92);
         ctx.fillStyle = c.regionName.includes("+") ? "#4ADE80" : "#FDE68A";
-        ctx.fillText(c.regionName, x, y - HEX_SIZE * 0.72);
+        ctx.fillText(c.regionName, x, y - HEX_SIZE * 0.92);
       } else if (isCoreCity && !isWorldAtlas) {
         const coreHex = c.id === "core-blue" ? "#38BDF8" : "#FB7185";
         ctx.textAlign = "center";
@@ -1408,16 +1404,6 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         ctx.strokeText(label, x, y - HEX_SIZE * 1.4);
         ctx.fillStyle = coreHex;
         ctx.fillText(label, x, y - HEX_SIZE * 1.4);
-      } else if (!isStrategic) {
-        // 일반 라인 성(1·2·4·5성) 간결 이름표
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.font = "800 11px sans-serif";
-        ctx.lineWidth = 3.2;
-        ctx.strokeStyle = "rgba(10, 14, 22, 0.92)";
-        ctx.strokeText(c.name, x, y - HEX_SIZE * 0.95);
-        ctx.fillStyle = c.ownerPlayerId === myPlayerId ? "#BAE6FD" : c.ownerPlayerId ? "#FECDD3" : "#F8FAFC";
-        ctx.fillText(c.name, x, y - HEX_SIZE * 0.95);
       }
 
       // #11: 성벽 피해 4단계 시각화 (정상 >70% / 균열 35~70% / 화재 6~35% / 함락 임박·1틱 공방 ≤5%)
