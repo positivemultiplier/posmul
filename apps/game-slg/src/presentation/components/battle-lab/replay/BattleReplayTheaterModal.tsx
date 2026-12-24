@@ -71,8 +71,9 @@ export function BattleReplayTheaterModal({
         result,
         attackerTroopType,
         defenderTroopType,
+        defenderDisplayName: defenderName,
       }),
-    [result, attackerTroopType, defenderTroopType]
+    [result, attackerTroopType, defenderTroopType, defenderName]
   );
 
   const [frameIdx, setFrameIdx] = useState(0);

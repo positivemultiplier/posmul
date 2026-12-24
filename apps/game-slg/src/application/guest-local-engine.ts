@@ -1850,16 +1850,22 @@ export function guestResolveArrivedMarches(params: {
         };
       }
 
-      // 무장 경험치 지급
+      // 무장 경험치 지급 및 레벨업 (HeroDetailSheet와 동일 공식: 필요 EXP = max(250, level * 250), 상한 Lv.50)
       const memberIds = new Set(squadMembers.map((m) => m.id));
       nextGenerals = nextGenerals.map((pg) => {
         if (!memberIds.has(pg.id)) return pg;
-        const nextExp = pg.exp + 240 + lv * 90;
-        const levelUp = nextExp >= 1000 ? 1 : 0;
+        let nextLv = pg.level;
+        let nextExp = pg.exp + 240 + lv * 90;
+        while (nextLv < 50) {
+          const req = Math.max(250, nextLv * 250);
+          if (nextExp < req) break;
+          nextExp -= req;
+          nextLv += 1;
+        }
         return {
           ...pg,
-          level: Math.min(50, pg.level + levelUp),
-          exp: nextExp % 1000,
+          level: nextLv,
+          exp: nextLv >= 50 ? 0 : nextExp,
         };
       });
 

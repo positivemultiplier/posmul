@@ -59,6 +59,11 @@ function mapBattleUnitToV3Members(unit: BattleUnitInput, fillThreeForSiege = fal
     return {
       generalCode,
       awakening,
+      level: g.level,
+      bonusMight: g.bonusMight,
+      bonusIntellect: g.bonusIntellect,
+      bonusLeadership: g.bonusLeadership,
+      bonusSpeed: g.bonusSpeed,
       itemCodes: itemCodes.length > 0 ? itemCodes : undefined,
       commonTacticIds: commonTacticIds.length > 0 ? commonTacticIds : undefined,
     };

@@ -331,10 +331,16 @@ export function buildSide(
     const keystone = raw?.keystone ?? null;
     const ks = keystone ? PROTAGONIST_KEYSTONES[keystone] : null;
     let maxTroops = Math.max(1, basePerTroops + (idx === 0 ? remainderTroops : 0));
-    let speed = spec.stats.speed + (ks?.speedDelta ?? 0) + laneSpeedBonus;
-    let might = Math.round(spec.stats.might * tacticalMult);
-    let intellect = Math.round(spec.stats.intellect * tacticalMult);
-    const leadership = spec.stats.leadership;
+    const lvDelta = Math.max(0, Math.min(49, (raw?.level ?? 1) - 1));
+    // 공정 상한(Lv.1~50) 기준 레벨 성장 반영: Lv.50 도달 시 공 +15% · 방 +10% + 투자 보너스 스탯 직결
+    const baseMight = spec.stats.might * (1 + lvDelta * 0.003) + (raw?.bonusMight ?? 0);
+    const baseInt = spec.stats.intellect * (1 + lvDelta * 0.003) + (raw?.bonusIntellect ?? 0);
+    const baseLdr = spec.stats.leadership * (1 + lvDelta * 0.002) + (raw?.bonusLeadership ?? 0);
+    const baseSpd = spec.stats.speed + (raw?.bonusSpeed ?? 0);
+    let speed = Math.round(baseSpd) + (ks?.speedDelta ?? 0) + laneSpeedBonus;
+    let might = Math.round(baseMight * tacticalMult);
+    let intellect = Math.round(baseInt * tacticalMult);
+    const leadership = Math.round(baseLdr);
 
     for (const item of items) {
       if (item.effect.speedBonus) speed += item.effect.speedBonus;

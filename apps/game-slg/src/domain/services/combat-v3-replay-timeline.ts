@@ -181,8 +181,9 @@ export function buildReplayTimelineV3(params: {
   readonly result: CombatV3Result;
   readonly attackerTroopType: TroopType;
   readonly defenderTroopType: TroopType;
+  readonly defenderDisplayName?: string;
 }): ReplayTimelineV3 {
-  const { result, attackerTroopType, defenderTroopType } = params;
+  const { result, attackerTroopType, defenderTroopType, defenderDisplayName } = params;
 
   const units: MutableUnit[] = result.generalStats.map((g) => ({
     side: g.side,
@@ -496,8 +497,38 @@ export function buildReplayTimelineV3(params: {
     popups: [],
   });
 
+  // 중립 토지/성채 단일 수비군인 경우 폴백 무장명(예: 조조)을 실제 수비군 명칭(예: Lv.4 형주 강궁대)으로 정합 치환
+  const defenderStats = result.generalStats.filter((g) => g.side === "DEFENDER");
+  const isNeutralNpcDefender =
+    Boolean(defenderDisplayName) &&
+    defenderStats.length === 1 &&
+    defenderDisplayName !== defenderStats[0]!.generalName &&
+    /(Lv\.|수비|강궁|등갑|기병|장창|궁병|산적|황건|수성)/.test(defenderDisplayName!);
+  const rawDefName = isNeutralNpcDefender ? defenderStats[0]!.generalName : null;
+  const remapName = (text: string): string =>
+    rawDefName && defenderDisplayName ? text.split(rawDefName).join(defenderDisplayName) : text;
+
+  const finalFrames: readonly ReplayFrameV3[] =
+    rawDefName && defenderDisplayName
+      ? frames.map((f) => ({
+          ...f,
+          actorName: f.actorSide === "DEFENDER" && f.actorName === rawDefName ? defenderDisplayName : f.actorName,
+          headline: remapName(f.headline),
+          orderSnapshot: f.orderSnapshot.map((o) =>
+            o.side === "DEFENDER" && o.generalName === rawDefName
+              ? { ...o, generalName: defenderDisplayName }
+              : o
+          ),
+          units: f.units.map((u) =>
+            u.side === "DEFENDER" && u.generalName === rawDefName
+              ? { ...u, generalName: defenderDisplayName }
+              : u
+          ),
+        }))
+      : frames;
+
   return {
-    frames,
+    frames: finalFrames,
     turnStartFrameIndices,
     bestTurnMarkers,
     attackerInitialTroops,

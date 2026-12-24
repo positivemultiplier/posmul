@@ -32,6 +32,11 @@ export const EXPANDED_SQUAD_COST_CAP = 19;
 export interface SquadMemberV3Input {
   readonly generalCode: string;
   readonly awakening: AwakeningBranch;
+  readonly level?: number;
+  readonly bonusMight?: number;
+  readonly bonusIntellect?: number;
+  readonly bonusLeadership?: number;
+  readonly bonusSpeed?: number;
   readonly itemCodes?: readonly string[];
   /** 07번 정본: 무장당 공용 일반전법 최대 2슬롯 */
   readonly commonTacticIds?: readonly string[];
