@@ -68,7 +68,7 @@ export function BattleReportModal({
             아직 전투 기록이 없습니다. 인접 타일을 선택해 첫 출진을 시작해 보세요.
           </div>
         ) : (
-          <div className="grid flex-1 grid-cols-1 gap-3 overflow-y-auto p-3.5 lg:grid-cols-12">
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-3.5 lg:grid-cols-12">
             {/* 좌측 전보 목록 */}
             <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1 lg:col-span-3 lg:max-h-[76vh]">
               {reports.map((rep) => {
@@ -125,7 +125,7 @@ export function BattleReportModal({
                 selected.defenderLosses / Math.max(1, selected.attackerLosses)
               ).toFixed(2);
               return (
-                <div className="space-y-2 lg:col-span-9">
+                <div className="min-h-0 space-y-2 overflow-y-auto pr-1 lg:col-span-9 lg:max-h-[76vh]">
                   {/* 삼국지: 천하결전 스타일 1초 판독 아군 vs 적군 교환비 비교 스트립 */}
                   <div className="rounded-[2px] border border-[#BDA06E]/45 bg-[#141C27] px-3 py-2 text-[11px]">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -165,7 +165,7 @@ export function BattleReportModal({
                         className="flex items-center gap-1 rounded border border-sky-300/70 bg-sky-800/80 px-2.5 py-1 text-[10.5px] font-black text-white hover:bg-sky-700"
                       >
                         <Share2 className="h-3 w-3" />
-                        📢 동맹 채팅에 전보 공유
+                        📢 채팅에 전보 공유
                       </button>
                     </div>
                   )}

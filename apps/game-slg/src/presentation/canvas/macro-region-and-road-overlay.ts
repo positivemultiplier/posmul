@@ -130,15 +130,16 @@ export function drawRoadsAndPreviewPath(params: {
     const { x, y } = new HexCoord(tile.q, tile.r).toPixel(hexSize);
     if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
-    ctx.fillStyle = "rgba(28, 24, 15, 0.82)";
+    // 타일 중앙 레벨 숫자(도4로 겹침)를 피해 우상단 구석에 소형 도로 배지 배치
+    ctx.fillStyle = "rgba(28, 24, 15, 0.85)";
     ctx.beginPath();
-    ctx.roundRect(x - 10, y + 8, 20, 12, 2);
+    ctx.roundRect(x + 8, y - 16, 20, 11, 2);
     ctx.fill();
     ctx.strokeStyle = "rgba(232, 207, 160, 0.85)";
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.fillStyle = "#FDE68A";
-    ctx.fillText("도로", x, y + 14.3);
+    ctx.fillText("도로", x + 18, y - 10.2);
   }
 
   // 2. 원거리 선택 시 자동 도로 개척 예정 경로 미리보기 (반짝이는 황금 점선 + 번호 마커)

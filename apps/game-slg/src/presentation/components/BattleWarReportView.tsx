@@ -70,7 +70,7 @@ export function BattleWarReportView({
   }, [tab, playing, effectiveIdx, rounds.length, speed]);
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-[2px] border border-[#BDA06E]/55 bg-[#121720]">
+    <div className="flex flex-col rounded-[2px] border border-[#BDA06E]/55 bg-[#121720]">
       {/* 상단 고정 정통 4탭 바: 스크롤이 긴 통계·도표 탭에서도 언제든 즉시 탭 전환 */}
       <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/45 bg-[#181F29]/95 px-2 py-1.5 backdrop-blur-sm">
         <div className="flex items-center gap-1">
@@ -85,7 +85,7 @@ export function BattleWarReportView({
                   setPlaying(false);
                   setTab(t.id);
                 }}
-                className={`min-w-[78px] rounded-[2px] px-3.5 py-1.5 text-xs font-black tracking-wide transition ${
+                className={`min-w-[78px] rounded-[2px] px-3.5 py-1.5 text-xs font-black tracking-wide transition focus:outline-none ${
                   active
                     ? "tactics-btn-gold shadow"
                     : "border border-transparent text-[#B4C2D1] hover:border-[#4E5E70] hover:bg-[#222C38] hover:text-white"

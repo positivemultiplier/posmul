@@ -146,26 +146,20 @@ export function LeftRailIconsHud({
             }`}
           >
             {effectiveMode === "EXIT_CASTLE" ? (
-              <Compass className="h-4 w-4 text-emerald-300" />
+              <Compass className="h-5 w-5 text-emerald-300" />
             ) : (
-              <Castle className="h-4 w-4 text-[#FACC15]" />
+              <Castle className="h-5 w-5 text-[#FACC15]" />
             )}
-            <span className="text-[10.5px] font-black leading-none tracking-wider">
+            <span className="mt-0.5 text-[11px] font-black leading-none tracking-wider">
               {effectiveMode === "EXIT_CASTLE"
                 ? "출성"
                 : effectiveMode === "INNER_CASTLE"
                   ? "내성"
                   : "귀환"}
             </span>
-            <span className="mt-0.5 whitespace-nowrap font-mono text-[8px] font-bold leading-none text-sky-200">
-              줌 {zoomPercent}%
-            </span>
-            <span className="mt-0.5 whitespace-nowrap font-mono text-[7.5px] font-bold leading-none text-amber-200/95">
-              주둔 {garrisonPct}%
-            </span>
           </button>
-          <span className="rounded border border-[#BDA06E]/55 bg-[#0C121C]/92 px-1.5 py-0.5 font-mono text-[8.5px] font-bold text-[#EFE7D6] shadow">
-            {homeGarrisonTroops.toLocaleString()}/{homeGarrisonCap.toLocaleString()}
+          <span className="whitespace-nowrap rounded border border-[#BDA06E]/55 bg-[#0C121C]/92 px-1.5 py-0.5 font-mono text-[8.5px] font-bold text-[#EFE7D6] shadow">
+            줌 {zoomPercent}% · 주둔 {garrisonPct}% ({homeGarrisonTroops.toLocaleString()}/{homeGarrisonCap.toLocaleString()})
           </span>
         </div>
       )}
