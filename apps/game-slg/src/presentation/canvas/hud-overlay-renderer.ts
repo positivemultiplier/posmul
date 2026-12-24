@@ -661,9 +661,9 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const hx = (p0.x + p1.x) * 0.5;
       const hy = (p0.y + p1.y) * 0.5;
       if (hx >= minX && hx <= maxX && hy >= minY && hy <= maxY) {
-        // 2×2 다이아몬드(폭 176px, 중심 hy, 남쪽 꼭짓점 hy+44px) 정중앙에 main-castle.png(폭 87.9%, 좌우 꼭짓점선 y=54.9%, 바닥 82.2%) 밀착!
-        const drawSize = HEX_SIZE * 2 * 2.28;
-        const homeAnchorY = hy + HEX_SIZE * 1.24;
+        // 2×2 다이아몬드(폭 176px, 중심 hy, 남쪽 꼭짓점 hy+44px) 정중앙에 main-castle.png 정확히 착지 (인접 타일 침범 0px)
+        const drawSize = HEX_SIZE * 2 * 2.02;
+        const homeAnchorY = hy + HEX_SIZE * 0.98;
         const homeImg = getCachedHomeCastleSprite();
         ctx.save();
         ctx.globalAlpha = zoomLod.propDetailAlpha;

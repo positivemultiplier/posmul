@@ -15,6 +15,11 @@ import type {
 } from "@/domain/entities/game-models";
 import type { AiBattlefieldRole } from "@/domain/services/ai-ambient-battlefield.service";
 import type { CastleExtraLevels } from "@/domain/services/castle-buildings-policy";
+import {
+  findOccupyingCity,
+  findOccupyingHomeCastle,
+  findOccupyingRelocationPlot,
+} from "@/domain/services/map-footprint-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import type { GarrisonedSquadMarker } from "./garrison-rematch-overlay";
@@ -897,8 +902,14 @@ export function HexMapCanvas({
       const worldY = (sy - rect.height / 2 - cam.y) / (cam.zoom * ISO_Y);
 
       // #5 내 주성 이름표·본체 클릭 판정 최우선: 이름표를 눌러도 아래 철광맥이 아니라 내 주성 패널이 열리게 스냅!
+      // 0.00px 정밀 그리드 히트테스트: 클릭 좌표를 먼저 사각 다이아몬드 타일 (q, r)로 역투영한 뒤 점유 규격(5×5 / 3×3 / 2×2) 기준으로 판정
+      const coord = HexCoord.fromPixel(worldX, worldY, HEX_SIZE);
       const latestMyId = renderPropsRef.current.myPlayerId;
       const latestPlayers = renderPropsRef.current.players;
+      const latestPlot = renderPropsRef.current.activeRelocationPlot;
+      const latestCities = renderPropsRef.current.cities;
+
+      // 1) 내 주성 이름표 직접 클릭 또는 2×2 주성 영지 내부 클릭
       if (latestMyId) {
         const me = latestPlayers.find((p) => p.id === latestMyId);
         if (me) {
@@ -909,40 +920,32 @@ export function HexMapCanvas({
             worldX <= hitRect.x + hitRect.w &&
             worldY >= hitRect.y &&
             worldY <= hitRect.y + hitRect.h;
-          const homeCenter = resolveFocusWorldPixel({
-            q: me.homeQ,
-            r: me.homeR,
-            centerSpan2x2: true,
-          });
-          const inHomeBody =
-            Math.hypot(worldX - homeCenter.x, (worldY - homeCenter.y) * 1.4) <= HEX_SIZE * 1.15;
-          if (inHomeLabel || inHomeBody) {
+          if (inHomeLabel) {
             onSelectTile(me.homeQ, me.homeR);
             return;
           }
         }
       }
-
-      // 성채 멀티타일 스프라이트 또는 성채 명패를 클릭한 경우 중심 좌표로 정확히 스냅!
-      const latestCities = renderPropsRef.current.cities;
-      for (const city of latestCities) {
-        const cp = new HexCoord(city.centerQ, city.centerR).toPixel(HEX_SIZE);
-        const isKing = city.tier <= 1;
-        const bodyRadius = isKing ? HEX_SIZE * 1.18 : city.tier === 2 ? HEX_SIZE * 0.98 : HEX_SIZE * 0.86;
-        const offsetY = isKing ? HEX_SIZE * 0.85 : city.tier === 2 ? HEX_SIZE * 0.68 : HEX_SIZE * 0.56;
-        const labelHalfW = isKing ? 54 : 48;
-        const inCityBody = Math.hypot(worldX - cp.x, worldY - (cp.y - 4)) <= bodyRadius;
-        const inCityLabel =
-          Math.abs(worldX - cp.x) <= labelHalfW &&
-          worldY >= cp.y + offsetY - 2 &&
-          worldY <= cp.y + offsetY + 32;
-        if (inCityBody || inCityLabel) {
-          onSelectTile(city.centerQ, city.centerR);
-          return;
-        }
+      const hitHome = findOccupyingHomeCastle(coord.q, coord.r, latestPlayers);
+      if (hitHome) {
+        onSelectTile(hitHome.homeQ, hitHome.homeR);
+        return;
       }
 
-      const coord = HexCoord.fromPixel(worldX, worldY, HEX_SIZE);
+      // 2) 2×2 주성 이전 부지 4칸 중 어느 칸을 눌러도 부지 원점으로 스냅
+      const hitPlot = findOccupyingRelocationPlot(coord.q, coord.r, latestPlot);
+      if (hitPlot) {
+        onSelectTile(hitPlot.q, hitPlot.r);
+        return;
+      }
+
+      // 3) 5×5 / 3×3 NPC 성채 점유 타일 내부 클릭 시 성채 중심으로 정확히 스냅
+      const hitCity = findOccupyingCity(coord.q, coord.r, latestCities);
+      if (hitCity) {
+        onSelectTile(hitCity.centerQ, hitCity.centerR);
+        return;
+      }
+
       const effectiveMapSize = renderPropsRef.current.mapSize ?? 120;
       if (coord.isInsideMap(effectiveMapSize)) {
         onSelectTile(coord.q, coord.r);

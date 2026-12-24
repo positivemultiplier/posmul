@@ -787,16 +787,16 @@ export class PixiWorldEngine {
         isUnderSiege,
       });
 
-      // 3번째 버프성(★ 황금 오라) 및 청/홍 핵심성(대형 본진 오라) 직접 시각 강조
+      // 3번째 버프성(3×3 외곽 황금 오라) 및 청/홍 핵심성(5×5 외곽 본진 오라) — 실제 점유 경계에 정확히 일치
       if (isBuffCity) {
-        const auraVerts = getHexVertices(x, y, TILE_SIZE * 2.25).flatMap((v) => [v.x, v.y]);
-        fg.poly(auraVerts, true).stroke({ width: 6.5, color: 0xfacc15, alpha: 0.38 });
-        fg.poly(auraVerts, true).stroke({ width: 2.4, color: 0xfef08a, alpha: 0.96 });
+        const auraVerts = getHexVertices(x, y, TILE_SIZE * (radius >= 2 ? 4.96 : 2.96)).flatMap((v) => [v.x, v.y]);
+        fg.poly(auraVerts, true).stroke({ width: 5.5, color: 0xfacc15, alpha: 0.34 });
+        fg.poly(auraVerts, true).stroke({ width: 2.2, color: 0xfef08a, alpha: 0.94 });
       } else if (isCoreCity) {
         const coreColor = city.id === "core-blue" ? 0x38bdf8 : 0xf87171;
-        const auraVerts = getHexVertices(x, y, TILE_SIZE * 2.9).flatMap((v) => [v.x, v.y]);
-        fg.poly(auraVerts, true).stroke({ width: 7.5, color: coreColor, alpha: 0.36 });
-        fg.poly(auraVerts, true).stroke({ width: 2.6, color: coreColor, alpha: 0.96 });
+        const auraVerts = getHexVertices(x, y, TILE_SIZE * (radius >= 2 ? 4.96 : 2.96)).flatMap((v) => [v.x, v.y]);
+        fg.poly(auraVerts, true).stroke({ width: 6.5, color: coreColor, alpha: 0.34 });
+        fg.poly(auraVerts, true).stroke({ width: 2.4, color: coreColor, alpha: 0.94 });
       }
 
       const tex =
@@ -806,8 +806,9 @@ export class PixiWorldEngine {
             ? this.museTextures.cityBuff ?? this.museTextures.castle ?? this.museTextures.mainCastle
             : this.museTextures.cityStandard ?? this.museTextures.castle ?? this.museTextures.mainCastle;
       if (tex) {
-        const spanTiles = radius >= 2 ? 2.15 : isBuffCity ? 1.48 : 1.38;
-        const anchorY = y + TILE_H * (radius >= 2 ? 0.56 : 0.38);
+        // 5×5(폭 5.0·남쪽 끝 +2.5H) / 3×3(폭 3.0·남쪽 끝 +1.5H) 성벽 내측에 정확히 착지
+        const spanTiles = radius >= 2 ? 4.35 : isBuffCity ? 2.68 : 2.58;
+        const anchorY = y + TILE_H * (radius >= 2 ? 2.38 : 1.42);
 
         const sprite = this.structurePool.acquire(tex);
         sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
@@ -855,14 +856,15 @@ export class PixiWorldEngine {
         kind: "HOME_CASTLE",
       });
 
-      const homeAnchorY = cy + TILE_H * 1.24;
+      // 2×2 다이아몬드(폭 2.0·남쪽 꼭짓점 cy + 1.0H)에 정확히 착지 — 인접 타일 침범 0px
+      const homeAnchorY = cy + TILE_H * 0.98;
 
-      // #1 내 주성 건물 스프라이트는 2D 최상단 오버레이(Pass 2.5)에서 2×2 다이아몬드 중앙을 채워 직접 렌더링!
+      // #1 내 주성 건물 스프라이트는 2D 최상단 오버레이(Pass 2.5)에서 2×2 다이아몬드 중앙에 정확히 착지!
       if (p.id === myPlayerId) {
-        const haloVerts = getHexVertices(cx, cy, TILE_SIZE * 1.92);
+        const haloVerts = getHexVertices(cx, cy, TILE_SIZE * 1.96);
         const haloFlat = haloVerts.flatMap((v) => [v.x, v.y]);
-        fg.poly(haloFlat, true).stroke({ width: 4.5, color: 0x38bdf8, alpha: 0.72 });
-        fg.poly(haloFlat, true).stroke({ width: 2.0, color: 0xfacc15, alpha: 0.96 });
+        fg.poly(haloFlat, true).stroke({ width: 4.0, color: 0x38bdf8, alpha: 0.72 });
+        fg.poly(haloFlat, true).stroke({ width: 1.8, color: 0xfacc15, alpha: 0.96 });
         continue;
       }
 
@@ -871,7 +873,7 @@ export class PixiWorldEngine {
         sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
         sprite.x = cx;
         sprite.y = homeAnchorY;
-        const scale = (TILE_W * 2.28) / homeTex.width;
+        const scale = (TILE_W * 2.02) / homeTex.width;
         sprite.scale.set(scale, scale);
         if (p.factionType === "AI") {
           sprite.tint = p.aiTier === "L2_WARLORD" ? 0xfde68a : 0xe9d5ff;

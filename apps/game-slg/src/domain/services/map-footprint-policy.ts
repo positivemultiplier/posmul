@@ -13,6 +13,10 @@ import { HexCoord } from "../value-objects/hex-coord";
 export const MAIN_CASTLE_FOOTPRINT_SIZE = 2;
 export const MAIN_CASTLE_FOOTPRINT_RADIUS = 1;
 export const MAIN_CASTLE_REQUIRED_TILES = 4;
+/** 이전 부지 · 병목 관소 · 동맹 요새 통합 점유 규격 (유저 주성과 동일 2×2 = 4타일) */
+export const RELOCATION_PLOT_FOOTPRINT_SIZE = 2;
+export const CHOKEPOINT_FOOTPRINT_SIZE = 2;
+export const ALLIANCE_FORTRESS_FOOTPRINT_SIZE = 2;
 
 export interface AxialPoint {
   readonly q: number;
@@ -110,6 +114,29 @@ export function findOccupyingHomeCastle<T extends Pick<PlayerEntity, "homeQ" | "
     ) {
       return p;
     }
+  }
+  return null;
+}
+
+/** 2×2 주성 이전 부지 점유 좌표 4칸 반환: [q..q+1] × [r..r+1] */
+export function getRelocationPlotFootprintCoords(q: number, r: number): AxialPoint[] {
+  return getMainCastleFootprintCoords(q, r);
+}
+
+/** 클릭한 타일 (q, r)이 2×2 이전 부지 영역 내부인지 판정 */
+export function findOccupyingRelocationPlot<T extends { readonly q: number; readonly r: number }>(
+  q: number,
+  r: number,
+  plot: T | null | undefined
+): T | null {
+  if (!plot) return null;
+  if (
+    q >= plot.q &&
+    q < plot.q + RELOCATION_PLOT_FOOTPRINT_SIZE &&
+    r >= plot.r &&
+    r < plot.r + RELOCATION_PLOT_FOOTPRINT_SIZE
+  ) {
+    return plot;
   }
   return null;
 }

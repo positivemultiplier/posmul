@@ -2,8 +2,7 @@
  * 《삼국지: 천하결전》 월드맵 위 건설 중 / 완공된 '부지' 아이소메트릭 공사장 + [🔨 부지] 이름표 오버레이
  */
 
-import { HexCoord } from "@/domain/value-objects/hex-coord";
-import { MAP_HEX_SIZE, MAP_ISO_Y } from "./map-projection";
+import { MAP_HEX_SIZE, resolveFocusWorldPixel } from "./map-projection";
 
 export interface RelocationPlotCanvasMarker {
   readonly q: number;
@@ -39,8 +38,12 @@ export function drawRelocationPlotOverlay(params: {
   readonly nowMs: number;
 }) {
   const { ctx, plot, minX, maxX, minY, maxY, nowMs } = params;
-  const { x, y } = new HexCoord(plot.q, plot.r).toPixel(MAP_HEX_SIZE);
-  if (x < minX - 120 || x > maxX + 120 || y < minY - 120 || y > maxY + 120) return;
+  // 유저 주성과 동일한 2×2 영역 ([q..q+1] × [r..r+1]) 정중앙에 0px 오차로 착지
+  const { x, y } = resolveFocusWorldPixel(
+    { q: plot.q, r: plot.r, centerSpan2x2: true },
+    MAP_HEX_SIZE
+  );
+  if (x < minX - 160 || x > maxX + 160 || y < minY - 160 || y > maxY + 160) return;
 
   const isReady = nowMs >= plot.completesAtMs;
   const remSec = Math.max(0, Math.ceil((plot.completesAtMs - nowMs) / 1000));
@@ -50,8 +53,9 @@ export function drawRelocationPlotOverlay(params: {
     ? "완공"
     : `${String(remMin).padStart(2, "0")}:${String(remS).padStart(2, "0")}`;
 
-  const rx = MAP_HEX_SIZE * 1.18;
-  const ry = rx * MAP_ISO_Y;
+  // 2×2 사각 다이아몬드 정확 규격: 가로 반경 = 2 * MAP_HEX_SIZE (88px), 세로 반경 = 1 * MAP_HEX_SIZE (44px)
+  const rx = MAP_HEX_SIZE * 1.96;
+  const ry = MAP_HEX_SIZE * 0.98;
 
   ctx.save();
 
