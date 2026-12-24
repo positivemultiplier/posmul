@@ -209,16 +209,22 @@ export function AiWarlordDiplomacyPanel({
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 text-[10px]">
-                    <span className="text-bronze-300">신뢰도</span>
-                    <div className="h-1.5 w-16 overflow-hidden rounded-full bg-ink-800">
-                      <div
-                        className={`h-full ${f.trustScore >= 30 ? "bg-emerald-400" : f.trustScore < 0 ? "bg-red-400" : "bg-amber-400"}`}
-                        style={{ width: `${trustPct}%` }}
-                      />
+                  {isWarlord || isOwnFaction ? (
+                    <div className="flex items-center gap-2 text-[10px]">
+                      <span className="text-bronze-300">신뢰도</span>
+                      <div className="h-1.5 w-16 overflow-hidden rounded-full bg-ink-800">
+                        <div
+                          className={`h-full ${f.trustScore >= 30 ? "bg-emerald-400" : f.trustScore < 0 ? "bg-red-400" : "bg-amber-400"}`}
+                          style={{ width: `${trustPct}%` }}
+                        />
+                      </div>
+                      <span className="font-mono font-bold text-imperial-parchment">{f.trustScore}</span>
                     </div>
-                    <span className="font-mono font-bold text-imperial-parchment">{f.trustScore}</span>
-                  </div>
+                  ) : (
+                    <span className="rounded border border-rose-400/40 bg-rose-950/50 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+                      적대 대적 · 외교 불가
+                    </span>
+                  )}
                 </div>
 
                 {f.latestProclamation && (

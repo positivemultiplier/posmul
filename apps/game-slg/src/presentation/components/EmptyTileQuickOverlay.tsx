@@ -174,7 +174,9 @@ export function EmptyTileQuickOverlay({
                 {yieldLabel}
               </span>
               <span className="font-mono font-bold text-[#FFF3D1]">
-                +{hourlyYield.toLocaleString()}/h
+                {yieldLabel === "개척 산출"
+                  ? "식량 +20 · 목재 +20/h"
+                  : `+${hourlyYield.toLocaleString()}/h`}
               </span>
             </div>
 

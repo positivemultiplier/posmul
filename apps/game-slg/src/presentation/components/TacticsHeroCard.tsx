@@ -345,8 +345,8 @@ export function TacticsHeroCard({
         </div>
       )}
 
-      {/* 하단 각성 보석 + 황금 그라데이션 이름 띠 */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-[#1A1107]/98 via-[#4B3414]/82 to-transparent px-1.5 pb-1 pt-6">
+      {/* 하단 각성 보석 + 다크 그라데이션 이름 띠 (밝은 갑옷·화염 일러스트 대비 강화) */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/98 via-[#140E08]/88 to-transparent px-1.5 pb-1 pt-7">
         {awakeningCount > 0 && (
           <div className="mb-0.5 flex items-center justify-center gap-0.5">
             {Array.from({ length: awakeningCount }).map((_, idx) => (
@@ -359,12 +359,12 @@ export function TacticsHeroCard({
         )}
         <div className="flex items-baseline justify-center gap-1 truncate text-center leading-tight">
           {typeof level === "number" && (
-            <span className="font-mono text-[10px] font-semibold text-[#F4D89C]">
+            <span className="font-mono text-[10px] font-bold text-[#F6DC9F] drop-shadow-[0_1px_3px_rgba(0,0,0,1)]">
               Lv.{Math.min(30, level)}
             </span>
           )}
           <span
-            className={`truncate font-bold tracking-tight text-[#FFF7E2] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] ${
+            className={`truncate font-bold tracking-tight text-[#FFF8E6] drop-shadow-[0_1px_3px_rgba(0,0,0,1)] ${
               compact ? "text-[11px]" : "text-xs"
             }`}
           >
@@ -372,7 +372,7 @@ export function TacticsHeroCard({
           </span>
         </div>
         {showFairCapMeta && (
-          <div className="mt-0.5 space-y-0.5 text-center">
+          <div className="mt-0.5 space-y-0.5 text-center drop-shadow-[0_1px_2px_rgba(0,0,0,1)]">
             <p className="truncate text-[9px] font-semibold text-[#FDE68A]">
               전법: {general.skillName}
             </p>

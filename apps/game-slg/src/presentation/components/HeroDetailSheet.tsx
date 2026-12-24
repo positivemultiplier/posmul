@@ -495,7 +495,13 @@ export function HeroDetailSheet({
 
                 <TacticSlotRow
                   levelBadge={tactic1Spec ? String(tacticLv) : null}
-                  title={tactic1Spec ? tactic1Spec.name : "보조 전법 1 (클릭해 확인/장착)"}
+                  title={
+                    tactic1Spec
+                      ? tactic1Spec.name
+                      : pg
+                        ? "보조 전법 1 (클릭해 확인/장착)"
+                        : "보조 전법 1 (등용 후 장착 가능)"
+                  }
                   sub={tactic1Spec ? tactic1Spec.description : "보유 무장 육성에서 보조 전법을 장착할 수 있습니다"}
                   locked={!pg}
                   onClick={() => {
@@ -881,8 +887,16 @@ function TacticSlotRow({
           : "border-[#454D5C] bg-[#1F232B] text-[#EFE7D6] hover:border-[#BDA06E]"
       }`}
     >
-      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#525B6B] bg-black/50 font-mono text-[10px] font-bold">
-        {levelBadge ?? <Lock className="h-3 w-3 text-slate-500" />}
+      <span
+        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] font-bold ${
+          locked
+            ? "border-[#525B6B] bg-black/50 text-slate-500"
+            : levelBadge
+              ? "border-[#DFC186]/70 bg-[#2B2316] text-[#F4D89C]"
+              : "border-emerald-400/60 bg-emerald-950/60 text-emerald-300"
+        }`}
+      >
+        {levelBadge ?? (locked ? <Lock className="h-3 w-3 text-slate-500" /> : "+")}
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-xs font-bold">{title}</p>

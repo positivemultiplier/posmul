@@ -2,6 +2,7 @@
 
 import type { PlayerGeneralEntity } from "@/domain/entities/game-models";
 import { FORMATION_SPECS, type FormationType } from "@/domain/services/synergy-and-formation";
+import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 
 const FORMATION_OPTIONS: FormationType[] = [
@@ -82,42 +83,38 @@ export function FormationStagePanel({
         </div>
       </div>
 
-      {/* 사다리꼴 전장 포지션 패드 위에 3인 장수 얼굴 원형 배치 */}
-      <div className="relative mx-auto mt-2.5 h-28 max-w-[340px]">
-        <div className="pointer-events-none absolute inset-0 flex flex-col justify-between px-4 py-2 opacity-40">
-          <div className="flex justify-around">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="h-6 w-12 rounded-sm border border-[#7D91A8]/50 bg-[#131920]/70" />
-            ))}
-          </div>
-          <div className="flex justify-around px-2">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="h-6 w-14 rounded-sm border border-[#7D91A8]/50 bg-[#131920]/70" />
-            ))}
-          </div>
-        </div>
+      {/* 전열·후열 전장 포지션 보드 위에 3인 장수 얼굴 원형 배치 */}
+      <div className="relative mx-auto mt-2.5 h-32 max-w-[340px] rounded-[2px] border border-[#435263]/45 bg-[#121820]/70">
+        <div className="pointer-events-none absolute inset-x-3 top-1/2 border-t border-dashed border-[#6E8096]/35" />
+        <span className="pointer-events-none absolute left-2 top-1.5 font-mono text-[9px] font-bold tracking-wider text-[#8EA2B8]/70">
+          전열
+        </span>
+        <span className="pointer-events-none absolute bottom-1.5 left-2 font-mono text-[9px] font-bold tracking-wider text-[#8EA2B8]/70">
+          후열
+        </span>
 
         {positions.map((pos, idx) => {
           const pg = slotGenerals[idx];
+          const portraitUrl = pg ? resolveGeneralPortraitUrl(pg.general) : null;
           return (
             <button
               key={idx}
               type="button"
               onClick={() => onSelectSlot(idx as 0 | 1 | 2)}
               style={{ left: `${pos.xPct}%`, top: `${pos.yPct}%` }}
-              className="absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-300"
+              className="group absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center transition-all duration-300"
             >
               <div
-                className={`relative h-11 w-11 overflow-hidden rounded-full border-2 shadow-[0_4px_12px_rgba(0,0,0,0.7)] ${
+                className={`relative h-11 w-11 overflow-hidden rounded-full border-2 shadow-[0_4px_12px_rgba(0,0,0,0.7)] transition group-hover:scale-105 ${
                   idx === 0 ? "border-[#E8CFA0] ring-2 ring-[#DFC186]/35" : "border-[#9CB0C4]"
                 } bg-[#18202A]`}
               >
-                {pg?.general.portraitUrl ? (
+                {portraitUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={pg.general.portraitUrl}
-                    alt={pg.general.name}
-                    className="h-full w-full object-cover object-top"
+                    src={portraitUrl}
+                    alt={pg?.general.name ?? "무장"}
+                    className="h-full w-full object-cover object-[50%_18%]"
                   />
                 ) : (
                   <span className="flex h-full w-full items-center justify-center text-[10px] font-bold text-[#9EB0C4]">
@@ -125,6 +122,15 @@ export function FormationStagePanel({
                   </span>
                 )}
               </div>
+              <span
+                className={`mt-0.5 whitespace-nowrap rounded-full border px-1.5 py-px text-[9px] font-bold leading-tight shadow ${
+                  idx === 0
+                    ? "border-[#DFC186]/70 bg-[#2A2215]/95 text-[#FFF2CF]"
+                    : "border-[#536478]/70 bg-[#161E28]/95 text-[#D7E2EE]"
+                }`}
+              >
+                {pg ? `${idx === 0 ? "주장 " : ""}${pg.general.name}` : idx === 0 ? "주장 미배치" : `부장 ${idx}`}
+              </span>
             </button>
           );
         })}

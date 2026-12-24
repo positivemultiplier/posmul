@@ -273,10 +273,14 @@ export function TopResourceBar({
           <span
             title={
               cappedResourceNames.length > 0
-                ? `상한 도달 자원: ${cappedResourceNames.join(", ")} · 현재 상한 ${storageCap.toLocaleString()} (${storageBreakdown.formulaLabel}, 초과 생산 중단)`
+                ? `상한 도달 자원: ${cappedResourceNames.join(", ")} · 현재 상한 ${storageCap.toLocaleString()} (${
+                    storageCap > storageBreakdown.totalCap
+                      ? `초기 보장 상한 · 창고 Lv.${storageBreakdown.warehouseLevel} 증축 시 확장`
+                      : storageBreakdown.formulaLabel
+                  } · 초과 생산 중단)`
                 : `자원 보관 상한: ${storageCap.toLocaleString()} (${
                     storageCap > storageBreakdown.totalCap
-                      ? `초기 보장 상한 · 창고 Lv.${storageBreakdown.warehouseLevel} 공식 ${storageBreakdown.totalCap.toLocaleString()}`
+                      ? `초기 보장 상한 · 창고 Lv.${storageBreakdown.warehouseLevel} 증축 시 확장`
                       : storageBreakdown.formulaLabel
                   } · 상한 도달 시 기존 초과분 보존 · 추가 생산 중단)`
             }

@@ -207,7 +207,7 @@ export function AllianceModal({
           <div className="flex items-center gap-2">
             <Flag className="h-5 w-5 text-imperial-gold" />
             <div>
-              <h2 className="text-base font-bold text-imperial-gold">천하 연맹 · 합동 공성</h2>
+              <h2 className="text-base font-bold text-imperial-gold">동맹 · 합동 공성</h2>
               <p className="text-[11px] text-bronze-300">
                 연맹원의 영토를 징검다리(연지)로 공유하고, 성채 수성 시 [연맹명 + 공성 MVP]로 기부 확정!
               </p>
