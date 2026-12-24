@@ -1438,9 +1438,11 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         ctx.lineWidth = 4;
         ctx.strokeStyle = "rgba(10, 14, 22, 0.95)";
         const label = c.id === "core-blue" ? "🔵 청진영 핵심성 (본진)" : "🔴 홍진영 핵심성 (클릭→공성)";
-        ctx.strokeText(label, x, y - HEX_SIZE * 1.4);
+        const halfLabelW = ctx.measureText(label).width / 2;
+        const clampedX = Math.max(minX + halfLabelW + 14, Math.min(maxX - halfLabelW - 14, x));
+        ctx.strokeText(label, clampedX, y - HEX_SIZE * 1.4);
         ctx.fillStyle = coreHex;
-        ctx.fillText(label, x, y - HEX_SIZE * 1.4);
+        ctx.fillText(label, clampedX, y - HEX_SIZE * 1.4);
       }
 
       // #11: 성벽 피해 4단계 시각화 (정상 >70% / 균열 35~70% / 화재 6~35% / 함락 임박·1틱 공방 ≤5%)

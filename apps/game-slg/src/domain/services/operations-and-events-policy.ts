@@ -349,7 +349,7 @@ export const SEASON_DAY_EVENTS: ReadonlyArray<SeasonEventSpec> = [
     rewardResourceTotal: 1500,
     rewardBreakdown: { food: 500, wood: 500, iron: 500, stone: 0 },
     cosmeticUnlockLabel: "황실 금룡 봉황 연참 치장 미리보기 해금",
-    pmpHookLabel: "PMP 훅(EVENT_DAY1_ADVANCE) · PMC 직접 지급 없음",
+    pmpHookLabel: "시즌 기여 PMP 적립 · 현금성 재화(PMC) 미지급",
   },
   {
     id: "DAY2_CONVOY",
@@ -363,7 +363,7 @@ export const SEASON_DAY_EVENTS: ReadonlyArray<SeasonEventSpec> = [
     rewardResourceTotal: 1500,
     rewardBreakdown: { food: 500, wood: 500, iron: 0, stone: 500 },
     cosmeticUnlockLabel: "태평 천둥 낙뢰 연참 치장 미리보기 해금",
-    pmpHookLabel: "PMP 훅(EVENT_DAY2_CONVOY) · PMC 직접 지급 없음",
+    pmpHookLabel: "시즌 기여 PMP 적립 · 현금성 재화(PMC) 미지급",
   },
   {
     id: "DAY3_CLIMAX",
@@ -377,7 +377,7 @@ export const SEASON_DAY_EVENTS: ReadonlyArray<SeasonEventSpec> = [
     rewardResourceTotal: 1500,
     rewardBreakdown: { food: 500, wood: 0, iron: 500, stone: 500 },
     cosmeticUnlockLabel: "적벽 청룡 해일 연참 치장 미리보기 해금",
-    pmpHookLabel: "PMP 훅(EVENT_DAY3_CLIMAX) · PMC 직접 지급 없음",
+    pmpHookLabel: "시즌 기여 PMP 적립 · 현금성 재화(PMC) 미지급",
   },
 ];
 

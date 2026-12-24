@@ -189,7 +189,7 @@ body {
 /* 매트 크림 골드 메인 버튼 / 활성 탭 */
 .tactics-btn-gold {
   background: linear-gradient(180deg, #ecd5a6 0%, #d4b473 55%, #bf9c5a 100%);
-  color: #1f1910;
+  color: #1f1910 !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 248, 228, 0.7),
     0 2px 10px rgba(0, 0, 0, 0.38);

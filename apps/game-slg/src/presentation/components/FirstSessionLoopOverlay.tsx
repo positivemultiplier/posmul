@@ -394,7 +394,7 @@ export function FirstSessionLoopOverlay({
                           ×{role.rankingMultiplier.toFixed(1)}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate text-[9.5px] text-amber-200/90">{role.dayFocus}</p>
+                      <p className="mt-0.5 break-keep text-[9.5px] leading-snug text-amber-200/90">{role.dayFocus}</p>
                     </button>
                   );
                 })}

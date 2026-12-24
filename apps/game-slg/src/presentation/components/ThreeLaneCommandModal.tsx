@@ -161,13 +161,13 @@ export function ThreeLaneCommandModal({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#161E29] px-4 py-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm font-black text-[#F4D89C]">
-              3라인 산맥 3일천하 지휘본부 (120×120 MVP · 32×32 AOI)
+              3라인 산맥 3일천하 지휘본부
             </h2>
             <div className="flex rounded border border-[#4A5B6E]/70 bg-[#0F141C] text-xs">
               {[
                 { id: "CITIES", label: "★ 버프성·17성", icon: Crown },
                 { id: "DEPLOY", label: "🚩 5연맹 배치·정찰", icon: Flag },
-                { id: "TERRAIN", label: "⛰️ 120×120 산맥도", icon: Mountain },
+                { id: "TERRAIN", label: "⛰️ 산맥 전략도", icon: Mountain },
               ].map((t) => {
                 const Icon = t.icon;
                 return (
@@ -179,7 +179,9 @@ export function ThreeLaneCommandModal({
                       setTab(t.id as ThreeLaneCommandTab);
                     }}
                     className={`flex items-center gap-1 px-3 py-1 font-bold ${
-                      tab === t.id ? "tactics-btn-gold" : "text-slate-300 hover:text-white"
+                      tab === t.id
+                        ? "tactics-btn-gold !text-[#1A1308]"
+                        : "bg-[#0F141C] !text-[#DCE6F0] hover:bg-[#1E2836] hover:!text-white"
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5" />
@@ -245,7 +247,7 @@ export function ThreeLaneCommandModal({
                         </span>
                       </div>
                       <p className="mt-1 font-mono text-[10px] text-slate-400">
-                        좌표 ({buffCity.q},{buffCity.r}) · 청크 {buffCity.aoiChunk.key} · 선택 후 4시간 고정
+                        좌표 ({buffCity.q}, {buffCity.r}) · 선택 후 4시간 고정
                       </p>
 
                       {/* MVP 점령/탈취 시뮬레이션 버튼 */}
@@ -337,7 +339,7 @@ export function ThreeLaneCommandModal({
                           {c.name}
                         </div>
                         <div className="font-mono text-[9px] opacity-80">
-                          ({c.q},{c.r}) · 청크 {c.aoiChunk.key}
+                          ({c.q}, {c.r})
                         </div>
                       </button>
                     );

@@ -126,7 +126,9 @@ export function ChronicleAndBossModal({
                     setTab(t.id);
                   }}
                   className={`flex items-center gap-1 px-3 py-1 font-bold transition ${
-                    tab === t.id ? "tactics-btn-gold" : "text-[#AEBBC9] hover:text-white"
+                    tab === t.id
+                      ? "tactics-btn-gold !text-[#1A1308]"
+                      : "bg-[#141A22] !text-[#DCE6F0] hover:bg-[#222C38] hover:!text-white"
                   }`}
                 >
                   <span>{t.label}</span>
