@@ -60,7 +60,6 @@ export function BottomCommandDock({
   reportCount,
   chronicleBadgeCount = 0,
   generalBadgeCount = 0,
-  hideGachaInFirstSession = false,
   onOpenCastle,
   onOpenSquad,
   onOpenGenerals,
@@ -224,23 +223,13 @@ export function BottomCommandDock({
           disabled={!hasPlayer}
           onClick={() => runAndClose(onOpenGenerals ?? onOpenSquad)}
         />
-        {!hideGachaInFirstSession ? (
-          <MainDockButton
-            icon={<Sparkles className="h-4 w-4 text-amber-300 sm:h-[18px] sm:w-[18px]" />}
-            label="등용"
-            badgeCount={0}
-            disabled={!hasPlayer}
-            onClick={() => runAndClose(onOpenTavern)}
-          />
-        ) : (
-          <MainDockButton
-            icon={<Compass className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />}
-            label="탐방"
-            badgeCount={0}
-            disabled={!hasPlayer}
-            onClick={() => runAndClose(onOpenExpedition ?? onOpenTavern)}
-          />
-        )}
+        <MainDockButton
+          icon={<Sparkles className="h-4 w-4 text-amber-300 sm:h-[18px] sm:w-[18px]" />}
+          label="등용"
+          badgeCount={0}
+          disabled={!hasPlayer}
+          onClick={() => runAndClose(onOpenTavern)}
+        />
         <MainDockButton
           icon={<Swords className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />}
           label="부대"
