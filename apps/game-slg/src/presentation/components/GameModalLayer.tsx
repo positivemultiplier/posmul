@@ -231,6 +231,7 @@ interface GameModalLayerProps {
   readonly onUpdateQol?: (input: QolUpdatePayload) => void;
   readonly isGuestPreview?: boolean;
   readonly onResetGuestData?: () => void;
+  readonly onOpenRelocation?: (tab: "RELOCATE" | "RESURGENCE") => void;
   readonly onCloseCastle: () => void;
   readonly onCloseModal: () => void;
 }
@@ -333,6 +334,7 @@ export function GameModalLayer({
   onUpdateQol,
   isGuestPreview = false,
   onResetGuestData,
+  onOpenRelocation,
   onCloseCastle,
   onCloseModal,
 }: GameModalLayerProps) {
@@ -422,6 +424,7 @@ export function GameModalLayer({
           onAssignOfficer={onAssignOfficer}
           onResearchAcademy={sprint6.handleResearchAcademy}
           onForgeOrEnhance={sprint6.handleForgeOrEnhance}
+          onOpenRelocation={onOpenRelocation}
           onClose={handleExitCastleWithMist}
         />
       )}

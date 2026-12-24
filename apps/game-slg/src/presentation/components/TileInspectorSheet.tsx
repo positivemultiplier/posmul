@@ -111,6 +111,9 @@ interface TileInspectorSheetProps {
   readonly onRecallSquad?: (squadId: string) => void;
   readonly onFieldSupply?: (squadId: string) => void;
   readonly onRelocateCapital?: (q: number, r: number) => void;
+  readonly onStartRelocationPlot?: (q: number, r: number) => void;
+  readonly onOpenRelocationModal?: (tab: "RELOCATE" | "RESURGENCE") => void;
+  readonly activeRelocationPlot?: { readonly q: number; readonly r: number; readonly ready: boolean } | null;
   readonly onScoutTile?: (q: number, r: number) => void;
   readonly onToggleBookmark?: (
     current: ReadonlyArray<MapBookmark>,
@@ -176,7 +179,7 @@ function formatTileHourlyYield(tile: HexTileEntity): string | null {
 export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   roadStepCount = 0, autoReplaceVictim = null,
-  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onClose,
+  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
   const captureNowMs = useSharedNowMs(500, Boolean(capturingTile));
   const dispatchableSquads = mySquads.filter(
@@ -615,6 +618,59 @@ export function TileInspectorSheet({
             <p className="mt-0.5 text-[10.5px] text-[#C8D4E0]">
               수비 편성: <strong className="text-[#F0D395]">{garrisonPreset.defenderLineup}</strong> · 추천 상성 {TROOP_LABELS[garrisonPreset.counterTroop]} — {garrisonPreset.tacticalTip}
             </p>
+          )}
+          {/* 주성 이전(부지 건설 / 이전 실행) 및 재기 원클릭 바 */}
+          {myPlayer && !city && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {isMyHome && onOpenRelocationModal ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onOpenRelocationModal("RELOCATE");
+                    }}
+                    className="rounded-[2px] border border-emerald-400/60 bg-emerald-950/70 px-2 py-0.5 text-[10.5px] font-black text-emerald-200 hover:bg-emerald-900/80"
+                  >
+                    주성 이전
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onOpenRelocationModal("RESURGENCE");
+                    }}
+                    className="rounded-[2px] border border-amber-400/60 bg-amber-950/70 px-2 py-0.5 text-[10.5px] font-black text-amber-200 hover:bg-amber-900/80"
+                  >
+                    재기
+                  </button>
+                </>
+              ) : !occupyingHomeOwner && (!tile.ownerPlayerId || tile.ownerPlayerId === myPlayer.id) && onStartRelocationPlot ? (
+                activeRelocationPlot && activeRelocationPlot.q === tile.q && activeRelocationPlot.r === tile.r ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onOpenRelocationModal?.("RELOCATE");
+                    }}
+                    className="tactics-btn-gold rounded-[2px] px-2.5 py-0.5 text-[10.5px] font-black"
+                  >
+                    {activeRelocationPlot.ready ? "★ 주성 이전 실행" : "부지 건설 중 · 확인"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onStartRelocationPlot(tile.q, tile.r);
+                    }}
+                    className="rounded-[2px] border border-emerald-400/55 bg-emerald-950/65 px-2.5 py-0.5 text-[10.5px] font-black text-emerald-200 hover:bg-emerald-900/75"
+                  >
+                    부지 건설 (30분)
+                  </button>
+                )
+              ) : null}
+            </div>
           )}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">

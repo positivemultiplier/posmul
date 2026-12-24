@@ -25,6 +25,7 @@ export function buildThreeLaneWorldPlayers(params: {
   readonly basePlayers: ReadonlyArray<PlayerEntity>;
   readonly myPlayer: PlayerEntity | null;
   readonly seasonId: string;
+  readonly myHomeCoord?: { readonly q: number; readonly r: number };
 }): ReadonlyArray<PlayerEntity> {
   const zeroRes = { food: 0, wood: 0, iron: 0, stone: 0, gold: 0 };
   const baseBuildings = {
@@ -81,10 +82,11 @@ export function buildThreeLaneWorldPlayers(params: {
     homeR: redCore.r,
   };
 
-  // 내 주성은 core-blue(10,108)와 겹치지 않는 전용 좌표(16,102)에 배치해 성채와 겹쳐 숨겨지는 문제 원천 차단
+  // 내 주성은 이전/재기 동적 좌표(기본 16,102)에 배치해 core-blue와 겹쳐 숨겨지는 문제 원천 차단
+  const targetHome = params.myHomeCoord ?? THREE_LANE_MY_HOME_COORD;
   const normalizedBase = params.basePlayers.map((p) =>
     params.myPlayer && p.id === params.myPlayer.id
-      ? { ...p, homeQ: THREE_LANE_MY_HOME_COORD.q, homeR: THREE_LANE_MY_HOME_COORD.r }
+      ? { ...p, homeQ: targetHome.q, homeR: targetHome.r }
       : p
   );
 

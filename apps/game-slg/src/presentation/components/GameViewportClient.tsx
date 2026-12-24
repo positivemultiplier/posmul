@@ -157,6 +157,19 @@ import {
   type FirstSessionBattleSummary,
   type FirstSessionStep,
 } from "./FirstSessionLoopOverlay";
+import {
+  completePlotImmediately,
+  createInitialCastleRelocationState,
+  executeCastleRelocation,
+  executeResurgence,
+  isPlotReady,
+  startRelocationPlot,
+  validatePlotSite,
+  type CastleRelocationState,
+  type ResurgenceMode,
+  type StartRegionId,
+} from "@/domain/services/castle-relocation-policy";
+import { CastleRelocationModal, type RelocationModalTab } from "./CastleRelocationModal";
 import { GameModalLayer, type ActiveModal } from "./GameModalLayer";
 import { LeftRailIconsHud } from "./LeftRailIconsHud";
 import { MapControlWidget, type ZoomCommand } from "./MapControlWidget";
@@ -235,6 +248,10 @@ export function GameViewportClient({
   }));
   const [modal, setModal] = useState<ActiveModal>(
     !initialAuth || !initialSnapshot.myPlayer ? "AUTH" : "NONE"
+  );
+  const [relocationModalTab, setRelocationModalTab] = useState<RelocationModalTab | null>(null);
+  const [relocationState, setRelocationState] = useState<CastleRelocationState>(() =>
+    createInitialCastleRelocationState(THREE_LANE_MY_HOME_COORD)
   );
   const [castleDefaultTab, setCastleDefaultTab] = useState<"CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">("CASTLE");
   const [squadDefaultViewMode, setSquadDefaultViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING">("SQUAD");
@@ -1438,14 +1455,157 @@ export function GameViewportClient({
     return computeThreeLaneStreamWindow({ centerQ, centerR, halfSpan: 22, mapSize: 120 });
   }, [viewportBounds]);
 
+  const relocationStorageKey = useMemo(
+    () => `posmul_slg_reloc_v1_${snapshot.season.id}_${snapshot.myPlayer?.id ?? "guest"}`,
+    [snapshot.season.id, snapshot.myPlayer?.id]
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(relocationStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<CastleRelocationState>;
+        if (parsed.homeCoord && typeof parsed.homeCoord.q === "number" && typeof parsed.homeCoord.r === "number") {
+          setRelocationState({
+            ...createInitialCastleRelocationState(THREE_LANE_MY_HOME_COORD),
+            ...parsed,
+            homeCoord: { q: parsed.homeCoord.q, r: parsed.homeCoord.r },
+          });
+        }
+      }
+    } catch {
+      // ignore storage read errors
+    }
+  }, [relocationStorageKey]);
+
+  const persistRelocationState = useCallback(
+    (next: CastleRelocationState) => {
+      setRelocationState(next);
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(relocationStorageKey, JSON.stringify(next));
+        } catch {
+          // ignore storage write errors
+        }
+      }
+    },
+    [relocationStorageKey]
+  );
+
+  const handleStartRelocationPlot = useCallback(
+    (q: number, r: number) => {
+      if (!snapshot.myPlayer) return;
+      const nowMs = Date.now();
+      const foundTile = snapshot.tiles.find((t) => t.q === q && t.r === r) ?? {
+        q,
+        r,
+        terrain: "PLAIN" as const,
+        ownerPlayerId: null,
+      };
+      const neighborTiles = snapshot.tiles.filter((t) => {
+        const dq = t.q - q;
+        const dr = t.r - r;
+        const dist = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
+        return dist === 1;
+      });
+      const check = validatePlotSite({
+        tile: foundTile,
+        myPlayerId: snapshot.myPlayer.id,
+        state: relocationState,
+        nowMs,
+        neighborTiles,
+      });
+      if (!check.ok) {
+        showToast("err", check.reason);
+        return;
+      }
+      const next = startRelocationPlot({
+        state: relocationState,
+        q,
+        r,
+        nowMs,
+        speedMultiplier: snapshot.season.speedMultiplier,
+      });
+      persistRelocationState(next);
+      setSelectedCoord(null);
+      setRelocationModalTab("RELOCATE");
+      showToast("ok", `(${q}, ${r})에 주성 이전 부지 건설을 시작했습니다. (30분 소요)`);
+    },
+    [snapshot.myPlayer, snapshot.tiles, snapshot.season.id, snapshot.season.speedMultiplier, relocationState, persistRelocationState, showToast]
+  );
+
+  const handleInstantFinishPlot = useCallback(() => {
+    const next = completePlotImmediately(relocationState, Date.now());
+    persistRelocationState(next);
+    showToast("ok", "부지 건설이 완료되었습니다! 지금 바로 [이전 실행]을 누를 수 있습니다.");
+  }, [relocationState, persistRelocationState, showToast]);
+
+  const handleExecuteRelocate = useCallback(() => {
+    const res = executeCastleRelocation({ state: relocationState, nowMs: Date.now() });
+    if (!res.ok) {
+      showToast("err", res.reason);
+      return;
+    }
+    persistRelocationState(res.nextState);
+    setRelocationModalTab(null);
+    setModal("NONE");
+    setSelectedCoord(null);
+    setFocusCoord({
+      q: res.destination.q,
+      r: res.destination.r,
+      centerSpan2x2: true,
+      targetZoom: 1.45,
+      nonce: Date.now(),
+    });
+    setAtHomeCastleView(true);
+    showToast("ok", `주성이 (${res.destination.q}, ${res.destination.r})로 이전되었습니다! (이전 쿨타임 24시간)`);
+  }, [relocationState, persistRelocationState, showToast]);
+
+  const handleExecuteResurgence = useCallback(
+    (mode: ResurgenceMode, targetRegionId?: StartRegionId) => {
+      const res = executeResurgence({
+        state: relocationState,
+        mode,
+        hasAlliance: Boolean(snapshot.myPlayer?.allianceId),
+        targetRegionId,
+        nowMs: Date.now(),
+      });
+      if (!res.ok) {
+        showToast("err", res.reason);
+        return;
+      }
+      persistRelocationState(res.nextState);
+      setRelocationModalTab(null);
+      setModal("NONE");
+      setSelectedCoord(null);
+      setFocusCoord({
+        q: res.destination.q,
+        r: res.destination.r,
+        centerSpan2x2: true,
+        targetZoom: 1.45,
+        nonce: Date.now(),
+      });
+      setAtHomeCastleView(true);
+      showToast(
+        "ok",
+        res.enteredReorg
+          ? `${res.regionName} (${res.destination.q}, ${res.destination.r})로 재기 완료! 36시간 정돈 상태에 진입했습니다.`
+          : `${res.regionName} (${res.destination.q}, ${res.destination.r})로 본 지역 재기를 완료했습니다!`
+      );
+    },
+    [relocationState, snapshot.myPlayer?.allianceId, persistRelocationState, showToast]
+  );
+
   const threeLaneWorldPlayers = useMemo(
     () =>
       buildThreeLaneWorldPlayers({
         basePlayers: snapshot.players,
         myPlayer: snapshot.myPlayer,
         seasonId: snapshot.season.id,
+        myHomeCoord: relocationState.homeCoord,
       }),
-    [snapshot.players, snapshot.myPlayer, snapshot.season.id]
+    [snapshot.players, snapshot.myPlayer, snapshot.season.id, relocationState.homeCoord]
   );
 
   const threeLaneCityEntities = useMemo(
@@ -2203,7 +2363,7 @@ export function GameViewportClient({
           onOpenAuth={() => { setSelectedCoord(null); setModal("AUTH"); }}
           onOpenDevLab={handleToggleDevLab}
           onOpenResetGuest={isGuestPreview ? () => setResetConfirmOpen(true) : undefined}
-          onFocusHome={() => focusMap(THREE_LANE_MY_HOME_COORD.q, THREE_LANE_MY_HOME_COORD.r, 1.15, true)}
+          onFocusHome={() => focusMap(relocationState.homeCoord.q, relocationState.homeCoord.r, 1.15, true)}
         />
 
         {/* 초슬림 목표 알약 칩 (좌상단 소형, 지도 가림 최소화) */}
@@ -2317,8 +2477,8 @@ export function GameViewportClient({
               if (snapshot.myPlayer) {
                 setSelectedCoord(null);
                 setFocusCoord({
-                  q: THREE_LANE_MY_HOME_COORD.q,
-                  r: THREE_LANE_MY_HOME_COORD.r,
+                  q: relocationState.homeCoord.q,
+                  r: relocationState.homeCoord.r,
                   centerSpan2x2: true,
                   targetZoom: 1.45,
                   nonce: Date.now(),
@@ -2900,6 +3060,9 @@ export function GameViewportClient({
             onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
             onFieldSupply={isGuestPreview ? guestPlay.handleFieldSupply : s6.handleFieldSupply}
             onRelocateCapital={(q, r) => { s6.handleRelocateCapital(q, r); setSelectedCoord(null); }}
+            onStartRelocationPlot={handleStartRelocationPlot}
+            onOpenRelocationModal={(tab) => { setSelectedCoord(null); setRelocationModalTab(tab); }}
+            activeRelocationPlot={relocationState.activePlot ? { q: relocationState.activePlot.q, r: relocationState.activePlot.r, ready: isPlotReady(relocationState.activePlot, Date.now()) } : null}
             onScoutTile={isGuestPreview ? guestPlay.handleScoutTile : s5.handleScoutTile}
             onToggleBookmark={isGuestPreview ? guestPlay.handleToggleBookmark : s5.handleToggleBookmark}
             onAttackBoss={(bossId, squadId) => { handleAttackBoss(bossId, squadId); setSelectedCoord(null); }}
@@ -3132,7 +3295,7 @@ export function GameViewportClient({
           setSeason3DayWarTab("TIMELINE");
         }}
         onOpenSettings={() => setModal("SETTINGS")}
-        onFocusHome={() => focusMap(THREE_LANE_MY_HOME_COORD.q, THREE_LANE_MY_HOME_COORD.r, 1.15, true)}
+        onFocusHome={() => focusMap(relocationState.homeCoord.q, relocationState.homeCoord.r, 1.15, true)}
       />
 
       {/* Phase C: 72시간 3일천하 · 구단/용병 역할(1·3·9·관료) · 핵심성 공성 & PosMul 기부 약정 원장 */}
@@ -3859,9 +4022,25 @@ export function GameViewportClient({
         onUpdateQol={isGuestPreview ? guestPlay.handleUpdateQol : handleUpdateQol}
         isGuestPreview={isGuestPreview}
         onResetGuestData={() => setResetConfirmOpen(true)}
+        onOpenRelocation={(tab) => { setModal("NONE"); setRelocationModalTab(tab); }}
         onCloseCastle={() => { setCastleDefaultTab("CASTLE"); setModal("NONE"); }}
         onCloseModal={() => setModal("NONE")}
       />
+      {relocationModalTab && snapshot.myPlayer && (
+        <CastleRelocationModal
+          defaultTab={relocationModalTab}
+          state={relocationState}
+          hasAlliance={Boolean(snapshot.myPlayer.allianceId)}
+          onExecuteRelocate={handleExecuteRelocate}
+          onInstantFinishPlot={handleInstantFinishPlot}
+          onFocusPlot={(q, r) => {
+            setRelocationModalTab(null);
+            focusMap(q, r, 1.35, false);
+          }}
+          onExecuteResurgence={handleExecuteResurgence}
+          onClose={() => setRelocationModalTab(null)}
+        />
+      )}
     </div>
   );
 }

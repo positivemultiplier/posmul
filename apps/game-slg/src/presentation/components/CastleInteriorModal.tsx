@@ -66,6 +66,7 @@ interface CastleInteriorModalProps {
   readonly onAssignOfficer?: (role: OfficerRole, pgId: string | null) => void;
   readonly onResearchAcademy?: (techKey: AcademyTechKey) => void;
   readonly onForgeOrEnhance?: (params: { mode: "FORGE" | "ENHANCE" | "DISMANTLE"; equipmentId?: string | null; slot?: EquipmentSlot | null }) => void;
+  readonly onOpenRelocation?: (tab: "RELOCATE" | "RESURGENCE") => void;
   readonly onClose: () => void;
 }
 
@@ -119,7 +120,7 @@ export function CastleInteriorModal({
   season, player, squads = [], activeMarches = [], activeExpedition = null, generals = [], equipments = [], isPending, defaultTab = "CASTLE", lastExpedition,
   castleExtraLevels = { academy: 1, market: 1 }, activeCastleUpgrade = null,
   onUpgradeBuilding, onStartCastleSixUpgrade, onInstantFinishCastleUpgrade, onRecruitTroops, onEmergencyDraft, onHealWounded, onMarketTrade, onRunExpedition,
-  onSetPolicy, onCollectTax, onAssignOfficer, onResearchAcademy, onForgeOrEnhance, onClose,
+  onSetPolicy, onCollectTax, onAssignOfficer, onResearchAcademy, onForgeOrEnhance, onOpenRelocation, onClose,
 }: CastleInteriorModalProps) {
   const [tab, setTab] = useState<"CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">(defaultTab);
   const [selectedKey, setSelectedKey] = useState<CastleSixBuildingKey>("hall");
@@ -275,6 +276,30 @@ export function CastleInteriorModal({
               </button>
             ))}
           </div>
+          {onOpenRelocation && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenRelocation("RELOCATE");
+                }}
+                className="rounded-[3px] border border-emerald-400/55 bg-emerald-950/75 px-2.5 py-1.5 text-[11px] font-black text-emerald-200 transition hover:bg-emerald-900/80"
+              >
+                이전
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenRelocation("RESURGENCE");
+                }}
+                className="rounded-[3px] border border-amber-400/60 bg-amber-950/75 px-2.5 py-1.5 text-[11px] font-black text-amber-200 transition hover:bg-amber-900/80"
+              >
+                재기
+              </button>
+            </div>
+          )}
           <button
             type="button"
             onClick={() => {
