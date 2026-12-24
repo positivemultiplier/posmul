@@ -6,6 +6,7 @@ import type {
   SquadEntity,
 } from "@/domain/entities/game-models";
 import {
+  computeInnerLandTotalHourlyRates,
   getInnerLandGarrisonSpec,
   getInnerLandHourlyProduction,
   getInnerLandPlotSpec,
@@ -32,6 +33,29 @@ export interface InnerLandGeneralGrowthItem {
   readonly leveledUp: boolean;
 }
 
+export interface InnerLandOverlayLedger {
+  readonly resourceBonus: {
+    readonly food: number;
+    readonly wood: number;
+    readonly stone: number;
+    readonly iron: number;
+  };
+  readonly generalExpBonus: Readonly<Record<string, number>>;
+  readonly generalStaminaSpent: Readonly<Record<string, number>>;
+  readonly squadTroopLoss: Readonly<Record<string, number>>;
+  readonly woundedBonus: number;
+  readonly battleReports: ReadonlyArray<BattleReportEntity>;
+}
+
+export const EMPTY_INNER_LAND_LEDGER: InnerLandOverlayLedger = {
+  resourceBonus: { food: 0, wood: 0, stone: 0, iron: 0 },
+  generalExpBonus: {},
+  generalStaminaSpent: {},
+  squadTroopLoss: {},
+  woundedBonus: 0,
+  battleReports: [],
+};
+
 export interface InnerLandBattleResult {
   readonly ok: boolean;
   readonly error?: string;
@@ -41,6 +65,7 @@ export interface InnerLandBattleResult {
   readonly plotId?: InnerLandPlotId;
   readonly attackerName?: string;
   readonly defenderName?: string;
+  readonly staminaCost?: number;
   readonly newPlotLevel?: number;
   readonly attackerLosses?: number;
   readonly defenderLosses?: number;
@@ -323,6 +348,7 @@ export function resolveInnerCastleLandBattle(params: {
     plotId: plot.id,
     attackerName: squad.name,
     defenderName: garrison.defenderName,
+    staminaCost: garrison.staminaCost,
     newPlotLevel: isWin ? targetLv : curLv,
     attackerLosses: sim.attackerLosses,
     defenderLosses: sim.defenderLosses,
@@ -416,5 +442,87 @@ export function executeInnerCastleLandTuntian(params: {
     gainedResource: resApplied.added,
     generalGrowth: growth,
     message,
+  };
+}
+
+/**
+ * 3초 서버 폴링(refreshWorld) 시에도 내성 토지 개간 산출·전리품·무장 EXP/레벨업·체력·전보가 덮어쓰이지 않도록 보존
+ */
+export function applyInnerLandOverlayToSnapshot(
+  snapshot: WorldSnapshotDto,
+  innerLandLevels: CastleInnerLandLevels,
+  ledger: InnerLandOverlayLedger
+): WorldSnapshotDto {
+  const player = snapshot.myPlayer;
+  if (!player) return snapshot;
+
+  const hourlyBonus = computeInnerLandTotalHourlyRates(innerLandLevels);
+  const hasAnyHourly = hourlyBonus.food > 0 || hourlyBonus.wood > 0 || hourlyBonus.stone > 0 || hourlyBonus.iron > 0;
+  const hasAnyRes = ledger.resourceBonus.food > 0 || ledger.resourceBonus.wood > 0 || ledger.resourceBonus.stone > 0 || ledger.resourceBonus.iron > 0;
+  const hasAnyExp = Object.keys(ledger.generalExpBonus).length > 0;
+  const hasAnyStamina = Object.keys(ledger.generalStaminaSpent).length > 0;
+  const hasAnyLoss = Object.keys(ledger.squadTroopLoss).length > 0;
+  const hasAnyReport = ledger.battleReports.length > 0;
+  if (!hasAnyHourly && !hasAnyRes && !hasAnyExp && !hasAnyStamina && !hasAnyLoss && !hasAnyReport && ledger.woundedBonus <= 0) {
+    return snapshot;
+  }
+
+  const nextPlayer = {
+    ...player,
+    resources: {
+      ...player.resources,
+      food: addResourceRespectingCap(player.resources.food, ledger.resourceBonus.food, player.storageCap).next,
+      wood: addResourceRespectingCap(player.resources.wood, ledger.resourceBonus.wood, player.storageCap).next,
+      stone: addResourceRespectingCap(player.resources.stone, ledger.resourceBonus.stone, player.storageCap).next,
+      iron: addResourceRespectingCap(player.resources.iron, ledger.resourceBonus.iron, player.storageCap).next,
+    },
+    hourlyRates: {
+      ...player.hourlyRates,
+      food: player.hourlyRates.food + hourlyBonus.food,
+      wood: player.hourlyRates.wood + hourlyBonus.wood,
+      stone: player.hourlyRates.stone + hourlyBonus.stone,
+      iron: player.hourlyRates.iron + hourlyBonus.iron,
+    },
+    woundedTroops: (player.woundedTroops ?? 0) + Math.max(0, ledger.woundedBonus),
+  };
+
+  const nextGenerals = snapshot.myGenerals.map((pg) => {
+    const bonusExp = Math.max(0, ledger.generalExpBonus[pg.id] ?? 0);
+    const spentStamina = Math.max(0, ledger.generalStaminaSpent[pg.id] ?? 0);
+    if (bonusExp === 0 && spentStamina === 0) return pg;
+    let nextLv = pg.level;
+    let nextExp = pg.exp + bonusExp;
+    while (nextLv < 50) {
+      const req = Math.max(250, nextLv * 250);
+      if (nextExp < req) break;
+      nextExp -= req;
+      nextLv += 1;
+    }
+    return {
+      ...pg,
+      level: nextLv,
+      exp: nextLv >= 50 ? 0 : nextExp,
+      stamina: Math.max(0, pg.stamina - spentStamina),
+    };
+  });
+
+  const nextSquads = snapshot.mySquads.map((sq) => {
+    const loss = Math.max(0, ledger.squadTroopLoss[sq.id] ?? 0);
+    if (loss === 0) return sq;
+    return { ...sq, troopsCount: Math.max(0, sq.troopsCount - loss) };
+  });
+
+  const existingIds = new Set(snapshot.myBattleReports.map((r) => r.id));
+  const mergedReports = [
+    ...ledger.battleReports.filter((r) => !existingIds.has(r.id)),
+    ...snapshot.myBattleReports,
+  ].slice(0, 60);
+
+  return {
+    ...snapshot,
+    myPlayer: nextPlayer,
+    myGenerals: nextGenerals,
+    mySquads: nextSquads,
+    myBattleReports: mergedReports,
   };
 }

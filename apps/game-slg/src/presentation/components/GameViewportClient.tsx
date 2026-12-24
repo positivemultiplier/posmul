@@ -3,8 +3,11 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
+  applyInnerLandOverlayToSnapshot,
+  EMPTY_INNER_LAND_LEDGER,
   executeInnerCastleLandTuntian,
   resolveInnerCastleLandBattle,
+  type InnerLandOverlayLedger,
 } from "@/application/castle-inner-land-engine";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
@@ -281,6 +284,7 @@ export function GameViewportClient({
   const [castleDefaultTab, setCastleDefaultTab] = useState<"CASTLE" | "INNER_LAND" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">("CASTLE");
   const [innerLandLevels, setInnerLandLevels] = useState<CastleInnerLandLevels>(DEFAULT_INNER_LAND_LEVELS);
   const [innerLandTuntianUsed, setInnerLandTuntianUsed] = useState<number>(0);
+  const [innerLandLedger, setInnerLandLedger] = useState<InnerLandOverlayLedger>(EMPTY_INNER_LAND_LEDGER);
   const innerLandStorageKey = `slg_inner_land_v2_${snapshot.season.id}_${snapshot.myPlayer?.id ?? "guest"}`;
   useEffect(() => {
     try {
@@ -288,19 +292,40 @@ export function GameViewportClient({
       if (!raw) {
         setInnerLandLevels(DEFAULT_INNER_LAND_LEVELS);
         setInnerLandTuntianUsed(0);
+        setInnerLandLedger(EMPTY_INNER_LAND_LEDGER);
         return;
       }
       const parsed = JSON.parse(raw) as {
         levels?: Partial<Record<string, number>>;
         tuntianUsed?: number;
         tuntianDayKey?: string;
+        ledger?: Partial<InnerLandOverlayLedger>;
       };
       const todayKey = new Date().toISOString().slice(0, 10);
+      const isSameDay = parsed.tuntianDayKey === todayKey;
       setInnerLandLevels(normalizeInnerLandLevels(parsed.levels));
-      setInnerLandTuntianUsed(parsed.tuntianDayKey === todayKey ? Math.max(0, Number(parsed.tuntianUsed ?? 0)) : 0);
+      setInnerLandTuntianUsed(isSameDay ? Math.max(0, Number(parsed.tuntianUsed ?? 0)) : 0);
+      if (parsed.ledger) {
+        setInnerLandLedger({
+          resourceBonus: {
+            food: Number(parsed.ledger.resourceBonus?.food ?? 0),
+            wood: Number(parsed.ledger.resourceBonus?.wood ?? 0),
+            stone: Number(parsed.ledger.resourceBonus?.stone ?? 0),
+            iron: Number(parsed.ledger.resourceBonus?.iron ?? 0),
+          },
+          generalExpBonus: parsed.ledger.generalExpBonus ?? {},
+          generalStaminaSpent: isSameDay ? (parsed.ledger.generalStaminaSpent ?? {}) : {},
+          squadTroopLoss: parsed.ledger.squadTroopLoss ?? {},
+          woundedBonus: Number(parsed.ledger.woundedBonus ?? 0),
+          battleReports: Array.isArray(parsed.ledger.battleReports) ? parsed.ledger.battleReports.slice(0, 15) : [],
+        });
+      } else {
+        setInnerLandLedger(EMPTY_INNER_LAND_LEDGER);
+      }
     } catch {
       setInnerLandLevels(DEFAULT_INNER_LAND_LEVELS);
       setInnerLandTuntianUsed(0);
+      setInnerLandLedger(EMPTY_INNER_LAND_LEDGER);
     }
   }, [innerLandStorageKey]);
 
@@ -568,17 +593,58 @@ export function GameViewportClient({
     [isGuestPreview]
   );
 
+  // A-1 · 19차 #1: 시즌 1 로스터 삼국지 정통 통일 + 로그인/실시즌은 공정성을 위해 1x 고정 + 내성 토지 오버레이 보존
+  const season1Snapshot = useMemo<WorldSnapshotDto>(() => {
+    const base: WorldSnapshotDto = {
+      ...snapshot,
+      season: {
+        ...snapshot.season,
+        speedMultiplier: isGuestPreview ? Math.max(1, snapshot.season.speedMultiplier ?? 1) : 1,
+      },
+      allGenerals: [...filterSeason1ThreeKingdomsGenerals(snapshot.allGenerals)],
+      myGenerals: snapshot.myGenerals.filter((pg) =>
+        filterSeason1ThreeKingdomsGenerals([pg.general]).length > 0
+      ),
+    };
+    return applyInnerLandOverlayToSnapshot(base, innerLandLevels, innerLandLedger);
+  }, [snapshot, isGuestPreview, innerLandLevels, innerLandLedger]);
+
   const handleBattleInnerLand = useCallback(
     (plotId: InnerLandPlotId, squadId: string) => {
       const res = resolveInnerCastleLandBattle({
-        snapshot,
+        snapshot: season1Snapshot,
         innerLandLevels,
         plotId,
         squadId,
       });
-      if (res.ok && res.snapshot && res.innerLandLevels) {
-        setSnapshot(res.snapshot);
+      if (res.ok && res.innerLandLevels) {
+        const nextExpBonus: Record<string, number> = { ...innerLandLedger.generalExpBonus };
+        const nextStaminaSpent: Record<string, number> = { ...innerLandLedger.generalStaminaSpent };
+        for (const g of res.generalGrowth ?? []) {
+          nextExpBonus[g.pgId] = (nextExpBonus[g.pgId] ?? 0) + g.gainedExp;
+          nextStaminaSpent[g.pgId] = (nextStaminaSpent[g.pgId] ?? 0) + (res.staminaCost ?? 0);
+        }
+        const nextLoss: Record<string, number> = { ...innerLandLedger.squadTroopLoss };
+        if ((res.attackerLosses ?? 0) > 0) {
+          nextLoss[squadId] = (nextLoss[squadId] ?? 0) + (res.attackerLosses ?? 0);
+        }
+        const nextLedger: InnerLandOverlayLedger = {
+          resourceBonus: {
+            food: innerLandLedger.resourceBonus.food + (res.resourceType === "FOOD" ? (res.instantLoot ?? 0) : 0),
+            wood: innerLandLedger.resourceBonus.wood + (res.resourceType === "WOOD" ? (res.instantLoot ?? 0) : 0),
+            stone: innerLandLedger.resourceBonus.stone + (res.resourceType === "STONE" ? (res.instantLoot ?? 0) : 0),
+            iron: innerLandLedger.resourceBonus.iron + (res.resourceType === "IRON" ? (res.instantLoot ?? 0) : 0),
+          },
+          generalExpBonus: nextExpBonus,
+          generalStaminaSpent: nextStaminaSpent,
+          squadTroopLoss: nextLoss,
+          woundedBonus: innerLandLedger.woundedBonus + (res.woundedRecovered ?? 0),
+          battleReports: res.battleReport
+            ? [res.battleReport, ...innerLandLedger.battleReports].slice(0, 15)
+            : innerLandLedger.battleReports,
+        };
         setInnerLandLevels(res.innerLandLevels);
+        setInnerLandLedger(nextLedger);
         try {
           window.localStorage.setItem(
             innerLandStorageKey,
@@ -586,6 +652,7 @@ export function GameViewportClient({
               levels: res.innerLandLevels,
               tuntianUsed: innerLandTuntianUsed,
               tuntianDayKey: new Date().toISOString().slice(0, 10),
+              ledger: nextLedger,
             })
           );
         } catch {
@@ -598,21 +665,35 @@ export function GameViewportClient({
       }
       return res;
     },
-    [innerLandLevels, innerLandStorageKey, innerLandTuntianUsed, showToast, snapshot]
+    [innerLandLedger, innerLandLevels, innerLandStorageKey, innerLandTuntianUsed, season1Snapshot, showToast]
   );
 
   const handleExecuteInnerLandTuntian = useCallback(
     (plotId: InnerLandPlotId, squadId: string) => {
       const res = executeInnerCastleLandTuntian({
-        snapshot,
+        snapshot: season1Snapshot,
         innerLandLevels,
         tuntianUsed: innerLandTuntianUsed,
         plotId,
         squadId,
       });
-      if (res.ok && res.snapshot && typeof res.tuntianUsed === "number") {
-        setSnapshot(res.snapshot);
+      if (res.ok && typeof res.tuntianUsed === "number") {
+        const nextExpBonus: Record<string, number> = { ...innerLandLedger.generalExpBonus };
+        for (const g of res.generalGrowth ?? []) {
+          nextExpBonus[g.pgId] = (nextExpBonus[g.pgId] ?? 0) + g.gainedExp;
+        }
+        const nextLedger: InnerLandOverlayLedger = {
+          ...innerLandLedger,
+          resourceBonus: {
+            food: innerLandLedger.resourceBonus.food + (res.resourceType === "FOOD" ? (res.gainedResource ?? 0) : 0),
+            wood: innerLandLedger.resourceBonus.wood + (res.resourceType === "WOOD" ? (res.gainedResource ?? 0) : 0),
+            stone: innerLandLedger.resourceBonus.stone + (res.resourceType === "STONE" ? (res.gainedResource ?? 0) : 0),
+            iron: innerLandLedger.resourceBonus.iron + (res.resourceType === "IRON" ? (res.gainedResource ?? 0) : 0),
+          },
+          generalExpBonus: nextExpBonus,
+        };
         setInnerLandTuntianUsed(res.tuntianUsed);
+        setInnerLandLedger(nextLedger);
         try {
           window.localStorage.setItem(
             innerLandStorageKey,
@@ -620,6 +701,7 @@ export function GameViewportClient({
               levels: innerLandLevels,
               tuntianUsed: res.tuntianUsed,
               tuntianDayKey: new Date().toISOString().slice(0, 10),
+              ledger: nextLedger,
             })
           );
         } catch {
@@ -632,23 +714,7 @@ export function GameViewportClient({
       }
       return res;
     },
-    [innerLandLevels, innerLandStorageKey, innerLandTuntianUsed, showToast, snapshot]
-  );
-
-  // A-1 · 19차 #1: 시즌 1 로스터 삼국지 정통 통일 + 로그인/실시즌은 공정성을 위해 1x 고정!
-  const season1Snapshot = useMemo<WorldSnapshotDto>(
-    () => ({
-      ...snapshot,
-      season: {
-        ...snapshot.season,
-        speedMultiplier: isGuestPreview ? Math.max(1, snapshot.season.speedMultiplier ?? 1) : 1,
-      },
-      allGenerals: [...filterSeason1ThreeKingdomsGenerals(snapshot.allGenerals)],
-      myGenerals: snapshot.myGenerals.filter((pg) =>
-        filterSeason1ThreeKingdomsGenerals([pg.general]).length > 0
-      ),
-    }),
-    [snapshot, isGuestPreview]
+    [innerLandLedger, innerLandLevels, innerLandStorageKey, innerLandTuntianUsed, season1Snapshot, showToast]
   );
 
   // 120×120 3라인 확장 좌표에서 로그인/익명 세션이 실행한 로컬 행군·교전·점령 타일 보존 (서버 40×40 폴링 덮어쓰기 방지)
