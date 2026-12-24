@@ -93,6 +93,12 @@ describe("패업(覇業) 연동 다중 뽑기팩 도메인 정책", () => {
     expect(outcome.pickedGenerals[0]?.rarity).toBe(5);
     expect(outcome.nextPityCount).toBe(0);
   });
+
+  test("상시·패업 8대 등용팩 모두 20회 천장으로 통일되어 있다", () => {
+    for (const banner of GACHA_BANNERS) {
+      expect(getBannerEffectiveRules(banner.id).pityLimit).toBe(20);
+    }
+  });
 });
 
 describe("3단계 연쇄 임무(다음 단계 진행 버그 수정) 정책", () => {

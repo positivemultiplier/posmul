@@ -547,7 +547,7 @@ export function GachaRevealStage({
           </div>
 
           <div
-            className={`grid gap-3.5 ${
+            className={`grid items-stretch gap-3.5 ${
               items.length === 1 ? "mx-auto max-w-[240px] grid-cols-1" : "grid-cols-2 sm:grid-cols-5"
             }`}
           >
@@ -564,11 +564,11 @@ export function GachaRevealStage({
                   type="button"
                   onClick={() => flipCard(idx)}
                   style={{ animationDelay: `${idx * 70}ms` }}
-                  className="animate-card-deal perspective-1000 group relative aspect-[3/4] w-full text-left focus:outline-none"
+                  className="animate-card-deal perspective-1000 group relative block aspect-[3/4] w-full text-left focus:outline-none"
                 >
                   <div
-                    className={`preserve-3d relative h-full w-full transition-transform duration-500 ${
-                      isOpen ? "rotate-y-180" : "group-hover:-translate-y-1.5"
+                    className={`preserve-3d relative h-full w-full transition-[transform,filter] duration-500 ${
+                      isOpen ? "rotate-y-180" : "group-hover:brightness-115"
                     }`}
                   >
                     <div

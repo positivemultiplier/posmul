@@ -31,7 +31,7 @@ export interface GachaBannerConfig {
   readonly unlockConditionLabel: string;
   /** 패업 해금팩 전용 5★ 확률 우대 (미지정 시 기본 8%) */
   readonly rarity5RateOverride?: number;
-  /** 패업 해금팩 전용 단축 천장 (미지정 시 기본 30회) */
+  /** 배너별 천장 오버라이드 (전 배너 기본 20회 통일) */
   readonly pityLimitOverride?: number;
 }
 
@@ -83,7 +83,7 @@ export const GACHA_BANNERS: ReadonlyArray<GachaBannerConfig> = [
     requiredChronicleId: "CH1_YELLOW_TURBAN",
     unlockConditionLabel: "제1장 [황건의 난] 패업 달성 시 해금",
     rarity5RateOverride: 0.1,
-    pityLimitOverride: 25,
+    pityLimitOverride: 20,
   },
   {
     id: "HEGEMONY_CH2_ALLIANCE",
@@ -96,7 +96,7 @@ export const GACHA_BANNERS: ReadonlyArray<GachaBannerConfig> = [
     requiredChronicleId: "CH2_ANTI_DONGZHUO",
     unlockConditionLabel: "제2장 [반동탁 연합] 패업 달성 시 해금",
     rarity5RateOverride: 0.1,
-    pityLimitOverride: 25,
+    pityLimitOverride: 20,
   },
   {
     id: "HEGEMONY_CH3_GUANDU",
@@ -109,7 +109,7 @@ export const GACHA_BANNERS: ReadonlyArray<GachaBannerConfig> = [
     requiredChronicleId: "CH3_GUANDU",
     unlockConditionLabel: "제3장 [관도대전] 패업 달성 시 해금",
     rarity5RateOverride: 0.1,
-    pityLimitOverride: 25,
+    pityLimitOverride: 20,
   },
   {
     id: "HEGEMONY_CH4_REDCLIFF",
@@ -122,7 +122,7 @@ export const GACHA_BANNERS: ReadonlyArray<GachaBannerConfig> = [
     requiredChronicleId: "CH4_RED_CLIFF",
     unlockConditionLabel: "제4장 [적벽대전] 패업 달성 시 해금",
     rarity5RateOverride: 0.1,
-    pityLimitOverride: 25,
+    pityLimitOverride: 20,
   },
   {
     id: "HEGEMONY_CH5_LUOYANG",
@@ -163,7 +163,7 @@ export const GENERAL_SUMMON_QUOTES: Record<string, string> = {
 
 export type GachaRollCount = 1 | 5 | 20;
 
-export const GACHA_PITY_LIMIT = 30;
+export const GACHA_PITY_LIMIT = 20;
 export const GACHA_SINGLE_GOLD_COST = 200;
 export const GACHA_MULTI5_GOLD_COST = 950;
 export const GACHA_MULTI20_GOLD_COST = 3600;

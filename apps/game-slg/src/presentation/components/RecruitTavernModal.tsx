@@ -35,6 +35,7 @@ import { resolveStorageCapBreakdown } from "@/domain/services/castle-buildings-p
 import { getFreeSummonCooldownSeconds } from "@/domain/services/quest-policy";
 import { computeSyncedResources } from "@/domain/services/resource-sync.service";
 import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
+import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import { GachaBannerSidebar } from "./GachaBannerSidebar";
@@ -212,6 +213,28 @@ export function RecruitTavernModal({
       window.setTimeout(() => setPreviewingAudio(false), 9000);
     }
   };
+
+  // 배너·대표 무장 전환 시 초상화 즉시 표시를 위한 경량 프리로드
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const urls = new Set<string>();
+    for (const fg of featuredGenerals) {
+      const u = resolveGeneralPortraitUrl(fg);
+      if (u) urls.add(u);
+    }
+    for (const b of GACHA_BANNERS) {
+      const firstCode = b.featuredCodes[0];
+      const g = firstCode ? allGenerals.find((x) => x.code === firstCode) : undefined;
+      if (g) {
+        const u = resolveGeneralPortraitUrl(g);
+        if (u) urls.add(u);
+      }
+    }
+    urls.forEach((src) => {
+      const img = new window.Image();
+      img.src = src;
+    });
+  }, [featuredGenerals, allGenerals]);
 
   const activeReveal = simPull ?? lastPull;
   const remainToPity = Math.max(1, activeRules.pityLimit - player.gachaPityCount);
@@ -402,6 +425,7 @@ export function RecruitTavernModal({
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-center">
                       <div className="mx-auto w-40 md:col-span-4 md:w-full md:max-w-[195px]">
                         <TacticsHeroCard
+                          key={`${activeBanner.id}-${showcaseGeneral.id}`}
                           general={showcaseGeneral}
                           level={ownedByGeneralId.get(showcaseGeneral.id)?.level ?? 50}
                           stars={ownedByGeneralId.get(showcaseGeneral.id)?.stars ?? 1}
@@ -467,8 +491,8 @@ export function RecruitTavernModal({
                               }}
                               className={`rounded-[2px] border px-2.5 py-1 text-[11px] font-bold transition ${
                                 idx === showcaseIdx % Math.max(1, featuredGenerals.length)
-                                  ? "tactics-btn-gold border-[#E8CFA0]"
-                                  : "border-[#4A5B6E] bg-[#171E27] text-[#C4D0DC] hover:border-[#BDA06E]"
+                                  ? "border-[#F5DFA8] bg-gradient-to-b from-[#DFB968] to-[#A88035] text-[#140F07] shadow-[0_0_10px_rgba(240,211,149,0.4)]"
+                                  : "border-[#54677D] bg-[#1A2330] text-[#E6EEF8] hover:border-[#DFC186] hover:text-white"
                               }`}
                             >
                               {fg.name}
