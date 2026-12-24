@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Castle, Compass, Flame, Flag, RotateCcw, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
+import { Castle, Clock, Compass, Flame, Flag, RotateCcw, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
 import type {
   BookmarkKind,
   CityEntity,
@@ -56,6 +56,15 @@ import {
 } from "@/domain/services/morale-and-wounded";
 import { getSquadDispatchOrigin } from "@/domain/services/qol-and-rematch";
 import { estimateBattleOdds, FORMATION_SPECS } from "@/domain/services/synergy-and-formation";
+import {
+  createScheduledSiegeReservation,
+  formatScheduledSiegeCountdown,
+  getScheduledSiegeRemainingSec,
+  isScheduledSiegeDue,
+  resolveScoutDifficultyBadge,
+  SCHEDULED_SIEGE_DELAY_PRESETS,
+  type ScheduledSiegeReservation,
+} from "@/domain/services/scheduled-siege-policy";
 import {
   evaluateReserveTroopRisk,
   resolveTileGarrisonPreset,
@@ -184,10 +193,32 @@ export function TileInspectorSheet({
   } | null>(null);
   // 삼국지: 천하결전 2단계 슬림 퀵메뉴 (기본 QUICK 1줄 버튼 → 출진/도로/축성 클릭 시 상세 패널 펼침)
   const [actionPanel, setActionPanel] = useState<"QUICK" | "DISPATCH" | "ROAD" | "FORTIFY">("QUICK");
+  // 천하결전식 예약 공성 (로컬 스토리지 유지 + 카운트다운 00:00 시 자동 출진)
+  const [siegePickerOpen, setSiegePickerOpen] = useState(false);
+  const [siegeDelaySec, setSiegeDelaySec] = useState<number>(180);
+  const [scheduledSieges, setScheduledSieges] = useState<Record<string, ScheduledSiegeReservation>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = window.localStorage.getItem("posmul_slg_scheduled_siege_v1");
+      return raw ? (JSON.parse(raw) as Record<string, ScheduledSiegeReservation>) : {};
+    } catch {
+      return {};
+    }
+  });
 
   useEffect(() => {
     setActionPanel("QUICK");
+    setSiegePickerOpen(false);
   }, [tile.q, tile.r]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem("posmul_slg_scheduled_siege_v1", JSON.stringify(scheduledSieges));
+    } catch {
+      // 스토리지 용량 무시
+    }
+  }, [scheduledSieges]);
 
   const activeSquad =
     dispatchableSquads.find((s) => s.id === selectedSquadId) ?? dispatchableSquads[0] ?? null;
@@ -467,6 +498,70 @@ export function TileInspectorSheet({
   );
   const canConvoyHere = Boolean(myPlayer && city && onContributeCityConvoy);
 
+  const scoutDifficultyBadge = useMemo(
+    () => resolveScoutDifficultyBadge(scout?.winRatePercent, isFoggedTarget),
+    [scout?.winRatePercent, isFoggedTarget]
+  );
+
+  const siegeTileKey = `${effectiveTargetQ},${effectiveTargetR}`;
+  const activeTileSiege = scheduledSieges[siegeTileKey] ?? null;
+  const siegeNowMs = useSharedNowMs(1000, Boolean(activeTileSiege));
+  const activeSiegeRemainSec = activeTileSiege
+    ? getScheduledSiegeRemainingSec(activeTileSiege, siegeNowMs)
+    : 0;
+
+  useEffect(() => {
+    if (!activeTileSiege) return;
+    if (!isScheduledSiegeDue(activeTileSiege, siegeNowMs)) return;
+    const due = activeTileSiege;
+    setScheduledSieges((prev) => {
+      const next = { ...prev };
+      delete next[siegeTileKey];
+      return next;
+    });
+    soundEngine.playRallyHorn();
+    onDispatchMarch(due.squadId, due.targetQ, due.targetR, due.autoReturn, due.onRoad, {
+      distanceTiles: due.distanceTiles,
+      routeLabel: `예약 공성 · ${due.routeLabel}`,
+      requiredStamina: due.requiredStamina,
+    });
+  }, [activeTileSiege, siegeNowMs, siegeTileKey, onDispatchMarch]);
+
+  const handleConfirmScheduledSiege = () => {
+    if (!activeSquad) return;
+    const chosenLabel = activeRoutePlan?.label ?? (routeMode === "FLANK_DETOUR" ? "도로 우회" : "직행");
+    const chosenDist = activeRoutePlan?.distanceTiles ?? Math.max(1, marchDistance);
+    const targetName = city
+      ? city.name
+      : `${TERRAIN_KR[tile.terrain] ?? tile.terrain} Lv.${tile.resourceLevel}`;
+    const res = createScheduledSiegeReservation({
+      targetQ: effectiveTargetQ,
+      targetR: effectiveTargetR,
+      targetLabel: targetName,
+      squadId: activeSquad.id,
+      squadName: activeSquad.name,
+      delaySeconds: siegeDelaySec,
+      nowMs: Date.now(),
+      autoReturn,
+      onRoad: routeMode === "FLANK_DETOUR" || Boolean(tile.isRoad || roadStepCount > 0),
+      distanceTiles: chosenDist,
+      routeLabel: chosenLabel,
+      requiredStamina: requiredDispatchStamina,
+    });
+    soundEngine.playRallyHorn();
+    setScheduledSieges((prev) => ({ ...prev, [siegeTileKey]: res }));
+    setSiegePickerOpen(false);
+  };
+
+  const handleCancelScheduledSiege = () => {
+    soundEngine.playClick();
+    setScheduledSieges((prev) => {
+      const next = { ...prev };
+      delete next[siegeTileKey];
+      return next;
+    });
+  };
+
   return (
     <div className="slg-frame pointer-events-auto max-h-[calc(100vh-176px)] w-full max-w-md overflow-y-auto rounded-[4px] border border-[#BDA06E]/60 bg-[#0F151F]/94 p-3 shadow-[0_10px_32px_rgba(0,0,0,0.82)] backdrop-blur-md">
       <div className="flex items-start justify-between gap-2">
@@ -572,7 +667,7 @@ export function TileInspectorSheet({
         </div>
       )}
 
-      {/* 삼국지: 천하결전 1단계 슬림 퀵 액션 바 — 지도를 가리지 않고 1클릭 행동 선택 */}
+      {/* 삼국지: 천하결전 1단계 슬림 퀵 액션 바 — 난이도·상성 배지 + 예약 공성 1클릭 */}
       {actionPanel === "QUICK" && canAttackTile && (
         <div className="mt-2.5 grid grid-cols-3 gap-1.5 border-t border-[#4A5B6E]/40 pt-2.5">
           <button
@@ -601,7 +696,7 @@ export function TileInspectorSheet({
                 : isFoggedTarget
                   ? "🌫️ 미정찰"
                   : scout
-                    ? `승률 ${scout.winRatePercent}%${estSeconds !== null ? ` · ${formatMarchSecondsLabel(estSeconds)}` : ""}`
+                    ? `${scoutDifficultyBadge.label} ${scout.winRatePercent}%${estSeconds !== null ? ` · ${formatMarchSecondsLabel(estSeconds)}` : ""}`
                     : "부대 선택"}
             </span>
           </button>
@@ -625,30 +720,52 @@ export function TileInspectorSheet({
               <Compass className="h-4 w-4" />
               <span>{isScouted ? "정찰 완료" : "척후 정찰"}</span>
               <span className="font-mono text-[9.5px] font-normal opacity-85">
-                {isScouted && scoutEntry ? `추천 ${TROOP_LABELS[scoutEntry.counterTroop]}` : "🌾50 · 3분"}
+                {isScouted && scoutEntry ? `추천 ${TROOP_LABELS[scoutEntry.counterTroop]}` : "🌾50"}
               </span>
             </button>
           )}
 
-          {(canBuildRoadHere || canConvoyHere) && (
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                setActionPanel("ROAD");
-              }}
-              className="flex flex-col items-center justify-center gap-0.5 rounded-[3px] border border-sky-400/55 bg-[#132234] px-2 py-2 text-xs font-bold text-sky-100 hover:bg-[#1A2F48]"
-            >
-              <Flag className="h-4 w-4 text-sky-300" />
-              <span>{canConvoyHere ? "충차·호위" : "도로 건설"}</span>
-              <span className="font-mono text-[9.5px] font-normal text-sky-300/90">
-                {canConvoyHere
-                  ? `${city?.convoyProgress ?? 0}/${city?.convoyTarget ?? 100}`
-                  : `${roadProject?.currentPoints ?? 0}/${roadProject?.requiredPoints ?? 100}pt`}
-              </span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setActionPanel("DISPATCH");
+              setSiegePickerOpen(true);
+            }}
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-[3px] border px-2 py-2 text-xs font-bold transition ${
+              activeTileSiege
+                ? "border-amber-300/85 bg-amber-950/75 text-amber-100"
+                : "border-amber-400/55 bg-[#221A10] text-[#F4D89C] hover:bg-[#312516]"
+            }`}
+          >
+            <Clock className={`h-4 w-4 ${activeTileSiege ? "animate-pulse text-amber-300" : "text-[#DFC186]"}`} />
+            <span>{activeTileSiege ? "예약 대기" : city || isEnemyHomeCluster ? "예약 공성" : "예약 출진"}</span>
+            <span className="font-mono text-[9.5px] font-normal text-amber-200/90">
+              {activeTileSiege ? formatScheduledSiegeCountdown(activeSiegeRemainSec) : "자동 출진"}
+            </span>
+          </button>
         </div>
+      )}
+
+      {actionPanel === "QUICK" && canAttackTile && (canBuildRoadHere || canConvoyHere) && (
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            setActionPanel("ROAD");
+          }}
+          className="mt-1.5 flex w-full items-center justify-between rounded-[3px] border border-sky-400/45 bg-[#132234]/90 px-2.5 py-1.5 text-[11px] font-bold text-sky-100 hover:bg-[#1A2F48]"
+        >
+          <span className="flex items-center gap-1.5">
+            <Flag className="h-3.5 w-3.5 text-sky-300" />
+            {canConvoyHere ? "충차 호위 · 공성 준비" : "도로 건설"}
+          </span>
+          <span className="font-mono text-[10px] text-sky-300">
+            {canConvoyHere
+              ? `${city?.convoyProgress ?? 0}/${city?.convoyTarget ?? 100}`
+              : `${roadProject?.currentPoints ?? 0}/${roadProject?.requiredPoints ?? 100}pt`}
+          </span>
+        </button>
       )}
 
       {myPlayer && actionPanel === "DISPATCH" && !isMyTile && !isAllyTile && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && onScoutTile && (
@@ -656,6 +773,15 @@ export function TileInspectorSheet({
           tile={tile}
           scoutEntry={scoutEntry}
           isFoggedHighRisk={isFoggedTarget}
+          difficultyBadge={scoutDifficultyBadge}
+          activeSquadTroop={activeSquad?.troopType ?? null}
+          troopCounterMultiplier={scout?.troopCounterMultiplier ?? null}
+          canQuickSwitchTroop={canRefitActiveSquad}
+          onQuickSwitchTroop={
+            activeSquad && onQuickChangeSquadTroop
+              ? (troop) => onQuickChangeSquadTroop(activeSquad.id, troop)
+              : undefined
+          }
           isPending={isPending}
           onScoutTile={onScoutTile}
         />
@@ -1323,6 +1449,96 @@ export function TileInspectorSheet({
                         </>
                       )}
               </button>
+
+              {/* 천하결전식 예약 공성 / 자동 출진 타이머 */}
+              {activeTileSiege ? (
+                <div className="rounded-[2px] border border-amber-300/80 bg-gradient-to-r from-[#2A1E0E] via-[#1E170D] to-[#141A22] p-2 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 font-black text-amber-200">
+                      <Clock className="h-3.5 w-3.5 animate-pulse text-amber-300" />
+                      예약 공성 · {formatScheduledSiegeCountdown(activeSiegeRemainSec)}
+                    </span>
+                    <span className="rounded bg-black/50 px-1.5 py-0.5 font-mono text-[10px] text-[#E6EEF8]">
+                      {activeTileSiege.squadName}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const due = activeTileSiege;
+                        handleCancelScheduledSiege();
+                        onDispatchMarch(due.squadId, due.targetQ, due.targetR, due.autoReturn, due.onRoad, {
+                          distanceTiles: due.distanceTiles,
+                          routeLabel: due.routeLabel,
+                          requiredStamina: due.requiredStamina,
+                        });
+                      }}
+                      className="tactics-btn-gold flex-1 rounded-[2px] py-1 text-[10.5px] font-black"
+                    >
+                      즉시 출진
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCancelScheduledSiege}
+                      className="rounded-[2px] border border-rose-400/60 bg-rose-950/60 px-2.5 py-1 text-[10.5px] font-bold text-rose-200 hover:bg-rose-900/70"
+                    >
+                      예약 취소
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-[2px] border border-amber-400/45 bg-[#191610]/95 p-2 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 font-bold text-[#F0D395]">
+                      <Clock className="h-3.5 w-3.5 text-amber-300" />
+                      {city || isEnemyHomeCluster ? "예약 공성" : "예약 출진"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setSiegePickerOpen((v) => !v);
+                      }}
+                      className="rounded-[2px] border border-amber-400/60 bg-amber-950/60 px-2 py-0.5 text-[10px] font-black text-amber-200 hover:bg-amber-900/70"
+                    >
+                      {siegePickerOpen ? "접기" : "시간 설정"}
+                    </button>
+                  </div>
+                  {siegePickerOpen && (
+                    <div className="mt-2 space-y-1.5">
+                      <div className="grid grid-cols-4 gap-1">
+                        {SCHEDULED_SIEGE_DELAY_PRESETS.map((preset) => (
+                          <button
+                            key={preset.seconds}
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playClick();
+                              setSiegeDelaySec(preset.seconds);
+                            }}
+                            className={`rounded-[2px] border py-1 font-mono text-[10.5px] font-black transition ${
+                              siegeDelaySec === preset.seconds
+                                ? "border-amber-300 bg-amber-500/25 text-amber-100"
+                                : "border-slate-700 bg-slate-900/80 text-slate-300 hover:border-amber-400/50"
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isPending || !activeSquad || (!isAdjacentToFriendly && roadStepCount === 0 && !tile.isRoad)}
+                        onClick={handleConfirmScheduledSiege}
+                        className="tactics-btn-gold flex w-full items-center justify-center gap-1.5 rounded-[2px] py-1.5 text-[11px] font-black disabled:opacity-45"
+                      >
+                        <Clock className="h-3.5 w-3.5" />
+                        {Math.round(siegeDelaySec / 60)}분 후 자동 출진 예약
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* 지령대열 (접기/간결화) */}
               {activeSquad && onAppendQueueDraft && onRemoveQueueDraft && onStartCommandQueue && (() => {

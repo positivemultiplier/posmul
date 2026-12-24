@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Eye, Shield, Target } from "lucide-react";
+import { ArrowRight, Bookmark, Eye, RefreshCw, Shield, Target } from "lucide-react";
 import type {
   BookmarkKind,
   HexTileEntity,
@@ -8,45 +8,83 @@ import type {
   ScoutReportEntry,
 } from "@/domain/entities/game-models";
 import type { MainCastleEligibility } from "@/domain/services/map-footprint-policy";
+import type { ScoutDifficultyBadge } from "@/domain/services/scheduled-siege-policy";
 import { isScoutReportValid } from "@/domain/services/slg-depth-systems";
-import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
+import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
+
+const TROOP_ICON_SRC: Readonly<Record<TroopType, string>> = {
+  CAVALRY: "/assets/ui/units/unit-cavalry.svg",
+  SHIELD: "/assets/ui/units/unit-shield.svg",
+  ARCHER: "/assets/ui/units/unit-archer.svg",
+  SPEAR: "/assets/ui/units/unit-spear.svg",
+  SIEGE: "/assets/ui/units/unit-siege.svg",
+};
+
+const DIFFICULTY_BADGE_STYLE: Readonly<Record<ScoutDifficultyBadge["tier"], string>> = {
+  FOG: "border-amber-400/75 bg-amber-950/75 text-amber-200",
+  EASY: "border-emerald-400/75 bg-emerald-950/75 text-emerald-200",
+  FAVORABLE: "border-sky-400/75 bg-sky-950/75 text-sky-200",
+  EVEN: "border-amber-400/75 bg-amber-950/70 text-amber-200",
+  HARD: "border-rose-400/80 bg-rose-950/80 text-rose-200",
+};
 
 interface TileScoutCardProps {
   readonly tile: HexTileEntity;
   readonly scoutEntry: ScoutReportEntry | null | undefined;
   readonly isFoggedHighRisk?: boolean;
+  readonly difficultyBadge?: ScoutDifficultyBadge | null;
+  readonly activeSquadTroop?: TroopType | null;
+  readonly troopCounterMultiplier?: number | null;
+  readonly canQuickSwitchTroop?: boolean;
+  readonly onQuickSwitchTroop?: (troop: TroopType) => void;
   readonly isPending: boolean;
   readonly onScoutTile: (q: number, r: number) => void;
 }
 
-/** 적/중립 타일 정찰 파견 및 수비군 병종·추천 카운터 보고 카드 */
+/** 적/중립 타일 정찰 파견 및 수비군 난이도·병종 상성 배지 보고 카드 */
 export function TileScoutCard({
   tile,
   scoutEntry,
   isFoggedHighRisk = false,
+  difficultyBadge = null,
+  activeSquadTroop = null,
+  troopCounterMultiplier = null,
+  canQuickSwitchTroop = false,
+  onQuickSwitchTroop,
   isPending,
   onScoutTile,
 }: TileScoutCardProps) {
   const valid = isScoutReportValid(scoutEntry);
+  const isCounterMatched = Boolean(
+    valid && scoutEntry && activeSquadTroop && activeSquadTroop === scoutEntry.counterTroop
+  );
+  const isDisadvantaged = Boolean(
+    valid && typeof troopCounterMultiplier === "number" && troopCounterMultiplier < 0.99
+  );
 
   return (
     <div
       className={`mt-2 rounded-[2px] border p-2.5 text-xs ${
         isFoggedHighRisk && !valid
           ? "border-amber-400/75 bg-amber-950/40"
-          : "border-sky-400/40 bg-[#131C26]/95"
+          : "border-sky-400/45 bg-[#131C26]/95"
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 font-bold text-sky-200">
-          <Eye className={`h-3.5 w-3.5 ${isFoggedHighRisk && !valid ? "text-amber-300" : "text-sky-300"}`} />
-          {valid
-            ? "첩보 정찰 완료 (24h)"
-            : isFoggedHighRisk
-              ? "🌫️ 미정찰 고위험 (매복 -10%)"
-              : "미정찰 지역"}
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="flex items-center gap-1 font-bold text-sky-200">
+            <Eye className={`h-3.5 w-3.5 ${isFoggedHighRisk && !valid ? "text-amber-300" : "text-sky-300"}`} />
+            {valid ? "정찰 완료" : isFoggedHighRisk ? "미정찰" : "정찰 전"}
+          </span>
+          {difficultyBadge && (
+            <span
+              className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-black leading-none ${DIFFICULTY_BADGE_STYLE[difficultyBadge.tier]}`}
+            >
+              {difficultyBadge.label} · {difficultyBadge.shortHint}
+            </span>
+          )}
+        </div>
         <button
           type="button"
           disabled={isPending}
@@ -54,31 +92,78 @@ export function TileScoutCard({
             soundEngine.playClick();
             onScoutTile(tile.q, tile.r);
           }}
-          className={`rounded-[2px] border px-2.5 py-0.5 text-[10px] font-black disabled:opacity-45 ${
+          className={`shrink-0 rounded-[2px] border px-2.5 py-0.5 text-[10px] font-black disabled:opacity-45 ${
             isFoggedHighRisk && !valid
               ? "border-amber-300 bg-amber-500/90 text-ink-950 hover:bg-amber-400"
               : "border-sky-400/60 bg-sky-950/70 text-sky-200 hover:bg-sky-900/70"
           }`}
         >
-          {valid ? "재정찰 (🌾50)" : "🦅 척후 정찰 (🌾50)"}
+          {valid ? "재정찰 (🌾50)" : "🦅 정찰 (🌾50)"}
         </button>
       </div>
 
       {valid && scoutEntry ? (
-        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-          <span className="text-[#DCE6F0]">
-            수비: <strong className="text-white">{scoutEntry.defenderName}</strong> ·{" "}
-            <span className="font-bold text-amber-300">{TROOP_LABELS[scoutEntry.troopType]}</span>
-          </span>
-          <span className="rounded-[2px] border border-emerald-400/55 bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
-            추천: {TROOP_LABELS[scoutEntry.counterTroop]} (+14% 기습)
-          </span>
+        <div className="mt-2 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="inline-flex items-center gap-1 rounded-[2px] border border-rose-400/50 bg-rose-950/45 px-1.5 py-0.5 font-bold text-rose-100">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={TROOP_ICON_SRC[scoutEntry.troopType]}
+                alt={TROOP_LABELS[scoutEntry.troopType]}
+                className="h-3.5 w-3.5"
+              />
+              수비 {scoutEntry.defenderName} · {TROOP_LABELS[scoutEntry.troopType]}
+            </span>
+            <ArrowRight className="h-3 w-3 text-[#9EB0C4]" />
+            <span className="inline-flex items-center gap-1 rounded-[2px] border border-emerald-400/65 bg-emerald-950/60 px-1.5 py-0.5 font-black text-emerald-200">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={TROOP_ICON_SRC[scoutEntry.counterTroop]}
+                alt={TROOP_LABELS[scoutEntry.counterTroop]}
+                className="h-3.5 w-3.5"
+              />
+              추천 {TROOP_LABELS[scoutEntry.counterTroop]} (+34%)
+            </span>
+          </div>
+
+          {activeSquadTroop && (
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
+              {isCounterMatched ? (
+                <span className="rounded border border-emerald-400/70 bg-emerald-950/70 px-1.5 py-0.5 font-black text-emerald-200">
+                  🔥 현재 부대 상성 압도 ({TROOP_LABELS[activeSquadTroop]})
+                </span>
+              ) : isDisadvantaged ? (
+                <span className="rounded border border-rose-400/75 bg-rose-950/70 px-1.5 py-0.5 font-black text-rose-200">
+                  ⚠️ 현재 역상성 ({TROOP_LABELS[activeSquadTroop]})
+                </span>
+              ) : (
+                <span className="rounded border border-slate-600/70 bg-slate-900/75 px-1.5 py-0.5 font-bold text-slate-300">
+                  ⚖️ 현재 {TROOP_LABELS[activeSquadTroop]}
+                </span>
+              )}
+
+              {!isCounterMatched && canQuickSwitchTroop && onQuickSwitchTroop && (
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onQuickSwitchTroop(scoutEntry.counterTroop);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-emerald-300/80 bg-emerald-700/80 px-2 py-0.5 text-[10px] font-black text-white hover:bg-emerald-600 disabled:opacity-45"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  {TROOP_LABELS[scoutEntry.counterTroop]} 전환
+                </button>
+              )}
+            </div>
+          )}
         </div>
       ) : (
         <p className="mt-1 text-[10px] text-[#B8C7D6]">
           {isFoggedHighRisk
-            ? "Lv.4+ 타일은 정찰 전 적 병종이 가려집니다. 정찰 후 카운터 병종으로 전환하면 압도적 유리(+34%)!"
-            : "척후 정찰 후 추천 상성 병종으로 출진하면 기습 보너스(+14%)를 얻습니다."}
+            ? "정찰 시 수비 병종 공개 · 카운터 출진 +34%"
+            : "정찰 후 추천 병종 출진 시 기습 +14%"}
         </p>
       )}
     </div>
