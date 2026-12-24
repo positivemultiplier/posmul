@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
+  AllianceRallyEntity,
   HexTileEntity,
   MarchEntity,
   PlayerEntity,
@@ -10,11 +11,22 @@ import type { AtmosphereMode, MapZoomTier } from "../canvas/HexMapCanvas";
 import type { LiveClashBurstEvent } from "../canvas/live-battle-march-overlay";
 import type { ZoomCommand } from "../components/MapControlWidget";
 import {
+  ContinentStrategicOverlay,
+  type ProjectedGateOverlay,
+  type ProjectedRallyOverlay,
+} from "./ContinentStrategicOverlay";
+import {
   buildMarchContinentRoute,
   continentToGameCoord,
   gameCoordToContinent,
   interpolateMarchAlongPath,
 } from "./continent-game-bridge";
+import {
+  computeUnlockedZoneSummary,
+  createInitialSeasonGateStates,
+  getSeason1BorderPoints,
+  type SeasonGateState,
+} from "./season-gate-unlock";
 import {
   diamondClickToTile,
   renderDiamondWorldMap,
@@ -37,12 +49,20 @@ export interface ContinentWorldCanvasProps {
   readonly myPlayerId: string | null;
   readonly mapSize?: number;
   readonly activeMarches: ReadonlyArray<MarchEntity>;
+  readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
+  readonly seasonGates?: ReadonlyArray<SeasonGateState>;
+  readonly coreDurabilityPct?: number;
+  readonly coreCapturedBySide?: "BLUE" | "RED" | null;
   readonly liveClashBursts?: ReadonlyArray<LiveClashBurstEvent>;
   readonly focusCoord?: { readonly q: number; readonly r: number; readonly nonce: number } | null;
   readonly atmosphere?: AtmosphereMode;
   readonly zoomCommand?: ZoomCommand | null;
   readonly biomeId?: SeasonBiomeId;
   readonly onSelectTile: (q: number, r: number) => void;
+  readonly onSiegeGate?: (gateId: string, damage: number) => void;
+  readonly onDeclareGateRally?: (gate: SeasonGateState) => void;
+  readonly onSelectRally?: (rally: AllianceRallyEntity) => void;
+  readonly onOpenSeason3DayWar?: (tab: "TIMELINE" | "DONATION") => void;
   readonly onStrategicZoomChange?: (isStrategic: boolean) => void;
   readonly onZoomTierChange?: (tier: MapZoomTier, zoom: number) => void;
   readonly onFallbackTo2D?: () => void;
@@ -90,18 +110,29 @@ function zoomDistToTier(dist: number): { readonly tier: MapZoomTier; readonly zo
   return { tier: "CLOSE", zoom: 1.55 };
 }
 
+const SEASON1_BORDER_SAMPLES = getSeason1BorderPoints(12);
+const FALLBACK_SEASON_GATES = createInitialSeasonGateStates();
+
 export function ContinentWorldCanvas({
   tiles,
   players,
   myPlayerId,
   mapSize = 120,
   activeMarches,
+  activeRallies = [],
+  seasonGates = FALLBACK_SEASON_GATES,
+  coreDurabilityPct = 100,
+  coreCapturedBySide = null,
   liveClashBursts = [],
   focusCoord,
   atmosphere = "DAY",
   zoomCommand,
   biomeId = "zhongyuan",
   onSelectTile,
+  onSiegeGate,
+  onDeclareGateRally,
+  onSelectRally,
+  onOpenSeason3DayWar,
   onStrategicZoomChange,
   onZoomTierChange,
   onFallbackTo2D,
@@ -135,13 +166,21 @@ export function ContinentWorldCanvas({
   });
   const [marchOverlays, setMarchOverlays] = useState<ReadonlyArray<ProjectedMarchOverlay>>([]);
   const [clashOverlays, setClashOverlays] = useState<ReadonlyArray<ProjectedClashOverlay>>([]);
+  const [borderPolyline, setBorderPolyline] = useState<string>("");
+  const [projectedGates, setProjectedGates] = useState<ReadonlyArray<ProjectedGateOverlay>>([]);
+  const [projectedRallies, setProjectedRallies] = useState<ReadonlyArray<ProjectedRallyOverlay>>([]);
 
   const activeMarchesRef = useRef(activeMarches);
   activeMarchesRef.current = activeMarches;
+  const activeRalliesRef = useRef(activeRallies);
+  activeRalliesRef.current = activeRallies;
+  const seasonGatesRef = useRef(seasonGates);
+  seasonGatesRef.current = seasonGates;
   const liveClashRef = useRef(liveClashBursts);
   liveClashRef.current = liveClashBursts;
   const myPlayerIdRef = useRef(myPlayerId);
   myPlayerIdRef.current = myPlayerId;
+  const zoneSummary = useMemo(() => computeUnlockedZoneSummary(seasonGates), [seasonGates]);
 
   const myAllianceId = useMemo(() => {
     if (!myPlayerId) return null;
@@ -234,9 +273,9 @@ export function ContinentWorldCanvas({
     const engine = engineRef.current;
     if (!engine) return;
     if (atmosphere === "DUSK") {
-      engine.setSunAngle(78, 22);
+      engine.setSunAngle(78, 24);
     } else if (atmosphere === "NIGHT") {
-      engine.setSunAngle(-115, 28);
+      engine.setSunAngle(-65, 36);
     } else {
       engine.setSunAngle(42, 34);
     }
@@ -340,8 +379,31 @@ export function ContinentWorldCanvas({
         });
       }
 
+      const borderPts: string[] = [];
+      for (const [bx, bz] of SEASON1_BORDER_SAMPLES) {
+        const bp = engine.projectTilePoint(bx, bz, 0.35);
+        if (bp.visible) borderPts.push(`${bp.x.toFixed(1)},${bp.y.toFixed(1)}`);
+      }
+
+      const nextGates: ProjectedGateOverlay[] = [];
+      for (const gate of seasonGatesRef.current) {
+        const gp = engine.projectTilePoint(gate.gx, gate.gz, 1.35);
+        if (gp.visible) nextGates.push({ gate, x: gp.x, y: gp.y });
+      }
+
+      const nextRallies: ProjectedRallyOverlay[] = [];
+      for (const rally of activeRalliesRef.current) {
+        if (rally.status !== "GATHERING" && rally.status !== "LAUNCHED") continue;
+        const [rgx, rgz] = gameCoordToContinent(rally.targetQ, rally.targetR, mapSize);
+        const rp = engine.projectTilePoint(rgx, rgz, 1.25);
+        if (rp.visible) nextRallies.push({ rally, x: rp.x, y: rp.y });
+      }
+
       setMarchOverlays(nextMarches);
       setClashOverlays(nextClashes);
+      setBorderPolyline(borderPts.length >= 2 ? borderPts.join(" ") : "");
+      setProjectedGates(nextGates);
+      setProjectedRallies(nextRallies);
     }, 66);
 
     return () => window.clearInterval(timer);
@@ -493,6 +555,21 @@ export function ContinentWorldCanvas({
           ))}
         </div>
       )}
+
+      {/* P2: Season 1 256x256 Border, Gate/Bridge Siege, Alliance Rally, 3-Day Donation Trigger */}
+      <ContinentStrategicOverlay
+        zoomStage={telemetry.zoomStage}
+        borderPolyline={borderPolyline}
+        projectedGates={projectedGates}
+        projectedRallies={projectedRallies}
+        zoneSummary={zoneSummary}
+        coreDurabilityPct={coreDurabilityPct}
+        coreCapturedBySide={coreCapturedBySide}
+        onSiegeGate={onSiegeGate}
+        onDeclareGateRally={onDeclareGateRally}
+        onSelectRally={onSelectRally}
+        onOpenSeason3DayWar={onOpenSeason3DayWar}
+      />
     </div>
   );
 }

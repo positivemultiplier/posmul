@@ -248,6 +248,13 @@ const WorldAtlasModal = dynamic(
   () => import("./WorldAtlasModal").then((m) => m.WorldAtlasModal),
   { ssr: false }
 );
+import { continentToGameCoord } from "../canvas3d/continent-game-bridge";
+import {
+  applyGateSiegeDamage,
+  createInitialSeasonGateStates,
+  type SeasonGateState,
+} from "../canvas3d/season-gate-unlock";
+
 const ContinentWorldCanvas = dynamic(
   () => import("../canvas3d/ContinentWorldCanvas").then((m) => m.ContinentWorldCanvas),
   { ssr: false }
@@ -512,6 +519,9 @@ export function GameViewportClient({
   );
   const [coreSiegeState, setCoreSiegeState] = useState<CoreCitySiegeState>(() =>
     createInitialCoreSiegeState()
+  );
+  const [seasonGates, setSeasonGates] = useState<ReadonlyArray<SeasonGateState>>(() =>
+    createInitialSeasonGateStates()
   );
   const [donationLedger, setDonationLedger] = useState<ReadonlyArray<DonationPledgeRecord>>(() =>
     createInitialDonationLedger()
@@ -3164,11 +3174,44 @@ export function GameViewportClient({
           myPlayerId={snapshot.myPlayer?.id ?? null}
           mapSize={120}
           activeMarches={combinedActiveMarches}
+          activeRallies={snapshot.activeRallies}
+          seasonGates={seasonGates}
+          coreDurabilityPct={Math.round(
+            (coreSiegeState.currentDurability / Math.max(1, coreSiegeState.maxDurability)) * 100
+          )}
+          coreCapturedBySide={coreSiegeState.capturedBySide}
           liveClashBursts={combinedClashBursts}
           focusCoord={focusCoord}
           atmosphere={atmosphere}
           zoomCommand={zoomCommand}
           onSelectTile={handleWorldTileSelect}
+          onSiegeGate={(gateId, damage) => {
+            const res = applyGateSiegeDamage(seasonGates, gateId, damage, "BLUE");
+            if (!res) return;
+            setSeasonGates(res.nextStates);
+            if (res.newlyUnlocked) {
+              showToast(
+                "ok",
+                `🔓 ${res.updatedGate.name} 함락! [${res.updatedGate.unlockZoneName}] 구역 해금 (${res.updatedGate.unlockBuffLabel})`
+              );
+            } else {
+              showToast(
+                "ok",
+                `⚔️ ${res.updatedGate.name} 공성 타격 -${res.damageDealt.toLocaleString()} (잔여 내구도 ${res.updatedGate.currentDurability.toLocaleString()})`
+              );
+            }
+          }}
+          onDeclareGateRally={(gate) => {
+            const { q, r } = continentToGameCoord(gate.gx, gate.gz, 120);
+            setSelectedCoord({ q, r });
+            showToast("ok", `🚩 ${gate.name} (${q}, ${r}) 동맹 집결 좌표를 선택했습니다.`);
+          }}
+          onSelectRally={(rally) => {
+            focusMap(rally.targetQ, rally.targetR, 1.15, true);
+            setSelectedCoord({ q: rally.targetQ, r: rally.targetR });
+            showToast("ok", `🚩 [${rally.allianceTag}] ${rally.targetName} 집결 (${rally.memberCount}명 참여 중)`);
+          }}
+          onOpenSeason3DayWar={(tab) => setSeason3DayWarTab(tab)}
           onStrategicZoomChange={setIsStrategicZoom}
           onZoomTierChange={(tier, zoom) => {
             setMapZoomTier(tier);
