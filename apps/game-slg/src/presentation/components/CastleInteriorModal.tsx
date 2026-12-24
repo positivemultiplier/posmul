@@ -516,6 +516,7 @@ export function CastleInteriorModal({
               <div className="flex flex-wrap items-center gap-2 border-t border-[#4A5B6E]/45 pt-2 lg:border-l lg:border-t-0 lg:pl-3 lg:pt-0">
                 <div className="flex items-center gap-1.5">
                   <Users className="h-3.5 w-3.5 text-emerald-300" />
+                  <span className="text-[11px] font-bold text-emerald-200/90">예비병</span>
                   <span className="font-mono text-[11px] font-bold text-emerald-100">
                     {player.reserveTroops.toLocaleString()}/{player.maxReserveTroops.toLocaleString()}
                   </span>
@@ -561,8 +562,8 @@ export function CastleInteriorModal({
                     치료 {wounded}
                   </button>
                 )}
-                <span className="hidden font-mono text-[10px] text-[#9EB0C4] xl:inline">
-                  대기{squadSummary.idleCount}·행군{squadSummary.marchingCount}
+                <span className="hidden font-mono text-[10.5px] font-semibold text-[#CBD8E6] xl:inline">
+                  대기 {squadSummary.idleCount} · 행군 {squadSummary.marchingCount}
                 </span>
               </div>
             </div>

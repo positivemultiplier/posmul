@@ -21,13 +21,16 @@ import { soundEngine } from "../assets/sound-engine";
 import { TileBookmarkButton } from "./TileScoutAndBookmarkBar";
 
 const TERRAIN_LABEL: Record<string, string> = {
-  PLAIN: "공터",
-  FARM: "농지",
-  FOREST: "산림",
-  MINE: "광산",
-  MOUNTAIN: "산맥",
-  RIVER: "강",
-  CITY: "성지",
+  PLAIN: "중원 평야",
+  FARM: "비옥한 농장",
+  FOREST: "벌목림",
+  IRON: "철광맥",
+  MINE: "철광맥",
+  QUARRY: "채석장",
+  MOUNTAIN: "험준한 산맥",
+  RIVER: "대하(강)",
+  PASS: "전략 관문",
+  CITY: "성채",
 };
 
 interface EmptyTileQuickOverlayProps {
@@ -36,6 +39,7 @@ interface EmptyTileQuickOverlayProps {
   readonly myPlayer: PlayerEntity | null;
   readonly mySquads: ReadonlyArray<SquadEntity>;
   readonly isPending: boolean;
+  readonly autoRoadStepCount?: number;
   readonly plotCooldownLabel?: string | null;
   readonly onOccupyTile: (squadId: string, q: number, r: number) => void;
   readonly onMarchTile: (squadId: string, q: number, r: number) => void;
@@ -63,6 +67,7 @@ export function EmptyTileQuickOverlay({
   myPlayer,
   mySquads,
   isPending,
+  autoRoadStepCount = 0,
   plotCooldownLabel = null,
   onOccupyTile,
   onMarchTile,
@@ -93,16 +98,22 @@ export function EmptyTileQuickOverlay({
       ? "공터"
       : `${TERRAIN_LABEL[tile.terrain] ?? "공터"} Lv.${tile.resourceLevel}`;
   const yieldLabel =
-    tile.terrain === "FARM"
-      ? "군량"
-      : tile.terrain === "FOREST"
+    tile.resourceType === "FOOD" || tile.terrain === "FARM"
+      ? "식량"
+      : tile.resourceType === "WOOD" || tile.terrain === "FOREST"
         ? "목재"
-        : tile.terrain === "IRON"
+        : tile.resourceType === "IRON" || tile.terrain === "IRON"
           ? "철광"
-          : tile.terrain === "QUARRY"
+          : tile.resourceType === "STONE" || tile.terrain === "QUARRY"
             ? "석재"
             : "개척 산출";
-  const hourlyYield = Math.max(100, tile.resourceLevel * 100);
+  const lv = Math.max(1, tile.resourceLevel || 1);
+  const hourlyYield =
+    tile.resourceType === "FOOD" || tile.resourceType === "WOOD" || tile.terrain === "FARM" || tile.terrain === "FOREST"
+      ? lv * 60
+      : tile.resourceType === "IRON" || tile.resourceType === "STONE" || tile.terrain === "IRON" || tile.terrain === "QUARRY"
+        ? lv * 50
+        : 20;
   const canBuildPlot = tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && !plotCooldownLabel;
 
   return (
@@ -163,9 +174,15 @@ export function EmptyTileQuickOverlay({
                 {yieldLabel}
               </span>
               <span className="font-mono font-bold text-[#FFF3D1]">
-                {hourlyYield.toLocaleString()}/시간
+                +{hourlyYield.toLocaleString()}/h
               </span>
             </div>
+
+            {autoRoadStepCount > 0 && (
+              <div className="rounded-[2px] border border-amber-400/55 bg-amber-950/60 px-2 py-1 text-[10.5px] font-bold text-amber-200">
+                🛣️ 자동 도로 연결 · {autoRoadStepCount}칸 경유 순차 점령 (저레벨 토지 자동 도로화)
+              </div>
+            )}
 
             {dispatchableSquads.length > 0 && (
               <div className="border-t border-white/10 pt-2">
@@ -209,10 +226,17 @@ export function EmptyTileQuickOverlay({
                   onOpenFullDetail();
                 }
               }}
-              className="flex items-center gap-3 rounded-[3px] border border-rose-400/70 bg-gradient-to-r from-[#5B211E] via-[#732A26] to-[#5B211E] px-4 py-2.5 text-sm font-black text-[#FFF1DC] shadow-[0_6px_18px_rgba(0,0,0,0.6)] hover:brightness-110 disabled:opacity-45"
+              className="flex items-center justify-between gap-2 rounded-[3px] border border-rose-400/70 bg-gradient-to-r from-[#5B211E] via-[#732A26] to-[#5B211E] px-4 py-2.5 text-sm font-black text-[#FFF1DC] shadow-[0_6px_18px_rgba(0,0,0,0.6)] hover:brightness-110 disabled:opacity-45"
             >
-              <Swords className="h-4 w-4 text-rose-200" />
-              <span>점령</span>
+              <span className="flex items-center gap-3">
+                <Swords className="h-4 w-4 text-rose-200" />
+                <span>{autoRoadStepCount > 0 ? "자동 도로 점령" : "점령"}</span>
+              </span>
+              {autoRoadStepCount > 0 && (
+                <span className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+                  {autoRoadStepCount + 1}단계
+                </span>
+              )}
             </button>
 
             <button

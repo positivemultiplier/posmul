@@ -321,17 +321,17 @@ export function TacticsHeroCard({
         </div>
       </div>
 
-      {/* 우상단 S / Ex 세리프 이탤릭 골드 휘장 */}
-      <div className="pointer-events-none absolute right-1.5 top-1 z-[2]">
+      {/* 우상단 S / Ex 세리프 이탤릭 골드 휘장 (밝은 초상화 배경 대비용 다크 배지 적용) */}
+      <div className="pointer-events-none absolute right-1 top-1 z-[2]">
         <span
-          className={`font-serif italic font-bold leading-none drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] ${
-            compact ? "text-xs" : "text-sm"
+          className={`inline-block rounded-[2px] border border-white/15 bg-black/70 px-1 py-px font-serif italic font-bold leading-none drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] ${
+            compact ? "text-[11px]" : "text-xs"
           } ${
             general.rarity >= 5
-              ? "text-[#F2D59B]"
+              ? "text-[#F4D89C]"
               : general.rarity === 4
-                ? "text-[#C5B3DF]"
-                : "text-slate-300"
+                ? "text-[#D4C2F0]"
+                : "text-slate-200"
           }`}
         >
           {gradeLabel}
@@ -346,7 +346,7 @@ export function TacticsHeroCard({
       )}
 
       {/* 하단 각성 보석 + 황금 그라데이션 이름 띠 */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-[#241709]/95 via-[#74511E]/72 to-transparent px-1.5 pb-1 pt-6">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-[#1A1107]/98 via-[#4B3414]/82 to-transparent px-1.5 pb-1 pt-6">
         {awakeningCount > 0 && (
           <div className="mb-0.5 flex items-center justify-center gap-0.5">
             {Array.from({ length: awakeningCount }).map((_, idx) => (
@@ -373,12 +373,12 @@ export function TacticsHeroCard({
         </div>
         {showFairCapMeta && (
           <div className="mt-0.5 space-y-0.5 text-center">
-            <p className="truncate text-[8.5px] font-semibold text-[#FDE68A]/95">
+            <p className="truncate text-[9px] font-semibold text-[#FDE68A]">
               전법: {general.skillName}
             </p>
-            <div className="flex items-center justify-center gap-1 font-mono text-[8px] text-sky-200/95">
+            <div className="flex items-center justify-center gap-1 font-mono text-[9px] font-semibold text-sky-200">
               {typeof stamina === "number" && <span>체력 {stamina}/100</span>}
-              <span className="text-emerald-200/95">상한 2★·Lv.30</span>
+              <span className="text-emerald-200">공정 Lv.30</span>
             </div>
           </div>
         )}

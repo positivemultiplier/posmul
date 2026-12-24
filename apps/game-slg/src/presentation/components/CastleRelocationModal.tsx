@@ -329,7 +329,7 @@ export function CastleRelocationModal({
                       {resurgenceMode === "SELECT_REGION" && <Check className="h-3.5 w-3.5 stroke-[3]" />}
                     </span>
                   </div>
-                  <ul className="flex-1 space-y-2 p-4 text-xs leading-relaxed text-[#D7DEE7]">
+                  <ul className="flex-1 space-y-2 break-keep p-4 text-xs leading-relaxed text-[#D7DEE7]">
                     <li>· 자원이나 이미 점령한 토지, 건물은 잃지 않습니다.</li>
                     <li>
                       · 동일 진영 다른 <span className="font-bold text-[#E8B857]">시작 지역</span> 내

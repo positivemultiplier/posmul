@@ -263,6 +263,7 @@ export function GameViewportClient({
     !initialAuth || !initialSnapshot.myPlayer ? "AUTH" : "NONE"
   );
   const [relocationModalTab, setRelocationModalTab] = useState<RelocationModalTab | null>(null);
+  const [returnToCastleAfterRelocation, setReturnToCastleAfterRelocation] = useState(false);
   const [showFullTileDetail, setShowFullTileDetail] = useState<boolean>(false);
   const [relocationState, setRelocationState] = useState<CastleRelocationState>(() =>
     createInitialCastleRelocationState(THREE_LANE_MY_HOME_COORD)
@@ -3505,6 +3506,7 @@ export function GameViewportClient({
             myPlayer={snapshot.myPlayer}
             mySquads={snapshot.mySquads}
             isPending={isPending}
+            autoRoadStepCount={previewRoadSteps.length}
             plotCooldownLabel={(() => {
               const last = relocationState.lastPlotBuiltAtMs;
               if (!last) return null;
@@ -4679,7 +4681,11 @@ export function GameViewportClient({
         onUpdateQol={isGuestPreview ? guestPlay.handleUpdateQol : handleUpdateQol}
         isGuestPreview={isGuestPreview}
         onResetGuestData={() => setResetConfirmOpen(true)}
-        onOpenRelocation={(tab) => { setModal("NONE"); setRelocationModalTab(tab); }}
+        onOpenRelocation={(tab) => {
+          setReturnToCastleAfterRelocation(modal === "CASTLE");
+          setModal("NONE");
+          setRelocationModalTab(tab);
+        }}
         onCloseCastle={() => { setCastleDefaultTab("CASTLE"); setModal("NONE"); }}
         onCloseModal={() => setModal("NONE")}
       />
@@ -4692,10 +4698,17 @@ export function GameViewportClient({
           onInstantFinishPlot={handleInstantFinishPlot}
           onFocusPlot={(q, r) => {
             setRelocationModalTab(null);
+            setReturnToCastleAfterRelocation(false);
             focusMap(q, r, 1.35, false);
           }}
           onExecuteResurgence={handleExecuteResurgence}
-          onClose={() => setRelocationModalTab(null)}
+          onClose={() => {
+            setRelocationModalTab(null);
+            if (returnToCastleAfterRelocation) {
+              setReturnToCastleAfterRelocation(false);
+              setModal("CASTLE");
+            }
+          }}
         />
       )}
     </div>

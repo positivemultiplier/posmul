@@ -748,9 +748,9 @@ export function TileInspectorSheet({
             </span>
             <span className="font-mono text-[9.5px] font-normal text-amber-200/90">
               {!isAdjacentToFriendly && roadStepCount === 0 && !tile.isRoad
-                ? "🚫 인접 영토 필요"
+                ? "인접 영토 필요"
                 : isFoggedTarget
-                  ? "🌫️ 미정찰"
+                  ? "미정찰 (매복 -10%)"
                   : scout
                     ? `${scoutDifficultyBadge.label} ${scout.winRatePercent}%${estSeconds !== null ? ` · ${formatMarchSecondsLabel(estSeconds)}` : ""}`
                     : "부대 선택"}

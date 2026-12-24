@@ -200,11 +200,13 @@ export function RightSquadsHud({
                       style={{ width: `${troopsPct}%` }}
                     />
                   </div>
-                  {isDamaged && (
-                    <span className="font-mono text-[8.5px] font-bold leading-none text-amber-200 drop-shadow">
-                      {troopsCount.toLocaleString()}
-                    </span>
-                  )}
+                  <span
+                    className={`mt-0.5 font-mono text-[8.5px] font-bold leading-none drop-shadow ${
+                      isDamaged ? "text-amber-200" : "text-[#DCE6F0]"
+                    }`}
+                  >
+                    {troopsCount.toLocaleString()}
+                  </span>
                 </div>
               )}
 
