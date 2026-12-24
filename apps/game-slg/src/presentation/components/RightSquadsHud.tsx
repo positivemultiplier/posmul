@@ -52,11 +52,9 @@ export function RightSquadsHud({
     nowMs,
   });
 
-  // A-1 단일 출처: classifySquadDeployments 결과 그대로 우측 세로 열에 표시!
-  const usedPgIds = new Set<string>();
+  // A-1 단일 출처: 실제 편성된 부대(classifySquadDeployments)만 우측 세로 열에 표시!
   const squadEntries = deployment.rows.map((row) => {
     const commander = row.squad.commanderPgId ? pgById.get(row.squad.commanderPgId) ?? null : null;
-    if (commander) usedPgIds.add(commander.id);
     return {
       key: row.squad.id,
       squad: row.squad,
@@ -67,19 +65,7 @@ export function RightSquadsHud({
     };
   });
 
-  const extraGenerals = myGenerals
-    .filter((pg) => !usedPgIds.has(pg.id))
-    .slice(0, Math.max(0, 5 - squadEntries.length))
-    .map((pg) => ({
-      key: `pg-${pg.id}`,
-      squad: null as SquadEntity | null,
-      commander: pg,
-      march: null as MarchEntity | null,
-      unifiedState: null,
-      unifiedLabel: "보유",
-    }));
-
-  const entries = [...squadEntries, ...extraGenerals].slice(0, 5);
+  const entries = squadEntries.slice(0, 5);
   if (entries.length === 0) return null;
 
   return (

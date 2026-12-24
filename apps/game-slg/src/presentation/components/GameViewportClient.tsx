@@ -1830,14 +1830,14 @@ export function GameViewportClient({
     ]
   );
 
-  // 로그인/익명 세션에서 3라인 확장 좌표로 출진한 로컬 행군(guest-march-*) 도착·전투·점령 자동 정산
+  // 로그인/익명 세션에서 3라인 확장 좌표로 출진한 모든 로컬 행군(출진·귀환·산개복귀 등 guest-*) 도착·전투·점령 자동 정산
   const hasLocalThreeLaneMarches =
-    !isGuestPreview && snapshot.activeMarches.some((m) => m.id.startsWith("guest-march-"));
+    !isGuestPreview && snapshot.activeMarches.some((m) => m.id.startsWith("guest-"));
   useEffect(() => {
     if (!hasLocalThreeLaneMarches) return;
     return subscribeSharedClock(() => {
       setSnapshot((prev) => {
-        if (!prev.activeMarches.some((m) => m.id.startsWith("guest-march-"))) return prev;
+        if (!prev.activeMarches.some((m) => m.id.startsWith("guest-"))) return prev;
         const resolved = guestResolveArrivedMarches({
           snapshot: prev,
           tilePatches: {},
@@ -1849,11 +1849,11 @@ export function GameViewportClient({
         });
         if (!resolved.changed) return prev;
         const overlay = threeLaneLocalOverlayRef.current;
-        const resolvedSet = new Set(resolved.resolvedMarchIds);
-        overlay.marches = overlay.marches.filter((m) => !resolvedSet.has(m.id));
-        for (const sqId of resolved.arrivedSquadIds) {
-          overlay.marchingSquadIds.delete(sqId);
-        }
+        const remainingLocalMarches = resolved.snapshot.activeMarches.filter((m) =>
+          m.id.startsWith("guest-")
+        );
+        overlay.marches = remainingLocalMarches;
+        overlay.marchingSquadIds = new Set(remainingLocalMarches.map((m) => m.squadId));
         for (const [tk, patch] of Object.entries(resolved.tilePatches)) {
           const updatedTile = resolved.snapshot.tiles.find((t) => `${t.q},${t.r}` === tk);
           if (updatedTile) overlay.tilesByKey[tk] = { ...updatedTile, ...patch };
@@ -1870,7 +1870,7 @@ export function GameViewportClient({
         return resolved.snapshot;
       });
     }, 1000);
-  }, [hasLocalThreeLaneMarches, showToast]);
+  }, [hasLocalThreeLaneMarches, relocationState.homeCoord, showToast]);
 
   const selectedTile = useMemo(() => {
     if (!selectedCoord) return null;
