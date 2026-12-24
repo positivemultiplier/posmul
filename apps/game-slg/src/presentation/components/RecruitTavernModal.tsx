@@ -430,6 +430,7 @@ export function RecruitTavernModal({
                           level={ownedByGeneralId.get(showcaseGeneral.id)?.level ?? 50}
                           stars={ownedByGeneralId.get(showcaseGeneral.id)?.stars ?? 1}
                           owned
+                          eager
                         />
                       </div>
                       <div className="space-y-2.5 md:col-span-8">

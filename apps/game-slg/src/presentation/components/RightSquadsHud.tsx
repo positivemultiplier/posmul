@@ -81,7 +81,7 @@ export function RightSquadsHud({
   if (entries.length === 0) return null;
 
   return (
-    <div className="pointer-events-auto flex max-h-[calc(100vh-225px)] flex-col items-end gap-1.5 overflow-y-auto pr-0.5">
+    <div className="pointer-events-auto flex flex-col items-end gap-1.5 overflow-visible pr-0.5">
       {entries.map(({ key, squad, commander, march, unifiedState, unifiedLabel }) => {
         const isRematch = unifiedState === "CLASHING";
         const isOutgoing = unifiedState === "MARCHING";
@@ -131,9 +131,12 @@ export function RightSquadsHud({
             <button
               type="button"
               onClick={handlePortraitClick}
-              title={`${displayName} · 체력 ${stamina}/100 · 상태 ${statusLabel} (클릭 시 부대 위치로 지도 이동)`}
-              className="group relative flex flex-col items-center"
+              aria-label={`${displayName} · 체력 ${stamina}/100 · ${statusLabel}`}
+              className="group relative flex flex-col items-center focus:outline-none"
             >
+              <span className="pointer-events-none invisible absolute right-full top-1/2 z-50 mr-2 -translate-y-1/2 whitespace-nowrap rounded border border-[#DFC186]/70 bg-[#0E141D]/95 px-2 py-1 text-[10px] font-bold text-[#FFF7E2] opacity-0 shadow-[0_4px_16px_rgba(0,0,0,0.85)] transition-opacity duration-150 group-hover:visible group-hover:opacity-100">
+                {displayName} · ⚡{stamina} · {statusLabel}
+              </span>
               <div
                 className={`relative h-11 w-11 overflow-hidden rounded-full border-2 bg-[#171F28] shadow-[0_4px_12px_rgba(0,0,0,0.8)] transition group-hover:scale-105 ${
                   isRematch

@@ -228,6 +228,7 @@ interface TacticsHeroCardProps {
   readonly owned?: boolean;
   readonly selected?: boolean;
   readonly compact?: boolean;
+  readonly eager?: boolean;
   readonly onClick?: () => void;
 }
 
@@ -247,6 +248,7 @@ export function TacticsHeroCard({
   owned = true,
   selected = false,
   compact = false,
+  eager = false,
   onClick,
 }: TacticsHeroCardProps) {
   const fStyle = FACTION_BANNER[general.faction];
@@ -281,31 +283,30 @@ export function TacticsHeroCard({
             : ""
       }`}
     >
-      {/* 배경 초상화(AAA v2 키아트 자동 우선) 또는 고품격 무장 실루엣 */}
-      {portraitSrc ? (
+      {/* 로딩 중에도 빈 배경 없이 실루엣이 먼저 받쳐주는 초상화 레이어 */}
+      <div
+        className={`absolute inset-0 bg-gradient-to-b ${fStyle.fallbackBg} ${
+          owned ? "" : "brightness-[0.48] saturate-[0.5]"
+        }`}
+      >
+        <NobleGeneralSilhouette
+          general={general}
+          silkStroke={fStyle.silkStroke}
+          glowHex={fStyle.glowHex}
+        />
+      </div>
+      {portraitSrc && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={portraitSrc}
           alt={general.name}
-          loading="lazy"
-          decoding="async"
+          loading={eager ? "eager" : "lazy"}
+          decoding={eager ? "sync" : "async"}
           onError={() => setImgStage((prev) => (prev === 0 && fallbackSrc ? 1 : 2))}
-          className={`h-full w-full object-cover object-top transition duration-300 ${
+          className={`relative z-[1] h-full w-full object-cover object-top transition duration-300 ${
             owned ? "group-hover:scale-[1.03]" : "brightness-[0.42] saturate-[0.45]"
           }`}
         />
-      ) : (
-        <div
-          className={`relative h-full w-full bg-gradient-to-b ${fStyle.fallbackBg} transition duration-300 ${
-            owned ? "group-hover:scale-[1.03]" : "brightness-[0.48] saturate-[0.5]"
-          }`}
-        >
-          <NobleGeneralSilhouette
-            general={general}
-            silkStroke={fStyle.silkStroke}
-            glowHex={fStyle.glowHex}
-          />
-        </div>
       )}
 
       {/* 좌상단 세력 깃발 리본 + 병종 원형 마크 */}

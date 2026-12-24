@@ -94,12 +94,13 @@ function BannerListItem({
     <button
       type="button"
       onClick={onSelect}
-      className={`w-full rounded-[2px] border p-2.5 text-left transition ${
+      aria-pressed={selected}
+      className={`w-full rounded-[2px] border p-2.5 text-left transition focus:outline-none ${
         selected
-          ? "border-[#E8CFA0] bg-gradient-to-r from-[#342C1F] to-[#1D2530] shadow-[0_0_16px_rgba(232,207,160,0.18)]"
+          ? "border-amber-300/90 border-l-[3px] border-l-amber-300 bg-gradient-to-r from-[#3D311B] via-[#282218] to-[#1A212C] ring-1 ring-amber-300/45 shadow-[0_0_16px_rgba(251,191,36,0.22)]"
           : unlocked
-            ? "border-[#465567]/60 bg-[#171E27] hover:border-[#BDA06E]/55"
-            : "border-slate-700/60 bg-[#12171E]/85 opacity-85 hover:border-slate-500"
+            ? "border-[#3A4859]/70 bg-[#151B24] hover:border-[#8C7A56]/70 hover:bg-[#1A222D]"
+            : "border-slate-700/60 bg-[#11161D]/85 opacity-80 hover:border-slate-500"
       }`}
     >
       <div className="flex items-center justify-between gap-1.5">
