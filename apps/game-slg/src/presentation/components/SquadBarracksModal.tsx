@@ -149,11 +149,12 @@ export function SquadBarracksModal({
     setPickingSlot(null);
   };
 
-  /** 《삼국지: 천하결전》식 초보자 추천 편성 프리셋 3종 (개척·돌파·공성) */
+  /** 《삼국지: 천하결전》식 초보자 추천 편성 프리셋 3종 (개척·돌파·공성 — 보유 4명+ 시 용도별 차별화) */
   const quickPresets = useMemo(() => {
     if (generals.length === 0) return [];
     const specs: ReadonlyArray<{
       readonly id: string;
+      readonly presetMode: "PIONEER" | "BLITZ" | "SIEGE";
       readonly title: string;
       readonly badge: string;
       readonly preferredTroop: TroopType;
@@ -162,50 +163,72 @@ export function SquadBarracksModal({
     }> = [
       {
         id: "pioneer",
+        presetMode: "PIONEER",
         title: "초반 개척",
-        badge: "최고 시너지",
+        badge: "딜·탱 균형",
         preferredTroop: troopType,
         formation: "CRANE_WING",
         accent: "border-emerald-400/55 bg-emerald-950/30 text-emerald-200",
       },
       {
         id: "blitz",
+        presetMode: "BLITZ",
         title: "고속 기동",
-        badge: "기병 돌격",
+        badge: "속도·기병",
         preferredTroop: "CAVALRY",
         formation: "FISH_SCALE",
         accent: "border-sky-400/55 bg-sky-950/30 text-sky-200",
       },
       {
         id: "siege",
+        presetMode: "SIEGE",
         title: "공성·수성",
-        badge: "성벽 파괴",
+        badge: "통솔·공성",
         preferredTroop: "SIEGE",
         formation: "SIEGE_RAM",
         accent: "border-amber-400/55 bg-amber-950/30 text-amber-200",
       },
     ];
-    return specs
-      .map((sp) => {
-        const rec = recommendBestSynergySquad({
-          ownedGenerals: generals,
-          preferredTroop: sp.preferredTroop,
-        });
-        if (!rec) return null;
-        const memberNames = [rec.commanderPgId, rec.vice1PgId, rec.vice2PgId]
-          .filter(Boolean)
-          .map((id) => pgById.get(id)?.general.name)
-          .filter((name): name is string => Boolean(name));
-        return {
-          ...sp,
-          commanderPgId: rec.commanderPgId,
-          vice1PgId: rec.vice1PgId,
-          vice2PgId: rec.vice2PgId,
-          troopType: sp.id === "pioneer" ? rec.bestTroopType : sp.preferredTroop,
-          memberLabel: memberNames.join("·"),
-        };
-      })
-      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+    const usedPgIds = new Set<string>();
+    const results: Array<{
+      readonly id: string;
+      readonly presetMode: "PIONEER" | "BLITZ" | "SIEGE";
+      readonly title: string;
+      readonly badge: string;
+      readonly preferredTroop: TroopType;
+      readonly formation: FormationType;
+      readonly accent: string;
+      readonly commanderPgId: string;
+      readonly vice1PgId: string;
+      readonly vice2PgId: string;
+      readonly troopType: TroopType;
+      readonly memberLabel: string;
+    }> = [];
+    for (const sp of specs) {
+      const rec = recommendBestSynergySquad({
+        ownedGenerals: generals,
+        preferredTroop: sp.preferredTroop,
+        presetMode: sp.presetMode,
+        penalizePgIds: generals.length >= 4 && usedPgIds.size > 0 ? usedPgIds : undefined,
+      });
+      if (!rec) continue;
+      for (const id of [rec.commanderPgId, rec.vice1PgId, rec.vice2PgId]) {
+        if (id) usedPgIds.add(id);
+      }
+      const memberNames = [rec.commanderPgId, rec.vice1PgId, rec.vice2PgId]
+        .filter(Boolean)
+        .map((id) => pgById.get(id)?.general.name)
+        .filter((name): name is string => Boolean(name));
+      results.push({
+        ...sp,
+        commanderPgId: rec.commanderPgId,
+        vice1PgId: rec.vice1PgId,
+        vice2PgId: rec.vice2PgId,
+        troopType: sp.id === "pioneer" ? rec.bestTroopType : sp.preferredTroop,
+        memberLabel: memberNames.join("·"),
+      });
+    }
+    return results;
   }, [generals, troopType, pgById]);
 
   const handleApplyPreset = (preset: (typeof quickPresets)[number]) => {

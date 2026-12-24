@@ -2421,8 +2421,8 @@ export function GameViewportClient({
         />
       </div>
 
-      {/* E-10 & D-14: 좌하단 동맹 채팅 미리보기 박스 (성지 팝업 오픈 시 겹침 방지 자동 숨김) */}
-      {!(modal === "NONE" && selectedCityCenterTile && selectedCity) && (
+      {/* E-10 & D-14: 좌하단 동맹 채팅 미리보기 박스 (성지·버프성 팝업 오픈 시 겹침 방지 자동 숨김) */}
+      {!(modal === "NONE" && ((selectedCityCenterTile && selectedCity) || selectedBuffCityId)) && (
         <ChatDrawerWidget
           messages={snapshot.chatMessages}
           myPlayer={snapshot.myPlayer}

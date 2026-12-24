@@ -294,13 +294,13 @@ function drawAliveWorldBoss(
     return;
   }
 
-  // 4. 스프라이트 바로 아래 고정 명패 (우선순위 3: 보스 — 내 부대와 겹치면 2칸 회피 후 숨김)
+  // 4. 스프라이트 바로 아래 컴팩트 고정 명패 (우선순위 3: 보스 — HUD·내 부대 겹침 최소화)
   const titleText = `Lv.${boss.level} ${boss.name}`;
-  ctx.font = "bold 10px sans-serif";
-  const plateW = Math.max(114, Math.ceil(ctx.measureText(titleText).width) + 22);
-  const plateH = 37;
+  ctx.font = "bold 9.5px sans-serif";
+  const plateW = Math.max(102, Math.ceil(ctx.measureText(titleText).width) + 18);
+  const plateH = 34;
   const rawPlateX = x - plateW / 2;
-  const rawPlateY = y + 12;
+  const rawPlateY = y + 9;
   const placed = labelRegistry
     ? labelRegistry.tryPlace(rawPlateX, rawPlateY, plateW, plateH, {
         priority: LABEL_PRIORITY.BOSS,

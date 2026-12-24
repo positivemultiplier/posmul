@@ -510,25 +510,25 @@ export class PixiWorldEngine {
       const verts = getHexVertices(x, y, TILE_SIZE);
       const flatVerts = verts.flatMap((v) => [v.x, v.y]);
       if (tile.terrain === "MOUNTAIN" && !allReservedKeys.has(`${tile.q},${tile.r}`)) {
-        // 이동 불가 거대 산맥: 짙은 암벽 바닥 + 입체 암봉 실루엣/능선으로 "뚫을 수 없는 벽" 확실히 구분
-        this.gridGraphics.poly(flatVerts, true).fill({ color: 0x111824, alpha: 0.94 });
+        // 이동 불가 거대 산맥: 자연 암석·이끼 바닥 + 입체 능선 실루엣(검은 빈 타일 느낌 완전 제거)
+        this.gridGraphics.poly(flatVerts, true).fill({ color: 0x2a362e, alpha: 0.94 });
         const peakH = TILE_H * (0.42 + (((tile.q * 13 + tile.r * 7) & 3) * 0.05));
         const baseY = y + TILE_H * 0.16;
-        // 좌측 어두운 암벽 사면
+        // 좌측 그늘 암벽 사면
         this.gridGraphics
           .poly([x - TILE_W * 0.34, baseY, x, y - peakH, x, baseY + 3], true)
-          .fill({ color: 0x1e293b, alpha: 0.96 });
-        // 우측 능선 사면
+          .fill({ color: 0x36434d, alpha: 0.96 });
+        // 우측 햇빛 능선 사면
         this.gridGraphics
           .poly([x, y - peakH, x + TILE_W * 0.34, baseY, x, baseY + 3], true)
-          .fill({ color: 0x334155, alpha: 0.92 });
+          .fill({ color: 0x526270, alpha: 0.94 });
         // 능선 하이라이트 & 산맥 외곽 경계
         this.gridGraphics
           .moveTo(x - TILE_W * 0.16, y - peakH * 0.4)
           .lineTo(x, y - peakH)
           .lineTo(x + TILE_W * 0.14, y - peakH * 0.45)
-          .stroke({ width: 1.2, color: 0x94a3b8, alpha: 0.55 });
-        this.gridGraphics.poly(flatVerts, true).stroke({ width: 0.9, color: 0x090d14, alpha: 0.72 });
+          .stroke({ width: 1.2, color: 0xcbd5e1, alpha: 0.52 });
+        this.gridGraphics.poly(flatVerts, true).stroke({ width: 0.85, color: 0x1e293b, alpha: 0.55 });
       } else if (tile.terrain === "PASS" && !allReservedKeys.has(`${tile.q},${tile.r}`)) {
         // 산맥 샛길(로밍 관문): 황토·호박 협곡 바닥 + 선명한 관문 경계
         this.gridGraphics.poly(flatVerts, true).fill({ color: 0x92400e, alpha: 0.46 });
@@ -552,6 +552,10 @@ export class PixiWorldEngine {
           const checker = (tile.q + tile.r) % 2 === 0 ? 0x456632 : 0x3c592b;
           this.gridGraphics.poly(flatVerts, true).fill({ color: checker, alpha: 0.66 });
         }
+      } else {
+        // 성채·주성 예약 풋프린트 타일에도 따뜻한 석재/토대 지반 채움으로 검은 빈 칸 완전 차단
+        const foundation = (tile.q + tile.r) % 2 === 0 ? 0x5c5342 : 0x51493a;
+        this.gridGraphics.poly(flatVerts, true).fill({ color: foundation, alpha: 0.64 });
       }
       if (tile.terrain !== "MOUNTAIN") {
         this.gridGraphics.poly(flatVerts, true);

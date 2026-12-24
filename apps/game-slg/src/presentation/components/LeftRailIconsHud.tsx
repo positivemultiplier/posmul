@@ -184,7 +184,7 @@ export function LeftRailIconsHud({
       {/* B-5 · #3 · #4: 좌하단 큰 원형 [귀환 / 내성 / 출성] 버튼 — 내성 장면(EXIT_CASTLE)에서만 z-[45], 일반 모달 위에선 z-20 유지 */}
       {hasPlayer && (
         <div
-          className={`pointer-events-none fixed bottom-[138px] left-2 flex flex-col items-start gap-1 sm:bottom-[142px] sm:left-3 ${
+          className={`pointer-events-none fixed bottom-[138px] left-2 flex flex-col items-start gap-1.5 sm:bottom-[142px] sm:left-3 ${
             effectiveMode === "EXIT_CASTLE" ? "z-[45]" : "z-20"
           }`}
         >
@@ -222,7 +222,7 @@ export function LeftRailIconsHud({
                   : "귀환"}
             </span>
           </button>
-          <span className="whitespace-nowrap rounded border border-[#BDA06E]/55 bg-[#0C121C]/92 px-1.5 py-0.5 font-mono text-[8.5px] font-bold text-[#EFE7D6] shadow">
+          <span className="whitespace-nowrap rounded-md border border-[#DFC186]/75 bg-[#080D16]/96 px-2 py-0.5 font-mono text-[10px] font-bold tracking-tight text-[#F5ECD7] shadow-[0_3px_12px_rgba(0,0,0,0.88)] backdrop-blur-md">
             줌 {zoomPercent}% · 주둔 {garrisonPct}% ({homeGarrisonTroops.toLocaleString()}/{homeGarrisonCap.toLocaleString()})
           </span>
         </div>

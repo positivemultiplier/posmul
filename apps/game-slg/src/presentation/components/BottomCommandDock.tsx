@@ -5,6 +5,7 @@ import {
   Backpack,
   BookOpen,
   Briefcase,
+  Castle,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -204,11 +205,18 @@ export function BottomCommandDock({
         </>
       )}
 
-      {/* 삼국지: 천하결전 핵심 5대 버튼 (무장 · 등용 · 출전 · 동맹 · 전보) + 더보기 */}
+      {/* 삼국지: 천하결전 핵심 6대 1탭 메뉴바 (내성 · 무장 · 등용 · 부대 · 동맹 · 전보) + 더보기 */}
       <nav
         aria-label="하단 주 메뉴"
         className="pointer-events-auto relative z-[34] flex items-center gap-1 rounded-xl border border-[#BDA06E]/60 bg-gradient-to-b from-[#1A222E]/92 to-[#0D121A]/95 px-2 py-1 shadow-[0_-6px_26px_rgba(0,0,0,0.82)] backdrop-blur-md sm:gap-1.5 sm:px-2.5"
       >
+        <MainDockButton
+          icon={<Castle className="h-4 w-4 text-[#DFC186] sm:h-[18px] sm:w-[18px]" />}
+          label="내성"
+          badgeCount={0}
+          disabled={!hasPlayer}
+          onClick={() => runAndClose(onOpenCastle)}
+        />
         <MainDockButton
           icon={<Users className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />}
           label="무장"
@@ -235,7 +243,7 @@ export function BottomCommandDock({
         )}
         <MainDockButton
           icon={<Swords className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />}
-          label="출전"
+          label="부대"
           highlight
           badgeCount={0}
           disabled={!hasPlayer}

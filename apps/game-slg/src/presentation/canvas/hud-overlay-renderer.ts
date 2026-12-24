@@ -973,13 +973,26 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
 
       const text = `${tile.resourceLevel}`;
       const chosenX = x;
-      const chosenY = y + HEX_SIZE * 0.32;
-      if (labelRegistry.overlaps(chosenX - 8, chosenY - 6, 16, 12, 1)) continue;
+      const chosenY = y + HEX_SIZE * 0.34;
+      const boxW = tile.resourceLevel >= 7 ? 24 : 20;
+      const boxH = 15;
+      const placedLvl = labelRegistry.tryPlace(chosenX - boxW / 2, chosenY - boxH / 2, boxW, boxH, {
+        priority: tile.resourceLevel >= 7 ? 1 : 0,
+        maxShiftSteps: 0,
+        hideOnOverlap: true,
+      });
+      if (!placedLvl) continue;
 
-      ctx.font = tile.resourceLevel >= 8 ? "900 11.5px sans-serif" : "bold 10.5px sans-serif";
+      if (tile.resourceLevel >= 7) {
+        ctx.fillStyle = "rgba(10, 14, 22, 0.72)";
+        ctx.beginPath();
+        ctx.roundRect(chosenX - 10, chosenY - 6.5, 20, 13, 4);
+        ctx.fill();
+      }
+      ctx.font = tile.resourceLevel >= 8 ? "900 11px sans-serif" : "bold 10.5px sans-serif";
       ctx.lineJoin = "round";
       ctx.lineWidth = 2.8;
-      ctx.strokeStyle = "rgba(6, 10, 16, 0.88)";
+      ctx.strokeStyle = "rgba(6, 10, 16, 0.92)";
       ctx.strokeText(text, chosenX, chosenY);
       ctx.fillStyle = tile.resourceLevel >= 7 ? "#FEF08A" : "#E5E7EB";
       ctx.fillText(text, chosenX, chosenY);

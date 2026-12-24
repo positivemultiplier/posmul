@@ -574,15 +574,37 @@ export interface RecommendedSquadResult {
 export function recommendBestSynergySquad(params: {
   readonly ownedGenerals: ReadonlyArray<PlayerGeneralEntity>;
   readonly preferredTroop: TroopType;
+  readonly presetMode?: "PIONEER" | "BLITZ" | "SIEGE";
+  readonly penalizePgIds?: ReadonlySet<string>;
 }): RecommendedSquadResult | null {
   if (params.ownedGenerals.length === 0) return null;
 
-  // 상위 후보 최대 12명 추출 (연산량 최대 220조합 → 1ms 미만)
+  const mode = params.presetMode ?? "PIONEER";
+  const penalize = params.penalizePgIds;
+
+  // 상위 후보 최대 12명 추출 (프리셋별 특화 스탯 반영 · 연산량 최대 220조합 → 1ms 미만)
   const candidates = [...params.ownedGenerals]
     .sort((a, b) => {
-      const sa = a.general.rarity * 40 + a.level * 4 + a.general.might + a.general.intellect + a.general.leadership;
-      const sb = b.general.rarity * 40 + b.level * 4 + b.general.might + b.general.intellect + b.general.leadership;
-      return sb - sa;
+      const scoreOf = (m: PlayerGeneralEntity) => {
+        const base = m.general.rarity * 40 + m.level * 4;
+        if (mode === "BLITZ") {
+          return base + m.general.speed * 2.1 + m.general.might * 1.15 + getAptitudeMultiplier(m.general.aptitudes.CAVALRY ?? "B") * 65;
+        }
+        if (mode === "SIEGE") {
+          return (
+            base +
+            m.general.leadership * 1.65 +
+            m.general.intellect * 0.95 +
+            Math.max(
+              getAptitudeMultiplier(m.general.aptitudes.SIEGE ?? "B"),
+              getAptitudeMultiplier(m.general.aptitudes.SHIELD ?? "B")
+            ) *
+              65
+          );
+        }
+        return base + m.general.might + m.general.intellect + m.general.leadership;
+      };
+      return scoreOf(b) - scoreOf(a);
     })
     .slice(0, 12);
 
@@ -598,8 +620,8 @@ export function recommendBestSynergySquad(params: {
     };
   }
 
-  const troopTypes: TroopType[] = ["CAVALRY", "SHIELD", "ARCHER", "SPEAR"];
-  let bestScore = -1;
+  const troopTypes: TroopType[] = mode === "SIEGE" ? ["SIEGE", "SHIELD", "ARCHER", "SPEAR"] : ["CAVALRY", "SHIELD", "ARCHER", "SPEAR"];
+  let bestScore = -1e9;
   let bestTrio: [PlayerGeneralEntity, PlayerGeneralEntity, PlayerGeneralEntity] = [
     candidates[0]!,
     candidates[1]!,
@@ -622,29 +644,34 @@ export function recommendBestSynergySquad(params: {
           (acc, s) => acc + s.offenseBonus * 320 + s.defenseBonus * 260 + s.skillRateBonus * 380,
           0
         );
-        const basePower = trio.reduce(
-          (acc, m) =>
-            acc +
-            m.general.rarity * 25 +
-            m.level * 3 +
-            Math.max(m.general.might, m.general.intellect) +
-            m.general.leadership * 0.6,
-          0
-        );
+        const basePower = trio.reduce((acc, m) => {
+          const common = m.general.rarity * 25 + m.level * 3;
+          if (mode === "BLITZ") {
+            return acc + common + m.general.speed * 1.9 + m.general.might * 1.05 + m.general.leadership * 0.35;
+          }
+          if (mode === "SIEGE") {
+            return acc + common + m.general.leadership * 1.45 + m.general.intellect * 0.9 + m.general.might * 0.55;
+          }
+          return acc + common + Math.max(m.general.might, m.general.intellect) + m.general.leadership * 0.6;
+        }, 0);
 
         // 이 3인 조합에 가장 적성이 높은 병종 선택
         let localBestTroop: TroopType = params.preferredTroop;
         let localBestApt = -1;
         for (const t of troopTypes) {
           const aptSum = trio.reduce((acc, m) => acc + getAptitudeMultiplier(m.general.aptitudes[t] ?? "B"), 0);
-          const preferBonus = t === params.preferredTroop ? 0.12 : 0;
+          const preferBonus = t === params.preferredTroop ? (mode === "PIONEER" ? 0.12 : 0.35) : 0;
           if (aptSum + preferBonus > localBestApt) {
             localBestApt = aptSum + preferBonus;
             localBestTroop = t;
           }
         }
 
-        const totalScore = basePower * (localBestApt / 3) + synScore;
+        // 4명 이상 보유 시 프리셋 간 중복 편성 패널티로 용도별 뚜렷한 덱 차별화
+        const overlapCount = penalize ? trio.filter((m) => penalize.has(m.id)).length : 0;
+        const diversityPenalty = overlapCount >= 3 ? 220 : overlapCount * 55;
+
+        const totalScore = basePower * (localBestApt / 3) + synScore - diversityPenalty;
         if (totalScore > bestScore) {
           bestScore = totalScore;
           bestTrio = trio;
