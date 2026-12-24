@@ -32,6 +32,12 @@ import {
   type Vec3,
 } from "./math3d";
 import {
+  generatePbrTerrainDetailAtlas,
+  GRAPHICS_QUALITY_PRESETS,
+  type GraphicsQualityLevel,
+  type GraphicsQualityPreset,
+} from "./pbr-detail-textures";
+import {
   buildBoulderMesh,
   buildBridgeMesh,
   buildFortressMesh,
@@ -108,9 +114,11 @@ export class WebGL2TerrainEngine {
   private patch!: StreamingPatchData;
 
   private territoryTex!: WebGLTexture;
+  private detailTex!: WebGLTexture;
   private shadowFbo!: WebGLFramebuffer;
   private shadowDepthTex!: WebGLTexture;
-  private readonly shadowSize = 2048;
+  private qualityPreset: GraphicsQualityPreset = GRAPHICS_QUALITY_PRESETS.HIGH;
+  private shadowSize = GRAPHICS_QUALITY_PRESETS.HIGH.shadowMapSize;
 
   private shadowTerrainProg!: WebGLProgram;
   private shadowInstancedProg!: WebGLProgram;
@@ -198,6 +206,7 @@ export class WebGL2TerrainEngine {
     this.gl = gl;
 
     this.initPrograms();
+    this.initDetailTexture();
     this.initShadowFramebuffer();
     this.initWaterMesh();
     this.loadBiome(initialBiome);
@@ -247,8 +256,25 @@ export class WebGL2TerrainEngine {
     this.waterProg = this.linkProgram(WATER_VS, WATER_FS);
   }
 
+  private initDetailTexture(): void {
+    const gl = this.gl;
+    const size = 512;
+    const atlas = generatePbrTerrainDetailAtlas(size);
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    this.detailTex = tex;
+  }
+
   private initShadowFramebuffer(): void {
     const gl = this.gl;
+    if (this.shadowDepthTex) gl.deleteTexture(this.shadowDepthTex);
+    if (this.shadowFbo) gl.deleteFramebuffer(this.shadowFbo);
     const tex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(
@@ -630,8 +656,23 @@ export class WebGL2TerrainEngine {
     }
   }
 
+  public setGraphicsQuality(level: GraphicsQualityLevel): void {
+    const next = GRAPHICS_QUALITY_PRESETS[level];
+    const shadowSizeChanged = next.shadowMapSize !== this.shadowSize;
+    this.qualityPreset = next;
+    this.shadowSize = next.shadowMapSize;
+    if (shadowSizeChanged) {
+      this.initShadowFramebuffer();
+    }
+    this.resize();
+  }
+
+  public getGraphicsQuality(): GraphicsQualityLevel {
+    return this.qualityPreset.level;
+  }
+
   public resize(): void {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.qualityPreset.dprCap);
     const rect = this.canvas.getBoundingClientRect();
     const w = Math.max(1, Math.floor(rect.width * dpr));
     const h = Math.max(1, Math.floor(rect.height * dpr));
@@ -946,52 +987,58 @@ export class WebGL2TerrainEngine {
       : 0.0;
     let drawCalls = 0;
 
-    // PASS 1: Shadow Map
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
-    gl.viewport(0, 0, this.shadowSize, this.shadowSize);
+    const activeTreeCount = strategicLod
+      ? 0
+      : Math.max(0, Math.round(this.treeMesh.instanceCount * this.qualityPreset.treeDensityRatio));
+
+    // PASS 1: Shadow Map (skipped cleanly on LOW preset for mobile/low-end FPS boost)
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
     gl.enable(gl.CULL_FACE);
     gl.cullFace(gl.BACK);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
+    if (this.qualityPreset.shadowsEnabled) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
+      gl.viewport(0, 0, this.shadowSize, this.shadowSize);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
 
-    gl.useProgram(this.shadowTerrainProg);
-    gl.uniformMatrix4fv(
-      gl.getUniformLocation(this.shadowTerrainProg, "uLightViewProj"),
-      false,
-      lightViewProj
-    );
-    gl.bindVertexArray(this.terrainMesh.vao);
-    gl.drawElements(gl.TRIANGLES, this.terrainMesh.indexCount, gl.UNSIGNED_INT, 0);
-    drawCalls++;
+      gl.useProgram(this.shadowTerrainProg);
+      gl.uniformMatrix4fv(
+        gl.getUniformLocation(this.shadowTerrainProg, "uLightViewProj"),
+        false,
+        lightViewProj
+      );
+      gl.bindVertexArray(this.terrainMesh.vao);
+      gl.drawElements(gl.TRIANGLES, this.terrainMesh.indexCount, gl.UNSIGNED_INT, 0);
+      drawCalls++;
 
-    gl.useProgram(this.shadowInstancedProg);
-    gl.uniformMatrix4fv(
-      gl.getUniformLocation(this.shadowInstancedProg, "uLightViewProj"),
-      false,
-      lightViewProj
-    );
-    if (!strategicLod && this.treeMesh.instanceCount > 0) {
-      gl.bindVertexArray(this.treeMesh.vao);
-      gl.drawElementsInstanced(
-        gl.TRIANGLES,
-        this.treeMesh.indexCount,
-        gl.UNSIGNED_SHORT,
-        0,
-        this.treeMesh.instanceCount
+      gl.useProgram(this.shadowInstancedProg);
+      gl.uniformMatrix4fv(
+        gl.getUniformLocation(this.shadowInstancedProg, "uLightViewProj"),
+        false,
+        lightViewProj
       );
-      drawCalls++;
-    }
-    if (this.buildingMesh.instanceCount > 0) {
-      gl.bindVertexArray(this.buildingMesh.vao);
-      gl.drawElementsInstanced(
-        gl.TRIANGLES,
-        this.buildingMesh.indexCount,
-        gl.UNSIGNED_SHORT,
-        0,
-        this.buildingMesh.instanceCount
-      );
-      drawCalls++;
+      if (activeTreeCount > 0) {
+        gl.bindVertexArray(this.treeMesh.vao);
+        gl.drawElementsInstanced(
+          gl.TRIANGLES,
+          this.treeMesh.indexCount,
+          gl.UNSIGNED_SHORT,
+          0,
+          activeTreeCount
+        );
+        drawCalls++;
+      }
+      if (this.buildingMesh.instanceCount > 0) {
+        gl.bindVertexArray(this.buildingMesh.vao);
+        gl.drawElementsInstanced(
+          gl.TRIANGLES,
+          this.buildingMesh.indexCount,
+          gl.UNSIGNED_SHORT,
+          0,
+          this.buildingMesh.instanceCount
+        );
+        drawCalls++;
+      }
     }
 
     // PASS 2: Main 3D Scene
@@ -1007,6 +1054,17 @@ export class WebGL2TerrainEngine {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.territoryTex);
     gl.uniform1i(gl.getUniformLocation(this.terrainProg, "uTerritoryTex"), 1);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.detailTex);
+    gl.uniform1i(gl.getUniformLocation(this.terrainProg, "uDetailTex"), 2);
+    gl.uniform1f(
+      gl.getUniformLocation(this.terrainProg, "uPbrDetailStrength"),
+      this.qualityPreset.pbrDetailStrength
+    );
+    gl.uniform1f(
+      gl.getUniformLocation(this.terrainProg, "uShadowsEnabled"),
+      this.qualityPreset.shadowsEnabled ? 1.0 : 0.0
+    );
 
     gl.uniformMatrix4fv(gl.getUniformLocation(this.terrainProg, "uViewProj"), false, this.viewProj);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.terrainProg, "uLightViewProj"), false, lightViewProj);
@@ -1052,7 +1110,7 @@ export class WebGL2TerrainEngine {
     gl.uniform3fv(gl.getUniformLocation(this.instancedProg, "uFogColor"), this.biome.fogColor);
     gl.uniform1f(gl.getUniformLocation(this.instancedProg, "uTime"), elapsed);
 
-    if (!strategicLod && this.treeMesh.instanceCount > 0) {
+    if (activeTreeCount > 0) {
       gl.uniform1f(gl.getUniformLocation(this.instancedProg, "uWindStrength"), 0.03);
       gl.uniform3fv(gl.getUniformLocation(this.instancedProg, "uTintA"), this.biome.treeTintA);
       gl.uniform3fv(gl.getUniformLocation(this.instancedProg, "uTintB"), this.biome.treeTintB);
@@ -1063,7 +1121,7 @@ export class WebGL2TerrainEngine {
         this.treeMesh.indexCount,
         gl.UNSIGNED_SHORT,
         0,
-        this.treeMesh.instanceCount
+        activeTreeCount
       );
       drawCalls++;
     }
@@ -1183,7 +1241,7 @@ export class WebGL2TerrainEngine {
 
     if (nowMs - this.lastHudEmit > 250 && this.callbacks.onTelemetry) {
       this.lastHudEmit = nowMs;
-      const activeTrees = strategicLod ? 0 : this.treeMesh.instanceCount;
+      const activeTrees = activeTreeCount;
       const totalTris =
         Math.floor(this.terrainMesh.indexCount / 3) +
         Math.floor(this.treeMesh.indexCount / 3) * activeTrees +
@@ -1220,6 +1278,7 @@ export class WebGL2TerrainEngine {
     this.deleteMesh(this.bridgeMesh);
     this.deleteMesh(this.waterMesh);
     if (this.territoryTex) gl.deleteTexture(this.territoryTex);
+    if (this.detailTex) gl.deleteTexture(this.detailTex);
     if (this.shadowDepthTex) gl.deleteTexture(this.shadowDepthTex);
     if (this.shadowFbo) gl.deleteFramebuffer(this.shadowFbo);
     gl.deleteProgram(this.shadowTerrainProg);

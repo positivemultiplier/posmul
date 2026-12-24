@@ -22,6 +22,11 @@ import {
   interpolateMarchAlongPath,
 } from "./continent-game-bridge";
 import {
+  cycleGraphicsQuality,
+  GRAPHICS_QUALITY_STORAGE_KEY,
+  type GraphicsQualityLevel,
+} from "./pbr-detail-textures";
+import {
   computeUnlockedZoneSummary,
   createInitialSeasonGateStates,
   getSeason1BorderPoints,
@@ -169,6 +174,12 @@ export function ContinentWorldCanvas({
   const [borderPolyline, setBorderPolyline] = useState<string>("");
   const [projectedGates, setProjectedGates] = useState<ReadonlyArray<ProjectedGateOverlay>>([]);
   const [projectedRallies, setProjectedRallies] = useState<ReadonlyArray<ProjectedRallyOverlay>>([]);
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQualityLevel>(() => {
+    if (typeof window === "undefined") return "HIGH";
+    const saved = window.localStorage.getItem(GRAPHICS_QUALITY_STORAGE_KEY);
+    if (saved === "LOW" || saved === "MEDIUM" || saved === "HIGH") return saved;
+    return "HIGH";
+  });
 
   const activeMarchesRef = useRef(activeMarches);
   activeMarchesRef.current = activeMarches;
@@ -268,6 +279,17 @@ export function ContinentWorldCanvas({
     const [gx, gz] = gameCoordToContinent(focusCoord.q, focusCoord.r, mapSize);
     engineRef.current.jumpToTile(gx, gz, false);
   }, [focusCoord, mapSize]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setGraphicsQuality(graphicsQuality);
+    try {
+      window.localStorage.setItem(GRAPHICS_QUALITY_STORAGE_KEY, graphicsQuality);
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [graphicsQuality]);
 
   useEffect(() => {
     const engine = engineRef.current;
@@ -556,7 +578,7 @@ export function ContinentWorldCanvas({
         </div>
       )}
 
-      {/* P2: Season 1 256x256 Border, Gate/Bridge Siege, Alliance Rally, 3-Day Donation Trigger */}
+      {/* P2 & P3: Season 1 256x256 Border, Gate/Bridge Siege, Alliance Rally, 3-Day Donation Trigger & Graphics Quality */}
       <ContinentStrategicOverlay
         zoomStage={telemetry.zoomStage}
         borderPolyline={borderPolyline}
@@ -565,6 +587,8 @@ export function ContinentWorldCanvas({
         zoneSummary={zoneSummary}
         coreDurabilityPct={coreDurabilityPct}
         coreCapturedBySide={coreCapturedBySide}
+        graphicsQuality={graphicsQuality}
+        onCycleGraphicsQuality={() => setGraphicsQuality((prev) => cycleGraphicsQuality(prev))}
         onSiegeGate={onSiegeGate}
         onDeclareGateRally={onDeclareGateRally}
         onSelectRally={onSelectRally}

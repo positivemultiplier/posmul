@@ -109,13 +109,24 @@ export function buildFortressMesh(): RawMeshData {
   pushBox(verts, inds, 0.79, 0.34, 0, 0.06, 0.42, 0.42, [0.14, 0.12, 0.10]);
   pushBox(verts, inds, -0.79, 0.34, 0, 0.06, 0.42, 0.42, [0.14, 0.12, 0.10]);
 
-  // Central multi-story East Asian gatehouse keep (성루)
+  // P3: Crenellated stone battlements (성가퀴/여장) along all 4 perimeter walls
+  for (const offset of [-0.42, 0, 0.42]) {
+    pushBox(verts, inds, offset, 0.68, 0.74, 0.16, 0.14, 0.12, [0.64, 0.60, 0.52]);
+    pushBox(verts, inds, offset, 0.68, -0.74, 0.16, 0.14, 0.12, [0.64, 0.60, 0.52]);
+    pushBox(verts, inds, 0.74, 0.68, offset, 0.12, 0.14, 0.16, [0.64, 0.60, 0.52]);
+    pushBox(verts, inds, -0.74, 0.68, offset, 0.12, 0.14, 0.16, [0.64, 0.60, 0.52]);
+  }
+
+  // Central multi-story East Asian gatehouse keep (성루) + crimson palace colonnade
   pushBox(verts, inds, 0, 0.82, 0, 0.96, 0.44, 0.96, [0.68, 0.62, 0.52]);
+  pushBox(verts, inds, 0, 0.82, 0.49, 0.78, 0.34, 0.04, [0.62, 0.18, 0.14]);
+  pushBox(verts, inds, 0, 0.82, -0.49, 0.78, 0.34, 0.04, [0.62, 0.18, 0.14]);
   // Lower sweeping slate roof (1단 기와지붕)
-  pushConeTier(verts, inds, 0.96, 1.32, 0.92, 0.48, 4, [0.22, 0.24, 0.29], [0.34, 0.35, 0.40]);
-  // Upper watchtower floor & crown roof (2단 기와지붕)
-  pushBox(verts, inds, 0, 1.44, 0, 0.56, 0.28, 0.56, [0.72, 0.64, 0.52]);
-  pushConeTier(verts, inds, 1.54, 1.94, 0.62, 0.06, 4, [0.20, 0.22, 0.27], [0.38, 0.36, 0.40]);
+  pushConeTier(verts, inds, 0.96, 1.32, 0.96, 0.48, 4, [0.22, 0.24, 0.29], [0.34, 0.35, 0.40]);
+  // Upper watchtower floor & crown roof (2단 기와지붕 + 황금 용마루 장식)
+  pushBox(verts, inds, 0, 1.44, 0, 0.56, 0.28, 0.56, [0.74, 0.66, 0.54]);
+  pushConeTier(verts, inds, 1.54, 1.96, 0.64, 0.06, 4, [0.20, 0.22, 0.27], [0.38, 0.36, 0.40]);
+  pushBox(verts, inds, 0, 1.98, 0, 0.24, 0.08, 0.08, [0.95, 0.78, 0.24]);
 
   // Four corner watch turrets (각루)
   const corners: Array<[number, number]> = [
@@ -126,8 +137,12 @@ export function buildFortressMesh(): RawMeshData {
   ];
   for (const [cx, cz] of corners) {
     pushBox(verts, inds, cx, 0.74, cz, 0.34, 0.54, 0.34, [0.56, 0.52, 0.45]);
-    pushConeTier(verts, inds, 1.00, 1.28, 0.30, 0.04, 4, [0.26, 0.23, 0.22], [0.40, 0.32, 0.28]);
+    pushConeTier(verts, inds, 1.00, 1.30, 0.32, 0.04, 4, [0.26, 0.23, 0.22], [0.40, 0.32, 0.28]);
   }
+
+  // Twin signal fire braziers (봉화대 화로)
+  pushBox(verts, inds, 0.56, 0.72, 0.56, 0.14, 0.14, 0.14, [0.22, 0.20, 0.18]);
+  pushConeTier(verts, inds, 0.78, 0.96, 0.09, 0.01, 4, [0.96, 0.44, 0.12], [1.0, 0.86, 0.32]);
 
   // Tall crimson & gold command banner
   pushBox(verts, inds, -0.58, 1.32, -0.58, 0.05, 1.25, 0.05, [0.30, 0.22, 0.14]);
@@ -151,6 +166,12 @@ export function buildBridgeMesh(): RawMeshData {
     pushBox(verts, inds, px, 0.44, -0.96, 0.16, 0.36, 0.16, [0.46, 0.16, 0.12]);
     pushBox(verts, inds, px, 0.44, 0.96, 0.16, 0.36, 0.16, [0.46, 0.16, 0.12]);
   }
+
+  // P3: Central traditional bridge gate pavilion (교량 문루)
+  pushBox(verts, inds, 0, 0.62, -0.92, 0.16, 0.68, 0.16, [0.58, 0.18, 0.14]);
+  pushBox(verts, inds, 0, 0.62, 0.92, 0.16, 0.68, 0.16, [0.58, 0.18, 0.14]);
+  pushBox(verts, inds, 0, 0.96, 0, 0.32, 0.14, 2.10, [0.48, 0.16, 0.12]);
+  pushConeTier(verts, inds, 1.02, 1.28, 0.42, 0.08, 4, [0.22, 0.24, 0.29], [0.36, 0.36, 0.40]);
 
   // Heavy stone river piers anchoring bridge into the water
   pushBox(verts, inds, -0.82, -0.35, -0.82, 0.28, 1.05, 0.28, [0.42, 0.40, 0.37]);

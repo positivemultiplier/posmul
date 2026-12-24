@@ -2,6 +2,10 @@
 
 import { useState } from "react";
 import type { AllianceRallyEntity } from "@/domain/entities/game-models";
+import {
+  GRAPHICS_QUALITY_PRESETS,
+  type GraphicsQualityLevel,
+} from "./pbr-detail-textures";
 import type { SeasonGateState, UnlockedZoneSummary } from "./season-gate-unlock";
 
 export interface ProjectedGateOverlay {
@@ -24,6 +28,8 @@ export interface ContinentStrategicOverlayProps {
   readonly zoneSummary: UnlockedZoneSummary;
   readonly coreDurabilityPct: number;
   readonly coreCapturedBySide: "BLUE" | "RED" | null;
+  readonly graphicsQuality?: GraphicsQualityLevel;
+  readonly onCycleGraphicsQuality?: () => void;
   readonly onSiegeGate?: (gateId: string, damage: number) => void;
   readonly onDeclareGateRally?: (gate: SeasonGateState) => void;
   readonly onSelectRally?: (rally: AllianceRallyEntity) => void;
@@ -38,6 +44,8 @@ export function ContinentStrategicOverlay({
   zoneSummary,
   coreDurabilityPct,
   coreCapturedBySide,
+  graphicsQuality = "HIGH",
+  onCycleGraphicsQuality,
   onSiegeGate,
   onDeclareGateRally,
   onSelectRally,
@@ -201,8 +209,8 @@ export function ContinentStrategicOverlay({
         </div>
       )}
 
-      {/* Season 1 Gate Unlock & 3-Day Core Siege -> PosMul Donation Banner */}
-      <div className="pointer-events-none absolute left-1/2 top-16 z-10 -translate-x-1/2">
+      {/* Season 1 Gate Unlock, 3-Day Core Siege -> PosMul Donation Banner & Graphics Quality Toggle */}
+      <div className="pointer-events-none absolute left-1/2 top-16 z-10 flex -translate-x-1/2 items-center gap-1.5">
         {coreCapturedBySide ? (
           <button
             type="button"
@@ -229,6 +237,16 @@ export function ContinentStrategicOverlay({
               <span className="text-rose-300">공성 +{zoneSummary.siegeDamageBonusPct}%</span>
             )}
             <span className="text-stone-300">핵심성 {coreDurabilityPct}%</span>
+          </button>
+        )}
+        {onCycleGraphicsQuality && (
+          <button
+            type="button"
+            onClick={onCycleGraphicsQuality}
+            title="그래픽 품질 전환 (하/중/상 — PBR 512px 질감·그림자·해상도)"
+            className="pointer-events-auto rounded-full border border-stone-600/80 bg-stone-950/80 px-2.5 py-1 text-[10px] font-bold text-stone-200 shadow-lg backdrop-blur-md transition hover:border-amber-400 hover:text-amber-200"
+          >
+            그래픽 {GRAPHICS_QUALITY_PRESETS[graphicsQuality].shortLabel}
           </button>
         )}
       </div>

@@ -61,6 +61,9 @@ in vec4 vLightSpacePos;
 
 uniform sampler2D uShadowMap;
 uniform sampler2D uTerritoryTex;
+uniform sampler2D uDetailTex;
+uniform float uPbrDetailStrength;
+uniform float uShadowsEnabled;
 uniform vec3 uSunDir;
 uniform vec3 uCameraPos;
 uniform vec3 uFogColor;
@@ -115,6 +118,7 @@ float fbm(vec2 p) {
 }
 
 float sampleShadow(vec4 lightSpacePos, float ndotl) {
+  if (uShadowsEnabled < 0.5) return 1.0;
   vec3 proj = lightSpacePos.xyz / lightSpacePos.w;
   proj = proj * 0.5 + 0.5;
   if (proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0 || proj.z > 1.0) {
@@ -155,34 +159,39 @@ void main() {
   float macroNoise = fbm(vWorldPos.xz * 0.055);
   float medNoise = fbm(vWorldPos.xz * 0.28);
   float microNoise = vnoise(vWorldPos.xz * 2.1);
+  // P3: 512px Mipmapped Procedural PBR Detail Atlas (R=grass grain, G=rock crag, B=roughness, A=AO)
+  vec4 detMacro = texture(uDetailTex, vWorldPos.xz * 0.22);
+  vec4 detMicro = texture(uDetailTex, vWorldPos.xz * 0.88);
+  vec4 pbrDet = mix(vec4(0.5, 0.5, 0.75, 1.0), detMacro * 0.58 + detMicro * 0.42, uPbrDetailStrength);
+
   // Vertical erosion gullies carved down steep cliff flanks (Cheonha-style crag creases)
   float strata = vnoise(vec2(vWorldPos.x * 0.5 + vWorldPos.z * 0.35, h * 2.6));
   float gully = vnoise(vec2(vWorldPos.x * 1.35 + vWorldPos.z * 1.15, h * 0.42));
   float gullySharp = abs(gully * 2.0 - 1.0);
 
-  float bumpStrength = mix(0.05, 0.36, smoothstep(0.10, 0.34, slope));
+  float bumpStrength = mix(0.06, 0.42, smoothstep(0.10, 0.34, slope));
   vec3 microN = normalize(baseN + vec3(
-    (gully - 0.5) * bumpStrength + (microNoise - 0.5) * bumpStrength * 0.42,
+    (gully - 0.5) * bumpStrength + (pbrDet.g - 0.5) * bumpStrength * 0.72,
     0.0,
-    (strata - 0.5) * bumpStrength + (gully - 0.5) * bumpStrength * 0.45
+    (strata - 0.5) * bumpStrength + (pbrDet.r - 0.5) * bumpStrength * 0.55
   ));
 
-  // Layer 1: Lush grass with organic meadow variation
+  // Layer 1: Lush grass with organic meadow & 512px PBR blade-clump grain
   vec3 grass = mix(uGrassA, uGrassB, smoothstep(0.28, 0.76, macroNoise));
-  grass *= 0.89 + 0.22 * medNoise;
+  grass *= (0.86 + 0.20 * medNoise + 0.14 * pbrDet.r);
 
   // Layer 2: Ochre soil & lane roads
   float dirtMask = smoothstep(0.55, 0.78, fbm(vWorldPos.xz * 0.08 + vec2(4.2, 1.7)))
     * (1.0 - smoothstep(0.15, 0.32, slope));
-  vec3 ground = mix(grass, uDirtColor * (0.9 + 0.2 * microNoise), dirtMask * 0.58);
+  vec3 ground = mix(grass, uDirtColor * (0.86 + 0.26 * pbrDet.g), dirtMask * 0.58);
 
   // Riverbank wet sand/mud near water level
   float shoreMask = 1.0 - smoothstep(uWaterLevel - 0.15, uWaterLevel + 0.52, h);
   ground = mix(ground, uDirtColor * 0.72, shoreMask * 0.78);
 
   // Layer 3: Sharp eroded limestone cliff rock on ultra-slim mountain spines
-  vec3 rock = mix(uRockA, uRockB, smoothstep(0.22, 0.76, gullySharp * 0.58 + strata * 0.42));
-  rock *= 0.78 + 0.38 * microNoise;
+  vec3 rock = mix(uRockA, uRockB, smoothstep(0.20, 0.76, gullySharp * 0.50 + strata * 0.30 + pbrDet.g * 0.20));
+  rock *= (0.76 + 0.36 * pbrDet.g) * mix(1.0, pbrDet.a, 0.45);
   float rockWeight = clamp(
     smoothstep(0.10, 0.28, slope) + smoothstep(2.4, 5.2, h) * 0.66,
     0.0,
@@ -195,19 +204,25 @@ void main() {
     * (1.0 - smoothstep(0.24, 0.56, slope));
   albedo = mix(albedo, uSnowColor, clamp(snowWeight, 0.0, 0.90));
 
-  // Crisp Cheonha-style sunlit limestone vs cool slate-blue shadow contrast
+  // Crisp Cheonha-style sunlit limestone vs cool slate-blue shadow contrast + PBR AO
   vec3 sunDir = normalize(uSunDir);
   float ndotl = max(dot(microN, sunDir), 0.0);
   float shadow = sampleShadow(vLightSpacePos, ndotl);
   float cloud = fbm(vWorldPos.xz * 0.022 + vec2(uTime * 0.016, uTime * 0.009));
   float cloudShadow = mix(0.88, 1.0, smoothstep(0.46, 0.68, 1.0 - cloud));
 
-  vec3 skyAmbient = mix(vec3(0.18, 0.23, 0.31), vec3(0.42, 0.48, 0.54), baseN.y * 0.5 + 0.5);
+  vec3 skyAmbient = mix(vec3(0.18, 0.23, 0.31), vec3(0.42, 0.48, 0.54), baseN.y * 0.5 + 0.5) * mix(0.84, 1.08, pbrDet.a);
   vec3 sunColor = vec3(1.14, 1.05, 0.90);
   float lightLum = 0.58 + ndotl * shadow * 1.12;
   vec3 litColor = albedo * (skyAmbient * 0.56 + sunColor * ndotl * shadow * cloudShadow * 1.14);
 
   vec3 viewDir = normalize(uCameraPos - vWorldPos);
+  vec3 halfVec = normalize(sunDir + viewDir);
+  float specPower = mix(10.0, 44.0, 1.0 - pbrDet.b);
+  float specMask = clamp(rockWeight * 0.65 + shoreMask * 0.55, 0.0, 1.0) * uPbrDetailStrength;
+  float spec = pow(max(dot(microN, halfVec), 0.0), specPower) * specMask * shadow;
+  litColor += vec3(0.24, 0.22, 0.18) * spec;
+
   float rim = pow(1.0 - max(dot(microN, viewDir), 0.0), 3.0) * smoothstep(1.8, 5.5, h);
   litColor += vec3(0.14, 0.13, 0.10) * rim * shadow;
 

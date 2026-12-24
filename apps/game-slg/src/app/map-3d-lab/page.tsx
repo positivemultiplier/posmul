@@ -3,6 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  GRAPHICS_QUALITY_PRESETS,
+  type GraphicsQualityLevel,
+} from "@/presentation/canvas3d/pbr-detail-textures";
+import {
   ArrowLeft,
   Compass,
   Eye,
@@ -99,6 +103,7 @@ export default function Map3DLabPage() {
 
   const [biomeId, setBiomeId] = useState<SeasonBiomeId>("zhongyuan");
   const [projectionMode, setProjectionMode] = useState<ProjectionMode>("isometric");
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQualityLevel>("HIGH");
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>("close");
   const [minimapMode, setMinimapMode] = useState<"strategic" | "heightmap">("strategic");
   const [sunAzimuth, setSunAzimuth] = useState(42);
@@ -549,8 +554,27 @@ export default function Map3DLabPage() {
         </div>
       </header>
 
-      {/* Left Controls: Projection Mode + Camera Presets + 3-Lane Quick Jump */}
+      {/* Left Controls: Projection Mode + Graphics Quality + Camera Presets + 3-Lane Quick Jump */}
       <div className="pointer-events-auto absolute left-3 top-16 z-20 flex flex-col gap-1.5 sm:left-5">
+        <div className="flex rounded-lg border border-stone-700/80 bg-stone-950/90 p-0.5 backdrop-blur-md">
+          {(["LOW", "MEDIUM", "HIGH"] as const).map((lvl) => (
+            <button
+              key={lvl}
+              type="button"
+              onClick={() => {
+                setGraphicsQuality(lvl);
+                engineRef.current?.setGraphicsQuality(lvl);
+              }}
+              className={`flex-1 rounded-md px-2 py-1 text-[10px] font-bold transition ${
+                graphicsQuality === lvl
+                  ? "bg-emerald-500 text-stone-950 shadow-sm"
+                  : "text-stone-300 hover:text-white"
+              }`}
+            >
+              그래픽 {GRAPHICS_QUALITY_PRESETS[lvl].shortLabel}
+            </button>
+          ))}
+        </div>
         <div className="flex rounded-lg border border-amber-500/45 bg-stone-950/90 p-0.5 backdrop-blur-md">
           <button
             type="button"
