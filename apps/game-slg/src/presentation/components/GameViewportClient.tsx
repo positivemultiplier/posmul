@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   applyInnerLandOverlayToSnapshot,
+  convertInnerCastleLandResource,
   EMPTY_INNER_LAND_LEDGER,
   executeInnerCastleLandTuntian,
   resolveInnerCastleLandBattle,
@@ -13,9 +14,13 @@ import type { GachaPullResponseDto } from "@/application/use-cases/progression.u
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import {
   DEFAULT_INNER_LAND_LEVELS,
+  DEFAULT_INNER_LAND_TYPES,
   normalizeInnerLandLevels,
+  normalizeInnerLandTypes,
   type CastleInnerLandLevels,
+  type CastleInnerLandTypes,
   type InnerLandPlotId,
+  type InnerLandResourceType,
 } from "@/domain/services/castle-inner-land-policy";
 import {
   abandonTileAction, configureSquadAction, createAllianceAction, dispatchMarchAction, equipItemAction,
@@ -34,6 +39,7 @@ import {
   preregisterNextSeasonAction,
   saveLoungeSelectionAction,
   startServerCommandQueueAction,
+  syncInnerCastleLandAction,
 } from "@/app/actions/multiplayer.actions";
 import { setSeasonSpeedAction } from "@/app/actions/dev-harness.actions";
 import type { PolicyCode, TileCaptureProgressEntity } from "@/domain/entities/game-models";
@@ -282,28 +288,61 @@ export function GameViewportClient({
     createInitialCastleRelocationState(THREE_LANE_MY_HOME_COORD)
   );
   const [castleDefaultTab, setCastleDefaultTab] = useState<"CASTLE" | "INNER_LAND" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">("CASTLE");
-  const [innerLandLevels, setInnerLandLevels] = useState<CastleInnerLandLevels>(DEFAULT_INNER_LAND_LEVELS);
-  const [innerLandTuntianUsed, setInnerLandTuntianUsed] = useState<number>(0);
+  const [innerLandLevels, setInnerLandLevels] = useState<CastleInnerLandLevels>(() =>
+    !isGuestPreview && initialSnapshot.myPlayer?.innerLand?.levels
+      ? normalizeInnerLandLevels(initialSnapshot.myPlayer.innerLand.levels)
+      : DEFAULT_INNER_LAND_LEVELS
+  );
+  const [innerLandTypes, setInnerLandTypes] = useState<CastleInnerLandTypes>(() =>
+    !isGuestPreview && initialSnapshot.myPlayer?.innerLand?.types
+      ? normalizeInnerLandTypes(initialSnapshot.myPlayer.innerLand.types)
+      : DEFAULT_INNER_LAND_TYPES
+  );
+  const [innerLandTuntianUsed, setInnerLandTuntianUsed] = useState<number>(() => {
+    if (isGuestPreview || !initialSnapshot.myPlayer?.innerLand) return 0;
+    const todayKey = new Date().toISOString().slice(0, 10);
+    return initialSnapshot.myPlayer.innerLand.tuntianDayKey === todayKey
+      ? Math.max(0, Number(initialSnapshot.myPlayer.innerLand.tuntianUsed ?? 0))
+      : 0;
+  });
   const [innerLandLedger, setInnerLandLedger] = useState<InnerLandOverlayLedger>(EMPTY_INNER_LAND_LEDGER);
+  const innerLandSyncInFlightRef = useRef<boolean>(false);
   const innerLandStorageKey = `slg_inner_land_v2_${snapshot.season.id}_${snapshot.myPlayer?.id ?? "guest"}`;
   useEffect(() => {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const dbInner = !isGuestPreview ? snapshot.myPlayer?.innerLand : undefined;
     try {
       const raw = window.localStorage.getItem(innerLandStorageKey);
-      if (!raw) {
+      const parsed = raw
+        ? (JSON.parse(raw) as {
+            levels?: Partial<Record<string, number>>;
+            types?: Partial<Record<string, string>>;
+            tuntianUsed?: number;
+            tuntianDayKey?: string;
+            ledger?: Partial<InnerLandOverlayLedger>;
+          })
+        : null;
+      if (dbInner) {
+        const dbSameDay = dbInner.tuntianDayKey === todayKey;
+        setInnerLandLevels(normalizeInnerLandLevels(dbInner.levels));
+        setInnerLandTypes(normalizeInnerLandTypes(dbInner.types));
+        setInnerLandTuntianUsed(dbSameDay ? Math.max(0, Number(dbInner.tuntianUsed ?? 0)) : 0);
+        setInnerLandLedger({
+          ...EMPTY_INNER_LAND_LEDGER,
+          battleReports: Array.isArray(parsed?.ledger?.battleReports) ? parsed.ledger.battleReports.slice(0, 15) : [],
+        });
+        return;
+      }
+      if (!parsed) {
         setInnerLandLevels(DEFAULT_INNER_LAND_LEVELS);
+        setInnerLandTypes(DEFAULT_INNER_LAND_TYPES);
         setInnerLandTuntianUsed(0);
         setInnerLandLedger(EMPTY_INNER_LAND_LEDGER);
         return;
       }
-      const parsed = JSON.parse(raw) as {
-        levels?: Partial<Record<string, number>>;
-        tuntianUsed?: number;
-        tuntianDayKey?: string;
-        ledger?: Partial<InnerLandOverlayLedger>;
-      };
-      const todayKey = new Date().toISOString().slice(0, 10);
       const isSameDay = parsed.tuntianDayKey === todayKey;
       setInnerLandLevels(normalizeInnerLandLevels(parsed.levels));
+      setInnerLandTypes(normalizeInnerLandTypes(parsed.types));
       setInnerLandTuntianUsed(isSameDay ? Math.max(0, Number(parsed.tuntianUsed ?? 0)) : 0);
       if (parsed.ledger) {
         setInnerLandLedger({
@@ -313,6 +352,7 @@ export function GameViewportClient({
             stone: Number(parsed.ledger.resourceBonus?.stone ?? 0),
             iron: Number(parsed.ledger.resourceBonus?.iron ?? 0),
           },
+          goldSpent: Number(parsed.ledger.goldSpent ?? 0),
           generalExpBonus: parsed.ledger.generalExpBonus ?? {},
           generalStaminaSpent: isSameDay ? (parsed.ledger.generalStaminaSpent ?? {}) : {},
           squadTroopLoss: parsed.ledger.squadTroopLoss ?? {},
@@ -324,10 +364,12 @@ export function GameViewportClient({
       }
     } catch {
       setInnerLandLevels(DEFAULT_INNER_LAND_LEVELS);
+      setInnerLandTypes(DEFAULT_INNER_LAND_TYPES);
       setInnerLandTuntianUsed(0);
       setInnerLandLedger(EMPTY_INNER_LAND_LEDGER);
     }
-  }, [innerLandStorageKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [innerLandStorageKey, isGuestPreview]);
 
 
   const [squadDefaultViewMode, setSquadDefaultViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING">("SQUAD");
@@ -606,14 +648,103 @@ export function GameViewportClient({
         filterSeason1ThreeKingdomsGenerals([pg.general]).length > 0
       ),
     };
-    return applyInnerLandOverlayToSnapshot(base, innerLandLevels, innerLandLedger);
-  }, [snapshot, isGuestPreview, innerLandLevels, innerLandLedger]);
+    return applyInnerLandOverlayToSnapshot(base, innerLandLevels, innerLandTypes, innerLandLedger);
+  }, [snapshot, isGuestPreview, innerLandLevels, innerLandTypes, innerLandLedger]);
+
+  const persistInnerLandState = useCallback(
+    (params: {
+      readonly levels: CastleInnerLandLevels;
+      readonly types: CastleInnerLandTypes;
+      readonly tuntianUsed: number;
+      readonly ledger: InnerLandOverlayLedger;
+      readonly nextSnapshot?: WorldSnapshotDto;
+      readonly touchedGeneralIds?: ReadonlyArray<string>;
+      readonly touchedSquadId?: string | null;
+    }) => {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      try {
+        window.localStorage.setItem(
+          innerLandStorageKey,
+          JSON.stringify({
+            levels: params.levels,
+            types: params.types,
+            tuntianUsed: params.tuntianUsed,
+            tuntianDayKey: todayKey,
+            ledger: params.ledger,
+          })
+        );
+      } catch {
+        // ignore storage errors
+      }
+      if (isGuestPreview || !isAuth || !params.nextSnapshot?.myPlayer) return;
+      const nextPlayer = params.nextSnapshot.myPlayer;
+      const generalUpdates = (params.touchedGeneralIds ?? [])
+        .map((pgId) => params.nextSnapshot?.myGenerals.find((g) => g.id === pgId))
+        .filter((g): g is NonNullable<typeof g> => Boolean(g))
+        .map((g) => ({ pgId: g.id, level: g.level, exp: g.exp, stamina: g.stamina }));
+      const touchedSquad = params.touchedSquadId
+        ? params.nextSnapshot.mySquads.find((s) => s.id === params.touchedSquadId) ?? null
+        : null;
+      innerLandSyncInFlightRef.current = true;
+      void syncInnerCastleLandAction({
+        levels: { ...params.levels },
+        types: { ...params.types },
+        tuntianUsed: params.tuntianUsed,
+        tuntianDayKey: todayKey,
+        resources: {
+          food: Math.floor(nextPlayer.resources.food),
+          wood: Math.floor(nextPlayer.resources.wood),
+          stone: Math.floor(nextPlayer.resources.stone),
+          iron: Math.floor(nextPlayer.resources.iron),
+          gold: Math.floor(nextPlayer.resources.gold),
+        },
+        hourlyRates: {
+          food: Math.floor(nextPlayer.hourlyRates.food),
+          wood: Math.floor(nextPlayer.hourlyRates.wood),
+          stone: Math.floor(nextPlayer.hourlyRates.stone),
+          iron: Math.floor(nextPlayer.hourlyRates.iron),
+        },
+        woundedTroops: Math.max(0, Math.floor(nextPlayer.woundedTroops ?? 0)),
+        generalUpdates,
+        squadUpdate: touchedSquad ? { squadId: touchedSquad.id, troopsCount: touchedSquad.troopsCount } : null,
+      })
+        .then((syncRes) => {
+          if (syncRes.ok) {
+            const clearedLedger: InnerLandOverlayLedger = {
+              ...EMPTY_INNER_LAND_LEDGER,
+              battleReports: params.ledger.battleReports,
+            };
+            setSnapshot(syncRes.data);
+            setInnerLandLedger(clearedLedger);
+            try {
+              window.localStorage.setItem(
+                innerLandStorageKey,
+                JSON.stringify({
+                  levels: params.levels,
+                  types: params.types,
+                  tuntianUsed: params.tuntianUsed,
+                  tuntianDayKey: todayKey,
+                  ledger: clearedLedger,
+                })
+              );
+            } catch {
+              // ignore
+            }
+          }
+        })
+        .finally(() => {
+          innerLandSyncInFlightRef.current = false;
+        });
+    },
+    [innerLandStorageKey, isAuth, isGuestPreview]
+  );
 
   const handleBattleInnerLand = useCallback(
     (plotId: InnerLandPlotId, squadId: string) => {
       const res = resolveInnerCastleLandBattle({
         snapshot: season1Snapshot,
         innerLandLevels,
+        innerLandTypes,
         plotId,
         squadId,
       });
@@ -635,6 +766,7 @@ export function GameViewportClient({
             stone: innerLandLedger.resourceBonus.stone + (res.resourceType === "STONE" ? (res.instantLoot ?? 0) : 0),
             iron: innerLandLedger.resourceBonus.iron + (res.resourceType === "IRON" ? (res.instantLoot ?? 0) : 0),
           },
+          goldSpent: innerLandLedger.goldSpent,
           generalExpBonus: nextExpBonus,
           generalStaminaSpent: nextStaminaSpent,
           squadTroopLoss: nextLoss,
@@ -645,19 +777,15 @@ export function GameViewportClient({
         };
         setInnerLandLevels(res.innerLandLevels);
         setInnerLandLedger(nextLedger);
-        try {
-          window.localStorage.setItem(
-            innerLandStorageKey,
-            JSON.stringify({
-              levels: res.innerLandLevels,
-              tuntianUsed: innerLandTuntianUsed,
-              tuntianDayKey: new Date().toISOString().slice(0, 10),
-              ledger: nextLedger,
-            })
-          );
-        } catch {
-          // ignore storage errors
-        }
+        persistInnerLandState({
+          levels: res.innerLandLevels,
+          types: innerLandTypes,
+          tuntianUsed: innerLandTuntianUsed,
+          ledger: nextLedger,
+          nextSnapshot: res.snapshot,
+          touchedGeneralIds: (res.generalGrowth ?? []).map((g) => g.pgId),
+          touchedSquadId: squadId,
+        });
         soundEngine.playFanfare(res.outcome === "VICTORY");
         if (res.message) showToast(res.outcome === "VICTORY" ? "ok" : "err", res.message);
       } else if (res.error) {
@@ -665,7 +793,7 @@ export function GameViewportClient({
       }
       return res;
     },
-    [innerLandLedger, innerLandLevels, innerLandStorageKey, innerLandTuntianUsed, season1Snapshot, showToast]
+    [innerLandLedger, innerLandLevels, innerLandTuntianUsed, innerLandTypes, persistInnerLandState, season1Snapshot, showToast]
   );
 
   const handleExecuteInnerLandTuntian = useCallback(
@@ -673,6 +801,7 @@ export function GameViewportClient({
       const res = executeInnerCastleLandTuntian({
         snapshot: season1Snapshot,
         innerLandLevels,
+        innerLandTypes,
         tuntianUsed: innerLandTuntianUsed,
         plotId,
         squadId,
@@ -694,19 +823,14 @@ export function GameViewportClient({
         };
         setInnerLandTuntianUsed(res.tuntianUsed);
         setInnerLandLedger(nextLedger);
-        try {
-          window.localStorage.setItem(
-            innerLandStorageKey,
-            JSON.stringify({
-              levels: innerLandLevels,
-              tuntianUsed: res.tuntianUsed,
-              tuntianDayKey: new Date().toISOString().slice(0, 10),
-              ledger: nextLedger,
-            })
-          );
-        } catch {
-          // ignore storage errors
-        }
+        persistInnerLandState({
+          levels: innerLandLevels,
+          types: innerLandTypes,
+          tuntianUsed: res.tuntianUsed,
+          ledger: nextLedger,
+          nextSnapshot: res.snapshot,
+          touchedGeneralIds: (res.generalGrowth ?? []).map((g) => g.pgId),
+        });
         soundEngine.playFanfare(false);
         if (res.message) showToast("ok", res.message);
       } else if (res.error) {
@@ -714,7 +838,40 @@ export function GameViewportClient({
       }
       return res;
     },
-    [innerLandLedger, innerLandLevels, innerLandStorageKey, innerLandTuntianUsed, season1Snapshot, showToast]
+    [innerLandLedger, innerLandLevels, innerLandTuntianUsed, innerLandTypes, persistInnerLandState, season1Snapshot, showToast]
+  );
+
+  const handleConvertInnerLand = useCallback(
+    (plotId: InnerLandPlotId, targetResourceType: InnerLandResourceType) => {
+      const res = convertInnerCastleLandResource({
+        snapshot: season1Snapshot,
+        innerLandLevels,
+        innerLandTypes,
+        plotId,
+        targetResourceType,
+      });
+      if (res.ok && res.innerLandTypes) {
+        const nextLedger: InnerLandOverlayLedger = {
+          ...innerLandLedger,
+          goldSpent: innerLandLedger.goldSpent + (res.goldCost ?? 0),
+        };
+        setInnerLandTypes(res.innerLandTypes);
+        setInnerLandLedger(nextLedger);
+        persistInnerLandState({
+          levels: innerLandLevels,
+          types: res.innerLandTypes,
+          tuntianUsed: innerLandTuntianUsed,
+          ledger: nextLedger,
+          nextSnapshot: res.snapshot,
+        });
+        soundEngine.playClick();
+        if (res.message) showToast("ok", res.message);
+      } else if (res.error) {
+        showToast("err", res.error);
+      }
+      return res;
+    },
+    [innerLandLedger, innerLandLevels, innerLandTuntianUsed, innerLandTypes, persistInnerLandState, season1Snapshot, showToast]
   );
 
   // 120×120 3라인 확장 좌표에서 로그인/익명 세션이 실행한 로컬 행군·교전·점령 타일 보존 (서버 40×40 폴링 덮어쓰기 방지)
@@ -4583,9 +4740,11 @@ export function GameViewportClient({
         castleExtraLevels={guestPlay.castleExtraLevels}
         activeCastleUpgrade={guestPlay.activeCastleUpgrade}
         innerLandLevels={innerLandLevels}
+        innerLandTypes={innerLandTypes}
         tuntianUsed={innerLandTuntianUsed}
         onBattleInnerLand={handleBattleInnerLand}
         onExecuteInnerLandTuntian={handleExecuteInnerLandTuntian}
+        onConvertInnerLand={handleConvertInnerLand}
         onStartCastleSixUpgrade={
           isGuestPreview ? guestPlay.handleStartCastleUpgrade : undefined
         }

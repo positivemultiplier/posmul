@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRightLeft, ArrowUp, Building2, Clock, Compass, Crown, Hammer, HeartPulse, Users, Zap } from "lucide-react";
+import { ArrowRightLeft, ArrowUp, Building2, Clock, Compass, Crown, Hammer, HeartPulse, RefreshCw, Swords, Users, Zap } from "lucide-react";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import type {
   AcademyTechKey,
@@ -35,12 +35,24 @@ import { getExpeditionCooldownSeconds, POLICY_SPECS } from "@/domain/services/po
 import {
   CASTLE_INNER_LAND_PLOTS,
   DEFAULT_INNER_LAND_LEVELS,
+  DEFAULT_INNER_LAND_TYPES,
+  INNER_LAND_CONVERT_GOLD_COST,
+  INNER_LAND_RESOURCE_META,
+  MAX_DAILY_INNER_LAND_TUNTIAN,
+  MAX_INNER_LAND_LEVEL,
+  getInnerLandGarrisonSpec,
+  getInnerLandHourlyProduction,
+  getInnerLandPlotSpec,
   normalizeInnerLandLevels,
+  normalizeInnerLandTypes,
   type CastleInnerLandLevels,
+  type CastleInnerLandTypes,
   type InnerLandPlotId,
+  type InnerLandResourceType,
 } from "@/domain/services/castle-inner-land-policy";
 import type {
   InnerLandBattleResult,
+  InnerLandConvertResult,
   InnerLandTuntianResult,
 } from "@/application/castle-inner-land-engine";
 import {
@@ -67,9 +79,11 @@ interface CastleInteriorModalProps {
   readonly castleExtraLevels?: CastleExtraLevels;
   readonly activeCastleUpgrade?: ActiveCastleUpgrade | null;
   readonly innerLandLevels?: CastleInnerLandLevels;
+  readonly innerLandTypes?: CastleInnerLandTypes;
   readonly tuntianUsed?: number;
   readonly onBattleInnerLand?: (plotId: InnerLandPlotId, squadId: string) => InnerLandBattleResult;
   readonly onExecuteInnerLandTuntian?: (plotId: InnerLandPlotId, squadId: string) => InnerLandTuntianResult;
+  readonly onConvertInnerLand?: (plotId: InnerLandPlotId, targetResourceType: InnerLandResourceType) => InnerLandConvertResult;
   readonly onUpgradeBuilding: (key: BuildingKey) => void;
   readonly onStartCastleSixUpgrade?: (key: CastleSixBuildingKey) => void;
   readonly onInstantFinishCastleUpgrade?: () => void;
@@ -97,14 +111,14 @@ const TRADE_RESOURCES: ReadonlyArray<{
   { key: "STONE", label: "석재" },
 ];
 
-/** 신규 16:9 풀스크린 내성 파노라마(castle-interior.jpg?v=3) 위 전각 6종 실좌표(%) */
+/** 신규 천하결전식 16:9 풀스크린 내성 파노라마(castle-interior.jpg?v=4) 위 전각 6종 실좌표(%) */
 const PANORAMA_BUILDING_POS: Readonly<Record<CastleSixBuildingKey, { readonly x: number; readonly y: number }>> = {
-  hall: { x: 46, y: 22 },
-  barracks: { x: 21, y: 43 },
-  academy: { x: 79, y: 44 },
-  warehouse: { x: 20, y: 73 },
-  market: { x: 40, y: 78 },
-  wall: { x: 76, y: 74 },
+  hall: { x: 41, y: 22 },
+  barracks: { x: 17, y: 40 },
+  academy: { x: 75, y: 22 },
+  warehouse: { x: 18, y: 71 },
+  market: { x: 38, y: 72 },
+  wall: { x: 80, y: 69 },
 };
 
 function activeUpgradeUpgradeLabel(u: ActiveCastleUpgrade): string {
@@ -114,18 +128,22 @@ function activeUpgradeUpgradeLabel(u: ActiveCastleUpgrade): string {
 export function CastleInteriorModal({
   season, player, squads = [], activeMarches = [], activeExpedition = null, generals = [], equipments = [], isPending, defaultTab = "CASTLE", lastExpedition,
   castleExtraLevels = { academy: 1, market: 1 }, activeCastleUpgrade = null,
-  innerLandLevels = DEFAULT_INNER_LAND_LEVELS, tuntianUsed = 0, onBattleInnerLand, onExecuteInnerLandTuntian,
+  innerLandLevels = DEFAULT_INNER_LAND_LEVELS, innerLandTypes = DEFAULT_INNER_LAND_TYPES, tuntianUsed = 0, onBattleInnerLand, onExecuteInnerLandTuntian, onConvertInnerLand,
   onUpgradeBuilding, onStartCastleSixUpgrade, onInstantFinishCastleUpgrade, onRecruitTroops, onEmergencyDraft, onHealWounded, onMarketTrade, onRunExpedition,
   onSetPolicy, onCollectTax, onAssignOfficer, onResearchAcademy, onForgeOrEnhance, onOpenRelocation, onClose: _onClose,
 }: CastleInteriorModalProps) {
   const [tab, setTab] = useState<"CASTLE" | "INNER_LAND" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">(defaultTab);
   const [selectedKey, setSelectedKey] = useState<CastleSixBuildingKey>("hall");
+  const [selectedPanoramaPlotId, setSelectedPanoramaPlotId] = useState<InnerLandPlotId | null>(null);
   const [focusInnerPlotId, setFocusInnerPlotId] = useState<InnerLandPlotId | null>(null);
   const nowMs = useSharedNowMs(500);
   const [sellType, setSellType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("WOOD");
   const [buyType, setBuyType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("IRON");
   const [sellAmount, setSellAmount] = useState<number>(1000);
   const normalizedInnerLevels = normalizeInnerLandLevels(innerLandLevels);
+  const normalizedInnerTypes = normalizeInnerLandTypes(innerLandTypes);
+  const selectedPanoramaPlot = selectedPanoramaPlotId ? getInnerLandPlotSpec(selectedPanoramaPlotId, normalizedInnerTypes) : null;
+  const quickIdleSquad = squads.find((s) => s.status === "IDLE" && s.troopsCount > 0) ?? squads[0] ?? null;
 
   const spec = CASTLE_SIX_BUILDINGS.find((b) => b.key === selectedKey) ?? CASTLE_SIX_BUILDINGS[0]!;
   const level = getCastleBuildingLevel(player, selectedKey, castleExtraLevels);
@@ -174,7 +192,7 @@ export function CastleInteriorModal({
       <div className="absolute inset-0">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/assets/scenes/castle-interior.jpg?v=3"
+          src="/assets/scenes/castle-interior.jpg?v=4"
           alt="주성 내성 전경"
           className={`h-full w-full object-cover transition duration-300 ${tab === "CASTLE" ? "brightness-100" : "scale-[1.02] brightness-[0.38] blur-[2px]"}`}
         />
@@ -304,7 +322,7 @@ export function CastleInteriorModal({
               player.resources.wood >= bPlan.wood &&
               player.resources.iron >= bPlan.iron &&
               player.resources.stone >= bPlan.stone;
-            const isSelected = selectedKey === b.key;
+            const isSelected = selectedPanoramaPlotId === null && selectedKey === b.key;
             const isUpgradingThis = activeCastleUpgrade?.buildingKey === b.key;
             const pos = PANORAMA_BUILDING_POS[b.key];
             return (
@@ -314,6 +332,7 @@ export function CastleInteriorModal({
                 style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
                 onClick={() => {
                   soundEngine.playClick();
+                  setSelectedPanoramaPlotId(null);
                   setSelectedKey(b.key);
                 }}
                 className={`group absolute -translate-x-1/2 -translate-y-1/2 rounded-[4px] border px-3 py-1.5 text-xs font-black shadow-[0_6px_20px_rgba(0,0,0,0.72)] backdrop-blur-md transition-all ${
@@ -340,10 +359,12 @@ export function CastleInteriorModal({
             );
           })}
 
-          {/* 천하결전식 내성 개간 토지 8필지 바로가기 마커 */}
-          {CASTLE_INNER_LAND_PLOTS.map((plot) => {
+          {/* 천하결전식 내성 개간 토지 8필지 직접 클릭 에셋 마커 */}
+          {CASTLE_INNER_LAND_PLOTS.map((basePlot) => {
+            const plot = getInnerLandPlotSpec(basePlot.id, normalizedInnerTypes);
             const lv = normalizedInnerLevels[plot.id] ?? 0;
             const isReclaimed = lv > 0;
+            const isSelectedPlot = selectedPanoramaPlotId === plot.id;
             return (
               <button
                 key={plot.id}
@@ -351,13 +372,15 @@ export function CastleInteriorModal({
                 style={{ left: `${plot.panoramaX}%`, top: `${plot.panoramaY}%` }}
                 onClick={() => {
                   soundEngine.playClick();
+                  setSelectedPanoramaPlotId(plot.id);
                   setFocusInnerPlotId(plot.id);
-                  setTab("INNER_LAND");
                 }}
                 className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-[4px] border px-2 py-1 text-[10.5px] font-black shadow-[0_6px_18px_rgba(0,0,0,0.68)] backdrop-blur-md transition-all ${
-                  isReclaimed
-                    ? "border-emerald-400/75 bg-[#0F241D]/90 text-emerald-100 hover:scale-105"
-                    : "animate-castle-hotspot-pulse border-dashed border-[#FACC15]/85 bg-[#1D1910]/85 text-[#FEF08A] hover:scale-105 hover:bg-[#2A2315]/95"
+                  isSelectedPlot
+                    ? "tactics-btn-gold scale-110 border-[#FFF3C4] ring-2 ring-[#FACC15]/80"
+                    : isReclaimed
+                      ? "border-emerald-400/75 bg-[#0F241D]/90 text-emerald-100 hover:scale-105"
+                      : "animate-castle-hotspot-pulse border-dashed border-[#FACC15]/85 bg-[#1D1910]/85 text-[#FEF08A] hover:scale-105 hover:bg-[#2A2315]/95"
                 }`}
               >
                 <span className="flex items-center gap-1 whitespace-nowrap">
@@ -365,13 +388,13 @@ export function CastleInteriorModal({
                     <>
                       <span>{plot.icon}</span>
                       <span>{plot.shortName}</span>
-                      <span className="rounded bg-emerald-950 px-1 py-px font-mono text-[9.5px] text-emerald-300">
+                      <span className={`rounded px-1 py-px font-mono text-[9.5px] ${isSelectedPlot ? "bg-black/25 text-slate-950" : "bg-emerald-950 text-emerald-300"}`}>
                         Lv.{lv}
                       </span>
                     </>
                   ) : (
                     <>
-                      <Hammer className="h-3 w-3 text-[#FACC15]" />
+                      <Hammer className={`h-3 w-3 ${isSelectedPlot ? "text-slate-950" : "text-[#FACC15]"}`} />
                       <span>{plot.shortName}</span>
                     </>
                   )}
@@ -380,9 +403,106 @@ export function CastleInteriorModal({
             );
           })}
 
-          {/* 하단 플로팅 전각 증축 / 빠른 징병 독 (파노라마 시야 보존) */}
+          {/* 하단 플로팅 전각 증축 / 내성 토지 즉시 개간·둔전·변환 독 (파노라마 시야 보존) */}
           <div className="absolute inset-x-3 bottom-3 z-20 mx-auto max-w-5xl rounded-[6px] border border-[#D4AF37]/60 bg-[#101620]/90 px-4 py-3 shadow-[0_14px_40px_rgba(0,0,0,0.85)] backdrop-blur-md">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              {selectedPanoramaPlot ? (
+                (() => {
+                  const plotLv = normalizedInnerLevels[selectedPanoramaPlot.id] ?? 0;
+                  const isPlotMax = plotLv >= MAX_INNER_LAND_LEVEL;
+                  const nextLv = Math.min(MAX_INNER_LAND_LEVEL, plotLv + 1);
+                  const nextStage = getInnerLandGarrisonSpec(selectedPanoramaPlot, nextLv);
+                  const curProd = getInnerLandHourlyProduction(plotLv);
+                  const nextProd = getInnerLandHourlyProduction(nextLv);
+                  const tuntianRemaining = Math.max(0, MAX_DAILY_INNER_LAND_TUNTIAN - tuntianUsed);
+                  const otherResources = (["FOOD", "WOOD", "STONE", "IRON"] as const).filter(
+                    (r) => r !== selectedPanoramaPlot.resourceType
+                  );
+                  return (
+                    <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-base">{selectedPanoramaPlot.icon}</span>
+                          <span className="text-sm font-black text-[#FFF7E2]">{selectedPanoramaPlot.name}</span>
+                          <span className="rounded border border-emerald-400/55 bg-emerald-950/70 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-200">
+                            {plotLv > 0 ? `Lv.${plotLv}/${MAX_INNER_LAND_LEVEL}` : "미개간 황무지"}
+                          </span>
+                          {plotLv > 0 && (
+                            <span className="font-mono text-[11px] font-bold text-amber-200">
+                              +{curProd.toLocaleString()}/h
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[#C8D1DC]">
+                          {isPlotMax
+                            ? "최고 레벨 달성 · 둔전 및 자원 변환으로 맞춤 자원 생산 가능"
+                            : `다음 Lv.${nextLv} 개간 수비군 ${nextStage.troops.toLocaleString()}명 · 승리 시 +${nextProd.toLocaleString()}/h · 무장 EXP +${nextStage.winExp}`}
+                        </p>
+                        {plotLv > 0 && onConvertInnerLand && (
+                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                            <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#DFC186]">
+                              <RefreshCw className="h-3 w-3" />
+                              변환(금화 {INNER_LAND_CONVERT_GOLD_COST}):
+                            </span>
+                            {otherResources.map((resKey) => {
+                              const meta = INNER_LAND_RESOURCE_META[resKey];
+                              return (
+                                <button
+                                  key={resKey}
+                                  type="button"
+                                  disabled={isPending || player.resources.gold < INNER_LAND_CONVERT_GOLD_COST}
+                                  onClick={() => onConvertInnerLand(selectedPanoramaPlot.id, resKey)}
+                                  className="rounded border border-sky-400/45 bg-sky-950/65 px-2 py-0.5 text-[10.5px] font-bold text-sky-100 hover:bg-sky-900/80 disabled:opacity-40"
+                                >
+                                  {meta.icon}{meta.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {!isPlotMax && onBattleInnerLand && (
+                          <button
+                            type="button"
+                            disabled={isPending || !quickIdleSquad}
+                            onClick={() => {
+                              if (quickIdleSquad) onBattleInnerLand(selectedPanoramaPlot.id, quickIdleSquad.id);
+                            }}
+                            className="tactics-btn-gold inline-flex items-center gap-1 rounded-[3px] px-3 py-2 text-xs font-black disabled:opacity-40"
+                          >
+                            <Swords className="h-3.5 w-3.5" />
+                            Lv.{nextLv} 개간
+                          </button>
+                        )}
+                        {plotLv > 0 && onExecuteInnerLandTuntian && (
+                          <button
+                            type="button"
+                            disabled={isPending || !quickIdleSquad || tuntianRemaining <= 0}
+                            onClick={() => {
+                              if (quickIdleSquad) onExecuteInnerLandTuntian(selectedPanoramaPlot.id, quickIdleSquad.id);
+                            }}
+                            className="rounded-[3px] border border-emerald-400/60 bg-emerald-950/75 px-3 py-2 text-xs font-black text-emerald-100 hover:bg-emerald-900/80 disabled:opacity-40"
+                          >
+                            둔전 ({tuntianRemaining}/{MAX_DAILY_INNER_LAND_TUNTIAN})
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            setFocusInnerPlotId(selectedPanoramaPlot.id);
+                            setTab("INNER_LAND");
+                          }}
+                          className="rounded-[3px] border border-[#DFC186]/55 bg-[#1B2432] px-3 py-2 text-xs font-bold text-[#FEF08A] hover:bg-[#253143]"
+                        >
+                          전체 관리
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : (
                 <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
                   <div className="space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
@@ -436,6 +556,7 @@ export function CastleInteriorModal({
                     </button>
                   </div>
                 </div>
+              )}
 
               {/* 빠른 예비병 징병 · 부상병 치료 바 */}
               <div className="flex flex-wrap items-center gap-2 border-t border-[#4A5B6E]/45 pt-2 lg:border-l lg:border-t-0 lg:pl-3 lg:pt-0">
@@ -501,6 +622,8 @@ export function CastleInteriorModal({
           {tab === "INNER_LAND" && onBattleInnerLand && onExecuteInnerLandTuntian && (
             <CastleInnerLandPanel
               innerLandLevels={normalizedInnerLevels}
+              innerLandTypes={normalizedInnerTypes}
+              playerGold={player.resources.gold}
               tuntianUsed={tuntianUsed}
               squads={squads}
               activeMarches={activeMarches}
@@ -508,6 +631,7 @@ export function CastleInteriorModal({
               initialSelectedPlotId={focusInnerPlotId}
               onBattleInnerLand={onBattleInnerLand}
               onExecuteTuntian={onExecuteInnerLandTuntian}
+              onConvertInnerLand={onConvertInnerLand}
             />
           )}
           {tab === "OFFICERS" && onCollectTax && onAssignOfficer && (

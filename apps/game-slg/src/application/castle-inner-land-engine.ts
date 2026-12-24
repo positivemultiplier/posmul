@@ -11,10 +11,14 @@ import {
   getInnerLandHourlyProduction,
   getInnerLandPlotSpec,
   getInnerLandTuntianReward,
+  INNER_LAND_CONVERT_GOLD_COST,
+  INNER_LAND_RESOURCE_META,
   MAX_DAILY_INNER_LAND_TUNTIAN,
   MAX_INNER_LAND_LEVEL,
   normalizeInnerLandLevels,
+  normalizeInnerLandTypes,
   type CastleInnerLandLevels,
+  type CastleInnerLandTypes,
   type InnerLandPlotId,
   type InnerLandResourceType,
 } from "@/domain/services/castle-inner-land-policy";
@@ -40,6 +44,7 @@ export interface InnerLandOverlayLedger {
     readonly stone: number;
     readonly iron: number;
   };
+  readonly goldSpent: number;
   readonly generalExpBonus: Readonly<Record<string, number>>;
   readonly generalStaminaSpent: Readonly<Record<string, number>>;
   readonly squadTroopLoss: Readonly<Record<string, number>>;
@@ -49,6 +54,7 @@ export interface InnerLandOverlayLedger {
 
 export const EMPTY_INNER_LAND_LEDGER: InnerLandOverlayLedger = {
   resourceBonus: { food: 0, wood: 0, stone: 0, iron: 0 },
+  goldSpent: 0,
   generalExpBonus: {},
   generalStaminaSpent: {},
   squadTroopLoss: {},
@@ -87,6 +93,19 @@ export interface InnerLandTuntianResult {
   readonly resourceType?: InnerLandResourceType;
   readonly gainedResource?: number;
   readonly generalGrowth?: ReadonlyArray<InnerLandGeneralGrowthItem>;
+  readonly message?: string;
+}
+
+export interface InnerLandConvertResult {
+  readonly ok: boolean;
+  readonly error?: string;
+  readonly snapshot?: WorldSnapshotDto;
+  readonly innerLandTypes?: CastleInnerLandTypes;
+  readonly plotId?: InnerLandPlotId;
+  readonly fromType?: InnerLandResourceType;
+  readonly toType?: InnerLandResourceType;
+  readonly goldCost?: number;
+  readonly plotLevel?: number;
   readonly message?: string;
 }
 
@@ -170,12 +189,11 @@ function addResourceByType(
 
 /**
  * 천하결전식 내성 토지 개간 전투 (행군 0초 · v3 단일 전투 엔진 직결)
- * - 승리 시: 토지 레벨 +1, 시간당 자원 생산량 영구 증가, 즉시 전리품 지급, 출전 무장 EXP & 레벨업, v3 전보 기록
- * - 패배 시: 병력·체력 손실 반영 + 패배 위로 EXP(45%) 지급 + v3 전보 기록
  */
 export function resolveInnerCastleLandBattle(params: {
   readonly snapshot: WorldSnapshotDto;
   readonly innerLandLevels?: Partial<CastleInnerLandLevels> | null;
+  readonly innerLandTypes?: Partial<CastleInnerLandTypes> | null;
   readonly plotId: InnerLandPlotId;
   readonly squadId: string;
   readonly nowMs?: number;
@@ -185,7 +203,8 @@ export function resolveInnerCastleLandBattle(params: {
   if (!basePlayer) return { ok: false, error: "플레이어 정보를 찾을 수 없습니다." };
 
   const levels = normalizeInnerLandLevels(params.innerLandLevels);
-  const plot = getInnerLandPlotSpec(params.plotId);
+  const types = normalizeInnerLandTypes(params.innerLandTypes);
+  const plot = getInnerLandPlotSpec(params.plotId, types);
   const curLv = levels[plot.id] ?? 0;
   if (curLv >= MAX_INNER_LAND_LEVEL) {
     return { ok: false, error: `${plot.name}은(는) 이미 최고 등급(Lv.${MAX_INNER_LAND_LEVEL})입니다.` };
@@ -244,12 +263,7 @@ export function resolveInnerCastleLandBattle(params: {
   const woundedAdd = sim.woundedRecovered;
 
   const nextSquads = params.snapshot.mySquads.map((s) =>
-    s.id === squad.id
-      ? {
-          ...s,
-          troopsCount: nextTroops,
-        }
-      : s
+    s.id === squad.id ? { ...s, troopsCount: nextTroops } : s
   );
 
   const expGain = isWin ? garrison.winExp : garrison.loseExp;
@@ -364,11 +378,11 @@ export function resolveInnerCastleLandBattle(params: {
 
 /**
  * 천하결전식 내성 토지 둔전(屯田) 실행
- * - 개간된 내성 토지(Lv.1+)에서 즉시 대량 자원 수급 + 지정 부대 무장 훈련 경험치 지급
  */
 export function executeInnerCastleLandTuntian(params: {
   readonly snapshot: WorldSnapshotDto;
   readonly innerLandLevels?: Partial<CastleInnerLandLevels> | null;
+  readonly innerLandTypes?: Partial<CastleInnerLandTypes> | null;
   readonly tuntianUsed?: number;
   readonly plotId: InnerLandPlotId;
   readonly squadId: string;
@@ -387,7 +401,8 @@ export function executeInnerCastleLandTuntian(params: {
   }
 
   const levels = normalizeInnerLandLevels(params.innerLandLevels);
-  const plot = getInnerLandPlotSpec(params.plotId);
+  const types = normalizeInnerLandTypes(params.innerLandTypes);
+  const plot = getInnerLandPlotSpec(params.plotId, types);
   const curLv = levels[plot.id] ?? 0;
   if (curLv <= 0) {
     return { ok: false, error: `${plot.name}을(를) 먼저 Lv.1 이상 개간해야 둔전할 수 있습니다.` };
@@ -446,24 +461,135 @@ export function executeInnerCastleLandTuntian(params: {
 }
 
 /**
- * 3초 서버 폴링(refreshWorld) 시에도 내성 토지 개간 산출·전리품·무장 EXP/레벨업·체력·전보가 덮어쓰이지 않도록 보존
+ * 천하결전식 내성 토지 자원 변환 (예: Lv.3 벌목장(목재) → Lv.3 둔전(식량))
+ * - 개간 레벨(Lv.1~6)을 그대로 유지한 채 시간당 산출 및 둔전 자원 종류만 즉시 교체
+ */
+export function convertInnerCastleLandResource(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly innerLandLevels?: Partial<CastleInnerLandLevels> | null;
+  readonly innerLandTypes?: Partial<CastleInnerLandTypes> | null;
+  readonly plotId: InnerLandPlotId;
+  readonly targetResourceType: InnerLandResourceType;
+  readonly nowMs?: number;
+}): InnerLandConvertResult {
+  const nowMs = params.nowMs ?? Date.now();
+  const basePlayer = params.snapshot.myPlayer;
+  if (!basePlayer) return { ok: false, error: "플레이어 정보를 찾을 수 없습니다." };
+
+  const levels = normalizeInnerLandLevels(params.innerLandLevels);
+  const types = normalizeInnerLandTypes(params.innerLandTypes);
+  const curLv = levels[params.plotId] ?? 0;
+  if (curLv <= 0) {
+    return { ok: false, error: "Lv.1 이상 개간한 내성 토지만 자원을 변환할 수 있습니다." };
+  }
+
+  const fromType = types[params.plotId];
+  if (fromType === params.targetResourceType) {
+    return { ok: false, error: "이미 해당 자원을 생산 중인 토지입니다." };
+  }
+
+  const speedMult = Math.max(1, params.snapshot.season.speedMultiplier ?? 1);
+  const syncedPlayer = syncGuestPlayerResources(basePlayer, nowMs, speedMult);
+  if (syncedPlayer.resources.gold < INNER_LAND_CONVERT_GOLD_COST) {
+    return {
+      ok: false,
+      error: `금화가 부족합니다 (필요: ${INNER_LAND_CONVERT_GOLD_COST}, 보유: ${Math.floor(syncedPlayer.resources.gold)}).`,
+    };
+  }
+
+  const nextTypes: CastleInnerLandTypes = {
+    ...types,
+    [params.plotId]: params.targetResourceType,
+  };
+  const prod = getInnerLandHourlyProduction(curLv);
+  const nextHourly = {
+    ...syncedPlayer.hourlyRates,
+    food:
+      syncedPlayer.hourlyRates.food +
+      (params.targetResourceType === "FOOD" ? prod : 0) -
+      (fromType === "FOOD" ? prod : 0),
+    wood:
+      syncedPlayer.hourlyRates.wood +
+      (params.targetResourceType === "WOOD" ? prod : 0) -
+      (fromType === "WOOD" ? prod : 0),
+    stone:
+      syncedPlayer.hourlyRates.stone +
+      (params.targetResourceType === "STONE" ? prod : 0) -
+      (fromType === "STONE" ? prod : 0),
+    iron:
+      syncedPlayer.hourlyRates.iron +
+      (params.targetResourceType === "IRON" ? prod : 0) -
+      (fromType === "IRON" ? prod : 0),
+  };
+
+  const nextPlayer = {
+    ...syncedPlayer,
+    resources: {
+      ...syncedPlayer.resources,
+      gold: Math.max(0, syncedPlayer.resources.gold - INNER_LAND_CONVERT_GOLD_COST),
+    },
+    hourlyRates: {
+      ...nextHourly,
+      food: Math.max(0, nextHourly.food),
+      wood: Math.max(0, nextHourly.wood),
+      stone: Math.max(0, nextHourly.stone),
+      iron: Math.max(0, nextHourly.iron),
+    },
+  };
+
+  const fromMeta = INNER_LAND_RESOURCE_META[fromType];
+  const toMeta = INNER_LAND_RESOURCE_META[params.targetResourceType];
+
+  return {
+    ok: true,
+    snapshot: { ...params.snapshot, myPlayer: nextPlayer },
+    innerLandTypes: nextTypes,
+    plotId: params.plotId,
+    fromType,
+    toType: params.targetResourceType,
+    goldCost: INNER_LAND_CONVERT_GOLD_COST,
+    plotLevel: curLv,
+    message: `🔄 ${fromMeta.icon}${fromMeta.label} → ${toMeta.icon}${toMeta.label} 변환 완료! (Lv.${curLv} 유지 · ${toMeta.label} +${prod.toLocaleString()}/h)`,
+  };
+}
+
+/**
+ * 3초 서버 폴링(refreshWorld) 시에도 내성 토지 개간 산출·전리품·자원 변환·무장 EXP/레벨업·체력·전보 보존
  */
 export function applyInnerLandOverlayToSnapshot(
   snapshot: WorldSnapshotDto,
   innerLandLevels: CastleInnerLandLevels,
+  innerLandTypes: CastleInnerLandTypes,
   ledger: InnerLandOverlayLedger
 ): WorldSnapshotDto {
   const player = snapshot.myPlayer;
   if (!player) return snapshot;
 
-  const hourlyBonus = computeInnerLandTotalHourlyRates(innerLandLevels);
-  const hasAnyHourly = hourlyBonus.food > 0 || hourlyBonus.wood > 0 || hourlyBonus.stone > 0 || hourlyBonus.iron > 0;
-  const hasAnyRes = ledger.resourceBonus.food > 0 || ledger.resourceBonus.wood > 0 || ledger.resourceBonus.stone > 0 || ledger.resourceBonus.iron > 0;
+  const hourlyBonus = computeInnerLandTotalHourlyRates(innerLandLevels, innerLandTypes);
+  const hasAnyHourly =
+    hourlyBonus.food > 0 ||
+    hourlyBonus.wood > 0 ||
+    hourlyBonus.stone > 0 ||
+    hourlyBonus.iron > 0;
+  const hasAnyRes =
+    ledger.resourceBonus.food > 0 ||
+    ledger.resourceBonus.wood > 0 ||
+    ledger.resourceBonus.stone > 0 ||
+    ledger.resourceBonus.iron > 0 ||
+    ledger.goldSpent > 0;
   const hasAnyExp = Object.keys(ledger.generalExpBonus).length > 0;
   const hasAnyStamina = Object.keys(ledger.generalStaminaSpent).length > 0;
   const hasAnyLoss = Object.keys(ledger.squadTroopLoss).length > 0;
   const hasAnyReport = ledger.battleReports.length > 0;
-  if (!hasAnyHourly && !hasAnyRes && !hasAnyExp && !hasAnyStamina && !hasAnyLoss && !hasAnyReport && ledger.woundedBonus <= 0) {
+  if (
+    !hasAnyHourly &&
+    !hasAnyRes &&
+    !hasAnyExp &&
+    !hasAnyStamina &&
+    !hasAnyLoss &&
+    !hasAnyReport &&
+    ledger.woundedBonus <= 0
+  ) {
     return snapshot;
   }
 
@@ -475,6 +601,7 @@ export function applyInnerLandOverlayToSnapshot(
       wood: addResourceRespectingCap(player.resources.wood, ledger.resourceBonus.wood, player.storageCap).next,
       stone: addResourceRespectingCap(player.resources.stone, ledger.resourceBonus.stone, player.storageCap).next,
       iron: addResourceRespectingCap(player.resources.iron, ledger.resourceBonus.iron, player.storageCap).next,
+      gold: Math.max(0, player.resources.gold - Math.max(0, ledger.goldSpent)),
     },
     hourlyRates: {
       ...player.hourlyRates,

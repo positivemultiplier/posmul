@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Film, Shield, Sparkles, Sprout, Swords, Trophy } from "lucide-react";
+import { ArrowRightLeft, Film, Shield, Sparkles, Sprout, Swords, Trophy } from "lucide-react";
 import type {
   InnerLandBattleResult,
+  InnerLandConvertResult,
   InnerLandTuntianResult,
 } from "@/application/castle-inner-land-engine";
 import type {
@@ -14,14 +15,21 @@ import type {
 import {
   CASTLE_INNER_LAND_PLOTS,
   computeInnerLandTotalHourlyRates,
+  DEFAULT_INNER_LAND_TYPES,
   getInnerLandGarrisonSpec,
   getInnerLandHourlyProduction,
+  getInnerLandPlotSpec,
   getInnerLandTuntianReward,
+  INNER_LAND_CONVERT_GOLD_COST,
+  INNER_LAND_RESOURCE_META,
   MAX_DAILY_INNER_LAND_TUNTIAN,
   MAX_INNER_LAND_LEVEL,
   normalizeInnerLandLevels,
+  normalizeInnerLandTypes,
   type CastleInnerLandLevels,
+  type CastleInnerLandTypes,
   type InnerLandPlotId,
+  type InnerLandResourceType,
 } from "@/domain/services/castle-inner-land-policy";
 import type { CombatV3Result } from "@/domain/services/combat-v2-engine";
 import {
@@ -34,6 +42,8 @@ import { BattleReplayTheaterModal } from "./battle-lab/replay/BattleReplayTheate
 
 interface CastleInnerLandPanelProps {
   readonly innerLandLevels: CastleInnerLandLevels;
+  readonly innerLandTypes?: CastleInnerLandTypes;
+  readonly playerGold?: number;
   readonly tuntianUsed: number;
   readonly squads: ReadonlyArray<SquadEntity>;
   readonly activeMarches: ReadonlyArray<MarchEntity>;
@@ -47,6 +57,10 @@ interface CastleInnerLandPanelProps {
     plotId: InnerLandPlotId,
     squadId: string
   ) => InnerLandTuntianResult;
+  readonly onConvertInnerLand?: (
+    plotId: InnerLandPlotId,
+    targetResourceType: InnerLandResourceType
+  ) => InnerLandConvertResult;
 }
 
 function getCounterBadge(attacker: TroopType, defender: TroopType): {
@@ -74,6 +88,8 @@ function getCounterBadge(attacker: TroopType, defender: TroopType): {
 
 export function CastleInnerLandPanel({
   innerLandLevels,
+  innerLandTypes = DEFAULT_INNER_LAND_TYPES,
+  playerGold = 0,
   tuntianUsed,
   squads,
   activeMarches,
@@ -81,8 +97,10 @@ export function CastleInnerLandPanel({
   initialSelectedPlotId = null,
   onBattleInnerLand,
   onExecuteTuntian,
+  onConvertInnerLand,
 }: CastleInnerLandPanelProps) {
   const levels = useMemo(() => normalizeInnerLandLevels(innerLandLevels), [innerLandLevels]);
+  const types = useMemo(() => normalizeInnerLandTypes(innerLandTypes), [innerLandTypes]);
   const [selectedPlotId, setSelectedPlotId] = useState<InnerLandPlotId>(
     initialSelectedPlotId ?? "food_1"
   );
@@ -107,9 +125,7 @@ export function CastleInnerLandPanel({
   const activeSquad =
     squads.find((s) => s.id === selectedSquadId) ?? squads[0] ?? null;
 
-  const selectedPlot =
-    CASTLE_INNER_LAND_PLOTS.find((p) => p.id === selectedPlotId) ??
-    CASTLE_INNER_LAND_PLOTS[0]!;
+  const selectedPlot = getInnerLandPlotSpec(selectedPlotId, types);
   const curLv = levels[selectedPlot.id] ?? 0;
   const isMaxLv = curLv >= MAX_INNER_LAND_LEVEL;
   const nextGarrison = !isMaxLv
@@ -118,7 +134,7 @@ export function CastleInnerLandPanel({
   const tuntianReward = curLv > 0 ? getInnerLandTuntianReward(curLv) : null;
   const remainingTuntian = Math.max(0, MAX_DAILY_INNER_LAND_TUNTIAN - tuntianUsed);
 
-  const totalRates = useMemo(() => computeInnerLandTotalHourlyRates(levels), [levels]);
+  const totalRates = useMemo(() => computeInnerLandTotalHourlyRates(levels, types), [levels, types]);
   const reclaimedCount = useMemo(
     () => Object.values(levels).filter((v) => v > 0).length,
     [levels]
@@ -178,7 +194,8 @@ export function CastleInnerLandPanel({
 
       {/* 8필지 내성 토지 그리드 */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {CASTLE_INNER_LAND_PLOTS.map((plot) => {
+        {CASTLE_INNER_LAND_PLOTS.map((basePlot) => {
+          const plot = getInnerLandPlotSpec(basePlot.id, types);
           const lv = levels[plot.id] ?? 0;
           const isSelected = plot.id === selectedPlot.id;
           const curProd = getInnerLandHourlyProduction(lv);
@@ -382,6 +399,39 @@ export function CastleInnerLandPanel({
                 <span className="font-mono font-black text-sky-200">
                   +{tuntianReward.generalExp} EXP
                 </span>
+              </div>
+            )}
+
+            {curLv > 0 && onConvertInnerLand && (
+              <div className="rounded border border-[#D4AF37]/40 bg-[#18202B] px-2.5 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-black text-[#FEF08A]">
+                    <ArrowRightLeft className="h-3.5 w-3.5" />
+                    토지 자원 변환 (Lv.{curLv} 유지 · 금화 {INNER_LAND_CONVERT_GOLD_COST})
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {(["FOOD", "WOOD", "STONE", "IRON"] as const)
+                      .filter((r) => r !== selectedPlot.resourceType)
+                      .map((r) => {
+                        const meta = INNER_LAND_RESOURCE_META[r];
+                        const canAfford = playerGold >= INNER_LAND_CONVERT_GOLD_COST;
+                        return (
+                          <button
+                            key={r}
+                            type="button"
+                            disabled={!canAfford}
+                            onClick={() => {
+                              soundEngine.playClick();
+                              onConvertInnerLand(selectedPlot.id, r);
+                            }}
+                            className="rounded border border-[#BDA06E]/55 bg-[#121924] px-2 py-1 text-[10.5px] font-bold text-[#F5ECD8] transition hover:border-[#FACC15] hover:bg-[#242016] disabled:opacity-40"
+                          >
+                            {meta.icon} {meta.label}으로
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
               </div>
             )}
           </div>

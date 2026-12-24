@@ -2,11 +2,14 @@ import {
   CASTLE_INNER_LAND_PLOTS,
   computeInnerLandTotalHourlyRates,
   DEFAULT_INNER_LAND_LEVELS,
+  DEFAULT_INNER_LAND_TYPES,
   getInnerLandGarrisonSpec,
   getInnerLandHourlyProduction,
+  getInnerLandPlotSpec,
   getInnerLandTuntianReward,
   MAX_INNER_LAND_LEVEL,
   normalizeInnerLandLevels,
+  normalizeInnerLandTypes,
 } from "../services/castle-inner-land-policy";
 
 describe("천하결전식 내성 토지(Inner Castle Land) 도메인 정책", () => {
@@ -16,6 +19,7 @@ describe("천하결전식 내성 토지(Inner Castle Land) 도메인 정책", ()
     for (const p of CASTLE_INNER_LAND_PLOTS) {
       byRes[p.resourceType] += 1;
       expect(DEFAULT_INNER_LAND_LEVELS[p.id]).toBe(0);
+      expect(DEFAULT_INNER_LAND_TYPES[p.id]).toBe(p.resourceType);
     }
     expect(byRes).toEqual({ FOOD: 2, WOOD: 2, STONE: 2, IRON: 2 });
   });
@@ -38,19 +42,28 @@ describe("천하결전식 내성 토지(Inner Castle Land) 도메인 정책", ()
     }
   });
 
-  it("개간 레벨 합산 시간당 생산량과 둔전 보상이 정확히 계산된다", () => {
+  it("개간 레벨 합산 시간당 생산량, 둔전 보상, 자원 변환(목재→식량)이 정확히 계산된다", () => {
     const levels = normalizeInnerLandLevels({
       food_1: 2,
-      food_2: 1,
+      wood_1: 3,
       stone_1: 4,
-      iron_1: 99, // MAX_INNER_LAND_LEVEL(6)으로 클램프
+      iron_1: 99,
     });
     expect(levels.iron_1).toBe(MAX_INNER_LAND_LEVEL);
-    const totals = computeInnerLandTotalHourlyRates(levels);
-    expect(totals.food).toBe(getInnerLandHourlyProduction(2) + getInnerLandHourlyProduction(1));
+
+    const convertedTypes = normalizeInnerLandTypes({ wood_1: "FOOD" });
+    const convertedSpec = getInnerLandPlotSpec("wood_1", convertedTypes);
+    expect(convertedSpec.resourceType).toBe("FOOD");
+    expect(convertedSpec.resourceLabel).toBe("식량");
+    expect(convertedSpec.name).toBe("성내 둔전 I");
+
+    const totals = computeInnerLandTotalHourlyRates(levels, convertedTypes);
+    expect(totals.food).toBe(
+      getInnerLandHourlyProduction(2) + getInnerLandHourlyProduction(3)
+    );
+    expect(totals.wood).toBe(0);
     expect(totals.stone).toBe(getInnerLandHourlyProduction(4));
     expect(totals.iron).toBe(getInnerLandHourlyProduction(6));
-    expect(totals.wood).toBe(0);
 
     const tuntianLv3 = getInnerLandTuntianReward(3);
     expect(tuntianLv3.resourceAmount).toBe(1950);

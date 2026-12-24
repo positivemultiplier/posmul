@@ -13,14 +13,17 @@ export type InnerLandPlotId =
   | "iron_2";
 
 export type CastleInnerLandLevels = Readonly<Record<InnerLandPlotId, number>>;
+export type CastleInnerLandTypes = Readonly<Record<InnerLandPlotId, InnerLandResourceType>>;
 
 export interface InnerLandPlotSpec {
   readonly id: InnerLandPlotId;
+  readonly slotIndex: "I" | "II";
   readonly name: string;
   readonly shortName: string;
   readonly resourceType: InnerLandResourceType;
   readonly resourceLabel: string;
   readonly icon: string;
+  /** 신규 16:9 천하결전식 내성 파노라마(castle-interior.jpg?v=4) 실좌표(%) */
   readonly panoramaX: number;
   readonly panoramaY: number;
   readonly maxLevel: number;
@@ -41,6 +44,7 @@ export interface InnerLandGarrisonSpec {
 
 export const MAX_INNER_LAND_LEVEL = 6;
 export const MAX_DAILY_INNER_LAND_TUNTIAN = 5;
+export const INNER_LAND_CONVERT_GOLD_COST = 50;
 
 export const DEFAULT_INNER_LAND_LEVELS: CastleInnerLandLevels = {
   food_1: 0,
@@ -53,98 +57,134 @@ export const DEFAULT_INNER_LAND_LEVELS: CastleInnerLandLevels = {
   iron_2: 0,
 };
 
+export const DEFAULT_INNER_LAND_TYPES: CastleInnerLandTypes = {
+  food_1: "FOOD",
+  food_2: "FOOD",
+  wood_1: "WOOD",
+  wood_2: "WOOD",
+  stone_1: "STONE",
+  stone_2: "STONE",
+  iron_1: "IRON",
+  iron_2: "IRON",
+};
+
+export const INNER_LAND_RESOURCE_META: Readonly<
+  Record<
+    InnerLandResourceType,
+    {
+      readonly label: string;
+      readonly icon: string;
+      readonly plotName: string;
+      readonly shortName: string;
+    }
+  >
+> = {
+  FOOD: { label: "식량", icon: "🌾", plotName: "성내 둔전", shortName: "둔전" },
+  WOOD: { label: "목재", icon: "🪵", plotName: "성내 벌목장", shortName: "벌목" },
+  STONE: { label: "석재", icon: "🪨", plotName: "성내 채석장", shortName: "채석" },
+  IRON: { label: "철광", icon: "⛏", plotName: "성내 철광산", shortName: "철광" },
+};
+
 /**
  * 삼국지: 천하결전(三國：謀定天下) 내성 개간지 레퍼런스 기반 8필지(4자원 × 2필지)
- * - 성 안 공터라 행군 시간 0초 · 길작 불필요 · 외부 약탈 불가
- * - 부대 출정 → v3 전투로 수비군 격파 시 레벨업 + 시간당 생산량 영구 증가 + 출전 무장 EXP 성장
+ * - 신규 16:9 내성 파노라마 이미지(castle-interior.jpg?v=4) 실좌표에 정확히 매핑
+ * - 개간 완료(Lv.1+) 후에는 자원 변환(예: 목재 → 식량)으로 레벨 유지한 채 산출 자원 교체 가능
  */
 export const CASTLE_INNER_LAND_PLOTS: ReadonlyArray<InnerLandPlotSpec> = [
   {
     id: "food_1",
+    slotIndex: "I",
     name: "성내 둔전 I",
     shortName: "둔전 I",
     resourceType: "FOOD",
     resourceLabel: "식량",
     icon: "🌾",
-    panoramaX: 62,
-    panoramaY: 16,
+    panoramaX: 64,
+    panoramaY: 44,
     maxLevel: MAX_INNER_LAND_LEVEL,
   },
   {
     id: "food_2",
+    slotIndex: "II",
     name: "성내 둔전 II",
     shortName: "둔전 II",
     resourceType: "FOOD",
     resourceLabel: "식량",
     icon: "🌾",
-    panoramaX: 70,
-    panoramaY: 20,
+    panoramaX: 74,
+    panoramaY: 55,
     maxLevel: MAX_INNER_LAND_LEVEL,
   },
   {
     id: "wood_1",
+    slotIndex: "I",
     name: "성내 벌목장 I",
     shortName: "벌목 I",
     resourceType: "WOOD",
     resourceLabel: "목재",
     icon: "🪵",
-    panoramaX: 68,
-    panoramaY: 30,
+    panoramaX: 47,
+    panoramaY: 52,
     maxLevel: MAX_INNER_LAND_LEVEL,
   },
   {
     id: "wood_2",
+    slotIndex: "II",
     name: "성내 벌목장 II",
     shortName: "벌목 II",
     resourceType: "WOOD",
     resourceLabel: "목재",
     icon: "🪵",
-    panoramaX: 76,
-    panoramaY: 33,
+    panoramaX: 54,
+    panoramaY: 58,
     maxLevel: MAX_INNER_LAND_LEVEL,
   },
   {
     id: "stone_1",
+    slotIndex: "I",
     name: "성내 채석장 I",
     shortName: "채석 I",
     resourceType: "STONE",
     resourceLabel: "석재",
     icon: "🪨",
-    panoramaX: 52,
-    panoramaY: 56,
+    panoramaX: 57,
+    panoramaY: 70,
     maxLevel: MAX_INNER_LAND_LEVEL,
   },
   {
     id: "stone_2",
+    slotIndex: "II",
     name: "성내 채석장 II",
     shortName: "채석 II",
     resourceType: "STONE",
     resourceLabel: "석재",
     icon: "🪨",
-    panoramaX: 60,
-    panoramaY: 59,
+    panoramaX: 65,
+    panoramaY: 73,
     maxLevel: MAX_INNER_LAND_LEVEL,
   },
   {
     id: "iron_1",
+    slotIndex: "I",
     name: "성내 철광산 I",
     shortName: "철광 I",
     resourceType: "IRON",
     resourceLabel: "철광",
     icon: "⛏",
-    panoramaX: 58,
-    panoramaY: 70,
+    panoramaX: 86,
+    panoramaY: 44,
     maxLevel: MAX_INNER_LAND_LEVEL,
   },
   {
     id: "iron_2",
+    slotIndex: "II",
     name: "성내 철광산 II",
     shortName: "철광 II",
     resourceType: "IRON",
     resourceLabel: "철광",
     icon: "⛏",
-    panoramaX: 66,
-    panoramaY: 72,
+    panoramaX: 92,
+    panoramaY: 52,
     maxLevel: MAX_INNER_LAND_LEVEL,
   },
 ];
@@ -167,8 +207,23 @@ const GARRISON_TITLES_BY_LV: ReadonlyArray<string> = [
 
 const TROOP_CYCLE: ReadonlyArray<TroopType> = ["CAVALRY", "SPEAR", "ARCHER", "SHIELD"];
 
-export function getInnerLandPlotSpec(plotId: InnerLandPlotId): InnerLandPlotSpec {
-  return CASTLE_INNER_LAND_PLOTS.find((p) => p.id === plotId) ?? CASTLE_INNER_LAND_PLOTS[0]!;
+export function getInnerLandPlotSpec(
+  plotId: InnerLandPlotId,
+  types?: Partial<CastleInnerLandTypes> | null
+): InnerLandPlotSpec {
+  const base = CASTLE_INNER_LAND_PLOTS.find((p) => p.id === plotId) ?? CASTLE_INNER_LAND_PLOTS[0]!;
+  if (!types) return base;
+  const activeType = normalizeInnerLandTypes(types)[base.id];
+  if (activeType === base.resourceType) return base;
+  const meta = INNER_LAND_RESOURCE_META[activeType];
+  return {
+    ...base,
+    resourceType: activeType,
+    resourceLabel: meta.label,
+    icon: meta.icon,
+    name: `${meta.plotName} ${base.slotIndex}`,
+    shortName: `${meta.shortName} ${base.slotIndex}`,
+  };
 }
 
 export function getInnerLandHourlyProduction(level: number): number {
@@ -229,19 +284,45 @@ export function normalizeInnerLandLevels(
   };
 }
 
+function isInnerLandResourceType(v: unknown): v is InnerLandResourceType {
+  return v === "FOOD" || v === "WOOD" || v === "STONE" || v === "IRON";
+}
+
+export function normalizeInnerLandTypes(
+  raw?: Partial<Record<string, unknown>> | null
+): CastleInnerLandTypes {
+  const pick = (id: InnerLandPlotId): InnerLandResourceType => {
+    const v = raw?.[id];
+    return isInnerLandResourceType(v) ? v : DEFAULT_INNER_LAND_TYPES[id];
+  };
+  return {
+    food_1: pick("food_1"),
+    food_2: pick("food_2"),
+    wood_1: pick("wood_1"),
+    wood_2: pick("wood_2"),
+    stone_1: pick("stone_1"),
+    stone_2: pick("stone_2"),
+    iron_1: pick("iron_1"),
+    iron_2: pick("iron_2"),
+  };
+}
+
 export function computeInnerLandTotalHourlyRates(
-  levels?: Partial<CastleInnerLandLevels> | null
+  levels?: Partial<CastleInnerLandLevels> | null,
+  types?: Partial<CastleInnerLandTypes> | null
 ): { readonly food: number; readonly wood: number; readonly stone: number; readonly iron: number } {
   const norm = normalizeInnerLandLevels(levels);
+  const normTypes = normalizeInnerLandTypes(types);
   let food = 0;
   let wood = 0;
   let stone = 0;
   let iron = 0;
   for (const plot of CASTLE_INNER_LAND_PLOTS) {
     const prod = getInnerLandHourlyProduction(norm[plot.id]);
-    if (plot.resourceType === "FOOD") food += prod;
-    else if (plot.resourceType === "WOOD") wood += prod;
-    else if (plot.resourceType === "STONE") stone += prod;
+    const resType = normTypes[plot.id];
+    if (resType === "FOOD") food += prod;
+    else if (resType === "WOOD") wood += prod;
+    else if (resType === "STONE") stone += prod;
     else iron += prod;
   }
   return { food, wood, stone, iron };

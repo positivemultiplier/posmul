@@ -5,11 +5,14 @@ import dynamic from "next/dynamic";
 import { CloudMistTransition } from "./CloudMistTransition";
 import type {
   InnerLandBattleResult,
+  InnerLandConvertResult,
   InnerLandTuntianResult,
 } from "@/application/castle-inner-land-engine";
 import type {
   CastleInnerLandLevels,
+  CastleInnerLandTypes,
   InnerLandPlotId,
+  InnerLandResourceType,
 } from "@/domain/services/castle-inner-land-policy";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
@@ -125,9 +128,11 @@ interface GameModalLayerProps {
   readonly castleExtraLevels?: CastleExtraLevels;
   readonly activeCastleUpgrade?: ActiveCastleUpgrade | null;
   readonly innerLandLevels?: CastleInnerLandLevels;
+  readonly innerLandTypes?: CastleInnerLandTypes;
   readonly tuntianUsed?: number;
   readonly onBattleInnerLand?: (plotId: InnerLandPlotId, squadId: string) => InnerLandBattleResult;
   readonly onExecuteInnerLandTuntian?: (plotId: InnerLandPlotId, squadId: string) => InnerLandTuntianResult;
+  readonly onConvertInnerLand?: (plotId: InnerLandPlotId, targetResourceType: InnerLandResourceType) => InnerLandConvertResult;
   readonly onStartCastleSixUpgrade?: (key: CastleSixBuildingKey) => void;
   readonly onInstantFinishCastleUpgrade?: () => void;
   readonly loungeSelection?: SeasonLoungeSelection | null;
@@ -267,9 +272,11 @@ export function GameModalLayer({
   castleExtraLevels,
   activeCastleUpgrade,
   innerLandLevels,
+  innerLandTypes,
   tuntianUsed,
   onBattleInnerLand,
   onExecuteInnerLandTuntian,
+  onConvertInnerLand,
   onStartCastleSixUpgrade,
   onInstantFinishCastleUpgrade,
   loungeSelection = null,
@@ -428,9 +435,11 @@ export function GameModalLayer({
           castleExtraLevels={castleExtraLevels}
           activeCastleUpgrade={activeCastleUpgrade}
           innerLandLevels={innerLandLevels}
+          innerLandTypes={innerLandTypes}
           tuntianUsed={tuntianUsed}
           onBattleInnerLand={onBattleInnerLand}
           onExecuteInnerLandTuntian={onExecuteInnerLandTuntian}
+          onConvertInnerLand={onConvertInnerLand}
           onUpgradeBuilding={onUpgradeBuilding}
           onStartCastleSixUpgrade={onStartCastleSixUpgrade}
           onInstantFinishCastleUpgrade={onInstantFinishCastleUpgrade}

@@ -162,6 +162,10 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
     lastSyncedAt: row.last_synced_at,
     lastSyncedGameSeconds: Number(row.last_synced_game_seconds ?? 0),
     newbieShieldUntil: row.newbie_shield_until,
+    innerLand:
+      b && typeof (b as Record<string, unknown>).inner_land === "object" && (b as Record<string, unknown>).inner_land !== null
+        ? ((b as Record<string, unknown>).inner_land as PlayerEntity["innerLand"])
+        : null,
   };
 }
 

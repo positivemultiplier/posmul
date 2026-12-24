@@ -158,6 +158,13 @@ export interface PlayerEntity {
   /** #4 비공개 테스트 시즌방 코드 · #5 마지막 접속 시각 ISO */
   readonly roomCode?: string | null;
   readonly lastSeenAt?: string | null;
+  /** 천하결전식 내성 토지 DB 영속 상태 (buildings_json.inner_land) */
+  readonly innerLand?: {
+    readonly levels: Record<string, number>;
+    readonly types?: Record<string, string>;
+    readonly tuntianUsed: number;
+    readonly tuntianDayKey: string;
+  } | null;
 }
 
 export interface AllianceEntity {

@@ -411,6 +411,162 @@ export async function preregisterNextSeasonAction(): Promise<ActionResult<WorldS
   }
 }
 
+/** 천하결전식 내성 토지 상태(레벨·자원 변환·일일 둔전) + 자원·무장 성장·부대 병력 Supabase DB 영구 동기화 */
+export async function syncInnerCastleLandAction(input: {
+  readonly levels: Record<string, number>;
+  readonly types: Record<string, string>;
+  readonly tuntianUsed: number;
+  readonly tuntianDayKey: string;
+  readonly resources?: {
+    readonly food: number;
+    readonly wood: number;
+    readonly stone: number;
+    readonly iron: number;
+    readonly gold: number;
+  };
+  readonly hourlyRates?: {
+    readonly food: number;
+    readonly wood: number;
+    readonly stone: number;
+    readonly iron: number;
+  };
+  readonly woundedTroops?: number;
+  readonly generalUpdates?: ReadonlyArray<{
+    readonly pgId: string;
+    readonly level: number;
+    readonly exp: number;
+    readonly stamina: number;
+  }>;
+  readonly squadUpdate?: {
+    readonly squadId: string;
+    readonly troopsCount: number;
+  } | null;
+}): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = z
+      .object({
+        levels: z.record(z.string(), z.number().int().min(0).max(6)),
+        types: z.record(z.string(), z.enum(["FOOD", "WOOD", "STONE", "IRON"])),
+        tuntianUsed: z.number().int().min(0).max(10),
+        tuntianDayKey: z.string().min(8).max(16),
+        resources: z
+          .object({
+            food: z.number().min(0),
+            wood: z.number().min(0),
+            stone: z.number().min(0),
+            iron: z.number().min(0),
+            gold: z.number().min(0),
+          })
+          .optional(),
+        hourlyRates: z
+          .object({
+            food: z.number().min(0),
+            wood: z.number().min(0),
+            stone: z.number().min(0),
+            iron: z.number().min(0),
+          })
+          .optional(),
+        woundedTroops: z.number().int().min(0).optional(),
+        generalUpdates: z
+          .array(
+            z.object({
+              pgId: z.string().uuid(),
+              level: z.number().int().min(1).max(50),
+              exp: z.number().int().min(0),
+              stamina: z.number().int().min(0).max(200),
+            })
+          )
+          .max(6)
+          .optional(),
+        squadUpdate: z
+          .object({
+            squadId: z.string().uuid(),
+            troopsCount: z.number().int().min(0),
+          })
+          .nullable()
+          .optional(),
+      })
+      .safeParse(input);
+    if (!parsed.success) return { ok: false, error: "내성 토지 동기화 입력값이 올바르지 않습니다." };
+
+    const { container, actor, db, player } = await resolveAuthenticatedPlayer();
+    const { data: currentRow } = await db
+      .schema("vertical_game")
+      .from("players")
+      .select("buildings_json")
+      .eq("id", player.id)
+      .maybeSingle();
+
+    const prevBuildings =
+      currentRow?.buildings_json && typeof currentRow.buildings_json === "object"
+        ? (currentRow.buildings_json as Record<string, unknown>)
+        : {};
+    const nextBuildings = {
+      ...prevBuildings,
+      inner_land: {
+        levels: parsed.data.levels,
+        types: parsed.data.types,
+        tuntianUsed: parsed.data.tuntianUsed,
+        tuntianDayKey: parsed.data.tuntianDayKey,
+      },
+    };
+
+    const playerPatch: Record<string, unknown> = {
+      buildings_json: nextBuildings,
+      last_synced_at: new Date().toISOString(),
+    };
+    if (parsed.data.resources) {
+      playerPatch.food = Math.floor(parsed.data.resources.food);
+      playerPatch.wood = Math.floor(parsed.data.resources.wood);
+      playerPatch.stone = Math.floor(parsed.data.resources.stone);
+      playerPatch.iron = Math.floor(parsed.data.resources.iron);
+      playerPatch.gold = Math.floor(parsed.data.resources.gold);
+    }
+    if (parsed.data.hourlyRates) {
+      playerPatch.hourly_food_rate = Math.floor(parsed.data.hourlyRates.food);
+      playerPatch.hourly_wood_rate = Math.floor(parsed.data.hourlyRates.wood);
+      playerPatch.hourly_stone_rate = Math.floor(parsed.data.hourlyRates.stone);
+      playerPatch.hourly_iron_rate = Math.floor(parsed.data.hourlyRates.iron);
+    }
+    if (typeof parsed.data.woundedTroops === "number") {
+      playerPatch.wounded_troops = parsed.data.woundedTroops;
+    }
+
+    const { error: pErr } = await db
+      .schema("vertical_game")
+      .from("players")
+      .update(playerPatch)
+      .eq("id", player.id);
+    if (pErr) return { ok: false, error: pErr.message };
+
+    if (parsed.data.generalUpdates && parsed.data.generalUpdates.length > 0) {
+      await Promise.all(
+        parsed.data.generalUpdates.map((g) =>
+          db
+            .schema("vertical_game")
+            .from("player_generals")
+            .update({ level: g.level, exp: g.exp, stamina: g.stamina })
+            .eq("id", g.pgId)
+            .eq("player_id", player.id)
+        )
+      );
+    }
+
+    if (parsed.data.squadUpdate) {
+      await db
+        .schema("vertical_game")
+        .from("squads")
+        .update({ troops_count: parsed.data.squadUpdate.troopsCount })
+        .eq("id", parsed.data.squadUpdate.squadId)
+        .eq("player_id", player.id);
+    }
+
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
 /** #4: 비공개 테스트 시즌방 생성 (방 코드는 런타임 랜덤 생성 · 레포 미커밋) */
 export async function createPrivateRoomAction(input: {
   name?: string;
