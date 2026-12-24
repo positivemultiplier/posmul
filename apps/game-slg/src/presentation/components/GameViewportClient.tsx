@@ -2198,7 +2198,7 @@ export function GameViewportClient({
             setModal("APPEARANCE");
           }}
           onOpenSettings={() => setModal("SETTINGS")}
-          onOpenAuth={() => setModal("AUTH")}
+          onOpenAuth={() => { setSelectedCoord(null); setModal("AUTH"); }}
           onOpenDevLab={handleToggleDevLab}
           onOpenResetGuest={isGuestPreview ? () => setResetConfirmOpen(true) : undefined}
           onFocusHome={() => snapshot.myPlayer && focusMap(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)}
@@ -3090,23 +3090,25 @@ export function GameViewportClient({
         chronicleBadgeCount={chronicleBadgeCount}
         generalBadgeCount={season1Snapshot.myGenerals.length > 0 ? 1 : 0}
         hideGachaInFirstSession={isFirstSessionActive}
-        onOpenCastle={() => { setCastleDefaultTab("CASTLE"); setModal("CASTLE"); }}
-        onOpenSquad={() => { setSquadDefaultViewMode("SQUAD"); setModal("SQUAD"); }}
-        onOpenGenerals={() => { setSquadDefaultViewMode("WAREHOUSE"); setModal("SQUAD"); }}
-        onOpenTactics={() => setModal("TACTICS")}
-        onOpenTavern={() => setModal("TAVERN")}
-        onOpenExpedition={() => setModal("EXPEDITION")}
-        onOpenDonation={() => setModal("DONATION")}
-        onOpenChronicle={() => openChronicleModal()}
-        onOpenAlliance={() => setModal("ALLIANCE")}
-        onOpenReports={() => setModal("REPORTS")}
-        onOpenBackpack={() => setModal("BACKPACK")}
+        onOpenCastle={() => { setSelectedCoord(null); setCastleDefaultTab("CASTLE"); setModal("CASTLE"); }}
+        onOpenSquad={() => { setSelectedCoord(null); setSquadDefaultViewMode("SQUAD"); setModal("SQUAD"); }}
+        onOpenGenerals={() => { setSelectedCoord(null); setSquadDefaultViewMode("WAREHOUSE"); setModal("SQUAD"); }}
+        onOpenTactics={() => { setSelectedCoord(null); setModal("TACTICS"); }}
+        onOpenTavern={() => { setSelectedCoord(null); setModal("TAVERN"); }}
+        onOpenExpedition={() => { setSelectedCoord(null); setModal("EXPEDITION"); }}
+        onOpenDonation={() => { setSelectedCoord(null); setModal("DONATION"); }}
+        onOpenChronicle={() => { setSelectedCoord(null); openChronicleModal(); }}
+        onOpenAlliance={() => { setSelectedCoord(null); setModal("ALLIANCE"); }}
+        onOpenReports={() => { setSelectedCoord(null); setModal("REPORTS"); }}
+        onOpenBackpack={() => { setSelectedCoord(null); setModal("BACKPACK"); }}
         onOpenAppearance={() => {
+          setSelectedCoord(null);
           setAppearanceDefaultTab("COSMETICS");
           setModal("APPEARANCE");
         }}
-        onOpenRanking={() => setModal("RANKING")}
+        onOpenRanking={() => { setSelectedCoord(null); setModal("RANKING"); }}
         onOpenRoleProfession={() => {
+          setSelectedCoord(null);
           setSeasonModalTab(null);
           setModal("PROFESSION");
         }}

@@ -135,8 +135,11 @@ function HeroWarCard({
 
         {/* 하단 레벨·이름 그라데이션 */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/65 to-transparent px-1.5 pb-1.5 pt-4 text-center">
-          <p className="truncate text-[11px] font-bold text-[#FFF3D1]">
-            <span className="mr-1 font-mono text-[10px] text-[#DFC186]">{unit.level}</span>
+          <p
+            title={displayName}
+            className="line-clamp-2 break-keep text-[10.5px] font-bold leading-tight text-[#FFF3D1]"
+          >
+            <span className="mr-1 font-mono text-[9.5px] text-[#DFC186]">{unit.level}</span>
             {displayName}
           </p>
         </div>

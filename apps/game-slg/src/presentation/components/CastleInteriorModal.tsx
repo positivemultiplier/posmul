@@ -326,7 +326,7 @@ export function CastleInteriorModal({
                     }}
                     className="tactics-btn-gold rounded-[2px] px-5 py-2 text-xs font-black disabled:opacity-40"
                   >
-                    {isMax ? "MAX" : activeCastleUpgrade ? "대기" : "증축"}
+                    {isMax ? "MAX" : activeCastleUpgrade ? "대기" : isPending ? "증축 중..." : "증축"}
                   </button>
                   {selectedKey === "market" && (
                     <button
