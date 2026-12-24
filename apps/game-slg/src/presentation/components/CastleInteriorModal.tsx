@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ArrowRightLeft, ArrowUp, Building2, Clock, Compass, Crown, Hammer, HeartPulse, Sparkles, Users, Zap } from "lucide-react";
+import { useState } from "react";
+import { ArrowRightLeft, ArrowUp, Building2, Clock, Compass, Crown, Hammer, HeartPulse, Users, Zap } from "lucide-react";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import type {
   AcademyTechKey,
@@ -33,12 +33,24 @@ import {
 import { getHealWoundedFoodCost } from "@/domain/services/morale-and-wounded";
 import { getExpeditionCooldownSeconds, POLICY_SPECS } from "@/domain/services/policy-and-tactics";
 import {
+  CASTLE_INNER_LAND_PLOTS,
+  DEFAULT_INNER_LAND_LEVELS,
+  normalizeInnerLandLevels,
+  type CastleInnerLandLevels,
+  type InnerLandPlotId,
+} from "@/domain/services/castle-inner-land-policy";
+import type {
+  InnerLandBattleResult,
+  InnerLandTuntianResult,
+} from "@/application/castle-inner-land-engine";
+import {
   getBuildingUpgradeCost,
   getRecruitTroopsCost,
   type BuildingKey,
 } from "@/domain/value-objects/resource-bundle";
 import { soundEngine } from "../assets/sound-engine";
 import { AcademyTechPanel, BlacksmithForgePanel } from "./AcademyAndForgePanel";
+import { CastleInnerLandPanel } from "./CastleInnerLandPanel";
 import { OfficersAndTaxPanel } from "./OfficersAndTaxPanel";
 
 interface CastleInteriorModalProps {
@@ -50,10 +62,14 @@ interface CastleInteriorModalProps {
   readonly generals?: ReadonlyArray<PlayerGeneralEntity>;
   readonly equipments?: ReadonlyArray<PlayerEquipmentEntity>;
   readonly isPending: boolean;
-  readonly defaultTab?: "CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY";
+  readonly defaultTab?: "CASTLE" | "INNER_LAND" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY";
   readonly lastExpedition?: { readonly title: string; readonly description: string } | null;
   readonly castleExtraLevels?: CastleExtraLevels;
   readonly activeCastleUpgrade?: ActiveCastleUpgrade | null;
+  readonly innerLandLevels?: CastleInnerLandLevels;
+  readonly tuntianUsed?: number;
+  readonly onBattleInnerLand?: (plotId: InnerLandPlotId, squadId: string) => InnerLandBattleResult;
+  readonly onExecuteInnerLandTuntian?: (plotId: InnerLandPlotId, squadId: string) => InnerLandTuntianResult;
   readonly onUpgradeBuilding: (key: BuildingKey) => void;
   readonly onStartCastleSixUpgrade?: (key: CastleSixBuildingKey) => void;
   readonly onInstantFinishCastleUpgrade?: () => void;
@@ -91,28 +107,6 @@ const PANORAMA_BUILDING_POS: Readonly<Record<CastleSixBuildingKey, { readonly x:
   wall: { x: 76, y: 74 },
 };
 
-type ReclaimPlotKey = "reclaim_farm" | "reclaim_wood" | "reclaim_stone" | "reclaim_iron";
-
-interface ReclaimPlotSpec {
-  readonly key: ReclaimPlotKey;
-  readonly name: string;
-  readonly shortName: string;
-  readonly icon: string;
-  readonly resourceLabel: string;
-  readonly bonusPerLv: number;
-  readonly x: number;
-  readonly y: number;
-  readonly maxLevel: number;
-}
-
-/** 내성 안뜰 공터 4곳(개간 슬롯) — 천하결전식 성내 개간 및 증축 */
-const RECLAIM_PLOTS: ReadonlyArray<ReclaimPlotSpec> = [
-  { key: "reclaim_farm", name: "성내 둔전", shortName: "둔전", icon: "🌾", resourceLabel: "식량", bonusPerLv: 140, x: 63, y: 17, maxLevel: 5 },
-  { key: "reclaim_wood", name: "성내 목공소", shortName: "목공소", icon: "🪵", resourceLabel: "목재", bonusPerLv: 140, x: 71, y: 26, maxLevel: 5 },
-  { key: "reclaim_stone", name: "성내 석공소", shortName: "석공소", icon: "🪨", resourceLabel: "석재", bonusPerLv: 120, x: 54, y: 57, maxLevel: 5 },
-  { key: "reclaim_iron", name: "성내 제련소", shortName: "제련소", icon: "⛏", resourceLabel: "철광", bonusPerLv: 120, x: 62, y: 69, maxLevel: 5 },
-];
-
 function activeUpgradeUpgradeLabel(u: ActiveCastleUpgrade): string {
   return `${u.fromLevel} → Lv.${u.targetLevel}`;
 }
@@ -120,61 +114,18 @@ function activeUpgradeUpgradeLabel(u: ActiveCastleUpgrade): string {
 export function CastleInteriorModal({
   season, player, squads = [], activeMarches = [], activeExpedition = null, generals = [], equipments = [], isPending, defaultTab = "CASTLE", lastExpedition,
   castleExtraLevels = { academy: 1, market: 1 }, activeCastleUpgrade = null,
+  innerLandLevels = DEFAULT_INNER_LAND_LEVELS, tuntianUsed = 0, onBattleInnerLand, onExecuteInnerLandTuntian,
   onUpgradeBuilding, onStartCastleSixUpgrade, onInstantFinishCastleUpgrade, onRecruitTroops, onEmergencyDraft, onHealWounded, onMarketTrade, onRunExpedition,
   onSetPolicy, onCollectTax, onAssignOfficer, onResearchAcademy, onForgeOrEnhance, onOpenRelocation, onClose: _onClose,
 }: CastleInteriorModalProps) {
-  const [tab, setTab] = useState<"CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">(defaultTab);
+  const [tab, setTab] = useState<"CASTLE" | "INNER_LAND" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">(defaultTab);
   const [selectedKey, setSelectedKey] = useState<CastleSixBuildingKey>("hall");
-  const [selectedPlotKey, setSelectedPlotKey] = useState<ReclaimPlotKey | null>(null);
-  const [reclaimLevels, setReclaimLevels] = useState<Record<ReclaimPlotKey, number>>({
-    reclaim_farm: 0,
-    reclaim_wood: 0,
-    reclaim_stone: 0,
-    reclaim_iron: 0,
-  });
-  const [reclaimToast, setReclaimToast] = useState<string | null>(null);
+  const [focusInnerPlotId, setFocusInnerPlotId] = useState<InnerLandPlotId | null>(null);
   const nowMs = useSharedNowMs(500);
   const [sellType, setSellType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("WOOD");
   const [buyType, setBuyType] = useState<"FOOD" | "WOOD" | "IRON" | "STONE">("IRON");
   const [sellAmount, setSellAmount] = useState<number>(1000);
-
-  const storageKey = `slg_castle_reclaim_${season.id}_${player.id}`;
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(storageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<Record<ReclaimPlotKey, number>>;
-        setReclaimLevels({
-          reclaim_farm: parsed.reclaim_farm ?? 0,
-          reclaim_wood: parsed.reclaim_wood ?? 0,
-          reclaim_stone: parsed.reclaim_stone ?? 0,
-          reclaim_iron: parsed.reclaim_iron ?? 0,
-        });
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }, [storageKey]);
-
-  const handleReclaimOrUpgradePlot = (plot: ReclaimPlotSpec) => {
-    const cur = reclaimLevels[plot.key] ?? 0;
-    if (cur >= plot.maxLevel) return;
-    const nextLv = cur + 1;
-    const nextState = { ...reclaimLevels, [plot.key]: nextLv };
-    setReclaimLevels(nextState);
-    soundEngine.playClick();
-    setReclaimToast(
-      cur === 0
-        ? `${plot.icon} ${plot.name} 개간 완료! (${plot.resourceLabel} +${plot.bonusPerLv}/h)`
-        : `${plot.icon} ${plot.name} Lv.${nextLv} 증축 완료! (${plot.resourceLabel} +${plot.bonusPerLv * nextLv}/h)`
-    );
-    try {
-      window.localStorage.setItem(storageKey, JSON.stringify(nextState));
-    } catch {
-      // ignore
-    }
-    window.setTimeout(() => setReclaimToast(null), 2600);
-  };
+  const normalizedInnerLevels = normalizeInnerLandLevels(innerLandLevels);
 
   const spec = CASTLE_SIX_BUILDINGS.find((b) => b.key === selectedKey) ?? CASTLE_SIX_BUILDINGS[0]!;
   const level = getCastleBuildingLevel(player, selectedKey, castleExtraLevels);
@@ -208,9 +159,7 @@ export function CastleInteriorModal({
     ? getCastleBuildingUpgradePlan(activeCastleUpgrade.buildingKey, activeCastleUpgrade.fromLevel)
     : null;
 
-  const selectedPlot = selectedPlotKey ? RECLAIM_PLOTS.find((p) => p.key === selectedPlotKey) ?? null : null;
-  const selectedPlotLv = selectedPlot ? reclaimLevels[selectedPlot.key] ?? 0 : 0;
-  const totalReclaimedCount = Object.values(reclaimLevels).filter((v) => v > 0).length;
+  const totalReclaimedCount = Object.values(normalizedInnerLevels).filter((v) => v > 0).length;
   const canAffordSelectedBuilding =
     !isMax &&
     player.resources.food >= effectiveCost.food &&
@@ -242,9 +191,16 @@ export function CastleInteriorModal({
           <h2 className="text-sm font-black text-[#FEF08A]">
             {player.nickname} 주성 <span className="font-mono text-xs text-[#DFC186]">Lv.{player.buildings.hall ?? 1}</span>
           </h2>
-          <span className="hidden rounded border border-emerald-400/40 bg-emerald-950/60 px-2 py-0.5 font-mono text-[10.5px] font-bold text-emerald-200 md:inline-block">
-            개간 {totalReclaimedCount}/{RECLAIM_PLOTS.length}
-          </span>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setTab("INNER_LAND");
+            }}
+            className="hidden rounded border border-emerald-400/45 bg-emerald-950/65 px-2 py-0.5 font-mono text-[10.5px] font-bold text-emerald-200 hover:bg-emerald-900/75 md:inline-block"
+          >
+            내성 토지 {totalReclaimedCount}/{CASTLE_INNER_LAND_PLOTS.length}
+          </button>
           <div className="hidden items-center gap-2 rounded border border-[#BDA06E]/35 bg-[#141C28]/80 px-2.5 py-0.5 font-mono text-[11px] text-[#EFE7D6] lg:flex">
             <span>🪵{Math.floor(player.resources.wood).toLocaleString()}</span>
             <span>⛏{Math.floor(player.resources.iron).toLocaleString()}</span>
@@ -257,7 +213,8 @@ export function CastleInteriorModal({
           <div className="flex overflow-hidden rounded-[3px] border border-[#BDA06E]/45 bg-[#121923]/90 text-[11px]">
             {(
               [
-                { id: "CASTLE", label: "전각·개간" },
+                { id: "CASTLE", label: "전각" },
+                { id: "INNER_LAND", label: "내성 토지" },
                 { id: "OFFICERS", label: "관직·징세" },
                 { id: "ACADEMY", label: "태학" },
                 { id: "FORGE", label: "대장간" },
@@ -307,12 +264,7 @@ export function CastleInteriorModal({
         </div>
       </header>
 
-      {/* 개간 토스트 알림 */}
-      {reclaimToast && (
-        <div className="pointer-events-none fixed left-1/2 top-16 z-50 -translate-x-1/2 rounded-full border border-[#FACC15]/80 bg-[#141C28]/95 px-4 py-1.5 text-xs font-black text-[#FEF08A] shadow-2xl backdrop-blur-md">
-          {reclaimToast}
-        </div>
-      )}
+
 
       {/* 진행 중 증축 플로팅 배너 */}
       {tab === "CASTLE" && activeCastleUpgrade && activeUpgradeSpec && activeUpgradePlan && (
@@ -352,7 +304,7 @@ export function CastleInteriorModal({
               player.resources.wood >= bPlan.wood &&
               player.resources.iron >= bPlan.iron &&
               player.resources.stone >= bPlan.stone;
-            const isSelected = selectedPlotKey === null && selectedKey === b.key;
+            const isSelected = selectedKey === b.key;
             const isUpgradingThis = activeCastleUpgrade?.buildingKey === b.key;
             const pos = PANORAMA_BUILDING_POS[b.key];
             return (
@@ -362,7 +314,6 @@ export function CastleInteriorModal({
                 style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
                 onClick={() => {
                   soundEngine.playClick();
-                  setSelectedPlotKey(null);
                   setSelectedKey(b.key);
                 }}
                 className={`group absolute -translate-x-1/2 -translate-y-1/2 rounded-[4px] border px-3 py-1.5 text-xs font-black shadow-[0_6px_20px_rgba(0,0,0,0.72)] backdrop-blur-md transition-all ${
@@ -389,26 +340,24 @@ export function CastleInteriorModal({
             );
           })}
 
-          {/* 4대 안뜰 공터 개간 슬롯 (천하결전식 성내 개간) */}
-          {RECLAIM_PLOTS.map((plot) => {
-            const lv = reclaimLevels[plot.key] ?? 0;
-            const isSelected = selectedPlotKey === plot.key;
+          {/* 천하결전식 내성 개간 토지 8필지 바로가기 마커 */}
+          {CASTLE_INNER_LAND_PLOTS.map((plot) => {
+            const lv = normalizedInnerLevels[plot.id] ?? 0;
             const isReclaimed = lv > 0;
             return (
               <button
-                key={plot.key}
+                key={plot.id}
                 type="button"
-                style={{ left: `${plot.x}%`, top: `${plot.y}%` }}
+                style={{ left: `${plot.panoramaX}%`, top: `${plot.panoramaY}%` }}
                 onClick={() => {
                   soundEngine.playClick();
-                  setSelectedPlotKey(plot.key);
+                  setFocusInnerPlotId(plot.id);
+                  setTab("INNER_LAND");
                 }}
-                className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-[4px] border px-2.5 py-1.5 text-[11px] font-black shadow-[0_6px_18px_rgba(0,0,0,0.68)] backdrop-blur-md transition-all ${
-                  isSelected
-                    ? "scale-110 border-emerald-300 bg-emerald-900/95 text-white ring-2 ring-emerald-400/70"
-                    : isReclaimed
-                      ? "border-emerald-400/75 bg-[#0F241D]/90 text-emerald-100 hover:scale-105"
-                      : "animate-castle-hotspot-pulse border-dashed border-[#FACC15]/85 bg-[#1D1910]/85 text-[#FEF08A] hover:scale-105 hover:bg-[#2A2315]/95"
+                className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-[4px] border px-2 py-1 text-[10.5px] font-black shadow-[0_6px_18px_rgba(0,0,0,0.68)] backdrop-blur-md transition-all ${
+                  isReclaimed
+                    ? "border-emerald-400/75 bg-[#0F241D]/90 text-emerald-100 hover:scale-105"
+                    : "animate-castle-hotspot-pulse border-dashed border-[#FACC15]/85 bg-[#1D1910]/85 text-[#FEF08A] hover:scale-105 hover:bg-[#2A2315]/95"
                 }`}
               >
                 <span className="flex items-center gap-1 whitespace-nowrap">
@@ -416,14 +365,14 @@ export function CastleInteriorModal({
                     <>
                       <span>{plot.icon}</span>
                       <span>{plot.shortName}</span>
-                      <span className="rounded bg-emerald-950 px-1 py-px font-mono text-[10px] text-emerald-300">
+                      <span className="rounded bg-emerald-950 px-1 py-px font-mono text-[9.5px] text-emerald-300">
                         Lv.{lv}
                       </span>
                     </>
                   ) : (
                     <>
                       <Hammer className="h-3 w-3 text-[#FACC15]" />
-                      <span>{plot.shortName} 개간</span>
+                      <span>{plot.shortName}</span>
                     </>
                   )}
                 </span>
@@ -431,36 +380,9 @@ export function CastleInteriorModal({
             );
           })}
 
-          {/* 하단 플로팅 전각 증축 / 개간 / 빠른 징병 독 (파노라마 시야 보존) */}
+          {/* 하단 플로팅 전각 증축 / 빠른 징병 독 (파노라마 시야 보존) */}
           <div className="absolute inset-x-3 bottom-3 z-20 mx-auto max-w-5xl rounded-[6px] border border-[#D4AF37]/60 bg-[#101620]/90 px-4 py-3 shadow-[0_14px_40px_rgba(0,0,0,0.85)] backdrop-blur-md">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              {selectedPlot ? (
-                <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="text-base">{selectedPlot.icon}</span>
-                      <span className="text-sm font-black text-[#FFF7E2]">{selectedPlot.name}</span>
-                      <span className="rounded border border-emerald-400/50 bg-emerald-950/60 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-200">
-                        {selectedPlotLv === 0 ? "미개간 공터" : `Lv.${selectedPlotLv}/${selectedPlot.maxLevel}`}
-                      </span>
-                    </div>
-                    <p className="text-xs text-emerald-300">
-                      {selectedPlotLv === 0
-                        ? `개간 시 성내 ${selectedPlot.resourceLabel} 산출 +${selectedPlot.bonusPerLv}/h 즉시 가동`
-                        : `현재 ${selectedPlot.resourceLabel} +${selectedPlot.bonusPerLv * selectedPlotLv}/h${selectedPlotLv < selectedPlot.maxLevel ? ` → 다음 +${selectedPlot.bonusPerLv * (selectedPlotLv + 1)}/h` : " (최고 등급)"}`}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={selectedPlotLv >= selectedPlot.maxLevel}
-                    onClick={() => handleReclaimOrUpgradePlot(selectedPlot)}
-                    className="tactics-btn-gold inline-flex items-center gap-1.5 rounded-[3px] px-5 py-2 text-xs font-black disabled:opacity-40"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    {selectedPlotLv === 0 ? "개간하기" : selectedPlotLv >= selectedPlot.maxLevel ? "MAX" : `Lv.${selectedPlotLv + 1} 증축`}
-                  </button>
-                </div>
-              ) : (
                 <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
                   <div className="space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
@@ -514,7 +436,6 @@ export function CastleInteriorModal({
                     </button>
                   </div>
                 </div>
-              )}
 
               {/* 빠른 예비병 징병 · 부상병 치료 바 */}
               <div className="flex flex-wrap items-center gap-2 border-t border-[#4A5B6E]/45 pt-2 lg:border-l lg:border-t-0 lg:pl-3 lg:pt-0">
@@ -575,8 +496,20 @@ export function CastleInteriorModal({
         </div>
       ) : (
         <div className="relative z-10 flex-1 overflow-y-auto p-4">
-          <div className="mx-auto max-w-4xl space-y-3 rounded-[6px] border border-[#D4AF37]/55 bg-[#121822]/92 p-4 shadow-2xl backdrop-blur-md">
+          <div className="mx-auto max-w-5xl space-y-3 rounded-[6px] border border-[#D4AF37]/55 bg-[#121822]/92 p-4 shadow-2xl backdrop-blur-md">
 
+          {tab === "INNER_LAND" && onBattleInnerLand && onExecuteInnerLandTuntian && (
+            <CastleInnerLandPanel
+              innerLandLevels={normalizedInnerLevels}
+              tuntianUsed={tuntianUsed}
+              squads={squads}
+              activeMarches={activeMarches}
+              generals={generals}
+              initialSelectedPlotId={focusInnerPlotId}
+              onBattleInnerLand={onBattleInnerLand}
+              onExecuteTuntian={onExecuteInnerLandTuntian}
+            />
+          )}
           {tab === "OFFICERS" && onCollectTax && onAssignOfficer && (
             <OfficersAndTaxPanel
               player={player}

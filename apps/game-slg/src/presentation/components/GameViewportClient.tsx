@@ -2,8 +2,18 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import {
+  executeInnerCastleLandTuntian,
+  resolveInnerCastleLandBattle,
+} from "@/application/castle-inner-land-engine";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
+import {
+  DEFAULT_INNER_LAND_LEVELS,
+  normalizeInnerLandLevels,
+  type CastleInnerLandLevels,
+  type InnerLandPlotId,
+} from "@/domain/services/castle-inner-land-policy";
 import {
   abandonTileAction, configureSquadAction, createAllianceAction, dispatchMarchAction, equipItemAction,
   getWorldSnapshotAction, joinAllianceAction, joinSeasonAction, leaveAllianceAction, recruitTroopsAction,
@@ -268,7 +278,33 @@ export function GameViewportClient({
   const [relocationState, setRelocationState] = useState<CastleRelocationState>(() =>
     createInitialCastleRelocationState(THREE_LANE_MY_HOME_COORD)
   );
-  const [castleDefaultTab, setCastleDefaultTab] = useState<"CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">("CASTLE");
+  const [castleDefaultTab, setCastleDefaultTab] = useState<"CASTLE" | "INNER_LAND" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">("CASTLE");
+  const [innerLandLevels, setInnerLandLevels] = useState<CastleInnerLandLevels>(DEFAULT_INNER_LAND_LEVELS);
+  const [innerLandTuntianUsed, setInnerLandTuntianUsed] = useState<number>(0);
+  const innerLandStorageKey = `slg_inner_land_v2_${snapshot.season.id}_${snapshot.myPlayer?.id ?? "guest"}`;
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(innerLandStorageKey);
+      if (!raw) {
+        setInnerLandLevels(DEFAULT_INNER_LAND_LEVELS);
+        setInnerLandTuntianUsed(0);
+        return;
+      }
+      const parsed = JSON.parse(raw) as {
+        levels?: Partial<Record<string, number>>;
+        tuntianUsed?: number;
+        tuntianDayKey?: string;
+      };
+      const todayKey = new Date().toISOString().slice(0, 10);
+      setInnerLandLevels(normalizeInnerLandLevels(parsed.levels));
+      setInnerLandTuntianUsed(parsed.tuntianDayKey === todayKey ? Math.max(0, Number(parsed.tuntianUsed ?? 0)) : 0);
+    } catch {
+      setInnerLandLevels(DEFAULT_INNER_LAND_LEVELS);
+      setInnerLandTuntianUsed(0);
+    }
+  }, [innerLandStorageKey]);
+
+
   const [squadDefaultViewMode, setSquadDefaultViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING">("SQUAD");
   const [appearanceDefaultTab, setAppearanceDefaultTab] = useState<AppearanceModalTab>("SUBSCRIPTION");
   const [chronicleDefaultTab, setChronicleDefaultTab] = useState<ChronicleModalTab>("CHRONICLE");
@@ -530,6 +566,73 @@ export function GameViewportClient({
       window.setTimeout(() => setToast((cur) => (cur?.text === normalized ? null : cur)), 3800);
     },
     [isGuestPreview]
+  );
+
+  const handleBattleInnerLand = useCallback(
+    (plotId: InnerLandPlotId, squadId: string) => {
+      const res = resolveInnerCastleLandBattle({
+        snapshot,
+        innerLandLevels,
+        plotId,
+        squadId,
+      });
+      if (res.ok && res.snapshot && res.innerLandLevels) {
+        setSnapshot(res.snapshot);
+        setInnerLandLevels(res.innerLandLevels);
+        try {
+          window.localStorage.setItem(
+            innerLandStorageKey,
+            JSON.stringify({
+              levels: res.innerLandLevels,
+              tuntianUsed: innerLandTuntianUsed,
+              tuntianDayKey: new Date().toISOString().slice(0, 10),
+            })
+          );
+        } catch {
+          // ignore storage errors
+        }
+        soundEngine.playFanfare(res.outcome === "VICTORY");
+        if (res.message) showToast(res.outcome === "VICTORY" ? "ok" : "err", res.message);
+      } else if (res.error) {
+        showToast("err", res.error);
+      }
+      return res;
+    },
+    [innerLandLevels, innerLandStorageKey, innerLandTuntianUsed, showToast, snapshot]
+  );
+
+  const handleExecuteInnerLandTuntian = useCallback(
+    (plotId: InnerLandPlotId, squadId: string) => {
+      const res = executeInnerCastleLandTuntian({
+        snapshot,
+        innerLandLevels,
+        tuntianUsed: innerLandTuntianUsed,
+        plotId,
+        squadId,
+      });
+      if (res.ok && res.snapshot && typeof res.tuntianUsed === "number") {
+        setSnapshot(res.snapshot);
+        setInnerLandTuntianUsed(res.tuntianUsed);
+        try {
+          window.localStorage.setItem(
+            innerLandStorageKey,
+            JSON.stringify({
+              levels: innerLandLevels,
+              tuntianUsed: res.tuntianUsed,
+              tuntianDayKey: new Date().toISOString().slice(0, 10),
+            })
+          );
+        } catch {
+          // ignore storage errors
+        }
+        soundEngine.playFanfare(false);
+        if (res.message) showToast("ok", res.message);
+      } else if (res.error) {
+        showToast("err", res.error);
+      }
+      return res;
+    },
+    [innerLandLevels, innerLandStorageKey, innerLandTuntianUsed, showToast, snapshot]
   );
 
   // A-1 · 19차 #1: 시즌 1 로스터 삼국지 정통 통일 + 로그인/실시즌은 공정성을 위해 1x 고정!
@@ -4413,6 +4516,10 @@ export function GameViewportClient({
         }
         castleExtraLevels={guestPlay.castleExtraLevels}
         activeCastleUpgrade={guestPlay.activeCastleUpgrade}
+        innerLandLevels={innerLandLevels}
+        tuntianUsed={innerLandTuntianUsed}
+        onBattleInnerLand={handleBattleInnerLand}
+        onExecuteInnerLandTuntian={handleExecuteInnerLandTuntian}
         onStartCastleSixUpgrade={
           isGuestPreview ? guestPlay.handleStartCastleUpgrade : undefined
         }

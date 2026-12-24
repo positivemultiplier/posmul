@@ -3,6 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { CloudMistTransition } from "./CloudMistTransition";
+import type {
+  InnerLandBattleResult,
+  InnerLandTuntianResult,
+} from "@/application/castle-inner-land-engine";
+import type {
+  CastleInnerLandLevels,
+  InnerLandPlotId,
+} from "@/domain/services/castle-inner-land-policy";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import type { GuestAiWarlordTrustState } from "@/application/guest-local-engine";
@@ -102,12 +110,12 @@ interface GameModalLayerProps {
   readonly isAuth: boolean;
   readonly actorEmail: string | null;
   readonly isPending: boolean;
-  readonly castleDefaultTab: "CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY";
+  readonly castleDefaultTab: "CASTLE" | "INNER_LAND" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY";
   readonly squadDefaultViewMode?: "SQUAD" | "WAREHOUSE" | "TRAINING";
   readonly onSwitchModal?: (
     next: ActiveModal,
     squadMode?: "SQUAD" | "WAREHOUSE" | "TRAINING",
-    castleTab?: "CASTLE" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY"
+    castleTab?: "CASTLE" | "INNER_LAND" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY"
   ) => void;
   readonly sprint6: Sprint6ActionHandlers;
   readonly chronicleDefaultTab: ChronicleModalTab;
@@ -116,6 +124,10 @@ interface GameModalLayerProps {
   readonly onUpgradeBuilding: (buildingKey: BuildingKey) => void;
   readonly castleExtraLevels?: CastleExtraLevels;
   readonly activeCastleUpgrade?: ActiveCastleUpgrade | null;
+  readonly innerLandLevels?: CastleInnerLandLevels;
+  readonly tuntianUsed?: number;
+  readonly onBattleInnerLand?: (plotId: InnerLandPlotId, squadId: string) => InnerLandBattleResult;
+  readonly onExecuteInnerLandTuntian?: (plotId: InnerLandPlotId, squadId: string) => InnerLandTuntianResult;
   readonly onStartCastleSixUpgrade?: (key: CastleSixBuildingKey) => void;
   readonly onInstantFinishCastleUpgrade?: () => void;
   readonly loungeSelection?: SeasonLoungeSelection | null;
@@ -254,6 +266,10 @@ export function GameModalLayer({
   onUpgradeBuilding,
   castleExtraLevels,
   activeCastleUpgrade,
+  innerLandLevels,
+  tuntianUsed,
+  onBattleInnerLand,
+  onExecuteInnerLandTuntian,
   onStartCastleSixUpgrade,
   onInstantFinishCastleUpgrade,
   loungeSelection = null,
@@ -411,6 +427,10 @@ export function GameModalLayer({
           lastExpedition={lastExpedition}
           castleExtraLevels={castleExtraLevels}
           activeCastleUpgrade={activeCastleUpgrade}
+          innerLandLevels={innerLandLevels}
+          tuntianUsed={tuntianUsed}
+          onBattleInnerLand={onBattleInnerLand}
+          onExecuteInnerLandTuntian={onExecuteInnerLandTuntian}
           onUpgradeBuilding={onUpgradeBuilding}
           onStartCastleSixUpgrade={onStartCastleSixUpgrade}
           onInstantFinishCastleUpgrade={onInstantFinishCastleUpgrade}

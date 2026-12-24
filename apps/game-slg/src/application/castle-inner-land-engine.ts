@@ -1,0 +1,420 @@
+import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
+import type {
+  BattleOutcome,
+  BattleReportEntity,
+  PlayerGeneralEntity,
+  SquadEntity,
+} from "@/domain/entities/game-models";
+import {
+  getInnerLandGarrisonSpec,
+  getInnerLandHourlyProduction,
+  getInnerLandPlotSpec,
+  getInnerLandTuntianReward,
+  MAX_DAILY_INNER_LAND_TUNTIAN,
+  MAX_INNER_LAND_LEVEL,
+  normalizeInnerLandLevels,
+  type CastleInnerLandLevels,
+  type InnerLandPlotId,
+  type InnerLandResourceType,
+} from "@/domain/services/castle-inner-land-policy";
+import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter";
+import { addResourceRespectingCap } from "@/domain/services/resource-sync.service";
+import { syncGuestPlayerResources } from "./guest-local-engine";
+
+export interface InnerLandGeneralGrowthItem {
+  readonly pgId: string;
+  readonly name: string;
+  readonly beforeLevel: number;
+  readonly afterLevel: number;
+  readonly gainedExp: number;
+  readonly afterExp: number;
+  readonly nextReqExp: number;
+  readonly leveledUp: boolean;
+}
+
+export interface InnerLandBattleResult {
+  readonly ok: boolean;
+  readonly error?: string;
+  readonly snapshot?: WorldSnapshotDto;
+  readonly innerLandLevels?: CastleInnerLandLevels;
+  readonly outcome?: BattleOutcome;
+  readonly plotId?: InnerLandPlotId;
+  readonly attackerName?: string;
+  readonly defenderName?: string;
+  readonly newPlotLevel?: number;
+  readonly attackerLosses?: number;
+  readonly defenderLosses?: number;
+  readonly woundedRecovered?: number;
+  readonly hourlyDelta?: number;
+  readonly instantLoot?: number;
+  readonly resourceType?: InnerLandResourceType;
+  readonly generalGrowth?: ReadonlyArray<InnerLandGeneralGrowthItem>;
+  readonly battleReport?: BattleReportEntity;
+  readonly message?: string;
+}
+
+export interface InnerLandTuntianResult {
+  readonly ok: boolean;
+  readonly error?: string;
+  readonly snapshot?: WorldSnapshotDto;
+  readonly tuntianUsed?: number;
+  readonly plotId?: InnerLandPlotId;
+  readonly resourceType?: InnerLandResourceType;
+  readonly gainedResource?: number;
+  readonly generalGrowth?: ReadonlyArray<InnerLandGeneralGrowthItem>;
+  readonly message?: string;
+}
+
+function getSquadMembers(
+  squad: SquadEntity,
+  generals: ReadonlyArray<PlayerGeneralEntity>
+): PlayerGeneralEntity[] {
+  const ids = [squad.commanderPgId, squad.vice1PgId, squad.vice2PgId].filter(
+    (id): id is string => Boolean(id)
+  );
+  const byId = new Map(generals.map((g) => [g.id, g]));
+  return ids.map((id) => byId.get(id)).filter((g): g is PlayerGeneralEntity => Boolean(g));
+}
+
+function applyGeneralExpGain(
+  generals: ReadonlyArray<PlayerGeneralEntity>,
+  memberIds: ReadonlySet<string>,
+  expGain: number
+): {
+  readonly nextGenerals: PlayerGeneralEntity[];
+  readonly growth: InnerLandGeneralGrowthItem[];
+} {
+  const growth: InnerLandGeneralGrowthItem[] = [];
+  const nextGenerals = generals.map((pg) => {
+    if (!memberIds.has(pg.id)) return pg;
+    const beforeLevel = pg.level;
+    let nextLv = pg.level;
+    let nextExp = pg.exp + Math.max(0, Math.round(expGain));
+    while (nextLv < 50) {
+      const req = Math.max(250, nextLv * 250);
+      if (nextExp < req) break;
+      nextExp -= req;
+      nextLv += 1;
+    }
+    const finalExp = nextLv >= 50 ? 0 : nextExp;
+    const nextReqExp = Math.max(250, nextLv * 250);
+    growth.push({
+      pgId: pg.id,
+      name: pg.general.name,
+      beforeLevel,
+      afterLevel: nextLv,
+      gainedExp: Math.max(0, Math.round(expGain)),
+      afterExp: finalExp,
+      nextReqExp,
+      leveledUp: nextLv > beforeLevel,
+    });
+    return {
+      ...pg,
+      level: nextLv,
+      exp: finalExp,
+    };
+  });
+  return { nextGenerals, growth };
+}
+
+function addResourceByType(
+  resources: WorldSnapshotDto["myPlayer"] extends infer P
+    ? P extends { resources: infer R }
+      ? R
+      : never
+    : never,
+  resourceType: InnerLandResourceType,
+  amount: number,
+  storageCap: number
+) {
+  if (resourceType === "FOOD") {
+    const r = addResourceRespectingCap(resources.food, amount, storageCap);
+    return { resources: { ...resources, food: r.next }, added: r.added };
+  }
+  if (resourceType === "WOOD") {
+    const r = addResourceRespectingCap(resources.wood, amount, storageCap);
+    return { resources: { ...resources, wood: r.next }, added: r.added };
+  }
+  if (resourceType === "STONE") {
+    const r = addResourceRespectingCap(resources.stone, amount, storageCap);
+    return { resources: { ...resources, stone: r.next }, added: r.added };
+  }
+  const r = addResourceRespectingCap(resources.iron, amount, storageCap);
+  return { resources: { ...resources, iron: r.next }, added: r.added };
+}
+
+/**
+ * 천하결전식 내성 토지 개간 전투 (행군 0초 · v3 단일 전투 엔진 직결)
+ * - 승리 시: 토지 레벨 +1, 시간당 자원 생산량 영구 증가, 즉시 전리품 지급, 출전 무장 EXP & 레벨업, v3 전보 기록
+ * - 패배 시: 병력·체력 손실 반영 + 패배 위로 EXP(45%) 지급 + v3 전보 기록
+ */
+export function resolveInnerCastleLandBattle(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly innerLandLevels?: Partial<CastleInnerLandLevels> | null;
+  readonly plotId: InnerLandPlotId;
+  readonly squadId: string;
+  readonly nowMs?: number;
+}): InnerLandBattleResult {
+  const nowMs = params.nowMs ?? Date.now();
+  const basePlayer = params.snapshot.myPlayer;
+  if (!basePlayer) return { ok: false, error: "플레이어 정보를 찾을 수 없습니다." };
+
+  const levels = normalizeInnerLandLevels(params.innerLandLevels);
+  const plot = getInnerLandPlotSpec(params.plotId);
+  const curLv = levels[plot.id] ?? 0;
+  if (curLv >= MAX_INNER_LAND_LEVEL) {
+    return { ok: false, error: `${plot.name}은(는) 이미 최고 등급(Lv.${MAX_INNER_LAND_LEVEL})입니다.` };
+  }
+
+  const squad = params.snapshot.mySquads.find((s) => s.id === params.squadId);
+  if (!squad) return { ok: false, error: "출정할 부대를 선택하세요." };
+
+  const isMarching = params.snapshot.activeMarches.some(
+    (m) => m.squadId === squad.id && m.status === "MARCHING"
+  );
+  if (isMarching) return { ok: false, error: `${squad.name}은(는) 현재 외성 행군 중입니다.` };
+  if (squad.troopsCount <= 0) {
+    return { ok: false, error: `${squad.name}에 편성된 병력이 없습니다. 먼저 징병 후 출정하세요.` };
+  }
+
+  const members = getSquadMembers(squad, params.snapshot.myGenerals);
+  if (members.length === 0) {
+    return { ok: false, error: `${squad.name}에 배치된 무장이 없습니다.` };
+  }
+
+  const targetLv = curLv + 1;
+  const garrison = getInnerLandGarrisonSpec(plot, targetLv);
+  const minStamina = Math.min(...members.map((m) => m.stamina));
+  if (minStamina < garrison.staminaCost) {
+    return {
+      ok: false,
+      error: `${squad.name} 소속 무장 체력이 부족합니다 (${minStamina}/${garrison.staminaCost}).`,
+    };
+  }
+
+  const speedMult = Math.max(1, params.snapshot.season.speedMultiplier ?? 1);
+  let nextPlayer = syncGuestPlayerResources(basePlayer, nowMs, speedMult);
+
+  const sim = simulateBattleWithV3({
+    attacker: {
+      name: squad.name,
+      troopType: squad.troopType,
+      troops: squad.troopsCount,
+      generals: members,
+      formation: squad.formation,
+      morale: 100,
+    },
+    defender: {
+      name: garrison.defenderName,
+      troopType: garrison.troopType,
+      troops: garrison.troops,
+      generals: [],
+    },
+    isCitySiege: false,
+    seed: (nowMs & 0xffff) ^ (targetLv * 7919) ^ plot.id.length * 131,
+  });
+
+  const isWin = sim.outcome === "VICTORY";
+  const nextTroops = Math.max(0, squad.troopsCount - sim.attackerLosses);
+  const woundedAdd = sim.woundedRecovered;
+
+  const nextSquads = params.snapshot.mySquads.map((s) =>
+    s.id === squad.id
+      ? {
+          ...s,
+          troopsCount: nextTroops,
+        }
+      : s
+  );
+
+  const expGain = isWin ? garrison.winExp : garrison.loseExp;
+  const memberIds = new Set(members.map((m) => m.id));
+  const { nextGenerals: expGenerals, growth } = applyGeneralExpGain(
+    params.snapshot.myGenerals,
+    memberIds,
+    expGain
+  );
+  const nextGenerals = expGenerals.map((pg) =>
+    memberIds.has(pg.id)
+      ? { ...pg, stamina: Math.max(0, pg.stamina - garrison.staminaCost) }
+      : pg
+  );
+
+  let nextLevels: CastleInnerLandLevels = levels;
+  let hourlyDelta = 0;
+  let instantLootAdded = 0;
+
+  if (isWin) {
+    nextLevels = {
+      ...levels,
+      [plot.id]: targetLv,
+    };
+    const prevHourly = getInnerLandHourlyProduction(curLv);
+    const nextHourly = getInnerLandHourlyProduction(targetLv);
+    hourlyDelta = Math.max(0, nextHourly - prevHourly);
+
+    const lootApplied = addResourceByType(
+      nextPlayer.resources,
+      plot.resourceType,
+      garrison.instantLoot,
+      nextPlayer.storageCap
+    );
+    instantLootAdded = lootApplied.added;
+
+    nextPlayer = {
+      ...nextPlayer,
+      resources: lootApplied.resources,
+      hourlyRates: {
+        ...nextPlayer.hourlyRates,
+        food: nextPlayer.hourlyRates.food + (plot.resourceType === "FOOD" ? hourlyDelta : 0),
+        wood: nextPlayer.hourlyRates.wood + (plot.resourceType === "WOOD" ? hourlyDelta : 0),
+        stone: nextPlayer.hourlyRates.stone + (plot.resourceType === "STONE" ? hourlyDelta : 0),
+        iron: nextPlayer.hourlyRates.iron + (plot.resourceType === "IRON" ? hourlyDelta : 0),
+      },
+      woundedTroops: (nextPlayer.woundedTroops ?? 0) + woundedAdd,
+    };
+  } else {
+    nextPlayer = {
+      ...nextPlayer,
+      woundedTroops: (nextPlayer.woundedTroops ?? 0) + woundedAdd,
+    };
+  }
+
+  const report: BattleReportEntity = {
+    id: `inner-land-${plot.id}-${nowMs}`,
+    attackerPlayerId: nextPlayer.id,
+    defenderPlayerId: null,
+    targetQ: nextPlayer.homeQ,
+    targetR: nextPlayer.homeR,
+    cityId: null,
+    outcome: sim.outcome,
+    attackerLosses: sim.attackerLosses,
+    defenderLosses: sim.defenderLosses,
+    siegeDamage: 0,
+    rounds: sim.rounds,
+    summary: isWin
+      ? `[내성 개간 성공] ${plot.name} Lv.${targetLv} 점령! ${plot.resourceLabel} +${hourlyDelta}/h · 전리품 +${instantLootAdded.toLocaleString()} · 무장 EXP +${expGain}`
+      : `[내성 개간 패배] ${plot.name} Lv.${targetLv} (${garrison.defenderName}) 돌파 실패 · 무장 EXP +${expGain}`,
+    telemetry: sim.telemetry,
+    createdAt: new Date(nowMs).toISOString(),
+  };
+
+  const nextSnapshot: WorldSnapshotDto = {
+    ...params.snapshot,
+    myPlayer: nextPlayer,
+    mySquads: nextSquads,
+    myGenerals: nextGenerals,
+    myBattleReports: [report, ...params.snapshot.myBattleReports].slice(0, 60),
+  };
+
+  const levelUpNames = growth
+    .filter((g) => g.leveledUp)
+    .map((g) => `${g.name} Lv.${g.afterLevel}`);
+
+  const message = isWin
+    ? `${plot.icon} ${plot.name} Lv.${targetLv} 개간 성공! ${plot.resourceLabel} +${hourlyDelta}/h · EXP +${expGain}${levelUpNames.length > 0 ? ` · 🎉 레벨업(${levelUpNames.join(", ")})` : ""}`
+    : `${plot.icon} ${plot.name} Lv.${targetLv} 개간 실패 (아군 -${sim.attackerLosses}, EXP +${expGain})`;
+
+  return {
+    ok: true,
+    snapshot: nextSnapshot,
+    innerLandLevels: nextLevels,
+    outcome: sim.outcome,
+    plotId: plot.id,
+    attackerName: squad.name,
+    defenderName: garrison.defenderName,
+    newPlotLevel: isWin ? targetLv : curLv,
+    attackerLosses: sim.attackerLosses,
+    defenderLosses: sim.defenderLosses,
+    woundedRecovered: woundedAdd,
+    hourlyDelta,
+    instantLoot: instantLootAdded,
+    resourceType: plot.resourceType,
+    generalGrowth: growth,
+    battleReport: report,
+    message,
+  };
+}
+
+/**
+ * 천하결전식 내성 토지 둔전(屯田) 실행
+ * - 개간된 내성 토지(Lv.1+)에서 즉시 대량 자원 수급 + 지정 부대 무장 훈련 경험치 지급
+ */
+export function executeInnerCastleLandTuntian(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly innerLandLevels?: Partial<CastleInnerLandLevels> | null;
+  readonly tuntianUsed?: number;
+  readonly plotId: InnerLandPlotId;
+  readonly squadId: string;
+  readonly nowMs?: number;
+}): InnerLandTuntianResult {
+  const nowMs = params.nowMs ?? Date.now();
+  const basePlayer = params.snapshot.myPlayer;
+  if (!basePlayer) return { ok: false, error: "플레이어 정보를 찾을 수 없습니다." };
+
+  const used = Math.max(0, Math.floor(params.tuntianUsed ?? 0));
+  if (used >= MAX_DAILY_INNER_LAND_TUNTIAN) {
+    return {
+      ok: false,
+      error: `오늘 둔전 횟수(${MAX_DAILY_INNER_LAND_TUNTIAN}회)를 모두 사용했습니다.`,
+    };
+  }
+
+  const levels = normalizeInnerLandLevels(params.innerLandLevels);
+  const plot = getInnerLandPlotSpec(params.plotId);
+  const curLv = levels[plot.id] ?? 0;
+  if (curLv <= 0) {
+    return { ok: false, error: `${plot.name}을(를) 먼저 Lv.1 이상 개간해야 둔전할 수 있습니다.` };
+  }
+
+  const squad = params.snapshot.mySquads.find((s) => s.id === params.squadId);
+  if (!squad) return { ok: false, error: "둔전에 투입할 부대를 선택하세요." };
+  const members = getSquadMembers(squad, params.snapshot.myGenerals);
+  if (members.length === 0) {
+    return { ok: false, error: `${squad.name}에 배치된 무장이 없습니다.` };
+  }
+
+  const speedMult = Math.max(1, params.snapshot.season.speedMultiplier ?? 1);
+  let nextPlayer = syncGuestPlayerResources(basePlayer, nowMs, speedMult);
+  const reward = getInnerLandTuntianReward(curLv);
+  const resApplied = addResourceByType(
+    nextPlayer.resources,
+    plot.resourceType,
+    reward.resourceAmount,
+    nextPlayer.storageCap
+  );
+  nextPlayer = {
+    ...nextPlayer,
+    resources: resApplied.resources,
+  };
+
+  const memberIds = new Set(members.map((m) => m.id));
+  const { nextGenerals, growth } = applyGeneralExpGain(
+    params.snapshot.myGenerals,
+    memberIds,
+    reward.generalExp
+  );
+
+  const nextSnapshot: WorldSnapshotDto = {
+    ...params.snapshot,
+    myPlayer: nextPlayer,
+    myGenerals: nextGenerals,
+  };
+
+  const levelUpNames = growth
+    .filter((g) => g.leveledUp)
+    .map((g) => `${g.name} Lv.${g.afterLevel}`);
+
+  const message = `${plot.icon} ${plot.name} Lv.${curLv} 둔전 완료! ${plot.resourceLabel} +${resApplied.added.toLocaleString()} · 무장 EXP +${reward.generalExp}${levelUpNames.length > 0 ? ` · 🎉 레벨업(${levelUpNames.join(", ")})` : ""}`;
+
+  return {
+    ok: true,
+    snapshot: nextSnapshot,
+    tuntianUsed: used + 1,
+    plotId: plot.id,
+    resourceType: plot.resourceType,
+    gainedResource: resApplied.added,
+    generalGrowth: growth,
+    message,
+  };
+}
