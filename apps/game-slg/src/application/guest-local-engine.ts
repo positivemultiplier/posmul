@@ -5811,3 +5811,191 @@ export function guestExecuteDay2SiegePrepAction(params: {
     message: `✓ [${label}] 완료! ${parts.join(" · ")}`,
   };
 }
+
+/**
+ * 자동 도로 연결 · 1칸씩 순차 점령 계획 수립
+ * - 현재 아군 영토/본성/주둔지/점령중 타일에서 목표 좌표까지 최단 BFS 경로 계산
+ * - 인접(거리 1)이면 steps = [목표], 원거리(최대 maxRoadSteps칸)이면 steps = [...중간타일들, 목표]
+ */
+export interface SequentialAutoRoadPlan {
+  readonly reachable: boolean;
+  readonly isAdjacent: boolean;
+  readonly steps: ReadonlyArray<{ readonly q: number; readonly r: number }>;
+  readonly intermediateCount: number;
+}
+
+export function planSequentialAutoRoadSteps(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly targetQ: number;
+  readonly targetR: number;
+  readonly extraAllTiles?: ReadonlyArray<HexTileEntity>;
+  readonly capturingTiles?: Record<string, TileCaptureProgressEntity>;
+  readonly overrideHomeCoord?: { readonly q: number; readonly r: number } | null;
+  readonly maxRoadSteps?: number;
+}): SequentialAutoRoadPlan {
+  const friendlyKeys = buildFriendlyFrontierKeySet(
+    params.snapshot,
+    params.capturingTiles,
+    params.overrideHomeCoord
+  );
+  const mergedTileMap = new Map<string, HexTileEntity>();
+  if (params.extraAllTiles) {
+    for (const t of params.extraAllTiles) {
+      mergedTileMap.set(`${t.q},${t.r}`, t);
+    }
+  }
+  for (const t of params.snapshot.tiles) {
+    mergedTileMap.set(`${t.q},${t.r}`, t);
+  }
+  for (const fk of friendlyKeys) {
+    if (!mergedTileMap.has(fk)) {
+      const [qs, rs] = fk.split(",");
+      const fq = Number(qs);
+      const fr = Number(rs);
+      if (Number.isFinite(fq) && Number.isFinite(fr)) {
+        mergedTileMap.set(fk, {
+          seasonId: params.snapshot.season.id,
+          q: fq,
+          r: fr,
+          terrain: "PLAIN",
+          resourceType: null,
+          resourceLevel: 1,
+          ownerPlayerId: params.snapshot.myPlayer?.id ?? null,
+          ownerAllianceId: params.snapshot.myPlayer?.allianceId ?? null,
+          cityId: null,
+          garrisonPower: 0,
+          isRoad: false,
+        });
+      }
+    }
+  }
+
+  const roadRes = findAutoRoadPath({
+    allTiles: Array.from(mergedTileMap.values()),
+    friendlyTileKeys: friendlyKeys,
+    targetQ: params.targetQ,
+    targetR: params.targetR,
+    maxRoadSteps: params.maxRoadSteps ?? 12,
+  });
+
+  if (!roadRes.reachable) {
+    return {
+      reachable: false,
+      isAdjacent: false,
+      steps: [],
+      intermediateCount: 0,
+    };
+  }
+  if (roadRes.isAdjacent || roadRes.roadSteps.length === 0) {
+    return {
+      reachable: true,
+      isAdjacent: true,
+      steps: [{ q: params.targetQ, r: params.targetR }],
+      intermediateCount: 0,
+    };
+  }
+  return {
+    reachable: true,
+    isAdjacent: false,
+    steps: [...roadRes.roadSteps, { q: params.targetQ, r: params.targetR }],
+    intermediateCount: roadRes.roadSteps.length,
+  };
+}
+
+/**
+ * 토지로 점령한 뒤 가장 저레벨인 내 소유 토지부터 자동으로 도로(isRoad: true)로 전환
+ * - 본성 2×2 영역, 성채, 건물 보유 타일, 이미 도로인 타일, excludeKeys(목표 타일·점령중 타일) 제외
+ * - resourceLevel 오름차순(Lv.1 → Lv.2 → ...) 정렬, 동레벨이면 방금 점령한 경유지(preferredKey) 우선
+ */
+export function convertLowestLevelTileToRoad(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly tilePatches?: Record<string, GuestTilePatch>;
+  readonly excludeKeys?: ReadonlySet<string>;
+  readonly preferredKey?: string | null;
+  readonly overrideHomeCoord?: { readonly q: number; readonly r: number } | null;
+}):
+  | {
+      readonly converted: true;
+      readonly tile: HexTileEntity;
+      readonly tileKey: string;
+      readonly patch: GuestTilePatch;
+      readonly snapshot: WorldSnapshotDto;
+      readonly tilePatches: Record<string, GuestTilePatch>;
+      readonly message: string;
+    }
+  | {
+      readonly converted: false;
+      readonly snapshot: WorldSnapshotDto;
+      readonly tilePatches: Record<string, GuestTilePatch>;
+    } {
+  const player = params.snapshot.myPlayer;
+  const basePatches: Record<string, GuestTilePatch> = { ...(params.tilePatches ?? {}) };
+  if (!player) {
+    return { converted: false, snapshot: params.snapshot, tilePatches: basePatches };
+  }
+
+  const homeQ = params.overrideHomeCoord?.q ?? player.homeQ;
+  const homeR = params.overrideHomeCoord?.r ?? player.homeR;
+  const excluded = new Set<string>(params.excludeKeys ?? []);
+  for (const pt of getMainCastleFootprintCoords(homeQ, homeR)) {
+    excluded.add(`${pt.q},${pt.r}`);
+  }
+  if (homeQ !== player.homeQ || homeR !== player.homeR) {
+    for (const pt of getMainCastleFootprintCoords(player.homeQ, player.homeR)) {
+      excluded.add(`${pt.q},${pt.r}`);
+    }
+  }
+
+  const candidates = params.snapshot.tiles.filter((t) => {
+    if (t.ownerPlayerId !== player.id) return false;
+    if (t.isRoad) return false;
+    if (t.cityId !== null) return false;
+    if (t.buildingType) return false;
+    if (excluded.has(`${t.q},${t.r}`)) return false;
+    return true;
+  });
+
+  if (candidates.length === 0) {
+    return { converted: false, snapshot: params.snapshot, tilePatches: basePatches };
+  }
+
+  candidates.sort((a, b) => {
+    if (a.resourceLevel !== b.resourceLevel) return a.resourceLevel - b.resourceLevel;
+    const ak = `${a.q},${a.r}`;
+    const bk = `${b.q},${b.r}`;
+    if (params.preferredKey) {
+      if (ak === params.preferredKey) return -1;
+      if (bk === params.preferredKey) return 1;
+    }
+    const distA = Math.abs(a.q - homeQ) + Math.abs(a.r - homeR);
+    const distB = Math.abs(b.q - homeQ) + Math.abs(b.r - homeR);
+    return distA - distB;
+  });
+
+  const victim = candidates[0]!;
+  const victimKey = `${victim.q},${victim.r}`;
+  const updatedTile: HexTileEntity = { ...victim, isRoad: true };
+  const nextTiles = params.snapshot.tiles.map((t) =>
+    t.q === victim.q && t.r === victim.r ? updatedTile : t
+  );
+  const patch: GuestTilePatch = {
+    ...(basePatches[victimKey] ?? {}),
+    ownerPlayerId: player.id,
+    ownerAllianceId: player.allianceId,
+    isRoad: true,
+  };
+  basePatches[victimKey] = patch;
+
+  return {
+    converted: true,
+    tile: updatedTile,
+    tileKey: victimKey,
+    patch,
+    snapshot: {
+      ...params.snapshot,
+      tiles: nextTiles,
+    },
+    tilePatches: basePatches,
+    message: `🛤️ 저레벨 토지 (${victim.q}, ${victim.r}) Lv.${victim.resourceLevel} → 도로 자동 전환!`,
+  };
+}

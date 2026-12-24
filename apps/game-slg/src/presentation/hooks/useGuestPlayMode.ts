@@ -12,6 +12,7 @@ import {
   guestAbandonTile,
   guestAbortCommandQueue,
   guestAbortTileCapture,
+  convertLowestLevelTileToRoad,
   guestAdvanceCommandQueues,
   guestApplyLoungeSelection,
   guestApplyResourceDelta,
@@ -59,6 +60,7 @@ import {
   guestUpgradeProfessionTier,
   guestUseAllianceStratagem,
   loadGuestPlayState,
+  planSequentialAutoRoadSteps,
   saveGuestPlayState,
   syncGuestPlayerResources,
   GUEST_PLAY_STORAGE_VERSION,
@@ -254,6 +256,19 @@ export function useGuestPlayMode({
   marchQueueMetaRef.current = marchQueueMeta;
   const capturingTilesRef = useRef(capturingTiles);
   capturingTilesRef.current = capturingTiles;
+  const guestAutoRoadChainsRef = useRef<
+    Record<
+      string,
+      {
+        remainingSteps: Array<{ readonly q: number; readonly r: number }>;
+        finalAutoReturn: boolean;
+        finalTarget: { readonly q: number; readonly r: number };
+        totalSteps: number;
+        completedSteps: number;
+        extraAllTiles?: ReadonlyArray<HexTileEntity>;
+      }
+    >
+  >({});
   const lastAiFrontlineStepMsRef = useRef<number>(Date.now());
 
   const pushFloatingTexts = useCallback((items: ReadonlyArray<WorldFloatingTextEvent>) => {
@@ -543,6 +558,9 @@ export function useGuestPlayMode({
             let siegeAdd = 0;
             for (const ev of resolved.events) {
               if (ev.report.cityId) siegeAdd += 1;
+              if (ev.outcome === "DEFEAT") {
+                delete guestAutoRoadChainsRef.current[ev.squadId];
+              }
             }
             if (siegeAdd > 0) {
               setEventLedger((prev) => ({
@@ -564,6 +582,10 @@ export function useGuestPlayMode({
 
       // ★ 전장 손맛 핵심 2-B: 진행 중인 3분 토지 점령 카운트다운 + 적 AI 난입 방해 전투 틱!
       if (Object.keys(workingCapturing).length > 0) {
+        const prevCapturingBySquad = new Map<string, string>();
+        for (const [tk, cap] of Object.entries(workingCapturing)) {
+          prevCapturingBySquad.set(cap.squadId, tk);
+        }
         const capTick = guestTickCapturingTiles({
           snapshot: workingSnapshot,
           tilePatches: workingTilePatches,
@@ -600,6 +622,94 @@ export function useGuestPlayMode({
           }
           for (const n of capTick.notifications) {
             showToast(n.type, n.text);
+          }
+          if (capTick.captureCompletedCount > 0) {
+            const stillCapturingSquadIds = new Set(
+              Object.values(workingCapturing).map((c) => c.squadId)
+            );
+            let roadsConvertedCount = 0;
+            for (const [sqId, completedKey] of prevCapturingBySquad.entries()) {
+              if (stillCapturingSquadIds.has(sqId)) continue;
+              const chain = guestAutoRoadChainsRef.current[sqId];
+              if (!chain) continue;
+              const sq = workingSnapshot.mySquads.find((s) => s.id === sqId);
+              if (!sq || sq.status !== "GARRISONED") {
+                delete guestAutoRoadChainsRef.current[sqId];
+                continue;
+              }
+              chain.completedSteps += 1;
+              const excludeKeys = new Set<string>(Object.keys(workingCapturing));
+              excludeKeys.add(`${chain.finalTarget.q},${chain.finalTarget.r}`);
+              const conv = convertLowestLevelTileToRoad({
+                snapshot: workingSnapshot,
+                tilePatches: workingTilePatches,
+                excludeKeys,
+                preferredKey: completedKey,
+                overrideHomeCoord: overrideHomeCoordRef.current,
+              });
+              if (conv.converted) {
+                workingSnapshot = conv.snapshot;
+                workingTilePatches = conv.tilePatches;
+                roadsConvertedCount += 1;
+                showToast("ok", conv.message);
+              }
+              if (chain.remainingSteps.length > 0) {
+                const nextStep = chain.remainingSteps[0]!;
+                const isLastStep = chain.remainingSteps.length === 1;
+                const fallbackTile =
+                  chain.extraAllTiles?.find((t) => t.q === nextStep.q && t.r === nextStep.r) ?? null;
+                const nextRes = guestDispatchMarch(workingSnapshot, {
+                  squadId: sqId,
+                  targetQ: nextStep.q,
+                  targetR: nextStep.r,
+                  autoReturn: isLastStep ? chain.finalAutoReturn : false,
+                  enforceAdjacencyRule: true,
+                  allowAutoSteppingRoad: false,
+                  capturingTiles: workingCapturing,
+                  tilePatches: workingTilePatches,
+                  loungeSelection: loungeRef.current,
+                  castleExtraLevels: castleExtraRef.current,
+                  professionTiers: professionTiersRef.current,
+                  activeStratagems: activeStratagemsRef.current,
+                  overrideHomeCoord: overrideHomeCoordRef.current,
+                  routeLabel: `자동도로 ${chain.completedSteps + 1}/${chain.totalSteps} → (${chain.finalTarget.q},${chain.finalTarget.r})`,
+                  fallbackTile,
+                  extraAllTiles: chain.extraAllTiles,
+                  nowMs,
+                });
+                if (nextRes.ok) {
+                  workingSnapshot = nextRes.snapshot;
+                  chain.remainingSteps = chain.remainingSteps.slice(1);
+                  if (chain.remainingSteps.length === 0) {
+                    delete guestAutoRoadChainsRef.current[sqId];
+                  }
+                  soundEngine.playWarDrum();
+                  showToast(
+                    "ok",
+                    `🛣️ 자동 도로 연결 ${chain.completedSteps + 1}/${chain.totalSteps}: (${nextStep.q}, ${nextStep.r}) 출진! (도착 ${nextRes.durationSec}초)`
+                  );
+                } else {
+                  delete guestAutoRoadChainsRef.current[sqId];
+                  showToast(
+                    "err",
+                    `🛣️ 자동 도로 연결 중단 (${nextStep.q}, ${nextStep.r}): ${nextRes.error}`
+                  );
+                }
+              } else {
+                delete guestAutoRoadChainsRef.current[sqId];
+              }
+            }
+            if (roadsConvertedCount > 0) {
+              setEventLedger((prev) => ({
+                ...prev,
+                roadsBuilt: prev.roadsBuilt + roadsConvertedCount,
+              }));
+              setEventLedgerByDay((prev) =>
+                recordEventActionForDay(prev, currentDayRef.current, {
+                  roadsBuilt: roadsConvertedCount,
+                })
+              );
+            }
           }
         }
       }
@@ -828,16 +938,40 @@ export function useGuestPlayMode({
         readonly extraAllTiles?: ReadonlyArray<HexTileEntity>;
       }
     ) => {
-      // E-14: 다른 단독 명령을 내리면 해당 부대의 기존 지령대열 자동 중단!
+      // E-14: 다른 단독 명령을 내리면 해당 부대의 기존 지령대열 및 자동 도로 체인 자동 중단!
       const hadRunningQueue = Boolean(commandQueuesRef.current[squadId]);
-      const res = guestDispatchMarch(snapshotRef.current, {
-        squadId,
+      delete guestAutoRoadChainsRef.current[squadId];
+      const roadPlan = planSequentialAutoRoadSteps({
+        snapshot: snapshotRef.current,
         targetQ: q,
         targetR: r,
-        autoReturn,
-        onRoadOverride,
-        effectiveDistanceTiles: routeMeta?.distanceTiles,
-        routeLabel: routeMeta?.routeLabel,
+        extraAllTiles: worldContext?.extraAllTiles,
+        capturingTiles: capturingTilesRef.current,
+        overrideHomeCoord: overrideHomeCoordRef.current,
+        maxRoadSteps: 12,
+      });
+      if (!roadPlan.reachable || roadPlan.steps.length === 0) {
+        showToast(
+          "err",
+          `(${q}, ${r})까지 연결 가능한 자동 도로 경로가 없습니다. (산맥·강·타인 영지 우회 또는 12칸 이내 확인)`
+        );
+        return;
+      }
+      const isMultiStep = roadPlan.steps.length > 1;
+      const firstStep = roadPlan.steps[0]!;
+      const firstFallbackTile = isMultiStep
+        ? worldContext?.extraAllTiles?.find((t) => t.q === firstStep.q && t.r === firstStep.r) ?? null
+        : worldContext?.fallbackTile ?? null;
+      const res = guestDispatchMarch(snapshotRef.current, {
+        squadId,
+        targetQ: firstStep.q,
+        targetR: firstStep.r,
+        autoReturn: isMultiStep ? false : autoReturn,
+        onRoadOverride: isMultiStep ? false : onRoadOverride,
+        effectiveDistanceTiles: isMultiStep ? undefined : routeMeta?.distanceTiles,
+        routeLabel: isMultiStep
+          ? `자동도로 1/${roadPlan.steps.length} → (${q},${r})`
+          : routeMeta?.routeLabel,
         enforceAdjacencyRule: true,
         allowAutoSteppingRoad: false,
         capturingTiles: capturingTilesRef.current,
@@ -847,7 +981,7 @@ export function useGuestPlayMode({
         professionTiers: professionTiersRef.current,
         activeStratagems: activeStratagemsRef.current,
         overrideHomeCoord: overrideHomeCoordRef.current,
-        fallbackTile: worldContext?.fallbackTile ?? null,
+        fallbackTile: firstFallbackTile,
         extraAllTiles: worldContext?.extraAllTiles,
       });
       if (res.ok) {
@@ -858,20 +992,33 @@ export function useGuestPlayMode({
             return next;
           });
         }
+        if (isMultiStep) {
+          guestAutoRoadChainsRef.current[squadId] = {
+            remainingSteps: roadPlan.steps.slice(1),
+            finalAutoReturn: Boolean(autoReturn),
+            finalTarget: { q, r },
+            totalSteps: roadPlan.steps.length,
+            completedSteps: 0,
+            extraAllTiles: worldContext?.extraAllTiles,
+          };
+        }
         if (res.steppingRoadPatches && (res.steppingRoadCount ?? 0) > 0) {
           setTilePatches((prev) => ({ ...prev, ...res.steppingRoadPatches }));
         }
         setSnapshot(res.snapshot);
         soundEngine.playWarDrum();
         onSuccess?.();
-        const stepNote =
-          (res.steppingRoadCount ?? 0) > 0
-            ? ` · 🛤️ 디딤돌 ${res.steppingRoadCount}칸 자동 연결`
-            : "";
-        showToast(
-          "ok",
-          `⚔️ (${q}, ${r}) 출진 개시! 도착까지 ${res.durationSec}초 (체력 -${res.staminaSpent}${stepNote}${hadRunningQueue ? " · 기존 지령대열 중단" : ""})`
-        );
+        if (isMultiStep) {
+          showToast(
+            "ok",
+            `🛣️ (${q}, ${r}) 자동 도로 개척 개시! 총 ${roadPlan.steps.length}칸 중 1/${roadPlan.steps.length} (${firstStep.q}, ${firstStep.r}) 출진 · 도착 ${res.durationSec}초 (점령 후 저레벨 토지부터 도로 자동 전환${hadRunningQueue ? " · 기존 지령대열 중단" : ""})`
+          );
+        } else {
+          showToast(
+            "ok",
+            `⚔️ (${q}, ${r}) 출진 개시! 도착까지 ${res.durationSec}초 (체력 -${res.staminaSpent}${hadRunningQueue ? " · 기존 지령대열 중단" : ""})`
+          );
+        }
       } else {
         showToast("err", res.error);
       }
@@ -882,6 +1029,7 @@ export function useGuestPlayMode({
   const handleRecallSquad = useCallback(
     (squadId: string) => {
       const hadRunningQueue = Boolean(commandQueuesRef.current[squadId]);
+      delete guestAutoRoadChainsRef.current[squadId];
       const res = guestRecallSquad(snapshotRef.current, squadId, Date.now(), overrideHomeCoordRef.current);
       if (res.ok) {
         if (hadRunningQueue) {
@@ -1215,6 +1363,10 @@ export function useGuestPlayMode({
 
   const handleAbortTileCapture = useCallback(
     (tileKey: string) => {
+      const abortedCap = capturingTilesRef.current[tileKey];
+      if (abortedCap) {
+        delete guestAutoRoadChainsRef.current[abortedCap.squadId];
+      }
       const res = guestAbortTileCapture({
         snapshot: snapshotRef.current,
         capturingTiles: capturingTilesRef.current,
