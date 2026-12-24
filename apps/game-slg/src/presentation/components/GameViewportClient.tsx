@@ -2280,6 +2280,11 @@ export function GameViewportClient({
             zoomPercent={currentZoomPct}
             homeGarrisonTroops={homeTroops}
             homeGarrisonCap={Math.max(1, homeCap)}
+            selectedRoleId={loungeSelection?.roleId ?? "ENGINEER"}
+            onOpenProfessionSkill={() => {
+              setSelectedCoord(null);
+              setModal("PROFESSION");
+            }}
             onOpenFormation={() => setModal("MARCH_FORMATION")}
             onOpenArenaStrategist={() => handleOpenArenaStrategist("ARENA")}
             onOpenEvents={() => setModal("EVENTS")}
@@ -2416,17 +2421,19 @@ export function GameViewportClient({
         />
       </div>
 
-      {/* E-10 & D-14: 좌하단 동맹 채팅 미리보기 박스 (좌표 링크 클릭 시 모달 닫고 지도 이동 + 집결 공지 표시) */}
-      <ChatDrawerWidget
-        messages={snapshot.chatMessages}
-        myPlayer={snapshot.myPlayer}
-        isPending={isPending}
-        onSendMessage={isGuestPreview ? guestPlay.handleSendChat : handleSendChat}
-        onJumpToCoord={(q, r) => {
-          setModal("NONE");
-          focusMap(q, r);
-        }}
-      />
+      {/* E-10 & D-14: 좌하단 동맹 채팅 미리보기 박스 (성지 팝업 오픈 시 겹침 방지 자동 숨김) */}
+      {!(modal === "NONE" && selectedCityCenterTile && selectedCity) && (
+        <ChatDrawerWidget
+          messages={snapshot.chatMessages}
+          myPlayer={snapshot.myPlayer}
+          isPending={isPending}
+          onSendMessage={isGuestPreview ? guestPlay.handleSendChat : handleSendChat}
+          onJumpToCoord={(q, r) => {
+            setModal("NONE");
+            focusMap(q, r);
+          }}
+        />
+      )}
 
       {/* A-3: 인앱 게스트 기록 초기화 확인 모달 (window.confirm 무반응 차단 방지 · 확인 후 라운지부터 재시작!) */}
       {isGuestPreview && resetConfirmOpen && (

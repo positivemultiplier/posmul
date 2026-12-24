@@ -293,10 +293,17 @@ export function CastleInteriorModal({
                       Lv.{level}/{spec.maxLevel}
                     </span>
                     {!isMax && (
-                      <span className="rounded border border-sky-400/45 bg-sky-950/55 px-2 py-0.5 font-mono text-[10.5px] font-bold text-sky-200">
-                        ⏱ {upgradeTiming.effectiveSec}초
-                        {upgradeTiming.effectiveSpeed > 1 ? ` (${upgradeTiming.effectiveSpeed}x)` : ""}
-                      </span>
+                      onStartCastleSixUpgrade ? (
+                        <span className="rounded border border-sky-400/45 bg-sky-950/55 px-2 py-0.5 font-mono text-[10.5px] font-bold text-sky-200">
+                          ⏱ {upgradeTiming.effectiveSec}초
+                          {upgradeTiming.effectiveSpeed > 1 ? ` (${upgradeTiming.effectiveSpeed}x)` : ""}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded border border-emerald-400/60 bg-emerald-950/70 px-2 py-0.5 text-[10.5px] font-black text-emerald-200">
+                          <Zap className="h-3 w-3 text-emerald-300" />
+                          즉시 완료
+                        </span>
+                      )
                     )}
                   </div>
                   <p className="text-[11px] text-emerald-300">
@@ -342,6 +349,56 @@ export function CastleInteriorModal({
                   )}
                 </div>
               </div>
+
+              {/* 군왕전 레벨별 핵심 해금 로드맵 (《삼국지: 천하결전》식 직관 마일스톤) */}
+              {(() => {
+                const hallLv = player.buildings.hall ?? 1;
+                const milestones = [
+                  { lv: 2, label: "영지 상한 확장", sub: "자원지 개척 가속" },
+                  { lv: 4, label: "제2군 편성 강화", sub: "예비병·보급 확대" },
+                  { lv: 6, label: "중급 공성 준비", sub: "성채 공략 본대" },
+                  { lv: 8, label: "제3군 완편 해금", sub: "3부대 동시 운용" },
+                ] as const;
+                const nextTarget = milestones.find((m) => hallLv < m.lv)?.lv ?? null;
+                return (
+                  <div className="rounded-[2px] border border-[#BDA06E]/35 bg-[#121822] px-3 py-2">
+                    <div className="mb-1.5 flex items-center justify-between text-[10.5px]">
+                      <span className="flex items-center gap-1 font-black text-[#F0D395]">
+                        <Crown className="h-3.5 w-3.5 text-amber-300" />
+                        군왕전 해금 로드맵
+                      </span>
+                      <span className="font-mono text-[10px] text-[#9EB0C4]">
+                        현재 Lv.{hallLv} {nextTarget ? `· 다음 목표 Lv.${nextTarget}` : "· 전 구간 달성"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                      {milestones.map((m) => {
+                        const unlocked = hallLv >= m.lv;
+                        const isNext = nextTarget === m.lv;
+                        return (
+                          <div
+                            key={m.lv}
+                            className={`rounded-[2px] border px-2 py-1 text-[10px] ${
+                              unlocked
+                                ? "border-emerald-400/50 bg-emerald-950/35 text-emerald-100"
+                                : isNext
+                                  ? "border-amber-400/65 bg-amber-950/30 text-amber-100"
+                                  : "border-slate-700/60 bg-slate-900/50 text-slate-400"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between font-mono font-black">
+                              <span>Lv.{m.lv}</span>
+                              <span>{unlocked ? "✓ 달성" : isNext ? "★ 목표" : "잠금"}</span>
+                            </div>
+                            <p className="mt-0.5 truncate font-bold text-white/95">{m.label}</p>
+                            <p className="truncate text-[9px] opacity-80">{m.sub}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <section className="rounded-[2px] border border-emerald-500/35 bg-emerald-950/25 p-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">

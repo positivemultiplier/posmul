@@ -3,10 +3,15 @@
 import {
   Castle,
   Compass,
+  Flame,
   Gift,
+  Package,
   Shield,
+  ShieldCheck,
   Swords,
+  Wrench,
 } from "lucide-react";
+import type { SeasonRoleId } from "@/domain/services/season-macro-policy";
 import { soundEngine } from "../assets/sound-engine";
 
 interface LeftRailIconsHudProps {
@@ -21,6 +26,9 @@ interface LeftRailIconsHudProps {
   /** #3: 주성 주둔·대기 병력 및 상한 */
   readonly homeGarrisonTroops?: number;
   readonly homeGarrisonCap?: number;
+  /** 시즌 선택 직업(공병·운송·주력·수비) 전장 1클릭 특기 버튼 */
+  readonly selectedRoleId?: SeasonRoleId | null;
+  readonly onOpenProfessionSkill?: () => void;
   readonly onOpenFormation: () => void;
   readonly onOpenArenaStrategist?: () => void;
   readonly onOpenEvents: () => void;
@@ -30,8 +38,45 @@ interface LeftRailIconsHudProps {
   readonly onToggleReturnOrExitCastle: () => void;
 }
 
+const ROLE_QUICK_SKILL_META: Readonly<
+  Record<
+    SeasonRoleId,
+    {
+      readonly label: string;
+      readonly title: string;
+      readonly accent: string;
+      readonly icon: typeof Wrench;
+    }
+  >
+> = {
+  ENGINEER: {
+    label: "공병특기",
+    title: "공병 직업 특기 · 도로 개척 / 전방 막사",
+    accent: "border-emerald-400/75 text-emerald-200",
+    icon: Wrench,
+  },
+  LOGISTICS: {
+    label: "운송특기",
+    title: "운송 직업 특기 · 충차 호위 / 긴급 보급",
+    accent: "border-amber-400/75 text-amber-200",
+    icon: Package,
+  },
+  VANGUARD: {
+    label: "주력특기",
+    title: "주력 직업 특기 · 관문 돌파 / 연참 전술",
+    accent: "border-rose-400/75 text-rose-200",
+    icon: Flame,
+  },
+  DEFENDER: {
+    label: "수비특기",
+    title: "수비 직업 특기 · 성벽 수성 / 방어선 강화",
+    accent: "border-cyan-400/75 text-cyan-200",
+    icon: ShieldCheck,
+  },
+};
+
 /**
- * 삼국지: 천하결전 기준 좌측 슬림 아이콘 열(핵심 3개: 행군포진 · 연무·군사 · 이벤트) + 좌하단 큰 원형 [귀환/내성/출성] 버튼
+ * 삼국지: 천하결전 기준 좌측 슬림 아이콘 열(행군포진 · 연무·군사 · 이벤트 · 직업특기) + 좌하단 큰 원형 [귀환/내성/출성] 버튼
  * - 지도 시야 90% 확보를 위해 동맹계책·공식라운지·구독치장은 하단 [▲ 더보기] 서랍으로 통합
  */
 export function LeftRailIconsHud({
@@ -42,6 +87,8 @@ export function LeftRailIconsHud({
   zoomPercent = 100,
   homeGarrisonTroops = 0,
   homeGarrisonCap = 2000,
+  selectedRoleId = null,
+  onOpenProfessionSkill,
   onOpenFormation,
   onOpenArenaStrategist,
   onOpenEvents,
@@ -51,10 +98,12 @@ export function LeftRailIconsHud({
     castleButtonMode ?? (isCastleOpen ? "EXIT_CASTLE" : "RETURN");
   const garrisonPct =
     homeGarrisonCap > 0 ? Math.min(100, Math.round((homeGarrisonTroops / homeGarrisonCap) * 100)) : 0;
+  const roleMeta = selectedRoleId ? ROLE_QUICK_SKILL_META[selectedRoleId] : null;
   const railButtons = [
     {
       id: "formation",
       label: "행군포진",
+      title: "행군포진",
       icon: Swords,
       badge: 0,
       accent: "border-sky-400/55 text-sky-200",
@@ -65,6 +114,7 @@ export function LeftRailIconsHud({
           {
             id: "arena",
             label: "연무·군사",
+            title: "연무·군사",
             icon: Shield,
             badge: 0,
             accent: "border-yellow-400/70 text-yellow-200",
@@ -75,11 +125,25 @@ export function LeftRailIconsHud({
     {
       id: "events",
       label: "이벤트",
+      title: "이벤트",
       icon: Gift,
       badge: welfareBadgeCount,
       accent: "border-amber-400/60 text-amber-200",
       onClick: onOpenEvents,
     },
+    ...(hasPlayer && roleMeta && onOpenProfessionSkill
+      ? [
+          {
+            id: "role-skill",
+            label: roleMeta.label,
+            title: roleMeta.title,
+            icon: roleMeta.icon,
+            badge: 0,
+            accent: roleMeta.accent,
+            onClick: onOpenProfessionSkill,
+          },
+        ]
+      : []),
   ] as const;
 
   return (
@@ -96,7 +160,7 @@ export function LeftRailIconsHud({
                 soundEngine.playClick();
                 btn.onClick();
               }}
-              title={btn.label}
+              title={btn.title}
               className="pointer-events-auto group relative flex flex-col items-center focus:outline-none"
             >
               <span

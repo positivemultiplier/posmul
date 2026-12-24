@@ -149,6 +149,86 @@ export function SquadBarracksModal({
     setPickingSlot(null);
   };
 
+  /** 《삼국지: 천하결전》식 초보자 추천 편성 프리셋 3종 (개척·돌파·공성) */
+  const quickPresets = useMemo(() => {
+    if (generals.length === 0) return [];
+    const specs: ReadonlyArray<{
+      readonly id: string;
+      readonly title: string;
+      readonly badge: string;
+      readonly preferredTroop: TroopType;
+      readonly formation: FormationType;
+      readonly accent: string;
+    }> = [
+      {
+        id: "pioneer",
+        title: "초반 개척",
+        badge: "최고 시너지",
+        preferredTroop: troopType,
+        formation: "CRANE_WING",
+        accent: "border-emerald-400/55 bg-emerald-950/30 text-emerald-200",
+      },
+      {
+        id: "blitz",
+        title: "고속 기동",
+        badge: "기병 돌격",
+        preferredTroop: "CAVALRY",
+        formation: "FISH_SCALE",
+        accent: "border-sky-400/55 bg-sky-950/30 text-sky-200",
+      },
+      {
+        id: "siege",
+        title: "공성·수성",
+        badge: "성벽 파괴",
+        preferredTroop: "SIEGE",
+        formation: "SIEGE_RAM",
+        accent: "border-amber-400/55 bg-amber-950/30 text-amber-200",
+      },
+    ];
+    return specs
+      .map((sp) => {
+        const rec = recommendBestSynergySquad({
+          ownedGenerals: generals,
+          preferredTroop: sp.preferredTroop,
+        });
+        if (!rec) return null;
+        const memberNames = [rec.commanderPgId, rec.vice1PgId, rec.vice2PgId]
+          .filter(Boolean)
+          .map((id) => pgById.get(id)?.general.name)
+          .filter((name): name is string => Boolean(name));
+        return {
+          ...sp,
+          commanderPgId: rec.commanderPgId,
+          vice1PgId: rec.vice1PgId,
+          vice2PgId: rec.vice2PgId,
+          troopType: sp.id === "pioneer" ? rec.bestTroopType : sp.preferredTroop,
+          memberLabel: memberNames.join("·"),
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  }, [generals, troopType, pgById]);
+
+  const handleApplyPreset = (preset: (typeof quickPresets)[number]) => {
+    if (!current || current.status === "MARCHING" || isPending) return;
+    soundEngine.playClick();
+    setCommanderPgId(preset.commanderPgId);
+    setVice1PgId(preset.vice1PgId);
+    setVice2PgId(preset.vice2PgId);
+    setTroopType(preset.troopType);
+    setFormation(preset.formation);
+    setAssignTroops(maxAssignable);
+    setPickingSlot(null);
+    onSaveSquad({
+      squadId: current.id,
+      troopType: preset.troopType,
+      formation: preset.formation,
+      commanderPgId: preset.commanderPgId || null,
+      vice1PgId: preset.vice1PgId || null,
+      vice2PgId: preset.vice2PgId || null,
+      assignTroops: maxAssignable,
+    });
+  };
+
   const assignToSlot = (slotIdx: 0 | 1 | 2, pgId: string) => {
     soundEngine.playClick();
     // 중복 배치 방지
@@ -288,6 +368,51 @@ export function SquadBarracksModal({
 
               {current && (
                 <>
+                  {/* 《삼국지: 천하결전》식 초보자 추천 편성 프리셋 3종 + 원클릭 [일괄 편성] */}
+                  {quickPresets.length > 0 && (
+                    <div className="rounded-[3px] border border-[#BDA06E]/45 bg-[#131A24] p-2">
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1 text-[11px] font-black text-[#F0D395]">
+                          <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                          추천 편성 프리셋 (원클릭 일괄 저장)
+                        </span>
+                        <span className="text-[10px] text-[#9EB0C4]">
+                          보유 {generals.length}명 자동 최적화
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                        {quickPresets.map((preset) => (
+                          <div
+                            key={preset.id}
+                            className={`flex items-center justify-between gap-2 rounded-[2px] border px-2 py-1.5 ${preset.accent}`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1">
+                                <span className="truncate text-[11px] font-black text-white">
+                                  {preset.title}
+                                </span>
+                                <span className="shrink-0 rounded bg-black/40 px-1 py-px text-[9px] font-bold">
+                                  {TROOP_LABELS[preset.troopType]}
+                                </span>
+                              </div>
+                              <p className="truncate text-[10px] text-slate-200/90">
+                                {preset.memberLabel || preset.badge}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isPending || current.status === "MARCHING"}
+                              onClick={() => handleApplyPreset(preset)}
+                              className="shrink-0 rounded-[2px] border border-[#DFC186]/70 bg-[#2C2415] px-2 py-1 text-[10px] font-black text-[#FEF08A] transition hover:bg-[#3E321D] disabled:opacity-40"
+                            >
+                              일괄 편성
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* 3D 원근 전술 진형 배치도 패널 */}
                   <FormationStagePanel
                     formation={formation}
