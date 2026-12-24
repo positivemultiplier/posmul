@@ -1386,7 +1386,55 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
   });
   const attackerLosses = cappedLoss.losses;
   const finalAtkTroops = cappedLoss.remainingTroops;
-  const defenderLosses = Math.max(0, defSide.initialTroops - finalDefTroops);
+
+  // 승패와 아군/적군 개별 무장 잔여 병력·손실 정합성 보정
+  // (단일 출처 전력 가드나 손실 상한 적용 시에도 "승리했는데 적 손실 0명 / 주장 궤멸" 같은 모순 원천 차단)
+  let resolvedFinalDefTroops = finalDefTroops;
+  if (outcome === "VICTORY") {
+    resolvedFinalDefTroops = 0;
+    for (const dm of defSide.members) {
+      dm.remainingTroops = 0;
+      dm.isEliminated = true;
+    }
+  } else if (outcome === "DEFEAT" && resolvedFinalDefTroops <= 0 && defSide.initialTroops > 0) {
+    resolvedFinalDefTroops = Math.max(1, Math.round(defSide.initialTroops * 0.18));
+    let rem = resolvedFinalDefTroops;
+    for (let i = 0; i < defSide.members.length; i++) {
+      const dm = defSide.members[i]!;
+      const share =
+        i === defSide.members.length - 1
+          ? rem
+          : Math.min(dm.initialTroops, Math.round((dm.initialTroops / Math.max(1, defSide.initialTroops)) * resolvedFinalDefTroops));
+      dm.remainingTroops = Math.max(0, Math.min(dm.initialTroops, share));
+      dm.isEliminated = dm.remainingTroops <= 0;
+      rem = Math.max(0, rem - dm.remainingTroops);
+    }
+  }
+
+  // 아군 각 무장 잔여 병력 합계를 finalAtkTroops와 정확히 일치시키고, 승리 시 주장 궤멸 모순 방지
+  const currentAtkSum = atkSide.members.reduce((sum, m) => sum + m.remainingTroops, 0);
+  const commanderEliminatedOnVictory =
+    outcome === "VICTORY" && Boolean(atkSide.members[0]?.isEliminated || (atkSide.members[0]?.remainingTroops ?? 0) <= 0);
+  if (currentAtkSum !== finalAtkTroops || commanderEliminatedOnVictory) {
+    let remainingToAssign = finalAtkTroops;
+    const totalInit = Math.max(1, atkSide.initialTroops);
+    for (let i = 0; i < atkSide.members.length; i++) {
+      const am = atkSide.members[i]!;
+      const isLast = i === atkSide.members.length - 1;
+      const desired = isLast
+        ? remainingToAssign
+        : Math.round((am.initialTroops / totalInit) * finalAtkTroops);
+      const clamped = Math.max(
+        outcome === "VICTORY" && remainingToAssign > 0 ? 1 : 0,
+        Math.min(am.initialTroops, Math.min(remainingToAssign, desired))
+      );
+      am.remainingTroops = clamped;
+      am.isEliminated = clamped <= 0;
+      remainingToAssign = Math.max(0, remainingToAssign - clamped);
+    }
+  }
+
+  const defenderLosses = Math.max(0, defSide.initialTroops - resolvedFinalDefTroops);
   const woundedRecovered = calculateWoundedRecovery(attackerLosses);
 
   let siegeDamage = 0;
@@ -1462,7 +1510,7 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
       formationName: defSide.formationName,
       morale: defSide.morale,
       initialTroops: defSide.initialTroops,
-      remainingTroops: finalDefTroops,
+      remainingTroops: resolvedFinalDefTroops,
       losses: defenderLosses,
       synergyNames: defSide.synergyNames,
     },
@@ -1478,7 +1526,7 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
       ? `승리! ${roundTag}${synTag} 적군 ${defenderLosses} 격파, 아군 손실 ${attackerLosses}${woundedTag}${siegeDamage > 0 ? ` · 성벽 공성 피해 ${siegeDamage}` : ""}`
       : outcome === "DRAW"
         ? `무승부 ${roundTag}.${synTag} 적군 ${defenderLosses} 피해, 아군 손실 ${attackerLosses}${woundedTag}`
-        : `패배 ${roundTag}.${synTag} 아군 손실 ${attackerLosses}${woundedTag}, 적 잔여 병력 ${finalDefTroops}`;
+        : `패배 ${roundTag}.${synTag} 아군 손실 ${attackerLosses}${woundedTag}, 적 잔여 병력 ${resolvedFinalDefTroops}`;
 
   return {
     outcome,
@@ -1486,7 +1534,7 @@ export function simulateBattle(input: BattleSimulationInput): BattleSimulationRe
     defenderLosses,
     woundedRecovered,
     remainingAttackerTroops: finalAtkTroops,
-    remainingDefenderTroops: finalDefTroops,
+    remainingDefenderTroops: resolvedFinalDefTroops,
     siegeDamage,
     rounds,
     summary,

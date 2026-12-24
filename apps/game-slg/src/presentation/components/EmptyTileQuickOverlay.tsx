@@ -132,10 +132,16 @@ export function EmptyTileQuickOverlay({
               </span>
               <span className="flex items-center gap-1 font-mono font-bold text-[#FFF3D1]">
                 {garrisonTroops.toLocaleString()}×{garrisonSquads}
-                {preset && (
-                  <span className="rounded bg-amber-900/60 px-1 text-[9.5px] text-amber-200">
-                    {preset.difficultyLabel.split(" ")[0]}
+                {garrisonSquads >= 2 ? (
+                  <span className="rounded bg-rose-900/70 px-1 text-[9.5px] text-rose-200">
+                    2부대 연전
                   </span>
+                ) : (
+                  preset && (
+                    <span className="rounded bg-amber-900/60 px-1 text-[9.5px] text-amber-200">
+                      {preset.difficultyLabel.split(" ")[0]}
+                    </span>
+                  )
                 )}
                 <button
                   type="button"
