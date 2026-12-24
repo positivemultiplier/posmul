@@ -913,9 +913,15 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   }
 
   if (!isStrategic) {
-    // 4순위: AI 본성 · AI 주둔 군단 이름표 (AI 행군 하단 긴 박스 제거 → 부대 머리 위 짧은 이름 1단어로 통일!)
+    // 4순위: AI 본성 · AI 주둔 군단 이름표 (핵심성/성채 좌표와 겹치는 진영 대표 군주 더미 명패는 생략)
     for (const p of players) {
-      if (p.id !== myPlayerId) drawPlayerHomePlate(p, false);
+      if (p.id === myPlayerId) continue;
+      if (p.id === "three-lane-blue-lord" || p.id === "three-lane-red-lord") continue;
+      const overlapsCity = cities.some(
+        (c) => Math.abs(c.centerQ - p.homeQ) <= 1 && Math.abs(c.centerR - p.homeR) <= 1
+      );
+      if (overlapsCity) continue;
+      drawPlayerHomePlate(p, false);
     }
     drawGarrisonedSquadMarkers(
       ctx,
