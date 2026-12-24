@@ -1,0 +1,498 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import type {
+  HexTileEntity,
+  MarchEntity,
+  PlayerEntity,
+} from "@/domain/entities/game-models";
+import type { AtmosphereMode, MapZoomTier } from "../canvas/HexMapCanvas";
+import type { LiveClashBurstEvent } from "../canvas/live-battle-march-overlay";
+import type { ZoomCommand } from "../components/MapControlWidget";
+import {
+  buildMarchContinentRoute,
+  continentToGameCoord,
+  gameCoordToContinent,
+  interpolateMarchAlongPath,
+} from "./continent-game-bridge";
+import {
+  diamondClickToTile,
+  renderDiamondWorldMap,
+  type DiamondMapFilters,
+} from "./diamond-world-map";
+import {
+  SEASON_BIOMES,
+  type AllianceOwner,
+  type SeasonBiomeId,
+} from "./heightmap-generator";
+import {
+  WebGL2TerrainEngine,
+  type EngineTelemetry,
+  type ScreenLabelProjection,
+} from "./webgl2-terrain-engine";
+
+export interface ContinentWorldCanvasProps {
+  readonly tiles: ReadonlyArray<HexTileEntity>;
+  readonly players: ReadonlyArray<PlayerEntity>;
+  readonly myPlayerId: string | null;
+  readonly mapSize?: number;
+  readonly activeMarches: ReadonlyArray<MarchEntity>;
+  readonly liveClashBursts?: ReadonlyArray<LiveClashBurstEvent>;
+  readonly focusCoord?: { readonly q: number; readonly r: number; readonly nonce: number } | null;
+  readonly atmosphere?: AtmosphereMode;
+  readonly zoomCommand?: ZoomCommand | null;
+  readonly biomeId?: SeasonBiomeId;
+  readonly onSelectTile: (q: number, r: number) => void;
+  readonly onStrategicZoomChange?: (isStrategic: boolean) => void;
+  readonly onZoomTierChange?: (tier: MapZoomTier, zoom: number) => void;
+  readonly onFallbackTo2D?: () => void;
+}
+
+interface ProjectedMarchOverlay {
+  readonly id: string;
+  readonly isMine: boolean;
+  readonly commanderName: string;
+  readonly x: number;
+  readonly y: number;
+  readonly isBattling: boolean;
+  readonly skillCallout: string | null;
+  readonly remainingSeconds: number;
+  readonly progress: number;
+  readonly trailPoints: string;
+}
+
+interface ProjectedClashOverlay {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly label: string;
+}
+
+const DEFAULT_DIAMOND_FILTERS: DiamondMapFilters = {
+  showCapitals: true,
+  showGates: true,
+  showBridges: true,
+  showAllianceColor: true,
+  showRoads: true,
+};
+
+const OWNER_DOT: Record<AllianceOwner, string> = {
+  0: "bg-stone-400",
+  1: "bg-amber-400",
+  2: "bg-violet-400",
+  3: "bg-sky-400",
+};
+
+function zoomDistToTier(dist: number): { readonly tier: MapZoomTier; readonly zoom: number } {
+  if (dist >= 130) return { tier: "WORLD_ATLAS", zoom: 0.30 };
+  if (dist >= 82) return { tier: "STRATEGIC", zoom: 0.50 };
+  if (dist >= 44) return { tier: "DEFAULT", zoom: 1.0 };
+  return { tier: "CLOSE", zoom: 1.55 };
+}
+
+export function ContinentWorldCanvas({
+  tiles,
+  players,
+  myPlayerId,
+  mapSize = 120,
+  activeMarches,
+  liveClashBursts = [],
+  focusCoord,
+  atmosphere = "DAY",
+  zoomCommand,
+  biomeId = "zhongyuan",
+  onSelectTile,
+  onStrategicZoomChange,
+  onZoomTierChange,
+  onFallbackTo2D,
+}: ContinentWorldCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const diamondRef = useRef<HTMLCanvasElement | null>(null);
+  const engineRef = useRef<WebGL2TerrainEngine | null>(null);
+  const routeCacheRef = useRef<Map<string, ReadonlyArray<readonly [number, number]>>>(new Map());
+
+  const onSelectTileRef = useRef(onSelectTile);
+  onSelectTileRef.current = onSelectTile;
+  const onFallbackRef = useRef(onFallbackTo2D);
+  onFallbackRef.current = onFallbackTo2D;
+  const onStrategicRef = useRef(onStrategicZoomChange);
+  onStrategicRef.current = onStrategicZoomChange;
+  const onZoomTierRef = useRef(onZoomTierChange);
+  onZoomTierRef.current = onZoomTierChange;
+
+  const [labels, setLabels] = useState<ScreenLabelProjection[]>([]);
+  const [cameraCoord, setCameraCoord] = useState<[number, number]>([512, 512]);
+  const [telemetry, setTelemetry] = useState<EngineTelemetry>({
+    fps: 60,
+    triangles: 0,
+    drawCalls: 0,
+    treeCount: 0,
+    zoomDistance: 32,
+    zoomStage: 1,
+    cameraGx: 512,
+    cameraGz: 512,
+    lodMode: "HIGH",
+  });
+  const [marchOverlays, setMarchOverlays] = useState<ReadonlyArray<ProjectedMarchOverlay>>([]);
+  const [clashOverlays, setClashOverlays] = useState<ReadonlyArray<ProjectedClashOverlay>>([]);
+
+  const activeMarchesRef = useRef(activeMarches);
+  activeMarchesRef.current = activeMarches;
+  const liveClashRef = useRef(liveClashBursts);
+  liveClashRef.current = liveClashBursts;
+  const myPlayerIdRef = useRef(myPlayerId);
+  myPlayerIdRef.current = myPlayerId;
+
+  const myAllianceId = useMemo(() => {
+    if (!myPlayerId) return null;
+    return players.find((p) => p.id === myPlayerId)?.allianceId ?? null;
+  }, [players, myPlayerId]);
+
+  const allianceByPlayerId = useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const p of players) map.set(p.id, p.allianceId ?? null);
+    return map;
+  }, [players]);
+
+  // 1) Boot WebGL2 2.5D Isometric Continent Engine
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    try {
+      const engine = new WebGL2TerrainEngine(canvas, biomeId, {
+        onSelectTile: (tile) => {
+          if (!tile) return;
+          const { q, r } = continentToGameCoord(tile.gx, tile.gz, mapSize);
+          onSelectTileRef.current(q, r);
+        },
+        onLabelsUpdate: (next) => setLabels(next),
+        onCameraMove: (gx, gz) => setCameraCoord([gx, gz]),
+        onTelemetry: (t) => {
+          setTelemetry(t);
+          onStrategicRef.current?.(t.zoomStage >= 4);
+          const { tier, zoom } = zoomDistToTier(t.zoomDistance);
+          onZoomTierRef.current?.(tier, zoom);
+        },
+      });
+      engineRef.current = engine;
+      return () => {
+        engine.dispose();
+        engineRef.current = null;
+      };
+    } catch {
+      onFallbackRef.current?.();
+      return undefined;
+    }
+  }, [biomeId, mapSize]);
+
+  // 2) Sync player-owned & enemy-owned tiles into WebGL2 territory overlay + hydrate Sparse Deltas
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const deltas: Array<{ gx: number; gz: number; owner: AllianceOwner }> = [];
+    for (const t of tiles) {
+      if (!t.ownerPlayerId) continue;
+      let owner: AllianceOwner = 2;
+      if (t.ownerPlayerId === myPlayerId) {
+        owner = 1;
+      } else if (myAllianceId && allianceByPlayerId.get(t.ownerPlayerId) === myAllianceId) {
+        owner = 3;
+      }
+      const [gx, gz] = gameCoordToContinent(t.q, t.r, mapSize);
+      deltas.push({ gx, gz, owner });
+    }
+    if (deltas.length > 0) {
+      engine.applyServerDeltas(deltas);
+    }
+  }, [tiles, myPlayerId, myAllianceId, allianceByPlayerId, mapSize]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/world/continent-delta?biome=${biomeId}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { ok?: boolean; deltas?: Array<{ gx: number; gz: number; owner: AllianceOwner }> } | null) => {
+        if (!cancelled && json?.ok && Array.isArray(json.deltas) && json.deltas.length > 0) {
+          engineRef.current?.applyServerDeltas(json.deltas);
+        }
+      })
+      .catch(() => {
+        // Optional delta hydration; main game state remains authoritative
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [biomeId]);
+
+  // 3) Sync focusCoord, atmosphere lighting, and MapControlWidget zoom commands
+  useEffect(() => {
+    if (!focusCoord || !engineRef.current) return;
+    const [gx, gz] = gameCoordToContinent(focusCoord.q, focusCoord.r, mapSize);
+    engineRef.current.jumpToTile(gx, gz, false);
+  }, [focusCoord, mapSize]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (atmosphere === "DUSK") {
+      engine.setSunAngle(78, 22);
+    } else if (atmosphere === "NIGHT") {
+      engine.setSunAngle(-115, 28);
+    } else {
+      engine.setSunAngle(42, 34);
+    }
+  }, [atmosphere]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!zoomCommand || !engine) return;
+    const cur = engine.getZoomDistance();
+    if (zoomCommand.toggleStrategic) {
+      engine.setZoomDistance(cur >= 96 ? 32 : 104);
+    } else if (zoomCommand.delta && zoomCommand.delta > 1) {
+      engine.setZoomDistance(cur * 0.78);
+    } else if (zoomCommand.delta && zoomCommand.delta < 1) {
+      engine.setZoomDistance(cur * 1.28);
+    } else if (zoomCommand.targetZoom) {
+      const targetDist = Math.max(20, Math.min(142, 36 / Math.max(0.25, zoomCommand.targetZoom)));
+      engine.setZoomDistance(targetDist);
+    }
+  }, [zoomCommand]);
+
+  // 4) Render Stage 6 Seamless 45-Degree Diamond World Map when fully zoomed out
+  useEffect(() => {
+    if (telemetry.zoomStage === 6 && diamondRef.current) {
+      renderDiamondWorldMap(
+        diamondRef.current,
+        SEASON_BIOMES[biomeId],
+        cameraCoord[0],
+        cameraCoord[1],
+        DEFAULT_DIAMOND_FILTERS
+      );
+    }
+  }, [telemetry.zoomStage, biomeId, cameraCoord]);
+
+  // 5) Real-time 2.5D A* March Animation & combat-v3 Clash Burst Projector (~15 Hz UI sync)
+  useEffect(() => {
+    const biome = SEASON_BIOMES[biomeId];
+    const timer = window.setInterval(() => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      const now = Date.now();
+      const marches = activeMarchesRef.current.filter((m) => m.status === "MARCHING");
+      const nextMarches: ProjectedMarchOverlay[] = [];
+
+      for (const m of marches) {
+        const key = `${biomeId}:${m.originQ},${m.originR}->${m.targetQ},${m.targetR}`;
+        let path = routeCacheRef.current.get(key);
+        if (!path) {
+          const built = buildMarchContinentRoute(
+            m.originQ,
+            m.originR,
+            m.targetQ,
+            m.targetR,
+            biome,
+            mapSize
+          );
+          path = built.path;
+          if (routeCacheRef.current.size > 120) routeCacheRef.current.clear();
+          routeCacheRef.current.set(key, path);
+        }
+
+        const pos = interpolateMarchAlongPath(path, m, now);
+        const unitScreen = engine.projectTilePoint(pos.gx, pos.gz, 0.85);
+        if (!unitScreen.visible) continue;
+
+        const stride = Math.max(1, Math.floor(path.length / 24));
+        const pts: string[] = [];
+        for (let i = 0; i < path.length; i += stride) {
+          const p = engine.projectTilePoint(path[i][0], path[i][1], 0.45);
+          if (p.visible) pts.push(`${p.x.toFixed(1)},${p.y.toFixed(1)}`);
+        }
+        const tail = path[path.length - 1];
+        const tailP = engine.projectTilePoint(tail[0], tail[1], 0.45);
+        if (tailP.visible) pts.push(`${tailP.x.toFixed(1)},${tailP.y.toFixed(1)}`);
+
+        nextMarches.push({
+          id: m.id,
+          isMine: m.playerId === myPlayerIdRef.current,
+          commanderName: m.commanderName ?? "출진 부대",
+          x: unitScreen.x,
+          y: unitScreen.y,
+          isBattling: pos.isBattling,
+          skillCallout: m.battlePreview?.skillCallout ?? null,
+          remainingSeconds: pos.remainingSeconds,
+          progress: pos.progress,
+          trailPoints: pts.join(" "),
+        });
+      }
+
+      const nextClashes: ProjectedClashOverlay[] = [];
+      for (const burst of liveClashRef.current) {
+        if (now < burst.startMs || now > burst.endMs) continue;
+        const [gx, gz] = gameCoordToContinent(burst.q, burst.r, mapSize);
+        const p = engine.projectTilePoint(gx, gz, 1.15);
+        if (!p.visible) continue;
+        nextClashes.push({
+          id: burst.id,
+          x: p.x,
+          y: p.y,
+          label: burst.streakText || burst.damageText || "교전 발생!",
+        });
+      }
+
+      setMarchOverlays(nextMarches);
+      setClashOverlays(nextClashes);
+    }, 66);
+
+    return () => window.clearInterval(timer);
+  }, [biomeId, mapSize]);
+
+  const handleDiamondClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const hit = diamondClickToTile(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
+    if (!hit) return;
+    engineRef.current?.jumpToTile(hit[0], hit[1], false);
+    engineRef.current?.setZoomDistance(32);
+  };
+
+  const handleDiamondWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    if (e.deltaY < 0) {
+      engineRef.current?.setZoomDistance(118);
+    }
+  };
+
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-stone-950 select-none">
+      <canvas
+        ref={canvasRef}
+        className="block h-full w-full cursor-grab active:cursor-grabbing"
+      />
+
+      {/* Stage 6 Seamless 45-Degree Diamond World Map */}
+      {telemetry.zoomStage === 6 && (
+        <canvas
+          ref={diamondRef}
+          onClick={handleDiamondClick}
+          onWheel={handleDiamondWheel}
+          title="대륙 아무 곳이나 클릭하면 해당 좌표로 즉시 2.5D 줌인"
+          className="absolute inset-0 z-10 block h-full w-full cursor-crosshair"
+        />
+      )}
+
+      {/* A* March Trails (SVG) */}
+      {telemetry.zoomStage < 6 && marchOverlays.length > 0 && (
+        <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-hidden">
+          {marchOverlays.map((m) =>
+            m.trailPoints ? (
+              <g key={m.id}>
+                <polyline
+                  points={m.trailPoints}
+                  fill="none"
+                  stroke="rgba(15,23,42,0.72)"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <polyline
+                  points={m.trailPoints}
+                  fill="none"
+                  stroke={m.isMine ? "#fbbf24" : "#f43f5e"}
+                  strokeWidth="2.5"
+                  strokeDasharray="7 5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </g>
+            ) : null
+          )}
+        </svg>
+      )}
+
+      {/* Projected 2.5D Landmark & Resource Labels */}
+      {telemetry.zoomStage < 6 && (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          {labels.map((lbl) => (
+            <div
+              key={lbl.id}
+              style={{
+                transform: `translate3d(${lbl.x}px, ${lbl.y}px, 0) translate(-50%, -50%) scale(${lbl.scale})`,
+              }}
+              className="absolute left-0 top-0 will-change-transform"
+            >
+              {lbl.kind === "RESOURCE" ? (
+                <span
+                  className="font-serif text-base font-black tracking-tight text-amber-100"
+                  style={{
+                    textShadow: "0 2px 4px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.85)",
+                  }}
+                >
+                  {lbl.text}
+                </span>
+              ) : (
+                <div className="flex items-center gap-1.5 rounded-full border border-amber-300/75 bg-stone-950/88 px-2 py-0.5 shadow-lg backdrop-blur-sm">
+                  <span className={`h-2 w-2 rounded-full ${OWNER_DOT[lbl.owner]}`} />
+                  <span className="text-[11px] font-bold text-amber-100">{lbl.text}</span>
+                  <span className="text-[10px] font-semibold text-amber-300/90">
+                    Lv.{lbl.level}
+                  </span>
+                </div>
+              )}
+            </div>
+          ))}
+
+          {/* Moving 2.5D March Units & Live combat-v3 Engagement Callouts */}
+          {marchOverlays.map((m) => (
+            <div
+              key={`unit-${m.id}`}
+              style={{
+                transform: `translate3d(${m.x}px, ${m.y}px, 0) translate(-50%, -50%)`,
+              }}
+              className="absolute left-0 top-0 will-change-transform"
+            >
+              <div
+                className={`flex flex-col items-center rounded-lg border px-2 py-1 shadow-xl backdrop-blur-sm ${
+                  m.isBattling
+                    ? "animate-pulse border-rose-400 bg-rose-950/90 text-rose-100"
+                    : m.isMine
+                      ? "border-amber-400/85 bg-stone-950/90 text-amber-100"
+                      : "border-rose-400/75 bg-stone-950/90 text-rose-200"
+                }`}
+              >
+                <div className="flex items-center gap-1 text-[10px] font-black whitespace-nowrap">
+                  <span>{m.isBattling ? "⚔️" : m.isMine ? "🐎" : "🚩"}</span>
+                  <span>{m.commanderName}</span>
+                  <span className="font-mono text-[9px] opacity-85">{m.remainingSeconds}s</span>
+                </div>
+                {m.isBattling && m.skillCallout && (
+                  <div className="mt-0.5 text-[9px] font-bold text-amber-300 whitespace-nowrap">
+                    {m.skillCallout}
+                  </div>
+                )}
+                <div className="mt-0.5 h-1 w-14 overflow-hidden rounded-full bg-stone-800">
+                  <div
+                    className={m.isMine ? "h-full bg-amber-400" : "h-full bg-rose-400"}
+                    style={{ width: `${Math.round(m.progress * 100)}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          ))}
+
+          {/* Live Clash Bursts */}
+          {clashOverlays.map((c) => (
+            <div
+              key={c.id}
+              style={{
+                transform: `translate3d(${c.x}px, ${c.y}px, 0) translate(-50%, -50%)`,
+              }}
+              className="absolute left-0 top-0 animate-bounce will-change-transform"
+            >
+              <div className="rounded-full border border-amber-300 bg-rose-900/95 px-2.5 py-0.5 text-[11px] font-black text-amber-100 shadow-lg whitespace-nowrap">
+                ⚔️ {c.label}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -583,6 +583,28 @@ export class WebGL2TerrainEngine {
     this.desiredDistance = clamp(dist, 16, 146);
   }
 
+  public getZoomDistance(): number {
+    return this.desiredDistance;
+  }
+
+  public projectTilePoint(
+    gx: number,
+    gz: number,
+    yOffset = 0.65
+  ): { readonly x: number; readonly y: number; readonly visible: boolean } {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return { x: 0, y: 0, visible: false };
+    }
+    const [wx, wz] = tileToWorld(gx, gz);
+    const wy = Math.max(
+      this.biome.waterLevel + 0.35,
+      sampleContinentHeight(wx, wz, this.biome) + yOffset
+    );
+    const p = projectPoint([wx, wy, wz], this.viewProj, rect.width, rect.height);
+    return { x: p.x, y: p.y, visible: p.visible };
+  }
+
   public setProjectionMode(mode: ProjectionMode): void {
     this.projectionMode = mode;
     if (mode === "isometric") {

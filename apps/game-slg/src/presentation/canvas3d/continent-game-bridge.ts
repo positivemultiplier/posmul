@@ -1,0 +1,181 @@
+import type { MarchEntity } from "@/domain/entities/game-models";
+import {
+  findContinentPath,
+  SEASON1_ACTIVE_BOUNDS,
+  type ContinentPathResult,
+} from "./continent-pathfinder";
+import {
+  CONTINENT_GRID_COUNT,
+  getTileInfo,
+  type AllianceOwner,
+  type SeasonBiomeConfig,
+} from "./heightmap-generator";
+
+export const LEGACY_GAME_MAP_SIZE = 120;
+
+export interface InterpolatedMarchPosition {
+  readonly gx: number;
+  readonly gz: number;
+  readonly progress: number;
+  readonly isBattling: boolean;
+  readonly remainingSeconds: number;
+}
+
+/**
+ * Maps legacy 120x120 SLG (q, r) coordinates into the Season 1 256x256
+ * active continent bounding box (384..639 centered on Luoyang 512,512).
+ */
+export function gameCoordToContinent(
+  q: number,
+  r: number,
+  mapSize = LEGACY_GAME_MAP_SIZE
+): readonly [number, number] {
+  const maxIdx = Math.max(1, mapSize - 1);
+  const clampedQ = Math.max(0, Math.min(maxIdx, q));
+  const clampedR = Math.max(0, Math.min(maxIdx, r));
+  const span = SEASON1_ACTIVE_BOUNDS.maxGx - SEASON1_ACTIVE_BOUNDS.minGx;
+  const gx = Math.round(SEASON1_ACTIVE_BOUNDS.minGx + (clampedQ / maxIdx) * span);
+  const gz = Math.round(SEASON1_ACTIVE_BOUNDS.minGz + (clampedR / maxIdx) * span);
+  return [gx, gz];
+}
+
+/**
+ * Inverse mapping from Season 1 continent (gx, gz) back into legacy 120x120 (q, r)
+ * so existing tile inspection, march dispatch, combat-v3, and inner-castle sync work seamlessly.
+ */
+export function continentToGameCoord(
+  gx: number,
+  gz: number,
+  mapSize = LEGACY_GAME_MAP_SIZE
+): { readonly q: number; readonly r: number } {
+  const maxIdx = Math.max(1, mapSize - 1);
+  const span = SEASON1_ACTIVE_BOUNDS.maxGx - SEASON1_ACTIVE_BOUNDS.minGx;
+  const normX = (gx - SEASON1_ACTIVE_BOUNDS.minGx) / span;
+  const normZ = (gz - SEASON1_ACTIVE_BOUNDS.minGz) / span;
+  const q = Math.max(0, Math.min(maxIdx, Math.round(normX * maxIdx)));
+  const r = Math.max(0, Math.min(maxIdx, Math.round(normZ * maxIdx)));
+  return { q, r };
+}
+
+/**
+ * Snaps a continent tile coordinate to the nearest passable tile within a bounded spiral
+ * so march origins/targets mapped from legacy 2D coords never get stranded on a mountain ridge.
+ */
+export function findNearestPassableContinentTile(
+  gx: number,
+  gz: number,
+  biome: SeasonBiomeConfig,
+  maxRadius = 12
+): readonly [number, number] {
+  const empty = new Map<number, AllianceOwner>();
+  const clampCoord = (v: number) => Math.max(0, Math.min(CONTINENT_GRID_COUNT - 1, v));
+  const baseGx = clampCoord(Math.round(gx));
+  const baseGz = clampCoord(Math.round(gz));
+
+  if (getTileInfo(baseGx, baseGz, biome, empty).passable) {
+    return [baseGx, baseGz];
+  }
+
+  for (let radius = 1; radius <= maxRadius; radius++) {
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (Math.abs(dx) !== radius && Math.abs(dz) !== radius) continue;
+        const nx = clampCoord(baseGx + dx);
+        const nz = clampCoord(baseGz + dz);
+        if (getTileInfo(nx, nz, biome, empty).passable) {
+          return [nx, nz];
+        }
+      }
+    }
+  }
+  return [baseGx, baseGz];
+}
+
+/**
+ * Computes an A* mountain/river-avoiding continent path for a main-game MarchEntity.
+ * Falls back to a 2-point straight polyline only if the A* node budget is exceeded.
+ */
+export function buildMarchContinentRoute(
+  originQ: number,
+  originR: number,
+  targetQ: number,
+  targetR: number,
+  biome: SeasonBiomeConfig,
+  mapSize = LEGACY_GAME_MAP_SIZE
+): ContinentPathResult {
+  const [rawStartGx, rawStartGz] = gameCoordToContinent(originQ, originR, mapSize);
+  const [rawGoalGx, rawGoalGz] = gameCoordToContinent(targetQ, targetR, mapSize);
+  const [startGx, startGz] = findNearestPassableContinentTile(rawStartGx, rawStartGz, biome);
+  const [goalGx, goalGz] = findNearestPassableContinentTile(rawGoalGx, rawGoalGz, biome);
+
+  const route = findContinentPath(startGx, startGz, goalGx, goalGz, biome, 6000);
+  if (route.ok && route.path.length >= 2) {
+    return route;
+  }
+
+  return {
+    ok: true,
+    path: [
+      [startGx, startGz],
+      [goalGx, goalGz],
+    ],
+    totalCost: Math.hypot(goalGx - startGx, goalGz - startGz),
+    travelSeconds: Math.max(3, Math.round(Math.hypot(goalGx - startGx, goalGz - startGz) * 1.4)),
+    passesThrough: [],
+    exploredNodes: route.exploredNodes,
+  };
+}
+
+/**
+ * Smoothly interpolates a unit's fractional (gx, gz) position along an A* tile polyline.
+ */
+export function interpolateMarchAlongPath(
+  path: ReadonlyArray<readonly [number, number]>,
+  march: Pick<MarchEntity, "departedAt" | "arrivesAt" | "battleEndsAt">,
+  nowMs: number
+): InterpolatedMarchPosition {
+  const departedMs = Date.parse(march.departedAt);
+  const arrivesMs = Date.parse(march.arrivesAt);
+  const battleEndsMs = march.battleEndsAt ? Date.parse(march.battleEndsAt) : arrivesMs;
+
+  const isBattling =
+    Number.isFinite(arrivesMs) &&
+    Number.isFinite(battleEndsMs) &&
+    nowMs >= arrivesMs &&
+    nowMs < battleEndsMs;
+
+  const totalMs = Math.max(1000, arrivesMs - departedMs);
+  const rawProgress = Number.isFinite(departedMs) && Number.isFinite(arrivesMs)
+    ? (nowMs - departedMs) / totalMs
+    : 0;
+  const progress = Math.max(0, Math.min(1, rawProgress));
+  const remainingSeconds = Math.max(
+    0,
+    Math.ceil(((isBattling ? battleEndsMs : arrivesMs) - nowMs) / 1000)
+  );
+
+  if (path.length === 0) {
+    return { gx: 512, gz: 512, progress, isBattling, remainingSeconds };
+  }
+  if (path.length === 1 || progress <= 0) {
+    return { gx: path[0][0], gz: path[0][1], progress, isBattling, remainingSeconds };
+  }
+  if (progress >= 1) {
+    const last = path[path.length - 1];
+    return { gx: last[0], gz: last[1], progress: 1, isBattling, remainingSeconds };
+  }
+
+  const segFloat = progress * (path.length - 1);
+  const idx = Math.min(path.length - 2, Math.floor(segFloat));
+  const localT = segFloat - idx;
+  const [x0, z0] = path[idx];
+  const [x1, z1] = path[idx + 1];
+
+  return {
+    gx: x0 + (x1 - x0) * localT,
+    gz: z0 + (z1 - z0) * localT,
+    progress,
+    isBattling,
+    remainingSeconds,
+  };
+}

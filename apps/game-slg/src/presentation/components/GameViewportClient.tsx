@@ -248,6 +248,10 @@ const WorldAtlasModal = dynamic(
   () => import("./WorldAtlasModal").then((m) => m.WorldAtlasModal),
   { ssr: false }
 );
+const ContinentWorldCanvas = dynamic(
+  () => import("../canvas3d/ContinentWorldCanvas").then((m) => m.ContinentWorldCanvas),
+  { ssr: false }
+);
 
 interface GameViewportClientProps {
   readonly initialSnapshot: WorldSnapshotDto;
@@ -287,6 +291,38 @@ export function GameViewportClient({
   const [relocationState, setRelocationState] = useState<CastleRelocationState>(() =>
     createInitialCastleRelocationState(THREE_LANE_MY_HOME_COORD)
   );
+  const [mapEngineMode, setMapEngineMode] = useState<"2.5D" | "2D">("2.5D");
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const qMode = params.get("map");
+      if (qMode === "2d") {
+        setMapEngineMode("2D");
+        return;
+      }
+      if (qMode === "25d" || qMode === "3d") {
+        setMapEngineMode("2.5D");
+        return;
+      }
+      const saved = window.localStorage.getItem("posmul_slg_map_engine_mode");
+      if (saved === "2D" || saved === "2.5D") {
+        setMapEngineMode(saved);
+      }
+    } catch {
+      // Ignore storage access failure
+    }
+  }, []);
+  const handleToggleMapEngineMode = useCallback(() => {
+    setMapEngineMode((prev) => {
+      const next = prev === "2.5D" ? "2D" : "2.5D";
+      try {
+        window.localStorage.setItem("posmul_slg_map_engine_mode", next);
+      } catch {
+        // Ignore storage write failure
+      }
+      return next;
+    });
+  }, []);
   const [castleDefaultTab, setCastleDefaultTab] = useState<"CASTLE" | "INNER_LAND" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">("CASTLE");
   const [innerLandLevels, setInnerLandLevels] = useState<CastleInnerLandLevels>(() =>
     !isGuestPreview && initialSnapshot.myPlayer?.innerLand?.levels
@@ -3096,92 +3132,116 @@ export function GameViewportClient({
     );
   }
 
+  const handleWorldTileSelect = (q: number, r: number) => {
+    soundEngine.playClick();
+    setShowFullTileDetail(false);
+    const redCore = threeLaneCities.find((c) => c.id === "core-red");
+    if (redCore && Math.abs(redCore.q - q) <= 2 && Math.abs(redCore.r - r) <= 2) {
+      setSelectedCoord(null);
+      setSelectedBuffCityId(null);
+      setSeason3DayWarTab("TIMELINE");
+      showToast("ok", "🏰 홍진영 핵심성(본진) 선택 — 핵심성 공성 지휘 패널을 열었습니다.");
+      return;
+    }
+    const hitBuffCity = threeLaneCities.find(
+      (c) => c.isBuffCity && Math.abs(c.q - q) <= 2 && Math.abs(c.r - r) <= 2
+    );
+    if (hitBuffCity) {
+      setSelectedCoord(null);
+      setSelectedBuffCityId(hitBuffCity.id);
+      return;
+    }
+    setSelectedBuffCityId(null);
+    setSelectedCoord({ q, r });
+  };
+
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-ink-950">
-      <HexMapCanvas
-        tiles={threeLaneStreamedTiles}
-        cities={threeLaneCityEntities}
-        players={threeLaneWorldPlayers}
-        myPlayerId={snapshot.myPlayer?.id ?? null}
-        mapSize={120}
-        activeMarches={combinedActiveMarches}
-        garrisonedSquads={garrisonedSquads}
-        squadTroopById={squadTroopById}
-        marchRoleById={ambientAi.marchRoleById}
-        liveMarchArrows={liveMarchArrows}
-        liveClashBursts={combinedClashBursts}
-        extraInWorldStreaks={extraInWorldStreaks}
-        worldKillStreaks={snapshot.worldKillStreaks}
-        roadProjects={snapshot.roadProjects}
-        capturingTiles={isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles}
-        floatingTexts={isGuestPreview ? guestPlay.floatingTexts : localFloatingTexts}
-        siegeBowlingOverlay={siegeArena.overlay}
-        previewRoadSteps={previewRoadSteps}
-        worldBosses={snapshot.worldBosses}
-        activeRallies={snapshot.activeRallies}
-        selectedCoord={selectedCoord}
-        focusCoord={focusCoord}
-        highlightedTileKeys={highlightedTileKeys}
-        showTileLevels={showTileLevels}
-        showSupplyRange={showSupplyRange}
-        atmosphere={atmosphere}
-        seasonDay={seasonPhaseSummary.currentDay}
-        castleExtraLevels={guestPlay.castleExtraLevels}
-        firstGoalTarget={
-          loopStep === "FIRST_TARGET" && firstLoopTarget
-            ? {
-                q: firstLoopTarget.q,
-                r: firstLoopTarget.r,
-                label: firstLoopTarget.label,
-                subLabel: `거리 ${firstLoopTarget.distance}타일 · 첫 수비 ${firstLoopTarget.defenderPower}`,
-              }
-            : null
-        }
-        activeRelocationPlot={
-          relocationState.activePlot && snapshot.myPlayer
-            ? {
-                q: relocationState.activePlot.q,
-                r: relocationState.activePlot.r,
-                startedAtMs: relocationState.activePlot.startedAtMs,
-                completesAtMs: relocationState.activePlot.completesAtMs,
-                ownerName: snapshot.myPlayer.nickname,
-                allianceTag: null,
-              }
-            : null
-        }
-        zoomCommand={zoomCommand}
-        onSelectTile={(q, r) => {
-          soundEngine.playClick();
-          setShowFullTileDetail(false);
-          // 1) 적 핵심성(홍진영 본진 108,10 반경 2칸) 직접 클릭 → Phase C 핵심성 공성 모달 즉시 연결!
-          const redCore = threeLaneCities.find((c) => c.id === "core-red");
-          if (redCore && Math.abs(redCore.q - q) <= 2 && Math.abs(redCore.r - r) <= 2) {
-            setSelectedCoord(null);
-            setSelectedBuffCityId(null);
-            setSeason3DayWarTab("TIMELINE");
-            showToast("ok", "🏰 홍진영 핵심성(본진) 선택 — 핵심성 공성 지휘 패널을 열었습니다.");
-            return;
+      {mapEngineMode === "2.5D" ? (
+        <ContinentWorldCanvas
+          tiles={threeLaneStreamedTiles}
+          players={threeLaneWorldPlayers}
+          myPlayerId={snapshot.myPlayer?.id ?? null}
+          mapSize={120}
+          activeMarches={combinedActiveMarches}
+          liveClashBursts={combinedClashBursts}
+          focusCoord={focusCoord}
+          atmosphere={atmosphere}
+          zoomCommand={zoomCommand}
+          onSelectTile={handleWorldTileSelect}
+          onStrategicZoomChange={setIsStrategicZoom}
+          onZoomTierChange={(tier, zoom) => {
+            setMapZoomTier(tier);
+            setCurrentZoomPct(Math.round(zoom * 100));
+          }}
+          onFallbackTo2D={() => {
+            setMapEngineMode("2D");
+            showToast("err", "WebGL2 미지원 환경으로 2D 클래식 맵으로 자동 전환했습니다.");
+          }}
+        />
+      ) : (
+        <HexMapCanvas
+          tiles={threeLaneStreamedTiles}
+          cities={threeLaneCityEntities}
+          players={threeLaneWorldPlayers}
+          myPlayerId={snapshot.myPlayer?.id ?? null}
+          mapSize={120}
+          activeMarches={combinedActiveMarches}
+          garrisonedSquads={garrisonedSquads}
+          squadTroopById={squadTroopById}
+          marchRoleById={ambientAi.marchRoleById}
+          liveMarchArrows={liveMarchArrows}
+          liveClashBursts={combinedClashBursts}
+          extraInWorldStreaks={extraInWorldStreaks}
+          worldKillStreaks={snapshot.worldKillStreaks}
+          roadProjects={snapshot.roadProjects}
+          capturingTiles={isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles}
+          floatingTexts={isGuestPreview ? guestPlay.floatingTexts : localFloatingTexts}
+          siegeBowlingOverlay={siegeArena.overlay}
+          previewRoadSteps={previewRoadSteps}
+          worldBosses={snapshot.worldBosses}
+          activeRallies={snapshot.activeRallies}
+          selectedCoord={selectedCoord}
+          focusCoord={focusCoord}
+          highlightedTileKeys={highlightedTileKeys}
+          showTileLevels={showTileLevels}
+          showSupplyRange={showSupplyRange}
+          atmosphere={atmosphere}
+          seasonDay={seasonPhaseSummary.currentDay}
+          castleExtraLevels={guestPlay.castleExtraLevels}
+          firstGoalTarget={
+            loopStep === "FIRST_TARGET" && firstLoopTarget
+              ? {
+                  q: firstLoopTarget.q,
+                  r: firstLoopTarget.r,
+                  label: firstLoopTarget.label,
+                  subLabel: `거리 ${firstLoopTarget.distance}타일 · 첫 수비 ${firstLoopTarget.defenderPower}`,
+                }
+              : null
           }
-          // 2) 3번째 버프성(호로·낙양·적벽 반경 2칸) 직접 클릭 → 버프성 점령/4종 버프 즉시 선택 패널 오픈!
-          const hitBuffCity = threeLaneCities.find(
-            (c) => c.isBuffCity && Math.abs(c.q - q) <= 2 && Math.abs(c.r - r) <= 2
-          );
-          if (hitBuffCity) {
-            setSelectedCoord(null);
-            setSelectedBuffCityId(hitBuffCity.id);
-            return;
+          activeRelocationPlot={
+            relocationState.activePlot && snapshot.myPlayer
+              ? {
+                  q: relocationState.activePlot.q,
+                  r: relocationState.activePlot.r,
+                  startedAtMs: relocationState.activePlot.startedAtMs,
+                  completesAtMs: relocationState.activePlot.completesAtMs,
+                  ownerName: snapshot.myPlayer.nickname,
+                  allianceTag: null,
+                }
+              : null
           }
-          setSelectedBuffCityId(null);
-          setSelectedCoord({ q, r });
-        }}
-        onViewportBoundsChange={setViewportBounds}
-        onStrategicZoomChange={setIsStrategicZoom}
-        onZoomTierChange={(tier, zoom) => {
-          setMapZoomTier(tier);
-          setCurrentZoomPct(Math.round(zoom * 100));
-        }}
-        onHomeProximityChange={setAtHomeCastleView}
-      />
+          zoomCommand={zoomCommand}
+          onSelectTile={handleWorldTileSelect}
+          onViewportBoundsChange={setViewportBounds}
+          onStrategicZoomChange={setIsStrategicZoom}
+          onZoomTierChange={(tier, zoom) => {
+            setMapZoomTier(tier);
+            setCurrentZoomPct(Math.round(zoom * 100));
+          }}
+          onHomeProximityChange={setAtHomeCastleView}
+        />
+      )}
 
       {/* 상단 자원바만 단일 배치 (긴 데모 띠 · 속보 티커 제거 → 레퍼런스처럼 지도 시야 90% 확보!) */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-30">
@@ -3445,6 +3505,8 @@ export function GameViewportClient({
           atmosphere={atmosphere}
           isStrategicZoom={isStrategicZoom}
           zoomTier={mapZoomTier}
+          mapEngineMode={mapEngineMode}
+          onToggleMapEngineMode={handleToggleMapEngineMode}
           onZoomIn={() => triggerZoomDelta(1.28)}
           onZoomOut={() => triggerZoomDelta(0.76)}
           onSelectZoomTier={(targetZoom) => setZoomCommand({ targetZoom, nonce: Date.now() })}

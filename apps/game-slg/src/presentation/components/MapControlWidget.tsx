@@ -15,6 +15,8 @@ interface MapControlWidgetProps {
   readonly atmosphere: AtmosphereMode;
   readonly isStrategicZoom: boolean;
   readonly zoomTier?: MapZoomTier;
+  readonly mapEngineMode?: "2.5D" | "2D";
+  readonly onToggleMapEngineMode?: () => void;
   readonly onZoomIn: () => void;
   readonly onZoomOut: () => void;
   readonly onSelectZoomTier?: (targetZoom: number) => void;
@@ -34,6 +36,8 @@ const ATMOSPHERE_META: Readonly<
 /** 우측 하단 컴팩트 줌(+/-) · 천하지도 · 낮/황혼/야전 컨트롤 바 */
 export function MapControlWidget({
   atmosphere,
+  mapEngineMode,
+  onToggleMapEngineMode,
   onZoomIn,
   onZoomOut,
   onOpenWorldAtlas,
@@ -43,6 +47,23 @@ export function MapControlWidget({
 
   return (
     <div className="pointer-events-auto flex items-center gap-1 rounded-[4px] border border-[#BDA06E]/55 bg-[#141A22]/94 p-1 shadow-[0_6px_20px_rgba(0,0,0,0.72)] backdrop-blur-md">
+      {mapEngineMode && onToggleMapEngineMode && (
+        <button
+          type="button"
+          title={mapEngineMode === "2.5D" ? "2D 클래식 맵으로 전환" : "2.5D WebGL2 대륙으로 전환"}
+          onClick={() => {
+            soundEngine.playClick();
+            onToggleMapEngineMode();
+          }}
+          className={`flex h-7 items-center rounded-[2px] border px-2 text-[10px] font-black transition ${
+            mapEngineMode === "2.5D"
+              ? "border-emerald-400/70 bg-emerald-950/75 text-emerald-200 hover:bg-emerald-900/80"
+              : "border-[#435263]/70 bg-[#1B232D] text-[#EFE7D6] hover:border-[#DFC186]"
+          }`}
+        >
+          {mapEngineMode === "2.5D" ? "2.5D 대륙" : "2D 클래식"}
+        </button>
+      )}
       <button
         type="button"
         title="지도 확대 (+)"
