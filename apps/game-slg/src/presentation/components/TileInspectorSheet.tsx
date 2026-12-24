@@ -553,7 +553,7 @@ export function TileInspectorSheet({
       </div>
 
       {/* 이동 불가 거대 산맥(MOUNTAIN) 직접 클릭 시 명확한 차단 안내 및 비활성 출정 버튼 */}
-      {tile.terrain === "MOUNTAIN" && (
+      {tile.terrain === "MOUNTAIN" && !occupyingHomeOwner && !city && !isMyTile && (
         <div className="mt-2.5 space-y-2 border-t border-rose-500/40 pt-2.5">
           <div className="rounded-[3px] border border-rose-400/60 bg-rose-950/50 px-3 py-2 text-xs text-rose-100">
             <div className="font-black text-rose-200">⛰️ 이동 불가 거대 산맥 (행군·출정 차단)</div>

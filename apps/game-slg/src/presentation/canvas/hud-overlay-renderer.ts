@@ -11,10 +11,7 @@ import type {
   WorldKillStreakEntity,
 } from "@/domain/entities/game-models";
 import { classifyChokepointTile } from "@/domain/services/strategic-terrain-policy";
-import {
-  AI_ROLE_VISUALS,
-  type AiBattlefieldRole,
-} from "@/domain/services/ai-ambient-battlefield.service";
+import type { AiBattlefieldRole } from "@/domain/services/ai-ambient-battlefield.service";
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import { buildReservedStructureFootprintKeys } from "@/domain/services/map-footprint-policy";
 import {
@@ -68,22 +65,6 @@ const EMPTY_LIVE_ARROWS: ReadonlyArray<LiveMarchArrowEvent> = [];
 const EMPTY_LIVE_CLASHES: ReadonlyArray<LiveClashBurstEvent> = [];
 const EMPTY_INWORLD_STREAKS: ReadonlyArray<InWorldKillStreakEvent> = [];
 
-const PROVINCE_LABELS: ReadonlyArray<{
-  readonly q: number;
-  readonly r: number;
-  readonly title: string;
-  readonly sub: string;
-}> = [
-  { q: 20, r: 17, title: "사예 · 낙양", sub: "천하 황성 (5×5)" },
-  { q: 27, r: 7, title: "하북 · 업성", sub: "북방 출생주" },
-  { q: 9, r: 15, title: "관중 · 장안", sub: "서부 출생주" },
-  { q: 25, r: 27, title: "예주 · 허창", sub: "중원 자원주" },
-  { q: 26, r: 14, title: "연주 · 복양", sub: "동북 자원주" },
-  { q: 33, r: 19, title: "서주 · 하비", sub: "동부 출생주" },
-  { q: 7, r: 32, title: "파촉 · 성도", sub: "서남 출생주" },
-  { q: 19, r: 33, title: "형주 · 양양", sub: "중남 출생주" },
-  { q: 31, r: 33, title: "강동 · 건업", sub: "동남 출생주" },
-];
 
 const portraitCache = new Map<string, HTMLImageElement | "LOADING" | "ERROR">();
 
@@ -108,12 +89,6 @@ function getCachedHomeCastleSprite(): HTMLImageElement | null {
   );
 }
 
-function getLevelColor(lv: number): string {
-  if (lv >= 9) return "#FDE047";
-  if (lv >= 7) return "#FDBA74";
-  if (lv >= 5) return "#7DD3FC";
-  return "#F1F5F9";
-}
 
 function drawHexOutline(
   ctx: CanvasRenderingContext2D,
@@ -566,10 +541,16 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       myPlayerId,
       myAllianceId,
     });
-    const hallLv = p.buildings.hall ?? 1;
-    const compactNick = p.nickname.replace(/^\[DEMO\]\s*/i, "");
-    // 레퍼런스 스타일 초슬림 본성 이름표: 박스·상태 알약·원형 배지 전부 제거 → 깔끔한 외곽선 텍스트 1줄!
-    const tag = isPrioritySelf ? `내 주성` : compactNick.slice(0, 4);
+    const compactNick = p.nickname
+      .replace(/^\[DEMO\]\s*/i, "")
+      .replace(/\s*\([^)]*\)$/, "")
+      .trim();
+    // 레퍼런스 스타일 초슬림 본성 이름표: 괄호 잘림 없이 최대 7자까지 깔끔하게 표시
+    const tag = isPrioritySelf
+      ? `내 주성`
+      : compactNick.length > 7
+        ? `${compactNick.slice(0, 6)}…`
+        : compactNick;
 
     if (isPrioritySelf) {
       ctx.save();
@@ -1076,7 +1057,6 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     const lenLine = Math.max(1, Math.hypot(dxLine, dyLine));
     const troopType = squadTroopById?.get(march.squadId);
     const marchUnitImg = getSquadUnitSprite(troopType);
-    const avatarR = marchUnitImg ? 9.5 : 15;
     // #1 에셋 접지: 행군 부대도 1타일 풋프린트 안(50px)으로 축소 + 발밑 y+11 밀착
     const unitSz = Math.round(HEX_SIZE * 1.14);
     const unitGroundY = cm.curY + Math.round(HEX_SIZE * 0.25);

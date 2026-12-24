@@ -831,10 +831,10 @@ export function GameViewportClient({
   const seasonPhaseSummary = useMemo(() => {
     const elapsedSec = computeDisplay72hElapsedSeconds({
       clock: {
-        accumulatedGameSeconds: snapshot.season.accumulatedGameSeconds ?? 0,
-        speedMultiplier: snapshot.season.speedMultiplier,
-        speedChangedAtMs: snapshot.season.speedChangedAt
-          ? Date.parse(snapshot.season.speedChangedAt)
+        accumulatedGameSeconds: season1Snapshot.season.accumulatedGameSeconds ?? 0,
+        speedMultiplier: season1Snapshot.season.speedMultiplier,
+        speedChangedAtMs: season1Snapshot.season.speedChangedAt
+          ? Date.parse(season1Snapshot.season.speedChangedAt)
           : ambientNowMs,
       },
       nowMs: ambientNowMs,
@@ -859,7 +859,7 @@ export function GameViewportClient({
       nextDayLabel,
       isSeasonEnded: info.isSeasonEnded,
     };
-  }, [snapshot.season, ambientNowMs, seasonPreviewElapsedSec]);
+  }, [season1Snapshot.season, ambientNowMs, seasonPreviewElapsedSec]);
 
   // 상단 TopResourceBar와 우측 하단 미니맵·3일천하 모달의 일차 단일 시계 동기화
   const season3DayElapsedHours = season3DayWarpHours ?? seasonPhaseSummary.elapsedHours;
@@ -2638,7 +2638,7 @@ export function GameViewportClient({
       })()}
 
       {/* 선택 타일 인스펙터 (19/7타일 NPC 성채 어느 칸을 눌러도 전용 3단 전술 오버레이 오픈!) */}
-      {selectedCityCenterTile && selectedCity && (
+      {modal === "NONE" && selectedCityCenterTile && selectedCity && (
         <NpcCityInspectorOverlay
           tile={selectedCityCenterTile}
           city={selectedCity}
@@ -2732,7 +2732,7 @@ export function GameViewportClient({
         />
       )}
 
-      {selectedTile && !selectedCity && (
+      {modal === "NONE" && selectedTile && !selectedCity && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[68px] z-[29] flex justify-center px-3">
           <TileInspectorSheet
             tile={selectedTile}

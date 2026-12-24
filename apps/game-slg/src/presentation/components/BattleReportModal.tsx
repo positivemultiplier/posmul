@@ -44,7 +44,7 @@ export function BattleReportModal({
   }, [selected, cities]);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-2.5 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-2.5 backdrop-blur-sm">
       <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
         {/* 상단 헤더 */}
         <div className="flex items-center justify-between border-b border-[#BDA06E]/35 bg-[#18202A]/95 px-4 py-2.5">

@@ -141,7 +141,7 @@ export function AuthOnboardingModal({
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm">
-      <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-imperial-gold/55 bg-[#101620] p-4 text-slate-100 shadow-2xl sm:p-5">
+      <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto break-keep rounded-2xl border border-imperial-gold/55 bg-[#101620] p-4 text-slate-100 shadow-2xl sm:p-5">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2">
             <Crown className="h-5 w-5 shrink-0 text-imperial-gold" />

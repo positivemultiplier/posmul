@@ -104,9 +104,8 @@ function HeroWarCard({
             }`}
           />
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-b from-[#232D3A] to-[#121820] px-2 text-center text-[#DFC186]">
-            <Shield className="h-6 w-6 opacity-80" />
-            <span className="line-clamp-2 text-[11px] font-black leading-snug">{displayName}</span>
+          <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-b from-[#232D3A] to-[#121820] px-2 text-center text-[#DFC186]">
+            <Shield className="h-7 w-7 opacity-65" />
           </div>
         )}
 
@@ -160,36 +159,39 @@ function HeroWarCard({
         </div>
       </div>
 
-      {/* 전법 3슬롯별 실적 표 (시전 횟수 ×N · 처치량 ⚔ · 치유량 💧) */}
+      {/* 전법 3슬롯별 실적 표 (상단 전법명 풀폭 · 하단 시전 횟수 ×N · 처치량 ⚔ · 치유량 💧) */}
       <div className="mt-1.5 divide-y divide-[#2B3645]/80 rounded-[2px] border border-[#3B4A5B]/75 bg-[#121821]/95">
         {slots.map((tac, idx) => (
           <div
             key={`${unit.unitKey}-tac-${idx}`}
-            className="flex items-center justify-between gap-1 px-1.5 py-1 text-[9.5px]"
+            className="flex flex-col gap-0.5 px-1.5 py-1 text-[9.5px]"
           >
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold text-[#E5EDF5]">
-                {tac ? tac.name : "—"}
-              </p>
-            </div>
+            <p
+              title={tac ? tac.name : undefined}
+              className="truncate font-semibold leading-tight text-[#E5EDF5]"
+            >
+              {tac ? tac.name : "—"}
+            </p>
             {tac ? (
-              <div className="flex shrink-0 flex-col items-end font-mono text-[9px] leading-tight">
+              <div className="flex items-center justify-between gap-1 font-mono text-[9px] leading-tight">
                 <span className="text-[#AEB9C6]">×{tac.casts}</span>
-                {tac.damage > 0 && (
-                  <span className="inline-flex items-center gap-0.5 font-bold text-rose-300">
-                    <Swords className="h-2.5 w-2.5" />
-                    {tac.damage.toLocaleString()}
-                  </span>
-                )}
-                {tac.healed > 0 && (
-                  <span className="inline-flex items-center gap-0.5 font-bold text-emerald-300">
-                    <Droplet className="h-2.5 w-2.5" />
-                    {tac.healed.toLocaleString()}
-                  </span>
-                )}
-                {tac.damage === 0 && tac.healed === 0 && (
-                  <span className="text-[#6F8093]">⚔0</span>
-                )}
+                <span className="flex items-center gap-1">
+                  {tac.damage > 0 && (
+                    <span className="inline-flex items-center gap-0.5 font-bold text-rose-300">
+                      <Swords className="h-2.5 w-2.5" />
+                      {tac.damage.toLocaleString()}
+                    </span>
+                  )}
+                  {tac.healed > 0 && (
+                    <span className="inline-flex items-center gap-0.5 font-bold text-emerald-300">
+                      <Droplet className="h-2.5 w-2.5" />
+                      {tac.healed.toLocaleString()}
+                    </span>
+                  )}
+                  {tac.damage === 0 && tac.healed === 0 && (
+                    <span className="text-[#6F8093]">⚔0</span>
+                  )}
+                </span>
               </div>
             ) : (
               <span className="font-mono text-[9px] text-[#536478]">-</span>
