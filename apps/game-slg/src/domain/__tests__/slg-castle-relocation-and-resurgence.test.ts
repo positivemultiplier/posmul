@@ -1,5 +1,6 @@
 import type { HexTileEntity } from "@/domain/entities/game-models";
 import {
+  cancelRelocationPlot,
   completePlotImmediately,
   createInitialCastleRelocationState,
   executeCastleRelocation,
@@ -85,6 +86,12 @@ describe("주성 이전(부지 건설 → 이전) 및 재기 도메인 정책", 
         neighborTiles: [makeTile({ q: 25, r: 95, ownerPlayerId: "enemy-1" })],
       }).ok
     ).toBe(false);
+
+    // 건설 중 부지 철거 시 activePlot이 비워진다
+    const building = startRelocationPlot({ state, q: 24, r: 95, nowMs: BASE_NOW });
+    expect(building.activePlot).not.toBeNull();
+    const cancelled = cancelRelocationPlot(building);
+    expect(cancelled.activePlot).toBeNull();
   });
 
   it("본 지역 재기는 정돈 상태 없이 본 지역 안전 좌표로 이동하고 3일 쿨타임이 적용된다", () => {

@@ -158,11 +158,13 @@ import {
   type FirstSessionStep,
 } from "./FirstSessionLoopOverlay";
 import {
+  cancelRelocationPlot,
   completePlotImmediately,
   createInitialCastleRelocationState,
   executeCastleRelocation,
   executeResurgence,
   isPlotReady,
+  START_REGIONS,
   startRelocationPlot,
   validatePlotSite,
   type CastleRelocationState,
@@ -170,7 +172,9 @@ import {
   type StartRegionId,
 } from "@/domain/services/castle-relocation-policy";
 import { CastleRelocationModal, type RelocationModalTab } from "./CastleRelocationModal";
+import { EmptyTileQuickOverlay } from "./EmptyTileQuickOverlay";
 import { GameModalLayer, type ActiveModal } from "./GameModalLayer";
+import { RelocationPlotInspectorOverlay } from "./RelocationPlotInspectorOverlay";
 import { LeftRailIconsHud } from "./LeftRailIconsHud";
 import { MapControlWidget, type ZoomCommand } from "./MapControlWidget";
 import { NpcCityInspectorOverlay } from "./NpcCityInspectorOverlay";
@@ -250,6 +254,7 @@ export function GameViewportClient({
     !initialAuth || !initialSnapshot.myPlayer ? "AUTH" : "NONE"
   );
   const [relocationModalTab, setRelocationModalTab] = useState<RelocationModalTab | null>(null);
+  const [showFullTileDetail, setShowFullTileDetail] = useState<boolean>(false);
   const [relocationState, setRelocationState] = useState<CastleRelocationState>(() =>
     createInitialCastleRelocationState(THREE_LANE_MY_HOME_COORD)
   );
@@ -1528,8 +1533,8 @@ export function GameViewportClient({
         speedMultiplier: snapshot.season.speedMultiplier,
       });
       persistRelocationState(next);
-      setSelectedCoord(null);
-      setRelocationModalTab("RELOCATE");
+      setSelectedCoord({ q, r });
+      setShowFullTileDetail(false);
       showToast("ok", `(${q}, ${r})에 주성 이전 부지 건설을 시작했습니다. (30분 소요)`);
     },
     [snapshot.myPlayer, snapshot.tiles, snapshot.season.id, snapshot.season.speedMultiplier, relocationState, persistRelocationState, showToast]
@@ -1538,7 +1543,14 @@ export function GameViewportClient({
   const handleInstantFinishPlot = useCallback(() => {
     const next = completePlotImmediately(relocationState, Date.now());
     persistRelocationState(next);
-    showToast("ok", "부지 건설이 완료되었습니다! 지금 바로 [이전 실행]을 누를 수 있습니다.");
+    showToast("ok", "부지 건설이 완료되었습니다! 지금 바로 [이전]을 누를 수 있습니다.");
+  }, [relocationState, persistRelocationState, showToast]);
+
+  const handleCancelRelocationPlot = useCallback(() => {
+    const next = cancelRelocationPlot(relocationState);
+    persistRelocationState(next);
+    setSelectedCoord(null);
+    showToast("ok", "건설 중인 이전 부지를 철거했습니다.");
   }, [relocationState, persistRelocationState, showToast]);
 
   const handleExecuteRelocate = useCallback(() => {
@@ -2287,9 +2299,22 @@ export function GameViewportClient({
               }
             : null
         }
+        activeRelocationPlot={
+          relocationState.activePlot && snapshot.myPlayer
+            ? {
+                q: relocationState.activePlot.q,
+                r: relocationState.activePlot.r,
+                startedAtMs: relocationState.activePlot.startedAtMs,
+                completesAtMs: relocationState.activePlot.completesAtMs,
+                ownerName: snapshot.myPlayer.nickname,
+                allianceTag: null,
+              }
+            : null
+        }
         zoomCommand={zoomCommand}
         onSelectTile={(q, r) => {
           soundEngine.playClick();
+          setShowFullTileDetail(false);
           // 1) 적 핵심성(홍진영 본진 108,10 반경 2칸) 직접 클릭 → Phase C 핵심성 공성 모달 즉시 연결!
           const redCore = threeLaneCities.find((c) => c.id === "core-red");
           if (redCore && Math.abs(redCore.q - q) <= 2 && Math.abs(redCore.r - r) <= 2) {
@@ -2893,12 +2918,126 @@ export function GameViewportClient({
             openChronicleModal("RALLY");
             setSelectedCoord(null);
           }}
+          onOpenCityRelocation={() => {
+            setSelectedCoord(null);
+            setRelocationModalTab("RELOCATE");
+          }}
           onToggleBookmark={isGuestPreview ? guestPlay.handleToggleBookmark : s5.handleToggleBookmark}
           onClose={() => setSelectedCoord(null)}
         />
       )}
 
-      {modal === "NONE" && selectedTile && !selectedCity && (
+      {/* 천하결전 부지 클릭 시 전용 3단 오버레이 */}
+      {modal === "NONE" &&
+        selectedTile &&
+        !selectedCity &&
+        snapshot.myPlayer &&
+        relocationState.activePlot &&
+        selectedTile.q === relocationState.activePlot.q &&
+        selectedTile.r === relocationState.activePlot.r && (
+          <RelocationPlotInspectorOverlay
+            plot={relocationState.activePlot}
+            regionName={
+              START_REGIONS.find((r) => r.id === relocationState.startRegionId)?.name ?? "서주 본진 (중로)"
+            }
+            allianceLabel={
+              snapshot.myPlayer.allianceId
+                ? (() => {
+                    const a = snapshot.alliances.find((al) => al.id === snapshot.myPlayer?.allianceId);
+                    return a ? `[${a.tag}] ${a.name}` : "소속 동맹";
+                  })()
+                : "무소속 군주"
+            }
+            myPlayer={snapshot.myPlayer}
+            mySquads={snapshot.mySquads}
+            isPending={isPending}
+            onExecuteRelocate={handleExecuteRelocate}
+            onInstantFinishPlot={handleInstantFinishPlot}
+            onCancelPlot={handleCancelRelocationPlot}
+            onDispatchMarch={(squadId, q, r, autoReturn) => {
+              if (isGuestPreview) {
+                guestPlay.handleDispatchMarch(squadId, q, r, autoReturn, () => setSelectedCoord(null));
+                return;
+              }
+              runAction(
+                () => dispatchMarchAction({ squadId, targetQ: q, targetR: r, autoReturn }),
+                `부지 (${q}, ${r})로 출진했습니다.`,
+                () => setSelectedCoord(null)
+              );
+            }}
+            onToggleBookmark={isGuestPreview ? guestPlay.handleToggleBookmark : s5.handleToggleBookmark}
+            onCopyCoord={(label) => {
+              if (typeof navigator !== "undefined" && navigator.clipboard) {
+                navigator.clipboard.writeText(label).catch(() => undefined);
+              }
+              showToast("ok", `좌표 복사됨: ${label}`);
+            }}
+            onClose={() => setSelectedCoord(null)}
+          />
+        )}
+
+      {/* 천하결전 공터(무귀속 토지) 클릭 시 3단 퀵 오버레이 (점령 / 행군 / 부지) */}
+      {modal === "NONE" &&
+        selectedTile &&
+        !selectedCity &&
+        !selectedBoss &&
+        !selectedHomeOwner &&
+        !selectedOwner &&
+        !showFullTileDetail &&
+        !(relocationState.activePlot &&
+          selectedTile.q === relocationState.activePlot.q &&
+          selectedTile.r === relocationState.activePlot.r) && (
+          <EmptyTileQuickOverlay
+            tile={selectedTile}
+            regionName={
+              START_REGIONS.find((r) => r.id === relocationState.startRegionId)?.name ?? "서주 본진 (중로)"
+            }
+            myPlayer={snapshot.myPlayer}
+            mySquads={snapshot.mySquads}
+            isPending={isPending}
+            onOccupyTile={(squadId, q, r) => {
+              if (isGuestPreview) {
+                guestPlay.handleDispatchMarch(squadId, q, r, false, () => setSelectedCoord(null));
+                return;
+              }
+              runAction(
+                () => dispatchMarchAction({ squadId, targetQ: q, targetR: r, autoReturn: false }),
+                `(${q}, ${r}) 점령 출진했습니다.`,
+                () => setSelectedCoord(null)
+              );
+            }}
+            onMarchTile={(squadId, q, r) => {
+              if (isGuestPreview) {
+                guestPlay.handleDispatchMarch(squadId, q, r, true, () => setSelectedCoord(null));
+                return;
+              }
+              runAction(
+                () => dispatchMarchAction({ squadId, targetQ: q, targetR: r, autoReturn: true }),
+                `(${q}, ${r}) 행군 출진했습니다.`,
+                () => setSelectedCoord(null)
+              );
+            }}
+            onStartPlot={handleStartRelocationPlot}
+            onScoutTile={isGuestPreview ? guestPlay.handleScoutTile : s5.handleScoutTile}
+            onOpenFullDetail={() => setShowFullTileDetail(true)}
+            onToggleBookmark={isGuestPreview ? guestPlay.handleToggleBookmark : s5.handleToggleBookmark}
+            onCopyCoord={(label) => {
+              if (typeof navigator !== "undefined" && navigator.clipboard) {
+                navigator.clipboard.writeText(label).catch(() => undefined);
+              }
+              showToast("ok", `좌표 복사됨: ${label}`);
+            }}
+            onClose={() => setSelectedCoord(null)}
+          />
+        )}
+
+      {modal === "NONE" &&
+        selectedTile &&
+        !selectedCity &&
+        !(relocationState.activePlot &&
+          selectedTile.q === relocationState.activePlot.q &&
+          selectedTile.r === relocationState.activePlot.r) &&
+        (showFullTileDetail || Boolean(selectedBoss) || Boolean(selectedHomeOwner) || Boolean(selectedOwner)) && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[68px] z-[29] flex justify-center px-3">
           <TileInspectorSheet
             tile={selectedTile}

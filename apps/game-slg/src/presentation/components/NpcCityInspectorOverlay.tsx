@@ -63,6 +63,7 @@ interface NpcCityInspectorOverlayProps {
   readonly onOpenRecruit: () => void;
   readonly onOpenEntrust: () => void;
   readonly onOpenRallyModal: () => void;
+  readonly onOpenCityRelocation?: () => void;
   readonly onToggleBookmark?: (
     current: ReadonlyArray<MapBookmark>,
     target: { q: number; r: number; label: string; kind: BookmarkKind }
@@ -102,6 +103,7 @@ export function NpcCityInspectorOverlay({
   onOpenRecruit,
   onOpenEntrust,
   onOpenRallyModal,
+  onOpenCityRelocation,
   onToggleBookmark,
   onClose,
 }: NpcCityInspectorOverlayProps) {
@@ -148,15 +150,47 @@ export function NpcCityInspectorOverlay({
       ? `${ownerPlayer.nickname} 군주`
       : "중립 NPC 수비군";
 
+  const cityThumbSrc =
+    city.tier >= 4
+      ? "/sprites/city-luoyang-imperial.png"
+      : city.tier === 3
+        ? "/sprites/city-buff-fortress.png"
+        : "/sprites/city-standard-fortress.png";
+
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-[29] flex items-end justify-center px-3 pb-1 md:pr-44">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-[29] flex flex-col items-center justify-end gap-2 px-3 pb-1 md:pr-44">
+      {/* 천하결전 성 클릭 상단 중앙 배너 + 원형 [성지] 버튼 */}
+      <div className="pointer-events-auto flex items-center gap-3">
+        <div className="flex items-center gap-2 rounded-[3px] border border-[#D4AF37]/75 bg-gradient-to-r from-[#1A212B]/95 via-[#283242]/98 to-[#1A212B]/95 px-6 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.75)]">
+          <span className="font-mono text-xs font-black text-amber-300">{profile.level}</span>
+          <span className="text-sm font-black tracking-wide text-[#FFF3D1]">{city.name}</span>
+          <span className="rounded border border-sky-400/50 bg-sky-950/75 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+            {profile.gradeLabel}
+          </span>
+        </div>
+        {onOpenCityRelocation && (
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenCityRelocation();
+            }}
+            title="동맹 성지 주변 부지 신청 / 주성 이전"
+            className="flex h-11 w-11 flex-col items-center justify-center rounded-full border-2 border-[#E7C77D] bg-gradient-to-b from-[#4C391F] via-[#2B2014] to-[#1A130C] text-[10px] font-black text-[#FFE9B3] shadow-[0_6px_18px_rgba(0,0,0,0.8)] hover:brightness-115"
+          >
+            <Crown className="h-3.5 w-3.5 text-amber-300" />
+            <span>성지</span>
+          </button>
+        )}
+      </div>
+
       <div className="pointer-events-auto relative grid w-full max-w-3xl grid-cols-1 items-end gap-2 md:grid-cols-12">
         {/* ============================================================
-            좌측: NPC 성 정보 카드 (레벨·등급·6대 지표·고유 특성·기부)
+            좌측: NPC 성 정보 카드 (성문 썸네일·레벨·등급·6대 지표·고유 특성·기부)
            ============================================================ */}
         <section className="slg-frame overflow-hidden rounded-[3px] border border-[#BDA06E]/60 md:col-span-5">
           {/* 성 헤더 + 배너 */}
-          <div className="relative border-b border-[#BDA06E]/35 bg-gradient-to-r from-[#27303C] via-[#1C242E] to-[#141A22] px-3.5 py-2.5">
+          <div className="relative border-b border-[#BDA06E]/35 bg-gradient-to-r from-[#27303C] via-[#1C242E] to-[#141A22] px-3.5 py-2">
             <div className="flex items-start justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="whitespace-nowrap text-sm font-black text-[#FFF3D1]">
@@ -198,7 +232,34 @@ export function NpcCityInspectorOverlay({
             </p>
           </div>
 
-          <div className="max-h-[46vh] space-y-2 overflow-y-auto p-3 text-[11px]">
+          {/* 성문 썸네일 배너 (천하결전 성 정보 카드 오마주) */}
+          <div className="relative h-16 w-full overflow-hidden border-b border-[#BDA06E]/30 bg-gradient-to-b from-[#1E2733] to-[#12171F]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={cityThumbSrc}
+              alt={city.name}
+              className="h-full w-full object-cover object-center opacity-85"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#141A22] via-transparent to-black/30" />
+            <span className="absolute bottom-1 left-2.5 text-[10px] font-black text-[#F4D89C] drop-shadow">
+              {ownerBadgeText}
+            </span>
+            <span className="absolute bottom-1 right-2.5 font-mono text-[10px] font-bold text-emerald-300 drop-shadow">
+              ({tile.q}, {tile.r})
+            </span>
+          </div>
+
+          <div className="max-h-[42vh] space-y-2 overflow-y-auto p-3 text-[11px]">
+            {/* 천하결전 6대 성지 지표 상시 노출 */}
+            <div className="space-y-0.5 rounded-[2px] border border-[#3A4554] bg-[#141A23]/90 px-2.5 py-1.5 text-[10.5px]">
+              <MetricRow label="동맹 전체 자원" value={`${profile.allianceHourlyResource.toLocaleString()}/시간`} accent />
+              <MetricRow label="주민 자원" value={`${profile.residentHourlyResource.toLocaleString()}/시간`} />
+              <MetricRow label="주민 수" value={`${residentCount}/${profile.maxResidents}`} />
+              <MetricRow label="동원 수량" value={`0/600`} />
+              <MetricRow label="보급품" value={`${formatMan(currentSupply)}/${formatMan(profile.maxSupply)}`} />
+              <MetricRow label="패업 점수" value={`${profile.hegemonyScore}`} accent />
+            </div>
+
             {/* 핵심 3지표: 수비군 · 성벽 · 기부/예측 */}
             <div className="space-y-1.5 rounded-[2px] border border-orange-400/45 bg-gradient-to-b from-[#23191A] to-[#161B23] p-2.5">
               <div className="flex items-center justify-between text-[10.5px]">
@@ -446,7 +507,7 @@ export function NpcCityInspectorOverlay({
                 <Swords className="h-4 w-4 text-amber-300" />
               )
             }
-            label={isOwnerMine ? "주둔" : "공성"}
+            label={isOwnerMine ? "행군" : "공성"}
             sub={
               isOwnerMine
                 ? "방어 이동"
@@ -492,8 +553,8 @@ export function NpcCityInspectorOverlay({
           )}
           <CityCommandButton
             icon={<Flag className="h-4 w-4 text-emerald-300" />}
-            label="집결"
-            sub={myPlayer?.allianceId ? "동맹 동원" : "동맹 필요"}
+            label="동원"
+            sub={myPlayer?.allianceId ? "동맹 집결" : "동맹 필요"}
             disabled={isPending || !myPlayer}
             onClick={() => {
               soundEngine.playRallyHorn();
@@ -522,8 +583,8 @@ export function NpcCityInspectorOverlay({
           />
           <CityCommandButton
             icon={<Package className="h-4 w-4 text-amber-200" />}
-            label="보급"
-            sub={garrisonedSupplySquad && onFieldSupply ? "야전 보급" : "내정"}
+            label="보급품 생산"
+            sub={garrisonedSupplySquad && onFieldSupply ? "야전 보급" : "내정 보급"}
             disabled={isPending || !myPlayer}
             onClick={() => {
               soundEngine.playClick();

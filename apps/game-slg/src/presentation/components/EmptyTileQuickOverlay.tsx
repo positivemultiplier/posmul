@@ -1,0 +1,283 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Check,
+  Eye,
+  Hammer,
+  Info,
+  Share2,
+  Shield,
+  SlidersHorizontal,
+  Swords,
+  Wheat,
+  X,
+} from "lucide-react";
+import type { BookmarkKind, HexTileEntity, MapBookmark, PlayerEntity, SquadEntity } from "@/domain/entities/game-models";
+import { resolveTileGarrisonPreset } from "@/domain/services/tile-defender-tiers";
+import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
+import { soundEngine } from "../assets/sound-engine";
+import { TileBookmarkButton } from "./TileScoutAndBookmarkBar";
+
+const TERRAIN_LABEL: Record<string, string> = {
+  PLAIN: "공터",
+  FARM: "농지",
+  FOREST: "산림",
+  MINE: "광산",
+  MOUNTAIN: "산맥",
+  RIVER: "강",
+  CITY: "성지",
+};
+
+interface EmptyTileQuickOverlayProps {
+  readonly tile: HexTileEntity;
+  readonly regionName: string;
+  readonly myPlayer: PlayerEntity | null;
+  readonly mySquads: ReadonlyArray<SquadEntity>;
+  readonly isPending: boolean;
+  readonly onOccupyTile: (squadId: string, q: number, r: number) => void;
+  readonly onMarchTile: (squadId: string, q: number, r: number) => void;
+  readonly onStartPlot: (q: number, r: number) => void;
+  readonly onScoutTile?: (q: number, r: number) => void;
+  readonly onOpenFullDetail: () => void;
+  readonly onToggleBookmark?: (
+    current: ReadonlyArray<MapBookmark>,
+    target: { q: number; r: number; label: string; kind: BookmarkKind }
+  ) => void;
+  readonly onCopyCoord: (label: string) => void;
+  readonly onClose: () => void;
+}
+
+/**
+ * 《삼국지: 천하결전》 공터(빈 토지) 클릭 시 3단 퀵 오버레이
+ * - 중앙 상단: [공터] (또는 자원지 Lv.N) 마름모 배너
+ * - 좌측: 수비군 병력 · 시간당 산출량 콤팩트 카드 + ⓘ 상세 보기
+ * - 우측: [⚔ 점령] (적색) · [🐴 행군] (네이비) · [🔨 부지] (브라운) 세로 3단 버튼 스택
+ * - 하단: 좌표 표시 + 3개 원형 퀵 버튼 (즐겨찾기 · 정찰 · 공유)
+ */
+export function EmptyTileQuickOverlay({
+  tile,
+  regionName,
+  myPlayer,
+  mySquads,
+  isPending,
+  onOccupyTile,
+  onMarchTile,
+  onStartPlot,
+  onScoutTile,
+  onOpenFullDetail,
+  onToggleBookmark,
+  onCopyCoord,
+  onClose,
+}: EmptyTileQuickOverlayProps) {
+  const dispatchableSquads = mySquads.filter(
+    (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
+  );
+  const [selectedSquadId, setSelectedSquadId] = useState<string>(dispatchableSquads[0]?.id ?? "");
+  const activeSquad =
+    dispatchableSquads.find((s) => s.id === selectedSquadId) ?? dispatchableSquads[0] ?? null;
+  const [copied, setCopied] = useState(false);
+
+  const preset = resolveTileGarrisonPreset({
+    q: tile.q,
+    r: tile.r,
+    resourceLevel: tile.resourceLevel,
+  });
+  const garrisonTroops = Math.max(100, tile.garrisonPower || tile.resourceLevel * 250);
+  const garrisonSquads = tile.resourceLevel >= 7 ? 2 : 1;
+  const titleLabel =
+    tile.terrain === "PLAIN" && tile.resourceLevel <= 3
+      ? "공터"
+      : `${TERRAIN_LABEL[tile.terrain] ?? "공터"} Lv.${tile.resourceLevel}`;
+  const hourlyYield = Math.max(100, tile.resourceLevel * 100);
+  const canBuildPlot = tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER";
+
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-[30] flex flex-col items-center px-3 pb-1 md:pr-44">
+      <div className="pointer-events-auto relative flex w-full max-w-2xl flex-col items-center gap-2.5">
+        {/* 상단 중앙: [공터] 마름모 장식 배너 */}
+        <div className="flex items-center gap-2 rounded-[3px] border border-[#BDA06E]/70 bg-gradient-to-r from-[#1A222D]/95 via-[#253040]/98 to-[#1A222D]/95 px-8 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.75)]">
+          <span className="text-sm font-black tracking-wide text-[#F5E6C4]">{titleLabel}</span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="닫기"
+            className="ml-1 rounded p-0.5 text-[#C4A874] hover:bg-white/10 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {/* 중단: 좌측 수비군·산출 카드 + 우측 3단 세로 명령 스택 (점령 / 행군 / 부지) */}
+        <div className="grid w-full grid-cols-1 items-start gap-2.5 sm:grid-cols-12">
+          {/* 좌측 콤팩트 정보 카드 */}
+          <div className="slg-frame space-y-2 rounded-[3px] border border-[#BDA06E]/55 bg-[#19202B]/92 p-3 text-xs backdrop-blur-md sm:col-span-6">
+            <div className="flex items-center justify-between text-[12px]">
+              <span className="flex items-center gap-1.5 text-[#C7D1DC]">
+                <Shield className="h-3.5 w-3.5 text-slate-300" />
+                수비군 병력
+              </span>
+              <span className="flex items-center gap-1 font-mono font-bold text-[#FFF3D1]">
+                {garrisonTroops.toLocaleString()}×{garrisonSquads}
+                {preset && (
+                  <span className="rounded bg-amber-900/60 px-1 text-[9.5px] text-amber-200">
+                    {preset.difficultyLabel.split(" ")[0]}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onOpenFullDetail();
+                  }}
+                  title="수비군 정찰 및 상세 정보"
+                  className="rounded-full p-0.5 text-amber-300 hover:bg-white/10"
+                >
+                  <Info className="h-3.5 w-3.5" />
+                </button>
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between text-[12px]">
+              <span className="flex items-center gap-1.5 text-[#C7D1DC]">
+                <Wheat className="h-3.5 w-3.5 text-amber-300" />
+                군량
+              </span>
+              <span className="font-mono font-bold text-[#FFF3D1]">
+                {hourlyYield.toLocaleString()}/시간
+              </span>
+            </div>
+
+            {dispatchableSquads.length > 0 && (
+              <div className="border-t border-white/10 pt-2">
+                <select
+                  value={activeSquad?.id ?? ""}
+                  onChange={(e) => setSelectedSquadId(e.target.value)}
+                  className="w-full rounded-[2px] border border-[#4A5869] bg-[#10161F] px-2 py-1 text-[11px] font-semibold text-[#FFF3D1]"
+                >
+                  {dispatchableSquads.map((sq) => (
+                    <option key={sq.id} value={sq.id}>
+                      {sq.name} ({TROOP_LABELS[sq.troopType]} · {sq.troopsCount.toLocaleString()}명)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenFullDetail();
+              }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-[2px] border border-white/15 bg-white/5 py-1 text-[10.5px] font-bold text-[#D9C7A3] hover:bg-white/10 hover:text-white"
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              정찰 · 예약 공성 · 상세 출진 열기
+            </button>
+          </div>
+
+          {/* 우측 3단 세로 명령 스택: 점령(적색) / 행군(네이비) / 부지(브라운) */}
+          <div className="flex flex-col gap-1.5 sm:col-span-6">
+            <button
+              type="button"
+              disabled={isPending || !myPlayer}
+              onClick={() => {
+                soundEngine.playMarchCavalry();
+                if (activeSquad) {
+                  onOccupyTile(activeSquad.id, tile.q, tile.r);
+                } else {
+                  onOpenFullDetail();
+                }
+              }}
+              className="flex items-center gap-3 rounded-[3px] border border-rose-400/70 bg-gradient-to-r from-[#5B211E] via-[#732A26] to-[#5B211E] px-4 py-2.5 text-sm font-black text-[#FFF1DC] shadow-[0_6px_18px_rgba(0,0,0,0.6)] hover:brightness-110 disabled:opacity-45"
+            >
+              <Swords className="h-4 w-4 text-rose-200" />
+              <span>점령</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isPending || !myPlayer}
+              onClick={() => {
+                soundEngine.playMarchCavalry();
+                if (activeSquad) {
+                  onMarchTile(activeSquad.id, tile.q, tile.r);
+                } else {
+                  onOpenFullDetail();
+                }
+              }}
+              className="flex items-center gap-3 rounded-[3px] border border-[#6E8096]/65 bg-gradient-to-r from-[#1C2532]/95 via-[#253142]/95 to-[#1B2330]/95 px-4 py-2.5 text-sm font-black text-[#F5EBD4] shadow hover:border-[#D4AF37]/80 hover:brightness-110 disabled:opacity-45"
+            >
+              <Shield className="h-4 w-4 text-[#DFC186]" />
+              <span>행군</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!myPlayer || !canBuildPlot}
+              onClick={() => {
+                soundEngine.playClick();
+                onStartPlot(tile.q, tile.r);
+              }}
+              className="flex items-center justify-between rounded-[3px] border border-[#B08956]/75 bg-gradient-to-r from-[#4B3926] via-[#5E472F] to-[#4B3926] px-4 py-2.5 text-sm font-black text-[#FFF1D2] shadow hover:border-[#E5C27D] hover:brightness-110 disabled:opacity-45"
+            >
+              <span className="flex items-center gap-3">
+                <Hammer className="h-4 w-4 text-[#F3D28B]" />
+                <span>부지</span>
+              </span>
+              <span className="text-[10px] font-bold text-amber-200/85">주성 이전 · 30분</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 하단 좌표 바 + 3개 원형 퀵 버튼 */}
+        <div className="flex flex-col items-center gap-1.5">
+          <div className="rounded-full border border-white/15 bg-black/70 px-3 py-0.5 text-[11px] font-semibold text-[#E8DEC5]">
+            {regionName} <span className="font-mono text-emerald-300">({tile.q}, {tile.r})</span>
+          </div>
+          <div className="flex items-center gap-2.5">
+            {myPlayer && onToggleBookmark && (
+              <TileBookmarkButton
+                bookmarks={myPlayer.bookmarks ?? []}
+                q={tile.q}
+                r={tile.r}
+                defaultLabel={`${titleLabel} (${tile.q}, ${tile.r})`}
+                defaultKind="RESOURCE"
+                isPending={isPending}
+                onToggleBookmark={onToggleBookmark}
+              />
+            )}
+            {onScoutTile && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onScoutTile(tile.q, tile.r);
+                  onOpenFullDetail();
+                }}
+                title="수비군 정찰"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-[#BDA06E]/60 bg-[#1B222C]/92 text-[#F3E2BA] shadow hover:border-amber-300 hover:bg-[#273140]"
+              >
+                <Eye className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onCopyCoord(`${regionName} ${titleLabel} (${tile.q}, ${tile.r})`);
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 1400);
+              }}
+              title="좌표 공유"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-[#BDA06E]/60 bg-[#1B222C]/92 text-[#F3E2BA] shadow hover:border-amber-300 hover:bg-[#273140]"
+            >
+              {copied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Share2 className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

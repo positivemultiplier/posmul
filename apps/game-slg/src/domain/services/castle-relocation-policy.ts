@@ -201,6 +201,14 @@ export function completePlotImmediately(
   };
 }
 
+export function cancelRelocationPlot(state: CastleRelocationState): CastleRelocationState {
+  if (!state.activePlot) return state;
+  return {
+    ...state,
+    activePlot: null,
+  };
+}
+
 export function executeCastleRelocation(params: {
   readonly state: CastleRelocationState;
   readonly nowMs: number;

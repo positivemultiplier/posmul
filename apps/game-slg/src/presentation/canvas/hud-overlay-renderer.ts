@@ -47,6 +47,10 @@ import {
 } from "./live-battle-march-overlay";
 import { drawMacroCityRegionColors, drawRoadsAndPreviewPath } from "./macro-region-and-road-overlay";
 import {
+  drawRelocationPlotOverlay,
+  type RelocationPlotCanvasMarker,
+} from "./relocation-plot-overlay";
+import {
   drawSiegeAndBowlingOverlay,
   type SiegeBowlingOverlayData,
 } from "./siege-bowling-vfx-overlay";
@@ -151,6 +155,7 @@ export interface RenderTopOverlayParams {
     readonly label: string;
     readonly subLabel: string;
   } | null;
+  readonly activeRelocationPlot?: RelocationPlotCanvasMarker | null;
   readonly visibilityMask?: number;
   readonly nowMs: number;
 }
@@ -217,6 +222,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     atmosphere = "DAY",
     seasonDay = 1,
     castleExtraLevels = null,
+    activeRelocationPlot = null,
     onRecordMyHomeLabelRect,
     firstGoalTarget = null,
     visibilityMask = VIS_ALL,
@@ -1559,6 +1565,19 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       }
     }
     ctx.restore();
+  }
+
+  // === PASS 4-B2: 건설 중 / 완공된 주성 이전 '부지' (천하결전 아이소메트릭 공사장 + [🔨 부지] 이름표) ===
+  if (activeRelocationPlot && !isWorldAtlas) {
+    drawRelocationPlotOverlay({
+      ctx,
+      plot: activeRelocationPlot,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      nowMs,
+    });
   }
 
   // === PASS 4-C: 진행 중인 3분 토지 점령 (레퍼런스 스타일: 은은한 원형 링 + 박스 없는 깔끔한 "02:44" 타이머만!) ===

@@ -22,6 +22,7 @@ import { renderTopWorldOverlay } from "./hud-overlay-renderer";
 import { computeZoomLodState, type MapZoomTier } from "./map-zoom-lod";
 import type { InWorldKillStreakEvent } from "./inworld-killstreak-vfx";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "./live-battle-march-overlay";
+import type { RelocationPlotCanvasMarker } from "./relocation-plot-overlay";
 import type { SiegeBowlingOverlayData } from "./siege-bowling-vfx-overlay";
 import { MAP_HEX_SIZE, MAP_ISO_Y, resolveFocusWorldPixel } from "./map-projection";
 import { PixiWorldEngine, type WorldCameraState } from "./pixi-world-engine";
@@ -126,6 +127,7 @@ interface HexMapCanvasProps {
     readonly label: string;
     readonly subLabel: string;
   } | null;
+  readonly activeRelocationPlot?: RelocationPlotCanvasMarker | null;
   readonly zoomCommand?: ZoomCommand | null;
   readonly mapSize?: number;
   readonly onSelectTile: (q: number, r: number) => void;
@@ -186,6 +188,7 @@ export function HexMapCanvas({
   seasonDay = 1,
   castleExtraLevels = null,
   firstGoalTarget = null,
+  activeRelocationPlot = null,
   zoomCommand = null,
   mapSize = 120,
   onSelectTile,
@@ -294,6 +297,7 @@ export function HexMapCanvas({
     seasonDay,
     castleExtraLevels,
     firstGoalTarget,
+    activeRelocationPlot,
     mapSize,
     onViewportBoundsChange,
     onStrategicZoomChange,
@@ -327,6 +331,7 @@ export function HexMapCanvas({
     seasonDay,
     castleExtraLevels,
     firstGoalTarget,
+    activeRelocationPlot,
     mapSize,
     onViewportBoundsChange,
     onStrategicZoomChange,
@@ -813,6 +818,7 @@ export function HexMapCanvas({
         atmosphere: latest.atmosphere,
         seasonDay: latest.seasonDay,
         castleExtraLevels: latest.castleExtraLevels,
+        activeRelocationPlot: latest.activeRelocationPlot,
         onRecordMyHomeLabelRect: (r) => {
           myHomeLabelRectRef.current = r;
         },
