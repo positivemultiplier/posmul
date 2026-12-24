@@ -287,75 +287,74 @@ export function sampleContinentHeight(
   biome: SeasonBiomeConfig
 ): number {
   const u = clamp(worldX / CONTINENT_WORLD_SIZE + 0.5, 0, 1);
-  const v = clamp(worldZ / CONTINENT_WORLD_SIZE + 0.5, 0, 1);
   const seed = biome.seed;
 
-  const warp = (fbm2D(u * 9.0, v * 9.0, seed + 17, 3) - 0.5) * 0.032;
+  // World-space warp so mountain ridges stay sleek & sharp regardless of continent scale
+  const warpW = (fbm2D(worldX * 0.014, worldZ * 0.014, seed + 17, 3) - 0.5) * 14.0;
 
-  // 1) Two long, sleek, connected East-West mountain chains dividing TOP / MID / BOT
-  const eastWestEnvelope = smoothstep(0.11, 0.21, u) * smoothstep(0.89, 0.79, u);
+  // 1) Two sleek, narrow, connected East-West mountain chains dividing TOP / MID / BOT
+  //    Half-width is 13.5 world units (~6.7 tiles) -> steep 45~55 deg craggy cliffs!
+  const eastWestEnv = smoothstep(0.10, 0.17, u) * smoothstep(0.90, 0.83, u);
 
-  // North Chain (separates TOP lane from MID lane)
-  const northChainV = 0.315 + Math.sin(u * 6.2 + 0.3) * 0.028 + warp;
-  const northDist = Math.abs(v - northChainV);
-  const northChain = Math.exp(-Math.pow(northDist / 0.025, 2)) * eastWestEnvelope;
+  // North Chain (Z ~ -380) separating TOP lane from MID lane
+  const northChainZ = -380 + Math.sin(u * 6.2 + 0.3) * 44 + warpW;
+  const northChain = Math.exp(-Math.pow((worldZ - northChainZ) / 14.0, 2)) * eastWestEnv;
 
-  // South Chain (separates MID lane from BOT lane)
-  const southChainV = 0.675 - Math.sin(u * 5.6 + 0.9) * 0.026 + warp;
-  const southDist = Math.abs(v - southChainV);
-  const southChain = Math.exp(-Math.pow(southDist / 0.025, 2)) * eastWestEnvelope;
+  // South Chain (Z ~ +360) separating MID lane from BOT lane
+  const southChainZ = 360 - Math.sin(u * 5.6 + 0.9) * 42 + warpW;
+  const southChain = Math.exp(-Math.pow((worldZ - southChainZ) / 14.0, 2)) * eastWestEnv;
 
-  // Northern Outer Rim (frames TOP lane into a dramatic mountain pass)
-  const rimNorthV = 0.085 + Math.cos(u * 5.4) * 0.018 + warp * 0.7;
-  const rimNorth = Math.exp(-Math.pow((v - rimNorthV) / 0.024, 2)) * eastWestEnvelope * 0.85;
+  // Northern Outer Rim (Z ~ -850) framing TOP lane canyon
+  const rimNorthZ = -850 + Math.cos(u * 5.4) * 30 + warpW * 0.6;
+  const rimNorth = Math.exp(-Math.pow((worldZ - rimNorthZ) / 15.0, 2)) * eastWestEnv * 0.92;
 
-  // Central Meridian Barrier (connecting North & South chains with narrow gate passes at TOP / MID / BOT)
-  const midSpineU = 0.50 + Math.sin(v * 8.5) * 0.015 + warp * 0.55;
-  const midSpineDist = Math.abs(u - midSpineU);
-  const passTop = Math.exp(-Math.pow((v - 0.17) / 0.036, 2));
-  const passMid = Math.exp(-Math.pow((v - 0.50) / 0.048, 2));
-  const passBot = Math.exp(-Math.pow((v - 0.822) / 0.055, 2));
+  // 2) Central Meridian Mountain Spine right through X ~ 0 (gx=512)
+  //    Tightly pinched choke-point gates (~13 world units = 6.5 tiles wide!) so
+  //    dramatic jagged cliffs frame TOP (기산관), MID (낙양), and BOT (양양 대교) RIGHT IN VIEW!
+  const midSpineX = Math.sin(worldZ * 0.012) * 12 + warpW * 0.35;
+  const midSpineDist = Math.abs(worldX - midSpineX);
+
+  const passTop = Math.exp(-Math.pow((worldZ + 676) / 13.0, 2));
+  const passMid = Math.exp(-Math.pow((worldZ - 0) / 13.5, 2));
+  const passBot = Math.exp(-Math.pow((worldZ - 660) / 24.0, 2));
   const gateCarve = clamp(passTop + passMid + passBot, 0, 1);
-  const meridianChain =
-    Math.exp(-Math.pow(midSpineDist / 0.020, 2)) *
-    smoothstep(0.06, 0.14, v) *
-    smoothstep(0.94, 0.84, v) *
-    (1.0 - gateCarve) *
-    0.92;
 
-  // Subtle scattered scenic hills in the wide plains
-  const localSpur =
-    smoothstep(0.70, 0.86, fbm2D(u * 14.0, v * 14.0, seed + 83, 3)) * 0.42;
+  const meridianChain =
+    Math.exp(-Math.pow(midSpineDist / 12.5, 2)) *
+    smoothstep(-940, -820, worldZ) *
+    smoothstep(940, 820, worldZ) *
+    (1.0 - gateCarve);
+
+  // 3) Flanking tactical mountain ridges inside each lane (~240-unit spacing)
+  const flankMask =
+    Math.exp(-Math.pow((Math.abs(worldX) - 240) / 12.5, 2)) *
+    (1.0 - Math.exp(-Math.pow(worldZ / 18.0, 2))) *
+    (1.0 - Math.exp(-Math.pow((worldZ + 676) / 18.0, 2))) *
+    (1.0 - Math.exp(-Math.pow((worldZ - 660) / 34.0, 2))) *
+    0.88;
 
   const ridgeMask = clamp(
-    Math.max(northChain, southChain, rimNorth, meridianChain, localSpur),
+    Math.max(northChain, southChain, rimNorth, meridianChain, flankMask),
     0,
     1
   );
 
-  // Lower, sharper, sleeker alpine peaks (~6.4..8.8 max instead of 18!)
-  const crags = ridgedFbm2D(u * 42.0, v * 42.0, seed + 37, 5);
-  const fine = ridgedFbm2D(u * 96.0, v * 96.0, seed + 71, 3);
-  const plains = 1.25 + fbm2D(u * 18.0, v * 18.0, seed + 5, 3) * 0.65;
-  const peakScale = biome.id === "northern" ? 1.12 : 0.96;
+  // Sharp, craggy alpine peaks (~9.5..12.8 tall on narrow 12.5-unit ridges -> crisp rock cliffs & sun shadows!)
+  const crags = ridgedFbm2D(worldX * 0.042, worldZ * 0.042, seed + 37, 5);
+  const fine = ridgedFbm2D(worldX * 0.10, worldZ * 0.10, seed + 71, 3);
+  const plains = 1.25 + fbm2D(worldX * 0.015, worldZ * 0.015, seed + 5, 3) * 0.50;
+  const peakScale = biome.id === "northern" ? 1.15 : 1.0;
   const mountainH =
-    Math.pow(ridgeMask, 1.38) * (2.9 + crags * 4.4 + fine * 1.1) * peakScale;
+    Math.pow(ridgeMask, 1.15) * (4.4 + crags * 6.4 + fine * 1.8) * peakScale;
 
   // Winding Southern River (and wide Yangtze in Season 2)
   const riverV = getRiverCenterV(u, biome.id);
-  const riverHalfWidth = biome.id === "chibi" ? 0.022 : 0.013;
-  const riverDist = Math.abs(v - riverV);
-  const riverCarve = Math.exp(-Math.pow(riverDist / riverHalfWidth, 2)) * 1.45;
+  const riverZ = (riverV - 0.5) * CONTINENT_WORLD_SIZE;
+  const riverHalfWidth = biome.id === "chibi" ? 24.0 : 13.0;
+  const riverDist = Math.abs(worldZ - riverZ);
+  const riverCarve = Math.exp(-Math.pow(riverDist / riverHalfWidth, 2)) * 1.65;
 
-  // Secondary tributary stream near western foothills
-  const streamU = 0.29 + Math.sin(v * 9.0) * 0.016;
-  const streamCarve =
-    Math.exp(-Math.pow((u - streamU) / 0.0085, 2)) *
-    smoothstep(0.54, 0.72, v) *
-    smoothstep(0.86, 0.80, v) *
-    0.85;
-
-  return plains + mountainH - riverCarve - streamCarve;
+  return plains + mountainH - riverCarve;
 }
 
 export function sampleContinentSlope(
