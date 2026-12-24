@@ -1439,7 +1439,10 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         ctx.strokeStyle = "rgba(10, 14, 22, 0.95)";
         const label = c.id === "core-blue" ? "🔵 청진영 핵심성 (본진)" : "🔴 홍진영 핵심성 (클릭→공성)";
         const halfLabelW = ctx.measureText(label).width / 2;
-        const clampedX = Math.max(minX + halfLabelW + 14, Math.min(maxX - halfLabelW - 14, x));
+        const viewMinX = (-width / 2 - camera.x) / camera.zoom;
+        const viewMaxX = (width / 2 - camera.x) / camera.zoom;
+        const safePad = 14 / Math.max(0.35, camera.zoom);
+        const clampedX = Math.max(viewMinX + halfLabelW + safePad, Math.min(viewMaxX - halfLabelW - safePad, x));
         ctx.strokeText(label, clampedX, y - HEX_SIZE * 1.4);
         ctx.fillStyle = coreHex;
         ctx.fillText(label, clampedX, y - HEX_SIZE * 1.4);

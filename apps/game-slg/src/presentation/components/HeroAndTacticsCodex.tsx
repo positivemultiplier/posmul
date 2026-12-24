@@ -188,6 +188,7 @@ export function HeroAndTacticsCodex({
                 owned={Boolean(pg)}
                 selected={detailIdx === gIdx}
                 compact
+                eager
                 onClick={() => {
                   soundEngine.playClick();
                   setDetailIdx(gIdx);

@@ -3100,7 +3100,7 @@ export function GameViewportClient({
             focusMap(city.q, city.r, 0.86);
             showToast(
               "ok",
-              `🗺️ ${city.name} (${city.q},${city.r} · 청크 ${city.aoiChunk.key})로 메인 맵 카메라를 이동했습니다.`
+              `🗺️ ${city.name} (${city.q}, ${city.r})로 메인 맵 카메라를 이동했습니다.`
             );
           }}
           onOpenCommandModal={(t) => setThreeLaneModalTab(t ?? "CITIES")}
@@ -4064,7 +4064,7 @@ export function GameViewportClient({
           focusMap(city.q, city.r, 0.86);
           showToast(
             "ok",
-            `🗺️ ${city.name} (${city.q},${city.r} · 청크 ${city.aoiChunk.key})로 메인 맵 카메라를 이동했습니다.`
+            `🗺️ ${city.name} (${city.q}, ${city.r})로 메인 맵 카메라를 이동했습니다.`
           );
         }}
         onCaptureBuffCity={(cityId, newOwnerSide) => {
@@ -4651,7 +4651,9 @@ export function GameViewportClient({
         onShareReportToAllianceChat={(report) => {
           const outcomeKr =
             report.outcome === "VICTORY" ? "승리" : report.outcome === "DRAW" ? "무승부" : "패배";
-          const msg = `[전보 공유] (${report.targetQ}, ${report.targetR}) ${outcomeKr} · 아군 -${report.attackerLosses.toLocaleString()}명 / 적군 -${report.defenderLosses.toLocaleString()}명 — ${report.summary.slice(0, 80)}`;
+          const cleanSummary = report.summary.split("| [예측 vs 실제]")[0]?.trim() ?? report.summary;
+          const shortSummary = cleanSummary.length > 90 ? `${cleanSummary.slice(0, 89).trimEnd()}…` : cleanSummary;
+          const msg = `[전보 공유] (${report.targetQ}, ${report.targetR}) ${outcomeKr} · 아군 -${report.attackerLosses.toLocaleString()}명 / 적군 -${report.defenderLosses.toLocaleString()}명 — ${shortSummary}`;
           if (isGuestPreview) {
             guestPlay.handleSendChat("ALLIANCE", msg);
             showToast("ok", `📢 (${report.targetQ}, ${report.targetR}) 전보를 동맹 채팅에 좌표 링크와 함께 공유했습니다!`);
