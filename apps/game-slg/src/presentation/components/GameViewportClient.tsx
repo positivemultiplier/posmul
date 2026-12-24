@@ -2155,7 +2155,11 @@ export function GameViewportClient({
         if (newFloatTexts.length > 0) {
           setLocalFloatingTexts((curr) => [...curr.filter((ft) => ft.endMs > nowMs), ...newFloatTexts]);
         }
-        return workingSnapshot;
+        // 로그인 세션의 자원·금화는 서버 DB 스냅샷을 단일 출처로 유지해 로컬 틱 직후 50,000 점프·롤백 현상 방지
+        return {
+          ...workingSnapshot,
+          myPlayer: prev.myPlayer,
+        };
       });
     }, 500);
   }, [hasLocalThreeLaneActivity, relocationState.homeCoord, showToast]);

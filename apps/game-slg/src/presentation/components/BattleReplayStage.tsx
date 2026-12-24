@@ -216,23 +216,66 @@ export function BattleReplayStage({
   const atkPct = Math.max(0, Math.min(100, Math.round((curAtk / maxAtk) * 100)));
   const defPct = Math.max(0, Math.min(100, Math.round((curDef / maxDef) * 100)));
 
-  const portraitByName = useMemo(() => {
-    const m = new Map<string, string>();
+  const { portraitByName, portraitByCode, telemetryPortraitByName } = useMemo(() => {
+    const byName = new Map<string, string>();
+    const byCode = new Map<string, string>();
     for (const g of generals) {
       const url = resolveGeneralPortraitUrl(g);
-      if (url) m.set(g.name, url);
+      if (url) {
+        byName.set(g.name.trim(), url);
+        byCode.set(g.code.toUpperCase(), url);
+      }
     }
-    return m;
-  }, [generals]);
+    const byTelemetryName = new Map<string, string>();
+    if (telemetry?.units) {
+      for (const u of telemetry.units) {
+        const resolved =
+          (u.portraitUrl?.trim() || null) ??
+          byCode.get(u.code.toUpperCase()) ??
+          byName.get(u.name.trim()) ??
+          null;
+        if (resolved) {
+          byTelemetryName.set(u.name.trim(), resolved);
+          const stripped = u.name.replace(/\s*\([^)]*\)\s*$/, "").trim();
+          if (stripped) byTelemetryName.set(stripped, resolved);
+        }
+      }
+    }
+    return { portraitByName: byName, portraitByCode: byCode, telemetryPortraitByName: byTelemetryName };
+  }, [generals, telemetry]);
   const lookupPortrait = (rawName: string): string | null => {
-    const exact = portraitByName.get(rawName);
-    if (exact) return exact;
-    const stripped = rawName.replace(/\s*\([^)]*\)\s*$/, "").trim();
-    return portraitByName.get(stripped) ?? null;
+    const trimmed = rawName.trim();
+    const stripped = trimmed.replace(/\s*\([^)]*\)\s*$/, "").trim();
+    return (
+      telemetryPortraitByName.get(trimmed) ??
+      telemetryPortraitByName.get(stripped) ??
+      portraitByName.get(trimmed) ??
+      portraitByName.get(stripped) ??
+      portraitByCode.get(trimmed.toUpperCase()) ??
+      null
+    );
   };
 
-  const atkUnits = extractSideGenerals(rounds, "ATTACKER", ["주장", "부장 1", "부장 2"]);
-  const defUnits = extractSideGenerals(rounds, "DEFENDER", ["수비 선봉", "수비 중군", "수비 후위"]);
+  const telemetryAtkNames = telemetry?.units
+    .filter((u) => u.side === "ATTACKER")
+    .map((u) => u.name)
+    .slice(0, 3);
+  const telemetryDefNames = telemetry?.units
+    .filter((u) => u.side === "DEFENDER")
+    .map((u) => u.name)
+    .slice(0, 3);
+  const fallbackAtk = extractSideGenerals(rounds, "ATTACKER", ["주장", "부장 1", "부장 2"]);
+  const fallbackDef = extractSideGenerals(rounds, "DEFENDER", ["수비 선봉", "수비 중군", "수비 후위"]);
+  const atkUnits: readonly [string, string, string] = [
+    telemetryAtkNames?.[0] ?? fallbackAtk[0],
+    telemetryAtkNames?.[1] ?? fallbackAtk[1],
+    telemetryAtkNames?.[2] ?? fallbackAtk[2],
+  ];
+  const defUnits: readonly [string, string, string] = [
+    telemetryDefNames?.[0] ?? fallbackDef[0],
+    telemetryDefNames?.[1] ?? fallbackDef[1],
+    telemetryDefNames?.[2] ?? fallbackDef[2],
+  ];
   const runningStats = useMemo(
     () => computeRunningOutputByUnit(rounds, effectiveIdx),
     [rounds, effectiveIdx]
@@ -257,7 +300,7 @@ export function BattleReplayStage({
         ? "DEFENDER"
         : "ATTACKER"
     : null;
-  const activeCasterPortrait = activeStep ? portraitByName.get(activeStep.generalName) ?? null : null;
+  const activeCasterPortrait = activeStep ? lookupPortrait(activeStep.generalName) : null;
 
   const uniqueRounds = useMemo(() => {
     const firstIdxByRound = new Map<number, number>();
@@ -385,7 +428,8 @@ export function BattleReplayStage({
                         src={portrait}
                         alt={name}
                         loading="eager"
-                        className="h-full w-full object-cover object-top"
+                        decoding="sync"
+                        className="h-full w-full object-cover object-[50%_18%]"
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center text-[#DFC186]/75">

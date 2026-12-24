@@ -103,7 +103,7 @@ export function TopResourceBar({
     ? Math.max(1, season.speedMultiplier ?? 1)
     : 1;
   const storageBreakdown = resolveStorageCapBreakdown(player?.buildings?.warehouse ?? 2);
-  const storageCap = storageBreakdown.totalCap;
+  const storageCap = Math.max(storageBreakdown.totalCap, player?.storageCap ?? 0);
   const normalizedPlayerForSync = player
     ? { ...player, storageCap }
     : null;
