@@ -10,6 +10,8 @@ import {
   Layers,
   MapPin,
   Mountain,
+  Navigation,
+  ShieldCheck,
   SlidersHorizontal,
   Sun,
   X,
@@ -28,6 +30,11 @@ import {
   renderDiamondWorldMap,
   type DiamondMapFilters,
 } from "@/presentation/canvas3d/diamond-world-map";
+import {
+  findContinentPath,
+  type CastlePlacementVerdict,
+  type ContinentPathResult,
+} from "@/presentation/canvas3d/continent-pathfinder";
 import {
   WebGL2TerrainEngine,
   type CameraPresetId,
@@ -110,6 +117,11 @@ export default function Map3DLabPage() {
   const [selectedTile, setSelectedTile] = useState<Slgtile3D | null>(null);
   const [hoverTile, setHoverTile] = useState<Slgtile3D | null>(null);
   const [labels, setLabels] = useState<ScreenLabelProjection[]>([]);
+  const [marchOrigin, setMarchOrigin] = useState<[number, number]>([496, 512]);
+  const [marchRoute, setMarchRoute] = useState<ContinentPathResult | null>(null);
+  const [pathPoints, setPathPoints] = useState<ReadonlyArray<{ readonly x: number; readonly y: number }>>([]);
+  const [castleVerdict, setCastleVerdict] = useState<CastlePlacementVerdict | null>(null);
+  const [syncBadge, setSyncBadge] = useState<string>("동기화 중");
   const [telemetry, setTelemetry] = useState<EngineTelemetry>({
     fps: 60,
     triangles: 0,
@@ -133,6 +145,7 @@ export default function Map3DLabPage() {
         onHoverTile: (tile) => setHoverTile(tile),
         onTelemetry: (t) => setTelemetry(t),
         onLabelsUpdate: (next) => setLabels(next),
+        onPathProjected: (pts) => setPathPoints(pts),
         onCameraMove: (gx, gz) => setCameraCoord([gx, gz]),
       });
       engineRef.current = engine;
@@ -172,6 +185,68 @@ export default function Map3DLabPage() {
     }
   }, [telemetry.zoomStage, biomeId, cameraCoord, mapFilters]);
 
+  // Hydrate Sparse Delta territory captures (local cache + server DB)
+  useEffect(() => {
+    let cancelled = false;
+    const storageKey = `posmul_slg_deltas_${biomeId}`;
+    const localDeltas: Array<{ gx: number; gz: number; owner: AllianceOwner }> = [];
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, AllianceOwner>;
+        for (const [key, owner] of Object.entries(parsed)) {
+          const [gxStr, gzStr] = key.split(",");
+          const gx = Number(gxStr);
+          const gz = Number(gzStr);
+          if (Number.isInteger(gx) && Number.isInteger(gz)) {
+            localDeltas.push({ gx, gz, owner });
+          }
+        }
+        if (localDeltas.length > 0) {
+          engineRef.current?.applyServerDeltas(localDeltas);
+        }
+      }
+    } catch {
+      // Ignore storage read failure
+    }
+
+    fetch(`/api/world/continent-delta?biome=${biomeId}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { ok?: boolean; source?: string; deltas?: Array<{ gx: number; gz: number; owner: AllianceOwner }> } | null) => {
+        if (cancelled || !json?.ok) return;
+        if (Array.isArray(json.deltas) && json.deltas.length > 0) {
+          engineRef.current?.applyServerDeltas(json.deltas);
+        }
+        setSyncBadge(json.source === "supabase" ? "DB 델타 동기화" : "서버 델타 동기화");
+      })
+      .catch(() => {
+        if (!cancelled) setSyncBadge("로컬 델타 캐시");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [biomeId]);
+
+  // Live A* mountain/river-avoiding path preview on selected tile
+  useEffect(() => {
+    setCastleVerdict(null);
+    if (!selectedTile || !selectedTile.passable) {
+      setMarchRoute(null);
+      engineRef.current?.setMarchPath([]);
+      return;
+    }
+    const route = findContinentPath(
+      marchOrigin[0],
+      marchOrigin[1],
+      selectedTile.gx,
+      selectedTile.gz,
+      SEASON_BIOMES[biomeId]
+    );
+    setMarchRoute(route);
+    engineRef.current?.setMarchPath(route.ok ? route.path : []);
+  }, [selectedTile, marchOrigin, biomeId]);
+
   const handleBiomeChange = (nextBiome: SeasonBiomeId) => {
     setBiomeId(nextBiome);
     setCameraPreset("close");
@@ -203,9 +278,61 @@ export default function Map3DLabPage() {
     engineRef.current?.setGridOpacity(val);
   };
 
-  const handleCapture = (owner: AllianceOwner) => {
+  const handleCapture = async (owner: AllianceOwner) => {
     if (!selectedTile) return;
-    engineRef.current?.captureTile(selectedTile.gx, selectedTile.gz, owner);
+    const updated = engineRef.current?.captureTile(selectedTile.gx, selectedTile.gz, owner);
+    if (!updated) return;
+    const storageKey = `posmul_slg_deltas_${biomeId}`;
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      const map = raw ? (JSON.parse(raw) as Record<string, AllianceOwner>) : {};
+      map[`${selectedTile.gx},${selectedTile.gz}`] = owner;
+      window.localStorage.setItem(storageKey, JSON.stringify(map));
+    } catch {
+      // Ignore storage write failure
+    }
+    try {
+      const res = await fetch("/api/world/continent-delta", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "capture",
+          biome: biomeId,
+          gx: selectedTile.gx,
+          gz: selectedTile.gz,
+          owner,
+        }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { source?: string };
+        setSyncBadge(json.source === "supabase" ? "DB 저장 완료" : "서버 델타 저장");
+      }
+    } catch {
+      setSyncBadge("로컬 캐시 저장");
+    }
+  };
+
+  const handleValidateCastle = async () => {
+    if (!selectedTile) return;
+    try {
+      const res = await fetch("/api/world/continent-delta", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "validate_castle",
+          biome: biomeId,
+          gx: selectedTile.gx,
+          gz: selectedTile.gz,
+          season1Only: true,
+        }),
+      });
+      const json = (await res.json()) as { verdict?: CastlePlacementVerdict };
+      if (json.verdict) {
+        setCastleVerdict(json.verdict);
+      }
+    } catch {
+      setCastleVerdict(null);
+    }
   };
 
   const handleMinimapClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -275,6 +402,45 @@ export default function Map3DLabPage() {
             </Link>
           </div>
         </div>
+      )}
+
+      {/* Projected A* March Route SVG Overlay */}
+      {telemetry.zoomStage < 6 && pathPoints.length >= 2 && (
+        <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-hidden">
+          <polyline
+            points={pathPoints.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")}
+            fill="none"
+            stroke="rgba(15, 23, 42, 0.72)"
+            strokeWidth="6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <polyline
+            points={pathPoints.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")}
+            fill="none"
+            stroke="#fbbf24"
+            strokeWidth="3"
+            strokeDasharray="8 6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle
+            cx={pathPoints[0].x}
+            cy={pathPoints[0].y}
+            r="5"
+            fill="#38bdf8"
+            stroke="#0f172a"
+            strokeWidth="2"
+          />
+          <circle
+            cx={pathPoints[pathPoints.length - 1].x}
+            cy={pathPoints[pathPoints.length - 1].y}
+            r="6"
+            fill="#fbbf24"
+            stroke="#0f172a"
+            strokeWidth="2"
+          />
+        </svg>
       )}
 
       {/* Projected 3D Screen-Space Tile & Landmark Labels */}
@@ -370,6 +536,7 @@ export default function Map3DLabPage() {
             >
               {telemetry.lodMode === "STRATEGIC_LOD" ? "광역 LOD" : "근접 풀디테일"}
             </span>
+            <span className="text-emerald-300/90">{syncBadge}</span>
           </div>
           <button
             type="button"
@@ -630,29 +797,88 @@ export default function Map3DLabPage() {
             </div>
 
             {selectedTile.passable ? (
-              <div className="mt-3 flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleCapture(1)}
-                  className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-amber-500/90 px-2 py-1.5 text-xs font-bold text-stone-950 transition hover:bg-amber-400"
-                >
-                  <Flag className="h-3.5 w-3.5" />
-                  촉한 점령
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleCapture(2)}
-                  className="flex-1 rounded-lg border border-violet-400/50 bg-violet-500/25 px-2 py-1.5 text-xs font-bold text-violet-100 transition hover:bg-violet-500/40"
-                >
-                  조위 점령
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleCapture(3)}
-                  className="flex-1 rounded-lg border border-sky-400/50 bg-sky-500/25 px-2 py-1.5 text-xs font-bold text-sky-100 transition hover:bg-sky-500/40"
-                >
-                  손오 점령
-                </button>
+              <div className="mt-3 space-y-2">
+                {marchRoute && (
+                  <div className="rounded-lg border border-amber-500/30 bg-stone-900/80 px-2.5 py-1.5 text-[11px] text-stone-200">
+                    {marchRoute.ok ? (
+                      <div className="space-y-0.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-amber-300">
+                            A* 행군 ({marchOrigin[0]},{marchOrigin[1]}) → ({selectedTile.gx},{selectedTile.gz})
+                          </span>
+                          <span className="font-mono text-stone-300">
+                            {Math.max(0, marchRoute.path.length - 1)}칸 · {marchRoute.travelSeconds}초
+                          </span>
+                        </div>
+                        {marchRoute.passesThrough.length > 0 && (
+                          <div className="text-[10px] text-sky-300">
+                            경유 요충지: {marchRoute.passesThrough.join(" → ")}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-rose-300">
+                        {marchRoute.reason ?? "산맥·강 장벽으로 행군 경로를 찾을 수 없습니다."}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleCapture(1)}
+                    className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-amber-500/90 px-2 py-1.5 text-xs font-bold text-stone-950 transition hover:bg-amber-400"
+                  >
+                    <Flag className="h-3.5 w-3.5" />
+                    촉한 점령
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCapture(2)}
+                    className="flex-1 rounded-lg border border-violet-400/50 bg-violet-500/25 px-2 py-1.5 text-xs font-bold text-violet-100 transition hover:bg-violet-500/40"
+                  >
+                    조위 점령
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCapture(3)}
+                    className="flex-1 rounded-lg border border-sky-400/50 bg-sky-500/25 px-2 py-1.5 text-xs font-bold text-sky-100 transition hover:bg-sky-500/40"
+                  >
+                    손오 점령
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setMarchOrigin([selectedTile.gx, selectedTile.gz])}
+                    className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-sky-400/45 bg-sky-950/50 px-2 py-1 text-[11px] font-semibold text-sky-200 transition hover:bg-sky-900/60"
+                  >
+                    <Navigation className="h-3 w-3" />
+                    행군 출발지 지정
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleValidateCastle}
+                    className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-emerald-400/45 bg-emerald-950/50 px-2 py-1 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-900/60"
+                  >
+                    <ShieldCheck className="h-3 w-3" />
+                    주성 이전 검증
+                  </button>
+                </div>
+
+                {castleVerdict && (
+                  <p
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                      castleVerdict.ok
+                        ? "border-emerald-500/40 bg-emerald-950/45 text-emerald-200"
+                        : "border-rose-500/40 bg-rose-950/45 text-rose-200"
+                    }`}
+                  >
+                    {castleVerdict.message}
+                  </p>
+                )}
               </div>
             ) : (
               <p className="mt-2.5 rounded-lg border border-red-500/35 bg-red-950/40 px-2.5 py-1.5 text-[11px] text-red-200">

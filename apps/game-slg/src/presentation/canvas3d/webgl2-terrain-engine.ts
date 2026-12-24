@@ -85,6 +85,7 @@ export interface EngineCallbacks {
   onHoverTile?: (tile: Slgtile3D | null) => void;
   onTelemetry?: (telemetry: EngineTelemetry) => void;
   onLabelsUpdate?: (labels: ScreenLabelProjection[]) => void;
+  onPathProjected?: (points: ReadonlyArray<{ readonly x: number; readonly y: number }>) => void;
   onCameraMove?: (gx: number, gz: number) => void;
 }
 
@@ -146,6 +147,7 @@ export class WebGL2TerrainEngine {
 
   private hoverTile: [number, number] = [-1, -1];
   private selectedTile: [number, number] = [512, 512];
+  private marchPath: ReadonlyArray<readonly [number, number]> = [];
   private ripplePos: [number, number] = [0, 0];
   private rippleStartTime = -10;
 
@@ -540,6 +542,28 @@ export class WebGL2TerrainEngine {
     const updated = getTileInfo(gx, gz, this.biome, this.ownerOverrides);
     this.callbacks.onSelectTile?.(updated);
     return updated;
+  }
+
+  public applyServerDeltas(
+    deltas: ReadonlyArray<{ readonly gx: number; readonly gz: number; readonly owner: AllianceOwner }>
+  ): void {
+    let patchDirty = false;
+    for (const d of deltas) {
+      this.ownerOverrides.set(tileKey(d.gx, d.gz), d.owner);
+      const lx = d.gx - this.patch.originGx;
+      const lz = d.gz - this.patch.originGz;
+      if (lx >= 0 && lx < STREAM_PATCH_TILES && lz >= 0 && lz < STREAM_PATCH_TILES) {
+        this.patch.territoryBytes[(lz * STREAM_PATCH_TILES + lx) * 4] = d.owner;
+        patchDirty = true;
+      }
+    }
+    if (patchDirty) {
+      this.uploadPatchTerritoryTexture();
+    }
+  }
+
+  public setMarchPath(path: ReadonlyArray<readonly [number, number]>): void {
+    this.marchPath = path;
   }
 
   public setSunAngle(azimuthDeg: number, elevationDeg = 34): void {
@@ -1116,6 +1140,23 @@ export class WebGL2TerrainEngine {
         });
       }
       this.callbacks.onLabelsUpdate(projected);
+    }
+
+    if (this.callbacks.onPathProjected && rect.width > 0) {
+      if (this.marchPath.length < 2) {
+        this.callbacks.onPathProjected([]);
+      } else {
+        const pts: Array<{ readonly x: number; readonly y: number }> = [];
+        for (const [gx, gz] of this.marchPath) {
+          const [wx, wz] = tileToWorld(gx, gz);
+          const wy = Math.max(this.biome.waterLevel + 0.35, sampleContinentHeight(wx, wz, this.biome) + 0.45);
+          const p = projectPoint([wx, wy, wz], this.viewProj, rect.width, rect.height);
+          if (p.visible) {
+            pts.push({ x: p.x, y: p.y });
+          }
+        }
+        this.callbacks.onPathProjected(pts);
+      }
     }
 
     if (nowMs - this.lastHudEmit > 250 && this.callbacks.onTelemetry) {
