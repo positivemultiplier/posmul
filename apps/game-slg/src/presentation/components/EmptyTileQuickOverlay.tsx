@@ -22,12 +22,13 @@ import type {
   PlayerGeneralEntity,
   SquadEntity,
 } from "@/domain/entities/game-models";
+import { calculateMarchMorale } from "@/domain/services/morale-and-wounded";
 import {
   predictMarchRoutePlans,
   resolveEffectiveDefenderPower,
   resolveTileGarrisonWaveCount,
 } from "@/domain/services/player-loop-config";
-import { calculateEffectiveSquadPower } from "@/domain/services/synergy-and-formation";
+import { estimateBattleOdds } from "@/domain/services/synergy-and-formation";
 import { resolveTileGarrisonPreset } from "@/domain/services/tile-defender-tiers";
 import { TROOP_LABELS, TROOP_SPEED_FACTOR } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
@@ -113,7 +114,6 @@ export function EmptyTileQuickOverlay({
   });
   const garrisonTroops = resolveEffectiveDefenderPower(tile, null);
   const garrisonSquads = resolveTileGarrisonWaveCount(tile, null);
-  const totalDefenderPower = garrisonTroops * garrisonSquads;
 
   const combatPrediction = useMemo(() => {
     if (!activeSquad) return null;
@@ -123,24 +123,30 @@ export function EmptyTileQuickOverlay({
       activeSquad.vice2PgId,
     ].filter((id): id is string => Boolean(id));
     const squadGenerals = myGenerals.filter((g) => generalIds.includes(g.id));
-    const power = calculateEffectiveSquadPower({
-      squad: activeSquad,
-      squadGenerals,
-    });
     const dist = Math.max(
       1,
       Math.abs(tile.q - activeSquad.currentQ) + Math.abs(tile.r - activeSquad.currentR)
     );
+    const morale = calculateMarchMorale(dist, false);
+    // 실제 전투(guest-local-engine.ts)와 100% 동일한 estimateBattleOdds 단일 출처 사용
+    const odds = estimateBattleOdds({
+      squad: activeSquad,
+      squadGenerals,
+      targetTile: tile,
+      targetCity: null,
+      morale,
+    });
+    const effectiveDefTotal = odds.effectiveDefenderPower * garrisonSquads;
     const plans = predictMarchRoutePlans({
       distanceTiles: dist,
       attackerTroops: activeSquad.troopsCount,
-      effectiveAttackPower: power.effectivePower,
-      defenderPower: totalDefenderPower,
+      effectiveAttackPower: odds.effectiveAttackPower,
+      defenderPower: effectiveDefTotal,
       onRoad: Boolean(tile.isRoad),
       troopSpeedFactor: TROOP_SPEED_FACTOR[activeSquad.troopType] ?? 1.0,
     });
-    const ratio = power.effectivePower / Math.max(1, totalDefenderPower);
-    const recommendedTroops = Math.ceil(totalDefenderPower * 1.15);
+    const ratio = odds.effectiveAttackPower / Math.max(1, effectiveDefTotal);
+    const recommendedTroops = Math.ceil(effectiveDefTotal * 1.15);
     const isWipeoutRisk = ratio < 0.85;
     const verdict =
       ratio >= 1.45
@@ -151,7 +157,8 @@ export function EmptyTileQuickOverlay({
             ? { label: "접전 · 손실 주의", tone: "orange" as const }
             : { label: "전멸 위험!", tone: "rose" as const };
     return {
-      effectivePower: power.effectivePower,
+      effectivePower: odds.effectiveAttackPower,
+      defenderPower: effectiveDefTotal,
       ratio,
       verdict,
       isWipeoutRisk,
@@ -160,7 +167,7 @@ export function EmptyTileQuickOverlay({
       lossMax: plans.direct.expectedLossMax,
       lossPctLabel: plans.direct.expectedLossPctLabel,
     };
-  }, [activeSquad, myGenerals, tile.q, tile.r, tile.isRoad, totalDefenderPower]);
+  }, [activeSquad, myGenerals, tile, garrisonSquads]);
 
   const titleLabel =
     tile.terrain === "PLAIN" && tile.resourceLevel <= 3
@@ -294,7 +301,7 @@ export function EmptyTileQuickOverlay({
                   </span>
                   <span className="font-mono text-[10.5px] font-bold opacity-90">
                     내 전력 {combatPrediction.effectivePower.toLocaleString()} vs 수비{" "}
-                    {totalDefenderPower.toLocaleString()}
+                    {combatPrediction.defenderPower.toLocaleString()}
                   </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between text-[10.5px]">

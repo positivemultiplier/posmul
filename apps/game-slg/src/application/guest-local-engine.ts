@@ -1447,8 +1447,10 @@ export function guestResolveArrivedMarches(params: {
       );
       let nextTroops = squad.troopsCount;
       let autoRefilled = 0;
+      // 패배/전멸 산개 귀환 시에는 공짜 자동 만충을 막아 실제 손실이 유지되도록 함 (승리 정상 귀환 시에만 예비병 보충)
       if (
         params.enableClashAndCapturePhases &&
+        march.battleOutcome !== "DEFEAT" &&
         (landedAtHome || landedAtFort) &&
         squad.autoRefill !== false &&
         nextPlayer.reserveTroops > 0 &&

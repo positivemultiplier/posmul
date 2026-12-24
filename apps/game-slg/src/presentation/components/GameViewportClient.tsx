@@ -765,7 +765,14 @@ export function GameViewportClient({
               ...EMPTY_INNER_LAND_LEDGER,
               battleReports: params.ledger.battleReports,
             };
-            setSnapshot(syncRes.data);
+            const overlay = threeLaneLocalOverlayRef.current;
+            const preserved = mergePersistedOverlayIntoSnapshot(syncRes.data, {
+              tilesByKey: overlay.tilesByKey,
+              squadTroopsById: overlay.squadTroopsById,
+              loopBuiltRoadCount: loopBuiltRoadCountRef.current,
+              updatedAt: Date.now(),
+            });
+            setSnapshot(preserved);
             setInnerLandLedger(clearedLedger);
             try {
               window.localStorage.setItem(
@@ -1010,6 +1017,14 @@ export function GameViewportClient({
     const res = await getWorldSnapshotAction();
     if (!res.ok) return;
     const overlay = threeLaneLocalOverlayRef.current;
+    // 새로고침 직후 refreshWorld가 hydration useEffect보다 먼저 도착해도 localStorage 영지·병력을 먼저 복원
+    if (res.data.season.id && res.data.myPlayer?.id) {
+      const saved = loadThreeLaneOverlayState(res.data.season.id, res.data.myPlayer.id);
+      if (saved) {
+        overlay.tilesByKey = { ...saved.tilesByKey, ...overlay.tilesByKey };
+        overlay.squadTroopsById = { ...saved.squadTroopsById, ...overlay.squadTroopsById };
+      }
+    }
     const localTileEntries = Object.entries(overlay.tilesByKey);
     const hasCapturingSquads = Object.keys(overlay.capturingSquadCoords).length > 0;
     const hasLocalTroops = Object.keys(overlay.squadTroopsById).length > 0;

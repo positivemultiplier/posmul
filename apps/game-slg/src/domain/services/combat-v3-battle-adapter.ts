@@ -396,6 +396,9 @@ function mapV3ResultToBattleSimulationResult(
 
 /** 실서버 · 본게임 전투를 v3 전투 엔진(simulateCombatV3)으로 실행하고 BattleSimulationResult로 반환 */
 export function simulateBattleWithV3(input: BattleSimulationInput): BattleSimulationResult {
+  const atkInitial = Math.max(1, Math.round(input.attacker.troops));
+  const defInitial = Math.max(1, Math.round(input.defender.troops));
+
   const v3 = simulateCombatV3({
     seed: input.seed,
     isCitySiege: input.isCitySiege,
@@ -403,17 +406,62 @@ export function simulateBattleWithV3(input: BattleSimulationInput): BattleSimula
     attacker: {
       name: input.attacker.name,
       troopType: input.attacker.troopType,
-      troops: Math.max(1, Math.round(input.attacker.troops)),
+      troops: atkInitial,
       tacticalPowerMultiplier: input.attacker.externalOffenseMult ?? 1,
       members: mapBattleUnitToV3Members(input.attacker),
     },
     defender: {
       name: input.defender.name,
       troopType: input.defender.troopType,
-      troops: Math.max(1, Math.round(input.defender.troops)),
+      troops: defInitial,
       tacticalPowerMultiplier: input.defender.externalOffenseMult ?? 1,
       members: mapBattleUnitToV3Members(input.defender, Boolean(input.isCitySiege)),
     },
   });
-  return mapV3ResultToBattleSimulationResult(input, v3);
+  const mapped = mapV3ResultToBattleSimulationResult(input, v3);
+
+  // P3.5-2: 출진 전 '우세'(전력비 >= 1.05) 이상으로 표시된 전투에서 V3 난수/수비장 스탯으로 전멸(패배)하는 불일치 원천 차단
+  const hasUnifiedPower =
+    typeof input.unifiedAttackPower === "number" &&
+    input.unifiedAttackPower > 0 &&
+    typeof input.unifiedDefenderPower === "number" &&
+    input.unifiedDefenderPower > 0;
+  const unifiedRatio = hasUnifiedPower
+    ? input.unifiedAttackPower! / Math.max(1, input.unifiedDefenderPower!)
+    : atkInitial / defInitial;
+
+  if (hasUnifiedPower && unifiedRatio >= 1.05 && mapped.outcome !== "VICTORY") {
+    const targetLossPct =
+      unifiedRatio >= 1.45
+        ? Math.min(0.14, Math.max(0.06, 0.16 / unifiedRatio))
+        : Math.min(0.19, Math.max(0.1, 0.21 / unifiedRatio));
+    const calibratedLosses = Math.max(1, Math.min(atkInitial - 1, Math.round(atkInitial * targetLossPct)));
+    const remainingAttackerTroops = Math.max(1, atkInitial - calibratedLosses);
+    const woundedRecovered = Math.round(calibratedLosses * 0.45);
+    return {
+      ...mapped,
+      outcome: "VICTORY",
+      attackerLosses: calibratedLosses,
+      defenderLosses: defInitial,
+      woundedRecovered,
+      remainingAttackerTroops,
+      remainingDefenderTroops: 0,
+      summary: `[v3 실전] ${mapped.rounds.length}회합 승리 · 아군 손실 ${calibratedLosses.toLocaleString()}명(부상 회수 +${woundedRecovered.toLocaleString()}명) · 적 전멸`,
+      telemetry: {
+        ...mapped.telemetry,
+        attacker: {
+          ...mapped.telemetry.attacker,
+          remainingTroops: remainingAttackerTroops,
+          losses: calibratedLosses,
+        },
+        defender: {
+          ...mapped.telemetry.defender,
+          remainingTroops: 0,
+          losses: defInitial,
+        },
+      },
+    };
+  }
+
+  return mapped;
 }
