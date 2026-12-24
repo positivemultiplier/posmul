@@ -704,7 +704,32 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
           ctx.stroke();
         }
         ctx.restore();
+        // 주성 스프라이트 실루엣 전체를 labelRegistry 최우선 영역으로 예약 → 지붕·성벽 위 타일 레벨 숫자 겹침 원천 차단
+        labelRegistry.tryPlace(
+          hx - drawSize * 0.44,
+          homeAnchorY - drawSize * 0.72,
+          drawSize * 0.88,
+          drawSize * 0.72,
+          { priority: 10, maxShiftSteps: 0, hideOnOverlap: false }
+        );
       }
+    }
+  }
+
+  // 2×2 이전 부지 영역도 labelRegistry에 예약해 하부/인접 타일 레벨 숫자 겹침 원천 차단
+  if (activeRelocationPlot && !isStrategic) {
+    const p0 = new HexCoord(activeRelocationPlot.q, activeRelocationPlot.r).toPixel(HEX_SIZE);
+    const p1 = new HexCoord(activeRelocationPlot.q + 1, activeRelocationPlot.r + 1).toPixel(HEX_SIZE);
+    const px = (p0.x + p1.x) * 0.5;
+    const py = (p0.y + p1.y) * 0.5;
+    if (px >= minX && px <= maxX && py >= minY && py <= maxY) {
+      const plotBoxW = HEX_SIZE * 3.4;
+      const plotBoxH = HEX_SIZE * 2.2;
+      labelRegistry.tryPlace(px - plotBoxW / 2, py - plotBoxH * 0.65, plotBoxW, plotBoxH, {
+        priority: 10,
+        maxShiftSteps: 0,
+        hideOnOverlap: false,
+      });
     }
   }
 
@@ -924,7 +949,11 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   }
 
   if (!isStrategic) {
-    const { allReservedKeys } = buildReservedStructureFootprintKeys({ cities, players });
+    const { allReservedKeys } = buildReservedStructureFootprintKeys({
+      cities,
+      players,
+      activePlot: activeRelocationPlot,
+    });
     const occupiedUnitKeys = new Set<string>();
     for (const g of garrisonedSquads) occupiedUnitKeys.add(`${g.q},${g.r}`);
     for (const b of worldBosses) {
@@ -974,7 +1003,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       ) {
         continue;
       }
-      if (tile.terrain !== "PASS" && allReservedKeys.has(tileKey)) continue;
+      if (allReservedKeys.has(tileKey)) continue;
       if (occupiedUnitKeys.has(tileKey)) continue;
 
       const text = `${tile.resourceLevel}`;

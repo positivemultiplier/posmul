@@ -435,9 +435,10 @@ export function HexMapCanvas({
       players,
       myPlayerId,
       showSupplyRange,
+      activeRelocationPlot: activeRelocationPlot ? { q: activeRelocationPlot.q, r: activeRelocationPlot.r } : null,
     });
     dirtyRef.current = true;
-  }, [engineReady, tiles, cities, players, myPlayerId, showSupplyRange]);
+  }, [engineReady, tiles, cities, players, myPlayerId, showSupplyRange, activeRelocationPlot]);
 
   // 3. focusCoord 변경 시 목표 타일을 화면 정중앙으로 확실히 이동 (#1 소수점 예외 원천 차단 + 근접 줌 적용!)
   useEffect(() => {

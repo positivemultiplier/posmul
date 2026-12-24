@@ -510,14 +510,40 @@ export function applyGuestPlayStateToSnapshot(
   baseSnapshot: WorldSnapshotDto,
   state: GuestLocalPlayState
 ): WorldSnapshotDto {
+  const baseTileKeys = new Set<string>();
   const tiles = baseSnapshot.tiles.map((t) => {
-    const patch = state.tilePatches[`${t.q},${t.r}`];
+    const k = `${t.q},${t.r}`;
+    baseTileKeys.add(k);
+    const patch = state.tilePatches[k];
     if (!patch) return t;
     return {
       ...t,
       ...patch,
     };
   });
+
+  // 120×120 3라인 확장 맵에서 점령·개척한 타일 패치도 새로고침 후 그대로 복원
+  for (const [key, patch] of Object.entries(state.tilePatches)) {
+    if (baseTileKeys.has(key)) continue;
+    const [qStr, rStr] = key.split(",");
+    const q = Number(qStr);
+    const r = Number(rStr);
+    if (!Number.isFinite(q) || !Number.isFinite(r)) continue;
+    tiles.push({
+      seasonId: baseSnapshot.season.id,
+      q,
+      r,
+      terrain: "PLAIN",
+      resourceType: null,
+      resourceLevel: 1,
+      ownerPlayerId: patch.ownerPlayerId ?? null,
+      ownerAllianceId: patch.ownerAllianceId ?? null,
+      cityId: null,
+      garrisonPower: 0,
+      isRoad: Boolean(patch.isRoad),
+      buildingType: patch.buildingType,
+    });
+  }
 
   const cities = baseSnapshot.cities.map((c) => {
     const patch = state.cityPatches[c.id];
@@ -841,13 +867,21 @@ export function guestConfigureSquad(
 /** Cycle 1-1: 아군 연지(連地) 기준 좌표 집합 (소유 타일 + 동맹 타일 + 본성 2×2 + 점령 진행 중 + 아군 주둔지) */
 export function buildFriendlyFrontierKeySet(
   snapshot: WorldSnapshotDto,
-  capturingTiles?: Record<string, TileCaptureProgressEntity>
+  capturingTiles?: Record<string, TileCaptureProgressEntity>,
+  overrideHomeCoord?: { readonly q: number; readonly r: number } | null
 ): Set<string> {
   const keys = new Set<string>();
   const player = snapshot.myPlayer;
   if (!player) return keys;
-  for (const pt of getMainCastleFootprintCoords(player.homeQ, player.homeR)) {
+  const homeQ = overrideHomeCoord?.q ?? player.homeQ;
+  const homeR = overrideHomeCoord?.r ?? player.homeR;
+  for (const pt of getMainCastleFootprintCoords(homeQ, homeR)) {
     keys.add(`${pt.q},${pt.r}`);
+  }
+  if (overrideHomeCoord && (overrideHomeCoord.q !== player.homeQ || overrideHomeCoord.r !== player.homeR)) {
+    for (const pt of getMainCastleFootprintCoords(player.homeQ, player.homeR)) {
+      keys.add(`${pt.q},${pt.r}`);
+    }
   }
   for (const t of snapshot.tiles) {
     if (
@@ -971,6 +1005,10 @@ export function guestDispatchMarch(
     readonly useExactDistanceTime?: boolean;
     readonly isIntercept?: boolean;
     readonly activeStratagems?: ReadonlyArray<ActiveStratagemEffect>;
+    /** 3라인 확장 월드(120×120) 동적 주성 좌표 및 스트리밍 타일 지원 */
+    readonly overrideHomeCoord?: { readonly q: number; readonly r: number } | null;
+    readonly fallbackTile?: HexTileEntity | null;
+    readonly extraAllTiles?: ReadonlyArray<HexTileEntity>;
     readonly nowMs?: number;
   }
 ): {
@@ -997,14 +1035,21 @@ export function guestDispatchMarch(
     return { ok: false, error: "병력이 100명 이상이어야 출진할 수 있습니다. [군영]에서 병력을 보충하세요." };
   }
 
-  const targetTile = snapshot.tiles.find((t) => t.q === params.targetQ && t.r === params.targetR);
+  const existingTargetTile = snapshot.tiles.find((t) => t.q === params.targetQ && t.r === params.targetR);
+  const targetTile =
+    existingTargetTile ??
+    (params.fallbackTile && params.fallbackTile.q === params.targetQ && params.fallbackTile.r === params.targetR
+      ? params.fallbackTile
+      : undefined);
   if (!targetTile) return { ok: false, error: "선택한 좌표의 타일을 찾을 수 없습니다." };
   if (!isPassableTerrain(targetTile.terrain)) {
     return { ok: false, error: "산맥이나 강은 행군할 수 없습니다. 다른 타일을 선택하세요." };
   }
 
-  const originQ = squad.status === "GARRISONED" ? squad.currentQ : player.homeQ;
-  const originR = squad.status === "GARRISONED" ? squad.currentR : player.homeR;
+  const effectiveHomeQ = params.overrideHomeCoord?.q ?? player.homeQ;
+  const effectiveHomeR = params.overrideHomeCoord?.r ?? player.homeR;
+  const originQ = squad.status === "GARRISONED" ? squad.currentQ : effectiveHomeQ;
+  const originR = squad.status === "GARRISONED" ? squad.currentR : effectiveHomeR;
   // 잔여 #3: 현재 부대가 위치한 타일과 같은 좌표로의 행군 차단 (모든 명령 유형 공통 최우선 검증!)
   if (originQ === params.targetQ && originR === params.targetR) {
     return {
@@ -1036,12 +1081,12 @@ export function guestDispatchMarch(
 
   // Cycle 1-2: 정통 SLG 연지(인접 개척) + 최대 4칸 무주지 디딤돌 자동 개척 + 영토 상한 검증
   let workingPlayer = player;
-  let workingTiles = snapshot.tiles;
+  let workingTiles = existingTargetTile ? snapshot.tiles : [...snapshot.tiles, targetTile];
   const steppingRoadPatches: Record<string, GuestTilePatch> = {};
   let steppingRoadCount = 0;
 
   if (params.enforceAdjacencyRule && !isNonCombatCommand && !params.isIntercept) {
-    const friendlyKeys = buildFriendlyFrontierKeySet(snapshot, params.capturingTiles);
+    const friendlyKeys = buildFriendlyFrontierKeySet(snapshot, params.capturingTiles, params.overrideHomeCoord);
     const targetCity = targetTile.cityId
       ? snapshot.cities.find((c) => c.id === targetTile.cityId) ?? null
       : null;
@@ -1052,8 +1097,13 @@ export function guestDispatchMarch(
           .some((n) => friendlyKeys.has(n.key()));
 
     if (!isAdjacent) {
+      const mergedTilesByKey = new Map<string, HexTileEntity>();
+      if (params.extraAllTiles) {
+        for (const et of params.extraAllTiles) mergedTilesByKey.set(`${et.q},${et.r}`, et);
+      }
+      for (const wt of workingTiles) mergedTilesByKey.set(`${wt.q},${wt.r}`, wt);
       const roadPlan = findAutoRoadPath({
-        allTiles: snapshot.tiles,
+        allTiles: Array.from(mergedTilesByKey.values()),
         friendlyTileKeys: friendlyKeys,
         targetQ: params.targetQ,
         targetR: params.targetR,
@@ -1083,7 +1133,18 @@ export function guestDispatchMarch(
         },
       };
       const stepKeySet = new Set(roadPlan.roadSteps.map((s) => `${s.q},${s.r}`));
-      workingTiles = snapshot.tiles.map((t) => {
+      const existingKeys = new Set(workingTiles.map((t) => `${t.q},${t.r}`));
+      const extraRoadTiles: HexTileEntity[] = [];
+      if (params.extraAllTiles) {
+        for (const et of params.extraAllTiles) {
+          const ek = `${et.q},${et.r}`;
+          if (stepKeySet.has(ek) && !existingKeys.has(ek)) {
+            existingKeys.add(ek);
+            extraRoadTiles.push(et);
+          }
+        }
+      }
+      workingTiles = [...workingTiles, ...extraRoadTiles].map((t) => {
         const tk = `${t.q},${t.r}`;
         if (!stepKeySet.has(tk)) return t;
         steppingRoadPatches[tk] = {

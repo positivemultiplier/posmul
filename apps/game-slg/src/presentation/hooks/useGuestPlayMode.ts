@@ -79,6 +79,7 @@ import {
 import type {
   AllianceTechKey,
   BookmarkKind,
+  HexTileEntity,
   MapBookmark,
   PolicyCode,
   TileCaptureProgressEntity,
@@ -134,6 +135,8 @@ interface UseGuestPlayModeParams {
   readonly onResetExtras: () => void;
   readonly onBattleResolvedEvents: (events: ReadonlyArray<GuestBattleResolvedEvent>) => void;
   readonly showToast: (type: "ok" | "err", text: string) => void;
+  /** 3라인 확장 월드(120×120) 동적 주성 좌표 */
+  readonly overrideHomeCoord?: { readonly q: number; readonly r: number } | null;
 }
 
 /**
@@ -153,7 +156,10 @@ export function useGuestPlayMode({
   onResetExtras,
   onBattleResolvedEvents,
   showToast,
+  overrideHomeCoord = null,
 }: UseGuestPlayModeParams) {
+  const overrideHomeCoordRef = useRef(overrideHomeCoord);
+  overrideHomeCoordRef.current = overrideHomeCoord;
   const [tilePatches, setTilePatches] = useState<Record<string, GuestTilePatch>>({});
   const [cityPatches, setCityPatches] = useState<Record<string, GuestCityPatch>>({});
   const [squadStreaks, setSquadStreaks] = useState<Record<string, GuestSquadStreakState>>({});
@@ -814,7 +820,11 @@ export function useGuestPlayMode({
       autoReturn?: boolean,
       onSuccess?: () => void,
       onRoadOverride?: boolean,
-      routeMeta?: { readonly distanceTiles: number; readonly routeLabel: string; readonly requiredStamina: number }
+      routeMeta?: { readonly distanceTiles: number; readonly routeLabel: string; readonly requiredStamina: number },
+      worldContext?: {
+        readonly fallbackTile?: HexTileEntity | null;
+        readonly extraAllTiles?: ReadonlyArray<HexTileEntity>;
+      }
     ) => {
       // E-14: 다른 단독 명령을 내리면 해당 부대의 기존 지령대열 자동 중단!
       const hadRunningQueue = Boolean(commandQueuesRef.current[squadId]);
@@ -833,6 +843,9 @@ export function useGuestPlayMode({
         castleExtraLevels: castleExtraRef.current,
         professionTiers: professionTiersRef.current,
         activeStratagems: activeStratagemsRef.current,
+        overrideHomeCoord: overrideHomeCoordRef.current,
+        fallbackTile: worldContext?.fallbackTile ?? null,
+        extraAllTiles: worldContext?.extraAllTiles,
       });
       if (res.ok) {
         if (hadRunningQueue) {

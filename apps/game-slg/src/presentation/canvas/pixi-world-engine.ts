@@ -52,6 +52,7 @@ export interface PixiWorldUpdateParams {
   readonly players: ReadonlyArray<PlayerEntity>;
   readonly myPlayerId: string | null;
   readonly showSupplyRange: boolean;
+  readonly activeRelocationPlot?: { readonly q: number; readonly r: number } | null;
 }
 
 export interface PixiWorldInitOptions {
@@ -479,13 +480,17 @@ export class PixiWorldEngine {
     }
     this.lastWorldParams = params;
 
-    const { tiles, cities, players, myPlayerId, showSupplyRange } = params;
+    const { tiles, cities, players, myPlayerId, showSupplyRange, activeRelocationPlot } = params;
     const citiesById = new Map(cities.map((c) => [c.id, c]));
     const playersById = new Map(players.map((p) => [p.id, p]));
     const myPlayer = myPlayerId ? playersById.get(myPlayerId) ?? null : null;
 
-    // 황성 5×5 / 주부·주성 3×3 / 유저 주성 2×2 내부 영지 예약 키
-    const { allReservedKeys } = buildReservedStructureFootprintKeys({ cities, players });
+    // 황성 5×5 / 주부·주성 3×3 / 유저 주성 2×2 / 이전 부지 2×2 내부 영지 예약 키
+    const { allReservedKeys } = buildReservedStructureFootprintKeys({
+      cities,
+      players,
+      activePlot: activeRelocationPlot,
+    });
 
     const ownerGroupByCoord = new Map<string, string>();
     const friendlyKeys = new Set<string>();
@@ -677,7 +682,7 @@ export class PixiWorldEngine {
       if (tile.terrain === "PLAIN" || tile.terrain === "CITY" || tile.terrain === "RIVER" || tile.terrain === "MOUNTAIN") {
         continue;
       }
-      if (tile.terrain !== "PASS" && allReservedKeys.has(`${tile.q},${tile.r}`)) continue;
+      if (allReservedKeys.has(`${tile.q},${tile.r}`)) continue;
 
       const resolved = this.resolveTerrainPropTexture(tile, riverKeySet);
       if (!resolved) continue;

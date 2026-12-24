@@ -182,13 +182,16 @@ export function getProvinceForCoord(q: number, r: number, mapSize = 40): Provinc
 export function buildReservedStructureFootprintKeys(params: {
   readonly cities: ReadonlyArray<Pick<CityEntity, "centerQ" | "centerR" | "tier">>;
   readonly players: ReadonlyArray<Pick<PlayerEntity, "homeQ" | "homeR">>;
+  readonly activePlot?: { readonly q: number; readonly r: number } | null;
 }): {
   readonly cityFootprintKeys: Set<string>;
   readonly castleFootprintKeys: Set<string>;
+  readonly plotFootprintKeys: Set<string>;
   readonly allReservedKeys: Set<string>;
 } {
   const cityFootprintKeys = new Set<string>();
   const castleFootprintKeys = new Set<string>();
+  const plotFootprintKeys = new Set<string>();
   const allReservedKeys = new Set<string>();
 
   for (const c of params.cities) {
@@ -208,7 +211,15 @@ export function buildReservedStructureFootprintKeys(params: {
     }
   }
 
-  return { cityFootprintKeys, castleFootprintKeys, allReservedKeys };
+  if (params.activePlot) {
+    for (const pt of getRelocationPlotFootprintCoords(params.activePlot.q, params.activePlot.r)) {
+      const k = `${pt.q},${pt.r}`;
+      plotFootprintKeys.add(k);
+      allReservedKeys.add(k);
+    }
+  }
+
+  return { cityFootprintKeys, castleFootprintKeys, plotFootprintKeys, allReservedKeys };
 }
 
 export interface MainCastleEligibility {

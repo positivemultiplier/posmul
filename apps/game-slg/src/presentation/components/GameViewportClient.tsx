@@ -916,6 +916,7 @@ export function GameViewportClient({
     onResetExtras: handleResetGuestExtras,
     onBattleResolvedEvents: handleGuestBattleResolvedEvents,
     showToast,
+    overrideHomeCoord: relocationState.homeCoord,
   });
 
   const playersById = useMemo(() => new Map(snapshot.players.map((p) => [p.id, p])), [snapshot.players]);
@@ -1435,6 +1436,9 @@ export function GameViewportClient({
   const friendlyKeys = useMemo(() => {
     const set = new Set<string>();
     if (!snapshot.myPlayer) return set;
+    for (const pt of getMainCastleFootprintCoords(relocationState.homeCoord.q, relocationState.homeCoord.r)) {
+      set.add(`${pt.q},${pt.r}`);
+    }
     for (const pt of getMainCastleFootprintCoords(snapshot.myPlayer.homeQ, snapshot.myPlayer.homeR)) {
       set.add(`${pt.q},${pt.r}`);
     }
@@ -1447,7 +1451,7 @@ export function GameViewportClient({
       }
     }
     return set;
-  }, [snapshot.myPlayer, snapshot.tiles]);
+  }, [snapshot.myPlayer, snapshot.tiles, relocationState.homeCoord]);
 
   // 120×120 3라인 산맥 맵 실시간 AOI 청크 스트리밍 + 17성·청/홍 대표 군주 월드 어댑터
   const threeLaneStreamWindow = useMemo(() => {
@@ -1655,6 +1659,8 @@ export function GameViewportClient({
         myPlayerId: snapshot.myPlayer?.id ?? null,
         myAllianceId: snapshot.myPlayer?.allianceId ?? null,
         snapshotTileByKey,
+        myHomeCoord: relocationState.homeCoord,
+        activePlotCoord: relocationState.activePlot,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
@@ -1665,6 +1671,37 @@ export function GameViewportClient({
       snapshot.myPlayer?.id,
       snapshot.myPlayer?.allianceId,
       snapshotTileByKey,
+      relocationState.homeCoord,
+      relocationState.activePlot,
+    ]
+  );
+
+  const resolveThreeLaneMarchContext = useCallback(
+    (q: number, r: number) => ({
+      fallbackTile: resolveSingleThreeLaneHexTile({
+        q,
+        r,
+        seasonId: snapshot.season.id,
+        cities: threeLaneCities,
+        cityOwners: threeLaneCityOwners,
+        myPlayerId: snapshot.myPlayer?.id ?? null,
+        myAllianceId: snapshot.myPlayer?.allianceId ?? null,
+        snapshotTileByKey,
+        myHomeCoord: relocationState.homeCoord,
+        activePlotCoord: relocationState.activePlot,
+      }),
+      extraAllTiles: threeLaneStreamedTiles,
+    }),
+    [
+      snapshot.season.id,
+      threeLaneCities,
+      threeLaneCityOwners,
+      snapshot.myPlayer?.id,
+      snapshot.myPlayer?.allianceId,
+      snapshotTileByKey,
+      relocationState.homeCoord,
+      relocationState.activePlot,
+      threeLaneStreamedTiles,
     ]
   );
 
@@ -1679,6 +1716,8 @@ export function GameViewportClient({
       myPlayerId: snapshot.myPlayer?.id ?? null,
       myAllianceId: snapshot.myPlayer?.allianceId ?? null,
       snapshotTileByKey,
+      myHomeCoord: relocationState.homeCoord,
+      activePlotCoord: relocationState.activePlot,
     });
   }, [
     selectedCoord,
@@ -1688,6 +1727,8 @@ export function GameViewportClient({
     snapshot.myPlayer?.id,
     snapshot.myPlayer?.allianceId,
     snapshotTileByKey,
+    relocationState.homeCoord,
+    relocationState.activePlot,
   ]);
 
   const selectedCity = useMemo(() => {
@@ -1715,11 +1756,11 @@ export function GameViewportClient({
     snapshot.myPlayer?.allianceId,
   ]);
 
-  // 7타일 유저/AI 주성 어느 칸을 클릭해도 해당 군주 본성 영지로 매핑!
+  // 2×2 유저/AI 주성 어느 칸을 클릭해도 해당 군주 본성 영지로 매핑!
   const selectedHomeOwner = useMemo(() => {
     if (!selectedCoord || selectedCity) return null;
-    return findOccupyingHomeCastle(selectedCoord.q, selectedCoord.r, snapshot.players);
-  }, [selectedCoord, selectedCity, snapshot.players]);
+    return findOccupyingHomeCastle(selectedCoord.q, selectedCoord.r, threeLaneWorldPlayers);
+  }, [selectedCoord, selectedCity, threeLaneWorldPlayers]);
 
   const isAdjacentToSelectedCity = useMemo(() => {
     if (!selectedCity) return false;
@@ -1728,12 +1769,12 @@ export function GameViewportClient({
 
   const previewRoadSteps = useMemo(() => {
     if (!snapshot.myPlayer || !selectedCoord) return [];
-    const target = selectedCityCenterTile ?? tileMap.get(`${selectedCoord.q},${selectedCoord.r}`);
+    const target = selectedCityCenterTile ?? selectedTile ?? tileMap.get(`${selectedCoord.q},${selectedCoord.r}`);
     if (!target) return [];
     if (selectedCity && isAdjacentToSelectedCity) return [];
     if (!selectedCity && target.ownerPlayerId === snapshot.myPlayer.id) return [];
     const res = findAutoRoadPath({
-      allTiles: snapshot.tiles,
+      allTiles: threeLaneStreamedTiles,
       friendlyTileKeys: friendlyKeys,
       targetQ: target.q,
       targetR: target.r,
@@ -1741,10 +1782,11 @@ export function GameViewportClient({
     return res.reachable ? res.roadSteps : [];
   }, [
     snapshot.myPlayer,
-    snapshot.tiles,
+    threeLaneStreamedTiles,
     selectedCoord,
     selectedCity,
     selectedCityCenterTile,
+    selectedTile,
     isAdjacentToSelectedCity,
     friendlyKeys,
     tileMap,
@@ -2853,7 +2895,16 @@ export function GameViewportClient({
           isPending={isPending}
           onDispatchMarch={(squadId, q, r, autoReturn) => {
             if (isGuestPreview) {
-              guestPlay.handleDispatchMarch(squadId, q, r, autoReturn, () => setSelectedCoord(null));
+              guestPlay.handleDispatchMarch(
+                squadId,
+                q,
+                r,
+                autoReturn,
+                () => setSelectedCoord(null),
+                undefined,
+                undefined,
+                resolveThreeLaneMarchContext(q, r)
+              );
               return;
             }
             runAction(
@@ -2956,7 +3007,16 @@ export function GameViewportClient({
             onCancelPlot={handleCancelRelocationPlot}
             onDispatchMarch={(squadId, q, r, autoReturn) => {
               if (isGuestPreview) {
-                guestPlay.handleDispatchMarch(squadId, q, r, autoReturn, () => setSelectedCoord(null));
+                guestPlay.handleDispatchMarch(
+                  squadId,
+                  q,
+                  r,
+                  autoReturn,
+                  () => setSelectedCoord(null),
+                  undefined,
+                  undefined,
+                  resolveThreeLaneMarchContext(q, r)
+                );
                 return;
               }
               runAction(
@@ -2997,7 +3057,16 @@ export function GameViewportClient({
             isPending={isPending}
             onOccupyTile={(squadId, q, r) => {
               if (isGuestPreview) {
-                guestPlay.handleDispatchMarch(squadId, q, r, false, () => setSelectedCoord(null));
+                guestPlay.handleDispatchMarch(
+                  squadId,
+                  q,
+                  r,
+                  false,
+                  () => setSelectedCoord(null),
+                  undefined,
+                  undefined,
+                  resolveThreeLaneMarchContext(q, r)
+                );
                 return;
               }
               runAction(
@@ -3008,7 +3077,16 @@ export function GameViewportClient({
             }}
             onMarchTile={(squadId, q, r) => {
               if (isGuestPreview) {
-                guestPlay.handleDispatchMarch(squadId, q, r, true, () => setSelectedCoord(null));
+                guestPlay.handleDispatchMarch(
+                  squadId,
+                  q,
+                  r,
+                  true,
+                  () => setSelectedCoord(null),
+                  undefined,
+                  undefined,
+                  resolveThreeLaneMarchContext(q, r)
+                );
                 return;
               }
               runAction(
@@ -3082,7 +3160,8 @@ export function GameViewportClient({
                   autoReturn,
                   () => setSelectedCoord(null),
                   onRoadOverride,
-                  routeMeta
+                  routeMeta,
+                  resolveThreeLaneMarchContext(q, r)
                 );
                 return;
               }

@@ -172,10 +172,62 @@ export function resolveSingleThreeLaneHexTile(params: {
   readonly myAllianceId: string | null;
   readonly config?: Mountain3LaneMapConfig;
   readonly snapshotTileByKey?: ReadonlyMap<string, HexTileEntity>;
+  readonly myHomeCoord?: { readonly q: number; readonly r: number } | null;
+  readonly activePlotCoord?: { readonly q: number; readonly r: number } | null;
 }): HexTileEntity {
   const cfg = params.config ?? DEFAULT_3LANE_CONFIG;
   const sparse = resolveMountain3LaneTile(params.q, params.r, cfg);
   const matchedCity = params.cities.find((c) => c.q === params.q && c.r === params.r) ?? null;
+
+  // 내 주성 2×2 풋프린트 내부 타일: 하부 자원지·레벨 배지 완전 소거 & 내 영토로 고정
+  const home = params.myHomeCoord;
+  if (
+    home &&
+    params.q >= home.q &&
+    params.q < home.q + 2 &&
+    params.r >= home.r &&
+    params.r < home.r + 2
+  ) {
+    return {
+      seasonId: params.seasonId,
+      q: params.q,
+      r: params.r,
+      terrain: "PLAIN",
+      resourceType: null,
+      resourceLevel: 1,
+      ownerPlayerId: params.myPlayerId,
+      ownerAllianceId: params.myAllianceId,
+      cityId: null,
+      garrisonPower: 0,
+      isRoad: false,
+      buildingType: undefined,
+    };
+  }
+
+  // 건설 중인 2×2 이전 부지 내부 타일: 하부 자원지·레벨 배지 완전 소거
+  const plot = params.activePlotCoord;
+  if (
+    plot &&
+    params.q >= plot.q &&
+    params.q < plot.q + 2 &&
+    params.r >= plot.r &&
+    params.r < plot.r + 2
+  ) {
+    return {
+      seasonId: params.seasonId,
+      q: params.q,
+      r: params.r,
+      terrain: "PLAIN",
+      resourceType: null,
+      resourceLevel: 1,
+      ownerPlayerId: params.myPlayerId,
+      ownerAllianceId: params.myAllianceId,
+      cityId: null,
+      garrisonPower: 0,
+      isRoad: false,
+      buildingType: undefined,
+    };
+  }
 
   // 회랑 내 성채 반경 2타일은 해당 성채 진영의 전선 영토로 자연 표시
   let ownerSide: FactionSide | null = null;
@@ -296,6 +348,8 @@ export function buildThreeLaneStreamedTiles(params: {
   readonly myAllianceId: string | null;
   readonly config?: Mountain3LaneMapConfig;
   readonly snapshotTileByKey?: ReadonlyMap<string, HexTileEntity>;
+  readonly myHomeCoord?: { readonly q: number; readonly r: number } | null;
+  readonly activePlotCoord?: { readonly q: number; readonly r: number } | null;
 }): ReadonlyArray<HexTileEntity> {
   const out: HexTileEntity[] = [];
   for (let r = params.window.minR; r <= params.window.maxR; r++) {
@@ -311,6 +365,8 @@ export function buildThreeLaneStreamedTiles(params: {
           myAllianceId: params.myAllianceId,
           config: params.config,
           snapshotTileByKey: params.snapshotTileByKey,
+          myHomeCoord: params.myHomeCoord,
+          activePlotCoord: params.activePlotCoord,
         })
       );
     }

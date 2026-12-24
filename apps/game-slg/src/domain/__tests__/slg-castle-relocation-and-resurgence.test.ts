@@ -1,4 +1,5 @@
 import type { HexTileEntity } from "@/domain/entities/game-models";
+import { buildReservedStructureFootprintKeys } from "@/domain/services/map-footprint-policy";
 import {
   cancelRelocationPlot,
   completePlotImmediately,
@@ -155,5 +156,19 @@ describe("주성 이전(부지 건설 → 이전) 및 재기 도메인 정책", 
     expect(formatDurationKorean(RESURGENCE_COOLDOWN_MS)).toBe("3일");
     expect(formatDurationKorean(REORG_STATE_DURATION_MS)).toBe("1일 12시간");
     expect(formatDurationKorean(PLOT_BUILD_DURATION_MS)).toBe("30분");
+  });
+
+  it("예약 풋프린트에 2×2 주성 및 2×2 이전 부지 4칸이 모두 포함된다", () => {
+    const reserved = buildReservedStructureFootprintKeys({
+      cities: [],
+      players: [{ homeQ: 16, homeR: 102 }],
+      activePlot: { q: 22, r: 98 },
+    });
+    expect(reserved.castleFootprintKeys.size).toBe(4);
+    expect(reserved.plotFootprintKeys.size).toBe(4);
+    expect(reserved.allReservedKeys.has("16,102")).toBe(true);
+    expect(reserved.allReservedKeys.has("17,103")).toBe(true);
+    expect(reserved.allReservedKeys.has("22,98")).toBe(true);
+    expect(reserved.allReservedKeys.has("23,99")).toBe(true);
   });
 });
