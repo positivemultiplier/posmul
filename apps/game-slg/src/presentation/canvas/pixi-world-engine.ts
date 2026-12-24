@@ -163,6 +163,7 @@ export class PixiWorldEngine {
   private readonly propPool = new PixiSpritePool();
   private readonly structurePool = new PixiSpritePool();
   private readonly propSpawnQueue = new FrameBudgetSpawnQueue<PendingPropSpawn>();
+  private lastPropSignature = "";
   private perfConfig: ClientPerfConfig = PERF_TIER_CONFIGS.HIGH;
   private loadingPhase: LoadingPerfPhase = "LOADING";
   private lastWorldParams: PixiWorldUpdateParams | null = null;
@@ -675,11 +676,9 @@ export class PixiWorldEngine {
       }
     }
 
-    // 5. 자원지·관문 프롭 (Zero-Allocation Sprite Pool + 프레임 예산 기반 AOI 분산 스폰)
-    const sg = this.layerShadows;
-    sg.clear();
-    this.propPool.releaseAll(this.layerProps);
+    // 5. 자원지·관문 프롭 (시그니처 변경 시에만 갱신해 2~3초 폴링 시 깜빡임 원천 제거)
     const pendingProps: PendingPropSpawn[] = [];
+    const propSigParts: string[] = [String(Object.keys(this.museTextures).length)];
 
     for (const tile of sortedTiles) {
       if (tile.terrain === "PLAIN" || tile.terrain === "CITY" || tile.terrain === "RIVER" || tile.terrain === "MOUNTAIN") {
@@ -698,6 +697,7 @@ export class PixiWorldEngine {
       const scale = drawW / resolved.tex.width;
       const groundY = y + TILE_H * 0.18;
 
+      propSigParts.push(`${tile.q},${tile.r},${tile.terrain},${lv}`);
       pendingProps.push({
         tex: resolved.tex,
         x,
@@ -709,8 +709,22 @@ export class PixiWorldEngine {
         tint: resolved.tint,
       });
     }
-    this.propSpawnQueue.replaceQueue(pendingProps);
-    this.flushPropSpawnBudget();
+    const nextPropSignature = propSigParts.join("|");
+    if (nextPropSignature !== this.lastPropSignature) {
+      this.lastPropSignature = nextPropSignature;
+      const sg = this.layerShadows;
+      sg.clear();
+      this.propPool.releaseAll(this.layerProps);
+      if (this.loadingPhase === "IN_GAME") {
+        this.propSpawnQueue.clear();
+        for (const item of pendingProps) {
+          this.spawnOneProp(item);
+        }
+      } else {
+        this.propSpawnQueue.replaceQueue(pendingProps);
+        this.flushPropSpawnBudget();
+      }
+    }
 
     // 6. 멀티타일 성채(황성 5×5 / 주부·주성 3×3) + 유저 주성(2×2) + 야전 축성물 (Zero-Allocation Sprite Pool)
     const fg = this.layerFortressBase;
@@ -801,7 +815,7 @@ export class PixiWorldEngine {
       if (tex) {
         const spanTiles = radius >= 2 ? 2.05 : 1.28;
         const anchorY = y + TILE_H * (radius >= 2 ? 0.48 : 0.28);
-        sg.ellipse(x, y + TILE_H * (radius >= 2 ? 0.34 : 0.18), TILE_W * spanTiles * 0.36, TILE_H * spanTiles * 0.26).fill({
+        fg.ellipse(x, y + TILE_H * (radius >= 2 ? 0.34 : 0.18), TILE_W * spanTiles * 0.36, TILE_H * spanTiles * 0.26).fill({
           color: 0x090d14,
           alpha: 0.34,
         });
@@ -999,6 +1013,7 @@ export class PixiWorldEngine {
   destroy(): void {
     this.destroyed = true;
     this.initialized = false;
+    this.lastPropSignature = "";
     this.propSpawnQueue.clear();
     if (this.app && this.contextLostHandler) {
       this.app.canvas.removeEventListener("webglcontextlost", this.contextLostHandler);
