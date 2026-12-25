@@ -174,6 +174,9 @@ export class WebGL2TerrainEngine {
   private lastDrawMs = 0;
   private lastLabelsEmitMs = 0;
   private isSoftwareGpu = false;
+  private cameraVersion = 1;
+  private cachedCssWidth = 0;
+  private cachedCssHeight = 0;
 
   private isDragging = false;
   private dragMode: "pan" | "orbit" = "pan";
@@ -243,6 +246,10 @@ export class WebGL2TerrainEngine {
 
   public isSoftwareRenderer(): boolean {
     return this.isSoftwareGpu;
+  }
+
+  public getCameraVersion(): number {
+    return this.cameraVersion;
   }
 
   public markDirty(frames = 2): void {
@@ -404,7 +411,7 @@ export class WebGL2TerrainEngine {
   private buildPatchTerrainMesh(): void {
     this.deleteMesh(this.terrainMesh);
     const gl = this.gl;
-    const segs = 128;
+    const segs = this.isSoftwareGpu || this.qualityPreset.level === "LOW" ? 56 : 104;
     const vertsPerSide = segs + 1;
     const patchWorldSize = STREAM_PATCH_TILES * TILE_WORLD_SIZE;
     const startWx = this.patch.originGx * TILE_WORLD_SIZE - CONTINENT_WORLD_SIZE * 0.5;
@@ -614,8 +621,11 @@ export class WebGL2TerrainEngine {
       const lx = d.gx - this.patch.originGx;
       const lz = d.gz - this.patch.originGz;
       if (lx >= 0 && lx < STREAM_PATCH_TILES && lz >= 0 && lz < STREAM_PATCH_TILES) {
-        this.patch.territoryBytes[(lz * STREAM_PATCH_TILES + lx) * 4] = d.owner;
-        patchDirty = true;
+        const byteIdx = (lz * STREAM_PATCH_TILES + lx) * 4;
+        if (this.patch.territoryBytes[byteIdx] !== d.owner) {
+          this.patch.territoryBytes[byteIdx] = d.owner;
+          patchDirty = true;
+        }
       }
     }
     if (patchDirty) {
@@ -659,8 +669,9 @@ export class WebGL2TerrainEngine {
     gz: number,
     yOffset = 0.65
   ): { readonly x: number; readonly y: number; readonly visible: boolean } {
-    const rect = this.canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) {
+    const cssW = this.cachedCssWidth;
+    const cssH = this.cachedCssHeight;
+    if (cssW <= 0 || cssH <= 0) {
       return { x: 0, y: 0, visible: false };
     }
     const [wx, wz] = tileToWorld(gx, gz);
@@ -668,7 +679,7 @@ export class WebGL2TerrainEngine {
       this.biome.waterLevel + 0.35,
       sampleContinentHeight(wx, wz, this.biome) + yOffset
     );
-    const p = projectPoint([wx, wy, wz], this.viewProj, rect.width, rect.height);
+    const p = projectPoint([wx, wy, wz], this.viewProj, cssW, cssH);
     return { x: p.x, y: p.y, visible: p.visible };
   }
 
@@ -716,8 +727,11 @@ export class WebGL2TerrainEngine {
   }
 
   public resize(): void {
-    const dpr = Math.min(window.devicePixelRatio || 1, this.qualityPreset.dprCap);
+    const effectiveCap = this.isSoftwareGpu ? Math.min(this.qualityPreset.dprCap, 0.5) : this.qualityPreset.dprCap;
+    const dpr = Math.min(window.devicePixelRatio || 1, effectiveCap);
     const rect = this.canvas.getBoundingClientRect();
+    this.cachedCssWidth = rect.width;
+    this.cachedCssHeight = rect.height;
     const w = Math.max(1, Math.floor(rect.width * dpr));
     const h = Math.max(1, Math.floor(rect.height * dpr));
     if (this.canvas.width !== w || this.canvas.height !== h) {
@@ -1051,6 +1065,7 @@ export class WebGL2TerrainEngine {
     const view = lookAtMat4(this.camEye, this.camTarget, [0, 1, 0]);
     this.viewProj = multiplyMat4(proj, view);
     this.invViewProj = invertMat4(this.viewProj);
+    this.cameraVersion++;
 
     const sunDir = this.getSunDir();
     const lightCenter: Vec3 = [this.patch.centerWorldX, 1.5, this.patch.centerWorldZ];

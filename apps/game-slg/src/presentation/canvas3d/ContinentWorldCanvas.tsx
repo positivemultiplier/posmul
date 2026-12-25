@@ -181,6 +181,7 @@ export function ContinentWorldCanvas({
     return "MEDIUM";
   });
   const lowFpsStreakRef = useRef<number>(0);
+  const swBootLockedRef = useRef<boolean>(false);
 
   const activeMarchesRef = useRef(activeMarches);
   activeMarchesRef.current = activeMarches;
@@ -240,6 +241,7 @@ export function ContinentWorldCanvas({
       });
       engineRef.current = engine;
       if (engine.isSoftwareRenderer()) {
+        swBootLockedRef.current = true;
         setGraphicsQuality("LOW");
       } else {
         engine.setGraphicsQuality(graphicsQuality);
@@ -302,6 +304,10 @@ export function ContinentWorldCanvas({
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
+    if (swBootLockedRef.current && graphicsQuality !== "LOW") {
+      return;
+    }
+    swBootLockedRef.current = false;
     engine.setGraphicsQuality(graphicsQuality);
     try {
       window.localStorage.setItem(GRAPHICS_QUALITY_STORAGE_KEY, graphicsQuality);
@@ -351,14 +357,30 @@ export function ContinentWorldCanvas({
     }
   }, [telemetry.zoomStage, biomeId, cameraCoord]);
 
-  // 5) Real-time 2.5D A* March Animation & combat-v3 Clash Burst Projector (~15 Hz UI sync)
+  // 5) Real-time 2.5D A* March Animation & combat-v3 Clash Burst Projector (idle-aware ~8 Hz sync)
   useEffect(() => {
     const biome = SEASON_BIOMES[biomeId];
+    let lastCamVer = -1;
+    let lastGateCount = -1;
+    let hadDynamicOverlays = true;
     const timer = window.setInterval(() => {
       const engine = engineRef.current;
       if (!engine) return;
       const now = Date.now();
       const marches = activeMarchesRef.current.filter((m) => m.status === "MARCHING");
+      const hasActiveClashes = liveClashRef.current.some((b) => now >= b.startMs && now <= b.endMs);
+      const hasActiveRallies = activeRalliesRef.current.some(
+        (r) => r.status === "GATHERING" || r.status === "LAUNCHED"
+      );
+      const camVer = engine.getCameraVersion();
+      const gateCount = seasonGatesRef.current.length;
+      const hasDynamic = marches.length > 0 || hasActiveClashes || hasActiveRallies;
+      if (!hasDynamic && !hadDynamicOverlays && camVer === lastCamVer && gateCount === lastGateCount) {
+        return;
+      }
+      lastCamVer = camVer;
+      lastGateCount = gateCount;
+      hadDynamicOverlays = hasDynamic;
       const nextMarches: ProjectedMarchOverlay[] = [];
 
       for (const m of marches) {
@@ -445,7 +467,7 @@ export function ContinentWorldCanvas({
       setBorderPolyline(borderPts.length >= 2 ? borderPts.join(" ") : "");
       setProjectedGates(nextGates);
       setProjectedRallies(nextRallies);
-    }, 66);
+    }, 120);
 
     return () => window.clearInterval(timer);
   }, [biomeId, mapSize]);
