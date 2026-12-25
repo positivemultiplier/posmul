@@ -239,6 +239,11 @@ export function ContinentWorldCanvas({
         },
       });
       engineRef.current = engine;
+      if (engine.isSoftwareRenderer()) {
+        setGraphicsQuality("LOW");
+      } else {
+        engine.setGraphicsQuality(graphicsQuality);
+      }
       return () => {
         engine.dispose();
         engineRef.current = null;

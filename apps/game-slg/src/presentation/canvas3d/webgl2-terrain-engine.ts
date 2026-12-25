@@ -170,6 +170,10 @@ export class WebGL2TerrainEngine {
   private fpsFrames = 0;
   private currentFps = 60;
   private lastHudEmit = 0;
+  private dirtyFrames = 3;
+  private lastDrawMs = 0;
+  private lastLabelsEmitMs = 0;
+  private isSoftwareGpu = false;
 
   private isDragging = false;
   private dragMode: "pan" | "orbit" = "pan";
@@ -204,6 +208,11 @@ export class WebGL2TerrainEngine {
       throw new Error("WebGL2를 지원하지 않는 브라우저입니다.");
     }
     this.gl = gl;
+    this.isSoftwareGpu = this.detectSoftwareOrLowEndGpu();
+    if (this.isSoftwareGpu) {
+      this.qualityPreset = GRAPHICS_QUALITY_PRESETS.LOW;
+      this.shadowSize = this.qualityPreset.shadowMapSize;
+    }
 
     this.initPrograms();
     this.initDetailTexture();
@@ -213,6 +222,31 @@ export class WebGL2TerrainEngine {
     this.bindEvents();
     this.resize();
     this.loop();
+  }
+
+  private detectSoftwareOrLowEndGpu(): boolean {
+    const gl = this.gl;
+    let renderer = "";
+    try {
+      const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+      if (dbg) {
+        renderer = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? "");
+      }
+      if (!renderer) {
+        renderer = String(gl.getParameter(gl.RENDERER) ?? "");
+      }
+    } catch {
+      return false;
+    }
+    return /swiftshader|llvmpipe|software|basic render|mesa/i.test(renderer);
+  }
+
+  public isSoftwareRenderer(): boolean {
+    return this.isSoftwareGpu;
+  }
+
+  public markDirty(frames = 2): void {
+    this.dirtyFrames = Math.max(this.dirtyFrames, frames);
   }
 
   private compileShader(type: number, source: string): WebGLShader {
@@ -565,6 +599,7 @@ export class WebGL2TerrainEngine {
 
     this.ripplePos = [tile.worldX, tile.worldZ];
     this.rippleStartTime = (performance.now() - this.startTime) / 1000;
+    this.markDirty(4);
     const updated = getTileInfo(gx, gz, this.biome, this.ownerOverrides);
     this.callbacks.onSelectTile?.(updated);
     return updated;
@@ -585,28 +620,34 @@ export class WebGL2TerrainEngine {
     }
     if (patchDirty) {
       this.uploadPatchTerritoryTexture();
+      this.markDirty(2);
     }
   }
 
   public setMarchPath(path: ReadonlyArray<readonly [number, number]>): void {
     this.marchPath = path;
+    this.markDirty(2);
   }
 
   public setSunAngle(azimuthDeg: number, elevationDeg = 34): void {
     this.sunAzimuthDeg = azimuthDeg;
     this.sunElevationDeg = elevationDeg;
+    this.markDirty(2);
   }
 
   public setGridOpacity(opacity: number): void {
     this.gridOpacity = clamp(opacity, 0, 1);
+    this.markDirty(2);
   }
 
   public setShowAllianceOverlay(show: boolean): void {
     this.showAllianceOverlay = show;
+    this.markDirty(2);
   }
 
   public setZoomDistance(dist: number): void {
     this.desiredDistance = clamp(dist, 16, 146);
+    this.markDirty(3);
   }
 
   public getZoomDistance(): number {
@@ -637,6 +678,7 @@ export class WebGL2TerrainEngine {
       this.desiredYaw = Math.PI / 4;
       this.desiredPitch = 0.66;
     }
+    this.markDirty(3);
   }
 
   public setCameraPreset(preset: CameraPresetId): void {
@@ -654,6 +696,7 @@ export class WebGL2TerrainEngine {
       this.desiredYaw = this.projectionMode === "isometric" ? -Math.PI / 4 : -0.32;
       this.desiredPitch = 0.48;
     }
+    this.markDirty(3);
   }
 
   public setGraphicsQuality(level: GraphicsQualityLevel): void {
@@ -665,6 +708,7 @@ export class WebGL2TerrainEngine {
       this.initShadowFramebuffer();
     }
     this.resize();
+    this.markDirty(3);
   }
 
   public getGraphicsQuality(): GraphicsQualityLevel {
@@ -679,6 +723,7 @@ export class WebGL2TerrainEngine {
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
+      this.markDirty(2);
     }
   }
 
@@ -900,16 +945,67 @@ export class WebGL2TerrainEngine {
 
   private renderFrame(nowMs: number): void {
     const gl = this.gl;
-    const dt = Math.min((nowMs - this.lastFrameTime) / 1000, 0.05);
+    const rawDt = Math.max(0.001, (nowMs - this.lastFrameTime) / 1000);
+    const dt = Math.min(rawDt, 0.05);
     this.lastFrameTime = nowMs;
     const elapsed = (nowMs - this.startTime) / 1000;
 
-    this.fpsAccum += dt;
+    this.fpsAccum += rawDt;
     this.fpsFrames++;
     if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
+      this.currentFps = Math.max(1, Math.round(this.fpsFrames / this.fpsAccum));
       this.fpsAccum = 0;
       this.fpsFrames = 0;
+    }
+
+    const isCameraMoving =
+      this.isDragging ||
+      Math.abs(this.camTarget[0] - this.desiredTarget[0]) > 0.015 ||
+      Math.abs(this.camTarget[1] - this.desiredTarget[1]) > 0.015 ||
+      Math.abs(this.camTarget[2] - this.desiredTarget[2]) > 0.015 ||
+      Math.abs(this.camDistance - this.desiredDistance) > 0.02 ||
+      Math.abs(this.camYaw - this.desiredYaw) > 0.0008 ||
+      Math.abs(this.camPitch - this.desiredPitch) > 0.0008;
+    const isRippleActive = elapsed - this.rippleStartTime < 2.2;
+
+    if (!isCameraMoving && !isRippleActive && this.dirtyFrames <= 0) {
+      const idleIntervalMs = this.isSoftwareGpu || this.qualityPreset.level === "LOW" ? 500 : 100;
+      if (nowMs - this.lastDrawMs < idleIntervalMs) {
+        if (nowMs - this.lastHudEmit > 250 && this.callbacks.onTelemetry) {
+          this.lastHudEmit = nowMs;
+          const [idleGx, idleGz] = worldToTile(this.camTarget[0], this.camTarget[2]);
+          const idleZoomStage: ZoomStageId =
+            this.camDistance < 36
+              ? 1
+              : this.camDistance < 56
+                ? 2
+                : this.camDistance < 82
+                  ? 3
+                  : this.camDistance < 108
+                    ? 4
+                    : this.camDistance < 130
+                      ? 5
+                      : 6;
+          const idleStrategic = this.camDistance > 44;
+          this.callbacks.onTelemetry({
+            fps: this.currentFps,
+            triangles: Math.floor(this.terrainMesh.indexCount / 3),
+            drawCalls: 0,
+            treeCount: 0,
+            zoomDistance: Math.round(this.camDistance),
+            zoomStage: idleZoomStage,
+            cameraGx: idleGx,
+            cameraGz: idleGz,
+            lodMode: idleStrategic ? "STRATEGIC_LOD" : "HIGH",
+          });
+        }
+        return;
+      }
+    }
+
+    this.lastDrawMs = nowMs;
+    if (this.dirtyFrames > 0) {
+      this.dirtyFrames--;
     }
 
     const damp = 1 - Math.exp(-dt * 9.5);
@@ -1186,56 +1282,60 @@ export class WebGL2TerrainEngine {
     drawCalls++;
     gl.bindVertexArray(null);
 
-    // Project floating 3D labels
-    const rect = this.canvas.getBoundingClientRect();
-    if (this.callbacks.onLabelsUpdate && rect.width > 0) {
-      const projected: ScreenLabelProjection[] = [];
-      for (const b of this.patch.buildings) {
-        if (!b.label) continue;
-        if (b.kind !== "CAPITAL" && b.kind !== "FORTRESS" && strategicLod) continue;
-        const p = projectPoint(
-          [b.x, b.y + (b.kind === "CAPITAL" ? 2.1 : b.kind === "FORTRESS" ? 1.7 : 0.4), b.z],
-          this.viewProj,
-          rect.width,
-          rect.height
-        );
-        if (!p.visible) continue;
-        const tile = getTileInfo(b.gx, b.gz, this.biome, this.ownerOverrides);
-        projected.push({
-          id: `${b.gx}-${b.gz}`,
-          gx: b.gx,
-          gz: b.gz,
-          text: b.label,
-          kind:
-            b.kind === "CAPITAL"
-              ? "CAPITAL"
-              : b.kind === "FORTRESS"
-                ? "FORTRESS"
-                : "RESOURCE",
-          level: b.level,
-          owner: tile.owner,
-          x: p.x,
-          y: p.y,
-          scale: clamp(38 / Math.max(16, this.camDistance), 0.72, 1.15),
-        });
-      }
-      this.callbacks.onLabelsUpdate(projected);
-    }
-
-    if (this.callbacks.onPathProjected && rect.width > 0) {
-      if (this.marchPath.length < 2) {
-        this.callbacks.onPathProjected([]);
-      } else {
-        const pts: Array<{ readonly x: number; readonly y: number }> = [];
-        for (const [gx, gz] of this.marchPath) {
-          const [wx, wz] = tileToWorld(gx, gz);
-          const wy = Math.max(this.biome.waterLevel + 0.35, sampleContinentHeight(wx, wz, this.biome) + 0.45);
-          const p = projectPoint([wx, wy, wz], this.viewProj, rect.width, rect.height);
-          if (p.visible) {
-            pts.push({ x: p.x, y: p.y });
-          }
+    // Project floating 3D labels (throttled to ~15Hz so React UI stays responsive)
+    const shouldEmitOverlays = nowMs - this.lastLabelsEmitMs >= 66 || this.dirtyFrames > 0;
+    if (shouldEmitOverlays) {
+      this.lastLabelsEmitMs = nowMs;
+      const rect = this.canvas.getBoundingClientRect();
+      if (this.callbacks.onLabelsUpdate && rect.width > 0) {
+        const projected: ScreenLabelProjection[] = [];
+        for (const b of this.patch.buildings) {
+          if (!b.label) continue;
+          if (b.kind !== "CAPITAL" && b.kind !== "FORTRESS" && strategicLod) continue;
+          const p = projectPoint(
+            [b.x, b.y + (b.kind === "CAPITAL" ? 2.1 : b.kind === "FORTRESS" ? 1.7 : 0.4), b.z],
+            this.viewProj,
+            rect.width,
+            rect.height
+          );
+          if (!p.visible) continue;
+          const tile = getTileInfo(b.gx, b.gz, this.biome, this.ownerOverrides);
+          projected.push({
+            id: `${b.gx}-${b.gz}`,
+            gx: b.gx,
+            gz: b.gz,
+            text: b.label,
+            kind:
+              b.kind === "CAPITAL"
+                ? "CAPITAL"
+                : b.kind === "FORTRESS"
+                  ? "FORTRESS"
+                  : "RESOURCE",
+            level: b.level,
+            owner: tile.owner,
+            x: p.x,
+            y: p.y,
+            scale: clamp(38 / Math.max(16, this.camDistance), 0.72, 1.15),
+          });
         }
-        this.callbacks.onPathProjected(pts);
+        this.callbacks.onLabelsUpdate(projected);
+      }
+
+      if (this.callbacks.onPathProjected && rect.width > 0) {
+        if (this.marchPath.length < 2) {
+          this.callbacks.onPathProjected([]);
+        } else {
+          const pts: Array<{ readonly x: number; readonly y: number }> = [];
+          for (const [gx, gz] of this.marchPath) {
+            const [wx, wz] = tileToWorld(gx, gz);
+            const wy = Math.max(this.biome.waterLevel + 0.35, sampleContinentHeight(wx, wz, this.biome) + 0.45);
+            const p = projectPoint([wx, wy, wz], this.viewProj, rect.width, rect.height);
+            if (p.visible) {
+              pts.push({ x: p.x, y: p.y });
+            }
+          }
+          this.callbacks.onPathProjected(pts);
+        }
       }
     }
 
