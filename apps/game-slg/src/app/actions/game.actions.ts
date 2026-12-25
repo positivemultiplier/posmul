@@ -346,8 +346,8 @@ export async function tileActionAction(input: {
   try {
     const parsed = z
       .object({
-        q: z.number().int().min(0).max(39),
-        r: z.number().int().min(0).max(39),
+        q: z.number().int().min(0).max(119),
+        r: z.number().int().min(0).max(119),
         action: z.enum(["SWEEP", "TUNTIAN", "BUILD_FORT", "BUILD_WATCHTOWER", "BUILD_BARRICADE"]),
         squadId: z.string().uuid().nullable().optional(),
       })

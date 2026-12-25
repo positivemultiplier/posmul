@@ -21,8 +21,8 @@ const ClaimChronicleSchema = z.object({
 
 const CreateRallySchema = z.object({
   squadId: z.string().uuid(),
-  targetQ: z.number().int().min(0).max(39),
-  targetR: z.number().int().min(0).max(39),
+  targetQ: z.number().int().min(0).max(119),
+  targetR: z.number().int().min(0).max(119),
   targetName: z.string().trim().min(1, "집결 목표명을 입력하세요.").max(48),
   targetBossId: z.string().uuid().nullable().optional(),
   targetCityId: z.string().uuid().nullable().optional(),

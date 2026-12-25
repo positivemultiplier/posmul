@@ -41,9 +41,22 @@ export class ScoutTileUseCase {
     readonly r: number;
   }): Promise<{ readonly scoutEntry: ScoutReportEntry }> {
     const { season, player } = await resolveSeasonAndPlayer(this.worldRepo, this.playerRepo, params.userId);
-    const tile = await this.worldRepo.getTile(season.id, params.q, params.r);
-    if (!tile) throw new Error("정찰할 타일을 찾을 수 없습니다.");
-    if (tile.ownerPlayerId === player.id) throw new Error("본인 영토는 정찰할 필요가 없습니다.");
+    const existingTile = await this.worldRepo.getTile(season.id, params.q, params.r);
+    if (existingTile?.ownerPlayerId === player.id) {
+      throw new Error("본인 영토는 정찰할 필요가 없습니다.");
+    }
+    const tile = existingTile ?? {
+      seasonId: season.id,
+      q: params.q,
+      r: params.r,
+      terrain: "PLAIN" as const,
+      resourceType: null,
+      resourceLevel: Math.max(1, ((Math.abs(params.q * 13 + params.r * 7)) % 5) + 1),
+      ownerPlayerId: null,
+      ownerAllianceId: null,
+      cityId: null,
+      garrisonPower: 300,
+    };
 
     const scoutEntry = generateDeterministicGarrisonInfo({ seasonId: season.id, tile });
     await this.deepRepo.scoutTileAtomic({

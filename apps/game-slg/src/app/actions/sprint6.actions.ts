@@ -28,7 +28,7 @@ async function runMega<T extends { readonly summary: string }>(
 }
 
 export async function relocateCapitalAction(input: { targetQ: number; targetR: number }) {
-  const parsed = z.object({ targetQ: z.number().int().min(0).max(39), targetR: z.number().int().min(0).max(39) }).safeParse(input);
+  const parsed = z.object({ targetQ: z.number().int().min(0).max(119), targetR: z.number().int().min(0).max(119) }).safeParse(input);
   if (!parsed.success) return { ok: false as const, error: "유효하지 않은 천도 좌표입니다." };
   return runMega((c, userId) => c.sprint6.relocateCapital({ userId, ...parsed.data }));
 }

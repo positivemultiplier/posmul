@@ -142,8 +142,8 @@ export async function contributeRoadProjectAction(input: {
   try {
     const parsed = z
       .object({
-        q: z.number().int().min(0).max(39),
-        r: z.number().int().min(0).max(39),
+        q: z.number().int().min(0).max(119),
+        r: z.number().int().min(0).max(119),
         points: z.number().int().min(10).max(100).optional(),
       })
       .safeParse(input);
@@ -246,8 +246,8 @@ export async function startServerCommandQueueAction(input: {
             z.object({
               id: z.string().min(1),
               type: z.enum(["MOVE", "GARRISON", "OCCUPY", "SIEGE", "MINE", "MOBILIZE"]),
-              targetQ: z.number().int().min(0).max(39),
-              targetR: z.number().int().min(0).max(39),
+              targetQ: z.number().int().min(0).max(119),
+              targetR: z.number().int().min(0).max(119),
               targetLabel: z.string().max(80),
               onRoad: z.boolean().optional(),
             })
@@ -660,8 +660,8 @@ export async function broadcastKillStreakAction(input: {
       .object({
         streakCount: z.number().int().min(3).max(99),
         isMusou: z.boolean(),
-        q: z.number().int().min(0).max(39),
-        r: z.number().int().min(0).max(39),
+        q: z.number().int().min(0).max(119),
+        r: z.number().int().min(0).max(119),
       })
       .safeParse(input);
     if (!parsed.success) return { ok: false, error: "연참 브로드캐스트 입력 오류" };

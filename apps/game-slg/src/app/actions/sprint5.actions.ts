@@ -20,7 +20,7 @@ export async function scoutTileAction(input: {
   r: number;
 }): Promise<ActionResult<{ readonly scoutEntry: ScoutReportEntry; readonly snapshot: WorldSnapshotDto }>> {
   try {
-    const parsed = z.object({ q: z.number().int().min(0).max(39), r: z.number().int().min(0).max(39) }).safeParse(input);
+    const parsed = z.object({ q: z.number().int().min(0).max(119), r: z.number().int().min(0).max(119) }).safeParse(input);
     if (!parsed.success) return { ok: false, error: "정찰 좌표가 올바르지 않습니다." };
     const container = createGameContainer();
     const actor = await container.authPort.getCurrentActor();
@@ -140,8 +140,8 @@ export async function saveBookmarksAction(input: {
           .array(
             z.object({
               id: z.string().min(1).max(64),
-              q: z.number().int().min(0).max(39),
-              r: z.number().int().min(0).max(39),
+              q: z.number().int().min(0).max(119),
+              r: z.number().int().min(0).max(119),
               label: z.string().trim().min(1).max(24),
               kind: z.enum(["ALLY", "ENEMY", "RESOURCE", "RALLY"]),
             })
