@@ -25,6 +25,15 @@ export interface SiegeModalSquadInput {
   readonly troopsCount: number;
 }
 
+export interface SiegeWaveMapTriggerPayload {
+  readonly gateDir: GateDirection;
+  readonly gateLabel: string;
+  readonly defendersKilled: number;
+  readonly wallDamageDealt: number;
+  readonly gateBreached: boolean;
+  readonly triggeredAtMs: number;
+}
+
 interface CheongyeolSiegeCampModalProps {
   readonly open: boolean;
   readonly availableIron: number;
@@ -34,6 +43,7 @@ interface CheongyeolSiegeCampModalProps {
     readonly builtDirs: ReadonlyArray<GateDirection>;
     readonly declaredDirs: ReadonlyArray<GateDirection>;
   }) => void;
+  readonly onSiegeWaveTriggered?: (payload: SiegeWaveMapTriggerPayload) => void;
   readonly onJumpToLuoyang?: () => void;
   readonly onClose: () => void;
 }
@@ -44,6 +54,7 @@ export function CheongyeolSiegeCampModal({
   mySquads,
   onSpendIron,
   onSiegeStatusChange,
+  onSiegeWaveTriggered,
   onJumpToLuoyang,
   onClose,
 }: CheongyeolSiegeCampModalProps) {
@@ -168,8 +179,18 @@ export function CheongyeolSiegeCampModal({
     const nextTick = Math.max(tick + 1, activeCamp.launchTick ?? tick + 1);
     setTick(nextTick);
     const wave = resolveAutoSiegeWave(activeCamp, activeGate, nextTick);
-    setCampByDir((prev) => ({ ...prev, [selectedDir]: wave.camp }));
+    const nextMap = { ...campByDir, [selectedDir]: wave.camp };
+    setCampByDir(nextMap);
+    emitMapSiegeSync(nextMap);
     setGates((prev) => prev.map((g) => (g.direction === selectedDir ? wave.gate : g)));
+    onSiegeWaveTriggered?.({
+      gateDir: selectedDir,
+      gateLabel: activeGate.label,
+      defendersKilled: wave.defendersKilled,
+      wallDamageDealt: wave.wallDamageDealt,
+      gateBreached: wave.gateBreached,
+      triggeredAtMs: Date.now(),
+    });
     pushLog(wave.summary);
   };
 

@@ -82,6 +82,7 @@ import {
   type HybridMarchRenderInput,
   type HybridOwnedTileInput,
   type HybridPlayerCastleInput,
+  type HybridSiegeVolleyEffect,
 } from "./hybrid-sprite-renderer";
 import { Isometric25DEngine } from "./isometric-25d-engine";
 import type { EngineTelemetry, ScreenLabelProjection } from "./webgl2-terrain-engine";
@@ -129,6 +130,7 @@ export interface ContinentWorldCanvasProps {
   readonly tacticalStructures?: ReadonlyArray<TacticalStructureEntity>;
   readonly builtSiegeGateDirs?: ReadonlyArray<string>;
   readonly declaredSiegeGateDirs?: ReadonlyArray<string>;
+  readonly activeSiegeVolleys?: ReadonlyArray<HybridSiegeVolleyEffect>;
   readonly focusCoord?: { readonly q: number; readonly r: number; readonly nonce: number } | null;
   readonly atmosphere?: AtmosphereMode;
   readonly zoomCommand?: ZoomCommand | null;
@@ -252,6 +254,7 @@ export function ContinentWorldCanvas({
   tacticalStructures = EMPTY_TACTICAL_STRUCTURES,
   builtSiegeGateDirs,
   declaredSiegeGateDirs,
+  activeSiegeVolleys,
   focusCoord,
   atmosphere = "DAY",
   zoomCommand,
@@ -278,6 +281,8 @@ export function ContinentWorldCanvas({
   builtSiegeGateDirsRef.current = builtSiegeGateDirs;
   const declaredSiegeGateDirsRef = useRef(declaredSiegeGateDirs);
   declaredSiegeGateDirsRef.current = declaredSiegeGateDirs;
+  const activeSiegeVolleysRef = useRef(activeSiegeVolleys);
+  activeSiegeVolleysRef.current = activeSiegeVolleys;
 
   const onSelectTileRef = useRef(onSelectTile);
   onSelectTileRef.current = onSelectTile;
@@ -855,6 +860,7 @@ export function ContinentWorldCanvas({
             highlightedTile: highlightedTileRef.current,
             builtSiegeGateDirs: builtSiegeGateDirsRef.current,
             declaredSiegeGateDirs: declaredSiegeGateDirsRef.current,
+            activeSiegeVolleys: activeSiegeVolleysRef.current,
           });
         },
         onTelemetry: (t) => {

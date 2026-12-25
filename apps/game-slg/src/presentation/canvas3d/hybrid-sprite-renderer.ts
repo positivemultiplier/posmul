@@ -106,6 +106,16 @@ export interface HybridSpriteRenderOptions {
   readonly highlightedTile?: { readonly gx: number; readonly gz: number } | null;
   readonly builtSiegeGateDirs?: ReadonlyArray<string>;
   readonly declaredSiegeGateDirs?: ReadonlyArray<string>;
+  readonly activeSiegeVolleys?: ReadonlyArray<HybridSiegeVolleyEffect>;
+}
+
+export interface HybridSiegeVolleyEffect {
+  readonly gateDir: string;
+  readonly gateLabel: string;
+  readonly defendersKilled: number;
+  readonly wallDamageDealt: number;
+  readonly gateBreached: boolean;
+  readonly triggeredAtMs: number;
 }
 
 type SpriteAssetId =
@@ -1158,6 +1168,76 @@ export function renderHybridSpriteLayer(
             ctx.stroke();
             ctx.fillStyle = "#fffbeb";
             ctx.fillText(label, cp.x, cp.y + 9 * s + 7.5);
+
+            // 선전포고 또는 일제 출진 웨이브 활성 시: 공성 주둔지 → 성문 단방향 공성 화살표 + 성문 타격 이펙트
+            const recentVolley = (options.activeSiegeVolleys ?? []).find(
+              (v) => v.gateDir === dirKey && (options.nowMs ?? Date.now()) - v.triggeredAtMs < 25_000
+            );
+            if ((isDeclared || recentVolley) && gp.visible) {
+              const vx = gp.x - cp.x;
+              const vy = gp.y - cp.y;
+              const dist = Math.hypot(vx, vy);
+              if (dist > 14) {
+                const ux = vx / dist;
+                const uy = vy / dist;
+                const sx = cp.x + ux * 12 * s;
+                const sy = cp.y + uy * 12 * s;
+                const ex = gp.x - ux * 11 * s;
+                const ey = gp.y - uy * 11 * s;
+                ctx.save();
+                ctx.lineCap = "round";
+                ctx.strokeStyle = "rgba(127, 29, 29, 0.65)";
+                ctx.lineWidth = 6 * s;
+                ctx.beginPath();
+                ctx.moveTo(sx, sy);
+                ctx.lineTo(ex, ey);
+                ctx.stroke();
+                ctx.strokeStyle = recentVolley ? "#fb7185" : "#fbbf24";
+                ctx.lineWidth = 3 * s;
+                ctx.setLineDash([8 * s, 5 * s]);
+                ctx.lineDashOffset = -(((options.nowMs ?? 0) * 0.04) % (13 * s));
+                ctx.beginPath();
+                ctx.moveTo(sx, sy);
+                ctx.lineTo(ex, ey);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                // 단방향 화살촉
+                const headLen = 9 * s;
+                const angle = Math.atan2(uy, ux);
+                ctx.fillStyle = recentVolley ? "#fda4af" : "#fde047";
+                ctx.beginPath();
+                ctx.moveTo(ex + ux * 3, ey + uy * 3);
+                ctx.lineTo(ex - headLen * Math.cos(angle - 0.5), ey - headLen * Math.sin(angle - 0.5));
+                ctx.lineTo(ex - headLen * Math.cos(angle + 0.5), ey - headLen * Math.sin(angle + 0.5));
+                ctx.closePath();
+                ctx.fill();
+                // 성문 타격 화염 파동 & 피해 배지
+                if (recentVolley) {
+                  ctx.beginPath();
+                  ctx.ellipse(gp.x, gp.y, (16 + pulse * 8) * s, (9 + pulse * 4) * s, 0, 0, Math.PI * 2);
+                  ctx.strokeStyle = `rgba(251, 113, 133, ${0.55 + pulse * 0.4})`;
+                  ctx.lineWidth = 2.2;
+                  ctx.stroke();
+                  const dmgLabel = recentVolley.gateBreached
+                    ? "성문 함락!"
+                    : recentVolley.wallDamageDealt > 0
+                    ? `성문 -${recentVolley.wallDamageDealt.toLocaleString()}`
+                    : `수비군 -${recentVolley.defendersKilled.toLocaleString()}`;
+                  const dw = Math.max(66, dmgLabel.length * 6.5);
+                  ctx.fillStyle = "rgba(159, 18, 57, 0.94)";
+                  ctx.strokeStyle = "#fecdd3";
+                  ctx.lineWidth = 1;
+                  ctx.beginPath();
+                  ctx.roundRect(gp.x - dw * 0.5, gp.y - 24 * s, dw, 15, 4);
+                  ctx.fill();
+                  ctx.stroke();
+                  ctx.fillStyle = "#fff1f2";
+                  ctx.font = "800 9.5px system-ui, -apple-system, sans-serif";
+                  ctx.fillText(dmgLabel, gp.x, gp.y - 24 * s + 8);
+                }
+                ctx.restore();
+              }
+            }
           } else if (cam.zoomDistance <= 44) {
             // 미건설 공성 대영 지기 (목책 말뚝 + 점선 다이아몬드)
             ctx.save();

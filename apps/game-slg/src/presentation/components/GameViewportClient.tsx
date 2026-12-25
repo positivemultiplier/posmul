@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { CheongyeolSiegeCampModal } from "./CheongyeolSiegeCampModal";
+import { CheongyeolSiegeCampModal, type SiegeWaveMapTriggerPayload } from "./CheongyeolSiegeCampModal";
 import {
   loadThreeLaneOverlayState,
   mergePersistedOverlayIntoSnapshot,
@@ -363,6 +363,7 @@ export function GameViewportClient({
     readonly builtDirs: ReadonlyArray<string>;
     readonly declaredDirs: ReadonlyArray<string>;
   }>({ builtDirs: [], declaredDirs: [] });
+  const [activeSiegeVolleys, setActiveSiegeVolleys] = useState<ReadonlyArray<SiegeWaveMapTriggerPayload>>([]);
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -4183,6 +4184,7 @@ export function GameViewportClient({
           tacticalStructures={tacticalStructures}
           builtSiegeGateDirs={siegeMapVisualState.builtDirs}
           declaredSiegeGateDirs={siegeMapVisualState.declaredDirs}
+          activeSiegeVolleys={activeSiegeVolleys}
           focusCoord={focusCoord}
           atmosphere={atmosphere}
           zoomCommand={zoomCommand}
@@ -4533,29 +4535,23 @@ export function GameViewportClient({
           />
           <CheongyeolSiegeCampModal
             open={siegeCampModalOpen}
-            availableIron={snapshot.myPlayer?.resources.iron ?? 12000}
+            availableIron={season1Snapshot.myPlayer?.resources.iron ?? 12000}
             mySquads={snapshot.mySquads}
             onSpendIron={(amount) => {
               if (isGuestPreview) {
                 guestPlay.syncLoopResourceDelta({ iron: -amount });
                 return;
               }
-              setSnapshot((prev) => {
-                if (!prev.myPlayer) return prev;
-                return {
-                  ...prev,
-                  myPlayer: {
-                    ...prev.myPlayer,
-                    resources: {
-                      ...prev.myPlayer.resources,
-                      iron: Math.max(0, prev.myPlayer.resources.iron - amount),
-                    },
-                  },
-                };
-              });
+              setLoopResourceDelta((prev) => ({ ...prev, iron: prev.iron - amount }));
             }}
             onSiegeStatusChange={(status) => {
               setSiegeMapVisualState(status);
+            }}
+            onSiegeWaveTriggered={(payload) => {
+              setActiveSiegeVolleys((prev) => [
+                payload,
+                ...prev.filter((item) => item.gateDir !== payload.gateDir),
+              ].slice(0, 4));
             }}
             onJumpToLuoyang={() => {
               setFocusCoord({ q: 60, r: 60, targetZoom: 1.0, nonce: Date.now() });
