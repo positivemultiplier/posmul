@@ -2,6 +2,7 @@ import {
   buildSoloRaidBattleReport,
   createAiRaidMarch,
   createInitialDongZhuoLords,
+  pickBorderClashFromDongZhuoLords,
   pickNextAiExpansionTiles,
   pickNextAiRaidTargetAndOrigin,
   reclaimDongZhuoTiles,
@@ -51,6 +52,31 @@ describe("solo-sparring-ai (0원 순수 룰 기반 실전형 동탁 진영 AI)",
     expect(reclaimed.reclaimedEvents).toHaveLength(1);
     expect(reclaimed.nextLords[0]!.ownedTiles.length).toBe(lubu.ownedTiles.length - 1);
     expect(reclaimed.nextLords[0]!.troopsCount).toBeLessThan(lubu.troopsCount);
+  });
+
+  it("triggers automatic border clash only when a Dong Zhuo lord is within border proximity", () => {
+    const initial = createInitialDongZhuoLords(60, 60, 120);
+    // 초기 거점은 주성에서 7~12칸 떨어져 있으므로 자동 국경 충돌(5칸 이내)은 발생하지 않음
+    const farClash = pickBorderClashFromDongZhuoLords({
+      lords: initial,
+      targetQ: 60,
+      targetR: 60,
+      requireBorderProximity: true,
+      maxBorderDistance: 5,
+    });
+    expect(farClash).toBeNull();
+
+    // 국경이 맞닿은 목표(65, 57)에서는 가장 가까운 동탁군(여포)이 선택됨
+    const nearClash = pickBorderClashFromDongZhuoLords({
+      lords: initial,
+      targetQ: 65,
+      targetR: 57,
+      requireBorderProximity: true,
+      maxBorderDistance: 5,
+    });
+    expect(nearClash).not.toBeNull();
+    expect(nearClash!.lord.commanderName).toBe("여포");
+    expect(nearClash!.distance).toBeLessThanOrEqual(5);
   });
 
   it("picks connected enemy expansion tiles outside player home footprint", () => {

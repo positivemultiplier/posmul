@@ -105,6 +105,7 @@ import {
   createAiRaidMarch,
   createInitialDongZhuoLords,
   dispatchDongZhuoExpansionMarches,
+  pickBorderClashFromDongZhuoLords,
   pickNextAiRaidTargetAndOrigin,
   reclaimDongZhuoTiles,
   resolveAiRaidBattle,
@@ -1325,62 +1326,81 @@ export function GameViewportClient({
     [showToast, relocationState.homeCoord.q, relocationState.homeCoord.r, snapshot.myPlayer?.id, snapshot.tiles, soloAiSpeed]
   );
 
-  const handleTriggerSoloAiRaid = useCallback(() => {
-    const nowMs = Date.now();
-    const homeQ = relocationState.homeCoord.q;
-    const homeR = relocationState.homeCoord.r;
-    const ownedKeypoints = tacticalStructures
-      .filter((st) => st.owner === "MINE")
-      .map((st) => ({ id: st.id, name: st.name, q: st.q, r: st.r }));
-    const ownedTiles = snapshot.tiles
-      .filter((t) => t.ownerPlayerId && t.ownerPlayerId === snapshot.myPlayer?.id && (t.q !== homeQ || t.r !== homeR))
-      .map((t) => ({ q: t.q, r: t.r, label: `Lv.${t.resourceLevel ?? 1} 내 영토` }));
-    const enemyCoords = Object.values(soloEnemyTileKeys);
-    const activeTargetKeys = new Set<string>(soloAiRaidsRef.current.map((r) => `${r.targetQ},${r.targetR}`));
-    const raidSeq = soloRaidSeqRef.current++;
-    const { target, origin } = pickNextAiRaidTargetAndOrigin({
-      homeQ,
-      homeR,
-      ownedKeypoints,
-      ownedTiles,
-      enemyCoords,
-      activeTargetKeys,
-      recentTargetKeys: soloRecentRaidTargetsRef.current,
-      raidSeq,
-      mapSize: 120,
-    });
-    soloRecentRaidTargetsRef.current = [
-      `${target.q},${target.r}`,
-      ...soloRecentRaidTargetsRef.current.filter((k) => k !== `${target.q},${target.r}`),
-    ].slice(0, 4);
+  const handleTriggerSoloAiRaid = useCallback(
+    (requireBorderProximity = false): boolean => {
+      const nowMs = Date.now();
+      const homeQ = relocationState.homeCoord.q;
+      const homeR = relocationState.homeCoord.r;
+      const ownedKeypoints = tacticalStructures
+        .filter((st) => st.owner === "MINE")
+        .map((st) => ({ id: st.id, name: st.name, q: st.q, r: st.r }));
+      const ownedTiles = snapshot.tiles
+        .filter((t) => t.ownerPlayerId && t.ownerPlayerId === snapshot.myPlayer?.id && (t.q !== homeQ || t.r !== homeR))
+        .map((t) => ({ q: t.q, r: t.r, label: `Lv.${t.resourceLevel ?? 1} 내 영토` }));
+      const enemyCoords = Object.values(soloEnemyTileKeys);
+      const activeTargetKeys = new Set<string>(soloAiRaidsRef.current.map((r) => `${r.targetQ},${r.targetR}`));
+      const raidSeq = soloRaidSeqRef.current++;
+      const { target, origin: fallbackOrigin } = pickNextAiRaidTargetAndOrigin({
+        homeQ,
+        homeR,
+        ownedKeypoints,
+        ownedTiles,
+        enemyCoords,
+        activeTargetKeys,
+        recentTargetKeys: soloRecentRaidTargetsRef.current,
+        raidSeq,
+        mapSize: 120,
+      });
 
-    const raid = createAiRaidMarch({
-      rivalIndex: raidSeq,
-      originQ: origin.q,
-      originR: origin.r,
-      targetQ: target.q,
-      targetR: target.r,
-      targetLabel: target.label,
-      targetStructureId: target.structureId,
-      nowMs,
-      speedMultiplier: soloAiSpeed,
-    });
-    setSoloAiNowMs(nowMs);
-    setSoloAiRaids((prev) => [...prev, raid]);
-    setSoloAiLogs((prev) => [
-      {
-        id: `raid-log-${raid.id}`,
-        text: `⚔️ ${raid.commanderName} → ${target.label} 침공`,
-        q: target.q,
-        r: target.r,
-      },
-      ...prev,
-    ].slice(0, 12));
-    showToast(
-      "ok",
-      `⚔️ 경보! ${raid.factionName} ${raid.commanderName} 부대가 ${target.label}(${target.q},${target.r})로 침공 중입니다!`
-    );
-  }, [showToast, relocationState.homeCoord.q, relocationState.homeCoord.r, snapshot.myPlayer?.id, snapshot.tiles, soloAiSpeed, soloEnemyTileKeys, tacticalStructures]);
+      const borderClash = pickBorderClashFromDongZhuoLords({
+        lords: dongZhuoLordsRef.current,
+        targetQ: target.q,
+        targetR: target.r,
+        requireBorderProximity,
+        maxBorderDistance: 5,
+        fallbackSeq: raidSeq,
+      });
+      if (requireBorderProximity && !borderClash) {
+        return false;
+      }
+
+      soloRecentRaidTargetsRef.current = [
+        `${target.q},${target.r}`,
+        ...soloRecentRaidTargetsRef.current.filter((k) => k !== `${target.q},${target.r}`),
+      ].slice(0, 4);
+
+      const origin = borderClash ? borderClash.origin : fallbackOrigin;
+      const raid = createAiRaidMarch({
+        rivalIndex: raidSeq,
+        lord: borderClash?.lord,
+        originQ: origin.q,
+        originR: origin.r,
+        targetQ: target.q,
+        targetR: target.r,
+        targetLabel: target.label,
+        targetStructureId: target.structureId,
+        nowMs,
+        speedMultiplier: soloAiSpeed,
+      });
+      setSoloAiNowMs(nowMs);
+      setSoloAiRaids((prev) => [...prev, raid]);
+      setSoloAiLogs((prev) => [
+        {
+          id: `raid-log-${raid.id}`,
+          text: `⚔️ ${raid.commanderName} → ${target.label} 국지 침공`,
+          q: target.q,
+          r: target.r,
+        },
+        ...prev,
+      ].slice(0, 12));
+      showToast(
+        "ok",
+        `⚔️ 경보! ${raid.factionName} ${raid.commanderName} 부대(${raid.troopsCount.toLocaleString()}명)가 ${target.label}(${target.q},${target.r})로 침공 중입니다!`
+      );
+      return true;
+    },
+    [showToast, relocationState.homeCoord.q, relocationState.homeCoord.r, snapshot.myPlayer?.id, snapshot.tiles, soloAiSpeed, soloEnemyTileKeys, tacticalStructures]
+  );
 
   const resolveSingleSoloRaid = useCallback(
     (raid: SoloAiRaidMarch, isInterceptAmbush: boolean) => {
@@ -1388,6 +1408,8 @@ export function GameViewportClient({
       const primarySquad = snapshot.mySquads[0];
       const defenderTroops = primarySquad?.troopsCount ?? 2600;
       const defenderTroopType = primarySquad?.troopType ?? "SPEAR";
+      const maxGeneralLevel = snapshot.myGenerals.reduce((mx, g) => Math.max(mx, g.level ?? 1), 1);
+      const commanderLevelBonusPct = Math.min(25, Math.max(0, (maxGeneralLevel - 1) * 3));
       const outcome = resolveAiRaidBattle({
         defenderTroops,
         defenderTroopType,
@@ -1396,6 +1418,7 @@ export function GameViewportClient({
         inSupplyRange: true,
         isKeypoint: Boolean(raid.targetStructureId),
         isInterceptAmbush,
+        commanderLevelBonusPct,
       });
       const battleReport = buildSoloRaidBattleReport({
         raid,
@@ -1567,7 +1590,10 @@ export function GameViewportClient({
         if (soloAutoTickCountRef.current % intervalSec === 0) {
           const cycle = Math.floor(soloAutoTickCountRef.current / intervalSec);
           if (cycle % 5 === 0 && soloAiRaidsRef.current.length < 1) {
-            handleTriggerSoloAiRaidRef.current();
+            const launched = handleTriggerSoloAiRaidRef.current(true);
+            if (!launched) {
+              handleExpandSoloEnemyTerritoryRef.current(2);
+            }
           } else {
             handleExpandSoloEnemyTerritoryRef.current(2);
           }

@@ -608,10 +608,61 @@ export function pickNextAiRaidTargetAndOrigin(params: {
 }
 
 /**
- * 모의전 적군 침공 행군 생성 (배속에 따라 도착 시간 단축)
+ * 동탁 진영 6군단 중 플레이어 전선과 국경이 맞닿은(또는 가장 인접한) 군주와 출발 거점을 탐색
+ * - requireBorderProximity=true(자동 모드): 국경 거리가 maxBorderDistance(기본 5칸) 이내일 때만 충돌 발생!
+ */
+export function pickBorderClashFromDongZhuoLords(params: {
+  readonly lords: ReadonlyArray<DongZhuoAiLordState>;
+  readonly targetQ: number;
+  readonly targetR: number;
+  readonly requireBorderProximity: boolean;
+  readonly maxBorderDistance?: number;
+  readonly fallbackSeq?: number;
+}): {
+  readonly lord: DongZhuoAiLordState;
+  readonly origin: { readonly q: number; readonly r: number };
+  readonly distance: number;
+} | null {
+  const {
+    lords,
+    targetQ,
+    targetR,
+    requireBorderProximity,
+    maxBorderDistance = 5,
+    fallbackSeq = 0,
+  } = params;
+  if (lords.length === 0) return null;
+
+  let best: {
+    readonly lord: DongZhuoAiLordState;
+    readonly origin: { readonly q: number; readonly r: number };
+    readonly distance: number;
+  } | null = null;
+
+  for (let i = 0; i < lords.length; i += 1) {
+    const lord = lords[(i + Math.abs(fallbackSeq)) % lords.length]!;
+    const tiles = lord.ownedTiles.length > 0 ? lord.ownedTiles : [{ q: lord.baseQ, r: lord.baseR }];
+    for (const pt of tiles) {
+      const dist = Math.abs(pt.q - targetQ) + Math.abs(pt.r - targetR);
+      if (!best || dist < best.distance) {
+        best = { lord, origin: pt, distance: dist };
+      }
+    }
+  }
+
+  if (!best) return null;
+  if (requireBorderProximity && best.distance > maxBorderDistance) {
+    return null;
+  }
+  return best;
+}
+
+/**
+ * 모의전 적군 침공 행군 생성 (배속에 따라 도착 시간 단축, 동탁군 실제 성장 병력 연동)
  */
 export function createAiRaidMarch(params: {
   readonly rivalIndex: number;
+  readonly lord?: DongZhuoAiLordState;
   readonly originQ: number;
   readonly originR: number;
   readonly targetQ: number;
@@ -622,15 +673,17 @@ export function createAiRaidMarch(params: {
   readonly speedMultiplier: 1 | 3 | 5;
 }): SoloAiRaidMarch {
   const rival = AI_RIVAL_PROFILES[Math.abs(params.rivalIndex) % AI_RIVAL_PROFILES.length]!;
-  const baseDurationMs = 15_000;
+  const lord = params.lord;
+  const dist = Math.max(1, Math.abs(params.targetQ - params.originQ) + Math.abs(params.targetR - params.originR));
+  const baseDurationMs = lord ? 6_000 + Math.min(8, dist) * 2_000 : 15_000;
   const durationMs = Math.max(3_000, Math.round(baseDurationMs / params.speedMultiplier));
   return {
     id: `solo-raid-${params.nowMs}-${params.rivalIndex}`,
-    rivalId: rival.id,
-    factionName: rival.factionName,
-    commanderName: rival.commanderName,
-    troopType: rival.troopType,
-    troopsCount: rival.baseTroops,
+    rivalId: lord ? lord.id : rival.id,
+    factionName: lord ? lord.factionName : rival.factionName,
+    commanderName: lord ? `${lord.commanderName}(Lv.${lord.level})` : rival.commanderName,
+    troopType: lord ? lord.troopType : rival.troopType,
+    troopsCount: lord ? lord.troopsCount : rival.baseTroops,
     originQ: params.originQ,
     originR: params.originR,
     targetQ: params.targetQ,
@@ -644,7 +697,7 @@ export function createAiRaidMarch(params: {
 }
 
 /**
- * 적군 침공 도착 또는 플레이어 중도 요격 시 전투 판정 (0원 순수 도메인 계산)
+ * 적군 침공 도착 또는 플레이어 중도 요격 시 전투 판정 (0원 순수 도메인 계산 + 무장 지휘 보너스 반영)
  */
 export function resolveAiRaidBattle(params: {
   readonly defenderTroops: number;
@@ -654,6 +707,7 @@ export function resolveAiRaidBattle(params: {
   readonly inSupplyRange: boolean;
   readonly isKeypoint: boolean;
   readonly isInterceptAmbush?: boolean;
+  readonly commanderLevelBonusPct?: number;
 }): SoloAiBattleOutcome {
   const {
     defenderTroops,
@@ -663,14 +717,17 @@ export function resolveAiRaidBattle(params: {
     inSupplyRange,
     isKeypoint,
     isInterceptAmbush = false,
+    commanderLevelBonusPct = 0,
   } = params;
 
   const counter = getSoloTroopCounterMultiplier(defenderTroopType, attackerTroopType);
   const supplyBonus = inSupplyRange ? 1.15 : 1.0;
   const keypointBonus = isKeypoint ? 1.12 : 1.0;
   const ambushBonus = isInterceptAmbush ? 1.12 : 1.0;
+  const commanderBonus = 1 + Math.max(0, Math.min(35, commanderLevelBonusPct)) / 100;
 
-  const effectiveDefender = Math.max(100, defenderTroops) * counter.mult * supplyBonus * keypointBonus * ambushBonus;
+  const effectiveDefender =
+    Math.max(100, defenderTroops) * counter.mult * supplyBonus * keypointBonus * ambushBonus * commanderBonus;
   const effectiveAttacker = Math.max(100, attackerTroops);
   const defenderWon = effectiveDefender >= effectiveAttacker;
 
@@ -689,6 +746,7 @@ export function resolveAiRaidBattle(params: {
   const heatGain = defenderWon ? 800_000 : 400_000;
   const bonusTags = [
     counter.label,
+    commanderLevelBonusPct > 0 ? `무장지휘+${Math.round(commanderLevelBonusPct)}%` : null,
     inSupplyRange ? "보급권+15%" : null,
     isKeypoint ? "요충지+12%" : null,
     isInterceptAmbush ? "요격매복+12%" : null,
