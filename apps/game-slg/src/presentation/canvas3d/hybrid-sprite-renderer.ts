@@ -87,7 +87,11 @@ type SpriteAssetId =
   | "IRON_T1"
   | "BANDIT_CAVALRY"
   | "BANDIT_INFANTRY"
-  | "BANDIT_ARCHER";
+  | "BANDIT_ARCHER"
+  | "ARROW_TOWER"
+  | "CHEVAUX"
+  | "KEYPOINT_FORT"
+  | "PLAYER_FORT";
 
 const SPRITE_URLS: Record<SpriteAssetId, string> = {
   CAPITAL: "/assets/hybrid-25d/imperial-capital.png",
@@ -111,6 +115,10 @@ const SPRITE_URLS: Record<SpriteAssetId, string> = {
   BANDIT_CAVALRY: "/assets/hybrid-25d/squad-cavalry.png",
   BANDIT_INFANTRY: "/assets/hybrid-25d/squad-infantry.png",
   BANDIT_ARCHER: "/assets/hybrid-25d/squad-archer.png",
+  ARROW_TOWER: "/assets/muse-square/beacon.png",
+  CHEVAUX: "/assets/muse-square/wall.png",
+  KEYPOINT_FORT: "/assets/muse-square/chokepoint-fortress-2x2.png",
+  PLAYER_FORT: "/assets/muse-square/camp-tile.png",
 };
 
 const RESOURCE_SCALE_BY_LEVEL: Readonly<Record<number, number>> = {
@@ -808,57 +816,27 @@ export function renderHybridSpriteLayer(
       ctx.strokeStyle = q.borderStroke;
       ctx.stroke();
 
-      // 3) Structure Visual (Sprite for Keypoint/Fort, Crisp Isometric Canvas for Arrow Tower / Chevaux)
-      if (st.kind === "KEYPOINT" || st.kind === "PLAYER_FORT") {
-        const cached = spriteCache.get(st.kind === "KEYPOINT" ? "GATE" : "PLAYER_CASTLE");
-        const w = tileW * (st.kind === "KEYPOINT" ? 1.18 : 1.05);
-        if (cached?.loaded) {
-          ctx.drawImage(cached.img, cx - w * 0.5, groundY - w * 0.8, w, w);
-        }
-      } else if (st.kind === "ARROW_TOWER") {
-        const h = Math.max(24, tileW * 0.72);
-        const bw = Math.max(10, tileW * 0.24);
-        // Wooden tower legs & platform
-        ctx.fillStyle = "#78350f";
-        ctx.strokeStyle = "#fde68a";
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(cx - bw * 0.7, cy + 2);
-        ctx.lineTo(cx - bw * 0.45, cy - h * 0.72);
-        ctx.lineTo(cx + bw * 0.45, cy - h * 0.72);
-        ctx.lineTo(cx + bw * 0.7, cy + 2);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        // Watchtower roof
-        ctx.fillStyle = "#991b1b";
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - h);
-        ctx.lineTo(cx + bw * 0.85, cy - h * 0.68);
-        ctx.lineTo(cx - bw * 0.85, cy - h * 0.68);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        // CHEVAUX (거마 목책 바리케이드)
-        const rw = Math.max(14, tileW * 0.34);
-        ctx.strokeStyle = "#d97706";
-        ctx.lineWidth = 3;
-        ctx.lineCap = "round";
-        for (const ox of [-rw * 0.5, 0, rw * 0.5]) {
-          ctx.beginPath();
-          ctx.moveTo(cx + ox - 6, cy + 4);
-          ctx.lineTo(cx + ox + 6, cy - 10);
-          ctx.moveTo(cx + ox + 6, cy + 4);
-          ctx.lineTo(cx + ox - 6, cy - 10);
-          ctx.stroke();
-        }
-        ctx.strokeStyle = "#fef3c7";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(cx - rw * 0.85, cy - 3);
-        ctx.lineTo(cx + rw * 0.85, cy - 3);
-        ctx.stroke();
+      // 3) Structure Visual: 전용 2.5D 아이소메트릭 PNG 스프라이트 렌더링 (촛불 도형 완전 제거)
+      const spriteKey: SpriteAssetId =
+        st.kind === "KEYPOINT"
+          ? "KEYPOINT_FORT"
+          : st.kind === "ARROW_TOWER"
+            ? "ARROW_TOWER"
+            : st.kind === "CHEVAUX"
+              ? "CHEVAUX"
+              : "PLAYER_FORT";
+      const cached = spriteCache.get(spriteKey);
+      const widthScale =
+        st.kind === "KEYPOINT"
+          ? 1.24
+          : st.kind === "ARROW_TOWER"
+            ? 1.05
+            : st.kind === "CHEVAUX"
+              ? 0.96
+              : 1.08;
+      const w = tileW * widthScale;
+      if (cached?.loaded) {
+        ctx.drawImage(cached.img, cx - w * 0.5, groundY - w * 0.78, w, w);
       }
 
       // 4) Ground-locked Label Pill

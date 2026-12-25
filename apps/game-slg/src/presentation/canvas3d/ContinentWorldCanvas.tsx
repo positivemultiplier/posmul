@@ -134,6 +134,7 @@ export interface ContinentWorldCanvasProps {
   readonly biomeId?: SeasonBiomeId;
   readonly onSelectTile: (q: number, r: number, hybridMeta?: HybridTileSelectionMeta) => void;
   readonly onSelectTacticalStructure?: (structure: TacticalStructureEntity) => void;
+  readonly onCameraCoordChange?: (q: number, r: number) => void;
   readonly onBanditRaidReward?: (payload: BanditRaidRewardPayload) => void;
   readonly onSiegeGate?: (gateId: string, damage: number) => void;
   readonly onDeclareGateRally?: (gate: SeasonGateState) => void;
@@ -270,6 +271,7 @@ export function ContinentWorldCanvas({
   biomeId = "zhongyuan",
   onSelectTile,
   onSelectTacticalStructure,
+  onCameraCoordChange,
   onBanditRaidReward,
   onSiegeGate,
   onDeclareGateRally,
@@ -289,6 +291,8 @@ export function ContinentWorldCanvas({
   onSelectTileRef.current = onSelectTile;
   const onSelectTacticalStructureRef = useRef(onSelectTacticalStructure);
   onSelectTacticalStructureRef.current = onSelectTacticalStructure;
+  const onCameraCoordChangeRef = useRef(onCameraCoordChange);
+  onCameraCoordChangeRef.current = onCameraCoordChange;
   const onBanditRaidRewardRef = useRef(onBanditRaidReward);
   onBanditRaidRewardRef.current = onBanditRaidReward;
   const onFallbackRef = useRef(onFallbackTo2D);
@@ -649,7 +653,11 @@ export function ContinentWorldCanvas({
           });
         },
         onLabelsUpdate: (next) => setLabels(next.filter((lbl) => lbl.kind !== "RESOURCE")),
-        onCameraMove: (gx, gz) => setCameraCoord([gx, gz]),
+        onCameraMove: (gx, gz) => {
+          setCameraCoord([gx, gz]);
+          const { q, r } = continentToGameCoord(gx, gz, mapSize);
+          onCameraCoordChangeRef.current?.(q, r);
+        },
         onFrameRendered: () => {
           const spriteCanvas = spriteCanvasRef.current;
           const activeEngine = engineRef.current;

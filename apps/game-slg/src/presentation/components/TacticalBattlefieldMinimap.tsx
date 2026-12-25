@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Crosshair, Home, Map as MapIcon } from "lucide-react";
+import { ChevronDown, ChevronUp, Crosshair, Home, Map as MapIcon, ZoomIn, ZoomOut } from "lucide-react";
 import type { HexTileEntity, MarchEntity } from "@/domain/entities/game-models";
 import type { TacticalStructureEntity } from "@/domain/services/battlefield-structures";
 import type { SoloAiRaidMarch } from "@/domain/services/solo-sparring-ai";
@@ -13,6 +13,7 @@ interface TacticalBattlefieldMinimapProps {
   readonly myPlayerId: string | null;
   readonly myAllianceId: string | null;
   readonly homeCoord: { readonly q: number; readonly r: number };
+  readonly cameraCoord: { readonly q: number; readonly r: number };
   readonly tacticalStructures: ReadonlyArray<TacticalStructureEntity>;
   readonly activeMarches: ReadonlyArray<MarchEntity>;
   readonly activeRaids: ReadonlyArray<SoloAiRaidMarch>;
@@ -21,11 +22,12 @@ interface TacticalBattlefieldMinimapProps {
   readonly onOpenWorldAtlas: () => void;
 }
 
-const CANVAS_SIZE = 168;
+const CANVAS_SIZE = 176;
+const LOCAL_SPAN = 36; // 주변 확대 모드 시 36x36 전장 선명 표시
 
 /**
- * 실시간 120×120 전장 레이더 미니맵
- * - 내 영토(파랑), 적군 영토(빨강), 요충지/화살탑(황금/주황), 실시간 행군·침공(펄스 선)을 한눈에 표시
+ * 실시간 120×120 / 주변 36×36 전장 레이더 미니맵
+ * - 지형 격자·도로·낙양 기준점 + 내 영토(파랑)·적군 영토(빨강)·요충지/화살탑·실시간 행군선 + 현재 카메라 시야(흰 사각형)
  * - 미니맵 아무 곳이나 클릭하면 해당 (q, r) 좌표로 2.5D 카메라 즉시 이동
  */
 export function TacticalBattlefieldMinimap({
@@ -34,6 +36,7 @@ export function TacticalBattlefieldMinimap({
   myPlayerId,
   myAllianceId,
   homeCoord,
+  cameraCoord,
   tacticalStructures,
   activeMarches,
   activeRaids,
@@ -42,7 +45,12 @@ export function TacticalBattlefieldMinimap({
   onOpenWorldAtlas,
 }: TacticalBattlefieldMinimapProps) {
   const [expanded, setExpanded] = useState(true);
+  const [localZoom, setLocalZoom] = useState(true);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const viewMinQ = localZoom ? Math.max(0, Math.min(mapSize - LOCAL_SPAN, homeCoord.q - Math.floor(LOCAL_SPAN / 2))) : 0;
+  const viewMinR = localZoom ? Math.max(0, Math.min(mapSize - LOCAL_SPAN, homeCoord.r - Math.floor(LOCAL_SPAN / 2))) : 0;
+  const viewSpan = localZoom ? LOCAL_SPAN : mapSize;
 
   useEffect(() => {
     if (!expanded) return;
@@ -51,13 +59,27 @@ export function TacticalBattlefieldMinimap({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const scale = CANVAS_SIZE / Math.max(1, mapSize);
-    const toPx = (v: number) => Math.max(1, Math.min(CANVAS_SIZE - 1, v * scale));
+    const scale = CANVAS_SIZE / Math.max(1, viewSpan);
+    const toPx = (v: number, minV: number) => (v - minV) * scale;
+    const inView = (q: number, r: number) =>
+      q >= viewMinQ - 1 && q <= viewMinQ + viewSpan + 1 && r >= viewMinR - 1 && r <= viewMinR + viewSpan + 1;
 
-    // 1) 배경 & 격자
-    ctx.fillStyle = "#0b131e";
+    // 1) 전략 지형 배경 (깊은 올리브/녹청 대지 톤 + 간선 도로 + 강줄기)
+    const bgGrad = ctx.createRadialGradient(
+      CANVAS_SIZE * 0.5,
+      CANVAS_SIZE * 0.5,
+      10,
+      CANVAS_SIZE * 0.5,
+      CANVAS_SIZE * 0.5,
+      CANVAS_SIZE * 0.75
+    );
+    bgGrad.addColorStop(0, "#1d2d22");
+    bgGrad.addColorStop(1, "#0f1821");
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+
+    // 지형 격자
+    ctx.strokeStyle = "rgba(189, 160, 110, 0.14)";
     ctx.lineWidth = 1;
     for (let i = 1; i < 4; i++) {
       const p = (CANVAS_SIZE / 4) * i;
@@ -69,19 +91,33 @@ export function TacticalBattlefieldMinimap({
       ctx.stroke();
     }
 
-    // 2) 중앙 낙양 기준점 (60, 60)
-    const cx = toPx(mapSize / 2);
-    const cy = toPx(mapSize / 2);
-    ctx.fillStyle = "rgba(251, 191, 36, 0.25)";
+    // 대각선 간선 도로 힌트
+    ctx.strokeStyle = "rgba(214, 188, 134, 0.16)";
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(cx, cy, 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(251, 191, 36, 0.85)";
+    ctx.moveTo(toPx(0, viewMinQ), toPx(0, viewMinR));
+    ctx.lineTo(toPx(mapSize, viewMinQ), toPx(mapSize, viewMinR));
+    ctx.moveTo(toPx(mapSize, viewMinQ), toPx(0, viewMinR));
+    ctx.lineTo(toPx(0, viewMinQ), toPx(mapSize, viewMinR));
     ctx.stroke();
 
+    // 2) 중앙 낙양 기준점 (60, 60)
+    if (inView(mapSize / 2, mapSize / 2)) {
+      const cx = toPx(mapSize / 2, viewMinQ);
+      const cy = toPx(mapSize / 2, viewMinR);
+      ctx.fillStyle = "rgba(251, 191, 36, 0.24)";
+      ctx.beginPath();
+      ctx.arc(cx, cy, localZoom ? 8 : 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.85)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+
     // 3) 점령 타일 (아군 파랑 / 동맹 초록 / 적군 빨강)
+    const tilePx = Math.max(3.5, Math.ceil(scale * 0.95));
     for (const t of tiles) {
-      if (!t.ownerPlayerId) continue;
+      if (!t.ownerPlayerId || !inView(t.q, t.r)) continue;
       if (t.ownerPlayerId === myPlayerId) {
         ctx.fillStyle = "#38bdf8";
       } else if (myAllianceId && t.ownerAllianceId === myAllianceId) {
@@ -89,15 +125,16 @@ export function TacticalBattlefieldMinimap({
       } else {
         ctx.fillStyle = "#f43f5e";
       }
-      const px = toPx(t.q);
-      const py = toPx(t.r);
-      ctx.fillRect(px - 1.5, py - 1.5, 3.2, 3.2);
+      const px = toPx(t.q, viewMinQ);
+      const py = toPx(t.r, viewMinR);
+      ctx.fillRect(px - tilePx * 0.5, py - tilePx * 0.5, tilePx, tilePx);
     }
 
     // 4) 전술 구조물 (요충지 · 화살탑 · 거마)
     for (const st of tacticalStructures) {
-      const px = toPx(st.q);
-      const py = toPx(st.r);
+      if (!inView(st.q, st.r)) continue;
+      const px = toPx(st.q, viewMinQ);
+      const py = toPx(st.r, viewMinR);
       ctx.fillStyle =
         st.owner === "MINE"
           ? "#38bdf8"
@@ -105,62 +142,83 @@ export function TacticalBattlefieldMinimap({
             ? "#fbbf24"
             : "#fb7185";
       ctx.beginPath();
-      ctx.arc(px, py, st.kind === "KEYPOINT" ? 3 : 2.2, 0, Math.PI * 2);
+      ctx.arc(px, py, st.kind === "KEYPOINT" ? (localZoom ? 4.5 : 3) : (localZoom ? 3.2 : 2.2), 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.85)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
 
     // 5) 활성 행군 & 적군 침공 경로
     for (const m of activeMarches) {
       if (m.status !== "MARCHING") continue;
       const isMine = m.playerId === myPlayerId;
-      ctx.strokeStyle = isMine ? "rgba(56, 189, 248, 0.85)" : "rgba(251, 113, 133, 0.9)";
-      ctx.lineWidth = isMine ? 1.4 : 1.8;
+      ctx.strokeStyle = isMine ? "rgba(56, 189, 248, 0.9)" : "rgba(251, 113, 133, 0.95)";
+      ctx.lineWidth = isMine ? 1.5 : 2;
       ctx.beginPath();
-      ctx.moveTo(toPx(m.originQ), toPx(m.originR));
-      ctx.lineTo(toPx(m.targetQ), toPx(m.targetR));
+      ctx.moveTo(toPx(m.originQ, viewMinQ), toPx(m.originR, viewMinR));
+      ctx.lineTo(toPx(m.targetQ, viewMinQ), toPx(m.targetR, viewMinR));
       ctx.stroke();
     }
 
     // 6) 실시간 침공 목표 펄스 링
     for (const r of activeRaids) {
-      const px = toPx(r.targetQ);
-      const py = toPx(r.targetR);
+      if (!inView(r.targetQ, r.targetR)) continue;
+      const px = toPx(r.targetQ, viewMinQ);
+      const py = toPx(r.targetR, viewMinR);
       ctx.strokeStyle = "#fde047";
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(px, py, 6, 0, Math.PI * 2);
+      ctx.arc(px, py, localZoom ? 8 : 6, 0, Math.PI * 2);
       ctx.stroke();
     }
 
     // 7) 최근 전투 좌표 마커
-    if (latestBattleCoord) {
-      const px = toPx(latestBattleCoord.q);
-      const py = toPx(latestBattleCoord.r);
+    if (latestBattleCoord && inView(latestBattleCoord.q, latestBattleCoord.r)) {
+      const px = toPx(latestBattleCoord.q, viewMinQ);
+      const py = toPx(latestBattleCoord.r, viewMinR);
       ctx.strokeStyle = "rgba(251, 191, 36, 0.9)";
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+      ctx.arc(px, py, localZoom ? 6.5 : 4.5, 0, Math.PI * 2);
       ctx.stroke();
     }
 
     // 8) 내 주성 마커
-    const hx = toPx(homeCoord.q);
-    const hy = toPx(homeCoord.r);
-    ctx.fillStyle = "#e0f2fe";
-    ctx.strokeStyle = "#0284c7";
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(hx, hy, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (inView(homeCoord.q, homeCoord.r)) {
+      const hx = toPx(homeCoord.q, viewMinQ);
+      const hy = toPx(homeCoord.r, viewMinR);
+      ctx.fillStyle = "#e0f2fe";
+      ctx.strokeStyle = "#0284c7";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(hx, hy, localZoom ? 5.5 : 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 9) 현재 카메라 뷰포트 사각형 박스 (내가 보고 있는 화면 범위 표시!)
+    const camX = toPx(cameraCoord.q, viewMinQ);
+    const camY = toPx(cameraCoord.r, viewMinR);
+    const boxW = Math.max(18, Math.round(14 * scale));
+    const boxH = Math.max(12, Math.round(9 * scale));
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(camX - boxW * 0.5, camY - boxH * 0.5, boxW, boxH);
   }, [
     expanded,
+    localZoom,
+    viewMinQ,
+    viewMinR,
+    viewSpan,
     mapSize,
     tiles,
     myPlayerId,
     myAllianceId,
     homeCoord.q,
     homeCoord.r,
+    cameraCoord.q,
+    cameraCoord.r,
     tacticalStructures,
     activeMarches,
     activeRaids,
@@ -171,8 +229,8 @@ export function TacticalBattlefieldMinimap({
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    const q = Math.max(0, Math.min(mapSize - 1, Math.round((x / rect.width) * mapSize)));
-    const r = Math.max(0, Math.min(mapSize - 1, Math.round((y / rect.height) * mapSize)));
+    const q = Math.max(0, Math.min(mapSize - 1, Math.round(viewMinQ + (x / rect.width) * viewSpan)));
+    const r = Math.max(0, Math.min(mapSize - 1, Math.round(viewMinR + (y / rect.height) * viewSpan)));
     soundEngine.playClick();
     onJumpToCoord(q, r);
   };
@@ -182,7 +240,7 @@ export function TacticalBattlefieldMinimap({
     : latestBattleCoord;
 
   return (
-    <div className="pointer-events-auto w-[184px] rounded-[6px] border border-[#BDA06E]/70 bg-[#0F151F]/95 text-[10.5px] shadow-[0_8px_24px_rgba(0,0,0,0.82)] backdrop-blur-md">
+    <div className="pointer-events-auto w-[192px] rounded-[6px] border border-[#BDA06E]/75 bg-[#0F151F]/95 text-[10.5px] shadow-[0_8px_24px_rgba(0,0,0,0.82)] backdrop-blur-md">
       <div className="flex items-center justify-between border-b border-[#BDA06E]/30 px-2 py-1.5">
         <button
           type="button"
@@ -201,9 +259,20 @@ export function TacticalBattlefieldMinimap({
             type="button"
             onClick={() => {
               soundEngine.playClick();
+              setLocalZoom((v) => !v);
+            }}
+            className="rounded bg-slate-800 p-1 text-amber-200 hover:bg-slate-700"
+            title={localZoom ? "전체 120×120 지도로 전환" : "주성 주변 36×36 확대로 전환"}
+          >
+            {localZoom ? <ZoomOut className="h-3 w-3" /> : <ZoomIn className="h-3 w-3" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
               onJumpToCoord(homeCoord.q, homeCoord.r);
             }}
-            className="rounded bg-sky-900/70 p-1 text-sky-200 hover:bg-sky-700"
+            className="rounded bg-sky-900/75 p-1 text-sky-200 hover:bg-sky-700"
             title={`주성 (${homeCoord.q},${homeCoord.r})으로 이동`}
           >
             <Home className="h-3 w-3" />
@@ -242,7 +311,7 @@ export function TacticalBattlefieldMinimap({
             width={CANVAS_SIZE}
             height={CANVAS_SIZE}
             onClick={handleCanvasClick}
-            className="block h-[168px] w-[168px] cursor-crosshair rounded border border-white/15"
+            className="block h-[176px] w-[176px] cursor-crosshair rounded border border-white/20"
             title="클릭한 좌표로 2.5D 카메라 즉시 이동"
           />
           <div className="mt-1.5 flex items-center justify-between text-[9.5px] text-slate-300">
@@ -254,6 +323,9 @@ export function TacticalBattlefieldMinimap({
             </span>
             <span className="flex items-center gap-1">
               <span className="inline-block h-2 w-2 rounded-full bg-amber-400" />요충지
+            </span>
+            <span className="font-mono text-[9px] text-amber-200/90">
+              {localZoom ? "36×36" : "120×120"}
             </span>
           </div>
         </div>

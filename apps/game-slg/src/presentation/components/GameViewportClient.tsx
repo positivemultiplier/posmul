@@ -1183,6 +1183,10 @@ export function GameViewportClient({
   const [soloAiRaids, setSoloAiRaids] = useState<ReadonlyArray<SoloAiRaidMarch>>([]);
   const [soloAiLogs, setSoloAiLogs] = useState<ReadonlyArray<SoloAiLogEntry>>([]);
   const [soloAiNowMs, setSoloAiNowMs] = useState<number>(() => Date.now());
+  const [worldCameraCoord, setWorldCameraCoord] = useState<{ readonly q: number; readonly r: number }>(() => ({
+    q: initialSnapshot.myPlayer?.homeQ ?? 60,
+    r: initialSnapshot.myPlayer?.homeR ?? 60,
+  }));
   const soloRaidSeqRef = useRef<number>(0);
   const soloAutoTickCountRef = useRef<number>(0);
 
@@ -1367,6 +1371,19 @@ export function GameViewportClient({
           }));
         }
       }
+      setLiveClashBursts((curr) => [
+        ...curr.filter((b) => b.endMs > nowMs),
+        {
+          id: `solo-clash-${nowMs}-${raid.id}`,
+          q: raid.targetQ,
+          r: raid.targetR,
+          startMs: nowMs,
+          endMs: nowMs + 2800,
+          damageText: `-${outcome.attackerLoss.toLocaleString()}`,
+          streakText: outcome.defenderWon ? "🛡️ 방어 대승!" : "🔥 전선 피습!",
+          isMusou: outcome.defenderWon,
+        },
+      ]);
       setLocalFloatingTexts((curr) => [
         ...curr.filter((ft) => ft.endMs > nowMs),
         {
@@ -2766,13 +2783,33 @@ export function GameViewportClient({
       myHomeCoord: relocationState.homeCoord,
       activePlotCoord: relocationState.activePlot,
     });
-    const enemyKeys = Object.keys(soloEnemyTileKeys);
-    if (enemyKeys.length === 0) return base;
-    return base.map((t) =>
-      soloEnemyTileKeys[`${t.q},${t.r}`]
-        ? { ...t, ownerPlayerId: "ai-rival-cao", ownerAllianceId: "ai-alliance-cao" }
-        : t
-    );
+    const enemyEntries = Object.entries(soloEnemyTileKeys);
+    if (enemyEntries.length === 0) return base;
+    const seen = new Set<string>();
+    const mapped = base.map((t) => {
+      const key = `${t.q},${t.r}`;
+      if (soloEnemyTileKeys[key]) {
+        seen.add(key);
+        return { ...t, ownerPlayerId: "ai-rival-cao", ownerAllianceId: "ai-alliance-cao" };
+      }
+      return t;
+    });
+    for (const [key, pt] of enemyEntries) {
+      if (seen.has(key)) continue;
+      mapped.push({
+        seasonId: snapshot.season.id,
+        q: pt.q,
+        r: pt.r,
+        terrain: "PLAIN",
+        resourceType: null,
+        resourceLevel: 2,
+        ownerPlayerId: "ai-rival-cao",
+        ownerAllianceId: "ai-alliance-cao",
+        cityId: null,
+        garrisonPower: 1200,
+      });
+    }
+    return mapped;
   }, [
     // eslint-disable-next-line react-hooks/exhaustive-deps
     threeLaneStreamWindow.key,
@@ -3895,6 +3932,7 @@ export function GameViewportClient({
             setSelectedCoord(null);
             setSelectedStructure(st);
           }}
+          onCameraCoordChange={(q, r) => setWorldCameraCoord({ q, r })}
           onBanditRaidReward={(payload) => {
             const nowMs = Date.now();
             if (payload.victory && payload.reward) {
@@ -4306,6 +4344,7 @@ export function GameViewportClient({
             q: snapshot.myPlayer?.homeQ ?? 60,
             r: snapshot.myPlayer?.homeR ?? 60,
           }}
+          cameraCoord={worldCameraCoord}
           tacticalStructures={tacticalStructures}
           activeMarches={combinedActiveMarches}
           activeRaids={soloAiRaids}
@@ -4489,7 +4528,7 @@ export function GameViewportClient({
       {/* 토스트 알림 (z-[90] · 좌표 클릭 시 해당 전투/이벤트 현장으로 즉시 이동!) */}
       {toast && (
         <div
-          className={`pointer-events-auto fixed left-1/2 top-[116px] z-[90] -translate-x-1/2 rounded-xl border px-4 py-2 text-xs font-bold shadow-xl backdrop-blur-md sm:top-[120px] ${
+          className={`pointer-events-auto fixed left-1/2 top-[54px] z-[90] max-w-[46vw] -translate-x-1/2 truncate rounded-full border px-3.5 py-1.5 text-[11px] font-bold shadow-xl backdrop-blur-md ${
             toast.type === "ok"
               ? "border-emerald-400/50 bg-emerald-950/92 text-emerald-200"
               : "border-red-400/50 bg-red-950/92 text-red-200"

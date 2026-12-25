@@ -34,7 +34,7 @@ export function ProfessionAndStratagemBar({
 
   return (
     <>
-      <div className="pointer-events-auto fixed left-16 top-[88px] z-[24] flex flex-wrap items-center gap-1.5">
+      <div className="pointer-events-auto fixed left-3 top-[54px] z-[24] flex flex-wrap items-center gap-1.5">
         {/* 6대 직업 선택 버튼 */}
         <button
           type="button"
