@@ -10,6 +10,7 @@ import type {
 import type { AtmosphereMode, MapZoomTier } from "../canvas/HexMapCanvas";
 import type { LiveClashBurstEvent } from "../canvas/live-battle-march-overlay";
 import type { ZoomCommand } from "../components/MapControlWidget";
+import { ContinentResourceSearchPopover } from "./ContinentResourceSearchPopover";
 import {
   ContinentStrategicOverlay,
   type ProjectedGateOverlay,
@@ -38,10 +39,19 @@ import {
   type DiamondMapFilters,
 } from "./diamond-world-map";
 import {
+  CONTINENT_LANDMARKS,
+  getTileInfo,
   SEASON_BIOMES,
   type AllianceOwner,
   type SeasonBiomeId,
 } from "./heightmap-generator";
+import {
+  buildHybridReservedTileSet,
+  findNearestHybridResourceTile,
+  sampleHybridResourceAtTile,
+  type HybridFootprintAnchor,
+  type HybridResourceKind,
+} from "./hybrid-sprite-policy";
 import {
   preloadHybridSprites,
   renderHybridSpriteLayer,
@@ -225,6 +235,16 @@ export function ContinentWorldCanvas({
   }, [seasonGates]);
   const hybridGatesRef = useRef(hybridGates);
   hybridGatesRef.current = hybridGates;
+  const [showResourceLevels, setShowResourceLevels] = useState(true);
+  const [showSupplyRange, setShowSupplyRange] = useState(true);
+  const [highlightedTile, setHighlightedTile] = useState<{ readonly gx: number; readonly gz: number } | null>(null);
+  const showResourceLevelsRef = useRef(showResourceLevels);
+  showResourceLevelsRef.current = showResourceLevels;
+  const showSupplyRangeRef = useRef(showSupplyRange);
+  showSupplyRangeRef.current = showSupplyRange;
+  const highlightedTileRef = useRef(highlightedTile);
+  highlightedTileRef.current = highlightedTile;
+  const lastSearchCursorRef = useRef<{ key: string; index: number }>({ key: "", index: 0 });
   const zoneSummary = useMemo(() => computeUnlockedZoneSummary(seasonGates), [seasonGates]);
 
   const myAllianceId = useMemo(() => {
@@ -263,6 +283,9 @@ export function ContinentWorldCanvas({
             biome: biomeConfig,
             playerCastles: hybridPlayerCastlesRef.current,
             gates: hybridGatesRef.current,
+            showResourceLevels: showResourceLevelsRef.current,
+            showSupplyRange: showSupplyRangeRef.current,
+            highlightedTile: highlightedTileRef.current,
           });
         },
         onTelemetry: (t) => {
@@ -532,6 +555,54 @@ export function ContinentWorldCanvas({
     }
   };
 
+  const handleSearchResource = (kind: HybridResourceKind, level: number): string | null => {
+    const engine = engineRef.current;
+    if (!engine) return null;
+    const biomeConfig = SEASON_BIOMES[biomeId];
+    const myCastle = hybridPlayerCastlesRef.current.find((pc) => pc.isMine);
+    const originGx = myCastle ? myCastle.gx : cameraCoord[0];
+    const originGz = myCastle ? myCastle.gz : cameraCoord[1];
+    const anchors: HybridFootprintAnchor[] = [
+      ...CONTINENT_LANDMARKS.map((lm) => ({
+        gx: lm.gx,
+        gz: lm.gz,
+        kind: (lm.kind === "CAPITAL" ? "CAPITAL" : lm.kind === "BRIDGE" ? "BRIDGE" : "FORTRESS") as HybridFootprintAnchor["kind"],
+      })),
+      ...hybridPlayerCastlesRef.current.map((pc) => ({ gx: pc.gx, gz: pc.gz, kind: "PLAYER_CASTLE" as const })),
+      ...hybridGatesRef.current.map((g) => ({ gx: g.gx, gz: g.gz, kind: "GATE" as const })),
+    ];
+    const reserved = buildHybridReservedTileSet(anchors);
+    const emptyOwners = new Map<number, AllianceOwner>();
+    const searchKey = `${kind}:${level}`;
+    const nextIdx = lastSearchCursorRef.current.key === searchKey ? lastSearchCursorRef.current.index + 1 : 0;
+    const found = findNearestHybridResourceTile({
+      originGx,
+      originGz,
+      kind,
+      level,
+      maxRadius: 110,
+      matchIndex: nextIdx,
+      sampleTile: (gx, gz) => {
+        const tile = getTileInfo(gx, gz, biomeConfig, emptyOwners);
+        const nearHome = hybridPlayerCastlesRef.current.some(
+          (pc) => Math.abs(pc.gx - gx) <= 4 && Math.abs(pc.gz - gz) <= 4
+        );
+        return sampleHybridResourceAtTile(tile, biomeConfig, reserved, nearHome);
+      },
+    });
+    const kindName = kind === "GRAIN" ? "식량" : kind === "TIMBER" ? "목재" : kind === "STONE" ? "석재" : "철광";
+    if (!found) {
+      return `주변에서 ${kindName} ${level}레벨을 찾지 못했습니다.`;
+    }
+    lastSearchCursorRef.current = { key: searchKey, index: nextIdx };
+    setHighlightedTile({ gx: found.gx, gz: found.gz });
+    highlightedTileRef.current = { gx: found.gx, gz: found.gz };
+    engine.jumpToTile(found.gx, found.gz, true);
+    engine.setZoomDistance(30);
+    engine.requestRedraw();
+    return `${kindName} Lv.${level} (${found.gx}, ${found.gz}) · 거리 ${Math.round(found.distance)}칸`;
+  };
+
   return (
     <div className="relative h-full w-full overflow-hidden bg-stone-950 select-none">
       <canvas
@@ -668,6 +739,25 @@ export function ContinentWorldCanvas({
             </div>
           ))}
         </div>
+      )}
+
+      {/* Cheonha-style Resource Search & Land Display Toggle Popover */}
+      {telemetry.zoomStage < 6 && (
+        <ContinentResourceSearchPopover
+          showResourceLevels={showResourceLevels}
+          showSupplyRange={showSupplyRange}
+          onToggleResourceLevels={(next) => {
+            setShowResourceLevels(next);
+            showResourceLevelsRef.current = next;
+            engineRef.current?.requestRedraw();
+          }}
+          onToggleSupplyRange={(next) => {
+            setShowSupplyRange(next);
+            showSupplyRangeRef.current = next;
+            engineRef.current?.requestRedraw();
+          }}
+          onSearchResource={handleSearchResource}
+        />
       )}
 
       {/* P2 & P3: Season 1 256x256 Border, Gate/Bridge Siege, Alliance Rally, 3-Day Donation Trigger & Graphics Quality */}

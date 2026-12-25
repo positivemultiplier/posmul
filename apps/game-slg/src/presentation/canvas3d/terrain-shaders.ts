@@ -183,9 +183,11 @@ void main() {
     (strata - 0.5) * bumpStrength + (pbrDet.r - 0.5) * bumpStrength * 0.55
   ));
 
-  // Layer 1: Lush grass with organic meadow & 512px PBR blade-clump grain
-  vec3 grass = mix(uGrassA, uGrassB, smoothstep(0.28, 0.76, macroNoise));
-  grass *= (0.86 + 0.20 * medNoise + 0.14 * pbrDet.r);
+  // Layer 1: Natural Cheonha-style lush meadow with broad sunlit/olive mottling & PBR grass grain
+  float meadowPatch = fbm(vWorldPos.xz * 0.032 + vec2(11.4, -7.2));
+  vec3 grass = mix(uGrassA, uGrassB, smoothstep(0.24, 0.78, macroNoise * 0.55 + meadowPatch * 0.45));
+  grass = mix(grass, grass * vec3(1.09, 1.07, 0.88), smoothstep(0.58, 0.82, meadowPatch) * 0.42);
+  grass *= (0.84 + 0.22 * medNoise + 0.14 * pbrDet.r);
 
   // Layer 2: Ochre soil & lane roads
   float dirtMask = smoothstep(0.55, 0.78, fbm(vWorldPos.xz * 0.08 + vec2(4.2, 1.7)))
@@ -215,8 +217,8 @@ void main() {
   vec3 sunDir = normalize(uSunDir);
   float ndotl = max(dot(microN, sunDir), 0.0);
   float shadow = sampleShadow(vLightSpacePos, ndotl);
-  float cloud = fbm(vWorldPos.xz * 0.022 + vec2(uTime * 0.016, uTime * 0.009));
-  float cloudShadow = mix(0.88, 1.0, smoothstep(0.46, 0.68, 1.0 - cloud));
+  float cloud = fbm(vWorldPos.xz * 0.020 + vec2(uTime * 0.014, uTime * 0.008));
+  float cloudShadow = mix(0.82, 1.03, smoothstep(0.42, 0.70, 1.0 - cloud));
 
   vec3 skyAmbient = mix(vec3(0.18, 0.23, 0.31), vec3(0.42, 0.48, 0.54), baseN.y * 0.5 + 0.5) * mix(0.84, 1.08, pbrDet.a);
   vec3 sunColor = vec3(1.14, 1.05, 0.90);

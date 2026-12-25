@@ -157,3 +157,72 @@ export function sampleHybridResourceAtTile(
 
   return { kind, level: Math.min(10, Math.max(1, level)) };
 }
+
+export interface HybridResourceSearchResult {
+  readonly gx: number;
+  readonly gz: number;
+  readonly kind: HybridResourceKind;
+  readonly level: number;
+  readonly distance: number;
+}
+
+/**
+ * Spirals outward from (originGx, originGz) to find the N-th nearest resource tile
+ * matching the requested kind and level. Supports repeated clicks cycling to next match.
+ */
+export function findNearestHybridResourceTile(params: {
+  readonly originGx: number;
+  readonly originGz: number;
+  readonly kind: HybridResourceKind;
+  readonly level: number;
+  readonly maxRadius?: number;
+  readonly matchIndex?: number;
+  readonly sampleTile: (gx: number, gz: number) => HybridResourcePlacement | null;
+}): HybridResourceSearchResult | null {
+  const {
+    originGx,
+    originGz,
+    kind,
+    level,
+    maxRadius = 96,
+    matchIndex = 0,
+    sampleTile,
+  } = params;
+  const matches: HybridResourceSearchResult[] = [];
+  const targetCount = Math.max(1, matchIndex + 1);
+
+  for (let r = 1; r <= maxRadius; r++) {
+    const ringMatches: HybridResourceSearchResult[] = [];
+    for (let dx = -r; dx <= r; dx++) {
+      const candidates: Array<readonly [number, number]> =
+        Math.abs(dx) === r
+          ? Array.from({ length: r * 2 + 1 }, (_, i) => [originGx + dx, originGz - r + i] as const)
+          : [
+              [originGx + dx, originGz - r] as const,
+              [originGx + dx, originGz + r] as const,
+            ];
+      for (const [gx, gz] of candidates) {
+        if (gx < 0 || gx >= CONTINENT_GRID_COUNT || gz < 0 || gz >= CONTINENT_GRID_COUNT) continue;
+        const res = sampleTile(gx, gz);
+        if (!res || res.kind !== kind || res.level !== level) continue;
+        ringMatches.push({
+          gx,
+          gz,
+          kind: res.kind,
+          level: res.level,
+          distance: Math.hypot(gx - originGx, gz - originGz),
+        });
+      }
+    }
+    if (ringMatches.length > 0) {
+      ringMatches.sort((a, b) => a.distance - b.distance);
+      matches.push(...ringMatches);
+      if (matches.length >= targetCount) {
+        return matches[matchIndex] ?? matches[0] ?? null;
+      }
+    }
+  }
+
+  if (matches.length === 0) return null;
+  return matches[matchIndex % matches.length] ?? matches[0] ?? null;
+}

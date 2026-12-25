@@ -153,7 +153,7 @@ export class WebGL2TerrainEngine {
 
   private sunAzimuthDeg = 42;
   private sunElevationDeg = 34;
-  private gridOpacity = 0.42;
+  private gridOpacity = 0.22;
   private showAllianceOverlay = true;
 
   private hoverTile: [number, number] = [-1, -1];

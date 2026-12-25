@@ -1,6 +1,7 @@
 import { SEASON_BIOMES, getTileInfo, tileKey } from "../heightmap-generator";
 import {
   buildHybridReservedTileSet,
+  findNearestHybridResourceTile,
   getHybridFootprintCoords,
   getHybridFootprintSize,
   sampleHybridResourceAtTile,
@@ -76,5 +77,37 @@ describe("Hybrid 2.5D Sprite Footprint & Resource Masking Policy", () => {
     const ratio = placed / eligible;
     expect(ratio).toBeGreaterThan(0.48);
     expect(ratio).toBeLessThan(0.72);
+  });
+
+  it("finds nearest matching resource tile by kind and level and supports cycling matches", () => {
+    const emptyOwners = new Map();
+    const emptyReserved = new Set<number>();
+    const sampleTile = (gx: number, gz: number) =>
+      sampleHybridResourceAtTile(getTileInfo(gx, gz, biome, emptyOwners), biome, emptyReserved, false);
+
+    const first = findNearestHybridResourceTile({
+      originGx: 512,
+      originGz: 512,
+      kind: "IRON",
+      level: 8,
+      maxRadius: 45,
+      matchIndex: 0,
+      sampleTile,
+    });
+    const second = findNearestHybridResourceTile({
+      originGx: 512,
+      originGz: 512,
+      kind: "IRON",
+      level: 8,
+      maxRadius: 45,
+      matchIndex: 1,
+      sampleTile,
+    });
+    expect(first).not.toBeNull();
+    expect(first?.kind).toBe("IRON");
+    expect(first?.level).toBe(8);
+    expect(second).not.toBeNull();
+    expect(second!.distance).toBeGreaterThanOrEqual(first!.distance);
+    expect(second!.gx !== first!.gx || second!.gz !== first!.gz).toBe(true);
   });
 });

@@ -38,6 +38,9 @@ export interface HybridSpriteRenderOptions {
   readonly biome: SeasonBiomeConfig;
   readonly playerCastles: ReadonlyArray<HybridPlayerCastleInput>;
   readonly gates: ReadonlyArray<HybridGateInput>;
+  readonly showResourceLevels?: boolean;
+  readonly showSupplyRange?: boolean;
+  readonly highlightedTile?: { readonly gx: number; readonly gz: number } | null;
 }
 
 type SpriteAssetId =
@@ -127,13 +130,6 @@ interface DrawItem {
   readonly footprintQuad?: FootprintQuad;
 }
 
-const RESOURCE_BADGE_BG: Record<HybridResourceKind, string> = {
-  GRAIN: "rgba(180, 128, 22, 0.90)",
-  TIMBER: "rgba(22, 118, 62, 0.90)",
-  STONE: "rgba(92, 98, 110, 0.90)",
-  IRON: "rgba(56, 86, 138, 0.90)",
-};
-
 const EMPTY_OWNERS = new Map<number, AllianceOwner>();
 
 /**
@@ -193,7 +189,9 @@ export function renderHybridSpriteLayer(
   if (cam.zoomStage >= 6) return;
 
   const showResources = cam.zoomDistance <= 58;
-  const { biome, playerCastles, gates } = options;
+  const showResourceLevels = options.showResourceLevels ?? true;
+  const showSupplyRange = options.showSupplyRange ?? false;
+  const { biome, playerCastles, gates, highlightedTile } = options;
   const { tileW, tileH } = metrics;
 
   // Build reserved footprint set (5x5 capitals, 3x3 fortresses, 2x2 player castles & gates)
@@ -212,6 +210,40 @@ export function renderHybridSpriteLayer(
     anchors.push({ gx: g.gx, gz: g.gz, kind: "GATE" });
   }
   const reservedTileSet = buildHybridReservedTileSet(anchors);
+
+  // Pass 0: Optional supply range dashed boundary around player's own main castle
+  if (showSupplyRange) {
+    const myCastle = playerCastles.find((pc) => pc.isMine);
+    if (myCastle) {
+      const supplyR = 6;
+      const supplyProj = projectFootprintQuad(
+        engine,
+        Math.max(0, myCastle.gx - supplyR),
+        Math.min(CONTINENT_GRID_COUNT - 1, myCastle.gx + 1 + supplyR),
+        Math.max(0, myCastle.gz - supplyR),
+        Math.min(CONTINENT_GRID_COUNT - 1, myCastle.gz + 1 + supplyR),
+        "rgba(241, 245, 249, 0.72)",
+        "rgba(255, 255, 255, 0.03)"
+      );
+      if (supplyProj.visible) {
+        const q = supplyProj.quad;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(q.north.x, q.north.y);
+        ctx.lineTo(q.east.x, q.east.y);
+        ctx.lineTo(q.south.x, q.south.y);
+        ctx.lineTo(q.west.x, q.west.y);
+        ctx.closePath();
+        ctx.fillStyle = q.fillStyle;
+        ctx.fill();
+        ctx.setLineDash([8, 6]);
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = q.borderStroke;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
 
   const drawItems: DrawItem[] = [];
   const margin = Math.max(140, tileW * 3.5);
@@ -251,7 +283,6 @@ export function renderHybridSpriteLayer(
       continue;
     }
 
-    // Compensate ~10% transparent PNG side margins so castle walls touch exact footprint edges
     const widthPx = footprintW * (isCapital ? 1.08 : isBridge ? 1.04 : 1.08);
     drawItems.push({
       sortY: quad.south.y,
@@ -324,7 +355,6 @@ export function renderHybridSpriteLayer(
     ) {
       continue;
     }
-    // main-castle.png has ~10% transparent side padding -> 1.12x makes walls kiss the 2x2 diamond corners
     const widthPx = footprintW * 1.12;
     drawItems.push({
       sortY: quad.south.y,
@@ -341,7 +371,7 @@ export function renderHybridSpriteLayer(
     });
   }
 
-  // 4) Deterministic 1x1 Resource Tiles (full 16:9 coverage, masked under all 5x5 / 3x3 / 2x2 structures)
+  // 4) Deterministic 1x1 Resource Tiles (Cheonha-style progressive density: Lv.1-3 compact, Lv.7-10 full diorama)
   if (showResources) {
     const scanRadius = Math.min(36, Math.max(16, Math.ceil(cam.zoomDistance * 0.78)));
     const minGx = Math.max(0, cam.cameraGx - scanRadius);
@@ -362,12 +392,13 @@ export function renderHybridSpriteLayer(
         if (!p.visible || p.x < -64 || p.x > cssW + 64 || p.y < -64 || p.y > cssH + 64) {
           continue;
         }
-        const levelScaleMult = res.level >= 7 ? 1.06 : res.level >= 4 ? 1.01 : 0.94;
+        // Progressive visual density: low-level tiles stay compact & airy; high-level tiles fill the diamond richly
+        const levelScaleMult = res.level >= 7 ? 1.12 : res.level >= 4 ? 0.94 : 0.76;
         const widthPx = Math.min(
-          tileW * 0.88,
+          tileW * 0.90,
           tileW * RESOURCE_WIDTH_MULT[res.kind] * levelScaleMult
         );
-        const groundY = p.y + tileH * 0.32;
+        const groundY = p.y + tileH * (res.level >= 7 ? 0.34 : 0.28);
         const hash = Math.abs(gx * 31 + gz * 17);
         drawItems.push({
           sortY: groundY,
@@ -402,6 +433,35 @@ export function renderHybridSpriteLayer(
     ctx.stroke();
   }
 
+  // Pass A2: Search-highlighted target tile (Cheonha-style warm amber translucent diamond!)
+  if (highlightedTile) {
+    const hlProj = projectFootprintQuad(
+      engine,
+      highlightedTile.gx,
+      highlightedTile.gx,
+      highlightedTile.gz,
+      highlightedTile.gz,
+      "rgba(251, 191, 36, 0.96)",
+      "rgba(245, 158, 11, 0.34)"
+    );
+    if (hlProj.visible) {
+      const q = hlProj.quad;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(q.north.x, q.north.y);
+      ctx.lineTo(q.east.x, q.east.y);
+      ctx.lineTo(q.south.x, q.south.y);
+      ctx.lineTo(q.west.x, q.west.y);
+      ctx.closePath();
+      ctx.fillStyle = q.fillStyle;
+      ctx.fill();
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = q.borderStroke;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   // Pass B: Depth-sorted sprites back-to-front by ground contact Y
   drawItems.sort((a, b) => a.sortY - b.sortY);
 
@@ -416,7 +476,7 @@ export function renderHybridSpriteLayer(
       const h = item.heightPx;
 
       if (lv >= 7) {
-        const glowR = tileW * 0.36;
+        const glowR = tileW * 0.38;
         const grad = ctx.createRadialGradient(
           item.x,
           item.tileCenterY,
@@ -425,15 +485,15 @@ export function renderHybridSpriteLayer(
           item.tileCenterY,
           glowR
         );
-        grad.addColorStop(0, "rgba(251, 191, 36, 0.34)");
+        grad.addColorStop(0, "rgba(251, 191, 36, 0.30)");
         grad.addColorStop(1, "rgba(251, 191, 36, 0.0)");
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(item.x, item.tileCenterY, glowR, 0, Math.PI * 2);
         ctx.fill();
 
-        const subW = w * 0.46;
-        const subH = h * 0.46;
+        const subW = w * 0.44;
+        const subH = h * 0.44;
         ctx.drawImage(
           cached.img,
           item.x - w * 0.13 - subW * MUSE_PROP_ANCHOR_X,
@@ -449,12 +509,12 @@ export function renderHybridSpriteLayer(
           subH
         );
       } else if (lv >= 4) {
-        const subW = w * 0.46;
-        const subH = h * 0.46;
+        const subW = w * 0.42;
+        const subH = h * 0.42;
         ctx.drawImage(
           cached.img,
           item.x - w * 0.11 - subW * MUSE_PROP_ANCHOR_X,
-          item.groundY - tileH * 0.12 - subH * item.anchorY,
+          item.groundY - tileH * 0.11 - subH * item.anchorY,
           subW,
           subH
         );
@@ -482,24 +542,22 @@ export function renderHybridSpriteLayer(
         );
       }
 
-      if (tileW >= 34) {
-        const kind = item.assetId as HybridResourceKind;
-        const badgeR = Math.max(6.2, Math.min(9.5, tileW * (lv >= 7 ? 0.115 : 0.10)));
+      // Cheonha-style clean borderless white/gold serif level numbers (toggleable via search panel)
+      if (showResourceLevels && tileW >= 32) {
+        const fontSize = Math.max(11, Math.min(18, Math.round(tileW * (lv >= 7 ? 0.22 : 0.19))));
         const bx = item.x;
         const by = item.tileCenterY + tileH * 0.34;
-        ctx.beginPath();
-        ctx.arc(bx, by, badgeR, 0, Math.PI * 2);
-        ctx.fillStyle = RESOURCE_BADGE_BG[kind];
-        ctx.fill();
-        ctx.lineWidth = lv >= 7 ? 1.8 : 1.2;
-        ctx.strokeStyle = lv >= 7 ? "rgba(253, 224, 71, 0.98)" : "rgba(255, 245, 210, 0.82)";
-        ctx.stroke();
-
-        ctx.font = `700 ${Math.round(badgeR * 1.15)}px ui-serif, Georgia, serif`;
+        ctx.save();
+        ctx.font = `600 ${fontSize}px ui-serif, Georgia, "Times New Roman", serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillStyle = lv >= 7 ? "#fef08a" : "#fffbeb";
-        ctx.fillText(String(lv), bx, by + 0.5);
+        ctx.shadowColor = "rgba(0, 0, 0, 0.92)";
+        ctx.shadowBlur = 4;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 1.2;
+        ctx.fillStyle = lv >= 7 ? "#fef08a" : "rgba(255, 255, 255, 0.92)";
+        ctx.fillText(String(lv), bx, by);
+        ctx.restore();
       }
       continue;
     }
