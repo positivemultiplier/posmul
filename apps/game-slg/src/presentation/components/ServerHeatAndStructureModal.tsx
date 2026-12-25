@@ -1,0 +1,191 @@
+"use client";
+
+import { useState } from "react";
+import { Flame, Shield, Swords, X } from "lucide-react";
+import {
+  evaluateServerHeatMilestone,
+  SERVER_HEAT_TIERS,
+  type TacticalStructureEntity,
+} from "@/domain/services/battlefield-structures";
+import { soundEngine } from "../assets/sound-engine";
+
+interface ServerHeatPillProps {
+  readonly heatScore: number;
+}
+
+/**
+ * 「천하의 명성」 서버 열기치 + PosMul PMC 기부 마일스톤 HUD 필 & 모달
+ */
+export function ServerHeatPill({ heatScore }: ServerHeatPillProps) {
+  const [open, setOpen] = useState(false);
+  const evalHeat = evaluateServerHeatMilestone(heatScore);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          soundEngine.playClick();
+          setOpen(true);
+        }}
+        className="pointer-events-auto fixed right-14 top-[56px] z-[24] flex items-center gap-1.5 rounded-full border border-orange-400/70 bg-stone-950/88 px-3 py-1 text-[10.5px] font-black text-orange-100 shadow-lg backdrop-blur-sm transition hover:bg-orange-950/85"
+        title="천하의 명성 서버 열기치 · PosMul 기부 마일스톤 보기"
+      >
+        <Flame className="h-3.5 w-3.5 text-orange-400" />
+        <span>열기 {(evalHeat.heatScore / 10_000).toLocaleString()}만</span>
+        <span className="rounded bg-emerald-900/80 px-1.5 py-0.5 text-[9.5px] text-emerald-200">
+          명예 +{evalHeat.allianceHonorBonusPct}%
+        </span>
+      </button>
+
+      {open && (
+        <div className="pointer-events-auto fixed inset-0 z-[70] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-lg border border-orange-400/60 bg-[#141B24]/98 p-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+              <div>
+                <h2 className="flex items-center gap-1.5 text-base font-black text-orange-200">
+                  <Flame className="h-4 w-4 text-orange-400" />
+                  천하의 명성 · 서버 열기치 & PosMul 기부 연동
+                </h2>
+                <p className="text-[11px] text-slate-300">
+                  개척·교전·요충지 점령·계책 사용 열기가 쌓일수록 동맹 명예와 실제 기부 풀이 함께 증가합니다.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="rounded p-1 text-slate-300 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-3 rounded-md border border-orange-400/35 bg-orange-950/30 p-3">
+              <div className="flex items-center justify-between text-xs font-bold text-orange-100">
+                <span>현재 서버 열기치: {(evalHeat.heatScore / 10_000).toLocaleString()}만</span>
+                <span className="text-emerald-300">
+                  누적 기부 풀: {evalHeat.pmcDonationPool.toLocaleString()} PMC
+                </span>
+              </div>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="h-full bg-gradient-to-r from-orange-500 via-amber-400 to-emerald-400 transition-all"
+                  style={{ width: `${evalHeat.progressPct}%` }}
+                />
+              </div>
+              <div className="mt-1 text-right text-[10px] text-slate-300">
+                {evalHeat.nextTier
+                  ? `다음 목표 ${evalHeat.nextTier.label}까지 ${evalHeat.progressPct}%`
+                  : "최종 5단계(1억) 달성 완료!"}
+              </div>
+            </div>
+
+            <div className="mt-3 space-y-1.5">
+              {SERVER_HEAT_TIERS.map((tier) => {
+                const reached = evalHeat.heatScore >= tier.threshold;
+                return (
+                  <div
+                    key={tier.tier}
+                    className={`flex items-center justify-between rounded border px-3 py-1.5 text-xs ${
+                      reached
+                        ? "border-emerald-400/60 bg-emerald-950/40 text-emerald-100"
+                        : "border-white/10 bg-slate-900/70 text-slate-300"
+                    }`}
+                  >
+                    <span className="font-bold">
+                      {reached ? "✅" : "⬜"} {tier.tier}단계 · {tier.label}
+                    </span>
+                    <span className="font-mono text-[11px]">
+                      동맹 명예 +{tier.allianceHonorBonusPct}% · 기부 {tier.pmcDonationPool.toLocaleString()} PMC
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+interface TacticalStructurePopoverProps {
+  readonly structure: TacticalStructureEntity;
+  readonly onAction: (structure: TacticalStructureEntity) => void;
+  readonly onClose: () => void;
+}
+
+/**
+ * 2.5D 맵 위 [요충지 / 화살탑 / 거마 / 전진 부지] 클릭 시 전술 작전 카드
+ */
+export function TacticalStructurePopover({
+  structure,
+  onAction,
+  onClose,
+}: TacticalStructurePopoverProps) {
+  const isKeypoint = structure.kind === "KEYPOINT";
+  const isMine = structure.owner === "MINE";
+  const actionLabel = isMine
+    ? "보급 거점 활성화 중"
+    : isKeypoint
+      ? "⚔️ 요충지 즉시 점령"
+      : "🔥 전술 구조물 파괴";
+
+  return (
+    <div className="pointer-events-auto fixed bottom-[86px] left-1/2 z-[36] w-[92vw] max-w-md -translate-x-1/2 rounded-md border border-[#BDA06E]/80 bg-[#151D27]/96 p-3.5 shadow-2xl backdrop-blur-md">
+      <div className="flex items-center justify-between border-b border-white/10 pb-2">
+        <div className="flex items-center gap-2">
+          <span className="text-base">
+            {isKeypoint ? "🏯" : structure.kind === "ARROW_TOWER" ? "🏹" : structure.kind === "CHEVAUX" ? "🚧" : "⛺"}
+          </span>
+          <div>
+            <div className="text-sm font-black text-[#FFF3D1]">
+              {structure.name}{" "}
+              <span className="font-mono text-[11px] text-amber-300">
+                ({structure.q}, {structure.r})
+              </span>
+            </div>
+            <div className="text-[10px] font-bold text-sky-300">
+              {isMine ? "내 영지 보급 거점" : isKeypoint ? "중립 요충지 · 선전포고 불필요" : "동탁군 야외 전술 시설"}
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      <p className="mt-2 text-[11.5px] leading-relaxed text-slate-200">
+        {structure.ruleSummary}
+      </p>
+
+      <div className="mt-2.5 flex items-center justify-between rounded bg-slate-900/80 px-2.5 py-1.5 text-[11px]">
+        <span className="flex items-center gap-1 text-slate-300">
+          <Shield className="h-3.5 w-3.5 text-amber-300" />
+          내구/수비: {structure.hp.toLocaleString()} / {structure.maxHp.toLocaleString()}
+        </span>
+        <span className="font-mono font-bold text-emerald-300">
+          보상 +{structure.rewardAmount.toLocaleString()}
+        </span>
+      </div>
+
+      {!isMine && (
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playWarDrum();
+            onAction(structure);
+          }}
+          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded border border-amber-300/80 bg-gradient-to-r from-rose-700 to-amber-700 py-2 text-xs font-black text-white shadow-lg transition hover:brightness-110"
+        >
+          <Swords className="h-3.5 w-3.5" />
+          {actionLabel}
+        </button>
+      )}
+    </div>
+  );
+}

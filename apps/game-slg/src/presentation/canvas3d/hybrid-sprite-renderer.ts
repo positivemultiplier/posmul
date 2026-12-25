@@ -16,6 +16,7 @@ import {
   type HybridFootprintAnchor,
   type HybridResourceKind,
 } from "./hybrid-sprite-policy";
+import type { TacticalStructureEntity } from "@/domain/services/battlefield-structures";
 import type { WebGL2TerrainEngine } from "./webgl2-terrain-engine";
 
 export interface HybridPlayerCastleInput {
@@ -57,6 +58,7 @@ export interface HybridSpriteRenderOptions {
   readonly gates: ReadonlyArray<HybridGateInput>;
   readonly ownedTiles?: ReadonlyArray<HybridOwnedTileInput>;
   readonly banditCamps?: ReadonlyArray<HybridBanditCampInput>;
+  readonly tacticalStructures?: ReadonlyArray<TacticalStructureEntity>;
   readonly showResourceLevels?: boolean;
   readonly showSupplyRange?: boolean;
   readonly filterKinds?: ReadonlyArray<HybridResourceKind>;
@@ -730,6 +732,167 @@ export function renderHybridSpriteLayer(
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#fef9c3";
       ctx.fillText(item.titleBadge, item.x, by + boxH * 0.5 + 0.5);
+    }
+  }
+
+  // Pass C: Sprint C Ground-locked Tactical Structures ([요충지], [화살탑], [거마], [전진 부지])
+  const tacticalStructures = options.tacticalStructures ?? [];
+  if (tacticalStructures.length > 0 && cam.zoomDistance <= 92) {
+    for (const st of tacticalStructures) {
+      if (Math.abs(st.gx - cam.cameraGx) > 42 || Math.abs(st.gz - cam.cameraGz) > 42) continue;
+      const isMine = st.owner === "MINE";
+      const isEnemy = st.owner === "ENEMY";
+      const strokeColor = isMine
+        ? "rgba(56, 189, 248, 0.95)"
+        : isEnemy
+          ? "rgba(244, 63, 94, 0.92)"
+          : "rgba(251, 191, 36, 0.92)";
+      const fillColor = isMine
+        ? "rgba(14, 165, 233, 0.28)"
+        : isEnemy
+          ? "rgba(225, 29, 72, 0.22)"
+          : "rgba(245, 158, 11, 0.24)";
+      const stProj = projectFootprintQuad(engine, st.gx, st.gx, st.gz, st.gz, strokeColor, fillColor);
+      if (
+        !stProj.visible ||
+        stProj.centerX < -margin ||
+        stProj.centerX > cssW + margin ||
+        stProj.quad.south.y < -margin ||
+        stProj.quad.north.y > cssH + margin
+      ) {
+        continue;
+      }
+      const q = stProj.quad;
+      const cx = stProj.centerX;
+      const cy = (q.north.y + q.south.y) * 0.5;
+      const groundY = q.south.y;
+
+      ctx.save();
+      // 1) Range / Supply Aura Ring
+      if (st.kind === "ARROW_TOWER" && st.rangeTiles > 0) {
+        const rx = tileW * (st.rangeTiles + 0.35);
+        const ry = tileH * (st.rangeTiles + 0.35);
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = "rgba(248, 113, 113, 0.65)";
+        ctx.fillStyle = "rgba(225, 29, 72, 0.08)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (isMine && st.supplyRadius > 0 && showSupplyRange) {
+        const rx = tileW * (st.supplyRadius + 0.2);
+        const ry = tileH * (st.supplyRadius + 0.2);
+        ctx.setLineDash([6, 5]);
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
+        ctx.fillStyle = "rgba(14, 165, 233, 0.05)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // 2) Tile Footprint Diamond
+      ctx.beginPath();
+      ctx.moveTo(q.north.x, q.north.y);
+      ctx.lineTo(q.east.x, q.east.y);
+      ctx.lineTo(q.south.x, q.south.y);
+      ctx.lineTo(q.west.x, q.west.y);
+      ctx.closePath();
+      ctx.fillStyle = q.fillStyle;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = q.borderStroke;
+      ctx.stroke();
+
+      // 3) Structure Visual (Sprite for Keypoint/Fort, Crisp Isometric Canvas for Arrow Tower / Chevaux)
+      if (st.kind === "KEYPOINT" || st.kind === "PLAYER_FORT") {
+        const cached = spriteCache.get(st.kind === "KEYPOINT" ? "GATE" : "PLAYER_CASTLE");
+        const w = tileW * (st.kind === "KEYPOINT" ? 1.18 : 1.05);
+        if (cached?.loaded) {
+          ctx.drawImage(cached.img, cx - w * 0.5, groundY - w * 0.8, w, w);
+        }
+      } else if (st.kind === "ARROW_TOWER") {
+        const h = Math.max(24, tileW * 0.72);
+        const bw = Math.max(10, tileW * 0.24);
+        // Wooden tower legs & platform
+        ctx.fillStyle = "#78350f";
+        ctx.strokeStyle = "#fde68a";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(cx - bw * 0.7, cy + 2);
+        ctx.lineTo(cx - bw * 0.45, cy - h * 0.72);
+        ctx.lineTo(cx + bw * 0.45, cy - h * 0.72);
+        ctx.lineTo(cx + bw * 0.7, cy + 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Watchtower roof
+        ctx.fillStyle = "#991b1b";
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - h);
+        ctx.lineTo(cx + bw * 0.85, cy - h * 0.68);
+        ctx.lineTo(cx - bw * 0.85, cy - h * 0.68);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        // CHEVAUX (거마 목책 바리케이드)
+        const rw = Math.max(14, tileW * 0.34);
+        ctx.strokeStyle = "#d97706";
+        ctx.lineWidth = 3;
+        ctx.lineCap = "round";
+        for (const ox of [-rw * 0.5, 0, rw * 0.5]) {
+          ctx.beginPath();
+          ctx.moveTo(cx + ox - 6, cy + 4);
+          ctx.lineTo(cx + ox + 6, cy - 10);
+          ctx.moveTo(cx + ox + 6, cy + 4);
+          ctx.lineTo(cx + ox - 6, cy - 10);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = "#fef3c7";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx - rw * 0.85, cy - 3);
+        ctx.lineTo(cx + rw * 0.85, cy - 3);
+        ctx.stroke();
+      }
+
+      // 4) Ground-locked Label Pill
+      const icon =
+        st.kind === "KEYPOINT"
+          ? "🏯"
+          : st.kind === "ARROW_TOWER"
+            ? "🏹"
+            : st.kind === "CHEVAUX"
+              ? "🚧"
+              : "⛺";
+      const label = `${icon} ${st.name}${isMine ? " · 아군" : ""}`;
+      ctx.font = "700 10.5px system-ui, -apple-system, sans-serif";
+      const textW = ctx.measureText(label).width;
+      const boxW = textW + 12;
+      const boxH = 17;
+      const bx = cx - boxW * 0.5;
+      const by = groundY + 3;
+      ctx.fillStyle = isMine
+        ? "rgba(3, 105, 161, 0.92)"
+        : isEnemy
+          ? "rgba(136, 19, 55, 0.92)"
+          : "rgba(120, 53, 15, 0.92)";
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, boxW, boxH, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#fffbeb";
+      ctx.fillText(label, cx, by + boxH * 0.5 + 0.5);
+      ctx.restore();
     }
   }
 }

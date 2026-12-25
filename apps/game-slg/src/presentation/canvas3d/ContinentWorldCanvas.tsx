@@ -11,6 +11,7 @@ import type {
   TileCaptureProgressEntity,
   WorldFloatingTextEvent,
 } from "@/domain/entities/game-models";
+import type { TacticalStructureEntity } from "@/domain/services/battlefield-structures";
 import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 import type { AtmosphereMode, MapZoomTier } from "../canvas/HexMapCanvas";
 import type { LiveClashBurstEvent } from "../canvas/live-battle-march-overlay";
@@ -126,11 +127,13 @@ export interface ContinentWorldCanvasProps {
   readonly capturingTiles?: Readonly<Record<string, TileCaptureProgressEntity>>;
   readonly selectedTargetCoord?: { readonly q: number; readonly r: number } | null;
   readonly scoutedTiles?: Readonly<Record<string, ScoutReportEntry>>;
+  readonly tacticalStructures?: ReadonlyArray<TacticalStructureEntity>;
   readonly focusCoord?: { readonly q: number; readonly r: number; readonly nonce: number } | null;
   readonly atmosphere?: AtmosphereMode;
   readonly zoomCommand?: ZoomCommand | null;
   readonly biomeId?: SeasonBiomeId;
   readonly onSelectTile: (q: number, r: number, hybridMeta?: HybridTileSelectionMeta) => void;
+  readonly onSelectTacticalStructure?: (structure: TacticalStructureEntity) => void;
   readonly onBanditRaidReward?: (payload: BanditRaidRewardPayload) => void;
   readonly onSiegeGate?: (gateId: string, damage: number) => void;
   readonly onDeclareGateRally?: (gate: SeasonGateState) => void;
@@ -209,6 +212,7 @@ interface ProjectedScoutOverlay {
 
 const EMPTY_CAPTURING_TILES: Readonly<Record<string, TileCaptureProgressEntity>> = {};
 const EMPTY_SCOUTED_TILES: Readonly<Record<string, ScoutReportEntry>> = {};
+const EMPTY_TACTICAL_STRUCTURES: ReadonlyArray<TacticalStructureEntity> = [];
 
 function resolveSquadSpriteUrl(troopType?: TroopType | null): string {
   if (troopType === "CAVALRY") return "/assets/hybrid-25d/squad-cavalry.png";
@@ -259,11 +263,13 @@ export function ContinentWorldCanvas({
   capturingTiles = EMPTY_CAPTURING_TILES,
   selectedTargetCoord = null,
   scoutedTiles = EMPTY_SCOUTED_TILES,
+  tacticalStructures = EMPTY_TACTICAL_STRUCTURES,
   focusCoord,
   atmosphere = "DAY",
   zoomCommand,
   biomeId = "zhongyuan",
   onSelectTile,
+  onSelectTacticalStructure,
   onBanditRaidReward,
   onSiegeGate,
   onDeclareGateRally,
@@ -281,6 +287,8 @@ export function ContinentWorldCanvas({
 
   const onSelectTileRef = useRef(onSelectTile);
   onSelectTileRef.current = onSelectTile;
+  const onSelectTacticalStructureRef = useRef(onSelectTacticalStructure);
+  onSelectTacticalStructureRef.current = onSelectTacticalStructure;
   const onBanditRaidRewardRef = useRef(onBanditRaidReward);
   onBanditRaidRewardRef.current = onBanditRaidReward;
   const onFallbackRef = useRef(onFallbackTo2D);
@@ -370,6 +378,11 @@ export function ContinentWorldCanvas({
   selectedTargetCoordRef.current = selectedTargetCoord;
   const scoutedTilesRef = useRef(scoutedTiles);
   scoutedTilesRef.current = scoutedTiles;
+  const tacticalStructuresRef = useRef(tacticalStructures);
+  tacticalStructuresRef.current = tacticalStructures;
+  useEffect(() => {
+    engineRef.current?.requestRedraw();
+  }, [tacticalStructures]);
   const myPlayerIdRef = useRef(myPlayerId);
   myPlayerIdRef.current = myPlayerId;
   const playersRef = useRef(players);
@@ -525,9 +538,24 @@ export function ContinentWorldCanvas({
           const nowMs = Date.now();
           const castles = hybridPlayerCastlesRef.current;
           const myCastle = castles.find((c) => c.isMine) ?? null;
-          const supplyDistance = myCastle
+          let supplyDistance = myCastle
             ? Math.hypot(tile.gx - myCastle.gx, tile.gz - myCastle.gz)
             : 99;
+          for (const st of tacticalStructuresRef.current) {
+            if (st.owner === "MINE" && st.supplyRadius > 0) {
+              supplyDistance = Math.min(supplyDistance, Math.hypot(tile.gx - st.gx, tile.gz - st.gz));
+            }
+          }
+
+          // 전술 구조물([요충지/화살탑/거마/전진 부지]) 클릭 시 전술 작전 카드 오픈
+          const hitStructure = tacticalStructuresRef.current.find(
+            (st) => st.gx === tile.gx && st.gz === tile.gz
+          );
+          if (hitStructure) {
+            setSelectedBandit(null);
+            onSelectTacticalStructureRef.current?.(hitStructure);
+            return;
+          }
 
           // 황건적 고정 타일 클릭 시 바로 토벌 전술 카드 오픈
           const hitBandit = banditPatrolsRef.current.find((b) => {
@@ -645,6 +673,7 @@ export function ContinentWorldCanvas({
             gates: hybridGatesRef.current,
             ownedTiles: hybridOwnedTilesRef.current,
             banditCamps: aliveBanditCamps,
+            tacticalStructures: tacticalStructuresRef.current,
             showResourceLevels: showResourceLevelsRef.current,
             showSupplyRange: showSupplyRangeRef.current,
             filterKinds: activeFilterKindsRef.current,

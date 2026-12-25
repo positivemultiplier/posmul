@@ -93,6 +93,14 @@ import {
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import { resolveCityDonationInfo } from "@/domain/services/city-siege-policy";
 import {
+  buildSurroundingTacticalStructures,
+  type TacticalStructureEntity,
+} from "@/domain/services/battlefield-structures";
+import {
+  ServerHeatPill,
+  TacticalStructurePopover,
+} from "./ServerHeatAndStructureModal";
+import {
   createAiGarrisonDefenseStack,
   findBestFrontlineGarrisonCoord,
   simulateGarrisonBreakthrough,
@@ -1149,6 +1157,73 @@ export function GameViewportClient({
     REINFORCE: 2,
   });
   const [chargeBoostActive, setChargeBoostActive] = useState(false);
+  const [tacticalStructures, setTacticalStructures] = useState<ReadonlyArray<TacticalStructureEntity>>(() =>
+    buildSurroundingTacticalStructures(
+      452 + (initialSnapshot.myPlayer?.homeQ ?? 60),
+      452 + (initialSnapshot.myPlayer?.homeR ?? 60),
+      452,
+      120
+    )
+  );
+  const [selectedStructure, setSelectedStructure] = useState<TacticalStructureEntity | null>(null);
+  const [serverHeatScore, setServerHeatScore] = useState<number>(24_500_000);
+
+  const handleTacticalStructureAction = (structure: TacticalStructureEntity) => {
+    if (structure.kind === "KEYPOINT" && structure.owner !== "MINE") {
+      setTacticalStructures((prev) =>
+        prev.map((st) => (st.id === structure.id ? { ...st, owner: "MINE" } : st))
+      );
+      setSnapshot((prev) => {
+        if (!prev.myPlayer) return prev;
+        return {
+          ...prev,
+          myPlayer: {
+            ...prev.myPlayer,
+            resources: {
+              ...prev.myPlayer.resources,
+              food: prev.myPlayer.resources.food + structure.rewardAmount,
+              wood: prev.myPlayer.resources.wood + structure.rewardAmount,
+              iron: prev.myPlayer.resources.iron + structure.rewardAmount,
+              stone: prev.myPlayer.resources.stone + structure.rewardAmount,
+            },
+          },
+        };
+      });
+      setServerHeatScore((prev) => prev + 1_500_000);
+      setSelectedStructure(null);
+      soundEngine.playFanfare(false);
+      showToast(
+        "ok",
+        `🏯 ${structure.name} 점령 완료! 보급권 6칸(+15% 사기) 확장 · 4자원 +${structure.rewardAmount.toLocaleString()} · 서버 열기 +150만`
+      );
+      return;
+    }
+    if (structure.kind === "ARROW_TOWER" || structure.kind === "CHEVAUX") {
+      setTacticalStructures((prev) => prev.filter((st) => st.id !== structure.id));
+      setSnapshot((prev) => {
+        if (!prev.myPlayer) return prev;
+        return {
+          ...prev,
+          myPlayer: {
+            ...prev.myPlayer,
+            resources: {
+              ...prev.myPlayer.resources,
+              wood: prev.myPlayer.resources.wood + structure.rewardAmount,
+              iron: prev.myPlayer.resources.iron + structure.rewardAmount,
+              stone: prev.myPlayer.resources.stone + structure.rewardAmount,
+            },
+          },
+        };
+      });
+      setServerHeatScore((prev) => prev + 1_000_000);
+      setSelectedStructure(null);
+      soundEngine.playWarDrum();
+      showToast(
+        "ok",
+        `💥 ${structure.name} 철거 완료! 전리품 목재·철광·석재 +${structure.rewardAmount.toLocaleString()} · 서버 열기 +100만`
+      );
+    }
+  };
 
   const handleSelectProfession = (nextId: SlgProfessionId) => {
     setProfessionId(nextId);
@@ -1169,6 +1244,7 @@ export function GameViewportClient({
     }
     const prof = getProfessionById(professionId);
     setStratagemCharges((prev) => ({ ...prev, [id]: Math.max(0, (prev[id] ?? 0) - 1) }));
+    setServerHeatScore((prev) => prev + 350_000);
 
     if (id === "HARVEST") {
       const gain = prof?.id === "LOGISTICS" ? 1500 : 1200;
@@ -3516,13 +3592,23 @@ export function GameViewportClient({
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-ink-950">
       {mapEngineMode === "2.5D" && snapshot.myPlayer && (
-        <ProfessionAndStratagemBar
-          professionId={professionId}
-          stratagemCharges={stratagemCharges}
-          chargeBoostActive={chargeBoostActive}
-          onSelectProfession={handleSelectProfession}
-          onUseStratagem={handleUseStratagem}
-        />
+        <>
+          <ProfessionAndStratagemBar
+            professionId={professionId}
+            stratagemCharges={stratagemCharges}
+            chargeBoostActive={chargeBoostActive}
+            onSelectProfession={handleSelectProfession}
+            onUseStratagem={handleUseStratagem}
+          />
+          <ServerHeatPill heatScore={serverHeatScore} />
+          {selectedStructure && (
+            <TacticalStructurePopover
+              structure={selectedStructure}
+              onAction={handleTacticalStructureAction}
+              onClose={() => setSelectedStructure(null)}
+            />
+          )}
+        </>
       )}
       {mapEngineMode === "2.5D" ? (
         <ContinentWorldCanvas
@@ -3545,14 +3631,21 @@ export function GameViewportClient({
           capturingTiles={isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles}
           selectedTargetCoord={selectedCoord}
           scoutedTiles={snapshot.myPlayer?.scoutedTiles}
+          tacticalStructures={tacticalStructures}
           focusCoord={focusCoord}
           atmosphere={atmosphere}
           zoomCommand={zoomCommand}
           onSelectTile={handleWorldTileSelect}
+          onSelectTacticalStructure={(st) => {
+            soundEngine.playClick();
+            setSelectedCoord(null);
+            setSelectedStructure(st);
+          }}
           onBanditRaidReward={(payload) => {
             const nowMs = Date.now();
             if (payload.victory && payload.reward) {
               soundEngine.playWarDrum();
+              setServerHeatScore((prev) => prev + 500_000);
               const r = payload.reward;
               setSnapshot((prev) => {
                 if (!prev.myPlayer) return prev;
