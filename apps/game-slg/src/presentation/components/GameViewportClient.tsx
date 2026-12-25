@@ -101,6 +101,13 @@ import {
   TacticalStructurePopover,
 } from "./ServerHeatAndStructureModal";
 import {
+  createAiRaidMarch,
+  pickNextAiExpansionTiles,
+  resolveAiRaidBattle,
+  type SoloAiRaidMarch,
+} from "@/domain/services/solo-sparring-ai";
+import { SoloSparringDirectorPanel } from "./SoloSparringDirectorPanel";
+import {
   createAiGarrisonDefenseStack,
   findBestFrontlineGarrisonCoord,
   simulateGarrisonBreakthrough,
@@ -1167,6 +1174,14 @@ export function GameViewportClient({
   );
   const [selectedStructure, setSelectedStructure] = useState<TacticalStructureEntity | null>(null);
   const [serverHeatScore, setServerHeatScore] = useState<number>(24_500_000);
+  const [soloAiAutoActive, setSoloAiAutoActive] = useState<boolean>(false);
+  const [soloAiSpeed, setSoloAiSpeed] = useState<1 | 3 | 5>(1);
+  const [soloEnemyTileKeys, setSoloEnemyTileKeys] = useState<Record<string, { readonly q: number; readonly r: number }>>({});
+  const [soloAiRaids, setSoloAiRaids] = useState<ReadonlyArray<SoloAiRaidMarch>>([]);
+  const [soloAiLogs, setSoloAiLogs] = useState<ReadonlyArray<string>>([]);
+  const [soloAiNowMs, setSoloAiNowMs] = useState<number>(() => Date.now());
+  const soloRaidSeqRef = useRef<number>(0);
+  const soloAutoTickCountRef = useRef<number>(0);
 
   const handleTacticalStructureAction = (structure: TacticalStructureEntity) => {
     if (structure.kind === "KEYPOINT" && structure.owner !== "MINE") {
@@ -1224,6 +1239,176 @@ export function GameViewportClient({
       );
     }
   };
+
+  const handleExpandSoloEnemyTerritory = useCallback(
+    (count = 3) => {
+      const homeQ = snapshot.myPlayer?.homeQ ?? 60;
+      const homeR = snapshot.myPlayer?.homeR ?? 60;
+      const playerOwnedKeys = new Set<string>(
+        snapshot.tiles
+          .filter((t) => t.ownerPlayerId && t.ownerPlayerId === snapshot.myPlayer?.id)
+          .map((t) => `${t.q},${t.r}`)
+      );
+      const existingKeys = new Set<string>(Object.keys(soloEnemyTileKeys));
+      const picked = pickNextAiExpansionTiles({
+        homeQ,
+        homeR,
+        existingEnemyKeys: existingKeys,
+        playerOwnedKeys,
+        count,
+        mapSize: 120,
+      });
+      if (picked.length === 0) {
+        showToast("ok", "🚩 주변 전선에 확장 가능한 빈 땅이 모두 점령되었습니다.");
+        return;
+      }
+      setSoloEnemyTileKeys((prev) => {
+        const next = { ...prev };
+        for (const pt of picked) {
+          next[`${pt.q},${pt.r}`] = pt;
+        }
+        return next;
+      });
+      setServerHeatScore((prev) => prev + picked.length * 120_000);
+      const coordStr = picked.map((p) => `(${p.q},${p.r})`).join(" ");
+      setSoloAiLogs((prev) => [`🚩 적 AI 영토 +${picked.length}칸 확장 ${coordStr}`, ...prev].slice(0, 12));
+      showToast("ok", `🚩 적군 AI가 전선 영토 ${picked.length}칸을 확장했습니다! (${coordStr})`);
+    },
+    [showToast, snapshot.myPlayer?.homeQ, snapshot.myPlayer?.homeR, snapshot.myPlayer?.id, snapshot.tiles, soloEnemyTileKeys]
+  );
+
+  const handleTriggerSoloAiRaid = useCallback(() => {
+    const nowMs = Date.now();
+    const homeQ = snapshot.myPlayer?.homeQ ?? 60;
+    const homeR = snapshot.myPlayer?.homeR ?? 60;
+    const ownedKeypoint = tacticalStructures.find((st) => st.kind === "KEYPOINT" && st.owner === "MINE");
+    const ownedTile = snapshot.tiles.find(
+      (t) => t.ownerPlayerId === snapshot.myPlayer?.id && (t.q !== homeQ || t.r !== homeR)
+    );
+    const targetQ = ownedKeypoint ? ownedKeypoint.q : ownedTile ? ownedTile.q : Math.min(119, homeQ + 1);
+    const targetR = ownedKeypoint ? ownedKeypoint.r : ownedTile ? ownedTile.r : homeR;
+    const targetLabel = ownedKeypoint ? ownedKeypoint.name : ownedTile ? "내 전선 영토" : "주성 외곽";
+    const enemyCoords = Object.values(soloEnemyTileKeys);
+    const origin = enemyCoords[0] ?? { q: Math.min(119, homeQ + 6), r: Math.max(0, homeR - 2) };
+    const raid = createAiRaidMarch({
+      rivalIndex: soloRaidSeqRef.current++,
+      originQ: origin.q,
+      originR: origin.r,
+      targetQ,
+      targetR,
+      targetLabel,
+      targetStructureId: ownedKeypoint?.id,
+      nowMs,
+      speedMultiplier: soloAiSpeed,
+    });
+    setSoloAiNowMs(nowMs);
+    setSoloAiRaids((prev) => [...prev, raid]);
+    setSoloAiLogs((prev) =>
+      [`⚔️ ${raid.factionName} ${raid.commanderName} → ${targetLabel}(${targetQ},${targetR}) 침공`, ...prev].slice(0, 12)
+    );
+    showToast(
+      "ok",
+      `⚔️ 경보! ${raid.factionName} ${raid.commanderName} 부대가 ${targetLabel}(${targetQ},${targetR})로 침공 중입니다!`
+    );
+  }, [showToast, snapshot.myPlayer?.homeQ, snapshot.myPlayer?.homeR, snapshot.myPlayer?.id, snapshot.tiles, soloAiSpeed, soloEnemyTileKeys, tacticalStructures]);
+
+  const resolveSingleSoloRaid = useCallback(
+    (raid: SoloAiRaidMarch, isInterceptAmbush: boolean) => {
+      const nowMs = Date.now();
+      const primarySquad = snapshot.mySquads[0];
+      const defenderTroops = primarySquad?.troopsCount ?? 2600;
+      const defenderTroopType = primarySquad?.troopType ?? "SPEAR";
+      const outcome = resolveAiRaidBattle({
+        defenderTroops,
+        defenderTroopType,
+        attackerTroops: raid.troopsCount,
+        attackerTroopType: raid.troopType,
+        inSupplyRange: true,
+        isKeypoint: Boolean(raid.targetStructureId),
+        isInterceptAmbush,
+      });
+      setSoloAiRaids((prev) => prev.filter((r) => r.id !== raid.id));
+      setServerHeatScore((prev) => prev + outcome.heatGain);
+      if (primarySquad) {
+        setSnapshot((prev) => ({
+          ...prev,
+          mySquads: prev.mySquads.map((sq, idx) =>
+            idx === 0 ? { ...sq, troopsCount: Math.max(400, sq.troopsCount - outcome.defenderLoss) } : sq
+          ),
+        }));
+      }
+      if (!outcome.defenderWon) {
+        if (raid.targetStructureId) {
+          setTacticalStructures((prev) =>
+            prev.map((st) => (st.id === raid.targetStructureId ? { ...st, owner: "ENEMY" } : st))
+          );
+        } else {
+          setSoloEnemyTileKeys((prev) => ({
+            ...prev,
+            [`${raid.targetQ},${raid.targetR}`]: { q: raid.targetQ, r: raid.targetR },
+          }));
+        }
+      }
+      setLocalFloatingTexts((curr) => [
+        ...curr.filter((ft) => ft.endMs > nowMs),
+        {
+          id: `solo-battle-${nowMs}-${raid.id}`,
+          q: raid.targetQ,
+          r: raid.targetR,
+          text: outcome.defenderWon
+            ? `🛡️ ${raid.commanderName} 격퇴! (${outcome.counterNote})`
+            : `🔥 ${raid.targetLabel} 피습!`,
+          color: outcome.defenderWon ? "#6ee7b7" : "#fda4af",
+          startMs: nowMs,
+          endMs: nowMs + 3000,
+        },
+      ]);
+      const logLine = `${outcome.defenderWon ? "🛡️" : "🔥"} ${raid.commanderName}전: ${outcome.summary}`;
+      setSoloAiLogs((prev) => [logLine, ...prev].slice(0, 12));
+      if (outcome.defenderWon) {
+        soundEngine.playFanfare(false);
+        showToast("ok", logLine);
+      } else {
+        soundEngine.playWarDrum();
+        showToast("err", logLine);
+      }
+    },
+    [showToast, snapshot.mySquads]
+  );
+
+  const soloAiRaidsRef = useRef(soloAiRaids);
+  soloAiRaidsRef.current = soloAiRaids;
+  const resolveSingleSoloRaidRef = useRef(resolveSingleSoloRaid);
+  resolveSingleSoloRaidRef.current = resolveSingleSoloRaid;
+  const handleExpandSoloEnemyTerritoryRef = useRef(handleExpandSoloEnemyTerritory);
+  handleExpandSoloEnemyTerritoryRef.current = handleExpandSoloEnemyTerritory;
+  const handleTriggerSoloAiRaidRef = useRef(handleTriggerSoloAiRaid);
+  handleTriggerSoloAiRaidRef.current = handleTriggerSoloAiRaid;
+
+  useEffect(() => {
+    if (!soloAiAutoActive && soloAiRaids.length === 0) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setSoloAiNowMs(now);
+      for (const raid of soloAiRaidsRef.current) {
+        if (now >= raid.arrivesAtMs) {
+          resolveSingleSoloRaidRef.current(raid, false);
+        }
+      }
+      if (soloAiAutoActive) {
+        soloAutoTickCountRef.current += 1;
+        const intervalSec = Math.max(4, Math.round(18 / soloAiSpeed));
+        if (soloAutoTickCountRef.current % intervalSec === 0) {
+          if ((soloAutoTickCountRef.current / intervalSec) % 2 === 1) {
+            handleExpandSoloEnemyTerritoryRef.current(2);
+          } else if (soloAiRaidsRef.current.length < 2) {
+            handleTriggerSoloAiRaidRef.current();
+          }
+        }
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [soloAiAutoActive, soloAiRaids.length, soloAiSpeed]);
 
   const handleSelectProfession = (nextId: SlgProfessionId) => {
     setProfessionId(nextId);
@@ -2188,12 +2373,32 @@ export function GameViewportClient({
     for (const [k, v] of ambientAi.marchTroopById.entries()) {
       map.set(k, v);
     }
+    for (const r of soloAiRaids) {
+      map.set(r.id, r.troopType);
+    }
     return map;
-  }, [snapshot.mySquads, ambientAi.marchTroopById]);
+  }, [snapshot.mySquads, ambientAi.marchTroopById, soloAiRaids]);
 
   const combinedActiveMarches = useMemo(
-    () => [...snapshot.activeMarches, ...ambientAi.marches],
-    [snapshot.activeMarches, ambientAi.marches]
+    () => [
+      ...snapshot.activeMarches,
+      ...ambientAi.marches,
+      ...soloAiRaids.map((r) => ({
+        id: r.id,
+        seasonId: snapshot.season.id,
+        playerId: r.rivalId,
+        squadId: r.id,
+        originQ: r.originQ,
+        originR: r.originR,
+        targetQ: r.targetQ,
+        targetR: r.targetR,
+        departedAt: new Date(r.startedAtMs).toISOString(),
+        arrivesAt: new Date(r.arrivesAtMs).toISOString(),
+        status: "MARCHING" as const,
+        actionType: "OCCUPY" as const,
+      })),
+    ],
+    [snapshot.activeMarches, snapshot.season.id, ambientAi.marches, soloAiRaids]
   );
 
   const combinedClashBursts = useMemo<ReadonlyArray<LiveClashBurstEvent>>(
@@ -2523,32 +2728,38 @@ export function GameViewportClient({
     [snapshot.tiles]
   );
 
-  const threeLaneStreamedTiles = useMemo(
-    () =>
-      buildThreeLaneStreamedTiles({
-        window: threeLaneStreamWindow,
-        seasonId: snapshot.season.id,
-        cities: threeLaneCities,
-        cityOwners: threeLaneCityOwners,
-        myPlayerId: snapshot.myPlayer?.id ?? null,
-        myAllianceId: snapshot.myPlayer?.allianceId ?? null,
-        snapshotTileByKey,
-        myHomeCoord: relocationState.homeCoord,
-        activePlotCoord: relocationState.activePlot,
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      threeLaneStreamWindow.key,
-      snapshot.season.id,
-      threeLaneCities,
-      threeLaneCityOwners,
-      snapshot.myPlayer?.id,
-      snapshot.myPlayer?.allianceId,
+  const threeLaneStreamedTiles = useMemo(() => {
+    const base = buildThreeLaneStreamedTiles({
+      window: threeLaneStreamWindow,
+      seasonId: snapshot.season.id,
+      cities: threeLaneCities,
+      cityOwners: threeLaneCityOwners,
+      myPlayerId: snapshot.myPlayer?.id ?? null,
+      myAllianceId: snapshot.myPlayer?.allianceId ?? null,
       snapshotTileByKey,
-      relocationState.homeCoord,
-      relocationState.activePlot,
-    ]
-  );
+      myHomeCoord: relocationState.homeCoord,
+      activePlotCoord: relocationState.activePlot,
+    });
+    const enemyKeys = Object.keys(soloEnemyTileKeys);
+    if (enemyKeys.length === 0) return base;
+    return base.map((t) =>
+      soloEnemyTileKeys[`${t.q},${t.r}`]
+        ? { ...t, ownerPlayerId: "ai-rival-cao", ownerAllianceId: "ai-alliance-cao" }
+        : t
+    );
+  }, [
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    threeLaneStreamWindow.key,
+    snapshot.season.id,
+    threeLaneCities,
+    threeLaneCityOwners,
+    snapshot.myPlayer?.id,
+    snapshot.myPlayer?.allianceId,
+    snapshotTileByKey,
+    relocationState.homeCoord,
+    relocationState.activePlot,
+    soloEnemyTileKeys,
+  ]);
 
   const resolveThreeLaneMarchContext = useCallback(
     (q: number, r: number) => ({
@@ -3601,6 +3812,22 @@ export function GameViewportClient({
             onUseStratagem={handleUseStratagem}
           />
           <ServerHeatPill heatScore={serverHeatScore} />
+          <SoloSparringDirectorPanel
+            autoActive={soloAiAutoActive}
+            speedMultiplier={soloAiSpeed}
+            enemyTileCount={Object.keys(soloEnemyTileKeys).length}
+            activeRaids={soloAiRaids}
+            logs={soloAiLogs}
+            nowMs={soloAiNowMs}
+            onToggleAuto={() => setSoloAiAutoActive((prev) => !prev)}
+            onChangeSpeed={(sp) => setSoloAiSpeed(sp)}
+            onTriggerRaid={handleTriggerSoloAiRaid}
+            onExpandEnemyTerritory={() => handleExpandSoloEnemyTerritory(3)}
+            onInterceptRaid={(raidId) => {
+              const found = soloAiRaids.find((r) => r.id === raidId);
+              if (found) resolveSingleSoloRaid(found, true);
+            }}
+          />
           {selectedStructure && (
             <TacticalStructurePopover
               structure={selectedStructure}
