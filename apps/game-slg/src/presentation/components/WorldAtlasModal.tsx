@@ -13,6 +13,12 @@ import {
   DEFAULT_3LANE_CONFIG,
   resolveMountain3LaneTile,
 } from "@/domain/services/mountain-3lane-map.service";
+import {
+  resolveProvinceZoneAtCoord,
+  S1_PROVINCE_REGIONS,
+  S1_STRATEGIC_GATES,
+  S1_TIER_RADIUS_RATIOS,
+} from "@/domain/services/s1-province-map";
 import { soundEngine } from "../assets/sound-engine";
 import { ATLAS_FILTER_OPTIONS, type AtlasFilterKey } from "../canvas/map-zoom-lod";
 
@@ -212,20 +218,60 @@ export function WorldAtlasModal({
       ctx.fill();
     }
 
-    // 격자 가이드선 (30칸 단위 대륙 구역선)
-    ctx.strokeStyle = "rgba(212, 175, 55, 0.16)";
-    ctx.lineWidth = 1;
-    const step = Math.max(10, Math.round(safeSize / 4));
-    for (let g = step; g < safeSize; g += step) {
+    // 《삼국지: 천하결전》 S1 3계층 10주(시작 6주 → 자원 3주 → 사예·낙양) 구역 틴트 및 경계선 오버레이
+    const cx = (safeSize / 2) * cellPx;
+    const cy = (safeSize / 2) * cellPx;
+    const halfPx = (safeSize / 2) * cellPx;
+    const resRadius = halfPx * S1_TIER_RADIUS_RATIOS.RESOURCE;
+    const coreRadius = halfPx * S1_TIER_RADIUS_RATIOS.SILI_CORE;
+
+    // 1) 자원 3주(에메랄드 틴트) · 사예 핵심(황금 틴트) 동심원 구역 음영
+    ctx.save();
+    ctx.fillStyle = "rgba(16, 185, 129, 0.14)";
+    ctx.beginPath();
+    ctx.arc(cx, cy, resRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(251, 191, 36, 0.22)";
+    ctx.beginPath();
+    ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2) 외곽 시작 6주 방사형 주 경계선 (60도 간격) & 자원 3주 방사형 경계선 (120도 간격)
+    ctx.strokeStyle = "rgba(226, 232, 240, 0.28)";
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([4, 3]);
+    for (const deg of [30, 90, 150, 210, 270, 330]) {
+      const rad = ((deg - 90) * Math.PI) / 180;
       ctx.beginPath();
-      ctx.moveTo(g * cellPx, 0);
-      ctx.lineTo(g * cellPx, safeSize * cellPx);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(0, g * cellPx);
-      ctx.lineTo(safeSize * cellPx, g * cellPx);
+      ctx.moveTo(cx + Math.cos(rad) * resRadius, cy + Math.sin(rad) * resRadius);
+      ctx.lineTo(cx + Math.cos(rad) * halfPx * 1.45, cy + Math.sin(rad) * halfPx * 1.45);
       ctx.stroke();
     }
+    ctx.strokeStyle = "rgba(52, 211, 153, 0.52)";
+    for (const deg of [0, 120, 240]) {
+      const rad = ((deg - 90) * Math.PI) / 180;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(rad) * coreRadius, cy + Math.sin(rad) * coreRadius);
+      ctx.lineTo(cx + Math.cos(rad) * resRadius, cy + Math.sin(rad) * resRadius);
+      ctx.stroke();
+    }
+
+    // 3) 동심원 경계선 (자원 3주 0.54R · 사예 핵심 0.24R)
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = "rgba(52, 211, 153, 0.78)";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, resRadius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.92)";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }, [open, mapSize, tiles, cities, playersById, alliancesById, myPlayer, tab, colorMode]);
 
   if (!open) return null;
@@ -410,21 +456,99 @@ export function WorldAtlasModal({
                   );
                 })}
 
+                {/* 《삼국지: 천하결전》 S1 9대 전략 관문 (Lv.11 시작↔자원 / Lv.16 자원↔사예 다이아몬드) */}
+                {S1_STRATEGIC_GATES.map((gate) => {
+                  const gq = gate.ratioQ * mapSize;
+                  const gr = gate.ratioR * mapSize;
+                  const d = gate.level === 16 ? 2.1 : 1.55;
+                  return (
+                    <g key={gate.id}>
+                      <polygon
+                        points={`${gq},${gr - d} ${gq + d},${gr} ${gq},${gr + d} ${gq - d},${gr}`}
+                        fill={gate.level === 16 ? "#F59E0B" : "#FCD34D"}
+                        stroke="#0F172A"
+                        strokeWidth={0.35}
+                      />
+                      <text
+                        x={gq}
+                        y={gr + d + 2.1}
+                        textAnchor="middle"
+                        fontSize={2.05}
+                        fontWeight="bold"
+                        fill="#FEF08A"
+                        stroke="#090D14"
+                        strokeWidth={0.45}
+                        paintOrder="stroke"
+                      >
+                        {gate.name}({gate.level})
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {/* 《삼국지: 천하결전》 S1 10주 주명 & 주부(낙양 Lv.20 등) 라벨 오버레이 */}
+                {S1_PROVINCE_REGIONS.map((region) => {
+                  const rq = region.centerRatioQ * mapSize;
+                  const rr = region.centerRatioR * mapSize;
+                  const isCore = region.tier === "SILI_CORE";
+                  const isRes = region.tier === "RESOURCE";
+                  return (
+                    <g key={region.id}>
+                      {isCore && (
+                        <circle
+                          cx={rq}
+                          cy={rr}
+                          r={3.1}
+                          fill="rgba(251,191,36,0.28)"
+                          stroke="#FACC15"
+                          strokeWidth={0.55}
+                        />
+                      )}
+                      <text
+                        x={rq}
+                        y={rr - 0.3}
+                        textAnchor="middle"
+                        fontSize={isCore ? 4.2 : isRes ? 3.3 : 3.0}
+                        fontWeight="900"
+                        fill={isCore ? "#FEF08A" : isRes ? "#6EE7B7" : "#E2E8F0"}
+                        stroke="#090D14"
+                        strokeWidth={0.75}
+                        paintOrder="stroke"
+                      >
+                        {region.name}
+                      </text>
+                      <text
+                        x={rq}
+                        y={rr + 2.5}
+                        textAnchor="middle"
+                        fontSize={isCore ? 2.4 : 2.0}
+                        fontWeight="700"
+                        fill={isCore ? "#FDE68A" : "#CBD5E1"}
+                        stroke="#090D14"
+                        strokeWidth={0.5}
+                        paintOrder="stroke"
+                      >
+                        {region.capitalName} Lv.{region.capitalLevel}
+                      </text>
+                    </g>
+                  );
+                })}
+
                 {/* 내 본성 위치 마커 */}
                 {myPlayer && (
                   <g>
                     <circle
                       cx={myPlayer.homeQ + 0.5}
                       cy={myPlayer.homeR + 0.5}
-                      r={1.4}
+                      r={1.8}
                       fill="none"
                       stroke="#38BDF8"
-                      strokeWidth={0.4}
+                      strokeWidth={0.45}
                     />
                     <circle
                       cx={myPlayer.homeQ + 0.5}
                       cy={myPlayer.homeR + 0.5}
-                      r={0.55}
+                      r={0.65}
                       fill="#FFFFFF"
                     />
                   </g>
@@ -432,23 +556,54 @@ export function WorldAtlasModal({
               </svg>
             </div>
 
-            {/* 빠른 거점 칩 */}
+            {/* 《삼국지: 천하결전》 S1 10주 주부 & 핵심 관문 원클릭 점프 바 */}
             <div className="mt-2 flex flex-wrap gap-1 text-[10px]">
-              {cities.slice(0, 5).map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    onJumpToCoord(c.centerQ, c.centerR);
-                    onClose();
-                  }}
-                  className="inline-flex items-center gap-1 rounded border border-amber-400/45 bg-amber-950/45 px-2 py-0.5 font-bold text-amber-200 hover:bg-amber-900/60"
-                >
-                  <MapPin className="h-2.5 w-2.5" />
-                  {c.name} ({c.centerQ},{c.centerR})
-                </button>
-              ))}
+              {S1_PROVINCE_REGIONS.slice(0, 4).map((reg) => {
+                const q = Math.round(reg.centerRatioQ * mapSize);
+                const r = Math.round(reg.centerRatioR * mapSize);
+                return (
+                  <button
+                    key={reg.id}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onJumpToCoord(q, r);
+                      onClose();
+                    }}
+                    className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-bold ${
+                      reg.tier === "SILI_CORE"
+                        ? "border-amber-300 bg-amber-900/65 text-amber-100 hover:bg-amber-800/75"
+                        : "border-emerald-400/50 bg-emerald-950/55 text-emerald-200 hover:bg-emerald-900/65"
+                    }`}
+                  >
+                    <MapPin className="h-2.5 w-2.5" />
+                    {reg.name}·{reg.capitalName} Lv.{reg.capitalLevel}
+                  </button>
+                );
+              })}
+              {S1_STRATEGIC_GATES.filter((g) => g.level === 16).map((gate) => {
+                const q = Math.round(gate.ratioQ * mapSize);
+                const r = Math.round(gate.ratioR * mapSize);
+                return (
+                  <button
+                    key={gate.id}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onJumpToCoord(q, r);
+                      onClose();
+                    }}
+                    className="inline-flex items-center gap-1 rounded border border-amber-400/45 bg-amber-950/45 px-2 py-0.5 font-bold text-amber-200 hover:bg-amber-900/60"
+                  >
+                    ◆ {gate.name} Lv.{gate.level}
+                  </button>
+                );
+              })}
+              {myPlayer && (
+                <span className="ml-auto self-center font-mono text-[9.5px] text-sky-300">
+                  내 본성 소속: {resolveProvinceZoneAtCoord(myPlayer.homeQ, myPlayer.homeR, mapSize).region.name}
+                </span>
+              )}
             </div>
           </div>
 

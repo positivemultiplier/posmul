@@ -51,7 +51,7 @@ export function TacticalBattlefieldMinimap({
   onOpenWorldAtlas,
 }: TacticalBattlefieldMinimapProps) {
   const [expanded, setExpanded] = useState(true);
-  const [localZoom, setLocalZoom] = useState(true);
+  const [localZoom, setLocalZoom] = useState(false); // 기본값: S1 10주·9관문 120×120 전체 조감도 즉시 표시
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const viewMinQ = localZoom ? Math.max(0, Math.min(mapSize - LOCAL_SPAN, homeCoord.q - Math.floor(LOCAL_SPAN / 2))) : 0;

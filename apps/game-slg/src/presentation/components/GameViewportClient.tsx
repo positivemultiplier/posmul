@@ -98,6 +98,7 @@ import {
 } from "@/domain/services/cheongyeol-rules";
 import {
   buildSurroundingTacticalStructures,
+  resolveProvinceZoneAtCoord,
   type TacticalStructureEntity,
 } from "@/domain/services/battlefield-structures";
 import {
@@ -4586,6 +4587,34 @@ export function GameViewportClient({
             )}
           </button>
         )}
+        {/* 《삼국지: 천하결전》 S1 10주 실시간 현재 지역 배지 & 낙양·호로관·천하지도 원클릭 바 */}
+        {(() => {
+          const z = resolveProvinceZoneAtCoord(worldCameraCoord.q, worldCameraCoord.r, 120);
+          return (
+            <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-[3px] border border-[#D4AF37]/65 bg-[#101824]/92 px-2 py-1 text-[10px] shadow-lg backdrop-blur-sm">
+              <span className="font-black text-[#FDE68A]">
+                📍 {z.region.name}({z.region.tierLabel})
+              </span>
+              <span className="text-slate-300">
+                주부 {z.region.capitalName} Lv.{z.region.capitalLevel} · 자원 최대 Lv.{z.region.maxResourceLevel}
+              </span>
+              <button
+                type="button"
+                onClick={() => setWorldAtlasOpen(true)}
+                className="rounded border border-amber-400/60 bg-amber-950/70 px-1.5 py-0.5 font-bold text-amber-200 hover:bg-amber-900/80"
+              >
+                10주 천하지도
+              </button>
+              <button
+                type="button"
+                onClick={() => setFocusCoord({ q: 60, r: 60, nonce: Date.now() })}
+                className="rounded border border-emerald-400/50 bg-emerald-950/60 px-1.5 py-0.5 font-bold text-emerald-200 hover:bg-emerald-900/70"
+              >
+                낙양(60,60)
+              </button>
+            </div>
+          );
+        })()}
         <TacticalBattlefieldMinimap
           mapSize={120}
           tiles={threeLaneStreamedTiles}
