@@ -348,11 +348,46 @@ export function ContinentWorldCanvas({
   const hybridPlayerCastlesRef = useRef(hybridPlayerCastles);
   hybridPlayerCastlesRef.current = hybridPlayerCastles;
   const banditPatrols = useMemo(() => {
+    const biomeConfig = SEASON_BIOMES[biomeId];
     const myCastle = hybridPlayerCastles.find((c) => c.isMine);
     const homeGx = myCastle?.gx ?? 512;
     const homeGz = myCastle?.gz ?? 512;
-    return buildSurroundingBanditPatrols(homeGx, homeGz);
-  }, [hybridPlayerCastles]);
+    const anchors: HybridFootprintAnchor[] = [
+      ...CONTINENT_LANDMARKS.map((lm) => ({
+        gx: lm.gx,
+        gz: lm.gz,
+        kind: (lm.kind === "CAPITAL" ? "CAPITAL" : "FORTRESS") as HybridFootprintAnchor["kind"],
+      })),
+      ...hybridPlayerCastles.map((c) => ({
+        gx: c.gx,
+        gz: c.gz,
+        kind: "PLAYER_CASTLE" as const,
+      })),
+      ...seasonGates.map((g) => ({
+        gx: g.gx,
+        gz: g.gz,
+        kind: "GATE" as const,
+      })),
+    ];
+    const reserved = buildHybridReservedTileSet(anchors);
+    const castleTiles = new Set<string>();
+    for (const c of hybridPlayerCastles) {
+      for (let dz = -1; dz <= 2; dz++) {
+        for (let dx = -1; dx <= 2; dx++) {
+          castleTiles.add(`${c.gx + dx},${c.gz + dz}`);
+        }
+      }
+    }
+    return buildSurroundingBanditPatrols(homeGx, homeGz, (gx, gz) => {
+      if (castleTiles.has(`${gx},${gz}`)) return false;
+      const tileInfo = getTileInfo(gx, gz, biomeConfig, new Map());
+      if (!tileInfo.passable || tileInfo.isRoad || tileInfo.isBridge || tileInfo.slope >= 0.14) {
+        return false;
+      }
+      const nearHome = Math.hypot(gx - homeGx, gz - homeGz) <= 4.5;
+      return sampleHybridResourceAtTile(tileInfo, biomeConfig, reserved, nearHome) === null;
+    });
+  }, [hybridPlayerCastles, seasonGates, biomeId]);
   const banditPatrolsRef = useRef(banditPatrols);
   banditPatrolsRef.current = banditPatrols;
   const hybridGates = useMemo<ReadonlyArray<HybridGateInput>>(() => {
@@ -722,7 +757,7 @@ export function ContinentWorldCanvas({
         });
       }
 
-      // Project stationed/garrisoned field squads + ready idle squads patrolling outside my main castle
+      // Project explicitly stationed/garrisoned field squads only (IDLE squads stay hidden inside Main Castle until dispatched)
       const nextGarrisons: ProjectedGarrisonOverlay[] = [];
       const seenSquadIds = new Set<string>(marches.map((m) => m.squadId));
       for (const g of garrisonList) {
@@ -744,41 +779,6 @@ export function ContinentWorldCanvas({
           x: gp.x,
           y: gp.y,
         });
-      }
-
-      // Show up to 2 ready idle squads parked in neat formation right outside my 2x2 Main Castle
-      const myCastle = hybridPlayerCastlesRef.current.find((pc) => pc.isMine);
-      if (myCastle) {
-        const idleHomeOffsets: ReadonlyArray<readonly [number, number]> = [
-          [2.2, 0.5],
-          [0.5, 2.3],
-        ];
-        let slotIdx = 0;
-        for (const sq of mySquadsRef.current) {
-          if (slotIdx >= idleHomeOffsets.length) break;
-          if (seenSquadIds.has(sq.id) || sq.status !== "IDLE" || sq.troopsCount <= 0) continue;
-          const [ox, oz] = idleHomeOffsets[slotIdx]!;
-          const gx = myCastle.gx + ox;
-          const gz = myCastle.gz + oz;
-          const gp = engine.projectTilePoint(gx, gz, 0.12);
-          if (gp.visible) {
-            const gamePos = continentToGameCoord(Math.round(gx), Math.round(gz), mapSize);
-            nextGarrisons.push({
-              id: `home-guard-${sq.id}`,
-              q: gamePos.q,
-              r: gamePos.r,
-              label: sq.name,
-              troopsCount: sq.troopsCount,
-              troopSpriteUrl: resolveSquadSpriteUrl(sq.troopType),
-              side: "FRIENDLY",
-              stackCount: 1,
-              spriteSizePx: Math.round(baseSquadSize * 0.92),
-              x: gp.x,
-              y: gp.y,
-            });
-          }
-          slotIdx++;
-        }
       }
 
       const nextClashes: ProjectedClashOverlay[] = [];
@@ -850,7 +850,7 @@ export function ContinentWorldCanvas({
           x: bp.x,
           y: bp.y,
           facingLeft: pos.movingLeft,
-          bobOffsetPx: Math.abs(Math.sin(now * 0.01 + b.phaseOffset)) * -2.8,
+          bobOffsetPx: 0,
           spriteSizePx: Math.round(baseSquadSize * 0.92),
           troopSpriteUrl: resolveSquadSpriteUrl(b.troopType),
           supplyDistance,

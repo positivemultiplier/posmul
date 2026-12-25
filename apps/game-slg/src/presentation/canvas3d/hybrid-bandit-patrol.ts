@@ -143,40 +143,68 @@ const BANDIT_ARCHETYPES: ReadonlyArray<BanditArchetype> = [
   },
 ];
 
-/** 내 주성(homeGx, homeGz) 주변에 살아 움직이는 야외 토벌 부대 6개를 스폰한다. */
+/**
+ * 내 주성(homeGx, homeGz) 주변에 자원지가 없는 빈 평지 타일 1칸에 고정 주둔하는 황건적·산적 6개 부대를 스폰한다.
+ * - isTileFree가 주어지면 주변 반경 4칸 이내에서 자원지/성채/도로와 겹치지 않는 가장 가까운 빈 평지 타일에 스냅한다.
+ */
 export function buildSurroundingBanditPatrols(
   homeGx: number,
-  homeGz: number
+  homeGz: number,
+  isTileFree?: (gx: number, gz: number) => boolean
 ): ReadonlyArray<HybridBanditUnit> {
-  return BANDIT_ARCHETYPES.map((a, idx) => ({
-    id: `bandit-${a.level}-${idx}`,
-    name: a.name,
-    level: a.level,
-    troopType: a.troopType,
-    troopsCount: a.troopsCount,
-    anchorGx: Math.max(8, Math.min(1015, Math.round(homeGx + a.offsetGx))),
-    anchorGz: Math.max(8, Math.min(1015, Math.round(homeGz + a.offsetGz))),
-    patrolDx: a.patrolDx,
-    patrolDz: a.patrolDz,
-    patrolPeriodMs: a.patrolPeriodMs,
-    phaseOffset: idx * 1.15,
-    reward: a.reward,
-  }));
+  const usedKeys = new Set<string>();
+  return BANDIT_ARCHETYPES.map((a, idx) => {
+    const baseGx = Math.max(8, Math.min(1015, Math.round(homeGx + a.offsetGx)));
+    const baseGz = Math.max(8, Math.min(1015, Math.round(homeGz + a.offsetGz)));
+    let snapGx = baseGx;
+    let snapGz = baseGz;
+
+    if (isTileFree) {
+      let found = false;
+      for (let radius = 0; radius <= 4 && !found; radius++) {
+        for (let dz = -radius; dz <= radius && !found; dz++) {
+          for (let dx = -radius; dx <= radius && !found; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dz)) !== radius) continue;
+            const cx = Math.max(8, Math.min(1015, baseGx + dx));
+            const cz = Math.max(8, Math.min(1015, baseGz + dz));
+            const key = `${cx},${cz}`;
+            if (!usedKeys.has(key) && isTileFree(cx, cz)) {
+              snapGx = cx;
+              snapGz = cz;
+              found = true;
+            }
+          }
+        }
+      }
+    }
+    usedKeys.add(`${snapGx},${snapGz}`);
+
+    return {
+      id: `bandit-${a.level}-${idx}`,
+      name: a.name,
+      level: a.level,
+      troopType: a.troopType,
+      troopsCount: a.troopsCount,
+      anchorGx: snapGx,
+      anchorGz: snapGz,
+      patrolDx: 0,
+      patrolDz: 0,
+      patrolPeriodMs: a.patrolPeriodMs,
+      phaseOffset: idx * 1.15,
+      reward: a.reward,
+    };
+  });
 }
 
-/** 현재 시각 기준으로 야외 적군 부대의 순찰 좌표와 이동 방향을 계산한다. */
+/** 황건적·산적은 하나의 빈 평지 타일에 고정 주둔한다 (자원지 겹침 방지). */
 export function sampleBanditPatrolPosition(
   bandit: HybridBanditUnit,
-  nowMs: number
+  _nowMs: number
 ): BanditPatrolSample {
-  const omega = (Math.PI * 2) / Math.max(2000, bandit.patrolPeriodMs);
-  const angle = nowMs * omega + bandit.phaseOffset;
-  const wave = Math.sin(angle);
-  const vel = Math.cos(angle);
   return {
-    gx: bandit.anchorGx + bandit.patrolDx * wave,
-    gz: bandit.anchorGz + bandit.patrolDz * wave,
-    movingLeft: bandit.patrolDx * vel < 0,
+    gx: bandit.anchorGx,
+    gz: bandit.anchorGz,
+    movingLeft: bandit.phaseOffset % 2 >= 1,
   };
 }
 

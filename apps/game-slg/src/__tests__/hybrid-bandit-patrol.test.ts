@@ -6,14 +6,17 @@ import {
 } from "@/presentation/canvas3d/hybrid-bandit-patrol";
 
 describe("hybrid-bandit-patrol", () => {
-  test("spawns 6 bandit patrols around player home castle and moves them smoothly over time", () => {
-    const patrols = buildSurroundingBanditPatrols(512, 512);
+  test("spawns 6 stationary bandit camps on free tiles around player home castle", () => {
+    const blocked = new Set(["516,509"]); // default first offset (512+4, 512-3)
+    const patrols = buildSurroundingBanditPatrols(512, 512, (gx, gz) => !blocked.has(`${gx},${gz}`));
     expect(patrols).toHaveLength(6);
     expect(patrols[0]?.name).toBe("황건 척후대");
+    expect(`${patrols[0]?.anchorGx},${patrols[0]?.anchorGz}`).not.toBe("516,509");
 
     const posA = sampleBanditPatrolPosition(patrols[0]!, 0);
     const posB = sampleBanditPatrolPosition(patrols[0]!, 3500);
-    expect(posA.gx).not.toBeCloseTo(posB.gx, 2);
+    expect(posA.gx).toBe(posB.gx);
+    expect(posA.gz).toBe(posB.gz);
   });
 
   test("resolves signature general skill cutin and troop fallback skill", () => {
