@@ -56,6 +56,7 @@ import {
   preloadHybridSprites,
   renderHybridSpriteLayer,
   type HybridGateInput,
+  type HybridOwnedTileInput,
   type HybridPlayerCastleInput,
 } from "./hybrid-sprite-renderer";
 import {
@@ -237,7 +238,7 @@ export function ContinentWorldCanvas({
   hybridGatesRef.current = hybridGates;
   const [activeFilterKinds, setActiveFilterKinds] = useState<ReadonlyArray<HybridResourceKind>>([]);
   const [activeFilterLevels, setActiveFilterLevels] = useState<ReadonlyArray<number>>([]);
-  const [showResourceLevels, setShowResourceLevels] = useState(true);
+  const [showResourceLevels, setShowResourceLevels] = useState(false);
   const [showSupplyRange, setShowSupplyRange] = useState(true);
   const [highlightedTile, setHighlightedTile] = useState<{ readonly gx: number; readonly gz: number } | null>(null);
   const activeFilterKindsRef = useRef(activeFilterKinds);
@@ -264,6 +265,26 @@ export function ContinentWorldCanvas({
     return map;
   }, [players]);
 
+  const hybridOwnedTiles = useMemo<ReadonlyArray<HybridOwnedTileInput>>(() => {
+    const out: HybridOwnedTileInput[] = [];
+    for (const t of tiles) {
+      if (!t.ownerPlayerId) continue;
+      const [gx, gz] = gameCoordToContinent(t.q, t.r, mapSize);
+      const relation: HybridOwnedTileInput["relation"] =
+        t.ownerPlayerId === myPlayerId
+          ? "MINE"
+          : myAllianceId &&
+              (t.ownerAllianceId === myAllianceId ||
+                allianceByPlayerId.get(t.ownerPlayerId) === myAllianceId)
+            ? "ALLY"
+            : "ENEMY";
+      out.push({ gx, gz, relation });
+    }
+    return out;
+  }, [tiles, myPlayerId, myAllianceId, allianceByPlayerId, mapSize]);
+  const hybridOwnedTilesRef = useRef(hybridOwnedTiles);
+  hybridOwnedTilesRef.current = hybridOwnedTiles;
+
   // 1) Boot WebGL2 2.5D Isometric Continent Engine
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -289,6 +310,7 @@ export function ContinentWorldCanvas({
             biome: biomeConfig,
             playerCastles: hybridPlayerCastlesRef.current,
             gates: hybridGatesRef.current,
+            ownedTiles: hybridOwnedTilesRef.current,
             showResourceLevels: showResourceLevelsRef.current,
             showSupplyRange: showSupplyRangeRef.current,
             filterKinds: activeFilterKindsRef.current,

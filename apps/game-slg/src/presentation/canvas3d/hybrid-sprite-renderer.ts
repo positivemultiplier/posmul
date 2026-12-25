@@ -34,10 +34,17 @@ export interface HybridGateInput {
   readonly unlocked: boolean;
 }
 
+export interface HybridOwnedTileInput {
+  readonly gx: number;
+  readonly gz: number;
+  readonly relation: "MINE" | "ALLY" | "ENEMY";
+}
+
 export interface HybridSpriteRenderOptions {
   readonly biome: SeasonBiomeConfig;
   readonly playerCastles: ReadonlyArray<HybridPlayerCastleInput>;
   readonly gates: ReadonlyArray<HybridGateInput>;
+  readonly ownedTiles?: ReadonlyArray<HybridOwnedTileInput>;
   readonly showResourceLevels?: boolean;
   readonly showSupplyRange?: boolean;
   readonly filterKinds?: ReadonlyArray<HybridResourceKind>;
@@ -56,6 +63,10 @@ type SpriteAssetId =
   | "TIMBER"
   | "STONE"
   | "IRON"
+  | "GRAIN_T2"
+  | "TIMBER_T2"
+  | "STONE_T2"
+  | "IRON_T2"
   | "GRAIN_T1"
   | "TIMBER_T1"
   | "STONE_T1"
@@ -72,17 +83,27 @@ const SPRITE_URLS: Record<SpriteAssetId, string> = {
   TIMBER: "/assets/hybrid-25d/timber-t3.png",
   STONE: "/assets/hybrid-25d/stone-t3.png",
   IRON: "/assets/hybrid-25d/iron-t3.png",
+  GRAIN_T2: "/assets/hybrid-25d/grain-t2.png",
+  TIMBER_T2: "/assets/hybrid-25d/timber-t2.png",
+  STONE_T2: "/assets/hybrid-25d/stone-t2.png",
+  IRON_T2: "/assets/hybrid-25d/iron-t2.png",
   GRAIN_T1: "/assets/hybrid-25d/grain-t1.png",
   TIMBER_T1: "/assets/hybrid-25d/timber-t1.png",
   STONE_T1: "/assets/hybrid-25d/stone-t1.png",
   IRON_T1: "/assets/hybrid-25d/iron-t1.png",
 };
 
-const RESOURCE_WIDTH_MULT: Record<HybridResourceKind, number> = {
-  GRAIN: 0.84,
-  TIMBER: 0.86,
-  STONE: 0.84,
-  IRON: 0.84,
+const RESOURCE_SCALE_BY_LEVEL: Readonly<Record<number, number>> = {
+  1: 0.36,
+  2: 0.44,
+  3: 0.52,
+  4: 0.62,
+  5: 0.70,
+  6: 0.78,
+  7: 0.86,
+  8: 0.92,
+  9: 0.98,
+  10: 1.04,
 };
 
 interface CachedSprite {
@@ -135,6 +156,7 @@ interface DrawItem {
   readonly assetId: SpriteAssetId;
   readonly flipX?: boolean;
   readonly levelBadge?: number;
+  readonly showLevelForTile?: boolean;
   readonly titleBadge?: string;
   readonly highlightMine?: boolean;
   readonly footprintQuad?: FootprintQuad;
@@ -199,9 +221,9 @@ export function renderHybridSpriteLayer(
   if (cam.zoomStage >= 6) return;
 
   const showResources = cam.zoomDistance <= 58;
-  const showResourceLevels = options.showResourceLevels ?? true;
+  const showResourceLevels = options.showResourceLevels ?? false;
   const showSupplyRange = options.showSupplyRange ?? false;
-  const { biome, playerCastles, gates, highlightedTile } = options;
+  const { biome, playerCastles, gates, ownedTiles = [], highlightedTile } = options;
   const filterKindSet = options.filterKinds && options.filterKinds.length > 0 ? new Set(options.filterKinds) : null;
   const filterLevelSet = options.filterLevels && options.filterLevels.length > 0 ? new Set(options.filterLevels) : null;
   const hasActiveFilter = filterKindSet !== null || filterLevelSet !== null;
@@ -384,8 +406,7 @@ export function renderHybridSpriteLayer(
     });
   }
 
-  // 4) Deterministic 1x1 Resource Tiles (Borderless 2.5D Tier-1 Lv.1-3 vs Tier-3 Lv.4-10 + Real-time Multi-Filter Highlight)
-  const filterHighlightTiles: Array<{ readonly gx: number; readonly gz: number }> = [];
+  // 4) Deterministic 1x1 Resource Tiles (Full 12-asset 4x3 tier set + filtered level number display)
   if (showResources) {
     const scanRadius = Math.min(36, Math.max(16, Math.ceil(cam.zoomDistance * 0.78)));
     const minGx = Math.max(0, cam.cameraGx - scanRadius);
@@ -406,22 +427,21 @@ export function renderHybridSpriteLayer(
         if (!p.visible || p.x < -64 || p.x > cssW + 64 || p.y < -64 || p.y > cssH + 64) {
           continue;
         }
-        if (hasActiveFilter) {
-          const matchKind = !filterKindSet || filterKindSet.has(res.kind);
-          const matchLevel = !filterLevelSet || filterLevelSet.has(res.level);
-          if (matchKind && matchLevel) {
-            filterHighlightTiles.push({ gx, gz });
-          }
-        }
-        // Progressive visual density: Lv.1-3 use compact T1 sprites, Lv.4-6 medium T3, Lv.7-10 full diorama T3
-        const isTier1 = res.level <= 3;
-        const assetId: SpriteAssetId = isTier1 ? (`${res.kind}_T1` as SpriteAssetId) : res.kind;
-        const levelScaleMult = res.level >= 7 ? 1.12 : res.level >= 4 ? 0.94 : 0.86;
-        const widthPx = Math.min(
-          tileW * 0.94,
-          tileW * RESOURCE_WIDTH_MULT[res.kind] * levelScaleMult
-        );
-        const groundY = p.y + tileH * (res.level >= 7 ? 0.34 : 0.30);
+        const matchesFilter =
+          hasActiveFilter &&
+          (!filterKindSet || filterKindSet.has(res.kind)) &&
+          (!filterLevelSet || filterLevelSet.has(res.level));
+        const showLevelForTile = showResourceLevels || matchesFilter;
+
+        const assetId: SpriteAssetId =
+          res.level <= 3
+            ? (`${res.kind}_T1` as SpriteAssetId)
+            : res.level <= 6
+              ? (`${res.kind}_T2` as SpriteAssetId)
+              : res.kind;
+        const scaleMult = RESOURCE_SCALE_BY_LEVEL[res.level] ?? 0.62;
+        const widthPx = tileW * scaleMult;
+        const groundY = p.y + tileH * (res.level <= 3 ? 0.14 : res.level <= 6 ? 0.24 : 0.34);
         const hash = Math.abs(gx * 31 + gz * 17);
         drawItems.push({
           sortY: groundY,
@@ -434,6 +454,7 @@ export function renderHybridSpriteLayer(
           assetId,
           flipX: hash % 2 === 1,
           levelBadge: res.level,
+          showLevelForTile,
         });
       }
     }
@@ -456,31 +477,36 @@ export function renderHybridSpriteLayer(
     ctx.stroke();
   }
 
-  // Pass A1.5: Real-time Multi-Filter Highlighted Tiles (all matching tiles light up in warm amber!)
-  if (filterHighlightTiles.length > 0) {
+  // Pass A1.5: Tile Ownership Tint Colors (Mine = blue, Ally = emerald, Enemy = crimson)
+  if (ownedTiles.length > 0 && showResources) {
     ctx.save();
-    ctx.fillStyle = "rgba(245, 158, 11, 0.28)";
-    ctx.strokeStyle = "rgba(251, 191, 36, 0.88)";
-    ctx.lineWidth = 1.8;
-    for (const ft of filterHighlightTiles) {
-      const fProj = projectFootprintQuad(
-        engine,
-        ft.gx,
-        ft.gx,
-        ft.gz,
-        ft.gz,
-        "rgba(251, 191, 36, 0.88)",
-        "rgba(245, 158, 11, 0.28)"
-      );
-      if (!fProj.visible) continue;
-      const q = fProj.quad;
+    for (const ot of ownedTiles) {
+      if (Math.abs(ot.gx - cam.cameraGx) > 40 || Math.abs(ot.gz - cam.cameraGz) > 40) continue;
+      const stroke =
+        ot.relation === "MINE"
+          ? "rgba(56, 189, 248, 0.86)"
+          : ot.relation === "ALLY"
+            ? "rgba(52, 211, 153, 0.78)"
+            : "rgba(248, 113, 113, 0.78)";
+      const fill =
+        ot.relation === "MINE"
+          ? "rgba(14, 165, 233, 0.22)"
+          : ot.relation === "ALLY"
+            ? "rgba(16, 185, 129, 0.18)"
+            : "rgba(239, 68, 68, 0.20)";
+      const oProj = projectFootprintQuad(engine, ot.gx, ot.gx, ot.gz, ot.gz, stroke, fill);
+      if (!oProj.visible) continue;
+      const q = oProj.quad;
       ctx.beginPath();
       ctx.moveTo(q.north.x, q.north.y);
       ctx.lineTo(q.east.x, q.east.y);
       ctx.lineTo(q.south.x, q.south.y);
       ctx.lineTo(q.west.x, q.west.y);
       ctx.closePath();
+      ctx.fillStyle = q.fillStyle;
       ctx.fill();
+      ctx.lineWidth = ot.relation === "MINE" ? 1.8 : 1.3;
+      ctx.strokeStyle = q.borderStroke;
       ctx.stroke();
     }
     ctx.restore();
@@ -522,14 +548,14 @@ export function renderHybridSpriteLayer(
     const cached = spriteCache.get(item.assetId);
     if (!cached || !cached.loaded) continue;
 
-    // Resource visual lushness by level (strictly anchored inside 1x1 diamond via MUSE_PROP_ANCHOR_Y)
+    // Single crisp 12-asset resource sprite per tile (T1 tiny Lv.1-3, T2 mid Lv.4-6, T3 rich Lv.7-10)
     if (item.levelBadge !== undefined) {
       const lv = item.levelBadge;
       const w = item.widthPx;
       const h = item.heightPx;
 
       if (lv >= 7) {
-        const glowR = tileW * 0.38;
+        const glowR = tileW * 0.34;
         const grad = ctx.createRadialGradient(
           item.x,
           item.tileCenterY,
@@ -538,39 +564,12 @@ export function renderHybridSpriteLayer(
           item.tileCenterY,
           glowR
         );
-        grad.addColorStop(0, "rgba(251, 191, 36, 0.30)");
+        grad.addColorStop(0, "rgba(251, 191, 36, 0.24)");
         grad.addColorStop(1, "rgba(251, 191, 36, 0.0)");
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(item.x, item.tileCenterY, glowR, 0, Math.PI * 2);
         ctx.fill();
-
-        const subW = w * 0.44;
-        const subH = h * 0.44;
-        ctx.drawImage(
-          cached.img,
-          item.x - w * 0.13 - subW * MUSE_PROP_ANCHOR_X,
-          item.groundY - tileH * 0.14 - subH * item.anchorY,
-          subW,
-          subH
-        );
-        ctx.drawImage(
-          cached.img,
-          item.x + w * 0.13 - subW * MUSE_PROP_ANCHOR_X,
-          item.groundY - tileH * 0.12 - subH * item.anchorY,
-          subW,
-          subH
-        );
-      } else if (lv >= 4) {
-        const subW = w * 0.42;
-        const subH = h * 0.42;
-        ctx.drawImage(
-          cached.img,
-          item.x - w * 0.11 - subW * MUSE_PROP_ANCHOR_X,
-          item.groundY - tileH * 0.11 - subH * item.anchorY,
-          subW,
-          subH
-        );
       }
 
       if (item.flipX) {
@@ -595,20 +594,20 @@ export function renderHybridSpriteLayer(
         );
       }
 
-      // Cheonha-style clean borderless white/gold serif level numbers (toggleable via search panel)
-      if (showResourceLevels && tileW >= 32) {
-        const fontSize = Math.max(11, Math.min(18, Math.round(tileW * (lv >= 7 ? 0.22 : 0.19))));
+      // Level number displays when global toggle is ON OR when tile matches active magnifying-glass filter
+      if (item.showLevelForTile && tileW >= 28) {
+        const fontSize = Math.max(12, Math.min(20, Math.round(tileW * (lv >= 7 ? 0.24 : 0.21))));
         const bx = item.x;
-        const by = item.tileCenterY + tileH * 0.34;
+        const by = item.tileCenterY + tileH * (lv <= 3 ? 0.24 : 0.32);
         ctx.save();
-        ctx.font = `600 ${fontSize}px ui-serif, Georgia, "Times New Roman", serif`;
+        ctx.font = `700 ${fontSize}px ui-serif, Georgia, "Times New Roman", serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.shadowColor = "rgba(0, 0, 0, 0.92)";
-        ctx.shadowBlur = 4;
+        ctx.shadowColor = "rgba(0, 0, 0, 0.95)";
+        ctx.shadowBlur = 5;
         ctx.shadowOffsetX = 0;
-        ctx.shadowOffsetY = 1.2;
-        ctx.fillStyle = lv >= 7 ? "#fef08a" : "rgba(255, 255, 255, 0.92)";
+        ctx.shadowOffsetY = 1.4;
+        ctx.fillStyle = hasActiveFilter ? "#fde047" : lv >= 7 ? "#fef08a" : "rgba(255, 255, 255, 0.94)";
         ctx.fillText(String(lv), bx, by);
         ctx.restore();
       }
