@@ -29,6 +29,8 @@ interface LeftRailIconsHudProps {
   /** 시즌 선택 직업(공병·운송·주력·수비) 전장 1클릭 특기 버튼 */
   readonly selectedRoleId?: SeasonRoleId | null;
   readonly onOpenProfessionSkill?: () => void;
+  readonly onOpenSiegeCamp?: () => void;
+  readonly onOpenQaSim?: () => void;
   readonly onOpenFormation: () => void;
   readonly onOpenArenaStrategist?: () => void;
   readonly onOpenEvents: () => void;
@@ -89,6 +91,8 @@ export function LeftRailIconsHud({
   homeGarrisonCap = 2000,
   selectedRoleId = null,
   onOpenProfessionSkill,
+  onOpenSiegeCamp,
+  onOpenQaSim,
   onOpenFormation,
   onOpenArenaStrategist,
   onOpenEvents,
@@ -141,6 +145,32 @@ export function LeftRailIconsHud({
             badge: 0,
             accent: roleMeta.accent,
             onClick: onOpenProfessionSkill,
+          },
+        ]
+      : []),
+    ...(onOpenSiegeCamp
+      ? [
+          {
+            id: "siege-camp",
+            label: "공성·주둔",
+            title: "4성문 공성 주둔지 (攻城大营) & 동맹 주둔지 작전",
+            icon: Castle,
+            badge: 0,
+            accent: "border-rose-400/75 text-rose-200",
+            onClick: onOpenSiegeCamp,
+          },
+        ]
+      : []),
+    ...(onOpenQaSim
+      ? [
+          {
+            id: "qa-sim",
+            label: "30v30 QA",
+            title: "30 vs 30 AI 자동 플레이 & 버그 수집 리포터",
+            icon: Compass,
+            badge: 0,
+            accent: "border-emerald-400/70 text-emerald-200",
+            onClick: onOpenQaSim,
           },
         ]
       : []),

@@ -1,0 +1,479 @@
+"use client";
+
+import { Castle, Flame, Flag, Shield, Swords, Users, X } from "lucide-react";
+import { useState } from "react";
+import {
+  buildSiegeCampOnFoundation,
+  cancelScheduledSiege,
+  createAllianceForwardCamp,
+  createFourGateCitySiege,
+  declareScheduledSiege,
+  delegateSquadToSiegeCamp,
+  resolveAutoSiegeWave,
+  SIEGE_CAMP_IRON_COST,
+  transferSquadToAllianceCamp,
+  type AllianceForwardCampEntity,
+  type CityGateSiegeState,
+  type GateDirection,
+  type SiegeCampEntity,
+  type SiegeRallyRole,
+} from "@/domain/services/cheongyeol-siege-camp";
+
+export interface SiegeModalSquadInput {
+  readonly id: string;
+  readonly name: string;
+  readonly troopsCount: number;
+}
+
+interface CheongyeolSiegeCampModalProps {
+  readonly open: boolean;
+  readonly availableIron: number;
+  readonly mySquads: ReadonlyArray<SiegeModalSquadInput>;
+  readonly onSpendIron?: (amount: number) => void;
+  readonly onJumpToLuoyang?: () => void;
+  readonly onClose: () => void;
+}
+
+export function CheongyeolSiegeCampModal({
+  open,
+  availableIron,
+  mySquads,
+  onSpendIron,
+  onJumpToLuoyang,
+  onClose,
+}: CheongyeolSiegeCampModalProps) {
+  const [tab, setTab] = useState<"SIEGE_CAMP" | "ALLIANCE_CAMP">("SIEGE_CAMP");
+  const [tick, setTick] = useState<number>(10);
+  const [gates, setGates] = useState<ReadonlyArray<CityGateSiegeState>>(() =>
+    createFourGateCitySiege(512, 512, "LUOYANG")
+  );
+  const [selectedDir, setSelectedDir] = useState<GateDirection>("WEST");
+  const [campByDir, setCampByDir] = useState<Partial<Record<GateDirection, SiegeCampEntity>>>({});
+  const [allianceCamps, setAllianceCamps] = useState<ReadonlyArray<AllianceForwardCampEntity>>(() => [
+    createAllianceForwardCamp({
+      id: "ally-camp-dongguan",
+      allianceSide: "BLUE",
+      name: "동관 전진 동맹 주둔지",
+      gx: 486,
+      gz: 512,
+    }),
+    createAllianceForwardCamp({
+      id: "ally-camp-hulao",
+      allianceSide: "BLUE",
+      name: "호로관 전진 동맹 주둔지",
+      gx: 536,
+      gz: 518,
+    }),
+  ]);
+  const [battleLog, setBattleLog] = useState<ReadonlyArray<string>>([
+    "낙양 4성문(북·남·서·동문) 외곽 공성 대영 지기가 탐지되었습니다. 지기를 점령해 공성 주둔지를 건설하세요.",
+  ]);
+
+  if (!open) return null;
+
+  const activeGate = gates.find((g) => g.direction === selectedDir) ?? gates[0];
+  const activeCamp = campByDir[selectedDir] ?? null;
+
+  const pushLog = (msg: string) => {
+    setBattleLog((prev) => [`[T${tick}] ${msg}`, ...prev].slice(0, 10));
+  };
+
+  const handleBuildCamp = () => {
+    const res = buildSiegeCampOnFoundation({
+      cityId: "luoyang",
+      cityName: "낙양",
+      gate: activeGate,
+      ownerSide: "BLUE",
+      availableIron,
+      maxSquadSlots: 30,
+    });
+    if (!res.ok || !res.camp) {
+      pushLog(`건설 실패: ${res.reason ?? "자원 부족"}`);
+      return;
+    }
+    onSpendIron?.(SIEGE_CAMP_IRON_COST);
+    setCampByDir((prev) => ({ ...prev, [selectedDir]: res.camp! }));
+    pushLog(`낙양 ${activeGate.label} 외곽 [공성 주둔지] 건설 완료 (정철 -${SIEGE_CAMP_IRON_COST.toLocaleString()})`);
+  };
+
+  const handleDeclare = () => {
+    if (!activeCamp) return;
+    const res = declareScheduledSiege(activeCamp, tick, 3);
+    if (!res.ok) {
+      pushLog(`선전포고 불가: ${res.reason}`);
+      return;
+    }
+    setCampByDir((prev) => ({ ...prev, [selectedDir]: res.camp }));
+    pushLog(`낙양 ${activeGate.label} 예약 공성 선전포고! (T${res.camp.launchTick} 자동 일제 출진)`);
+  };
+
+  const handleCancelDeclare = () => {
+    if (!activeCamp) return;
+    const next = cancelScheduledSiege(activeCamp, tick);
+    setCampByDir((prev) => ({ ...prev, [selectedDir]: next }));
+    pushLog(`예약 공성 취소 — 재선언 쿨다운 5틱 적용`);
+  };
+
+  const handleDelegateSquad = (squad: SiegeModalSquadInput, role: SiegeRallyRole) => {
+    if (!activeCamp) return;
+    const power = Math.max(4500, squad.troopsCount * 2.2);
+    const siegeValue = role === "SIEGE_DEMOLITION" ? Math.round(squad.troopsCount * 0.42) : Math.round(squad.troopsCount * 0.14);
+    const res = delegateSquadToSiegeCamp(activeCamp, {
+      squadId: squad.id,
+      playerId: "me",
+      commanderName: squad.name,
+      role,
+      power,
+      siegeValue,
+      troops: squad.troopsCount,
+    });
+    if (!res.ok) {
+      pushLog(`위탁 실패: ${res.reason}`);
+      return;
+    }
+    setCampByDir((prev) => ({ ...prev, [selectedDir]: res.camp }));
+    pushLog(
+      `${squad.name} → [${role === "ASSAULT_MAIN" ? "주력 공견대" : "공성 철거대"}] 위탁 집결 완료`
+    );
+  };
+
+  const handleTriggerSiegeWave = () => {
+    if (!activeCamp) return;
+    const nextTick = Math.max(tick + 1, activeCamp.launchTick ?? tick + 1);
+    setTick(nextTick);
+    const wave = resolveAutoSiegeWave(activeCamp, activeGate, nextTick);
+    setCampByDir((prev) => ({ ...prev, [selectedDir]: wave.camp }));
+    setGates((prev) => prev.map((g) => (g.direction === selectedDir ? wave.gate : g)));
+    pushLog(wave.summary);
+  };
+
+  const handleTransferToAllianceCamp = (campId: string, squad: SiegeModalSquadInput) => {
+    setAllianceCamps((prev) =>
+      prev.map((c) => {
+        if (c.id !== campId) return c;
+        const res = transferSquadToAllianceCamp(c, squad.id);
+        if (res.ok) {
+          pushLog(`${squad.name} → [${c.name}] 2배속 신속 조달 완료 (사기 +${c.moraleRecoveryPerTick}/틱)`);
+          return res.camp;
+        }
+        pushLog(`조달 실패: ${res.reason}`);
+        return c;
+      })
+    );
+  };
+
+  const fallbackSquads: ReadonlyArray<SiegeModalSquadInput> =
+    mySquads.length > 0
+      ? mySquads
+      : [
+          {
+            id: "demo-sq-1",
+            name: "제1군 · 관우 주력",
+            troopsCount: 16500,
+          },
+          {
+            id: "demo-sq-2",
+            name: "제2군 · 천공 공성대",
+            troopsCount: 14000,
+          },
+        ];
+
+  const durabilityPct = Math.round((activeGate.currentDurability / Math.max(1, activeGate.maxDurability)) * 100);
+  const totalDefenders = activeGate.defenderGarrisonTroops + activeGate.wallDefenseTroops;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm">
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-amber-400/35 bg-[#101622] text-stone-100 shadow-2xl">
+        <header className="flex items-center justify-between border-b border-amber-400/20 bg-gradient-to-r from-[#1a2234] to-[#131a29] px-5 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-400/50 bg-rose-500/15 text-rose-300">
+              <Castle className="h-5 w-5" />
+            </span>
+            <div>
+              <h2 className="text-base font-black text-amber-100">
+                공성 주둔지 (攻城大营) &amp; 동맹 주둔지 작전 지휘
+              </h2>
+              <p className="text-[11px] text-stone-400">
+                4성문 지기 점령 → 예약 공성 선전포고 → 주력/철거대 위탁 집결 → 반자동 일제 출진
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {onJumpToLuoyang && (
+              <button
+                type="button"
+                onClick={() => {
+                  onJumpToLuoyang();
+                  onClose();
+                }}
+                className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25"
+              >
+                낙양(60,60) 보기
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="닫기"
+              className="rounded-lg border border-stone-700 bg-stone-800/80 p-1.5 text-stone-300 hover:bg-stone-700"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </header>
+
+        <div className="flex border-b border-stone-800 bg-stone-950/60 px-4 pt-2">
+          <button
+            type="button"
+            onClick={() => setTab("SIEGE_CAMP")}
+            className={`flex items-center gap-1.5 border-b-2 px-4 py-2 text-xs font-black transition ${
+              tab === "SIEGE_CAMP"
+                ? "border-rose-400 text-rose-200"
+                : "border-transparent text-stone-400 hover:text-stone-200"
+            }`}
+          >
+            <Flame className="h-3.5 w-3.5" />
+            4성문 공성 주둔지
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("ALLIANCE_CAMP")}
+            className={`flex items-center gap-1.5 border-b-2 px-4 py-2 text-xs font-black transition ${
+              tab === "ALLIANCE_CAMP"
+                ? "border-emerald-400 text-emerald-200"
+                : "border-transparent text-stone-400 hover:text-stone-200"
+            }`}
+          >
+            <Flag className="h-3.5 w-3.5" />
+            동맹 주둔지 (2배속 조달)
+          </button>
+          <div className="ml-auto flex items-center gap-3 pb-1 text-[11px] text-stone-400">
+            <span>보유 정철: <strong className="text-amber-300">{availableIron.toLocaleString()}</strong></span>
+            <span>작전 틱: <strong className="text-sky-300">T{tick}</strong></span>
+          </div>
+        </div>
+
+        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+          {tab === "SIEGE_CAMP" ? (
+            <>
+              {/* 4성문 선택 카드 */}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {gates.map((g) => {
+                  const c = campByDir[g.direction];
+                  const active = g.direction === selectedDir;
+                  const pct = Math.round((g.currentDurability / Math.max(1, g.maxDurability)) * 100);
+                  return (
+                    <button
+                      key={g.direction}
+                      type="button"
+                      onClick={() => setSelectedDir(g.direction)}
+                      className={`rounded-xl border p-2.5 text-left transition ${
+                        active
+                          ? "border-amber-400 bg-amber-500/15 shadow"
+                          : "border-stone-800 bg-stone-900/80 hover:border-stone-600"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-black text-amber-100">낙양 {g.label}</span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
+                            c?.phase === "CAPTURED"
+                              ? "bg-emerald-500/25 text-emerald-300"
+                              : c
+                                ? "bg-rose-500/25 text-rose-200"
+                                : "bg-stone-800 text-stone-400"
+                          }`}
+                        >
+                          {c?.phase === "CAPTURED" ? "함락" : c ? "대영 건설됨" : "지기 중립"}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 text-[10.5px] text-stone-400">
+                        수비군 {(g.defenderGarrisonTroops + g.wallDefenseTroops).toLocaleString()}
+                      </div>
+                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
+                        <div
+                          className="h-full bg-gradient-to-r from-rose-500 to-amber-400"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 선택된 성문 공성 주둔지 상태 & 액션 */}
+              <div className="rounded-xl border border-stone-800 bg-stone-900/85 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-black text-amber-200">
+                      낙양 {activeGate.label} · 성문 내구도 {activeGate.currentDurability.toLocaleString()} /{" "}
+                      {activeGate.maxDurability.toLocaleString()} ({durabilityPct}%)
+                    </div>
+                    <div className="mt-0.5 text-xs text-stone-400">
+                      주둔 수비군 {activeGate.defenderGarrisonTroops.toLocaleString()} + 성방 수비군{" "}
+                      {activeGate.wallDefenseTroops.toLocaleString()} (총 {totalDefenders.toLocaleString()})
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {!activeCamp && (
+                      <button
+                        type="button"
+                        onClick={handleBuildCamp}
+                        className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-black text-stone-950 hover:bg-amber-400"
+                      >
+                        공성 주둔지 건설 (정철 {SIEGE_CAMP_IRON_COST.toLocaleString()})
+                      </button>
+                    )}
+                    {activeCamp?.phase === "CAMP_BUILT" && (
+                      <button
+                        type="button"
+                        onClick={handleDeclare}
+                        className="rounded-lg bg-rose-500 px-3 py-1.5 text-xs font-black text-white hover:bg-rose-400"
+                      >
+                        예약 공성 선전포고 (3틱 후 출진)
+                      </button>
+                    )}
+                    {(activeCamp?.phase === "DECLARED_COUNTDOWN" || activeCamp?.phase === "SIEGE_ACTIVE") && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleTriggerSiegeWave}
+                          className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-black text-stone-950 hover:bg-emerald-400"
+                        >
+                          일제 출진 웨이브 결산 ({activeCamp.delegatedSquads.length}부대)
+                        </button>
+                        {activeCamp.phase === "DECLARED_COUNTDOWN" && (
+                          <button
+                            type="button"
+                            onClick={handleCancelDeclare}
+                            className="rounded-lg border border-stone-700 bg-stone-800 px-2.5 py-1.5 text-xs font-bold text-stone-300 hover:bg-stone-700"
+                          >
+                            선언 취소
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {activeCamp?.phase === "CAPTURED" && (
+                      <span className="rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-3 py-1.5 text-xs font-black text-emerald-200">
+                        성문 함락 · 성지 공건 활성화!
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* 2-역할 위탁 집결 */}
+                {activeCamp && activeCamp.phase !== "CAPTURED" && activeCamp.phase !== "CAMP_BUILT" && (
+                  <div className="mt-4 space-y-2 border-t border-stone-800 pt-3">
+                    <div className="flex items-center justify-between text-xs font-bold text-stone-300">
+                      <span className="flex items-center gap-1.5">
+                        <Users className="h-3.5 w-3.5 text-sky-300" />
+                        위탁 집결 부대 배치 ({activeCamp.delegatedSquads.length} / {activeCamp.maxSquadSlots})
+                      </span>
+                      <span className="text-[11px] text-stone-400">
+                        주력 공견대 = 수비군 격파 · 공성 철거대 = 성문 내구도 파괴
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {fallbackSquads.map((sq) => {
+                        const already = activeCamp.delegatedSquads.find((d) => d.squadId === sq.id);
+                        return (
+                          <div
+                            key={sq.id}
+                            className="flex items-center justify-between rounded-lg border border-stone-800 bg-stone-950/80 px-3 py-2 text-xs"
+                          >
+                            <div>
+                              <div className="font-bold text-stone-100">{sq.name}</div>
+                              <div className="text-[10.5px] text-stone-400">
+                                병력 {sq.troopsCount.toLocaleString()}
+                              </div>
+                            </div>
+                            {already ? (
+                              <span className="rounded bg-sky-500/20 px-2 py-1 text-[10.5px] font-black text-sky-200">
+                                {already.role === "ASSAULT_MAIN" ? "주력 공견대 위탁됨" : "공성 철거대 위탁됨"}
+                              </span>
+                            ) : (
+                              <div className="flex gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDelegateSquad(sq, "ASSAULT_MAIN")}
+                                  className="flex items-center gap-1 rounded bg-rose-500/25 px-2 py-1 text-[10.5px] font-bold text-rose-200 hover:bg-rose-500/40"
+                                >
+                                  <Swords className="h-3 w-3" />
+                                  주력
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDelegateSquad(sq, "SIEGE_DEMOLITION")}
+                                  className="flex items-center gap-1 rounded bg-amber-500/25 px-2 py-1 text-[10.5px] font-bold text-amber-200 hover:bg-amber-500/40"
+                                >
+                                  <Shield className="h-3 w-3" />
+                                  철거
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="space-y-3">
+              {allianceCamps.map((camp) => (
+                <div
+                  key={camp.id}
+                  className="rounded-xl border border-emerald-500/30 bg-stone-900/85 p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-black text-emerald-200">{camp.name}</div>
+                      <div className="mt-0.5 text-xs text-stone-400">
+                        조달 속도 <strong className="text-emerald-300">{camp.transferSpeedMultiplier}배</strong> · 보급
+                        반경 +{camp.supplyRadiusBonus}칸 · 사기 회복 +{camp.moraleRecoveryPerTick}/틱
+                      </div>
+                    </div>
+                    <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-200">
+                      주둔 {camp.garrisonedSquadIds.length} / {camp.maxGarrisonSlots}
+                    </span>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {fallbackSquads.map((sq) => {
+                      const inCamp = camp.garrisonedSquadIds.includes(sq.id);
+                      return (
+                        <button
+                          key={sq.id}
+                          type="button"
+                          disabled={inCamp}
+                          onClick={() => handleTransferToAllianceCamp(camp.id, sq)}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                            inCamp
+                              ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-200"
+                              : "border border-stone-700 bg-stone-800 text-stone-200 hover:border-emerald-400"
+                          }`}
+                        >
+                          {inCamp ? `${sq.name} 주둔 중` : `${sq.name} 신속 조달`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* 작전 전보 로그 */}
+          <div className="rounded-xl border border-stone-800 bg-stone-950/90 p-3">
+            <div className="text-[11px] font-black text-stone-400">실시간 공성·주둔 전보</div>
+            <ul className="mt-1.5 space-y-1 text-xs text-stone-300">
+              {battleLog.map((line, i) => (
+                <li key={`${i}-${line}`}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
