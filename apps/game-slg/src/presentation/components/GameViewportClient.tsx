@@ -79,7 +79,6 @@ import {
 import {
   createMountain3LaneCities,
   DEFAULT_3LANE_CONFIG,
-  type Mountain3LaneCityNode,
 } from "@/domain/services/mountain-3lane-map.service";
 import { resolveSeason3DayTimeline } from "@/domain/services/season-3day-timeline.service";
 import {
@@ -106,7 +105,12 @@ import {
   resolveAiRaidBattle,
   type SoloAiRaidMarch,
 } from "@/domain/services/solo-sparring-ai";
-import { SoloSparringDirectorPanel } from "./SoloSparringDirectorPanel";
+import {
+  ClickableCoordText,
+  SoloSparringDirectorPanel,
+  type SoloAiLogEntry,
+} from "./SoloSparringDirectorPanel";
+import { TacticalBattlefieldMinimap } from "./TacticalBattlefieldMinimap";
 import {
   createAiGarrisonDefenseStack,
   findBestFrontlineGarrisonCoord,
@@ -240,7 +244,6 @@ import { SiegeVictoryBannerOverlay } from "./SiegeVictoryBannerOverlay";
 import { SLG_MILESTONES_STORAGE_KEY, SlgMilestoneHud } from "./SlgMilestoneHud";
 import type { Season3DayWarTab } from "./Season3DayWarModal";
 import type { ThreeLaneCommandTab } from "./ThreeLaneCommandModal";
-import { ThreeLaneMiniMapWidget } from "./ThreeLaneMiniMapWidget";
 import { TileInspectorSheet } from "./TileInspectorSheet";
 import { TopResourceBar } from "./TopResourceBar";
 
@@ -1178,7 +1181,7 @@ export function GameViewportClient({
   const [soloAiSpeed, setSoloAiSpeed] = useState<1 | 3 | 5>(1);
   const [soloEnemyTileKeys, setSoloEnemyTileKeys] = useState<Record<string, { readonly q: number; readonly r: number }>>({});
   const [soloAiRaids, setSoloAiRaids] = useState<ReadonlyArray<SoloAiRaidMarch>>([]);
-  const [soloAiLogs, setSoloAiLogs] = useState<ReadonlyArray<string>>([]);
+  const [soloAiLogs, setSoloAiLogs] = useState<ReadonlyArray<SoloAiLogEntry>>([]);
   const [soloAiNowMs, setSoloAiNowMs] = useState<number>(() => Date.now());
   const soloRaidSeqRef = useRef<number>(0);
   const soloAutoTickCountRef = useRef<number>(0);
@@ -1271,8 +1274,17 @@ export function GameViewportClient({
       });
       setServerHeatScore((prev) => prev + picked.length * 120_000);
       const coordStr = picked.map((p) => `(${p.q},${p.r})`).join(" ");
-      setSoloAiLogs((prev) => [`🚩 적 AI 영토 +${picked.length}칸 확장 ${coordStr}`, ...prev].slice(0, 12));
-      showToast("ok", `🚩 적군 AI가 전선 영토 ${picked.length}칸을 확장했습니다! (${coordStr})`);
+      const firstPt = picked[0]!;
+      setSoloAiLogs((prev) => [
+        {
+          id: `exp-${Date.now()}-${firstPt.q}-${firstPt.r}`,
+          text: `🚩 적 AI 영토 +${picked.length}칸 확장`,
+          q: firstPt.q,
+          r: firstPt.r,
+        },
+        ...prev,
+      ].slice(0, 12));
+      showToast("ok", `🚩 적군 AI가 전선 영토 ${picked.length}칸을 확장했습니다! ${coordStr}`);
     },
     [showToast, snapshot.myPlayer?.homeQ, snapshot.myPlayer?.homeR, snapshot.myPlayer?.id, snapshot.tiles, soloEnemyTileKeys]
   );
@@ -1303,9 +1315,15 @@ export function GameViewportClient({
     });
     setSoloAiNowMs(nowMs);
     setSoloAiRaids((prev) => [...prev, raid]);
-    setSoloAiLogs((prev) =>
-      [`⚔️ ${raid.factionName} ${raid.commanderName} → ${targetLabel}(${targetQ},${targetR}) 침공`, ...prev].slice(0, 12)
-    );
+    setSoloAiLogs((prev) => [
+      {
+        id: `raid-log-${raid.id}`,
+        text: `⚔️ ${raid.commanderName} → ${targetLabel} 침공`,
+        q: targetQ,
+        r: targetR,
+      },
+      ...prev,
+    ].slice(0, 12));
     showToast(
       "ok",
       `⚔️ 경보! ${raid.factionName} ${raid.commanderName} 부대가 ${targetLabel}(${targetQ},${targetR})로 침공 중입니다!`
@@ -1363,8 +1381,16 @@ export function GameViewportClient({
           endMs: nowMs + 3000,
         },
       ]);
-      const logLine = `${outcome.defenderWon ? "🛡️" : "🔥"} ${raid.commanderName}전: ${outcome.summary}`;
-      setSoloAiLogs((prev) => [logLine, ...prev].slice(0, 12));
+      const logLine = `${outcome.defenderWon ? "🛡️" : "🔥"} (${raid.targetQ},${raid.targetR}) ${raid.commanderName}전: ${outcome.summary}`;
+      setSoloAiLogs((prev) => [
+        {
+          id: `battle-${nowMs}-${raid.id}`,
+          text: `${outcome.defenderWon ? "🛡️" : "🔥"} ${raid.commanderName}전 ${outcome.defenderWon ? "격퇴" : "피습"}`,
+          q: raid.targetQ,
+          r: raid.targetR,
+        },
+        ...prev,
+      ].slice(0, 12));
       if (outcome.defenderWon) {
         soundEngine.playFanfare(false);
         showToast("ok", logLine);
@@ -3827,6 +3853,7 @@ export function GameViewportClient({
               const found = soloAiRaids.find((r) => r.id === raidId);
               if (found) resolveSingleSoloRaid(found, true);
             }}
+            onJumpToCoord={(q, r) => setFocusCoord({ q, r, nonce: Date.now() })}
           />
           {selectedStructure && (
             <TacticalStructurePopover
@@ -4270,20 +4297,21 @@ export function GameViewportClient({
             )}
           </button>
         )}
-        <ThreeLaneMiniMapWidget
-          cities={threeLaneCities}
-          cityOwners={threeLaneCityOwners}
-          buffCities={buffCityStates}
-          deployments={factionDeployments}
-          mySide="BLUE"
-          onFocusCity={(city: Mountain3LaneCityNode) => {
-            focusMap(city.q, city.r, 0.86);
-            showToast(
-              "ok",
-              `🗺️ ${city.name} (${city.q}, ${city.r})로 메인 맵 카메라를 이동했습니다.`
-            );
+        <TacticalBattlefieldMinimap
+          mapSize={120}
+          tiles={threeLaneStreamedTiles}
+          myPlayerId={snapshot.myPlayer?.id ?? null}
+          myAllianceId={snapshot.myPlayer?.allianceId ?? null}
+          homeCoord={{
+            q: snapshot.myPlayer?.homeQ ?? 60,
+            r: snapshot.myPlayer?.homeR ?? 60,
           }}
-          onOpenCommandModal={(t) => setThreeLaneModalTab(t ?? "CITIES")}
+          tacticalStructures={tacticalStructures}
+          activeMarches={combinedActiveMarches}
+          activeRaids={soloAiRaids}
+          latestBattleCoord={soloAiLogs[0] ? { q: soloAiLogs[0].q, r: soloAiLogs[0].r } : null}
+          onJumpToCoord={(q, r) => setFocusCoord({ q, r, nonce: Date.now() })}
+          onOpenWorldAtlas={() => setWorldAtlasOpen(true)}
         />
         <MapControlWidget
           atmosphere={atmosphere}
@@ -4458,16 +4486,19 @@ export function GameViewportClient({
 
       {/* 연참·천하무쌍은 화면 전체 팝업(MusouStreakBanner) 대신 교전 타일 위 인-월드 VFX로만 렌더링! */}
 
-      {/* 토스트 알림 (z-[90] · 상단 HUD 자원바 아래 배치해 식량·창고·옥벽 가림 완전 제거!) */}
+      {/* 토스트 알림 (z-[90] · 좌표 클릭 시 해당 전투/이벤트 현장으로 즉시 이동!) */}
       {toast && (
         <div
-          className={`pointer-events-none fixed left-1/2 top-[116px] z-[90] -translate-x-1/2 rounded-xl border px-4 py-2 text-xs font-bold shadow-xl backdrop-blur-md sm:top-[120px] ${
+          className={`pointer-events-auto fixed left-1/2 top-[116px] z-[90] -translate-x-1/2 rounded-xl border px-4 py-2 text-xs font-bold shadow-xl backdrop-blur-md sm:top-[120px] ${
             toast.type === "ok"
               ? "border-emerald-400/50 bg-emerald-950/92 text-emerald-200"
               : "border-red-400/50 bg-red-950/92 text-red-200"
           }`}
         >
-          {toast.text}
+          <ClickableCoordText
+            text={toast.text}
+            onJumpToCoord={(q, r) => setFocusCoord({ q, r, nonce: Date.now() })}
+          />
         </div>
       )}
 

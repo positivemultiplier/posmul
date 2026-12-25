@@ -760,8 +760,24 @@ export function ContinentWorldCanvas({
   // 3) Sync focusCoord, atmosphere lighting, and MapControlWidget zoom commands
   useEffect(() => {
     if (!focusCoord || !engineRef.current) return;
+    const engine = engineRef.current;
     const [gx, gz] = gameCoordToContinent(focusCoord.q, focusCoord.r, mapSize);
-    engineRef.current.jumpToTile(gx, gz, false);
+    engine.jumpToTile(gx, gz, false);
+    if (engine.getZoomDistance() > 48) {
+      engine.setZoomDistance(34);
+    }
+    const nextHl = { gx, gz };
+    highlightedTileRef.current = nextHl;
+    setHighlightedTile(nextHl);
+    engine.requestRedraw();
+    const clearTimer = window.setTimeout(() => {
+      if (highlightedTileRef.current?.gx === gx && highlightedTileRef.current?.gz === gz) {
+        highlightedTileRef.current = null;
+        setHighlightedTile(null);
+        engineRef.current?.requestRedraw();
+      }
+    }, 4500);
+    return () => window.clearTimeout(clearTimer);
   }, [focusCoord, mapSize]);
 
   useEffect(() => {
