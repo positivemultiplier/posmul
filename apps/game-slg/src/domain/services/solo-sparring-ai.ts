@@ -310,6 +310,55 @@ export function completeDongZhuoExpansionMarch(params: {
 }
 
 /**
+ * 플레이어가 동탁군 영토를 직접 공격·점령(탈환)했을 때 해당 군주의 영토·병력·세력치를 즉시 차감
+ */
+export function reclaimDongZhuoTiles(params: {
+  readonly lords: ReadonlyArray<DongZhuoAiLordState>;
+  readonly capturedKeys: ReadonlySet<string>;
+}): {
+  readonly nextLords: ReadonlyArray<DongZhuoAiLordState>;
+  readonly reclaimedEvents: ReadonlyArray<{
+    readonly lordId: string;
+    readonly commanderName: string;
+    readonly q: number;
+    readonly r: number;
+  }>;
+} {
+  if (params.capturedKeys.size === 0) {
+    return { nextLords: params.lords, reclaimedEvents: [] };
+  }
+  const reclaimedEvents: Array<{
+    readonly lordId: string;
+    readonly commanderName: string;
+    readonly q: number;
+    readonly r: number;
+  }> = [];
+  const nextLords = params.lords.map((lord) => {
+    const lost = lord.ownedTiles.filter((t) => params.capturedKeys.has(`${t.q},${t.r}`));
+    if (lost.length === 0) return lord;
+    for (const pt of lost) {
+      reclaimedEvents.push({
+        lordId: lord.id,
+        commanderName: lord.commanderName,
+        q: pt.q,
+        r: pt.r,
+      });
+    }
+    const remaining = lord.ownedTiles.filter((t) => !params.capturedKeys.has(`${t.q},${t.r}`));
+    const nextTroops = Math.max(800, lord.troopsCount - lost.length * 350);
+    const nextLevel = Math.max(1, 1 + Math.floor(Math.max(0, remaining.length - 1) / 2));
+    return {
+      ...lord,
+      level: nextLevel,
+      troopsCount: nextTroops,
+      powerScore: remaining.length * 150 + nextTroops,
+      ownedTiles: remaining,
+    };
+  });
+  return { nextLords, reclaimedEvents };
+}
+
+/**
  * (테스트/일괄 시뮬레이션용) 동탁군 확장 행군 출진→도착 1스텝 헬퍼
  */
 export function stepDongZhuoLordsGrowth(params: {

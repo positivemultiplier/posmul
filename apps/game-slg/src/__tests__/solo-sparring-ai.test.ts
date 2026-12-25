@@ -4,6 +4,7 @@ import {
   createInitialDongZhuoLords,
   pickNextAiExpansionTiles,
   pickNextAiRaidTargetAndOrigin,
+  reclaimDongZhuoTiles,
   resolveAiRaidBattle,
   stepDongZhuoLordsGrowth,
 } from "@/domain/services/solo-sparring-ai";
@@ -39,6 +40,17 @@ describe("solo-sparring-ai (0원 순수 룰 기반 실전형 동탁 진영 AI)",
     expect(lords.every((l) => l.ownedTiles.length >= 4)).toBe(true);
     expect(lords.every((l) => l.level >= 2)).toBe(true);
     expect(lords.every((l) => l.troopsCount > 2200)).toBe(true);
+
+    // 플레이어가 동탁군(여포) 영토 1칸을 직접 탈환하면 AI 영토와 병력이 차감됨
+    const lubu = lords[0]!;
+    const targetTile = lubu.ownedTiles[lubu.ownedTiles.length - 1]!;
+    const reclaimed = reclaimDongZhuoTiles({
+      lords,
+      capturedKeys: new Set([`${targetTile.q},${targetTile.r}`]),
+    });
+    expect(reclaimed.reclaimedEvents).toHaveLength(1);
+    expect(reclaimed.nextLords[0]!.ownedTiles.length).toBe(lubu.ownedTiles.length - 1);
+    expect(reclaimed.nextLords[0]!.troopsCount).toBeLessThan(lubu.troopsCount);
   });
 
   it("picks connected enemy expansion tiles outside player home footprint", () => {

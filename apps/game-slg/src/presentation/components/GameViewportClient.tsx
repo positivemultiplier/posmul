@@ -106,6 +106,7 @@ import {
   createInitialDongZhuoLords,
   dispatchDongZhuoExpansionMarches,
   pickNextAiRaidTargetAndOrigin,
+  reclaimDongZhuoTiles,
   resolveAiRaidBattle,
   type DongZhuoAiLordState,
   type DongZhuoExpansionMarch,
@@ -1183,7 +1184,7 @@ export function GameViewportClient({
   );
   const [selectedStructure, setSelectedStructure] = useState<TacticalStructureEntity | null>(null);
   const [serverHeatScore, setServerHeatScore] = useState<number>(24_500_000);
-  const [soloAiAutoActive, setSoloAiAutoActive] = useState<boolean>(false);
+  const [soloAiAutoActive, setSoloAiAutoActive] = useState<boolean>(true);
   const [soloAiSpeed, setSoloAiSpeed] = useState<1 | 3 | 5>(1);
   const [dongZhuoLords, setDongZhuoLords] = useState<ReadonlyArray<DongZhuoAiLordState>>(() =>
     createInitialDongZhuoLords(THREE_LANE_INITIAL_FOCUS.q, THREE_LANE_INITIAL_FOCUS.r, 120)
@@ -1211,7 +1212,7 @@ export function GameViewportClient({
   const soloRaidSeqRef = useRef<number>(0);
   const soloGrowthSeqRef = useRef<number>(0);
   const soloRecentRaidTargetsRef = useRef<string[]>([]);
-  const soloAutoTickCountRef = useRef<number>(0);
+  const soloAutoTickCountRef = useRef<number>(10);
   const soloAiRaidsRef = useRef(soloAiRaids);
   soloAiRaidsRef.current = soloAiRaids;
   const dongZhuoLordsRef = useRef(dongZhuoLords);
@@ -1575,6 +1576,58 @@ export function GameViewportClient({
     }, 1000);
     return () => window.clearInterval(timer);
   }, [soloAiAutoActive, soloAiRaids.length, soloAiExpansionMarches.length, soloAiSpeed]);
+
+  // 플레이어가 동탁군 영토를 직접 공격·점령(탈환)하면 적군 영토와 군주 병력에서 즉시 차감
+  useEffect(() => {
+    const myId = snapshot.myPlayer?.id;
+    if (!myId) return;
+    const capturedKeys = new Set<string>();
+    for (const t of snapshot.tiles) {
+      if (t.ownerPlayerId === myId) {
+        const key = `${t.q},${t.r}`;
+        if (soloEnemyTileKeys[key]) {
+          capturedKeys.add(key);
+        }
+      }
+    }
+    if (capturedKeys.size === 0) return;
+    const now = Date.now();
+    const { nextLords, reclaimedEvents } = reclaimDongZhuoTiles({
+      lords: dongZhuoLordsRef.current,
+      capturedKeys,
+    });
+    dongZhuoLordsRef.current = nextLords;
+    setDongZhuoLords(nextLords);
+    setSoloEnemyTileKeys((prev) => {
+      const next = { ...prev };
+      for (const k of capturedKeys) delete next[k];
+      return next;
+    });
+    if (reclaimedEvents.length > 0) {
+      const ev = reclaimedEvents[0]!;
+      setLocalFloatingTexts((curr) => [
+        ...curr.filter((ft) => ft.endMs > now),
+        {
+          id: `reclaim-${now}-${ev.q}-${ev.r}`,
+          q: ev.q,
+          r: ev.r,
+          text: `🏆 [동탁군] ${ev.commanderName} 영토 탈환!`,
+          color: "#34d399",
+          startMs: now,
+          endMs: now + 2800,
+        },
+      ]);
+      setSoloAiLogs((prev) => [
+        {
+          id: `reclaim-log-${now}-${ev.q}-${ev.r}`,
+          text: `🏆 [동탁군] ${ev.commanderName} 영토 탈환 성공!`,
+          q: ev.q,
+          r: ev.r,
+        },
+        ...prev,
+      ].slice(0, 12));
+    }
+  }, [snapshot.myPlayer?.id, snapshot.tiles, soloEnemyTileKeys]);
 
   const handleSelectProfession = (nextId: SlgProfessionId) => {
     setProfessionId(nextId);
@@ -2943,7 +2996,7 @@ export function GameViewportClient({
     const mapped = base.map((t) => {
       const key = `${t.q},${t.r}`;
       const enemyPt = soloEnemyTileKeys[key];
-      if (enemyPt) {
+      if (enemyPt && t.ownerPlayerId !== snapshot.myPlayer?.id) {
         seen.add(key);
         return {
           ...t,
