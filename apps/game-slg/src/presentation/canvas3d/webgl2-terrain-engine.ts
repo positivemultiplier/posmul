@@ -147,8 +147,9 @@ export class WebGL2TerrainEngine {
   private desiredDistance = 32;
   private camYaw = Math.PI / 4;
   private desiredYaw = Math.PI / 4;
-  private camPitch = 0.66;
-  private desiredPitch = 0.66;
+  // Exact 30° isometric pitch (sin(30°) = 0.50) so 3D diamond grid matches 2:1 PNG sprite bases 1:1
+  private camPitch = Math.PI / 6;
+  private desiredPitch = Math.PI / 6;
 
   private sunAzimuthDeg = 42;
   private sunElevationDeg = 34;
@@ -712,19 +713,40 @@ export class WebGL2TerrainEngine {
       return { x: 0, y: 0, visible: false };
     }
     const [wx, wz] = tileToWorld(gx, gz);
-    const wy = Math.max(
-      this.biome.waterLevel + 0.35,
-      sampleContinentHeight(wx, wz, this.biome) + yOffset
-    );
+    const wy = Math.max(this.biome.waterLevel, sampleContinentHeight(wx, wz, this.biome)) + yOffset;
     const p = projectPoint([wx, wy, wz], this.viewProj, cssW, cssH);
     return { x: p.x, y: p.y, visible: p.visible };
+  }
+
+  public getIsometricTileMetrics(): {
+    readonly tileW: number;
+    readonly tileH: number;
+    readonly cssW: number;
+    readonly cssH: number;
+  } {
+    const cssW = this.cachedCssWidth;
+    const cssH = this.cachedCssHeight;
+    if (cssW <= 0 || cssH <= 0) {
+      return { tileW: 32, tileH: 16, cssW: 0, cssH: 0 };
+    }
+    const cx = this.camTarget[0];
+    const cy = this.camTarget[1];
+    const cz = this.camTarget[2];
+    const half = TILE_WORLD_SIZE * 0.5;
+    const pEast = projectPoint([cx + half, cy, cz - half], this.viewProj, cssW, cssH);
+    const pWest = projectPoint([cx - half, cy, cz + half], this.viewProj, cssW, cssH);
+    const pNorth = projectPoint([cx - half, cy, cz - half], this.viewProj, cssW, cssH);
+    const pSouth = projectPoint([cx + half, cy, cz + half], this.viewProj, cssW, cssH);
+    const tileW = Math.max(8, Math.hypot(pEast.x - pWest.x, pEast.y - pWest.y));
+    const tileH = Math.max(4, Math.hypot(pSouth.x - pNorth.x, pSouth.y - pNorth.y));
+    return { tileW, tileH, cssW, cssH };
   }
 
   public setProjectionMode(mode: ProjectionMode): void {
     this.projectionMode = mode;
     if (mode === "isometric") {
       this.desiredYaw = Math.PI / 4;
-      this.desiredPitch = 0.66;
+      this.desiredPitch = Math.PI / 6;
     }
     this.markDirty(3);
   }
@@ -734,7 +756,7 @@ export class WebGL2TerrainEngine {
     if (preset === "close") {
       this.desiredDistance = 30;
       this.desiredYaw = isoYaw;
-      this.desiredPitch = 0.66;
+      this.desiredPitch = this.projectionMode === "isometric" ? Math.PI / 6 : 0.66;
     } else if (preset === "strategic") {
       this.desiredDistance = 74;
       this.desiredYaw = this.projectionMode === "isometric" ? Math.PI / 4 : 0.42;

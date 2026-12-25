@@ -1,5 +1,6 @@
 import {
   MUSE_PROP_ANCHOR_X,
+  MUSE_PROP_ANCHOR_Y,
   MUSE_SQUARE_ASSETS,
 } from "../assets/muse-square-assets";
 import {
@@ -11,7 +12,6 @@ import {
 } from "./heightmap-generator";
 import {
   buildHybridReservedTileSet,
-  getHybridFootprintSize,
   sampleHybridResourceAtTile,
   type HybridFootprintAnchor,
   type HybridResourceKind,
@@ -65,6 +65,13 @@ const SPRITE_URLS: Record<SpriteAssetId, string> = {
   IRON: MUSE_SQUARE_ASSETS.resourceIron,
 };
 
+const RESOURCE_WIDTH_MULT: Record<HybridResourceKind, number> = {
+  GRAIN: 0.78,
+  TIMBER: 0.80,
+  STONE: 0.78,
+  IRON: 0.76,
+};
+
 interface CachedSprite {
   readonly img: HTMLImageElement;
   loaded: boolean;
@@ -93,10 +100,12 @@ export function preloadHybridSprites(onLoaded: () => void): void {
 interface DrawItem {
   readonly sortY: number;
   readonly x: number;
-  readonly y: number;
+  readonly groundY: number;
+  readonly tileCenterY: number;
   readonly widthPx: number;
   readonly heightPx: number;
   readonly assetId: SpriteAssetId;
+  readonly flipX?: boolean;
   readonly levelBadge?: number;
   readonly titleBadge?: string;
   readonly highlightMine?: boolean;
@@ -119,20 +128,21 @@ export function renderHybridSpriteLayer(
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
+  const metrics = engine.getIsometricTileMetrics();
   const rect = canvas.getBoundingClientRect();
-  const cssW = Math.floor(rect.width);
-  const cssH = Math.floor(rect.height);
+  const cssW = metrics.cssW > 0 ? metrics.cssW : Math.floor(rect.width);
+  const cssH = metrics.cssH > 0 ? metrics.cssH : Math.floor(rect.height);
   if (cssW <= 0 || cssH <= 0) return;
 
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-  const targetW = Math.max(1, Math.floor(cssW * dpr));
-  const targetH = Math.max(1, Math.floor(cssH * dpr));
+  const targetW = Math.max(1, Math.round(cssW * dpr));
+  const targetH = Math.max(1, Math.round(cssH * dpr));
   if (canvas.width !== targetW || canvas.height !== targetH) {
     canvas.width = targetW;
     canvas.height = targetH;
   }
 
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.setTransform(targetW / cssW, 0, 0, targetH / cssH, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
 
   const cam = engine.getCameraState();
@@ -140,15 +150,7 @@ export function renderHybridSpriteLayer(
 
   const showResources = cam.zoomDistance <= 58;
   const { biome, playerCastles, gates } = options;
-
-  // Measure exact 1-tile isometric diamond horizontal width from opposite tile corners
-  const pEastCorner = engine.projectTilePoint(cam.cameraGx + 0.5, cam.cameraGz - 0.5, 0.0);
-  const pWestCorner = engine.projectTilePoint(cam.cameraGx - 0.5, cam.cameraGz + 0.5, 0.0);
-  const trueDiamondWidth = Math.max(
-    8,
-    Math.hypot(pEastCorner.x - pWestCorner.x, pEastCorner.y - pWestCorner.y)
-  );
-  const HYBRID_ANCHOR_Y = 0.70;
+  const { tileW, tileH } = metrics;
 
   // Build reserved footprint set (5x5 capitals, 3x3 fortresses, 2x2 player castles & gates)
   const anchors: HybridFootprintAnchor[] = [];
@@ -168,65 +170,70 @@ export function renderHybridSpriteLayer(
   const reservedTileSet = buildHybridReservedTileSet(anchors);
 
   const drawItems: DrawItem[] = [];
-  const margin = 120;
+  const margin = Math.max(120, tileW * 3);
 
-  // 1) Landmarks (5x5 Capitals, 3x3 Fortresses, 2x2 Bridges)
+  // 1) Landmarks (5x5 Capitals, 3x3 Fortresses, 2x2 Bridges) — exact 2D Classic anchor & span ratios
   for (const lm of CONTINENT_LANDMARKS) {
     if (Math.abs(lm.gx - cam.cameraGx) > 48 || Math.abs(lm.gz - cam.cameraGz) > 48) continue;
-    const p = engine.projectTilePoint(lm.gx, lm.gz, 0.05);
+    const isCapital = lm.kind === "CAPITAL";
+    const isBridge = lm.kind === "BRIDGE";
+    const isBuff = !isCapital && !isBridge && lm.id.includes("mid");
+    const p = engine.projectTilePoint(
+      isBridge ? lm.gx + 0.5 : lm.gx,
+      isBridge ? lm.gz + 0.5 : lm.gz,
+      0.0
+    );
     if (!p.visible || p.x < -margin || p.x > cssW + margin || p.y < -margin || p.y > cssH + margin) {
       continue;
     }
-    const kind = lm.kind === "CAPITAL" ? "CAPITAL" : lm.kind === "BRIDGE" ? "BRIDGE" : "FORTRESS";
-    const footprint = getHybridFootprintSize(kind);
-    const widthPx = trueDiamondWidth * footprint;
+    const spanTiles = isCapital ? 4.35 : isBridge ? 1.92 : isBuff ? 2.68 : 2.58;
+    const groundY = p.y + tileH * (isCapital ? 2.38 : isBridge ? 0.96 : 1.42);
+    const widthPx = tileW * spanTiles;
     drawItems.push({
-      sortY: p.y + footprint * 4,
+      sortY: groundY,
       x: p.x,
-      y: p.y,
+      groundY,
+      tileCenterY: p.y,
       widthPx,
       heightPx: widthPx,
-      assetId:
-        lm.kind === "CAPITAL"
-          ? "CAPITAL"
-          : lm.kind === "BRIDGE"
-            ? "BRIDGE"
-            : lm.id.includes("mid")
-              ? "BUFF_FORTRESS"
-              : "FORTRESS",
+      assetId: isCapital ? "CAPITAL" : isBridge ? "BRIDGE" : isBuff ? "BUFF_FORTRESS" : "FORTRESS",
     });
   }
 
-  // 2) Season Gates (2x2 Chokepoint Fortresses)
+  // 2) Season Gates (2x2 Chokepoint Fortresses centered at gx+0.5, gz+0.5)
   for (const gate of gates) {
     if (Math.abs(gate.gx - cam.cameraGx) > 44 || Math.abs(gate.gz - cam.cameraGz) > 44) continue;
-    const p = engine.projectTilePoint(gate.gx + 0.5, gate.gz + 0.5, 0.02);
+    const p = engine.projectTilePoint(gate.gx + 0.5, gate.gz + 0.5, 0.0);
     if (!p.visible || p.x < -margin || p.x > cssW + margin || p.y < -margin || p.y > cssH + margin) {
       continue;
     }
-    const widthPx = trueDiamondWidth * 2.0;
+    const groundY = p.y + tileH * 0.96;
+    const widthPx = tileW * 1.96;
     drawItems.push({
-      sortY: p.y + 6,
+      sortY: groundY,
       x: p.x,
-      y: p.y,
+      groundY,
+      tileCenterY: p.y,
       widthPx,
       heightPx: widthPx,
       assetId: "GATE",
     });
   }
 
-  // 3) Player & AI Main Castles (2x2 footprint centered at gx+0.5, gz+0.5)
+  // 3) Player & AI Main Castles (2x2 footprint [gx..gx+1]x[gz..gz+1], flush to south corner)
   for (const pc of playerCastles) {
     if (Math.abs(pc.gx - cam.cameraGx) > 44 || Math.abs(pc.gz - cam.cameraGz) > 44) continue;
-    const p = engine.projectTilePoint(pc.gx + 0.5, pc.gz + 0.5, 0.02);
+    const p = engine.projectTilePoint(pc.gx + 0.5, pc.gz + 0.5, 0.0);
     if (!p.visible || p.x < -margin || p.x > cssW + margin || p.y < -margin || p.y > cssH + margin) {
       continue;
     }
-    const widthPx = trueDiamondWidth * 2.0;
+    const groundY = p.y + tileH * 0.98;
+    const widthPx = tileW * 2.02;
     drawItems.push({
-      sortY: p.y + 8,
+      sortY: groundY,
       x: p.x,
-      y: p.y,
+      groundY,
+      tileCenterY: p.y,
       widthPx,
       heightPx: widthPx,
       assetId: "PLAYER_CASTLE",
@@ -237,7 +244,7 @@ export function renderHybridSpriteLayer(
 
   // 4) Deterministic 1x1 Resource Tiles (full 16:9 coverage, masked under all 5x5 / 3x3 / 2x2 structures)
   if (showResources) {
-    const scanRadius = Math.min(34, Math.max(16, Math.ceil(cam.zoomDistance * 0.72)));
+    const scanRadius = Math.min(36, Math.max(16, Math.ceil(cam.zoomDistance * 0.78)));
     const minGx = Math.max(0, cam.cameraGx - scanRadius);
     const maxGx = Math.min(CONTINENT_GRID_COUNT - 1, cam.cameraGx + scanRadius);
     const minGz = Math.max(0, cam.cameraGz - scanRadius);
@@ -256,88 +263,113 @@ export function renderHybridSpriteLayer(
         if (!p.visible || p.x < -64 || p.x > cssW + 64 || p.y < -64 || p.y > cssH + 64) {
           continue;
         }
-        const widthPx = trueDiamondWidth * 1.0;
+        const levelScaleMult = res.level >= 7 ? 1.06 : res.level >= 4 ? 1.01 : 0.94;
+        const widthPx = Math.min(
+          tileW * 0.88,
+          tileW * RESOURCE_WIDTH_MULT[res.kind] * levelScaleMult
+        );
+        const groundY = p.y + tileH * 0.32;
+        const hash = Math.abs(gx * 31 + gz * 17);
         drawItems.push({
-          sortY: p.y,
+          sortY: groundY,
           x: p.x,
-          y: p.y,
+          groundY,
+          tileCenterY: p.y,
           widthPx,
           heightPx: widthPx,
           assetId: res.kind,
+          flipX: hash % 2 === 1,
           levelBadge: res.level,
         });
       }
     }
   }
 
-  // Depth-sort back-to-front by screen Y
+  // Depth-sort back-to-front by ground contact Y
   drawItems.sort((a, b) => a.sortY - b.sortY);
 
   for (const item of drawItems) {
     const cached = spriteCache.get(item.assetId);
     if (!cached || !cached.loaded) continue;
 
-    // Resource visual lushness scaling by level (strictly anchored dead-center inside 1x1 tile)
+    // Resource visual lushness by level (strictly anchored inside 1x1 diamond via MUSE_PROP_ANCHOR_Y)
     if (item.levelBadge !== undefined) {
       const lv = item.levelBadge;
-      const richnessScale = lv >= 7 ? 1.06 : lv >= 4 ? 1.00 : 0.94;
-      const w = item.widthPx * richnessScale;
-      const h = item.heightPx * richnessScale;
+      const w = item.widthPx;
+      const h = item.heightPx;
 
       if (lv >= 7) {
-        const glowR = w * 0.40;
+        const glowR = tileW * 0.36;
         const grad = ctx.createRadialGradient(
           item.x,
-          item.y,
+          item.tileCenterY,
           glowR * 0.1,
           item.x,
-          item.y,
+          item.tileCenterY,
           glowR
         );
         grad.addColorStop(0, "rgba(251, 191, 36, 0.34)");
         grad.addColorStop(1, "rgba(251, 191, 36, 0.0)");
         ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(item.x, item.y, glowR, 0, Math.PI * 2);
+        ctx.arc(item.x, item.tileCenterY, glowR, 0, Math.PI * 2);
         ctx.fill();
 
-        const subW = w * 0.58;
-        const subH = h * 0.58;
+        const subW = w * 0.46;
+        const subH = h * 0.46;
         ctx.drawImage(
           cached.img,
-          item.x - w * 0.20 - subW * MUSE_PROP_ANCHOR_X,
-          item.y - h * 0.08 - subH * HYBRID_ANCHOR_Y,
+          item.x - w * 0.13 - subW * MUSE_PROP_ANCHOR_X,
+          item.groundY - tileH * 0.14 - subH * MUSE_PROP_ANCHOR_Y,
           subW,
           subH
         );
         ctx.drawImage(
           cached.img,
-          item.x + w * 0.20 - subW * MUSE_PROP_ANCHOR_X,
-          item.y - h * 0.06 - subH * HYBRID_ANCHOR_Y,
+          item.x + w * 0.13 - subW * MUSE_PROP_ANCHOR_X,
+          item.groundY - tileH * 0.12 - subH * MUSE_PROP_ANCHOR_Y,
           subW,
           subH
         );
       } else if (lv >= 4) {
-        const subW = w * 0.60;
-        const subH = h * 0.60;
+        const subW = w * 0.46;
+        const subH = h * 0.46;
         ctx.drawImage(
           cached.img,
-          item.x - w * 0.16 - subW * MUSE_PROP_ANCHOR_X,
-          item.y - h * 0.06 - subH * HYBRID_ANCHOR_Y,
+          item.x - w * 0.11 - subW * MUSE_PROP_ANCHOR_X,
+          item.groundY - tileH * 0.12 - subH * MUSE_PROP_ANCHOR_Y,
           subW,
           subH
         );
       }
 
-      const drawX = item.x - w * MUSE_PROP_ANCHOR_X;
-      const drawY = item.y - h * HYBRID_ANCHOR_Y;
-      ctx.drawImage(cached.img, drawX, drawY, w, h);
+      if (item.flipX) {
+        ctx.save();
+        ctx.translate(item.x, item.groundY);
+        ctx.scale(-1, 1);
+        ctx.drawImage(
+          cached.img,
+          -w * MUSE_PROP_ANCHOR_X,
+          -h * MUSE_PROP_ANCHOR_Y,
+          w,
+          h
+        );
+        ctx.restore();
+      } else {
+        ctx.drawImage(
+          cached.img,
+          item.x - w * MUSE_PROP_ANCHOR_X,
+          item.groundY - h * MUSE_PROP_ANCHOR_Y,
+          w,
+          h
+        );
+      }
 
-      if (trueDiamondWidth >= 34) {
+      if (tileW >= 34) {
         const kind = item.assetId as HybridResourceKind;
-        const badgeR = Math.max(6.5, Math.min(10, trueDiamondWidth * (lv >= 7 ? 0.12 : 0.105)));
+        const badgeR = Math.max(6.2, Math.min(9.5, tileW * (lv >= 7 ? 0.115 : 0.10)));
         const bx = item.x;
-        const by = item.y + trueDiamondWidth * 0.15;
+        const by = item.tileCenterY + tileH * 0.34;
         ctx.beginPath();
         ctx.arc(bx, by, badgeR, 0, Math.PI * 2);
         ctx.fillStyle = RESOURCE_BADGE_BG[kind];
@@ -356,7 +388,7 @@ export function renderHybridSpriteLayer(
     }
 
     const drawX = item.x - item.widthPx * MUSE_PROP_ANCHOR_X;
-    const drawY = item.y - item.heightPx * HYBRID_ANCHOR_Y;
+    const drawY = item.groundY - item.heightPx * MUSE_PROP_ANCHOR_Y;
     ctx.drawImage(cached.img, drawX, drawY, item.widthPx, item.heightPx);
 
     if (item.titleBadge) {
@@ -366,7 +398,7 @@ export function renderHybridSpriteLayer(
       const boxW = textW + padX * 2;
       const boxH = 18;
       const bx = item.x - boxW * 0.5;
-      const by = item.y + 6;
+      const by = item.groundY + 4;
       ctx.fillStyle = item.highlightMine ? "rgba(180, 120, 16, 0.92)" : "rgba(15, 23, 42, 0.86)";
       ctx.strokeStyle = item.highlightMine ? "rgba(253, 224, 71, 0.95)" : "rgba(148, 163, 184, 0.7)";
       ctx.lineWidth = 1;
