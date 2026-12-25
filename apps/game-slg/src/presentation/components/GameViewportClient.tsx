@@ -3351,6 +3351,9 @@ export function GameViewportClient({
           myPlayerId={snapshot.myPlayer?.id ?? null}
           mapSize={120}
           activeMarches={combinedActiveMarches}
+          squadTroopById={squadTroopById}
+          garrisonedSquads={garrisonedSquads}
+          mySquads={snapshot.mySquads}
           activeRallies={snapshot.activeRallies}
           seasonGates={seasonGates}
           coreDurabilityPct={Math.round(

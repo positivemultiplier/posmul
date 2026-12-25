@@ -6,7 +6,9 @@ import type {
   HexTileEntity,
   MarchEntity,
   PlayerEntity,
+  SquadEntity,
 } from "@/domain/entities/game-models";
+import type { TroopType } from "@/domain/value-objects/troop-type";
 import type { AtmosphereMode, MapZoomTier } from "../canvas/HexMapCanvas";
 import type { LiveClashBurstEvent } from "../canvas/live-battle-march-overlay";
 import type { ZoomCommand } from "../components/MapControlWidget";
@@ -65,12 +67,27 @@ import {
   type ScreenLabelProjection,
 } from "./webgl2-terrain-engine";
 
+export interface ContinentGarrisonInput {
+  readonly id: string;
+  readonly name: string;
+  readonly q: number;
+  readonly r: number;
+  readonly troopsCount: number;
+  readonly troopType?: TroopType;
+  readonly commanderName?: string | null;
+  readonly side?: "FRIENDLY" | "ENEMY";
+  readonly stackCount?: number;
+}
+
 export interface ContinentWorldCanvasProps {
   readonly tiles: ReadonlyArray<HexTileEntity>;
   readonly players: ReadonlyArray<PlayerEntity>;
   readonly myPlayerId: string | null;
   readonly mapSize?: number;
   readonly activeMarches: ReadonlyArray<MarchEntity>;
+  readonly squadTroopById?: ReadonlyMap<string, TroopType>;
+  readonly garrisonedSquads?: ReadonlyArray<ContinentGarrisonInput>;
+  readonly mySquads?: ReadonlyArray<SquadEntity>;
   readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
   readonly seasonGates?: ReadonlyArray<SeasonGateState>;
   readonly coreDurabilityPct?: number;
@@ -94,6 +111,10 @@ interface ProjectedMarchOverlay {
   readonly id: string;
   readonly isMine: boolean;
   readonly commanderName: string;
+  readonly troopSpriteUrl: string;
+  readonly facingLeft: boolean;
+  readonly spriteSizePx: number;
+  readonly bobOffsetPx: number;
   readonly x: number;
   readonly y: number;
   readonly isBattling: boolean;
@@ -103,11 +124,31 @@ interface ProjectedMarchOverlay {
   readonly trailPoints: string;
 }
 
+interface ProjectedGarrisonOverlay {
+  readonly id: string;
+  readonly q: number;
+  readonly r: number;
+  readonly label: string;
+  readonly troopsCount: number;
+  readonly troopSpriteUrl: string;
+  readonly side: "FRIENDLY" | "ENEMY";
+  readonly stackCount: number;
+  readonly spriteSizePx: number;
+  readonly x: number;
+  readonly y: number;
+}
+
 interface ProjectedClashOverlay {
   readonly id: string;
   readonly x: number;
   readonly y: number;
   readonly label: string;
+}
+
+function resolveSquadSpriteUrl(troopType?: TroopType | null): string {
+  if (troopType === "CAVALRY") return "/assets/hybrid-25d/squad-cavalry.png";
+  if (troopType === "ARCHER") return "/assets/hybrid-25d/squad-archer.png";
+  return "/assets/hybrid-25d/squad-infantry.png";
 }
 
 const DEFAULT_DIAMOND_FILTERS: DiamondMapFilters = {
@@ -141,6 +182,9 @@ export function ContinentWorldCanvas({
   myPlayerId,
   mapSize = 120,
   activeMarches,
+  squadTroopById,
+  garrisonedSquads = [],
+  mySquads = [],
   activeRallies = [],
   seasonGates = FALLBACK_SEASON_GATES,
   coreDurabilityPct = 100,
@@ -188,6 +232,7 @@ export function ContinentWorldCanvas({
     lodMode: "HIGH",
   });
   const [marchOverlays, setMarchOverlays] = useState<ReadonlyArray<ProjectedMarchOverlay>>([]);
+  const [garrisonOverlays, setGarrisonOverlays] = useState<ReadonlyArray<ProjectedGarrisonOverlay>>([]);
   const [clashOverlays, setClashOverlays] = useState<ReadonlyArray<ProjectedClashOverlay>>([]);
   const [borderPolyline, setBorderPolyline] = useState<string>("");
   const [projectedGates, setProjectedGates] = useState<ReadonlyArray<ProjectedGateOverlay>>([]);
@@ -203,6 +248,12 @@ export function ContinentWorldCanvas({
 
   const activeMarchesRef = useRef(activeMarches);
   activeMarchesRef.current = activeMarches;
+  const squadTroopByIdRef = useRef(squadTroopById);
+  squadTroopByIdRef.current = squadTroopById;
+  const garrisonedSquadsRef = useRef(garrisonedSquads);
+  garrisonedSquadsRef.current = garrisonedSquads;
+  const mySquadsRef = useRef(mySquads);
+  mySquadsRef.current = mySquads;
   const activeRalliesRef = useRef(activeRallies);
   activeRalliesRef.current = activeRallies;
   const seasonGatesRef = useRef(seasonGates);
@@ -474,13 +525,17 @@ export function ContinentWorldCanvas({
       );
       const camVer = engine.getCameraVersion();
       const gateCount = seasonGatesRef.current.length;
-      const hasDynamic = marches.length > 0 || hasActiveClashes || hasActiveRallies;
+      const garrisonList = garrisonedSquadsRef.current;
+      const hasDynamic =
+        marches.length > 0 || hasActiveClashes || hasActiveRallies || garrisonList.length > 0;
       if (!hasDynamic && !hadDynamicOverlays && camVer === lastCamVer && gateCount === lastGateCount) {
         return;
       }
       lastCamVer = camVer;
       lastGateCount = gateCount;
       hadDynamicOverlays = hasDynamic;
+      const tileMetrics = engine.getIsometricTileMetrics();
+      const baseSquadSize = Math.max(46, Math.min(118, Math.round(tileMetrics.tileW * 1.12)));
       const nextMarches: ProjectedMarchOverlay[] = [];
 
       for (const m of marches) {
@@ -501,23 +556,38 @@ export function ContinentWorldCanvas({
         }
 
         const pos = interpolateMarchAlongPath(path, m, now);
-        const unitScreen = engine.projectTilePoint(pos.gx, pos.gz, 0.85);
+        const unitScreen = engine.projectTilePoint(pos.gx, pos.gz, 0.25);
         if (!unitScreen.visible) continue;
+
+        const [targetGx, targetGz] = gameCoordToContinent(m.targetQ, m.targetR, mapSize);
+        const targetScreen = engine.projectTilePoint(targetGx, targetGz, 0.25);
+        const facingLeft = targetScreen.x < unitScreen.x;
+        const troopType =
+          squadTroopByIdRef.current?.get(m.squadId) ??
+          squadTroopByIdRef.current?.get(m.id) ??
+          "CAVALRY";
+        const bobOffsetPx = pos.isBattling
+          ? Math.sin(now * 0.045) * 3.5
+          : Math.abs(Math.sin(now * 0.014)) * -3.5;
 
         const stride = Math.max(1, Math.floor(path.length / 24));
         const pts: string[] = [];
         for (let i = 0; i < path.length; i += stride) {
-          const p = engine.projectTilePoint(path[i][0], path[i][1], 0.45);
+          const p = engine.projectTilePoint(path[i][0], path[i][1], 0.15);
           if (p.visible) pts.push(`${p.x.toFixed(1)},${p.y.toFixed(1)}`);
         }
         const tail = path[path.length - 1];
-        const tailP = engine.projectTilePoint(tail[0], tail[1], 0.45);
+        const tailP = engine.projectTilePoint(tail[0], tail[1], 0.15);
         if (tailP.visible) pts.push(`${tailP.x.toFixed(1)},${tailP.y.toFixed(1)}`);
 
         nextMarches.push({
           id: m.id,
           isMine: m.playerId === myPlayerIdRef.current,
           commanderName: m.commanderName ?? "출진 부대",
+          troopSpriteUrl: resolveSquadSpriteUrl(troopType),
+          facingLeft,
+          spriteSizePx: baseSquadSize,
+          bobOffsetPx,
           x: unitScreen.x,
           y: unitScreen.y,
           isBattling: pos.isBattling,
@@ -526,6 +596,65 @@ export function ContinentWorldCanvas({
           progress: pos.progress,
           trailPoints: pts.join(" "),
         });
+      }
+
+      // Project stationed/garrisoned field squads + ready idle squads patrolling outside my main castle
+      const nextGarrisons: ProjectedGarrisonOverlay[] = [];
+      const seenSquadIds = new Set<string>(marches.map((m) => m.squadId));
+      for (const g of garrisonList) {
+        if (seenSquadIds.has(g.id)) continue;
+        const [gx, gz] = gameCoordToContinent(g.q, g.r, mapSize);
+        const gp = engine.projectTilePoint(gx, gz, 0.15);
+        if (!gp.visible) continue;
+        seenSquadIds.add(g.id);
+        nextGarrisons.push({
+          id: g.id,
+          q: g.q,
+          r: g.r,
+          label: g.commanderName || g.name,
+          troopsCount: g.troopsCount,
+          troopSpriteUrl: resolveSquadSpriteUrl(g.troopType),
+          side: g.side ?? "FRIENDLY",
+          stackCount: g.stackCount ?? 1,
+          spriteSizePx: Math.round(baseSquadSize * 0.94),
+          x: gp.x,
+          y: gp.y,
+        });
+      }
+
+      // Show up to 2 ready idle squads parked in neat formation right outside my 2x2 Main Castle
+      const myCastle = hybridPlayerCastlesRef.current.find((pc) => pc.isMine);
+      if (myCastle) {
+        const idleHomeOffsets: ReadonlyArray<readonly [number, number]> = [
+          [2.2, 0.5],
+          [0.5, 2.3],
+        ];
+        let slotIdx = 0;
+        for (const sq of mySquadsRef.current) {
+          if (slotIdx >= idleHomeOffsets.length) break;
+          if (seenSquadIds.has(sq.id) || sq.status !== "IDLE" || sq.troopsCount <= 0) continue;
+          const [ox, oz] = idleHomeOffsets[slotIdx]!;
+          const gx = myCastle.gx + ox;
+          const gz = myCastle.gz + oz;
+          const gp = engine.projectTilePoint(gx, gz, 0.12);
+          if (gp.visible) {
+            const gamePos = continentToGameCoord(Math.round(gx), Math.round(gz), mapSize);
+            nextGarrisons.push({
+              id: `home-guard-${sq.id}`,
+              q: gamePos.q,
+              r: gamePos.r,
+              label: sq.name,
+              troopsCount: sq.troopsCount,
+              troopSpriteUrl: resolveSquadSpriteUrl(sq.troopType),
+              side: "FRIENDLY",
+              stackCount: 1,
+              spriteSizePx: Math.round(baseSquadSize * 0.92),
+              x: gp.x,
+              y: gp.y,
+            });
+          }
+          slotIdx++;
+        }
       }
 
       const nextClashes: ProjectedClashOverlay[] = [];
@@ -563,11 +692,12 @@ export function ContinentWorldCanvas({
       }
 
       setMarchOverlays(nextMarches);
+      setGarrisonOverlays(nextGarrisons);
       setClashOverlays(nextClashes);
       setBorderPolyline(borderPts.length >= 2 ? borderPts.join(" ") : "");
       setProjectedGates(nextGates);
       setProjectedRallies(nextRallies);
-    }, 120);
+    }, 60);
 
     return () => window.clearInterval(timer);
   }, [biomeId, mapSize]);
@@ -749,26 +879,98 @@ export function ContinentWorldCanvas({
             </div>
           ))}
 
-          {/* Moving 2.5D March Units & Live combat-v3 Engagement Callouts */}
+          {/* Stationed & Home-Guard 2.5D Squad Formations */}
+          {garrisonOverlays.map((g) => (
+            <button
+              key={`garrison-${g.id}`}
+              type="button"
+              onClick={() => onSelectTileRef.current(g.q, g.r)}
+              style={{
+                transform: `translate3d(${g.x}px, ${g.y}px, 0) translate(-50%, -72%)`,
+              }}
+              className="pointer-events-auto absolute left-0 top-0 flex flex-col items-center will-change-transform transition-transform hover:brightness-110"
+            >
+              <div className="relative flex items-center justify-center">
+                <div
+                  className="pointer-events-none absolute bottom-1 rounded-full bg-black/40 blur-[2px]"
+                  style={{
+                    width: `${Math.round(g.spriteSizePx * 0.72)}px`,
+                    height: `${Math.round(g.spriteSizePx * 0.24)}px`,
+                  }}
+                />
+                <img
+                  src={g.troopSpriteUrl}
+                  alt={g.label}
+                  draggable={false}
+                  style={{ width: `${g.spriteSizePx}px`, height: `${g.spriteSizePx}px` }}
+                  className="relative object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,0.55)]"
+                />
+              </div>
+              <div
+                className={`-mt-2 flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-md backdrop-blur-sm whitespace-nowrap ${
+                  g.side === "FRIENDLY"
+                    ? "border-sky-300/80 bg-stone-950/88 text-sky-100"
+                    : "border-rose-400/80 bg-rose-950/90 text-rose-100"
+                }`}
+              >
+                <span>{g.label}</span>
+                <span className="font-mono text-[9px] text-amber-300">
+                  {g.troopsCount.toLocaleString()}
+                </span>
+                {g.stackCount > 1 && (
+                  <span className="rounded bg-rose-700 px-1 text-[8px] text-white">
+                    x{g.stackCount}
+                  </span>
+                )}
+              </div>
+            </button>
+          ))}
+
+          {/* Moving 2.5D March Squad Formations & Live combat-v3 Engagement Callouts */}
           {marchOverlays.map((m) => (
             <div
               key={`unit-${m.id}`}
               style={{
-                transform: `translate3d(${m.x}px, ${m.y}px, 0) translate(-50%, -50%)`,
+                transform: `translate3d(${m.x}px, ${m.y}px, 0) translate(-50%, -74%)`,
               }}
-              className="absolute left-0 top-0 will-change-transform"
+              className="absolute left-0 top-0 flex flex-col items-center will-change-transform"
             >
+              <div className="relative flex items-center justify-center">
+                <div
+                  className="pointer-events-none absolute bottom-1 rounded-full bg-black/45 blur-[2px]"
+                  style={{
+                    width: `${Math.round(m.spriteSizePx * 0.76)}px`,
+                    height: `${Math.round(m.spriteSizePx * 0.25)}px`,
+                  }}
+                />
+                {m.isBattling && (
+                  <div
+                    className="pointer-events-none absolute inset-0 animate-ping rounded-full border-2 border-amber-400/75 bg-amber-400/15"
+                  />
+                )}
+                <img
+                  src={m.troopSpriteUrl}
+                  alt={m.commanderName}
+                  draggable={false}
+                  style={{
+                    width: `${m.spriteSizePx}px`,
+                    height: `${m.spriteSizePx}px`,
+                    transform: `translateY(${m.bobOffsetPx.toFixed(1)}px) scaleX(${m.facingLeft ? -1 : 1})`,
+                  }}
+                  className="relative object-contain drop-shadow-[0_5px_8px_rgba(0,0,0,0.6)]"
+                />
+              </div>
               <div
-                className={`flex flex-col items-center rounded-lg border px-2 py-1 shadow-xl backdrop-blur-sm ${
+                className={`-mt-2 flex flex-col items-center rounded-md border px-2 py-0.5 shadow-xl backdrop-blur-sm ${
                   m.isBattling
-                    ? "animate-pulse border-rose-400 bg-rose-950/90 text-rose-100"
+                    ? "animate-pulse border-rose-400 bg-rose-950/92 text-rose-100"
                     : m.isMine
                       ? "border-amber-400/85 bg-stone-950/90 text-amber-100"
                       : "border-rose-400/75 bg-stone-950/90 text-rose-200"
                 }`}
               >
                 <div className="flex items-center gap-1 text-[10px] font-black whitespace-nowrap">
-                  <span>{m.isBattling ? "⚔️" : m.isMine ? "🐎" : "🚩"}</span>
+                  <span>{m.isBattling ? "⚔️" : m.isMine ? "🚩" : "🔥"}</span>
                   <span>{m.commanderName}</span>
                   <span className="font-mono text-[9px] opacity-85">{m.remainingSeconds}s</span>
                 </div>
