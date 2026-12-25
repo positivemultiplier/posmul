@@ -21,6 +21,7 @@ import {
   type ExpeditionSiteId,
 } from "@/domain/services/operations-and-events-policy";
 import { soundEngine } from "../assets/sound-engine";
+import { BattleDrillAndStrategyPanel } from "./BattleDrillAndStrategyPanel";
 
 interface ExpeditionModalProps {
   readonly player: PlayerEntity | null;
@@ -277,6 +278,9 @@ export function ExpeditionModal({
               Day 1·2 각 3회, Day 3 2회(과금 추가 불가). 행군·교전 중 부대는 불가. 보상은 자원·전공·정찰 및 PMP 활동 훅(EXPEDITION_COMPLETE)만 기록되며 PMC 직접 지급은 없습니다.
             </p>
           </details>
+
+          {/* 천하결전 공식 사창점병(1~10장) · 군략대(전략 카드 6종) · 연의(역사 사건 4종) */}
+          <BattleDrillAndStrategyPanel />
         </div>
       </div>
     </div>

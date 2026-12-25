@@ -38,8 +38,10 @@ import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type"
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { useSharedNowMs } from "../hooks/useSharedClock";
+import { BondsAndBreakthroughPanel } from "./BondsAndBreakthroughPanel";
 import { GachaBannerSidebar } from "./GachaBannerSidebar";
 import { GachaRevealStage } from "./GachaRevealStage";
+import { HegemonyGachaPacksPanel } from "./HegemonyGachaPacksPanel";
 import { HeroAndTacticsCodex } from "./HeroAndTacticsCodex";
 import { TacticsHeroCard } from "./TacticsHeroCard";
 
@@ -644,15 +646,22 @@ export function RecruitTavernModal({
                   {activeUnlocked ? `20연차 (${GACHA_MULTI20_GOLD_COST.toLocaleString()})` : "🔒 패업 필요"}
                 </button>
               </div>
+
+              {/* 천하결전 공식 S1 패업 한정 카드팩 6종 · 20회 5성 천장 */}
+              <HegemonyGachaPacksPanel />
             </>
           ) : (
-            <HeroAndTacticsCodex
-              allGenerals={allGenerals}
-              myGenerals={myGenerals}
-              defaultSubTab="HEROES"
-              title="도감"
-              onBack={() => setTab("SUMMON")}
-            />
+            <div className="space-y-3">
+              <HeroAndTacticsCodex
+                allGenerals={allGenerals}
+                myGenerals={myGenerals}
+                defaultSubTab="HEROES"
+                title="도감"
+                onBack={() => setTab("SUMMON")}
+              />
+              {/* 천하결전 공식 역사 인연 12종 · 홍성 돌파 · Lv.20 각성 · 선공 70초과 확정선행 */}
+              <BondsAndBreakthroughPanel />
+            </div>
           )}
         </div>
       </div>
