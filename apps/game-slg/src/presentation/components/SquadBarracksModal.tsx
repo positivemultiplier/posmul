@@ -24,6 +24,7 @@ import { soundEngine } from "../assets/sound-engine";
 import { BingfaResearchPanel } from "./BingfaResearchPanel";
 import { EquipmentSlotBadges } from "./EquipmentSlotBadges";
 import { FormationStagePanel } from "./FormationStagePanel";
+import { GeneralStatAllocationPanel } from "./GeneralStatAllocationPanel";
 import { GeneralTrainingPanel } from "./GeneralTrainingPanel";
 import { HeroAndTacticsCodex } from "./HeroAndTacticsCodex";
 import { SquadSynergyBoard } from "./SquadSynergyBoard";
@@ -450,6 +451,9 @@ export function SquadBarracksModal({
 
                   {/* 천하결전 공식 병법 3슬롯 (Lv.25/30/35) & 초보자 48h 무료 교체 */}
                   <BingfaResearchPanel commander={slotGenerals[0] ?? null} />
+
+                  {/* 천하결전 공식 10레벨 자유 속성 배분(+10pt) + 야간/심야 전투 보호 */}
+                  <GeneralStatAllocationPanel commander={slotGenerals[0] ?? null} />
 
                   {/* 병력·공급(사기) 바 + 원형 활성화 엠블럼 2개 */}
                   <div className="grid grid-cols-1 gap-3 border-y border-[#4A5B6E]/45 py-2.5 sm:grid-cols-12 sm:items-center">

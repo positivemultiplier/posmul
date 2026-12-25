@@ -30,6 +30,7 @@ import { soundEngine } from "../assets/sound-engine";
 import { AiWarlordDiplomacyPanel } from "./AiWarlordDiplomacyPanel";
 import type { GuestAiWarlordTrustState } from "@/application/guest-local-engine";
 import type { AiDiplomacyCardType } from "@/domain/services/ai-ecosystem-policy";
+import { AllianceCityBuildingsPanel } from "./AllianceCityBuildingsPanel";
 import { AllianceDiplomacyPanel } from "./AllianceDiplomacyPanel";
 import { AllianceTechPanel } from "./AllianceTechPanel";
 
@@ -259,6 +260,9 @@ export function AllianceModal({
                 </p>
               )}
             </div>
+
+            {/* 천하결전 공식 동맹 성지 건물 12종 · 보급 운송 · 숙청 경매 배당 · 원정 48h */}
+            <AllianceCityBuildingsPanel />
 
             {/* 동맹 기여 랭킹 */}
             <div className="space-y-2 rounded-xl border border-emerald-400/35 bg-ink-950/90 p-3">

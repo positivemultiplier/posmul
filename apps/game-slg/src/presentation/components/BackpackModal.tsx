@@ -5,6 +5,7 @@ import { Backpack, BookOpen, Hammer, Package, Shield, Sparkles, X } from "lucide
 import type { PlayerEntity, PlayerEquipmentEntity, PlayerGeneralEntity } from "@/domain/entities/game-models";
 import { getEquipmentByCode } from "@/domain/services/equipment-catalog";
 import { soundEngine } from "../assets/sound-engine";
+import { EquipmentForgeAndHorsesPanel } from "./EquipmentForgeAndHorsesPanel";
 
 interface BackpackModalProps {
   readonly player: PlayerEntity;
@@ -137,6 +138,9 @@ export function BackpackModal({
                   })}
                 </div>
               )}
+
+              {/* 천하결전 공식 대장간(제련·연마) & 말 시장(상마·번식) */}
+              <EquipmentForgeAndHorsesPanel />
             </>
           )}
 

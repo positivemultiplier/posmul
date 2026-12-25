@@ -12,6 +12,7 @@ import {
   type TacticScaling,
 } from "@/domain/services/tactics-catalog";
 import { soundEngine } from "../assets/sound-engine";
+import { StatusEffectsCodexPanel } from "./StatusEffectsCodexPanel";
 
 interface TacticsCodexModalProps {
   readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
@@ -236,6 +237,9 @@ export function TacticsCodexModal({
               );
             })}
           </div>
+
+          {/* 천하결전 공식 전법 발동 우선순위 5단계 · 제어/디버프 11종 · 버프 9종 인터랙티브 백과 */}
+          <StatusEffectsCodexPanel />
         </div>
       </div>
     </div>
