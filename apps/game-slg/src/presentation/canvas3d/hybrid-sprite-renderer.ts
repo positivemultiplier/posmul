@@ -539,8 +539,12 @@ export function renderHybridSpriteLayer(
     ctx.stroke();
   }
 
-  // Pass A1.5: Tile Ownership Tint Colors (Mine = bright blue, Ally = emerald green, Enemy = crimson red)
+  // Pass A1.5: Merged Territory Ownership Tint & Outer Border Outlines (Mine = blue, Ally = emerald, Enemy = crimson)
   if (ownedTiles.length > 0 && showResources) {
+    const relationByCoord = new Map<string, HybridOwnedTileInput["relation"]>();
+    for (const ot of ownedTiles) {
+      relationByCoord.set(`${ot.gx},${ot.gz}`, ot.relation);
+    }
     ctx.save();
     for (const ot of ownedTiles) {
       if (Math.abs(ot.gx - cam.cameraGx) > 40 || Math.abs(ot.gz - cam.cameraGz) > 40) continue;
@@ -552,10 +556,10 @@ export function renderHybridSpriteLayer(
             : "rgba(248, 113, 113, 0.96)";
       const fill =
         ot.relation === "MINE"
-          ? "rgba(37, 99, 235, 0.34)"
+          ? "rgba(37, 99, 235, 0.30)"
           : ot.relation === "ALLY"
-            ? "rgba(16, 185, 129, 0.30)"
-            : "rgba(220, 38, 38, 0.32)";
+            ? "rgba(16, 185, 129, 0.28)"
+            : "rgba(220, 38, 38, 0.30)";
       const oProj = projectFootprintQuad(engine, ot.gx, ot.gx, ot.gz, ot.gz, stroke, fill);
       if (!oProj.visible) continue;
       const q = oProj.quad;
@@ -567,9 +571,35 @@ export function renderHybridSpriteLayer(
       ctx.closePath();
       ctx.fillStyle = q.fillStyle;
       ctx.fill();
-      ctx.lineWidth = ot.relation === "MINE" ? 2.2 : 1.8;
+
+      // 같은 소유주 타일 사이의 내부 선은 숨기고 바깥쪽 국경선만 또렷하게 그림
+      ctx.lineWidth = ot.relation === "MINE" ? 2.6 : 2.2;
       ctx.strokeStyle = q.borderStroke;
-      ctx.stroke();
+      ctx.lineCap = "round";
+      if (relationByCoord.get(`${ot.gx},${ot.gz - 1}`) !== ot.relation) {
+        ctx.beginPath();
+        ctx.moveTo(q.north.x, q.north.y);
+        ctx.lineTo(q.east.x, q.east.y);
+        ctx.stroke();
+      }
+      if (relationByCoord.get(`${ot.gx + 1},${ot.gz}`) !== ot.relation) {
+        ctx.beginPath();
+        ctx.moveTo(q.east.x, q.east.y);
+        ctx.lineTo(q.south.x, q.south.y);
+        ctx.stroke();
+      }
+      if (relationByCoord.get(`${ot.gx},${ot.gz + 1}`) !== ot.relation) {
+        ctx.beginPath();
+        ctx.moveTo(q.south.x, q.south.y);
+        ctx.lineTo(q.west.x, q.west.y);
+        ctx.stroke();
+      }
+      if (relationByCoord.get(`${ot.gx - 1},${ot.gz}`) !== ot.relation) {
+        ctx.beginPath();
+        ctx.moveTo(q.west.x, q.west.y);
+        ctx.lineTo(q.north.x, q.north.y);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }

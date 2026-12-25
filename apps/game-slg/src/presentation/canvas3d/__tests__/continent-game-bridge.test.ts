@@ -11,19 +11,24 @@ import { getTileInfo, SEASON_BIOMES } from "../heightmap-generator";
 describe("Phase B (P1): 2.5D Continent <-> Main SLG Game Bridge", () => {
   const biome = SEASON_BIOMES.zhongyuan;
 
-  it("maps 120x120 legacy game coords into Season 1 256x256 continent bounds and round-trips cleanly", () => {
+  it("maps 120x120 SLG coords 1:1 into Season 1 continent tiles with exact round-trip bijection", () => {
     const [gx0, gz0] = gameCoordToContinent(0, 0);
-    expect(gx0).toBe(SEASON1_ACTIVE_BOUNDS.minGx);
-    expect(gz0).toBe(SEASON1_ACTIVE_BOUNDS.minGz);
+    const [gx1, gz1] = gameCoordToContinent(1, 1);
+    expect(gx1 - gx0).toBe(1);
+    expect(gz1 - gz0).toBe(1);
+    expect(gx0).toBeGreaterThanOrEqual(SEASON1_ACTIVE_BOUNDS.minGx);
+    expect(gz0).toBeGreaterThanOrEqual(SEASON1_ACTIVE_BOUNDS.minGz);
 
     const [gxMax, gzMax] = gameCoordToContinent(119, 119);
-    expect(gxMax).toBe(SEASON1_ACTIVE_BOUNDS.maxGx);
-    expect(gzMax).toBe(SEASON1_ACTIVE_BOUNDS.maxGz);
+    expect(gxMax).toBeLessThanOrEqual(SEASON1_ACTIVE_BOUNDS.maxGx);
+    expect(gzMax).toBeLessThanOrEqual(SEASON1_ACTIVE_BOUNDS.maxGz);
 
     const [gxMid, gzMid] = gameCoordToContinent(60, 60);
+    expect(gxMid).toBe(512);
+    expect(gzMid).toBe(512);
     const back = continentToGameCoord(gxMid, gzMid);
-    expect(Math.abs(back.q - 60)).toBeLessThanOrEqual(1);
-    expect(Math.abs(back.r - 60)).toBeLessThanOrEqual(1);
+    expect(back.q).toBe(60);
+    expect(back.r).toBe(60);
   });
 
   it("snaps impassable mountain coordinates to a nearby passable plains tile", () => {

@@ -22,8 +22,18 @@ export interface InterpolatedMarchPosition {
 }
 
 /**
- * Maps legacy 120x120 SLG (q, r) coordinates into the Season 1 256x256
- * active continent bounding box (384..639 centered on Luoyang 512,512).
+ * Computes the top-left continent origin so a `mapSize x mapSize` SLG grid maps 1:1
+ * (1 tile = 1 coordinate, zero stretching/aliasing) centered on Luoyang (512, 512)
+ * inside Season 1's 256x256 active continent bounds (384..639).
+ */
+export function getContinentGridOrigin(mapSize = LEGACY_GAME_MAP_SIZE): number {
+  const center = Math.floor((SEASON1_ACTIVE_BOUNDS.minGx + SEASON1_ACTIVE_BOUNDS.maxGx + 1) / 2);
+  return center - Math.floor(mapSize / 2);
+}
+
+/**
+ * 1:1 exact mapping from SLG (q, r) coordinates into 2.5D continent tile (gx, gz).
+ * Every single map tile corresponds to exactly one (q, r) coordinate with zero gaps.
  */
 export function gameCoordToContinent(
   q: number,
@@ -31,17 +41,14 @@ export function gameCoordToContinent(
   mapSize = LEGACY_GAME_MAP_SIZE
 ): readonly [number, number] {
   const maxIdx = Math.max(1, mapSize - 1);
-  const clampedQ = Math.max(0, Math.min(maxIdx, q));
-  const clampedR = Math.max(0, Math.min(maxIdx, r));
-  const span = SEASON1_ACTIVE_BOUNDS.maxGx - SEASON1_ACTIVE_BOUNDS.minGx;
-  const gx = Math.round(SEASON1_ACTIVE_BOUNDS.minGx + (clampedQ / maxIdx) * span);
-  const gz = Math.round(SEASON1_ACTIVE_BOUNDS.minGz + (clampedR / maxIdx) * span);
-  return [gx, gz];
+  const clampedQ = Math.max(0, Math.min(maxIdx, Math.round(q)));
+  const clampedR = Math.max(0, Math.min(maxIdx, Math.round(r)));
+  const origin = getContinentGridOrigin(mapSize);
+  return [origin + clampedQ, origin + clampedR];
 }
 
 /**
- * Inverse mapping from Season 1 continent (gx, gz) back into legacy 120x120 (q, r)
- * so existing tile inspection, march dispatch, combat-v3, and inner-castle sync work seamlessly.
+ * Exact 1:1 inverse mapping from 2.5D continent (gx, gz) back into SLG (q, r).
  */
 export function continentToGameCoord(
   gx: number,
@@ -49,11 +56,9 @@ export function continentToGameCoord(
   mapSize = LEGACY_GAME_MAP_SIZE
 ): { readonly q: number; readonly r: number } {
   const maxIdx = Math.max(1, mapSize - 1);
-  const span = SEASON1_ACTIVE_BOUNDS.maxGx - SEASON1_ACTIVE_BOUNDS.minGx;
-  const normX = (gx - SEASON1_ACTIVE_BOUNDS.minGx) / span;
-  const normZ = (gz - SEASON1_ACTIVE_BOUNDS.minGz) / span;
-  const q = Math.max(0, Math.min(maxIdx, Math.round(normX * maxIdx)));
-  const r = Math.max(0, Math.min(maxIdx, Math.round(normZ * maxIdx)));
+  const origin = getContinentGridOrigin(mapSize);
+  const q = Math.max(0, Math.min(maxIdx, Math.round(gx) - origin));
+  const r = Math.max(0, Math.min(maxIdx, Math.round(gz) - origin));
   return { q, r };
 }
 

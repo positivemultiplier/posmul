@@ -453,7 +453,7 @@ export function ContinentWorldCanvas({
   }, [players]);
 
   const hybridOwnedTiles = useMemo<ReadonlyArray<HybridOwnedTileInput>>(() => {
-    const out: HybridOwnedTileInput[] = [];
+    const byKey = new Map<string, HybridOwnedTileInput>();
     for (const t of tiles) {
       if (!t.ownerPlayerId) continue;
       const [gx, gz] = gameCoordToContinent(t.q, t.r, mapSize);
@@ -465,10 +465,26 @@ export function ContinentWorldCanvas({
                 allianceByPlayerId.get(t.ownerPlayerId) === myAllianceId)
             ? "ALLY"
             : "ENEMY";
-      out.push({ gx, gz, relation });
+      byKey.set(`${gx},${gz}`, { gx, gz, relation });
     }
-    return out;
-  }, [tiles, myPlayerId, myAllianceId, allianceByPlayerId, mapSize]);
+    // 주성 2x2 시각 풋프린트 전체를 소유 영지 색상으로 통일
+    for (const pc of hybridPlayerCastles) {
+      const relation: HybridOwnedTileInput["relation"] = pc.isMine
+        ? "MINE"
+        : myAllianceId && allianceByPlayerId.get(pc.id) === myAllianceId
+          ? "ALLY"
+          : "ENEMY";
+      for (let dz = 0; dz <= 1; dz++) {
+        for (let dx = 0; dx <= 1; dx++) {
+          const key = `${pc.gx + dx},${pc.gz + dz}`;
+          if (!byKey.has(key)) {
+            byKey.set(key, { gx: pc.gx + dx, gz: pc.gz + dz, relation });
+          }
+        }
+      }
+    }
+    return Array.from(byKey.values());
+  }, [tiles, myPlayerId, myAllianceId, allianceByPlayerId, mapSize, hybridPlayerCastles]);
   const hybridOwnedTilesRef = useRef(hybridOwnedTiles);
   hybridOwnedTilesRef.current = hybridOwnedTiles;
   useEffect(() => {
