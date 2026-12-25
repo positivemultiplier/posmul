@@ -1,12 +1,46 @@
 import {
   buildSoloRaidBattleReport,
   createAiRaidMarch,
+  createInitialDongZhuoLords,
   pickNextAiExpansionTiles,
   pickNextAiRaidTargetAndOrigin,
   resolveAiRaidBattle,
+  stepDongZhuoLordsGrowth,
 } from "@/domain/services/solo-sparring-ai";
 
-describe("solo-sparring-ai (0원 순수 룰 기반 실전형 AI)", () => {
+describe("solo-sparring-ai (0원 순수 룰 기반 실전형 동탁 진영 AI)", () => {
+  it("spawns 6 independent Dong Zhuo faction AI lords that autonomously expand and grow", () => {
+    const initial = createInitialDongZhuoLords(60, 60, 120);
+    expect(initial).toHaveLength(6);
+    expect(initial.every((l) => l.factionName === "동탁 진영")).toBe(true);
+
+    const playerOwned = new Set<string>(["60,60", "61,60", "60,61"]);
+    let lords = initial;
+    let totalEvents = 0;
+
+    for (let tick = 0; tick < 6; tick += 1) {
+      const res = stepDongZhuoLordsGrowth({
+        lords,
+        homeQ: 60,
+        homeR: 60,
+        playerOwnedKeys: playerOwned,
+        lordsToGrowCount: 3,
+        tickSeq: tick,
+        mapSize: 120,
+      });
+      lords = res.nextLords;
+      totalEvents += res.events.length;
+      for (const ev of res.events) {
+        expect(playerOwned.has(`${ev.q},${ev.r}`)).toBe(false);
+      }
+    }
+
+    expect(totalEvents).toBe(18);
+    expect(lords.every((l) => l.ownedTiles.length >= 4)).toBe(true);
+    expect(lords.every((l) => l.level >= 2)).toBe(true);
+    expect(lords.every((l) => l.troopsCount > 2200)).toBe(true);
+  });
+
   it("picks connected enemy expansion tiles outside player home footprint", () => {
     const picked = pickNextAiExpansionTiles({
       homeQ: 60,
@@ -148,7 +182,7 @@ describe("solo-sparring-ai (0원 순수 룰 기반 실전형 AI)", () => {
     expect(report.targetR).toBe(60);
     expect(report.rounds).toHaveLength(3);
     expect(report.summary).toContain("[영토 피습]");
-    expect(report.telemetry?.attacker.name).toContain("하후돈");
+    expect(report.telemetry?.attacker.name).toContain("여포");
     expect(report.telemetry?.defender.name).toContain("제1군단");
   });
 });

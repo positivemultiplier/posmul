@@ -101,10 +101,14 @@ import {
 } from "./ServerHeatAndStructureModal";
 import {
   buildSoloRaidBattleReport,
+  completeDongZhuoExpansionMarch,
   createAiRaidMarch,
-  pickNextAiExpansionTiles,
+  createInitialDongZhuoLords,
+  dispatchDongZhuoExpansionMarches,
   pickNextAiRaidTargetAndOrigin,
   resolveAiRaidBattle,
+  type DongZhuoAiLordState,
+  type DongZhuoExpansionMarch,
   type SoloAiRaidMarch,
 } from "@/domain/services/solo-sparring-ai";
 import {
@@ -1181,7 +1185,22 @@ export function GameViewportClient({
   const [serverHeatScore, setServerHeatScore] = useState<number>(24_500_000);
   const [soloAiAutoActive, setSoloAiAutoActive] = useState<boolean>(false);
   const [soloAiSpeed, setSoloAiSpeed] = useState<1 | 3 | 5>(1);
-  const [soloEnemyTileKeys, setSoloEnemyTileKeys] = useState<Record<string, { readonly q: number; readonly r: number }>>({});
+  const [dongZhuoLords, setDongZhuoLords] = useState<ReadonlyArray<DongZhuoAiLordState>>(() =>
+    createInitialDongZhuoLords(THREE_LANE_INITIAL_FOCUS.q, THREE_LANE_INITIAL_FOCUS.r, 120)
+  );
+  const [soloAiExpansionMarches, setSoloAiExpansionMarches] = useState<ReadonlyArray<DongZhuoExpansionMarch>>([]);
+  const [soloEnemyTileKeys, setSoloEnemyTileKeys] = useState<
+    Record<string, { readonly q: number; readonly r: number; readonly ownerId?: string; readonly garrisonPower?: number }>
+  >(() => {
+    const initialLords = createInitialDongZhuoLords(THREE_LANE_INITIAL_FOCUS.q, THREE_LANE_INITIAL_FOCUS.r, 120);
+    const initMap: Record<string, { readonly q: number; readonly r: number; readonly ownerId?: string; readonly garrisonPower?: number }> = {};
+    for (const lord of initialLords) {
+      for (const pt of lord.ownedTiles) {
+        initMap[`${pt.q},${pt.r}`] = { q: pt.q, r: pt.r, ownerId: lord.id, garrisonPower: lord.troopsCount };
+      }
+    }
+    return initMap;
+  });
   const [soloAiRaids, setSoloAiRaids] = useState<ReadonlyArray<SoloAiRaidMarch>>([]);
   const [soloAiLogs, setSoloAiLogs] = useState<ReadonlyArray<SoloAiLogEntry>>([]);
   const [soloAiNowMs, setSoloAiNowMs] = useState<number>(() => Date.now());
@@ -1190,10 +1209,15 @@ export function GameViewportClient({
     r: THREE_LANE_INITIAL_FOCUS.r,
   }));
   const soloRaidSeqRef = useRef<number>(0);
+  const soloGrowthSeqRef = useRef<number>(0);
   const soloRecentRaidTargetsRef = useRef<string[]>([]);
   const soloAutoTickCountRef = useRef<number>(0);
   const soloAiRaidsRef = useRef(soloAiRaids);
   soloAiRaidsRef.current = soloAiRaids;
+  const dongZhuoLordsRef = useRef(dongZhuoLords);
+  dongZhuoLordsRef.current = dongZhuoLords;
+  const soloAiExpansionMarchesRef = useRef(soloAiExpansionMarches);
+  soloAiExpansionMarchesRef.current = soloAiExpansionMarches;
 
   const handleTacticalStructureAction = (structure: TacticalStructureEntity) => {
     if (structure.kind === "KEYPOINT" && structure.owner !== "MINE") {
@@ -1254,6 +1278,7 @@ export function GameViewportClient({
 
   const handleExpandSoloEnemyTerritory = useCallback(
     (count = 3) => {
+      const nowMs = Date.now();
       const homeQ = relocationState.homeCoord.q;
       const homeR = relocationState.homeCoord.r;
       const playerOwnedKeys = new Set<string>(
@@ -1261,41 +1286,42 @@ export function GameViewportClient({
           .filter((t) => t.ownerPlayerId && t.ownerPlayerId === snapshot.myPlayer?.id)
           .map((t) => `${t.q},${t.r}`)
       );
-      const existingKeys = new Set<string>(Object.keys(soloEnemyTileKeys));
-      const picked = pickNextAiExpansionTiles({
+      const marches = dispatchDongZhuoExpansionMarches({
+        lords: dongZhuoLordsRef.current,
         homeQ,
         homeR,
-        existingEnemyKeys: existingKeys,
         playerOwnedKeys,
-        count,
+        activeExpansionMarches: soloAiExpansionMarchesRef.current,
+        lordsToDispatchCount: count,
+        tickSeq: soloGrowthSeqRef.current++,
+        nowMs,
+        speedMultiplier: soloAiSpeed,
         mapSize: 120,
       });
-      if (picked.length === 0) {
-        showToast("ok", "🚩 주변 전선에 확장 가능한 빈 땅이 모두 점령되었습니다.");
+      if (marches.length === 0) {
+        showToast("ok", "🚩 현재 동탁 진영 모든 군단이 행군 중이거나 주변 빈 땅이 없습니다.");
         return;
       }
-      setSoloEnemyTileKeys((prev) => {
-        const next = { ...prev };
-        for (const pt of picked) {
-          next[`${pt.q},${pt.r}`] = pt;
-        }
-        return next;
-      });
-      setServerHeatScore((prev) => prev + picked.length * 120_000);
-      const coordStr = picked.map((p) => `(${p.q},${p.r})`).join(" ");
-      const firstPt = picked[0]!;
+      setSoloAiNowMs(nowMs);
+      setSoloAiExpansionMarches((prev) => [...prev, ...marches]);
+      const first = marches[0]!;
+      const names = marches.map((m) => m.commanderName).join("·");
+      const sec = Math.max(1, Math.ceil((first.arrivesAtMs - nowMs) / 1000));
       setSoloAiLogs((prev) => [
         {
-          id: `exp-${Date.now()}-${firstPt.q}-${firstPt.r}`,
-          text: `🚩 적 AI 영토 +${picked.length}칸 확장`,
-          q: firstPt.q,
-          r: firstPt.r,
+          id: `exp-dispatch-${nowMs}-${first.id}`,
+          text: `🚩 [동탁군] ${names} 중립지 점령 행군 출발 (${sec}초)`,
+          q: first.targetQ,
+          r: first.targetR,
         },
         ...prev,
       ].slice(0, 12));
-      showToast("ok", `🚩 적군 AI가 전선 영토 ${picked.length}칸을 확장했습니다! ${coordStr}`);
+      showToast(
+        "ok",
+        `🚩 동탁 진영 ${names} 부대(${marches.length}군단)가 (${first.targetQ},${first.targetR}) 등으로 점령 행군을 출발했습니다!`
+      );
     },
-    [showToast, relocationState.homeCoord.q, relocationState.homeCoord.r, snapshot.myPlayer?.id, snapshot.tiles, soloEnemyTileKeys]
+    [showToast, relocationState.homeCoord.q, relocationState.homeCoord.r, snapshot.myPlayer?.id, snapshot.tiles, soloAiSpeed]
   );
 
   const handleTriggerSoloAiRaid = useCallback(() => {
@@ -1470,29 +1496,85 @@ export function GameViewportClient({
   handleTriggerSoloAiRaidRef.current = handleTriggerSoloAiRaid;
 
   useEffect(() => {
-    if (!soloAiAutoActive && soloAiRaids.length === 0) return;
+    if (!soloAiAutoActive && soloAiRaids.length === 0 && soloAiExpansionMarches.length === 0) return;
     const timer = window.setInterval(() => {
       const now = Date.now();
       setSoloAiNowMs(now);
+
+      // 1) 동탁 진영 중립 영토 점령 행군 도착 처리 (실제 행군 완료 후 점령 + 성장)
+      const arrivedExpansions = soloAiExpansionMarchesRef.current.filter((m) => now >= m.arrivesAtMs);
+      if (arrivedExpansions.length > 0) {
+        const arrivedIds = new Set(arrivedExpansions.map((m) => m.id));
+        setSoloAiExpansionMarches((prev) => prev.filter((m) => !arrivedIds.has(m.id)));
+        let nextLords = dongZhuoLordsRef.current;
+        const newTileEntries: Record<string, { readonly q: number; readonly r: number; readonly ownerId?: string; readonly garrisonPower?: number }> = {};
+        const newFloaters: Array<{ readonly id: string; readonly q: number; readonly r: number; readonly text: string; readonly color: string; readonly startMs: number; readonly endMs: number }> = [];
+        const newLogs: SoloAiLogEntry[] = [];
+        for (const march of arrivedExpansions) {
+          const completed = completeDongZhuoExpansionMarch({ lords: nextLords, march });
+          nextLords = completed.nextLords;
+          if (completed.event) {
+            const ev = completed.event;
+            newTileEntries[`${ev.q},${ev.r}`] = {
+              q: ev.q,
+              r: ev.r,
+              ownerId: ev.lordId,
+              garrisonPower: ev.newTroops,
+            };
+            newFloaters.push({
+              id: `dong-grow-${now}-${ev.lordId}-${ev.q}-${ev.r}`,
+              q: ev.q,
+              r: ev.r,
+              text: ev.leveledUp
+                ? `🔥 동탁군 ${ev.commanderName} Lv.${ev.newLevel} 성장!`
+                : `🚩 동탁군 ${ev.commanderName} 점령 (+200병)`,
+              color: ev.leveledUp ? "#fde047" : "#fb923c",
+              startMs: now,
+              endMs: now + 2600,
+            });
+            newLogs.push({
+              id: `dong-log-${now}-${ev.lordId}-${ev.q}-${ev.r}`,
+              text: `🚩 [동탁군] ${ev.commanderName} Lv.${ev.newLevel} 점령 · 영토 ${ev.tileCount}칸`,
+              q: ev.q,
+              r: ev.r,
+            });
+          }
+        }
+        dongZhuoLordsRef.current = nextLords;
+        setDongZhuoLords(nextLords);
+        setSoloEnemyTileKeys((prev) => ({ ...prev, ...newTileEntries }));
+        setServerHeatScore((prev) => prev + arrivedExpansions.length * 150_000);
+        if (newFloaters.length > 0) {
+          setLocalFloatingTexts((curr) => [...curr.filter((ft) => ft.endMs > now), ...newFloaters]);
+        }
+        if (newLogs.length > 0) {
+          setSoloAiLogs((prev) => [...newLogs, ...prev].slice(0, 12));
+        }
+      }
+
+      // 2) 적군 국지 침공 도착 처리
       for (const raid of soloAiRaidsRef.current) {
         if (now >= raid.arrivesAtMs) {
           resolveSingleSoloRaidRef.current(raid, false);
         }
       }
+
+      // 3) 자율 성장 루프: 5사이클 중 4사이클은 동탁군 6군단 중립지 확장·성장 행군, 5번째에만 가끔 국지 침공
       if (soloAiAutoActive) {
         soloAutoTickCountRef.current += 1;
-        const intervalSec = Math.max(4, Math.round(18 / soloAiSpeed));
+        const intervalSec = Math.max(4, Math.round(14 / soloAiSpeed));
         if (soloAutoTickCountRef.current % intervalSec === 0) {
-          if ((soloAutoTickCountRef.current / intervalSec) % 2 === 1) {
-            handleExpandSoloEnemyTerritoryRef.current(2);
-          } else if (soloAiRaidsRef.current.length < 2) {
+          const cycle = Math.floor(soloAutoTickCountRef.current / intervalSec);
+          if (cycle % 5 === 0 && soloAiRaidsRef.current.length < 1) {
             handleTriggerSoloAiRaidRef.current();
+          } else {
+            handleExpandSoloEnemyTerritoryRef.current(2);
           }
         }
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [soloAiAutoActive, soloAiRaids.length, soloAiSpeed]);
+  }, [soloAiAutoActive, soloAiRaids.length, soloAiExpansionMarches.length, soloAiSpeed]);
 
   const handleSelectProfession = (nextId: SlgProfessionId) => {
     setProfessionId(nextId);
@@ -2467,6 +2549,20 @@ export function GameViewportClient({
     () => [
       ...snapshot.activeMarches,
       ...ambientAi.marches,
+      ...soloAiExpansionMarches.map((m) => ({
+        id: m.id,
+        seasonId: snapshot.season.id,
+        playerId: m.lordId,
+        squadId: m.id,
+        originQ: m.originQ,
+        originR: m.originR,
+        targetQ: m.targetQ,
+        targetR: m.targetR,
+        departedAt: new Date(m.startedAtMs).toISOString(),
+        arrivesAt: new Date(m.arrivesAtMs).toISOString(),
+        status: "MARCHING" as const,
+        actionType: "OCCUPY" as const,
+      })),
       ...soloAiRaids.map((r) => ({
         id: r.id,
         seasonId: snapshot.season.id,
@@ -2482,7 +2578,7 @@ export function GameViewportClient({
         actionType: "OCCUPY" as const,
       })),
     ],
-    [snapshot.activeMarches, snapshot.season.id, ambientAi.marches, soloAiRaids]
+    [snapshot.activeMarches, snapshot.season.id, ambientAi.marches, soloAiExpansionMarches, soloAiRaids]
   );
 
   const combinedClashBursts = useMemo<ReadonlyArray<LiveClashBurstEvent>>(
@@ -2776,16 +2872,33 @@ export function GameViewportClient({
     [relocationState, snapshot.myPlayer?.allianceId, persistRelocationState, showToast]
   );
 
-  const threeLaneWorldPlayers = useMemo(
-    () =>
-      buildThreeLaneWorldPlayers({
-        basePlayers: snapshot.players,
-        myPlayer: snapshot.myPlayer,
+  const threeLaneWorldPlayers = useMemo(() => {
+    const base = buildThreeLaneWorldPlayers({
+      basePlayers: snapshot.players,
+      myPlayer: snapshot.myPlayer,
+      seasonId: snapshot.season.id,
+      myHomeCoord: relocationState.homeCoord,
+    });
+    const template = base[0];
+    if (!template) return base;
+    const existingIds = new Set(base.map((p) => p.id));
+    const dongPlayers = dongZhuoLords
+      .filter((l) => !existingIds.has(l.id))
+      .map((l) => ({
+        ...template,
+        id: l.id,
         seasonId: snapshot.season.id,
-        myHomeCoord: relocationState.homeCoord,
-      }),
-    [snapshot.players, snapshot.myPlayer, snapshot.season.id, relocationState.homeCoord]
-  );
+        userId: l.id,
+        nickname: `[동탁군] ${l.commanderName} Lv.${l.level}`,
+        allianceId: "ai-alliance-dongzhuo",
+        colorHex: "#ef4444",
+        homeQ: l.baseQ,
+        homeR: l.baseR,
+        powerScore: l.powerScore,
+        isBot: true,
+      }));
+    return [...base, ...dongPlayers];
+  }, [snapshot.players, snapshot.myPlayer, snapshot.season.id, relocationState.homeCoord, dongZhuoLords]);
 
   const threeLaneCityEntities = useMemo(
     () =>
@@ -2829,9 +2942,15 @@ export function GameViewportClient({
     const seen = new Set<string>();
     const mapped = base.map((t) => {
       const key = `${t.q},${t.r}`;
-      if (soloEnemyTileKeys[key]) {
+      const enemyPt = soloEnemyTileKeys[key];
+      if (enemyPt) {
         seen.add(key);
-        return { ...t, ownerPlayerId: "ai-rival-cao", ownerAllianceId: "ai-alliance-cao" };
+        return {
+          ...t,
+          ownerPlayerId: enemyPt.ownerId ?? "ai-dong-lubu",
+          ownerAllianceId: "ai-alliance-dongzhuo",
+          garrisonPower: enemyPt.garrisonPower ?? t.garrisonPower,
+        };
       }
       return t;
     });
@@ -2844,10 +2963,10 @@ export function GameViewportClient({
         terrain: "PLAIN",
         resourceType: null,
         resourceLevel: 2,
-        ownerPlayerId: "ai-rival-cao",
-        ownerAllianceId: "ai-alliance-cao",
+        ownerPlayerId: pt.ownerId ?? "ai-dong-lubu",
+        ownerAllianceId: "ai-alliance-dongzhuo",
         cityId: null,
-        garrisonPower: 1200,
+        garrisonPower: pt.garrisonPower ?? 1800,
       });
     }
     return mapped;
@@ -3920,6 +4039,8 @@ export function GameViewportClient({
             autoActive={soloAiAutoActive}
             speedMultiplier={soloAiSpeed}
             enemyTileCount={Object.keys(soloEnemyTileKeys).length}
+            dongZhuoLords={dongZhuoLords}
+            activeExpansionMarches={soloAiExpansionMarches}
             activeRaids={soloAiRaids}
             logs={soloAiLogs}
             nowMs={soloAiNowMs}

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Bot, ChevronDown, ChevronUp, Crosshair, Flame, MapPin, ScrollText, ShieldAlert, Swords, Zap } from "lucide-react";
-import type { SoloAiRaidMarch } from "@/domain/services/solo-sparring-ai";
+import type { DongZhuoAiLordState, DongZhuoExpansionMarch, SoloAiRaidMarch } from "@/domain/services/solo-sparring-ai";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
 
@@ -78,6 +78,8 @@ interface SoloSparringDirectorPanelProps {
   readonly autoActive: boolean;
   readonly speedMultiplier: 1 | 3 | 5;
   readonly enemyTileCount: number;
+  readonly dongZhuoLords: ReadonlyArray<DongZhuoAiLordState>;
+  readonly activeExpansionMarches: ReadonlyArray<DongZhuoExpansionMarch>;
   readonly activeRaids: ReadonlyArray<SoloAiRaidMarch>;
   readonly logs: ReadonlyArray<SoloAiLogEntry>;
   readonly nowMs: number;
@@ -100,6 +102,8 @@ export function SoloSparringDirectorPanel({
   autoActive,
   speedMultiplier,
   enemyTileCount,
+  dongZhuoLords,
+  activeExpansionMarches,
   activeRaids,
   logs,
   nowMs,
@@ -190,9 +194,9 @@ export function SoloSparringDirectorPanel({
           }`}
         >
           <Bot className="h-3.5 w-3.5 text-cyan-300" />
-          <span>모의전 디렉터 · 0원 AI</span>
+          <span>동탁 진영 AI ({dongZhuoLords.length}군단)</span>
           {autoActive && (
-            <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[9px] text-white">난전 ON</span>
+            <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] text-white">자율 성장 ON</span>
           )}
           {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
         </button>
@@ -230,12 +234,12 @@ export function SoloSparringDirectorPanel({
 
       {/* 확장된 컨트롤 카드 */}
       {expanded && (
-        <div className="w-[320px] rounded-lg border border-cyan-400/55 bg-[#101822]/96 p-3 text-xs text-slate-100 shadow-2xl backdrop-blur-md">
+        <div className="w-[335px] rounded-lg border border-cyan-400/55 bg-[#101822]/96 p-3 text-xs text-slate-100 shadow-2xl backdrop-blur-md">
           <div className="flex items-center justify-between border-b border-white/10 pb-2">
             <div>
-              <div className="font-black text-cyan-200">🧪 솔로 테스트 · 실전형 AI 라이벌</div>
+              <div className="font-black text-cyan-200">🏯 동탁 진영 {dongZhuoLords.length}군단 · 자율 성장 AI</div>
               <div className="text-[10px] text-emerald-300">
-                API 비용 0원 · 순수 룰 엔진 · 적 영토 {enemyTileCount}칸
+                동일 행군·점령 규칙 · 총 영토 {enemyTileCount}칸 · 행군 중 {activeExpansionMarches.length}부대
               </div>
             </div>
             <button
@@ -246,11 +250,11 @@ export function SoloSparringDirectorPanel({
               }}
               className={`rounded-full px-2.5 py-1 text-[10.5px] font-black transition ${
                 autoActive
-                  ? "bg-rose-600 text-white hover:bg-rose-500"
+                  ? "bg-emerald-600 text-white hover:bg-emerald-500"
                   : "bg-slate-800 text-slate-200 hover:bg-slate-700"
               }`}
             >
-              {autoActive ? "🤖 자동 난전 ON" : "🤖 자동 난전 OFF"}
+              {autoActive ? "🤖 자율 성장 ON" : "🤖 자율 성장 OFF"}
             </button>
           </div>
 
@@ -286,26 +290,71 @@ export function SoloSparringDirectorPanel({
             <button
               type="button"
               onClick={() => {
-                soundEngine.playWarDrum();
-                onTriggerRaid();
+                soundEngine.playClick();
+                onExpandEnemyTerritory();
               }}
-              className="flex items-center justify-center gap-1 rounded border border-rose-400/70 bg-rose-900/70 px-2 py-2 text-[11px] font-black text-rose-100 hover:bg-rose-800"
+              className="flex items-center justify-center gap-1 rounded border border-orange-400/70 bg-orange-900/70 px-2 py-2 text-[11px] font-black text-orange-100 hover:bg-orange-800"
             >
-              <Swords className="h-3.5 w-3.5" />
-              적군 침공 호출
+              <Flame className="h-3.5 w-3.5" />
+              동탁군 확장 출진
             </button>
             <button
               type="button"
               onClick={() => {
-                soundEngine.playClick();
-                onExpandEnemyTerritory();
+                soundEngine.playWarDrum();
+                onTriggerRaid();
               }}
-              className="flex items-center justify-center gap-1 rounded border border-orange-400/70 bg-orange-900/65 px-2 py-2 text-[11px] font-black text-orange-100 hover:bg-orange-800"
+              className="flex items-center justify-center gap-1 rounded border border-rose-400/70 bg-rose-900/65 px-2 py-2 text-[11px] font-black text-rose-100 hover:bg-rose-800"
             >
-              <Flame className="h-3.5 w-3.5" />
-              적 영토 +3칸
+              <Swords className="h-3.5 w-3.5" />
+              국지 침공 호출
             </button>
           </div>
+
+          {/* 동탁 진영 6군단 성장 현황 */}
+          {dongZhuoLords.length > 0 && (
+            <div className="mt-2.5 rounded border border-white/10 bg-black/35 p-2">
+              <div className="flex items-center justify-between text-[10px] font-bold text-slate-400">
+                <span>동탁 진영 군단 성장 현황</span>
+                <span className="text-amber-300/90">클릭 → 거점 이동</span>
+              </div>
+              <div className="mt-1.5 grid grid-cols-2 gap-1">
+                {dongZhuoLords.map((lord) => {
+                  const marching = activeExpansionMarches.find((m) => m.lordId === lord.id);
+                  const secLeft = marching ? Math.max(0, Math.ceil((marching.arrivesAtMs - nowMs) / 1000)) : 0;
+                  return (
+                    <button
+                      key={lord.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        onJumpToCoord(marching ? marching.targetQ : lord.baseQ, marching ? marching.targetR : lord.baseR);
+                      }}
+                      className="flex flex-col rounded border border-white/10 bg-slate-900/80 px-2 py-1 text-left transition hover:border-amber-400/60 hover:bg-slate-800"
+                      title={`${lord.factionName} ${lord.commanderName} 거점 (${lord.baseQ},${lord.baseR}) 이동`}
+                    >
+                      <div className="flex items-center justify-between text-[10.5px] font-black text-amber-200">
+                        <span>{lord.commanderName}</span>
+                        <span className="text-[9.5px] text-emerald-300">Lv.{lord.level}</span>
+                      </div>
+                      <div className="text-[9.5px] text-slate-300">
+                        영토 {lord.ownedTiles.length}칸 · {lord.troopsCount.toLocaleString()}명
+                      </div>
+                      {marching ? (
+                        <div className="text-[9px] font-bold text-cyan-300">
+                          🚩 ({marching.targetQ},{marching.targetR}) 행군 {secLeft}초
+                        </div>
+                      ) : (
+                        <div className="font-mono text-[9px] text-slate-400">
+                          📍({lord.baseQ},{lord.baseR})
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* 최근 모의전 로그 (각 항목 클릭 시 해당 좌표로 즉시 이동!) */}
           <div className="mt-2.5 rounded border border-white/10 bg-black/35 p-2">

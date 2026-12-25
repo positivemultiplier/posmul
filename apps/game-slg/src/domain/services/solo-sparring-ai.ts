@@ -11,33 +11,340 @@ export interface AiRivalProfile {
   readonly id: string;
   readonly factionName: string;
   readonly commanderName: string;
+  readonly title: string;
   readonly troopType: TroopType;
   readonly baseTroops: number;
+  readonly spawnOffsetQ: number;
+  readonly spawnOffsetR: number;
 }
 
 export const AI_RIVAL_PROFILES: ReadonlyArray<AiRivalProfile> = [
   {
-    id: "ai-rival-cao",
-    factionName: "조조 선봉군",
-    commanderName: "하후돈",
+    id: "ai-dong-lubu",
+    factionName: "동탁 진영",
+    commanderName: "여포",
+    title: "비장군",
     troopType: "CAVALRY",
-    baseTroops: 2400,
-  },
-  {
-    id: "ai-rival-dong",
-    factionName: "동탁 서량군",
-    commanderName: "화웅",
-    troopType: "SPEAR",
     baseTroops: 2200,
+    spawnOffsetQ: 7,
+    spawnOffsetR: -5,
   },
   {
-    id: "ai-rival-yuan",
-    factionName: "하북 원소군",
-    commanderName: "안량",
+    id: "ai-dong-huaxiong",
+    factionName: "동탁 진영",
+    commanderName: "화웅",
+    title: "서량 선봉",
+    troopType: "SPEAR",
+    baseTroops: 2000,
+    spawnOffsetQ: 7,
+    spawnOffsetR: 4,
+  },
+  {
+    id: "ai-dong-lijue",
+    factionName: "동탁 진영",
+    commanderName: "이각",
+    title: "서량 철기",
+    troopType: "CAVALRY",
+    baseTroops: 1900,
+    spawnOffsetQ: -7,
+    spawnOffsetR: -4,
+  },
+  {
+    id: "ai-dong-guosi",
+    factionName: "동탁 진영",
+    commanderName: "곽사",
+    title: "서량 약탈대",
     troopType: "ARCHER",
-    baseTroops: 2100,
+    baseTroops: 1850,
+    spawnOffsetQ: -7,
+    spawnOffsetR: 5,
+  },
+  {
+    id: "ai-dong-xurong",
+    factionName: "동탁 진영",
+    commanderName: "서영",
+    title: "중랑장",
+    troopType: "SHIELD",
+    baseTroops: 1950,
+    spawnOffsetQ: 1,
+    spawnOffsetR: -8,
+  },
+  {
+    id: "ai-dong-zhangji",
+    factionName: "동탁 진영",
+    commanderName: "장제",
+    title: "표기장군",
+    troopType: "SPEAR",
+    baseTroops: 1800,
+    spawnOffsetQ: -1,
+    spawnOffsetR: 8,
   },
 ];
+
+export interface DongZhuoAiLordState {
+  readonly id: string;
+  readonly factionName: string;
+  readonly commanderName: string;
+  readonly title: string;
+  readonly troopType: TroopType;
+  readonly baseQ: number;
+  readonly baseR: number;
+  readonly level: number;
+  readonly troopsCount: number;
+  readonly powerScore: number;
+  readonly ownedTiles: ReadonlyArray<{ readonly q: number; readonly r: number }>;
+  readonly expansionCount: number;
+}
+
+export interface DongZhuoExpansionMarch {
+  readonly id: string;
+  readonly lordId: string;
+  readonly factionName: string;
+  readonly commanderName: string;
+  readonly title: string;
+  readonly troopType: TroopType;
+  readonly troopsCount: number;
+  readonly originQ: number;
+  readonly originR: number;
+  readonly targetQ: number;
+  readonly targetR: number;
+  readonly startedAtMs: number;
+  readonly arrivesAtMs: number;
+}
+
+export interface DongZhuoGrowthEvent {
+  readonly lordId: string;
+  readonly commanderName: string;
+  readonly title: string;
+  readonly q: number;
+  readonly r: number;
+  readonly newLevel: number;
+  readonly leveledUp: boolean;
+  readonly newTroops: number;
+  readonly tileCount: number;
+}
+
+/**
+ * 주성 외곽 6개 방위에 동탁 진영 독립 AI 군주 6인 초기 배치
+ */
+export function createInitialDongZhuoLords(
+  homeQ: number,
+  homeR: number,
+  mapSize = 120
+): ReadonlyArray<DongZhuoAiLordState> {
+  const maxIdx = Math.max(1, mapSize - 1);
+  const clamp = (v: number) => Math.max(0, Math.min(maxIdx, v));
+  return AI_RIVAL_PROFILES.map((profile) => {
+    const baseQ = clamp(homeQ + profile.spawnOffsetQ);
+    const baseR = clamp(homeR + profile.spawnOffsetR);
+    return {
+      id: profile.id,
+      factionName: profile.factionName,
+      commanderName: profile.commanderName,
+      title: profile.title,
+      troopType: profile.troopType,
+      baseQ,
+      baseR,
+      level: 1,
+      troopsCount: profile.baseTroops,
+      powerScore: 150 + profile.baseTroops,
+      ownedTiles: [{ q: baseQ, r: baseR }],
+      expansionCount: 0,
+    };
+  });
+}
+
+/**
+ * 플레이어와 동일한 규칙: 동탁군 AI도 거점에서 목표 빈 땅까지 실제 거리 비례 행군 시간을 거쳐 이동한 뒤 도착 시 점령!
+ */
+export function dispatchDongZhuoExpansionMarches(params: {
+  readonly lords: ReadonlyArray<DongZhuoAiLordState>;
+  readonly homeQ: number;
+  readonly homeR: number;
+  readonly playerOwnedKeys: ReadonlySet<string>;
+  readonly activeExpansionMarches: ReadonlyArray<DongZhuoExpansionMarch>;
+  readonly lordsToDispatchCount: number;
+  readonly tickSeq: number;
+  readonly nowMs: number;
+  readonly speedMultiplier: 1 | 3 | 5;
+  readonly mapSize?: number;
+}): ReadonlyArray<DongZhuoExpansionMarch> {
+  const {
+    lords,
+    homeQ,
+    homeR,
+    playerOwnedKeys,
+    activeExpansionMarches,
+    lordsToDispatchCount,
+    tickSeq,
+    nowMs,
+    speedMultiplier,
+    mapSize = 120,
+  } = params;
+  if (lords.length === 0 || lordsToDispatchCount <= 0) return [];
+
+  const maxIdx = Math.max(1, mapSize - 1);
+  const occupiedKeys = new Set<string>(playerOwnedKeys);
+  const busyLordIds = new Set<string>();
+  for (const lord of lords) {
+    for (const pt of lord.ownedTiles) {
+      occupiedKeys.add(`${pt.q},${pt.r}`);
+    }
+  }
+  for (const march of activeExpansionMarches) {
+    busyLordIds.add(march.lordId);
+    occupiedKeys.add(`${march.targetQ},${march.targetR}`);
+  }
+
+  const neighborOffsets: ReadonlyArray<readonly [number, number]> = [
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1],
+    [-1, -1],
+  ];
+
+  const created: DongZhuoExpansionMarch[] = [];
+  const startIdx = Math.abs(tickSeq) % lords.length;
+
+  for (let offset = 0; offset < lords.length && created.length < lordsToDispatchCount; offset += 1) {
+    const idx = (startIdx + offset) % lords.length;
+    const lord = lords[idx]!;
+    // 이미 행군 중인 군주는 동시 중복 출진하지 않음 (플레이어 부대와 동일 규칙)
+    if (busyLordIds.has(lord.id)) continue;
+
+    let picked: { readonly q: number; readonly r: number } | null = null;
+    const frontier = [...lord.ownedTiles].reverse();
+    const dirStart = Math.abs(tickSeq + idx) % neighborOffsets.length;
+
+    outer: for (const originTile of frontier) {
+      for (let d = 0; d < neighborOffsets.length; d += 1) {
+        const [dq, dr] = neighborOffsets[(dirStart + d) % neighborOffsets.length]!;
+        const nq = originTile.q + dq;
+        const nr = originTile.r + dr;
+        if (nq < 0 || nq > maxIdx || nr < 0 || nr > maxIdx) continue;
+        if (Math.abs(nq - homeQ) <= 2 && Math.abs(nr - homeR) <= 2) continue;
+        const key = `${nq},${nr}`;
+        if (occupiedKeys.has(key)) continue;
+        picked = { q: nq, r: nr };
+        occupiedKeys.add(key);
+        break outer;
+      }
+    }
+
+    if (!picked) continue;
+
+    // 거리 비례 실제 행군 시간 계산 (기본 6초 + 칸당 2.5초, 배속 반영)
+    const dist = Math.max(1, Math.abs(picked.q - lord.baseQ) + Math.abs(picked.r - lord.baseR));
+    const baseDurationMs = 6_000 + Math.min(8, dist) * 2_500;
+    const durationMs = Math.max(2_500, Math.round(baseDurationMs / speedMultiplier));
+
+    busyLordIds.add(lord.id);
+    created.push({
+      id: `dong-exp-${nowMs}-${lord.id}-${picked.q}-${picked.r}`,
+      lordId: lord.id,
+      factionName: lord.factionName,
+      commanderName: lord.commanderName,
+      title: lord.title,
+      troopType: lord.troopType,
+      troopsCount: lord.troopsCount,
+      originQ: lord.baseQ,
+      originR: lord.baseR,
+      targetQ: picked.q,
+      targetR: picked.r,
+      startedAtMs: nowMs,
+      arrivesAtMs: nowMs + durationMs,
+    });
+  }
+
+  return created;
+}
+
+/**
+ * 동탁군 확장 행군이 목표 타일에 도착했을 때 비로소 점령 완료 + 병력/레벨 성장 적용
+ */
+export function completeDongZhuoExpansionMarch(params: {
+  readonly lords: ReadonlyArray<DongZhuoAiLordState>;
+  readonly march: DongZhuoExpansionMarch;
+}): {
+  readonly nextLords: ReadonlyArray<DongZhuoAiLordState>;
+  readonly event: DongZhuoGrowthEvent | null;
+} {
+  const { lords, march } = params;
+  let event: DongZhuoGrowthEvent | null = null;
+  const nextLords = lords.map((lord) => {
+    if (lord.id !== march.lordId) return lord;
+    const alreadyOwned = lord.ownedTiles.some((t) => t.q === march.targetQ && t.r === march.targetR);
+    const updatedTiles = alreadyOwned
+      ? lord.ownedTiles
+      : [...lord.ownedTiles, { q: march.targetQ, r: march.targetR }];
+    const nextTroops = Math.min(6500, lord.troopsCount + 200);
+    const nextLevel = Math.min(10, 1 + Math.floor((updatedTiles.length - 1) / 2));
+    const leveledUp = nextLevel > lord.level;
+    const updated: DongZhuoAiLordState = {
+      ...lord,
+      level: nextLevel,
+      troopsCount: nextTroops,
+      powerScore: updatedTiles.length * 150 + nextTroops,
+      ownedTiles: updatedTiles,
+      expansionCount: lord.expansionCount + 1,
+    };
+    event = {
+      lordId: updated.id,
+      commanderName: updated.commanderName,
+      title: updated.title,
+      q: march.targetQ,
+      r: march.targetR,
+      newLevel: updated.level,
+      leveledUp,
+      newTroops: updated.troopsCount,
+      tileCount: updatedTiles.length,
+    };
+    return updated;
+  });
+
+  return { nextLords, event };
+}
+
+/**
+ * (테스트/일괄 시뮬레이션용) 동탁군 확장 행군 출진→도착 1스텝 헬퍼
+ */
+export function stepDongZhuoLordsGrowth(params: {
+  readonly lords: ReadonlyArray<DongZhuoAiLordState>;
+  readonly homeQ: number;
+  readonly homeR: number;
+  readonly playerOwnedKeys: ReadonlySet<string>;
+  readonly lordsToGrowCount: number;
+  readonly tickSeq: number;
+  readonly mapSize?: number;
+}): {
+  readonly nextLords: ReadonlyArray<DongZhuoAiLordState>;
+  readonly events: ReadonlyArray<DongZhuoGrowthEvent>;
+} {
+  const marches = dispatchDongZhuoExpansionMarches({
+    lords: params.lords,
+    homeQ: params.homeQ,
+    homeR: params.homeR,
+    playerOwnedKeys: params.playerOwnedKeys,
+    activeExpansionMarches: [],
+    lordsToDispatchCount: params.lordsToGrowCount,
+    tickSeq: params.tickSeq,
+    nowMs: 1_700_000_000_000 + params.tickSeq * 1000,
+    speedMultiplier: 1,
+    mapSize: params.mapSize,
+  });
+  let currentLords = params.lords;
+  const events: DongZhuoGrowthEvent[] = [];
+  for (const m of marches) {
+    const completed = completeDongZhuoExpansionMarch({ lords: currentLords, march: m });
+    currentLords = completed.nextLords;
+    if (completed.event) events.push(completed.event);
+  }
+  return { nextLords: currentLords, events };
+}
 
 export interface SoloAiRaidMarch {
   readonly id: string;
