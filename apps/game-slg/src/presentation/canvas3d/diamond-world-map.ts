@@ -208,26 +208,14 @@ export function renderDiamondWorldMap(
   ctx.strokeStyle = "rgba(245, 222, 165, 0.45)";
   ctx.lineWidth = 2 * dpr;
   ctx.strokeRect(-side * 0.5, -side * 0.5, side, side);
-
-  // Season 1 256x256 Active Battleground Highlight Border (384..639)
-  const s1MinU = SEASON1_ACTIVE_BOUNDS.minGx / CONTINENT_GRID_COUNT - 0.5;
-  const s1MinV = SEASON1_ACTIVE_BOUNDS.minGz / CONTINENT_GRID_COUNT - 0.5;
-  const s1Span = (SEASON1_ACTIVE_BOUNDS.maxGx - SEASON1_ACTIVE_BOUNDS.minGx) / CONTINENT_GRID_COUNT;
-  ctx.strokeStyle = "rgba(251, 191, 36, 0.92)";
-  ctx.lineWidth = 2.4 * dpr;
-  ctx.setLineDash([6 * dpr, 4 * dpr]);
-  ctx.strokeRect(s1MinU * side, s1MinV * side, s1Span * side, s1Span * side);
-  ctx.fillStyle = "rgba(251, 191, 36, 0.08)";
-  ctx.fillRect(s1MinU * side, s1MinV * side, s1Span * side, s1Span * side);
-  ctx.setLineDash([]);
   ctx.restore();
 
-  // Season 1 Active Zone Tag
+  // Season 1 Active Zone Tag (subtle top-center badge without floating wireframe box)
   const [s1TopX, s1TopY] = tileToScreen(SEASON1_ACTIVE_BOUNDS.minGx, SEASON1_ACTIVE_BOUNDS.minGz);
   ctx.save();
   ctx.font = `700 ${Math.round(10 * dpr)}px sans-serif`;
   ctx.textAlign = "center";
-  ctx.fillStyle = "rgba(254, 243, 199, 0.92)";
+  ctx.fillStyle = "rgba(254, 243, 199, 0.82)";
   ctx.fillText("시즌 1 활성 전장 (256×256)", s1TopX, s1TopY - 8 * dpr);
   ctx.restore();
 

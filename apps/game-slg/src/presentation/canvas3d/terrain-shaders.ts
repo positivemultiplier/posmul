@@ -198,20 +198,20 @@ void main() {
   float shoreMask = 1.0 - smoothstep(uWaterLevel - 0.15, uWaterLevel + 0.52, h);
   ground = mix(ground, uDirtColor * 0.72, shoreMask * 0.78);
 
-  // Layer 3: Sharp eroded limestone cliff rock on ultra-slim mountain spines
-  vec3 rock = mix(uRockA, uRockB, smoothstep(0.20, 0.76, gullySharp * 0.50 + strata * 0.30 + pbrDet.g * 0.20));
-  rock *= (0.76 + 0.36 * pbrDet.g) * mix(1.0, pbrDet.a, 0.45);
+  // Layer 3: High-contrast dark slate cliff rock on mountain spines (clearly readable at every zoom!)
+  vec3 rock = mix(uRockA * 0.68, uRockB * 0.82, smoothstep(0.18, 0.78, gullySharp * 0.52 + strata * 0.28 + pbrDet.g * 0.20));
+  rock *= (0.68 + 0.36 * pbrDet.g) * mix(1.0, pbrDet.a, 0.52);
   float rockWeight = clamp(
-    smoothstep(0.10, 0.28, slope) + smoothstep(2.4, 5.2, h) * 0.66,
+    smoothstep(0.06, 0.20, slope) + smoothstep(1.65, 3.8, h) * 0.78,
     0.0,
     1.0
   );
   vec3 albedo = mix(ground, rock, rockWeight);
 
   // Layer 4: Alpine highlight / snow on razor peaks
-  float snowWeight = smoothstep(uSnowLine - 1.2, uSnowLine + 1.8, h + (macroNoise - 0.5) * 1.2)
+  float snowWeight = smoothstep(uSnowLine - 1.5, uSnowLine + 1.4, h + (macroNoise - 0.5) * 1.1)
     * (1.0 - smoothstep(0.24, 0.56, slope));
-  albedo = mix(albedo, uSnowColor, clamp(snowWeight, 0.0, 0.90));
+  albedo = mix(albedo, uSnowColor, clamp(snowWeight, 0.0, 0.92));
 
   // Crisp Cheonha-style sunlit limestone vs cool slate-blue shadow contrast + PBR AO
   vec3 sunDir = normalize(uSunDir);

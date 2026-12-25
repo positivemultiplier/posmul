@@ -208,6 +208,8 @@ interface DrawItem {
   readonly titleBadge?: string;
   readonly highlightMine?: boolean;
   readonly footprintQuad?: FootprintQuad;
+  readonly mountainPeakHeight?: number;
+  readonly mountainSeed?: number;
 }
 
 const EMPTY_OWNERS = new Map<number, AllianceOwner>();
@@ -268,7 +270,8 @@ export function renderHybridSpriteLayer(
   const cam = engine.getCameraState();
   if (cam.zoomStage >= 6) return;
 
-  const showResources = cam.zoomDistance <= 58;
+  // 모든 3D 줌 단계(Stage 1~5, zoomDistance < 73)에서 타일·산맥·자원지가 절대 사라지지 않도록 유지
+  const showResources = cam.zoomDistance < 73;
   const showResourceLevels = options.showResourceLevels ?? false;
   const showSupplyRange = options.showSupplyRange ?? false;
   const { biome, playerCastles, gates, ownedTiles = [], highlightedTile } = options;
@@ -454,9 +457,9 @@ export function renderHybridSpriteLayer(
     });
   }
 
-  // 4) Deterministic 1x1 Resource Tiles (Full 12-asset 4x3 tier set + filtered level number display)
+  // 4) Deterministic 1x1 Resource Tiles + 2.5D Mountain Crag Peaks (never vanish across Stages 1~5!)
   if (showResources) {
-    const scanRadius = Math.min(48, Math.max(20, Math.ceil(cam.zoomDistance * 0.92)));
+    const scanRadius = Math.min(54, Math.max(22, Math.ceil(cam.zoomDistance * 0.96)));
     const minGx = Math.max(0, cam.cameraGx - scanRadius);
     const maxGx = Math.min(CONTINENT_GRID_COUNT - 1, cam.cameraGx + scanRadius);
     const minGz = Math.max(0, cam.cameraGz - scanRadius);
@@ -465,6 +468,29 @@ export function renderHybridSpriteLayer(
     for (let gz = minGz; gz <= maxGz; gz++) {
       for (let gx = minGx; gx <= maxGx; gx++) {
         const tile = getTileInfo(gx, gz, biome, EMPTY_OWNERS);
+
+        // 산맥 능선 타일에 천하결전 스타일 입체 암봉(2.5D Crag Peak) 직접 렌더링
+        if (tile.isMountain && !tile.isRoad && !tile.isBridge) {
+          const mp = engine.projectTilePoint(gx, gz, 0.0);
+          if (mp.visible && mp.x >= -90 && mp.x <= cssW + 90 && mp.y >= -90 && mp.y <= cssH + 90) {
+            const mHash = Math.abs(gx * 73 + gz * 37);
+            const groundY = mp.y + tileH * 0.36;
+            drawItems.push({
+              sortY: groundY,
+              x: mp.x,
+              groundY,
+              tileCenterY: mp.y,
+              widthPx: tileW * (1.28 + (mHash % 5) * 0.09),
+              heightPx: tileW * (0.95 + Math.min(0.85, tile.elevation * 0.09)),
+              anchorY: 0.9,
+              assetId: "STONE",
+              mountainPeakHeight: tile.elevation,
+              mountainSeed: mHash,
+            });
+          }
+          continue;
+        }
+
         const nearHome = playerCastles.some(
           (pc) => Math.abs(pc.gx - gx) <= 4 && Math.abs(pc.gz - gz) <= 4
         );
@@ -663,10 +689,67 @@ export function renderHybridSpriteLayer(
     }
   }
 
-  // Pass B: Depth-sorted sprites back-to-front by ground contact Y
+  // Pass B: Depth-sorted sprites & 2.5D mountain peaks back-to-front by ground contact Y
   drawItems.sort((a, b) => a.sortY - b.sortY);
 
   for (const item of drawItems) {
+    // 2.5D 입체 산맥 암봉 렌더링 (회색-암청색 절벽 명암 + 능선 설선 + 외곽선)
+    if (item.mountainPeakHeight !== undefined) {
+      const seed = item.mountainSeed ?? 1;
+      const w = item.widthPx;
+      const h = item.heightPx;
+      const bx = item.x;
+      const by = item.groundY;
+      const skew = ((seed % 7) - 3) * w * 0.045;
+      const peakX = bx + skew;
+      const peakY = by - h;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(18, 28, 24, 0.42)";
+      ctx.beginPath();
+      ctx.ellipse(bx + w * 0.06, by - h * 0.05, w * 0.56, h * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#6b7268";
+      ctx.beginPath();
+      ctx.moveTo(bx - w * 0.54, by - h * 0.06);
+      ctx.lineTo(peakX - w * 0.14, peakY + h * 0.24);
+      ctx.lineTo(peakX, peakY);
+      ctx.lineTo(bx + skew * 0.25, by + h * 0.06);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#2b3540";
+      ctx.beginPath();
+      ctx.moveTo(peakX, peakY);
+      ctx.lineTo(peakX + w * 0.22, peakY + h * 0.30);
+      ctx.lineTo(bx + w * 0.54, by - h * 0.04);
+      ctx.lineTo(bx + skew * 0.25, by + h * 0.06);
+      ctx.closePath();
+      ctx.fill();
+
+      if (item.mountainPeakHeight >= 3.6) {
+        ctx.fillStyle = "rgba(226, 232, 240, 0.62)";
+        ctx.beginPath();
+        ctx.moveTo(peakX, peakY);
+        ctx.lineTo(peakX - w * 0.13, peakY + h * 0.26);
+        ctx.lineTo(peakX + w * 0.02, peakY + h * 0.19);
+        ctx.lineTo(peakX + w * 0.11, peakY + h * 0.24);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      ctx.strokeStyle = "rgba(15, 23, 30, 0.55)";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(bx - w * 0.54, by - h * 0.06);
+      ctx.lineTo(peakX, peakY);
+      ctx.lineTo(bx + w * 0.54, by - h * 0.04);
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
+
     const cached = spriteCache.get(item.assetId);
     if (!cached || !cached.loaded) continue;
 
