@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Bot, ChevronDown, ChevronUp, Crosshair, Flame, MapPin, ShieldAlert, Swords, Zap } from "lucide-react";
+import { Bot, ChevronDown, ChevronUp, Crosshair, Flame, MapPin, ScrollText, ShieldAlert, Swords, Zap } from "lucide-react";
 import type { SoloAiRaidMarch } from "@/domain/services/solo-sparring-ai";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
@@ -81,12 +81,14 @@ interface SoloSparringDirectorPanelProps {
   readonly activeRaids: ReadonlyArray<SoloAiRaidMarch>;
   readonly logs: ReadonlyArray<SoloAiLogEntry>;
   readonly nowMs: number;
+  readonly reportCount: number;
   readonly onToggleAuto: () => void;
   readonly onChangeSpeed: (speed: 1 | 3 | 5) => void;
   readonly onTriggerRaid: () => void;
   readonly onExpandEnemyTerritory: () => void;
   readonly onInterceptRaid: (raidId: string) => void;
   readonly onJumpToCoord: (q: number, r: number) => void;
+  readonly onOpenReports: () => void;
 }
 
 /**
@@ -101,12 +103,14 @@ export function SoloSparringDirectorPanel({
   activeRaids,
   logs,
   nowMs,
+  reportCount,
   onToggleAuto,
   onChangeSpeed,
   onTriggerRaid,
   onExpandEnemyTerritory,
   onInterceptRaid,
   onJumpToCoord,
+  onOpenReports,
 }: SoloSparringDirectorPanelProps) {
   const [expanded, setExpanded] = useState(false);
   const latestLog = logs[0] ?? null;
@@ -205,6 +209,21 @@ export function SoloSparringDirectorPanel({
           >
             <MapPin className="h-3 w-3 text-amber-400" />
             <span>최근 현장 ({latestLog.q},{latestLog.r})</span>
+          </button>
+        )}
+
+        {reportCount > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenReports();
+            }}
+            className="flex items-center gap-1 rounded-full border border-rose-400/80 bg-rose-950/92 px-2.5 py-1.5 text-[10.5px] font-black text-rose-100 shadow-lg backdrop-blur-sm transition hover:bg-rose-800/90"
+            title="피습·방어 상세 전보 열기"
+          >
+            <ScrollText className="h-3 w-3 text-rose-300" />
+            <span>전보 {reportCount}</span>
           </button>
         )}
       </div>

@@ -4,7 +4,8 @@
  * - 결정론적 FSM/상성 룰로 영토 확장·적군 침공·요격·방어전을 실시간 시뮬레이션
  */
 
-import type { TroopType } from "@/domain/value-objects/troop-type";
+import type { BattleReportEntity, BattleRoundLog } from "@/domain/entities/game-models";
+import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 
 export interface AiRivalProfile {
   readonly id: string;
@@ -63,6 +64,13 @@ export interface SoloAiBattleOutcome {
   readonly counterNote: string;
   readonly heatGain: number;
   readonly summary: string;
+}
+
+export interface SoloAiRaidCandidate {
+  readonly q: number;
+  readonly r: number;
+  readonly label: string;
+  readonly structureId?: string;
 }
 
 /**
@@ -131,6 +139,116 @@ export function pickNextAiExpansionTiles(params: {
   }
 
   return picked;
+}
+
+/**
+ * 적군 AI 침공 목표·출발지 분산 선택 (매번 같은 좌표만 공격하지 않도록 최근/진행 중 타겟 제외 + 다방위 로테이션)
+ */
+export function pickNextAiRaidTargetAndOrigin(params: {
+  readonly homeQ: number;
+  readonly homeR: number;
+  readonly ownedKeypoints: ReadonlyArray<{ readonly id: string; readonly name: string; readonly q: number; readonly r: number }>;
+  readonly ownedTiles: ReadonlyArray<{ readonly q: number; readonly r: number; readonly label?: string }>;
+  readonly enemyCoords: ReadonlyArray<{ readonly q: number; readonly r: number }>;
+  readonly activeTargetKeys: ReadonlySet<string>;
+  readonly recentTargetKeys: ReadonlyArray<string>;
+  readonly raidSeq: number;
+  readonly mapSize?: number;
+}): {
+  readonly target: SoloAiRaidCandidate;
+  readonly origin: { readonly q: number; readonly r: number };
+} {
+  const {
+    homeQ,
+    homeR,
+    ownedKeypoints,
+    ownedTiles,
+    enemyCoords,
+    activeTargetKeys,
+    recentTargetKeys,
+    raidSeq,
+    mapSize = 120,
+  } = params;
+  const maxIdx = Math.max(1, mapSize - 1);
+  const clamp = (v: number) => Math.max(0, Math.min(maxIdx, v));
+
+  // 1) 후보군 수집 (요충지 + 내 전선 영토 + 주성 외곽 8방위 보강)
+  const pool: SoloAiRaidCandidate[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (cand: SoloAiRaidCandidate) => {
+    const key = `${cand.q},${cand.r}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    pool.push(cand);
+  };
+
+  for (const kp of ownedKeypoints) {
+    pushUnique({ q: kp.q, r: kp.r, label: kp.name, structureId: kp.id });
+  }
+  for (const tile of ownedTiles) {
+    if (tile.q === homeQ && tile.r === homeR) continue;
+    pushUnique({ q: tile.q, r: tile.r, label: tile.label ?? "내 전선 영토" });
+  }
+
+  // 보유 영토가 적을 때도 동·서·남·북 다방위로 분산 공격되도록 주성 외곽 방위 추가
+  const perimeterDirs: ReadonlyArray<{ readonly dq: number; readonly dr: number; readonly label: string }> = [
+    { dq: 2, dr: 0, label: "주성 동측 외곽" },
+    { dq: 0, dr: 2, label: "주성 남측 외곽" },
+    { dq: -2, dr: 0, label: "주성 서측 외곽" },
+    { dq: 0, dr: -2, label: "주성 북측 외곽" },
+    { dq: 2, dr: -2, label: "주성 동북 방면" },
+    { dq: -2, dr: 2, label: "주성 서남 방면" },
+  ];
+  if (pool.length < 4) {
+    for (const dir of perimeterDirs) {
+      pushUnique({
+        q: clamp(homeQ + dir.dq),
+        r: clamp(homeR + dir.dr),
+        label: dir.label,
+      });
+    }
+  }
+
+  // 2) 현재 침공 중이거나 직전 최근 3회 공격한 좌표는 우선 제외
+  const recentSet = new Set<string>(recentTargetKeys.slice(0, 3));
+  const freshCandidates = pool.filter((c) => {
+    const k = `${c.q},${c.r}`;
+    return !activeTargetKeys.has(k) && !recentSet.has(k);
+  });
+  const nonActiveCandidates = pool.filter((c) => !activeTargetKeys.has(`${c.q},${c.r}`));
+  const effectivePool =
+    freshCandidates.length > 0
+      ? freshCandidates
+      : nonActiveCandidates.length > 0
+        ? nonActiveCandidates
+        : pool;
+
+  const idx = Math.abs(raidSeq) % effectivePool.length;
+  const target = effectivePool[idx] ?? {
+    q: clamp(homeQ + 1),
+    r: homeR,
+    label: "주성 외곽",
+  };
+
+  // 3) 적군 출발지도 매번 같은 한 곳이 아니라 raidSeq 기반으로 분산 선택
+  let origin: { readonly q: number; readonly r: number };
+  if (enemyCoords.length > 0) {
+    const originIdx = Math.abs(raidSeq * 2 + 1) % enemyCoords.length;
+    origin = enemyCoords[originIdx]!;
+  } else {
+    const spawnOffsets: ReadonlyArray<readonly [number, number]> = [
+      [6, -2],
+      [5, 4],
+      [-6, -2],
+      [-5, 5],
+      [2, -6],
+      [-2, 6],
+    ];
+    const [oq, or] = spawnOffsets[Math.abs(raidSeq) % spawnOffsets.length]!;
+    origin = { q: clamp(homeQ + oq), r: clamp(homeR + or) };
+  }
+
+  return { target, origin };
 }
 
 /**
@@ -231,5 +349,132 @@ export function resolveAiRaidBattle(params: {
     counterNote: bonusTags.join(" · "),
     heatGain,
     summary,
+  };
+}
+
+/**
+ * 솔로 AI 피습/방어 전투 결과를 전보(BattleReportEntity)로 변환
+ * - 하단 독 📜 전보 패널과 재접속 요약에 즉시 기록되도록 3회합 로그 + 텔레메트리 완비
+ */
+export function buildSoloRaidBattleReport(params: {
+  readonly raid: SoloAiRaidMarch;
+  readonly outcome: SoloAiBattleOutcome;
+  readonly myPlayerId: string;
+  readonly myPlayerName: string;
+  readonly defenderSquadName: string;
+  readonly defenderTroopsBefore: number;
+  readonly defenderTroopType: TroopType;
+  readonly isInterceptAmbush: boolean;
+  readonly nowMs: number;
+}): BattleReportEntity {
+  const {
+    raid,
+    outcome,
+    myPlayerId,
+    myPlayerName,
+    defenderSquadName,
+    defenderTroopsBefore,
+    defenderTroopType,
+    isInterceptAmbush,
+    nowMs,
+  } = params;
+
+  const defenderRemaining = Math.max(0, defenderTroopsBefore - outcome.defenderLoss);
+  const attackerRemaining = Math.max(0, raid.troopsCount - outcome.attackerLoss);
+
+  const atkDmg1 = Math.max(20, Math.round(outcome.defenderLoss * 0.45));
+  const defDmg1 = Math.max(20, Math.round(outcome.attackerLoss * 0.4));
+  const atkDmg2 = Math.max(20, outcome.defenderLoss - atkDmg1);
+  const defDmg2 = Math.max(20, outcome.attackerLoss - defDmg1);
+
+  const atkAfterR1 = Math.max(attackerRemaining, raid.troopsCount - defDmg1);
+  const defAfterR1 = Math.max(defenderRemaining, defenderTroopsBefore - atkDmg1);
+
+  const rounds: BattleRoundLog[] = [
+    {
+      round: 1,
+      actor: "ATTACKER",
+      generalName: `${raid.factionName} ${raid.commanderName}`,
+      targetName: defenderSquadName,
+      skillTriggered: isInterceptAmbush ? "행군 선봉 강행" : "전선 기습 돌격",
+      damage: atkDmg1,
+      healed: 0,
+      attackerTroopsAfter: raid.troopsCount,
+      defenderTroopsAfter: defAfterR1,
+      note: `${raid.targetLabel} (${raid.targetQ},${raid.targetR}) 방면으로 ${TROOP_LABELS[raid.troopType]} 부대 기습!`,
+    },
+    {
+      round: 2,
+      actor: "DEFENDER",
+      generalName: defenderSquadName,
+      targetName: `${raid.commanderName} 선봉대`,
+      skillTriggered: isInterceptAmbush ? "중도 요격 매복" : "수비 진형 반격",
+      damage: defDmg1,
+      healed: 0,
+      attackerTroopsAfter: atkAfterR1,
+      defenderTroopsAfter: defAfterR1,
+      note: `${TROOP_LABELS[defenderTroopType]} 반격 (${outcome.counterNote})`,
+    },
+    {
+      round: 3,
+      actor: outcome.defenderWon ? "DEFENDER" : "ATTACKER",
+      generalName: outcome.defenderWon ? defenderSquadName : `${raid.factionName} ${raid.commanderName}`,
+      targetName: outcome.defenderWon ? `${raid.commanderName} 선봉대` : defenderSquadName,
+      skillTriggered: outcome.defenderWon ? "전선 격퇴 추격" : "방어선 돌파 점령",
+      damage: outcome.defenderWon ? defDmg2 : atkDmg2,
+      healed: 0,
+      attackerTroopsAfter: attackerRemaining,
+      defenderTroopsAfter: defenderRemaining,
+      note: outcome.defenderWon
+        ? `${raid.targetLabel} 방어 성공! 적군 ${raid.commanderName} 부대를 격퇴했습니다.`
+        : `${raid.targetLabel} 피습 함락! 적군 ${raid.commanderName} 부대가 전선을 돌파했습니다.`,
+    },
+  ];
+
+  const modeTag = isInterceptAmbush ? "[요격전]" : "[영토 피습]";
+  return {
+    id: `solo-report-${nowMs}-${raid.id}`,
+    attackerPlayerId: raid.rivalId,
+    defenderPlayerId: myPlayerId,
+    targetQ: raid.targetQ,
+    targetR: raid.targetR,
+    cityId: null,
+    outcome: outcome.defenderWon ? "VICTORY" : "DEFEAT",
+    attackerLosses: outcome.attackerLoss,
+    defenderLosses: outcome.defenderLoss,
+    siegeDamage: outcome.defenderWon ? 0 : 120,
+    rounds,
+    summary: `${modeTag} ${raid.targetLabel} (${raid.targetQ},${raid.targetR}) · ${raid.factionName} ${raid.commanderName}전 — ${outcome.summary}`,
+    telemetry: {
+      totalRounds: rounds.length,
+      meritEarned: outcome.defenderWon ? 320 : 90,
+      attacker: {
+        name: `${raid.factionName} ${raid.commanderName}`,
+        allianceTag: "적군 AI",
+        formationCode: "SOLO_RAID",
+        formationName: `${TROOP_LABELS[raid.troopType]} 침공진`,
+        morale: 100,
+        initialTroops: raid.troopsCount,
+        remainingTroops: attackerRemaining,
+        losses: outcome.attackerLoss,
+        synergyNames: [raid.factionName],
+      },
+      defender: {
+        name: `${myPlayerName} · ${defenderSquadName}`,
+        allianceTag: "아군 방어",
+        formationCode: isInterceptAmbush ? "AMBUSH" : "GARRISON",
+        formationName: isInterceptAmbush
+          ? `${TROOP_LABELS[defenderTroopType]} 요격진`
+          : `${TROOP_LABELS[defenderTroopType]} 수비진`,
+        morale: 100,
+        initialTroops: defenderTroopsBefore,
+        remainingTroops: defenderRemaining,
+        losses: outcome.defenderLoss,
+        synergyNames: outcome.counterNote ? outcome.counterNote.split(" · ") : [],
+      },
+      units: [],
+      turns: [],
+    },
+    createdAt: new Date(nowMs).toISOString(),
   };
 }

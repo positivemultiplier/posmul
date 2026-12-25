@@ -1,6 +1,8 @@
 import {
+  buildSoloRaidBattleReport,
   createAiRaidMarch,
   pickNextAiExpansionTiles,
+  pickNextAiRaidTargetAndOrigin,
   resolveAiRaidBattle,
 } from "@/domain/services/solo-sparring-ai";
 
@@ -20,6 +22,40 @@ describe("solo-sparring-ai (0원 순수 룰 기반 실전형 AI)", () => {
       expect(pt.q).toBeLessThan(120);
       expect(Math.abs(pt.q - 60) > 2 || Math.abs(pt.r - 60) > 2).toBe(true);
     }
+  });
+
+  it("rotates raid targets and origins across multiple coordinates instead of hitting the same tile", () => {
+    const recent: string[] = [];
+    const hitKeys = new Set<string>();
+    const originKeys = new Set<string>();
+
+    for (let seq = 0; seq < 4; seq += 1) {
+      const { target, origin } = pickNextAiRaidTargetAndOrigin({
+        homeQ: 60,
+        homeR: 60,
+        ownedKeypoints: [{ id: "kp-1", name: "동로 요충지", q: 63, r: 60 }],
+        ownedTiles: [
+          { q: 61, r: 60 },
+          { q: 60, r: 61 },
+          { q: 59, r: 60 },
+        ],
+        enemyCoords: [
+          { q: 65, r: 58 },
+          { q: 65, r: 62 },
+          { q: 55, r: 58 },
+        ],
+        activeTargetKeys: new Set<string>(),
+        recentTargetKeys: recent,
+        raidSeq: seq,
+      });
+      const tk = `${target.q},${target.r}`;
+      hitKeys.add(tk);
+      originKeys.add(`${origin.q},${origin.r}`);
+      recent.unshift(tk);
+    }
+
+    expect(hitKeys.size).toBe(4);
+    expect(originKeys.size).toBeGreaterThanOrEqual(2);
   });
 
   it("scales AI raid march arrival duration by test speed multiplier", () => {
@@ -72,5 +108,47 @@ describe("solo-sparring-ai (0원 순수 룰 기반 실전형 AI)", () => {
       isKeypoint: false,
     });
     expect(lose.defenderWon).toBe(false);
+  });
+
+  it("builds a complete BattleReportEntity for both defense victory and territory raid defeat", () => {
+    const now = 1_700_000_000_000;
+    const raid = createAiRaidMarch({
+      rivalIndex: 0,
+      originQ: 65,
+      originR: 58,
+      targetQ: 61,
+      targetR: 60,
+      targetLabel: "내 전선 영토",
+      nowMs: now,
+      speedMultiplier: 3,
+    });
+    const outcome = resolveAiRaidBattle({
+      defenderTroops: 900,
+      defenderTroopType: "ARCHER",
+      attackerTroops: raid.troopsCount,
+      attackerTroopType: raid.troopType,
+      inSupplyRange: false,
+      isKeypoint: false,
+    });
+    const report = buildSoloRaidBattleReport({
+      raid,
+      outcome,
+      myPlayerId: "player-1",
+      myPlayerName: "주공",
+      defenderSquadName: "제1군단",
+      defenderTroopsBefore: 900,
+      defenderTroopType: "ARCHER",
+      isInterceptAmbush: false,
+      nowMs: now + 5_000,
+    });
+
+    expect(report.outcome).toBe("DEFEAT");
+    expect(report.defenderPlayerId).toBe("player-1");
+    expect(report.targetQ).toBe(61);
+    expect(report.targetR).toBe(60);
+    expect(report.rounds).toHaveLength(3);
+    expect(report.summary).toContain("[영토 피습]");
+    expect(report.telemetry?.attacker.name).toContain("하후돈");
+    expect(report.telemetry?.defender.name).toContain("제1군단");
   });
 });
