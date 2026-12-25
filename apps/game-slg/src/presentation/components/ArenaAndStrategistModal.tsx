@@ -37,6 +37,7 @@ import { soundEngine } from "../assets/sound-engine";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import { AiStrategistPanel } from "./AiStrategistPanel";
 import { BattleWarReportView } from "./BattleWarReportView";
+import { YanwuArenaAndMeritShopPanel } from "./YanwuArenaAndMeritShopPanel";
 
 interface ArenaAndStrategistModalProps {
   readonly open: boolean;
@@ -689,6 +690,9 @@ export function ArenaAndStrategistModal({
                   )}
                 </div>
               )}
+
+              {/* 천하결전 공식 연무대회(3전 2선승) · 공적(전공) 상점 · 전장 날씨/지형 보정 */}
+              <YanwuArenaAndMeritShopPanel />
             </div>
           )}
         </div>

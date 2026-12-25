@@ -17,6 +17,7 @@ import {
   suggestMissingSynergyHints,
   type FormationType,
 } from "@/domain/services/synergy-and-formation";
+import { validateMultiSquadResourceLock } from "@/domain/services/cheongyeol-bonds-and-breakthrough";
 import { predictMarchRoutePlans } from "@/domain/services/player-loop-config";
 import { getRecommendedSubTactics } from "@/domain/services/tactics-catalog";
 import { TROOP_LABELS, TROOP_SPEED_FACTOR, type TroopType } from "@/domain/value-objects/troop-type";
@@ -440,6 +441,36 @@ export function SquadBarracksModal({
                       </div>
                     </div>
                   )}
+
+                  {/* 천하결전 공식 1~5군 중복 장수·전법 자원 잠금 실시간 검증 배지 */}
+                  {(() => {
+                    const lockCheck = validateMultiSquadResourceLock(
+                      squads.map((sq) => {
+                        const isCur = sq.id === current.id;
+                        const ids = isCur
+                          ? [commanderPgId, vice1PgId, vice2PgId]
+                          : [sq.commanderPgId ?? "", sq.vice1PgId ?? "", sq.vice2PgId ?? ""];
+                        const picked = ids
+                          .map((id) => (id ? pgById.get(id) ?? null : null))
+                          .filter((pg): pg is PlayerGeneralEntity => Boolean(pg));
+                        return {
+                          squadName: sq.name,
+                          generals: picked.map((pg) => pg.general.name),
+                          tactics: picked.flatMap((pg) =>
+                            [pg.equippedTactic1, pg.equippedTactic2].filter((t): t is string => Boolean(t))
+                          ),
+                        };
+                      })
+                    );
+                    if (lockCheck.isValid) return null;
+                    return (
+                      <div className="rounded-[2px] border border-rose-400/55 bg-rose-950/45 px-2.5 py-1.5 text-[10.5px] font-semibold text-rose-200">
+                        ⚠️ 천하결전 1~5군 중복 자원 잠금 경고:
+                        {lockCheck.duplicateGenerals.length > 0 && ` 중복 장수 [${lockCheck.duplicateGenerals.join(", ")}]`}
+                        {lockCheck.duplicateTactics.length > 0 && ` 중복 전법 [${lockCheck.duplicateTactics.join(", ")}]`}
+                      </div>
+                    );
+                  })()}
 
                   {/* 3D 원근 전술 진형 배치도 패널 */}
                   <FormationStagePanel

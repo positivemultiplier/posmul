@@ -12,6 +12,7 @@ import type {
   BattleSimulationResult,
   BattleUnitInput,
 } from "./battle-simulator.service";
+import { evaluateWeatherAndTerrainModifiers } from "./cheongyeol-arena-merit-weather";
 import { evaluateNightBattleProtection } from "./cheongyeol-combat-depth";
 import { evaluateStatusCombatModifiers } from "./cheongyeol-status-effects";
 import { simulateCombatV3, type CombatV3Result } from "./combat-v3-simulator";
@@ -430,16 +431,26 @@ export function simulateBattleWithV3(input: BattleSimulationInput): BattleSimula
   const nightEval =
     typeof input.battleHour === "number" ? evaluateNightBattleProtection(input.battleHour) : null;
   const nightDefenderMult = nightEval ? 1 + nightEval.defenderBonusPct / 100 : 1.0;
+  const weatherEval =
+    input.weather || input.terrain
+      ? evaluateWeatherAndTerrainModifiers({
+          weather: input.weather ?? "CLEAR",
+          terrain: input.terrain ?? "PLAINS",
+          attackerTroop: input.attacker.troopType,
+        })
+      : null;
 
   const atkFinalMult =
     (input.attacker.externalOffenseMult ?? 1) *
     atkSupplyMult *
-    (atkStatusEval ? atkStatusEval.outgoingDamageMult : 1.0);
+    (atkStatusEval ? atkStatusEval.outgoingDamageMult : 1.0) *
+    (weatherEval ? weatherEval.attackerMult : 1.0);
   const defFinalMult =
     (input.defender.externalOffenseMult ?? 1) *
     defSupplyMult *
     (defStatusEval ? defStatusEval.outgoingDamageMult : 1.0) *
-    nightDefenderMult;
+    nightDefenderMult *
+    (weatherEval ? weatherEval.defenderMult : 1.0);
 
   const v3 = simulateCombatV3({
     seed: input.seed,
@@ -467,6 +478,7 @@ export function simulateBattleWithV3(input: BattleSimulationInput): BattleSimula
   if (atkStatusEval && atkStatusEval.outgoingDamageMult !== 1.0) {
     ruleNotes.push(`상태배율 ×${atkStatusEval.outgoingDamageMult}`);
   }
+  if (weatherEval) ruleNotes.push(weatherEval.badgeLabel);
   const mapped: BattleSimulationResult =
     ruleNotes.length > 0
       ? { ...baseMapped, summary: `${baseMapped.summary} · [${ruleNotes.join(" / ")}]` }

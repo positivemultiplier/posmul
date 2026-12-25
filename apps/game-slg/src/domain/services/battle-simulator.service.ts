@@ -35,6 +35,7 @@ import {
   getTacticByName,
   type TacticCatalogItem,
 } from "./tactics-catalog";
+import type { CheongyeolTerrainId, CheongyeolWeatherId } from "./cheongyeol-arena-merit-weather";
 import type { CheongyeolBuffId, CheongyeolDebuffId } from "./cheongyeol-status-effects";
 
 export interface BattleUnitInput {
@@ -80,6 +81,9 @@ export interface BattleSimulationInput {
   readonly attackerBuffs?: ReadonlyArray<CheongyeolBuffId>;
   readonly defenderDebuffs?: ReadonlyArray<CheongyeolDebuffId>;
   readonly defenderBuffs?: ReadonlyArray<CheongyeolBuffId>;
+  /** 천하결전 공식 전장 날씨 4종 · 지형 4종 보정 */
+  readonly weather?: CheongyeolWeatherId;
+  readonly terrain?: CheongyeolTerrainId;
 }
 
 export interface BattleSimulationResult {
