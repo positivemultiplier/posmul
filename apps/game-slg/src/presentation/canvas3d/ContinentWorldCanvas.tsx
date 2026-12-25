@@ -7,6 +7,7 @@ import type {
   MarchEntity,
   PlayerEntity,
   SquadEntity,
+  WorldFloatingTextEvent,
 } from "@/domain/entities/game-models";
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import type { AtmosphereMode, MapZoomTier } from "../canvas/HexMapCanvas";
@@ -55,6 +56,10 @@ import {
   type HybridResourceKind,
 } from "./hybrid-sprite-policy";
 import {
+  HYBRID_SUPPLY_RADIUS,
+  type HybridTileSelectionMeta,
+} from "./hybrid-tactical-policy";
+import {
   preloadHybridSprites,
   renderHybridSpriteLayer,
   type HybridGateInput,
@@ -93,11 +98,12 @@ export interface ContinentWorldCanvasProps {
   readonly coreDurabilityPct?: number;
   readonly coreCapturedBySide?: "BLUE" | "RED" | null;
   readonly liveClashBursts?: ReadonlyArray<LiveClashBurstEvent>;
+  readonly floatingTexts?: ReadonlyArray<WorldFloatingTextEvent>;
   readonly focusCoord?: { readonly q: number; readonly r: number; readonly nonce: number } | null;
   readonly atmosphere?: AtmosphereMode;
   readonly zoomCommand?: ZoomCommand | null;
   readonly biomeId?: SeasonBiomeId;
-  readonly onSelectTile: (q: number, r: number) => void;
+  readonly onSelectTile: (q: number, r: number, hybridMeta?: HybridTileSelectionMeta) => void;
   readonly onSiegeGate?: (gateId: string, damage: number) => void;
   readonly onDeclareGateRally?: (gate: SeasonGateState) => void;
   readonly onSelectRally?: (rally: AllianceRallyEntity) => void;
@@ -145,6 +151,15 @@ interface ProjectedClashOverlay {
   readonly label: string;
 }
 
+interface ProjectedFloatingTextOverlay {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly text: string;
+  readonly color: string;
+  readonly opacity: number;
+}
+
 function resolveSquadSpriteUrl(troopType?: TroopType | null): string {
   if (troopType === "CAVALRY") return "/assets/hybrid-25d/squad-cavalry.png";
   if (troopType === "ARCHER") return "/assets/hybrid-25d/squad-archer.png";
@@ -190,6 +205,7 @@ export function ContinentWorldCanvas({
   coreDurabilityPct = 100,
   coreCapturedBySide = null,
   liveClashBursts = [],
+  floatingTexts = [],
   focusCoord,
   atmosphere = "DAY",
   zoomCommand,
@@ -234,6 +250,9 @@ export function ContinentWorldCanvas({
   const [marchOverlays, setMarchOverlays] = useState<ReadonlyArray<ProjectedMarchOverlay>>([]);
   const [garrisonOverlays, setGarrisonOverlays] = useState<ReadonlyArray<ProjectedGarrisonOverlay>>([]);
   const [clashOverlays, setClashOverlays] = useState<ReadonlyArray<ProjectedClashOverlay>>([]);
+  const [floatingTextOverlays, setFloatingTextOverlays] = useState<
+    ReadonlyArray<ProjectedFloatingTextOverlay>
+  >([]);
   const [borderPolyline, setBorderPolyline] = useState<string>("");
   const [projectedGates, setProjectedGates] = useState<ReadonlyArray<ProjectedGateOverlay>>([]);
   const [projectedRallies, setProjectedRallies] = useState<ReadonlyArray<ProjectedRallyOverlay>>([]);
@@ -260,6 +279,8 @@ export function ContinentWorldCanvas({
   seasonGatesRef.current = seasonGates;
   const liveClashRef = useRef(liveClashBursts);
   liveClashRef.current = liveClashBursts;
+  const floatingTextsRef = useRef(floatingTexts);
+  floatingTextsRef.current = floatingTexts;
   const myPlayerIdRef = useRef(myPlayerId);
   myPlayerIdRef.current = myPlayerId;
   const hybridPlayerCastles = useMemo<ReadonlyArray<HybridPlayerCastleInput>>(() => {
@@ -349,7 +370,45 @@ export function ContinentWorldCanvas({
         onSelectTile: (tile) => {
           if (!tile) return;
           const { q, r } = continentToGameCoord(tile.gx, tile.gz, mapSize);
-          onSelectTileRef.current(q, r);
+          // 2.5D 맵에 실제 렌더링된 자원지·레벨·주성 보급권 거리를 계산해 게임플레이와 100% 동기화
+          const castles = hybridPlayerCastlesRef.current;
+          const gates = hybridGatesRef.current;
+          const myCastle = castles.find((c) => c.isMine) ?? null;
+          const anchors: HybridFootprintAnchor[] = [
+            ...CONTINENT_LANDMARKS.map((lm) => ({
+              gx: lm.gx,
+              gz: lm.gz,
+              kind: (lm.kind === "CAPITAL" ? "CAPITAL" : "FORTRESS") as HybridFootprintAnchor["kind"],
+            })),
+            ...castles.map((c) => ({
+              gx: c.gx,
+              gz: c.gz,
+              kind: "PLAYER_CASTLE" as const,
+            })),
+            ...gates.map((g) => ({
+              gx: g.gx,
+              gz: g.gz,
+              kind: "GATE" as const,
+            })),
+          ];
+          const reserved = buildHybridReservedTileSet(anchors);
+          const tileInfo = getTileInfo(tile.gx, tile.gz, biomeConfig, new Map());
+          const supplyDistance = myCastle
+            ? Math.hypot(tile.gx - myCastle.gx, tile.gz - myCastle.gz)
+            : 99;
+          const nearHome = supplyDistance <= 4.5;
+          const res = sampleHybridResourceAtTile(tileInfo, biomeConfig, reserved, nearHome);
+          setHighlightedTile({ gx: tile.gx, gz: tile.gz });
+          highlightedTileRef.current = { gx: tile.gx, gz: tile.gz };
+          engineRef.current?.requestRedraw();
+          onSelectTileRef.current(q, r, {
+            gx: tile.gx,
+            gz: tile.gz,
+            resourceKind: res?.kind ?? null,
+            resourceLevel: res?.level ?? 1,
+            inSupplyRange: supplyDistance <= HYBRID_SUPPLY_RADIUS,
+            supplyDistance: Math.round(supplyDistance * 10) / 10,
+          });
         },
         onLabelsUpdate: (next) => setLabels(next.filter((lbl) => lbl.kind !== "RESOURCE")),
         onCameraMove: (gx, gz) => setCameraCoord([gx, gz]),
@@ -520,6 +579,7 @@ export function ContinentWorldCanvas({
       const now = Date.now();
       const marches = activeMarchesRef.current.filter((m) => m.status === "MARCHING");
       const hasActiveClashes = liveClashRef.current.some((b) => now >= b.startMs && now <= b.endMs);
+      const hasActiveFloats = floatingTextsRef.current.some((f) => now >= f.startMs && now <= f.endMs);
       const hasActiveRallies = activeRalliesRef.current.some(
         (r) => r.status === "GATHERING" || r.status === "LAUNCHED"
       );
@@ -527,7 +587,11 @@ export function ContinentWorldCanvas({
       const gateCount = seasonGatesRef.current.length;
       const garrisonList = garrisonedSquadsRef.current;
       const hasDynamic =
-        marches.length > 0 || hasActiveClashes || hasActiveRallies || garrisonList.length > 0;
+        marches.length > 0 ||
+        hasActiveClashes ||
+        hasActiveFloats ||
+        hasActiveRallies ||
+        garrisonList.length > 0;
       if (!hasDynamic && !hadDynamicOverlays && camVer === lastCamVer && gateCount === lastGateCount) {
         return;
       }
@@ -671,6 +735,24 @@ export function ContinentWorldCanvas({
         });
       }
 
+      const nextFloats: ProjectedFloatingTextOverlay[] = [];
+      for (const ft of floatingTextsRef.current) {
+        if (now < ft.startMs || now > ft.endMs) continue;
+        const [gx, gz] = gameCoordToContinent(ft.q, ft.r, mapSize);
+        const p = engine.projectTilePoint(gx, gz, 1.0);
+        if (!p.visible) continue;
+        const span = Math.max(1, ft.endMs - ft.startMs);
+        const progress = Math.max(0, Math.min(1, (now - ft.startMs) / span));
+        nextFloats.push({
+          id: ft.id,
+          x: p.x,
+          y: p.y - progress * 46,
+          text: ft.text,
+          color: ft.color || "#fde68a",
+          opacity: progress > 0.7 ? Math.max(0, 1 - (progress - 0.7) / 0.3) : 1,
+        });
+      }
+
       const borderPts: string[] = [];
       for (const [bx, bz] of SEASON1_BORDER_SAMPLES) {
         const bp = engine.projectTilePoint(bx, bz, 0.35);
@@ -694,6 +776,7 @@ export function ContinentWorldCanvas({
       setMarchOverlays(nextMarches);
       setGarrisonOverlays(nextGarrisons);
       setClashOverlays(nextClashes);
+      setFloatingTextOverlays(nextFloats);
       setBorderPolyline(borderPts.length >= 2 ? borderPts.join(" ") : "");
       setProjectedGates(nextGates);
       setProjectedRallies(nextRallies);
@@ -1001,6 +1084,22 @@ export function ContinentWorldCanvas({
               <div className="rounded-full border border-amber-300 bg-rose-900/95 px-2.5 py-0.5 text-[11px] font-black text-amber-100 shadow-lg whitespace-nowrap">
                 ⚔️ {c.label}
               </div>
+            </div>
+          ))}
+
+          {/* In-World 2.5D Floating Capture & Combat Feedback Texts */}
+          {floatingTextOverlays.map((ft) => (
+            <div
+              key={ft.id}
+              style={{
+                transform: `translate3d(${ft.x}px, ${ft.y}px, 0) translate(-50%, -50%)`,
+                opacity: ft.opacity,
+                color: ft.color,
+                textShadow: "0 2px 6px rgba(0,0,0,0.95), 0 0 10px rgba(0,0,0,0.85)",
+              }}
+              className="absolute left-0 top-0 whitespace-nowrap text-xs font-black tracking-tight will-change-transform"
+            >
+              {ft.text}
             </div>
           ))}
         </div>

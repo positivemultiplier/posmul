@@ -267,6 +267,10 @@ import {
   createInitialSeasonGateStates,
   type SeasonGateState,
 } from "../canvas3d/season-gate-unlock";
+import {
+  applyHybridMetaToHexTile,
+  type HybridTileSelectionMeta,
+} from "../canvas3d/hybrid-tactical-policy";
 
 const ContinentWorldCanvas = dynamic(
   () => import("../canvas3d/ContinentWorldCanvas").then((m) => m.ContinentWorldCanvas),
@@ -289,6 +293,7 @@ export function GameViewportClient({
   const [snapshot, setSnapshot] = useState<WorldSnapshotDto>(initialSnapshot);
   const [isAuth, setIsAuth] = useState<boolean>(initialAuth);
   const [selectedCoord, setSelectedCoord] = useState<{ q: number; r: number } | null>(null);
+  const [selectedHybridMeta, setSelectedHybridMeta] = useState<HybridTileSelectionMeta | null>(null);
   const [focusCoord, setFocusCoord] = useState<{
     q: number;
     r: number;
@@ -2725,7 +2730,7 @@ export function GameViewportClient({
 
   const selectedTile = useMemo(() => {
     if (!selectedCoord) return null;
-    return resolveSingleThreeLaneHexTile({
+    const baseTile = resolveSingleThreeLaneHexTile({
       q: selectedCoord.q,
       r: selectedCoord.r,
       seasonId: snapshot.season.id,
@@ -2737,8 +2742,14 @@ export function GameViewportClient({
       myHomeCoord: relocationState.homeCoord,
       activePlotCoord: relocationState.activePlot,
     });
+    if (mapEngineMode === "2.5D" && selectedHybridMeta) {
+      return applyHybridMetaToHexTile(baseTile, selectedHybridMeta);
+    }
+    return baseTile;
   }, [
     selectedCoord,
+    selectedHybridMeta,
+    mapEngineMode,
     snapshot.season.id,
     threeLaneCities,
     threeLaneCityOwners,
@@ -3319,12 +3330,18 @@ export function GameViewportClient({
     );
   }
 
-  const handleWorldTileSelect = (q: number, r: number) => {
+  const handleWorldTileSelect = (
+    q: number,
+    r: number,
+    hybridMeta?: HybridTileSelectionMeta
+  ) => {
     soundEngine.playClick();
     setShowFullTileDetail(false);
+    setSelectedHybridMeta(hybridMeta ?? null);
     const redCore = threeLaneCities.find((c) => c.id === "core-red");
     if (redCore && Math.abs(redCore.q - q) <= 2 && Math.abs(redCore.r - r) <= 2) {
       setSelectedCoord(null);
+      setSelectedHybridMeta(null);
       setSelectedBuffCityId(null);
       setSeason3DayWarTab("TIMELINE");
       showToast("ok", "🏰 홍진영 핵심성(본진) 선택 — 핵심성 공성 지휘 패널을 열었습니다.");
@@ -3335,6 +3352,7 @@ export function GameViewportClient({
     );
     if (hitBuffCity) {
       setSelectedCoord(null);
+      setSelectedHybridMeta(null);
       setSelectedBuffCityId(hitBuffCity.id);
       return;
     }
@@ -3361,6 +3379,7 @@ export function GameViewportClient({
           )}
           coreCapturedBySide={coreSiegeState.capturedBySide}
           liveClashBursts={combinedClashBursts}
+          floatingTexts={isGuestPreview ? guestPlay.floatingTexts : localFloatingTexts}
           focusCoord={focusCoord}
           atmosphere={atmosphere}
           zoomCommand={zoomCommand}
@@ -4129,6 +4148,9 @@ export function GameViewportClient({
             myGenerals={snapshot.myGenerals}
             isPending={isPending}
             autoRoadStepCount={previewRoadSteps.length}
+            hybridSupplyDistance={
+              mapEngineMode === "2.5D" ? (selectedHybridMeta?.supplyDistance ?? null) : null
+            }
             plotCooldownLabel={(() => {
               const last = relocationState.lastPlotBuiltAtMs;
               if (!last) return null;

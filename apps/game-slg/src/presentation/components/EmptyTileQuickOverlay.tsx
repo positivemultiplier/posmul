@@ -31,6 +31,10 @@ import {
 import { estimateBattleOdds } from "@/domain/services/synergy-and-formation";
 import { resolveTileGarrisonPreset } from "@/domain/services/tile-defender-tiers";
 import { TROOP_LABELS, TROOP_SPEED_FACTOR } from "@/domain/value-objects/troop-type";
+import {
+  evaluateSupplyLineEffect,
+  rankSquadsForTarget,
+} from "../canvas3d/hybrid-tactical-policy";
 import { soundEngine } from "../assets/sound-engine";
 import { TileBookmarkButton } from "./TileScoutAndBookmarkBar";
 
@@ -56,6 +60,7 @@ interface EmptyTileQuickOverlayProps {
   readonly isPending: boolean;
   readonly autoRoadStepCount?: number;
   readonly plotCooldownLabel?: string | null;
+  readonly hybridSupplyDistance?: number | null;
   readonly onOccupyTile: (squadId: string, q: number, r: number) => void;
   readonly onMarchTile: (squadId: string, q: number, r: number) => void;
   readonly onStartPlot: (q: number, r: number) => void;
@@ -72,7 +77,7 @@ interface EmptyTileQuickOverlayProps {
 /**
  * 《삼국지: 천하결전》 공터(빈 토지) 클릭 시 3단 퀵 오버레이
  * - 중앙 상단: [공터] (또는 자원지 Lv.N) 마름모 배너
- * - 좌측: 수비군 병력 · 시간당 산출량 · 점령 전 예상 손실/승패 예측 카드 + ⓘ 상세 보기
+ * - 좌측: 수비군 병력 · 시간당 산출량 · 보급권 사기 · 상성 추천 · 점령 전 예상 손실/승패 예측 카드 + ⓘ 상세 보기
  * - 우측: [⚔ 점령] (적색) · [🐴 행군] (네이비) · [🔨 부지] (브라운) 세로 3단 버튼 스택
  * - 하단: 좌표 표시 + 3개 원형 퀵 버튼 (즐겨찾기 · 정찰 · 공유)
  */
@@ -85,6 +90,7 @@ export function EmptyTileQuickOverlay({
   isPending,
   autoRoadStepCount = 0,
   plotCooldownLabel = null,
+  hybridSupplyDistance = null,
   onOccupyTile,
   onMarchTile,
   onStartPlot,
@@ -94,24 +100,43 @@ export function EmptyTileQuickOverlay({
   onCopyCoord,
   onClose,
 }: EmptyTileQuickOverlayProps) {
-  const dispatchableSquads = mySquads.filter(
-    (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
+  const dispatchableSquads = useMemo(
+    () =>
+      mySquads.filter(
+        (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
+      ),
+    [mySquads]
   );
-  const [selectedSquadId, setSelectedSquadId] = useState<string>(dispatchableSquads[0]?.id ?? "");
-  const activeSquad =
-    dispatchableSquads.find((s) => s.id === selectedSquadId) ?? dispatchableSquads[0] ?? null;
-  const [copied, setCopied] = useState(false);
-  const [confirmForceOccupy, setConfirmForceOccupy] = useState(false);
-
-  useEffect(() => {
-    setConfirmForceOccupy(false);
-  }, [tile.q, tile.r, activeSquad?.id]);
-
   const preset = resolveTileGarrisonPreset({
     q: tile.q,
     r: tile.r,
     resourceLevel: tile.resourceLevel,
   });
+  const rankedSquads = useMemo(
+    () => rankSquadsForTarget(dispatchableSquads, preset?.troopType ?? null),
+    [dispatchableSquads, preset?.troopType]
+  );
+  const recommendedSquadId = rankedSquads[0]?.squad.id ?? "";
+  const [selectedSquadId, setSelectedSquadId] = useState<string>(recommendedSquadId);
+  const activeRank =
+    rankedSquads.find((r) => r.squad.id === selectedSquadId) ?? rankedSquads[0] ?? null;
+  const activeSquad = activeRank?.squad ?? null;
+  const [copied, setCopied] = useState(false);
+  const [confirmForceOccupy, setConfirmForceOccupy] = useState(false);
+
+  // 타일이 바뀌면 상성 최우선 추천 부대로 자동 전환
+  useEffect(() => {
+    setSelectedSquadId(recommendedSquadId);
+  }, [tile.q, tile.r, recommendedSquadId]);
+
+  useEffect(() => {
+    setConfirmForceOccupy(false);
+  }, [tile.q, tile.r, activeSquad?.id]);
+
+  const supplyEffect = useMemo(
+    () => evaluateSupplyLineEffect(hybridSupplyDistance),
+    [hybridSupplyDistance]
+  );
   const garrisonTroops = resolveEffectiveDefenderPower(tile, null);
   const garrisonSquads = resolveTileGarrisonWaveCount(tile, null);
 
@@ -128,7 +153,7 @@ export function EmptyTileQuickOverlay({
       Math.abs(tile.q - activeSquad.currentQ) + Math.abs(tile.r - activeSquad.currentR)
     );
     const morale = calculateMarchMorale(dist, false);
-    // 실제 전투(guest-local-engine.ts)와 100% 동일한 estimateBattleOdds 단일 출처 사용
+    // 실제 전투(guest-local-engine.ts)와 동일한 estimateBattleOdds에 2.5D 보급권 사기 보정 반영
     const odds = estimateBattleOdds({
       squad: activeSquad,
       squadGenerals,
@@ -136,16 +161,17 @@ export function EmptyTileQuickOverlay({
       targetCity: null,
       morale,
     });
+    const supplyAdjustedAttack = Math.round(odds.effectiveAttackPower * supplyEffect.powerMultiplier);
     const effectiveDefTotal = odds.effectiveDefenderPower * garrisonSquads;
     const plans = predictMarchRoutePlans({
       distanceTiles: dist,
       attackerTroops: activeSquad.troopsCount,
-      effectiveAttackPower: odds.effectiveAttackPower,
+      effectiveAttackPower: supplyAdjustedAttack,
       defenderPower: effectiveDefTotal,
       onRoad: Boolean(tile.isRoad),
       troopSpeedFactor: TROOP_SPEED_FACTOR[activeSquad.troopType] ?? 1.0,
     });
-    const ratio = odds.effectiveAttackPower / Math.max(1, effectiveDefTotal);
+    const ratio = supplyAdjustedAttack / Math.max(1, effectiveDefTotal);
     const recommendedTroops = Math.ceil(effectiveDefTotal * 1.15);
     const isWipeoutRisk = ratio < 0.85;
     const verdict =
@@ -157,7 +183,7 @@ export function EmptyTileQuickOverlay({
             ? { label: "접전 · 손실 주의", tone: "orange" as const }
             : { label: "전멸 위험!", tone: "rose" as const };
     return {
-      effectivePower: odds.effectiveAttackPower,
+      effectivePower: supplyAdjustedAttack,
       defenderPower: effectiveDefTotal,
       ratio,
       verdict,
@@ -167,7 +193,7 @@ export function EmptyTileQuickOverlay({
       lossMax: plans.direct.expectedLossMax,
       lossPctLabel: plans.direct.expectedLossPctLabel,
     };
-  }, [activeSquad, myGenerals, tile, garrisonSquads]);
+  }, [activeSquad, myGenerals, tile, garrisonSquads, supplyEffect.powerMultiplier]);
 
   const titleLabel =
     tile.terrain === "PLAIN" && tile.resourceLevel <= 3
@@ -256,25 +282,84 @@ export function EmptyTileQuickOverlay({
               </span>
             </div>
 
+            {hybridSupplyDistance !== null && (
+              <div
+                className={`flex items-center justify-between rounded-[2px] border px-2 py-1 text-[10.5px] font-bold ${
+                  supplyEffect.status === "IN_SUPPLY"
+                    ? "border-sky-400/55 bg-sky-950/60 text-sky-200"
+                    : supplyEffect.status === "OVEREXTENDED"
+                      ? "border-rose-400/55 bg-rose-950/60 text-rose-200"
+                      : "border-slate-500/40 bg-slate-900/60 text-slate-300"
+                }`}
+                title={supplyEffect.tip}
+              >
+                <span>
+                  {supplyEffect.status === "IN_SUPPLY"
+                    ? "🛡️ 주성 보급권 내"
+                    : supplyEffect.status === "OVEREXTENDED"
+                      ? "⚠️ 장거리 원정 피로"
+                      : "🧭 보급 거리"}
+                </span>
+                <span className="font-mono">{supplyEffect.badgeLabel}</span>
+              </div>
+            )}
+
             {autoRoadStepCount > 0 && (
               <div className="rounded-[2px] border border-amber-400/55 bg-amber-950/60 px-2 py-1 text-[10.5px] font-bold text-amber-200">
                 🛣️ 자동 도로 연결 · {autoRoadStepCount}칸 경유 순차 점령 (저레벨 토지 자동 도로화)
               </div>
             )}
 
-            {dispatchableSquads.length > 0 && (
-              <div className="border-t border-white/10 pt-2">
-                <select
-                  value={activeSquad?.id ?? ""}
-                  onChange={(e) => setSelectedSquadId(e.target.value)}
-                  className="w-full rounded-[2px] border border-[#4A5869] bg-[#10161F] px-2 py-1 text-[11px] font-semibold text-[#FFF3D1]"
-                >
-                  {dispatchableSquads.map((sq) => (
-                    <option key={sq.id} value={sq.id}>
-                      {sq.name} ({TROOP_LABELS[sq.troopType]} · {sq.troopsCount.toLocaleString()}명)
-                    </option>
-                  ))}
-                </select>
+            {rankedSquads.length > 0 && (
+              <div className="space-y-1.5 border-t border-white/10 pt-2">
+                {preset && (
+                  <div className="flex items-center justify-between text-[10px] text-[#C7D1DC]">
+                    <span>수비 병종: {TROOP_LABELS[preset.troopType]}</span>
+                    {activeRank && (
+                      <span
+                        className={`rounded px-1.5 py-0.5 font-bold ${
+                          activeRank.counter.status === "ADVANTAGE"
+                            ? "bg-emerald-900/75 text-emerald-200"
+                            : activeRank.counter.status === "DISADVANTAGE"
+                              ? "bg-rose-900/75 text-rose-200"
+                              : "bg-slate-800/80 text-slate-300"
+                        }`}
+                      >
+                        {activeRank.counter.label}
+                      </span>
+                    )}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-1">
+                  {rankedSquads.map((entry) => {
+                    const isSelected = entry.squad.id === activeSquad?.id;
+                    return (
+                      <button
+                        key={entry.squad.id}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setSelectedSquadId(entry.squad.id);
+                        }}
+                        className={`flex items-center gap-1 rounded-[2px] border px-2 py-1 text-[10.5px] font-bold transition ${
+                          isSelected
+                            ? "border-amber-300 bg-amber-500/20 text-[#FFF3D1] shadow-sm"
+                            : "border-white/15 bg-[#10161F]/90 text-slate-300 hover:border-white/35"
+                        }`}
+                      >
+                        {entry.isRecommended && (
+                          <span className="rounded bg-emerald-500/25 px-1 text-[9px] font-black text-emerald-300">
+                            ★추천
+                          </span>
+                        )}
+                        <span>{entry.squad.name}</span>
+                        <span className="text-[9.5px] opacity-80">
+                          {TROOP_LABELS[entry.squad.troopType]}·{entry.squad.troopsCount.toLocaleString()}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
