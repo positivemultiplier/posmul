@@ -353,6 +353,8 @@ export function ContinentWorldCanvas({
   capturingTilesRef.current = capturingTiles;
   const myPlayerIdRef = useRef(myPlayerId);
   myPlayerIdRef.current = myPlayerId;
+  const playersRef = useRef(players);
+  playersRef.current = players;
   const hybridPlayerCastles = useMemo<ReadonlyArray<HybridPlayerCastleInput>>(() => {
     return players.map((p) => {
       const [gx, gz] = gameCoordToContinent(p.homeQ, p.homeR, mapSize);
@@ -497,9 +499,12 @@ export function ContinentWorldCanvas({
             const defeatedUntil = defeatedBanditUntilRef.current.get(b.id) ?? 0;
             return nowMs >= defeatedUntil && b.anchorGx === tile.gx && b.anchorGz === tile.gz;
           });
-          setHighlightedTile({ gx: tile.gx, gz: tile.gz });
-          highlightedTileRef.current = { gx: tile.gx, gz: tile.gz };
-          engineRef.current?.requestRedraw();
+          // 일반 클릭 시 노란 하이라이트 덧칠 대신 커서 호버 색상을 그대로 유지
+          if (highlightedTileRef.current) {
+            setHighlightedTile(null);
+            highlightedTileRef.current = null;
+            engineRef.current?.requestRedraw();
+          }
 
           if (hitBandit) {
             setSelectedBandit({
@@ -516,7 +521,38 @@ export function ContinentWorldCanvas({
           }
           setSelectedBandit(null);
 
-          const { q, r } = continentToGameCoord(tile.gx, tile.gz, mapSize);
+          // 주성 2x2 시각 풋프린트와 게임 좌표 100% 일치 보정
+          const hitCastle = castles.find(
+            (c) =>
+              tile.gx >= c.gx &&
+              tile.gx <= c.gx + 1 &&
+              tile.gz >= c.gz &&
+              tile.gz <= c.gz + 1
+          );
+          let { q, r } = continentToGameCoord(tile.gx, tile.gz, mapSize);
+          if (hitCastle) {
+            const ownerPlayer = playersRef.current.find((p) => p.id === hitCastle.id);
+            if (ownerPlayer) {
+              q = ownerPlayer.homeQ;
+              r = ownerPlayer.homeR;
+            }
+          } else {
+            // 256->120 축소 반올림으로 성 바깥 빈 땅이 주성 좌표로 오인되는 현상 방지
+            const aliasedPlayer = playersRef.current.find((p) => p.homeQ === q && p.homeR === r);
+            if (aliasedPlayer) {
+              const aliasedCastle = castles.find((c) => c.id === aliasedPlayer.id);
+              if (aliasedCastle) {
+                const dx = tile.gx - (aliasedCastle.gx + 0.5);
+                const dz = tile.gz - (aliasedCastle.gz + 0.5);
+                const maxIdx = Math.max(1, mapSize - 1);
+                if (Math.abs(dx) >= Math.abs(dz)) {
+                  q = Math.max(0, Math.min(maxIdx, q + (dx < 0 ? -1 : 1)));
+                } else {
+                  r = Math.max(0, Math.min(maxIdx, r + (dz < 0 ? -1 : 1)));
+                }
+              }
+            }
+          }
           // 2.5D 맵에 실제 렌더링된 자원지·레벨·주성 보급권 거리를 계산해 게임플레이와 100% 동기화
           const gates = hybridGatesRef.current;
           const anchors: HybridFootprintAnchor[] = [

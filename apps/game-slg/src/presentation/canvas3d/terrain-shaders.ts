@@ -302,10 +302,9 @@ void main() {
     }
 
     if (abs(globalIdx.x - uSelectedTile.x) < 0.2 && abs(globalIdx.y - uSelectedTile.y) < 0.2) {
-      float pulse = 0.78 + 0.22 * sin(uTime * 4.5);
-      float frame = 1.0 - smoothstep(0.0, 0.11, edgeDist);
-      vec3 selCol = passable ? vec3(1.0, 0.82, 0.25) : vec3(0.98, 0.36, 0.28);
-      litColor = mix(litColor, selCol, max(frame * 0.95 * pulse, 0.28));
+      float frame = 1.0 - smoothstep(0.0, 0.09, edgeDist);
+      vec3 selCol = passable ? vec3(1.0, 0.94, 0.60) : vec3(0.96, 0.35, 0.30);
+      litColor = mix(litColor, selCol, max(frame * 0.85, 0.20));
     }
   }
 
