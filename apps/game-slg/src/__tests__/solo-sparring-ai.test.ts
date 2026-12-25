@@ -2,8 +2,8 @@ import {
   buildSoloRaidBattleReport,
   createAiRaidMarch,
   createInitialDongZhuoLords,
+  dispatchDongZhuoExpansionMarches,
   pickBorderClashFromDongZhuoLords,
-  pickNextAiExpansionTiles,
   pickNextAiRaidTargetAndOrigin,
   reclaimDongZhuoTiles,
   resolveAiRaidBattle,
@@ -79,21 +79,40 @@ describe("solo-sparring-ai (0원 순수 룰 기반 실전형 동탁 진영 AI)",
     expect(nearClash!.distance).toBeLessThanOrEqual(5);
   });
 
-  it("picks connected enemy expansion tiles outside player home footprint", () => {
-    const picked = pickNextAiExpansionTiles({
+  it("dispatches real march-duration expansion marches without duplicate lord deployments", () => {
+    const initial = createInitialDongZhuoLords(60, 60, 120);
+    const now = 1_700_000_000_000;
+    const firstWave = dispatchDongZhuoExpansionMarches({
+      lords: initial,
       homeQ: 60,
       homeR: 60,
-      existingEnemyKeys: new Set<string>(),
       playerOwnedKeys: new Set<string>(["60,60", "61,60"]),
-      count: 3,
+      activeExpansionMarches: [],
+      lordsToDispatchCount: 3,
+      tickSeq: 0,
+      nowMs: now,
+      speedMultiplier: 1,
       mapSize: 120,
     });
-    expect(picked).toHaveLength(3);
-    for (const pt of picked) {
-      expect(pt.q).toBeGreaterThanOrEqual(0);
-      expect(pt.q).toBeLessThan(120);
-      expect(Math.abs(pt.q - 60) > 2 || Math.abs(pt.r - 60) > 2).toBe(true);
+    expect(firstWave).toHaveLength(3);
+    for (const m of firstWave) {
+      expect(m.arrivesAtMs - m.startedAtMs).toBeGreaterThanOrEqual(6_000);
     }
+    const secondWave = dispatchDongZhuoExpansionMarches({
+      lords: initial,
+      homeQ: 60,
+      homeR: 60,
+      playerOwnedKeys: new Set<string>(["60,60", "61,60"]),
+      activeExpansionMarches: firstWave,
+      lordsToDispatchCount: 3,
+      tickSeq: 0,
+      nowMs: now + 1000,
+      speedMultiplier: 1,
+      mapSize: 120,
+    });
+    expect(secondWave).toHaveLength(3);
+    const firstIds = new Set(firstWave.map((m) => m.lordId));
+    expect(secondWave.every((m) => !firstIds.has(m.lordId))).toBe(true);
   });
 
   it("rotates raid targets and origins across multiple coordinates instead of hitting the same tile", () => {
@@ -218,9 +237,10 @@ describe("solo-sparring-ai (0원 순수 룰 기반 실전형 동탁 진영 AI)",
     expect(report.defenderPlayerId).toBe("player-1");
     expect(report.targetQ).toBe(61);
     expect(report.targetR).toBe(60);
-    expect(report.rounds).toHaveLength(3);
-    expect(report.summary).toContain("[영토 피습]");
-    expect(report.telemetry?.attacker.name).toContain("여포");
-    expect(report.telemetry?.defender.name).toContain("제1군단");
+    expect(report.rounds.length).toBeGreaterThanOrEqual(1);
+    expect(report.summary).toContain("[영토 피습 · v3]");
+    expect(report.telemetry?.v3Replay).toBeTruthy();
+    expect(report.telemetry?.defender.name).toContain("여포");
+    expect(report.telemetry?.attacker.name).toContain("제1군단");
   });
 });

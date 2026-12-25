@@ -2618,11 +2618,14 @@ export function GameViewportClient({
     for (const [k, v] of ambientAi.marchTroopById.entries()) {
       map.set(k, v);
     }
+    for (const m of soloAiExpansionMarches) {
+      map.set(m.id, m.troopType);
+    }
     for (const r of soloAiRaids) {
       map.set(r.id, r.troopType);
     }
     return map;
-  }, [snapshot.mySquads, ambientAi.marchTroopById, soloAiRaids]);
+  }, [snapshot.mySquads, ambientAi.marchTroopById, soloAiExpansionMarches, soloAiRaids]);
 
   const combinedActiveMarches = useMemo(
     () => [

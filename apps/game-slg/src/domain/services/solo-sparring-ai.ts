@@ -4,8 +4,9 @@
  * - 결정론적 FSM/상성 룰로 영토 확장·적군 침공·요격·방어전을 실시간 시뮬레이션
  */
 
-import type { BattleReportEntity, BattleRoundLog } from "@/domain/entities/game-models";
-import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
+import type { BattleReportEntity } from "@/domain/entities/game-models";
+import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter";
+import type { TroopType } from "@/domain/value-objects/troop-type";
 
 export interface AiRivalProfile {
   readonly id: string;
@@ -455,47 +456,7 @@ export function getSoloTroopCounterMultiplier(
   return { mult: 1.0, label: "상성 대등" };
 }
 
-/**
- * 플레이어 주성 주변(3~8칸 거리)에 적군 AI 영토를 결정론적으로 확장할 다음 타일 선택
- */
-export function pickNextAiExpansionTiles(params: {
-  readonly homeQ: number;
-  readonly homeR: number;
-  readonly existingEnemyKeys: ReadonlySet<string>;
-  readonly playerOwnedKeys: ReadonlySet<string>;
-  readonly count: number;
-  readonly mapSize?: number;
-}): ReadonlyArray<{ readonly q: number; readonly r: number }> {
-  const { homeQ, homeR, existingEnemyKeys, playerOwnedKeys, count, mapSize = 120 } = params;
-  const maxIdx = Math.max(1, mapSize - 1);
-  const clamp = (v: number) => Math.max(0, Math.min(maxIdx, v));
-
-  // 주성 동북쪽·동쪽·남동쪽 전선을 따라 자연스럽게 이어지는 후보 링
-  const ringOffsets: ReadonlyArray<readonly [number, number]> = [
-    [5, -2], [5, -1], [5, 0], [4, -2], [6, -1], [6, 0],
-    [4, 2], [5, 1], [5, 2], [4, 3], [6, 1], [6, 2],
-    [-4, -3], [-5, -2], [-5, -1], [-4, -2], [-6, -2], [-6, -1],
-    [3, -4], [4, -3], [4, -4], [2, -5], [3, -5], [5, -3],
-    [-3, 5], [-4, 4], [-4, 5], [-2, 5], [-5, 4], [-5, 5],
-  ];
-
-  const picked: Array<{ readonly q: number; readonly r: number }> = [];
-  const used = new Set<string>(existingEnemyKeys);
-
-  for (const [dq, dr] of ringOffsets) {
-    if (picked.length >= count) break;
-    const q = clamp(homeQ + dq);
-    const r = clamp(homeR + dr);
-    const key = `${q},${r}`;
-    if (used.has(key) || playerOwnedKeys.has(key)) continue;
-    // 주성 2x2 직접 겹침 방지
-    if (Math.abs(q - homeQ) <= 2 && Math.abs(r - homeR) <= 2) continue;
-    used.add(key);
-    picked.push({ q, r });
-  }
-
-  return picked;
-}
+// (레거시 순간이동 확장 함수 pickNextAiExpansionTiles 제거 완료 — dispatchDongZhuoExpansionMarches 단일 규칙 사용)
 
 /**
  * 적군 AI 침공 목표·출발지 분산 선택 (매번 같은 좌표만 공격하지 않도록 최근/진행 중 타겟 제외 + 다방위 로테이션)
@@ -767,8 +728,8 @@ export function resolveAiRaidBattle(params: {
 }
 
 /**
- * 솔로 AI 피습/방어 전투 결과를 전보(BattleReportEntity)로 변환
- * - 하단 독 📜 전보 패널과 재접속 요약에 즉시 기록되도록 3회합 로그 + 텔레메트리 완비
+ * 동탁군 AI 피습/요격 전투를 실제 combat-v3 엔진(simulateBattleWithV3)으로 시뮬레이션해 전보 생성
+ * - 8회합 전투 로그 + 원소 폭발 + BattleReplayStage(v3 극장 다시 보기) 완벽 연동
  */
 export function buildSoloRaidBattleReport(params: {
   readonly raid: SoloAiRaidMarch;
@@ -793,59 +754,29 @@ export function buildSoloRaidBattleReport(params: {
     nowMs,
   } = params;
 
-  const defenderRemaining = Math.max(0, defenderTroopsBefore - outcome.defenderLoss);
-  const attackerRemaining = Math.max(0, raid.troopsCount - outcome.attackerLoss);
-
-  const atkDmg1 = Math.max(20, Math.round(outcome.defenderLoss * 0.45));
-  const defDmg1 = Math.max(20, Math.round(outcome.attackerLoss * 0.4));
-  const atkDmg2 = Math.max(20, outcome.defenderLoss - atkDmg1);
-  const defDmg2 = Math.max(20, outcome.attackerLoss - defDmg1);
-
-  const atkAfterR1 = Math.max(attackerRemaining, raid.troopsCount - defDmg1);
-  const defAfterR1 = Math.max(defenderRemaining, defenderTroopsBefore - atkDmg1);
-
-  const rounds: BattleRoundLog[] = [
-    {
-      round: 1,
-      actor: "ATTACKER",
-      generalName: `${raid.factionName} ${raid.commanderName}`,
-      targetName: defenderSquadName,
-      skillTriggered: isInterceptAmbush ? "행군 선봉 강행" : "전선 기습 돌격",
-      damage: atkDmg1,
-      healed: 0,
-      attackerTroopsAfter: raid.troopsCount,
-      defenderTroopsAfter: defAfterR1,
-      note: `${raid.targetLabel} (${raid.targetQ},${raid.targetR}) 방면으로 ${TROOP_LABELS[raid.troopType]} 부대 기습!`,
+  const v3Sim = simulateBattleWithV3({
+    seed: Math.abs((nowMs + raid.targetQ * 131 + raid.targetR * 17) % 1_000_000),
+    attacker: {
+      name: `${myPlayerName} · ${defenderSquadName}`,
+      troopType: defenderTroopType,
+      troops: Math.max(100, defenderTroopsBefore),
+      generals: [],
+      formation: "BALANCED",
+      morale: 100,
+      externalOffenseMult: outcome.defenderWon ? 1.15 : 0.92,
     },
-    {
-      round: 2,
-      actor: "DEFENDER",
-      generalName: defenderSquadName,
-      targetName: `${raid.commanderName} 선봉대`,
-      skillTriggered: isInterceptAmbush ? "중도 요격 매복" : "수비 진형 반격",
-      damage: defDmg1,
-      healed: 0,
-      attackerTroopsAfter: atkAfterR1,
-      defenderTroopsAfter: defAfterR1,
-      note: `${TROOP_LABELS[defenderTroopType]} 반격 (${outcome.counterNote})`,
+    defender: {
+      name: `${raid.factionName} ${raid.commanderName}`,
+      troopType: raid.troopType,
+      troops: Math.max(100, raid.troopsCount),
+      generals: [],
+      formation: "BALANCED",
+      morale: 100,
     },
-    {
-      round: 3,
-      actor: outcome.defenderWon ? "DEFENDER" : "ATTACKER",
-      generalName: outcome.defenderWon ? defenderSquadName : `${raid.factionName} ${raid.commanderName}`,
-      targetName: outcome.defenderWon ? `${raid.commanderName} 선봉대` : defenderSquadName,
-      skillTriggered: outcome.defenderWon ? "전선 격퇴 추격" : "방어선 돌파 점령",
-      damage: outcome.defenderWon ? defDmg2 : atkDmg2,
-      healed: 0,
-      attackerTroopsAfter: attackerRemaining,
-      defenderTroopsAfter: defenderRemaining,
-      note: outcome.defenderWon
-        ? `${raid.targetLabel} 방어 성공! 적군 ${raid.commanderName} 부대를 격퇴했습니다.`
-        : `${raid.targetLabel} 피습 함락! 적군 ${raid.commanderName} 부대가 전선을 돌파했습니다.`,
-    },
-  ];
+    isCitySiege: false,
+  });
 
-  const modeTag = isInterceptAmbush ? "[요격전]" : "[영토 피습]";
+  const modeTag = isInterceptAmbush ? "[요격전 · v3]" : "[영토 피습 · v3]";
   return {
     id: `solo-report-${nowMs}-${raid.id}`,
     attackerPlayerId: raid.rivalId,
@@ -857,38 +788,9 @@ export function buildSoloRaidBattleReport(params: {
     attackerLosses: outcome.attackerLoss,
     defenderLosses: outcome.defenderLoss,
     siegeDamage: outcome.defenderWon ? 0 : 120,
-    rounds,
+    rounds: v3Sim.rounds,
     summary: `${modeTag} ${raid.targetLabel} (${raid.targetQ},${raid.targetR}) · ${raid.factionName} ${raid.commanderName}전 — ${outcome.summary}`,
-    telemetry: {
-      totalRounds: rounds.length,
-      meritEarned: outcome.defenderWon ? 320 : 90,
-      attacker: {
-        name: `${raid.factionName} ${raid.commanderName}`,
-        allianceTag: "적군 AI",
-        formationCode: "SOLO_RAID",
-        formationName: `${TROOP_LABELS[raid.troopType]} 침공진`,
-        morale: 100,
-        initialTroops: raid.troopsCount,
-        remainingTroops: attackerRemaining,
-        losses: outcome.attackerLoss,
-        synergyNames: [raid.factionName],
-      },
-      defender: {
-        name: `${myPlayerName} · ${defenderSquadName}`,
-        allianceTag: "아군 방어",
-        formationCode: isInterceptAmbush ? "AMBUSH" : "GARRISON",
-        formationName: isInterceptAmbush
-          ? `${TROOP_LABELS[defenderTroopType]} 요격진`
-          : `${TROOP_LABELS[defenderTroopType]} 수비진`,
-        morale: 100,
-        initialTroops: defenderTroopsBefore,
-        remainingTroops: defenderRemaining,
-        losses: outcome.defenderLoss,
-        synergyNames: outcome.counterNote ? outcome.counterNote.split(" · ") : [],
-      },
-      units: [],
-      turns: [],
-    },
+    telemetry: v3Sim.telemetry,
     createdAt: new Date(nowMs).toISOString(),
   };
 }
