@@ -4554,7 +4554,8 @@ export function GameViewportClient({
               ].slice(0, 4));
             }}
             onJumpToLuoyang={() => {
-              setFocusCoord({ q: 60, r: 60, targetZoom: 1.0, nonce: Date.now() });
+              setWorldCameraCoord({ q: 60, r: 60 });
+              setFocusCoord({ q: 60, r: 60, nonce: Date.now() });
             }}
             onClose={() => setSiegeCampModalOpen(false)}
           />

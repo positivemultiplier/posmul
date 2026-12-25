@@ -14,6 +14,16 @@ export default function QaSimPage() {
   const [report, setReport] = useState<Season30v30QaReport | null>(() =>
     run30v30AiSeasonSimulation({ seed: 20261226, totalTicks: 72, agentsPerSide: 30 })
   );
+  const [batchSummary, setBatchSummary] = useState<{
+    readonly runs: number;
+    readonly blueWins: number;
+    readonly redWins: number;
+    readonly draws: number;
+    readonly totalCritical: number;
+    readonly totalWarnings: number;
+    readonly avgPathSuccessPct: number;
+    readonly totalDurationMs: number;
+  } | null>(null);
   const [copied, setCopied] = useState(false);
 
   const handleRun = (customSeed?: number) => {
@@ -25,6 +35,44 @@ export default function QaSimPage() {
       agentsPerSide,
     });
     setReport(next);
+    setCopied(false);
+  };
+
+  const handleRunBatch10 = () => {
+    let blueWins = 0;
+    let redWins = 0;
+    let draws = 0;
+    let totalCritical = 0;
+    let totalWarnings = 0;
+    let pathPctSum = 0;
+    let totalDurationMs = 0;
+    let lastReport: Season30v30QaReport | null = null;
+    for (let i = 0; i < 10; i++) {
+      const r = run30v30AiSeasonSimulation({
+        seed: seed + i * 7919,
+        totalTicks,
+        agentsPerSide,
+      });
+      if (r.winner === "BLUE") blueWins += 1;
+      else if (r.winner === "RED") redWins += 1;
+      else draws += 1;
+      totalCritical += r.criticalCount;
+      totalWarnings += r.warningCount;
+      pathPctSum += r.pathSuccessRatePct;
+      totalDurationMs += r.durationMs;
+      lastReport = r;
+    }
+    if (lastReport) setReport(lastReport);
+    setBatchSummary({
+      runs: 10,
+      blueWins,
+      redWins,
+      draws,
+      totalCritical,
+      totalWarnings,
+      avgPathSuccessPct: Math.round((pathPctSum / 10) * 10) / 10,
+      totalDurationMs,
+    });
     setCopied(false);
   };
 
@@ -121,8 +169,28 @@ export default function QaSimPage() {
             >
               랜덤 시드
             </button>
+            <button
+              type="button"
+              onClick={handleRunBatch10}
+              className="rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-3 py-2 text-xs font-black text-emerald-200 hover:bg-emerald-500/25"
+            >
+              10연속 배치 QA
+            </button>
           </div>
         </section>
+
+        {batchSummary && (
+          <section className="rounded-2xl border border-emerald-500/35 bg-emerald-950/35 p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-black text-emerald-200">
+                10연속 다중 시드 스트레스 테스트 ({batchSummary.runs * agentsPerSide * 2} AI-시즌 검증 완료 · {batchSummary.totalDurationMs}ms)
+              </span>
+              <span className="text-emerald-300">
+                승률 밸런스: 청군 {batchSummary.blueWins}승 / 적군 {batchSummary.redWins}승 / 무승부 {batchSummary.draws} · 평균 A* 성공률 {batchSummary.avgPathSuccessPct}% · 치명 오류 {batchSummary.totalCritical}건 · 경고 {batchSummary.totalWarnings}건
+              </span>
+            </div>
+          </section>
+        )}
 
         {report && (
           <>
