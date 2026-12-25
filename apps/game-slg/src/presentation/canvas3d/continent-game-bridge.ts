@@ -153,14 +153,15 @@ export function buildMarchContinentRoute(
   targetQ: number,
   targetR: number,
   biome: SeasonBiomeConfig,
-  mapSize = LEGACY_GAME_MAP_SIZE
+  mapSize = LEGACY_GAME_MAP_SIZE,
+  blockedTileKeys?: ReadonlySet<string>
 ): ContinentPathResult {
   const [rawStartGx, rawStartGz] = gameCoordToContinent(originQ, originR, mapSize);
   const [rawGoalGx, rawGoalGz] = gameCoordToContinent(targetQ, targetR, mapSize);
   const [startGx, startGz] = findNearestPassableContinentTile(rawStartGx, rawStartGz, biome);
   const [goalGx, goalGz] = findNearestPassableContinentTile(rawGoalGx, rawGoalGz, biome);
 
-  const route = findContinentPath(startGx, startGz, goalGx, goalGz, biome, 6000);
+  const route = findContinentPath(startGx, startGz, goalGx, goalGz, biome, 6000, blockedTileKeys);
   if (route.ok && route.path.length >= 2) {
     return route;
   }

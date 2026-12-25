@@ -223,9 +223,9 @@ const OWNER_DOT: Record<AllianceOwner, string> = {
 };
 
 function zoomDistToTier(dist: number): { readonly tier: MapZoomTier; readonly zoom: number } {
-  if (dist >= 130) return { tier: "WORLD_ATLAS", zoom: 0.30 };
-  if (dist >= 82) return { tier: "STRATEGIC", zoom: 0.50 };
-  if (dist >= 44) return { tier: "DEFAULT", zoom: 1.0 };
+  if (dist >= 73) return { tier: "WORLD_ATLAS", zoom: 0.30 };
+  if (dist >= 56) return { tier: "STRATEGIC", zoom: 0.50 };
+  if (dist >= 34) return { tier: "DEFAULT", zoom: 1.0 };
   return { tier: "CLOSE", zoom: 1.55 };
 }
 
@@ -340,6 +340,16 @@ export function ContinentWorldCanvas({
       readonly clashEndMs: number;
       readonly returnEndMs: number;
       resolved: boolean;
+    }>
+  >([]);
+  // 천하결전 공성 벤치마크: 관문/도시 공성 시 주변 동탁 야전 수비군이 성문으로 붉은 단방향 화살표로 합류
+  const activeSiegeReinforcementsRef = useRef<
+    Array<{
+      readonly id: string;
+      readonly label: string;
+      readonly path: ReadonlyArray<readonly [number, number]>;
+      readonly startMs: number;
+      readonly endMs: number;
     }>
   >([]);
   const triggeredCutinIdsRef = useRef<Set<string>>(new Set());
@@ -662,11 +672,24 @@ export function ContinentWorldCanvas({
               flipX: b.phaseOffset % 2 >= 1,
             }));
 
+          // 지형지물(거마·적 요충지) 장애물 셋 구축 → A* 단방향 화살표 우회 경로 탐색
+          const blockedTileKeys = new Set<string>();
+          const obstacleSigParts: string[] = [];
+          for (const st of tacticalStructuresRef.current) {
+            if (st.kind === "CHEVAUX" || (st.kind === "KEYPOINT" && st.owner === "ENEMY")) {
+              const [ogx, ogz] = gameCoordToContinent(st.q, st.r, mapSize);
+              const tileKey = `${Math.round(ogx)},${Math.round(ogz)}`;
+              blockedTileKeys.add(tileKey);
+              obstacleSigParts.push(tileKey);
+            }
+          }
+          const obstacleSig = obstacleSigParts.length > 0 ? obstacleSigParts.sort().join("|") : "0";
+
           // 60fps Ground-Locked Marches & Bandit Raids (exact same frame & viewProj as WebGL2 terrain!)
           const liveMarches: HybridMarchRenderInput[] = [];
           for (const m of activeMarchesRef.current) {
             if (m.status !== "MARCHING") continue;
-            const key = `smooth:${biomeId}:${m.originQ},${m.originR}->${m.targetQ},${m.targetR}`;
+            const key = `smooth:${biomeId}:${obstacleSig}:${m.originQ},${m.originR}->${m.targetQ},${m.targetR}`;
             let path = routeCacheRef.current.get(key);
             if (!path) {
               const built = buildMarchContinentRoute(
@@ -675,7 +698,8 @@ export function ContinentWorldCanvas({
                 m.targetQ,
                 m.targetR,
                 biomeConfig,
-                mapSize
+                mapSize,
+                blockedTileKeys.size > 0 ? blockedTileKeys : undefined
               );
               path = smoothContinentPath(built.path);
               if (routeCacheRef.current.size > 160) routeCacheRef.current.clear();
@@ -738,7 +762,40 @@ export function ContinentWorldCanvas({
             });
           }
 
-          // 60fps Actual A* Preview Path for selected target tile (no straight-line drift!)
+          // 동탁 공성 수비군 합류 (붉은 단방향 화살표로 성문 집결)
+          if (activeSiegeReinforcementsRef.current.length > 0) {
+            const aliveReinforcements = activeSiegeReinforcementsRef.current.filter((r) => nowMs < r.endMs);
+            activeSiegeReinforcementsRef.current = aliveReinforcements;
+            for (const reinf of aliveReinforcements) {
+              const pos = interpolateMarchAlongPath(
+                reinf.path,
+                {
+                  departedAt: new Date(reinf.startMs).toISOString(),
+                  arrivesAt: new Date(reinf.endMs).toISOString(),
+                  battleEndsAt: new Date(reinf.endMs).toISOString(),
+                },
+                nowMs
+              );
+              liveMarches.push({
+                id: reinf.id,
+                isMine: false,
+                commanderName: reinf.label,
+                troopType: "SHIELD",
+                gx: pos.gx,
+                gz: pos.gz,
+                nextGx: pos.nextGx,
+                nextGz: pos.nextGz,
+                traveledPath: pos.traveledPath,
+                remainingPath: pos.remainingPath,
+                progress: pos.progress,
+                isBattling: false,
+                skillCallout: null,
+                remainingSeconds: Math.max(1, pos.remainingSeconds),
+              });
+            }
+          }
+
+          // 60fps Actual A* Preview Path for selected target tile (obstacle-avoiding single-direction arrow)
           let livePreviewPath: ReadonlyArray<readonly [number, number]> | undefined;
           const selTarget = selectedTargetCoordRef.current;
           if (selTarget) {
@@ -755,7 +812,7 @@ export function ContinentWorldCanvas({
             }
             if (bestOrigin && bestDist > 0.5) {
               const origCoord = continentToGameCoord(bestOrigin[0], bestOrigin[1], mapSize);
-              const pKey = `preview:${biomeId}:${origCoord.q},${origCoord.r}->${selTarget.q},${selTarget.r}`;
+              const pKey = `preview:${biomeId}:${obstacleSig}:${origCoord.q},${origCoord.r}->${selTarget.q},${selTarget.r}`;
               let cachedPrev = routeCacheRef.current.get(pKey);
               if (!cachedPrev) {
                 const builtPrev = buildMarchContinentRoute(
@@ -764,7 +821,8 @@ export function ContinentWorldCanvas({
                   selTarget.q,
                   selTarget.r,
                   biomeConfig,
-                  mapSize
+                  mapSize,
+                  blockedTileKeys.size > 0 ? blockedTileKeys : undefined
                 );
                 cachedPrev = smoothContinentPath(builtPrev.path);
                 if (routeCacheRef.current.size > 160) routeCacheRef.current.clear();
@@ -923,13 +981,13 @@ export function ContinentWorldCanvas({
     if (!zoomCommand || !engine) return;
     const cur = engine.getZoomDistance();
     if (zoomCommand.toggleStrategic) {
-      engine.setZoomDistance(cur >= 96 ? 32 : 104);
+      engine.setZoomDistance(cur >= 56 ? 28 : 64);
     } else if (zoomCommand.delta && zoomCommand.delta > 1) {
       engine.setZoomDistance(cur * 0.78);
     } else if (zoomCommand.delta && zoomCommand.delta < 1) {
       engine.setZoomDistance(cur * 1.28);
     } else if (zoomCommand.targetZoom) {
-      const targetDist = Math.max(20, Math.min(142, 36 / Math.max(0.25, zoomCommand.targetZoom)));
+      const targetDist = Math.max(18, Math.min(78, 34 / Math.max(0.25, zoomCommand.targetZoom)));
       engine.setZoomDistance(targetDist);
     }
   }, [zoomCommand]);
@@ -948,7 +1006,7 @@ export function ContinentWorldCanvas({
   }, [telemetry.zoomStage, biomeId, cameraCoord]);
 
   // 5) Real-time 2.5D A* March Animation & combat-v3 Clash Burst Projector (idle-aware ~8 Hz sync)
-  // Dedicated 60fps animation driver: keeps marching squads, flowing chevrons, & A* preview silky-smooth even when camera is still
+  // Dedicated 60fps animation driver: keeps marching squads, single-direction arrows, siege recalls, & A* preview silky-smooth
   useEffect(() => {
     let rafId = 0;
     const tick = () => {
@@ -956,8 +1014,9 @@ export function ContinentWorldCanvas({
       if (engine) {
         const hasActiveMarch = activeMarchesRef.current.some((m) => m.status === "MARCHING");
         const hasActiveRaid = activeBanditRaidsRef.current.length > 0;
+        const hasSiegeRecall = activeSiegeReinforcementsRef.current.length > 0;
         const hasPreview = selectedTargetCoordRef.current !== null;
-        if (hasActiveMarch || hasActiveRaid || hasPreview) {
+        if (hasActiveMarch || hasActiveRaid || hasSiegeRecall || hasPreview) {
           engine.requestRedraw();
         }
       }
@@ -1288,8 +1347,55 @@ export function ContinentWorldCanvas({
 
   const handleDiamondWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     if (e.deltaY < 0) {
-      engineRef.current?.setZoomDistance(118);
+      engineRef.current?.setZoomDistance(66);
     }
+  };
+
+  // 공성 시 동탁 야전 수비군이 4성문으로 붉은 단방향 화살표로 합류하는 연출 (천하결전 벤치마크)
+  const handleSiegeGateWithReinforcements = (gateId: string, damage: number) => {
+    const targetGate = seasonGatesRef.current.find((g) => g.id === gateId);
+    if (targetGate) {
+      const now = Date.now();
+      const biomeConfig = SEASON_BIOMES[biomeId];
+      const blocked = new Set<string>();
+      for (const st of tacticalStructuresRef.current) {
+        if (st.kind === "CHEVAUX") {
+          const [ogx, ogz] = gameCoordToContinent(st.q, st.r, mapSize);
+          blocked.add(`${Math.round(ogx)},${Math.round(ogz)}`);
+        }
+      }
+      const offsets: ReadonlyArray<readonly [number, number, string]> = [
+        [-7, -5, "동탁 서북 수비군 합류"],
+        [8, -4, "동탁 동북 수비군 합류"],
+        [-5, 7, "동탁 남측 수비군 합류"],
+      ];
+      const targetGame = continentToGameCoord(targetGate.gx, targetGate.gz, mapSize);
+      const spawned = offsets.map(([dx, dz, label], idx) => {
+        const origGame = continentToGameCoord(targetGate.gx + dx, targetGate.gz + dz, mapSize);
+        const built = buildMarchContinentRoute(
+          origGame.q,
+          origGame.r,
+          targetGame.q,
+          targetGame.r,
+          biomeConfig,
+          mapSize,
+          blocked.size > 0 ? blocked : undefined
+        );
+        return {
+          id: `siege-reinf-${gateId}-${now}-${idx}`,
+          label,
+          path: smoothContinentPath(built.path),
+          startMs: now + idx * 220,
+          endMs: now + 4200 + idx * 220,
+        };
+      });
+      activeSiegeReinforcementsRef.current = [
+        ...activeSiegeReinforcementsRef.current.filter((r) => now < r.endMs),
+        ...spawned,
+      ];
+      engineRef.current?.requestRedraw();
+    }
+    onSiegeGate?.(gateId, damage);
   };
 
   const handleToggleFilterKind = (kind: HybridResourceKind) => {
@@ -1633,7 +1739,7 @@ export function ContinentWorldCanvas({
         coreCapturedBySide={coreCapturedBySide}
         graphicsQuality={graphicsQuality}
         onCycleGraphicsQuality={() => setGraphicsQuality((prev) => cycleGraphicsQuality(prev))}
-        onSiegeGate={onSiegeGate}
+        onSiegeGate={handleSiegeGateWithReinforcements}
         onDeclareGateRally={onDeclareGateRally}
         onSelectRally={onSelectRally}
         onOpenSeason3DayWar={onOpenSeason3DayWar}

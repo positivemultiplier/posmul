@@ -95,4 +95,17 @@ describe("Phase A (P0): Continent A* Pathfinder & Anti-Griefing Gate Rules", () 
     const blocked = findContinentPath(420, 420, 420, mountainGz, biome);
     expect(blocked.ok).toBe(false);
   });
+
+  it("detours around tactical field obstacles (거마/적 요충지) passed via blockedTileKeys", () => {
+    // Open plains west of Luoyang: (460, 512) -> (468, 512), place a vertical wall of 거마 at gx=464 (gz=510..514)
+    const wall = new Set<string>(["464,510", "464,511", "464,512", "464,513", "464,514"]);
+    const result = findContinentPath(460, 512, 468, 512, biome, 9000, wall);
+    expect(result.ok).toBe(true);
+    expect(result.path.length).toBeGreaterThanOrEqual(9);
+    expect(result.path.some(([, gz]) => gz !== 512)).toBe(true);
+
+    for (const [gx, gz] of result.path) {
+      expect(wall.has(`${gx},${gz}`)).toBe(false);
+    }
+  });
 });

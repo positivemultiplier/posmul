@@ -223,7 +223,8 @@ export function findContinentPath(
   goalGx: number,
   goalGz: number,
   biome: SeasonBiomeConfig,
-  maxNodes = 9000
+  maxNodes = 9000,
+  blockedTileKeys?: ReadonlySet<string>
 ): ContinentPathResult {
   const emptyOverrides = new Map<number, AllianceOwner>();
   const startTile = getTileInfo(startGx, startGz, biome, emptyOverrides);
@@ -269,6 +270,14 @@ export function findContinentPath(
     const k = encode(x, z);
     const cached = passableCache.get(k);
     if (cached) return cached;
+    const isGoal = x === goalGx && z === goalGz;
+    const isStart = x === startGx && z === startGz;
+    // Avoid blocking field obstacles (거마/적 요충지) unless targeting them directly
+    if (!isGoal && !isStart && blockedTileKeys && blockedTileKeys.has(`${x},${z}`)) {
+      const blockedInfo = { passable: false, costMult: 99 };
+      passableCache.set(k, blockedInfo);
+      return blockedInfo;
+    }
     const t = getTileInfo(x, z, biome, emptyOverrides);
     const info = {
       passable: t.passable,

@@ -17,7 +17,7 @@ export type TileStructureKind =
 export const CONTINENT_GRID_COUNT = 1024; // 1,024 x 1,024 = 1,048,576 tiles (104만 칸)
 export const TILE_WORLD_SIZE = 2.0;
 export const CONTINENT_WORLD_SIZE = CONTINENT_GRID_COUNT * TILE_WORLD_SIZE; // 2048.0
-export const STREAM_PATCH_TILES = 84; // Active GPU streaming window = 84x84 tiles around camera
+export const STREAM_PATCH_TILES = 112; // Active GPU streaming window = 112x112 tiles (prevents side-tile clipping on zoom-out)
 
 export interface SeasonBiomeConfig {
   readonly id: SeasonBiomeId;

@@ -333,7 +333,7 @@ export function renderHybridSpriteLayer(
 
   // 1) Landmarks (5x5 Capitals, 3x3 Fortresses, 2x2 Bridges) — exact 4-corner footprint projection
   for (const lm of CONTINENT_LANDMARKS) {
-    if (Math.abs(lm.gx - cam.cameraGx) > 48 || Math.abs(lm.gz - cam.cameraGz) > 48) continue;
+    if (Math.abs(lm.gx - cam.cameraGx) > 66 || Math.abs(lm.gz - cam.cameraGz) > 66) continue;
     const isCapital = lm.kind === "CAPITAL";
     const isBridge = lm.kind === "BRIDGE";
     const isBuff = !isCapital && !isBridge && lm.id.includes("mid");
@@ -382,7 +382,7 @@ export function renderHybridSpriteLayer(
 
   // 2) Season Gates (2x2 Chokepoint Fortresses occupying [gx..gx+1]x[gz..gz+1])
   for (const gate of gates) {
-    if (Math.abs(gate.gx - cam.cameraGx) > 44 || Math.abs(gate.gz - cam.cameraGz) > 44) continue;
+    if (Math.abs(gate.gx - cam.cameraGx) > 64 || Math.abs(gate.gz - cam.cameraGz) > 64) continue;
     const proj = projectFootprintQuad(
       engine,
       gate.gx,
@@ -418,7 +418,7 @@ export function renderHybridSpriteLayer(
 
   // 3) Player & AI Main Castles (2x2 footprint [gx..gx+1]x[gz..gz+1], flush to all 4 tile corners)
   for (const pc of playerCastles) {
-    if (Math.abs(pc.gx - cam.cameraGx) > 44 || Math.abs(pc.gz - cam.cameraGz) > 44) continue;
+    if (Math.abs(pc.gx - cam.cameraGx) > 64 || Math.abs(pc.gz - cam.cameraGz) > 64) continue;
     const proj = projectFootprintQuad(
       engine,
       pc.gx,
@@ -456,7 +456,7 @@ export function renderHybridSpriteLayer(
 
   // 4) Deterministic 1x1 Resource Tiles (Full 12-asset 4x3 tier set + filtered level number display)
   if (showResources) {
-    const scanRadius = Math.min(36, Math.max(16, Math.ceil(cam.zoomDistance * 0.78)));
+    const scanRadius = Math.min(48, Math.max(20, Math.ceil(cam.zoomDistance * 0.92)));
     const minGx = Math.max(0, cam.cameraGx - scanRadius);
     const maxGx = Math.min(CONTINENT_GRID_COUNT - 1, cam.cameraGx + scanRadius);
     const minGz = Math.max(0, cam.cameraGz - scanRadius);
@@ -894,9 +894,9 @@ export function renderHybridSpriteLayer(
     }
   }
 
-  // Pass A1.8: 《삼국지: 천하결전》 S1 10주 3중 동심원 경계선 & 주명 워터마크 (60fps 지형 밀착)
+  // Pass A1.8: 《삼국지: 천하결전》 S1 10주 3중 동심원 경계선, 120×120 전장 테두리, 4성문 공성 마커 & 주명 워터마크 (60fps 지형 밀착)
   const nowMs = options.nowMs ?? Date.now();
-  if (cam.zoomDistance >= 24 && cam.zoomDistance <= 128) {
+  if (cam.zoomDistance >= 18 && cam.zoomDistance <= 76) {
     const drawRing = (radiusTiles: number, stroke: string, dash: number[], lineW: number) => {
       const segs = 72;
       ctx.save();
@@ -927,28 +927,97 @@ export function renderHybridSpriteLayer(
     drawRing(14.5, "rgba(251, 191, 36, 0.42)", [8, 6], 1.8);
     drawRing(32.2, "rgba(52, 211, 153, 0.36)", [10, 7], 1.6);
 
-    if (cam.zoomDistance >= 42) {
-      const provinceLabels: ReadonlyArray<readonly [string, number, number, string]> = [
-        ["사예 · 낙양", 512, 512, "rgba(253, 224, 71, 0.72)"],
-        ["기주", 528, 489, "rgba(167, 243, 208, 0.62)"],
-        ["예주", 528, 534, "rgba(167, 243, 208, 0.62)"],
-        ["옹주", 487, 512, "rgba(167, 243, 208, 0.62)"],
-        ["유주", 512, 466, "rgba(191, 219, 254, 0.58)"],
-        ["청주", 553, 484, "rgba(191, 219, 254, 0.58)"],
-        ["서주", 553, 539, "rgba(191, 219, 254, 0.58)"],
-        ["양주", 512, 557, "rgba(191, 219, 254, 0.58)"],
-        ["익주", 470, 539, "rgba(191, 219, 254, 0.58)"],
-        ["량주", 470, 484, "rgba(191, 219, 254, 0.58)"],
+    // 60fps Ground-Locked S1 120x120 Active Playable Perimeter (replaces floating SVG polyline!)
+    const s1Corners: ReadonlyArray<readonly [number, number]> = [
+      [452, 452],
+      [571, 452],
+      [571, 571],
+      [452, 571],
+      [452, 452],
+    ];
+    ctx.save();
+    ctx.beginPath();
+    let borderStarted = false;
+    for (let i = 0; i < s1Corners.length - 1; i++) {
+      const [x0, z0] = s1Corners[i];
+      const [x1, z1] = s1Corners[i + 1];
+      for (let s = 0; s <= 12; s++) {
+        const t = s / 12;
+        const p = engine.projectTilePoint(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, 0.15);
+        if (!p.visible) {
+          borderStarted = false;
+          continue;
+        }
+        if (!borderStarted) {
+          ctx.moveTo(p.x, p.y);
+          borderStarted = true;
+        } else {
+          ctx.lineTo(p.x, p.y);
+        }
+      }
+    }
+    ctx.setLineDash([10, 6]);
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
+    ctx.stroke();
+    ctx.restore();
+
+    // 4성문 공성 마커 (동문·서문·남문·북문 — 천하결전 1:52~1:58 공성 시스템 벤치마크)
+    if (cam.zoomDistance <= 52) {
+      const gateOffsets: ReadonlyArray<readonly [string, number, number]> = [
+        ["북문", 0, -3.2],
+        ["남문", 0, 3.2],
+        ["서문", -3.2, 0],
+        ["동문", 3.2, 0],
       ];
       ctx.save();
-      const wmFont = Math.max(13, Math.min(22, Math.round(cam.zoomDistance * 0.24)));
+      ctx.font = "700 9.5px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const lm of CONTINENT_LANDMARKS) {
+        if (lm.kind !== "CAPITAL") continue;
+        if (Math.abs(lm.gx - cam.cameraGx) > 36 || Math.abs(lm.gz - cam.cameraGz) > 36) continue;
+        for (const [gName, dx, dz] of gateOffsets) {
+          const gp = engine.projectTilePoint(lm.gx + dx, lm.gz + dz, 0.2);
+          if (!gp.visible || gp.x < -40 || gp.x > cssW + 40 || gp.y < -30 || gp.y > cssH + 30) continue;
+          const bw = 30;
+          const bh = 14;
+          ctx.fillStyle = "rgba(28, 25, 23, 0.86)";
+          ctx.strokeStyle = "rgba(251, 191, 36, 0.72)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(gp.x - bw * 0.5, gp.y - bh * 0.5, bw, bh, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#fde68a";
+          ctx.fillText(gName, gp.x, gp.y + 0.5);
+        }
+      }
+      ctx.restore();
+    }
+
+    if (cam.zoomDistance >= 36) {
+      const provinceLabels: ReadonlyArray<readonly [string, number, number, string]> = [
+        ["사예 · 낙양", 512, 512, "rgba(253, 224, 71, 0.76)"],
+        ["기주", 528, 489, "rgba(167, 243, 208, 0.68)"],
+        ["예주", 528, 534, "rgba(167, 243, 208, 0.68)"],
+        ["옹주", 487, 512, "rgba(167, 243, 208, 0.68)"],
+        ["유주", 512, 466, "rgba(191, 219, 254, 0.64)"],
+        ["청주", 553, 484, "rgba(191, 219, 254, 0.64)"],
+        ["서주", 553, 539, "rgba(191, 219, 254, 0.64)"],
+        ["양주", 512, 557, "rgba(191, 219, 254, 0.64)"],
+        ["익주", 470, 539, "rgba(191, 219, 254, 0.64)"],
+        ["량주", 470, 484, "rgba(191, 219, 254, 0.64)"],
+      ];
+      ctx.save();
+      const wmFont = Math.max(13, Math.min(20, Math.round(cam.zoomDistance * 0.28)));
       ctx.font = `800 ${wmFont}px ui-serif, Georgia, serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       for (const [name, pgx, pgz, color] of provinceLabels) {
         const p = engine.projectTilePoint(pgx, pgz, 0.2);
         if (!p.visible || p.x < -80 || p.x > cssW + 80 || p.y < -40 || p.y > cssH + 40) continue;
-        ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+        ctx.fillStyle = "rgba(0, 0, 0, 0.58)";
         ctx.fillText(name, p.x + 1.2, p.y - tileH * 0.9 + 1.2);
         ctx.fillStyle = color;
         ctx.fillText(name, p.x, p.y - tileH * 0.9);
@@ -967,89 +1036,115 @@ export function renderHybridSpriteLayer(
     return out;
   };
 
-  // Helper: draw flowing directional chevrons along a screen-space polyline
-  const drawFlowingChevrons = (
+  // Cheonha-style crisp single-direction tactical arrow (1:46~1:58 benchmark):
+  // Clean solid path avoiding obstacles + single sharp directional arrowhead at destination + subtle traveling glint
+  const drawCheonhaSingleArrow = (
     screenPts: ReadonlyArray<ScreenPt>,
-    color: string,
-    spacingPx: number,
-    phasePx: number
+    coreColor: string,
+    glowColor: string,
+    isPreview: boolean
   ) => {
     if (screenPts.length < 2) return;
-    ctx.save();
-    ctx.fillStyle = color;
-    ctx.strokeStyle = "rgba(15, 23, 42, 0.85)";
-    ctx.lineWidth = 1.4;
-    let accum = 0;
-    let nextMark = phasePx % spacingPx;
-    for (let i = 1; i < screenPts.length; i++) {
-      const a = screenPts[i - 1];
-      const b = screenPts[i];
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const len = Math.hypot(dx, dy);
-      if (len < 1e-3) continue;
-      const angle = Math.atan2(dy, dx);
-      while (nextMark <= accum + len) {
-        const t = (nextMark - accum) / len;
-        const mx = a.x + dx * t;
-        const my = a.y + dy * t;
-        ctx.save();
-        ctx.translate(mx, my);
-        ctx.rotate(angle);
-        ctx.beginPath();
-        ctx.moveTo(5.5, 0);
-        ctx.lineTo(-3.5, -3.6);
-        ctx.lineTo(-1.6, 0);
-        ctx.lineTo(-3.5, 3.6);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-        nextMark += spacingPx;
+    const tip = screenPts[screenPts.length - 1];
+    let prev = screenPts[screenPts.length - 2];
+    for (let i = screenPts.length - 2; i >= 0; i--) {
+      if (Math.hypot(tip.x - screenPts[i].x, tip.y - screenPts[i].y) >= 3) {
+        prev = screenPts[i];
+        break;
       }
-      accum += len;
     }
+    const endAngle = Math.atan2(tip.y - prev.y, tip.x - prev.x);
+    const headLen = isPreview ? 12 : 14;
+    const headWing = isPreview ? 5.5 : 6.4;
+
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    // 1) Dark ground shadow / outline for maximum readability over grass & mountains
+    ctx.beginPath();
+    ctx.moveTo(screenPts[0].x, screenPts[0].y);
+    for (let i = 1; i < screenPts.length; i++) ctx.lineTo(screenPts[i].x, screenPts[i].y);
+    ctx.strokeStyle = "rgba(9, 13, 22, 0.78)";
+    ctx.lineWidth = isPreview ? 4.4 : 5.0;
+    ctx.stroke();
+
+    // 2) Crisp solid tactical line (or subtle long dash for preview)
+    ctx.strokeStyle = coreColor;
+    ctx.lineWidth = isPreview ? 2.2 : 2.6;
+    if (isPreview) {
+      ctx.setLineDash([12, 5]);
+      ctx.lineDashOffset = -((nowMs * 0.03) % 17);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 3) Subtle traveling light pulse moving along the path toward the single arrowhead
+    let totalLen = 0;
+    for (let i = 1; i < screenPts.length; i++) {
+      totalLen += Math.hypot(screenPts[i].x - screenPts[i - 1].x, screenPts[i].y - screenPts[i - 1].y);
+    }
+    if (totalLen > 18) {
+      const pulseDist = (nowMs * 0.09) % totalLen;
+      let acc = 0;
+      for (let i = 1; i < screenPts.length; i++) {
+        const a = screenPts[i - 1];
+        const b = screenPts[i];
+        const seg = Math.hypot(b.x - a.x, b.y - a.y);
+        if (acc + seg >= pulseDist && seg > 1e-3) {
+          const t = (pulseDist - acc) / seg;
+          const px = a.x + (b.x - a.x) * t;
+          const py = a.y + (b.y - a.y) * t;
+          ctx.fillStyle = glowColor;
+          ctx.beginPath();
+          ctx.arc(px, py, 3.0, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        }
+        acc += seg;
+      }
+    }
+
+    // 4) Single crisp directional arrowhead at destination tip pointing strictly in travel direction
+    ctx.save();
+    ctx.translate(tip.x, tip.y);
+    ctx.rotate(endAngle);
+    ctx.beginPath();
+    ctx.moveTo(2, 0);
+    ctx.lineTo(-headLen, -headWing);
+    ctx.lineTo(-headLen * 0.72, 0);
+    ctx.lineTo(-headLen, headWing);
+    ctx.closePath();
+    ctx.fillStyle = coreColor;
+    ctx.strokeStyle = "rgba(9, 13, 22, 0.9)";
+    ctx.lineWidth = 1.4;
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
     ctx.restore();
   };
 
-  // Pass D1: 60fps Selected-Tile A* Preview Path (ground-hugging, zero lag)
+  // Pass D1: 60fps Selected-Tile Obstacle-Avoiding A* Preview Arrow (ground-locked)
   const previewPath = options.previewPath;
   if (previewPath && previewPath.length >= 2) {
     const prevPts = projectPolyline(previewPath, 0.14);
     if (prevPts.length >= 2) {
-      ctx.save();
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      ctx.moveTo(prevPts[0].x, prevPts[0].y);
-      for (let i = 1; i < prevPts.length; i++) ctx.lineTo(prevPts[i].x, prevPts[i].y);
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.72)";
-      ctx.lineWidth = 5.5;
-      ctx.stroke();
-      ctx.setLineDash([8, 6]);
-      ctx.lineDashOffset = -((nowMs * 0.032) % 14);
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.94)";
-      ctx.lineWidth = 2.6;
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
-
-      drawFlowingChevrons(prevPts, "#7dd3fc", 34, (nowMs * 0.042) % 34);
+      drawCheonhaSingleArrow(prevPts, "#38bdf8", "#e0f2fe", true);
     }
   }
 
-  // Pass D2 & E: 60fps Ground-Locked March Trails + Marching Squad Sprites (100% locked to WebGL2 frame)
+  // Pass D2 & E: 60fps Ground-Locked March Arrows + Marching Squad Sprites (100% locked to WebGL2 frame)
   const marches = options.marches ?? [];
   if (marches.length > 0) {
     const baseSquadSize = Math.max(46, Math.min(114, Math.round(tileW * 1.1)));
 
-    // First draw all march trails underneath all marching units
+    // First draw all single-direction tactical arrows underneath marching units
     for (const m of marches) {
-      const mainColor = m.isMine ? "#fbbf24" : "#fb7185";
-      const chevronColor = m.isMine ? "#fef08a" : "#fecdd3";
-      const tailColor = m.isMine ? "rgba(251, 191, 36, 0.28)" : "rgba(244, 63, 94, 0.28)";
+      const mainColor = m.isMine ? "#22c55e" : "#ef4444";
+      const glowColor = m.isMine ? "#bbf7d0" : "#fecaca";
+      const tailColor = m.isMine ? "rgba(34, 197, 94, 0.24)" : "rgba(239, 68, 68, 0.24)";
 
-      // 1) Faint traveled trail behind unit
+      // 1) Faint traveled tail behind unit
       if (m.traveledPath.length >= 2) {
         const tPts = projectPolyline(m.traveledPath, 0.1);
         if (tPts.length >= 2) {
@@ -1060,46 +1155,28 @@ export function renderHybridSpriteLayer(
           ctx.moveTo(tPts[0].x, tPts[0].y);
           for (let i = 1; i < tPts.length; i++) ctx.lineTo(tPts[i].x, tPts[i].y);
           ctx.strokeStyle = tailColor;
-          ctx.lineWidth = 2.2;
-          ctx.setLineDash([4, 5]);
+          ctx.lineWidth = 1.8;
           ctx.stroke();
           ctx.restore();
         }
       }
 
-      // 2) Bright active remaining path starting right at unit feet -> destination
+      // 2) Single-direction solid arrow from unit feet -> destination (avoiding mountains/chevaux)
       if (m.remainingPath.length >= 2) {
         const rPts = projectPolyline(m.remainingPath, 0.14);
         if (rPts.length >= 2) {
-          ctx.save();
-          ctx.lineCap = "round";
-          ctx.lineJoin = "round";
-          ctx.beginPath();
-          ctx.moveTo(rPts[0].x, rPts[0].y);
-          for (let i = 1; i < rPts.length; i++) ctx.lineTo(rPts[i].x, rPts[i].y);
-          ctx.strokeStyle = "rgba(15, 23, 42, 0.78)";
-          ctx.lineWidth = 6.2;
-          ctx.stroke();
-          ctx.strokeStyle = mainColor;
-          ctx.lineWidth = 3.0;
-          ctx.setLineDash([10, 5]);
-          ctx.lineDashOffset = -((nowMs * 0.045) % 15);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.restore();
+          drawCheonhaSingleArrow(rPts, mainColor, glowColor, false);
 
-          drawFlowingChevrons(rPts, chevronColor, 30, (nowMs * 0.055) % 30);
-
-          // Destination ground target pulse ring
+          // Subtle target ring at destination
           const dest = rPts[rPts.length - 1];
-          const pulse = 0.75 + 0.25 * Math.sin(nowMs * 0.008);
+          const pulse = 0.8 + 0.2 * Math.sin(nowMs * 0.008);
           ctx.save();
           ctx.beginPath();
-          ctx.ellipse(dest.x, dest.y, 12 * pulse, 6.2 * pulse, 0, 0, Math.PI * 2);
-          ctx.fillStyle = m.isMine ? "rgba(251, 191, 36, 0.22)" : "rgba(244, 63, 94, 0.24)";
+          ctx.ellipse(dest.x, dest.y, 10.5 * pulse, 5.4 * pulse, 0, 0, Math.PI * 2);
+          ctx.fillStyle = m.isMine ? "rgba(34, 197, 94, 0.16)" : "rgba(239, 68, 68, 0.2)";
           ctx.fill();
           ctx.strokeStyle = mainColor;
-          ctx.lineWidth = 1.8;
+          ctx.lineWidth = 1.5;
           ctx.stroke();
           ctx.restore();
         }

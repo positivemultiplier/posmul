@@ -38,7 +38,7 @@ export interface ContinentStrategicOverlayProps {
 
 export function ContinentStrategicOverlay({
   zoomStage,
-  borderPolyline,
+  borderPolyline: _borderPolyline,
   projectedGates,
   projectedRallies,
   zoneSummary,
@@ -56,27 +56,6 @@ export function ContinentStrategicOverlay({
 
   return (
     <>
-      {/* Season 1 256x256 Active Battleground Perimeter (SVG) */}
-      {zoomStage < 6 && borderPolyline && (
-        <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-hidden">
-          <polyline
-            points={borderPolyline}
-            fill="none"
-            stroke="rgba(15, 23, 42, 0.55)"
-            strokeWidth="4.5"
-            strokeLinejoin="round"
-          />
-          <polyline
-            points={borderPolyline}
-            fill="none"
-            stroke="rgba(251, 191, 36, 0.85)"
-            strokeWidth="2"
-            strokeDasharray="10 6"
-            strokeLinejoin="round"
-          />
-        </svg>
-      )}
-
       {/* Interactive Gate/Bridge Siege Badges & Alliance Rally Rings */}
       {zoomStage < 6 && (
         <div className="pointer-events-none absolute inset-0 overflow-hidden">

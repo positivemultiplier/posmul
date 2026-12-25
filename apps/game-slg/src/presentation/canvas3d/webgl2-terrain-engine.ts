@@ -661,7 +661,7 @@ export class WebGL2TerrainEngine {
   }
 
   public setZoomDistance(dist: number): void {
-    this.desiredDistance = clamp(dist, 16, 146);
+    this.desiredDistance = clamp(dist, 18, 78);
     this.markDirty(3);
   }
 
@@ -688,15 +688,15 @@ export class WebGL2TerrainEngine {
   } {
     const [cameraGx, cameraGz] = worldToTile(this.camTarget[0], this.camTarget[2]);
     const zoomStage: ZoomStageId =
-      this.camDistance < 36
+      this.camDistance < 28
         ? 1
-        : this.camDistance < 56
+        : this.camDistance < 38
           ? 2
-          : this.camDistance < 82
+          : this.camDistance < 50
             ? 3
-            : this.camDistance < 108
+            : this.camDistance < 62
               ? 4
-              : this.camDistance < 130
+              : this.camDistance < 73
                 ? 5
                 : 6;
     return { cameraGx, cameraGz, zoomDistance: this.camDistance, zoomStage };
@@ -752,19 +752,15 @@ export class WebGL2TerrainEngine {
   }
 
   public setCameraPreset(preset: CameraPresetId): void {
-    const isoYaw = this.projectionMode === "isometric" ? Math.PI / 4 : 0.50;
+    // Locked Cheonha-style fixed 45-deg isometric angle (never rotates)
+    this.desiredYaw = Math.PI / 4;
+    this.desiredPitch = Math.PI / 6;
     if (preset === "close") {
-      this.desiredDistance = 30;
-      this.desiredYaw = isoYaw;
-      this.desiredPitch = this.projectionMode === "isometric" ? Math.PI / 6 : 0.66;
+      this.desiredDistance = 28;
     } else if (preset === "strategic") {
-      this.desiredDistance = 74;
-      this.desiredYaw = this.projectionMode === "isometric" ? Math.PI / 4 : 0.42;
-      this.desiredPitch = this.projectionMode === "isometric" ? 0.78 : 0.92;
+      this.desiredDistance = 64;
     } else {
-      this.desiredDistance = 26;
-      this.desiredYaw = this.projectionMode === "isometric" ? -Math.PI / 4 : -0.32;
-      this.desiredPitch = 0.48;
+      this.desiredDistance = 24;
     }
     this.markDirty(3);
   }
@@ -862,7 +858,8 @@ export class WebGL2TerrainEngine {
 
     const onMouseDown = (e: MouseEvent) => {
       this.isDragging = true;
-      this.dragMode = e.button === 2 || e.shiftKey ? "orbit" : "pan";
+      // Strictly locked isometric pan-only camera (zero rotation)
+      this.dragMode = "pan";
       this.lastPointerPos = [e.clientX, e.clientY];
       this.pointerMovedDist = 0;
     };
@@ -874,24 +871,19 @@ export class WebGL2TerrainEngine {
         this.lastPointerPos = [e.clientX, e.clientY];
         this.pointerMovedDist += Math.hypot(dx, dy);
 
-        if (this.dragMode === "orbit") {
-          this.desiredYaw -= dx * 0.0065;
-          this.desiredPitch = clamp(this.desiredPitch + dy * 0.0055, 0.34, 1.24);
-        } else {
-          const panSpeed = this.camDistance * 0.0022;
-          const sinY = Math.sin(this.camYaw);
-          const cosY = Math.cos(this.camYaw);
-          this.desiredTarget[0] = clamp(
-            this.desiredTarget[0] - (dx * cosY + dy * sinY) * panSpeed,
-            -limit,
-            limit
-          );
-          this.desiredTarget[2] = clamp(
-            this.desiredTarget[2] - (-dx * sinY + dy * cosY) * panSpeed,
-            -limit,
-            limit
-          );
-        }
+        const panSpeed = this.camDistance * 0.0022;
+        const sinY = Math.sin(this.camYaw);
+        const cosY = Math.cos(this.camYaw);
+        this.desiredTarget[0] = clamp(
+          this.desiredTarget[0] - (dx * cosY + dy * sinY) * panSpeed,
+          -limit,
+          limit
+        );
+        this.desiredTarget[2] = clamp(
+          this.desiredTarget[2] - (-dx * sinY + dy * cosY) * panSpeed,
+          -limit,
+          limit
+        );
       } else {
         const tile = this.pickTileAtClientPos(e.clientX, e.clientY);
         if (tile) {
@@ -923,9 +915,9 @@ export class WebGL2TerrainEngine {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       this.desiredDistance = clamp(
-        this.desiredDistance * (1 + Math.sign(e.deltaY) * 0.12),
-        16,
-        146
+        this.desiredDistance * (1 + Math.sign(e.deltaY) * 0.11),
+        18,
+        78
       );
     };
 
@@ -969,7 +961,7 @@ export class WebGL2TerrainEngine {
           e.touches[0].clientY - e.touches[1].clientY
         );
         if (this.pinchDist > 0) {
-          this.desiredDistance = clamp(this.desiredDistance * (this.pinchDist / d), 16, 146);
+          this.desiredDistance = clamp(this.desiredDistance * (this.pinchDist / d), 18, 78);
         }
         this.pinchDist = d;
       }
@@ -993,9 +985,8 @@ export class WebGL2TerrainEngine {
       }
     };
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "q" || e.key === "Q") this.desiredYaw -= 0.16;
-      if (e.key === "e" || e.key === "E") this.desiredYaw += 0.16;
+    const onKeyDown = (_e: KeyboardEvent) => {
+      // Camera rotation is strictly locked to fixed 45-deg isometric angle
     };
 
     window.addEventListener("resize", onResize);
@@ -1057,15 +1048,15 @@ export class WebGL2TerrainEngine {
           this.lastHudEmit = nowMs;
           const [idleGx, idleGz] = worldToTile(this.camTarget[0], this.camTarget[2]);
           const idleZoomStage: ZoomStageId =
-            this.camDistance < 36
+            this.camDistance < 28
               ? 1
-              : this.camDistance < 56
+              : this.camDistance < 38
                 ? 2
-                : this.camDistance < 82
+                : this.camDistance < 50
                   ? 3
-                  : this.camDistance < 108
+                  : this.camDistance < 62
                     ? 4
-                    : this.camDistance < 130
+                    : this.camDistance < 73
                       ? 5
                       : 6;
           const idleStrategic = this.camDistance > 44;
@@ -1159,23 +1150,23 @@ export class WebGL2TerrainEngine {
     const lightProj = orthoMat4(-88, 88, -88, 88, 8, 220);
     const lightViewProj = multiplyMat4(lightProj, lightView);
 
-    // Cheonha 6-Stage Seamless Zoom LOD thresholds
+    // Cheonha 6-Stage Seamless Zoom LOD thresholds (capped inside 112x112 patch so side tiles never clip)
     const zoomStage: ZoomStageId =
-      this.camDistance < 36
+      this.camDistance < 28
         ? 1
-        : this.camDistance < 56
+        : this.camDistance < 38
           ? 2
-          : this.camDistance < 82
+          : this.camDistance < 50
             ? 3
-            : this.camDistance < 108
+            : this.camDistance < 62
               ? 4
-              : this.camDistance < 130
+              : this.camDistance < 73
                 ? 5
                 : 6;
-    const strategicLod = this.camDistance > 44;
-    const gridFade = 1.0 - clamp((this.camDistance - 50) / 26, 0, 1);
+    const strategicLod = this.camDistance > 46;
+    const gridFade = 1.0 - clamp((this.camDistance - 42) / 22, 0, 1);
     const strategicBlend = this.showAllianceOverlay
-      ? clamp((this.camDistance - 78) / 28, 0, 1)
+      ? clamp((this.camDistance - 52) / 18, 0, 1)
       : 0.0;
     let drawCalls = 0;
 
