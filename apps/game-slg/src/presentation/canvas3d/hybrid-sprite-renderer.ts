@@ -73,11 +73,11 @@ type SpriteAssetId =
   | "IRON_T1";
 
 const SPRITE_URLS: Record<SpriteAssetId, string> = {
-  CAPITAL: MUSE_SQUARE_ASSETS.cityLuoyang,
-  FORTRESS: MUSE_SQUARE_ASSETS.cityStandard,
-  BUFF_FORTRESS: MUSE_SQUARE_ASSETS.cityBuff,
-  PLAYER_CASTLE: MUSE_SQUARE_ASSETS.mainCastle,
-  GATE: MUSE_SQUARE_ASSETS.chokepointFortress2x2,
+  CAPITAL: "/assets/hybrid-25d/imperial-capital.png",
+  FORTRESS: "/assets/hybrid-25d/main-castle.png",
+  BUFF_FORTRESS: "/assets/hybrid-25d/imperial-capital.png",
+  PLAYER_CASTLE: "/assets/hybrid-25d/main-castle.png",
+  GATE: "/assets/hybrid-25d/season-gate.png",
   BRIDGE: MUSE_SQUARE_ASSETS.bridge,
   GRAIN: "/assets/hybrid-25d/grain-t3.png",
   TIMBER: "/assets/hybrid-25d/timber-t3.png",

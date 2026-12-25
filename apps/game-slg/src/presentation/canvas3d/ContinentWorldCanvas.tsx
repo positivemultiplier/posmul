@@ -294,6 +294,23 @@ export function ContinentWorldCanvas({
   const lowFpsStreakRef = useRef<number>(0);
   const swBootLockedRef = useRef<boolean>(false);
   const defeatedBanditUntilRef = useRef<Map<string, number>>(new Map());
+  const activeBanditRaidsRef = useRef<
+    Array<{
+      readonly id: string;
+      readonly squad: SquadEntity;
+      readonly bandit: ProjectedBanditOverlay["bandit"];
+      readonly originGx: number;
+      readonly originGz: number;
+      readonly targetGx: number;
+      readonly targetGz: number;
+      readonly supplyDistance: number;
+      readonly startMs: number;
+      readonly arriveMs: number;
+      readonly clashEndMs: number;
+      readonly returnEndMs: number;
+      resolved: boolean;
+    }>
+  >([]);
   const triggeredCutinIdsRef = useRef<Set<string>>(new Set());
   const activeCutinRef = useRef<GeneralSkillCutin | null>(null);
   activeCutinRef.current = activeCutin;
@@ -859,6 +876,106 @@ export function ContinentWorldCanvas({
           break;
         }
       }
+      // 야외 황건적 토벌 실제 2.5D 추격 행군 -> 충돌 순간 필살기 컷인 & 전리품 -> 자동 귀환
+      const survivingRaids: typeof activeBanditRaidsRef.current = [];
+      for (const raid of activeBanditRaidsRef.current) {
+        if (now >= raid.returnEndMs) continue;
+        survivingRaids.push(raid);
+
+        let curGx = raid.targetGx;
+        let curGz = raid.targetGz;
+        let destGx = raid.targetGx;
+        let destGz = raid.targetGz;
+        let isBattling = false;
+        let progress = 1;
+        let remainingSec = 0;
+
+        if (now < raid.arriveMs) {
+          progress = Math.max(0, Math.min(1, (now - raid.startMs) / Math.max(1, raid.arriveMs - raid.startMs)));
+          curGx = raid.originGx + (raid.targetGx - raid.originGx) * progress;
+          curGz = raid.originGz + (raid.targetGz - raid.originGz) * progress;
+          remainingSec = Math.max(1, Math.ceil((raid.arriveMs - now) / 1000));
+        } else if (now < raid.clashEndMs) {
+          isBattling = true;
+          progress = 1;
+          remainingSec = 1;
+          if (!raid.resolved) {
+            raid.resolved = true;
+            const outcome = resolveBanditRaidOutcome(
+              raid.squad,
+              raid.bandit,
+              raid.supplyDistance
+            );
+            const { q, r } = continentToGameCoord(
+              Math.round(raid.targetGx),
+              Math.round(raid.targetGz),
+              mapSize
+            );
+            setActiveCutin(
+              buildGeneralSkillCutin({
+                id: `bandit-cutin-${raid.id}-${now}`,
+                commanderName: raid.squad.name,
+                troopType: raid.squad.troopType,
+                damageAmount: outcome.damageDealt,
+                nowMs: now,
+              })
+            );
+            if (outcome.victory) {
+              defeatedBanditUntilRef.current.set(raid.bandit.id, now + 45_000);
+            }
+            onBanditRaidRewardRef.current?.({
+              banditName: raid.bandit.name,
+              banditLevel: raid.bandit.level,
+              q,
+              r,
+              victory: outcome.victory,
+              estimatedLoss: outcome.estimatedLoss,
+              reward: outcome.reward,
+            });
+          }
+        } else {
+          // 승리 후 주성 자동 귀환 행군
+          progress = Math.max(
+            0,
+            Math.min(1, (now - raid.clashEndMs) / Math.max(1, raid.returnEndMs - raid.clashEndMs))
+          );
+          curGx = raid.targetGx + (raid.originGx - raid.targetGx) * progress;
+          curGz = raid.targetGz + (raid.originGz - raid.targetGz) * progress;
+          destGx = raid.originGx;
+          destGz = raid.originGz;
+          remainingSec = Math.max(1, Math.ceil((raid.returnEndMs - now) / 1000));
+        }
+
+        const unitP = engine.projectTilePoint(curGx, curGz, 0.25);
+        const destP = engine.projectTilePoint(destGx, destGz, 0.2);
+        const origP = engine.projectTilePoint(raid.originGx, raid.originGz, 0.15);
+        const targP = engine.projectTilePoint(raid.targetGx, raid.targetGz, 0.15);
+        if (unitP.visible) {
+          const pts: string[] = [];
+          if (origP.visible) pts.push(`${origP.x.toFixed(1)},${origP.y.toFixed(1)}`);
+          if (targP.visible) pts.push(`${targP.x.toFixed(1)},${targP.y.toFixed(1)}`);
+          nextMarches.push({
+            id: raid.id,
+            isMine: true,
+            commanderName: now >= raid.clashEndMs ? `${raid.squad.name} (귀환)` : `${raid.squad.name} · 토벌`,
+            troopSpriteUrl: resolveSquadSpriteUrl(raid.squad.troopType),
+            facingLeft: destP.x < unitP.x,
+            spriteSizePx: baseSquadSize,
+            bobOffsetPx: isBattling
+              ? Math.sin(now * 0.048) * 3.8
+              : Math.abs(Math.sin(now * 0.016)) * -3.6,
+            x: unitP.x,
+            y: unitP.y,
+            isBattling,
+            skillCallout: isBattling ? `${raid.bandit.name} 교전!` : null,
+            remainingSeconds: remainingSec,
+            progress,
+            trailPoints: pts.join(" "),
+          });
+        }
+      }
+      activeBanditRaidsRef.current = survivingRaids;
+
       if (activeCutinRef.current && now >= activeCutinRef.current.expiresAtMs) {
         setActiveCutin(null);
       }
@@ -878,34 +995,33 @@ export function ContinentWorldCanvas({
 
   const handleDispatchBanditRaid = (squad: SquadEntity, overlay: ProjectedBanditOverlay) => {
     const now = Date.now();
-    const outcome = resolveBanditRaidOutcome(squad, overlay.bandit, overlay.supplyDistance);
-    const { q, r } = continentToGameCoord(
-      overlay.bandit.anchorGx,
-      overlay.bandit.anchorGz,
-      mapSize
-    );
-    setActiveCutin(
-      buildGeneralSkillCutin({
-        id: `bandit-cutin-${overlay.bandit.id}-${now}`,
-        commanderName: squad.name,
-        troopType: squad.troopType,
-        damageAmount: outcome.damageDealt,
-        nowMs: now,
-      })
-    );
-    if (outcome.victory) {
-      defeatedBanditUntilRef.current.set(overlay.bandit.id, now + 45_000);
-    }
-    setSelectedBandit(null);
-    onBanditRaidRewardRef.current?.({
-      banditName: overlay.bandit.name,
-      banditLevel: overlay.bandit.level,
-      q,
-      r,
-      victory: outcome.victory,
-      estimatedLoss: outcome.estimatedLoss,
-      reward: outcome.reward,
+    const myCastle = hybridPlayerCastlesRef.current.find((c) => c.isMine);
+    const [sqGx, sqGz] = gameCoordToContinent(squad.currentQ, squad.currentR, mapSize);
+    const originGx = myCastle?.gx ?? sqGx;
+    const originGz = myCastle?.gz ?? sqGz;
+    const pos = sampleBanditPatrolPosition(overlay.bandit, now);
+    const dist = Math.hypot(pos.gx - originGx, pos.gz - originGz);
+    const travelMs = Math.max(2000, Math.min(3800, Math.round(dist * 340)));
+    const arriveMs = now + travelMs;
+    const clashEndMs = arriveMs + 850;
+    const returnEndMs = clashEndMs + Math.round(travelMs * 0.65);
+
+    activeBanditRaidsRef.current.push({
+      id: `raid-${overlay.bandit.id}-${now}`,
+      squad,
+      bandit: overlay.bandit,
+      originGx,
+      originGz,
+      targetGx: pos.gx,
+      targetGz: pos.gz,
+      supplyDistance: overlay.supplyDistance,
+      startMs: now,
+      arriveMs,
+      clashEndMs,
+      returnEndMs,
+      resolved: false,
     });
+    setSelectedBandit(null);
   };
 
   const handleDiamondClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
