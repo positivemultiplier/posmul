@@ -271,6 +271,14 @@ import {
   applyHybridMetaToHexTile,
   type HybridTileSelectionMeta,
 } from "../canvas3d/hybrid-tactical-policy";
+import {
+  getProfessionById,
+  type PersonalStratagemId,
+  type SlgProfessionId,
+} from "@/domain/services/pioneering-rules";
+import { generateDeterministicGarrisonInfo } from "@/domain/services/slg-depth-systems";
+import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
+import { ProfessionAndStratagemBar } from "./ProfessionAndStratagemBar";
 
 const ContinentWorldCanvas = dynamic(
   () => import("../canvas3d/ContinentWorldCanvas").then((m) => m.ContinentWorldCanvas),
@@ -1118,6 +1126,151 @@ export function GameViewportClient({
   const [localFloatingTexts, setLocalFloatingTexts] = useState<
     ReadonlyArray<ReturnType<typeof guestTickCapturingTiles>["floatingTexts"][number]>
   >([]);
+  const [professionId, setProfessionId] = useState<SlgProfessionId | null>(() => {
+    if (typeof window === "undefined") return null;
+    const saved = window.localStorage.getItem("slg-profession-v1");
+    if (
+      saved === "LOGISTICS" ||
+      saved === "VANGUARD" ||
+      saved === "STRATEGIST" ||
+      saved === "ENGINEER" ||
+      saved === "HEALER" ||
+      saved === "RANGER"
+    ) {
+      return saved;
+    }
+    return null;
+  });
+  const [stratagemCharges, setStratagemCharges] = useState<Record<PersonalStratagemId, number>>({
+    SPY: 3,
+    CHARGE: 2,
+    RAPID_RECRUIT: 2,
+    HARVEST: 2,
+    REINFORCE: 2,
+  });
+  const [chargeBoostActive, setChargeBoostActive] = useState(false);
+
+  const handleSelectProfession = (nextId: SlgProfessionId) => {
+    setProfessionId(nextId);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("slg-profession-v1", nextId);
+    }
+    const prof = getProfessionById(nextId);
+    if (prof) {
+      showToast("ok", `${prof.icon} 직업 [${prof.name}] 선택 완료! (${prof.roleTag})`);
+    }
+  };
+
+  const handleUseStratagem = (id: PersonalStratagemId) => {
+    const left = stratagemCharges[id] ?? 0;
+    if (left <= 0) {
+      showToast("err", "오늘 해당 개인 계책 사용 횟수를 모두 소진했습니다.");
+      return;
+    }
+    const prof = getProfessionById(professionId);
+    setStratagemCharges((prev) => ({ ...prev, [id]: Math.max(0, (prev[id] ?? 0) - 1) }));
+
+    if (id === "HARVEST") {
+      const gain = prof?.id === "LOGISTICS" ? 1500 : 1200;
+      setSnapshot((prev) => {
+        if (!prev.myPlayer) return prev;
+        return {
+          ...prev,
+          myPlayer: {
+            ...prev.myPlayer,
+            resources: {
+              ...prev.myPlayer.resources,
+              food: prev.myPlayer.resources.food + gain,
+              wood: prev.myPlayer.resources.wood + gain,
+              iron: prev.myPlayer.resources.iron + gain,
+              stone: prev.myPlayer.resources.stone + gain,
+            },
+          },
+        };
+      });
+      soundEngine.playFanfare(false);
+      showToast("ok", `🌾 풍작 발동! 4자원 각 +${gain.toLocaleString()} 즉시 획득`);
+      return;
+    }
+    if (id === "RAPID_RECRUIT") {
+      const gain = prof?.id === "VANGUARD" ? 1875 : 1500;
+      setSnapshot((prev) => {
+        if (!prev.myPlayer) return prev;
+        return {
+          ...prev,
+          myPlayer: {
+            ...prev.myPlayer,
+            reserveTroops: prev.myPlayer.reserveTroops + gain,
+          },
+        };
+      });
+      soundEngine.playWarDrum();
+      showToast("ok", `🪖 긴급 징병 발동! 예비병 +${gain.toLocaleString()} 즉시 충원`);
+      return;
+    }
+    if (id === "REINFORCE") {
+      const gain = prof?.id === "HEALER" ? 650 : 500;
+      setSnapshot((prev) => {
+        if (prev.mySquads.length === 0) return prev;
+        const nextSquads = prev.mySquads.map((sq, idx) =>
+          idx === 0 ? { ...sq, troopsCount: Math.min(sq.maxTroops, sq.troopsCount + gain) } : sq
+        );
+        return { ...prev, mySquads: nextSquads };
+      });
+      soundEngine.playFanfare(false);
+      showToast("ok", `🛡️ 모병 발동! 제1부대 병력 +${gain.toLocaleString()} 즉시 보충`);
+      return;
+    }
+    if (id === "CHARGE") {
+      setChargeBoostActive(true);
+      soundEngine.playWarDrum();
+      showToast("ok", `⚡ 돌진 발동! 다음 출진/점령 행군 속도 +${prof?.id === "RANGER" ? 55 : 40}% 가속`);
+      return;
+    }
+    if (id === "SPY") {
+      const homeQ = snapshot.myPlayer?.homeQ ?? 60;
+      const homeR = snapshot.myPlayer?.homeR ?? 60;
+      const targets = selectedCoord
+        ? [selectedCoord]
+        : [
+            { q: Math.min(119, homeQ + 2), r: homeR },
+            { q: homeQ, r: Math.min(119, homeR + 2) },
+            { q: Math.max(0, homeQ - 2), r: Math.min(119, homeR + 1) },
+          ];
+      const nowIso = new Date().toISOString();
+      const added: Record<string, ReturnType<typeof generateDeterministicGarrisonInfo> & { scoutedAt: string }> = {};
+      const summaries: string[] = [];
+      for (const pt of targets) {
+        const tile = threeLaneStreamedTiles.find((t) => t.q === pt.q && t.r === pt.r) ?? {
+          seasonId: snapshot.season.id,
+          q: pt.q,
+          r: pt.r,
+          terrain: "PLAIN" as const,
+          resourceType: null,
+          resourceLevel: 2,
+          ownerPlayerId: null,
+          ownerAllianceId: null,
+          cityId: null,
+          garrisonPower: 600,
+        };
+        const info = generateDeterministicGarrisonInfo({ seasonId: snapshot.season.id, tile });
+        added[`${pt.q},${pt.r}`] = { ...info, scoutedAt: nowIso };
+        summaries.push(`(${pt.q},${pt.r}) ${TROOP_LABELS[info.counterTroop]}유리`);
+      }
+      setSnapshot((prev) => {
+        if (!prev.myPlayer) return prev;
+        return {
+          ...prev,
+          myPlayer: {
+            ...prev.myPlayer,
+            scoutedTiles: { ...(prev.myPlayer.scoutedTiles ?? {}), ...added },
+          },
+        };
+      });
+      soundEngine.playClick();
+      showToast("ok", `🕵️ 첩자 무료 정찰 완료! ${summaries.join(" · ")}`);
+    }
+  };
 
   const refreshWorld = useCallback(async () => {
     // A-9: 게스트 프리뷰에서는 메모리 시드 자원이 서버 빈 스냅샷으로 덮여 줄어드는 현상 원천 차단!
@@ -3362,6 +3515,15 @@ export function GameViewportClient({
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-ink-950">
+      {mapEngineMode === "2.5D" && snapshot.myPlayer && (
+        <ProfessionAndStratagemBar
+          professionId={professionId}
+          stratagemCharges={stratagemCharges}
+          chargeBoostActive={chargeBoostActive}
+          onSelectProfession={handleSelectProfession}
+          onUseStratagem={handleUseStratagem}
+        />
+      )}
       {mapEngineMode === "2.5D" ? (
         <ContinentWorldCanvas
           tiles={threeLaneStreamedTiles}
@@ -3381,6 +3543,8 @@ export function GameViewportClient({
           liveClashBursts={combinedClashBursts}
           floatingTexts={isGuestPreview ? guestPlay.floatingTexts : localFloatingTexts}
           capturingTiles={isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles}
+          selectedTargetCoord={selectedCoord}
+          scoutedTiles={snapshot.myPlayer?.scoutedTiles}
           focusCoord={focusCoord}
           atmosphere={atmosphere}
           zoomCommand={zoomCommand}

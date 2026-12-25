@@ -28,6 +28,10 @@ import {
   resolveEffectiveDefenderPower,
   resolveTileGarrisonWaveCount,
 } from "@/domain/services/player-loop-config";
+import {
+  evaluateNewbieProtection,
+  evaluateTileStaminaAndXp,
+} from "@/domain/services/pioneering-rules";
 import { estimateBattleOdds } from "@/domain/services/synergy-and-formation";
 import { resolveTileGarrisonPreset } from "@/domain/services/tile-defender-tiers";
 import { TROOP_LABELS, TROOP_SPEED_FACTOR } from "@/domain/value-objects/troop-type";
@@ -153,6 +157,11 @@ export function EmptyTileQuickOverlay({
   );
   const garrisonTroops = resolveEffectiveDefenderPower(tile, null);
   const garrisonSquads = resolveTileGarrisonWaveCount(tile, null);
+  const staminaEval = useMemo(
+    () => (activeSquad ? evaluateTileStaminaAndXp(activeSquad.troopsCount, garrisonTroops) : null),
+    [activeSquad, garrisonTroops]
+  );
+  const newbieProtection = useMemo(() => evaluateNewbieProtection(2), []);
 
   const combatPrediction = useMemo(() => {
     if (!activeSquad) return null;
@@ -338,6 +347,26 @@ export function EmptyTileQuickOverlay({
                       : "🧭 보급 거리"}
                 </span>
                 <span className="font-mono">{supplyEffect.badgeLabel}</span>
+              </div>
+            )}
+
+            {staminaEval && (
+              <div
+                title={staminaEval.detailTip}
+                className={`flex items-center justify-between rounded-[2px] border px-2 py-1 text-[10.5px] font-bold ${
+                  staminaEval.staminaCost === 0
+                    ? "border-emerald-400/60 bg-emerald-950/60 text-emerald-200"
+                    : staminaEval.tier === "EVEN"
+                      ? "border-amber-400/55 bg-amber-950/55 text-amber-200"
+                      : "border-slate-500/45 bg-slate-900/65 text-slate-200"
+                }`}
+              >
+                <span>⚡ {staminaEval.badgeLabel}</span>
+                {newbieProtection.isActive && (
+                  <span className="rounded bg-sky-900/75 px-1 text-[9.5px] text-sky-200">
+                    초보자 보호
+                  </span>
+                )}
               </div>
             )}
 

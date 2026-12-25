@@ -6,11 +6,12 @@ import type {
   HexTileEntity,
   MarchEntity,
   PlayerEntity,
+  ScoutReportEntry,
   SquadEntity,
   TileCaptureProgressEntity,
   WorldFloatingTextEvent,
 } from "@/domain/entities/game-models";
-import type { TroopType } from "@/domain/value-objects/troop-type";
+import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 import type { AtmosphereMode, MapZoomTier } from "../canvas/HexMapCanvas";
 import type { LiveClashBurstEvent } from "../canvas/live-battle-march-overlay";
 import type { ZoomCommand } from "../components/MapControlWidget";
@@ -123,6 +124,8 @@ export interface ContinentWorldCanvasProps {
   readonly liveClashBursts?: ReadonlyArray<LiveClashBurstEvent>;
   readonly floatingTexts?: ReadonlyArray<WorldFloatingTextEvent>;
   readonly capturingTiles?: Readonly<Record<string, TileCaptureProgressEntity>>;
+  readonly selectedTargetCoord?: { readonly q: number; readonly r: number } | null;
+  readonly scoutedTiles?: Readonly<Record<string, ScoutReportEntry>>;
   readonly focusCoord?: { readonly q: number; readonly r: number; readonly nonce: number } | null;
   readonly atmosphere?: AtmosphereMode;
   readonly zoomCommand?: ZoomCommand | null;
@@ -197,7 +200,15 @@ interface ProjectedCaptureOverlay {
   readonly remainingSeconds: number;
 }
 
+interface ProjectedScoutOverlay {
+  readonly key: string;
+  readonly x: number;
+  readonly y: number;
+  readonly counterLabel: string;
+}
+
 const EMPTY_CAPTURING_TILES: Readonly<Record<string, TileCaptureProgressEntity>> = {};
+const EMPTY_SCOUTED_TILES: Readonly<Record<string, ScoutReportEntry>> = {};
 
 function resolveSquadSpriteUrl(troopType?: TroopType | null): string {
   if (troopType === "CAVALRY") return "/assets/hybrid-25d/squad-cavalry.png";
@@ -246,6 +257,8 @@ export function ContinentWorldCanvas({
   liveClashBursts = [],
   floatingTexts = [],
   capturingTiles = EMPTY_CAPTURING_TILES,
+  selectedTargetCoord = null,
+  scoutedTiles = EMPTY_SCOUTED_TILES,
   focusCoord,
   atmosphere = "DAY",
   zoomCommand,
@@ -300,6 +313,8 @@ export function ContinentWorldCanvas({
     ReadonlyArray<ProjectedFloatingTextOverlay>
   >([]);
   const [captureOverlays, setCaptureOverlays] = useState<ReadonlyArray<ProjectedCaptureOverlay>>([]);
+  const [previewTrailPoints, setPreviewTrailPoints] = useState<string>("");
+  const [scoutOverlays, setScoutOverlays] = useState<ReadonlyArray<ProjectedScoutOverlay>>([]);
   const [borderPolyline, setBorderPolyline] = useState<string>("");
   const [projectedGates, setProjectedGates] = useState<ReadonlyArray<ProjectedGateOverlay>>([]);
   const [projectedRallies, setProjectedRallies] = useState<ReadonlyArray<ProjectedRallyOverlay>>([]);
@@ -351,6 +366,10 @@ export function ContinentWorldCanvas({
   floatingTextsRef.current = floatingTexts;
   const capturingTilesRef = useRef(capturingTiles);
   capturingTilesRef.current = capturingTiles;
+  const selectedTargetCoordRef = useRef(selectedTargetCoord);
+  selectedTargetCoordRef.current = selectedTargetCoord;
+  const scoutedTilesRef = useRef(scoutedTiles);
+  scoutedTilesRef.current = scoutedTiles;
   const myPlayerIdRef = useRef(myPlayerId);
   myPlayerIdRef.current = myPlayerId;
   const playersRef = useRef(players);
@@ -1124,12 +1143,57 @@ export function ContinentWorldCanvas({
         });
       }
 
+      // 선택 타일 연결/행군 점선 경로 프리뷰 계산
+      let nextPreviewTrail = "";
+      const selTarget = selectedTargetCoordRef.current;
+      if (selTarget) {
+        const [tgx, tgz] = gameCoordToContinent(selTarget.q, selTarget.r, mapSize);
+        const myOwned = hybridOwnedTilesRef.current.filter((ot) => ot.relation === "MINE");
+        let bestOrigin: readonly [number, number] | null = null;
+        let bestDist = Infinity;
+        for (const ot of myOwned) {
+          const d = Math.hypot(ot.gx - tgx, ot.gz - tgz);
+          if (d < bestDist) {
+            bestDist = d;
+            bestOrigin = [ot.gx, ot.gz];
+          }
+        }
+        if (bestOrigin && bestDist > 0.5) {
+          const p1 = engine.projectTilePoint(bestOrigin[0], bestOrigin[1], 0.12);
+          const p2 = engine.projectTilePoint(tgx, tgz, 0.12);
+          if (p1.visible && p2.visible) {
+            nextPreviewTrail = `${p1.x.toFixed(1)},${p1.y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+          }
+        }
+      }
+
+      // 정찰 완료 타일 약점 병종 맵 인텔 뱃지 투영
+      const nextScouts: ProjectedScoutOverlay[] = [];
+      const scoutEntries = Object.entries(scoutedTilesRef.current);
+      for (const [key, entry] of scoutEntries) {
+        const [qs, rs] = key.split(",");
+        const sq = Number(qs);
+        const sr = Number(rs);
+        if (!Number.isFinite(sq) || !Number.isFinite(sr)) continue;
+        const [sgx, sgz] = gameCoordToContinent(sq, sr, mapSize);
+        const sp = engine.projectTilePoint(sgx, sgz, 0.45);
+        if (!sp.visible) continue;
+        nextScouts.push({
+          key,
+          x: sp.x,
+          y: sp.y,
+          counterLabel: `${TROOP_LABELS[entry.counterTroop]} 유리`,
+        });
+      }
+
       setMarchOverlays(nextMarches);
       setGarrisonOverlays(nextGarrisons);
       setBanditOverlays(nextBandits);
       setClashOverlays(nextClashes);
       setFloatingTextOverlays(nextFloats);
       setCaptureOverlays(nextCaptures);
+      setPreviewTrailPoints(nextPreviewTrail);
+      setScoutOverlays(nextScouts);
       setBorderPolyline(borderPts.length >= 2 ? borderPts.join(" ") : "");
       setProjectedGates(nextGates);
       setProjectedRallies(nextRallies);
@@ -1285,9 +1349,28 @@ export function ContinentWorldCanvas({
         />
       )}
 
-      {/* A* March Trails (SVG) */}
-      {telemetry.zoomStage < 6 && marchOverlays.length > 0 && (
+      {/* A* March Trails & Selected-Tile Connection Preview (SVG) */}
+      {telemetry.zoomStage < 6 && (marchOverlays.length > 0 || previewTrailPoints) && (
         <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-hidden">
+          {previewTrailPoints && (
+            <g>
+              <polyline
+                points={previewTrailPoints}
+                fill="none"
+                stroke="rgba(15,23,42,0.68)"
+                strokeWidth="5"
+                strokeLinecap="round"
+              />
+              <polyline
+                points={previewTrailPoints}
+                fill="none"
+                stroke="#38bdf8"
+                strokeWidth="2.5"
+                strokeDasharray="6 6"
+                strokeLinecap="round"
+              />
+            </g>
+          )}
           {marchOverlays.map((m) =>
             m.trailPoints ? (
               <g key={m.id}>
@@ -1509,6 +1592,19 @@ export function ContinentWorldCanvas({
                   {cap.commanderName} · {cap.squadName}
                 </div>
               </div>
+            </div>
+          ))}
+
+          {/* 정찰 완료 타일 인텔 맵 뱃지 */}
+          {scoutOverlays.map((sc) => (
+            <div
+              key={`scout-${sc.key}`}
+              style={{
+                transform: `translate3d(${sc.x}px, ${sc.y}px, 0) translate(-50%, -100%)`,
+              }}
+              className="absolute left-0 top-0 whitespace-nowrap rounded-full border border-sky-300/85 bg-sky-950/92 px-2 py-0.5 text-[9.5px] font-black text-sky-100 shadow-md will-change-transform"
+            >
+              🦅 {sc.counterLabel}
             </div>
           ))}
 
