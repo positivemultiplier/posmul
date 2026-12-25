@@ -127,6 +127,8 @@ export interface ContinentWorldCanvasProps {
   readonly selectedTargetCoord?: { readonly q: number; readonly r: number } | null;
   readonly scoutedTiles?: Readonly<Record<string, ScoutReportEntry>>;
   readonly tacticalStructures?: ReadonlyArray<TacticalStructureEntity>;
+  readonly builtSiegeGateDirs?: ReadonlyArray<string>;
+  readonly declaredSiegeGateDirs?: ReadonlyArray<string>;
   readonly focusCoord?: { readonly q: number; readonly r: number; readonly nonce: number } | null;
   readonly atmosphere?: AtmosphereMode;
   readonly zoomCommand?: ZoomCommand | null;
@@ -248,6 +250,8 @@ export function ContinentWorldCanvas({
   selectedTargetCoord = null,
   scoutedTiles = EMPTY_SCOUTED_TILES,
   tacticalStructures = EMPTY_TACTICAL_STRUCTURES,
+  builtSiegeGateDirs,
+  declaredSiegeGateDirs,
   focusCoord,
   atmosphere = "DAY",
   zoomCommand,
@@ -269,6 +273,11 @@ export function ContinentWorldCanvas({
   const diamondRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<Isometric25DEngine | null>(null);
   const routeCacheRef = useRef<Map<string, ReadonlyArray<readonly [number, number]>>>(new Map());
+
+  const builtSiegeGateDirsRef = useRef(builtSiegeGateDirs);
+  builtSiegeGateDirsRef.current = builtSiegeGateDirs;
+  const declaredSiegeGateDirsRef = useRef(declaredSiegeGateDirs);
+  declaredSiegeGateDirsRef.current = declaredSiegeGateDirs;
 
   const onSelectTileRef = useRef(onSelectTile);
   onSelectTileRef.current = onSelectTile;
@@ -844,6 +853,8 @@ export function ContinentWorldCanvas({
             filterKinds: activeFilterKindsRef.current,
             filterLevels: activeFilterLevelsRef.current,
             highlightedTile: highlightedTileRef.current,
+            builtSiegeGateDirs: builtSiegeGateDirsRef.current,
+            declaredSiegeGateDirs: declaredSiegeGateDirsRef.current,
           });
         },
         onTelemetry: (t) => {

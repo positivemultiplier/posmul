@@ -104,6 +104,8 @@ export interface HybridSpriteRenderOptions {
   readonly filterKinds?: ReadonlyArray<HybridResourceKind>;
   readonly filterLevels?: ReadonlyArray<number>;
   readonly highlightedTile?: { readonly gx: number; readonly gz: number } | null;
+  readonly builtSiegeGateDirs?: ReadonlyArray<string>;
+  readonly declaredSiegeGateDirs?: ReadonlyArray<string>;
 }
 
 type SpriteAssetId =
@@ -1065,13 +1067,16 @@ export function renderHybridSpriteLayer(
     ctx.stroke();
     ctx.restore();
 
-    // 4성문 공성 마커 (동문·서문·남문·북문 — 천하결전 1:52~1:58 공성 시스템 벤치마크)
-    if (cam.zoomDistance <= 52) {
-      const gateOffsets: ReadonlyArray<readonly [string, number, number]> = [
-        ["북문", 0, -3.2],
-        ["남문", 0, 3.2],
-        ["서문", -3.2, 0],
-        ["동문", 3.2, 0],
+    // 4성문 공성 마커 + 외곽 공성 대영 지기/공성 주둔지 + 전선 동맹 주둔지 2.5D 렌더링
+    if (cam.zoomDistance <= 54) {
+      const builtSet = new Set(options.builtSiegeGateDirs ?? []);
+      const declaredSet = new Set(options.declaredSiegeGateDirs ?? []);
+      const pulse = 0.5 + 0.5 * Math.sin((options.nowMs ?? 0) * 0.006);
+      const gateOffsets: ReadonlyArray<readonly [string, string, number, number]> = [
+        ["NORTH", "북문", 0, -3.2],
+        ["SOUTH", "남문", 0, 3.2],
+        ["WEST", "서문", -3.2, 0],
+        ["EAST", "동문", 3.2, 0],
       ];
       ctx.save();
       ctx.font = "700 9.5px system-ui, -apple-system, sans-serif";
@@ -1079,22 +1084,152 @@ export function renderHybridSpriteLayer(
       ctx.textBaseline = "middle";
       for (const lm of CONTINENT_LANDMARKS) {
         if (lm.kind !== "CAPITAL") continue;
-        if (Math.abs(lm.gx - cam.cameraGx) > 36 || Math.abs(lm.gz - cam.cameraGz) > 36) continue;
-        for (const [gName, dx, dz] of gateOffsets) {
+        if (Math.abs(lm.gx - cam.cameraGx) > 38 || Math.abs(lm.gz - cam.cameraGz) > 38) continue;
+        for (const [dirKey, gName, dx, dz] of gateOffsets) {
           const gp = engine.projectTilePoint(lm.gx + dx, lm.gz + dz, 0.2);
-          if (!gp.visible || gp.x < -40 || gp.x > cssW + 40 || gp.y < -30 || gp.y > cssH + 30) continue;
-          const bw = 30;
-          const bh = 14;
-          ctx.fillStyle = "rgba(28, 25, 23, 0.86)";
-          ctx.strokeStyle = "rgba(251, 191, 36, 0.72)";
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.roundRect(gp.x - bw * 0.5, gp.y - bh * 0.5, bw, bh, 4);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = "#fde68a";
-          ctx.fillText(gName, gp.x, gp.y + 0.5);
+          if (gp.visible && gp.x >= -40 && gp.x <= cssW + 40 && gp.y >= -30 && gp.y <= cssH + 30) {
+            const bw = 30;
+            const bh = 14;
+            ctx.fillStyle = "rgba(28, 25, 23, 0.86)";
+            ctx.strokeStyle = "rgba(251, 191, 36, 0.72)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(gp.x - bw * 0.5, gp.y - bh * 0.5, bw, bh, 4);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#fde68a";
+            ctx.fillText(gName, gp.x, gp.y + 0.5);
+          }
+
+          // 외곽 공성 대영 지기 / 건설된 공성 주둔지(攻城大营) 2.5D 텐트
+          const cp = engine.projectTilePoint(lm.gx + dx * 1.75, lm.gz + dz * 1.75, 0.15);
+          if (!cp.visible || cp.x < -50 || cp.x > cssW + 50 || cp.y < -40 || cp.y > cssH + 40) continue;
+          const isBuilt = builtSet.has(dirKey);
+          const isDeclared = declaredSet.has(dirKey);
+          const s = Math.max(0.65, Math.min(1.25, tileH / 26));
+
+          if (isBuilt) {
+            if (isDeclared) {
+              ctx.beginPath();
+              ctx.ellipse(cp.x, cp.y + 3 * s, (18 + pulse * 5) * s, (9 + pulse * 2.5) * s, 0, 0, Math.PI * 2);
+              ctx.strokeStyle = `rgba(244, 63, 94, ${0.45 + pulse * 0.45})`;
+              ctx.lineWidth = 2;
+              ctx.stroke();
+            }
+            // 2.5D 공성 주둔지 본진 막사 (이소메트릭 천막 + 깃발)
+            ctx.fillStyle = "rgba(15, 23, 42, 0.45)";
+            ctx.beginPath();
+            ctx.ellipse(cp.x, cp.y + 4 * s, 14 * s, 7 * s, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = isDeclared ? "#be123c" : "#b45309";
+            ctx.beginPath();
+            ctx.moveTo(cp.x, cp.y - 12 * s);
+            ctx.lineTo(cp.x + 12 * s, cp.y + 2 * s);
+            ctx.lineTo(cp.x, cp.y + 6 * s);
+            ctx.lineTo(cp.x - 12 * s, cp.y + 2 * s);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = "#fde68a";
+            ctx.lineWidth = 1.1;
+            ctx.stroke();
+            // 깃대 + 펄럭이는 군기
+            ctx.beginPath();
+            ctx.moveTo(cp.x, cp.y - 12 * s);
+            ctx.lineTo(cp.x, cp.y - 22 * s);
+            ctx.strokeStyle = "#fef3c7";
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+            ctx.fillStyle = isDeclared ? "#fb7185" : "#f59e0b";
+            ctx.beginPath();
+            ctx.moveTo(cp.x, cp.y - 22 * s);
+            ctx.lineTo(cp.x + (9 + pulse * 2) * s, cp.y - 19 * s);
+            ctx.lineTo(cp.x, cp.y - 16 * s);
+            ctx.closePath();
+            ctx.fill();
+            // 라벨
+            const label = isDeclared ? `${gName} 선전포고!` : `${gName} 공성대영`;
+            const lw = isDeclared ? 68 : 60;
+            ctx.fillStyle = isDeclared ? "rgba(136, 19, 55, 0.92)" : "rgba(120, 53, 15, 0.9)";
+            ctx.strokeStyle = isDeclared ? "#fda4af" : "#fcd34d";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(cp.x - lw * 0.5, cp.y + 9 * s, lw, 14, 4);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#fffbeb";
+            ctx.fillText(label, cp.x, cp.y + 9 * s + 7.5);
+          } else if (cam.zoomDistance <= 44) {
+            // 미건설 공성 대영 지기 (목책 말뚝 + 점선 다이아몬드)
+            ctx.save();
+            ctx.setLineDash([3, 3]);
+            ctx.strokeStyle = "rgba(251, 191, 36, 0.52)";
+            ctx.fillStyle = "rgba(245, 158, 11, 0.14)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(cp.x, cp.y - 5 * s);
+            ctx.lineTo(cp.x + 10 * s, cp.y);
+            ctx.lineTo(cp.x, cp.y + 5 * s);
+            ctx.lineTo(cp.x - 10 * s, cp.y);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+            ctx.fillStyle = "rgba(253, 230, 138, 0.82)";
+            ctx.font = "600 8.5px system-ui, -apple-system, sans-serif";
+            ctx.fillText("공성 지기", cp.x, cp.y + 10 * s);
+            ctx.font = "700 9.5px system-ui, -apple-system, sans-serif";
+          }
         }
+      }
+
+      // 전선 동맹 주둔지 (2배속 신속 조달 영채 — 동관·호로관 외곽)
+      const forwardCamps: ReadonlyArray<readonly [string, number, number]> = [
+        ["동맹 주둔지 (2×)", 486, 512],
+        ["동맹 주둔지 (2×)", 536, 518],
+      ];
+      for (const [fcName, fgx, fgz] of forwardCamps) {
+        if (Math.abs(fgx - cam.cameraGx) > 38 || Math.abs(fgz - cam.cameraGz) > 38) continue;
+        const fp = engine.projectTilePoint(fgx, fgz, 0.18);
+        if (!fp.visible || fp.x < -60 || fp.x > cssW + 60 || fp.y < -40 || fp.y > cssH + 40) continue;
+        const s = Math.max(0.68, Math.min(1.2, tileH / 26));
+        ctx.fillStyle = "rgba(6, 78, 59, 0.42)";
+        ctx.beginPath();
+        ctx.ellipse(fp.x, fp.y + 4 * s, 14 * s, 7 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#047857";
+        ctx.beginPath();
+        ctx.moveTo(fp.x, fp.y - 11 * s);
+        ctx.lineTo(fp.x + 11 * s, fp.y + 2 * s);
+        ctx.lineTo(fp.x, fp.y + 6 * s);
+        ctx.lineTo(fp.x - 11 * s, fp.y + 2 * s);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = "#6ee7b7";
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(fp.x, fp.y - 11 * s);
+        ctx.lineTo(fp.x, fp.y - 20 * s);
+        ctx.strokeStyle = "#d1fae5";
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+        ctx.fillStyle = "#34d399";
+        ctx.beginPath();
+        ctx.moveTo(fp.x, fp.y - 20 * s);
+        ctx.lineTo(fp.x + 8 * s, fp.y - 17 * s);
+        ctx.lineTo(fp.x, fp.y - 14 * s);
+        ctx.closePath();
+        ctx.fill();
+        const fw = 76;
+        ctx.fillStyle = "rgba(6, 78, 59, 0.9)";
+        ctx.strokeStyle = "rgba(110, 231, 183, 0.78)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(fp.x - fw * 0.5, fp.y + 9 * s, fw, 14, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#d1fae5";
+        ctx.fillText(fcName, fp.x, fp.y + 9 * s + 7.5);
       }
       ctx.restore();
     }

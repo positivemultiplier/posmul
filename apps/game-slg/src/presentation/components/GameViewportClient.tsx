@@ -359,6 +359,10 @@ export function GameViewportClient({
   );
   const [mapEngineMode, setMapEngineMode] = useState<"2.5D" | "2D">("2.5D");
   const [siegeCampModalOpen, setSiegeCampModalOpen] = useState(false);
+  const [siegeMapVisualState, setSiegeMapVisualState] = useState<{
+    readonly builtDirs: ReadonlyArray<string>;
+    readonly declaredDirs: ReadonlyArray<string>;
+  }>({ builtDirs: [], declaredDirs: [] });
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -4177,6 +4181,8 @@ export function GameViewportClient({
           selectedTargetCoord={selectedCoord}
           scoutedTiles={snapshot.myPlayer?.scoutedTiles}
           tacticalStructures={tacticalStructures}
+          builtSiegeGateDirs={siegeMapVisualState.builtDirs}
+          declaredSiegeGateDirs={siegeMapVisualState.declaredDirs}
           focusCoord={focusCoord}
           atmosphere={atmosphere}
           zoomCommand={zoomCommand}
@@ -4530,6 +4536,10 @@ export function GameViewportClient({
             availableIron={snapshot.myPlayer?.resources.iron ?? 12000}
             mySquads={snapshot.mySquads}
             onSpendIron={(amount) => {
+              if (isGuestPreview) {
+                guestPlay.syncLoopResourceDelta({ iron: -amount });
+                return;
+              }
               setSnapshot((prev) => {
                 if (!prev.myPlayer) return prev;
                 return {
@@ -4543,6 +4553,9 @@ export function GameViewportClient({
                   },
                 };
               });
+            }}
+            onSiegeStatusChange={(status) => {
+              setSiegeMapVisualState(status);
             }}
             onJumpToLuoyang={() => {
               setFocusCoord({ q: 60, r: 60, targetZoom: 1.0, nonce: Date.now() });

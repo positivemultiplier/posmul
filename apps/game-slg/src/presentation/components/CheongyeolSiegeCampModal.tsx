@@ -30,6 +30,10 @@ interface CheongyeolSiegeCampModalProps {
   readonly availableIron: number;
   readonly mySquads: ReadonlyArray<SiegeModalSquadInput>;
   readonly onSpendIron?: (amount: number) => void;
+  readonly onSiegeStatusChange?: (status: {
+    readonly builtDirs: ReadonlyArray<GateDirection>;
+    readonly declaredDirs: ReadonlyArray<GateDirection>;
+  }) => void;
   readonly onJumpToLuoyang?: () => void;
   readonly onClose: () => void;
 }
@@ -39,6 +43,7 @@ export function CheongyeolSiegeCampModal({
   availableIron,
   mySquads,
   onSpendIron,
+  onSiegeStatusChange,
   onJumpToLuoyang,
   onClose,
 }: CheongyeolSiegeCampModalProps) {
@@ -78,6 +83,21 @@ export function CheongyeolSiegeCampModal({
     setBattleLog((prev) => [`[T${tick}] ${msg}`, ...prev].slice(0, 10));
   };
 
+  const emitMapSiegeSync = (nextMap: Partial<Record<GateDirection, SiegeCampEntity>>) => {
+    if (!onSiegeStatusChange) return;
+    const entries = Object.entries(nextMap) as Array<[GateDirection, SiegeCampEntity | undefined]>;
+    const builtDirs: GateDirection[] = [];
+    const declaredDirs: GateDirection[] = [];
+    for (const [dir, camp] of entries) {
+      if (!camp) continue;
+      builtDirs.push(dir);
+      if (camp.phase === "DECLARED_COUNTDOWN" || camp.phase === "SIEGE_ACTIVE") {
+        declaredDirs.push(dir);
+      }
+    }
+    onSiegeStatusChange({ builtDirs, declaredDirs });
+  };
+
   const handleBuildCamp = () => {
     const res = buildSiegeCampOnFoundation({
       cityId: "luoyang",
@@ -92,7 +112,9 @@ export function CheongyeolSiegeCampModal({
       return;
     }
     onSpendIron?.(SIEGE_CAMP_IRON_COST);
-    setCampByDir((prev) => ({ ...prev, [selectedDir]: res.camp! }));
+    const nextMap = { ...campByDir, [selectedDir]: res.camp };
+    setCampByDir(nextMap);
+    emitMapSiegeSync(nextMap);
     pushLog(`낙양 ${activeGate.label} 외곽 [공성 주둔지] 건설 완료 (정철 -${SIEGE_CAMP_IRON_COST.toLocaleString()})`);
   };
 
@@ -103,14 +125,18 @@ export function CheongyeolSiegeCampModal({
       pushLog(`선전포고 불가: ${res.reason}`);
       return;
     }
-    setCampByDir((prev) => ({ ...prev, [selectedDir]: res.camp }));
+    const nextMap = { ...campByDir, [selectedDir]: res.camp };
+    setCampByDir(nextMap);
+    emitMapSiegeSync(nextMap);
     pushLog(`낙양 ${activeGate.label} 예약 공성 선전포고! (T${res.camp.launchTick} 자동 일제 출진)`);
   };
 
   const handleCancelDeclare = () => {
     if (!activeCamp) return;
     const next = cancelScheduledSiege(activeCamp, tick);
-    setCampByDir((prev) => ({ ...prev, [selectedDir]: next }));
+    const nextMap = { ...campByDir, [selectedDir]: next };
+    setCampByDir(nextMap);
+    emitMapSiegeSync(nextMap);
     pushLog(`예약 공성 취소 — 재선언 쿨다운 5틱 적용`);
   };
 
@@ -148,17 +174,32 @@ export function CheongyeolSiegeCampModal({
   };
 
   const handleTransferToAllianceCamp = (campId: string, squad: SiegeModalSquadInput) => {
+    const target = allianceCamps.find((c) => c.id === campId);
+    if (!target) return;
+    const res = transferSquadToAllianceCamp(target, squad.id);
+    if (!res.ok) {
+      pushLog(`조달 실패: ${res.reason}`);
+      return;
+    }
+    const prevCamp = allianceCamps.find(
+      (c) => c.id !== campId && c.garrisonedSquadIds.includes(squad.id)
+    );
     setAllianceCamps((prev) =>
       prev.map((c) => {
-        if (c.id !== campId) return c;
-        const res = transferSquadToAllianceCamp(c, squad.id);
-        if (res.ok) {
-          pushLog(`${squad.name} → [${c.name}] 2배속 신속 조달 완료 (사기 +${c.moraleRecoveryPerTick}/틱)`);
-          return res.camp;
+        if (c.id === campId) return res.camp;
+        if (c.garrisonedSquadIds.includes(squad.id)) {
+          return {
+            ...c,
+            garrisonedSquadIds: c.garrisonedSquadIds.filter((id: string) => id !== squad.id),
+          };
         }
-        pushLog(`조달 실패: ${res.reason}`);
         return c;
       })
+    );
+    pushLog(
+      prevCamp
+        ? `${squad.name}: [${prevCamp.name}] → [${target.name}] 재배치 완료 (2배속 · 사기 +${target.moraleRecoveryPerTick}/틱)`
+        : `${squad.name} → [${target.name}] 2배속 신속 조달 완료 (사기 +${target.moraleRecoveryPerTick}/틱)`
     );
   };
 
