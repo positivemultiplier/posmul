@@ -43,6 +43,12 @@ import {
   type SeasonBiomeId,
 } from "./heightmap-generator";
 import {
+  preloadHybridSprites,
+  renderHybridSpriteLayer,
+  type HybridGateInput,
+  type HybridPlayerCastleInput,
+} from "./hybrid-sprite-renderer";
+import {
   WebGL2TerrainEngine,
   type EngineTelemetry,
   type ScreenLabelProjection,
@@ -143,6 +149,7 @@ export function ContinentWorldCanvas({
   onFallbackTo2D,
 }: ContinentWorldCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const spriteCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const diamondRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<WebGL2TerrainEngine | null>(null);
   const routeCacheRef = useRef<Map<string, ReadonlyArray<readonly [number, number]>>>(new Map());
@@ -193,6 +200,31 @@ export function ContinentWorldCanvas({
   liveClashRef.current = liveClashBursts;
   const myPlayerIdRef = useRef(myPlayerId);
   myPlayerIdRef.current = myPlayerId;
+  const hybridPlayerCastles = useMemo<ReadonlyArray<HybridPlayerCastleInput>>(() => {
+    return players.map((p) => {
+      const [gx, gz] = gameCoordToContinent(p.homeQ, p.homeR, mapSize);
+      return {
+        id: p.id,
+        nickname: p.nickname,
+        isMine: p.id === myPlayerId,
+        gx,
+        gz,
+      };
+    });
+  }, [players, myPlayerId, mapSize]);
+  const hybridPlayerCastlesRef = useRef(hybridPlayerCastles);
+  hybridPlayerCastlesRef.current = hybridPlayerCastles;
+  const hybridGates = useMemo<ReadonlyArray<HybridGateInput>>(() => {
+    return seasonGates.map((g) => ({
+      id: g.id,
+      name: g.name,
+      gx: g.gx,
+      gz: g.gz,
+      unlocked: g.status === "UNLOCKED",
+    }));
+  }, [seasonGates]);
+  const hybridGatesRef = useRef(hybridGates);
+  hybridGatesRef.current = hybridGates;
   const zoneSummary = useMemo(() => computeUnlockedZoneSummary(seasonGates), [seasonGates]);
 
   const myAllianceId = useMemo(() => {
@@ -211,14 +243,28 @@ export function ContinentWorldCanvas({
     const canvas = canvasRef.current;
     if (!canvas) return;
     try {
+      const biomeConfig = SEASON_BIOMES[biomeId];
+      preloadHybridSprites(() => {
+        engineRef.current?.requestRedraw();
+      });
       const engine = new WebGL2TerrainEngine(canvas, biomeId, {
         onSelectTile: (tile) => {
           if (!tile) return;
           const { q, r } = continentToGameCoord(tile.gx, tile.gz, mapSize);
           onSelectTileRef.current(q, r);
         },
-        onLabelsUpdate: (next) => setLabels(next),
+        onLabelsUpdate: (next) => setLabels(next.filter((lbl) => lbl.kind !== "RESOURCE")),
         onCameraMove: (gx, gz) => setCameraCoord([gx, gz]),
+        onFrameRendered: () => {
+          const spriteCanvas = spriteCanvasRef.current;
+          const activeEngine = engineRef.current;
+          if (!spriteCanvas || !activeEngine) return;
+          renderHybridSpriteLayer(spriteCanvas, activeEngine, {
+            biome: biomeConfig,
+            playerCastles: hybridPlayerCastlesRef.current,
+            gates: hybridGatesRef.current,
+          });
+        },
         onTelemetry: (t) => {
           setTelemetry(t);
           onStrategicRef.current?.(t.zoomStage >= 4);
@@ -239,6 +285,7 @@ export function ContinentWorldCanvas({
           }
         },
       });
+      engine.setHideProceduralBuildings(true);
       engineRef.current = engine;
       if (engine.isSoftwareRenderer()) {
         swBootLockedRef.current = true;
@@ -490,6 +537,10 @@ export function ContinentWorldCanvas({
       <canvas
         ref={canvasRef}
         className="block h-full w-full cursor-grab active:cursor-grabbing"
+      />
+      <canvas
+        ref={spriteCanvasRef}
+        className="pointer-events-none absolute inset-0 h-full w-full"
       />
 
       {/* Stage 6 Seamless 45-Degree Diamond World Map */}

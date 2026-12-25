@@ -1,0 +1,159 @@
+import {
+  CONTINENT_GRID_COUNT,
+  tileKey,
+  type SeasonBiomeConfig,
+  type Slgtile3D,
+} from "./heightmap-generator";
+
+export type HybridStructureFootprintKind =
+  | "CAPITAL"
+  | "FORTRESS"
+  | "PLAYER_CASTLE"
+  | "GATE"
+  | "BRIDGE"
+  | "RESOURCE";
+
+export type HybridResourceKind = "GRAIN" | "TIMBER" | "STONE" | "IRON";
+
+export interface HybridFootprintAnchor {
+  readonly gx: number;
+  readonly gz: number;
+  readonly kind: HybridStructureFootprintKind;
+}
+
+export interface HybridResourcePlacement {
+  readonly kind: HybridResourceKind;
+  readonly level: number;
+}
+
+/**
+ * Tile footprint side length (SSOT synced with domain/services/map-footprint-policy.ts):
+ * - CAPITAL (Tier 1 imperial/base): 5x5 (radius 2)
+ * - FORTRESS (Tier 2~3 city/buff): 3x3 (radius 1)
+ * - PLAYER_CASTLE / GATE / BRIDGE: 2x2
+ * - RESOURCE: 1x1
+ */
+export function getHybridFootprintSize(kind: HybridStructureFootprintKind): number {
+  switch (kind) {
+    case "CAPITAL":
+      return 5;
+    case "FORTRESS":
+      return 3;
+    case "PLAYER_CASTLE":
+    case "GATE":
+    case "BRIDGE":
+      return 2;
+    case "RESOURCE":
+    default:
+      return 1;
+  }
+}
+
+/** Returns every continent tile (gx, gz) occupied by a structure footprint. */
+export function getHybridFootprintCoords(
+  anchor: HybridFootprintAnchor
+): ReadonlyArray<readonly [number, number]> {
+  const size = getHybridFootprintSize(anchor.kind);
+  const coords: Array<readonly [number, number]> = [];
+  if (size === 5 || size === 3) {
+    const r = Math.floor(size / 2);
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const nx = anchor.gx + dx;
+        const nz = anchor.gz + dz;
+        if (nx >= 0 && nx < CONTINENT_GRID_COUNT && nz >= 0 && nz < CONTINENT_GRID_COUNT) {
+          coords.push([nx, nz]);
+        }
+      }
+    }
+    return coords;
+  }
+  if (size === 2) {
+    for (let dz = 0; dz < 2; dz++) {
+      for (let dx = 0; dx < 2; dx++) {
+        const nx = anchor.gx + dx;
+        const nz = anchor.gz + dz;
+        if (nx >= 0 && nx < CONTINENT_GRID_COUNT && nz >= 0 && nz < CONTINENT_GRID_COUNT) {
+          coords.push([nx, nz]);
+        }
+      }
+    }
+    return coords;
+  }
+  return [[anchor.gx, anchor.gz]];
+}
+
+/**
+ * Builds the reserved tile key set for all multi-tile structures (5x5 / 3x3 / 2x2).
+ * Resource sprites and level badges are strictly masked (hidden) on any tile in this set.
+ */
+export function buildHybridReservedTileSet(
+  anchors: ReadonlyArray<HybridFootprintAnchor>
+): ReadonlySet<number> {
+  const reserved = new Set<number>();
+  for (const anchor of anchors) {
+    for (const [gx, gz] of getHybridFootprintCoords(anchor)) {
+      reserved.add(tileKey(gx, gz));
+    }
+  }
+  return reserved;
+}
+
+function deterministicHash(gx: number, gz: number, seed: number): number {
+  let n =
+    Math.imul(gx, 374761393) +
+    Math.imul(gz, 668265263) +
+    Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * Deterministic resource placement for Hybrid 2.5D:
+ * - Masked completely when tile is inside any structure footprint (5x5 / 3x3 / 2x2)
+ * - ~60% resource density on passable flat non-road tiles (~40% clean open plains)
+ * - Zone-based level banding: outer spawn Lv.1-3, mid lanes Lv.4-6, central imperial Lv.7-10
+ * - 4-resource balance: Grain 28% / Timber 26% / Stone 24% / Iron 22%
+ */
+export function sampleHybridResourceAtTile(
+  tile: Pick<Slgtile3D, "gx" | "gz" | "passable" | "isRoad" | "isBridge" | "slope">,
+  biome: Pick<SeasonBiomeConfig, "seed">,
+  reservedTileSet: ReadonlySet<number>,
+  nearPlayerHome = false
+): HybridResourcePlacement | null {
+  if (!tile.passable || tile.isRoad || tile.isBridge || tile.slope >= 0.14) {
+    return null;
+  }
+  if (reservedTileSet.has(tileKey(tile.gx, tile.gz))) {
+    return null;
+  }
+
+  const hDensity = deterministicHash(tile.gx * 5 + 13, tile.gz * 7 + 29, biome.seed + 1013);
+  if (hDensity > 0.6) {
+    return null;
+  }
+
+  const hKind = deterministicHash(tile.gx * 11 + 3, tile.gz * 3 + 17, biome.seed + 2027);
+  let kind: HybridResourceKind;
+  if (hKind < 0.28) kind = "GRAIN";
+  else if (hKind < 0.54) kind = "TIMBER";
+  else if (hKind < 0.78) kind = "STONE";
+  else kind = "IRON";
+
+  const hLevel = deterministicHash(tile.gx * 17 + 7, tile.gz * 13 + 5, biome.seed + 3041);
+  const distFromCenter = Math.hypot(tile.gx - 512, tile.gz - 512);
+
+  let level: number;
+  if (nearPlayerHome) {
+    level = 1 + Math.floor(hLevel * 3); // Lv.1~3 guaranteed beginner zone
+  } else if (distFromCenter <= 40) {
+    level = 7 + Math.floor(hLevel * 4); // Lv.7~10 central imperial zone
+  } else if (distFromCenter <= 85) {
+    level = 4 + Math.floor(hLevel * 3); // Lv.4~6 mid-lane zone
+  } else {
+    level = 1 + Math.floor(hLevel * 3); // Lv.1~3 outer spawn zone
+  }
+
+  return { kind, level: Math.min(10, Math.max(1, level)) };
+}

@@ -21,8 +21,8 @@ export const GRAPHICS_QUALITY_PRESETS: Record<GraphicsQualityLevel, GraphicsQual
     dprCap: 0.75,
     shadowMapSize: 256,
     shadowsEnabled: false,
-    pbrDetailStrength: 0.0,
-    treeDensityRatio: 0.25,
+    pbrDetailStrength: 0.35,
+    treeDensityRatio: 0.30,
   },
   MEDIUM: {
     level: "MEDIUM",

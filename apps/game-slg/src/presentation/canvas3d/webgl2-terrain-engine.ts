@@ -94,6 +94,7 @@ export interface EngineCallbacks {
   onLabelsUpdate?: (labels: ScreenLabelProjection[]) => void;
   onPathProjected?: (points: ReadonlyArray<{ readonly x: number; readonly y: number }>) => void;
   onCameraMove?: (gx: number, gz: number) => void;
+  onFrameRendered?: () => void;
 }
 
 interface MeshBuffers {
@@ -175,6 +176,7 @@ export class WebGL2TerrainEngine {
   private lastDrawMs = 0;
   private lastLabelsEmitMs = 0;
   private isSoftwareGpu = false;
+  private hideProceduralBuildings = false;
   private cameraVersion = 1;
   private cachedCssWidth = 0;
   private cachedCssHeight = 0;
@@ -666,6 +668,39 @@ export class WebGL2TerrainEngine {
     return this.desiredDistance;
   }
 
+  public setHideProceduralBuildings(hide: boolean): void {
+    if (this.hideProceduralBuildings !== hide) {
+      this.hideProceduralBuildings = hide;
+      this.markDirty(2);
+    }
+  }
+
+  public requestRedraw(): void {
+    this.markDirty(1);
+  }
+
+  public getCameraState(): {
+    readonly cameraGx: number;
+    readonly cameraGz: number;
+    readonly zoomDistance: number;
+    readonly zoomStage: ZoomStageId;
+  } {
+    const [cameraGx, cameraGz] = worldToTile(this.camTarget[0], this.camTarget[2]);
+    const zoomStage: ZoomStageId =
+      this.camDistance < 36
+        ? 1
+        : this.camDistance < 56
+          ? 2
+          : this.camDistance < 82
+            ? 3
+            : this.camDistance < 108
+              ? 4
+              : this.camDistance < 130
+                ? 5
+                : 6;
+    return { cameraGx, cameraGz, zoomDistance: this.camDistance, zoomStage };
+  }
+
   public projectTilePoint(
     gx: number,
     gz: number,
@@ -1150,7 +1185,7 @@ export class WebGL2TerrainEngine {
         );
         drawCalls++;
       }
-      if (this.buildingMesh.instanceCount > 0) {
+      if (!this.hideProceduralBuildings && this.buildingMesh.instanceCount > 0) {
         gl.bindVertexArray(this.buildingMesh.vao);
         gl.drawElementsInstanced(
           gl.TRIANGLES,
@@ -1263,7 +1298,7 @@ export class WebGL2TerrainEngine {
       drawCalls++;
     }
 
-    if (this.buildingMesh.instanceCount > 0) {
+    if (!this.hideProceduralBuildings && this.buildingMesh.instanceCount > 0) {
       gl.bindVertexArray(this.buildingMesh.vao);
       gl.drawElementsInstanced(
         gl.TRIANGLES,
@@ -1307,6 +1342,7 @@ export class WebGL2TerrainEngine {
     gl.disable(gl.BLEND);
     drawCalls++;
     gl.bindVertexArray(null);
+    this.callbacks.onFrameRendered?.();
 
     // Project floating 3D labels (throttled to ~15Hz so React UI stays responsive)
     const shouldEmitOverlays = nowMs - this.lastLabelsEmitMs >= 66 || this.dirtyFrames > 0;
