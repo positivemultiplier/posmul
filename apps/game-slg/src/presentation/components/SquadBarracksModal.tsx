@@ -21,6 +21,7 @@ import { predictMarchRoutePlans } from "@/domain/services/player-loop-config";
 import { getRecommendedSubTactics } from "@/domain/services/tactics-catalog";
 import { TROOP_LABELS, TROOP_SPEED_FACTOR, type TroopType } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
+import { BingfaResearchPanel } from "./BingfaResearchPanel";
 import { EquipmentSlotBadges } from "./EquipmentSlotBadges";
 import { FormationStagePanel } from "./FormationStagePanel";
 import { GeneralTrainingPanel } from "./GeneralTrainingPanel";
@@ -446,6 +447,9 @@ export function SquadBarracksModal({
                     onChangeFormation={setFormation}
                     onSelectSlot={(slotIdx) => setPickingSlot(slotIdx)}
                   />
+
+                  {/* 천하결전 공식 병법 3슬롯 (Lv.25/30/35) & 초보자 48h 무료 교체 */}
+                  <BingfaResearchPanel commander={slotGenerals[0] ?? null} />
 
                   {/* 병력·공급(사기) 바 + 원형 활성화 엠블럼 2개 */}
                   <div className="grid grid-cols-1 gap-3 border-y border-[#4A5B6E]/45 py-2.5 sm:grid-cols-12 sm:items-center">
