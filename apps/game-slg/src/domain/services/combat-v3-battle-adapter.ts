@@ -12,6 +12,8 @@ import type {
   BattleSimulationResult,
   BattleUnitInput,
 } from "./battle-simulator.service";
+import { evaluateNightBattleProtection } from "./cheongyeol-combat-depth";
+import { evaluateStatusCombatModifiers } from "./cheongyeol-status-effects";
 import { simulateCombatV3, type CombatV3Result } from "./combat-v3-simulator";
 import { EXPLOSION_SHORT_KR } from "./combat-v3-trace";
 import { calculateWoundedRecovery } from "./morale-and-wounded";
@@ -394,10 +396,50 @@ function mapV3ResultToBattleSimulationResult(
   };
 }
 
+function resolveOfficialSupplyMultiplier(morale: number | undefined): number {
+  if (typeof morale !== "number" || !Number.isFinite(morale)) return 1.0;
+  if (morale < 40) return 0.5;
+  if (morale < 80) return 0.75;
+  return 1.0;
+}
+
 /** 실서버 · 본게임 전투를 v3 전투 엔진(simulateCombatV3)으로 실행하고 BattleSimulationResult로 반환 */
 export function simulateBattleWithV3(input: BattleSimulationInput): BattleSimulationResult {
   const atkInitial = Math.max(1, Math.round(input.attacker.troops));
   const defInitial = Math.max(1, Math.round(input.defender.troops));
+
+  // Sprint 13: 천하결전 공식 공급(사기) 페널티 · 상태이상 11종/버프 9종 · 야간/심야 전투 보호 실전 직결
+  const atkSupplyMult = resolveOfficialSupplyMultiplier(input.attacker.morale);
+  const defSupplyMult = resolveOfficialSupplyMultiplier(input.defender.morale);
+  const atkStatusEval =
+    (input.attackerDebuffs?.length || input.attackerBuffs?.length)
+      ? evaluateStatusCombatModifiers({
+          debuffs: input.attackerDebuffs ?? [],
+          buffs: input.attackerBuffs ?? [],
+          damageType: "WEAPON",
+        })
+      : null;
+  const defStatusEval =
+    (input.defenderDebuffs?.length || input.defenderBuffs?.length)
+      ? evaluateStatusCombatModifiers({
+          debuffs: input.defenderDebuffs ?? [],
+          buffs: input.defenderBuffs ?? [],
+          damageType: "WEAPON",
+        })
+      : null;
+  const nightEval =
+    typeof input.battleHour === "number" ? evaluateNightBattleProtection(input.battleHour) : null;
+  const nightDefenderMult = nightEval ? 1 + nightEval.defenderBonusPct / 100 : 1.0;
+
+  const atkFinalMult =
+    (input.attacker.externalOffenseMult ?? 1) *
+    atkSupplyMult *
+    (atkStatusEval ? atkStatusEval.outgoingDamageMult : 1.0);
+  const defFinalMult =
+    (input.defender.externalOffenseMult ?? 1) *
+    defSupplyMult *
+    (defStatusEval ? defStatusEval.outgoingDamageMult : 1.0) *
+    nightDefenderMult;
 
   const v3 = simulateCombatV3({
     seed: input.seed,
@@ -407,18 +449,28 @@ export function simulateBattleWithV3(input: BattleSimulationInput): BattleSimula
       name: input.attacker.name,
       troopType: input.attacker.troopType,
       troops: atkInitial,
-      tacticalPowerMultiplier: input.attacker.externalOffenseMult ?? 1,
+      tacticalPowerMultiplier: atkFinalMult,
       members: mapBattleUnitToV3Members(input.attacker),
     },
     defender: {
       name: input.defender.name,
       troopType: input.defender.troopType,
       troops: defInitial,
-      tacticalPowerMultiplier: input.defender.externalOffenseMult ?? 1,
+      tacticalPowerMultiplier: defFinalMult,
       members: mapBattleUnitToV3Members(input.defender, Boolean(input.isCitySiege)),
     },
   });
-  const mapped = mapV3ResultToBattleSimulationResult(input, v3);
+  const baseMapped = mapV3ResultToBattleSimulationResult(input, v3);
+  const ruleNotes: string[] = [];
+  if (atkSupplyMult < 1.0) ruleNotes.push(`공급 ${Math.round((atkSupplyMult - 1) * 100)}%`);
+  if (nightEval && nightEval.defenderBonusPct > 0) ruleNotes.push(`야간수비 +${nightEval.defenderBonusPct}%`);
+  if (atkStatusEval && atkStatusEval.outgoingDamageMult !== 1.0) {
+    ruleNotes.push(`상태배율 ×${atkStatusEval.outgoingDamageMult}`);
+  }
+  const mapped: BattleSimulationResult =
+    ruleNotes.length > 0
+      ? { ...baseMapped, summary: `${baseMapped.summary} · [${ruleNotes.join(" / ")}]` }
+      : baseMapped;
 
   // P3.5-2: 출진 전 '우세'(전력비 >= 1.05) 이상으로 표시된 전투에서 V3 난수/수비장 스탯으로 전멸(패배)하는 불일치 원천 차단
   const hasUnifiedPower =

@@ -35,6 +35,7 @@ import {
   getTacticByName,
   type TacticCatalogItem,
 } from "./tactics-catalog";
+import type { CheongyeolBuffId, CheongyeolDebuffId } from "./cheongyeol-status-effects";
 
 export interface BattleUnitInput {
   readonly name: string;
@@ -72,6 +73,13 @@ export interface BattleSimulationInput {
   readonly unifiedAttackPower?: number;
   /** B-5 · B-6 · B-7 단일 출처: 출진 전 승률·예상 손실과 동일한 수비 총전력 */
   readonly unifiedDefenderPower?: number;
+  /** 천하결전 공식 야간(01~02시)/심야(02~08시) 전투 보호 판정용 현지 시각(0~23) */
+  readonly battleHour?: number;
+  /** 천하결전 공식 상태이상 11종 · 버프 9종 실전 전투 직결 입력 */
+  readonly attackerDebuffs?: ReadonlyArray<CheongyeolDebuffId>;
+  readonly attackerBuffs?: ReadonlyArray<CheongyeolBuffId>;
+  readonly defenderDebuffs?: ReadonlyArray<CheongyeolDebuffId>;
+  readonly defenderBuffs?: ReadonlyArray<CheongyeolBuffId>;
 }
 
 export interface BattleSimulationResult {
