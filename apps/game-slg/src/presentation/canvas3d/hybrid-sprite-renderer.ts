@@ -40,11 +40,23 @@ export interface HybridOwnedTileInput {
   readonly relation: "MINE" | "ALLY" | "ENEMY";
 }
 
+export interface HybridBanditCampInput {
+  readonly id: string;
+  readonly name: string;
+  readonly level: number;
+  readonly troopsCount: number;
+  readonly troopType: "CAVALRY" | "SPEAR" | "SHIELD" | "ARCHER" | "SIEGE";
+  readonly gx: number;
+  readonly gz: number;
+  readonly flipX?: boolean;
+}
+
 export interface HybridSpriteRenderOptions {
   readonly biome: SeasonBiomeConfig;
   readonly playerCastles: ReadonlyArray<HybridPlayerCastleInput>;
   readonly gates: ReadonlyArray<HybridGateInput>;
   readonly ownedTiles?: ReadonlyArray<HybridOwnedTileInput>;
+  readonly banditCamps?: ReadonlyArray<HybridBanditCampInput>;
   readonly showResourceLevels?: boolean;
   readonly showSupplyRange?: boolean;
   readonly filterKinds?: ReadonlyArray<HybridResourceKind>;
@@ -70,7 +82,10 @@ type SpriteAssetId =
   | "GRAIN_T1"
   | "TIMBER_T1"
   | "STONE_T1"
-  | "IRON_T1";
+  | "IRON_T1"
+  | "BANDIT_CAVALRY"
+  | "BANDIT_INFANTRY"
+  | "BANDIT_ARCHER";
 
 const SPRITE_URLS: Record<SpriteAssetId, string> = {
   CAPITAL: "/assets/hybrid-25d/imperial-capital.png",
@@ -91,6 +106,9 @@ const SPRITE_URLS: Record<SpriteAssetId, string> = {
   TIMBER_T1: "/assets/hybrid-25d/timber-t1.png",
   STONE_T1: "/assets/hybrid-25d/stone-t1.png",
   IRON_T1: "/assets/hybrid-25d/iron-t1.png",
+  BANDIT_CAVALRY: "/assets/hybrid-25d/squad-cavalry.png",
+  BANDIT_INFANTRY: "/assets/hybrid-25d/squad-infantry.png",
+  BANDIT_ARCHER: "/assets/hybrid-25d/squad-archer.png",
 };
 
 const RESOURCE_SCALE_BY_LEVEL: Readonly<Record<number, number>> = {
@@ -457,6 +475,50 @@ export function renderHybridSpriteLayer(
           showLevelForTile,
         });
       }
+    }
+
+    // 5) Stationary 1x1 Yellow Turban Bandit Camps (locked to exact tile ground in 60fps Canvas)
+    const banditCamps = options.banditCamps ?? [];
+    for (const b of banditCamps) {
+      if (Math.abs(b.gx - cam.cameraGx) > 40 || Math.abs(b.gz - cam.cameraGz) > 40) continue;
+      const bProj = projectFootprintQuad(
+        engine,
+        b.gx,
+        b.gx,
+        b.gz,
+        b.gz,
+        "rgba(244, 63, 94, 0.88)",
+        "rgba(225, 29, 72, 0.24)"
+      );
+      if (
+        !bProj.visible ||
+        bProj.centerX < -margin ||
+        bProj.centerX > cssW + margin ||
+        bProj.quad.south.y < -margin ||
+        bProj.quad.north.y > cssH + margin
+      ) {
+        continue;
+      }
+      const assetId: SpriteAssetId =
+        b.troopType === "CAVALRY"
+          ? "BANDIT_CAVALRY"
+          : b.troopType === "ARCHER"
+            ? "BANDIT_ARCHER"
+            : "BANDIT_INFANTRY";
+      const widthPx = tileW * 0.92;
+      drawItems.push({
+        sortY: bProj.quad.south.y,
+        x: bProj.centerX,
+        groundY: bProj.quad.south.y,
+        tileCenterY: (bProj.quad.north.y + bProj.quad.south.y) * 0.5,
+        widthPx,
+        heightPx: widthPx,
+        anchorY: 0.82,
+        assetId,
+        flipX: b.flipX,
+        titleBadge: `Lv.${b.level} ${b.name} ${b.troopsCount.toLocaleString()}`,
+        footprintQuad: bProj.quad,
+      });
     }
   }
 

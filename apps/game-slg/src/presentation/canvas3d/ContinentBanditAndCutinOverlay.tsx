@@ -39,7 +39,7 @@ interface ContinentBanditAndCutinOverlayProps {
  * 2.5D 야외 순찰 토벌 부대(황건적·산적) 렌더링 + 원클릭 토벌 전술 카드 + 장수 필살기 컷인 배너
  */
 export function ContinentBanditAndCutinOverlay({
-  banditOverlays,
+  banditOverlays: _banditOverlays,
   selectedBandit,
   mySquads,
   activeCutin,
@@ -93,64 +93,7 @@ export function ContinentBanditAndCutinOverlay({
 
   return (
     <>
-      {/* 1) 2.5D 야외 순찰 황건적·산적 부대들 */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        {banditOverlays.map((item) => {
-          const isSelected = selectedBandit?.bandit.id === item.bandit.id;
-          return (
-            <button
-              key={item.bandit.id}
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                onSelectBandit(item);
-              }}
-              style={{
-                transform: `translate3d(${item.x}px, ${item.y}px, 0) translate(-50%, -74%)`,
-              }}
-              className="pointer-events-auto absolute left-0 top-0 flex flex-col items-center will-change-transform transition-transform hover:brightness-115"
-            >
-              <div className="relative flex items-center justify-center">
-                {/* 적군 붉은 지면 오라 */}
-                <div
-                  className={`pointer-events-none absolute bottom-1 rounded-full blur-[2px] ${
-                    isSelected ? "bg-amber-400/55 ring-2 ring-amber-300" : "bg-rose-600/45"
-                  }`}
-                  style={{
-                    width: `${Math.round(item.spriteSizePx * 0.78)}px`,
-                    height: `${Math.round(item.spriteSizePx * 0.26)}px`,
-                  }}
-                />
-                <img
-                  src={item.troopSpriteUrl}
-                  alt={item.bandit.name}
-                  draggable={false}
-                  style={{
-                    width: `${item.spriteSizePx}px`,
-                    height: `${item.spriteSizePx}px`,
-                    transform: `translateY(${item.bobOffsetPx.toFixed(1)}px) scaleX(${
-                      item.facingLeft ? -1 : 1
-                    })`,
-                    filter: "drop-shadow(0 5px 8px rgba(127,29,29,0.75)) saturate(1.15)",
-                  }}
-                  className="relative object-contain"
-                />
-              </div>
-              <div className="-mt-2 flex items-center gap-1 rounded-full border border-rose-400/85 bg-rose-950/92 px-2 py-0.5 text-[10px] font-black text-rose-100 shadow-lg backdrop-blur-sm whitespace-nowrap">
-                <span className="rounded bg-amber-500/25 px-1 font-mono text-[9px] text-amber-300">
-                  Lv.{item.bandit.level}
-                </span>
-                <span>{item.bandit.name}</span>
-                <span className="font-mono text-[9px] text-rose-200">
-                  {item.bandit.troopsCount.toLocaleString()}
-                </span>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* 2) 천하결전식 장수 필살기 컷인 배너 (화면 상단 중앙) */}
+      {/* 1) 천하결전식 장수 필살기 컷인 배너 (황건적 스프라이트는 2.5D Canvas 60fps 타일 고정 렌더링) */}
       {activeCutin && (
         <div className="pointer-events-none fixed inset-x-0 top-[76px] z-[42] flex justify-center px-3">
           <div className="flex items-center gap-3 rounded-[4px] border-2 border-amber-300/90 bg-gradient-to-r from-[#2A0E12]/95 via-[#5E1919]/96 to-[#2A0E12]/95 px-5 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.85)] backdrop-blur-md">

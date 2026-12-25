@@ -462,11 +462,40 @@ export function ContinentWorldCanvas({
       const engine = new WebGL2TerrainEngine(canvas, biomeId, {
         onSelectTile: (tile) => {
           if (!tile) return;
+          const nowMs = Date.now();
+          const castles = hybridPlayerCastlesRef.current;
+          const myCastle = castles.find((c) => c.isMine) ?? null;
+          const supplyDistance = myCastle
+            ? Math.hypot(tile.gx - myCastle.gx, tile.gz - myCastle.gz)
+            : 99;
+
+          // 황건적 고정 타일 클릭 시 바로 토벌 전술 카드 오픈
+          const hitBandit = banditPatrolsRef.current.find((b) => {
+            const defeatedUntil = defeatedBanditUntilRef.current.get(b.id) ?? 0;
+            return nowMs >= defeatedUntil && b.anchorGx === tile.gx && b.anchorGz === tile.gz;
+          });
+          setHighlightedTile({ gx: tile.gx, gz: tile.gz });
+          highlightedTileRef.current = { gx: tile.gx, gz: tile.gz };
+          engineRef.current?.requestRedraw();
+
+          if (hitBandit) {
+            setSelectedBandit({
+              bandit: hitBandit,
+              x: 0,
+              y: 0,
+              facingLeft: hitBandit.phaseOffset % 2 >= 1,
+              bobOffsetPx: 0,
+              spriteSizePx: 64,
+              troopSpriteUrl: resolveSquadSpriteUrl(hitBandit.troopType),
+              supplyDistance: Math.round(supplyDistance * 10) / 10,
+            });
+            return;
+          }
+          setSelectedBandit(null);
+
           const { q, r } = continentToGameCoord(tile.gx, tile.gz, mapSize);
           // 2.5D 맵에 실제 렌더링된 자원지·레벨·주성 보급권 거리를 계산해 게임플레이와 100% 동기화
-          const castles = hybridPlayerCastlesRef.current;
           const gates = hybridGatesRef.current;
-          const myCastle = castles.find((c) => c.isMine) ?? null;
           const anchors: HybridFootprintAnchor[] = [
             ...CONTINENT_LANDMARKS.map((lm) => ({
               gx: lm.gx,
@@ -486,14 +515,8 @@ export function ContinentWorldCanvas({
           ];
           const reserved = buildHybridReservedTileSet(anchors);
           const tileInfo = getTileInfo(tile.gx, tile.gz, biomeConfig, new Map());
-          const supplyDistance = myCastle
-            ? Math.hypot(tile.gx - myCastle.gx, tile.gz - myCastle.gz)
-            : 99;
           const nearHome = supplyDistance <= 4.5;
           const res = sampleHybridResourceAtTile(tileInfo, biomeConfig, reserved, nearHome);
-          setHighlightedTile({ gx: tile.gx, gz: tile.gz });
-          highlightedTileRef.current = { gx: tile.gx, gz: tile.gz };
-          engineRef.current?.requestRedraw();
           onSelectTileRef.current(q, r, {
             gx: tile.gx,
             gz: tile.gz,
@@ -509,11 +532,25 @@ export function ContinentWorldCanvas({
           const spriteCanvas = spriteCanvasRef.current;
           const activeEngine = engineRef.current;
           if (!spriteCanvas || !activeEngine) return;
+          const nowMs = Date.now();
+          const aliveBanditCamps = banditPatrolsRef.current
+            .filter((b) => nowMs >= (defeatedBanditUntilRef.current.get(b.id) ?? 0))
+            .map((b) => ({
+              id: b.id,
+              name: b.name,
+              level: b.level,
+              troopsCount: b.troopsCount,
+              troopType: b.troopType,
+              gx: b.anchorGx,
+              gz: b.anchorGz,
+              flipX: b.phaseOffset % 2 >= 1,
+            }));
           renderHybridSpriteLayer(spriteCanvas, activeEngine, {
             biome: biomeConfig,
             playerCastles: hybridPlayerCastlesRef.current,
             gates: hybridGatesRef.current,
             ownedTiles: hybridOwnedTilesRef.current,
+            banditCamps: aliveBanditCamps,
             showResourceLevels: showResourceLevelsRef.current,
             showSupplyRange: showSupplyRangeRef.current,
             filterKinds: activeFilterKindsRef.current,
@@ -922,6 +959,7 @@ export function ContinentWorldCanvas({
             );
             if (outcome.victory) {
               defeatedBanditUntilRef.current.set(raid.bandit.id, now + 45_000);
+              engineRef.current?.requestRedraw();
             }
             onBanditRaidRewardRef.current?.({
               banditName: raid.bandit.name,
