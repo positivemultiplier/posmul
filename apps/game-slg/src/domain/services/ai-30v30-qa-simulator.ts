@@ -171,10 +171,13 @@ export interface Season30v30QaReport {
 const CLASSES: ReadonlyArray<CheonhaClassRole> = ["진군", "청낭", "기좌", "천공", "신행", "병참"];
 
 function createSeededRng(seed: number): () => number {
+  // Mulberry32: exact 32-bit Math.imul PRNG (zero float-overflow bias between BLUE/RED blocks)
   let state = (seed >>> 0) || 1;
   return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 4294967296;
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
@@ -215,14 +218,13 @@ export function run30v30AiSeasonSimulation(options?: {
     });
   };
 
-  // Spawn 30 BLUE (West/Changan side: gx ~468..476) vs 30 RED (East/Xuchang side: gx ~548..556)
+  // Interleaved mirror-symmetric spawn: BLUE (464..469) vs RED (560..555), exact same distance to Luoyang (512)
   const agents: SimulatedAiAgent[] = [];
-  for (let i = 0; i < agentsPerSide * 2; i++) {
-    const side: FactionSide = i < agentsPerSide ? "BLUE" : "RED";
-    const idx = i % agentsPerSide;
-    const classRole = CLASSES[idx % CLASSES.length];
-    const baseGx = side === "BLUE" ? 464 + (idx % 6) : 554 + (idx % 6);
-    const baseGz = 504 + Math.floor(idx / 6) * 3;
+  for (let idx = 0; idx < agentsPerSide; idx++) {
+    for (const side of ["BLUE", "RED"] as const) {
+      const classRole = CLASSES[idx % CLASSES.length];
+      const baseGx = side === "BLUE" ? 464 + (idx % 6) : 560 - (idx % 6);
+      const baseGz = 504 + Math.floor(idx / 6) * 3;
     const basePower =
       classRole === "진군" ? 6800 : classRole === "신행" ? 6100 : classRole === "천공" ? 5600 : 5200;
     const baseSiege = classRole === "천공" ? 1350 : classRole === "병참" ? 820 : 620;
@@ -245,6 +247,7 @@ export function run30v30AiSeasonSimulation(options?: {
       idleStreakTicks: 0,
       pathFailures: 0,
     });
+    }
   }
 
   // Luoyang 4-gate siege targets + tactical 거마 obstacles
