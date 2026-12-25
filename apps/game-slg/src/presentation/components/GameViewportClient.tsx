@@ -3380,6 +3380,7 @@ export function GameViewportClient({
           coreCapturedBySide={coreSiegeState.capturedBySide}
           liveClashBursts={combinedClashBursts}
           floatingTexts={isGuestPreview ? guestPlay.floatingTexts : localFloatingTexts}
+          capturingTiles={isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles}
           focusCoord={focusCoord}
           atmosphere={atmosphere}
           zoomCommand={zoomCommand}

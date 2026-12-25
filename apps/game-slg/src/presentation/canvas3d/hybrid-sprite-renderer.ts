@@ -539,23 +539,23 @@ export function renderHybridSpriteLayer(
     ctx.stroke();
   }
 
-  // Pass A1.5: Tile Ownership Tint Colors (Mine = blue, Ally = emerald, Enemy = crimson)
+  // Pass A1.5: Tile Ownership Tint Colors (Mine = bright blue, Ally = emerald green, Enemy = crimson red)
   if (ownedTiles.length > 0 && showResources) {
     ctx.save();
     for (const ot of ownedTiles) {
       if (Math.abs(ot.gx - cam.cameraGx) > 40 || Math.abs(ot.gz - cam.cameraGz) > 40) continue;
       const stroke =
         ot.relation === "MINE"
-          ? "rgba(56, 189, 248, 0.86)"
+          ? "rgba(56, 189, 248, 0.98)"
           : ot.relation === "ALLY"
-            ? "rgba(52, 211, 153, 0.78)"
-            : "rgba(248, 113, 113, 0.78)";
+            ? "rgba(52, 211, 153, 0.96)"
+            : "rgba(248, 113, 113, 0.96)";
       const fill =
         ot.relation === "MINE"
-          ? "rgba(14, 165, 233, 0.22)"
+          ? "rgba(37, 99, 235, 0.34)"
           : ot.relation === "ALLY"
-            ? "rgba(16, 185, 129, 0.18)"
-            : "rgba(239, 68, 68, 0.20)";
+            ? "rgba(16, 185, 129, 0.30)"
+            : "rgba(220, 38, 38, 0.32)";
       const oProj = projectFootprintQuad(engine, ot.gx, ot.gx, ot.gz, ot.gz, stroke, fill);
       if (!oProj.visible) continue;
       const q = oProj.quad;
@@ -567,7 +567,7 @@ export function renderHybridSpriteLayer(
       ctx.closePath();
       ctx.fillStyle = q.fillStyle;
       ctx.fill();
-      ctx.lineWidth = ot.relation === "MINE" ? 1.8 : 1.3;
+      ctx.lineWidth = ot.relation === "MINE" ? 2.2 : 1.8;
       ctx.strokeStyle = q.borderStroke;
       ctx.stroke();
     }

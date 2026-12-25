@@ -6,6 +6,7 @@ import {
   HYBRID_OVEREXTENDED_RADIUS,
   HYBRID_SUPPLY_RADIUS,
   rankSquadsForTarget,
+  resolveLowLevelDefenderBrief,
 } from "@/presentation/canvas3d/hybrid-tactical-policy";
 
 function makeBaseTile(overrides: Partial<HexTileEntity> = {}): HexTileEntity {
@@ -108,5 +109,11 @@ describe("hybrid-tactical-policy", () => {
     expect(ranked[0]?.counter.status).toBe("ADVANTAGE");
     expect(ranked[1]?.squad.id).toBe("sq-cav");
     expect(ranked[1]?.counter.status).toBe("DISADVANTAGE");
+  });
+
+  test("resolves deterministic defender brief for Lv.1-3 tiles with counter weakness", () => {
+    const brief = resolveLowLevelDefenderBrief(42, 38, 2);
+    expect(brief.unitName).toContain("Lv.2");
+    expect(evaluateTroopCounterRelation(brief.weakAgainst, brief.troopType).status).toBe("ADVANTAGE");
   });
 });

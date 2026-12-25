@@ -34,6 +34,7 @@ import { TROOP_LABELS, TROOP_SPEED_FACTOR } from "@/domain/value-objects/troop-t
 import {
   evaluateSupplyLineEffect,
   rankSquadsForTarget,
+  resolveLowLevelDefenderBrief,
 } from "../canvas3d/hybrid-tactical-policy";
 import { soundEngine } from "../assets/sound-engine";
 import { TileBookmarkButton } from "./TileScoutAndBookmarkBar";
@@ -112,9 +113,22 @@ export function EmptyTileQuickOverlay({
     r: tile.r,
     resourceLevel: tile.resourceLevel,
   });
+  const defenderBrief = useMemo(
+    () =>
+      preset
+        ? {
+            unitName: preset.defenderLineup,
+            troopType: preset.troopType,
+            weakAgainst: preset.counterTroop,
+            difficultyLabel: preset.difficultyLabel,
+            tacticalTip: preset.tacticalTip,
+          }
+        : resolveLowLevelDefenderBrief(tile.q, tile.r, tile.resourceLevel),
+    [preset, tile.q, tile.r, tile.resourceLevel]
+  );
   const rankedSquads = useMemo(
-    () => rankSquadsForTarget(dispatchableSquads, preset?.troopType ?? null),
-    [dispatchableSquads, preset?.troopType]
+    () => rankSquadsForTarget(dispatchableSquads, defenderBrief.troopType),
+    [dispatchableSquads, defenderBrief.troopType]
   );
   const recommendedSquadId = rankedSquads[0]?.squad.id ?? "";
   const [selectedSquadId, setSelectedSquadId] = useState<string>(recommendedSquadId);
@@ -250,11 +264,9 @@ export function EmptyTileQuickOverlay({
                     2부대 연전
                   </span>
                 ) : (
-                  preset && (
-                    <span className="rounded bg-amber-900/60 px-1 text-[9.5px] text-amber-200">
-                      {preset.difficultyLabel.split(" ")[0]}
-                    </span>
-                  )
+                  <span className="rounded bg-amber-900/60 px-1 text-[9.5px] text-amber-200">
+                    {defenderBrief.difficultyLabel.split(" ")[0]}
+                  </span>
                 )}
                 <button
                   type="button"
@@ -262,12 +274,37 @@ export function EmptyTileQuickOverlay({
                     soundEngine.playClick();
                     onOpenFullDetail();
                   }}
-                  title="수비군 정찰 및 상세 정보"
+                  title="수비군 상세 편제 보기"
                   className="rounded-full p-0.5 text-amber-300 hover:bg-white/10"
                 >
                   <Info className="h-3.5 w-3.5" />
                 </button>
               </span>
+            </div>
+
+            {/* 수비군 편제 · 병종 약점 · 정찰 바로가기 (Lv.1~10 전 구간 상시 표시) */}
+            <div className="flex items-center justify-between gap-2 rounded-[2px] border border-amber-400/35 bg-[#121822]/90 px-2 py-1.5 text-[10.5px]">
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-bold text-[#F5E6C4]">
+                  수비 편제: {defenderBrief.unitName} ({TROOP_LABELS[defenderBrief.troopType]})
+                </div>
+                <div className="text-[10px] text-emerald-300">
+                  약점 병종: {TROOP_LABELS[defenderBrief.weakAgainst]} 유리 (+20%)
+                </div>
+              </div>
+              {onScoutTile && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onScoutTile(tile.q, tile.r);
+                  }}
+                  className="shrink-0 flex items-center gap-1 rounded-[2px] border border-sky-400/65 bg-sky-950/75 px-2 py-1 text-[10px] font-bold text-sky-200 transition hover:bg-sky-900/80"
+                >
+                  <Eye className="h-3 w-3" />
+                  정찰
+                </button>
+              )}
             </div>
 
             <div className="flex items-center justify-between text-[12px]">
@@ -312,24 +349,22 @@ export function EmptyTileQuickOverlay({
 
             {rankedSquads.length > 0 && (
               <div className="space-y-1.5 border-t border-white/10 pt-2">
-                {preset && (
-                  <div className="flex items-center justify-between text-[10px] text-[#C7D1DC]">
-                    <span>수비 병종: {TROOP_LABELS[preset.troopType]}</span>
-                    {activeRank && (
-                      <span
-                        className={`rounded px-1.5 py-0.5 font-bold ${
-                          activeRank.counter.status === "ADVANTAGE"
-                            ? "bg-emerald-900/75 text-emerald-200"
-                            : activeRank.counter.status === "DISADVANTAGE"
-                              ? "bg-rose-900/75 text-rose-200"
-                              : "bg-slate-800/80 text-slate-300"
-                        }`}
-                      >
-                        {activeRank.counter.label}
-                      </span>
-                    )}
-                  </div>
-                )}
+                <div className="flex items-center justify-between text-[10px] text-[#C7D1DC]">
+                  <span>수비 병종: {TROOP_LABELS[defenderBrief.troopType]}</span>
+                  {activeRank && (
+                    <span
+                      className={`rounded px-1.5 py-0.5 font-bold ${
+                        activeRank.counter.status === "ADVANTAGE"
+                          ? "bg-emerald-900/75 text-emerald-200"
+                          : activeRank.counter.status === "DISADVANTAGE"
+                            ? "bg-rose-900/75 text-rose-200"
+                            : "bg-slate-800/80 text-slate-300"
+                      }`}
+                    >
+                      {activeRank.counter.label}
+                    </span>
+                  )}
+                </div>
                 <div className="flex flex-wrap gap-1">
                   {rankedSquads.map((entry) => {
                     const isSelected = entry.squad.id === activeSquad?.id;

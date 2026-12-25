@@ -7,6 +7,7 @@ import type {
   MarchEntity,
   PlayerEntity,
   SquadEntity,
+  TileCaptureProgressEntity,
   WorldFloatingTextEvent,
 } from "@/domain/entities/game-models";
 import type { TroopType } from "@/domain/value-objects/troop-type";
@@ -121,6 +122,7 @@ export interface ContinentWorldCanvasProps {
   readonly coreCapturedBySide?: "BLUE" | "RED" | null;
   readonly liveClashBursts?: ReadonlyArray<LiveClashBurstEvent>;
   readonly floatingTexts?: ReadonlyArray<WorldFloatingTextEvent>;
+  readonly capturingTiles?: Readonly<Record<string, TileCaptureProgressEntity>>;
   readonly focusCoord?: { readonly q: number; readonly r: number; readonly nonce: number } | null;
   readonly atmosphere?: AtmosphereMode;
   readonly zoomCommand?: ZoomCommand | null;
@@ -183,6 +185,20 @@ interface ProjectedFloatingTextOverlay {
   readonly opacity: number;
 }
 
+interface ProjectedCaptureOverlay {
+  readonly tileKey: string;
+  readonly x: number;
+  readonly y: number;
+  readonly commanderName: string;
+  readonly squadName: string;
+  readonly troopSpriteUrl: string;
+  readonly spriteSizePx: number;
+  readonly progressPct: number;
+  readonly remainingSeconds: number;
+}
+
+const EMPTY_CAPTURING_TILES: Readonly<Record<string, TileCaptureProgressEntity>> = {};
+
 function resolveSquadSpriteUrl(troopType?: TroopType | null): string {
   if (troopType === "CAVALRY") return "/assets/hybrid-25d/squad-cavalry.png";
   if (troopType === "ARCHER") return "/assets/hybrid-25d/squad-archer.png";
@@ -229,6 +245,7 @@ export function ContinentWorldCanvas({
   coreCapturedBySide = null,
   liveClashBursts = [],
   floatingTexts = [],
+  capturingTiles = EMPTY_CAPTURING_TILES,
   focusCoord,
   atmosphere = "DAY",
   zoomCommand,
@@ -282,6 +299,7 @@ export function ContinentWorldCanvas({
   const [floatingTextOverlays, setFloatingTextOverlays] = useState<
     ReadonlyArray<ProjectedFloatingTextOverlay>
   >([]);
+  const [captureOverlays, setCaptureOverlays] = useState<ReadonlyArray<ProjectedCaptureOverlay>>([]);
   const [borderPolyline, setBorderPolyline] = useState<string>("");
   const [projectedGates, setProjectedGates] = useState<ReadonlyArray<ProjectedGateOverlay>>([]);
   const [projectedRallies, setProjectedRallies] = useState<ReadonlyArray<ProjectedRallyOverlay>>([]);
@@ -331,6 +349,8 @@ export function ContinentWorldCanvas({
   liveClashRef.current = liveClashBursts;
   const floatingTextsRef = useRef(floatingTexts);
   floatingTextsRef.current = floatingTexts;
+  const capturingTilesRef = useRef(capturingTiles);
+  capturingTilesRef.current = capturingTiles;
   const myPlayerIdRef = useRef(myPlayerId);
   myPlayerIdRef.current = myPlayerId;
   const hybridPlayerCastles = useMemo<ReadonlyArray<HybridPlayerCastleInput>>(() => {
@@ -449,6 +469,9 @@ export function ContinentWorldCanvas({
   }, [tiles, myPlayerId, myAllianceId, allianceByPlayerId, mapSize]);
   const hybridOwnedTilesRef = useRef(hybridOwnedTiles);
   hybridOwnedTilesRef.current = hybridOwnedTiles;
+  useEffect(() => {
+    engineRef.current?.requestRedraw();
+  }, [hybridOwnedTiles]);
 
   // 1) Boot WebGL2 2.5D Isometric Continent Engine
   useEffect(() => {
@@ -702,12 +725,20 @@ export function ContinentWorldCanvas({
     const biome = SEASON_BIOMES[biomeId];
     let lastCamVer = -1;
     let lastGateCount = -1;
+    let lastCaptureCount = 0;
     let hadDynamicOverlays = true;
     const timer = window.setInterval(() => {
       const engine = engineRef.current;
       if (!engine) return;
       const now = Date.now();
       const marches = activeMarchesRef.current.filter((m) => m.status === "MARCHING");
+      const activeCaptures = Object.values(capturingTilesRef.current).filter(
+        (c) => now < c.completesAtMs
+      );
+      if (activeCaptures.length === 0 && lastCaptureCount > 0) {
+        engine.requestRedraw();
+      }
+      lastCaptureCount = activeCaptures.length;
       const hasActiveClashes = liveClashRef.current.some((b) => now >= b.startMs && now <= b.endMs);
       const hasActiveFloats = floatingTextsRef.current.some((f) => now >= f.startMs && now <= f.endMs);
       const hasActiveRallies = activeRalliesRef.current.some(
@@ -719,6 +750,7 @@ export function ContinentWorldCanvas({
       const hasActiveBandits = banditPatrolsRef.current.length > 0;
       const hasDynamic =
         marches.length > 0 ||
+        activeCaptures.length > 0 ||
         hasActiveClashes ||
         hasActiveFloats ||
         hasActiveRallies ||
@@ -1018,11 +1050,34 @@ export function ContinentWorldCanvas({
         setActiveCutin(null);
       }
 
+      const nextCaptures: ProjectedCaptureOverlay[] = [];
+      for (const cap of activeCaptures) {
+        const [gx, gz] = gameCoordToContinent(cap.q, cap.r, mapSize);
+        const cp = engine.projectTilePoint(gx, gz, 0.2);
+        if (!cp.visible) continue;
+        const totalMs = Math.max(1000, cap.totalDurationMs || cap.completesAtMs - cap.startedAtMs);
+        const elapsedMs = Math.max(0, now - cap.startedAtMs);
+        const progressPct = Math.min(99, Math.max(2, Math.round((elapsedMs / totalMs) * 100)));
+        const remainingSeconds = Math.max(1, Math.ceil((cap.completesAtMs - now) / 1000));
+        nextCaptures.push({
+          tileKey: cap.tileKey,
+          x: cp.x,
+          y: cp.y,
+          commanderName: cap.commanderName,
+          squadName: cap.squadName,
+          troopSpriteUrl: resolveSquadSpriteUrl(cap.troopType),
+          spriteSizePx: Math.round(baseSquadSize * 0.96),
+          progressPct,
+          remainingSeconds,
+        });
+      }
+
       setMarchOverlays(nextMarches);
       setGarrisonOverlays(nextGarrisons);
       setBanditOverlays(nextBandits);
       setClashOverlays(nextClashes);
       setFloatingTextOverlays(nextFloats);
+      setCaptureOverlays(nextCaptures);
       setBorderPolyline(borderPts.length >= 2 ? borderPts.join(" ") : "");
       setProjectedGates(nextGates);
       setProjectedRallies(nextRallies);
@@ -1304,9 +1359,19 @@ export function ContinentWorldCanvas({
                   }}
                 />
                 {m.isBattling && (
-                  <div
-                    className="pointer-events-none absolute inset-0 animate-ping rounded-full border-2 border-amber-400/75 bg-amber-400/15"
-                  />
+                  <>
+                    <div
+                      className="pointer-events-none absolute -inset-2 animate-ping rounded-full border-2 border-rose-400/85 bg-rose-500/20"
+                    />
+                    <div
+                      className="pointer-events-none absolute inset-0 animate-pulse rounded-full border-2 border-amber-300/90 bg-amber-400/20"
+                    />
+                    <div
+                      className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 animate-bounce whitespace-nowrap rounded-full border border-amber-300 bg-rose-950/95 px-2 py-0.5 text-[10px] font-black text-amber-200 shadow-lg"
+                    >
+                      ⚔️ 교전 중!
+                    </div>
+                  </>
                 )}
                 <img
                   src={m.troopSpriteUrl}
@@ -1344,6 +1409,52 @@ export function ContinentWorldCanvas({
                     className={m.isMine ? "h-full bg-amber-400" : "h-full bg-rose-400"}
                     style={{ width: `${Math.round(m.progress * 100)}%` }}
                   />
+                </div>
+              </div>
+            </div>
+          ))}
+
+          {/* Cheonha-style Active 2.5D Tile Capture Progress Rings & Flags */}
+          {captureOverlays.map((cap) => (
+            <div
+              key={`cap-${cap.tileKey}`}
+              style={{
+                transform: `translate3d(${cap.x}px, ${cap.y}px, 0) translate(-50%, -72%)`,
+              }}
+              className="absolute left-0 top-0 flex flex-col items-center will-change-transform"
+            >
+              <div className="relative flex items-center justify-center">
+                <div
+                  className="pointer-events-none absolute -inset-2 animate-ping rounded-full border-2 border-sky-400/80 bg-sky-400/15"
+                />
+                <div
+                  className="pointer-events-none absolute bottom-1 rounded-full border border-sky-300/85 bg-sky-500/25"
+                  style={{
+                    width: `${Math.round(cap.spriteSizePx * 0.92)}px`,
+                    height: `${Math.round(cap.spriteSizePx * 0.34)}px`,
+                  }}
+                />
+                <img
+                  src={cap.troopSpriteUrl}
+                  alt={cap.commanderName}
+                  draggable={false}
+                  style={{ width: `${cap.spriteSizePx}px`, height: `${cap.spriteSizePx}px` }}
+                  className="relative object-contain drop-shadow-[0_5px_8px_rgba(0,0,0,0.65)]"
+                />
+              </div>
+              <div className="-mt-2 flex flex-col items-center rounded-md border border-sky-300/90 bg-slate-950/92 px-2.5 py-1 shadow-xl backdrop-blur-sm">
+                <div className="flex items-center gap-1 whitespace-nowrap text-[10px] font-black text-sky-200">
+                  <span>🚩 점령 중 {cap.progressPct}%</span>
+                  <span className="font-mono text-[9px] text-amber-300">{cap.remainingSeconds}초</span>
+                </div>
+                <div className="mt-0.5 h-1.5 w-20 overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full bg-gradient-to-r from-sky-400 to-cyan-300 transition-all duration-100"
+                    style={{ width: `${cap.progressPct}%` }}
+                  />
+                </div>
+                <div className="mt-0.5 whitespace-nowrap text-[9px] font-bold text-slate-300">
+                  {cap.commanderName} · {cap.squadName}
                 </div>
               </div>
             </div>
@@ -1416,6 +1527,24 @@ export function ContinentWorldCanvas({
           }}
           onJumpNearestFiltered={handleJumpNearestFiltered}
         />
+      )}
+
+      {/* 영토 소유 색상 범례 (내 영지 / 아군 / 적군) */}
+      {telemetry.zoomStage < 6 && (
+        <div className="pointer-events-none absolute left-16 top-[56px] z-20 flex items-center gap-2.5 rounded-full border border-amber-300/35 bg-stone-950/82 px-3 py-1 text-[10.5px] font-bold text-stone-200 shadow-lg backdrop-blur-sm">
+          <span className="flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-sm border border-sky-300 bg-blue-500/80" />
+            내 영지
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-sm border border-emerald-300 bg-emerald-500/80" />
+            아군
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-sm border border-rose-300 bg-red-500/80" />
+            적군
+          </span>
+        </div>
       )}
 
       {/* P2 & P3: Season 1 256x256 Border, Gate/Bridge Siege, Alliance Rally, 3-Day Donation Trigger & Graphics Quality */}

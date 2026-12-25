@@ -193,3 +193,45 @@ export function rankSquadsForTarget(
     isRecommended: entry.squad.id === bestId,
   }));
 }
+
+export interface TileDefenderBrief {
+  readonly unitName: string;
+  readonly troopType: TroopType;
+  readonly weakAgainst: TroopType;
+  readonly difficultyLabel: string;
+  readonly tacticalTip: string;
+}
+
+const LOW_LV_DEFENDER_POOL: ReadonlyArray<{
+  readonly unitName: string;
+  readonly troopType: TroopType;
+  readonly weakAgainst: TroopType;
+}> = [
+  { unitName: "향용 창병대", troopType: "SPEAR", weakAgainst: "ARCHER" },
+  { unitName: "지방 궁수대", troopType: "ARCHER", weakAgainst: "SHIELD" },
+  { unitName: "군현 방패대", troopType: "SHIELD", weakAgainst: "CAVALRY" },
+  { unitName: "척후 경기병", troopType: "CAVALRY", weakAgainst: "SPEAR" },
+];
+
+/**
+ * Lv.1~3 저레벨 토지에서도 수비군 편제·병종·약점 정보를 항상 확인할 수 있도록
+ * 좌표 기반 결정론적 수비군 브리핑을 생성한다.
+ */
+export function resolveLowLevelDefenderBrief(
+  q: number,
+  r: number,
+  resourceLevel: number
+): TileDefenderBrief {
+  const lv = Math.max(1, Math.min(10, Math.round(resourceLevel || 1)));
+  const idx = Math.abs(q * 31 + r * 17 + lv * 7) % LOW_LV_DEFENDER_POOL.length;
+  const pick = LOW_LV_DEFENDER_POOL[idx] ?? LOW_LV_DEFENDER_POOL[0];
+  const difficultyLabel =
+    lv <= 1 ? "초급 수비군" : lv === 2 ? "일반 수비군" : "정예 수비군";
+  return {
+    unitName: `Lv.${lv} ${pick.unitName}`,
+    troopType: pick.troopType,
+    weakAgainst: pick.weakAgainst,
+    difficultyLabel,
+    tacticalTip: `${pick.unitName} 수비 중 — 상성 유리 병종으로 출진하면 손실을 크게 줄일 수 있습니다.`,
+  };
+}
