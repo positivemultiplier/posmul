@@ -168,13 +168,15 @@ export interface HybridResourceSearchResult {
 
 /**
  * Spirals outward from (originGx, originGz) to find the N-th nearest resource tile
- * matching the requested kind and level. Supports repeated clicks cycling to next match.
+ * matching the active multi-select kind/level filters. Supports repeated clicks cycling to next match.
  */
 export function findNearestHybridResourceTile(params: {
   readonly originGx: number;
   readonly originGz: number;
-  readonly kind: HybridResourceKind;
-  readonly level: number;
+  readonly kinds?: ReadonlyArray<HybridResourceKind>;
+  readonly levels?: ReadonlyArray<number>;
+  readonly kind?: HybridResourceKind;
+  readonly level?: number;
   readonly maxRadius?: number;
   readonly matchIndex?: number;
   readonly sampleTile: (gx: number, gz: number) => HybridResourcePlacement | null;
@@ -182,12 +184,16 @@ export function findNearestHybridResourceTile(params: {
   const {
     originGx,
     originGz,
+    kinds,
+    levels,
     kind,
     level,
     maxRadius = 96,
     matchIndex = 0,
     sampleTile,
   } = params;
+  const kindFilter = kinds && kinds.length > 0 ? new Set(kinds) : kind ? new Set([kind]) : null;
+  const levelFilter = levels && levels.length > 0 ? new Set(levels) : level !== undefined ? new Set([level]) : null;
   const matches: HybridResourceSearchResult[] = [];
   const targetCount = Math.max(1, matchIndex + 1);
 
@@ -204,7 +210,9 @@ export function findNearestHybridResourceTile(params: {
       for (const [gx, gz] of candidates) {
         if (gx < 0 || gx >= CONTINENT_GRID_COUNT || gz < 0 || gz >= CONTINENT_GRID_COUNT) continue;
         const res = sampleTile(gx, gz);
-        if (!res || res.kind !== kind || res.level !== level) continue;
+        if (!res) continue;
+        if (kindFilter && !kindFilter.has(res.kind)) continue;
+        if (levelFilter && !levelFilter.has(res.level)) continue;
         ringMatches.push({
           gx,
           gz,

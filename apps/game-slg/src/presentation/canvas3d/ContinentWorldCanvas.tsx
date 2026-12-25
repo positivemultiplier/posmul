@@ -235,9 +235,15 @@ export function ContinentWorldCanvas({
   }, [seasonGates]);
   const hybridGatesRef = useRef(hybridGates);
   hybridGatesRef.current = hybridGates;
+  const [activeFilterKinds, setActiveFilterKinds] = useState<ReadonlyArray<HybridResourceKind>>([]);
+  const [activeFilterLevels, setActiveFilterLevels] = useState<ReadonlyArray<number>>([]);
   const [showResourceLevels, setShowResourceLevels] = useState(true);
   const [showSupplyRange, setShowSupplyRange] = useState(true);
   const [highlightedTile, setHighlightedTile] = useState<{ readonly gx: number; readonly gz: number } | null>(null);
+  const activeFilterKindsRef = useRef(activeFilterKinds);
+  activeFilterKindsRef.current = activeFilterKinds;
+  const activeFilterLevelsRef = useRef(activeFilterLevels);
+  activeFilterLevelsRef.current = activeFilterLevels;
   const showResourceLevelsRef = useRef(showResourceLevels);
   showResourceLevelsRef.current = showResourceLevels;
   const showSupplyRangeRef = useRef(showSupplyRange);
@@ -285,6 +291,8 @@ export function ContinentWorldCanvas({
             gates: hybridGatesRef.current,
             showResourceLevels: showResourceLevelsRef.current,
             showSupplyRange: showSupplyRangeRef.current,
+            filterKinds: activeFilterKindsRef.current,
+            filterLevels: activeFilterLevelsRef.current,
             highlightedTile: highlightedTileRef.current,
           });
         },
@@ -555,9 +563,42 @@ export function ContinentWorldCanvas({
     }
   };
 
-  const handleSearchResource = (kind: HybridResourceKind, level: number): string | null => {
+  const handleToggleFilterKind = (kind: HybridResourceKind) => {
+    setActiveFilterKinds((prev) => {
+      const next = prev.includes(kind) ? prev.filter((k) => k !== kind) : [...prev, kind];
+      activeFilterKindsRef.current = next;
+      lastSearchCursorRef.current = { key: "", index: 0 };
+      engineRef.current?.requestRedraw();
+      return next;
+    });
+  };
+
+  const handleToggleFilterLevel = (level: number) => {
+    setActiveFilterLevels((prev) => {
+      const next = prev.includes(level) ? prev.filter((l) => l !== level) : [...prev, level];
+      activeFilterLevelsRef.current = next;
+      lastSearchCursorRef.current = { key: "", index: 0 };
+      engineRef.current?.requestRedraw();
+      return next;
+    });
+  };
+
+  const handleClearFilters = () => {
+    setActiveFilterKinds([]);
+    setActiveFilterLevels([]);
+    setHighlightedTile(null);
+    activeFilterKindsRef.current = [];
+    activeFilterLevelsRef.current = [];
+    highlightedTileRef.current = null;
+    lastSearchCursorRef.current = { key: "", index: 0 };
+    engineRef.current?.requestRedraw();
+  };
+
+  const handleJumpNearestFiltered = (): string | null => {
     const engine = engineRef.current;
     if (!engine) return null;
+    const kinds = activeFilterKindsRef.current;
+    const levels = activeFilterLevelsRef.current;
     const biomeConfig = SEASON_BIOMES[biomeId];
     const myCastle = hybridPlayerCastlesRef.current.find((pc) => pc.isMine);
     const originGx = myCastle ? myCastle.gx : cameraCoord[0];
@@ -573,13 +614,13 @@ export function ContinentWorldCanvas({
     ];
     const reserved = buildHybridReservedTileSet(anchors);
     const emptyOwners = new Map<number, AllianceOwner>();
-    const searchKey = `${kind}:${level}`;
+    const searchKey = `${[...kinds].sort().join(",")}|${[...levels].sort((a, b) => a - b).join(",")}`;
     const nextIdx = lastSearchCursorRef.current.key === searchKey ? lastSearchCursorRef.current.index + 1 : 0;
     const found = findNearestHybridResourceTile({
       originGx,
       originGz,
-      kind,
-      level,
+      kinds,
+      levels,
       maxRadius: 110,
       matchIndex: nextIdx,
       sampleTile: (gx, gz) => {
@@ -590,17 +631,17 @@ export function ContinentWorldCanvas({
         return sampleHybridResourceAtTile(tile, biomeConfig, reserved, nearHome);
       },
     });
-    const kindName = kind === "GRAIN" ? "식량" : kind === "TIMBER" ? "목재" : kind === "STONE" ? "석재" : "철광";
     if (!found) {
-      return `주변에서 ${kindName} ${level}레벨을 찾지 못했습니다.`;
+      return "주변 110칸 안에서 일치하는 자원지를 찾지 못했습니다.";
     }
+    const kindName = found.kind === "GRAIN" ? "식량" : found.kind === "TIMBER" ? "목재" : found.kind === "STONE" ? "석재" : "철광";
     lastSearchCursorRef.current = { key: searchKey, index: nextIdx };
     setHighlightedTile({ gx: found.gx, gz: found.gz });
     highlightedTileRef.current = { gx: found.gx, gz: found.gz };
     engine.jumpToTile(found.gx, found.gz, true);
     engine.setZoomDistance(30);
     engine.requestRedraw();
-    return `${kindName} Lv.${level} (${found.gx}, ${found.gz}) · 거리 ${Math.round(found.distance)}칸`;
+    return `${kindName} Lv.${found.level} (${found.gx}, ${found.gz}) · 거리 ${Math.round(found.distance)}칸`;
   };
 
   return (
@@ -741,11 +782,16 @@ export function ContinentWorldCanvas({
         </div>
       )}
 
-      {/* Cheonha-style Resource Search & Land Display Toggle Popover */}
+      {/* Cheonha-style Multi-Select Filter Highlight & Nearest Jump Popover */}
       {telemetry.zoomStage < 6 && (
         <ContinentResourceSearchPopover
+          activeKinds={activeFilterKinds}
+          activeLevels={activeFilterLevels}
           showResourceLevels={showResourceLevels}
           showSupplyRange={showSupplyRange}
+          onToggleKind={handleToggleFilterKind}
+          onToggleLevel={handleToggleFilterLevel}
+          onClearFilters={handleClearFilters}
           onToggleResourceLevels={(next) => {
             setShowResourceLevels(next);
             showResourceLevelsRef.current = next;
@@ -756,7 +802,7 @@ export function ContinentWorldCanvas({
             showSupplyRangeRef.current = next;
             engineRef.current?.requestRedraw();
           }}
-          onSearchResource={handleSearchResource}
+          onJumpNearestFiltered={handleJumpNearestFiltered}
         />
       )}
 

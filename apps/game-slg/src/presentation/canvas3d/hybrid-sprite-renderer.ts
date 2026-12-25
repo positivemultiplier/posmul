@@ -40,6 +40,8 @@ export interface HybridSpriteRenderOptions {
   readonly gates: ReadonlyArray<HybridGateInput>;
   readonly showResourceLevels?: boolean;
   readonly showSupplyRange?: boolean;
+  readonly filterKinds?: ReadonlyArray<HybridResourceKind>;
+  readonly filterLevels?: ReadonlyArray<number>;
   readonly highlightedTile?: { readonly gx: number; readonly gz: number } | null;
 }
 
@@ -53,7 +55,11 @@ type SpriteAssetId =
   | "GRAIN"
   | "TIMBER"
   | "STONE"
-  | "IRON";
+  | "IRON"
+  | "GRAIN_T1"
+  | "TIMBER_T1"
+  | "STONE_T1"
+  | "IRON_T1";
 
 const SPRITE_URLS: Record<SpriteAssetId, string> = {
   CAPITAL: MUSE_SQUARE_ASSETS.cityLuoyang,
@@ -62,17 +68,21 @@ const SPRITE_URLS: Record<SpriteAssetId, string> = {
   PLAYER_CASTLE: MUSE_SQUARE_ASSETS.mainCastle,
   GATE: MUSE_SQUARE_ASSETS.chokepointFortress2x2,
   BRIDGE: MUSE_SQUARE_ASSETS.bridge,
-  GRAIN: MUSE_SQUARE_ASSETS.farm,
-  TIMBER: MUSE_SQUARE_ASSETS.resourceWood,
-  STONE: MUSE_SQUARE_ASSETS.resourceStone,
-  IRON: MUSE_SQUARE_ASSETS.resourceIron,
+  GRAIN: "/assets/hybrid-25d/grain-t3.png",
+  TIMBER: "/assets/hybrid-25d/timber-t3.png",
+  STONE: "/assets/hybrid-25d/stone-t3.png",
+  IRON: "/assets/hybrid-25d/iron-t3.png",
+  GRAIN_T1: "/assets/hybrid-25d/grain-t1.png",
+  TIMBER_T1: "/assets/hybrid-25d/timber-t1.png",
+  STONE_T1: "/assets/hybrid-25d/stone-t1.png",
+  IRON_T1: "/assets/hybrid-25d/iron-t1.png",
 };
 
 const RESOURCE_WIDTH_MULT: Record<HybridResourceKind, number> = {
-  GRAIN: 0.78,
-  TIMBER: 0.80,
-  STONE: 0.78,
-  IRON: 0.76,
+  GRAIN: 0.84,
+  TIMBER: 0.86,
+  STONE: 0.84,
+  IRON: 0.84,
 };
 
 interface CachedSprite {
@@ -192,6 +202,9 @@ export function renderHybridSpriteLayer(
   const showResourceLevels = options.showResourceLevels ?? true;
   const showSupplyRange = options.showSupplyRange ?? false;
   const { biome, playerCastles, gates, highlightedTile } = options;
+  const filterKindSet = options.filterKinds && options.filterKinds.length > 0 ? new Set(options.filterKinds) : null;
+  const filterLevelSet = options.filterLevels && options.filterLevels.length > 0 ? new Set(options.filterLevels) : null;
+  const hasActiveFilter = filterKindSet !== null || filterLevelSet !== null;
   const { tileW, tileH } = metrics;
 
   // Build reserved footprint set (5x5 capitals, 3x3 fortresses, 2x2 player castles & gates)
@@ -371,7 +384,8 @@ export function renderHybridSpriteLayer(
     });
   }
 
-  // 4) Deterministic 1x1 Resource Tiles (Cheonha-style progressive density: Lv.1-3 compact, Lv.7-10 full diorama)
+  // 4) Deterministic 1x1 Resource Tiles (Borderless 2.5D Tier-1 Lv.1-3 vs Tier-3 Lv.4-10 + Real-time Multi-Filter Highlight)
+  const filterHighlightTiles: Array<{ readonly gx: number; readonly gz: number }> = [];
   if (showResources) {
     const scanRadius = Math.min(36, Math.max(16, Math.ceil(cam.zoomDistance * 0.78)));
     const minGx = Math.max(0, cam.cameraGx - scanRadius);
@@ -392,13 +406,22 @@ export function renderHybridSpriteLayer(
         if (!p.visible || p.x < -64 || p.x > cssW + 64 || p.y < -64 || p.y > cssH + 64) {
           continue;
         }
-        // Progressive visual density: low-level tiles stay compact & airy; high-level tiles fill the diamond richly
-        const levelScaleMult = res.level >= 7 ? 1.12 : res.level >= 4 ? 0.94 : 0.76;
+        if (hasActiveFilter) {
+          const matchKind = !filterKindSet || filterKindSet.has(res.kind);
+          const matchLevel = !filterLevelSet || filterLevelSet.has(res.level);
+          if (matchKind && matchLevel) {
+            filterHighlightTiles.push({ gx, gz });
+          }
+        }
+        // Progressive visual density: Lv.1-3 use compact T1 sprites, Lv.4-6 medium T3, Lv.7-10 full diorama T3
+        const isTier1 = res.level <= 3;
+        const assetId: SpriteAssetId = isTier1 ? (`${res.kind}_T1` as SpriteAssetId) : res.kind;
+        const levelScaleMult = res.level >= 7 ? 1.12 : res.level >= 4 ? 0.94 : 0.86;
         const widthPx = Math.min(
-          tileW * 0.90,
+          tileW * 0.94,
           tileW * RESOURCE_WIDTH_MULT[res.kind] * levelScaleMult
         );
-        const groundY = p.y + tileH * (res.level >= 7 ? 0.34 : 0.28);
+        const groundY = p.y + tileH * (res.level >= 7 ? 0.34 : 0.30);
         const hash = Math.abs(gx * 31 + gz * 17);
         drawItems.push({
           sortY: groundY,
@@ -408,7 +431,7 @@ export function renderHybridSpriteLayer(
           widthPx,
           heightPx: widthPx,
           anchorY: MUSE_PROP_ANCHOR_Y,
-          assetId: res.kind,
+          assetId,
           flipX: hash % 2 === 1,
           levelBadge: res.level,
         });
@@ -433,7 +456,37 @@ export function renderHybridSpriteLayer(
     ctx.stroke();
   }
 
-  // Pass A2: Search-highlighted target tile (Cheonha-style warm amber translucent diamond!)
+  // Pass A1.5: Real-time Multi-Filter Highlighted Tiles (all matching tiles light up in warm amber!)
+  if (filterHighlightTiles.length > 0) {
+    ctx.save();
+    ctx.fillStyle = "rgba(245, 158, 11, 0.28)";
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.88)";
+    ctx.lineWidth = 1.8;
+    for (const ft of filterHighlightTiles) {
+      const fProj = projectFootprintQuad(
+        engine,
+        ft.gx,
+        ft.gx,
+        ft.gz,
+        ft.gz,
+        "rgba(251, 191, 36, 0.88)",
+        "rgba(245, 158, 11, 0.28)"
+      );
+      if (!fProj.visible) continue;
+      const q = fProj.quad;
+      ctx.beginPath();
+      ctx.moveTo(q.north.x, q.north.y);
+      ctx.lineTo(q.east.x, q.east.y);
+      ctx.lineTo(q.south.x, q.south.y);
+      ctx.lineTo(q.west.x, q.west.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Pass A2: Jump-targeted single tile (stronger gold highlight diamond)
   if (highlightedTile) {
     const hlProj = projectFootprintQuad(
       engine,
