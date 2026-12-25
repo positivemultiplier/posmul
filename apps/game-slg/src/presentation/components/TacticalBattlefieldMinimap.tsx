@@ -225,8 +225,12 @@ export function TacticalBattlefieldMinimap({
     latestBattleCoord,
   ]);
 
-  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
     const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     const q = Math.max(0, Math.min(mapSize - 1, Math.round(viewMinQ + (x / rect.width) * viewSpan)));
@@ -240,7 +244,12 @@ export function TacticalBattlefieldMinimap({
     : latestBattleCoord;
 
   return (
-    <div className="pointer-events-auto w-[192px] rounded-[6px] border border-[#BDA06E]/75 bg-[#0F151F]/95 text-[10.5px] shadow-[0_8px_24px_rgba(0,0,0,0.82)] backdrop-blur-md">
+    <div
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onWheel={(e) => e.stopPropagation()}
+      className="pointer-events-auto relative z-10 w-[192px] rounded-[6px] border border-[#BDA06E]/75 bg-[#0F151F]/95 text-[10.5px] shadow-[0_8px_24px_rgba(0,0,0,0.82)] backdrop-blur-md"
+    >
       <div className="flex items-center justify-between border-b border-[#BDA06E]/30 px-2 py-1.5">
         <button
           type="button"
@@ -310,8 +319,8 @@ export function TacticalBattlefieldMinimap({
             ref={canvasRef}
             width={CANVAS_SIZE}
             height={CANVAS_SIZE}
-            onClick={handleCanvasClick}
-            className="block h-[176px] w-[176px] cursor-crosshair rounded border border-white/20"
+            onPointerDown={handleCanvasPointerDown}
+            className="block h-[176px] w-[176px] touch-none cursor-crosshair rounded border border-white/20"
             title="클릭한 좌표로 2.5D 카메라 즉시 이동"
           />
           <div className="mt-1.5 flex items-center justify-between text-[9.5px] text-slate-300">

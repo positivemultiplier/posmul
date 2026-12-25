@@ -550,7 +550,7 @@ export function renderHybridSpriteLayer(
   }
 
   // Pass A1.5: Merged Territory Ownership Tint & Outer Border Outlines (Mine = blue, Ally = emerald, Enemy = crimson)
-  if (ownedTiles.length > 0 && showResources) {
+  if (ownedTiles.length > 0 && cam.zoomDistance <= 110) {
     const relationByCoord = new Map<string, HybridOwnedTileInput["relation"]>();
     for (const ot of ownedTiles) {
       relationByCoord.set(`${ot.gx},${ot.gz}`, ot.relation);

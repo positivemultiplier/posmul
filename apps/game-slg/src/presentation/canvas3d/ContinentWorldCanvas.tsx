@@ -770,7 +770,8 @@ export function ContinentWorldCanvas({
     if (!focusCoord || !engineRef.current) return;
     const engine = engineRef.current;
     const [gx, gz] = gameCoordToContinent(focusCoord.q, focusCoord.r, mapSize);
-    engine.jumpToTile(gx, gz, false);
+    const isInitialMount = focusCoord.nonce === 1;
+    engine.jumpToTile(gx, gz, isInitialMount);
     if (engine.getZoomDistance() > 48) {
       engine.setZoomDistance(34);
     }
@@ -1381,7 +1382,7 @@ export function ContinentWorldCanvas({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-stone-950 select-none">
+    <div className="relative z-0 isolate h-full w-full overflow-hidden bg-stone-950 select-none">
       <canvas
         ref={canvasRef}
         className="block h-full w-full cursor-grab active:cursor-grabbing"

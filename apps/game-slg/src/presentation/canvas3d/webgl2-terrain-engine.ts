@@ -176,6 +176,7 @@ export class WebGL2TerrainEngine {
   private dirtyFrames = 3;
   private lastDrawMs = 0;
   private lastLabelsEmitMs = 0;
+  private lastEmittedCameraTile: [number, number] = [-1, -1];
   private isSoftwareGpu = false;
   private hideProceduralBuildings = false;
   private cameraVersion = 1;
@@ -394,12 +395,11 @@ export class WebGL2TerrainEngine {
     this.desiredTarget = [wx, Math.max(h, this.biome.waterLevel), wz];
     if (instant) {
       this.camTarget = [...this.desiredTarget];
+      this.rebuildStreamingPatch(clampedGx, clampedGz);
     }
-    this.rebuildStreamingPatch(clampedGx, clampedGz);
     this.selectedTile = [clampedGx, clampedGz];
-    this.callbacks.onSelectTile?.(
-      getTileInfo(clampedGx, clampedGz, this.biome, this.ownerOverrides)
-    );
+    this.markDirty(6);
+    this.lastEmittedCameraTile = [clampedGx, clampedGz];
     this.callbacks.onCameraMove?.(clampedGx, clampedGz);
   }
 
@@ -677,7 +677,7 @@ export class WebGL2TerrainEngine {
   }
 
   public requestRedraw(): void {
-    this.markDirty(1);
+    this.markDirty(2);
   }
 
   public getCameraState(): {
@@ -1094,6 +1094,16 @@ export class WebGL2TerrainEngine {
     this.camTarget[0] = lerp(this.camTarget[0], this.desiredTarget[0], damp);
     this.camTarget[1] = lerp(this.camTarget[1], this.desiredTarget[1], damp);
     this.camTarget[2] = lerp(this.camTarget[2], this.desiredTarget[2], damp);
+    if (
+      !this.isDragging &&
+      Math.abs(this.camTarget[0] - this.desiredTarget[0]) <= 0.02 &&
+      Math.abs(this.camTarget[1] - this.desiredTarget[1]) <= 0.02 &&
+      Math.abs(this.camTarget[2] - this.desiredTarget[2]) <= 0.02
+    ) {
+      this.camTarget[0] = this.desiredTarget[0];
+      this.camTarget[1] = this.desiredTarget[1];
+      this.camTarget[2] = this.desiredTarget[2];
+    }
     this.camDistance = lerp(this.camDistance, this.desiredDistance, damp);
     this.camYaw = lerp(this.camYaw, this.desiredYaw, damp);
     this.camPitch = lerp(this.camPitch, this.desiredPitch, damp);
@@ -1102,6 +1112,9 @@ export class WebGL2TerrainEngine {
     const [curGx, curGz] = worldToTile(this.camTarget[0], this.camTarget[2]);
     if (Math.abs(curGx - this.streamCenterGx) >= 8 || Math.abs(curGz - this.streamCenterGz) >= 8) {
       this.rebuildStreamingPatch(curGx, curGz);
+    }
+    if (curGx !== this.lastEmittedCameraTile[0] || curGz !== this.lastEmittedCameraTile[1]) {
+      this.lastEmittedCameraTile = [curGx, curGz];
       this.callbacks.onCameraMove?.(curGx, curGz);
     }
 

@@ -1169,8 +1169,8 @@ export function GameViewportClient({
   const [chargeBoostActive, setChargeBoostActive] = useState(false);
   const [tacticalStructures, setTacticalStructures] = useState<ReadonlyArray<TacticalStructureEntity>>(() =>
     buildSurroundingTacticalStructures(
-      452 + (initialSnapshot.myPlayer?.homeQ ?? 60),
-      452 + (initialSnapshot.myPlayer?.homeR ?? 60),
+      452 + THREE_LANE_MY_HOME_COORD.q,
+      452 + THREE_LANE_MY_HOME_COORD.r,
       452,
       120
     )
@@ -1184,8 +1184,8 @@ export function GameViewportClient({
   const [soloAiLogs, setSoloAiLogs] = useState<ReadonlyArray<SoloAiLogEntry>>([]);
   const [soloAiNowMs, setSoloAiNowMs] = useState<number>(() => Date.now());
   const [worldCameraCoord, setWorldCameraCoord] = useState<{ readonly q: number; readonly r: number }>(() => ({
-    q: initialSnapshot.myPlayer?.homeQ ?? 60,
-    r: initialSnapshot.myPlayer?.homeR ?? 60,
+    q: THREE_LANE_INITIAL_FOCUS.q,
+    r: THREE_LANE_INITIAL_FOCUS.r,
   }));
   const soloRaidSeqRef = useRef<number>(0);
   const soloAutoTickCountRef = useRef<number>(0);
@@ -1249,8 +1249,8 @@ export function GameViewportClient({
 
   const handleExpandSoloEnemyTerritory = useCallback(
     (count = 3) => {
-      const homeQ = snapshot.myPlayer?.homeQ ?? 60;
-      const homeR = snapshot.myPlayer?.homeR ?? 60;
+      const homeQ = relocationState.homeCoord.q;
+      const homeR = relocationState.homeCoord.r;
       const playerOwnedKeys = new Set<string>(
         snapshot.tiles
           .filter((t) => t.ownerPlayerId && t.ownerPlayerId === snapshot.myPlayer?.id)
@@ -1290,13 +1290,13 @@ export function GameViewportClient({
       ].slice(0, 12));
       showToast("ok", `🚩 적군 AI가 전선 영토 ${picked.length}칸을 확장했습니다! ${coordStr}`);
     },
-    [showToast, snapshot.myPlayer?.homeQ, snapshot.myPlayer?.homeR, snapshot.myPlayer?.id, snapshot.tiles, soloEnemyTileKeys]
+    [showToast, relocationState.homeCoord.q, relocationState.homeCoord.r, snapshot.myPlayer?.id, snapshot.tiles, soloEnemyTileKeys]
   );
 
   const handleTriggerSoloAiRaid = useCallback(() => {
     const nowMs = Date.now();
-    const homeQ = snapshot.myPlayer?.homeQ ?? 60;
-    const homeR = snapshot.myPlayer?.homeR ?? 60;
+    const homeQ = relocationState.homeCoord.q;
+    const homeR = relocationState.homeCoord.r;
     const ownedKeypoint = tacticalStructures.find((st) => st.kind === "KEYPOINT" && st.owner === "MINE");
     const ownedTile = snapshot.tiles.find(
       (t) => t.ownerPlayerId === snapshot.myPlayer?.id && (t.q !== homeQ || t.r !== homeR)
@@ -1332,7 +1332,7 @@ export function GameViewportClient({
       "ok",
       `⚔️ 경보! ${raid.factionName} ${raid.commanderName} 부대가 ${targetLabel}(${targetQ},${targetR})로 침공 중입니다!`
     );
-  }, [showToast, snapshot.myPlayer?.homeQ, snapshot.myPlayer?.homeR, snapshot.myPlayer?.id, snapshot.tiles, soloAiSpeed, soloEnemyTileKeys, tacticalStructures]);
+  }, [showToast, relocationState.homeCoord.q, relocationState.homeCoord.r, snapshot.myPlayer?.id, snapshot.tiles, soloAiSpeed, soloEnemyTileKeys, tacticalStructures]);
 
   const resolveSingleSoloRaid = useCallback(
     (raid: SoloAiRaidMarch, isInterceptAmbush: boolean) => {
@@ -4313,7 +4313,7 @@ export function GameViewportClient({
       </div>
 
       {/* 우측 하단: Phase B 3라인 전략 미니맵 + 컴팩트 줌 바 (평시 중복 타이머 제거, 결판·연장전만 긴급 배지 노출) */}
-      <div className="pointer-events-none fixed bottom-[68px] right-2 z-20 flex flex-col items-end gap-1.5 sm:right-3">
+      <div className="pointer-events-none fixed bottom-[68px] right-2 z-30 flex flex-col items-end gap-1.5 sm:right-3">
         {(coreSiegeState.capturedBySide || season3DayTimeline.phase === "OVERTIME_ARENA") && (
           <button
             type="button"
@@ -4340,10 +4340,7 @@ export function GameViewportClient({
           tiles={threeLaneStreamedTiles}
           myPlayerId={snapshot.myPlayer?.id ?? null}
           myAllianceId={snapshot.myPlayer?.allianceId ?? null}
-          homeCoord={{
-            q: snapshot.myPlayer?.homeQ ?? 60,
-            r: snapshot.myPlayer?.homeR ?? 60,
-          }}
+          homeCoord={relocationState.homeCoord}
           cameraCoord={worldCameraCoord}
           tacticalStructures={tacticalStructures}
           activeMarches={combinedActiveMarches}
