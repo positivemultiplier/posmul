@@ -142,17 +142,27 @@ export function sampleHybridResourceAtTile(
   else kind = "IRON";
 
   const hLevel = deterministicHash(tile.gx * 17 + 7, tile.gz * 13 + 5, biome.seed + 3041);
+  const hMix = deterministicHash(tile.gx * 23 + 11, tile.gz * 19 + 3, biome.seed + 4099);
   const distFromCenter = Math.hypot(tile.gx - 512, tile.gz - 512);
 
+  // Authentic SLG natural mix (like Cheonha-gyeoljeon):
+  // - Central imperial zone (<= 40): pure Lv.7~10 high-value warzone
+  // - Mid-lane zone (<= 85): mostly Lv.4~6 with Lv.7~9 strongholds & a few Lv.2~3
+  // - Outer spawn zone (> 85): rich mix of Lv.1~3 (52%), Lv.4~6 (34%), Lv.7~9 (14%) so T1/T2/T3 all appear naturally!
+  // - Near player home (<= 4 tiles): safe Lv.1~3 (65%) + Lv.4~5 (35%) beginner farming
   let level: number;
   if (nearPlayerHome) {
-    level = 1 + Math.floor(hLevel * 3); // Lv.1~3 guaranteed beginner zone
+    level = hMix < 0.65 ? 1 + Math.floor(hLevel * 3) : 4 + Math.floor(hLevel * 2);
   } else if (distFromCenter <= 40) {
     level = 7 + Math.floor(hLevel * 4); // Lv.7~10 central imperial zone
   } else if (distFromCenter <= 85) {
-    level = 4 + Math.floor(hLevel * 3); // Lv.4~6 mid-lane zone
+    if (hMix < 0.20) level = 2 + Math.floor(hLevel * 2); // Lv.2~3
+    else if (hMix < 0.72) level = 4 + Math.floor(hLevel * 3); // Lv.4~6
+    else level = 7 + Math.floor(hLevel * 3); // Lv.7~9
   } else {
-    level = 1 + Math.floor(hLevel * 3); // Lv.1~3 outer spawn zone
+    if (hMix < 0.52) level = 1 + Math.floor(hLevel * 3); // Lv.1~3 (T1 tiny)
+    else if (hMix < 0.86) level = 4 + Math.floor(hLevel * 3); // Lv.4~6 (T2 mid)
+    else level = 7 + Math.floor(hLevel * 3); // Lv.7~9 (T3 grand)
   }
 
   return { kind, level: Math.min(10, Math.max(1, level)) };
