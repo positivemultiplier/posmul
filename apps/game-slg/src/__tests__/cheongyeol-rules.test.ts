@@ -8,6 +8,12 @@ import {
   resolveLandDevelopmentPlan,
   resolveOfficialFormation,
 } from "@/domain/services/cheongyeol-rules";
+import { SLG_PROFESSIONS } from "@/domain/services/pioneering-rules";
+import {
+  evaluateOfficialFormationCombatMult,
+  LEGACY_TO_OFFICIAL_FORMATION,
+  OFFICIAL_TO_LEGACY_FORMATION,
+} from "@/domain/services/synergy-and-formation";
 
 describe("cheongyeol-rules (Official S1 Supply, Low-Troops, Synergy, Land Development & 8 Formations SSOT)", () => {
   test("evaluates official supply thresholds (80 -> -25%, 40 -> -50%)", () => {
@@ -91,13 +97,19 @@ describe("cheongyeol-rules (Official S1 Supply, Low-Troops, Synergy, Land Develo
     expect(battle.battleReport.telemetry?.v3Replay).toBeDefined();
   });
 
-  test("defines all 8 official formations with exact 100% hit-rate sum and front/back buffs", () => {
+  test("defines all 8 official formations with exact 100% hit-rate sum, mappers, and 6-profession skills", () => {
     expect(OFFICIAL_FORMATIONS_8).toHaveLength(8);
     for (const f of OFFICIAL_FORMATIONS_8) {
       expect(f.slots).toHaveLength(3);
       const hitSum = f.slots.reduce((acc, s) => acc + s.hitRatePct, 0);
       expect(hitSum).toBe(100);
+      const mult = evaluateOfficialFormationCombatMult(f.id);
+      expect(mult.offenseMult).toBeGreaterThanOrEqual(1.0);
+      expect(mult.defenseMult).toBeGreaterThanOrEqual(1.0);
     }
+
+    expect(LEGACY_TO_OFFICIAL_FORMATION.BALANCED).toBe("LINE");
+    expect(OFFICIAL_TO_LEGACY_FORMATION.WINNOW).toBe("CRANE_WING");
 
     const winnow = resolveOfficialFormation("WINNOW");
     expect(winnow.name).toBe("기형진");
@@ -112,5 +124,10 @@ describe("cheongyeol-rules (Official S1 Supply, Low-Troops, Synergy, Land Develo
     expect(fish.name).toBe("어린진");
     expect(fish.frontDodgeBonusPct).toBe(12);
     expect(fish.backCritAndStrategyBonusPct).toBe(8);
+
+    expect(SLG_PROFESSIONS).toHaveLength(6);
+    for (const p of SLG_PROFESSIONS) {
+      expect(p.signatureSkill.length).toBeGreaterThan(2);
+    }
   });
 });

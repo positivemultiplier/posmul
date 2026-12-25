@@ -163,6 +163,9 @@ export function ProfessionAndStratagemBar({
                       <span className="flex items-center gap-1.5 text-sm font-black text-[#FFF3D1]">
                         <span>{prof.icon}</span>
                         <span>{prof.name}</span>
+                        <span className="rounded bg-amber-900/75 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
+                          {prof.signatureSkill}
+                        </span>
                       </span>
                       <span className="rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
                         {isSelected ? "선택됨" : prof.roleTag}

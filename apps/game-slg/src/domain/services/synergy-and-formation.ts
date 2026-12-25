@@ -8,13 +8,58 @@ import {
 import { getMoraleCombatMultiplier } from "./morale-and-wounded";
 import { resolveEffectiveDefenderPower } from "./player-loop-config";
 
-/** 삼국지 14 / 천하결전 5대 전술 진형 */
+import {
+  resolveOfficialFormation,
+  type OfficialFormationId,
+} from "./cheongyeol-rules";
+
+/** 삼국지 14 / 천하결전 5대 호환 진형 + 공식 8대 진형 매퍼 */
 export type FormationType =
   | "BALANCED"
   | "CRANE_WING"
   | "FISH_SCALE"
   | "SQUARE_SHIELD"
   | "SIEGE_RAM";
+
+export const LEGACY_TO_OFFICIAL_FORMATION: Record<FormationType, OfficialFormationId> = {
+  BALANCED: "LINE",
+  CRANE_WING: "GOOSE",
+  FISH_SCALE: "FISH_SCALE",
+  SQUARE_SHIELD: "SQUARE",
+  SIEGE_RAM: "AWL",
+};
+
+export const OFFICIAL_TO_LEGACY_FORMATION: Record<OfficialFormationId, FormationType> = {
+  LINE: "BALANCED",
+  WINNOW: "CRANE_WING",
+  GOOSE: "CRANE_WING",
+  SQUARE: "SQUARE_SHIELD",
+  AWL: "SIEGE_RAM",
+  FISH_SCALE: "FISH_SCALE",
+  HOOK: "SQUARE_SHIELD",
+  CRESCENT: "SIEGE_RAM",
+};
+
+export function evaluateOfficialFormationCombatMult(officialId: OfficialFormationId): {
+  readonly offenseMult: number;
+  readonly defenseMult: number;
+} {
+  const f = resolveOfficialFormation(officialId);
+  const offenseBonusPct =
+    f.frontDamageDealtBonusPct * (f.frontCount / 3) +
+    f.backDamageDealtBonusPct * (f.backCount / 3) +
+    f.backComboRateBonusPct * 0.25 * (f.backCount / 3) +
+    f.backCritAndStrategyBonusPct * 0.6 * (f.backCount / 3);
+  const defenseBonusPct =
+    f.frontDamageTakenReductionPct * (f.frontCount / 3) +
+    f.backDamageTakenReductionPct * (f.backCount / 3) +
+    f.frontDodgeBonusPct * 0.85 * (f.frontCount / 3) +
+    f.frontCommandBonus * 0.35 * (f.frontCount / 3);
+  return {
+    offenseMult: Number((1 + offenseBonusPct / 100).toFixed(3)),
+    defenseMult: Number((1 + defenseBonusPct / 100).toFixed(3)),
+  };
+}
 
 export interface FormationSpec {
   readonly id: FormationType;
@@ -28,43 +73,43 @@ export interface FormationSpec {
 export const FORMATION_SPECS: Record<FormationType, FormationSpec> = {
   BALANCED: {
     id: "BALANCED",
-    name: "균형진",
-    summary: "공수 균형 · 전 병종 안정 운용",
+    name: "일자진",
+    summary: "전열이 받는 피해 8% 감소 (피격률 33/34/33%)",
     offenseMult: 1.0,
     defenseMult: 1.0,
     siegeMult: 1.0,
   },
   CRANE_WING: {
     id: "CRANE_WING",
-    name: "학익진",
-    summary: "공격 +12% · 방어 -5% (포위 섬멸)",
+    name: "안형진",
+    summary: "전열 통솔 +20 · 후열 주는 피해 +15%",
     offenseMult: 1.12,
-    defenseMult: 0.95,
+    defenseMult: 1.05,
     siegeMult: 1.0,
   },
   FISH_SCALE: {
     id: "FISH_SCALE",
     name: "어린진",
-    summary: "돌격 공격 +15% · 방어 -8% (속전속결)",
-    offenseMult: 1.15,
-    defenseMult: 0.92,
-    siegeMult: 0.95,
+    summary: "전열 피신 +12% · 후열 회심/묘격 +8%",
+    offenseMult: 1.12,
+    defenseMult: 1.04,
+    siegeMult: 0.98,
   },
   SQUARE_SHIELD: {
     id: "SQUARE_SHIELD",
     name: "방원진",
-    summary: "방어 +16% · 공격 -6% (수성/병력 보존)",
-    offenseMult: 0.94,
-    defenseMult: 1.16,
-    siegeMult: 0.9,
+    summary: "전열 받는 피해 -5% · 후열 연타율 +40%",
+    offenseMult: 1.08,
+    defenseMult: 1.1,
+    siegeMult: 0.95,
   },
   SIEGE_RAM: {
     id: "SIEGE_RAM",
-    name: "충차진",
-    summary: "성벽 공성피해 +28% · 야전 방어 -10%",
-    offenseMult: 0.95,
-    defenseMult: 0.9,
-    siegeMult: 1.28,
+    name: "추행진",
+    summary: "전열 주는 피해 +16% · 후열 받는 피해 -5%",
+    offenseMult: 1.14,
+    defenseMult: 1.03,
+    siegeMult: 1.24,
   },
 };
 
