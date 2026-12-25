@@ -14,6 +14,7 @@ import type {
 } from "@/domain/entities/game-models";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import { soundEngine } from "../assets/sound-engine";
+import { S1HegemonyAndSiegeBoard } from "./S1HegemonyAndSiegeBoard";
 import {
   AllianceRallyPanel,
   WorldBossPanel,
@@ -157,6 +158,7 @@ export function ChronicleAndBossModal({
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
           {tab === "CHRONICLE" && (
             <div className="space-y-2.5">
+              <S1HegemonyAndSiegeBoard />
               <p className="text-xs text-[#AEB9C6]">
                 서버 전체 군주들의 합동 업적으로 시대 연대기가 개방됩니다. 달성된 챕터의 패업 보상을 수령하세요.
               </p>
