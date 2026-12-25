@@ -41,7 +41,7 @@ function mapSupabaseAuthError(raw: string): string {
     return "이미 가입된 이메일입니다. [로그인] 탭에서 기존 비밀번호로 로그인해 주세요.";
   }
   if (low.includes("anonymous sign-ins are disabled") || low.includes("anonymous_provider_disabled")) {
-    return "Supabase 대시보드(Authentication → Providers)에서 Anonymous Sign-ins를 활성화하면 1클릭 실서버 게스트 입장이 가능합니다.";
+    return "현재 빠른 게스트 입장이 일시적으로 제한되어 있습니다. PosMul 이메일 계정으로 로그인해 주세요.";
   }
   if (low.includes("rate limit")) {
     return "요청이 너무 많습니다. 잠시(약 1분) 후 다시 시도해 주세요.";
@@ -154,10 +154,10 @@ export function AuthOnboardingModal({
               </h2>
               <p className="text-[11px] text-slate-300">
                 {!isAuthenticated
-                  ? "PosMul 계정 로그인 또는 1클릭 익명 게스트로 1x 실서버(v3 전투 엔진)에 바로 참전할 수 있습니다."
+                  ? "PosMul 계정 로그인 또는 1클릭 빠른 참전으로 실시간 천하 전장에 바로 합류할 수 있습니다."
                   : hasPlayer
-                    ? `${actorEmail?.trim() || "익명 게스트 (실서버)"} · 군주 [${playerNickname ?? "참전 중"}] (실시즌 1x 고정)`
-                    : `${actorEmail?.trim() || "익명 게스트 (실서버)"} 입장 완료! 소속 세력을 고르면 비중복 스폰 후 즉시 지도로 진입합니다.`}
+                    ? `${actorEmail?.trim() || "게스트 군주"} · 군주 [${playerNickname ?? "참전 중"}] (정규 시즌)`
+                    : `${actorEmail?.trim() || "게스트 군주"} 입장 완료! 소속 세력을 고르면 주성 배치 후 즉시 전장으로 진입합니다.`}
               </p>
             </div>
           </div>
@@ -220,7 +220,7 @@ export function AuthOnboardingModal({
                   mode === "signup" ? "bg-imperial-gold text-slate-950" : "text-slate-300"
                 }`}
               >
-                테스트 계정 가입
+                신규 계정 가입
               </button>
             </div>
 
@@ -276,15 +276,15 @@ export function AuthOnboardingModal({
           /* 상태 2: 로그인 완료 + 이미 참전 중 → 계정 정보 & 로그아웃 */
           <div className="mt-4 space-y-3">
             <div className="rounded-xl border border-emerald-400/45 bg-emerald-950/35 p-3.5 text-xs">
-              <p className="font-black text-emerald-200">🟢 서버 멀티플레이 로그인 중 (1x 공정 고정)</p>
+              <p className="font-black text-emerald-200">🟢 실시간 시즌 전장 접속 중</p>
               <p className="mt-1 text-slate-200">
-                계정: <span className="font-mono text-white">{actorEmail?.trim() || "익명 게스트 (실서버 연동)"}</span>
+                계정: <span className="font-mono text-white">{actorEmail?.trim() || "게스트 군주"}</span>
               </p>
               <p className="mt-0.5 text-slate-200">
                 군주명: <strong className="text-amber-300">{playerNickname ?? "참전 군주"}</strong>
               </p>
               <p className="mt-1 text-[10.5px] text-slate-400">
-                모든 자원·행군·전투·동맹 상태는 실서버 DB에 영속 저장되며, 로그아웃하면 로그인 화면으로 돌아갑니다.
+                모든 자원·행군·전투·동맹 기록은 자동으로 안전하게 저장되며, 로그아웃하면 로그인 화면으로 돌아갑니다.
               </p>
             </div>
 

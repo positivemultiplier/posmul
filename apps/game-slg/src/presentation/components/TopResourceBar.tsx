@@ -390,7 +390,7 @@ export function TopResourceBar({
           title={
             isAuthenticated && !isGuestPreview
               ? `로그인 계정: ${player?.nickname ?? actorEmail?.trim() ?? "군주"} · 클릭하여 계정 정보·로그아웃`
-              : "실서버 입장 전 · 클릭하여 익명 게스트 또는 PosMul 계정으로 입장"
+              : "입장 전 · 클릭하여 빠른 참전 또는 PosMul 계정으로 입장"
           }
           className={`flex h-7 items-center gap-1 rounded border px-2 text-[10px] font-black transition ${
             isAuthenticated && !isGuestPreview

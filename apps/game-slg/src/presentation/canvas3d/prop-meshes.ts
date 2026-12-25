@@ -151,6 +151,17 @@ export function buildFortressMesh(): RawMeshData {
   return { vertices: new Float32Array(verts), indices: new Uint16Array(inds) };
 }
 
+/** Ultra-lightweight fortress mesh (~38 tris vs ~356 tris) for LOW preset / software GPUs */
+export function buildFortressMeshLow(): RawMeshData {
+  const verts: number[] = [];
+  const inds: number[] = [];
+  pushBox(verts, inds, 0, 0.30, 0, 1.75, 0.60, 1.75, [0.54, 0.51, 0.45]);
+  pushBox(verts, inds, 0, 0.84, 0, 1.00, 0.52, 1.00, [0.68, 0.62, 0.52]);
+  pushConeTier(verts, inds, 1.06, 1.72, 1.02, 0.08, 4, [0.22, 0.24, 0.29], [0.38, 0.36, 0.40]);
+  pushBox(verts, inds, -0.45, 1.50, -0.45, 0.36, 0.24, 0.06, [0.88, 0.20, 0.16]);
+  return { vertices: new Float32Array(verts), indices: new Uint16Array(inds) };
+}
+
 export function buildBridgeMesh(): RawMeshData {
   const verts: number[] = [];
   const inds: number[] = [];

@@ -41,6 +41,7 @@ import {
   buildBoulderMesh,
   buildBridgeMesh,
   buildFortressMesh,
+  buildFortressMeshLow,
   buildPineTreeMesh,
   type RawMeshData,
 } from "./prop-meshes";
@@ -558,8 +559,9 @@ export class WebGL2TerrainEngine {
       rotY: b.rotY,
       tintMix: b.kind === "CAPITAL" ? 1 : 0.4,
     }));
+    const useLowFortress = this.isSoftwareGpu || this.qualityPreset.level === "LOW";
     this.buildingMesh = this.createInstancedMesh(
-      buildFortressMesh(),
+      useLowFortress ? buildFortressMeshLow() : buildFortressMesh(),
       this.packInstances(bldInst),
       bldInst.length
     );
@@ -711,12 +713,17 @@ export class WebGL2TerrainEngine {
   }
 
   public setGraphicsQuality(level: GraphicsQualityLevel): void {
+    const prevLowFortress = this.isSoftwareGpu || this.qualityPreset.level === "LOW";
     const next = GRAPHICS_QUALITY_PRESETS[level];
     const shadowSizeChanged = next.shadowMapSize !== this.shadowSize;
     this.qualityPreset = next;
     this.shadowSize = next.shadowMapSize;
+    const nextLowFortress = this.isSoftwareGpu || this.qualityPreset.level === "LOW";
     if (shadowSizeChanged) {
       this.initShadowFramebuffer();
+    }
+    if (prevLowFortress !== nextLowFortress && this.patch) {
+      this.buildPatchInstancedProps();
     }
     this.resize();
     this.markDirty(3);
@@ -833,10 +840,12 @@ export class WebGL2TerrainEngine {
         if (tile) {
           if (this.hoverTile[0] !== tile.gx || this.hoverTile[1] !== tile.gz) {
             this.hoverTile = [tile.gx, tile.gz];
+            this.markDirty(1);
             this.callbacks.onHoverTile?.(tile);
           }
         } else if (this.hoverTile[0] !== -1) {
           this.hoverTile = [-1, -1];
+          this.markDirty(1);
           this.callbacks.onHoverTile?.(null);
         }
       }
@@ -847,6 +856,7 @@ export class WebGL2TerrainEngine {
         const tile = this.pickTileAtClientPos(e.clientX, e.clientY);
         if (tile) {
           this.selectedTile = [tile.gx, tile.gz];
+          this.markDirty(2);
           this.callbacks.onSelectTile?.(tile);
         }
       }
@@ -916,6 +926,7 @@ export class WebGL2TerrainEngine {
         );
         if (tile) {
           this.selectedTile = [tile.gx, tile.gz];
+          this.markDirty(2);
           this.callbacks.onSelectTile?.(tile);
         }
       }
@@ -983,8 +994,8 @@ export class WebGL2TerrainEngine {
     const isRippleActive = elapsed - this.rippleStartTime < 2.2;
 
     if (!isCameraMoving && !isRippleActive && this.dirtyFrames <= 0) {
-      const idleIntervalMs = this.isSoftwareGpu || this.qualityPreset.level === "LOW" ? 500 : 100;
-      if (nowMs - this.lastDrawMs < idleIntervalMs) {
+      const isLowPowerMode = this.isSoftwareGpu || this.qualityPreset.level === "LOW";
+      if (isLowPowerMode || nowMs - this.lastDrawMs < 100) {
         if (nowMs - this.lastHudEmit > 250 && this.callbacks.onTelemetry) {
           this.lastHudEmit = nowMs;
           const [idleGx, idleGz] = worldToTile(this.camTarget[0], this.camTarget[2]);
