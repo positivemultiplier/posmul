@@ -22,19 +22,23 @@ const REGION_WATERMARKS: ReadonlyArray<{
   readonly gx: number;
   readonly gz: number;
 }> = [
-  { name: "북부 기산", gx: 512, gz: 170 },
-  { name: "촉한 서부", gx: 230, gz: 512 },
-  { name: "중원 낙양", gx: 512, gz: 512 },
-  { name: "조위 동북", gx: 790, gz: 390 },
-  { name: "남부 장강", gx: 512, gz: 840 },
-  { name: "손오 동남", gx: 790, gz: 790 },
+  { name: "사예·낙양", gx: 512, gz: 512 },
+  { name: "기주", gx: 528, gz: 489 },
+  { name: "예주", gx: 528, gz: 534 },
+  { name: "옹주", gx: 487, gz: 512 },
+  { name: "유주", gx: 512, gz: 466 },
+  { name: "청주", gx: 553, gz: 484 },
+  { name: "서주", gx: 553, gz: 539 },
+  { name: "양주", gx: 512, gz: 557 },
+  { name: "익주", gx: 470, gz: 539 },
+  { name: "량주", gx: 470, gz: 484 },
 ];
 
 const ACTIVE_CLASHES: ReadonlyArray<{ readonly gx: number; readonly gz: number }> = [
-  { gx: 512, gz: 174 }, // 기산관 전선
-  { gx: 452, gz: 508 }, // 동관~낙양 전선
-  { gx: 572, gz: 515 }, // 낙양~호로관 전선
-  { gx: 512, gz: 842 }, // 양양 대교 도하전
+  { gx: 520, gz: 500 }, // 맹진 (Lv.16)
+  { gx: 523, gz: 521 }, // 호로관 (Lv.16)
+  { gx: 497, gz: 512 }, // 동관 (Lv.16)
+  { gx: 542, gz: 502 }, // 관도 (Lv.11)
 ];
 
 function getZoneRgb(

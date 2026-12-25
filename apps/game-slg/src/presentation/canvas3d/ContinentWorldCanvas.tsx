@@ -27,6 +27,7 @@ import {
   continentToGameCoord,
   gameCoordToContinent,
   interpolateMarchAlongPath,
+  smoothContinentPath,
 } from "./continent-game-bridge";
 import {
   cycleGraphicsQuality,
@@ -35,7 +36,7 @@ import {
 } from "./pbr-detail-textures";
 import {
   computeUnlockedZoneSummary,
-  createInitialSeasonGateStates,
+  createS1CheongyeolGateStates,
   getSeason1BorderPoints,
   type SeasonGateState,
 } from "./season-gate-unlock";
@@ -78,6 +79,7 @@ import {
   preloadHybridSprites,
   renderHybridSpriteLayer,
   type HybridGateInput,
+  type HybridMarchRenderInput,
   type HybridOwnedTileInput,
   type HybridPlayerCastleInput,
 } from "./hybrid-sprite-renderer";
@@ -145,22 +147,6 @@ export interface ContinentWorldCanvasProps {
   readonly onFallbackTo2D?: () => void;
 }
 
-interface ProjectedMarchOverlay {
-  readonly id: string;
-  readonly isMine: boolean;
-  readonly commanderName: string;
-  readonly troopSpriteUrl: string;
-  readonly facingLeft: boolean;
-  readonly spriteSizePx: number;
-  readonly bobOffsetPx: number;
-  readonly x: number;
-  readonly y: number;
-  readonly isBattling: boolean;
-  readonly skillCallout: string | null;
-  readonly remainingSeconds: number;
-  readonly progress: number;
-  readonly trailPoints: string;
-}
 
 interface ProjectedGarrisonOverlay {
   readonly id: string;
@@ -244,7 +230,7 @@ function zoomDistToTier(dist: number): { readonly tier: MapZoomTier; readonly zo
 }
 
 const SEASON1_BORDER_SAMPLES = getSeason1BorderPoints(12);
-const FALLBACK_SEASON_GATES = createInitialSeasonGateStates();
+const FALLBACK_SEASON_GATES = createS1CheongyeolGateStates();
 
 export function ContinentWorldCanvas({
   tiles,
@@ -315,7 +301,6 @@ export function ContinentWorldCanvas({
     cameraGz: 512,
     lodMode: "HIGH",
   });
-  const [marchOverlays, setMarchOverlays] = useState<ReadonlyArray<ProjectedMarchOverlay>>([]);
   const [garrisonOverlays, setGarrisonOverlays] = useState<ReadonlyArray<ProjectedGarrisonOverlay>>([]);
   const [banditOverlays, setBanditOverlays] = useState<ReadonlyArray<ProjectedBanditOverlay>>([]);
   const [selectedBandit, setSelectedBandit] = useState<ProjectedBanditOverlay | null>(null);
@@ -325,7 +310,6 @@ export function ContinentWorldCanvas({
     ReadonlyArray<ProjectedFloatingTextOverlay>
   >([]);
   const [captureOverlays, setCaptureOverlays] = useState<ReadonlyArray<ProjectedCaptureOverlay>>([]);
-  const [previewTrailPoints, setPreviewTrailPoints] = useState<string>("");
   const [scoutOverlays, setScoutOverlays] = useState<ReadonlyArray<ProjectedScoutOverlay>>([]);
   const [borderPolyline, setBorderPolyline] = useState<string>("");
   const [projectedGates, setProjectedGates] = useState<ReadonlyArray<ProjectedGateOverlay>>([]);
@@ -348,6 +332,8 @@ export function ContinentWorldCanvas({
       readonly originGz: number;
       readonly targetGx: number;
       readonly targetGz: number;
+      readonly forwardPath: ReadonlyArray<readonly [number, number]>;
+      readonly returnPath: ReadonlyArray<readonly [number, number]>;
       readonly supplyDistance: number;
       readonly startMs: number;
       readonly arriveMs: number;
@@ -675,6 +661,119 @@ export function ContinentWorldCanvas({
               gz: b.anchorGz,
               flipX: b.phaseOffset % 2 >= 1,
             }));
+
+          // 60fps Ground-Locked Marches & Bandit Raids (exact same frame & viewProj as WebGL2 terrain!)
+          const liveMarches: HybridMarchRenderInput[] = [];
+          for (const m of activeMarchesRef.current) {
+            if (m.status !== "MARCHING") continue;
+            const key = `smooth:${biomeId}:${m.originQ},${m.originR}->${m.targetQ},${m.targetR}`;
+            let path = routeCacheRef.current.get(key);
+            if (!path) {
+              const built = buildMarchContinentRoute(
+                m.originQ,
+                m.originR,
+                m.targetQ,
+                m.targetR,
+                biomeConfig,
+                mapSize
+              );
+              path = smoothContinentPath(built.path);
+              if (routeCacheRef.current.size > 160) routeCacheRef.current.clear();
+              routeCacheRef.current.set(key, path);
+            }
+            const pos = interpolateMarchAlongPath(path, m, nowMs);
+            const troopType =
+              squadTroopByIdRef.current?.get(m.squadId) ??
+              squadTroopByIdRef.current?.get(m.id) ??
+              "CAVALRY";
+            liveMarches.push({
+              id: m.id,
+              isMine: m.playerId === myPlayerIdRef.current,
+              commanderName: m.commanderName ?? "출진 부대",
+              troopType,
+              gx: pos.gx,
+              gz: pos.gz,
+              nextGx: pos.nextGx,
+              nextGz: pos.nextGz,
+              traveledPath: pos.traveledPath,
+              remainingPath: pos.remainingPath,
+              progress: pos.progress,
+              isBattling: pos.isBattling,
+              skillCallout: m.battlePreview?.skillCallout ?? null,
+              remainingSeconds: pos.remainingSeconds,
+            });
+          }
+
+          for (const raid of activeBanditRaidsRef.current) {
+            if (nowMs >= raid.returnEndMs) continue;
+            const isReturning = nowMs >= raid.clashEndMs;
+            const activePath = isReturning ? raid.returnPath : raid.forwardPath;
+            const fakeMarch = isReturning
+              ? {
+                  departedAt: new Date(raid.clashEndMs).toISOString(),
+                  arrivesAt: new Date(raid.returnEndMs).toISOString(),
+                  battleEndsAt: new Date(raid.returnEndMs).toISOString(),
+                }
+              : {
+                  departedAt: new Date(raid.startMs).toISOString(),
+                  arrivesAt: new Date(raid.arriveMs).toISOString(),
+                  battleEndsAt: new Date(raid.clashEndMs).toISOString(),
+                };
+            const pos = interpolateMarchAlongPath(activePath, fakeMarch, nowMs);
+            liveMarches.push({
+              id: raid.id,
+              isMine: true,
+              commanderName: isReturning ? `${raid.squad.name} (귀환)` : `${raid.squad.name} · 토벌`,
+              troopType: raid.squad.troopType,
+              gx: pos.gx,
+              gz: pos.gz,
+              nextGx: pos.nextGx,
+              nextGz: pos.nextGz,
+              traveledPath: pos.traveledPath,
+              remainingPath: pos.remainingPath,
+              progress: pos.progress,
+              isBattling: pos.isBattling,
+              skillCallout: pos.isBattling ? `${raid.bandit.name} 교전!` : null,
+              remainingSeconds: Math.max(1, pos.remainingSeconds),
+            });
+          }
+
+          // 60fps Actual A* Preview Path for selected target tile (no straight-line drift!)
+          let livePreviewPath: ReadonlyArray<readonly [number, number]> | undefined;
+          const selTarget = selectedTargetCoordRef.current;
+          if (selTarget) {
+            const [tgx, tgz] = gameCoordToContinent(selTarget.q, selTarget.r, mapSize);
+            const myOwned = hybridOwnedTilesRef.current.filter((ot) => ot.relation === "MINE");
+            let bestOrigin: readonly [number, number] | null = null;
+            let bestDist = Infinity;
+            for (const ot of myOwned) {
+              const d = Math.hypot(ot.gx - tgx, ot.gz - tgz);
+              if (d < bestDist) {
+                bestDist = d;
+                bestOrigin = [ot.gx, ot.gz];
+              }
+            }
+            if (bestOrigin && bestDist > 0.5) {
+              const origCoord = continentToGameCoord(bestOrigin[0], bestOrigin[1], mapSize);
+              const pKey = `preview:${biomeId}:${origCoord.q},${origCoord.r}->${selTarget.q},${selTarget.r}`;
+              let cachedPrev = routeCacheRef.current.get(pKey);
+              if (!cachedPrev) {
+                const builtPrev = buildMarchContinentRoute(
+                  origCoord.q,
+                  origCoord.r,
+                  selTarget.q,
+                  selTarget.r,
+                  biomeConfig,
+                  mapSize
+                );
+                cachedPrev = smoothContinentPath(builtPrev.path);
+                if (routeCacheRef.current.size > 160) routeCacheRef.current.clear();
+                routeCacheRef.current.set(pKey, cachedPrev);
+              }
+              livePreviewPath = cachedPrev;
+            }
+          }
+
           renderHybridSpriteLayer(spriteCanvas, activeEngine, {
             biome: biomeConfig,
             playerCastles: hybridPlayerCastlesRef.current,
@@ -682,6 +781,9 @@ export function ContinentWorldCanvas({
             ownedTiles: hybridOwnedTilesRef.current,
             banditCamps: aliveBanditCamps,
             tacticalStructures: tacticalStructuresRef.current,
+            marches: liveMarches,
+            previewPath: livePreviewPath,
+            nowMs,
             showResourceLevels: showResourceLevelsRef.current,
             showSupplyRange: showSupplyRangeRef.current,
             filterKinds: activeFilterKindsRef.current,
@@ -846,8 +948,26 @@ export function ContinentWorldCanvas({
   }, [telemetry.zoomStage, biomeId, cameraCoord]);
 
   // 5) Real-time 2.5D A* March Animation & combat-v3 Clash Burst Projector (idle-aware ~8 Hz sync)
+  // Dedicated 60fps animation driver: keeps marching squads, flowing chevrons, & A* preview silky-smooth even when camera is still
   useEffect(() => {
-    const biome = SEASON_BIOMES[biomeId];
+    let rafId = 0;
+    const tick = () => {
+      const engine = engineRef.current;
+      if (engine) {
+        const hasActiveMarch = activeMarchesRef.current.some((m) => m.status === "MARCHING");
+        const hasActiveRaid = activeBanditRaidsRef.current.length > 0;
+        const hasPreview = selectedTargetCoordRef.current !== null;
+        if (hasActiveMarch || hasActiveRaid || hasPreview) {
+          engine.requestRedraw();
+        }
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
+
+  useEffect(() => {
     let lastCamVer = -1;
     let lastGateCount = -1;
     let lastCaptureCount = 0;
@@ -875,6 +995,7 @@ export function ContinentWorldCanvas({
       const hasActiveBandits = banditPatrolsRef.current.length > 0;
       const hasDynamic =
         marches.length > 0 ||
+        activeBanditRaidsRef.current.length > 0 ||
         activeCaptures.length > 0 ||
         hasActiveClashes ||
         hasActiveFloats ||
@@ -889,67 +1010,6 @@ export function ContinentWorldCanvas({
       hadDynamicOverlays = hasDynamic;
       const tileMetrics = engine.getIsometricTileMetrics();
       const baseSquadSize = Math.max(46, Math.min(118, Math.round(tileMetrics.tileW * 1.12)));
-      const nextMarches: ProjectedMarchOverlay[] = [];
-
-      for (const m of marches) {
-        const key = `${biomeId}:${m.originQ},${m.originR}->${m.targetQ},${m.targetR}`;
-        let path = routeCacheRef.current.get(key);
-        if (!path) {
-          const built = buildMarchContinentRoute(
-            m.originQ,
-            m.originR,
-            m.targetQ,
-            m.targetR,
-            biome,
-            mapSize
-          );
-          path = built.path;
-          if (routeCacheRef.current.size > 120) routeCacheRef.current.clear();
-          routeCacheRef.current.set(key, path);
-        }
-
-        const pos = interpolateMarchAlongPath(path, m, now);
-        const unitScreen = engine.projectTilePoint(pos.gx, pos.gz, 0.25);
-        if (!unitScreen.visible) continue;
-
-        const [targetGx, targetGz] = gameCoordToContinent(m.targetQ, m.targetR, mapSize);
-        const targetScreen = engine.projectTilePoint(targetGx, targetGz, 0.25);
-        const facingLeft = targetScreen.x < unitScreen.x;
-        const troopType =
-          squadTroopByIdRef.current?.get(m.squadId) ??
-          squadTroopByIdRef.current?.get(m.id) ??
-          "CAVALRY";
-        const bobOffsetPx = pos.isBattling
-          ? Math.sin(now * 0.045) * 3.5
-          : Math.abs(Math.sin(now * 0.014)) * -3.5;
-
-        const stride = Math.max(1, Math.floor(path.length / 24));
-        const pts: string[] = [];
-        for (let i = 0; i < path.length; i += stride) {
-          const p = engine.projectTilePoint(path[i][0], path[i][1], 0.15);
-          if (p.visible) pts.push(`${p.x.toFixed(1)},${p.y.toFixed(1)}`);
-        }
-        const tail = path[path.length - 1];
-        const tailP = engine.projectTilePoint(tail[0], tail[1], 0.15);
-        if (tailP.visible) pts.push(`${tailP.x.toFixed(1)},${tailP.y.toFixed(1)}`);
-
-        nextMarches.push({
-          id: m.id,
-          isMine: m.playerId === myPlayerIdRef.current,
-          commanderName: m.commanderName ?? "출진 부대",
-          troopSpriteUrl: resolveSquadSpriteUrl(troopType),
-          facingLeft,
-          spriteSizePx: baseSquadSize,
-          bobOffsetPx,
-          x: unitScreen.x,
-          y: unitScreen.y,
-          isBattling: pos.isBattling,
-          skillCallout: m.battlePreview?.skillCallout ?? null,
-          remainingSeconds: pos.remainingSeconds,
-          progress: pos.progress,
-          trailPoints: pts.join(" "),
-        });
-      }
 
       // Project explicitly stationed/garrisoned field squads only (IDLE squads stay hidden inside Main Castle until dispatched)
       const nextGarrisons: ProjectedGarrisonOverlay[] = [];
@@ -1052,120 +1112,63 @@ export function ContinentWorldCanvas({
       }
 
       // 교전 중인 아군 행군 부대가 있으면 자동으로 장수 필살기 컷인 발동
-      for (const m of nextMarches) {
-        if (m.isMine && m.isBattling && !triggeredCutinIdsRef.current.has(m.id)) {
+      for (const m of marches) {
+        const arrivesMs = Date.parse(m.arrivesAt);
+        const battleEndsMs = m.battleEndsAt ? Date.parse(m.battleEndsAt) : arrivesMs;
+        const isBattling = Number.isFinite(arrivesMs) && now >= arrivesMs && now < battleEndsMs;
+        if (m.playerId === myPlayerIdRef.current && isBattling && !triggeredCutinIdsRef.current.has(m.id)) {
           triggeredCutinIdsRef.current.add(m.id);
-          const marchEntity = marches.find((x) => x.id === m.id);
-          const troopType =
-            (marchEntity && squadTroopByIdRef.current?.get(marchEntity.squadId)) ?? "CAVALRY";
+          const troopType = squadTroopByIdRef.current?.get(m.squadId) ?? "CAVALRY";
           setActiveCutin(
             buildGeneralSkillCutin({
               id: `cutin-${m.id}-${now}`,
-              commanderName: m.commanderName,
+              commanderName: m.commanderName ?? "출진 부대",
               troopType,
-              damageAmount: 320 + Math.round((m.progress || 0.5) * 280),
+              damageAmount: 420,
               nowMs: now,
             })
           );
           break;
         }
       }
-      // 야외 황건적 토벌 실제 2.5D 추격 행군 -> 충돌 순간 필살기 컷인 & 전리품 -> 자동 귀환
+      // 야외 황건적 토벌 충돌 순간 필살기 컷인 & 전리품 판정 (이동 렌더링은 60fps Canvas에서 처리)
       const survivingRaids: typeof activeBanditRaidsRef.current = [];
       for (const raid of activeBanditRaidsRef.current) {
         if (now >= raid.returnEndMs) continue;
         survivingRaids.push(raid);
-
-        let curGx = raid.targetGx;
-        let curGz = raid.targetGz;
-        let destGx = raid.targetGx;
-        let destGz = raid.targetGz;
-        let isBattling = false;
-        let progress = 1;
-        let remainingSec = 0;
-
-        if (now < raid.arriveMs) {
-          progress = Math.max(0, Math.min(1, (now - raid.startMs) / Math.max(1, raid.arriveMs - raid.startMs)));
-          curGx = raid.originGx + (raid.targetGx - raid.originGx) * progress;
-          curGz = raid.originGz + (raid.targetGz - raid.originGz) * progress;
-          remainingSec = Math.max(1, Math.ceil((raid.arriveMs - now) / 1000));
-        } else if (now < raid.clashEndMs) {
-          isBattling = true;
-          progress = 1;
-          remainingSec = 1;
-          if (!raid.resolved) {
-            raid.resolved = true;
-            const outcome = resolveBanditRaidOutcome(
-              raid.squad,
-              raid.bandit,
-              raid.supplyDistance
-            );
-            const { q, r } = continentToGameCoord(
-              Math.round(raid.targetGx),
-              Math.round(raid.targetGz),
-              mapSize
-            );
-            setActiveCutin(
-              buildGeneralSkillCutin({
-                id: `bandit-cutin-${raid.id}-${now}`,
-                commanderName: raid.squad.name,
-                troopType: raid.squad.troopType,
-                damageAmount: outcome.damageDealt,
-                nowMs: now,
-              })
-            );
-            if (outcome.victory) {
-              defeatedBanditUntilRef.current.set(raid.bandit.id, now + 45_000);
-              engineRef.current?.requestRedraw();
-            }
-            onBanditRaidRewardRef.current?.({
-              banditName: raid.bandit.name,
-              banditLevel: raid.bandit.level,
-              q,
-              r,
-              victory: outcome.victory,
-              estimatedLoss: outcome.estimatedLoss,
-              reward: outcome.reward,
-            });
-          }
-        } else {
-          // 승리 후 주성 자동 귀환 행군
-          progress = Math.max(
-            0,
-            Math.min(1, (now - raid.clashEndMs) / Math.max(1, raid.returnEndMs - raid.clashEndMs))
+        if (now >= raid.arriveMs && now < raid.clashEndMs && !raid.resolved) {
+          raid.resolved = true;
+          const outcome = resolveBanditRaidOutcome(
+            raid.squad,
+            raid.bandit,
+            raid.supplyDistance
           );
-          curGx = raid.targetGx + (raid.originGx - raid.targetGx) * progress;
-          curGz = raid.targetGz + (raid.originGz - raid.targetGz) * progress;
-          destGx = raid.originGx;
-          destGz = raid.originGz;
-          remainingSec = Math.max(1, Math.ceil((raid.returnEndMs - now) / 1000));
-        }
-
-        const unitP = engine.projectTilePoint(curGx, curGz, 0.25);
-        const destP = engine.projectTilePoint(destGx, destGz, 0.2);
-        const origP = engine.projectTilePoint(raid.originGx, raid.originGz, 0.15);
-        const targP = engine.projectTilePoint(raid.targetGx, raid.targetGz, 0.15);
-        if (unitP.visible) {
-          const pts: string[] = [];
-          if (origP.visible) pts.push(`${origP.x.toFixed(1)},${origP.y.toFixed(1)}`);
-          if (targP.visible) pts.push(`${targP.x.toFixed(1)},${targP.y.toFixed(1)}`);
-          nextMarches.push({
-            id: raid.id,
-            isMine: true,
-            commanderName: now >= raid.clashEndMs ? `${raid.squad.name} (귀환)` : `${raid.squad.name} · 토벌`,
-            troopSpriteUrl: resolveSquadSpriteUrl(raid.squad.troopType),
-            facingLeft: destP.x < unitP.x,
-            spriteSizePx: baseSquadSize,
-            bobOffsetPx: isBattling
-              ? Math.sin(now * 0.048) * 3.8
-              : Math.abs(Math.sin(now * 0.016)) * -3.6,
-            x: unitP.x,
-            y: unitP.y,
-            isBattling,
-            skillCallout: isBattling ? `${raid.bandit.name} 교전!` : null,
-            remainingSeconds: remainingSec,
-            progress,
-            trailPoints: pts.join(" "),
+          const { q, r } = continentToGameCoord(
+            Math.round(raid.targetGx),
+            Math.round(raid.targetGz),
+            mapSize
+          );
+          setActiveCutin(
+            buildGeneralSkillCutin({
+              id: `bandit-cutin-${raid.id}-${now}`,
+              commanderName: raid.squad.name,
+              troopType: raid.squad.troopType,
+              damageAmount: outcome.damageDealt,
+              nowMs: now,
+            })
+          );
+          if (outcome.victory) {
+            defeatedBanditUntilRef.current.set(raid.bandit.id, now + 45_000);
+            engineRef.current?.requestRedraw();
+          }
+          onBanditRaidRewardRef.current?.({
+            banditName: raid.bandit.name,
+            banditLevel: raid.bandit.level,
+            q,
+            r,
+            victory: outcome.victory,
+            estimatedLoss: outcome.estimatedLoss,
+            reward: outcome.reward,
           });
         }
       }
@@ -1197,30 +1200,6 @@ export function ContinentWorldCanvas({
         });
       }
 
-      // 선택 타일 연결/행군 점선 경로 프리뷰 계산
-      let nextPreviewTrail = "";
-      const selTarget = selectedTargetCoordRef.current;
-      if (selTarget) {
-        const [tgx, tgz] = gameCoordToContinent(selTarget.q, selTarget.r, mapSize);
-        const myOwned = hybridOwnedTilesRef.current.filter((ot) => ot.relation === "MINE");
-        let bestOrigin: readonly [number, number] | null = null;
-        let bestDist = Infinity;
-        for (const ot of myOwned) {
-          const d = Math.hypot(ot.gx - tgx, ot.gz - tgz);
-          if (d < bestDist) {
-            bestDist = d;
-            bestOrigin = [ot.gx, ot.gz];
-          }
-        }
-        if (bestOrigin && bestDist > 0.5) {
-          const p1 = engine.projectTilePoint(bestOrigin[0], bestOrigin[1], 0.12);
-          const p2 = engine.projectTilePoint(tgx, tgz, 0.12);
-          if (p1.visible && p2.visible) {
-            nextPreviewTrail = `${p1.x.toFixed(1)},${p1.y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
-          }
-        }
-      }
-
       // 정찰 완료 타일 약점 병종 맵 인텔 뱃지 투영
       const nextScouts: ProjectedScoutOverlay[] = [];
       const scoutEntries = Object.entries(scoutedTilesRef.current);
@@ -1240,13 +1219,11 @@ export function ContinentWorldCanvas({
         });
       }
 
-      setMarchOverlays(nextMarches);
       setGarrisonOverlays(nextGarrisons);
       setBanditOverlays(nextBandits);
       setClashOverlays(nextClashes);
       setFloatingTextOverlays(nextFloats);
       setCaptureOverlays(nextCaptures);
-      setPreviewTrailPoints(nextPreviewTrail);
       setScoutOverlays(nextScouts);
       setBorderPolyline(borderPts.length >= 2 ? borderPts.join(" ") : "");
       setProjectedGates(nextGates);
@@ -1263,6 +1240,18 @@ export function ContinentWorldCanvas({
     const originGx = myCastle?.gx ?? sqGx;
     const originGz = myCastle?.gz ?? sqGz;
     const pos = sampleBanditPatrolPosition(overlay.bandit, now);
+    const origCoord = continentToGameCoord(originGx, originGz, mapSize);
+    const targCoord = continentToGameCoord(pos.gx, pos.gz, mapSize);
+    const built = buildMarchContinentRoute(
+      origCoord.q,
+      origCoord.r,
+      targCoord.q,
+      targCoord.r,
+      SEASON_BIOMES[biomeId],
+      mapSize
+    );
+    const forwardPath = smoothContinentPath(built.path);
+    const returnPath = [...forwardPath].reverse();
     const dist = Math.hypot(pos.gx - originGx, pos.gz - originGz);
     const travelMs = Math.max(2000, Math.min(3800, Math.round(dist * 340)));
     const arriveMs = now + travelMs;
@@ -1277,6 +1266,8 @@ export function ContinentWorldCanvas({
       originGz,
       targetGx: pos.gx,
       targetGz: pos.gz,
+      forwardPath,
+      returnPath,
       supplyDistance: overlay.supplyDistance,
       startMs: now,
       arriveMs,
@@ -1284,6 +1275,7 @@ export function ContinentWorldCanvas({
       returnEndMs,
       resolved: false,
     });
+    engineRef.current?.requestRedraw();
     setSelectedBandit(null);
   };
 
@@ -1403,53 +1395,6 @@ export function ContinentWorldCanvas({
         />
       )}
 
-      {/* A* March Trails & Selected-Tile Connection Preview (SVG) */}
-      {telemetry.zoomStage < 6 && (marchOverlays.length > 0 || previewTrailPoints) && (
-        <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-hidden">
-          {previewTrailPoints && (
-            <g>
-              <polyline
-                points={previewTrailPoints}
-                fill="none"
-                stroke="rgba(15,23,42,0.68)"
-                strokeWidth="5"
-                strokeLinecap="round"
-              />
-              <polyline
-                points={previewTrailPoints}
-                fill="none"
-                stroke="#38bdf8"
-                strokeWidth="2.5"
-                strokeDasharray="6 6"
-                strokeLinecap="round"
-              />
-            </g>
-          )}
-          {marchOverlays.map((m) =>
-            m.trailPoints ? (
-              <g key={m.id}>
-                <polyline
-                  points={m.trailPoints}
-                  fill="none"
-                  stroke="rgba(15,23,42,0.72)"
-                  strokeWidth="5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <polyline
-                  points={m.trailPoints}
-                  fill="none"
-                  stroke={m.isMine ? "#fbbf24" : "#f43f5e"}
-                  strokeWidth="2.5"
-                  strokeDasharray="7 5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </g>
-            ) : null
-          )}
-        </svg>
-      )}
 
       {/* Projected 2.5D Landmark & Resource Labels */}
       {telemetry.zoomStage < 6 && (
@@ -1530,78 +1475,6 @@ export function ContinentWorldCanvas({
             </button>
           ))}
 
-          {/* Moving 2.5D March Squad Formations & Live combat-v3 Engagement Callouts */}
-          {marchOverlays.map((m) => (
-            <div
-              key={`unit-${m.id}`}
-              style={{
-                transform: `translate3d(${m.x}px, ${m.y}px, 0) translate(-50%, -74%)`,
-              }}
-              className="absolute left-0 top-0 flex flex-col items-center will-change-transform"
-            >
-              <div className="relative flex items-center justify-center">
-                <div
-                  className="pointer-events-none absolute bottom-1 rounded-full bg-black/45 blur-[2px]"
-                  style={{
-                    width: `${Math.round(m.spriteSizePx * 0.76)}px`,
-                    height: `${Math.round(m.spriteSizePx * 0.25)}px`,
-                  }}
-                />
-                {m.isBattling && (
-                  <>
-                    <div
-                      className="pointer-events-none absolute -inset-2 animate-ping rounded-full border-2 border-rose-400/85 bg-rose-500/20"
-                    />
-                    <div
-                      className="pointer-events-none absolute inset-0 animate-pulse rounded-full border-2 border-amber-300/90 bg-amber-400/20"
-                    />
-                    <div
-                      className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 animate-bounce whitespace-nowrap rounded-full border border-amber-300 bg-rose-950/95 px-2 py-0.5 text-[10px] font-black text-amber-200 shadow-lg"
-                    >
-                      ⚔️ 교전 중!
-                    </div>
-                  </>
-                )}
-                <img
-                  src={m.troopSpriteUrl}
-                  alt={m.commanderName}
-                  draggable={false}
-                  style={{
-                    width: `${m.spriteSizePx}px`,
-                    height: `${m.spriteSizePx}px`,
-                    transform: `translateY(${m.bobOffsetPx.toFixed(1)}px) scaleX(${m.facingLeft ? -1 : 1})`,
-                  }}
-                  className="relative object-contain drop-shadow-[0_5px_8px_rgba(0,0,0,0.6)]"
-                />
-              </div>
-              <div
-                className={`-mt-2 flex flex-col items-center rounded-md border px-2 py-0.5 shadow-xl backdrop-blur-sm ${
-                  m.isBattling
-                    ? "animate-pulse border-rose-400 bg-rose-950/92 text-rose-100"
-                    : m.isMine
-                      ? "border-amber-400/85 bg-stone-950/90 text-amber-100"
-                      : "border-rose-400/75 bg-stone-950/90 text-rose-200"
-                }`}
-              >
-                <div className="flex items-center gap-1 text-[10px] font-black whitespace-nowrap">
-                  <span>{m.isBattling ? "⚔️" : m.isMine ? "🚩" : "🔥"}</span>
-                  <span>{m.commanderName}</span>
-                  <span className="font-mono text-[9px] opacity-85">{m.remainingSeconds}s</span>
-                </div>
-                {m.isBattling && m.skillCallout && (
-                  <div className="mt-0.5 text-[9px] font-bold text-amber-300 whitespace-nowrap">
-                    {m.skillCallout}
-                  </div>
-                )}
-                <div className="mt-0.5 h-1 w-14 overflow-hidden rounded-full bg-stone-800">
-                  <div
-                    className={m.isMine ? "h-full bg-amber-400" : "h-full bg-rose-400"}
-                    style={{ width: `${Math.round(m.progress * 100)}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-          ))}
 
           {/* Cheonha-style Active 2.5D Tile Capture Progress Rings & Flags */}
           {captureOverlays.map((cap) => (

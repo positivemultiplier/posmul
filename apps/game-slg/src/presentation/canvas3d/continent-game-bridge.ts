@@ -16,9 +16,13 @@ export const LEGACY_GAME_MAP_SIZE = 120;
 export interface InterpolatedMarchPosition {
   readonly gx: number;
   readonly gz: number;
+  readonly nextGx: number;
+  readonly nextGz: number;
   readonly progress: number;
   readonly isBattling: boolean;
   readonly remainingSeconds: number;
+  readonly traveledPath: ReadonlyArray<readonly [number, number]>;
+  readonly remainingPath: ReadonlyArray<readonly [number, number]>;
 }
 
 /**
@@ -97,6 +101,49 @@ export function findNearestPassableContinentTile(
 }
 
 /**
+ * Removes collinear grid jitter and applies 1 pass of Chaikin corner-cutting
+ * (preserving exact start/end anchors) so march paths curve smoothly around mountains.
+ */
+export function smoothContinentPath(
+  rawPath: ReadonlyArray<readonly [number, number]>
+): ReadonlyArray<readonly [number, number]> {
+  if (rawPath.length <= 2) return rawPath;
+
+  // 1) Remove collinear intermediate grid points while keeping turns
+  const simplified: Array<readonly [number, number]> = [rawPath[0]];
+  for (let i = 1; i < rawPath.length - 1; i++) {
+    const prev = simplified[simplified.length - 1];
+    const curr = rawPath[i];
+    const next = rawPath[i + 1];
+    const dx1 = curr[0] - prev[0];
+    const dz1 = curr[1] - prev[1];
+    const dx2 = next[0] - curr[0];
+    const dz2 = next[1] - curr[1];
+    // Keep corner points and every 4th point so terrain elevation hugs closely
+    if (dx1 * dz2 !== dz1 * dx2 || Math.hypot(dx1, dz1) >= 3.5) {
+      simplified.push(curr);
+    }
+  }
+  simplified.push(rawPath[rawPath.length - 1]);
+  if (simplified.length <= 2) return simplified;
+
+  // 2) Single Chaikin pass to round sharp 45/90-deg turns cleanly
+  const smoothed: Array<readonly [number, number]> = [simplified[0]];
+  for (let i = 0; i < simplified.length - 1; i++) {
+    const [x0, z0] = simplified[i];
+    const [x1, z1] = simplified[i + 1];
+    if (i > 0) {
+      smoothed.push([x0 * 0.78 + x1 * 0.22, z0 * 0.78 + z1 * 0.22]);
+    }
+    if (i < simplified.length - 2) {
+      smoothed.push([x0 * 0.22 + x1 * 0.78, z0 * 0.22 + z1 * 0.78]);
+    }
+  }
+  smoothed.push(simplified[simplified.length - 1]);
+  return smoothed;
+}
+
+/**
  * Computes an A* mountain/river-avoiding continent path for a main-game MarchEntity.
  * Falls back to a 2-point straight polyline only if the A* node budget is exceeded.
  */
@@ -132,7 +179,9 @@ export function buildMarchContinentRoute(
 }
 
 /**
- * Smoothly interpolates a unit's fractional (gx, gz) position along an A* tile polyline.
+ * Arc-length parameterized constant-speed interpolation along an A* / smoothed polyline.
+ * Returns exact current position, immediate forward direction waypoint, traveled tail,
+ * and remaining trail starting right at the unit's feet so trail & unit stay 100% locked.
  */
 export function interpolateMarchAlongPath(
   path: ReadonlyArray<readonly [number, number]>,
@@ -160,27 +209,98 @@ export function interpolateMarchAlongPath(
   );
 
   if (path.length === 0) {
-    return { gx: 512, gz: 512, progress, isBattling, remainingSeconds };
+    return {
+      gx: 512,
+      gz: 512,
+      nextGx: 512,
+      nextGz: 512,
+      progress,
+      isBattling,
+      remainingSeconds,
+      traveledPath: [],
+      remainingPath: [],
+    };
   }
   if (path.length === 1 || progress <= 0) {
-    return { gx: path[0][0], gz: path[0][1], progress, isBattling, remainingSeconds };
+    const [gx, gz] = path[0];
+    const [nextGx, nextGz] = path[Math.min(1, path.length - 1)];
+    return {
+      gx,
+      gz,
+      nextGx,
+      nextGz,
+      progress,
+      isBattling,
+      remainingSeconds,
+      traveledPath: [path[0]],
+      remainingPath: path,
+    };
   }
   if (progress >= 1) {
     const last = path[path.length - 1];
-    return { gx: last[0], gz: last[1], progress: 1, isBattling, remainingSeconds };
+    const prev = path[Math.max(0, path.length - 2)];
+    return {
+      gx: last[0],
+      gz: last[1],
+      nextGx: last[0] + (last[0] - prev[0]),
+      nextGz: last[1] + (last[1] - prev[1]),
+      progress: 1,
+      isBattling,
+      remainingSeconds,
+      traveledPath: path,
+      remainingPath: [last],
+    };
   }
 
-  const segFloat = progress * (path.length - 1);
-  const idx = Math.min(path.length - 2, Math.floor(segFloat));
-  const localT = segFloat - idx;
+  // Arc-length table for strictly uniform ground speed across cardinal & diagonal segments
+  const cumLen: number[] = [0];
+  let totalLen = 0;
+  for (let i = 1; i < path.length; i++) {
+    const segLen = Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+    totalLen += segLen;
+    cumLen.push(totalLen);
+  }
+  if (totalLen <= 1e-6) {
+    const p0 = path[0];
+    return {
+      gx: p0[0],
+      gz: p0[1],
+      nextGx: p0[0],
+      nextGz: p0[1],
+      progress,
+      isBattling,
+      remainingSeconds,
+      traveledPath: [p0],
+      remainingPath: [p0],
+    };
+  }
+
+  const targetDist = progress * totalLen;
+  let idx = 0;
+  while (idx < cumLen.length - 2 && cumLen[idx + 1] < targetDist) {
+    idx++;
+  }
+  const segStart = cumLen[idx];
+  const segLen = Math.max(1e-6, cumLen[idx + 1] - segStart);
+  const localT = Math.max(0, Math.min(1, (targetDist - segStart) / segLen));
   const [x0, z0] = path[idx];
   const [x1, z1] = path[idx + 1];
+  const gx = x0 + (x1 - x0) * localT;
+  const gz = z0 + (z1 - z0) * localT;
+  const curPt: readonly [number, number] = [gx, gz];
+
+  const traveledPath: Array<readonly [number, number]> = [...path.slice(0, idx + 1), curPt];
+  const remainingPath: Array<readonly [number, number]> = [curPt, ...path.slice(idx + 1)];
 
   return {
-    gx: x0 + (x1 - x0) * localT,
-    gz: z0 + (z1 - z0) * localT,
+    gx,
+    gz,
+    nextGx: x1,
+    nextGz: z1,
     progress,
     isBattling,
     remainingSeconds,
+    traveledPath,
+    remainingPath,
   };
 }

@@ -4,6 +4,7 @@ import {
   findNearestPassableContinentTile,
   gameCoordToContinent,
   interpolateMarchAlongPath,
+  smoothContinentPath,
 } from "../continent-game-bridge";
 import { SEASON1_ACTIVE_BOUNDS } from "../continent-pathfinder";
 import { getTileInfo, SEASON_BIOMES } from "../heightmap-generator";
@@ -74,5 +75,24 @@ describe("Phase B (P1): 2.5D Continent <-> Main SLG Game Bridge", () => {
     expect(clash.progress).toBe(1);
     expect(clash.isBattling).toBe(true);
     expect(clash.remainingSeconds).toBe(4);
+    expect(mid.remainingPath.length).toBeGreaterThan(1);
+    expect(mid.traveledPath.length).toBeGreaterThan(1);
+    expect(mid.remainingPath[0][0]).toBeCloseTo(mid.gx, 4);
+    expect(mid.remainingPath[0][1]).toBeCloseTo(mid.gz, 4);
+  });
+
+  it("smooths jagged A* grid paths while preserving exact start/end endpoints", () => {
+    const raw: ReadonlyArray<readonly [number, number]> = [
+      [500, 512],
+      [501, 512],
+      [502, 512],
+      [502, 513],
+      [502, 514],
+      [503, 515],
+    ];
+    const smoothed = smoothContinentPath(raw);
+    expect(smoothed[0]).toEqual(raw[0]);
+    expect(smoothed[smoothed.length - 1]).toEqual(raw[raw.length - 1]);
+    expect(smoothed.length).toBeGreaterThanOrEqual(3);
   });
 });

@@ -52,6 +52,23 @@ export interface HybridBanditCampInput {
   readonly flipX?: boolean;
 }
 
+export interface HybridMarchRenderInput {
+  readonly id: string;
+  readonly isMine: boolean;
+  readonly commanderName: string;
+  readonly troopType: "CAVALRY" | "SPEAR" | "SHIELD" | "ARCHER" | "SIEGE";
+  readonly gx: number;
+  readonly gz: number;
+  readonly nextGx: number;
+  readonly nextGz: number;
+  readonly traveledPath: ReadonlyArray<readonly [number, number]>;
+  readonly remainingPath: ReadonlyArray<readonly [number, number]>;
+  readonly progress: number;
+  readonly isBattling: boolean;
+  readonly skillCallout: string | null;
+  readonly remainingSeconds: number;
+}
+
 export interface HybridSpriteRenderOptions {
   readonly biome: SeasonBiomeConfig;
   readonly playerCastles: ReadonlyArray<HybridPlayerCastleInput>;
@@ -59,6 +76,9 @@ export interface HybridSpriteRenderOptions {
   readonly ownedTiles?: ReadonlyArray<HybridOwnedTileInput>;
   readonly banditCamps?: ReadonlyArray<HybridBanditCampInput>;
   readonly tacticalStructures?: ReadonlyArray<TacticalStructureEntity>;
+  readonly marches?: ReadonlyArray<HybridMarchRenderInput>;
+  readonly previewPath?: ReadonlyArray<readonly [number, number]>;
+  readonly nowMs?: number;
   readonly showResourceLevels?: boolean;
   readonly showSupplyRange?: boolean;
   readonly filterKinds?: ReadonlyArray<HybridResourceKind>;
@@ -870,6 +890,330 @@ export function renderHybridSpriteLayer(
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#fffbeb";
       ctx.fillText(label, cx, by + boxH * 0.5 + 0.5);
+      ctx.restore();
+    }
+  }
+
+  // Pass A1.8: 《삼국지: 천하결전》 S1 10주 3중 동심원 경계선 & 주명 워터마크 (60fps 지형 밀착)
+  const nowMs = options.nowMs ?? Date.now();
+  if (cam.zoomDistance >= 24 && cam.zoomDistance <= 128) {
+    const drawRing = (radiusTiles: number, stroke: string, dash: number[], lineW: number) => {
+      const segs = 72;
+      ctx.save();
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i <= segs; i++) {
+        const ang = (i / segs) * Math.PI * 2;
+        const rgx = 512 + Math.cos(ang) * radiusTiles;
+        const rgz = 512 + Math.sin(ang) * radiusTiles;
+        const p = engine.projectTilePoint(rgx, rgz, 0.14);
+        if (!p.visible) {
+          started = false;
+          continue;
+        }
+        if (!started) {
+          ctx.moveTo(p.x, p.y);
+          started = true;
+        } else {
+          ctx.lineTo(p.x, p.y);
+        }
+      }
+      ctx.setLineDash(dash);
+      ctx.lineWidth = lineW;
+      ctx.strokeStyle = stroke;
+      ctx.stroke();
+      ctx.restore();
+    };
+    drawRing(14.5, "rgba(251, 191, 36, 0.42)", [8, 6], 1.8);
+    drawRing(32.2, "rgba(52, 211, 153, 0.36)", [10, 7], 1.6);
+
+    if (cam.zoomDistance >= 42) {
+      const provinceLabels: ReadonlyArray<readonly [string, number, number, string]> = [
+        ["사예 · 낙양", 512, 512, "rgba(253, 224, 71, 0.72)"],
+        ["기주", 528, 489, "rgba(167, 243, 208, 0.62)"],
+        ["예주", 528, 534, "rgba(167, 243, 208, 0.62)"],
+        ["옹주", 487, 512, "rgba(167, 243, 208, 0.62)"],
+        ["유주", 512, 466, "rgba(191, 219, 254, 0.58)"],
+        ["청주", 553, 484, "rgba(191, 219, 254, 0.58)"],
+        ["서주", 553, 539, "rgba(191, 219, 254, 0.58)"],
+        ["양주", 512, 557, "rgba(191, 219, 254, 0.58)"],
+        ["익주", 470, 539, "rgba(191, 219, 254, 0.58)"],
+        ["량주", 470, 484, "rgba(191, 219, 254, 0.58)"],
+      ];
+      ctx.save();
+      const wmFont = Math.max(13, Math.min(22, Math.round(cam.zoomDistance * 0.24)));
+      ctx.font = `800 ${wmFont}px ui-serif, Georgia, serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const [name, pgx, pgz, color] of provinceLabels) {
+        const p = engine.projectTilePoint(pgx, pgz, 0.2);
+        if (!p.visible || p.x < -80 || p.x > cssW + 80 || p.y < -40 || p.y > cssH + 40) continue;
+        ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+        ctx.fillText(name, p.x + 1.2, p.y - tileH * 0.9 + 1.2);
+        ctx.fillStyle = color;
+        ctx.fillText(name, p.x, p.y - tileH * 0.9);
+      }
+      ctx.restore();
+    }
+  }
+
+  // Helper: project a tile polyline onto 60fps terrain surface with zero camera lag
+  const projectPolyline = (pts: ReadonlyArray<readonly [number, number]>, yOffset: number): ScreenPt[] => {
+    const out: ScreenPt[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = engine.projectTilePoint(pts[i][0], pts[i][1], yOffset);
+      if (p.visible) out.push({ x: p.x, y: p.y });
+    }
+    return out;
+  };
+
+  // Helper: draw flowing directional chevrons along a screen-space polyline
+  const drawFlowingChevrons = (
+    screenPts: ReadonlyArray<ScreenPt>,
+    color: string,
+    spacingPx: number,
+    phasePx: number
+  ) => {
+    if (screenPts.length < 2) return;
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.85)";
+    ctx.lineWidth = 1.4;
+    let accum = 0;
+    let nextMark = phasePx % spacingPx;
+    for (let i = 1; i < screenPts.length; i++) {
+      const a = screenPts[i - 1];
+      const b = screenPts[i];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-3) continue;
+      const angle = Math.atan2(dy, dx);
+      while (nextMark <= accum + len) {
+        const t = (nextMark - accum) / len;
+        const mx = a.x + dx * t;
+        const my = a.y + dy * t;
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.moveTo(5.5, 0);
+        ctx.lineTo(-3.5, -3.6);
+        ctx.lineTo(-1.6, 0);
+        ctx.lineTo(-3.5, 3.6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        nextMark += spacingPx;
+      }
+      accum += len;
+    }
+    ctx.restore();
+  };
+
+  // Pass D1: 60fps Selected-Tile A* Preview Path (ground-hugging, zero lag)
+  const previewPath = options.previewPath;
+  if (previewPath && previewPath.length >= 2) {
+    const prevPts = projectPolyline(previewPath, 0.14);
+    if (prevPts.length >= 2) {
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(prevPts[0].x, prevPts[0].y);
+      for (let i = 1; i < prevPts.length; i++) ctx.lineTo(prevPts[i].x, prevPts[i].y);
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.72)";
+      ctx.lineWidth = 5.5;
+      ctx.stroke();
+      ctx.setLineDash([8, 6]);
+      ctx.lineDashOffset = -((nowMs * 0.032) % 14);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.94)";
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      drawFlowingChevrons(prevPts, "#7dd3fc", 34, (nowMs * 0.042) % 34);
+    }
+  }
+
+  // Pass D2 & E: 60fps Ground-Locked March Trails + Marching Squad Sprites (100% locked to WebGL2 frame)
+  const marches = options.marches ?? [];
+  if (marches.length > 0) {
+    const baseSquadSize = Math.max(46, Math.min(114, Math.round(tileW * 1.1)));
+
+    // First draw all march trails underneath all marching units
+    for (const m of marches) {
+      const mainColor = m.isMine ? "#fbbf24" : "#fb7185";
+      const chevronColor = m.isMine ? "#fef08a" : "#fecdd3";
+      const tailColor = m.isMine ? "rgba(251, 191, 36, 0.28)" : "rgba(244, 63, 94, 0.28)";
+
+      // 1) Faint traveled trail behind unit
+      if (m.traveledPath.length >= 2) {
+        const tPts = projectPolyline(m.traveledPath, 0.1);
+        if (tPts.length >= 2) {
+          ctx.save();
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          ctx.beginPath();
+          ctx.moveTo(tPts[0].x, tPts[0].y);
+          for (let i = 1; i < tPts.length; i++) ctx.lineTo(tPts[i].x, tPts[i].y);
+          ctx.strokeStyle = tailColor;
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([4, 5]);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // 2) Bright active remaining path starting right at unit feet -> destination
+      if (m.remainingPath.length >= 2) {
+        const rPts = projectPolyline(m.remainingPath, 0.14);
+        if (rPts.length >= 2) {
+          ctx.save();
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          ctx.beginPath();
+          ctx.moveTo(rPts[0].x, rPts[0].y);
+          for (let i = 1; i < rPts.length; i++) ctx.lineTo(rPts[i].x, rPts[i].y);
+          ctx.strokeStyle = "rgba(15, 23, 42, 0.78)";
+          ctx.lineWidth = 6.2;
+          ctx.stroke();
+          ctx.strokeStyle = mainColor;
+          ctx.lineWidth = 3.0;
+          ctx.setLineDash([10, 5]);
+          ctx.lineDashOffset = -((nowMs * 0.045) % 15);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+
+          drawFlowingChevrons(rPts, chevronColor, 30, (nowMs * 0.055) % 30);
+
+          // Destination ground target pulse ring
+          const dest = rPts[rPts.length - 1];
+          const pulse = 0.75 + 0.25 * Math.sin(nowMs * 0.008);
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(dest.x, dest.y, 12 * pulse, 6.2 * pulse, 0, 0, Math.PI * 2);
+          ctx.fillStyle = m.isMine ? "rgba(251, 191, 36, 0.22)" : "rgba(244, 63, 94, 0.24)";
+          ctx.fill();
+          ctx.strokeStyle = mainColor;
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+
+    // Next draw all marching squad sprites sorted back-to-front by screen Y
+    const projectedUnits = marches
+      .map((m) => {
+        const unitP = engine.projectTilePoint(m.gx, m.gz, 0.14);
+        const nextP = engine.projectTilePoint(m.nextGx, m.nextGz, 0.14);
+        return { m, unitP, nextP };
+      })
+      .filter((u) => u.unitP.visible && u.unitP.x >= -margin && u.unitP.x <= cssW + margin && u.unitP.y >= -margin && u.unitP.y <= cssH + margin)
+      .sort((a, b) => a.unitP.y - b.unitP.y);
+
+    for (const { m, unitP, nextP } of projectedUnits) {
+      const assetId: SpriteAssetId =
+        m.troopType === "CAVALRY"
+          ? "BANDIT_CAVALRY"
+          : m.troopType === "ARCHER"
+            ? "BANDIT_ARCHER"
+            : "BANDIT_INFANTRY";
+      const cached = spriteCache.get(assetId);
+      const facingLeft = nextP.visible ? nextP.x < unitP.x - 0.5 : false;
+      const bobPx = m.isBattling
+        ? Math.sin(nowMs * 0.042) * 3.2
+        : Math.abs(Math.sin(nowMs * 0.012)) * -3.8;
+
+      ctx.save();
+      // 1) Ground contact shadow right on the polyline anchor
+      ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
+      ctx.beginPath();
+      ctx.ellipse(unitP.x, unitP.y, baseSquadSize * 0.34, baseSquadSize * 0.13, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2) Active clash ring when battling
+      if (m.isBattling) {
+        const clashPulse = 0.85 + 0.28 * Math.sin(nowMs * 0.02);
+        ctx.strokeStyle = "rgba(251, 113, 133, 0.92)";
+        ctx.fillStyle = "rgba(225, 29, 72, 0.22)";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(unitP.x, unitP.y, baseSquadSize * 0.48 * clashPulse, baseSquadSize * 0.22 * clashPulse, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // 3) Squad sprite anchored cleanly by feet onto unitP
+      if (cached?.loaded) {
+        const drawY = unitP.y + bobPx;
+        if (facingLeft) {
+          ctx.save();
+          ctx.translate(unitP.x, drawY);
+          ctx.scale(-1, 1);
+          ctx.drawImage(cached.img, -baseSquadSize * 0.5, -baseSquadSize * 0.78, baseSquadSize, baseSquadSize);
+          ctx.restore();
+        } else {
+          ctx.drawImage(cached.img, unitP.x - baseSquadSize * 0.5, drawY - baseSquadSize * 0.78, baseSquadSize, baseSquadSize);
+        }
+      }
+
+      // 4) Battle callout pill above unit when battling
+      if (m.isBattling) {
+        const callout = m.skillCallout ? `⚔️ ${m.skillCallout}` : "⚔️ 교전 중!";
+        ctx.font = "800 10.5px system-ui, -apple-system, sans-serif";
+        const cw = ctx.measureText(callout).width + 14;
+        const cy = unitP.y - baseSquadSize * 0.86;
+        ctx.fillStyle = "rgba(136, 19, 55, 0.94)";
+        ctx.strokeStyle = "rgba(253, 224, 71, 0.92)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(unitP.x - cw * 0.5, cy - 10, cw, 20, 10);
+        ctx.fill();
+        ctx.stroke();
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#fef08a";
+        ctx.fillText(callout, unitP.x, cy + 0.5);
+      }
+
+      // 5) Compact unit HUD nameplate + progress bar right below feet
+      const label = `${m.isBattling ? "⚔️" : m.isMine ? "🚩" : "🔥"} ${m.commanderName} · ${m.remainingSeconds}s`;
+      ctx.font = "700 10.5px system-ui, -apple-system, sans-serif";
+      const tw = ctx.measureText(label).width;
+      const boxW = Math.max(76, tw + 14);
+      const boxH = 24;
+      const bx = unitP.x - boxW * 0.5;
+      const by = unitP.y + 6;
+      ctx.fillStyle = m.isBattling ? "rgba(76, 5, 25, 0.92)" : "rgba(12, 10, 9, 0.90)";
+      ctx.strokeStyle = m.isBattling
+        ? "rgba(251, 113, 133, 0.92)"
+        : m.isMine
+          ? "rgba(251, 191, 36, 0.9)"
+          : "rgba(244, 63, 94, 0.85)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, boxW, boxH, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = m.isMine ? "#fef3c7" : "#fecdd3";
+      ctx.fillText(label, unitP.x, by + 9.5);
+
+      // Progress bar inside nameplate
+      const barW = boxW - 14;
+      const barX = unitP.x - barW * 0.5;
+      const barY = by + 17.5;
+      ctx.fillStyle = "rgba(41, 37, 36, 0.95)";
+      ctx.fillRect(barX, barY, barW, 3);
+      ctx.fillStyle = m.isMine ? "#fbbf24" : "#fb7185";
+      ctx.fillRect(barX, barY, barW * Math.max(0, Math.min(1, m.progress)), 3);
       ctx.restore();
     }
   }

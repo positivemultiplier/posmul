@@ -40,8 +40,8 @@ export interface SeasonBiomeConfig {
 export const SEASON_BIOMES: Record<SeasonBiomeId, SeasonBiomeConfig> = {
   zhongyuan: {
     id: "zhongyuan",
-    name: "시즌 1 · 중원 3라인",
-    subtitle: "연결 산맥으로 나뉜 탑·미드·바텀 3전선 + 남부 대하 교량전 (104만 칸)",
+    name: "시즌 1 · 천하결전 10주 중원",
+    subtitle: "출생주 6주 · 자원주 3주 · 사예(낙양) 3중 동심원 산맥과 9대 관문",
     seed: 202604,
     waterLevel: 0.85,
     snowLine: 13.2,
@@ -103,16 +103,24 @@ export interface ContinentLandmark {
 }
 
 export const CONTINENT_LANDMARKS: readonly ContinentLandmark[] = [
-  { id: "top-gate", name: "기산관 (탑)", lane: "TOP", gx: 512, gz: 174, kind: "FORTRESS", level: 9, defaultOwner: 0 },
-  { id: "mid-luoyang", name: "낙양 (미드)", lane: "MID", gx: 512, gz: 512, kind: "CAPITAL", level: 10, defaultOwner: 0 },
-  { id: "mid-west", name: "동관 (미드서)", lane: "MID", gx: 392, gz: 504, kind: "FORTRESS", level: 9, defaultOwner: 1 },
-  { id: "mid-east", name: "호로관 (미드동)", lane: "MID", gx: 632, gz: 518, kind: "FORTRESS", level: 9, defaultOwner: 2 },
-  { id: "bot-bridge", name: "양양 대교 (바텀)", lane: "BOT", gx: 512, gz: 842, kind: "BRIDGE", level: 9, defaultOwner: 0 },
+  // === 《삼국지: 천하결전》 S1 10주 주부 (실제 120×120 활성 전장 gx,gz ∈ [452..571]) ===
+  { id: "mid-luoyang", name: "낙양 (사예 황성)", lane: "MID", gx: 512, gz: 512, kind: "CAPITAL", level: 20, defaultOwner: 0 },
+  { id: "s1-jizhou-ye", name: "업 (기주 자원주)", lane: "MID", gx: 528, gz: 489, kind: "CAPITAL", level: 15, defaultOwner: 2 },
+  { id: "s1-yuzhou-xuchang", name: "허창 (예주 자원주)", lane: "MID", gx: 528, gz: 534, kind: "CAPITAL", level: 15, defaultOwner: 3 },
+  { id: "s1-yongzhou-changan", name: "장안 (옹주 자원주)", lane: "MID", gx: 487, gz: 512, kind: "CAPITAL", level: 15, defaultOwner: 1 },
+  { id: "s1-youzhou-ji", name: "계 (유주 출생주)", lane: "TOP", gx: 512, gz: 466, kind: "FORTRESS", level: 10, defaultOwner: 2 },
+  { id: "s1-qingzhou-linzi", name: "임치 (청주 출생주)", lane: "TOP", gx: 553, gz: 484, kind: "FORTRESS", level: 10, defaultOwner: 2 },
+  { id: "s1-xuzhou-xiapi", name: "하비 (서주 출생주)", lane: "BOT", gx: 553, gz: 539, kind: "FORTRESS", level: 10, defaultOwner: 3 },
+  { id: "s1-yangzhou-jianye", name: "건업 (양주 출생주)", lane: "BOT", gx: 512, gz: 557, kind: "FORTRESS", level: 10, defaultOwner: 3 },
+  { id: "s1-yizhou-chengdu", name: "성도 (익주 출생주)", lane: "BOT", gx: 470, gz: 539, kind: "FORTRESS", level: 10, defaultOwner: 1 },
+  { id: "s1-liangzhou-wuwei", name: "무위 (량주 출생주)", lane: "TOP", gx: 470, gz: 484, kind: "FORTRESS", level: 10, defaultOwner: 1 },
+  // === 대륙 외곽 요충지 & 대하 교량 (1,024×1,024 전체 대륙 호환) ===
+  { id: "top-gate", name: "기산관 (북부 외곽)", lane: "TOP", gx: 512, gz: 174, kind: "FORTRESS", level: 9, defaultOwner: 0 },
+  { id: "mid-west", name: "동관 외성 (서부)", lane: "MID", gx: 392, gz: 504, kind: "FORTRESS", level: 9, defaultOwner: 1 },
+  { id: "mid-east", name: "호로관 외성 (동부)", lane: "MID", gx: 632, gz: 518, kind: "FORTRESS", level: 9, defaultOwner: 2 },
+  { id: "bot-bridge", name: "양양 대교 (남부)", lane: "BOT", gx: 512, gz: 842, kind: "BRIDGE", level: 9, defaultOwner: 0 },
   { id: "bot-ferry-w", name: "강릉 나루", lane: "BOT", gx: 318, gz: 834, kind: "BRIDGE", level: 8, defaultOwner: 1 },
   { id: "bot-ferry-e", name: "적벽 나루", lane: "BOT", gx: 716, gz: 838, kind: "BRIDGE", level: 8, defaultOwner: 3 },
-  { id: "base-shu", name: "성도 (촉한 본진)", lane: "BASE", gx: 148, gz: 512, kind: "CAPITAL", level: 10, defaultOwner: 1 },
-  { id: "base-wei", name: "허창 (조위 본진)", lane: "BASE", gx: 876, gz: 468, kind: "CAPITAL", level: 10, defaultOwner: 2 },
-  { id: "base-wu", name: "건업 (손오 본진)", lane: "BASE", gx: 856, gz: 792, kind: "CAPITAL", level: 10, defaultOwner: 3 },
 ];
 
 export interface Slgtile3D {
@@ -282,11 +290,44 @@ function razorRidge(dist: number, halfWidth: number): number {
   return Math.pow(1.0 - norm, 1.62);
 }
 
+// 《삼국지: 천하결전》 S1 9대 관문 월드 좌표 (120×120 활성 전장 [-120..+120] 기준)
+// gx = 452 + Math.round(ratioQ * 119), worldX = (gx + 0.5 - 512) * 2
+const S1_GATE_WORLD_PASSES: ReadonlyArray<readonly [number, number, number]> = [
+  // Lv.11 출생주 -> 자원주 6대 관문 (중환 산맥 협곡 개방)
+  [12, -65, 11.5], // 백마진 (0.55, 0.23)
+  [61, -20, 11.5], // 관도 (0.76, 0.42)
+  [54, 40, 11.5], // 유수구 (0.73, 0.67)
+  [10, 63, 11.5], // 합비진 (0.54, 0.77)
+  [-58, 37, 11.5], // 양평관 (0.26, 0.66)
+  [-58, -39, 11.5], // 소관 (0.26, 0.34)
+  // Lv.16 자원주 -> 사예 3대 관문 (내환 산맥 협곡 개방)
+  [16, -24, 11.5], // 맹진 (0.57, 0.40)
+  [23, 18, 11.5], // 호로관 (0.60, 0.58)
+  [-29, 0, 12.5], // 동관 (0.38, 0.50)
+  // 동쪽 사예 직통 황실가도 (낙양 동문 -> 허창/업 연결)
+  [29, 0, 11.0],
+];
+
+// 10주 주부 평탄화 좌표 (성채 주변 산맥 침범 방지)
+const S1_CAPITAL_FLAT_ZONES: ReadonlyArray<readonly [number, number, number]> = [
+  [0, 0, 15.0], // 낙양
+  [33, -45, 11.0], // 업
+  [33, 45, 11.0], // 허창
+  [-49, 0, 11.0], // 장안
+  [0, -91, 10.0], // 계
+  [83, -55, 10.0], // 임치
+  [83, 55, 10.0], // 하비
+  [0, 91, 10.0], // 건업
+  [-83, 55, 10.0], // 성도
+  [-83, -55, 10.0], // 무위
+];
+
 /**
- * Deterministic 1,024x1,024 3-Lane Continent Height Field:
- * - Ultra-slim, tall, razor-sharp mountain spines (~3.5..4.5 tile base, peak ~12.5..17.5)
- * - Two connected West-to-East mountain ranges carving TOP / MID / BOT lanes
- * - Pinched cliff choke-points framing gates (기산관·동관·낙양·호로관) + southern river bridges
+ * Deterministic 1,024x1,024 Continent Height Field:
+ * - Inside the playable 120x120 S1 battleground (worldX, worldZ in [-120..+120]):
+ *   《삼국지: 천하결전》 3-tier concentric mountain barriers (사예 내환 + 자원주 중환 + 방사형 주 경계 산맥)
+ *   with narrow canyon passes carved cleanly at the 9 strategic gates & 10 province capitals!
+ * - Outside [-120..+120]: Full 1,024x1,024 continent mountain chains & southern river bridges.
  */
 export function sampleContinentHeight(
   worldX: number,
@@ -298,39 +339,38 @@ export function sampleContinentHeight(
 
   // World-space warp so mountain ridges snake organically while staying ultra-slim
   const warpW = (fbm2D(worldX * 0.017, worldZ * 0.017, seed + 17, 3) - 0.5) * 11.0;
+  const fineWarp = (fbm2D(worldX * 0.045, worldZ * 0.045, seed + 29, 3) - 0.5) * 4.5;
 
-  // 1) Two ultra-slim razor-sharp East-West mountain chains dividing TOP / MID / BOT
+  // 1) Outer continent East-West mountain chains (outside 120x120 S1 playable core)
   const eastWestEnv = smoothstep(0.10, 0.16, u) * smoothstep(0.90, 0.84, u);
-
-  // North Chain (Z ~ -380) separating TOP lane from MID lane
   const northChainZ = -380 + Math.sin(u * 6.2 + 0.3) * 44 + warpW;
   const northChain = razorRidge(worldZ - northChainZ, 9.6) * eastWestEnv;
 
-  // South Chain (Z ~ +360) separating MID lane from BOT lane
   const southChainZ = 360 - Math.sin(u * 5.6 + 0.9) * 42 + warpW;
   const southChain = razorRidge(worldZ - southChainZ, 9.6) * eastWestEnv;
 
-  // Northern Outer Rim (Z ~ -850) framing TOP lane canyon
   const rimNorthZ = -850 + Math.cos(u * 5.4) * 30 + warpW * 0.6;
   const rimNorth = razorRidge(worldZ - rimNorthZ, 10.6) * eastWestEnv * 0.94;
 
-  // 2) Central Meridian Mountain Spine right through X ~ 0 (gx=512)
-  //    Pinched canyon choke-points (~9.5 units = ~4.7 tiles) hugging 기산관, 낙양, 양양 대교!
+  // 2) Central Meridian Mountain Spine — faded out inside S1 120x120 core so concentric rings shine
+  const radialDist = Math.hypot(worldX, worldZ);
+  const outsideS1Core = smoothstep(116, 134, radialDist);
+
   const midSpineX = Math.sin(worldZ * 0.014) * 9.5 + warpW * 0.30;
   const midSpineDist = Math.abs(worldX - midSpineX);
-
   const passTop = Math.exp(-Math.pow((worldZ + 676) / 9.8, 2));
   const passMid = Math.exp(-Math.pow((worldZ - 0) / 10.2, 2));
   const passBot = Math.exp(-Math.pow((worldZ - 660) / 21.0, 2));
-  const gateCarve = clamp(passTop + passMid + passBot, 0, 1);
+  const gateCarveOuter = clamp(passTop + passMid + passBot, 0, 1);
 
   const meridianChain =
     razorRidge(midSpineDist, 8.8) *
     smoothstep(-940, -820, worldZ) *
     smoothstep(940, 820, worldZ) *
-    (1.0 - gateCarve);
+    (1.0 - gateCarveOuter) *
+    outsideS1Core;
 
-  // 3) Flanking tactical mountain walls framing 동관(west) & 호로관(east)
+  // 3) Flanking tactical mountain walls outside S1 120x120 core
   const flankMask =
     razorRidge(Math.abs(worldX) - 240, 8.6) *
     (1.0 - Math.exp(-Math.pow(worldZ / 12.5, 2))) *
@@ -338,8 +378,66 @@ export function sampleContinentHeight(
     (1.0 - Math.exp(-Math.pow((worldZ - 660) / 28.0, 2))) *
     0.92;
 
+  // 4) 《삼국지: 천하결전》 S1 10-Province Concentric Mountain Rings + Radial Province Borders (inside [-124..+124])
+  let s1MountainMask = 0;
+  if (radialDist < 128) {
+    const angle = Math.atan2(worldZ, worldX);
+    const ringWobble = Math.sin(angle * 5 + 0.4) * 2.2 + fineWarp * 0.7;
+
+    // Inner ring separating 사예(낙양) from 자원주 3주 (r ≈ 29 world = 14.5 tiles)
+    const innerRing = razorRidge(radialDist - (29.0 + ringWobble * 0.65), 4.6) * 0.92;
+
+    // Middle ring separating 자원주 3주 from 출생주 6주 (r ≈ 64.5 world = 32.2 tiles)
+    const midRing = razorRidge(radialDist - (64.5 + ringWobble), 5.2) * 0.95;
+
+    // Radial province divider ridges between 3 resource provinces (r in 31..62)
+    // Offset eastern spoke slightly north/south of z=0 so the Imperial East Highway stays clear
+    const resEnv = smoothstep(30, 35, radialDist) * smoothstep(64, 59, radialDist);
+    let resSpoke = 0;
+    if (resEnv > 0.01) {
+      const spokeAngles = [0.26, (2 * Math.PI) / 3, (-2 * Math.PI) / 3];
+      for (const sa of spokeAngles) {
+        const dAng = Math.abs(Math.atan2(Math.sin(angle - sa), Math.cos(angle - sa)));
+        const perpDist = dAng * radialDist;
+        resSpoke = Math.max(resSpoke, razorRidge(perpDist + fineWarp * 0.35, 3.8));
+      }
+      resSpoke *= resEnv * 0.78;
+    }
+
+    // Radial province divider ridges between 6 starting provinces (r in 66..118)
+    const startEnv = smoothstep(66, 72, radialDist) * smoothstep(120, 112, radialDist);
+    let startSpoke = 0;
+    if (startEnv > 0.01) {
+      const outerSpokes = [-Math.PI / 3, 0.16, Math.PI / 3, (2 * Math.PI) / 3, (-2 * Math.PI) / 3];
+      for (const sa of outerSpokes) {
+        const dAng = Math.abs(Math.atan2(Math.sin(angle - sa), Math.cos(angle - sa)));
+        const perpDist = dAng * radialDist;
+        startSpoke = Math.max(startSpoke, razorRidge(perpDist + fineWarp * 0.4, 4.0));
+      }
+      startSpoke *= startEnv * 0.72;
+    }
+
+    const rawS1 = Math.max(innerRing, midRing, resSpoke, startSpoke);
+
+    // Carve clean strategic canyon passes at all 9 S1 gates & 10 province capitals
+    let passCarve = 0;
+    for (const [gxW, gzW, rad] of S1_GATE_WORLD_PASSES) {
+      const d = Math.hypot(worldX - gxW, worldZ - gzW);
+      if (d < rad * 1.8) {
+        passCarve = Math.max(passCarve, Math.exp(-Math.pow(d / rad, 2)));
+      }
+    }
+    for (const [cxW, czW, rad] of S1_CAPITAL_FLAT_ZONES) {
+      const d = Math.hypot(worldX - cxW, worldZ - czW);
+      if (d < rad * 1.8) {
+        passCarve = Math.max(passCarve, Math.exp(-Math.pow(d / rad, 2)));
+      }
+    }
+    s1MountainMask = rawS1 * (1.0 - clamp(passCarve, 0, 1));
+  }
+
   const ridgeMask = clamp(
-    Math.max(northChain, southChain, rimNorth, meridianChain, flankMask),
+    Math.max(northChain, southChain, rimNorth, meridianChain, flankMask, s1MountainMask),
     0,
     1
   );

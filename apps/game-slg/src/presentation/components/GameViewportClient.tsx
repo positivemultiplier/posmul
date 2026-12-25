@@ -296,7 +296,7 @@ const WorldAtlasModal = dynamic(
 import { continentToGameCoord } from "../canvas3d/continent-game-bridge";
 import {
   applyGateSiegeDamage,
-  createInitialSeasonGateStates,
+  createS1CheongyeolGateStates,
   type SeasonGateState,
 } from "../canvas3d/season-gate-unlock";
 import {
@@ -579,7 +579,7 @@ export function GameViewportClient({
     createInitialCoreSiegeState()
   );
   const [seasonGates, setSeasonGates] = useState<ReadonlyArray<SeasonGateState>>(() =>
-    createInitialSeasonGateStates()
+    createS1CheongyeolGateStates()
   );
   const [donationLedger, setDonationLedger] = useState<ReadonlyArray<DonationPledgeRecord>>(() =>
     createInitialDonationLedger()
