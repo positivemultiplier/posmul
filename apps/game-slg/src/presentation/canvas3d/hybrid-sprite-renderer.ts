@@ -17,7 +17,27 @@ import {
   type HybridResourceKind,
 } from "./hybrid-sprite-policy";
 import type { TacticalStructureEntity } from "@/domain/services/battlefield-structures";
-import type { WebGL2TerrainEngine } from "./webgl2-terrain-engine";
+import type { ZoomStageId } from "./webgl2-terrain-engine";
+
+export interface HybridRenderEngineLike {
+  getIsometricTileMetrics(): {
+    readonly tileW: number;
+    readonly tileH: number;
+    readonly cssW: number;
+    readonly cssH: number;
+  };
+  getCameraState(): {
+    readonly cameraGx: number;
+    readonly cameraGz: number;
+    readonly zoomDistance: number;
+    readonly zoomStage: ZoomStageId;
+  };
+  projectTilePoint(
+    gx: number,
+    gz: number,
+    yOffset?: number
+  ): { readonly x: number; readonly y: number; readonly visible: boolean };
+}
 
 export interface HybridPlayerCastleInput {
   readonly id: string;
@@ -219,7 +239,7 @@ const EMPTY_OWNERS = new Map<number, AllianceOwner>();
  * onto the WebGL2 terrain grid so structures kiss the tile borders with 0px drift.
  */
 function projectFootprintQuad(
-  engine: WebGL2TerrainEngine,
+  engine: HybridRenderEngineLike,
   minGx: number,
   maxGx: number,
   minGz: number,
@@ -244,7 +264,7 @@ function projectFootprintQuad(
 
 export function renderHybridSpriteLayer(
   canvas: HTMLCanvasElement,
-  engine: WebGL2TerrainEngine,
+  engine: HybridRenderEngineLike,
   options: HybridSpriteRenderOptions
 ): void {
   const ctx = canvas.getContext("2d");

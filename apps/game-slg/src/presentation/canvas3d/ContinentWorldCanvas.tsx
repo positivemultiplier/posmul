@@ -83,11 +83,8 @@ import {
   type HybridOwnedTileInput,
   type HybridPlayerCastleInput,
 } from "./hybrid-sprite-renderer";
-import {
-  WebGL2TerrainEngine,
-  type EngineTelemetry,
-  type ScreenLabelProjection,
-} from "./webgl2-terrain-engine";
+import { Isometric25DEngine } from "./isometric-25d-engine";
+import type { EngineTelemetry, ScreenLabelProjection } from "./webgl2-terrain-engine";
 
 export interface BanditRaidRewardPayload {
   readonly banditName: string;
@@ -270,7 +267,7 @@ export function ContinentWorldCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const spriteCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const diamondRef = useRef<HTMLCanvasElement | null>(null);
-  const engineRef = useRef<WebGL2TerrainEngine | null>(null);
+  const engineRef = useRef<Isometric25DEngine | null>(null);
   const routeCacheRef = useRef<Map<string, ReadonlyArray<readonly [number, number]>>>(new Map());
 
   const onSelectTileRef = useRef(onSelectTile);
@@ -532,7 +529,7 @@ export function ContinentWorldCanvas({
       preloadHybridSprites(() => {
         engineRef.current?.requestRedraw();
       });
-      const engine = new WebGL2TerrainEngine(canvas, biomeId, {
+      const engine = new Isometric25DEngine(canvas, biomeId, {
         onSelectTile: (tile) => {
           if (!tile) return;
           const nowMs = Date.now();
