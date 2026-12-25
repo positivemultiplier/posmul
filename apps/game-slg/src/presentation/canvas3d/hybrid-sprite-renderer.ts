@@ -97,6 +97,20 @@ export function preloadHybridSprites(onLoaded: () => void): void {
   });
 }
 
+interface ScreenPt {
+  readonly x: number;
+  readonly y: number;
+}
+
+interface FootprintQuad {
+  readonly north: ScreenPt;
+  readonly east: ScreenPt;
+  readonly south: ScreenPt;
+  readonly west: ScreenPt;
+  readonly borderStroke: string;
+  readonly fillStyle: string;
+}
+
 interface DrawItem {
   readonly sortY: number;
   readonly x: number;
@@ -104,11 +118,13 @@ interface DrawItem {
   readonly tileCenterY: number;
   readonly widthPx: number;
   readonly heightPx: number;
+  readonly anchorY: number;
   readonly assetId: SpriteAssetId;
   readonly flipX?: boolean;
   readonly levelBadge?: number;
   readonly titleBadge?: string;
   readonly highlightMine?: boolean;
+  readonly footprintQuad?: FootprintQuad;
 }
 
 const RESOURCE_BADGE_BG: Record<HybridResourceKind, string> = {
@@ -119,6 +135,34 @@ const RESOURCE_BADGE_BG: Record<HybridResourceKind, string> = {
 };
 
 const EMPTY_OWNERS = new Map<number, AllianceOwner>();
+
+/**
+ * Projects the exact 4 outer isometric corners of a multi-tile footprint directly
+ * onto the WebGL2 terrain grid so structures kiss the tile borders with 0px drift.
+ */
+function projectFootprintQuad(
+  engine: WebGL2TerrainEngine,
+  minGx: number,
+  maxGx: number,
+  minGz: number,
+  maxGz: number,
+  borderStroke: string,
+  fillStyle: string
+): { readonly quad: FootprintQuad; readonly centerX: number; readonly footprintW: number; readonly visible: boolean } {
+  const n = engine.projectTilePoint(minGx - 0.5, minGz - 0.5, 0.0);
+  const e = engine.projectTilePoint(maxGx + 0.5, minGz - 0.5, 0.0);
+  const s = engine.projectTilePoint(maxGx + 0.5, maxGz + 0.5, 0.0);
+  const w = engine.projectTilePoint(minGx - 0.5, maxGz + 0.5, 0.0);
+  const visible = n.visible && e.visible && s.visible && w.visible;
+  const centerX = (e.x + w.x) * 0.5;
+  const footprintW = Math.max(12, Math.hypot(e.x - w.x, e.y - w.y));
+  return {
+    quad: { north: n, east: e, south: s, west: w, borderStroke, fillStyle },
+    centerX,
+    footprintW,
+    visible,
+  };
+}
 
 export function renderHybridSpriteLayer(
   canvas: HTMLCanvasElement,
@@ -170,75 +214,130 @@ export function renderHybridSpriteLayer(
   const reservedTileSet = buildHybridReservedTileSet(anchors);
 
   const drawItems: DrawItem[] = [];
-  const margin = Math.max(120, tileW * 3);
+  const margin = Math.max(140, tileW * 3.5);
 
-  // 1) Landmarks (5x5 Capitals, 3x3 Fortresses, 2x2 Bridges) — exact 2D Classic anchor & span ratios
+  // 1) Landmarks (5x5 Capitals, 3x3 Fortresses, 2x2 Bridges) — exact 4-corner footprint projection
   for (const lm of CONTINENT_LANDMARKS) {
     if (Math.abs(lm.gx - cam.cameraGx) > 48 || Math.abs(lm.gz - cam.cameraGz) > 48) continue;
     const isCapital = lm.kind === "CAPITAL";
     const isBridge = lm.kind === "BRIDGE";
     const isBuff = !isCapital && !isBridge && lm.id.includes("mid");
-    const p = engine.projectTilePoint(
-      isBridge ? lm.gx + 0.5 : lm.gx,
-      isBridge ? lm.gz + 0.5 : lm.gz,
-      0.0
+    const minGx = isCapital ? lm.gx - 2 : isBridge ? lm.gx : lm.gx - 1;
+    const maxGx = isCapital ? lm.gx + 2 : isBridge ? lm.gx + 1 : lm.gx + 1;
+    const minGz = isCapital ? lm.gz - 2 : isBridge ? lm.gz : lm.gz - 1;
+    const maxGz = isCapital ? lm.gz + 2 : isBridge ? lm.gz + 1 : lm.gz + 1;
+
+    const proj = projectFootprintQuad(
+      engine,
+      minGx,
+      maxGx,
+      minGz,
+      maxGz,
+      isCapital
+        ? "rgba(251, 191, 36, 0.85)"
+        : isBuff
+          ? "rgba(56, 189, 248, 0.78)"
+          : "rgba(203, 213, 225, 0.65)",
+      isCapital ? "rgba(120, 88, 42, 0.28)" : "rgba(71, 85, 105, 0.22)"
     );
-    if (!p.visible || p.x < -margin || p.x > cssW + margin || p.y < -margin || p.y > cssH + margin) {
+    const { quad, centerX, footprintW, visible } = proj;
+    if (
+      !visible ||
+      centerX < -margin ||
+      centerX > cssW + margin ||
+      quad.south.y < -margin ||
+      quad.north.y > cssH + margin
+    ) {
       continue;
     }
-    const spanTiles = isCapital ? 4.35 : isBridge ? 1.92 : isBuff ? 2.68 : 2.58;
-    const groundY = p.y + tileH * (isCapital ? 2.38 : isBridge ? 0.96 : 1.42);
-    const widthPx = tileW * spanTiles;
+
+    // Compensate ~10% transparent PNG side margins so castle walls touch exact footprint edges
+    const widthPx = footprintW * (isCapital ? 1.08 : isBridge ? 1.04 : 1.08);
     drawItems.push({
-      sortY: groundY,
-      x: p.x,
-      groundY,
-      tileCenterY: p.y,
+      sortY: quad.south.y,
+      x: centerX,
+      groundY: quad.south.y,
+      tileCenterY: (quad.north.y + quad.south.y) * 0.5,
       widthPx,
       heightPx: widthPx,
+      anchorY: 0.855,
       assetId: isCapital ? "CAPITAL" : isBridge ? "BRIDGE" : isBuff ? "BUFF_FORTRESS" : "FORTRESS",
+      footprintQuad: quad,
     });
   }
 
-  // 2) Season Gates (2x2 Chokepoint Fortresses centered at gx+0.5, gz+0.5)
+  // 2) Season Gates (2x2 Chokepoint Fortresses occupying [gx..gx+1]x[gz..gz+1])
   for (const gate of gates) {
     if (Math.abs(gate.gx - cam.cameraGx) > 44 || Math.abs(gate.gz - cam.cameraGz) > 44) continue;
-    const p = engine.projectTilePoint(gate.gx + 0.5, gate.gz + 0.5, 0.0);
-    if (!p.visible || p.x < -margin || p.x > cssW + margin || p.y < -margin || p.y > cssH + margin) {
+    const proj = projectFootprintQuad(
+      engine,
+      gate.gx,
+      gate.gx + 1,
+      gate.gz,
+      gate.gz + 1,
+      gate.unlocked ? "rgba(74, 222, 128, 0.78)" : "rgba(248, 113, 113, 0.78)",
+      "rgba(68, 64, 60, 0.26)"
+    );
+    const { quad, centerX, footprintW, visible } = proj;
+    if (
+      !visible ||
+      centerX < -margin ||
+      centerX > cssW + margin ||
+      quad.south.y < -margin ||
+      quad.north.y > cssH + margin
+    ) {
       continue;
     }
-    const groundY = p.y + tileH * 0.96;
-    const widthPx = tileW * 1.96;
+    const widthPx = footprintW * 1.08;
     drawItems.push({
-      sortY: groundY,
-      x: p.x,
-      groundY,
-      tileCenterY: p.y,
+      sortY: quad.south.y,
+      x: centerX,
+      groundY: quad.south.y,
+      tileCenterY: (quad.north.y + quad.south.y) * 0.5,
       widthPx,
       heightPx: widthPx,
+      anchorY: 0.855,
       assetId: "GATE",
+      footprintQuad: quad,
     });
   }
 
-  // 3) Player & AI Main Castles (2x2 footprint [gx..gx+1]x[gz..gz+1], flush to south corner)
+  // 3) Player & AI Main Castles (2x2 footprint [gx..gx+1]x[gz..gz+1], flush to all 4 tile corners)
   for (const pc of playerCastles) {
     if (Math.abs(pc.gx - cam.cameraGx) > 44 || Math.abs(pc.gz - cam.cameraGz) > 44) continue;
-    const p = engine.projectTilePoint(pc.gx + 0.5, pc.gz + 0.5, 0.0);
-    if (!p.visible || p.x < -margin || p.x > cssW + margin || p.y < -margin || p.y > cssH + margin) {
+    const proj = projectFootprintQuad(
+      engine,
+      pc.gx,
+      pc.gx + 1,
+      pc.gz,
+      pc.gz + 1,
+      pc.isMine ? "rgba(56, 189, 248, 0.92)" : "rgba(226, 232, 240, 0.68)",
+      pc.isMine ? "rgba(14, 116, 144, 0.22)" : "rgba(71, 85, 105, 0.18)"
+    );
+    const { quad, centerX, footprintW, visible } = proj;
+    if (
+      !visible ||
+      centerX < -margin ||
+      centerX > cssW + margin ||
+      quad.south.y < -margin ||
+      quad.north.y > cssH + margin
+    ) {
       continue;
     }
-    const groundY = p.y + tileH * 0.98;
-    const widthPx = tileW * 2.02;
+    // main-castle.png has ~10% transparent side padding -> 1.12x makes walls kiss the 2x2 diamond corners
+    const widthPx = footprintW * 1.12;
     drawItems.push({
-      sortY: groundY,
-      x: p.x,
-      groundY,
-      tileCenterY: p.y,
+      sortY: quad.south.y,
+      x: centerX,
+      groundY: quad.south.y,
+      tileCenterY: (quad.north.y + quad.south.y) * 0.5,
       widthPx,
       heightPx: widthPx,
+      anchorY: 0.855,
       assetId: "PLAYER_CASTLE",
       titleBadge: pc.isMine ? "내 주성" : pc.nickname,
       highlightMine: pc.isMine,
+      footprintQuad: quad,
     });
   }
 
@@ -277,6 +376,7 @@ export function renderHybridSpriteLayer(
           tileCenterY: p.y,
           widthPx,
           heightPx: widthPx,
+          anchorY: MUSE_PROP_ANCHOR_Y,
           assetId: res.kind,
           flipX: hash % 2 === 1,
           levelBadge: res.level,
@@ -285,7 +385,24 @@ export function renderHybridSpriteLayer(
     }
   }
 
-  // Depth-sort back-to-front by ground contact Y
+  // Pass A: Ground-level exact multi-tile footprint courtyard quads (underneath all sprites)
+  for (const item of drawItems) {
+    const q = item.footprintQuad;
+    if (!q) continue;
+    ctx.beginPath();
+    ctx.moveTo(q.north.x, q.north.y);
+    ctx.lineTo(q.east.x, q.east.y);
+    ctx.lineTo(q.south.x, q.south.y);
+    ctx.lineTo(q.west.x, q.west.y);
+    ctx.closePath();
+    ctx.fillStyle = q.fillStyle;
+    ctx.fill();
+    ctx.lineWidth = item.highlightMine ? 2.2 : 1.5;
+    ctx.strokeStyle = q.borderStroke;
+    ctx.stroke();
+  }
+
+  // Pass B: Depth-sorted sprites back-to-front by ground contact Y
   drawItems.sort((a, b) => a.sortY - b.sortY);
 
   for (const item of drawItems) {
@@ -320,14 +437,14 @@ export function renderHybridSpriteLayer(
         ctx.drawImage(
           cached.img,
           item.x - w * 0.13 - subW * MUSE_PROP_ANCHOR_X,
-          item.groundY - tileH * 0.14 - subH * MUSE_PROP_ANCHOR_Y,
+          item.groundY - tileH * 0.14 - subH * item.anchorY,
           subW,
           subH
         );
         ctx.drawImage(
           cached.img,
           item.x + w * 0.13 - subW * MUSE_PROP_ANCHOR_X,
-          item.groundY - tileH * 0.12 - subH * MUSE_PROP_ANCHOR_Y,
+          item.groundY - tileH * 0.12 - subH * item.anchorY,
           subW,
           subH
         );
@@ -337,7 +454,7 @@ export function renderHybridSpriteLayer(
         ctx.drawImage(
           cached.img,
           item.x - w * 0.11 - subW * MUSE_PROP_ANCHOR_X,
-          item.groundY - tileH * 0.12 - subH * MUSE_PROP_ANCHOR_Y,
+          item.groundY - tileH * 0.12 - subH * item.anchorY,
           subW,
           subH
         );
@@ -350,7 +467,7 @@ export function renderHybridSpriteLayer(
         ctx.drawImage(
           cached.img,
           -w * MUSE_PROP_ANCHOR_X,
-          -h * MUSE_PROP_ANCHOR_Y,
+          -h * item.anchorY,
           w,
           h
         );
@@ -359,7 +476,7 @@ export function renderHybridSpriteLayer(
         ctx.drawImage(
           cached.img,
           item.x - w * MUSE_PROP_ANCHOR_X,
-          item.groundY - h * MUSE_PROP_ANCHOR_Y,
+          item.groundY - h * item.anchorY,
           w,
           h
         );
@@ -388,7 +505,7 @@ export function renderHybridSpriteLayer(
     }
 
     const drawX = item.x - item.widthPx * MUSE_PROP_ANCHOR_X;
-    const drawY = item.groundY - item.heightPx * MUSE_PROP_ANCHOR_Y;
+    const drawY = item.groundY - item.heightPx * item.anchorY;
     ctx.drawImage(cached.img, drawX, drawY, item.widthPx, item.heightPx);
 
     if (item.titleBadge) {
@@ -398,7 +515,7 @@ export function renderHybridSpriteLayer(
       const boxW = textW + padX * 2;
       const boxH = 18;
       const bx = item.x - boxW * 0.5;
-      const by = item.groundY + 4;
+      const by = item.groundY + 5;
       ctx.fillStyle = item.highlightMine ? "rgba(180, 120, 16, 0.92)" : "rgba(15, 23, 42, 0.86)";
       ctx.strokeStyle = item.highlightMine ? "rgba(253, 224, 71, 0.95)" : "rgba(148, 163, 184, 0.7)";
       ctx.lineWidth = 1;
