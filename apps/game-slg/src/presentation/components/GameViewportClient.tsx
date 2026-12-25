@@ -3384,6 +3384,63 @@ export function GameViewportClient({
           atmosphere={atmosphere}
           zoomCommand={zoomCommand}
           onSelectTile={handleWorldTileSelect}
+          onBanditRaidReward={(payload) => {
+            const nowMs = Date.now();
+            if (payload.victory && payload.reward) {
+              soundEngine.playWarDrum();
+              const r = payload.reward;
+              setSnapshot((prev) => {
+                if (!prev.myPlayer) return prev;
+                return {
+                  ...prev,
+                  myPlayer: {
+                    ...prev.myPlayer,
+                    resources: {
+                      ...prev.myPlayer.resources,
+                      food: prev.myPlayer.resources.food + r.food,
+                      wood: prev.myPlayer.resources.wood + r.wood,
+                      stone: prev.myPlayer.resources.stone + r.stone,
+                      iron: prev.myPlayer.resources.iron + r.iron,
+                      gold: prev.myPlayer.resources.gold + r.gold,
+                    },
+                  },
+                };
+              });
+              setLocalFloatingTexts((curr) => [
+                ...curr.filter((ft) => ft.endMs > nowMs),
+                {
+                  id: `bandit-win-${nowMs}`,
+                  q: payload.q,
+                  r: payload.r,
+                  text: `🏆 ${payload.banditName} 토벌! +철광 ${r.iron} · +금화 ${r.gold} · +EXP ${r.generalExp}`,
+                  color: "#fde68a",
+                  startMs: nowMs,
+                  endMs: nowMs + 2800,
+                },
+              ]);
+              showToast(
+                "ok",
+                `🏆 Lv.${payload.banditLevel} ${payload.banditName} 토벌 대승! (식량 +${r.food} · 철광 +${r.iron} · 금화 +${r.gold} · EXP +${r.generalExp})`
+              );
+            } else {
+              setLocalFloatingTexts((curr) => [
+                ...curr.filter((ft) => ft.endMs > nowMs),
+                {
+                  id: `bandit-lose-${nowMs}`,
+                  q: payload.q,
+                  r: payload.r,
+                  text: `⚠️ ${payload.banditName} 토벌 실패 · 손실 -${payload.estimatedLoss}`,
+                  color: "#fda4af",
+                  startMs: nowMs,
+                  endMs: nowMs + 2600,
+                },
+              ]);
+              showToast(
+                "err",
+                `⚠️ Lv.${payload.banditLevel} ${payload.banditName} 전력이 강해 퇴각했습니다. 상성 유리 부대나 병력 보충 후 재도전하세요!`
+              );
+            }
+          }}
           onSiegeGate={(gateId, damage) => {
             const res = applyGateSiegeDamage(seasonGates, gateId, damage, "BLUE");
             if (!res) return;

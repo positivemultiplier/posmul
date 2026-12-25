@@ -60,6 +60,18 @@ import {
   type HybridTileSelectionMeta,
 } from "./hybrid-tactical-policy";
 import {
+  ContinentBanditAndCutinOverlay,
+  type ProjectedBanditOverlay,
+} from "./ContinentBanditAndCutinOverlay";
+import {
+  buildGeneralSkillCutin,
+  buildSurroundingBanditPatrols,
+  resolveBanditRaidOutcome,
+  sampleBanditPatrolPosition,
+  type GeneralSkillCutin,
+  type HybridBanditReward,
+} from "./hybrid-bandit-patrol";
+import {
   preloadHybridSprites,
   renderHybridSpriteLayer,
   type HybridGateInput,
@@ -71,6 +83,16 @@ import {
   type EngineTelemetry,
   type ScreenLabelProjection,
 } from "./webgl2-terrain-engine";
+
+export interface BanditRaidRewardPayload {
+  readonly banditName: string;
+  readonly banditLevel: number;
+  readonly q: number;
+  readonly r: number;
+  readonly victory: boolean;
+  readonly estimatedLoss: number;
+  readonly reward: HybridBanditReward | null;
+}
 
 export interface ContinentGarrisonInput {
   readonly id: string;
@@ -104,6 +126,7 @@ export interface ContinentWorldCanvasProps {
   readonly zoomCommand?: ZoomCommand | null;
   readonly biomeId?: SeasonBiomeId;
   readonly onSelectTile: (q: number, r: number, hybridMeta?: HybridTileSelectionMeta) => void;
+  readonly onBanditRaidReward?: (payload: BanditRaidRewardPayload) => void;
   readonly onSiegeGate?: (gateId: string, damage: number) => void;
   readonly onDeclareGateRally?: (gate: SeasonGateState) => void;
   readonly onSelectRally?: (rally: AllianceRallyEntity) => void;
@@ -211,6 +234,7 @@ export function ContinentWorldCanvas({
   zoomCommand,
   biomeId = "zhongyuan",
   onSelectTile,
+  onBanditRaidReward,
   onSiegeGate,
   onDeclareGateRally,
   onSelectRally,
@@ -227,6 +251,8 @@ export function ContinentWorldCanvas({
 
   const onSelectTileRef = useRef(onSelectTile);
   onSelectTileRef.current = onSelectTile;
+  const onBanditRaidRewardRef = useRef(onBanditRaidReward);
+  onBanditRaidRewardRef.current = onBanditRaidReward;
   const onFallbackRef = useRef(onFallbackTo2D);
   onFallbackRef.current = onFallbackTo2D;
   const onStrategicRef = useRef(onStrategicZoomChange);
@@ -249,6 +275,9 @@ export function ContinentWorldCanvas({
   });
   const [marchOverlays, setMarchOverlays] = useState<ReadonlyArray<ProjectedMarchOverlay>>([]);
   const [garrisonOverlays, setGarrisonOverlays] = useState<ReadonlyArray<ProjectedGarrisonOverlay>>([]);
+  const [banditOverlays, setBanditOverlays] = useState<ReadonlyArray<ProjectedBanditOverlay>>([]);
+  const [selectedBandit, setSelectedBandit] = useState<ProjectedBanditOverlay | null>(null);
+  const [activeCutin, setActiveCutin] = useState<GeneralSkillCutin | null>(null);
   const [clashOverlays, setClashOverlays] = useState<ReadonlyArray<ProjectedClashOverlay>>([]);
   const [floatingTextOverlays, setFloatingTextOverlays] = useState<
     ReadonlyArray<ProjectedFloatingTextOverlay>
@@ -264,6 +293,10 @@ export function ContinentWorldCanvas({
   });
   const lowFpsStreakRef = useRef<number>(0);
   const swBootLockedRef = useRef<boolean>(false);
+  const defeatedBanditUntilRef = useRef<Map<string, number>>(new Map());
+  const triggeredCutinIdsRef = useRef<Set<string>>(new Set());
+  const activeCutinRef = useRef<GeneralSkillCutin | null>(null);
+  activeCutinRef.current = activeCutin;
 
   const activeMarchesRef = useRef(activeMarches);
   activeMarchesRef.current = activeMarches;
@@ -297,6 +330,14 @@ export function ContinentWorldCanvas({
   }, [players, myPlayerId, mapSize]);
   const hybridPlayerCastlesRef = useRef(hybridPlayerCastles);
   hybridPlayerCastlesRef.current = hybridPlayerCastles;
+  const banditPatrols = useMemo(() => {
+    const myCastle = hybridPlayerCastles.find((c) => c.isMine);
+    const homeGx = myCastle?.gx ?? 512;
+    const homeGz = myCastle?.gz ?? 512;
+    return buildSurroundingBanditPatrols(homeGx, homeGz);
+  }, [hybridPlayerCastles]);
+  const banditPatrolsRef = useRef(banditPatrols);
+  banditPatrolsRef.current = banditPatrols;
   const hybridGates = useMemo<ReadonlyArray<HybridGateInput>>(() => {
     return seasonGates.map((g) => ({
       id: g.id,
@@ -586,12 +627,14 @@ export function ContinentWorldCanvas({
       const camVer = engine.getCameraVersion();
       const gateCount = seasonGatesRef.current.length;
       const garrisonList = garrisonedSquadsRef.current;
+      const hasActiveBandits = banditPatrolsRef.current.length > 0;
       const hasDynamic =
         marches.length > 0 ||
         hasActiveClashes ||
         hasActiveFloats ||
         hasActiveRallies ||
-        garrisonList.length > 0;
+        garrisonList.length > 0 ||
+        hasActiveBandits;
       if (!hasDynamic && !hadDynamicOverlays && camVer === lastCamVer && gateCount === lastGateCount) {
         return;
       }
@@ -773,8 +816,56 @@ export function ContinentWorldCanvas({
         if (rp.visible) nextRallies.push({ rally, x: rp.x, y: rp.y });
       }
 
+      // 야외 순찰 황건적·산적 2.5D 투영
+      const myHomeCastle = hybridPlayerCastlesRef.current.find((c) => c.isMine) ?? null;
+      const nextBandits: ProjectedBanditOverlay[] = [];
+      for (const b of banditPatrolsRef.current) {
+        const defeatedUntil = defeatedBanditUntilRef.current.get(b.id) ?? 0;
+        if (now < defeatedUntil) continue;
+        const pos = sampleBanditPatrolPosition(b, now);
+        const bp = engine.projectTilePoint(pos.gx, pos.gz, 0.22);
+        if (!bp.visible) continue;
+        const supplyDistance = myHomeCastle
+          ? Math.round(Math.hypot(pos.gx - myHomeCastle.gx, pos.gz - myHomeCastle.gz) * 10) / 10
+          : 99;
+        nextBandits.push({
+          bandit: b,
+          x: bp.x,
+          y: bp.y,
+          facingLeft: pos.movingLeft,
+          bobOffsetPx: Math.abs(Math.sin(now * 0.01 + b.phaseOffset)) * -2.8,
+          spriteSizePx: Math.round(baseSquadSize * 0.92),
+          troopSpriteUrl: resolveSquadSpriteUrl(b.troopType),
+          supplyDistance,
+        });
+      }
+
+      // 교전 중인 아군 행군 부대가 있으면 자동으로 장수 필살기 컷인 발동
+      for (const m of nextMarches) {
+        if (m.isMine && m.isBattling && !triggeredCutinIdsRef.current.has(m.id)) {
+          triggeredCutinIdsRef.current.add(m.id);
+          const marchEntity = marches.find((x) => x.id === m.id);
+          const troopType =
+            (marchEntity && squadTroopByIdRef.current?.get(marchEntity.squadId)) ?? "CAVALRY";
+          setActiveCutin(
+            buildGeneralSkillCutin({
+              id: `cutin-${m.id}-${now}`,
+              commanderName: m.commanderName,
+              troopType,
+              damageAmount: 320 + Math.round((m.progress || 0.5) * 280),
+              nowMs: now,
+            })
+          );
+          break;
+        }
+      }
+      if (activeCutinRef.current && now >= activeCutinRef.current.expiresAtMs) {
+        setActiveCutin(null);
+      }
+
       setMarchOverlays(nextMarches);
       setGarrisonOverlays(nextGarrisons);
+      setBanditOverlays(nextBandits);
       setClashOverlays(nextClashes);
       setFloatingTextOverlays(nextFloats);
       setBorderPolyline(borderPts.length >= 2 ? borderPts.join(" ") : "");
@@ -784,6 +875,38 @@ export function ContinentWorldCanvas({
 
     return () => window.clearInterval(timer);
   }, [biomeId, mapSize]);
+
+  const handleDispatchBanditRaid = (squad: SquadEntity, overlay: ProjectedBanditOverlay) => {
+    const now = Date.now();
+    const outcome = resolveBanditRaidOutcome(squad, overlay.bandit, overlay.supplyDistance);
+    const { q, r } = continentToGameCoord(
+      overlay.bandit.anchorGx,
+      overlay.bandit.anchorGz,
+      mapSize
+    );
+    setActiveCutin(
+      buildGeneralSkillCutin({
+        id: `bandit-cutin-${overlay.bandit.id}-${now}`,
+        commanderName: squad.name,
+        troopType: squad.troopType,
+        damageAmount: outcome.damageDealt,
+        nowMs: now,
+      })
+    );
+    if (outcome.victory) {
+      defeatedBanditUntilRef.current.set(overlay.bandit.id, now + 45_000);
+    }
+    setSelectedBandit(null);
+    onBanditRaidRewardRef.current?.({
+      banditName: overlay.bandit.name,
+      banditLevel: overlay.bandit.level,
+      q,
+      r,
+      victory: outcome.victory,
+      estimatedLoss: outcome.estimatedLoss,
+      reward: outcome.reward,
+    });
+  };
 
   const handleDiamondClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const hit = diamondClickToTile(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
@@ -1103,6 +1226,18 @@ export function ContinentWorldCanvas({
             </div>
           ))}
         </div>
+      )}
+
+      {/* 2.5D 야외 황건적·산적 순찰 토벌 & 장수 필살기 컷인 오버레이 */}
+      {telemetry.zoomStage < 6 && (
+        <ContinentBanditAndCutinOverlay
+          banditOverlays={banditOverlays}
+          selectedBandit={selectedBandit}
+          mySquads={mySquads}
+          activeCutin={activeCutin}
+          onSelectBandit={setSelectedBandit}
+          onDispatchBanditRaid={handleDispatchBanditRaid}
+        />
       )}
 
       {/* Cheonha-style Multi-Select Filter Highlight & Nearest Jump Popover */}
