@@ -92,6 +92,11 @@ import {
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import { resolveCityDonationInfo } from "@/domain/services/city-siege-policy";
 import {
+  estimateArrivalSupply,
+  resolveLandDevelopmentBattle,
+  resolveLandDevelopmentPlan,
+} from "@/domain/services/cheongyeol-rules";
+import {
   buildSurroundingTacticalStructures,
   type TacticalStructureEntity,
 } from "@/domain/services/battlefield-structures";
@@ -5220,6 +5225,76 @@ export function GameViewportClient({
               if (isGuestPreview) guestPlay.handleCreateRally(input);
               else handleCreateRally(input);
               setSelectedCoord(null);
+            }}
+            developedLandCount={threeLaneStreamedTiles.filter((t) => snapshot.myPlayer && t.ownerPlayerId === snapshot.myPlayer.id && !t.cityId && t.resourceLevel >= 7).length}
+            isLogisticsProfession={professionId === "LOGISTICS"}
+            onDevelopLand={(squadId, q, r) => {
+              if (!snapshot.myPlayer) return;
+              const squad = snapshot.mySquads.find((s) => s.id === squadId);
+              const tile = threeLaneStreamedTiles.find((t) => t.q === q && t.r === r);
+              if (!squad || !tile) return;
+              const devCount = threeLaneStreamedTiles.filter(
+                (t) => snapshot.myPlayer && t.ownerPlayerId === snapshot.myPlayer.id && !t.cityId && t.resourceLevel >= 7
+              ).length;
+              const plan = resolveLandDevelopmentPlan({
+                resourceLevel: tile.resourceLevel,
+                isInnerCity: false,
+                currentDevelopedCount: devCount,
+                isLogisticsProfession: professionId === "LOGISTICS",
+              });
+              if (!plan.canDevelop || !plan.targetLevel) {
+                showToast("err", plan.reason ?? "토지 개발 조건을 충족하지 못했습니다.");
+                return;
+              }
+              const distFromHome = Math.abs(q - snapshot.myPlayer.homeQ) + Math.abs(r - snapshot.myPlayer.homeR);
+              const supplyPoints = estimateArrivalSupply({ distanceFromSupplyOrigin: distFromHome });
+              const result = resolveLandDevelopmentBattle({
+                q,
+                r,
+                plan,
+                myPlayerId: snapshot.myPlayer.id,
+                myPlayerName: snapshot.myPlayer.nickname ?? "주공",
+                squadName: squad.name,
+                squadTroops: squad.troopsCount,
+                squadMaxTroops: Math.max(squad.troopsCount, squad.maxTroops || 3000),
+                squadTroopType: squad.troopType,
+                supplyPoints,
+                nowMs: Date.now(),
+              });
+              const upgradedTile = result.won ? { ...tile, resourceLevel: result.targetLevel } : tile;
+              threeLaneLocalOverlayRef.current = {
+                ...threeLaneLocalOverlayRef.current,
+                tilesByKey: result.won
+                  ? {
+                      ...threeLaneLocalOverlayRef.current.tilesByKey,
+                      [`${q},${r}`]: upgradedTile,
+                    }
+                  : threeLaneLocalOverlayRef.current.tilesByKey,
+                battleReports: [
+                  result.battleReport,
+                  ...threeLaneLocalOverlayRef.current.battleReports.filter((b) => b.id !== result.battleReport.id),
+                ].slice(0, 40),
+              };
+              setSnapshot((prev) => ({
+                ...prev,
+                tiles: result.won
+                  ? prev.tiles.map((t) => (t.q === q && t.r === r ? upgradedTile : t))
+                  : prev.tiles,
+                mySquads: prev.mySquads.map((s) =>
+                  s.id === squadId ? { ...s, troopsCount: Math.max(200, s.troopsCount - result.attackerLoss) } : s
+                ),
+                myBattleReports: [
+                  result.battleReport,
+                  ...prev.myBattleReports.filter((b) => b.id !== result.battleReport.id),
+                ].slice(0, 40),
+              }));
+              if (result.won) {
+                soundEngine.playWarDrum();
+                showToast("ok", `🌾 (${q},${r}) 토지 개발 성공! Lv.${tile.resourceLevel} → Lv.${result.targetLevel} 승급 (전보 기록)`);
+                setSelectedCoord(null);
+              } else {
+                showToast("err", `⚔️ (${q},${r}) Lv.${result.targetLevel} 수비군 격파 실패 (손실 ${result.attackerLoss.toLocaleString()}명 · 전보 확인)`);
+              }
             }}
             onTileAction={isGuestPreview ? guestPlay.handleTileAction : handleTileAction}
             onAbandonTile={(q, r) => {

@@ -54,6 +54,7 @@ import {
   calculateMarchMorale,
   getMoraleCombatMultiplier,
 } from "@/domain/services/morale-and-wounded";
+import { resolveLandDevelopmentPlan } from "@/domain/services/cheongyeol-rules";
 import { getSquadDispatchOrigin } from "@/domain/services/qol-and-rematch";
 import { estimateBattleOdds, FORMATION_SPECS } from "@/domain/services/synergy-and-formation";
 import {
@@ -123,6 +124,9 @@ interface TileInspectorSheetProps {
   readonly onBreakthroughStack?: (squadId: string, q: number, r: number) => void;
   readonly onSpawnAiStackAtTile?: (q: number, r: number) => void;
   readonly onCreateRally?: (input: CreateRallyInput) => void;
+  readonly developedLandCount?: number;
+  readonly isLogisticsProfession?: boolean;
+  readonly onDevelopLand?: (squadId: string, q: number, r: number) => void;
   readonly onTileAction: (params: {
     q: number;
     r: number;
@@ -179,6 +183,7 @@ function formatTileHourlyYield(tile: HexTileEntity): string | null {
 export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   roadStepCount = 0, autoReplaceVictim = null,
+  developedLandCount = 0, isLogisticsProfession = false, onDevelopLand,
   onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
   const captureNowMs = useSharedNowMs(500, Boolean(capturingTile));
@@ -1833,6 +1838,35 @@ export function TileInspectorSheet({
               </span>
             </button>
           </div>
+
+          {onDevelopLand && tile.resourceLevel >= 2 && tile.resourceLevel <= 5 && (() => {
+            const devPlan = resolveLandDevelopmentPlan({
+              resourceLevel: tile.resourceLevel,
+              isInnerCity: false,
+              currentDevelopedCount: developedLandCount,
+              isLogisticsProfession,
+            });
+            return (
+              <button
+                type="button"
+                disabled={isPending || !activeSquad || !devPlan.canDevelop}
+                onClick={() => {
+                  if (!activeSquad) return;
+                  soundEngine.playWarDrum();
+                  onDevelopLand(activeSquad.id, tile.q, tile.r);
+                }}
+                className="flex w-full items-center justify-between rounded-[2px] border border-amber-400/65 bg-gradient-to-r from-amber-950/80 via-yellow-950/75 to-amber-950/80 px-2.5 py-1.5 text-[11px] font-bold text-amber-100 hover:brightness-110 disabled:opacity-45"
+                title={devPlan.reason ?? `Lv.${devPlan.defenderLevel} 수비군 격파 시 Lv.${devPlan.targetLevel}로 승급`}
+              >
+                <span>
+                  🌾 토지 개발 (Lv.{tile.resourceLevel} → Lv.{devPlan.targetLevel ?? 7})
+                </span>
+                <span className="font-mono text-[10px] text-amber-200/90">
+                  수비군 Lv.{devPlan.defenderLevel ?? 7} · {devPlan.currentCount}/{devPlan.maxLimit}
+                </span>
+              </button>
+            );
+          })()}
 
           {actionPanel === "FORTIFY" && (
             <>

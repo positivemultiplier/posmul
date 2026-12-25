@@ -22,6 +22,11 @@ import type {
   PlayerGeneralEntity,
   SquadEntity,
 } from "@/domain/entities/game-models";
+import {
+  estimateArrivalSupply,
+  evaluateLowTroopsPenalty,
+  evaluateOfficialSupplyPenalty,
+} from "@/domain/services/cheongyeol-rules";
 import { calculateMarchMorale } from "@/domain/services/morale-and-wounded";
 import {
   predictMarchRoutePlans,
@@ -184,7 +189,20 @@ export function EmptyTileQuickOverlay({
       targetCity: null,
       morale,
     });
-    const supplyAdjustedAttack = Math.round(odds.effectiveAttackPower * supplyEffect.powerMultiplier);
+    const arrivalSupply = estimateArrivalSupply({
+      distanceFromSupplyOrigin: hybridSupplyDistance ?? dist,
+    });
+    const officialSupply = evaluateOfficialSupplyPenalty(arrivalSupply);
+    const lowTroop = evaluateLowTroopsPenalty(
+      activeSquad.troopsCount,
+      Math.max(activeSquad.troopsCount, activeSquad.maxTroops || 3000)
+    );
+    const supplyAdjustedAttack = Math.round(
+      odds.effectiveAttackPower *
+        supplyEffect.powerMultiplier *
+        officialSupply.damageMultiplier *
+        lowTroop.damageMultiplier
+    );
     const effectiveDefTotal = odds.effectiveDefenderPower * garrisonSquads;
     const plans = predictMarchRoutePlans({
       distanceTiles: dist,
@@ -215,8 +233,10 @@ export function EmptyTileQuickOverlay({
       lossMin: plans.direct.expectedLossMin,
       lossMax: plans.direct.expectedLossMax,
       lossPctLabel: plans.direct.expectedLossPctLabel,
+      officialSupply,
+      lowTroop,
     };
-  }, [activeSquad, myGenerals, tile, garrisonSquads, supplyEffect.powerMultiplier]);
+  }, [activeSquad, myGenerals, tile, garrisonSquads, supplyEffect.powerMultiplier, hybridSupplyDistance]);
 
   const titleLabel =
     tile.terrain === "PLAIN" && tile.resourceLevel <= 3
@@ -460,6 +480,20 @@ export function EmptyTileQuickOverlay({
                     {combatPrediction.lossMax.toLocaleString()}명 ({combatPrediction.lossPctLabel})
                   </span>
                 </div>
+                {(combatPrediction.officialSupply.penaltyPct < 0 || combatPrediction.lowTroop.isPenalized) && (
+                  <div className="mt-1 flex flex-wrap gap-1 border-t border-white/15 pt-1 text-[9.5px] font-bold">
+                    {combatPrediction.officialSupply.penaltyPct < 0 && (
+                      <span className="rounded bg-amber-950/85 px-1.5 py-0.5 text-amber-200">
+                        {combatPrediction.officialSupply.badgeLabel}
+                      </span>
+                    )}
+                    {combatPrediction.lowTroop.isPenalized && (
+                      <span className="rounded bg-rose-950/85 px-1.5 py-0.5 text-rose-200">
+                        {combatPrediction.lowTroop.badgeLabel}
+                      </span>
+                    )}
+                  </div>
+                )}
                 {combatPrediction.isWipeoutRisk && (
                   <p className="mt-1 border-t border-rose-400/35 pt-1 text-[10px] font-bold text-rose-200">
                     ⚠️ 병력 부족 — 첫 출진 시 전멸할 수 있습니다! 권장 병력{" "}
