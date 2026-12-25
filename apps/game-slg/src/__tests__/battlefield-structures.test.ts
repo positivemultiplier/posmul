@@ -1,7 +1,11 @@
 import {
   buildSurroundingTacticalStructures,
   evaluateCityBurnState,
+  evaluateGateSealDurabilityBonusPct,
   evaluateServerHeatMilestone,
+  resolveProvinceZoneAtCoord,
+  S1_PROVINCE_REGIONS,
+  S1_STRATEGIC_GATES,
   SERVER_HEAT_TIERS,
 } from "@/domain/services/battlefield-structures";
 
@@ -60,5 +64,57 @@ describe("battlefield-structures (Sprint C & D domain SSOT)", () => {
     expect(max.allianceHonorBonusPct).toBe(20);
     expect(max.pmcDonationPool).toBe(1_000_000);
     expect(max.nextTier).toBeNull();
+  });
+
+  test("resolves S1 3-tier concentric province zones (6 starting -> 3 resource -> Sili Luoyang)", () => {
+    expect(S1_PROVINCE_REGIONS).toHaveLength(10);
+    expect(S1_PROVINCE_REGIONS.filter((r) => r.tier === "STARTING")).toHaveLength(6);
+    expect(S1_PROVINCE_REGIONS.filter((r) => r.tier === "RESOURCE")).toHaveLength(3);
+    expect(S1_PROVINCE_REGIONS.filter((r) => r.tier === "SILI_CORE")).toHaveLength(1);
+
+    const center = resolveProvinceZoneAtCoord(60, 60, 120);
+    expect(center.region.id).toBe("sili");
+    expect(center.region.capitalName).toBe("낙양");
+    expect(center.region.capitalLevel).toBe(20);
+    expect(center.region.maxResourceLevel).toBe(12);
+    expect(center.region.hegemonyPoints).toBe(240);
+
+    const resourceZone = resolveProvinceZoneAtCoord(78, 42, 120);
+    expect(resourceZone.region.tier).toBe("RESOURCE");
+    expect(resourceZone.region.maxResourceLevel).toBe(11);
+
+    const outerZone = resolveProvinceZoneAtCoord(12, 12, 120);
+    expect(outerZone.region.tier).toBe("STARTING");
+    expect(outerZone.region.maxResourceLevel).toBe(9);
+  });
+
+  test("evaluates Lv.11 / Lv.16 strategic gate 10-stack seal durability bonus", () => {
+    const lv11Gate = S1_STRATEGIC_GATES.find((g) => g.level === 11)!;
+    const lv16Gate = S1_STRATEGIC_GATES.find((g) => g.level === 16)!;
+    expect(lv11Gate).toBeDefined();
+    expect(lv16Gate).toBeDefined();
+
+    const sealed = evaluateGateSealDurabilityBonusPct({ gate: lv11Gate, elapsedHours: 4 });
+    expect(sealed.isOpen).toBe(false);
+    expect(sealed.remainingStacks).toBe(10);
+    expect(sealed.durabilityBonusPct).toBe(100);
+
+    const partial = evaluateGateSealDurabilityBonusPct({
+      gate: lv11Gate,
+      elapsedHours: lv11Gate.openHourIn72h + 6,
+      stackDecayHours: 2,
+    });
+    expect(partial.isOpen).toBe(true);
+    expect(partial.remainingStacks).toBe(7);
+    expect(partial.durabilityBonusPct).toBe(70);
+
+    const unsealed = evaluateGateSealDurabilityBonusPct({
+      gate: lv16Gate,
+      elapsedHours: lv16Gate.openHourIn72h + 24,
+      stackDecayHours: 2,
+    });
+    expect(unsealed.isOpen).toBe(true);
+    expect(unsealed.remainingStacks).toBe(0);
+    expect(unsealed.durabilityBonusPct).toBe(0);
   });
 });

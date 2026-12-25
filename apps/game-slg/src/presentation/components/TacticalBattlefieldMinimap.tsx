@@ -3,7 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Crosshair, Home, Map as MapIcon, ZoomIn, ZoomOut } from "lucide-react";
 import type { HexTileEntity, MarchEntity } from "@/domain/entities/game-models";
-import type { TacticalStructureEntity } from "@/domain/services/battlefield-structures";
+import {
+  resolveProvinceZoneAtCoord,
+  S1_PROVINCE_REGIONS,
+  S1_STRATEGIC_GATES,
+  S1_TIER_RADIUS_RATIOS,
+  type TacticalStructureEntity,
+} from "@/domain/services/battlefield-structures";
 import type { SoloAiRaidMarch } from "@/domain/services/solo-sparring-ai";
 import { soundEngine } from "../assets/sound-engine";
 
@@ -101,13 +107,67 @@ export function TacticalBattlefieldMinimap({
     ctx.lineTo(toPx(0, viewMinQ), toPx(mapSize, viewMinR));
     ctx.stroke();
 
-    // 2) 중앙 낙양 기준점 (60, 60)
+    // 2) S1 3계층 동심원 경계선 (시작 6주 → 자원 3주 → 사예·낙양) & 중앙 낙양 기준점
+    const centerPxX = toPx(mapSize / 2, viewMinQ);
+    const centerPxY = toPx(mapSize / 2, viewMinR);
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    // 자원 주 경계 (0.54R)
+    ctx.strokeStyle = "rgba(52, 211, 153, 0.34)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(centerPxX, centerPxY, (mapSize / 2) * S1_TIER_RADIUS_RATIOS.RESOURCE * scale, 0, Math.PI * 2);
+    ctx.stroke();
+    // 사예 핵심 경계 (0.24R)
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(centerPxX, centerPxY, (mapSize / 2) * S1_TIER_RADIUS_RATIOS.SILI_CORE * scale, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // 120×120 전체 보기 시 주(州) 이름 오버레이
+    if (!localZoom) {
+      ctx.save();
+      ctx.font = "bold 8.5px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const region of S1_PROVINCE_REGIONS) {
+        const rx = toPx(region.centerRatioQ * mapSize, viewMinQ);
+        const ry = toPx(region.centerRatioR * mapSize, viewMinR);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.fillText(region.name, rx + 0.7, ry + 0.7);
+        ctx.fillStyle = region.tier === "SILI_CORE" ? "#fde68a" : region.tier === "RESOURCE" ? "#6ee7b7" : "rgba(203, 213, 225, 0.78)";
+        ctx.fillText(region.name, rx, ry);
+      }
+      ctx.restore();
+    }
+
+    // 전략 관문 마커 (Lv.11 시작↔자원 / Lv.16 자원↔사예 다이아몬드)
+    for (const gate of S1_STRATEGIC_GATES) {
+      const gq = gate.ratioQ * mapSize;
+      const gr = gate.ratioR * mapSize;
+      if (!inView(gq, gr)) continue;
+      const gx = toPx(gq, viewMinQ);
+      const gy = toPx(gr, viewMinR);
+      const d = gate.level === 16 ? (localZoom ? 4.5 : 3.4) : (localZoom ? 3.5 : 2.6);
+      ctx.fillStyle = gate.level === 16 ? "#f59e0b" : "#fcd34d";
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.9)";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy - d);
+      ctx.lineTo(gx + d, gy);
+      ctx.lineTo(gx, gy + d);
+      ctx.lineTo(gx - d, gy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
     if (inView(mapSize / 2, mapSize / 2)) {
-      const cx = toPx(mapSize / 2, viewMinQ);
-      const cy = toPx(mapSize / 2, viewMinR);
       ctx.fillStyle = "rgba(251, 191, 36, 0.24)";
       ctx.beginPath();
-      ctx.arc(cx, cy, localZoom ? 8 : 5, 0, Math.PI * 2);
+      ctx.arc(centerPxX, centerPxY, localZoom ? 8 : 5, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = "rgba(251, 191, 36, 0.85)";
       ctx.lineWidth = 1.2;
@@ -242,6 +302,7 @@ export function TacticalBattlefieldMinimap({
   const hotTarget = activeRaids[0]
     ? { q: activeRaids[0].targetQ, r: activeRaids[0].targetR }
     : latestBattleCoord;
+  const currentZone = resolveProvinceZoneAtCoord(cameraCoord.q, cameraCoord.r, mapSize);
 
   return (
     <div
@@ -323,7 +384,15 @@ export function TacticalBattlefieldMinimap({
             className="block h-[176px] w-[176px] touch-none cursor-crosshair rounded border border-white/20"
             title="클릭한 좌표로 2.5D 카메라 즉시 이동"
           />
-          <div className="mt-1.5 flex items-center justify-between text-[9.5px] text-slate-300">
+          <div className="mt-1.5 flex items-center justify-between rounded bg-slate-900/85 px-1.5 py-0.5 text-[9px] text-amber-100/95">
+            <span className="truncate font-bold">
+              📍 {currentZone.region.name} · {currentZone.region.tierLabel} (Lv.1~{currentZone.region.maxResourceLevel})
+            </span>
+            <span className="ml-1 shrink-0 text-[8.5px] text-amber-300/90">
+              ◆{currentZone.nearestGate.name}
+            </span>
+          </div>
+          <div className="mt-1 flex items-center justify-between text-[9.5px] text-slate-300">
             <span className="flex items-center gap-1">
               <span className="inline-block h-2 w-2 rounded-full bg-sky-400" />내 땅
             </span>
@@ -331,7 +400,7 @@ export function TacticalBattlefieldMinimap({
               <span className="inline-block h-2 w-2 rounded-full bg-rose-500" />적군
             </span>
             <span className="flex items-center gap-1">
-              <span className="inline-block h-2 w-2 rounded-full bg-amber-400" />요충지
+              <span className="inline-block h-2 w-2 rotate-45 bg-amber-400" />관문
             </span>
             <span className="font-mono text-[9px] text-amber-200/90">
               {localZoom ? "36×36" : "120×120"}
