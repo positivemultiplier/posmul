@@ -14,6 +14,7 @@ import {
   getAcademyResearchCost,
 } from "@/domain/services/slg-mega-systems";
 import { soundEngine } from "../assets/sound-engine";
+import { EquipmentForgeAndHorsesPanel } from "./EquipmentForgeAndHorsesPanel";
 import { formatEquipmentStats } from "./EquipmentSlotBadges";
 
 interface AcademyTechPanelProps {
@@ -211,6 +212,9 @@ export function BlacksmithForgePanel({ equipments, isPending, onForgeOrEnhance }
           </div>
         )}
       </div>
+
+      {/* 천하결전 공식 대장간(연속 제련·연마) · 말 시장(상마·번식) · #5281 역할군별 추천 세팅 */}
+      <EquipmentForgeAndHorsesPanel />
     </div>
   );
 }
