@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BookOpen, Sparkles, Swords, X } from "lucide-react";
+import { BookOpen, Search, Sparkles, Swords, X } from "lucide-react";
 import type { PlayerGeneralEntity } from "@/domain/entities/game-models";
 import {
   TACTIC_CATEGORY_META,
@@ -33,6 +33,8 @@ export function TacticsCodexModal({
 }: TacticsCodexModalProps) {
   const [catFilter, setCatFilter] = useState<"ALL" | TacticCategory>("ALL");
   const [scaleFilter, setScaleFilter] = useState<"ALL" | TacticScaling>("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [equippedOnly, setEquippedOnly] = useState(false);
   const [selected, setSelected] = useState<TacticCatalogItem>(TACTICS_CATALOG[0]!);
 
   const holdersByTactic = useMemo(() => {
@@ -48,15 +50,24 @@ export function TacticsCodexModal({
     return map;
   }, [myGenerals]);
 
-  const filtered = useMemo(
-    () =>
-      TACTICS_CATALOG.filter((t) => {
-        if (catFilter !== "ALL" && t.category !== catFilter) return false;
-        if (scaleFilter !== "ALL" && t.scaling !== scaleFilter) return false;
-        return true;
-      }),
-    [catFilter, scaleFilter]
+  const equippedTacticCount = useMemo(
+    () => TACTICS_CATALOG.filter((t) => (holdersByTactic.get(t.name)?.length ?? 0) > 0).length,
+    [holdersByTactic]
   );
+
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return TACTICS_CATALOG.filter((t) => {
+      if (catFilter !== "ALL" && t.category !== catFilter) return false;
+      if (scaleFilter !== "ALL" && t.scaling !== scaleFilter) return false;
+      if (equippedOnly && (holdersByTactic.get(t.name)?.length ?? 0) === 0) return false;
+      if (q) {
+        const hay = `${t.name} ${t.description} ${t.bestForHint} ${t.category}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [catFilter, scaleFilter, equippedOnly, searchQuery, holdersByTactic]);
 
   const selCatMeta = TACTIC_CATEGORY_META[selected.category];
   const selScaleMeta = TACTIC_SCALING_META[selected.scaling];
@@ -65,29 +76,71 @@ export function TacticsCodexModal({
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-2 backdrop-blur-sm">
       <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#18202A] px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <BookOpen className="h-4 w-4 text-[#F0D395]" />
-            <h2 className="text-sm font-bold text-[#FFF7E2]">일반·키 전법 창고 · 유형/계열 백과</h2>
-            <span className="rounded-[2px] border border-[#DFC186]/50 bg-[#2C2518] px-2 py-0.5 font-mono text-[11px] font-bold text-[#F0D395]">
-              전법점 {tacticPoints.toLocaleString()}
-            </span>
-            <span className="hidden rounded bg-slate-800/80 px-2 py-0.5 text-[10px] text-slate-300 md:inline">
-              ※ 무장 고유 전법은 각 무장 상세 화면에서 전용 3D 시네마틱과 함께 확인
-            </span>
+        {/* 수묵 병법서고 키아트 헤더 */}
+        <div
+          className="relative overflow-hidden border-b border-[#BDA06E]/45 bg-[#121822] px-4 py-3"
+          style={{
+            backgroundImage: "url('/assets/scenes/tactics-library-bg.jpg')",
+            backgroundSize: "cover",
+            backgroundPosition: "center 35%",
+          }}
+        >
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/76 via-[#121926]/38 to-[#1B1510]/68" />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <BookOpen className="h-4 w-4 shrink-0 text-[#F0D395] drop-shadow" />
+              <h2 className="text-sm font-black tracking-wide text-[#FFF7E2] drop-shadow">
+                일반·키 전법 창고 · 유형/계열 백과
+              </h2>
+              <span className="rounded-[2px] border border-[#DFC186]/60 bg-[#2C2518]/90 px-2 py-0.5 font-mono text-[11px] font-bold text-[#F0D395]">
+                전법점 {tacticPoints.toLocaleString()}
+              </span>
+              <span className="rounded-[2px] border border-emerald-400/50 bg-emerald-950/80 px-2 py-0.5 font-mono text-[10.5px] font-bold text-emerald-200">
+                장착중 {equippedTacticCount}/{TACTICS_CATALOG.length}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="shrink-0 rounded border border-[#BDA06E]/40 bg-black/45 p-1 text-[#E6CFA0] backdrop-blur-sm hover:bg-[#2B3746] hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
-          {/* 4대 유형 해설 + 2단 필터 */}
+          {/* 4대 유형 해설 + 검색 + 2단 필터 */}
           <div className="space-y-2 rounded-[2px] border border-[#4A5B6E]/60 bg-[#141A22] p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[180px] flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8DA0B5]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="전법명·효과·추천 무장 검색..."
+                  className="w-full rounded-[2px] border border-[#4A5B6E] bg-[#0F151D] py-1.5 pl-8 pr-2.5 text-[11.5px] text-[#EFF4FA] placeholder-[#7B8FA4] focus:border-[#DFC186] focus:outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setEquippedOnly((v) => !v);
+                }}
+                className={`rounded-[2px] border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                  equippedOnly
+                    ? "border-emerald-400 bg-emerald-950/80 text-emerald-200"
+                    : "border-[#4A5B6E] bg-[#1A222C] text-[#C4D0DC] hover:border-[#BDA06E]"
+                }`}
+              >
+                {equippedOnly ? "✓ 장착중만 표시" : `장착중만 (${equippedTacticCount})`}
+              </button>
+              <span className="font-mono text-[10.5px] text-[#9EB0C4]">
+                표시 {filtered.length}/{TACTICS_CATALOG.length}
+              </span>
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1">
                 <span className="mr-1 text-[10px] font-bold text-[#9EB0C4]">유형:</span>

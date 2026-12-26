@@ -309,35 +309,56 @@ export function SquadBarracksModal({
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-2 backdrop-blur-sm">
       <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/50">
-        {/* 상단 헤더 */}
-        <div className="flex items-center justify-between border-b border-[#BDA06E]/30 bg-[#18202A]/90 px-4 py-2.5">
-          <h2 className="text-sm font-semibold tracking-wider text-[#EFE7D6]">
-            {viewMode === "SQUAD"
-              ? "부대 편성 · 전체보기"
-              : viewMode === "TRAINING"
-                ? "장수 육성 · 전법"
-                : viewMode === "SPAR"
-                  ? "전술 모의전 · 4대 메타 덱 실험"
-                  : "무장 창고"}
-          </h2>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                setGlossaryOpen(true);
-              }}
-              className="rounded border border-amber-400/60 bg-amber-950/65 px-2.5 py-1 text-[11px] font-black text-amber-200 transition hover:bg-amber-900/80"
-            >
-              📖 전투 사전
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
-            >
-              <X className="h-5 w-5" />
-            </button>
+        {/* 상단 수묵 병영 점병 키아트 헤더 */}
+        <div
+          className="relative overflow-hidden border-b border-[#BDA06E]/45 bg-[#121822] px-4 py-3"
+          style={{
+            backgroundImage: "url('/assets/scenes/barracks-muster-bg.jpg')",
+            backgroundSize: "cover",
+            backgroundPosition: "center 35%",
+          }}
+        >
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/76 via-[#121926]/38 to-[#1B1510]/68" />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <Swords className="h-4 w-4 shrink-0 text-[#F0D395] drop-shadow" />
+              <h2 className="text-sm font-black tracking-wider text-[#FFF7E2] drop-shadow">
+                {viewMode === "SQUAD"
+                  ? "부대 편성 · 전체보기"
+                  : viewMode === "TRAINING"
+                    ? "장수 육성 · 전법"
+                    : viewMode === "SPAR"
+                      ? "전술 모의전 · 4대 메타 덱 실험"
+                      : "무장 창고"}
+              </h2>
+              <span className="rounded-[2px] border border-[#DFC186]/55 bg-[#241E14]/85 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#F0D395]">
+                예비병 {player.reserveTroops.toLocaleString()}
+              </span>
+              {viewMode === "SQUAD" && (
+                <span className="rounded-[2px] border border-emerald-400/50 bg-emerald-950/80 px-2 py-0.5 font-mono text-[10.5px] font-bold text-emerald-200">
+                  전력 {liveCombatPreview.effectivePower.toLocaleString()}
+                </span>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setGlossaryOpen(true);
+                }}
+                className="rounded border border-amber-400/60 bg-amber-950/75 px-2.5 py-1 text-[11px] font-black text-amber-200 backdrop-blur-sm transition hover:bg-amber-900/85"
+              >
+                📖 전투 사전
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="shrink-0 rounded border border-[#BDA06E]/40 bg-black/45 p-1 text-[#E6CFA0] backdrop-blur-sm hover:bg-[#2B3746] hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
           </div>
         </div>
         <CombatGlossaryDrawer open={glossaryOpen} onClose={() => setGlossaryOpen(false)} />

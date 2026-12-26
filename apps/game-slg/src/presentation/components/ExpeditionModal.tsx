@@ -88,34 +88,64 @@ export function ExpeditionModal({
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-2 backdrop-blur-sm">
       <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#18202A]/95 px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <Compass className="h-4 w-4 text-[#F0D395]" />
-            <div>
-              <h2 className="text-sm font-black text-[#FFF7E2]">탐방</h2>
-              <p className="text-[11px] text-[#AEB9C6]">체력 -10 · 30 / 60 / 90초 원정</p>
+        {/* 수묵 변방 원정 키아트 헤더 */}
+        <div
+          className="relative overflow-hidden border-b border-[#BDA06E]/45 bg-[#121822] px-4 py-3"
+          style={{
+            backgroundImage: "url('/assets/scenes/expedition-frontier-bg.jpg')",
+            backgroundSize: "cover",
+            backgroundPosition: "center 38%",
+          }}
+        >
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/76 via-[#121926]/38 to-[#1B1510]/68" />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+              <Compass className="h-4 w-4 shrink-0 text-[#F0D395] drop-shadow" />
+              <div>
+                <h2 className="text-sm font-black tracking-wide text-[#FFF7E2] drop-shadow">
+                  변방 탐방 · 단기 원정
+                </h2>
+                <p className="text-[11px] text-[#D8E2EC]">체력 -10 · 30 / 60 / 90초 원정 · 안전 ×1 vs 심층 ×2</p>
+              </div>
+              <div className="flex items-center gap-1.5 rounded-[2px] border border-[#DFC186]/55 bg-[#1B1710]/85 px-2.5 py-1">
+                <span className="text-[10.5px] font-black text-[#F0D395]">
+                  Day {currentDay} 잔여 {remainingCount}/{dayLimit}
+                </span>
+                <span className="flex items-center gap-1">
+                  {Array.from({ length: dayLimit }).map((_, idx) => (
+                    <span
+                      key={idx}
+                      className={`h-2 w-2 rounded-full ${
+                        idx < remainingCount
+                          ? "bg-[#FACC15] shadow-[0_0_6px_rgba(250,204,21,0.75)]"
+                          : "bg-slate-600/70"
+                      }`}
+                    />
+                  ))}
+                </span>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="shrink-0 rounded border border-[#BDA06E]/40 bg-black/45 p-1 text-[#E6CFA0] backdrop-blur-sm hover:bg-[#2B3746] hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         <div className="flex-1 space-y-3.5 overflow-y-auto p-4 text-xs">
-          {/* 핵심 요약 3개: 잔여 횟수 · 충전 시점 · 정찰 상태 */}
+          {/* 핵심 요약 바: 충전 시점 · 정찰 상태 */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#DFC186]/45 bg-[#141A24] px-3.5 py-2">
-            <span className="rounded bg-[#DFC186] px-2 py-0.5 text-[10.5px] font-black text-ink-950">
-              Day {currentDay} · {remainingCount}/{dayLimit}회
+            <span className="text-[11px] font-bold text-[#DCE6F0]">
+              출진 가능 부대 <strong className="font-mono text-[#F0D395]">{eligibleRows.length}</strong>/{squads.length}
             </span>
             <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-              <span className="text-sky-200">⏱ {nextDayCountdownLabel}</span>
+              <span className="text-sky-200">⏱ 다음 날 충전 {nextDayCountdownLabel}</span>
               {reconRemSec > 0 && (
                 <span className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
-                  <Eye className="h-3 w-3" /> {reconRemSec}초
+                  <Eye className="h-3 w-3" /> 정찰 활성 {reconRemSec}초
                 </span>
               )}
             </div>
@@ -124,6 +154,11 @@ export function ExpeditionModal({
           {/* 진행 중인 탐방 선택 */}
           {activeExpedition && activeSite && (() => {
             const preview = previewExpeditionChoiceOutcomes(activeSite, activeExpedition.squadTroops);
+            const totalDurationSec = Math.max(1, activeSite.durationSec);
+            const progressPct = Math.min(
+              100,
+              Math.max(0, Math.round(((totalDurationSec - activeRemSec) / totalDurationSec) * 100))
+            );
             return (
               <div className="space-y-2.5 rounded border-2 border-[#FACC15]/70 bg-[#1B2230] p-3.5 shadow-lg">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -132,8 +167,14 @@ export function ExpeditionModal({
                   </p>
                   <span className="inline-flex items-center gap-1 rounded border border-amber-400/60 bg-amber-950/70 px-2 py-0.5 font-mono text-xs font-black text-amber-200">
                     <Clock className="h-3.5 w-3.5" />
-                    {activeRemSec > 0 ? `${activeRemSec}초` : "선택"}
+                    {activeRemSec > 0 ? `${activeRemSec}초` : "선택 가능"}
                   </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#DFC186] to-[#FACC15] transition-all duration-500"
+                    style={{ width: `${progressPct}%` }}
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
