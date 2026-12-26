@@ -349,3 +349,139 @@ export function diagnoseBattleReport(params: {
     actionLabel: "군영 · 무손실 치환 열기",
   };
 }
+
+export interface CastleAffairsBuildingCandidate {
+  readonly key: string;
+  readonly name: string;
+  readonly level: number;
+  readonly maxLevel: number;
+  readonly affordable: boolean;
+}
+
+export interface CastleAffairsDelegationPlan {
+  readonly actionKind: "HEAL_WOUNDED" | "UPGRADE_BUILDING" | "RECRUIT_TROOPS" | "COLLECT_TAX" | "ALL_CLEAR";
+  readonly targetBuildingKey?: string;
+  readonly buttonLabel: string;
+  readonly reason: string;
+  readonly canExecute: boolean;
+}
+
+const CASTLE_UPGRADE_PRIORITY: ReadonlyArray<string> = [
+  "hall",
+  "barracks",
+  "warehouse",
+  "academy",
+  "market",
+  "forge",
+];
+
+/**
+ * 《삼국지: 천하결전》 내성 원클릭 정무 위임 (政务委任)
+ * - 부상병 치료 > 주공부(대전) > 병영 > 창고 > 태학 > 시장 > 징병 > 징세 우선순위 자동 판정
+ */
+export function planCastleAffairsDelegation(params: {
+  readonly woundedTroops: number;
+  readonly hasActiveUpgrade: boolean;
+  readonly buildings: ReadonlyArray<CastleAffairsBuildingCandidate>;
+  readonly reserveTroops: number;
+  readonly canRecruit: boolean;
+}): CastleAffairsDelegationPlan {
+  const { woundedTroops, hasActiveUpgrade, buildings, reserveTroops, canRecruit } = params;
+
+  if (woundedTroops > 0) {
+    return {
+      actionKind: "HEAL_WOUNDED",
+      buttonLabel: `정무 위임 · 부상병 ${woundedTroops.toLocaleString()} 치료`,
+      reason: "부상병을 먼저 치료해야 출진 병력 손실을 최소화할 수 있습니다.",
+      canExecute: true,
+    };
+  }
+
+  if (!hasActiveUpgrade) {
+    const byKey = new Map(buildings.map((b) => [b.key, b]));
+    for (const key of CASTLE_UPGRADE_PRIORITY) {
+      const b = byKey.get(key);
+      if (b && b.level < b.maxLevel && b.affordable) {
+        return {
+          actionKind: "UPGRADE_BUILDING",
+          targetBuildingKey: b.key,
+          buttonLabel: `정무 위임 · ${b.name} Lv.${b.level + 1} 착공`,
+          reason: `천하결전 성건 우선순위(대전 > 병영 > 창고 > 태학)에 따라 ${b.name} 증축을 추천합니다.`,
+          canExecute: true,
+        };
+      }
+    }
+  }
+
+  if (reserveTroops < 3000 && canRecruit) {
+    return {
+      actionKind: "RECRUIT_TROOPS",
+      buttonLabel: "정무 위임 · 예비병 +500 징병",
+      reason: "예비병이 3,000 미만입니다. 연속 개척을 위해 예비병을 확보하세요.",
+      canExecute: true,
+    };
+  }
+
+  return {
+    actionKind: "COLLECT_TAX",
+    buttonLabel: "정무 위임 · 세금 징수",
+    reason: "대기 중인 긴급 증축/치료가 없어 금화 징수를 바로 수행합니다.",
+    canExecute: true,
+  };
+}
+
+export interface TroopCounterMatrixBrief {
+  readonly troopLabel: string;
+  readonly strongAgainst: string;
+  readonly weakAgainst: string;
+  readonly roleSummary: string;
+  readonly badgeText: string;
+}
+
+/**
+ * 《삼국지: 천하결전》 4병종 순환 상성 (방패 > 궁 > 창 > 기 > 방패) + 공성병 1줄 요약
+ */
+export function getTroopCounterMatrixBrief(troopType: string): TroopCounterMatrixBrief {
+  switch (troopType) {
+    case "SHIELD":
+      return {
+        troopLabel: "방패병",
+        strongAgainst: "궁병 (+20%)",
+        weakAgainst: "기병 (-15%)",
+        roleSummary: "전열 탱커 · 궁병 화력 차단",
+        badgeText: "방패병: 궁병 유리(+20%) · 기병 불리(-15%)",
+      };
+    case "ARCHER":
+      return {
+        troopLabel: "궁병",
+        strongAgainst: "창병 (+20%)",
+        weakAgainst: "방패병 (-15%)",
+        roleSummary: "후열 폭딜 · 창병 카운터",
+        badgeText: "궁병: 창병 유리(+20%) · 방패병 불리(-15%)",
+      };
+    case "SPEAR":
+      return {
+        troopLabel: "창병",
+        strongAgainst: "기병 (+20%)",
+        weakAgainst: "궁병 (-15%)",
+        roleSummary: "돌격 저지 · 기병 카운터",
+        badgeText: "창병: 기병 유리(+20%) · 궁병 불리(-15%)",
+      };
+    case "CAVALRY":
+      return {
+        troopLabel: "기병",
+        strongAgainst: "방패병 (+20%)",
+        weakAgainst: "창병 (-15%)",
+        roleSummary: "고속 기동 · 방패병 돌파",
+        badgeText: "기병: 방패병 유리(+20%) · 창병 불리(-15%)",
+      };
+    default:
+      return {
+        troopLabel: "공성병",
+        strongAgainst: "성문·내구도 (+60%)",
+        weakAgainst: "전 병종 (-20%)",
+        roleSummary: "공성 전용 · 성문 파괴 특화",
+        badgeText: "공성병: 성문 내구도 특화(+60%) · 야전 전 병종 불리",
+      };
+  }
+}

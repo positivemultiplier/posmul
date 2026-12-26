@@ -2,7 +2,9 @@ import {
   buildAutoPaveRouteSummary,
   buildAutoPaveWaypoints,
   diagnoseBattleReport,
+  getTroopCounterMatrixBrief,
   planAutoReplenishAllSquads,
+  planCastleAffairsDelegation,
   swapGeneralLevelsZeroLoss,
 } from "@/domain/services/cheongyeol-qol-depth";
 
@@ -20,7 +22,7 @@ describe("cheongyeol-qol-depth (천하결전 감부 편의성·깊이)", () => {
     expect(plan.remainingReserve).toBe(0);
     expect(plan.filledSquadCount).toBe(2);
     expect(plan.updatedSquads[0]?.troopsCount).toBe(2000);
-    expect(plan.updatedSquads[1]?.troopsCount).toBe(800); // MARCHING untouched
+    expect(plan.updatedSquads[1]?.troopsCount).toBe(800);
     expect(plan.updatedSquads[2]?.troopsCount).toBe(1700);
   });
 
@@ -51,8 +53,8 @@ describe("cheongyeol-qol-depth (천하결전 감부 편의성·깊이)", () => {
       intermediateDefenderPower: 450,
     });
     expect(route.distanceSteps).toBe(4);
-    expect(route.freeStaminaSteps).toBe(3); // 3 intermediate tiles overwhelmed -> 0 stamina
-    expect(route.totalStaminaCost).toBe(20); // only final tile costs 20
+    expect(route.freeStaminaSteps).toBe(3);
+    expect(route.totalStaminaCost).toBe(20);
   });
 
   it("자동 길뚫기 경유지 생성기가 최단 경로와 maxSteps 절단을 정확히 계산한다", () => {
@@ -86,5 +88,34 @@ describe("cheongyeol-qol-depth (천하결전 감부 편의성·깊이)", () => {
     expect(defeat.grade).toBe("전손 주의 (D)");
     expect(defeat.causeLabel).toContain("역상성");
     expect(defeat.actionKind).toBe("OPEN_SQUAD_TRAINING");
+  });
+
+  it("내성 원클릭 정무 위임이 부상병 치료 > 대전 > 병영 > 창고 우선순위로 행동을 선택하고 4병종 상성을 반환한다", () => {
+    const healFirst = planCastleAffairsDelegation({
+      woundedTroops: 320,
+      hasActiveUpgrade: false,
+      buildings: [{ key: "hall", name: "대전", level: 2, maxLevel: 10, affordable: true }],
+      reserveTroops: 500,
+      canRecruit: true,
+    });
+    expect(healFirst.actionKind).toBe("HEAL_WOUNDED");
+
+    const hallFirst = planCastleAffairsDelegation({
+      woundedTroops: 0,
+      hasActiveUpgrade: false,
+      buildings: [
+        { key: "market", name: "시장", level: 1, maxLevel: 10, affordable: true },
+        { key: "barracks", name: "병영", level: 2, maxLevel: 10, affordable: true },
+        { key: "hall", name: "대전", level: 2, maxLevel: 10, affordable: true },
+      ],
+      reserveTroops: 4000,
+      canRecruit: true,
+    });
+    expect(hallFirst.actionKind).toBe("UPGRADE_BUILDING");
+    expect(hallFirst.targetBuildingKey).toBe("hall");
+
+    const spearBrief = getTroopCounterMatrixBrief("SPEAR");
+    expect(spearBrief.strongAgainst).toContain("기병");
+    expect(spearBrief.weakAgainst).toContain("궁병");
   });
 });

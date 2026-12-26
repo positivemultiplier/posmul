@@ -17,6 +17,7 @@ import {
   suggestMissingSynergyHints,
   type FormationType,
 } from "@/domain/services/synergy-and-formation";
+import { getTroopCounterMatrixBrief } from "@/domain/services/cheongyeol-qol-depth";
 import { validateMultiSquadResourceLock } from "@/domain/services/cheongyeol-bonds-and-breakthrough";
 import { predictMarchRoutePlans } from "@/domain/services/player-loop-config";
 import { getRecommendedSubTactics } from "@/domain/services/tactics-catalog";
@@ -402,15 +403,37 @@ export function SquadBarracksModal({
                   {/* 《삼국지: 천하결전》식 초보자 추천 편성 프리셋 3종 + 원클릭 [일괄 편성] */}
                   {quickPresets.length > 0 && (
                     <div className="rounded-[3px] border border-[#BDA06E]/45 bg-[#131A24] p-2">
-                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                         <span className="flex items-center gap-1 text-[11px] font-black text-[#F0D395]">
                           <Sparkles className="h-3.5 w-3.5 text-amber-300" />
                           추천 편성 프리셋 (원클릭 일괄 저장)
                         </span>
-                        <span className="text-[10px] text-[#9EB0C4]">
-                          보유 {generals.length}명 자동 최적화
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] text-[#9EB0C4]">
+                            보유 {generals.length}명 자동 최적화
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isPending || current.status === "MARCHING"}
+                            onClick={handleAutoRecommend}
+                            className="rounded border border-emerald-400/70 bg-emerald-950/75 px-2 py-0.5 text-[10px] font-black text-emerald-200 transition hover:bg-emerald-900/90 disabled:opacity-40"
+                          >
+                            ✨ 최고 시너지 자동 배치
+                          </button>
+                        </div>
                       </div>
+                      {/* Sprint 34: 4병종 순환 상성 매트릭스 1줄 가이드 (방패 > 궁 > 창 > 기 > 방패) */}
+                      {(() => {
+                        const counterBrief = getTroopCounterMatrixBrief(troopType);
+                        return (
+                          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-[2px] border border-sky-400/35 bg-sky-950/35 px-2 py-1 text-[10px]">
+                            <span className="font-black text-sky-200">
+                              ⚔️ 4병종 상성 · {counterBrief.badgeText}
+                            </span>
+                            <span className="text-amber-200/90">{counterBrief.roleSummary}</span>
+                          </div>
+                        );
+                      })()}
                       <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                         {quickPresets.map((preset) => (
                           <div

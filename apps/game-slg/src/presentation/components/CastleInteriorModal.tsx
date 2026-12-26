@@ -30,6 +30,7 @@ import {
   classifySquadDeployments,
   type ActiveExpeditionRun,
 } from "@/domain/services/operations-and-events-policy";
+import { planCastleAffairsDelegation } from "@/domain/services/cheongyeol-qol-depth";
 import { getHealWoundedFoodCost } from "@/domain/services/morale-and-wounded";
 import { getExpeditionCooldownSeconds, POLICY_SPECS } from "@/domain/services/policy-and-tactics";
 import {
@@ -305,6 +306,50 @@ export function CastleInteriorModal({
     player.resources.iron >= effectiveCost.iron &&
     player.resources.stone >= effectiveCost.stone;
   const wounded = Math.max(0, player.woundedTroops ?? 0);
+  const affairsPlan = planCastleAffairsDelegation({
+    woundedTroops: wounded,
+    hasActiveUpgrade: Boolean(activeCastleUpgrade),
+    buildings: CASTLE_SIX_BUILDINGS.map((b) => {
+      const lv = getCastleBuildingLevel(player, b.key, castleExtraLevels);
+      const bPlan = getCastleBuildingUpgradePlan(b.key, lv);
+      const bCost = onStartCastleSixUpgrade
+        ? { food: bPlan.food, wood: bPlan.wood, iron: bPlan.iron, stone: bPlan.stone }
+        : getBuildingUpgradeCost(b.dbBuildingKey, lv);
+      const affordable =
+        lv < b.maxLevel &&
+        player.resources.food >= bCost.food &&
+        player.resources.wood >= bCost.wood &&
+        player.resources.iron >= bCost.iron &&
+        player.resources.stone >= bCost.stone;
+      return { key: b.key, name: b.name, level: lv, maxLevel: b.maxLevel, affordable };
+    }),
+    reserveTroops: player.reserveTroops,
+    canRecruit: player.resources.food >= 1000 && player.resources.wood >= 500,
+  });
+  const handleExecuteAffairsDelegation = () => {
+    soundEngine.playClick();
+    if (affairsPlan.actionKind === "HEAL_WOUNDED") {
+      onHealWounded(wounded);
+      return;
+    }
+    if (affairsPlan.actionKind === "UPGRADE_BUILDING" && affairsPlan.targetBuildingKey) {
+      const targetSpec = CASTLE_SIX_BUILDINGS.find((b) => b.key === affairsPlan.targetBuildingKey);
+      if (targetSpec) {
+        setSelectedKey(targetSpec.key);
+        if (onStartCastleSixUpgrade) {
+          onStartCastleSixUpgrade(targetSpec.key);
+        } else {
+          onUpgradeBuilding(targetSpec.dbBuildingKey);
+        }
+      }
+      return;
+    }
+    if (affairsPlan.actionKind === "RECRUIT_TROOPS") {
+      onRecruitTroops(500);
+      return;
+    }
+    onCollectTax?.();
+  };
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#0E131B] select-none">
@@ -756,6 +801,16 @@ export function CastleInteriorModal({
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {/* Sprint 34: 내성 원클릭 정무 위임 (政务委任) */}
+                    <button
+                      type="button"
+                      disabled={isPending || !affairsPlan.canExecute}
+                      onClick={handleExecuteAffairsDelegation}
+                      title={affairsPlan.reason}
+                      className="rounded border border-cyan-300/75 bg-cyan-950/80 px-2.5 py-2 text-[11px] font-black text-cyan-100 shadow transition hover:bg-cyan-900/90 disabled:opacity-40"
+                    >
+                      📜 {affairsPlan.buttonLabel}
+                    </button>
                     {selectedKey === "hall" && (
                       <>
                         <button
