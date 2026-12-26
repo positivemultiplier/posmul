@@ -113,20 +113,25 @@ export function SeasonEventsModal({
               {evaluated.map((ev) => {
                 const isActive = ev.phaseStatus === "ACTIVE";
                 const isDone = ev.isClaimed || ev.phaseStatus === "PAST_COMPLETED";
+                const isPastMissed = ev.phaseStatus === "PAST_INCOMPLETE";
+                const shortTitle =
+                  ev.spec.title.replace(/^Day\s*\d+\s*/i, "").split("·")[0]?.trim() || ev.spec.title;
                 return (
                   <div
                     key={ev.spec.id}
-                    className={`flex items-center justify-between rounded border px-2 py-1 text-[10.5px] font-bold ${
+                    className={`flex items-center justify-between gap-1 rounded border px-2 py-1 text-[10.5px] font-bold ${
                       isDone
                         ? "border-emerald-500/50 bg-emerald-950/35 text-emerald-200"
                         : isActive
                           ? "border-amber-400/75 bg-amber-950/45 text-amber-100"
-                          : "border-slate-700/70 bg-slate-900/60 text-slate-400"
+                          : isPastMissed
+                            ? "border-slate-700/60 bg-slate-950/70 text-slate-500"
+                            : "border-slate-700/70 bg-slate-900/60 text-slate-400"
                     }`}
                   >
-                    <span className="truncate">Day {ev.spec.day} · {ev.spec.title.split(" ")[0]}</span>
+                    <span className="truncate">Day {ev.spec.day} · {shortTitle}</span>
                     <span className="shrink-0 font-mono text-[9.5px]">
-                      {ev.isClaimed ? "✓" : ev.isAchieved ? "🎁" : isActive ? "진행" : "예정"}
+                      {ev.isClaimed ? "✓" : ev.isAchieved ? "🎁" : isActive ? "진행" : isPastMissed ? "종료" : "예정"}
                     </span>
                   </div>
                 );
