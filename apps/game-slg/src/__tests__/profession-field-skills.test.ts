@@ -124,4 +124,19 @@ describe("천하결전 6대 직업 2.5D 전장 직접 시전 도메인", () => {
     });
     expect(poor.ok).toBe(false);
   });
+
+  it("동일 좌표에 이미 구조물이 있으면 인접 빈 타일로 자동 분산 배치한다", () => {
+    const res = castProfessionFieldSkill({
+      professionId: "STRATEGIST",
+      skillId: "STRATEGIST_FIRE_ATTACK",
+      targetQ: 18,
+      targetR: 102,
+      resources: richResources,
+      nowMs: 1_000_000,
+      occupiedCoords: new Set(["18,102"]),
+    });
+    expect(res.ok).toBe(true);
+    expect(res.spawnedStructure).not.toBeNull();
+    expect(`${res.spawnedStructure?.q},${res.spawnedStructure?.r}`).not.toBe("18,102");
+  });
 });

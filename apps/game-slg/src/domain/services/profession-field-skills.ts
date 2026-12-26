@@ -238,6 +238,7 @@ export function castProfessionFieldSkill(params: {
   readonly nowMs: number;
   readonly originOffset?: number;
   readonly mapSize?: number;
+  readonly occupiedCoords?: ReadonlySet<string>;
 }): CastFieldSkillResult {
   const {
     professionId,
@@ -249,6 +250,7 @@ export function castProfessionFieldSkill(params: {
     nowMs,
     originOffset = 452,
     mapSize = 120,
+    occupiedCoords,
   } = params;
 
   const skill = PROFESSION_FIELD_SKILLS.find((s) => s.id === skillId);
@@ -329,16 +331,36 @@ export function castProfessionFieldSkill(params: {
     stone: skill.resourceGrant.stone - skill.cost.stone,
   };
 
+  let resolvedQ = targetQ;
+  let resolvedR = targetR;
+  if (skill.structureKind && occupiedCoords?.has(`${resolvedQ},${resolvedR}`)) {
+    outer: for (let radius = 1; radius <= 3; radius += 1) {
+      for (let dq = -radius; dq <= radius; dq += 1) {
+        for (let dr = -radius; dr <= radius; dr += 1) {
+          if (dq === 0 && dr === 0) continue;
+          const cq = targetQ + dq;
+          const cr = targetR + dr;
+          if (cq < 0 || cq >= mapSize || cr < 0 || cr >= mapSize) continue;
+          if (!occupiedCoords.has(`${cq},${cr}`)) {
+            resolvedQ = cq;
+            resolvedR = cr;
+            break outer;
+          }
+        }
+      }
+    }
+  }
+
   const spawnedStructure: TacticalStructureEntity | null =
     skill.structureKind && skill.structureName
       ? {
-          id: `prof-${skill.id.toLowerCase()}-${nowMs}-${targetQ}-${targetR}`,
+          id: `prof-${skill.id.toLowerCase()}-${nowMs}-${resolvedQ}-${resolvedR}`,
           kind: skill.structureKind,
           name: skill.structureName,
-          gx: targetQ + originOffset,
-          gz: targetR + originOffset,
-          q: targetQ,
-          r: targetR,
+          gx: resolvedQ + originOffset,
+          gz: resolvedR + originOffset,
+          q: resolvedQ,
+          r: resolvedR,
           hp: skill.structureHp,
           maxHp: skill.structureHp,
           owner: "MINE",
@@ -357,6 +379,6 @@ export function castProfessionFieldSkill(params: {
     troopBonus: skill.troopBonus,
     activateChargeBoost: skill.activateChargeBoost,
     floatingText: `${skill.icon} ${skill.name}!`,
-    toastMessage: `${skill.icon} (${targetQ},${targetR}) ${skill.name} 발동! ${skill.shortDesc}`,
+    toastMessage: `${skill.icon} (${resolvedQ},${resolvedR}) ${skill.name} 발동! ${skill.shortDesc}`,
   };
 }

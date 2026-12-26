@@ -184,3 +184,33 @@ export function evaluateExpeditionStatus(hoursSinceLastExpedition: number): {
     rewardSummary: "상마령 · 병법 책자 · 단조 재료",
   };
 }
+
+export interface AllianceCityBuildingBuffs {
+  readonly builtCount: number;
+  readonly siegeIronDiscountPct: number;
+  readonly siegeDamageBonusPct: number;
+  readonly supplySpeedBonusPct: number;
+  readonly storageCapBonus: number;
+  readonly hourlyYieldBonusPct: number;
+  readonly xpBonusPct: number;
+  readonly luoyangAltarActive: boolean;
+}
+
+/**
+ * 성지 공건 12건물 건설 현황을 실제 본게임 엔진 버프로 집계 (Sprint 31)
+ */
+export function computeAllianceCityBuildingBuffs(
+  builtIds: ReadonlyArray<AllianceCityBuildingId>
+): AllianceCityBuildingBuffs {
+  const set = new Set<AllianceCityBuildingId>(builtIds);
+  return {
+    builtCount: set.size,
+    siegeIronDiscountPct: set.has("IRONWORKS") ? 15 : 0,
+    siegeDamageBonusPct: (set.has("CAMP_BARRACKS") ? 15 : 0) + (set.has("TRAINING_GROUND") ? 10 : 0),
+    supplySpeedBonusPct: set.has("OFFICE") ? 25 : 0,
+    storageCapBonus: set.has("WAREHOUSE") ? 20_000 : 0,
+    hourlyYieldBonusPct: (set.has("WORKSHOP") ? 10 : 0) + (set.has("AGRICULTURE_MINISTRY") ? 20 : 0),
+    xpBonusPct: set.has("ACADEMY") ? 12 : 0,
+    luoyangAltarActive: set.has("ALTAR"),
+  };
+}

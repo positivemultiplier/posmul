@@ -1,7 +1,12 @@
 "use client";
 
-import { Castle, Flame, Flag, Shield, Swords, Users, X } from "lucide-react";
-import { useState } from "react";
+import { Building2, Castle, Flame, Flag, Shield, Swords, Users, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  computeAllianceCityBuildingBuffs,
+  OFFICIAL_ALLIANCE_CITY_BUILDINGS,
+  type AllianceCityBuildingId,
+} from "@/domain/services/cheongyeol-alliance-buildings";
 import {
   buildSiegeCampOnFoundation,
   cancelScheduledSiege,
@@ -44,8 +49,47 @@ interface CheongyeolSiegeCampModalProps {
     readonly declaredDirs: ReadonlyArray<GateDirection>;
   }) => void;
   readonly onSiegeWaveTriggered?: (payload: SiegeWaveMapTriggerPayload) => void;
+  readonly onCityBuildingsChange?: (builtIds: ReadonlyArray<AllianceCityBuildingId>) => void;
   readonly onJumpToLuoyang?: () => void;
   readonly onClose: () => void;
+}
+
+const SIEGE_STORAGE_KEY = "slg-cheongyeol-siege-v1";
+const CITY_BUILDING_IRON_COST = 1200;
+
+const ALLIED_CO_DELEGATION_POOL: ReadonlyArray<{
+  readonly squadId: string;
+  readonly playerId: string;
+  readonly commanderName: string;
+  readonly role: SiegeRallyRole;
+  readonly troops: number;
+}> = [
+  { squadId: "ally-guanyu", playerId: "ally-1", commanderName: "[동맹] 관우 선봉대", role: "ASSAULT_MAIN", troops: 18500 },
+  { squadId: "ally-zhugeliang", playerId: "ally-2", commanderName: "[동맹] 제갈량 공성대", role: "SIEGE_DEMOLITION", troops: 15200 },
+  { squadId: "ally-zhaoyun", playerId: "ally-3", commanderName: "[동맹] 조운 기병대", role: "ASSAULT_MAIN", troops: 17400 },
+  { squadId: "ally-zhangfei", playerId: "ally-4", commanderName: "[동맹] 장비 돌격대", role: "ASSAULT_MAIN", troops: 16800 },
+  { squadId: "ally-zhouyu", playerId: "ally-5", commanderName: "[동맹] 주유 화공대", role: "SIEGE_DEMOLITION", troops: 14900 },
+  { squadId: "ally-huangzhong", playerId: "ally-6", commanderName: "[동맹] 황충 철거대", role: "SIEGE_DEMOLITION", troops: 14600 },
+];
+
+interface PersistedSiegeState {
+  readonly tick: number;
+  readonly gates: ReadonlyArray<CityGateSiegeState>;
+  readonly campByDir: Partial<Record<GateDirection, SiegeCampEntity>>;
+  readonly allianceCamps: ReadonlyArray<AllianceForwardCampEntity>;
+  readonly builtCityBuildings: ReadonlyArray<AllianceCityBuildingId>;
+  readonly battleLog: ReadonlyArray<string>;
+}
+
+function loadPersistedSiegeState(): PersistedSiegeState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SIEGE_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as PersistedSiegeState;
+  } catch {
+    return null;
+  }
 }
 
 export function CheongyeolSiegeCampModal({
@@ -55,35 +99,86 @@ export function CheongyeolSiegeCampModal({
   onSpendIron,
   onSiegeStatusChange,
   onSiegeWaveTriggered,
+  onCityBuildingsChange,
   onJumpToLuoyang,
   onClose,
 }: CheongyeolSiegeCampModalProps) {
-  const [tab, setTab] = useState<"SIEGE_CAMP" | "ALLIANCE_CAMP">("SIEGE_CAMP");
-  const [tick, setTick] = useState<number>(10);
+  const [tab, setTab] = useState<"SIEGE_CAMP" | "ALLIANCE_CAMP" | "CITY_BUILDINGS">("SIEGE_CAMP");
+  const [persistedInit] = useState<PersistedSiegeState | null>(() => loadPersistedSiegeState());
+  const [tick, setTick] = useState<number>(() => persistedInit?.tick ?? 10);
   const [gates, setGates] = useState<ReadonlyArray<CityGateSiegeState>>(() =>
-    createFourGateCitySiege(512, 512, "LUOYANG")
+    persistedInit?.gates?.length ? persistedInit.gates : createFourGateCitySiege(512, 512, "LUOYANG")
   );
   const [selectedDir, setSelectedDir] = useState<GateDirection>("WEST");
-  const [campByDir, setCampByDir] = useState<Partial<Record<GateDirection, SiegeCampEntity>>>({});
-  const [allianceCamps, setAllianceCamps] = useState<ReadonlyArray<AllianceForwardCampEntity>>(() => [
-    createAllianceForwardCamp({
-      id: "ally-camp-dongguan",
-      allianceSide: "BLUE",
-      name: "동관 전진 동맹 주둔지",
-      gx: 486,
-      gz: 512,
-    }),
-    createAllianceForwardCamp({
-      id: "ally-camp-hulao",
-      allianceSide: "BLUE",
-      name: "호로관 전진 동맹 주둔지",
-      gx: 536,
-      gz: 518,
-    }),
-  ]);
-  const [battleLog, setBattleLog] = useState<ReadonlyArray<string>>([
-    "낙양 4성문(북·남·서·동문) 외곽 공성 대영 지기가 탐지되었습니다. 지기를 점령해 공성 주둔지를 건설하세요.",
-  ]);
+  const [campByDir, setCampByDir] = useState<Partial<Record<GateDirection, SiegeCampEntity>>>(
+    () => persistedInit?.campByDir ?? {}
+  );
+  const [allianceCamps, setAllianceCamps] = useState<ReadonlyArray<AllianceForwardCampEntity>>(() =>
+    persistedInit?.allianceCamps?.length
+      ? persistedInit.allianceCamps
+      : [
+          createAllianceForwardCamp({
+            id: "ally-camp-dongguan",
+            allianceSide: "BLUE",
+            name: "동관 전진 동맹 주둔지",
+            gx: 486,
+            gz: 512,
+          }),
+          createAllianceForwardCamp({
+            id: "ally-camp-hulao",
+            allianceSide: "BLUE",
+            name: "호로관 전진 동맹 주둔지",
+            gx: 536,
+            gz: 518,
+          }),
+        ]
+  );
+  const [builtCityBuildings, setBuiltCityBuildings] = useState<ReadonlyArray<AllianceCityBuildingId>>(
+    () => persistedInit?.builtCityBuildings ?? []
+  );
+  const [battleLog, setBattleLog] = useState<ReadonlyArray<string>>(() =>
+    persistedInit?.battleLog?.length
+      ? persistedInit.battleLog
+      : ["낙양 4성문(북·남·서·동문) 외곽 공성 대영 지기가 탐지되었습니다. 지기를 점령해 공성 주둔지를 건설하세요."]
+  );
+
+  const cityBuffs = computeAllianceCityBuildingBuffs(builtCityBuildings);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const payload: PersistedSiegeState = {
+        tick,
+        gates,
+        campByDir,
+        allianceCamps,
+        builtCityBuildings,
+        battleLog,
+      };
+      window.localStorage.setItem(SIEGE_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [tick, gates, campByDir, allianceCamps, builtCityBuildings, battleLog]);
+
+  useEffect(() => {
+    onCityBuildingsChange?.(builtCityBuildings);
+  }, [builtCityBuildings, onCityBuildingsChange]);
+
+  useEffect(() => {
+    if (!onSiegeStatusChange) return;
+    const entries = Object.entries(campByDir) as Array<[GateDirection, SiegeCampEntity | undefined]>;
+    const builtDirs: GateDirection[] = [];
+    const declaredDirs: GateDirection[] = [];
+    for (const [dir, camp] of entries) {
+      if (!camp) continue;
+      builtDirs.push(dir);
+      if (camp.phase === "DECLARED_COUNTDOWN" || camp.phase === "SIEGE_ACTIVE") {
+        declaredDirs.push(dir);
+      }
+    }
+    onSiegeStatusChange({ builtDirs, declaredDirs });
+  }, [campByDir, onSiegeStatusChange]);
 
   if (!open) return null;
 
@@ -172,6 +267,47 @@ export function CheongyeolSiegeCampModal({
     pushLog(
       `${squad.name} → [${role === "ASSAULT_MAIN" ? "주력 공견대" : "공성 철거대"}] 위탁 집결 완료`
     );
+  };
+
+  const handleAlliedCoDelegation = () => {
+    if (!activeCamp) return;
+    let current = activeCamp;
+    let addedCount = 0;
+    for (const ally of ALLIED_CO_DELEGATION_POOL) {
+      if (addedCount >= 3) break;
+      if (current.delegatedSquads.some((d) => d.squadId === ally.squadId)) continue;
+      const res = delegateSquadToSiegeCamp(current, {
+        squadId: ally.squadId,
+        playerId: ally.playerId,
+        commanderName: ally.commanderName,
+        role: ally.role,
+        power: Math.round(ally.troops * 2.3),
+        siegeValue: ally.role === "SIEGE_DEMOLITION" ? Math.round(ally.troops * 0.45) : Math.round(ally.troops * 0.15),
+        troops: ally.troops,
+      });
+      if (res.ok) {
+        current = res.camp;
+        addedCount += 1;
+      }
+    }
+    if (addedCount === 0) {
+      pushLog("현재 합류 가능한 동맹원 군단이 모두 위탁 집결 완료 상태입니다.");
+      return;
+    }
+    setCampByDir((prev) => ({ ...prev, [selectedDir]: current }));
+    pushLog(`동맹원 ${addedCount}군단 공동 위탁 합류! (총 집결 ${current.delegatedSquads.length}/${current.maxSquadSlots})`);
+  };
+
+  const handleBuildCityBuilding = (buildingId: AllianceCityBuildingId, name: string) => {
+    if (builtCityBuildings.includes(buildingId)) return;
+    const discountedCost = Math.round(CITY_BUILDING_IRON_COST * (1 - cityBuffs.siegeIronDiscountPct / 100));
+    if (availableIron < discountedCost) {
+      pushLog(`성지 공건 [${name}] 건설 실패: 정철 ${discountedCost.toLocaleString()} 필요`);
+      return;
+    }
+    onSpendIron?.(discountedCost);
+    setBuiltCityBuildings((prev) => [...prev, buildingId]);
+    pushLog(`성지 공건 [${name}] 완공! (정철 -${discountedCost.toLocaleString()}) · 전 동맹 버프 즉시 적용`);
   };
 
   const handleTriggerSiegeWave = () => {
@@ -307,7 +443,19 @@ export function CheongyeolSiegeCampModal({
             }`}
           >
             <Flag className="h-3.5 w-3.5" />
-            동맹 주둔지 (2배속 조달)
+            동맹 주둔지 (2배속)
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("CITY_BUILDINGS")}
+            className={`flex items-center gap-1.5 border-b-2 px-4 py-2 text-xs font-black transition ${
+              tab === "CITY_BUILDINGS"
+                ? "border-amber-400 text-amber-200"
+                : "border-transparent text-stone-400 hover:text-stone-200"
+            }`}
+          >
+            <Building2 className="h-3.5 w-3.5" />
+            성지 공건 ({builtCityBuildings.length}/12)
           </button>
           <div className="ml-auto flex items-center gap-3 pb-1 text-[11px] text-stone-400">
             <span>보유 정철: <strong className="text-amber-300">{availableIron.toLocaleString()}</strong></span>
@@ -426,14 +574,18 @@ export function CheongyeolSiegeCampModal({
                 {/* 2-역할 위탁 집결 */}
                 {activeCamp && activeCamp.phase !== "CAPTURED" && activeCamp.phase !== "CAMP_BUILT" && (
                   <div className="mt-4 space-y-2 border-t border-stone-800 pt-3">
-                    <div className="flex items-center justify-between text-xs font-bold text-stone-300">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-stone-300">
                       <span className="flex items-center gap-1.5">
                         <Users className="h-3.5 w-3.5 text-sky-300" />
                         위탁 집결 부대 배치 ({activeCamp.delegatedSquads.length} / {activeCamp.maxSquadSlots})
                       </span>
-                      <span className="text-[11px] text-stone-400">
-                        주력 공견대 = 수비군 격파 · 공성 철거대 = 성문 내구도 파괴
-                      </span>
+                      <button
+                        type="button"
+                        onClick={handleAlliedCoDelegation}
+                        className="rounded-lg border border-sky-400/50 bg-sky-500/20 px-2.5 py-1 text-[11px] font-black text-sky-200 hover:bg-sky-500/35"
+                      >
+                        + 동맹원 공동 위탁 (3군단 합류)
+                      </button>
                     </div>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {fallbackSquads.map((sq) => {
@@ -481,6 +633,56 @@ export function CheongyeolSiegeCampModal({
                 )}
               </div>
             </>
+          ) : tab === "CITY_BUILDINGS" ? (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-amber-400/35 bg-amber-950/25 p-3 text-xs">
+                <div className="font-black text-amber-200">
+                  성지 공건 12건물 실엔진 적용 버프 ({cityBuffs.builtCount}/12 완공)
+                </div>
+                <div className="mt-1 flex flex-wrap gap-2 text-[11px] text-stone-200">
+                  <span className="rounded bg-stone-900 px-2 py-0.5">창고 상한 +{cityBuffs.storageCapBonus.toLocaleString()}</span>
+                  <span className="rounded bg-stone-900 px-2 py-0.5">공성 정철 할인 -{cityBuffs.siegeIronDiscountPct}%</span>
+                  <span className="rounded bg-stone-900 px-2 py-0.5">공성 피해 +{cityBuffs.siegeDamageBonusPct}%</span>
+                  <span className="rounded bg-stone-900 px-2 py-0.5">보급 운송 +{cityBuffs.supplySpeedBonusPct}%</span>
+                  <span className="rounded bg-stone-900 px-2 py-0.5">산출 +{cityBuffs.hourlyYieldBonusPct}%</span>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {OFFICIAL_ALLIANCE_CITY_BUILDINGS.map((b) => {
+                  const built = builtCityBuildings.includes(b.id);
+                  const cost = Math.round(CITY_BUILDING_IRON_COST * (1 - cityBuffs.siegeIronDiscountPct / 100));
+                  return (
+                    <div
+                      key={b.id}
+                      className={`flex items-center justify-between rounded-xl border p-3 text-xs ${
+                        built
+                          ? "border-emerald-500/45 bg-emerald-950/25"
+                          : "border-stone-800 bg-stone-900/80"
+                      }`}
+                    >
+                      <div className="pr-2">
+                        <div className="font-black text-stone-100">
+                          {b.name} <span className="text-[10px] font-normal text-stone-400">(Lv.{b.minCityLevel}+)</span>
+                        </div>
+                        <div className="mt-0.5 text-[10.5px] text-stone-300">{b.effectSummary}</div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={built}
+                        onClick={() => handleBuildCityBuilding(b.id, b.name)}
+                        className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-black transition ${
+                          built
+                            ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-200"
+                            : "border border-amber-400/50 bg-amber-500/20 text-amber-200 hover:bg-amber-500/35"
+                        }`}
+                      >
+                        {built ? "완공됨" : `건설 (${cost})`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           ) : (
             <div className="space-y-3">
               {allianceCamps.map((camp) => (

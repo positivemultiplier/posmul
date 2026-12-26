@@ -311,6 +311,10 @@ import {
   type SlgProfessionId,
 } from "@/domain/services/pioneering-rules";
 import {
+  computeAllianceCityBuildingBuffs,
+  type AllianceCityBuildingId,
+} from "@/domain/services/cheongyeol-alliance-buildings";
+import {
   castProfessionFieldSkill,
   type ProfessionFieldSkillId,
 } from "@/domain/services/profession-field-skills";
@@ -364,6 +368,7 @@ export function GameViewportClient({
   );
   const [mapEngineMode, setMapEngineMode] = useState<"2.5D" | "2D">("2.5D");
   const [siegeCampModalOpen, setSiegeCampModalOpen] = useState(false);
+  const [builtCityBuildings, setBuiltCityBuildings] = useState<ReadonlyArray<AllianceCityBuildingId>>([]);
   const [siegeMapVisualState, setSiegeMapVisualState] = useState<{
     readonly builtDirs: ReadonlyArray<string>;
     readonly declaredDirs: ReadonlyArray<string>;
@@ -753,23 +758,33 @@ export function GameViewportClient({
 
   // P3.6: 상단 자원바와 내성·병영·모든 모달이 100% 동일한 단일 자원 출처(season1Snapshot)를 사용하도록 통일
   const season1Snapshot = useMemo<WorldSnapshotDto>(() => {
+    const cityBuffs = computeAllianceCityBuildingBuffs(builtCityBuildings);
     const syncedPlayer = snapshot.myPlayer
-      ? !isGuestPreview &&
-        (loopResourceDelta.food !== 0 ||
-          loopResourceDelta.wood !== 0 ||
-          loopResourceDelta.iron !== 0 ||
-          loopResourceDelta.stone !== 0)
-        ? {
+      ? (() => {
+          const effectiveCap = snapshot.myPlayer.storageCap + cityBuffs.storageCapBonus;
+          const hasDelta =
+            !isGuestPreview &&
+            (loopResourceDelta.food !== 0 ||
+              loopResourceDelta.wood !== 0 ||
+              loopResourceDelta.iron !== 0 ||
+              loopResourceDelta.stone !== 0);
+          if (!hasDelta && cityBuffs.storageCapBonus === 0) return snapshot.myPlayer;
+          const baseFood = Math.min(snapshot.myPlayer.storageCap, snapshot.myPlayer.resources.food);
+          const baseWood = Math.min(snapshot.myPlayer.storageCap, snapshot.myPlayer.resources.wood);
+          const baseIron = Math.min(snapshot.myPlayer.storageCap, snapshot.myPlayer.resources.iron);
+          const baseStone = Math.min(snapshot.myPlayer.storageCap, snapshot.myPlayer.resources.stone);
+          return {
             ...snapshot.myPlayer,
+            storageCap: effectiveCap,
             resources: {
               ...snapshot.myPlayer.resources,
-              food: Math.max(0, Math.min(snapshot.myPlayer.storageCap, Math.round(snapshot.myPlayer.resources.food + loopResourceDelta.food))),
-              wood: Math.max(0, Math.min(snapshot.myPlayer.storageCap, Math.round(snapshot.myPlayer.resources.wood + loopResourceDelta.wood))),
-              iron: Math.max(0, Math.min(snapshot.myPlayer.storageCap, Math.round(snapshot.myPlayer.resources.iron + loopResourceDelta.iron))),
-              stone: Math.max(0, Math.min(snapshot.myPlayer.storageCap, Math.round(snapshot.myPlayer.resources.stone + loopResourceDelta.stone))),
+              food: Math.max(0, Math.min(effectiveCap, Math.round(baseFood + (hasDelta ? loopResourceDelta.food : 0)))),
+              wood: Math.max(0, Math.min(effectiveCap, Math.round(baseWood + (hasDelta ? loopResourceDelta.wood : 0)))),
+              iron: Math.max(0, Math.min(effectiveCap, Math.round(baseIron + (hasDelta ? loopResourceDelta.iron : 0)))),
+              stone: Math.max(0, Math.min(effectiveCap, Math.round(baseStone + (hasDelta ? loopResourceDelta.stone : 0)))),
             },
-          }
-        : snapshot.myPlayer
+          };
+        })()
       : null;
     const base: WorldSnapshotDto = {
       ...snapshot,
@@ -784,7 +799,7 @@ export function GameViewportClient({
       ),
     };
     return applyInnerLandOverlayToSnapshot(base, innerLandLevels, innerLandTypes, innerLandLedger);
-  }, [snapshot, isGuestPreview, loopResourceDelta, innerLandLevels, innerLandTypes, innerLandLedger]);
+  }, [snapshot, isGuestPreview, loopResourceDelta, builtCityBuildings, innerLandLevels, innerLandTypes, innerLandLedger]);
 
   // P3.6: 실제 세션 내성 6종 건물 건설 카운트다운 타이머 (즉시 완료 일색 해소 · 새로고침 유지)
   const liveCastleUpgStorageKey = useMemo(
@@ -1830,6 +1845,7 @@ export function GameViewportClient({
       lastCastAtMs: fieldSkillCooldowns[skillId] ?? 0,
       nowMs,
       mapSize: 120,
+      occupiedCoords: new Set(tacticalStructures.map((s) => `${s.q},${s.r}`)),
     });
     if (!result.ok) {
       showToast("err", result.toastMessage);
@@ -1845,7 +1861,7 @@ export function GameViewportClient({
     if (result.spawnedStructure) {
       const spawned = result.spawnedStructure;
       setTacticalStructures((prev) => [...prev, spawned]);
-      setFocusCoord({ q: target.q, r: target.r, nonce: nowMs });
+      setFocusCoord({ q: spawned.q, r: spawned.r, nonce: nowMs });
     }
     if (result.troopBonus > 0) {
       setSnapshot((prev) => {
@@ -4645,6 +4661,7 @@ export function GameViewportClient({
                 ...prev.filter((item) => item.gateDir !== payload.gateDir),
               ].slice(0, 4));
             }}
+            onCityBuildingsChange={setBuiltCityBuildings}
             onJumpToLuoyang={() => {
               setWorldCameraCoord({ q: 60, r: 60 });
               setFocusCoord({ q: 60, r: 60, nonce: Date.now() });
