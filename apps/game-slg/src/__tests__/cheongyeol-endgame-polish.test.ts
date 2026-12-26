@@ -41,6 +41,13 @@ import {
   getCityHegemonyRewardSpec,
   getSwornLevelBenefits,
 } from "../domain/services/cheongyeol-alliance-buildings";
+import {
+  doesZeroTurnDebuffTriggerForAttacker,
+  evaluateTroopPromotionEligibility,
+  FIELD_MOVEMENT_AND_RECRUIT_TIPS,
+  OFFICIAL_ADVANCED_TROOPS,
+  OFFICIAL_COMMON_MASTERIES,
+} from "../domain/services/cheongyeol-advanced-troops";
 import type { HexTileEntity, PlayerGeneralEntity } from "../domain/entities/game-models";
 
 describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
@@ -309,5 +316,15 @@ describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
     expect(luoyang.hegemonySlots).toBe(30);
     expect(luoyang.maxResidents).toBe(60);
     expect(getCityHegemonyRewardSpec(10).hegemonySlots).toBe(10);
+  });
+
+  it("Sprint 48: 카페 #3669 8대 고급 병종·정통, #3028 전장 팁, #2096 0턴 디버프 판정이 정확하다", () => {
+    expect(OFFICIAL_ADVANCED_TROOPS).toHaveLength(8);
+    expect(OFFICIAL_COMMON_MASTERIES).toHaveLength(4);
+    expect(FIELD_MOVEMENT_AND_RECRUIT_TIPS).toHaveLength(4);
+    expect(evaluateTroopPromotionEligibility({ generalLevel: 35, copper: 50000, alreadyPromoted: false }).canPromote).toBe(true);
+    expect(evaluateTroopPromotionEligibility({ generalLevel: 40, copper: 30000, alreadyPromoted: true }).canEquipMastery).toBe(true);
+    expect(doesZeroTurnDebuffTriggerForAttacker({ attackerInitiative: 190, targetInitiative: 150 }).triggers).toBe(true);
+    expect(doesZeroTurnDebuffTriggerForAttacker({ attackerInitiative: 140, targetInitiative: 150 }).triggers).toBe(false);
   });
 });

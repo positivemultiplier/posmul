@@ -8,6 +8,13 @@ import {
   RECOMMENDED_GENERAL_LEVEL_BY_TILE,
   TACTIC_TRIGGER_ORDER,
 } from "@/domain/services/cheongyeol-combat-glossary";
+import {
+  ADVANCED_TROOP_UNLOCK,
+  doesZeroTurnDebuffTriggerForAttacker,
+  FIELD_MOVEMENT_AND_RECRUIT_TIPS,
+  OFFICIAL_ADVANCED_TROOPS,
+  OFFICIAL_COMMON_MASTERIES,
+} from "@/domain/services/cheongyeol-advanced-troops";
 import { soundEngine } from "../assets/sound-engine";
 
 interface CombatGlossaryDrawerProps {
@@ -19,7 +26,7 @@ interface CombatGlossaryDrawerProps {
  * Sprint 44: 공식 카페 #1269 (명사 해석 가이드) & #1430 코어 전투 규칙·상태이상·2단계 야간보호 사전
  */
 export function CombatGlossaryDrawer({ open, onClose }: CombatGlossaryDrawerProps) {
-  const [tab, setTab] = useState<"ORDER" | "STATUS" | "NIGHT">("ORDER");
+  const [tab, setTab] = useState<"ORDER" | "STATUS" | "NIGHT" | "TROOPS">("ORDER");
 
   if (!open) return null;
 
@@ -54,12 +61,13 @@ export function CombatGlossaryDrawer({ open, onClose }: CombatGlossaryDrawerProp
         </div>
 
         {/* 탭 바 */}
-        <div className="flex gap-1.5 border-b border-slate-700/70 bg-[#131B26] px-4 py-2 text-xs">
+        <div className="flex flex-wrap gap-1.5 border-b border-slate-700/70 bg-[#131B26] px-4 py-2 text-xs">
           {(
             [
               ["ORDER", "⚔️ 발동 순서 · 능력치"],
               ["STATUS", "🌀 이상 상태(11) · 버프(8)"],
               ["NIGHT", "🌙 2단계 야간보호 · 권장 레벨"],
+              ["TROOPS", "🛡️ 고급 병종(8) · 전장 팁 · 0턴 공식"],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -222,6 +230,72 @@ export function CombatGlossaryDrawer({ open, onClose }: CombatGlossaryDrawerProp
                       <div className="font-mono text-[9.5px] text-slate-400">+{row.prosperity}</div>
                     </div>
                   ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "TROOPS" && (
+            <div className="space-y-3">
+              <div className="rounded border border-amber-400/45 bg-[#151E2B] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-1 font-black text-amber-200">
+                  <span>🛡️ 8대 고급 병종 진급 & 전용 정통 (#3669)</span>
+                  <span className="font-mono text-[10px] text-slate-300">
+                    진급 Lv.{ADVANCED_TROOP_UNLOCK.promotionMinLevel}+ ({ADVANCED_TROOP_UNLOCK.promotionCopperCost.toLocaleString()}동전) · 정통 Lv.{ADVANCED_TROOP_UNLOCK.masteryMinLevel}+ ({ADVANCED_TROOP_UNLOCK.masteryCopperCost.toLocaleString()}동전) · 병부 최대 {ADVANCED_TROOP_UNLOCK.maxExtraTroopTalliesPerGeneral}종
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {OFFICIAL_ADVANCED_TROOPS.map((tr) => (
+                    <div key={tr.id} className="rounded border border-slate-700/75 bg-[#0E151F] p-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-black text-[#FFF3D1]">{tr.name}</span>
+                        <span className="rounded bg-emerald-950/80 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                          특성: {tr.passiveTrait} · 전용: {tr.exclusiveMastery}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[10.5px] text-slate-300">{tr.combatBonusSummary}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  {OFFICIAL_COMMON_MASTERIES.map((cat) => (
+                    <div key={cat.baseTroop} className="rounded border border-slate-700/60 bg-[#0E151F] p-1.5 text-[10px]">
+                      <div className="font-bold text-sky-200">{cat.troopLabel} 일반 정통 5종</div>
+                      <p className="mt-0.5 text-slate-400">{cat.commonMasteries.join(" · ")}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="rounded border border-sky-400/40 bg-[#151E2B] p-3">
+                  <div className="mb-1.5 font-black text-sky-200">🧭 이동 · 주둔 · 위탁 징병 실전 팁 (#3028)</div>
+                  <div className="space-y-1.5">
+                    {FIELD_MOVEMENT_AND_RECRUIT_TIPS.map((tip) => (
+                      <div key={tip.id} className="rounded border border-slate-700/70 bg-[#0E151F] p-2">
+                        <div className="text-[11px] font-black text-[#FFF3D1]">{tip.title}</div>
+                        <p className="mt-0.5 text-[10.5px] text-slate-300">{tip.detail}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="rounded border border-purple-400/40 bg-[#151E2B] p-3">
+                    <div className="mb-1 font-black text-purple-200">⏱️ 0턴 버프·디버프 해제 공식 (#2096)</div>
+                    <p className="text-[11px] leading-snug text-slate-200">
+                      모든 버프·디버프는 <strong>[대상 본인의 행동 직전]</strong>에 해제됩니다.{" "}
+                      {doesZeroTurnDebuffTriggerForAttacker({ attackerInitiative: 190, targetInitiative: 150 }).explanation}
+                    </p>
+                  </div>
+                  <div className="rounded border border-emerald-400/40 bg-[#151E2B] p-3">
+                    <div className="mb-1 font-black text-emerald-200">⚔️ 1시드 전장 3대 메타 상성 (유튜브 실전 검증)</div>
+                    <ul className="space-y-1 text-[10.5px] text-slate-200">
+                      <li>· <strong>추격덱(마운록/하후연·장료·마등)</strong> → 액티브·화공·신화창 제압</li>
+                      <li>· <strong>반격덱(조조·전위·조인 인왕창 + 병부 창병)</strong> → 추격덱 확실한 카운터</li>
+                      <li>· <strong>신화창(강유·SP제갈량·유비 + 공성계)</strong> → 원소육·액티브덱 상성 우세</li>
+                    </ul>
+                  </div>
                 </div>
               </div>
             </div>

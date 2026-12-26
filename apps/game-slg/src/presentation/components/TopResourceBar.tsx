@@ -480,7 +480,7 @@ export function TopResourceBar({
             </span>
           </button>
           {showConvenienceGuide && (
-            <div className="slg-frame absolute right-0 top-10 z-[95] w-[310px] space-y-2 rounded-[4px] border border-emerald-400/60 bg-[#0E1520]/98 p-3 text-left shadow-[0_14px_36px_rgba(0,0,0,0.88)]">
+            <div className="slg-frame fixed right-3 top-14 z-[120] w-[310px] space-y-2 rounded-[4px] border border-emerald-400/60 bg-[#0E1520]/98 p-3 text-left shadow-[0_14px_36px_rgba(0,0,0,0.88)]">
               <div className="flex items-center justify-between border-b border-emerald-500/30 pb-1.5">
                 <span className="text-[12px] font-black text-emerald-200">
                   🛡️ 천하결전 48h · 2단계 야간보호
