@@ -126,6 +126,7 @@ export function AllianceModal({
   const [tag, setTag] = useState("");
   const [color, setColor] = useState(BANNER_COLORS[0] ?? "#2E8B75");
   const [allianceTab, setAllianceTab] = useState<"WAR" | "MEMBERS" | "CITY" | "DIPLOMACY">("WAR");
+  const [unjoinedTab, setUnjoinedTab] = useState<"JOIN" | "AI_DIPLOMACY">("JOIN");
   const nowMs = useSharedNowMs(1000);
   const readySquads = mySquads.filter((s) => s.status !== "MARCHING" && s.troopsCount >= 100);
   const [selectedRallySquadId, setSelectedRallySquadId] = useState<string>(readySquads[0]?.id ?? "");
@@ -283,7 +284,41 @@ export function AllianceModal({
           )}
         </div>
 
-        {/* 《삼국지: 천하결전》 동맹 4단 세그먼트 탭 바 */}
+        {/* 《삼국지: 천하결전》 동맹 세그먼트 탭 바 (가입 시 4탭 / 미가입 시 2탭) */}
+        {!myAlliance && (
+          <div className="grid grid-cols-2 gap-1 border-b border-[#BDA06E]/35 bg-[#121821] px-3 py-2">
+            {([
+              { id: "JOIN", label: "연맹 가입 · 창설", badge: alliances.length },
+              { id: "AI_DIPLOMACY", label: "AI 군웅 외교 서신", badge: 5 },
+            ] as const).map((t) => {
+              const active = unjoinedTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setUnjoinedTab(t.id);
+                  }}
+                  className={`flex items-center justify-center gap-1.5 rounded-[2px] border py-1.5 text-[11px] font-black transition ${
+                    active
+                      ? "border-[#F0D395] bg-[#DFC186] text-[#1A1308] shadow-[0_0_12px_rgba(223,193,134,0.28)]"
+                      : "border-[#3E4C5C]/70 bg-[#18202B] text-[#C8D4E0] hover:border-[#BDA06E] hover:text-white"
+                  }`}
+                >
+                  <span>{t.label}</span>
+                  <span
+                    className={`rounded-[2px] px-1 py-px font-mono text-[9.5px] ${
+                      active ? "bg-[#1A1308]/15 text-[#1A1308]" : "bg-[#0E141C] text-[#9EB0C4]"
+                    }`}
+                  >
+                    {t.badge}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         {myAlliance && (
           <div className="grid grid-cols-4 gap-1 border-b border-[#BDA06E]/35 bg-[#121821] px-3 py-2">
             {([
@@ -653,7 +688,7 @@ export function AllianceModal({
               />
             )}
             </>
-          ) : (
+          ) : unjoinedTab === "JOIN" ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -713,18 +748,19 @@ export function AllianceModal({
                 </button>
               </div>
             </form>
+          ) : null}
+
+          {((!myAlliance && unjoinedTab === "AI_DIPLOMACY") || (myAlliance && allianceTab === "DIPLOMACY")) && (
+            <AiWarlordDiplomacyPanel
+              isGuestPreview={isGuestPreview}
+              myFactionId={player?.loungeFaction ?? null}
+              aiDiplomacyState={aiDiplomacyState}
+              onGuestDiplomacyCard={onGuestDiplomacyCard}
+            />
           )}
 
-          {(!myAlliance || allianceTab === "DIPLOMACY") && (
+          {((!myAlliance && unjoinedTab === "JOIN") || (myAlliance && allianceTab === "DIPLOMACY")) && (
           <>
-          {/* 4계층 살아있는 AI 생태계 · 중립 군벌 외교 서신 */}
-          <AiWarlordDiplomacyPanel
-            isGuestPreview={isGuestPreview}
-            myFactionId={player?.loungeFaction ?? null}
-            aiDiplomacyState={aiDiplomacyState}
-            onGuestDiplomacyCard={onGuestDiplomacyCard}
-          />
-
           {/* 시즌 전체 연맹 목록 */}
           <div className="space-y-2">
             <div className="flex items-center gap-1.5 text-xs font-bold text-bronze-300">

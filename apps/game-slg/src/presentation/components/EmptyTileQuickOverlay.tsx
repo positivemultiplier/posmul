@@ -48,6 +48,7 @@ import {
   evaluateSupplyLineEffect,
   rankSquadsForTarget,
 } from "../canvas3d/hybrid-tactical-policy";
+import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { TileBookmarkButton } from "./TileScoutAndBookmarkBar";
 
@@ -121,6 +122,10 @@ export function EmptyTileQuickOverlay({
         (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
       ),
     [mySquads]
+  );
+  const generalById = useMemo(
+    () => new Map(myGenerals.map((pg) => [pg.id, pg])),
+    [myGenerals]
   );
   const garrisonProfile = useMemo(
     () =>
@@ -506,9 +511,15 @@ export function EmptyTileQuickOverlay({
                     </span>
                   )}
                 </div>
-                <div className="flex flex-wrap gap-1">
+                {/* 《삼국지: 천하결전》식 주장 초상화 부대 선택 카드 바 */}
+                <div className="flex gap-1.5 overflow-x-auto pb-0.5">
                   {rankedSquads.map((entry) => {
                     const isSelected = entry.squad.id === activeSquad?.id;
+                    const cmd = entry.squad.commanderPgId
+                      ? generalById.get(entry.squad.commanderPgId) ?? null
+                      : null;
+                    const portraitSrc = cmd ? resolveGeneralPortraitUrl(cmd.general) : null;
+                    const stamina = cmd ? Math.max(0, Math.min(100, cmd.stamina ?? 100)) : 100;
                     return (
                       <button
                         key={entry.squad.id}
@@ -517,21 +528,53 @@ export function EmptyTileQuickOverlay({
                           soundEngine.playClick();
                           setSelectedSquadId(entry.squad.id);
                         }}
-                        className={`flex items-center gap-1 rounded-[2px] border px-2 py-1 text-[10.5px] font-bold transition ${
+                        className={`relative flex shrink-0 items-center gap-2 rounded-[2px] border px-2 py-1.5 text-left transition ${
                           isSelected
-                            ? "border-amber-300 bg-amber-500/20 text-[#FFF3D1] shadow-sm"
-                            : "border-white/15 bg-[#10161F]/90 text-slate-300 hover:border-white/35"
+                            ? "border-[#F0D395] bg-gradient-to-b from-[#3A2E1B] to-[#1D1810] text-[#FFF7E2] ring-1 ring-[#F0D395]/50 shadow-[0_0_12px_rgba(240,211,149,0.24)]"
+                            : "border-[#46566A]/70 bg-[#10161F]/92 text-slate-300 hover:border-[#BDA06E]/70"
                         }`}
                       >
-                        {entry.isRecommended && (
-                          <span className="rounded bg-emerald-500/25 px-1 text-[9px] font-black text-emerald-300">
-                            ★추천
-                          </span>
-                        )}
-                        <span>{entry.squad.name}</span>
-                        <span className="text-[9.5px] opacity-80">
-                          {TROOP_LABELS[entry.squad.troopType]}·{entry.squad.troopsCount.toLocaleString()}
-                        </span>
+                        <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-[2px] border border-[#BDA06E]/60 bg-[#0B1017]">
+                          {portraitSrc ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={portraitSrc}
+                              alt={cmd?.general.name ?? entry.squad.name}
+                              className="h-full w-full object-cover object-top"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-[10px] font-black text-[#DFC186]">
+                              {entry.squad.name.slice(0, 2)}
+                            </div>
+                          )}
+                          {cmd && (
+                            <span className="absolute bottom-0 inset-x-0 bg-black/75 text-center font-mono text-[8.5px] font-bold text-[#F0D395]">
+                              Lv.{cmd.level}
+                            </span>
+                          )}
+                        </div>
+                        <div className="min-w-[84px]">
+                          <div className="flex items-center gap-1">
+                            <span className="truncate text-[10.5px] font-black">{entry.squad.name}</span>
+                            {entry.isRecommended && (
+                              <span className="rounded bg-emerald-500/25 px-1 text-[8.5px] font-black text-emerald-300">
+                                ★추천
+                              </span>
+                            )}
+                          </div>
+                          <div className="font-mono text-[9.5px] text-[#DFC186]">
+                            {TROOP_LABELS[entry.squad.troopType]} {entry.squad.troopsCount.toLocaleString()}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-1">
+                            <div className="h-1 w-12 overflow-hidden rounded-full bg-[#0A0F16]">
+                              <div
+                                className={`h-full ${stamina >= 40 ? "bg-emerald-400" : "bg-rose-400"}`}
+                                style={{ width: `${stamina}%` }}
+                              />
+                            </div>
+                            <span className="font-mono text-[8.5px] text-emerald-300/90">체{stamina}</span>
+                          </div>
+                        </div>
                       </button>
                     );
                   })}
