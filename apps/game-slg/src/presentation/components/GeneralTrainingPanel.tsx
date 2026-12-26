@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BookMarked, BookOpen, Crown, Plus, RotateCcw, Sparkles, Sword, Wind } from "lucide-react";
+import { BookMarked, BookOpen, Crown, RotateCcw, Sparkles, Sword, Wind } from "lucide-react";
 import type {
   EquipmentSlot,
+  GeneralEntity,
   PlayerEntity,
   PlayerEquipmentEntity,
   PlayerGeneralEntity,
@@ -19,7 +20,20 @@ import {
 import { soundEngine } from "../assets/sound-engine";
 import { EQUIPMENT_SLOT_META, formatEquipmentStats } from "./EquipmentSlotBadges";
 import { GeneralTacticSlotsCard } from "./GeneralTacticSlotsCard";
+import { GeneralTrainingHeaderAndStats } from "./GeneralTrainingHeaderAndStats";
 import { TacticsHeroCard } from "./TacticsHeroCard";
+
+const FACTION_TABS: ReadonlyArray<{
+  readonly id: "ALL" | GeneralEntity["faction"];
+  readonly label: string;
+  readonly dot: string;
+}> = [
+  { id: "ALL", label: "전체", dot: "bg-[#DFC186]" },
+  { id: "SHU", label: "촉", dot: "bg-emerald-400" },
+  { id: "WEI", label: "위", dot: "bg-sky-400" },
+  { id: "WU", label: "오", dot: "bg-rose-400" },
+  { id: "QUN", label: "군", dot: "bg-violet-400" },
+];
 
 interface GeneralTrainingPanelProps {
   readonly player: PlayerEntity;
@@ -69,7 +83,16 @@ export function GeneralTrainingPanel({
     generals[0] ??
     null;
   const [selectedPgId, setSelectedPgId] = useState<string>(initialPg?.id ?? "");
-  const current = generals.find((pg) => pg.id === selectedPgId) ?? generals[0] ?? null;
+  const [factionFilter, setFactionFilter] = useState<"ALL" | GeneralEntity["faction"]>("ALL");
+  const filteredGenerals = useMemo(
+    () =>
+      factionFilter === "ALL"
+        ? generals
+        : generals.filter((pg) => pg.general.faction === factionFilter),
+    [generals, factionFilter]
+  );
+  const current =
+    generals.find((pg) => pg.id === selectedPgId) ?? filteredGenerals[0] ?? generals[0] ?? null;
 
   const [tactic1, setTactic1] = useState<string>(current?.equippedTactic1 ?? "");
   const [tactic2, setTactic2] = useState<string>(current?.equippedTactic2 ?? "");
@@ -77,7 +100,6 @@ export function GeneralTrainingPanel({
   const [addIntellect, setAddIntellect] = useState(0);
   const [addLeadership, setAddLeadership] = useState(0);
   const [addSpeed, setAddSpeed] = useState(0);
-  const [swapTargetPgId, setSwapTargetPgId] = useState<string>("");
 
   const generalNameById = useMemo(
     () => new Map(generals.map((pg) => [pg.id, pg.general.name])),
@@ -150,61 +172,79 @@ export function GeneralTrainingPanel({
         </button>
       </div>
 
-      {/* 보유 장수 빠른 선택 바 */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
-        {generals.map((pg) => (
-          <button
-            key={pg.id}
-            type="button"
-            onClick={() => selectHero(pg)}
-            className={`shrink-0 rounded-[2px] border px-2.5 py-1 text-[11px] font-bold transition ${
-              pg.id === current.id
-                ? "tactics-btn-gold border-[#E8CFA0]"
-                : "border-[#4A5B6E] bg-[#161E27] text-[#C4D0DC] hover:border-[#BDA06E]"
-            }`}
-          >
-            Lv.{pg.level} {pg.general.name}
-          </button>
-        ))}
-      </div>
-
-      {/* 《천하결전》 무장 레벨 무손실 치환 (0손실 교환) */}
-      {onSwapGeneralLevels && generals.length >= 2 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-emerald-400/35 bg-emerald-950/25 px-2.5 py-1.5 text-[11px]">
-          <span className="font-bold text-emerald-200">
-            🔄 무손실 레벨 치환: <strong className="text-amber-200">Lv.{current.level} {current.general.name}</strong> ↔
-          </span>
-          <div className="flex items-center gap-1.5">
-            <select
-              value={swapTargetPgId}
-              onChange={(e) => setSwapTargetPgId(e.target.value)}
-              className="rounded-[2px] border border-[#4A5B6E] bg-[#161E27] px-2 py-1 text-[11px] text-[#EFE7D6]"
-            >
-              <option value="">치환 대상 무장 선택</option>
-              {generals
-                .filter((pg) => pg.id !== current.id)
-                .map((pg) => (
-                  <option key={pg.id} value={pg.id}>
-                    Lv.{pg.level} {pg.general.name}
-                  </option>
-                ))}
-            </select>
-            <button
-              type="button"
-              disabled={!swapTargetPgId || isPending}
-              onClick={() => {
-                if (!swapTargetPgId) return;
-                soundEngine.playFanfare(false);
-                onSwapGeneralLevels(current.id, swapTargetPgId);
-                setSwapTargetPgId("");
-              }}
-              className="rounded-[2px] border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-black text-emerald-100 hover:bg-emerald-500/35 disabled:opacity-40"
-            >
-              0손실 치환
-            </button>
-          </div>
+      {/* 《삼국지: 천하결전》 진영 퀵 필터 + 보유 장수 빠른 선택 바 */}
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center gap-1">
+          {FACTION_TABS.map((tab) => {
+            const count =
+              tab.id === "ALL"
+                ? generals.length
+                : generals.filter((pg) => pg.general.faction === tab.id).length;
+            const active = factionFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setFactionFilter(tab.id);
+                }}
+                className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[10.5px] font-bold transition ${
+                  active
+                    ? "border-[#E8CFA0] bg-[#DFC186] text-[#1A1308]"
+                    : "border-[#4A5B6E]/70 bg-[#161E27] text-[#C4D0DC] hover:border-[#BDA06E]"
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${active ? "bg-[#1A1308]" : tab.dot}`} />
+                {tab.label}
+                <span className={`font-mono text-[9.5px] ${active ? "text-[#1A1308]/80" : "text-[#8FA2B6]"}`}>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
         </div>
-      )}
+
+        <div className="flex gap-1.5 overflow-x-auto pb-1">
+          {filteredGenerals.length === 0 ? (
+            <span className="py-1 text-[11px] text-[#8FA2B6]">해당 진영 보유 무장이 없습니다.</span>
+          ) : (
+            filteredGenerals.map((pg) => {
+              const pts = getGeneralStatPoints({
+                level: pg.level,
+                stars: pg.stars,
+                bonusMight: pg.bonusMight ?? 0,
+                bonusIntellect: pg.bonusIntellect ?? 0,
+                bonusLeadership: pg.bonusLeadership ?? 0,
+                bonusSpeed: pg.bonusSpeed ?? 0,
+              }).remainingPoints;
+              const facDot =
+                FACTION_TABS.find((t) => t.id === pg.general.faction)?.dot ?? "bg-[#DFC186]";
+              return (
+                <button
+                  key={pg.id}
+                  type="button"
+                  onClick={() => selectHero(pg)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-[2px] border px-2.5 py-1 text-[11px] font-bold transition ${
+                    pg.id === current.id
+                      ? "tactics-btn-gold border-[#E8CFA0]"
+                      : "border-[#4A5B6E] bg-[#161E27] text-[#C4D0DC] hover:border-[#BDA06E]"
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${facDot}`} />
+                  Lv.{pg.level} {pg.general.name}
+                  {pts > 0 && (
+                    <span
+                      title={`잔여 배점 ${pts}pt`}
+                      className="h-1.5 w-1.5 rounded-full bg-emerald-400"
+                    />
+                  )}
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
 
       {/* 선택 장수 상세 육성 보드 */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
@@ -258,7 +298,84 @@ export function GeneralTrainingPanel({
           )}
         </div>
 
-        <div className="space-y-3 sm:col-span-8">
+        <div className="space-y-2.5 sm:col-span-8">
+          {/* 《삼국지: 천하결전》 1초 요약 헤더 + 체력/EXP + 무손실 치환 토글 + 2×2 기본 속성·배점 */}
+          <GeneralTrainingHeaderAndStats
+            current={current}
+            generals={generals}
+            equipBonus={equipBonus}
+            availPts={availPts}
+            addMight={addMight}
+            addIntellect={addIntellect}
+            addLeadership={addLeadership}
+            addSpeed={addSpeed}
+            isPending={isPending}
+            onChangeAddMight={setAddMight}
+            onChangeAddIntellect={setAddIntellect}
+            onChangeAddLeadership={setAddLeadership}
+            onChangeAddSpeed={setAddSpeed}
+            onSwapGeneralLevels={onSwapGeneralLevels}
+            onAutoAllocate={() => {
+              if (availPts <= 0) return;
+              const g = current.general;
+              if (g.intellect >= g.might + 5 && g.intellect >= g.leadership) {
+                setAddIntellect((v) => v + availPts);
+              } else if (g.leadership >= g.might && g.leadership >= g.intellect) {
+                setAddLeadership((v) => v + availPts);
+              } else {
+                setAddMight((v) => v + availPts);
+              }
+            }}
+          />
+
+          {/* 전법 1클릭 정석 자동 추천 + 동전 무료 초기화 (战法一键推荐 · 铜币重置) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-amber-400/40 bg-amber-950/25 px-2.5 py-1.5 text-[11px]">
+            <span className="font-bold text-amber-200">
+              ⚡ 전법 감부 편의 (추천 자동 세팅 · 0손실 무료 초기화)
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => {
+                  soundEngine.playClick();
+                  const rec = getGeneralBuildProfile(current.general).bestTactics;
+                  setTactic1(rec[0] ?? "");
+                  setTactic2(rec[1] ?? "");
+                }}
+                className="rounded-[2px] border border-amber-300/70 bg-amber-500/20 px-2 py-0.5 text-[10.5px] font-black text-amber-100 hover:bg-amber-500/35 disabled:opacity-40"
+              >
+                ✨ 정석 전법 1클릭 세팅
+              </button>
+              <button
+                type="button"
+                disabled={isPending || (!tactic1 && !tactic2 && pendingAdd === 0)}
+                onClick={() => {
+                  soundEngine.playClick();
+                  setTactic1("");
+                  setTactic2("");
+                  setAddMight(0);
+                  setAddIntellect(0);
+                  setAddLeadership(0);
+                  setAddSpeed(0);
+                }}
+                className="rounded-[2px] border border-sky-400/60 bg-sky-950/60 px-2 py-0.5 text-[10.5px] font-bold text-sky-200 hover:bg-sky-900/75 disabled:opacity-40"
+              >
+                ♻️ 전법 무료 초기화
+              </button>
+            </div>
+          </div>
+
+          {/* 무장 상세 소개 + 1 고유 전법 + 2 보조 전법 슬롯 & 정답 시너지 판정 */}
+          <GeneralTacticSlotsCard
+            current={current}
+            tactic1={tactic1}
+            tactic2={tactic2}
+            onChangeTactic1={setTactic1}
+            onChangeTactic2={setTactic2}
+            onOpenTacticsCodex={onOpenTacticsCodex}
+          />
+
           {/* 보물 3슬롯 (무기 · 명마 · 병서) 실전 장착 */}
           <div className="space-y-2 rounded-[2px] border border-[#BDA06E]/45 bg-[#151C24] p-3">
             <div className="flex items-center justify-between text-xs">
@@ -358,119 +475,6 @@ export function GeneralTrainingPanel({
                   </div>
                 );
               })}
-            </div>
-          </div>
-
-          {/* Sprint 35: 전법 1클릭 정석 자동 추천 + 동전 무료 초기화 (战法一键推荐 · 铜币重置) */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-amber-400/40 bg-amber-950/25 px-2.5 py-1.5 text-[11px]">
-            <span className="font-bold text-amber-200">
-              ⚡ 전법 감부 편의 (추천 자동 세팅 · 0손실 무료 초기화)
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={() => {
-                  soundEngine.playClick();
-                  const rec = getGeneralBuildProfile(current.general).bestTactics;
-                  setTactic1(rec[0] ?? "");
-                  setTactic2(rec[1] ?? "");
-                }}
-                className="rounded-[2px] border border-amber-300/70 bg-amber-500/20 px-2 py-0.5 text-[10.5px] font-black text-amber-100 hover:bg-amber-500/35 disabled:opacity-40"
-              >
-                ✨ 정석 전법 1클릭 세팅
-              </button>
-              <button
-                type="button"
-                disabled={isPending || (!tactic1 && !tactic2 && pendingAdd === 0)}
-                onClick={() => {
-                  soundEngine.playClick();
-                  setTactic1("");
-                  setTactic2("");
-                  setAddMight(0);
-                  setAddIntellect(0);
-                  setAddLeadership(0);
-                  setAddSpeed(0);
-                }}
-                className="rounded-[2px] border border-sky-400/60 bg-sky-950/60 px-2 py-0.5 text-[10.5px] font-bold text-sky-200 hover:bg-sky-900/75 disabled:opacity-40"
-              >
-                ♻️ 전법 무료 초기화
-              </button>
-            </div>
-          </div>
-
-          {/* 무장 상세 소개 + 1 고유 전법 + 2 보조 전법 슬롯 & 정답 시너지 판정 */}
-          <GeneralTacticSlotsCard
-            current={current}
-            tactic1={tactic1}
-            tactic2={tactic2}
-            onChangeTactic1={setTactic1}
-            onChangeTactic2={setTactic2}
-            onOpenTacticsCodex={onOpenTacticsCodex}
-          />
-
-          {/* 자유 능력치 포인트 배분 */}
-          <div className="space-y-2 rounded-[2px] border border-[#4A5B6E]/60 bg-[#151C24] p-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-[#DFC186]">자유 스탯 배분 (레벨업/각성 보상)</span>
-              <span className="font-mono text-xs font-bold text-emerald-300">남은 포인트 {availPts}pt</span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              {[
-                {
-                  label: "무력",
-                  base: current.general.might,
-                  bonus: current.bonusMight ?? 0,
-                  eq: equipBonus.mightBonus,
-                  add: addMight,
-                  set: setAddMight,
-                },
-                {
-                  label: "지력",
-                  base: current.general.intellect,
-                  bonus: current.bonusIntellect ?? 0,
-                  eq: equipBonus.intellectBonus,
-                  add: addIntellect,
-                  set: setAddIntellect,
-                },
-                {
-                  label: "통솔",
-                  base: current.general.leadership,
-                  bonus: current.bonusLeadership ?? 0,
-                  eq: equipBonus.leadershipBonus,
-                  add: addLeadership,
-                  set: setAddLeadership,
-                },
-                {
-                  label: "속도",
-                  base: current.general.speed,
-                  bonus: current.bonusSpeed ?? 0,
-                  eq: equipBonus.speedBonus,
-                  add: addSpeed,
-                  set: setAddSpeed,
-                },
-              ].map((s) => (
-                <div
-                  key={s.label}
-                  className="flex items-center justify-between rounded-[2px] border border-[#3E4C5C] bg-[#1B232D] px-2.5 py-1.5"
-                >
-                  <div>
-                    <span className="text-[#AEB9C6]">{s.label} </span>
-                    <span className="font-mono font-bold text-[#FFF7E2]">{s.base + s.bonus}</span>
-                    {s.eq > 0 && <span className="ml-1 font-mono text-[10px] text-[#DFC186]">+{s.eq}</span>}
-                    {s.add > 0 && <span className="ml-1 font-mono text-emerald-300">+{s.add}</span>}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={availPts <= 0}
-                    onClick={() => s.set((v) => v + 1)}
-                    className="flex h-5 w-5 items-center justify-center rounded-[2px] border border-[#DFC186]/70 bg-[#2D271C] text-[#F0D395] hover:bg-[#3D3526] disabled:opacity-35"
-                  >
-                    <Plus className="h-3 w-3" />
-                  </button>
-                </div>
-              ))}
             </div>
           </div>
 
