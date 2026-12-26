@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CheckCheck, Flame, ScrollText, Share2, Star, X } from "lucide-react";
+import { CheckCheck, Flame, MapPin, ScrollText, Search, Share2, Star, X } from "lucide-react";
 import type {
   BattleReportEntity,
   CityEntity,
@@ -21,6 +21,7 @@ interface BattleReportModalProps {
   readonly cities?: ReadonlyArray<CityEntity>;
   readonly onShareReportToAllianceChat?: (report: BattleReportEntity) => void;
   readonly onOpenSquadTraining?: () => void;
+  readonly onJumpToCoord?: (q: number, r: number) => void;
   readonly onClose: () => void;
 }
 
@@ -62,10 +63,12 @@ export function BattleReportModal({
   cities = [],
   onShareReportToAllianceChat,
   onOpenSquadTraining,
+  onJumpToCoord,
   onClose,
 }: BattleReportModalProps) {
   const [selectedId, setSelectedId] = useState<string>(reports[0]?.id ?? "");
   const [filterTab, setFilterTab] = useState<ReportFilterTab>("ALL");
+  const [searchQuery, setSearchQuery] = useState<string>("");
   const [starredIds, setStarredIds] = useState<Set<string>>(() => loadIdSet(STARRED_STORAGE_KEY));
   const [readIds, setReadIds] = useState<Set<string>>(() => {
     const saved = loadIdSet(READ_STORAGE_KEY);
@@ -77,11 +80,20 @@ export function BattleReportModal({
   const inboxMetrics = useMemo(() => computeBattleInboxMetrics(reports), [reports]);
 
   const filteredReports = useMemo(() => {
-    if (filterTab === "VICTORY") return reports.filter((r) => r.outcome === "VICTORY");
-    if (filterTab === "NON_WIN") return reports.filter((r) => r.outcome !== "VICTORY");
-    if (filterTab === "STARRED") return reports.filter((r) => starredIds.has(r.id));
-    return reports;
-  }, [reports, filterTab, starredIds]);
+    let list = reports;
+    if (filterTab === "VICTORY") list = list.filter((r) => r.outcome === "VICTORY");
+    else if (filterTab === "NON_WIN") list = list.filter((r) => r.outcome !== "VICTORY");
+    else if (filterTab === "STARRED") list = list.filter((r) => starredIds.has(r.id));
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((r) => {
+      const coord = `${r.targetQ},${r.targetR}`;
+      return (
+        r.summary.toLowerCase().includes(q) ||
+        coord.includes(q)
+      );
+    });
+  }, [reports, filterTab, starredIds, searchQuery]);
 
   const selected =
     filteredReports.find((r) => r.id === selectedId) ??
@@ -219,7 +231,18 @@ export function BattleReportModal({
                     <strong className="text-rose-200">{inboxMetrics.totalLosses.toLocaleString()}</strong>
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[#9EB0C4]" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="전보·좌표 검색"
+                      aria-label="전보 검색"
+                      className="w-28 rounded-[2px] border border-[#546477]/80 bg-[#0E141D]/85 py-0.5 pl-6 pr-2 text-[10.5px] text-[#F2F6FA] placeholder-[#8A9DB2] focus:border-[#E8CFA0] focus:outline-none sm:w-36"
+                    />
+                  </div>
                   {filterChips.map((chip) => {
                     const active = filterTab === chip.id;
                     return (
@@ -425,11 +448,27 @@ export function BattleReportModal({
                       )}
                     </div>
 
-                    {/* 즐겨찾기 + 채팅 전보 공유 액션 바 */}
+                    {/* 즐겨찾기 + 좌표 이동 + 채팅 전보 공유 액션 바 */}
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-sky-400/45 bg-sky-950/35 px-3 py-1.5 text-[11px]">
-                      <span className="font-mono text-sky-200">
-                        좌표 ({selected.targetQ}, {selected.targetR}) 전보
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-sky-200">
+                          좌표 ({selected.targetQ}, {selected.targetR}) 전보
+                        </span>
+                        {onJumpToCoord && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playClick();
+                              onJumpToCoord(selected.targetQ, selected.targetR);
+                              onClose();
+                            }}
+                            className="inline-flex items-center gap-1 rounded border border-emerald-400/60 bg-emerald-950/75 px-2 py-0.5 text-[10px] font-black text-emerald-200 transition hover:bg-emerald-900"
+                          >
+                            <MapPin className="h-3 w-3" />
+                            위치 보기
+                          </button>
+                        )}
+                      </div>
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"

@@ -25,6 +25,7 @@ import {
 } from "@/domain/services/s1-province-map";
 import { soundEngine } from "../assets/sound-engine";
 import { ATLAS_FILTER_OPTIONS, type AtlasFilterKey } from "../canvas/map-zoom-lod";
+import { AtlasResourceFinderCard } from "./AtlasResourceFinderCard";
 import { WorldAtlasDominanceBar } from "./WorldAtlasDominanceBar";
 
 export { ATLAS_FILTER_OPTIONS, type AtlasFilterKey };
@@ -684,6 +685,13 @@ export function WorldAtlasModal({
                   );
                 })}
               </div>
+              <AtlasResourceFinderCard
+                tiles={tiles}
+                myPlayer={myPlayer}
+                mapSize={mapSize}
+                onJumpToCoord={onJumpToCoord}
+                onClose={onClose}
+              />
             </div>
 
             <div className="mt-3 space-y-1.5 border-t border-slate-700/70 pt-2 text-[10px] text-slate-400">
