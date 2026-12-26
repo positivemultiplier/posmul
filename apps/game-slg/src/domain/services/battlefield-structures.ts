@@ -11,7 +11,13 @@ export type TacticalStructureKind =
   | "KEYPOINT"
   | "ARROW_TOWER"
   | "CHEVAUX"
-  | "PLAYER_FORT";
+  | "PLAYER_FORT"
+  | "CATAPULT"
+  | "FIRE_ZONE"
+  | "AMBUSH_TRAP"
+  | "HEAL_TENT"
+  | "SUPPLY_DEPOT"
+  | "VANGUARD_BANNER";
 
 export type TacticalStructureOwner = "NEUTRAL" | "MINE" | "ENEMY";
 

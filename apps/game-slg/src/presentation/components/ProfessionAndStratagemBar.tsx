@@ -9,14 +9,21 @@ import {
   type PersonalStratagemId,
   type SlgProfessionId,
 } from "@/domain/services/pioneering-rules";
+import {
+  getFieldSkillsForProfession,
+  type ProfessionFieldSkillId,
+} from "@/domain/services/profession-field-skills";
 import { soundEngine } from "../assets/sound-engine";
 
 interface ProfessionAndStratagemBarProps {
   readonly professionId: SlgProfessionId | null;
   readonly stratagemCharges: Readonly<Record<PersonalStratagemId, number>>;
   readonly chargeBoostActive: boolean;
+  readonly targetCoord: { readonly q: number; readonly r: number };
+  readonly fieldSkillCooldowns: Readonly<Record<string, number>>;
   readonly onSelectProfession: (id: SlgProfessionId) => void;
   readonly onUseStratagem: (id: PersonalStratagemId) => void;
+  readonly onCastFieldSkill: (id: ProfessionFieldSkillId) => void;
 }
 
 /**
@@ -26,12 +33,17 @@ export function ProfessionAndStratagemBar({
   professionId,
   stratagemCharges,
   chargeBoostActive,
+  targetCoord,
+  fieldSkillCooldowns,
   onSelectProfession,
   onUseStratagem,
+  onCastFieldSkill,
 }: ProfessionAndStratagemBarProps) {
   const [openProfessionModal, setOpenProfessionModal] = useState(false);
   const [openStratagemMenu, setOpenStratagemMenu] = useState(false);
+  const [openFieldSkillMenu, setOpenFieldSkillMenu] = useState(false);
   const activeProf = getProfessionById(professionId);
+  const fieldSkills = getFieldSkillsForProfession(professionId);
   const totalChargesLeft = PERSONAL_STRATAGEMS.reduce(
     (sum, st) => sum + (stratagemCharges[st.id] ?? st.maxDailyCharges),
     0
@@ -64,6 +76,7 @@ export function ProfessionAndStratagemBar({
             type="button"
             onClick={() => {
               soundEngine.playClick();
+              setOpenFieldSkillMenu(false);
               setOpenStratagemMenu((prev) => !prev);
             }}
             className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-black shadow-lg backdrop-blur-sm transition ${
@@ -81,7 +94,82 @@ export function ProfessionAndStratagemBar({
               {totalChargesLeft}
             </span>
           </button>
+
+          {/* 6대 직업 2.5D 전장 직접 시전 알약 */}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setOpenStratagemMenu(false);
+              if (!activeProf) {
+                setOpenProfessionModal(true);
+                return;
+              }
+              setOpenFieldSkillMenu((prev) => !prev);
+            }}
+            className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-black shadow-lg backdrop-blur-sm transition ${
+              openFieldSkillMenu
+                ? "border-sky-300 bg-sky-950/92 text-sky-100"
+                : "border-sky-400/55 bg-stone-950/88 text-sky-100 hover:border-sky-300/85"
+            }`}
+            title="선택한 직업의 2.5D 전장 스킬·구조물 직접 시전"
+          >
+            <span>🎯</span>
+            <span>직업 시전</span>
+          </button>
         </div>
+
+        {/* 6대 직업 2.5D 전장 직접 시전 팝오버 */}
+        {openFieldSkillMenu && activeProf && (
+          <div className="flex w-[270px] flex-col gap-1.5 rounded-xl border border-sky-400/45 bg-stone-950/95 p-2 shadow-2xl backdrop-blur-md">
+            <div className="flex items-center justify-between border-b border-white/10 pb-1 text-[10px]">
+              <span className="font-black text-sky-200">
+                {activeProf.icon} {activeProf.name} 전장 시전
+              </span>
+              <span className="font-mono text-amber-300">
+                목표 ({targetCoord.q},{targetCoord.r})
+              </span>
+            </div>
+            {fieldSkills.map((sk) => {
+              const lastMs = fieldSkillCooldowns[sk.id] ?? 0;
+              const remainSec = lastMs > 0 ? Math.max(0, Math.ceil((lastMs + sk.cooldownSec * 1000 - Date.now()) / 1000)) : 0;
+              const costParts = [
+                sk.cost.food > 0 ? `식량 ${sk.cost.food}` : null,
+                sk.cost.wood > 0 ? `목재 ${sk.cost.wood}` : null,
+                sk.cost.iron > 0 ? `철광 ${sk.cost.iron}` : null,
+                sk.cost.stone > 0 ? `석재 ${sk.cost.stone}` : null,
+              ].filter(Boolean).join(" · ");
+              return (
+                <button
+                  key={sk.id}
+                  type="button"
+                  disabled={remainSec > 0}
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onCastFieldSkill(sk.id);
+                    setOpenFieldSkillMenu(false);
+                  }}
+                  className={`flex flex-col rounded-lg border px-2 py-1.5 text-left transition ${
+                    remainSec > 0
+                      ? "cursor-not-allowed border-white/10 bg-stone-900/50 text-stone-500"
+                      : "border-sky-400/35 bg-sky-950/35 text-stone-100 hover:border-amber-300/70 hover:bg-sky-900/50"
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[11px] font-black">
+                    <span>
+                      {sk.icon} {sk.name}
+                    </span>
+                    <span className="font-mono text-[9.5px] text-amber-300">
+                      {remainSec > 0 ? `${remainSec}초 대기` : `${sk.cooldownSec}초 쿨`}
+                    </span>
+                  </div>
+                  <span className="mt-0.5 text-[10px] text-stone-300">{sk.shortDesc}</span>
+                  <span className="mt-0.5 text-[9.5px] text-sky-300">{costParts}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* 펼쳤을 때만 표시되는 5종 개인 계책 팝오버 */}
         {openStratagemMenu && (

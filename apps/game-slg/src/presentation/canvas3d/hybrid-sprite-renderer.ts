@@ -911,26 +911,60 @@ export function renderHybridSpriteLayer(
       const groundY = q.south.y;
 
       ctx.save();
-      // 1) Range / Supply Aura Ring
-      if (st.kind === "ARROW_TOWER" && st.rangeTiles > 0) {
+      // 1) Range / Supply / Profession Field Skill Aura Ring
+      if ((st.kind === "ARROW_TOWER" || st.kind === "CATAPULT" || st.kind === "FIRE_ZONE" || st.kind === "AMBUSH_TRAP" || st.kind === "VANGUARD_BANNER") && st.rangeTiles > 0) {
         const rx = tileW * (st.rangeTiles + 0.35);
         const ry = tileH * (st.rangeTiles + 0.35);
+        const auraStroke =
+          st.kind === "CATAPULT"
+            ? "rgba(245, 158, 11, 0.78)"
+            : st.kind === "FIRE_ZONE"
+              ? "rgba(251, 113, 133, 0.85)"
+              : st.kind === "AMBUSH_TRAP"
+                ? "rgba(192, 132, 252, 0.78)"
+                : st.kind === "VANGUARD_BANNER"
+                  ? "rgba(96, 165, 250, 0.78)"
+                  : isMine
+                    ? "rgba(56, 189, 248, 0.72)"
+                    : "rgba(248, 113, 113, 0.65)";
+        const auraFill =
+          st.kind === "CATAPULT"
+            ? "rgba(245, 158, 11, 0.09)"
+            : st.kind === "FIRE_ZONE"
+              ? "rgba(249, 115, 22, 0.16)"
+              : st.kind === "AMBUSH_TRAP"
+                ? "rgba(168, 85, 247, 0.10)"
+                : st.kind === "VANGUARD_BANNER"
+                  ? "rgba(59, 130, 246, 0.09)"
+                  : isMine
+                    ? "rgba(14, 165, 233, 0.07)"
+                    : "rgba(225, 29, 72, 0.08)";
         ctx.setLineDash([5, 4]);
-        ctx.strokeStyle = "rgba(248, 113, 113, 0.65)";
-        ctx.fillStyle = "rgba(225, 29, 72, 0.08)";
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = auraStroke;
+        ctx.fillStyle = auraFill;
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.setLineDash([]);
-      } else if (isMine && st.supplyRadius > 0 && showSupplyRange) {
+      } else if (isMine && st.supplyRadius > 0 && (showSupplyRange || st.kind === "HEAL_TENT" || st.kind === "SUPPLY_DEPOT")) {
         const rx = tileW * (st.supplyRadius + 0.2);
         const ry = tileH * (st.supplyRadius + 0.2);
         ctx.setLineDash([6, 5]);
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
-        ctx.fillStyle = "rgba(14, 165, 233, 0.05)";
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle =
+          st.kind === "HEAL_TENT"
+            ? "rgba(52, 211, 153, 0.72)"
+            : st.kind === "SUPPLY_DEPOT"
+              ? "rgba(251, 191, 36, 0.72)"
+              : "rgba(56, 189, 248, 0.55)";
+        ctx.fillStyle =
+          st.kind === "HEAL_TENT"
+            ? "rgba(16, 185, 129, 0.09)"
+            : st.kind === "SUPPLY_DEPOT"
+              ? "rgba(245, 158, 11, 0.08)"
+              : "rgba(14, 165, 233, 0.05)";
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -982,7 +1016,19 @@ export function renderHybridSpriteLayer(
             ? "🏹"
             : st.kind === "CHEVAUX"
               ? "🚧"
-              : "⛺";
+              : st.kind === "CATAPULT"
+                ? "🪨"
+                : st.kind === "FIRE_ZONE"
+                  ? "🔥"
+                  : st.kind === "AMBUSH_TRAP"
+                    ? "🪤"
+                    : st.kind === "HEAL_TENT"
+                      ? "💚"
+                      : st.kind === "SUPPLY_DEPOT"
+                        ? "📦"
+                        : st.kind === "VANGUARD_BANNER"
+                          ? "🚩"
+                          : "⛺";
       const label = `${icon} ${st.name}${isMine ? " · 아군" : ""}`;
       ctx.font = "700 10.5px system-ui, -apple-system, sans-serif";
       const textW = ctx.measureText(label).width;
@@ -990,11 +1036,20 @@ export function renderHybridSpriteLayer(
       const boxH = 17;
       const bx = cx - boxW * 0.5;
       const by = groundY + 3;
-      ctx.fillStyle = isMine
-        ? "rgba(3, 105, 161, 0.92)"
-        : isEnemy
-          ? "rgba(136, 19, 55, 0.92)"
-          : "rgba(120, 53, 15, 0.92)";
+      ctx.fillStyle =
+        st.kind === "FIRE_ZONE"
+          ? "rgba(194, 65, 12, 0.94)"
+          : st.kind === "HEAL_TENT"
+            ? "rgba(6, 95, 70, 0.94)"
+            : st.kind === "SUPPLY_DEPOT" || st.kind === "CATAPULT"
+              ? "rgba(146, 64, 14, 0.94)"
+              : st.kind === "AMBUSH_TRAP"
+                ? "rgba(88, 28, 135, 0.94)"
+                : isMine
+                  ? "rgba(3, 105, 161, 0.92)"
+                  : isEnemy
+                    ? "rgba(136, 19, 55, 0.92)"
+                    : "rgba(120, 53, 15, 0.92)";
       ctx.strokeStyle = strokeColor;
       ctx.lineWidth = 1;
       ctx.beginPath();

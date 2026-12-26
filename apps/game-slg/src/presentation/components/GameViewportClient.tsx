@@ -310,6 +310,10 @@ import {
   type PersonalStratagemId,
   type SlgProfessionId,
 } from "@/domain/services/pioneering-rules";
+import {
+  castProfessionFieldSkill,
+  type ProfessionFieldSkillId,
+} from "@/domain/services/profession-field-skills";
 import { generateDeterministicGarrisonInfo } from "@/domain/services/slg-depth-systems";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { ProfessionAndStratagemBar } from "./ProfessionAndStratagemBar";
@@ -1181,6 +1185,7 @@ export function GameViewportClient({
     }
     return null;
   });
+  const [fieldSkillCooldowns, setFieldSkillCooldowns] = useState<Readonly<Record<string, number>>>({});
   const [stratagemCharges, setStratagemCharges] = useState<Record<PersonalStratagemId, number>>({
     SPY: 3,
     CHARGE: 2,
@@ -1802,6 +1807,73 @@ export function GameViewportClient({
       soundEngine.playClick();
       showToast("ok", `🕵️ 첩자 무료 정찰 완료! ${summaries.join(" · ")}`);
     }
+  };
+
+  const handleCastProfessionFieldSkill = (skillId: ProfessionFieldSkillId) => {
+    const nowMs = Date.now();
+    const homeQ = relocationState.homeCoord.q;
+    const homeR = relocationState.homeCoord.r;
+    const target = selectedCoord ?? { q: Math.min(119, homeQ + 2), r: homeR };
+    const curRes = season1Snapshot.myPlayer?.resources ?? snapshot.myPlayer?.resources;
+    if (!curRes) return;
+    const result = castProfessionFieldSkill({
+      professionId,
+      skillId,
+      targetQ: target.q,
+      targetR: target.r,
+      resources: {
+        food: curRes.food,
+        wood: curRes.wood,
+        iron: curRes.iron,
+        stone: curRes.stone,
+      },
+      lastCastAtMs: fieldSkillCooldowns[skillId] ?? 0,
+      nowMs,
+      mapSize: 120,
+    });
+    if (!result.ok) {
+      showToast("err", result.toastMessage);
+      return;
+    }
+    setFieldSkillCooldowns((prev) => ({ ...prev, [skillId]: nowMs }));
+    setLoopResourceDelta((prev) => ({
+      food: prev.food + result.resourceDelta.food,
+      wood: prev.wood + result.resourceDelta.wood,
+      iron: prev.iron + result.resourceDelta.iron,
+      stone: prev.stone + result.resourceDelta.stone,
+    }));
+    if (result.spawnedStructure) {
+      const spawned = result.spawnedStructure;
+      setTacticalStructures((prev) => [...prev, spawned]);
+      setFocusCoord({ q: target.q, r: target.r, nonce: nowMs });
+    }
+    if (result.troopBonus > 0) {
+      setSnapshot((prev) => {
+        if (prev.mySquads.length === 0) return prev;
+        const nextSquads = prev.mySquads.map((sq, idx) =>
+          idx === 0 ? { ...sq, troopsCount: Math.min(sq.maxTroops, sq.troopsCount + result.troopBonus) } : sq
+        );
+        return { ...prev, mySquads: nextSquads };
+      });
+    }
+    if (result.activateChargeBoost) {
+      setChargeBoostActive(true);
+    }
+    setLocalFloatingTexts((curr) => [
+      ...curr.filter((ft) => ft.endMs > nowMs),
+      {
+        id: `prof-skill-${nowMs}-${skillId}`,
+        q: target.q,
+        r: target.r,
+        text: result.floatingText,
+        color: result.skill.floatingColor,
+        startMs: nowMs,
+        endMs: nowMs + 2800,
+      },
+    ]);
+    setServerHeatScore((prev) => prev + 420_000);
+    soundEngine.playWarDrum();
+    showToast("ok", result.toastMessage);
   };
 
   const refreshWorld = useCallback(async () => {
@@ -4143,8 +4215,11 @@ export function GameViewportClient({
             professionId={professionId}
             stratagemCharges={stratagemCharges}
             chargeBoostActive={chargeBoostActive}
+            targetCoord={selectedCoord ?? { q: Math.min(119, relocationState.homeCoord.q + 2), r: relocationState.homeCoord.r }}
+            fieldSkillCooldowns={fieldSkillCooldowns}
             onSelectProfession={handleSelectProfession}
             onUseStratagem={handleUseStratagem}
+            onCastFieldSkill={handleCastProfessionFieldSkill}
           />
           <ServerHeatPill heatScore={serverHeatScore} />
           <SoloSparringDirectorPanel
