@@ -18,24 +18,30 @@ export interface TileGarrisonPreset {
   readonly defenderLineup: string;
   readonly troopType: TroopType;
   readonly counterTroop: TroopType;
-  /** 수비군 편성 난이도 보정 계수 (EASY 0.90x · NORMAL 1.00x · HARD 1.12x) */
+  /** 수비군 편성 난이도 보정 계수 (EASY 0.88~0.90x · NORMAL 1.00x · HARD 1.12~1.15x) */
   readonly powerModifier: number;
   readonly tacticalTip: string;
+  /** 공식 카페 #1352/#4556 기반 추천 개척 조합 */
+  readonly recommendedDeck: string;
+  /** 공식 카페 #4556 기반 권장 개척 레벨 */
+  readonly recommendedLevel: string;
 }
 
 const TILE_GARRISON_PRESETS: ReadonlyArray<TileGarrisonPreset> = [
-  // Lv.4~6 중급 개척지
+  // Lv.4~6 중급 개척지 (공식 카페 #4556 W1 난이도표 반영 · 쉬움/보통/어려움 3분할 균등)
   {
-    id: "MID_EASY_DENG",
+    id: "MID_EASY_WENPING",
     minLevel: 4,
     maxLevel: 6,
     difficulty: "EASY",
-    difficultyLabel: "쉬움 · 개척 추천",
-    defenderLineup: "둔전 수비대 (창병 주력)",
+    difficultyLabel: "쉬움 · 첫 개척 추천",
+    defenderLineup: "문빙·동습·유엽 (창병 주력)",
     troopType: "SPEAR",
     counterTroop: "ARCHER",
     powerModifier: 0.9,
-    tacticalTip: "화력이 낮아 궁병 선제 타격 시 예비병 손실이 가장 적습니다.",
+    tacticalTip: "화력이 낮아 궁병 선제 타격 시 예비병 손실이 가장 적은 첫 개척 표적입니다.",
+    recommendedDeck: "원소·채문희·동탁 (또는 손대성)",
+    recommendedLevel: "Lv.10~17 (내성 우선 권장)",
   },
   {
     id: "MID_NORMAL_ZANG",
@@ -43,11 +49,13 @@ const TILE_GARRISON_PRESETS: ReadonlyArray<TileGarrisonPreset> = [
     maxLevel: 6,
     difficulty: "NORMAL",
     difficultyLabel: "보통",
-    defenderLineup: "변경 수비군 (방패병 주력)",
+    defenderLineup: "조진·공융·장만성 (방패병 주력)",
     troopType: "SHIELD",
     counterTroop: "CAVALRY",
     powerModifier: 1.0,
     tacticalTip: "방어력이 준수하므로 기병 돌파로 빠르게 정리하는 것이 유리합니다.",
+    recommendedDeck: "원소·채문희·동탁",
+    recommendedLevel: "Lv.11~18",
   },
   {
     id: "MID_HARD_CAVALRY",
@@ -55,24 +63,42 @@ const TILE_GARRISON_PRESETS: ReadonlyArray<TileGarrisonPreset> = [
     maxLevel: 6,
     difficulty: "HARD",
     difficultyLabel: "어려움 · 우회 권장",
-    defenderLineup: "서량 유격기 (기병 돌격)",
+    defenderLineup: "황개·조진·장만성 (기병 돌격)",
     troopType: "CAVALRY",
     counterTroop: "SPEAR",
     powerModifier: 1.12,
     tacticalTip: "초반 폭딜로 예비병이 크게 갈릴 수 있어 창병 상성 확보 후 공략하세요.",
+    recommendedDeck: "원소·채문희·동탁 (창병 상성)",
+    recommendedLevel: "Lv.12~18 (우회 권장)",
   },
-  // Lv.7~10 고급 개척지
+  // Lv.7~10 고급 개척지 (공식 카페 #4556 W1 난이도표 반영)
   {
     id: "HIGH_EASY_LOGISTICS",
     minLevel: 7,
     maxLevel: 10,
     difficulty: "EASY",
-    difficultyLabel: "쉬움 · 개척 추천",
-    defenderLineup: "등애·곽도 수비진 (창병)",
+    difficultyLabel: "쉬움 · 첫 개척 추천",
+    defenderLineup: "등애·곽도·진무 (창병)",
     troopType: "SPEAR",
     counterTroop: "ARCHER",
     powerModifier: 0.9,
-    tacticalTip: "고레벨 토지 중 손실이 가장 적은 핵심 개척 표적입니다.",
+    tacticalTip: "고레벨 토지 중 손실이 가장 적은 핵심 첫 개척 표적입니다.",
+    recommendedDeck: "좌자·전풍·장녕",
+    recommendedLevel: "Lv.21~27",
+  },
+  {
+    id: "HIGH_EASY_CHENGPU",
+    minLevel: 7,
+    maxLevel: 10,
+    difficulty: "EASY",
+    difficultyLabel: "쉬움 · 개척 추천",
+    defenderLineup: "정보·정봉·장흠 (창병)",
+    troopType: "SPEAR",
+    counterTroop: "ARCHER",
+    powerModifier: 0.9,
+    tacticalTip: "연속 폭딜이 약해 고레벨 자원지 안정 파밍에 적합합니다.",
+    recommendedDeck: "좌자·전풍·장녕",
+    recommendedLevel: "Lv.21~27",
   },
   {
     id: "HIGH_NORMAL_MIXED",
@@ -80,11 +106,13 @@ const TILE_GARRISON_PRESETS: ReadonlyArray<TileGarrisonPreset> = [
     maxLevel: 10,
     difficulty: "NORMAL",
     difficultyLabel: "보통",
-    defenderLineup: "장합·정보 정예진 (방패병)",
+    defenderLineup: "장합·정보·우금 (방패병)",
     troopType: "SHIELD",
     counterTroop: "CAVALRY",
     powerModifier: 1.0,
     tacticalTip: "회합이 길어지므로 병법 해금(Lv.20) 및 보물 장착 후 도전을 권장합니다.",
+    recommendedDeck: "좌자·전풍·장녕",
+    recommendedLevel: "Lv.22~28",
   },
   {
     id: "HIGH_HARD_ELITE",
@@ -92,11 +120,13 @@ const TILE_GARRISON_PRESETS: ReadonlyArray<TileGarrisonPreset> = [
     maxLevel: 10,
     difficulty: "HARD",
     difficultyLabel: "어려움 · 우회 권장",
-    defenderLineup: "장비·손상향 맹공진 (궁병)",
+    defenderLineup: "조인·손견·손상향 (궁병)",
     troopType: "ARCHER",
     counterTroop: "SHIELD",
     powerModifier: 1.12,
     tacticalTip: "전복 위험이 높은 강적 조합입니다. 방패병·예비병 여유를 확인하세요.",
+    recommendedDeck: "좌자·전풍·장녕 (방패 상성)",
+    recommendedLevel: "Lv.24~29 (우회 권장)",
   },
   {
     id: "HIGH_HARD_CONTROL",
@@ -104,11 +134,13 @@ const TILE_GARRISON_PRESETS: ReadonlyArray<TileGarrisonPreset> = [
     maxLevel: 10,
     difficulty: "HARD",
     difficultyLabel: "어려움 · 우회 권장",
-    defenderLineup: "여몽·초선 제어진 (기병)",
+    defenderLineup: "감녕·장합·황월영 (기병)",
     troopType: "CAVALRY",
     counterTroop: "SPEAR",
     powerModifier: 1.12,
-    tacticalTip: "상태이상 제어가 까다로워 초반 랭킹전에서는 우회 개척을 추천합니다.",
+    tacticalTip: "치명타·제어가 까다로워 초반 랭킹전에서는 우회 개척을 추천합니다.",
+    recommendedDeck: "좌자·전풍·장녕 (창병 상성)",
+    recommendedLevel: "Lv.24~29 (우회 권장)",
   },
 ];
 
@@ -124,6 +156,8 @@ const LOW_LEVEL_GARRISON_PRESETS: ReadonlyArray<TileGarrisonPreset> = [
     counterTroop: "ARCHER",
     powerModifier: 0.88,
     tacticalTip: "편성이 느슨해 초반 저레벨 부대로도 피해가 가장 적습니다.",
+    recommendedDeck: "손책·대교·서성 (손대성 기형진)",
+    recommendedLevel: "Lv.3~8",
   },
   {
     id: "LOW_NORMAL_GARRISON",
@@ -136,6 +170,8 @@ const LOW_LEVEL_GARRISON_PRESETS: ReadonlyArray<TileGarrisonPreset> = [
     counterTroop: "CAVALRY",
     powerModifier: 1.0,
     tacticalTip: "표준 수비 편제입니다. 기병 상성을 맞추면 안정적으로 제압합니다.",
+    recommendedDeck: "손책·대교·서성 (손대성 기형진)",
+    recommendedLevel: "Lv.5~9",
   },
   {
     id: "LOW_HARD_SCOUT",
@@ -148,6 +184,8 @@ const LOW_LEVEL_GARRISON_PRESETS: ReadonlyArray<TileGarrisonPreset> = [
     counterTroop: "SPEAR",
     powerModifier: 1.15,
     tacticalTip: "동급 토지 중 화력이 강합니다. 창병 상성이 없으면 쉬운 토지 우회를 권장합니다.",
+    recommendedDeck: "손책·대교·서성 (창병 상성)",
+    recommendedLevel: "Lv.6~10 (우회 권장)",
   },
 ];
 
@@ -170,7 +208,7 @@ export function resolveTileGarrisonPreset(params: {
 }
 
 /**
- * Sprint 40: Lv.1~10 전 구간 토지별 상이 난이도(쉬움 0.88~0.90x · 보통 1.00x · 어려움 1.12~1.15x) 반환
+ * Sprint 40/41: Lv.1~10 전 구간 토지별 상이 난이도(쉬움 0.88~0.90x · 보통 1.00x · 어려움 1.12~1.15x) 반환
  */
 export function resolveAnyTileGarrisonProfile(params: {
   readonly q: number;
@@ -182,6 +220,12 @@ export function resolveAnyTileGarrisonProfile(params: {
   const lv = Math.max(1, Math.min(3, Math.round(params.resourceLevel || 1)));
   const hash = Math.abs(params.q * 73856093 ^ params.r * 19349663 ^ lv * 2654435761);
   return LOW_LEVEL_GARRISON_PRESETS[hash % LOW_LEVEL_GARRISON_PRESETS.length] ?? LOW_LEVEL_GARRISON_PRESETS[0]!;
+}
+
+/** 공식 카페 #1352 토지 레벨별 번영도 보너스 (공터 50, Lv.1~12 레벨×100) */
+export function getTileProsperityBonus(resourceLevel: number): number {
+  const lv = Math.max(0, Math.min(12, Math.round(resourceLevel || 0)));
+  return lv === 0 ? 50 : lv * 100;
 }
 
 export type ReserveRiskLevel = "SAFE" | "CAUTION" | "CRITICAL";

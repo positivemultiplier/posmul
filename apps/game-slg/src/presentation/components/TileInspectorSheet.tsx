@@ -68,7 +68,8 @@ import {
 } from "@/domain/services/scheduled-siege-policy";
 import {
   evaluateReserveTroopRisk,
-  resolveTileGarrisonPreset,
+  getTileProsperityBonus,
+  resolveAnyTileGarrisonProfile,
 } from "@/domain/services/tile-defender-tiers";
 import { soundEngine } from "../assets/sound-engine";
 import { getTerritoryStyle } from "../canvas/territory-palette";
@@ -201,6 +202,7 @@ export function TileInspectorSheet({
   } | null>(null);
   // 삼국지: 천하결전 2단계 슬림 퀵메뉴 (기본 QUICK 1줄 버튼 → 출진/도로/축성 클릭 시 상세 패널 펼침)
   const [actionPanel, setActionPanel] = useState<"QUICK" | "DISPATCH" | "ROAD" | "FORTIFY">("QUICK");
+  const [showGarrisonInfo, setShowGarrisonInfo] = useState(false);
   // 천하결전식 예약 공성 (로컬 스토리지 유지 + 카운트다운 00:00 시 자동 출진)
   const [siegePickerOpen, setSiegePickerOpen] = useState(false);
   const [siegeDelaySec, setSiegeDelaySec] = useState<number>(180);
@@ -216,6 +218,7 @@ export function TileInspectorSheet({
 
   useEffect(() => {
     setActionPanel("QUICK");
+    setShowGarrisonInfo(false);
     setSiegePickerOpen(false);
   }, [tile.q, tile.r]);
 
@@ -295,7 +298,7 @@ export function TileInspectorSheet({
     () =>
       city || occupyingHomeOwner
         ? null
-        : resolveTileGarrisonPreset({ q: tile.q, r: tile.r, resourceLevel: tile.resourceLevel }),
+        : resolveAnyTileGarrisonProfile({ q: tile.q, r: tile.r, resourceLevel: tile.resourceLevel }),
     [city, occupyingHomeOwner, tile.q, tile.r, tile.resourceLevel]
   );
 
@@ -594,24 +597,27 @@ export function TileInspectorSheet({
             {tile.buildingType === "BARRICADE" && <span className="rounded-[2px] border border-indigo-400/50 bg-indigo-950/60 px-1.5 py-0.5 text-[10px] font-bold text-indigo-200">거마책</span>}
             {tile.buildingType === "TUNTIAN" && <span className="rounded-[2px] border border-emerald-400/50 bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">둔전</span>}
             {garrisonPreset && !isMyTile && !isAllyTile && (
-              <span
-                className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-bold ${
-                  garrisonPreset.difficulty === "EASY"
-                    ? "border-emerald-400/60 bg-emerald-950/70 text-emerald-200"
-                    : garrisonPreset.difficulty === "HARD"
-                      ? "border-rose-400/60 bg-rose-950/70 text-rose-200"
-                      : "border-amber-400/50 bg-amber-950/60 text-amber-200"
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setShowGarrisonInfo((v) => !v);
+                }}
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-black transition ${
+                  showGarrisonInfo || isScouted
+                    ? "border-amber-300 bg-amber-500/25 text-amber-100"
+                    : "border-amber-400/60 bg-amber-950/65 text-amber-200 hover:bg-amber-900/80"
                 }`}
               >
-                {garrisonPreset.difficultyLabel}
-              </span>
+                ⓘ {showGarrisonInfo ? "수비군 숨기기" : "수비군 정보"}
+              </button>
             )}
           </div>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[#AEB9C6]">
             <span>
               {occupyingHomeOwner
                 ? `${occupyingHomeOwner.nickname} · 예비병 ${occupyingHomeOwner.reserveTroops.toLocaleString()} · 군왕전 Lv.${occupyingHomeOwner.buildings.hall ?? 1}`
-                : `${owner ? owner.nickname : "무주지"} · 수비 ${effectiveDefenderPower.toLocaleString()}`}
+                : `${owner ? owner.nickname : "무주지"} · 수비 ${garrisonInfo.garrisonPower.toLocaleString()}`}
             </span>
             {!occupyingHomeOwner && formatTileHourlyYield(tile) && (
               <span className="rounded-[2px] border border-emerald-400/35 bg-emerald-950/55 px-1.5 py-0.2 font-mono text-[10px] font-bold text-emerald-200">
@@ -619,10 +625,32 @@ export function TileInspectorSheet({
               </span>
             )}
           </p>
-          {garrisonPreset && !isMyTile && !isAllyTile && (!isFoggedTarget || isScouted) && (
-            <p className="mt-0.5 text-[10.5px] text-[#C8D4E0]">
-              수비 편성: <strong className="text-[#F0D395]">{garrisonPreset.defenderLineup}</strong> · 추천 상성 {TROOP_LABELS[garrisonPreset.counterTroop]} — {garrisonPreset.tacticalTip}
-            </p>
+          {garrisonPreset && !isMyTile && !isAllyTile && (showGarrisonInfo || isScouted) && (
+            <div className="mt-1.5 space-y-1 rounded-[2px] border border-amber-400/50 bg-[#121822]/95 px-2.5 py-2 text-[11px] text-[#C8D4E0]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-black ${
+                    garrisonPreset.difficulty === "EASY"
+                      ? "border-emerald-400/65 bg-emerald-950/75 text-emerald-200"
+                      : garrisonPreset.difficulty === "HARD"
+                        ? "border-rose-400/65 bg-rose-950/75 text-rose-200"
+                        : "border-amber-400/55 bg-amber-950/65 text-amber-200"
+                  }`}
+                >
+                  {garrisonPreset.difficultyLabel} ({Math.round(garrisonPreset.powerModifier * 100)}%)
+                </span>
+                <span className="font-semibold text-amber-200">
+                  번영도 +{getTileProsperityBonus(tile.resourceLevel)}
+                </span>
+              </div>
+              <p>
+                수비 편성: <strong className="text-[#F0D395]">{garrisonPreset.defenderLineup}</strong> · 추천 상성 <strong className="text-emerald-300">{TROOP_LABELS[garrisonPreset.counterTroop]}</strong>
+              </p>
+              <p className="text-[10.5px] text-sky-200">
+                추천 개척: <strong className="text-sky-100">{garrisonPreset.recommendedDeck}</strong> · {garrisonPreset.recommendedLevel}
+              </p>
+              <p className="text-[10.5px] text-[#AEB9C6]">{garrisonPreset.tacticalTip}</p>
+            </div>
           )}
           {/* 주성 이전(부지 건설 / 이전 실행) 및 재기 원클릭 바 */}
           {myPlayer && !city && tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && (

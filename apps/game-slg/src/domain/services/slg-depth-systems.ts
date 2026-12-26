@@ -7,7 +7,7 @@ import type {
 } from "../entities/game-models";
 import { HexCoord } from "../value-objects/hex-coord";
 import type { TroopType } from "../value-objects/troop-type";
-import { resolveTileGarrisonPreset } from "./tile-defender-tiers";
+import { resolveAnyTileGarrisonProfile } from "./tile-defender-tiers";
 
 /** 정찰 보고 유효 시간 (24시간) */
 export const SCOUT_VALID_MS = 24 * 60 * 60 * 1000;
@@ -44,7 +44,7 @@ export function getRecommendedCounterTroop(defenderTroop: TroopType): TroopType 
   }
 }
 
-/** 타일 좌표 + 시즌 ID 기반으로 결정론적 수비군 병종·장수명·카운터 정보 산출 */
+/** 타일 좌표 + 시즌 ID 기반으로 결정론적 수비군 병종·장수명·난이도 보정 전력·카운터 정보 산출 */
 export function generateDeterministicGarrisonInfo(params: {
   readonly seasonId: string;
   readonly tile: HexTileEntity;
@@ -58,18 +58,23 @@ export function generateDeterministicGarrisonInfo(params: {
   const absHash = Math.abs(hash);
   const preset = tile.cityId
     ? null
-    : resolveTileGarrisonPreset({ q: tile.q, r: tile.r, resourceLevel: tile.resourceLevel });
+    : resolveAnyTileGarrisonProfile({ q: tile.q, r: tile.r, resourceLevel: tile.resourceLevel });
   const troopType: TroopType = tile.cityId
     ? "SHIELD"
     : preset?.troopType ?? SCOUT_TROOPS[absHash % SCOUT_TROOPS.length] ?? "SPEAR";
   const defenderName = tile.cityId
     ? "성채 근위 수비군"
-    : `Lv.${tile.resourceLevel} ${DEFENDER_NAMES[absHash % DEFENDER_NAMES.length] ?? "토지 수비대"}`;
+    : preset
+      ? `Lv.${tile.resourceLevel} ${preset.defenderLineup}`
+      : `Lv.${tile.resourceLevel} ${DEFENDER_NAMES[absHash % DEFENDER_NAMES.length] ?? "토지 수비대"}`;
+  const scaledPower = preset
+    ? Math.max(80, Math.round(tile.garrisonPower * preset.powerModifier))
+    : Math.max(80, tile.garrisonPower);
 
   return {
     troopType,
     defenderName,
-    garrisonPower: Math.max(80, tile.garrisonPower),
+    garrisonPower: scaledPower,
     counterTroop: getRecommendedCounterTroop(troopType),
     scoutedAt: nowIso,
   };

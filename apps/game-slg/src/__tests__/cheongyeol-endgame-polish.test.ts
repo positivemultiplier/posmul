@@ -5,11 +5,16 @@ import {
   SHORTCUT_LEGEND_ITEMS,
   toggleReadabilityMode,
 } from "../domain/services/cheongyeol-endgame-polish";
-import { resolveAnyTileGarrisonProfile } from "../domain/services/tile-defender-tiers";
+import {
+  getTileProsperityBonus,
+  resolveAnyTileGarrisonProfile,
+} from "../domain/services/tile-defender-tiers";
+import { generateDeterministicGarrisonInfo } from "../domain/services/slg-depth-systems";
 import {
   CASTLE_INNER_LAND_PLOTS,
   getInnerLandGarrisonSpec,
 } from "../domain/services/castle-inner-land-policy";
+import type { HexTileEntity } from "../domain/entities/game-models";
 
 describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
   it("전장 단축키가 정상 매핑되고 입력창·조합키·인증 차단 시 안전하게 무시된다", () => {
@@ -130,5 +135,34 @@ describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
     }
     expect(innerDiffs.size).toBe(3);
     expect(innerTroops.size).toBe(3);
+  });
+
+  it("Sprint 41: 공식 카페 #1352/#4556 토지 난이도 배율이 실제 전투 수비군 전력과 번영도에 반영된다", () => {
+    expect(getTileProsperityBonus(0)).toBe(50);
+    expect(getTileProsperityBonus(5)).toBe(500);
+    expect(getTileProsperityBonus(12)).toBe(1200);
+
+    const powers = new Set<number>();
+    for (let q = 1; q <= 25; q++) {
+      const tile = {
+        id: `t-${q}`,
+        seasonId: "s1",
+        q,
+        r: q + 5,
+        terrain: "FARM",
+        resourceLevel: 5,
+        ownerPlayerId: null,
+        cityId: null,
+        garrisonPower: 1000,
+        isRoad: false,
+      } as unknown as HexTileEntity;
+      const info = generateDeterministicGarrisonInfo({ seasonId: "s1", tile });
+      const profile = resolveAnyTileGarrisonProfile({ q, r: q + 5, resourceLevel: 5 });
+      expect(info.garrisonPower).toBe(Math.round(1000 * profile.powerModifier));
+      expect(profile.recommendedDeck.length).toBeGreaterThan(0);
+      expect(profile.recommendedLevel.length).toBeGreaterThan(0);
+      powers.add(info.garrisonPower);
+    }
+    expect(powers.size).toBe(3);
   });
 });

@@ -39,7 +39,10 @@ import {
 } from "@/domain/services/pioneering-rules";
 import { buildAutoPaveRouteSummary } from "@/domain/services/cheongyeol-qol-depth";
 import { estimateBattleOdds } from "@/domain/services/synergy-and-formation";
-import { resolveAnyTileGarrisonProfile } from "@/domain/services/tile-defender-tiers";
+import {
+  getTileProsperityBonus,
+  resolveAnyTileGarrisonProfile,
+} from "@/domain/services/tile-defender-tiers";
 import { TROOP_LABELS, TROOP_SPEED_FACTOR } from "@/domain/value-objects/troop-type";
 import {
   evaluateSupplyLineEffect,
@@ -136,7 +139,10 @@ export function EmptyTileQuickOverlay({
     difficultyLabel: garrisonProfile.difficultyLabel,
     powerModifier: garrisonProfile.powerModifier,
     tacticalTip: garrisonProfile.tacticalTip,
+    recommendedDeck: garrisonProfile.recommendedDeck,
+    recommendedLevel: garrisonProfile.recommendedLevel,
   };
+  const prosperityBonus = getTileProsperityBonus(tile.resourceLevel);
   const rankedSquads = useMemo(
     () => rankSquadsForTarget(dispatchableSquads, defenderBrief.troopType),
     [dispatchableSquads, defenderBrief.troopType]
@@ -228,7 +234,7 @@ export function EmptyTileQuickOverlay({
         officialSupply.damageMultiplier *
         lowTroop.damageMultiplier
     );
-    const effectiveDefTotal = odds.effectiveDefenderPower * garrisonSquads;
+    const effectiveDefTotal = Math.round(odds.effectiveDefenderPower * garrisonProfile.powerModifier) * garrisonSquads;
     const plans = predictMarchRoutePlans({
       distanceTiles: dist,
       attackerTroops: activeSquad.troopsCount,
@@ -381,8 +387,16 @@ export function EmptyTileQuickOverlay({
                 <div className="font-bold text-[#FFF3D1]">
                   수비 편제: {defenderBrief.unitName} ({TROOP_LABELS[defenderBrief.troopType]})
                 </div>
-                <div className="text-[11px] font-semibold text-emerald-300">
-                  약점 병종: {TROOP_LABELS[defenderBrief.weakAgainst]} 유리 (+20%)
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px]">
+                  <span className="font-semibold text-emerald-300">
+                    약점 병종: {TROOP_LABELS[defenderBrief.weakAgainst]} (+20%)
+                  </span>
+                  <span className="font-semibold text-amber-200">
+                    번영도 +{prosperityBonus}
+                  </span>
+                </div>
+                <div className="text-[10.5px] text-sky-200">
+                  추천 개척: <strong className="text-sky-100">{defenderBrief.recommendedDeck}</strong> · {defenderBrief.recommendedLevel}
                 </div>
                 <p className="text-[10.5px] leading-snug text-[#B8C7D9]">{defenderBrief.tacticalTip}</p>
               </div>
