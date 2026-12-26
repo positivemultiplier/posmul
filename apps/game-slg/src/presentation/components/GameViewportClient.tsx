@@ -4729,7 +4729,8 @@ export function GameViewportClient({
           <LeftRailIconsHud
             hasPlayer={Boolean(snapshot.myPlayer)}
             welfareBadgeCount={
-              guestPlay.incomingEnemyMarches.filter((m) => m.status === "INCOMING").length
+              (snapshot.myPlayer?.mailbox?.filter((m) => !m.claimed).length ?? 0) +
+              (snapshot.myPlayer && snapshot.myPlayer.lastCheckinDate !== new Date().toISOString().slice(0, 10) ? 1 : 0)
             }
             chronicleBadgeCount={chronicleBadgeCount}
             isCastleOpen={modal === "CASTLE"}
@@ -4753,6 +4754,10 @@ export function GameViewportClient({
             }}
             onOpenFormation={() => setModal("MARCH_FORMATION")}
             onOpenArenaStrategist={() => handleOpenArenaStrategist("ARENA")}
+            onOpenWelfare={() => {
+              setSelectedCoord(null);
+              setModal("WELFARE");
+            }}
             onOpenEvents={() => setModal("EVENTS")}
             onOpenAlliancePolicy={() => setModal("ALLIANCE")}
             onOpenCommunityLounge={() => {

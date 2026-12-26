@@ -5,6 +5,7 @@ import {
   Compass,
   Flame,
   Gift,
+  Mail,
   Package,
   Shield,
   ShieldCheck,
@@ -34,6 +35,7 @@ interface LeftRailIconsHudProps {
   readonly onOpenFormation: () => void;
   readonly onOpenArenaStrategist?: () => void;
   readonly onOpenEvents: () => void;
+  readonly onOpenWelfare?: () => void;
   readonly onOpenAlliancePolicy?: () => void;
   readonly onOpenCommunityLounge?: () => void;
   readonly onOpenCosmetics?: () => void;
@@ -96,6 +98,7 @@ export function LeftRailIconsHud({
   onOpenFormation,
   onOpenArenaStrategist,
   onOpenEvents,
+  onOpenWelfare,
   onToggleReturnOrExitCastle,
 }: LeftRailIconsHudProps) {
   const effectiveMode: "RETURN" | "INNER_CASTLE" | "EXIT_CASTLE" =
@@ -131,10 +134,23 @@ export function LeftRailIconsHud({
       label: "이벤트",
       title: "이벤트",
       icon: Gift,
-      badge: welfareBadgeCount,
+      badge: 0,
       accent: "border-amber-400/60 text-amber-200",
       onClick: onOpenEvents,
     },
+    ...(hasPlayer && onOpenWelfare
+      ? [
+          {
+            id: "welfare",
+            label: "서신·복지",
+            title: "패업 복지함 · 7일 출석 · 서신함 · 전공 상점 · 면전패",
+            icon: Mail,
+            badge: welfareBadgeCount,
+            accent: "border-emerald-400/65 text-emerald-200",
+            onClick: onOpenWelfare,
+          },
+        ]
+      : []),
     ...(hasPlayer && roleMeta && onOpenProfessionSkill
       ? [
           {

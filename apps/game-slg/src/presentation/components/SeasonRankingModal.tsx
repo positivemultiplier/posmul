@@ -155,10 +155,10 @@ export function SeasonRankingModal({
           className="relative border-b border-[#BDA06E]/45 bg-cover bg-center"
           style={{ backgroundImage: "url('/assets/scenes/chronicle-luoyang-bg.jpg')" }}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#0C111A]/78 via-[#141B27]/42 to-[#1D1510]/68 px-4 py-3">
-            <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-[#0C111A]/78 via-[#141B27]/42 to-[#1D1510]/68 px-4 py-3">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
               <div className="flex items-center gap-1.5">
-                <Trophy className="h-4 w-4 text-[#F0D395]" />
+                <Trophy className="h-4 w-4 shrink-0 text-[#F0D395]" />
                 <h2 className="text-sm font-black text-[#FFF4DC] drop-shadow">
                   중원 패권 명예의 전당 · {season.name}
                 </h2>
@@ -196,7 +196,7 @@ export function SeasonRankingModal({
               type="button"
               onClick={onClose}
               aria-label="닫기"
-              className="rounded border border-[#BDA06E]/35 bg-black/50 p-1 text-[#E5CFA0] hover:bg-[#2B3746] hover:text-white"
+              className="shrink-0 rounded border border-[#BDA06E]/35 bg-black/50 p-1 text-[#E5CFA0] hover:bg-[#2B3746] hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>

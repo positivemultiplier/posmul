@@ -44,8 +44,20 @@ export function WorldAtlasDominanceBar({
       if (c.ownerAllianceId) {
         const ally = alliancesById.get(c.ownerAllianceId);
         key = `ally:${c.ownerAllianceId}`;
-        name = ally?.name ?? "동맹 세력";
-        color = ally?.bannerColor ?? "#38BDF8";
+        const lowerId = c.ownerAllianceId.toLowerCase();
+        if (ally) {
+          name = ally.name;
+          color = ally.bannerColor ?? "#38BDF8";
+        } else if (lowerId.includes("blue") || lowerId.includes("청")) {
+          name = "청진영 연맹";
+          color = "#38BDF8";
+        } else if (lowerId.includes("red") || lowerId.includes("홍")) {
+          name = "홍진영 연맹";
+          color = "#F43F5E";
+        } else {
+          name = `연맹 (${c.ownerAllianceId.slice(0, 6)})`;
+          color = "#A78BFA";
+        }
       } else if (c.ownerPlayerId) {
         const p = playersById.get(c.ownerPlayerId);
         key = p?.factionType === "USER" ? "user" : `ai:${c.ownerPlayerId}`;
