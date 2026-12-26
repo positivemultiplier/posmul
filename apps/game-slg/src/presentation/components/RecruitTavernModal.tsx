@@ -366,10 +366,10 @@ export function RecruitTavernModal({
           </div>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
           {tab === "SUMMON" ? (
             <>
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+              <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-12">
                 {/* 좌측 8대 뽑기팩 선택 리스트 (상시 3종 + 패업 해금 5종) */}
                 <GachaBannerSidebar
                   permanentBanners={permanentBanners}
@@ -389,7 +389,7 @@ export function RecruitTavernModal({
                 {/* 우측 2:3 AAA 무장 쇼케이스 & 수묵·황금 등용관 키비주얼 배경 */}
                 {showcaseGeneral && (
                   <div
-                    className={`relative overflow-hidden rounded-[2px] border border-[#BDA06E]/55 bg-gradient-to-br ${activeBanner.accentClass} p-4 lg:col-span-8`}
+                    className={`relative overflow-hidden rounded-[2px] border border-[#BDA06E]/55 bg-gradient-to-br ${activeBanner.accentClass} p-3 lg:col-span-8`}
                   >
                     <div
                       aria-hidden="true"
@@ -528,7 +528,7 @@ export function RecruitTavernModal({
 
               {/* 20칸 천장 게이지 + 게임산업법 확률표 */}
               <div
-                className={`rounded-[2px] border p-3 transition-colors ${
+                className={`rounded-[2px] border p-2.5 transition-colors ${
                   isPityNear
                     ? "border-amber-400/75 bg-gradient-to-r from-[#231A0D] via-[#1B1710] to-[#151B23] shadow-[0_0_24px_rgba(245,158,11,0.18)]"
                     : "border-[#4A5B6E]/60 bg-[#151B23]"

@@ -125,6 +125,7 @@ export function AllianceModal({
   const [name, setName] = useState("");
   const [tag, setTag] = useState("");
   const [color, setColor] = useState(BANNER_COLORS[0] ?? "#2E8B75");
+  const [allianceTab, setAllianceTab] = useState<"WAR" | "MEMBERS" | "CITY" | "DIPLOMACY">("WAR");
   const nowMs = useSharedNowMs(1000);
   const readySquads = mySquads.filter((s) => s.status !== "MARCHING" && s.troopsCount >= 100);
   const [selectedRallySquadId, setSelectedRallySquadId] = useState<string>(readySquads[0]?.id ?? "");
@@ -204,67 +205,143 @@ export function AllianceModal({
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
       <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
-        <div className="flex items-center justify-between border-b border-bronze-500/30 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <Flag className="h-5 w-5 text-imperial-gold" />
-            <div>
-              <h2 className="text-base font-bold text-imperial-gold">동맹 · 합동 공성</h2>
-              <p className="text-[11px] text-bronze-300">
-                연맹원의 영토를 징검다리(연지)로 공유하고, 성채 수성 시 [연맹명 + 공성 MVP]로 기부 확정!
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-bronze-300 hover:bg-ink-800 hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="flex-1 space-y-4 overflow-y-auto p-4">
-          {myAlliance ? (
-            <>
-            <div className="rounded-xl border border-imperial-gold/45 bg-imperial-gold/10 p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className="flex h-9 w-9 items-center justify-center rounded-lg text-xs font-black text-white shadow"
-                    style={{ backgroundColor: myAlliance.bannerColor }}
-                  >
-                    {myAlliance.tag}
-                  </span>
-                  <div>
-                    <h3 className="text-base font-bold text-white">{myAlliance.name}</h3>
-                    <p className="text-xs text-bronze-300">
-                      연맹원 {myAlliance.memberCount}명 · 누적 기부 실적{" "}
+        {/* 《삼국지: 천하결전》 동맹 군영·성채 키비주얼 헤더 */}
+        <div className="relative overflow-hidden border-b border-[#BDA06E]/45 px-4 py-3">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-45"
+            style={{ backgroundImage: "url('/assets/scenes/alliance-warroom-bg.jpg')" }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0D131C]/90 via-[#0D131C]/70 to-[#0D131C]/88"
+          />
+          <div className="relative z-10 flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              {myAlliance ? (
+                <span
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[2px] border border-[#E8CFA0]/75 text-xs font-black text-white shadow-lg"
+                  style={{ backgroundColor: myAlliance.bannerColor }}
+                >
+                  {myAlliance.tag}
+                </span>
+              ) : (
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[2px] border border-[#DFC186]/60 bg-[#231D14]">
+                  <Flag className="h-5 w-5 text-[#F0D395]" />
+                </span>
+              )}
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-black tracking-wide text-[#FFF7E2]">
+                    {myAlliance ? myAlliance.name : "동맹 본부 · 합동 공성"}
+                  </h2>
+                  {myAlliance && (
+                    <span className="rounded-[2px] border border-[#DFC186]/55 bg-[#2A2318]/90 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#F0D395]">
+                      연맹원 {myAlliance.memberCount}명 · 공헌 {allianceContributionPoints.toLocaleString()}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-[11px] text-[#CBD6E2]">
+                  {myAlliance ? (
+                    <>
+                      누적 기부 실적{" "}
                       <strong className="text-emerald-300">
                         {myAlliance.totalDonatedKrw.toLocaleString()}원
-                      </strong>
-                    </p>
-                  </div>
-                </div>
+                      </strong>{" "}
+                      · 연지(영토) 공유 · 성채 수성 시 [연맹명 + 공성 MVP] 기부 확정
+                    </>
+                  ) : (
+                    "연맹원의 영토를 징검다리(연지)로 공유하고, 성채 수성 시 [연맹명 + 공성 MVP]로 기부 확정!"
+                  )}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {myAlliance && (
                 <button
                   type="button"
                   disabled={isPending}
                   onClick={onLeave}
-                  className="flex items-center gap-1 rounded-lg border border-red-400/40 bg-red-950/50 px-2.5 py-1.5 text-xs font-bold text-red-300 hover:bg-red-900/60"
+                  className="flex items-center gap-1 rounded-[2px] border border-red-400/50 bg-red-950/75 px-2.5 py-1 text-[11px] font-bold text-red-200 hover:bg-red-900/80"
                 >
                   <LogOut className="h-3.5 w-3.5" /> 탈퇴
                 </button>
-              </div>
-              {myAlliance.notice && (
-                <p className="mt-2 rounded border border-amber-400/30 bg-ink-950/70 px-2.5 py-1 text-[11px] text-amber-100">
-                  📢 {myAlliance.notice}
-                </p>
               )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded p-1 text-[#DFC186] hover:bg-[#1E2836] hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
+          </div>
+          {myAlliance?.notice && (
+            <p className="relative z-10 mt-2 rounded-[2px] border border-amber-400/40 bg-[#0B1018]/80 px-2.5 py-1 text-[11px] text-amber-100">
+              📢 {myAlliance.notice}
+            </p>
+          )}
+        </div>
 
-            {/* 천하결전 공식 동맹 성지 건물 12종 · 보급 운송 · 숙청 경매 배당 · 원정 48h */}
-            <AllianceCityBuildingsPanel />
+        {/* 《삼국지: 천하결전》 동맹 4단 세그먼트 탭 바 */}
+        {myAlliance && (
+          <div className="grid grid-cols-4 gap-1 border-b border-[#BDA06E]/35 bg-[#121821] px-3 py-2">
+            {([
+              { id: "WAR", label: "전황 · 공성", badge: visibleRallies.length },
+              { id: "MEMBERS", label: "맹원 · 공헌", badge: rankedMembers.length },
+              { id: "CITY", label: "성채 · 기술", badge: 12 },
+              { id: "DIPLOMACY", label: "외교 · 목록", badge: alliances.length },
+            ] as const).map((t) => {
+              const active = allianceTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setAllianceTab(t.id);
+                  }}
+                  className={`flex items-center justify-center gap-1.5 rounded-[2px] border py-1.5 text-[11px] font-black transition ${
+                    active
+                      ? "border-[#F0D395] bg-[#DFC186] text-[#1A1308] shadow-[0_0_12px_rgba(223,193,134,0.28)]"
+                      : "border-[#3E4C5C]/70 bg-[#18202B] text-[#C8D4E0] hover:border-[#BDA06E] hover:text-white"
+                  }`}
+                >
+                  <span>{t.label}</span>
+                  <span
+                    className={`rounded-[2px] px-1 py-px font-mono text-[9.5px] ${
+                      active ? "bg-[#1A1308]/15 text-[#1A1308]" : "bg-[#0E141C] text-[#9EB0C4]"
+                    }`}
+                  >
+                    {t.badge}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+          {myAlliance ? (
+            <>
+            {allianceTab === "CITY" && (
+              <div className="space-y-3">
+                {/* 천하결전 공식 동맹 성지 건물 12종 · 보급 운송 · 숙청 경매 배당 · 원정 48h */}
+                <AllianceCityBuildingsPanel />
+                {onDonateTech && onUpdateNotice && (
+                  <AllianceTechPanel
+                    alliance={myAlliance}
+                    isLeader={myAlliance.leaderPlayerId === player.id}
+                    isPending={isPending}
+                    onDonateTech={onDonateTech}
+                    onUpdateNotice={onUpdateNotice}
+                  />
+                )}
+              </div>
+            )}
 
             {/* 동맹 기여 랭킹 */}
+            {allianceTab === "MEMBERS" && (
             <div className="space-y-2 rounded-xl border border-emerald-400/35 bg-ink-950/90 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-black text-emerald-300">
@@ -313,8 +390,11 @@ export function AllianceModal({
                 </p>
               </details>
             </div>
+            )}
 
-            {/* 동맹 집결 */}
+            {/* 동맹 집결 + 동맹계책 4종 (전황 · 공성 탭) */}
+            {allianceTab === "WAR" && (
+            <>
             <div className="space-y-2 rounded-xl border border-amber-400/40 bg-ink-950/90 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-black text-[#F0D395]">
@@ -561,16 +641,9 @@ export function AllianceModal({
                 </div>
               );
             })()}
-            {onDonateTech && onUpdateNotice && (
-              <AllianceTechPanel
-                alliance={myAlliance}
-                isLeader={myAlliance.leaderPlayerId === player.id}
-                isPending={isPending}
-                onDonateTech={onDonateTech}
-                onUpdateNotice={onUpdateNotice}
-              />
+            </>
             )}
-            {onSetDiplomacy && (
+            {allianceTab === "DIPLOMACY" && onSetDiplomacy && (
               <AllianceDiplomacyPanel
                 myAlliance={myAlliance}
                 otherAlliances={alliances.filter((a) => a.id !== myAlliance.id)}
@@ -642,6 +715,8 @@ export function AllianceModal({
             </form>
           )}
 
+          {(!myAlliance || allianceTab === "DIPLOMACY") && (
+          <>
           {/* 4계층 살아있는 AI 생태계 · 중립 군벌 외교 서신 */}
           <AiWarlordDiplomacyPanel
             isGuestPreview={isGuestPreview}
@@ -699,6 +774,8 @@ export function AllianceModal({
               ))
             )}
           </div>
+          </>
+          )}
         </div>
       </div>
     </div>
