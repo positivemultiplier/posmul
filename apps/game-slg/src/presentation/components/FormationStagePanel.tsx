@@ -77,13 +77,16 @@ export function FormationStagePanel({
               soundEngine.playClick();
               onSelectSlot(slotIdx as 0 | 1 | 2);
             }}
-            className={`group flex h-[74px] flex-col items-center justify-center rounded-[3px] border px-1 py-1 transition ${
+            className={`group relative flex h-[78px] flex-col items-center justify-center rounded-[3px] border px-1 py-1 transition ${
               slotIdx === 0
                 ? "border-[#E8CFA0]/85 bg-[#262015]/90 hover:border-[#FFF2CF]"
                 : "border-[#5D7086]/75 bg-[#19232F]/90 hover:border-[#DFC186]/80"
             }`}
           >
-            <div className="relative h-9 w-9 overflow-hidden rounded-full border border-[#DFC186]/80 bg-[#1E293B] shadow">
+            <span className="absolute right-1 top-0.5 rounded bg-black/70 px-1 py-px text-[7.5px] font-bold text-amber-200">
+              {row === "FRONT" ? "전열" : "후열"}
+            </span>
+            <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[#DFC186]/85 bg-[#1E293B] shadow">
               {portraitUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -91,16 +94,13 @@ export function FormationStagePanel({
                   alt={pg?.general.name ?? "무장"}
                   loading="eager"
                   decoding="async"
-                  className="h-full w-full object-cover object-[50%_15%]"
+                  className="h-full w-full scale-[1.15] object-cover object-[50%_26%]"
                 />
               ) : (
                 <span className="flex h-full w-full items-center justify-center text-[10px] font-bold text-[#9EB0C4]">
                   {pg ? pg.general.name.slice(0, 1) : "+"}
                 </span>
               )}
-              <span className="absolute bottom-0 inset-x-0 bg-black/75 text-center text-[8px] font-bold text-amber-200">
-                {row === "FRONT" ? "전열" : "후열"}
-              </span>
             </div>
             <span className="mt-0.5 max-w-full truncate text-[9px] font-bold text-[#F2E7CE]">
               {pg ? pg.general.name : slotIdx === 0 ? "주장" : `부장${slotIdx}`}

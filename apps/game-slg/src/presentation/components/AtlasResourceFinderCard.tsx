@@ -62,12 +62,12 @@ export function AtlasResourceFinderCard({
 
   return (
     <div className="mt-3 rounded border border-emerald-400/40 bg-[#0E1718] p-2">
-      <div className="mb-1.5 flex items-center justify-between">
-        <span className="flex items-center gap-1 text-[10.5px] font-black text-emerald-200">
-          <Compass className="h-3 w-3 text-emerald-300" />
-          자원지 빠른 찾기
-        </span>
-        <div className="flex gap-0.5">
+      <div className="mb-1.5 space-y-1.5">
+        <div className="flex items-center gap-1 whitespace-nowrap text-[10.5px] font-black text-emerald-200">
+          <Compass className="h-3 w-3 shrink-0 text-emerald-300" />
+          <span>자원지 빠른 찾기</span>
+        </div>
+        <div className="grid grid-cols-3 gap-1">
           {LEVEL_OPTIONS.map((lv) => (
             <button
               key={lv}
@@ -76,7 +76,7 @@ export function AtlasResourceFinderCard({
                 soundEngine.playClick();
                 setMinLevel(lv);
               }}
-              className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold transition ${
+              className={`rounded py-0.5 font-mono text-[9.5px] font-bold transition ${
                 minLevel === lv
                   ? "bg-emerald-500 text-slate-950"
                   : "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
