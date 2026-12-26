@@ -26,6 +26,7 @@ import {
 import { soundEngine } from "../assets/sound-engine";
 import { ATLAS_FILTER_OPTIONS, type AtlasFilterKey } from "../canvas/map-zoom-lod";
 import { AtlasResourceFinderCard } from "./AtlasResourceFinderCard";
+import { CombatGlossaryDrawer } from "./CombatGlossaryDrawer";
 import { WorldAtlasDominanceBar } from "./WorldAtlasDominanceBar";
 
 export { ATLAS_FILTER_OPTIONS, type AtlasFilterKey };
@@ -87,6 +88,7 @@ export function WorldAtlasModal({
   );
   const [coordQ, setCoordQ] = useState<string>(String(myPlayer?.homeQ ?? Math.floor(mapSize / 2)));
   const [coordR, setCoordR] = useState<string>(String(myPlayer?.homeR ?? Math.floor(mapSize / 2)));
+  const [pioneerGuideOpen, setPioneerGuideOpen] = useState<boolean>(false);
 
   const playersById = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
   const alliancesById = useMemo(() => new Map(alliances.map((a) => [a.id, a])), [alliances]);
@@ -364,6 +366,17 @@ export function WorldAtlasModal({
 
             <button
               type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setPioneerGuideOpen(true);
+              }}
+              className="rounded border border-emerald-400/60 bg-emerald-950/80 px-2 py-1 text-[10.5px] font-black text-emerald-100 transition hover:bg-emerald-900"
+            >
+              📊 개척표
+            </button>
+
+            <button
+              type="button"
               onClick={onClose}
               className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
               aria-label="천하지도 닫기"
@@ -373,6 +386,11 @@ export function WorldAtlasModal({
           </div>
           </div>
         </div>
+        <CombatGlossaryDrawer
+          open={pioneerGuideOpen}
+          defaultTab="PIONEER"
+          onClose={() => setPioneerGuideOpen(false)}
+        />
 
         {/* 중앙 본문: 좌측 전체 지도 + 우측 9종 필터 체크박스 */}
         <div className="grid flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 md:grid-cols-[1fr_210px]">

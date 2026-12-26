@@ -77,24 +77,26 @@ export function FormationStagePanel({
               soundEngine.playClick();
               onSelectSlot(slotIdx as 0 | 1 | 2);
             }}
-            className={`group relative flex h-[78px] flex-col items-center justify-center rounded-[3px] border px-1 py-1 transition ${
+            className={`group relative flex h-[86px] flex-col items-center justify-center gap-0.5 rounded-[3px] border px-1 py-1.5 transition ${
               slotIdx === 0
                 ? "border-[#E8CFA0]/85 bg-[#262015]/90 hover:border-[#FFF2CF]"
                 : "border-[#5D7086]/75 bg-[#19232F]/90 hover:border-[#DFC186]/80"
             }`}
           >
-            <span className="absolute right-1 top-0.5 rounded bg-black/70 px-1 py-px text-[7.5px] font-bold text-amber-200">
+            <span className="absolute right-1 top-0.5 rounded bg-black/70 px-1 py-px text-[7.5px] font-bold leading-none text-amber-200">
               {row === "FRONT" ? "전열" : "후열"}
             </span>
             <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[#DFC186]/85 bg-[#1E293B] shadow">
               {portraitUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={portraitUrl}
-                  alt={pg?.general.name ?? "무장"}
-                  loading="eager"
-                  decoding="async"
-                  className="h-full w-full scale-[1.15] object-cover object-[50%_26%]"
+                <div
+                  role="img"
+                  aria-label={pg?.general.name ?? "무장"}
+                  className="h-full w-full bg-no-repeat"
+                  style={{
+                    backgroundImage: `url("${portraitUrl}")`,
+                    backgroundPosition: "50% 24%",
+                    backgroundSize: "cover",
+                  }}
                 />
               ) : (
                 <span className="flex h-full w-full items-center justify-center text-[10px] font-bold text-[#9EB0C4]">
@@ -102,10 +104,10 @@ export function FormationStagePanel({
                 </span>
               )}
             </div>
-            <span className="mt-0.5 max-w-full truncate text-[9px] font-bold text-[#F2E7CE]">
+            <span className="max-w-full truncate text-[9.5px] font-bold leading-tight text-[#F2E7CE]">
               {pg ? pg.general.name : slotIdx === 0 ? "주장" : `부장${slotIdx}`}
             </span>
-            <span className="font-mono text-[8.5px] font-bold text-amber-300">
+            <span className="font-mono text-[8.5px] font-bold leading-none text-amber-300">
               피격률 {slotSpec.hitRatePct}%
             </span>
           </button>

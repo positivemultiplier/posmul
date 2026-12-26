@@ -18,17 +18,21 @@ import {
   W2_ENGAGEMENT_TIMELINE,
 } from "@/domain/services/cheongyeol-advanced-troops";
 import { soundEngine } from "../assets/sound-engine";
+import { PioneeringDifficultyTableTab } from "./PioneeringDifficultyTableTab";
+
+export type CombatGlossaryTabId = "ORDER" | "STATUS" | "NIGHT" | "TROOPS" | "PIONEER";
 
 interface CombatGlossaryDrawerProps {
   readonly open: boolean;
+  readonly defaultTab?: CombatGlossaryTabId;
   readonly onClose: () => void;
 }
 
 /**
- * Sprint 44: 공식 카페 #1269 (명사 해석 가이드) & #1430 코어 전투 규칙·상태이상·2단계 야간보호 사전
+ * Sprint 44 · 71: 공식 카페 #1269 · #1430 · #4556 전투 규칙·상태이상·야간보호·개척 난이도표 사전
  */
-export function CombatGlossaryDrawer({ open, onClose }: CombatGlossaryDrawerProps) {
-  const [tab, setTab] = useState<"ORDER" | "STATUS" | "NIGHT" | "TROOPS">("ORDER");
+export function CombatGlossaryDrawer({ open, defaultTab = "ORDER", onClose }: CombatGlossaryDrawerProps) {
+  const [tab, setTab] = useState<CombatGlossaryTabId>(defaultTab);
 
   if (!open) return null;
 
@@ -70,6 +74,7 @@ export function CombatGlossaryDrawer({ open, onClose }: CombatGlossaryDrawerProp
               ["STATUS", "🌀 이상 상태(11) · 버프(8)"],
               ["NIGHT", "🌙 2단계 야간보호 · 권장 레벨"],
               ["TROOPS", "🛡️ 고급 병종(8) · 전장 팁 · 0턴 공식"],
+              ["PIONEER", "📊 토지 개척 난이도표 (#4556)"],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -344,6 +349,8 @@ export function CombatGlossaryDrawer({ open, onClose }: CombatGlossaryDrawerProp
               </div>
             </div>
           )}
+
+          {tab === "PIONEER" && <PioneeringDifficultyTableTab />}
         </div>
       </div>
     </div>

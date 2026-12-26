@@ -27,7 +27,7 @@ export interface TileGarrisonPreset {
   readonly recommendedLevel: string;
 }
 
-const TILE_GARRISON_PRESETS: ReadonlyArray<TileGarrisonPreset> = [
+export const TILE_GARRISON_PRESETS: ReadonlyArray<TileGarrisonPreset> = [
   // Lv.4~6 중급 개척지 (공식 카페 #4556 W1 난이도표 반영 · 쉬움/보통/어려움 3분할 균등)
   {
     id: "MID_EASY_WENPING",
