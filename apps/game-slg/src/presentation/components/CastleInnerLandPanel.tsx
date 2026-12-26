@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowRightLeft, Film, Shield, Sparkles, Sprout, Swords, Trophy } from "lucide-react";
+import { ArrowRightLeft, Film, Info, Shield, Sparkles, Sprout, Swords, Trophy } from "lucide-react";
 import type {
   InnerLandBattleResult,
   InnerLandConvertResult,
@@ -105,6 +105,7 @@ export function CastleInnerLandPanel({
     initialSelectedPlotId ?? "food_1"
   );
   const [selectedSquadId, setSelectedSquadId] = useState<string>(squads[0]?.id ?? "");
+  const [showGarrisonInfo, setShowGarrisonInfo] = useState<boolean>(false);
   const [lastBattle, setLastBattle] = useState<InnerLandBattleResult | null>(null);
   const [lastTuntian, setLastTuntian] = useState<InnerLandTuntianResult | null>(null);
   const [replayOpen, setReplayOpen] = useState(false);
@@ -208,6 +209,7 @@ export function CastleInnerLandPanel({
               onClick={() => {
                 soundEngine.playClick();
                 setSelectedPlotId(plot.id);
+                setShowGarrisonInfo(false);
               }}
               className={`flex flex-col items-start gap-1 rounded-[4px] border p-2.5 text-left transition ${
                 isSelected
@@ -240,8 +242,8 @@ export function CastleInnerLandPanel({
                   : `${plot.resourceLabel} 개간 대기`}
               </p>
               {preview ? (
-                <p className="font-mono text-[10px] text-[#AEB9C6]">
-                  다음 Lv.{preview.targetLevel}: {TROOP_LABELS[preview.troopType]} {preview.troops.toLocaleString()}
+                <p className="font-mono text-[10.5px] text-[#AEB9C6]">
+                  다음 Lv.{preview.targetLevel} 개간 대기 · ⓘ 클릭 확인
                 </p>
               ) : (
                 <p className="font-mono text-[10px] text-amber-300">최고 등급 달성 (둔전 추천)</p>
@@ -266,9 +268,10 @@ export function CastleInnerLandPanel({
               const members = [sq.commanderPgId, sq.vice1PgId, sq.vice2PgId]
                 .map((id) => (id ? generalById.get(id) : null))
                 .filter((g): g is PlayerGeneralEntity => Boolean(g));
-              const badge = nextGarrison
-                ? getCounterBadge(sq.troopType, nextGarrison.troopType)
-                : null;
+              const badge =
+                showGarrisonInfo && nextGarrison
+                  ? getCounterBadge(sq.troopType, nextGarrison.troopType)
+                  : null;
               return (
                 <button
                   key={sq.id}
@@ -354,16 +357,57 @@ export function CastleInnerLandPanel({
             </div>
 
             {nextGarrison ? (
-              <div className="space-y-1.5 rounded border border-[#4A5B6E]/55 bg-[#17202C] p-2.5">
-                <div className="flex items-center justify-between">
+              <div className="space-y-2 rounded border border-[#4A5B6E]/55 bg-[#17202C] p-2.5">
+                <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1 text-xs font-black text-amber-200">
                     <Shield className="h-3.5 w-3.5" />
-                    수비군 정찰: {nextGarrison.defenderName}
+                    다음 Lv.{nextGarrison.targetLevel} 수비군
                   </span>
-                  <span className="font-mono text-[11px] font-bold text-rose-200">
-                    {TROOP_LABELS[nextGarrison.troopType]} {nextGarrison.troops.toLocaleString()}명
-                  </span>
+                  <button
+                    type="button"
+                    aria-label="내성 토지 수비군 상세 정보 보기"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setShowGarrisonInfo((v) => !v);
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-black transition ${
+                      showGarrisonInfo
+                        ? "border-amber-300 bg-amber-500/25 text-amber-100"
+                        : "border-amber-400/65 bg-amber-950/65 text-amber-200 hover:bg-amber-900/85"
+                    }`}
+                  >
+                    <Info className="h-3.5 w-3.5" />
+                    <span>{showGarrisonInfo ? "수비군 숨기기" : "ⓘ 수비군 정보"}</span>
+                  </button>
                 </div>
+                {showGarrisonInfo ? (
+                  <div className="space-y-1 rounded border border-amber-400/45 bg-[#121923]/95 px-2.5 py-2 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <span
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${
+                          nextGarrison.difficulty === "EASY"
+                            ? "border-emerald-400/70 bg-emerald-950/75 text-emerald-200"
+                            : nextGarrison.difficulty === "HARD"
+                              ? "border-rose-400/70 bg-rose-950/75 text-rose-200"
+                              : "border-amber-400/70 bg-amber-950/75 text-amber-200"
+                        }`}
+                      >
+                        난이도: {nextGarrison.difficultyLabel} ({Math.round(nextGarrison.powerModifier * 100)}%)
+                      </span>
+                      <span className="font-mono text-[11px] font-bold text-rose-200">
+                        {TROOP_LABELS[nextGarrison.troopType]} {nextGarrison.troops.toLocaleString()}명
+                      </span>
+                    </div>
+                    <div className="font-bold text-[#FFF3D1]">{nextGarrison.defenderName}</div>
+                    <div className="text-[10.5px] font-semibold text-emerald-300">
+                      약점 병종: {TROOP_LABELS[nextGarrison.counterTroop]} 유리 (+20%) · {nextGarrison.tacticalTip}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-[#B4C2D1]">
+                    평소에는 수비군 편제와 난이도가 비공개입니다. 우측 <strong>ⓘ 수비군 정보</strong>를 눌러 난이도·병종·약점을 확인하세요.
+                  </p>
+                )}
                 <div className="grid grid-cols-3 gap-1.5 pt-1 text-center font-mono text-[10.5px]">
                   <div className="rounded bg-slate-950/60 px-2 py-1">
                     <p className="text-[9.5px] text-slate-400">산출 증가</p>

@@ -39,12 +39,11 @@ import {
 } from "@/domain/services/pioneering-rules";
 import { buildAutoPaveRouteSummary } from "@/domain/services/cheongyeol-qol-depth";
 import { estimateBattleOdds } from "@/domain/services/synergy-and-formation";
-import { resolveTileGarrisonPreset } from "@/domain/services/tile-defender-tiers";
+import { resolveAnyTileGarrisonProfile } from "@/domain/services/tile-defender-tiers";
 import { TROOP_LABELS, TROOP_SPEED_FACTOR } from "@/domain/value-objects/troop-type";
 import {
   evaluateSupplyLineEffect,
   rankSquadsForTarget,
-  resolveLowLevelDefenderBrief,
 } from "../canvas3d/hybrid-tactical-policy";
 import { soundEngine } from "../assets/sound-engine";
 import { TileBookmarkButton } from "./TileScoutAndBookmarkBar";
@@ -120,24 +119,24 @@ export function EmptyTileQuickOverlay({
       ),
     [mySquads]
   );
-  const preset = resolveTileGarrisonPreset({
-    q: tile.q,
-    r: tile.r,
-    resourceLevel: tile.resourceLevel,
-  });
-  const defenderBrief = useMemo(
+  const garrisonProfile = useMemo(
     () =>
-      preset
-        ? {
-            unitName: preset.defenderLineup,
-            troopType: preset.troopType,
-            weakAgainst: preset.counterTroop,
-            difficultyLabel: preset.difficultyLabel,
-            tacticalTip: preset.tacticalTip,
-          }
-        : resolveLowLevelDefenderBrief(tile.q, tile.r, tile.resourceLevel),
-    [preset, tile.q, tile.r, tile.resourceLevel]
+      resolveAnyTileGarrisonProfile({
+        q: tile.q,
+        r: tile.r,
+        resourceLevel: tile.resourceLevel,
+      }),
+    [tile.q, tile.r, tile.resourceLevel]
   );
+  const defenderBrief = {
+    unitName: garrisonProfile.defenderLineup,
+    troopType: garrisonProfile.troopType,
+    weakAgainst: garrisonProfile.counterTroop,
+    difficulty: garrisonProfile.difficulty,
+    difficultyLabel: garrisonProfile.difficultyLabel,
+    powerModifier: garrisonProfile.powerModifier,
+    tacticalTip: garrisonProfile.tacticalTip,
+  };
   const rankedSquads = useMemo(
     () => rankSquadsForTarget(dispatchableSquads, defenderBrief.troopType),
     [dispatchableSquads, defenderBrief.troopType]
@@ -149,10 +148,12 @@ export function EmptyTileQuickOverlay({
   const activeSquad = activeRank?.squad ?? null;
   const [copied, setCopied] = useState(false);
   const [confirmForceOccupy, setConfirmForceOccupy] = useState(false);
+  const [showGarrisonInfo, setShowGarrisonInfo] = useState(false);
 
-  // 타일이 바뀌면 상성 최우선 추천 부대로 자동 전환
+  // 타일이 바뀌면 상성 최우선 추천 부대로 자동 전환 및 수비군 상세 정보 다시 숨김
   useEffect(() => {
     setSelectedSquadId(recommendedSquadId);
+    setShowGarrisonInfo(false);
   }, [tile.q, tile.r, recommendedSquadId]);
 
   useEffect(() => {
@@ -163,7 +164,8 @@ export function EmptyTileQuickOverlay({
     () => evaluateSupplyLineEffect(hybridSupplyDistance),
     [hybridSupplyDistance]
   );
-  const garrisonTroops = resolveEffectiveDefenderPower(tile, null);
+  const baseGarrisonTroops = resolveEffectiveDefenderPower(tile, null);
+  const garrisonTroops = Math.round(baseGarrisonTroops * garrisonProfile.powerModifier);
   const garrisonSquads = resolveTileGarrisonWaveCount(tile, null);
   const staminaEval = useMemo(
     () => (activeSquad ? evaluateTileStaminaAndXp(activeSquad.troopsCount, garrisonTroops) : null),
@@ -309,55 +311,82 @@ export function EmptyTileQuickOverlay({
                 <Shield className="h-3.5 w-3.5 text-slate-300" />
                 수비군 병력
               </span>
-              <span className="flex items-center gap-1 font-mono font-bold text-[#FFF3D1]">
+              <span className="flex items-center gap-1.5 font-mono font-bold text-[#FFF3D1]">
                 {garrisonTroops.toLocaleString()}×{garrisonSquads}
-                {garrisonSquads >= 2 ? (
+                {garrisonSquads >= 2 && (
                   <span className="rounded bg-rose-900/70 px-1 text-[9.5px] text-rose-200">
                     2부대 연전
-                  </span>
-                ) : (
-                  <span className="rounded bg-amber-900/60 px-1 text-[9.5px] text-amber-200">
-                    {defenderBrief.difficultyLabel.split(" ")[0]}
                   </span>
                 )}
                 <button
                   type="button"
+                  aria-label="수비군 정보 보기"
                   onClick={() => {
                     soundEngine.playClick();
-                    onOpenFullDetail();
+                    setShowGarrisonInfo((v) => !v);
                   }}
-                  title="수비군 상세 편제 보기"
-                  className="rounded-full p-0.5 text-amber-300 hover:bg-white/10"
+                  title="ⓘ 클릭 시 토지 수비군 편제·난이도·약점 병종 확인"
+                  className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[10.5px] font-black transition ${
+                    showGarrisonInfo
+                      ? "border-amber-300 bg-amber-500/25 text-amber-100"
+                      : "border-amber-400/60 bg-amber-950/60 text-amber-200 hover:bg-amber-900/80"
+                  }`}
                 >
                   <Info className="h-3.5 w-3.5" />
+                  <span>{showGarrisonInfo ? "숨기기" : "정보"}</span>
                 </button>
+                {onScoutTile && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setShowGarrisonInfo(true);
+                      onScoutTile(tile.q, tile.r);
+                    }}
+                    className="inline-flex items-center gap-0.5 rounded border border-sky-400/70 bg-sky-950/80 px-1.5 py-0.5 text-[10.5px] font-bold text-sky-100 transition hover:bg-sky-900/90"
+                  >
+                    <Eye className="h-3 w-3" />
+                    <span>정찰</span>
+                  </button>
+                )}
               </span>
             </div>
 
-            {/* 수비군 편제 · 병종 약점 · 정찰 바로가기 (Lv.1~10 전 구간 상시 표시) */}
-            <div className="flex items-center justify-between gap-2 rounded-[2px] border border-amber-400/45 bg-[#121822]/95 px-2.5 py-2 text-[11.5px]">
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-bold text-[#FFF3D1]">
+            {/* Sprint 40: 평소에는 숨김 → ⓘ 버튼(또는 정찰) 클릭 시에만 수비군 난이도·편제·약점 공개 */}
+            {showGarrisonInfo && (
+              <div className="space-y-1.5 rounded-[2px] border border-amber-400/55 bg-[#121822]/96 px-2.5 py-2 text-[11.5px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`rounded border px-1.5 py-0.5 text-[10.5px] font-black ${
+                      defenderBrief.difficulty === "EASY"
+                        ? "border-emerald-400/70 bg-emerald-950/75 text-emerald-200"
+                        : defenderBrief.difficulty === "HARD"
+                          ? "border-rose-400/70 bg-rose-950/75 text-rose-200"
+                          : "border-amber-400/70 bg-amber-950/75 text-amber-200"
+                    }`}
+                  >
+                    난이도: {defenderBrief.difficultyLabel} ({Math.round(defenderBrief.powerModifier * 100)}%)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onOpenFullDetail();
+                    }}
+                    className="text-[10.5px] font-bold text-amber-300 underline hover:text-amber-100"
+                  >
+                    전체 상세 ↗
+                  </button>
+                </div>
+                <div className="font-bold text-[#FFF3D1]">
                   수비 편제: {defenderBrief.unitName} ({TROOP_LABELS[defenderBrief.troopType]})
                 </div>
-                <div className="mt-0.5 text-[11px] font-semibold text-emerald-300">
+                <div className="text-[11px] font-semibold text-emerald-300">
                   약점 병종: {TROOP_LABELS[defenderBrief.weakAgainst]} 유리 (+20%)
                 </div>
+                <p className="text-[10.5px] leading-snug text-[#B8C7D9]">{defenderBrief.tacticalTip}</p>
               </div>
-              {onScoutTile && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    onScoutTile(tile.q, tile.r);
-                  }}
-                  className="shrink-0 flex items-center gap-1 rounded-[2px] border border-sky-400/75 bg-sky-950/85 px-2.5 py-1.5 text-[11px] font-bold text-sky-100 transition hover:bg-sky-900/90"
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  정찰
-                </button>
-              )}
-            </div>
+            )}
 
             {autoPaveSummary && (
               <div className="flex items-center justify-between gap-2 rounded-[2px] border border-cyan-400/40 bg-cyan-950/50 px-2 py-1 text-[10.5px] font-bold text-cyan-200">

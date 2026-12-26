@@ -112,6 +112,45 @@ const TILE_GARRISON_PRESETS: ReadonlyArray<TileGarrisonPreset> = [
   },
 ];
 
+const LOW_LEVEL_GARRISON_PRESETS: ReadonlyArray<TileGarrisonPreset> = [
+  {
+    id: "LOW_EASY_MILITIA",
+    minLevel: 1,
+    maxLevel: 3,
+    difficulty: "EASY",
+    difficultyLabel: "쉬움 · 개척 추천",
+    defenderLineup: "황건 의용병 (창병 주력)",
+    troopType: "SPEAR",
+    counterTroop: "ARCHER",
+    powerModifier: 0.88,
+    tacticalTip: "편성이 느슨해 초반 저레벨 부대로도 피해가 가장 적습니다.",
+  },
+  {
+    id: "LOW_NORMAL_GARRISON",
+    minLevel: 1,
+    maxLevel: 3,
+    difficulty: "NORMAL",
+    difficultyLabel: "보통",
+    defenderLineup: "군현 둔전병 (방패병 주력)",
+    troopType: "SHIELD",
+    counterTroop: "CAVALRY",
+    powerModifier: 1.0,
+    tacticalTip: "표준 수비 편제입니다. 기병 상성을 맞추면 안정적으로 제압합니다.",
+  },
+  {
+    id: "LOW_HARD_SCOUT",
+    minLevel: 1,
+    maxLevel: 3,
+    difficulty: "HARD",
+    difficultyLabel: "어려움 · 우회 권장",
+    defenderLineup: "서량 척후 기병 (기병 주력)",
+    troopType: "CAVALRY",
+    counterTroop: "SPEAR",
+    powerModifier: 1.15,
+    tacticalTip: "동급 토지 중 화력이 강합니다. 창병 상성이 없으면 쉬운 토지 우회를 권장합니다.",
+  },
+];
+
 /** 좌표(q, r)와 토지 레벨(4~10) 기준으로 결정론적 수비군 프리셋 반환 (Lv.3 이하 null) */
 export function resolveTileGarrisonPreset(params: {
   readonly q: number;
@@ -128,6 +167,21 @@ export function resolveTileGarrisonPreset(params: {
 
   const hash = Math.abs(params.q * 73856093 ^ params.r * 19349663 ^ lv * 83492791);
   return candidates[hash % candidates.length] ?? candidates[0] ?? null;
+}
+
+/**
+ * Sprint 40: Lv.1~10 전 구간 토지별 상이 난이도(쉬움 0.88~0.90x · 보통 1.00x · 어려움 1.12~1.15x) 반환
+ */
+export function resolveAnyTileGarrisonProfile(params: {
+  readonly q: number;
+  readonly r: number;
+  readonly resourceLevel: number;
+}): TileGarrisonPreset {
+  const high = resolveTileGarrisonPreset(params);
+  if (high) return high;
+  const lv = Math.max(1, Math.min(3, Math.round(params.resourceLevel || 1)));
+  const hash = Math.abs(params.q * 73856093 ^ params.r * 19349663 ^ lv * 2654435761);
+  return LOW_LEVEL_GARRISON_PRESETS[hash % LOW_LEVEL_GARRISON_PRESETS.length] ?? LOW_LEVEL_GARRISON_PRESETS[0]!;
 }
 
 export type ReserveRiskLevel = "SAFE" | "CAUTION" | "CRITICAL";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRightLeft, ArrowUp, Building2, Clock, Compass, Crown, Hammer, HeartPulse, RefreshCw, Swords, Users, Zap } from "lucide-react";
+import { ArrowRightLeft, ArrowUp, Building2, Clock, Compass, Crown, Hammer, HeartPulse, Info, RefreshCw, Swords, Users, Zap } from "lucide-react";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import type {
   AcademyTechKey,
@@ -139,6 +139,7 @@ export function CastleInteriorModal({
   const [tab, setTab] = useState<"CASTLE" | "INNER_LAND" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">(defaultTab);
   const [selectedKey, setSelectedKey] = useState<CastleSixBuildingKey>("hall");
   const [selectedPanoramaPlotId, setSelectedPanoramaPlotId] = useState<InnerLandPlotId | null>(null);
+  const [showInnerGarrisonInfo, setShowInnerGarrisonInfo] = useState<boolean>(false);
   const [focusInnerPlotId, setFocusInnerPlotId] = useState<InnerLandPlotId | null>(null);
   const [selectedSquadId, setSelectedSquadId] = useState<string | null>(null);
   const [skipMarchAnim, setSkipMarchAnim] = useState<boolean>(false);
@@ -539,6 +540,7 @@ export function CastleInteriorModal({
                   soundEngine.playClick();
                   setSelectedPanoramaPlotId(plot.id);
                   setFocusInnerPlotId(plot.id);
+                  setShowInnerGarrisonInfo(false);
                 }}
                 className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-[4px] border px-2 py-1 text-[10.5px] font-black shadow-[0_6px_18px_rgba(0,0,0,0.68)] backdrop-blur-md transition-all ${
                   isSelectedPlot
@@ -657,16 +659,55 @@ export function CastleInteriorModal({
                             </span>
                           )}
                           {!isPlotMax && (
-                            <span className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${counterBadge.cls}`}>
-                              {counterBadge.label}
-                            </span>
+                            <button
+                              type="button"
+                              aria-label="내성 토지 수비군 정보 보기"
+                              onClick={() => {
+                                soundEngine.playClick();
+                                setShowInnerGarrisonInfo((v) => !v);
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-black transition ${
+                                showInnerGarrisonInfo
+                                  ? "border-amber-300 bg-amber-500/25 text-amber-100"
+                                  : "border-amber-400/60 bg-amber-950/60 text-amber-200 hover:bg-amber-900/80"
+                              }`}
+                            >
+                              <Info className="h-3.5 w-3.5" />
+                              <span>{showInnerGarrisonInfo ? "수비군 숨기기" : "수비군 정보"}</span>
+                            </button>
                           )}
                         </div>
-                        <p className="text-[11px] text-[#C8D1DC]">
+                        <p className="text-[11.5px] text-[#D8E2ED]">
                           {isPlotMax
                             ? "최고 레벨 달성 · 둔전 및 자원 변환으로 맞춤 자원 생산 가능"
-                            : `수비군: ${nextStage.defenderName} (${TROOP_LABELS[nextStage.troopType]} ${nextStage.troops.toLocaleString()}명) · 승리 시 +${nextProd.toLocaleString()}/h · EXP +${nextStage.winExp}`}
+                            : `다음 Lv.${nextLv} 개간 보상: +${nextProd.toLocaleString()}/h · 무장 EXP +${nextStage.winExp} (수비군 편제는 ⓘ 클릭 확인)`}
                         </p>
+                        {!isPlotMax && showInnerGarrisonInfo && (
+                          <div className="space-y-1 rounded border border-amber-400/50 bg-[#121923]/95 px-2.5 py-2 text-[11px]">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${
+                                  nextStage.difficulty === "EASY"
+                                    ? "border-emerald-400/70 bg-emerald-950/75 text-emerald-200"
+                                    : nextStage.difficulty === "HARD"
+                                      ? "border-rose-400/70 bg-rose-950/75 text-rose-200"
+                                      : "border-amber-400/70 bg-amber-950/75 text-amber-200"
+                                }`}
+                              >
+                                난이도: {nextStage.difficultyLabel} ({Math.round(nextStage.powerModifier * 100)}%)
+                              </span>
+                              <span className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${counterBadge.cls}`}>
+                                {counterBadge.label}
+                              </span>
+                            </div>
+                            <div className="font-bold text-[#FFF3D1]">
+                              {nextStage.defenderName} · {TROOP_LABELS[nextStage.troopType]} {nextStage.troops.toLocaleString()}명
+                            </div>
+                            <div className="text-[10.5px] font-semibold text-emerald-300">
+                              약점 병종: {TROOP_LABELS[nextStage.counterTroop]} 유리 (+20%) · {nextStage.tacticalTip}
+                            </div>
+                          </div>
+                        )}
                         <div className="flex flex-wrap items-center gap-2 pt-0.5">
                           {squads.length > 0 && (
                             <div className="flex items-center gap-1">

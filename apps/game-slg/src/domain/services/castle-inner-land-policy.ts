@@ -29,10 +29,17 @@ export interface InnerLandPlotSpec {
   readonly maxLevel: number;
 }
 
+export type InnerLandDifficultyTier = "EASY" | "NORMAL" | "HARD";
+
 export interface InnerLandGarrisonSpec {
   readonly targetLevel: number;
   readonly defenderName: string;
   readonly troopType: TroopType;
+  readonly counterTroop: TroopType;
+  readonly difficulty: InnerLandDifficultyTier;
+  readonly difficultyLabel: string;
+  readonly powerModifier: number;
+  readonly tacticalTip: string;
   readonly troops: number;
   readonly garrisonPower: number;
   readonly staminaCost: number;
@@ -231,19 +238,67 @@ export function getInnerLandHourlyProduction(level: number): number {
   return HOURLY_PRODUCTION_BY_LV[clamped] ?? 0;
 }
 
+const COUNTER_TROOP_MAP: Readonly<Record<TroopType, TroopType>> = {
+  SHIELD: "CAVALRY",
+  ARCHER: "SHIELD",
+  SPEAR: "ARCHER",
+  CAVALRY: "SPEAR",
+  SIEGE: "CAVALRY",
+};
+
+const INNER_DIFFICULTY_PROFILES: ReadonlyArray<{
+  readonly difficulty: InnerLandDifficultyTier;
+  readonly label: string;
+  readonly modifier: number;
+  readonly suffix: string;
+  readonly tip: string;
+}> = [
+  {
+    difficulty: "EASY",
+    label: "쉬움 · 개척 추천",
+    modifier: 0.88,
+    suffix: "경장 수비대",
+    tip: "내성 동급 토지 중 수비 병력이 가장 적어 손실 최소화에 유리합니다.",
+  },
+  {
+    difficulty: "NORMAL",
+    label: "보통",
+    modifier: 1.0,
+    suffix: "정규 수비대",
+    tip: "표준 내성 수비 편제입니다. 약점 병종으로 공략하면 무난히 돌파합니다.",
+  },
+  {
+    difficulty: "HARD",
+    label: "어려움 · 상성 주의",
+    modifier: 1.15,
+    suffix: "정예 친위대",
+    tip: "수비 화력이 높아 약점 병종 상성 확보 후 도전하거나 쉬운 필지를 먼저 개간하세요.",
+  },
+];
+
 export function getInnerLandGarrisonSpec(
   plot: InnerLandPlotSpec,
   targetLevel: number
 ): InnerLandGarrisonSpec {
   const lv = Math.max(1, Math.min(MAX_INNER_LAND_LEVEL, Math.floor(targetLevel)));
-  const plotIndex = CASTLE_INNER_LAND_PLOTS.findIndex((p) => p.id === plot.id);
-  const troopType = TROOP_CYCLE[(Math.max(0, plotIndex) + lv) % TROOP_CYCLE.length]!;
-  const troops = TROOPS_BY_LV[lv] ?? 900;
+  const plotIndex = Math.max(0, CASTLE_INNER_LAND_PLOTS.findIndex((p) => p.id === plot.id));
+  const troopType = TROOP_CYCLE[(plotIndex + lv) % TROOP_CYCLE.length]!;
+  const counterTroop = COUNTER_TROOP_MAP[troopType] ?? "SPEAR";
+  const diffProfile =
+    INNER_DIFFICULTY_PROFILES[(plotIndex * 2 + lv) % INNER_DIFFICULTY_PROFILES.length] ??
+    INNER_DIFFICULTY_PROFILES[1]!;
+  const baseTroops = TROOPS_BY_LV[lv] ?? 900;
+  const troops = Math.round(baseTroops * diffProfile.modifier);
   const winExp = WIN_EXP_BY_LV[lv] ?? 360;
   return {
     targetLevel: lv,
-    defenderName: `내성 Lv.${lv} ${GARRISON_TITLES_BY_LV[lv] ?? "수비대"}`,
+    defenderName: `내성 Lv.${lv} ${GARRISON_TITLES_BY_LV[lv] ?? "수비대"} · ${diffProfile.suffix}`,
     troopType,
+    counterTroop,
+    difficulty: diffProfile.difficulty,
+    difficultyLabel: diffProfile.label,
+    powerModifier: diffProfile.modifier,
+    tacticalTip: diffProfile.tip,
     troops,
     garrisonPower: troops,
     staminaCost: STAMINA_BY_LV[lv] ?? 15,

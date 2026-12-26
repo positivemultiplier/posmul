@@ -5,8 +5,13 @@ import {
   SHORTCUT_LEGEND_ITEMS,
   toggleReadabilityMode,
 } from "../domain/services/cheongyeol-endgame-polish";
+import { resolveAnyTileGarrisonProfile } from "../domain/services/tile-defender-tiers";
+import {
+  CASTLE_INNER_LAND_PLOTS,
+  getInnerLandGarrisonSpec,
+} from "../domain/services/castle-inner-land-policy";
 
-describe("cheongyeol-endgame-polish (Sprint 37-38)", () => {
+describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
   it("전장 단축키가 정상 매핑되고 입력창·조합키·인증 차단 시 안전하게 무시된다", () => {
     expect(
       resolveBattlefieldShortcut({
@@ -107,5 +112,23 @@ describe("cheongyeol-endgame-polish (Sprint 37-38)", () => {
     expect(toggleReadabilityMode("standard")).toBe("large");
     expect(toggleReadabilityMode("large")).toBe("standard");
     expect(SHORTCUT_LEGEND_ITEMS).toHaveLength(7);
+  });
+
+  it("Sprint 40: 월드 토지(Lv.1~10)와 내성 토지(8필지)가 토지별로 상이한 수비군 난이도·병력 배율을 가진다", () => {
+    const lowDiffs = new Set<string>();
+    for (let q = 1; q <= 20; q++) {
+      lowDiffs.add(resolveAnyTileGarrisonProfile({ q, r: q + 3, resourceLevel: 2 }).difficulty);
+    }
+    expect(lowDiffs.size).toBeGreaterThanOrEqual(2);
+
+    const innerDiffs = new Set<string>();
+    const innerTroops = new Set<number>();
+    for (const plot of CASTLE_INNER_LAND_PLOTS) {
+      const spec = getInnerLandGarrisonSpec(plot, 2);
+      innerDiffs.add(spec.difficulty);
+      innerTroops.add(spec.troops);
+    }
+    expect(innerDiffs.size).toBe(3);
+    expect(innerTroops.size).toBe(3);
   });
 });
