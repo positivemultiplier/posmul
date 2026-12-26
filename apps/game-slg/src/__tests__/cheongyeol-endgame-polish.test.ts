@@ -16,6 +16,7 @@ import {
 } from "../domain/services/castle-inner-land-policy";
 import {
   CAFE_CONVENIENCE_RULES,
+  CAFE_RECOMMENDED_DECKS,
   matchCafeDecksForRoster,
 } from "../domain/services/cheongyeol-cafe-decks";
 import { continuousRefineGear, type ForgedGearItem } from "../domain/services/cheongyeol-equipment-horses";
@@ -34,8 +35,10 @@ import {
 } from "../domain/services/cheongyeol-arena-merit-weather";
 import {
   dispatchSwornAllySquad,
+  evaluateGateSealLayer,
   evaluateLandDevelopmentEligibility,
   evaluateNationFoundingEligibility,
+  getCityHegemonyRewardSpec,
   getSwornLevelBenefits,
 } from "../domain/services/cheongyeol-alliance-buildings";
 import type { HexTileEntity, PlayerGeneralEntity } from "../domain/entities/game-models";
@@ -289,5 +292,22 @@ describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
     expect(evaluateLandDevelopmentEligibility(5).targetLevel).toBe(8);
     expect(evaluateLandDevelopmentEligibility(6).eligible).toBe(false);
     expect(evaluateNationFoundingEligibility({ ownsCapitalCity: true, allianceLevel: 3 }).policyTier).toBe("국책");
+  });
+
+  it("Sprint 46: 카페 #1235 5부대 공존 덱 5종과 #983 관문 봉인층 10스택·낙양 패업 보상이 정확하다", () => {
+    const coexistDecks = CAFE_RECOMMENDED_DECKS.filter((d) => d.id.startsWith("coexist-"));
+    expect(coexistDecks).toHaveLength(5);
+    expect(coexistDecks.map((d) => d.coreNames.join("·"))).toContain("유비·장비·황충");
+    expect(coexistDecks.map((d) => d.coreNames.join("·"))).toContain("제갈량·대교·황개");
+
+    expect(evaluateGateSealLayer(0).durabilityBonusPct).toBe(100);
+    expect(evaluateGateSealLayer(4).stacksRemaining).toBe(6);
+    expect(evaluateGateSealLayer(12).stacksRemaining).toBe(0);
+
+    const luoyang = getCityHegemonyRewardSpec(20, true);
+    expect(luoyang.hegemonyPoints).toBe(240);
+    expect(luoyang.hegemonySlots).toBe(30);
+    expect(luoyang.maxResidents).toBe(60);
+    expect(getCityHegemonyRewardSpec(10).hegemonySlots).toBe(10);
   });
 });

@@ -7,8 +7,10 @@ import {
   calculateSupplyTransportPlan,
   dispatchSwornAllySquad,
   evaluateExpeditionStatus,
+  evaluateGateSealLayer,
   evaluateLandDevelopmentEligibility,
   evaluateNationFoundingEligibility,
+  getCityHegemonyRewardSpec,
   getSwornLevelBenefits,
   getUnlockedCityBuildings,
   OFFICIAL_ALLIANCE_CITY_BUILDINGS,
@@ -53,6 +55,8 @@ export function AllianceCityBuildingsPanel() {
     ownsCapitalCity: cityLevel >= 13,
     allianceLevel: 3,
   });
+  const cityHegemony = getCityHegemonyRewardSpec(cityLevel, isLuoyang);
+  const gateSeal = evaluateGateSealLayer(2);
 
   return (
     <div className="space-y-3 rounded-xl border border-[#BDA06E]/45 bg-[#121923]/95 p-3.5 text-[11px]">
@@ -91,6 +95,18 @@ export function AllianceCityBuildingsPanel() {
             </label>
           )}
         </div>
+      </div>
+
+      {/* #983 S1 성지 패업 점수·정원·입주 상한 + 관문 봉인층 10스택 요약 바 */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-[#BDA06E]/35 bg-[#151D27] px-2.5 py-1.5 text-[10px]">
+        <span className="font-bold text-[#FEF08A]">
+          🏰 {cityHegemony.tierLabel} · 패업 +{cityHegemony.hegemonyPoints}점
+          {cityHegemony.hegemonySlots > 0 ? ` · 패업 정원 +${cityHegemony.hegemonySlots}명` : ""}
+          {` · 최대 ${cityHegemony.maxResidents}명 입주`}
+        </span>
+        <span className="font-mono text-[9.5px] text-sky-200">
+          🚧 관문 {gateSeal.label}
+        </span>
       </div>
 
       {/* 성지 12종 건물 그리드 */}

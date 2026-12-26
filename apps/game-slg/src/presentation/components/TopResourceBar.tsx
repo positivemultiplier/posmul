@@ -27,6 +27,7 @@ import {
   type ReadabilityMode,
 } from "@/domain/services/cheongyeol-endgame-polish";
 import { CAFE_CONVENIENCE_RULES } from "@/domain/services/cheongyeol-cafe-decks";
+import { evaluateTwoStageNightPhase } from "@/domain/services/cheongyeol-combat-glossary";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { useSharedNowMs } from "../hooks/useSharedClock";
@@ -158,6 +159,8 @@ export function TopResourceBar({
       : [];
 
   const nightActive = isNightShieldActive(season, new Date(nowMs));
+  const kstHour = (new Date(nowMs).getUTCHours() + 9) % 24;
+  const twoStageNight = evaluateTwoStageNightPhase(kstHour);
   const shieldSec = getPeaceShieldRemainingSeconds(player?.peaceShieldUntil, nowMs);
   const currentGameSec = computeDisplay72hElapsedSeconds({
     clock: {
@@ -468,13 +471,19 @@ export function TopResourceBar({
             }`}
           >
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
-            <span className="hidden sm:inline">48h</span>
+            <span className="hidden sm:inline">
+              {twoStageNight.stage === "NIGHT_STAGE_2"
+                ? "심야"
+                : twoStageNight.stage === "NIGHT_STAGE_1"
+                  ? "야간"
+                  : "48h"}
+            </span>
           </button>
           {showConvenienceGuide && (
-            <div className="slg-frame absolute right-0 top-9 z-[55] w-[300px] space-y-2 rounded-[4px] border border-emerald-400/60 bg-[#0E1520]/98 p-3 text-left shadow-[0_14px_36px_rgba(0,0,0,0.88)]">
+            <div className="slg-frame absolute right-0 top-9 z-[55] w-[310px] space-y-2 rounded-[4px] border border-emerald-400/60 bg-[#0E1520]/98 p-3 text-left shadow-[0_14px_36px_rgba(0,0,0,0.88)]">
               <div className="flex items-center justify-between border-b border-emerald-500/30 pb-1.5">
                 <span className="text-[12px] font-black text-emerald-200">
-                  🛡️ 천하결전 초보자 48h · 감부 혜택
+                  🛡️ 천하결전 48h · 2단계 야간보호
                 </span>
                 <button
                   type="button"
@@ -483,6 +492,15 @@ export function TopResourceBar({
                 >
                   닫기
                 </button>
+              </div>
+              <div className="rounded-[2px] border border-indigo-400/45 bg-indigo-950/35 px-2 py-1.5">
+                <div className="flex items-center justify-between text-[10.5px] font-black text-indigo-200">
+                  <span>{twoStageNight.label}</span>
+                  <span className="font-mono text-[9.5px] text-slate-300">KST {kstHour}시</span>
+                </div>
+                <p className="mt-0.5 text-[10px] leading-snug text-slate-300">
+                  {twoStageNight.summary} ({twoStageNight.windowLabel})
+                </p>
               </div>
               <div className="space-y-1.5">
                 {CAFE_CONVENIENCE_RULES.map((rule) => (

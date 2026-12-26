@@ -354,3 +354,50 @@ export function evaluateNationFoundingEligibility(params: {
       : `건국 필요: 주부 점령(${params.ownsCapitalCity ? "완료" : "미달"}) + 동맹 Lv.3(${params.allianceLevel}/3)`,
   };
 }
+
+/**
+ * #983 S1 관문/나루터 봉인층 규칙:
+ * - 해제 후 10스택 적용 (1스택당 내구도 +10%)
+ * - 매일 13:00에 1스택씩 감소
+ */
+export const GATE_SEAL_MAX_STACKS = 10;
+
+export function evaluateGateSealLayer(daysSinceUnlock: number): {
+  readonly stacksRemaining: number;
+  readonly durabilityBonusPct: number;
+  readonly label: string;
+} {
+  const safeDays = Math.max(0, Math.floor(daysSinceUnlock));
+  const stacksRemaining = Math.max(0, GATE_SEAL_MAX_STACKS - safeDays);
+  const durabilityBonusPct = stacksRemaining * 10;
+  return {
+    stacksRemaining,
+    durabilityBonusPct,
+    label:
+      stacksRemaining > 0
+        ? `봉인층 ${stacksRemaining}스택 (내구도 +${durabilityBonusPct}% · 매일 13:00 -1스택)`
+        : "봉인층 해제 완료 (기본 내구도 100%)",
+  };
+}
+
+/** #983 S1 구역별 성지·낙양 패업 점수 / 패업 정원 / 입주 상한 */
+export function getCityHegemonyRewardSpec(cityLevel: number, isLuoyang = false): {
+  readonly tierLabel: string;
+  readonly hegemonyPoints: number;
+  readonly hegemonySlots: number;
+  readonly maxResidents: number;
+} {
+  if (isLuoyang || cityLevel >= 20) {
+    return { tierLabel: "사예 주부 · 낙양", hegemonyPoints: 240, hegemonySlots: 30, maxResidents: 60 };
+  }
+  if (cityLevel >= 18) return { tierLabel: "사예 군부", hegemonyPoints: 80, hegemonySlots: 0, maxResidents: 30 };
+  if (cityLevel >= 16) return { tierLabel: "사예 현성", hegemonyPoints: 70, hegemonySlots: 0, maxResidents: 25 };
+  if (cityLevel >= 15) return { tierLabel: "자원 지역 주부", hegemonyPoints: 150, hegemonySlots: 20, maxResidents: 40 };
+  if (cityLevel >= 14) return { tierLabel: "사예 현성", hegemonyPoints: 60, hegemonySlots: 0, maxResidents: 25 };
+  if (cityLevel >= 13) return { tierLabel: "자원 지역 군부", hegemonyPoints: 50, hegemonySlots: 0, maxResidents: 25 };
+  if (cityLevel >= 11) return { tierLabel: "자원 지역 현성/군부", hegemonyPoints: 40, hegemonySlots: 0, maxResidents: 20 };
+  if (cityLevel >= 10) return { tierLabel: "시작 지역 주부", hegemonyPoints: 90, hegemonySlots: 10, maxResidents: 30 };
+  if (cityLevel >= 8) return { tierLabel: "시작 지역 군부", hegemonyPoints: 30, hegemonySlots: 0, maxResidents: 20 };
+  if (cityLevel >= 6) return { tierLabel: "시작 지역 현성", hegemonyPoints: 20, hegemonySlots: 0, maxResidents: 15 };
+  return { tierLabel: "시작 지역 현성", hegemonyPoints: 10, hegemonySlots: 0, maxResidents: 15 };
+}
