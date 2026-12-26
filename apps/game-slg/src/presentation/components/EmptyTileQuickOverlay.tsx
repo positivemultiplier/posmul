@@ -171,17 +171,23 @@ export function EmptyTileQuickOverlay({
   );
   const autoPaveSummary = useMemo(() => {
     if (!activeSquad) return null;
-    const dist = Math.abs(tile.q - activeSquad.currentQ) + Math.abs(tile.r - activeSquad.currentR);
-    if (dist < 2) return null;
+    const rawDist = Math.abs(tile.q - activeSquad.currentQ) + Math.abs(tile.r - activeSquad.currentR);
+    const effectiveSteps =
+      autoRoadStepCount > 0
+        ? autoRoadStepCount + 1
+        : hybridSupplyDistance !== null && hybridSupplyDistance > 0
+          ? hybridSupplyDistance
+          : rawDist;
+    if (effectiveSteps < 2) return null;
     return buildAutoPaveRouteSummary({
-      fromQ: activeSquad.currentQ,
-      fromR: activeSquad.currentR,
+      fromQ: tile.q - effectiveSteps,
+      fromR: tile.r,
       targetQ: tile.q,
       targetR: tile.r,
       squadPower: activeSquad.troopsCount,
       targetDefenderPower: garrisonTroops,
     });
-  }, [activeSquad, tile.q, tile.r, garrisonTroops]);
+  }, [activeSquad, autoRoadStepCount, hybridSupplyDistance, tile.q, tile.r, garrisonTroops]);
   const newbieProtection = useMemo(() => evaluateNewbieProtection(2), []);
 
   const combatPrediction = useMemo(() => {
