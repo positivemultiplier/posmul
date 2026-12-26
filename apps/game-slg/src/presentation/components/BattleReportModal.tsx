@@ -10,6 +10,7 @@ import type {
 import { diagnoseBattleReport } from "@/domain/services/cheongyeol-qol-depth";
 import { soundEngine } from "../assets/sound-engine";
 import { BattleWarReportView } from "./BattleWarReportView";
+import { CombatGlossaryDrawer } from "./CombatGlossaryDrawer";
 
 interface BattleReportModalProps {
   readonly reports: ReadonlyArray<BattleReportEntity>;
@@ -33,6 +34,7 @@ export function BattleReportModal({
   onClose,
 }: BattleReportModalProps) {
   const [selectedId, setSelectedId] = useState<string>(reports[0]?.id ?? "");
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
   const selected = reports.find((r) => r.id === selectedId) ?? reports[0] ?? null;
 
   const relatedCity = useMemo(() => {
@@ -57,14 +59,27 @@ export function BattleReportModal({
               전황 · 정통 4탭 전투 분석 (전투 결과 · 통계 · 정보 · 도표)
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setGlossaryOpen(true);
+              }}
+              className="rounded border border-amber-400/60 bg-amber-950/65 px-2.5 py-1 text-[11px] font-black text-amber-200 transition hover:bg-amber-900/80"
+            >
+              📖 전투 사전
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
+        <CombatGlossaryDrawer open={glossaryOpen} onClose={() => setGlossaryOpen(false)} />
 
         {reports.length === 0 ? (
           <div className="p-10 text-center text-sm text-[#9EB0C4]">

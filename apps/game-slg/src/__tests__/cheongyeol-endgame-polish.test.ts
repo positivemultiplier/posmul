@@ -20,6 +20,12 @@ import {
 } from "../domain/services/cheongyeol-cafe-decks";
 import { continuousRefineGear, type ForgedGearItem } from "../domain/services/cheongyeol-equipment-horses";
 import { rollOfficialHegemonyPack } from "../domain/services/cheongyeol-gacha-packs";
+import {
+  COMBAT_STATUS_GLOSSARY,
+  evaluateTwoStageNightPhase,
+  RECOMMENDED_GENERAL_LEVEL_BY_TILE,
+  TACTIC_TRIGGER_ORDER,
+} from "../domain/services/cheongyeol-combat-glossary";
 import type { HexTileEntity, PlayerGeneralEntity } from "../domain/entities/game-models";
 
 describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
@@ -237,5 +243,15 @@ describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
       expect(pulls[0]!.pulledName).not.toBe("화타");
       expect(pulls[0]!.pulledName).not.toBe("팔방전");
     }
+  });
+
+  it("Sprint 44: 카페 #1269/#1430 전법 발동 순서 5단계 · 이상상태/버프 19종 · 2단계 야간보호가 정확하다", () => {
+    expect(TACTIC_TRIGGER_ORDER).toHaveLength(5);
+    expect(COMBAT_STATUS_GLOSSARY.filter((t) => t.category === "DEBUFF")).toHaveLength(11);
+    expect(COMBAT_STATUS_GLOSSARY.filter((t) => t.category === "BUFF")).toHaveLength(8);
+    expect(RECOMMENDED_GENERAL_LEVEL_BY_TILE).toHaveLength(7);
+    expect(evaluateTwoStageNightPhase(1).stage).toBe("NIGHT_STAGE_1");
+    expect(evaluateTwoStageNightPhase(4).stage).toBe("NIGHT_STAGE_2");
+    expect(evaluateTwoStageNightPhase(14).stage).toBe("DAY");
   });
 });

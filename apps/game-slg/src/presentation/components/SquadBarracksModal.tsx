@@ -25,6 +25,7 @@ import { TROOP_LABELS, TROOP_SPEED_FACTOR, type TroopType } from "@/domain/value
 import { soundEngine } from "../assets/sound-engine";
 import { BingfaResearchPanel } from "./BingfaResearchPanel";
 import { CafeDeckMatcherBar } from "./CafeDeckMatcherBar";
+import { CombatGlossaryDrawer } from "./CombatGlossaryDrawer";
 import { EquipmentSlotBadges } from "./EquipmentSlotBadges";
 import { FormationStagePanel } from "./FormationStagePanel";
 import { GeneralStatAllocationPanel } from "./GeneralStatAllocationPanel";
@@ -83,6 +84,7 @@ export function SquadBarracksModal({
   onSaveSquad, onUpgradeGeneral, onEquipItem, onAwakenOrUpgradeTactic, onTrainGeneralExp, onSwapGeneralLevels, onOpenTacticsCodex, onGoSelectTarget, onClose,
 }: SquadBarracksModalProps) {
   const [viewMode, setViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING" | "SPAR">(defaultViewMode);
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [selectedTrainingPgId, setSelectedTrainingPgId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>(squads[0]?.id ?? "");
   const current = squads.find((s) => s.id === selectedId) ?? squads[0] ?? null;
@@ -319,14 +321,27 @@ export function SquadBarracksModal({
                   ? "전술 모의전 · 4대 메타 덱 실험"
                   : "무장 창고"}
           </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setGlossaryOpen(true);
+              }}
+              className="rounded border border-amber-400/60 bg-amber-950/65 px-2.5 py-1 text-[11px] font-black text-amber-200 transition hover:bg-amber-900/80"
+            >
+              📖 전투 사전
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
+        <CombatGlossaryDrawer open={glossaryOpen} onClose={() => setGlossaryOpen(false)} />
 
         <div className="flex-1 overflow-y-auto p-3.5">
           {viewMode === "WAREHOUSE" ? (
