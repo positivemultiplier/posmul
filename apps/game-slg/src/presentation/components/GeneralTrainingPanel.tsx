@@ -9,6 +9,7 @@ import type {
   PlayerGeneralEntity,
 } from "@/domain/entities/game-models";
 import { getEquipmentByCode, sumEquipmentBonuses } from "@/domain/services/equipment-catalog";
+import { getGeneralBuildProfile } from "@/domain/services/general-build-guide";
 import { getGeneralStatPoints } from "@/domain/services/policy-and-tactics";
 import {
   AWAKEN_MIN_LEVEL,
@@ -357,6 +358,44 @@ export function GeneralTrainingPanel({
                   </div>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Sprint 35: 전법 1클릭 정석 자동 추천 + 동전 무료 초기화 (战法一键推荐 · 铜币重置) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-amber-400/40 bg-amber-950/25 px-2.5 py-1.5 text-[11px]">
+            <span className="font-bold text-amber-200">
+              ⚡ 전법 감부 편의 (추천 자동 세팅 · 0손실 무료 초기화)
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => {
+                  soundEngine.playClick();
+                  const rec = getGeneralBuildProfile(current.general).bestTactics;
+                  setTactic1(rec[0] ?? "");
+                  setTactic2(rec[1] ?? "");
+                }}
+                className="rounded-[2px] border border-amber-300/70 bg-amber-500/20 px-2 py-0.5 text-[10.5px] font-black text-amber-100 hover:bg-amber-500/35 disabled:opacity-40"
+              >
+                ✨ 정석 전법 1클릭 세팅
+              </button>
+              <button
+                type="button"
+                disabled={isPending || (!tactic1 && !tactic2 && pendingAdd === 0)}
+                onClick={() => {
+                  soundEngine.playClick();
+                  setTactic1("");
+                  setTactic2("");
+                  setAddMight(0);
+                  setAddIntellect(0);
+                  setAddLeadership(0);
+                  setAddSpeed(0);
+                }}
+                className="rounded-[2px] border border-sky-400/60 bg-sky-950/60 px-2 py-0.5 text-[10.5px] font-bold text-sky-200 hover:bg-sky-900/75 disabled:opacity-40"
+              >
+                ♻️ 전법 무료 초기화
+              </button>
             </div>
           </div>
 

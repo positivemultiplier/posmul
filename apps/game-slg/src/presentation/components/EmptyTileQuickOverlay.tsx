@@ -172,12 +172,13 @@ export function EmptyTileQuickOverlay({
   const autoPaveSummary = useMemo(() => {
     if (!activeSquad) return null;
     const rawDist = Math.abs(tile.q - activeSquad.currentQ) + Math.abs(tile.r - activeSquad.currentR);
-    const effectiveSteps =
+    const effectiveSteps = Math.round(
       autoRoadStepCount > 0
         ? autoRoadStepCount + 1
         : hybridSupplyDistance !== null && hybridSupplyDistance > 0
           ? hybridSupplyDistance
-          : rawDist;
+          : rawDist
+    );
     if (effectiveSteps < 2) return null;
     return buildAutoPaveRouteSummary({
       fromQ: tile.q - effectiveSteps,

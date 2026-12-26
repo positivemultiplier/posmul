@@ -298,6 +298,36 @@ export function CheongyeolSiegeCampModal({
     pushLog(`동맹원 ${addedCount}군단 공동 위탁 합류! (총 집결 ${current.delegatedSquads.length}/${current.maxSquadSlots})`);
   };
 
+  const handleDelegateAllMySquads = () => {
+    if (!activeCamp) return;
+    let current = activeCamp;
+    let addedCount = 0;
+    for (let i = 0; i < mySquads.length; i += 1) {
+      const sq = mySquads[i];
+      if (!sq || current.delegatedSquads.some((d) => d.squadId === sq.id)) continue;
+      const role: SiegeRallyRole = i === 0 ? "ASSAULT_MAIN" : "SIEGE_DEMOLITION";
+      const res = delegateSquadToSiegeCamp(current, {
+        squadId: sq.id,
+        playerId: "me",
+        commanderName: sq.name,
+        role,
+        power: Math.max(4500, sq.troopsCount * 2.2),
+        siegeValue: role === "SIEGE_DEMOLITION" ? Math.round(sq.troopsCount * 0.42) : Math.round(sq.troopsCount * 0.14),
+        troops: sq.troopsCount,
+      });
+      if (res.ok) {
+        current = res.camp;
+        addedCount += 1;
+      }
+    }
+    if (addedCount === 0) {
+      pushLog("이미 모든 아군 부대가 현재 공성 주둔지에 위탁 집결되어 있습니다.");
+      return;
+    }
+    setCampByDir((prev) => ({ ...prev, [selectedDir]: current }));
+    pushLog(`⚡ 내 전 부대 ${addedCount}개 원클릭 공성 합류 완료! (총 집결 ${current.delegatedSquads.length}/${current.maxSquadSlots})`);
+  };
+
   const handleBuildCityBuilding = (buildingId: AllianceCityBuildingId, name: string) => {
     if (builtCityBuildings.includes(buildingId)) return;
     const discountedCost = Math.round(CITY_BUILDING_IRON_COST * (1 - cityBuffs.siegeIronDiscountPct / 100));
@@ -466,6 +496,32 @@ export function CheongyeolSiegeCampModal({
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
           {tab === "SIEGE_CAMP" ? (
             <>
+              {/* Sprint 35: 동맹 공성 예약 통합 대시보드 & 원클릭 전 부대 합류 */}
+              {(() => {
+                const builtCamps = Object.values(campByDir).filter((c): c is SiegeCampEntity => Boolean(c));
+                const declaredCount = builtCamps.filter((c) => c.phase === "DECLARED_COUNTDOWN" || c.phase === "SIEGE_ACTIVE").length;
+                const totalDelegated = builtCamps.reduce((sum, c) => sum + c.delegatedSquads.length, 0);
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-400/35 bg-cyan-950/30 px-3 py-2 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2 text-cyan-100">
+                      <span className="font-black text-cyan-200">📅 공성 예약 현황</span>
+                      <span>대영 건설 <strong>{builtCamps.length}/4</strong></span>
+                      <span>예약 선전포고 <strong>{declaredCount}/4</strong></span>
+                      <span>총 집결 <strong>{totalDelegated}군단</strong></span>
+                    </div>
+                    {activeCamp && activeCamp.phase !== "CAPTURED" && activeCamp.phase !== "CAMP_BUILT" && (
+                      <button
+                        type="button"
+                        onClick={handleDelegateAllMySquads}
+                        className="rounded-lg border border-cyan-300/75 bg-cyan-700/80 px-2.5 py-1 text-[10.5px] font-black text-white hover:bg-cyan-600"
+                      >
+                        ⚡ 내 전 부대 원클릭 합류 ({mySquads.length})
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* 4성문 선택 카드 */}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {gates.map((g) => {
