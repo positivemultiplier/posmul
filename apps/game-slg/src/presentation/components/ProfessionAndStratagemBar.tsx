@@ -57,9 +57,11 @@ export function ProfessionAndStratagemBar({
     0
   );
 
+  const anyPopoverOpen = openStratagemMenu || openFieldSkillMenu || openResourceFinder;
+
   return (
     <>
-      <div className="pointer-events-auto fixed left-3 top-[54px] z-[24] flex flex-col items-start gap-1.5">
+      <div className={`pointer-events-auto fixed left-3 top-[54px] ${anyPopoverOpen ? "z-[42]" : "z-[35]"} flex flex-col items-start gap-1.5`}>
         <div className="flex items-center gap-1.5">
           {/* 6대 직업 선택 버튼 (초슬림 알약) */}
           <button
@@ -85,6 +87,7 @@ export function ProfessionAndStratagemBar({
             onClick={() => {
               soundEngine.playClick();
               setOpenFieldSkillMenu(false);
+              setOpenResourceFinder(false);
               setOpenStratagemMenu((prev) => !prev);
             }}
             className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-black shadow-lg backdrop-blur-sm transition ${
@@ -109,6 +112,7 @@ export function ProfessionAndStratagemBar({
             onClick={() => {
               soundEngine.playClick();
               setOpenStratagemMenu(false);
+              setOpenResourceFinder(false);
               if (!activeProf) {
                 setOpenProfessionModal(true);
                 return;
@@ -166,7 +170,7 @@ export function ProfessionAndStratagemBar({
                   ? "border-amber-300 bg-amber-950/92 text-amber-100"
                   : "border-amber-400/50 bg-stone-950/88 text-amber-100 hover:border-amber-300/85"
               }`}
-              title="부족 자원 또는 지정 자원지 최단 안전 타일 자동 탐색 (土地搜索)"
+              title="부족 자원 또는 지정 자원지 최단 안전 타일 자동 탐색 (土地搜索 · 단축키 F)"
             >
               <span>🔍</span>
               <span>탐색</span>

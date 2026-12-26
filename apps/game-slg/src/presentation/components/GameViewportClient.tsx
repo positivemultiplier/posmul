@@ -99,6 +99,7 @@ import {
   resolveLandDevelopmentBattle,
   resolveLandDevelopmentPlan,
 } from "@/domain/services/cheongyeol-rules";
+import { resolveBattlefieldShortcut } from "@/domain/services/cheongyeol-endgame-polish";
 import {
   buildSurroundingTacticalStructures,
   resolveProvinceZoneAtCoord,
@@ -2066,24 +2067,80 @@ export function GameViewportClient({
     }, intervalMs);
   }, [refreshWorld, hasActiveMarches, hasMyPlayer, isGuestPreview]);
 
-  // 전역 ESC 단축키: 열린 모달 → 선택 타일 인스펙터 순서로 깔끔하게 닫기
+  // Sprint 37: 전역 PC/웹 전장 단축키 (ESC 닫기 · C 내성 · B 군영 · R 전보 · S 공성 대영 · F 부족자원 자동탐색 · H 주성복귀)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (arenaModalTab !== null) {
-        setArenaModalTab(null);
-      } else if (devLabOpen) {
-        setDevLabOpen(false);
-      } else if (modal !== "NONE") {
-        if (modal === "AUTH" && (!isAuth || !snapshot.myPlayer)) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase() ?? "";
+      const isEditableTarget =
+        tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(target?.isContentEditable);
+      const isAuthBlocking = modal === "AUTH" && (!isAuth || !snapshot.myPlayer);
+      const action = resolveBattlefieldShortcut({
+        key: e.key,
+        isEditableTarget,
+        hasModifier: e.ctrlKey || e.metaKey || e.altKey,
+        isAuthBlocking,
+      });
+      if (action === "NONE") return;
+      if (action === "CLOSE_OVERLAY") {
+        if (siegeCampModalOpen) {
+          setSiegeCampModalOpen(false);
+        } else if (threeLaneModalTab !== null) {
+          setThreeLaneModalTab(null);
+        } else if (season3DayWarTab !== null) {
+          setSeason3DayWarTab(null);
+        } else if (arenaModalTab !== null) {
+          setArenaModalTab(null);
+        } else if (devLabOpen) {
+          setDevLabOpen(false);
+        } else if (modal !== "NONE") {
+          setModal("NONE");
+        } else if (selectedCoord) {
+          setSelectedCoord(null);
+        }
+        return;
+      }
+      if (action === "OPEN_CASTLE") {
+        setSiegeCampModalOpen(false);
+        setModal((cur) => (cur === "CASTLE" ? "NONE" : "CASTLE"));
+      } else if (action === "OPEN_SQUAD") {
+        setSiegeCampModalOpen(false);
+        setModal((cur) => (cur === "SQUAD" ? "NONE" : "SQUAD"));
+      } else if (action === "OPEN_REPORTS") {
+        setSiegeCampModalOpen(false);
+        setModal((cur) => (cur === "REPORTS" ? "NONE" : "REPORTS"));
+      } else if (action === "OPEN_SIEGE_CAMP") {
         setModal("NONE");
-      } else if (selectedCoord) {
-        setSelectedCoord(null);
+        setSiegeCampModalOpen((cur) => !cur);
+      } else if (action === "FIND_SMART_RESOURCE") {
+        setModal("NONE");
+        setSiegeCampModalOpen(false);
+        handleFindSmartResourceTile("AUTO");
+      } else if (action === "FOCUS_HOME") {
+        setFocusCoord({
+          q: relocationState.homeCoord.q,
+          r: relocationState.homeCoord.r,
+          targetZoom: 1.45,
+          nonce: Date.now(),
+        });
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [arenaModalTab, devLabOpen, modal, selectedCoord, isAuth, snapshot.myPlayer]);
+  }, [
+    arenaModalTab,
+    devLabOpen,
+    handleFindSmartResourceTile,
+    isAuth,
+    modal,
+    relocationState.homeCoord.q,
+    relocationState.homeCoord.r,
+    season3DayWarTab,
+    selectedCoord,
+    siegeCampModalOpen,
+    snapshot.myPlayer,
+    threeLaneModalTab,
+  ]);
 
   /** DEV 통합 테스트실 ↔ 연무·군사 등 오버레이 패널 상호 배타적 토글 */
   const handleToggleDevLab = useCallback(() => {
@@ -5074,10 +5131,10 @@ export function GameViewportClient({
 
       {/* 연참·천하무쌍은 화면 전체 팝업(MusouStreakBanner) 대신 교전 타일 위 인-월드 VFX로만 렌더링! */}
 
-      {/* 토스트 알림 (z-[90] · 좌표 클릭 시 해당 전투/이벤트 현장으로 즉시 이동!) */}
+      {/* 토스트 알림 (z-[90] · 상단 30v30 HUD·탐색 알약 아래 top-[96px] 배치로 겹침 0%) */}
       {toast && (
         <div
-          className={`pointer-events-auto fixed left-1/2 top-[54px] z-[90] max-w-[46vw] -translate-x-1/2 truncate rounded-full border px-3.5 py-1.5 text-[11px] font-bold shadow-xl backdrop-blur-md ${
+          className={`pointer-events-auto fixed left-1/2 top-[96px] z-[90] max-w-[46vw] -translate-x-1/2 truncate rounded-full border px-3.5 py-1.5 text-[11px] font-bold shadow-xl backdrop-blur-md ${
             toast.type === "ok"
               ? "border-emerald-400/50 bg-emerald-950/92 text-emerald-200"
               : "border-red-400/50 bg-red-950/92 text-red-200"

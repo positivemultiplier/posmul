@@ -7,6 +7,7 @@ import type {
   BattleUnitTelemetry,
   GeneralEntity,
 } from "@/domain/entities/game-models";
+import { computeUnitCombatContribution } from "@/domain/services/cheongyeol-endgame-polish";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 
 interface BattleStatisticsMatrixTabProps {
@@ -92,6 +93,11 @@ export function BattleStatisticsMatrixTab({
     [telemetry.turns]
   );
 
+  const unitContributions = useMemo(
+    () => computeUnitCombatContribution(telemetry.units, Math.max(1, battleTurns.length)),
+    [telemetry.units, battleTurns.length]
+  );
+
   const renderRow = (
     label: string,
     getValue: (u: BattleUnitTelemetry) => React.ReactNode,
@@ -142,6 +148,11 @@ export function BattleStatisticsMatrixTab({
                   <span className="max-w-full truncate text-[10px] font-bold text-[#FFF3D1]">
                     {u.name}
                   </span>
+                  {unitContributions[u.unitKey]?.isSideMvp && (
+                    <span className="rounded bg-amber-500/25 px-1 py-0.5 text-[8.5px] font-black text-amber-200">
+                      👑 MVP
+                    </span>
+                  )}
                   <div className="flex items-center gap-0.5 text-[8.5px] text-[#9EB0C4]">
                     {u.equipmentCodes.length > 0 ? (
                       u.equipmentCodes.slice(0, 3).map((eq) => (
@@ -169,8 +180,10 @@ export function BattleStatisticsMatrixTab({
       {/* 1. 전체보기 */}
       <SectionBlock title="전체보기" defaultOpen>
         {renderRow("총 처치", (u) => u.totalDamage.toLocaleString(), "font-bold text-[#FFF3D1]")}
+        {renderRow("딜 비중", (u) => `${unitContributions[u.unitKey]?.damageSharePct ?? 0}%`, "font-bold text-amber-300")}
         {renderRow("총 사망", (u) => u.deadTroops.toLocaleString(), "text-rose-300")}
         {renderRow("총 치유", (u) => u.totalHealed.toLocaleString(), "text-emerald-300")}
+        {renderRow("치유 비중", (u) => `${unitContributions[u.unitKey]?.healSharePct ?? 0}%`, "text-emerald-200")}
         {renderRow("전법 처치", (u) => u.tacticDamage.toLocaleString(), "text-amber-200")}
         {renderRow("일반공격 처치", (u) => u.normalDamage.toLocaleString(), "text-[#CBD6E2]")}
       </SectionBlock>
@@ -209,7 +222,15 @@ export function BattleStatisticsMatrixTab({
               },
               ""
             )}
-            {renderRow("시전 횟수", (u) => u.tactics[idx]?.casts ?? 0, "text-[#CBD6E2]")}
+            {renderRow(
+              "시전 · 발동률",
+              (u) => {
+                const casts = u.tactics[idx]?.casts ?? 0;
+                const rate = unitContributions[u.unitKey]?.tacticTriggerRatesPct[idx] ?? 0;
+                return casts > 0 ? `${casts}회 (${rate}%)` : "0회";
+              },
+              "text-[#CBD6E2]"
+            )}
             {renderRow(
               "처치량",
               (u) => (u.tactics[idx]?.damage ?? 0).toLocaleString(),
