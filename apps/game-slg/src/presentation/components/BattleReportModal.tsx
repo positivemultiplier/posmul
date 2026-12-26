@@ -149,43 +149,100 @@ export function BattleReportModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-2.5 backdrop-blur-sm">
       <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
-        {/* 상단 헤더 */}
-        <div className="flex items-center justify-between border-b border-[#BDA06E]/35 bg-[#18202A]/95 px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <ScrollText className="h-4 w-4 text-[#DFC186]" />
-            <h2 className="text-sm font-bold tracking-wide text-[#EFE7D6]">
-              전황 · 정통 4탭 전투 분석 (전투 결과 · 통계 · 정보 · 도표)
-            </h2>
-          </div>
-          <div className="flex items-center gap-2">
+        {/* 상단 전장 수묵·황금 배너 헤더 + 연승/전적 요약 + 4종 필터 바 */}
+        <div
+          className="relative border-b border-[#BDA06E]/45 bg-cover bg-center"
+          style={{ backgroundImage: "url('/assets/scenes/battle-report-bg.jpg')" }}
+        >
+          <div className="bg-gradient-to-r from-[#0C1119]/92 via-[#131A26]/86 to-[#1A1314]/90 px-4 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded border border-[#DFC186]/55 bg-[#1B1612]/80 text-[#F2D492]">
+                  <ScrollText className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-black tracking-wide text-[#FFF4DC] drop-shadow">
+                    전황 · 정통 4탭 전투 분석
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-[#D7C7A8]">
+                    <span>전투 결과 · 통계 · 정보 · 도표</span>
+                    {reports.length > 0 && (
+                      <span className="rounded border border-amber-400/40 bg-black/45 px-1.5 py-0.2 font-mono text-[10px] font-bold text-amber-200">
+                        총 {reports.length}전 · 승률 {Math.round((inboxMetrics.wins / Math.max(1, reports.length)) * 100)}%
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {reports.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={markAllRead}
+                    disabled={unreadCount === 0}
+                    className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-950/75 px-2 py-1 text-[10.5px] font-bold text-emerald-200 transition hover:bg-emerald-900/85 disabled:opacity-45"
+                  >
+                    <CheckCheck className="h-3.5 w-3.5" />
+                    일괄 읽음{unreadCount > 0 ? ` (${unreadCount})` : ""}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setGlossaryOpen(true);
+                  }}
+                  className="rounded border border-amber-400/60 bg-amber-950/75 px-2.5 py-1 text-[11px] font-black text-amber-200 transition hover:bg-amber-900/90"
+                >
+                  📖 전투 사전
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="닫기"
+                  className="rounded border border-[#BDA06E]/35 bg-black/45 p-1 text-[#E5CFA0] hover:bg-[#2B3746] hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
             {reports.length > 0 && (
-              <button
-                type="button"
-                onClick={markAllRead}
-                disabled={unreadCount === 0}
-                className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-950/55 px-2 py-1 text-[10.5px] font-bold text-emerald-200 transition hover:bg-emerald-900/70 disabled:opacity-45"
-              >
-                <CheckCheck className="h-3.5 w-3.5" />
-                일괄 읽음{unreadCount > 0 ? ` (${unreadCount})` : ""}
-              </button>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#BDA06E]/25 pt-2">
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="inline-flex items-center gap-1 rounded border border-amber-400/70 bg-amber-900/75 px-2 py-0.5 font-black text-[#FFF2C2]">
+                    <Flame className="h-3.5 w-3.5 text-amber-300" />
+                    {inboxMetrics.streakBannerLabel}
+                  </span>
+                  <span className="font-mono text-[#E2EBF5]">
+                    누적 격파 <strong className="text-sky-200">{inboxMetrics.totalKills.toLocaleString()}</strong> · 손실{" "}
+                    <strong className="text-rose-200">{inboxMetrics.totalLosses.toLocaleString()}</strong>
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  {filterChips.map((chip) => {
+                    const active = filterTab === chip.id;
+                    return (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setFilterTab(chip.id);
+                        }}
+                        className={`rounded-[2px] border px-2.5 py-0.5 text-[10.5px] font-black transition ${
+                          active
+                            ? "border-[#F5D68E] bg-[#D9AE57] text-[#11161F] shadow-sm"
+                            : "border-[#546477]/80 bg-[#101620]/80 text-[#C3D1E0] hover:border-[#BDA06E]/70 hover:text-white"
+                        }`}
+                      >
+                        {chip.label} <span className="font-mono text-[9.5px] opacity-85">{chip.count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                setGlossaryOpen(true);
-              }}
-              className="rounded border border-amber-400/60 bg-amber-950/65 px-2.5 py-1 text-[11px] font-black text-amber-200 transition hover:bg-amber-900/80"
-            >
-              📖 전투 사전
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
-            >
-              <X className="h-5 w-5" />
-            </button>
           </div>
         </div>
         <CombatGlossaryDrawer open={glossaryOpen} onClose={() => setGlossaryOpen(false)} />
@@ -196,41 +253,6 @@ export function BattleReportModal({
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            {/* 《삼국지: 천하결전》 연승(연참) · 전적 요약 배너 + 4종 필터 바 */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#435263]/65 bg-gradient-to-r from-[#2D1814] via-[#1B222D] to-[#141C27] px-3.5 py-2">
-              <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                <span className="inline-flex items-center gap-1 rounded border border-amber-400/70 bg-amber-900/65 px-2 py-0.5 font-black text-[#FFF2C2]">
-                  <Flame className="h-3.5 w-3.5 text-amber-300" />
-                  {inboxMetrics.streakBannerLabel}
-                </span>
-                <span className="font-mono text-[#D5E1EE]">
-                  누적 격파 <strong className="text-sky-200">{inboxMetrics.totalKills.toLocaleString()}</strong> · 손실{" "}
-                  <strong className="text-rose-200">{inboxMetrics.totalLosses.toLocaleString()}</strong>
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1">
-                {filterChips.map((chip) => {
-                  const active = filterTab === chip.id;
-                  return (
-                    <button
-                      key={chip.id}
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playClick();
-                        setFilterTab(chip.id);
-                      }}
-                      className={`rounded-[2px] border px-2.5 py-0.5 text-[10.5px] font-black transition ${
-                        active
-                          ? "border-[#F5D68E] bg-[#D9AE57] text-[#11161F] shadow-sm"
-                          : "border-[#435263]/75 bg-[#151C24] text-[#9FB0C4] hover:border-[#BDA06E]/60 hover:text-white"
-                      }`}
-                    >
-                      {chip.label} <span className="font-mono text-[9.5px] opacity-85">{chip.count}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
 
             <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-3.5 lg:grid-cols-12">
               {/* 좌측 전보 목록 */}

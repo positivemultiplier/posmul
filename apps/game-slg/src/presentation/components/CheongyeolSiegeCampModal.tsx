@@ -23,6 +23,7 @@ import {
   type SiegeCampEntity,
   type SiegeRallyRole,
 } from "@/domain/services/cheongyeol-siege-camp";
+import { SiegeOperationPhaseBar } from "./SiegeOperationPhaseBar";
 
 export interface SiegeModalSquadInput {
   readonly id: string;
@@ -412,45 +413,50 @@ export function CheongyeolSiegeCampModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm">
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-amber-400/35 bg-[#101622] text-stone-100 shadow-2xl">
-        <header className="flex items-center justify-between border-b border-amber-400/20 bg-gradient-to-r from-[#1a2234] to-[#131a29] px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-400/50 bg-rose-500/15 text-rose-300">
-              <Castle className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 className="text-base font-black text-amber-100">
-                공성 주둔지 (攻城大营) &amp; 동맹 주둔지 작전 지휘
-              </h2>
-              <p className="text-[11px] text-stone-400">
-                4성문 지기 점령 → 예약 공성 선전포고 → 주력/철거대 위탁 집결 → 반자동 일제 출진
-              </p>
+        <header
+          className="relative border-b border-amber-400/30 bg-cover bg-center"
+          style={{ backgroundImage: "url('/assets/scenes/siege-camp-bg.jpg')" }}
+        >
+          <div className="flex items-center justify-between bg-gradient-to-r from-[#0B101B]/92 via-[#121928]/82 to-[#1A1316]/88 px-5 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-400/60 bg-rose-950/75 text-rose-200 shadow">
+                <Castle className="h-5 w-5" />
+              </span>
+              <div>
+                <h2 className="text-base font-black text-amber-100 drop-shadow">
+                  공성 주둔지 (攻城大营) &amp; 동맹 주둔지 작전 지휘
+                </h2>
+                <p className="text-[11px] text-amber-100/75">
+                  4성문 지기 점령 → 예약 공성 선전포고 → 주력/철거대 위탁 집결 → 반자동 일제 출진
+                </p>
+              </div>
             </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {onJumpToLuoyang && (
+            <div className="flex items-center gap-2">
+              {onJumpToLuoyang && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onJumpToLuoyang();
+                    onClose();
+                  }}
+                  className="rounded-lg border border-amber-400/55 bg-amber-950/75 px-2.5 py-1.5 text-[11px] font-bold text-amber-100 hover:bg-amber-900/85"
+                >
+                  낙양(60,60) 보기
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => {
-                  onJumpToLuoyang();
-                  onClose();
-                }}
-                className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25"
+                onClick={onClose}
+                aria-label="닫기"
+                className="rounded-lg border border-stone-600/80 bg-black/55 p-1.5 text-stone-200 hover:bg-stone-800"
               >
-                낙양(60,60) 보기
+                <X className="h-4 w-4" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="닫기"
-              className="rounded-lg border border-stone-700 bg-stone-800/80 p-1.5 text-stone-300 hover:bg-stone-700"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            </div>
           </div>
         </header>
 
-        <div className="flex border-b border-stone-800 bg-stone-950/60 px-4 pt-2">
+        <div className="flex border-b border-stone-800 bg-stone-950/70 px-4 pt-2">
           <button
             type="button"
             onClick={() => setTab("SIEGE_CAMP")}
@@ -493,7 +499,7 @@ export function CheongyeolSiegeCampModal({
           </div>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        <div className="flex-1 space-y-3.5 overflow-y-auto p-4">
           {tab === "SIEGE_CAMP" ? (
             <>
               {/* Sprint 35: 동맹 공성 예약 통합 대시보드 & 원클릭 전 부대 합류 */}
@@ -528,6 +534,16 @@ export function CheongyeolSiegeCampModal({
                   const c = campByDir[g.direction];
                   const active = g.direction === selectedDir;
                   const pct = Math.round((g.currentDurability / Math.max(1, g.maxDurability)) * 100);
+                  const phaseBadge =
+                    c?.phase === "CAPTURED"
+                      ? { text: "함락", cls: "bg-emerald-500/25 text-emerald-300" }
+                      : c?.phase === "SIEGE_ACTIVE"
+                        ? { text: "공성중", cls: "bg-amber-500/25 text-amber-200" }
+                        : c?.phase === "DECLARED_COUNTDOWN"
+                          ? { text: `선전포고 T${c.launchTick ?? "?"}`, cls: "bg-rose-500/30 text-rose-200" }
+                          : c
+                            ? { text: "대영 완공", cls: "bg-sky-500/25 text-sky-200" }
+                            : { text: "지기 중립", cls: "bg-stone-800 text-stone-400" };
                   return (
                     <button
                       key={g.direction}
@@ -539,22 +555,19 @@ export function CheongyeolSiegeCampModal({
                           : "border-stone-800 bg-stone-900/80 hover:border-stone-600"
                       }`}
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-1">
                         <span className="text-xs font-black text-amber-100">낙양 {g.label}</span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
-                            c?.phase === "CAPTURED"
-                              ? "bg-emerald-500/25 text-emerald-300"
-                              : c
-                                ? "bg-rose-500/25 text-rose-200"
-                                : "bg-stone-800 text-stone-400"
-                          }`}
-                        >
-                          {c?.phase === "CAPTURED" ? "함락" : c ? "대영 건설됨" : "지기 중립"}
+                        <span className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${phaseBadge.cls}`}>
+                          {phaseBadge.text}
                         </span>
                       </div>
-                      <div className="mt-1.5 text-[10.5px] text-stone-400">
-                        수비군 {(g.defenderGarrisonTroops + g.wallDefenseTroops).toLocaleString()}
+                      <div className="mt-1.5 flex items-center justify-between text-[10.5px] text-stone-400">
+                        <span>수비군 {(g.defenderGarrisonTroops + g.wallDefenseTroops).toLocaleString()}</span>
+                        {c && (
+                          <span className="font-mono text-[10px] font-bold text-sky-300">
+                            {c.delegatedSquads.length}군단
+                          </span>
+                        )}
                       </div>
                       <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
                         <div
@@ -566,6 +579,9 @@ export function CheongyeolSiegeCampModal({
                   );
                 })}
               </div>
+
+              {/* Sprint 61: 4단계 작전 스테퍼 & 2-Phase 주력/철거 집결 현황 바 */}
+              <SiegeOperationPhaseBar camp={activeCamp} currentTick={tick} />
 
               {/* 선택된 성문 공성 주둔지 상태 & 액션 */}
               <div className="rounded-xl border border-stone-800 bg-stone-900/85 p-4">
