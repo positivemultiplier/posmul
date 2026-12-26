@@ -155,14 +155,14 @@ export function AuthOnboardingModal({
             <div className="flex items-center gap-2.5">
               <Crown className="h-5 w-5 shrink-0 text-[#F0D395] drop-shadow" />
               <div>
-                <h2 className="text-base font-black text-[#FFF7E2] drop-shadow">
+                <h2 className="text-base font-black text-[#FFF7E2] drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
                   {!isAuthenticated
                     ? "PosMul 통합 계정 로그인"
                     : hasPlayer
                       ? "로그인 계정 · 세션 관리"
                       : "시즌 참전 · 세력 선택"}
                 </h2>
-                <p className="mt-0.5 text-[11px] text-[#E8EFF6] drop-shadow">
+                <p className="mt-1 inline-block rounded bg-black/42 px-2 py-0.5 text-[11px] font-medium text-[#F4F8FC] backdrop-blur-[2px]">
                   {!isAuthenticated
                     ? "PosMul 계정 로그인 또는 1클릭 빠른 참전으로 실시간 천하 전장에 바로 합류할 수 있습니다."
                     : hasPlayer

@@ -341,6 +341,30 @@ export function SquadBarracksModal({
               )}
             </div>
             <div className="flex shrink-0 items-center gap-2">
+              {viewMode === "SQUAD" && current && current.troopsCount < current.maxTroops && player.reserveTroops > 0 && (
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => {
+                    soundEngine.playClick();
+                    const nextTroops = Math.min(current.maxTroops, current.troopsCount + player.reserveTroops);
+                    setAssignTroops(nextTroops);
+                    onSaveSquad({
+                      squadId: current.id,
+                      troopType,
+                      formation,
+                      commanderPgId: commanderPgId || null,
+                      vice1PgId: vice1PgId || null,
+                      vice2PgId: vice2PgId || null,
+                      assignTroops: nextTroops,
+                    });
+                  }}
+                  title={`예비병에서 +${Math.min(current.maxTroops - current.troopsCount, player.reserveTroops).toLocaleString()}명 즉시 보충`}
+                  className="rounded border border-emerald-400/70 bg-emerald-950/85 px-2.5 py-1 text-[11px] font-black text-emerald-100 backdrop-blur-sm transition hover:bg-emerald-900/90 disabled:opacity-45"
+                >
+                  ⚡ 만병 보충
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

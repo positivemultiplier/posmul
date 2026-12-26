@@ -83,13 +83,15 @@ export function FormationStagePanel({
                 : "border-[#5D7086]/75 bg-[#19232F]/90 hover:border-[#DFC186]/80"
             }`}
           >
-            <div className="relative h-9 w-9 overflow-hidden rounded-full border border-[#DFC186]/80 bg-[#111821] shadow">
+            <div className="relative h-9 w-9 overflow-hidden rounded-full border border-[#DFC186]/80 bg-[#1E293B] shadow">
               {portraitUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={portraitUrl}
                   alt={pg?.general.name ?? "무장"}
-                  className="h-full w-full object-cover object-[50%_18%]"
+                  loading="eager"
+                  decoding="async"
+                  className="h-full w-full object-cover object-[50%_15%]"
                 />
               ) : (
                 <span className="flex h-full w-full items-center justify-center text-[10px] font-bold text-[#9EB0C4]">

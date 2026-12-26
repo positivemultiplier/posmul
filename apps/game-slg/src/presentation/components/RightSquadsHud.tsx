@@ -1,6 +1,6 @@
 "use client";
 
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, Zap } from "lucide-react";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import type { MarchEntity, PlayerEntity, PlayerGeneralEntity, SquadEntity } from "@/domain/entities/game-models";
 import {
@@ -23,6 +23,7 @@ interface RightSquadsHudProps {
   readonly onFocusCoord: (q: number, r: number) => void;
   readonly onOpenSquadModal: () => void;
   readonly onRecallSquad?: (squadId: string) => void;
+  readonly onReplenishSquad?: (squad: SquadEntity) => void;
 }
 
 /**
@@ -42,6 +43,7 @@ export function RightSquadsHud({
   onFocusCoord,
   onOpenSquadModal,
   onRecallSquad,
+  onReplenishSquad,
 }: RightSquadsHudProps) {
   const nowMs = useSharedNowMs(500);
 
@@ -71,8 +73,33 @@ export function RightSquadsHud({
   const entries = squadEntries.slice(0, 5);
   if (entries.length === 0) return null;
 
+  const reserveTroops = Math.max(0, myPlayer?.reserveTroops ?? 0);
+  const damagedIdleSquads = entries
+    .filter(
+      (e) =>
+        e.unifiedState === "IDLE" &&
+        Boolean(e.squad.commanderPgId) &&
+        e.squad.troopsCount < e.squad.maxTroops
+    )
+    .map((e) => e.squad);
+
   return (
     <div className="pointer-events-auto flex flex-col items-end gap-1.5 overflow-visible pr-0.5">
+      {onReplenishSquad && damagedIdleSquads.length >= 2 && reserveTroops > 0 && (
+        <button
+          type="button"
+          disabled={isPending}
+          onClick={() => {
+            soundEngine.playClick();
+            damagedIdleSquads.forEach((sq) => onReplenishSquad(sq));
+          }}
+          title={`예비병 ${reserveTroops.toLocaleString()}명에서 손실 부대 ${damagedIdleSquads.length}개 일괄 보충`}
+          className="mb-0.5 flex items-center gap-1 rounded-full border border-emerald-400/75 bg-emerald-950/92 px-2 py-0.5 text-[9px] font-black text-emerald-100 shadow-md transition hover:bg-emerald-900 disabled:opacity-45"
+        >
+          <Zap className="h-2.5 w-2.5 text-amber-300" />
+          일괄 보충 ({damagedIdleSquads.length})
+        </button>
+      )}
       {entries.map(({ key, squad, commander, march, unifiedState, unifiedLabel }) => {
         const isCapturing = Boolean(squad && capturingSet.has(squad.id));
         const isRematch = unifiedState === "CLASHING";
@@ -250,7 +277,7 @@ export function RightSquadsHud({
               </div>
             </button>
 
-            {canRecall && squad && (
+            {canRecall && squad ? (
               <button
                 type="button"
                 disabled={isPending}
@@ -263,7 +290,21 @@ export function RightSquadsHud({
                 <RotateCcw className="h-2.5 w-2.5" />
                 귀환
               </button>
-            )}
+            ) : onReplenishSquad && squad && unifiedState === "IDLE" && isDamaged && reserveTroops > 0 ? (
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => {
+                  soundEngine.playClick();
+                  onReplenishSquad(squad);
+                }}
+                title={`예비병에서 최대 +${Math.min(maxTroops - troopsCount, reserveTroops).toLocaleString()}명 즉시 보충`}
+                className="mt-0.5 flex items-center gap-0.5 rounded border border-emerald-400/70 bg-emerald-950/92 px-1.5 py-px text-[8px] font-bold text-emerald-200 hover:bg-emerald-900 disabled:opacity-45"
+              >
+                <Zap className="h-2.5 w-2.5 text-amber-300" />
+                보충
+              </button>
+            ) : null}
           </div>
         );
       })}

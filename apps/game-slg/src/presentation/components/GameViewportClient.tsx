@@ -4895,6 +4895,32 @@ export function GameViewportClient({
           }}
           onOpenSquadModal={() => setModal("SQUAD")}
           onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
+          onReplenishSquad={(squad) => {
+            const reserve = Math.max(0, snapshot.myPlayer?.reserveTroops ?? 0);
+            if (reserve <= 0 || squad.troopsCount >= squad.maxTroops) return;
+            const targetTroops = Math.min(squad.maxTroops, squad.troopsCount + reserve);
+            const added = targetTroops - squad.troopsCount;
+            const params = {
+              squadId: squad.id,
+              troopType: squad.troopType,
+              formation: squad.formation,
+              commanderPgId: squad.commanderPgId ?? null,
+              vice1PgId: squad.vice1PgId ?? null,
+              vice2PgId: squad.vice2PgId ?? null,
+              assignTroops: targetTroops,
+            };
+            if (isGuestPreview) {
+              guestPlay.handleSaveSquad(params);
+              showToast("ok", `⚡ ${squad.slotIndex}군 병력 +${added.toLocaleString()}명 즉시 보충 완료 (${targetTroops.toLocaleString()}/${squad.maxTroops.toLocaleString()})`);
+              return;
+            }
+            threeLaneLocalOverlayRef.current.squadTroopsById[params.squadId] = params.assignTroops;
+            persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer?.id);
+            runAction(
+              () => configureSquadAction(params),
+              `⚡ ${squad.slotIndex}군 병력 +${added.toLocaleString()}명 즉시 보충 완료!`
+            );
+          }}
         />
       </div>
 

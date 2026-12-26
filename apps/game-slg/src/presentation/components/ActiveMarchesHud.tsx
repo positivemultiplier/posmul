@@ -33,11 +33,30 @@ export function ActiveMarchesHud({
   const myMarches = marches.filter((m) => m.playerId === myPlayerId);
   if (myMarches.length === 0 && capList.length === 0) return null;
 
+  const outgoingMarches = myMarches.filter((m) => m.actionType !== "RETURN");
+
   return (
     <div className="slg-frame pointer-events-auto w-68 max-w-[276px] space-y-1.5 rounded-[3px] border border-[#BDA06E]/45 p-2.5">
-      <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#DFC186]">
-        <Navigation className="h-3.5 w-3.5" />
-        작전 중인 부대 ({myMarches.length + capList.length})
+      <div className="flex items-center justify-between gap-1.5 text-[11px] font-bold text-[#DFC186]">
+        <span className="flex items-center gap-1.5">
+          <Navigation className="h-3.5 w-3.5" />
+          작전 중인 부대 ({myMarches.length + capList.length})
+        </span>
+        {onRecallSquad && outgoingMarches.length >= 2 && (
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => {
+              soundEngine.playClick();
+              outgoingMarches.forEach((m) => onRecallSquad(m.squadId));
+            }}
+            title="출진 중인 모든 부대 일괄 귀환"
+            className="flex items-center gap-0.5 rounded border border-amber-400/60 bg-[#2C1D18] px-1.5 py-0.5 text-[9px] font-bold text-amber-200 hover:bg-[#3F2720] disabled:opacity-45"
+          >
+            <RotateCcw className="h-2.5 w-2.5" />
+            전체 귀환
+          </button>
+        )}
       </div>
       {capList.map((cap) => {
         const remSec = Math.max(0, Math.ceil((cap.completesAtMs - nowMs) / 1000));

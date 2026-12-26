@@ -53,7 +53,7 @@ export function ServerHeatPill({ heatScore }: ServerHeatPillProps) {
               <div className="relative z-10 flex items-center justify-between gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="flex items-center gap-1.5 text-base font-black text-[#FFF7E2] drop-shadow">
+                    <h2 className="flex items-center gap-1.5 text-base font-black text-[#FFF7E2] drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
                       <Flame className="h-4 w-4 shrink-0 text-orange-400" />
                       천하의 명성 · 서버 열기치 &amp; 기부 연동
                     </h2>
@@ -61,7 +61,7 @@ export function ServerHeatPill({ heatScore }: ServerHeatPillProps) {
                       명예 +{evalHeat.allianceHonorBonusPct}%
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[11px] text-[#E4ECF4] drop-shadow">
+                  <p className="mt-1 inline-block rounded bg-black/42 px-2 py-0.5 text-[11px] font-medium text-[#F4F8FC] backdrop-blur-[2px]">
                     개척·교전·요충지 점령·계책 열기가 쌓일수록 동맹 명예와 기부 풀이 증가합니다.
                   </p>
                 </div>
