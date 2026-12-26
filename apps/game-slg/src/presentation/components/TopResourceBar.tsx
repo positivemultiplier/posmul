@@ -26,6 +26,7 @@ import {
   toggleReadabilityMode,
   type ReadabilityMode,
 } from "@/domain/services/cheongyeol-endgame-polish";
+import { W2_ENGAGEMENT_TIMELINE } from "@/domain/services/cheongyeol-advanced-troops";
 import { CAFE_CONVENIENCE_RULES } from "@/domain/services/cheongyeol-cafe-decks";
 import { evaluateTwoStageNightPhase } from "@/domain/services/cheongyeol-combat-glossary";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
@@ -501,6 +502,16 @@ export function TopResourceBar({
                 <p className="mt-0.5 text-[10px] leading-snug text-slate-300">
                   {twoStageNight.summary} ({twoStageNight.windowLabel})
                 </p>
+              </div>
+              <div className="rounded-[2px] border border-amber-400/35 bg-[#121926] px-2 py-1.5">
+                <div className="text-[10.5px] font-black text-amber-200">📅 교전 타임라인 (#5412)</div>
+                <div className="mt-1 space-y-0.5 text-[9.5px] text-slate-300">
+                  {W2_ENGAGEMENT_TIMELINE.map((m) => (
+                    <p key={m.dayLabel} className="leading-tight">
+                      <strong className="font-mono text-amber-200">{m.dayLabel}</strong> · {m.recommendedSquadLevels} · {m.unlockState}
+                    </p>
+                  ))}
+                </div>
               </div>
               <div className="space-y-1.5">
                 {CAFE_CONVENIENCE_RULES.map((rule) => (

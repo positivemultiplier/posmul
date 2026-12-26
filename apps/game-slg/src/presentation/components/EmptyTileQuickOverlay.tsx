@@ -484,8 +484,15 @@ export function EmptyTileQuickOverlay({
             {rankedSquads.length > 0 && (
               <div className="space-y-1.5 border-t border-white/10 pt-2">
                 <div className="flex items-center justify-between text-[10px] text-[#C7D1DC]">
-                  <span>수비 병종: {TROOP_LABELS[defenderBrief.troopType]}</span>
-                  {activeRank && (
+                  <span>
+                    수비 병종:{" "}
+                    {showGarrisonInfo ? (
+                      <strong className="text-[#FFF3D1]">{TROOP_LABELS[defenderBrief.troopType]}</strong>
+                    ) : (
+                      <span className="text-slate-400">미공개 (ⓘ 정보·정찰 확인)</span>
+                    )}
+                  </span>
+                  {showGarrisonInfo && activeRank && (
                     <span
                       className={`rounded px-1.5 py-0.5 font-bold ${
                         activeRank.counter.status === "ADVANTAGE"

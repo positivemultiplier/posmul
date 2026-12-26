@@ -14,6 +14,8 @@ import {
   FIELD_MOVEMENT_AND_RECRUIT_TIPS,
   OFFICIAL_ADVANCED_TROOPS,
   OFFICIAL_COMMON_MASTERIES,
+  OFFICIAL_FACTION_TACTICS,
+  W2_ENGAGEMENT_TIMELINE,
 } from "@/domain/services/cheongyeol-advanced-troops";
 import { soundEngine } from "../assets/sound-engine";
 
@@ -296,6 +298,48 @@ export function CombatGlossaryDrawer({ open, onClose }: CombatGlossaryDrawerProp
                       <li>· <strong>신화창(강유·SP제갈량·유비 + 공성계)</strong> → 원소육·액티브덱 상성 우세</li>
                     </ul>
                   </div>
+                </div>
+              </div>
+
+              {/* #5413 4대 진영 전법 & #5412 W2 교전 타임라인 */}
+              <div className="rounded border border-amber-400/45 bg-[#151E2B] p-3">
+                <div className="mb-1.5 font-black text-amber-200">
+                  ⚡ 4대 진영 전법 &amp; 이적령(진영 변환) (#5413)
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {Object.values(OFFICIAL_FACTION_TACTICS).map((ft) => (
+                    <div key={ft.faction} className="rounded border border-slate-700/75 bg-[#0E151F] p-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-black text-[#FFF3D1]">
+                          [{ft.factionKr}] {ft.name}
+                        </span>
+                        <span className="font-mono text-[9.5px] text-amber-300">
+                          {ft.kind} {ft.triggerRatePct}%
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[10px] leading-snug text-slate-300">{ft.summary}</p>
+                      <p className="mt-0.5 text-[9.5px] text-sky-300">핵심 조합: {ft.recommendedCore}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded border border-cyan-400/40 bg-[#151E2B] p-3">
+                <div className="mb-1.5 font-black text-cyan-200">
+                  📅 W2 교전 단계 타임라인 · 관문·권장 레벨·이적령 해금 (#5412)
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                  {W2_ENGAGEMENT_TIMELINE.map((step) => (
+                    <div key={step.dayLabel} className="rounded border border-slate-700/75 bg-[#0E151F] p-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[11px] font-black text-amber-200">{step.dayLabel}</span>
+                        <span className="text-[9.5px] font-bold text-emerald-300">{step.recommendedSquadLevels}</span>
+                      </div>
+                      <p className="mt-1 text-[10px] font-bold text-slate-100">{step.gateStage}</p>
+                      <p className="mt-0.5 text-[10px] text-sky-200">해금: {step.unlockState}</p>
+                      <p className="mt-0.5 text-[9.5px] text-slate-400">팁: {step.tacticalTip}</p>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>

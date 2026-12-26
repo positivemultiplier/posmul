@@ -304,3 +304,38 @@ export function evaluateFactionTacticEligibility(
     summary: "동일 진영 3인 편성(또는 2인 + 이적령 1장) 시 진영 전법 발동",
   };
 }
+
+export interface EngagementMilestoneSpec {
+  readonly dayLabel: string;
+  readonly gateStage: string;
+  readonly recommendedSquadLevels: string;
+  readonly unlockState: string;
+  readonly tacticalTip: string;
+}
+
+/**
+ * #5412 공식 카페 W2 시즌 교전 단계 중요 타임라인 (DAY 5 / DAY 6 / DAY 8)
+ */
+export const W2_ENGAGEMENT_TIMELINE: ReadonlyArray<EngagementMilestoneSpec> = [
+  {
+    dayLabel: "DAY 5",
+    gateStage: "정오 2차 자원주 관문 개방 · 오후 소규모 교전",
+    recommendedSquadLevels: "1군 Lv.45~47 · 2군 Lv.41~43",
+    unlockState: "군·촉 진영 전법 해금 (이적령 미해금)",
+    tacticalTip: "마초 체계 1군 운용 시 남만 반격 조합 회피 권장",
+  },
+  {
+    dayLabel: "DAY 6",
+    gateStage: "정오~저녁 전역 대규모 전선 형성",
+    recommendedSquadLevels: "1군 만렙 근접 · 2군 Lv.45~47",
+    unlockState: "위 진영 전법 추가 → 군·촉·위 3택 2",
+    tacticalTip: "이적령 미해금 구간이므로 기본 동일 진영 위주 편성",
+  },
+  {
+    dayLabel: "DAY 8",
+    gateStage: "요충지 쟁탈 및 전면 접전 돌입",
+    recommendedSquadLevels: "주력 2개 부대 만렙 도달",
+    unlockState: "이적령 1장 해금 (오 진영 전법은 추후)",
+    tacticalTip: "이적령으로 위국 태사자 등 하이브리드 뉴메타 완성",
+  },
+] as const;
