@@ -12,6 +12,7 @@ import {
   getHorseMasterOdds,
   polishGearTraits,
   refineGearBaseStat,
+  ROLE_GEAR_MOUNT_PRESETS,
   type ForgedGearItem,
 } from "@/domain/services/cheongyeol-equipment-horses";
 import { soundEngine } from "../assets/sound-engine";
@@ -45,7 +46,7 @@ const INITIAL_GEAR: ForgedGearItem[] = [
  * 《삼국지: 천하결전》 공식 대장간(제련·연마·전용 특기) + 말 시장(상마사 1~10급·번식) + 시즌 이월 창고
  */
 export function EquipmentForgeAndHorsesPanel() {
-  const [subTab, setSubTab] = useState<"FORGE" | "HORSES">("FORGE");
+  const [subTab, setSubTab] = useState<"FORGE" | "HORSES" | "PRESETS">("FORGE");
   const [gearList, setGearList] = useState<ForgedGearItem[]>(INITIAL_GEAR);
   const [selectedGearId, setSelectedGearId] = useState<string>(INITIAL_GEAR[0]!.id);
   const [ironSand, setIronSand] = useState<number>(12);
@@ -182,6 +183,15 @@ export function EquipmentForgeAndHorsesPanel() {
           >
             말 시장 상마·번식
           </button>
+          <button
+            type="button"
+            onClick={() => setSubTab("PRESETS")}
+            className={`rounded-[2px] px-2.5 py-1 text-[10px] font-bold ${
+              subTab === "PRESETS" ? "tactics-btn-gold" : "border border-[#465567] text-slate-300"
+            }`}
+          >
+            🎯 추천 세팅 (#5281)
+          </button>
         </div>
       </div>
 
@@ -256,6 +266,31 @@ export function EquipmentForgeAndHorsesPanel() {
             >
               <Sparkles className="h-3.5 w-3.5" /> 연마 (연마석 1 · 특기/이펙트 교체)
             </button>
+          </div>
+        </div>
+      ) : subTab === "PRESETS" ? (
+        <div className="space-y-2">
+          <p className="text-[10px] text-slate-300">
+            공식 카페 #5281 역할군별 장비·탈것(군마) 종결 옵션 및 무손실 장비 공유 가이드
+          </p>
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            {ROLE_GEAR_MOUNT_PRESETS.map((p) => (
+              <div
+                key={p.id}
+                className="rounded border border-[#465567]/70 bg-[#151D27] p-2 text-[10px]"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-black text-[#FFF7E2]">{p.roleLabel}</span>
+                  <span className="rounded bg-amber-950/80 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
+                    {p.recommendedStats}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[9.5px] text-sky-300">대표 무장: {p.exampleGenerals}</p>
+                <p className="mt-1 text-slate-200">⚔️ 장비: <strong className="text-emerald-200">{p.gearTraits}</strong></p>
+                <p className="text-slate-200">🐎 탈것: <strong className="text-amber-200">{p.mountTraits}</strong></p>
+                <p className="mt-0.5 text-[9.5px] text-slate-400">💡 {p.shareNote}</p>
+              </div>
+            ))}
           </div>
         </div>
       ) : (

@@ -321,7 +321,7 @@ describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
   it("Sprint 48: 카페 #3669 8대 고급 병종·정통, #3028 전장 팁, #2096 0턴 디버프 판정이 정확하다", () => {
     expect(OFFICIAL_ADVANCED_TROOPS).toHaveLength(8);
     expect(OFFICIAL_COMMON_MASTERIES).toHaveLength(4);
-    expect(FIELD_MOVEMENT_AND_RECRUIT_TIPS).toHaveLength(4);
+    expect(FIELD_MOVEMENT_AND_RECRUIT_TIPS).toHaveLength(5);
     expect(evaluateTroopPromotionEligibility({ generalLevel: 35, copper: 50000, alreadyPromoted: false }).canPromote).toBe(true);
     expect(evaluateTroopPromotionEligibility({ generalLevel: 40, copper: 30000, alreadyPromoted: true }).canEquipMastery).toBe(true);
     expect(doesZeroTurnDebuffTriggerForAttacker({ attackerInitiative: 190, targetInitiative: 150 }).triggers).toBe(true);

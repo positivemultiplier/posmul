@@ -9,6 +9,7 @@ import {
   getHorseMasterOdds,
   polishGearTraits,
   refineGearBaseStat,
+  ROLE_GEAR_MOUNT_PRESETS,
   type ForgedGearItem,
 } from "@/domain/services/cheongyeol-equipment-horses";
 
@@ -77,5 +78,11 @@ describe("cheongyeol-equipment-horses (공식 1189번 장비·제련·연마·�
         expect(["EPIC", "LEGENDARY"]).toContain(bred.offspring.rarity);
       }
     }
+  });
+
+  it("#5281 역할군별 장비·탈것 추천 세팅 5종 및 장비 공유 가이드 제공", () => {
+    expect(ROLE_GEAR_MOUNT_PRESETS).toHaveLength(5);
+    expect(ROLE_GEAR_MOUNT_PRESETS.some((p) => p.exampleGenerals.includes("여포"))).toBe(true);
+    expect(ROLE_GEAR_MOUNT_PRESETS.some((p) => p.shareNote.includes("황보숭"))).toBe(true);
   });
 });

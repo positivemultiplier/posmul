@@ -169,6 +169,11 @@ export const FIELD_MOVEMENT_AND_RECRUIT_TIPS = [
     title: "위탁 부대는 빠른 징병 · 비위탁은 자동 징병",
     detail: "위탁 부대는 예비병만 충원하므로 빠른 징병 필수. 비위탁 부대는 성지/막사 자동 징병(최대 1시간 완충)이 효율적",
   },
+  {
+    id: "siege-gold-and-mobilize",
+    title: "관문·공성 참여 금화 +50 & 예약 공성 (#2004)",
+    detail: "공성은 참여만 해도 금화 50개 확정 지급! 미접속 시 예약 공성·성지 위탁을 걸고, 이동은 '동원'으로 행군 시간을 절반 단축",
+  },
 ] as const;
 
 /**

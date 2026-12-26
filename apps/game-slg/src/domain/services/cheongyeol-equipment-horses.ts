@@ -377,3 +377,64 @@ export function breedHorses(params: {
 export function getCarryoverWarehouseCapacity(hasWorldTourBonus: boolean): number {
   return hasWorldTourBonus ? MAX_CARRYOVER_SLOTS : BASE_CARRYOVER_SLOTS;
 }
+
+export interface RoleGearMountPreset {
+  readonly id: string;
+  readonly roleLabel: string;
+  readonly exampleGenerals: string;
+  readonly recommendedStats: string;
+  readonly gearTraits: string;
+  readonly mountTraits: string;
+  readonly shareNote: string;
+}
+
+/**
+ * #5281 공식 카페 W2 역할군별 장비·탈것(군마) 추천 세팅 & 과도기 장비 공유 가이드
+ */
+export const ROLE_GEAR_MOUNT_PRESETS: ReadonlyArray<RoleGearMountPreset> = [
+  {
+    id: "speed-chase-dps",
+    roleLabel: "병기 속공 메인 딜러",
+    exampleGenerals: "여포 · 마운록 (추격 조합)",
+    recommendedStats: "무력 + 선공 (속도 최우선)",
+    gearTraits: "신위/선방 + 궁지/연마/단홍",
+    mountTraits: "천운/질주 + 투영/신속",
+    shareNote: "추격 덱 선공 1순위 세팅",
+  },
+  {
+    id: "strategy-dps",
+    roleLabel: "책략형 메인 딜러",
+    exampleGenerals: "왕이 · 사마의 · 육손",
+    recommendedStats: "지력 + 선공/통솔",
+    gearTraits: "선방 + 영광/결단/궁지",
+    mountTraits: "천운 + 투영/분쇄",
+    shareNote: "지력 극대화 + 생존 보강",
+  },
+  {
+    id: "physical-dps",
+    roleLabel: "물리 주력 딜러",
+    exampleGenerals: "위연 · 축융부인",
+    recommendedStats: "무력 + 통솔/선공",
+    gearTraits: "신위/선방 + 연마/단홍",
+    mountTraits: "천운 + 투영/분쇄",
+    shareNote: "고순·조인 [무력+통솔] 장비 공유 가능",
+  },
+  {
+    id: "front-support",
+    roleLabel: "전열 서포터",
+    exampleGenerals: "맹획 · 황보숭",
+    recommendedStats: "통솔 + 선공",
+    gearTraits: "선방 + 철벽",
+    mountTraits: "질주/군림/만상 + 신속/민첩/총명",
+    shareNote: "맹획 ↔ 황보숭 장비 무손실 돌려쓰기",
+  },
+  {
+    id: "intel-support",
+    roleLabel: "지력 보조 서포터",
+    exampleGenerals: "SP제갈량 · 원술",
+    recommendedStats: "지력 + 통솔",
+    gearTraits: "선방 + 철벽",
+    mountTraits: "군림/만상 + 민첩/총명",
+    shareNote: "SP제갈량 ↔ 원술 장비 무손실 돌려쓰기",
+  },
+] as const;
