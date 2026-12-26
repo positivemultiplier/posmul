@@ -103,7 +103,7 @@ export function MailCheckinMeritModal({
                       setTab(t.id);
                     }}
                     className={`px-3 py-1 font-bold transition ${
-                      tab === t.id ? "tactics-btn-gold" : "text-[#C7D2DE] hover:text-white"
+                      tab === t.id ? "tactics-btn-gold" : "text-[#E4ECF5] hover:bg-white/10 hover:text-white"
                     }`}
                   >
                     {t.label}

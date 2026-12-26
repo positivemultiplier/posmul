@@ -31,6 +31,7 @@ import {
 } from "@/domain/services/player-loop-config";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { soundEngine } from "../assets/sound-engine";
+import { SixFormationsGuideBar } from "./SixFormationsGuideBar";
 
 interface MarchFormationModalProps {
   readonly player: PlayerEntity | null;
@@ -113,36 +114,46 @@ export function MarchFormationModal({
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-2 backdrop-blur-sm">
       <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#18202A]/95 px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <Navigation className="h-4 w-4 text-sky-300" />
-            <div>
-              <h2 className="text-sm font-black text-[#FFF7E2]">행군포진</h2>
-              <p className="text-[11px] text-[#AEB9C6]">행군 · 지령대열 · 적 예고</p>
+        {/* 상단 병법 사반 수묵 아트 헤더 */}
+        <div
+          className="relative border-b border-[#BDA06E]/45 bg-cover bg-center"
+          style={{ backgroundImage: "url('/assets/scenes/formation-warboard-bg.jpg')" }}
+        >
+          <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-[#0B101A]/78 via-[#121926]/40 to-[#1B1510]/68 px-4 py-3">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-sky-400/55 bg-sky-950/75 text-sky-200">
+                <Navigation className="h-4 w-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-black text-[#FFF7E2] drop-shadow">행군포진</h2>
+                <p className="text-[11px] text-[#D8C9AA]">행군 · 지령대열 · 적 예고 · 6대 진형</p>
+              </div>
             </div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                onOpenSquadFormation();
-              }}
-              className="rounded border border-[#DFC186]/55 bg-[#2A2418] px-2.5 py-1 text-[11px] font-bold text-[#F0D395] hover:bg-[#383020]"
-            >
-              편성
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
-            >
-              <X className="h-5 w-5" />
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenSquadFormation();
+                }}
+                className="rounded border border-[#DFC186]/65 bg-[#2A2418]/90 px-2.5 py-1 text-[11px] font-bold text-[#F0D395] hover:bg-[#383020]"
+              >
+                편성
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="닫기"
+                className="rounded border border-[#BDA06E]/35 bg-black/50 p-1 text-[#E5CFA0] hover:bg-[#2B3746] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
+        <div className="flex-1 space-y-3.5 overflow-y-auto p-4 text-xs">
+          <SixFormationsGuideBar />
           {/* 부대 현황 요약 */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#DFC186]/45 bg-[#141A24] px-3 py-1.5">
             <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
