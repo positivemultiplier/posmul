@@ -1,7 +1,6 @@
 import {
   MUSE_PROP_ANCHOR_X,
   MUSE_PROP_ANCHOR_Y,
-  MUSE_SQUARE_ASSETS,
 } from "../assets/muse-square-assets";
 import {
   CONTINENT_GRID_COUNT,
@@ -143,7 +142,13 @@ type SpriteAssetId =
   | "ARROW_TOWER"
   | "CHEVAUX"
   | "KEYPOINT_FORT"
-  | "PLAYER_FORT";
+  | "PLAYER_FORT"
+  | "CATAPULT"
+  | "FIRE_ZONE"
+  | "AMBUSH_TRAP"
+  | "HEAL_TENT"
+  | "SUPPLY_DEPOT"
+  | "VANGUARD_BANNER";
 
 const SPRITE_URLS: Record<SpriteAssetId, string> = {
   CAPITAL: "/assets/hybrid-25d/imperial-capital.png",
@@ -151,7 +156,7 @@ const SPRITE_URLS: Record<SpriteAssetId, string> = {
   BUFF_FORTRESS: "/assets/hybrid-25d/buff-fortress.png",
   PLAYER_CASTLE: "/assets/hybrid-25d/main-castle.png",
   GATE: "/assets/hybrid-25d/season-gate.png",
-  BRIDGE: MUSE_SQUARE_ASSETS.bridge,
+  BRIDGE: "/assets/hybrid-25d/stone-bridge.png",
   GRAIN: "/assets/hybrid-25d/grain-t3.png",
   TIMBER: "/assets/hybrid-25d/timber-t3.png",
   STONE: "/assets/hybrid-25d/stone-t3.png",
@@ -171,6 +176,12 @@ const SPRITE_URLS: Record<SpriteAssetId, string> = {
   CHEVAUX: "/assets/hybrid-25d/chevaux.png",
   KEYPOINT_FORT: "/assets/hybrid-25d/keypoint-fort.png",
   PLAYER_FORT: "/assets/hybrid-25d/player-fort.png",
+  CATAPULT: "/assets/hybrid-25d/catapult.png",
+  FIRE_ZONE: "/assets/hybrid-25d/fire-zone.png",
+  AMBUSH_TRAP: "/assets/hybrid-25d/ambush-trap.png",
+  HEAL_TENT: "/assets/hybrid-25d/heal-tent.png",
+  SUPPLY_DEPOT: "/assets/hybrid-25d/supply-depot.png",
+  VANGUARD_BANNER: "/assets/hybrid-25d/vanguard-banner.png",
 };
 
 const RESOURCE_SCALE_BY_LEVEL: Readonly<Record<number, number>> = {
@@ -409,7 +420,7 @@ export function renderHybridSpriteLayer(
       tileCenterY: (quad.north.y + quad.south.y) * 0.5,
       widthPx,
       heightPx: widthPx,
-      anchorY: isCapital || isBridge ? 0.855 : 0.87,
+      anchorY: isCapital ? 0.855 : 0.87,
       assetId: isCapital ? "CAPITAL" : isBridge ? "BRIDGE" : isBuff ? "BUFF_FORTRESS" : "FORTRESS",
       footprintQuad: quad,
     });
@@ -985,7 +996,7 @@ export function renderHybridSpriteLayer(
       ctx.strokeStyle = q.borderStroke;
       ctx.stroke();
 
-      // 3) Structure Visual: 전용 2.5D 아이소메트릭 PNG 스프라이트 렌더링 (촛불 도형 완전 제거)
+      // 3) Structure Visual: 10종 전술·직업 구조물 전용 2.5D 아이소메트릭 PNG 스프라이트 렌더링
       const spriteKey: SpriteAssetId =
         st.kind === "KEYPOINT"
           ? "KEYPOINT_FORT"
@@ -993,20 +1004,45 @@ export function renderHybridSpriteLayer(
             ? "ARROW_TOWER"
             : st.kind === "CHEVAUX"
               ? "CHEVAUX"
-              : "PLAYER_FORT";
+              : st.kind === "CATAPULT"
+                ? "CATAPULT"
+                : st.kind === "FIRE_ZONE"
+                  ? "FIRE_ZONE"
+                  : st.kind === "AMBUSH_TRAP"
+                    ? "AMBUSH_TRAP"
+                    : st.kind === "HEAL_TENT"
+                      ? "HEAL_TENT"
+                      : st.kind === "SUPPLY_DEPOT"
+                        ? "SUPPLY_DEPOT"
+                        : st.kind === "VANGUARD_BANNER"
+                          ? "VANGUARD_BANNER"
+                          : "PLAYER_FORT";
       const cached = spriteCache.get(spriteKey);
       const widthScale =
         st.kind === "KEYPOINT"
           ? 1.26
-          : st.kind === "ARROW_TOWER"
-            ? 1.12
-            : st.kind === "CHEVAUX"
-              ? 1.04
+          : st.kind === "ARROW_TOWER" || st.kind === "VANGUARD_BANNER"
+            ? 1.14
+            : st.kind === "CHEVAUX" || st.kind === "AMBUSH_TRAP" || st.kind === "FIRE_ZONE"
+              ? 1.06
               : 1.16;
-      const anchorRatio = st.kind === "ARROW_TOWER" ? 0.88 : 0.87;
+      const anchorRatio = st.kind === "ARROW_TOWER" || st.kind === "VANGUARD_BANNER" ? 0.88 : 0.87;
       const w = tileW * widthScale;
       if (cached?.loaded) {
         ctx.drawImage(cached.img, cx - w * 0.5, groundY - w * anchorRatio, w, w);
+      }
+
+      // 3.5) Structure Durability Bar (HP 게이지 — 교전·방어 시 성채/방어물 내구도 실시간 표시)
+      if (st.maxHp > 0 && (st.hp < st.maxHp || isMine || isEnemy)) {
+        const hpRatio = Math.max(0, Math.min(1, st.hp / st.maxHp));
+        const barW = Math.max(36, Math.min(58, tileW * 0.64));
+        const barH = 4;
+        const barX = cx - barW * 0.5;
+        const barY = groundY - 3;
+        ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+        ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
+        ctx.fillStyle = isMine ? "#38bdf8" : isEnemy ? "#fb7185" : "#fbbf24";
+        ctx.fillRect(barX, barY, barW * hpRatio, barH);
       }
 
       // 4) Ground-locked Label Pill

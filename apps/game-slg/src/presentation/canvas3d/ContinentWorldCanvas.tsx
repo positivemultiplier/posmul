@@ -1560,6 +1560,15 @@ export function ContinentWorldCanvas({
               className="pointer-events-auto absolute left-0 top-0 flex flex-col items-center will-change-transform transition-transform hover:brightness-110"
             >
               <div className="relative flex items-center justify-center">
+                {g.side === "FRIENDLY" && (
+                  <div
+                    className="pointer-events-none absolute bottom-0 rounded-full border border-sky-400/80 bg-sky-500/18 shadow-[0_0_12px_rgba(56,189,248,0.45)]"
+                    style={{
+                      width: `${Math.round(g.spriteSizePx * 1.06)}px`,
+                      height: `${Math.round(g.spriteSizePx * 0.42)}px`,
+                    }}
+                  />
+                )}
                 <div
                   className="pointer-events-none absolute bottom-1 rounded-full bg-black/40 blur-[2px]"
                   style={{
@@ -1578,10 +1587,15 @@ export function ContinentWorldCanvas({
               <div
                 className={`-mt-2 flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-md backdrop-blur-sm whitespace-nowrap ${
                   g.side === "FRIENDLY"
-                    ? "border-sky-300/80 bg-stone-950/88 text-sky-100"
+                    ? "border-sky-300/85 bg-stone-950/90 text-sky-100"
                     : "border-rose-400/80 bg-rose-950/90 text-rose-100"
                 }`}
               >
+                {g.side === "FRIENDLY" && (
+                  <span className="text-[9px] text-sky-300" aria-label="주둔방어">
+                    🛡️
+                  </span>
+                )}
                 <span>{g.label}</span>
                 <span className="font-mono text-[9px] text-amber-300">
                   {g.troopsCount.toLocaleString()}
