@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BookOpen, Moon, Shield, Swords, X } from "lucide-react";
 import {
   COMBAT_STATUS_GLOSSARY,
@@ -29,10 +29,16 @@ interface CombatGlossaryDrawerProps {
 }
 
 /**
- * Sprint 44 · 71: 공식 카페 #1269 · #1430 · #4556 전투 규칙·상태이상·야간보호·개척 난이도표 사전
+ * Sprint 44 · 71 · 72: 공식 카페 #1269 · #1430 · #4556 전투 규칙·상태이상·야간보호·개척 난이도표 사전
  */
 export function CombatGlossaryDrawer({ open, defaultTab = "ORDER", onClose }: CombatGlossaryDrawerProps) {
   const [tab, setTab] = useState<CombatGlossaryTabId>(defaultTab);
+
+  useEffect(() => {
+    if (open) {
+      setTab(defaultTab);
+    }
+  }, [open, defaultTab]);
 
   if (!open) return null;
 
@@ -44,7 +50,7 @@ export function CombatGlossaryDrawer({ open, defaultTab = "ORDER", onClose }: Co
   const stage2 = evaluateTwoStageNightPhase(3);
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm">
+    <div className="pointer-events-auto fixed inset-0 z-[140] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm">
       <div className="slg-frame flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-[4px] border border-[#D4AF37]/70 bg-[#101722] shadow-[0_24px_64px_rgba(0,0,0,0.92)]">
         <div className="flex items-center justify-between border-b border-[#BDA06E]/35 bg-[#18212E] px-4 py-2.5">
           <div className="flex items-center gap-2">

@@ -50,6 +50,7 @@ import {
 } from "../canvas3d/hybrid-tactical-policy";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
+import { CombatGlossaryDrawer } from "./CombatGlossaryDrawer";
 import { TileBookmarkButton } from "./TileScoutAndBookmarkBar";
 
 const TERRAIN_LABEL: Record<string, string> = {
@@ -153,6 +154,7 @@ export function EmptyTileQuickOverlay({
     [dispatchableSquads, defenderBrief.troopType]
   );
   const recommendedSquadId = rankedSquads[0]?.squad.id ?? "";
+  const [pioneerTableOpen, setPioneerTableOpen] = useState(false);
   const [selectedSquadId, setSelectedSquadId] = useState<string>(recommendedSquadId);
   const activeRank =
     rankedSquads.find((r) => r.squad.id === selectedSquadId) ?? rankedSquads[0] ?? null;
@@ -378,16 +380,28 @@ export function EmptyTileQuickOverlay({
                   >
                     난이도: {defenderBrief.difficultyLabel} ({Math.round(defenderBrief.powerModifier * 100)}%)
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playClick();
-                      onOpenFullDetail();
-                    }}
-                    className="text-[10.5px] font-bold text-amber-300 underline hover:text-amber-100"
-                  >
-                    전체 상세 ↗
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setPioneerTableOpen(true);
+                      }}
+                      className="rounded border border-amber-400/55 bg-amber-950/75 px-1.5 py-0.5 text-[10px] font-black text-amber-200 transition hover:bg-amber-900/80"
+                    >
+                      📊 개척표
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        onOpenFullDetail();
+                      }}
+                      className="text-[10.5px] font-bold text-amber-300 underline hover:text-amber-100"
+                    >
+                      전체 상세 ↗
+                    </button>
+                  </div>
                 </div>
                 <div className="font-bold text-[#FFF3D1]">
                   수비 편제: {defenderBrief.unitName} ({TROOP_LABELS[defenderBrief.troopType]})
@@ -615,6 +629,15 @@ export function EmptyTileQuickOverlay({
                     {combatPrediction.lossMax.toLocaleString()}명 ({combatPrediction.lossPctLabel})
                   </span>
                 </div>
+                {activeSquad && activeSquad.maxTroops > 0 && activeSquad.troopsCount < activeSquad.maxTroops && (
+                  <div className="mt-1 flex items-center justify-between rounded-[2px] border border-amber-400/50 bg-amber-950/70 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
+                    <span>
+                      ⚠️ 병력 {Math.round((activeSquad.troopsCount / activeSquad.maxTroops) * 100)}% (
+                      {activeSquad.troopsCount.toLocaleString()}/{activeSquad.maxTroops.toLocaleString()})
+                    </span>
+                    <span className="text-amber-100">출진 전 보충 권장</span>
+                  </div>
+                )}
                 {(combatPrediction.officialSupply.penaltyPct < 0 || combatPrediction.lowTroop.isPenalized) && (
                   <div className="mt-1 flex flex-wrap gap-1 border-t border-white/15 pt-1 text-[9.5px] font-bold">
                     {combatPrediction.officialSupply.penaltyPct < 0 && (
@@ -785,6 +808,11 @@ export function EmptyTileQuickOverlay({
           </div>
         </div>
       </div>
+      <CombatGlossaryDrawer
+        open={pioneerTableOpen}
+        defaultTab="PIONEER"
+        onClose={() => setPioneerTableOpen(false)}
+      />
     </div>
   );
 }

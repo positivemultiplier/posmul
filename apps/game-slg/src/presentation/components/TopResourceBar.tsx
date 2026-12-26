@@ -32,6 +32,7 @@ import { evaluateTwoStageNightPhase } from "@/domain/services/cheongyeol-combat-
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { useSharedNowMs } from "../hooks/useSharedClock";
+import { CombatGlossaryDrawer, type CombatGlossaryTabId } from "./CombatGlossaryDrawer";
 
 interface TopResourceBarProps {
   readonly season: SeasonConfig;
@@ -102,6 +103,7 @@ export function TopResourceBar({
   const [audioMuted, setAudioMuted] = useState<boolean>(false);
   const [readabilityMode, setReadabilityMode] = useState<ReadabilityMode>("standard");
   const [showConvenienceGuide, setShowConvenienceGuide] = useState<boolean>(false);
+  const [glossaryTab, setGlossaryTab] = useState<CombatGlossaryTabId | null>(null);
 
   useEffect(() => {
     setAudioMuted(soundEngine.isMuted());
@@ -197,6 +199,7 @@ export function TopResourceBar({
           : "";
 
   return (
+    <>
     <header
       className={`pointer-events-auto relative z-[60] flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/40 bg-[#0D131C]/94 px-2 py-1.5 backdrop-blur-md lg:flex-nowrap lg:px-3 ${speedTopBarClass}`}
     >
@@ -503,6 +506,30 @@ export function TopResourceBar({
                   {twoStageNight.summary} ({twoStageNight.windowLabel})
                 </p>
               </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setShowConvenienceGuide(false);
+                    setGlossaryTab("NIGHT");
+                  }}
+                  className="rounded-[2px] border border-indigo-400/55 bg-indigo-950/75 px-2 py-1 text-[10.5px] font-black text-indigo-100 transition hover:bg-indigo-900/85"
+                >
+                  🌙 야간보호 상세
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setShowConvenienceGuide(false);
+                    setGlossaryTab("PIONEER");
+                  }}
+                  className="rounded-[2px] border border-amber-400/55 bg-amber-950/75 px-2 py-1 text-[10.5px] font-black text-amber-100 transition hover:bg-amber-900/85"
+                >
+                  📊 토지 개척표
+                </button>
+              </div>
               <div className="rounded-[2px] border border-amber-400/35 bg-[#121926] px-2 py-1.5">
                 <div className="text-[10.5px] font-black text-amber-200">📅 교전 타임라인 (#5412)</div>
                 <div className="mt-1 space-y-0.5 text-[9.5px] text-slate-300">
@@ -612,6 +639,12 @@ export function TopResourceBar({
         )}
       </div>
     </header>
+    <CombatGlossaryDrawer
+      open={glossaryTab !== null}
+      defaultTab={glossaryTab ?? "NIGHT"}
+      onClose={() => setGlossaryTab(null)}
+    />
+    </>
   );
 }
 
