@@ -15,6 +15,10 @@ import {
   type HybridFootprintAnchor,
   type HybridResourceKind,
 } from "./hybrid-sprite-policy";
+import {
+  computeMarchFormationSlots,
+  formatTroopFormationIcons,
+} from "./march-formation-layout";
 import type { TacticalStructureEntity } from "@/domain/services/battlefield-structures";
 import type { ZoomStageId } from "./webgl2-terrain-engine";
 
@@ -78,6 +82,8 @@ export interface HybridMarchRenderInput {
   readonly isMine: boolean;
   readonly commanderName: string;
   readonly troopType: "CAVALRY" | "SPEAR" | "SHIELD" | "ARCHER" | "SIEGE";
+  /** 《삼국지: 천하결전》식 무장별 개별 병종 배열 (최대 3인: 주장·부장1·부장2) */
+  readonly unitTroopTypes?: ReadonlyArray<"CAVALRY" | "SPEAR" | "SHIELD" | "ARCHER" | "SIEGE">;
   readonly gx: number;
   readonly gz: number;
   readonly nextGx: number;
@@ -1629,64 +1635,98 @@ export function renderHybridSpriteLayer(
       .filter((u) => u.unitP.visible && u.unitP.x >= -margin && u.unitP.x <= cssW + margin && u.unitP.y >= -margin && u.unitP.y <= cssH + margin)
       .sort((a, b) => a.unitP.y - b.unitP.y);
 
+    const troopToSpriteId = (
+      t: "CAVALRY" | "SPEAR" | "SHIELD" | "ARCHER" | "SIEGE"
+    ): SpriteAssetId =>
+      t === "CAVALRY"
+        ? "BANDIT_CAVALRY"
+        : t === "ARCHER"
+          ? "BANDIT_ARCHER"
+          : t === "SPEAR"
+            ? "SQUAD_SPEAR"
+            : t === "SHIELD"
+              ? "SQUAD_SHIELD"
+              : "SQUAD_SIEGE";
+
     for (const { m, unitP, nextP } of projectedUnits) {
-      const assetId: SpriteAssetId =
-        m.troopType === "CAVALRY"
-          ? "BANDIT_CAVALRY"
-          : m.troopType === "ARCHER"
-            ? "BANDIT_ARCHER"
-            : m.troopType === "SPEAR"
-              ? "SQUAD_SPEAR"
-              : m.troopType === "SHIELD"
-                ? "SQUAD_SHIELD"
-                : m.troopType === "SIEGE"
-                  ? "SQUAD_SIEGE"
-                  : "BANDIT_INFANTRY";
-      const cached = spriteCache.get(assetId);
+      const formationTroops =
+        m.unitTroopTypes && m.unitTroopTypes.length > 0 ? m.unitTroopTypes : [m.troopType];
+      const slots = computeMarchFormationSlots(
+        unitP.x,
+        unitP.y,
+        nextP.visible ? nextP.x : unitP.x + 1,
+        nextP.visible ? nextP.y : unitP.y,
+        baseSquadSize,
+        formationTroops
+      );
       const facingLeft = nextP.visible ? nextP.x < unitP.x - 0.5 : false;
-      const bobPx = m.isBattling
-        ? Math.sin(nowMs * 0.042) * 3.2
-        : Math.abs(Math.sin(nowMs * 0.012)) * -3.8;
 
       ctx.save();
-      // 1) Ground contact shadow right on the polyline anchor
-      ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
-      ctx.beginPath();
-      ctx.ellipse(unitP.x, unitP.y, baseSquadSize * 0.34, baseSquadSize * 0.13, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 2) Active clash ring when battling
+      // 1) Active clash ring when battling
       if (m.isBattling) {
         const clashPulse = 0.85 + 0.28 * Math.sin(nowMs * 0.02);
         ctx.strokeStyle = "rgba(251, 113, 133, 0.92)";
         ctx.fillStyle = "rgba(225, 29, 72, 0.22)";
         ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.ellipse(unitP.x, unitP.y, baseSquadSize * 0.48 * clashPulse, baseSquadSize * 0.22 * clashPulse, 0, 0, Math.PI * 2);
+        ctx.ellipse(unitP.x, unitP.y, baseSquadSize * 0.56 * clashPulse, baseSquadSize * 0.26 * clashPulse, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
 
-      // 3) Squad sprite anchored cleanly by feet onto unitP
-      if (cached?.loaded) {
-        const drawY = unitP.y + bobPx;
-        if (facingLeft) {
-          ctx.save();
-          ctx.translate(unitP.x, drawY);
-          ctx.scale(-1, 1);
-          ctx.drawImage(cached.img, -baseSquadSize * 0.5, -baseSquadSize * 0.78, baseSquadSize, baseSquadSize);
-          ctx.restore();
-        } else {
-          ctx.drawImage(cached.img, unitP.x - baseSquadSize * 0.5, drawY - baseSquadSize * 0.78, baseSquadSize, baseSquadSize);
+      // 2) Render each general's individual troop sprite in depth-sorted V-wedge formation
+      for (const slot of slots) {
+        const cached = spriteCache.get(troopToSpriteId(slot.troopType));
+        const bobPx = m.isBattling
+          ? Math.sin(nowMs * 0.042 + slot.phaseOffset) * 2.8
+          : Math.abs(Math.sin(nowMs * 0.012 + slot.phaseOffset)) * -3.4;
+
+        // Individual ground contact shadow
+        ctx.fillStyle = "rgba(0, 0, 0, 0.44)";
+        ctx.beginPath();
+        ctx.ellipse(slot.x, slot.y, slot.sizePx * 0.34, slot.sizePx * 0.13, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle command aura ring under Lead General (주장)
+        if (slot.isLead && slots.length > 1) {
+          ctx.strokeStyle = m.isMine ? "rgba(253, 224, 71, 0.78)" : "rgba(251, 113, 133, 0.72)";
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.ellipse(slot.x, slot.y, slot.sizePx * 0.38, slot.sizePx * 0.16, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Subtle animated dust puff behind marching feet
+        if (!m.isBattling) {
+          const dustPhase = (nowMs * 0.005 + slot.phaseOffset) % 1;
+          const dustAlpha = (1 - dustPhase) * 0.26;
+          const dustOffsetX = facingLeft ? slot.sizePx * 0.18 : -slot.sizePx * 0.18;
+          ctx.fillStyle = `rgba(214, 198, 165, ${dustAlpha.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(slot.x + dustOffsetX * (1 + dustPhase), slot.y - 2 - dustPhase * 4, 2.2 + dustPhase * 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        if (cached?.loaded) {
+          const drawY = slot.y + bobPx;
+          if (facingLeft) {
+            ctx.save();
+            ctx.translate(slot.x, drawY);
+            ctx.scale(-1, 1);
+            ctx.drawImage(cached.img, -slot.sizePx * 0.5, -slot.sizePx * 0.78, slot.sizePx, slot.sizePx);
+            ctx.restore();
+          } else {
+            ctx.drawImage(cached.img, slot.x - slot.sizePx * 0.5, drawY - slot.sizePx * 0.78, slot.sizePx, slot.sizePx);
+          }
         }
       }
 
-      // 4) Battle callout pill above unit when battling
+      // 3) Battle callout pill above formation when battling
       if (m.isBattling) {
         const callout = m.skillCallout ? `⚔️ ${m.skillCallout}` : "⚔️ 교전 중!";
         ctx.font = "800 10.5px system-ui, -apple-system, sans-serif";
         const cw = ctx.measureText(callout).width + 14;
-        const cy = unitP.y - baseSquadSize * 0.86;
+        const cy = unitP.y - baseSquadSize * 0.88;
         ctx.fillStyle = "rgba(136, 19, 55, 0.94)";
         ctx.strokeStyle = "rgba(253, 224, 71, 0.92)";
         ctx.lineWidth = 1.2;
@@ -1700,14 +1740,15 @@ export function renderHybridSpriteLayer(
         ctx.fillText(callout, unitP.x, cy + 0.5);
       }
 
-      // 5) Compact unit HUD nameplate + progress bar right below feet
-      const label = `${m.isBattling ? "⚔️" : m.isMine ? "🚩" : "🔥"} ${m.commanderName} · ${m.remainingSeconds}s`;
-      ctx.font = "700 10.5px system-ui, -apple-system, sans-serif";
+      // 4) Compact unit HUD nameplate + 3-class icon trio + progress bar right below formation
+      const classIcons = formatTroopFormationIcons(formationTroops);
+      const label = `${m.isBattling ? "⚔️" : classIcons} ${m.commanderName} · ${m.remainingSeconds}s`;
+      ctx.font = "700 10px system-ui, -apple-system, sans-serif";
       const tw = ctx.measureText(label).width;
-      const boxW = Math.max(76, tw + 14);
-      const boxH = 24;
+      const boxW = Math.max(82, tw + 14);
+      const boxH = 23;
       const bx = unitP.x - boxW * 0.5;
-      const by = unitP.y + 6;
+      const by = unitP.y + Math.round(baseSquadSize * 0.22);
       ctx.fillStyle = m.isBattling ? "rgba(76, 5, 25, 0.92)" : "rgba(12, 10, 9, 0.90)";
       ctx.strokeStyle = m.isBattling
         ? "rgba(251, 113, 133, 0.92)"

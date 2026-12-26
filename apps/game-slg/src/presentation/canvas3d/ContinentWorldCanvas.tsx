@@ -84,6 +84,7 @@ import {
   type HybridPlayerCastleInput,
   type HybridSiegeVolleyEffect,
 } from "./hybrid-sprite-renderer";
+import { deriveAiFormationTroops } from "./march-formation-layout";
 import { Isometric25DEngine } from "./isometric-25d-engine";
 import type { EngineTelemetry, ScreenLabelProjection } from "./webgl2-terrain-engine";
 
@@ -116,6 +117,7 @@ export interface ContinentWorldCanvasProps {
   readonly mapSize?: number;
   readonly activeMarches: ReadonlyArray<MarchEntity>;
   readonly squadTroopById?: ReadonlyMap<string, TroopType>;
+  readonly squadFormationTroopsById?: ReadonlyMap<string, ReadonlyArray<TroopType>>;
   readonly garrisonedSquads?: ReadonlyArray<ContinentGarrisonInput>;
   readonly mySquads?: ReadonlyArray<SquadEntity>;
   readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
@@ -243,6 +245,7 @@ export function ContinentWorldCanvas({
   mapSize = 120,
   activeMarches,
   squadTroopById,
+  squadFormationTroopsById,
   garrisonedSquads = [],
   mySquads = [],
   activeRallies = [],
@@ -374,6 +377,8 @@ export function ContinentWorldCanvas({
   activeMarchesRef.current = activeMarches;
   const squadTroopByIdRef = useRef(squadTroopById);
   squadTroopByIdRef.current = squadTroopById;
+  const squadFormationTroopsByIdRef = useRef(squadFormationTroopsById);
+  squadFormationTroopsByIdRef.current = squadFormationTroopsById;
   const garrisonedSquadsRef = useRef(garrisonedSquads);
   garrisonedSquadsRef.current = garrisonedSquads;
   const mySquadsRef = useRef(mySquads);
@@ -739,11 +744,16 @@ export function ContinentWorldCanvas({
               squadTroopByIdRef.current?.get(m.squadId) ??
               squadTroopByIdRef.current?.get(m.id) ??
               "CAVALRY";
+            const unitTroopTypes =
+              squadFormationTroopsByIdRef.current?.get(m.squadId) ??
+              squadFormationTroopsByIdRef.current?.get(m.id) ??
+              deriveAiFormationTroops(troopType, m.id);
             liveMarches.push({
               id: m.id,
               isMine: m.playerId === myPlayerIdRef.current,
               commanderName: m.commanderName ?? "출진 부대",
               troopType,
+              unitTroopTypes,
               gx: pos.gx,
               gz: pos.gz,
               nextGx: pos.nextGx,
@@ -773,11 +783,15 @@ export function ContinentWorldCanvas({
                   battleEndsAt: new Date(raid.clashEndMs).toISOString(),
                 };
             const pos = interpolateMarchAlongPath(activePath, fakeMarch, nowMs);
+            const raidUnitTroops =
+              squadFormationTroopsByIdRef.current?.get(raid.squad.id) ??
+              deriveAiFormationTroops(raid.squad.troopType, raid.id);
             liveMarches.push({
               id: raid.id,
               isMine: true,
               commanderName: isReturning ? `${raid.squad.name} (귀환)` : `${raid.squad.name} · 토벌`,
               troopType: raid.squad.troopType,
+              unitTroopTypes: raidUnitTroops,
               gx: pos.gx,
               gz: pos.gz,
               nextGx: pos.nextGx,

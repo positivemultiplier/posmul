@@ -4,6 +4,8 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { CheongyeolSiegeCampModal, type SiegeWaveMapTriggerPayload } from "./CheongyeolSiegeCampModal";
 import { Live30v30BattlefieldHud } from "./Live30v30BattlefieldHud";
+import { resolveSquadFormationTroops } from "../canvas3d/march-formation-layout";
+import type { TroopType } from "@/domain/value-objects/troop-type";
 import { auditLiveWorldEngineState, createLive30v30WorldLords } from "@/domain/services/live-30v30-world-ai";
 import {
   loadThreeLaneOverlayState,
@@ -2883,6 +2885,15 @@ export function GameViewportClient({
     return map;
   }, [snapshot.mySquads, ambientAi.marchTroopById, soloAiExpansionMarches, soloAiRaids]);
 
+  const squadFormationTroopsById = useMemo(() => {
+    const pgById = new Map(snapshot.myGenerals.map((pg) => [pg.id, pg]));
+    const map = new Map<string, ReadonlyArray<TroopType>>();
+    for (const sq of snapshot.mySquads) {
+      map.set(sq.id, resolveSquadFormationTroops(sq, pgById));
+    }
+    return map;
+  }, [snapshot.mySquads, snapshot.myGenerals]);
+
   const combinedActiveMarches = useMemo(
     () => [
       ...snapshot.activeMarches,
@@ -4421,6 +4432,7 @@ export function GameViewportClient({
           mapSize={120}
           activeMarches={combinedActiveMarches}
           squadTroopById={squadTroopById}
+          squadFormationTroopsById={squadFormationTroopsById}
           garrisonedSquads={garrisonedSquads}
           mySquads={snapshot.mySquads}
           activeRallies={snapshot.activeRallies}
