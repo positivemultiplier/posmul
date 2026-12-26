@@ -44,6 +44,8 @@ export interface HybridPlayerCastleInput {
   readonly isMine: boolean;
   readonly gx: number;
   readonly gz: number;
+  readonly hallLevel?: number;
+  readonly peaceShieldActive?: boolean;
 }
 
 export interface HybridGateInput {
@@ -122,6 +124,7 @@ type SpriteAssetId =
   | "FORTRESS"
   | "BUFF_FORTRESS"
   | "PLAYER_CASTLE"
+  | "PLAYER_CASTLE_ELITE"
   | "GATE"
   | "BRIDGE"
   | "GRAIN"
@@ -139,6 +142,9 @@ type SpriteAssetId =
   | "BANDIT_CAVALRY"
   | "BANDIT_INFANTRY"
   | "BANDIT_ARCHER"
+  | "SQUAD_SPEAR"
+  | "SQUAD_SHIELD"
+  | "SQUAD_SIEGE"
   | "ARROW_TOWER"
   | "CHEVAUX"
   | "KEYPOINT_FORT"
@@ -155,6 +161,7 @@ const SPRITE_URLS: Record<SpriteAssetId, string> = {
   FORTRESS: "/assets/hybrid-25d/regional-fortress.png",
   BUFF_FORTRESS: "/assets/hybrid-25d/buff-fortress.png",
   PLAYER_CASTLE: "/assets/hybrid-25d/main-castle.png",
+  PLAYER_CASTLE_ELITE: "/assets/hybrid-25d/main-castle-lv3.png",
   GATE: "/assets/hybrid-25d/season-gate.png",
   BRIDGE: "/assets/hybrid-25d/stone-bridge.png",
   GRAIN: "/assets/hybrid-25d/grain-t3.png",
@@ -172,6 +179,9 @@ const SPRITE_URLS: Record<SpriteAssetId, string> = {
   BANDIT_CAVALRY: "/assets/hybrid-25d/squad-cavalry.png",
   BANDIT_INFANTRY: "/assets/hybrid-25d/squad-infantry.png",
   BANDIT_ARCHER: "/assets/hybrid-25d/squad-archer.png",
+  SQUAD_SPEAR: "/assets/hybrid-25d/squad-spear.png",
+  SQUAD_SHIELD: "/assets/hybrid-25d/squad-shield.png",
+  SQUAD_SIEGE: "/assets/hybrid-25d/squad-siege.png",
   ARROW_TOWER: "/assets/hybrid-25d/arrow-tower.png",
   CHEVAUX: "/assets/hybrid-25d/chevaux.png",
   KEYPOINT_FORT: "/assets/hybrid-25d/keypoint-fort.png",
@@ -250,6 +260,7 @@ interface DrawItem {
   readonly showLevelForTile?: boolean;
   readonly titleBadge?: string;
   readonly highlightMine?: boolean;
+  readonly peaceShieldActive?: boolean;
   readonly footprintQuad?: FootprintQuad;
   readonly mountainPeakHeight?: number;
   readonly mountainSeed?: number;
@@ -484,7 +495,10 @@ export function renderHybridSpriteLayer(
     ) {
       continue;
     }
-    const widthPx = footprintW * 1.1;
+    const hallLv = pc.hallLevel ?? 1;
+    const isEliteCastle = hallLv >= 6;
+    const widthPx = footprintW * (isEliteCastle ? 1.16 : 1.1);
+    const lvTag = hallLv > 1 ? ` Lv.${hallLv}` : "";
     drawItems.push({
       sortY: quad.south.y,
       x: centerX,
@@ -493,9 +507,10 @@ export function renderHybridSpriteLayer(
       widthPx,
       heightPx: widthPx,
       anchorY: 0.87,
-      assetId: "PLAYER_CASTLE",
-      titleBadge: pc.isMine ? "내 주성" : pc.nickname,
+      assetId: isEliteCastle ? "PLAYER_CASTLE_ELITE" : "PLAYER_CASTLE",
+      titleBadge: `${pc.isMine ? "내 주성" : pc.nickname}${lvTag}`,
       highlightMine: pc.isMine,
+      peaceShieldActive: pc.peaceShieldActive,
       footprintQuad: quad,
     });
   }
@@ -603,7 +618,13 @@ export function renderHybridSpriteLayer(
           ? "BANDIT_CAVALRY"
           : b.troopType === "ARCHER"
             ? "BANDIT_ARCHER"
-            : "BANDIT_INFANTRY";
+            : b.troopType === "SPEAR"
+              ? "SQUAD_SPEAR"
+              : b.troopType === "SHIELD"
+                ? "SQUAD_SHIELD"
+                : b.troopType === "SIEGE"
+                  ? "SQUAD_SIEGE"
+                  : "BANDIT_INFANTRY";
       const widthPx = tileW * 0.92;
       drawItems.push({
         sortY: bProj.quad.south.y,
@@ -865,6 +886,24 @@ export function renderHybridSpriteLayer(
     const drawX = item.x - item.widthPx * MUSE_PROP_ANCHOR_X;
     const drawY = item.groundY - item.heightPx * item.anchorY;
     ctx.drawImage(cached.img, drawX, drawY, item.widthPx, item.heightPx);
+
+    if (item.peaceShieldActive) {
+      const sr = item.widthPx * 0.48;
+      const sy = item.tileCenterY - item.heightPx * 0.08;
+      ctx.save();
+      const grad = ctx.createRadialGradient(item.x, sy - sr * 0.25, sr * 0.15, item.x, sy, sr);
+      grad.addColorStop(0, "rgba(186, 230, 253, 0.08)");
+      grad.addColorStop(0.72, "rgba(56, 189, 248, 0.20)");
+      grad.addColorStop(1, "rgba(253, 224, 71, 0.42)");
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.85)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(item.x, sy, sr, sr * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
 
     if (item.titleBadge) {
       ctx.font = "700 11px system-ui, -apple-system, sans-serif";
@@ -1588,7 +1627,13 @@ export function renderHybridSpriteLayer(
           ? "BANDIT_CAVALRY"
           : m.troopType === "ARCHER"
             ? "BANDIT_ARCHER"
-            : "BANDIT_INFANTRY";
+            : m.troopType === "SPEAR"
+              ? "SQUAD_SPEAR"
+              : m.troopType === "SHIELD"
+                ? "SQUAD_SHIELD"
+                : m.troopType === "SIEGE"
+                  ? "SQUAD_SIEGE"
+                  : "BANDIT_INFANTRY";
       const cached = spriteCache.get(assetId);
       const facingLeft = nextP.visible ? nextP.x < unitP.x - 0.5 : false;
       const bobPx = m.isBattling

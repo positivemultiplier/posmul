@@ -205,6 +205,9 @@ const EMPTY_TACTICAL_STRUCTURES: ReadonlyArray<TacticalStructureEntity> = [];
 function resolveSquadSpriteUrl(troopType?: TroopType | null): string {
   if (troopType === "CAVALRY") return "/assets/hybrid-25d/squad-cavalry.png";
   if (troopType === "ARCHER") return "/assets/hybrid-25d/squad-archer.png";
+  if (troopType === "SPEAR") return "/assets/hybrid-25d/squad-spear.png";
+  if (troopType === "SHIELD") return "/assets/hybrid-25d/squad-shield.png";
+  if (troopType === "SIEGE") return "/assets/hybrid-25d/squad-siege.png";
   return "/assets/hybrid-25d/squad-infantry.png";
 }
 
@@ -399,14 +402,18 @@ export function ContinentWorldCanvas({
   const playersRef = useRef(players);
   playersRef.current = players;
   const hybridPlayerCastles = useMemo<ReadonlyArray<HybridPlayerCastleInput>>(() => {
+    const now = Date.now();
     return players.map((p) => {
       const [gx, gz] = gameCoordToContinent(p.homeQ, p.homeR, mapSize);
+      const shieldUntilMs = p.peaceShieldUntil ? Date.parse(p.peaceShieldUntil) : NaN;
       return {
         id: p.id,
         nickname: p.nickname,
         isMine: p.id === myPlayerId,
         gx,
         gz,
+        hallLevel: p.buildings?.hall ?? 1,
+        peaceShieldActive: Number.isFinite(shieldUntilMs) && shieldUntilMs > now,
       };
     });
   }, [players, myPlayerId, mapSize]);

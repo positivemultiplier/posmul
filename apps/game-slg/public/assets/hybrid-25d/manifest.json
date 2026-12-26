@@ -1,8 +1,9 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "assets": [
     "imperial-capital.png",
     "main-castle.png",
+    "main-castle-lv3.png",
     "regional-fortress.png",
     "buff-fortress.png",
     "season-gate.png",
@@ -31,6 +32,9 @@
     "grain-t3.png",
     "squad-cavalry.png",
     "squad-infantry.png",
-    "squad-archer.png"
+    "squad-archer.png",
+    "squad-spear.png",
+    "squad-shield.png",
+    "squad-siege.png"
   ]
 }
