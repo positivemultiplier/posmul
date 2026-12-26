@@ -18,6 +18,8 @@ import {
   CAFE_CONVENIENCE_RULES,
   matchCafeDecksForRoster,
 } from "../domain/services/cheongyeol-cafe-decks";
+import { continuousRefineGear, type ForgedGearItem } from "../domain/services/cheongyeol-equipment-horses";
+import { rollOfficialHegemonyPack } from "../domain/services/cheongyeol-gacha-packs";
 import type { HexTileEntity, PlayerGeneralEntity } from "../domain/entities/game-models";
 
 describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
@@ -195,5 +197,45 @@ describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
     expect(matched[0]!.matchedCount).toBe(2);
     expect(matched[0]!.substituteNames).toHaveLength(1);
     expect(matched[0]!.canApply).toBe(true);
+  });
+
+  it("Sprint 43: 카페 #1189 연속 제련(자동 유지/포기)과 #5651 가챠 장수/전법 제외(밴)가 정상 동작한다", () => {
+    const baseGear: ForgedGearItem = {
+      id: "eq-test-1",
+      name: "청룡언월도",
+      slot: "WEAPON",
+      rarity: "PEERLESS",
+      baseStatLabel: "무력",
+      baseStatValue: 18,
+      specialSkill: null,
+      effect: null,
+      isCarryover: false,
+    };
+    const ref = continuousRefineGear({
+      item: baseGear,
+      ironSandCount: 5,
+      maxRolls: 5,
+      seed: "sprint43-ref",
+    });
+    expect(ref.ok).toBe(true);
+    if (ref.ok) {
+      expect(ref.updated.baseStatValue).toBeGreaterThanOrEqual(baseGear.baseStatValue);
+      expect(ref.rollsUsed).toBe(5);
+      expect(ref.keptCount + ref.discardedCount).toBe(5);
+    }
+
+    for (let i = 0; i < 30; i += 1) {
+      const pulls = rollOfficialHegemonyPack({
+        packId: "PACK_1_YELLOW_TURBAN",
+        currentPityCounter: 19,
+        rollCount: 1,
+        seed: `ban-test-${i}`,
+        excludedGeneral: "화타",
+        excludedTactic: "팔방전",
+      });
+      expect(pulls[0]!.rarity).toBe(5);
+      expect(pulls[0]!.pulledName).not.toBe("화타");
+      expect(pulls[0]!.pulledName).not.toBe("팔방전");
+    }
   });
 });

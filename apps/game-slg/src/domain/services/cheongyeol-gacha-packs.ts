@@ -104,14 +104,27 @@ function hashSeed(seed: string): number {
 /**
  * 공식 20회 5성 천장 적용 모집 시뮬레이터 (결정론적)
  * - 5성 기본 확률 8% (천하결전 고확률 구조), 20회 도달 시 100% 5성 확정
+ * - 공식 카페 #5651 W2 시즌 감부 규칙: 장수 1명 + 전법 1개 제외(밴) 선택 지원
  */
 export function rollOfficialHegemonyPack(params: {
   readonly packId: string;
   readonly currentPityCounter: number;
   readonly rollCount: 1 | 5;
   readonly seed: string;
+  readonly excludedGeneral?: string | null;
+  readonly excludedTactic?: string | null;
 }): ReadonlyArray<PityRollOutcome> {
   const pack = S1_HEGEMONY_CARD_PACKS.find((p) => p.id === params.packId) ?? S1_HEGEMONY_CARD_PACKS[0]!;
+  const eligibleGenerals = params.excludedGeneral
+    ? pack.featuredGenerals.filter((g) => g !== params.excludedGeneral)
+    : pack.featuredGenerals;
+  const generalPool = eligibleGenerals.length > 0 ? eligibleGenerals : pack.featuredGenerals;
+
+  const eligibleTactics = params.excludedTactic
+    ? pack.featuredTactics.filter((t) => t !== params.excludedTactic)
+    : pack.featuredTactics;
+  const tacticPool = eligibleTactics.length > 0 ? eligibleTactics : pack.featuredTactics;
+
   let pity = Math.max(0, params.currentPityCounter);
   const results: PityRollOutcome[] = [];
   const fourStarPool = ["관평", "주창", "이전", "악진", "한당", "장임"];
@@ -127,8 +140,8 @@ export function rollOfficialHegemonyPack(params: {
     if (hitFiveStar) {
       const isTactic = (h >> 3) % 3 === 0;
       const pulledName = isTactic
-        ? pack.featuredTactics[(h >> 5) % pack.featuredTactics.length]!
-        : pack.featuredGenerals[(h >> 5) % pack.featuredGenerals.length]!;
+        ? tacticPool[(h >> 5) % tacticPool.length]!
+        : generalPool[(h >> 5) % generalPool.length]!;
       pity = 0;
       results.push({
         pulledName,

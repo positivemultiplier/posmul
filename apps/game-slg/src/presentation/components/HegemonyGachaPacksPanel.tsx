@@ -19,11 +19,19 @@ export function HegemonyGachaPacksPanel() {
   const [selectedPackId, setSelectedPackId] = useState<string>(S1_HEGEMONY_CARD_PACKS[0]!.id);
   const [pityCounter, setPityCounter] = useState<number>(14);
   const [rollSeq, setRollSeq] = useState<number>(1);
+  const [excludedGeneral, setExcludedGeneral] = useState<string | null>(null);
+  const [excludedTactic, setExcludedTactic] = useState<string | null>(null);
   const [lastResults, setLastResults] = useState<ReadonlyArray<PityRollOutcome>>([]);
 
   const selectedPack =
     S1_HEGEMONY_CARD_PACKS.find((p) => p.id === selectedPackId) ?? S1_HEGEMONY_CARD_PACKS[0]!;
   const rollsUntilPity = Math.max(1, OFFICIAL_FIVE_STAR_PITY - pityCounter);
+
+  const handleSelectPack = (packId: string) => {
+    setSelectedPackId(packId);
+    setExcludedGeneral(null);
+    setExcludedTactic(null);
+  };
 
   const handleRoll = (count: 1 | 5) => {
     soundEngine.playClick();
@@ -32,6 +40,8 @@ export function HegemonyGachaPacksPanel() {
       currentPityCounter: pityCounter,
       rollCount: count,
       seed: `pack-${rollSeq}`,
+      excludedGeneral,
+      excludedTactic,
     });
     setRollSeq((s) => s + 1);
     setLastResults(res);
@@ -64,7 +74,7 @@ export function HegemonyGachaPacksPanel() {
             <button
               key={pack.id}
               type="button"
-              onClick={() => setSelectedPackId(pack.id)}
+              onClick={() => handleSelectPack(pack.id)}
               className={`rounded border p-2 text-left transition ${
                 active
                   ? "border-[#F0D395] bg-[#222B38] text-[#FFF7E2]"
@@ -85,13 +95,56 @@ export function HegemonyGachaPacksPanel() {
 
       {/* 선택된 카드팩 상세 및 1/5연차 테스트 */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#465567]/50 bg-[#151D27] p-2.5">
-        <div className="space-y-0.5">
+        <div className="space-y-1.5">
           <div className="font-bold text-[#FFF7E2]">
             {selectedPack.name} ({selectedPack.durationHours}시간 한정)
           </div>
-          <p className="text-[10px] text-sky-200">
-            핵심 무장: {selectedPack.featuredGenerals.join(", ")} · 핵심 전법: {selectedPack.featuredTactics.join(", ")}
-          </p>
+          <div className="flex flex-wrap items-center gap-1 text-[10px]">
+            <span className="font-bold text-rose-300">🚫 W2 제외(밴) 장수 1명:</span>
+            {selectedPack.featuredGenerals.map((g) => {
+              const banned = excludedGeneral === g;
+              return (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setExcludedGeneral(banned ? null : g);
+                  }}
+                  className={`rounded border px-1.5 py-0.5 font-bold transition ${
+                    banned
+                      ? "border-rose-400 bg-rose-950/85 text-rose-200 line-through"
+                      : "border-slate-600/80 bg-slate-900/70 text-sky-200 hover:border-rose-400/60"
+                  }`}
+                >
+                  {g}{banned ? " (제외)" : ""}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-1 text-[10px]">
+            <span className="font-bold text-rose-300">🚫 W2 제외(밴) 전법 1개:</span>
+            {selectedPack.featuredTactics.map((t) => {
+              const banned = excludedTactic === t;
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setExcludedTactic(banned ? null : t);
+                  }}
+                  className={`rounded border px-1.5 py-0.5 font-bold transition ${
+                    banned
+                      ? "border-rose-400 bg-rose-950/85 text-rose-200 line-through"
+                      : "border-slate-600/80 bg-slate-900/70 text-amber-200 hover:border-rose-400/60"
+                  }`}
+                >
+                  {t}{banned ? " (제외)" : ""}
+                </button>
+              );
+            })}
+          </div>
         </div>
         <div className="flex items-center gap-1.5">
           <button

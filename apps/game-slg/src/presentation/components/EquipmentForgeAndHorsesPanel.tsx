@@ -5,6 +5,7 @@ import { Flame, Hammer, Lock, Sparkles } from "lucide-react";
 import {
   appraiseHorse,
   breedHorses,
+  continuousRefineGear,
   EXCLUSIVE_GEAR_SKILLS,
   GEAR_EFFECTS,
   getCarryoverWarehouseCapacity,
@@ -75,6 +76,26 @@ export function EquipmentForgeAndHorsesPanel() {
     setIronSand(res.ironSandLeft);
     setGearList((prev) => prev.map((g) => (g.id === selectedGear.id ? res.updated : g)));
     setStatusMsg(`제련 완료: ${res.updated.name} ${res.updated.baseStatLabel} +${res.updated.baseStatValue}`);
+  };
+
+  const handleContinuousRefine = () => {
+    const res = continuousRefineGear({
+      item: selectedGear,
+      ironSandCount: ironSand,
+      maxRolls: 5,
+      seed: `cref-${rollCount}`,
+    });
+    setRollCount((c) => c + 1);
+    if (!res.ok) {
+      setStatusMsg(res.reason);
+      return;
+    }
+    soundEngine.playFanfare(false);
+    setIronSand(res.ironSandLeft);
+    setGearList((prev) => prev.map((g) => (g.id === selectedGear.id ? res.updated : g)));
+    setStatusMsg(
+      `연속 제련 ${res.rollsUsed}회 완료 (자동 유지 ${res.keptCount} · 자동 포기 ${res.discardedCount}) → ${res.updated.name} ${res.updated.baseStatLabel} +${res.updated.baseStatValue}`
+    );
   };
 
   const handlePolish = () => {
@@ -219,7 +240,14 @@ export function EquipmentForgeAndHorsesPanel() {
               onClick={handleRefine}
               className="tactics-btn-gold inline-flex items-center gap-1 rounded-[2px] px-3 py-1.5 text-[10.5px] font-black"
             >
-              <Flame className="h-3.5 w-3.5" /> 제련 (철영사 1 · 기본속성 재굴림)
+              <Flame className="h-3.5 w-3.5" /> 제련 (철영사 1)
+            </button>
+            <button
+              type="button"
+              onClick={handleContinuousRefine}
+              className="inline-flex items-center gap-1 rounded-[2px] border border-emerald-400/65 bg-emerald-950/65 px-3 py-1.5 text-[10.5px] font-black text-emerald-200 hover:bg-emerald-900/80"
+            >
+              ⚡ 연속 제련 (최대 5회 · 자동 유지/포기)
             </button>
             <button
               type="button"
@@ -250,6 +278,9 @@ export function EquipmentForgeAndHorsesPanel() {
             <span className="font-mono text-[10px] text-slate-300">
               희귀 {odds.rarePct}% · 영웅 {odds.epicPct}% · <strong className="text-amber-300">전설 {odds.legendaryPct}%</strong>
             </span>
+          </div>
+          <div className="rounded border border-slate-700/70 bg-[#0E151F] px-2.5 py-1 text-[10px] text-slate-300">
+            공식 상마사 확률표 (#1189): 1급(희80/영20/전0) → 5급(희40/영45/전15) → 9급(희0/영76/전24) → <strong className="text-amber-200">10급(희0/영74/전26)</strong>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button

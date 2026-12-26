@@ -61,9 +61,10 @@ export function CastleRelocationModal({
   const currentRegionSpec =
     START_REGIONS.find((r) => r.id === state.startRegionId) ?? START_REGIONS[0]!;
 
+  // 공식 카페 #5651 W2 시즌 감부 규칙: 동일 진영(본 지역) 내 재기는 횟수 무제한 무료 지원
   const canRunResurgence =
-    resurgenceCdMs <= 0 &&
-    (resurgenceMode === "CURRENT_REGION" || (!hasAlliance && selectedRegionId !== state.startRegionId));
+    resurgenceMode === "CURRENT_REGION" ||
+    (resurgenceCdMs <= 0 && !hasAlliance && selectedRegionId !== state.startRegionId);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
@@ -287,7 +288,9 @@ export function CastleRelocationModal({
                       · <span className="font-bold text-[#E8B857]">시작 지역 또는 동맹 창설 지역</span>{" "}
                       내의 랜덤 위치로 이전합니다.
                     </li>
-                    <li>· 재기 쿨타임: 3일</li>
+                    <li className="font-bold text-emerald-300">
+                      · ✨ W2 시즌 혜택: 동일 진영 내 횟수 무제한 무료 재기 (#5651)
+                    </li>
                     <li>· 본 동맹이 점령한 성지 범위 내로 우선 이전합니다.</li>
                   </ul>
                   <div className="border-t border-[#4A5B6E]/35 px-4 py-2 text-[11px] text-[#9EB0C4]">

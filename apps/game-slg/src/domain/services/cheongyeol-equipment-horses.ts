@@ -180,6 +180,74 @@ export function refineGearBaseStat(params: {
 }
 
 /**
+ * 공식 카페 #1189 연속 제련 (자동 유지 / 포기):
+ * - 최대 maxRolls회까지 철영사를 소모하며 기본 속성이 현재보다 높을 때만 자동 유지, 낮으면 자동 포기
+ * - 목표 수치(targetMinValue) 도달 시 조기 종료
+ */
+export function continuousRefineGear(params: {
+  readonly item: ForgedGearItem;
+  readonly ironSandCount: number;
+  readonly maxRolls?: number;
+  readonly targetMinValue?: number;
+  readonly seed: string;
+}):
+  | {
+      readonly ok: true;
+      readonly updated: ForgedGearItem;
+      readonly ironSandLeft: number;
+      readonly rollsUsed: number;
+      readonly keptCount: number;
+      readonly discardedCount: number;
+      readonly reachedTarget: boolean;
+    }
+  | { readonly ok: false; readonly reason: string } {
+  if (params.item.isCarryover) {
+    return { ok: false, reason: "시즌 이월 장비는 연속 제련할 수 없습니다." };
+  }
+  const limit = Math.max(1, Math.min(params.maxRolls ?? 5, params.ironSandCount));
+  if (params.ironSandCount < 1) {
+    return { ok: false, reason: "철영사가 부족합니다." };
+  }
+
+  let bestItem = params.item;
+  let sandLeft = params.ironSandCount;
+  let rollsUsed = 0;
+  let keptCount = 0;
+  let discardedCount = 0;
+  const targetVal = params.targetMinValue ?? Number.POSITIVE_INFINITY;
+
+  for (let i = 0; i < limit; i += 1) {
+    const step = refineGearBaseStat({
+      item: bestItem,
+      ironSandCount: sandLeft,
+      seed: `${params.seed}:cont:${i}`,
+    });
+    if (!step.ok) break;
+    rollsUsed += 1;
+    sandLeft = step.ironSandLeft;
+    if (step.updated.baseStatValue > bestItem.baseStatValue) {
+      bestItem = step.updated;
+      keptCount += 1;
+    } else {
+      discardedCount += 1;
+    }
+    if (bestItem.baseStatValue >= targetVal) {
+      break;
+    }
+  }
+
+  return {
+    ok: true,
+    updated: bestItem,
+    ironSandLeft: sandLeft,
+    rollsUsed,
+    keptCount,
+    discardedCount,
+    reachedTarget: bestItem.baseStatValue >= targetVal,
+  };
+}
+
+/**
  * 연마 (연마석 소모): 전설/절세 장비의 일반 특기·이펙트 교체
  * - 전용 특기(반석/무성/풍운)는 교체 불가, 시즌 이월 장비는 연마 불가
  */
