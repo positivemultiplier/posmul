@@ -400,6 +400,7 @@ export function SquadBarracksModal({
                 setSelectedTrainingPgId(pgId);
                 setViewMode("TRAINING");
               }}
+              onUpgradeGeneral={onUpgradeGeneral}
               onEquipItem={onEquipItem}
               onTrainExp={onTrainGeneralExp}
               onBack={() => setViewMode("SQUAD")}

@@ -92,6 +92,7 @@ interface TileInspectorSheetProps {
   readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
   readonly season: SeasonConfig;
   readonly isPending: boolean;
+  readonly overrideHomeCoord?: { readonly q: number; readonly r: number } | null;
   readonly roadStepCount?: number;
   readonly autoReplaceVictim?: HexTileEntity | null;
   readonly onDispatchMarch: (
@@ -183,7 +184,7 @@ function formatTileHourlyYield(tile: HexTileEntity): string | null {
 
 export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
-  roadStepCount = 0, autoReplaceVictim = null,
+  overrideHomeCoord = null, roadStepCount = 0, autoReplaceVictim = null,
   developedLandCount = 0, isLogisticsProfession = false, onDevelopLand,
   onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
@@ -461,18 +462,21 @@ export function TileInspectorSheet({
     });
   }, [myPlayer, allTiles, tile]);
 
+  const effectiveHomeQ = overrideHomeCoord?.q ?? myPlayer?.homeQ ?? 0;
+  const effectiveHomeR = overrideHomeCoord?.r ?? myPlayer?.homeR ?? 0;
+
   const canRefitActiveSquad = useMemo(() => {
     if (!myPlayer || !activeSquad || activeSquad.status === "MARCHING") return false;
     if (activeSquad.status === "IDLE") return true;
     const homeKeys = new Set(
-      getMainCastleFootprintCoords(myPlayer.homeQ, myPlayer.homeR).map((pt) => `${pt.q},${pt.r}`)
+      getMainCastleFootprintCoords(effectiveHomeQ, effectiveHomeR).map((pt) => `${pt.q},${pt.r}`)
     );
     if (homeKeys.has(`${activeSquad.currentQ},${activeSquad.currentR}`)) return true;
     const sqTile = allTiles.find(
       (t) => t.q === activeSquad.currentQ && t.r === activeSquad.currentR
     );
     return Boolean(sqTile && sqTile.ownerPlayerId === myPlayer.id && sqTile.buildingType === "FORT");
-  }, [myPlayer, activeSquad, allTiles]);
+  }, [myPlayer, activeSquad, allTiles, effectiveHomeQ, effectiveHomeR]);
 
   const canAttackTile = Boolean(
     myPlayer &&
@@ -480,12 +484,17 @@ export function TileInspectorSheet({
       !isMyTile &&
       !isAllyTile
   );
-  // 연지(인접 영토) 규칙 사전 판정: 본인·동맹 영토 또는 본성 2×2와 맞닿아 있는지 확인
+  // 연지(인접 영토) 규칙 사전 판정: 본인·동맹 영토 또는 실제 3라인 주성 2×2(overrideHomeCoord 우선)와 맞닿아 있는지 확인
   const isAdjacentToFriendly = useMemo(() => {
     if (!myPlayer || allTiles.length === 0) return true;
     const friendlyKeys = new Set<string>();
-    for (const pt of getMainCastleFootprintCoords(myPlayer.homeQ, myPlayer.homeR)) {
+    for (const pt of getMainCastleFootprintCoords(effectiveHomeQ, effectiveHomeR)) {
       friendlyKeys.add(`${pt.q},${pt.r}`);
+    }
+    if (effectiveHomeQ !== myPlayer.homeQ || effectiveHomeR !== myPlayer.homeR) {
+      for (const pt of getMainCastleFootprintCoords(myPlayer.homeQ, myPlayer.homeR)) {
+        friendlyKeys.add(`${pt.q},${pt.r}`);
+      }
     }
     for (const t of allTiles) {
       if (
@@ -498,7 +507,7 @@ export function TileInspectorSheet({
     return new HexCoord(effectiveTargetQ, effectiveTargetR)
       .neighbors()
       .some((nb) => friendlyKeys.has(nb.key()));
-  }, [myPlayer, allTiles, effectiveTargetQ, effectiveTargetR]);
+  }, [myPlayer, allTiles, effectiveHomeQ, effectiveHomeR, effectiveTargetQ, effectiveTargetR]);
   const canBuildRoadHere = Boolean(
     myPlayer &&
       !tile.isRoad &&

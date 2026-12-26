@@ -5426,7 +5426,7 @@ export function GameViewportClient({
             myPlayer={snapshot.myPlayer}
             mySquads={snapshot.mySquads}
             myGenerals={snapshot.myGenerals}
-            isPending={isPending}
+            isPending={isGuestPreview ? false : isPending}
             autoRoadStepCount={previewRoadSteps.length}
             hybridSupplyDistance={
               mapEngineMode === "2.5D" ? (selectedHybridMeta?.supplyDistance ?? null) : null
@@ -5525,7 +5525,8 @@ export function GameViewportClient({
             mySquads={snapshot.mySquads}
             myGenerals={snapshot.myGenerals}
             season={season1Snapshot.season}
-            isPending={isPending}
+            isPending={isGuestPreview ? false : isPending}
+            overrideHomeCoord={relocationState.homeCoord}
             roadStepCount={previewRoadSteps.length}
             autoReplaceVictim={autoReplaceVictim}
             capturingTile={(isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles)[`${selectedTile.q},${selectedTile.r}`] ?? null}

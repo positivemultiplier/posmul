@@ -316,8 +316,8 @@ export function renderHybridSpriteLayer(
 
   const metrics = engine.getIsometricTileMetrics();
   const rect = canvas.getBoundingClientRect();
-  const cssW = metrics.cssW > 0 ? metrics.cssW : Math.floor(rect.width);
-  const cssH = metrics.cssH > 0 ? metrics.cssH : Math.floor(rect.height);
+  const cssW = metrics.cssW > 0 ? metrics.cssW : rect.width;
+  const cssH = metrics.cssH > 0 ? metrics.cssH : rect.height;
   if (cssW <= 0 || cssH <= 0) return;
 
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -433,14 +433,15 @@ export function renderHybridSpriteLayer(
       continue;
     }
 
-    const widthPx = footprintW * (isCapital ? 1.02 : 1.0);
+    // 512x512 정규화 스프라이트(아트워크 폭 486px)의 2:1 마름모 기울기를 1:1 비율로 보존해 그리드 4모서리에 밀착
+    const widthPx = footprintW * (512 / 486);
     drawItems.push({
       sortY: quad.south.y,
       x: centerX,
       groundY: quad.south.y,
       tileCenterY: (quad.north.y + quad.south.y) * 0.5,
       widthPx,
-      heightPx: widthPx * (isCapital ? 0.88 : isBridge ? 0.84 : 0.82),
+      heightPx: widthPx,
       anchorY: isCapital ? 0.855 : 0.87,
       assetId: isCapital ? "CAPITAL" : isBridge ? "BRIDGE" : isBuff ? "BUFF_FORTRESS" : "FORTRESS",
       footprintQuad: quad,
@@ -469,14 +470,14 @@ export function renderHybridSpriteLayer(
     ) {
       continue;
     }
-    const widthPx = footprintW * 1.0;
+    const widthPx = footprintW * (512 / 486);
     drawItems.push({
       sortY: quad.south.y,
       x: centerX,
       groundY: quad.south.y,
       tileCenterY: (quad.north.y + quad.south.y) * 0.5,
       widthPx,
-      heightPx: widthPx * 0.78,
+      heightPx: widthPx,
       anchorY: 0.855,
       assetId: "GATE",
       footprintQuad: quad,
@@ -507,7 +508,7 @@ export function renderHybridSpriteLayer(
     }
     const hallLv = pc.hallLevel ?? 1;
     const isEliteCastle = hallLv >= 6;
-    const widthPx = footprintW * 1.0;
+    const widthPx = footprintW * (512 / 486);
     const lvTag = hallLv > 1 ? ` Lv.${hallLv}` : "";
     drawItems.push({
       sortY: quad.south.y,
@@ -515,7 +516,7 @@ export function renderHybridSpriteLayer(
       groundY: quad.south.y,
       tileCenterY: (quad.north.y + quad.south.y) * 0.5,
       widthPx,
-      heightPx: widthPx * (isEliteCastle ? 0.84 : 0.82),
+      heightPx: widthPx,
       anchorY: 0.87,
       assetId: isEliteCastle ? "PLAYER_CASTLE_ELITE" : "PLAYER_CASTLE",
       titleBadge: `${pc.isMine ? "내 주성" : pc.nickname}${lvTag}`,
@@ -1073,14 +1074,19 @@ export function renderHybridSpriteLayer(
                           : "PLAYER_FORT";
       const cached = spriteCache.get(spriteKey);
       const widthScale =
-        st.kind === "KEYPOINT"
-          ? 1.04
-          : st.kind === "ARROW_TOWER" || st.kind === "VANGUARD_BANNER"
+        st.kind === "KEYPOINT" || st.kind === "ARROW_TOWER" || st.kind === "PLAYER_FORT"
+          ? 512 / 486
+          : st.kind === "VANGUARD_BANNER"
             ? 0.98
             : st.kind === "CHEVAUX" || st.kind === "AMBUSH_TRAP" || st.kind === "FIRE_ZONE"
               ? 0.96
-              : 1.0;
-      const heightRatio = st.kind === "VANGUARD_BANNER" ? 0.9 : 0.82;
+              : 512 / 486;
+      const heightRatio =
+        st.kind === "KEYPOINT" || st.kind === "ARROW_TOWER" || st.kind === "PLAYER_FORT"
+          ? 1.0
+          : st.kind === "VANGUARD_BANNER"
+            ? 0.9
+            : 0.92;
       const anchorRatio = st.kind === "ARROW_TOWER" || st.kind === "VANGUARD_BANNER" ? 0.88 : 0.87;
       const w = tileW * widthScale;
       const h = w * heightRatio;

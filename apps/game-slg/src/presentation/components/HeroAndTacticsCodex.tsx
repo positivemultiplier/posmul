@@ -24,6 +24,15 @@ interface HeroAndTacticsCodexProps {
   readonly defaultSubTab?: "HEROES" | "TACTICS";
   readonly title?: string;
   readonly onTrainHero?: (pgId: string) => void;
+  readonly onUpgradeGeneral?: (params: {
+    pgId: string;
+    tactic1: string | null;
+    tactic2: string | null;
+    addMight: number;
+    addIntellect: number;
+    addLeadership: number;
+    addSpeed: number;
+  }) => void;
   readonly onEquipItem?: (equipmentId: string, pgId: string | null) => void;
   readonly onTrainExp?: (pgId: string) => void;
   readonly onBack?: () => void;
@@ -42,6 +51,7 @@ export function HeroAndTacticsCodex({
   defaultSubTab = "HEROES",
   title = "무장 창고 · 미리보기",
   onTrainHero,
+  onUpgradeGeneral,
   onEquipItem,
   onTrainExp,
   onBack,
@@ -150,6 +160,7 @@ export function HeroAndTacticsCodex({
                 }
               : undefined
           }
+          onUpgradeGeneral={onUpgradeGeneral}
           onEquipItem={onEquipItem}
           onTrainExp={onTrainExp}
           onClose={() => setDetailIdx(null)}

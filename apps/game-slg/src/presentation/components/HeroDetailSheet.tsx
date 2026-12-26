@@ -24,7 +24,7 @@ import type {
 } from "@/domain/entities/game-models";
 import { EQUIPMENT_CATALOG, getEquipmentByCode } from "@/domain/services/equipment-catalog";
 import { getGeneralBuildProfile } from "@/domain/services/general-build-guide";
-import { getTacticByName } from "@/domain/services/tactics-catalog";
+import { getTacticByName, TACTIC_SCALING_META, TACTICS_CATALOG } from "@/domain/services/tactics-catalog";
 import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 import {
   resolveGeneralEntranceClips,
@@ -42,6 +42,15 @@ interface HeroDetailSheetProps {
   readonly equipments?: ReadonlyArray<PlayerEquipmentEntity>;
   readonly isPending?: boolean;
   readonly onOpenTraining?: (pgId: string) => void;
+  readonly onUpgradeGeneral?: (params: {
+    pgId: string;
+    tactic1: string | null;
+    tactic2: string | null;
+    addMight: number;
+    addIntellect: number;
+    addLeadership: number;
+    addSpeed: number;
+  }) => void;
   readonly onEquipItem?: (equipmentId: string, pgId: string | null) => void;
   readonly onTrainExp?: (pgId: string) => void;
   readonly onClose: () => void;
@@ -87,6 +96,7 @@ export function HeroDetailSheet({
   equipments = [],
   isPending = false,
   onOpenTraining,
+  onUpgradeGeneral,
   onEquipItem,
   onTrainExp,
   onClose,
@@ -102,11 +112,13 @@ export function HeroDetailSheet({
   const [entranceReplayKey, setEntranceReplayKey] = useState(0);
   const [inspectedSkill, setInspectedSkill] = useState<{
     readonly isSignature?: boolean;
+    readonly slotIndex?: 1 | 2;
     readonly title: string;
     readonly badge: string;
     readonly desc: string;
     readonly canEdit: boolean;
   } | null>(null);
+  const [quickTacticChoice, setQuickTacticChoice] = useState<string>("");
 
   // ESC 키로 상세 화면만 깔끔히 닫기 (뒤쪽 창고 모달 유지)
   useEffect(() => {
@@ -506,30 +518,34 @@ export function HeroDetailSheet({
                   locked={!pg}
                   onClick={() => {
                     soundEngine.playClick();
+                    setQuickTacticChoice(pg?.equippedTactic1 ?? profile.bestTactics[0] ?? "");
                     setInspectedSkill({
+                      slotIndex: 1,
                       title: tactic1Spec ? tactic1Spec.name : `${general.name} · 보조 전법 1`,
                       badge: tactic1Spec ? `${tactic1Spec.grade}급 · 발동 ${tactic1Spec.triggerRate}%` : "미장착 슬롯",
                       desc: tactic1Spec
                         ? tactic1Spec.description
-                        : `${general.name}의 추천 전법(${profile.bestTactics.join(" / ")})을 장착해 전투력을 끌어올리세요.`,
-                      canEdit: Boolean(pg && onOpenTraining),
+                        : `${general.name}의 추천 전법(${profile.bestTactics.join(" / ")})을 바로 선택해 장착할 수 있습니다.`,
+                      canEdit: Boolean(pg && (onUpgradeGeneral || onOpenTraining)),
                     });
                   }}
                 />
                 <TacticSlotRow
                   levelBadge={tactic2Spec ? String(tacticLv) : null}
-                  title={tactic2Spec ? tactic2Spec.name : pg?.isAwakened ? "보조 전법 2 (클릭해 확인/장착)" : "각성 시 2번째 보조 전법 해제"}
-                  sub={tactic2Spec ? tactic2Spec.description : "무장 각성 완료 후 전법 슬롯 개방"}
-                  locked={!pg || (!pg.isAwakened && !tactic2Spec)}
+                  title={tactic2Spec ? tactic2Spec.name : pg ? "보조 전법 2 (클릭해 확인/장착)" : "보조 전법 2 (등용 후 장착 가능)"}
+                  sub={tactic2Spec ? tactic2Spec.description : "클릭해서 보조 전법을 바로 장착하거나 교체하세요"}
+                  locked={!pg}
                   onClick={() => {
                     soundEngine.playClick();
+                    setQuickTacticChoice(pg?.equippedTactic2 ?? profile.bestTactics[1] ?? "");
                     setInspectedSkill({
+                      slotIndex: 2,
                       title: tactic2Spec ? tactic2Spec.name : `${general.name} · 보조 전법 2`,
-                      badge: tactic2Spec ? `${tactic2Spec.grade}급 · 발동 ${tactic2Spec.triggerRate}%` : "각성 슬롯",
+                      badge: tactic2Spec ? `${tactic2Spec.grade}급 · 발동 ${tactic2Spec.triggerRate}%` : "보조 전법 슬롯",
                       desc: tactic2Spec
                         ? tactic2Spec.description
-                        : `${general.name} 각성 완료 시 두 번째 보조 전법 슬롯이 개방됩니다.`,
-                      canEdit: Boolean(pg && onOpenTraining),
+                        : `${general.name}의 두 번째 보조 전법을 바로 선택해 장착할 수 있습니다.`,
+                      canEdit: Boolean(pg && (onUpgradeGeneral || onOpenTraining)),
                     });
                   }}
                 />
@@ -569,13 +585,57 @@ export function HeroDetailSheet({
                         </button>
                       </div>
                       <p className="mt-1.5 leading-relaxed text-[#CFD6E0]">{inspectedSkill.desc}</p>
+                      {pg && inspectedSkill.slotIndex && onUpgradeGeneral && (
+                        <div className="mt-2.5 space-y-1.5 border-t border-white/10 pt-2">
+                          <select
+                            value={quickTacticChoice}
+                            onChange={(e) => setQuickTacticChoice(e.target.value)}
+                            className="w-full rounded-[2px] border border-[#536478] bg-[#161D27] px-2 py-1.5 text-xs text-[#FFF7E2]"
+                          >
+                            <option value="">-- 장착 해제 --</option>
+                            {TACTICS_CATALOG.map((t) => (
+                              <option key={t.id} value={t.name}>
+                                {profile.bestTactics.includes(t.name) ? "★추천 " : ""}[{t.category}·{TACTIC_SCALING_META[t.scaling].label}] {t.name} ({t.triggerRate}%)
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => {
+                              soundEngine.playClick();
+                              const nextT1 =
+                                inspectedSkill.slotIndex === 1
+                                  ? quickTacticChoice || null
+                                  : pg.equippedTactic1 ?? null;
+                              const nextT2 =
+                                inspectedSkill.slotIndex === 2
+                                  ? quickTacticChoice || null
+                                  : pg.equippedTactic2 ?? null;
+                              onUpgradeGeneral({
+                                pgId: pg.id,
+                                tactic1: nextT1,
+                                tactic2: nextT2,
+                                addMight: 0,
+                                addIntellect: 0,
+                                addLeadership: 0,
+                                addSpeed: 0,
+                              });
+                              setInspectedSkill(null);
+                            }}
+                            className="tactics-btn-gold w-full rounded-[2px] py-1.5 text-center text-xs font-black disabled:opacity-45"
+                          >
+                            보조 전법 {inspectedSkill.slotIndex} 즉시 장착 적용
+                          </button>
+                        </div>
+                      )}
                       {inspectedSkill.canEdit && pg && onOpenTraining && (
                         <button
                           type="button"
                           onClick={() => onOpenTraining(pg.id)}
-                          className="tactics-btn-gold mt-2.5 w-full rounded-[2px] py-1.5 text-center text-xs font-black"
+                          className="mt-2 w-full rounded-[2px] border border-[#BDA06E]/55 bg-[#1B222C] py-1.5 text-center text-[11px] font-bold text-[#F0D395] hover:bg-[#252E3B]"
                         >
-                          {general.name} 전법 장착 · 강화하러 가기 ▸
+                          {general.name} 상세 육성 · 보물 · 스탯 배분 열기 ▸
                         </button>
                       )}
                     </div>

@@ -55,6 +55,7 @@ export class Isometric25DEngine {
   private cssW = 1280;
   private cssH = 720;
   private dpr = 1;
+  private resizeObserver: ResizeObserver | null = null;
 
   private isDragging = false;
   private dragMoved = false;
@@ -233,15 +234,23 @@ export class Isometric25DEngine {
 
   private resizeCanvas = (): void => {
     const rect = this.canvas.getBoundingClientRect();
-    const nextW = Math.max(320, Math.floor(rect.width || window.innerWidth));
-    const nextH = Math.max(240, Math.floor(rect.height || window.innerHeight));
+    const nextW = Math.max(320, rect.width || window.innerWidth);
+    const nextH = Math.max(240, rect.height || window.innerHeight);
     const nextDpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    if (nextW !== this.cssW || nextH !== this.cssH || nextDpr !== this.dpr) {
+    const targetW = Math.max(1, Math.round(nextW * nextDpr));
+    const targetH = Math.max(1, Math.round(nextH * nextDpr));
+    if (
+      Math.abs(nextW - this.cssW) > 0.25 ||
+      Math.abs(nextH - this.cssH) > 0.25 ||
+      nextDpr !== this.dpr ||
+      this.canvas.width !== targetW ||
+      this.canvas.height !== targetH
+    ) {
       this.cssW = nextW;
       this.cssH = nextH;
       this.dpr = nextDpr;
-      this.canvas.width = Math.round(nextW * nextDpr);
-      this.canvas.height = Math.round(nextH * nextDpr);
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
       this.cameraVersion += 1;
       this.markDirty(3);
     }
@@ -323,6 +332,12 @@ export class Isometric25DEngine {
 
   private bindEvents(): void {
     window.addEventListener("resize", this.resizeCanvas);
+    if (typeof ResizeObserver !== "undefined") {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.resizeCanvas();
+      });
+      this.resizeObserver.observe(this.canvas);
+    }
     this.canvas.addEventListener("pointerdown", this.onPointerDown);
     window.addEventListener("pointermove", this.onPointerMove);
     window.addEventListener("pointerup", this.onPointerUp);
@@ -332,6 +347,10 @@ export class Isometric25DEngine {
 
   private unbindEvents(): void {
     window.removeEventListener("resize", this.resizeCanvas);
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
     this.canvas.removeEventListener("pointerdown", this.onPointerDown);
     window.removeEventListener("pointermove", this.onPointerMove);
     window.removeEventListener("pointerup", this.onPointerUp);
@@ -401,7 +420,10 @@ export class Isometric25DEngine {
     const halfW = tileW * 0.5;
     const halfH = tileH * 0.5;
 
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    // 스프라이트 레이어와 100% 동일한 targetW/cssW 스케일 행렬 사용 (브라우저별 125%/150% DPR·줌 0px 드리프트)
+    const scaleX = this.canvas.width / Math.max(1, cssW);
+    const scaleY = this.canvas.height / Math.max(1, cssH);
+    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
     // Warm meadow base background (matches sunlit plains so zero black voids ever appear)
     ctx.fillStyle = "#5f743e";
     ctx.fillRect(0, 0, cssW, cssH);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BookMarked, BookOpen, Crown, RotateCcw, Sparkles, Sword, Wind } from "lucide-react";
 import type {
   EquipmentSlot,
@@ -100,6 +100,12 @@ export function GeneralTrainingPanel({
   const [addIntellect, setAddIntellect] = useState(0);
   const [addLeadership, setAddLeadership] = useState(0);
   const [addSpeed, setAddSpeed] = useState(0);
+
+  // 외부 저장(전법 장착/초기화/무장 변경) 결과를 로컬 드래프트 상태와 즉시 동기화
+  useEffect(() => {
+    setTactic1(current?.equippedTactic1 ?? "");
+    setTactic2(current?.equippedTactic2 ?? "");
+  }, [current?.id, current?.equippedTactic1, current?.equippedTactic2]);
 
   const generalNameById = useMemo(
     () => new Map(generals.map((pg) => [pg.id, pg.general.name])),
@@ -373,6 +379,19 @@ export function GeneralTrainingPanel({
             tactic2={tactic2}
             onChangeTactic1={setTactic1}
             onChangeTactic2={setTactic2}
+            onSaveTacticsNow={(nextT1, nextT2) => {
+              onUpgradeGeneral({
+                pgId: current.id,
+                tactic1: nextT1,
+                tactic2: nextT2,
+                addMight: 0,
+                addIntellect: 0,
+                addLeadership: 0,
+                addSpeed: 0,
+              });
+            }}
+            isPending={isPending}
+            availableTacticPoints={player.tacticPoints}
             onOpenTacticsCodex={onOpenTacticsCodex}
           />
 
@@ -487,7 +506,7 @@ export function GeneralTrainingPanel({
                 tactic1 === (current.equippedTactic1 ?? "") &&
                 tactic2 === (current.equippedTactic2 ?? ""))
             }
-            onClick={() =>
+            onClick={() => {
               onUpgradeGeneral({
                 pgId: current.id,
                 tactic1: tactic1 || null,
@@ -496,8 +515,12 @@ export function GeneralTrainingPanel({
                 addIntellect,
                 addLeadership,
                 addSpeed,
-              })
-            }
+              });
+              setAddMight(0);
+              setAddIntellect(0);
+              setAddLeadership(0);
+              setAddSpeed(0);
+            }}
             className="tactics-btn-gold flex w-full items-center justify-center gap-1.5 rounded-[2px] py-2 text-xs font-bold disabled:opacity-40"
           >
             <Sparkles className="h-3.5 w-3.5" />

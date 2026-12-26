@@ -61,7 +61,7 @@ export function ProfessionAndStratagemBar({
 
   return (
     <>
-      <div className={`pointer-events-auto fixed left-3 top-[94px] xl:top-[56px] ${anyPopoverOpen ? "z-[42]" : "z-[35]"} flex max-w-[calc(100vw-24px)] flex-col items-start gap-1.5`}>
+      <div className={`pointer-events-auto fixed left-3 top-[102px] 2xl:top-[56px] ${anyPopoverOpen ? "z-[42]" : "z-[35]"} flex max-w-[calc(100vw-24px)] flex-col items-start gap-1.5`}>
         <div className="flex flex-wrap items-center gap-1 rounded-2xl border border-stone-700/55 bg-stone-950/78 px-1 py-0.5 shadow-xl backdrop-blur-md">
           {/* 6대 직업 선택 버튼 (초슬림 알약) */}
           <button

@@ -22,6 +22,9 @@ interface GeneralTacticSlotsCardProps {
   readonly tactic2: string;
   readonly onChangeTactic1: (val: string) => void;
   readonly onChangeTactic2: (val: string) => void;
+  readonly onSaveTacticsNow?: (nextTactic1: string | null, nextTactic2: string | null) => void;
+  readonly isPending?: boolean;
+  readonly availableTacticPoints?: number;
   readonly onOpenTacticsCodex?: () => void;
 }
 
@@ -45,6 +48,9 @@ export function GeneralTacticSlotsCard({
   tactic2,
   onChangeTactic1,
   onChangeTactic2,
+  onSaveTacticsNow,
+  isPending = false,
+  availableTacticPoints,
   onOpenTacticsCodex,
 }: GeneralTacticSlotsCardProps) {
   const g = current.general;
@@ -57,6 +63,13 @@ export function GeneralTacticSlotsCard({
   const scaleMeta = TACTIC_SCALING_META[profile.primaryScaling];
   const spec1 = getTacticByName(tactic1);
   const spec2 = getTacticByName(tactic2);
+  const savedT1 = current.equippedTactic1 ?? "";
+  const savedT2 = current.equippedTactic2 ?? "";
+  const hasUnsavedTacticChange = tactic1 !== savedT1 || tactic2 !== savedT2;
+  const pendingTpCost =
+    (tactic1 && tactic1 !== savedT1 ? 120 : 0) + (tactic2 && tactic2 !== savedT2 ? 120 : 0);
+  const isTpShort =
+    availableTacticPoints !== undefined && pendingTpCost > availableTacticPoints;
 
   // 무장 주 계열에 어울리는 전법을 최상단 정렬해 선택 편의 극대화
   const sortedTactics = [...TACTICS_CATALOG].sort((a, b) => {
@@ -124,22 +137,21 @@ export function GeneralTacticSlotsCard({
             )}
             <button
               type="button"
+              disabled={isPending}
               onClick={() => {
                 soundEngine.playClick();
-                if (keyTactic) {
-                  const secondBest =
-                    profile.bestTactics.find((t) => t !== keyTactic.name) ?? profile.bestTactics[1];
-                  onChangeTactic1(keyTactic.name);
-                  onChangeTactic2(secondBest);
-                } else {
-                  onChangeTactic1(profile.bestTactics[0]);
-                  onChangeTactic2(profile.bestTactics[1]);
-                }
+                const next1 = keyTactic ? keyTactic.name : profile.bestTactics[0];
+                const next2 = keyTactic
+                  ? (profile.bestTactics.find((t) => t !== keyTactic.name) ?? profile.bestTactics[1])
+                  : profile.bestTactics[1];
+                onChangeTactic1(next1);
+                onChangeTactic2(next2);
+                onSaveTacticsNow?.(next1 || null, next2 || null);
               }}
-              className="tactics-btn-gold flex items-center gap-1 rounded-[2px] px-2 py-0.5 text-[10px] font-bold"
+              className="tactics-btn-gold flex items-center gap-1 rounded-[2px] px-2 py-0.5 text-[10px] font-bold disabled:opacity-45"
             >
               <Sparkles className="h-3 w-3" />
-              {keyTactic ? "키전법+콤보 추천 세팅" : "정답 추천 세팅"}
+              {keyTactic ? "키전법+콤보 즉시 장착" : "정답 추천 즉시 장착"}
             </button>
           </div>
         </div>
@@ -162,11 +174,13 @@ export function GeneralTacticSlotsCard({
             {!hasKeyTacticEquipped && (
               <button
                 type="button"
+                disabled={isPending}
                 onClick={() => {
                   soundEngine.playClick();
                   onChangeTactic1(keyTactic.name);
+                  onSaveTacticsNow?.(keyTactic.name, tactic2 || null);
                 }}
-                className="rounded border border-amber-300/70 bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-100 hover:bg-amber-800/70"
+                className="rounded border border-amber-300/70 bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-100 hover:bg-amber-800/70 disabled:opacity-45"
               >
                 슬롯2 즉시 장착
               </button>
@@ -233,6 +247,24 @@ export function GeneralTacticSlotsCard({
             </div>
           ))}
         </div>
+
+        {/* 전법 변경 시 스크롤 없이 즉시 장착 적용 버튼 */}
+        {onSaveTacticsNow && hasUnsavedTacticChange && (
+          <button
+            type="button"
+            disabled={isPending || isTpShort}
+            onClick={() => {
+              soundEngine.playClick();
+              onSaveTacticsNow(tactic1 || null, tactic2 || null);
+            }}
+            className="tactics-btn-gold flex w-full items-center justify-center gap-1.5 rounded-[2px] py-1.5 text-xs font-black disabled:opacity-45"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {isTpShort
+              ? `전법점 부족 (필요 ${pendingTpCost} / 보유 ${availableTacticPoints ?? 0})`
+              : `선택한 전법 즉시 장착 적용${pendingTpCost > 0 ? ` (전법점 -${pendingTpCost})` : ""}`}
+          </button>
+        )}
 
         {/* 실시간 정답 조합 궁합 평가 배너 */}
         <div className={`flex items-start gap-2 rounded-[2px] border px-2.5 py-2 text-[11px] ${evalTone}`}>
