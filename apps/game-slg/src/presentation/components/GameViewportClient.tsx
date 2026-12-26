@@ -1320,18 +1320,32 @@ export function GameViewportClient({
       }
       setSoloAiNowMs(nowMs);
       setSoloAiExpansionMarches((prev) => [...prev, ...marches]);
-      const first = marches[0]!;
-      const names = marches.slice(0, 4).map((m) => `${m.side === "BLUE" ? "청" : "적"}:${m.commanderName}`).join(" · ");
-      const sec = Math.max(1, Math.ceil((first.arrivesAtMs - nowMs) / 1000));
-      setSoloAiLogs((prev) => [
-        {
-          id: `exp-dispatch-${nowMs}-${first.id}`,
-          text: `[${first.side === "BLUE" ? "연합군" : "동탁군"}${first.classRole ? `·${first.classRole}` : ""}] ${names} 외 ${Math.max(0, marches.length - 4)}군단 출진 (${sec}초)`,
-          q: first.targetQ,
-          r: first.targetR,
-        },
-        ...prev,
-      ].slice(0, 12));
+      const blueMarches = marches.filter((m) => m.side === "BLUE");
+      const redMarches = marches.filter((m) => m.side !== "BLUE");
+      const dispatchLogs: SoloAiLogEntry[] = [];
+      if (blueMarches.length > 0) {
+        const b0 = blueMarches[0]!;
+        const bNames = blueMarches.slice(0, 3).map((m) => m.commanderName).join(" · ");
+        const bSec = Math.max(1, Math.ceil((b0.arrivesAtMs - nowMs) / 1000));
+        dispatchLogs.push({
+          id: `exp-blue-${nowMs}-${b0.id}`,
+          text: `🛡️ [연합군${b0.classRole ? `·${b0.classRole}` : ""}] ${bNames} (${blueMarches.length}군단 출진 · ${bSec}초)`,
+          q: b0.targetQ,
+          r: b0.targetR,
+        });
+      }
+      if (redMarches.length > 0) {
+        const r0 = redMarches[0]!;
+        const rNames = redMarches.slice(0, 3).map((m) => m.commanderName).join(" · ");
+        const rSec = Math.max(1, Math.ceil((r0.arrivesAtMs - nowMs) / 1000));
+        dispatchLogs.push({
+          id: `exp-red-${nowMs}-${r0.id}`,
+          text: `⚔️ [동탁군${r0.classRole ? `·${r0.classRole}` : ""}] ${rNames} (${redMarches.length}군단 출진 · ${rSec}초)`,
+          q: r0.targetQ,
+          r: r0.targetR,
+        });
+      }
+      setSoloAiLogs((prev) => [...dispatchLogs, ...prev].slice(0, 14));
     },
     [showToast, relocationState.homeCoord.q, relocationState.homeCoord.r, snapshot.myPlayer?.id, snapshot.tiles, soloAiSpeed]
   );
@@ -1555,20 +1569,22 @@ export function GameViewportClient({
               ownerId: ev.lordId,
               garrisonPower: ev.newTroops,
             };
+            const isBlueSide = march.side === "BLUE";
+            const sideLabel = isBlueSide ? "연합군" : "동탁군";
             newFloaters.push({
               id: `dong-grow-${now}-${ev.lordId}-${ev.q}-${ev.r}`,
               q: ev.q,
               r: ev.r,
               text: ev.leveledUp
-                ? `🔥 동탁군 ${ev.commanderName} Lv.${ev.newLevel} 성장!`
-                : `🚩 동탁군 ${ev.commanderName} 점령 (+200병)`,
-              color: ev.leveledUp ? "#fde047" : "#fb923c",
+                ? `${isBlueSide ? "🛡️" : "🔥"} ${sideLabel} ${ev.commanderName} Lv.${ev.newLevel} 성장!`
+                : `${isBlueSide ? "🛡️" : "🚩"} ${sideLabel} ${ev.commanderName} 점령 (+200병)`,
+              color: isBlueSide ? "#38bdf8" : ev.leveledUp ? "#fde047" : "#fb923c",
               startMs: now,
               endMs: now + 2600,
             });
             newLogs.push({
               id: `dong-log-${now}-${ev.lordId}-${ev.q}-${ev.r}`,
-              text: `🚩 [동탁군] ${ev.commanderName} Lv.${ev.newLevel} 점령 · 영토 ${ev.tileCount}칸`,
+              text: `${isBlueSide ? "🛡️ [연합군]" : "🚩 [동탁군]"} ${ev.commanderName} Lv.${ev.newLevel} 점령 · 영토 ${ev.tileCount}칸`,
               q: ev.q,
               r: ev.r,
             });

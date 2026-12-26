@@ -40,7 +40,7 @@ export function Live30v30BattlefieldHud({
   };
 
   return (
-    <div className="pointer-events-auto fixed left-[72px] top-[58px] z-20 sm:left-[80px] sm:top-[62px]">
+    <div className="pointer-events-auto fixed left-1/2 top-[54px] z-30 -translate-x-1/2 sm:top-[58px]">
       <button
         type="button"
         onClick={() => setExpanded((prev) => !prev)}
@@ -105,16 +105,20 @@ export function Live30v30BattlefieldHud({
             <div className="text-[10px] font-bold text-stone-400">실엔진 실시간 버그 감시기</div>
             {audit.anomalies.length === 0 ? (
               <div className="mt-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-200">
-                본게임 자원·부대·좌표·행군 정산 이상 없음 (오류 0건)
+                본게임 자원·부대·좌표·행군 정산 이상 없음 (오류 0건 · 경고 0건)
               </div>
             ) : (
               <ul className="mt-1 max-h-28 space-y-1 overflow-y-auto text-[11px]">
                 {audit.anomalies.map((item) => (
                   <li
                     key={item.id}
-                    className="rounded-lg border border-rose-500/35 bg-rose-950/40 px-2 py-1 text-rose-200"
+                    className={`rounded-lg border px-2 py-1 ${
+                      item.severity === "CRITICAL"
+                        ? "border-rose-500/40 bg-rose-950/45 text-rose-200"
+                        : "border-amber-500/40 bg-amber-950/40 text-amber-200"
+                    }`}
                   >
-                    <span className="font-black">[{item.code}]</span> {item.message}
+                    <span className="font-black">[{item.severity}/{item.code}]</span> {item.message}
                   </li>
                 ))}
               </ul>
@@ -127,17 +131,27 @@ export function Live30v30BattlefieldHud({
               <p className="mt-1 text-[11px] text-stone-500">AI 군단 진군 대기 중...</p>
             ) : (
               <ul className="mt-1 max-h-36 space-y-1 overflow-y-auto pr-0.5 text-[11px]">
-                {recentLogs.slice(0, 6).map((log) => (
-                  <li key={log.id}>
-                    <button
-                      type="button"
-                      onClick={() => onFocusCoord(log.q, log.r)}
-                      className="w-full rounded-lg border border-stone-800 bg-stone-900/80 px-2 py-1 text-left text-stone-200 transition hover:border-amber-400/50 hover:bg-stone-800"
-                    >
-                      {log.text}
-                    </button>
-                  </li>
-                ))}
+                {recentLogs.slice(0, 6).map((log) => {
+                  const isBlue = log.text.includes("[연합군");
+                  const isRed = log.text.includes("[동탁군");
+                  return (
+                    <li key={log.id}>
+                      <button
+                        type="button"
+                        onClick={() => onFocusCoord(log.q, log.r)}
+                        className={`w-full rounded-lg border px-2 py-1 text-left transition hover:border-amber-400/60 ${
+                          isBlue
+                            ? "border-sky-500/40 bg-sky-950/45 text-sky-100 hover:bg-sky-900/55"
+                            : isRed
+                              ? "border-rose-500/40 bg-rose-950/40 text-rose-100 hover:bg-rose-900/50"
+                              : "border-stone-800 bg-stone-900/80 text-stone-200 hover:bg-stone-800"
+                        }`}
+                      >
+                        {log.text}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

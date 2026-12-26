@@ -213,13 +213,28 @@ export function dispatchDongZhuoExpansionMarches(params: {
   ];
 
   const created: DongZhuoExpansionMarch[] = [];
+  const hasBlue = lords.some((l) => l.side === "BLUE");
+  const hasRed = lords.some((l) => l.side !== "BLUE");
   const startIdx = Math.abs(tickSeq) % lords.length;
 
-  for (let offset = 0; offset < lords.length && created.length < lordsToDispatchCount; offset += 1) {
-    const idx = (startIdx + offset) % lords.length;
-    const lord = lords[idx]!;
-    // 이미 행군 중인 군주는 동시 중복 출진하지 않음 (플레이어 부대와 동일 규칙)
-    if (busyLordIds.has(lord.id)) continue;
+  const tryPickLord = (preferredSide: "BLUE" | "RED" | "ANY"): DongZhuoAiLordState | null => {
+    for (let offset = 0; offset < lords.length; offset += 1) {
+      const idx = (startIdx + offset) % lords.length;
+      const candidate = lords[idx]!;
+      if (busyLordIds.has(candidate.id)) continue;
+      if (preferredSide === "BLUE" && candidate.side !== "BLUE") continue;
+      if (preferredSide === "RED" && candidate.side === "BLUE") continue;
+      return candidate;
+    }
+    return null;
+  };
+
+  for (let slot = 0; slot < lordsToDispatchCount; slot += 1) {
+    const wantSide: "BLUE" | "RED" | "ANY" =
+      hasBlue && hasRed ? (slot % 2 === 0 ? "BLUE" : "RED") : "ANY";
+    const lord = tryPickLord(wantSide) ?? tryPickLord("ANY");
+    if (!lord) break;
+    const idx = lords.indexOf(lord);
 
     let picked: { readonly q: number; readonly r: number } | null = null;
     const frontier = [...lord.ownedTiles].reverse();

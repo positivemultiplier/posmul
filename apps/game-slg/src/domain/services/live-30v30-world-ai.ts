@@ -206,7 +206,15 @@ export function createLive30v30WorldLords(
     });
   });
 
-  return lords;
+  const redLords = lords.filter((l) => l.side !== "BLUE");
+  const blueLords = lords.filter((l) => l.side === "BLUE");
+  const interleaved: DongZhuoAiLordState[] = [];
+  const maxLen = Math.max(redLords.length, blueLords.length);
+  for (let i = 0; i < maxLen; i += 1) {
+    if (i < blueLords.length) interleaved.push(blueLords[i]!);
+    if (i < redLords.length) interleaved.push(redLords[i]!);
+  }
+  return interleaved;
 }
 
 export interface LiveEngineBugFinding {

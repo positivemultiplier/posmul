@@ -38,6 +38,8 @@ describe("본게임 2.5D 월드맵 실시간 30 vs 30 AI 군단 & 실엔진 버�
       mapSize: 120,
     });
     expect(marches.length).toBe(6);
+    expect(marches.filter((m) => m.side === "BLUE")).toHaveLength(3);
+    expect(marches.filter((m) => m.side === "RED")).toHaveLength(3);
     for (const m of marches) {
       expect(m.arrivesAtMs).toBeGreaterThan(m.startedAtMs);
       expect(m.side === "BLUE" || m.side === "RED").toBe(true);
