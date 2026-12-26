@@ -14,6 +14,10 @@ import {
   resolveMountain3LaneTile,
 } from "@/domain/services/mountain-3lane-map.service";
 import {
+  GATE_SEAL_MAX_STACKS,
+  getCityHegemonyRewardSpec,
+} from "@/domain/services/cheongyeol-alliance-buildings";
+import {
   resolveProvinceZoneAtCoord,
   S1_PROVINCE_REGIONS,
   S1_STRATEGIC_GATES,
@@ -561,10 +565,12 @@ export function WorldAtlasModal({
               {S1_PROVINCE_REGIONS.slice(0, 4).map((reg) => {
                 const q = Math.round(reg.centerRatioQ * mapSize);
                 const r = Math.round(reg.centerRatioR * mapSize);
+                const spec = getCityHegemonyRewardSpec(reg.capitalLevel, reg.tier === "SILI_CORE");
                 return (
                   <button
                     key={reg.id}
                     type="button"
+                    title={`${spec.tierLabel} · 패업 +${spec.hegemonyPoints}점 · 패업 정원 +${spec.hegemonySlots}명 · 입주 상한 ${spec.maxResidents}명`}
                     onClick={() => {
                       soundEngine.playClick();
                       onJumpToCoord(q, r);
@@ -577,7 +583,10 @@ export function WorldAtlasModal({
                     }`}
                   >
                     <MapPin className="h-2.5 w-2.5" />
-                    {reg.name}·{reg.capitalName} Lv.{reg.capitalLevel}
+                    <span>{reg.name}·{reg.capitalName} Lv.{reg.capitalLevel}</span>
+                    <span className="rounded bg-black/35 px-1 font-mono text-[9px] text-amber-200">
+                      패업+{spec.hegemonyPoints}
+                    </span>
                   </button>
                 );
               })}
@@ -663,7 +672,7 @@ export function WorldAtlasModal({
               </div>
             </div>
 
-            <div className="mt-3 space-y-1 border-t border-slate-700/70 pt-2 text-[10px] text-slate-400">
+            <div className="mt-3 space-y-1.5 border-t border-slate-700/70 pt-2 text-[10px] text-slate-400">
               <p className="flex items-center gap-1 text-slate-200">
                 <Users className="h-3 w-3 text-emerald-300" />
                 표시 거점: <strong className="text-amber-300">{visibleLandmarks.length}</strong>곳
@@ -672,6 +681,18 @@ export function WorldAtlasModal({
                 <Swords className="h-3 w-3 text-rose-300" />
                 활성 행군: {activeMarches.length}건
               </p>
+              <div className="rounded border border-amber-400/35 bg-[#101620] p-2 text-[9.5px] leading-snug text-slate-300">
+                <p className="font-black text-[#F3D185]">S1 패업·관문 봉인 (#983)</p>
+                <p className="mt-0.5">
+                  낙양 Lv.20: <strong className="text-amber-200">패업 +240 · 정원 +30 · 입주 60</strong>
+                </p>
+                <p>
+                  자원주 주부: <strong className="text-emerald-200">패업 +150 · 정원 +20 · 입주 40</strong>
+                </p>
+                <p className="text-slate-400">
+                  관문 봉인층: 초기 {GATE_SEAL_MAX_STACKS}스택 (+10%/스택 · 매일 13:00 -1)
+                </p>
+              </div>
             </div>
           </aside>
         </div>

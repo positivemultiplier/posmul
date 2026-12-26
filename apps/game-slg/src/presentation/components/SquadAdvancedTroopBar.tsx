@@ -20,10 +20,17 @@ interface SquadAdvancedTroopBarProps {
 
 const TROOP_OPTIONS: ReadonlyArray<TroopType> = ["SHIELD", "SPEAR", "CAVALRY", "ARCHER", "SIEGE"];
 
+const FACTION_KR: Record<string, string> = {
+  SHU: "촉",
+  WEI: "위",
+  WU: "오",
+  QUN: "군",
+};
+
 /**
- * Sprint 49: 《삼국지: 천하결전》 실제 부대 편성 인터페이스 래핑
+ * Sprint 49~50: 《삼국지: 천하결전》 실제 부대 편성 인터페이스 래핑
  * - 공급 ⓘ 100/100 그라데이션 게이지
- * - 정통 (진) 진영 시너지 · (인) 역사 인연 원형 황금 엠블럼
+ * - 정통 (진) 진영 시너지(촉/위/오/군) · (인) 역사 인연 원형 황금 엠블럼
  * - 5병종 슬림 전환 바 + 선택 병종의 고급 병종 진급 2종 원클릭 칩 (#3669)
  */
 export function SquadAdvancedTroopBar({
@@ -38,7 +45,8 @@ export function SquadAdvancedTroopBar({
   const validGenerals = slotGenerals.filter((g): g is PlayerGeneralEntity => Boolean(g));
   const factions = new Set(validGenerals.map((g) => g.general.faction));
   const factionActive = validGenerals.length === 3 && factions.size === 1;
-  const factionName = factionActive ? validGenerals[0]!.general.faction : null;
+  const rawFaction = factionActive ? validGenerals[0]!.general.faction : null;
+  const factionName = rawFaction ? (FACTION_KR[rawFaction] ?? rawFaction) : null;
   const bondActive = activeSynergyCount > 0;
 
   const advancedChoices = OFFICIAL_ADVANCED_TROOPS.filter((t) => t.baseTroop === troopType);

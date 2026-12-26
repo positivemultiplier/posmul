@@ -131,65 +131,83 @@ export function RightSquadsHud({
         const maxTroops = Math.max(1, squad?.maxTroops ?? 1000);
         const troopsPct = Math.max(0, Math.min(100, Math.round((troopsCount / maxTroops) * 100)));
         const isDamaged = Boolean(squad?.commanderPgId) && troopsCount < maxTroops;
+        const isWounded = Boolean(squad?.commanderPgId) && troopsPct < 50;
+
+        // Sprint 50: 《삼국지: 천하결전》 원형 초상 하단 직관 상태 띠 (교전/점령/행군/귀환/주둔/탐방/중상)
+        const ringOverlayTag = isCapturing
+          ? { text: "점령", cls: "bg-amber-600/95 text-white" }
+          : unifiedState === "CLASHING"
+            ? { text: "교전", cls: "bg-rose-600/95 text-white animate-pulse" }
+            : unifiedState === "MARCHING"
+              ? { text: "행군", cls: "bg-sky-600/95 text-white" }
+              : unifiedState === "RETURNING"
+                ? { text: "귀환", cls: "bg-emerald-600/95 text-white" }
+                : unifiedState === "GARRISONED"
+                  ? { text: "주둔", cls: "bg-teal-700/95 text-amber-100" }
+                  : unifiedState === "EXPEDITION"
+                    ? { text: "탐방", cls: "bg-amber-700/95 text-amber-100" }
+                    : isWounded
+                      ? { text: "중상", cls: "bg-rose-700/95 text-rose-100" }
+                      : null;
 
         return (
           <div key={key} className="flex flex-col items-center">
             <button
               type="button"
               onClick={handlePortraitClick}
-              aria-label={`${displayName} · 병력 ${troopsCount}/${maxTroops} · 체력 ${stamina}/100 · ${statusLabel}`}
+              aria-label={`${squad.slotIndex}군 ${displayName} · 병력 ${troopsCount}/${maxTroops} · 체력 ${stamina}/100 · ${statusLabel}`}
               className="group relative flex flex-col items-center focus:outline-none"
             >
               <span className="pointer-events-none invisible absolute right-full top-1/2 z-50 mr-2 -translate-y-1/2 whitespace-nowrap rounded border border-[#DFC186]/70 bg-[#0E141D]/95 px-2 py-1 text-[10px] font-bold text-[#FFF7E2] opacity-0 shadow-[0_4px_16px_rgba(0,0,0,0.85)] transition-opacity duration-150 group-hover:visible group-hover:opacity-100">
                 {squad && !squad.commanderPgId
-                  ? `${displayName} · 미편성 · 클릭해 부대 편성`
-                  : `${displayName} · ⚔${troopsCount.toLocaleString()}/${maxTroops.toLocaleString()} · ⚡${stamina} · ${statusLabel}`}
+                  ? `${squad.slotIndex}군 ${displayName} · 미편성 · 클릭해 부대 편성`
+                  : `${squad.slotIndex}군 ${displayName} · ⚔${troopsCount.toLocaleString()}/${maxTroops.toLocaleString()} · ⚡${stamina} · ${statusLabel}`}
               </span>
-              <div
-                className={`relative h-11 w-11 overflow-hidden rounded-full border-2 bg-[#171F28] shadow-[0_4px_12px_rgba(0,0,0,0.8)] transition group-hover:scale-105 ${
-                  isRematch
-                    ? "border-rose-400"
-                    : march
-                      ? "border-sky-400"
-                      : isGarrisoned
-                        ? "border-emerald-400"
-                        : "border-[#E0C078]"
-                }`}
-              >
-                {portraitUrl ? (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={portraitUrl}
-                    alt={displayName}
-                    className="h-full w-full object-cover object-top"
-                  />
-                ) : (
-                  <span className="flex h-full w-full items-center justify-center text-xs font-black text-[#FEF08A]">
-                    {displayName.slice(0, 1)}
-                  </span>
-                )}
+              <div className="relative">
+                <div
+                  className={`relative h-11 w-11 overflow-hidden rounded-full border-2 bg-[#171F28] shadow-[0_4px_12px_rgba(0,0,0,0.8)] transition group-hover:scale-105 ${
+                    isRematch
+                      ? "border-rose-400"
+                      : march
+                        ? "border-sky-400"
+                        : isGarrisoned
+                          ? "border-emerald-400"
+                          : isWounded
+                            ? "border-rose-400/90"
+                            : "border-[#E0C078]"
+                  }`}
+                >
+                  {portraitUrl ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={portraitUrl}
+                      alt={displayName}
+                      className="h-full w-full object-cover object-top"
+                    />
+                  ) : (
+                    <span className="flex h-full w-full items-center justify-center text-xs font-black text-[#FEF08A]">
+                      {displayName.slice(0, 1)}
+                    </span>
+                  )}
+                  {ringOverlayTag && (
+                    <span
+                      className={`absolute inset-x-0 bottom-0 py-px text-center text-[8px] font-black leading-none tracking-tight ${ringOverlayTag.cls}`}
+                    >
+                      {ringOverlayTag.text}
+                    </span>
+                  )}
+                </div>
+                {/* 1~5군 슬롯 번호 원형 배지 */}
+                <span className="absolute -left-1 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-[#F3D185]/80 bg-[#141A24] font-mono text-[8.5px] font-black text-[#F5D68E] shadow">
+                  {squad.slotIndex}
+                </span>
               </div>
 
-              {/* 초심플 이름표 + 활성 상태일 때만 2글자 배지 (《천하결전》식 직관 표기) */}
+              {/* 초심플 이름표 (상태는 초상 하단 띠에 직관 표시) */}
               <span
                 className={`mt-0.5 whitespace-nowrap rounded-full border px-1.5 py-px text-[9px] font-black leading-tight shadow ${statusCls}`}
               >
                 {displayName}
-                {isCapturing
-                  ? "·점령"
-                  : unifiedState && unifiedState !== "IDLE"
-                    ? `·${
-                        unifiedState === "CLASHING"
-                          ? "교전"
-                          : unifiedState === "MARCHING"
-                            ? "출진"
-                            : unifiedState === "RETURNING"
-                              ? "귀환"
-                              : unifiedState === "GARRISONED"
-                                ? "주둔"
-                                : "탐방"
-                      }`
-                    : ""}
               </span>
 
               {/* 병력바 (손실 시 즉시 가시화) */}
