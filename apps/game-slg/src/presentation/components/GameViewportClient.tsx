@@ -5131,10 +5131,10 @@ export function GameViewportClient({
 
       {/* 연참·천하무쌍은 화면 전체 팝업(MusouStreakBanner) 대신 교전 타일 위 인-월드 VFX로만 렌더링! */}
 
-      {/* 토스트 알림 (z-[90] · 상단 30v30 HUD·탐색 알약 아래 top-[96px] 배치로 겹침 0%) */}
+      {/* 토스트 알림 (z-[90] · 상단 30v30 HUD·탐색 알약 아래 배치로 전 해상도 겹침 0%) */}
       {toast && (
         <div
-          className={`pointer-events-auto fixed left-1/2 top-[96px] z-[90] max-w-[46vw] -translate-x-1/2 truncate rounded-full border px-3.5 py-1.5 text-[11px] font-bold shadow-xl backdrop-blur-md ${
+          className={`pointer-events-auto fixed left-1/2 top-[174px] z-[90] max-w-[82vw] -translate-x-1/2 truncate rounded-full border px-3.5 py-1.5 text-[11.5px] font-bold shadow-xl backdrop-blur-md xl:top-[98px] xl:max-w-[46vw] ${
             toast.type === "ok"
               ? "border-emerald-400/50 bg-emerald-950/92 text-emerald-200"
               : "border-red-400/50 bg-red-950/92 text-red-200"

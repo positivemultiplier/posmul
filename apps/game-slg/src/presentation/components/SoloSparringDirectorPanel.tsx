@@ -120,7 +120,7 @@ export function SoloSparringDirectorPanel({
   const latestLog = logs[0] ?? null;
 
   return (
-    <div className="pointer-events-auto fixed left-3 top-[92px] z-[28] flex flex-col items-start gap-2">
+    <div className="pointer-events-auto fixed left-3 top-[170px] z-[28] flex flex-col items-start gap-2 xl:top-[96px]">
       {/* 실시간 침공 경보 배너 (좌표 클릭 시 즉시 전투 현장으로 이동) */}
       {activeRaids.map((raid) => {
         const leftSec = Math.max(0, Math.ceil((raid.arrivesAtMs - nowMs) / 1000));

@@ -61,8 +61,8 @@ export function ProfessionAndStratagemBar({
 
   return (
     <>
-      <div className={`pointer-events-auto fixed left-3 top-[54px] ${anyPopoverOpen ? "z-[42]" : "z-[35]"} flex flex-col items-start gap-1.5`}>
-        <div className="flex items-center gap-1.5">
+      <div className={`pointer-events-auto fixed left-3 top-[94px] xl:top-[56px] ${anyPopoverOpen ? "z-[42]" : "z-[35]"} flex max-w-[calc(100vw-24px)] flex-col items-start gap-1.5`}>
+        <div className="flex flex-wrap items-center gap-1.5">
           {/* 6대 직업 선택 버튼 (초슬림 알약) */}
           <button
             type="button"

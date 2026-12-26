@@ -40,7 +40,7 @@ export function Live30v30BattlefieldHud({
   };
 
   return (
-    <div className="pointer-events-auto fixed left-1/2 top-[54px] z-30 -translate-x-1/2 sm:top-[58px]">
+    <div className="pointer-events-auto fixed left-3 top-[132px] z-30 xl:left-1/2 xl:top-[56px] xl:-translate-x-1/2">
       <button
         type="button"
         onClick={() => setExpanded((prev) => !prev)}
