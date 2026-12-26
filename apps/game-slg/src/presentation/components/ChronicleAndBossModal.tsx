@@ -64,6 +64,7 @@ export function ChronicleAndBossModal({
   onClose,
 }: ChronicleAndBossModalProps) {
   const [tab, setTab] = useState<ChronicleModalTab>(defaultTab);
+  const [chronicleSubTab, setChronicleSubTab] = useState<"CHAPTERS" | "SIEGE_RULES" | "META">("CHAPTERS");
   // #16: 서버 시각(serverNowIso) 기준 시계 오프셋 보정 → 동맹원 모두 동일한 집결 카운트다운 표시!
   const [clockOffsetMs] = useState<number>(() =>
     serverNowIso ? Date.parse(serverNowIso) - Date.now() : 0
@@ -91,6 +92,7 @@ export function ChronicleAndBossModal({
   );
 
   const claimableCount = chapters.filter((c) => c.canClaim).length;
+  const completedChapterCount = chapters.filter((c) => c.completed).length;
   const aliveBossCount = bosses.filter((b) => b.status === "ALIVE").length;
   const gatheringRallies = useMemo(
     () => rallies.filter((r) => r.status === "GATHERING" || r.status === "LAUNCHED"),
@@ -105,62 +107,144 @@ export function ChronicleAndBossModal({
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-2.5 backdrop-blur-sm">
       <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
-        {/* 상단 헤더 + 3탭 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#18202A]/95 px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1.5">
-              <Crown className="h-4 w-4 text-[#DFC186]" />
-              <h2 className="text-sm font-bold text-[#EFE7D6]">천하대세 · 중원 보스 · 연맹 집결</h2>
-            </div>
-            <div className="flex border border-[#4A5B6E]/65 bg-[#141A22] text-xs">
-              {(
-                [
-                  { id: "CHRONICLE", label: "천하대세", badge: claimableCount },
-                  { id: "BOSS", label: "중원 보스", badge: aliveBossCount },
-                  { id: "RALLY", label: "연맹 집결", badge: gatheringRallies.length },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setTab(t.id);
-                  }}
-                  className={`flex items-center gap-1 px-3 py-1 font-bold transition ${
-                    tab === t.id
-                      ? "tactics-btn-gold !text-[#1A1308]"
-                      : "bg-[#141A22] !text-[#DCE6F0] hover:bg-[#222C38] hover:!text-white"
-                  }`}
-                >
-                  <span>{t.label}</span>
-                  {t.badge > 0 && (
-                    <span
-                      className={`rounded-full px-1.5 py-px font-mono text-[9px] font-black ${
-                        tab === t.id ? "bg-[#1F1910]/20 text-[#1F1910]" : "bg-[#A3362C] text-white"
+        {/* 《삼국지: 천하결전》 낙양 황성 패업 키비주얼 헤더 + 5챕터 진행 스테퍼 */}
+        <div className="relative overflow-hidden border-b border-[#BDA06E]/45 px-4 py-3">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-45"
+            style={{ backgroundImage: "url('/assets/scenes/chronicle-luoyang-bg.jpg')" }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0C121B]/90 via-[#0C121B]/70 to-[#0C121B]/90"
+          />
+          <div className="relative z-10 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex items-center gap-1.5">
+                  <Crown className="h-4 w-4 text-[#F0D395]" />
+                  <h2 className="text-sm font-black tracking-wide text-[#FFF7E2]">
+                    천하대세 · 패업 연대기
+                  </h2>
+                </div>
+                <span className="rounded-[2px] border border-[#DFC186]/55 bg-[#2A2318]/90 px-2 py-0.5 font-mono text-[10px] font-bold text-[#F0D395]">
+                  패업 달성 {completedChapterCount}/{chapters.length}장
+                </span>
+                {claimableCount > 0 && (
+                  <span className="animate-pulse rounded-[2px] border border-emerald-400/70 bg-emerald-950/80 px-2 py-0.5 text-[10px] font-black text-emerald-200">
+                    🎁 수령 가능 {claimableCount}건
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="flex border border-[#4A5B6E]/70 bg-[#121821]/90 text-xs">
+                  {(
+                    [
+                      { id: "CHRONICLE", label: "천하대세", badge: claimableCount },
+                      { id: "BOSS", label: "중원 보스", badge: aliveBossCount },
+                      { id: "RALLY", label: "연맹 집결", badge: gatheringRallies.length },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setTab(t.id);
+                      }}
+                      className={`flex items-center gap-1 px-3 py-1 font-bold transition ${
+                        tab === t.id
+                          ? "tactics-btn-gold !text-[#1A1308]"
+                          : "bg-transparent !text-[#DCE6F0] hover:bg-[#222C38] hover:!text-white"
                       }`}
                     >
-                      {t.badge}
-                    </span>
-                  )}
+                      <span>{t.label}</span>
+                      {t.badge > 0 && (
+                        <span
+                          className={`rounded-full px-1.5 py-px font-mono text-[9px] font-black ${
+                            tab === t.id ? "bg-[#1F1910]/20 text-[#1F1910]" : "bg-[#A3362C] text-white"
+                          }`}
+                        >
+                          {t.badge}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded p-1 text-[#DFC186] hover:bg-[#2B3746] hover:text-white"
+                >
+                  <X className="h-5 w-5" />
                 </button>
-              ))}
+              </div>
             </div>
+
+            {/* 패업 챕터 수평 타임라인 스테퍼 */}
+            {tab === "CHRONICLE" && chapters.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {chapters.map((ch, idx) => (
+                  <div
+                    key={ch.spec.id}
+                    className={`flex shrink-0 items-center gap-1.5 rounded-[2px] border px-2 py-1 text-[10px] font-bold ${
+                      ch.canClaim
+                        ? "border-[#F0D395] bg-[#3B2E18]/90 text-[#FFF3D1]"
+                        : ch.claimed
+                          ? "border-emerald-400/55 bg-emerald-950/75 text-emerald-200"
+                          : ch.completed
+                            ? "border-amber-400/55 bg-amber-950/70 text-amber-200"
+                            : "border-[#46566A]/70 bg-[#111720]/85 text-[#9EB0C4]"
+                    }`}
+                  >
+                    <span className="font-mono text-[9.5px] opacity-80">#{idx + 1}</span>
+                    <span>{ch.spec.eraLabel}</span>
+                    <span className="font-mono text-[9.5px]">
+                      {ch.claimed ? "✓" : ch.canClaim ? "🎁" : `${Math.min(100, Math.round((ch.current / Math.max(1, ch.target)) * 100))}%`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
-        <div className="flex-1 space-y-3 overflow-y-auto p-4">
+        <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
           {tab === "CHRONICLE" && (
             <div className="space-y-2.5">
-              <S1HegemonyAndSiegeBoard />
-              <S1MetaAndPioneeringPanel />
+              {/* 천하대세 내부 3서브탭: 패업 챕터 보상 우선 노출 */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {([
+                  { id: "CHAPTERS", label: `패업 챕터 보상 (${completedChapterCount}/${chapters.length})` },
+                  { id: "SIEGE_RULES", label: "S1 패업 · 공성 규칙" },
+                  { id: "META", label: "S1 개척 · 메타 가이드" },
+                ] as const).map((sub) => {
+                  const active = chronicleSubTab === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setChronicleSubTab(sub.id);
+                      }}
+                      className={`rounded-[2px] border px-2.5 py-1 text-[11px] font-black transition ${
+                        active
+                          ? "border-[#F0D395] bg-[#DFC186] text-[#1A1308]"
+                          : "border-[#46566A]/70 bg-[#161E28] text-[#C4D0DC] hover:border-[#BDA06E]"
+                      }`}
+                    >
+                      {sub.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {chronicleSubTab === "SIEGE_RULES" && <S1HegemonyAndSiegeBoard />}
+              {chronicleSubTab === "META" && <S1MetaAndPioneeringPanel />}
+
+              {chronicleSubTab === "CHAPTERS" && (
+              <div className="space-y-2">
               <p className="text-xs text-[#AEB9C6]">
                 서버 전체 군주들의 합동 업적으로 시대 연대기가 개방됩니다. 달성된 챕터의 패업 보상을 수령하세요.
               </p>
@@ -247,6 +331,8 @@ export function ChronicleAndBossModal({
                   </div>
                 );
               })}
+              </div>
+              )}
             </div>
           )}
 
