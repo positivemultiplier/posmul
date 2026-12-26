@@ -4736,6 +4736,23 @@ export function GameViewportClient({
             : atHomeCastleView
               ? "INNER_CASTLE"
               : "RETURN";
+        const dqHome = relocationState.homeCoord.q - worldCameraCoord.q;
+        const drHome = relocationState.homeCoord.r - worldCameraCoord.r;
+        const panDistTiles = Math.hypot(dqHome, drHome);
+        const zoomAltitudeBonus = Math.max(0, (100 - currentZoomPct) * 2.4);
+        const homeDistanceTiles =
+          castleButtonMode !== "RETURN"
+            ? 0
+            : Math.max(
+                panDistTiles >= 1.2 || zoomAltitudeBonus >= 4 ? 1 : 0,
+                Math.round(panDistTiles * 2.2 + zoomAltitudeBonus)
+              );
+        const isoScreenDx = dqHome - drHome;
+        const isoScreenDy = (dqHome + drHome) * 0.5;
+        const homeDirectionDeg =
+          Math.hypot(isoScreenDx, isoScreenDy) > 0.1
+            ? Math.round((Math.atan2(isoScreenDy, isoScreenDx) * 180) / Math.PI) + 90
+            : 0;
         return (
           <>
           <LeftRailIconsHud
@@ -4748,6 +4765,8 @@ export function GameViewportClient({
             isCastleOpen={modal === "CASTLE"}
             castleButtonMode={castleButtonMode}
             zoomPercent={currentZoomPct}
+            homeDistanceTiles={homeDistanceTiles}
+            homeDirectionDeg={homeDirectionDeg}
             homeGarrisonTroops={homeTroops}
             homeGarrisonCap={Math.max(1, homeCap)}
             selectedRoleId={loungeSelection?.roleId ?? "ENGINEER"}

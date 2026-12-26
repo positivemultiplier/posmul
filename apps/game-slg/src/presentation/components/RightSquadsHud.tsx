@@ -1,6 +1,6 @@
 "use client";
 
-import { RotateCcw, Zap } from "lucide-react";
+import { RotateCcw, Swords, Zap } from "lucide-react";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import type { MarchEntity, PlayerEntity, PlayerGeneralEntity, SquadEntity } from "@/domain/entities/game-models";
 import {
@@ -159,23 +159,29 @@ export function RightSquadsHud({
         const troopsPct = Math.max(0, Math.min(100, Math.round((troopsCount / maxTroops) * 100)));
         const isDamaged = Boolean(squad?.commanderPgId) && troopsCount < maxTroops;
         const isWounded = Boolean(squad?.commanderPgId) && troopsPct < 50;
+        const isDefeatRetreating = Boolean(
+          march && march.actionType === "RETURN" && march.battleOutcome === "DEFEAT"
+        );
+        const isInCombat = unifiedState === "CLASHING" || isRematch;
 
-        // Sprint 50: 《삼국지: 천하결전》 원형 초상 하단 직관 상태 띠 (교전/점령/행군/귀환/주둔/탐방/중상)
+        // Sprint 50+: 《삼국지: 천하결전》 원형 초상 하단 직관 상태 띠 (교전/퇴각/점령/행군/귀환/주둔/탐방/중상)
         const ringOverlayTag = isCapturing
           ? { text: "점령", cls: "bg-amber-600/95 text-white" }
-          : unifiedState === "CLASHING"
+          : isInCombat
             ? { text: "교전", cls: "bg-rose-600/95 text-white animate-pulse" }
-            : unifiedState === "MARCHING"
-              ? { text: "행군", cls: "bg-sky-600/95 text-white" }
-              : unifiedState === "RETURNING"
-                ? { text: "귀환", cls: "bg-emerald-600/95 text-white" }
-                : unifiedState === "GARRISONED"
-                  ? { text: "주둔", cls: "bg-teal-700/95 text-amber-100" }
-                  : unifiedState === "EXPEDITION"
-                    ? { text: "탐방", cls: "bg-amber-700/95 text-amber-100" }
-                    : isWounded
-                      ? { text: "중상", cls: "bg-rose-700/95 text-rose-100" }
-                      : null;
+            : isDefeatRetreating
+              ? { text: "퇴각", cls: "bg-rose-800/95 text-rose-100 animate-pulse" }
+              : unifiedState === "MARCHING"
+                ? { text: "행군", cls: "bg-sky-600/95 text-white" }
+                : unifiedState === "RETURNING"
+                  ? { text: "귀환", cls: "bg-emerald-600/95 text-white" }
+                  : unifiedState === "GARRISONED"
+                    ? { text: "주둔", cls: "bg-teal-700/95 text-amber-100" }
+                    : unifiedState === "EXPEDITION"
+                      ? { text: "탐방", cls: "bg-amber-700/95 text-amber-100" }
+                      : isWounded
+                        ? { text: "중상", cls: "bg-rose-700/95 text-rose-100" }
+                        : null;
 
         return (
           <div key={key} className="flex flex-col items-center">
@@ -209,7 +215,9 @@ export function RightSquadsHud({
                     <img
                       src={portraitUrl}
                       alt={displayName}
-                      className="h-full w-full object-cover object-top"
+                      className={`h-full w-full object-cover object-top transition ${
+                        isDefeatRetreating || isWounded ? "brightness-75 saturate-75" : ""
+                      }`}
                     />
                   ) : (
                     <span className="flex h-full w-full items-center justify-center text-xs font-black text-[#FEF08A]">
@@ -228,6 +236,15 @@ export function RightSquadsHud({
                 <span className="absolute -left-1 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-[#F3D185]/80 bg-[#141A24] font-mono text-[8.5px] font-black text-[#F5D68E] shadow">
                   {squad.slotIndex}
                 </span>
+                {/* 《삼국지: 천하결전》 실시간 전투 교전 중 쌍검(⚔️) 배지 */}
+                {isInCombat && (
+                  <span
+                    title="현재 실시간 교전 중"
+                    className="absolute -right-1 -top-1 flex h-5 w-5 animate-pulse items-center justify-center rounded-full border border-[#FEF08A] bg-gradient-to-br from-rose-600 to-amber-600 text-[#FEF9C3] shadow-[0_0_10px_rgba(244,63,94,0.95)]"
+                  >
+                    <Swords className="h-3 w-3" />
+                  </span>
+                )}
               </div>
 
               {/* 초심플 이름표 (상태는 초상 하단 띠에 직관 표시) */}

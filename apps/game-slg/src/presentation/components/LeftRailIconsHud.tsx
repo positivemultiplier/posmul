@@ -24,6 +24,10 @@ interface LeftRailIconsHudProps {
   readonly castleButtonMode?: "RETURN" | "INNER_CASTLE" | "EXIT_CASTLE";
   /** #3: 현재 카메라 줌 비율(%) */
   readonly zoomPercent?: number;
+  /** 《삼국지: 천하결전》 좌하단 귀환 버튼 실시간 주성 거리 수치 (멀어질수록/축소할수록 증가) */
+  readonly homeDistanceTiles?: number;
+  /** 주성 방향 나침반 각도(deg, 0=상단) */
+  readonly homeDirectionDeg?: number;
   /** #3: 주성 주둔·대기 병력 및 상한 */
   readonly homeGarrisonTroops?: number;
   readonly homeGarrisonCap?: number;
@@ -89,6 +93,8 @@ export function LeftRailIconsHud({
   isCastleOpen,
   castleButtonMode,
   zoomPercent = 100,
+  homeDistanceTiles = 0,
+  homeDirectionDeg = 0,
   homeGarrisonTroops = 0,
   homeGarrisonCap = 2000,
   selectedRoleId = null,
@@ -247,7 +253,7 @@ export function LeftRailIconsHud({
                   ? "주성 도착 · 클릭하여 내성 장면으로 진입"
                   : "내 주성으로 귀환 및 근접 줌(155%) 이동"
             }
-            className={`pointer-events-auto flex h-16 w-16 flex-col items-center justify-center rounded-full border-2 shadow-[0_6px_22px_rgba(0,0,0,0.88)] transition hover:scale-105 hover:brightness-110 sm:h-[72px] sm:w-[72px] ${
+            className={`pointer-events-auto relative flex h-16 w-16 flex-col items-center justify-center rounded-full border-2 shadow-[0_6px_22px_rgba(0,0,0,0.88)] transition hover:scale-105 hover:brightness-110 sm:h-[72px] sm:w-[72px] ${
               effectiveMode === "EXIT_CASTLE"
                 ? "border-emerald-300 bg-gradient-to-b from-[#0E3A2F]/96 to-[#081C17]/96 text-emerald-100"
                 : effectiveMode === "INNER_CASTLE"
@@ -255,18 +261,41 @@ export function LeftRailIconsHud({
                   : "border-[#F0D395] bg-gradient-to-b from-[#3A2B14]/95 to-[#18120B]/95 text-[#FEF08A]"
             }`}
           >
+            {/* 《삼국지: 천하결전》 주성 방향 황금 나침반 화살표 포인터 */}
+            {effectiveMode === "RETURN" && homeDistanceTiles > 0 && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-[-5px] transition-transform duration-150"
+                style={{ transform: `rotate(${homeDirectionDeg}deg)` }}
+              >
+                <span className="mx-auto block h-0 w-0 border-x-[5px] border-b-[8px] border-x-transparent border-b-[#FACC15] drop-shadow-[0_0_4px_rgba(250,204,21,0.95)]" />
+              </span>
+            )}
             {effectiveMode === "EXIT_CASTLE" ? (
               <Compass className="h-5 w-5 text-emerald-300" />
             ) : (
               <Castle className="h-5 w-5 text-[#FACC15]" />
             )}
-            <span className="mt-0.5 text-[11px] font-black leading-none tracking-wider">
+            <span
+              className={`mt-0.5 font-black leading-none ${
+                effectiveMode === "RETURN" && homeDistanceTiles > 0
+                  ? "font-mono text-[13px] tracking-tight text-[#FEF08A]"
+                  : "text-[11px] tracking-wider"
+              }`}
+            >
               {effectiveMode === "EXIT_CASTLE"
                 ? "출성"
                 : effectiveMode === "INNER_CASTLE"
                   ? "내성"
-                  : "귀환"}
+                  : homeDistanceTiles > 0
+                    ? homeDistanceTiles
+                    : "귀환"}
             </span>
+            {effectiveMode === "RETURN" && homeDistanceTiles > 0 && (
+              <span className="mt-px text-[8px] font-bold leading-none text-amber-200/85">
+                귀환
+              </span>
+            )}
           </button>
           <span
             title={`현재 줌 ${zoomPercent}% · 본성 주둔 병력 ${homeGarrisonTroops.toLocaleString()}/${homeGarrisonCap.toLocaleString()}`}

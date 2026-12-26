@@ -357,6 +357,7 @@ export function ContinentWorldCanvas({
       readonly clashEndMs: number;
       readonly returnEndMs: number;
       resolved: boolean;
+      defeated?: boolean;
     }>
   >([]);
   // 천하결전 공성 벤치마크: 관문/도시 공성 시 주변 동탁 야전 수비군이 성문으로 붉은 단방향 화살표로 합류
@@ -762,6 +763,8 @@ export function ContinentWorldCanvas({
               remainingPath: pos.remainingPath,
               progress: pos.progress,
               isBattling: pos.isBattling,
+              isReturn: m.actionType === "RETURN",
+              isRetreating: m.actionType === "RETURN" && m.battleOutcome === "DEFEAT",
               skillCallout: m.battlePreview?.skillCallout ?? null,
               remainingSeconds: pos.remainingSeconds,
             });
@@ -800,6 +803,8 @@ export function ContinentWorldCanvas({
               remainingPath: pos.remainingPath,
               progress: pos.progress,
               isBattling: pos.isBattling,
+              isReturn: isReturning,
+              isRetreating: isReturning && Boolean(raid.defeated),
               skillCallout: pos.isBattling ? `${raid.bandit.name} 교전!` : null,
               remainingSeconds: Math.max(1, pos.remainingSeconds),
             });

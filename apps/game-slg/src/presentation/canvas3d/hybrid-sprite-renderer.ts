@@ -92,6 +92,10 @@ export interface HybridMarchRenderInput {
   readonly remainingPath: ReadonlyArray<readonly [number, number]>;
   readonly progress: number;
   readonly isBattling: boolean;
+  /** 본성/막사로 귀환 중 여부 */
+  readonly isReturn?: boolean;
+  /** 전투 패배로 인한 중상 퇴각 귀환 여부 */
+  readonly isRetreating?: boolean;
   readonly skillCallout: string | null;
   readonly remainingSeconds: number;
 }
@@ -1582,9 +1586,29 @@ export function renderHybridSpriteLayer(
 
     // First draw all single-direction tactical arrows underneath marching units
     for (const m of marches) {
-      const mainColor = m.isMine ? "#22c55e" : "#ef4444";
-      const glowColor = m.isMine ? "#bbf7d0" : "#fecaca";
-      const tailColor = m.isMine ? "rgba(34, 197, 94, 0.24)" : "rgba(239, 68, 68, 0.24)";
+      // 《삼국지: 천하결전》 화살표 컬러 체계: 내 출진(황금) · 패배 퇴각(적회색 점선) · 개선 귀환(에메랄드 점선) · 적 출진(진홍)
+      const isDashedReturn = Boolean(m.isRetreating || m.isReturn);
+      const mainColor = m.isRetreating
+        ? "#f87171"
+        : m.isReturn
+          ? "#34d399"
+          : m.isMine
+            ? "#facc15"
+            : "#ef4444";
+      const glowColor = m.isRetreating
+        ? "#fecaca"
+        : m.isReturn
+          ? "#a7f3d0"
+          : m.isMine
+            ? "#fef9c3"
+            : "#fecaca";
+      const tailColor = m.isRetreating
+        ? "rgba(248, 113, 113, 0.22)"
+        : m.isReturn
+          ? "rgba(52, 211, 153, 0.22)"
+          : m.isMine
+            ? "rgba(250, 204, 21, 0.26)"
+            : "rgba(239, 68, 68, 0.24)";
 
       // 1) Faint traveled tail behind unit
       if (m.traveledPath.length >= 2) {
@@ -1603,11 +1627,11 @@ export function renderHybridSpriteLayer(
         }
       }
 
-      // 2) Single-direction solid arrow from unit feet -> destination (avoiding mountains/chevaux)
+      // 2) Single-direction arrow from unit feet -> destination (dashed for retreat/return, solid for advance)
       if (m.remainingPath.length >= 2) {
         const rPts = projectPolyline(m.remainingPath, 0.14);
         if (rPts.length >= 2) {
-          drawCheonhaSingleArrow(rPts, mainColor, glowColor, false);
+          drawCheonhaSingleArrow(rPts, mainColor, glowColor, isDashedReturn);
 
           // Subtle target ring at destination
           const dest = rPts[rPts.length - 1];
@@ -1615,7 +1639,11 @@ export function renderHybridSpriteLayer(
           ctx.save();
           ctx.beginPath();
           ctx.ellipse(dest.x, dest.y, 10.5 * pulse, 5.4 * pulse, 0, 0, Math.PI * 2);
-          ctx.fillStyle = m.isMine ? "rgba(34, 197, 94, 0.16)" : "rgba(239, 68, 68, 0.2)";
+          ctx.fillStyle = m.isRetreating
+            ? "rgba(248, 113, 113, 0.16)"
+            : m.isMine
+              ? "rgba(250, 204, 21, 0.18)"
+              : "rgba(239, 68, 68, 0.2)";
           ctx.fill();
           ctx.strokeStyle = mainColor;
           ctx.lineWidth = 1.5;
@@ -1675,6 +1703,9 @@ export function renderHybridSpriteLayer(
       }
 
       // 2) Render each general's individual troop sprite in depth-sorted V-wedge formation
+      if (m.isRetreating) {
+        ctx.globalAlpha = 0.78;
+      }
       for (const slot of slots) {
         const cached = spriteCache.get(troopToSpriteId(slot.troopType));
         const bobPx = m.isBattling
@@ -1689,7 +1720,11 @@ export function renderHybridSpriteLayer(
 
         // Subtle command aura ring under Lead General (주장)
         if (slot.isLead && slots.length > 1) {
-          ctx.strokeStyle = m.isMine ? "rgba(253, 224, 71, 0.78)" : "rgba(251, 113, 133, 0.72)";
+          ctx.strokeStyle = m.isRetreating
+            ? "rgba(248, 113, 113, 0.82)"
+            : m.isMine
+              ? "rgba(253, 224, 71, 0.78)"
+              : "rgba(251, 113, 133, 0.72)";
           ctx.lineWidth = 1.3;
           ctx.beginPath();
           ctx.ellipse(slot.x, slot.y, slot.sizePx * 0.38, slot.sizePx * 0.16, 0, 0, Math.PI * 2);
@@ -1720,8 +1755,9 @@ export function renderHybridSpriteLayer(
           }
         }
       }
+      ctx.globalAlpha = 1;
 
-      // 3) Battle callout pill above formation when battling
+      // 3) Battle callout pill + Cheonha-style floating red casualty damage (-1,786) when battling
       if (m.isBattling) {
         const callout = m.skillCallout ? `⚔️ ${m.skillCallout}` : "⚔️ 교전 중!";
         ctx.font = "800 10.5px system-ui, -apple-system, sans-serif";
@@ -1738,19 +1774,38 @@ export function renderHybridSpriteLayer(
         ctx.textBaseline = "middle";
         ctx.fillStyle = "#fef08a";
         ctx.fillText(callout, unitP.x, cy + 0.5);
+
+        // Floating crimson casualty damage popup (-1,786 style) rising smoothly
+        const dmgCycle = (nowMs % 1300) / 1300;
+        const dmgSeed = Math.abs(m.id.charCodeAt(0) * 137 + Math.floor(nowMs / 1300) * 293) % 1400;
+        const dmgVal = 680 + dmgSeed;
+        const dmgY = cy - 16 - dmgCycle * 22;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - dmgCycle * 0.9);
+        ctx.font = "900 15px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = "rgba(15, 5, 5, 0.95)";
+        ctx.strokeText(`-${dmgVal.toLocaleString()}`, unitP.x, dmgY);
+        ctx.fillStyle = "#ef4444";
+        ctx.fillText(`-${dmgVal.toLocaleString()}`, unitP.x, dmgY);
+        ctx.restore();
       }
 
       // 4) Compact unit HUD nameplate + 3-class icon trio + progress bar right below formation
       const classIcons = formatTroopFormationIcons(formationTroops);
-      const label = `${m.isBattling ? "⚔️" : classIcons} ${m.commanderName} · ${m.remainingSeconds}s`;
+      const label = m.isRetreating
+        ? `↩ 중상 퇴각 · ${m.commanderName} · ${m.remainingSeconds}s`
+        : `${m.isBattling ? "⚔️" : classIcons} ${m.commanderName} · ${m.remainingSeconds}s`;
       ctx.font = "700 10px system-ui, -apple-system, sans-serif";
       const tw = ctx.measureText(label).width;
       const boxW = Math.max(82, tw + 14);
       const boxH = 23;
       const bx = unitP.x - boxW * 0.5;
       const by = unitP.y + Math.round(baseSquadSize * 0.22);
-      ctx.fillStyle = m.isBattling ? "rgba(76, 5, 25, 0.92)" : "rgba(12, 10, 9, 0.90)";
-      ctx.strokeStyle = m.isBattling
+      ctx.fillStyle = m.isBattling || m.isRetreating ? "rgba(76, 5, 25, 0.92)" : "rgba(12, 10, 9, 0.90)";
+      ctx.strokeStyle = m.isBattling || m.isRetreating
         ? "rgba(251, 113, 133, 0.92)"
         : m.isMine
           ? "rgba(251, 191, 36, 0.9)"
