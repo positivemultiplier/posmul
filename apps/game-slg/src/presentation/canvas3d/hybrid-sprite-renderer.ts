@@ -423,14 +423,14 @@ export function renderHybridSpriteLayer(
       continue;
     }
 
-    const widthPx = footprintW * (isCapital ? 1.08 : isBridge ? 1.04 : 1.08);
+    const widthPx = footprintW * (isCapital ? 1.02 : 1.0);
     drawItems.push({
       sortY: quad.south.y,
       x: centerX,
       groundY: quad.south.y,
       tileCenterY: (quad.north.y + quad.south.y) * 0.5,
       widthPx,
-      heightPx: widthPx,
+      heightPx: widthPx * (isCapital ? 0.88 : isBridge ? 0.84 : 0.82),
       anchorY: isCapital ? 0.855 : 0.87,
       assetId: isCapital ? "CAPITAL" : isBridge ? "BRIDGE" : isBuff ? "BUFF_FORTRESS" : "FORTRESS",
       footprintQuad: quad,
@@ -459,14 +459,14 @@ export function renderHybridSpriteLayer(
     ) {
       continue;
     }
-    const widthPx = footprintW * 1.08;
+    const widthPx = footprintW * 1.0;
     drawItems.push({
       sortY: quad.south.y,
       x: centerX,
       groundY: quad.south.y,
       tileCenterY: (quad.north.y + quad.south.y) * 0.5,
       widthPx,
-      heightPx: widthPx,
+      heightPx: widthPx * 0.86,
       anchorY: 0.855,
       assetId: "GATE",
       footprintQuad: quad,
@@ -497,7 +497,7 @@ export function renderHybridSpriteLayer(
     }
     const hallLv = pc.hallLevel ?? 1;
     const isEliteCastle = hallLv >= 6;
-    const widthPx = footprintW * (isEliteCastle ? 1.16 : 1.1);
+    const widthPx = footprintW * 1.0;
     const lvTag = hallLv > 1 ? ` Lv.${hallLv}` : "";
     drawItems.push({
       sortY: quad.south.y,
@@ -505,7 +505,7 @@ export function renderHybridSpriteLayer(
       groundY: quad.south.y,
       tileCenterY: (quad.north.y + quad.south.y) * 0.5,
       widthPx,
-      heightPx: widthPx,
+      heightPx: widthPx * (isEliteCastle ? 0.84 : 0.82),
       anchorY: 0.87,
       assetId: isEliteCastle ? "PLAYER_CASTLE_ELITE" : "PLAYER_CASTLE",
       titleBadge: `${pc.isMine ? "내 주성" : pc.nickname}${lvTag}`,
@@ -905,27 +905,32 @@ export function renderHybridSpriteLayer(
       ctx.restore();
     }
 
-    if (item.titleBadge) {
-      ctx.font = "700 11px system-ui, -apple-system, sans-serif";
-      const textW = ctx.measureText(item.titleBadge).width;
-      const padX = 7;
-      const boxW = textW + padX * 2;
-      const boxH = 18;
-      const bx = item.x - boxW * 0.5;
-      const by = item.groundY + 5;
-      ctx.fillStyle = item.highlightMine ? "rgba(180, 120, 16, 0.92)" : "rgba(15, 23, 42, 0.86)";
-      ctx.strokeStyle = item.highlightMine ? "rgba(253, 224, 71, 0.95)" : "rgba(148, 163, 184, 0.7)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(bx, by, boxW, boxH, 9);
-      ctx.fill();
-      ctx.stroke();
+  }
 
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = "#fef9c3";
-      ctx.fillText(item.titleBadge, item.x, by + boxH * 0.5 + 0.5);
-    }
+  // Pass B2: Top-layer castle & landmark nameplates (rendered above all terrain/rock/sprite layers)
+  for (const item of drawItems) {
+    if (!item.titleBadge) continue;
+    ctx.save();
+    ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+    const textW = ctx.measureText(item.titleBadge).width;
+    const padX = 8;
+    const boxW = textW + padX * 2;
+    const boxH = 19;
+    const bx = item.x - boxW * 0.5;
+    const by = item.tileCenterY - item.heightPx * 0.14 - boxH * 0.5;
+    ctx.fillStyle = item.highlightMine ? "rgba(180, 120, 16, 0.94)" : "rgba(15, 23, 42, 0.88)";
+    ctx.strokeStyle = item.highlightMine ? "rgba(253, 224, 71, 0.96)" : "rgba(148, 163, 184, 0.75)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, boxW, boxH, 9.5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#fef9c3";
+    ctx.fillText(item.titleBadge, item.x, by + boxH * 0.5 + 0.5);
+    ctx.restore();
   }
 
   // Pass C: Sprint C Ground-locked Tactical Structures ([요충지], [화살탑], [거마], [전진 부지])
@@ -1059,16 +1064,19 @@ export function renderHybridSpriteLayer(
       const cached = spriteCache.get(spriteKey);
       const widthScale =
         st.kind === "KEYPOINT"
-          ? 1.26
+          ? 1.04
           : st.kind === "ARROW_TOWER" || st.kind === "VANGUARD_BANNER"
-            ? 1.14
+            ? 0.98
             : st.kind === "CHEVAUX" || st.kind === "AMBUSH_TRAP" || st.kind === "FIRE_ZONE"
-              ? 1.06
-              : 1.16;
+              ? 0.96
+              : 1.0;
+      const heightRatio =
+        st.kind === "ARROW_TOWER" || st.kind === "VANGUARD_BANNER" ? 0.9 : 0.82;
       const anchorRatio = st.kind === "ARROW_TOWER" || st.kind === "VANGUARD_BANNER" ? 0.88 : 0.87;
       const w = tileW * widthScale;
+      const h = w * heightRatio;
       if (cached?.loaded) {
-        ctx.drawImage(cached.img, cx - w * 0.5, groundY - w * anchorRatio, w, w);
+        ctx.drawImage(cached.img, cx - w * 0.5, groundY - h * anchorRatio, w, h);
       }
 
       // 3.5) Structure Durability Bar (HP 게이지 — 교전·방어 시 성채/방어물 내구도 실시간 표시)

@@ -108,4 +108,20 @@ describe("Phase A (P0): Continent A* Pathfinder & Anti-Griefing Gate Rules", () 
       expect(wall.has(`${gx},${gz}`)).toBe(false);
     }
   });
+
+  it("blocks through-marches with 2x2 enemy main castle barricades (주성 길막) while allowing direct siege", () => {
+    // 2x2 enemy main castle barricade at (464..465, 511..512)
+    const castleBarricade = new Set<string>(["464,511", "465,511", "464,512", "465,512"]);
+    // 1) Passing through behind the castle must detour around all 4 castle tiles
+    const detour = findContinentPath(461, 512, 468, 512, biome, 9000, castleBarricade);
+    expect(detour.ok).toBe(true);
+    for (const [gx, gz] of detour.path) {
+      expect(castleBarricade.has(`${gx},${gz}`)).toBe(false);
+    }
+
+    // 2) Direct siege targeting the castle itself (464, 512) must still succeed
+    const siege = findContinentPath(461, 512, 464, 512, biome, 9000, castleBarricade);
+    expect(siege.ok).toBe(true);
+    expect(siege.path[siege.path.length - 1]).toEqual([464, 512]);
+  });
 });

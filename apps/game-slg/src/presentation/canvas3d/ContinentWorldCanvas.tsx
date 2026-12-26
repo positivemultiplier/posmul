@@ -690,7 +690,7 @@ export function ContinentWorldCanvas({
               flipX: b.phaseOffset % 2 >= 1,
             }));
 
-          // 지형지물(거마·적 요충지) 장애물 셋 구축 → A* 단방향 화살표 우회 경로 탐색
+          // 지형지물(거마·적 요충지) + 타 세력 주성(2×2 주성 길막 바리케이드) 장애물 셋 구축 → A* 우회 경로 탐색
           const blockedTileKeys = new Set<string>();
           const obstacleSigParts: string[] = [];
           for (const st of tacticalStructuresRef.current) {
@@ -699,6 +699,17 @@ export function ContinentWorldCanvas({
               const tileKey = `${Math.round(ogx)},${Math.round(ogz)}`;
               blockedTileKeys.add(tileKey);
               obstacleSigParts.push(tileKey);
+            }
+          }
+          // 주성으로 길막기(바리케이드): 타 세력 2×2 주성 풋프린트를 통행 차단 장애물로 등록 (단, 해당 주성을 직접 공성하는 목표 좌표는 A*에서 자동 허용)
+          for (const pc of hybridPlayerCastlesRef.current) {
+            if (pc.isMine) continue;
+            for (let dz = 0; dz <= 1; dz++) {
+              for (let dx = 0; dx <= 1; dx++) {
+                const tileKey = `${pc.gx + dx},${pc.gz + dz}`;
+                blockedTileKeys.add(tileKey);
+                obstacleSigParts.push(tileKey);
+              }
             }
           }
           const obstacleSig = obstacleSigParts.length > 0 ? obstacleSigParts.sort().join("|") : "0";
