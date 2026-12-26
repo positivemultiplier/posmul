@@ -807,7 +807,7 @@ export function CastleInteriorModal({
                       disabled={isPending || !affairsPlan.canExecute}
                       onClick={handleExecuteAffairsDelegation}
                       title={affairsPlan.reason}
-                      className="rounded border border-cyan-300/75 bg-cyan-950/80 px-2.5 py-2 text-[11px] font-black text-cyan-100 shadow transition hover:bg-cyan-900/90 disabled:opacity-40"
+                      className="rounded border border-cyan-300/85 bg-cyan-950/90 px-3 py-2 text-[12px] font-black text-cyan-50 shadow transition hover:bg-cyan-900/95 disabled:opacity-40"
                     >
                       📜 {affairsPlan.buttonLabel}
                     </button>
@@ -819,7 +819,7 @@ export function CastleInteriorModal({
                             soundEngine.playClick();
                             setTab("OFFICERS");
                           }}
-                          className="rounded border border-emerald-400/55 bg-emerald-950/70 px-3 py-2 text-[11px] font-black text-emerald-100 hover:bg-emerald-900/80"
+                          className="rounded border border-emerald-400/70 bg-emerald-950/80 px-3 py-2 text-[12px] font-black text-emerald-50 hover:bg-emerald-900/90"
                         >
                           관직·징세
                         </button>
@@ -829,7 +829,7 @@ export function CastleInteriorModal({
                             soundEngine.playClick();
                             setTab("POLICY");
                           }}
-                          className="rounded border border-sky-400/55 bg-sky-950/70 px-3 py-2 text-[11px] font-black text-sky-100 hover:bg-sky-900/80"
+                          className="rounded border border-sky-400/70 bg-sky-950/80 px-3 py-2 text-[12px] font-black text-sky-50 hover:bg-sky-900/90"
                         >
                           정책 수립
                         </button>

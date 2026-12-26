@@ -426,11 +426,11 @@ export function SquadBarracksModal({
                       {(() => {
                         const counterBrief = getTroopCounterMatrixBrief(troopType);
                         return (
-                          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-[2px] border border-sky-400/35 bg-sky-950/35 px-2 py-1 text-[10px]">
-                            <span className="font-black text-sky-200">
+                          <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 rounded-[2px] border border-sky-400/45 bg-sky-950/45 px-2.5 py-1.5 text-[11.5px]">
+                            <span className="font-black text-sky-100">
                               ⚔️ 4병종 상성 · {counterBrief.badgeText}
                             </span>
-                            <span className="text-amber-200/90">{counterBrief.roleSummary}</span>
+                            <span className="font-semibold text-amber-200">{counterBrief.roleSummary}</span>
                           </div>
                         );
                       })()}
@@ -438,18 +438,18 @@ export function SquadBarracksModal({
                         {quickPresets.map((preset) => (
                           <div
                             key={preset.id}
-                            className={`flex items-center justify-between gap-2 rounded-[2px] border px-2 py-1.5 ${preset.accent}`}
+                            className={`flex items-center justify-between gap-2 rounded-[2px] border px-2.5 py-2 ${preset.accent}`}
                           >
                             <div className="min-w-0">
                               <div className="flex items-center gap-1">
-                                <span className="truncate text-[11px] font-black text-white">
+                                <span className="truncate text-[12px] font-black text-white">
                                   {preset.title}
                                 </span>
-                                <span className="shrink-0 rounded bg-black/40 px-1 py-px text-[9px] font-bold">
+                                <span className="shrink-0 rounded bg-black/50 px-1.5 py-px text-[10px] font-bold">
                                   {TROOP_LABELS[preset.troopType]}
                                 </span>
                               </div>
-                              <p className="truncate text-[10px] text-slate-200/90">
+                              <p className="mt-0.5 truncate text-[11px] text-slate-100/95">
                                 {preset.memberLabel || preset.badge}
                               </p>
                             </div>
@@ -457,7 +457,7 @@ export function SquadBarracksModal({
                               type="button"
                               disabled={isPending || current.status === "MARCHING"}
                               onClick={() => handleApplyPreset(preset)}
-                              className="shrink-0 rounded-[2px] border border-[#DFC186]/70 bg-[#2C2415] px-2 py-1 text-[10px] font-black text-[#FEF08A] transition hover:bg-[#3E321D] disabled:opacity-40"
+                              className="shrink-0 rounded-[2px] border border-[#DFC186]/80 bg-[#2C2415] px-2.5 py-1.5 text-[11px] font-black text-[#FFF3B0] transition hover:bg-[#3E321D] disabled:opacity-40"
                             >
                               일괄 편성
                             </button>

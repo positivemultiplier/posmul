@@ -100,17 +100,17 @@ export function BattleReportModal({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1 text-xs">
-                      <span className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-bold ${badgeCls}`}>
+                      <span className={`rounded-[2px] border px-1.5 py-0.5 text-[11px] font-bold ${badgeCls}`}>
                         {outcomeText}
                       </span>
-                      <span className="font-mono text-[10px] text-[#9EB0C4]">
+                      <span className="font-mono text-[11px] text-[#B8C7D9]">
                         ({rep.targetQ}, {rep.targetR})
                       </span>
                     </div>
-                    <p className="mt-1 line-clamp-2 text-[10.5px] leading-snug text-[#E4EBF3]">
+                    <p className="mt-1.5 line-clamp-2 text-[12px] font-medium leading-snug text-[#F3F6FA]">
                       {rep.summary}
                     </p>
-                    <div className="mt-1 flex items-center justify-between font-mono text-[9.5px] text-[#9EB0C4]">
+                    <div className="mt-1.5 flex items-center justify-between font-mono text-[10.5px] text-[#B8C7D9]">
                       <span>아군 -{rep.attackerLosses.toLocaleString()}</span>
                       <span>적군 -{rep.defenderLosses.toLocaleString()}</span>
                     </div>
@@ -152,15 +152,15 @@ export function BattleReportModal({
               return (
                 <div className="min-h-0 space-y-2 overflow-y-auto pr-1 lg:col-span-9 lg:max-h-[76vh]">
                   {/* 삼국지: 천하결전 스타일 1초 판독 아군 vs 적군 교환비 비교 스트립 */}
-                  <div className="rounded-[2px] border border-[#BDA06E]/45 bg-[#141C27] px-3 py-2 text-[11px]">
+                  <div className="rounded-[2px] border border-[#BDA06E]/55 bg-[#141C27] px-3 py-2.5 text-[12px]">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-black text-sky-300">
+                      <span className="font-black text-sky-200">
                         ⚔️ 아군 격파(적 손실) {selected.defenderLosses.toLocaleString()}명
                       </span>
-                      <span className="rounded border border-amber-400/45 bg-amber-950/50 px-2 py-0.5 font-mono text-[10px] font-black text-amber-200">
+                      <span className="rounded border border-amber-400/55 bg-amber-950/60 px-2 py-0.5 font-mono text-[11px] font-black text-amber-100">
                         교환비 {exchangeRatio}:1 · 처치 비중 {dealSharePct}%
                       </span>
-                      <span className="font-black text-rose-300">
+                      <span className="font-black text-rose-200">
                         아군 손실 {selected.attackerLosses.toLocaleString()}명 🛡️
                       </span>
                     </div>

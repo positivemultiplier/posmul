@@ -309,19 +309,19 @@ export function TacticalBattlefieldMinimap({
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
-      className="pointer-events-auto relative z-10 w-[192px] rounded-[6px] border border-[#BDA06E]/75 bg-[#0F151F]/95 text-[10.5px] shadow-[0_8px_24px_rgba(0,0,0,0.82)] backdrop-blur-md"
+      className="pointer-events-auto relative z-10 w-[206px] rounded-[6px] border border-[#BDA06E]/75 bg-[#0F151F]/95 text-[11px] shadow-[0_8px_24px_rgba(0,0,0,0.82)] backdrop-blur-md"
     >
-      <div className="flex items-center justify-between border-b border-[#BDA06E]/30 px-2 py-1.5">
+      <div className="flex items-center justify-between gap-1 border-b border-[#BDA06E]/30 px-2 py-1.5">
         <button
           type="button"
           onClick={() => {
             soundEngine.playClick();
             onOpenWorldAtlas();
           }}
-          className="flex items-center gap-1 font-black text-[#F0D395] hover:text-white"
+          className="flex shrink-0 items-center gap-1 whitespace-nowrap font-black text-[#F0D395] hover:text-white"
           title="전체 대륙 지도 열기"
         >
-          <MapIcon className="h-3.5 w-3.5 text-amber-300" />
+          <MapIcon className="h-3.5 w-3.5 shrink-0 text-amber-300" />
           <span>전장 미니맵</span>
         </button>
         <div className="flex items-center gap-1">
