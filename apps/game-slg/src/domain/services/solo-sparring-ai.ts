@@ -84,6 +84,8 @@ export const AI_RIVAL_PROFILES: ReadonlyArray<AiRivalProfile> = [
 
 export interface DongZhuoAiLordState {
   readonly id: string;
+  readonly side?: "BLUE" | "RED";
+  readonly classRole?: "진군" | "청낭" | "기좌" | "천공" | "신행" | "병참";
   readonly factionName: string;
   readonly commanderName: string;
   readonly title: string;
@@ -99,6 +101,8 @@ export interface DongZhuoAiLordState {
 
 export interface DongZhuoExpansionMarch {
   readonly id: string;
+  readonly side?: "BLUE" | "RED";
+  readonly classRole?: "진군" | "청낭" | "기좌" | "천공" | "신행" | "병참";
   readonly lordId: string;
   readonly factionName: string;
   readonly commanderName: string;
@@ -246,6 +250,8 @@ export function dispatchDongZhuoExpansionMarches(params: {
     busyLordIds.add(lord.id);
     created.push({
       id: `dong-exp-${nowMs}-${lord.id}-${picked.q}-${picked.r}`,
+      side: lord.side ?? "RED",
+      classRole: lord.classRole,
       lordId: lord.id,
       factionName: lord.factionName,
       commanderName: lord.commanderName,

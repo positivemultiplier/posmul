@@ -3,6 +3,8 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { CheongyeolSiegeCampModal, type SiegeWaveMapTriggerPayload } from "./CheongyeolSiegeCampModal";
+import { Live30v30BattlefieldHud } from "./Live30v30BattlefieldHud";
+import { auditLiveWorldEngineState, createLive30v30WorldLords } from "@/domain/services/live-30v30-world-ai";
 import {
   loadThreeLaneOverlayState,
   mergePersistedOverlayIntoSnapshot,
@@ -110,7 +112,6 @@ import {
   buildSoloRaidBattleReport,
   completeDongZhuoExpansionMarch,
   createAiRaidMarch,
-  createInitialDongZhuoLords,
   dispatchDongZhuoExpansionMarches,
   pickBorderClashFromDongZhuoLords,
   pickNextAiRaidTargetAndOrigin,
@@ -1201,13 +1202,13 @@ export function GameViewportClient({
   const [soloAiAutoActive, setSoloAiAutoActive] = useState<boolean>(true);
   const [soloAiSpeed, setSoloAiSpeed] = useState<1 | 3 | 5>(1);
   const [dongZhuoLords, setDongZhuoLords] = useState<ReadonlyArray<DongZhuoAiLordState>>(() =>
-    createInitialDongZhuoLords(THREE_LANE_INITIAL_FOCUS.q, THREE_LANE_INITIAL_FOCUS.r, 120)
+    createLive30v30WorldLords(THREE_LANE_INITIAL_FOCUS.q, THREE_LANE_INITIAL_FOCUS.r, 120)
   );
   const [soloAiExpansionMarches, setSoloAiExpansionMarches] = useState<ReadonlyArray<DongZhuoExpansionMarch>>([]);
   const [soloEnemyTileKeys, setSoloEnemyTileKeys] = useState<
     Record<string, { readonly q: number; readonly r: number; readonly ownerId?: string; readonly garrisonPower?: number }>
   >(() => {
-    const initialLords = createInitialDongZhuoLords(THREE_LANE_INITIAL_FOCUS.q, THREE_LANE_INITIAL_FOCUS.r, 120);
+    const initialLords = createLive30v30WorldLords(THREE_LANE_INITIAL_FOCUS.q, THREE_LANE_INITIAL_FOCUS.r, 120);
     const initMap: Record<string, { readonly q: number; readonly r: number; readonly ownerId?: string; readonly garrisonPower?: number }> = {};
     for (const lord of initialLords) {
       for (const pt of lord.ownedTiles) {
@@ -1292,7 +1293,7 @@ export function GameViewportClient({
   };
 
   const handleExpandSoloEnemyTerritory = useCallback(
-    (count = 3) => {
+    (count = 6) => {
       const nowMs = Date.now();
       const homeQ = relocationState.homeCoord.q;
       const homeR = relocationState.homeCoord.r;
@@ -1314,27 +1315,23 @@ export function GameViewportClient({
         mapSize: 120,
       });
       if (marches.length === 0) {
-        showToast("ok", "🚩 현재 동탁 진영 모든 군단이 행군 중이거나 주변 빈 땅이 없습니다.");
+        showToast("ok", "현재 30v30 AI 전 군단이 행군 중이거나 인접 빈 땅이 없습니다.");
         return;
       }
       setSoloAiNowMs(nowMs);
       setSoloAiExpansionMarches((prev) => [...prev, ...marches]);
       const first = marches[0]!;
-      const names = marches.map((m) => m.commanderName).join("·");
+      const names = marches.slice(0, 4).map((m) => `${m.side === "BLUE" ? "청" : "적"}:${m.commanderName}`).join(" · ");
       const sec = Math.max(1, Math.ceil((first.arrivesAtMs - nowMs) / 1000));
       setSoloAiLogs((prev) => [
         {
           id: `exp-dispatch-${nowMs}-${first.id}`,
-          text: `🚩 [동탁군] ${names} 중립지 점령 행군 출발 (${sec}초)`,
+          text: `[${first.side === "BLUE" ? "연합군" : "동탁군"}${first.classRole ? `·${first.classRole}` : ""}] ${names} 외 ${Math.max(0, marches.length - 4)}군단 출진 (${sec}초)`,
           q: first.targetQ,
           r: first.targetR,
         },
         ...prev,
       ].slice(0, 12));
-      showToast(
-        "ok",
-        `🚩 동탁 진영 ${names} 부대(${marches.length}군단)가 (${first.targetQ},${first.targetR}) 등으로 점령 행군을 출발했습니다!`
-      );
     },
     [showToast, relocationState.homeCoord.q, relocationState.homeCoord.r, snapshot.myPlayer?.id, snapshot.tiles, soloAiSpeed]
   );
@@ -2979,19 +2976,23 @@ export function GameViewportClient({
     const existingIds = new Set(base.map((p) => p.id));
     const dongPlayers = dongZhuoLords
       .filter((l) => !existingIds.has(l.id))
-      .map((l) => ({
-        ...template,
-        id: l.id,
-        seasonId: snapshot.season.id,
-        userId: l.id,
-        nickname: `[동탁군] ${l.commanderName} Lv.${l.level}`,
-        allianceId: "ai-alliance-dongzhuo",
-        colorHex: "#ef4444",
-        homeQ: l.baseQ,
-        homeR: l.baseR,
-        powerScore: l.powerScore,
-        isBot: true,
-      }));
+      .map((l) => {
+        const isBlue = l.side === "BLUE";
+        const roleTag = l.classRole ? `·${l.classRole}` : "";
+        return {
+          ...template,
+          id: l.id,
+          seasonId: snapshot.season.id,
+          userId: l.id,
+          nickname: `[${isBlue ? "연합군" : "동탁군"}${roleTag}] ${l.commanderName} Lv.${l.level}`,
+          allianceId: isBlue ? (snapshot.myPlayer?.allianceId ?? "ai-alliance-han") : "ai-alliance-dongzhuo",
+          colorHex: isBlue ? "#38bdf8" : "#ef4444",
+          homeQ: l.baseQ,
+          homeR: l.baseR,
+          powerScore: l.powerScore,
+          isBot: true,
+        };
+      });
     return [...base, ...dongPlayers];
   }, [snapshot.players, snapshot.myPlayer, snapshot.season.id, relocationState.homeCoord, dongZhuoLords]);
 
@@ -4562,6 +4563,27 @@ export function GameViewportClient({
           </>
         );
       })()}
+
+      {/* 본게임 2.5D 월드맵 실시간 30v30 AI 전장 & 실엔진 버그 감시 HUD */}
+      <Live30v30BattlefieldHud
+        audit={auditLiveWorldEngineState({
+          resources: season1Snapshot.myPlayer?.resources ?? null,
+          mySquads: snapshot.mySquads,
+          activeMarches: soloAiExpansionMarches.map((m) => ({
+            id: m.id,
+            targetQ: m.targetQ,
+            targetR: m.targetR,
+            arrivesAtMs: m.arrivesAtMs,
+            side: m.side,
+          })),
+          liveLords: dongZhuoLords,
+          nowMs: soloAiNowMs,
+          mapSize: 120,
+        })}
+        recentLogs={soloAiLogs}
+        onFocusCoord={(q, r) => focusMap(q, r)}
+        onTriggerWave={() => handleExpandSoloEnemyTerritory(6)}
+      />
 
       {/* 좌측 상단 여백 내 실시간 출진 행군 HUD (활성 행군·교전·점령 중 슬림 표시) */}
       {(snapshot.activeMarches.length > 0 || Object.keys(isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles).length > 0) && (
