@@ -5,6 +5,7 @@ import { Shield } from "lucide-react";
 import type { PlayerGeneralEntity } from "@/domain/entities/game-models";
 import {
   ADVANCED_TROOP_UNLOCK,
+  evaluateFactionTacticEligibility,
   OFFICIAL_ADVANCED_TROOPS,
 } from "@/domain/services/cheongyeol-advanced-troops";
 import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
@@ -42,10 +43,12 @@ export function SquadAdvancedTroopBar({
 }: SquadAdvancedTroopBarProps) {
   const [selectedAdvId, setSelectedAdvId] = useState<string | null>(null);
 
+  const [transferPreview, setTransferPreview] = useState(false);
   const validGenerals = slotGenerals.filter((g): g is PlayerGeneralEntity => Boolean(g));
-  const factions = new Set(validGenerals.map((g) => g.general.faction));
-  const factionActive = validGenerals.length === 3 && factions.size === 1;
-  const rawFaction = factionActive ? validGenerals[0]!.general.faction : null;
+  const factionList = validGenerals.map((g) => g.general.faction);
+  const factionTacticInfo = evaluateFactionTacticEligibility(factionList);
+  const factionActive = factionTacticInfo.status === "ACTIVE" || (transferPreview && factionTacticInfo.transferCandidate);
+  const rawFaction = factionActive ? factionTacticInfo.faction : null;
   const factionName = rawFaction ? (FACTION_KR[rawFaction] ?? rawFaction) : null;
   const bondActive = activeSynergyCount > 0;
 
@@ -129,6 +132,45 @@ export function SquadAdvancedTroopBar({
           </div>
         </div>
       </div>
+
+      {/* #5413 4대 진영 전법 & 이적령(진영 변환) 상태 바 */}
+      {factionTacticInfo.tactic && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-[3px] border px-2.5 py-1.5 text-[10.5px] ${
+            factionActive
+              ? "border-amber-400/65 bg-amber-950/30 text-[#FFF4D2]"
+              : "border-sky-400/50 bg-sky-950/25 text-sky-100"
+          }`}
+        >
+          <div className="min-w-0 flex-1">
+            <span className="font-black text-amber-200">
+              ⚡ 진영 전법 · {factionTacticInfo.tactic.name}
+            </span>{" "}
+            <span className="font-mono text-[9.5px] text-amber-300/90">
+              ({factionTacticInfo.tactic.kind} {factionTacticInfo.tactic.triggerRatePct}%)
+            </span>
+            <p className="mt-0.5 text-[10px] leading-snug text-slate-200">
+              {factionTacticInfo.tactic.summary}
+            </p>
+          </div>
+          {factionTacticInfo.transferCandidate && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setTransferPreview((v) => !v);
+              }}
+              className={`shrink-0 rounded border px-2 py-1 text-[10px] font-black transition ${
+                transferPreview
+                  ? "border-amber-300 bg-amber-500 text-slate-950"
+                  : "border-sky-300/70 bg-sky-900/75 text-sky-100 hover:bg-sky-800"
+              }`}
+            >
+              {transferPreview ? "이적령 적용 중 ✓" : "이적령 1장 미리보기"}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 기본 병종 5종 슬림 전환 바 */}
       <div className="grid grid-cols-5 gap-1">

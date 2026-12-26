@@ -1,4 +1,8 @@
 import {
+  evaluateFactionTacticEligibility,
+  OFFICIAL_FACTION_TACTICS,
+} from "@/domain/services/cheongyeol-advanced-troops";
+import {
   estimateArrivalSupply,
   evaluateLowTroopsPenalty,
   evaluateOfficialSupplyPenalty,
@@ -129,5 +133,20 @@ describe("cheongyeol-rules (Official S1 Supply, Low-Troops, Synergy, Land Develo
     for (const p of SLG_PROFESSIONS) {
       expect(p.signatureSkill.length).toBeGreaterThan(2);
     }
+  });
+
+  test("evaluates #5413 4대 진영 전법 and 이적령(진영 변환) eligibility", () => {
+    expect(Object.keys(OFFICIAL_FACTION_TACTICS)).toHaveLength(4);
+    const shuActive = evaluateFactionTacticEligibility(["SHU", "SHU", "SHU"]);
+    expect(shuActive.status).toBe("ACTIVE");
+    expect(shuActive.tactic?.name).toBe("촉의 의지");
+
+    const weiTransfer = evaluateFactionTacticEligibility(["WEI", "WEI", "WU"]);
+    expect(weiTransfer.status).toBe("TRANSFER_READY");
+    expect(weiTransfer.transferCandidate).toBe(true);
+    expect(weiTransfer.tactic?.name).toBe("위의 출정");
+
+    const mixed = evaluateFactionTacticEligibility(["SHU", "WEI", "WU"]);
+    expect(mixed.status).toBe("INACTIVE");
   });
 });

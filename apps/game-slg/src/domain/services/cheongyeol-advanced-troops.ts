@@ -191,3 +191,116 @@ export function doesZeroTurnDebuffTriggerForAttacker(params: {
       : `공격자 선공(${params.attackerInitiative}) ≤ 대상 선공(${params.targetInitiative}) → 대상 행동 직전 디버프가 먼저 해제됨`,
   };
 }
+
+export type FactionCode = "SHU" | "WEI" | "WU" | "QUN";
+
+export interface FactionTacticSpec {
+  readonly faction: FactionCode;
+  readonly factionKr: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly triggerRatePct: number;
+  readonly summary: string;
+  readonly recommendedCore: string;
+}
+
+/**
+ * #5413 공식 카페 W2 4대 진영 전법 & 이적령(진영 변환) 스펙
+ * - 동일 진영 3인 편성 시 발동 (이적령으로 타 진영 무장 1명을 동일 진영으로 전환 가능)
+ */
+export const OFFICIAL_FACTION_TACTICS: Record<FactionCode, FactionTacticSpec> = {
+  SHU: {
+    faction: "SHU",
+    factionKr: "촉",
+    name: "촉의 의지",
+    kind: "지휘·보조",
+    triggerRatePct: 100,
+    summary: "고유 액티브 발동 시 적 전체 2턴 위협 · 이상상태 부여 시 피해 +8% · 액티브 발동률 +4%",
+    recommendedCore: "위연·장비·제갈량 체계",
+  },
+  WEI: {
+    faction: "WEI",
+    factionKr: "위",
+    name: "위의 출정",
+    kind: "지휘·보조",
+    triggerRatePct: 100,
+    summary: "후열 아군 채찍 · 첫 4턴 적 평타 시 피증 3% 탈취(중첩) · 4턴~ 최저 병력 피해량 15% 회복",
+    recommendedCore: "사마의·왕이·이적령 태사자",
+  },
+  WU: {
+    faction: "WU",
+    factionKr: "오",
+    name: "오의 불길",
+    kind: "액티브·책략",
+    triggerRatePct: 65,
+    summary: "적 전체 2턴 화공 · 화공 중첩 시 지력 -30(2중첩) · 최고 지력 아군이 랜덤 2명 70% 책략 피해",
+    recommendedCore: "육손·주유·대교 화공 덱",
+  },
+  QUN: {
+    faction: "QUN",
+    factionKr: "군",
+    name: "군웅 격돌",
+    kind: "지휘·보조",
+    triggerRatePct: 100,
+    summary: "최고 무력 아군 격돌 · 추격 후 피해 +5%(최대 10중첩) · 최저 병력 회복 80%(턴당 3회)",
+    recommendedCore: "좌자·전풍·여포 추격 덱",
+  },
+};
+
+export interface FactionTacticEligibility {
+  readonly status: "ACTIVE" | "TRANSFER_READY" | "INACTIVE";
+  readonly faction: FactionCode | null;
+  readonly tactic: FactionTacticSpec | null;
+  readonly transferCandidate: boolean;
+  readonly summary: string;
+}
+
+export function evaluateFactionTacticEligibility(
+  factions: ReadonlyArray<string>
+): FactionTacticEligibility {
+  const valid = factions.filter(
+    (f): f is FactionCode => f === "SHU" || f === "WEI" || f === "WU" || f === "QUN"
+  );
+  if (valid.length < 3) {
+    return {
+      status: "INACTIVE",
+      faction: null,
+      tactic: null,
+      transferCandidate: false,
+      summary: "무장 3인 편성 시 진영 전법 조건이 활성화됩니다.",
+    };
+  }
+
+  const counts = new Map<FactionCode, number>();
+  for (const f of valid) counts.set(f, (counts.get(f) ?? 0) + 1);
+
+  for (const [f, cnt] of counts.entries()) {
+    const spec = OFFICIAL_FACTION_TACTICS[f];
+    if (cnt === 3) {
+      return {
+        status: "ACTIVE",
+        faction: f,
+        tactic: spec,
+        transferCandidate: false,
+        summary: `${spec.factionKr} 3인 편성 완료 → [${spec.name}] (${spec.kind} ${spec.triggerRatePct}%) 활성화`,
+      };
+    }
+    if (cnt === 2) {
+      return {
+        status: "TRANSFER_READY",
+        faction: f,
+        tactic: spec,
+        transferCandidate: true,
+        summary: `${spec.factionKr} 2인 편성 · 이적령 1장으로 타 진영 1명 전환 시 [${spec.name}] 해금`,
+      };
+    }
+  }
+
+  return {
+    status: "INACTIVE",
+    faction: null,
+    tactic: null,
+    transferCandidate: false,
+    summary: "동일 진영 3인 편성(또는 2인 + 이적령 1장) 시 진영 전법 발동",
+  };
+}

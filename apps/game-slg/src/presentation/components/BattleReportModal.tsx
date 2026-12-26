@@ -219,9 +219,9 @@ export function BattleReportModal({
                         soundEngine.playClick();
                         setFilterTab(chip.id);
                       }}
-                      className={`rounded-[2px] border px-2 py-0.5 text-[10.5px] font-black transition ${
+                      className={`rounded-[2px] border px-2.5 py-0.5 text-[10.5px] font-black transition ${
                         active
-                          ? "border-[#E8CFA0] bg-[#DFC186]/25 text-[#FFF7E2]"
+                          ? "border-[#F5D68E] bg-[#D9AE57] text-[#11161F] shadow-sm"
                           : "border-[#435263]/75 bg-[#151C24] text-[#9FB0C4] hover:border-[#BDA06E]/60 hover:text-white"
                       }`}
                     >
