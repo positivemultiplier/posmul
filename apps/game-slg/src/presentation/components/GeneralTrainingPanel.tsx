@@ -38,6 +38,7 @@ interface GeneralTrainingPanelProps {
   readonly onEquipItem?: (equipmentId: string, pgId: string | null) => void;
   readonly onAwakenOrUpgradeTactic?: (pgId: string, mode: "AWAKEN" | "UPGRADE_TACTIC") => void;
   readonly onTrainGeneralExp?: (pgId: string) => void;
+  readonly onSwapGeneralLevels?: (sourcePgId: string, targetPgId: string) => void;
   readonly onOpenTacticsCodex?: () => void;
   readonly onBack: () => void;
 }
@@ -58,6 +59,7 @@ export function GeneralTrainingPanel({
   onEquipItem,
   onAwakenOrUpgradeTactic,
   onTrainGeneralExp,
+  onSwapGeneralLevels,
   onOpenTacticsCodex,
   onBack,
 }: GeneralTrainingPanelProps) {
@@ -74,6 +76,7 @@ export function GeneralTrainingPanel({
   const [addIntellect, setAddIntellect] = useState(0);
   const [addLeadership, setAddLeadership] = useState(0);
   const [addSpeed, setAddSpeed] = useState(0);
+  const [swapTargetPgId, setSwapTargetPgId] = useState<string>("");
 
   const generalNameById = useMemo(
     () => new Map(generals.map((pg) => [pg.id, pg.general.name])),
@@ -163,6 +166,44 @@ export function GeneralTrainingPanel({
           </button>
         ))}
       </div>
+
+      {/* 《천하결전》 무장 레벨 무손실 치환 (0손실 교환) */}
+      {onSwapGeneralLevels && generals.length >= 2 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-emerald-400/35 bg-emerald-950/25 px-2.5 py-1.5 text-[11px]">
+          <span className="font-bold text-emerald-200">
+            🔄 무손실 레벨 치환: <strong className="text-amber-200">Lv.{current.level} {current.general.name}</strong> ↔
+          </span>
+          <div className="flex items-center gap-1.5">
+            <select
+              value={swapTargetPgId}
+              onChange={(e) => setSwapTargetPgId(e.target.value)}
+              className="rounded-[2px] border border-[#4A5B6E] bg-[#161E27] px-2 py-1 text-[11px] text-[#EFE7D6]"
+            >
+              <option value="">치환 대상 무장 선택</option>
+              {generals
+                .filter((pg) => pg.id !== current.id)
+                .map((pg) => (
+                  <option key={pg.id} value={pg.id}>
+                    Lv.{pg.level} {pg.general.name}
+                  </option>
+                ))}
+            </select>
+            <button
+              type="button"
+              disabled={!swapTargetPgId || isPending}
+              onClick={() => {
+                if (!swapTargetPgId) return;
+                soundEngine.playFanfare(false);
+                onSwapGeneralLevels(current.id, swapTargetPgId);
+                setSwapTargetPgId("");
+              }}
+              className="rounded-[2px] border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-black text-emerald-100 hover:bg-emerald-500/35 disabled:opacity-40"
+            >
+              0손실 치환
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 선택 장수 상세 육성 보드 */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">

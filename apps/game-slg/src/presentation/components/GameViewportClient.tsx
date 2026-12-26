@@ -318,6 +318,10 @@ import {
   castProfessionFieldSkill,
   type ProfessionFieldSkillId,
 } from "@/domain/services/profession-field-skills";
+import {
+  planAutoReplenishAllSquads,
+  swapGeneralLevelsZeroLoss,
+} from "@/domain/services/cheongyeol-qol-depth";
 import { generateDeterministicGarrisonInfo } from "@/domain/services/slg-depth-systems";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { ProfessionAndStratagemBar } from "./ProfessionAndStratagemBar";
@@ -756,39 +760,10 @@ export function GameViewportClient({
     [isGuestPreview]
   );
 
-  // P3.6: 상단 자원바와 내성·병영·모든 모달이 100% 동일한 단일 자원 출처(season1Snapshot)를 사용하도록 통일
+  // P3.6 + Sprint 32: 내성 자원지 오버레이를 먼저 적용한 뒤 loopResourceDelta(직업 시전·성지 공건 등 소모)와 동맹 창고 상한을 반영해 상단 자원바 즉시 차감 보장
   const season1Snapshot = useMemo<WorldSnapshotDto>(() => {
-    const cityBuffs = computeAllianceCityBuildingBuffs(builtCityBuildings);
-    const syncedPlayer = snapshot.myPlayer
-      ? (() => {
-          const effectiveCap = snapshot.myPlayer.storageCap + cityBuffs.storageCapBonus;
-          const hasDelta =
-            !isGuestPreview &&
-            (loopResourceDelta.food !== 0 ||
-              loopResourceDelta.wood !== 0 ||
-              loopResourceDelta.iron !== 0 ||
-              loopResourceDelta.stone !== 0);
-          if (!hasDelta && cityBuffs.storageCapBonus === 0) return snapshot.myPlayer;
-          const baseFood = Math.min(snapshot.myPlayer.storageCap, snapshot.myPlayer.resources.food);
-          const baseWood = Math.min(snapshot.myPlayer.storageCap, snapshot.myPlayer.resources.wood);
-          const baseIron = Math.min(snapshot.myPlayer.storageCap, snapshot.myPlayer.resources.iron);
-          const baseStone = Math.min(snapshot.myPlayer.storageCap, snapshot.myPlayer.resources.stone);
-          return {
-            ...snapshot.myPlayer,
-            storageCap: effectiveCap,
-            resources: {
-              ...snapshot.myPlayer.resources,
-              food: Math.max(0, Math.min(effectiveCap, Math.round(baseFood + (hasDelta ? loopResourceDelta.food : 0)))),
-              wood: Math.max(0, Math.min(effectiveCap, Math.round(baseWood + (hasDelta ? loopResourceDelta.wood : 0)))),
-              iron: Math.max(0, Math.min(effectiveCap, Math.round(baseIron + (hasDelta ? loopResourceDelta.iron : 0)))),
-              stone: Math.max(0, Math.min(effectiveCap, Math.round(baseStone + (hasDelta ? loopResourceDelta.stone : 0)))),
-            },
-          };
-        })()
-      : null;
     const base: WorldSnapshotDto = {
       ...snapshot,
-      myPlayer: syncedPlayer,
       season: {
         ...snapshot.season,
         speedMultiplier: isGuestPreview ? Math.max(1, snapshot.season.speedMultiplier ?? 1) : 1,
@@ -798,7 +773,35 @@ export function GameViewportClient({
         filterSeason1ThreeKingdomsGenerals([pg.general]).length > 0
       ),
     };
-    return applyInnerLandOverlayToSnapshot(base, innerLandLevels, innerLandTypes, innerLandLedger);
+    const overlaid = applyInnerLandOverlayToSnapshot(base, innerLandLevels, innerLandTypes, innerLandLedger);
+    const cityBuffs = computeAllianceCityBuildingBuffs(builtCityBuildings);
+    if (!overlaid.myPlayer) return overlaid;
+    const effectiveCap = overlaid.myPlayer.storageCap + cityBuffs.storageCapBonus;
+    const hasDelta =
+      !isGuestPreview &&
+      (loopResourceDelta.food !== 0 ||
+        loopResourceDelta.wood !== 0 ||
+        loopResourceDelta.iron !== 0 ||
+        loopResourceDelta.stone !== 0);
+    if (!hasDelta && cityBuffs.storageCapBonus === 0) return overlaid;
+    const baseFood = Math.min(overlaid.myPlayer.storageCap, overlaid.myPlayer.resources.food);
+    const baseWood = Math.min(overlaid.myPlayer.storageCap, overlaid.myPlayer.resources.wood);
+    const baseIron = Math.min(overlaid.myPlayer.storageCap, overlaid.myPlayer.resources.iron);
+    const baseStone = Math.min(overlaid.myPlayer.storageCap, overlaid.myPlayer.resources.stone);
+    return {
+      ...overlaid,
+      myPlayer: {
+        ...overlaid.myPlayer,
+        storageCap: effectiveCap,
+        resources: {
+          ...overlaid.myPlayer.resources,
+          food: Math.max(0, Math.min(effectiveCap, Math.round(baseFood + (hasDelta ? loopResourceDelta.food : 0)))),
+          wood: Math.max(0, Math.min(effectiveCap, Math.round(baseWood + (hasDelta ? loopResourceDelta.wood : 0)))),
+          iron: Math.max(0, Math.min(effectiveCap, Math.round(baseIron + (hasDelta ? loopResourceDelta.iron : 0)))),
+          stone: Math.max(0, Math.min(effectiveCap, Math.round(baseStone + (hasDelta ? loopResourceDelta.stone : 0)))),
+        },
+      },
+    };
   }, [snapshot, isGuestPreview, loopResourceDelta, builtCityBuildings, innerLandLevels, innerLandTypes, innerLandLedger]);
 
   // P3.6: 실제 세션 내성 6종 건물 건설 카운트다운 타이머 (즉시 완료 일색 해소 · 새로고침 유지)
@@ -1822,6 +1825,53 @@ export function GameViewportClient({
       soundEngine.playClick();
       showToast("ok", `🕵️ 첩자 무료 정찰 완료! ${summaries.join(" · ")}`);
     }
+  };
+
+  /** Sprint 32 감부 편의성: 원클릭 전 부대 일괄 보충 (一键补兵) */
+  const replenishDeficitCount = useMemo(
+    () =>
+      snapshot.mySquads.reduce(
+        (sum, sq) => (sq.status === "IDLE" ? sum + Math.max(0, sq.maxTroops - sq.troopsCount) : sum),
+        0
+      ),
+    [snapshot.mySquads]
+  );
+
+  const handleAutoReplenishAllSquads = () => {
+    if (!snapshot.myPlayer) return;
+    const plan = planAutoReplenishAllSquads(snapshot.mySquads, snapshot.myPlayer.reserveTroops);
+    if (plan.totalAdded <= 0) {
+      showToast("ok", plan.summary);
+      return;
+    }
+    setSnapshot((prev) => {
+      if (!prev.myPlayer) return prev;
+      return {
+        ...prev,
+        myPlayer: {
+          ...prev.myPlayer,
+          reserveTroops: plan.remainingReserve,
+        },
+        mySquads: [...plan.updatedSquads],
+      };
+    });
+    soundEngine.playFanfare(false);
+    showToast("ok", `⚡ ${plan.summary}`);
+  };
+
+  /** Sprint 32 감부 편의성: 무장 레벨·경험치·체력 무손실 치환 (武将无损置换) */
+  const handleSwapGeneralLevels = (sourcePgId: string, targetPgId: string) => {
+    const result = swapGeneralLevelsZeroLoss(snapshot.myGenerals, sourcePgId, targetPgId);
+    if (!result.ok) {
+      showToast("err", result.summary);
+      return;
+    }
+    setSnapshot((prev) => ({
+      ...prev,
+      myGenerals: [...result.nextGenerals],
+    }));
+    soundEngine.playFanfare(false);
+    showToast("ok", `🔄 ${result.summary}`);
   };
 
   const handleCastProfessionFieldSkill = (skillId: ProfessionFieldSkillId) => {
@@ -4233,9 +4283,11 @@ export function GameViewportClient({
             chargeBoostActive={chargeBoostActive}
             targetCoord={selectedCoord ?? { q: Math.min(119, relocationState.homeCoord.q + 2), r: relocationState.homeCoord.r }}
             fieldSkillCooldowns={fieldSkillCooldowns}
+            replenishDeficitCount={replenishDeficitCount}
             onSelectProfession={handleSelectProfession}
             onUseStratagem={handleUseStratagem}
             onCastFieldSkill={handleCastProfessionFieldSkill}
+            onAutoReplenishAll={handleAutoReplenishAllSquads}
           />
           <ServerHeatPill heatScore={serverHeatScore} />
           <SoloSparringDirectorPanel
@@ -6434,6 +6486,7 @@ export function GameViewportClient({
             ? guestPlay.handleUpgradeGeneral(params)
             : runAction(() => upgradeGeneralAction(params), "장수 전법 장착 및 능력치 배분이 적용되었습니다.")
         }
+        onSwapGeneralLevels={handleSwapGeneralLevels}
         onEquipItem={(equipmentId, pgId) => runAction(() => equipItemAction({ equipmentId, pgId }), pgId ? "장수 보물을 장착했습니다." : "장수 보물을 해제했습니다.", () => soundEngine.playFanfare(false))}
         onGachaPull={handleGachaPull}
         onFreeGachaPull={handleFreeGachaPull}

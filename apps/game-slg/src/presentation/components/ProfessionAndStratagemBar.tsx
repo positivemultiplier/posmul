@@ -21,9 +21,11 @@ interface ProfessionAndStratagemBarProps {
   readonly chargeBoostActive: boolean;
   readonly targetCoord: { readonly q: number; readonly r: number };
   readonly fieldSkillCooldowns: Readonly<Record<string, number>>;
+  readonly replenishDeficitCount?: number;
   readonly onSelectProfession: (id: SlgProfessionId) => void;
   readonly onUseStratagem: (id: PersonalStratagemId) => void;
   readonly onCastFieldSkill: (id: ProfessionFieldSkillId) => void;
+  readonly onAutoReplenishAll?: () => void;
 }
 
 /**
@@ -35,9 +37,11 @@ export function ProfessionAndStratagemBar({
   chargeBoostActive,
   targetCoord,
   fieldSkillCooldowns,
+  replenishDeficitCount = 0,
   onSelectProfession,
   onUseStratagem,
   onCastFieldSkill,
+  onAutoReplenishAll,
 }: ProfessionAndStratagemBarProps) {
   const [openProfessionModal, setOpenProfessionModal] = useState(false);
   const [openStratagemMenu, setOpenStratagemMenu] = useState(false);
@@ -117,6 +121,31 @@ export function ProfessionAndStratagemBar({
             <span>🎯</span>
             <span>직업 시전</span>
           </button>
+
+          {/* 《삼국지: 천하결전》 감부 편의성: 원클릭 전 부대 일괄 보충 (一键补兵) */}
+          {onAutoReplenishAll && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onAutoReplenishAll();
+              }}
+              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-black shadow-lg backdrop-blur-sm transition ${
+                replenishDeficitCount > 0
+                  ? "border-emerald-300/85 bg-emerald-950/92 text-emerald-100 hover:bg-emerald-900/95"
+                  : "border-stone-500/50 bg-stone-950/86 text-stone-300 hover:border-emerald-400/60 hover:text-emerald-200"
+              }`}
+              title="예비병으로 대기 중인 모든 부대를 원클릭 일괄 보충 (一键补兵)"
+            >
+              <span>⚡</span>
+              <span>일괄 보충</span>
+              {replenishDeficitCount > 0 && (
+                <span className="rounded bg-emerald-500/30 px-1 font-mono text-[9px] text-emerald-200">
+                  -{replenishDeficitCount.toLocaleString()}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         {/* 6대 직업 2.5D 전장 직접 시전 팝오버 */}

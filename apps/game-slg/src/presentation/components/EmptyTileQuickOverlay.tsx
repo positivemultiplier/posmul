@@ -37,6 +37,7 @@ import {
   evaluateNewbieProtection,
   evaluateTileStaminaAndXp,
 } from "@/domain/services/pioneering-rules";
+import { buildAutoPaveRouteSummary } from "@/domain/services/cheongyeol-qol-depth";
 import { estimateBattleOdds } from "@/domain/services/synergy-and-formation";
 import { resolveTileGarrisonPreset } from "@/domain/services/tile-defender-tiers";
 import { TROOP_LABELS, TROOP_SPEED_FACTOR } from "@/domain/value-objects/troop-type";
@@ -166,6 +167,19 @@ export function EmptyTileQuickOverlay({
     () => (activeSquad ? evaluateTileStaminaAndXp(activeSquad.troopsCount, garrisonTroops) : null),
     [activeSquad, garrisonTroops]
   );
+  const autoPaveSummary = useMemo(() => {
+    if (!activeSquad) return null;
+    const dist = Math.abs(tile.q - activeSquad.currentQ) + Math.abs(tile.r - activeSquad.currentR);
+    if (dist < 2) return null;
+    return buildAutoPaveRouteSummary({
+      fromQ: activeSquad.currentQ,
+      fromR: activeSquad.currentR,
+      targetQ: tile.q,
+      targetR: tile.r,
+      squadPower: activeSquad.troopsCount,
+      targetDefenderPower: garrisonTroops,
+    });
+  }, [activeSquad, tile.q, tile.r, garrisonTroops]);
   const newbieProtection = useMemo(() => evaluateNewbieProtection(2), []);
 
   const combatPrediction = useMemo(() => {
@@ -335,6 +349,12 @@ export function EmptyTileQuickOverlay({
                 </button>
               )}
             </div>
+
+            {autoPaveSummary && (
+              <div className="rounded-[2px] border border-cyan-400/40 bg-cyan-950/50 px-2 py-1 text-[10.5px] font-bold text-cyan-200">
+                🛤️ {autoPaveSummary.badgeLabel}
+              </div>
+            )}
 
             <div className="flex items-center justify-between text-[12px]">
               <span className="flex items-center gap-1.5 text-[#C7D1DC]">

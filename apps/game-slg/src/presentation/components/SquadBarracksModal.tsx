@@ -61,6 +61,7 @@ interface SquadBarracksModalProps {
   readonly onEquipItem?: (equipmentId: string, pgId: string | null) => void;
   readonly onAwakenOrUpgradeTactic?: (pgId: string, mode: "AWAKEN" | "UPGRADE_TACTIC") => void;
   readonly onTrainGeneralExp?: (pgId: string) => void;
+  readonly onSwapGeneralLevels?: (sourcePgId: string, targetPgId: string) => void;
   readonly onOpenTacticsCodex?: () => void;
   readonly onGoSelectTarget?: () => void;
   readonly onClose: () => void;
@@ -77,7 +78,7 @@ const TROOP_OPTIONS: TroopType[] = ["CAVALRY", "SHIELD", "ARCHER", "SPEAR", "SIE
  */
 export function SquadBarracksModal({
   player, squads, generals, allGenerals, equipments = [], defaultViewMode = "SQUAD", isPending,
-  onSaveSquad, onUpgradeGeneral, onEquipItem, onAwakenOrUpgradeTactic, onTrainGeneralExp, onOpenTacticsCodex, onGoSelectTarget, onClose,
+  onSaveSquad, onUpgradeGeneral, onEquipItem, onAwakenOrUpgradeTactic, onTrainGeneralExp, onSwapGeneralLevels, onOpenTacticsCodex, onGoSelectTarget, onClose,
 }: SquadBarracksModalProps) {
   const [viewMode, setViewMode] = useState<"SQUAD" | "WAREHOUSE" | "TRAINING" | "SPAR">(defaultViewMode);
   const [selectedTrainingPgId, setSelectedTrainingPgId] = useState<string | null>(null);
@@ -354,6 +355,7 @@ export function SquadBarracksModal({
               onEquipItem={onEquipItem}
               onAwakenOrUpgradeTactic={onAwakenOrUpgradeTactic}
               onTrainGeneralExp={onTrainGeneralExp}
+              onSwapGeneralLevels={onSwapGeneralLevels}
               onOpenTacticsCodex={onOpenTacticsCodex}
               onBack={() => setViewMode("SQUAD")}
             />
