@@ -81,6 +81,7 @@ export function RecruitTavernModal({
   const [stageOpen, setStageOpen] = useState(false);
   const [stageKey, setStageKey] = useState(0);
   const [forceFakeOut, setForceFakeOut] = useState(false);
+  const [fastMode, setFastMode] = useState(false);
   const [simPull, setSimPull] = useState<GachaPullResponseDto | null>(null);
   const [showcaseIdx, setShowcaseIdx] = useState(0);
   // 삼국지: 천하결전 스타일 세션 멸망전 누적 전적 (총 뽑기 수 · 5★ 수 · 소비 금화)
@@ -252,6 +253,7 @@ export function RecruitTavernModal({
           triggeredPity={activeReveal.triggeredPity}
           isSimulation={Boolean(simPull)}
           forceFakeOut={forceFakeOut}
+          fastMode={fastMode}
           remainToPity={remainToPity}
           onPullAgain={
             simPull
@@ -376,6 +378,7 @@ export function RecruitTavernModal({
                   completedChronicleIds={completedChronicleIds}
                   chronicleById={chronicleById}
                   unlockedHegemonyCount={unlockedHegemonyCount}
+                  freeCooldownSec={freeCooldownSec}
                   onSelectBanner={(id) => {
                     soundEngine.playClick();
                     setBannerId(id);
@@ -383,11 +386,21 @@ export function RecruitTavernModal({
                   }}
                 />
 
-                {/* 우측 2:3 AAA 무장 쇼케이스 & 패업 해금 배너 */}
+                {/* 우측 2:3 AAA 무장 쇼케이스 & 수묵·황금 등용관 키비주얼 배경 */}
                 {showcaseGeneral && (
                   <div
-                    className={`rounded-[2px] border border-[#BDA06E]/45 bg-gradient-to-br ${activeBanner.accentClass} p-4 lg:col-span-8`}
+                    className={`relative overflow-hidden rounded-[2px] border border-[#BDA06E]/55 bg-gradient-to-br ${activeBanner.accentClass} p-4 lg:col-span-8`}
                   >
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-40"
+                      style={{ backgroundImage: "url('/assets/scenes/tavern-hall-bg.jpg')" }}
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0E141D]/82 via-[#0E141D]/62 to-[#0E141D]/86"
+                    />
+                    <div className="relative z-10">
                     {/* 패업 해금 상태 바 */}
                     {activeBanner.kind === "HEGEMONY" && (
                       <div
@@ -508,6 +521,7 @@ export function RecruitTavernModal({
                         </div>
                       </div>
                     </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -587,64 +601,104 @@ export function RecruitTavernModal({
                 )}
               </div>
 
-              {/* 소환 실행 버튼 6종 (시네마틱 연출 + 20연차 고속 등용!) */}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-                <button
-                  type="button"
-                  disabled={isPending || !activeUnlocked || freeCooldownSec > 0}
-                  onClick={triggerFreeSummon}
-                  className="flex items-center justify-center gap-1.5 rounded-[2px] border border-[#5AA889]/60 bg-[#1B312B] py-2.5 text-xs font-bold text-[#C8F2DF] hover:bg-[#234038] disabled:opacity-45"
-                >
-                  <Gift className="h-4 w-4" />
-                  {!activeUnlocked
-                    ? "패업 잠김"
-                    : freeCooldownSec > 0
-                      ? `무료 (${Math.ceil(freeCooldownSec / 60)}분)`
-                      : "무료 1회"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => triggerSimulatedSummon(false)}
-                  className="flex items-center justify-center gap-1.5 rounded-[2px] border border-[#6E7FA0]/60 bg-[#1F2736] py-2.5 text-xs font-bold text-[#DCE5F5] hover:bg-[#293448]"
-                >
-                  <Wand2 className="h-4 w-4" />
-                  체험 5연차
-                </button>
-                <button
-                  type="button"
-                  onClick={() => triggerSimulatedSummon(true)}
-                  className="flex items-center justify-center gap-1.5 rounded-[2px] border border-purple-400/65 bg-purple-950/60 py-2.5 text-xs font-bold text-purple-100 hover:bg-purple-900/70"
-                >
-                  <Flame className="h-4 w-4 text-amber-300" />
-                  역전 체험
-                </button>
-                <button
-                  type="button"
-                  disabled={isPending || !activeUnlocked}
-                  onClick={() => triggerRealSummon(1)}
-                  className="flex items-center justify-center gap-1.5 rounded-[2px] border border-[#BDA06E]/55 bg-[#1D2530] py-2.5 text-xs font-bold text-[#EFE7D6] hover:border-[#E8CFA0] disabled:opacity-45"
-                >
-                  <Coins className="h-4 w-4 text-[#DFC186]" />
-                  {activeUnlocked ? `1회 (${GACHA_SINGLE_GOLD_COST})` : "🔒 패업 필요"}
-                </button>
-                <button
-                  type="button"
-                  disabled={isPending || !activeUnlocked}
-                  onClick={() => triggerRealSummon(5)}
-                  className="tactics-btn-gold flex items-center justify-center gap-1.5 rounded-[2px] py-2.5 text-xs font-bold disabled:opacity-45"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  {activeUnlocked ? `5연속 (${GACHA_MULTI5_GOLD_COST})` : "🔒 패업 필요"}
-                </button>
-                <button
-                  type="button"
-                  disabled={isPending || !activeUnlocked}
-                  onClick={() => triggerRealSummon(20)}
-                  className="flex items-center justify-center gap-1.5 rounded-[2px] border border-amber-300/80 bg-gradient-to-r from-[#8E2A22] via-[#B45309] to-[#8E2A22] py-2.5 text-xs font-black text-[#FFF7E2] shadow hover:brightness-110 disabled:opacity-45"
-                >
-                  <Flame className="h-4 w-4 text-amber-200" />
-                  {activeUnlocked ? `20연차 (${GACHA_MULTI20_GOLD_COST.toLocaleString()})` : "🔒 패업 필요"}
-                </button>
+              {/* 《삼국지: 천하결전》 정통 등용 CTA 바 (1회 무료/금화 · 5연속 골드 · 20연차 고속) */}
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <button
+                    type="button"
+                    disabled={isPending || !activeUnlocked}
+                    onClick={() => (freeCooldownSec <= 0 ? triggerFreeSummon() : triggerRealSummon(1))}
+                    className={`relative flex flex-col items-center justify-center rounded-[2px] border py-2.5 transition disabled:opacity-45 ${
+                      freeCooldownSec <= 0 && activeUnlocked
+                        ? "border-emerald-400/80 bg-gradient-to-b from-[#1E4739] to-[#132B24] text-emerald-100 shadow-[0_0_16px_rgba(16,185,129,0.22)] hover:brightness-110"
+                        : "border-[#BDA06E]/65 bg-gradient-to-b from-[#232D3A] to-[#171E27] text-[#EFE7D6] hover:border-[#E8CFA0]"
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 text-xs font-black">
+                      {freeCooldownSec <= 0 && activeUnlocked ? (
+                        <Gift className="h-4 w-4 text-emerald-300" />
+                      ) : (
+                        <Coins className="h-4 w-4 text-[#DFC186]" />
+                      )}
+                      {!activeUnlocked
+                        ? "🔒 패업 달성 필요"
+                        : freeCooldownSec <= 0
+                          ? "1회 등용 (무료)"
+                          : "1회 등용"}
+                    </span>
+                    <span className="mt-0.5 font-mono text-[10px] opacity-85">
+                      {!activeUnlocked
+                        ? "패업 해금 후 이용"
+                        : freeCooldownSec <= 0
+                          ? "무료 등용 즉시 사용 가능"
+                          : `금화 ${GACHA_SINGLE_GOLD_COST} · ${Math.ceil(freeCooldownSec / 60)}분 후 무료`}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isPending || !activeUnlocked}
+                    onClick={() => triggerRealSummon(5)}
+                    className="tactics-btn-gold flex flex-col items-center justify-center rounded-[2px] py-2.5 shadow-[0_0_18px_rgba(240,211,149,0.25)] disabled:opacity-45"
+                  >
+                    <span className="flex items-center gap-1.5 text-xs font-black">
+                      <Sparkles className="h-4 w-4" />
+                      {activeUnlocked ? "5회 등용" : "🔒 패업 필요"}
+                    </span>
+                    <span className="mt-0.5 font-mono text-[10px] font-bold opacity-85">
+                      {activeUnlocked ? `금화 ${GACHA_MULTI5_GOLD_COST.toLocaleString()} · 정통 5연차` : "패업 해금 후 이용"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isPending || !activeUnlocked}
+                    onClick={() => triggerRealSummon(20)}
+                    className="flex flex-col items-center justify-center rounded-[2px] border border-amber-300/80 bg-gradient-to-r from-[#8E2A22] via-[#B45309] to-[#8E2A22] py-2.5 text-[#FFF7E2] shadow-[0_0_18px_rgba(217,119,6,0.28)] hover:brightness-110 disabled:opacity-45"
+                  >
+                    <span className="flex items-center gap-1.5 text-xs font-black">
+                      <Flame className="h-4 w-4 text-amber-200" />
+                      {activeUnlocked ? "20회 고속 등용" : "🔒 패업 필요"}
+                    </span>
+                    <span className="mt-0.5 font-mono text-[10px] text-amber-100/90">
+                      {activeUnlocked ? `금화 ${GACHA_MULTI20_GOLD_COST.toLocaleString()} · 5★ 천장 1회 확정` : "패업 해금 후 이용"}
+                    </span>
+                  </button>
+                </div>
+
+                {/* 빠른 등용 토글(快速寻访) + 시뮬레이션 보조 바 */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[#3E4C5C]/70 bg-[#121821] px-3 py-1.5 text-[11px]">
+                  <label className="flex cursor-pointer items-center gap-2 font-bold text-[#EFE7D6]">
+                    <input
+                      type="checkbox"
+                      checked={fastMode}
+                      onChange={(e) => {
+                        soundEngine.playClick();
+                        setFastMode(e.target.checked);
+                      }}
+                      className="h-3.5 w-3.5 accent-[#DFC186]"
+                    />
+                    <span>⚡ 빠른 등용 (연출 스킵 · 결과 즉시 확인)</span>
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => triggerSimulatedSummon(false)}
+                      className="inline-flex items-center gap-1 rounded-[2px] border border-[#5B6D88]/65 bg-[#1B2331] px-2.5 py-1 text-[10.5px] font-bold text-[#DCE5F5] hover:border-[#DFC186]"
+                    >
+                      <Wand2 className="h-3 w-3" />
+                      체험 5연차
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => triggerSimulatedSummon(true)}
+                      className="inline-flex items-center gap-1 rounded-[2px] border border-purple-400/60 bg-purple-950/55 px-2.5 py-1 text-[10.5px] font-bold text-purple-100 hover:bg-purple-900/70"
+                    >
+                      <Flame className="h-3 w-3 text-amber-300" />
+                      역전 체험
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {/* 천하결전 공식 S1 패업 한정 카드팩 6종 · 20회 5성 천장 */}

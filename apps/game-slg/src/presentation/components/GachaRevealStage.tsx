@@ -46,6 +46,7 @@ interface GachaRevealStageProps {
   readonly isSimulation: boolean;
   readonly onDone: () => void;
   readonly forceFakeOut?: boolean;
+  readonly fastMode?: boolean;
   readonly remainToPity?: number;
   readonly onPullAgain?: () => void;
 }
@@ -61,6 +62,7 @@ export function GachaRevealStage({
   isSimulation,
   onDone,
   forceFakeOut = false,
+  fastMode = false,
   remainToPity,
   onPullAgain,
 }: GachaRevealStageProps) {
@@ -69,6 +71,7 @@ export function GachaRevealStage({
   const fiveStarItems = useMemo(() => items.filter((i) => i.general.rarity >= 5), [items]);
 
   const [phase, setPhase] = useState<RevealPhase>(() => {
+    if (fastMode) return "BOARD";
     if (typeof window !== "undefined" && !hasFiveStar) {
       try {
         const raw = window.localStorage.getItem("posmul_slg_ui_options_v1");

@@ -15,7 +15,17 @@ interface GachaBannerSidebarProps {
   readonly completedChronicleIds: ReadonlySet<string>;
   readonly chronicleById: ReadonlyMap<string, ChronicleEvaluation>;
   readonly unlockedHegemonyCount: number;
+  readonly freeCooldownSec?: number;
   readonly onSelectBanner: (id: GachaBannerId) => void;
+}
+
+function formatShortCooldown(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (hrs > 0) return `${hrs}시간 ${String(mins).padStart(2, "0")}분 후 무료`;
+  return `${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")} 후 무료`;
 }
 
 /** 주점 좌측 8대 뽑기팩 선택 사이드바 (상시 3종 + 패업 1~5장 단계별 해금팩 5종) */
@@ -26,6 +36,7 @@ export function GachaBannerSidebar({
   completedChronicleIds,
   chronicleById,
   unlockedHegemonyCount,
+  freeCooldownSec,
   onSelectBanner,
 }: GachaBannerSidebarProps) {
   return (
@@ -41,6 +52,7 @@ export function GachaBannerSidebar({
             selected={selectedBannerId === b.id}
             unlocked
             chronicle={null}
+            freeCooldownSec={freeCooldownSec}
             onSelect={() => onSelectBanner(b.id)}
           />
         ))}
@@ -77,12 +89,14 @@ function BannerListItem({
   selected,
   unlocked,
   chronicle,
+  freeCooldownSec,
   onSelect,
 }: {
   readonly banner: GachaBannerConfig;
   readonly selected: boolean;
   readonly unlocked: boolean;
   readonly chronicle: ChronicleEvaluation | null;
+  readonly freeCooldownSec?: number;
   readonly onSelect: () => void;
 }) {
   const pct =
@@ -115,6 +129,17 @@ function BannerListItem({
         >
           {banner.badge}
         </span>
+        {banner.kind === "PERMANENT" && typeof freeCooldownSec === "number" && (
+          <span
+            className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[9.5px] font-bold ${
+              freeCooldownSec <= 0
+                ? "border-emerald-400/75 bg-emerald-950/75 text-emerald-200"
+                : "border-[#536478]/70 bg-[#111720] text-[#9EB0C4]"
+            }`}
+          >
+            {freeCooldownSec <= 0 ? "무료 가능" : formatShortCooldown(freeCooldownSec)}
+          </span>
+        )}
         {banner.kind === "HEGEMONY" && (
           <span
             className={`inline-flex items-center gap-0.5 text-[10px] font-bold ${
