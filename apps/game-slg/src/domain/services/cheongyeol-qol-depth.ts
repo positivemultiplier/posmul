@@ -186,3 +186,166 @@ export function buildAutoPaveRouteSummary(params: {
     badgeLabel,
   };
 }
+
+export interface AutoPaveWaypoint {
+  readonly q: number;
+  readonly r: number;
+  readonly stepIndex: number;
+}
+
+export interface AutoPaveWaypointPlan {
+  readonly waypoints: ReadonlyArray<AutoPaveWaypoint>;
+  readonly totalSteps: number;
+  readonly truncated: boolean;
+  readonly previewLabel: string;
+}
+
+/**
+ * 원거리 타일 자동 길뚫기(自动铺路) 최단 경유 좌표 시퀀스 생성
+ */
+export function buildAutoPaveWaypoints(params: {
+  readonly fromQ: number;
+  readonly fromR: number;
+  readonly targetQ: number;
+  readonly targetR: number;
+  readonly maxSteps?: number;
+}): AutoPaveWaypointPlan {
+  const { fromQ, fromR, targetQ, targetR, maxSteps = 5 } = params;
+  const totalSteps = Math.max(0, Math.abs(targetQ - fromQ) + Math.abs(targetR - fromR));
+  if (totalSteps === 0) {
+    return {
+      waypoints: [],
+      totalSteps: 0,
+      truncated: false,
+      previewLabel: `(${targetQ},${targetR})`,
+    };
+  }
+
+  const limit = Math.max(1, Math.min(totalSteps, maxSteps));
+  const waypoints: AutoPaveWaypoint[] = [];
+  let curQ = fromQ;
+  let curR = fromR;
+  for (let i = 1; i <= limit; i += 1) {
+    const dq = targetQ - curQ;
+    const dr = targetR - curR;
+    if (Math.abs(dq) >= Math.abs(dr) && dq !== 0) {
+      curQ += Math.sign(dq);
+    } else if (dr !== 0) {
+      curR += Math.sign(dr);
+    }
+    waypoints.push({ q: curQ, r: curR, stepIndex: i });
+  }
+
+  const truncated = totalSteps > limit;
+  const previewCoords = waypoints.slice(0, 3).map((w) => `(${w.q},${w.r})`).join(" → ");
+  const previewLabel = truncated
+    ? `${previewCoords} … 총 ${totalSteps}칸`
+    : waypoints.map((w) => `(${w.q},${w.r})`).join(" → ");
+
+  return {
+    waypoints,
+    totalSteps,
+    truncated,
+    previewLabel,
+  };
+}
+
+export interface BattleReportDiagnosis {
+  readonly grade: "압승 (S)" | "우세 승 (A)" | "신승 (B)" | "접전 (C)" | "전손 주의 (D)";
+  readonly tone: "emerald" | "sky" | "amber" | "rose";
+  readonly exchangeRatio: number;
+  readonly causeLabel: string;
+  readonly recommendation: string;
+  readonly actionKind: "OPEN_SQUAD_TRAINING" | "AUTO_REPLENISH" | "KEEP_PUSHING";
+  readonly actionLabel: string;
+}
+
+/**
+ * 《삼국지: 천하결전》 전보 자동 진단 (战报自动分析)
+ * - 승패·교환비·상성 키워드를 1초 판독해 원인 진단 및 다음 행동 추천
+ */
+export function diagnoseBattleReport(params: {
+  readonly outcome: "VICTORY" | "DRAW" | "DEFEAT" | string;
+  readonly attackerLosses: number;
+  readonly defenderLosses: number;
+  readonly summary: string;
+}): BattleReportDiagnosis {
+  const { outcome, attackerLosses, defenderLosses, summary } = params;
+  const safeAtk = Math.max(1, attackerLosses);
+  const exchangeRatio = Number((defenderLosses / safeAtk).toFixed(2));
+  const hasCounterPenalty = /역상성|상성 불리|불리/.test(summary);
+  const hasCounterAdvantage = /상성 우위|상성 적중|유리/.test(summary);
+
+  if (outcome === "DEFEAT" || exchangeRatio < 0.75) {
+    return {
+      grade: "전손 주의 (D)",
+      tone: "rose",
+      exchangeRatio,
+      causeLabel: hasCounterPenalty
+        ? "병종 역상성 페널티 및 전력 열세"
+        : "수비군 대비 병력·무장 레벨 열세",
+      recommendation:
+        "수비 편제의 약점 병종으로 전환하거나, 군영 [육성 → 무손실 치환]으로 고레벨 무장을 투입한 뒤 재도전하세요.",
+      actionKind: "OPEN_SQUAD_TRAINING",
+      actionLabel: "군영 · 무손실 치환 열기",
+    };
+  }
+
+  if (outcome === "DRAW") {
+    return {
+      grade: "접전 (C)",
+      tone: "amber",
+      exchangeRatio,
+      causeLabel: hasCounterPenalty
+        ? "병종 상성 불리로 결정타 부족"
+        : "전력 비등 · 8턴 내 결판 미달",
+      recommendation:
+        "좌측 [⚡ 일괄 보충]으로 만병 복구 후 2차 후속 출진하거나, 전법·진형 시너지를 맞춰 돌파하세요.",
+      actionKind: "AUTO_REPLENISH",
+      actionLabel: "군영 · 병종/진형 보강",
+    };
+  }
+
+  if (exchangeRatio >= 2.0) {
+    return {
+      grade: "압승 (S)",
+      tone: "emerald",
+      exchangeRatio,
+      causeLabel: hasCounterAdvantage
+        ? "병종 상성 우위 적중 · 최소 피해 완승"
+        : "압도적 화력 · 저손실 개척 성공",
+      recommendation:
+        "교환비가 매우 우수합니다. 동일 편성으로 상위 +1레벨 자원지 또는 자동 길뚫기 연속 개척을 추천합니다.",
+      actionKind: "KEEP_PUSHING",
+      actionLabel: "군영 편성 확인",
+    };
+  }
+
+  if (exchangeRatio >= 1.25) {
+    return {
+      grade: "우세 승 (A)",
+      tone: "sky",
+      exchangeRatio,
+      causeLabel: hasCounterAdvantage
+        ? "상성 우위 기반 안정적 승리"
+        : "전력 우위 확보 · 표준 개척 손실",
+      recommendation:
+        "안정적인 승리입니다. [⚡ 일괄 보충]으로 병력을 채운 뒤 인접 고레벨 타일로 확장하세요.",
+      actionKind: "KEEP_PUSHING",
+      actionLabel: "군영 편성 확인",
+    };
+  }
+
+  return {
+    grade: "신승 (B)",
+    tone: "amber",
+    exchangeRatio,
+    causeLabel: hasCounterPenalty
+      ? "승리했으나 병종 역상성으로 손실 과다"
+      : "승리했으나 아군 병력 소모 과다 (교환비 1.25 미만)",
+    recommendation:
+      "병종 상성을 맞추거나 군영 [육성 → 무손실 치환]으로 주력 무장 레벨을 올려 교환비를 1.5:1 이상으로 개선하세요.",
+    actionKind: "OPEN_SQUAD_TRAINING",
+    actionLabel: "군영 · 무손실 치환 열기",
+  };
+}

@@ -319,6 +319,7 @@ import {
   type ProfessionFieldSkillId,
 } from "@/domain/services/profession-field-skills";
 import {
+  buildAutoPaveWaypoints,
   planAutoReplenishAllSquads,
   swapGeneralLevelsZeroLoss,
 } from "@/domain/services/cheongyeol-qol-depth";
@@ -5307,6 +5308,36 @@ export function GameViewportClient({
                 r,
                 false,
                 `(${q}, ${r}) 행군 출진했습니다.`,
+                () => setSelectedCoord(null)
+              );
+            }}
+            onStartAutoPave={(squadId, q, r) => {
+              const pavePlan = buildAutoPaveWaypoints({
+                fromQ: relocationState.homeCoord.q,
+                fromR: relocationState.homeCoord.r,
+                targetQ: q,
+                targetR: r,
+                maxSteps: 5,
+              });
+              const nowMs = Date.now();
+              setLocalFloatingTexts((curr) => [
+                ...curr.filter((ft) => ft.endMs > nowMs),
+                {
+                  id: `autopave-${nowMs}`,
+                  q,
+                  r,
+                  text: `🛤️ 자동 길뚫기 ${pavePlan.totalSteps}칸 출진!`,
+                  color: "#67E8F9",
+                  startMs: nowMs,
+                  endMs: nowMs + 2600,
+                },
+              ]);
+              dispatchUnifiedMarch(
+                squadId,
+                q,
+                r,
+                true,
+                `🛤️ 자동 길뚫기 출진! 경로 ${pavePlan.previewLabel} → (${q}, ${r}) 점령 개시`,
                 () => setSelectedCoord(null)
               );
             }}

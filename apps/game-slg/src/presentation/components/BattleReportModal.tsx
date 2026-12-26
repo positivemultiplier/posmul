@@ -7,6 +7,7 @@ import type {
   CityEntity,
   GeneralEntity,
 } from "@/domain/entities/game-models";
+import { diagnoseBattleReport } from "@/domain/services/cheongyeol-qol-depth";
 import { soundEngine } from "../assets/sound-engine";
 import { BattleWarReportView } from "./BattleWarReportView";
 
@@ -15,6 +16,7 @@ interface BattleReportModalProps {
   readonly generals?: ReadonlyArray<GeneralEntity>;
   readonly cities?: ReadonlyArray<CityEntity>;
   readonly onShareReportToAllianceChat?: (report: BattleReportEntity) => void;
+  readonly onOpenSquadTraining?: () => void;
   readonly onClose: () => void;
 }
 
@@ -27,6 +29,7 @@ export function BattleReportModal({
   generals = [],
   cities = [],
   onShareReportToAllianceChat,
+  onOpenSquadTraining,
   onClose,
 }: BattleReportModalProps) {
   const [selectedId, setSelectedId] = useState<string>(reports[0]?.id ?? "");
@@ -124,6 +127,28 @@ export function BattleReportModal({
               const exchangeRatio = (
                 selected.defenderLosses / Math.max(1, selected.attackerLosses)
               ).toFixed(2);
+              const diagnosis = diagnoseBattleReport({
+                outcome: selected.outcome,
+                attackerLosses: selected.attackerLosses,
+                defenderLosses: selected.defenderLosses,
+                summary: selected.summary,
+              });
+              const diagBorder =
+                diagnosis.tone === "emerald"
+                  ? "border-emerald-400/45 bg-emerald-950/30"
+                  : diagnosis.tone === "sky"
+                    ? "border-sky-400/45 bg-sky-950/30"
+                    : diagnosis.tone === "amber"
+                      ? "border-amber-400/45 bg-amber-950/30"
+                      : "border-rose-400/50 bg-rose-950/35";
+              const diagBadge =
+                diagnosis.tone === "emerald"
+                  ? "bg-emerald-500/25 text-emerald-200 border-emerald-400/50"
+                  : diagnosis.tone === "sky"
+                    ? "bg-sky-500/25 text-sky-200 border-sky-400/50"
+                    : diagnosis.tone === "amber"
+                      ? "bg-amber-500/25 text-amber-200 border-amber-400/50"
+                      : "bg-rose-500/25 text-rose-200 border-rose-400/50";
               return (
                 <div className="min-h-0 space-y-2 overflow-y-auto pr-1 lg:col-span-9 lg:max-h-[76vh]">
                   {/* 삼국지: 천하결전 스타일 1초 판독 아군 vs 적군 교환비 비교 스트립 */}
@@ -149,6 +174,36 @@ export function BattleReportModal({
                         style={{ width: `${Math.max(4, 100 - Math.max(4, Math.min(96, dealSharePct)))}%` }}
                       />
                     </div>
+                  </div>
+
+                  {/* Sprint 33: 전보 자동 진단 & 편성 최적화 제안 (战报自动分析) */}
+                  <div className={`flex flex-wrap items-center justify-between gap-2 rounded-[2px] border px-3 py-2 text-[11px] ${diagBorder}`}>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-black text-[#FFF1C9]">🧠 전보 자동 진단</span>
+                        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${diagBadge}`}>
+                          {diagnosis.grade}
+                        </span>
+                        <span className="text-[10.5px] font-bold text-[#DCE6F2]">
+                          원인: {diagnosis.causeLabel}
+                        </span>
+                      </div>
+                      <p className="text-[10.5px] leading-snug text-[#CBD7E6]">
+                        💡 {diagnosis.recommendation}
+                      </p>
+                    </div>
+                    {onOpenSquadTraining && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          onOpenSquadTraining();
+                        }}
+                        className="shrink-0 rounded border border-amber-300/65 bg-amber-900/75 px-2.5 py-1 text-[10.5px] font-black text-amber-100 transition hover:bg-amber-800/90"
+                      >
+                        ⚔️ {diagnosis.actionLabel}
+                      </button>
+                    )}
                   </div>
 
                   {onShareReportToAllianceChat && (

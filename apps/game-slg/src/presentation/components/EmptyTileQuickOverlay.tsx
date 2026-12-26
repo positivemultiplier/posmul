@@ -74,6 +74,7 @@ interface EmptyTileQuickOverlayProps {
   readonly hybridSupplyDistance?: number | null;
   readonly onOccupyTile: (squadId: string, q: number, r: number) => void;
   readonly onMarchTile: (squadId: string, q: number, r: number) => void;
+  readonly onStartAutoPave?: (squadId: string, q: number, r: number) => void;
   readonly onStartPlot: (q: number, r: number) => void;
   readonly onScoutTile?: (q: number, r: number) => void;
   readonly onOpenFullDetail: () => void;
@@ -104,6 +105,7 @@ export function EmptyTileQuickOverlay({
   hybridSupplyDistance = null,
   onOccupyTile,
   onMarchTile,
+  onStartAutoPave,
   onStartPlot,
   onScoutTile,
   onOpenFullDetail,
@@ -351,8 +353,21 @@ export function EmptyTileQuickOverlay({
             </div>
 
             {autoPaveSummary && (
-              <div className="rounded-[2px] border border-cyan-400/40 bg-cyan-950/50 px-2 py-1 text-[10.5px] font-bold text-cyan-200">
-                🛤️ {autoPaveSummary.badgeLabel}
+              <div className="flex items-center justify-between gap-2 rounded-[2px] border border-cyan-400/40 bg-cyan-950/50 px-2 py-1 text-[10.5px] font-bold text-cyan-200">
+                <span className="min-w-0 flex-1">🛤️ {autoPaveSummary.badgeLabel}</span>
+                {onStartAutoPave && activeSquad && (
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onStartAutoPave(activeSquad.id, tile.q, tile.r);
+                    }}
+                    className="shrink-0 rounded border border-cyan-300/75 bg-cyan-800/80 px-2 py-0.5 text-[10px] font-black text-white transition hover:bg-cyan-700 disabled:opacity-50"
+                  >
+                    자동 길뚫기 실행
+                  </button>
+                )}
               </div>
             )}
 

@@ -1,10 +1,12 @@
 import {
   buildAutoPaveRouteSummary,
+  buildAutoPaveWaypoints,
+  diagnoseBattleReport,
   planAutoReplenishAllSquads,
   swapGeneralLevelsZeroLoss,
 } from "@/domain/services/cheongyeol-qol-depth";
 
-describe("cheongyeol-qol-depth (천하결전 3대 감부 편의성·깊이)", () => {
+describe("cheongyeol-qol-depth (천하결전 감부 편의성·깊이)", () => {
   it("원클릭 일괄 보충이 IDLE 부대의 부족 병력을 예비병에서 정확히 충원한다", () => {
     const plan = planAutoReplenishAllSquads(
       [
@@ -51,5 +53,38 @@ describe("cheongyeol-qol-depth (천하결전 3대 감부 편의성·깊이)", ()
     expect(route.distanceSteps).toBe(4);
     expect(route.freeStaminaSteps).toBe(3); // 3 intermediate tiles overwhelmed -> 0 stamina
     expect(route.totalStaminaCost).toBe(20); // only final tile costs 20
+  });
+
+  it("자동 길뚫기 경유지 생성기가 최단 경로와 maxSteps 절단을 정확히 계산한다", () => {
+    const shortPlan = buildAutoPaveWaypoints({ fromQ: 10, fromR: 10, targetQ: 12, targetR: 11, maxSteps: 5 });
+    expect(shortPlan.totalSteps).toBe(3);
+    expect(shortPlan.truncated).toBe(false);
+    expect(shortPlan.waypoints[shortPlan.waypoints.length - 1]).toEqual({ q: 12, r: 11, stepIndex: 3 });
+
+    const longPlan = buildAutoPaveWaypoints({ fromQ: 10, fromR: 10, targetQ: 20, targetR: 10, maxSteps: 5 });
+    expect(longPlan.totalSteps).toBe(10);
+    expect(longPlan.truncated).toBe(true);
+    expect(longPlan.waypoints).toHaveLength(5);
+  });
+
+  it("전보 자동 진단이 압승·신승·패배(역상성) 케이스별 등급과 행동 제안을 정확히 분류한다", () => {
+    const winS = diagnoseBattleReport({
+      outcome: "VICTORY",
+      attackerLosses: 120,
+      defenderLosses: 600,
+      summary: "병종 상성 우위 적중! 자원지 점령 성공",
+    });
+    expect(winS.grade).toBe("압승 (S)");
+    expect(winS.actionKind).toBe("KEEP_PUSHING");
+
+    const defeat = diagnoseBattleReport({
+      outcome: "DEFEAT",
+      attackerLosses: 800,
+      defenderLosses: 300,
+      summary: "기병 대 창병 역상성 페널티로 패배",
+    });
+    expect(defeat.grade).toBe("전손 주의 (D)");
+    expect(defeat.causeLabel).toContain("역상성");
+    expect(defeat.actionKind).toBe("OPEN_SQUAD_TRAINING");
   });
 });

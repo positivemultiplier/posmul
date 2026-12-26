@@ -706,6 +706,7 @@ export function GameModalLayer({
           generals={snapshot.allGenerals}
           cities={snapshot.cities}
           onShareReportToAllianceChat={onShareReportToAllianceChat}
+          onOpenSquadTraining={() => onSwitchModal?.("SQUAD", "TRAINING")}
           onClose={onCloseModal}
         />
       )}
