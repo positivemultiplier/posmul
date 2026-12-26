@@ -466,7 +466,7 @@ export function renderHybridSpriteLayer(
       groundY: quad.south.y,
       tileCenterY: (quad.north.y + quad.south.y) * 0.5,
       widthPx,
-      heightPx: widthPx * 0.86,
+      heightPx: widthPx * 0.78,
       anchorY: 0.855,
       assetId: "GATE",
       footprintQuad: quad,
@@ -1070,8 +1070,7 @@ export function renderHybridSpriteLayer(
             : st.kind === "CHEVAUX" || st.kind === "AMBUSH_TRAP" || st.kind === "FIRE_ZONE"
               ? 0.96
               : 1.0;
-      const heightRatio =
-        st.kind === "ARROW_TOWER" || st.kind === "VANGUARD_BANNER" ? 0.9 : 0.82;
+      const heightRatio = st.kind === "VANGUARD_BANNER" ? 0.9 : 0.82;
       const anchorRatio = st.kind === "ARROW_TOWER" || st.kind === "VANGUARD_BANNER" ? 0.88 : 0.87;
       const w = tileW * widthScale;
       const h = w * heightRatio;
