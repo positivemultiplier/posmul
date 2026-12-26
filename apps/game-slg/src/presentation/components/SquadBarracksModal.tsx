@@ -28,6 +28,7 @@ import { CafeDeckMatcherBar } from "./CafeDeckMatcherBar";
 import { CombatGlossaryDrawer } from "./CombatGlossaryDrawer";
 import { EquipmentSlotBadges } from "./EquipmentSlotBadges";
 import { FormationStagePanel } from "./FormationStagePanel";
+import { SquadAdvancedTroopBar } from "./SquadAdvancedTroopBar";
 import { GeneralStatAllocationPanel } from "./GeneralStatAllocationPanel";
 import { GeneralTrainingPanel } from "./GeneralTrainingPanel";
 import { HeroAndTacticsCodex } from "./HeroAndTacticsCodex";
@@ -69,8 +70,6 @@ interface SquadBarracksModalProps {
   readonly onGoSelectTarget?: () => void;
   readonly onClose: () => void;
 }
-
-const TROOP_OPTIONS: TroopType[] = ["CAVALRY", "SHIELD", "ARCHER", "SPEAR", "SIEGE"];
 
 /**
  * AAA 삼국지 SLG 정통 부대 편성('전체보기') 모달
@@ -537,9 +536,9 @@ export function SquadBarracksModal({
                   {/* 천하결전 공식 10레벨 자유 속성 배분(+10pt) + 야간/심야 전투 보호 */}
                   <GeneralStatAllocationPanel commander={slotGenerals[0] ?? null} />
 
-                  {/* 병력·공급(사기) 바 + 원형 활성화 엠블럼 2개 */}
-                  <div className="grid grid-cols-1 gap-3 border-y border-[#4A5B6E]/45 py-2.5 sm:grid-cols-12 sm:items-center">
-                    <div className="space-y-1.5 sm:col-span-7">
+                  {/* 병력 슬라이더 + 전투력 프리뷰 */}
+                  <div className="border-y border-[#4A5B6E]/45 py-2.5">
+                    <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-[#B6C3D1]">병력</span>
                         <div className="flex items-center gap-1.5">
@@ -576,12 +575,6 @@ export function SquadBarracksModal({
                         onChange={(e) => setAssignTroops(Number(e.target.value))}
                         className="h-2 w-full cursor-pointer accent-[#DFC186]"
                       />
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-[#9EB0C4]">
-                          공급(사기) · 예비병 {player.reserveTroops.toLocaleString()}
-                        </span>
-                        <span className="font-mono text-[#DFC186]">100/100</span>
-                      </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#DFC186]/35 bg-[#121822] px-2.5 py-1 font-mono text-[10.5px]">
                         <span className="text-sky-200">
                           ⚔️ <strong className="text-white">{liveCombatPreview.effectivePower.toLocaleString()}</strong>
@@ -589,63 +582,24 @@ export function SquadBarracksModal({
                         <span className="text-rose-200">
                           💀 <strong className="text-rose-100">{liveCombatPreview.lossRange}</strong>
                         </span>
+                        <span className="text-slate-300">
+                          예비병 <strong className="text-amber-200">{player.reserveTroops.toLocaleString()}</strong>
+                        </span>
                         <span className="text-emerald-300">
                           COST {liveCombatPreview.totalCost}/19
                         </span>
                       </div>
                     </div>
-
-                    {/* 원형 황금 엠블럼 2개 + 병종 선택 */}
-                    <div className="flex items-center justify-around gap-2 border-l border-[#4A5B6E]/40 pl-2 sm:col-span-5">
-                      <div className="flex items-center gap-1.5">
-                        <div className="flex h-9 w-9 items-center justify-center rounded-full border border-[#DFC186] bg-[#2D2A1F] text-[#F0D395] shadow">
-                          <Swords className="h-4 w-4" />
-                        </div>
-                        <div className="text-[11px]">
-                          <p className="font-bold text-[#EFE7D6]">{TROOP_LABELS[troopType]}</p>
-                          <p className="text-[10px] text-[#DFC186]">활성화</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <div
-                          className={`flex h-9 w-9 items-center justify-center rounded-full border shadow ${activeSynergies.length > 0
-                            ? "border-[#DFC186] bg-[#2D2A1F] text-[#F0D395]"
-                            : "border-[#4E5E70] bg-[#1A222C] text-[#7D8E9E]"
-                            }`}
-                        >
-                          <Sparkles className="h-4 w-4" />
-                        </div>
-                        <div className="text-[11px]">
-                          <p className="font-bold text-[#EFE7D6]">
-                            {activeSynergies[0]?.title.slice(0, 6) ?? "인연 대기"}
-                          </p>
-                          <p className="text-[10px] text-[#DFC186]">
-                            {activeSynergies.length > 0 ? `${activeSynergies.length}종 활성화` : "미발동"}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
                   </div>
 
-                  {/* 병종 5종 슬림 전환 바 */}
-                  <div className="grid grid-cols-5 gap-1">
-                    {TROOP_OPTIONS.map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playClick();
-                          setTroopType(t);
-                        }}
-                        className={`rounded-[2px] border py-1 text-[11px] font-semibold transition ${troopType === t
-                          ? "border-[#E8CFA0] bg-[#DFC186]/20 text-[#FFF7E2]"
-                          : "border-[#465567]/60 bg-[#182029] text-[#A2B1C2] hover:border-[#BDA06E]/50"
-                          }`}
-                      >
-                        {TROOP_LABELS[t]}
-                      </button>
-                    ))}
-                  </div>
+                  {/* Sprint 49: 천하결전 정통 공급 게이지 + (진)/(인) 원형 엠블럼 + 5병종 & 고급 병종 2종 칩 */}
+                  <SquadAdvancedTroopBar
+                    troopType={troopType}
+                    slotGenerals={slotGenerals}
+                    activeSynergyCount={activeSynergies.length}
+                    activeSynergyTitle={activeSynergies[0]?.title ?? null}
+                    onChangeTroopType={setTroopType}
+                  />
 
                   {/* 3인 부대 종합 시너지 & 부장 추천 코칭 보드 */}
                   <SquadSynergyBoard
