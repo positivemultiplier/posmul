@@ -26,6 +26,18 @@ import {
   RECOMMENDED_GENERAL_LEVEL_BY_TILE,
   TACTIC_TRIGGER_ORDER,
 } from "../domain/services/cheongyeol-combat-glossary";
+import {
+  getYanwuMatchScorePoints,
+  resolveYanwuPrediction,
+  YANWU_BROCADE_OPTIONS,
+  YANWU_INITIAL_PREDICTION_COINS,
+} from "../domain/services/cheongyeol-arena-merit-weather";
+import {
+  dispatchSwornAllySquad,
+  evaluateLandDevelopmentEligibility,
+  evaluateNationFoundingEligibility,
+  getSwornLevelBenefits,
+} from "../domain/services/cheongyeol-alliance-buildings";
 import type { HexTileEntity, PlayerGeneralEntity } from "../domain/entities/game-models";
 
 describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
@@ -253,5 +265,29 @@ describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
     expect(evaluateTwoStageNightPhase(1).stage).toBe("NIGHT_STAGE_1");
     expect(evaluateTwoStageNightPhase(4).stage).toBe("NIGHT_STAGE_2");
     expect(evaluateTwoStageNightPhase(14).stage).toBe("DAY");
+  });
+
+  it("Sprint 45: 카페 #1032 연무 점수·예측 주화, #1073 5인 결의 오프라인 대체출격, #1513 토지개발·건국이 정확하다", () => {
+    expect(getYanwuMatchScorePoints(3, 0)).toBe(10);
+    expect(getYanwuMatchScorePoints(2, 1)).toBe(9);
+    expect(getYanwuMatchScorePoints(1, 2)).toBe(1);
+    expect(getYanwuMatchScorePoints(0, 3)).toBe(0);
+    expect(YANWU_BROCADE_OPTIONS).toHaveLength(3);
+    expect(YANWU_INITIAL_PREDICTION_COINS).toBe(6000);
+    const winPred = resolveYanwuPrediction({ currentCoins: 6000, stake: 1000, didWin: true });
+    expect(winPred.nextCoins).toBe(6500);
+    const losePred = resolveYanwuPrediction({ currentCoins: 6000, stake: 1000, didWin: false });
+    expect(losePred.nextCoins).toBe(5700);
+
+    expect(getSwornLevelBenefits(3).weeklyQuota).toBe(4);
+    expect(dispatchSwornAllySquad({ offlineMinutes: 10, primarySquadStatus: "IDLE", secondarySquadStatus: "IDLE" }).ok).toBe(false);
+    const fallback = dispatchSwornAllySquad({ offlineMinutes: 20, primarySquadStatus: "WOUNDED", secondarySquadStatus: "IDLE" });
+    expect(fallback.ok).toBe(true);
+    expect(fallback.dispatchedSlot).toBe(2);
+
+    expect(evaluateLandDevelopmentEligibility(3).targetLevel).toBe(7);
+    expect(evaluateLandDevelopmentEligibility(5).targetLevel).toBe(8);
+    expect(evaluateLandDevelopmentEligibility(6).eligible).toBe(false);
+    expect(evaluateNationFoundingEligibility({ ownsCapitalCity: true, allianceLevel: 3 }).policyTier).toBe("국책");
   });
 });

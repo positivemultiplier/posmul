@@ -214,3 +214,143 @@ export function computeAllianceCityBuildingBuffs(
     luoyangAltarActive: set.has("ALTAR"),
   };
 }
+
+/** #1073 공식 5인 결의(소규모 협동) · 오프라인 2부대 위탁 동원 규칙 */
+export const SWORN_BROTHERHOOD_MAX_MEMBERS = 5;
+export const SWORN_OFFLINE_ACTIVATION_MINUTES = 15;
+export const SWORN_WEEKLY_FRIENDSHIP_CAPS = {
+  allianceContribution: 2500,
+  pvpKills: 2500,
+  timeElapsed: 5000,
+} as const;
+
+export interface SwornLevelBenefit {
+  readonly level: 1 | 2 | 3;
+  readonly weeklyQuota: number;
+  readonly unlockedFeatures: ReadonlyArray<string>;
+}
+
+export function getSwornLevelBenefits(level: 1 | 2 | 3): SwornLevelBenefit {
+  if (level === 1) {
+    return {
+      level: 1,
+      weeklyQuota: 3,
+      unlockedFeatures: ["결의 토벌 공조 (주간 3회)", "공성 주둔지 결의 집결 공조 (주간 3회)"],
+    };
+  }
+  if (level === 2) {
+    return {
+      level: 2,
+      weeklyQuota: 3,
+      unlockedFeatures: [
+        "결의 토벌 · 공성 집결 공조 (주간 3회)",
+        "반란군 영지 결의 숙청 공조 (주간 3회)",
+        "동맹 주둔지 결의 집결 공조 (주간 3회)",
+      ],
+    };
+  }
+  return {
+    level: 3,
+    weeklyQuota: 4,
+    unlockedFeatures: [
+      "결의 토벌 · 공성 집결 공조 (주간 4회 · +1)",
+      "반란군 숙청 · 동맹 주둔지 집결 공조 (주간 4회 · +1)",
+    ],
+  };
+}
+
+export type SwornSquadAvailability = "IDLE" | "MARCHING" | "WOUNDED" | "FIGHTING";
+
+export interface SwornDispatchResult {
+  readonly ok: boolean;
+  readonly dispatchedSlot: 1 | 2 | null;
+  readonly reason: string;
+}
+
+/**
+ * #1073 오프라인 결의 부대 동원 판정:
+ * - 로그아웃 15분 경과 후 위탁 활성화
+ * - 1번 공조 부대가 전투·중상·행군 중이면 자동으로 2번 공조 부대 대체 출격
+ */
+export function dispatchSwornAllySquad(params: {
+  readonly offlineMinutes: number;
+  readonly primarySquadStatus: SwornSquadAvailability;
+  readonly secondarySquadStatus: SwornSquadAvailability;
+}): SwornDispatchResult {
+  if (params.offlineMinutes < SWORN_OFFLINE_ACTIVATION_MINUTES) {
+    return {
+      ok: false,
+      dispatchedSlot: null,
+      reason: `오프라인 ${SWORN_OFFLINE_ACTIVATION_MINUTES}분 경과 후 동원 가능 (현재 ${Math.max(0, Math.floor(params.offlineMinutes))}분)`,
+    };
+  }
+  if (params.primarySquadStatus === "IDLE") {
+    return {
+      ok: true,
+      dispatchedSlot: 1,
+      reason: "1번 공조 부대 즉시 출격 완료",
+    };
+  }
+  if (params.secondarySquadStatus === "IDLE") {
+    return {
+      ok: true,
+      dispatchedSlot: 2,
+      reason: `1번 부대(${params.primarySquadStatus}) 대기 불가 → 2번 공조 부대 자동 대체 출격`,
+    };
+  }
+  return {
+    ok: false,
+    dispatchedSlot: null,
+    reason: "1·2번 공조 부대 모두 전투·중상·행군 중이라 동원할 수 없습니다.",
+  };
+}
+
+/** #1513 패업 [연합군 집결] 토지 개발 규칙: Lv.2~3 → Lv.7 / Lv.4~5 → Lv.8 (건설 5분) */
+export function evaluateLandDevelopmentEligibility(tileLevel: number): {
+  readonly eligible: boolean;
+  readonly targetLevel: number | null;
+  readonly buildMinutes: number;
+  readonly label: string;
+} {
+  if (tileLevel === 2 || tileLevel === 3) {
+    return {
+      eligible: true,
+      targetLevel: 7,
+      buildMinutes: 5,
+      label: `Lv.${tileLevel} → Lv.7 개발 가능 (수비군 승리 · 건설 5분)`,
+    };
+  }
+  if (tileLevel === 4 || tileLevel === 5) {
+    return {
+      eligible: true,
+      targetLevel: 8,
+      buildMinutes: 5,
+      label: `Lv.${tileLevel} → Lv.8 개발 가능 (수비군 승리 · 건설 5분)`,
+    };
+  }
+  return {
+    eligible: false,
+    targetLevel: null,
+    buildMinutes: 0,
+    label: "토지 개발은 점령한 Lv.2~5 토지에서만 가능합니다.",
+  };
+}
+
+/** #1513 건국 규칙: 시작 지역 주부 점령 + 동맹 Lv.3 → 계책이 국책으로 승격 */
+export function evaluateNationFoundingEligibility(params: {
+  readonly ownsCapitalCity: boolean;
+  readonly allianceLevel: number;
+}): {
+  readonly eligible: boolean;
+  readonly policyTier: "국책" | "계책";
+  readonly summary: string;
+} {
+  const eligible = params.ownsCapitalCity && params.allianceLevel >= 3;
+  return {
+    eligible,
+    policyTier: eligible ? "국책" : "계책",
+    summary: eligible
+      ? "건국 조건 달성! 계책 → 국책 승격 · 건국 축제(삼군 포상 1,888옥석 / 전국의 축제 888옥석) 개방"
+      : `건국 필요: 주부 점령(${params.ownsCapitalCity ? "완료" : "미달"}) + 동맹 Lv.3(${params.allianceLevel}/3)`,
+  };
+}

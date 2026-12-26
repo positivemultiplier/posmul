@@ -128,7 +128,76 @@ export interface YanwuBo3Result {
   }>;
   readonly rewardMerit: number;
   readonly rewardGold: number;
+  readonly matchScorePoints: number;
   readonly rankTier: string;
+}
+
+/**
+ * #1032 연무대회 공식 3부대 승패 점수제:
+ * 3:0 → 10점 / 2:1 → 9점 / 1:2 → 1점 / 0:3 → 0점
+ */
+export function getYanwuMatchScorePoints(playerWins: number, enemyWins: number): number {
+  if (playerWins >= 3) return 10;
+  if (playerWins === 2 && enemyWins === 1) return 9;
+  if (playerWins === 1 && enemyWins === 2) return 1;
+  return 0;
+}
+
+export type YanwuBrocadeId = "REROLL_GENERAL" | "REROLL_TACTICS" | "HERO_TACTIC_SLOT";
+
+export interface YanwuBrocadeOption {
+  readonly id: YanwuBrocadeId;
+  readonly name: string;
+  readonly powerBonusPct: number;
+  readonly summary: string;
+}
+
+/** #1032 연무대회 7라운드 금낭 선택 3종 */
+export const YANWU_BROCADE_OPTIONS: ReadonlyArray<YanwuBrocadeOption> = [
+  {
+    id: "REROLL_GENERAL",
+    name: "금낭 ① 무장 재추첨",
+    powerBonusPct: 3,
+    summary: "비지원 무장 1명 병기/책략/보조 지정 재추첨 (조합 완성도 +3%)",
+  },
+  {
+    id: "REROLL_TACTICS",
+    name: "금낭 ② 전법 재추첨",
+    powerBonusPct: 4,
+    summary: "비지원 전법 2개 병기/책략/추격 지정 재추첨 (전법 시너지 +4%)",
+  },
+  {
+    id: "HERO_TACTIC_SLOT",
+    name: "금낭 ③ 영웅 전법 지원",
+    powerBonusPct: 5,
+    summary: "내 창고 영웅 전법 지원 슬롯 +1 추가 (최고 레벨 자동 보정 · +5%)",
+  },
+];
+
+/** #1032 전지역 토너먼트 예측 주화 규칙 (기본 6,000개 · 적중 ×1.5 / 실패 ×0.7) */
+export const YANWU_INITIAL_PREDICTION_COINS = 6000;
+
+export function resolveYanwuPrediction(params: {
+  readonly currentCoins: number;
+  readonly stake: number;
+  readonly didWin: boolean;
+}): {
+  readonly nextCoins: number;
+  readonly delta: number;
+  readonly returnedCoins: number;
+  readonly multiplier: number;
+} {
+  const safeCurrent = Math.max(0, Math.floor(params.currentCoins));
+  const safeStake = Math.max(0, Math.min(safeCurrent, Math.floor(params.stake)));
+  const multiplier = params.didWin ? 1.5 : 0.7;
+  const returnedCoins = Math.round(safeStake * multiplier);
+  const delta = returnedCoins - safeStake;
+  return {
+    nextCoins: Math.max(0, safeCurrent - safeStake + returnedCoins),
+    delta,
+    returnedCoins,
+    multiplier,
+  };
 }
 
 const TROOP_ADVANTAGE: Readonly<Record<TroopType, TroopType | null>> = {
@@ -143,7 +212,10 @@ export function simulateYanwuBo3Match(params: {
   readonly playerDecks: readonly [YanwuDeckInput, YanwuDeckInput, YanwuDeckInput];
   readonly enemyDecks: readonly [YanwuDeckInput, YanwuDeckInput, YanwuDeckInput];
   readonly currentRankPoints: number;
+  readonly brocadeId?: YanwuBrocadeId;
 }): YanwuBo3Result {
+  const brocadeBonus =
+    (YANWU_BROCADE_OPTIONS.find((b) => b.id === params.brocadeId)?.powerBonusPct ?? 0) / 100;
   let playerWins = 0;
   let enemyWins = 0;
   const rounds: Array<{
@@ -158,7 +230,7 @@ export function simulateYanwuBo3Match(params: {
     const p = params.playerDecks[i]!;
     const e = params.enemyDecks[i]!;
     const pAdv = TROOP_ADVANTAGE[p.troop] === e.troop ? 1.15 : TROOP_ADVANTAGE[e.troop] === p.troop ? 0.85 : 1.0;
-    const pEff = Math.round(p.power * pAdv);
+    const pEff = Math.round(p.power * pAdv * (1 + brocadeBonus));
     const winner: "PLAYER" | "ENEMY" = pEff >= e.power ? "PLAYER" : "ENEMY";
     if (winner === "PLAYER") playerWins += 1;
     else enemyWins += 1;
@@ -172,6 +244,7 @@ export function simulateYanwuBo3Match(params: {
   }
 
   const wonMatch = playerWins >= 2;
+  const matchScorePoints = getYanwuMatchScorePoints(playerWins, enemyWins);
   const nextPoints = params.currentRankPoints + (wonMatch ? 40 : 10);
   const rankTier =
     nextPoints >= 2000
@@ -191,6 +264,7 @@ export function simulateYanwuBo3Match(params: {
     rounds,
     rewardMerit: wonMatch ? 450 : 150,
     rewardGold: wonMatch ? 120 : 40,
+    matchScorePoints,
     rankTier,
   };
 }
