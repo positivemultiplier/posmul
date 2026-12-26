@@ -52,13 +52,17 @@ export function useCoreGameActions({
   ) => {
     if (blockIfGuestPreview()) return;
     startTransition(async () => {
-      const res = await fn();
-      if (res.ok) {
-        setSnapshot(res.data);
-        onSuccess?.(res.data);
-        showToast("ok", okMsg);
-      } else {
-        showToast("err", res.error);
+      try {
+        const res = await fn();
+        if (res.ok) {
+          setSnapshot(res.data);
+          onSuccess?.(res.data);
+          showToast("ok", okMsg);
+        } else {
+          showToast("err", res.error);
+        }
+      } catch (err) {
+        showToast("err", err instanceof Error ? err.message : "요청 처리 중 오류가 발생했습니다.");
       }
     });
   };

@@ -743,6 +743,8 @@ export function GameViewportClient({
   const [highlightedTileKeys] = useState<Set<string>>(() => new Set());
   const [viewportBounds, setViewportBounds] = useState<ViewportTileBounds | null>(null);
   const [isPending, startTransition] = useTransition();
+  // 출진 전용 독립 진행 상태 (타 서버 액션의 useTransition isPending에 의한 '출진 처리 중...' 잠금 원천 차단)
+  const [isDispatchingMarch, setIsDispatchingMarch] = useState(false);
 
   const cycleAtmosphere = () => {
     setAtmosphere((prev) => (prev === "DAY" ? "DUSK" : prev === "DUSK" ? "NIGHT" : "DAY"));
@@ -3476,14 +3478,24 @@ export function GameViewportClient({
         }
         return;
       }
-      runAction(
-        () => dispatchMarchAction({ squadId, targetQ: q, targetR: r, autoReturn }),
-        successMsg,
-        () => {
-          soundEngine.playWarDrum();
-          onSuccess?.();
-        }
-      );
+      setIsDispatchingMarch(true);
+      void dispatchMarchAction({ squadId, targetQ: q, targetR: r, autoReturn })
+        .then((res) => {
+          if (res.ok) {
+            setSnapshot(res.data);
+            soundEngine.playWarDrum();
+            onSuccess?.();
+            showToast("ok", successMsg);
+          } else {
+            showToast("err", res.error);
+          }
+        })
+        .catch((err) => {
+          showToast("err", err instanceof Error ? err.message : "출진 처리 중 오류가 발생했습니다.");
+        })
+        .finally(() => {
+          setIsDispatchingMarch(false);
+        });
     },
     [
       isGuestPreview,
@@ -5283,7 +5295,7 @@ export function GameViewportClient({
           battleReports={snapshot.myBattleReports}
           myPlayer={snapshot.myPlayer}
           mySquads={snapshot.mySquads}
-          isPending={isPending}
+          isPending={isDispatchingMarch}
           onDispatchMarch={(squadId, q, r, autoReturn) => {
             dispatchUnifiedMarch(
               squadId,
@@ -5426,7 +5438,7 @@ export function GameViewportClient({
             myPlayer={snapshot.myPlayer}
             mySquads={snapshot.mySquads}
             myGenerals={snapshot.myGenerals}
-            isPending={isGuestPreview ? false : isPending}
+            isPending={isDispatchingMarch}
             autoRoadStepCount={previewRoadSteps.length}
             hybridSupplyDistance={
               mapEngineMode === "2.5D" ? (selectedHybridMeta?.supplyDistance ?? null) : null
@@ -5525,7 +5537,7 @@ export function GameViewportClient({
             mySquads={snapshot.mySquads}
             myGenerals={snapshot.myGenerals}
             season={season1Snapshot.season}
-            isPending={isGuestPreview ? false : isPending}
+            isPending={isDispatchingMarch}
             overrideHomeCoord={relocationState.homeCoord}
             roadStepCount={previewRoadSteps.length}
             autoReplaceVictim={autoReplaceVictim}
@@ -6674,11 +6686,43 @@ export function GameViewportClient({
             "부대 편성 및 전술 진형이 저장되었습니다."
           );
         }}
-        onUpgradeGeneral={(params) =>
-          isGuestPreview
-            ? guestPlay.handleUpgradeGeneral(params)
-            : runAction(() => upgradeGeneralAction(params), "장수 전법 장착 및 능력치 배분이 적용되었습니다.")
-        }
+        onUpgradeGeneral={(params) => {
+          if (isGuestPreview) {
+            guestPlay.handleUpgradeGeneral(params);
+            return;
+          }
+          // 1) UI 즉시 낙관적 반영 + 토스트 노출 (전법 장착 체감 지연 0ms & 글로벌 isPending 미잠금)
+          setSnapshot((prev) => ({
+            ...prev,
+            myGenerals: prev.myGenerals.map((pg) =>
+              pg.id === params.pgId
+                ? {
+                    ...pg,
+                    equippedTactic1: params.tactic1,
+                    equippedTactic2: params.tactic2,
+                    bonusMight: (pg.bonusMight ?? 0) + params.addMight,
+                    bonusIntellect: (pg.bonusIntellect ?? 0) + params.addIntellect,
+                    bonusLeadership: (pg.bonusLeadership ?? 0) + params.addLeadership,
+                    bonusSpeed: (pg.bonusSpeed ?? 0) + params.addSpeed,
+                  }
+                : pg
+            ),
+          }));
+          soundEngine.playClick();
+          showToast("ok", "장수 전법 장착 및 능력치 배분이 적용되었습니다.");
+          // 2) 서버 DB 비동기 동기화
+          void upgradeGeneralAction(params)
+            .then((res) => {
+              if (res.ok) {
+                setSnapshot(res.data);
+              } else {
+                showToast("err", res.error);
+              }
+            })
+            .catch((err) => {
+              showToast("err", err instanceof Error ? err.message : "전법 서버 저장 중 오류가 발생했습니다.");
+            });
+        }}
         onSwapGeneralLevels={handleSwapGeneralLevels}
         onEquipItem={(equipmentId, pgId) => runAction(() => equipItemAction({ equipmentId, pgId }), pgId ? "장수 보물을 장착했습니다." : "장수 보물을 해제했습니다.", () => soundEngine.playFanfare(false))}
         onGachaPull={handleGachaPull}
