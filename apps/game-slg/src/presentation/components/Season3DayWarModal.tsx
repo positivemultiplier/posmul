@@ -30,6 +30,7 @@ import {
 } from "@/domain/services/siege-donation-ledger.service";
 import { soundEngine } from "../assets/sound-engine";
 import { Season3DayDonationTab } from "./Season3DayDonationTab";
+import { SeasonHegemonySettlementCard } from "./SeasonHegemonySettlementCard";
 
 export type Season3DayWarTab = "TIMELINE" | "ROLES" | "DONATION";
 
@@ -120,45 +121,51 @@ export function Season3DayWarModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-2.5 backdrop-blur-sm">
       <div className="slg-frame slg-modal-shell flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-[4px] border border-[#BDA06E]/60">
-        {/* 상단 헤더 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#161E29] px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-black text-[#F4D89C]">
-              3일천하 72h 시즌 지휘 · 구단 역할 · PosMul 기부 원장
-            </h2>
-            <div className="flex rounded border border-[#4A5B6E]/70 bg-[#0F141C] text-xs">
-              {[
-                { id: "TIMELINE", label: "⏳ 72h·핵심성 공성", icon: Clock },
-                { id: "ROLES", label: "🏛️ 구단·관료 역할", icon: Users },
-                { id: "DONATION", label: "💚 기부 약정 원장", icon: HeartHandshake },
-              ].map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setTab(item.id as Season3DayWarTab);
-                    }}
-                    className={`flex items-center gap-1 px-3 py-1 font-bold ${
-                      tab === item.id ? "tactics-btn-gold" : "text-slate-300 hover:text-white"
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    {item.label}
-                  </button>
-                );
-              })}
+        {/* 상단 수묵 쟁패 파노라마 헤더 */}
+        <div
+          className="relative border-b border-[#BDA06E]/45 bg-cover bg-center"
+          style={{ backgroundImage: "url('/assets/scenes/season-war-bg.jpg')" }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#0C1119]/76 via-[#131A26]/38 to-[#1B1214]/68 px-4 py-3.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-sm font-black text-[#FFF3D1] drop-shadow">
+                3일천하 72h 시즌 지휘 · 구단 역할 · PosMul 기부 원장
+              </h2>
+              <div className="flex rounded border border-[#BDA06E]/45 bg-[#0B1018]/85 text-xs backdrop-blur-xs">
+                {[
+                  { id: "TIMELINE", label: "⏳ 72h·핵심성 공성", icon: Clock },
+                  { id: "ROLES", label: "🏛️ 구단·관료 역할", icon: Users },
+                  { id: "DONATION", label: "💚 기부 약정 원장", icon: HeartHandshake },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setTab(item.id as Season3DayWarTab);
+                      }}
+                      className={`flex items-center gap-1 px-3 py-1 font-bold ${
+                        tab === item.id ? "tactics-btn-gold" : "text-slate-200 hover:text-white"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="닫기"
+              className="rounded border border-[#BDA06E]/35 bg-black/50 p-1 text-[#E6CFA0] hover:bg-[#2B3746] hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         {/* 현재 페이즈 요약 띠 (함락 시 연장전/Day 3 결판 상태 일관 표기) */}
@@ -191,6 +198,7 @@ export function Season3DayWarModal({
           {/* 탭 1: 72h 타임라인 & 핵심성 공성 */}
           {tab === "TIMELINE" && (
             <div className="space-y-3.5">
+              <SeasonHegemonySettlementCard />
               {/* MVP 시점 전환(타임 워프) */}
               <div className="rounded border border-[#BDA06E]/45 bg-[#121924] p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">

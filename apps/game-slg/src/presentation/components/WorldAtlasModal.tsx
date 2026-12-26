@@ -25,6 +25,7 @@ import {
 } from "@/domain/services/s1-province-map";
 import { soundEngine } from "../assets/sound-engine";
 import { ATLAS_FILTER_OPTIONS, type AtlasFilterKey } from "../canvas/map-zoom-lod";
+import { WorldAtlasDominanceBar } from "./WorldAtlasDominanceBar";
 
 export { ATLAS_FILTER_OPTIONS, type AtlasFilterKey };
 export type AtlasTabId = "HOLY_SITES" | "BATTLE" | "ALLIANCE" | "PERSONAL";
@@ -286,12 +287,16 @@ export function WorldAtlasModal({
   return (
     <div className="fixed inset-0 z-[72] flex items-center justify-center bg-black/82 p-2.5 backdrop-blur-sm">
       <div className="slg-frame flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-[4px] border-2 border-[#D4AF37] bg-[#0F151E]/98 text-slate-100 shadow-[0_24px_80px_rgba(0,0,0,0.95)]">
-        {/* 상단 헤더 + 4탭(성지 / 전투 / 동맹 / 개인) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/40 bg-[#17202B] px-3.5 py-2.5">
+        {/* 상단 수묵 지형도 헤더 + 4탭(성지 / 전투 / 동맹 / 개인) */}
+        <div
+          className="relative border-b border-[#BDA06E]/45 bg-cover bg-center"
+          style={{ backgroundImage: "url('/assets/scenes/atlas-scroll-bg.jpg')" }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#0B101B]/76 via-[#121928]/38 to-[#1A1410]/68 px-3.5 py-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-1.5">
               <Compass className="h-4 w-4 text-[#FACC15]" />
-              <h2 className="font-serif text-sm font-black text-[#FEF08A]">천하지도</h2>
+              <h2 className="font-serif text-sm font-black text-[#FEF08A] drop-shadow">천하지도</h2>
             </div>
 
             <div className="flex items-center gap-1">
@@ -365,12 +370,21 @@ export function WorldAtlasModal({
               <X className="h-5 w-5" />
             </button>
           </div>
+          </div>
         </div>
 
         {/* 중앙 본문: 좌측 전체 지도 + 우측 9종 필터 체크박스 */}
         <div className="grid flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 md:grid-cols-[1fr_210px]">
           {/* 인터랙티브 전체 지도 (SVG 40x40 영역) */}
           <div className="relative flex flex-col justify-between overflow-hidden rounded-[4px] border border-[#BDA06E]/45 bg-[#121C18] p-2">
+            <WorldAtlasDominanceBar
+              cities={cities}
+              alliances={alliances}
+              players={players}
+              activeMarches={activeMarches}
+              onJumpToCoord={onJumpToCoord}
+              onClose={onClose}
+            />
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
               <span className="font-bold text-amber-200">
                 {tab === "HOLY_SITES"

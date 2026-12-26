@@ -142,49 +142,65 @@ export function SeasonRankingModal({
     onClose();
   };
 
+  const myLordRankIdx = myPlayerId
+    ? lordRows.findIndex((r) => r.player.id === myPlayerId)
+    : -1;
+  const myLordRow = myLordRankIdx >= 0 ? lordRows[myLordRankIdx] : null;
+
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-2.5 backdrop-blur-sm">
       <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
-        {/* 헤더 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#18202A]/95 px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1.5">
-              <Trophy className="h-4 w-4 text-[#F0D395]" />
-              <h2 className="text-sm font-bold text-[#EFE7D6]">
-                중원 패권 명예의 전당 · {season.name}
-              </h2>
+        {/* 황성 수묵 아트 헤더 + 내 순위 요약 배지 */}
+        <div
+          className="relative border-b border-[#BDA06E]/45 bg-cover bg-center"
+          style={{ backgroundImage: "url('/assets/scenes/chronicle-luoyang-bg.jpg')" }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#0C111A]/78 via-[#141B27]/42 to-[#1D1510]/68 px-4 py-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-1.5">
+                <Trophy className="h-4 w-4 text-[#F0D395]" />
+                <h2 className="text-sm font-black text-[#FFF4DC] drop-shadow">
+                  중원 패권 명예의 전당 · {season.name}
+                </h2>
+              </div>
+              <div className="flex border border-[#BDA06E]/50 bg-[#10151E]/85 text-xs">
+                {(
+                  [
+                    { id: "LORDS", label: "군주 패권" },
+                    { id: "ALLIANCES", label: "연맹 순위" },
+                    { id: "WORLD", label: "보스·성채 현황" },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setTab(t.id);
+                    }}
+                    className={`px-3 py-1 font-bold transition ${
+                      tab === t.id ? "tactics-btn-gold" : "text-[#C5D1DE] hover:text-white"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {myLordRow && (
+                <span className="rounded border border-amber-300/60 bg-amber-950/75 px-2 py-0.5 font-mono text-[10.5px] font-black text-amber-100">
+                  내 순위 #{myLordRankIdx + 1} · {Math.round(myLordRow.totalSeasonScore).toLocaleString()}점
+                </span>
+              )}
             </div>
-            <div className="flex border border-[#4A5B6E]/65 bg-[#141A22] text-xs">
-              {(
-                [
-                  { id: "LORDS", label: "군주 패권" },
-                  { id: "ALLIANCES", label: "연맹 순위" },
-                  { id: "WORLD", label: "보스·성채 현황" },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setTab(t.id);
-                  }}
-                  className={`px-3 py-1 font-bold transition ${
-                    tab === t.id ? "tactics-btn-gold" : "text-[#AEBBC9] hover:text-white"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="닫기"
+              className="rounded border border-[#BDA06E]/35 bg-black/50 p-1 text-[#E5CFA0] hover:bg-[#2B3746] hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
