@@ -70,7 +70,7 @@ export function ArenaAndStrategistModal({
   onNotify,
   onClose,
 }: ArenaAndStrategistModalProps) {
-  const [tab, setTab] = useState<"ARENA" | "STRATEGIST">(defaultTab);
+  const [tab, setTab] = useState<"ARENA" | "REWARDS" | "STRATEGIST">(defaultTab);
   const opponents = useMemo(() => createDailyArenaOpponents(), []);
   const [opponentId, setOpponentId] = useState<string>(opponents[0]?.id ?? "");
   const [phase, setPhase] = useState<ArenaPhase>("BLIND_SUBMIT");
@@ -238,51 +238,77 @@ export function ArenaAndStrategistModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-2.5 backdrop-blur-sm">
       <div className="slg-frame slg-modal-shell flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-[4px] border border-[#BDA06E]/60">
-        {/* 상단 헤더 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#161E29] px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-sm font-black tracking-wide text-[#F4D89C]">
-              1일 연무전 · 책사 전략실
-            </h2>
-            <div className="flex rounded border border-[#4A5B6E]/70 bg-[#0F141C] text-xs">
+        {/* 《삼국지: 천하결전》 연무장 고대 비무대 키비주얼 헤더 + 3탭 */}
+        <div className="relative overflow-hidden border-b border-[#BDA06E]/45 px-4 py-3">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-45"
+            style={{ backgroundImage: "url('/assets/scenes/arena-yanwu-bg.jpg')" }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0C121B]/90 via-[#0C121B]/72 to-[#0C121B]/90"
+          />
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-sm font-black tracking-wide text-[#FFF7E2]">
+                연무장 · 책사 전략실
+              </h2>
+              <span className="rounded-[2px] border border-emerald-400/55 bg-emerald-950/75 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                공정 상한 · Lv.{ARENA_FAIR_CAP_LEVEL} · {ARENA_FAIR_CAP_TROOPS.toLocaleString()}명 · P2W 0%
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="flex rounded-[2px] border border-[#4A5B6E]/75 bg-[#0F141C]/90 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setTab("ARENA");
+                  }}
+                  className={`flex items-center gap-1 px-2.5 py-1 font-bold transition ${
+                    tab === "ARENA" ? "tactics-btn-gold !text-[#1A1308]" : "text-slate-200 hover:text-white"
+                  }`}
+                >
+                  <Swords className="h-3.5 w-3.5" />
+                  1일 연무전
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setTab("REWARDS");
+                  }}
+                  className={`flex items-center gap-1 px-2.5 py-1 font-bold transition ${
+                    tab === "REWARDS" ? "tactics-btn-gold !text-[#1A1308]" : "text-slate-200 hover:text-white"
+                  }`}
+                >
+                  <Trophy className="h-3.5 w-3.5" />
+                  연무 보상 · 상점
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setTab("STRATEGIST");
+                  }}
+                  className={`flex items-center gap-1 px-2.5 py-1 font-bold transition ${
+                    tab === "STRATEGIST" ? "tactics-btn-gold !text-[#1A1308]" : "text-slate-200 hover:text-white"
+                  }`}
+                >
+                  <Brain className="h-3.5 w-3.5" />
+                  AI 군사
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setTab("ARENA");
-                }}
-                className={`flex items-center gap-1 px-3 py-1 font-bold transition ${
-                  tab === "ARENA" ? "tactics-btn-gold" : "text-slate-300 hover:text-white"
-                }`}
+                onClick={onClose}
+                className="rounded p-1 text-[#DFC186] hover:bg-[#2B3746] hover:text-white"
               >
-                <Swords className="h-3.5 w-3.5" />
-                1일 연무전 (Bo3)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setTab("STRATEGIST");
-                }}
-                className={`flex items-center gap-1 px-3 py-1 font-bold transition ${
-                  tab === "STRATEGIST" ? "tactics-btn-gold" : "text-slate-300 hover:text-white"
-                }`}
-              >
-                <Brain className="h-3.5 w-3.5" />
-                AI 군사 (3안 추천)
+                <X className="h-5 w-5" />
               </button>
             </div>
-            <span className="rounded border border-emerald-400/50 bg-emerald-950/50 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
-              대장군급 공정 상한 · Lv.{ARENA_FAIR_CAP_LEVEL} · {ARENA_FAIR_CAP_TROOPS.toLocaleString()}명 · P2W 0%
-            </span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         {/* 본문 */}
@@ -293,6 +319,8 @@ export function ArenaAndStrategistModal({
               myGenerals={myGenerals}
               onApplyDeckToArena={handleApplyStrategistDeck}
             />
+          ) : tab === "REWARDS" ? (
+            <YanwuArenaAndMeritShopPanel />
           ) : (
             <div className="space-y-3.5">
               {/* 단계 표시바 */}
@@ -690,9 +718,6 @@ export function ArenaAndStrategistModal({
                   )}
                 </div>
               )}
-
-              {/* 천하결전 공식 연무대회(3전 2선승) · 공적(전공) 상점 · 전장 날씨/지형 보정 */}
-              <YanwuArenaAndMeritShopPanel />
             </div>
           )}
         </div>
