@@ -154,7 +154,7 @@ export function BattleReportModal({
           className="relative border-b border-[#BDA06E]/45 bg-cover bg-center"
           style={{ backgroundImage: "url('/assets/scenes/battle-report-bg.jpg')" }}
         >
-          <div className="bg-gradient-to-r from-[#0C1119]/92 via-[#131A26]/86 to-[#1A1314]/90 px-4 py-2.5">
+          <div className="bg-gradient-to-r from-[#0C1119]/76 via-[#131A26]/42 to-[#1A1314]/68 px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="flex h-7 w-7 items-center justify-center rounded border border-[#DFC186]/55 bg-[#1B1612]/80 text-[#F2D492]">

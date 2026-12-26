@@ -414,10 +414,10 @@ export function CheongyeolSiegeCampModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm">
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-amber-400/35 bg-[#101622] text-stone-100 shadow-2xl">
         <header
-          className="relative border-b border-amber-400/30 bg-cover bg-center"
+          className="relative border-b border-amber-400/35 bg-cover bg-center"
           style={{ backgroundImage: "url('/assets/scenes/siege-camp-bg.jpg')" }}
         >
-          <div className="flex items-center justify-between bg-gradient-to-r from-[#0B101B]/92 via-[#121928]/82 to-[#1A1316]/88 px-5 py-3.5">
+          <div className="flex items-center justify-between bg-gradient-to-r from-[#0B101B]/78 via-[#121928]/38 to-[#1A1316]/68 px-5 py-4">
             <div className="flex items-center gap-2.5">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-400/60 bg-rose-950/75 text-rose-200 shadow">
                 <Castle className="h-5 w-5" />
