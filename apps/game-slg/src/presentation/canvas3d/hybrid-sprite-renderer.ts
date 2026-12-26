@@ -1113,12 +1113,13 @@ export function renderHybridSpriteLayer(
                           ? "🚩"
                           : "⛺";
       const label = `${icon} ${st.name}${isMine ? " · 아군" : ""}`;
-      ctx.font = "700 10.5px system-ui, -apple-system, sans-serif";
+      ctx.font = "700 10px system-ui, -apple-system, sans-serif";
       const textW = ctx.measureText(label).width;
-      const boxW = textW + 12;
-      const boxH = 17;
+      const boxW = textW + 10;
+      const boxH = 15;
       const bx = cx - boxW * 0.5;
-      const by = groundY + 3;
+      const tileMidY = (stProj.quad.north.y + groundY) * 0.5;
+      const by = tileMidY - h * 0.14 - boxH * 0.5;
       ctx.fillStyle =
         st.kind === "FIRE_ZONE"
           ? "rgba(194, 65, 12, 0.94)"
