@@ -147,8 +147,8 @@ type SpriteAssetId =
 
 const SPRITE_URLS: Record<SpriteAssetId, string> = {
   CAPITAL: "/assets/hybrid-25d/imperial-capital.png",
-  FORTRESS: "/assets/hybrid-25d/main-castle.png",
-  BUFF_FORTRESS: "/assets/hybrid-25d/imperial-capital.png",
+  FORTRESS: "/assets/hybrid-25d/regional-fortress.png",
+  BUFF_FORTRESS: "/assets/hybrid-25d/buff-fortress.png",
   PLAYER_CASTLE: "/assets/hybrid-25d/main-castle.png",
   GATE: "/assets/hybrid-25d/season-gate.png",
   BRIDGE: MUSE_SQUARE_ASSETS.bridge,
@@ -167,10 +167,10 @@ const SPRITE_URLS: Record<SpriteAssetId, string> = {
   BANDIT_CAVALRY: "/assets/hybrid-25d/squad-cavalry.png",
   BANDIT_INFANTRY: "/assets/hybrid-25d/squad-infantry.png",
   BANDIT_ARCHER: "/assets/hybrid-25d/squad-archer.png",
-  ARROW_TOWER: "/assets/muse-square/beacon.png",
-  CHEVAUX: "/assets/muse-square/wall.png",
-  KEYPOINT_FORT: "/assets/muse-square/chokepoint-fortress-2x2.png",
-  PLAYER_FORT: "/assets/muse-square/camp-tile.png",
+  ARROW_TOWER: "/assets/hybrid-25d/arrow-tower.png",
+  CHEVAUX: "/assets/hybrid-25d/chevaux.png",
+  KEYPOINT_FORT: "/assets/hybrid-25d/keypoint-fort.png",
+  PLAYER_FORT: "/assets/hybrid-25d/player-fort.png",
 };
 
 const RESOURCE_SCALE_BY_LEVEL: Readonly<Record<number, number>> = {
@@ -409,7 +409,7 @@ export function renderHybridSpriteLayer(
       tileCenterY: (quad.north.y + quad.south.y) * 0.5,
       widthPx,
       heightPx: widthPx,
-      anchorY: 0.855,
+      anchorY: isCapital || isBridge ? 0.855 : 0.87,
       assetId: isCapital ? "CAPITAL" : isBridge ? "BRIDGE" : isBuff ? "BUFF_FORTRESS" : "FORTRESS",
       footprintQuad: quad,
     });
@@ -473,7 +473,7 @@ export function renderHybridSpriteLayer(
     ) {
       continue;
     }
-    const widthPx = footprintW * 1.12;
+    const widthPx = footprintW * 1.1;
     drawItems.push({
       sortY: quad.south.y,
       x: centerX,
@@ -481,7 +481,7 @@ export function renderHybridSpriteLayer(
       tileCenterY: (quad.north.y + quad.south.y) * 0.5,
       widthPx,
       heightPx: widthPx,
-      anchorY: 0.855,
+      anchorY: 0.87,
       assetId: "PLAYER_CASTLE",
       titleBadge: pc.isMine ? "내 주성" : pc.nickname,
       highlightMine: pc.isMine,
@@ -997,15 +997,16 @@ export function renderHybridSpriteLayer(
       const cached = spriteCache.get(spriteKey);
       const widthScale =
         st.kind === "KEYPOINT"
-          ? 1.24
+          ? 1.26
           : st.kind === "ARROW_TOWER"
-            ? 1.05
+            ? 1.12
             : st.kind === "CHEVAUX"
-              ? 0.96
-              : 1.08;
+              ? 1.04
+              : 1.16;
+      const anchorRatio = st.kind === "ARROW_TOWER" ? 0.88 : 0.87;
       const w = tileW * widthScale;
       if (cached?.loaded) {
-        ctx.drawImage(cached.img, cx - w * 0.5, groundY - w * 0.78, w, w);
+        ctx.drawImage(cached.img, cx - w * 0.5, groundY - w * anchorRatio, w, w);
       }
 
       // 4) Ground-locked Label Pill
@@ -1181,36 +1182,25 @@ export function renderHybridSpriteLayer(
               ctx.lineWidth = 2;
               ctx.stroke();
             }
-            // 2.5D 공성 주둔지 본진 막사 (이소메트릭 천막 + 깃발)
-            ctx.fillStyle = "rgba(15, 23, 42, 0.45)";
-            ctx.beginPath();
-            ctx.ellipse(cp.x, cp.y + 4 * s, 14 * s, 7 * s, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = isDeclared ? "#be123c" : "#b45309";
-            ctx.beginPath();
-            ctx.moveTo(cp.x, cp.y - 12 * s);
-            ctx.lineTo(cp.x + 12 * s, cp.y + 2 * s);
-            ctx.lineTo(cp.x, cp.y + 6 * s);
-            ctx.lineTo(cp.x - 12 * s, cp.y + 2 * s);
-            ctx.closePath();
-            ctx.fill();
-            ctx.strokeStyle = "#fde68a";
-            ctx.lineWidth = 1.1;
-            ctx.stroke();
-            // 깃대 + 펄럭이는 군기
-            ctx.beginPath();
-            ctx.moveTo(cp.x, cp.y - 12 * s);
-            ctx.lineTo(cp.x, cp.y - 22 * s);
-            ctx.strokeStyle = "#fef3c7";
-            ctx.lineWidth = 1.4;
-            ctx.stroke();
-            ctx.fillStyle = isDeclared ? "#fb7185" : "#f59e0b";
-            ctx.beginPath();
-            ctx.moveTo(cp.x, cp.y - 22 * s);
-            ctx.lineTo(cp.x + (9 + pulse * 2) * s, cp.y - 19 * s);
-            ctx.lineTo(cp.x, cp.y - 16 * s);
-            ctx.closePath();
-            ctx.fill();
+            // 2.5D 공성 주둔지 본진 막사 (전용 아이소메트릭 주둔 진영 스프라이트 우선 렌더링)
+            const siegeCampSprite = spriteCache.get("PLAYER_FORT");
+            if (siegeCampSprite?.loaded) {
+              const cw = Math.max(38 * s, tileW * 0.96);
+              ctx.drawImage(siegeCampSprite.img, cp.x - cw * 0.5, cp.y + 6 * s - cw * 0.87, cw, cw);
+            } else {
+              ctx.fillStyle = "rgba(15, 23, 42, 0.45)";
+              ctx.beginPath();
+              ctx.ellipse(cp.x, cp.y + 4 * s, 14 * s, 7 * s, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = isDeclared ? "#be123c" : "#b45309";
+              ctx.beginPath();
+              ctx.moveTo(cp.x, cp.y - 12 * s);
+              ctx.lineTo(cp.x + 12 * s, cp.y + 2 * s);
+              ctx.lineTo(cp.x, cp.y + 6 * s);
+              ctx.lineTo(cp.x - 12 * s, cp.y + 2 * s);
+              ctx.closePath();
+              ctx.fill();
+            }
             // 라벨
             const label = isDeclared ? `${gName} 선전포고!` : `${gName} 공성대영`;
             const lw = isDeclared ? 68 : 60;
@@ -1327,34 +1317,24 @@ export function renderHybridSpriteLayer(
         const fp = engine.projectTilePoint(fgx, fgz, 0.18);
         if (!fp.visible || fp.x < -60 || fp.x > cssW + 60 || fp.y < -40 || fp.y > cssH + 40) continue;
         const s = Math.max(0.68, Math.min(1.2, tileH / 26));
-        ctx.fillStyle = "rgba(6, 78, 59, 0.42)";
-        ctx.beginPath();
-        ctx.ellipse(fp.x, fp.y + 4 * s, 14 * s, 7 * s, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#047857";
-        ctx.beginPath();
-        ctx.moveTo(fp.x, fp.y - 11 * s);
-        ctx.lineTo(fp.x + 11 * s, fp.y + 2 * s);
-        ctx.lineTo(fp.x, fp.y + 6 * s);
-        ctx.lineTo(fp.x - 11 * s, fp.y + 2 * s);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = "#6ee7b7";
-        ctx.lineWidth = 1.1;
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(fp.x, fp.y - 11 * s);
-        ctx.lineTo(fp.x, fp.y - 20 * s);
-        ctx.strokeStyle = "#d1fae5";
-        ctx.lineWidth = 1.3;
-        ctx.stroke();
-        ctx.fillStyle = "#34d399";
-        ctx.beginPath();
-        ctx.moveTo(fp.x, fp.y - 20 * s);
-        ctx.lineTo(fp.x + 8 * s, fp.y - 17 * s);
-        ctx.lineTo(fp.x, fp.y - 14 * s);
-        ctx.closePath();
-        ctx.fill();
+        const allyCampSprite = spriteCache.get("PLAYER_FORT");
+        if (allyCampSprite?.loaded) {
+          const fwSprite = Math.max(36 * s, tileW * 0.92);
+          ctx.drawImage(allyCampSprite.img, fp.x - fwSprite * 0.5, fp.y + 6 * s - fwSprite * 0.87, fwSprite, fwSprite);
+        } else {
+          ctx.fillStyle = "rgba(6, 78, 59, 0.42)";
+          ctx.beginPath();
+          ctx.ellipse(fp.x, fp.y + 4 * s, 14 * s, 7 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#047857";
+          ctx.beginPath();
+          ctx.moveTo(fp.x, fp.y - 11 * s);
+          ctx.lineTo(fp.x + 11 * s, fp.y + 2 * s);
+          ctx.lineTo(fp.x, fp.y + 6 * s);
+          ctx.lineTo(fp.x - 11 * s, fp.y + 2 * s);
+          ctx.closePath();
+          ctx.fill();
+        }
         const fw = 76;
         ctx.fillStyle = "rgba(6, 78, 59, 0.9)";
         ctx.strokeStyle = "rgba(110, 231, 183, 0.78)";

@@ -1,0 +1,29 @@
+{
+  "version": "1.3.0",
+  "assets": [
+    "imperial-capital.png",
+    "main-castle.png",
+    "regional-fortress.png",
+    "buff-fortress.png",
+    "season-gate.png",
+    "arrow-tower.png",
+    "chevaux.png",
+    "player-fort.png",
+    "keypoint-fort.png",
+    "timber-t1.png",
+    "iron-t1.png",
+    "stone-t1.png",
+    "grain-t1.png",
+    "timber-t2.png",
+    "iron-t2.png",
+    "stone-t2.png",
+    "grain-t2.png",
+    "timber-t3.png",
+    "iron-t3.png",
+    "stone-t3.png",
+    "grain-t3.png",
+    "squad-cavalry.png",
+    "squad-infantry.png",
+    "squad-archer.png"
+  ]
+}
