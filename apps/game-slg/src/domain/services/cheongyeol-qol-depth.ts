@@ -603,3 +603,85 @@ export function findSmartResourceTile(params: {
     summary: `${targetResourceLabel} Lv.${picked.level} (${picked.q},${picked.r}) 탐색 완료 · 거리 ${picked.distance}칸 · ${safeTag}`,
   };
 }
+
+export interface BattleInboxMetrics {
+  readonly total: number;
+  readonly wins: number;
+  readonly lossesOrDraws: number;
+  readonly winRatePct: number;
+  readonly currentWinStreak: number;
+  readonly maxWinStreak: number;
+  readonly totalKills: number;
+  readonly totalLosses: number;
+  readonly streakBannerLabel: string;
+}
+
+/**
+ * Sprint 51: 《삼국지: 천하결전》 전보함 연승(연참)·전적 요약 배너 지표 계산
+ * - reports는 최신순(index 0 = 가장 최근 전투)으로 전달됨
+ */
+export function computeBattleInboxMetrics(
+  reports: ReadonlyArray<{
+    readonly outcome: "VICTORY" | "DEFEAT" | "DRAW";
+    readonly attackerLosses: number;
+    readonly defenderLosses: number;
+  }>
+): BattleInboxMetrics {
+  const total = reports.length;
+  if (total === 0) {
+    return {
+      total: 0,
+      wins: 0,
+      lossesOrDraws: 0,
+      winRatePct: 0,
+      currentWinStreak: 0,
+      maxWinStreak: 0,
+      totalKills: 0,
+      totalLosses: 0,
+      streakBannerLabel: "전투 기록 대기 중",
+    };
+  }
+
+  let wins = 0;
+  let totalKills = 0;
+  let totalLosses = 0;
+  let currentWinStreak = 0;
+  let streakBroken = false;
+  let runningStreak = 0;
+  let maxWinStreak = 0;
+
+  for (const rep of reports) {
+    totalKills += Math.max(0, rep.defenderLosses);
+    totalLosses += Math.max(0, rep.attackerLosses);
+    if (rep.outcome === "VICTORY") {
+      wins += 1;
+      if (!streakBroken) currentWinStreak += 1;
+      runningStreak += 1;
+      if (runningStreak > maxWinStreak) maxWinStreak = runningStreak;
+    } else {
+      streakBroken = true;
+      runningStreak = 0;
+    }
+  }
+
+  const lossesOrDraws = total - wins;
+  const winRatePct = Math.round((wins / total) * 100);
+  const streakBannerLabel =
+    currentWinStreak >= 2
+      ? `${currentWinStreak}연참 진행 중`
+      : maxWinStreak >= 2
+        ? `최고 ${maxWinStreak}연참 · 승률 ${winRatePct}%`
+        : `누적 ${total}전 ${wins}승 · 승률 ${winRatePct}%`;
+
+  return {
+    total,
+    wins,
+    lossesOrDraws,
+    winRatePct,
+    currentWinStreak,
+    maxWinStreak,
+    totalKills,
+    totalLosses,
+    streakBannerLabel,
+  };
+}

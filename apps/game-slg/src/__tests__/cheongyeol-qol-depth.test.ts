@@ -1,6 +1,7 @@
 import {
   buildAutoPaveRouteSummary,
   buildAutoPaveWaypoints,
+  computeBattleInboxMetrics,
   diagnoseBattleReport,
   findSmartResourceTile,
   getTroopCounterMatrixBrief,
@@ -137,5 +138,24 @@ describe("cheongyeol-qol-depth (천하결전 감부 편의성·깊이)", () => {
     expect(res.targetResource).toBe("IRON");
     expect(res.tile?.q).toBe(19);
     expect(res.tile?.level).toBe(3);
+  });
+
+  it("전보함 연승·승률·총 격파 지표가 연참과 최장 연승을 정확히 계산한다", () => {
+    const empty = computeBattleInboxMetrics([]);
+    expect(empty.total).toBe(0);
+    expect(empty.winRatePct).toBe(0);
+
+    const activeStreak = computeBattleInboxMetrics([
+      { outcome: "VICTORY", attackerLosses: 100, defenderLosses: 900 },
+      { outcome: "VICTORY", attackerLosses: 150, defenderLosses: 800 },
+      { outcome: "DEFEAT", attackerLosses: 500, defenderLosses: 200 },
+    ]);
+    expect(activeStreak.currentWinStreak).toBe(2);
+    expect(activeStreak.maxWinStreak).toBe(2);
+    expect(activeStreak.wins).toBe(2);
+    expect(activeStreak.lossesOrDraws).toBe(1);
+    expect(activeStreak.winRatePct).toBe(67);
+    expect(activeStreak.totalKills).toBe(1900);
+    expect(activeStreak.streakBannerLabel).toContain("2연참");
   });
 });

@@ -1,13 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ScrollText, Share2, X } from "lucide-react";
+import { CheckCheck, Flame, ScrollText, Share2, Star, X } from "lucide-react";
 import type {
   BattleReportEntity,
   CityEntity,
   GeneralEntity,
 } from "@/domain/entities/game-models";
-import { diagnoseBattleReport } from "@/domain/services/cheongyeol-qol-depth";
+import {
+  computeBattleInboxMetrics,
+  diagnoseBattleReport,
+} from "@/domain/services/cheongyeol-qol-depth";
 import { soundEngine } from "../assets/sound-engine";
 import { BattleWarReportView } from "./BattleWarReportView";
 import { CombatGlossaryDrawer } from "./CombatGlossaryDrawer";
@@ -21,9 +24,37 @@ interface BattleReportModalProps {
   readonly onClose: () => void;
 }
 
+type ReportFilterTab = "ALL" | "VICTORY" | "NON_WIN" | "STARRED";
+
+const STARRED_STORAGE_KEY = "posmul_slg_starred_reports_v1";
+const READ_STORAGE_KEY = "posmul_slg_read_reports_v1";
+
+function loadIdSet(key: string): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.filter((v) => typeof v === "string")) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveIdSet(key: string, set: Set<string>): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(Array.from(set).slice(-200)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 /**
- * 정통 AAA 삼국지 SLG [전황] 모달
- * - 좌측 전보 리스트 + 우측 4탭 전황 뷰어([전투 결과] · [통계] · [정보] · [도표] · [다시 보기])
+ * Sprint 51: 《삼국지: 천하결전》 정통 전보함 & 4탭 전황 모달
+ * - 연승(연참)·승률·총 격파 요약 배너 + [일괄 읽음(一键阅读)]
+ * - 4종 전보 필터 탭 ([전체] / [승리] / [패배·무] / [★ 즐겨찾기])
+ * - 좌측 전보 카드별 교환비·미열람 점·★ 즐겨찾기 토글 + 우측 4탭 전황 뷰어
  */
 export function BattleReportModal({
   reports,
@@ -34,8 +65,64 @@ export function BattleReportModal({
   onClose,
 }: BattleReportModalProps) {
   const [selectedId, setSelectedId] = useState<string>(reports[0]?.id ?? "");
+  const [filterTab, setFilterTab] = useState<ReportFilterTab>("ALL");
+  const [starredIds, setStarredIds] = useState<Set<string>>(() => loadIdSet(STARRED_STORAGE_KEY));
+  const [readIds, setReadIds] = useState<Set<string>>(() => {
+    const saved = loadIdSet(READ_STORAGE_KEY);
+    if (reports[0]?.id) saved.add(reports[0].id);
+    return saved;
+  });
   const [glossaryOpen, setGlossaryOpen] = useState(false);
-  const selected = reports.find((r) => r.id === selectedId) ?? reports[0] ?? null;
+
+  const inboxMetrics = useMemo(() => computeBattleInboxMetrics(reports), [reports]);
+
+  const filteredReports = useMemo(() => {
+    if (filterTab === "VICTORY") return reports.filter((r) => r.outcome === "VICTORY");
+    if (filterTab === "NON_WIN") return reports.filter((r) => r.outcome !== "VICTORY");
+    if (filterTab === "STARRED") return reports.filter((r) => starredIds.has(r.id));
+    return reports;
+  }, [reports, filterTab, starredIds]);
+
+  const selected =
+    filteredReports.find((r) => r.id === selectedId) ??
+    filteredReports[0] ??
+    reports.find((r) => r.id === selectedId) ??
+    reports[0] ??
+    null;
+
+  const unreadCount = useMemo(
+    () => reports.filter((r) => !readIds.has(r.id)).length,
+    [reports, readIds]
+  );
+
+  const toggleStar = (id: string) => {
+    soundEngine.playClick();
+    setStarredIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      saveIdSet(STARRED_STORAGE_KEY, next);
+      return next;
+    });
+  };
+
+  const markRead = (id: string) => {
+    setReadIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      saveIdSet(READ_STORAGE_KEY, next);
+      return next;
+    });
+  };
+
+  const markAllRead = () => {
+    soundEngine.playClick();
+    const next = new Set(readIds);
+    for (const r of reports) next.add(r.id);
+    saveIdSet(READ_STORAGE_KEY, next);
+    setReadIds(next);
+  };
 
   const relatedCity = useMemo(() => {
     if (!selected) return null;
@@ -47,6 +134,17 @@ export function BattleReportModal({
       cities.find((c) => c.centerQ === selected.targetQ && c.centerR === selected.targetR) ?? null
     );
   }, [selected, cities]);
+
+  const filterChips: ReadonlyArray<{
+    readonly id: ReportFilterTab;
+    readonly label: string;
+    readonly count: number;
+  }> = [
+    { id: "ALL", label: "전체", count: reports.length },
+    { id: "VICTORY", label: "승리", count: inboxMetrics.wins },
+    { id: "NON_WIN", label: "패배·무", count: inboxMetrics.lossesOrDraws },
+    { id: "STARRED", label: "★ 즐겨찾기", count: reports.filter((r) => starredIds.has(r.id)).length },
+  ];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-2.5 backdrop-blur-sm">
@@ -60,6 +158,17 @@ export function BattleReportModal({
             </h2>
           </div>
           <div className="flex items-center gap-2">
+            {reports.length > 0 && (
+              <button
+                type="button"
+                onClick={markAllRead}
+                disabled={unreadCount === 0}
+                className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-950/55 px-2 py-1 text-[10.5px] font-bold text-emerald-200 transition hover:bg-emerald-900/70 disabled:opacity-45"
+              >
+                <CheckCheck className="h-3.5 w-3.5" />
+                일괄 읽음{unreadCount > 0 ? ` (${unreadCount})` : ""}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -86,169 +195,259 @@ export function BattleReportModal({
             아직 전투 기록이 없습니다. 인접 타일을 선택해 첫 출진을 시작해 보세요.
           </div>
         ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-3.5 lg:grid-cols-12">
-            {/* 좌측 전보 목록 */}
-            <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1 lg:col-span-3 lg:max-h-[76vh]">
-              {reports.map((rep) => {
-                const isActive = selected?.id === rep.id;
-                const badgeCls =
-                  rep.outcome === "VICTORY"
-                    ? "border-emerald-400/50 bg-emerald-950/60 text-emerald-300"
-                    : rep.outcome === "DRAW"
-                      ? "border-amber-400/50 bg-amber-950/60 text-amber-300"
-                      : "border-rose-400/50 bg-rose-950/60 text-rose-300";
-                const outcomeText =
-                  rep.outcome === "VICTORY" ? "승리" : rep.outcome === "DRAW" ? "무승부" : "패배";
-
-                return (
-                  <button
-                    key={rep.id}
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setSelectedId(rep.id);
-                    }}
-                    className={`w-full rounded-[2px] border p-2 text-left transition ${
-                      isActive
-                        ? "border-[#E8CFA0] bg-[#26313E]"
-                        : "border-[#435263]/65 bg-[#151C24] hover:border-[#BDA06E]/70"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1 text-xs">
-                      <span className={`rounded-[2px] border px-1.5 py-0.5 text-[11px] font-bold ${badgeCls}`}>
-                        {outcomeText}
-                      </span>
-                      <span className="font-mono text-[11px] text-[#B8C7D9]">
-                        ({rep.targetQ}, {rep.targetR})
-                      </span>
-                    </div>
-                    <p className="mt-1.5 line-clamp-2 text-[12px] font-medium leading-snug text-[#F3F6FA]">
-                      {rep.summary}
-                    </p>
-                    <div className="mt-1.5 flex items-center justify-between font-mono text-[10.5px] text-[#B8C7D9]">
-                      <span>아군 -{rep.attackerLosses.toLocaleString()}</span>
-                      <span>적군 -{rep.defenderLosses.toLocaleString()}</span>
-                    </div>
-                  </button>
-                );
-              })}
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {/* 《삼국지: 천하결전》 연승(연참) · 전적 요약 배너 + 4종 필터 바 */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#435263]/65 bg-gradient-to-r from-[#2D1814] via-[#1B222D] to-[#141C27] px-3.5 py-2">
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="inline-flex items-center gap-1 rounded border border-amber-400/70 bg-amber-900/65 px-2 py-0.5 font-black text-[#FFF2C2]">
+                  <Flame className="h-3.5 w-3.5 text-amber-300" />
+                  {inboxMetrics.streakBannerLabel}
+                </span>
+                <span className="font-mono text-[#D5E1EE]">
+                  누적 격파 <strong className="text-sky-200">{inboxMetrics.totalKills.toLocaleString()}</strong> · 손실{" "}
+                  <strong className="text-rose-200">{inboxMetrics.totalLosses.toLocaleString()}</strong>
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                {filterChips.map((chip) => {
+                  const active = filterTab === chip.id;
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setFilterTab(chip.id);
+                      }}
+                      className={`rounded-[2px] border px-2 py-0.5 text-[10.5px] font-black transition ${
+                        active
+                          ? "border-[#E8CFA0] bg-[#DFC186]/25 text-[#FFF7E2]"
+                          : "border-[#435263]/75 bg-[#151C24] text-[#9FB0C4] hover:border-[#BDA06E]/60 hover:text-white"
+                      }`}
+                    >
+                      {chip.label} <span className="font-mono text-[9.5px] opacity-85">{chip.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* 우측 정통 4탭 전황 뷰어 + 한눈 피해 비교 바 + #15 동맹 채팅 좌표 링크 공유 버튼 */}
-            {selected && (() => {
-              const totalCasualties = Math.max(1, selected.attackerLosses + selected.defenderLosses);
-              // 적에게 입힌 피해(아군 처치량) 비중
-              const dealSharePct = Math.round((selected.defenderLosses / totalCasualties) * 100);
-              const exchangeRatio = (
-                selected.defenderLosses / Math.max(1, selected.attackerLosses)
-              ).toFixed(2);
-              const diagnosis = diagnoseBattleReport({
-                outcome: selected.outcome,
-                attackerLosses: selected.attackerLosses,
-                defenderLosses: selected.defenderLosses,
-                summary: selected.summary,
-              });
-              const diagBorder =
-                diagnosis.tone === "emerald"
-                  ? "border-emerald-400/45 bg-emerald-950/30"
-                  : diagnosis.tone === "sky"
-                    ? "border-sky-400/45 bg-sky-950/30"
-                    : diagnosis.tone === "amber"
-                      ? "border-amber-400/45 bg-amber-950/30"
-                      : "border-rose-400/50 bg-rose-950/35";
-              const diagBadge =
-                diagnosis.tone === "emerald"
-                  ? "bg-emerald-500/25 text-emerald-200 border-emerald-400/50"
-                  : diagnosis.tone === "sky"
-                    ? "bg-sky-500/25 text-sky-200 border-sky-400/50"
-                    : diagnosis.tone === "amber"
-                      ? "bg-amber-500/25 text-amber-200 border-amber-400/50"
-                      : "bg-rose-500/25 text-rose-200 border-rose-400/50";
-              return (
-                <div className="min-h-0 space-y-2 overflow-y-auto pr-1 lg:col-span-9 lg:max-h-[76vh]">
-                  {/* 삼국지: 천하결전 스타일 1초 판독 아군 vs 적군 교환비 비교 스트립 */}
-                  <div className="rounded-[2px] border border-[#BDA06E]/55 bg-[#141C27] px-3 py-2.5 text-[12px]">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-black text-sky-200">
-                        ⚔️ 아군 격파(적 손실) {selected.defenderLosses.toLocaleString()}명
-                      </span>
-                      <span className="rounded border border-amber-400/55 bg-amber-950/60 px-2 py-0.5 font-mono text-[11px] font-black text-amber-100">
-                        교환비 {exchangeRatio}:1 · 처치 비중 {dealSharePct}%
-                      </span>
-                      <span className="font-black text-rose-200">
-                        아군 손실 {selected.attackerLosses.toLocaleString()}명 🛡️
-                      </span>
-                    </div>
-                    <div className="mt-1.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                      <div
-                        className="h-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all"
-                        style={{ width: `${Math.max(4, Math.min(96, dealSharePct))}%` }}
-                      />
-                      <div
-                        className="h-full bg-gradient-to-r from-rose-600 to-rose-400 transition-all"
-                        style={{ width: `${Math.max(4, 100 - Math.max(4, Math.min(96, dealSharePct)))}%` }}
-                      />
-                    </div>
+            <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-3.5 lg:grid-cols-12">
+              {/* 좌측 전보 목록 */}
+              <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1 lg:col-span-3 lg:max-h-[70vh]">
+                {filteredReports.length === 0 ? (
+                  <div className="rounded border border-slate-700/70 bg-[#151C24] p-4 text-center text-[11px] text-slate-400">
+                    선택한 필터 조건에 해당하는 전보가 없습니다.
                   </div>
+                ) : (
+                  filteredReports.map((rep) => {
+                    const isActive = selected?.id === rep.id;
+                    const isStarred = starredIds.has(rep.id);
+                    const isUnread = !readIds.has(rep.id);
+                    const ratio = (rep.defenderLosses / Math.max(1, rep.attackerLosses)).toFixed(1);
+                    const badgeCls =
+                      rep.outcome === "VICTORY"
+                        ? "border-emerald-400/50 bg-emerald-950/60 text-emerald-300"
+                        : rep.outcome === "DRAW"
+                          ? "border-amber-400/50 bg-amber-950/60 text-amber-300"
+                          : "border-rose-400/50 bg-rose-950/60 text-rose-300";
+                    const outcomeText =
+                      rep.outcome === "VICTORY" ? "승리" : rep.outcome === "DRAW" ? "무승부" : "패배";
 
-                  {/* Sprint 33: 전보 자동 진단 & 편성 최적화 제안 (战报自动分析) */}
-                  <div className={`flex flex-wrap items-center justify-between gap-2 rounded-[2px] border px-3 py-2 text-[11px] ${diagBorder}`}>
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-black text-[#FFF1C9]">🧠 전보 자동 진단</span>
-                        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${diagBadge}`}>
-                          {diagnosis.grade}
+                    return (
+                      <div
+                        key={rep.id}
+                        className={`relative rounded-[2px] border p-2 transition ${
+                          isActive
+                            ? "border-[#E8CFA0] bg-[#26313E]"
+                            : "border-[#435263]/65 bg-[#151C24] hover:border-[#BDA06E]/70"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            setSelectedId(rep.id);
+                            markRead(rep.id);
+                          }}
+                          className="w-full text-left"
+                        >
+                          <div className="flex items-center justify-between gap-1 pr-6 text-xs">
+                            <div className="flex items-center gap-1">
+                              {isUnread && (
+                                <span
+                                  className="h-1.5 w-1.5 rounded-full bg-amber-400"
+                                  title="읽지 않은 전보"
+                                />
+                              )}
+                              <span className={`rounded-[2px] border px-1.5 py-0.5 text-[10.5px] font-black ${badgeCls}`}>
+                                {outcomeText}
+                              </span>
+                              <span className="rounded bg-black/35 px-1 py-0.5 font-mono text-[9.5px] font-bold text-amber-200">
+                                {ratio}:1
+                              </span>
+                            </div>
+                            <span className="font-mono text-[10.5px] text-[#B8C7D9]">
+                              ({rep.targetQ},{rep.targetR})
+                            </span>
+                          </div>
+                          <p className="mt-1.5 line-clamp-2 text-[11.5px] font-medium leading-snug text-[#F3F6FA]">
+                            {rep.summary}
+                          </p>
+                          <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-[#B8C7D9]">
+                            <span className="text-sky-200">격파 {rep.defenderLosses.toLocaleString()}</span>
+                            <span className="text-rose-200">손실 -{rep.attackerLosses.toLocaleString()}</span>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={isStarred ? "즐겨찾기 해제" : "즐겨찾기 추가"}
+                          onClick={() => toggleStar(rep.id)}
+                          className={`absolute right-1.5 top-2 rounded p-0.5 transition ${
+                            isStarred ? "text-amber-300" : "text-slate-500 hover:text-amber-200"
+                          }`}
+                        >
+                          <Star className={`h-3.5 w-3.5 ${isStarred ? "fill-amber-300" : ""}`} />
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* 우측 정통 4탭 전황 뷰어 + 한눈 피해 비교 바 + 자동 진단 + 즐겨찾기/공유 */}
+              {selected && (() => {
+                const totalCasualties = Math.max(1, selected.attackerLosses + selected.defenderLosses);
+                const dealSharePct = Math.round((selected.defenderLosses / totalCasualties) * 100);
+                const exchangeRatio = (
+                  selected.defenderLosses / Math.max(1, selected.attackerLosses)
+                ).toFixed(2);
+                const isSelectedStarred = starredIds.has(selected.id);
+                const diagnosis = diagnoseBattleReport({
+                  outcome: selected.outcome,
+                  attackerLosses: selected.attackerLosses,
+                  defenderLosses: selected.defenderLosses,
+                  summary: selected.summary,
+                });
+                const diagBorder =
+                  diagnosis.tone === "emerald"
+                    ? "border-emerald-400/45 bg-emerald-950/30"
+                    : diagnosis.tone === "sky"
+                      ? "border-sky-400/45 bg-sky-950/30"
+                      : diagnosis.tone === "amber"
+                        ? "border-amber-400/45 bg-amber-950/30"
+                        : "border-rose-400/50 bg-rose-950/35";
+                const diagBadge =
+                  diagnosis.tone === "emerald"
+                    ? "bg-emerald-500/25 text-emerald-200 border-emerald-400/50"
+                    : diagnosis.tone === "sky"
+                      ? "bg-sky-500/25 text-sky-200 border-sky-400/50"
+                      : diagnosis.tone === "amber"
+                        ? "bg-amber-500/25 text-amber-200 border-amber-400/50"
+                        : "bg-rose-500/25 text-rose-200 border-rose-400/50";
+
+                return (
+                  <div className="min-h-0 space-y-2 overflow-y-auto pr-1 lg:col-span-9 lg:max-h-[70vh]">
+                    {/* 삼국지: 천하결전 스타일 1초 판독 아군 vs 적군 교환비 비교 스트립 */}
+                    <div className="rounded-[2px] border border-[#BDA06E]/55 bg-[#141C27] px-3 py-2.5 text-[12px]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-black text-sky-200">
+                          ⚔️ 아군 격파(적 손실) {selected.defenderLosses.toLocaleString()}명
                         </span>
-                        <span className="text-[10.5px] font-bold text-[#DCE6F2]">
-                          원인: {diagnosis.causeLabel}
+                        <span className="rounded border border-amber-400/55 bg-amber-950/60 px-2 py-0.5 font-mono text-[11px] font-black text-amber-100">
+                          교환비 {exchangeRatio}:1 · 처치 비중 {dealSharePct}%
+                        </span>
+                        <span className="font-black text-rose-200">
+                          아군 손실 {selected.attackerLosses.toLocaleString()}명 🛡️
                         </span>
                       </div>
-                      <p className="text-[10.5px] leading-snug text-[#CBD7E6]">
-                        💡 {diagnosis.recommendation}
-                      </p>
+                      <div className="mt-1.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                        <div
+                          className="h-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all"
+                          style={{ width: `${Math.max(4, Math.min(96, dealSharePct))}%` }}
+                        />
+                        <div
+                          className="h-full bg-gradient-to-r from-rose-600 to-rose-400 transition-all"
+                          style={{ width: `${Math.max(4, 100 - Math.max(4, Math.min(96, dealSharePct)))}%` }}
+                        />
+                      </div>
                     </div>
-                    {onOpenSquadTraining && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playClick();
-                          onOpenSquadTraining();
-                        }}
-                        className="shrink-0 rounded border border-amber-300/65 bg-amber-900/75 px-2.5 py-1 text-[10.5px] font-black text-amber-100 transition hover:bg-amber-800/90"
-                      >
-                        ⚔️ {diagnosis.actionLabel}
-                      </button>
-                    )}
-                  </div>
 
-                  {onShareReportToAllianceChat && (
+                    {/* 전보 자동 진단 & 편성 최적화 제안 */}
+                    <div className={`flex flex-wrap items-center justify-between gap-2 rounded-[2px] border px-3 py-2 text-[11px] ${diagBorder}`}>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-black text-[#FFF1C9]">🧠 전보 자동 진단</span>
+                          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${diagBadge}`}>
+                            {diagnosis.grade}
+                          </span>
+                          <span className="text-[10.5px] font-bold text-[#DCE6F2]">
+                            원인: {diagnosis.causeLabel}
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] leading-snug text-[#CBD7E6]">
+                          💡 {diagnosis.recommendation}
+                        </p>
+                      </div>
+                      {onOpenSquadTraining && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            onOpenSquadTraining();
+                          }}
+                          className="shrink-0 rounded border border-amber-300/65 bg-amber-900/75 px-2.5 py-1 text-[10.5px] font-black text-amber-100 transition hover:bg-amber-800/90"
+                        >
+                          ⚔️ {diagnosis.actionLabel}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* 즐겨찾기 + 채팅 전보 공유 액션 바 */}
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-sky-400/45 bg-sky-950/35 px-3 py-1.5 text-[11px]">
                       <span className="font-mono text-sky-200">
-                        좌표 ({selected.targetQ}, {selected.targetR}) 전보 — 채팅창에 클릭 가능한 좌표 링크로 공유
+                        좌표 ({selected.targetQ}, {selected.targetR}) 전보
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playClick();
-                          onShareReportToAllianceChat(selected);
-                        }}
-                        className="flex items-center gap-1 rounded border border-sky-300/70 bg-sky-800/80 px-2.5 py-1 text-[10.5px] font-black text-white hover:bg-sky-700"
-                      >
-                        <Share2 className="h-3 w-3" />
-                        📢 채팅에 전보 공유
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleStar(selected.id)}
+                          className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[10.5px] font-black transition ${
+                            isSelectedStarred
+                              ? "border-amber-300 bg-amber-900/75 text-amber-100"
+                              : "border-slate-500/70 bg-slate-900/70 text-slate-200 hover:border-amber-300/60"
+                          }`}
+                        >
+                          <Star className={`h-3 w-3 ${isSelectedStarred ? "fill-amber-300 text-amber-300" : ""}`} />
+                          {isSelectedStarred ? "즐겨찾기됨" : "즐겨찾기"}
+                        </button>
+                        {onShareReportToAllianceChat && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playClick();
+                              onShareReportToAllianceChat(selected);
+                            }}
+                            className="flex items-center gap-1 rounded border border-sky-300/70 bg-sky-800/80 px-2.5 py-1 text-[10.5px] font-black text-white hover:bg-sky-700"
+                          >
+                            <Share2 className="h-3 w-3" />
+                            📢 채팅에 전보 공유
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  )}
-                  <BattleWarReportView
-                    key={selected.id}
-                    report={selected}
-                    generals={generals}
-                    cityBountyTitle={relatedCity?.bounty?.bountyTitle ?? null}
-                    defaultTab="RESULT"
-                  />
-                </div>
-              );
-            })()}
+
+                    <BattleWarReportView
+                      key={selected.id}
+                      report={selected}
+                      generals={generals}
+                      cityBountyTitle={relatedCity?.bounty?.bountyTitle ?? null}
+                      defaultTab="RESULT"
+                    />
+                  </div>
+                );
+              })()}
+            </div>
           </div>
         )}
       </div>
