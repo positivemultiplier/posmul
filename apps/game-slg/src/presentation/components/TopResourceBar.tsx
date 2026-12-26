@@ -20,6 +20,12 @@ import {
 } from "@/domain/services/season-macro-policy";
 import { getPeaceShieldRemainingSeconds } from "@/domain/services/slg-mega-systems";
 import { isNightShieldActive } from "@/domain/services/territory-policy";
+import {
+  parseReadabilityMode,
+  READABILITY_STORAGE_KEY,
+  toggleReadabilityMode,
+  type ReadabilityMode,
+} from "@/domain/services/cheongyeol-endgame-polish";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { useSharedNowMs } from "../hooks/useSharedClock";
@@ -91,10 +97,30 @@ export function TopResourceBar({
 }: TopResourceBarProps) {
   const nowMs = useSharedNowMs(1000);
   const [audioMuted, setAudioMuted] = useState<boolean>(false);
+  const [readabilityMode, setReadabilityMode] = useState<ReadabilityMode>("standard");
 
   useEffect(() => {
     setAudioMuted(soundEngine.isMuted());
+    try {
+      const saved = parseReadabilityMode(window.localStorage.getItem(READABILITY_STORAGE_KEY));
+      setReadabilityMode(saved);
+      document.documentElement.dataset.slgReadability = saved;
+    } catch {
+      // ignore storage errors
+    }
   }, []);
+
+  const handleToggleReadability = () => {
+    soundEngine.playClick();
+    const next = toggleReadabilityMode(readabilityMode);
+    setReadabilityMode(next);
+    document.documentElement.dataset.slgReadability = next;
+    try {
+      window.localStorage.setItem(READABILITY_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   // 19차 #1 · #2 · #12 · #13 단일 출처:
   // - 로그인·실시즌은 공정성을 위해 1x 고정, 게스트 DEMO에서만 체험 배속(1x/5x/30x) 반영!
@@ -203,26 +229,26 @@ export function TopResourceBar({
 
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="truncate text-[11.5px] font-black text-[#FEF08A]">
+            <span className="truncate text-[12.5px] font-black tracking-tight text-[#FFF3B0]">
               {player ? player.nickname : "관전 모드"}
             </span>
-            <span className="rounded border border-amber-400/45 bg-amber-950/60 px-1.5 py-px font-mono text-[10px] font-black text-amber-200">
+            <span className="rounded border border-amber-400/55 bg-amber-950/70 px-1.5 py-px font-mono text-[10.5px] font-black text-amber-100">
               번영 {prosperityScore.toLocaleString()}
             </span>
             {activeRole && (
-              <span className="hidden rounded border border-emerald-400/45 bg-emerald-950/60 px-1.5 py-px text-[9.5px] font-bold text-emerald-200 xl:inline">
+              <span className="hidden rounded border border-emerald-400/55 bg-emerald-950/70 px-1.5 py-px text-[10px] font-bold text-emerald-200 xl:inline">
                 {activeRole.name}
                 {activeRole.f2pBoosted ? " ×1.5" : ""}
               </span>
             )}
           </div>
-          <div className="mt-0.5 flex flex-nowrap items-center gap-1.5 whitespace-nowrap font-mono text-[10px] text-[#C8D4E0]">
+          <div className="mt-0.5 flex flex-nowrap items-center gap-1.5 whitespace-nowrap font-mono text-[11px] text-[#DCE6F2]">
             <span className="shrink-0 whitespace-nowrap">
               영지 <strong className="text-white">{ownedTileCount}/{maxTiles}</strong>
             </span>
-            <span className="shrink-0 text-slate-600">|</span>
+            <span className="shrink-0 text-slate-500">|</span>
             <span className="shrink-0 whitespace-nowrap">
-              도로 <strong className="text-amber-300">{roadCount}/{maxRoads}</strong>
+              도로 <strong className="text-amber-200">{roadCount}/{maxRoads}</strong>
             </span>
             {nightActive && (
               <span className="shrink-0 whitespace-nowrap rounded bg-indigo-500/25 px-1 text-[9px] font-bold text-indigo-200">
@@ -423,6 +449,21 @@ export function TopResourceBar({
           </button>
         )}
 
+        {/* Sprint 38: 공식 카페 가독성 피드백 — 큰 글씨·고대비 토글 버튼 */}
+        <button
+          type="button"
+          onClick={handleToggleReadability}
+          title={readabilityMode === "large" ? "가독성 큰 글씨 모드 ON (클릭 시 기본 크기로 복귀)" : "가독성 큰 글씨·고대비 모드 켜기"}
+          aria-label="가독성 큰 글씨 전환"
+          className={`flex h-7 items-center justify-center rounded border px-1.5 text-[11px] font-black transition ${
+            readabilityMode === "large"
+              ? "border-amber-300 bg-amber-500/25 text-amber-100 shadow-[0_0_8px_rgba(251,191,36,0.35)]"
+              : "border-slate-600/70 bg-[#151D27] text-slate-200 hover:border-[#DFC186] hover:text-amber-200"
+          }`}
+        >
+          {readabilityMode === "large" ? "가+" : "가"}
+        </button>
+
         {/* 23차 #17: 효과음 음소거 토글 버튼 (첫 클릭 이후에만 사운드 재생) */}
         <button
           type="button"
@@ -518,16 +559,16 @@ function ResourceRateChip({
       }`}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={iconSrc} alt={label} className="h-3.5 w-3.5 shrink-0 rounded-[2px]" />
+      <img src={iconSrc} alt={label} className="h-4 w-4 shrink-0 rounded-[2px]" />
       <div className="leading-tight">
         <p
-          className={`font-mono text-[10.5px] font-bold ${isCapped ? "text-rose-200" : "text-[#F5EFE0]"}`}
+          className={`font-mono text-[12px] font-extrabold tracking-tight ${isCapped ? "text-rose-100" : "text-[#FFF9EB]"}`}
           suppressHydrationWarning
         >
           {formatCompactNum(value)}
         </p>
         <p
-          className={`font-mono text-[8.5px] font-semibold ${isCapped ? "text-rose-300" : "text-emerald-300"}`}
+          className={`font-mono text-[9.5px] font-bold ${isCapped ? "text-rose-300" : "text-emerald-300"}`}
           suppressHydrationWarning
         >
           {isCapped ? "상한 도달" : `+${formatCompactNum(rate)}/h`}

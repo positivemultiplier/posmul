@@ -1,9 +1,12 @@
 import {
   computeUnitCombatContribution,
+  parseReadabilityMode,
   resolveBattlefieldShortcut,
+  SHORTCUT_LEGEND_ITEMS,
+  toggleReadabilityMode,
 } from "../domain/services/cheongyeol-endgame-polish";
 
-describe("cheongyeol-endgame-polish (Sprint 37)", () => {
+describe("cheongyeol-endgame-polish (Sprint 37-38)", () => {
   it("전장 단축키가 정상 매핑되고 입력창·조합키·인증 차단 시 안전하게 무시된다", () => {
     expect(
       resolveBattlefieldShortcut({
@@ -95,5 +98,14 @@ describe("cheongyeol-endgame-polish (Sprint 37)", () => {
 
     expect(metrics["def-1"].damageSharePct).toBe(100);
     expect(metrics["def-1"].isSideMvp).toBe(true);
+  });
+
+  it("가독성 모드 파싱·토글과 단축키 범례 7종이 정상 동작한다", () => {
+    expect(parseReadabilityMode("large")).toBe("large");
+    expect(parseReadabilityMode("standard")).toBe("standard");
+    expect(parseReadabilityMode(null)).toBe("standard");
+    expect(toggleReadabilityMode("standard")).toBe("large");
+    expect(toggleReadabilityMode("large")).toBe("standard");
+    expect(SHORTCUT_LEGEND_ITEMS).toHaveLength(7);
   });
 });

@@ -22,6 +22,7 @@ import {
   Trophy,
   Users,
 } from "lucide-react";
+import { SHORTCUT_LEGEND_ITEMS } from "@/domain/services/cheongyeol-endgame-polish";
 import { soundEngine } from "../assets/sound-engine";
 
 interface BottomCommandDockProps {
@@ -212,6 +213,18 @@ export function BottomCommandDock({
                 <span>3D 지형 LAB</span>
               </Link>
             </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-[#BDA06E]/25 pt-2 text-[10.5px] text-slate-300">
+              <span className="font-bold text-[#DFC186]">⌨️ 단축키</span>
+              {SHORTCUT_LEGEND_ITEMS.map((item) => (
+                <span
+                  key={item.keyLabel}
+                  className="inline-flex items-center gap-1 rounded border border-slate-600/70 bg-slate-900/90 px-1.5 py-0.5 text-[10px]"
+                >
+                  <kbd className="font-mono font-black text-amber-200">{item.keyLabel}</kbd>
+                  <span className="text-slate-200">{item.label}</span>
+                </span>
+              ))}
+            </div>
           </div>
         </>
       )}
@@ -224,6 +237,7 @@ export function BottomCommandDock({
         <MainDockButton
           icon={<Castle className="h-4 w-4 text-[#DFC186] sm:h-[18px] sm:w-[18px]" />}
           label="내성"
+          shortcutHint="C"
           badgeCount={0}
           disabled={!hasPlayer}
           onClick={() => runAndClose(onOpenCastle)}
@@ -245,6 +259,7 @@ export function BottomCommandDock({
         <MainDockButton
           icon={<Swords className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />}
           label="부대"
+          shortcutHint="B"
           highlight
           badgeCount={0}
           disabled={!hasPlayer}
@@ -260,6 +275,7 @@ export function BottomCommandDock({
         <MainDockButton
           icon={<ScrollText className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />}
           label="전보"
+          shortcutHint="R"
           badgeCount={reportCount}
           disabled={!hasPlayer}
           onClick={() => runAndClose(onOpenReports)}
@@ -290,6 +306,7 @@ export function BottomCommandDock({
 function MainDockButton({
   icon,
   label,
+  shortcutHint,
   badgeCount = 0,
   highlight = false,
   disabled = false,
@@ -297,6 +314,7 @@ function MainDockButton({
 }: {
   readonly icon: React.ReactNode;
   readonly label: string;
+  readonly shortcutHint?: string;
   readonly badgeCount?: number;
   readonly highlight?: boolean;
   readonly disabled?: boolean;
@@ -307,16 +325,22 @@ function MainDockButton({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`relative flex h-11 min-w-[54px] flex-col items-center justify-center gap-0.5 rounded-lg border px-2.5 transition disabled:opacity-40 sm:h-12 sm:min-w-[68px] sm:px-3.5 ${
+      title={shortcutHint ? `${label} (단축키 ${shortcutHint})` : label}
+      className={`relative flex h-12 min-w-[56px] flex-col items-center justify-center gap-0.5 rounded-lg border px-2.5 transition disabled:opacity-40 sm:h-[52px] sm:min-w-[72px] sm:px-3.5 ${
         highlight
-          ? "border-[#FACC15] bg-gradient-to-b from-[#6B4E19] to-[#3B2A0B] text-[#FEF08A] shadow-[0_0_14px_rgba(250,204,21,0.32)] hover:brightness-110"
-          : "border-[#5E6E82]/65 bg-gradient-to-b from-[#232D3B] to-[#151C26] text-[#EFE7D6] hover:border-[#E8C56E] hover:text-[#FEF08A]"
+          ? "border-[#FACC15] bg-gradient-to-b from-[#6B4E19] to-[#3B2A0B] text-[#FFF7CC] shadow-[0_0_14px_rgba(250,204,21,0.35)] hover:brightness-110"
+          : "border-[#6B7D94]/75 bg-gradient-to-b from-[#253040] to-[#151C26] text-[#F5EFE0] hover:border-[#E8C56E] hover:text-[#FEF08A]"
       }`}
     >
+      {shortcutHint && (
+        <kbd className="pointer-events-none absolute left-1 top-0.5 hidden rounded bg-black/55 px-1 font-mono text-[8.5px] font-black text-amber-200/85 sm:inline">
+          {shortcutHint}
+        </kbd>
+      )}
       {icon}
-      <span className="text-[10.5px] font-black tracking-wide sm:text-[11px]">{label}</span>
+      <span className="text-[11.5px] font-black tracking-wide sm:text-xs">{label}</span>
       {badgeCount > 0 && (
-        <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-white/70 bg-[#DC2626] px-1 font-mono text-[8.5px] font-black text-white shadow">
+        <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-white/70 bg-[#DC2626] px-1 font-mono text-[9px] font-black text-white shadow">
           {badgeCount > 9 ? "9+" : badgeCount}
         </span>
       )}

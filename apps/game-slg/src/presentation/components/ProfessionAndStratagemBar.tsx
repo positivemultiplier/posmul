@@ -70,10 +70,10 @@ export function ProfessionAndStratagemBar({
               soundEngine.playClick();
               setOpenProfessionModal(true);
             }}
-            className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-black shadow-lg backdrop-blur-sm transition ${
+            className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-black shadow-lg backdrop-blur-md transition ${
               activeProf
-                ? "border-amber-300/80 bg-amber-950/88 text-amber-100 hover:bg-amber-900/90"
-                : "border-emerald-400/85 bg-emerald-950/90 text-emerald-100 hover:bg-emerald-900/90"
+                ? "border-amber-300/90 bg-amber-950/94 text-amber-50 hover:bg-amber-900/95"
+                : "border-emerald-400/90 bg-emerald-950/94 text-emerald-50 hover:bg-emerald-900/95"
             }`}
             title={activeProf ? `${activeProf.name} (${activeProf.roleTag})` : "6대 직업 선택하기"}
           >
@@ -90,12 +90,12 @@ export function ProfessionAndStratagemBar({
               setOpenResourceFinder(false);
               setOpenStratagemMenu((prev) => !prev);
             }}
-            className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-black shadow-lg backdrop-blur-sm transition ${
+            className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-black shadow-lg backdrop-blur-md transition ${
               chargeBoostActive
-                ? "border-cyan-300 bg-cyan-900/90 text-cyan-100"
+                ? "border-cyan-300 bg-cyan-900/95 text-cyan-50"
                 : openStratagemMenu
-                  ? "border-amber-300 bg-amber-950/92 text-amber-100"
-                  : "border-amber-300/45 bg-stone-950/86 text-amber-100 hover:border-amber-300/80"
+                  ? "border-amber-300 bg-amber-950/95 text-amber-50"
+                  : "border-amber-300/60 bg-stone-950/92 text-amber-50 hover:border-amber-300/90"
             }`}
             title="난세의 봉화 개인 계책 5종 열기/닫기"
           >
@@ -119,10 +119,10 @@ export function ProfessionAndStratagemBar({
               }
               setOpenFieldSkillMenu((prev) => !prev);
             }}
-            className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-black shadow-lg backdrop-blur-sm transition ${
+            className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-black shadow-lg backdrop-blur-md transition ${
               openFieldSkillMenu
-                ? "border-sky-300 bg-sky-950/92 text-sky-100"
-                : "border-sky-400/55 bg-stone-950/88 text-sky-100 hover:border-sky-300/85"
+                ? "border-sky-300 bg-sky-950/95 text-sky-50"
+                : "border-sky-400/70 bg-stone-950/92 text-sky-50 hover:border-sky-300/90"
             }`}
             title="선택한 직업의 2.5D 전장 스킬·구조물 직접 시전"
           >
@@ -138,10 +138,10 @@ export function ProfessionAndStratagemBar({
                 soundEngine.playClick();
                 onAutoReplenishAll();
               }}
-              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-black shadow-lg backdrop-blur-sm transition ${
+              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-black shadow-lg backdrop-blur-md transition ${
                 replenishDeficitCount > 0
-                  ? "border-emerald-300/85 bg-emerald-950/92 text-emerald-100 hover:bg-emerald-900/95"
-                  : "border-stone-500/50 bg-stone-950/86 text-stone-300 hover:border-emerald-400/60 hover:text-emerald-200"
+                  ? "border-emerald-300/90 bg-emerald-950/94 text-emerald-50 hover:bg-emerald-900/95"
+                  : "border-stone-500/65 bg-stone-950/92 text-stone-200 hover:border-emerald-400/75 hover:text-emerald-100"
               }`}
               title="예비병으로 대기 중인 모든 부대를 원클릭 일괄 보충 (一键补兵)"
             >
@@ -165,15 +165,16 @@ export function ProfessionAndStratagemBar({
                 setOpenFieldSkillMenu(false);
                 setOpenResourceFinder((prev) => !prev);
               }}
-              className={`flex items-center gap-1 rounded-full border px-2 py-1 text-[10.5px] font-black shadow-lg backdrop-blur-sm transition ${
+              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-black shadow-lg backdrop-blur-md transition ${
                 openResourceFinder
-                  ? "border-amber-300 bg-amber-950/92 text-amber-100"
-                  : "border-amber-400/50 bg-stone-950/88 text-amber-100 hover:border-amber-300/85"
+                  ? "border-amber-300 bg-amber-950/95 text-amber-50"
+                  : "border-amber-400/70 bg-stone-950/92 text-amber-50 hover:border-amber-300/95"
               }`}
               title="부족 자원 또는 지정 자원지 최단 안전 타일 자동 탐색 (土地搜索 · 단축키 F)"
             >
               <span>🔍</span>
               <span>탐색</span>
+              <kbd className="hidden rounded bg-amber-500/25 px-1 font-mono text-[9.5px] text-amber-200 sm:inline">F</kbd>
             </button>
           )}
         </div>

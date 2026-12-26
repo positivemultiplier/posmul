@@ -118,3 +118,34 @@ export function computeUnitCombatContribution(
   }
   return result;
 }
+
+/**
+ * Sprint 38: 공식 카페 가독성(큰 글씨·고대비) 모드 & 단축키 범례
+ */
+export type ReadabilityMode = "standard" | "large";
+
+export const READABILITY_STORAGE_KEY = "posmul_slg_readability_mode_v1";
+
+export function parseReadabilityMode(raw: string | null | undefined): ReadabilityMode {
+  return raw === "large" ? "large" : "standard";
+}
+
+export function toggleReadabilityMode(current: ReadabilityMode): ReadabilityMode {
+  return current === "large" ? "standard" : "large";
+}
+
+export interface ShortcutLegendItem {
+  readonly keyLabel: string;
+  readonly label: string;
+}
+
+export const SHORTCUT_LEGEND_ITEMS: ReadonlyArray<ShortcutLegendItem> = [
+  { keyLabel: "C", label: "내성" },
+  { keyLabel: "B", label: "군영" },
+  { keyLabel: "R", label: "전보" },
+  { keyLabel: "S", label: "공성" },
+  { keyLabel: "F", label: "자원탐색" },
+  { keyLabel: "H", label: "주성복귀" },
+  { keyLabel: "ESC", label: "닫기" },
+];
+

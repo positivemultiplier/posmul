@@ -335,12 +335,12 @@ export function EmptyTileQuickOverlay({
             </div>
 
             {/* 수비군 편제 · 병종 약점 · 정찰 바로가기 (Lv.1~10 전 구간 상시 표시) */}
-            <div className="flex items-center justify-between gap-2 rounded-[2px] border border-amber-400/35 bg-[#121822]/90 px-2 py-1.5 text-[10.5px]">
+            <div className="flex items-center justify-between gap-2 rounded-[2px] border border-amber-400/45 bg-[#121822]/95 px-2.5 py-2 text-[11.5px]">
               <div className="min-w-0 flex-1">
-                <div className="truncate font-bold text-[#F5E6C4]">
+                <div className="truncate font-bold text-[#FFF3D1]">
                   수비 편제: {defenderBrief.unitName} ({TROOP_LABELS[defenderBrief.troopType]})
                 </div>
-                <div className="text-[10px] text-emerald-300">
+                <div className="mt-0.5 text-[11px] font-semibold text-emerald-300">
                   약점 병종: {TROOP_LABELS[defenderBrief.weakAgainst]} 유리 (+20%)
                 </div>
               </div>
@@ -351,9 +351,9 @@ export function EmptyTileQuickOverlay({
                     soundEngine.playClick();
                     onScoutTile(tile.q, tile.r);
                   }}
-                  className="shrink-0 flex items-center gap-1 rounded-[2px] border border-sky-400/65 bg-sky-950/75 px-2 py-1 text-[10px] font-bold text-sky-200 transition hover:bg-sky-900/80"
+                  className="shrink-0 flex items-center gap-1 rounded-[2px] border border-sky-400/75 bg-sky-950/85 px-2.5 py-1.5 text-[11px] font-bold text-sky-100 transition hover:bg-sky-900/90"
                 >
-                  <Eye className="h-3 w-3" />
+                  <Eye className="h-3.5 w-3.5" />
                   정찰
                 </button>
               )}
