@@ -138,29 +138,42 @@ export function MultiplayerRoomModal({
   return (
     <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/80 p-2.5 backdrop-blur-sm">
       <div className="slg-frame flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[4px] border border-[#D4AF37]/70 bg-[#101620] text-slate-100 shadow-2xl">
-        {/* 헤더 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#18202B] px-4 py-3">
-          <div className="flex items-center gap-2">
-            <Users className="h-4 w-4 text-sky-300" />
-            <div>
-              <h2 className="text-sm font-black text-[#FEF08A]">
-                비공개 전장방 · 참가자 현황 및 합류 안내
-              </h2>
-              <p className="text-[10.5px] text-slate-300">
-                {activeRoomCode
-                  ? `비공개 전장방 [${currentRoom?.name ?? "전장방"}] · 코드 ${activeRoomCode}`
-                  : "공개 시즌 1x · 비공개 전장방 코드를 만들어 지인·연맹원과 함께 대전하세요"}
-              </p>
+        {/* 수묵 황궁 군의청 키아트 헤더 */}
+        <div
+          className="relative overflow-hidden border-b border-[#BDA06E]/45 bg-[#121822] px-4 py-3"
+          style={{
+            backgroundImage: "url('/assets/scenes/multiplayer-warhall-bg.jpg')",
+            backgroundSize: "cover",
+            backgroundPosition: "center 50%",
+          }}
+        >
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/68 via-[#121926]/32 to-[#1B1510]/60" />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+              <Users className="h-4 w-4 shrink-0 text-[#F0D395] drop-shadow" />
+              <div className="min-w-0">
+                <h2 className="text-sm font-black tracking-wide text-[#FFF7E2] drop-shadow">
+                  비공개 전장방 · 참가자 현황 및 합류 안내
+                </h2>
+                <p className="text-[10.5px] text-[#DCE6F0]">
+                  {activeRoomCode
+                    ? `비공개 전장방 [${currentRoom?.name ?? "전장방"}] · 코드 ${activeRoomCode}`
+                    : "공개 시즌 1x · 비공개 전장방 코드를 만들어 지인·연맹원과 함께 대전하세요"}
+                </p>
+              </div>
+              <span className="rounded-[2px] border border-emerald-400/55 bg-emerald-950/85 px-2 py-0.5 font-mono text-[10.5px] font-bold text-emerald-200">
+                🟢 온라인 {participantRows.filter((r) => r.isOnline).length}/{participantRows.length}
+              </span>
             </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="닫기"
+              className="shrink-0 rounded border border-[#BDA06E]/40 bg-black/45 p-1 text-[#E6CFA0] backdrop-blur-sm hover:bg-slate-800 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="닫기"
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
         </div>
 
         {/* 탭 바 */}

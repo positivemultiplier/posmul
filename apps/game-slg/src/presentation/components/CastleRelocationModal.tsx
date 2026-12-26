@@ -69,50 +69,82 @@ export function CastleRelocationModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
       <div className="slg-frame relative flex w-full max-w-3xl flex-col overflow-hidden rounded-[4px] border border-[#D4AF37]/65 bg-gradient-to-b from-[#252C36] via-[#1C222B] to-[#161B23] shadow-[0_24px_64px_rgba(0,0,0,0.9)]">
-        {/* 상단 타이틀 & 탭 헤더 (천하결전 원형 오마주) */}
-        <div className="flex items-center justify-between border-b border-[#D4AF37]/35 bg-gradient-to-r from-[#2E3642] via-[#252D38] to-[#1F2630] px-5 py-3">
-          <div className="flex items-center gap-4">
-            <h2 className="text-base font-black tracking-wide text-[#F3E2BA]">
-              {tab === "RESURGENCE" ? "재기" : "이전"}
-            </h2>
-            <div className="flex overflow-hidden rounded-[3px] border border-[#BDA06E]/45 bg-[#141A22] text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setTab("RELOCATE");
-                }}
-                className={`px-3.5 py-1 font-bold transition ${
-                  tab === "RELOCATE" ? "tactics-btn-gold" : "text-[#AEB9C6] hover:text-white"
+        {/* 상단 수묵 천도·재기 키아트 헤더 */}
+        <div
+          className="relative overflow-hidden border-b border-[#D4AF37]/45 bg-[#161D28] px-5 py-3.5"
+          style={{
+            backgroundImage: "url('/assets/scenes/castle-relocation-bg.jpg')",
+            backgroundSize: "cover",
+            backgroundPosition: "center 48%",
+          }}
+        >
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/68 via-[#121926]/32 to-[#1B1510]/60" />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2">
+                <Compass className="h-4 w-4 shrink-0 text-[#F0D395] drop-shadow" />
+                <h2 className="text-base font-black tracking-wide text-[#FFF7E2] drop-shadow">
+                  {tab === "RESURGENCE" ? "주성 재기" : "주성 이전 (천도)"}
+                </h2>
+              </div>
+              <div className="flex overflow-hidden rounded-[3px] border border-[#BDA06E]/55 bg-[#141A22]/90 text-xs backdrop-blur-sm">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setTab("RELOCATE");
+                  }}
+                  className={`px-3.5 py-1 font-bold transition ${
+                    tab === "RELOCATE" ? "tactics-btn-gold" : "text-[#D4DFEA] hover:text-white"
+                  }`}
+                >
+                  주성 이전
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setTab("RESURGENCE");
+                  }}
+                  className={`px-3.5 py-1 font-bold transition ${
+                    tab === "RESURGENCE" ? "tactics-btn-gold" : "text-[#D4DFEA] hover:text-white"
+                  }`}
+                >
+                  재기
+                </button>
+              </div>
+              <span
+                className={`rounded-[2px] border px-2 py-0.5 font-mono text-[10.5px] font-bold ${
+                  plotReady
+                    ? "border-emerald-400/60 bg-emerald-950/85 text-emerald-200"
+                    : state.activePlot
+                      ? "border-amber-400/60 bg-amber-950/85 text-amber-200"
+                      : relocCdMs > 0
+                        ? "border-slate-500/60 bg-slate-900/85 text-slate-300"
+                        : "border-[#DFC186]/55 bg-[#241E14]/85 text-[#F0D395]"
                 }`}
               >
-                주성 이전
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setTab("RESURGENCE");
-                }}
-                className={`px-3.5 py-1 font-bold transition ${
-                  tab === "RESURGENCE" ? "tactics-btn-gold" : "text-[#AEB9C6] hover:text-white"
-                }`}
-              >
-                재기
-              </button>
+                {plotReady
+                  ? "✓ 부지 완료 · 즉시 이전 가능"
+                  : state.activePlot
+                    ? `부지 건설 중 ${formatDurationKorean(plotRemMs)}`
+                    : relocCdMs > 0
+                      ? `이전 쿨타임 ${formatDurationKorean(relocCdMs)}`
+                      : "부지 건설·천도 가능"}
+              </span>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onClose();
+              }}
+              aria-label="닫기"
+              className="shrink-0 rounded border border-[#BDA06E]/40 bg-black/45 p-1 text-[#E6CFA0] backdrop-blur-sm transition hover:bg-[#323C4A] hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onClose();
-            }}
-            aria-label="닫기"
-            className="rounded p-1 text-[#DFC186] transition hover:bg-[#323C4A] hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         {/* 정돈 상태 활성화 배너 */}

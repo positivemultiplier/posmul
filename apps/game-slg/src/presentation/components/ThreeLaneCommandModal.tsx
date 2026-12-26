@@ -153,51 +153,76 @@ export function ThreeLaneCommandModal({
 
   const myDeployments = visibleDeployments.filter((d) => d.side === mySide);
   const enemyDeployments = visibleDeployments.filter((d) => d.side !== mySide);
+  const cityCounts = cities.reduce(
+    (acc, c) => {
+      const owner = cityOwners[c.id] ?? c.initialOwnerSide;
+      if (owner === "BLUE") acc.blue += 1;
+      else if (owner === "RED") acc.red += 1;
+      else acc.neutral += 1;
+      return acc;
+    },
+    { blue: 0, red: 0, neutral: 0 }
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-2.5 backdrop-blur-sm">
       <div className="slg-frame slg-modal-shell flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-[4px] border border-[#BDA06E]/60">
-        {/* 헤더 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#161E29] px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-black text-[#F4D89C]">
-              3라인 산맥 3일천하 지휘본부
-            </h2>
-            <div className="flex rounded border border-[#4A5B6E]/70 bg-[#0F141C] text-xs">
-              {[
-                { id: "CITIES", label: "★ 버프성·17성", icon: Crown },
-                { id: "DEPLOY", label: "🚩 5연맹 배치·정찰", icon: Flag },
-                { id: "TERRAIN", label: "⛰️ 산맥 전략도", icon: Mountain },
-              ].map((t) => {
-                const Icon = t.icon;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setTab(t.id as ThreeLaneCommandTab);
-                    }}
-                    className={`flex items-center gap-1 px-3 py-1 font-bold ${
-                      tab === t.id
-                        ? "tactics-btn-gold !text-[#1A1308]"
-                        : "bg-[#0F141C] !text-[#DCE6F0] hover:bg-[#1E2836] hover:!text-white"
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    {t.label}
-                  </button>
-                );
-              })}
+        {/* 수묵 3라인 전장 키아트 헤더 */}
+        <div
+          className="relative overflow-hidden border-b border-[#BDA06E]/45 bg-[#121822] px-4 py-3"
+          style={{
+            backgroundImage: "url('/assets/scenes/three-lane-war-bg.jpg')",
+            backgroundSize: "cover",
+            backgroundPosition: "center 45%",
+          }}
+        >
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/68 via-[#121926]/32 to-[#1B1510]/60" />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <h2 className="text-sm font-black tracking-wide text-[#FFF7E2] drop-shadow">
+                3라인 산맥 3일천하 지휘본부
+              </h2>
+              <div className="flex rounded border border-[#BDA06E]/50 bg-[#0F141C]/90 text-xs backdrop-blur-sm">
+                {[
+                  { id: "CITIES", label: "★ 버프성·17성", icon: Crown },
+                  { id: "DEPLOY", label: "🚩 5연맹 배치·정찰", icon: Flag },
+                  { id: "TERRAIN", label: "⛰️ 산맥 전략도", icon: Mountain },
+                ].map((t) => {
+                  const Icon = t.icon;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setTab(t.id as ThreeLaneCommandTab);
+                      }}
+                      className={`flex items-center gap-1 px-3 py-1 font-bold ${
+                        tab === t.id
+                          ? "tactics-btn-gold !text-[#1A1308]"
+                          : "bg-transparent !text-[#DCE6F0] hover:bg-[#1E2836] hover:!text-white"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="rounded-[2px] border border-[#BDA06E]/50 bg-[#141A24]/90 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#DCE6F0]">
+                <span className="text-sky-300">청 {cityCounts.blue}</span> ·{" "}
+                <span className="text-rose-300">홍 {cityCounts.red}</span> ·{" "}
+                <span className="text-amber-200">중립 {cityCounts.neutral}</span>
+              </span>
             </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="shrink-0 rounded border border-[#BDA06E]/40 bg-black/45 p-1 text-[#E6CFA0] backdrop-blur-sm hover:bg-[#2B3746] hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-[#C4A874] hover:bg-[#2B3746] hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         {/* 활성 진영 버프 요약 스트립 */}
