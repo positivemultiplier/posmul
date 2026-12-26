@@ -197,7 +197,7 @@ export function TopResourceBar({
 
   return (
     <header
-      className={`pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/40 bg-[#0D131C]/94 px-2 py-1.5 backdrop-blur-md lg:flex-nowrap lg:px-3 ${speedTopBarClass}`}
+      className={`pointer-events-auto relative z-[60] flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/40 bg-[#0D131C]/94 px-2 py-1.5 backdrop-blur-md lg:flex-nowrap lg:px-3 ${speedTopBarClass}`}
     >
       {/* A-1. 좌상단: 무장 초상 + 번영 수치 + 영지 N/M + 도로 N/M */}
       <div className="flex min-w-0 items-center gap-2">
@@ -480,7 +480,7 @@ export function TopResourceBar({
             </span>
           </button>
           {showConvenienceGuide && (
-            <div className="slg-frame absolute right-0 top-9 z-[55] w-[310px] space-y-2 rounded-[4px] border border-emerald-400/60 bg-[#0E1520]/98 p-3 text-left shadow-[0_14px_36px_rgba(0,0,0,0.88)]">
+            <div className="slg-frame absolute right-0 top-10 z-[95] w-[310px] space-y-2 rounded-[4px] border border-emerald-400/60 bg-[#0E1520]/98 p-3 text-left shadow-[0_14px_36px_rgba(0,0,0,0.88)]">
               <div className="flex items-center justify-between border-b border-emerald-500/30 pb-1.5">
                 <span className="text-[12px] font-black text-emerald-200">
                   🛡️ 천하결전 48h · 2단계 야간보호

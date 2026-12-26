@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Sparkles, CheckCircle2 } from "lucide-react";
 import type { PlayerGeneralEntity } from "@/domain/entities/game-models";
 import {
+  CAFE_RECOMMENDED_DECKS,
   matchCafeDecksForRoster,
   type CafeDeckCategory,
   type MatchedCafeDeck,
@@ -59,7 +60,7 @@ export function CafeDeckMatcherBar({ generals, onApplyDeck }: CafeDeckMatcherBar
             카페 추천 덱 매칭 · 부족 장수 자동 대체
           </span>
           <span className="hidden text-[10.5px] text-slate-400 sm:inline">
-            (#1352·#3433·#4556·#5012 실전 조합)
+            (#1235 5부대 공존 · #1352 · #4556 · #5012 실전 조합)
           </span>
         </div>
         <button
@@ -83,7 +84,7 @@ export function CafeDeckMatcherBar({ generals, onApplyDeck }: CafeDeckMatcherBar
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
-                ["ALL", "전체 6종"],
+                ["ALL", `전체 ${CAFE_RECOMMENDED_DECKS.length}종`],
                 ["PIONEER", "개척덱"],
                 ["SEASON", "시즌덱"],
               ] as const
