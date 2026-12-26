@@ -26,6 +26,7 @@ import {
   toggleReadabilityMode,
   type ReadabilityMode,
 } from "@/domain/services/cheongyeol-endgame-polish";
+import { CAFE_CONVENIENCE_RULES } from "@/domain/services/cheongyeol-cafe-decks";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { useSharedNowMs } from "../hooks/useSharedClock";
@@ -98,6 +99,7 @@ export function TopResourceBar({
   const nowMs = useSharedNowMs(1000);
   const [audioMuted, setAudioMuted] = useState<boolean>(false);
   const [readabilityMode, setReadabilityMode] = useState<ReadabilityMode>("standard");
+  const [showConvenienceGuide, setShowConvenienceGuide] = useState<boolean>(false);
 
   useEffect(() => {
     setAudioMuted(soundEngine.isMuted());
@@ -448,6 +450,59 @@ export function TopResourceBar({
             <span>{activeRoomCode ? activeRoomCode : onlineUserCount}</span>
           </button>
         )}
+
+        {/* Sprint 42: 공식 카페 #1352/#5276 초보자 48h 보호 & 감부 편의 혜택 팝오버 */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setShowConvenienceGuide((v) => !v);
+            }}
+            title="초보자 48시간 감부 보호 · 야간 공성 불가 · 핵심 편의 규칙 보기"
+            aria-label="초보자 48시간 감부 혜택 보기"
+            className={`flex h-7 items-center gap-0.5 rounded border px-1.5 text-[10.5px] font-black transition ${
+              showConvenienceGuide
+                ? "border-emerald-300 bg-emerald-500/25 text-emerald-100"
+                : "border-emerald-500/55 bg-emerald-950/65 text-emerald-200 hover:border-emerald-300"
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
+            <span className="hidden sm:inline">48h</span>
+          </button>
+          {showConvenienceGuide && (
+            <div className="slg-frame absolute right-0 top-9 z-[55] w-[300px] space-y-2 rounded-[4px] border border-emerald-400/60 bg-[#0E1520]/98 p-3 text-left shadow-[0_14px_36px_rgba(0,0,0,0.88)]">
+              <div className="flex items-center justify-between border-b border-emerald-500/30 pb-1.5">
+                <span className="text-[12px] font-black text-emerald-200">
+                  🛡️ 천하결전 초보자 48h · 감부 혜택
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowConvenienceGuide(false)}
+                  className="rounded px-1.5 py-0.5 text-[10.5px] font-bold text-slate-300 hover:bg-slate-800 hover:text-white"
+                >
+                  닫기
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {CAFE_CONVENIENCE_RULES.map((rule) => (
+                  <div
+                    key={rule.id}
+                    className="rounded-[2px] border border-slate-700/80 bg-[#131C2A] px-2 py-1.5"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded bg-emerald-950 px-1.5 py-0.5 text-[9.5px] font-black text-emerald-200">
+                        {rule.badge}
+                      </span>
+                      <span className="text-[11px] font-black text-[#FFF3D1]">{rule.title}</span>
+                    </div>
+                    <p className="mt-0.5 text-[10.5px] leading-snug text-slate-300">{rule.detail}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Sprint 38: 공식 카페 가독성 피드백 — 큰 글씨·고대비 토글 버튼 */}
         <button

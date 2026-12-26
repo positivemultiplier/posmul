@@ -14,7 +14,11 @@ import {
   CASTLE_INNER_LAND_PLOTS,
   getInnerLandGarrisonSpec,
 } from "../domain/services/castle-inner-land-policy";
-import type { HexTileEntity } from "../domain/entities/game-models";
+import {
+  CAFE_CONVENIENCE_RULES,
+  matchCafeDecksForRoster,
+} from "../domain/services/cheongyeol-cafe-decks";
+import type { HexTileEntity, PlayerGeneralEntity } from "../domain/entities/game-models";
 
 describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
   it("전장 단축키가 정상 매핑되고 입력창·조합키·인증 차단 시 안전하게 무시된다", () => {
@@ -164,5 +168,32 @@ describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
       powers.add(info.garrisonPower);
     }
     expect(powers.size).toBe(3);
+  });
+
+  it("Sprint 42: Lv.9~12 카페 #4578 난이도표와 #3433/#5012 보유 장수 기반 덱 매칭·대체 후보가 정상 동작한다", () => {
+    const lv10Profile = resolveAnyTileGarrisonProfile({ q: 12, r: 19, resourceLevel: 10 });
+    expect(lv10Profile.recommendedDeck).toContain("강유");
+    expect(CAFE_CONVENIENCE_RULES.length).toBeGreaterThanOrEqual(4);
+
+    const mockRoster = ["손책", "대교", "관우", "조운"].map((name, idx) => ({
+      id: `pg-${idx}`,
+      level: 20 - idx,
+      general: {
+        id: `g-${idx}`,
+        name,
+        rarity: 5,
+        might: 90,
+        intellect: 80,
+        leadership: 85,
+        speed: 82,
+      },
+    })) as unknown as PlayerGeneralEntity[];
+
+    const matched = matchCafeDecksForRoster(mockRoster, "PIONEER");
+    expect(matched[0]!.blueprint.id).toBe("pioneer-sondaeseong");
+    expect(matched[0]!.confidence).toBe("CONFIRMED");
+    expect(matched[0]!.matchedCount).toBe(2);
+    expect(matched[0]!.substituteNames).toHaveLength(1);
+    expect(matched[0]!.canApply).toBe(true);
   });
 });

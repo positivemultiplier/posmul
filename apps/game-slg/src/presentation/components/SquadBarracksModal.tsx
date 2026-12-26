@@ -24,6 +24,7 @@ import { getRecommendedSubTactics } from "@/domain/services/tactics-catalog";
 import { TROOP_LABELS, TROOP_SPEED_FACTOR, type TroopType } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
 import { BingfaResearchPanel } from "./BingfaResearchPanel";
+import { CafeDeckMatcherBar } from "./CafeDeckMatcherBar";
 import { EquipmentSlotBadges } from "./EquipmentSlotBadges";
 import { FormationStagePanel } from "./FormationStagePanel";
 import { GeneralStatAllocationPanel } from "./GeneralStatAllocationPanel";
@@ -400,6 +401,16 @@ export function SquadBarracksModal({
 
               {current && (
                 <>
+                  <CafeDeckMatcherBar
+                    generals={generals}
+                    onApplyDeck={({ commanderPgId: c, vice1PgId: v1, vice2PgId: v2, troopType: tt, formation: fm }) => {
+                      setCommanderPgId(c);
+                      setVice1PgId(v1);
+                      setVice2PgId(v2);
+                      setTroopType(tt);
+                      setFormation(fm);
+                    }}
+                  />
                   {/* 《삼국지: 천하결전》식 초보자 추천 편성 프리셋 3종 + 원클릭 [일괄 편성] */}
                   {quickPresets.length > 0 && (
                     <div className="rounded-[3px] border border-[#BDA06E]/45 bg-[#131A24] p-2">
