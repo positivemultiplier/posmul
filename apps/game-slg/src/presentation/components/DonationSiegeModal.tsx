@@ -112,27 +112,43 @@ export function DonationSiegeModal({
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
       <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/55">
-        <div className="flex items-center justify-between border-b border-bronze-500/30 bg-[#161F29]/95 px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded border border-emerald-400/50 bg-emerald-950/70">
-              <HeartHandshake className="h-5 w-5 text-emerald-300" />
+        {/* 수묵 기부 성채 수성전 키아트 헤더 */}
+        <div
+          className="relative overflow-hidden border-b border-[#BDA06E]/45 bg-[#121822] px-4 py-3.5"
+          style={{
+            backgroundImage: "url('/assets/scenes/donation-bastion-bg.jpg')",
+            backgroundSize: "cover",
+            backgroundPosition: "center 48%",
+          }}
+        >
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/54 via-[#121926]/16 to-[#1B1510]/46" />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-emerald-400/60 bg-emerald-950/80 backdrop-blur-sm">
+                <HeartHandshake className="h-5 w-5 text-emerald-300" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-black text-[#FFF7E2] drop-shadow">
+                    PosMul 중원 5대 기부 성채 · 승자 예측 &amp; 사회공헌
+                  </h2>
+                  <span className="rounded border border-emerald-400/55 bg-emerald-950/85 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-200">
+                    기부 확정 {impactStats.donatedCount}/{cities.length}성
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#E4ECF4] drop-shadow">
+                  즐겁게 공성·수성할수록 실제 지역사회에 기부물품이 전달되고, 승자 예측 적중 시 명예가 쌓입니다!
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-base font-bold text-imperial-gold">
-                PosMul 중원 5대 기부 성채 · 승자 예측 &amp; 사회공헌 현황
-              </h2>
-              <p className="text-[11px] text-bronze-300">
-                즐겁게 공성·수성할수록 실제 지역사회에 기부물품이 전달되고, 승자 예측 적중 시 명예가 쌓입니다!
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="shrink-0 rounded-lg border border-[#BDA06E]/40 bg-black/45 p-1 text-[#E6CFA0] backdrop-blur-sm hover:bg-ink-800 hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-bronze-300 hover:bg-ink-800 hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">

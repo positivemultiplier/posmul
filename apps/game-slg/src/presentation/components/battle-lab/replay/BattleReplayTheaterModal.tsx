@@ -161,7 +161,15 @@ export function BattleReplayTheaterModal({
     : null;
 
   return (
-    <div className="fixed inset-0 z-[80] flex flex-col bg-[#070A10]/96 text-slate-100 backdrop-blur-md">
+    <div
+      className="fixed inset-0 z-[80] flex flex-col bg-[#070A10] text-slate-100 backdrop-blur-md"
+      style={{
+        backgroundImage:
+          "linear-gradient(180deg, rgba(7,10,16,0.72) 0%, rgba(12,16,24,0.58) 50%, rgba(7,10,16,0.88) 100%), url('/assets/scenes/battle-replay-canyon-bg.jpg')",
+        backgroundSize: "cover",
+        backgroundPosition: "center 45%",
+      }}
+    >
       {/* 1. 상단 HUD */}
       <ReplayTopHud
         attackerName={attackerName}

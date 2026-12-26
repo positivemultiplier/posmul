@@ -141,36 +141,47 @@ export function AuthOnboardingModal({
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm">
       <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto break-keep rounded-2xl border border-imperial-gold/55 bg-[#101620] p-4 text-slate-100 shadow-2xl sm:p-5">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Crown className="h-5 w-5 shrink-0 text-imperial-gold" />
-            <div>
-              <h2 className="text-base font-black text-imperial-gold">
-                {!isAuthenticated
-                  ? "PosMul 통합 계정 로그인"
-                  : hasPlayer
-                    ? "로그인 계정 · 세션 관리"
-                    : "시즌 참전 · 세력 선택"}
-              </h2>
-              <p className="text-[11px] text-slate-300">
-                {!isAuthenticated
-                  ? "PosMul 계정 로그인 또는 1클릭 빠른 참전으로 실시간 천하 전장에 바로 합류할 수 있습니다."
-                  : hasPlayer
-                    ? `${actorEmail?.trim() || "게스트 군주"} · 군주 [${playerNickname ?? "참전 중"}] (정규 시즌)`
-                    : `${actorEmail?.trim() || "게스트 군주"} 입장 완료! 소속 세력을 고르면 주성 배치 후 즉시 전장으로 진입합니다.`}
-              </p>
+        {/* 수묵 천하 개막 궁문 키아트 헤더 */}
+        <div
+          className="relative -mx-4 -mt-4 mb-4 overflow-hidden rounded-t-2xl border-b border-[#BDA06E]/45 bg-[#121822] px-4 py-4 sm:-mx-5 sm:-mt-5 sm:px-5"
+          style={{
+            backgroundImage: "url('/assets/scenes/onboarding-dawn-gate-bg.jpg')",
+            backgroundSize: "cover",
+            backgroundPosition: "center 42%",
+          }}
+        >
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/54 via-[#121926]/16 to-[#1B1510]/46" />
+          <div className="relative z-10 flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <Crown className="h-5 w-5 shrink-0 text-[#F0D395] drop-shadow" />
+              <div>
+                <h2 className="text-base font-black text-[#FFF7E2] drop-shadow">
+                  {!isAuthenticated
+                    ? "PosMul 통합 계정 로그인"
+                    : hasPlayer
+                      ? "로그인 계정 · 세션 관리"
+                      : "시즌 참전 · 세력 선택"}
+                </h2>
+                <p className="mt-0.5 text-[11px] text-[#E8EFF6] drop-shadow">
+                  {!isAuthenticated
+                    ? "PosMul 계정 로그인 또는 1클릭 빠른 참전으로 실시간 천하 전장에 바로 합류할 수 있습니다."
+                    : hasPlayer
+                      ? `${actorEmail?.trim() || "게스트 군주"} · 군주 [${playerNickname ?? "참전 중"}] (정규 시즌)`
+                      : `${actorEmail?.trim() || "게스트 군주"} 입장 완료! 소속 세력을 고르면 주성 배치 후 즉시 전장으로 진입합니다.`}
+                </p>
+              </div>
             </div>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="닫기"
+                className="shrink-0 rounded-lg border border-[#BDA06E]/40 bg-black/45 p-1 text-[#E6CFA0] backdrop-blur-sm hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="닫기"
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
         </div>
 
         {/* 상태 1: 비로그인 → PosMul 로그인 / 신규 가입 */}
