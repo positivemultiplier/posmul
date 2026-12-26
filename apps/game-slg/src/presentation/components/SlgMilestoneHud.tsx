@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Award, CheckCircle2, Gift } from "lucide-react";
+import { Award, Gift } from "lucide-react";
 import type {
   BattleReportEntity,
   CityEntity,

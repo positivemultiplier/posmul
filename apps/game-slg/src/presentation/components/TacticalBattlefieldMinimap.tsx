@@ -1,25 +1,37 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Crosshair, Home, Map as MapIcon, ZoomIn, ZoomOut } from "lucide-react";
-import type { HexTileEntity, MarchEntity } from "@/domain/entities/game-models";
+import type { CityEntity, HexTileEntity, MarchEntity } from "@/domain/entities/game-models";
+import type { TacticalStructureEntity } from "@/domain/services/battlefield-structures";
 import {
-  resolveProvinceZoneAtCoord,
-  S1_PROVINCE_REGIONS,
-  S1_STRATEGIC_GATES,
-  S1_TIER_RADIUS_RATIOS,
-  type TacticalStructureEntity,
-} from "@/domain/services/battlefield-structures";
+  getCheonhaS1Gates,
+  resolveCheonhaS1Tile,
+} from "@/domain/services/cheonha-s1-world.service";
 import type { SoloAiRaidMarch } from "@/domain/services/solo-sparring-ai";
 import { soundEngine } from "../assets/sound-engine";
+import {
+  describeCheonhaZoneAtCoord,
+  getIsoDiamondCorners,
+  projectIsoMapCoord,
+  unprojectIsoMapCoord,
+  type IsoProjectionViewport,
+} from "../canvas/iso-minimap-projection";
 
 interface TacticalBattlefieldMinimapProps {
   readonly mapSize?: number;
   readonly tiles: ReadonlyArray<HexTileEntity>;
+  readonly cities?: ReadonlyArray<CityEntity>;
   readonly myPlayerId: string | null;
   readonly myAllianceId: string | null;
   readonly homeCoord: { readonly q: number; readonly r: number };
   readonly cameraCoord: { readonly q: number; readonly r: number };
+  readonly viewportBounds?: {
+    readonly minQ: number;
+    readonly maxQ: number;
+    readonly minR: number;
+    readonly maxR: number;
+  } | null;
   readonly tacticalStructures: ReadonlyArray<TacticalStructureEntity>;
   readonly activeMarches: ReadonlyArray<MarchEntity>;
   readonly activeRaids: ReadonlyArray<SoloAiRaidMarch>;
@@ -29,20 +41,23 @@ interface TacticalBattlefieldMinimapProps {
 }
 
 const CANVAS_SIZE = 176;
-const LOCAL_SPAN = 36; // 주변 확대 모드 시 36x36 전장 선명 표시
+const LOCAL_SPAN = 36;
+const EMPTY_CITIES: ReadonlyArray<CityEntity> = [];
 
 /**
- * 실시간 120×120 / 주변 36×36 전장 레이더 미니맵
- * - 지형 격자·도로·낙양 기준점 + 내 영토(파랑)·적군 영토(빨강)·요충지/화살탑·실시간 행군선 + 현재 카메라 시야(흰 사각형)
- * - 미니맵 아무 곳이나 클릭하면 해당 (q, r) 좌표로 2.5D 카메라 즉시 이동
+ * 2D 메인 월드맵과 방위·좌표가 100% 일치하는 45° 아이소메트릭 다이아몬드 전장 미니맵
+ * - 《삼국지: 천하결전》 S1 10주(출생 6주·자원 3주·사예 낙양) + 9대 전략 관문 실지형 캐시
+ * - 북(12시)=(0,0), 동(3시)=(119,0), 남(6시)=(119,119), 서(9시)=(0,119)
  */
 export function TacticalBattlefieldMinimap({
   mapSize = 120,
   tiles,
+  cities = EMPTY_CITIES,
   myPlayerId,
   myAllianceId,
   homeCoord,
   cameraCoord,
+  viewportBounds = null,
   tacticalStructures,
   activeMarches,
   activeRaids,
@@ -51,12 +66,29 @@ export function TacticalBattlefieldMinimap({
   onOpenWorldAtlas,
 }: TacticalBattlefieldMinimapProps) {
   const [expanded, setExpanded] = useState(true);
-  const [localZoom, setLocalZoom] = useState(false); // 기본값: S1 10주·9관문 120×120 전체 조감도 즉시 표시
+  const [localZoom, setLocalZoom] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const terrainCacheRef = useRef<{ key: string; canvas: HTMLCanvasElement } | null>(null);
 
-  const viewMinQ = localZoom ? Math.max(0, Math.min(mapSize - LOCAL_SPAN, homeCoord.q - Math.floor(LOCAL_SPAN / 2))) : 0;
-  const viewMinR = localZoom ? Math.max(0, Math.min(mapSize - LOCAL_SPAN, homeCoord.r - Math.floor(LOCAL_SPAN / 2))) : 0;
-  const viewSpan = localZoom ? LOCAL_SPAN : mapSize;
+  const viewport = useMemo<IsoProjectionViewport>(() => {
+    if (localZoom) {
+      return {
+        width: CANVAS_SIZE,
+        height: CANVAS_SIZE,
+        mapSize,
+        centerQ: homeCoord.q,
+        centerR: homeCoord.r,
+        spanTiles: LOCAL_SPAN,
+        paddingScale: 0.92,
+      };
+    }
+    return {
+      width: CANVAS_SIZE,
+      height: CANVAS_SIZE,
+      mapSize,
+      paddingScale: 0.92,
+    };
+  }, [localZoom, mapSize, homeCoord.q, homeCoord.r]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -65,119 +97,105 @@ export function TacticalBattlefieldMinimap({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const scale = CANVAS_SIZE / Math.max(1, viewSpan);
-    const toPx = (v: number, minV: number) => (v - minV) * scale;
-    const inView = (q: number, r: number) =>
-      q >= viewMinQ - 1 && q <= viewMinQ + viewSpan + 1 && r >= viewMinR - 1 && r <= viewMinR + viewSpan + 1;
+    const toPx = (q: number, r: number) => projectIsoMapCoord(q, r, viewport);
+    const inCanvas = (x: number, y: number, pad = 6) =>
+      x >= -pad && x <= CANVAS_SIZE + pad && y >= -pad && y <= CANVAS_SIZE + pad;
 
-    // 1) 전략 지형 배경 (깊은 올리브/녹청 대지 톤 + 간선 도로 + 강줄기)
-    const bgGrad = ctx.createRadialGradient(
-      CANVAS_SIZE * 0.5,
-      CANVAS_SIZE * 0.5,
-      10,
-      CANVAS_SIZE * 0.5,
-      CANVAS_SIZE * 0.5,
-      CANVAS_SIZE * 0.75
-    );
-    bgGrad.addColorStop(0, "#1d2d22");
-    bgGrad.addColorStop(1, "#0f1821");
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    // 1) 45° 다이아몬드 천하결전 S1 10주·9관문 실지형 오프스크린 캐시 (카메라 이동 시 재연산 0ms)
+    const cacheKey = localZoom
+      ? `cheonha:local:${mapSize}:${homeCoord.q},${homeCoord.r}`
+      : `cheonha:full:${mapSize}`;
+    if (terrainCacheRef.current?.key !== cacheKey) {
+      const off = document.createElement("canvas");
+      off.width = CANVAS_SIZE;
+      off.height = CANVAS_SIZE;
+      const octx = off.getContext("2d");
+      if (octx) {
+        const bgGrad = octx.createRadialGradient(
+          CANVAS_SIZE * 0.5,
+          CANVAS_SIZE * 0.5,
+          12,
+          CANVAS_SIZE * 0.5,
+          CANVAS_SIZE * 0.5,
+          CANVAS_SIZE * 0.72
+        );
+        bgGrad.addColorStop(0, "#17222b");
+        bgGrad.addColorStop(1, "#0b1118");
+        octx.fillStyle = bgGrad;
+        octx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-    // 지형 격자
-    ctx.strokeStyle = "rgba(189, 160, 110, 0.14)";
-    ctx.lineWidth = 1;
-    for (let i = 1; i < 4; i++) {
-      const p = (CANVAS_SIZE / 4) * i;
-      ctx.beginPath();
-      ctx.moveTo(p, 0);
-      ctx.lineTo(p, CANVAS_SIZE);
-      ctx.moveTo(0, p);
-      ctx.lineTo(CANVAS_SIZE, p);
-      ctx.stroke();
-    }
+        const corners = getIsoDiamondCorners(viewport);
+        octx.save();
+        octx.beginPath();
+        octx.moveTo(corners[0].x, corners[0].y);
+        octx.lineTo(corners[1].x, corners[1].y);
+        octx.lineTo(corners[2].x, corners[2].y);
+        octx.lineTo(corners[3].x, corners[3].y);
+        octx.closePath();
+        octx.clip();
 
-    // 대각선 간선 도로 힌트
-    ctx.strokeStyle = "rgba(214, 188, 134, 0.16)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(toPx(0, viewMinQ), toPx(0, viewMinR));
-    ctx.lineTo(toPx(mapSize, viewMinQ), toPx(mapSize, viewMinR));
-    ctx.moveTo(toPx(mapSize, viewMinQ), toPx(0, viewMinR));
-    ctx.lineTo(toPx(0, viewMinQ), toPx(mapSize, viewMinR));
-    ctx.stroke();
+        const step = 2;
+        for (let py = 0; py < CANVAS_SIZE; py += step) {
+          for (let px = 0; px < CANVAS_SIZE; px += step) {
+            const { q, r } = unprojectIsoMapCoord(px + step * 0.5, py + step * 0.5, viewport);
+            const sp = resolveCheonhaS1Tile(q, r, mapSize);
+            if (sp.terrain === "MOUNTAIN") {
+              octx.fillStyle = (q + r) % 2 === 0 ? "#423d35" : "#34302a";
+            } else if (sp.terrain === "RIVER") {
+              octx.fillStyle = "#1a5d82";
+            } else if (sp.terrain === "PASS") {
+              octx.fillStyle = "#c99848";
+            } else if (sp.terrain === "CITY") {
+              octx.fillStyle = "#8f632c";
+            } else if (sp.region.tier === "SILI_CORE") {
+              octx.fillStyle = sp.terrain === "FARM" ? "#506c38" : "#405931";
+            } else if (sp.region.tier === "RESOURCE") {
+              octx.fillStyle = sp.terrain === "FARM" ? "#3f693b" : "#315835";
+            } else {
+              octx.fillStyle = sp.terrain === "FARM" ? "#365f37" : "#274a30";
+            }
+            octx.fillRect(px, py, step, step);
+          }
+        }
+        octx.restore();
 
-    // 2) S1 3계층 동심원 경계선 (시작 6주 → 자원 3주 → 사예·낙양) & 중앙 낙양 기준점
-    const centerPxX = toPx(mapSize / 2, viewMinQ);
-    const centerPxY = toPx(mapSize / 2, viewMinR);
-    ctx.save();
-    ctx.setLineDash([3, 3]);
-    // 자원 주 경계 (0.54R)
-    ctx.strokeStyle = "rgba(52, 211, 153, 0.34)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(centerPxX, centerPxY, (mapSize / 2) * S1_TIER_RADIUS_RATIOS.RESOURCE * scale, 0, Math.PI * 2);
-    ctx.stroke();
-    // 사예 핵심 경계 (0.24R)
-    ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.arc(centerPxX, centerPxY, (mapSize / 2) * S1_TIER_RADIUS_RATIOS.SILI_CORE * scale, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+        // 다이아몬드 외곽 금빛 테두리
+        octx.strokeStyle = "rgba(218, 185, 118, 0.55)";
+        octx.lineWidth = 1.2;
+        octx.beginPath();
+        octx.moveTo(corners[0].x, corners[0].y);
+        octx.lineTo(corners[1].x, corners[1].y);
+        octx.lineTo(corners[2].x, corners[2].y);
+        octx.lineTo(corners[3].x, corners[3].y);
+        octx.closePath();
+        octx.stroke();
 
-    // 120×120 전체 보기 시 주(州) 이름 오버레이
-    if (!localZoom) {
-      ctx.save();
-      ctx.font = "bold 8.5px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      for (const region of S1_PROVINCE_REGIONS) {
-        const rx = toPx(region.centerRatioQ * mapSize, viewMinQ);
-        const ry = toPx(region.centerRatioR * mapSize, viewMinR);
-        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
-        ctx.fillText(region.name, rx + 0.7, ry + 0.7);
-        ctx.fillStyle = region.tier === "SILI_CORE" ? "#fde68a" : region.tier === "RESOURCE" ? "#6ee7b7" : "rgba(203, 213, 225, 0.78)";
-        ctx.fillText(region.name, rx, ry);
+        // 방위 라벨 (메인 2D 맵과 100% 동일 방위)
+        if (!localZoom) {
+          octx.font = "bold 8.5px sans-serif";
+          octx.textAlign = "center";
+          octx.textBaseline = "middle";
+          octx.fillStyle = "rgba(241, 245, 249, 0.78)";
+          octx.fillText("북", CANVAS_SIZE * 0.5, 11);
+          octx.fillText("남", CANVAS_SIZE * 0.5, CANVAS_SIZE - 10);
+          octx.fillText("서", 11, CANVAS_SIZE * 0.5);
+          octx.fillText("동", CANVAS_SIZE - 11, CANVAS_SIZE * 0.5);
+        }
       }
-      ctx.restore();
+      terrainCacheRef.current = { key: cacheKey, canvas: off };
     }
 
-    // 전략 관문 마커 (Lv.11 시작↔자원 / Lv.16 자원↔사예 다이아몬드)
-    for (const gate of S1_STRATEGIC_GATES) {
-      const gq = gate.ratioQ * mapSize;
-      const gr = gate.ratioR * mapSize;
-      if (!inView(gq, gr)) continue;
-      const gx = toPx(gq, viewMinQ);
-      const gy = toPx(gr, viewMinR);
-      const d = gate.level === 16 ? (localZoom ? 4.5 : 3.4) : (localZoom ? 3.5 : 2.6);
-      ctx.fillStyle = gate.level === 16 ? "#f59e0b" : "#fcd34d";
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.9)";
-      ctx.lineWidth = 0.9;
-      ctx.beginPath();
-      ctx.moveTo(gx, gy - d);
-      ctx.lineTo(gx + d, gy);
-      ctx.lineTo(gx, gy + d);
-      ctx.lineTo(gx - d, gy);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+    ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    if (terrainCacheRef.current) {
+      ctx.drawImage(terrainCacheRef.current.canvas, 0, 0);
     }
 
-    if (inView(mapSize / 2, mapSize / 2)) {
-      ctx.fillStyle = "rgba(251, 191, 36, 0.24)";
-      ctx.beginPath();
-      ctx.arc(centerPxX, centerPxY, localZoom ? 8 : 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(251, 191, 36, 0.85)";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    }
-
-    // 3) 점령 타일 (아군 파랑 / 동맹 초록 / 적군 빨강)
-    const tilePx = Math.max(3.5, Math.ceil(scale * 0.95));
+    // 2) 점령 타일 (내 땅 파랑 / 동맹 초록 / 적군 빨강)
+    const tileDot = localZoom ? 3.8 : 2.2;
     for (const t of tiles) {
-      if (!t.ownerPlayerId || !inView(t.q, t.r)) continue;
+      if (!t.ownerPlayerId) continue;
+      const p = toPx(t.q, t.r);
+      if (!inCanvas(p.x, p.y)) continue;
       if (t.ownerPlayerId === myPlayerId) {
         ctx.fillStyle = "#38bdf8";
       } else if (myAllianceId && t.ownerAllianceId === myAllianceId) {
@@ -185,16 +203,66 @@ export function TacticalBattlefieldMinimap({
       } else {
         ctx.fillStyle = "#f43f5e";
       }
-      const px = toPx(t.q, viewMinQ);
-      const py = toPx(t.r, viewMinR);
-      ctx.fillRect(px - tilePx * 0.5, py - tilePx * 0.5, tilePx, tilePx);
+      ctx.fillRect(p.x - tileDot * 0.5, p.y - tileDot * 0.5, tileDot, tileDot);
+    }
+
+    // 3) 천하결전 9대 전략 관문 (황금 다이아몬드 ◆)
+    for (const g of getCheonhaS1Gates(mapSize)) {
+      const p = toPx(g.q, g.r);
+      if (!inCanvas(p.x, p.y)) continue;
+      const d = g.level >= 16 ? (localZoom ? 4.4 : 3.3) : localZoom ? 3.5 : 2.5;
+      ctx.fillStyle = g.level >= 16 ? "#fde047" : "#f59e0b";
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - d);
+      ctx.lineTo(p.x + d, p.y);
+      ctx.lineTo(p.x, p.y + d);
+      ctx.lineTo(p.x - d, p.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 4) 천하결전 10대 주부 (사예 낙양 황금 강조 · 자원주부 에메랄드 · 출생주부 스카이)
+    for (const c of cities) {
+      const p = toPx(c.centerQ, c.centerR);
+      if (!inCanvas(p.x, p.y)) continue;
+      const isLuoyang = c.tier <= 1;
+      const isResourceCap = c.tier === 2;
+      const fill = isLuoyang
+        ? "#fde047"
+        : c.ownerPlayerId === myPlayerId
+          ? "#38bdf8"
+          : myAllianceId && c.ownerAllianceId === myAllianceId
+            ? "#34d399"
+            : isResourceCap
+              ? "#6ee7b7"
+              : "#93c5fd";
+      const rad = isLuoyang
+        ? localZoom
+          ? 5.4
+          : 4.4
+        : isResourceCap
+          ? localZoom
+            ? 4.0
+            : 3.1
+          : localZoom
+            ? 3.2
+            : 2.3;
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = isLuoyang ? "#92400e" : "#0f172a";
+      ctx.lineWidth = isLuoyang ? 1.5 : 1;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
 
     // 4) 전술 구조물 (요충지 · 화살탑 · 거마)
     for (const st of tacticalStructures) {
-      if (!inView(st.q, st.r)) continue;
-      const px = toPx(st.q, viewMinQ);
-      const py = toPx(st.r, viewMinR);
+      const p = toPx(st.q, st.r);
+      if (!inCanvas(p.x, p.y)) continue;
       ctx.fillStyle =
         st.owner === "MINE"
           ? "#38bdf8"
@@ -202,83 +270,90 @@ export function TacticalBattlefieldMinimap({
             ? "#fbbf24"
             : "#fb7185";
       ctx.beginPath();
-      ctx.arc(px, py, st.kind === "KEYPOINT" ? (localZoom ? 4.5 : 3) : (localZoom ? 3.2 : 2.2), 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, localZoom ? 2.8 : 1.9, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.85)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
     }
 
-    // 5) 활성 행군 & 적군 침공 경로
+    // 5) 활성 행군 경로선
     for (const m of activeMarches) {
       if (m.status !== "MARCHING") continue;
-      const isMine = m.playerId === myPlayerId;
-      ctx.strokeStyle = isMine ? "rgba(56, 189, 248, 0.9)" : "rgba(251, 113, 133, 0.95)";
-      ctx.lineWidth = isMine ? 1.5 : 2;
+      const p1 = toPx(m.originQ, m.originR);
+      const p2 = toPx(m.targetQ, m.targetR);
+      ctx.strokeStyle = m.playerId === myPlayerId ? "rgba(56, 189, 248, 0.9)" : "rgba(251, 113, 133, 0.9)";
+      ctx.lineWidth = m.playerId === myPlayerId ? 1.4 : 1.7;
       ctx.beginPath();
-      ctx.moveTo(toPx(m.originQ, viewMinQ), toPx(m.originR, viewMinR));
-      ctx.lineTo(toPx(m.targetQ, viewMinQ), toPx(m.targetR, viewMinR));
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
       ctx.stroke();
     }
 
-    // 6) 실시간 침공 목표 펄스 링
+    // 6) 침공 펄스 & 최근 전투 마커
     for (const r of activeRaids) {
-      if (!inView(r.targetQ, r.targetR)) continue;
-      const px = toPx(r.targetQ, viewMinQ);
-      const py = toPx(r.targetR, viewMinR);
+      const p = toPx(r.targetQ, r.targetR);
+      if (!inCanvas(p.x, p.y)) continue;
       ctx.strokeStyle = "#fde047";
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(px, py, localZoom ? 8 : 6, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, localZoom ? 7 : 5.2, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // 7) 최근 전투 좌표 마커
-    if (latestBattleCoord && inView(latestBattleCoord.q, latestBattleCoord.r)) {
-      const px = toPx(latestBattleCoord.q, viewMinQ);
-      const py = toPx(latestBattleCoord.r, viewMinR);
-      ctx.strokeStyle = "rgba(251, 191, 36, 0.9)";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(px, py, localZoom ? 6.5 : 4.5, 0, Math.PI * 2);
-      ctx.stroke();
+    if (latestBattleCoord) {
+      const p = toPx(latestBattleCoord.q, latestBattleCoord.r);
+      if (inCanvas(p.x, p.y)) {
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.92)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, localZoom ? 6 : 4.2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
-    // 8) 내 주성 마커
-    if (inView(homeCoord.q, homeCoord.r)) {
-      const hx = toPx(homeCoord.q, viewMinQ);
-      const hy = toPx(homeCoord.r, viewMinR);
+    // 7) 내 주성 마커 (2×2 중심 homeCoord + 0.5)
+    const homePx = toPx(homeCoord.q + 0.5, homeCoord.r + 0.5);
+    if (inCanvas(homePx.x, homePx.y)) {
       ctx.fillStyle = "#e0f2fe";
       ctx.strokeStyle = "#0284c7";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(hx, hy, localZoom ? 5.5 : 4, 0, Math.PI * 2);
+      ctx.arc(homePx.x, homePx.y, localZoom ? 5 : 3.8, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
-    // 9) 현재 카메라 뷰포트 사각형 박스 (내가 보고 있는 화면 범위 표시!)
-    const camX = toPx(cameraCoord.q, viewMinQ);
-    const camY = toPx(cameraCoord.r, viewMinR);
-    const boxW = Math.max(18, Math.round(14 * scale));
-    const boxH = Math.max(12, Math.round(9 * scale));
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
+    // 8) 현재 카메라 뷰포트 사각형 박스 (실제 화면 시야 크기 + 중심 좌표 실시간 동기화)
+    const camPx = toPx(cameraCoord.q, cameraCoord.r);
+    let boxW = localZoom ? 34 : 18;
+    let boxH = localZoom ? 22 : 12;
+    if (viewportBounds) {
+      const corners = [
+        toPx(viewportBounds.minQ, viewportBounds.minR),
+        toPx(viewportBounds.maxQ, viewportBounds.minR),
+        toPx(viewportBounds.maxQ, viewportBounds.maxR),
+        toPx(viewportBounds.minQ, viewportBounds.maxR),
+      ];
+      const xs = corners.map((pt) => pt.x);
+      const ys = corners.map((pt) => pt.y);
+      boxW = Math.max(14, Math.min(CANVAS_SIZE * 0.7, (Math.max(...xs) - Math.min(...xs)) * 0.65));
+      boxH = Math.max(10, Math.min(CANVAS_SIZE * 0.6, (Math.max(...ys) - Math.min(...ys)) * 0.65));
+    }
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.94)";
     ctx.lineWidth = 1.4;
-    ctx.strokeRect(camX - boxW * 0.5, camY - boxH * 0.5, boxW, boxH);
+    ctx.strokeRect(camPx.x - boxW * 0.5, camPx.y - boxH * 0.5, boxW, boxH);
   }, [
     expanded,
     localZoom,
-    viewMinQ,
-    viewMinR,
-    viewSpan,
+    viewport,
     mapSize,
     tiles,
+    cities,
     myPlayerId,
     myAllianceId,
     homeCoord.q,
     homeCoord.r,
     cameraCoord.q,
     cameraCoord.r,
+    viewportBounds,
     tacticalStructures,
     activeMarches,
     activeRaids,
@@ -291,10 +366,9 @@ export function TacticalBattlefieldMinimap({
     e.preventDefault();
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const q = Math.max(0, Math.min(mapSize - 1, Math.round(viewMinQ + (x / rect.width) * viewSpan)));
-    const r = Math.max(0, Math.min(mapSize - 1, Math.round(viewMinR + (y / rect.height) * viewSpan)));
+    const x = ((e.clientX - rect.left) / rect.width) * CANVAS_SIZE;
+    const y = ((e.clientY - rect.top) / rect.height) * CANVAS_SIZE;
+    const { q, r } = unprojectIsoMapCoord(x, y, viewport);
     soundEngine.playClick();
     onJumpToCoord(q, r);
   };
@@ -302,7 +376,10 @@ export function TacticalBattlefieldMinimap({
   const hotTarget = activeRaids[0]
     ? { q: activeRaids[0].targetQ, r: activeRaids[0].targetR }
     : latestBattleCoord;
-  const currentZone = resolveProvinceZoneAtCoord(cameraCoord.q, cameraCoord.r, mapSize);
+  const zoneInfo = useMemo(
+    () => describeCheonhaZoneAtCoord(cameraCoord.q, cameraCoord.r, mapSize),
+    [cameraCoord.q, cameraCoord.r, mapSize]
+  );
 
   return (
     <div
@@ -332,7 +409,7 @@ export function TacticalBattlefieldMinimap({
               setLocalZoom((v) => !v);
             }}
             className="rounded bg-slate-800 p-1 text-amber-200 hover:bg-slate-700"
-            title={localZoom ? "전체 120×120 지도로 전환" : "주성 주변 36×36 확대로 전환"}
+            title={localZoom ? "전체 120×120 다이아몬드 지도로 전환" : "주성 주변 36×36 확대로 전환"}
           >
             {localZoom ? <ZoomOut className="h-3 w-3" /> : <ZoomIn className="h-3 w-3" />}
           </button>
@@ -382,14 +459,14 @@ export function TacticalBattlefieldMinimap({
             height={CANVAS_SIZE}
             onPointerDown={handleCanvasPointerDown}
             className="block h-[176px] w-[176px] touch-none cursor-crosshair rounded border border-white/20"
-            title="클릭한 좌표로 2.5D 카메라 즉시 이동"
+            title="클릭한 좌표로 메인 2D 맵 카메라 즉시 이동"
           />
           <div className="mt-1.5 flex items-center justify-between rounded bg-slate-900/85 px-1.5 py-0.5 text-[9px] text-amber-100/95">
             <span className="truncate font-bold">
-              📍 {currentZone.region.name} · {currentZone.region.tierLabel} (Lv.1~{currentZone.region.maxResourceLevel})
+              📍 ({cameraCoord.q},{cameraCoord.r}) · {zoneInfo.regionName}({zoneInfo.tierLabel})
             </span>
             <span className="ml-1 shrink-0 text-[8.5px] text-amber-300/90">
-              ◆{currentZone.nearestGate.name}
+              ◆{zoneInfo.nearestGateName}
             </span>
           </div>
           <div className="mt-1 flex items-center justify-between text-[9.5px] text-slate-300">

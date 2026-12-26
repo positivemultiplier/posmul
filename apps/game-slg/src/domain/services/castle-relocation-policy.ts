@@ -37,38 +37,38 @@ export interface StartRegionSpec {
 export const START_REGIONS: ReadonlyArray<StartRegionSpec> = [
   {
     id: "BLUE_MID_HOME",
-    name: "서주 본진 (중로)",
-    shortName: "서주 · 중로",
-    description: "청진영 중앙 회랑 인접 — 낙양 버프성 최단 진군로",
+    name: "익주 성도 평원 (서남 출생주)",
+    shortName: "익주 · 서남",
+    description: "촉한 본거지 성도 평원 — 양평관 돌파 후 장안·동관·낙양 진격 최적지",
     safeCoords: [
-      { q: 16, r: 102 },
-      { q: 19, r: 99 },
-      { q: 22, r: 96 },
-      { q: 14, r: 100 },
+      { q: 24, r: 84 },
+      { q: 27, r: 82 },
+      { q: 22, r: 78 },
+      { q: 28, r: 86 },
     ],
   },
   {
     id: "BLUE_TOP_HOME",
-    name: "기주 북부 (상로)",
-    shortName: "기주 · 상로",
-    description: "청진영 북측 산맥 회랑 — 상로 성채 지원 최적화",
+    name: "유주·청주 평원 (북방 출생주)",
+    shortName: "유주 · 북방",
+    description: "조위 북방 출생주 — 백마진·관도 돌파 후 기주 업성·맹진 진출",
     safeCoords: [
-      { q: 12, r: 88 },
-      { q: 14, r: 82 },
-      { q: 16, r: 76 },
-      { q: 12, r: 94 },
+      { q: 60, r: 21 },
+      { q: 64, r: 22 },
+      { q: 94, r: 36 },
+      { q: 56, r: 22 },
     ],
   },
   {
     id: "BLUE_BOT_HOME",
-    name: "양주 남부 (하로)",
-    shortName: "양주 · 하로",
-    description: "청진영 남측 평야 회랑 — 하로 자원지 개척 유리",
+    name: "서주·양주 평원 (강동 출생주)",
+    shortName: "서주 · 강동",
+    description: "손오 동남 평원 — 유수구·합비진 돌파 후 예주 허창·호로관 공략",
     safeCoords: [
-      { q: 28, r: 108 },
-      { q: 34, r: 106 },
-      { q: 24, r: 106 },
-      { q: 38, r: 108 },
+      { q: 95, r: 84 },
+      { q: 92, r: 82 },
+      { q: 60, r: 98 },
+      { q: 90, r: 86 },
     ],
   },
 ];
@@ -94,7 +94,7 @@ export interface CastleRelocationState {
 export type ResurgenceMode = "CURRENT_REGION" | "SELECT_REGION";
 
 export function createInitialCastleRelocationState(
-  initialHome: { readonly q: number; readonly r: number } = { q: 16, r: 102 }
+  initialHome: { readonly q: number; readonly r: number } = { q: 24, r: 84 }
 ): CastleRelocationState {
   return {
     homeCoord: { q: initialHome.q, r: initialHome.r },

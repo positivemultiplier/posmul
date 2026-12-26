@@ -312,6 +312,7 @@ export function drawStrategicMacroOverlay(params: StrategicMacroParams): void {
 
   // 전략 줌(0.50x)에서는 소형 라벨/보조 문구(sub)를 모두 숨기고 도시명(city-label-overlay)과 경로선만 깔끔히 유지!
   void MACRO_PROVINCES;
+  void hexSize;
   void cities;
   void players;
   void invScale;

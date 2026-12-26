@@ -10,6 +10,7 @@ import {
   getCityFootprintRadius,
   MAIN_CASTLE_FOOTPRINT_RADIUS,
 } from "@/domain/services/map-footprint-policy";
+import { getCheonhaS1Gates } from "@/domain/services/cheonha-s1-world.service";
 import { HexCoord, SQUARE_DIRECTIONS } from "@/domain/value-objects/hex-coord";
 import { computeZoomLodState } from "./map-zoom-lod";
 import {
@@ -74,14 +75,88 @@ const TILE_W = TILE_SIZE * 2;
 const TILE_H = TILE_SIZE;
 const ISO_Y = MAP_ISO_Y;
 
-const IMPERIAL_ROADS: ReadonlyArray<readonly [[number, number], [number, number]]> = [
-  [[20, 20], [25, 24]],
-  [[20, 20], [18, 10]],
-  [[18, 10], [27, 10]],
-  [[20, 20], [12, 16]],
-  [[12, 16], [9, 18]],
-  [[25, 24], [31, 30]],
-];
+/** 실제 성채 목록(천하결전 10주·9관문 또는 3라인 17성·일반 성채)을 잇는 황토 가도 세그먼트 동적 생성 */
+function buildDynamicImperialRoadSegments(
+  cities: ReadonlyArray<CityEntity>
+): ReadonlyArray<readonly [{ readonly x: number; readonly y: number }, { readonly x: number; readonly y: number }]> {
+  if (cities.length < 2) return [];
+  const byId = new Map(cities.map((c) => [c.id, c]));
+  const isCheonhaS1 = cities.some((c) => c.code.startsWith("S1_LV"));
+
+  if (isCheonhaS1) {
+    const cityPosByRegion = new Map<string, { readonly q: number; readonly r: number }>();
+    for (const c of cities) {
+      const m = /^S1_LV\d+_([A-Z]+)$/.exec(c.code);
+      if (m?.[1]) {
+        cityPosByRegion.set(m[1].toLowerCase(), { q: c.centerQ, r: c.centerR });
+      }
+    }
+    const gatePosById = new Map(
+      getCheonhaS1Gates().map((g) => [g.id, { q: g.q, r: g.r }] as const)
+    );
+    const resolveNode = (key: string) => cityPosByRegion.get(key) ?? gatePosById.get(key) ?? null;
+
+    // 천하결전 6갈래 역사 대가도 (출생주부 → Lv.11 관문 → 자원주부 → Lv.16 사예 관문 → 낙양)
+    const trunkRoutes: ReadonlyArray<ReadonlyArray<string>> = [
+      ["youzhou", "gate-baima", "jizhou", "gate-mengjin", "sili"],
+      ["qingzhou", "gate-guandu", "jizhou"],
+      ["xuzhou", "gate-rusu", "yuzhou", "gate-hulao", "sili"],
+      ["yangzhou", "gate-hefei", "yuzhou"],
+      ["yizhou", "gate-yangping", "yongzhou", "gate-tongguan", "sili"],
+      ["liangzhou", "gate-xiaoguan", "yongzhou"],
+    ];
+
+    const segments: Array<
+      readonly [{ readonly x: number; readonly y: number }, { readonly x: number; readonly y: number }]
+    > = [];
+    for (const route of trunkRoutes) {
+      for (let i = 0; i < route.length - 1; i++) {
+        const a = resolveNode(route[i]!);
+        const b = resolveNode(route[i + 1]!);
+        if (!a || !b) continue;
+        segments.push([
+          new HexCoord(a.q, a.r).toPixel(TILE_SIZE),
+          new HexCoord(b.q, b.r).toPixel(TILE_SIZE),
+        ] as const);
+      }
+    }
+    return segments;
+  }
+
+  const blueCore = byId.get("core-blue");
+  const redCore = byId.get("core-red");
+
+  const pairs: Array<readonly [CityEntity, CityEntity]> = [];
+  if (blueCore && redCore) {
+    for (const lane of ["top", "mid", "bot"] as const) {
+      const chain: CityEntity[] = [blueCore];
+      for (let i = 1; i <= 5; i++) {
+        const node = byId.get(`${lane}-c${i}`);
+        if (node) chain.push(node);
+      }
+      chain.push(redCore);
+      for (let i = 0; i < chain.length - 1; i++) {
+        pairs.push([chain[i]!, chain[i + 1]!]);
+      }
+    }
+  } else {
+    const sorted = [...cities].sort((a, b) => a.tier - b.tier || a.centerQ - b.centerQ);
+    const hub = sorted[0];
+    if (hub) {
+      for (let i = 1; i < sorted.length; i++) {
+        pairs.push([hub, sorted[i]!]);
+      }
+    }
+  }
+
+  return pairs.map(
+    ([a, b]) =>
+      [
+        new HexCoord(a.centerQ, a.centerR).toPixel(TILE_SIZE),
+        new HexCoord(b.centerQ, b.centerR).toPixel(TILE_SIZE),
+      ] as const
+  );
+}
 
 const PIXI_MUSE_KEYS: ReadonlyArray<MuseSquareAssetKey> = [
   "terrainGrassRoad",
@@ -408,8 +483,6 @@ export class PixiWorldEngine {
       case "RIVER":
         return this.museTextures.terrainRiver ?? null;
       case "PLAIN":
-        if (tile.r < 6) return this.museTextures.terrainSnow ?? null;
-        if (tile.q < 10 && tile.r >= 10 && tile.r <= 24) return this.museTextures.terrainDesert ?? null;
         return null;
       default:
         return null;
@@ -567,13 +640,12 @@ export class PixiWorldEngine {
     // 삼국지: 천하결전 스타일 초미세 반투명 격자선 — 심리스 초원 질감 최대 보존
     this.gridGraphics.stroke({ width: 0.6, color: 0xf7ebd0, alpha: 0.055 });
 
-    // 2. 황토·석조 중원 대도로망
+    // 2. 황토·석조 중원 대도로망 (실제 120×120 성채 좌표 기반 동적 연결)
     this.layerRoads.clear();
-    const roadSegments = IMPERIAL_ROADS.map(
-      ([[q1, r1], [q2, r2]]) =>
-        [new HexCoord(q1, r1).toPixel(TILE_SIZE), new HexCoord(q2, r2).toPixel(TILE_SIZE)] as const
-    );
-    drawImperialRoadNetwork(this.layerRoads, roadSegments);
+    const roadSegments = buildDynamicImperialRoadSegments(cities);
+    if (roadSegments.length > 0) {
+      drawImperialRoadNetwork(this.layerRoads, roadSegments);
+    }
 
     // 3. 강물 마스킹 (4방향 사각 다이아몬드 수로 연결 · 강 타일 0개일 때 수면 TilingSprite 비노출로 전체 수면 덮임 방지)
     this.layerRiverBank.clear();

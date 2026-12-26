@@ -1,9 +1,6 @@
 import type { MarchEntity } from "@/domain/entities/game-models";
-import {
-  AI_ROLE_VISUALS,
-  type AiBattlefieldRole,
-} from "@/domain/services/ai-ambient-battlefield.service";
-import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
+import type { AiBattlefieldRole } from "@/domain/services/ai-ambient-battlefield.service";
+import type { TroopType } from "@/domain/value-objects/troop-type";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import {
   MUSE_PROP_ANCHOR_Y,
@@ -90,36 +87,6 @@ function drawCircularPortrait(params: {
     ctx.textBaseline = "middle";
     ctx.fillText(fallbackChar, cx, cy + 0.5);
   }
-  ctx.restore();
-}
-
-/** 우상단 미니 방패 문장 벡터 (현지 주둔 상징) */
-function drawMiniShieldBadge(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.fillStyle = "#065F46";
-  ctx.strokeStyle = "#FACC15";
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(0, -6.5);
-  ctx.lineTo(5.2, -4.2);
-  ctx.lineTo(4.6, 1.4);
-  ctx.quadraticCurveTo(0, 6.2, 0, 6.6);
-  ctx.quadraticCurveTo(0, 6.2, -4.6, 1.4);
-  ctx.lineTo(-5.2, -4.2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // 방패 중앙 십자 문양
-  ctx.strokeStyle = "#A7F3D0";
-  ctx.lineWidth = 1.0;
-  ctx.beginPath();
-  ctx.moveTo(0, -3.5);
-  ctx.lineTo(0, 3.2);
-  ctx.moveTo(-2.6, -0.8);
-  ctx.lineTo(2.6, -0.8);
-  ctx.stroke();
   ctx.restore();
 }
 
@@ -214,24 +181,16 @@ export function drawGarrisonedSquadMarkers(
     }
   }
 
-  for (const { rep: squad, totalUnits, totalTroops } of grouped.values()) {
+  for (const { rep: squad, totalUnits } of grouped.values()) {
     const { x, y } = new HexCoord(squad.q, squad.r).toPixel(hexSize);
     if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
     const isEnemy = squad.side === "ENEMY";
-    const accent = squad.accentHex ?? (isEnemy ? "#EF4444" : "#10B981");
     const portraitImg = getCachedPortrait(squad.commanderPortraitUrl);
     const unitImg = getSquadUnitSprite(squad.troopType);
     // #1 에셋 접지: 주둔 부대를 1타일 다이아몬드 풋프린트 안(52px)으로 축소 + 발밑 y+11 밀착
     const unitSz = Math.round(hexSize * 1.18);
     const groundY = y + Math.round(hexSize * 0.25);
-    const isLargeCorps = totalUnits >= CORPS_COLLAPSE_THRESHOLD;
-    const roleMeta = squad.aiRole ? AI_ROLE_VISUALS[squad.aiRole] : null;
-
-    // 주장 원형 초상 칩은 스프라이트 좌상단 어깨 밖으로 분리
-    const chipR = 9.5;
-    const cx = x - unitSz * 0.36;
-    const cy = groundY - unitSz * 0.62;
 
     ctx.save();
 

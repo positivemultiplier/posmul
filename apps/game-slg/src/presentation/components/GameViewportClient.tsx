@@ -2,10 +2,8 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { CheongyeolSiegeCampModal, type SiegeWaveMapTriggerPayload } from "./CheongyeolSiegeCampModal";
+import { CheongyeolSiegeCampModal } from "./CheongyeolSiegeCampModal";
 import { Live30v30BattlefieldHud } from "./Live30v30BattlefieldHud";
-import { resolveSquadFormationTroops } from "../canvas3d/march-formation-layout";
-import type { TroopType } from "@/domain/value-objects/troop-type";
 import { auditLiveWorldEngineState, createLive30v30WorldLords } from "@/domain/services/live-30v30-world-ai";
 import {
   loadThreeLaneOverlayState,
@@ -104,7 +102,6 @@ import {
 import { resolveBattlefieldShortcut } from "@/domain/services/cheongyeol-endgame-polish";
 import {
   buildSurroundingTacticalStructures,
-  resolveProvinceZoneAtCoord,
   type TacticalStructureEntity,
 } from "@/domain/services/battlefield-structures";
 import {
@@ -196,15 +193,17 @@ import {
   type MapZoomTier,
   type ViewportTileBounds,
 } from "../canvas/HexMapCanvas";
+import { describeCheonhaZoneAtCoord } from "../canvas/iso-minimap-projection";
 import {
-  buildThreeLaneCityEntities,
-  buildThreeLaneStreamedTiles,
-  buildThreeLaneWorldPlayers,
-  computeThreeLaneStreamWindow,
-  resolveSingleThreeLaneHexTile,
-  THREE_LANE_INITIAL_FOCUS,
-  THREE_LANE_MY_HOME_COORD,
-} from "../canvas/mountain-3lane-world-adapter";
+  buildCheonhaS1CityEntities,
+  buildCheonhaS1StreamedTiles,
+  buildCheonhaS1WorldPlayers,
+  CHEONHA_FACTION_SPAWN_COORDS,
+  CHEONHA_INITIAL_FOCUS,
+  CHEONHA_MY_HOME_COORD,
+  computeCheonhaStreamWindow,
+  resolveSingleCheonhaS1HexTile,
+} from "../canvas/cheonha-s1-world-adapter";
 import type { InWorldKillStreakEvent } from "../canvas/inworld-killstreak-vfx";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "../canvas/live-battle-march-overlay";
 import {
@@ -243,7 +242,6 @@ import {
   executeCastleRelocation,
   executeResurgence,
   isPlotReady,
-  START_REGIONS,
   startRelocationPlot,
   validatePlotSite,
   type CastleRelocationState,
@@ -298,16 +296,6 @@ const WorldAtlasModal = dynamic(
   () => import("./WorldAtlasModal").then((m) => m.WorldAtlasModal),
   { ssr: false }
 );
-import { continentToGameCoord } from "../canvas3d/continent-game-bridge";
-import {
-  applyGateSiegeDamage,
-  createS1CheongyeolGateStates,
-  type SeasonGateState,
-} from "../canvas3d/season-gate-unlock";
-import {
-  applyHybridMetaToHexTile,
-  type HybridTileSelectionMeta,
-} from "../canvas3d/hybrid-tactical-policy";
 import {
   getProfessionById,
   type PersonalStratagemId,
@@ -332,11 +320,6 @@ import { generateDeterministicGarrisonInfo } from "@/domain/services/slg-depth-s
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { ProfessionAndStratagemBar } from "./ProfessionAndStratagemBar";
 
-const ContinentWorldCanvas = dynamic(
-  () => import("../canvas3d/ContinentWorldCanvas").then((m) => m.ContinentWorldCanvas),
-  { ssr: false }
-);
-
 interface GameViewportClientProps {
   readonly initialSnapshot: WorldSnapshotDto;
   readonly initialActorEmail: string | null;
@@ -353,7 +336,6 @@ export function GameViewportClient({
   const [snapshot, setSnapshot] = useState<WorldSnapshotDto>(initialSnapshot);
   const [isAuth, setIsAuth] = useState<boolean>(initialAuth);
   const [selectedCoord, setSelectedCoord] = useState<{ q: number; r: number } | null>(null);
-  const [selectedHybridMeta, setSelectedHybridMeta] = useState<HybridTileSelectionMeta | null>(null);
   const [focusCoord, setFocusCoord] = useState<{
     q: number;
     r: number;
@@ -361,10 +343,10 @@ export function GameViewportClient({
     targetZoom?: number;
     nonce: number;
   } | null>(() => ({
-    q: THREE_LANE_INITIAL_FOCUS.q,
-    r: THREE_LANE_INITIAL_FOCUS.r,
+    q: CHEONHA_INITIAL_FOCUS.q,
+    r: CHEONHA_INITIAL_FOCUS.r,
     centerSpan2x2: true,
-    targetZoom: THREE_LANE_INITIAL_FOCUS.zoom,
+    targetZoom: CHEONHA_INITIAL_FOCUS.zoom,
     nonce: 1,
   }));
   const [modal, setModal] = useState<ActiveModal>(
@@ -374,47 +356,10 @@ export function GameViewportClient({
   const [returnToCastleAfterRelocation, setReturnToCastleAfterRelocation] = useState(false);
   const [showFullTileDetail, setShowFullTileDetail] = useState<boolean>(false);
   const [relocationState, setRelocationState] = useState<CastleRelocationState>(() =>
-    createInitialCastleRelocationState(THREE_LANE_MY_HOME_COORD)
+    createInitialCastleRelocationState(CHEONHA_MY_HOME_COORD)
   );
-  const [mapEngineMode, setMapEngineMode] = useState<"2.5D" | "2D">("2.5D");
   const [siegeCampModalOpen, setSiegeCampModalOpen] = useState(false);
   const [builtCityBuildings, setBuiltCityBuildings] = useState<ReadonlyArray<AllianceCityBuildingId>>([]);
-  const [siegeMapVisualState, setSiegeMapVisualState] = useState<{
-    readonly builtDirs: ReadonlyArray<string>;
-    readonly declaredDirs: ReadonlyArray<string>;
-  }>({ builtDirs: [], declaredDirs: [] });
-  const [activeSiegeVolleys, setActiveSiegeVolleys] = useState<ReadonlyArray<SiegeWaveMapTriggerPayload>>([]);
-  useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const qMode = params.get("map");
-      if (qMode === "2d") {
-        setMapEngineMode("2D");
-        return;
-      }
-      if (qMode === "25d" || qMode === "3d") {
-        setMapEngineMode("2.5D");
-        return;
-      }
-      const saved = window.localStorage.getItem("posmul_slg_map_engine_mode");
-      if (saved === "2D" || saved === "2.5D") {
-        setMapEngineMode(saved);
-      }
-    } catch {
-      // Ignore storage access failure
-    }
-  }, []);
-  const handleToggleMapEngineMode = useCallback(() => {
-    setMapEngineMode((prev) => {
-      const next = prev === "2.5D" ? "2D" : "2.5D";
-      try {
-        window.localStorage.setItem("posmul_slg_map_engine_mode", next);
-      } catch {
-        // Ignore storage write failure
-      }
-      return next;
-    });
-  }, []);
   const [castleDefaultTab, setCastleDefaultTab] = useState<"CASTLE" | "INNER_LAND" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">("CASTLE");
   const [innerLandLevels, setInnerLandLevels] = useState<CastleInnerLandLevels>(() =>
     !isGuestPreview && initialSnapshot.myPlayer?.innerLand?.levels
@@ -604,9 +549,6 @@ export function GameViewportClient({
   );
   const [coreSiegeState, setCoreSiegeState] = useState<CoreCitySiegeState>(() =>
     createInitialCoreSiegeState()
-  );
-  const [seasonGates, setSeasonGates] = useState<ReadonlyArray<SeasonGateState>>(() =>
-    createS1CheongyeolGateStates()
   );
   const [donationLedger, setDonationLedger] = useState<ReadonlyArray<DonationPledgeRecord>>(() =>
     createInitialDonationLedger()
@@ -1222,9 +1164,9 @@ export function GameViewportClient({
   const [chargeBoostActive, setChargeBoostActive] = useState(false);
   const [tacticalStructures, setTacticalStructures] = useState<ReadonlyArray<TacticalStructureEntity>>(() =>
     buildSurroundingTacticalStructures(
-      452 + THREE_LANE_MY_HOME_COORD.q,
-      452 + THREE_LANE_MY_HOME_COORD.r,
-      452,
+      CHEONHA_MY_HOME_COORD.q,
+      CHEONHA_MY_HOME_COORD.r,
+      0,
       120
     )
   );
@@ -1233,13 +1175,13 @@ export function GameViewportClient({
   const [soloAiAutoActive, setSoloAiAutoActive] = useState<boolean>(true);
   const [soloAiSpeed, setSoloAiSpeed] = useState<1 | 3 | 5>(1);
   const [dongZhuoLords, setDongZhuoLords] = useState<ReadonlyArray<DongZhuoAiLordState>>(() =>
-    createLive30v30WorldLords(THREE_LANE_INITIAL_FOCUS.q, THREE_LANE_INITIAL_FOCUS.r, 120)
+    createLive30v30WorldLords(CHEONHA_INITIAL_FOCUS.q, CHEONHA_INITIAL_FOCUS.r, 120)
   );
   const [soloAiExpansionMarches, setSoloAiExpansionMarches] = useState<ReadonlyArray<DongZhuoExpansionMarch>>([]);
   const [soloEnemyTileKeys, setSoloEnemyTileKeys] = useState<
     Record<string, { readonly q: number; readonly r: number; readonly ownerId?: string; readonly garrisonPower?: number }>
   >(() => {
-    const initialLords = createLive30v30WorldLords(THREE_LANE_INITIAL_FOCUS.q, THREE_LANE_INITIAL_FOCUS.r, 120);
+    const initialLords = createLive30v30WorldLords(CHEONHA_INITIAL_FOCUS.q, CHEONHA_INITIAL_FOCUS.r, 120);
     const initMap: Record<string, { readonly q: number; readonly r: number; readonly ownerId?: string; readonly garrisonPower?: number }> = {};
     for (const lord of initialLords) {
       for (const pt of lord.ownedTiles) {
@@ -1252,8 +1194,8 @@ export function GameViewportClient({
   const [soloAiLogs, setSoloAiLogs] = useState<ReadonlyArray<SoloAiLogEntry>>([]);
   const [soloAiNowMs, setSoloAiNowMs] = useState<number>(() => Date.now());
   const [worldCameraCoord, setWorldCameraCoord] = useState<{ readonly q: number; readonly r: number }>(() => ({
-    q: THREE_LANE_INITIAL_FOCUS.q,
-    r: THREE_LANE_INITIAL_FOCUS.r,
+    q: CHEONHA_INITIAL_FOCUS.q,
+    r: CHEONHA_INITIAL_FOCUS.r,
   }));
   const soloRaidSeqRef = useRef<number>(0);
   const soloGrowthSeqRef = useRef<number>(0);
@@ -1871,13 +1813,60 @@ export function GameViewportClient({
     showToast("ok", `⚡ ${plan.summary}`);
   };
 
-  /** Sprint 36 감부 편의성: 스마트 자원지 탐색기 (土地搜索) */
+  /** 《삼국지: 천하결전》 S1 10대 주부(낙양 Lv.20 · 자원 3주부 Lv.15 · 출생 6주부 Lv.10) 단일 진실 */
+  const threeLaneCityEntities = useMemo(
+    () =>
+      buildCheonhaS1CityEntities({
+        seasonId: snapshot.season.id,
+        dbCities: snapshot.cities,
+      }),
+    [snapshot.season.id, snapshot.cities]
+  );
+
+  /** 전술 구조물(요충지·화살탑·거마·요새) 좌표 인덱스 — PixiWorldEngine Muse 프롭 자동 연동 */
+  const tacticalStructureByKey = useMemo(
+    () => new Map(tacticalStructures.map((st) => [`${st.q},${st.r}`, st] as const)),
+    [tacticalStructures]
+  );
+
+  /** 내 주성 주변 45×45 천하결전 실제 타일 스냅샷 — 자원 탐색·첫 목표·주변 AI 단일 출처 */
+  const threeLaneHomeNeighborhoodTiles = useMemo(() => {
+    const homeWindow = computeCheonhaStreamWindow({
+      centerQ: relocationState.homeCoord.q,
+      centerR: relocationState.homeCoord.r,
+      halfSpan: 22,
+      mapSize: 120,
+    });
+    const snapMap = new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t]));
+    return buildCheonhaS1StreamedTiles({
+      window: homeWindow,
+      seasonId: snapshot.season.id,
+      cities: threeLaneCityEntities,
+      myPlayerId: snapshot.myPlayer?.id ?? null,
+      myAllianceId: snapshot.myPlayer?.allianceId ?? null,
+      snapshotTileByKey: snapMap,
+      tacticalStructureByKey,
+      myHomeCoord: relocationState.homeCoord,
+      activePlotCoord: relocationState.activePlot,
+    });
+  }, [
+    relocationState.homeCoord,
+    relocationState.activePlot,
+    snapshot.season.id,
+    snapshot.tiles,
+    snapshot.myPlayer?.id,
+    snapshot.myPlayer?.allianceId,
+    threeLaneCityEntities,
+    tacticalStructureByKey,
+  ]);
+
+  /** Sprint 36 감부 편의성: 스마트 자원지 탐색기 (실제 120×120 내 주성 주변 타일 기준 탐색) */
   const handleFindSmartResourceTile = (preferred: SmartResourcePreference) => {
     const curRes = season1Snapshot.myPlayer?.resources ?? snapshot.myPlayer?.resources;
     if (!curRes) return;
     const bestTroops = snapshot.mySquads.reduce((mx, s) => Math.max(mx, s.troopsCount), 1000);
     const found = findSmartResourceTile({
-      tiles: snapshot.tiles,
+      tiles: threeLaneHomeNeighborhoodTiles,
       homeQ: relocationState.homeCoord.q,
       homeR: relocationState.homeCoord.r,
       resources: {
@@ -2495,24 +2484,24 @@ export function GameViewportClient({
         seasonId: snapshot.season.id,
         centerQ: relocationState.homeCoord.q,
         centerR: relocationState.homeCoord.r,
-        tiles: snapshot.tiles,
+        tiles: threeLaneHomeNeighborhoodTiles,
         players: snapshot.players,
         cities: snapshot.cities,
         nowMs: ambientNowMs,
         radius: 12,
       }),
-    [snapshot.season.id, relocationState.homeCoord.q, relocationState.homeCoord.r, snapshot.tiles, snapshot.players, snapshot.cities, ambientNowMs]
+    [snapshot.season.id, relocationState.homeCoord.q, relocationState.homeCoord.r, threeLaneHomeNeighborhoodTiles, snapshot.players, snapshot.cities, ambientNowMs]
   );
 
   const firstLoopTarget = useMemo(
     () =>
       findFirstLoopTargetTile({
-        tiles: snapshot.tiles,
+        tiles: threeLaneHomeNeighborhoodTiles,
         homeQ: relocationState.homeCoord.q,
         homeR: relocationState.homeCoord.r,
         myPlayerId: snapshot.myPlayer?.id ?? null,
       }),
-    [snapshot.tiles, relocationState.homeCoord.q, relocationState.homeCoord.r, snapshot.myPlayer?.id]
+    [threeLaneHomeNeighborhoodTiles, relocationState.homeCoord.q, relocationState.homeCoord.r, snapshot.myPlayer?.id]
   );
 
   const isFirstSessionActive = loopStep !== "COMPLETED";
@@ -2887,15 +2876,6 @@ export function GameViewportClient({
     return map;
   }, [snapshot.mySquads, ambientAi.marchTroopById, soloAiExpansionMarches, soloAiRaids]);
 
-  const squadFormationTroopsById = useMemo(() => {
-    const pgById = new Map(snapshot.myGenerals.map((pg) => [pg.id, pg]));
-    const map = new Map<string, ReadonlyArray<TroopType>>();
-    for (const sq of snapshot.mySquads) {
-      map.set(sq.id, resolveSquadFormationTroops(sq, pgById));
-    }
-    return map;
-  }, [snapshot.mySquads, snapshot.myGenerals]);
-
   const combinedActiveMarches = useMemo(
     () => [
       ...snapshot.activeMarches,
@@ -3063,15 +3043,15 @@ export function GameViewportClient({
     return set;
   }, [snapshot.myPlayer, snapshot.tiles, relocationState.homeCoord]);
 
-  // 120×120 3라인 산맥 맵 실시간 AOI 청크 스트리밍 + 17성·청/홍 대표 군주 월드 어댑터
+  // 120×120 천하결전 10주·9관문 실시간 AOI 청크 스트리밍 윈도우
   const threeLaneStreamWindow = useMemo(() => {
     const centerQ = viewportBounds
       ? Math.round((viewportBounds.minQ + viewportBounds.maxQ) / 2)
-      : THREE_LANE_INITIAL_FOCUS.q;
+      : CHEONHA_INITIAL_FOCUS.q;
     const centerR = viewportBounds
       ? Math.round((viewportBounds.minR + viewportBounds.maxR) / 2)
-      : THREE_LANE_INITIAL_FOCUS.r;
-    return computeThreeLaneStreamWindow({ centerQ, centerR, halfSpan: 22, mapSize: 120 });
+      : CHEONHA_INITIAL_FOCUS.r;
+    return computeCheonhaStreamWindow({ centerQ, centerR, halfSpan: 22, mapSize: 120 });
   }, [viewportBounds]);
 
   const relocationStorageKey = useMemo(
@@ -3086,17 +3066,51 @@ export function GameViewportClient({
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<CastleRelocationState>;
         if (parsed.homeCoord && typeof parsed.homeCoord.q === "number" && typeof parsed.homeCoord.r === "number") {
-          setRelocationState({
-            ...createInitialCastleRelocationState(THREE_LANE_MY_HOME_COORD),
-            ...parsed,
-            homeCoord: { q: parsed.homeCoord.q, r: parsed.homeCoord.r },
-          });
+          const isLegacy3LaneDefault =
+            parsed.homeCoord.q === 16 &&
+            parsed.homeCoord.r === 102 &&
+            (parsed.lastRelocationAtMs ?? null) === null &&
+            (parsed.lastResurgenceAtMs ?? null) === null;
+
+          if (isLegacy3LaneDefault) {
+            const factionKey = loungeSelection?.factionId ?? "SHU";
+            const migratedHome =
+              CHEONHA_FACTION_SPAWN_COORDS[factionKey] ?? CHEONHA_MY_HOME_COORD;
+            const migratedState: CastleRelocationState = {
+              ...createInitialCastleRelocationState(migratedHome),
+              ...parsed,
+              homeCoord: migratedHome,
+            };
+            setRelocationState(migratedState);
+            setTacticalStructures(
+              buildSurroundingTacticalStructures(migratedHome.q, migratedHome.r, 0, 120)
+            );
+            setFocusCoord({
+              q: migratedHome.q,
+              r: migratedHome.r,
+              centerSpan2x2: true,
+              targetZoom: CHEONHA_INITIAL_FOCUS.zoom,
+              nonce: Date.now(),
+            });
+            setWorldCameraCoord(migratedHome);
+            try {
+              window.localStorage.setItem(relocationStorageKey, JSON.stringify(migratedState));
+            } catch {
+              // ignore storage write errors
+            }
+          } else {
+            setRelocationState({
+              ...createInitialCastleRelocationState(CHEONHA_MY_HOME_COORD),
+              ...parsed,
+              homeCoord: { q: parsed.homeCoord.q, r: parsed.homeCoord.r },
+            });
+          }
         }
       }
     } catch {
       // ignore storage read errors
     }
-  }, [relocationStorageKey]);
+  }, [relocationStorageKey, loungeSelection?.factionId]);
 
   const persistRelocationState = useCallback(
     (next: CastleRelocationState) => {
@@ -3224,7 +3238,7 @@ export function GameViewportClient({
   );
 
   const threeLaneWorldPlayers = useMemo(() => {
-    const base = buildThreeLaneWorldPlayers({
+    const base = buildCheonhaS1WorldPlayers({
       basePlayers: snapshot.players,
       myPlayer: snapshot.myPlayer,
       seasonId: snapshot.season.id,
@@ -3255,40 +3269,20 @@ export function GameViewportClient({
     return [...base, ...dongPlayers];
   }, [snapshot.players, snapshot.myPlayer, snapshot.season.id, relocationState.homeCoord, dongZhuoLords]);
 
-  const threeLaneCityEntities = useMemo(
-    () =>
-      buildThreeLaneCityEntities({
-        cities: threeLaneCities,
-        cityOwners: threeLaneCityOwners,
-        buffCities: buffCityStates,
-        myPlayerId: snapshot.myPlayer?.id ?? null,
-        myAllianceId: snapshot.myPlayer?.allianceId ?? null,
-        seasonId: snapshot.season.id,
-      }),
-    [
-      threeLaneCities,
-      threeLaneCityOwners,
-      buffCityStates,
-      snapshot.myPlayer?.id,
-      snapshot.myPlayer?.allianceId,
-      snapshot.season.id,
-    ]
-  );
-
   const snapshotTileByKey = useMemo(
     () => new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t])),
     [snapshot.tiles]
   );
 
   const threeLaneStreamedTiles = useMemo(() => {
-    const base = buildThreeLaneStreamedTiles({
+    const base = buildCheonhaS1StreamedTiles({
       window: threeLaneStreamWindow,
       seasonId: snapshot.season.id,
-      cities: threeLaneCities,
-      cityOwners: threeLaneCityOwners,
+      cities: threeLaneCityEntities,
       myPlayerId: snapshot.myPlayer?.id ?? null,
       myAllianceId: snapshot.myPlayer?.allianceId ?? null,
       snapshotTileByKey,
+      tacticalStructureByKey,
       myHomeCoord: relocationState.homeCoord,
       activePlotCoord: relocationState.activePlot,
     });
@@ -3329,27 +3323,44 @@ export function GameViewportClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     threeLaneStreamWindow.key,
     snapshot.season.id,
-    threeLaneCities,
-    threeLaneCityOwners,
+    threeLaneCityEntities,
     snapshot.myPlayer?.id,
     snapshot.myPlayer?.allianceId,
     snapshotTileByKey,
+    tacticalStructureByKey,
     relocationState.homeCoord,
     relocationState.activePlot,
     soloEnemyTileKeys,
   ]);
 
+  /** 현재 뷰포트 스트리밍 + 내 주성 주변 반경 22칸 + 전체 점령 타일 통합본 (미니맵·천하지도 누락 방지) */
+  const mergedKnownThreeLaneTiles = useMemo(() => {
+    const byKey = new Map<string, WorldSnapshotDto["tiles"][number]>();
+    for (const t of threeLaneHomeNeighborhoodTiles) {
+      byKey.set(`${t.q},${t.r}`, t);
+    }
+    for (const t of threeLaneStreamedTiles) {
+      byKey.set(`${t.q},${t.r}`, t);
+    }
+    for (const t of snapshot.tiles) {
+      if (t.ownerPlayerId) {
+        byKey.set(`${t.q},${t.r}`, t);
+      }
+    }
+    return Array.from(byKey.values());
+  }, [threeLaneHomeNeighborhoodTiles, threeLaneStreamedTiles, snapshot.tiles]);
+
   const resolveThreeLaneMarchContext = useCallback(
     (q: number, r: number) => ({
-      fallbackTile: resolveSingleThreeLaneHexTile({
+      fallbackTile: resolveSingleCheonhaS1HexTile({
         q,
         r,
         seasonId: snapshot.season.id,
-        cities: threeLaneCities,
-        cityOwners: threeLaneCityOwners,
+        cities: threeLaneCityEntities,
         myPlayerId: snapshot.myPlayer?.id ?? null,
         myAllianceId: snapshot.myPlayer?.allianceId ?? null,
         snapshotTileByKey,
+        tacticalStructureByKey,
         myHomeCoord: relocationState.homeCoord,
         activePlotCoord: relocationState.activePlot,
       }),
@@ -3357,11 +3368,11 @@ export function GameViewportClient({
     }),
     [
       snapshot.season.id,
-      threeLaneCities,
-      threeLaneCityOwners,
+      threeLaneCityEntities,
       snapshot.myPlayer?.id,
       snapshot.myPlayer?.allianceId,
       snapshotTileByKey,
+      tacticalStructureByKey,
       relocationState.homeCoord,
       relocationState.activePlot,
       threeLaneStreamedTiles,
@@ -3758,32 +3769,26 @@ export function GameViewportClient({
 
   const selectedTile = useMemo(() => {
     if (!selectedCoord) return null;
-    const baseTile = resolveSingleThreeLaneHexTile({
+    return resolveSingleCheonhaS1HexTile({
       q: selectedCoord.q,
       r: selectedCoord.r,
       seasonId: snapshot.season.id,
-      cities: threeLaneCities,
-      cityOwners: threeLaneCityOwners,
+      cities: threeLaneCityEntities,
       myPlayerId: snapshot.myPlayer?.id ?? null,
       myAllianceId: snapshot.myPlayer?.allianceId ?? null,
       snapshotTileByKey,
+      tacticalStructureByKey,
       myHomeCoord: relocationState.homeCoord,
       activePlotCoord: relocationState.activePlot,
     });
-    if (mapEngineMode === "2.5D" && selectedHybridMeta) {
-      return applyHybridMetaToHexTile(baseTile, selectedHybridMeta);
-    }
-    return baseTile;
   }, [
     selectedCoord,
-    selectedHybridMeta,
-    mapEngineMode,
     snapshot.season.id,
-    threeLaneCities,
-    threeLaneCityOwners,
+    threeLaneCityEntities,
     snapshot.myPlayer?.id,
     snapshot.myPlayer?.allianceId,
     snapshotTileByKey,
+    tacticalStructureByKey,
     relocationState.homeCoord,
     relocationState.activePlot,
   ]);
@@ -3795,22 +3800,24 @@ export function GameViewportClient({
 
   const selectedCityCenterTile = useMemo(() => {
     if (!selectedCity) return null;
-    return resolveSingleThreeLaneHexTile({
+    return resolveSingleCheonhaS1HexTile({
       q: selectedCity.centerQ,
       r: selectedCity.centerR,
       seasonId: snapshot.season.id,
-      cities: threeLaneCities,
-      cityOwners: threeLaneCityOwners,
+      cities: threeLaneCityEntities,
       myPlayerId: snapshot.myPlayer?.id ?? null,
       myAllianceId: snapshot.myPlayer?.allianceId ?? null,
+      snapshotTileByKey,
+      tacticalStructureByKey,
     });
   }, [
     selectedCity,
     snapshot.season.id,
-    threeLaneCities,
-    threeLaneCityOwners,
+    threeLaneCityEntities,
     snapshot.myPlayer?.id,
     snapshot.myPlayer?.allianceId,
+    snapshotTileByKey,
+    tacticalStructureByKey,
   ]);
 
   // 2×2 유저/AI 주성 어느 칸을 클릭해도 해당 군주 본성 영지로 매핑!
@@ -3880,12 +3887,20 @@ export function GameViewportClient({
       : null;
 
   const focusMap = useCallback((q: number, r: number, targetZoom?: number, centerSpan2x2?: boolean) => {
-    setFocusCoord({ q, r, targetZoom, centerSpan2x2, nonce: Date.now() });
+    const isMyHome =
+      q === relocationState.homeCoord.q && r === relocationState.homeCoord.r;
+    setFocusCoord({
+      q,
+      r,
+      targetZoom,
+      centerSpan2x2: centerSpan2x2 ?? isMyHome,
+      nonce: Date.now(),
+    });
     setSelectedCoord({ q, r });
     if (targetZoom === undefined) {
       setAtHomeCastleView(false);
     }
-  }, []);
+  }, [relocationState.homeCoord.q, relocationState.homeCoord.r]);
 
   const siegeArena = useSiegeBowlingArena({
     myPlayer: snapshot.myPlayer,
@@ -4074,7 +4089,7 @@ export function GameViewportClient({
       return;
     }
     const best = findBestFrontlineGarrisonCoord({
-      tiles: snapshot.tiles,
+      tiles: threeLaneHomeNeighborhoodTiles,
       myPlayerId: snapshot.myPlayer.id,
       homeQ: relocationState.homeCoord.q,
       homeR: relocationState.homeCoord.r,
@@ -4084,7 +4099,7 @@ export function GameViewportClient({
       return;
     }
     handleSpawnEnemyGarrisonAt(best.q, best.r, "STANDARD");
-  }, [snapshot.myPlayer, snapshot.tiles, relocationState.homeCoord.q, relocationState.homeCoord.r, handleSpawnEnemyGarrisonAt, showToast]);
+  }, [snapshot.myPlayer, threeLaneHomeNeighborhoodTiles, relocationState.homeCoord.q, relocationState.homeCoord.r, handleSpawnEnemyGarrisonAt, showToast]);
 
   const handleBreakthroughStack = useCallback(
     (squadId: string, q: number, r: number) => {
@@ -4358,39 +4373,26 @@ export function GameViewportClient({
     );
   }
 
-  const handleWorldTileSelect = (
-    q: number,
-    r: number,
-    hybridMeta?: HybridTileSelectionMeta
-  ) => {
+  const handleWorldTileSelect = (q: number, r: number) => {
     soundEngine.playClick();
     setShowFullTileDetail(false);
-    setSelectedHybridMeta(hybridMeta ?? null);
-    const redCore = threeLaneCities.find((c) => c.id === "core-red");
-    if (redCore && Math.abs(redCore.q - q) <= 2 && Math.abs(redCore.r - r) <= 2) {
-      setSelectedCoord(null);
-      setSelectedHybridMeta(null);
-      setSelectedBuffCityId(null);
-      setSeason3DayWarTab("TIMELINE");
-      showToast("ok", "🏰 홍진영 핵심성(본진) 선택 — 핵심성 공성 지휘 패널을 열었습니다.");
-      return;
-    }
-    const hitBuffCity = threeLaneCities.find(
-      (c) => c.isBuffCity && Math.abs(c.q - q) <= 2 && Math.abs(c.r - r) <= 2
-    );
-    if (hitBuffCity) {
-      setSelectedCoord(null);
-      setSelectedHybridMeta(null);
-      setSelectedBuffCityId(hitBuffCity.id);
-      return;
-    }
     setSelectedBuffCityId(null);
+    const hitCity = findOccupyingCity(q, r, threeLaneCityEntities);
+    if (!hitCity) {
+      const hitStructure = tacticalStructureByKey.get(`${q},${r}`);
+      if (hitStructure) {
+        setSelectedCoord(null);
+        setSelectedStructure(hitStructure);
+        return;
+      }
+    }
+    setSelectedStructure(null);
     setSelectedCoord({ q, r });
   };
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-ink-950">
-      {mapEngineMode === "2.5D" && snapshot.myPlayer && (
+      {snapshot.myPlayer && (
         <>
           <ProfessionAndStratagemBar
             professionId={professionId}
@@ -4424,7 +4426,7 @@ export function GameViewportClient({
               const found = soloAiRaids.find((r) => r.id === raidId);
               if (found) resolveSingleSoloRaid(found, true);
             }}
-            onJumpToCoord={(q, r) => setFocusCoord({ q, r, nonce: Date.now() })}
+            onJumpToCoord={(q, r) => focusMap(q, r)}
             onOpenReports={() => { setSelectedCoord(null); setModal("REPORTS"); }}
           />
           {selectedStructure && (
@@ -4436,200 +4438,68 @@ export function GameViewportClient({
           )}
         </>
       )}
-      {mapEngineMode === "2.5D" ? (
-        <ContinentWorldCanvas
-          tiles={threeLaneStreamedTiles}
-          players={threeLaneWorldPlayers}
-          myPlayerId={snapshot.myPlayer?.id ?? null}
-          mapSize={120}
-          activeMarches={combinedActiveMarches}
-          squadTroopById={squadTroopById}
-          squadFormationTroopsById={squadFormationTroopsById}
-          garrisonedSquads={garrisonedSquads}
-          mySquads={snapshot.mySquads}
-          activeRallies={snapshot.activeRallies}
-          seasonGates={seasonGates}
-          coreDurabilityPct={Math.round(
-            (coreSiegeState.currentDurability / Math.max(1, coreSiegeState.maxDurability)) * 100
-          )}
-          coreCapturedBySide={coreSiegeState.capturedBySide}
-          liveClashBursts={combinedClashBursts}
-          floatingTexts={isGuestPreview ? guestPlay.floatingTexts : localFloatingTexts}
-          capturingTiles={isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles}
-          selectedTargetCoord={selectedCoord}
-          scoutedTiles={snapshot.myPlayer?.scoutedTiles}
-          tacticalStructures={tacticalStructures}
-          builtSiegeGateDirs={siegeMapVisualState.builtDirs}
-          declaredSiegeGateDirs={siegeMapVisualState.declaredDirs}
-          activeSiegeVolleys={activeSiegeVolleys}
-          focusCoord={focusCoord}
-          atmosphere={atmosphere}
-          zoomCommand={zoomCommand}
-          onSelectTile={handleWorldTileSelect}
-          onSelectTacticalStructure={(st) => {
-            soundEngine.playClick();
-            setSelectedCoord(null);
-            setSelectedStructure(st);
-          }}
-          onCameraCoordChange={(q, r) => setWorldCameraCoord({ q, r })}
-          onBanditRaidReward={(payload) => {
-            const nowMs = Date.now();
-            if (payload.victory && payload.reward) {
-              soundEngine.playWarDrum();
-              setServerHeatScore((prev) => prev + 500_000);
-              const r = payload.reward;
-              setSnapshot((prev) => {
-                if (!prev.myPlayer) return prev;
-                return {
-                  ...prev,
-                  myPlayer: {
-                    ...prev.myPlayer,
-                    resources: {
-                      ...prev.myPlayer.resources,
-                      food: prev.myPlayer.resources.food + r.food,
-                      wood: prev.myPlayer.resources.wood + r.wood,
-                      stone: prev.myPlayer.resources.stone + r.stone,
-                      iron: prev.myPlayer.resources.iron + r.iron,
-                      gold: prev.myPlayer.resources.gold + r.gold,
-                    },
-                  },
-                };
-              });
-              setLocalFloatingTexts((curr) => [
-                ...curr.filter((ft) => ft.endMs > nowMs),
-                {
-                  id: `bandit-win-${nowMs}`,
-                  q: payload.q,
-                  r: payload.r,
-                  text: `🏆 ${payload.banditName} 토벌! +철광 ${r.iron} · +금화 ${r.gold} · +EXP ${r.generalExp}`,
-                  color: "#fde68a",
-                  startMs: nowMs,
-                  endMs: nowMs + 2800,
-                },
-              ]);
-              showToast(
-                "ok",
-                `🏆 Lv.${payload.banditLevel} ${payload.banditName} 토벌 대승! (식량 +${r.food} · 철광 +${r.iron} · 금화 +${r.gold} · EXP +${r.generalExp})`
-              );
-            } else {
-              setLocalFloatingTexts((curr) => [
-                ...curr.filter((ft) => ft.endMs > nowMs),
-                {
-                  id: `bandit-lose-${nowMs}`,
-                  q: payload.q,
-                  r: payload.r,
-                  text: `⚠️ ${payload.banditName} 토벌 실패 · 손실 -${payload.estimatedLoss}`,
-                  color: "#fda4af",
-                  startMs: nowMs,
-                  endMs: nowMs + 2600,
-                },
-              ]);
-              showToast(
-                "err",
-                `⚠️ Lv.${payload.banditLevel} ${payload.banditName} 전력이 강해 퇴각했습니다. 상성 유리 부대나 병력 보충 후 재도전하세요!`
-              );
-            }
-          }}
-          onSiegeGate={(gateId, damage) => {
-            const res = applyGateSiegeDamage(seasonGates, gateId, damage, "BLUE");
-            if (!res) return;
-            setSeasonGates(res.nextStates);
-            if (res.newlyUnlocked) {
-              showToast(
-                "ok",
-                `🔓 ${res.updatedGate.name} 함락! [${res.updatedGate.unlockZoneName}] 구역 해금 (${res.updatedGate.unlockBuffLabel})`
-              );
-            } else {
-              showToast(
-                "ok",
-                `⚔️ ${res.updatedGate.name} 공성 타격 -${res.damageDealt.toLocaleString()} (잔여 내구도 ${res.updatedGate.currentDurability.toLocaleString()})`
-              );
-            }
-          }}
-          onDeclareGateRally={(gate) => {
-            const { q, r } = continentToGameCoord(gate.gx, gate.gz, 120);
-            setSelectedCoord({ q, r });
-            showToast("ok", `🚩 ${gate.name} (${q}, ${r}) 동맹 집결 좌표를 선택했습니다.`);
-          }}
-          onSelectRally={(rally) => {
-            focusMap(rally.targetQ, rally.targetR, 1.15, true);
-            setSelectedCoord({ q: rally.targetQ, r: rally.targetR });
-            showToast("ok", `🚩 [${rally.allianceTag}] ${rally.targetName} 집결 (${rally.memberCount}명 참여 중)`);
-          }}
-          onOpenSeason3DayWar={(tab) => setSeason3DayWarTab(tab)}
-          onStrategicZoomChange={setIsStrategicZoom}
-          onZoomTierChange={(tier, zoom) => {
-            setMapZoomTier(tier);
-            setCurrentZoomPct(Math.round(zoom * 100));
-          }}
-          onFallbackTo2D={() => {
-            setMapEngineMode("2D");
-            showToast("err", "WebGL2 미지원 환경으로 2D 클래식 맵으로 자동 전환했습니다.");
-          }}
-        />
-      ) : (
-        <HexMapCanvas
-          tiles={threeLaneStreamedTiles}
-          cities={threeLaneCityEntities}
-          players={threeLaneWorldPlayers}
-          myPlayerId={snapshot.myPlayer?.id ?? null}
-          mapSize={120}
-          activeMarches={combinedActiveMarches}
-          garrisonedSquads={garrisonedSquads}
-          squadTroopById={squadTroopById}
-          marchRoleById={ambientAi.marchRoleById}
-          liveMarchArrows={liveMarchArrows}
-          liveClashBursts={combinedClashBursts}
-          extraInWorldStreaks={extraInWorldStreaks}
-          worldKillStreaks={snapshot.worldKillStreaks}
-          roadProjects={snapshot.roadProjects}
-          capturingTiles={isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles}
-          floatingTexts={isGuestPreview ? guestPlay.floatingTexts : localFloatingTexts}
-          siegeBowlingOverlay={siegeArena.overlay}
-          previewRoadSteps={previewRoadSteps}
-          worldBosses={snapshot.worldBosses}
-          activeRallies={snapshot.activeRallies}
-          selectedCoord={selectedCoord}
-          focusCoord={focusCoord}
-          highlightedTileKeys={highlightedTileKeys}
-          showTileLevels={showTileLevels}
-          showSupplyRange={showSupplyRange}
-          atmosphere={atmosphere}
-          seasonDay={seasonPhaseSummary.currentDay}
-          castleExtraLevels={guestPlay.castleExtraLevels}
-          firstGoalTarget={
-            loopStep === "FIRST_TARGET" && firstLoopTarget
-              ? {
-                  q: firstLoopTarget.q,
-                  r: firstLoopTarget.r,
-                  label: firstLoopTarget.label,
-                  subLabel: `거리 ${firstLoopTarget.distance}타일 · 첫 수비 ${firstLoopTarget.defenderPower}`,
-                }
-              : null
-          }
-          activeRelocationPlot={
-            relocationState.activePlot && snapshot.myPlayer
-              ? {
-                  q: relocationState.activePlot.q,
-                  r: relocationState.activePlot.r,
-                  startedAtMs: relocationState.activePlot.startedAtMs,
-                  completesAtMs: relocationState.activePlot.completesAtMs,
-                  ownerName: snapshot.myPlayer.nickname,
-                  allianceTag: null,
-                }
-              : null
-          }
-          zoomCommand={zoomCommand}
-          onSelectTile={handleWorldTileSelect}
-          onViewportBoundsChange={setViewportBounds}
-          onStrategicZoomChange={setIsStrategicZoom}
-          onZoomTierChange={(tier, zoom) => {
-            setMapZoomTier(tier);
-            setCurrentZoomPct(Math.round(zoom * 100));
-          }}
-          onHomeProximityChange={setAtHomeCastleView}
-        />
-      )}
+      <HexMapCanvas
+        tiles={threeLaneStreamedTiles}
+        cities={threeLaneCityEntities}
+        players={threeLaneWorldPlayers}
+        myPlayerId={snapshot.myPlayer?.id ?? null}
+        mapSize={120}
+        activeMarches={combinedActiveMarches}
+        garrisonedSquads={garrisonedSquads}
+        squadTroopById={squadTroopById}
+        marchRoleById={ambientAi.marchRoleById}
+        liveMarchArrows={liveMarchArrows}
+        liveClashBursts={combinedClashBursts}
+        extraInWorldStreaks={extraInWorldStreaks}
+        worldKillStreaks={snapshot.worldKillStreaks}
+        roadProjects={snapshot.roadProjects}
+        capturingTiles={isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles}
+        floatingTexts={isGuestPreview ? guestPlay.floatingTexts : localFloatingTexts}
+        siegeBowlingOverlay={siegeArena.overlay}
+        previewRoadSteps={previewRoadSteps}
+        worldBosses={snapshot.worldBosses}
+        activeRallies={snapshot.activeRallies}
+        selectedCoord={selectedCoord}
+        focusCoord={focusCoord}
+        highlightedTileKeys={highlightedTileKeys}
+        showTileLevels={showTileLevels}
+        showSupplyRange={showSupplyRange}
+        atmosphere={atmosphere}
+        seasonDay={seasonPhaseSummary.currentDay}
+        castleExtraLevels={guestPlay.castleExtraLevels}
+        firstGoalTarget={
+          loopStep === "FIRST_TARGET" && firstLoopTarget
+            ? {
+                q: firstLoopTarget.q,
+                r: firstLoopTarget.r,
+                label: firstLoopTarget.label,
+                subLabel: `거리 ${firstLoopTarget.distance}타일 · 첫 수비 ${firstLoopTarget.defenderPower}`,
+              }
+            : null
+        }
+        activeRelocationPlot={
+          relocationState.activePlot && snapshot.myPlayer
+            ? {
+                q: relocationState.activePlot.q,
+                r: relocationState.activePlot.r,
+                startedAtMs: relocationState.activePlot.startedAtMs,
+                completesAtMs: relocationState.activePlot.completesAtMs,
+                ownerName: snapshot.myPlayer.nickname,
+                allianceTag: null,
+              }
+            : null
+        }
+        zoomCommand={zoomCommand}
+        onSelectTile={handleWorldTileSelect}
+        onCameraCoordChange={(q, r) => setWorldCameraCoord({ q, r })}
+        onViewportBoundsChange={setViewportBounds}
+        onStrategicZoomChange={setIsStrategicZoom}
+        onZoomTierChange={(tier, zoom) => {
+          setMapZoomTier(tier);
+          setCurrentZoomPct(Math.round(zoom * 100));
+        }}
+        onHomeProximityChange={setAtHomeCastleView}
+      />
 
       {/* 상단 자원바만 단일 배치 (긴 데모 띠 · 속보 티커 제거 → 레퍼런스처럼 지도 시야 90% 확보!) */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-30">
@@ -4852,46 +4722,36 @@ export function GameViewportClient({
               }
               setLoopResourceDelta((prev) => ({ ...prev, iron: prev.iron - amount }));
             }}
-            onSiegeStatusChange={(status) => {
-              setSiegeMapVisualState(status);
-            }}
-            onSiegeWaveTriggered={(payload) => {
-              setActiveSiegeVolleys((prev) => [
-                payload,
-                ...prev.filter((item) => item.gateDir !== payload.gateDir),
-              ].slice(0, 4));
-            }}
             onCityBuildingsChange={setBuiltCityBuildings}
-            onJumpToLuoyang={() => {
-              setWorldCameraCoord({ q: 60, r: 60 });
-              setFocusCoord({ q: 60, r: 60, nonce: Date.now() });
-            }}
+            onJumpToLuoyang={() => focusMap(60, 60)}
             onClose={() => setSiegeCampModalOpen(false)}
           />
           </>
         );
       })()}
 
-      {/* 본게임 2.5D 월드맵 실시간 30v30 AI 전장 & 실엔진 버그 감시 HUD */}
-      <Live30v30BattlefieldHud
-        audit={auditLiveWorldEngineState({
-          resources: season1Snapshot.myPlayer?.resources ?? null,
-          mySquads: snapshot.mySquads,
-          activeMarches: soloAiExpansionMarches.map((m) => ({
-            id: m.id,
-            targetQ: m.targetQ,
-            targetR: m.targetR,
-            arrivesAtMs: m.arrivesAtMs,
-            side: m.side,
-          })),
-          liveLords: dongZhuoLords,
-          nowMs: soloAiNowMs,
-          mapSize: 120,
-        })}
-        recentLogs={soloAiLogs}
-        onFocusCoord={(q, r) => focusMap(q, r)}
-        onTriggerWave={() => handleExpandSoloEnemyTerritory(6)}
-      />
+      {/* 개발자 전장 진단 HUD (평소 지도 시야 확보를 위해 devLabOpen 시에만 노출) */}
+      {devLabOpen && (
+        <Live30v30BattlefieldHud
+          audit={auditLiveWorldEngineState({
+            resources: season1Snapshot.myPlayer?.resources ?? null,
+            mySquads: snapshot.mySquads,
+            activeMarches: soloAiExpansionMarches.map((m) => ({
+              id: m.id,
+              targetQ: m.targetQ,
+              targetR: m.targetR,
+              arrivesAtMs: m.arrivesAtMs,
+              side: m.side,
+            })),
+            liveLords: dongZhuoLords,
+            nowMs: soloAiNowMs,
+            mapSize: 120,
+          })}
+          recentLogs={soloAiLogs}
+          onFocusCoord={(q, r) => focusMap(q, r)}
+          onTriggerWave={() => handleExpandSoloEnemyTerritory(6)}
+        />
+      )}
 
       {/* 좌측 상단 여백 내 실시간 출진 행군 HUD (활성 행군·교전·점령 중 슬림 표시) */}
       {(snapshot.activeMarches.length > 0 || Object.keys(isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles).length > 0) && (
@@ -4990,16 +4850,16 @@ export function GameViewportClient({
             )}
           </button>
         )}
-        {/* 《삼국지: 천하결전》 S1 10주 실시간 현재 지역 배지 & 낙양·호로관·천하지도 원클릭 바 */}
+        {/* 실시간 현재 카메라 좌표 · 천하결전 10주 행정 구역 · 10주 천하지도/낙양/주성 원클릭 바 */}
         {(() => {
-          const z = resolveProvinceZoneAtCoord(worldCameraCoord.q, worldCameraCoord.r, 120);
+          const z = describeCheonhaZoneAtCoord(worldCameraCoord.q, worldCameraCoord.r, 120);
           return (
             <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-[3px] border border-[#D4AF37]/65 bg-[#101824]/92 px-2 py-1 text-[10px] shadow-lg backdrop-blur-sm">
               <span className="font-black text-[#FDE68A]">
-                📍 {z.region.name}({z.region.tierLabel})
+                📍 ({worldCameraCoord.q},{worldCameraCoord.r}) · {z.regionName}({z.tierLabel})
               </span>
               <span className="text-slate-300">
-                주부 {z.region.capitalName} Lv.{z.region.capitalLevel} · 자원 최대 Lv.{z.region.maxResourceLevel}
+                {z.capitalName} Lv.{z.capitalLevel} · ◆{z.nearestGateName}
               </span>
               <button
                 type="button"
@@ -5010,34 +4870,43 @@ export function GameViewportClient({
               </button>
               <button
                 type="button"
-                onClick={() => setFocusCoord({ q: 60, r: 60, nonce: Date.now() })}
+                onClick={() => focusMap(60, 60)}
                 className="rounded border border-emerald-400/50 bg-emerald-950/60 px-1.5 py-0.5 font-bold text-emerald-200 hover:bg-emerald-900/70"
               >
                 낙양(60,60)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  focusMap(relocationState.homeCoord.q, relocationState.homeCoord.r, 1.15, true)
+                }
+                className="rounded border border-sky-400/55 bg-sky-950/65 px-1.5 py-0.5 font-bold text-sky-200 hover:bg-sky-900/75"
+              >
+                내 주성
               </button>
             </div>
           );
         })()}
         <TacticalBattlefieldMinimap
           mapSize={120}
-          tiles={threeLaneStreamedTiles}
+          tiles={mergedKnownThreeLaneTiles}
+          cities={threeLaneCityEntities}
           myPlayerId={snapshot.myPlayer?.id ?? null}
           myAllianceId={snapshot.myPlayer?.allianceId ?? null}
           homeCoord={relocationState.homeCoord}
           cameraCoord={worldCameraCoord}
+          viewportBounds={viewportBounds}
           tacticalStructures={tacticalStructures}
           activeMarches={combinedActiveMarches}
           activeRaids={soloAiRaids}
           latestBattleCoord={soloAiLogs[0] ? { q: soloAiLogs[0].q, r: soloAiLogs[0].r } : null}
-          onJumpToCoord={(q, r) => setFocusCoord({ q, r, nonce: Date.now() })}
+          onJumpToCoord={(q, r) => focusMap(q, r)}
           onOpenWorldAtlas={() => setWorldAtlasOpen(true)}
         />
         <MapControlWidget
           atmosphere={atmosphere}
           isStrategicZoom={isStrategicZoom}
           zoomTier={mapZoomTier}
-          mapEngineMode={mapEngineMode}
-          onToggleMapEngineMode={handleToggleMapEngineMode}
           onZoomIn={() => triggerZoomDelta(1.28)}
           onZoomOut={() => triggerZoomDelta(0.76)}
           onSelectZoomTier={(targetZoom) => setZoomCommand({ targetZoom, nonce: Date.now() })}
@@ -5216,7 +5085,7 @@ export function GameViewportClient({
         >
           <ClickableCoordText
             text={toast.text}
-            onJumpToCoord={(q, r) => setFocusCoord({ q, r, nonce: Date.now() })}
+            onJumpToCoord={(q, r) => focusMap(q, r)}
           />
         </div>
       )}
@@ -5381,9 +5250,10 @@ export function GameViewportClient({
         selectedTile.r === relocationState.activePlot.r && (
           <RelocationPlotInspectorOverlay
             plot={relocationState.activePlot}
-            regionName={
-              START_REGIONS.find((r) => r.id === relocationState.startRegionId)?.name ?? "서주 본진 (중로)"
-            }
+            regionName={(() => {
+              const z = describeCheonhaZoneAtCoord(selectedTile.q, selectedTile.r, 120);
+              return `${z.regionName}(${z.tierLabel}) · ◆${z.nearestGateName}`;
+            })()}
             allianceLabel={
               snapshot.myPlayer.allianceId
                 ? (() => {
@@ -5432,17 +5302,16 @@ export function GameViewportClient({
           selectedTile.r === relocationState.activePlot.r) && (
           <EmptyTileQuickOverlay
             tile={selectedTile}
-            regionName={
-              START_REGIONS.find((r) => r.id === relocationState.startRegionId)?.name ?? "서주 본진 (중로)"
-            }
+            regionName={(() => {
+              const z = describeCheonhaZoneAtCoord(selectedTile.q, selectedTile.r, 120);
+              return `${z.regionName}(${z.tierLabel}) · ◆${z.nearestGateName}`;
+            })()}
             myPlayer={snapshot.myPlayer}
             mySquads={snapshot.mySquads}
             myGenerals={snapshot.myGenerals}
             isPending={isDispatchingMarch}
             autoRoadStepCount={previewRoadSteps.length}
-            hybridSupplyDistance={
-              mapEngineMode === "2.5D" ? (selectedHybridMeta?.supplyDistance ?? null) : null
-            }
+            hybridSupplyDistance={null}
             plotCooldownLabel={(() => {
               const last = relocationState.lastPlotBuiltAtMs;
               if (!last) return null;
@@ -5871,17 +5740,61 @@ export function GameViewportClient({
               setStarterGeneral(choice);
               setLoopStamina(choice.startingStamina);
               setLoopTroops(choice.startingPower);
+
+              // 세력별 천하결전 출생주 명당으로 주성·전술구조물·카메라 동기화 (이전 이주 이력 없을 때)
+              const factionSpawn = CHEONHA_FACTION_SPAWN_COORDS[factionId];
+              let relocatedToSpawn = false;
+              if (
+                factionSpawn &&
+                relocationState.lastRelocationAtMs === null &&
+                relocationState.lastResurgenceAtMs === null
+              ) {
+                const startRegionId: StartRegionId =
+                  factionId === "WEI"
+                    ? "BLUE_TOP_HOME"
+                    : factionId === "WU"
+                      ? "BLUE_BOT_HOME"
+                      : "BLUE_MID_HOME";
+                persistRelocationState({
+                  ...relocationState,
+                  startRegionId,
+                  homeCoord: factionSpawn,
+                });
+                setTacticalStructures(
+                  buildSurroundingTacticalStructures(factionSpawn.q, factionSpawn.r, 0, 120)
+                );
+                setWorldCameraCoord(factionSpawn);
+                relocatedToSpawn = true;
+              }
+
               if (isGuestPreview && startPresetId === "DAY2_SIEGE_PREP") {
                 setLoopBuiltRoadCount(4);
                 setLoopStep("SECOND_CHAIN_ROAD");
+                if (relocatedToSpawn && factionSpawn) {
+                  setFocusCoord({
+                    q: factionSpawn.q,
+                    r: factionSpawn.r,
+                    centerSpan2x2: true,
+                    targetZoom: CHEONHA_INITIAL_FOCUS.zoom,
+                    nonce: Date.now(),
+                  });
+                }
               } else if (isGuestPreview && startPresetId === "DAY3_FINAL_SIEGE") {
                 setLoopBuiltRoadCount(8);
                 setLoopStep("SECOND_CHAIN_ONE_TICK");
-                const pCity = snapshot.cities.find((c) => c.tier === 1) ?? snapshot.cities[0];
+                const pCity = threeLaneCityEntities.find((c) => c.tier === 1) ?? threeLaneCityEntities[0];
                 if (pCity) setFocusCoord({ q: pCity.centerQ, r: pCity.centerR, nonce: Date.now() });
               } else {
                 setLoopStep("FIRST_TARGET");
-                if (firstLoopTarget) {
+                if (relocatedToSpawn && factionSpawn) {
+                  setFocusCoord({
+                    q: factionSpawn.q,
+                    r: factionSpawn.r,
+                    centerSpan2x2: true,
+                    targetZoom: CHEONHA_INITIAL_FOCUS.zoom,
+                    nonce: Date.now(),
+                  });
+                } else if (firstLoopTarget) {
                   setFocusCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r, nonce: Date.now() });
                 }
               }
@@ -6178,7 +6091,7 @@ export function GameViewportClient({
       <WorldAtlasModal
         open={worldAtlasOpen}
         mapSize={120}
-        tiles={threeLaneStreamedTiles}
+        tiles={mergedKnownThreeLaneTiles}
         cities={threeLaneCityEntities}
         players={threeLaneWorldPlayers}
         alliances={snapshot.alliances}

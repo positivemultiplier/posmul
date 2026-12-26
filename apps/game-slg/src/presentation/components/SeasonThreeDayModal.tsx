@@ -7,13 +7,10 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
-  Crown,
   Gift,
   Medal,
-  Shield,
   Sparkles,
   Trophy,
-  Users,
   X,
 } from "lucide-react";
 import type {

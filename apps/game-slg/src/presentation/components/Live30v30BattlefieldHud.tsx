@@ -74,7 +74,7 @@ export function Live30v30BattlefieldHud({
         <div className="mt-1.5 w-[310px] rounded-2xl border border-amber-400/30 bg-stone-950/95 p-3 text-xs text-stone-100 shadow-2xl backdrop-blur-md sm:w-[340px]">
           <div className="flex items-center justify-between border-b border-stone-800 pb-2">
             <div>
-              <div className="font-black text-amber-200">2.5D 월드맵 실시간 30v30 AI 전장</div>
+              <div className="font-black text-amber-200">실시간 월드맵 30v30 AI 전장</div>
               <div className="text-[10px] text-stone-400">
                 연합군 {audit.blueLords}명 (행군 {audit.activeBlueMarches}) · 동탁군 {audit.redLords}명 (행군 {audit.activeRedMarches})
               </div>

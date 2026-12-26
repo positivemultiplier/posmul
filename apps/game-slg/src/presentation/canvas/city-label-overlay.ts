@@ -1,4 +1,5 @@
 import type { CityEntity, HexTileEntity, MarchEntity } from "@/domain/entities/game-models";
+import { getCheonhaS1Gates } from "@/domain/services/cheonha-s1-world.service";
 import {
   getCityGarrisonStatus,
   getNpcCityProfile,
@@ -75,9 +76,6 @@ export function drawWorldCityLabels({
     const isKing = city.tier <= 1;
     const lod = resolveMapLabelLod(zoom);
     const isStrategic = lod === "STRATEGIC";
-    const isDetail = lod === "DETAIL";
-    // 건물 본체·성벽을 가리지 않도록 성벽 하단 바깥쪽 오프셋
-    const offsetY = isKing ? hexSize * 1.65 : city.tier === 2 ? hexSize * 1.2 : hexSize * 0.98;
 
     // 1. 황성 / 공성 중 성채 회전 아우라
     if (!isStrategic && (isKing || garrison.isUnderSiege)) {
@@ -93,9 +91,11 @@ export function drawWorldCityLabels({
       ctx.restore();
     }
 
-    // 레퍼런스 스타일 초슬림 성채 명패: 2줄 장문·성문 서브배지·내구/수비 텍스트 전부 제거 → 깔끔한 외곽선 1줄("10 낙양") + 공성/수성 중일 때만 짧은 타이머!
+    // 레퍼런스 스타일 초슬림 성채 명패: 천하결전 공식 레벨(20/15/10) 우선 반영
     const isZoomedOut = isStrategic;
-    const cityTitle = `${profile.level} ${city.name}`;
+    const s1LevelMatch = /^S1_LV(\d+)_/.exec(city.code);
+    const displayLevel = s1LevelMatch ? Number(s1LevelMatch[1]) : profile.level;
+    const cityTitle = `${displayLevel} ${city.name}`;
     ctx.font = isKing ? "900 11.5px sans-serif" : "bold 10.5px sans-serif";
     const labelW = Math.max(58, Math.ceil(ctx.measureText(cityTitle).width) + 14);
     const labelH = 18;
@@ -168,6 +168,65 @@ export function drawWorldCityLabels({
       ctx.fillStyle = garrison.durabilityPct < 45 ? "#EF4444" : "#FACC15";
       ctx.fillRect(barX, barY, Math.max(2, (barW * garrison.durabilityPct) / 100), 3);
     }
+    ctx.restore();
+  }
+
+  // 천하결전 9대 전략 관문 초슬림 황금/크림 명패 (현재 스트리밍 타일이 실제 PASS일 때만 표기)
+  const gates = getCheonhaS1Gates(120);
+  for (const gate of gates) {
+    const gateTile = tileMap.get(`${gate.q},${gate.r}`);
+    if (!gateTile || gateTile.terrain !== "PASS") continue;
+
+    const { x, y } = new HexCoord(gate.q, gate.r).toPixel(hexSize);
+    if (x < minX || x > maxX || y < minY || y > maxY) continue;
+
+    const isCoreGate = gate.level >= 16;
+    const gateTitle = `⛩ ${gate.level} ${gate.name}`;
+    ctx.font = isCoreGate ? "900 10.5px sans-serif" : "bold 10px sans-serif";
+    const labelW = Math.max(54, Math.ceil(ctx.measureText(gateTitle).width) + 12);
+    const labelH = 16;
+    let labelCenterX = x;
+    let topY = y + hexSize * 0.72;
+
+    if (hasViewport) {
+      const centerSx = viewportWidth / 2 + cameraX + x * zoom;
+      const centerSy = viewportHeight / 2 + cameraY + y * zoom;
+      if (centerSx < -40 || centerSx > viewportWidth + 40 || centerSy < 40 || centerSy > viewportHeight - 30) {
+        continue;
+      }
+      const halfWpx = (labelW * zoom) / 2;
+      const clampedSx = Math.max(safeLeft + halfWpx, Math.min(safeRight - halfWpx, centerSx));
+      labelCenterX = (clampedSx - viewportWidth / 2 - cameraX) / zoom;
+
+      const rawTopSy = viewportHeight / 2 + cameraY + topY * zoom;
+      const labelHpx = labelH * zoom;
+      const clampedTopSy = Math.max(safeTop, Math.min(safeBottom - labelHpx, rawTopSy));
+      topY = (clampedTopSy - viewportHeight / 2 - cameraY) / zoom;
+    }
+
+    let leftX = labelCenterX - labelW / 2;
+    if (labelRegistry) {
+      const placed = labelRegistry.tryPlace(leftX, topY, labelW, labelH, {
+        priority: LABEL_PRIORITY.SIEGE_TARGET - 1,
+        maxShiftSteps: 2,
+        hideOnOverlap: true,
+      });
+      if (!placed) continue;
+      leftX = placed.x;
+      topY = placed.y;
+      labelCenterX = leftX + labelW / 2;
+    }
+
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.font = isCoreGate ? "900 10.5px sans-serif" : "bold 10px sans-serif";
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = "rgba(8, 12, 18, 0.94)";
+    ctx.strokeText(gateTitle, labelCenterX, topY + labelH / 2);
+    ctx.fillStyle = isCoreGate ? "#FDE047" : "#FDE68A";
+    ctx.fillText(gateTitle, labelCenterX, topY + labelH / 2);
     ctx.restore();
   }
 }

@@ -136,6 +136,7 @@ interface HexMapCanvasProps {
   readonly zoomCommand?: ZoomCommand | null;
   readonly mapSize?: number;
   readonly onSelectTile: (q: number, r: number) => void;
+  readonly onCameraCoordChange?: (q: number, r: number) => void;
   readonly onViewportBoundsChange?: (bounds: ViewportTileBounds) => void;
   readonly onStrategicZoomChange?: (isStrategic: boolean) => void;
   readonly onZoomTierChange?: (tier: MapZoomTier, zoom: number) => void;
@@ -197,6 +198,7 @@ export function HexMapCanvas({
   zoomCommand = null,
   mapSize = 120,
   onSelectTile,
+  onCameraCoordChange,
   onViewportBoundsChange,
   onStrategicZoomChange,
   onZoomTierChange,
@@ -241,6 +243,7 @@ export function HexMapCanvas({
   } | null>(null);
   const lastBoundsEmitMsRef = useRef<number>(0);
   const lastBoundsKeyRef = useRef<string>("");
+  const lastCameraCoordKeyRef = useRef<string>("");
   // 성능 최적화: PixiJS + 2D 오버레이 이중 60fps 루프를 dirty-flag 단일 루프로 통합
   const dirtyRef = useRef<boolean>(true);
   const lastRenderMsRef = useRef<number>(0);
@@ -304,6 +307,7 @@ export function HexMapCanvas({
     firstGoalTarget,
     activeRelocationPlot,
     mapSize,
+    onCameraCoordChange,
     onViewportBoundsChange,
     onStrategicZoomChange,
     onZoomTierChange,
@@ -338,6 +342,7 @@ export function HexMapCanvas({
     firstGoalTarget,
     activeRelocationPlot,
     mapSize,
+    onCameraCoordChange,
     onViewportBoundsChange,
     onStrategicZoomChange,
     onZoomTierChange,
@@ -757,6 +762,22 @@ export function HexMapCanvas({
         liveTier === "WORLD_ATLAS" ? VIS_PARTICLES | VIS_TILE_LEVELS : 0
       );
       const visibilityMask = visCtrl.getEffectiveMask();
+
+      // (C-0) 실시간 카메라 정중앙 타일 좌표(q, r) 동기화 — 미니맵 시야 박스·귀환 나침반·지역 배지 단일 출처
+      if (latest.onCameraCoordChange && rect.width > 0 && rect.height > 0) {
+        const safeZoom = Math.max(0.01, cam.zoom);
+        const centerWx = -cam.x / safeZoom;
+        const centerWy = -cam.y / (safeZoom * ISO_Y);
+        const centerHex = HexCoord.fromPixel(centerWx, centerWy, HEX_SIZE);
+        const maxIdx = Math.max(39, (latest.mapSize ?? 120) - 1);
+        const cq = Math.max(0, Math.min(maxIdx, centerHex.q));
+        const cr = Math.max(0, Math.min(maxIdx, centerHex.r));
+        const cKey = `${cq},${cr}`;
+        if (cKey !== lastCameraCoordKeyRef.current) {
+          lastCameraCoordKeyRef.current = cKey;
+          latest.onCameraCoordChange(cq, cr);
+        }
+      }
 
       // (C) 32×32 AOI 청크 스트리밍 & 미니맵용 현재 화면 뷰포트 4코너 정확한 타일 좌표 계산 통지 (150ms 스로틀)
       if (
