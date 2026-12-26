@@ -320,8 +320,10 @@ import {
 } from "@/domain/services/profession-field-skills";
 import {
   buildAutoPaveWaypoints,
+  findSmartResourceTile,
   planAutoReplenishAllSquads,
   swapGeneralLevelsZeroLoss,
+  type SmartResourcePreference,
 } from "@/domain/services/cheongyeol-qol-depth";
 import { generateDeterministicGarrisonInfo } from "@/domain/services/slg-depth-systems";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
@@ -1862,6 +1864,34 @@ export function GameViewportClient({
     });
     soundEngine.playFanfare(false);
     showToast("ok", `⚡ ${plan.summary}`);
+  };
+
+  /** Sprint 36 감부 편의성: 스마트 자원지 탐색기 (土地搜索) */
+  const handleFindSmartResourceTile = (preferred: SmartResourcePreference) => {
+    const curRes = season1Snapshot.myPlayer?.resources ?? snapshot.myPlayer?.resources;
+    if (!curRes) return;
+    const bestTroops = snapshot.mySquads.reduce((mx, s) => Math.max(mx, s.troopsCount), 1000);
+    const found = findSmartResourceTile({
+      tiles: snapshot.tiles,
+      homeQ: relocationState.homeCoord.q,
+      homeR: relocationState.homeCoord.r,
+      resources: {
+        wood: curRes.wood,
+        iron: curRes.iron,
+        stone: curRes.stone,
+        food: curRes.food,
+      },
+      preferredResource: preferred,
+      squadTroops: bestTroops,
+    });
+    if (!found.found || !found.tile) {
+      showToast("err", found.summary);
+      return;
+    }
+    focusMap(found.tile.q, found.tile.r);
+    setSelectedBuffCityId(null);
+    setSelectedCoord({ q: found.tile.q, r: found.tile.r });
+    showToast("ok", `🔍 ${found.summary}`);
   };
 
   /** Sprint 32 감부 편의성: 무장 레벨·경험치·체력 무손실 치환 (武将无损置换) */
@@ -4293,6 +4323,7 @@ export function GameViewportClient({
             onUseStratagem={handleUseStratagem}
             onCastFieldSkill={handleCastProfessionFieldSkill}
             onAutoReplenishAll={handleAutoReplenishAllSquads}
+            onFindResourceTile={handleFindSmartResourceTile}
           />
           <ServerHeatPill heatScore={serverHeatScore} />
           <SoloSparringDirectorPanel

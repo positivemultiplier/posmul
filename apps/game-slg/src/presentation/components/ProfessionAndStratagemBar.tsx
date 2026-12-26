@@ -13,6 +13,7 @@ import {
   getFieldSkillsForProfession,
   type ProfessionFieldSkillId,
 } from "@/domain/services/profession-field-skills";
+import type { SmartResourcePreference } from "@/domain/services/cheongyeol-qol-depth";
 import { soundEngine } from "../assets/sound-engine";
 
 interface ProfessionAndStratagemBarProps {
@@ -26,6 +27,7 @@ interface ProfessionAndStratagemBarProps {
   readonly onUseStratagem: (id: PersonalStratagemId) => void;
   readonly onCastFieldSkill: (id: ProfessionFieldSkillId) => void;
   readonly onAutoReplenishAll?: () => void;
+  readonly onFindResourceTile?: (preferred: SmartResourcePreference) => void;
 }
 
 /**
@@ -42,10 +44,12 @@ export function ProfessionAndStratagemBar({
   onUseStratagem,
   onCastFieldSkill,
   onAutoReplenishAll,
+  onFindResourceTile,
 }: ProfessionAndStratagemBarProps) {
   const [openProfessionModal, setOpenProfessionModal] = useState(false);
   const [openStratagemMenu, setOpenStratagemMenu] = useState(false);
   const [openFieldSkillMenu, setOpenFieldSkillMenu] = useState(false);
+  const [openResourceFinder, setOpenResourceFinder] = useState(false);
   const activeProf = getProfessionById(professionId);
   const fieldSkills = getFieldSkillsForProfession(professionId);
   const totalChargesLeft = PERSONAL_STRATAGEMS.reduce(
@@ -146,7 +150,58 @@ export function ProfessionAndStratagemBar({
               )}
             </button>
           )}
+
+          {/* Sprint 36: 《삼국지: 천하결전》 스마트 자원지 탐색기 (土地搜索) */}
+          {onFindResourceTile && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setOpenStratagemMenu(false);
+                setOpenFieldSkillMenu(false);
+                setOpenResourceFinder((prev) => !prev);
+              }}
+              className={`flex items-center gap-1 rounded-full border px-2 py-1 text-[10.5px] font-black shadow-lg backdrop-blur-sm transition ${
+                openResourceFinder
+                  ? "border-amber-300 bg-amber-950/92 text-amber-100"
+                  : "border-amber-400/50 bg-stone-950/88 text-amber-100 hover:border-amber-300/85"
+              }`}
+              title="부족 자원 또는 지정 자원지 최단 안전 타일 자동 탐색 (土地搜索)"
+            >
+              <span>🔍</span>
+              <span>탐색</span>
+            </button>
+          )}
         </div>
+
+        {/* Sprint 36: 스마트 자원지 탐색기 팝오버 */}
+        {openResourceFinder && onFindResourceTile && (
+          <div className="flex w-[240px] flex-col gap-1 rounded-xl border border-amber-400/45 bg-stone-950/95 p-2 shadow-2xl backdrop-blur-md">
+            <div className="border-b border-white/10 pb-1 text-[10px] font-black text-amber-200">
+              🔍 스마트 자원지 탐색 (안전 레벨 자동 필터)
+            </div>
+            {([
+              { id: "AUTO", label: "⚡ 부족 자원 자동 탐색 (추천)", tone: "border-emerald-400/50 bg-emerald-950/50 text-emerald-100 hover:bg-emerald-900/65" },
+              { id: "WOOD", label: "🪵 목재 · 가장 가까운 벌목림", tone: "border-white/10 bg-stone-900/70 text-stone-100 hover:border-amber-300/60" },
+              { id: "IRON", label: "⛏ 철광 · 가장 가까운 철광맥", tone: "border-white/10 bg-stone-900/70 text-stone-100 hover:border-amber-300/60" },
+              { id: "STONE", label: "🪨 석재 · 가장 가까운 채석장", tone: "border-white/10 bg-stone-900/70 text-stone-100 hover:border-amber-300/60" },
+              { id: "FOOD", label: "🌾 식량 · 가장 가까운 농장", tone: "border-white/10 bg-stone-900/70 text-stone-100 hover:border-amber-300/60" },
+            ] as const).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onFindResourceTile(item.id);
+                  setOpenResourceFinder(false);
+                }}
+                className={`rounded-lg border px-2 py-1.5 text-left text-[10.5px] font-bold transition ${item.tone}`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* 6대 직업 2.5D 전장 직접 시전 팝오버 */}
         {openFieldSkillMenu && activeProf && (

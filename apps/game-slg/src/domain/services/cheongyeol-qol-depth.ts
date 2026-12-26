@@ -485,3 +485,121 @@ export function getTroopCounterMatrixBrief(troopType: string): TroopCounterMatri
       };
   }
 }
+
+export type SmartResourcePreference = "AUTO" | "WOOD" | "IRON" | "STONE" | "FOOD";
+
+export interface SearchableWorldTile {
+  readonly q: number;
+  readonly r: number;
+  readonly terrain: string;
+  readonly level?: number;
+  readonly resourceLevel?: number;
+  readonly ownerPlayerId: string | null;
+}
+
+export interface SmartResourceTileResult {
+  readonly found: boolean;
+  readonly targetResource: Exclude<SmartResourcePreference, "AUTO">;
+  readonly targetResourceLabel: string;
+  readonly maxSafeLevel: number;
+  readonly tile: (SearchableWorldTile & { readonly level: number; readonly distance: number }) | null;
+  readonly summary: string;
+}
+
+const RESOURCE_LABEL_KR: Record<Exclude<SmartResourcePreference, "AUTO">, string> = {
+  WOOD: "목재(벌목림)",
+  IRON: "철광(철광맥)",
+  STONE: "석재(채석장)",
+  FOOD: "식량(농장)",
+};
+
+function matchesTerrainForResource(
+  terrain: string,
+  res: Exclude<SmartResourcePreference, "AUTO">
+): boolean {
+  const upper = terrain.toUpperCase();
+  if (res === "WOOD") return upper === "FOREST";
+  if (res === "IRON") return upper === "IRON" || upper === "MINE";
+  if (res === "STONE") return upper === "QUARRY";
+  return upper === "FARM" || upper === "PLAIN";
+}
+
+/**
+ * 《삼국지: 천하결전》 스마트 자원지 탐색기 (土地搜索)
+ * - AUTO 시 보유 자원이 가장 부족한 자원을 자동 선별
+ * - 레드팀 전멸 방지: 현재 아군 병력 기준 안전 점령 레벨(maxSafeLevel) 이내의 최단 거리 빈 타일을 우선 반환
+ */
+export function findSmartResourceTile(params: {
+  readonly tiles: ReadonlyArray<SearchableWorldTile>;
+  readonly homeQ: number;
+  readonly homeR: number;
+  readonly resources: {
+    readonly wood: number;
+    readonly iron: number;
+    readonly stone: number;
+    readonly food: number;
+  };
+  readonly preferredResource: SmartResourcePreference;
+  readonly squadTroops: number;
+}): SmartResourceTileResult {
+  const { tiles, homeQ, homeR, resources, preferredResource, squadTroops } = params;
+
+  const resourcePairs: Array<[Exclude<SmartResourcePreference, "AUTO">, number]> = [
+    ["WOOD", resources.wood],
+    ["IRON", resources.iron],
+    ["STONE", resources.stone],
+    ["FOOD", resources.food],
+  ];
+  resourcePairs.sort((a, b) => a[1] - b[1]);
+  const targetResource: Exclude<SmartResourcePreference, "AUTO"> =
+    preferredResource !== "AUTO" ? preferredResource : resourcePairs[0]![0];
+
+  const targetResourceLabel = RESOURCE_LABEL_KR[targetResource];
+  const maxSafeLevel =
+    squadTroops <= 1200 ? 3 : squadTroops <= 2500 ? 5 : squadTroops <= 5000 ? 7 : 10;
+
+  const candidates = tiles
+    .filter((t) => !t.ownerPlayerId && matchesTerrainForResource(t.terrain, targetResource))
+    .map((t) => ({
+      ...t,
+      level: t.level ?? t.resourceLevel ?? 1,
+      distance: Math.abs(t.q - homeQ) + Math.abs(t.r - homeR),
+    }))
+    .filter((t) => t.distance >= 1);
+
+  if (candidates.length === 0) {
+    return {
+      found: false,
+      targetResource,
+      targetResourceLabel,
+      maxSafeLevel,
+      tile: null,
+      summary: `주변에서 점령 가능한 ${targetResourceLabel} 빈 타일을 찾지 못했습니다.`,
+    };
+  }
+
+  const safeNearby = candidates
+    .filter((t) => t.level <= maxSafeLevel && t.distance <= 15)
+    .sort((a, b) => a.distance - b.distance || b.level - a.level);
+
+  const safeAny = candidates
+    .filter((t) => t.level <= maxSafeLevel)
+    .sort((a, b) => a.distance - b.distance || b.level - a.level);
+
+  const fallbackAny = [...candidates].sort((a, b) => a.distance - b.distance || a.level - b.level);
+  const picked = safeNearby[0] ?? safeAny[0] ?? fallbackAny[0]!;
+
+  const safeTag =
+    picked.level <= maxSafeLevel
+      ? `안전 추천 (적정 ≤Lv.${maxSafeLevel})`
+      : `고난도 주의 (권장 ≤Lv.${maxSafeLevel})`;
+
+  return {
+    found: true,
+    targetResource,
+    targetResourceLabel,
+    maxSafeLevel,
+    tile: picked,
+    summary: `${targetResourceLabel} Lv.${picked.level} (${picked.q},${picked.r}) 탐색 완료 · 거리 ${picked.distance}칸 · ${safeTag}`,
+  };
+}

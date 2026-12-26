@@ -2,6 +2,7 @@ import {
   buildAutoPaveRouteSummary,
   buildAutoPaveWaypoints,
   diagnoseBattleReport,
+  findSmartResourceTile,
   getTroopCounterMatrixBrief,
   planAutoReplenishAllSquads,
   planCastleAffairsDelegation,
@@ -117,5 +118,24 @@ describe("cheongyeol-qol-depth (천하결전 감부 편의성·깊이)", () => {
     const spearBrief = getTroopCounterMatrixBrief("SPEAR");
     expect(spearBrief.strongAgainst).toContain("기병");
     expect(spearBrief.weakAgainst).toContain("궁병");
+  });
+
+  it("스마트 자원지 탐색기가 부족 자원을 자동 선별하고 전멸 방지 안전 레벨 타일을 우선 반환한다", () => {
+    const res = findSmartResourceTile({
+      tiles: [
+        { q: 17, r: 102, terrain: "IRON", level: 9, ownerPlayerId: null },
+        { q: 19, r: 102, terrain: "IRON", level: 3, ownerPlayerId: null },
+        { q: 17, r: 101, terrain: "FOREST", level: 2, ownerPlayerId: null },
+      ],
+      homeQ: 16,
+      homeR: 102,
+      resources: { wood: 50000, iron: 12000, stone: 48000, food: 49000 },
+      preferredResource: "AUTO",
+      squadTroops: 1000,
+    });
+    expect(res.found).toBe(true);
+    expect(res.targetResource).toBe("IRON");
+    expect(res.tile?.q).toBe(19);
+    expect(res.tile?.level).toBe(3);
   });
 });
