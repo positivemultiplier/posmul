@@ -112,10 +112,10 @@ export function TopResourceBar({
     : null;
   const liveRes = rawLiveRes
     ? {
-        wood: Math.max(0, rawLiveRes.wood + (resourceDelta?.wood ?? 0)),
-        iron: Math.max(0, rawLiveRes.iron + (resourceDelta?.iron ?? 0)),
-        stone: Math.max(0, rawLiveRes.stone + (resourceDelta?.stone ?? 0)),
-        food: Math.max(0, rawLiveRes.food + (resourceDelta?.food ?? 0)),
+        wood: Math.max(0, Math.min(storageCap, Math.round(rawLiveRes.wood + (resourceDelta?.wood ?? 0)))),
+        iron: Math.max(0, Math.min(storageCap, Math.round(rawLiveRes.iron + (resourceDelta?.iron ?? 0)))),
+        stone: Math.max(0, Math.min(storageCap, Math.round(rawLiveRes.stone + (resourceDelta?.stone ?? 0)))),
+        food: Math.max(0, Math.min(storageCap, Math.round(rawLiveRes.food + (resourceDelta?.food ?? 0)))),
         gold: rawLiveRes.gold,
       }
     : null;

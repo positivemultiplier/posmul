@@ -1844,6 +1844,10 @@ export function GameViewportClient({
       showToast("ok", plan.summary);
       return;
     }
+    for (const sq of plan.updatedSquads) {
+      threeLaneLocalOverlayRef.current.squadTroopsById[sq.id] = sq.troopsCount;
+    }
+    persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer.id);
     setSnapshot((prev) => {
       if (!prev.myPlayer) return prev;
       return {
@@ -4518,7 +4522,14 @@ export function GameViewportClient({
       <div className="pointer-events-none fixed inset-x-0 top-0 z-30">
         <TopResourceBar
           season={season1Snapshot.season}
-          player={season1Snapshot.myPlayer}
+          player={
+            season1Snapshot.myPlayer && snapshot.myPlayer
+              ? {
+                  ...season1Snapshot.myPlayer,
+                  resources: snapshot.myPlayer.resources,
+                }
+              : season1Snapshot.myPlayer
+          }
           myGenerals={season1Snapshot.myGenerals}
           ownedTileCount={ownedTileCount}
           roadCount={isGuestPreview ? Math.max(roadCount, loopBuiltRoadCount) : roadCount + loopBuiltRoadCount}
@@ -4542,7 +4553,7 @@ export function GameViewportClient({
           }
           onChangeGuestSpeed={isGuestPreview ? guestPlay.handleChangeSpeed : undefined}
           onOpenMultiplayerRoom={() => setMultiplayerRoomOpen(true)}
-          resourceDelta={undefined}
+          resourceDelta={isGuestPreview ? undefined : loopResourceDelta}
           onOpenSeasonModal={(tab) => {
             setModal("NONE");
             setDevLabOpen(false);
