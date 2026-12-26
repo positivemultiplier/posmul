@@ -95,15 +95,37 @@ export function GameSettingsModal({
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-2 backdrop-blur-md">
       <div className="slg-frame slg-modal-shell flex flex-col overflow-hidden rounded-[3px] border border-[#BDA06E]/50">
-        {/* 상단 헤더 */}
-        <div className="flex items-center justify-between border-b border-[#BDA06E]/30 bg-[#18202A]/95 px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <Settings className="h-4 w-4 text-[#F0D395]" />
-            <h2 className="text-sm font-bold tracking-wider text-[#EFE7D6]">게임 옵션 · 환경 설정</h2>
+        {/* 상단 수묵 군사 서재 키아트 헤더 */}
+        <div
+          className="relative overflow-hidden border-b border-[#BDA06E]/45 bg-[#121822] px-4 py-3"
+          style={{
+            backgroundImage: "url('/assets/scenes/settings-warscroll-bg.jpg')",
+            backgroundSize: "cover",
+            backgroundPosition: "center 52%",
+          }}
+        >
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/54 via-[#121926]/16 to-[#1B1510]/46" />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <Settings className="h-4 w-4 shrink-0 text-[#F0D395] drop-shadow" />
+              <h2 className="text-sm font-black tracking-wider text-[#FFF7E2] drop-shadow">
+                게임 옵션 · 환경 설정
+              </h2>
+              <span className="rounded-[2px] border border-[#DFC186]/55 bg-[#241E14]/85 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#F0D395]">
+                {muted ? "🔇 음소거" : `🔊 BGM ${bgmVol}%`}
+              </span>
+              <span className="rounded-[2px] border border-sky-400/50 bg-sky-950/80 px-2 py-0.5 font-mono text-[10.5px] font-bold text-sky-200">
+                {showTileLevels ? "🗺️ 토지Lv ON" : "🗺️ 토지Lv OFF"}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="shrink-0 rounded border border-[#BDA06E]/40 bg-black/45 p-1 text-[#E6CFA0] backdrop-blur-sm hover:bg-[#2B3746] hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button type="button" onClick={onClose} className="rounded p-1 text-[#C4A874] hover:text-white">
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         {/* 2단 레이아웃: 좌측 옵션 카테고리 + 우측 설정 내용 */}

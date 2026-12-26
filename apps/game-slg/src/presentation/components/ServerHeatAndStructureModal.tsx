@@ -39,28 +39,44 @@ export function ServerHeatPill({ heatScore }: ServerHeatPillProps) {
       </button>
 
       {open && (
-        <div className="pointer-events-auto fixed inset-0 z-[70] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-lg border border-orange-400/60 bg-[#141B24]/98 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-              <div>
-                <h2 className="flex items-center gap-1.5 text-base font-black text-orange-200">
-                  <Flame className="h-4 w-4 text-orange-400" />
-                  천하의 명성 · 서버 열기치 & PosMul 기부 연동
-                </h2>
-                <p className="text-[11px] text-slate-300">
-                  개척·교전·요충지 점령·계책 사용 열기가 쌓일수록 동맹 명예와 실제 기부 풀이 함께 증가합니다.
-                </p>
+        <div className="pointer-events-auto fixed inset-0 z-[70] flex items-center justify-center bg-black/68 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg overflow-hidden rounded-lg border border-orange-400/60 bg-[#141B24]/98 shadow-2xl">
+            <div
+              className="relative overflow-hidden border-b border-orange-400/35 bg-[#121822] px-4 py-3.5"
+              style={{
+                backgroundImage: "url('/assets/scenes/server-heat-bg.jpg')",
+                backgroundSize: "cover",
+                backgroundPosition: "center 48%",
+              }}
+            >
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/54 via-[#121926]/16 to-[#1B1510]/46" />
+              <div className="relative z-10 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="flex items-center gap-1.5 text-base font-black text-[#FFF7E2] drop-shadow">
+                      <Flame className="h-4 w-4 shrink-0 text-orange-400" />
+                      천하의 명성 · 서버 열기치 &amp; 기부 연동
+                    </h2>
+                    <span className="rounded border border-emerald-400/55 bg-emerald-950/85 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-200">
+                      명예 +{evalHeat.allianceHonorBonusPct}%
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-[#E4ECF4] drop-shadow">
+                    개척·교전·요충지 점령·계책 열기가 쌓일수록 동맹 명예와 기부 풀이 증가합니다.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  className="shrink-0 rounded border border-orange-300/40 bg-black/45 p-1 text-orange-100 backdrop-blur-sm hover:bg-white/15 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="rounded p-1 text-slate-300 hover:bg-white/10 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
             </div>
 
-            <div className="mt-3 rounded-md border border-orange-400/35 bg-orange-950/30 p-3">
+            <div className="p-4">
+            <div className="rounded-md border border-orange-400/35 bg-orange-950/30 p-3">
               <div className="flex items-center justify-between text-xs font-bold text-orange-100">
                 <span>현재 서버 열기치: {(evalHeat.heatScore / 10_000).toLocaleString()}만</span>
                 <span className="text-emerald-300">
@@ -101,6 +117,7 @@ export function ServerHeatPill({ heatScore }: ServerHeatPillProps) {
                   </div>
                 );
               })}
+            </div>
             </div>
           </div>
         </div>

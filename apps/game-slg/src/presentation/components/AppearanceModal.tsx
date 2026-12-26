@@ -184,34 +184,44 @@ export function AppearanceModal({
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-2.5 backdrop-blur-md">
       <div className="slg-frame slg-modal-shell flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-[4px] border-2 border-[#D4AF37]/80 bg-[#101620]/98">
-        {/* 헤더 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/35 bg-[#18202A]/95 px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Palette className="h-4 w-4 text-[#F0D395]" />
-            <h2 className="text-sm font-black tracking-wide text-[#EFE7D6]">
-              구독 등급 · 공정 상한 &amp; 치장 스킨 미리보기
-            </h2>
-            <span className="rounded border border-sky-400/50 bg-sky-950/70 px-2 py-0.5 text-[10px] font-black text-sky-200">
-              결제 미연동 · 미리보기 전용
-            </span>
-            <span className="rounded border border-emerald-400/50 bg-emerald-950/70 px-2 py-0.5 text-[10px] font-black text-emerald-200">
-              시즌 1 삼국지 정통 · P2W 0%
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            {savedNotice && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/90 px-2.5 py-0.5 text-[10.5px] font-bold text-white">
-                <Check className="h-3 w-3" /> {savedNotice}
+        {/* 수묵 황실 의상각 키아트 헤더 */}
+        <div
+          className="relative overflow-hidden border-b border-[#BDA06E]/45 bg-[#121822] px-4 py-3"
+          style={{
+            backgroundImage: "url('/assets/scenes/appearance-pavilion-bg.jpg')",
+            backgroundSize: "cover",
+            backgroundPosition: "center 52%",
+          }}
+        >
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/54 via-[#121926]/16 to-[#1B1510]/46" />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <Palette className="h-4 w-4 shrink-0 text-[#F0D395] drop-shadow" />
+              <h2 className="text-sm font-black tracking-wide text-[#FFF7E2] drop-shadow">
+                구독 등급 · 공정 상한 &amp; 치장 스킨 미리보기
+              </h2>
+              <span className="rounded border border-[#DFC186]/60 bg-[#241E14]/85 px-2 py-0.5 text-[10px] font-black text-[#F0D395]">
+                {activeSkin.name} · 「{prefs.title}」
               </span>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded p-1 text-[#C4A874] hover:bg-slate-800 hover:text-white"
-              aria-label="닫기"
-            >
-              <X className="h-5 w-5" />
-            </button>
+              <span className="rounded border border-emerald-400/55 bg-emerald-950/80 px-2 py-0.5 text-[10px] font-black text-emerald-200">
+                P2W 0% · 미리보기 전용
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {savedNotice && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/95 px-2.5 py-0.5 text-[10.5px] font-bold text-white shadow">
+                  <Check className="h-3 w-3" /> {savedNotice}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="shrink-0 rounded border border-[#BDA06E]/40 bg-black/45 p-1 text-[#E6CFA0] backdrop-blur-sm hover:bg-slate-800 hover:text-white"
+                aria-label="닫기"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
           </div>
         </div>
 

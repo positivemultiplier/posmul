@@ -318,7 +318,7 @@ export function SquadBarracksModal({
             backgroundPosition: "center 62%",
           }}
         >
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/62 via-[#121926]/24 to-[#1B1510]/52" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/52 via-[#121926]/12 to-[#1B1510]/42" />
           <div className="relative z-10 flex items-center justify-between gap-2">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
               <Swords className="h-4 w-4 shrink-0 text-[#F0D395] drop-shadow" />

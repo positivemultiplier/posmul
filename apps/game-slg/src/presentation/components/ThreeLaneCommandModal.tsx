@@ -176,7 +176,7 @@ export function ThreeLaneCommandModal({
             backgroundPosition: "center 45%",
           }}
         >
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/68 via-[#121926]/32 to-[#1B1510]/60" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/52 via-[#121926]/14 to-[#1B1510]/44" />
           <div className="relative z-10 flex items-center justify-between gap-2">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
               <h2 className="text-sm font-black tracking-wide text-[#FFF7E2] drop-shadow">
