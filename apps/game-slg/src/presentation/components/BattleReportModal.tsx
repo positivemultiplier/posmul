@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CheckCheck, Flame, MapPin, ScrollText, Search, Share2, Star, X } from "lucide-react";
 import type {
   BattleReportEntity,
@@ -17,6 +17,7 @@ import { CombatGlossaryDrawer } from "./CombatGlossaryDrawer";
 
 interface BattleReportModalProps {
   readonly reports: ReadonlyArray<BattleReportEntity>;
+  readonly initialReportId?: string | null;
   readonly generals?: ReadonlyArray<GeneralEntity>;
   readonly cities?: ReadonlyArray<CityEntity>;
   readonly onShareReportToAllianceChat?: (report: BattleReportEntity) => void;
@@ -59,6 +60,7 @@ function saveIdSet(key: string, set: Set<string>): void {
  */
 export function BattleReportModal({
   reports,
+  initialReportId = null,
   generals = [],
   cities = [],
   onShareReportToAllianceChat,
@@ -66,16 +68,35 @@ export function BattleReportModal({
   onJumpToCoord,
   onClose,
 }: BattleReportModalProps) {
-  const [selectedId, setSelectedId] = useState<string>(reports[0]?.id ?? "");
+  const resolvedInitialId =
+    initialReportId && reports.some((r) => r.id === initialReportId)
+      ? initialReportId
+      : (reports[0]?.id ?? "");
+  const [selectedId, setSelectedId] = useState<string>(resolvedInitialId);
   const [filterTab, setFilterTab] = useState<ReportFilterTab>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [starredIds, setStarredIds] = useState<Set<string>>(() => loadIdSet(STARRED_STORAGE_KEY));
   const [readIds, setReadIds] = useState<Set<string>>(() => {
     const saved = loadIdSet(READ_STORAGE_KEY);
-    if (reports[0]?.id) saved.add(reports[0].id);
+    if (resolvedInitialId) saved.add(resolvedInitialId);
     return saved;
   });
   const [glossaryOpen, setGlossaryOpen] = useState(false);
+
+  useEffect(() => {
+    if (initialReportId && reports.some((r) => r.id === initialReportId)) {
+      setSelectedId(initialReportId);
+      setFilterTab("ALL");
+      setSearchQuery("");
+      setReadIds((prev) => {
+        if (prev.has(initialReportId)) return prev;
+        const next = new Set(prev);
+        next.add(initialReportId);
+        saveIdSet(READ_STORAGE_KEY, next);
+        return next;
+      });
+    }
+  }, [initialReportId, reports]);
 
   const inboxMetrics = useMemo(() => computeBattleInboxMetrics(reports), [reports]);
 

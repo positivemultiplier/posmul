@@ -354,9 +354,9 @@ export function resolveSingleCheonhaS1HexTile(params: {
       ? matchedCity.garrisonPower
       : spec.gate
         ? spec.gate.level >= 16
-          ? 6500
-          : 3600
-        : (DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL[Math.max(1, Math.min(10, lv))] ?? 700);
+          ? 18000
+          : 10000
+        : (DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL[Math.max(1, Math.min(10, lv))] ?? 1200);
 
   return {
     seasonId: params.seasonId,

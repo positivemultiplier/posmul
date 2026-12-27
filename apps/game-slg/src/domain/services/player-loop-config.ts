@@ -115,17 +115,22 @@ export function scaleLegacyPowerTo1000(legacyPower: number): number {
   );
 }
 
+/**
+ * 《삼국지: 천하결전》 병력 상한 곡선(1무장 10,000 / 3무장 30,000)에 맞춘 토지 레벨별 기본 수비군 병력
+ * - Lv.1~5: 1부대 (300 ~ 4,500)
+ * - Lv.6~10: 2부대 연속전투 (부대당 6,500 ~ 21,000)
+ */
 export const DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL: Readonly<Record<number, number>> = {
-  1: 280,
-  2: 460,
-  3: 680,
-  4: 920,
-  5: 1120,
-  6: 1350,
-  7: 1550,
-  8: 1800,
-  9: 2100,
-  10: 2450,
+  1: 300,
+  2: 600,
+  3: 1200,
+  4: 2400,
+  5: 4500,
+  6: 6500,
+  7: 9000,
+  8: 12000,
+  9: 16000,
+  10: 21000,
 };
 
 /**
@@ -151,14 +156,14 @@ export function resolveEffectiveDefenderPower(
   if (city) {
     const rawCity = Math.max(0, Math.round(city.garrisonPower));
     if (rawCity <= 0) return 300;
-    return rawCity > 3000 ? Math.max(300, scaleLegacyPowerTo1000(rawCity)) : Math.max(300, rawCity);
+    return Math.max(300, rawCity);
   }
   const rawTile = Math.max(0, Math.round(tile.garrisonPower ?? 0));
   if (rawTile > 0) {
-    return rawTile > 3000 ? Math.max(200, scaleLegacyPowerTo1000(rawTile)) : Math.max(200, rawTile);
+    return Math.max(200, rawTile);
   }
   const lv = Math.max(1, Math.min(10, Math.round(tile.resourceLevel || 1)));
-  return DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL[lv] ?? 700;
+  return DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL[lv] ?? 1200;
 }
 
 /**

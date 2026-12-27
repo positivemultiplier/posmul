@@ -253,6 +253,7 @@ interface GameModalLayerProps {
   readonly onOpenRelocation?: (tab: "RELOCATE" | "RESURGENCE") => void;
   readonly onOpenSquadBarracks?: () => void;
   readonly onOpenBattleReports?: () => void;
+  readonly initialReportId?: string | null;
   readonly onCloseCastle: () => void;
   readonly onCloseModal: () => void;
 }
@@ -260,6 +261,7 @@ interface GameModalLayerProps {
 /** 게임 뷰포트 모달 레이어 (내성 · 군영 · 등용 · 연맹 · 기부공성 · 천하대세/보스 · 전보 · 인증) */
 export function GameModalLayer({
   modal,
+  initialReportId = null,
   snapshot,
   playersById,
   isAuth,
@@ -706,6 +708,7 @@ export function GameModalLayer({
       {modal === "REPORTS" && (
         <BattleReportModal
           reports={snapshot.myBattleReports}
+          initialReportId={initialReportId}
           generals={snapshot.allGenerals}
           cities={snapshot.cities}
           onShareReportToAllianceChat={onShareReportToAllianceChat}

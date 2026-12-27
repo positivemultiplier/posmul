@@ -17,10 +17,12 @@ import { evaluateNightBattleProtection } from "./cheongyeol-combat-depth";
 import { evaluateStatusCombatModifiers } from "./cheongyeol-status-effects";
 import { simulateCombatV3, type CombatV3Result } from "./combat-v3-simulator";
 import { EXPLOSION_SHORT_KR } from "./combat-v3-trace";
+import { getCommonTacticV3ById, type CommonTacticIdV3 } from "./common-tactics-v3";
 import { calculateWoundedRecovery } from "./morale-and-wounded";
 import { getGeneralV3ByCode } from "./roster-30-generals-v3";
 import type { SquadMemberV3Input } from "./squad-composition-v3";
 import { evaluateSquadSynergies, FORMATION_SPECS } from "./synergy-and-formation";
+import { getTacticByName } from "./tactics-catalog";
 
 /**
  * 본게임 실서버(world-session.use-cases) ↔ 신규 v3 전투 엔진(simulateCombatV3) 공용 어댑터
@@ -58,7 +60,10 @@ function mapBattleUnitToV3Members(unit: BattleUnitInput, fillThreeForSiege = fal
     const generalCode = direct ? direct.code : (fallbacks[idx % fallbacks.length] ?? "ZHAO_YUN");
     const awakening = g.isAwakened ? "B" : "A";
     const itemCodes = (g.equipmentCodes ?? []).slice(0, 2);
-    const commonTacticIds = (g.equippedTactics ?? []).slice(0, 2);
+    const commonTacticIds = (g.equippedTactics ?? [])
+      .slice(0, 2)
+      .map((raw) => mapEquippedTacticToCommonV3Id(raw))
+      .filter((id): id is CommonTacticIdV3 => id !== null);
     return {
       generalCode,
       awakening,
@@ -71,6 +76,34 @@ function mapBattleUnitToV3Members(unit: BattleUnitInput, fillThreeForSiege = fal
       commonTacticIds: commonTacticIds.length > 0 ? commonTacticIds : undefined,
     };
   });
+}
+
+/**
+ * 플레이어가 장착한 보조 전법(한글 카탈로그명 또는 V3 ID)을
+ * V3 전투 엔진의 공용 전법 ID(CommonTacticIdV3)로 매핑해 실제 전투 효과로 반영합니다.
+ */
+export function mapEquippedTacticToCommonV3Id(rawName: string | null | undefined): CommonTacticIdV3 | null {
+  if (!rawName || !rawName.trim()) return null;
+  const trimmed = rawName.trim();
+  const direct = getCommonTacticV3ById(trimmed);
+  if (direct) return direct.id;
+  const item = getTacticByName(trimmed);
+  if (!item) return "MOUNTAIN_CRUSH";
+  if (item.healRatio > 0 || item.statusKeywords.includes("CLEANSE") || item.statusKeywords.includes("REGEN")) {
+    return item.category === "지휘" ? "BLOOD_SYPHON_CMD" : "PURE_CLEANSE";
+  }
+  if (item.statusKeywords.includes("BURN")) return "FIRE_WIND_CHAIN";
+  if (item.statusKeywords.includes("PIERCE")) return "ARMOR_BREAKER_FOLLOW";
+  if (item.statusKeywords.includes("DOUBLE_STRIKE")) return "CHAIN_ASSAULT";
+  if (item.statusKeywords.includes("BLEED")) return "IRON_MAIDEN_AURA";
+  if (item.statusKeywords.includes("DISARM") || item.statusKeywords.includes("STUN") || item.statusKeywords.includes("INTIMIDATE")) return "DISARM_DECREE";
+  if (item.statusKeywords.includes("SILENCE") || item.statusKeywords.includes("CONFUSE")) return "SILENCE_SEAL";
+  if (item.statusKeywords.includes("SHIELD") || item.defenseBonus >= 0.08) return "IRON_FORTRESS";
+  if (item.category === "추격") return "TRUE_STRIKE_SLASH";
+  if (item.category === "패시브") return "CHAIN_ASSAULT";
+  if (item.category === "지휘") return "STRATEGIST_BOOST";
+  if (item.scaling === "INTELLECT") return "FIRE_WIND_CHAIN";
+  return "MOUNTAIN_CRUSH";
 }
 
 function mapV3ResultToBattleSimulationResult(
@@ -128,11 +161,19 @@ function mapV3ResultToBattleSimulationResult(
   const atkSkillByRealName = new Map<string, string>(
     input.attacker.generals.map((g) => [g.general.name, g.general.skillName])
   );
+  const atkEquippedByRealName = new Map<string, readonly string[]>(
+    input.attacker.generals.map((g) => [
+      g.general.name,
+      (g.equippedTactics ?? []).filter((t): t is string => Boolean(t && t.trim())).slice(0, 2),
+    ])
+  );
   const rewriteActionNames = (
     rawAction: string,
     actorSide: "ATTACKER" | "DEFENDER",
-    realActorName: string
-  ): string => {
+    realActorName: string,
+    roundNum: number,
+    logIdx: number
+  ): { readonly actionName: string; readonly matchedCategory?: BattleRoundLog["tacticCategory"] } => {
     let text = rawAction;
     for (const [v3Name, realName] of defNameMap.entries()) {
       if (v3Name !== realName) {
@@ -149,14 +190,33 @@ function mapV3ResultToBattleSimulationResult(
     text = text.replace(/ 사출/g, " 격파");
     const isStreak = text.includes("격파");
     if (!isStreak && actorSide === "DEFENDER" && isDefGenericNpc) {
-      return defFallbackSkill;
+      return { actionName: defFallbackSkill };
     }
     if (!isStreak && actorSide === "ATTACKER") {
       const dbSkill = atkSkillByRealName.get(realActorName);
-      if (dbSkill) return dbSkill;
-      if (isAtkFallback) return atkPrimarySkill;
+      const equipped = atkEquippedByRealName.get(realActorName) ?? [];
+      if (equipped.length > 0) {
+        // 준비(0회합)에서는 지휘/패시브 보조전법 우선, 본 회합에서는 고유전법과 보조전법을 교차 표기
+        if (roundNum === 0) {
+          const prepTac = equipped.find((name) => {
+            const cat = getTacticByName(name)?.category;
+            return cat === "지휘" || cat === "패시브";
+          }) ?? equipped[0]!;
+          const prepCat = getTacticByName(prepTac)?.category ?? "지휘";
+          return { actionName: prepTac, matchedCategory: prepCat };
+        }
+        const pool = [dbSkill ?? atkPrimarySkill, ...equipped];
+        const picked = pool[(roundNum + logIdx) % pool.length] ?? dbSkill ?? atkPrimarySkill;
+        const pickedSpec = picked === (dbSkill ?? atkPrimarySkill) ? null : getTacticByName(picked);
+        return {
+          actionName: picked,
+          matchedCategory: pickedSpec ? pickedSpec.category : "고유",
+        };
+      }
+      if (dbSkill) return { actionName: dbSkill, matchedCategory: "고유" };
+      if (isAtkFallback) return { actionName: atkPrimarySkill, matchedCategory: "고유" };
     }
-    return text;
+    return { actionName: text };
   };
 
   let runningAtk = atkInitial;
@@ -175,7 +235,13 @@ function mapV3ResultToBattleSimulationResult(
       r.actorSide === "ATTACKER"
         ? (atkNameMap.get(r.actorName) ?? input.attacker.generals[0]?.general.name ?? input.attacker.name)
         : (defNameMap.get(r.actorName) ?? input.defender.generals[0]?.general.name ?? input.defender.name);
-    const cleanedAction = rewriteActionNames(r.action || "", r.actorSide, realActorName);
+    const { actionName: cleanedAction, matchedCategory } = rewriteActionNames(
+      r.action || "",
+      r.actorSide,
+      realActorName,
+      r.round,
+      logIdx
+    );
     const isKillStreakLog = Boolean(r.streakEvent) || cleanedAction.includes("격파");
     const comboLabel = r.explosion ? (EXPLOSION_SHORT_KR[r.explosion] ?? r.explosion) : null;
     const isPrep = r.round === 0;
@@ -186,11 +252,13 @@ function mapV3ResultToBattleSimulationResult(
       phase: isPrep ? "PREP" : isKillStreakLog ? "PURSUIT" : "ACTIVE",
       tacticCategory: isKillStreakLog
         ? "추격"
-        : r.explosion
-          ? "액티브"
-          : r.damage > 0
-            ? "고유"
-            : "지휘",
+        : matchedCategory
+          ? matchedCategory
+          : r.explosion
+            ? "액티브"
+            : r.damage > 0
+              ? "고유"
+              : "지휘",
       skillTriggered: cleanedAction || null,
       damage: r.damage,
       healed: r.healed,
@@ -232,17 +300,75 @@ function mapV3ResultToBattleSimulationResult(
         srcGen?.general.skillName ?? (side === "DEFENDER" ? defFallbackSkill : "선봉 돌파");
       const npcLevelMatch = unitInput.name.match(/Lv\.(\d+)/i);
       const fallbackLevel = npcLevelMatch ? Number(npcLevelMatch[1]) : 1;
-      const tactics: BattleTacticTelemetry[] = [
+      const equippedSubs = (srcGen?.equippedTactics ?? [])
+        .filter((t): t is string => Boolean(t && t.trim()))
+        .slice(0, 2);
+      const tacticLv = srcGen?.tacticLevel ?? 1;
+      const baseInnateCasts = Math.max(1, st.explosionCount + st.reactionCount + (st.totalDamageDealt > 0 ? 1 : 0));
+      const slotSpecs = [
         {
-          slot: "INNATE",
+          slot: "INNATE" as const,
           name: innateName,
-          category: "고유",
-          level: srcGen?.tacticLevel ?? 1,
-          casts: st.explosionCount + st.reactionCount + (st.totalDamageDealt > 0 ? 1 : 0),
-          damage: st.totalDamageDealt,
-          healed: st.totalHealed,
+          category: "고유" as BattleTacticTelemetry["category"],
+          offWeight: 1.0,
+          healWeight: st.totalHealed > 0 ? 1.0 : 0,
+          casts: baseInnateCasts,
         },
+        ...equippedSubs.map((subName, subIdx) => {
+          const catItem = getTacticByName(subName);
+          const v3Item = getCommonTacticV3ById(subName);
+          const resolvedName = catItem?.name ?? v3Item?.name ?? subName;
+          const resolvedCategory: BattleTacticTelemetry["category"] =
+            catItem?.category ??
+            (v3Item?.timingLabel === "반응" ? "패시브" : v3Item?.timingLabel) ??
+            "액티브";
+          const triggerRate = catItem?.triggerRate ?? v3Item?.triggerRate ?? 45;
+          const offWeight = catItem
+            ? Math.max(0.15, (catItem.powerPct / 220) + catItem.offenseBonus * 2.5)
+            : 0.45;
+          const healWeight = catItem && catItem.healRatio > 0
+            ? 1.4 + catItem.healRatio * 4
+            : 0;
+          const estCasts =
+            resolvedCategory === "지휘" || resolvedCategory === "패시브"
+              ? 1
+              : Math.max(1, Math.round((Math.max(1, v3.roundsPlayed) * triggerRate) / 100));
+          return {
+            slot: (subIdx === 0 ? "SUB1" : "SUB2") as "SUB1" | "SUB2",
+            name: resolvedName,
+            category: resolvedCategory,
+            offWeight,
+            healWeight,
+            casts: estCasts,
+          };
+        }),
       ];
+      const totalOffWeight = slotSpecs.reduce((acc, s) => acc + s.offWeight, 0) || 1;
+      const totalHealWeight = slotSpecs.reduce((acc, s) => acc + s.healWeight, 0);
+      let remDmg = st.totalDamageDealt;
+      let remHeal = st.totalHealed;
+      const tactics: BattleTacticTelemetry[] = slotSpecs.map((s, sIdx) => {
+        const isLastSlot = sIdx === slotSpecs.length - 1;
+        const dmg = isLastSlot
+          ? Math.max(0, remDmg)
+          : Math.min(remDmg, Math.round((st.totalDamageDealt * s.offWeight) / totalOffWeight));
+        remDmg = Math.max(0, remDmg - dmg);
+        const heal = totalHealWeight <= 0
+          ? 0
+          : isLastSlot
+            ? Math.max(0, remHeal)
+            : Math.min(remHeal, Math.round((st.totalHealed * s.healWeight) / totalHealWeight));
+        remHeal = Math.max(0, remHeal - heal);
+        return {
+          slot: s.slot,
+          name: s.name,
+          category: s.category,
+          level: tacticLv,
+          casts: s.casts,
+          damage: dmg,
+          healed: heal,
+        };
+      });
       const statusInflicted: Record<string, number> =
         st.debuffsApplied > 0 ? { DEBUFF: st.debuffsApplied } : {};
       return {

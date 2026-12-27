@@ -368,6 +368,7 @@ export function GameViewportClient({
   const [modal, setModal] = useState<ActiveModal>(
     !initialAuth || !initialSnapshot.myPlayer ? "AUTH" : "NONE"
   );
+  const [selectedReportIdForModal, setSelectedReportIdForModal] = useState<string | null>(null);
   const [relocationModalTab, setRelocationModalTab] = useState<RelocationModalTab | null>(null);
   const [returnToCastleAfterRelocation, setReturnToCastleAfterRelocation] = useState(false);
   const [showFullTileDetail, setShowFullTileDetail] = useState<boolean>(false);
@@ -5979,6 +5980,14 @@ export function GameViewportClient({
               }
               runAction(() => abandonTileAction({ q, r }), `(${q}, ${r}) 영토를 포기했습니다.`, () => setSelectedCoord(null));
             }}
+            tileBattleReports={season1Snapshot.myBattleReports.filter(
+              (r) => r.targetQ === selectedTile.q && r.targetR === selectedTile.r
+            )}
+            onOpenTileBattleReport={(reportId) => {
+              setSelectedReportIdForModal(reportId ?? null);
+              setSelectedCoord(null);
+              setModal("REPORTS");
+            }}
             onOpenMyCastle={() => { setCastleDefaultTab("CASTLE"); setModal("CASTLE"); setSelectedCoord(null); }}
             onOpenMySquad={() => { setSquadDefaultViewMode("SQUAD"); setModal("SQUAD"); setSelectedCoord(null); }}
             onClose={() => setSelectedCoord(null)}
@@ -6694,6 +6703,7 @@ export function GameViewportClient({
       {/* 모달 레이어 */}
       <GameModalLayer
         modal={modal}
+        initialReportId={selectedReportIdForModal}
         snapshot={season1Snapshot}
         playersById={playersById}
         isAuth={isAuth}

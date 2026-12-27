@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Castle, Clock, Compass, Flame, Flag, RotateCcw, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
+import { Castle, Clock, Compass, Flame, Flag, RotateCcw, ScrollText, ShieldAlert, Sprout, Swords, Trash2, X } from "lucide-react";
 import type {
+  BattleReportEntity,
   BookmarkKind,
   CityEntity,
   HexTileEntity,
@@ -138,6 +139,8 @@ interface TileInspectorSheetProps {
   readonly onAbandonTile: (q: number, r: number) => void;
   readonly onConvertTileToRoad?: (q: number, r: number) => void;
   readonly onCancelTileRoad?: (q: number, r: number) => void;
+  readonly tileBattleReports?: ReadonlyArray<BattleReportEntity>;
+  readonly onOpenTileBattleReport?: (reportId?: string | null) => void;
   readonly roadProject?: SharedRoadProjectEntity | null;
   readonly onContributeRoad?: (q: number, r: number) => void;
   readonly onContributeCityConvoy?: (cityId: string) => void;
@@ -190,7 +193,7 @@ export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   overrideHomeCoord = null, roadStepCount = 0, autoReplaceVictim = null,
   developedLandCount = 0, isLogisticsProfession = false, onDevelopLand,
-  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onConvertTileToRoad, onCancelTileRoad, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, autoRefillOnDispatch = true, onToggleAutoRefillOnDispatch, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onClose,
+  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onConvertTileToRoad, onCancelTileRoad, tileBattleReports = [], onOpenTileBattleReport, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, autoRefillOnDispatch = true, onToggleAutoRefillOnDispatch, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
   const captureNowMs = useSharedNowMs(500, Boolean(capturingTile));
   const protectedUntilMs = tile.protectedUntil ? Date.parse(tile.protectedUntil) : 0;
@@ -1985,6 +1988,39 @@ export function TileInspectorSheet({
               )}
             </>
           )}
+
+          {/* 이 토지 전보 바로 보기 (점령했던 토지 클릭 시 전보 즉시 확인) */}
+          {onOpenTileBattleReport && !isMyHome && (() => {
+            const latestReport = tileBattleReports[0] ?? null;
+            const latestOutcomeLabel =
+              latestReport?.outcome === "VICTORY"
+                ? "승리"
+                : latestReport?.outcome === "DRAW"
+                  ? "무승부"
+                  : latestReport?.outcome === "DEFEAT"
+                    ? "패배"
+                    : null;
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenTileBattleReport(latestReport?.id ?? null);
+                }}
+                className="flex w-full items-center justify-between rounded-[2px] border border-[#DFC186]/55 bg-[#221D14] px-2.5 py-1.5 text-[11px] font-bold text-[#F5DC9B] transition hover:bg-[#30281B]"
+              >
+                <span className="flex items-center gap-1.5">
+                  <ScrollText className="h-3.5 w-3.5 text-[#DFC186]" />
+                  {latestReport ? "이 토지 전보 확인" : "전보함 확인"}
+                </span>
+                <span className="font-mono text-[10px] text-[#D7C49E]">
+                  {latestReport
+                    ? `최근 ${latestOutcomeLabel} · ${tileBattleReports.length}건`
+                    : "최근 기록 없음"}
+                </span>
+              </button>
+            );
+          })()}
 
           {/* 천하결전 토지 관리: 도로 전환/취소 · 점령 취소(포기) 원클릭 바 */}
           {!isMyHome && (
