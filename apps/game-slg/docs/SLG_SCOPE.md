@@ -1,6 +1,6 @@
 # PosMul SLG 현재 버전 범위 및 협업 헌법 (`SLG_SCOPE.md`)
 
-> 최종 갱신: 2026-12-25 · 대상 앱: `apps/game-slg` (`https://game.posmul.com`)
+> 최종 갱신: 2026-12-27 · 대상 앱: `apps/game-slg` (`https://game.posmul.com`)
 > **이 문서는 현재 개발의 유일한 기준(Single Source of Truth)입니다.** 새 대화를 시작할 때 이 문서와 `SLG_MODULES.md`를 먼저 읽고 작업합니다.
 
 ---
