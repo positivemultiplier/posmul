@@ -29,7 +29,11 @@ export const BUILDING_METADATA: Record<
   iron_mine: { label: "철광산", description: "시간당 철광 생산량 +180", maxLevel: 10 },
   quarry: { label: "채석장", description: "시간당 석재 생산량 +180", maxLevel: 10 },
   warehouse: { label: "창고", description: "4대 자원 보관 상한 +15,000", maxLevel: 10 },
-  barracks: { label: "병영", description: "예비병 최대 보유량 +2,000", maxLevel: 10 },
+  barracks: {
+    label: "병영",
+    description: "무장당 병력 상한 +250 (Lv.20 최대 +5,000) · 예비병 최대 보유량 +1,500",
+    maxLevel: 20,
+  },
   wall: { label: "성벽", description: "주성 방어력 및 수비 효율 강화", maxLevel: 10 },
 };
 

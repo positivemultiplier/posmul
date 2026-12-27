@@ -208,12 +208,13 @@ describe("정통 SLG 3단계 재귀 개선(연지·정찰/상성/축성·교전/
     };
     const sq1 = idleSnap.mySquads[0]!;
 
-    // 본성 대기 상태에서 원클릭 병력 만충 동작 확인
+    // 본성 대기 상태에서 원클릭 병력 만충 동작 확인 (무장·병영 공식 maxTroops 및 예비병 한도까지 보충)
+    const expectedAdd = Math.min(sq1.maxTroops - sq1.troopsCount, me.reserveTroops);
     const refilled = guestQuickRefillSquad(idleSnap, sq1.id);
     expect(refilled.ok).toBe(true);
     if (!refilled.ok) return;
-    expect(refilled.added).toBe(150);
-    expect(refilled.snapshot.mySquads[0]!.troopsCount).toBe(1000);
+    expect(refilled.added).toBe(expectedAdd);
+    expect(refilled.snapshot.mySquads[0]!.troopsCount).toBe(sq1.troopsCount + expectedAdd);
 
     // 야전 맨땅 주둔 부대는 원클릭 병종 전환 차단(전진 막사 건설 동기)
     const fieldSnap: WorldSnapshotDto = {
@@ -469,9 +470,11 @@ describe("정통 SLG 3단계 재귀 개선(연지·정찰/상성/축성·교전/
       enableClashAndCapturePhases: true,
       nowMs: tRetDone,
     });
+    const beforeRetSq = capDone.snapshot.mySquads.find((s) => s.id === sq1.id)!;
     const returnedSq = retDone.snapshot.mySquads.find((s) => s.id === sq1.id)!;
     expect(returnedSq.status).toBe("IDLE");
-    expect(returnedSq.troopsCount).toBe(1000);
+    expect(returnedSq.troopsCount).toBeGreaterThan(beforeRetSq.troopsCount);
+    expect(returnedSq.troopsCount).toBeLessThanOrEqual(returnedSq.maxTroops);
   });
 
   test("시나리오 4: 1x → 3x → 30x 배속 변경 시 진행 중 행군·점령·침공군 타이머 즉시 비례 가속", () => {

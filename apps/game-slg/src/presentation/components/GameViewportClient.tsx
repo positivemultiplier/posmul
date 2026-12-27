@@ -213,6 +213,7 @@ import {
 } from "../canvas/cheonha-s1-world-adapter";
 import type { InWorldKillStreakEvent } from "../canvas/inworld-killstreak-vfx";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "../canvas/live-battle-march-overlay";
+import { recalculateSquadsMaxTroops } from "@/domain/services/troop-capacity-policy";
 import {
   convertLowestLevelTileToRoad,
   guestAbandonTile,
@@ -2061,6 +2062,14 @@ export function GameViewportClient({
           return useSaved ? { ...g, level: prog.level, exp: prog.exp } : g;
         })
       : res.data.myGenerals;
+    const syncedMergedSquads =
+      res.data.myPlayer && mergedGenerals.length > 0
+        ? recalculateSquadsMaxTroops({
+            squads: mergedSquads,
+            generals: mergedGenerals,
+            barracksLevel: res.data.myPlayer.buildings?.barracks ?? 1,
+          })
+        : mergedSquads;
     const existingReportIds = new Set(res.data.myBattleReports.map((r) => r.id));
     const mergedReports = [
       ...overlay.battleReports.filter((r) => !existingReportIds.has(r.id)),
@@ -2070,7 +2079,7 @@ export function GameViewportClient({
       ...res.data,
       tiles: Array.from(mergedTileMap.values()),
       activeMarches: mergedMarches,
-      mySquads: mergedSquads,
+      mySquads: syncedMergedSquads,
       myGenerals: mergedGenerals,
       myBattleReports: mergedReports,
     });

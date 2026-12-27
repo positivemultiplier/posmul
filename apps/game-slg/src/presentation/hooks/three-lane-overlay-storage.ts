@@ -1,4 +1,5 @@
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
+import { recalculateSquadsMaxTroops } from "@/domain/services/troop-capacity-policy";
 import type { HexTileEntity } from "@/domain/entities/game-models";
 
 export interface PersistedGeneralProgress {
@@ -160,10 +161,18 @@ export function mergePersistedOverlayIntoSnapshot(
     }
     return pg;
   });
+  const syncedSquads =
+    snapshot.myPlayer && mergedGenerals.length > 0
+      ? recalculateSquadsMaxTroops({
+          squads: mergedSquads,
+          generals: mergedGenerals,
+          barracksLevel: snapshot.myPlayer.buildings?.barracks ?? 1,
+        })
+      : mergedSquads;
   return {
     ...snapshot,
     tiles: Array.from(mergedTileMap.values()),
-    mySquads: mergedSquads,
+    mySquads: syncedSquads,
     myGenerals: mergedGenerals,
   };
 }

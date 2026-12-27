@@ -19,6 +19,12 @@ import type {
 } from "@/domain/entities/game-models";
 import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter";
 import {
+  BARRACKS_RESERVE_TROOPS_PER_LEVEL,
+  calculateSquadMaxTroopsBreakdown,
+  recalculateSquadsMaxTroops,
+  TROOPS_PER_BARRACKS_LEVEL,
+} from "@/domain/services/troop-capacity-policy";
+import {
   getCastleBuildingLevel,
   getCastleBuildingUpgradePlan,
   getEffectiveCastleUpgradeDurationSeconds,
@@ -840,7 +846,17 @@ export function guestConfigureSquad(
     return { ok: false, error: "행군·교전 중인 부대는 귀환 후 편성할 수 있습니다." };
   }
 
-  const maxAllowed = Math.min(target.maxTroops, target.troopsCount + player.reserveTroops);
+  const generalsById = new Map(snapshot.myGenerals.map((g) => [g.id, g]));
+  const barracksLv = player.buildings.barracks ?? 1;
+  const capBreakdown = calculateSquadMaxTroopsBreakdown({
+    commanderPgId: params.commanderPgId,
+    vice1PgId: params.vice1PgId,
+    vice2PgId: params.vice2PgId,
+    generalsById,
+    barracksLevel: barracksLv,
+  });
+  const computedMaxTroops = capBreakdown.assignedCount > 0 ? capBreakdown.totalMaxTroops : 0;
+  const maxAllowed = Math.min(computedMaxTroops, target.troopsCount + player.reserveTroops);
   const clampedTroops = Math.max(0, Math.min(maxAllowed, Math.round(params.assignTroops)));
   const deltaTroops = clampedTroops - target.troopsCount;
   const nextReserve = Math.max(0, player.reserveTroops - deltaTroops);
@@ -855,6 +871,7 @@ export function guestConfigureSquad(
           vice1PgId: params.vice1PgId,
           vice2PgId: params.vice2PgId,
           troopsCount: clampedTroops,
+          maxTroops: computedMaxTroops,
         }
       : sq
   );
@@ -2602,6 +2619,12 @@ export function guestResolveArrivedMarches(params: {
     });
   }
 
+  const syncedSquads = recalculateSquadsMaxTroops({
+    squads: nextSquads,
+    generals: nextGenerals,
+    barracksLevel: nextPlayer.buildings.barracks ?? 1,
+  });
+
   return {
     snapshot: {
       ...params.snapshot,
@@ -2611,7 +2634,7 @@ export function guestResolveArrivedMarches(params: {
       activeMarches: [...remainingMarches, ...newlySpawnedMarches],
       myPlayer: nextPlayer,
       myGenerals: nextGenerals,
-      mySquads: nextSquads,
+      mySquads: syncedSquads,
       myBattleReports: nextReports,
     },
     tilePatches: nextTilePatches,
@@ -3070,6 +3093,12 @@ export function guestTickCapturingTiles(params: {
     };
   }
 
+  const syncedCapSquads = recalculateSquadsMaxTroops({
+    squads: nextSquads,
+    generals: nextGenerals,
+    barracksLevel: nextPlayer.buildings.barracks ?? 1,
+  });
+
   return {
     snapshot: {
       ...params.snapshot,
@@ -3077,7 +3106,7 @@ export function guestTickCapturingTiles(params: {
       myPlayer: nextPlayer,
       players: [...params.snapshot.players.filter((p) => p.id !== nextPlayer.id), nextPlayer],
       myGenerals: nextGenerals,
-      mySquads: nextSquads,
+      mySquads: syncedCapSquads,
       activeMarches: nextMarches,
       myBattleReports: nextReports,
     },
@@ -4174,7 +4203,10 @@ export function guestUpgradeBuilding(
     ...player,
     buildings: { ...player.buildings, [buildingKey]: nextLv },
     fameMaxTiles: buildingKey === "hall" ? player.fameMaxTiles + 3 : player.fameMaxTiles,
-    maxReserveTroops: buildingKey === "barracks" ? player.maxReserveTroops + 400 : player.maxReserveTroops,
+    maxReserveTroops:
+      buildingKey === "barracks"
+        ? player.maxReserveTroops + BARRACKS_RESERVE_TROOPS_PER_LEVEL
+        : player.maxReserveTroops,
     storageCap: buildingKey === "warehouse" ? player.storageCap + 20000 : player.storageCap,
     resources: {
       ...player.resources,
@@ -4183,14 +4215,26 @@ export function guestUpgradeBuilding(
       iron: player.resources.iron - ironCost,
     },
   };
+  const nextSquads =
+    buildingKey === "barracks"
+      ? recalculateSquadsMaxTroops({
+          squads: snapshot.mySquads,
+          generals: snapshot.myGenerals,
+          barracksLevel: nextLv,
+        })
+      : snapshot.mySquads;
   return {
     ok: true,
     snapshot: {
       ...snapshot,
       myPlayer: nextPlayer,
       players: [...snapshot.players.filter((p) => p.id !== player.id), nextPlayer],
+      mySquads: nextSquads,
     },
-    message: `건물 [${buildingKey}] Lv.${nextLv} 증축 완료!`,
+    message:
+      buildingKey === "barracks"
+        ? `⚔️ 병영 Lv.${nextLv} 증축 완료! 무장당 병력 상한 +${TROOPS_PER_BARRACKS_LEVEL} (3무장 +${TROOPS_PER_BARRACKS_LEVEL * 3}) · 예비병 상한 +${BARRACKS_RESERVE_TROOPS_PER_LEVEL.toLocaleString()}`
+        : `건물 [${buildingKey}] Lv.${nextLv} 증축 완료!`,
   };
 }
 
@@ -4512,7 +4556,9 @@ export function guestCompleteCastleUpgrade(params: {
       buildings: { ...nextPlayer.buildings, [key]: nextLv },
       fameMaxTiles: key === "hall" ? nextPlayer.fameMaxTiles + 3 : nextPlayer.fameMaxTiles,
       maxReserveTroops:
-        key === "barracks" ? nextPlayer.maxReserveTroops + 400 : nextPlayer.maxReserveTroops,
+        key === "barracks"
+          ? nextPlayer.maxReserveTroops + BARRACKS_RESERVE_TROOPS_PER_LEVEL
+          : nextPlayer.maxReserveTroops,
       storageCap:
         key === "warehouse"
           ? resolveStorageCapBreakdown(nextLv).totalCap
@@ -4520,9 +4566,18 @@ export function guestCompleteCastleUpgrade(params: {
     };
   }
 
+  const nextSquads =
+    key === "barracks"
+      ? recalculateSquadsMaxTroops({
+          squads: snapshot.mySquads,
+          generals: snapshot.myGenerals,
+          barracksLevel: nextLv,
+        })
+      : snapshot.mySquads;
+
   const labelMap: Record<CastleSixBuildingKey, string> = {
     hall: "군왕전 (영지 상한 +3 · 번영 상승)",
-    barracks: "병영 (예비병 상한 +400)",
+    barracks: `병영 (무장당 병력 +${TROOPS_PER_BARRACKS_LEVEL} · 예비병 상한 +${BARRACKS_RESERVE_TROOPS_PER_LEVEL.toLocaleString()})`,
     academy: "연구소 (행군·도로 속도 상승)",
     wall: "성벽 (본성 수비력 +120)",
     warehouse: "창고 (자원 보관 상한 +20,000)",
@@ -4534,6 +4589,7 @@ export function guestCompleteCastleUpgrade(params: {
       ...snapshot,
       myPlayer: nextPlayer,
       players: [...snapshot.players.filter((p) => p.id !== player.id), nextPlayer],
+      mySquads: nextSquads,
     },
     extraLevels: nextExtra,
     message: `🏛️ ${labelMap[key]} Lv.${nextLv} 증축 완료! 효과가 즉시 반영되었습니다.`,
@@ -4641,13 +4697,12 @@ export function guestChangeProfessionRole(params: {
     ),
   };
 
-  const nextSquads = params.snapshot.mySquads.map((sq, idx) => {
-    if (idx !== 0) return sq;
-    const baseMax = PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER + mods.vanguardExtraTroops;
-    return {
-      ...sq,
-      maxTroops: Math.max(PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER, baseMax),
-    };
+  const firstSquadId = params.snapshot.mySquads[0]?.id;
+  const nextSquads = recalculateSquadsMaxTroops({
+    squads: params.snapshot.mySquads,
+    generals: params.snapshot.myGenerals,
+    barracksLevel: nextPlayer.buildings.barracks ?? 1,
+    extraBonusBySquadId: firstSquadId && mods.vanguardExtraTroops > 0 ? { [firstSquadId]: mods.vanguardExtraTroops } : undefined,
   });
 
   return {

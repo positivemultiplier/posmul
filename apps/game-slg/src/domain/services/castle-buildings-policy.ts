@@ -99,8 +99,8 @@ export const CASTLE_SIX_BUILDINGS: ReadonlyArray<CastleBuildingSpec> = [
     dbBuildingKey: "barracks",
     name: "병영",
     shortName: "병영",
-    roleSummary: "예비병 상한(+400/Lv) · 징병 효율 강화",
-    maxLevel: 10,
+    roleSummary: "무장당 병력 상한(+250/Lv · 최대 +5,000) · 예비병 상한(+1,500/Lv)",
+    maxLevel: 20,
     mapX: 148,
     mapY: 132,
   },
@@ -165,7 +165,8 @@ export function getCastleBuildingUpgradePlan(
   key: CastleSixBuildingKey,
   currentLevel: number
 ): CastleUpgradeCost {
-  const lv = Math.max(1, Math.min(10, Math.round(currentLevel)));
+  const specMax = CASTLE_SIX_BUILDINGS.find((b) => b.key === key)?.maxLevel ?? 10;
+  const lv = Math.max(1, Math.min(specMax, Math.round(currentLevel)));
   const isHall = key === "hall";
   const mult = Math.pow(1.22, lv - 1);
   const food = Math.round((isHall ? 420 : 240) * mult);
@@ -237,7 +238,7 @@ export function formatCastleBuildingEffect(key: CastleSixBuildingKey, level: num
     case "hall":
       return `영지 상한 +${lv * 3}칸 · 번영 +${(lv * 120).toLocaleString()}`;
     case "barracks":
-      return `예비병 상한 +${(lv * 400).toLocaleString()}명 · 징병 효율 +${(lv - 1) * 3}%`;
+      return `무장당 병력 +${(lv * 250).toLocaleString()}명 (3무장 +${(lv * 750).toLocaleString()}) · 예비병 상한 +${(lv * 1500).toLocaleString()}명`;
     case "academy":
       return `행군 속도 +${(lv - 1) * 4}% · 도로 건설 속도 +${(lv - 1) * 6}%`;
     case "wall":

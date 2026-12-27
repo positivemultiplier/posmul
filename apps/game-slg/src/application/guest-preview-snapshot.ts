@@ -1,4 +1,5 @@
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
+import { recalculateSquadsMaxTroops } from "@/domain/services/troop-capacity-policy";
 import type {
   AllianceEntity,
   AllianceRallyEntity,
@@ -371,7 +372,7 @@ export function applyGuestPreviewSnapshot(snapshot: WorldSnapshotDto): WorldSnap
     general,
   }));
 
-  const previewSquads: SquadEntity[] = [
+  const rawPreviewSquads: SquadEntity[] = [
     {
       id: "guest-squad-1",
       playerId: previewPlayerId,
@@ -405,6 +406,11 @@ export function applyGuestPreviewSnapshot(snapshot: WorldSnapshotDto): WorldSnap
       currentR: squad2Coord.r,
     },
   ];
+  const previewSquads: SquadEntity[] = recalculateSquadsMaxTroops({
+    squads: rawPreviewSquads,
+    generals: previewGenerals,
+    barracksLevel: previewPlayer.buildings.barracks ?? 2,
+  });
 
   const seededAlliances: AllianceEntity[] =
     snapshot.alliances.length >= 3

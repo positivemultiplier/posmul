@@ -20,6 +20,11 @@ import {
 import { getTroopCounterMatrixBrief } from "@/domain/services/cheongyeol-qol-depth";
 import { validateMultiSquadResourceLock } from "@/domain/services/cheongyeol-bonds-and-breakthrough";
 import { predictMarchRoutePlans } from "@/domain/services/player-loop-config";
+import {
+  calculateSquadMaxTroopsBreakdown,
+  MAX_TROOPS_PER_SQUAD,
+  TROOPS_PER_GENERAL_LEVEL,
+} from "@/domain/services/troop-capacity-policy";
 import { getRecommendedSubTactics } from "@/domain/services/tactics-catalog";
 import { TROOP_LABELS, TROOP_SPEED_FACTOR, type TroopType } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
@@ -135,8 +140,20 @@ export function SquadBarracksModal({
     [slotGenerals, generals]
   );
 
+  const barracksLevel = player.buildings?.barracks ?? 1;
+  const liveCapBreakdown = useMemo(() => {
+    const generalsById = new Map(generals.map((g) => [g.id, g]));
+    return calculateSquadMaxTroopsBreakdown({
+      commanderPgId: commanderPgId || null,
+      vice1PgId: vice1PgId || null,
+      vice2PgId: vice2PgId || null,
+      generalsById,
+      barracksLevel,
+    });
+  }, [generals, commanderPgId, vice1PgId, vice2PgId, barracksLevel]);
+  const liveMaxTroops = liveCapBreakdown.assignedCount > 0 ? liveCapBreakdown.totalMaxTroops : (current?.maxTroops ?? 0);
   const maxAssignable = current
-    ? Math.min(current.maxTroops, current.troopsCount + player.reserveTroops)
+    ? Math.min(liveMaxTroops, current.troopsCount + player.reserveTroops)
     : 0;
 
   /** 보유 장수 중 시너지 점수(국가+역사인연+전술아키타입+삼각역할) + 병종적성 최고점 3인 자동 추천 편성 */
@@ -277,9 +294,9 @@ export function SquadBarracksModal({
   const firstFilledSlotIdx = slotGenerals.findIndex(Boolean);
   const perHeroTroopsBase = filledCount > 0 ? Math.floor(assignTroops / filledCount) : 0;
   const troopsRemainder = filledCount > 0 ? assignTroops - perHeroTroopsBase * filledCount : 0;
-  const perHeroMaxBase = current ? Math.floor(current.maxTroops / 3) : 1000;
-  const maxRemainder = current ? current.maxTroops - perHeroMaxBase * 3 : 0;
-  const troopsPct = current && current.maxTroops > 0 ? Math.min(100, Math.round((assignTroops / current.maxTroops) * 100)) : 0;
+  const perHeroMaxBase = liveMaxTroops > 0 ? Math.floor(liveMaxTroops / 3) : 1000;
+  const maxRemainder = liveMaxTroops > 0 ? liveMaxTroops - perHeroMaxBase * 3 : 0;
+  const troopsPct = liveMaxTroops > 0 ? Math.min(100, Math.round((assignTroops / liveMaxTroops) * 100)) : 0;
 
   // E-17: 주장·부장 교체 · 병종 · 진형 변경 시 출진 유효 전력과 예상 손실 즉시 재계산!
   const liveCombatPreview = useMemo(() => {
@@ -585,11 +602,16 @@ export function SquadBarracksModal({
                   {/* 병력 슬라이더 + 전투력 프리뷰 */}
                   <div className="border-y border-[#4A5B6E]/45 py-2.5">
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-[#B6C3D1]">병력</span>
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[#B6C3D1]">병력</span>
+                          <span className="rounded-[2px] border border-amber-400/35 bg-amber-950/45 px-1.5 py-0.5 font-mono text-[9.5px] text-amber-200">
+                            Lv×{TROOPS_PER_GENERAL_LEVEL} + 병영 Lv.{barracksLevel}(+{liveCapBreakdown.barracksBonusPerGeneral.toLocaleString()}/명 · 최대 {MAX_TROOPS_PER_SQUAD.toLocaleString()})
+                          </span>
+                        </div>
                         <div className="flex items-center gap-1.5">
                           <span className="font-mono font-semibold text-[#FFF7E2]">
-                            {assignTroops.toLocaleString()}/{current.maxTroops.toLocaleString()}
+                            {assignTroops.toLocaleString()}/{liveMaxTroops.toLocaleString()}
                           </span>
                           {assignTroops < maxAssignable && (
                             <button

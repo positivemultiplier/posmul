@@ -1,3 +1,4 @@
+import { calculateSquadMaxTroopsBreakdown } from "@/domain/services/troop-capacity-policy";
 import type {
   PlayerEntity,
   PlayerGeneralEntity,
@@ -339,7 +340,7 @@ export class SupabasePlayerRepository implements IPlayerRepository {
     const { data: playerRow } = await db
       .schema("vertical_game")
       .from("players")
-      .select("reserve_troops, max_reserve_troops")
+      .select("reserve_troops, max_reserve_troops, buildings")
       .eq("id", params.playerId)
       .single();
 
@@ -347,8 +348,32 @@ export class SupabasePlayerRepository implements IPlayerRepository {
     const maxReserve = Number(
       (playerRow as { max_reserve_troops: number } | null)?.max_reserve_troops ?? 6000
     );
+    const buildingsObj = (playerRow as { buildings?: Record<string, number> } | null)?.buildings ?? {};
+    const barracksLevel = Number(buildingsObj.barracks ?? 1);
+    const assignedIds = [params.commanderPgId, params.vice1PgId, params.vice2PgId].filter(
+      (id): id is string => Boolean(id)
+    );
+    const generalsById = new Map<string, { readonly id: string; readonly level: number }>();
+    if (assignedIds.length > 0) {
+      const { data: pgRows } = await db
+        .schema("vertical_game")
+        .from("player_generals")
+        .select("id, level")
+        .in("id", assignedIds);
+      for (const row of (pgRows ?? []) as Array<{ id: string; level: number }>) {
+        generalsById.set(row.id, { id: row.id, level: Number(row.level ?? 1) });
+      }
+    }
+    const capBreakdown = calculateSquadMaxTroopsBreakdown({
+      commanderPgId: params.commanderPgId,
+      vice1PgId: params.vice1PgId,
+      vice2PgId: params.vice2PgId,
+      generalsById,
+      barracksLevel,
+    });
+    const effectiveMaxTroops = capBreakdown.assignedCount > 0 ? capBreakdown.totalMaxTroops : 0;
 
-    const desired = Math.max(0, Math.min(squad.max_troops, Math.floor(params.assignTroops)));
+    const desired = Math.max(0, Math.min(effectiveMaxTroops, Math.floor(params.assignTroops)));
     const delta = desired - squad.troops_count;
     if (delta > reserve) {
       throw new Error(`예비병이 부족합니다. (보유 예비병: ${reserve}명)`);
@@ -372,6 +397,7 @@ export class SupabasePlayerRepository implements IPlayerRepository {
         vice1_pg_id: params.vice1PgId,
         vice2_pg_id: params.vice2PgId,
         troops_count: desired,
+        max_troops: effectiveMaxTroops,
         updated_at: new Date().toISOString(),
       })
       .eq("id", params.squadId)

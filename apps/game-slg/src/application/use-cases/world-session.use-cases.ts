@@ -1,3 +1,4 @@
+import { recalculateSquadsMaxTroops } from "@/domain/services/troop-capacity-policy";
 import type {
   AllianceEntity,
   AllianceRallyEntity,
@@ -455,6 +456,14 @@ export class GetWorldSnapshotUseCase {
       myPlayer?.roomCode ? this.worldRepo.getPrivateRoomByCode(myPlayer.roomCode) : Promise.resolve(null),
     ]);
 
+    const syncedMySquads = myPlayer
+      ? recalculateSquadsMaxTroops({
+          squads: mySquads,
+          generals: myGenerals,
+          barracksLevel: myPlayer.buildings.barracks ?? 1,
+        })
+      : mySquads;
+
     return {
       season,
       tiles,
@@ -468,7 +477,7 @@ export class GetWorldSnapshotUseCase {
       activeRallies,
       myPlayer,
       myGenerals,
-      mySquads,
+      mySquads: syncedMySquads,
       myEquipments,
       myBattleReports,
       roadProjects,
