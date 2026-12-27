@@ -1,16 +1,25 @@
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import { recalculateSquadsMaxTroops } from "@/domain/services/troop-capacity-policy";
-import type { BattleReportEntity, HexTileEntity } from "@/domain/entities/game-models";
+import type { BattleReportEntity, CityEntity, HexTileEntity } from "@/domain/entities/game-models";
 
 export interface PersistedGeneralProgress {
   readonly level: number;
   readonly exp: number;
 }
 
+export interface PersistedCitySiegeProgress {
+  readonly currentDurability: number;
+  readonly garrisonPower: number;
+  readonly ownerPlayerId?: string | null;
+  readonly status?: CityEntity["status"];
+  readonly occupiedAt?: string | null;
+}
+
 export interface PersistedThreeLaneOverlay {
   readonly tilesByKey: Record<string, HexTileEntity>;
   readonly squadTroopsById: Record<string, number>;
   readonly generalProgressById?: Record<string, PersistedGeneralProgress>;
+  readonly citiesById?: Record<string, PersistedCitySiegeProgress>;
   readonly battleReports?: ReadonlyArray<BattleReportEntity>;
   readonly loopBuiltRoadCount: number;
   readonly updatedAt: number;
@@ -79,6 +88,27 @@ export function loadThreeLaneOverlayState(
         }
       }
     }
+    const citiesById: Record<string, PersistedCitySiegeProgress> = {};
+    if (parsed.citiesById && typeof parsed.citiesById === "object") {
+      for (const [cityId, patch] of Object.entries(parsed.citiesById)) {
+        if (
+          patch &&
+          typeof patch === "object" &&
+          typeof patch.currentDurability === "number" &&
+          typeof patch.garrisonPower === "number" &&
+          Number.isFinite(patch.currentDurability) &&
+          Number.isFinite(patch.garrisonPower)
+        ) {
+          citiesById[cityId] = {
+            currentDurability: Math.max(0, Math.round(patch.currentDurability)),
+            garrisonPower: Math.max(0, Math.round(patch.garrisonPower)),
+            ...(patch.ownerPlayerId !== undefined ? { ownerPlayerId: patch.ownerPlayerId } : {}),
+            ...(patch.status !== undefined ? { status: patch.status } : {}),
+            ...(patch.occupiedAt !== undefined ? { occupiedAt: patch.occupiedAt } : {}),
+          };
+        }
+      }
+    }
     const battleReports: BattleReportEntity[] = Array.isArray(parsed.battleReports)
       ? parsed.battleReports
           .filter(
@@ -99,6 +129,7 @@ export function loadThreeLaneOverlayState(
       tilesByKey,
       squadTroopsById,
       generalProgressById,
+      citiesById,
       battleReports,
       loopBuiltRoadCount,
       updatedAt,
@@ -126,6 +157,7 @@ export function saveThreeLaneOverlayState(
       tilesByKey: trimmedTilesByKey,
       squadTroopsById: state.squadTroopsById,
       generalProgressById: state.generalProgressById ?? {},
+      citiesById: state.citiesById ?? {},
       battleReports: (state.battleReports ?? []).slice(0, 30),
       loopBuiltRoadCount: Math.max(0, Math.round(state.loopBuiltRoadCount)),
       updatedAt: state.updatedAt || Date.now(),
@@ -140,7 +172,7 @@ export function saveThreeLaneOverlayState(
 }
 
 /**
- * 새로고침 복원 시 로컬 점령 타일·도로·병력 오버레이를 서버 스냅샷에 안전하게 병합합니다.
+ * 새로고침 복원 시 로컬 점령 타일·도로·병력·무장 성장·성채 공성·전보 오버레이를 서버 스냅샷에 안전하게 병합합니다.
  */
 export function mergePersistedOverlayIntoSnapshot(
   snapshot: WorldSnapshotDto,
@@ -150,11 +182,14 @@ export function mergePersistedOverlayIntoSnapshot(
   const troopEntries = Object.entries(overlay.squadTroopsById);
   const genProgress = overlay.generalProgressById ?? {};
   const genEntries = Object.entries(genProgress);
+  const cityPatches = overlay.citiesById ?? {};
+  const cityEntries = Object.entries(cityPatches);
   const savedReports = overlay.battleReports ?? [];
   if (
     tileEntries.length === 0 &&
     troopEntries.length === 0 &&
     genEntries.length === 0 &&
+    cityEntries.length === 0 &&
     savedReports.length === 0
   ) {
     return snapshot;
@@ -163,13 +198,6 @@ export function mergePersistedOverlayIntoSnapshot(
   for (const [k, tile] of tileEntries) {
     mergedTileMap.set(k, tile);
   }
-  const mergedSquads = snapshot.mySquads.map((sq) => {
-    const savedTroops = overlay.squadTroopsById[sq.id];
-    if (typeof savedTroops === "number") {
-      return { ...sq, troopsCount: Math.min(sq.maxTroops, Math.max(0, savedTroops)) };
-    }
-    return sq;
-  });
   const mergedGenerals = (snapshot.myGenerals ?? []).map((pg) => {
     const saved = genProgress[pg.id];
     if (!saved) return pg;
@@ -178,14 +206,37 @@ export function mergePersistedOverlayIntoSnapshot(
     }
     return pg;
   });
-  const syncedSquads =
+  // 먼저 무장 레벨·병영 기준으로 최신 maxTroops를 재산출한 뒤 저장된 병력을 클램핑(레벨업 후 F5 시 병력 절삭 방지)
+  const capSyncedSquads =
     snapshot.myPlayer && mergedGenerals.length > 0
       ? recalculateSquadsMaxTroops({
-          squads: mergedSquads,
+          squads: snapshot.mySquads,
           generals: mergedGenerals,
           barracksLevel: snapshot.myPlayer.buildings?.barracks ?? 1,
         })
-      : mergedSquads;
+      : snapshot.mySquads;
+  const syncedSquads = capSyncedSquads.map((sq) => {
+    const savedTroops = overlay.squadTroopsById[sq.id];
+    if (typeof savedTroops === "number") {
+      return { ...sq, troopsCount: Math.min(sq.maxTroops, Math.max(0, savedTroops)) };
+    }
+    return sq;
+  });
+  const mergedCities =
+    cityEntries.length > 0 && Array.isArray(snapshot.cities)
+      ? snapshot.cities.map((c) => {
+          const patch = cityPatches[c.id];
+          if (!patch) return c;
+          return {
+            ...c,
+            currentDurability: Math.min(c.maxDurability, Math.max(0, patch.currentDurability)),
+            garrisonPower: Math.max(0, patch.garrisonPower),
+            ...(patch.ownerPlayerId !== undefined ? { ownerPlayerId: patch.ownerPlayerId } : {}),
+            ...(patch.status !== undefined ? { status: patch.status } : {}),
+            ...(patch.occupiedAt !== undefined ? { occupiedAt: patch.occupiedAt } : {}),
+          };
+        })
+      : snapshot.cities;
   const seenReportIds = new Set<string>();
   const mergedReports: BattleReportEntity[] = [];
   for (const r of [...savedReports, ...(snapshot.myBattleReports ?? [])]) {
@@ -197,6 +248,7 @@ export function mergePersistedOverlayIntoSnapshot(
   return {
     ...snapshot,
     tiles: Array.from(mergedTileMap.values()),
+    cities: mergedCities,
     mySquads: syncedSquads,
     myGenerals: mergedGenerals,
     myBattleReports: mergedReports.slice(0, 60),

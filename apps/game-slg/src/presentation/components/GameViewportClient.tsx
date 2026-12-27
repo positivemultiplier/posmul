@@ -839,6 +839,8 @@ export function GameViewportClient({
                   tilesByKey: overlay.tilesByKey,
                   squadTroopsById: overlay.squadTroopsById,
                   generalProgressById: overlay.generalProgressById,
+                  citiesById: overlay.citiesById,
+                  battleReports: overlay.battleReports,
                   loopBuiltRoadCount: loopBuiltRoadCountRef.current,
                   updatedAt: Date.now(),
                 })
@@ -924,6 +926,8 @@ export function GameViewportClient({
               tilesByKey: overlay.tilesByKey,
               squadTroopsById: overlay.squadTroopsById,
               generalProgressById: overlay.generalProgressById,
+              citiesById: overlay.citiesById,
+              battleReports: overlay.battleReports,
               loopBuiltRoadCount: loopBuiltRoadCountRef.current,
               updatedAt: Date.now(),
             });
@@ -1096,8 +1100,9 @@ export function GameViewportClient({
     squadAutoReturnById: Record<string, boolean>;
     squadTroopsById: Record<string, number>;
     generalProgressById: Record<string, { readonly level: number; readonly exp: number }>;
+    citiesById: Record<string, { readonly currentDurability: number; readonly garrisonPower: number; readonly ownerPlayerId?: string | null; readonly status?: WorldSnapshotDto["cities"][number]["status"]; readonly occupiedAt?: string | null }>;
     battleReports: WorldSnapshotDto["myBattleReports"];
-  }>({ tilesByKey: {}, marches: [], marchingSquadIds: new Set(), capturingSquadCoords: {}, squadAutoReturnById: {}, squadTroopsById: {}, generalProgressById: {}, battleReports: [] });
+  }>({ tilesByKey: {}, marches: [], marchingSquadIds: new Set(), capturingSquadCoords: {}, squadAutoReturnById: {}, squadTroopsById: {}, generalProgressById: {}, citiesById: {}, battleReports: [] });
   const overlayHydratedKeyRef = useRef<string | null>(null);
   const loopBuiltRoadCountRef = useRef<number>(loopBuiltRoadCount);
   loopBuiltRoadCountRef.current = loopBuiltRoadCount;
@@ -1110,6 +1115,7 @@ export function GameViewportClient({
         tilesByKey: overlay.tilesByKey,
         squadTroopsById: overlay.squadTroopsById,
         generalProgressById: overlay.generalProgressById,
+        citiesById: overlay.citiesById,
         battleReports: overlay.battleReports,
         loopBuiltRoadCount: roadCountOverride ?? loopBuiltRoadCountRef.current,
         updatedAt: Date.now(),
@@ -1118,7 +1124,7 @@ export function GameViewportClient({
     [isGuestPreview]
   );
 
-  // P3.5: 새로고침 시 120×120/256×256 점령 타일·도로·병력·무장 경험치·전보 로컬 오버레이 자동 복원
+  // P3.5: 새로고침 시 120×120/256×256 점령 타일·도로·병력·무장 경험치·성채 공성·전보 로컬 오버레이 자동 복원
   useEffect(() => {
     if (isGuestPreview) return;
     const seasonId = snapshot.season.id;
@@ -1133,6 +1139,7 @@ export function GameViewportClient({
     overlay.tilesByKey = { ...saved.tilesByKey, ...overlay.tilesByKey };
     overlay.squadTroopsById = { ...saved.squadTroopsById, ...overlay.squadTroopsById };
     overlay.generalProgressById = { ...(saved.generalProgressById ?? {}), ...overlay.generalProgressById };
+    overlay.citiesById = { ...(saved.citiesById ?? {}), ...overlay.citiesById };
     if (saved.battleReports && saved.battleReports.length > 0) {
       const seen = new Set(overlay.battleReports.map((r) => r.id));
       overlay.battleReports = [
@@ -1147,6 +1154,7 @@ export function GameViewportClient({
       Object.keys(saved.tilesByKey).length > 0 ||
       Object.keys(saved.squadTroopsById).length > 0 ||
       Object.keys(saved.generalProgressById ?? {}).length > 0 ||
+      Object.keys(saved.citiesById ?? {}).length > 0 ||
       (saved.battleReports?.length ?? 0) > 0
     ) {
       setSnapshot((prev) => mergePersistedOverlayIntoSnapshot(prev, saved));
@@ -2024,14 +2032,23 @@ export function GameViewportClient({
         overlay.tilesByKey = { ...saved.tilesByKey, ...overlay.tilesByKey };
         overlay.squadTroopsById = { ...saved.squadTroopsById, ...overlay.squadTroopsById };
         overlay.generalProgressById = { ...(saved.generalProgressById ?? {}), ...overlay.generalProgressById };
+        overlay.citiesById = { ...(saved.citiesById ?? {}), ...overlay.citiesById };
+        if (saved.battleReports && saved.battleReports.length > 0) {
+          const seen = new Set(overlay.battleReports.map((r) => r.id));
+          overlay.battleReports = [
+            ...overlay.battleReports,
+            ...saved.battleReports.filter((r) => !seen.has(r.id)),
+          ].slice(0, 60);
+        }
       }
     }
     const localTileEntries = Object.entries(overlay.tilesByKey);
     const hasCapturingSquads = Object.keys(overlay.capturingSquadCoords).length > 0;
     const hasLocalTroops = Object.keys(overlay.squadTroopsById).length > 0;
     const hasLocalGenerals = Object.keys(overlay.generalProgressById).length > 0;
+    const hasLocalCities = Object.keys(overlay.citiesById).length > 0;
     const hasLocalReports = overlay.battleReports.length > 0;
-    if (localTileEntries.length === 0 && overlay.marches.length === 0 && overlay.marchingSquadIds.size === 0 && !hasCapturingSquads && !hasLocalTroops && !hasLocalGenerals && !hasLocalReports) {
+    if (localTileEntries.length === 0 && overlay.marches.length === 0 && overlay.marchingSquadIds.size === 0 && !hasCapturingSquads && !hasLocalTroops && !hasLocalGenerals && !hasLocalCities && !hasLocalReports) {
       setSnapshot(res.data);
       return;
     }
@@ -2042,12 +2059,29 @@ export function GameViewportClient({
       ...res.data.activeMarches,
       ...overlay.marches.filter((m) => !existingMarchIds.has(m.id)),
     ];
-    const mergedSquads = res.data.mySquads.map((sq) => {
+    const mergedGenerals = hasLocalGenerals
+      ? res.data.myGenerals.map((g) => {
+          const prog = overlay.generalProgressById[g.id];
+          if (!prog) return g;
+          const useSaved =
+            prog.level > g.level || (prog.level === g.level && prog.exp > g.exp);
+          return useSaved ? { ...g, level: prog.level, exp: prog.exp } : g;
+        })
+      : res.data.myGenerals;
+    const capSyncedSquads =
+      res.data.myPlayer && mergedGenerals.length > 0
+        ? recalculateSquadsMaxTroops({
+            squads: res.data.mySquads,
+            generals: mergedGenerals,
+            barracksLevel: res.data.myPlayer.buildings?.barracks ?? 1,
+          })
+        : res.data.mySquads;
+    const syncedMergedSquads = capSyncedSquads.map((sq) => {
       const hasPendingAutoRoad = (localAutoRoadChainsRef.current[sq.id]?.remainingSteps.length ?? 0) > 0;
       const preservedAutoReturn = hasPendingAutoRoad
         ? false
         : (overlay.squadAutoReturnById[sq.id] ?? sq.autoReturn);
-      const preservedTroops = overlay.squadTroopsById[sq.id] ?? sq.troopsCount;
+      const preservedTroops = Math.min(sq.maxTroops, Math.max(0, overlay.squadTroopsById[sq.id] ?? sq.troopsCount));
       if (overlay.marchingSquadIds.has(sq.id)) {
         return { ...sq, status: "MARCHING" as const, autoReturn: preservedAutoReturn, troopsCount: preservedTroops };
       }
@@ -2064,23 +2098,20 @@ export function GameViewportClient({
       }
       return { ...sq, troopsCount: preservedTroops };
     });
-    const mergedGenerals = hasLocalGenerals
-      ? res.data.myGenerals.map((g) => {
-          const prog = overlay.generalProgressById[g.id];
-          if (!prog) return g;
-          const useSaved =
-            prog.level > g.level || (prog.level === g.level && prog.exp > g.exp);
-          return useSaved ? { ...g, level: prog.level, exp: prog.exp } : g;
+    const mergedCities = hasLocalCities
+      ? res.data.cities.map((c) => {
+          const patch = overlay.citiesById[c.id];
+          if (!patch) return c;
+          return {
+            ...c,
+            currentDurability: Math.min(c.maxDurability, Math.max(0, patch.currentDurability)),
+            garrisonPower: Math.max(0, patch.garrisonPower),
+            ...(patch.ownerPlayerId !== undefined ? { ownerPlayerId: patch.ownerPlayerId } : {}),
+            ...(patch.status !== undefined ? { status: patch.status } : {}),
+            ...(patch.occupiedAt !== undefined ? { occupiedAt: patch.occupiedAt } : {}),
+          };
         })
-      : res.data.myGenerals;
-    const syncedMergedSquads =
-      res.data.myPlayer && mergedGenerals.length > 0
-        ? recalculateSquadsMaxTroops({
-            squads: mergedSquads,
-            generals: mergedGenerals,
-            barracksLevel: res.data.myPlayer.buildings?.barracks ?? 1,
-          })
-        : mergedSquads;
+      : res.data.cities;
     const existingReportIds = new Set(res.data.myBattleReports.map((r) => r.id));
     const mergedReports = [
       ...overlay.battleReports.filter((r) => !existingReportIds.has(r.id)),
@@ -2089,6 +2120,7 @@ export function GameViewportClient({
     setSnapshot({
       ...res.data,
       tiles: Array.from(mergedTileMap.values()),
+      cities: mergedCities,
       activeMarches: mergedMarches,
       mySquads: syncedMergedSquads,
       myGenerals: mergedGenerals,
@@ -3753,6 +3785,7 @@ export function GameViewportClient({
         let changed = false;
         const newFloatTexts: Array<ReturnType<typeof guestTickCapturingTiles>["floatingTexts"][number]> = [];
         const mergedTilePatches: Record<string, Partial<WorldSnapshotDto["tiles"][number]>> = {};
+        const mergedCityPatches: Record<string, { readonly currentDurability: number; readonly garrisonPower: number; readonly ownerPlayerId?: string | null; readonly status?: WorldSnapshotDto["cities"][number]["status"]; readonly occupiedAt?: string | null }> = {};
 
         if (hasLocalMarches) {
           const resolved = guestResolveArrivedMarches({
@@ -3771,6 +3804,16 @@ export function GameViewportClient({
             workingSnapshot = resolved.snapshot;
             workingCapturing = resolved.capturingTiles;
             Object.assign(mergedTilePatches, resolved.tilePatches);
+            for (const [cityId, patch] of Object.entries(resolved.cityPatches)) {
+              const updatedCity = workingSnapshot.cities.find((c) => c.id === cityId);
+              mergedCityPatches[cityId] = {
+                currentDurability: patch.currentDurability ?? updatedCity?.currentDurability ?? 0,
+                garrisonPower: patch.garrisonPower ?? updatedCity?.garrisonPower ?? 0,
+                ...(patch.ownerPlayerId !== undefined ? { ownerPlayerId: patch.ownerPlayerId } : {}),
+                ...(patch.status !== undefined ? { status: patch.status } : {}),
+                ...(patch.occupiedAt !== undefined ? { occupiedAt: patch.occupiedAt } : {}),
+              };
+            }
             if (resolved.floatingTexts.length > 0) newFloatTexts.push(...resolved.floatingTexts);
             for (const alert of resolved.battleStartedAlerts) {
               soundEngine.playSwordClash();
@@ -3950,6 +3993,9 @@ export function GameViewportClient({
         for (const [tk, patch] of Object.entries(mergedTilePatches)) {
           const updatedTile = workingSnapshot.tiles.find((t) => `${t.q},${t.r}` === tk);
           if (updatedTile) overlay.tilesByKey[tk] = { ...updatedTile, ...patch };
+        }
+        for (const [cityId, patch] of Object.entries(mergedCityPatches)) {
+          overlay.citiesById[cityId] = patch;
         }
         persistThreeLaneOverlay(workingSnapshot.season.id, workingSnapshot.myPlayer?.id);
 
@@ -5852,6 +5898,7 @@ export function GameViewportClient({
                 nowMs: Date.now(),
               });
               const upgradedTile = result.won ? { ...tile, resourceLevel: result.targetLevel } : tile;
+              const nextSquadTroops = Math.max(200, squad.troopsCount - result.attackerLoss);
               threeLaneLocalOverlayRef.current = {
                 ...threeLaneLocalOverlayRef.current,
                 tilesByKey: result.won
@@ -5860,18 +5907,23 @@ export function GameViewportClient({
                       [`${q},${r}`]: upgradedTile,
                     }
                   : threeLaneLocalOverlayRef.current.tilesByKey,
+                squadTroopsById: {
+                  ...threeLaneLocalOverlayRef.current.squadTroopsById,
+                  [squadId]: nextSquadTroops,
+                },
                 battleReports: [
                   result.battleReport,
                   ...threeLaneLocalOverlayRef.current.battleReports.filter((b) => b.id !== result.battleReport.id),
                 ].slice(0, 40),
               };
+              persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer?.id);
               setSnapshot((prev) => ({
                 ...prev,
                 tiles: result.won
                   ? prev.tiles.map((t) => (t.q === q && t.r === r ? upgradedTile : t))
                   : prev.tiles,
                 mySquads: prev.mySquads.map((s) =>
-                  s.id === squadId ? { ...s, troopsCount: Math.max(200, s.troopsCount - result.attackerLoss) } : s
+                  s.id === squadId ? { ...s, troopsCount: nextSquadTroops } : s
                 ),
                 myBattleReports: [
                   result.battleReport,

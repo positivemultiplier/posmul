@@ -294,8 +294,11 @@ export function SquadBarracksModal({
   const firstFilledSlotIdx = slotGenerals.findIndex(Boolean);
   const perHeroTroopsBase = filledCount > 0 ? Math.floor(assignTroops / filledCount) : 0;
   const troopsRemainder = filledCount > 0 ? assignTroops - perHeroTroopsBase * filledCount : 0;
-  const perHeroMaxBase = liveMaxTroops > 0 ? Math.floor(liveMaxTroops / 3) : 1000;
-  const maxRemainder = liveMaxTroops > 0 ? liveMaxTroops - perHeroMaxBase * 3 : 0;
+  const slotMaxCaps = [
+    liveCapBreakdown.commanderMax + (firstFilledSlotIdx === 0 ? liveCapBreakdown.extraBonusTroops : 0),
+    liveCapBreakdown.vice1Max + (firstFilledSlotIdx === 1 ? liveCapBreakdown.extraBonusTroops : 0),
+    liveCapBreakdown.vice2Max + (firstFilledSlotIdx === 2 ? liveCapBreakdown.extraBonusTroops : 0),
+  ];
   const troopsPct = liveMaxTroops > 0 ? Math.min(100, Math.round((assignTroops / liveMaxTroops) * 100)) : 0;
 
   // E-17: 주장·부장 교체 · 병종 · 진형 변경 시 출진 유효 전력과 예상 손실 즉시 재계산!
@@ -309,7 +312,7 @@ export function SquadBarracksModal({
       distanceTiles: 4,
       attackerTroops: assignTroops,
       effectiveAttackPower: power.effectivePower,
-      defenderPower: 760, // 표준 Lv.3 자원지 기준 비교
+      defenderPower: 1200, // 표준 Lv.3 자원지 기준 비교 (3만 스케일 단일 기준)
       onRoad: false,
       troopSpeedFactor: TROOP_SPEED_FACTOR[troopType] ?? 1.0,
     });
@@ -358,13 +361,13 @@ export function SquadBarracksModal({
               )}
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              {viewMode === "SQUAD" && current && current.troopsCount < current.maxTroops && player.reserveTroops > 0 && (
+              {viewMode === "SQUAD" && current && current.troopsCount < liveMaxTroops && player.reserveTroops > 0 && (
                 <button
                   type="button"
                   disabled={isPending}
                   onClick={() => {
                     soundEngine.playClick();
-                    const nextTroops = Math.min(current.maxTroops, current.troopsCount + player.reserveTroops);
+                    const nextTroops = Math.min(liveMaxTroops, current.troopsCount + player.reserveTroops);
                     setAssignTroops(nextTroops);
                     onSaveSquad({
                       squadId: current.id,
@@ -376,7 +379,7 @@ export function SquadBarracksModal({
                       assignTroops: nextTroops,
                     });
                   }}
-                  title={`예비병에서 +${Math.min(current.maxTroops - current.troopsCount, player.reserveTroops).toLocaleString()}명 즉시 보충`}
+                  title={`예비병에서 +${Math.min(liveMaxTroops - current.troopsCount, player.reserveTroops).toLocaleString()}명 즉시 보충`}
                   className="rounded border border-emerald-400/70 bg-emerald-950/85 px-2.5 py-1 text-[11px] font-black text-emerald-100 backdrop-blur-sm transition hover:bg-emerald-900/90 disabled:opacity-45"
                 >
                   ⚡ 만병 보충
@@ -740,7 +743,7 @@ export function SquadBarracksModal({
                             <div className="flex justify-between text-[#A8B7C7]">
                               <span>병력</span>
                               <span className="font-mono text-[#EFE7D6] underline decoration-[#BDA06E]/50">
-                                {pg ? (perHeroTroopsBase + (slotIdx === firstFilledSlotIdx ? troopsRemainder : 0)).toLocaleString() : 0}/{(perHeroMaxBase + (slotIdx === 0 ? maxRemainder : 0)).toLocaleString()}
+                                {pg ? (perHeroTroopsBase + (slotIdx === firstFilledSlotIdx ? troopsRemainder : 0)).toLocaleString() : 0}/{(slotMaxCaps[slotIdx] ?? 0).toLocaleString()}
                               </span>
                             </div>
                             <div className="flex justify-between text-[#A8B7C7]">

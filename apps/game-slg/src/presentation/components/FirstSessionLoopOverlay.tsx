@@ -255,7 +255,7 @@ export function FirstSessionLoopOverlay({
                   공병·운송 ×1.5
                 </span>
                 <span className="rounded border border-sky-400/50 bg-sky-950/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-200">
-                  상한 1,000 · Lv.30 · 2★
+                  Lv.50 · 1무장 1만 · 3무장 3만
                 </span>
               </div>
               <h2 className="mt-1 font-serif text-base font-black text-[#FEF08A]">

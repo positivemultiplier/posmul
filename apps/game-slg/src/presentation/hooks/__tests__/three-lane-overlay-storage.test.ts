@@ -122,4 +122,50 @@ describe("three-lane-overlay-storage", () => {
     const merged = mergePersistedOverlayIntoSnapshot(baseSnapshot, loaded!);
     expect(merged.myBattleReports.map((r) => r.id)).toEqual(["br-local-1", "br-server-2"]);
   });
+
+  it("recalculates maxTroops from leveled-up generals before clamping troops and persists city siege progress", () => {
+    const baseSnapshot = {
+      tiles: [],
+      cities: [
+        {
+          id: "city-chengdu",
+          maxDurability: 5000,
+          currentDurability: 5000,
+          garrisonPower: 2400,
+          ownerPlayerId: null,
+          status: "OPEN",
+        },
+      ],
+      myPlayer: { id: "player-1", buildings: { barracks: 2 } },
+      myGenerals: [{ id: "pg-1", level: 1, exp: 0 }],
+      mySquads: [
+        {
+          id: "sq-1",
+          commanderPgId: "pg-1",
+          vice1PgId: null,
+          vice2PgId: null,
+          troopsCount: 600,
+          maxTroops: 600,
+        },
+      ],
+      myBattleReports: [],
+    } as unknown as WorldSnapshotDto;
+
+    // 무장이 Lv.10으로 레벨업(10*100 + 2*250 = 1500)하고 병력을 1500으로 보충한 뒤 F5 복원
+    const merged = mergePersistedOverlayIntoSnapshot(baseSnapshot, {
+      tilesByKey: {},
+      squadTroopsById: { "sq-1": 1500 },
+      generalProgressById: { "pg-1": { level: 10, exp: 120 } },
+      citiesById: {
+        "city-chengdu": { currentDurability: 3800, garrisonPower: 0 },
+      },
+      loopBuiltRoadCount: 0,
+      updatedAt: 1700000000002,
+    });
+
+    expect(merged.mySquads[0]?.maxTroops).toBe(1500);
+    expect(merged.mySquads[0]?.troopsCount).toBe(1500);
+    expect(merged.cities[0]?.garrisonPower).toBe(0);
+    expect(merged.cities[0]?.currentDurability).toBe(3800);
+  });
 });
