@@ -156,6 +156,22 @@ export function SquadBarracksModal({
     ? Math.min(liveMaxTroops, current.troopsCount + player.reserveTroops)
     : 0;
 
+  const computeNextAssignable = (
+    nextCommanderId: string,
+    nextVice1Id: string,
+    nextVice2Id: string
+  ) => {
+    const nextCap = calculateSquadMaxTroopsBreakdown({
+      commanderPgId: nextCommanderId || null,
+      vice1PgId: nextVice1Id || null,
+      vice2PgId: nextVice2Id || null,
+      generalsById: pgById,
+      barracksLevel,
+    }).totalMaxTroops;
+    const pool = (current?.troopsCount ?? 0) + player.reserveTroops;
+    return { nextCap, nextAssignable: Math.min(nextCap, pool) };
+  };
+
   /** 보유 장수 중 시너지 점수(국가+역사인연+전술아키타입+삼각역할) + 병종적성 최고점 3인 자동 추천 편성 */
   const handleAutoRecommend = () => {
     soundEngine.playClick();
@@ -165,11 +181,16 @@ export function SquadBarracksModal({
       preferredTroop: troopType,
     });
     if (!best) return;
+    const { nextAssignable } = computeNextAssignable(
+      best.commanderPgId,
+      best.vice1PgId,
+      best.vice2PgId
+    );
     setCommanderPgId(best.commanderPgId);
     setVice1PgId(best.vice1PgId);
     setVice2PgId(best.vice2PgId);
     setTroopType(best.bestTroopType);
-    setAssignTroops(maxAssignable);
+    setAssignTroops(nextAssignable);
     setPickingSlot(null);
   };
 
@@ -258,12 +279,17 @@ export function SquadBarracksModal({
   const handleApplyPreset = (preset: (typeof quickPresets)[number]) => {
     if (!current || current.status === "MARCHING" || isPending) return;
     soundEngine.playClick();
+    const { nextAssignable } = computeNextAssignable(
+      preset.commanderPgId,
+      preset.vice1PgId,
+      preset.vice2PgId
+    );
     setCommanderPgId(preset.commanderPgId);
     setVice1PgId(preset.vice1PgId);
     setVice2PgId(preset.vice2PgId);
     setTroopType(preset.troopType);
     setFormation(preset.formation);
-    setAssignTroops(maxAssignable);
+    setAssignTroops(nextAssignable);
     setPickingSlot(null);
     onSaveSquad({
       squadId: current.id,
@@ -272,21 +298,31 @@ export function SquadBarracksModal({
       commanderPgId: preset.commanderPgId || null,
       vice1PgId: preset.vice1PgId || null,
       vice2PgId: preset.vice2PgId || null,
-      assignTroops: maxAssignable,
+      assignTroops: nextAssignable,
     });
   };
 
   const assignToSlot = (slotIdx: 0 | 1 | 2, pgId: string) => {
     soundEngine.playClick();
+    let nextCmd = commanderPgId;
+    let nextV1 = vice1PgId;
+    let nextV2 = vice2PgId;
     // 중복 배치 방지
     if (pgId) {
-      if (slotIdx !== 0 && commanderPgId === pgId) setCommanderPgId("");
-      if (slotIdx !== 1 && vice1PgId === pgId) setVice1PgId("");
-      if (slotIdx !== 2 && vice2PgId === pgId) setVice2PgId("");
+      if (slotIdx !== 0 && nextCmd === pgId) nextCmd = "";
+      if (slotIdx !== 1 && nextV1 === pgId) nextV1 = "";
+      if (slotIdx !== 2 && nextV2 === pgId) nextV2 = "";
     }
-    if (slotIdx === 0) setCommanderPgId(pgId);
-    if (slotIdx === 1) setVice1PgId(pgId);
-    if (slotIdx === 2) setVice2PgId(pgId);
+    if (slotIdx === 0) nextCmd = pgId;
+    if (slotIdx === 1) nextV1 = pgId;
+    if (slotIdx === 2) nextV2 = pgId;
+    setCommanderPgId(nextCmd);
+    setVice1PgId(nextV1);
+    setVice2PgId(nextV2);
+    const { nextCap } = computeNextAssignable(nextCmd, nextV1, nextV2);
+    if (assignTroops > nextCap) {
+      setAssignTroops(nextCap);
+    }
     setPickingSlot(null);
   };
 
