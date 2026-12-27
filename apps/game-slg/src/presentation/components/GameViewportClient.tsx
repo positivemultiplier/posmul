@@ -4566,6 +4566,12 @@ export function GameViewportClient({
             marches={snapshot.activeMarches}
             capturingTiles={isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles}
             myPlayerId={snapshot.myPlayer?.id ?? null}
+            myHomeCoord={
+              relocationState.homeCoord ??
+              (snapshot.myPlayer ? { q: snapshot.myPlayer.homeQ, r: snapshot.myPlayer.homeR } : null)
+            }
+            tiles={snapshot.tiles}
+            cities={snapshot.cities}
             isPending={isPending}
             onFocusCoord={(q, r) => focusMap(q, r)}
             onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}

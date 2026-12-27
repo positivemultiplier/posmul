@@ -57,6 +57,7 @@ import {
 } from "@/domain/services/morale-and-wounded";
 
 import { getSquadDispatchOrigin } from "@/domain/services/qol-and-rematch";
+import { rankSquadsForTarget } from "@/domain/services/supply-and-counter-policy";
 import { estimateBattleOdds, FORMATION_SPECS } from "@/domain/services/synergy-and-formation";
 import {
   createScheduledSiegeReservation,
@@ -204,10 +205,38 @@ export function TileInspectorSheet({
     Number.isFinite(protectedUntilMs) && protectedUntilMs > protectNowMs
       ? Math.max(0, Math.ceil((protectedUntilMs - protectNowMs) / 1000))
       : 0;
-  const dispatchableSquads = mySquads.filter(
-    (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
+  const dispatchableSquads = useMemo(
+    () =>
+      mySquads.filter(
+        (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
+      ),
+    [mySquads]
   );
-  const [selectedSquadId, setSelectedSquadId] = useState<string>(dispatchableSquads[0]?.id ?? "");
+  const baseDefenderPower = useMemo(
+    () => resolveEffectiveDefenderPower(tile, city),
+    [tile, city]
+  );
+  const garrisonPreset = useMemo(
+    () =>
+      city || occupyingHomeOwner
+        ? null
+        : resolveAnyTileGarrisonProfile({ q: tile.q, r: tile.r, resourceLevel: tile.resourceLevel }),
+    [city, occupyingHomeOwner, tile.q, tile.r, tile.resourceLevel]
+  );
+  const garrisonInfo = useMemo(
+    () =>
+      generateDeterministicGarrisonInfo({
+        seasonId: season.id,
+        tile: city ? tile : { ...tile, garrisonPower: baseDefenderPower },
+      }),
+    [season.id, tile, city, baseDefenderPower]
+  );
+  const rankedDispatchableSquads = useMemo(
+    () => rankSquadsForTarget(dispatchableSquads, garrisonInfo.troopType),
+    [dispatchableSquads, garrisonInfo.troopType]
+  );
+  const recommendedSquadId = rankedDispatchableSquads[0]?.squad.id ?? dispatchableSquads[0]?.id ?? "";
+  const [selectedSquadId, setSelectedSquadId] = useState<string>(recommendedSquadId);
   const [routeMode, setRouteMode] = useState<MarchRouteMode>("DIRECT");
   const [queueCmdType, setQueueCmdType] = useState<SquadQueueCommandType>(
     city ? "SIEGE" : "MOVE"
@@ -236,7 +265,8 @@ export function TileInspectorSheet({
     setActionPanel("QUICK");
     setShowGarrisonInfo(false);
     setSiegePickerOpen(false);
-  }, [tile.q, tile.r]);
+    setSelectedSquadId(recommendedSquadId);
+  }, [tile.q, tile.r, recommendedSquadId]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -248,7 +278,10 @@ export function TileInspectorSheet({
   }, [scheduledSieges]);
 
   const activeSquad =
-    dispatchableSquads.find((s) => s.id === selectedSquadId) ?? dispatchableSquads[0] ?? null;
+    dispatchableSquads.find((s) => s.id === selectedSquadId) ??
+    rankedDispatchableSquads[0]?.squad ??
+    dispatchableSquads[0] ??
+    null;
 
   const autoReturn =
     activeSquad && autoReturnOverride?.squadId === activeSquad.id
@@ -306,26 +339,6 @@ export function TileInspectorSheet({
     };
   }, [myPlayer, dispatchOrigin, allTiles, tile.q, tile.r]);
 
-  const baseDefenderPower = useMemo(
-    () => resolveEffectiveDefenderPower(tile, city),
-    [tile, city]
-  );
-  const garrisonPreset = useMemo(
-    () =>
-      city || occupyingHomeOwner
-        ? null
-        : resolveAnyTileGarrisonProfile({ q: tile.q, r: tile.r, resourceLevel: tile.resourceLevel }),
-    [city, occupyingHomeOwner, tile.q, tile.r, tile.resourceLevel]
-  );
-
-  const garrisonInfo = useMemo(
-    () =>
-      generateDeterministicGarrisonInfo({
-        seasonId: season.id,
-        tile: city ? tile : { ...tile, garrisonPower: baseDefenderPower },
-      }),
-    [season.id, tile, city, baseDefenderPower]
-  );
   const effectiveDefenderPower = city ? baseDefenderPower : Math.max(200, garrisonInfo.garrisonPower);
 
   const scout = useMemo(() => {
@@ -795,13 +808,25 @@ export function TileInspectorSheet({
         </div>
       </div>
 
-      {/* 이동 불가 거대 산맥(MOUNTAIN) 직접 클릭 시 명확한 차단 안내 및 비활성 출정 버튼 */}
-      {tile.terrain === "MOUNTAIN" && !occupyingHomeOwner && !city && !isMyTile && (
+      {/* 이동 불가 천연 장벽(산맥·대하) 직접 클릭 시 명확한 차단 안내 및 관문/나루터 우회 가이드 */}
+      {(tile.terrain === "MOUNTAIN" || tile.terrain === "RIVER") && !occupyingHomeOwner && !city && !isMyTile && (
         <div className="mt-2.5 space-y-2 border-t border-rose-500/40 pt-2.5">
-          <div className="rounded-[3px] border border-rose-400/60 bg-rose-950/50 px-3 py-2 text-xs text-rose-100">
-            <div className="font-black text-rose-200">⛰️ 이동 불가 거대 산맥 (행군·출정 차단)</div>
-            <p className="mt-0.5 text-[11px] text-rose-200/85">
-              탑·미드·바텀 3라인을 분리하는 험준한 천연 장벽입니다. 2~3번째 성채 구간의 산맥 샛길(관문)을 통해서만 인접 라인으로 이동할 수 있습니다.
+          <div
+            className={`rounded-[3px] border px-3 py-2 text-xs ${
+              tile.terrain === "RIVER"
+                ? "border-sky-400/60 bg-sky-950/50 text-sky-100"
+                : "border-rose-400/60 bg-rose-950/50 text-rose-100"
+            }`}
+          >
+            <div className={`font-black ${tile.terrain === "RIVER" ? "text-sky-200" : "text-rose-200"}`}>
+              {tile.terrain === "RIVER"
+                ? "🌊 이동 불가 대하(황하·장강) 천연 수계"
+                : "⛰️ 이동 불가 거대 산맥 (행군·출정 차단)"}
+            </div>
+            <p className="mt-0.5 text-[11px] opacity-90">
+              {tile.terrain === "RIVER"
+                ? "거센 물살로 일반 행군이 차단된 천연 하천입니다. 인근 나루터·관문(⛩) 도하 지점을 통해 강을 건너 진출하세요."
+                : "주 경계와 전략 요충지를 가르는 험준한 천연 장벽입니다. 인근 전략 관문(⛩)이나 산맥 샛길을 점령해 우회 돌파하세요."}
             </p>
           </div>
           <button
@@ -810,7 +835,7 @@ export function TileInspectorSheet({
             className="flex w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-[3px] border border-slate-600 bg-slate-800/85 py-2 text-xs font-black text-slate-400 opacity-75"
           >
             <Swords className="h-3.5 w-3.5" />
-            출정 차단 (이동 불가 산맥)
+            {tile.terrain === "RIVER" ? "출정 차단 (이동 불가 대하)" : "출정 차단 (이동 불가 산맥)"}
           </button>
         </div>
       )}
