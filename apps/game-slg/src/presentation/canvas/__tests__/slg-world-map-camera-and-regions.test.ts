@@ -1,5 +1,9 @@
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import {
+  resolveAtlasCityDisplayLevel,
+  resolveResourceLevelColor,
+} from "../hud-overlay-renderer";
+import {
   resolveMacroCityRegionKey,
   resolveMacroTileRegionKey,
 } from "../macro-region-and-road-overlay";
@@ -61,5 +65,24 @@ describe("SLG 월드맵 카메라 조작 및 천하결전 10주 전략 권역 �
     expect(resolveMacroTileRegionKey(24, 84, true, 120)).toBe("yizhou");
     // 레거시 5대 주 호환 유지
     expect(resolveMacroTileRegionKey(5, 15, false, 40)).toBe("CHANGAN");
+  });
+
+  it("resolveAtlasCityDisplayLevel는 천하결전 S1 성채 레벨(20/15/10)과 레거시 티어(10/7/5)를 정확히 반환한다", () => {
+    expect(resolveAtlasCityDisplayLevel("S1_LV20_SILI", 1)).toBe(20);
+    expect(resolveAtlasCityDisplayLevel("S1_LV15_JIZHOU", 2)).toBe(15);
+    expect(resolveAtlasCityDisplayLevel("S1_LV10_YIZHOU", 3)).toBe(10);
+    expect(resolveAtlasCityDisplayLevel("LUOYANG", 1)).toBe(10);
+    expect(resolveAtlasCityDisplayLevel("CHANGAN", 2)).toBe(7);
+    expect(resolveAtlasCityDisplayLevel("CHENGDU", 3)).toBe(5);
+  });
+
+  it("resolveResourceLevelColor는 Lv.7 이상은 황금색으로 강조하고 Lv.1~6은 지형별 자원 틴트를 구분한다", () => {
+    expect(resolveResourceLevelColor("FARM", 8)).toBe("#FEF08A");
+    expect(resolveResourceLevelColor("IRON", 7)).toBe("#FEF08A");
+    expect(resolveResourceLevelColor("FARM", 4)).toBe("#D9F99D");
+    expect(resolveResourceLevelColor("FOREST", 3)).toBe("#86EFAC");
+    expect(resolveResourceLevelColor("IRON", 5)).toBe("#BAE6FD");
+    expect(resolveResourceLevelColor("QUARRY", 6)).toBe("#FDE68A");
+    expect(resolveResourceLevelColor("PASS", 4)).toBe("#FBBF24");
   });
 });

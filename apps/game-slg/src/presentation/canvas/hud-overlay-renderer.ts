@@ -117,6 +117,35 @@ function getCachedHomeCastleSprite(hallLevel?: number): HTMLImageElement | null 
 }
 
 
+/** 천하지도(WORLD_ATLAS) 성채 배지 레벨 단일 출처: S1_LV20/15/10 코드 우선, 레거시 tier 폴백 */
+export function resolveAtlasCityDisplayLevel(cityCode: string, tier: number): number {
+  const s1Match = /^S1_LV(\d+)_/.exec(cityCode);
+  if (s1Match) return Number(s1Match[1]);
+  return tier === 1 ? 10 : tier === 2 ? 7 : 5;
+}
+
+/** 자원지 지형별 레벨 숫자 틴트 (Lv.7+ 고가치 황금 강조, Lv.1~6 자원군 직관 구분) */
+export function resolveResourceLevelColor(
+  terrain: HexTileEntity["terrain"],
+  resourceLevel: number
+): string {
+  if (resourceLevel >= 7) return "#FEF08A";
+  switch (terrain) {
+    case "FARM":
+      return "#D9F99D";
+    case "FOREST":
+      return "#86EFAC";
+    case "IRON":
+      return "#BAE6FD";
+    case "QUARRY":
+      return "#FDE68A";
+    case "PASS":
+      return "#FBBF24";
+    default:
+      return "#E5E7EB";
+  }
+}
+
 function drawHexOutline(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -1032,7 +1061,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     for (const c of cities) {
       const { x, y } = new HexCoord(c.centerQ, c.centerR).toPixel(HEX_SIZE);
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
-      const lv = c.tier === 1 ? 10 : c.tier === 2 ? 7 : 5;
+      const lv = resolveAtlasCityDisplayLevel(c.code, c.tier);
       const r = c.tier === 1 ? 24 : c.tier === 2 ? 19 : 15;
       const cityOwner = c.ownerPlayerId ? playersById.get(c.ownerPlayerId) : null;
       const cityStyle = c.ownerPlayerId
@@ -1067,6 +1096,56 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       ctx.strokeStyle = "#0B1120";
       ctx.strokeText(`${lv}`, x, y + 10);
       ctx.fillText(`${lv}`, x, y + 10);
+    }
+
+    // 3) 천하결전 S1 9대 관문(전략 요충지) 다이아몬드 마커
+    if (cities.some((c) => c.code.startsWith("S1_"))) {
+      const gates = getCheonhaS1Gates(mapSize);
+      for (const gate of gates) {
+        const { x, y } = new HexCoord(gate.q, gate.r).toPixel(HEX_SIZE);
+        if (x < minX || x > maxX || y < minY || y > maxY) continue;
+        const gr = 10;
+        ctx.beginPath();
+        ctx.moveTo(x, y - gr);
+        ctx.lineTo(x + gr, y);
+        ctx.lineTo(x, y + gr);
+        ctx.lineTo(x - gr, y);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(245, 158, 11, 0.92)";
+        ctx.fill();
+        ctx.strokeStyle = "#0F172A";
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+      }
+    }
+
+    // 4) 내 본성 위치 맥동 비컨 (천하지도 최대 축소에서도 내 본성 즉시 식별)
+    const myPlayerAtlas = myPlayerId ? playersById.get(myPlayerId) : null;
+    if (myPlayerAtlas) {
+      const p0 = new HexCoord(myPlayerAtlas.homeQ, myPlayerAtlas.homeR).toPixel(HEX_SIZE);
+      const p1 = new HexCoord(myPlayerAtlas.homeQ + 1, myPlayerAtlas.homeR + 1).toPixel(HEX_SIZE);
+      const hx = (p0.x + p1.x) * 0.5;
+      const hy = (p0.y + p1.y) * 0.5;
+      if (hx >= minX && hx <= maxX && hy >= minY && hy <= maxY) {
+        const beaconPulse = 0.5 + 0.5 * Math.sin(nowMs / 340);
+        ctx.beginPath();
+        ctx.arc(hx, hy, 24 + beaconPulse * 12, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(56, 189, 248, ${(0.85 - beaconPulse * 0.45).toFixed(2)})`;
+        ctx.lineWidth = 3.2;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(hx, hy, 14, 0, Math.PI * 2);
+        ctx.fillStyle = "#0284C7";
+        ctx.fill();
+        ctx.strokeStyle = "#E0F2FE";
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+
+        ctx.fillStyle = "#FFFFFF";
+        ctx.font = "900 12px sans-serif";
+        ctx.fillText("★", hx, hy + 0.5);
+      }
     }
     ctx.restore();
   }
@@ -1150,14 +1229,15 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         }
       }
 
-      // 레퍼런스 스타일 토지 레벨 숫자: 검은 캡슐 박스 완전 삭제! Lv.3 이상 주요 자원지에만 부드러운 그림자 외곽선 숫자 표시!
+      // 레퍼런스 스타일 토지 레벨 숫자: 근접(CLOSE) 줌에서는 초반 Lv.1~2 자원지도 표시, 기본 줌은 Lv.3+ 표시 + 자원군별 색상 구분
       if (!showTileLevels) continue;
+      const minVisibleResourceLevel = zoomLod.tier === "CLOSE" ? 1 : 3;
       if (
         tile.terrain === "PLAIN" ||
         tile.terrain === "MOUNTAIN" ||
         tile.terrain === "RIVER" ||
         tile.terrain === "CITY" ||
-        tile.resourceLevel < 3
+        tile.resourceLevel < minVisibleResourceLevel
       ) {
         continue;
       }
@@ -1187,7 +1267,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       ctx.lineWidth = 2.8;
       ctx.strokeStyle = "rgba(6, 10, 16, 0.92)";
       ctx.strokeText(text, chosenX, chosenY);
-      ctx.fillStyle = tile.resourceLevel >= 7 ? "#FEF08A" : "#E5E7EB";
+      ctx.fillStyle = resolveResourceLevelColor(tile.terrain, tile.resourceLevel);
       ctx.fillText(text, chosenX, chosenY);
     }
     ctx.restore();
