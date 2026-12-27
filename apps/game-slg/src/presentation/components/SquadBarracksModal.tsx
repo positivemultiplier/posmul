@@ -397,7 +397,7 @@ export function SquadBarracksModal({
               )}
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              {viewMode === "SQUAD" && current && current.troopsCount < liveMaxTroops && player.reserveTroops > 0 && (
+              {viewMode === "SQUAD" && current && current.status !== "MARCHING" && current.troopsCount < liveMaxTroops && player.reserveTroops > 0 && (
                 <button
                   type="button"
                   disabled={isPending}

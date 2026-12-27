@@ -29,6 +29,7 @@ import {
 } from "@/domain/services/cheongyeol-rules";
 import { calculateMarchMorale } from "@/domain/services/morale-and-wounded";
 import {
+  formatMarchSecondsLabel,
   predictMarchRoutePlans,
   resolveEffectiveDefenderPower,
   resolveTileGarrisonWaveCount,
@@ -326,6 +327,8 @@ export function EmptyTileQuickOverlay({
       recommendedTroops,
       projectedAdded,
       projectedTroops: effectiveSquad.troopsCount,
+      distanceTiles: dist,
+      marchSeconds: plans.direct.marchSeconds,
       lossMin: plans.direct.expectedLossMin,
       lossMax: plans.direct.expectedLossMax,
       lossPctLabel: plans.direct.expectedLossPctLabel,
@@ -356,6 +359,22 @@ export function EmptyTileQuickOverlay({
         ? lv * 50
         : 20;
   const canBuildPlot = tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && !plotCooldownLabel;
+  const activeSquadMembers = activeSquad
+    ? [activeSquad.commanderPgId, activeSquad.vice1PgId, activeSquad.vice2PgId]
+        .map((id) => (id ? generalById.get(id) : null))
+        .filter((g): g is PlayerGeneralEntity => Boolean(g))
+    : [];
+  const activeMinStamina =
+    activeSquadMembers.length > 0
+      ? Math.min(...activeSquadMembers.map((g) => Math.max(0, Math.min(100, g.stamina ?? 100))))
+      : 100;
+  const isLowStaminaForOccupy = Boolean(
+    !infiniteStamina &&
+      activeSquad &&
+      staminaEval &&
+      staminaEval.staminaCost > 0 &&
+      activeMinStamina < staminaEval.staminaCost
+  );
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-[30] flex flex-col items-center px-3 pb-1 md:pr-44">
@@ -811,7 +830,7 @@ export function EmptyTileQuickOverlay({
           <div className="flex flex-col gap-1.5 sm:col-span-6">
             <button
               type="button"
-              disabled={isPending || !myPlayer}
+              disabled={isPending || !myPlayer || isLowStaminaForOccupy}
               onClick={() => {
                 if (activeSquad && combatPrediction?.isWipeoutRisk && !confirmForceOccupy) {
                   soundEngine.playClick();
@@ -835,26 +854,35 @@ export function EmptyTileQuickOverlay({
               }`}
             >
               <span className="flex items-center gap-2.5">
-                {combatPrediction?.isWipeoutRisk ? (
+                {combatPrediction?.isWipeoutRisk || isLowStaminaForOccupy ? (
                   <AlertTriangle className="h-4 w-4 text-rose-200" />
                 ) : (
                   <Swords className="h-4 w-4 text-rose-200" />
                 )}
                 <span>
-                  {combatPrediction?.isWipeoutRisk
-                    ? confirmForceOccupy
-                      ? "전멸 위험 확인 · 강행 출진"
-                      : "강행 점령 (전멸 위험)"
-                    : autoRoadStepCount > 0
-                      ? "자동 도로 점령"
-                      : "점령"}
+                  {isLowStaminaForOccupy && staminaEval
+                    ? `체력 부족 (${activeMinStamina}/${staminaEval.staminaCost})`
+                    : combatPrediction?.isWipeoutRisk
+                      ? confirmForceOccupy
+                        ? "전멸 위험 확인 · 강행 출진"
+                        : "강행 점령 (전멸 위험)"
+                      : autoRoadStepCount > 0
+                        ? "자동 도로 점령"
+                        : "점령"}
                 </span>
               </span>
-              {autoRoadStepCount > 0 && (
-                <span className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
-                  {autoRoadStepCount + 1}단계
-                </span>
-              )}
+              <span className="flex items-center gap-1">
+                {autoRoadStepCount > 0 && (
+                  <span className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+                    {autoRoadStepCount + 1}단계
+                  </span>
+                )}
+                {combatPrediction && (
+                  <span className="rounded bg-black/35 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-100/90">
+                    {combatPrediction.distanceTiles}칸 · ⏱{formatMarchSecondsLabel(combatPrediction.marchSeconds)}
+                  </span>
+                )}
+              </span>
             </button>
 
             <button
@@ -868,10 +896,17 @@ export function EmptyTileQuickOverlay({
                   onOpenFullDetail();
                 }
               }}
-              className="flex items-center gap-3 rounded-[3px] border border-[#6E8096]/65 bg-gradient-to-r from-[#1C2532]/95 via-[#253142]/95 to-[#1B2330]/95 px-4 py-2.5 text-sm font-black text-[#F5EBD4] shadow hover:border-[#D4AF37]/80 hover:brightness-110 disabled:opacity-45"
+              className="flex items-center justify-between gap-2 rounded-[3px] border border-[#6E8096]/65 bg-gradient-to-r from-[#1C2532]/95 via-[#253142]/95 to-[#1B2330]/95 px-4 py-2.5 text-sm font-black text-[#F5EBD4] shadow hover:border-[#D4AF37]/80 hover:brightness-110 disabled:opacity-45"
             >
-              <Shield className="h-4 w-4 text-[#DFC186]" />
-              <span>행군</span>
+              <span className="flex items-center gap-3">
+                <Shield className="h-4 w-4 text-[#DFC186]" />
+                <span>행군</span>
+              </span>
+              {combatPrediction && (
+                <span className="rounded bg-black/35 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-200/90">
+                  {combatPrediction.distanceTiles}칸 · ⏱{formatMarchSecondsLabel(combatPrediction.marchSeconds)}
+                </span>
+              )}
             </button>
 
             <button
