@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FastForward, Flame, RotateCcw, Shield, Sparkles, Star, Volume2, VolumeX } from "lucide-react";
+import { ChevronLeft, FastForward, Flame, RotateCcw, Sparkles, Star } from "lucide-react";
 import type { GachaPullItemDto } from "@/application/use-cases/progression.use-cases";
 import type { GeneralEntity } from "@/domain/entities/game-models";
 import { GENERAL_SUMMON_QUOTES } from "@/domain/services/gacha-policy";
 import {
-  buildGachaAutoFlipSchedule,
+  resolveCardBeatTiming,
   resolvePullAgainLabel,
 } from "@/domain/services/gacha-reveal-choreography";
 import {
@@ -18,18 +18,29 @@ import { soundEngine } from "../assets/sound-engine";
 import { SeamlessCinematicPlayer } from "./SeamlessCinematicPlayer";
 
 const FACTION_ICON: Readonly<
-  Record<GeneralEntity["faction"], { src: string; label: string; badge: string }>
+  Record<GeneralEntity["faction"], { src: string; label: string; stamp: string }>
 > = {
-  WEI: { src: "/assets/ui/factions/faction-wei.svg", label: "위", badge: "from-blue-900 to-blue-950 border-blue-400/70 text-blue-200" },
-  SHU: { src: "/assets/ui/factions/faction-shu.svg", label: "촉", badge: "from-emerald-900 to-emerald-950 border-emerald-400/70 text-emerald-200" },
-  WU: { src: "/assets/ui/factions/faction-wu.svg", label: "오", badge: "from-red-900 to-red-950 border-red-400/70 text-red-200" },
-  QUN: { src: "/assets/ui/factions/faction-qun.svg", label: "군", badge: "from-purple-900 to-purple-950 border-purple-400/70 text-purple-200" },
+  WEI: {
+    src: "/assets/ui/factions/faction-wei.svg",
+    label: "위",
+    stamp: "border-[#60A5FA]/80 bg-[#172554]/90 text-[#DBEAFE]",
+  },
+  SHU: {
+    src: "/assets/ui/factions/faction-shu.svg",
+    label: "촉",
+    stamp: "border-[#34D399]/80 bg-[#064E3B]/90 text-[#D1FAE5]",
+  },
+  WU: {
+    src: "/assets/ui/factions/faction-wu.svg",
+    label: "오",
+    stamp: "border-[#F87171]/80 bg-[#7F1D1D]/90 text-[#FEE2E2]",
+  },
+  QUN: {
+    src: "/assets/ui/factions/faction-qun.svg",
+    label: "군",
+    stamp: "border-[#C084FC]/80 bg-[#4C1D95]/90 text-[#F3E8FF]",
+  },
 };
-
-const GACHA_CINEMATIC_URLS = {
-  LEGENDARY: "/assets/gacha/GACHA_LEGENDARY.mp4",
-  STANDARD: "/assets/gacha/GACHA_STANDARD.mp4",
-} as const;
 
 function getBestTroopIcon(general: GeneralEntity): string {
   const entries = Object.entries(general.aptitudes);
@@ -42,7 +53,12 @@ function getBestTroopIcon(general: GeneralEntity): string {
   return "/assets/ui/units/unit-cavalry.svg";
 }
 
-type RevealPhase = "CINEMATIC" | "CUTIN" | "BOARD";
+type CardVisualState = "HIDDEN" | "CHARGING" | "FLASHING" | "OPEN";
+
+interface ActiveCutinState {
+  readonly item: GachaPullItemDto;
+  readonly resumeNextIdx: number | null;
+}
 
 interface GachaRevealStageProps {
   readonly items: ReadonlyArray<GachaPullItemDto>;
@@ -55,10 +71,56 @@ interface GachaRevealStageProps {
   readonly onPullAgain?: () => void;
 }
 
+/** 카드 뒷면 중앙 삼국지 문양 메달리온 SVG */
+function CardBackMedallion({ glow }: { readonly glow: "NONE" | "PURPLE" | "GOLD" }) {
+  const strokeColor =
+    glow === "GOLD" ? "#FEF08A" : glow === "PURPLE" ? "#F5D0FE" : "#9E8457";
+  const ringOpacity = glow === "NONE" ? 0.52 : 0.96;
+
+  return (
+    <svg
+      viewBox="0 0 120 120"
+      className={`h-16 w-16 transition-all duration-200 sm:h-20 sm:w-20 ${
+        glow === "GOLD"
+          ? "animate-gacha-seal-ignite drop-shadow-[0_0_22px_rgba(250,204,21,0.98)]"
+          : glow === "PURPLE"
+            ? "animate-gacha-seal-ignite drop-shadow-[0_0_20px_rgba(217,70,239,0.95)]"
+            : "opacity-75"
+      }`}
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle
+        cx="60"
+        cy="60"
+        r="42"
+        stroke={strokeColor}
+        strokeWidth="1.5"
+        strokeDasharray="6 4"
+        opacity={ringOpacity}
+      />
+      <circle cx="60" cy="60" r="30" stroke={strokeColor} strokeWidth="2" opacity={ringOpacity} />
+      <path
+        d="M60 18 C72 28, 78 40, 68 50 C82 48, 92 58, 86 72 C78 66, 68 68, 66 80 C72 90, 62 102, 50 96 C54 84, 48 74, 36 74 C26 74, 22 62, 30 52 C40 56, 48 50, 48 38 C46 26, 52 20, 60 18 Z"
+        stroke={strokeColor}
+        strokeWidth="2.2"
+        fill={glow === "GOLD" ? "rgba(250,204,21,0.35)" : glow === "PURPLE" ? "rgba(217,70,239,0.32)" : "rgba(158,132,87,0.12)"}
+      />
+      <circle cx="60" cy="60" r="9" stroke={strokeColor} strokeWidth="2" />
+      <circle
+        cx="60"
+        cy="60"
+        r="4"
+        fill={strokeColor}
+      />
+    </svg>
+  );
+}
+
 /**
- * AAA 3D 시네마틱 주점 등용 연출 스테이지 v2
- * - SVG 봉인/유성/균열 전면 폐기 → Google Flow 3D CGI 소환 시네마틱 + 클래식 오케스트라 사운드
- * - 원본 풀프레임 무크롭(scale-100) + 듀얼버퍼 SeamlessCinematicPlayer로 크기 점프·깜빡임 0px
+ * 《삼국지: 난세격전》 스타일 테이블탑 즉시 순차 공개 등용 스테이지
+ * - 모집 클릭 즉시 따뜻한 등불 테이블탑에 뒷면 카드 전개 → 좌→우 도미노 순차 공개
+ * - 3★ 경쾌한 즉시 플립 / 4★ 보라 문양 점화 → 보라 광벽 플래시 / 5★ 황금 문양 점화 → 황금 화염광벽 → 신규 5★ 풀스크린 강림 컷인 후 자동 재개
  */
 export function GachaRevealStage({
   items,
@@ -70,275 +132,302 @@ export function GachaRevealStage({
   remainToPity,
   onPullAgain,
 }: GachaRevealStageProps) {
-  const maxRarity = useMemo(() => Math.max(...items.map((i) => i.general.rarity), 3), [items]);
-  const hasFiveStar = maxRarity >= 5;
-  const fiveStarItems = useMemo(() => items.filter((i) => i.general.rarity >= 5), [items]);
+  const firstFiveStarIdx = useMemo(
+    () => items.findIndex((it) => it.general.rarity >= 5),
+    [items]
+  );
+  const hasFiveStar = firstFiveStarIdx >= 0;
 
-  const [phase, setPhase] = useState<RevealPhase>(() => {
-    if (fastMode) return "BOARD";
-    if (typeof window !== "undefined" && !hasFiveStar) {
-      try {
-        const raw = window.localStorage.getItem("posmul_slg_ui_options_v1");
-        if (raw && (JSON.parse(raw) as { autoSkipWeakAnim?: boolean }).autoSkipWeakAnim) {
-          return "BOARD";
-        }
-      } catch {
-        // 기본값 유지
-      }
-    }
-    return "CINEMATIC";
-  });
-
-  const [cutinIdx, setCutinIdx] = useState(0);
-  const [flipped, setFlipped] = useState<boolean[]>(() => items.map(() => false));
-  const flippedRef = useRef<boolean[]>(flipped);
+  const [cardStates, setCardStates] = useState<CardVisualState[]>(() =>
+    items.map(() => "HIDDEN")
+  );
+  const [fakeOutPurpleIdx, setFakeOutPurpleIdx] = useState<number | null>(null);
   const [burstMap, setBurstMap] = useState<Readonly<Record<number, number>>>({});
   const [boardShake, setBoardShake] = useState(false);
-  const [boardCutin, setBoardCutin] = useState<GachaPullItemDto | null>(null);
-  const [videoMuted, setVideoMuted] = useState<boolean>(() => soundEngine.isMuted());
-  const [fakeOutStage, setFakeOutStage] = useState<"PURPLE" | "REVERSAL" | "NONE">(
-    forceFakeOut && hasFiveStar ? "PURPLE" : "NONE"
-  );
-  const summonVideoRef = useRef<HTMLVideoElement | null>(null);
-  const autoFlipTimersRef = useRef<number[]>([]);
+  const [cursorIdx, setCursorIdx] = useState<number>(0);
+  const [pausedByCutin, setPausedByCutin] = useState(false);
+  const [activeCutin, setActiveCutin] = useState<ActiveCutinState | null>(null);
 
-  const clearAutoFlipTimers = useCallback(() => {
-    for (const id of autoFlipTimersRef.current) {
+  const timersRef = useRef<number[]>([]);
+  const cardStatesRef = useRef<CardVisualState[]>(cardStates);
+
+  useEffect(() => {
+    cardStatesRef.current = cardStates;
+  }, [cardStates]);
+
+  const clearAllTimers = useCallback(() => {
+    for (const id of timersRef.current) {
       window.clearTimeout(id);
     }
-    autoFlipTimersRef.current = [];
+    timersRef.current = [];
   }, []);
 
-  useEffect(() => {
-    flippedRef.current = flipped;
-  }, [flipped]);
+  const scheduleTimer = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(fn, ms);
+    timersRef.current.push(id);
+    return id;
+  }, []);
 
-  const advanceFromCinematic = useCallback(() => {
-    if (fiveStarItems.length > 0) {
-      setCutinIdx(0);
-      setPhase("CUTIN");
-      soundEngine.playFanfare(true);
-      soundEngine.playTreasureDrop();
-    } else {
-      setPhase("BOARD");
-      soundEngine.playLevelupChime();
+  const setCardStateAt = useCallback((idx: number, nextState: CardVisualState) => {
+    setCardStates((prev) => {
+      if (prev[idx] === nextState) return prev;
+      const copy = [...prev];
+      copy[idx] = nextState;
+      cardStatesRef.current = copy;
+      return copy;
+    });
+  }, []);
+
+  const triggerShake = useCallback(() => {
+    setBoardShake(true);
+    scheduleTimer(() => setBoardShake(false), 420);
+  }, [scheduleTimer]);
+
+  const allOpen = useMemo(
+    () => cardStates.length > 0 && cardStates.every((s) => s === "OPEN"),
+    [cardStates]
+  );
+
+  // 좌→우 순차 테이블탑 도미노 공개 코레오그래피
+  useEffect(() => {
+    if (pausedByCutin) return;
+    if (cursorIdx >= items.length) return;
+    if (cardStatesRef.current[cursorIdx] === "OPEN") {
+      setCursorIdx((prev) => prev + 1);
+      return;
     }
-  }, [fiveStarItems.length]);
 
-  // 역전(Fake-out) 연출: 1.15초 보라빛 페이크 → 강진 + 황금 균열 섬광 + 성벽 파쇄음!
-  useEffect(() => {
-    if (phase !== "CINEMATIC" || fakeOutStage !== "PURPLE") return;
-    const t = window.setTimeout(() => {
-      setFakeOutStage("REVERSAL");
-      if (!soundEngine.isMuted()) {
-        soundEngine.playWallBreach();
+    const item = items[cursorIdx];
+    if (!item) return;
+
+    const rarity = item.general.rarity;
+    const isFakeOutTarget = Boolean(forceFakeOut && cursorIdx === firstFiveStarIdx);
+    const timing = resolveCardBeatTiming({
+      rarity,
+      isDuplicate: item.isDuplicate,
+      isSimulation,
+      fastMode,
+      batchSize: items.length,
+      isFakeOutTarget,
+    });
+
+    const leadInMs = cursorIdx === 0 ? (fastMode ? 110 : 230) : 0;
+
+    const startCardSequence = () => {
+      // 3★: 지체 없이 경쾌하게 즉시 공개
+      if (timing.chargeMs === 0 && timing.flashMs === 0) {
+        setCardStateAt(cursorIdx, "OPEN");
+        soundEngine.playClick();
+        scheduleTimer(() => {
+          setCursorIdx(cursorIdx + 1);
+        }, timing.postOpenGapMs);
+        return;
+      }
+
+      // 4★ / 5★: 뒷면 문양 점화 (CHARGING)
+      setCardStateAt(cursorIdx, "CHARGING");
+      if (isFakeOutTarget) {
+        setFakeOutPurpleIdx(cursorIdx);
+        scheduleTimer(() => {
+          setFakeOutPurpleIdx(null);
+          if (!soundEngine.isMuted()) {
+            soundEngine.playWallBreach();
+            soundEngine.playWarDrum();
+          }
+          triggerShake();
+        }, Math.round(timing.chargeMs * 0.52));
+      } else if (rarity >= 5 && !soundEngine.isMuted()) {
         soundEngine.playWarDrum();
       }
-    }, 1150);
-    return () => window.clearTimeout(t);
-  }, [phase, fakeOutStage]);
 
-  // 소환 시네마틱 시작 시 메인 BGM 자동 덕킹 + 전고 임팩트 + 네이티브 오케스트라 오디오 재생
-  useEffect(() => {
-    if (phase !== "CINEMATIC") {
-      soundEngine.setCinematicDucking(false);
-      return;
-    }
-    soundEngine.setCinematicDucking(true);
-    if (!soundEngine.isMuted() && hasFiveStar && fakeOutStage === "NONE") {
-      soundEngine.playWarDrum();
-    }
-    const v = summonVideoRef.current;
-    if (!v) return;
-    v.muted = soundEngine.isMuted();
-    setVideoMuted(v.muted);
-    v.currentTime = 0;
-    const p = v.play();
-    if (p) {
-      p.catch(() => {
-        v.muted = true;
-        setVideoMuted(true);
-        void v.play().catch(() => advanceFromCinematic());
-        if (!soundEngine.isMuted()) {
-          soundEngine.playGachaSummonEpic();
-        }
-      });
-    }
-    return () => {
-      soundEngine.setCinematicDucking(false);
-      soundEngine.stopGachaPreview();
-    };
-  }, [phase, advanceFromCinematic, hasFiveStar, fakeOutStage]);
-
-  const triggerCardBurst = useCallback((idx: number, isFiveStar: boolean) => {
-    const stamp = Date.now();
-    setBurstMap((prev) => ({ ...prev, [idx]: stamp }));
-    if (isFiveStar) {
-      setBoardShake(true);
-      const shakeId = window.setTimeout(() => setBoardShake(false), 420);
-      autoFlipTimersRef.current.push(shakeId);
-    }
-  }, []);
-
-  // BOARD 진입 시 영웅패 자동 순차 뒤집기 (도미노 연출 + 4★/5★ 텐션 템포 & 섬광·사운드)
-  useEffect(() => {
-    if (phase !== "BOARD") return;
-    if (flippedRef.current.every(Boolean)) return;
-    clearAutoFlipTimers();
-    const schedule = buildGachaAutoFlipSchedule(
-      items.map((it) => it.general.rarity),
-      { fastMode }
-    );
-    for (const step of schedule) {
-      if (flippedRef.current[step.index]) continue;
-      const tid = window.setTimeout(() => {
-        if (flippedRef.current[step.index]) return;
-        const next = flippedRef.current.map((v, i) => (i === step.index ? true : v));
-        flippedRef.current = next;
-        setFlipped(next);
-        triggerCardBurst(step.index, step.impact === "LEGENDARY");
-        if (step.impact === "LEGENDARY") {
+      // 카드 전면 빛벽 폭발 (FLASHING)
+      scheduleTimer(() => {
+        setFakeOutPurpleIdx(null);
+        setCardStateAt(cursorIdx, "FLASHING");
+        if (rarity >= 5) {
+          triggerShake();
           soundEngine.playFanfare(true);
           soundEngine.playTreasureDrop();
-        } else if (step.impact === "EPIC") {
-          soundEngine.playLevelupChime();
         } else {
-          soundEngine.playClick();
+          soundEngine.playLevelupChime();
         }
-      }, step.delayMs);
-      autoFlipTimersRef.current.push(tid);
-    }
-    return () => clearAutoFlipTimers();
-  }, [phase, items, fastMode, clearAutoFlipTimers, triggerCardBurst]);
 
-  const skipToBoard = useCallback(() => {
-    clearAutoFlipTimers();
-    soundEngine.stopGachaPreview();
-    soundEngine.setCinematicDucking(false);
-    const allOpen = items.map(() => true);
-    flippedRef.current = allOpen;
-    setFlipped(allOpen);
-    setPhase("BOARD");
-    if (hasFiveStar) {
-      soundEngine.playFanfare(true);
-    } else {
-      soundEngine.playLevelupChime();
-    }
-  }, [clearAutoFlipTimers, items, hasFiveStar]);
+        // 카드 공개 (OPEN) + 5★ 신규/시뮬은 풀스크린 강림 컷인으로 일시 정지
+        scheduleTimer(() => {
+          setCardStateAt(cursorIdx, "OPEN");
+          setBurstMap((prev) => ({ ...prev, [cursorIdx]: Date.now() }));
 
-  const handleNextCutin = useCallback(() => {
-    if (cutinIdx + 1 < fiveStarItems.length) {
-      setCutinIdx((v) => v + 1);
-      soundEngine.playFanfare(true);
-      soundEngine.playTreasureDrop();
-    } else {
-      setPhase("BOARD");
-    }
-  }, [cutinIdx, fiveStarItems.length]);
+          if (timing.interruptForCutin) {
+            setPausedByCutin(true);
+            setActiveCutin({ item, resumeNextIdx: cursorIdx + 1 });
+          } else {
+            scheduleTimer(() => {
+              setCursorIdx(cursorIdx + 1);
+            }, timing.postOpenGapMs);
+          }
+        }, timing.flashMs);
+      }, timing.chargeMs);
+    };
 
-  const flipCard = (idx: number) => {
-    if (flippedRef.current[idx]) {
-      const target = items[idx];
-      if (target && target.general.rarity >= 5) {
-        setBoardCutin(target);
-        soundEngine.playFanfare(true);
-      }
-      return;
-    }
-    const item = items[idx];
-    if (!item) return;
-    const next = flippedRef.current.map((v, i) => (i === idx ? true : v));
-    flippedRef.current = next;
-    setFlipped(next);
-    triggerCardBurst(idx, item.general.rarity >= 5);
-    if (item.general.rarity >= 5) {
-      soundEngine.playFanfare(true);
-      soundEngine.playTreasureDrop();
-      setBoardCutin(item);
-    } else if (item.general.rarity === 4) {
-      soundEngine.playLevelupChime();
+    if (leadInMs > 0) {
+      scheduleTimer(startCardSequence, leadInMs);
     } else {
-      soundEngine.playClick();
+      startCardSequence();
     }
-  };
+
+    return () => clearAllTimers();
+  }, [
+    cursorIdx,
+    pausedByCutin,
+    items,
+    forceFakeOut,
+    firstFiveStarIdx,
+    isSimulation,
+    fastMode,
+    setCardStateAt,
+    scheduleTimer,
+    clearAllTimers,
+    triggerShake,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      clearAllTimers();
+      soundEngine.stopGachaPreview();
+      soundEngine.setCinematicDucking(false);
+    };
+  }, [clearAllTimers]);
+
+  const closeCutin = useCallback(() => {
+    const resumeIdx = activeCutin?.resumeNextIdx ?? null;
+    setActiveCutin(null);
+    setPausedByCutin(false);
+    if (resumeIdx !== null) {
+      setCursorIdx(resumeIdx);
+    }
+  }, [activeCutin]);
 
   const revealAll = useCallback(() => {
-    clearAutoFlipTimers();
-    const allOpen = items.map(() => true);
-    flippedRef.current = allOpen;
-    setFlipped(allOpen);
+    clearAllTimers();
+    setFakeOutPurpleIdx(null);
+    setActiveCutin(null);
+    setPausedByCutin(false);
+    const openStates: CardVisualState[] = items.map(() => "OPEN");
+    cardStatesRef.current = openStates;
+    setCardStates(openStates);
+    setCursorIdx(items.length);
     if (hasFiveStar) {
-      soundEngine.playWallBreach();
+      triggerShake();
       soundEngine.playFanfare(true);
     } else {
       soundEngine.playLevelupChime();
     }
-  }, [clearAutoFlipTimers, items, hasFiveStar]);
+  }, [clearAllTimers, items, hasFiveStar, triggerShake]);
 
-  // Space / Enter 키로 시네마틱·컷인·자동 공개 즉시 진행
+  // Space / Enter 키로 컷인 닫기 또는 즉시 전체 공개
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== " " && e.key !== "Enter") return;
       e.preventDefault();
-      if (phase === "CINEMATIC") {
-        advanceFromCinematic();
-      } else if (phase === "CUTIN") {
-        handleNextCutin();
-      } else if (boardCutin) {
-        setBoardCutin(null);
-      } else if (!flippedRef.current.every(Boolean)) {
+      if (activeCutin) {
+        closeCutin();
+      } else if (!allOpen) {
         revealAll();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [phase, boardCutin, advanceFromCinematic, handleNextCutin, revealAll]);
+  }, [activeCutin, allOpen, closeCutin, revealAll]);
 
-  const activeCutin: GachaPullItemDto | null =
-    phase === "CUTIN" ? (fiveStarItems[cutinIdx] ?? null) : boardCutin;
+  const handleCardClick = (idx: number) => {
+    const state = cardStates[idx];
+    const item = items[idx];
+    if (!item) return;
 
-  const summonVideoUrl =
-    fakeOutStage === "PURPLE"
-      ? GACHA_CINEMATIC_URLS.STANDARD
-      : hasFiveStar
-        ? GACHA_CINEMATIC_URLS.LEGENDARY
-        : GACHA_CINEMATIC_URLS.STANDARD;
+    if (state !== "OPEN") {
+      revealAll();
+      return;
+    }
+
+    if (item.general.rarity >= 5) {
+      soundEngine.playFanfare(true);
+      setActiveCutin({ item, resumeNextIdx: null });
+    }
+  };
+
+  const fiveStarCount = useMemo(
+    () => items.filter((i) => i.general.rarity >= 5).length,
+    [items]
+  );
 
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col items-center justify-center overflow-hidden bg-[#05070B]">
-      {/* 상단 고정 스킵 / 닫기 바 */}
-      <div className="absolute left-0 right-0 top-0 z-40 flex items-center justify-between px-5 py-4">
-        <div className="flex items-center gap-2">
-          <span className="rounded border border-amber-400/45 bg-black/70 px-2.5 py-1 text-[11px] font-bold tracking-wider text-amber-200 backdrop-blur-xs">
-            {isSimulation ? "시뮬레이션 소환" : "천명 명장 등용"}
-          </span>
+    <div
+      className="fixed inset-0 z-[70] flex flex-col justify-between overflow-hidden text-stone-100 select-none"
+      style={{
+        background:
+          "radial-gradient(ellipse at 50% 45%, #463727 0%, #2B2117 38%, #16110C 74%, #0B0806 100%)",
+      }}
+    >
+      {/* 따뜻한 테이블탑 미세 격자/양피지 광원 + 하단 고전 동전 장식 */}
+      <div
+        className="pointer-events-none absolute inset-0 opacity-35"
+        style={{
+          backgroundImage:
+            "radial-gradient(circle at 50% 44%, rgba(251,191,36,0.16) 0%, transparent 56%)",
+        }}
+      />
+      <div className="pointer-events-none absolute bottom-16 right-[14%] hidden opacity-40 sm:block" aria-hidden="true">
+        <div className="relative h-14 w-28">
+          <div className="absolute left-0 top-3 h-7 w-7 rounded-full border-2 border-[#B89763] bg-[#5C472D]/80 shadow-lg">
+            <div className="mx-auto mt-[7px] h-2.5 w-2.5 border border-[#B89763] bg-[#1A130D]" />
+          </div>
+          <div className="absolute left-6 top-5 h-7 w-7 rounded-full border-2 border-[#C8A76E] bg-[#6B5335]/85 shadow-lg">
+            <div className="mx-auto mt-[7px] h-2.5 w-2.5 border border-[#C8A76E] bg-[#1A130D]" />
+          </div>
+          <div className="absolute left-16 top-1 h-7 w-7 rounded-full border-2 border-[#A68754] bg-[#4F3D26]/75 shadow-lg">
+            <div className="mx-auto mt-[7px] h-2.5 w-2.5 border border-[#A68754] bg-[#1A130D]" />
+          </div>
+        </div>
+      </div>
+
+      {/* 상단 바: 좌측 ‹ 모집 결과 / 우측 스킵·닫기 */}
+      <header className="relative z-30 flex items-center justify-between px-4 py-3.5 sm:px-7 sm:py-4">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.stopGachaPreview();
+              soundEngine.setCinematicDucking(false);
+              onDone();
+            }}
+            className="inline-flex items-center gap-1.5 text-base font-black tracking-wide text-[#F7EBD2] transition hover:text-amber-200 sm:text-lg"
+          >
+            <ChevronLeft className="h-5 w-5 text-[#D4B37B]" />
+            모집 결과
+          </button>
+          {isSimulation && (
+            <span className="rounded border border-amber-400/45 bg-black/50 px-2 py-0.5 text-[10.5px] font-bold text-amber-200">
+              체험 소환
+            </span>
+          )}
           {triggeredPity && (
-            <span className="rounded bg-amber-500/35 px-2 py-1 text-[11px] font-black text-amber-200">
+            <span className="rounded border border-amber-300/75 bg-amber-500/25 px-2 py-0.5 text-[10.5px] font-black text-amber-200">
               ★ 천장 확정
             </span>
           )}
-        </div>
-        <div className="flex items-center gap-2">
-          {phase === "CINEMATIC" && (
-            <button
-              type="button"
-              onClick={() => {
-                const v = summonVideoRef.current;
-                const next = !videoMuted;
-                setVideoMuted(next);
-                if (v) v.muted = next;
-              }}
-              className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-black/70 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-950/80"
-            >
-              {videoMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-              {videoMuted ? "오케스트라 켜기" : "사운드 ON"}
-            </button>
+          {allOpen && fiveStarCount >= 2 && (
+            <span className="rounded-full border border-amber-300 bg-gradient-to-r from-amber-600 to-rose-600 px-2.5 py-0.5 text-[11px] font-black text-white shadow-[0_0_16px_rgba(251,191,36,0.7)]">
+              🔥 5★ {fiveStarCount}장 동시 강림
+            </span>
           )}
-          {phase !== "BOARD" && (
+        </div>
+
+        <div className="flex items-center gap-2">
+          {!allOpen && (
             <button
               type="button"
-              onClick={skipToBoard}
-              className="inline-flex items-center gap-1 rounded-full border border-slate-500/50 bg-black/70 px-3.5 py-1.5 text-xs font-bold text-slate-200 hover:border-amber-400 hover:text-amber-200"
+              onClick={revealAll}
+              className="inline-flex items-center gap-1 rounded-full border border-[#C8A76E]/60 bg-black/55 px-3.5 py-1.5 text-xs font-bold text-[#F5DFB0] transition hover:border-amber-300 hover:bg-amber-950/60"
             >
               <FastForward className="h-3.5 w-3.5" />
               스킵
@@ -351,95 +440,249 @@ export function GachaRevealStage({
               soundEngine.setCinematicDucking(false);
               onDone();
             }}
-            className="rounded-full border border-slate-600/60 bg-black/70 px-3.5 py-1.5 text-xs font-semibold text-slate-300 hover:text-white"
+            className="rounded-full border border-stone-600/70 bg-black/55 px-3.5 py-1.5 text-xs font-semibold text-stone-300 transition hover:text-white"
           >
             닫기
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* ============================================================
-          PHASE 1: Google Flow 3D CGI 천명 소환 시네마틱 + 보라→황금 역전 연출
-         ============================================================ */}
-      {phase === "CINEMATIC" && (
+      {/* 중앙: 테이블탑 영웅패 그리드 (1연 / 5연 / 20연) */}
+      <main
+        className={`relative z-20 mx-auto flex w-full max-w-[1060px] flex-1 flex-col items-center justify-center px-4 py-2 ${
+          boardShake ? "animate-gacha-shake-hard" : ""
+        }`}
+      >
         <div
-          onClick={advanceFromCinematic}
-          className={`relative flex h-full w-full cursor-pointer items-center justify-center overflow-hidden bg-black ${
-            fakeOutStage === "REVERSAL"
-              ? "animate-gacha-shake-hard"
-              : hasFiveStar && fakeOutStage === "NONE"
-                ? "animate-gacha-shake-soft"
-                : ""
+          className={`grid w-full items-stretch gap-3 sm:gap-4 ${
+            items.length === 1
+              ? "mx-auto max-w-[240px] grid-cols-1"
+              : items.length > 5
+                ? "max-h-[64vh] grid-cols-2 overflow-y-auto px-1.5 py-2 sm:grid-cols-5"
+                : "grid-cols-2 sm:grid-cols-5"
           }`}
         >
-          {/* 영화 레터박스 */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-10 bg-gradient-to-b from-black to-transparent" />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-24 bg-gradient-to-t from-black via-black/60 to-transparent" />
+          {items.map((item, idx) => {
+            const state = cardStates[idx] ?? "HIDDEN";
+            const isOpen = state === "OPEN";
+            const isCharging = state === "CHARGING";
+            const isFlashing = state === "FLASHING";
+            const is5 = item.general.rarity >= 5;
+            const is4 = item.general.rarity === 4;
+            const isPurpleFakeOut = fakeOutPurpleIdx === idx;
+            const imgUrl = resolveGeneralPortraitUrl(item.general);
+            const fac = FACTION_ICON[item.general.faction];
 
-          {/* 역전 페이크아웃 보라빛 장막 → 황금 섬광 파쇄 */}
-          {fakeOutStage === "PURPLE" && (
-            <div className="pointer-events-none absolute inset-0 z-10 bg-radial from-purple-600/25 via-purple-950/20 to-black/50 transition-opacity duration-500" />
-          )}
-          {fakeOutStage === "REVERSAL" && (
-            <>
-              <div className="animate-flash-burst pointer-events-none absolute inset-0 z-30 bg-gradient-to-r from-amber-200/80 via-yellow-100/95 to-amber-300/80" />
-              <div className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(circle_at_center,rgba(251,191,36,0.38)_0%,rgba(245,158,11,0.12)_45%,transparent_75%)]" />
-            </>
-          )}
+            const medallionGlow: "NONE" | "PURPLE" | "GOLD" = isCharging
+              ? isPurpleFakeOut || is4
+                ? "PURPLE"
+                : is5
+                  ? "GOLD"
+                  : "NONE"
+              : "NONE";
 
-          {/* 3D 시네마틱 영상 (원본 풀프레임 무크롭 유지) */}
-          <video
-            ref={summonVideoRef}
-            src={summonVideoUrl}
-            autoPlay
-            playsInline
-            preload="auto"
-            muted={videoMuted}
-            onEnded={advanceFromCinematic}
-            onError={advanceFromCinematic}
-            className={`h-full max-h-[92vh] w-auto max-w-full rounded-sm object-contain transition-shadow duration-300 ${
-              fakeOutStage === "PURPLE"
-                ? "shadow-[0_0_110px_rgba(168,85,247,0.45)]"
-                : "shadow-[0_0_120px_rgba(245,158,11,0.42)]"
-            }`}
-          />
+            return (
+              <button
+                key={`${item.general.id}-${idx}`}
+                type="button"
+                onClick={() => handleCardClick(idx)}
+                style={{ animationDelay: `${Math.min(idx, 5) * 45}ms` }}
+                className="animate-card-deal perspective-1000 group relative block aspect-[2/3] w-full text-left focus:outline-none sm:aspect-[3/4.3]"
+              >
+                {/* FLASHING 단계: 카드 전체를 덮는 보라빛 / 황금 화염 광벽 */}
+                {isFlashing && (
+                  <div
+                    className={`pointer-events-none absolute -inset-1 z-30 rounded-xl ${
+                      is5
+                        ? "animate-gacha-gold-blaze border-2 border-yellow-100 bg-gradient-to-b from-[#FFFCE0] via-[#FDE047] to-[#F59E0B] shadow-[0_0_70px_rgba(250,204,21,0.98),inset_0_0_32px_rgba(255,255,255,0.9)]"
+                        : "animate-gacha-gold-blaze border-2 border-fuchsia-100 bg-gradient-to-b from-[#FDF4FF] via-[#F0ABFC] to-[#C026D3] shadow-[0_0_55px_rgba(217,70,239,0.95),inset_0_0_28px_rgba(255,255,255,0.85)]"
+                    }`}
+                  />
+                )}
 
-          <div className="pointer-events-none absolute bottom-7 inset-x-0 z-30 flex flex-col items-center text-center">
-            {fakeOutStage === "REVERSAL" && (
-              <span className="mb-1.5 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-500/30 px-3 py-0.5 text-xs font-black tracking-widest text-amber-100 shadow-[0_0_20px_rgba(251,191,36,0.8)]">
-                ⚡ 천명 역전! 5★ 강림!
-              </span>
-            )}
-            <p
-              className={`font-serif text-lg font-black tracking-[0.26em] drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)] sm:text-xl ${
-                fakeOutStage === "PURPLE" ? "text-purple-200" : "text-[#FFF4D1]"
-              }`}
-            >
-              {fakeOutStage === "PURPLE"
-                ? "보라빛 기운이 감돈다..."
-                : fakeOutStage === "REVERSAL"
-                  ? "★ 황금빛으로 천명이 뒤집힌다 ★"
-                  : hasFiveStar
-                    ? "★ 천명이 황금빛으로 강림한다 ★"
-                    : "천명의 별빛이 내려온다..."}
-            </p>
-            <p className="mt-1 text-[11px] font-semibold text-amber-200/80">
-              클릭하여 즉시 공개
-            </p>
-          </div>
+                <div
+                  className={`preserve-3d relative h-full w-full transition-transform duration-300 ease-out ${
+                    isOpen ? "rotate-y-180" : ""
+                  }`}
+                >
+                  {/* 뒷면: 스포일러 없는 고전 암청동 카드백 + 점화 시 문양 광원 */}
+                  <div
+                    className={`backface-hidden absolute inset-0 flex items-center justify-center overflow-hidden rounded-lg border bg-gradient-to-b from-[#2A231C] via-[#1E1914] to-[#15110D] shadow-[0_14px_30px_rgba(0,0,0,0.68)] transition-all duration-200 ${
+                      medallionGlow === "GOLD"
+                        ? "border-amber-300 shadow-[0_0_42px_rgba(250,204,21,0.85)]"
+                        : medallionGlow === "PURPLE"
+                          ? "border-fuchsia-400 shadow-[0_0_36px_rgba(217,70,239,0.75)]"
+                          : "border-[#5E4D36]/80"
+                    }`}
+                  >
+                    {/* 내부 이중 금선 프레임 */}
+                    <div
+                      className={`pointer-events-none absolute inset-2 rounded border ${
+                        medallionGlow === "GOLD"
+                          ? "border-amber-200/80"
+                          : medallionGlow === "PURPLE"
+                            ? "border-fuchsia-300/75"
+                            : "border-[#7A6444]/40"
+                      }`}
+                    />
+                    {/* 점화 시 중앙 방사형 빛무리 */}
+                    {medallionGlow !== "NONE" && (
+                      <div
+                        className="pointer-events-none absolute inset-0"
+                        style={{
+                          background:
+                            medallionGlow === "GOLD"
+                              ? "radial-gradient(circle at center, rgba(254,240,138,0.65) 0%, rgba(245,158,11,0.28) 45%, transparent 76%)"
+                              : "radial-gradient(circle at center, rgba(245,208,254,0.62) 0%, rgba(192,38,211,0.26) 45%, transparent 76%)",
+                        }}
+                      />
+                    )}
+                    <CardBackMedallion glow={medallionGlow} />
+                  </div>
+
+                  {/* 앞면: 깔끔한 풀블리드 초상 + 세력 인장 + 등급 광원 테두리 */}
+                  <div
+                    className={`backface-hidden rotate-y-180 absolute inset-0 overflow-hidden rounded-lg bg-[#16120E] transition-shadow ${
+                      is5
+                        ? "border-[2.5px] border-[#FDE047] shadow-[0_0_34px_rgba(250,204,21,0.88),0_12px_28px_rgba(0,0,0,0.7)] group-hover:shadow-[0_0_46px_rgba(250,204,21,1)]"
+                        : is4
+                          ? "border-2 border-[#E879F9] shadow-[0_0_24px_rgba(217,70,239,0.75),0_10px_24px_rgba(0,0,0,0.65)]"
+                          : "border border-[#7E715C]/80 shadow-[0_10px_24px_rgba(0,0,0,0.65)]"
+                    }`}
+                  >
+                    {/* 오픈 직후 잔광 플래시 */}
+                    {burstMap[idx] && (is5 || is4) && (
+                      <div
+                        key={burstMap[idx]}
+                        className={`animate-gacha-flip-burst pointer-events-none absolute inset-0 z-20 ${
+                          is5
+                            ? "bg-gradient-to-tr from-amber-300/80 via-yellow-100/95 to-amber-400/75"
+                            : "bg-gradient-to-tr from-fuchsia-400/60 via-pink-100/75 to-purple-400/55"
+                        }`}
+                      />
+                    )}
+
+                    {imgUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={imgUrl}
+                        alt={item.general.name}
+                        className="h-full w-full object-cover object-top"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center bg-stone-900 font-serif text-2xl font-black text-amber-200">
+                        {item.general.name}
+                      </div>
+                    )}
+
+                    {/* 하단 어두운 그라데이션 스크림 */}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/95 via-black/60 to-transparent" />
+
+                    {/* 좌상단 소형 세력 인장 */}
+                    <span
+                      className={`absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-[3px] border font-serif text-[11px] font-black shadow ${fac.stamp}`}
+                    >
+                      {fac.label}
+                    </span>
+
+                    {/* 우상단 5★ 전용 미세 별표 / 신규 표시 */}
+                    {is5 && (
+                      <span className="absolute right-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-[3px] border border-amber-300/80 bg-black/75 px-1.5 py-0.5 text-[9.5px] font-black text-amber-300 shadow">
+                        <Star className="h-2.5 w-2.5 fill-amber-300" />
+                        {!item.isDuplicate ? "NEW" : "5★"}
+                      </span>
+                    )}
+
+                    {/* 중복 돌파 스탬프 (얼굴을 가리지 않는 하단 중앙 배치) */}
+                    {item.isDuplicate && !isSimulation && (
+                      <div className="pointer-events-none absolute inset-x-0 bottom-12 flex justify-center">
+                        <span className="rounded bg-black/72 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-amber-200/95 ring-1 ring-amber-400/35 backdrop-blur-[2px]">
+                          돌파 완료 · ★+1
+                        </span>
+                      </div>
+                    )}
+
+                    {/* 하단 중앙 무장 이름 */}
+                    <div className="absolute inset-x-0 bottom-0 px-2 pb-2.5 pt-4 text-center">
+                      <p
+                        className={`truncate font-serif text-sm font-black tracking-wide drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] sm:text-base ${
+                          is5
+                            ? "text-[#FEF08A]"
+                            : is4
+                              ? "text-[#FAE8FF]"
+                              : "text-[#F7EFE0]"
+                        }`}
+                      >
+                        {item.general.name}
+                      </p>
+                      <p className="truncate text-[10px] font-medium text-stone-300/85">
+                        {item.general.skillName}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
         </div>
-      )}
+      </main>
 
-      {/* ============================================================
-          PHASE 2: 5★ 명장 3:4 AAA 풀스크린 강림 컷인 (후광 선버스트 + 섬광 + NEW/천장 인장)
-         ============================================================ */}
+      {/* 하단 액션 바: 공개 완료 시 확인 / 다시 모집 + 천장 카운트 */}
+      <footer className="relative z-30 flex min-h-[112px] flex-col items-center justify-center px-4 pb-5 pt-2">
+        {allOpen ? (
+          <div className="animate-gacha-action-reveal flex flex-col items-center gap-2.5">
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.stopGachaPreview();
+                  soundEngine.setCinematicDucking(false);
+                  onDone();
+                }}
+                className="min-w-[144px] rounded border border-[#A8926E]/75 bg-gradient-to-b from-[#E5DEC9] to-[#C8BEA5] px-6 py-2.5 text-sm font-black text-[#2A2116] shadow-[0_6px_18px_rgba(0,0,0,0.5)] transition hover:brightness-105 active:scale-[0.98]"
+              >
+                확인
+              </button>
+              {onPullAgain && (
+                <button
+                  type="button"
+                  onClick={onPullAgain}
+                  className="inline-flex min-w-[172px] items-center justify-center gap-1.5 rounded border border-[#FDE68A] bg-gradient-to-b from-[#F5D37E] via-[#D9A74A] to-[#B6822A] px-6 py-2.5 text-sm font-black text-[#1E1408] shadow-[0_6px_22px_rgba(217,167,74,0.45)] transition hover:brightness-110 active:scale-[0.98]"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  {resolvePullAgainLabel(items.length)}
+                </button>
+              )}
+            </div>
+            {typeof remainToPity === "number" ? (
+              <p className="text-xs font-semibold tracking-wide text-[#D6C5A5]/90">
+                <span className="font-black text-[#FDE047]">{remainToPity}회</span> 추가 모집 시 5★ 전설 무장 확정 획득
+                {hasFiveStar && " · 5★ 카드 클릭 시 강림 연출 다시 보기"}
+              </p>
+            ) : hasFiveStar ? (
+              <p className="text-xs font-medium text-[#D6C5A5]/80">
+                5★ 무장 카드를 클릭하면 강림 컷인을 다시 볼 수 있습니다
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={revealAll}
+            className="text-xs font-semibold tracking-wider text-[#D6C5A5]/75 transition hover:text-amber-200"
+          >
+            영웅패 순차 공개 중... · 화면 클릭 또는 Space로 즉시 공개
+          </button>
+        )}
+      </footer>
+
+      {/* 5★ 명장 강림 풀스크린 컷인 (도미노 도중 5★ 등장 시 일시 정지 → 닫으면 다음 카드 자동 재개) */}
       {activeCutin && (
         <div
-          key={`${activeCutin.general.code}-${cutinIdx}`}
-          onClick={() => (phase === "CUTIN" ? handleNextCutin() : setBoardCutin(null))}
-          className="fixed inset-0 z-30 flex cursor-pointer items-center justify-center overflow-hidden bg-black/92 p-4"
+          key={`${activeCutin.item.general.code}-${activeCutin.resumeNextIdx ?? "replay"}`}
+          onClick={closeCutin}
+          className="fixed inset-0 z-50 flex cursor-pointer items-center justify-center overflow-hidden bg-black/92 p-4"
         >
-          {/* 진입 황금 섬광 + 회전 선버스트 후광 */}
           <div className="animate-flash-burst pointer-events-none fixed inset-0 z-40 bg-gradient-to-tr from-amber-200/75 via-yellow-50/90 to-amber-300/75" />
           <div
             className="animate-sunburst-spin pointer-events-none fixed h-[110vmax] w-[110vmax] opacity-25"
@@ -449,17 +692,13 @@ export function GachaRevealStage({
             }}
           />
 
-          <div className="pointer-events-none fixed left-0 right-0 top-0 z-40 h-7 bg-black" />
-          <div className="pointer-events-none fixed bottom-0 left-0 right-0 z-40 h-7 bg-black" />
-
-          <div className="animate-cutin relative z-10 grid w-full max-w-3xl grid-cols-1 items-center gap-6 rounded-2xl border-2 border-amber-400/85 bg-gradient-to-br from-stone-900/95 via-[#131720]/96 to-black p-5 shadow-[0_0_120px_rgba(245,158,11,0.55)] sm:grid-cols-[270px_1fr] sm:p-7">
-            {/* 좌측: 3:4 원본 풀프레임 3D 등장 시네마틱 (크기 점프 0px!) */}
+          <div className="animate-cutin relative z-10 grid w-full max-w-3xl grid-cols-1 items-center gap-6 rounded-2xl border-2 border-amber-400/85 bg-gradient-to-br from-stone-900/95 via-[#181410]/96 to-black p-5 shadow-[0_0_120px_rgba(245,158,11,0.55)] sm:grid-cols-[270px_1fr] sm:p-7">
             <div className="relative mx-auto aspect-[3/4] w-60 overflow-hidden rounded-xl border-2 border-amber-300 shadow-[0_0_45px_rgba(250,204,21,0.55)] sm:w-full">
               <SeamlessCinematicPlayer
-                clips={resolveGeneralEntranceClips(activeCutin.general)}
-                idleLoopUrl={resolveGeneralMotionVideoUrl(activeCutin.general)}
-                posterUrl={resolveGeneralPortraitUrl(activeCutin.general)}
-                alt={activeCutin.general.name}
+                clips={resolveGeneralEntranceClips(activeCutin.item.general)}
+                idleLoopUrl={resolveGeneralMotionVideoUrl(activeCutin.item.general)}
+                posterUrl={resolveGeneralPortraitUrl(activeCutin.item.general)}
+                alt={activeCutin.item.general.name}
                 playEntrance={true}
                 motionEnabled={true}
                 enableNativeAudio={true}
@@ -469,32 +708,31 @@ export function GachaRevealStage({
                 <div className="pointer-events-none absolute inset-x-2 bottom-8 z-10 flex justify-center">
                   <span className="inline-flex items-center gap-1 rounded-[2px] border border-amber-300/80 bg-[#201308]/90 px-2.5 py-0.5 font-serif text-[11px] font-black tracking-widest text-[#FFF3D1] shadow-lg">
                     <Flame className="h-3 w-3 text-amber-300" />
-                    {activeCutin.general.skillName}
+                    {activeCutin.item.general.skillName}
                   </span>
                 </div>
                 <div className="absolute left-2 top-2 flex items-center gap-1">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={FACTION_ICON[activeCutin.general.faction].src}
-                    alt={FACTION_ICON[activeCutin.general.faction].label}
+                    src={FACTION_ICON[activeCutin.item.general.faction].src}
+                    alt={FACTION_ICON[activeCutin.item.general.faction].label}
                     className="h-8 w-8 drop-shadow"
                   />
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={getBestTroopIcon(activeCutin.general)}
+                    src={getBestTroopIcon(activeCutin.item.general)}
                     alt="주력 병종"
                     className="h-8 w-8 drop-shadow"
                   />
                 </div>
                 <div className="absolute bottom-2 left-2 right-2 flex items-center justify-center gap-0.5">
-                  {Array.from({ length: activeCutin.general.rarity }).map((_, i) => (
+                  {Array.from({ length: activeCutin.item.general.rarity }).map((_, i) => (
                     <Star key={i} className="h-4 w-4 fill-amber-300 text-amber-300 drop-shadow" />
                   ))}
                 </div>
               </SeamlessCinematicPlayer>
             </div>
 
-            {/* 우측: 명장 정보 · 4대 스탯 · 고유 전법 · 대사 */}
             <div className="text-left">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/75 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-black tracking-wider text-amber-200">
@@ -503,38 +741,33 @@ export function GachaRevealStage({
                 </span>
                 <span
                   className={`rounded-full border px-2 py-0.5 text-[10px] font-black tracking-wider ${
-                    activeCutin.isDuplicate
+                    activeCutin.item.isDuplicate
                       ? "border-sky-400/70 bg-sky-500/20 text-sky-200"
                       : "border-emerald-400/80 bg-emerald-500/25 text-emerald-200"
                   }`}
                 >
-                  {activeCutin.isDuplicate ? "돌파 +1" : "NEW"}
+                  {activeCutin.item.isDuplicate ? "돌파 +1" : "NEW"}
                 </span>
                 {triggeredPity && (
                   <span className="rounded-full border border-amber-300 bg-gradient-to-r from-amber-600/80 to-yellow-500/80 px-2 py-0.5 text-[10px] font-black text-black">
                     ★ 천장 확정
                   </span>
                 )}
-                {phase === "CUTIN" && fiveStarItems.length > 1 && (
-                  <span className="ml-auto rounded-full border border-slate-600/70 bg-black/60 px-2 py-0.5 text-[10px] font-bold tabular-nums text-amber-200">
-                    {cutinIdx + 1} / {fiveStarItems.length}
-                  </span>
-                )}
               </div>
 
-              <h3 className="mt-3 text-4xl font-black tracking-tight text-white">
-                {activeCutin.general.name}
+              <h3 className="mt-3 font-serif text-4xl font-black tracking-tight text-white">
+                {activeCutin.item.general.name}
               </h3>
               <p className="mt-1 text-sm font-bold text-amber-300">
-                고유 전법 · [{activeCutin.general.skillName}]
+                고유 전법 · [{activeCutin.item.general.skillName}]
               </p>
 
               <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-xl border border-amber-400/20 bg-black/45 p-3 text-xs">
                 {[
-                  { label: "무력", val: activeCutin.general.might, color: "bg-red-500" },
-                  { label: "지력", val: activeCutin.general.intellect, color: "bg-sky-400" },
-                  { label: "통솔", val: activeCutin.general.leadership, color: "bg-emerald-400" },
-                  { label: "속도", val: activeCutin.general.speed, color: "bg-amber-400" },
+                  { label: "무력", val: activeCutin.item.general.might, color: "bg-red-500" },
+                  { label: "지력", val: activeCutin.item.general.intellect, color: "bg-sky-400" },
+                  { label: "통솔", val: activeCutin.item.general.leadership, color: "bg-emerald-400" },
+                  { label: "속도", val: activeCutin.item.general.speed, color: "bg-amber-400" },
                 ].map((stat) => (
                   <div key={stat.label}>
                     <div className="flex justify-between font-bold">
@@ -553,202 +786,15 @@ export function GachaRevealStage({
 
               <p className="mt-3 rounded-xl border border-amber-400/25 bg-black/50 px-4 py-2.5 text-sm italic text-amber-100">
                 &ldquo;
-                {GENERAL_SUMMON_QUOTES[activeCutin.general.code] ??
+                {GENERAL_SUMMON_QUOTES[activeCutin.item.general.code] ??
                   "주군의 천하 대업을 위해 이 한 몸 바치겠소!"}
                 &rdquo;
               </p>
 
-              <p className="mt-4 text-right text-xs font-semibold text-amber-300/80">
-                클릭하여 계속 ▸
+              <p className="mt-5 text-center text-xs font-semibold tracking-wider text-[#D6C5A5]/85 sm:text-right">
+                빈 곳을 터치해 닫기
               </p>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ============================================================
-          PHASE 3: 3D 플립 영웅패 공개판 (원본 풀프레임 3:4 카드 그리드)
-         ============================================================ */}
-      {phase === "BOARD" && (
-        <div className={`relative z-20 mx-auto w-full max-w-5xl px-4 ${boardShake ? "animate-gacha-shake-hard" : ""}`}>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-xl font-black text-white sm:text-2xl">등용 영웅패</h2>
-                {fiveStarItems.length >= 2 ? (
-                  <span className="rounded-full border border-amber-300 bg-gradient-to-r from-amber-600 to-rose-600 px-3 py-0.5 text-xs font-black text-white shadow-[0_0_18px_rgba(251,191,36,0.7)]">
-                    🔥 5★ {fiveStarItems.length}장 동시 강림
-                  </span>
-                ) : fiveStarItems.length === 1 ? (
-                  <span className="rounded-full border border-amber-300/80 bg-amber-500/25 px-3 py-0.5 text-xs font-black text-amber-200">
-                    ✨ 5★ 명장 획득
-                  </span>
-                ) : (
-                  <span className="rounded-full border border-slate-500/70 bg-slate-800/85 px-3 py-0.5 text-xs font-bold text-slate-200">
-                    영웅패 공개
-                  </span>
-                )}
-                {typeof remainToPity === "number" && (
-                  <span
-                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
-                      remainToPity <= 5
-                        ? "border-amber-300/80 bg-amber-500/20 text-amber-200"
-                        : "border-slate-600/70 bg-black/50 text-slate-300"
-                    }`}
-                  >
-                    천장까지 {remainToPity}회
-                  </span>
-                )}
-              </div>
-              <p className="mt-0.5 text-xs text-slate-300">
-                {flipped.every(Boolean)
-                  ? "전체 공개 완료 · 5★ 카드 클릭 시 강림 컷인 다시 보기"
-                  : "영웅패 자동 순차 공개 중... · 클릭 또는 Space로 즉시 공개"}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {!flipped.every(Boolean) && (
-                <button
-                  type="button"
-                  onClick={revealAll}
-                  className="tactics-btn-gold rounded-lg px-4 py-2 text-xs font-black"
-                >
-                  즉시 전체 공개 ⚡
-                </button>
-              )}
-              {onPullAgain && (
-                <button
-                  type="button"
-                  onClick={onPullAgain}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300/80 bg-gradient-to-r from-amber-900/85 to-rose-900/75 px-4 py-2 text-xs font-black text-amber-100 shadow hover:brightness-115"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  {resolvePullAgainLabel(items.length)}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={onDone}
-                className="rounded-lg border border-slate-600 bg-slate-900/80 px-4 py-2 text-xs font-semibold text-slate-200 hover:text-white"
-              >
-                확인 완료
-              </button>
-            </div>
-          </div>
-
-          <div
-            className={`grid items-stretch gap-3.5 ${
-              items.length === 1
-                ? "mx-auto max-w-[240px] grid-cols-1"
-                : items.length > 5
-                  ? "max-h-[70vh] grid-cols-2 overflow-y-auto px-1 py-1 sm:grid-cols-5"
-                  : "grid-cols-2 sm:grid-cols-5"
-            }`}
-          >
-            {items.map((item, idx) => {
-              const isOpen = flipped[idx] ?? false;
-              const is5 = item.general.rarity >= 5;
-              const is4 = item.general.rarity === 4;
-              const imgUrl = resolveGeneralPortraitUrl(item.general);
-              const fac = FACTION_ICON[item.general.faction];
-
-              return (
-                <button
-                  key={`${item.general.id}-${idx}`}
-                  type="button"
-                  onClick={() => flipCard(idx)}
-                  style={{ animationDelay: `${idx * 70}ms` }}
-                  className="animate-card-deal perspective-1000 group relative block aspect-[3/4] w-full text-left focus:outline-none"
-                >
-                  <div
-                    className={`preserve-3d relative h-full w-full transition-[transform,filter] duration-500 ${
-                      isOpen ? "rotate-y-180" : "group-hover:brightness-115"
-                    }`}
-                  >
-                    <div
-                      className={`backface-hidden absolute inset-0 flex flex-col items-center justify-center rounded-xl border-2 p-3 ${
-                        is5
-                          ? "animate-gold-pulse border-amber-300 bg-gradient-to-b from-amber-700/70 via-stone-950 to-black"
-                          : is4
-                            ? "border-purple-400/80 bg-gradient-to-b from-purple-900/70 via-stone-950 to-black shadow-[0_0_24px_rgba(168,85,247,0.4)]"
-                            : "border-slate-500/60 bg-gradient-to-b from-slate-800/80 via-stone-950 to-black"
-                      }`}
-                    >
-                      <Shield
-                        className={`h-10 w-10 ${
-                          is5 ? "text-amber-300" : is4 ? "text-purple-300" : "text-sky-300"
-                        }`}
-                      />
-                      <span
-                        className={`mt-3 text-base font-black tracking-widest ${
-                          is5 ? "text-amber-200" : is4 ? "text-purple-200" : "text-sky-200"
-                        }`}
-                      >
-                        {is5 ? "★ 전설 ★" : is4 ? "영웅 4★" : "정예 3★"}
-                      </span>
-                      <span className="mt-1 text-[10px] font-semibold text-amber-200/85">자동 공개 중...</span>
-                    </div>
-
-                    <div
-                      className={`backface-hidden rotate-y-180 absolute inset-0 overflow-hidden rounded-xl border-2 bg-stone-950 ${
-                        is5
-                          ? "border-amber-300 shadow-[0_0_32px_rgba(250,204,21,0.6)]"
-                          : is4
-                            ? "border-purple-400/80 shadow-[0_0_18px_rgba(168,85,247,0.4)]"
-                            : "border-slate-500/60"
-                      }`}
-                    >
-                      {burstMap[idx] && (is5 || is4) && (
-                        <div
-                          key={burstMap[idx]}
-                          className={`animate-gacha-flip-burst pointer-events-none absolute inset-0 z-20 rounded-xl ${
-                            is5
-                              ? "bg-gradient-to-tr from-amber-300/80 via-yellow-100/95 to-amber-400/75"
-                              : "bg-gradient-to-tr from-purple-500/55 via-fuchsia-200/65 to-purple-400/50"
-                          }`}
-                        />
-                      )}
-                      {imgUrl ? (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img
-                          src={imgUrl}
-                          alt={item.general.name}
-                          className="h-full w-full object-cover object-center"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center bg-stone-900 text-2xl font-black text-amber-200">
-                          {item.general.name}
-                        </div>
-                      )}
-                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black via-black/75 to-transparent" />
-                      <span
-                        className={`absolute left-1.5 top-1.5 rounded border bg-gradient-to-b px-1.5 py-0.5 text-[10px] font-black ${fac.badge}`}
-                      >
-                        {fac.label}
-                      </span>
-                      {item.isDuplicate && !isSimulation ? (
-                        <span className="absolute right-1.5 top-1.5 rounded bg-emerald-600/95 px-1.5 py-0.5 text-[9px] font-black text-white">
-                          돌파★+1
-                        </span>
-                      ) : (
-                        <span className="absolute right-1.5 top-1.5 flex items-center gap-0.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-black text-amber-300">
-                          <Star className="h-2.5 w-2.5 fill-amber-300" />
-                          {item.general.rarity}
-                        </span>
-                      )}
-                      <div className="absolute inset-x-0 bottom-0 p-2.5">
-                        <p className="truncate text-sm font-black text-white drop-shadow">
-                          {item.general.name}
-                        </p>
-                        <p className="truncate text-[10px] font-semibold text-amber-300">
-                          {item.general.skillName}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
           </div>
         </div>
       )}

@@ -143,13 +143,42 @@ html[data-slg-readability="large"] .slg-frame {
 }
 
 @keyframes gachaFlipBurst {
-  0% { opacity: 0.92; transform: scale(0.92); }
-  45% { opacity: 0.72; transform: scale(1.06); }
-  100% { opacity: 0; transform: scale(1.16); }
+  0% { opacity: 0.96; transform: scale(0.95); }
+  45% { opacity: 0.8; transform: scale(1.05); }
+  100% { opacity: 0; transform: scale(1.14); }
+}
+
+@keyframes gachaSealIgnite {
+  0% { opacity: 0.35; transform: scale(0.75); }
+  55% { opacity: 1; transform: scale(1.18); }
+  100% { opacity: 0.92; transform: scale(1.06); }
+}
+
+@keyframes gachaGoldBlaze {
+  0% { opacity: 0.72; transform: scale(0.97); filter: brightness(1.05); }
+  50% { opacity: 1; transform: scale(1.03); filter: brightness(1.35); }
+  100% { opacity: 0.94; transform: scale(1.01); filter: brightness(1.2); }
+}
+
+@keyframes gachaActionReveal {
+  0% { opacity: 0; transform: translateY(10px); }
+  100% { opacity: 1; transform: translateY(0); }
 }
 
 .animate-gacha-flip-burst {
   animation: gachaFlipBurst 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-gacha-seal-ignite {
+  animation: gachaSealIgnite 0.42s ease-out infinite alternate;
+}
+
+.animate-gacha-gold-blaze {
+  animation: gachaGoldBlaze 0.36s ease-in-out infinite alternate;
+}
+
+.animate-gacha-action-reveal {
+  animation: gachaActionReveal 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @keyframes battleHitShake {

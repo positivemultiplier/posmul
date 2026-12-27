@@ -1,5 +1,6 @@
 import {
   buildGachaAutoFlipSchedule,
+  resolveCardBeatTiming,
   resolveFlipImpactLevel,
   resolvePullAgainLabel,
 } from "@/domain/services/gacha-reveal-choreography";
@@ -34,5 +35,29 @@ describe("Gacha Reveal Auto-Flip Choreography (뽑기 자동 순차 뒤집기)",
     expect(resolvePullAgainLabel(1)).toBe("다시 뽑기");
     expect(resolvePullAgainLabel(5)).toBe("5연속 재도전 🔥");
     expect(resolvePullAgainLabel(20)).toBe("20연속 재도전 🔥");
+  });
+
+  it("computes tabletop charge, flash, and cut-in interrupt timings by rarity and duplicate status", () => {
+    const t3 = resolveCardBeatTiming({ rarity: 3, isDuplicate: false });
+    const t4 = resolveCardBeatTiming({ rarity: 4, isDuplicate: false });
+    const t5New = resolveCardBeatTiming({ rarity: 5, isDuplicate: false });
+    const t5Dup = resolveCardBeatTiming({ rarity: 5, isDuplicate: true });
+    const t5Fast = resolveCardBeatTiming({ rarity: 5, isDuplicate: false, fastMode: true });
+
+    expect(t3.chargeMs).toBe(0);
+    expect(t3.flashMs).toBe(0);
+    expect(t3.interruptForCutin).toBe(false);
+
+    expect(t4.chargeMs).toBeGreaterThan(0);
+    expect(t4.flashMs).toBeGreaterThan(0);
+    expect(t4.interruptForCutin).toBe(false);
+
+    expect(t5New.chargeMs).toBeGreaterThan(t4.chargeMs);
+    expect(t5New.flashMs).toBeGreaterThan(t4.flashMs);
+    expect(t5New.interruptForCutin).toBe(true);
+
+    expect(t5Dup.interruptForCutin).toBe(false);
+    expect(t5Fast.interruptForCutin).toBe(false);
+    expect(t5Fast.chargeMs).toBeLessThan(t5New.chargeMs);
   });
 });
