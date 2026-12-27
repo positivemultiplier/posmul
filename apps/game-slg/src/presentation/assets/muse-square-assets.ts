@@ -17,7 +17,7 @@ export const LOW_PROFILE_ANCHOR_Y = {
   gate: 0.854,
   mainCastle: 0.869,
   city: 0.867,
-  fort: 0.857,
+  fort: 0.869,
   keypointFort: 0.867,
   arrowTower: 0.879,
   resource: 0.835,
@@ -33,8 +33,8 @@ export const MUSE_SQUARE_ASSETS = {
   terrainDesert: "/assets/muse-square/terrain-desert.png",
   terrainSnow: "/assets/muse-square/terrain-snow.png",
 
-  // 2. 저상형 성채 · 주성 · 관문 · 막사 · 망루 (v1.6.2, 2:1 등각 486px 정밀 정규화)
-  mainCastle: "/assets/hybrid-25d/main-castle.png?v=1.6.2",
+  // 2. 저상형 성채 · 주성 · 관문 · 막사 · 망루 (v1.6.3, 1:1 무왜곡 486px 정밀 정규화)
+  mainCastle: "/assets/hybrid-25d/main-castle.png?v=1.6.3",
   mainCastleElite: "/assets/hybrid-25d/main-castle-lv3.png?v=1.6.2",
   relocationPlot2x2: "/assets/muse-square/relocation-plot-2x2.png",
   chokepointFortress2x2: "/assets/hybrid-25d/keypoint-fort.png?v=1.6.1",
@@ -45,7 +45,7 @@ export const MUSE_SQUARE_ASSETS = {
   gate: "/assets/hybrid-25d/season-gate.png?v=1.6.1",
   wall: "/assets/muse-square/wall.png",
   beacon: "/assets/hybrid-25d/arrow-tower.png?v=1.6.1",
-  campTile: "/assets/hybrid-25d/player-fort.png?v=1.6.2",
+  campTile: "/assets/hybrid-25d/player-fort.png?v=1.6.3",
   campConstruction: "/assets/muse-square/camp-construction.png",
   campDestroyed: "/assets/muse-square/camp-destroyed.png",
 
