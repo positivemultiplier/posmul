@@ -26,7 +26,7 @@ import {
   getCastleBuildingLevel,
   type CastleExtraLevels,
 } from "@/domain/services/castle-buildings-policy";
-import { HexCoord, SQUARE_DIRECTIONS } from "@/domain/value-objects/hex-coord";
+import { HexCoord } from "@/domain/value-objects/hex-coord";
 import {
   LOW_PROFILE_ANCHOR_Y,
   LOW_PROFILE_FILL_RATIO,
@@ -68,13 +68,19 @@ import {
   type SiegeBowlingOverlayData,
 } from "./siege-bowling-vfx-overlay";
 import {
-  DIR_TO_SQUARE_EDGE,
+  isMarchTargetingMyAssets,
+  resolveAtlasCityDisplayLevel,
+  resolveLiveMarchFocusCoord,
+  resolveResourceLevelColor,
+} from "./hud-overlay-helpers";
+import {
   getHexVertices,
   MAP_HEX_SIZE,
   MAP_ISO_Y,
   type WorldCameraState,
 } from "./map-projection";
 import { getTerritoryStyle } from "./territory-palette";
+import { drawWorldAtlasOverlay } from "./world-atlas-overlay";
 import { drawAtmosphereLighting, drawBattlefieldParticles, drawStrategicMacroOverlay, type AtmosphereMode } from "./world-atmosphere-overlay";
 import { VIS_ALL, VIS_ATMOSPHERE, VIS_PARTICLES } from "./visibility-bitmask";
 
@@ -117,91 +123,12 @@ function getCachedHomeCastleSprite(hallLevel?: number): HTMLImageElement | null 
 }
 
 
-/** 천하지도(WORLD_ATLAS) 성채 배지 레벨 단일 출처: S1_LV20/15/10 코드 우선, 레거시 tier 폴백 */
-export function resolveAtlasCityDisplayLevel(cityCode: string, tier: number): number {
-  const s1Match = /^S1_LV(\d+)_/.exec(cityCode);
-  if (s1Match) return Number(s1Match[1]);
-  return tier === 1 ? 10 : tier === 2 ? 7 : 5;
-}
-
-/** 자원지 지형별 레벨 숫자 틴트 (Lv.7+ 고가치 황금 강조, Lv.1~6 자원군 직관 구분) */
-/** 적 행군이 내 영토·성채·2×2 본성 중 하나를 겨냥하고 있는지 판별 (전술 위협 강조 단일 출처) */
-export function isMarchTargetingMyAssets(params: {
-  readonly march: Pick<MarchEntity, "playerId" | "actionType" | "targetQ" | "targetR">;
-  readonly myPlayerId: string | null;
-  readonly myHomeQ?: number;
-  readonly myHomeR?: number;
-  readonly targetTileOwnerId?: string | null;
-  readonly targetCityOwnerId?: string | null;
-}): boolean {
-  const { march, myPlayerId, myHomeQ, myHomeR, targetTileOwnerId, targetCityOwnerId } = params;
-  if (!myPlayerId) return false;
-  if (march.playerId === myPlayerId) return false;
-  if (march.actionType === "RETURN") return false;
-  if (
-    myHomeQ !== undefined &&
-    myHomeR !== undefined &&
-    march.targetQ >= myHomeQ &&
-    march.targetQ <= myHomeQ + 1 &&
-    march.targetR >= myHomeR &&
-    march.targetR <= myHomeR + 1
-  ) {
-    return true;
-  }
-  if (targetTileOwnerId === myPlayerId) return true;
-  if (targetCityOwnerId === myPlayerId) return true;
-  return false;
-}
-
-/** 행군·귀환·교전 중인 부대의 현재 실시간 보간 좌표 (우측 부대 초상 클릭 추적용) */
-export function resolveLiveMarchFocusCoord(
-  march: Pick<
-    MarchEntity,
-    "actionType" | "originQ" | "originR" | "targetQ" | "targetR" | "departedAt" | "arrivesAt" | "battleEndsAt"
-  >,
-  nowMs: number
-): { readonly q: number; readonly r: number } {
-  const start = Date.parse(march.departedAt);
-  const end = Date.parse(march.arrivesAt);
-  const battleEnd = march.battleEndsAt ? Date.parse(march.battleEndsAt) : start;
-  const isReturn = march.actionType === "RETURN";
-  const isRematch = march.actionType === "REMATCH";
-  if (isRematch) return { q: march.targetQ, r: march.targetR };
-  if (!isReturn && march.battleEndsAt && nowMs >= end && nowMs < battleEnd) {
-    return { q: march.targetQ, r: march.targetR };
-  }
-  if (isReturn && nowMs < battleEnd) {
-    return { q: march.originQ, r: march.originR };
-  }
-  const segStart = isReturn ? battleEnd : start;
-  const span = Math.max(1, end - segStart);
-  const progress = Math.max(0, Math.min(1, (nowMs - segStart) / span));
-  return {
-    q: Math.round(march.originQ + (march.targetQ - march.originQ) * progress),
-    r: Math.round(march.originR + (march.targetR - march.originR) * progress),
-  };
-}
-
-export function resolveResourceLevelColor(
-  terrain: HexTileEntity["terrain"],
-  resourceLevel: number
-): string {
-  if (resourceLevel >= 7) return "#FEF08A";
-  switch (terrain) {
-    case "FARM":
-      return "#D9F99D";
-    case "FOREST":
-      return "#86EFAC";
-    case "IRON":
-      return "#BAE6FD";
-    case "QUARRY":
-      return "#FDE68A";
-    case "PASS":
-      return "#FBBF24";
-    default:
-      return "#E5E7EB";
-  }
-}
+export {
+  isMarchTargetingMyAssets,
+  resolveAtlasCityDisplayLevel,
+  resolveLiveMarchFocusCoord,
+  resolveResourceLevelColor,
+};
 
 function drawHexOutline(
   ctx: CanvasRenderingContext2D,
@@ -1121,161 +1048,24 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.restore();
   }
 
-  // === C-6 & C-7: 천하지도(최대 축소) 전용 — 세력 색면 + 점선 경계 + 세력색 성 아이콘·레벨 숫자만 (거점 이름표·부대 잔존 0건!) ===
+  // === C-6 & C-7: 천하지도(최대 축소) 전용 — 세력 색면 + 점선 경계 + 성채·관문·본성 비컨 ===
   if (zoomLod.atlasCityBadgeAlpha > 0.02) {
-    ctx.save();
-    ctx.globalAlpha = zoomLod.atlasCityBadgeAlpha;
-
-    // 1) 세력 색면 + 외곽 점선 경계선 (setLineDash)
-    const ownerGroupByCoord = new Map<string, string>();
-    for (const tile of tiles) {
-      if (!tile.ownerPlayerId) continue;
-      const owner = playersById.get(tile.ownerPlayerId);
-      const grp = tile.ownerAllianceId ?? owner?.allianceId ?? tile.ownerPlayerId;
-      ownerGroupByCoord.set(`${tile.q},${tile.r}`, grp);
-    }
-
-    for (const tile of tiles) {
-      if (!tile.ownerPlayerId) continue;
-      const { x, y } = new HexCoord(tile.q, tile.r).toPixel(HEX_SIZE);
-      if (x < minX || x > maxX || y < minY || y > maxY) continue;
-      const owner = playersById.get(tile.ownerPlayerId);
-      const st = getTerritoryStyle({
-        ownerPlayerId: tile.ownerPlayerId,
-        ownerAllianceId: tile.ownerAllianceId ?? owner?.allianceId,
-        ownerFactionType: owner?.factionType,
-        ownerAiTier: owner?.aiTier,
-        myPlayerId,
-        myAllianceId,
-      });
-      const verts = getHexVertices(x, y, HEX_SIZE);
-      ctx.fillStyle = st.hex;
-      ctx.globalAlpha = zoomLod.atlasCityBadgeAlpha * 0.42;
-      ctx.beginPath();
-      verts.forEach((v, idx) => {
-        if (idx === 0) ctx.moveTo(v.x, v.y);
-        else ctx.lineTo(v.x, v.y);
-      });
-      ctx.closePath();
-      ctx.fill();
-
-      // 외곽 변에 세력 점선 경계선 표시
-      const myGrp = ownerGroupByCoord.get(`${tile.q},${tile.r}`);
-      ctx.globalAlpha = zoomLod.atlasCityBadgeAlpha * 0.95;
-      ctx.strokeStyle = st.hex;
-      ctx.lineWidth = 3.2;
-      ctx.setLineDash([7, 5]);
-      for (let i = 0; i < SQUARE_DIRECTIONS.length; i++) {
-        const d = SQUARE_DIRECTIONS[i]!;
-        const nGrp = ownerGroupByCoord.get(`${tile.q + d.dq},${tile.r + d.dr}`);
-        if (nGrp === myGrp) continue;
-        const edge = DIR_TO_SQUARE_EDGE[i];
-        if (!edge) continue;
-        const p1 = verts[edge[0]];
-        const p2 = verts[edge[1]];
-        if (!p1 || !p2) continue;
-        ctx.beginPath();
-        ctx.moveTo(p1.x, p1.y);
-        ctx.lineTo(p2.x, p2.y);
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-    }
-
-    // 2) 세력색 성 아이콘 + 레벨 숫자만 (거점/도시 이름표 완전 제거!)
-    ctx.globalAlpha = zoomLod.atlasCityBadgeAlpha;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    for (const c of cities) {
-      const { x, y } = new HexCoord(c.centerQ, c.centerR).toPixel(HEX_SIZE);
-      if (x < minX || x > maxX || y < minY || y > maxY) continue;
-      const lv = resolveAtlasCityDisplayLevel(c.code, c.tier);
-      const r = c.tier === 1 ? 24 : c.tier === 2 ? 19 : 15;
-      const cityOwner = c.ownerPlayerId ? playersById.get(c.ownerPlayerId) : null;
-      const cityStyle = c.ownerPlayerId
-        ? getTerritoryStyle({
-            ownerPlayerId: c.ownerPlayerId,
-            ownerAllianceId: c.ownerAllianceId ?? cityOwner?.allianceId,
-            ownerFactionType: cityOwner?.factionType,
-            ownerAiTier: cityOwner?.aiTier,
-            myPlayerId,
-            myAllianceId,
-          })
-        : null;
-      const factionColor = cityStyle?.hex ?? (c.tier === 1 ? "#F59E0B" : "#94A3B8");
-
-      ctx.fillStyle = factionColor;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#0F172A";
-      ctx.lineWidth = 3.0;
-      ctx.stroke();
-      ctx.strokeStyle = "#FEF08A";
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-
-      ctx.fillStyle = "#0B1120";
-      ctx.font = "900 13px sans-serif";
-      ctx.fillText("🏯", x, y - 5);
-      ctx.fillStyle = "#FFFFFF";
-      ctx.font = "900 12px monospace";
-      ctx.lineWidth = 2.6;
-      ctx.strokeStyle = "#0B1120";
-      ctx.strokeText(`${lv}`, x, y + 10);
-      ctx.fillText(`${lv}`, x, y + 10);
-    }
-
-    // 3) 천하결전 S1 9대 관문(전략 요충지) 다이아몬드 마커
-    if (cities.some((c) => c.code.startsWith("S1_"))) {
-      const gates = getCheonhaS1Gates(mapSize);
-      for (const gate of gates) {
-        const { x, y } = new HexCoord(gate.q, gate.r).toPixel(HEX_SIZE);
-        if (x < minX || x > maxX || y < minY || y > maxY) continue;
-        const gr = 10;
-        ctx.beginPath();
-        ctx.moveTo(x, y - gr);
-        ctx.lineTo(x + gr, y);
-        ctx.lineTo(x, y + gr);
-        ctx.lineTo(x - gr, y);
-        ctx.closePath();
-        ctx.fillStyle = "rgba(245, 158, 11, 0.92)";
-        ctx.fill();
-        ctx.strokeStyle = "#0F172A";
-        ctx.lineWidth = 2.4;
-        ctx.stroke();
-      }
-    }
-
-    // 4) 내 본성 위치 맥동 비컨 (천하지도 최대 축소에서도 내 본성 즉시 식별)
-    const myPlayerAtlas = myPlayerId ? playersById.get(myPlayerId) : null;
-    if (myPlayerAtlas) {
-      const p0 = new HexCoord(myPlayerAtlas.homeQ, myPlayerAtlas.homeR).toPixel(HEX_SIZE);
-      const p1 = new HexCoord(myPlayerAtlas.homeQ + 1, myPlayerAtlas.homeR + 1).toPixel(HEX_SIZE);
-      const hx = (p0.x + p1.x) * 0.5;
-      const hy = (p0.y + p1.y) * 0.5;
-      if (hx >= minX && hx <= maxX && hy >= minY && hy <= maxY) {
-        const beaconPulse = 0.5 + 0.5 * Math.sin(nowMs / 340);
-        ctx.beginPath();
-        ctx.arc(hx, hy, 24 + beaconPulse * 12, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(56, 189, 248, ${(0.85 - beaconPulse * 0.45).toFixed(2)})`;
-        ctx.lineWidth = 3.2;
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(hx, hy, 14, 0, Math.PI * 2);
-        ctx.fillStyle = "#0284C7";
-        ctx.fill();
-        ctx.strokeStyle = "#E0F2FE";
-        ctx.lineWidth = 2.6;
-        ctx.stroke();
-
-        ctx.fillStyle = "#FFFFFF";
-        ctx.font = "900 12px sans-serif";
-        ctx.fillText("★", hx, hy + 0.5);
-      }
-    }
-    ctx.restore();
+    drawWorldAtlasOverlay({
+      ctx,
+      hexSize: HEX_SIZE,
+      alpha: zoomLod.atlasCityBadgeAlpha,
+      tiles,
+      cities,
+      playersById,
+      myPlayerId,
+      myAllianceId,
+      mapSize,
+      nowMs,
+      minX,
+      maxX,
+      minY,
+      maxY,
+    });
   }
 
   if (!isStrategic) {
