@@ -53,5 +53,5 @@
   - `SLG_SCOPE.md`의 Phase 2 보류 모달 버튼들을 `SLG_FEATURE_FLAGS.ENABLE_PHASE2_PANELS` 플래그 뒤로 숨기고 중복 내성 버튼을 제거해 메인 화면을 핵심 기둥 중심으로 단순화 완료.
 - [x] **Step 3 — 월드맵 행군/오버레이 훅 분리 (`useWorldMarch.ts`)**
   - `threeLaneLocalOverlayRef`, `persistThreeLaneOverlay`, `refreshWorld`, 3초 폴링, 실시간 구독 로직을 독립 훅으로 추출 완료.
-- [ ] **Step 4 — `TileInspectorSheet.tsx` 분할**
-  - 타일 정보 표시 / 출정 명령 / 수비군 미리보기를 하위 컴포넌트로 분리.
+- [x] **Step 4 — `TileInspectorSheet.tsx` 분할**
+  - 내 점령 영토 관리 블록(소탕·둔전·막사·축성·토지 개발·전보 확인·도로 전환/취소·포기)을 `TileOwnedActionsPanel.tsx`로 분리 완료.
