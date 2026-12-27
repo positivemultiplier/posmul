@@ -178,8 +178,8 @@ export const CASTLE_INNER_LAND_PLOTS: ReadonlyArray<InnerLandPlotSpec> = [
     resourceType: "IRON",
     resourceLabel: "철광",
     icon: "⛏",
-    panoramaX: 88,
-    panoramaY: 36,
+    panoramaX: 83,
+    panoramaY: 35,
     maxLevel: MAX_INNER_LAND_LEVEL,
   },
   {
@@ -190,8 +190,8 @@ export const CASTLE_INNER_LAND_PLOTS: ReadonlyArray<InnerLandPlotSpec> = [
     resourceType: "IRON",
     resourceLabel: "철광",
     icon: "⛏",
-    panoramaX: 93,
-    panoramaY: 45,
+    panoramaX: 86,
+    panoramaY: 46,
     maxLevel: MAX_INNER_LAND_LEVEL,
   },
 ];

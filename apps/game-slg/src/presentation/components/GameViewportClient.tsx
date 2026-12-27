@@ -497,6 +497,7 @@ export function GameViewportClient({
     }
     return "PICK_STARTER";
   });
+  const [coreGuideDismissed, setCoreGuideDismissed] = useState<boolean>(false);
   const [starterGeneral, setStarterGeneral] = useState<StarterGeneralChoice | null>(null);
   const [loopStamina, setLoopStamina] = useState<number>(PLAYER_LOOP_NUMBERS.MAX_STAMINA);
   const [loopTroops, setLoopTroops] = useState<number>(PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER);
@@ -2322,19 +2323,9 @@ export function GameViewportClient({
       }
       const ls = extras.loopState;
       if (ls) {
-        // 대기 타이머 중 새로고침했을 때 멈추지 않도록 안전 복구 단계로 매핑
+        // v1 Core 기둥 A: 세력·역할 선택(PICK_STARTER) 이후 다단계 튜토리얼 오버레이 없이 바로 전장 진입
         const safeStep: FirstSessionStep =
-          ls.loopStep === "MARCHING_AND_BATTLE"
-            ? "FIRST_TARGET"
-            : ls.loopStep === "REDEPLOY_BATTLE"
-              ? "BARRACKS_REDEPLOY"
-              : ls.loopStep === "DEFEAT_PREP_WAITING"
-                ? "PATROL_VICTORY_NEXT"
-                : ls.loopStep === "SECOND_CHAIN_ROAD_BUILDING"
-                  ? "SECOND_CHAIN_ROAD"
-                  : ls.loopStep === "SECOND_CHAIN_AMBUSH"
-                    ? "SECOND_CHAIN_CONVOY"
-                    : (ls.loopStep as FirstSessionStep);
+          ls.loopStep === "PICK_STARTER" ? "PICK_STARTER" : "COMPLETED";
         setLoopStep(safeStep);
         if (ls.starterGeneralCode) {
           const matched = STARTER_GENERAL_CHOICES.find((c) => c.code === ls.starterGeneralCode) ?? null;
@@ -6187,7 +6178,6 @@ export function GameViewportClient({
 
               if (isGuestPreview && startPresetId === "DAY2_SIEGE_PREP") {
                 setLoopBuiltRoadCount(4);
-                setLoopStep("SECOND_CHAIN_ROAD");
                 if (relocatedToSpawn && factionSpawn) {
                   setFocusCoord({
                     q: factionSpawn.q,
@@ -6199,11 +6189,9 @@ export function GameViewportClient({
                 }
               } else if (isGuestPreview && startPresetId === "DAY3_FINAL_SIEGE") {
                 setLoopBuiltRoadCount(8);
-                setLoopStep("SECOND_CHAIN_ONE_TICK");
                 const pCity = threeLaneCityEntities.find((c) => c.tier === 1) ?? threeLaneCityEntities[0];
                 if (pCity) setFocusCoord({ q: pCity.centerQ, r: pCity.centerR, nonce: Date.now() });
               } else {
-                setLoopStep("FIRST_TARGET");
                 if (relocatedToSpawn && factionSpawn) {
                   setFocusCoord({
                     q: factionSpawn.q,
@@ -6216,11 +6204,14 @@ export function GameViewportClient({
                   setFocusCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r, nonce: Date.now() });
                 }
               }
+              // v1 Core 기둥 A: 참전 완료 즉시 다단계 오버레이 대신 1줄 핵심 가이드 바만 표시
+              setLoopStep("COMPLETED");
+              setCoreGuideDismissed(false);
               const fSpec = getSeasonFactionSpec(factionId);
               const rSpec = getSeasonRoleSpec(roleId);
               showToast(
                 "ok",
-                `🎖️ [${fSpec.shortName} · ${rSpec.name}${rSpec.f2pBoosted ? " ×1.5" : ""}] ${choice.name}(병력 ${choice.startingPower.toLocaleString()}) 72시간 3일천하 참전! 화살표 목표를 점령하세요.`
+                `🎖️ [${fSpec.shortName} · ${rSpec.name}${rSpec.f2pBoosted ? " ×1.5" : ""}] ${choice.name}(병력 ${choice.startingPower.toLocaleString()}) 참전 완료! 인접 토지를 점령하거나 내성을 개간하세요.`
               );
             }}
             onOpenSeasonFinale={() => {
@@ -6269,6 +6260,54 @@ export function GameViewportClient({
           />
         );
       })()}
+
+      {/* v1 Core 기둥 A: 첫 진입 핵심 가이드 1줄 바 (첫 전투 전까지 표시, 언제든 닫기 가능) */}
+      {modal === "NONE" &&
+        !selectedTile &&
+        !selectedCity &&
+        !devLabOpen &&
+        loopStep === "COMPLETED" &&
+        !coreGuideDismissed &&
+        snapshot.myBattleReports.length === 0 && (
+          <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-[24] flex justify-center px-3">
+            <div className="pointer-events-auto flex max-w-2xl items-center gap-2 rounded-full border border-[#FACC15]/45 bg-[#12161F]/92 px-3.5 py-1.5 text-[11px] text-[#F4EFE4] shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-md">
+              <span className="truncate font-semibold">
+                🎯 인접 토지를 클릭해 점령하거나 내성에서 토지를 개간·둔전해 병력을 키우세요.
+              </span>
+              {firstLoopTarget && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFocusCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r, nonce: Date.now() });
+                    setSelectedCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r });
+                  }}
+                  className="shrink-0 rounded-full border border-[#FACC15]/60 bg-[#FACC15]/15 px-2.5 py-0.5 text-[10.5px] font-black text-[#FEF08A] transition hover:bg-[#FACC15]/25"
+                >
+                  인접 토지
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCoord(null);
+                  setCastleDefaultTab("CASTLE");
+                  setModal("CASTLE");
+                }}
+                className="shrink-0 rounded-full border border-emerald-400/50 bg-emerald-500/15 px-2.5 py-0.5 text-[10.5px] font-black text-emerald-200 transition hover:bg-emerald-500/25"
+              >
+                내성 개간
+              </button>
+              <button
+                type="button"
+                aria-label="핵심 가이드 닫기"
+                onClick={() => setCoreGuideDismissed(true)}
+                className="shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-bold text-[#94A3B8] transition hover:bg-white/10 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
 
       <BottomCommandDock
         hasPlayer={Boolean(snapshot.myPlayer)}

@@ -536,7 +536,10 @@ export function CastleInteriorModal({
               <button
                 key={plot.id}
                 type="button"
-                style={{ left: `${plot.panoramaX}%`, top: `${plot.panoramaY}%` }}
+                style={{
+                  left: `${Math.min(89, Math.max(11, plot.panoramaX))}%`,
+                  top: `${Math.min(88, Math.max(12, plot.panoramaY))}%`,
+                }}
                 onClick={() => {
                   soundEngine.playClick();
                   setSelectedPanoramaPlotId(plot.id);
