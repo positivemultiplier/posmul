@@ -89,6 +89,7 @@ export function WorldAtlasModal({
   const [coordQ, setCoordQ] = useState<string>(String(myPlayer?.homeQ ?? Math.floor(mapSize / 2)));
   const [coordR, setCoordR] = useState<string>(String(myPlayer?.homeR ?? Math.floor(mapSize / 2)));
   const [pioneerGuideOpen, setPioneerGuideOpen] = useState<boolean>(false);
+  const [hoverAtlas, setHoverAtlas] = useState<{ readonly q: number; readonly r: number; readonly px: number; readonly py: number } | null>(null);
 
   const safeSize = Math.max(20, Math.round(mapSize));
   const atlasVp = useMemo<IsoProjectionViewport>(
@@ -177,8 +178,9 @@ export function WorldAtlasModal({
   };
 
   const atlasCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const baseTerrainCacheRef = useRef<{ readonly key: string; readonly canvas: HTMLCanvasElement } | null>(null);
 
-  // 2:1 45° 아이소메트릭 다이아몬드 천하결전 10주·9관문 실지형 + 점령 세력 색상 캔버스 렌더
+  // 2:1 45° 아이소메트릭 다이아몬드 천하결전 10주·9관문 실지형 오프스크린 캐시 + 점령 세력 오버레이
   useEffect(() => {
     if (!open) return;
     const canvas = atlasCanvasRef.current;
@@ -189,21 +191,79 @@ export function WorldAtlasModal({
     canvas.width = ATLAS_W;
     canvas.height = ATLAS_H;
 
-    const bg = ctx.createRadialGradient(
-      ATLAS_W * 0.5,
-      ATLAS_H * 0.5,
-      20,
-      ATLAS_W * 0.5,
-      ATLAS_H * 0.5,
-      ATLAS_W * 0.55
-    );
-    bg.addColorStop(0, "#18242c");
-    bg.addColorStop(1, "#0b1118");
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, ATLAS_W, ATLAS_H);
-
     const corners = getIsoDiamondCorners(atlasVp);
-    const tileByKey = new Map(tiles.map((t) => [`${t.q},${t.r}`, t]));
+    const cacheKey = `atlas-base:${safeSize}`;
+    if (baseTerrainCacheRef.current?.key !== cacheKey) {
+      const off = document.createElement("canvas");
+      off.width = ATLAS_W;
+      off.height = ATLAS_H;
+      const octx = off.getContext("2d");
+      if (octx) {
+        const bg = octx.createRadialGradient(
+          ATLAS_W * 0.5,
+          ATLAS_H * 0.5,
+          20,
+          ATLAS_W * 0.5,
+          ATLAS_H * 0.5,
+          ATLAS_W * 0.55
+        );
+        bg.addColorStop(0, "#18242c");
+        bg.addColorStop(1, "#0b1118");
+        octx.fillStyle = bg;
+        octx.fillRect(0, 0, ATLAS_W, ATLAS_H);
+
+        octx.save();
+        octx.beginPath();
+        octx.moveTo(corners[0].x, corners[0].y);
+        octx.lineTo(corners[1].x, corners[1].y);
+        octx.lineTo(corners[2].x, corners[2].y);
+        octx.lineTo(corners[3].x, corners[3].y);
+        octx.closePath();
+        octx.clip();
+
+        const step = 2;
+        for (let py = 0; py < ATLAS_H; py += step) {
+          for (let px = 0; px < ATLAS_W; px += step) {
+            const { q, r } = unprojectIsoMapCoord(px + step * 0.5, py + step * 0.5, atlasVp);
+            const sparse = resolveCheonhaS1Tile(q, r, safeSize);
+            const terrain = sparse.terrain;
+            let fill = "#25402C";
+
+            if (terrain === "MOUNTAIN") {
+              const ridgeShade = (q * 13 + r * 7) % 3;
+              fill = ridgeShade === 0 ? "#4D483F" : ridgeShade === 1 ? "#5D574C" : "#3E3B34";
+            } else if (terrain === "RIVER") {
+              fill = "#1A5D82";
+            } else if (terrain === "PASS") {
+              fill = "#C99848";
+            } else if (terrain === "CITY") {
+              fill = "#8F632C";
+            } else if (sparse.region.tier === "SILI_CORE") {
+              fill = terrain === "FARM" ? "#506D38" : terrain === "FOREST" ? "#365432" : "#425B33";
+            } else if (sparse.region.tier === "RESOURCE") {
+              fill = terrain === "FARM" ? "#3E6B3A" : terrain === "FOREST" ? "#2A5132" : "#325B37";
+            } else if (terrain === "FOREST") {
+              fill = "#213E29";
+            } else if (terrain === "FARM") {
+              fill = "#386337";
+            } else if (terrain === "IRON") {
+              fill = "#3F4952";
+            } else if (terrain === "QUARRY") {
+              fill = "#4F493E";
+            } else {
+              fill = "#284B31";
+            }
+
+            octx.fillStyle = fill;
+            octx.fillRect(px, py, step, step);
+          }
+        }
+        octx.restore();
+      }
+      baseTerrainCacheRef.current = { key: cacheKey, canvas: off };
+    }
+
+    ctx.drawImage(baseTerrainCacheRef.current.canvas, 0, 0);
 
     ctx.save();
     ctx.beginPath();
@@ -214,54 +274,26 @@ export function WorldAtlasModal({
     ctx.closePath();
     ctx.clip();
 
-    const step = 2;
-    for (let py = 0; py < ATLAS_H; py += step) {
-      for (let px = 0; px < ATLAS_W; px += step) {
-        const { q, r } = unprojectIsoMapCoord(px + step * 0.5, py + step * 0.5, atlasVp);
-        const live = tileByKey.get(`${q},${r}`);
-        const sparse = resolveCheonhaS1Tile(q, r, safeSize);
-        const terrain = live?.terrain ?? sparse.terrain;
-        let fill = "#25402C";
-
-        if (terrain === "MOUNTAIN") {
-          const ridgeShade = (q * 13 + r * 7) % 3;
-          fill = ridgeShade === 0 ? "#4D483F" : ridgeShade === 1 ? "#5D574C" : "#3E3B34";
-        } else if (terrain === "RIVER") {
-          fill = "#1A5D82";
-        } else if (terrain === "PASS") {
-          fill = "#C99848";
-        } else if (terrain === "CITY") {
-          fill = "#8F632C";
-        } else if (live?.ownerPlayerId) {
-          const owner = playersById.get(live.ownerPlayerId);
-          const ally = owner?.allianceId ? alliancesById.get(owner.allianceId) : null;
-          const isMine = myPlayer && live.ownerPlayerId === myPlayer.id;
-          if (tab === "PERSONAL") {
-            fill = isMine ? "#38BDF8" : "#25382E";
-          } else if (colorMode === "ALLIANCE") {
-            fill = ally?.bannerColor ?? owner?.colorHex ?? "#64748B";
-          } else {
-            fill = getFactionColor(owner);
-          }
-        } else if (sparse.region.tier === "SILI_CORE") {
-          fill = terrain === "FARM" ? "#506D38" : terrain === "FOREST" ? "#365432" : "#425B33";
-        } else if (sparse.region.tier === "RESOURCE") {
-          fill = terrain === "FARM" ? "#3E6B3A" : terrain === "FOREST" ? "#2A5132" : "#325B37";
-        } else if (terrain === "FOREST") {
-          fill = "#213E29";
-        } else if (terrain === "FARM") {
-          fill = "#386337";
-        } else if (terrain === "IRON") {
-          fill = "#3F4952";
-        } else if (terrain === "QUARRY") {
-          fill = "#4F493E";
-        } else {
-          fill = "#284B31";
-        }
-
-        ctx.fillStyle = fill;
-        ctx.fillRect(px, py, step, step);
+    // 점령된 타일 실시간 세력 오버레이 (O(tiles) 고속 렌더 — 탭/색상 전환 즉각 반응!)
+    const dotW = Math.max(3.2, (ATLAS_W / safeSize) * 0.65);
+    const dotH = Math.max(2.0, (ATLAS_H / safeSize) * 0.65);
+    for (const tile of tiles) {
+      if (!tile.ownerPlayerId) continue;
+      if (tile.terrain === "MOUNTAIN" || tile.terrain === "RIVER") continue;
+      const owner = playersById.get(tile.ownerPlayerId);
+      const ally = owner?.allianceId ? alliancesById.get(owner.allianceId) : null;
+      const isMine = Boolean(myPlayer && tile.ownerPlayerId === myPlayer.id);
+      let fill: string;
+      if (tab === "PERSONAL") {
+        fill = isMine ? "#38BDF8" : "rgba(37, 56, 46, 0.45)";
+      } else if (colorMode === "ALLIANCE") {
+        fill = ally?.bannerColor ?? owner?.colorHex ?? "#64748B";
+      } else {
+        fill = getFactionColor(owner);
       }
+      const p = projectIsoMapCoord(tile.q, tile.r, atlasVp);
+      ctx.fillStyle = fill;
+      ctx.fillRect(p.x - dotW * 0.5, p.y - dotH * 0.5, dotW, dotH);
     }
 
     // 실제 성채 세력권 소프트 하이라이트
@@ -441,8 +473,13 @@ export function WorldAtlasModal({
                       ? `동맹 보기: ${alliances.length}개 연맹 영토 분포`
                       : `개인 보기: 내 주성 (${myPlayer?.homeQ ?? 0}, ${myPlayer?.homeR ?? 0})`}
               </span>
-              <span className="font-mono text-[10px] text-slate-300">
-                클릭 시 정확한 해당 좌표로 즉시 이동
+              <span className="font-mono text-[10px] text-amber-200/95">
+                {hoverAtlas
+                  ? (() => {
+                      const hz = describeCheonhaZoneAtCoord(hoverAtlas.q, hoverAtlas.r, safeSize);
+                      return `🎯 (${hoverAtlas.q},${hoverAtlas.r}) · ${hz.regionName}(${hz.tierLabel}) · ◆${hz.nearestGateName}`;
+                    })()
+                  : "클릭 시 정확한 해당 좌표로 즉시 이동"}
               </span>
             </div>
 
@@ -456,6 +493,15 @@ export function WorldAtlasModal({
               <svg
                 viewBox={`0 0 ${ATLAS_W} ${ATLAS_H}`}
                 className="relative z-10 h-full w-full cursor-crosshair select-none"
+                onMouseMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (rect.width <= 0 || rect.height <= 0) return;
+                  const px = ((e.clientX - rect.left) / rect.width) * ATLAS_W;
+                  const py = ((e.clientY - rect.top) / rect.height) * ATLAS_H;
+                  const { q, r } = unprojectIsoMapCoord(px, py, atlasVp);
+                  setHoverAtlas((prev) => (prev?.q === q && prev?.r === r ? prev : { q, r, px, py }));
+                }}
+                onMouseLeave={() => setHoverAtlas(null)}
                 onClick={(e) => {
                   const rect = e.currentTarget.getBoundingClientRect();
                   const px = ((e.clientX - rect.left) / rect.width) * ATLAS_W;
@@ -588,6 +634,36 @@ export function WorldAtlasModal({
                     </g>
                   );
                 })()}
+
+                {/* 호버 좌표 크로스헤어 미리보기 */}
+                {hoverAtlas && (
+                  <g pointerEvents="none">
+                    <circle
+                      cx={hoverAtlas.px}
+                      cy={hoverAtlas.py}
+                      r={6.5}
+                      fill="rgba(250, 204, 21, 0.14)"
+                      stroke="#FDE047"
+                      strokeWidth={1.2}
+                    />
+                    <line
+                      x1={hoverAtlas.px - 10}
+                      y1={hoverAtlas.py}
+                      x2={hoverAtlas.px + 10}
+                      y2={hoverAtlas.py}
+                      stroke="rgba(253, 224, 71, 0.72)"
+                      strokeWidth={0.9}
+                    />
+                    <line
+                      x1={hoverAtlas.px}
+                      y1={hoverAtlas.py - 10}
+                      x2={hoverAtlas.px}
+                      y2={hoverAtlas.py + 10}
+                      stroke="rgba(253, 224, 71, 0.72)"
+                      strokeWidth={0.9}
+                    />
+                  </g>
+                )}
               </svg>
             </div>
 

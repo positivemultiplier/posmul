@@ -67,8 +67,11 @@ export function TacticalBattlefieldMinimap({
 }: TacticalBattlefieldMinimapProps) {
   const [expanded, setExpanded] = useState(true);
   const [localZoom, setLocalZoom] = useState(false);
+  const [hoverCoord, setHoverCoord] = useState<{ readonly q: number; readonly r: number } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const terrainCacheRef = useRef<{ key: string; canvas: HTMLCanvasElement } | null>(null);
+  const scrubbingRef = useRef<boolean>(false);
+  const lastScrubKeyRef = useRef<string>("");
 
   const viewport = useMemo<IsoProjectionViewport>(() => {
     if (localZoom) {
@@ -360,25 +363,62 @@ export function TacticalBattlefieldMinimap({
     latestBattleCoord,
   ]);
 
+  const resolveMinimapCoord = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const x = ((e.clientX - rect.left) / rect.width) * CANVAS_SIZE;
+    const y = ((e.clientY - rect.top) / rect.height) * CANVAS_SIZE;
+    return unprojectIsoMapCoord(x, y, viewport);
+  };
+
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const x = ((e.clientX - rect.left) / rect.width) * CANVAS_SIZE;
-    const y = ((e.clientY - rect.top) / rect.height) * CANVAS_SIZE;
-    const { q, r } = unprojectIsoMapCoord(x, y, viewport);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    scrubbingRef.current = true;
+    const target = resolveMinimapCoord(e);
+    if (!target) return;
+    lastScrubKeyRef.current = `${target.q},${target.r}`;
     soundEngine.playClick();
-    onJumpToCoord(q, r);
+    onJumpToCoord(target.q, target.r);
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const target = resolveMinimapCoord(e);
+    if (!target) return;
+    if (scrubbingRef.current) {
+      e.stopPropagation();
+      const key = `${target.q},${target.r}`;
+      if (key !== lastScrubKeyRef.current) {
+        lastScrubKeyRef.current = key;
+        onJumpToCoord(target.q, target.r);
+      }
+      return;
+    }
+    if (e.pointerType === "mouse") {
+      setHoverCoord((prev) => (prev?.q === target.q && prev?.r === target.r ? prev : target));
+    }
+  };
+
+  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!scrubbingRef.current) return;
+    e.stopPropagation();
+    scrubbingRef.current = false;
+    lastScrubKeyRef.current = "";
+  };
+
+  const handleCanvasPointerLeave = () => {
+    if (!scrubbingRef.current) setHoverCoord(null);
   };
 
   const hotTarget = activeRaids[0]
     ? { q: activeRaids[0].targetQ, r: activeRaids[0].targetR }
     : latestBattleCoord;
+  const displayCoord = hoverCoord ?? cameraCoord;
   const zoneInfo = useMemo(
-    () => describeCheonhaZoneAtCoord(cameraCoord.q, cameraCoord.r, mapSize),
-    [cameraCoord.q, cameraCoord.r, mapSize]
+    () => describeCheonhaZoneAtCoord(displayCoord.q, displayCoord.r, mapSize),
+    [displayCoord.q, displayCoord.r, mapSize]
   );
 
   return (
@@ -458,12 +498,22 @@ export function TacticalBattlefieldMinimap({
             width={CANVAS_SIZE}
             height={CANVAS_SIZE}
             onPointerDown={handleCanvasPointerDown}
+            onPointerMove={handleCanvasPointerMove}
+            onPointerUp={handleCanvasPointerUp}
+            onPointerCancel={handleCanvasPointerUp}
+            onPointerLeave={handleCanvasPointerLeave}
             className="block h-[176px] w-[176px] touch-none cursor-crosshair rounded border border-white/20"
-            title="클릭한 좌표로 메인 2D 맵 카메라 즉시 이동"
+            title="클릭 또는 드래그로 메인 2D 맵 카메라 실시간 이동"
           />
-          <div className="mt-1.5 flex items-center justify-between rounded bg-slate-900/85 px-1.5 py-0.5 text-[9px] text-amber-100/95">
+          <div
+            className={`mt-1.5 flex items-center justify-between rounded px-1.5 py-0.5 text-[9px] transition ${
+              hoverCoord
+                ? "bg-amber-950/75 text-amber-200 ring-1 ring-amber-400/45"
+                : "bg-slate-900/85 text-amber-100/95"
+            }`}
+          >
             <span className="truncate font-bold">
-              📍 ({cameraCoord.q},{cameraCoord.r}) · {zoneInfo.regionName}({zoneInfo.tierLabel})
+              {hoverCoord ? "🎯" : "📍"} ({displayCoord.q},{displayCoord.r}) · {zoneInfo.regionName}({zoneInfo.tierLabel})
             </span>
             <span className="ml-1 shrink-0 text-[8.5px] text-amber-300/90">
               ◆{zoneInfo.nearestGateName}
