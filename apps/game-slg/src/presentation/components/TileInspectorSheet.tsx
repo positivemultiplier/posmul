@@ -305,7 +305,7 @@ export function TileInspectorSheet({
     };
   }, [myPlayer, dispatchOrigin, allTiles, tile.q, tile.r]);
 
-  const effectiveDefenderPower = useMemo(
+  const baseDefenderPower = useMemo(
     () => resolveEffectiveDefenderPower(tile, city),
     [tile, city]
   );
@@ -318,9 +318,14 @@ export function TileInspectorSheet({
   );
 
   const garrisonInfo = useMemo(
-    () => generateDeterministicGarrisonInfo({ seasonId: season.id, tile }),
-    [season.id, tile]
+    () =>
+      generateDeterministicGarrisonInfo({
+        seasonId: season.id,
+        tile: city ? tile : { ...tile, garrisonPower: baseDefenderPower },
+      }),
+    [season.id, tile, city, baseDefenderPower]
   );
+  const effectiveDefenderPower = city ? baseDefenderPower : Math.max(200, garrisonInfo.garrisonPower);
 
   const scout = useMemo(() => {
     if (!activeSquad) return null;
@@ -331,12 +336,12 @@ export function TileInspectorSheet({
     return estimateBattleOdds({
       squad: activeSquad,
       squadGenerals,
-      targetTile: tile,
+      targetTile: city ? tile : { ...tile, garrisonPower: effectiveDefenderPower },
       targetCity: city,
       morale: expectedMorale,
       defenderTroopType: garrisonInfo.troopType,
     });
-  }, [activeSquad, myGenerals, tile, city, expectedMorale, garrisonInfo.troopType]);
+  }, [activeSquad, myGenerals, tile, city, expectedMorale, garrisonInfo.troopType, effectiveDefenderPower]);
 
   // #8 · #11 · #12 · 23차 #2: 병목 우회 추가 칸수를 먼저 산출해 본문·우회 카드·출진 버튼 3곳이 100% 단일 출처 일치!
   const chokepointComparison = useMemo(() => {

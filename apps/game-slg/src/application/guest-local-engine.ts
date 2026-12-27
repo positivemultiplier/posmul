@@ -2019,17 +2019,21 @@ export function guestResolveArrivedMarches(params: {
         new HexCoord(t.q, t.r).distanceTo(new HexCoord(tile.q, tile.r)) <= 3
     );
     const morale = calculateMarchMorale(dist, hasNearbyFort);
+    const baseDefenderPower = buildDefenderPowerForTile(tile, city);
+    const normalizedTileForGarrison = city ? tile : { ...tile, garrisonPower: baseDefenderPower };
     const garrisonInfo = generateDeterministicGarrisonInfo({
       seasonId: params.snapshot.season.id,
-      tile,
+      tile: normalizedTileForGarrison,
     });
-    const defenderPower = buildDefenderPowerForTile(tile, city);
+    // 지도 퀵오버레이 · 인스펙터 · 출진 예측 · 실제 전투 · 전보 5곳 수비군 병력 100% 단일화
+    const defenderPower = city ? baseDefenderPower : Math.max(200, garrisonInfo.garrisonPower);
+    const tileWithEffectiveGarrison = city ? tile : { ...tile, garrisonPower: defenderPower };
     const defenderGeneral = buildSyntheticDefenderGeneral(tile, city, params.snapshot.allGenerals, garrisonInfo);
     // 19차 #6~#11 단일 출처: 출진 전 정찰/승률/사기 예측과 정확히 동일한 단일 전력으로 전투 승패·손실 정합성 보장!
     const unifiedOdds = estimateBattleOdds({
       squad,
       squadGenerals: squadMembers,
-      targetTile: tile,
+      targetTile: tileWithEffectiveGarrison,
       targetCity: city,
       morale,
       defenderTroopType: garrisonInfo.troopType,
@@ -2327,11 +2331,11 @@ export function guestResolveArrivedMarches(params: {
         };
       });
 
-      // B-8: 실제 전투 연쇄 연참 카운트 (자기 전력 40% 미만 파밍 방지 준수!)
+      // B-8: 실제 전투 연쇄 연참 카운트 (자기 전력 40% 미만 파밍 방지 준수 — 쉬움 난이도 계수 0.88x로 억울한 누락 방지)
       const minEligiblePower = Math.round(squad.troopsCount * 0.4);
       const prevStreak = nextStreaks[squad.id];
       const withinChainWindow = prevStreak && nowMs - prevStreak.lastBattleAtMs <= 10 * 60 * 1000;
-      if (defenderPower >= minEligiblePower) {
+      if (Math.max(defenderPower, baseDefenderPower) >= minEligiblePower) {
         streakCount = (withinChainWindow ? prevStreak.count : 0) + 1;
         streakMerit = (withinChainWindow ? prevStreak.totalMerit : 0) + (sim.telemetry.meritEarned || 420);
         isMusou = streakCount >= 5 || streakMerit >= 3000;
@@ -2342,76 +2346,108 @@ export function guestResolveArrivedMarches(params: {
         };
       }
 
-      // B-7: 성채 공성(1틱 공방 임계선: 원거리 5% 이하 마무리 불가) vs 일반 토지 3분 점령 진행!
+      // B-7: 정통 2단계 성채 공성 (① 수비군 격파 → ② 성벽 내구도 파괴 + 원거리 5% 이하 마무리 불가)
       let startedTileCapture = false;
       if (city && cityIdx >= 0) {
-        const threshold = Math.max(1, Math.ceil(city.maxDurability * 0.05));
-        const siegeDmg = Math.max(120, Math.round(sim.siegeDamage * 1.4));
-        const rawNextDur = Math.max(0, city.currentDurability - siegeDmg);
-        const isRanged = squad.troopType === "ARCHER";
+        const prevGarrison = Math.max(0, city.garrisonPower ?? 0);
+        const garrisonLost = prevGarrison > 0 ? Math.min(prevGarrison, Math.max(1, sim.defenderLosses)) : 0;
+        const nextGarrison = Math.max(0, prevGarrison - garrisonLost);
+        const alreadyBreachingWall = city.currentDurability < city.maxDurability;
 
-        if (isRanged && rawNextDur <= threshold) {
-          rangedFinalTickBlocked = true;
-          const clampedDur = Math.min(city.currentDurability, threshold);
+        if (!alreadyBreachingWall && prevGarrison > 0 && nextGarrison > 0) {
+          // ①단계: 성채 수비군이 아직 남아있으면 성벽 내구도는 유지하고 수비군부터 격파!
           nextCities[cityIdx] = {
             ...city,
-            currentDurability: clampedDur,
-            garrisonPower: Math.max(0, city.garrisonPower - sim.defenderLosses),
+            garrisonPower: nextGarrison,
           };
           nextCityPatches[city.id] = {
-            currentDurability: clampedDur,
-            garrisonPower: nextCities[cityIdx]!.garrisonPower,
+            currentDurability: city.currentDurability,
+            garrisonPower: nextGarrison,
           };
-          summaryToast = `🏹 성벽 5% 이하(${clampedDur}/${city.maxDurability})! 원거리로 마무리 불가 — 근접 부대를 투입하세요!`;
-        } else if (rawNextDur <= 0) {
-          const don = resolveCityDonationInfo(city);
-          cityCapturedName = city.name;
-          donationNote = `${don.recipientLabel} · ${don.itemLabel}`;
-          nextCities[cityIdx] = {
-            ...city,
-            currentDurability: 0,
-            garrisonPower: 0,
-            ownerPlayerId: nextPlayer.id,
-            occupiedAt: new Date(nowMs).toISOString(),
-            status: "HOLDING",
-          };
-          nextCityPatches[city.id] = {
-            currentDurability: 0,
-            garrisonPower: 0,
-            ownerPlayerId: nextPlayer.id,
-            occupiedAt: new Date(nowMs).toISOString(),
-            status: "HOLDING",
-          };
-          summaryToast = `👑 [${city.name}] 함락 완료! 기부 개시: ${donationNote}`;
+          summaryToast = `⚔️ [${city.name}] ①단계 수비군 격파 -${garrisonLost.toLocaleString()}명 (잔여 수비군 ${nextGarrison.toLocaleString()}명)`;
           floatingTexts.push({
-            id: `ft-city-${city.id}-${nowMs}`,
+            id: `ft-garrison-${city.id}-${nowMs}`,
             q: tile.q,
             r: tile.r,
-            text: `👑 ${city.name} 함락!`,
-            color: "#FDE047",
-            startMs: nowMs,
-            endMs: nowMs + 2400,
-          });
-        } else {
-          nextCities[cityIdx] = {
-            ...city,
-            currentDurability: rawNextDur,
-            garrisonPower: Math.max(0, city.garrisonPower - sim.defenderLosses),
-          };
-          nextCityPatches[city.id] = {
-            currentDurability: rawNextDur,
-            garrisonPower: nextCities[cityIdx]!.garrisonPower,
-          };
-          summaryToast = `⚔️ [${city.name}] 공성 승리! 성벽 내구도 -${siegeDmg} (${rawNextDur}/${city.maxDurability})`;
-          floatingTexts.push({
-            id: `ft-siege-${city.id}-${nowMs}`,
-            q: tile.q,
-            r: tile.r,
-            text: `💥 성벽 -${siegeDmg}`,
-            color: "#FB923C",
+            text: `⚔️ 수비군 -${garrisonLost.toLocaleString()}`,
+            color: "#F87171",
             startMs: nowMs,
             endMs: nowMs + 2000,
           });
+        } else {
+          // ②단계: 수비군 전멸(또는 이미 0) → 성벽 내구도 공략! (수비군을 방금 전멸시켰으면 50% 돌파 피해 적용)
+          const threshold = Math.max(1, Math.ceil(city.maxDurability * 0.05));
+          const fullSiegeDmg = Math.max(120, Math.round(sim.siegeDamage * 1.4));
+          const justClearedGarrison = prevGarrison > 0 && nextGarrison === 0;
+          const siegeDmg = justClearedGarrison ? Math.max(80, Math.round(fullSiegeDmg * 0.5)) : fullSiegeDmg;
+          const rawNextDur = Math.max(0, city.currentDurability - siegeDmg);
+          const isRanged = squad.troopType === "ARCHER";
+
+          if (isRanged && rawNextDur <= threshold) {
+            rangedFinalTickBlocked = true;
+            const clampedDur = Math.min(city.currentDurability, threshold);
+            nextCities[cityIdx] = {
+              ...city,
+              currentDurability: clampedDur,
+              garrisonPower: 0,
+            };
+            nextCityPatches[city.id] = {
+              currentDurability: clampedDur,
+              garrisonPower: 0,
+            };
+            summaryToast = `🏹 성벽 5% 이하(${clampedDur}/${city.maxDurability})! 원거리로 마무리 불가 — 근접 부대를 투입하세요!`;
+          } else if (rawNextDur <= 0) {
+            const don = resolveCityDonationInfo(city);
+            cityCapturedName = city.name;
+            donationNote = `${don.recipientLabel} · ${don.itemLabel}`;
+            nextCities[cityIdx] = {
+              ...city,
+              currentDurability: 0,
+              garrisonPower: 0,
+              ownerPlayerId: nextPlayer.id,
+              occupiedAt: new Date(nowMs).toISOString(),
+              status: "HOLDING",
+            };
+            nextCityPatches[city.id] = {
+              currentDurability: 0,
+              garrisonPower: 0,
+              ownerPlayerId: nextPlayer.id,
+              occupiedAt: new Date(nowMs).toISOString(),
+              status: "HOLDING",
+            };
+            summaryToast = `👑 [${city.name}] 함락 완료! 기부 개시: ${donationNote}`;
+            floatingTexts.push({
+              id: `ft-city-${city.id}-${nowMs}`,
+              q: tile.q,
+              r: tile.r,
+              text: `👑 ${city.name} 함락!`,
+              color: "#FDE047",
+              startMs: nowMs,
+              endMs: nowMs + 2400,
+            });
+          } else {
+            nextCities[cityIdx] = {
+              ...city,
+              currentDurability: rawNextDur,
+              garrisonPower: 0,
+            };
+            nextCityPatches[city.id] = {
+              currentDurability: rawNextDur,
+              garrisonPower: 0,
+            };
+            summaryToast = justClearedGarrison
+              ? `🔥 [${city.name}] 수비군 전멸! ②단계 성벽 공성 돌입 (-${siegeDmg}, 잔여 ${rawNextDur}/${city.maxDurability})`
+              : `⚔️ [${city.name}] ②단계 공성 승리! 성벽 내구도 -${siegeDmg} (${rawNextDur}/${city.maxDurability})`;
+            floatingTexts.push({
+              id: `ft-siege-${city.id}-${nowMs}`,
+              q: tile.q,
+              r: tile.r,
+              text: justClearedGarrison ? `🔥 돌파! 성벽 -${siegeDmg}` : `💥 성벽 -${siegeDmg}`,
+              color: "#FB923C",
+              startMs: nowMs,
+              endMs: nowMs + 2000,
+            });
+          }
         }
       } else if (params.enableClashAndCapturePhases) {
         // ★ 전장 손맛 핵심 2: 일반 토지는 0초 즉시 점령 금지!

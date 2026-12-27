@@ -65,6 +65,7 @@ interface NpcCityInspectorOverlayProps {
   readonly onOpenEntrust: () => void;
   readonly onOpenRallyModal: () => void;
   readonly onOpenCityRelocation?: () => void;
+  readonly onOpenCityBattleReport?: (reportId: string) => void;
   readonly onToggleBookmark?: (
     current: ReadonlyArray<MapBookmark>,
     target: { q: number; r: number; label: string; kind: BookmarkKind }
@@ -105,6 +106,7 @@ export function NpcCityInspectorOverlay({
   onOpenEntrust,
   onOpenRallyModal,
   onOpenCityRelocation,
+  onOpenCityBattleReport,
   onToggleBookmark,
   onClose,
 }: NpcCityInspectorOverlayProps) {
@@ -127,6 +129,13 @@ export function NpcCityInspectorOverlay({
   const rankings = useMemo(
     () => aggregateCitySiegeRankings({ cityId: city.id, reports: battleReports, playersById }),
     [city.id, battleReports, playersById]
+  );
+  const latestCityReport = useMemo(
+    () =>
+      battleReports.find(
+        (r) => r.cityId === city.id || (r.targetQ === city.centerQ && r.targetR === city.centerR)
+      ) ?? null,
+    [battleReports, city.id, city.centerQ, city.centerR]
   );
 
   const attackCheck = canAttackCity(city);
@@ -262,11 +271,35 @@ export function NpcCityInspectorOverlay({
               <MetricRow label="패업 점수" value={`${profile.hegemonyScore}`} accent />
             </div>
 
-            {/* 핵심 3지표: 수비군 · 성벽 · 기부/예측 */}
+            {/* 핵심 2단계 공성 지표: ① 수비군 격파 → ② 성벽 파괴 */}
             <div className="space-y-1.5 rounded-[2px] border border-orange-400/45 bg-gradient-to-b from-[#23191A] to-[#161B23] p-2.5">
+              <div className="flex items-center gap-1 text-[9.5px] font-black">
+                <span
+                  className={`rounded px-1.5 py-0.5 ${
+                    garrisonStatus.currentTroops > 0
+                      ? "border border-rose-400/70 bg-rose-950/80 text-rose-200"
+                      : "border border-emerald-400/50 bg-emerald-950/70 text-emerald-300 line-through"
+                  }`}
+                >
+                  ① 수비군 격파
+                </span>
+                <span className="text-slate-500">→</span>
+                <span
+                  className={`rounded px-1.5 py-0.5 ${
+                    garrisonStatus.currentTroops === 0 && city.currentDurability > 0
+                      ? "border border-amber-400/80 bg-amber-950/80 text-amber-200"
+                      : city.currentDurability <= 0
+                        ? "border border-emerald-400/50 bg-emerald-950/70 text-emerald-300"
+                        : "border border-slate-600/60 bg-slate-900/70 text-slate-400"
+                  }`}
+                >
+                  ② 성벽 파괴
+                </span>
+              </div>
+
               <div className="flex items-center justify-between text-[10.5px]">
                 <span className="flex items-center gap-1 font-black text-orange-200">
-                  <Shield className="h-3.5 w-3.5 text-rose-400" /> 수비군
+                  <Shield className="h-3.5 w-3.5 text-rose-400" /> ① 수비군
                 </span>
                 <span className="font-mono font-bold text-rose-200">
                   {garrisonStatus.aliveSquads}/{garrisonStatus.totalSquads}부대 · {garrisonStatus.currentTroops.toLocaleString()}
@@ -285,7 +318,7 @@ export function NpcCityInspectorOverlay({
               </div>
 
               <div className="flex items-center justify-between pt-0.5 text-[10.5px]">
-                <span className="font-bold text-amber-200">🧱 성벽</span>
+                <span className="font-bold text-amber-200">🧱 ② 성벽 내구도</span>
                 <span className="font-mono font-bold text-[#FFF3D1]">
                   {city.currentDurability.toLocaleString()}/{city.maxDurability.toLocaleString()} ({durabilityPct}%)
                 </span>
@@ -323,7 +356,7 @@ export function NpcCityInspectorOverlay({
               )}
             </div>
 
-            {/* 점령 상태 */}
+            {/* 점령 상태 + 성채 전보 바로가기 */}
             <div className="flex items-center justify-between rounded-[2px] border border-amber-400/35 bg-[#1B212A] px-2.5 py-1.5">
               <span className="flex items-center gap-1.5 font-bold text-[#F4D89C]">
                 <Crown className="h-3.5 w-3.5 text-amber-300" />
@@ -333,6 +366,23 @@ export function NpcCityInspectorOverlay({
                 {garrisonStatus.phaseLabel}
               </span>
             </div>
+            {onOpenCityBattleReport && (
+              <button
+                type="button"
+                disabled={!latestCityReport}
+                onClick={() => {
+                  if (!latestCityReport) return;
+                  soundEngine.playClick();
+                  onOpenCityBattleReport(latestCityReport.id);
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-[2px] border border-sky-400/55 bg-sky-950/60 px-2.5 py-1.5 text-[11px] font-black text-sky-200 transition hover:bg-sky-900/70 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <ScrollText className="h-3.5 w-3.5 text-sky-300" />
+                <span>
+                  {latestCityReport ? "📜 이 성채 공성 전보 확인" : "📜 이 성채 공성 전보 없음"}
+                </span>
+              </button>
+            )}
 
             {city.bounty && (
               <div className="flex items-center justify-between rounded-[2px] border border-amber-400/55 bg-amber-950/35 px-2.5 py-1.5 text-[10.5px]">

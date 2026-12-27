@@ -4,10 +4,7 @@ import {
   Castle,
   Compass,
   Flame,
-  Gift,
-  Mail,
   Package,
-  Shield,
   ShieldCheck,
   Swords,
   Wrench,
@@ -84,12 +81,11 @@ const ROLE_QUICK_SKILL_META: Readonly<
 };
 
 /**
- * 삼국지: 천하결전 기준 좌측 슬림 아이콘 열(행군포진 · 연무·군사 · 이벤트 · 직업특기) + 좌하단 큰 원형 [귀환/내성/출성] 버튼
- * - 지도 시야 90% 확보를 위해 동맹계책·공식라운지·구독치장은 하단 [▲ 더보기] 서랍으로 통합
+ * SLG_SCOPE.md 기둥 A: 핵심 10분 루프 좌측 전술 아이콘 열 (행군포진 · 공성·주둔 · 직업특기) + 좌하단 원형 [귀환/내성/출성] 버튼
+ * - 지도 시야 90%+ 확보를 위해 Phase 2 부가 메뉴(연무·군사, 이벤트, 서신·복지, 30v30 QA)는 좌측 레일에서 제거하고 하단 [▲ 더보기] 서랍으로 통합
  */
 export function LeftRailIconsHud({
   hasPlayer,
-  welfareBadgeCount,
   isCastleOpen,
   castleButtonMode,
   zoomPercent = 100,
@@ -100,11 +96,7 @@ export function LeftRailIconsHud({
   selectedRoleId = null,
   onOpenProfessionSkill,
   onOpenSiegeCamp,
-  onOpenQaSim,
   onOpenFormation,
-  onOpenArenaStrategist,
-  onOpenEvents,
-  onOpenWelfare,
   onToggleReturnOrExitCastle,
 }: LeftRailIconsHudProps) {
   const effectiveMode: "RETURN" | "INNER_CASTLE" | "EXIT_CASTLE" =
@@ -122,54 +114,6 @@ export function LeftRailIconsHud({
       accent: "border-sky-400/55 text-sky-200",
       onClick: onOpenFormation,
     },
-    ...(onOpenArenaStrategist
-      ? [
-          {
-            id: "arena",
-            label: "연무·군사",
-            title: "연무·군사",
-            icon: Shield,
-            badge: 0,
-            accent: "border-yellow-400/70 text-yellow-200",
-            onClick: onOpenArenaStrategist,
-          },
-        ]
-      : []),
-    {
-      id: "events",
-      label: "이벤트",
-      title: "이벤트",
-      icon: Gift,
-      badge: 0,
-      accent: "border-amber-400/60 text-amber-200",
-      onClick: onOpenEvents,
-    },
-    ...(hasPlayer && onOpenWelfare
-      ? [
-          {
-            id: "welfare",
-            label: "서신·복지",
-            title: "패업 복지함 · 7일 출석 · 서신함 · 전공 상점 · 면전패",
-            icon: Mail,
-            badge: welfareBadgeCount,
-            accent: "border-emerald-400/65 text-emerald-200",
-            onClick: onOpenWelfare,
-          },
-        ]
-      : []),
-    ...(hasPlayer && roleMeta && onOpenProfessionSkill
-      ? [
-          {
-            id: "role-skill",
-            label: roleMeta.label,
-            title: roleMeta.title,
-            icon: roleMeta.icon,
-            badge: 0,
-            accent: roleMeta.accent,
-            onClick: onOpenProfessionSkill,
-          },
-        ]
-      : []),
     ...(onOpenSiegeCamp
       ? [
           {
@@ -183,16 +127,16 @@ export function LeftRailIconsHud({
           },
         ]
       : []),
-    ...(onOpenQaSim
+    ...(hasPlayer && roleMeta && onOpenProfessionSkill
       ? [
           {
-            id: "qa-sim",
-            label: "30v30 QA",
-            title: "30 vs 30 AI 자동 플레이 & 버그 수집 리포터",
-            icon: Compass,
+            id: "role-skill",
+            label: roleMeta.label,
+            title: roleMeta.title,
+            icon: roleMeta.icon,
             badge: 0,
-            accent: "border-emerald-400/70 text-emerald-200",
-            onClick: onOpenQaSim,
+            accent: roleMeta.accent,
+            onClick: onOpenProfessionSkill,
           },
         ]
       : []),

@@ -275,11 +275,11 @@ export function EmptyTileQuickOverlay({
       projectedAdded > 0
         ? { ...activeSquad, troopsCount: activeSquad.troopsCount + projectedAdded }
         : activeSquad;
-    // 실제 전투(guest-local-engine.ts)와 동일한 estimateBattleOdds에 2.5D 보급권 사기 보정 반영
+    // 실제 전투(guest-local-engine.ts)와 동일한 난이도 반영 수비군(garrisonTroops) 기준으로 승률·손실 계산
     const odds = estimateBattleOdds({
       squad: effectiveSquad,
       squadGenerals,
-      targetTile: tile,
+      targetTile: { ...tile, garrisonPower: garrisonTroops },
       targetCity: null,
       morale,
     });
@@ -297,7 +297,7 @@ export function EmptyTileQuickOverlay({
         officialSupply.damageMultiplier *
         lowTroop.damageMultiplier
     );
-    const effectiveDefTotal = Math.round(odds.effectiveDefenderPower * garrisonProfile.powerModifier) * garrisonSquads;
+    const effectiveDefTotal = odds.effectiveDefenderPower * garrisonSquads;
     const plans = predictMarchRoutePlans({
       distanceTiles: dist,
       attackerTroops: effectiveSquad.troopsCount,

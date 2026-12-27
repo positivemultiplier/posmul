@@ -1110,6 +1110,7 @@ export function GameViewportClient({
         tilesByKey: overlay.tilesByKey,
         squadTroopsById: overlay.squadTroopsById,
         generalProgressById: overlay.generalProgressById,
+        battleReports: overlay.battleReports,
         loopBuiltRoadCount: roadCountOverride ?? loopBuiltRoadCountRef.current,
         updatedAt: Date.now(),
       });
@@ -1117,7 +1118,7 @@ export function GameViewportClient({
     [isGuestPreview]
   );
 
-  // P3.5: 새로고침 시 120×120/256×256 점령 타일·도로·병력·무장 경험치 로컬 오버레이 자동 복원
+  // P3.5: 새로고침 시 120×120/256×256 점령 타일·도로·병력·무장 경험치·전보 로컬 오버레이 자동 복원
   useEffect(() => {
     if (isGuestPreview) return;
     const seasonId = snapshot.season.id;
@@ -1132,13 +1133,21 @@ export function GameViewportClient({
     overlay.tilesByKey = { ...saved.tilesByKey, ...overlay.tilesByKey };
     overlay.squadTroopsById = { ...saved.squadTroopsById, ...overlay.squadTroopsById };
     overlay.generalProgressById = { ...(saved.generalProgressById ?? {}), ...overlay.generalProgressById };
+    if (saved.battleReports && saved.battleReports.length > 0) {
+      const seen = new Set(overlay.battleReports.map((r) => r.id));
+      overlay.battleReports = [
+        ...overlay.battleReports,
+        ...saved.battleReports.filter((r) => !seen.has(r.id)),
+      ].slice(0, 60);
+    }
     if (saved.loopBuiltRoadCount > 0) {
       setLoopBuiltRoadCount((prev) => Math.max(prev, saved.loopBuiltRoadCount));
     }
     if (
       Object.keys(saved.tilesByKey).length > 0 ||
       Object.keys(saved.squadTroopsById).length > 0 ||
-      Object.keys(saved.generalProgressById ?? {}).length > 0
+      Object.keys(saved.generalProgressById ?? {}).length > 0 ||
+      (saved.battleReports?.length ?? 0) > 0
     ) {
       setSnapshot((prev) => mergePersistedOverlayIntoSnapshot(prev, saved));
     }
@@ -5472,6 +5481,11 @@ export function GameViewportClient({
             setSelectedCoord(null);
             setRelocationModalTab("RELOCATE");
           }}
+          onOpenCityBattleReport={(reportId) => {
+            setSelectedCoord(null);
+            setSelectedReportIdForModal(reportId);
+            setModal("REPORTS");
+          }}
           onToggleBookmark={isGuestPreview ? guestPlay.handleToggleBookmark : s5.handleToggleBookmark}
           onClose={() => setSelectedCoord(null)}
         />
@@ -6208,6 +6222,10 @@ export function GameViewportClient({
         hasPlayer={Boolean(snapshot.myPlayer)}
         reportCount={snapshot.myBattleReports.length}
         chronicleBadgeCount={chronicleBadgeCount}
+        welfareBadgeCount={
+          (snapshot.myPlayer?.mailbox?.filter((m) => !m.claimed).length ?? 0) +
+          (snapshot.myPlayer && snapshot.myPlayer.lastCheckinDate !== new Date().toISOString().slice(0, 10) ? 1 : 0)
+        }
         generalBadgeCount={season1Snapshot.myGenerals.length > 0 ? 1 : 0}
         hideGachaInFirstSession={isFirstSessionActive}
         onOpenCastle={() => { setSelectedCoord(null); setCastleDefaultTab("CASTLE"); setModal("CASTLE"); }}
@@ -6237,6 +6255,14 @@ export function GameViewportClient({
           setSeasonModalTab("SCHEDULE");
         }}
         onOpenArenaStrategist={() => handleOpenArenaStrategist("ARENA")}
+        onOpenEvents={() => {
+          setSelectedCoord(null);
+          setModal("EVENTS");
+        }}
+        onOpenWelfare={() => {
+          setSelectedCoord(null);
+          setModal("WELFARE");
+        }}
         onOpenThreeLaneCommand={() => {
           setDevLabOpen(false);
           setThreeLaneModalTab("CITIES");

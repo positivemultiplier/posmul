@@ -66,12 +66,15 @@ export function getCityGarrisonStatus(params: {
     Math.min(100, Math.round((city.currentDurability / Math.max(1, city.maxDurability)) * 100))
   );
 
-  // 현재 잔여 수비 병력 (성벽이 이미 깎였거나 점령 수성/기부 완료 시 비율 동기화)
+  // 현재 잔여 수비 병력 (2단계 공성: city.garrisonPower === 0이면 수비군 전멸 → ②단계 성벽 파괴!)
+  const hasExplicitCityGarrison = typeof city.garrisonPower === "number";
   let currentTroops: number;
   if (city.status === "DONATED") {
     currentTroops = Math.round(maxTroops * 0.5);
+  } else if (hasExplicitCityGarrison && city.garrisonPower <= 0) {
+    currentTroops = 0;
   } else if (city.currentDurability < city.maxDurability) {
-    // 성벽 피해가 진행 중이면 수비군 상당수가 격파된 상태 반영
+    // 성벽 피해가 진행 중이면 수비군 상당수가 격파된 상태 반영 (명시 잔여 병력과 비율 중 더 낮은 값)
     const ratio = Math.max(0, Math.min(1, durabilityPct / 100));
     currentTroops = Math.min(rawGarrison > 0 ? rawGarrison : maxTroops, Math.round(maxTroops * ratio * 0.6));
   } else {
@@ -86,6 +89,7 @@ export function getCityGarrisonStatus(params: {
   const isUnderSiege =
     activeSiegeMarchCount > 0 ||
     city.status === "HOLDING" ||
+    (currentTroops < maxTroops && city.status !== "DONATED") ||
     (city.currentDurability < city.maxDurability && city.status !== "DONATED");
 
   let phase: CitySiegePhase;
@@ -96,7 +100,7 @@ export function getCityGarrisonStatus(params: {
   } else if (city.status === "HOLDING") {
     phase = "HOLDING";
     phaseLabel = "수성 카운트다운 교전 중";
-  } else if (city.currentDurability < city.maxDurability || aliveSquads === 0) {
+  } else if (aliveSquads === 0 || city.currentDurability < city.maxDurability) {
     phase = "WALL_BREACHING";
     phaseLabel = "② 성벽 파괴 공성 중";
   } else if (activeSiegeMarchCount > 0 || currentTroops < maxTroops) {

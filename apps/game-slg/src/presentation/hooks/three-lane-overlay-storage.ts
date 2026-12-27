@@ -1,6 +1,6 @@
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import { recalculateSquadsMaxTroops } from "@/domain/services/troop-capacity-policy";
-import type { HexTileEntity } from "@/domain/entities/game-models";
+import type { BattleReportEntity, HexTileEntity } from "@/domain/entities/game-models";
 
 export interface PersistedGeneralProgress {
   readonly level: number;
@@ -11,6 +11,7 @@ export interface PersistedThreeLaneOverlay {
   readonly tilesByKey: Record<string, HexTileEntity>;
   readonly squadTroopsById: Record<string, number>;
   readonly generalProgressById?: Record<string, PersistedGeneralProgress>;
+  readonly battleReports?: ReadonlyArray<BattleReportEntity>;
   readonly loopBuiltRoadCount: number;
   readonly updatedAt: number;
 }
@@ -78,6 +79,14 @@ export function loadThreeLaneOverlayState(
         }
       }
     }
+    const battleReports: BattleReportEntity[] = Array.isArray(parsed.battleReports)
+      ? parsed.battleReports
+          .filter(
+            (r): r is BattleReportEntity =>
+              Boolean(r && typeof r === "object" && typeof r.id === "string" && typeof r.targetQ === "number")
+          )
+          .slice(0, 30)
+      : [];
     const loopBuiltRoadCount =
       typeof parsed.loopBuiltRoadCount === "number" && Number.isFinite(parsed.loopBuiltRoadCount)
         ? Math.max(0, Math.round(parsed.loopBuiltRoadCount))
@@ -90,6 +99,7 @@ export function loadThreeLaneOverlayState(
       tilesByKey,
       squadTroopsById,
       generalProgressById,
+      battleReports,
       loopBuiltRoadCount,
       updatedAt,
     };
@@ -116,6 +126,7 @@ export function saveThreeLaneOverlayState(
       tilesByKey: trimmedTilesByKey,
       squadTroopsById: state.squadTroopsById,
       generalProgressById: state.generalProgressById ?? {},
+      battleReports: (state.battleReports ?? []).slice(0, 30),
       loopBuiltRoadCount: Math.max(0, Math.round(state.loopBuiltRoadCount)),
       updatedAt: state.updatedAt || Date.now(),
     };
@@ -139,7 +150,13 @@ export function mergePersistedOverlayIntoSnapshot(
   const troopEntries = Object.entries(overlay.squadTroopsById);
   const genProgress = overlay.generalProgressById ?? {};
   const genEntries = Object.entries(genProgress);
-  if (tileEntries.length === 0 && troopEntries.length === 0 && genEntries.length === 0) {
+  const savedReports = overlay.battleReports ?? [];
+  if (
+    tileEntries.length === 0 &&
+    troopEntries.length === 0 &&
+    genEntries.length === 0 &&
+    savedReports.length === 0
+  ) {
     return snapshot;
   }
   const mergedTileMap = new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t]));
@@ -169,10 +186,19 @@ export function mergePersistedOverlayIntoSnapshot(
           barracksLevel: snapshot.myPlayer.buildings?.barracks ?? 1,
         })
       : mergedSquads;
+  const seenReportIds = new Set<string>();
+  const mergedReports: BattleReportEntity[] = [];
+  for (const r of [...savedReports, ...(snapshot.myBattleReports ?? [])]) {
+    if (!seenReportIds.has(r.id)) {
+      seenReportIds.add(r.id);
+      mergedReports.push(r);
+    }
+  }
   return {
     ...snapshot,
     tiles: Array.from(mergedTileMap.values()),
     mySquads: syncedSquads,
     myGenerals: mergedGenerals,
+    myBattleReports: mergedReports.slice(0, 60),
   };
 }

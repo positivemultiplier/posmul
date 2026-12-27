@@ -23,6 +23,7 @@ import {
   SIEGE_DAY2_SINK_COSTS,
   STARTER_GENERAL_CHOICES,
 } from "@/domain/services/player-loop-config";
+import { generateDeterministicGarrisonInfo } from "@/domain/services/slg-depth-systems";
 import { computeDisplay72hElapsedSeconds } from "@/domain/services/season-clock.service";
 import {
   classifyChokepointTile,
@@ -396,10 +397,10 @@ describe("게스트 플레이 모드 로컬 엔진 검증", () => {
     let streaks = {};
     let t = 1_700_000_200_000;
 
-    // 1) 실제 전투 3연승으로 연참(3연참) 발생 검증
+    // 1) 실제 전투 3연승으로 연참(3연참) 발생 검증 (적정 Lv.2 타일 3연속 교전)
     const targets = [
       { q: 16, r: 16 },
-      { q: 17, r: 16 },
+      { q: 17, r: 17 },
       { q: 16, r: 17 },
     ];
     let lastStreak = 0;
@@ -517,11 +518,20 @@ describe("15차 버그 수정 + 내성·직업·동맹·무장 20건 통합 검�
       .map((id) => (id ? pgMap.get(id) : undefined))
       .filter((x): x is NonNullable<typeof x> => Boolean(x));
 
-    // A-1: 출진 전 수비 표시 = 승세 계산 수비력 = 실제 전투 적 초기 병력(1,300)
-    const displayDef = resolveEffectiveDefenderPower(quarryTile, null);
-    const odds = estimateBattleOdds({ squad: sq1, squadGenerals: sqGens, targetTile: quarryTile });
-    expect(displayDef).toBe(1300);
-    expect(odds.effectiveDefenderPower).toBe(1300);
+    // A-1: 출진 전 난이도 반영 수비 표시 = 승세 계산 수비력 = 실제 전투 적 초기 병력(100% 단일 출처)
+    const baseDef = resolveEffectiveDefenderPower(quarryTile, null);
+    expect(baseDef).toBe(1300);
+    const garrisonInfo = generateDeterministicGarrisonInfo({
+      seasonId: snapWithQuarry.season.id,
+      tile: { ...quarryTile, garrisonPower: baseDef },
+    });
+    const effectiveDef = garrisonInfo.garrisonPower;
+    const odds = estimateBattleOdds({
+      squad: sq1,
+      squadGenerals: sqGens,
+      targetTile: { ...quarryTile, garrisonPower: effectiveDef },
+    });
+    expect(odds.effectiveDefenderPower).toBe(effectiveDef);
 
     const t0 = 1_700_001_000_000;
     const disp = guestDispatchMarch(snapWithQuarry, {
@@ -541,7 +551,7 @@ describe("15차 버그 수정 + 내성·직업·동맹·무장 20건 통합 검�
       nowMs: t0 + (disp.durationSec + 2) * 1000,
     });
     const ev = res.events[0]!;
-    expect(ev.report.telemetry?.defender.initialTroops).toBe(1300);
+    expect(ev.report.telemetry?.defender.initialTroops).toBe(effectiveDef);
 
     // A-2: 토스트·플레이어 부상병 증가 == 전보 단일 공식(resolveBattleCasualtySummary)
     const expectedCasualty = resolveBattleCasualtySummary(ev.report.attackerLosses);

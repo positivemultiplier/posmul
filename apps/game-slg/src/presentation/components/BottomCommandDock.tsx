@@ -12,6 +12,7 @@ import {
   Compass,
   Flag,
   Gift,
+  Mail,
   Map as MapIcon,
   Palette,
   ScrollText,
@@ -28,6 +29,7 @@ interface BottomCommandDockProps {
   readonly hasPlayer: boolean;
   readonly reportCount: number;
   readonly chronicleBadgeCount?: number;
+  readonly welfareBadgeCount?: number;
   readonly generalBadgeCount?: number;
   readonly hideGachaInFirstSession?: boolean;
   readonly onOpenCastle: () => void;
@@ -46,6 +48,8 @@ interface BottomCommandDockProps {
   readonly onOpenRoleProfession?: () => void;
   readonly onOpenCommunityLounge?: () => void;
   readonly onOpenArenaStrategist?: () => void;
+  readonly onOpenEvents?: () => void;
+  readonly onOpenWelfare?: () => void;
   readonly onOpenThreeLaneCommand?: () => void;
   readonly onOpenSeason3DayWar?: () => void;
   readonly onOpenSettings?: () => void;
@@ -60,6 +64,7 @@ export function BottomCommandDock({
   hasPlayer,
   reportCount,
   chronicleBadgeCount = 0,
+  welfareBadgeCount = 0,
   generalBadgeCount = 0,
   onOpenCastle,
   onOpenSquad,
@@ -77,6 +82,8 @@ export function BottomCommandDock({
   onOpenRoleProfession,
   onOpenCommunityLounge,
   onOpenArenaStrategist,
+  onOpenEvents,
+  onOpenWelfare,
   onOpenThreeLaneCommand,
   onOpenSeason3DayWar,
 }: BottomCommandDockProps) {
@@ -88,7 +95,7 @@ export function BottomCommandDock({
     fn?.();
   };
 
-  const extraBadgeCount = chronicleBadgeCount;
+  const extraBadgeCount = chronicleBadgeCount + welfareBadgeCount;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center pb-1.5">
@@ -117,6 +124,21 @@ export function BottomCommandDock({
                   icon={<Shield className="h-4 w-4 text-yellow-300" />}
                   label="연무·군사"
                   onClick={() => runAndClose(onOpenArenaStrategist)}
+                />
+              )}
+              {onOpenEvents && (
+                <MiniDrawerBtn
+                  icon={<Gift className="h-4 w-4 text-amber-300" />}
+                  label="이벤트"
+                  onClick={() => runAndClose(onOpenEvents)}
+                />
+              )}
+              {hasPlayer && onOpenWelfare && (
+                <MiniDrawerBtn
+                  icon={<Mail className="h-4 w-4 text-emerald-300" />}
+                  label="서신·복지"
+                  badge={welfareBadgeCount}
+                  onClick={() => runAndClose(onOpenWelfare)}
                 />
               )}
               {onOpenThreeLaneCommand && (

@@ -7,7 +7,9 @@ import {
   resolveEffectiveDefenderPower,
   resolveTileGarrisonWaveCount,
 } from "../services/player-loop-config";
-import type { GeneralEntity } from "../entities/game-models";
+import { getCityGarrisonStatus } from "../services/city-siege-policy";
+import { generateDeterministicGarrisonInfo } from "../services/slg-depth-systems";
+import type { CityEntity, GeneralEntity, HexTileEntity } from "../entities/game-models";
 
 const ZHAO_YUN: GeneralEntity = {
   id: "gen-zhaoyun",
@@ -123,5 +125,50 @@ describe("보조전법 전보 반영 & 토지 레벨별 수비군 천하결전 �
     ).toBe(21000);
     expect(resolveTileGarrisonWaveCount({ resourceLevel: 5, cityId: null }, null)).toBe(1);
     expect(resolveTileGarrisonWaveCount({ resourceLevel: 6, cityId: null }, null)).toBe(2);
+  });
+
+  it("지도·인스펙터·전투 수비군 병력이 난이도 계수(쉬움/보통/어려움)까지 100% 단일화된다", () => {
+    const sampleTile = {
+      q: 14,
+      r: 22,
+      resourceLevel: 3,
+      resourceType: "FOOD",
+      terrain: "PLAIN",
+      garrisonPower: 1200,
+      cityId: null,
+    } as HexTileEntity;
+    const basePower = resolveEffectiveDefenderPower(sampleTile, null);
+    const info = generateDeterministicGarrisonInfo({
+      seasonId: "s1",
+      tile: { ...sampleTile, garrisonPower: basePower },
+    });
+    expect(info.garrisonPower).toBeGreaterThanOrEqual(1056);
+    expect(info.garrisonPower).toBeLessThanOrEqual(1380);
+  });
+
+  it("성채 2단계 공성 상태가 수비군 잔존(①) → 수비군 0명(② 성벽 파괴)으로 정확히 전환된다", () => {
+    const baseCity = {
+      id: "city-gate-1",
+      code: "S1_LV3_GATE",
+      name: "호로관",
+      regionName: "중원",
+      tier: 3,
+      centerQ: 30,
+      centerR: 30,
+      maxDurability: 5000,
+      currentDurability: 5000,
+      garrisonPower: 2100,
+      status: "NEUTRAL",
+    } as unknown as CityEntity;
+
+    const phase1 = getCityGarrisonStatus({ city: { ...baseCity, garrisonPower: 1200 } });
+    expect(phase1.phase).toBe("GARRISON_FIGHT");
+    expect(phase1.currentTroops).toBe(1200);
+    expect(phase1.aliveSquads).toBeGreaterThan(0);
+
+    const phase2 = getCityGarrisonStatus({ city: { ...baseCity, garrisonPower: 0 } });
+    expect(phase2.phase).toBe("WALL_BREACHING");
+    expect(phase2.currentTroops).toBe(0);
+    expect(phase2.aliveSquads).toBe(0);
   });
 });

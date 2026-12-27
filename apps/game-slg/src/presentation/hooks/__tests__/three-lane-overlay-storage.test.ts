@@ -74,4 +74,52 @@ describe("three-lane-overlay-storage", () => {
     expect(roadTile?.isRoad).toBe(true);
     expect(merged.mySquads[0]?.troopsCount).toBe(820);
   });
+
+  it("persists, reloads, and deduplicates battleReports across reload", () => {
+    const mem = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mem.set(k, v);
+      },
+    };
+
+    const report1 = {
+      id: "br-local-1",
+      targetQ: 18,
+      targetR: 102,
+      result: "ATTACKER_WIN",
+      defenderTroopsBefore: 1056,
+    } as unknown as WorldSnapshotDto["myBattleReports"][number];
+
+    saveThreeLaneOverlayState(
+      "s1",
+      "player-1",
+      {
+        tilesByKey: {},
+        squadTroopsById: {},
+        battleReports: [report1],
+        loopBuiltRoadCount: 0,
+        updatedAt: 1700000000001,
+      },
+      storage
+    );
+
+    const loaded = loadThreeLaneOverlayState("s1", "player-1", storage);
+    expect(loaded?.battleReports).toHaveLength(1);
+    expect(loaded?.battleReports?.[0]?.id).toBe("br-local-1");
+
+    const baseSnapshot = {
+      tiles: [],
+      mySquads: [],
+      myBattleReports: [
+        report1,
+        { id: "br-server-2", targetQ: 19, targetR: 102 } as unknown as WorldSnapshotDto["myBattleReports"][number],
+      ],
+    } as unknown as WorldSnapshotDto;
+
+    expect(loaded).not.toBeNull();
+    const merged = mergePersistedOverlayIntoSnapshot(baseSnapshot, loaded!);
+    expect(merged.myBattleReports.map((r) => r.id)).toEqual(["br-local-1", "br-server-2"]);
+  });
 });
