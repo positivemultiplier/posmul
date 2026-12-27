@@ -4,6 +4,7 @@ import type {
   PlayerEntity,
   TerrainType,
 } from "@/domain/entities/game-models";
+import { getCheonhaS1Gates } from "@/domain/services/cheonha-s1-world.service";
 import { buildReservedStructureFootprintKeys } from "@/domain/services/map-footprint-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import {
@@ -169,7 +170,6 @@ export class SquareWorld2DEngine {
     if (tile.isRoad) {
       return this.assets.terrainRoadStraight ?? this.assets.terrainGrassRoad ?? null;
     }
-    if (tile.terrain === "FOREST") return this.assets.terrainForest ?? null;
     if (tile.terrain === "RIVER") return this.assets.terrainRiver ?? null;
     return null;
   }
@@ -271,6 +271,10 @@ export class SquareWorld2DEngine {
       players,
       activePlot: activeRelocationPlot,
     });
+    const isCheonhaS1 = cities.some((c) => c.code.startsWith("S1_LV"));
+    const s1GateKeySet = isCheonhaS1
+      ? new Set(getCheonhaS1Gates().map((g) => `${g.q},${g.r}`))
+      : null;
 
     // 1. 심리스 초원 대지 패턴
     if (this.groundImg && !this.groundPattern) {
@@ -325,7 +329,7 @@ export class SquareWorld2DEngine {
         traceDiamond2D(ctx, verts);
         ctx.fillStyle = colorNumToRgba(0x26332c, 0.42);
         ctx.fill();
-      } else if (tile.terrain === "PASS" && !reserved) {
+      } else if (tile.terrain === "PASS" && !reserved && !s1GateKeySet?.has(`${tile.q},${tile.r}`)) {
         traceDiamond2D(ctx, verts);
         ctx.fillStyle = colorNumToRgba(0x92400e, 0.34);
         ctx.fill();
@@ -437,7 +441,9 @@ export class SquareWorld2DEngine {
       ctx.globalAlpha = lod.propDetailAlpha;
       for (const { tile, x, y } of visibleTiles) {
         if (tile.terrain === "PLAIN" || tile.terrain === "CITY" || tile.terrain === "RIVER") continue;
-        if (allReservedKeys.has(`${tile.q},${tile.r}`)) continue;
+        const tileKey = `${tile.q},${tile.r}`;
+        if (allReservedKeys.has(tileKey)) continue;
+        if (tile.terrain === "PASS" && s1GateKeySet?.has(tileKey)) continue;
         const prop = this.resolveProp(tile, riverKeySet);
         if (!prop) continue;
         const hash = Math.abs(tile.q * 31 + tile.r * 17);

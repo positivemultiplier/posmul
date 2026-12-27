@@ -13,9 +13,14 @@ import type {
 import { classifyChokepointTile } from "@/domain/services/strategic-terrain-policy";
 import type { AiBattlefieldRole } from "@/domain/services/ai-ambient-battlefield.service";
 import type { TroopType } from "@/domain/value-objects/troop-type";
+import { getCheonhaS1Gates } from "@/domain/services/cheonha-s1-world.service";
 import {
   buildReservedStructureFootprintKeys,
   doesMainCastleOverlapAnyCity,
+  findOccupyingCity,
+  findOccupyingHomeCastle,
+  findOccupyingRelocationPlot,
+  getCityFootprintSize,
 } from "@/domain/services/map-footprint-policy";
 import {
   getCastleBuildingLevel,
@@ -356,8 +361,33 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   drawRoadsAndPreviewPath({ ctx, hexSize: HEX_SIZE, camera, tiles, previewRoadSteps, selectedCoord, minX, maxX, minY, maxY, nowMs });
 
   if (selectedCoord) {
-    const { x, y } = new HexCoord(selectedCoord.q, selectedCoord.r).toPixel(HEX_SIZE);
-    drawHexOutline(ctx, x, y, HEX_SIZE - 1, "#FACC15", 2.8);
+    const selCity = findOccupyingCity(selectedCoord.q, selectedCoord.r, cities);
+    const selCastle = !selCity ? findOccupyingHomeCastle(selectedCoord.q, selectedCoord.r, players) : null;
+    const selPlot = !selCity && !selCastle ? findOccupyingRelocationPlot(selectedCoord.q, selectedCoord.r, activeRelocationPlot) : null;
+    const selGate =
+      !selCity && !selCastle && !selPlot && cities.some((c) => c.code.startsWith("S1_LV"))
+        ? getCheonhaS1Gates().find((g) => g.q === selectedCoord.q && g.r === selectedCoord.r) ?? null
+        : null;
+
+    if (selCity) {
+      const { x, y } = new HexCoord(selCity.centerQ, selCity.centerR).toPixel(HEX_SIZE);
+      const span = getCityFootprintSize(selCity.tier);
+      drawHexOutline(ctx, x, y, HEX_SIZE * span, "#FACC15", span >= 5 ? 3.2 : 2.8);
+    } else if (selCastle) {
+      const p0 = new HexCoord(selCastle.homeQ, selCastle.homeR).toPixel(HEX_SIZE);
+      const p1 = new HexCoord(selCastle.homeQ + 1, selCastle.homeR + 1).toPixel(HEX_SIZE);
+      drawHexOutline(ctx, (p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5, HEX_SIZE * 2.0, "#FACC15", 2.8);
+    } else if (selPlot) {
+      const p0 = new HexCoord(selPlot.q, selPlot.r).toPixel(HEX_SIZE);
+      const p1 = new HexCoord(selPlot.q + 1, selPlot.r + 1).toPixel(HEX_SIZE);
+      drawHexOutline(ctx, (p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5, HEX_SIZE * 2.0, "#FACC15", 2.8);
+    } else if (selGate) {
+      const { x, y } = new HexCoord(selGate.q, selGate.r).toPixel(HEX_SIZE);
+      drawHexOutline(ctx, x, y, HEX_SIZE * 2.0, "#FACC15", 2.6);
+    } else {
+      const { x, y } = new HexCoord(selectedCoord.q, selectedCoord.r).toPixel(HEX_SIZE);
+      drawHexOutline(ctx, x, y, HEX_SIZE - 1, "#FACC15", 2.8);
+    }
   }
 
   if (highlightedTileKeys.size > 0) {
@@ -371,10 +401,11 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const { x, y } = new HexCoord(q, r).toPixel(HEX_SIZE);
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
+      const pingR = HEX_SIZE * (0.55 + pingP * 0.65);
       ctx.strokeStyle = `rgba(250, 204, 21, ${0.95 - pingP * 0.7})`;
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(x, y, HEX_SIZE * (0.45 + pingP * 0.55), 0, Math.PI * 2);
+      ctx.ellipse(x, y, pingR, pingR * 0.5, 0, 0, Math.PI * 2);
       ctx.stroke();
 
       const bob = Math.sin(nowMs / 240) * 3;
@@ -1600,23 +1631,13 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       }
 
       const choke = classifyChokepointTile(tile, tileByKey);
-      if (choke) {
-        if (choke.kind === "PASS") {
-          ctx.fillStyle = "#78350F";
-          ctx.strokeStyle = "#F59E0B";
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.roundRect(x - 12, y - 6, 24, 12, 3);
-          ctx.fill();
-          ctx.stroke();
-        } else if (choke.kind === "FORD") {
-          ctx.strokeStyle = "#92400E";
-          ctx.lineWidth = 3.0;
-          ctx.beginPath();
-          ctx.moveTo(x - 12, y);
-          ctx.lineTo(x + 12, y);
-          ctx.stroke();
-        }
+      if (choke && choke.kind === "FORD") {
+        ctx.strokeStyle = "#92400E";
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.moveTo(x - 12, y);
+        ctx.lineTo(x + 12, y);
+        ctx.stroke();
         strategicBadgeDrawn += 1;
       }
     }
