@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState } from "react";
+import Image from "next/image";
 import { Coins, Info, Timer, Zap } from "lucide-react";
 
 import {
@@ -511,11 +512,25 @@ export function MoneyWaveWaterfallCard({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-end justify-between gap-2">
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center gap-1">
               <Zap className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
               <span>참여 가속 2.0x</span>
             </span>
+            <div
+              title="웨이비: 매시 정각 황금 모래시계가 차오르고 있어요!"
+              className="relative -mb-2 -mr-1 shrink-0 transition-transform duration-300 hover:scale-110"
+            >
+              <Image
+                src="/images/characters/sprites/wavy/expr-1.png"
+                alt="MoneyWave 수달 웨이비"
+                width={52}
+                height={52}
+                unoptimized
+                className="w-12 h-12 object-contain"
+                style={{ filter: "drop-shadow(0 4px 12px rgba(245,158,11,0.5))" }}
+              />
+            </div>
           </div>
         </div>
       </div>

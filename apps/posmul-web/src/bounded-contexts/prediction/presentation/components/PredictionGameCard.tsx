@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Image from "next/image";
 import { Bookmark, Coins, Flame, Zap, Users, CheckCircle2 } from "lucide-react";
 import {
   PredictionType,
@@ -610,31 +611,32 @@ export const PredictionGameCard: React.FC<PredictionGameCardProps> = ({
 
   return (
     <div
-      className={`group relative rounded-2xl bg-[#111623]/92 backdrop-blur-sm p-4 transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#151b2b] flex flex-col justify-between h-[254px] cursor-pointer ${
+      className={`group relative rounded-2xl bg-gradient-to-br ${backdropTheme.cardSurfaceClass} backdrop-blur-md p-4 transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between h-[268px] cursor-pointer ${
         hasParticipated
-          ? "border border-emerald-500/45 shadow-[0_0_22px_rgba(16,185,129,0.12)]"
-          : "border border-white/[0.09] hover:border-sky-400/45 hover:shadow-[0_10px_32px_rgba(0,0,0,0.5)]"
+          ? "border border-emerald-400/55 shadow-[0_0_26px_rgba(16,185,129,0.18)]"
+          : `border ${backdropTheme.cardBorderClass}`
       }`}
       onClick={() => {
         if (onViewDetails) onViewDetails(game.id);
       }}
     >
-      {/* 다크 글래스 백드롭 실루엣 & 카테고리 컬러 아우라 (배지 클리핑 방지를 위해 전용 래퍼에 overflow-hidden) */}
+      {/* 3D 오로라 글래스 아트워크 & 컬러 아우라 (우측 상단 3D 오브제 선명 노출 + 좌측/하단 가독성 보호) */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 rounded-2xl overflow-hidden z-0"
       >
         <div
-          className={`absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent ${backdropTheme.topEdgeLineClass} to-transparent opacity-80`}
+          className={`absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent ${backdropTheme.topEdgeLineClass} to-transparent opacity-90`}
         />
         <div
-          className="absolute inset-0 bg-cover bg-right-top bg-no-repeat opacity-[0.12] group-hover:opacity-[0.18] transition-opacity duration-300"
+          className="absolute inset-0 bg-cover bg-right-top bg-no-repeat opacity-[0.46] group-hover:opacity-[0.65] group-hover:scale-105 transition-all duration-500"
           style={{ backgroundImage: `url('${backdropTheme.backdropSrc}')` }}
         />
         <div
-          className={`absolute -top-10 -right-10 w-44 h-44 rounded-full bg-gradient-to-bl ${backdropTheme.cardAuraClass} blur-2xl`}
+          className={`absolute -top-10 -right-10 w-48 h-48 rounded-full bg-gradient-to-bl ${backdropTheme.cardAuraClass} blur-2xl`}
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#111623]/35 via-[#111623]/78 to-[#0e1320]/96" />
+        <div className="absolute inset-0 bg-gradient-to-tr from-[#0b1020]/96 via-[#0e1529]/76 to-transparent" />
+        <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#0b1020]/95 via-[#0b1020]/55 to-transparent" />
       </div>
 
       {/* 참여 완료 배지 */}
@@ -663,15 +665,25 @@ export const PredictionGameCard: React.FC<PredictionGameCardProps> = ({
               return <SportsMatchupBadgeCluster matchup={sportsMatchup} variant="card" />;
             }
             return (
-              <div
-                className={`w-10 h-10 rounded-xl ${meta.bgClass} border ${meta.borderClass} flex flex-col items-center justify-center shrink-0 shadow-inner`}
-              >
-                <span className={meta.textClass}>{meta.symbol}</span>
-                {meta.subLabel && (
-                  <span className="text-[7.5px] font-bold opacity-80 text-white leading-none mt-0.5">
-                    {meta.subLabel}
-                  </span>
-                )}
+              <div className="relative w-11 h-11 rounded-2xl border border-white/20 bg-slate-950/70 shrink-0 shadow-lg overflow-visible">
+                <div
+                  className="absolute inset-0 rounded-2xl bg-cover bg-right transition-transform duration-300 group-hover:scale-105"
+                  style={{ backgroundImage: `url('${backdropTheme.backdropSrc}')` }}
+                />
+                <div className="absolute inset-0 rounded-2xl bg-gradient-to-t from-slate-950/65 via-transparent to-white/15" />
+                <div
+                  title={`${backdropTheme.friendName} 큐레이션`}
+                  className="absolute -bottom-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-950/90 border border-white/25 p-0.5 shadow-md"
+                >
+                  <Image
+                    src={backdropTheme.friendAvatarSrc}
+                    alt={backdropTheme.friendName}
+                    width={18}
+                    height={18}
+                    unoptimized
+                    className="w-full h-full object-contain"
+                  />
+                </div>
               </div>
             );
           })()}

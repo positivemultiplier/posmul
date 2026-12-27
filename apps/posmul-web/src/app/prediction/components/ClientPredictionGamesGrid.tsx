@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   PredictionGameCard,
@@ -8,6 +9,7 @@ import {
   splitTitlePrefix,
 } from "../../../bounded-contexts/prediction/presentation/components/PredictionGameCard";
 import { MoneyWaveWaterfallCard } from "../../../bounded-contexts/prediction/presentation/components/MoneyWaveWaterfallCard";
+import { PredictionMascotLoungeBar } from "../../../bounded-contexts/prediction/presentation/components/PredictionMascotLoungeBar";
 import {
   PredictionType,
   GameStatus,
@@ -344,7 +346,13 @@ export function ClientPredictionGamesGrid({
   }, [games, platformTotalPool]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
+      {/* 최상단 인터랙티브 '프레디 & 포스멀 프렌즈' 예측 스카우팅 라운지 바 */}
+      <PredictionMascotLoungeBar
+        activeCount={sortedGames.length}
+        totalPool={totalActivePrizePool}
+      />
+
       {/* =====================================================================
           상단 2-Column 비대칭 대시보드 (Polymarket Featured Spotlight + Hot Topics)
          ===================================================================== */}
@@ -416,40 +424,57 @@ export function ClientPredictionGamesGrid({
               });
 
               return (
-                <div className="relative overflow-hidden rounded-2xl bg-[#101522]/90 backdrop-blur-md border border-white/[0.12] p-5 sm:p-6 shadow-2xl flex flex-col justify-between h-full">
+                <div
+                  className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${backdropTheme.cardSurfaceClass} backdrop-blur-md border ${backdropTheme.cardBorderClass} p-5 sm:p-6 shadow-2xl flex flex-col justify-between h-full`}
+                >
                   {/* 최상단 1px 에디토리얼 유리 하이라이트 */}
                   <div
                     aria-hidden="true"
-                    className={`pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent ${backdropTheme.topEdgeLineClass} to-transparent z-20`}
+                    className={`pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent ${backdropTheme.topEdgeLineClass} to-transparent z-20`}
                   />
-                  {/* 카테고리 시네마틱 백드롭 레이어 + 가독성 보호 다크 비네팅 */}
+                  {/* 카테고리 3D 글래스 일러스트 백드롭 + 우측 오픈 컬러 비네팅 */}
                   <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
                     <div
-                      className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-[0.34] scale-105 transition-all duration-700"
+                      className="absolute inset-0 bg-cover bg-right bg-no-repeat opacity-[0.54] scale-105 transition-all duration-700"
                       style={{ backgroundImage: `url('${backdropTheme.backdropSrc}')` }}
                     />
-                    <div className="absolute inset-0 bg-gradient-to-r from-[#0d121f]/95 via-[#0f1524]/82 to-[#0d121f]/55" />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0d121f] via-transparent to-[#0d121f]/45" />
+                    <div
+                      className={`absolute -top-12 -right-12 w-64 h-64 rounded-full bg-gradient-to-bl ${backdropTheme.cardAuraClass} blur-3xl`}
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-r from-[#0b1022]/94 via-[#0e152b]/72 to-transparent" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0b1022]/92 via-transparent to-[#0b1022]/30" />
                   </div>
 
                   {/* 스포트라이트 상단 헤더 */}
                   <div className="relative z-10 flex items-start justify-between gap-4 mb-5">
                     <Link href={targetHref} className="flex items-center gap-3.5 group">
-                      <div
-                        className={`w-12 h-12 rounded-xl ${meta.bgClass} border ${meta.borderClass} flex flex-col items-center justify-center shrink-0 shadow-md`}
-                      >
-                        <span className={meta.textClass}>{meta.symbol}</span>
-                        {meta.subLabel && (
-                          <span className="text-[9px] font-bold text-white/85 leading-none mt-0.5">
-                            {meta.subLabel}
-                          </span>
-                        )}
+                      <div className="relative w-12 h-12 rounded-2xl border border-white/20 bg-slate-950/70 shadow-lg shrink-0 overflow-visible">
+                        <div
+                          className="absolute inset-0 rounded-2xl bg-cover bg-right"
+                          style={{ backgroundImage: `url('${backdropTheme.backdropSrc}')` }}
+                        />
+                        <div className="absolute inset-0 rounded-2xl bg-gradient-to-t from-slate-950/65 via-transparent to-white/10" />
+                        <div className="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-slate-950/90 border border-white/25 p-0.5 shadow-md">
+                          <Image
+                            src={backdropTheme.friendAvatarSrc}
+                            alt={backdropTheme.friendName}
+                            width={22}
+                            height={22}
+                            unoptimized
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
                       </div>
                       <div>
-                        <div className="flex items-center gap-2 text-xs text-sky-400 font-bold mb-0.5">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-sky-300 font-bold mb-0.5">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-extrabold ${backdropTheme.badgeGlowClass}`}
+                          >
+                            <span>{backdropTheme.friendBadgeLabel}</span>
+                          </span>
                           <span>{prefixTag || meta.categoryLabel}</span>
-                          <span className="text-slate-600">·</span>
-                          <span className="text-slate-400 font-medium">{meta.sourceLabel}</span>
+                          <span className="text-slate-500">·</span>
+                          <span className="text-slate-300 font-medium">{meta.sourceLabel}</span>
                           {/* 의제 핵심 설명 호버 말풍선 */}
                           <div className="relative group/desc inline-flex items-center">
                             <span
@@ -813,31 +838,58 @@ export function ClientPredictionGamesGrid({
             {/* 상단: 일정 시간마다 물폭포가 쏟아져 차오르는 실시간 MoneyWave 풀 카드 */}
             <MoneyWaveWaterfallCard totalPrizePool={totalActivePrizePool} />
 
-            {/* 하단 Hot topics TOP 5 랭킹 보드 */}
-            <div className="rounded-2xl bg-[#121621] border border-white/[0.08] p-4 flex-1 flex flex-col justify-start">
-              <div className="flex items-center justify-between mb-2.5">
-                <div className="flex items-center gap-1.5 text-sm font-extrabold text-white">
-                  <span>Hot topics</span>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
+            {/* 하단 Hot topics TOP 5 랭킹 보드 (불꽃 호랑이 챔피 응원 & 메달 배지) */}
+            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#16182c]/95 via-[#121626]/92 to-[#121220]/95 border border-orange-400/20 p-4 flex-1 flex flex-col justify-start shadow-xl">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-10 -right-10 w-36 h-36 rounded-full bg-orange-500/15 blur-3xl"
+              />
+              <div className="relative z-10 flex items-center justify-between mb-2.5">
+                <div className="flex items-center gap-2">
+                  <Image
+                    src="/images/characters/sprites/beomi/expr-1.png"
+                    alt="챔피 응원"
+                    width={32}
+                    height={32}
+                    unoptimized
+                    className="w-8 h-8 object-contain shrink-0"
+                    style={{ filter: "drop-shadow(0 3px 8px rgba(249,115,22,0.45))" }}
+                  />
+                  <div>
+                    <div className="flex items-center gap-1 text-sm font-extrabold text-white leading-none">
+                      <span>Hot topics</span>
+                      <ChevronRight className="w-4 h-4 text-slate-400" />
+                    </div>
+                    <span className="text-[10.5px] font-semibold text-orange-300 flex items-center gap-1 mt-0.5">
+                      <Flame className="w-3 h-3 fill-orange-500/35" />
+                      <span>챔피의 실시간 급상승 픽</span>
+                    </span>
+                  </div>
                 </div>
-                <span className="text-[11px] font-semibold text-orange-400 flex items-center gap-1">
-                  <Flame className="w-3.5 h-3.5 fill-orange-500/30" />
-                  <span>실시간 상금 급상승</span>
-                </span>
               </div>
 
-              <div className="divide-y divide-white/[0.05]">
+              <div className="relative z-10 divide-y divide-white/[0.06]">
                 {hotTopics.map((topic, idx) => {
                   const { prefixTag, cleanTitle } = splitTitlePrefix(topic.title);
                   const topicHref = topic.href ?? `${basePath}/${topic.slug}`;
+                  const rankBadgeClass =
+                    idx === 0
+                      ? "bg-amber-400/20 text-amber-300 border-amber-400/45"
+                      : idx === 1
+                      ? "bg-slate-300/20 text-slate-200 border-slate-300/40"
+                      : idx === 2
+                      ? "bg-orange-500/20 text-orange-300 border-orange-400/40"
+                      : "bg-slate-800/80 text-slate-400 border-white/10";
                   return (
                     <Link
                       key={topic.id}
                       href={topicHref}
-                      className="flex items-center justify-between py-2 group hover:bg-white/[0.02] px-1 rounded-lg transition"
+                      className="flex items-center justify-between py-2 group hover:bg-white/[0.04] px-1.5 rounded-xl transition"
                     >
                       <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                        <span className="text-xs font-black text-slate-500 w-3">
+                        <span
+                          className={`w-5 h-5 rounded-full border text-[10px] font-black flex items-center justify-center shrink-0 ${rankBadgeClass}`}
+                        >
                           {idx + 1}
                         </span>
                         <span className="text-xs font-bold text-slate-200 group-hover:text-sky-300 truncate">
@@ -846,7 +898,7 @@ export function ClientPredictionGamesGrid({
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-xs font-extrabold text-slate-300">
+                        <span className="text-xs font-extrabold text-amber-200/95">
                           {Math.round(topic.allocatedPrizePool || 1200).toLocaleString()} PMC
                         </span>
                         <Flame className="w-3.5 h-3.5 text-orange-400 fill-orange-500/40" />
@@ -1027,13 +1079,22 @@ export function ClientPredictionGamesGrid({
 
         {/* 카드 그리드 (3열 Polymarket 넉넉한 와이드 스타일) */}
         {sortedGames.length === 0 ? (
-          <div className="text-center py-16 text-slate-400 bg-[#121621] rounded-2xl border border-white/[0.06]">
-            <p className="text-sm font-semibold">
+          <div className="text-center py-14 px-6 text-slate-300 bg-gradient-to-br from-[#121830]/90 to-[#0d1221]/95 rounded-2xl border border-sky-400/20 flex flex-col items-center gap-3 shadow-xl">
+            <Image
+              src="/images/characters/sprites/ollie/expr-3.png"
+              alt="탐정 프레디 안내"
+              width={68}
+              height={68}
+              unoptimized
+              className="w-16 h-16 object-contain"
+              style={{ filter: "drop-shadow(0 6px 14px rgba(56,189,248,0.4))" }}
+            />
+            <p className="text-sm font-bold text-white">
               {selectedRegionLevel === "DONG"
-                ? "우리동네(동·읍·면) 마켓은 커뮤니티 성장에 맞춰 확장 중입니다."
-                : "조건에 맞는 예측 마켓이 없습니다."}
+                ? "우리동네(동·읍·면) 마켓은 커뮤니티 성장에 맞춰 확장 중이에요!"
+                : "어엇?! 조건에 맞는 예측 마켓을 아직 못 찾았어요."}
             </p>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-xs text-slate-400 max-w-md">
               {selectedRegionLevel === "DONG"
                 ? "초기 단계에서는 구·군(우리구)과 시·도 단위를 중심으로 운영되며, 동네 행사·주민센터 소식은 곧 확장됩니다."
                 : "다른 카테고리·공간 스케일을 선택하거나 검색어를 초기화해 보세요."}

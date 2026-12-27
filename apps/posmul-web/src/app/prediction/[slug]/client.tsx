@@ -5,6 +5,7 @@
 "use client";
 
 import { useState, useTransition, useMemo, useEffect, useRef } from "react";
+import Image from "next/image";
 import dynamic from "next/dynamic";
 import { recordDecisionTelemetryAction } from "@/app/prediction/components/prediction-telemetry.actions";
 import {
@@ -1193,23 +1194,28 @@ export function UniversalPredictionDetailClient({
           </div>
         ) : null}
 
-        {/* 상세페이지 메인 헤더: 시네마틱 카테고리 백드롭 + 마이크로 심볼 아바타 + 제목 + 분류별 전용 게이지 */}
-        <div className="relative overflow-hidden rounded-2xl bg-[#111622]/90 backdrop-blur-md border border-white/[0.12] p-5 md:p-6 shadow-2xl">
+        {/* 상세페이지 메인 헤더: 3D 글래스 카테고리 백드롭 + 3D 썸네일 & 프렌즈 + 제목 + 분류별 전용 게이지 */}
+        <div
+          className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${backdropTheme.cardSurfaceClass} backdrop-blur-md border ${backdropTheme.cardBorderClass} p-5 md:p-6 shadow-2xl`}
+        >
           <div
             aria-hidden="true"
-            className={`pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent ${backdropTheme.topEdgeLineClass} to-transparent z-20`}
+            className={`pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent ${backdropTheme.topEdgeLineClass} to-transparent z-20`}
           />
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
             <div
-              className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-[0.34] scale-105"
+              className="absolute inset-0 bg-cover bg-right bg-no-repeat opacity-[0.52] scale-105"
               style={{ backgroundImage: `url('${backdropTheme.backdropSrc}')` }}
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#0d121f]/95 via-[#101625]/82 to-[#0d121f]/55" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0d121f]/90 via-transparent to-[#0d121f]/40" />
+            <div
+              className={`absolute -top-12 -right-12 w-60 h-60 rounded-full bg-gradient-to-bl ${backdropTheme.cardAuraClass} blur-3xl`}
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0b1022]/94 via-[#0e152b]/74 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0b1022]/88 via-transparent to-[#0b1022]/30" />
           </div>
           <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-start gap-4">
-              {/* 메인 피드 카드와 일치하는 스포츠 팀 컬러 SVG 배지 또는 마이크로 심볼 아바타 */}
+              {/* 메인 피드 카드와 일치하는 스포츠 팀 컬러 SVG 배지 또는 3D 오브제 썸네일 + 담당 프렌즈 */}
               {(() => {
                 const sportsMatchup = flags.sportsBadge
                   ? extractSportsMatchupBadges({
@@ -1223,15 +1229,25 @@ export function UniversalPredictionDetailClient({
                   return <SportsMatchupBadgeCluster matchup={sportsMatchup} variant="detail" />;
                 }
                 return (
-                  <div
-                    className={`w-14 h-14 rounded-2xl ${meta.bgClass} border ${meta.borderClass} flex flex-col items-center justify-center shrink-0 shadow-lg`}
-                  >
-                    <span className={`${meta.textClass} text-2xl`}>{meta.symbol}</span>
-                    {meta.subLabel && (
-                      <span className="text-[9px] font-black opacity-85 text-white leading-none mt-0.5">
-                        {meta.subLabel}
-                      </span>
-                    )}
+                  <div className="relative w-14 h-14 rounded-2xl border border-white/20 bg-slate-950/70 shrink-0 shadow-lg overflow-visible">
+                    <div
+                      className="absolute inset-0 rounded-2xl bg-cover bg-right"
+                      style={{ backgroundImage: `url('${backdropTheme.backdropSrc}')` }}
+                    />
+                    <div className="absolute inset-0 rounded-2xl bg-gradient-to-t from-slate-950/60 via-transparent to-white/15" />
+                    <div
+                      title={backdropTheme.friendBadgeLabel}
+                      className="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-slate-950/90 border border-white/25 p-0.5 shadow-md"
+                    >
+                      <Image
+                        src={backdropTheme.friendAvatarSrc}
+                        alt={backdropTheme.friendName}
+                        width={22}
+                        height={22}
+                        unoptimized
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
                   </div>
                 );
               })()}
@@ -1478,11 +1494,22 @@ export function UniversalPredictionDetailClient({
             )}
 
             {/* 시민 예측 참여 패널 (Binary / WDL / Ranking 맞춤형 단일 참여 플로우) */}
-            <Card className="p-5 bg-gradient-to-b from-[#131b2e] via-[#0f172a] to-[#090b12] border-white/[0.1] space-y-4 shadow-2xl">
+            <Card className="p-5 bg-gradient-to-b from-[#131b2e] via-[#0f172a] to-[#090b12] border-sky-400/20 space-y-4 shadow-2xl">
               <div className="flex justify-between items-center pb-3 border-b border-white/[0.08] gap-2">
                 <span className="text-sm font-extrabold text-white flex items-center gap-1.5 whitespace-nowrap">
                   <Sparkles className="w-4 h-4 text-amber-400" />
                   <span>시민 예측 참여</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sky-500/12 border border-sky-400/30 text-[10.5px] font-bold text-sky-200">
+                  <Image
+                    src="/images/characters/sprites/ollie/expr-1.png"
+                    alt="탐정 프레디"
+                    width={22}
+                    height={22}
+                    unoptimized
+                    className="w-5 h-5 object-contain"
+                  />
+                  <span>DNA 자동 기록</span>
                 </span>
               </div>
 

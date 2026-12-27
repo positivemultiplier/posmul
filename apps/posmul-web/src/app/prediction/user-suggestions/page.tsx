@@ -71,7 +71,7 @@ export default async function PredictionUserSuggestionsPage() {
             domain="prediction"
             title="시민 제안 예측 마켓"
             subtitle="관료가 정한 의제가 아닌, 시민과 AI·전문가가 직접 발의한 주제로 집단지성 예측 시장을 만듭니다"
-            backdropSrc="/images/prediction/backdrop-politics.png"
+            backdropSrc="/images/prediction/v2/illust-politics-agora-3d.png"
             metrics={[
               {
                 label: "제안 상금풀",

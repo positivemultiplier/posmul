@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -157,27 +158,38 @@ export function ConvictionStakeSelector({
         </div>
       )}
 
-      {/* 투표 성공 직후: 의사결정 DNA 마이크로 거울 피드백 배너 */}
+      {/* 투표 성공 직후: 별눈 프레디 축하 + 의사결정 DNA 마이크로 거울 피드백 배너 */}
       {mirrorFeedback && (
         <div
-          className={`rounded-2xl border p-3.5 space-y-2 ${MIRROR_CARD_TONE[mirrorFeedback.tone]}`}
+          className={`rounded-2xl border p-3.5 flex items-center gap-3 ${MIRROR_CARD_TONE[mirrorFeedback.tone]}`}
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-black">
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>{mirrorFeedback.badge} 시그널 포착</span>
-            </span>
-            <Link
-              href="/dashboard"
-              className="inline-flex items-center gap-1 text-[10.5px] font-extrabold text-white/90 hover:text-white underline-offset-2 hover:underline shrink-0"
-            >
-              <span>내 DNA 카드</span>
-              <ArrowRight className="w-3 h-3" />
-            </Link>
+          <Image
+            src="/images/characters/sprites/ollie/expr-2.png"
+            alt="별눈 프레디 축하"
+            width={46}
+            height={46}
+            unoptimized
+            className="w-11 h-11 object-contain shrink-0"
+            style={{ filter: "drop-shadow(0 3px 10px rgba(250,204,21,0.5))" }}
+          />
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 text-xs font-black">
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>{mirrorFeedback.badge} 시그널 포착!</span>
+              </span>
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-1 text-[10.5px] font-extrabold text-white/95 hover:text-white underline-offset-2 hover:underline shrink-0"
+              >
+                <span>내 DNA</span>
+                <ArrowRight className="w-3 h-3" />
+              </Link>
+            </div>
+            <p className="text-[11.5px] text-slate-100 leading-relaxed">
+              {mirrorFeedback.message}
+            </p>
           </div>
-          <p className="text-[11.5px] text-slate-100 leading-relaxed">
-            {mirrorFeedback.message}
-          </p>
         </div>
       )}
 

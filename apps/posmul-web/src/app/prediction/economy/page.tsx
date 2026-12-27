@@ -107,7 +107,7 @@ export default async function PredictionEconomyPage({
             domain="prediction"
             title="경제 예측 마켓"
             subtitle="주식, 기업 실적, 거시경제 지표, 암호화폐 흐름을 예측하고 PMC를 획득하세요"
-            backdropSrc="/images/prediction/backdrop-economy.png"
+            backdropSrc="/images/prediction/v2/illust-economy-3d.png"
             metrics={[
               {
                 label: "경제 상금풀",

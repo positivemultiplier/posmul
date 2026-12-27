@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useRef, useState, useTransition } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Sparkles, X, ArrowRight, LogIn } from "lucide-react";
 
@@ -197,19 +198,30 @@ export function QuickVotePopoverBar({
         </button>
       </div>
 
-      {/* 성공 직후: 의사결정 DNA 마이크로 거울 피드백 화면 */}
+      {/* 성공 직후: 별눈 프레디 축하 + 의사결정 DNA 마이크로 거울 피드백 화면 */}
       {mirrorResult ? (
         <div className="my-auto space-y-2.5">
           <div
-            className={`rounded-xl border p-3 space-y-1 ${MIRROR_TONE_STYLES[mirrorResult.tone]}`}
+            className={`rounded-xl border p-3 flex items-center gap-2.5 ${MIRROR_TONE_STYLES[mirrorResult.tone]}`}
           >
-            <div className="flex items-center gap-1.5 text-[11px] font-black">
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              <span>{mirrorResult.badge} 포착</span>
+            <Image
+              src="/images/characters/sprites/ollie/expr-2.png"
+              alt="별눈 프레디 축하"
+              width={44}
+              height={44}
+              unoptimized
+              className="w-11 h-11 object-contain shrink-0"
+              style={{ filter: "drop-shadow(0 3px 10px rgba(250,204,21,0.5))" }}
+            />
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-black">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{mirrorResult.badge} 포착!</span>
+              </div>
+              <p className="text-[11px] leading-snug text-slate-100 font-medium">
+                {mirrorResult.message}
+              </p>
             </div>
-            <p className="text-[11.5px] leading-snug text-slate-100 font-medium">
-              {mirrorResult.message}
-            </p>
           </div>
           <div className="flex items-center justify-between gap-2">
             <button
