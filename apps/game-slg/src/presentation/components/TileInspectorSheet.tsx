@@ -137,6 +137,7 @@ interface TileInspectorSheetProps {
   }) => void;
   readonly onAbandonTile: (q: number, r: number) => void;
   readonly onConvertTileToRoad?: (q: number, r: number) => void;
+  readonly onCancelTileRoad?: (q: number, r: number) => void;
   readonly roadProject?: SharedRoadProjectEntity | null;
   readonly onContributeRoad?: (q: number, r: number) => void;
   readonly onContributeCityConvoy?: (cityId: string) => void;
@@ -189,7 +190,7 @@ export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   overrideHomeCoord = null, roadStepCount = 0, autoReplaceVictim = null,
   developedLandCount = 0, isLogisticsProfession = false, onDevelopLand,
-  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onConvertTileToRoad, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, autoRefillOnDispatch = true, onToggleAutoRefillOnDispatch, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onClose,
+  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onConvertTileToRoad, onCancelTileRoad, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, autoRefillOnDispatch = true, onToggleAutoRefillOnDispatch, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
   const captureNowMs = useSharedNowMs(500, Boolean(capturingTile));
   const protectedUntilMs = tile.protectedUntil ? Date.parse(tile.protectedUntil) : 0;
@@ -1985,10 +1986,20 @@ export function TileInspectorSheet({
             </>
           )}
 
-          {/* 천하결전 토지 관리: 도로 전환(영지 상한 -1, 연결선 유지) · 토지 포기 원클릭 바 */}
+          {/* 천하결전 토지 관리: 도로 전환/취소 · 점령 취소(포기) 원클릭 바 */}
           {!isMyHome && (
             <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-              {onConvertTileToRoad && (
+              {tile.isRoad && onCancelTileRoad ? (
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => onCancelTileRoad(tile.q, tile.r)}
+                  title="도로 상태를 취소하고 일반 자원 영지로 복구합니다."
+                  className="flex items-center justify-center gap-1 rounded-[2px] border border-emerald-400/50 bg-emerald-950/40 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-45"
+                >
+                  ↩️ 도로 취소 (영지 복구)
+                </button>
+              ) : onConvertTileToRoad ? (
                 <button
                   type="button"
                   disabled={isPending || Boolean(tile.isRoad)}
@@ -1996,18 +2007,19 @@ export function TileInspectorSheet({
                   title="이 영지를 도로로 전환해 영지 점유 상한을 1칸 확보하면서 연결선은 유지합니다."
                   className="flex items-center justify-center gap-1 rounded-[2px] border border-amber-400/45 bg-amber-950/35 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-900/45 disabled:opacity-45"
                 >
-                  🛣️ {tile.isRoad ? "도로 상태" : "도로 전환"}
+                  🛣️ 도로 전환
                 </button>
-              )}
+              ) : null}
               <button
                 type="button"
                 disabled={isPending}
                 onClick={() => onAbandonTile(tile.q, tile.r)}
+                title={tile.isRoad ? "이 도로 점유를 완전히 취소하고 무주지로 되돌립니다." : "이 토지 점령을 취소(포기)하고 무주지로 되돌립니다."}
                 className={`flex items-center justify-center gap-1.5 rounded-[2px] border border-red-400/35 bg-red-950/35 px-2.5 py-1.5 text-[11px] font-semibold text-red-300 hover:bg-red-900/45 disabled:opacity-50 ${
-                  onConvertTileToRoad ? "" : "col-span-2"
+                  onConvertTileToRoad || onCancelTileRoad ? "" : "col-span-2"
                 }`}
               >
-                <Trash2 className="h-3.5 w-3.5" /> 토지 포기
+                <Trash2 className="h-3.5 w-3.5" /> {tile.isRoad ? "도로 포기" : "점령 취소(포기)"}
               </button>
             </div>
           )}

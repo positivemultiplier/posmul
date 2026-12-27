@@ -218,6 +218,7 @@ import {
   convertLowestLevelTileToRoad,
   guestAbandonTile,
   guestAbortTileCapture,
+  guestCancelTileRoad,
   guestConvertTileToRoad,
   guestDispatchMarch,
   guestResolveArrivedMarches,
@@ -5910,6 +5911,27 @@ export function GameViewportClient({
               const res = guestConvertTileToRoad(snapshot, {}, q, r, {
                 fallbackTile: selectedTile,
                 overrideHomeCoord: relocationState.homeCoord,
+              });
+              if (res.ok) {
+                const overlay = threeLaneLocalOverlayRef.current;
+                const updatedTile = res.snapshot.tiles.find((t) => t.q === q && t.r === r);
+                if (updatedTile) overlay.tilesByKey[`${q},${r}`] = updatedTile;
+                persistThreeLaneOverlay(res.snapshot.season.id, res.snapshot.myPlayer?.id);
+                setSnapshot(res.snapshot);
+                soundEngine.playClick();
+                setSelectedCoord(null);
+                showToast("ok", res.message);
+              } else {
+                showToast("err", res.error);
+              }
+            }}
+            onCancelTileRoad={(q, r) => {
+              if (isGuestPreview) {
+                guestPlay.handleCancelTileRoad(q, r, () => setSelectedCoord(null));
+                return;
+              }
+              const res = guestCancelTileRoad(snapshot, {}, q, r, {
+                fallbackTile: selectedTile,
               });
               if (res.ok) {
                 const overlay = threeLaneLocalOverlayRef.current;

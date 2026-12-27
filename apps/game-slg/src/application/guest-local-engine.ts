@@ -4105,6 +4105,61 @@ export function guestConvertTileToRoad(
   };
 }
 
+/** 《삼국지: 천하결전》 도로 취소 → 일반 아군 영지 복구 (영토 상한 여유 확인) */
+export function guestCancelTileRoad(
+  snapshot: WorldSnapshotDto,
+  tilePatches: Record<string, GuestTilePatch>,
+  q: number,
+  r: number,
+  options?: {
+    readonly fallbackTile?: HexTileEntity | null;
+  }
+): {
+  readonly ok: true;
+  readonly snapshot: WorldSnapshotDto;
+  readonly tilePatches: Record<string, GuestTilePatch>;
+  readonly updatedTile: HexTileEntity;
+  readonly message: string;
+} | { readonly ok: false; readonly error: string } {
+  const player = snapshot.myPlayer;
+  if (!player) return { ok: false, error: "플레이어 정보가 없습니다." };
+  const idx = snapshot.tiles.findIndex((t) => t.q === q && t.r === r);
+  const tile = idx >= 0 ? snapshot.tiles[idx]! : options?.fallbackTile ?? null;
+  if (!tile) return { ok: false, error: "타일을 찾을 수 없습니다." };
+  if (tile.ownerPlayerId !== player.id) {
+    return { ok: false, error: "아군 도로만 취소할 수 있습니다." };
+  }
+  if (!tile.isRoad) {
+    return { ok: false, error: "도로 상태가 아닌 타일입니다." };
+  }
+  const { territoryCount } = countOwnedTilesAndRoads(snapshot.tiles, player.id);
+  if (territoryCount >= player.fameMaxTiles) {
+    return {
+      ok: false,
+      error: `영토 상한(${player.fameMaxTiles}칸)에 도달해 일반 영지로 복구할 수 없습니다. 다른 저레벨 토지를 포기하거나 도로로 전환해 주세요.`,
+    };
+  }
+  const updatedTile: HexTileEntity = { ...tile, isRoad: false };
+  const nextTiles =
+    idx >= 0 ? snapshot.tiles.map((t, i) => (i === idx ? updatedTile : t)) : [...snapshot.tiles, updatedTile];
+  const nextPatches: Record<string, GuestTilePatch> = {
+    ...tilePatches,
+    [`${q},${r}`]: {
+      ...(tilePatches[`${q},${r}`] ?? {}),
+      ownerPlayerId: player.id,
+      ownerAllianceId: player.allianceId,
+      isRoad: false,
+    },
+  };
+  return {
+    ok: true,
+    snapshot: { ...snapshot, tiles: nextTiles },
+    tilePatches: nextPatches,
+    updatedTile,
+    message: `↩️ (${q}, ${r}) 도로를 취소하고 Lv.${tile.resourceLevel} 자원 영지로 복구했습니다.`,
+  };
+}
+
 /** 징병 */
 export function guestRecruitTroops(
   snapshot: WorldSnapshotDto,

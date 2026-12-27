@@ -2,6 +2,7 @@
 import {
   convertLowestLevelTileToRoad,
   guestAbandonTile,
+  guestCancelTileRoad,
   guestConvertTileToRoad,
   guestDispatchMarch,
   guestResolveArrivedMarches,
@@ -277,13 +278,31 @@ describe("《삼국지: 천하결전》 자동점령 도로 전환 조건 · 무
       expect(blocked.error).toContain("점령 보호");
     }
 
-    // 내 토지 원클릭 도로 전환 확인
+    // 내 토지 원클릭 도로 전환 + 도로 취소(영지 복구) + 도로 포기(점령 취소) 확인
     const roadRes = guestConvertTileToRoad(snap, {}, ownedQ, ownedR);
     expect(roadRes.ok).toBe(true);
     if (roadRes.ok) {
       const roadTile = roadRes.snapshot.tiles.find((t) => t.q === ownedQ && t.r === ownedR)!;
       expect(roadTile.isRoad).toBe(true);
       expect(roadTile.ownerPlayerId).toBe(myId);
+
+      // 도로 취소 → 다시 일반 자원 영지로 복구
+      const cancelRoadRes = guestCancelTileRoad(roadRes.snapshot, roadRes.tilePatches, ownedQ, ownedR);
+      expect(cancelRoadRes.ok).toBe(true);
+      if (cancelRoadRes.ok) {
+        const restored = cancelRoadRes.snapshot.tiles.find((t) => t.q === ownedQ && t.r === ownedR)!;
+        expect(restored.isRoad).toBe(false);
+        expect(restored.ownerPlayerId).toBe(myId);
+      }
+
+      // 도로 상태에서 바로 포기(점령 취소) → 무주지 복귀
+      const abandonRoadRes = guestAbandonTile(roadRes.snapshot, roadRes.tilePatches, ownedQ, ownedR);
+      expect(abandonRoadRes.ok).toBe(true);
+      if (abandonRoadRes.ok) {
+        const unowned = abandonRoadRes.snapshot.tiles.find((t) => t.q === ownedQ && t.r === ownedR)!;
+        expect(unowned.ownerPlayerId).toBeNull();
+        expect(unowned.isRoad).toBe(false);
+      }
     }
 
     // 주성 본진 도로 전환 / 포기 차단 확인

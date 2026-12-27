@@ -12,6 +12,7 @@ import {
   guestAbandonTile,
   guestAbortCommandQueue,
   guestAbortTileCapture,
+  guestCancelTileRoad,
   guestConvertTileToRoad,
   convertLowestLevelTileToRoad,
   guestAdvanceCommandQueues,
@@ -1181,6 +1182,22 @@ export function useGuestPlayMode({
     [setSnapshot, showToast]
   );
 
+  const handleCancelTileRoad = useCallback(
+    (q: number, r: number, onSuccess?: () => void) => {
+      const res = guestCancelTileRoad(snapshotRef.current, tilePatchesRef.current, q, r);
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        setTilePatches(res.tilePatches);
+        soundEngine.playClick();
+        onSuccess?.();
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
   const handleRecruitTroops = useCallback(
     (amount: number) => {
       const res = guestRecruitTroops(snapshotRef.current, amount);
@@ -2201,6 +2218,7 @@ export function useGuestPlayMode({
     handleTileAction,
     handleAbandonTile,
     handleConvertTileToRoad,
+    handleCancelTileRoad,
     handleRecruitTroops,
     handleHealWounded,
     handleUpgradeBuilding,

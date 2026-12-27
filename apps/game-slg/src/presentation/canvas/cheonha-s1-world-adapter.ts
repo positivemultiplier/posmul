@@ -328,7 +328,7 @@ export function resolveSingleCheonhaS1HexTile(params: {
     return {
       ...liveTile,
       terrain: spec.terrain === "PASS" ? "PASS" : liveTile.terrain,
-      isRoad: Boolean(liveTile.isRoad || spec.isRoad),
+      isRoad: Boolean(liveTile.isRoad),
       buildingType: structureBuilding ?? liveTile.buildingType,
     };
   }

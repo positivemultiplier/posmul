@@ -167,9 +167,7 @@ export class SquareWorld2DEngine {
   }
 
   private resolveTileImg(tile: HexTileEntity): HTMLImageElement | null {
-    if (tile.isRoad) {
-      return this.assets.terrainRoadStraight ?? this.assets.terrainGrassRoad ?? null;
-    }
+    // 도로는 이름/배지·영지 상한 예외 상태일 뿐, 원본 지형/자원 이미지를 변경하지 않는다.
     if (tile.terrain === "RIVER") return this.assets.terrainRiver ?? null;
     return null;
   }
