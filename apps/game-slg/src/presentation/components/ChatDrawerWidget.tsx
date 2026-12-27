@@ -36,31 +36,6 @@ const CHANNEL_BADGE: Readonly<Record<ChatChannel, { readonly label: string; read
 
 const COORD_REGEX = /\((\d{1,3})\s*,\s*(\d{1,3})\)/g;
 
-/** 데모·초기 동맹 채팅에 좌표 링크가 즉시 보이도록 하는 기본 동맹 지령 메시지 */
-const DEFAULT_ALLIANCE_COORD_MESSAGES: ReadonlyArray<ChatMessageEntity> = [
-  {
-    id: "ally-preview-1",
-    seasonId: "s1",
-    channel: "ALLIANCE",
-    allianceId: null,
-    senderPlayerId: null,
-    senderNickname: "제갈량",
-    senderTag: "촉",
-    message: "공병대 (60, 60) 낙양 공성 도로 집결 바랍니다!",
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: "ally-preview-2",
-    seasonId: "s1",
-    channel: "ALLIANCE",
-    allianceId: null,
-    senderPlayerId: null,
-    senderNickname: "관우",
-    senderTag: "촉",
-    message: "서주 관문 방어선 (32, 86) 충차 호위 합류 완료.",
-    createdAt: new Date().toISOString(),
-  },
-];
 
 function formatTimeShort(iso: string): string {
   const d = new Date(iso);
@@ -128,12 +103,10 @@ export function ChatDrawerWidget({
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const visibleMessages = useMemo(() => {
-    const filtered = messages.filter((m) => {
+    return messages.filter((m) => {
       if (m.channel !== "ALLIANCE") return true;
       return Boolean(!m.allianceId || (myPlayer?.allianceId && m.allianceId === myPlayer.allianceId));
     });
-    const hasAllianceMsg = filtered.some((m) => m.channel === "ALLIANCE");
-    return hasAllianceMsg ? filtered : [...DEFAULT_ALLIANCE_COORD_MESSAGES, ...filtered];
   }, [messages, myPlayer?.allianceId]);
 
   const filteredMessages = useMemo(() => {
@@ -182,22 +155,28 @@ export function ChatDrawerWidget({
         className="pointer-events-auto fixed bottom-[64px] left-[72px] z-20 flex w-[250px] max-w-[calc(100vw-160px)] cursor-pointer items-center justify-between gap-1.5 rounded-md border border-[#BDA06E]/50 bg-[#101722]/90 px-2 py-1.5 text-left shadow-[0_6px_20px_rgba(0,0,0,0.72)] backdrop-blur-md transition hover:border-[#E8CFA0] sm:bottom-[68px] sm:left-[84px] sm:w-[295px]"
       >
         <div className="min-w-0 flex-1 space-y-0.5">
-          {alliancePreviewLines.map((msg) => {
-            const badge = CHANNEL_BADGE[msg.channel];
-            return (
-              <div key={msg.id} className="flex items-center gap-1 truncate text-[10.5px]">
-                <span
-                  className={`shrink-0 rounded-[2px] border px-1 py-px text-[8.5px] font-bold leading-tight ${badge.cls}`}
-                >
-                  {badge.label}
-                </span>
-                <span className="shrink-0 font-bold text-[#DFC186]">{msg.senderNickname}:</span>
-                <span className="truncate text-[#E6EDF5]">
-                  {renderMessageWithCoordLinks(msg.message, onJumpToCoord)}
-                </span>
-              </div>
-            );
-          })}
+          {alliancePreviewLines.length === 0 ? (
+            <div className="truncate text-[10.5px] text-slate-400">
+              채팅 열기 · (좌표) 입력 시 지도 이동 링크 생성
+            </div>
+          ) : (
+            alliancePreviewLines.map((msg) => {
+              const badge = CHANNEL_BADGE[msg.channel];
+              return (
+                <div key={msg.id} className="flex items-center gap-1 truncate text-[10.5px]">
+                  <span
+                    className={`shrink-0 rounded-[2px] border px-1 py-px text-[8.5px] font-bold leading-tight ${badge.cls}`}
+                  >
+                    {badge.label}
+                  </span>
+                  <span className="shrink-0 font-bold text-[#DFC186]">{msg.senderNickname}:</span>
+                  <span className="truncate text-[#E6EDF5]">
+                    {renderMessageWithCoordLinks(msg.message, onJumpToCoord)}
+                  </span>
+                </div>
+              );
+            })
+          )}
         </div>
         <div className="flex shrink-0 flex-col items-center gap-0.5 text-[#DFC186]">
           <MessageSquare className="h-3.5 w-3.5" />

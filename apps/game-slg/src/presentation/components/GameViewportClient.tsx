@@ -2445,9 +2445,6 @@ export function GameViewportClient({
 
   const squadTroopById = useMemo(() => {
     const map = new Map(snapshot.mySquads.map((sq) => [sq.id, sq.troopType]));
-    for (const [k, v] of ambientAi.marchTroopById.entries()) {
-      map.set(k, v);
-    }
     for (const m of soloAiExpansionMarches) {
       map.set(m.id, m.troopType);
     }
@@ -2455,12 +2452,11 @@ export function GameViewportClient({
       map.set(r.id, r.troopType);
     }
     return map;
-  }, [snapshot.mySquads, ambientAi.marchTroopById, soloAiExpansionMarches, soloAiRaids]);
+  }, [snapshot.mySquads, soloAiExpansionMarches, soloAiRaids]);
 
   const combinedActiveMarches = useMemo(
     () => [
       ...snapshot.activeMarches,
-      ...ambientAi.marches,
       ...soloAiExpansionMarches.map((m) => ({
         id: m.id,
         seasonId: snapshot.season.id,
@@ -2490,7 +2486,7 @@ export function GameViewportClient({
         actionType: "OCCUPY" as const,
       })),
     ],
-    [snapshot.activeMarches, snapshot.season.id, ambientAi.marches, soloAiExpansionMarches, soloAiRaids]
+    [snapshot.activeMarches, snapshot.season.id, soloAiExpansionMarches, soloAiRaids]
   );
 
   const combinedClashBursts = useMemo<ReadonlyArray<LiveClashBurstEvent>>(
@@ -2550,23 +2546,8 @@ export function GameViewportClient({
       })
       .filter((m): m is NonNullable<typeof m> => Boolean(m));
 
-    const ambientMarkers: GarrisonedSquadMarker[] = ambientAi.garrisons.map((g) => ({
-      id: g.id,
-      name: g.factionName,
-      q: g.q,
-      r: g.r,
-      troopsCount: g.troopsCount,
-      troopType: g.troopType,
-      commanderName: g.commanderName,
-      commanderPortraitUrl: null,
-      side: "ENEMY",
-      stackCount: g.stackCount,
-      accentHex: g.aiTier === "L2_WARLORD" ? "#FBBF24" : "#E879F9",
-      aiRole: g.aiRole,
-    }));
-
-    return [...friendlyMarkers, ...enemyMarkers, ...ambientMarkers];
-  }, [snapshot.mySquads, snapshot.activeMarches, snapshot.myGenerals, snapshot.allGenerals, enemyStacksByKey, ambientAi.garrisons, guestPlay.activeExpedition, ambientNowMs]);
+    return [...friendlyMarkers, ...enemyMarkers];
+  }, [snapshot.mySquads, snapshot.activeMarches, snapshot.myGenerals, snapshot.allGenerals, enemyStacksByKey, guestPlay.activeExpedition, ambientNowMs]);
 
   // C-9: 시즌 종료 도달 시 달성했으나 미수령한 이벤트 보상 자동 수령!
   useEffect(() => {
@@ -4185,7 +4166,7 @@ export function GameViewportClient({
         activeMarches={combinedActiveMarches}
         garrisonedSquads={garrisonedSquads}
         squadTroopById={squadTroopById}
-        marchRoleById={ambientAi.marchRoleById}
+        marchRoleById={undefined}
         liveMarchArrows={liveMarchArrows}
         liveClashBursts={combinedClashBursts}
         extraInWorldStreaks={extraInWorldStreaks}
