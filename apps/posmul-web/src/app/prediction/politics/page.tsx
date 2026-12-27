@@ -63,13 +63,14 @@ export default async function PredictionPoliticsPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#090b12] text-slate-100">
+    <div className="min-h-screen text-slate-100">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         <FadeIn>
           <DomainContextHeader
             domain="prediction"
             title="정치·선거 예측 마켓"
             subtitle="국가·지역 선거 결과와 핵심 법안·정책 변화를 집단지성으로 예측하세요"
+            backdropSrc="/images/prediction/backdrop-politics.png"
             metrics={[
               {
                 label: "정치 상금풀",

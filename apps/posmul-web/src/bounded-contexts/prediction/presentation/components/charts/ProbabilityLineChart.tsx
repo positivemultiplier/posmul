@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import type { LineConfig } from "../../../../../shared/ui/components/charts/line-chart";
+import { buildSmoothSvgAreaAndPath } from "../../utils/prediction-visual-theme";
 
 // Polymarket 스타일 컬러 팔레트
 const POLY_COLORS = [
@@ -80,6 +81,7 @@ export const ProbabilityLineChart = ({
   lines,
   isDarkMode = true,
 }: ProbabilityLineChartProps) => {
+  const uid = useId().replace(/:/g, "");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   const chartLines: LineConfig[] = useMemo(() => {
@@ -119,6 +121,7 @@ export const ProbabilityLineChart = ({
   const seriesPaths = useMemo(() => {
     if (normalizedPoints.length === 0) return [];
     const n = normalizedPoints.length;
+    const baselineY = PAD_T + plotH;
 
     return chartLines.map((line) => {
       const coords = normalizedPoints.map((pt, i) => {
@@ -129,14 +132,13 @@ export const ProbabilityLineChart = ({
         return { x, y, pct };
       });
 
-      const d = coords
-        .map((c, idx) => `${idx === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
-        .join(" ");
+      const { linePath, areaPath } = buildSmoothSvgAreaAndPath(coords, baselineY);
 
       return {
         line,
         coords,
-        d,
+        d: linePath,
+        areaPath,
         last: coords[coords.length - 1],
       };
     });
@@ -199,6 +201,14 @@ export const ProbabilityLineChart = ({
           role="img"
           aria-label="예측 확률 추이 차트"
         >
+          <defs>
+            {seriesPaths[0] && (
+              <linearGradient id={`prob-area-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={seriesPaths[0].line.color} stopOpacity={0.24} />
+                <stop offset="100%" stopColor={seriesPaths[0].line.color} stopOpacity={0} />
+              </linearGradient>
+            )}
+          </defs>
           {/* 수평 격자 및 우측 Y축 % 눈금 */}
           {yTicks.map((tick) => {
             const y = PAD_T + ((100 - tick) / 100) * plotH;
@@ -266,8 +276,13 @@ export const ProbabilityLineChart = ({
             />
           )}
 
+          {/* 선두 라인 Area Fill Glow */}
+          {seriesPaths[0] && (
+            <path d={seriesPaths[0].areaPath} fill={`url(#prob-area-${uid})`} />
+          )}
+
           {/* 옵션별 확률 추이 곡선 + 끝점/호버 포인트 */}
-          {seriesPaths.map(({ line, coords, d, last }) => {
+          {seriesPaths.map(({ line, coords, d, last }, sIdx) => {
             const dot = hoverIdx !== null ? coords[hoverIdx] : last;
             return (
               <g key={line.dataKey}>
@@ -280,6 +295,15 @@ export const ProbabilityLineChart = ({
                   strokeLinejoin="round"
                   vectorEffect="non-scaling-stroke"
                 />
+                {dot && sIdx === 0 && (
+                  <circle
+                    cx={dot.x}
+                    cy={dot.y}
+                    r={hoverIdx !== null ? 9 : 7.5}
+                    fill={line.color}
+                    fillOpacity={0.22}
+                  />
+                )}
                 {dot && (
                   <circle
                     cx={dot.x}

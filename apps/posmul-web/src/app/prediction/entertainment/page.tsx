@@ -64,13 +64,14 @@ export default async function PredictionEntertainmentPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#090b12] text-slate-100">
+    <div className="min-h-screen text-slate-100">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         <FadeIn>
           <DomainContextHeader
             domain="prediction"
             title="엔터테인먼트 예측 마켓"
             subtitle="영화 흥행, 드라마 시청률, 음악 차트, 글로벌 시상식 결과를 예측하세요"
+            backdropSrc="/images/prediction/backdrop-entertainment.png"
             metrics={[
               {
                 label: "엔터 상금풀",

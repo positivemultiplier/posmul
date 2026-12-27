@@ -65,13 +65,14 @@ export default async function PredictionConsumePage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#090b12] text-slate-100">
+    <div className="min-h-screen text-slate-100">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         <FadeIn>
           <DomainContextHeader
             domain="prediction"
             title="소비·임팩트 예측 마켓"
             subtitle="시간(Time)·지역소비(Money)·크라우드펀딩(Cloud) 영역의 시민 참여 성과를 예측합니다"
+            backdropSrc="/images/prediction/backdrop-consume.png"
             metrics={[
               {
                 label: "소비예측 상금풀",

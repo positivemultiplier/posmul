@@ -18,6 +18,8 @@ export interface DomainContextHeaderProps {
   metrics?: DomainMetricItem[];
   actionSlot?: React.ReactNode;
   hideCompanion?: boolean;
+  /** 선택적 시네마틱 배경 이미지 경로 (다크 비네팅 오버레이 자동 적용) */
+  backdropSrc?: string;
   children?: React.ReactNode;
 }
 
@@ -34,6 +36,7 @@ export function DomainContextHeader({
   metrics = [],
   actionSlot,
   hideCompanion: _hideCompanion = true,
+  backdropSrc,
   children,
 }: DomainContextHeaderProps) {
   const meta = DOMAIN_PHILOSOPHY_MAP[domain];
@@ -47,9 +50,20 @@ export function DomainContextHeader({
       />
 
       <div
-        className={`rounded-2xl border p-4 sm:p-5 backdrop-blur-xl shadow-lg ${meta.tones.headerSurface}`}
+        className={`relative overflow-hidden rounded-2xl border p-4 sm:p-5 backdrop-blur-xl shadow-xl ${meta.tones.headerSurface}`}
       >
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        {backdropSrc && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+            <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+            <div
+              className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-[0.30] scale-105"
+              style={{ backgroundImage: `url('${backdropSrc}')` }}
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0b101d]/94 via-[#0d1424]/82 to-[#0b101d]/55" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0b101d]/85 via-transparent to-[#0b101d]/35" />
+          </div>
+        )}
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
           {/* 좌측: 간결한 페이지 타이틀 + ⓘ 말풍선 안내 */}
           <div className="flex flex-wrap items-center gap-2.5">
             <h1
@@ -110,7 +124,7 @@ export function DomainContextHeader({
 
         {/* 하단 슬롯: 검색바 또는 보조 필터 */}
         {children && (
-          <div className="mt-4 pt-3.5 border-t border-white/[0.06]">
+          <div className="relative z-10 mt-4 pt-3.5 border-t border-white/[0.06]">
             {children}
           </div>
         )}

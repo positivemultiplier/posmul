@@ -94,13 +94,14 @@ export default async function PredictionSportsPage({
   ];
 
   return (
-    <div className="min-h-screen bg-[#090b12] text-slate-100">
+    <div className="min-h-screen text-slate-100">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
         <FadeIn>
           <DomainContextHeader
             domain="prediction"
             title="스포츠 예측 마켓"
             subtitle="축구, 야구, 농구, e스포츠 경기 결과를 예측하고 MoneyWave PMC를 획득하세요"
+            backdropSrc="/images/prediction/backdrop-sports.png"
             metrics={[
               { label: "스포츠 상금풀", value: sportsPool || 15200, unit: "PMC" },
               { label: "진행 중 게임", value: visibleGames.length, unit: "개" },

@@ -22,7 +22,11 @@ import {
   Info,
   Pause,
   Play,
+  Coins,
+  Clock,
+  Plus,
 } from "lucide-react";
+import { resolvePredictionBackdropTheme } from "../../../bounded-contexts/prediction/presentation/utils/prediction-visual-theme";
 
 export interface PredictionGame {
   id: string;
@@ -163,8 +167,10 @@ function buildSpotlightChartPaths(
     ];
 
     const pts = xCoords.map((x, idx) => [x, pctToY(seriesPcts[idx])]);
+    const path = toStepCurve(pts);
     return {
-      path: toStepCurve(pts),
+      path,
+      areaPath: `${path} L 485 165 L 0 165 Z`,
       last: pts[pts.length - 1],
       color: colors[sIdx] || "#38bdf8",
     };
@@ -403,11 +409,31 @@ export function ClientPredictionGamesGrid({
               const descFirstLine =
                 featuredGame.description.split("\n")[0] ||
                 "공인 기관 실시간 데이터를 기반으로 자동 정산되는 핵심 예측 의제입니다.";
+              const backdropTheme = resolvePredictionBackdropTheme({
+                category: featuredGame.category,
+                subcategory: featuredGame.subcategory,
+                title: featuredGame.title,
+              });
 
               return (
-                <div className="rounded-2xl bg-[#121621] border border-white/[0.08] p-5 sm:p-6 shadow-xl flex flex-col justify-between h-full">
+                <div className="relative overflow-hidden rounded-2xl bg-[#101522]/90 backdrop-blur-md border border-white/[0.12] p-5 sm:p-6 shadow-2xl flex flex-col justify-between h-full">
+                  {/* 최상단 1px 에디토리얼 유리 하이라이트 */}
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent ${backdropTheme.topEdgeLineClass} to-transparent z-20`}
+                  />
+                  {/* 카테고리 시네마틱 백드롭 레이어 + 가독성 보호 다크 비네팅 */}
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+                    <div
+                      className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-[0.34] scale-105 transition-all duration-700"
+                      style={{ backgroundImage: `url('${backdropTheme.backdropSrc}')` }}
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-r from-[#0d121f]/95 via-[#0f1524]/82 to-[#0d121f]/55" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0d121f] via-transparent to-[#0d121f]/45" />
+                  </div>
+
                   {/* 스포트라이트 상단 헤더 */}
-                  <div className="flex items-start justify-between gap-4 mb-5">
+                  <div className="relative z-10 flex items-start justify-between gap-4 mb-5">
                     <Link href={targetHref} className="flex items-center gap-3.5 group">
                       <div
                         className={`w-12 h-12 rounded-xl ${meta.bgClass} border ${meta.borderClass} flex flex-col items-center justify-center shrink-0 shadow-md`}
@@ -500,7 +526,7 @@ export function ClientPredictionGamesGrid({
                   </div>
 
                   {/* 스포트라이트 본문: 좌측(핵심 선택지 확률 바 + 상금/참여 CTA) / 우측(시간축 정렬 다중 확률 차트) */}
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch my-auto">
+                  <div className="relative z-10 grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch my-auto">
                     {/* 좌측 5 cols: 핵심 선택지 확률 바 & 참여 CTA (불필요 설명 박스 제거) */}
                     <div className="md:col-span-5 flex flex-col justify-between space-y-4">
                       <div className="space-y-3">
@@ -570,7 +596,7 @@ export function ClientPredictionGamesGrid({
                     </div>
 
                     {/* 우측 7 cols: 실시간 확률 추이 라인 차트 (시간의 흐름 X축 정확 정렬) */}
-                    <div className="md:col-span-7 flex flex-col justify-between bg-[#0d1018] rounded-xl p-4 border border-white/[0.05]">
+                    <div className="md:col-span-7 flex flex-col justify-between bg-[#0a0e18]/80 backdrop-blur-md rounded-xl p-4 border border-white/[0.08]">
                       {/* 상단 차트 범례 */}
                       <div className="flex flex-wrap items-center gap-3 text-xs mb-2">
                         {topOptions.map((opt, idx) => (
@@ -599,6 +625,26 @@ export function ClientPredictionGamesGrid({
                           viewBox="0 0 530 180"
                           preserveAspectRatio="none"
                         >
+                          <defs>
+                            <linearGradient
+                              id={`spotlight-area-${featuredGame.id.replace(/[^a-zA-Z0-9_-]/g, "")}`}
+                              x1="0"
+                              y1="0"
+                              x2="0"
+                              y2="1"
+                            >
+                              <stop
+                                offset="0%"
+                                stopColor={chartSeries[0]?.color || "#38bdf8"}
+                                stopOpacity="0.26"
+                              />
+                              <stop
+                                offset="100%"
+                                stopColor={chartSeries[0]?.color || "#38bdf8"}
+                                stopOpacity="0"
+                              />
+                            </linearGradient>
+                          </defs>
                           {/* 수직 시간축 기준선 (3일 전 ~ 오늘 LIVE 등간격 정렬) */}
                           {[0, 162, 324, 485].map((vx) => (
                             <line
@@ -644,6 +690,12 @@ export function ClientPredictionGamesGrid({
                           ))}
 
                           {/* 하위 옵션 라인부터 순차 렌더링 후 1번 메인 라인 최상단 */}
+                          {chartSeries[0] && (
+                            <path
+                              d={chartSeries[0].areaPath}
+                              fill={`url(#spotlight-area-${featuredGame.id.replace(/[^a-zA-Z0-9_-]/g, "")})`}
+                            />
+                          )}
                           {[...chartSeries]
                             .map((s, originalIdx) => ({ ...s, originalIdx }))
                             .reverse()
@@ -859,8 +911,8 @@ export function ClientPredictionGamesGrid({
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
+                  <Flame className="w-3 h-3 text-orange-400" />
                   <span>인기순</span>
-                  <span className="text-[10px]"></span>
                 </button>
                 <button
                   type="button"
@@ -871,8 +923,8 @@ export function ClientPredictionGamesGrid({
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
+                  <Coins className="w-3 h-3 text-amber-400" />
                   <span>상금순</span>
-                  <span className="text-[10px]"></span>
                 </button>
                 <button
                   type="button"
@@ -883,8 +935,8 @@ export function ClientPredictionGamesGrid({
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
+                  <Clock className="w-3 h-3 text-sky-400" />
                   <span>마감임박</span>
-                  <span className="text-[10px]"></span>
                 </button>
               </div>
             )}
@@ -893,7 +945,7 @@ export function ClientPredictionGamesGrid({
               href="/challenge/create"
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs shadow-md shadow-amber-500/20 transition-all whitespace-nowrap shrink-0"
             >
-              <span></span>
+              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
               <span>예측 만들기</span>
             </Link>
           </div>

@@ -64,13 +64,14 @@ export default async function PredictionUserSuggestionsPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#090b12] text-slate-100">
+    <div className="min-h-screen text-slate-100">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
         <FadeIn>
           <DomainContextHeader
             domain="prediction"
             title="시민 제안 예측 마켓"
             subtitle="관료가 정한 의제가 아닌, 시민과 AI·전문가가 직접 발의한 주제로 집단지성 예측 시장을 만듭니다"
+            backdropSrc="/images/prediction/backdrop-politics.png"
             metrics={[
               {
                 label: "제안 상금풀",

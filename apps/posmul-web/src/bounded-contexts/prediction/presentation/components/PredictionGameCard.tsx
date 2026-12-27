@@ -1,13 +1,15 @@
 "use client";
 
-import React from "react";
-import { Bookmark, Flame, Zap, Users, CheckCircle2 } from "lucide-react";
+import React, { useState } from "react";
+import { Bookmark, Coins, Flame, Zap, Users, CheckCircle2 } from "lucide-react";
 import {
   PredictionType,
   GameStatus,
 } from "../../domain/value-objects/prediction-types";
 import { extractSportsMatchupBadges } from "../../domain/value-objects/sports-team-palettes";
 import { SportsMatchupBadgeCluster } from "./SportsTeamBadge";
+import { resolvePredictionBackdropTheme } from "../utils/prediction-visual-theme";
+import { QuickVotePopoverBar } from "./QuickVotePopoverBar";
 
 interface UserPrediction {
   prediction_id: string;
@@ -445,9 +447,29 @@ export const PredictionGameCard: React.FC<PredictionGameCardProps> = ({
   onParticipate,
   onViewDetails,
 }) => {
-  const hasParticipated = Boolean(myPrediction && myPrediction.is_active);
+  const [quickVoteOptionId, setQuickVoteOptionId] = useState<string | null>(null);
+  const [localQuickBet, setLocalQuickBet] = useState<{ stakeAmount: number } | null>(null);
+  const hasParticipated = Boolean((myPrediction && myPrediction.is_active) || localQuickBet);
+  const displayStakeAmount = localQuickBet?.stakeAmount ?? myPrediction?.bet_amount ?? null;
   const { prefixTag, cleanTitle } = splitTitlePrefix(game.title);
   const meta = resolveGameVisualMeta(game.title, game.category, game.subcategory);
+  const backdropTheme = resolvePredictionBackdropTheme({
+    category: game.category,
+    subcategory: game.subcategory,
+    title: game.title,
+  });
+
+  const handleOptionPillClick = (e: React.MouseEvent, optionId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (onParticipate) {
+      onParticipate(game.id);
+      return;
+    }
+    if (game.status === GameStatus.ACTIVE) {
+      setQuickVoteOptionId(optionId);
+    }
+  };
 
   const firstOption = game.options[0] ?? { id: "yes", text: "예 (Yes)", currentOdds: 0.58 };
   const secondOption = game.options[1] ?? { id: "no", text: "아니오 (No)", currentOdds: 0.42 };
@@ -588,28 +610,46 @@ export const PredictionGameCard: React.FC<PredictionGameCardProps> = ({
 
   return (
     <div
-      className={`group relative rounded-2xl bg-[#121621] p-4 transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#161b28] flex flex-col justify-between h-[254px] cursor-pointer ${
+      className={`group relative rounded-2xl bg-[#111623]/92 backdrop-blur-sm p-4 transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#151b2b] flex flex-col justify-between h-[254px] cursor-pointer ${
         hasParticipated
-          ? "border border-emerald-500/40 shadow-[0_0_20px_rgba(16,185,129,0.08)]"
-          : "border border-white/[0.08] hover:border-sky-400/40 hover:shadow-[0_8px_30px_rgba(0,0,0,0.45)]"
+          ? "border border-emerald-500/45 shadow-[0_0_22px_rgba(16,185,129,0.12)]"
+          : "border border-white/[0.09] hover:border-sky-400/45 hover:shadow-[0_10px_32px_rgba(0,0,0,0.5)]"
       }`}
       onClick={() => {
         if (onViewDetails) onViewDetails(game.id);
       }}
     >
+      {/* 다크 글래스 백드롭 실루엣 & 카테고리 컬러 아우라 (배지 클리핑 방지를 위해 전용 래퍼에 overflow-hidden) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-2xl overflow-hidden z-0"
+      >
+        <div
+          className={`absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent ${backdropTheme.topEdgeLineClass} to-transparent opacity-80`}
+        />
+        <div
+          className="absolute inset-0 bg-cover bg-right-top bg-no-repeat opacity-[0.12] group-hover:opacity-[0.18] transition-opacity duration-300"
+          style={{ backgroundImage: `url('${backdropTheme.backdropSrc}')` }}
+        />
+        <div
+          className={`absolute -top-10 -right-10 w-44 h-44 rounded-full bg-gradient-to-bl ${backdropTheme.cardAuraClass} blur-2xl`}
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#111623]/35 via-[#111623]/78 to-[#0e1320]/96" />
+      </div>
+
       {/* 참여 완료 배지 */}
       {hasParticipated && (
         <div className="absolute -top-2.5 right-3 z-20 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow-md">
           <CheckCircle2 className="w-3 h-3" />
           <span>
             참여 완료
-            {myPrediction?.bet_amount ? ` · ${myPrediction.bet_amount.toLocaleString()} PMP` : ""}
+            {displayStakeAmount ? ` · ${displayStakeAmount.toLocaleString()} PMP` : ""}
           </span>
         </div>
       )}
 
       {/* 1행 헤더: [아바타 + 카테고리/출처/D-day] vs [우측 게이지] (텍스트 찌그러짐 원천 차단) */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="relative z-10 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           {/* 저작권 안전 스포츠 팀 컬러 SVG 배지 또는 40x40 마이크로 심볼 아바타 */}
           {(() => {
@@ -682,25 +722,20 @@ export const PredictionGameCard: React.FC<PredictionGameCardProps> = ({
       </div>
 
       {/* 2행 제목: 카드 가로 전체폭(Full Width)을 쓰는 시원한 2줄 제목 (10글자 잘림 해결) */}
-      <div className="my-1 min-h-[40px] flex items-center">
+      <div className="relative z-10 my-1 min-h-[40px] flex items-center">
         <h3 className="text-[14px] font-bold text-slate-100 group-hover:text-white leading-snug line-clamp-2">
           {cleanTitle}
         </h3>
       </div>
 
       {/* 3행 캡슐 버튼: 분류별 특화 UI (Binary 2캡슐 / WDL 3색 캡슐 / Ranking 순위+점유율 바) */}
-      <div className="my-1">
+      <div className="relative z-10 my-1">
         {game.predictionType === PredictionType.BINARY ? (
           /* 양자택일: 녹색 캡슐 vs 로즈 캡슐 */
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={(e) => {
-                if (onParticipate) {
-                  e.stopPropagation();
-                  onParticipate(game.id);
-                }
-              }}
+              onClick={(e) => handleOptionPillClick(e, firstOption.id)}
               className="group/btn flex items-center justify-between px-3 py-2 rounded-full border border-emerald-500/35 bg-emerald-950/30 hover:bg-emerald-900/50 hover:border-emerald-400 transition-all duration-150 text-left shadow-sm min-w-0"
             >
               <span className="text-[11.5px] font-extrabold text-emerald-300 truncate mr-1 group-hover/btn:text-emerald-200">
@@ -713,12 +748,7 @@ export const PredictionGameCard: React.FC<PredictionGameCardProps> = ({
 
             <button
               type="button"
-              onClick={(e) => {
-                if (onParticipate) {
-                  e.stopPropagation();
-                  onParticipate(game.id);
-                }
-              }}
+              onClick={(e) => handleOptionPillClick(e, secondOption.id)}
               className="group/btn flex items-center justify-between px-3 py-2 rounded-full border border-rose-500/35 bg-rose-950/30 hover:bg-rose-900/50 hover:border-rose-400 transition-all duration-150 text-left shadow-sm min-w-0"
             >
               <span className="text-[11.5px] font-extrabold text-rose-300 truncate mr-1 group-hover/btn:text-rose-200">
@@ -744,12 +774,7 @@ export const PredictionGameCard: React.FC<PredictionGameCardProps> = ({
                 <button
                   key={opt.id || idx}
                   type="button"
-                  onClick={(e) => {
-                    if (onParticipate) {
-                      e.stopPropagation();
-                      onParticipate(game.id);
-                    }
-                  }}
+                  onClick={(e) => handleOptionPillClick(e, opt.id)}
                   className={`flex items-center justify-between px-2.5 py-2 rounded-full border ${colorTheme} transition-all duration-150 text-left min-w-0`}
                 >
                   <span className="text-[11px] font-extrabold truncate mr-1">
@@ -771,12 +796,7 @@ export const PredictionGameCard: React.FC<PredictionGameCardProps> = ({
                   <button
                     key={opt.id || idx}
                     type="button"
-                    onClick={(e) => {
-                      if (onParticipate) {
-                        e.stopPropagation();
-                        onParticipate(game.id);
-                      }
-                    }}
+                    onClick={(e) => handleOptionPillClick(e, opt.id)}
                     className={`relative overflow-hidden flex flex-col justify-center px-2.5 py-1.5 rounded-xl border text-left transition-all duration-150 min-w-0 ${
                       isFirst
                         ? "border-amber-400/40 bg-amber-950/25 hover:border-amber-300"
@@ -828,11 +848,11 @@ export const PredictionGameCard: React.FC<PredictionGameCardProps> = ({
       </div>
 
       {/* 4행 하단 메타: 상금풀 + 학습배수 + 참여자수 + 북마크 */}
-      <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between text-[11px]">
+      <div className="relative z-10 pt-2 border-t border-white/[0.06] flex items-center justify-between text-[11px]">
         {/* 좌측: 상금풀 + 가중치 배지 */}
         <div className="flex items-center gap-2">
           <span className="font-extrabold text-amber-400 flex items-center gap-1">
-            <span></span>
+            <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <span>{(game.allocatedPrizePool || game.totalStake || 3200).toLocaleString()} PMC</span>
           </span>
           <span
@@ -856,6 +876,7 @@ export const PredictionGameCard: React.FC<PredictionGameCardProps> = ({
           <button
             type="button"
             onClick={(e) => {
+              e.preventDefault();
               e.stopPropagation();
             }}
             className="text-slate-500 hover:text-slate-300 transition-colors p-0.5"
@@ -865,6 +886,21 @@ export const PredictionGameCard: React.FC<PredictionGameCardProps> = ({
           </button>
         </div>
       </div>
+
+      {/* 3초 원탭 쾌속 참여 & DNA 마이크로 거울 오버레이 */}
+      {quickVoteOptionId && (
+        <QuickVotePopoverBar
+          gameId={game.id}
+          options={game.options}
+          initialOptionId={quickVoteOptionId}
+          minimumStake={game.minimumStake || 100}
+          maximumStake={game.maximumStake || 50000}
+          onClose={() => setQuickVoteOptionId(null)}
+          onSuccess={({ stakeAmount }) => {
+            setLocalQuickBet({ stakeAmount });
+          }}
+        />
+      )}
     </div>
   );
 };

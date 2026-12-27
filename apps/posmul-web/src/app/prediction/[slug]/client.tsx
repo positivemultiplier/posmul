@@ -8,10 +8,15 @@ import { useState, useTransition, useMemo, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import { recordDecisionTelemetryAction } from "@/app/prediction/components/prediction-telemetry.actions";
 import {
+  MIN_MEANINGFUL_BRIEFING_DWELL_MS,
+  buildMicroMirrorFeedback,
   clampDeliberationSec,
   calculateStakeConvictionRatio,
   computeRevealedConfidence,
+  type MicroMirrorFeedback,
 } from "@/bounded-contexts/prediction/domain/value-objects/decision-telemetry.types";
+import { resolvePredictionBackdropTheme } from "@/bounded-contexts/prediction/presentation/utils/prediction-visual-theme";
+import { ConvictionStakeSelector } from "@/bounded-contexts/prediction/presentation/components/ConvictionStakeSelector";
 import { useRouter } from "next/navigation";
 import { openLiveRoomForGameAction } from "@/app/live/actions/live.actions";
 import { ProbabilityLineChart } from "@/bounded-contexts/prediction/presentation/components/charts/ProbabilityLineChart";
@@ -389,35 +394,81 @@ export function UniversalPredictionDetailClient({
   const [chartTab, setChartTab] = useState<ChartTabType>("trend");
   const [isPending, startTransition] = useTransition();
 
-  // 무자각 의사결정 텔레메트리 추적용 Refs (UI 비간섭)
+  // 무자각 의사결정 텔레메트리 추적용 Refs (단순 스크롤 스침 제외 · 누적 3.5초 이상 정독 또는 클릭 시 인정)
   const openedAtRef = useRef<number>(Date.now());
   const briefingSectionRef = useRef<HTMLDivElement | null>(null);
   const aiSectionRef = useRef<HTMLDivElement | null>(null);
   const viewedBriefingRef = useRef<boolean>(false);
   const viewedAiRef = useRef<boolean>(false);
+  const briefingDwellMsRef = useRef<number>(0);
+  const aiDwellMsRef = useRef<number>(0);
+  const briefingVisibleSinceRef = useRef<number | null>(null);
+  const aiVisibleSinceRef = useRef<number | null>(null);
   const chartTabSwitchesRef = useRef<number>(0);
 
   useEffect(() => {
     openedAtRef.current = Date.now();
     if (typeof IntersectionObserver === "undefined") return;
 
+    const flushVisibleDwell = () => {
+      const now = Date.now();
+      if (briefingVisibleSinceRef.current !== null) {
+        briefingDwellMsRef.current += now - briefingVisibleSinceRef.current;
+        briefingVisibleSinceRef.current = now;
+        if (briefingDwellMsRef.current >= MIN_MEANINGFUL_BRIEFING_DWELL_MS) {
+          viewedBriefingRef.current = true;
+        }
+      }
+      if (aiVisibleSinceRef.current !== null) {
+        aiDwellMsRef.current += now - aiVisibleSinceRef.current;
+        aiVisibleSinceRef.current = now;
+        if (aiDwellMsRef.current >= MIN_MEANINGFUL_BRIEFING_DWELL_MS) {
+          viewedAiRef.current = true;
+        }
+      }
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
+        const now = Date.now();
         for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
           if (entry.target === briefingSectionRef.current) {
-            viewedBriefingRef.current = true;
+            if (entry.isIntersecting) {
+              if (briefingVisibleSinceRef.current === null) {
+                briefingVisibleSinceRef.current = now;
+              }
+            } else if (briefingVisibleSinceRef.current !== null) {
+              briefingDwellMsRef.current += now - briefingVisibleSinceRef.current;
+              briefingVisibleSinceRef.current = null;
+              if (briefingDwellMsRef.current >= MIN_MEANINGFUL_BRIEFING_DWELL_MS) {
+                viewedBriefingRef.current = true;
+              }
+            }
           } else if (entry.target === aiSectionRef.current) {
-            viewedAiRef.current = true;
+            if (entry.isIntersecting) {
+              if (aiVisibleSinceRef.current === null) {
+                aiVisibleSinceRef.current = now;
+              }
+            } else if (aiVisibleSinceRef.current !== null) {
+              aiDwellMsRef.current += now - aiVisibleSinceRef.current;
+              aiVisibleSinceRef.current = null;
+              if (aiDwellMsRef.current >= MIN_MEANINGFUL_BRIEFING_DWELL_MS) {
+                viewedAiRef.current = true;
+              }
+            }
           }
         }
       },
       { threshold: 0.35 }
     );
 
+    const dwellTicker = window.setInterval(flushVisibleDwell, 1000);
     if (briefingSectionRef.current) observer.observe(briefingSectionRef.current);
     if (aiSectionRef.current) observer.observe(aiSectionRef.current);
-    return () => observer.disconnect();
+    return () => {
+      window.clearInterval(dwellTicker);
+      observer.disconnect();
+    };
   }, []);
 
   const handleSwitchChartTab = (nextTab: ChartTabType) => {
@@ -459,6 +510,7 @@ export function UniversalPredictionDetailClient({
   const [selectedOption, setSelectedOption] = useState<string>(game.options[0]?.id || "");
   const [stakeAmount, setStakeAmount] = useState<number>(game.minimumStake || 100);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [mirrorFeedback, setMirrorFeedback] = useState<MicroMirrorFeedback | null>(null);
 
   const impliedMarketConfidence = useMemo(() => {
     const prob = game.options.find((opt) => opt.id === selectedOption)?.probability ?? 0.65;
@@ -518,6 +570,11 @@ export function UniversalPredictionDetailClient({
   // 메인 피드 카드와의 일관된 시각적 연속성
   const { prefixTag, cleanTitle } = splitTitlePrefix(game.title);
   const meta = resolveGameVisualMeta(game.title, game.category, game.subcategory);
+  const backdropTheme = resolvePredictionBackdropTheme({
+    category: game.category,
+    subcategory: game.subcategory,
+    title: game.title,
+  });
   const oracleSpec = getOracleSpecInfo(game.dataSource, game.title);
 
   // 옵션별 고유 테마 컬러 맵 (모든 차트/게이지/선택버튼에서 1:1 색 일관성 보장)
@@ -611,6 +668,7 @@ export function UniversalPredictionDetailClient({
   const handlePlaceBet = async () => {
     if (!selectedOption) return;
     setFeedbackMsg(null);
+    setMirrorFeedback(null);
     const balanceBefore = balance.pmp;
     const deliberationSec = clampDeliberationSec(Date.now() - openedAtRef.current);
     const stakeConvictionRatio = calculateStakeConvictionRatio(stakeAmount, balanceBefore);
@@ -633,6 +691,16 @@ export function UniversalPredictionDetailClient({
         if (result.success && result.newBalance !== undefined) {
           setBalance({ ...balance, pmp: result.newBalance });
           setFeedbackMsg("예측 투표에 성공적으로 참여하였습니다!");
+          setMirrorFeedback(
+            buildMicroMirrorFeedback({
+              optionProb: selectedOptObj?.probability,
+              stakeAmount,
+              minimumStake: game.minimumStake,
+              viewedBriefing: viewedBriefingRef.current,
+              viewedAiForecasts: viewedAiRef.current,
+              deliberationSec,
+            })
+          );
 
           // 무자각 의사결정 텔레메트리 백그라운드 기록 (투표 완료 흐름 비차단)
           void recordDecisionTelemetryAction({
@@ -1050,7 +1118,7 @@ export function UniversalPredictionDetailClient({
       : { label: "양자택일 · Binary", className: "bg-cyan-950/70 text-cyan-300 border-cyan-700/50" };
 
   return (
-    <div className="min-h-screen bg-[#090b12] text-slate-100 selection:bg-cyan-500 selection:text-white">
+    <div className="min-h-screen text-slate-100 selection:bg-cyan-500 selection:text-white">
       {/* 상단 서브 헤더 네비게이션 */}
       <header className="sticky top-[60px] md:top-[142px] z-20 backdrop-blur-xl bg-[#090b12]/85 border-b border-white/[0.08]">
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
@@ -1125,9 +1193,21 @@ export function UniversalPredictionDetailClient({
           </div>
         ) : null}
 
-        {/* 상세페이지 메인 헤더: 마이크로 심볼 아바타 + 제목 + 분류별 전용 게이지 */}
-        <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-5 md:p-6 shadow-xl">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        {/* 상세페이지 메인 헤더: 시네마틱 카테고리 백드롭 + 마이크로 심볼 아바타 + 제목 + 분류별 전용 게이지 */}
+        <div className="relative overflow-hidden rounded-2xl bg-[#111622]/90 backdrop-blur-md border border-white/[0.12] p-5 md:p-6 shadow-2xl">
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent ${backdropTheme.topEdgeLineClass} to-transparent z-20`}
+          />
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+            <div
+              className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-[0.34] scale-105"
+              style={{ backgroundImage: `url('${backdropTheme.backdropSrc}')` }}
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0d121f]/95 via-[#101625]/82 to-[#0d121f]/55" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0d121f]/90 via-transparent to-[#0d121f]/40" />
+          </div>
+          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-start gap-4">
               {/* 메인 피드 카드와 일치하는 스포츠 팀 컬러 SVG 배지 또는 마이크로 심볼 아바타 */}
               {(() => {
@@ -1417,48 +1497,16 @@ export function UniversalPredictionDetailClient({
                 </span>
               </div>
 
-              {/* 참여 PMP 설정 */}
-              <div className="space-y-2 pt-1">
-                <div className="flex justify-between text-xs font-bold">
-                  <label className="text-slate-300">참여 PMP 설정</label>
-                  <span className="text-amber-300">보유: {balance.pmp.toLocaleString()} PMP</span>
-                </div>
-                <input
-                  type="number"
-                  value={stakeAmount}
-                  onChange={(e) => setStakeAmount(Number(e.target.value))}
-                  min={game.minimumStake}
-                  max={game.maximumStake}
-                  className="w-full bg-slate-950 border border-white/[0.12] rounded-xl px-3.5 py-2.5 text-sm text-white font-bold focus:outline-none focus:border-cyan-400"
-                />
-              </div>
-
-              {/* 퀵 추가 버튼 */}
-              <div className="flex gap-2">
-                {[100, 500, 1000, 5000].map((amt) => (
-                  <button
-                    key={amt}
-                    type="button"
-                    onClick={() => setStakeAmount(amt)}
-                    className="flex-1 py-1.5 rounded-lg bg-slate-950 border border-white/[0.08] text-[10.5px] font-bold text-slate-300 hover:text-white hover:border-cyan-500/50 transition-colors"
-                  >
-                    +{amt.toLocaleString()}
-                  </button>
-                ))}
-              </div>
-
-              {/* 피드백 메시지 */}
-              {feedbackMsg && (
-                <div
-                  className={`p-3 rounded-xl text-xs font-bold ${
-                    feedbackMsg.includes("성공")
-                      ? "bg-emerald-950/60 border border-emerald-800 text-emerald-300"
-                      : "bg-rose-950/60 border border-rose-800 text-rose-300"
-                  }`}
-                >
-                  {feedbackMsg}
-                </div>
-              )}
+              {/* 3단 확신 칩 선택기 + 직접 입력 토글 + DNA 마이크로 거울 피드백 */}
+              <ConvictionStakeSelector
+                stakeAmount={stakeAmount}
+                onChangeStake={setStakeAmount}
+                balancePmp={balance.pmp}
+                minimumStake={game.minimumStake || 100}
+                maximumStake={game.maximumStake || 50000}
+                mirrorFeedback={mirrorFeedback}
+                feedbackMsg={feedbackMsg}
+              />
 
               {/* 예측 제출 버튼 */}
               <button

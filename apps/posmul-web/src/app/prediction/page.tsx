@@ -124,7 +124,7 @@ export default async function PredictionPage({ searchParams }: PageProps) {
   }
 
   return (
-    <div className="min-h-screen bg-[#090b12] text-slate-100">
+    <div className="min-h-screen text-slate-100">
       <div className="mx-auto max-w-7xl px-4 pt-4 pb-12 sm:px-6 lg:px-8">
         <ClientPredictionGamesGrid
           games={mappedGames}
