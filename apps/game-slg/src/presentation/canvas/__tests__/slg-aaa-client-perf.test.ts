@@ -1,20 +1,3 @@
-jest.mock("pixi.js", () => ({
-  Sprite: class MockSprite {
-    texture: unknown;
-    visible = true;
-    alpha = 1;
-    tint = 0xffffff;
-    rotation = 0;
-    scale = { set: () => {} };
-    anchor = { set: () => {} };
-    constructor(texture: unknown) {
-      this.texture = texture;
-    }
-    destroy() {}
-  },
-  Texture: { from: () => ({ destroy: () => {} }) },
-}));
-
 import type { HexTileEntity } from "@/domain/entities/game-models";
 import {
   beginRenderCrashGuard,

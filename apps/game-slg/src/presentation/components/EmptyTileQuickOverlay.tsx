@@ -47,7 +47,7 @@ import { TROOP_LABELS, TROOP_SPEED_FACTOR } from "@/domain/value-objects/troop-t
 import {
   evaluateSupplyLineEffect,
   rankSquadsForTarget,
-} from "../canvas3d/hybrid-tactical-policy";
+} from "@/domain/services/supply-and-counter-policy";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { CombatGlossaryDrawer } from "./CombatGlossaryDrawer";

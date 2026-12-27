@@ -1,10 +1,14 @@
-import * as PIXI from "pixi.js";
 import type { HexTileEntity, PlayerEntity } from "@/domain/entities/game-models";
 import { HexCoord, SQUARE_DIRECTIONS } from "@/domain/value-objects/hex-coord";
-import { DIR_TO_SQUARE_EDGE, getHexVertices, MAP_HEX_SIZE } from "./map-projection";
+import {
+  colorNumToRgba,
+  DIR_TO_SQUARE_EDGE,
+  getSquareDiamondVertices,
+  MAP_TILE_SIZE,
+} from "./map-projection";
 import { getTerritoryStyle } from "./territory-palette";
 
-const TILE_SIZE = MAP_HEX_SIZE;
+const TILE_SIZE = MAP_TILE_SIZE;
 const MAX_LUT_DIMENSION = 2048;
 
 export interface TerritoryLutUpdateParams {
@@ -18,9 +22,17 @@ export interface TerritoryLutUpdateParams {
   readonly friendlyKeys: ReadonlySet<string>;
 }
 
+export interface TerritoryLutSnapshot {
+  readonly canvas: HTMLCanvasElement;
+  readonly minX: number;
+  readonly minY: number;
+  readonly worldW: number;
+  readonly worldH: number;
+}
+
 /**
  * 영토 소유권·도로·보급 범위 표시 상태를 결정론적 문자열 시그니처로 압축합니다.
- * AOI 이동/리렌더 시 영토 상태 변화가 없으면 오프스크린 LUT 재합성을 0ms로 스킵합니다.
+ * AOI 이동/리렌더 시 영토 상태 변화가 없으면 오프스크린 2D LUT 재합성을 0ms로 스킵합니다.
  */
 export function computeTerritorySignature(params: {
   readonly tiles: ReadonlyArray<HexTileEntity>;
@@ -44,26 +56,18 @@ export function computeTerritorySignature(params: {
   return parts.join("|");
 }
 
-function colorNumToCss(colorNum: number, alpha: number): string {
-  const r = (colorNum >> 16) & 255;
-  const g = (colorNum >> 8) & 255;
-  const b = colorNum & 255;
-  return `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
-}
-
 /**
- * 상용 AAA SLG 클라이언트 아키텍처 P0 (§3.2 GPU Lookup Texture 1패스 영토 채색):
- * 수백~수천 개의 점령 영토 폴리곤 + 2중 글로우 국경선을 오프스크린 캔버스 1장에 합성해
- * 단일 WebGL PIXI.Sprite(1 Draw Call)로 렌더링합니다.
+ * 순수 HTML5 2D Canvas 오프스크린 영토 LUT 캐시 (외부 WebGL/Pixi 의존성 0):
+ * 수백~수천 개의 점령 영토 폴리곤 + 4방향 병합 2중 글로우 국경선을 오프스크린 2D 캔버스 1장에 합성해
+ * 메인 2D `<canvas>`에 단 1회 `ctx.drawImage()`로 렌더링합니다.
  */
 export class TerritoryLutLayer {
   private canvas: HTMLCanvasElement | null = null;
-  private texture: PIXI.Texture | null = null;
-  private sprite: PIXI.Sprite | null = null;
+  private snapshot: TerritoryLutSnapshot | null = null;
   private lastSignature = "";
   private lastScale = -1;
 
-  update(params: TerritoryLutUpdateParams): PIXI.Sprite | null {
+  update(params: TerritoryLutUpdateParams): TerritoryLutSnapshot | null {
     if (typeof document === "undefined") return null;
 
     const {
@@ -83,8 +87,8 @@ export class TerritoryLutLayer {
       myAllianceId,
       showSupplyRange,
     });
-    if (this.sprite && sig === this.lastSignature && Math.abs(lutScale - this.lastScale) < 0.01) {
-      return this.sprite;
+    if (sig === this.lastSignature && Math.abs(lutScale - this.lastScale) < 0.01) {
+      return this.snapshot;
     }
 
     const ownedTiles: HexTileEntity[] = [];
@@ -108,8 +112,8 @@ export class TerritoryLutLayer {
     this.lastScale = lutScale;
 
     if (ownedTiles.length === 0 && supplyTiles.length === 0) {
-      if (this.sprite) this.sprite.visible = false;
-      return this.sprite;
+      this.snapshot = null;
+      return null;
     }
 
     let minX = Number.POSITIVE_INFINITY;
@@ -171,7 +175,7 @@ export class TerritoryLutLayer {
         myPlayerId,
         myAllianceId,
       });
-      const verts = getHexVertices(x, y, TILE_SIZE - 0.5);
+      const verts = getSquareDiamondVertices(x, y, TILE_SIZE - 0.5);
 
       ctx.beginPath();
       verts.forEach((v, idx) => {
@@ -181,15 +185,15 @@ export class TerritoryLutLayer {
       ctx.closePath();
 
       if (tile.isRoad) {
-        ctx.fillStyle = colorNumToCss(style.roadFillNum, 0.2);
+        ctx.fillStyle = colorNumToRgba(style.roadFillNum, 0.2);
         ctx.fill();
-        ctx.strokeStyle = colorNumToCss(0xfde68a, 0.68);
+        ctx.strokeStyle = colorNumToRgba(0xfde68a, 0.68);
         ctx.lineWidth = 1.3;
         ctx.stroke();
       } else {
-        ctx.fillStyle = colorNumToCss(style.fillNum, style.fillAlpha);
+        ctx.fillStyle = colorNumToRgba(style.fillNum, style.fillAlpha);
         ctx.fill();
-        ctx.strokeStyle = colorNumToCss(style.borderNum, 0.22);
+        ctx.strokeStyle = colorNumToRgba(style.borderNum, 0.22);
         ctx.lineWidth = 0.75;
         ctx.stroke();
       }
@@ -210,14 +214,14 @@ export class TerritoryLutLayer {
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y);
         ctx.lineTo(p2.x, p2.y);
-        ctx.strokeStyle = colorNumToCss(style.borderNum, 0.34);
+        ctx.strokeStyle = colorNumToRgba(style.borderNum, 0.34);
         ctx.lineWidth = 4.8;
         ctx.stroke();
 
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y);
         ctx.lineTo(p2.x, p2.y);
-        ctx.strokeStyle = colorNumToCss(style.borderNum, 0.94);
+        ctx.strokeStyle = colorNumToRgba(style.borderNum, 0.94);
         ctx.lineWidth = 1.9;
         ctx.stroke();
       }
@@ -225,11 +229,11 @@ export class TerritoryLutLayer {
 
     // 2. 인접 개척 가능(연지 보급) 테두리
     if (supplyTiles.length > 0) {
-      ctx.strokeStyle = colorNumToCss(0x7dd3fc, 0.22);
+      ctx.strokeStyle = colorNumToRgba(0x7dd3fc, 0.22);
       ctx.lineWidth = 1.0;
       for (const tile of supplyTiles) {
         const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
-        const verts = getHexVertices(x, y, TILE_SIZE - 2.2);
+        const verts = getSquareDiamondVertices(x, y, TILE_SIZE - 2.2);
         ctx.beginPath();
         verts.forEach((v, idx) => {
           if (idx === 0) ctx.moveTo(v.x, v.y);
@@ -242,28 +246,18 @@ export class TerritoryLutLayer {
 
     ctx.restore();
 
-    if (this.texture) {
-      this.texture.destroy(true);
-      this.texture = null;
-    }
-    this.texture = PIXI.Texture.from(this.canvas);
-    if (!this.sprite) {
-      this.sprite = new PIXI.Sprite(this.texture);
-    } else {
-      this.sprite.texture = this.texture;
-    }
-    this.sprite.visible = true;
-    this.sprite.x = minX;
-    this.sprite.y = minY;
-    this.sprite.scale.set(1 / effScale, 1 / effScale);
-    return this.sprite;
+    this.snapshot = {
+      canvas: this.canvas,
+      minX,
+      minY,
+      worldW,
+      worldH,
+    };
+    return this.snapshot;
   }
 
   destroy(): void {
-    this.sprite?.destroy();
-    this.texture?.destroy(true);
-    this.sprite = null;
-    this.texture = null;
+    this.snapshot = null;
     this.canvas = null;
     this.lastSignature = "";
     this.lastScale = -1;

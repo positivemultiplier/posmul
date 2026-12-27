@@ -1,7 +1,3 @@
-import {
-  DEFAULT_3LANE_CONFIG,
-  resolveMountain3LaneTile,
-} from "@/domain/services/mountain-3lane-map.service";
 import { resolveProvinceZoneAtCoord } from "@/domain/services/s1-province-map";
 import {
   CHEONHA_MAP_SIZE,
@@ -24,13 +20,6 @@ export interface IsoProjectionViewport {
 export interface IsoPixelPoint {
   readonly x: number;
   readonly y: number;
-}
-
-export interface ThreeLaneZoneSummary {
-  readonly zoneLabel: string;
-  readonly terrainLabel: string;
-  readonly nearestCityName: string;
-  readonly nearestCityDist: number;
 }
 
 export interface CheonhaZoneSummary {
@@ -62,12 +51,12 @@ function resolveViewportParams(vp: IsoProjectionViewport) {
 }
 
 /**
- * 메인 2D 맵(HexCoord.toPixel: x = (q - r) * S, y = (q + r) * S/2)과
+ * 메인 2D 사각 다이아몬드 맵(HexCoord.toPixel: x = (q - r) * S, y = (q + r) * S/2)과
  * 동서남북 방위가 100% 일치하는 45° 아이소메트릭 다이아몬드 투영 (SSOT)
- * - 북쪽(12시): (0, 0) / 탑 코너 (12, 12)
- * - 동쪽(3시): (mapSize-1, 0) / 홍진영 본진 (108, 10)
- * - 남쪽(6시): (mapSize-1, mapSize-1) / 바텀 코너 (107, 107)
- * - 서쪽(9시): (0, mapSize-1) / 청진영 본진 (10, 108) & 내 주성 (16, 102)
+ * - 북쪽(12시): (0, 0)
+ * - 동쪽(3시): (mapSize-1, 0)
+ * - 남쪽(6시): (mapSize-1, mapSize-1)
+ * - 서쪽(9시): (0, mapSize-1)
  */
 export function projectIsoMapCoord(
   q: number,
@@ -117,75 +106,6 @@ export function getIsoDiamondCorners(
     projectIsoMapCoord(maxIdx, maxIdx, vp),
     projectIsoMapCoord(0, maxIdx, vp),
   ];
-}
-
-/**
- * 현재 카메라 좌표 (q, r)의 실제 3라인 지형 및 최근접 성채 요약 산출
- * (미니맵·우측 하단 배지 단일 출처 — 유령 10주 동심원 텍스트 불일치 해소)
- */
-export function describeThreeLaneZoneAtCoord(
-  q: number,
-  r: number,
-  cities: ReadonlyArray<{ readonly name: string; readonly centerQ: number; readonly centerR: number }>,
-  mapSize = DEFAULT_3LANE_CONFIG.mapSize
-): ThreeLaneZoneSummary {
-  const maxIdx = Math.max(1, mapSize - 1);
-  const safeQ = clampCoord(Math.round(q), maxIdx);
-  const safeR = clampCoord(Math.round(r), maxIdx);
-  const cfg = mapSize === DEFAULT_3LANE_CONFIG.mapSize
-    ? DEFAULT_3LANE_CONFIG
-    : { ...DEFAULT_3LANE_CONFIG, mapSize };
-  const sparse = resolveMountain3LaneTile(safeQ, safeR, cfg);
-
-  let zoneLabel = "산맥 지대";
-  if (sparse.lane === "CORE") {
-    zoneLabel = safeQ < mapSize / 2 ? "청진영 본진 권역" : "홍진영 본진 권역";
-  } else if (sparse.lane === "TOP") {
-    zoneLabel = "탑 라인 (북부)";
-  } else if (sparse.lane === "MID") {
-    zoneLabel = "미드 라인 (중앙)";
-  } else if (sparse.lane === "BOT") {
-    zoneLabel = "바텀 라인 (남부)";
-  } else if (sparse.lane === "ROAM_PASS") {
-    zoneLabel = "산맥 샛길 (로밍 관문)";
-  }
-
-  const terrainLabel =
-    sparse.terrain === "MOUNTAIN"
-      ? "산맥"
-      : sparse.terrain === "RIVER"
-        ? "강"
-        : sparse.terrain === "PASS"
-          ? "관문"
-          : sparse.terrain === "FARM"
-            ? "농지"
-            : sparse.terrain === "FOREST"
-              ? "삼림"
-              : sparse.terrain === "IRON"
-                ? "철광"
-                : sparse.terrain === "QUARRY"
-                  ? "석산"
-                  : "평야";
-
-  let nearestCityName = "낙양";
-  let nearestCityDist = Number.POSITIVE_INFINITY;
-  for (const c of cities) {
-    const dist = Math.abs(c.centerQ - safeQ) + Math.abs(c.centerR - safeR);
-    if (dist < nearestCityDist) {
-      nearestCityDist = dist;
-      nearestCityName = c.name.replace(/^★\s*/, "");
-    }
-  }
-  if (!Number.isFinite(nearestCityDist)) {
-    nearestCityDist = Math.abs(Math.floor(mapSize / 2) - safeQ) + Math.abs(Math.floor(mapSize / 2) - safeR);
-  }
-
-  return {
-    zoneLabel,
-    terrainLabel,
-    nearestCityName,
-    nearestCityDist,
-  };
 }
 
 /**

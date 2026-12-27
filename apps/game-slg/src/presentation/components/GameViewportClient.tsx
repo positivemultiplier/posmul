@@ -187,12 +187,12 @@ import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import {
-  HexMapCanvas,
+  SquareWorldCanvas,
   type AtmosphereMode,
   type GarrisonedSquadMarker,
   type MapZoomTier,
   type ViewportTileBounds,
-} from "../canvas/HexMapCanvas";
+} from "../canvas/SquareWorldCanvas";
 import { describeCheonhaZoneAtCoord } from "../canvas/iso-minimap-projection";
 import {
   buildCheonhaS1CityEntities,
@@ -1823,7 +1823,7 @@ export function GameViewportClient({
     [snapshot.season.id, snapshot.cities]
   );
 
-  /** 전술 구조물(요충지·화살탑·거마·요새) 좌표 인덱스 — PixiWorldEngine Muse 프롭 자동 연동 */
+  /** 전술 구조물(요충지·화살탑·거마·요새) 좌표 인덱스 — SquareWorld2DEngine 2D Canvas 프롭 자동 연동 */
   const tacticalStructureByKey = useMemo(
     () => new Map(tacticalStructures.map((st) => [`${st.q},${st.r}`, st] as const)),
     [tacticalStructures]
@@ -4438,7 +4438,7 @@ export function GameViewportClient({
           )}
         </>
       )}
-      <HexMapCanvas
+      <SquareWorldCanvas
         tiles={threeLaneStreamedTiles}
         cities={threeLaneCityEntities}
         players={threeLaneWorldPlayers}

@@ -14,7 +14,6 @@ export interface ClientPerfConfig {
   readonly tier: ClientPerfTier;
   readonly targetFps: number;
   readonly minFrameIntervalMs: number;
-  readonly pixiResolution: number;
   readonly overlayDprCap: number;
   readonly antialias: boolean;
   readonly enableParticles: boolean;
@@ -47,7 +46,6 @@ export const PERF_TIER_CONFIGS: Readonly<Record<ClientPerfTier, ClientPerfConfig
     tier: "HIGH",
     targetFps: 60,
     minFrameIntervalMs: 0,
-    pixiResolution: 1.5,
     overlayDprCap: 2,
     antialias: true,
     enableParticles: true,
@@ -62,7 +60,6 @@ export const PERF_TIER_CONFIGS: Readonly<Record<ClientPerfTier, ClientPerfConfig
     tier: "BALANCED",
     targetFps: 60,
     minFrameIntervalMs: 0,
-    pixiResolution: 1.25,
     overlayDprCap: 1.35,
     antialias: true,
     enableParticles: true,
@@ -77,7 +74,6 @@ export const PERF_TIER_CONFIGS: Readonly<Record<ClientPerfTier, ClientPerfConfig
     tier: "SAFE_LOW",
     targetFps: 30,
     minFrameIntervalMs: 33.3,
-    pixiResolution: 1.0,
     overlayDprCap: 1.0,
     antialias: false,
     enableParticles: false,

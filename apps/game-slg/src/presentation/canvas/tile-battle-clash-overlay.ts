@@ -1,7 +1,7 @@
 import type { MarchEntity } from "@/domain/entities/game-models";
 
 /**
- * 타일 위 실시간 교전(CLASH) GIF급 애니메이션 렌더러
+ * 타일 위 실시간 교전(CLASH) GIF급 애니메이션 렌더러 (순수 2D Canvas)
  * - 좌우 격돌 흔들림 + 교차 쌍검 충돌 + 번쩍이는 검기 슬래시 + 불꽃 스파크 + 플로팅 피해 수치 + 승패 배너
  */
 export function drawTileBattleClash(params: {
@@ -20,7 +20,6 @@ export function drawTileBattleClash(params: {
   const ringR = 14 + ((nowMs / 420) % 1) * 24;
   const ringAlpha = 1 - ((nowMs / 420) % 1);
 
-  // 23차 #7: 3단계 전투 체감 연출 (1단계 개전 격돌+충돌 섬광 → 2단계 난전 공방 → 3단계 결착!)
   const stage = progress < 0.30 ? 1 : progress < 0.75 ? 2 : 3;
   const stageLabel =
     stage === 1 ? "① 개전 격돌!" : stage === 2 ? "② 난전 공방" : "③ 최종 결착";
@@ -50,7 +49,7 @@ export function drawTileBattleClash(params: {
     ctx.fill();
   }
 
-  // 2. 좌우 양쪽 부대 충돌 돌진 모션 (1단계에서 중앙으로 쾅 격돌!)
+  // 2. 좌우 양쪽 부대 충돌 돌진 모션
   const approachGap = stage === 1 ? (1 - progress / 0.3) * 14 : 0;
   const ax = x - 8 - approachGap + shakeX;
   const ay = y - 2 + shakeY;
@@ -58,7 +57,6 @@ export function drawTileBattleClash(params: {
   const ey = y - 2 - shakeY * 0.8;
   const r = 14;
 
-  // 적 수비군 원형 방패 마커 (양쪽 부대 충돌 시각화)
   ctx.fillStyle = "#7F1D1D";
   ctx.beginPath();
   ctx.arc(ex, ey, 11, 0, Math.PI * 2);
@@ -89,14 +87,13 @@ export function drawTileBattleClash(params: {
   ctx.arc(ax, ay, r, 0, Math.PI * 2);
   ctx.stroke();
 
-  // 3. 교차 쌍검 충돌 모션 (크고 선명한 쌍검이 부딪히며 튕기는 타격감!)
+  // 3. 교차 쌍검 충돌 모션
   const swordSwing = Math.sin(nowMs / 68) * 0.56;
   const clashImpact = Math.abs(Math.sin(nowMs / 68)) < 0.25 ? 1 : 0;
   for (const dir of [-1, 1] as const) {
     ctx.save();
     ctx.translate(x + 2, y - 5);
     ctx.rotate(dir * (0.58 + swordSwing));
-    // 검신 외곽 그림자 + 은빛 칼날
     ctx.strokeStyle = "#0F172A";
     ctx.lineWidth = 5.2;
     ctx.lineCap = "round";
@@ -110,7 +107,6 @@ export function drawTileBattleClash(params: {
     ctx.moveTo(0, 12);
     ctx.lineTo(0, -18);
     ctx.stroke();
-    // 금빛 코등이(가드)
     ctx.strokeStyle = "#FACC15";
     ctx.lineWidth = 2.6;
     ctx.beginPath();
@@ -137,7 +133,7 @@ export function drawTileBattleClash(params: {
     ctx.fill();
   }
 
-  // 5. 실시간 아군 vs 적군 병력(HP) 감소 바 (battlePreview 연동!)
+  // 5. 실시간 아군 vs 적군 병력(HP) 감소 바
   const bp = march.battlePreview;
   if (bp) {
     const easeP = Math.min(1, progress * 1.05);
@@ -154,12 +150,10 @@ export function drawTileBattleClash(params: {
     ctx.lineWidth = 1.0;
     ctx.stroke();
 
-    // 아군 HP 바 (좌)
     ctx.fillStyle = "#1E293B";
     ctx.fillRect(x - 42, y + 20, 39, 5);
     ctx.fillStyle = "#38BDF8";
     ctx.fillRect(x - 42, y + 20, Math.round(39 * atkRatio), 5);
-    // 적군 HP 바 (우)
     ctx.fillStyle = "#1E293B";
     ctx.fillRect(x + 3, y + 20, 39, 5);
     ctx.fillStyle = "#F87171";
@@ -174,7 +168,6 @@ export function drawTileBattleClash(params: {
     ctx.fillStyle = "#FECACA";
     ctx.fillText(`적 ${curDef}`, x + 42, y + 32);
 
-    // 중반(25~68%) 무장 고유 전법 발동 말풍선!
     if (progress >= 0.24 && progress <= 0.72) {
       const skillTxt = `⚡ ${bp.skillCallout}`;
       ctx.font = "900 9px sans-serif";
@@ -192,7 +185,7 @@ export function drawTileBattleClash(params: {
     }
   }
 
-  // 6. 플로팅 피해 수치 (실제 전투 손실 기반)
+  // 6. 플로팅 피해 수치
   const dmgCycle = Math.floor(nowMs / 460) % 3;
   const floatP = (nowMs % 460) / 460;
   const baseStepDmg = bp

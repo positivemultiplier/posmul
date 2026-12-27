@@ -7,7 +7,7 @@ import {
   HYBRID_SUPPLY_RADIUS,
   rankSquadsForTarget,
   resolveLowLevelDefenderBrief,
-} from "@/presentation/canvas3d/hybrid-tactical-policy";
+} from "@/domain/services/supply-and-counter-policy";
 
 function makeBaseTile(overrides: Partial<HexTileEntity> = {}): HexTileEntity {
   return {

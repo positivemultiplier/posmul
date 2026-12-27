@@ -1,4 +1,3 @@
-import * as PIXI from "pixi.js";
 import {
   getHexClusterCoords,
   getMainCastleFootprintCoords,
@@ -6,18 +5,33 @@ import {
 import { HexCoord, SQUARE_DIRECTIONS } from "@/domain/value-objects/hex-coord";
 
 /**
- * PosMul 삼국지 SLG 2:1 아이소메트릭 사각 다이아몬드 월드맵 단일 투영 상수 (SSOT)
- * - 타일 비율 2:1 (W = MAP_HEX_SIZE * 2 = 88px, H = MAP_HEX_SIZE = 44px)
- * - 2:1 원근이 좌표 투영(toPixel)과 512×256 타일 에셋 자체에 내장되어 MAP_ISO_Y = 1.0 유지
- * - 모든 렌더러와 마우스 클릭 히트테스트가 이 상수를 공유해 0.00px 좌표 일치 보장
+ * PosMul 삼국지 SLG 2:1 아이소메트릭 사각 다이아몬드(4방향) 월드맵 단일 투영 상수 (SSOT)
+ * - 순수 HTML5 2D Canvas 전용 (외부 WebGL/Pixi 의존성 0)
+ * - 타일 비율 2:1 (W = MAP_TILE_SIZE * 2 = 88px, H = MAP_TILE_SIZE = 44px)
+ * - 모든 2D 렌더 패스와 마우스 클릭 히트테스트가 이 상수를 공유해 0.00px 좌표 일치 보장
  */
-export const MAP_HEX_SIZE = 44;
+export const MAP_TILE_SIZE = 44;
+/** 기존 코드 호환용 별칭 (실제 규격은 4방향 사각 다이아몬드 세로 높이 44px) */
+export const MAP_HEX_SIZE = MAP_TILE_SIZE;
 export const MAP_ISO_Y = 1.0;
 
-/** #1 안전 투영: 정수/소수(2×2 주성 중심 등) 어느 좌표가 들어와도 HexCoord 정수 예외 없이 정확한 픽셀 좌표 반환 */
+export interface WorldCameraState {
+  readonly x: number;
+  readonly y: number;
+  readonly zoom: number;
+}
+
+export function colorNumToRgba(colorNum: number, alpha: number): string {
+  const r = (colorNum >> 16) & 255;
+  const g = (colorNum >> 8) & 255;
+  const b = colorNum & 255;
+  return `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
+}
+
+/** 정수/소수(2×2 주성 중심 등) 어느 좌표가 들어와도 예외 없이 정확한 픽셀 좌표 반환 */
 export function resolveFocusWorldPixel(
   focus: { readonly q: number; readonly r: number; readonly centerSpan2x2?: boolean },
-  tileSize: number = MAP_HEX_SIZE
+  tileSize: number = MAP_TILE_SIZE
 ): { readonly x: number; readonly y: number } {
   const fq = focus.centerSpan2x2 ? focus.q + 0.5 : focus.q;
   const fr = focus.centerSpan2x2 ? focus.r + 0.5 : focus.r;
@@ -40,7 +54,11 @@ export const DIR_TO_SQUARE_EDGE: ReadonlyArray<readonly [number, number]> = [
 ];
 
 /** 사각 다이아몬드(2:1 비율) 4꼭짓점 반환: [상(N), 우(E), 하(S), 좌(W)] */
-export function getHexVertices(cx: number, cy: number, tileSize: number): Array<{ x: number; y: number }> {
+export function getSquareDiamondVertices(
+  cx: number,
+  cy: number,
+  tileSize: number
+): Array<{ x: number; y: number }> {
   const halfW = tileSize;
   const halfH = tileSize * 0.5;
   return [
@@ -51,12 +69,28 @@ export function getHexVertices(cx: number, cy: number, tileSize: number): Array<
   ];
 }
 
+/** 기존 호출부 호환용 별칭 (실제 반환값은 4꼭짓점 사각 다이아몬드) */
+export const getHexVertices = getSquareDiamondVertices;
+
+function tracePolygon2D(
+  ctx: CanvasRenderingContext2D,
+  verts: ReadonlyArray<{ readonly x: number; readonly y: number }>
+): void {
+  if (verts.length === 0) return;
+  ctx.beginPath();
+  ctx.moveTo(verts[0]!.x, verts[0]!.y);
+  for (let i = 1; i < verts.length; i++) {
+    ctx.lineTo(verts[i]!.x, verts[i]!.y);
+  }
+  ctx.closePath();
+}
+
 /**
  * 사각 멀티타일(황성 5×5 / 주부·주성 3×3 / 유저 주성 2×2) 실제 타일 경계에 1px 오차 없이
- * 딱 맞춰 세우는 정통 삼국지 SLG 외곽 성벽 · 석판 광장 · 코너 망루 렌더러
+ * 딱 맞춰 세우는 순수 HTML5 2D Canvas 외곽 성벽 · 석판 광장 · 코너 망루 렌더러
  */
-export function drawHexClusterFortressWall(params: {
-  readonly g: PIXI.Graphics;
+export function drawSquareClusterFortressWall2D(params: {
+  readonly ctx: CanvasRenderingContext2D;
   readonly centerQ: number;
   readonly centerR: number;
   readonly radius: number;
@@ -64,7 +98,7 @@ export function drawHexClusterFortressWall(params: {
   readonly kind: "IMPERIAL_CITY" | "PROVINCIAL_CITY" | "HOME_CASTLE";
   readonly isUnderSiege?: boolean;
 }): void {
-  const { g, centerQ, centerR, radius, bannerColorNum, kind, isUnderSiege = false } = params;
+  const { ctx, centerQ, centerR, radius, bannerColorNum, kind, isUnderSiege = false } = params;
   const cluster =
     kind === "HOME_CASTLE"
       ? getMainCastleFootprintCoords(centerQ, centerR)
@@ -75,22 +109,27 @@ export function drawHexClusterFortressWall(params: {
     kind === "IMPERIAL_CITY" ? 0x8f7e5f : kind === "PROVINCIAL_CITY" ? 0x7e7159 : 0x6b6754;
   const plazaAlpha = kind === "HOME_CASTLE" ? 0.34 : 0.48;
 
-  // 1. 점유 타일(5×5 / 3×3 / 2×2) 내측 석조 성내 광장 채움 (이웃 타일·숫자 침범 차단)
+  ctx.save();
+
+  // 1. 점유 타일(5×5 / 3×3 / 2×2) 내측 석조 성내 광장 채움
+  ctx.fillStyle = colorNumToRgba(plazaColor, plazaAlpha * 0.85);
+  ctx.strokeStyle = colorNumToRgba(0xe6d4a8, 0.16);
+  ctx.lineWidth = 0.65;
   for (const pt of cluster) {
-    const { x, y } = new HexCoord(pt.q, pt.r).toPixel(MAP_HEX_SIZE);
-    const verts = getHexVertices(x, y, MAP_HEX_SIZE - 1.4);
-    const flat = verts.flatMap((v) => [v.x, v.y]);
-    g.poly(flat, true).fill({ color: plazaColor, alpha: plazaAlpha * 0.85 });
-    g.poly(flat, true).stroke({ width: 0.65, color: 0xe6d4a8, alpha: 0.16 });
+    const { x, y } = new HexCoord(pt.q, pt.r).toPixel(MAP_TILE_SIZE);
+    const verts = getSquareDiamondVertices(x, y, MAP_TILE_SIZE - 1.4);
+    tracePolygon2D(ctx, verts);
+    ctx.fill();
+    ctx.stroke();
   }
 
-  // 2. 클러스터 최외곽 사각 변을 타일 내측으로 인셋(MAP_HEX_SIZE - 4.6)하여 성벽·망루가 이웃 타일 경계 밖으로 나가지 않게 구축
+  // 2. 클러스터 최외곽 사각 변 수집 (이웃 타일 침범 차단 인셋 MAP_TILE_SIZE - 4.6)
   const outerEdges: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
   const towerPoints = new Map<string, { x: number; y: number }>();
 
   for (const pt of cluster) {
-    const { x, y } = new HexCoord(pt.q, pt.r).toPixel(MAP_HEX_SIZE);
-    const verts = getHexVertices(x, y, MAP_HEX_SIZE - 4.6);
+    const { x, y } = new HexCoord(pt.q, pt.r).toPixel(MAP_TILE_SIZE);
+    const verts = getSquareDiamondVertices(x, y, MAP_TILE_SIZE - 4.6);
     for (let i = 0; i < SQUARE_DIRECTIONS.length; i++) {
       const d = SQUARE_DIRECTIONS[i];
       if (!d) continue;
@@ -109,74 +148,96 @@ export function drawHexClusterFortressWall(params: {
   const crenelWidth = kind === "IMPERIAL_CITY" ? 2.6 : kind === "PROVINCIAL_CITY" ? 2.2 : 1.5;
   const trimColor = isUnderSiege ? 0xf97316 : bannerColorNum;
 
-  for (const e of outerEdges) {
-    g.moveTo(e.x1 + 1.5, e.y1 + 2.0).lineTo(e.x2 + 1.5, e.y2 + 2.0);
-  }
-  g.stroke({ width: wallWidth + 1.6, color: 0x0b0f0a, alpha: 0.42, cap: "round" });
+  const strokeEdges = (
+    dx: number,
+    dy: number,
+    lineWidth: number,
+    color: number,
+    alpha: number
+  ) => {
+    ctx.beginPath();
+    for (const e of outerEdges) {
+      ctx.moveTo(e.x1 + dx, e.y1 + dy);
+      ctx.lineTo(e.x2 + dx, e.y2 + dy);
+    }
+    ctx.lineCap = "round";
+    ctx.lineWidth = lineWidth;
+    ctx.strokeStyle = colorNumToRgba(color, alpha);
+    ctx.stroke();
+  };
 
-  for (const e of outerEdges) {
-    g.moveTo(e.x1, e.y1).lineTo(e.x2, e.y2);
-  }
-  g.stroke({ width: wallWidth, color: 0x3b352c, alpha: 0.96, cap: "round" });
+  strokeEdges(1.5, 2.0, wallWidth + 1.6, 0x0b0f0a, 0.42);
+  strokeEdges(0, 0, wallWidth, 0x3b352c, 0.96);
+  strokeEdges(0, -1.0, crenelWidth, 0xc5b28e, 0.92);
+  strokeEdges(0, -1.6, 1.4, trimColor, isUnderSiege ? 0.95 : 0.85);
 
-  for (const e of outerEdges) {
-    g.moveTo(e.x1, e.y1 - 1.0).lineTo(e.x2, e.y2 - 1.0);
-  }
-  g.stroke({ width: crenelWidth, color: 0xc5b28e, alpha: 0.92, cap: "round" });
-
-  for (const e of outerEdges) {
-    g.moveTo(e.x1, e.y1 - 1.6).lineTo(e.x2, e.y2 - 1.6);
-  }
-  g.stroke({ width: 1.4, color: trimColor, alpha: isUnderSiege ? 0.95 : 0.85, cap: "round" });
-
-  // 3. 외곽 성벽 꼭짓점 석조 망루 탑(컴팩트 규격으로 이웃 타일 침범 차단)
+  // 3. 외곽 성벽 꼭짓점 석조 망루 탑
   const towerR = kind === "IMPERIAL_CITY" ? 3.8 : kind === "PROVINCIAL_CITY" ? 3.0 : 2.1;
   let idx = 0;
   for (const p of towerPoints.values()) {
     idx += 1;
     if (kind === "IMPERIAL_CITY" && idx % 2 !== 0) continue;
-    g.circle(p.x + 1.0, p.y + 1.4, towerR + 0.8).fill({ color: 0x0a0d09, alpha: 0.38 });
-    g.circle(p.x, p.y - 1.0, towerR).fill({ color: 0x5c5140, alpha: 0.98 });
-    g.circle(p.x, p.y - 1.4, towerR * 0.6).fill({ color: 0xd8c39b, alpha: 0.95 });
-    g.circle(p.x, p.y - 1.4, towerR * 0.28).fill({ color: trimColor, alpha: 0.95 });
+
+    ctx.fillStyle = colorNumToRgba(0x0a0d09, 0.38);
+    ctx.beginPath();
+    ctx.arc(p.x + 1.0, p.y + 1.4, towerR + 0.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = colorNumToRgba(0x5c5140, 0.98);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y - 1.0, towerR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = colorNumToRgba(0xd8c39b, 0.95);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y - 1.4, towerR * 0.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = colorNumToRgba(trimColor, 0.95);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y - 1.4, towerR * 0.28, 0, Math.PI * 2);
+    ctx.fill();
   }
+
+  ctx.restore();
 }
 
-/** 하위 호환용 단일 호출 래퍼 */
-export function drawCityFortressRampart(
-  g: PIXI.Graphics,
-  cx: number,
-  cy: number,
-  tier: number,
-  bannerColorNum: number
+/** 중원 성채 간 자연스러운 곡선 황토 오솔길 (순수 HTML5 2D Canvas 렌더) */
+export function drawImperialRoadNetwork2D(
+  ctx: CanvasRenderingContext2D,
+  segments: ReadonlyArray<
+    readonly [{ readonly x: number; readonly y: number }, { readonly x: number; readonly y: number }]
+  >
 ): void {
-  const radius = tier === 1 ? MAP_HEX_SIZE * 2.5 : tier === 2 ? MAP_HEX_SIZE * 1.65 : MAP_HEX_SIZE * 1.35;
-  const verts = getHexVertices(cx, cy, radius);
-  const flatOuter = verts.flatMap((v) => [v.x, v.y]);
-  g.poly(flatOuter, true).stroke({ width: 1.5, color: bannerColorNum, alpha: 0.5 });
-}
+  if (segments.length === 0) return;
 
-/** 중원 성채 간 자연스러운 곡선 황토 오솔길 (초원 지형과 부드럽게 블렌딩) */
-export function drawImperialRoadNetwork(
-  g: PIXI.Graphics,
-  segments: ReadonlyArray<readonly [{ readonly x: number; readonly y: number }, { readonly x: number; readonly y: number }]>
-): void {
-  const drawCurvedPath = (p1: { readonly x: number; readonly y: number }, p2: { readonly x: number; readonly y: number }, idx: number) => {
-    const mx = (p1.x + p2.x) * 0.5;
-    const my = (p1.y + p2.y) * 0.5;
-    const dx = p2.x - p1.x;
-    const dy = p2.y - p1.y;
-    const bend = (idx % 2 === 0 ? 1 : -1) * 0.08;
-    const cx = mx - dy * bend;
-    const cy = my + dx * bend;
-    g.moveTo(p1.x, p1.y).quadraticCurveTo(cx, cy, p2.x, p2.y);
+  const traceCurves = () => {
+    ctx.beginPath();
+    segments.forEach(([p1, p2], idx) => {
+      const mx = (p1.x + p2.x) * 0.5;
+      const my = (p1.y + p2.y) * 0.5;
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const bend = (idx % 2 === 0 ? 1 : -1) * 0.08;
+      const cx = mx - dy * bend;
+      const cy = my + dx * bend;
+      ctx.moveTo(p1.x, p1.y);
+      ctx.quadraticCurveTo(cx, cy, p2.x, p2.y);
+    });
   };
 
-  // 외곽 부드러운 흙길 가장자리 (자연 블렌딩)
-  segments.forEach(([p1, p2], idx) => drawCurvedPath(p1, p2, idx));
-  g.stroke({ width: 9.0, color: 0x6b5b3e, alpha: 0.16, cap: "round" });
+  ctx.save();
+  ctx.lineCap = "round";
 
-  // 중앙 은은한 황토길
-  segments.forEach(([p1, p2], idx) => drawCurvedPath(p1, p2, idx));
-  g.stroke({ width: 4.2, color: 0xbba57a, alpha: 0.22, cap: "round" });
+  traceCurves();
+  ctx.lineWidth = 9.0;
+  ctx.strokeStyle = colorNumToRgba(0x6b5b3e, 0.16);
+  ctx.stroke();
+
+  traceCurves();
+  ctx.lineWidth = 4.2;
+  ctx.strokeStyle = colorNumToRgba(0xbba57a, 0.22);
+  ctx.stroke();
+
+  ctx.restore();
 }

@@ -6,7 +6,7 @@ import type {
 } from "@/domain/entities/game-models";
 import { getCityGarrisonStatus } from "@/domain/services/city-siege-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
-import type { WorldCameraState } from "./pixi-world-engine";
+import type { WorldCameraState } from "./map-projection";
 
 export type AtmosphereMode = "DAY" | "DUSK" | "NIGHT";
 

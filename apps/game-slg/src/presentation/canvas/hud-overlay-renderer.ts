@@ -33,7 +33,7 @@ import {
   getSquadUnitSprite,
   type GarrisonedSquadMarker,
 } from "./garrison-rematch-overlay";
-import { drawTileBattleClash } from "./hex-city-models";
+import { drawTileBattleClash } from "./tile-battle-clash-overlay";
 import {
   drawInWorldKillStreaksV2,
   type InWorldKillStreakEvent,
@@ -59,8 +59,13 @@ import {
   drawSiegeAndBowlingOverlay,
   type SiegeBowlingOverlayData,
 } from "./siege-bowling-vfx-overlay";
-import { DIR_TO_SQUARE_EDGE, getHexVertices, MAP_HEX_SIZE, MAP_ISO_Y } from "./map-projection";
-import type { WorldCameraState } from "./pixi-world-engine";
+import {
+  DIR_TO_SQUARE_EDGE,
+  getHexVertices,
+  MAP_HEX_SIZE,
+  MAP_ISO_Y,
+  type WorldCameraState,
+} from "./map-projection";
 import { getTerritoryStyle } from "./territory-palette";
 import { drawAtmosphereLighting, drawBattlefieldParticles, drawStrategicMacroOverlay, type AtmosphereMode } from "./world-atmosphere-overlay";
 import { VIS_ALL, VIS_ATMOSPHERE, VIS_PARTICLES } from "./visibility-bitmask";
@@ -167,6 +172,7 @@ export interface RenderTopOverlayParams {
   } | null;
   readonly activeRelocationPlot?: RelocationPlotCanvasMarker | null;
   readonly visibilityMask?: number;
+  readonly skipClear?: boolean;
   readonly nowMs: number;
 }
 
@@ -236,11 +242,14 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     onRecordMyHomeLabelRect,
     firstGoalTarget = null,
     visibilityMask = VIS_ALL,
+    skipClear = false,
     nowMs,
   } = params;
   onRecordMyHomeLabelRect?.(null);
 
-  ctx.clearRect(0, 0, width, height);
+  if (!skipClear) {
+    ctx.clearRect(0, 0, width, height);
+  }
   ctx.save();
   ctx.translate(width / 2 + camera.x, height / 2 + camera.y);
   ctx.scale(camera.zoom, camera.zoom * ISO_Y);

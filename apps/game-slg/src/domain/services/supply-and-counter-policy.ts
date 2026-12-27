@@ -1,11 +1,12 @@
-import type { HexTileEntity, SquadEntity } from "@/domain/entities/game-models";
-import type { TroopType } from "@/domain/value-objects/troop-type";
-import type { HybridResourceKind } from "./hybrid-sprite-policy";
+import type { HexTileEntity, SquadEntity } from "../entities/game-models";
+import type { TroopType } from "../value-objects/troop-type";
+
+export type HybridResourceKind = "GRAIN" | "TIMBER" | "STONE" | "IRON";
 
 type TileResourceType = NonNullable<HexTileEntity["resourceType"]>;
 type TileTerrainType = HexTileEntity["terrain"];
 
-/** 2.5D 주성 주변 보급권 점선 반경 (hybrid-sprite-renderer.ts와 동일) */
+/** 사각 다이아몬드 월드맵 주성 주변 보급권 점선 반경 */
 export const HYBRID_SUPPLY_RADIUS = 6;
 /** 초장거리 원정 피로가 시작되는 거리 (타일 수) */
 export const HYBRID_OVEREXTENDED_RADIUS = 12;
@@ -66,7 +67,7 @@ const GARRISON_POWER_BY_LEVEL: Readonly<Record<number, number>> = {
 };
 
 /**
- * 2.5D 맵에서 시각적으로 표시된 자원지(종류·레벨)를 게임플레이 HexTileEntity에 100% 동기화한다.
+ * 사각 다이아몬드 월드맵에서 표시된 자원지(종류·레벨)를 타일 엔티티에 동기화한다.
  * - 성채·관문·이미 소유된 핵심 거점이 아닌 일반 토지에만 적용한다.
  */
 export function applyHybridMetaToHexTile(
@@ -97,7 +98,7 @@ export function applyHybridMetaToHexTile(
 }
 
 /**
- * 2.5D 주성 보급권 거리에 따른 사기·전투력 보정 평가
+ * 주성 보급권 거리에 따른 사기·전투력 보정 평가
  * - <= 6타일: 보급권 내 사기 +15%
  * - 7~12타일: 일반 원정 0%
  * - > 12타일: 보급선 이탈 -12% (전진 부지 건설 유도)

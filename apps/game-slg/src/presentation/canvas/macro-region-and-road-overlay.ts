@@ -1,8 +1,7 @@
 import type { CityEntity, HexTileEntity, PlayerEntity } from "@/domain/entities/game-models";
 import { getRegionCodeForCoord } from "@/domain/services/road-and-region-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
-import { getHexVertices } from "./map-projection";
-import type { WorldCameraState } from "./pixi-world-engine";
+import { getHexVertices, type WorldCameraState } from "./map-projection";
 import { getTerritoryStyle } from "./territory-palette";
 
 function traceHex(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {

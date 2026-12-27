@@ -1,58 +1,8 @@
-import * as PIXI from "pixi.js";
-
 /**
- * 상용 AAA SLG 클라이언트 아키텍처 P0:
- * - Zero-Allocation PixiJS Sprite 객체 풀 (AOI 리빌드마다 destroy/new 반복으로 생기는 GC 스파이크 제거)
- * - 프레임 예산 기반 AOI 분산 스폰 큐 (AOILodMgr:LateUpdate break 패턴)
+ * 프레임 예산 기반 분산 처리 큐 (순수 TypeScript — 외부 WebGL/Pixi 의존성 0)
+ * - 프레임 예산(LOADING 20ms / IN_GAME 4ms) 내에서만 항목을 순차 처리하고
+ *   예산에 도달하면 즉시 루프를 탈출(break)해 다음 프레임으로 이월한다.
  */
-
-export class PixiSpritePool {
-  private readonly inactive: PIXI.Sprite[] = [];
-  private readonly active: PIXI.Sprite[] = [];
-
-  acquire(texture: PIXI.Texture): PIXI.Sprite {
-    const reused = this.inactive.pop();
-    if (reused) {
-      reused.texture = texture;
-      reused.visible = true;
-      reused.alpha = 1;
-      reused.tint = 0xffffff;
-      reused.rotation = 0;
-      reused.scale.set(1, 1);
-      reused.anchor.set(0.5, 0.5);
-      this.active.push(reused);
-      return reused;
-    }
-    const created = new PIXI.Sprite(texture);
-    this.active.push(created);
-    return created;
-  }
-
-  releaseAll(container: PIXI.Container | null): void {
-    if (container) {
-      container.removeChildren();
-    }
-    while (this.active.length > 0) {
-      const sp = this.active.pop();
-      if (!sp) continue;
-      sp.visible = false;
-      this.inactive.push(sp);
-    }
-  }
-
-  getStats(): { readonly active: number; readonly pooled: number } {
-    return { active: this.active.length, pooled: this.inactive.length };
-  }
-
-  destroyAll(): void {
-    while (this.active.length > 0) {
-      this.active.pop()?.destroy();
-    }
-    while (this.inactive.length > 0) {
-      this.inactive.pop()?.destroy();
-    }
-  }
-}
 
 export interface BudgetProcessParams<T> {
   readonly budgetMs: number;
@@ -61,10 +11,6 @@ export interface BudgetProcessParams<T> {
   readonly nowFn?: () => number;
 }
 
-/**
- * 프레임 예산(LOADING 20ms / IN_GAME 4ms) 내에서만 프롭/스프라이트를 순차 생성하고
- * 예산에 도달하면 즉시 루프를 탈출(break)해 다음 프레임으로 이월하는 분산 스폰 큐
- */
 export class FrameBudgetSpawnQueue<T> {
   private items: T[] = [];
   private cursor = 0;

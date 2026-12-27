@@ -13,6 +13,7 @@ import {
   type InWorldKillStreakEvent,
 } from "./inworld-killstreak-vfx";
 import { CORPS_COLLAPSE_THRESHOLD, formatCorpsCountBadge } from "./garrison-rematch-overlay";
+import { getSquareDiamondVertices } from "./map-projection";
 
 export type { InWorldKillStreakEvent };
 
@@ -330,18 +331,16 @@ function drawActiveSiegeSites(
     const img = getCachedPropImage(site.kind);
 
     ctx.save();
-    // 격전 타일 발광 흰색 육각 테두리 + 에메랄드/황금 전투 오라 + 쉴 새 없는 대각선 은백 참격!
+    // 격전 타일 발광 흰색 사각 다이아몬드 테두리 + 에메랄드/황금 전투 오라 + 쉴 새 없는 대각선 은백 참격!
     if (site.isHotChokeTile) {
+      const verts = getSquareDiamondVertices(x, y, hexSize - 1);
       ctx.strokeStyle = `rgba(255, 255, 255, ${(0.78 + pulse * 0.22).toFixed(2)})`;
       ctx.lineWidth = 3.6;
       ctx.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const ang = (Math.PI / 180) * (60 * i - 30);
-        const px = x + (hexSize - 1) * Math.cos(ang);
-        const py = y + (hexSize - 1) * Math.sin(ang);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
+      verts.forEach((v, i) => {
+        if (i === 0) ctx.moveTo(v.x, v.y);
+        else ctx.lineTo(v.x, v.y);
+      });
       ctx.closePath();
       ctx.stroke();
 

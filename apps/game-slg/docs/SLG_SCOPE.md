@@ -35,8 +35,9 @@
   - [ ] `철광 I·II` 마커 좌표 미세 조정 및 `useInnerCastleLand` 훅 분리
 
 ### 기둥 C. 월드맵 & v3 전투 엔진
-- **목표**: 모든 전투가 `combat-v3` 단일 엔진으로 계산되고, 결과가 리플레이와 무장 성장으로 이어져야 함.
+- **목표**: 6각형·3D/2.5D·Pixi WebGL 레거시 없이 **4방향 사각 다이아몬드 순수 HTML5 2D Canvas 단일 렌더러** 위에서 모든 전투가 `combat-v3`로 계산되고 리플레이·무장 성장으로 이어져야 함.
 - **완료 기준**:
+  - [x] 6각형(`HexMapCanvas`)·Pixi WebGL·3D/2.5D(`canvas3d`, `/map-3d-lab`) 전량 청산 및 순수 HTML5 2D Canvas(`SquareWorldCanvas`) + 천하결전 S1 10주·9관문 단일 통합
   - [x] `combat-v3` 엔진에 무장 레벨·스탯 보너스 반영
   - [x] v3 전투 리플레이(`BattleReplayStage`) 및 중립 수비군 명칭 정상화
   - [ ] 외성 행군/점령/3초 폴링 오버레이 로직 정리 (`useWorldMarch` 훅 분리)

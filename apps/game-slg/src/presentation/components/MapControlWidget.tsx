@@ -1,7 +1,7 @@
 "use client";
 
 import { Compass, Minus, Moon, Plus, Sun, Sunset } from "lucide-react";
-import type { AtmosphereMode, MapZoomTier } from "../canvas/HexMapCanvas";
+import type { AtmosphereMode, MapZoomTier } from "../canvas/SquareWorldCanvas";
 import { soundEngine } from "../assets/sound-engine";
 
 export interface ZoomCommand {

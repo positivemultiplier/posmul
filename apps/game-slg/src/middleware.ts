@@ -11,9 +11,7 @@ const PUBLIC_PREFIXES = [
   "/gate",
   "/api/gate",
   "/api/cron",
-  "/api/world/continent-delta",
   "/battle-lab",
-  "/map-3d-lab",
 ];
 const PUBLIC_EXACT = new Set(["/favicon.ico", "/icon.svg", "/robots.txt"]);
 
