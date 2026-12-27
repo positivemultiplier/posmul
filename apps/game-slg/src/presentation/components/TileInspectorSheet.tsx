@@ -136,6 +136,7 @@ interface TileInspectorSheetProps {
     squadId?: string | null;
   }) => void;
   readonly onAbandonTile: (q: number, r: number) => void;
+  readonly onConvertTileToRoad?: (q: number, r: number) => void;
   readonly roadProject?: SharedRoadProjectEntity | null;
   readonly onContributeRoad?: (q: number, r: number) => void;
   readonly onContributeCityConvoy?: (cityId: string) => void;
@@ -188,9 +189,16 @@ export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   overrideHomeCoord = null, roadStepCount = 0, autoReplaceVictim = null,
   developedLandCount = 0, isLogisticsProfession = false, onDevelopLand,
-  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, autoRefillOnDispatch = true, onToggleAutoRefillOnDispatch, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onClose,
+  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onConvertTileToRoad, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, autoRefillOnDispatch = true, onToggleAutoRefillOnDispatch, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
   const captureNowMs = useSharedNowMs(500, Boolean(capturingTile));
+  const protectedUntilMs = tile.protectedUntil ? Date.parse(tile.protectedUntil) : 0;
+  const hasActiveProtection = Number.isFinite(protectedUntilMs) && protectedUntilMs > Date.now();
+  const protectNowMs = useSharedNowMs(1000, hasActiveProtection);
+  const tileProtectionRemainSec =
+    Number.isFinite(protectedUntilMs) && protectedUntilMs > protectNowMs
+      ? Math.max(0, Math.ceil((protectedUntilMs - protectNowMs) / 1000))
+      : 0;
   const dispatchableSquads = mySquads.filter(
     (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
   );
@@ -603,6 +611,14 @@ export function TileInspectorSheet({
               ({effectiveTargetQ}, {effectiveTargetR})
             </span>
             {tile.isRoad && <span className="rounded-[2px] border border-[#F0D395]/65 bg-[#312816] px-1.5 py-0.5 text-[10px] font-bold text-[#FDE68A]">도로</span>}
+            {tileProtectionRemainSec > 0 && (
+              <span
+                className="rounded-[2px] border border-cyan-400/65 bg-cyan-950/75 px-1.5 py-0.5 font-mono text-[10px] font-bold text-cyan-200"
+                title="점령 직후 10분간 적의 공격을 받지 않는 점령 보호(면전) 상태입니다."
+              >
+                🛡️ 점령 보호 {Math.floor(tileProtectionRemainSec / 60)}:{String(tileProtectionRemainSec % 60).padStart(2, "0")}
+              </span>
+            )}
             {tile.buildingType === "FORT" && <span className="rounded-[2px] border border-amber-400/50 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">막사</span>}
             {tile.buildingType === "WATCHTOWER" && <span className="rounded-[2px] border border-amber-400/50 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">화살탑</span>}
             {tile.buildingType === "BARRICADE" && <span className="rounded-[2px] border border-indigo-400/50 bg-indigo-950/60 px-1.5 py-0.5 text-[10px] font-bold text-indigo-200">거마책</span>}
@@ -1966,16 +1982,34 @@ export function TileInspectorSheet({
                   )}
                 </div>
               )}
+            </>
+          )}
 
+          {/* 천하결전 토지 관리: 도로 전환(영지 상한 -1, 연결선 유지) · 토지 포기 원클릭 바 */}
+          {!isMyHome && (
+            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+              {onConvertTileToRoad && (
+                <button
+                  type="button"
+                  disabled={isPending || Boolean(tile.isRoad)}
+                  onClick={() => onConvertTileToRoad(tile.q, tile.r)}
+                  title="이 영지를 도로로 전환해 영지 점유 상한을 1칸 확보하면서 연결선은 유지합니다."
+                  className="flex items-center justify-center gap-1 rounded-[2px] border border-amber-400/45 bg-amber-950/35 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-900/45 disabled:opacity-45"
+                >
+                  🛣️ {tile.isRoad ? "도로 상태" : "도로 전환"}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={isPending}
                 onClick={() => onAbandonTile(tile.q, tile.r)}
-                className="flex w-full items-center justify-center gap-1.5 rounded-[2px] border border-red-400/35 bg-red-950/35 px-3 py-1.5 text-[11px] font-semibold text-red-300 hover:bg-red-900/45 disabled:opacity-50"
+                className={`flex items-center justify-center gap-1.5 rounded-[2px] border border-red-400/35 bg-red-950/35 px-2.5 py-1.5 text-[11px] font-semibold text-red-300 hover:bg-red-900/45 disabled:opacity-50 ${
+                  onConvertTileToRoad ? "" : "col-span-2"
+                }`}
               >
-                <Trash2 className="h-3.5 w-3.5" /> 포기
+                <Trash2 className="h-3.5 w-3.5" /> 토지 포기
               </button>
-            </>
+            </div>
           )}
         </div>
       )}

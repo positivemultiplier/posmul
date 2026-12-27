@@ -1,9 +1,15 @@
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import type { HexTileEntity } from "@/domain/entities/game-models";
 
+export interface PersistedGeneralProgress {
+  readonly level: number;
+  readonly exp: number;
+}
+
 export interface PersistedThreeLaneOverlay {
   readonly tilesByKey: Record<string, HexTileEntity>;
   readonly squadTroopsById: Record<string, number>;
+  readonly generalProgressById?: Record<string, PersistedGeneralProgress>;
   readonly loopBuiltRoadCount: number;
   readonly updatedAt: number;
 }
@@ -53,6 +59,24 @@ export function loadThreeLaneOverlayState(
         }
       }
     }
+    const generalProgressById: Record<string, PersistedGeneralProgress> = {};
+    if (parsed.generalProgressById && typeof parsed.generalProgressById === "object") {
+      for (const [pgId, prog] of Object.entries(parsed.generalProgressById)) {
+        if (
+          prog &&
+          typeof prog === "object" &&
+          typeof prog.level === "number" &&
+          typeof prog.exp === "number" &&
+          Number.isFinite(prog.level) &&
+          Number.isFinite(prog.exp)
+        ) {
+          generalProgressById[pgId] = {
+            level: Math.max(1, Math.min(50, Math.round(prog.level))),
+            exp: Math.max(0, Math.round(prog.exp)),
+          };
+        }
+      }
+    }
     const loopBuiltRoadCount =
       typeof parsed.loopBuiltRoadCount === "number" && Number.isFinite(parsed.loopBuiltRoadCount)
         ? Math.max(0, Math.round(parsed.loopBuiltRoadCount))
@@ -64,6 +88,7 @@ export function loadThreeLaneOverlayState(
     return {
       tilesByKey,
       squadTroopsById,
+      generalProgressById,
       loopBuiltRoadCount,
       updatedAt,
     };
@@ -89,6 +114,7 @@ export function saveThreeLaneOverlayState(
     const payload: PersistedThreeLaneOverlay = {
       tilesByKey: trimmedTilesByKey,
       squadTroopsById: state.squadTroopsById,
+      generalProgressById: state.generalProgressById ?? {},
       loopBuiltRoadCount: Math.max(0, Math.round(state.loopBuiltRoadCount)),
       updatedAt: state.updatedAt || Date.now(),
     };
@@ -110,7 +136,9 @@ export function mergePersistedOverlayIntoSnapshot(
 ): WorldSnapshotDto {
   const tileEntries = Object.entries(overlay.tilesByKey);
   const troopEntries = Object.entries(overlay.squadTroopsById);
-  if (tileEntries.length === 0 && troopEntries.length === 0) {
+  const genProgress = overlay.generalProgressById ?? {};
+  const genEntries = Object.entries(genProgress);
+  if (tileEntries.length === 0 && troopEntries.length === 0 && genEntries.length === 0) {
     return snapshot;
   }
   const mergedTileMap = new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t]));
@@ -124,9 +152,18 @@ export function mergePersistedOverlayIntoSnapshot(
     }
     return sq;
   });
+  const mergedGenerals = (snapshot.myGenerals ?? []).map((pg) => {
+    const saved = genProgress[pg.id];
+    if (!saved) return pg;
+    if (saved.level > pg.level || (saved.level === pg.level && saved.exp > pg.exp)) {
+      return { ...pg, level: saved.level, exp: saved.exp };
+    }
+    return pg;
+  });
   return {
     ...snapshot,
     tiles: Array.from(mergedTileMap.values()),
     mySquads: mergedSquads,
+    myGenerals: mergedGenerals,
   };
 }

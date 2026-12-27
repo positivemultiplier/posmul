@@ -12,6 +12,7 @@ import {
   guestAbandonTile,
   guestAbortCommandQueue,
   guestAbortTileCapture,
+  guestConvertTileToRoad,
   convertLowestLevelTileToRoad,
   guestAdvanceCommandQueues,
   guestApplyLoungeSelection,
@@ -678,12 +679,21 @@ export function useGuestPlayMode({
               chain.completedSteps += 1;
               const excludeKeys = new Set<string>(Object.keys(workingCapturing));
               excludeKeys.add(`${chain.finalTarget.q},${chain.finalTarget.r}`);
+              const finalTargetTile =
+                chain.extraAllTiles?.find(
+                  (t) => t.q === chain.finalTarget.q && t.r === chain.finalTarget.r
+                ) ??
+                workingSnapshot.tiles.find(
+                  (t) => t.q === chain.finalTarget.q && t.r === chain.finalTarget.r
+                ) ??
+                null;
               const conv = convertLowestLevelTileToRoad({
                 snapshot: workingSnapshot,
                 tilePatches: workingTilePatches,
                 excludeKeys,
                 preferredKey: completedKey,
                 overrideHomeCoord: overrideHomeCoordRef.current,
+                onlyWhenCapFullOrLowerThanLevel: finalTargetTile?.resourceLevel ?? 0,
               });
               if (conv.converted) {
                 workingSnapshot = conv.snapshot;
@@ -1138,12 +1148,32 @@ export function useGuestPlayMode({
 
   const handleAbandonTile = useCallback(
     (q: number, r: number, onSuccess?: () => void) => {
-      const res = guestAbandonTile(snapshotRef.current, tilePatchesRef.current, q, r);
+      const res = guestAbandonTile(snapshotRef.current, tilePatchesRef.current, q, r, {
+        overrideHomeCoord: overrideHomeCoordRef.current,
+      });
       if (res.ok) {
         setSnapshot(res.snapshot);
         setTilePatches(res.tilePatches);
         onSuccess?.();
         showToast("ok", `(${q}, ${r}) 영토를 포기했습니다.`);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
+  const handleConvertTileToRoad = useCallback(
+    (q: number, r: number, onSuccess?: () => void) => {
+      const res = guestConvertTileToRoad(snapshotRef.current, tilePatchesRef.current, q, r, {
+        overrideHomeCoord: overrideHomeCoordRef.current,
+      });
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        setTilePatches(res.tilePatches);
+        soundEngine.playClick();
+        onSuccess?.();
+        showToast("ok", res.message);
       } else {
         showToast("err", res.error);
       }
@@ -2170,6 +2200,7 @@ export function useGuestPlayMode({
     handleRecallSquad,
     handleTileAction,
     handleAbandonTile,
+    handleConvertTileToRoad,
     handleRecruitTroops,
     handleHealWounded,
     handleUpgradeBuilding,

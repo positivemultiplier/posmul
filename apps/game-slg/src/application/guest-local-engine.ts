@@ -135,6 +135,7 @@ export interface GuestTilePatch {
   readonly buildingType?: TileBuildingType;
   readonly isRoad?: boolean;
   readonly garrisonPower?: number;
+  readonly protectedUntil?: string | null;
 }
 
 export interface GuestCityPatch {
@@ -250,10 +251,11 @@ export interface GuestLocalPlayState {
   readonly capturingTiles?: Record<string, TileCaptureProgressEntity>;
 }
 
-/** 전장 손맛 상수: 1x 기준 교전 모션 10초, 일반 토지 점령 3분(180초), 적 난입 방어 교전 6초 */
+/** 전장 손맛 상수: 1x 기준 교전 모션 10초, 일반 토지 점령 3분(180초), 적 난입 방어 교전 6초, 토지 점령 보호(면전) 10분(600초) */
 export const BATTLE_CLASH_BASE_SECONDS = 10;
 export const TILE_CAPTURE_BASE_SECONDS = 180;
 export const INTERCEPT_CLASH_BASE_SECONDS = 6;
+export const TILE_CAPTURE_PROTECTION_BASE_SECONDS = 600;
 
 export function calculateEffectiveClashDurationMs(speedMultiplier: number): number {
   const spd = Math.max(1, speedMultiplier || 1);
@@ -263,6 +265,11 @@ export function calculateEffectiveClashDurationMs(speedMultiplier: number): numb
 export function calculateEffectiveTileCaptureDurationMs(speedMultiplier: number): number {
   const spd = Math.max(1, speedMultiplier || 1);
   return Math.max(4000, Math.round((TILE_CAPTURE_BASE_SECONDS * 1000) / spd));
+}
+
+export function calculateEffectiveTileProtectionMs(speedMultiplier: number): number {
+  const spd = Math.max(1, speedMultiplier || 1);
+  return Math.max(30_000, Math.round((TILE_CAPTURE_PROTECTION_BASE_SECONDS * 1000) / spd));
 }
 
 export interface GuestBattleResolvedEvent {
@@ -1585,6 +1592,24 @@ export function guestDispatchMarch(
     }
   }
 
+  // 《삼국지: 천하결전》 점령 보호(면전) 시간 중인 타인 영토 공격 차단 (연지 규칙 여부 무관 항상 적용)
+  if (
+    targetTile.ownerPlayerId &&
+    targetTile.ownerPlayerId !== workingPlayer.id &&
+    targetTile.protectedUntil
+  ) {
+    const remainProtMs = new Date(targetTile.protectedUntil).getTime() - (params.nowMs ?? Date.now());
+    if (remainProtMs > 0) {
+      const remainSec = Math.ceil(remainProtMs / 1000);
+      const mm = Math.floor(remainSec / 60);
+      const ss = remainSec % 60;
+      return {
+        ok: false,
+        error: `🛡️ 해당 토지는 점령 보호(면전) 중이라 공격할 수 없습니다 (남은 ${mm}분 ${ss}초).`,
+      };
+    }
+  }
+
   const pgById = new Map(snapshot.myGenerals.map((pg) => [pg.id, pg]));
   const commanderPg = pgById.get(squad.commanderPgId);
   const directDist = Math.max(1, new HexCoord(originQ, originR).distanceTo(new HexCoord(params.targetQ, params.targetR)));
@@ -2259,12 +2284,24 @@ export function guestResolveArrivedMarches(params: {
       nextGenerals = nextGenerals.map((pg) => {
         if (!memberIds.has(pg.id)) return pg;
         let nextLv = pg.level;
-        let nextExp = pg.exp + 240 + lv * 90;
+        const expGained = 240 + lv * 120;
+        let nextExp = pg.exp + expGained;
         while (nextLv < 50) {
           const req = Math.max(250, nextLv * 250);
           if (nextExp < req) break;
           nextExp -= req;
           nextLv += 1;
+        }
+        if (pg.id === squad.commanderPgId) {
+          floatingTexts.push({
+            id: `ft-exp-${squad.id}-${nowMs}`,
+            q: tile.q,
+            r: tile.r,
+            text: nextLv > pg.level ? `⬆️ ${pg.general.name} Lv.${nextLv} (+${expGained} EXP)` : `✨ EXP +${expGained}`,
+            color: nextLv > pg.level ? "#FDE047" : "#38BDF8",
+            startMs: nowMs + 250,
+            endMs: nowMs + 2400,
+          });
         }
         return {
           ...pg,
@@ -2644,6 +2681,7 @@ export function guestTickCapturingTiles(params: {
   let nextPlayer = player;
   let nextTiles = [...params.snapshot.tiles];
   let nextSquads = [...params.snapshot.mySquads];
+  let nextGenerals = [...params.snapshot.myGenerals];
   let nextReports = [...params.snapshot.myBattleReports];
   let nextMarches = [...params.snapshot.activeMarches];
   const nextTilePatches: Record<string, GuestTilePatch> = { ...params.tilePatches };
@@ -2863,31 +2901,71 @@ export function guestTickCapturingTiles(params: {
               ? { ...t, ownerPlayerId: null, ownerAllianceId: null }
               : t
           );
+          // 《삼국지: 천하결전》 영토 상한 도달 시 저레벨 토지를 도로로 자동 전환해 연결선 유지!
+          nextTiles = nextTiles.map((t) =>
+            t.q === victim.q && t.r === victim.r ? { ...t, ownerPlayerId: nextPlayer.id, isRoad: true } : t
+          );
           nextTilePatches[vKey] = {
             ...(nextTilePatches[vKey] ?? {}),
-            ownerPlayerId: null,
-            ownerAllianceId: null,
+            ownerPlayerId: nextPlayer.id,
+            ownerAllianceId: nextPlayer.allianceId,
+            isRoad: true,
           };
           notifications.push({
             type: "ok",
-            text: `♻️ 영토 상한 자동 교체: 저레벨 토지 (${victim.q},${victim.r} Lv.${victim.resourceLevel})를 정리하고 신규 영토를 확보했습니다.`,
+            text: `🛤️ 영토 상한 도달: 저레벨 토지 (${victim.q},${victim.r} Lv.${victim.resourceLevel})를 도로로 자동 전환하고 신규 영토를 확보했습니다.`,
           });
         }
       }
 
+      // 《삼국지: 천하결전》 토지 점령 완료 시 면전 보호시간(기본 10분) 자동 부여
+      const protectedUntilIso = new Date(
+        nowMs + calculateEffectiveTileProtectionMs(seasonSpeed)
+      ).toISOString();
       const tIdx = nextTiles.findIndex((t) => t.q === cap.q && t.r === cap.r);
+      const capturedTileLv = Math.max(1, (tIdx >= 0 ? nextTiles[tIdx]!.resourceLevel : 1) || 1);
       if (tIdx >= 0) {
         nextTiles[tIdx] = {
           ...nextTiles[tIdx]!,
           ownerPlayerId: nextPlayer.id,
           ownerAllianceId: nextPlayer.allianceId,
+          protectedUntil: protectedUntilIso,
         };
       }
       nextTilePatches[cap.tileKey] = {
         ...(nextTilePatches[cap.tileKey] ?? {}),
         ownerPlayerId: nextPlayer.id,
         ownerAllianceId: nextPlayer.allianceId,
+        protectedUntil: protectedUntilIso,
       };
+
+      // 토지 점령 완료 보너스 무장 경험치(EXP) 지급 및 레벨업 처리
+      const captureExpGain = 100 + capturedTileLv * 60;
+      let levelUpLabel = "";
+      if (squad) {
+        const capMemberIds = new Set(
+          [squad.commanderPgId, squad.vice1PgId, squad.vice2PgId].filter((id): id is string => Boolean(id))
+        );
+        nextGenerals = nextGenerals.map((pg) => {
+          if (!capMemberIds.has(pg.id)) return pg;
+          let nextLv = pg.level;
+          let nextExp = pg.exp + captureExpGain;
+          while (nextLv < 50) {
+            const req = Math.max(250, nextLv * 250);
+            if (nextExp < req) break;
+            nextExp -= req;
+            nextLv += 1;
+          }
+          if (nextLv > pg.level && !levelUpLabel) {
+            levelUpLabel = ` · ⬆️ ${pg.general.name} Lv.${nextLv}!`;
+          }
+          return {
+            ...pg,
+            level: nextLv,
+            exp: nextLv >= 50 ? 0 : nextExp,
+          };
+        });
+      }
 
       // 자원 + 시간당 생산량 지급 (점령 완료 시점에 실제 수령!)
       const rew = cap.pendingRewards;
@@ -2949,7 +3027,7 @@ export function guestTickCapturingTiles(params: {
         });
         notifications.push({
           type: "ok",
-          text: `🚩 (${cap.q},${cap.r}) 토지 점령 완료! 식+${rew.food}·목+${rew.wood} → 본성 귀환 중(${retSec}초)`,
+          text: `🚩 (${cap.q},${cap.r}) 점령 완료! EXP +${captureExpGain}${levelUpLabel} · 🛡️ 보호 10분 · 식+${rew.food}·목+${rew.wood} → 귀환 중(${retSec}초)`,
         });
       } else {
         if (squadIdx >= 0 && squad) {
@@ -2962,7 +3040,7 @@ export function guestTickCapturingTiles(params: {
         }
         notifications.push({
           type: "ok",
-          text: `⛺ (${cap.q},${cap.r}) 토지 점령 완료! 식+${rew.food}·목+${rew.wood} · 부대 현지 주둔 유지`,
+          text: `⛺ (${cap.q},${cap.r}) 점령 완료! EXP +${captureExpGain}${levelUpLabel} · 🛡️ 보호 10분 · 식+${rew.food}·목+${rew.wood} · 현지 주둔`,
         });
       }
 
@@ -2970,7 +3048,7 @@ export function guestTickCapturingTiles(params: {
         id: `ft-capdone-${cap.tileKey}-${nowMs}`,
         q: cap.q,
         r: cap.r,
-        text: `🚩 점령 완료! +🌾${rew.food} +🪵${rew.wood}`,
+        text: `🚩 점령 완료! EXP +${captureExpGain}${levelUpLabel}`,
         color: "#4ADE80",
         startMs: nowMs,
         endMs: nowMs + 2500,
@@ -2998,6 +3076,7 @@ export function guestTickCapturingTiles(params: {
       tiles: nextTiles,
       myPlayer: nextPlayer,
       players: [...params.snapshot.players.filter((p) => p.id !== nextPlayer.id), nextPlayer],
+      myGenerals: nextGenerals,
       mySquads: nextSquads,
       activeMarches: nextMarches,
       myBattleReports: nextReports,
@@ -3885,35 +3964,115 @@ export function guestTileAction(
   };
 }
 
-/** 영토 포기 */
+/** 영토 포기 (3라인 확장 타일 fallbackTile 지원 · 본성 2×2 보호) */
 export function guestAbandonTile(
   snapshot: WorldSnapshotDto,
   tilePatches: Record<string, GuestTilePatch>,
   q: number,
-  r: number
+  r: number,
+  options?: {
+    readonly fallbackTile?: HexTileEntity | null;
+    readonly overrideHomeCoord?: { readonly q: number; readonly r: number } | null;
+  }
 ): {
   readonly ok: true;
   readonly snapshot: WorldSnapshotDto;
   readonly tilePatches: Record<string, GuestTilePatch>;
+  readonly updatedTile: HexTileEntity;
 } | { readonly ok: false; readonly error: string } {
   const player = snapshot.myPlayer;
   if (!player) return { ok: false, error: "플레이어 정보가 없습니다." };
+  const homeQ = options?.overrideHomeCoord?.q ?? player.homeQ;
+  const homeR = options?.overrideHomeCoord?.r ?? player.homeR;
+  if (getMainCastleFootprintCoords(homeQ, homeR).some((pt) => pt.q === q && pt.r === r)) {
+    return { ok: false, error: "본성 영역은 포기할 수 없습니다." };
+  }
   const idx = snapshot.tiles.findIndex((t) => t.q === q && t.r === r);
-  if (idx < 0) return { ok: false, error: "타일을 찾을 수 없습니다." };
-  const tile = snapshot.tiles[idx]!;
+  const tile = idx >= 0 ? snapshot.tiles[idx]! : options?.fallbackTile ?? null;
+  if (!tile) return { ok: false, error: "타일을 찾을 수 없습니다." };
   if (tile.ownerPlayerId !== player.id) {
     return { ok: false, error: "아군 영토만 포기할 수 있습니다." };
   }
-  const nextTiles = [...snapshot.tiles];
-  nextTiles[idx] = { ...tile, ownerPlayerId: null, ownerAllianceId: null, buildingType: undefined };
-  const nextPatches = {
+  const updatedTile: HexTileEntity = {
+    ...tile,
+    ownerPlayerId: null,
+    ownerAllianceId: null,
+    buildingType: undefined,
+    isRoad: false,
+    protectedUntil: null,
+  };
+  const nextTiles = idx >= 0 ? snapshot.tiles.map((t, i) => (i === idx ? updatedTile : t)) : [...snapshot.tiles, updatedTile];
+  const nextPatches: Record<string, GuestTilePatch> = {
     ...tilePatches,
-    [`${q},${r}`]: { ownerPlayerId: null, ownerAllianceId: null, buildingType: undefined },
+    [`${q},${r}`]: {
+      ownerPlayerId: null,
+      ownerAllianceId: null,
+      buildingType: undefined,
+      isRoad: false,
+      protectedUntil: null,
+    },
   };
   return {
     ok: true,
     snapshot: { ...snapshot, tiles: nextTiles },
     tilePatches: nextPatches,
+    updatedTile,
+  };
+}
+
+/** 《삼국지: 천하결전》 아군 토지 → 도로 수동 전환 (영토 상한 1칸 확보 + 연지 연결선 유지) */
+export function guestConvertTileToRoad(
+  snapshot: WorldSnapshotDto,
+  tilePatches: Record<string, GuestTilePatch>,
+  q: number,
+  r: number,
+  options?: {
+    readonly fallbackTile?: HexTileEntity | null;
+    readonly overrideHomeCoord?: { readonly q: number; readonly r: number } | null;
+  }
+): {
+  readonly ok: true;
+  readonly snapshot: WorldSnapshotDto;
+  readonly tilePatches: Record<string, GuestTilePatch>;
+  readonly updatedTile: HexTileEntity;
+  readonly message: string;
+} | { readonly ok: false; readonly error: string } {
+  const player = snapshot.myPlayer;
+  if (!player) return { ok: false, error: "플레이어 정보가 없습니다." };
+  const homeQ = options?.overrideHomeCoord?.q ?? player.homeQ;
+  const homeR = options?.overrideHomeCoord?.r ?? player.homeR;
+  if (getMainCastleFootprintCoords(homeQ, homeR).some((pt) => pt.q === q && pt.r === r)) {
+    return { ok: false, error: "본성 영역은 도로로 전환할 수 없습니다." };
+  }
+  const idx = snapshot.tiles.findIndex((t) => t.q === q && t.r === r);
+  const tile = idx >= 0 ? snapshot.tiles[idx]! : options?.fallbackTile ?? null;
+  if (!tile) return { ok: false, error: "타일을 찾을 수 없습니다." };
+  if (tile.ownerPlayerId !== player.id) {
+    return { ok: false, error: "아군 영토만 도로로 전환할 수 있습니다." };
+  }
+  if (tile.isRoad) {
+    return { ok: false, error: "이미 도로로 전환된 타일입니다." };
+  }
+  if (tile.cityId || (tile.buildingType && tile.buildingType !== "NONE")) {
+    return { ok: false, error: "성채나 야전 건물이 있는 타일은 도로로 전환할 수 없습니다." };
+  }
+  const updatedTile: HexTileEntity = { ...tile, isRoad: true };
+  const nextTiles = idx >= 0 ? snapshot.tiles.map((t, i) => (i === idx ? updatedTile : t)) : [...snapshot.tiles, updatedTile];
+  const nextPatches: Record<string, GuestTilePatch> = {
+    ...tilePatches,
+    [`${q},${r}`]: {
+      ...(tilePatches[`${q},${r}`] ?? {}),
+      ownerPlayerId: player.id,
+      ownerAllianceId: player.allianceId,
+      isRoad: true,
+    },
+  };
+  return {
+    ok: true,
+    snapshot: { ...snapshot, tiles: nextTiles },
+    tilePatches: nextPatches,
+    updatedTile,
+    message: `🛣️ (${q}, ${r}) Lv.${tile.resourceLevel} 토지를 도로로 전환했습니다 (영토 상한 1칸 확보 · 연결선 유지).`,
   };
 }
 
@@ -6353,6 +6512,12 @@ export function convertLowestLevelTileToRoad(params: {
   readonly excludeKeys?: ReadonlySet<string>;
   readonly preferredKey?: string | null;
   readonly overrideHomeCoord?: { readonly q: number; readonly r: number } | null;
+  /**
+   * 《삼국지: 천하결전》 정본 도로 자동 전환 조건:
+   * - 지정 시: (1) 영토 상한(fameMaxTiles)에 도달했거나, (2) 이 값(목표 토지 등급)보다 낮은 등급의 토지가 있을 때만 도로로 자동 전환!
+   * - 영토 상한에 여유가 있고 더 높은 등급의 목표 토지도 없다면 자원지를 그대로 유지합니다.
+   */
+  readonly onlyWhenCapFullOrLowerThanLevel?: number;
 }):
   | {
       readonly converted: true;
@@ -6386,14 +6551,23 @@ export function convertLowestLevelTileToRoad(params: {
     }
   }
 
-  const candidates = params.snapshot.tiles.filter((t) => {
+  const { territoryCount } = countOwnedTilesAndRoads(params.snapshot.tiles, player.id);
+  const isCapFull = territoryCount >= player.fameMaxTiles;
+  const targetLevelGate = params.onlyWhenCapFullOrLowerThanLevel;
+
+  let candidates = params.snapshot.tiles.filter((t) => {
     if (t.ownerPlayerId !== player.id) return false;
     if (t.isRoad) return false;
     if (t.cityId !== null) return false;
-    if (t.buildingType) return false;
+    if (t.buildingType && t.buildingType !== "NONE") return false;
     if (excluded.has(`${t.q},${t.r}`)) return false;
     return true;
   });
+
+  // 영토 상한에 여유가 있을 때는 목표 토지보다 낮은 등급의 토지만 도로로 전환 (동급/고급 자원지 보존!)
+  if (targetLevelGate !== undefined && !isCapFull) {
+    candidates = candidates.filter((t) => t.resourceLevel < targetLevelGate);
+  }
 
   if (candidates.length === 0) {
     return { converted: false, snapshot: params.snapshot, tilePatches: basePatches };

@@ -195,6 +195,8 @@ export interface HexTileEntity {
   readonly garrisonPower: number;
   readonly buildingType?: TileBuildingType;
   readonly isRoad?: boolean;
+  /** 《삼국지: 천하결전》 토지 점령 직후 면전(보호) 만료 시각 ISO (기본 10분) */
+  readonly protectedUntil?: string | null;
 }
 
 export interface CityDonationBountyEntity {

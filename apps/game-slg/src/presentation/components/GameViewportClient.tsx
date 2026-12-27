@@ -215,7 +215,9 @@ import type { InWorldKillStreakEvent } from "../canvas/inworld-killstreak-vfx";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "../canvas/live-battle-march-overlay";
 import {
   convertLowestLevelTileToRoad,
+  guestAbandonTile,
   guestAbortTileCapture,
+  guestConvertTileToRoad,
   guestDispatchMarch,
   guestResolveArrivedMarches,
   guestSmartRefillSquad,
@@ -223,6 +225,7 @@ import {
   guestInstantRestoreAllStamina,
   guestGrantDevResources,
   guestTickCapturingTiles,
+  guestTileAction,
   planSequentialAutoRoadSteps,
   type GuestBattleResolvedEvent,
   type GuestLoopPersistedState,
@@ -832,6 +835,7 @@ export function GameViewportClient({
                 mergePersistedOverlayIntoSnapshot(fresh.data, {
                   tilesByKey: overlay.tilesByKey,
                   squadTroopsById: overlay.squadTroopsById,
+                  generalProgressById: overlay.generalProgressById,
                   loopBuiltRoadCount: loopBuiltRoadCountRef.current,
                   updatedAt: Date.now(),
                 })
@@ -916,6 +920,7 @@ export function GameViewportClient({
             const preserved = mergePersistedOverlayIntoSnapshot(syncRes.data, {
               tilesByKey: overlay.tilesByKey,
               squadTroopsById: overlay.squadTroopsById,
+              generalProgressById: overlay.generalProgressById,
               loopBuiltRoadCount: loopBuiltRoadCountRef.current,
               updatedAt: Date.now(),
             });
@@ -1087,8 +1092,9 @@ export function GameViewportClient({
     capturingSquadCoords: Record<string, { readonly q: number; readonly r: number }>;
     squadAutoReturnById: Record<string, boolean>;
     squadTroopsById: Record<string, number>;
+    generalProgressById: Record<string, { readonly level: number; readonly exp: number }>;
     battleReports: WorldSnapshotDto["myBattleReports"];
-  }>({ tilesByKey: {}, marches: [], marchingSquadIds: new Set(), capturingSquadCoords: {}, squadAutoReturnById: {}, squadTroopsById: {}, battleReports: [] });
+  }>({ tilesByKey: {}, marches: [], marchingSquadIds: new Set(), capturingSquadCoords: {}, squadAutoReturnById: {}, squadTroopsById: {}, generalProgressById: {}, battleReports: [] });
   const overlayHydratedKeyRef = useRef<string | null>(null);
   const loopBuiltRoadCountRef = useRef<number>(loopBuiltRoadCount);
   loopBuiltRoadCountRef.current = loopBuiltRoadCount;
@@ -1100,6 +1106,7 @@ export function GameViewportClient({
       saveThreeLaneOverlayState(seasonId, playerId, {
         tilesByKey: overlay.tilesByKey,
         squadTroopsById: overlay.squadTroopsById,
+        generalProgressById: overlay.generalProgressById,
         loopBuiltRoadCount: roadCountOverride ?? loopBuiltRoadCountRef.current,
         updatedAt: Date.now(),
       });
@@ -1107,7 +1114,7 @@ export function GameViewportClient({
     [isGuestPreview]
   );
 
-  // P3.5: 새로고침 시 120×120/256×256 점령 타일·도로·병력 로컬 오버레이 자동 복원 (영지 6→5, 도로 1→0 초기화 방지)
+  // P3.5: 새로고침 시 120×120/256×256 점령 타일·도로·병력·무장 경험치 로컬 오버레이 자동 복원
   useEffect(() => {
     if (isGuestPreview) return;
     const seasonId = snapshot.season.id;
@@ -1121,12 +1128,14 @@ export function GameViewportClient({
     const overlay = threeLaneLocalOverlayRef.current;
     overlay.tilesByKey = { ...saved.tilesByKey, ...overlay.tilesByKey };
     overlay.squadTroopsById = { ...saved.squadTroopsById, ...overlay.squadTroopsById };
+    overlay.generalProgressById = { ...(saved.generalProgressById ?? {}), ...overlay.generalProgressById };
     if (saved.loopBuiltRoadCount > 0) {
       setLoopBuiltRoadCount((prev) => Math.max(prev, saved.loopBuiltRoadCount));
     }
     if (
       Object.keys(saved.tilesByKey).length > 0 ||
-      Object.keys(saved.squadTroopsById).length > 0
+      Object.keys(saved.squadTroopsById).length > 0 ||
+      Object.keys(saved.generalProgressById ?? {}).length > 0
     ) {
       setSnapshot((prev) => mergePersistedOverlayIntoSnapshot(prev, saved));
     }
@@ -2002,13 +2011,15 @@ export function GameViewportClient({
       if (saved) {
         overlay.tilesByKey = { ...saved.tilesByKey, ...overlay.tilesByKey };
         overlay.squadTroopsById = { ...saved.squadTroopsById, ...overlay.squadTroopsById };
+        overlay.generalProgressById = { ...(saved.generalProgressById ?? {}), ...overlay.generalProgressById };
       }
     }
     const localTileEntries = Object.entries(overlay.tilesByKey);
     const hasCapturingSquads = Object.keys(overlay.capturingSquadCoords).length > 0;
     const hasLocalTroops = Object.keys(overlay.squadTroopsById).length > 0;
+    const hasLocalGenerals = Object.keys(overlay.generalProgressById).length > 0;
     const hasLocalReports = overlay.battleReports.length > 0;
-    if (localTileEntries.length === 0 && overlay.marches.length === 0 && overlay.marchingSquadIds.size === 0 && !hasCapturingSquads && !hasLocalTroops && !hasLocalReports) {
+    if (localTileEntries.length === 0 && overlay.marches.length === 0 && overlay.marchingSquadIds.size === 0 && !hasCapturingSquads && !hasLocalTroops && !hasLocalGenerals && !hasLocalReports) {
       setSnapshot(res.data);
       return;
     }
@@ -2041,6 +2052,15 @@ export function GameViewportClient({
       }
       return { ...sq, troopsCount: preservedTroops };
     });
+    const mergedGenerals = hasLocalGenerals
+      ? res.data.myGenerals.map((g) => {
+          const prog = overlay.generalProgressById[g.id];
+          if (!prog) return g;
+          const useSaved =
+            prog.level > g.level || (prog.level === g.level && prog.exp > g.exp);
+          return useSaved ? { ...g, level: prog.level, exp: prog.exp } : g;
+        })
+      : res.data.myGenerals;
     const existingReportIds = new Set(res.data.myBattleReports.map((r) => r.id));
     const mergedReports = [
       ...overlay.battleReports.filter((r) => !existingReportIds.has(r.id)),
@@ -2051,6 +2071,7 @@ export function GameViewportClient({
       tiles: Array.from(mergedTileMap.values()),
       activeMarches: mergedMarches,
       mySquads: mergedSquads,
+      myGenerals: mergedGenerals,
       myBattleReports: mergedReports,
     });
   }, [isGuestPreview]);
@@ -3793,11 +3814,22 @@ export function GameViewportClient({
                 chain.completedSteps += 1;
                 const excludeKeys = new Set<string>(Object.keys(workingCapturing));
                 excludeKeys.add(`${chain.finalTarget.q},${chain.finalTarget.r}`);
+                const finalTargetCtx = resolveThreeLaneMarchContextRef.current(
+                  chain.finalTarget.q,
+                  chain.finalTarget.r
+                );
+                const finalTargetLevel =
+                  finalTargetCtx.fallbackTile?.resourceLevel ??
+                  workingSnapshot.tiles.find(
+                    (t) => t.q === chain.finalTarget.q && t.r === chain.finalTarget.r
+                  )?.resourceLevel ??
+                  0;
                 const conv = convertLowestLevelTileToRoad({
                   snapshot: workingSnapshot,
                   excludeKeys,
                   preferredKey: completedKey,
                   overrideHomeCoord: relocationState.homeCoord,
+                  onlyWhenCapFullOrLowerThanLevel: finalTargetLevel,
                 });
                 if (conv.converted) {
                   workingSnapshot = conv.snapshot;
@@ -3872,6 +3904,12 @@ export function GameViewportClient({
         overlay.marchingSquadIds = new Set(remainingLocalMarches.map((m) => m.squadId));
         for (const sq of workingSnapshot.mySquads) {
           overlay.squadTroopsById[sq.id] = sq.troopsCount;
+        }
+        for (const g of workingSnapshot.myGenerals) {
+          const prevProg = overlay.generalProgressById[g.id];
+          if (!prevProg || g.level > prevProg.level || (g.level === prevProg.level && g.exp >= prevProg.exp)) {
+            overlay.generalProgressById[g.id] = { level: g.level, exp: g.exp };
+          }
         }
         if (workingSnapshot.myBattleReports.length > 0) {
           const seenIds = new Set<string>();
@@ -5823,10 +5861,89 @@ export function GameViewportClient({
                 showToast("err", `⚔️ (${q},${r}) Lv.${result.targetLevel} 수비군 격파 실패 (손실 ${result.attackerLoss.toLocaleString()}명 · 전보 확인)`);
               }
             }}
-            onTileAction={isGuestPreview ? guestPlay.handleTileAction : handleTileAction}
+            onTileAction={(params) => {
+              if (isGuestPreview) {
+                guestPlay.handleTileAction(params);
+                return;
+              }
+              const mapSize = snapshot.season.mapSize;
+              const isLocalTile =
+                params.q < 0 ||
+                params.q >= mapSize ||
+                params.r < 0 ||
+                params.r >= mapSize ||
+                Boolean(threeLaneLocalOverlayRef.current.tilesByKey[`${params.q},${params.r}`]);
+              if (isLocalTile) {
+                const res = guestTileAction(snapshot, {}, params);
+                if (res.ok) {
+                  const overlay = threeLaneLocalOverlayRef.current;
+                  const updatedTile = res.snapshot.tiles.find((t) => t.q === params.q && t.r === params.r);
+                  if (updatedTile) overlay.tilesByKey[`${params.q},${params.r}`] = updatedTile;
+                  for (const g of res.snapshot.myGenerals) {
+                    overlay.generalProgressById[g.id] = { level: g.level, exp: g.exp };
+                  }
+                  persistThreeLaneOverlay(res.snapshot.season.id, res.snapshot.myPlayer?.id);
+                  setSnapshot(res.snapshot);
+                  soundEngine.playClick();
+                  showToast("ok", res.summary);
+                } else {
+                  showToast("err", res.error);
+                }
+                return;
+              }
+              handleTileAction(params);
+            }}
+            onConvertTileToRoad={(q, r) => {
+              if (isGuestPreview) {
+                guestPlay.handleConvertTileToRoad(q, r, () => setSelectedCoord(null));
+                return;
+              }
+              const res = guestConvertTileToRoad(snapshot, {}, q, r, {
+                fallbackTile: selectedTile,
+                overrideHomeCoord: relocationState.homeCoord,
+              });
+              if (res.ok) {
+                const overlay = threeLaneLocalOverlayRef.current;
+                const updatedTile = res.snapshot.tiles.find((t) => t.q === q && t.r === r);
+                if (updatedTile) overlay.tilesByKey[`${q},${r}`] = updatedTile;
+                persistThreeLaneOverlay(res.snapshot.season.id, res.snapshot.myPlayer?.id);
+                setSnapshot(res.snapshot);
+                soundEngine.playClick();
+                setSelectedCoord(null);
+                showToast("ok", res.message);
+              } else {
+                showToast("err", res.error);
+              }
+            }}
             onAbandonTile={(q, r) => {
               if (isGuestPreview) {
                 guestPlay.handleAbandonTile(q, r, () => setSelectedCoord(null));
+                return;
+              }
+              const mapSize = snapshot.season.mapSize;
+              const isLocalTile =
+                q < 0 ||
+                q >= mapSize ||
+                r < 0 ||
+                r >= mapSize ||
+                Boolean(threeLaneLocalOverlayRef.current.tilesByKey[`${q},${r}`]);
+              if (isLocalTile) {
+                const res = guestAbandonTile(snapshot, {}, q, r, {
+                  fallbackTile: selectedTile,
+                  overrideHomeCoord: relocationState.homeCoord,
+                });
+                if (res.ok) {
+                  const overlay = threeLaneLocalOverlayRef.current;
+                  const updatedTile = res.snapshot.tiles.find((t) => t.q === q && t.r === r);
+                  if (updatedTile) overlay.tilesByKey[`${q},${r}`] = updatedTile;
+                  persistThreeLaneOverlay(res.snapshot.season.id, res.snapshot.myPlayer?.id);
+                  setSnapshot(res.snapshot);
+                  soundEngine.playClick();
+                  setSelectedCoord(null);
+                  showToast("ok", `(${q}, ${r}) 영토를 포기했습니다.`);
+                } else {
+                  showToast("err", res.error);
+                }
                 return;
               }
               runAction(() => abandonTileAction({ q, r }), `(${q}, ${r}) 영토를 포기했습니다.`, () => setSelectedCoord(null));
