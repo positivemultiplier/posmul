@@ -77,30 +77,16 @@ export function drawWorldCityLabels({
     const lod = resolveMapLabelLod(zoom);
     const isStrategic = lod === "STRATEGIC";
 
-    // 1. 황성 / 공성 중 성채 회전 아우라
-    if (!isStrategic && (isKing || garrison.isUnderSiege)) {
-      ctx.save();
-      ctx.translate(x, y - 4);
-      ctx.rotate((nowMs / (garrison.isUnderSiege ? 3800 : 7500)) % (Math.PI * 2));
-      ctx.strokeStyle = garrison.isUnderSiege ? "rgba(251,146,60,0.88)" : "rgba(250,204,21,0.70)";
-      ctx.lineWidth = garrison.isUnderSiege ? 2.2 : 1.6;
-      ctx.setLineDash([7, 4]);
-      ctx.beginPath();
-      ctx.arc(0, 0, isKing ? 58 : 40, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // 레퍼런스 스타일 초슬림 성채 명패: 천하결전 공식 레벨(20/15/10) 우선 반영
+    // 1. 명패 배치 (구 헥스 시절 평면 2D 회전 원형 아우라 제거 → 5×5/3×3 등각 다이아몬드 경계 및 공성 파티클과 시각 통일)
     const isZoomedOut = isStrategic;
     const s1LevelMatch = /^S1_LV(\d+)_/.exec(city.code);
     const displayLevel = s1LevelMatch ? Number(s1LevelMatch[1]) : profile.level;
     const cityTitle = `${displayLevel} ${city.name}`;
-    ctx.font = isKing ? "900 11.5px sans-serif" : "bold 10.5px sans-serif";
-    const labelW = Math.max(58, Math.ceil(ctx.measureText(cityTitle).width) + 14);
-    const labelH = 18;
+    ctx.font = isKing ? "900 12.5px sans-serif" : "bold 10.5px sans-serif";
+    const labelW = Math.max(62, Math.ceil(ctx.measureText(cityTitle).width) + 14);
+    const labelH = isKing ? 20 : 18;
     let labelCenterX = x;
-    let topY = y + (isKing ? hexSize * 1.15 : hexSize * 0.85);
+    let topY = y + (isKing ? hexSize * 2.25 : hexSize * 1.32);
 
     if (hasViewport) {
       const centerSx = viewportWidth / 2 + cameraX + x * zoom;
@@ -151,7 +137,7 @@ export function drawWorldCityLabels({
     }
 
     // 성채 이름: 박스 없이 깔끔한 외곽선 1줄 (황성 금색 / 일반 성채 크림색)
-    ctx.font = isKing ? "900 11.5px sans-serif" : "bold 10.5px sans-serif";
+    ctx.font = isKing ? "900 12.5px sans-serif" : "bold 10.5px sans-serif";
     ctx.lineWidth = 3.4;
     ctx.strokeStyle = "rgba(6, 10, 16, 0.94)";
     ctx.strokeText(cityTitle, labelCenterX, topY + labelH / 2);
@@ -186,7 +172,7 @@ export function drawWorldCityLabels({
     const labelW = Math.max(54, Math.ceil(ctx.measureText(gateTitle).width) + 12);
     const labelH = 16;
     let labelCenterX = x;
-    let topY = y + hexSize * 0.72;
+    let topY = y + hexSize * 0.94;
 
     if (hasViewport) {
       const centerSx = viewportWidth / 2 + cameraX + x * zoom;

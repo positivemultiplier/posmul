@@ -102,13 +102,17 @@ export function drawBattlefieldParticles(params: BattlefieldParticlesParams): vo
     const damageIntensity = Math.max(0.55, 1 - status.durabilityPct / 140);
     ctx.save();
 
-    // 대형 성채 전역 붉은 공성 맥동 오라
-    const outerRadius = (isImperial ? 96 : 64) * (0.94 + pulse * 0.08);
-    const siegeAura = ctx.createRadialGradient(x, y, 8, x, y, outerRadius);
+    // 대형 성채 전역 붉은 공성 맥동 오라 (2:1 등각 지면 타원 투영)
+    const outerRadius = (isImperial ? 112 : 72) * (0.94 + pulse * 0.08);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, 0.5);
+    const siegeAura = ctx.createRadialGradient(0, 0, 8, 0, 0, outerRadius);
     siegeAura.addColorStop(0, `rgba(251, 146, 60, ${(0.34 * damageIntensity + pulse * 0.12).toFixed(3)})`);
     siegeAura.addColorStop(0.55, `rgba(220, 38, 38, ${(0.22 * damageIntensity + pulse * 0.08).toFixed(3)})`);
     siegeAura.addColorStop(1, "rgba(0, 0, 0, 0)");
-    fillCircle(ctx, x, y, outerRadius, siegeAura);
+    fillCircle(ctx, 0, 0, outerRadius, siegeAura);
+    ctx.restore();
 
     // 19타일 황성은 5개 성벽 지점, 7타일 주부는 3개 성문 지점에서 동시 발화!
     const fireAnchors: ReadonlyArray<readonly [number, number, number]> = isImperial

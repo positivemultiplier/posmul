@@ -1502,12 +1502,13 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         }
       }
       if (isFinalTick) {
-        // 1틱 공방 임박 긴장감 (붉은 맥동 링 + 진동 배지)
+        // 1틱 공방 임박 긴장감 (2:1 등각 지면 붉은 맥동 링 + 진동 배지)
         const warnPulse = 0.55 + 0.45 * Math.sin(nowMs / 140);
+        const warnR = HEX_SIZE * (1.42 + warnPulse * 0.14);
         ctx.strokeStyle = `rgba(239, 68, 68, ${warnPulse.toFixed(2)})`;
         ctx.lineWidth = 3.2;
         ctx.beginPath();
-        ctx.arc(x, y, HEX_SIZE * (1.28 + warnPulse * 0.14), 0, Math.PI * 2);
+        ctx.ellipse(x, y, warnR, warnR * 0.5, 0, 0, Math.PI * 2);
         ctx.stroke();
 
         const jitter = Math.sin(nowMs / 45) * 1.4;
@@ -1527,11 +1528,11 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         ctx.fillText(wText, x + jitter, y - HEX_SIZE * 1.12 + 8);
       }
 
-      // #12: 충차 운송 행렬 실제 도로 이동 + 좌우 호위 부대 동행 + 호위 반경 링!
+      // #12: 충차 운송 행렬 실제 도로 이동 + 좌우 호위 부대 동행 + 2:1 등각 호위 반경 링!
       const prog = Number(c.convoyProgress ?? 0);
       if (prog <= 0) continue;
       ctx.beginPath();
-      ctx.arc(x, y, HEX_SIZE * 2.4, 0, Math.PI * 2);
+      ctx.ellipse(x, y, HEX_SIZE * 2.5, HEX_SIZE * 1.25, 0, 0, Math.PI * 2);
       ctx.strokeStyle = c.oneTickReady ? "rgba(52, 211, 153, 0.78)" : "rgba(250, 204, 21, 0.65)";
       ctx.lineWidth = 2.0;
       ctx.setLineDash([8, 6]);

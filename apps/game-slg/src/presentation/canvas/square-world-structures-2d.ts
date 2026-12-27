@@ -237,14 +237,22 @@ export function renderWorldStructures2D(params: {
     }
   }
 
-  // 2) 천하결전 9대 전략 관문 (저상형 season-gate.png 1:1 비율 배치)
+  // 2) 천하결전 9대 전략 관문 (저상형 season-gate.png 1:1 비율 + 2×2 슬림 황금 다이아몬드 경계)
   const isCheonhaS1 = cities.some((c) => c.code.startsWith("S1_LV"));
   const gateImg = assets.gate ?? assets.chokepointFortress2x2 ?? null;
   if (isCheonhaS1 && gateImg) {
-    ctx.globalAlpha = structAlpha;
     for (const gate of getCheonhaS1Gates()) {
       const { x, y } = new HexCoord(gate.q, gate.r).toPixel(TILE_SIZE);
       if (!inView(x, y, TILE_SIZE * 4)) continue;
+      if (lod.propDetailAlpha > 0.02) {
+        ctx.globalAlpha = lod.propDetailAlpha;
+        const gateBorderVerts = getSquareDiamondVertices(x, y, TILE_SIZE * 2.0);
+        traceDiamond2D(ctx, gateBorderVerts);
+        ctx.strokeStyle = colorNumToRgba(0xf59e0b, 0.52);
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      ctx.globalAlpha = structAlpha;
       drawAnchoredSprite2D({
         ctx,
         img: gateImg,
