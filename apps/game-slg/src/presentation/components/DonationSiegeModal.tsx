@@ -55,6 +55,7 @@ export function DonationSiegeModal({
 }: DonationSiegeModalProps) {
   const nowMs = useSharedNowMs(1000);
   const [predictions, setPredictions] = useState<Record<string, PredictionChoiceKey>>({});
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "HOLDING" | "OPEN" | "DONATED">("ALL");
 
   useEffect(() => {
     try {
@@ -86,7 +87,7 @@ export function DonationSiegeModal({
     let hitCount = 0;
 
     for (const c of cities) {
-      const val = c.bounty?.estimatedValueKrw ?? 0;
+      const val = resolveCityDonationInfo(c).valueKrw;
       totalKrw += val;
       if (c.status === "DONATED") {
         donatedCount += 1;
@@ -104,10 +105,25 @@ export function DonationSiegeModal({
       confirmedKrw,
       donatedCount,
       holdingCount,
+      openCount: Math.max(0, cities.length - donatedCount - holdingCount),
       votedCount: Object.keys(predictions).length,
       hitCount,
     };
   }, [cities, playersById, predictions]);
+
+  const filteredCities = useMemo(() => {
+    const statusRank = (st: CityEntity["status"]): number =>
+      st === "HOLDING" ? 0 : st === "DONATED" ? 2 : 1;
+    return cities
+      .filter((c) => {
+        if (statusFilter === "HOLDING") return c.status === "HOLDING";
+        if (statusFilter === "DONATED") return c.status === "DONATED";
+        if (statusFilter === "OPEN") return c.status !== "HOLDING" && c.status !== "DONATED";
+        return true;
+      })
+      .slice()
+      .sort((a, b) => statusRank(a.status) - statusRank(b.status) || a.tier - b.tier);
+  }, [cities, statusFilter]);
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
@@ -130,7 +146,7 @@ export function DonationSiegeModal({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-base font-black text-[#FFF7E2] drop-shadow">
-                    PosMul 중원 5대 기부 성채 · 승자 예측 &amp; 사회공헌
+                    PosMul 중원 {cities.length}대 기부 성채 · 승자 예측 &amp; 사회공헌
                   </h2>
                   <span className="rounded border border-emerald-400/55 bg-emerald-950/85 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-200">
                     기부 확정 {impactStats.donatedCount}/{cities.length}성
@@ -192,7 +208,40 @@ export function DonationSiegeModal({
             </div>
           </div>
 
-          {cities.map((city) => {
+          {/* 성채 상태 필터 바 */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {([
+              { id: "ALL", label: `전체 (${cities.length})` },
+              { id: "HOLDING", label: `🔥 교전·수성 중 (${impactStats.holdingCount})` },
+              { id: "OPEN", label: `⚔️ 공성 가능 (${impactStats.openCount})` },
+              { id: "DONATED", label: `🎁 기부 확정 (${impactStats.donatedCount})` },
+            ] as const).map((tab) => {
+              const active = statusFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setStatusFilter(tab.id);
+                  }}
+                  className={`rounded border px-2.5 py-1 text-[11px] font-black transition ${
+                    active
+                      ? "border-[#FACC15] bg-[#2D2412] text-[#FEF08A]"
+                      : "border-slate-700/80 bg-[#121923] text-slate-300 hover:border-slate-500 hover:text-white"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {filteredCities.length === 0 ? (
+            <p className="rounded-lg border border-slate-700/60 bg-ink-950/70 py-6 text-center text-xs text-slate-400">
+              해당 조건의 기부 성채가 없습니다.
+            </p>
+          ) : filteredCities.map((city) => {
             const owner = city.ownerPlayerId ? playersById.get(city.ownerPlayerId) ?? null : null;
             const remain = getRemainingHoldSeconds(city, nowMs);
             const garrison = getCityGarrisonStatus({ city });

@@ -201,7 +201,13 @@ export function AllianceModal({
   const visibleRallies = myAlliance
     ? activeRallies.filter((r) => r.allianceId === myAlliance.id || activeRallies.length <= 2)
     : activeRallies;
-  const primaryCity = cities[0] ?? null;
+  const defaultRallyCity =
+    cities.find((c) => c.ownerPlayerId !== player.id && (!myAlliance || c.ownerAllianceId !== myAlliance.id)) ??
+    cities[0] ??
+    null;
+  const [selectedRallyCityId, setSelectedRallyCityId] = useState<string>(defaultRallyCity?.id ?? "");
+  const targetRallyCity =
+    cities.find((c) => c.id === selectedRallyCityId) ?? defaultRallyCity;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
@@ -443,15 +449,15 @@ export function AllianceModal({
                       soundEngine.playRallyHorn();
                       onCreateRally({
                         squadId: activeSquadForRally.id,
-                        targetQ: primaryCity?.centerQ ?? 20,
-                        targetR: primaryCity?.centerR ?? 20,
-                        targetName: primaryCity?.name ?? "낙양",
-                        targetCityId: primaryCity?.id ?? null,
+                        targetQ: targetRallyCity?.centerQ ?? 20,
+                        targetR: targetRallyCity?.centerR ?? 20,
+                        targetName: targetRallyCity?.name ?? "낙양",
+                        targetCityId: targetRallyCity?.id ?? null,
                       });
                     }}
                     className="tactics-btn-gold rounded px-2.5 py-1 text-[10.5px] font-black disabled:opacity-45"
                   >
-                    + 소집
+                    + {targetRallyCity ? `${targetRallyCity.name} 소집` : "소집"}
                   </button>
                 )}
               </div>
@@ -470,6 +476,25 @@ export function AllianceModal({
                       </option>
                     ))}
                   </select>
+                  {cities.length > 0 && (
+                    <>
+                      <span className="text-slate-300">목표</span>
+                      <select
+                        value={targetRallyCity?.id ?? ""}
+                        onChange={(e) => setSelectedRallyCityId(e.target.value)}
+                        className="rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-white"
+                      >
+                        {cities.map((c) => {
+                          const dist = Math.abs(c.centerQ - player.homeQ) + Math.abs(c.centerR - player.homeR);
+                          return (
+                            <option key={c.id} value={c.id}>
+                              {c.name} ({dist}칸)
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </>
+                  )}
                 </div>
               ) : (
                 <p className="text-[11px] text-amber-300">대기 부대 없음</p>
@@ -614,7 +639,7 @@ export function AllianceModal({
                     {ALLIANCE_STRATAGEMS.map((st) => {
                       const targetKey =
                         st.targetKind === "SIEGE_CITY"
-                          ? `city:${primaryCity?.id ?? "luoyang"}`
+                          ? `city:${targetRallyCity?.id ?? "luoyang"}`
                           : st.targetKind === "ENEMY_MARCH"
                             ? "enemy:frontline"
                             : st.targetKind === "ALLY_MARCH"
@@ -622,7 +647,7 @@ export function AllianceModal({
                               : `defense:${player.id}`;
                       const targetLabel =
                         st.targetKind === "SIEGE_CITY"
-                          ? primaryCity?.name ?? "낙양"
+                          ? targetRallyCity?.name ?? "낙양"
                           : st.targetKind === "ENEMY_MARCH"
                             ? "적 행군"
                             : st.targetKind === "ALLY_MARCH"
