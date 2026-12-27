@@ -219,6 +219,9 @@ import {
   guestDispatchMarch,
   guestResolveArrivedMarches,
   guestSmartRefillSquad,
+  guestTickStaminaRecovery,
+  guestInstantRestoreAllStamina,
+  guestGrantDevResources,
   guestTickCapturingTiles,
   planSequentialAutoRoadSteps,
   type GuestBattleResolvedEvent,
@@ -471,6 +474,10 @@ export function GameViewportClient({
   const [zoomCommand, setZoomCommand] = useState<ZoomCommand | null>(null);
   const [devLabOpen, setDevLabOpen] = useState<boolean>(false);
   const [devTestOptions, setDevTestOptions] = useState<SlgDevTestOptions>(DEFAULT_DEV_TEST_OPTIONS);
+  const devTestOptionsRef = useRef<SlgDevTestOptions>(devTestOptions);
+  devTestOptionsRef.current = devTestOptions;
+  const localStaminaTickMsRef = useRef<number>(Date.now());
+  const localStaminaCarryRef = useRef<Record<string, number>>({});
   useEffect(() => {
     setDevTestOptions(loadDevTestOptionsFromStorage());
   }, []);
@@ -3578,6 +3585,8 @@ export function GameViewportClient({
           overrideHomeCoord: relocationState.homeCoord,
           fallbackTile: firstCtx.fallbackTile,
           extraAllTiles: firstCtx.extraAllTiles,
+          ignoreStaminaCost: devTestOptionsRef.current.infiniteStamina,
+          marchSpeedMultiplierOverride: devTestOptionsRef.current.marchSpeedMultiplier,
         });
         if (res.ok) {
           const overlay = threeLaneLocalOverlayRef.current;
@@ -3713,6 +3722,7 @@ export function GameViewportClient({
             capturingTiles: workingCapturing,
             enableClashAndCapturePhases: true,
             overrideHomeCoord: relocationState.homeCoord,
+            instantCapture: devTestOptionsRef.current.instantCapture,
             nowMs,
           });
           if (resolved.changed) {
@@ -3813,6 +3823,8 @@ export function GameViewportClient({
                     routeLabel: `자동도로 ${chain.completedSteps + 1}/${chain.totalSteps} → (${chain.finalTarget.q},${chain.finalTarget.r})`,
                     fallbackTile: nextCtx.fallbackTile,
                     extraAllTiles: nextCtx.extraAllTiles,
+                    ignoreStaminaCost: devTestOptionsRef.current.infiniteStamina,
+                    marchSpeedMultiplierOverride: devTestOptionsRef.current.marchSpeedMultiplier,
                     nowMs,
                   });
                   if (nextRes.ok) {
@@ -3896,6 +3908,35 @@ export function GameViewportClient({
       });
     }, 500);
   }, [hasLocalThreeLaneActivity, relocationState.homeCoord, showToast]);
+
+  // 로그인 세션(3라인 월드) 실시간 체력 자동 회복 틱 (본성/막사 분당 +30, 야외 주둔 분당 +10 · DEV 배속 연동)
+  const hasRecoverableLoggedInGeneral =
+    !isGuestPreview && snapshot.myGenerals.some((g) => (g.stamina ?? 100) < 100);
+  useEffect(() => {
+    if (!hasRecoverableLoggedInGeneral) return;
+    localStaminaTickMsRef.current = Date.now();
+    return subscribeSharedClock(() => {
+      const nowMs = Date.now();
+      const elapsedSec = Math.max(0, (nowMs - localStaminaTickMsRef.current) / 1000);
+      if (elapsedSec < 0.8) return;
+      localStaminaTickMsRef.current = nowMs;
+      setSnapshot((prev) => {
+        const effectiveMult = Math.max(
+          1,
+          (prev.season.speedMultiplier ?? 1) * devTestOptionsRef.current.staminaRecoveryMultiplier
+        );
+        const stamRes = guestTickStaminaRecovery({
+          snapshot: prev,
+          elapsedSec,
+          carryByGeneralId: localStaminaCarryRef.current,
+          staminaRecoveryMultiplier: effectiveMult,
+          overrideHomeCoord: relocationState.homeCoord,
+        });
+        localStaminaCarryRef.current = stamRes.carryByGeneralId;
+        return stamRes.changed ? stamRes.snapshot : prev;
+      });
+    }, 1000);
+  }, [hasRecoverableLoggedInGeneral, relocationState.homeCoord]);
 
   const selectedTile = useMemo(() => {
     if (!selectedCoord) return null;
@@ -6441,8 +6482,33 @@ export function GameViewportClient({
           activeStatusText={siegeArena.activeStatusText}
           devTestOptions={devTestOptions}
           onUpdateDevTestOptions={handleUpdateDevTestOptions}
-          onDevRestoreAllStamina={isGuestPreview ? guestPlay.handleDevRestoreAllStamina : undefined}
-          onDevGrantResources={isGuestPreview ? () => guestPlay.handleDevGrantResources(50000, 5000) : undefined}
+          onDevRestoreAllStamina={() => {
+            if (isGuestPreview) {
+              guestPlay.handleDevRestoreAllStamina();
+              return;
+            }
+            localStaminaCarryRef.current = {};
+            let msg = "💚 모든 장수 체력이 이미 100/100입니다.";
+            setSnapshot((prev) => {
+              const res = guestInstantRestoreAllStamina(prev);
+              msg = res.message;
+              return res.snapshot;
+            });
+            soundEngine.playConscriptDone();
+            showToast("ok", msg);
+          }}
+          onDevGrantResources={() => {
+            if (isGuestPreview) {
+              guestPlay.handleDevGrantResources(50000, 5000);
+              return;
+            }
+            setSnapshot((prev) => {
+              const res = guestGrantDevResources(prev, 50000, 5000);
+              return res.ok ? res.snapshot : prev;
+            });
+            soundEngine.playFanfare(false);
+            showToast("ok", "💰 [DEV] 전 자원 +50,000 · 예비병 +5,000 지급 완료!");
+          }}
           onDevRefillAllSquads={handleUnifiedRefillAllSquads}
           onChangeSpeed={(spd) => {
             if (isGuestPreview) {

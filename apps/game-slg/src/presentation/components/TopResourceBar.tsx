@@ -623,7 +623,7 @@ export function TopResourceBar({
           </button>
         )}
 
-        {isGuestPreview && season.isTestSandbox !== false && onOpenDevLab && (
+        {season.isTestSandbox !== false && onOpenDevLab && (
           <button
             type="button"
             onClick={() => {
