@@ -1116,6 +1116,48 @@ export function useGuestPlayMode({
     [setSnapshot, showToast]
   );
 
+  const handleRecallAllSquads = useCallback(
+    (squadIds: ReadonlyArray<string>) => {
+      const uniqueIds = Array.from(new Set(squadIds.filter(Boolean)));
+      if (uniqueIds.length === 0) return;
+      let workingSnapshot = snapshotRef.current;
+      const recalledIds: string[] = [];
+      let lastError: string | null = null;
+      const nowMs = Date.now();
+      for (const squadId of uniqueIds) {
+        delete guestAutoRoadChainsRef.current[squadId];
+        const res = guestRecallSquad(workingSnapshot, squadId, nowMs, overrideHomeCoordRef.current);
+        if (res.ok) {
+          workingSnapshot = res.snapshot;
+          recalledIds.push(squadId);
+        } else {
+          lastError = res.error;
+        }
+      }
+      if (recalledIds.length > 0) {
+        const recalledSet = new Set(recalledIds);
+        setCommandQueues((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const id of recalledSet) {
+            if (next[id]) {
+              delete next[id];
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+        snapshotRef.current = workingSnapshot;
+        setSnapshot(workingSnapshot);
+        soundEngine.playClick();
+        showToast("ok", `출진 중인 ${recalledIds.length}개 부대가 2배속으로 본성으로 일괄 귀환합니다!`);
+      } else if (lastError) {
+        showToast("err", lastError);
+      }
+    },
+    [setSnapshot, showToast]
+  );
+
   const handleTileAction = useCallback(
     (params: {
       q: number;
@@ -2215,6 +2257,7 @@ export function useGuestPlayMode({
     handleClaimMilestoneReward,
     handleDispatchMarch,
     handleRecallSquad,
+    handleRecallAllSquads,
     handleTileAction,
     handleAbandonTile,
     handleConvertTileToRoad,

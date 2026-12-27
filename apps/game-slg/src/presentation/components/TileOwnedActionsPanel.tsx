@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Castle, Flag, ScrollText, Sprout, Swords, Trash2 } from "lucide-react";
 import type {
   BattleReportEntity,
@@ -75,6 +76,11 @@ export function TileOwnedActionsPanel({
   onCancelTileRoad,
   onAbandonTile,
 }: TileOwnedActionsPanelProps) {
+  const tileKey = `${tile.q},${tile.r}`;
+  const [confirmAbandonKey, setConfirmAbandonKey] = useState<string | null>(null);
+  const isConfirmingAbandon = confirmAbandonKey === tileKey;
+  const hasActiveSquadTroops = Boolean(activeSquad && activeSquad.troopsCount > 0);
+
   return (
     <div className="mt-2.5 space-y-2 border-t border-[#4A5B6E]/45 pt-2.5">
       {dispatchableSquads.length > 0 && (
@@ -95,9 +101,17 @@ export function TileOwnedActionsPanel({
       <div className="grid grid-cols-4 gap-1.5">
         <button
           type="button"
-          disabled={isPending || !activeSquad}
+          disabled={isPending || !hasActiveSquadTroops}
+          title={
+            !activeSquad
+              ? "출진 가능한 부대가 없습니다"
+              : activeSquad.troopsCount <= 0
+                ? "선택한 부대에 병력이 없습니다. 먼저 병력을 보충하세요"
+                : `소탕 출진 (장수 경험치 +${tile.resourceLevel * 15})`
+          }
           onClick={() =>
             activeSquad &&
+            activeSquad.troopsCount > 0 &&
             onTileAction({ q: tile.q, r: tile.r, action: "SWEEP", squadId: activeSquad.id })
           }
           className="flex flex-col items-center gap-0.5 rounded-[2px] border border-[#DFC186]/55 bg-[#2A2418] px-1.5 py-1.5 text-[11px] font-bold text-[#F0D395] hover:bg-[#383020] disabled:opacity-40"
@@ -164,16 +178,17 @@ export function TileOwnedActionsPanel({
           return (
             <button
               type="button"
-              disabled={isPending || !activeSquad || !devPlan.canDevelop}
+              disabled={isPending || !hasActiveSquadTroops || !devPlan.canDevelop}
               onClick={() => {
-                if (!activeSquad) return;
+                if (!activeSquad || activeSquad.troopsCount <= 0) return;
                 soundEngine.playWarDrum();
                 onDevelopLand(activeSquad.id, tile.q, tile.r);
               }}
               className="flex w-full items-center justify-between rounded-[2px] border border-amber-400/65 bg-gradient-to-r from-amber-950/80 via-yellow-950/75 to-amber-950/80 px-2.5 py-1.5 text-[11px] font-bold text-amber-100 hover:brightness-110 disabled:opacity-45"
               title={
-                devPlan.reason ??
-                `Lv.${devPlan.defenderLevel} 수비군 격파 시 Lv.${devPlan.targetLevel}로 승급`
+                !hasActiveSquadTroops
+                  ? "병력이 있는 부대를 선택해야 토지 개발을 시작할 수 있습니다"
+                  : (devPlan.reason ?? `Lv.${devPlan.defenderLevel} 수비군 격파 시 Lv.${devPlan.targetLevel}로 승급`)
               }
             >
               <span>
@@ -291,21 +306,55 @@ export function TileOwnedActionsPanel({
               🛣️ 도로 전환
             </button>
           ) : null}
-          <button
-            type="button"
-            disabled={isPending}
-            onClick={() => onAbandonTile(tile.q, tile.r)}
-            title={
-              tile.isRoad
-                ? "이 도로 점유를 완전히 취소하고 무주지로 되돌립니다."
-                : "이 토지 점령을 취소(포기)하고 무주지로 되돌립니다."
-            }
-            className={`flex items-center justify-center gap-1.5 rounded-[2px] border border-red-400/35 bg-red-950/35 px-2.5 py-1.5 text-[11px] font-semibold text-red-300 hover:bg-red-900/45 disabled:opacity-50 ${
-              onConvertTileToRoad || onCancelTileRoad ? "" : "col-span-2"
-            }`}
-          >
-            <Trash2 className="h-3.5 w-3.5" /> {tile.isRoad ? "도로 포기" : "점령 취소(포기)"}
-          </button>
+          {isConfirmingAbandon ? (
+            <div
+              className={`flex items-center gap-1 rounded-[2px] border border-red-400/70 bg-red-950/70 px-1.5 py-1 ${
+                onConvertTileToRoad || onCancelTileRoad ? "" : "col-span-2"
+              }`}
+            >
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => {
+                  soundEngine.playClick();
+                  setConfirmAbandonKey(null);
+                  onAbandonTile(tile.q, tile.r);
+                }}
+                className="flex-1 rounded-[2px] bg-red-600 px-1.5 py-0.5 text-[10.5px] font-black text-white hover:bg-red-500 disabled:opacity-50"
+              >
+                정말 포기
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setConfirmAbandonKey(null);
+                }}
+                className="rounded-[2px] border border-slate-500/60 bg-slate-900/80 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-200 hover:bg-slate-800"
+              >
+                취소
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => {
+                soundEngine.playClick();
+                setConfirmAbandonKey(tileKey);
+              }}
+              title={
+                tile.isRoad
+                  ? "이 도로 점유를 완전히 취소하고 무주지로 되돌립니다."
+                  : "이 토지 점령을 취소(포기)하고 무주지로 되돌립니다."
+              }
+              className={`flex items-center justify-center gap-1.5 rounded-[2px] border border-red-400/35 bg-red-950/35 px-2.5 py-1.5 text-[11px] font-semibold text-red-300 hover:bg-red-900/45 disabled:opacity-50 ${
+                onConvertTileToRoad || onCancelTileRoad ? "" : "col-span-2"
+              }`}
+            >
+              <Trash2 className="h-3.5 w-3.5" /> {tile.isRoad ? "도로 포기" : "점령 취소(포기)"}
+            </button>
+          )}
         </div>
       )}
     </div>

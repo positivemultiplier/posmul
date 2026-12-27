@@ -1760,7 +1760,7 @@ export function GameViewportClient({
       isGuestPreview,
     });
 
-  const { handleSendChat, handleAttackBoss, handleClaimChronicle, handleCreateRally, handleJoinRally, handleRecallSquad, handleUpdateQol } =
+  const { handleSendChat, handleAttackBoss, handleClaimChronicle, handleCreateRally, handleJoinRally, handleRecallSquad, handleRecallAllSquads, handleUpdateQol } =
     useSocialActions({ startTransition, setSnapshot, showToast });
   const s5 = useSprint5Actions({ startTransition, setSnapshot, showToast });
   const s6 = useSprint6Actions({ startTransition, setSnapshot, showToast });
@@ -4546,6 +4546,7 @@ export function GameViewportClient({
             isPending={isPending}
             onFocusCoord={(q, r) => focusMap(q, r)}
             onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
+            onRecallAllSquads={isGuestPreview ? guestPlay.handleRecallAllSquads : handleRecallAllSquads}
             onAbortTileCapture={isGuestPreview ? guestPlay.handleAbortTileCapture : handleAbortLocalTileCapture}
           />
         </div>

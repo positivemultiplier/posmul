@@ -319,9 +319,12 @@ export function SquadBarracksModal({
     setCommanderPgId(nextCmd);
     setVice1PgId(nextV1);
     setVice2PgId(nextV2);
-    const { nextCap } = computeNextAssignable(nextCmd, nextV1, nextV2);
+    const { nextCap, nextAssignable } = computeNextAssignable(nextCmd, nextV1, nextV2);
     if (assignTroops > nextCap) {
       setAssignTroops(nextCap);
+    } else if (pgId && assignTroops === 0 && nextAssignable > 0) {
+      // 빈 부대에 장수를 새로 배치할 때 예비병에서 자동으로 편성 상한까지 채움
+      setAssignTroops(nextAssignable);
     }
     setPickingSlot(null);
   };
@@ -336,6 +339,15 @@ export function SquadBarracksModal({
     liveCapBreakdown.vice2Max + (firstFilledSlotIdx === 2 ? liveCapBreakdown.extraBonusTroops : 0),
   ];
   const troopsPct = liveMaxTroops > 0 ? Math.min(100, Math.round((assignTroops / liveMaxTroops) * 100)) : 0;
+  const hasUnsavedChanges = Boolean(
+    current &&
+      (troopType !== current.troopType ||
+        formation !== (current.formation ?? "CRANE_WING") ||
+        (commanderPgId || null) !== (current.commanderPgId ?? null) ||
+        (vice1PgId || null) !== (current.vice1PgId ?? null) ||
+        (vice2PgId || null) !== (current.vice2PgId ?? null) ||
+        Math.min(assignTroops, maxAssignable) !== current.troopsCount)
+  );
 
   // E-17: 주장·부장 교체 · 병종 · 진형 변경 시 출진 유효 전력과 예상 손실 즉시 재계산!
   const liveCombatPreview = useMemo(() => {
@@ -924,10 +936,18 @@ export function SquadBarracksModal({
                             assignTroops: Math.min(assignTroops, maxAssignable),
                           })
                         }
-                        className="tactics-btn-gold flex items-center justify-center gap-1.5 rounded-[2px] px-4 py-1.5 text-xs font-bold disabled:opacity-45"
+                        className={`tactics-btn-gold flex items-center justify-center gap-1.5 rounded-[2px] px-4 py-1.5 text-xs font-bold disabled:opacity-45 ${
+                          hasUnsavedChanges && current.status !== "MARCHING"
+                            ? "ring-2 ring-amber-300/80 ring-offset-1 ring-offset-[#121822]"
+                            : ""
+                        }`}
                       >
                         <Swords className="h-3.5 w-3.5" />
-                        {current.status === "MARCHING" ? "행군 중" : "저장"}
+                        {current.status === "MARCHING"
+                          ? "행군 중"
+                          : hasUnsavedChanges
+                            ? "저장 · 변경됨"
+                            : "저장"}
                       </button>
                       {onGoSelectTarget && current.status !== "MARCHING" && (
                         <button

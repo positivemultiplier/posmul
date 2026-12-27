@@ -113,6 +113,32 @@ export function useSocialActions({
     });
   };
 
+  const handleRecallAllSquads = (squadIds: ReadonlyArray<string>) => {
+    const uniqueIds = Array.from(new Set(squadIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return;
+    startTransition(async () => {
+      let latestSnapshot: WorldSnapshotDto | null = null;
+      let recalledCount = 0;
+      let lastError: string | null = null;
+      for (const squadId of uniqueIds) {
+        const res = await recallSquadAction({ squadId });
+        if (res.ok) {
+          latestSnapshot = res.data;
+          recalledCount += 1;
+        } else {
+          lastError = res.error;
+        }
+      }
+      if (latestSnapshot) {
+        setSnapshot(latestSnapshot);
+        soundEngine.playClick();
+        showToast("ok", `출진 중인 ${recalledCount}개 부대가 2배속으로 본성으로 일괄 귀환합니다!`);
+      } else if (lastError) {
+        showToast("err", lastError);
+      }
+    });
+  };
+
   const handleUpdateQol = (input: QolUpdatePayload) => {
     startTransition(async () => {
       const res = await updateQolSettingsAction(input);
@@ -133,6 +159,7 @@ export function useSocialActions({
     handleCreateRally,
     handleJoinRally,
     handleRecallSquad,
+    handleRecallAllSquads,
     handleUpdateQol,
   };
 }

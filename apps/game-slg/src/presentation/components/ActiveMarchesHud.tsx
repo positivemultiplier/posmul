@@ -21,8 +21,8 @@ interface ActiveMarchesHudProps {
   readonly isPending?: boolean;
   readonly onFocusCoord: (q: number, r: number) => void;
   readonly onRecallSquad?: (squadId: string) => void;
+  readonly onRecallAllSquads?: (squadIds: ReadonlyArray<string>) => void;
   readonly onAbortTileCapture?: (tileKey: string) => void;
-  readonly onMidMarchAction?: (marchId: string, squadId: string, action: "DETOUR" | "REINFORCE") => void;
 }
 
 /** 좌측 실시간 행군·교전·점령·침공경보 HUD (적 침공 경보 · 출진 · 쌍검 교전 · 3분 점령 · 본성 귀환) */
@@ -36,8 +36,8 @@ export function ActiveMarchesHud({
   isPending = false,
   onFocusCoord,
   onRecallSquad,
+  onRecallAllSquads,
   onAbortTileCapture,
-  onMidMarchAction,
 }: ActiveMarchesHudProps) {
   const capList = capturingTiles ? Object.values(capturingTiles) : [];
   const nowMs = useSharedNowMs(500, marches.length > 0 || capList.length > 0);
@@ -137,13 +137,17 @@ export function ActiveMarchesHud({
             <Navigation className="h-3.5 w-3.5" />
             작전 중인 부대 ({myMarches.length + capList.length})
           </span>
-          {onRecallSquad && outgoingMarches.length >= 2 && (
+          {(onRecallAllSquads || onRecallSquad) && outgoingMarches.length >= 2 && (
             <button
               type="button"
               disabled={isPending}
               onClick={() => {
                 soundEngine.playClick();
-                outgoingMarches.forEach((m) => onRecallSquad(m.squadId));
+                if (onRecallAllSquads) {
+                  onRecallAllSquads(outgoingMarches.map((m) => m.squadId));
+                } else if (onRecallSquad) {
+                  outgoingMarches.forEach((m) => onRecallSquad(m.squadId));
+                }
               }}
               title="출진 중인 모든 부대 일괄 귀환"
               className="flex items-center gap-0.5 rounded border border-amber-400/60 bg-[#2C1D18] px-1.5 py-0.5 text-[9px] font-bold text-amber-200 hover:bg-[#3F2720] disabled:opacity-45"
@@ -336,34 +340,6 @@ export function ActiveMarchesHud({
                   >
                     {isRematch ? "철수" : "취소"}
                   </button>
-                )}
-                {!isRematch && onMidMarchAction && (
-                  <div className="flex gap-1">
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={() => {
-                        soundEngine.playClick();
-                        onMidMarchAction(m.id, m.squadId, "DETOUR");
-                      }}
-                      title="측면 도로 우회 기동 (예상 손실 경감)"
-                      className="rounded-[2px] border border-sky-400/65 bg-sky-950/75 px-1.5 py-0.5 text-[9px] font-bold text-sky-200 hover:bg-sky-900/80 disabled:opacity-45"
-                    >
-                      우회
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={() => {
-                        soundEngine.playWarDrum();
-                        onMidMarchAction(m.id, m.squadId, "REINFORCE");
-                      }}
-                      title="후속 예비병 증원 투입 (+150)"
-                      className="rounded-[2px] border border-emerald-400/65 bg-emerald-950/75 px-1.5 py-0.5 text-[9px] font-bold text-emerald-200 hover:bg-emerald-900/80 disabled:opacity-45"
-                    >
-                      증원
-                    </button>
-                  </div>
                 )}
               </div>
             )}
