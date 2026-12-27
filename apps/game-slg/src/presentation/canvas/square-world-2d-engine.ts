@@ -403,12 +403,40 @@ export class SquareWorld2DEngine {
             new DOMMatrix().translate(this.waterOffsetX, this.waterOffsetY).scale(0.45, 0.45)
           );
         }
-        ctx.globalAlpha = 0.82;
+        ctx.globalAlpha = 0.84;
         ctx.fillStyle = this.waterPattern;
       } else {
-        ctx.fillStyle = colorNumToRgba(0x1d4d5e, 0.78);
+        ctx.fillStyle = colorNumToRgba(0x1d4d5e, 0.8);
       }
       ctx.fillRect(minX, minY, maxX - minX, maxY - minY);
+
+      // 수면 잔물결 반짝임 하이라이트 (흐름 방향 동기화)
+      if (lod.propDetailAlpha > 0.15) {
+        ctx.globalAlpha = 0.24 * lod.propDetailAlpha;
+        ctx.strokeStyle = "#e0f2fe";
+        ctx.lineWidth = 1.1;
+        ctx.lineCap = "round";
+        const drift = (this.waterOffsetX * 0.45) % 24;
+        ctx.beginPath();
+        for (const { tile, x, y } of visibleRivers) {
+          const phase = ((tile.q * 7 + tile.r * 13) % 12) - 6;
+          const rx = x + phase + (drift - 12) * 0.55;
+          const ry = y + ((tile.q + tile.r) % 3 - 1) * 5;
+          ctx.moveTo(rx - 7, ry);
+          ctx.lineTo(rx + 7, ry);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 수로 내측 얕은 음영 림
+      ctx.save();
+      ctx.strokeStyle = colorNumToRgba(0x0f172a, 0.24);
+      ctx.lineWidth = 1.1;
+      for (const { x, y } of visibleRivers) {
+        traceDiamond2D(ctx, getSquareDiamondVertices(x, y, TILE_SIZE * 0.92));
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -445,6 +473,12 @@ export class SquareWorld2DEngine {
         const prop = this.resolveProp(tile, riverKeySet);
         if (!prop) continue;
         const hash = Math.abs(tile.q * 31 + tile.r * 17);
+        const shadowRx = TILE_W * prop.widthMult * 0.28;
+        const shadowRy = shadowRx * 0.46;
+        ctx.fillStyle = "rgba(10, 16, 12, 0.24)";
+        ctx.beginPath();
+        ctx.ellipse(x, y + TILE_H * (prop.groundOffsetRatio * 0.68), shadowRx, shadowRy, 0, 0, Math.PI * 2);
+        ctx.fill();
         drawAnchoredSprite2D({
           ctx,
           img: prop.img,

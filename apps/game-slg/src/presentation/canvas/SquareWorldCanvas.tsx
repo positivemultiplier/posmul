@@ -334,6 +334,48 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
+  // 4-B. 데스크톱 방향키 팬 및 +/-/0 줌 키보드 내비게이션 (입력창 포커스 시 무시)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase() ?? "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
+
+      const panStep = 26;
+      if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        targetCamRef.current = null;
+        if (e.key === "ArrowUp") velocityRef.current.vy = clampVelocity(velocityRef.current.vy + panStep);
+        if (e.key === "ArrowDown") velocityRef.current.vy = clampVelocity(velocityRef.current.vy - panStep);
+        if (e.key === "ArrowLeft") velocityRef.current.vx = clampVelocity(velocityRef.current.vx + panStep);
+        if (e.key === "ArrowRight") velocityRef.current.vx = clampVelocity(velocityRef.current.vx - panStep);
+        dirtyRef.current = true;
+        return;
+      }
+      if (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_" || e.key === "0") {
+        const base = targetCamRef.current ?? cameraRef.current;
+        const safeBaseZoom = Math.max(0.01, base.zoom);
+        const centerWorldX = -base.x / safeBaseZoom;
+        const centerWorldY = -base.y / (safeBaseZoom * ISO_Y);
+        const nextZoom = clampZoom(
+          e.key === "0" ? 1.0 : base.zoom * (e.key === "+" || e.key === "=" ? 1.2 : 0.82)
+        );
+        if (nextZoom >= 0.72) preStrategicZoomRef.current = nextZoom;
+        velocityRef.current = { vx: 0, vy: 0 };
+        targetCamRef.current = {
+          x: -centerWorldX * nextZoom,
+          y: -centerWorldY * nextZoom * ISO_Y,
+          zoom: nextZoom,
+          lockCenterWorld: { x: centerWorldX, y: centerWorldY },
+        };
+        dirtyRef.current = true;
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   // 5. 단일 HTML5 2D Canvas 60fps 물리·렌더 루프
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -460,7 +502,7 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
         Object.keys(latest.capturingTiles ?? {}).length > 0 ||
         (latest.floatingTexts?.length ?? 0) > 0;
       const hasMediumAnim = Boolean(
-        latest.siegeBowlingOverlay || latest.firstGoalTarget || (latest.roadProjects?.length ?? 0) > 0
+        latest.selectedCoord || latest.siegeBowlingOverlay || latest.firstGoalTarget || (latest.roadProjects?.length ?? 0) > 0
       );
       const elapsed = lastRenderMsRef.current > 0 ? nowMs - lastRenderMsRef.current : 1000;
       const shouldRender =

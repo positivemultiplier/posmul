@@ -428,28 +428,72 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     const selPlot = !selCity && !selCastle ? findOccupyingRelocationPlot(selectedCoord.q, selectedCoord.r, activeRelocationPlot) : null;
     const selGate =
       !selCity && !selCastle && !selPlot && cities.some((c) => c.code.startsWith("S1_LV"))
-        ? getCheonhaS1Gates().find((g) => g.q === selectedCoord.q && g.r === selectedCoord.r) ?? null
+        ? getCheonhaS1Gates(mapSize).find((g) => g.q === selectedCoord.q && g.r === selectedCoord.r) ?? null
         : null;
 
+    let sx = 0;
+    let sy = 0;
+    let sRadius = HEX_SIZE - 1;
+    let sLineW = 2.6;
     if (selCity) {
-      const { x, y } = new HexCoord(selCity.centerQ, selCity.centerR).toPixel(HEX_SIZE);
+      const pt = new HexCoord(selCity.centerQ, selCity.centerR).toPixel(HEX_SIZE);
       const span = getCityFootprintSize(selCity.tier);
-      drawHexOutline(ctx, x, y, HEX_SIZE * span, "#FACC15", span >= 5 ? 3.2 : 2.8);
+      sx = pt.x;
+      sy = pt.y;
+      sRadius = HEX_SIZE * span;
+      sLineW = span >= 5 ? 3.2 : 2.8;
     } else if (selCastle) {
       const p0 = new HexCoord(selCastle.homeQ, selCastle.homeR).toPixel(HEX_SIZE);
       const p1 = new HexCoord(selCastle.homeQ + 1, selCastle.homeR + 1).toPixel(HEX_SIZE);
-      drawHexOutline(ctx, (p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5, HEX_SIZE * 2.0, "#FACC15", 2.8);
+      sx = (p0.x + p1.x) * 0.5;
+      sy = (p0.y + p1.y) * 0.5;
+      sRadius = HEX_SIZE * 2.0;
+      sLineW = 2.8;
     } else if (selPlot) {
       const p0 = new HexCoord(selPlot.q, selPlot.r).toPixel(HEX_SIZE);
       const p1 = new HexCoord(selPlot.q + 1, selPlot.r + 1).toPixel(HEX_SIZE);
-      drawHexOutline(ctx, (p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5, HEX_SIZE * 2.0, "#FACC15", 2.8);
+      sx = (p0.x + p1.x) * 0.5;
+      sy = (p0.y + p1.y) * 0.5;
+      sRadius = HEX_SIZE * 2.0;
+      sLineW = 2.8;
     } else if (selGate) {
-      const { x, y } = new HexCoord(selGate.q, selGate.r).toPixel(HEX_SIZE);
-      drawHexOutline(ctx, x, y, HEX_SIZE * 2.0, "#FACC15", 2.6);
+      const pt = new HexCoord(selGate.q, selGate.r).toPixel(HEX_SIZE);
+      sx = pt.x;
+      sy = pt.y;
+      sRadius = HEX_SIZE * 2.0;
+      sLineW = 2.6;
     } else {
-      const { x, y } = new HexCoord(selectedCoord.q, selectedCoord.r).toPixel(HEX_SIZE);
-      drawHexOutline(ctx, x, y, HEX_SIZE - 1, "#FACC15", 2.8);
+      const pt = new HexCoord(selectedCoord.q, selectedCoord.r).toPixel(HEX_SIZE);
+      sx = pt.x;
+      sy = pt.y;
     }
+
+    const pulse = 0.72 + 0.28 * Math.sin(nowMs / 260);
+    const sVerts = getHexVertices(sx, sy, sRadius);
+    ctx.save();
+    ctx.beginPath();
+    sVerts.forEach((v, idx) => {
+      if (idx === 0) ctx.moveTo(v.x, v.y);
+      else ctx.lineTo(v.x, v.y);
+    });
+    ctx.closePath();
+    ctx.fillStyle = `rgba(250, 204, 21, ${(0.08 + 0.04 * pulse).toFixed(3)})`;
+    ctx.fill();
+    ctx.strokeStyle = `rgba(250, 204, 21, ${(0.34 * pulse).toFixed(3)})`;
+    ctx.lineWidth = sLineW + 3.2;
+    ctx.stroke();
+    ctx.strokeStyle = "#FEF08A";
+    ctx.lineWidth = sLineW;
+    ctx.stroke();
+
+    // 4방 꼭짓점 전술 포커스 마커
+    ctx.fillStyle = "#FEF9C3";
+    for (const v of sVerts) {
+      ctx.beginPath();
+      ctx.arc(v.x, v.y, Math.min(3.6, sLineW * 1.15), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   if (highlightedTileKeys.size > 0) {

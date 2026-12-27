@@ -10,23 +10,6 @@ import type { WorldCameraState } from "./map-projection";
 
 export type AtmosphereMode = "DAY" | "DUSK" | "NIGHT";
 
-const MACRO_PROVINCES: ReadonlyArray<{
-  readonly q: number;
-  readonly r: number;
-  readonly title: string;
-  readonly sub: string;
-}> = [
-  { q: 20, r: 17, title: "사예 · 낙양", sub: "천하 황성" },
-  { q: 27, r: 7, title: "하북 · 업성", sub: "북방 출생주" },
-  { q: 9, r: 15, title: "관중 · 장안", sub: "서부 출생주" },
-  { q: 25, r: 27, title: "예주 · 허창", sub: "중원 자원주" },
-  { q: 26, r: 14, title: "연주 · 복양", sub: "동북 자원주" },
-  { q: 33, r: 19, title: "서주 · 하비", sub: "동부 출생주" },
-  { q: 7, r: 32, title: "파촉 · 성도", sub: "서남 출생주" },
-  { q: 19, r: 33, title: "형주 · 양양", sub: "중남 출생주" },
-  { q: 31, r: 33, title: "강동 · 건업", sub: "동남 출생주" },
-];
-
 export interface BattlefieldParticlesParams {
   readonly ctx: CanvasRenderingContext2D;
   readonly hexSize: number;
@@ -232,102 +215,12 @@ export function drawBattlefieldParticles(params: BattlefieldParticlesParams): vo
   }
 }
 
-/** 대형 전략 깃발 배지 헬퍼 (성채·핵심 본성 공용) */
-function drawMacroBannerFlag(params: {
-  readonly ctx: CanvasRenderingContext2D;
-  readonly x: number;
-  readonly y: number;
-  readonly bannerColor: string;
-  readonly borderColor: string;
-  readonly emblem: string;
-  readonly label: string;
-  readonly scale: number;
-  readonly wavePhase: number;
-}): void {
-  const { ctx, x, y, bannerColor, borderColor, emblem, label, scale, wavePhase } = params;
-  const wave = Math.sin(wavePhase) * 2.5;
-
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
-
-  // 황금 깃대 + 창촉
-  ctx.strokeStyle = "#FDE68A";
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.moveTo(-12, 6);
-  ctx.lineTo(-12, -32);
-  ctx.stroke();
-  fillCircle(ctx, -12, -33.5, 2.6, "#FACC15");
-
-  // 펄럭이는 제비꼬리 대형 군기
-  ctx.fillStyle = bannerColor;
-  ctx.strokeStyle = borderColor;
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(-11, -30);
-  ctx.quadraticCurveTo(4, -32 + wave * 0.5, 20, -29 + wave);
-  ctx.lineTo(14, -20 + wave * 0.8);
-  ctx.lineTo(20, -11 + wave);
-  ctx.quadraticCurveTo(4, -14 + wave * 0.5, -11, -12);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // 군기 중앙 문장 글자
-  ctx.fillStyle = "#FFFBEB";
-  ctx.font = "900 11px serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(emblem, 2, -21 + wave * 0.45);
-
-  // 하단 전략 지명 라벨
-  ctx.font = "900 10.5px sans-serif";
-  const w = Math.max(54, Math.ceil(ctx.measureText(label).width) + 14);
-  ctx.fillStyle = "rgba(12, 18, 28, 0.92)";
-  ctx.beginPath();
-  ctx.roundRect(-w / 2, -6, w, 17, 3);
-  ctx.fill();
-  ctx.strokeStyle = borderColor;
-  ctx.lineWidth = 1.3;
-  ctx.stroke();
-  ctx.fillStyle = "#FEF3C7";
-  ctx.fillText(label, 0, 2.8);
-
-  ctx.restore();
-}
-
 /**
- * 전략 줌아웃 모드 전용 오버레이 (camera.zoom < 0.62)
- * - 5대 주(州) 대지명을 웅장한 금빛 고지도 서체로 강조
- * - 세력별 핵심 본성 및 5대 성채 대형 깃발 배지 표시
+ * 전략 줌아웃 모드 전용 오버레이 훅 (camera.zoom < 0.62)
+ * - 전략 줌에서는 도시명(city-label-overlay)과 10주 권역 색채움(macro-region-and-road-overlay)만 깔끔히 유지
  */
 export function drawStrategicMacroOverlay(params: StrategicMacroParams): void {
-  const { ctx, hexSize, camera, cities, players, minX, maxX, minY, maxY, nowMs } = params;
-  if (camera.zoom >= 0.62) return;
-
-  const macroAlpha = Math.max(0, Math.min(1, (0.62 - camera.zoom) / 0.14));
-  const invScale = 1 / Math.max(0.45, camera.zoom);
-
-  ctx.save();
-  ctx.globalAlpha = macroAlpha;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-
-  // 전략 줌(0.50x)에서는 소형 라벨/보조 문구(sub)를 모두 숨기고 도시명(city-label-overlay)과 경로선만 깔끔히 유지!
-  void MACRO_PROVINCES;
-  void hexSize;
-  void cities;
-  void players;
-  void invScale;
-  void minX;
-  void maxX;
-  void minY;
-  void maxY;
-  void nowMs;
-  void drawMacroBannerFlag;
-
-  ctx.restore();
+  void params;
 }
 
 /** 야전 황금 성화(城火) 등불 글로우 헬퍼 (스크린 좌표계 + 뷰포트 컬링) */
