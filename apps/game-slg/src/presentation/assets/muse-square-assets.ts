@@ -1,12 +1,27 @@
 /**
- * Muse 제작 사각 다이아몬드 기본 에셋 29종 통합 카탈로그 (SSOT)
- * - 경로: /assets/muse-square/*.png (PR #20 .png.b64 디코딩 산출물)
+ * PosMul SLG 사각 다이아몬드(1:1 월드 타일 / 2:1 등각 투영) 통합 에셋 카탈로그 (SSOT)
+ * - 저상형 성채·주성·관문·막사·망루 9종 + 3티어 자원지 12종: /assets/hybrid-25d/*.png (v1.6.1, 512×512 1:1 정규화, 486px 풋프린트)
  * - 지형 단품: 512×256 (2:1 다이아몬드 투명 PNG)
- * - 프롭 단품: 512×512 (투명 PNG, 접지점 앵커: 가로 0.5 / 세로 0.825)
+ * - 일반 프롭 단품: 512×512 (투명 PNG, 기본 접지점 앵커: 가로 0.5 / 세로 0.825)
  */
 
 export const MUSE_PROP_ANCHOR_X = 0.5;
 export const MUSE_PROP_ANCHOR_Y = 0.825;
+
+/** 512×512 정규화 저상형 스프라이트 내부 486px 아트워크를 타일 경계(100%)에 정확히 밀착시키는 1:1 배율 (≈ 1.0535) */
+export const LOW_PROFILE_FILL_RATIO = 512 / 486;
+
+/** v1.6.1 저상형 스프라이트별 남쪽 꼭짓점 접지 앵커 Y (manifest.json 기준) */
+export const LOW_PROFILE_ANCHOR_Y = {
+  imperialCapital: 0.855,
+  gate: 0.855,
+  mainCastle: 0.87,
+  city: 0.87,
+  fort: 0.87,
+  keypointFort: 0.87,
+  arrowTower: 0.88,
+  resource: 0.825,
+} as const;
 
 export const MUSE_SQUARE_ASSETS = {
   // 1. 지형 타일 7종 (512×256, 2:1 다이아몬드 / 산맥·숲 512×512 입체 프롭)
@@ -18,27 +33,40 @@ export const MUSE_SQUARE_ASSETS = {
   terrainDesert: "/assets/muse-square/terrain-desert.png",
   terrainSnow: "/assets/muse-square/terrain-snow.png",
 
-  // 2. 성채 · 주성 · 막사 · 방어물 (512×512, 앵커 y=0.825)
-  mainCastle: "/assets/muse-square/main-castle.png?v=2",
+  // 2. 저상형 성채 · 주성 · 관문 · 막사 · 망루 (v1.6.1, 512×512 1:1 정규화)
+  mainCastle: "/assets/hybrid-25d/main-castle.png?v=1.6.1",
+  mainCastleElite: "/assets/hybrid-25d/main-castle-lv3.png?v=1.6.1",
   relocationPlot2x2: "/assets/muse-square/relocation-plot-2x2.png",
-  chokepointFortress2x2: "/assets/muse-square/chokepoint-fortress-2x2.png",
-  cityLuoyang: "/assets/cities/city-luoyang-imperial.png",
-  cityBuff: "/assets/cities/city-buff-fortress.png",
-  cityStandard: "/assets/cities/city-standard-fortress.png",
-  castle: "/assets/muse-square/castle.png",
-  gate: "/assets/muse-square/gate.png",
+  chokepointFortress2x2: "/assets/hybrid-25d/keypoint-fort.png?v=1.6.1",
+  cityLuoyang: "/assets/hybrid-25d/imperial-capital.png?v=1.6.1",
+  cityBuff: "/assets/hybrid-25d/buff-fortress.png?v=1.6.1",
+  cityStandard: "/assets/hybrid-25d/regional-fortress.png?v=1.6.1",
+  castle: "/assets/hybrid-25d/regional-fortress.png?v=1.6.1",
+  gate: "/assets/hybrid-25d/season-gate.png?v=1.6.1",
   wall: "/assets/muse-square/wall.png",
-  beacon: "/assets/muse-square/beacon.png",
-  campTile: "/assets/muse-square/camp-tile.png",
+  beacon: "/assets/hybrid-25d/arrow-tower.png?v=1.6.1",
+  campTile: "/assets/hybrid-25d/player-fort.png?v=1.6.1",
   campConstruction: "/assets/muse-square/camp-construction.png",
   campDestroyed: "/assets/muse-square/camp-destroyed.png",
 
-  // 3. 자원지 · 촌락 · 수상 거점 (512×512, 앵커 y=0.825)
+  // 3. 커스텀 3티어 자원지 12종 (Lv.1~3 T1 / Lv.4~6 T2 / Lv.7~10 T3) · 촌락 · 수상 거점
+  grainT1: "/assets/hybrid-25d/grain-t1.png?v=1.6.1",
+  grainT2: "/assets/hybrid-25d/grain-t2.png?v=1.6.1",
+  grainT3: "/assets/hybrid-25d/grain-t3.png?v=1.6.1",
+  timberT1: "/assets/hybrid-25d/timber-t1.png?v=1.6.1",
+  timberT2: "/assets/hybrid-25d/timber-t2.png?v=1.6.1",
+  timberT3: "/assets/hybrid-25d/timber-t3.png?v=1.6.1",
+  ironT1: "/assets/hybrid-25d/iron-t1.png?v=1.6.1",
+  ironT2: "/assets/hybrid-25d/iron-t2.png?v=1.6.1",
+  ironT3: "/assets/hybrid-25d/iron-t3.png?v=1.6.1",
+  stoneT1: "/assets/hybrid-25d/stone-t1.png?v=1.6.1",
+  stoneT2: "/assets/hybrid-25d/stone-t2.png?v=1.6.1",
+  stoneT3: "/assets/hybrid-25d/stone-t3.png?v=1.6.1",
   village: "/assets/muse-square/village.png",
-  farm: "/assets/muse-square/farm.png?v=2",
-  resourceWood: "/assets/muse-square/resource-wood.png?v=2",
-  resourceIron: "/assets/muse-square/resource-iron.png?v=2",
-  resourceStone: "/assets/muse-square/resource-stone.png",
+  farm: "/assets/hybrid-25d/grain-t2.png?v=1.6.1",
+  resourceWood: "/assets/hybrid-25d/timber-t2.png?v=1.6.1",
+  resourceIron: "/assets/hybrid-25d/iron-t2.png?v=1.6.1",
+  resourceStone: "/assets/hybrid-25d/stone-t2.png?v=1.6.1",
   bridge: "/assets/muse-square/bridge.png",
   port: "/assets/muse-square/port.png",
 

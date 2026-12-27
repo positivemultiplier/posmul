@@ -14,6 +14,8 @@ import { getCheonhaS1Gates } from "@/domain/services/cheonha-s1-world.service";
 import { HexCoord, SQUARE_DIRECTIONS } from "@/domain/value-objects/hex-coord";
 import { computeZoomLodState } from "./map-zoom-lod";
 import {
+  LOW_PROFILE_ANCHOR_Y,
+  LOW_PROFILE_FILL_RATIO,
   MUSE_PROP_ANCHOR_X,
   MUSE_PROP_ANCHOR_Y,
   MUSE_SQUARE_ASSETS,
@@ -65,10 +67,25 @@ interface PendingPropSpawn {
   readonly tex: PIXI.Texture;
   readonly x: number;
   readonly groundY: number;
+  readonly anchorY?: number;
   readonly scaleX: number;
   readonly scaleY: number;
   readonly tint?: number;
 }
+
+/** 커스텀 3티어 자원지(Lv.1~10) 1:1 비율 단계별 스케일 */
+const RESOURCE_SCALE_BY_LEVEL: Readonly<Record<number, number>> = {
+  1: 0.58,
+  2: 0.63,
+  3: 0.68,
+  4: 0.74,
+  5: 0.80,
+  6: 0.86,
+  7: 0.92,
+  8: 0.96,
+  9: 1.00,
+  10: 1.04,
+};
 
 const TILE_SIZE = MAP_HEX_SIZE;
 const TILE_W = TILE_SIZE * 2;
@@ -167,6 +184,7 @@ const PIXI_MUSE_KEYS: ReadonlyArray<MuseSquareAssetKey> = [
   "terrainDesert",
   "terrainSnow",
   "mainCastle",
+  "mainCastleElite",
   "relocationPlot2x2",
   "chokepointFortress2x2",
   "cityLuoyang",
@@ -179,6 +197,18 @@ const PIXI_MUSE_KEYS: ReadonlyArray<MuseSquareAssetKey> = [
   "campTile",
   "campConstruction",
   "campDestroyed",
+  "grainT1",
+  "grainT2",
+  "grainT3",
+  "timberT1",
+  "timberT2",
+  "timberT3",
+  "ironT1",
+  "ironT2",
+  "ironT3",
+  "stoneT1",
+  "stoneT2",
+  "stoneT3",
   "village",
   "farm",
   "resourceWood",
@@ -445,7 +475,7 @@ export class PixiWorldEngine {
   private spawnOneProp(item: PendingPropSpawn): void {
     if (!this.layerProps) return;
     const sprite = this.propPool.acquire(item.tex);
-    sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
+    sprite.anchor.set(MUSE_PROP_ANCHOR_X, item.anchorY ?? MUSE_PROP_ANCHOR_Y);
     sprite.x = item.x;
     sprite.y = item.groundY;
     sprite.scale.set(item.scaleX, item.scaleY);
@@ -492,26 +522,60 @@ export class PixiWorldEngine {
   private resolveTerrainPropTexture(
     tile: HexTileEntity,
     riverKeySet: ReadonlySet<string>
-  ): { readonly tex: PIXI.Texture; readonly widthMult: number; readonly tint?: number } | null {
+  ): {
+    readonly tex: PIXI.Texture;
+    readonly widthMult: number;
+    readonly anchorY: number;
+    readonly groundOffsetRatio: number;
+    readonly tint?: number;
+  } | null {
     const terrain: TerrainType = tile.terrain;
+    const lv = Math.max(1, Math.min(10, tile.resourceLevel || 1));
+    const resWidthMult = RESOURCE_SCALE_BY_LEVEL[lv] ?? 0.74;
+    const resGroundOffset = lv <= 3 ? 0.22 : lv <= 6 ? 0.30 : 0.38;
+
     if (terrain === "FARM") {
-      const tex = tile.resourceLevel <= 3 && this.museTextures.village
-        ? this.museTextures.village
-        : this.museTextures.farm;
-      return tex ? { tex, widthMult: 0.78 } : null;
+      const tex =
+        lv <= 3
+          ? this.museTextures.grainT1 ?? this.museTextures.farm
+          : lv <= 6
+            ? this.museTextures.grainT2 ?? this.museTextures.farm
+            : this.museTextures.grainT3 ?? this.museTextures.farm;
+      return tex
+        ? { tex, widthMult: resWidthMult, anchorY: LOW_PROFILE_ANCHOR_Y.resource, groundOffsetRatio: resGroundOffset }
+        : null;
     }
     if (terrain === "FOREST") {
-      const tex = this.museTextures.resourceWood;
-      return tex ? { tex, widthMult: 0.80 } : null;
+      const tex =
+        lv <= 3
+          ? this.museTextures.timberT1 ?? this.museTextures.resourceWood
+          : lv <= 6
+            ? this.museTextures.timberT2 ?? this.museTextures.resourceWood
+            : this.museTextures.timberT3 ?? this.museTextures.resourceWood;
+      return tex
+        ? { tex, widthMult: resWidthMult, anchorY: LOW_PROFILE_ANCHOR_Y.resource, groundOffsetRatio: resGroundOffset }
+        : null;
     }
     if (terrain === "IRON") {
-      const tex = this.museTextures.resourceIron;
-      return tex ? { tex, widthMult: 0.76 } : null;
+      const tex =
+        lv <= 3
+          ? this.museTextures.ironT1 ?? this.museTextures.resourceIron
+          : lv <= 6
+            ? this.museTextures.ironT2 ?? this.museTextures.resourceIron
+            : this.museTextures.ironT3 ?? this.museTextures.resourceIron;
+      return tex
+        ? { tex, widthMult: resWidthMult, anchorY: LOW_PROFILE_ANCHOR_Y.resource, groundOffsetRatio: resGroundOffset }
+        : null;
     }
     if (terrain === "QUARRY") {
-      const tex = this.museTextures.resourceStone ?? this.museTextures.resourceIron;
+      const tex =
+        lv <= 3
+          ? this.museTextures.stoneT1 ?? this.museTextures.resourceStone
+          : lv <= 6
+            ? this.museTextures.stoneT2 ?? this.museTextures.resourceStone
+            : this.museTextures.stoneT3 ?? this.museTextures.resourceStone;
       return tex
-        ? { tex, widthMult: 0.78, ...(this.museTextures.resourceStone ? {} : { tint: 0xd6d3d1 }) }
+        ? { tex, widthMult: resWidthMult, anchorY: LOW_PROFILE_ANCHOR_Y.resource, groundOffsetRatio: resGroundOffset }
         : null;
     }
     if (terrain === "PASS") {
@@ -519,15 +583,22 @@ export class PixiWorldEngine {
         .neighbors()
         .some((n) => riverKeySet.has(n.key()));
       const tex = nearRiver
-        ? this.museTextures.bridge ?? this.museTextures.port ?? this.museTextures.chokepointFortress2x2 ?? this.museTextures.gate
-        : this.museTextures.chokepointFortress2x2 ?? this.museTextures.gate;
-      return tex ? { tex, widthMult: nearRiver ? 0.86 : 1.18 } : null;
+        ? this.museTextures.bridge ?? this.museTextures.port ?? this.museTextures.gate ?? this.museTextures.chokepointFortress2x2
+        : this.museTextures.gate ?? this.museTextures.chokepointFortress2x2;
+      return tex
+        ? {
+            tex,
+            widthMult: nearRiver ? 0.92 : 1.0 * LOW_PROFILE_FILL_RATIO,
+            anchorY: nearRiver ? MUSE_PROP_ANCHOR_Y : LOW_PROFILE_ANCHOR_Y.gate,
+            groundOffsetRatio: nearRiver ? 0.34 : 0.5,
+          }
+        : null;
     }
     if (terrain === "MOUNTAIN") {
       const tex = this.museTextures.terrainMountain;
       if (tex) {
         const sizeJitter = 0.94 + (((tile.q * 11 + tile.r * 17) & 3) * 0.05);
-        return { tex, widthMult: sizeJitter };
+        return { tex, widthMult: sizeJitter, anchorY: MUSE_PROP_ANCHOR_Y, groundOffsetRatio: 0.32 };
       }
     }
     return null;
@@ -762,17 +833,17 @@ export class PixiWorldEngine {
       const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
       const hash = Math.abs(tile.q * 31 + tile.r * 17);
       const lv = Math.max(1, Math.min(10, tile.resourceLevel || 1));
-      const levelScaleMult = 0.94 + (lv - 1) * 0.006;
-      const drawW = Math.min(TILE_W * 0.88, TILE_W * resolved.widthMult * levelScaleMult);
+      // 1:1 스프라이트 비율 엄격 유지 (가로=세로 동일 스케일, 타일 풋프린트 정밀 밀착)
+      const drawW = TILE_W * resolved.widthMult;
       const scale = drawW / resolved.tex.width;
-      // 인공 그림자 없이 다이아몬드 타일 중앙 바닥에 심플하게 딱 밀착 배치
-      const groundY = y + TILE_H * 0.32;
+      const groundY = y + TILE_H * resolved.groundOffsetRatio;
 
       propSigParts.push(`${tile.q},${tile.r},${tile.terrain},${lv}`);
       pendingProps.push({
         tex: resolved.tex,
         x,
         groundY,
+        anchorY: resolved.anchorY,
         scaleX: scale * (tile.terrain === "PASS" ? 1 : hash % 2 === 0 ? 1 : -1),
         scaleY: scale,
         tint: resolved.tint,
@@ -846,29 +917,53 @@ export class PixiWorldEngine {
         fg.poly(auraVerts, true).stroke({ width: 2.4, color: coreColor, alpha: 0.94 });
       }
 
-      const tex =
-        city.tier === 1 || isCoreCity || radius >= 2
-          ? this.museTextures.cityLuoyang ?? this.museTextures.mainCastle
-          : isBuffCity
-            ? this.museTextures.cityBuff ?? this.museTextures.castle ?? this.museTextures.mainCastle
-            : this.museTextures.cityStandard ?? this.museTextures.castle ?? this.museTextures.mainCastle;
+      const isImperial = city.tier === 1 || isCoreCity || radius >= 2;
+      const tex = isImperial
+        ? this.museTextures.cityLuoyang ?? this.museTextures.mainCastle
+        : isBuffCity
+          ? this.museTextures.cityBuff ?? this.museTextures.castle ?? this.museTextures.mainCastle
+          : this.museTextures.cityStandard ?? this.museTextures.castle ?? this.museTextures.mainCastle;
       if (tex) {
-        // 5×5(폭 5.0·남쪽 끝 +2.5H) / 3×3(폭 3.0·남쪽 끝 +1.5H) 성벽 내측에 정확히 착지
-        const spanTiles = radius >= 2 ? 4.35 : isBuffCity ? 2.68 : 2.58;
-        const anchorY = y + TILE_H * (radius >= 2 ? 2.38 : 1.42);
+        // 저상형 v1.6.1: 5×5(남쪽 꼭짓점 +2.5H) / 3×3(남쪽 꼭짓점 +1.5H) 1:1 비율 486px→100% 정밀 밀착
+        const footprintTiles = radius >= 2 ? 5.0 : 3.0;
+        const spanTiles = footprintTiles * LOW_PROFILE_FILL_RATIO;
+        const groundY = y + TILE_H * (footprintTiles * 0.5);
+        const spriteAnchorY = isImperial
+          ? LOW_PROFILE_ANCHOR_Y.imperialCapital
+          : LOW_PROFILE_ANCHOR_Y.city;
 
         const sprite = this.structurePool.acquire(tex);
-        sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
+        sprite.anchor.set(MUSE_PROP_ANCHOR_X, spriteAnchorY);
         sprite.x = x;
-        sprite.y = anchorY;
+        sprite.y = groundY;
         const scale = (TILE_W * spanTiles) / tex.width;
         sprite.scale.set(scale, scale);
         this.layerStructures.addChild(sprite);
       }
     }
 
-    // #2 유저/AI 주성(2×2 = 4타일) — 중심 (homeQ + 0.5, homeR + 0.5)에 main-castle.png 배치 + 텍스처 폴백 그래픽 보장!
-    const homeTex = this.museTextures.mainCastle ?? this.museTextures.castle ?? null;
+    // 6-1. 천하결전 S1 9대 관문(호로관·동관·맹진·관도 등) 저상형 season-gate.png 1:1 비율 배치
+    const isCheonhaS1 = cities.some((c) => c.code.startsWith("S1_LV"));
+    const gateTex = this.museTextures.gate ?? this.museTextures.chokepointFortress2x2 ?? null;
+    if (isCheonhaS1 && gateTex && gateTex.width > 0) {
+      const gates = [...getCheonhaS1Gates()].sort((a, b) => a.q + a.r - (b.q + b.r) || a.q - b.q);
+      for (const gate of gates) {
+        const { x, y } = new HexCoord(gate.q, gate.r).toPixel(TILE_SIZE);
+        const spanTiles = 2.0 * LOW_PROFILE_FILL_RATIO;
+        const groundY = y + TILE_H * 1.0;
+        const sprite = this.structurePool.acquire(gateTex);
+        sprite.anchor.set(MUSE_PROP_ANCHOR_X, LOW_PROFILE_ANCHOR_Y.gate);
+        sprite.x = x;
+        sprite.y = groundY;
+        const scale = (TILE_W * spanTiles) / gateTex.width;
+        sprite.scale.set(scale, scale);
+        this.layerStructures.addChild(sprite);
+      }
+    }
+
+    // #2 유저/AI 주성(2×2 = 4타일) — 중심 (homeQ + 0.5, homeR + 0.5)에 저상형 main-castle.png 1:1 비율 정밀 착지
+    const defaultHomeTex = this.museTextures.mainCastle ?? this.museTextures.castle ?? null;
+    const eliteHomeTex = this.museTextures.mainCastleElite ?? defaultHomeTex;
     const sortedPlayers = [...players].sort(
       (a, b) => a.homeQ + a.homeR - (b.homeQ + b.homeR) || a.homeQ - b.homeQ
     );
@@ -903,8 +998,8 @@ export class PixiWorldEngine {
         kind: "HOME_CASTLE",
       });
 
-      // 2×2 다이아몬드(폭 2.0·남쪽 꼭짓점 cy + 1.0H)에 정확히 착지 — 인접 타일 침범 0px
-      const homeAnchorY = cy + TILE_H * 0.98;
+      // 저상형 v1.6.1 2×2 다이아몬드(폭 2.0·남쪽 꼭짓점 cy + 1.0H)에 486px→100% 정확히 착지 — 인접 타일 침범 0px
+      const homeGroundY = cy + TILE_H * 1.0;
 
       // #1 내 주성 건물 스프라이트는 2D 최상단 오버레이(Pass 2.5)에서 2×2 다이아몬드 중앙에 정확히 착지!
       if (p.id === myPlayerId) {
@@ -915,12 +1010,13 @@ export class PixiWorldEngine {
         continue;
       }
 
+      const homeTex = (p.buildings?.hall ?? 1) >= 6 ? eliteHomeTex : defaultHomeTex;
       if (homeTex && homeTex.width > 0) {
         const sprite = this.structurePool.acquire(homeTex);
-        sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
+        sprite.anchor.set(MUSE_PROP_ANCHOR_X, LOW_PROFILE_ANCHOR_Y.mainCastle);
         sprite.x = cx;
-        sprite.y = homeAnchorY;
-        const scale = (TILE_W * 2.02) / homeTex.width;
+        sprite.y = homeGroundY;
+        const scale = (TILE_W * 2.0 * LOW_PROFILE_FILL_RATIO) / homeTex.width;
         sprite.scale.set(scale, scale);
         if (p.factionType === "AI") {
           sprite.tint = p.aiTier === "L2_WARLORD" ? 0xfde68a : 0xe9d5ff;
@@ -945,7 +1041,7 @@ export class PixiWorldEngine {
       }
     }
 
-    // 야전 축성물 (FORT→camp-tile, WATCHTOWER→beacon, BARRICADE→wall, TUNTIAN→village)
+    // 야전 축성물 (FORT→저상형 player-fort, WATCHTOWER→저상형 arrow-tower, BARRICADE→wall, TUNTIAN→village)
     for (const tile of sortedTiles) {
       if (tile.cityId || allReservedKeys.has(`${tile.q},${tile.r}`)) continue;
       const bt = tile.buildingType;
@@ -962,13 +1058,25 @@ export class PixiWorldEngine {
       if (!tex) continue;
 
       const { x, y } = new HexCoord(tile.q, tile.r).toPixel(TILE_SIZE);
-      const span = bt === "FORT" ? 0.62 : bt === "WATCHTOWER" ? 0.54 : 0.54;
-      const anchorY = y + TILE_H * 0.26;
+      const isLowProfileFort = bt === "FORT" || bt === "WATCHTOWER";
+      const span =
+        bt === "FORT"
+          ? 1.0 * LOW_PROFILE_FILL_RATIO
+          : bt === "WATCHTOWER"
+            ? 0.94 * LOW_PROFILE_FILL_RATIO
+            : 0.62;
+      const groundY = y + TILE_H * (isLowProfileFort ? 0.5 : 0.28);
+      const spriteAnchorY =
+        bt === "FORT"
+          ? LOW_PROFILE_ANCHOR_Y.fort
+          : bt === "WATCHTOWER"
+            ? LOW_PROFILE_ANCHOR_Y.arrowTower
+            : MUSE_PROP_ANCHOR_Y;
 
       const sprite = this.structurePool.acquire(tex);
-      sprite.anchor.set(MUSE_PROP_ANCHOR_X, MUSE_PROP_ANCHOR_Y);
+      sprite.anchor.set(MUSE_PROP_ANCHOR_X, spriteAnchorY);
       sprite.x = x;
-      sprite.y = anchorY;
+      sprite.y = groundY;
       const scale = (TILE_W * span) / tex.width;
       sprite.scale.set(scale, scale);
       this.layerStructures.addChild(sprite);

@@ -19,7 +19,12 @@ import {
   type CastleExtraLevels,
 } from "@/domain/services/castle-buildings-policy";
 import { HexCoord, SQUARE_DIRECTIONS } from "@/domain/value-objects/hex-coord";
-import { MUSE_PROP_ANCHOR_Y, MUSE_SQUARE_ASSETS } from "../assets/muse-square-assets";
+import {
+  LOW_PROFILE_ANCHOR_Y,
+  LOW_PROFILE_FILL_RATIO,
+  MUSE_PROP_ANCHOR_Y,
+  MUSE_SQUARE_ASSETS,
+} from "../assets/muse-square-assets";
 import { drawAllianceRallyMarkers, drawWorldBossMarkers } from "./boss-rally-overlay";
 import { drawWorldCityLabels } from "./city-label-overlay";
 import {
@@ -85,9 +90,14 @@ function getCachedPortrait(url: string | null | undefined): HTMLImageElement | n
   return null;
 }
 
-/** #1 내 주성 건물 스프라이트 (2D 캔버스 직접 렌더링 — WebGL 리빌드/레이어 누락 원천 차단!) */
-function getCachedHomeCastleSprite(): HTMLImageElement | null {
+/** #1 내 주성 건물 스프라이트 (2D 캔버스 직접 렌더링 — v1.6.1 저상형 1:1 비율 적용) */
+function getCachedHomeCastleSprite(hallLevel?: number): HTMLImageElement | null {
+  const primaryUrl =
+    (hallLevel ?? 1) >= 6
+      ? MUSE_SQUARE_ASSETS.mainCastleElite
+      : MUSE_SQUARE_ASSETS.mainCastle;
   return (
+    getCachedPortrait(primaryUrl) ??
     getCachedPortrait(MUSE_SQUARE_ASSETS.mainCastle) ??
     getCachedPortrait(MUSE_SQUARE_ASSETS.castle)
   );
@@ -661,17 +671,17 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const hx = (p0.x + p1.x) * 0.5;
       const hy = (p0.y + p1.y) * 0.5;
       if (hx >= minX && hx <= maxX && hy >= minY && hy <= maxY) {
-        // 2×2 다이아몬드(폭 176px, 중심 hy, 남쪽 꼭짓점 hy+44px) 정중앙에 main-castle.png 정확히 착지 (인접 타일 침범 0px)
-        const drawSize = HEX_SIZE * 2 * 2.02;
-        const homeAnchorY = hy + HEX_SIZE * 0.98;
-        const homeImg = getCachedHomeCastleSprite();
+        // 저상형 v1.6.1 2×2 다이아몬드(폭 176px, 중심 hy, 남쪽 꼭짓점 hy+44px) 정중앙에 1:1 비율 정밀 착지 (486px→100%, 침범 0px)
+        const drawSize = HEX_SIZE * 2 * 2.0 * LOW_PROFILE_FILL_RATIO;
+        const homeAnchorY = hy + HEX_SIZE * 1.0;
+        const homeImg = getCachedHomeCastleSprite(me.buildings?.hall);
         ctx.save();
         ctx.globalAlpha = zoomLod.propDetailAlpha;
         if (homeImg) {
           ctx.drawImage(
             homeImg,
             hx - drawSize / 2,
-            homeAnchorY - drawSize * MUSE_PROP_ANCHOR_Y,
+            homeAnchorY - drawSize * LOW_PROFILE_ANCHOR_Y.mainCastle,
             drawSize,
             drawSize
           );
