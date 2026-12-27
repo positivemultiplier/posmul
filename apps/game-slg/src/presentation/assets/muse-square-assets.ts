@@ -33,8 +33,8 @@ export const MUSE_SQUARE_ASSETS = {
   terrainDesert: "/assets/muse-square/terrain-desert.png",
   terrainSnow: "/assets/muse-square/terrain-snow.png",
 
-  // 2. 저상형 성채 · 주성 · 관문 · 막사 · 망루 (v1.6.4, 전 종 45° 2:1 다이아몬드 실측 검증 완료)
-  mainCastle: "/assets/hybrid-25d/main-castle-lv3.png?v=1.6.2",
+  // 2. 저상형 성채 · 주성 · 관문 · 막사 · 망루 (v1.7.0, 전용 45° 2:1 다이아몬드 전 종 실측 검증 완료)
+  mainCastle: "/assets/hybrid-25d/main-castle.png?v=1.7.0",
   mainCastleElite: "/assets/hybrid-25d/main-castle-lv3.png?v=1.6.2",
   relocationPlot2x2: "/assets/muse-square/relocation-plot-2x2.png",
   chokepointFortress2x2: "/assets/hybrid-25d/keypoint-fort.png?v=1.6.1",
@@ -45,7 +45,7 @@ export const MUSE_SQUARE_ASSETS = {
   gate: "/assets/hybrid-25d/season-gate.png?v=1.6.1",
   wall: "/assets/muse-square/wall.png",
   beacon: "/assets/hybrid-25d/arrow-tower.png?v=1.6.1",
-  campTile: "/assets/hybrid-25d/keypoint-fort.png?v=1.6.1",
+  campTile: "/assets/hybrid-25d/player-fort.png?v=1.7.0",
   campConstruction: "/assets/muse-square/camp-construction.png",
   campDestroyed: "/assets/muse-square/camp-destroyed.png",
 
