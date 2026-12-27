@@ -982,6 +982,243 @@ export function guestQuickRefillSquad(
   };
 }
 
+export interface SmartRefillPreview {
+  readonly canRefit: boolean;
+  readonly need: number;
+  readonly fromWounded: number;
+  readonly fromReserve: number;
+  readonly fromRecruit: number;
+  readonly totalAdded: number;
+  readonly afterTroops: number;
+  readonly foodCost: number;
+  readonly woodCost: number;
+  readonly ironCost: number;
+}
+
+/** 《삼국지: 천하결전》 원클릭 스마트 만충 사전 계산 (부상병 우선 치료 → 예비병 투입 → 부족분 즉시 징병) */
+export function previewSmartRefillSquad(
+  snapshot: WorldSnapshotDto,
+  squadId: string,
+  options?: { readonly allowAutoRecruit?: boolean; readonly allowHealWounded?: boolean }
+): SmartRefillPreview {
+  const allowAutoRecruit = options?.allowAutoRecruit ?? true;
+  const allowHealWounded = options?.allowHealWounded ?? true;
+  const rawPlayer = snapshot.myPlayer;
+  const squad = snapshot.mySquads.find((s) => s.id === squadId);
+  if (!rawPlayer || !squad) {
+    return {
+      canRefit: false,
+      need: 0,
+      fromWounded: 0,
+      fromReserve: 0,
+      fromRecruit: 0,
+      totalAdded: 0,
+      afterTroops: squad?.troopsCount ?? 0,
+      foodCost: 0,
+      woodCost: 0,
+      ironCost: 0,
+    };
+  }
+  const canRefit = canSquadRefitAtCurrentPosition(snapshot, squad);
+  const need = Math.max(0, squad.maxTroops - squad.troopsCount);
+  if (!canRefit || need <= 0) {
+    return {
+      canRefit,
+      need,
+      fromWounded: 0,
+      fromReserve: 0,
+      fromRecruit: 0,
+      totalAdded: 0,
+      afterTroops: squad.troopsCount,
+      foodCost: 0,
+      woodCost: 0,
+      ironCost: 0,
+    };
+  }
+
+  const player = syncGuestPlayerResources(rawPlayer);
+  let remaining = need;
+  let foodAvail = player.resources.food;
+  let woodAvail = player.resources.wood;
+  let ironAvail = player.resources.iron;
+  let foodCost = 0;
+  let woodCost = 0;
+  let ironCost = 0;
+
+  // 1) 예비병 무료 즉시 투입 우선
+  const fromReserve = Math.min(remaining, Math.max(0, player.reserveTroops));
+  remaining -= fromReserve;
+
+  // 2) 부상병 저비용 치료 후 즉시 투입 (식량만 소모)
+  let fromWounded = 0;
+  if (remaining > 0 && allowHealWounded && (player.woundedTroops ?? 0) > 0) {
+    const maxWoundedCandidates = Math.min(remaining, player.woundedTroops);
+    // getHealWoundedFoodCost(n)은 단조증가 → 이분 탐색으로 감당 가능한 최대 치료 인원 계산
+    let lo = 0;
+    let hi = maxWoundedCandidates;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (getHealWoundedFoodCost(mid) <= foodAvail) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    fromWounded = lo;
+    if (fromWounded > 0) {
+      const healFood = getHealWoundedFoodCost(fromWounded);
+      foodAvail -= healFood;
+      foodCost += healFood;
+      remaining -= fromWounded;
+    }
+  }
+
+  // 3) 남은 부족분 즉시 징병 후 부대에 바로 편입 (식량 2 · 목재 1.2 · 철광 1.2 / 1명)
+  let fromRecruit = 0;
+  if (remaining > 0 && allowAutoRecruit) {
+    const maxByFood = Math.floor(foodAvail / 2);
+    const maxByWood = Math.floor(woodAvail / 1.2);
+    const maxByIron = Math.floor(ironAvail / 1.2);
+    const maxAffordable = Math.max(0, Math.min(remaining, maxByFood, maxByWood, maxByIron));
+    // 반올림 오차 방지 검증
+    let recruitAmt = maxAffordable;
+    while (
+      recruitAmt > 0 &&
+      (recruitAmt * 2 > foodAvail ||
+        Math.round(recruitAmt * 1.2) > woodAvail ||
+        Math.round(recruitAmt * 1.2) > ironAvail)
+    ) {
+      recruitAmt -= 1;
+    }
+    fromRecruit = recruitAmt;
+    if (fromRecruit > 0) {
+      const rFood = fromRecruit * 2;
+      const rWood = Math.round(fromRecruit * 1.2);
+      const rIron = Math.round(fromRecruit * 1.2);
+      foodCost += rFood;
+      woodCost += rWood;
+      ironCost += rIron;
+    }
+  }
+
+  const totalAdded = fromReserve + fromWounded + fromRecruit;
+  return {
+    canRefit: true,
+    need,
+    fromWounded,
+    fromReserve,
+    fromRecruit,
+    totalAdded,
+    afterTroops: squad.troopsCount + totalAdded,
+    foodCost,
+    woodCost,
+    ironCost,
+  };
+}
+
+/** 《삼국지: 천하결전》 원클릭 스마트 만충 실행 (예비병 → 부상병 치료 → 부족분 즉시 징병을 1회 클릭으로 일괄 처리) */
+export function guestSmartRefillSquad(
+  snapshot: WorldSnapshotDto,
+  squadId: string,
+  options?: { readonly allowAutoRecruit?: boolean; readonly allowHealWounded?: boolean }
+):
+  | {
+      readonly ok: true;
+      readonly snapshot: WorldSnapshotDto;
+      readonly preview: SmartRefillPreview;
+      readonly message: string;
+    }
+  | { readonly ok: false; readonly error: string } {
+  const rawPlayer = snapshot.myPlayer;
+  if (!rawPlayer) return { ok: false, error: "플레이어 정보가 없습니다." };
+  const squad = snapshot.mySquads.find((s) => s.id === squadId);
+  if (!squad) return { ok: false, error: "부대를 찾을 수 없습니다." };
+  if (!canSquadRefitAtCurrentPosition(snapshot, squad)) {
+    return { ok: false, error: "병력 보충은 본성 또는 [전진 막사]에서만 가능합니다." };
+  }
+  const preview = previewSmartRefillSquad(snapshot, squadId, options);
+  if (preview.need <= 0) {
+    return { ok: false, error: `${squad.name}은(는) 이미 만충(${squad.troopsCount}/${squad.maxTroops}) 상태입니다.` };
+  }
+  if (preview.totalAdded <= 0) {
+    return { ok: false, error: "예비병과 징병 자원이 모두 부족합니다." };
+  }
+
+  const player = syncGuestPlayerResources(rawPlayer);
+  const nextPlayer: PlayerEntity = {
+    ...player,
+    reserveTroops: Math.max(0, player.reserveTroops - preview.fromReserve),
+    woundedTroops: Math.max(0, (player.woundedTroops ?? 0) - preview.fromWounded),
+    resources: {
+      ...player.resources,
+      food: Math.max(0, player.resources.food - preview.foodCost),
+      wood: Math.max(0, player.resources.wood - preview.woodCost),
+      iron: Math.max(0, player.resources.iron - preview.ironCost),
+    },
+  };
+  const nextSquads = snapshot.mySquads.map((s) =>
+    s.id === squadId ? { ...s, troopsCount: preview.afterTroops } : s
+  );
+  const parts: string[] = [];
+  if (preview.fromReserve > 0) parts.push(`예비병 ${preview.fromReserve.toLocaleString()}`);
+  if (preview.fromWounded > 0) parts.push(`치료 ${preview.fromWounded.toLocaleString()}`);
+  if (preview.fromRecruit > 0) parts.push(`즉시징병 ${preview.fromRecruit.toLocaleString()}`);
+
+  return {
+    ok: true,
+    preview,
+    snapshot: {
+      ...snapshot,
+      myPlayer: nextPlayer,
+      players: [...snapshot.players.filter((p) => p.id !== player.id), nextPlayer],
+      mySquads: nextSquads,
+    },
+    message: `⚡ ${squad.name} 원클릭 만충 +${preview.totalAdded.toLocaleString()}명 (${parts.join(" · ")}) → ${preview.afterTroops.toLocaleString()}/${squad.maxTroops.toLocaleString()}`,
+  };
+}
+
+/** 《삼국지: 천하결전》 본성·막사 대기 전 부대 일괄 만충 (1클릭) */
+export function guestRefillAllIdleSquads(
+  snapshot: WorldSnapshotDto,
+  options?: { readonly allowAutoRecruit?: boolean; readonly allowHealWounded?: boolean }
+):
+  | {
+      readonly ok: true;
+      readonly snapshot: WorldSnapshotDto;
+      readonly totalAdded: number;
+      readonly refilledCount: number;
+      readonly message: string;
+    }
+  | { readonly ok: false; readonly error: string } {
+  const ordered = [...snapshot.mySquads].sort((a, b) => a.slotIndex - b.slotIndex);
+  let current = snapshot;
+  let totalAdded = 0;
+  let refilledCount = 0;
+
+  for (const sq of ordered) {
+    if (sq.troopsCount >= sq.maxTroops) continue;
+    if (!canSquadRefitAtCurrentPosition(current, sq)) continue;
+    const res = guestSmartRefillSquad(current, sq.id, options);
+    if (res.ok) {
+      current = res.snapshot;
+      totalAdded += res.preview.totalAdded;
+      refilledCount += 1;
+    }
+  }
+
+  if (refilledCount === 0 || totalAdded <= 0) {
+    return { ok: false, error: "보충 가능한 대기 부대가 없거나 예비병·자원이 부족합니다." };
+  }
+
+  return {
+    ok: true,
+    snapshot: current,
+    totalAdded,
+    refilledCount,
+    message: `⚡ 전 부대 일괄 만충 완료! ${refilledCount}개 부대 총 +${totalAdded.toLocaleString()}명 보충`,
+  };
+}
+
 /** A-1 · A-2 · D-11 · Cycle 1-2: 게스트 목표 타일/성채 출진 (정통 연지·디딤돌 개척·영토 상한·단일 공식 행군 시간) */
 export function guestDispatchMarch(
   snapshot: WorldSnapshotDto,

@@ -183,6 +183,7 @@ interface GameModalLayerProps {
   readonly onClearCommandQueueDrafts?: () => void;
   readonly onStartCommandQueue?: (squadId: string) => void;
   readonly onRecruitTroops: (amount: number) => void;
+  readonly onRefillAllSquads?: () => void;
   readonly onHealWounded: (amount: number) => void;
   readonly onMarketTrade: (params: {
     sellType: "FOOD" | "WOOD" | "IRON" | "STONE";
@@ -319,6 +320,7 @@ export function GameModalLayer({
   onClearCommandQueueDrafts,
   onStartCommandQueue,
   onRecruitTroops,
+  onRefillAllSquads,
   onHealWounded,
   onMarketTrade,
   onRunExpedition,
@@ -451,6 +453,7 @@ export function GameModalLayer({
           onInstantFinishCastleUpgrade={onInstantFinishCastleUpgrade}
           onRecruitTroops={onRecruitTroops}
           onEmergencyDraft={sprint6.handleEmergencyDraft}
+          onRefillAllSquads={onRefillAllSquads}
           onHealWounded={onHealWounded}
           onMarketTrade={onMarketTrade}
           onRunExpedition={onRunExpedition}

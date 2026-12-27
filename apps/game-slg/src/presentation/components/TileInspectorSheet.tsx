@@ -142,7 +142,9 @@ interface TileInspectorSheetProps {
   readonly onCraftSiegeRam?: () => void;
   readonly capturingTile?: TileCaptureProgressEntity | null;
   readonly onAbortTileCapture?: (tileKey: string) => void;
-  /** Cycle 2-2: 출진 창 원클릭 병종 전환 · 병력 보충 · 즉시 징병 · 부상 치료 */
+  /** Cycle 2-2 & 천하결전 QoL: 출진 창 원클릭 병종 전환 · 스마트 만충 · 출진 시 자동 만충 토글 · 부상 치료 */
+  readonly autoRefillOnDispatch?: boolean;
+  readonly onToggleAutoRefillOnDispatch?: () => void;
   readonly onQuickChangeSquadTroop?: (squadId: string, troopType: TroopType) => void;
   readonly onQuickRefillSquad?: (squadId: string) => void;
   readonly onQuickRecruit300?: () => void;
@@ -186,7 +188,7 @@ export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   overrideHomeCoord = null, roadStepCount = 0, autoReplaceVictim = null,
   developedLandCount = 0, isLogisticsProfession = false, onDevelopLand,
-  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onClose,
+  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, autoRefillOnDispatch = true, onToggleAutoRefillOnDispatch, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onClose,
 }: TileInspectorSheetProps) {
   const captureNowMs = useSharedNowMs(500, Boolean(capturingTile));
   const dispatchableSquads = mySquads.filter(
@@ -1255,24 +1257,40 @@ export function TileInspectorSheet({
                       </div>
                     )}
                     <div className="flex flex-wrap items-center gap-1">
-                      {activeSquad.troopsCount < activeSquad.maxTroops && myPlayer.reserveTroops > 0 && onQuickRefillSquad && (
+                      {onToggleAutoRefillOnDispatch && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            onToggleAutoRefillOnDispatch();
+                          }}
+                          className={`rounded-[2px] border px-2 py-1 text-[10px] font-black transition ${
+                            autoRefillOnDispatch
+                              ? "border-emerald-400/80 bg-emerald-950/75 text-emerald-200"
+                              : "border-slate-600 bg-slate-900/80 text-slate-300"
+                          }`}
+                        >
+                          {autoRefillOnDispatch ? "⚡ 자동 만충 ON" : "자동 만충 OFF"}
+                        </button>
+                      )}
+                      {activeSquad.troopsCount < activeSquad.maxTroops && onQuickRefillSquad && (
                         <button
                           type="button"
                           disabled={isPending}
                           onClick={() => onQuickRefillSquad(activeSquad.id)}
-                          className="flex-1 rounded-[2px] border border-emerald-400/70 bg-emerald-950/65 px-2 py-1 text-[10px] font-black text-emerald-200 hover:bg-emerald-900/70"
+                          className="flex-1 rounded-[2px] border border-amber-300/75 bg-amber-950/70 px-2 py-1 text-[10px] font-black text-amber-100 hover:bg-amber-900/80 disabled:opacity-45"
                         >
-                          +병력 만충 ({activeSquad.troopsCount}→{Math.min(activeSquad.maxTroops, activeSquad.troopsCount + myPlayer.reserveTroops)})
+                          ⚡ 원클릭 만충 (+{(activeSquad.maxTroops - activeSquad.troopsCount).toLocaleString()}명)
                         </button>
                       )}
-                      {activeSquad.troopsCount < activeSquad.maxTroops && myPlayer.reserveTroops <= 0 && onQuickRecruit300 && (
+                      {activeSquad.troopsCount < activeSquad.maxTroops && !onQuickRefillSquad && onQuickRecruit300 && (
                         <button
                           type="button"
                           disabled={isPending}
                           onClick={onQuickRecruit300}
                           className="flex-1 rounded-[2px] border border-amber-400/70 bg-amber-950/65 px-2 py-1 text-[10px] font-black text-amber-200 hover:bg-amber-900/70"
                         >
-                          +즉시 징병 300 (🌾450·🪵300)
+                          +즉시 징병 300
                         </button>
                       )}
                       {myPlayer.woundedTroops > 0 && onQuickHealWounded && (

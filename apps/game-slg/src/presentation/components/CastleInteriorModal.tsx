@@ -91,6 +91,7 @@ interface CastleInteriorModalProps {
   readonly onInstantFinishCastleUpgrade?: () => void;
   readonly onRecruitTroops: (amount: number) => void;
   readonly onEmergencyDraft?: () => void;
+  readonly onRefillAllSquads?: () => void;
   readonly onHealWounded: (amount: number) => void;
   readonly onMarketTrade: (params: { sellType: "FOOD" | "WOOD" | "IRON" | "STONE"; buyType: "FOOD" | "WOOD" | "IRON" | "STONE"; sellAmount: number }) => void;
   readonly onRunExpedition: () => void;
@@ -133,7 +134,7 @@ export function CastleInteriorModal({
   season, player, squads = [], activeMarches = [], activeExpedition = null, generals = [], equipments = [], isPending, defaultTab = "CASTLE", lastExpedition,
   castleExtraLevels = { academy: 1, market: 1 }, activeCastleUpgrade = null,
   innerLandLevels = DEFAULT_INNER_LAND_LEVELS, innerLandTypes = DEFAULT_INNER_LAND_TYPES, tuntianUsed = 0, onBattleInnerLand, onExecuteInnerLandTuntian, onConvertInnerLand,
-  onUpgradeBuilding, onStartCastleSixUpgrade, onInstantFinishCastleUpgrade, onRecruitTroops, onEmergencyDraft, onHealWounded, onMarketTrade, onRunExpedition,
+  onUpgradeBuilding, onStartCastleSixUpgrade, onInstantFinishCastleUpgrade, onRecruitTroops, onEmergencyDraft, onRefillAllSquads, onHealWounded, onMarketTrade, onRunExpedition,
   onSetPolicy, onCollectTax, onAssignOfficer, onResearchAcademy, onForgeOrEnhance, onOpenRelocation, onOpenSquadBarracks, onOpenBattleReports, onClose: _onClose,
 }: CastleInteriorModalProps) {
   const [tab, setTab] = useState<"CASTLE" | "INNER_LAND" | "OFFICERS" | "ACADEMY" | "FORGE" | "MARKET" | "POLICY">(defaultTab);
@@ -998,6 +999,20 @@ export function CastleInteriorModal({
                       className="tactics-btn-gold rounded px-2 py-1 text-[11px] font-black disabled:opacity-45"
                     >
                       동원
+                    </button>
+                  )}
+                  {onRefillAllSquads && squads.some((s) => s.status === "IDLE" && s.troopsCount < s.maxTroops) && (
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={() => {
+                        soundEngine.playClick();
+                        onRefillAllSquads();
+                      }}
+                      title="대기 중인 모든 부대를 예비병·치료·즉시징병으로 한 번에 만충"
+                      className="rounded border border-amber-300/80 bg-amber-950/80 px-2.5 py-1 text-[11px] font-black text-amber-100 hover:bg-amber-900/90 disabled:opacity-45"
+                    >
+                      ⚡ 전 부대 만충
                     </button>
                   )}
                 </div>

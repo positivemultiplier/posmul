@@ -43,7 +43,8 @@ import {
   getTileProsperityBonus,
   resolveAnyTileGarrisonProfile,
 } from "@/domain/services/tile-defender-tiers";
-import { TROOP_LABELS, TROOP_SPEED_FACTOR } from "@/domain/value-objects/troop-type";
+import { getHealWoundedFoodCost } from "@/domain/services/morale-and-wounded";
+import { TROOP_LABELS, TROOP_SPEED_FACTOR, type TroopType } from "@/domain/value-objects/troop-type";
 import {
   evaluateSupplyLineEffect,
   rankSquadsForTarget,
@@ -76,6 +77,10 @@ interface EmptyTileQuickOverlayProps {
   readonly autoRoadStepCount?: number;
   readonly plotCooldownLabel?: string | null;
   readonly hybridSupplyDistance?: number | null;
+  readonly autoRefillOnDispatch?: boolean;
+  readonly onToggleAutoRefillOnDispatch?: () => void;
+  readonly onQuickRefillSquad?: (squadId: string) => void;
+  readonly onQuickChangeSquadTroop?: (squadId: string, troopType: TroopType) => void;
   readonly onOccupyTile: (squadId: string, q: number, r: number) => void;
   readonly onMarchTile: (squadId: string, q: number, r: number) => void;
   readonly onStartAutoPave?: (squadId: string, q: number, r: number) => void;
@@ -107,6 +112,10 @@ export function EmptyTileQuickOverlay({
   autoRoadStepCount = 0,
   plotCooldownLabel = null,
   hybridSupplyDistance = null,
+  autoRefillOnDispatch = true,
+  onToggleAutoRefillOnDispatch,
+  onQuickRefillSquad,
+  onQuickChangeSquadTroop,
   onOccupyTile,
   onMarchTile,
   onStartAutoPave,
@@ -219,9 +228,54 @@ export function EmptyTileQuickOverlay({
       Math.abs(tile.q - activeSquad.currentQ) + Math.abs(tile.r - activeSquad.currentR)
     );
     const morale = calculateMarchMorale(dist, false);
+    const canAutoRefillNow = Boolean(
+      autoRefillOnDispatch &&
+        myPlayer &&
+        activeSquad.status === "IDLE" &&
+        activeSquad.maxTroops > activeSquad.troopsCount
+    );
+    let projectedAdded = 0;
+    if (canAutoRefillNow && myPlayer) {
+      let rem = activeSquad.maxTroops - activeSquad.troopsCount;
+      const fromRes = Math.min(rem, Math.max(0, myPlayer.reserveTroops));
+      rem -= fromRes;
+      projectedAdded += fromRes;
+      let foodLeft = myPlayer.resources.food;
+      if (rem > 0 && (myPlayer.woundedTroops ?? 0) > 0) {
+        const maxW = Math.min(rem, myPlayer.woundedTroops);
+        let lo = 0;
+        let hi = maxW;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          if (getHealWoundedFoodCost(mid) <= foodLeft) lo = mid;
+          else hi = mid - 1;
+        }
+        if (lo > 0) {
+          foodLeft -= getHealWoundedFoodCost(lo);
+          rem -= lo;
+          projectedAdded += lo;
+        }
+      }
+      if (rem > 0) {
+        const maxRec = Math.max(
+          0,
+          Math.min(
+            rem,
+            Math.floor(foodLeft / 2),
+            Math.floor(myPlayer.resources.wood / 1.2),
+            Math.floor(myPlayer.resources.iron / 1.2)
+          )
+        );
+        projectedAdded += maxRec;
+      }
+    }
+    const effectiveSquad =
+      projectedAdded > 0
+        ? { ...activeSquad, troopsCount: activeSquad.troopsCount + projectedAdded }
+        : activeSquad;
     // 실제 전투(guest-local-engine.ts)와 동일한 estimateBattleOdds에 2.5D 보급권 사기 보정 반영
     const odds = estimateBattleOdds({
-      squad: activeSquad,
+      squad: effectiveSquad,
       squadGenerals,
       targetTile: tile,
       targetCity: null,
@@ -232,8 +286,8 @@ export function EmptyTileQuickOverlay({
     });
     const officialSupply = evaluateOfficialSupplyPenalty(arrivalSupply);
     const lowTroop = evaluateLowTroopsPenalty(
-      activeSquad.troopsCount,
-      Math.max(activeSquad.troopsCount, activeSquad.maxTroops || 3000)
+      effectiveSquad.troopsCount,
+      Math.max(effectiveSquad.troopsCount, effectiveSquad.maxTroops || 3000)
     );
     const supplyAdjustedAttack = Math.round(
       odds.effectiveAttackPower *
@@ -244,11 +298,11 @@ export function EmptyTileQuickOverlay({
     const effectiveDefTotal = Math.round(odds.effectiveDefenderPower * garrisonProfile.powerModifier) * garrisonSquads;
     const plans = predictMarchRoutePlans({
       distanceTiles: dist,
-      attackerTroops: activeSquad.troopsCount,
+      attackerTroops: effectiveSquad.troopsCount,
       effectiveAttackPower: supplyAdjustedAttack,
       defenderPower: effectiveDefTotal,
       onRoad: Boolean(tile.isRoad),
-      troopSpeedFactor: TROOP_SPEED_FACTOR[activeSquad.troopType] ?? 1.0,
+      troopSpeedFactor: TROOP_SPEED_FACTOR[effectiveSquad.troopType] ?? 1.0,
     });
     const ratio = supplyAdjustedAttack / Math.max(1, effectiveDefTotal);
     const recommendedTroops = Math.ceil(effectiveDefTotal * 1.15);
@@ -268,13 +322,15 @@ export function EmptyTileQuickOverlay({
       verdict,
       isWipeoutRisk,
       recommendedTroops,
+      projectedAdded,
+      projectedTroops: effectiveSquad.troopsCount,
       lossMin: plans.direct.expectedLossMin,
       lossMax: plans.direct.expectedLossMax,
       lossPctLabel: plans.direct.expectedLossPctLabel,
       officialSupply,
       lowTroop,
     };
-  }, [activeSquad, myGenerals, tile, garrisonSquads, supplyEffect.powerMultiplier, hybridSupplyDistance]);
+  }, [activeSquad, autoRefillOnDispatch, myGenerals, myPlayer, tile, garrisonSquads, supplyEffect.powerMultiplier, hybridSupplyDistance]);
 
   const titleLabel =
     tile.terrain === "PLAIN" && tile.resourceLevel <= 3
@@ -629,13 +685,79 @@ export function EmptyTileQuickOverlay({
                     {combatPrediction.lossMax.toLocaleString()}명 ({combatPrediction.lossPctLabel})
                   </span>
                 </div>
-                {activeSquad && activeSquad.maxTroops > 0 && activeSquad.troopsCount < activeSquad.maxTroops && (
-                  <div className="mt-1 flex items-center justify-between rounded-[2px] border border-amber-400/50 bg-amber-950/70 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
-                    <span>
-                      ⚠️ 병력 {Math.round((activeSquad.troopsCount / activeSquad.maxTroops) * 100)}% (
-                      {activeSquad.troopsCount.toLocaleString()}/{activeSquad.maxTroops.toLocaleString()})
-                    </span>
-                    <span className="text-amber-100">출진 전 보충 권장</span>
+                {activeSquad && activeSquad.maxTroops > 0 && (
+                  <div className="mt-1.5 space-y-1 border-t border-white/15 pt-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[9.5px]">
+                      {onToggleAutoRefillOnDispatch ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            onToggleAutoRefillOnDispatch();
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-black transition ${
+                            autoRefillOnDispatch
+                              ? "border-emerald-400/80 bg-emerald-950/75 text-emerald-200"
+                              : "border-slate-500/60 bg-slate-900/70 text-slate-300"
+                          }`}
+                        >
+                          <span>{autoRefillOnDispatch ? "⚡ 출진 시 자동 만충 ON" : "출진 시 자동 만충 OFF"}</span>
+                        </button>
+                      ) : (
+                        <span className="font-bold text-slate-300">
+                          병력 {activeSquad.troopsCount.toLocaleString()}/{activeSquad.maxTroops.toLocaleString()}
+                        </span>
+                      )}
+                      {activeSquad.troopsCount < activeSquad.maxTroops && onQuickRefillSquad && activeSquad.status === "IDLE" && (
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => {
+                            soundEngine.playClick();
+                            onQuickRefillSquad(activeSquad.id);
+                          }}
+                          className="rounded-[2px] border border-amber-300/80 bg-amber-950/80 px-2 py-0.5 font-black text-amber-100 hover:bg-amber-900/90 disabled:opacity-45"
+                        >
+                          ⚡ 원클릭 만충 (+{(activeSquad.maxTroops - activeSquad.troopsCount).toLocaleString()})
+                        </button>
+                      )}
+                    </div>
+                    {(activeSquad.troopsCount < activeSquad.maxTroops ||
+                      (onQuickChangeSquadTroop &&
+                        activeSquad.status === "IDLE" &&
+                        garrisonProfile.counterTroop &&
+                        activeSquad.troopType !== garrisonProfile.counterTroop)) && (
+                      <div className="flex items-center justify-between rounded-[2px] border border-white/15 bg-black/25 px-1.5 py-0.5 text-[9.5px] font-bold">
+                        <span className="text-amber-200">
+                          {activeSquad.troopsCount < activeSquad.maxTroops ? (
+                            <>
+                              현재 {activeSquad.troopsCount.toLocaleString()}/{activeSquad.maxTroops.toLocaleString()}명
+                              {combatPrediction.projectedAdded > 0 && autoRefillOnDispatch
+                                ? ` → 자동 보충 후 ${combatPrediction.projectedTroops.toLocaleString()}명 기준 예측`
+                                : ""}
+                            </>
+                          ) : (
+                            <>상성 유리 병종: {TROOP_LABELS[garrisonProfile.counterTroop]}</>
+                          )}
+                        </span>
+                        {onQuickChangeSquadTroop &&
+                          activeSquad.status === "IDLE" &&
+                          garrisonProfile.counterTroop &&
+                          activeSquad.troopType !== garrisonProfile.counterTroop && (
+                            <button
+                              type="button"
+                              disabled={isPending}
+                              onClick={() => {
+                                soundEngine.playClick();
+                                onQuickChangeSquadTroop(activeSquad.id, garrisonProfile.counterTroop);
+                              }}
+                              className="ml-1 shrink-0 rounded-[2px] border border-sky-400/75 bg-sky-950/75 px-1.5 py-0.5 text-[9px] font-black text-sky-200 hover:bg-sky-900/85"
+                            >
+                              🔄 {TROOP_LABELS[garrisonProfile.counterTroop]} 전환
+                            </button>
+                          )}
+                      </div>
+                    )}
                   </div>
                 )}
                 {(combatPrediction.officialSupply.penaltyPct < 0 || combatPrediction.lowTroop.isPenalized) && (

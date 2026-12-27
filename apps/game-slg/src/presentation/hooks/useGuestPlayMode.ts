@@ -36,7 +36,8 @@ import {
   guestMarketTrade,
   guestMarkRoadTilesNearHome,
   guestQuickChangeSquadTroop,
-  guestQuickRefillSquad,
+  guestRefillAllIdleSquads,
+  guestSmartRefillSquad,
   guestRecallSquad,
   guestRecruitTroops,
   guestRescaleTimersForSpeedChange,
@@ -936,13 +937,26 @@ export function useGuestPlayMode({
       worldContext?: {
         readonly fallbackTile?: HexTileEntity | null;
         readonly extraAllTiles?: ReadonlyArray<HexTileEntity>;
-      }
+      },
+      autoRefillOnDispatch = true
     ) => {
       // E-14: 다른 단독 명령을 내리면 해당 부대의 기존 지령대열 및 자동 도로 체인 자동 중단!
       const hadRunningQueue = Boolean(commandQueuesRef.current[squadId]);
       delete guestAutoRoadChainsRef.current[squadId];
+
+      // 천하결전식 출진 시 자동 만충: 본성·막사 대기 부대가 만충 미만이면 출진 직전 자동 보충(예비병→치료→즉시징병)
+      let workingSnapshot = snapshotRef.current;
+      let autoRefilledCount = 0;
+      if (autoRefillOnDispatch) {
+        const refillRes = guestSmartRefillSquad(workingSnapshot, squadId);
+        if (refillRes.ok && refillRes.preview.totalAdded > 0) {
+          workingSnapshot = refillRes.snapshot;
+          autoRefilledCount = refillRes.preview.totalAdded;
+        }
+      }
+
       const roadPlan = planSequentialAutoRoadSteps({
-        snapshot: snapshotRef.current,
+        snapshot: workingSnapshot,
         targetQ: q,
         targetR: r,
         extraAllTiles: worldContext?.extraAllTiles,
@@ -962,7 +976,7 @@ export function useGuestPlayMode({
       const firstFallbackTile = isMultiStep
         ? worldContext?.extraAllTiles?.find((t) => t.q === firstStep.q && t.r === firstStep.r) ?? null
         : worldContext?.fallbackTile ?? null;
-      const res = guestDispatchMarch(snapshotRef.current, {
+      const res = guestDispatchMarch(workingSnapshot, {
         squadId,
         targetQ: firstStep.q,
         targetR: firstStep.r,
@@ -1008,15 +1022,16 @@ export function useGuestPlayMode({
         setSnapshot(res.snapshot);
         soundEngine.playWarDrum();
         onSuccess?.();
+        const refillTag = autoRefilledCount > 0 ? `⚡ 자동 만충 +${autoRefilledCount.toLocaleString()}명 · ` : "";
         if (isMultiStep) {
           showToast(
             "ok",
-            `🛣️ (${q}, ${r}) 자동 도로 개척 개시! 총 ${roadPlan.steps.length}칸 중 1/${roadPlan.steps.length} (${firstStep.q}, ${firstStep.r}) 출진 · 도착 ${res.durationSec}초 (점령 후 저레벨 토지부터 도로 자동 전환${hadRunningQueue ? " · 기존 지령대열 중단" : ""})`
+            `${refillTag}🛣️ (${q}, ${r}) 자동 도로 개척 개시! 총 ${roadPlan.steps.length}칸 중 1/${roadPlan.steps.length} (${firstStep.q}, ${firstStep.r}) 출진 · 도착 ${res.durationSec}초 (점령 후 저레벨 토지부터 도로 자동 전환${hadRunningQueue ? " · 기존 지령대열 중단" : ""})`
           );
         } else {
           showToast(
             "ok",
-            `⚔️ (${q}, ${r}) 출진 개시! 도착까지 ${res.durationSec}초 (체력 -${res.staminaSpent}${hadRunningQueue ? " · 기존 지령대열 중단" : ""})`
+            `${refillTag}⚔️ (${q}, ${r}) 출진 개시! 도착까지 ${res.durationSec}초 (체력 -${res.staminaSpent}${hadRunningQueue ? " · 기존 지령대열 중단" : ""})`
           );
         }
       } else {
@@ -1212,7 +1227,7 @@ export function useGuestPlayMode({
 
   const handleQuickRefillSquad = useCallback(
     (squadId: string) => {
-      const res = guestQuickRefillSquad(snapshotRef.current, squadId);
+      const res = guestSmartRefillSquad(snapshotRef.current, squadId);
       if (res.ok) {
         setSnapshot(res.snapshot);
         soundEngine.playConscriptDone();
@@ -1223,6 +1238,17 @@ export function useGuestPlayMode({
     },
     [setSnapshot, showToast]
   );
+
+  const handleRefillAllSquads = useCallback(() => {
+    const res = guestRefillAllIdleSquads(snapshotRef.current);
+    if (res.ok) {
+      setSnapshot(res.snapshot);
+      soundEngine.playConscriptDone();
+      showToast("ok", res.message);
+    } else {
+      showToast("err", res.error);
+    }
+  }, [setSnapshot, showToast]);
 
   const handleClaimMilestoneReward = useCallback(
     (reward: {
@@ -2073,6 +2099,7 @@ export function useGuestPlayMode({
     handleSaveSquad,
     handleQuickChangeSquadTroop,
     handleQuickRefillSquad,
+    handleRefillAllSquads,
     handleClaimMilestoneReward,
     handleDispatchMarch,
     handleRecallSquad,
