@@ -32,7 +32,7 @@
   - [x] 내성 토지 Lv.1~6 v3 전투 개간 + 일일 5회 둔전 + 무장 EXP/레벨업
   - [x] 내성 토지 자원 변환 (`Lv.1+`, 금화 50, 레벨 유지)
   - [x] Supabase DB(`vertical_game.players.buildings_json.inner_land` 등) 영구 동기화
-  - [ ] `철광 I·II` 마커 좌표 미세 조정 및 `useInnerCastleLand` 훅 분리
+  - [x] `철광 I·II` 마커 좌표 미세 조정 및 `useInnerCastleLand` 훅 분리
 
 ### 기둥 C. 월드맵 & v3 전투 엔진
 - **목표**: 6각형·3D/2.5D·Pixi WebGL 레거시 없이 **4방향 사각 다이아몬드 순수 HTML5 2D Canvas 단일 렌더러** 위에서 모든 전투가 `combat-v3`로 계산되고 리플레이·무장 성장으로 이어져야 함.

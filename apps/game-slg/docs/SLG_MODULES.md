@@ -47,7 +47,7 @@
 
 > **원칙**: 각 단계는 **기능 변화 0**인 순수 리팩토링 턴으로 진행하고, 매 단계 `tsc → test → lint` 통과를 확인합니다.
 
-- [ ] **Step 1 — 내성 토지 훅 분리 (`useInnerCastleLand.ts`)**
+- [x] **Step 1 — 내성 토지 훅 분리 (`useInnerCastleLand.ts`)**
   - `GameViewportClient.tsx`에서 `innerLandLevels`, `innerLandTypes`, `innerLandTuntianUsed`, `innerLandLedger`, `persistInnerLandState`, `handleBattleInnerLand`, `handleExecuteInnerLandTuntian`, `handleConvertInnerLand`를 별도 훅으로 추출.
 - [ ] **Step 2 — HUD 보류 버튼 Feature Flag 분리 (`SLG_FEATURE_FLAGS`)**
   - `SLG_SCOPE.md`의 Phase 2 보류 모달 버튼들을 `ENABLE_PHASE2_PANELS` 플래그 뒤로 숨겨 메인 화면을 4대 기둥 중심으로 단순화.
