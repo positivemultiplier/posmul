@@ -128,15 +128,13 @@ export function GachaBatch20RevealView({
     scheduleTimer(() => {
       setSealStep("CHARGING");
       setBoardShake("SOFT");
-      if (!soundEngine.isMuted()) {
-        soundEngine.playWarDrum();
-      }
+      soundEngine.playGachaChargeRise();
     }, 320);
 
     scheduleTimer(() => {
       setSealStep("BLAZE");
       setBoardShake("HARD");
-      soundEngine.playFanfare(true);
+      soundEngine.playGachaBlazeImpact();
       soundEngine.playTreasureDrop();
     }, 820);
 
@@ -152,6 +150,13 @@ export function GachaBatch20RevealView({
     return () => clearAllTimers();
   }, [phase, highlightPos, currentHighlightItem, scheduleTimer, clearAllTimers]);
 
+  // Phase 2 진입 시 국악 고쟁 5음계 아르페지오 + 오케스트라 팡파르 재생
+  useEffect(() => {
+    if (phase !== "HIGHLIGHT_CUTIN" || !currentHighlightItem) return;
+    soundEngine.playGachaLegendReveal();
+  }, [phase, currentHighlightItem]);
+
+  // Phase 3 진입 시 5×4 영웅패 순차 착지 스냅 사운드 캐스케이드
   useEffect(() => {
     if (phase !== "SUMMARY_GRID") return;
     if (plan.summary.fiveStarCount > 0) {
@@ -159,7 +164,17 @@ export function GachaBatch20RevealView({
     } else {
       soundEngine.playLevelupChime();
     }
-  }, [phase, plan.summary.fiveStarCount]);
+    const timers: number[] = [];
+    plan.sortedEntries.slice(0, 10).forEach((entry, idx) => {
+      const id = window.setTimeout(() => {
+        soundEngine.playGachaCardSlam(idx, entry.item.general.rarity);
+      }, idx * 48);
+      timers.push(id);
+    });
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, [phase, plan.summary.fiveStarCount, plan.sortedEntries]);
 
   useEffect(() => {
     return () => {
@@ -213,7 +228,7 @@ export function GachaBatch20RevealView({
   }, [phase, advanceFromCutin, snapSealToCutin]);
 
   // =========================================================================
-  // PHASE 2: 풀스크린 5★ 전설 강림 컷인 (영상 50:25 / 50:57 / 51:11)
+  // PHASE 2: 중앙 액자형 3:4 전설 명장 강림 쇼케이스 (풀스크린 왜곡 제거)
   // =========================================================================
   if (phase === "HIGHLIGHT_CUTIN" && currentHighlightItem) {
     const g = currentHighlightItem.general;
@@ -225,6 +240,20 @@ export function GachaBatch20RevealView({
     const skillRatePct = Math.round(g.skillRate <= 1 ? g.skillRate * 100 : g.skillRate);
     const totalHighlights = replayItem ? 1 : plan.highlightIndices.length;
     const currentStepNum = replayItem ? 1 : highlightPos + 1;
+    const factionAura =
+      g.faction === "WEI"
+        ? "radial-gradient(ellipse at 50% 45%, rgba(56,189,248,0.22) 0%, rgba(15,23,42,0.75) 55%, rgba(9,7,5,0.96) 100%)"
+        : g.faction === "SHU"
+          ? "radial-gradient(ellipse at 50% 45%, rgba(52,211,153,0.22) 0%, rgba(12,30,22,0.75) 55%, rgba(9,7,5,0.96) 100%)"
+          : g.faction === "WU"
+            ? "radial-gradient(ellipse at 50% 45%, rgba(251,113,133,0.22) 0%, rgba(36,14,18,0.75) 55%, rgba(9,7,5,0.96) 100%)"
+            : "radial-gradient(ellipse at 50% 45%, rgba(251,191,36,0.26) 0%, rgba(34,24,10,0.75) 55%, rgba(9,7,5,0.96) 100%)";
+    const statRows = [
+      { label: "무력", value: g.might, bar: "from-rose-500 to-amber-300", icon: <Swords className="h-3.5 w-3.5 text-rose-300" /> },
+      { label: "지력", value: g.intellect, bar: "from-sky-500 to-cyan-300", icon: <Sparkles className="h-3.5 w-3.5 text-sky-300" /> },
+      { label: "통솔", value: g.leadership, bar: "from-emerald-500 to-lime-300", icon: <Shield className="h-3.5 w-3.5 text-emerald-300" /> },
+      { label: "선공", value: g.speed, bar: "from-amber-500 to-yellow-200", icon: <Zap className="h-3.5 w-3.5 text-amber-300" /> },
+    ];
 
     return (
       <div
@@ -237,155 +266,186 @@ export function GachaBatch20RevealView({
             advanceFromCutin();
           }
         }}
-        className="animate-gacha-cutin-enter fixed inset-0 z-[80] flex flex-col justify-between overflow-hidden bg-[#090705] text-stone-100 select-none"
+        className="animate-gacha-cutin-enter fixed inset-0 z-[80] flex flex-col justify-between overflow-y-auto overflow-x-hidden bg-[#0A0806] text-stone-100 select-none"
       >
-        {/* 풀스크린 3D 시네마틱 / 초상화 */}
-        <div className="absolute inset-0">
-          {clips.length > 0 ? (
-            <SeamlessCinematicPlayer
-              clips={clips}
-              idleLoopUrl={motionUrl}
-              posterUrl={imgUrl}
-              alt={g.name}
-              playEntrance
-              motionEnabled
-              loopLast
-            />
-          ) : motionUrl ? (
-            <video
-              src={motionUrl}
-              poster={imgUrl ?? undefined}
-              autoPlay
-              loop
-              muted
-              playsInline
-              className="h-full w-full object-cover object-top"
-            />
-          ) : imgUrl ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
-              src={imgUrl}
-              alt={g.name}
-              className="h-full w-full object-cover object-top"
-            />
-          ) : null}
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/94 via-black/22 to-black/52" />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-l from-black/72 via-transparent to-transparent" />
-          {/* 황금빛 상단 스포트라이트 */}
-          <div
-            className="pointer-events-none absolute inset-0 opacity-45"
-            style={{
-              background:
-                "radial-gradient(circle at 72% 18%, rgba(251,191,36,0.28) 0%, transparent 48%)",
-            }}
-          />
+        {/* 배경: 목탁 테이블탑 + 세력 오라 + 회전 황금 후광 + 거대 서예 세력 한자 워터마크 */}
+        <GachaTabletopBackdrop intensity="IGNITED" />
+        <div className="pointer-events-none fixed inset-0 z-0" style={{ background: factionAura }} />
+        <div
+          className="animate-sunburst-spin pointer-events-none fixed left-1/2 top-1/2 z-0 h-[120vmax] w-[120vmax] -translate-x-1/2 -translate-y-1/2 opacity-20"
+          style={{
+            background:
+              "repeating-conic-gradient(from 0deg, rgba(251,191,36,0.5) 0deg 7deg, transparent 7deg 24deg)",
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none fixed right-[6%] top-1/2 z-0 -translate-y-1/2 font-serif text-[260px] font-black leading-none opacity-[0.08] sm:text-[360px] ${fac.ink}`}
+        >
+          {fac.label}
         </div>
 
         {/* 진입 순간 황금-백색 플래시 페이드아웃 */}
-        <div className="animate-gacha-flash-out pointer-events-none absolute inset-0 z-30 bg-gradient-to-b from-[#FFFDE7] via-[#FDE047]/80 to-transparent" />
+        <div className="animate-gacha-flash-out pointer-events-none fixed inset-0 z-30 bg-gradient-to-b from-[#FFFDE7] via-[#FDE047]/80 to-transparent" />
 
-        {/* 상단: 좌측 진행 표시 / 우측 세력 한자 + 세로 '전설 OOO' 서예 패 */}
-        <div className="relative z-20 flex items-start justify-between px-5 pt-5 sm:px-9 sm:pt-7">
+        {/* 상단 바: 좌측 진행 표시 / 우측 건너뛰기 */}
+        <header className="relative z-20 flex items-center justify-between px-5 pt-4 sm:px-8 sm:pt-6">
           <div className="flex flex-wrap items-center gap-2">
             {!replayItem && totalHighlights > 1 && (
               <span className="rounded-full border border-amber-300/60 bg-black/65 px-3 py-1 font-mono text-xs font-black text-amber-200 backdrop-blur-xs">
                 전설 하이라이트 {currentStepNum} / {totalHighlights}
               </span>
             )}
-            {!currentHighlightItem.isDuplicate && (
-              <span className="inline-flex items-center gap-1 rounded border border-amber-300 bg-gradient-to-r from-amber-600/85 to-yellow-500/80 px-2.5 py-1 text-xs font-black text-stone-950 shadow-[0_0_20px_rgba(251,191,36,0.65)]">
-                <Star className="h-3.5 w-3.5 fill-stone-950" />
-                NEW 전설 명장
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-col items-center">
             <span
-              className={`font-serif text-5xl font-black tracking-tight drop-shadow-[0_6px_22px_rgba(0,0,0,0.95)] sm:text-6xl ${fac.ink}`}
+              className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-black shadow-[0_0_18px_rgba(251,191,36,0.45)] ${
+                currentHighlightItem.isDuplicate
+                  ? "border-sky-300/80 bg-sky-950/80 text-sky-200"
+                  : "border-amber-300 bg-gradient-to-r from-amber-500 to-yellow-400 text-stone-950"
+              }`}
             >
-              {fac.label}
+              <Star className="h-3.5 w-3.5 fill-current" />
+              {currentHighlightItem.isDuplicate ? "전설 돌파 +1" : "NEW 전설 명장"}
             </span>
-            <div className="my-2 h-6 w-px bg-gradient-to-b from-[#FDE68A] via-[#DFC186] to-transparent" />
-            <div className="flex flex-col items-center rounded-[3px] border border-[#E6C785]/60 bg-black/65 px-3 py-3 shadow-[0_12px_32px_rgba(0,0,0,0.8)] backdrop-blur-xs">
-              <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-black tracking-[0.2em] text-amber-300">
-                전설
-              </span>
-              <div className="mt-1.5 flex flex-col items-center font-serif text-2xl font-black leading-[1.15] text-[#FFF8E4] sm:text-3xl">
-                {g.name.split("").map((ch, i) => (
-                  <span key={i}>{ch}</span>
-                ))}
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              soundEngine.playClick();
+              skipToSummaryGrid();
+            }}
+            className="inline-flex items-center gap-1 rounded-full border border-[#DFC186]/65 bg-black/75 px-3.5 py-1.5 text-xs font-bold text-[#F5DFB0] transition hover:border-amber-300 hover:bg-amber-950/75"
+          >
+            <FastForward className="h-3.5 w-3.5" />
+            건너뛰기
+          </button>
+        </header>
+
+        {/* 중앙: 정비율 3:4 액자형 영웅 쇼케이스 + 우측 서예 명판 & 전법·능력치 */}
+        <main className="relative z-20 mx-auto my-auto flex w-full max-w-[920px] items-center justify-center px-4 py-4 sm:px-8">
+          <div className="grid w-full grid-cols-1 items-center gap-6 rounded-[8px] border border-[#E6C785]/60 bg-gradient-to-br from-[#1C1610]/90 via-[#120E0A]/92 to-[#0C0906]/95 p-5 shadow-[0_28px_90px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,235,175,0.22)] backdrop-blur-md sm:grid-cols-[270px_1fr] sm:gap-8 sm:p-7 md:grid-cols-[300px_1fr]">
+            {/* 좌측: 정비율 3:4 황금 영웅패 액자 (얼굴·비율 왜곡 방지) */}
+            <div className="relative mx-auto w-[220px] sm:w-full">
+              <div className="pointer-events-none absolute -inset-3 rounded-2xl bg-amber-400/25 blur-2xl" />
+              <div className="relative aspect-[3/4] w-full overflow-hidden rounded-[6px] border-2 border-[#F3CF7A] bg-[#14100B] shadow-[0_0_45px_rgba(245,158,11,0.42)]">
+                {clips.length > 0 ? (
+                  <SeamlessCinematicPlayer
+                    clips={clips}
+                    idleLoopUrl={motionUrl}
+                    posterUrl={imgUrl}
+                    alt={g.name}
+                    playEntrance
+                    motionEnabled
+                    enableNativeAudio
+                    loopLast
+                  />
+                ) : motionUrl ? (
+                  <video
+                    src={motionUrl}
+                    poster={imgUrl ?? undefined}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    className="h-full w-full object-cover object-top"
+                  />
+                ) : imgUrl ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={imgUrl}
+                    alt={g.name}
+                    className="h-full w-full object-cover object-top"
+                  />
+                ) : null}
+                {/* 금빛 쉬머 스윕 + 하단 그라데이션 & 별 5개 */}
+                <div className="animate-gacha-shimmer-sweep pointer-events-none absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-amber-200/35 to-transparent" />
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
+                <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5">
+                  <span
+                    className={`flex h-8 w-8 items-center justify-center rounded-full border border-[#F3CF7A]/80 bg-black/75 font-serif text-base font-black shadow-lg ${fac.ink}`}
+                  >
+                    {fac.label}
+                  </span>
+                </div>
+                <div className="absolute bottom-2.5 inset-x-2 flex flex-col items-center gap-1">
+                  <div className="flex items-center gap-0.5">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                      <Star key={i} className="h-3.5 w-3.5 fill-amber-300 text-amber-300 drop-shadow" />
+                    ))}
+                  </div>
+                  <span className="rounded-[2px] border border-amber-300/65 bg-black/75 px-2.5 py-0.5 text-[10.5px] font-black tracking-wider text-amber-200">
+                    {g.skillName}
+                  </span>
+                </div>
               </div>
-              <div className="mt-2 flex gap-0.5">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <Star key={i} className="h-2.5 w-2.5 fill-amber-300 text-amber-300" />
+            </div>
+
+            {/* 우측: 서예 명판 + 명대사 + 고유 전법 + 4대 능력치 게이지 */}
+            <div className="flex flex-col text-left">
+              <div className="flex items-baseline gap-3">
+                <span className="rounded border border-amber-400/70 bg-amber-500/20 px-2 py-0.5 text-[11px] font-black tracking-[0.2em] text-amber-200">
+                  전설 5★
+                </span>
+                <h2 className="font-serif text-3xl font-black tracking-wide text-[#FFF7DE] drop-shadow-[0_4px_16px_rgba(251,191,36,0.3)] sm:text-4xl">
+                  {g.name}
+                </h2>
+                <span className={`ml-auto font-serif text-3xl font-black opacity-85 ${fac.ink}`}>
+                  {fac.label}
+                </span>
+              </div>
+
+              <p className="mt-2.5 border-l-2 border-amber-400/70 pl-3 font-serif text-sm italic leading-relaxed text-amber-100/90">
+                {quote}
+              </p>
+
+              {/* 고유 전법 명판 */}
+              <div className="mt-4 rounded-[4px] border border-[#DFC186]/45 bg-[#1B150E]/90 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-black text-amber-200">
+                      고유 전법
+                    </span>
+                    <span className="text-sm font-black text-[#FFF3D1]">{g.skillName}</span>
+                  </div>
+                  <span className="font-mono text-[11px] font-bold text-emerald-300">
+                    발동 {skillRatePct}%
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#D8CBB2]">
+                  {g.skillDesc}
+                </p>
+              </div>
+
+              {/* 4대 능력치 바 */}
+              <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5">
+                {statRows.map((s) => (
+                  <div key={s.label}>
+                    <div className="mb-1 flex items-center justify-between text-[11.5px]">
+                      <span className="inline-flex items-center gap-1 font-bold text-[#D9CEB8]">
+                        {s.icon}
+                        {s.label}
+                      </span>
+                      <span className="font-mono font-black text-[#FFF6DC]">{s.value}</span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800/90">
+                      <div
+                        className={`h-full rounded-full bg-gradient-to-r ${s.bar}`}
+                        style={{ width: `${Math.min(100, Math.round((s.value / 105) * 100))}%` }}
+                      />
+                    </div>
+                  </div>
                 ))}
               </div>
             </div>
           </div>
-        </div>
+        </main>
 
-        {/* 하단: 명대사 + 고유전법 & 4대 능력치 플라크 + 우하단 '» 건너뛰기' */}
-        <div className="relative z-20 mx-auto flex w-full max-w-3xl flex-col items-center px-5 pb-6 sm:px-8 sm:pb-8">
-          <p className="text-center font-serif text-sm italic text-amber-100/95 drop-shadow sm:text-base">
-            {quote}
-          </p>
-
-          {/* 고유 전법 & 4대 능력치 요약 패 (영상 50:37 / 51:05 정보감) */}
-          <div className="mt-3 w-full max-w-xl rounded-[4px] border border-[#DFC186]/50 bg-[#120E0A]/82 px-4 py-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.75)] backdrop-blur-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="rounded border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-black text-amber-200">
-                  고유 전법
-                </span>
-                <span className="text-xs font-black text-[#FFF3D1] sm:text-sm">{g.skillName}</span>
-                <span className="font-mono text-[10.5px] font-bold text-emerald-300">
-                  발동 {skillRatePct}%
-                </span>
-              </div>
-              <div className="flex items-center gap-2.5 font-mono text-[11px] font-bold text-[#EFE4CB]">
-                <span className="inline-flex items-center gap-0.5" title="무력">
-                  <Swords className="h-3 w-3 text-rose-300" />
-                  {g.might}
-                </span>
-                <span className="inline-flex items-center gap-0.5" title="지력">
-                  <Sparkles className="h-3 w-3 text-sky-300" />
-                  {g.intellect}
-                </span>
-                <span className="inline-flex items-center gap-0.5" title="통솔">
-                  <Shield className="h-3 w-3 text-emerald-300" />
-                  {g.leadership}
-                </span>
-                <span className="inline-flex items-center gap-0.5" title="선공">
-                  <Zap className="h-3 w-3 text-amber-300" />
-                  {g.speed}
-                </span>
-              </div>
-            </div>
-            <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#D4C7AE]">
-              {g.skillDesc}
-            </p>
-          </div>
-
-          <div className="mt-3.5 flex w-full items-center justify-between gap-2">
-            <span className="w-24" />
-            <span className="animate-pulse text-xs font-semibold tracking-wider text-stone-300">
-              빈 곳을 터치해 {currentStepNum < totalHighlights ? "다음 전설 보기" : "획득 결과 보기"}
-            </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                soundEngine.playClick();
-                skipToSummaryGrid();
-              }}
-              className="inline-flex items-center gap-1 rounded-full border border-[#DFC186]/65 bg-black/75 px-3.5 py-1.5 text-xs font-bold text-[#F5DFB0] transition hover:border-amber-300 hover:bg-amber-950/75"
-            >
-              <FastForward className="h-3.5 w-3.5" />
-              건너뛰기
-            </button>
-          </div>
-        </div>
+        {/* 하단 안내 */}
+        <footer className="relative z-20 flex items-center justify-center px-5 pb-5 pt-2">
+          <span className="animate-pulse text-xs font-semibold tracking-wider text-[#E5D6B8]/85">
+            화면 아무 곳이나 터치해 {currentStepNum < totalHighlights ? "다음 전설 보기" : "획득 결과 보기"}
+          </span>
+        </footer>
       </div>
     );
   }

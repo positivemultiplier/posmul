@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarClock, Gauge, Gem, LogIn, RotateCcw, Settings, Shield, ShieldCheck, UserCheck, Users, Volume2, VolumeX, Wrench } from "lucide-react";
+import { CalendarClock, Gauge, Gem, LogIn, Music, RotateCcw, Settings, Shield, ShieldCheck, UserCheck, Users, Volume2, VolumeX, Wrench } from "lucide-react";
 import type {
   PlayerEntity,
   PlayerGeneralEntity,
@@ -29,8 +29,9 @@ import {
 import { W2_ENGAGEMENT_TIMELINE } from "@/domain/services/cheongyeol-advanced-troops";
 import { CAFE_CONVENIENCE_RULES } from "@/domain/services/cheongyeol-cafe-decks";
 import { evaluateTwoStageNightPhase } from "@/domain/services/cheongyeol-combat-glossary";
+import { BGM_TRACK_META } from "@/domain/services/bgm-context-policy";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
-import { soundEngine } from "../assets/sound-engine";
+import { soundEngine, type BgmTrackMode } from "../assets/sound-engine";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import { CombatGlossaryDrawer, type CombatGlossaryTabId } from "./CombatGlossaryDrawer";
 
@@ -101,12 +102,18 @@ export function TopResourceBar({
 }: TopResourceBarProps) {
   const nowMs = useSharedNowMs(1000);
   const [audioMuted, setAudioMuted] = useState<boolean>(false);
+  const [bgmMode, setBgmMode] = useState<BgmTrackMode>("OFF");
   const [readabilityMode, setReadabilityMode] = useState<ReadabilityMode>("standard");
   const [showConvenienceGuide, setShowConvenienceGuide] = useState<boolean>(false);
   const [glossaryTab, setGlossaryTab] = useState<CombatGlossaryTabId | null>(null);
 
   useEffect(() => {
-    setAudioMuted(soundEngine.isMuted());
+    const syncAudio = () => {
+      setAudioMuted(soundEngine.isMuted());
+      setBgmMode(soundEngine.getBgmMode());
+    };
+    syncAudio();
+    const unsubscribe = soundEngine.subscribe(syncAudio);
     try {
       const saved = parseReadabilityMode(window.localStorage.getItem(READABILITY_STORAGE_KEY));
       setReadabilityMode(saved);
@@ -114,6 +121,7 @@ export function TopResourceBar({
     } catch {
       // ignore storage errors
     }
+    return unsubscribe;
   }, []);
 
   const handleToggleReadability = () => {
@@ -575,7 +583,29 @@ export function TopResourceBar({
           {readabilityMode === "large" ? "가+" : "가"}
         </button>
 
-        {/* 23차 #17: 효과음 음소거 토글 버튼 (첫 클릭 이후에만 사운드 재생) */}
+        {/* 동적 BGM 트랙 빠른 전환 필 (주성 평온·중원 서사·전장 군악·배수진·OFF) */}
+        <button
+          type="button"
+          onClick={() => {
+            const next = soundEngine.cycleBgmMode();
+            setBgmMode(next);
+            soundEngine.playClick();
+          }}
+          title={`현재 BGM: ${BGM_TRACK_META[bgmMode].fullLabel} (클릭해 트랙 순환 전환)`}
+          aria-label="배경음악 트랙 전환"
+          className={`hidden h-7 items-center gap-1 rounded border px-2 text-[10.5px] font-bold transition sm:inline-flex ${
+            bgmMode === "OFF" || audioMuted
+              ? "border-slate-600/70 bg-[#151D27] text-slate-400 hover:border-[#DFC186] hover:text-amber-200"
+              : bgmMode === "WAR" || bgmMode === "LAST_STAND"
+                ? "border-rose-400/65 bg-rose-950/60 text-rose-200 shadow-[0_0_10px_rgba(244,63,94,0.28)] hover:border-rose-300"
+                : "border-amber-400/65 bg-amber-950/45 text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.22)] hover:border-amber-300"
+          }`}
+        >
+          <Music className={`h-3 w-3 ${bgmMode !== "OFF" && !audioMuted ? "animate-pulse" : ""}`} />
+          <span className="max-w-[68px] truncate">{BGM_TRACK_META[bgmMode].shortLabel}</span>
+        </button>
+
+        {/* 23차 #17: 효과음·BGM 음소거 토글 버튼 */}
         <button
           type="button"
           onClick={() => {
@@ -583,7 +613,7 @@ export function TopResourceBar({
             setAudioMuted(nextMuted);
             if (!nextMuted) soundEngine.playClick();
           }}
-          title={audioMuted ? "음소거 상태 (클릭해 전투·연참·공성 효과음 켜기)" : "효과음 켜짐 (클릭해 음소거)"}
+          title={audioMuted ? "음소거 상태 (클릭해 BGM·전투 효과음 켜기)" : "오디오 켜짐 (클릭해 음소거)"}
           aria-label={audioMuted ? "음소거 해제" : "음소거"}
           className={`flex h-7 w-7 items-center justify-center rounded border transition ${
             audioMuted

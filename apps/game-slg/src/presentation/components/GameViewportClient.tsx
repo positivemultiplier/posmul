@@ -147,6 +147,7 @@ import {
   type EnemyResponseMode,
   type IncomingEnemyMarch,
 } from "@/domain/services/operations-and-events-policy";
+import { resolveSceneBgmMode } from "@/domain/services/bgm-context-policy";
 import { countOwnedTilesAndRoads, findAutoRoadPath, findLowestAbandonableTile } from "@/domain/services/road-and-region-policy";
 import {
   computeDisplay72hElapsedSeconds,
@@ -2021,6 +2022,18 @@ export function GameViewportClient({
       isSeasonEnded: info.isSeasonEnded,
     };
   }, [season1Snapshot.season, ambientNowMs, seasonPreviewElapsedSec]);
+
+  // 화면 맥락(내성·월드·교전/공성·Day 3 배수진)에 맞춰 동적 BGM 부드럽게 크로스페이드
+  const hasLiveCombatBurst = liveClashBursts.length > 0;
+  useEffect(() => {
+    const nextBgm = resolveSceneBgmMode({
+      modal,
+      hasActiveCombat: hasLiveCombatBurst,
+      isSiegeOpen: siegeCampModalOpen,
+      seasonDay: seasonPhaseSummary.currentDay,
+    });
+    soundEngine.setSceneBgm(nextBgm);
+  }, [modal, hasLiveCombatBurst, siegeCampModalOpen, seasonPhaseSummary.currentDay]);
 
   // 상단 TopResourceBar와 우측 하단 미니맵·3일천하 모달의 일차 단일 시계 동기화
   const season3DayElapsedHours = season3DayWarpHours ?? seasonPhaseSummary.elapsedHours;
