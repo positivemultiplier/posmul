@@ -45,6 +45,7 @@ interface ArenaAndStrategistModalProps {
   readonly allGenerals: ReadonlyArray<GeneralEntity>;
   readonly myGenerals: ReadonlyArray<PlayerGeneralEntity>;
   readonly defaultTab?: "ARENA" | "STRATEGIST";
+  readonly isSandboxMode?: boolean;
   readonly onNotify?: (kind: "ok" | "err", message: string) => void;
   readonly onClose: () => void;
 }
@@ -67,6 +68,7 @@ export function ArenaAndStrategistModal({
   allGenerals,
   myGenerals,
   defaultTab = "ARENA",
+  isSandboxMode = false,
   onNotify,
   onClose,
 }: ArenaAndStrategistModalProps) {
@@ -527,17 +529,23 @@ export function ArenaAndStrategistModal({
                           게임 내 PMC 직접 지급 없음 (Prediction 마켓 정산 전용)
                         </p>
                       </div>
-                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
-                        <input
-                          type="checkbox"
-                          checked={spectatorMode}
-                          onChange={(e) => {
-                            setSpectatorMode(e.target.checked);
-                            setPredictionError(null);
-                          }}
-                        />
-                        관전자 모드로 테스트 (역베팅 차단 해제)
-                      </label>
+                      {isSandboxMode ? (
+                        <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={spectatorMode}
+                            onChange={(e) => {
+                              setSpectatorMode(e.target.checked);
+                              setPredictionError(null);
+                            }}
+                          />
+                          관전자 시점 전환 (시뮬레이션)
+                        </label>
+                      ) : (
+                        <span className="rounded border border-emerald-400/45 bg-emerald-950/50 px-2 py-0.5 text-[10.5px] font-bold text-emerald-200">
+                          참전 진영(청진영) · 역베팅 자동 차단
+                        </span>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
@@ -567,7 +575,7 @@ export function ArenaAndStrategistModal({
                             : "border-slate-700 bg-[#0B1018] text-slate-300"
                         }`}
                       >
-                        🔴 홍진영 승리 예측 {!spectatorMode ? "(역베팅 차단 테스트)" : ""}
+                        🔴 홍진영 승리 예측 {!spectatorMode ? "(상대 진영)" : ""}
                       </button>
                     </div>
 

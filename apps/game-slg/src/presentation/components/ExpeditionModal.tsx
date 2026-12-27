@@ -65,7 +65,10 @@ export function ExpeditionModal({
     nowMs,
   });
   const eligibleRows = deployment.rows.filter(
-    (r) => r.state === "IDLE" || r.state === "GARRISONED"
+    (r) =>
+      (r.state === "IDLE" || r.state === "GARRISONED") &&
+      Boolean(r.squad.commanderPgId) &&
+      r.squad.troopsCount > 0
   );
   const [selectedSquadId, setSelectedSquadId] = useState<string>(
     eligibleRows[0]?.squad.id ?? squads[0]?.id ?? ""
@@ -229,8 +232,9 @@ export function ExpeditionModal({
               {deployment.rows.map((row) => {
                 const cmd = row.squad.commanderPgId ? pgById.get(row.squad.commanderPgId) : null;
                 const stam = cmd?.stamina ?? 0;
+                const noCommanderOrTroops = !row.squad.commanderPgId || row.squad.troopsCount <= 0;
                 const blocked =
-                  row.state !== "IDLE" && row.state !== "GARRISONED";
+                  (row.state !== "IDLE" && row.state !== "GARRISONED") || noCommanderOrTroops;
                 const lowStam = stam < 10;
                 const selected = pickedSquad?.id === row.squad.id && !blocked;
                 return (

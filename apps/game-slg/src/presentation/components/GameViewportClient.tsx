@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from
 import { CheongyeolSiegeCampModal } from "./CheongyeolSiegeCampModal";
 import { Live30v30BattlefieldHud } from "./Live30v30BattlefieldHud";
 import { auditLiveWorldEngineState, createLive30v30WorldLords } from "@/domain/services/live-30v30-world-ai";
+import { computeBatchReserveReplenishPlan } from "@/domain/services/troop-capacity-policy";
 import { useInnerCastleLand } from "../hooks/useInnerCastleLand";
 import { useWorldMarch } from "../hooks/useWorldMarch";
 import { applyInnerLandOverlayToSnapshot } from "@/application/castle-inner-land-engine";
@@ -4599,6 +4600,52 @@ export function GameViewportClient({
               `⚡ ${squad.slotIndex}군 병력 +${added.toLocaleString()}명 즉시 보충 완료!`
             );
           }}
+          onReplenishAllSquads={(targetSquads) => {
+            const reserve = Math.max(0, season1Snapshot.myPlayer?.reserveTroops ?? 0);
+            const plan = computeBatchReserveReplenishPlan(targetSquads, reserve);
+            if (plan.allocations.length === 0) return;
+            if (isGuestPreview) {
+              for (const alloc of plan.allocations) {
+                guestPlay.handleSaveSquad({
+                  squadId: alloc.squad.id,
+                  troopType: alloc.squad.troopType,
+                  formation: alloc.squad.formation,
+                  commanderPgId: alloc.squad.commanderPgId ?? null,
+                  vice1PgId: alloc.squad.vice1PgId ?? null,
+                  vice2PgId: alloc.squad.vice2PgId ?? null,
+                  assignTroops: alloc.targetTroops,
+                });
+              }
+              showToast(
+                "ok",
+                `⚡ ${plan.allocations.length}개 부대 병력 총 +${plan.totalAdded.toLocaleString()}명 일괄 보충 완료!`
+              );
+              return;
+            }
+            for (const alloc of plan.allocations) {
+              threeLaneLocalOverlayRef.current.squadTroopsById[alloc.squad.id] = alloc.targetTroops;
+            }
+            persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer?.id);
+            runAction(
+              async () => {
+                let lastRes: Awaited<ReturnType<typeof configureSquadAction>> | null = null;
+                for (const alloc of plan.allocations) {
+                  lastRes = await configureSquadAction({
+                    squadId: alloc.squad.id,
+                    troopType: alloc.squad.troopType,
+                    formation: alloc.squad.formation,
+                    commanderPgId: alloc.squad.commanderPgId ?? null,
+                    vice1PgId: alloc.squad.vice1PgId ?? null,
+                    vice2PgId: alloc.squad.vice2PgId ?? null,
+                    assignTroops: alloc.targetTroops,
+                  });
+                  if (!lastRes.ok) return lastRes;
+                }
+                return lastRes ?? { ok: false as const, error: "보충할 부대가 없습니다." };
+              },
+              `⚡ ${plan.allocations.length}개 부대 병력 총 +${plan.totalAdded.toLocaleString()}명 일괄 보충 완료!`
+            );
+          }}
         />
       </div>
 
@@ -5959,6 +6006,7 @@ export function GameViewportClient({
         allGenerals={season1Snapshot.allGenerals}
         myGenerals={season1Snapshot.myGenerals}
         defaultTab={arenaModalTab ?? "ARENA"}
+        isSandboxMode={isGuestPreview || devLabOpen}
         onNotify={(kind, message) => showToast(kind, message)}
         onClose={() => setArenaModalTab(null)}
       />

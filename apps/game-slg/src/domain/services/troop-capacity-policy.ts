@@ -100,3 +100,53 @@ export function recalculateSquadsMaxTroops(params: {
     };
   });
 }
+
+export interface BatchReserveReplenishAllocation {
+  readonly squad: SquadEntity;
+  readonly targetTroops: number;
+  readonly added: number;
+}
+
+export interface BatchReserveReplenishPlan {
+  readonly allocations: ReadonlyArray<BatchReserveReplenishAllocation>;
+  readonly totalAdded: number;
+  readonly remainingReserve: number;
+}
+
+/**
+ * 보유 예비병을 손실된 대기 부대들에 순차 분배하여 초과 할당·레이스 컨디션을 방지하는 순수 계산기
+ */
+export function computeBatchReserveReplenishPlan(
+  squads: ReadonlyArray<SquadEntity>,
+  reserveTroops: number
+): BatchReserveReplenishPlan {
+  let remaining = Math.max(0, Math.floor(reserveTroops || 0));
+  const allocations: BatchReserveReplenishAllocation[] = [];
+  let totalAdded = 0;
+
+  if (remaining <= 0) {
+    return { allocations, totalAdded: 0, remainingReserve: 0 };
+  }
+
+  for (const sq of squads) {
+    if (remaining <= 0) break;
+    if (!sq.commanderPgId) continue;
+    const deficit = Math.max(0, sq.maxTroops - sq.troopsCount);
+    if (deficit <= 0) continue;
+    const added = Math.min(deficit, remaining);
+    if (added <= 0) continue;
+    allocations.push({
+      squad: sq,
+      targetTroops: sq.troopsCount + added,
+      added,
+    });
+    remaining -= added;
+    totalAdded += added;
+  }
+
+  return {
+    allocations,
+    totalAdded,
+    remainingReserve: remaining,
+  };
+}

@@ -10,6 +10,7 @@ import {
   BARRACKS_RESERVE_TROOPS_PER_LEVEL,
   calculateGeneralMaxTroops,
   calculateSquadMaxTroopsBreakdown,
+  computeBatchReserveReplenishPlan,
   MAX_BARRACKS_LEVEL,
   MAX_GENERAL_LEVEL,
   MAX_TROOPS_PER_GENERAL,
@@ -170,5 +171,25 @@ describe("《삼국지: 천하결전》 무장 레벨 × 100 + 병영 레벨 × 
       barracksLevel: 20,
     });
     expect(maxSquads[0]!.maxTroops).toBe(30_000);
+  });
+
+  test("일괄 보충 계획은 예비병 한도를 초과하지 않고 손실 부대에 순차 분배한다", () => {
+    const snap = buildSnapshot();
+    const sq1 = { ...snap.mySquads[0]!, commanderPgId: "pg-1", troopsCount: 500, maxTroops: 1000 };
+    const sq2 = { ...snap.mySquads[1]!, commanderPgId: "pg-2", troopsCount: 400, maxTroops: 1000 };
+    const emptySq = { ...snap.mySquads[2]!, commanderPgId: null, troopsCount: 0, maxTroops: 1000 };
+
+    const plan = computeBatchReserveReplenishPlan([sq1, sq2, emptySq], 650);
+    expect(plan.allocations).toHaveLength(2);
+    expect(plan.allocations[0]!.added).toBe(500);
+    expect(plan.allocations[0]!.targetTroops).toBe(1000);
+    expect(plan.allocations[1]!.added).toBe(150);
+    expect(plan.allocations[1]!.targetTroops).toBe(550);
+    expect(plan.totalAdded).toBe(650);
+    expect(plan.remainingReserve).toBe(0);
+
+    const emptyPlan = computeBatchReserveReplenishPlan([sq1, sq2], 0);
+    expect(emptyPlan.allocations).toHaveLength(0);
+    expect(emptyPlan.totalAdded).toBe(0);
   });
 });

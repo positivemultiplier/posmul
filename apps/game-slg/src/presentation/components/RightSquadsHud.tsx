@@ -25,6 +25,7 @@ interface RightSquadsHudProps {
   readonly onOpenSquadModal: () => void;
   readonly onRecallSquad?: (squadId: string) => void;
   readonly onReplenishSquad?: (squad: SquadEntity) => void;
+  readonly onReplenishAllSquads?: (squads: ReadonlyArray<SquadEntity>) => void;
 }
 
 function formatShortEta(sec: number): string {
@@ -52,6 +53,7 @@ export function RightSquadsHud({
   onOpenSquadModal,
   onRecallSquad,
   onReplenishSquad,
+  onReplenishAllSquads,
 }: RightSquadsHudProps) {
   const nowMs = useSharedNowMs(500);
 
@@ -93,13 +95,17 @@ export function RightSquadsHud({
 
   return (
     <div className="pointer-events-auto flex flex-col items-end gap-1.5 overflow-visible pr-0.5">
-      {onReplenishSquad && damagedIdleSquads.length >= 2 && reserveTroops > 0 && (
+      {(onReplenishAllSquads || onReplenishSquad) && damagedIdleSquads.length >= 2 && reserveTroops > 0 && (
         <button
           type="button"
           disabled={isPending}
           onClick={() => {
             soundEngine.playClick();
-            damagedIdleSquads.forEach((sq) => onReplenishSquad(sq));
+            if (onReplenishAllSquads) {
+              onReplenishAllSquads(damagedIdleSquads);
+            } else if (onReplenishSquad) {
+              damagedIdleSquads.forEach((sq) => onReplenishSquad(sq));
+            }
           }}
           title={`예비병 ${reserveTroops.toLocaleString()}명에서 손실 부대 ${damagedIdleSquads.length}개 일괄 보충`}
           className="mb-0.5 flex items-center gap-1 rounded-full border border-emerald-400/75 bg-emerald-950/92 px-2 py-0.5 text-[9px] font-black text-emerald-100 shadow-md transition hover:bg-emerald-900 disabled:opacity-45"

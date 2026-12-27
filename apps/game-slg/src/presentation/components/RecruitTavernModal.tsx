@@ -678,7 +678,7 @@ export function RecruitTavernModal({
                       }}
                       className="h-3.5 w-3.5 accent-[#DFC186]"
                     />
-                    <span>⚡ 빠른 등용 (연출 스킵 · 결과 즉시 확인)</span>
+                    <span>⚡ 쾌속 등용 (고속 카드 공개 · 5★ 컷인 생략)</span>
                   </label>
                   <div className="flex items-center gap-1.5">
                     <button
