@@ -125,6 +125,34 @@ export function resolveAtlasCityDisplayLevel(cityCode: string, tier: number): nu
 }
 
 /** 자원지 지형별 레벨 숫자 틴트 (Lv.7+ 고가치 황금 강조, Lv.1~6 자원군 직관 구분) */
+/** 적 행군이 내 영토·성채·2×2 본성 중 하나를 겨냥하고 있는지 판별 (전술 위협 강조 단일 출처) */
+export function isMarchTargetingMyAssets(params: {
+  readonly march: Pick<MarchEntity, "playerId" | "actionType" | "targetQ" | "targetR">;
+  readonly myPlayerId: string | null;
+  readonly myHomeQ?: number;
+  readonly myHomeR?: number;
+  readonly targetTileOwnerId?: string | null;
+  readonly targetCityOwnerId?: string | null;
+}): boolean {
+  const { march, myPlayerId, myHomeQ, myHomeR, targetTileOwnerId, targetCityOwnerId } = params;
+  if (!myPlayerId) return false;
+  if (march.playerId === myPlayerId) return false;
+  if (march.actionType === "RETURN") return false;
+  if (
+    myHomeQ !== undefined &&
+    myHomeR !== undefined &&
+    march.targetQ >= myHomeQ &&
+    march.targetQ <= myHomeQ + 1 &&
+    march.targetR >= myHomeR &&
+    march.targetR <= myHomeR + 1
+  ) {
+    return true;
+  }
+  if (targetTileOwnerId === myPlayerId) return true;
+  if (targetCityOwnerId === myPlayerId) return true;
+  return false;
+}
+
 export function resolveResourceLevelColor(
   terrain: HexTileEntity["terrain"],
   resourceLevel: number
@@ -556,46 +584,107 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   }
 
   // 행군 경로선 전용 패스: 천하지도에서는 부드럽게 페이드아웃(0), 축소(전략)에서는 굵은 선만, 기본/확대는 일반 선
+  // 내 영토·성채·본성을 겨냥하는 적 행군은 배경 AI 교전과 구분해 붉은 점선 경고 경로 + 목표 펄스 링으로 강조
   if (zoomLod.routeAlpha > 0.02) {
+    const meForThreat = myPlayerId ? playersById.get(myPlayerId) : null;
+    const tileOwnerByKey = new Map<string, string | null>();
+    if (meForThreat) {
+      for (const t of tiles) {
+        if (t.ownerPlayerId === myPlayerId) tileOwnerByKey.set(`${t.q},${t.r}`, t.ownerPlayerId);
+      }
+    }
+    const cityOwnerByKey = new Map<string, string | null>();
+    if (meForThreat) {
+      for (const c of cities) {
+        if (c.ownerPlayerId === myPlayerId) cityOwnerByKey.set(`${c.centerQ},${c.centerR}`, c.ownerPlayerId);
+      }
+    }
+
     ctx.save();
     ctx.globalAlpha = zoomLod.routeAlpha;
-    for (let passIdx = 0; passIdx < 2; passIdx++) {
-      const renderMine = passIdx === 1;
+    for (let passIdx = 0; passIdx < 3; passIdx++) {
       for (const cm of computedMarches) {
-        if (cm.isMine !== renderMine) continue;
         if (cm.isClashPhase || cm.isRematch) continue;
+        const isIncomingThreat =
+          !cm.isMine &&
+          !cm.isReturn &&
+          isMarchTargetingMyAssets({
+            march: cm.march,
+            myPlayerId,
+            myHomeQ: meForThreat?.homeQ,
+            myHomeR: meForThreat?.homeR,
+            targetTileOwnerId: tileOwnerByKey.get(`${cm.march.targetQ},${cm.march.targetR}`) ?? null,
+            targetCityOwnerId: cityOwnerByKey.get(`${cm.march.targetQ},${cm.march.targetR}`) ?? null,
+          });
+        // passIdx: 0 = 일반 AI 행군(배경), 1 = 내 부대, 2 = 내 영토 위협 적 행군(최상단 경고)
+        const bucket = isIncomingThreat ? 2 : cm.isMine ? 1 : 0;
+        if (bucket !== passIdx) continue;
+
         drawAnimatedMarchArrowPath({
           ctx,
           x1: cm.originPx.x,
           y1: cm.originPx.y,
           x2: cm.targetPx.x,
           y2: cm.targetPx.y,
-          strokeColor: cm.isDefeatReturn
-            ? "#FB923C"
-            : cm.isReturn && cm.isMine
-              ? "#34D399"
+          strokeColor: isIncomingThreat
+            ? "#EF4444"
+            : cm.isDefeatReturn
+              ? "#FB923C"
+              : cm.isReturn && cm.isMine
+                ? "#34D399"
+                : cm.isMine
+                  ? "#3B82F6"
+                  : cm.styleHex,
+          glowColor: isIncomingThreat
+            ? "#FECACA"
+            : cm.isDefeatReturn
+              ? "#FDE68A"
+              : cm.isReturn && cm.isMine
+                ? "#A7F3D0"
+                : cm.isMine
+                  ? "#DBEAFE"
+                  : "#E2E8F0",
+          lineWidth: isIncomingThreat
+            ? zoomLod.useThickRouteOnly
+              ? 3.6
+              : 2.6
+            : zoomLod.useThickRouteOnly
+              ? cm.isMine
+                ? 3.2
+                : 1.8
               : cm.isMine
-                ? "#3B82F6"
-                : cm.styleHex,
-          glowColor: cm.isDefeatReturn
-            ? "#FDE68A"
-            : cm.isReturn && cm.isMine
-              ? "#A7F3D0"
-              : cm.isMine
-                ? "#DBEAFE"
-                : "#E2E8F0",
-          lineWidth: zoomLod.useThickRouteOnly
-            ? cm.isMine
-              ? 3.2
-              : 1.8
-            : cm.isMine
-              ? 2.0
-              : 1.2,
-          dashed: cm.isDefeatReturn && !zoomLod.useThickRouteOnly,
+                ? 2.0
+                : 1.2,
+          dashed: (isIncomingThreat || cm.isDefeatReturn) && !zoomLod.useThickRouteOnly,
           nowMs,
-          speedDivisor: cm.isReturn ? 16 : 24,
-          opacity: cm.isMine ? 0.92 : zoomLod.useThickRouteOnly ? 0.38 : 0.26,
+          speedDivisor: isIncomingThreat ? 14 : cm.isReturn ? 16 : 24,
+          opacity: isIncomingThreat
+            ? 0.92
+            : cm.isMine
+              ? 0.92
+              : zoomLod.useThickRouteOnly
+                ? 0.38
+                : 0.26,
         });
+
+        if (isIncomingThreat && !isStrategic) {
+          const threatPulse = 0.5 + 0.5 * Math.sin(nowMs / 170);
+          ctx.save();
+          ctx.strokeStyle = `rgba(239, 68, 68, ${(0.4 + threatPulse * 0.5).toFixed(2)})`;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.ellipse(
+            cm.targetPx.x,
+            cm.targetPx.y,
+            HEX_SIZE * (0.58 + threatPulse * 0.16),
+            HEX_SIZE * (0.29 + threatPulse * 0.08),
+            0,
+            0,
+            Math.PI * 2
+          );
+          ctx.stroke();
+          ctx.restore();
+        }
       }
     }
     ctx.restore();
@@ -830,6 +919,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       cities,
       tiles,
       activeMarches,
+      mapSize,
       minX,
       maxX,
       minY,
@@ -856,6 +946,15 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         ctx.save();
         ctx.globalAlpha = zoomLod.propDetailAlpha;
         if (homeImg) {
+          // AI 주성(square-world-structures-2d.ts)과 동일한 2:1 접지 그림자 적용
+          ctx.save();
+          ctx.globalAlpha = zoomLod.propDetailAlpha * 0.24;
+          ctx.fillStyle = "#0F172A";
+          ctx.beginPath();
+          ctx.ellipse(hx + 3, hy + HEX_SIZE * 0.34, HEX_SIZE * 0.72, HEX_SIZE * 0.36, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
           ctx.drawImage(
             homeImg,
             hx - drawSize / 2,
@@ -1504,7 +1603,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     const labelH = isMine ? 24 : 13;
     const placedTimer = timerRegistry.tryPlace(
       cm.curX - labelW / 2,
-      cm.curY - unitSz * 0.76 + cm.bounceY,
+      cm.curY - unitSz * 0.76 + motion.bounceY,
       labelW,
       labelH,
       {

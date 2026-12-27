@@ -29,6 +29,7 @@ export interface DrawWorldCityLabelsParams {
   readonly cities: ReadonlyArray<CityEntity>;
   readonly tiles?: ReadonlyArray<HexTileEntity>;
   readonly activeMarches?: ReadonlyArray<MarchEntity>;
+  readonly mapSize?: number;
   readonly minX: number;
   readonly maxX: number;
   readonly minY: number;
@@ -52,6 +53,7 @@ export function drawWorldCityLabels({
   cities,
   tiles = [],
   activeMarches = [],
+  mapSize = 120,
   minX,
   maxX,
   minY,
@@ -158,7 +160,7 @@ export function drawWorldCityLabels({
   }
 
   // 천하결전 9대 전략 관문 초슬림 황금/크림 명패 (현재 스트리밍 타일이 실제 PASS일 때만 표기)
-  const gates = getCheonhaS1Gates(120);
+  const gates = getCheonhaS1Gates(mapSize);
   for (const gate of gates) {
     const gateTile = tileMap.get(`${gate.q},${gate.r}`);
     if (!gateTile || gateTile.terrain !== "PASS") continue;

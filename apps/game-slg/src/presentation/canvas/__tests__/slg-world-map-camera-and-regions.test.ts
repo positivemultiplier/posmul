@@ -1,5 +1,6 @@
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import {
+  isMarchTargetingMyAssets,
   resolveAtlasCityDisplayLevel,
   resolveResourceLevelColor,
 } from "../hud-overlay-renderer";
@@ -84,5 +85,56 @@ describe("SLG 월드맵 카메라 조작 및 천하결전 10주 전략 권역 �
     expect(resolveResourceLevelColor("IRON", 5)).toBe("#BAE6FD");
     expect(resolveResourceLevelColor("QUARRY", 6)).toBe("#FDE68A");
     expect(resolveResourceLevelColor("PASS", 4)).toBe("#FBBF24");
+  });
+
+  it("isMarchTargetingMyAssets는 내 본성(2×2)·내 영지·내 성채를 향한 적 공격만 위협으로 판별한다", () => {
+    expect(
+      isMarchTargetingMyAssets({
+        march: { playerId: "enemy-1", actionType: "SIEGE", targetQ: 21, targetR: 31 },
+        myPlayerId: "me",
+        myHomeQ: 20,
+        myHomeR: 30,
+      })
+    ).toBe(true);
+    expect(
+      isMarchTargetingMyAssets({
+        march: { playerId: "enemy-1", actionType: "OCCUPY", targetQ: 12, targetR: 12 },
+        myPlayerId: "me",
+        targetTileOwnerId: "me",
+      })
+    ).toBe(true);
+    expect(
+      isMarchTargetingMyAssets({
+        march: { playerId: "enemy-1", actionType: "SIEGE", targetQ: 60, targetR: 60 },
+        myPlayerId: "me",
+        targetCityOwnerId: "me",
+      })
+    ).toBe(true);
+    // 귀환·아군 행군·무관한 AI 간 전투는 위협 아님
+    expect(
+      isMarchTargetingMyAssets({
+        march: { playerId: "enemy-1", actionType: "RETURN", targetQ: 20, targetR: 30 },
+        myPlayerId: "me",
+        myHomeQ: 20,
+        myHomeR: 30,
+      })
+    ).toBe(false);
+    expect(
+      isMarchTargetingMyAssets({
+        march: { playerId: "me", actionType: "OCCUPY", targetQ: 20, targetR: 30 },
+        myPlayerId: "me",
+        myHomeQ: 20,
+        myHomeR: 30,
+      })
+    ).toBe(false);
+    expect(
+      isMarchTargetingMyAssets({
+        march: { playerId: "enemy-1", actionType: "OCCUPY", targetQ: 80, targetR: 80 },
+        myPlayerId: "me",
+        myHomeQ: 20,
+        myHomeR: 30,
+        targetTileOwnerId: "enemy-2",
+      })
+    ).toBe(false);
   });
 });
