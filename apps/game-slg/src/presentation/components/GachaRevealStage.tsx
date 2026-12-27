@@ -8,6 +8,7 @@ import { GENERAL_SUMMON_QUOTES } from "@/domain/services/gacha-policy";
 import {
   resolveCardBeatTiming,
   resolvePullAgainLabel,
+  type GachaRecruitSettings,
 } from "@/domain/services/gacha-reveal-choreography";
 import {
   resolveGeneralEntranceClips,
@@ -15,6 +16,7 @@ import {
   resolveGeneralPortraitUrl,
 } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
+import { GachaBatch20RevealView } from "./GachaBatch20RevealView";
 import { SeamlessCinematicPlayer } from "./SeamlessCinematicPlayer";
 
 const FACTION_ICON: Readonly<
@@ -68,6 +70,8 @@ interface GachaRevealStageProps {
   readonly forceFakeOut?: boolean;
   readonly fastMode?: boolean;
   readonly remainToPity?: number;
+  readonly pullAgainCostLabel?: string;
+  readonly recruitSettings?: GachaRecruitSettings;
   readonly onPullAgain?: () => void;
 }
 
@@ -118,11 +122,30 @@ function CardBackMedallion({ glow }: { readonly glow: "NONE" | "PURPLE" | "GOLD"
 }
 
 /**
- * 《삼국지: 난세격전》 스타일 테이블탑 즉시 순차 공개 등용 스테이지
- * - 모집 클릭 즉시 따뜻한 등불 테이블탑에 뒷면 카드 전개 → 좌→우 도미노 순차 공개
- * - 3★ 경쾌한 즉시 플립 / 4★ 보라 문양 점화 → 보라 광벽 플래시 / 5★ 황금 문양 점화 → 황금 화염광벽 → 신규 5★ 풀스크린 강림 컷인 후 자동 재개
+ * 《삼국지: 난세격전》 스타일 등용 스테이지 라우터
+ * - 1회 / 5회 등용: 따뜻한 등불 테이블탑 좌→우 도미노 순차 공개
+ * - 20회 등용(10회 이상): 신규 5★ 중앙 황금 점화 → 강림 컷인 연타 → '획득 성공' 5열 등급순 정렬 그리드
  */
-export function GachaRevealStage({
+export function GachaRevealStage(props: GachaRevealStageProps) {
+  if (props.items.length >= 10) {
+    return (
+      <GachaBatch20RevealView
+        items={props.items}
+        triggeredPity={props.triggeredPity}
+        isSimulation={props.isSimulation}
+        fastMode={Boolean(props.fastMode)}
+        remainToPity={props.remainToPity}
+        pullAgainCostLabel={props.pullAgainCostLabel}
+        recruitSettings={props.recruitSettings}
+        onPullAgain={props.onPullAgain}
+        onDone={props.onDone}
+      />
+    );
+  }
+  return <GachaTabletopRevealStage {...props} />;
+}
+
+function GachaTabletopRevealStage({
   items,
   triggeredPity,
   isSimulation,

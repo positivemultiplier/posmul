@@ -1,4 +1,5 @@
 import {
+  buildBatch20RevealPlan,
   buildGachaAutoFlipSchedule,
   resolveCardBeatTiming,
   resolveFlipImpactLevel,
@@ -59,5 +60,48 @@ describe("Gacha Reveal Auto-Flip Choreography (뽑기 자동 순차 뒤집기)",
     expect(t5Dup.interruptForCutin).toBe(false);
     expect(t5Fast.interruptForCutin).toBe(false);
     expect(t5Fast.chargeMs).toBeLessThan(t5New.chargeMs);
+  });
+
+  it("builds 20-pull highlight plan: highlights only NEW 5★ in live mode and sorts grid 5★→4★→3★", () => {
+    const items = [
+      { id: "c1", rarity: 3, isDuplicate: true },
+      { id: "e1", rarity: 4, isDuplicate: false },
+      { id: "l-dup", rarity: 5, isDuplicate: true },
+      { id: "c2", rarity: 3, isDuplicate: false },
+      { id: "l-new1", rarity: 5, isDuplicate: false },
+      { id: "e2", rarity: 4, isDuplicate: true },
+      { id: "c3", rarity: 3, isDuplicate: true },
+      { id: "c4", rarity: 3, isDuplicate: false },
+      { id: "l-new2", rarity: 5, isDuplicate: false },
+      { id: "c5", rarity: 3, isDuplicate: true },
+    ];
+
+    const plan = buildBatch20RevealPlan(items, (it) => ({ rarity: it.rarity, isDuplicate: it.isDuplicate }), {
+      fastMode: false,
+      isSimulation: false,
+      settings: { autoDismantle3Star: true, autoDismantle4Star: false, autoPromoteDuplicates: true },
+    });
+
+    expect(plan.isBatchHighlightMode).toBe(true);
+    // 실전 모드에서는 신규 5★ 2명(인덱스 4, 8)만 강림 컷인 하이라이트
+    expect(plan.highlightIndices).toEqual([4, 8]);
+    // 결과 그리드는 5★ 신규 → 5★ 중복 → 4★ 신규 → 4★ 중복 → 3★ 순 정렬
+    expect(plan.sortedEntries.slice(0, 4).map((e) => e.item.id)).toEqual([
+      "l-new1",
+      "l-new2",
+      "l-dup",
+      "e1",
+    ]);
+    // 3★ 자동 분해(5장 × 15) + 중복 5★ 돌파(60) + 중복 4★ 돌파(25) = 160 전법점
+    expect(plan.summary.fiveStarCount).toBe(3);
+    expect(plan.summary.newFiveStarCount).toBe(2);
+    expect(plan.summary.autoDismantledCount).toBe(5);
+    expect(plan.summary.totalTacticPoints).toBe(160);
+
+    // fastMode에서는 컷인 하이라이트 없이 바로 결과판 직행
+    const fastPlan = buildBatch20RevealPlan(items, (it) => ({ rarity: it.rarity, isDuplicate: it.isDuplicate }), {
+      fastMode: true,
+    });
+    expect(fastPlan.highlightIndices).toEqual([]);
   });
 });

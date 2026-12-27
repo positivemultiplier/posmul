@@ -131,3 +131,161 @@ export function resolveCardBeatTiming(params: {
   }
   return { chargeMs: 0, flashMs: 0, postOpenGapMs: 135, interruptForCutin: false };
 }
+
+/**
+ * 《삼국지: 난세격전》 50분대 모집 설정 (자동 분해 / 자동 돌파)
+ */
+export interface GachaRecruitSettings {
+  readonly autoDismantle3Star: boolean;
+  readonly autoDismantle4Star: boolean;
+  readonly autoPromoteDuplicates: boolean;
+}
+
+export const DEFAULT_GACHA_RECRUIT_SETTINGS: GachaRecruitSettings = {
+  autoDismantle3Star: false,
+  autoDismantle4Star: false,
+  autoPromoteDuplicates: true,
+};
+
+export interface Batch20RevealItemInput {
+  readonly rarity: number;
+  readonly isDuplicate: boolean;
+}
+
+export interface Batch20RevealEntry<T> {
+  readonly item: T;
+  readonly originalIndex: number;
+  readonly autoDismantled: boolean;
+  readonly autoPromoted: boolean;
+  readonly tacticPointsAwarded: number;
+}
+
+export interface Batch20RevealSummary {
+  readonly fiveStarCount: number;
+  readonly newFiveStarCount: number;
+  readonly fourStarCount: number;
+  readonly threeStarCount: number;
+  readonly autoDismantledCount: number;
+  readonly autoPromotedCount: number;
+  readonly totalTacticPoints: number;
+}
+
+export interface Batch20RevealPlan<T> {
+  readonly isBatchHighlightMode: boolean;
+  /** 중앙 대형 황금 점화 → 풀스크린 5★ 강림 컷인을 재생할 원본 인덱스 목록 */
+  readonly highlightIndices: ReadonlyArray<number>;
+  /** 5★(신규→돌파) → 4★ → 3★ 등급 내림차순으로 정렬된 '획득 성공' 그리드 항목 */
+  readonly sortedEntries: ReadonlyArray<Batch20RevealEntry<T>>;
+  readonly summary: Batch20RevealSummary;
+}
+
+/**
+ * 《삼국지: 난세격전》 20회 모집 전용 하이라이트 + 등급순 '획득 성공' 정렬 플랜 산출
+ * - 10회 이상 대량 등용 시 20장을 일일이 뒤집지 않고, 신규 5★(체험 시 5★ 최대 3명)만 중앙 황금 점화 → 강림 컷인으로 하이라이트 연타
+ * - 이어서 5열×4행 '획득 성공' 결과판을 5★(신규 우선) → 4★ → 3★ 순으로 자동 정렬해 1초 만에 성과를 체감하도록 구성
+ */
+export function buildBatch20RevealPlan<T>(
+  items: ReadonlyArray<T>,
+  extractMeta: (item: T) => Batch20RevealItemInput,
+  options?: {
+    readonly fastMode?: boolean;
+    readonly isSimulation?: boolean;
+    readonly settings?: GachaRecruitSettings;
+  }
+): Batch20RevealPlan<T> {
+  const fastMode = Boolean(options?.fastMode);
+  const isSimulation = Boolean(options?.isSimulation);
+  const settings = options?.settings ?? DEFAULT_GACHA_RECRUIT_SETTINGS;
+  const isBatchHighlightMode = items.length >= 10;
+
+  const metas = items.map(extractMeta);
+
+  const highlightIndices: number[] = [];
+  if (isBatchHighlightMode && !fastMode) {
+    for (let i = 0; i < metas.length; i += 1) {
+      const m = metas[i]!;
+      if (m.rarity < 5) continue;
+      if (isSimulation) {
+        if (highlightIndices.length < 3) highlightIndices.push(i);
+      } else if (!m.isDuplicate) {
+        highlightIndices.push(i);
+      }
+    }
+  }
+
+  let fiveStarCount = 0;
+  let newFiveStarCount = 0;
+  let fourStarCount = 0;
+  let threeStarCount = 0;
+  let autoDismantledCount = 0;
+  let autoPromotedCount = 0;
+  let totalTacticPoints = 0;
+
+  const enriched: Array<Batch20RevealEntry<T> & { readonly meta: Batch20RevealItemInput }> =
+    items.map((item, originalIndex) => {
+      const meta = metas[originalIndex]!;
+      if (meta.rarity >= 5) {
+        fiveStarCount += 1;
+        if (!meta.isDuplicate) newFiveStarCount += 1;
+      } else if (meta.rarity === 4) {
+        fourStarCount += 1;
+      } else {
+        threeStarCount += 1;
+      }
+
+      const autoDismantled =
+        (meta.rarity <= 3 && settings.autoDismantle3Star) ||
+        (meta.rarity === 4 && settings.autoDismantle4Star);
+      const autoPromoted = !autoDismantled && meta.isDuplicate && settings.autoPromoteDuplicates;
+
+      let tacticPointsAwarded = 0;
+      if (autoDismantled) {
+        autoDismantledCount += 1;
+        tacticPointsAwarded = meta.rarity === 4 ? 45 : 15;
+      } else if (autoPromoted) {
+        autoPromotedCount += 1;
+        tacticPointsAwarded = meta.rarity >= 5 ? 60 : meta.rarity === 4 ? 25 : 10;
+      }
+      totalTacticPoints += tacticPointsAwarded;
+
+      return {
+        item,
+        originalIndex,
+        autoDismantled,
+        autoPromoted,
+        tacticPointsAwarded,
+        meta,
+      };
+    });
+
+  enriched.sort((a, b) => {
+    if (b.meta.rarity !== a.meta.rarity) return b.meta.rarity - a.meta.rarity;
+    if (a.meta.isDuplicate !== b.meta.isDuplicate) return a.meta.isDuplicate ? 1 : -1;
+    return a.originalIndex - b.originalIndex;
+  });
+
+  const sortedEntries: ReadonlyArray<Batch20RevealEntry<T>> = enriched.map(
+    ({ item, originalIndex, autoDismantled, autoPromoted, tacticPointsAwarded }) => ({
+      item,
+      originalIndex,
+      autoDismantled,
+      autoPromoted,
+      tacticPointsAwarded,
+    })
+  );
+
+  return {
+    isBatchHighlightMode,
+    highlightIndices,
+    sortedEntries,
+    summary: {
+      fiveStarCount,
+      newFiveStarCount,
+      fourStarCount,
+      threeStarCount,
+      autoDismantledCount,
+      autoPromotedCount,
+      totalTacticPoints,
+    },
+  };
+}
