@@ -34,6 +34,7 @@ interface ThreeLaneCommandModalProps {
   readonly deployments: ReadonlyArray<ManagedAllianceDeployment>;
   readonly scoutedLanes: ReadonlySet<LaneId>;
   readonly mySide?: FactionSide;
+  readonly allowSimulationCapture?: boolean;
   readonly onFocusCity: (city: Mountain3LaneCityNode) => void;
   readonly onCaptureBuffCity: (cityId: string, newOwnerSide: FactionSide | null) => void;
   readonly onSelectBuffOption: (cityId: string, option: BuffCityOption) => void;
@@ -62,6 +63,7 @@ export function ThreeLaneCommandModal({
   deployments,
   scoutedLanes,
   mySide = "BLUE",
+  allowSimulationCapture = false,
   onFocusCity,
   onCaptureBuffCity,
   onSelectBuffOption,
@@ -275,23 +277,25 @@ export function ThreeLaneCommandModal({
                         좌표 ({buffCity.q}, {buffCity.r}) · 선택 후 4시간 고정
                       </p>
 
-                      {/* MVP 점령/탈취 시뮬레이션 버튼 */}
-                      <div className="mt-2 flex gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onCaptureBuffCity(buffCity.id, mySide)}
-                          className="flex-1 rounded border border-sky-400/60 bg-sky-950/65 py-1 text-[10.5px] font-bold text-sky-200 hover:bg-sky-900/70"
-                        >
-                          청진영 점령
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onCaptureBuffCity(buffCity.id, "RED")}
-                          className="flex-1 rounded border border-rose-400/60 bg-rose-950/65 py-1 text-[10.5px] font-bold text-rose-200 hover:bg-rose-900/70"
-                        >
-                          홍진영 탈취(버프OFF)
-                        </button>
-                      </div>
+                      {/* 점령/탈취 시뮬레이션 버튼 (게스트·DEV 전용) */}
+                      {allowSimulationCapture && (
+                        <div className="mt-2 flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onCaptureBuffCity(buffCity.id, mySide)}
+                            className="flex-1 rounded border border-sky-400/60 bg-sky-950/65 py-1 text-[10.5px] font-bold text-sky-200 hover:bg-sky-900/70"
+                          >
+                            청진영 점령 (시뮬)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onCaptureBuffCity(buffCity.id, "RED")}
+                            className="flex-1 rounded border border-rose-400/60 bg-rose-950/65 py-1 text-[10.5px] font-bold text-rose-200 hover:bg-rose-900/70"
+                          >
+                            홍진영 탈취 (시뮬)
+                          </button>
+                        </div>
+                      )}
 
                       {/* 4종 버프 선택 */}
                       <div className="mt-2 grid grid-cols-2 gap-1.5">

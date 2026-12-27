@@ -4490,6 +4490,7 @@ export function GameViewportClient({
             open={siegeCampModalOpen}
             availableIron={season1Snapshot.myPlayer?.resources.iron ?? 12000}
             mySquads={snapshot.mySquads}
+            isGuestMode={isGuestPreview}
             onSpendIron={(amount) => {
               if (isGuestPreview) {
                 guestPlay.syncLoopResourceDelta({ iron: -amount });
@@ -4545,13 +4546,6 @@ export function GameViewportClient({
             onFocusCoord={(q, r) => focusMap(q, r)}
             onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
             onAbortTileCapture={isGuestPreview ? guestPlay.handleAbortTileCapture : handleAbortLocalTileCapture}
-            onMidMarchAction={(_marchId, _squadId, action) => {
-              if (action === "DETOUR") {
-                showToast("ok", "🛣️ 행군 중인 부대를 측면 도로 우회 기동으로 전환했습니다 (예상 손실 경감).");
-              } else {
-                showToast("ok", "🛡️ 후속 예비병 +150명을 행군 부대에 긴급 증원 배치했습니다.");
-              }
-            }}
           />
         </div>
       )}
@@ -4881,6 +4875,7 @@ export function GameViewportClient({
             city={buffCityNode}
             state={buffState}
             mySide="BLUE"
+            allowSimulationCapture={isGuestPreview || devLabOpen}
             onCapture={(cityId, side) => {
               const res = captureBuffCity({ states: buffCityStates, cityId, newOwnerSide: side });
               if (!res.ok) {
@@ -5875,6 +5870,7 @@ export function GameViewportClient({
         coreSiege={coreSiegeState}
         donationLedger={donationLedger}
         lastPersonalReward={lastSeasonReward}
+        isSandboxMode={isGuestPreview || devLabOpen}
         onWarpElapsedHours={(hours) => {
           setSeason3DayWarpHours(hours);
           setSeasonPreviewElapsedSec(Math.min(72 * 3600 - 1, Math.max(0, Math.round(hours * 3600))));
@@ -5919,8 +5915,8 @@ export function GameViewportClient({
             factionAttackBuffPct: blueActiveAttackBuffPct,
             seasonNumber: snapshot.season.seasonNumber ?? 1,
             seasonCode: snapshot.season.code,
-            mvpVanguardName: contrib.topVanguard?.nickname ?? "연무용병·천하무쌍",
-            mvpOfficerName: contrib.topOfficer?.nickname ?? "목우유마·보급관",
+            mvpVanguardName: contrib.topVanguard?.nickname ?? snapshot.myPlayer?.nickname ?? "기록 없음",
+            mvpOfficerName: contrib.topOfficer?.nickname ?? "기록 없음",
             nowIso: new Date().toISOString(),
           });
           if (!res.ok) {
@@ -5977,6 +5973,7 @@ export function GameViewportClient({
         deployments={factionDeployments}
         scoutedLanes={scoutedEnemyLanes}
         mySide="BLUE"
+        allowSimulationCapture={isGuestPreview || devLabOpen}
         onFocusCity={(city) => {
           focusMap(city.q, city.r, 0.86);
           showToast(

@@ -9,6 +9,7 @@ interface BuffCityQuickSheetProps {
   readonly city: Mountain3LaneCityNode;
   readonly state: BuffCityState;
   readonly mySide?: FactionSide;
+  readonly allowSimulationCapture?: boolean;
   readonly onCapture: (cityId: string, side: FactionSide) => void;
   readonly onSelectBuff: (cityId: string, option: BuffCityOption) => void;
   readonly onOpenCommandModal: () => void;
@@ -29,6 +30,7 @@ export function BuffCityQuickSheet({
   city,
   state,
   mySide = "BLUE",
+  allowSimulationCapture = false,
   onCapture,
   onSelectBuff,
   onOpenCommandModal,
@@ -75,23 +77,31 @@ export function BuffCityQuickSheet({
           </button>
         </div>
 
-        {/* 점령 / 상대 탈취(버프 즉시 OFF) 액션 */}
-        <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            onClick={() => onCapture(city.id, "BLUE")}
-            className="rounded border border-sky-400/65 bg-sky-950/65 py-1.5 text-[11px] font-black text-sky-200 hover:bg-sky-900/75"
-          >
-            🔵 청진영 점령
-          </button>
-          <button
-            type="button"
-            onClick={() => onCapture(city.id, "RED")}
-            className="rounded border border-rose-400/65 bg-rose-950/65 py-1.5 text-[11px] font-black text-rose-200 hover:bg-rose-900/75"
-          >
-            🔴 홍진영 탈취 (버프 OFF)
-          </button>
-        </div>
+        {/* 점령 / 상대 탈취(버프 즉시 OFF) 시뮬레이션 액션 (게스트·DEV 전용) */}
+        {allowSimulationCapture ? (
+          <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => onCapture(city.id, "BLUE")}
+              className="rounded border border-sky-400/65 bg-sky-950/65 py-1.5 text-[11px] font-black text-sky-200 hover:bg-sky-900/75"
+            >
+              🔵 청진영 점령 (시뮬)
+            </button>
+            <button
+              type="button"
+              onClick={() => onCapture(city.id, "RED")}
+              className="rounded border border-rose-400/65 bg-rose-950/65 py-1.5 text-[11px] font-black text-rose-200 hover:bg-rose-900/75"
+            >
+              🔴 홍진영 탈취 (시뮬)
+            </button>
+          </div>
+        ) : (
+          <p className="mt-2.5 rounded border border-slate-700/80 bg-[#0B1018] px-2.5 py-1.5 text-[10.5px] text-slate-300">
+            {isMine
+              ? "아군 진영 점령 완료 — 아래 4종 버프 중 1종을 선택해 활성화할 수 있습니다."
+              : "인접 영토에서 부대를 출진해 공성 점령 시 4종 진영 버프 중 1종을 활성화할 수 있습니다."}
+          </p>
+        )}
 
         {/* 4종 진영 버프 선택 */}
         <div className="mt-2 grid grid-cols-2 gap-1.5">

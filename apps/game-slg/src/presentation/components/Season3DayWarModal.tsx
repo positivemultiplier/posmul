@@ -44,6 +44,7 @@ interface Season3DayWarModalProps {
   readonly coreSiege: CoreCitySiegeState;
   readonly donationLedger: ReadonlyArray<DonationPledgeRecord>;
   readonly lastPersonalReward: PersonalSeasonReward | null;
+  readonly isSandboxMode?: boolean;
   readonly onWarpElapsedHours: (hours: number) => void;
   readonly onToggleSupply: () => void;
   readonly onToggleEngineers: () => void;
@@ -69,6 +70,7 @@ export function Season3DayWarModal({
   coreSiege,
   donationLedger,
   lastPersonalReward,
+  isSandboxMode = false,
   onWarpElapsedHours,
   onToggleSupply,
   onToggleEngineers,
@@ -199,37 +201,41 @@ export function Season3DayWarModal({
           {tab === "TIMELINE" && (
             <div className="space-y-3.5">
               <SeasonHegemonySettlementCard />
-              {/* MVP 시점 전환(타임 워프) */}
+              {/* 시즌 타임라인 현황 (타임 워프 시뮬레이션은 게스트·DEV 전용) */}
               <div className="rounded border border-[#BDA06E]/45 bg-[#121924] p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-black text-[#F0D395]">
-                    ⏱️ 시즌 시점 전환 (Day 1 → Day 2 → Day 3 → 연장전)
+                    {isSandboxMode
+                      ? "⏱️ 시즌 시점 전환 (게스트·DEV 시뮬레이션)"
+                      : "⏱️ 72시간 3일천하 진행 단계"}
                   </span>
                   <span className="text-[11px] text-slate-300">{timeline.spec.objective}</span>
                 </div>
-                <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                  {SEASON_3DAY_WARP_PRESETS.map((preset) => {
-                    const active = timeline.phase === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playClick();
-                          onWarpElapsedHours(preset.elapsedHours);
-                        }}
-                        className={`rounded border px-2.5 py-2 text-left focus:outline-none ${
-                          active
-                            ? "border-[#FACC15] bg-amber-950/65 text-[#FEF08A]"
-                            : "border-slate-700 bg-[#0B1018] text-slate-300 hover:border-[#BDA06E]/60"
-                        }`}
-                      >
-                        <div className="text-xs font-black">{preset.label}</div>
-                        <div className="mt-0.5 text-[10px] opacity-85">{preset.hint}</div>
-                      </button>
-                    );
-                  })}
-                </div>
+                {isSandboxMode && (
+                  <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                    {SEASON_3DAY_WARP_PRESETS.map((preset) => {
+                      const active = timeline.phase === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            onWarpElapsedHours(preset.elapsedHours);
+                          }}
+                          className={`rounded border px-2.5 py-2 text-left focus:outline-none ${
+                            active
+                              ? "border-[#FACC15] bg-amber-950/65 text-[#FEF08A]"
+                              : "border-slate-700 bg-[#0B1018] text-slate-300 hover:border-[#BDA06E]/60"
+                          }`}
+                        >
+                          <div className="text-xs font-black">{preset.label}</div>
+                          <div className="mt-0.5 text-[10px] opacity-85">{preset.hint}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 {timeline.spec.arenaTiebreakerActive && (
                   <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded border border-rose-400/60 bg-rose-950/40 px-3 py-2 text-xs">
                     <span className="font-bold text-rose-100">
@@ -260,8 +266,9 @@ export function Season3DayWarModal({
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
+                      disabled={!isSandboxMode}
                       onClick={onToggleSupply}
-                      className={`rounded border p-2.5 text-left ${
+                      className={`rounded border p-2.5 text-left disabled:cursor-default ${
                         logistics.supplyActive
                           ? "border-emerald-400/70 bg-emerald-950/45 text-emerald-100"
                           : "border-rose-400/70 bg-rose-950/50 text-rose-100"
@@ -271,13 +278,14 @@ export function Season3DayWarModal({
                         📦 보급선: {logistics.supplyActive ? "유지 ON (100%)" : "차단 OFF (-20%)"}
                       </div>
                       <div className="mt-0.5 text-[10px] opacity-85">
-                        클릭해 보급 끊김 페널티 체험
+                        {isSandboxMode ? "클릭해 보급 끊김 페널티 시뮬레이션" : "관료 보급로 연결 상태에 따라 자동 반영"}
                       </div>
                     </button>
                     <button
                       type="button"
+                      disabled={!isSandboxMode}
                       onClick={onToggleEngineers}
-                      className={`rounded border p-2.5 text-left ${
+                      className={`rounded border p-2.5 text-left disabled:cursor-default ${
                         logistics.engineersDeployed
                           ? "border-emerald-400/70 bg-emerald-950/45 text-emerald-100"
                           : "border-rose-400/70 bg-rose-950/50 text-rose-100"
@@ -287,7 +295,7 @@ export function Season3DayWarModal({
                         🛠️ 공병대: {logistics.engineersDeployed ? "투입 ON (100%)" : "미투입 OFF (-70%)"}
                       </div>
                       <div className="mt-0.5 text-[10px] opacity-85">
-                        클릭해 공병 부재 페널티 체험
+                        {isSandboxMode ? "클릭해 공병 부재 페널티 시뮬레이션" : "공병 충차 호위 완료 시 자동 반영"}
                       </div>
                     </button>
                   </div>
@@ -332,13 +340,15 @@ export function Season3DayWarModal({
                         >
                           💚 확정된 기부 약정 원장 보기
                         </button>
-                        <button
-                          type="button"
-                          onClick={onResetCoreSiege}
-                          className="rounded border border-slate-600 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-200"
-                        >
-                          재시뮬레이션
-                        </button>
+                        {isSandboxMode && (
+                          <button
+                            type="button"
+                            onClick={onResetCoreSiege}
+                            className="rounded border border-slate-600 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-200"
+                          >
+                            재시뮬레이션
+                          </button>
+                        )}
                       </div>
                     </div>
                   ) : (
@@ -354,7 +364,7 @@ export function Season3DayWarModal({
                       <Swords className="h-4 w-4" />
                       {timeline.spec.coreSiegeUnlocked
                         ? `적 핵심성 공성 타격 (예상 -${damagePreview.finalDamage.toLocaleString()})`
-                        : "Day 3 공성 개방(60h+) 타임 워프 후 핵심성 공성 개시 가능"}
+                        : "Day 3 공성 개방(60시간 경과) 후 핵심성 공성 개시 가능"}
                     </button>
                   )}
                 </div>

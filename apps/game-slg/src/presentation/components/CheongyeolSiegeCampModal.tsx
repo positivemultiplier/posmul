@@ -45,6 +45,7 @@ interface CheongyeolSiegeCampModalProps {
   readonly open: boolean;
   readonly availableIron: number;
   readonly mySquads: ReadonlyArray<SiegeModalSquadInput>;
+  readonly isGuestMode?: boolean;
   readonly onSpendIron?: (amount: number) => void;
   readonly onSiegeStatusChange?: (status: {
     readonly builtDirs: ReadonlyArray<GateDirection>;
@@ -66,12 +67,12 @@ const ALLIED_CO_DELEGATION_POOL: ReadonlyArray<{
   readonly role: SiegeRallyRole;
   readonly troops: number;
 }> = [
-  { squadId: "ally-guanyu", playerId: "ally-1", commanderName: "[동맹] 관우 선봉대", role: "ASSAULT_MAIN", troops: 18500 },
-  { squadId: "ally-zhugeliang", playerId: "ally-2", commanderName: "[동맹] 제갈량 공성대", role: "SIEGE_DEMOLITION", troops: 15200 },
-  { squadId: "ally-zhaoyun", playerId: "ally-3", commanderName: "[동맹] 조운 기병대", role: "ASSAULT_MAIN", troops: 17400 },
-  { squadId: "ally-zhangfei", playerId: "ally-4", commanderName: "[동맹] 장비 돌격대", role: "ASSAULT_MAIN", troops: 16800 },
-  { squadId: "ally-zhouyu", playerId: "ally-5", commanderName: "[동맹] 주유 화공대", role: "SIEGE_DEMOLITION", troops: 14900 },
-  { squadId: "ally-huangzhong", playerId: "ally-6", commanderName: "[동맹] 황충 철거대", role: "SIEGE_DEMOLITION", troops: 14600 },
+  { squadId: "ally-guanyu", playerId: "ally-1", commanderName: "[AI 동맹] 관우 선봉대", role: "ASSAULT_MAIN", troops: 18500 },
+  { squadId: "ally-zhugeliang", playerId: "ally-2", commanderName: "[AI 동맹] 제갈량 공성대", role: "SIEGE_DEMOLITION", troops: 15200 },
+  { squadId: "ally-zhaoyun", playerId: "ally-3", commanderName: "[AI 동맹] 조운 기병대", role: "ASSAULT_MAIN", troops: 17400 },
+  { squadId: "ally-zhangfei", playerId: "ally-4", commanderName: "[AI 동맹] 장비 돌격대", role: "ASSAULT_MAIN", troops: 16800 },
+  { squadId: "ally-zhouyu", playerId: "ally-5", commanderName: "[AI 동맹] 주유 화공대", role: "SIEGE_DEMOLITION", troops: 14900 },
+  { squadId: "ally-huangzhong", playerId: "ally-6", commanderName: "[AI 동맹] 황충 철거대", role: "SIEGE_DEMOLITION", troops: 14600 },
 ];
 
 interface PersistedSiegeState {
@@ -98,6 +99,7 @@ export function CheongyeolSiegeCampModal({
   open,
   availableIron,
   mySquads,
+  isGuestMode = false,
   onSpendIron,
   onSiegeStatusChange,
   onSiegeWaveTriggered,
@@ -206,22 +208,7 @@ export function CheongyeolSiegeCampModal({
     onSiegeStatusChange({ builtDirs, declaredDirs });
   };
 
-  const effectiveSquads: ReadonlyArray<SiegeModalSquadInput> = (
-    mySquads.length > 0
-      ? mySquads
-      : [
-          {
-            id: "demo-sq-1",
-            name: "제1군 · 관우 주력",
-            troopsCount: 16500,
-          },
-          {
-            id: "demo-sq-2",
-            name: "제2군 · 천공 공성대",
-            troopsCount: 14000,
-          },
-        ]
-  );
+  const effectiveSquads: ReadonlyArray<SiegeModalSquadInput> = mySquads;
   const discountedCampIronCost = resolveSiegeCampIronCost(cityBuffs.siegeIronDiscountPct);
 
   const handleBuildCamp = () => {
@@ -717,14 +704,21 @@ export function CheongyeolSiegeCampModal({
                         <Users className="h-3.5 w-3.5 text-sky-300" />
                         위탁 집결 부대 배치 ({activeCamp.delegatedSquads.length} / {activeCamp.maxSquadSlots})
                       </span>
-                      <button
-                        type="button"
-                        onClick={handleAlliedCoDelegation}
-                        className="rounded-lg border border-sky-400/50 bg-sky-500/20 px-2.5 py-1 text-[11px] font-black text-sky-200 hover:bg-sky-500/35"
-                      >
-                        + 동맹원 공동 위탁 (3군단 합류)
-                      </button>
+                      {isGuestMode && (
+                        <button
+                          type="button"
+                          onClick={handleAlliedCoDelegation}
+                          className="rounded-lg border border-sky-400/50 bg-sky-500/20 px-2.5 py-1 text-[11px] font-black text-sky-200 hover:bg-sky-500/35"
+                        >
+                          + AI 동맹 지원군 합류 (3군단)
+                        </button>
+                      )}
                     </div>
+                    {fallbackSquads.length === 0 ? (
+                      <p className="rounded-lg border border-stone-800 bg-stone-950/75 px-3 py-3 text-center text-xs text-stone-400">
+                        편성된 출진 부대가 없습니다. 먼저 [부대 편성]에서 장수와 병력을 배치해 주세요.
+                      </p>
+                    ) : (
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {fallbackSquads.map((sq) => {
                         const already = activeCamp.delegatedSquads.find((d) => d.squadId === sq.id);
@@ -776,6 +770,7 @@ export function CheongyeolSiegeCampModal({
                         );
                       })}
                     </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -856,24 +851,30 @@ export function CheongyeolSiegeCampModal({
                     </span>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {fallbackSquads.map((sq) => {
-                      const inCamp = camp.garrisonedSquadIds.includes(sq.id);
-                      return (
-                        <button
-                          key={sq.id}
-                          type="button"
-                          disabled={inCamp}
-                          onClick={() => handleTransferToAllianceCamp(camp.id, sq)}
-                          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                            inCamp
-                              ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-200"
-                              : "border border-stone-700 bg-stone-800 text-stone-200 hover:border-emerald-400"
-                          }`}
-                        >
-                          {inCamp ? `${sq.name} 주둔 중` : `${sq.name} 신속 조달`}
-                        </button>
-                      );
-                    })}
+                    {fallbackSquads.length === 0 ? (
+                      <span className="text-xs text-stone-400">
+                        편성된 출진 부대가 없어 신속 조달할 부대가 없습니다.
+                      </span>
+                    ) : (
+                      fallbackSquads.map((sq) => {
+                        const inCamp = camp.garrisonedSquadIds.includes(sq.id);
+                        return (
+                          <button
+                            key={sq.id}
+                            type="button"
+                            disabled={inCamp}
+                            onClick={() => handleTransferToAllianceCamp(camp.id, sq)}
+                            className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                              inCamp
+                                ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-200"
+                                : "border border-stone-700 bg-stone-800 text-stone-200 hover:border-emerald-400"
+                            }`}
+                          >
+                            {inCamp ? `${sq.name} 주둔 중` : `${sq.name} 신속 조달`}
+                          </button>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
               ))}
