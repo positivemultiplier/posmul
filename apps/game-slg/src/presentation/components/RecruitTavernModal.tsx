@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight,
   BookOpen,
+  Check,
   Coins,
   Crown,
   Flame,
@@ -651,67 +652,73 @@ export function RecruitTavernModal({
                 )}
               </div>
 
-              {/* 《삼국지: 난세격전》 스타일 등용 CTA 바: [일반 모집 1회] + [5회 ⇄ 20회 전환 모집] */}
-              <div className="space-y-2">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-                  <button
-                    type="button"
-                    disabled={isPending || !activeUnlocked}
-                    onClick={() => (freeCooldownSec <= 0 ? triggerFreeSummon() : triggerRealSummon(1))}
-                    className={`relative flex flex-1 flex-col items-center justify-center rounded-[2px] border py-2.5 transition disabled:opacity-45 ${
-                      freeCooldownSec <= 0 && activeUnlocked
-                        ? "border-emerald-400/80 bg-gradient-to-b from-[#1E4739] to-[#132B24] text-emerald-100 shadow-[0_0_16px_rgba(16,185,129,0.22)] hover:brightness-110"
-                        : "border-[#BDA06E]/65 bg-gradient-to-b from-[#232D3A] to-[#171E27] text-[#EFE7D6] hover:border-[#E8CFA0]"
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 text-xs font-black">
-                      {freeCooldownSec <= 0 && activeUnlocked ? (
-                        <Gift className="h-4 w-4 text-emerald-300" />
+              {/* 《삼국지: 난세격전》 스타일 등용 CTA 바: 상아 양피지 [일반 모집] + 브러시드 골드 [20회/5회 모집] + [⇄] */}
+              <div className="space-y-2.5">
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
+                  {/* 1회 일반 모집 (상아 양피지 / 무료 시 비취색) */}
+                  <div className="flex flex-1 flex-col items-center gap-1">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold tabular-nums text-[#F0DFBA]">
+                      {!activeUnlocked ? (
+                        <span className="text-[#9BA8B8]">패업 해금 필요</span>
+                      ) : freeCooldownSec <= 0 ? (
+                        <span className="text-emerald-300">✨ 무료 등용 가능</span>
                       ) : (
-                        <Coins className="h-4 w-4 text-[#DFC186]" />
+                        <>
+                          <Coins className="h-3.5 w-3.5 text-amber-300" />
+                          <span>{GACHA_SINGLE_GOLD_COST}</span>
+                          <span className="text-[10px] font-medium text-[#95A5B8]">
+                            ({Math.ceil(freeCooldownSec / 60)}분 후 무료)
+                          </span>
+                        </>
                       )}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isPending || !activeUnlocked}
+                      onClick={() => (freeCooldownSec <= 0 ? triggerFreeSummon() : triggerRealSummon(1))}
+                      className={`relative flex h-12 w-full items-center justify-center gap-2 rounded-[3px] border text-sm font-black tracking-wide transition active:scale-[0.99] disabled:opacity-45 ${
+                        freeCooldownSec <= 0 && activeUnlocked
+                          ? "border-emerald-300/80 bg-gradient-to-b from-[#25634D] via-[#1B4A3A] to-[#123328] text-emerald-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_4px_16px_rgba(16,185,129,0.26)] hover:brightness-110"
+                          : "border-[#D5BE90]/85 bg-gradient-to-b from-[#FAF3E4] via-[#EDE0C6] to-[#D7C299] text-[#281C0D] shadow-[inset_0_1px_0_rgba(255,255,255,0.8),0_4px_14px_rgba(0,0,0,0.4)] hover:brightness-105"
+                      }`}
+                    >
+                      {freeCooldownSec <= 0 && activeUnlocked && <Gift className="h-4 w-4 text-emerald-200" />}
                       {!activeUnlocked
                         ? "🔒 패업 달성 필요"
                         : freeCooldownSec <= 0
                           ? "일반 모집 (무료)"
-                          : "일반 모집 (1회)"}
-                    </span>
-                    <span className="mt-0.5 font-mono text-[10px] opacity-85">
-                      {!activeUnlocked
-                        ? "패업 해금 후 이용"
-                        : freeCooldownSec <= 0
-                          ? "무료 등용 즉시 사용 가능"
-                          : `금화 ${GACHA_SINGLE_GOLD_COST} · ${Math.ceil(freeCooldownSec / 60)}분 후 무료`}
-                    </span>
-                  </button>
-
-                  <div className="flex flex-[1.35] items-stretch gap-1.5">
-                    <button
-                      type="button"
-                      disabled={isPending || !activeUnlocked}
-                      onClick={() => triggerRealSummon(multiMode)}
-                      className={`flex flex-1 flex-col items-center justify-center rounded-[2px] py-2.5 transition disabled:opacity-45 ${
-                        multiMode === 20
-                          ? "border border-amber-300/85 bg-gradient-to-b from-[#F5D07A] via-[#DFB054] to-[#B8832D] text-[#1E1407] shadow-[0_0_22px_rgba(245,158,11,0.38)] hover:brightness-110"
-                          : "tactics-btn-gold shadow-[0_0_18px_rgba(240,211,149,0.25)]"
-                      }`}
-                    >
-                      <span className="flex items-center gap-1.5 text-xs font-black">
-                        {multiMode === 20 ? <Flame className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
-                        {!activeUnlocked
-                          ? "🔒 패업 필요"
-                          : multiMode === 20
-                            ? "20회 모집"
-                            : "5회 모집"}
-                      </span>
-                      <span className="mt-0.5 font-mono text-[10px] font-bold opacity-85">
-                        {!activeUnlocked
-                          ? "패업 해금 후 이용"
-                          : multiMode === 20
-                            ? `금화 ${GACHA_MULTI20_GOLD_COST.toLocaleString()} · 신규 5★ 하이라이트 + 등급순 결과판`
-                            : `금화 ${GACHA_MULTI5_GOLD_COST.toLocaleString()} · 테이블탑 5연차`}
-                      </span>
+                          : "일반 모집"}
                     </button>
+                  </div>
+
+                  {/* 20회 ⇄ 5회 모집 (브러시드 골드 + 사각 전환 토글) */}
+                  <div className="flex flex-[1.35] items-end gap-1.5">
+                    <div className="flex flex-1 flex-col items-center gap-1">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tabular-nums text-[#F8E2A8]">
+                        {!activeUnlocked ? (
+                          <span className="text-[#9BA8B8]">패업 해금 필요</span>
+                        ) : (
+                          <>
+                            <Coins className="h-3.5 w-3.5 text-amber-300" />
+                            <span>
+                              {(multiMode === 20 ? GACHA_MULTI20_GOLD_COST : GACHA_MULTI5_GOLD_COST).toLocaleString()}
+                            </span>
+                            <span className="text-[10px] font-medium text-[#B9A782]">
+                              {multiMode === 20 ? "· 신규 5★ 하이라이트" : "· 테이블탑 5연차"}
+                            </span>
+                          </>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isPending || !activeUnlocked}
+                        onClick={() => triggerRealSummon(multiMode)}
+                        className="relative flex h-12 w-full items-center justify-center gap-2 overflow-hidden rounded-[3px] border border-[#FFE5A3]/90 bg-gradient-to-b from-[#F5D487] via-[#DCA94A] to-[#B37E26] text-sm font-black tracking-wide text-[#241606] shadow-[inset_0_1px_0_rgba(255,250,224,0.72),0_4px_18px_rgba(217,155,46,0.34)] transition hover:brightness-105 active:scale-[0.99] disabled:opacity-45"
+                      >
+                        {multiMode === 20 ? <Flame className="h-4 w-4 text-[#5A2D05]" /> : <Sparkles className="h-4 w-4 text-[#5A2D05]" />}
+                        {!activeUnlocked ? "🔒 패업 필요" : multiMode === 20 ? "20회 모집" : "5회 모집"}
+                      </button>
+                    </div>
 
                     <button
                       type="button"
@@ -720,16 +727,16 @@ export function RecruitTavernModal({
                         setMultiMode((prev) => (prev === 20 ? 5 : 20));
                       }}
                       title={multiMode === 20 ? "5회 모집으로 전환" : "20회 모집으로 전환"}
-                      className="flex w-12 shrink-0 flex-col items-center justify-center gap-0.5 rounded-[2px] border border-[#BDA06E]/70 bg-[#1B2330] px-1.5 text-[10px] font-black text-[#F0D395] transition hover:border-amber-300 hover:bg-[#263142]"
+                      className="flex h-12 w-12 shrink-0 flex-col items-center justify-center gap-0.5 rounded-[3px] border border-[#C9AD76]/75 bg-gradient-to-b from-[#273140] to-[#171E29] text-[10px] font-black text-[#F3D89B] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_4px_12px_rgba(0,0,0,0.4)] transition hover:border-amber-300 hover:brightness-110 active:scale-[0.97]"
                     >
-                      <ArrowLeftRight className="h-3.5 w-3.5" />
+                      <ArrowLeftRight className="h-4 w-4" />
                       <span>{multiMode === 20 ? "5회" : "20회"}</span>
                     </button>
                   </div>
                 </div>
 
-                {/* 쾌속 등용 · 모집 설정 · 체험 소환(5연/20연/역전) 보조 바 */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[#3E4C5C]/70 bg-[#121821] px-3 py-1.5 text-[11px]">
+                {/* 쾌속 등용 · 모집 설정 · 체험 소환(20연/5연/역전) 보조 바 */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-[#3E4C5C]/70 bg-[#121821] px-3 py-1.5 text-[11px]">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <label className="flex cursor-pointer items-center gap-1.5 font-bold text-[#EFE7D6]">
                       <input
@@ -747,23 +754,26 @@ export function RecruitTavernModal({
                       type="button"
                       onClick={() => {
                         soundEngine.playClick();
-                        setSettingsOpen((v) => !v);
+                        setSettingsOpen(true);
                       }}
-                      className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[10.5px] font-bold transition ${
-                        settingsOpen || recruitSettings.autoDismantle3Star || recruitSettings.autoDismantle4Star
-                          ? "border-amber-300/75 bg-amber-950/60 text-amber-200"
-                          : "border-[#4A5B6E] bg-[#18202B] text-[#C8D4E2] hover:border-[#DFC186]"
+                      className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2.5 py-0.5 text-[10.5px] font-bold transition ${
+                        recruitSettings.autoDismantle3Star || recruitSettings.autoDismantle4Star
+                          ? "border-amber-300/80 bg-amber-950/65 text-amber-200"
+                          : "border-[#4A5B6E] bg-[#18202B] text-[#C8D4E2] hover:border-[#DFC186] hover:text-[#F5DC9B]"
                       }`}
                     >
-                      <Settings2 className="h-3 w-3" />
-                      모집 설정
+                      <Settings2 className="h-3.5 w-3.5" />
+                      <span>모집 설정</span>
+                      {(recruitSettings.autoDismantle3Star || recruitSettings.autoDismantle4Star) && (
+                        <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+                      )}
                     </button>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => triggerSimulatedSummon(false, 20)}
-                      className="inline-flex items-center gap-1 rounded-[2px] border border-amber-400/70 bg-amber-950/55 px-2.5 py-1 text-[10.5px] font-black text-amber-200 hover:bg-amber-900/70"
+                      className="inline-flex items-center gap-1 rounded-[2px] border border-amber-400/70 bg-amber-950/55 px-2.5 py-1 text-[10.5px] font-black text-amber-200 transition hover:bg-amber-900/70"
                     >
                       <Flame className="h-3 w-3 text-amber-300" />
                       체험 20연차
@@ -771,7 +781,7 @@ export function RecruitTavernModal({
                     <button
                       type="button"
                       onClick={() => triggerSimulatedSummon(false, 5)}
-                      className="inline-flex items-center gap-1 rounded-[2px] border border-[#5B6D88]/65 bg-[#1B2331] px-2.5 py-1 text-[10.5px] font-bold text-[#DCE5F5] hover:border-[#DFC186]"
+                      className="inline-flex items-center gap-1 rounded-[2px] border border-[#5B6D88]/65 bg-[#1B2331] px-2.5 py-1 text-[10.5px] font-bold text-[#DCE5F5] transition hover:border-[#DFC186]"
                     >
                       <Wand2 className="h-3 w-3" />
                       체험 5연차
@@ -779,70 +789,13 @@ export function RecruitTavernModal({
                     <button
                       type="button"
                       onClick={() => triggerSimulatedSummon(true, 5)}
-                      className="inline-flex items-center gap-1 rounded-[2px] border border-purple-400/60 bg-purple-950/55 px-2.5 py-1 text-[10.5px] font-bold text-purple-100 hover:bg-purple-900/70"
+                      className="inline-flex items-center gap-1 rounded-[2px] border border-purple-400/60 bg-purple-950/55 px-2.5 py-1 text-[10.5px] font-bold text-purple-100 transition hover:bg-purple-900/70"
                     >
                       <Sparkles className="h-3 w-3 text-amber-300" />
                       역전 체험
                     </button>
                   </div>
                 </div>
-
-                {/* 영상 50:00 스타일 인라인 [모집 설정] 패널 (자동 분해 / 자동 돌파) */}
-                {settingsOpen && (
-                  <div className="rounded-[3px] border border-[#BDA06E]/55 bg-[#10161F] p-3 text-xs">
-                    <div className="mb-2 flex items-center justify-between">
-                      <span className="font-black text-[#F5DC9B]">⚙️ 모집 설정 (자동 분해 · 자동 돌파)</span>
-                      <button
-                        type="button"
-                        onClick={() => setSettingsOpen(false)}
-                        className="text-[10.5px] text-slate-400 hover:text-white"
-                      >
-                        닫기 ✕
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      <div className="rounded border border-[#344254] bg-[#161F2B] p-2.5">
-                        <p className="mb-1.5 text-[11px] font-bold text-[#D7E0EC]">
-                          자동 분해할 등급 선택 (전법점 전환)
-                        </p>
-                        <div className="flex items-center gap-4 text-[11px]">
-                          <label className="flex cursor-pointer items-center gap-1.5 font-semibold text-sky-300">
-                            <input
-                              type="checkbox"
-                              checked={recruitSettings.autoDismantle3Star}
-                              onChange={(e) => updateRecruitSettings({ autoDismantle3Star: e.target.checked })}
-                              className="h-3.5 w-3.5 accent-sky-400"
-                            />
-                            희귀 (3★)
-                          </label>
-                          <label className="flex cursor-pointer items-center gap-1.5 font-semibold text-fuchsia-300">
-                            <input
-                              type="checkbox"
-                              checked={recruitSettings.autoDismantle4Star}
-                              onChange={(e) => updateRecruitSettings({ autoDismantle4Star: e.target.checked })}
-                              className="h-3.5 w-3.5 accent-fuchsia-400"
-                            />
-                            상급 (4★)
-                          </label>
-                        </div>
-                      </div>
-                      <div className="rounded border border-[#344254] bg-[#161F2B] p-2.5">
-                        <p className="mb-1.5 text-[11px] font-bold text-[#D7E0EC]">
-                          중복 무장 자동 돌파
-                        </p>
-                        <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-amber-300">
-                          <input
-                            type="checkbox"
-                            checked={recruitSettings.autoPromoteDuplicates}
-                            onChange={(e) => updateRecruitSettings({ autoPromoteDuplicates: e.target.checked })}
-                            className="h-3.5 w-3.5 accent-amber-400"
-                          />
-                          중복 획득 시 자동 돌파 +1 · 전법점 표시
-                        </label>
-                      </div>
-                    </div>
-                  </div>
-                )}
               </div>
 
               {/* 천하결전 공식 S1 패업 한정 카드팩 6종 · 20회 5성 천장 */}
@@ -863,6 +816,143 @@ export function RecruitTavernModal({
           )}
         </div>
       </div>
+
+      {/* 《삼국지: 난세격전》 스타일 전용 중앙 [모집 설정] 모달 다이얼로그 */}
+      {settingsOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4 backdrop-blur-[3px]"
+          onClick={() => {
+            soundEngine.playClick();
+            setSettingsOpen(false);
+          }}
+        >
+          <div
+            className="relative w-full max-w-[440px] overflow-hidden rounded-[4px] border border-[#C9A45C]/80 bg-gradient-to-b from-[#1D1B17] via-[#151310] to-[#0F0E0C] shadow-[0_24px_70px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,232,175,0.22)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* 상단 장식 헤더 */}
+            <div className="relative flex items-center justify-center border-b border-[#C9A45C]/35 bg-gradient-to-r from-transparent via-[#2C2418] to-transparent px-6 py-4">
+              <div className="flex items-center gap-3">
+                <span className="h-[1px] w-10 bg-gradient-to-r from-transparent to-[#DFBA69]" />
+                <h3 className="text-base font-black tracking-[0.16em] text-[#F7E0A5]">모집 설정</h3>
+                <span className="h-[1px] w-10 bg-gradient-to-l from-transparent to-[#DFBA69]" />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setSettingsOpen(false);
+                }}
+                aria-label="모집 설정 닫기"
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 rounded-full border border-[#8E7444]/60 bg-[#1B1712] p-1.5 text-[#D8C18F] transition hover:border-amber-300 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* 본문 설정 섹션 */}
+            <div className="space-y-5 px-6 py-5">
+              {/* 섹션 1: 자동 분해 등급 */}
+              <div className="space-y-2.5">
+                <div>
+                  <p className="text-[13px] font-bold text-[#F3E5C3]">자동 분해할 증표 등급 선택</p>
+                  <p className="mt-0.5 text-[11px] text-[#9E937D]">
+                    선택한 등급은 20회·5회 모집 시 전법점으로 자동 전환됩니다.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-3 rounded-[3px] border border-[#6E5A35]/45 bg-[#12100D]/80 px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      updateRecruitSettings({ autoDismantle3Star: !recruitSettings.autoDismantle3Star });
+                    }}
+                    className="flex items-center gap-2.5 text-left"
+                  >
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+                        recruitSettings.autoDismantle3Star
+                          ? "border-amber-300 bg-gradient-to-b from-amber-300 to-amber-500 text-[#1F1406] shadow-[0_0_10px_rgba(251,191,36,0.55)]"
+                          : "border-[#8E7950] bg-[#1C1813] text-transparent"
+                      }`}
+                    >
+                      <Check className="h-3.5 w-3.5 stroke-[3]" />
+                    </span>
+                    <span className="text-xs font-bold text-sky-300">희귀 (3★)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      updateRecruitSettings({ autoDismantle4Star: !recruitSettings.autoDismantle4Star });
+                    }}
+                    className="flex items-center gap-2.5 text-left"
+                  >
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+                        recruitSettings.autoDismantle4Star
+                          ? "border-amber-300 bg-gradient-to-b from-amber-300 to-amber-500 text-[#1F1406] shadow-[0_0_10px_rgba(251,191,36,0.55)]"
+                          : "border-[#8E7950] bg-[#1C1813] text-transparent"
+                      }`}
+                    >
+                      <Check className="h-3.5 w-3.5 stroke-[3]" />
+                    </span>
+                    <span className="text-xs font-bold text-fuchsia-300">상급 (4★)</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 섹션 2: 자동 돌파 */}
+              <div className="space-y-2.5">
+                <div>
+                  <p className="text-[13px] font-bold text-[#F3E5C3]">자동 돌파할 무장 등급 선택</p>
+                  <p className="mt-0.5 text-[11px] text-[#9E937D]">
+                    이미 보유 중인 무장이 등장하면 자동으로 돌파 +1 및 전법점을 정산합니다.
+                  </p>
+                </div>
+                <div className="rounded-[3px] border border-[#6E5A35]/45 bg-[#12100D]/80 px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      updateRecruitSettings({ autoPromoteDuplicates: !recruitSettings.autoPromoteDuplicates });
+                    }}
+                    className="flex w-full items-center gap-2.5 text-left"
+                  >
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+                        recruitSettings.autoPromoteDuplicates
+                          ? "border-amber-300 bg-gradient-to-b from-amber-300 to-amber-500 text-[#1F1406] shadow-[0_0_10px_rgba(251,191,36,0.55)]"
+                          : "border-[#8E7950] bg-[#1C1813] text-transparent"
+                      }`}
+                    >
+                      <Check className="h-3.5 w-3.5 stroke-[3]" />
+                    </span>
+                    <span className="text-xs font-bold text-amber-300">
+                      전설 · 상급 · 희귀 중복 무장 자동 돌파
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* 하단 확인 버튼 */}
+            <div className="flex justify-center border-t border-[#C9A45C]/25 bg-[#12100D] px-6 py-4">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setSettingsOpen(false);
+                }}
+                className="min-w-[140px] rounded-[3px] border border-[#FFE5A3]/90 bg-gradient-to-b from-[#F5D487] via-[#DCA94A] to-[#B37E26] px-8 py-2 text-xs font-black tracking-widest text-[#241606] shadow-[inset_0_1px_0_rgba(255,250,224,0.7),0_4px_16px_rgba(217,155,46,0.3)] transition hover:brightness-105 active:scale-[0.98]"
+              >
+                확인
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

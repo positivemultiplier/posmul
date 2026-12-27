@@ -181,6 +181,53 @@ html[data-slg-readability="large"] .slg-frame {
   animation: gachaActionReveal 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes gachaShockwave {
+  0% { opacity: 0.95; transform: scale(0.55); }
+  70% { opacity: 0.45; transform: scale(1.95); }
+  100% { opacity: 0; transform: scale(2.45); }
+}
+
+@keyframes gachaFlashOut {
+  0% { opacity: 0; }
+  35% { opacity: 0.96; }
+  100% { opacity: 0; }
+}
+
+@keyframes gachaShimmerSweep {
+  0% { transform: translateX(-140%) skewX(-22deg); }
+  55%, 100% { transform: translateX(220%) skewX(-22deg); }
+}
+
+@keyframes gachaSlamIn {
+  0% { opacity: 0; transform: translateY(-16px) scale(1.1); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes gachaCutinEnter {
+  0% { opacity: 0; transform: scale(1.08); }
+  100% { opacity: 1; transform: scale(1.0); }
+}
+
+.animate-gacha-shockwave {
+  animation: gachaShockwave 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-gacha-flash-out {
+  animation: gachaFlashOut 0.42s ease-out forwards;
+}
+
+.animate-gacha-shimmer-sweep {
+  animation: gachaShimmerSweep 3.2s ease-in-out infinite;
+}
+
+.animate-gacha-slam-in {
+  animation: gachaSlamIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-gacha-cutin-enter {
+  animation: gachaCutinEnter 0.48s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @keyframes battleHitShake {
   0%, 100% { transform: translate(0, 0); }
   18% { transform: translate(-6px, 2px); }
