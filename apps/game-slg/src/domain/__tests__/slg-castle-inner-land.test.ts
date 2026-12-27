@@ -3,6 +3,7 @@ import {
   computeInnerLandTotalHourlyRates,
   DEFAULT_INNER_LAND_LEVELS,
   DEFAULT_INNER_LAND_TYPES,
+  evaluateInnerLandDispatchReadiness,
   getInnerLandGarrisonSpec,
   getInnerLandHourlyProduction,
   getInnerLandPlotSpec,
@@ -10,6 +11,7 @@ import {
   MAX_INNER_LAND_LEVEL,
   normalizeInnerLandLevels,
   normalizeInnerLandTypes,
+  pickNextRecommendedInnerLandPlot,
 } from "../services/castle-inner-land-policy";
 
 describe("천하결전식 내성 토지(Inner Castle Land) 도메인 정책", () => {
@@ -112,5 +114,78 @@ describe("내성 건물 증축 자원 부족 판별 및 창고 SSOT 표기", () 
     expect(res.bestSurplus?.key).toBe("wood");
     // 600 / 0.84 = 714.28 → 500단위 올림 = 1000
     expect(res.suggestedMarketSellAmount).toBe(1000);
+  });
+});
+
+describe("내성 토지 다음 추천 필지 및 출전 가용성 판정", () => {
+  it("가장 낮은 레벨 필지(동급 시 쉬움 난이도 우선)를 추천하고, 전부 MAX면 null을 반환한다", () => {
+    const rec = pickNextRecommendedInnerLandPlot({
+      food_1: 2,
+      food_2: 2,
+      wood_1: 1,
+      wood_2: 2,
+      stone_1: 2,
+      stone_2: 2,
+      iron_1: 2,
+      iron_2: 2,
+    });
+    expect(rec?.plot.id).toBe("wood_1");
+    expect(rec?.nextLevel).toBe(2);
+
+    const allMax = pickNextRecommendedInnerLandPlot({
+      food_1: MAX_INNER_LAND_LEVEL,
+      food_2: MAX_INNER_LAND_LEVEL,
+      wood_1: MAX_INNER_LAND_LEVEL,
+      wood_2: MAX_INNER_LAND_LEVEL,
+      stone_1: MAX_INNER_LAND_LEVEL,
+      stone_2: MAX_INNER_LAND_LEVEL,
+      iron_1: MAX_INNER_LAND_LEVEL,
+      iron_2: MAX_INNER_LAND_LEVEL,
+    });
+    expect(allMax).toBeNull();
+  });
+
+  it("외성 행군·체력 부족·병력 0 시 개간/둔전 차단 사유와 승산 등급을 정확히 반환한다", () => {
+    const marching = evaluateInnerLandDispatchReadiness({
+      hasSquad: true,
+      isMarching: true,
+      squadTroops: 1200,
+      minGeneralStamina: 60,
+      currentPlotLevel: 1,
+      remainingTuntian: 2,
+      nextGarrison: { troops: 550, staminaCost: 12 },
+    });
+    expect(marching.canBattle).toBe(false);
+    expect(marching.battleBlockReason).toContain("외성 행군");
+    expect(marching.canTuntian).toBe(false);
+
+    const lowStamina = evaluateInnerLandDispatchReadiness({
+      hasSquad: true,
+      isMarching: false,
+      squadTroops: 1200,
+      minGeneralStamina: 8,
+      currentPlotLevel: 1,
+      remainingTuntian: 2,
+      nextGarrison: { troops: 550, staminaCost: 12 },
+      counterMultiplier: 1.2,
+    });
+    expect(lowStamina.canBattle).toBe(false);
+    expect(lowStamina.battleBlockReason).toContain("8/12");
+    expect(lowStamina.canTuntian).toBe(true);
+    expect(lowStamina.oddsTier).toBe("FAVORABLE");
+
+    const risky = evaluateInnerLandDispatchReadiness({
+      hasSquad: true,
+      isMarching: false,
+      squadTroops: 400,
+      minGeneralStamina: 40,
+      currentPlotLevel: 2,
+      remainingTuntian: 0,
+      nextGarrison: { troops: 900, staminaCost: 15 },
+      counterMultiplier: 0.85,
+    });
+    expect(risky.canBattle).toBe(true);
+    expect(risky.oddsTier).toBe("RISKY");
+    expect(risky.canTuntian).toBe(false);
   });
 });

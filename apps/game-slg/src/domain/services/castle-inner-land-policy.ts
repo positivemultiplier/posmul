@@ -382,3 +382,141 @@ export function computeInnerLandTotalHourlyRates(
   }
   return { food, wood, stone, iron };
 }
+
+export interface NextInnerLandRecommendation {
+  readonly plot: InnerLandPlotSpec;
+  readonly currentLevel: number;
+  readonly nextLevel: number;
+  readonly difficulty: InnerLandDifficultyTier;
+}
+
+/**
+ * 8필지 중 가장 우선 개간하기 좋은 다음 필지를 추천한다.
+ * - 레벨이 가장 낮은(미개간 0 우선) 필지 우선, 동급이면 난이도가 쉬운(EASY < NORMAL < HARD) 필지 우선.
+ */
+export function pickNextRecommendedInnerLandPlot(
+  levels?: Partial<CastleInnerLandLevels> | null,
+  types?: Partial<CastleInnerLandTypes> | null
+): NextInnerLandRecommendation | null {
+  const norm = normalizeInnerLandLevels(levels);
+  const normTypes = normalizeInnerLandTypes(types);
+  const diffRank: Readonly<Record<InnerLandDifficultyTier, number>> = {
+    EASY: 0,
+    NORMAL: 1,
+    HARD: 2,
+  };
+
+  let best: NextInnerLandRecommendation | null = null;
+  for (const basePlot of CASTLE_INNER_LAND_PLOTS) {
+    const curLv = norm[basePlot.id] ?? 0;
+    if (curLv >= MAX_INNER_LAND_LEVEL) continue;
+    const plot = getInnerLandPlotSpec(basePlot.id, normTypes);
+    const nextSpec = getInnerLandGarrisonSpec(plot, curLv + 1);
+    const candidate: NextInnerLandRecommendation = {
+      plot,
+      currentLevel: curLv,
+      nextLevel: curLv + 1,
+      difficulty: nextSpec.difficulty,
+    };
+    if (!best) {
+      best = candidate;
+      continue;
+    }
+    if (candidate.currentLevel < best.currentLevel) {
+      best = candidate;
+    } else if (
+      candidate.currentLevel === best.currentLevel &&
+      diffRank[candidate.difficulty] < diffRank[best.difficulty]
+    ) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+export type InnerLandOddsTier = "FAVORABLE" | "EVEN" | "RISKY";
+
+export interface InnerLandDispatchReadiness {
+  readonly canBattle: boolean;
+  readonly battleBlockReason: string | null;
+  readonly canTuntian: boolean;
+  readonly tuntianBlockReason: string | null;
+  readonly oddsTier: InnerLandOddsTier | null;
+  readonly oddsLabel: string | null;
+}
+
+/**
+ * 내성 토지 개간 출정 및 둔전 실행 전 부대 가용성·체력·병력·승산 예측을 단일 출처로 판정한다.
+ */
+export function evaluateInnerLandDispatchReadiness(params: {
+  readonly hasSquad: boolean;
+  readonly isMarching: boolean;
+  readonly squadTroops: number;
+  readonly minGeneralStamina: number;
+  readonly currentPlotLevel: number;
+  readonly remainingTuntian: number;
+  readonly nextGarrison: Pick<InnerLandGarrisonSpec, "troops" | "staminaCost"> | null;
+  readonly counterMultiplier?: number;
+}): InnerLandDispatchReadiness {
+  const {
+    hasSquad,
+    isMarching,
+    squadTroops,
+    minGeneralStamina,
+    currentPlotLevel,
+    remainingTuntian,
+    nextGarrison,
+    counterMultiplier = 1,
+  } = params;
+
+  const isMaxLv = currentPlotLevel >= MAX_INNER_LAND_LEVEL || !nextGarrison;
+  let battleBlockReason: string | null = null;
+  if (isMaxLv) {
+    battleBlockReason = "개간 완료 (MAX)";
+  } else if (!hasSquad) {
+    battleBlockReason = "출전 가능 부대 없음";
+  } else if (isMarching) {
+    battleBlockReason = "외성 행군 중 (복귀 대기)";
+  } else if (squadTroops <= 0) {
+    battleBlockReason = "병력 부족 (징병 필요)";
+  } else if (minGeneralStamina < nextGarrison.staminaCost) {
+    battleBlockReason = `무장 체력 부족 (${minGeneralStamina}/${nextGarrison.staminaCost})`;
+  }
+
+  let tuntianBlockReason: string | null = null;
+  if (currentPlotLevel <= 0) {
+    tuntianBlockReason = "개간 후 둔전 가능";
+  } else if (remainingTuntian <= 0) {
+    tuntianBlockReason = "오늘 둔전 횟수 소진";
+  } else if (!hasSquad) {
+    tuntianBlockReason = "출전 가능 부대 없음";
+  } else if (isMarching) {
+    tuntianBlockReason = "외성 행군 중";
+  }
+
+  let oddsTier: InnerLandOddsTier | null = null;
+  let oddsLabel: string | null = null;
+  if (nextGarrison && hasSquad && squadTroops > 0) {
+    const effectivePower = squadTroops * Math.max(0.5, counterMultiplier);
+    const ratio = effectivePower / Math.max(1, nextGarrison.troops);
+    if (ratio >= 1.25) {
+      oddsTier = "FAVORABLE";
+      oddsLabel = "승산 높음 (저손실 예상)";
+    } else if (ratio >= 0.92) {
+      oddsTier = "EVEN";
+      oddsLabel = "박빙 (상성·병력 보충 권장)";
+    } else {
+      oddsTier = "RISKY";
+      oddsLabel = "위험 (병력 보충 또는 상성 전환 권장)";
+    }
+  }
+
+  return {
+    canBattle: battleBlockReason === null,
+    battleBlockReason,
+    canTuntian: tuntianBlockReason === null,
+    tuntianBlockReason,
+    oddsTier,
+    oddsLabel,
+  };
+}

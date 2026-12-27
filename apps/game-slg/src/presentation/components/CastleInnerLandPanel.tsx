@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowRightLeft, Film, Info, Shield, Sparkles, Sprout, Swords, Trophy } from "lucide-react";
 import type {
   InnerLandBattleResult,
@@ -16,6 +16,7 @@ import {
   CASTLE_INNER_LAND_PLOTS,
   computeInnerLandTotalHourlyRates,
   DEFAULT_INNER_LAND_TYPES,
+  evaluateInnerLandDispatchReadiness,
   getInnerLandGarrisonSpec,
   getInnerLandHourlyProduction,
   getInnerLandPlotSpec,
@@ -26,12 +27,14 @@ import {
   MAX_INNER_LAND_LEVEL,
   normalizeInnerLandLevels,
   normalizeInnerLandTypes,
+  pickNextRecommendedInnerLandPlot,
   type CastleInnerLandLevels,
   type CastleInnerLandTypes,
   type InnerLandPlotId,
   type InnerLandResourceType,
 } from "@/domain/services/castle-inner-land-policy";
 import type { CombatV3Result } from "@/domain/services/combat-v2-engine";
+import { rankSquadsForTarget } from "@/domain/services/supply-and-counter-policy";
 import {
   getTroopCounterMultiplier,
   TROOP_LABELS,
@@ -104,11 +107,19 @@ export function CastleInnerLandPanel({
   const [selectedPlotId, setSelectedPlotId] = useState<InnerLandPlotId>(
     initialSelectedPlotId ?? "food_1"
   );
-  const [selectedSquadId, setSelectedSquadId] = useState<string>(squads[0]?.id ?? "");
+  const [manualSquadId, setManualSquadId] = useState<string | null>(null);
   const [showGarrisonInfo, setShowGarrisonInfo] = useState<boolean>(false);
   const [lastBattle, setLastBattle] = useState<InnerLandBattleResult | null>(null);
   const [lastTuntian, setLastTuntian] = useState<InnerLandTuntianResult | null>(null);
   const [replayOpen, setReplayOpen] = useState(false);
+
+  useEffect(() => {
+    if (initialSelectedPlotId) {
+      setSelectedPlotId(initialSelectedPlotId);
+      setManualSquadId(null);
+      setShowGarrisonInfo(false);
+    }
+  }, [initialSelectedPlotId]);
 
   const generalById = useMemo(
     () => new Map(generals.map((g) => [g.id, g])),
@@ -123,17 +134,60 @@ export function CastleInnerLandPanel({
     [activeMarches]
   );
 
-  const activeSquad =
-    squads.find((s) => s.id === selectedSquadId) ?? squads[0] ?? null;
-
   const selectedPlot = getInnerLandPlotSpec(selectedPlotId, types);
   const curLv = levels[selectedPlot.id] ?? 0;
   const isMaxLv = curLv >= MAX_INNER_LAND_LEVEL;
   const nextGarrison = !isMaxLv
     ? getInnerLandGarrisonSpec(selectedPlot, curLv + 1)
     : null;
+  const readySquads = useMemo(
+    () => squads.filter((s) => !marchingSquadIds.has(s.id) && s.troopsCount > 0),
+    [squads, marchingSquadIds]
+  );
+  const recommendedSquadId = useMemo(() => {
+    if (readySquads.length === 0) return null;
+    return rankSquadsForTarget(readySquads, nextGarrison?.troopType)[0]?.squad.id ?? readySquads[0]?.id ?? null;
+  }, [readySquads, nextGarrison?.troopType]);
+
+  const activeSquad =
+    (manualSquadId ? squads.find((s) => s.id === manualSquadId) : null) ??
+    (recommendedSquadId ? squads.find((s) => s.id === recommendedSquadId) : null) ??
+    squads[0] ??
+    null;
+  const activeSquadMembers = useMemo(
+    () =>
+      activeSquad
+        ? [activeSquad.commanderPgId, activeSquad.vice1PgId, activeSquad.vice2PgId]
+            .map((id) => (id ? generalById.get(id) : null))
+            .filter((g): g is PlayerGeneralEntity => Boolean(g))
+        : [],
+    [activeSquad, generalById]
+  );
+  const activeMinStamina =
+    activeSquadMembers.length > 0 ? Math.min(...activeSquadMembers.map((m) => m.stamina)) : 0;
   const tuntianReward = curLv > 0 ? getInnerLandTuntianReward(curLv) : null;
   const remainingTuntian = Math.max(0, MAX_DAILY_INNER_LAND_TUNTIAN - tuntianUsed);
+  const dispatchReadiness = useMemo(
+    () =>
+      evaluateInnerLandDispatchReadiness({
+        hasSquad: Boolean(activeSquad),
+        isMarching: activeSquad ? marchingSquadIds.has(activeSquad.id) : false,
+        squadTroops: activeSquad?.troopsCount ?? 0,
+        minGeneralStamina: activeMinStamina,
+        currentPlotLevel: curLv,
+        remainingTuntian,
+        nextGarrison,
+        counterMultiplier:
+          activeSquad && nextGarrison
+            ? getTroopCounterMultiplier(activeSquad.troopType, nextGarrison.troopType)
+            : 1,
+      }),
+    [activeSquad, marchingSquadIds, activeMinStamina, curLv, remainingTuntian, nextGarrison]
+  );
+  const nextRecommendedPlot = useMemo(
+    () => pickNextRecommendedInnerLandPlot(levels, types),
+    [levels, types]
+  );
 
   const totalRates = useMemo(() => computeInnerLandTotalHourlyRates(levels, types), [levels, types]);
   const reclaimedCount = useMemo(
@@ -142,7 +196,7 @@ export function CastleInnerLandPanel({
   );
 
   const handleBattleClick = () => {
-    if (!activeSquad || isMaxLv) return;
+    if (!activeSquad || !dispatchReadiness.canBattle) return;
     soundEngine.playClick();
     const res = onBattleInnerLand(selectedPlot.id, activeSquad.id);
     if (res.ok) {
@@ -152,7 +206,7 @@ export function CastleInnerLandPanel({
   };
 
   const handleTuntianClick = () => {
-    if (!activeSquad || curLv <= 0 || remainingTuntian <= 0) return;
+    if (!activeSquad || !dispatchReadiness.canTuntian) return;
     soundEngine.playClick();
     const res = onExecuteTuntian(selectedPlot.id, activeSquad.id);
     if (res.ok) {
@@ -185,11 +239,27 @@ export function CastleInnerLandPanel({
             {totalRates.iron.toLocaleString()}/h
           </p>
         </div>
-        <div className="rounded border border-amber-400/50 bg-amber-950/60 px-2.5 py-1 text-right">
-          <p className="text-[10px] font-bold text-amber-200/80">오늘의 둔전</p>
-          <p className="font-mono text-xs font-black text-amber-100">
-            {remainingTuntian} / {MAX_DAILY_INNER_LAND_TUNTIAN}회
-          </p>
+        <div className="flex flex-wrap items-center gap-2">
+          {nextRecommendedPlot && nextRecommendedPlot.plot.id !== selectedPlot.id && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setSelectedPlotId(nextRecommendedPlot.plot.id);
+                setManualSquadId(null);
+                setShowGarrisonInfo(false);
+              }}
+              className="rounded border border-[#FACC15]/75 bg-[#2A2210]/90 px-2.5 py-1.5 text-[11px] font-black text-[#FEF08A] transition hover:bg-[#3A2F15]"
+            >
+              🎯 다음 추천: {nextRecommendedPlot.plot.shortName} (Lv.{nextRecommendedPlot.nextLevel})
+            </button>
+          )}
+          <div className="rounded border border-amber-400/50 bg-amber-950/60 px-2.5 py-1 text-right">
+            <p className="text-[10px] font-bold text-amber-200/80">오늘의 둔전</p>
+            <p className="font-mono text-xs font-black text-amber-100">
+              {remainingTuntian} / {MAX_DAILY_INNER_LAND_TUNTIAN}회
+            </p>
+          </div>
         </div>
       </div>
 
@@ -209,6 +279,7 @@ export function CastleInnerLandPanel({
               onClick={() => {
                 soundEngine.playClick();
                 setSelectedPlotId(plot.id);
+                setManualSquadId(null);
                 setShowGarrisonInfo(false);
               }}
               className={`flex flex-col items-start gap-1 rounded-[4px] border p-2.5 text-left transition ${
@@ -278,7 +349,7 @@ export function CastleInnerLandPanel({
                   type="button"
                   onClick={() => {
                     soundEngine.playClick();
-                    setSelectedSquadId(sq.id);
+                    setManualSquadId(sq.id);
                   }}
                   className={`w-full rounded-[4px] border p-2 text-left transition ${
                     isSelected
@@ -289,6 +360,11 @@ export function CastleInnerLandPanel({
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs font-black text-white">{sq.name}</span>
+                      {sq.id === recommendedSquadId && (
+                        <span className="rounded border border-[#FACC15]/75 bg-[#2D2410] px-1.5 py-px text-[10px] font-black text-[#FEF08A]">
+                          ★ 추천
+                        </span>
+                      )}
                       <span className="rounded bg-slate-800 px-1.5 py-px text-[10px] font-bold text-slate-200">
                         {TROOP_LABELS[sq.troopType]}
                       </span>
@@ -402,6 +478,19 @@ export function CastleInnerLandPanel({
                     <div className="text-[10.5px] font-semibold text-emerald-300">
                       약점 병종: {TROOP_LABELS[nextGarrison.counterTroop]} 유리 (+20%) · {nextGarrison.tacticalTip}
                     </div>
+                    {dispatchReadiness.oddsLabel && (
+                      <div
+                        className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-black ${
+                          dispatchReadiness.oddsTier === "FAVORABLE"
+                            ? "border-emerald-400/70 bg-emerald-950/75 text-emerald-200"
+                            : dispatchReadiness.oddsTier === "RISKY"
+                              ? "border-rose-400/75 bg-rose-950/75 text-rose-200"
+                              : "border-amber-400/70 bg-amber-950/75 text-amber-200"
+                        }`}
+                      >
+                        예상 승산: {dispatchReadiness.oddsLabel}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <p className="text-[11px] text-[#B4C2D1]">
@@ -483,23 +572,23 @@ export function CastleInnerLandPanel({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={!activeSquad || isMaxLv || (activeSquad ? marchingSquadIds.has(activeSquad.id) : true)}
+              disabled={!dispatchReadiness.canBattle}
               onClick={handleBattleClick}
               className="tactics-btn-gold inline-flex flex-1 items-center justify-center gap-1.5 rounded-[4px] px-4 py-2.5 text-xs font-black disabled:opacity-40"
             >
               <Swords className="h-4 w-4" />
-              {isMaxLv
-                ? "개간 완료 (MAX)"
-                : `개간 출정 (Lv.${curLv + 1} 도전 · 체력 ${nextGarrison?.staminaCost ?? 15})`}
+              {dispatchReadiness.battleBlockReason ??
+                `개간 출정 (Lv.${curLv + 1} 도전 · 체력 ${nextGarrison?.staminaCost ?? 15})`}
             </button>
             <button
               type="button"
-              disabled={!activeSquad || curLv <= 0 || remainingTuntian <= 0}
+              disabled={!dispatchReadiness.canTuntian}
               onClick={handleTuntianClick}
+              title={dispatchReadiness.tuntianBlockReason ?? "선택 필지 둔전 실행"}
               className="inline-flex items-center justify-center gap-1.5 rounded-[4px] border border-emerald-400/65 bg-emerald-950/80 px-4 py-2.5 text-xs font-black text-emerald-100 transition hover:bg-emerald-900/90 disabled:opacity-40"
             >
               <Sparkles className="h-3.5 w-3.5 text-emerald-300" />
-              둔전 실행 ({remainingTuntian}회)
+              {dispatchReadiness.tuntianBlockReason ?? `둔전 실행 (${remainingTuntian}회)`}
             </button>
           </div>
         </div>
