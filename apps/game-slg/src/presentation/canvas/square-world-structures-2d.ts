@@ -5,6 +5,7 @@ import type {
 } from "@/domain/entities/game-models";
 import { getCheonhaS1Gates } from "@/domain/services/cheonha-s1-world.service";
 import {
+  doesMainCastleOverlapAnyCity,
   getCityFootprintRadius,
   MAIN_CASTLE_FOOTPRINT_RADIUS,
 } from "@/domain/services/map-footprint-policy";
@@ -249,7 +250,7 @@ export function renderWorldStructures2D(params: {
     (a, b) => a.homeQ + a.homeR - (b.homeQ + b.homeR) || a.homeQ - b.homeQ
   );
   for (const p of sortedPlayers) {
-    if (p.id !== myPlayerId && cities.some((c) => c.centerQ === p.homeQ && c.centerR === p.homeR)) {
+    if (p.id !== myPlayerId && doesMainCastleOverlapAnyCity(p.homeQ, p.homeR, cities)) {
       continue;
     }
     const p0 = new HexCoord(p.homeQ, p.homeR).toPixel(TILE_SIZE);

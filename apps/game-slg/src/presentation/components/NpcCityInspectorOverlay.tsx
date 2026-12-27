@@ -121,7 +121,8 @@ export function NpcCityInspectorOverlay({
     () => getCityGarrisonStatus({ city, centerTile: tile, activeMarches }),
     [city, tile, activeMarches]
   );
-  const footprintTiles = getCityFootprintRadius(city.tier) >= 2 ? 19 : 7;
+  const footprintSide = getCityFootprintRadius(city.tier) >= 2 ? 5 : 3;
+  const footprintTiles = footprintSide * footprintSide;
   const playersById = useMemo(() => new Map(allPlayers.map((p) => [p.id, p])), [allPlayers]);
   const rankings = useMemo(
     () => aggregateCitySiegeRankings({ cityId: city.id, reports: battleReports, playersById }),
@@ -152,9 +153,9 @@ export function NpcCityInspectorOverlay({
       : "중립 NPC 수비군";
 
   const cityThumbSrc =
-    city.tier >= 4
+    city.tier <= 1
       ? MUSE_SQUARE_ASSETS.cityLuoyang
-      : city.tier === 3
+      : city.tier === 2
         ? MUSE_SQUARE_ASSETS.cityBuff
         : MUSE_SQUARE_ASSETS.cityStandard;
 

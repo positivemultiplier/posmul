@@ -13,7 +13,10 @@ import type {
 import { classifyChokepointTile } from "@/domain/services/strategic-terrain-policy";
 import type { AiBattlefieldRole } from "@/domain/services/ai-ambient-battlefield.service";
 import type { TroopType } from "@/domain/value-objects/troop-type";
-import { buildReservedStructureFootprintKeys } from "@/domain/services/map-footprint-policy";
+import {
+  buildReservedStructureFootprintKeys,
+  doesMainCastleOverlapAnyCity,
+} from "@/domain/services/map-footprint-policy";
 import {
   getCastleBuildingLevel,
   type CastleExtraLevels,
@@ -936,10 +939,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     for (const p of players) {
       if (p.id === myPlayerId) continue;
       if (p.id === "three-lane-blue-lord" || p.id === "three-lane-red-lord") continue;
-      const overlapsCity = cities.some(
-        (c) => Math.abs(c.centerQ - p.homeQ) <= 1 && Math.abs(c.centerR - p.homeR) <= 1
-      );
-      if (overlapsCity) continue;
+      if (doesMainCastleOverlapAnyCity(p.homeQ, p.homeR, cities)) continue;
       drawPlayerHomePlate(p, false);
     }
     drawGarrisonedSquadMarkers(

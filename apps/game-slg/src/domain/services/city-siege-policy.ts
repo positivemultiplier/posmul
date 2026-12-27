@@ -204,7 +204,16 @@ export function getNpcCityProfile(city: CityEntity): NpcCityProfile {
   const isTier1 = city.tier <= 1;
   const isTier2 = city.tier === 2;
 
-  const level = isTier1 ? 15 : isTier2 ? 13 : 10;
+  const s1Match = /^S1_LV(\d+)_/i.exec(city.code);
+  const parsedS1Level = s1Match?.[1] ? Number.parseInt(s1Match[1], 10) : NaN;
+  const level =
+    Number.isFinite(parsedS1Level) && parsedS1Level > 0
+      ? parsedS1Level
+      : isTier1
+        ? 15
+        : isTier2
+          ? 13
+          : 10;
   const gradeLabel: NpcCityProfile["gradeLabel"] = isTier1
     ? "황성"
     : isTier2

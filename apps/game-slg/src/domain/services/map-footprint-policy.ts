@@ -99,6 +99,22 @@ export function findOccupyingCity<T extends Pick<CityEntity, "centerQ" | "center
   return null;
 }
 
+/** 2×2 주성([homeQ..homeQ+1] × [homeR..homeR+1]) 4칸 중 어느 한 칸이라도 NPC 성채(5×5 / 3×3) 풋프린트와 겹치는지 판정 (SSOT) */
+export function doesMainCastleOverlapAnyCity<
+  T extends Pick<CityEntity, "centerQ" | "centerR" | "tier">,
+>(homeQ: number, homeR: number, cities: ReadonlyArray<T>, buffer = 0): boolean {
+  const castleCoords = getMainCastleFootprintCoords(homeQ, homeR);
+  for (const city of cities) {
+    const reach = getCityFootprintRadius(city.tier) + buffer;
+    for (const pt of castleCoords) {
+      if (Math.abs(pt.q - city.centerQ) <= reach && Math.abs(pt.r - city.centerR) <= reach) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** 클릭한 타일 (q, r)을 점유하고 있는 2×2 (4타일) 유저/AI 주성(본성) 조회 */
 export function findOccupyingHomeCastle<T extends Pick<PlayerEntity, "homeQ" | "homeR">>(
   q: number,
