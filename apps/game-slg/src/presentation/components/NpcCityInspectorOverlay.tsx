@@ -37,6 +37,8 @@ import {
 } from "@/domain/services/city-siege-policy";
 import { getCityFootprintRadius } from "@/domain/services/map-footprint-policy";
 import { SIEGE_DAY2_SINK_COSTS } from "@/domain/services/player-loop-config";
+import { calculateMarchDurationSeconds } from "@/domain/services/territory-policy";
+import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { MUSE_SQUARE_ASSETS } from "../assets/muse-square-assets";
 import { soundEngine } from "../assets/sound-engine";
@@ -149,6 +151,49 @@ export function NpcCityInspectorOverlay({
   const residentCount = ownerAlliance ? Math.min(profile.maxResidents, Math.max(1, ownerAlliance.memberCount)) : ownerPlayer ? 1 : 0;
   const durabilityPct = city.maxDurability > 0 ? Math.round((city.currentDurability / city.maxDurability) * 100) : 100;
   const currentSupply = Math.round(profile.maxSupply * (isOwnerMine || ownerAlliance ? 0.68 : 0.45));
+  const cityActiveMarchCount = useMemo(
+    () =>
+      activeMarches.filter(
+        (m) => m.status === "MARCHING" && m.targetQ === city.centerQ && m.targetR === city.centerR
+      ).length,
+    [activeMarches, city.centerQ, city.centerR]
+  );
+  const cityDonationInfo = useMemo(() => resolveCityDonationInfo(city), [city]);
+
+  const squadOriginQ = activeSquad?.currentQ ?? myPlayer?.homeQ ?? city.centerQ;
+  const squadOriginR = activeSquad?.currentR ?? myPlayer?.homeR ?? city.centerR;
+  const cityMarchDist = Math.max(
+    1,
+    new HexCoord(squadOriginQ, squadOriginR).distanceTo(new HexCoord(city.centerQ, city.centerR))
+  );
+  const cityMarchSec = activeSquad
+    ? Math.max(
+        3,
+        calculateMarchDurationSeconds(
+          new HexCoord(squadOriginQ, squadOriginR),
+          new HexCoord(city.centerQ, city.centerR),
+          activeSquad.troopType,
+          1
+        )
+      )
+    : 0;
+  const cannotReachCity = !isOwnerMine && !isAdjacentToCity && roadStepCount <= 0;
+
+  const ramCost = SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT;
+  const canAffordRam = Boolean(
+    myPlayer &&
+      myPlayer.resources.food >= ramCost.food &&
+      myPlayer.resources.wood >= ramCost.wood &&
+      myPlayer.resources.iron >= ramCost.iron &&
+      myPlayer.resources.stone >= ramCost.stone
+  );
+  const convoyCost = SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT;
+  const canAffordConvoy = Boolean(
+    myPlayer &&
+      myPlayer.resources.food >= convoyCost.food &&
+      myPlayer.resources.wood >= convoyCost.wood &&
+      myPlayer.resources.iron >= convoyCost.iron
+  );
 
   const garrisonedSupplySquad =
     activeSquad?.status === "GARRISONED"
@@ -266,7 +311,7 @@ export function NpcCityInspectorOverlay({
               <MetricRow label="동맹 전체 자원" value={`${profile.allianceHourlyResource.toLocaleString()}/시간`} accent />
               <MetricRow label="주민 자원" value={`${profile.residentHourlyResource.toLocaleString()}/시간`} />
               <MetricRow label="주민 수" value={`${residentCount}/${profile.maxResidents}`} />
-              <MetricRow label="동원 수량" value={`0/600`} />
+              <MetricRow label="동원 행군" value={cityActiveMarchCount > 0 ? `${cityActiveMarchCount}부대 이동 중` : "대기 중"} accent={cityActiveMarchCount > 0} />
               <MetricRow label="보급품" value={`${formatMan(currentSupply)}/${formatMan(profile.maxSupply)}`} />
               <MetricRow label="패업 점수" value={`${profile.hegemonyScore}`} accent />
             </div>
@@ -392,25 +437,18 @@ export function NpcCityInspectorOverlay({
                 <span className="shrink-0 font-mono font-bold text-amber-300">
                   {city.status === "HOLDING"
                     ? `⏱ ${Math.floor(holdRemain / 60)}:${String(holdRemain % 60).padStart(2, "0")}`
-                    : `${city.bounty.estimatedValueKrw.toLocaleString()}원`}
+                    : `${cityDonationInfo.valueKrw.toLocaleString()}원`}
                 </span>
               </div>
             )}
 
-            {/* 상세 지표 · 특성 · 공성 규칙은 접기 */}
+            {/* 성채 고유 특성 · 공성 규칙은 접기 */}
             <details className="rounded-[2px] border border-[#323C4A] bg-[#131820]/90 px-2.5 py-1.5 text-[10.5px]">
               <summary className="cursor-pointer font-bold text-[#F0D395]">
-                상세 지표 · 특성 · 규칙
+                성채 특성 · 공성 규칙
               </summary>
               <div className="mt-2 space-y-2">
-                <div className="space-y-0.5">
-                  <MetricRow label="동맹 자원" value={`+${profile.allianceHourlyResource.toLocaleString()}/h`} accent />
-                  <MetricRow label="주민 자원" value={`+${profile.residentHourlyResource.toLocaleString()}/h`} />
-                  <MetricRow label="주민" value={`${residentCount}/${profile.maxResidents}`} />
-                  <MetricRow label="보급" value={`${formatMan(currentSupply)}/${formatMan(profile.maxSupply)}`} />
-                  <MetricRow label="패업" value={`${profile.hegemonyScore}`} accent />
-                </div>
-                <div className="border-t border-[#323C4A] pt-1.5">
+                <div>
                   <p className="flex items-center gap-1 font-bold text-[#F0D395]">
                     <ScrollText className="h-3 w-3 text-amber-300" /> {profile.traitTitle}
                   </p>
@@ -561,20 +599,20 @@ export function NpcCityInspectorOverlay({
             }
             label={isOwnerMine ? "행군" : "공성"}
             sub={
-              isOwnerMine
-                ? "방어 이동"
-                : !attackCheck.ok
-                  ? "보호 대기"
-                  : isAdjacentToCity
-                    ? `수비 ${garrisonStatus.aliveSquads}부대`
-                    : roadStepCount > 0
-                      ? `도로 +${roadStepCount}칸`
-                      : "인접 필요"
+              !activeSquad
+                ? "부대 없음"
+                : isOwnerMine
+                  ? `${cityMarchDist}칸 · ⏱${cityMarchSec}초`
+                  : !attackCheck.ok
+                    ? "보호 대기"
+                    : cannotReachCity
+                      ? "인접 영토 필요"
+                      : `${cityMarchDist}칸 · ⏱${cityMarchSec}초`
             }
-            disabled={isPending || !activeSquad || (!isOwnerMine && !attackCheck.ok)}
+            disabled={isPending || !activeSquad || (!isOwnerMine && !attackCheck.ok) || cannotReachCity}
             highlight
             onClick={() => {
-              if (!activeSquad) return;
+              if (!activeSquad || cannotReachCity) return;
               soundEngine.playMarchCavalry();
               onDispatchMarch(activeSquad.id, city.centerQ, city.centerR, false);
             }}
@@ -583,9 +621,14 @@ export function NpcCityInspectorOverlay({
             <CityCommandButton
               icon={<Package className="h-4 w-4 text-amber-300" />}
               label="충차 제작"
-              sub={`🌾${SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.food.toLocaleString()} 🪵${SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.wood.toLocaleString()} ⛏${SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.iron.toLocaleString()} 🪨${SIEGE_DAY2_SINK_COSTS.RAM_CRAFT_PER_UNIT.stone.toLocaleString()}`}
-              disabled={isPending || !myPlayer}
+              sub={
+                canAffordRam
+                  ? `🌾${ramCost.food.toLocaleString()} 🪵${ramCost.wood.toLocaleString()} ⛏${ramCost.iron.toLocaleString()} 🪨${ramCost.stone.toLocaleString()}`
+                  : "자원 부족"
+              }
+              disabled={isPending || !myPlayer || !canAffordRam}
               onClick={() => {
+                if (!canAffordRam) return;
                 soundEngine.playConscriptDone();
                 onCraftSiegeRam();
               }}
@@ -595,9 +638,14 @@ export function NpcCityInspectorOverlay({
             <CityCommandButton
               icon={<Flame className="h-4 w-4 text-orange-300" />}
               label="호위"
-              sub={`${city.convoyProgress ?? 0}/${city.convoyTarget ?? 100} · 🌾${SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.food.toLocaleString()} 🪵${SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.wood} ⛏${SIEGE_DAY2_SINK_COSTS.ESCORT_SUPPLY.LIGHT_ESCORT.iron.toLocaleString()}`}
-              disabled={isPending || !myPlayer}
+              sub={
+                canAffordConvoy
+                  ? `${city.convoyProgress ?? 0}/${city.convoyTarget ?? 100} · 🌾${convoyCost.food.toLocaleString()} 🪵${convoyCost.wood} ⛏${convoyCost.iron.toLocaleString()}`
+                  : "자원 부족"
+              }
+              disabled={isPending || !myPlayer || !canAffordConvoy}
               onClick={() => {
+                if (!canAffordConvoy) return;
                 soundEngine.playWarDrum();
                 onContributeCityConvoy(city.id);
               }}

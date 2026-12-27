@@ -103,6 +103,10 @@ export function MarchFormationModal({
   const [interceptSquadId, setInterceptSquadId] = useState<string>(
     readyForIntercept[0]?.squad.id ?? ""
   );
+  const activeInterceptSquadId =
+    readyForIntercept.find((r) => r.squad.id === interceptSquadId)?.squad.id ??
+    readyForIntercept[0]?.squad.id ??
+    "";
 
   // 도착 60초 전부터 예고되는 활성 적 행군
   const liveEnemyWarnings = incomingEnemyMarches.filter((inc) => {
@@ -461,7 +465,7 @@ export function MarchFormationModal({
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
                 <span className="text-slate-300">요격 부대</span>
                 <select
-                  value={interceptSquadId || readyForIntercept[0]?.squad.id || ""}
+                  value={activeInterceptSquadId}
                   onChange={(e) => setInterceptSquadId(e.target.value)}
                   className="rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-white"
                 >
@@ -526,12 +530,12 @@ export function MarchFormationModal({
                         </button>
                         <button
                           type="button"
-                          disabled={readyForIntercept.length === 0}
+                          disabled={!activeInterceptSquadId}
                           onClick={() =>
                             onRespondIncomingEnemy(
                               inc.id,
                               "INTERCEPT",
-                              interceptSquadId || readyForIntercept[0]?.squad.id
+                              activeInterceptSquadId
                             )
                           }
                           className="flex flex-col items-center rounded border border-sky-400/60 bg-sky-950/60 px-2 py-1.5 text-center hover:bg-sky-900/70 disabled:opacity-40"
