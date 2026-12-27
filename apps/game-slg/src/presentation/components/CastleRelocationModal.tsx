@@ -49,7 +49,10 @@ export function CastleRelocationModal({
   const defaultOtherRegion =
     START_REGIONS.find((r) => r.id !== state.startRegionId)?.id ?? "BLUE_TOP_HOME";
   const [selectedRegionId, setSelectedRegionId] = useState<StartRegionId>(defaultOtherRegion);
+  const [confirmResurgenceKey, setConfirmResurgenceKey] = useState<string | null>(null);
   const nowMs = useSharedNowMs(1000);
+  const currentResurgenceKey = `${resurgenceMode}:${selectedRegionId}`;
+  const isConfirmingResurgence = confirmResurgenceKey === currentResurgenceKey;
 
   const relocCdMs = getRemainingCooldownMs(state.lastRelocationAtMs, RELOCATION_COOLDOWN_MS, nowMs);
   const plotCdMs = getRemainingCooldownMs(state.lastPlotBuiltAtMs, PLOT_BUILD_COOLDOWN_MS, nowMs);
@@ -412,24 +415,55 @@ export function CastleRelocationModal({
                 </div>
               </div>
 
-              {/* 하단 골드 '재기하기' 메인 버튼 */}
+              {/* 하단 골드 '재기하기' 메인 버튼 (2단계 안전 확인) */}
               <div className="flex flex-col items-center gap-1.5 pt-1">
-                <button
-                  type="button"
-                  disabled={!canRunResurgence}
-                  onClick={() => {
-                    soundEngine.playClick();
-                    onExecuteResurgence(
-                      resurgenceMode,
-                      resurgenceMode === "SELECT_REGION" ? selectedRegionId : undefined
-                    );
-                  }}
-                  className="tactics-btn-gold min-w-[190px] rounded-[3px] border border-[#FFF2C6]/70 px-8 py-2.5 text-sm font-black tracking-wide shadow-lg disabled:opacity-45"
-                >
-                  {resurgenceCdMs > 0
-                    ? `재기 대기 (${formatDurationKorean(resurgenceCdMs)})`
-                    : "재기하기"}
-                </button>
+                {isConfirmingResurgence && canRunResurgence ? (
+                  <div className="flex flex-wrap items-center justify-center gap-2 rounded-[3px] border border-amber-400/70 bg-amber-950/60 px-4 py-2">
+                    <span className="text-xs font-bold text-amber-100">
+                      {resurgenceMode === "SELECT_REGION"
+                        ? "다른 지역으로 재기하면 36시간 정돈(-50% 피해)이 적용됩니다. 진행할까요?"
+                        : "본 지역 내 랜덤 위치로 주성을 재기합니다. 진행할까요?"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setConfirmResurgenceKey(null);
+                        onExecuteResurgence(
+                          resurgenceMode,
+                          resurgenceMode === "SELECT_REGION" ? selectedRegionId : undefined
+                        );
+                      }}
+                      className="tactics-btn-gold rounded-[2px] px-4 py-1 text-xs font-black"
+                    >
+                      재기 확정
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setConfirmResurgenceKey(null);
+                      }}
+                      className="rounded-[2px] border border-slate-500/70 bg-slate-900/80 px-3 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                    >
+                      취소
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!canRunResurgence}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setConfirmResurgenceKey(currentResurgenceKey);
+                    }}
+                    className="tactics-btn-gold min-w-[190px] rounded-[3px] border border-[#FFF2C6]/70 px-8 py-2.5 text-sm font-black tracking-wide shadow-lg disabled:opacity-45"
+                  >
+                    {resurgenceCdMs > 0 && resurgenceMode === "SELECT_REGION"
+                      ? `재기 대기 (${formatDurationKorean(resurgenceCdMs)})`
+                      : "재기하기"}
+                  </button>
+                )}
                 {resurgenceMode === "SELECT_REGION" && hasAlliance && (
                   <p className="text-[11px] text-rose-300">
                     동맹 탈퇴 후 지역 선택 재기를 이용할 수 있습니다.

@@ -378,16 +378,24 @@ export function HeroDetailSheet({
               </button>
               <button
                 type="button"
+                title="무장 정보 클립보드 복사"
                 onClick={() => {
                   soundEngine.playClick();
+                  const subTactics = pg
+                    ? [pg.equippedTactic1, pg.equippedTactic2].filter(Boolean).join("/")
+                    : "";
+                  const shareText = `[${fac.label}] ${general.name} (${general.rarity}★${pg ? ` · Lv.${level} · 돌파 ${stars}★` : ""}) | 무력 ${effMight} · 지력 ${effInt} · 통솔 ${effLdr} · 선공 ${effSpd} | 고유전법: ${general.skillName}${subTactics ? ` · 보조전법: ${subTactics}` : ""}`;
+                  if (typeof navigator !== "undefined" && navigator.clipboard) {
+                    navigator.clipboard.writeText(shareText).catch(() => undefined);
+                  }
                   setCopiedHint(true);
-                  window.setTimeout(() => setCopiedHint(false), 1400);
+                  window.setTimeout(() => setCopiedHint(false), 1600);
                 }}
                 className="flex h-6 w-6 items-center justify-center rounded-full border border-[#6E7A8A]/60 bg-black/70 text-[#E5E9F0] hover:border-[#DFC186]"
               >
                 <Share2 className="h-3 w-3" />
               </button>
-              {copiedHint && <span className="text-[10px] font-bold text-amber-300">무장 정보 공유됨!</span>}
+              {copiedHint && <span className="text-[10px] font-bold text-amber-300">클립보드에 복사됨!</span>}
             </div>
 
             <div className="flex items-center gap-1">
@@ -701,37 +709,55 @@ export function HeroDetailSheet({
                       보유 중인 장비가 없습니다. 내정 대장간에서 단조해 보세요!
                     </p>
                   ) : (
-                    equipments.slice(0, 6).map((eq) => {
-                      const spec = getEquipmentByCode(eq.itemCode) ?? EQUIPMENT_CATALOG[0];
-                      const equippedHere = eq.equippedPgId === pg.id;
-                      return (
-                        <div
-                          key={eq.id}
-                          className="flex items-center justify-between rounded border border-[#3B4250] bg-[#1C2027] p-2.5"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-[#FFF3D1]">
-                              {spec?.name ?? eq.itemCode} ({eq.rarity}★)
-                            </p>
-                            <p className="truncate text-[10px] text-slate-300">{spec?.passiveDesc}</p>
+                    [...equipments]
+                      .sort((a, b) => {
+                        const rank = (eq: PlayerEquipmentEntity) =>
+                          eq.equippedPgId === pg.id ? 0 : !eq.equippedPgId ? 1 : 2;
+                        return rank(a) - rank(b) || b.rarity - a.rarity;
+                      })
+                      .map((eq) => {
+                        const spec = getEquipmentByCode(eq.itemCode) ?? EQUIPMENT_CATALOG[0];
+                        const equippedHere = eq.equippedPgId === pg.id;
+                        const equippedElsewhere = Boolean(eq.equippedPgId && !equippedHere);
+                        return (
+                          <div
+                            key={eq.id}
+                            className={`flex items-center justify-between gap-2 rounded border p-2.5 ${
+                              equippedHere
+                                ? "border-emerald-400/55 bg-emerald-950/25"
+                                : "border-[#3B4250] bg-[#1C2027]"
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <p className="truncate text-xs font-bold text-[#FFF3D1]">
+                                  {spec?.name ?? eq.itemCode} ({eq.rarity}★)
+                                </p>
+                                {equippedElsewhere && (
+                                  <span className="shrink-0 rounded bg-amber-950/75 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
+                                    타 무장 장착중
+                                  </span>
+                                )}
+                              </div>
+                              <p className="truncate text-[10px] text-slate-300">{spec?.passiveDesc}</p>
+                            </div>
+                            {onEquipItem && (
+                              <button
+                                type="button"
+                                disabled={isPending}
+                                onClick={() => onEquipItem(eq.id, equippedHere ? null : pg.id)}
+                                className={`shrink-0 rounded px-2.5 py-1 text-[10px] font-bold ${
+                                  equippedHere
+                                    ? "border border-red-400/60 bg-red-950/60 text-red-200"
+                                    : "tactics-btn-gold"
+                                }`}
+                              >
+                                {equippedHere ? "해제" : equippedElsewhere ? "교체 장착" : "장착"}
+                              </button>
+                            )}
                           </div>
-                          {onEquipItem && (
-                            <button
-                              type="button"
-                              disabled={isPending}
-                              onClick={() => onEquipItem(eq.id, equippedHere ? null : pg.id)}
-                              className={`shrink-0 rounded px-2.5 py-1 text-[10px] font-bold ${
-                                equippedHere
-                                  ? "border border-red-400/60 bg-red-950/60 text-red-200"
-                                  : "tactics-btn-gold"
-                              }`}
-                            >
-                              {equippedHere ? "해제" : "장착"}
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })
+                        );
+                      })
                   )}
                 </div>
               )}

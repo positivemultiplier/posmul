@@ -47,6 +47,8 @@ export function MailCheckinMeritModal({
   const unclaimedCount = mailbox.filter((m) => !m.claimed).length;
   const merit = player.meritPoints ?? 0;
   const shieldSec = getPeaceShieldRemainingSeconds(player.peaceShieldUntil);
+  const peaceShieldGoldCost = 400;
+  const canAffordShield = player.resources.gold >= peaceShieldGoldCost;
 
   const filteredMails = useMemo(() => {
     if (mailFilter === "UNCLAIMED") return mailbox.filter((m) => !m.claimed);
@@ -143,11 +145,18 @@ export function MailCheckinMeritModal({
             </div>
             <button
               type="button"
-              disabled={isPending}
+              disabled={isPending || !canAffordShield}
+              title={
+                canAffordShield
+                  ? "금화 400을 소모해 6시간 휴전 보호막을 발동합니다"
+                  : `금화가 부족합니다 (보유 ${player.resources.gold.toLocaleString()} / 필요 ${peaceShieldGoldCost})`
+              }
               onClick={onActivatePeaceShield}
               className="rounded-[2px] border border-sky-400/60 bg-sky-900/50 px-3 py-1.5 text-xs font-bold text-sky-100 hover:bg-sky-800/60 disabled:opacity-45"
             >
-              면전패 발동 (금화 400)
+              {canAffordShield
+                ? `면전패 발동 (금화 ${peaceShieldGoldCost})`
+                : `금화 ${peaceShieldGoldCost} 부족`}
             </button>
           </div>
 
