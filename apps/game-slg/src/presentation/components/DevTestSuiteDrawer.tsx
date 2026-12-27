@@ -14,6 +14,14 @@ import {
   X,
 } from "lucide-react";
 import type { BowlingStrikeScenario } from "@/domain/services/bowling-strike-scatter.service";
+import {
+  DEFAULT_DEV_TEST_OPTIONS,
+  FAST_QA_DEV_TEST_OPTIONS,
+  isAnyDevTestOptionActive,
+  type DevMarchSpeedMultiplier,
+  type DevStaminaRecoveryMultiplier,
+  type SlgDevTestOptions,
+} from "@/domain/services/dev-test-options";
 import type { AllowedSpeedMultiplier } from "@/domain/services/season-clock.service";
 import {
   DEFEAT_BRAND_SKINS,
@@ -31,6 +39,11 @@ interface DevTestSuiteDrawerProps {
   readonly killStreakSkin: KillStreakSkinId;
   readonly defeatBrandSkin: DefeatBrandSkinId;
   readonly activeStatusText: string | null;
+  readonly devTestOptions?: SlgDevTestOptions;
+  readonly onUpdateDevTestOptions?: (next: SlgDevTestOptions) => void;
+  readonly onDevRestoreAllStamina?: () => void;
+  readonly onDevGrantResources?: () => void;
+  readonly onDevRefillAllSquads?: () => void;
   readonly onChangeSpeed: (speed: AllowedSpeedMultiplier) => void;
   readonly onTriggerAiTick: () => void;
   readonly onSpawnFrontlineGarrison: () => void;
@@ -61,6 +74,11 @@ export function DevTestSuiteDrawer({
   killStreakSkin,
   defeatBrandSkin,
   activeStatusText,
+  devTestOptions = DEFAULT_DEV_TEST_OPTIONS,
+  onUpdateDevTestOptions,
+  onDevRestoreAllStamina,
+  onDevGrantResources,
+  onDevRefillAllSquads,
   onChangeSpeed,
   onTriggerAiTick,
   onSpawnFrontlineGarrison,
@@ -75,6 +93,7 @@ export function DevTestSuiteDrawer({
   onClose,
 }: DevTestSuiteDrawerProps) {
   if (!open) return null;
+  const devBoostActive = isAnyDevTestOptionActive(devTestOptions);
 
   return (
     <div className="pointer-events-none fixed inset-y-0 right-0 z-40 flex items-start justify-end p-3 pt-16 sm:pt-14">
@@ -107,6 +126,191 @@ export function DevTestSuiteDrawer({
             <div className="rounded border border-amber-400/45 bg-amber-950/55 px-2.5 py-1.5 text-[10.5px] font-bold text-amber-200">
               {activeStatusText}
             </div>
+          )}
+
+          {/* 섹션 0: 실제 기본(1x) ↔ DEV 속도·체력·점령·자원 테스트 옵션 */}
+          {onUpdateDevTestOptions && (
+            <section
+              data-testid="dev-test-options-section"
+              className="space-y-2.5 rounded border border-amber-400/55 bg-slate-900/80 p-2.5"
+            >
+              <div className="flex items-center justify-between gap-1">
+                <p className="text-[10.5px] font-black text-amber-300">
+                  ⚡ 0. 테스트 속도 · 체력 · 치트
+                </p>
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[9px] font-black ${
+                    devBoostActive
+                      ? "bg-amber-500/25 text-amber-200 border border-amber-400/60"
+                      : "bg-emerald-500/20 text-emerald-200 border border-emerald-400/50"
+                  }`}
+                >
+                  {devBoostActive ? "DEV 부스트 활성" : "실제 기본 (1×)"}
+                </span>
+              </div>
+
+              {/* 1클릭 프리셋: 쾌속 QA vs 실제 기본값 복원 */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onUpdateDevTestOptions(FAST_QA_DEV_TEST_OPTIONS);
+                  }}
+                  className="rounded-[3px] border border-amber-400/70 bg-amber-950/75 px-2 py-1.5 text-[10px] font-black text-amber-100 hover:bg-amber-900/85"
+                >
+                  🚀 쾌속 QA 프리셋
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onUpdateDevTestOptions(DEFAULT_DEV_TEST_OPTIONS);
+                  }}
+                  className="rounded-[3px] border border-emerald-400/65 bg-emerald-950/65 px-2 py-1.5 text-[10px] font-black text-emerald-100 hover:bg-emerald-900/75"
+                >
+                  🎯 실제 기본 복원
+                </button>
+              </div>
+
+              {/* 행군 속도 배속 */}
+              <div>
+                <p className="mb-1 text-[9.5px] font-bold text-slate-300">행군 속도 (기본: 1× 실제)</p>
+                <div className="grid grid-cols-4 gap-1">
+                  {([1, 5, 20, 100] as readonly DevMarchSpeedMultiplier[]).map((spd) => {
+                    const active = devTestOptions.marchSpeedMultiplier === spd;
+                    return (
+                      <button
+                        key={spd}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          onUpdateDevTestOptions({ ...devTestOptions, marchSpeedMultiplier: spd });
+                        }}
+                        className={`rounded-[3px] border py-1 font-mono text-[10px] font-black transition ${
+                          active
+                            ? spd === 1
+                              ? "border-emerald-300 bg-emerald-500 text-slate-950"
+                              : "border-amber-300 bg-amber-500 text-slate-950"
+                            : "border-slate-700 bg-slate-950/85 text-slate-300 hover:border-slate-500"
+                        }`}
+                      >
+                        {spd >= 100 ? "⚡즉시" : spd === 1 ? "1×실제" : `${spd}×`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 체력 회복 속도 배속 */}
+              <div>
+                <p className="mb-1 text-[9.5px] font-bold text-slate-300">
+                  체력 자동 회복 속도 (기본: 1× 분당 +30)
+                </p>
+                <div className="grid grid-cols-4 gap-1">
+                  {([1, 5, 20, 60] as readonly DevStaminaRecoveryMultiplier[]).map((spd) => {
+                    const active = devTestOptions.staminaRecoveryMultiplier === spd;
+                    return (
+                      <button
+                        key={spd}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          onUpdateDevTestOptions({ ...devTestOptions, staminaRecoveryMultiplier: spd });
+                        }}
+                        className={`rounded-[3px] border py-1 font-mono text-[10px] font-black transition ${
+                          active
+                            ? spd === 1
+                              ? "border-emerald-300 bg-emerald-500 text-slate-950"
+                              : "border-sky-300 bg-sky-400 text-slate-950"
+                            : "border-slate-700 bg-slate-950/85 text-slate-300 hover:border-slate-500"
+                        }`}
+                      >
+                        {spd === 1 ? "1×실제" : `${spd}×`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 핵심 테스트 토글 2종 */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onUpdateDevTestOptions({
+                      ...devTestOptions,
+                      infiniteStamina: !devTestOptions.infiniteStamina,
+                    });
+                  }}
+                  className={`rounded-[3px] border px-2 py-1.5 text-[10px] font-black transition ${
+                    devTestOptions.infiniteStamina
+                      ? "border-emerald-300 bg-emerald-600/85 text-white"
+                      : "border-slate-700 bg-slate-950/85 text-slate-300 hover:border-slate-500"
+                  }`}
+                >
+                  {devTestOptions.infiniteStamina ? "∞ 무한 체력 ON" : "∞ 무한 체력 OFF"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onUpdateDevTestOptions({
+                      ...devTestOptions,
+                      instantCapture: !devTestOptions.instantCapture,
+                    });
+                  }}
+                  className={`rounded-[3px] border px-2 py-1.5 text-[10px] font-black transition ${
+                    devTestOptions.instantCapture
+                      ? "border-amber-300 bg-amber-600/85 text-white"
+                      : "border-slate-700 bg-slate-950/85 text-slate-300 hover:border-slate-500"
+                  }`}
+                >
+                  {devTestOptions.instantCapture ? "⚡ 즉시 점령 ON" : "⚡ 즉시 점령 OFF"}
+                </button>
+              </div>
+
+              {/* 원클릭 즉시 회복/지급/만충 액션 */}
+              <div className="grid grid-cols-3 gap-1 border-t border-slate-700/60 pt-2">
+                {onDevRestoreAllStamina && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onDevRestoreAllStamina();
+                    }}
+                    className="rounded-[3px] border border-emerald-400/60 bg-emerald-950/75 px-1.5 py-1.5 text-[9.5px] font-black text-emerald-100 hover:bg-emerald-900/85"
+                  >
+                    💚 체력 100%
+                  </button>
+                )}
+                {onDevGrantResources && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onDevGrantResources();
+                    }}
+                    className="rounded-[3px] border border-amber-400/60 bg-amber-950/75 px-1.5 py-1.5 text-[9.5px] font-black text-amber-100 hover:bg-amber-900/85"
+                  >
+                    💰 자원+5만
+                  </button>
+                )}
+                {onDevRefillAllSquads && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onDevRefillAllSquads();
+                    }}
+                    className="rounded-[3px] border border-sky-400/60 bg-sky-950/75 px-1.5 py-1.5 text-[9.5px] font-black text-sky-100 hover:bg-sky-900/85"
+                  >
+                    ⚡ 전 부대 만충
+                  </button>
+                )}
+              </div>
+            </section>
           )}
 
           {/* 섹션 1: 시즌 가상 시계 & AI 군단 시뮬레이터 */}

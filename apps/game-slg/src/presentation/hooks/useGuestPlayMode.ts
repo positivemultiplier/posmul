@@ -55,6 +55,9 @@ import {
   guestStartExpedition,
   guestTickAiFrontlineWar,
   guestTickCapturingTiles,
+  guestTickStaminaRecovery,
+  guestInstantRestoreAllStamina,
+  guestGrantDevResources,
   guestTileAction,
   guestUpgradeBuilding,
   guestUpgradeGeneral,
@@ -111,6 +114,10 @@ import {
 } from "@/domain/services/operations-and-events-policy";
 import type { StarterGeneralChoice } from "@/domain/services/player-loop-config";
 import {
+  DEFAULT_DEV_TEST_OPTIONS,
+  type SlgDevTestOptions,
+} from "@/domain/services/dev-test-options";
+import {
   DEFAULT_PROFESSION_TIERS,
   type ProfessionTierLevels,
 } from "@/domain/services/profession-tree-policy";
@@ -140,6 +147,8 @@ interface UseGuestPlayModeParams {
   readonly showToast: (type: "ok" | "err", text: string) => void;
   /** 3라인 확장 월드(120×120) 동적 주성 좌표 */
   readonly overrideHomeCoord?: { readonly q: number; readonly r: number } | null;
+  /** DEV / QA 테스트 옵션 (기본값: 100% 실제 규칙 1x) */
+  readonly devTestOptions?: SlgDevTestOptions;
 }
 
 /**
@@ -160,9 +169,14 @@ export function useGuestPlayMode({
   onBattleResolvedEvents,
   showToast,
   overrideHomeCoord = null,
+  devTestOptions = DEFAULT_DEV_TEST_OPTIONS,
 }: UseGuestPlayModeParams) {
   const overrideHomeCoordRef = useRef(overrideHomeCoord);
   overrideHomeCoordRef.current = overrideHomeCoord;
+  const devTestOptionsRef = useRef<SlgDevTestOptions>(devTestOptions);
+  devTestOptionsRef.current = devTestOptions;
+  const lastStaminaTickMsRef = useRef<number>(Date.now());
+  const staminaCarryRef = useRef<Record<string, number>>({});
   const [tilePatches, setTilePatches] = useState<Record<string, GuestTilePatch>>({});
   const [cityPatches, setCityPatches] = useState<Record<string, GuestCityPatch>>({});
   const [squadStreaks, setSquadStreaks] = useState<Record<string, GuestSquadStreakState>>({});
@@ -453,6 +467,28 @@ export function useGuestPlayMode({
       let incomingMutated = false;
       let anyMutated = false;
 
+      // ★ 실제 기본 체력 자동 회복 틱 (본성/막사 분당 +30, 야외 주둔 분당 +10 · 시즌/DEV 배속 연동)
+      const elapsedStaminaSec = Math.max(0, (nowMs - lastStaminaTickMsRef.current) / 1000);
+      if (elapsedStaminaSec >= 0.8) {
+        lastStaminaTickMsRef.current = nowMs;
+        const effectiveStaminaMult = Math.max(
+          1,
+          (workingSnapshot.season.speedMultiplier ?? 1) * devTestOptionsRef.current.staminaRecoveryMultiplier
+        );
+        const stamRes = guestTickStaminaRecovery({
+          snapshot: workingSnapshot,
+          elapsedSec: elapsedStaminaSec,
+          carryByGeneralId: staminaCarryRef.current,
+          staminaRecoveryMultiplier: effectiveStaminaMult,
+          overrideHomeCoord: overrideHomeCoordRef.current,
+        });
+        staminaCarryRef.current = stamRes.carryByGeneralId;
+        if (stamRes.changed) {
+          workingSnapshot = stamRes.snapshot;
+          anyMutated = true;
+        }
+      }
+
       // Cycle 3-1: 도착한 국경 침공군 실제 방어 판정(주둔 부대 · 거마책 · 막사 · 화살탑 vs 무방비 피탈!)
       if (workingIncoming.some((m) => m.status === "INCOMING" && m.arrivesAtMs <= nowMs)) {
         const invRes = guestResolveIncomingBorderInvasion({
@@ -515,6 +551,7 @@ export function useGuestPlayMode({
           loungeSelection: loungeRef.current,
           enableClashAndCapturePhases: true,
           overrideHomeCoord: overrideHomeCoordRef.current,
+          instantCapture: devTestOptionsRef.current.instantCapture,
           nowMs,
         });
         if (resolved.changed) {
@@ -676,6 +713,8 @@ export function useGuestPlayMode({
                   routeLabel: `자동도로 ${chain.completedSteps + 1}/${chain.totalSteps} → (${chain.finalTarget.q},${chain.finalTarget.r})`,
                   fallbackTile,
                   extraAllTiles: chain.extraAllTiles,
+                  ignoreStaminaCost: devTestOptionsRef.current.infiniteStamina,
+                  marchSpeedMultiplierOverride: devTestOptionsRef.current.marchSpeedMultiplier,
                   nowMs,
                 });
                 if (nextRes.ok) {
@@ -997,6 +1036,8 @@ export function useGuestPlayMode({
         overrideHomeCoord: overrideHomeCoordRef.current,
         fallbackTile: firstFallbackTile,
         extraAllTiles: worldContext?.extraAllTiles,
+        ignoreStaminaCost: devTestOptionsRef.current.infiniteStamina,
+        marchSpeedMultiplierOverride: devTestOptionsRef.current.marchSpeedMultiplier,
       });
       if (res.ok) {
         if (hadRunningQueue) {
@@ -1249,6 +1290,28 @@ export function useGuestPlayMode({
       showToast("err", res.error);
     }
   }, [setSnapshot, showToast]);
+
+  const handleDevRestoreAllStamina = useCallback(() => {
+    const res = guestInstantRestoreAllStamina(snapshotRef.current);
+    staminaCarryRef.current = {};
+    setSnapshot(res.snapshot);
+    soundEngine.playConscriptDone();
+    showToast("ok", res.message);
+  }, [setSnapshot, showToast]);
+
+  const handleDevGrantResources = useCallback(
+    (amount = 50000, reserveTroopsAdd = 5000) => {
+      const res = guestGrantDevResources(snapshotRef.current, amount, reserveTroopsAdd);
+      if (res.ok) {
+        setSnapshot(res.snapshot);
+        soundEngine.playFanfare(false);
+        showToast("ok", res.message);
+      } else {
+        showToast("err", res.error);
+      }
+    },
+    [setSnapshot, showToast]
+  );
 
   const handleClaimMilestoneReward = useCallback(
     (reward: {
@@ -2100,6 +2163,8 @@ export function useGuestPlayMode({
     handleQuickChangeSquadTroop,
     handleQuickRefillSquad,
     handleRefillAllSquads,
+    handleDevRestoreAllStamina,
+    handleDevGrantResources,
     handleClaimMilestoneReward,
     handleDispatchMarch,
     handleRecallSquad,

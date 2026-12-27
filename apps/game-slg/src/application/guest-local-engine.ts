@@ -1219,6 +1219,159 @@ export function guestRefillAllIdleSquads(
   };
 }
 
+/**
+ * 실제 기본 체력 자동 회복 틱 (Single Source of Truth)
+ * - 본성/막사 대기(IDLE · 미배치 · 본성/요새 주둔): 분당 +30 (PLAYER_LOOP_NUMBERS.BARRACKS_STAMINA_RECOVERY_PER_MIN)
+ * - 야외 일반 타일 주둔(GARRISONED): 분당 +10 (자연 회복)
+ * - 행군 중(MARCHING): 0 (회복 없음)
+ * - fractional carry로 1x 실제 속도에서도 1초 틱마다 소수점 손실 없이 정확하게 누적 회복!
+ */
+export function guestTickStaminaRecovery(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly elapsedSec: number;
+  readonly carryByGeneralId?: Record<string, number>;
+  readonly staminaRecoveryMultiplier?: number;
+  readonly overrideHomeCoord?: { readonly q: number; readonly r: number } | null;
+}): {
+  readonly snapshot: WorldSnapshotDto;
+  readonly carryByGeneralId: Record<string, number>;
+  readonly changed: boolean;
+  readonly totalRecovered: number;
+} {
+  const { snapshot } = params;
+  const elapsedSec = Math.max(0, Math.min(3600, params.elapsedSec));
+  const carry: Record<string, number> = { ...(params.carryByGeneralId ?? {}) };
+  if (elapsedSec <= 0 || !snapshot.myPlayer || snapshot.myGenerals.length === 0) {
+    return { snapshot, carryByGeneralId: carry, changed: false, totalRecovered: 0 };
+  }
+
+  const mult = Math.max(1, params.staminaRecoveryMultiplier ?? 1);
+  const barracksPerSec = (PLAYER_LOOP_NUMBERS.BARRACKS_STAMINA_RECOVERY_PER_MIN / 60) * mult;
+  const fieldPerSec = (10 / 60) * mult;
+  const homeQ = params.overrideHomeCoord?.q ?? snapshot.myPlayer.homeQ;
+  const homeR = params.overrideHomeCoord?.r ?? snapshot.myPlayer.homeR;
+
+  // 장수별 소속 부대 상태 매핑
+  const generalSquadMap = new Map<string, SquadEntity>();
+  for (const sq of snapshot.mySquads) {
+    if (sq.commanderPgId) generalSquadMap.set(sq.commanderPgId, sq);
+    if (sq.vice1PgId) generalSquadMap.set(sq.vice1PgId, sq);
+    if (sq.vice2PgId) generalSquadMap.set(sq.vice2PgId, sq);
+  }
+
+  const tileByKey = new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t]));
+  let changed = false;
+  let totalRecovered = 0;
+
+  const nextGenerals = snapshot.myGenerals.map((pg) => {
+    const curStamina = Math.max(0, Math.min(PLAYER_LOOP_NUMBERS.MAX_STAMINA, pg.stamina ?? PLAYER_LOOP_NUMBERS.MAX_STAMINA));
+    if (curStamina >= PLAYER_LOOP_NUMBERS.MAX_STAMINA) {
+      if (carry[pg.id]) carry[pg.id] = 0;
+      return pg;
+    }
+    const sq = generalSquadMap.get(pg.id);
+    if (sq && sq.status === "MARCHING") {
+      return pg;
+    }
+
+    // 본성/막사 대기 판정: 미배치 장수, IDLE 부대, 또는 본성 2×2/전진막사(FORTRESS/CAMP) 주둔
+    let isBarracksOrHome = !sq || sq.status === "IDLE";
+    if (!isBarracksOrHome && sq) {
+      const atHome =
+        sq.currentQ >= homeQ &&
+        sq.currentQ <= homeQ + 1 &&
+        sq.currentR >= homeR &&
+        sq.currentR <= homeR + 1;
+      const tile = tileByKey.get(`${sq.currentQ},${sq.currentR}`);
+      const atFort = tile?.buildingType === "FORT";
+      isBarracksOrHome = atHome || atFort;
+    }
+
+    const ratePerSec = isBarracksOrHome ? barracksPerSec : fieldPerSec;
+    const rawAcc = (carry[pg.id] ?? 0) + ratePerSec * elapsedSec;
+    const wholeGain = Math.floor(rawAcc);
+    const rem = rawAcc - wholeGain;
+    if (wholeGain <= 0) {
+      carry[pg.id] = rem;
+      return pg;
+    }
+
+    const nextStamina = Math.min(PLAYER_LOOP_NUMBERS.MAX_STAMINA, curStamina + wholeGain);
+    const actualGain = nextStamina - curStamina;
+    carry[pg.id] = nextStamina >= PLAYER_LOOP_NUMBERS.MAX_STAMINA ? 0 : rem;
+    if (actualGain > 0) {
+      changed = true;
+      totalRecovered += actualGain;
+      return { ...pg, stamina: nextStamina };
+    }
+    return pg;
+  });
+
+  if (!changed) {
+    return { snapshot, carryByGeneralId: carry, changed: false, totalRecovered: 0 };
+  }
+  return {
+    snapshot: { ...snapshot, myGenerals: nextGenerals },
+    carryByGeneralId: carry,
+    changed: true,
+    totalRecovered,
+  };
+}
+
+/** DEV 테스트용: 전 장수 체력 100% 즉시 회복 */
+export function guestInstantRestoreAllStamina(snapshot: WorldSnapshotDto): {
+  readonly snapshot: WorldSnapshotDto;
+  readonly restoredCount: number;
+  readonly message: string;
+} {
+  let restoredCount = 0;
+  const nextGenerals = snapshot.myGenerals.map((pg) => {
+    if (pg.stamina < PLAYER_LOOP_NUMBERS.MAX_STAMINA) {
+      restoredCount += 1;
+      return { ...pg, stamina: PLAYER_LOOP_NUMBERS.MAX_STAMINA };
+    }
+    return pg;
+  });
+  return {
+    snapshot: { ...snapshot, myGenerals: nextGenerals },
+    restoredCount,
+    message:
+      restoredCount > 0
+        ? `💚 [DEV] 전 장수(${restoredCount}명) 체력 100/100 즉시 회복 완료!`
+        : `💚 모든 장수 체력이 이미 100/100입니다.`,
+  };
+}
+
+/** DEV 테스트용: 자원 + 예비병 즉시 지급 */
+export function guestGrantDevResources(
+  snapshot: WorldSnapshotDto,
+  amount = 50000,
+  reserveTroopsAdd = 5000
+): { readonly ok: true; readonly snapshot: WorldSnapshotDto; readonly message: string } | { readonly ok: false; readonly error: string } {
+  if (!snapshot.myPlayer) return { ok: false, error: "플레이어 정보가 없습니다." };
+  const player = syncGuestPlayerResources(snapshot.myPlayer);
+  const nextPlayer: PlayerEntity = {
+    ...player,
+    reserveTroops: Math.min(Math.max(player.maxReserveTroops, player.reserveTroops + reserveTroopsAdd), player.reserveTroops + reserveTroopsAdd),
+    resources: {
+      food: player.resources.food + amount,
+      wood: player.resources.wood + amount,
+      iron: player.resources.iron + amount,
+      stone: player.resources.stone + amount,
+      gold: player.resources.gold + Math.round(amount * 0.2),
+    },
+  };
+  return {
+    ok: true,
+    snapshot: {
+      ...snapshot,
+      myPlayer: nextPlayer,
+      players: [...snapshot.players.filter((p) => p.id !== player.id), nextPlayer],
+    },
+    message: `💰 [DEV] 전 자원 +${amount.toLocaleString()} · 예비병 +${reserveTroopsAdd.toLocaleString()} 지급 완료!`,
+  };
+}
+
 /** A-1 · A-2 · D-11 · Cycle 1-2: 게스트 목표 타일/성채 출진 (정통 연지·디딤돌 개척·영토 상한·단일 공식 행군 시간) */
 export function guestDispatchMarch(
   snapshot: WorldSnapshotDto,
@@ -1249,6 +1402,9 @@ export function guestDispatchMarch(
     readonly overrideHomeCoord?: { readonly q: number; readonly r: number } | null;
     readonly fallbackTile?: HexTileEntity | null;
     readonly extraAllTiles?: ReadonlyArray<HexTileEntity>;
+    /** DEV 테스트 옵션: 무한 체력(체력 소모 0) & 행군 배속 오버라이드 (기본 false / undefined = 실제 규칙) */
+    readonly ignoreStaminaCost?: boolean;
+    readonly marchSpeedMultiplierOverride?: number;
     readonly nowMs?: number;
   }
 ): {
@@ -1438,14 +1594,14 @@ export function guestDispatchMarch(
       ? Math.max(directDist, Math.round(params.effectiveDistanceTiles))
       : directDist;
   const routeTag = params.routeLabel ? `[${params.routeLabel}] ` : "";
-  // 19차 #15 단일 출처: 지령대열 예상 체력 공식과 100% 동일한 calculateQueueStepStaminaCost 사용!
-  const staminaCost = calculateQueueStepStaminaCost(dist, cmdType);
+  // 19차 #15 단일 출처: 지령대열 예상 체력 공식과 100% 동일한 calculateQueueStepStaminaCost 사용! (DEV 무한 체력 시 0)
+  const staminaCost = params.ignoreStaminaCost ? 0 : calculateQueueStepStaminaCost(dist, cmdType);
 
   // #8 · #5 수정: 현재 체력 >= 선택 경로 필요 체력이면 항상 출진 허용, 부족 시 선택 경로 필요/현재 체력 정확 안내!
-  if (commanderPg && commanderPg.stamina < staminaCost) {
+  if (!params.ignoreStaminaCost && commanderPg && commanderPg.stamina < staminaCost) {
     return {
       ok: false,
-      error: `${routeTag}${commanderPg.general.name}의 체력이 부족합니다(선택 경로 필요 ${staminaCost} · 현재 ${commanderPg.stamina}/100). 막사 회복(분당 +30)이나 정비 후 출진하세요.`,
+      error: `${routeTag}${commanderPg.general.name}의 체력이 부족합니다(선택 경로 필요 ${staminaCost} · 현재 ${commanderPg.stamina}/100). 본성·막사 대기 시 분당 +30 자동 회복됩니다.`,
     };
   }
 
@@ -1456,13 +1612,20 @@ export function guestDispatchMarch(
     )
   );
   const onRoad = Boolean(params.onRoadOverride ?? targetTile.isRoad);
-  // A-1 · A-2 · 19차 #2 단일 출처: 출진 화면 표시(일반 8초/타일 · 도로 5초/타일 ÷ 배속) === 실제 durationSec (소수점 1자리, 3초 하한 뭉개기 없음!)
-  const durationSec = calculateUnifiedMarchDurationSeconds({
-    distanceTiles: dist,
-    onRoad,
-    speedMultiplier: Math.max(1, snapshot.season.speedMultiplier ?? 1),
-    hasRapidMarchStratagem: hasRapidMarch,
-  });
+  const effectiveMarchSpeed = Math.max(
+    1,
+    (snapshot.season.speedMultiplier ?? 1) * Math.max(1, params.marchSpeedMultiplierOverride ?? 1)
+  );
+  // A-1 · A-2 · 19차 #2 단일 출처: 출진 화면 표시(일반 8초/타일 · 도로 5초/타일 ÷ 배속) === 실제 durationSec
+  const durationSec =
+    (params.marchSpeedMultiplierOverride ?? 1) >= 100
+      ? 0.5
+      : calculateUnifiedMarchDurationSeconds({
+          distanceTiles: dist,
+          onRoad,
+          speedMultiplier: effectiveMarchSpeed,
+          hasRapidMarchStratagem: hasRapidMarch,
+        });
   const arrivesMs = nowMs + Math.round(durationSec * 1000);
 
   const march: MarchEntity = {
@@ -1570,6 +1733,8 @@ export function guestResolveArrivedMarches(params: {
   readonly enableClashAndCapturePhases?: boolean;
   /** 3라인 확장 월드(120×120) 동적 주성 좌표 — 귀환·패배 후퇴·본성 대기 좌표 단일 출처 */
   readonly overrideHomeCoord?: { readonly q: number; readonly r: number } | null;
+  /** DEV 테스트 옵션: true이면 3분 점령 카운트다운을 1초로 단축 (기본 false = 실제 3분) */
+  readonly instantCapture?: boolean;
   readonly nowMs?: number;
 }): {
   readonly snapshot: WorldSnapshotDto;
@@ -2199,7 +2364,9 @@ export function guestResolveArrivedMarches(params: {
         // 수비군 격파 → 1x 기준 3분(180초, 배속 연동) 점령 진행 중 + 적 AI 방해 부대 난입 가능!
         // 점령 완료 시점에 영토 소유권·자원 보상 지급 후 귀환/현지주둔 분기!
         startedTileCapture = true;
-        const captureDurMs = calculateEffectiveTileCaptureDurationMs(seasonSpeed);
+        const captureDurMs = params.instantCapture
+          ? 1_000
+          : calculateEffectiveTileCaptureDurationMs(seasonSpeed);
         const tileKey = `${tile.q},${tile.r}`;
         // 원거리 AI 방해 난입 제거: 수비군 격파 후 방해 출격 없이 순수 점령 타이머 진행
         nextCapturingTiles[tileKey] = {

@@ -21,6 +21,13 @@ import {
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import {
+  DEFAULT_DEV_TEST_OPTIONS,
+  formatActiveDevTestBadge,
+  loadDevTestOptionsFromStorage,
+  saveDevTestOptionsToStorage,
+  type SlgDevTestOptions,
+} from "@/domain/services/dev-test-options";
+import {
   CASTLE_SIX_BUILDINGS,
   getCastleBuildingLevel,
   getCastleBuildingUpgradePlan,
@@ -463,6 +470,10 @@ export function GameViewportClient({
   const actionTimersRef = useRef<number[]>([]);
   const [zoomCommand, setZoomCommand] = useState<ZoomCommand | null>(null);
   const [devLabOpen, setDevLabOpen] = useState<boolean>(false);
+  const [devTestOptions, setDevTestOptions] = useState<SlgDevTestOptions>(DEFAULT_DEV_TEST_OPTIONS);
+  useEffect(() => {
+    setDevTestOptions(loadDevTestOptionsFromStorage());
+  }, []);
   const [loopStep, setLoopStep] = useState<FirstSessionStep>(() => {
     const mp = initialSnapshot.myPlayer;
     if (
@@ -2151,6 +2162,19 @@ export function GameViewportClient({
     });
   }, []);
 
+  const handleUpdateDevTestOptions = useCallback(
+    (next: SlgDevTestOptions) => {
+      setDevTestOptions(next);
+      saveDevTestOptionsToStorage(next);
+      const badge = formatActiveDevTestBadge(next);
+      showToast(
+        "ok",
+        badge ? `🛠️ ${badge} 적용됨` : "🎯 모든 DEV 옵션을 실제 서비스 기본값(1×)으로 복원했습니다."
+      );
+    },
+    [showToast]
+  );
+
   const handleOpenArenaStrategist = useCallback((tab: "ARENA" | "STRATEGIST" = "ARENA") => {
     setDevLabOpen(false);
     setThreeLaneModalTab(null);
@@ -2474,6 +2498,7 @@ export function GameViewportClient({
     onBattleResolvedEvents: handleGuestBattleResolvedEvents,
     showToast,
     overrideHomeCoord: relocationState.homeCoord,
+    devTestOptions,
   });
 
   const playersById = useMemo(() => new Map(snapshot.players.map((p) => [p.id, p])), [snapshot.players]);
@@ -4659,6 +4684,23 @@ export function GameViewportClient({
           onFocusHome={() => focusMap(relocationState.homeCoord.q, relocationState.homeCoord.r, 1.15, true)}
         />
 
+        {/* 활성화된 DEV 테스트 옵션 요약 배지 (실제 기본 1× 상태에서는 미노출) */}
+        {(() => {
+          const devBadge = formatActiveDevTestBadge(devTestOptions);
+          if (!devBadge) return null;
+          return (
+            <button
+              type="button"
+              data-testid="active-dev-options-badge"
+              onClick={handleToggleDevLab}
+              className="pointer-events-auto fixed right-3 top-14 z-30 rounded-full border border-amber-400/80 bg-amber-950/90 px-2.5 py-1 text-[10px] font-black text-amber-200 shadow-lg backdrop-blur-sm hover:bg-amber-900"
+              title="클릭하여 DEV 통합 테스트실 열기"
+            >
+              🛠️ {devBadge}
+            </button>
+          );
+        })()}
+
         {/* 초슬림 목표 알약 칩 (좌상단 소형, 지도 가림 최소화) */}
         {isGuestPreview && snapshot.myPlayer && (
           <SlgMilestoneHud
@@ -5418,6 +5460,7 @@ export function GameViewportClient({
             autoRoadStepCount={previewRoadSteps.length}
             hybridSupplyDistance={null}
             autoRefillOnDispatch={autoRefillOnDispatch}
+            infiniteStamina={devTestOptions.infiniteStamina}
             onToggleAutoRefillOnDispatch={toggleAutoRefillOnDispatch}
             onQuickRefillSquad={handleUnifiedSmartRefillSquad}
             onQuickChangeSquadTroop={isGuestPreview ? guestPlay.handleQuickChangeSquadTroop : undefined}
@@ -6396,6 +6439,11 @@ export function GameViewportClient({
           killStreakSkin={siegeArena.killStreakSkin}
           defeatBrandSkin={siegeArena.defeatBrandSkin}
           activeStatusText={siegeArena.activeStatusText}
+          devTestOptions={devTestOptions}
+          onUpdateDevTestOptions={handleUpdateDevTestOptions}
+          onDevRestoreAllStamina={isGuestPreview ? guestPlay.handleDevRestoreAllStamina : undefined}
+          onDevGrantResources={isGuestPreview ? () => guestPlay.handleDevGrantResources(50000, 5000) : undefined}
+          onDevRefillAllSquads={handleUnifiedRefillAllSquads}
           onChangeSpeed={(spd) => {
             if (isGuestPreview) {
               guestPlay.handleChangeSpeed(spd);

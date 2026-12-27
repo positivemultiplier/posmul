@@ -78,6 +78,7 @@ interface EmptyTileQuickOverlayProps {
   readonly plotCooldownLabel?: string | null;
   readonly hybridSupplyDistance?: number | null;
   readonly autoRefillOnDispatch?: boolean;
+  readonly infiniteStamina?: boolean;
   readonly onToggleAutoRefillOnDispatch?: () => void;
   readonly onQuickRefillSquad?: (squadId: string) => void;
   readonly onQuickChangeSquadTroop?: (squadId: string, troopType: TroopType) => void;
@@ -113,6 +114,7 @@ export function EmptyTileQuickOverlay({
   plotCooldownLabel = null,
   hybridSupplyDistance = null,
   autoRefillOnDispatch = true,
+  infiniteStamina = false,
   onToggleAutoRefillOnDispatch,
   onQuickRefillSquad,
   onQuickChangeSquadTroop,
@@ -635,14 +637,23 @@ export function EmptyTileQuickOverlay({
                           <div className="font-mono text-[9.5px] text-[#DFC186]">
                             {TROOP_LABELS[entry.squad.troopType]} {entry.squad.troopsCount.toLocaleString()}
                           </div>
-                          <div className="mt-0.5 flex items-center gap-1">
+                          <div
+                            className="mt-0.5 flex items-center gap-1"
+                            title={infiniteStamina ? "DEV 무한 체력 활성" : "본성·막사 대기 시 분당 +30 자동 회복"}
+                          >
                             <div className="h-1 w-12 overflow-hidden rounded-full bg-[#0A0F16]">
                               <div
-                                className={`h-full ${stamina >= 40 ? "bg-emerald-400" : "bg-rose-400"}`}
-                                style={{ width: `${stamina}%` }}
+                                className={`h-full ${infiniteStamina ? "bg-sky-400" : stamina >= 40 ? "bg-emerald-400" : "bg-rose-400"}`}
+                                style={{ width: `${infiniteStamina ? 100 : stamina}%` }}
                               />
                             </div>
-                            <span className="font-mono text-[8.5px] text-emerald-300/90">체{stamina}</span>
+                            <span
+                              className={`font-mono text-[8.5px] ${
+                                infiniteStamina ? "text-sky-300" : stamina >= 40 ? "text-emerald-300/90" : "text-rose-300"
+                              }`}
+                            >
+                              {infiniteStamina ? "체∞" : `체${stamina}${stamina < 100 && entry.squad.status !== "MARCHING" ? "↑" : ""}`}
+                            </span>
                           </div>
                         </div>
                       </button>
