@@ -7,8 +7,10 @@ import {
   declareScheduledSiege,
   delegateSquadToSiegeCamp,
   resolveAutoSiegeWave,
+  resolveSiegeCampIronCost,
   SIEGE_CAMP_IRON_COST,
   transferSquadToAllianceCamp,
+  undelegateSquadFromSiegeCamp,
 } from "@/domain/services/cheongyeol-siege-camp";
 
 describe("Cheongyeol Siege Camp (공성 주둔지) & Alliance Forward Camp (동맹 주둔지)", () => {
@@ -71,6 +73,58 @@ describe("Cheongyeol Siege Camp (공성 주둔지) & Alliance Forward Camp (동�
     expect(wave.wallDamageDealt).toBeGreaterThan(0);
     expect(wave.gateBreached).toBe(true);
     expect(wave.camp.coBuildActive).toBe(true);
+  });
+
+  it("applies city building iron discount, siege damage bonus, undelegate, and empty-wave guard", () => {
+    const gates = createFourGateCitySiege(512, 512, "COUNTY");
+    const eastGate = { ...gates.find((g) => g.direction === "EAST")!, defenderGarrisonTroops: 0, wallDefenseTroops: 0 };
+
+    expect(resolveSiegeCampIronCost(20)).toBe(Math.round(SIEGE_CAMP_IRON_COST * 0.8));
+    const built = buildSiegeCampOnFoundation({
+      cityId: "county-2",
+      cityName: "현성",
+      gate: eastGate,
+      ownerSide: "BLUE",
+      availableIron: resolveSiegeCampIronCost(20),
+      ironDiscountPct: 20,
+    });
+    expect(built.ok).toBe(true);
+    expect(built.camp?.ironCostPaid).toBe(resolveSiegeCampIronCost(20));
+
+    const declared = declareScheduledSiege(built.camp!, 10, 2);
+    // Empty wave guard: 0 delegated squads deals 0 damage and keeps phase intact
+    const emptyWave = resolveAutoSiegeWave(declared.camp, eastGate, 12);
+    expect(emptyWave.wallDamageDealt).toBe(0);
+    expect(emptyWave.camp.phase).toBe("DECLARED_COUNTDOWN");
+
+    const d1 = delegateSquadToSiegeCamp(declared.camp, {
+      squadId: "sq-demo-1",
+      playerId: "p1",
+      commanderName: "철거대",
+      role: "SIEGE_DEMOLITION",
+      power: 4000,
+      siegeValue: 1000,
+      troops: 10000,
+    });
+    // Undelegate works before capture
+    const removed = undelegateSquadFromSiegeCamp(d1.camp, "sq-demo-1");
+    expect(removed.ok).toBe(true);
+    expect(removed.camp.delegatedSquads).toHaveLength(0);
+
+    // Re-delegate and verify siegeDamageBonusPct (+25%) boosts wall damage
+    const reAdded = delegateSquadToSiegeCamp(removed.camp, {
+      squadId: "sq-demo-1",
+      playerId: "p1",
+      commanderName: "철거대",
+      role: "SIEGE_DEMOLITION",
+      power: 4000,
+      siegeValue: 1000,
+      troops: 10000,
+    });
+    const baseWave = resolveAutoSiegeWave(reAdded.camp, eastGate, 12);
+    const boostedWave = resolveAutoSiegeWave(reAdded.camp, eastGate, 12, { siegeDamageBonusPct: 25 });
+    expect(baseWave.wallDamageDealt).toBe(1000);
+    expect(boostedWave.wallDamageDealt).toBe(1250);
   });
 
   it("manages Alliance Forward Camp (동맹 주둔지) 2x transfer speed & garrison slot cap", () => {

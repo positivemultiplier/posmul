@@ -127,6 +127,11 @@ export function createFourGateCitySiege(
   }));
 }
 
+export function resolveSiegeCampIronCost(ironDiscountPct = 0): number {
+  const clamped = Math.max(0, Math.min(80, ironDiscountPct));
+  return Math.max(1, Math.round(SIEGE_CAMP_IRON_COST * (1 - clamped / 100)));
+}
+
 export function buildSiegeCampOnFoundation(params: {
   readonly cityId: string;
   readonly cityName: string;
@@ -134,11 +139,13 @@ export function buildSiegeCampOnFoundation(params: {
   readonly ownerSide: FactionSide;
   readonly availableIron: number;
   readonly maxSquadSlots?: number;
+  readonly ironDiscountPct?: number;
 }): { readonly ok: boolean; readonly camp?: SiegeCampEntity; readonly reason?: string } {
-  if (params.availableIron < SIEGE_CAMP_IRON_COST) {
+  const effectiveIronCost = resolveSiegeCampIronCost(params.ironDiscountPct ?? 0);
+  if (params.availableIron < effectiveIronCost) {
     return {
       ok: false,
-      reason: `정철 부족 (필요 ${SIEGE_CAMP_IRON_COST}, 보유 ${params.availableIron})`,
+      reason: `정철 부족 (필요 ${effectiveIronCost}, 보유 ${params.availableIron})`,
     };
   }
   return {
@@ -157,7 +164,7 @@ export function buildSiegeCampOnFoundation(params: {
       cancelCooldownUntilTick: 0,
       maxSquadSlots: params.maxSquadSlots ?? 30,
       delegatedSquads: [],
-      ironCostPaid: SIEGE_CAMP_IRON_COST,
+      ironCostPaid: effectiveIronCost,
       coBuildActive: false,
     },
   };
@@ -226,6 +233,25 @@ export function delegateSquadToSiegeCamp(
   };
 }
 
+export function undelegateSquadFromSiegeCamp(
+  camp: SiegeCampEntity,
+  squadId: string
+): { readonly ok: boolean; readonly camp: SiegeCampEntity; readonly reason?: string } {
+  if (camp.phase === "CAPTURED") {
+    return { ok: false, camp, reason: "이미 함락된 성문에서는 위탁을 철회할 수 없음" };
+  }
+  if (!camp.delegatedSquads.some((s) => s.squadId === squadId)) {
+    return { ok: false, camp, reason: "위탁되지 않은 부대" };
+  }
+  return {
+    ok: true,
+    camp: {
+      ...camp,
+      delegatedSquads: camp.delegatedSquads.filter((s) => s.squadId !== squadId),
+    },
+  };
+}
+
 /**
  * 예약 공성 카운트다운 종료 후 반자동 공성 웨이브 결산:
  * 1) 주력 공견대(ASSAULT_MAIN)가 주둔 수비군 -> 성방 수비군 순서로 격파
@@ -235,7 +261,8 @@ export function delegateSquadToSiegeCamp(
 export function resolveAutoSiegeWave(
   camp: SiegeCampEntity,
   gate: CityGateSiegeState,
-  currentTick: number
+  currentTick: number,
+  options?: { readonly siegeDamageBonusPct?: number }
 ): SiegeWaveResolution {
   if (camp.launchTick !== null && currentTick < camp.launchTick) {
     return {
@@ -246,6 +273,17 @@ export function resolveAutoSiegeWave(
       attackerTroopLoss: 0,
       gateBreached: false,
       summary: `예약 공성 대기 중 (${camp.launchTick - currentTick}틱 후 자동 출진)`,
+    };
+  }
+  if (camp.delegatedSquads.length === 0) {
+    return {
+      camp,
+      gate,
+      defendersKilled: 0,
+      wallDamageDealt: 0,
+      attackerTroopLoss: 0,
+      gateBreached: false,
+      summary: "위탁된 공성 부대가 없어 출진하지 못했습니다.",
     };
   }
 
@@ -272,8 +310,9 @@ export function resolveAutoSiegeWave(
 
   let wallDamageDealt = 0;
   let nextDurability = gate.currentDurability;
+  const siegeDamageMult = 1 + Math.max(0, options?.siegeDamageBonusPct ?? 0) / 100;
   if (nextGarrison + nextWallDef === 0) {
-    wallDamageDealt = Math.round(demoSiege + residualAssaultSiege);
+    wallDamageDealt = Math.round((demoSiege + residualAssaultSiege) * siegeDamageMult);
     nextDurability = Math.max(0, nextDurability - wallDamageDealt);
   }
 

@@ -15,8 +15,9 @@ import {
   declareScheduledSiege,
   delegateSquadToSiegeCamp,
   resolveAutoSiegeWave,
-  SIEGE_CAMP_IRON_COST,
+  resolveSiegeCampIronCost,
   transferSquadToAllianceCamp,
+  undelegateSquadFromSiegeCamp,
   type AllianceForwardCampEntity,
   type CityGateSiegeState,
   type GateDirection,
@@ -205,6 +206,24 @@ export function CheongyeolSiegeCampModal({
     onSiegeStatusChange({ builtDirs, declaredDirs });
   };
 
+  const effectiveSquads: ReadonlyArray<SiegeModalSquadInput> = (
+    mySquads.length > 0
+      ? mySquads
+      : [
+          {
+            id: "demo-sq-1",
+            name: "제1군 · 관우 주력",
+            troopsCount: 16500,
+          },
+          {
+            id: "demo-sq-2",
+            name: "제2군 · 천공 공성대",
+            troopsCount: 14000,
+          },
+        ]
+  );
+  const discountedCampIronCost = resolveSiegeCampIronCost(cityBuffs.siegeIronDiscountPct);
+
   const handleBuildCamp = () => {
     const res = buildSiegeCampOnFoundation({
       cityId: "luoyang",
@@ -213,16 +232,17 @@ export function CheongyeolSiegeCampModal({
       ownerSide: "BLUE",
       availableIron,
       maxSquadSlots: 30,
+      ironDiscountPct: cityBuffs.siegeIronDiscountPct,
     });
     if (!res.ok || !res.camp) {
       pushLog(`건설 실패: ${res.reason ?? "자원 부족"}`);
       return;
     }
-    onSpendIron?.(SIEGE_CAMP_IRON_COST);
+    onSpendIron?.(res.camp.ironCostPaid);
     const nextMap = { ...campByDir, [selectedDir]: res.camp };
     setCampByDir(nextMap);
     emitMapSiegeSync(nextMap);
-    pushLog(`낙양 ${activeGate.label} 외곽 [공성 주둔지] 건설 완료 (정철 -${SIEGE_CAMP_IRON_COST.toLocaleString()})`);
+    pushLog(`낙양 ${activeGate.label} 외곽 [공성 주둔지] 건설 완료 (정철 -${res.camp.ironCostPaid.toLocaleString()})`);
   };
 
   const handleDeclare = () => {
@@ -270,6 +290,17 @@ export function CheongyeolSiegeCampModal({
     );
   };
 
+  const handleUndelegateSquad = (squadId: string, squadName: string) => {
+    if (!activeCamp) return;
+    const res = undelegateSquadFromSiegeCamp(activeCamp, squadId);
+    if (!res.ok) {
+      pushLog(`위탁 철회 실패: ${res.reason}`);
+      return;
+    }
+    setCampByDir((prev) => ({ ...prev, [selectedDir]: res.camp }));
+    pushLog(`${squadName} 위탁 집결 철회 완료`);
+  };
+
   const handleAlliedCoDelegation = () => {
     if (!activeCamp) return;
     let current = activeCamp;
@@ -303,8 +334,8 @@ export function CheongyeolSiegeCampModal({
     if (!activeCamp) return;
     let current = activeCamp;
     let addedCount = 0;
-    for (let i = 0; i < mySquads.length; i += 1) {
-      const sq = mySquads[i];
+    for (let i = 0; i < effectiveSquads.length; i += 1) {
+      const sq = effectiveSquads[i];
       if (!sq || current.delegatedSquads.some((d) => d.squadId === sq.id)) continue;
       const role: SiegeRallyRole = i === 0 ? "ASSAULT_MAIN" : "SIEGE_DEMOLITION";
       const res = delegateSquadToSiegeCamp(current, {
@@ -342,10 +373,12 @@ export function CheongyeolSiegeCampModal({
   };
 
   const handleTriggerSiegeWave = () => {
-    if (!activeCamp) return;
+    if (!activeCamp || activeCamp.delegatedSquads.length === 0) return;
     const nextTick = Math.max(tick + 1, activeCamp.launchTick ?? tick + 1);
     setTick(nextTick);
-    const wave = resolveAutoSiegeWave(activeCamp, activeGate, nextTick);
+    const wave = resolveAutoSiegeWave(activeCamp, activeGate, nextTick, {
+      siegeDamageBonusPct: cityBuffs.siegeDamageBonusPct,
+    });
     const nextMap = { ...campByDir, [selectedDir]: wave.camp };
     setCampByDir(nextMap);
     emitMapSiegeSync(nextMap);
@@ -391,21 +424,20 @@ export function CheongyeolSiegeCampModal({
     );
   };
 
-  const fallbackSquads: ReadonlyArray<SiegeModalSquadInput> =
-    mySquads.length > 0
-      ? mySquads
-      : [
-          {
-            id: "demo-sq-1",
-            name: "제1군 · 관우 주력",
-            troopsCount: 16500,
-          },
-          {
-            id: "demo-sq-2",
-            name: "제2군 · 천공 공성대",
-            troopsCount: 14000,
-          },
-        ];
+  const fallbackSquads = effectiveSquads;
+  const undelegatedMySquadCount = activeCamp
+    ? effectiveSquads.filter((sq) => !activeCamp.delegatedSquads.some((d) => d.squadId === sq.id)).length
+    : 0;
+  const campIronShortfall = Math.max(0, discountedCampIronCost - availableIron);
+  const declareCooldownRem = activeCamp ? Math.max(0, activeCamp.cancelCooldownUntilTick - tick) : 0;
+  const wavePreview =
+    activeCamp &&
+    (activeCamp.phase === "DECLARED_COUNTDOWN" || activeCamp.phase === "SIEGE_ACTIVE") &&
+    activeCamp.delegatedSquads.length > 0
+      ? resolveAutoSiegeWave(activeCamp, activeGate, Math.max(tick + 1, activeCamp.launchTick ?? tick + 1), {
+          siegeDamageBonusPct: cityBuffs.siegeDamageBonusPct,
+        })
+      : null;
 
   const durabilityPct = Math.round((activeGate.currentDurability / Math.max(1, activeGate.maxDurability)) * 100);
   const totalDefenders = activeGate.defenderGarrisonTroops + activeGate.wallDefenseTroops;
@@ -518,10 +550,13 @@ export function CheongyeolSiegeCampModal({
                     {activeCamp && activeCamp.phase !== "CAPTURED" && activeCamp.phase !== "CAMP_BUILT" && (
                       <button
                         type="button"
+                        disabled={undelegatedMySquadCount === 0}
                         onClick={handleDelegateAllMySquads}
-                        className="rounded-lg border border-cyan-300/75 bg-cyan-700/80 px-2.5 py-1 text-[10.5px] font-black text-white hover:bg-cyan-600"
+                        className="rounded-lg border border-cyan-300/75 bg-cyan-700/80 px-2.5 py-1 text-[10.5px] font-black text-white hover:bg-cyan-600 disabled:cursor-not-allowed disabled:opacity-45"
                       >
-                        ⚡ 내 전 부대 원클릭 합류 ({mySquads.length})
+                        {undelegatedMySquadCount > 0
+                          ? `⚡ 내 미합류 부대 일괄 합류 (${undelegatedMySquadCount}/${effectiveSquads.length})`
+                          : "✓ 내 전 부대 합류 완료"}
                       </button>
                     )}
                   </div>
@@ -596,33 +631,42 @@ export function CheongyeolSiegeCampModal({
                       {activeGate.wallDefenseTroops.toLocaleString()} (총 {totalDefenders.toLocaleString()})
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {!activeCamp && (
                       <button
                         type="button"
+                        disabled={campIronShortfall > 0}
                         onClick={handleBuildCamp}
-                        className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-black text-stone-950 hover:bg-amber-400"
+                        className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-black text-stone-950 hover:bg-amber-400 disabled:cursor-not-allowed disabled:bg-stone-700 disabled:text-stone-400"
                       >
-                        공성 주둔지 건설 (정철 {SIEGE_CAMP_IRON_COST.toLocaleString()})
+                        {campIronShortfall > 0
+                          ? `정철 부족 (-${campIronShortfall.toLocaleString()})`
+                          : `공성 주둔지 건설 (정철 ${discountedCampIronCost.toLocaleString()}${cityBuffs.siegeIronDiscountPct > 0 ? ` · -${cityBuffs.siegeIronDiscountPct}%` : ""})`}
                       </button>
                     )}
                     {activeCamp?.phase === "CAMP_BUILT" && (
                       <button
                         type="button"
+                        disabled={declareCooldownRem > 0}
                         onClick={handleDeclare}
-                        className="rounded-lg bg-rose-500 px-3 py-1.5 text-xs font-black text-white hover:bg-rose-400"
+                        className="rounded-lg bg-rose-500 px-3 py-1.5 text-xs font-black text-white hover:bg-rose-400 disabled:cursor-not-allowed disabled:bg-stone-700 disabled:text-stone-400"
                       >
-                        예약 공성 선전포고 (3틱 후 출진)
+                        {declareCooldownRem > 0
+                          ? `재선언 쿨다운 (${declareCooldownRem}틱 남음)`
+                          : "예약 공성 선전포고 (3틱 후 출진)"}
                       </button>
                     )}
                     {(activeCamp?.phase === "DECLARED_COUNTDOWN" || activeCamp?.phase === "SIEGE_ACTIVE") && (
                       <>
                         <button
                           type="button"
+                          disabled={activeCamp.delegatedSquads.length === 0}
                           onClick={handleTriggerSiegeWave}
-                          className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-black text-stone-950 hover:bg-emerald-400"
+                          className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-black text-stone-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-stone-700 disabled:text-stone-400"
                         >
-                          일제 출진 웨이브 결산 ({activeCamp.delegatedSquads.length}부대)
+                          {activeCamp.delegatedSquads.length === 0
+                            ? "부대 위탁 필요"
+                            : `일제 출진 웨이브 결산 (${activeCamp.delegatedSquads.length}부대)`}
                         </button>
                         {activeCamp.phase === "DECLARED_COUNTDOWN" && (
                           <button
@@ -642,6 +686,28 @@ export function CheongyeolSiegeCampModal({
                     )}
                   </div>
                 </div>
+
+                {wavePreview && (
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-950/25 px-3 py-1.5 text-[11px] text-emerald-100">
+                    <span className="font-black text-emerald-300">🎯 1웨이브 예상 결산</span>
+                    <div className="flex flex-wrap items-center gap-2.5 font-mono text-[10.5px]">
+                      {wavePreview.defendersKilled > 0 && (
+                        <span>수비군 -{wavePreview.defendersKilled.toLocaleString()}</span>
+                      )}
+                      {wavePreview.wallDamageDealt > 0 && (
+                        <span className="text-amber-200">
+                          성문 내구도 -{wavePreview.wallDamageDealt.toLocaleString()}
+                          {cityBuffs.siegeDamageBonusPct > 0 ? ` (+${cityBuffs.siegeDamageBonusPct}%)` : ""}
+                        </span>
+                      )}
+                      {wavePreview.gateBreached ? (
+                        <span className="rounded bg-emerald-500/30 px-1.5 py-0.5 font-black text-emerald-200">이번 웨이브 함락 예상!</span>
+                      ) : wavePreview.defendersKilled === 0 && wavePreview.wallDamageDealt === 0 ? (
+                        <span className="text-rose-300">주력 공견대 배치 필요 (수비군 잔존)</span>
+                      ) : null}
+                    </div>
+                  </div>
+                )}
 
                 {/* 2-역할 위탁 집결 */}
                 {activeCamp && activeCamp.phase !== "CAPTURED" && activeCamp.phase !== "CAMP_BUILT" && (
@@ -674,9 +740,18 @@ export function CheongyeolSiegeCampModal({
                               </div>
                             </div>
                             {already ? (
-                              <span className="rounded bg-sky-500/20 px-2 py-1 text-[10.5px] font-black text-sky-200">
-                                {already.role === "ASSAULT_MAIN" ? "주력 공견대 위탁됨" : "공성 철거대 위탁됨"}
-                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="rounded bg-sky-500/20 px-2 py-1 text-[10.5px] font-black text-sky-200">
+                                  {already.role === "ASSAULT_MAIN" ? "주력 공견대" : "공성 철거대"}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUndelegateSquad(sq.id, sq.name)}
+                                  className="rounded border border-stone-700 bg-stone-800 px-1.5 py-1 text-[10px] font-bold text-stone-300 hover:border-rose-400/60 hover:text-rose-200"
+                                >
+                                  철회
+                                </button>
+                              </div>
                             ) : (
                               <div className="flex gap-1.5">
                                 <button
@@ -740,15 +815,21 @@ export function CheongyeolSiegeCampModal({
                       </div>
                       <button
                         type="button"
-                        disabled={built}
+                        disabled={built || availableIron < cost}
                         onClick={() => handleBuildCityBuilding(b.id, b.name)}
-                        className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-black transition ${
+                        className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-black transition disabled:cursor-not-allowed ${
                           built
                             ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-200"
-                            : "border border-amber-400/50 bg-amber-500/20 text-amber-200 hover:bg-amber-500/35"
+                            : availableIron < cost
+                              ? "border border-stone-700 bg-stone-800/80 text-stone-500"
+                              : "border border-amber-400/50 bg-amber-500/20 text-amber-200 hover:bg-amber-500/35"
                         }`}
                       >
-                        {built ? "완공됨" : `건설 (${cost})`}
+                        {built
+                          ? "완공됨"
+                          : availableIron < cost
+                            ? `정철 부족 (-${(cost - availableIron).toLocaleString()})`
+                            : `건설 (${cost.toLocaleString()})`}
                       </button>
                     </div>
                   );
