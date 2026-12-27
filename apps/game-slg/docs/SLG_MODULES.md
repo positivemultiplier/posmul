@@ -49,8 +49,8 @@
 
 - [x] **Step 1 — 내성 토지 훅 분리 (`useInnerCastleLand.ts`)**
   - `GameViewportClient.tsx`에서 `innerLandLevels`, `innerLandTypes`, `innerLandTuntianUsed`, `innerLandLedger`, `persistInnerLandState`, `handleBattleInnerLand`, `handleExecuteInnerLandTuntian`, `handleConvertInnerLand`를 별도 훅으로 추출.
-- [ ] **Step 2 — HUD 보류 버튼 Feature Flag 분리 (`SLG_FEATURE_FLAGS`)**
-  - `SLG_SCOPE.md`의 Phase 2 보류 모달 버튼들을 `ENABLE_PHASE2_PANELS` 플래그 뒤로 숨겨 메인 화면을 4대 기둥 중심으로 단순화.
+- [x] **Step 2 — HUD 보류 버튼 Feature Flag 분리 (`SLG_FEATURE_FLAGS`)**
+  - `SLG_SCOPE.md`의 Phase 2 보류 모달 버튼들을 `SLG_FEATURE_FLAGS.ENABLE_PHASE2_PANELS` 플래그 뒤로 숨기고 중복 내성 버튼을 제거해 메인 화면을 핵심 기둥 중심으로 단순화 완료.
 - [x] **Step 3 — 월드맵 행군/오버레이 훅 분리 (`useWorldMarch.ts`)**
   - `threeLaneLocalOverlayRef`, `persistThreeLaneOverlay`, `refreshWorld`, 3초 폴링, 실시간 구독 로직을 독립 훅으로 추출 완료.
 - [ ] **Step 4 — `TileInspectorSheet.tsx` 분할**

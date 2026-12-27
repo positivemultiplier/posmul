@@ -23,6 +23,7 @@ import {
   Users,
 } from "lucide-react";
 import { SHORTCUT_LEGEND_ITEMS } from "@/domain/services/cheongyeol-endgame-polish";
+import { SLG_FEATURE_FLAGS } from "@/domain/services/slg-feature-flags";
 import { soundEngine } from "../assets/sound-engine";
 
 interface BottomCommandDockProps {
@@ -95,7 +96,8 @@ export function BottomCommandDock({
     fn?.();
   };
 
-  const extraBadgeCount = chronicleBadgeCount + welfareBadgeCount;
+  const showPhase2 = SLG_FEATURE_FLAGS.ENABLE_PHASE2_PANELS;
+  const extraBadgeCount = showPhase2 ? chronicleBadgeCount + welfareBadgeCount : 0;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center pb-1.5">
@@ -118,79 +120,12 @@ export function BottomCommandDock({
                 닫기 ▼
               </button>
             </div>
-            <div className="grid grid-cols-4 gap-1.5">
-              {onOpenArenaStrategist && (
-                <MiniDrawerBtn
-                  icon={<Shield className="h-4 w-4 text-yellow-300" />}
-                  label="연무·군사"
-                  onClick={() => runAndClose(onOpenArenaStrategist)}
-                />
-              )}
-              {onOpenEvents && (
-                <MiniDrawerBtn
-                  icon={<Gift className="h-4 w-4 text-amber-300" />}
-                  label="이벤트"
-                  onClick={() => runAndClose(onOpenEvents)}
-                />
-              )}
-              {hasPlayer && onOpenWelfare && (
-                <MiniDrawerBtn
-                  icon={<Mail className="h-4 w-4 text-emerald-300" />}
-                  label="서신·복지"
-                  badge={welfareBadgeCount}
-                  onClick={() => runAndClose(onOpenWelfare)}
-                />
-              )}
-              {onOpenThreeLaneCommand && (
-                <MiniDrawerBtn
-                  icon={<MapIcon className="h-4 w-4 text-emerald-300" />}
-                  label="3라인 전장"
-                  onClick={() => runAndClose(onOpenThreeLaneCommand)}
-                />
-              )}
-              {onOpenSeason3DayWar && (
-                <MiniDrawerBtn
-                  icon={<Clock className="h-4 w-4 text-amber-300" />}
-                  label="3일천하"
-                  onClick={() => runAndClose(onOpenSeason3DayWar)}
-                />
-              )}
-              <MiniDrawerBtn
-                icon={<Briefcase className="h-4 w-4 text-sky-300" />}
-                label="직업"
-                onClick={() => runAndClose(onOpenRoleProfession ?? onOpenCastle)}
-              />
-              <MiniDrawerBtn
-                icon={<Compass className="h-4 w-4 text-emerald-300" />}
-                label="탐방"
-                disabled={!hasPlayer}
-                onClick={() => runAndClose(onOpenExpedition ?? onOpenTavern)}
-              />
+            <div className={`grid gap-1.5 ${showPhase2 ? "grid-cols-4" : "grid-cols-3"}`}>
               {onOpenTactics && (
                 <MiniDrawerBtn
                   icon={<BookOpen className="h-4 w-4 text-sky-300" />}
                   label="전법"
                   onClick={() => runAndClose(onOpenTactics)}
-                />
-              )}
-              <MiniDrawerBtn
-                icon={<Gift className="h-4 w-4 text-emerald-300" />}
-                label="기부성채"
-                onClick={() => runAndClose(onOpenDonation)}
-              />
-              {onOpenRanking && (
-                <MiniDrawerBtn
-                  icon={<Trophy className="h-4 w-4 text-amber-300" />}
-                  label="명예전당"
-                  onClick={() => runAndClose(onOpenRanking)}
-                />
-              )}
-              {onOpenCommunityLounge && (
-                <MiniDrawerBtn
-                  icon={<ScrollText className="h-4 w-4 text-purple-300" />}
-                  label="공식라운지"
-                  badge={chronicleBadgeCount}
-                  onClick={() => runAndClose(onOpenCommunityLounge)}
                 />
               )}
               {onOpenBackpack && (
@@ -201,7 +136,80 @@ export function BottomCommandDock({
                   onClick={() => runAndClose(onOpenBackpack)}
                 />
               )}
-              {onOpenChronicle && (
+              {onOpenRanking && (
+                <MiniDrawerBtn
+                  icon={<Trophy className="h-4 w-4 text-amber-300" />}
+                  label="명예전당"
+                  onClick={() => runAndClose(onOpenRanking)}
+                />
+              )}
+              {showPhase2 && onOpenArenaStrategist && (
+                <MiniDrawerBtn
+                  icon={<Shield className="h-4 w-4 text-yellow-300" />}
+                  label="연무·군사"
+                  onClick={() => runAndClose(onOpenArenaStrategist)}
+                />
+              )}
+              {showPhase2 && onOpenEvents && (
+                <MiniDrawerBtn
+                  icon={<Gift className="h-4 w-4 text-amber-300" />}
+                  label="이벤트"
+                  onClick={() => runAndClose(onOpenEvents)}
+                />
+              )}
+              {showPhase2 && hasPlayer && onOpenWelfare && (
+                <MiniDrawerBtn
+                  icon={<Mail className="h-4 w-4 text-emerald-300" />}
+                  label="서신·복지"
+                  badge={welfareBadgeCount}
+                  onClick={() => runAndClose(onOpenWelfare)}
+                />
+              )}
+              {showPhase2 && onOpenThreeLaneCommand && (
+                <MiniDrawerBtn
+                  icon={<MapIcon className="h-4 w-4 text-emerald-300" />}
+                  label="3라인 전장"
+                  onClick={() => runAndClose(onOpenThreeLaneCommand)}
+                />
+              )}
+              {showPhase2 && onOpenSeason3DayWar && (
+                <MiniDrawerBtn
+                  icon={<Clock className="h-4 w-4 text-amber-300" />}
+                  label="3일천하"
+                  onClick={() => runAndClose(onOpenSeason3DayWar)}
+                />
+              )}
+              {showPhase2 && (
+                <MiniDrawerBtn
+                  icon={<Briefcase className="h-4 w-4 text-sky-300" />}
+                  label="직업"
+                  onClick={() => runAndClose(onOpenRoleProfession ?? onOpenCastle)}
+                />
+              )}
+              {showPhase2 && (
+                <MiniDrawerBtn
+                  icon={<Compass className="h-4 w-4 text-emerald-300" />}
+                  label="탐방"
+                  disabled={!hasPlayer}
+                  onClick={() => runAndClose(onOpenExpedition ?? onOpenTavern)}
+                />
+              )}
+              {showPhase2 && (
+                <MiniDrawerBtn
+                  icon={<Gift className="h-4 w-4 text-emerald-300" />}
+                  label="기부성채"
+                  onClick={() => runAndClose(onOpenDonation)}
+                />
+              )}
+              {showPhase2 && onOpenCommunityLounge && (
+                <MiniDrawerBtn
+                  icon={<ScrollText className="h-4 w-4 text-purple-300" />}
+                  label="공식라운지"
+                  badge={chronicleBadgeCount}
+                  onClick={() => runAndClose(onOpenCommunityLounge)}
+                />
+              )}
+              {showPhase2 && onOpenChronicle && (
                 <MiniDrawerBtn
                   icon={<Sparkles className="h-4 w-4 text-yellow-300" />}
                   label="패업"
@@ -209,19 +217,13 @@ export function BottomCommandDock({
                   onClick={() => runAndClose(onOpenChronicle)}
                 />
               )}
-              {onOpenAppearance && (
+              {showPhase2 && onOpenAppearance && (
                 <MiniDrawerBtn
                   icon={<Palette className="h-4 w-4 text-rose-300" />}
                   label="구독·치장"
                   onClick={() => runAndClose(onOpenAppearance)}
                 />
               )}
-              <MiniDrawerBtn
-                icon={<Compass className="h-4 w-4 text-[#DFC186]" />}
-                label="내성"
-                disabled={!hasPlayer}
-                onClick={() => runAndClose(onOpenCastle)}
-              />
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-[#BDA06E]/25 pt-2 text-[10.5px] text-slate-300">
               <span className="font-bold text-[#DFC186]">⌨️ 단축키</span>

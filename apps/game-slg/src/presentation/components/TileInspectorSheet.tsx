@@ -653,7 +653,9 @@ export function TileInspectorSheet({
             <span>
               {occupyingHomeOwner
                 ? `${occupyingHomeOwner.nickname} · 예비병 ${occupyingHomeOwner.reserveTroops.toLocaleString()} · 군왕전 Lv.${occupyingHomeOwner.buildings.hall ?? 1}`
-                : `${owner ? owner.nickname : "무주지"} · 수비 ${garrisonInfo.garrisonPower.toLocaleString()}`}
+                : city
+                  ? `${owner ? owner.nickname : "중립 성채"} · 수비군 ${effectiveDefenderPower.toLocaleString()}`
+                  : `${owner ? owner.nickname : "무주지"} · 수비 ${effectiveDefenderPower.toLocaleString()}`}
             </span>
             {!occupyingHomeOwner && formatTileHourlyYield(tile) && (
               <span className="rounded-[2px] border border-emerald-400/35 bg-emerald-950/55 px-1.5 py-0.2 font-mono text-[10px] font-bold text-emerald-200">
@@ -661,6 +663,26 @@ export function TileInspectorSheet({
               </span>
             )}
           </p>
+          {city && (
+            <div className="mt-1.5 space-y-1 rounded-[2px] border border-amber-400/40 bg-[#141A24]/90 px-2.5 py-1.5 text-[10.5px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-amber-200">
+                  {city.garrisonPower > 0 ? "⚔️ 1단계: 성채 수비군 격파" : "🧱 2단계: 성벽 내구도 공성"}
+                </span>
+                <span className="font-mono font-bold text-[#F0D395]">
+                  내구 {city.currentDurability.toLocaleString()} / {city.maxDurability.toLocaleString()}
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className={`h-full transition-all ${city.garrisonPower > 0 ? "bg-amber-400" : "bg-rose-400"}`}
+                  style={{
+                    width: `${Math.min(100, Math.max(0, Math.round((city.currentDurability / Math.max(1, city.maxDurability)) * 100)))}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
           {garrisonPreset && !isMyTile && !isAllyTile && (showGarrisonInfo || isScouted) && (
             <div className="mt-1.5 space-y-1 rounded-[2px] border border-amber-400/50 bg-[#121822]/95 px-2.5 py-2 text-[11px] text-[#C8D4E0]">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -714,7 +736,7 @@ export function TileInspectorSheet({
                     재기
                   </button>
                 </>
-              ) : !occupyingHomeOwner && (!tile.ownerPlayerId || tile.ownerPlayerId === myPlayer.id) && onStartRelocationPlot ? (
+              ) : !occupyingHomeOwner && (tile.ownerPlayerId === myPlayer.id || (activeRelocationPlot && activeRelocationPlot.q === tile.q && activeRelocationPlot.r === tile.r)) && onStartRelocationPlot ? (
                 activeRelocationPlot && activeRelocationPlot.q === tile.q && activeRelocationPlot.r === tile.r ? (
                   <button
                     type="button"

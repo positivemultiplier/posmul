@@ -348,6 +348,8 @@ export function GameViewportClient({
     !initialAuth || !initialSnapshot.myPlayer ? "AUTH" : "NONE"
   );
   const [selectedReportIdForModal, setSelectedReportIdForModal] = useState<string | null>(null);
+  const [latestBattleBanner, setLatestBattleBanner] = useState<WorldSnapshotDto["myBattleReports"][number] | null>(null);
+  const lastSeenBattleReportIdRef = useRef<string | null>(initialSnapshot.myBattleReports[0]?.id ?? null);
   const [relocationModalTab, setRelocationModalTab] = useState<RelocationModalTab | null>(null);
   const [returnToCastleAfterRelocation, setReturnToCastleAfterRelocation] = useState(false);
   const [showFullTileDetail, setShowFullTileDetail] = useState<boolean>(false);
@@ -712,6 +714,19 @@ export function GameViewportClient({
     };
   }, [snapshot, isGuestPreview, loopResourceDelta, builtCityBuildings, innerLandLevels, innerLandTypes, innerLandLedger]);
   season1SnapshotRef.current = season1Snapshot;
+
+  // 전투 종료 직후 신규 전보 감지 → 1클릭 [전보·리플레이] 플로팅 결과 카드 표시 (9초 자동 닫힘)
+  const newestBattleReport = season1Snapshot.myBattleReports[0] ?? null;
+  useEffect(() => {
+    if (!newestBattleReport) return;
+    if (lastSeenBattleReportIdRef.current === newestBattleReport.id) return;
+    lastSeenBattleReportIdRef.current = newestBattleReport.id;
+    setLatestBattleBanner(newestBattleReport);
+    const timer = window.setTimeout(() => {
+      setLatestBattleBanner((cur) => (cur?.id === newestBattleReport.id ? null : cur));
+    }, 9000);
+    return () => window.clearTimeout(timer);
+  }, [newestBattleReport]);
 
   // P3.6: 실제 세션 내성 6종 건물 건설 카운트다운 타이머 (즉시 완료 일색 해소 · 새로고침 유지)
   const liveCastleUpgStorageKey = useMemo(
@@ -4240,14 +4255,7 @@ export function GameViewportClient({
       <div className="pointer-events-none fixed inset-x-0 top-0 z-30">
         <TopResourceBar
           season={season1Snapshot.season}
-          player={
-            season1Snapshot.myPlayer && snapshot.myPlayer
-              ? {
-                  ...season1Snapshot.myPlayer,
-                  resources: snapshot.myPlayer.resources,
-                }
-              : season1Snapshot.myPlayer
-          }
+          player={season1Snapshot.myPlayer}
           myGenerals={season1Snapshot.myGenerals}
           ownedTileCount={ownedTileCount}
           roadCount={isGuestPreview ? Math.max(roadCount, loopBuiltRoadCount) : roadCount + loopBuiltRoadCount}
@@ -4271,7 +4279,7 @@ export function GameViewportClient({
           }
           onChangeGuestSpeed={isGuestPreview ? guestPlay.handleChangeSpeed : undefined}
           onOpenMultiplayerRoom={() => setMultiplayerRoomOpen(true)}
-          resourceDelta={isGuestPreview ? undefined : loopResourceDelta}
+          resourceDelta={undefined}
           onOpenSeasonModal={(tab) => {
             setModal("NONE");
             setDevLabOpen(false);
@@ -4350,6 +4358,52 @@ export function GameViewportClient({
                 className="rounded border border-slate-600 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-300 hover:text-white"
               >
                 닫기
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 전투 종료 직후 1클릭 전보·리플레이 플로팅 결과 카드 */}
+        {latestBattleBanner && modal === "NONE" && (
+          <div className="pointer-events-none mt-1.5 flex justify-center px-3">
+            <div
+              className={`pointer-events-auto flex max-w-xl items-center gap-2.5 rounded-full border px-3.5 py-1.5 text-[11px] shadow-[0_8px_24px_rgba(0,0,0,0.75)] backdrop-blur-md ${
+                latestBattleBanner.outcome === "VICTORY"
+                  ? "border-emerald-400/65 bg-[#0D211B]/95 text-emerald-100"
+                  : latestBattleBanner.outcome === "DRAW"
+                    ? "border-amber-400/65 bg-[#221C0E]/95 text-amber-100"
+                    : "border-rose-400/65 bg-[#261114]/95 text-rose-100"
+              }`}
+            >
+              <span className="shrink-0 font-black">
+                {latestBattleBanner.outcome === "VICTORY"
+                  ? "⚔️ 승리!"
+                  : latestBattleBanner.outcome === "DRAW"
+                    ? "⚖️ 무승부"
+                    : "🛡️ 패배"}
+              </span>
+              <span className="truncate text-[10.5px] opacity-95">
+                ({latestBattleBanner.targetQ},{latestBattleBanner.targetR}) · 손실 -{latestBattleBanner.attackerLosses.toLocaleString()} · 적 격파 -{latestBattleBanner.defenderLosses.toLocaleString()}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setSelectedReportIdForModal(latestBattleBanner.id);
+                  setModal("REPORTS");
+                  setLatestBattleBanner(null);
+                }}
+                className="shrink-0 rounded-full border border-[#FACC15]/70 bg-[#FACC15]/20 px-2.5 py-0.5 text-[10px] font-black text-[#FEF08A] transition hover:bg-[#FACC15]/35"
+              >
+                📜 전보·리플레이
+              </button>
+              <button
+                type="button"
+                aria-label="전투 결과 닫기"
+                onClick={() => setLatestBattleBanner(null)}
+                className="shrink-0 rounded-full px-1 text-[11px] font-bold opacity-75 hover:opacity-100"
+              >
+                ✕
               </button>
             </div>
           </div>
@@ -4530,12 +4584,12 @@ export function GameViewportClient({
       {/* C-6 & C-7: 우측 보유 무장 초상 세로 열 (체력바 · 상태 · 클릭 시 부대 이동) */}
       <div className="pointer-events-none fixed right-2 top-[108px] z-20 flex flex-col items-end sm:right-3 sm:top-[112px]">
         <RightSquadsHud
-          myPlayer={snapshot.myPlayer}
+          myPlayer={season1Snapshot.myPlayer}
           homeCoord={relocationState.homeCoord}
-          squads={snapshot.mySquads}
+          squads={season1Snapshot.mySquads}
           myGenerals={season1Snapshot.myGenerals}
           activeMarches={snapshot.activeMarches}
-          capturingSquadIds={Object.values(localCapturingTiles).map((c) => c.squadId)}
+          capturingSquadIds={Object.values(isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles).map((c) => c.squadId)}
           activeExpedition={guestPlay.activeExpedition}
           isPending={isPending}
           onFocusCoord={(q, r) => {
@@ -4551,7 +4605,7 @@ export function GameViewportClient({
           onOpenSquadModal={() => setModal("SQUAD")}
           onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
           onReplenishSquad={(squad) => {
-            const reserve = Math.max(0, snapshot.myPlayer?.reserveTroops ?? 0);
+            const reserve = Math.max(0, season1Snapshot.myPlayer?.reserveTroops ?? 0);
             if (reserve <= 0 || squad.troopsCount >= squad.maxTroops) return;
             const targetTroops = Math.min(squad.maxTroops, squad.troopsCount + reserve);
             const added = targetTroops - squad.troopsCount;
