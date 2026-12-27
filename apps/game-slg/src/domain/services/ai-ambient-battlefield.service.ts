@@ -324,21 +324,8 @@ export function buildAmbientAiBattlefield(params: {
     marchRoleById.set(squadId, role);
   }
 
-  // 3. 실시간 AI 교전 불꽃 2곳 (이격된 주둔 거점 0, 1에서 5.2초 주기 교전 연출)
-  const clashCycleMs = 5200;
-  const clashWindowStart = Math.floor(params.nowMs / clashCycleMs) * clashCycleMs;
-  for (let c = 0; c < Math.min(2, garrisons.length); c++) {
-    const g = garrisons[c]!;
-    clashes.push({
-      id: `ambient-ai-clash-${c}-${clashWindowStart}`,
-      q: g.q,
-      r: g.r,
-      startMs: clashWindowStart + c * 1100,
-      endMs: clashWindowStart + c * 1100 + 3400,
-      damageText: `-${(1250 + c * 380).toLocaleString()}`,
-      streakText: "AI 교전 중",
-    });
-  }
+  // 3. 장식용 가짜 'AI 교전 중' 팝업은 제거 (실제 유저/AI 교전 이벤트인 liveClashBursts만 표시)
+  // clashes는 빈 배열 유지
 
   const totalGarrisonUnits = garrisons.reduce((sum, g) => sum + g.stackCount, 0);
   return {

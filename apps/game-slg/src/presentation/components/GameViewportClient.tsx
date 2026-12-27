@@ -2494,20 +2494,8 @@ export function GameViewportClient({
   );
 
   const combinedClashBursts = useMemo<ReadonlyArray<LiveClashBurstEvent>>(
-    () => [
-      ...liveClashBursts,
-      ...ambientAi.clashes.map((c) => ({
-        id: c.id,
-        q: c.q,
-        r: c.r,
-        startMs: c.startMs,
-        endMs: c.endMs,
-        damageText: c.damageText,
-        streakText: c.streakText,
-        isMusou: false,
-      })),
-    ],
-    [liveClashBursts, ambientAi.clashes]
+    () => liveClashBursts,
+    [liveClashBursts]
   );
 
   const garrisonedSquads = useMemo<ReadonlyArray<GarrisonedSquadMarker>>(() => {

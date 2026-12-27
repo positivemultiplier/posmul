@@ -142,6 +142,16 @@ html[data-slg-readability="large"] .slg-frame {
   animation: cardDeal 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes gachaFlipBurst {
+  0% { opacity: 0.92; transform: scale(0.92); }
+  45% { opacity: 0.72; transform: scale(1.06); }
+  100% { opacity: 0; transform: scale(1.16); }
+}
+
+.animate-gacha-flip-burst {
+  animation: gachaFlipBurst 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @keyframes battleHitShake {
   0%, 100% { transform: translate(0, 0); }
   18% { transform: translate(-6px, 2px); }

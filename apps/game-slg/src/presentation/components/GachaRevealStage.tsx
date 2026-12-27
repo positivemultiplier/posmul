@@ -6,6 +6,10 @@ import type { GachaPullItemDto } from "@/application/use-cases/progression.use-c
 import type { GeneralEntity } from "@/domain/entities/game-models";
 import { GENERAL_SUMMON_QUOTES } from "@/domain/services/gacha-policy";
 import {
+  buildGachaAutoFlipSchedule,
+  resolvePullAgainLabel,
+} from "@/domain/services/gacha-reveal-choreography";
+import {
   resolveGeneralEntranceClips,
   resolveGeneralMotionVideoUrl,
   resolveGeneralPortraitUrl,
@@ -87,12 +91,27 @@ export function GachaRevealStage({
 
   const [cutinIdx, setCutinIdx] = useState(0);
   const [flipped, setFlipped] = useState<boolean[]>(() => items.map(() => false));
+  const flippedRef = useRef<boolean[]>(flipped);
+  const [burstMap, setBurstMap] = useState<Readonly<Record<number, number>>>({});
+  const [boardShake, setBoardShake] = useState(false);
   const [boardCutin, setBoardCutin] = useState<GachaPullItemDto | null>(null);
   const [videoMuted, setVideoMuted] = useState<boolean>(() => soundEngine.isMuted());
   const [fakeOutStage, setFakeOutStage] = useState<"PURPLE" | "REVERSAL" | "NONE">(
     forceFakeOut && hasFiveStar ? "PURPLE" : "NONE"
   );
   const summonVideoRef = useRef<HTMLVideoElement | null>(null);
+  const autoFlipTimersRef = useRef<number[]>([]);
+
+  const clearAutoFlipTimers = useCallback(() => {
+    for (const id of autoFlipTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    autoFlipTimersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    flippedRef.current = flipped;
+  }, [flipped]);
 
   const advanceFromCinematic = useCallback(() => {
     if (fiveStarItems.length > 0) {
@@ -151,33 +170,74 @@ export function GachaRevealStage({
     };
   }, [phase, advanceFromCinematic, hasFiveStar, fakeOutStage]);
 
-  const skipToBoard = () => {
+  const triggerCardBurst = useCallback((idx: number, isFiveStar: boolean) => {
+    const stamp = Date.now();
+    setBurstMap((prev) => ({ ...prev, [idx]: stamp }));
+    if (isFiveStar) {
+      setBoardShake(true);
+      const shakeId = window.setTimeout(() => setBoardShake(false), 420);
+      autoFlipTimersRef.current.push(shakeId);
+    }
+  }, []);
+
+  // BOARD 진입 시 영웅패 자동 순차 뒤집기 (도미노 연출 + 4★/5★ 텐션 템포 & 섬광·사운드)
+  useEffect(() => {
+    if (phase !== "BOARD") return;
+    if (flippedRef.current.every(Boolean)) return;
+    clearAutoFlipTimers();
+    const schedule = buildGachaAutoFlipSchedule(
+      items.map((it) => it.general.rarity),
+      { fastMode }
+    );
+    for (const step of schedule) {
+      if (flippedRef.current[step.index]) continue;
+      const tid = window.setTimeout(() => {
+        if (flippedRef.current[step.index]) return;
+        const next = flippedRef.current.map((v, i) => (i === step.index ? true : v));
+        flippedRef.current = next;
+        setFlipped(next);
+        triggerCardBurst(step.index, step.impact === "LEGENDARY");
+        if (step.impact === "LEGENDARY") {
+          soundEngine.playFanfare(true);
+          soundEngine.playTreasureDrop();
+        } else if (step.impact === "EPIC") {
+          soundEngine.playLevelupChime();
+        } else {
+          soundEngine.playClick();
+        }
+      }, step.delayMs);
+      autoFlipTimersRef.current.push(tid);
+    }
+    return () => clearAutoFlipTimers();
+  }, [phase, items, fastMode, clearAutoFlipTimers, triggerCardBurst]);
+
+  const skipToBoard = useCallback(() => {
+    clearAutoFlipTimers();
     soundEngine.stopGachaPreview();
     soundEngine.setCinematicDucking(false);
-    setFlipped(items.map(() => true));
+    const allOpen = items.map(() => true);
+    flippedRef.current = allOpen;
+    setFlipped(allOpen);
     setPhase("BOARD");
     if (hasFiveStar) {
       soundEngine.playFanfare(true);
     } else {
       soundEngine.playLevelupChime();
     }
-  };
+  }, [clearAutoFlipTimers, items, hasFiveStar]);
 
-  const handleNextCutin = () => {
+  const handleNextCutin = useCallback(() => {
     if (cutinIdx + 1 < fiveStarItems.length) {
       setCutinIdx((v) => v + 1);
       soundEngine.playFanfare(true);
       soundEngine.playTreasureDrop();
     } else {
       setPhase("BOARD");
-      if (items.length === 1) {
-        setFlipped([true]);
-      }
     }
-  };
+  }, [cutinIdx, fiveStarItems.length]);
 
   const flipCard = (idx: number) => {
-    if (flipped[idx]) {
+    if (flippedRef.current[idx]) {
       const target = items[idx];
       if (target && target.general.rarity >= 5) {
         setBoardCutin(target);
@@ -187,7 +247,10 @@ export function GachaRevealStage({
     }
     const item = items[idx];
     if (!item) return;
-    setFlipped((prev) => prev.map((v, i) => (i === idx ? true : v)));
+    const next = flippedRef.current.map((v, i) => (i === idx ? true : v));
+    flippedRef.current = next;
+    setFlipped(next);
+    triggerCardBurst(idx, item.general.rarity >= 5);
     if (item.general.rarity >= 5) {
       soundEngine.playFanfare(true);
       soundEngine.playTreasureDrop();
@@ -199,15 +262,37 @@ export function GachaRevealStage({
     }
   };
 
-  const revealAll = () => {
-    setFlipped(items.map(() => true));
+  const revealAll = useCallback(() => {
+    clearAutoFlipTimers();
+    const allOpen = items.map(() => true);
+    flippedRef.current = allOpen;
+    setFlipped(allOpen);
     if (hasFiveStar) {
       soundEngine.playWallBreach();
       soundEngine.playFanfare(true);
     } else {
       soundEngine.playLevelupChime();
     }
-  };
+  }, [clearAutoFlipTimers, items, hasFiveStar]);
+
+  // Space / Enter 키로 시네마틱·컷인·자동 공개 즉시 진행
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== " " && e.key !== "Enter") return;
+      e.preventDefault();
+      if (phase === "CINEMATIC") {
+        advanceFromCinematic();
+      } else if (phase === "CUTIN") {
+        handleNextCutin();
+      } else if (boardCutin) {
+        setBoardCutin(null);
+      } else if (!flippedRef.current.every(Boolean)) {
+        revealAll();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [phase, boardCutin, advanceFromCinematic, handleNextCutin, revealAll]);
 
   const activeCutin: GachaPullItemDto | null =
     phase === "CUTIN" ? (fiveStarItems[cutinIdx] ?? null) : boardCutin;
@@ -485,7 +570,7 @@ export function GachaRevealStage({
           PHASE 3: 3D 플립 영웅패 공개판 (원본 풀프레임 3:4 카드 그리드)
          ============================================================ */}
       {phase === "BOARD" && (
-        <div className="relative z-20 mx-auto w-full max-w-5xl px-4">
+        <div className={`relative z-20 mx-auto w-full max-w-5xl px-4 ${boardShake ? "animate-gacha-shake-hard" : ""}`}>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -516,7 +601,9 @@ export function GachaRevealStage({
                 )}
               </div>
               <p className="mt-0.5 text-xs text-slate-300">
-                카드 클릭 시 공개 · 5★ 재클릭 시 컷인 재생
+                {flipped.every(Boolean)
+                  ? "전체 공개 완료 · 5★ 카드 클릭 시 강림 컷인 다시 보기"
+                  : "영웅패 자동 순차 공개 중... · 클릭 또는 Space로 즉시 공개"}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -526,7 +613,7 @@ export function GachaRevealStage({
                   onClick={revealAll}
                   className="tactics-btn-gold rounded-lg px-4 py-2 text-xs font-black"
                 >
-                  일괄 공개 ✨
+                  즉시 전체 공개 ⚡
                 </button>
               )}
               {onPullAgain && (
@@ -536,7 +623,7 @@ export function GachaRevealStage({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300/80 bg-gradient-to-r from-amber-900/85 to-rose-900/75 px-4 py-2 text-xs font-black text-amber-100 shadow hover:brightness-115"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  {items.length === 5 ? "5연속 재도전 🔥" : "다시 뽑기"}
+                  {resolvePullAgainLabel(items.length)}
                 </button>
               )}
               <button
@@ -551,7 +638,11 @@ export function GachaRevealStage({
 
           <div
             className={`grid items-stretch gap-3.5 ${
-              items.length === 1 ? "mx-auto max-w-[240px] grid-cols-1" : "grid-cols-2 sm:grid-cols-5"
+              items.length === 1
+                ? "mx-auto max-w-[240px] grid-cols-1"
+                : items.length > 5
+                  ? "max-h-[70vh] grid-cols-2 overflow-y-auto px-1 py-1 sm:grid-cols-5"
+                  : "grid-cols-2 sm:grid-cols-5"
             }`}
           >
             {items.map((item, idx) => {
@@ -595,7 +686,7 @@ export function GachaRevealStage({
                       >
                         {is5 ? "★ 전설 ★" : is4 ? "영웅 4★" : "정예 3★"}
                       </span>
-                      <span className="mt-1 text-[10px] font-semibold text-slate-300">클릭해 개봉</span>
+                      <span className="mt-1 text-[10px] font-semibold text-amber-200/85">자동 공개 중...</span>
                     </div>
 
                     <div
@@ -607,6 +698,16 @@ export function GachaRevealStage({
                             : "border-slate-500/60"
                       }`}
                     >
+                      {burstMap[idx] && (is5 || is4) && (
+                        <div
+                          key={burstMap[idx]}
+                          className={`animate-gacha-flip-burst pointer-events-none absolute inset-0 z-20 rounded-xl ${
+                            is5
+                              ? "bg-gradient-to-tr from-amber-300/80 via-yellow-100/95 to-amber-400/75"
+                              : "bg-gradient-to-tr from-purple-500/55 via-fuchsia-200/65 to-purple-400/50"
+                          }`}
+                        />
+                      )}
                       {imgUrl ? (
                         /* eslint-disable-next-line @next/next/no-img-element */
                         <img
