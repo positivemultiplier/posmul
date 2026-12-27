@@ -939,7 +939,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     for (const p of players) {
       if (p.id === myPlayerId) continue;
       if (p.id === "three-lane-blue-lord" || p.id === "three-lane-red-lord") continue;
-      if (doesMainCastleOverlapAnyCity(p.homeQ, p.homeR, cities)) continue;
+      if (doesMainCastleOverlapAnyCity(p.homeQ, p.homeR, cities, 1)) continue;
       drawPlayerHomePlate(p, false);
     }
     drawGarrisonedSquadMarkers(

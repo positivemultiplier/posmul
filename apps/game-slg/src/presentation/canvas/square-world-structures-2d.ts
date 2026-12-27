@@ -192,27 +192,40 @@ export function renderWorldStructures2D(params: {
     });
     const radius = getCityFootprintRadius(city.tier);
     const isUnderSiege = city.status === "HOLDING" || city.currentDurability < city.maxDurability;
-
-    if (lod.propDetailAlpha > 0.02) {
-      ctx.globalAlpha = lod.propDetailAlpha;
-      drawSquareClusterFortressWall2D({
-        ctx,
-        centerQ: city.centerQ,
-        centerR: city.centerR,
-        radius,
-        bannerColorNum: city.ownerPlayerId ? style.borderNum : 0xf59e0b,
-        kind: radius >= 2 ? "IMPERIAL_CITY" : "PROVINCIAL_CITY",
-        isUnderSiege,
-      });
-    }
-
     const isImperial = city.tier === 1 || radius >= 2;
+    const footprintTiles = radius >= 2 ? 5.0 : 3.0;
     const img = isImperial
       ? assets.cityLuoyang ?? assets.mainCastle
       : assets.cityStandard ?? assets.castle ?? assets.mainCastle;
-    if (img) {
+    const hasLoadedImg = Boolean(img && img.complete && img.naturalWidth > 0);
+
+    if (lod.propDetailAlpha > 0.02) {
+      ctx.globalAlpha = lod.propDetailAlpha;
+      if (hasLoadedImg) {
+        // 천하결전 스타일: 중복 벡터 성벽·망루 제거, 5×5 / 3×3 외곽 경계에 1줄 슬림 테두리만 깔끔하게 표시
+        const borderVerts = getSquareDiamondVertices(x, y, TILE_SIZE * footprintTiles);
+        traceDiamond2D(ctx, borderVerts);
+        ctx.strokeStyle = colorNumToRgba(
+          isUnderSiege ? 0xf97316 : city.ownerPlayerId ? style.borderNum : 0xf59e0b,
+          0.62
+        );
+        ctx.lineWidth = isImperial ? 2.0 : 1.6;
+        ctx.stroke();
+      } else {
+        drawSquareClusterFortressWall2D({
+          ctx,
+          centerQ: city.centerQ,
+          centerR: city.centerR,
+          radius,
+          bannerColorNum: city.ownerPlayerId ? style.borderNum : 0xf59e0b,
+          kind: radius >= 2 ? "IMPERIAL_CITY" : "PROVINCIAL_CITY",
+          isUnderSiege,
+        });
+      }
+    }
+
+    if (img && hasLoadedImg) {
       ctx.globalAlpha = structAlpha;
-      const footprintTiles = radius >= 2 ? 5.0 : 3.0;
       drawAnchoredSprite2D({
         ctx,
         img,
@@ -250,7 +263,7 @@ export function renderWorldStructures2D(params: {
     (a, b) => a.homeQ + a.homeR - (b.homeQ + b.homeR) || a.homeQ - b.homeQ
   );
   for (const p of sortedPlayers) {
-    if (p.id !== myPlayerId && doesMainCastleOverlapAnyCity(p.homeQ, p.homeR, cities)) {
+    if (p.id !== myPlayerId && doesMainCastleOverlapAnyCity(p.homeQ, p.homeR, cities, 1)) {
       continue;
     }
     const p0 = new HexCoord(p.homeQ, p.homeR).toPixel(TILE_SIZE);
@@ -267,34 +280,44 @@ export function renderWorldStructures2D(params: {
       myPlayerId,
       myAllianceId,
     });
-    if (lod.propDetailAlpha > 0.02) {
-      ctx.globalAlpha = lod.propDetailAlpha;
-      drawSquareClusterFortressWall2D({
-        ctx,
-        centerQ: p.homeQ,
-        centerR: p.homeR,
-        radius: MAIN_CASTLE_FOOTPRINT_RADIUS,
-        bannerColorNum: pStyle.borderNum,
-        kind: "HOME_CASTLE",
-      });
-    }
+    const homeImg = (p.buildings?.hall ?? 1) >= 6 ? eliteHomeImg : defaultHomeImg;
+    const hasHomeImg = Boolean(homeImg && homeImg.complete && homeImg.naturalWidth > 0);
 
     if (p.id === myPlayerId) {
-      ctx.globalAlpha = lod.propDetailAlpha;
-      const haloVerts = getSquareDiamondVertices(cx, cy, TILE_SIZE * 1.96);
-      traceDiamond2D(ctx, haloVerts);
-      ctx.strokeStyle = colorNumToRgba(0x38bdf8, 0.72);
-      ctx.lineWidth = 4.0;
-      ctx.stroke();
-      ctx.strokeStyle = colorNumToRgba(0xfacc15, 0.96);
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
+      // 내 주성: 중복 벡터 성벽·이중 4px 후광 제거 → 2×2 정확 경계에 1줄 슬림 황금 테두리만 표시
+      if (lod.propDetailAlpha > 0.02) {
+        ctx.globalAlpha = lod.propDetailAlpha;
+        const myBorderVerts = getSquareDiamondVertices(cx, cy, TILE_SIZE * 2.0);
+        traceDiamond2D(ctx, myBorderVerts);
+        ctx.strokeStyle = colorNumToRgba(0x38bdf8, 0.72);
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
       continue;
     }
 
+    if (lod.propDetailAlpha > 0.02) {
+      ctx.globalAlpha = lod.propDetailAlpha;
+      if (hasHomeImg) {
+        const borderVerts = getSquareDiamondVertices(cx, cy, TILE_SIZE * 2.0);
+        traceDiamond2D(ctx, borderVerts);
+        ctx.strokeStyle = colorNumToRgba(pStyle.borderNum, 0.65);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      } else {
+        drawSquareClusterFortressWall2D({
+          ctx,
+          centerQ: p.homeQ,
+          centerR: p.homeR,
+          radius: MAIN_CASTLE_FOOTPRINT_RADIUS,
+          bannerColorNum: pStyle.borderNum,
+          kind: "HOME_CASTLE",
+        });
+      }
+    }
+
     ctx.globalAlpha = structAlpha;
-    const homeImg = (p.buildings?.hall ?? 1) >= 6 ? eliteHomeImg : defaultHomeImg;
-    if (homeImg && homeImg.complete && homeImg.naturalWidth > 0) {
+    if (homeImg && hasHomeImg) {
       drawAnchoredSprite2D({
         ctx,
         img: homeImg,

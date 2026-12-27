@@ -11,16 +11,16 @@ export const MUSE_PROP_ANCHOR_Y = 0.825;
 /** 512×512 정규화 저상형 스프라이트 내부 486px 아트워크를 타일 경계(100%)에 정확히 밀착시키는 1:1 배율 (≈ 1.0535) */
 export const LOW_PROFILE_FILL_RATIO = 512 / 486;
 
-/** v1.6.1 저상형 스프라이트별 남쪽 꼭짓점 접지 앵커 Y (manifest.json 기준) */
+/** v1.6.2 실측 픽셀 기반 저상형 스프라이트 남쪽 꼭짓점 접지 앵커 Y */
 export const LOW_PROFILE_ANCHOR_Y = {
   imperialCapital: 0.855,
-  gate: 0.855,
-  mainCastle: 0.87,
-  city: 0.87,
-  fort: 0.87,
-  keypointFort: 0.87,
-  arrowTower: 0.88,
-  resource: 0.825,
+  gate: 0.854,
+  mainCastle: 0.869,
+  city: 0.867,
+  fort: 0.857,
+  keypointFort: 0.867,
+  arrowTower: 0.879,
+  resource: 0.835,
 } as const;
 
 export const MUSE_SQUARE_ASSETS = {
@@ -33,29 +33,29 @@ export const MUSE_SQUARE_ASSETS = {
   terrainDesert: "/assets/muse-square/terrain-desert.png",
   terrainSnow: "/assets/muse-square/terrain-snow.png",
 
-  // 2. 저상형 성채 · 주성 · 관문 · 막사 · 망루 (v1.6.1, 512×512 1:1 정규화)
-  mainCastle: "/assets/hybrid-25d/main-castle.png?v=1.6.1",
-  mainCastleElite: "/assets/hybrid-25d/main-castle-lv3.png?v=1.6.1",
+  // 2. 저상형 성채 · 주성 · 관문 · 막사 · 망루 (v1.6.2, 2:1 등각 486px 정밀 정규화)
+  mainCastle: "/assets/hybrid-25d/main-castle.png?v=1.6.2",
+  mainCastleElite: "/assets/hybrid-25d/main-castle-lv3.png?v=1.6.2",
   relocationPlot2x2: "/assets/muse-square/relocation-plot-2x2.png",
   chokepointFortress2x2: "/assets/hybrid-25d/keypoint-fort.png?v=1.6.1",
-  cityLuoyang: "/assets/hybrid-25d/imperial-capital.png?v=1.6.1",
+  cityLuoyang: "/assets/hybrid-25d/imperial-capital.png?v=1.6.2",
   cityBuff: "/assets/hybrid-25d/buff-fortress.png?v=1.6.1",
   cityStandard: "/assets/hybrid-25d/regional-fortress.png?v=1.6.1",
   castle: "/assets/hybrid-25d/regional-fortress.png?v=1.6.1",
   gate: "/assets/hybrid-25d/season-gate.png?v=1.6.1",
   wall: "/assets/muse-square/wall.png",
   beacon: "/assets/hybrid-25d/arrow-tower.png?v=1.6.1",
-  campTile: "/assets/hybrid-25d/player-fort.png?v=1.6.1",
+  campTile: "/assets/hybrid-25d/player-fort.png?v=1.6.2",
   campConstruction: "/assets/muse-square/camp-construction.png",
   campDestroyed: "/assets/muse-square/camp-destroyed.png",
 
   // 3. 커스텀 3티어 자원지 12종 (Lv.1~3 T1 / Lv.4~6 T2 / Lv.7~10 T3) · 촌락 · 수상 거점
   grainT1: "/assets/hybrid-25d/grain-t1.png?v=1.6.1",
   grainT2: "/assets/hybrid-25d/grain-t2.png?v=1.6.1",
-  grainT3: "/assets/hybrid-25d/grain-t3.png?v=1.6.1",
+  grainT3: "/assets/hybrid-25d/grain-t3.png?v=1.6.2",
   timberT1: "/assets/hybrid-25d/timber-t1.png?v=1.6.1",
   timberT2: "/assets/hybrid-25d/timber-t2.png?v=1.6.1",
-  timberT3: "/assets/hybrid-25d/timber-t3.png?v=1.6.1",
+  timberT3: "/assets/hybrid-25d/timber-t3.png?v=1.6.2",
   ironT1: "/assets/hybrid-25d/iron-t1.png?v=1.6.1",
   ironT2: "/assets/hybrid-25d/iron-t2.png?v=1.6.1",
   ironT3: "/assets/hybrid-25d/iron-t3.png?v=1.6.1",

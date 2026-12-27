@@ -341,10 +341,6 @@ export class SquareWorld2DEngine {
           ? colorNumToRgba(tint.color, Math.max(0.14, tint.alpha * 0.32))
           : colorNumToRgba((tile.q + tile.r) % 2 === 0 ? 0x4b6a37 : 0x3f5b2e, 0.11);
         ctx.fill();
-      } else {
-        traceDiamond2D(ctx, verts);
-        ctx.fillStyle = colorNumToRgba((tile.q + tile.r) % 2 === 0 ? 0x5c5342 : 0x51493a, 0.38);
-        ctx.fill();
       }
     }
 
@@ -352,7 +348,7 @@ export class SquareWorld2DEngine {
       ctx.save();
       ctx.beginPath();
       for (const { tile, x, y } of visibleTiles) {
-        if (tile.terrain === "MOUNTAIN") continue;
+        if (tile.terrain === "MOUNTAIN" || allReservedKeys.has(`${tile.q},${tile.r}`)) continue;
         const v = getSquareDiamondVertices(x, y, TILE_SIZE);
         ctx.moveTo(v[0]!.x, v[0]!.y);
         ctx.lineTo(v[1]!.x, v[1]!.y);
