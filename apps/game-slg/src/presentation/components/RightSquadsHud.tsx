@@ -10,6 +10,7 @@ import {
 import { PLAYER_LOOP_NUMBERS } from "@/domain/services/player-loop-config";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
+import { resolveLiveMarchFocusCoord } from "../canvas/hud-overlay-renderer";
 
 interface RightSquadsHudProps {
   readonly myPlayer?: PlayerEntity | null;
@@ -24,6 +25,13 @@ interface RightSquadsHudProps {
   readonly onOpenSquadModal: () => void;
   readonly onRecallSquad?: (squadId: string) => void;
   readonly onReplenishSquad?: (squad: SquadEntity) => void;
+}
+
+function formatShortEta(sec: number): string {
+  const s = Math.max(0, Math.ceil(sec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return m > 0 ? `${m}:${String(rem).padStart(2, "0")}` : `${rem}초`;
 }
 
 /**
@@ -139,10 +147,8 @@ export function RightSquadsHud({
           const effectiveHomeQ = homeCoord?.q ?? myPlayer?.homeQ;
           const effectiveHomeR = homeCoord?.r ?? myPlayer?.homeR;
           if (march) {
-            onFocusCoord(
-              march.actionType === "RETURN" ? march.originQ : march.targetQ,
-              march.actionType === "RETURN" ? march.originR : march.targetR
-            );
+            const livePt = resolveLiveMarchFocusCoord(march, nowMs);
+            onFocusCoord(livePt.q, livePt.r);
           } else if (squad.status === "GARRISONED" && squad.currentQ !== null && squad.currentR !== null) {
             onFocusCoord(squad.currentQ, squad.currentR);
           } else if (effectiveHomeQ !== undefined && effectiveHomeR !== undefined) {
@@ -163,6 +169,18 @@ export function RightSquadsHud({
           march && march.actionType === "RETURN" && march.battleOutcome === "DEFEAT"
         );
         const isInCombat = unifiedState === "CLASHING" || isRematch;
+        const marchEtaSec = march
+          ? Math.max(
+              0,
+              Math.ceil(
+                ((isInCombat && march.battleEndsAt
+                  ? Date.parse(march.battleEndsAt)
+                  : Date.parse(march.arrivesAt)) -
+                  nowMs) /
+                  1000
+              )
+            )
+          : null;
 
         // Sprint 50+: 《삼국지: 천하결전》 원형 초상 하단 직관 상태 띠 (교전/퇴각/점령/행군/귀환/주둔/탐방/중상)
         const ringOverlayTag = isCapturing
@@ -247,11 +265,12 @@ export function RightSquadsHud({
                 )}
               </div>
 
-              {/* 초심플 이름표 (상태는 초상 하단 띠에 직관 표시) */}
+              {/* 초심플 이름표 (행군·귀환·교전 중이면 실시간 ETA 카운트다운 동시 표시) */}
               <span
                 className={`mt-0.5 whitespace-nowrap rounded-full border px-1.5 py-px text-[9px] font-black leading-tight shadow ${statusCls}`}
               >
                 {displayName}
+                {marchEtaSec !== null && marchEtaSec > 0 ? ` ${formatShortEta(marchEtaSec)}` : ""}
               </span>
 
               {/* 병력바 (손실 시 즉시 가시화) */}
@@ -320,6 +339,18 @@ export function RightSquadsHud({
               >
                 <Zap className="h-2.5 w-2.5 text-amber-300" />
                 보충
+              </button>
+            ) : squad && unifiedState === "IDLE" && isDamaged && reserveTroops === 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenSquadModal();
+                }}
+                title="예비병 부족 — 클릭해 군영에서 징병"
+                className="mt-0.5 flex items-center gap-0.5 rounded border border-amber-400/65 bg-amber-950/90 px-1.5 py-px text-[8px] font-bold text-amber-200 hover:bg-amber-900"
+              >
+                징병
               </button>
             ) : null}
           </div>

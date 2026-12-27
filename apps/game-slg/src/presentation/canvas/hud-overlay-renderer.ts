@@ -153,6 +153,35 @@ export function isMarchTargetingMyAssets(params: {
   return false;
 }
 
+/** 행군·귀환·교전 중인 부대의 현재 실시간 보간 좌표 (우측 부대 초상 클릭 추적용) */
+export function resolveLiveMarchFocusCoord(
+  march: Pick<
+    MarchEntity,
+    "actionType" | "originQ" | "originR" | "targetQ" | "targetR" | "departedAt" | "arrivesAt" | "battleEndsAt"
+  >,
+  nowMs: number
+): { readonly q: number; readonly r: number } {
+  const start = Date.parse(march.departedAt);
+  const end = Date.parse(march.arrivesAt);
+  const battleEnd = march.battleEndsAt ? Date.parse(march.battleEndsAt) : start;
+  const isReturn = march.actionType === "RETURN";
+  const isRematch = march.actionType === "REMATCH";
+  if (isRematch) return { q: march.targetQ, r: march.targetR };
+  if (!isReturn && march.battleEndsAt && nowMs >= end && nowMs < battleEnd) {
+    return { q: march.targetQ, r: march.targetR };
+  }
+  if (isReturn && nowMs < battleEnd) {
+    return { q: march.originQ, r: march.originR };
+  }
+  const segStart = isReturn ? battleEnd : start;
+  const span = Math.max(1, end - segStart);
+  const progress = Math.max(0, Math.min(1, (nowMs - segStart) / span));
+  return {
+    q: Math.round(march.originQ + (march.targetQ - march.originQ) * progress),
+    r: Math.round(march.originR + (march.targetR - march.originR) * progress),
+  };
+}
+
 export function resolveResourceLevelColor(
   terrain: HexTileEntity["terrain"],
   resourceLevel: number

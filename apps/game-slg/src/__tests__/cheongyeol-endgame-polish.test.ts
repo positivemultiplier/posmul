@@ -144,13 +144,13 @@ describe("cheongyeol-endgame-polish (Sprint 37-40)", () => {
     expect(metrics["def-1"].isSideMvp).toBe(true);
   });
 
-  it("가독성 모드 파싱·토글과 단축키 범례 7종이 정상 동작한다", () => {
+  it("가독성 모드 파싱·토글과 단축키 범례 9종이 정상 동작한다", () => {
     expect(parseReadabilityMode("large")).toBe("large");
     expect(parseReadabilityMode("standard")).toBe("standard");
     expect(parseReadabilityMode(null)).toBe("standard");
     expect(toggleReadabilityMode("standard")).toBe("large");
     expect(toggleReadabilityMode("large")).toBe("standard");
-    expect(SHORTCUT_LEGEND_ITEMS).toHaveLength(7);
+    expect(SHORTCUT_LEGEND_ITEMS).toHaveLength(9);
   });
 
   it("Sprint 40: 월드 토지(Lv.1~10)와 내성 토지(8필지)가 토지별로 상이한 수비군 난이도·병력 배율을 가진다", () => {

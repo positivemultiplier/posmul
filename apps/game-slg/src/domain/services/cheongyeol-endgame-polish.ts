@@ -146,6 +146,8 @@ export const SHORTCUT_LEGEND_ITEMS: ReadonlyArray<ShortcutLegendItem> = [
   { keyLabel: "S", label: "공성" },
   { keyLabel: "F", label: "자원탐색" },
   { keyLabel: "H", label: "주성복귀" },
+  { keyLabel: "↑↓←→", label: "지도이동" },
+  { keyLabel: "+/- · 0", label: "줌/초기화" },
   { keyLabel: "ESC", label: "닫기" },
 ];
 

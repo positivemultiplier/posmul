@@ -2,6 +2,7 @@ import { HexCoord } from "@/domain/value-objects/hex-coord";
 import {
   isMarchTargetingMyAssets,
   resolveAtlasCityDisplayLevel,
+  resolveLiveMarchFocusCoord,
   resolveResourceLevelColor,
 } from "../hud-overlay-renderer";
 import {
@@ -136,5 +137,23 @@ describe("SLG 월드맵 카메라 조작 및 천하결전 10주 전략 권역 �
         targetTileOwnerId: "enemy-2",
       })
     ).toBe(false);
+  });
+
+  it("resolveLiveMarchFocusCoord는 행군 중 실시간 보간 좌표와 교전 고정 좌표를 정확히 반환한다", () => {
+    const startMs = Date.parse("2026-12-28T00:00:00.000Z");
+    const endMs = Date.parse("2026-12-28T00:01:00.000Z");
+    const battleEndMs = Date.parse("2026-12-28T00:01:10.000Z");
+    const march = {
+      actionType: "OCCUPY" as const,
+      originQ: 10,
+      originR: 20,
+      targetQ: 30,
+      targetR: 40,
+      departedAt: new Date(startMs).toISOString(),
+      arrivesAt: new Date(endMs).toISOString(),
+      battleEndsAt: new Date(battleEndMs).toISOString(),
+    };
+    expect(resolveLiveMarchFocusCoord(march, startMs + 30_000)).toEqual({ q: 20, r: 30 });
+    expect(resolveLiveMarchFocusCoord(march, endMs + 5_000)).toEqual({ q: 30, r: 40 });
   });
 });
