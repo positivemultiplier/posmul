@@ -51,7 +51,7 @@
   - `GameViewportClient.tsx`에서 `innerLandLevels`, `innerLandTypes`, `innerLandTuntianUsed`, `innerLandLedger`, `persistInnerLandState`, `handleBattleInnerLand`, `handleExecuteInnerLandTuntian`, `handleConvertInnerLand`를 별도 훅으로 추출.
 - [ ] **Step 2 — HUD 보류 버튼 Feature Flag 분리 (`SLG_FEATURE_FLAGS`)**
   - `SLG_SCOPE.md`의 Phase 2 보류 모달 버튼들을 `ENABLE_PHASE2_PANELS` 플래그 뒤로 숨겨 메인 화면을 4대 기둥 중심으로 단순화.
-- [ ] **Step 3 — 월드맵 행군/오버레이 훅 분리 (`useWorldMapSession.ts`)**
-  - `threeLaneLocalOverlayRef`, `refreshWorld`, 3초 폴링, 실시간 구독 로직을 독립 훅으로 추출.
+- [x] **Step 3 — 월드맵 행군/오버레이 훅 분리 (`useWorldMarch.ts`)**
+  - `threeLaneLocalOverlayRef`, `persistThreeLaneOverlay`, `refreshWorld`, 3초 폴링, 실시간 구독 로직을 독립 훅으로 추출 완료.
 - [ ] **Step 4 — `TileInspectorSheet.tsx` 분할**
   - 타일 정보 표시 / 출정 명령 / 수비군 미리보기를 하위 컴포넌트로 분리.

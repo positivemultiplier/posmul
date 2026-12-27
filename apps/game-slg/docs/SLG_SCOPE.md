@@ -40,7 +40,7 @@
   - [x] 6각형(`HexMapCanvas`)·Pixi WebGL·3D/2.5D(`canvas3d`, `/map-3d-lab`) 전량 청산 및 순수 HTML5 2D Canvas(`SquareWorldCanvas`) + 천하결전 S1 10주·9관문 단일 통합
   - [x] `combat-v3` 엔진에 무장 레벨·스탯 보너스·보조전법 2슬롯 반영
   - [x] v3 전투 리플레이(`BattleReplayStage`) · 중립 수비군 명칭 및 지도-전보 수비군 병력 100% 단일화
-  - [ ] 외성 행군/점령/3초 폴링 오버레이 로직 정리 (`useWorldMarch` 훅 분리)
+  - [x] 외성 행군/점령/3초 폴링 오버레이 로직 정리 (`useWorldMarch` 훅 분리)
   - [x] 외성 전투 결과(영지·도로·무장 경험치·성채 2단계 공성·전보·토지 개발)의 새로고침/폴링 일관성 영속화 완료
 
 ### 기둥 D. PosMul 시즌 & 기부 연동 (Phase 2 순차 착수)
