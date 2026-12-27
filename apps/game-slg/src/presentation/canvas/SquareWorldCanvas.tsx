@@ -30,7 +30,9 @@ import {
 import { computeZoomLodState, type MapZoomTier } from "./map-zoom-lod";
 import { SquareWorld2DEngine } from "./square-world-2d-engine";
 import {
+  clampCameraToWorldBounds,
   computeViewportTileBounds,
+  computeZoomAroundScreenPoint,
   resolveWorldClickTarget,
   type AtmosphereMode,
   type GarrisonedSquadMarker,
@@ -68,6 +70,12 @@ const EMPTY_GARRISONED_SQUADS: ReadonlyArray<GarrisonedSquadMarker> = [];
 
 interface TargetCameraState extends WorldCameraState {
   readonly lockCenterWorld?: { readonly x: number; readonly y: number };
+  readonly lockAnchor?: {
+    readonly worldX: number;
+    readonly worldY: number;
+    readonly offsetX: number;
+    readonly offsetY: number;
+  };
 }
 
 interface MutableCameraState {
@@ -140,6 +148,9 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
     camX: 0,
     camY: 0,
   });
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{ active: boolean; prevDist: number }>({ active: false, prevDist: 0 });
+  const hoveredCoordRef = useRef<{ readonly q: number; readonly r: number } | null>(null);
 
   const renderPropsRef = useRef<SquareWorldCanvasProps>(props);
   renderPropsRef.current = props;
@@ -274,25 +285,42 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
     renderPropsRef.current.onStrategicZoomChange?.(nextZoom < 0.72);
   }, [zoomCommand]);
 
-  // 4. Non-passive 마우스 휠 줌
+  // 4. Non-passive 마우스 커서 기준 휠 줌
   useEffect(() => {
     const el = wrapperRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      const rect = el.getBoundingClientRect();
+      const factor = e.deltaY < 0 ? 1.13 : 0.885;
       const base = targetCamRef.current ?? cameraRef.current;
-      const safeBaseZoom = Math.max(0.01, base.zoom);
-      const centerWorldX = -base.x / safeBaseZoom;
-      const centerWorldY = -base.y / (safeBaseZoom * ISO_Y);
       const nextZoom = clampZoom(base.zoom * factor);
       if (nextZoom >= 0.72) preStrategicZoomRef.current = nextZoom;
       velocityRef.current = { vx: 0, vy: 0 };
+      const zoomed = computeZoomAroundScreenPoint({
+        baseCam: base,
+        nextZoom,
+        sx: e.clientX - rect.left,
+        sy: e.clientY - rect.top,
+        width: rect.width,
+        height: rect.height,
+      });
+      const clamped = clampCameraToWorldBounds(zoomed, renderPropsRef.current.mapSize ?? 120);
+      const wasClamped = Math.abs(clamped.x - zoomed.x) > 0.5 || Math.abs(clamped.y - zoomed.y) > 0.5;
       targetCamRef.current = {
-        x: -centerWorldX * nextZoom,
-        y: -centerWorldY * nextZoom * ISO_Y,
+        x: clamped.x,
+        y: clamped.y,
         zoom: nextZoom,
-        lockCenterWorld: { x: centerWorldX, y: centerWorldY },
+        ...(wasClamped
+          ? {}
+          : {
+              lockAnchor: {
+                worldX: zoomed.anchorWorldX,
+                worldY: zoomed.anchorWorldY,
+                offsetX: zoomed.anchorOffsetX,
+                offsetY: zoomed.anchorOffsetY,
+              },
+            }),
       };
       dirtyRef.current = true;
       const nextTier = computeZoomLodState(nextZoom).tier;
@@ -323,11 +351,20 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
       let cameraMoved = false;
 
       const target = targetCamRef.current;
-      if (target && !drag.active) {
+      if (target && !drag.active && !pinchRef.current.active) {
         cameraMoved = true;
         const dz = target.zoom - cam.zoom;
         cam.zoom += dz * CAMERA_LERP;
-        if (target.lockCenterWorld) {
+        if (target.lockAnchor) {
+          cam.x = target.lockAnchor.offsetX - target.lockAnchor.worldX * cam.zoom;
+          cam.y = target.lockAnchor.offsetY - target.lockAnchor.worldY * cam.zoom * ISO_Y;
+          if (Math.abs(dz) < 0.002) {
+            cam.zoom = target.zoom;
+            cam.x = target.lockAnchor.offsetX - target.lockAnchor.worldX * cam.zoom;
+            cam.y = target.lockAnchor.offsetY - target.lockAnchor.worldY * cam.zoom * ISO_Y;
+            targetCamRef.current = null;
+          }
+        } else if (target.lockCenterWorld) {
           cam.x = -target.lockCenterWorld.x * cam.zoom;
           cam.y = -target.lockCenterWorld.y * cam.zoom * ISO_Y;
           if (Math.abs(dz) < 0.002) {
@@ -348,7 +385,7 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
             targetCamRef.current = null;
           }
         }
-      } else if (!drag.active) {
+      } else if (!drag.active && !pinchRef.current.active) {
         const vel = velocityRef.current;
         if (Math.abs(vel.vx) > 0.05 || Math.abs(vel.vy) > 0.05) {
           cameraMoved = true;
@@ -356,6 +393,11 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
           cam.y += vel.vy;
           vel.vx *= INERTIA_DAMPING;
           vel.vy *= INERTIA_DAMPING;
+          const clamped = clampCameraToWorldBounds(cam, renderPropsRef.current.mapSize ?? 120);
+          if (Math.abs(clamped.x - cam.x) > 0.5) vel.vx *= 0.2;
+          if (Math.abs(clamped.y - cam.y) > 0.5) vel.vy *= 0.2;
+          cam.x = clamped.x;
+          cam.y = clamped.y;
           if (Math.hypot(vel.vx, vel.vy) < 0.15) {
             vel.vx = 0;
             vel.vy = 0;
@@ -552,6 +594,8 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
         siegeBowlingOverlay: latest.siegeBowlingOverlay,
         previewRoadSteps: latest.previewRoadSteps,
         selectedCoord: latest.selectedCoord,
+        hoveredCoord: hoveredCoordRef.current,
+        mapSize: latest.mapSize ?? 120,
         highlightedTileKeys: latest.highlightedTileKeys,
         showTileLevels: latest.showTileLevels,
         atmosphere: latest.atmosphere ?? "DAY",
@@ -576,8 +620,21 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     targetCamRef.current = null;
     velocityRef.current = { vx: 0, vy: 0 };
+    if (hoveredCoordRef.current !== null) {
+      hoveredCoordRef.current = null;
+      dirtyRef.current = true;
+    }
+    if (activePointersRef.current.size >= 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y);
+      pinchRef.current = { active: true, prevDist: Math.max(10, dist) };
+      dragRef.current.active = false;
+      dragRef.current.moved = true;
+      return;
+    }
     const cam = cameraRef.current;
     dragRef.current = {
       active: true,
@@ -593,8 +650,64 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    // 2핑거 핀치 줌 처리 (터치 디바이스)
+    if (pinchRef.current.active && activePointersRef.current.size >= 2 && wrapperRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.max(10, Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y));
+      const factor = dist / Math.max(10, pinchRef.current.prevDist);
+      pinchRef.current.prevDist = dist;
+      if (Math.abs(factor - 1) > 0.002) {
+        const rect = wrapperRef.current.getBoundingClientRect();
+        const midSx = (pts[0]!.x + pts[1]!.x) * 0.5 - rect.left;
+        const midSy = (pts[0]!.y + pts[1]!.y) * 0.5 - rect.top;
+        const nextZoom = clampZoom(cameraRef.current.zoom * factor);
+        if (nextZoom >= 0.72) preStrategicZoomRef.current = nextZoom;
+        const zoomed = computeZoomAroundScreenPoint({
+          baseCam: cameraRef.current,
+          nextZoom,
+          sx: midSx,
+          sy: midSy,
+          width: rect.width,
+          height: rect.height,
+        });
+        const clamped = clampCameraToWorldBounds(zoomed, renderPropsRef.current.mapSize ?? 120);
+        cameraRef.current.x = clamped.x;
+        cameraRef.current.y = clamped.y;
+        cameraRef.current.zoom = nextZoom;
+        dirtyRef.current = true;
+      }
+      return;
+    }
     const drag = dragRef.current;
-    if (!drag.active) return;
+    if (!drag.active) {
+      // 데스크톱 마우스 호버 타일 미리보기
+      if (e.pointerType === "mouse" && wrapperRef.current) {
+        const rect = wrapperRef.current.getBoundingClientRect();
+        const latest = renderPropsRef.current;
+        const nextHover = resolveWorldClickTarget({
+          sx: e.clientX - rect.left,
+          sy: e.clientY - rect.top,
+          width: rect.width,
+          height: rect.height,
+          cam: cameraRef.current,
+          myPlayerId: latest.myPlayerId,
+          players: latest.players,
+          cities: latest.cities,
+          activeRelocationPlot: latest.activeRelocationPlot,
+          myHomeLabelRect: myHomeLabelRectRef.current,
+          mapSize: latest.mapSize ?? 120,
+        });
+        const prev = hoveredCoordRef.current;
+        if (prev?.q !== nextHover?.q || prev?.r !== nextHover?.r) {
+          hoveredCoordRef.current = nextHover;
+          dirtyRef.current = true;
+        }
+      }
+      return;
+    }
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
     if (Math.hypot(dx, dy) > 5) drag.moved = true;
@@ -603,14 +716,28 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
     drag.lastX = e.clientX;
     drag.lastY = e.clientY;
     drag.lastMoveMs = performance.now();
-    cameraRef.current.x = drag.camX + dx;
-    cameraRef.current.y = drag.camY + dy;
+    const clamped = clampCameraToWorldBounds(
+      { x: drag.camX + dx, y: drag.camY + dy, zoom: cameraRef.current.zoom },
+      renderPropsRef.current.mapSize ?? 120
+    );
+    cameraRef.current.x = clamped.x;
+    cameraRef.current.y = clamped.y;
     dirtyRef.current = true;
     velocityRef.current.vx = clampVelocity(velocityRef.current.vx * 0.35 + stepX * 0.65);
     velocityRef.current.vy = clampVelocity(velocityRef.current.vy * 0.35 + stepY * 0.65);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (pinchRef.current.active) {
+      if (activePointersRef.current.size < 2) {
+        pinchRef.current.active = false;
+        pinchRef.current.prevDist = 0;
+      }
+      dragRef.current.active = false;
+      velocityRef.current = { vx: 0, vy: 0 };
+      return;
+    }
     const drag = dragRef.current;
     const wasMoved = drag.moved;
     const idleMs = performance.now() - drag.lastMoveMs;
@@ -636,9 +763,21 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
     }
   };
 
-  const handlePointerCancel = () => {
+  const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchRef.current.active = false;
+      pinchRef.current.prevDist = 0;
+    }
     dragRef.current.active = false;
     velocityRef.current = { vx: 0, vy: 0 };
+  };
+
+  const handlePointerLeave = () => {
+    if (hoveredCoordRef.current !== null) {
+      hoveredCoordRef.current = null;
+      dirtyRef.current = true;
+    }
   };
 
   return (
@@ -648,6 +787,7 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
+      onPointerLeave={handlePointerLeave}
       className="relative h-full w-full touch-none cursor-grab active:cursor-grabbing select-none overflow-hidden bg-[#162019]"
     >
       <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />

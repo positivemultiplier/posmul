@@ -162,6 +162,8 @@ export interface RenderTopOverlayParams {
   readonly siegeBowlingOverlay?: SiegeBowlingOverlayData | null;
   readonly previewRoadSteps?: ReadonlyArray<{ readonly q: number; readonly r: number }>;
   readonly selectedCoord: { readonly q: number; readonly r: number } | null;
+  readonly hoveredCoord?: { readonly q: number; readonly r: number } | null;
+  readonly mapSize?: number;
   readonly highlightedTileKeys: ReadonlySet<string>;
   readonly showTileLevels: boolean;
   readonly atmosphere?: AtmosphereMode;
@@ -241,6 +243,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     siegeBowlingOverlay = null,
     previewRoadSteps,
     selectedCoord,
+    hoveredCoord = null,
+    mapSize = 120,
     highlightedTileKeys,
     showTileLevels,
     atmosphere = "DAY",
@@ -356,9 +360,67 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     })
     .sort((a, b) => Number(b.isMine) - Number(a.isMine));
 
-  // === PASS 0: 권역·도로·선택·행군 경로선 (주 워터마크·과다 점선 제거 → 레퍼런스처럼 지형이 시원하게 숨 쉬도록!) ===
-  drawMacroCityRegionColors({ ctx, hexSize: HEX_SIZE, camera, tiles, cities, players, myPlayerId, minX, maxX, minY, maxY });
+  // === PASS 0: 권역·도로·호버·선택·행군 경로선 (주 워터마크·과다 점선 제거 → 레퍼런스처럼 지형이 시원하게 숨 쉬도록!) ===
+  drawMacroCityRegionColors({ ctx, hexSize: HEX_SIZE, camera, tiles, cities, players, myPlayerId, mapSize, minX, maxX, minY, maxY });
   drawRoadsAndPreviewPath({ ctx, hexSize: HEX_SIZE, camera, tiles, previewRoadSteps, selectedCoord, minX, maxX, minY, maxY, nowMs });
+
+  if (
+    !isWorldAtlas &&
+    hoveredCoord &&
+    (!selectedCoord || hoveredCoord.q !== selectedCoord.q || hoveredCoord.r !== selectedCoord.r)
+  ) {
+    const hovCity = findOccupyingCity(hoveredCoord.q, hoveredCoord.r, cities);
+    const hovCastle = !hovCity ? findOccupyingHomeCastle(hoveredCoord.q, hoveredCoord.r, players) : null;
+    const hovPlot = !hovCity && !hovCastle ? findOccupyingRelocationPlot(hoveredCoord.q, hoveredCoord.r, activeRelocationPlot) : null;
+    const hovGate =
+      !hovCity && !hovCastle && !hovPlot && cities.some((c) => c.code.startsWith("S1_LV"))
+        ? getCheonhaS1Gates(mapSize).find((g) => g.q === hoveredCoord.q && g.r === hoveredCoord.r) ?? null
+        : null;
+    let hx = 0;
+    let hy = 0;
+    let hRadius = HEX_SIZE - 1.5;
+    if (hovCity) {
+      const pt = new HexCoord(hovCity.centerQ, hovCity.centerR).toPixel(HEX_SIZE);
+      hx = pt.x;
+      hy = pt.y;
+      hRadius = HEX_SIZE * getCityFootprintSize(hovCity.tier);
+    } else if (hovCastle) {
+      const p0 = new HexCoord(hovCastle.homeQ, hovCastle.homeR).toPixel(HEX_SIZE);
+      const p1 = new HexCoord(hovCastle.homeQ + 1, hovCastle.homeR + 1).toPixel(HEX_SIZE);
+      hx = (p0.x + p1.x) * 0.5;
+      hy = (p0.y + p1.y) * 0.5;
+      hRadius = HEX_SIZE * 2.0;
+    } else if (hovPlot) {
+      const p0 = new HexCoord(hovPlot.q, hovPlot.r).toPixel(HEX_SIZE);
+      const p1 = new HexCoord(hovPlot.q + 1, hovPlot.r + 1).toPixel(HEX_SIZE);
+      hx = (p0.x + p1.x) * 0.5;
+      hy = (p0.y + p1.y) * 0.5;
+      hRadius = HEX_SIZE * 2.0;
+    } else if (hovGate) {
+      const pt = new HexCoord(hovGate.q, hovGate.r).toPixel(HEX_SIZE);
+      hx = pt.x;
+      hy = pt.y;
+      hRadius = HEX_SIZE * 2.0;
+    } else {
+      const pt = new HexCoord(hoveredCoord.q, hoveredCoord.r).toPixel(HEX_SIZE);
+      hx = pt.x;
+      hy = pt.y;
+    }
+    const hVerts = getHexVertices(hx, hy, hRadius);
+    ctx.save();
+    ctx.beginPath();
+    hVerts.forEach((v, idx) => {
+      if (idx === 0) ctx.moveTo(v.x, v.y);
+      else ctx.lineTo(v.x, v.y);
+    });
+    ctx.closePath();
+    ctx.fillStyle = "rgba(254, 243, 199, 0.09)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(254, 240, 138, 0.68)";
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.restore();
+  }
 
   if (selectedCoord) {
     const selCity = findOccupyingCity(selectedCoord.q, selectedCoord.r, cities);

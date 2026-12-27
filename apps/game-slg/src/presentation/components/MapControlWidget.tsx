@@ -33,11 +33,21 @@ const ATMOSPHERE_META: Readonly<
   NIGHT: { label: "야전", nextLabel: "주간으로 전환", cls: "text-sky-300" },
 };
 
-/** 우측 하단 컴팩트 줌(+/-) · 천하지도 · 낮/황혼/야전 컨트롤 바 */
+const ZOOM_TIER_LABEL: Readonly<Record<MapZoomTier, string>> = {
+  CLOSE: "근접",
+  DEFAULT: "기본",
+  STRATEGIC: "전략",
+  WORLD_ATLAS: "광역",
+};
+
+/** 우측 하단 컴팩트 줌(+/-) · 전략뷰 토글 · 천하지도 · 낮/황혼/야전 컨트롤 바 */
 export function MapControlWidget({
   atmosphere,
+  isStrategicZoom,
+  zoomTier = "DEFAULT",
   onZoomIn,
   onZoomOut,
+  onToggleStrategicZoom,
   onOpenWorldAtlas,
   onCycleAtmosphere,
 }: MapControlWidgetProps) {
@@ -55,6 +65,22 @@ export function MapControlWidget({
         className="flex h-7 w-7 items-center justify-center rounded-[2px] border border-[#435263]/65 bg-[#1B232D] text-[#EFE7D6] transition hover:border-[#DFC186] hover:text-[#F0D395]"
       >
         <Plus className="h-3.5 w-3.5" />
+      </button>
+
+      <button
+        type="button"
+        title={isStrategicZoom ? "기본 전장 줌으로 복귀" : "전략 줌아웃으로 전환"}
+        onClick={() => {
+          soundEngine.playClick();
+          onToggleStrategicZoom();
+        }}
+        className={`flex h-7 items-center justify-center rounded-[2px] border px-1.5 text-[10px] font-black transition ${
+          isStrategicZoom
+            ? "border-sky-400/70 bg-sky-950/75 text-sky-200 hover:bg-sky-900/75"
+            : "border-[#435263]/65 bg-[#1B232D] text-[#D8CDB8] hover:border-[#DFC186] hover:text-[#F0D395]"
+        }`}
+      >
+        {ZOOM_TIER_LABEL[zoomTier]}
       </button>
 
       <button

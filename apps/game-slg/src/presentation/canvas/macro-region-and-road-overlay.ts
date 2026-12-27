@@ -1,5 +1,6 @@
 import type { CityEntity, HexTileEntity, PlayerEntity } from "@/domain/entities/game-models";
 import { getRegionCodeForCoord } from "@/domain/services/road-and-region-policy";
+import { resolveProvinceZoneAtCoord } from "@/domain/services/s1-province-map";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { getHexVertices, type WorldCameraState } from "./map-projection";
 import { getTerritoryStyle } from "./territory-palette";
@@ -14,9 +15,28 @@ function traceHex(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: numb
   ctx.closePath();
 }
 
+/** 천하결전 S1 성채 코드(S1_LV20_SILI 등) 또는 레거시 5대 성채 코드를 통일된 권역 키로 정규화 */
+export function resolveMacroCityRegionKey(cityCode: string): string {
+  const match = /^S1_LV\d+_([A-Z]+)$/.exec(cityCode);
+  return match?.[1] ? match[1].toLowerCase() : cityCode;
+}
+
+/** 타일 좌표의 전략 권역 키 반환 (천하결전 S1 10주 우선, 레거시 5대 주 호환) */
+export function resolveMacroTileRegionKey(
+  q: number,
+  r: number,
+  isCheonhaS1: boolean,
+  mapSize = 120
+): string {
+  if (isCheonhaS1) {
+    return resolveProvinceZoneAtCoord(q, r, mapSize).region.id;
+  }
+  return getRegionCodeForCoord(q, r);
+}
+
 /**
  * 줌아웃(camera.zoom < 0.72) 전략 세력도 오버레이:
- * - 성채를 점령한 군주/연맹의 세력 색상으로 해당 성채 권역(산맥·황하·장강으로 구획된 5대 주) 전체를 물들여 표현!
+ * - 성채를 점령한 군주/연맹의 세력 색상으로 해당 성채 권역(천하결전 10주 / 레거시 5대 주) 전체를 물들여 표현!
  * - 줌인 시(>= 0.72)에는 투명도 0으로 자연스레 사라져 개별 토지 점령 색과 교대한다.
  */
 export function drawMacroCityRegionColors(params: {
@@ -27,14 +47,29 @@ export function drawMacroCityRegionColors(params: {
   readonly cities: ReadonlyArray<CityEntity>;
   readonly players: ReadonlyArray<PlayerEntity>;
   readonly myPlayerId?: string | null;
+  readonly mapSize?: number;
   readonly minX: number;
   readonly maxX: number;
   readonly minY: number;
   readonly maxY: number;
 }): void {
-  const { ctx, hexSize, camera, tiles, cities, players, myPlayerId = null, minX, maxX, minY, maxY } = params;
+  const {
+    ctx,
+    hexSize,
+    camera,
+    tiles,
+    cities,
+    players,
+    myPlayerId = null,
+    mapSize = 120,
+    minX,
+    maxX,
+    minY,
+    maxY,
+  } = params;
   if (camera.zoom >= 0.72) return;
 
+  const isCheonhaS1 = cities.some((c) => c.code.startsWith("S1_LV"));
   const macroAlpha = Math.max(0, Math.min(1, (0.72 - camera.zoom) / 0.18));
   const playersById = new Map(players.map((p) => [p.id, p]));
   const myAllianceId = myPlayerId ? playersById.get(myPlayerId)?.allianceId ?? null : null;
@@ -53,9 +88,11 @@ export function drawMacroCityRegionColors(params: {
       myPlayerId,
       myAllianceId,
     });
-    colorByRegion.set(city.code, style.hex);
-    ownerNameByRegion.set(city.code, owner.nickname);
+    const regionKey = resolveMacroCityRegionKey(city.code);
+    colorByRegion.set(regionKey, style.hex);
+    ownerNameByRegion.set(regionKey, owner.nickname);
   }
+  if (colorByRegion.size === 0) return;
 
   ctx.save();
   for (const tile of tiles) {
@@ -63,13 +100,13 @@ export function drawMacroCityRegionColors(params: {
     const { x, y } = new HexCoord(tile.q, tile.r).toPixel(hexSize);
     if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
-    const regionCode = getRegionCodeForCoord(tile.q, tile.r);
-    const regionColor = colorByRegion.get(regionCode);
+    const regionKey = resolveMacroTileRegionKey(tile.q, tile.r, isCheonhaS1, mapSize);
+    const regionColor = colorByRegion.get(regionKey);
     if (!regionColor) continue;
 
     traceHex(ctx, x, y, hexSize + 0.5);
     ctx.fillStyle = regionColor;
-    ctx.globalAlpha = 0.12 * macroAlpha;
+    ctx.globalAlpha = 0.14 * macroAlpha;
     ctx.fill();
   }
 
@@ -78,8 +115,9 @@ export function drawMacroCityRegionColors(params: {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   for (const city of cities) {
-    const ownerName = ownerNameByRegion.get(city.code);
-    const regionColor = colorByRegion.get(city.code);
+    const regionKey = resolveMacroCityRegionKey(city.code);
+    const ownerName = ownerNameByRegion.get(regionKey);
+    const regionColor = colorByRegion.get(regionKey);
     if (!ownerName || !regionColor) continue;
     const { x, y } = new HexCoord(city.centerQ, city.centerR).toPixel(hexSize);
     if (x < minX || x > maxX || y < minY || y > maxY) continue;

@@ -184,3 +184,75 @@ export function resolveWorldClickTarget(params: {
 
   return coord.isInsideMap(mapSize) ? { q: coord.q, r: coord.r } : null;
 }
+
+/**
+ * 2:1 등각 사각 다이아몬드 대륙 경계 내로 카메라 좌표를 부드럽게 제한
+ * - 대륙 바깥 무한 공백으로 화면이 이탈해 길을 잃는 현상 방지
+ */
+export function clampCameraToWorldBounds(
+  cam: WorldCameraState,
+  mapSize = 120
+): WorldCameraState {
+  const safeZoom = Math.max(0.05, cam.zoom);
+  const maxIdx = Math.max(1, mapSize - 1);
+  const halfSpanX = maxIdx * MAP_TILE_SIZE;
+  const centerY = maxIdx * MAP_TILE_SIZE * 0.5;
+  const margin = MAP_TILE_SIZE * 2.5;
+
+  let worldX = -cam.x / safeZoom;
+  let worldY = -cam.y / (safeZoom * MAP_ISO_Y);
+
+  // 사각 대륙의 다이아몬드 영역(|wx| / halfSpanX + |wy - centerY| / centerY <= 1)에 여유 margin 부여
+  const dx = worldX;
+  const dy = worldY - centerY;
+  const normX = Math.abs(dx) / (halfSpanX + margin);
+  const normY = Math.abs(dy) / (centerY + margin * 0.5);
+  const diamondDist = normX + normY;
+  if (diamondDist > 1) {
+    const scale = 1 / diamondDist;
+    worldX = dx * scale;
+    worldY = centerY + dy * scale;
+  }
+
+  return {
+    x: -worldX * safeZoom,
+    y: -worldY * safeZoom * MAP_ISO_Y,
+    zoom: cam.zoom,
+  };
+}
+
+/**
+ * 화면 상 특정 포인터(마우스 커서 또는 2핑거 핀치 중심) 아래의 월드 좌표를 고정한 채 줌 배율 변경
+ */
+export function computeZoomAroundScreenPoint(params: {
+  readonly baseCam: WorldCameraState;
+  readonly nextZoom: number;
+  readonly sx: number;
+  readonly sy: number;
+  readonly width: number;
+  readonly height: number;
+}): {
+  readonly x: number;
+  readonly y: number;
+  readonly zoom: number;
+  readonly anchorWorldX: number;
+  readonly anchorWorldY: number;
+  readonly anchorOffsetX: number;
+  readonly anchorOffsetY: number;
+} {
+  const { baseCam, nextZoom, sx, sy, width, height } = params;
+  const safeBaseZoom = Math.max(0.01, baseCam.zoom);
+  const offsetX = sx - width / 2;
+  const offsetY = sy - height / 2;
+  const anchorWorldX = (offsetX - baseCam.x) / safeBaseZoom;
+  const anchorWorldY = (offsetY - baseCam.y) / (safeBaseZoom * MAP_ISO_Y);
+  return {
+    x: offsetX - anchorWorldX * nextZoom,
+    y: offsetY - anchorWorldY * nextZoom * MAP_ISO_Y,
+    zoom: nextZoom,
+    anchorWorldX,
+    anchorWorldY,
+    anchorOffsetX: offsetX,
+    anchorOffsetY: offsetY,
+  };
+}
