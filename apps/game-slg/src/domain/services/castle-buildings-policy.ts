@@ -243,9 +243,96 @@ export function formatCastleBuildingEffect(key: CastleSixBuildingKey, level: num
       return `행군 속도 +${(lv - 1) * 4}% · 도로 건설 속도 +${(lv - 1) * 6}%`;
     case "wall":
       return `본성 수비력 +${getWallHomeDefensePower(lv).toLocaleString()} · 성문 방어 +${(lv - 1) * 4}%`;
-    case "warehouse":
-      return `자원 보관 상한 +${(lv * 20000).toLocaleString()}`;
+    case "warehouse": {
+      const cap = resolveStorageCapBreakdown(lv);
+      return `자원 보관 상한 +${cap.warehouseBonus.toLocaleString()} (총 ${cap.totalCap.toLocaleString()})`;
+    }
     case "market":
       return `시장 교환율 ${Math.round(getMarketExchangeRatio(lv) * 100)}%`;
   }
+}
+
+export type CastleResourceFieldKey = "wood" | "iron" | "stone" | "food";
+export type MarketResourceCode = "WOOD" | "IRON" | "STONE" | "FOOD";
+
+export interface CastleUpgradeResourceNeed {
+  readonly key: CastleResourceFieldKey;
+  readonly marketCode: MarketResourceCode;
+  readonly icon: string;
+  readonly label: string;
+  readonly required: number;
+  readonly owned: number;
+  readonly deficit: number;
+  readonly surplus: number;
+  readonly isSufficient: boolean;
+}
+
+export interface CastleUpgradeResourceAssessment {
+  readonly entries: ReadonlyArray<CastleUpgradeResourceNeed>;
+  readonly canAfford: boolean;
+  readonly primaryDeficit: CastleUpgradeResourceNeed | null;
+  readonly bestSurplus: CastleUpgradeResourceNeed | null;
+  readonly suggestedMarketSellAmount: number;
+}
+
+const CASTLE_RESOURCE_META: ReadonlyArray<{
+  readonly key: CastleResourceFieldKey;
+  readonly marketCode: MarketResourceCode;
+  readonly icon: string;
+  readonly label: string;
+}> = [
+  { key: "wood", marketCode: "WOOD", icon: "🪵", label: "목재" },
+  { key: "iron", marketCode: "IRON", icon: "⛏", label: "철광" },
+  { key: "stone", marketCode: "STONE", icon: "🪨", label: "석재" },
+  { key: "food", marketCode: "FOOD", icon: "🌾", label: "식량" },
+];
+
+/**
+ * 내성 건물 증축 시 4대 자원별 충족/부족 현황과 시장 즉시 보충 추천량을 계산한다.
+ * - 가장 부족량이 큰 자원을 우선 매입 대상으로, 비용 대비 잉여가 가장 큰 자원을 매도 대상으로 선정.
+ */
+export function evaluateCastleUpgradeResourceNeeds(
+  owned: Readonly<Record<CastleResourceFieldKey, number>>,
+  required: Readonly<Record<CastleResourceFieldKey, number>>,
+  marketRatio: number
+): CastleUpgradeResourceAssessment {
+  const entries: CastleUpgradeResourceNeed[] = CASTLE_RESOURCE_META.map((m) => {
+    const req = Math.max(0, Math.round(required[m.key] ?? 0));
+    const cur = Math.max(0, Math.floor(owned[m.key] ?? 0));
+    const deficit = Math.max(0, req - cur);
+    const surplus = Math.max(0, cur - req);
+    return {
+      ...m,
+      required: req,
+      owned: cur,
+      deficit,
+      surplus,
+      isSufficient: deficit === 0,
+    };
+  });
+
+  const deficits = entries.filter((e) => e.deficit > 0).sort((a, b) => b.deficit - a.deficit);
+  const primaryDeficit = deficits[0] ?? null;
+
+  const surpluses = entries
+    .filter((e) => e.key !== primaryDeficit?.key && e.surplus >= 500)
+    .sort((a, b) => b.surplus - a.surplus);
+  const bestSurplus = surpluses[0] ?? null;
+
+  let suggestedMarketSellAmount = 0;
+  if (primaryDeficit && bestSurplus) {
+    const safeRatio = Math.max(0.5, Math.min(1, marketRatio || 0.82));
+    const rawNeededSell = Math.ceil(primaryDeficit.deficit / safeRatio);
+    const roundedSell = Math.max(500, Math.ceil(rawNeededSell / 500) * 500);
+    const maxAffordableSell = Math.floor(bestSurplus.surplus / 500) * 500;
+    suggestedMarketSellAmount = Math.max(500, Math.min(roundedSell, maxAffordableSell));
+  }
+
+  return {
+    entries,
+    canAfford: deficits.length === 0,
+    primaryDeficit,
+    bestSurplus,
+    suggestedMarketSellAmount,
+  };
 }

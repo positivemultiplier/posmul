@@ -70,3 +70,47 @@ describe("천하결전식 내성 토지(Inner Castle Land) 도메인 정책", ()
     expect(tuntianLv3.generalExp).toBe(480);
   });
 });
+
+import {
+  evaluateCastleUpgradeResourceNeeds,
+  formatCastleBuildingEffect,
+  resolveStorageCapBreakdown,
+} from "../services/castle-buildings-policy";
+
+describe("내성 건물 증축 자원 부족 판별 및 창고 SSOT 표기", () => {
+  it("창고 레벨 효과 문구가 STORAGE_CAP_PER_WAREHOUSE_LV(10,000) 단일 출처와 일치한다", () => {
+    const capLv3 = resolveStorageCapBreakdown(3);
+    const label = formatCastleBuildingEffect("warehouse", 3);
+    expect(label).toContain(`+${capLv3.warehouseBonus.toLocaleString()}`);
+    expect(label).toContain(capLv3.totalCap.toLocaleString());
+    expect(label).not.toContain("+60,000");
+  });
+
+  it("4대 자원이 모두 충분하면 canAfford=true, primaryDeficit=null을 반환한다", () => {
+    const res = evaluateCastleUpgradeResourceNeeds(
+      { wood: 2000, iron: 1500, stone: 1800, food: 1200 },
+      { wood: 1000, iron: 800, stone: 900, food: 600 },
+      0.86
+    );
+    expect(res.canAfford).toBe(true);
+    expect(res.primaryDeficit).toBeNull();
+    expect(res.suggestedMarketSellAmount).toBe(0);
+    expect(res.entries.every((e) => e.isSufficient && e.deficit === 0)).toBe(true);
+  });
+
+  it("자원이 부족하면 최대 부족 자원과 최대 잉여 자원을 선정하고 500단위 시장 매도 추천량을 계산한다", () => {
+    const res = evaluateCastleUpgradeResourceNeeds(
+      { wood: 5000, iron: 400, stone: 1200, food: 900 },
+      { wood: 1000, iron: 1000, stone: 1500, food: 800 },
+      0.84
+    );
+    expect(res.canAfford).toBe(false);
+    // 철광 -600 > 석재 -300 → 철광이 최우선 부족 자원
+    expect(res.primaryDeficit?.key).toBe("iron");
+    expect(res.primaryDeficit?.deficit).toBe(600);
+    // 목재 잉여 4000 → 최우선 매도 자원
+    expect(res.bestSurplus?.key).toBe("wood");
+    // 600 / 0.84 = 714.28 → 500단위 올림 = 1000
+    expect(res.suggestedMarketSellAmount).toBe(1000);
+  });
+});

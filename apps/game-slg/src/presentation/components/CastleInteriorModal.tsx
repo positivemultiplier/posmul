@@ -17,6 +17,7 @@ import type {
 } from "@/domain/entities/game-models";
 import {
   CASTLE_SIX_BUILDINGS,
+  evaluateCastleUpgradeResourceNeeds,
   formatCastleBuildingEffect,
   getCastleBuildingLevel,
   getCastleBuildingUpgradePlan,
@@ -61,6 +62,7 @@ import {
   getRecruitTroopsCost,
   type BuildingKey,
 } from "@/domain/value-objects/resource-bundle";
+import { rankSquadsForTarget } from "@/domain/services/supply-and-counter-policy";
 import { getTroopCounterMultiplier, TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
 import { AcademyTechPanel, BlacksmithForgePanel } from "./AcademyAndForgePanel";
@@ -174,9 +176,21 @@ export function CastleInteriorModal({
   const normalizedInnerLevels = normalizeInnerLandLevels(innerLandLevels);
   const normalizedInnerTypes = normalizeInnerLandTypes(innerLandTypes);
   const selectedPanoramaPlot = selectedPanoramaPlotId ? getInnerLandPlotSpec(selectedPanoramaPlotId, normalizedInnerTypes) : null;
+  const selectedPlotNextStage = selectedPanoramaPlot
+    ? getInnerLandGarrisonSpec(
+        selectedPanoramaPlot,
+        Math.min(MAX_INNER_LAND_LEVEL, (normalizedInnerLevels[selectedPanoramaPlot.id] ?? 0) + 1)
+      )
+    : null;
+  const idleReadySquads = squads.filter((s) => s.status === "IDLE" && s.troopsCount > 0);
+  const recommendedInnerSquad =
+    selectedPlotNextStage && idleReadySquads.length > 0
+      ? rankSquadsForTarget(idleReadySquads, selectedPlotNextStage.troopType)[0]?.squad ?? null
+      : null;
   const quickIdleSquad =
     (selectedSquadId ? squads.find((s) => s.id === selectedSquadId) : null) ??
-    squads.find((s) => s.status === "IDLE" && s.troopsCount > 0) ??
+    recommendedInnerSquad ??
+    idleReadySquads[0] ??
     squads[0] ??
     null;
 
@@ -301,12 +315,12 @@ export function CastleInteriorModal({
     : null;
 
   const totalReclaimedCount = Object.values(normalizedInnerLevels).filter((v) => v > 0).length;
-  const canAffordSelectedBuilding =
-    !isMax &&
-    player.resources.food >= effectiveCost.food &&
-    player.resources.wood >= effectiveCost.wood &&
-    player.resources.iron >= effectiveCost.iron &&
-    player.resources.stone >= effectiveCost.stone;
+  const upgradeResourceAssessment = evaluateCastleUpgradeResourceNeeds(
+    player.resources,
+    effectiveCost,
+    marketRatio
+  );
+  const canAffordSelectedBuilding = !isMax && upgradeResourceAssessment.canAfford;
   const wounded = Math.max(0, player.woundedTroops ?? 0);
   const affairsPlan = planCastleAffairsDelegation({
     woundedTroops: wounded,
@@ -544,6 +558,7 @@ export function CastleInteriorModal({
                   soundEngine.playClick();
                   setSelectedPanoramaPlotId(plot.id);
                   setFocusInnerPlotId(plot.id);
+                  setSelectedSquadId(null);
                   setShowInnerGarrisonInfo(false);
                 }}
                 className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-[4px] border px-2 py-1 text-[10.5px] font-black shadow-[0_6px_18px_rgba(0,0,0,0.68)] backdrop-blur-md transition-all ${
@@ -717,6 +732,8 @@ export function CastleInteriorModal({
                             <div className="flex items-center gap-1">
                               {squads.slice(0, 3).map((sq) => {
                                 const isActiveSq = quickIdleSquad?.id === sq.id;
+                                const sqMult = getTroopCounterMultiplier(sq.troopType, nextStage.troopType);
+                                const sqTag = sqMult > 1.05 ? "▲" : sqMult < 0.95 ? "▼" : "";
                                 return (
                                   <button
                                     key={sq.id}
@@ -729,6 +746,11 @@ export function CastleInteriorModal({
                                     }`}
                                   >
                                     {sq.slotIndex}부대({TROOP_LABELS[sq.troopType]} {sq.troopsCount})
+                                    {sqTag && (
+                                      <span className={sqTag === "▲" ? "ml-0.5 text-emerald-300" : "ml-0.5 text-rose-300"}>
+                                        {sqTag}
+                                      </span>
+                                    )}
                                   </button>
                                 );
                               })}
@@ -840,9 +862,20 @@ export function CastleInteriorModal({
                       {!isMax && <span className="text-amber-200"> → {formatCastleBuildingEffect(selectedKey, level + 1)}</span>}
                     </p>
                     {!isMax && (
-                      <p className="font-mono text-[11px] text-[#C8D1DC]">
-                        🪵{effectiveCost.wood.toLocaleString()} · ⛏{effectiveCost.iron.toLocaleString()} · 🪨{effectiveCost.stone.toLocaleString()} · 🌾{effectiveCost.food.toLocaleString()}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11px]">
+                        {upgradeResourceAssessment.entries.map((entry) => (
+                          <span
+                            key={entry.key}
+                            className={entry.isSufficient ? "text-[#D8E2ED]" : "font-bold text-rose-300"}
+                            title={`${entry.label} 보유 ${entry.owned.toLocaleString()} / 필요 ${entry.required.toLocaleString()}`}
+                          >
+                            {entry.icon}{entry.required.toLocaleString()}
+                            {!entry.isSufficient && (
+                              <span className="ml-0.5 text-[10px] text-rose-400">(-{entry.deficit.toLocaleString()})</span>
+                            )}
+                          </span>
+                        ))}
+                      </div>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -952,9 +985,29 @@ export function CastleInteriorModal({
                         </button>
                       </>
                     )}
+                    {!isMax &&
+                      !activeCastleUpgrade &&
+                      !canAffordSelectedBuilding &&
+                      upgradeResourceAssessment.primaryDeficit &&
+                      upgradeResourceAssessment.bestSurplus && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            setSellType(upgradeResourceAssessment.bestSurplus!.marketCode);
+                            setBuyType(upgradeResourceAssessment.primaryDeficit!.marketCode);
+                            setSellAmount(upgradeResourceAssessment.suggestedMarketSellAmount);
+                            setTab("MARKET");
+                          }}
+                          className="rounded-[3px] border border-sky-400/75 bg-sky-950/85 px-2.5 py-2 text-[11px] font-black text-sky-100 transition hover:bg-sky-900/90"
+                          title={`${upgradeResourceAssessment.bestSurplus.label} → ${upgradeResourceAssessment.primaryDeficit.label} 시장 교환으로 부족 자원 즉시 보충`}
+                        >
+                          ⚖️ 시장 보충
+                        </button>
+                      )}
                     <button
                       type="button"
-                      disabled={isPending || isMax || Boolean(activeCastleUpgrade)}
+                      disabled={isPending || isMax || Boolean(activeCastleUpgrade) || !canAffordSelectedBuilding}
                       onClick={() => {
                         if (onStartCastleSixUpgrade) {
                           onStartCastleSixUpgrade(selectedKey);
@@ -964,7 +1017,15 @@ export function CastleInteriorModal({
                       }}
                       className={`tactics-btn-gold rounded-[3px] px-4 py-2 text-xs font-black disabled:opacity-40 ${canAffordSelectedBuilding ? "ring-1 ring-[#FEF08A]" : ""}`}
                     >
-                      {isMax ? "MAX" : activeCastleUpgrade ? "증축 중" : isPending ? "진행 중..." : "증축"}
+                      {isMax
+                        ? "MAX"
+                        : activeCastleUpgrade
+                          ? "증축 중"
+                          : isPending
+                            ? "진행 중..."
+                            : !canAffordSelectedBuilding
+                              ? "자원 부족"
+                              : "증축"}
                     </button>
                   </div>
                 </div>
