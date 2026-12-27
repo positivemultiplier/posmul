@@ -61,7 +61,7 @@ describe("hybrid-tactical-policy", () => {
     expect(synced.terrain).toBe("IRON");
     expect(synced.resourceType).toBe("IRON");
     expect(synced.resourceLevel).toBe(5);
-    expect(synced.garrisonPower).toBe(3400);
+    expect(synced.garrisonPower).toBe(4500);
   });
 
   test("preserves city tiles without overwriting them with resource metadata", () => {

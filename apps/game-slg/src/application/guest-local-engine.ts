@@ -1456,11 +1456,27 @@ export function guestDispatchMarch(
   }
 
   const existingTargetTile = snapshot.tiles.find((t) => t.q === params.targetQ && t.r === params.targetR);
-  const targetTile =
-    existingTargetTile ??
-    (params.fallbackTile && params.fallbackTile.q === params.targetQ && params.fallbackTile.r === params.targetR
+  const matchingFallbackTile =
+    params.fallbackTile && params.fallbackTile.q === params.targetQ && params.fallbackTile.r === params.targetR
       ? params.fallbackTile
-      : undefined);
+      : undefined;
+  // 미점령 일반 타일이 구(舊) 시드 garrisonPower를 갖고 있으면 지도 표시(fallbackTile)와 100% 단일화
+  const shouldSyncUnownedFallback = Boolean(
+    existingTargetTile &&
+      matchingFallbackTile &&
+      !existingTargetTile.ownerPlayerId &&
+      !existingTargetTile.cityId &&
+      !matchingFallbackTile.cityId
+  );
+  const targetTile = shouldSyncUnownedFallback
+    ? {
+        ...existingTargetTile!,
+        terrain: matchingFallbackTile!.terrain,
+        resourceType: matchingFallbackTile!.resourceType,
+        resourceLevel: matchingFallbackTile!.resourceLevel,
+        garrisonPower: matchingFallbackTile!.garrisonPower,
+      }
+    : existingTargetTile ?? matchingFallbackTile;
   if (!targetTile) return { ok: false, error: "선택한 좌표의 타일을 찾을 수 없습니다." };
   if (!isPassableTerrain(targetTile.terrain)) {
     return { ok: false, error: "산맥이나 강은 행군할 수 없습니다. 다른 타일을 선택하세요." };
@@ -1501,7 +1517,11 @@ export function guestDispatchMarch(
 
   // Cycle 1-2: 정통 SLG 연지(인접 개척) + 최대 4칸 무주지 디딤돌 자동 개척 + 영토 상한 검증
   let workingPlayer = player;
-  let workingTiles = existingTargetTile ? snapshot.tiles : [...snapshot.tiles, targetTile];
+  let workingTiles = shouldSyncUnownedFallback
+    ? snapshot.tiles.map((t) => (t.q === params.targetQ && t.r === params.targetR ? targetTile : t))
+    : existingTargetTile
+      ? snapshot.tiles
+      : [...snapshot.tiles, targetTile];
   const steppingRoadPatches: Record<string, GuestTilePatch> = {};
   let steppingRoadCount = 0;
 

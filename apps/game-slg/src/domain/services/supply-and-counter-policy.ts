@@ -1,5 +1,6 @@
 import type { HexTileEntity, SquadEntity } from "../entities/game-models";
 import type { TroopType } from "../value-objects/troop-type";
+import { DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL } from "./player-loop-config";
 
 export type HybridResourceKind = "GRAIN" | "TIMBER" | "STONE" | "IRON";
 
@@ -53,18 +54,7 @@ const HYBRID_TO_TERRAIN_TYPE: Record<HybridResourceKind, TileTerrainType> = {
   IRON: "IRON",
 };
 
-const GARRISON_POWER_BY_LEVEL: Readonly<Record<number, number>> = {
-  1: 180,
-  2: 450,
-  3: 900,
-  4: 1800,
-  5: 3400,
-  6: 5800,
-  7: 9500,
-  8: 15000,
-  9: 23000,
-  10: 34000,
-};
+const GARRISON_POWER_BY_LEVEL: Readonly<Record<number, number>> = DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL;
 
 /**
  * 사각 다이아몬드 월드맵에서 표시된 자원지(종류·레벨)를 타일 엔티티에 동기화한다.
