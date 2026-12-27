@@ -3,6 +3,7 @@
 import React, { useId, useMemo, useState } from "react";
 import type { LineConfig } from "../../../../../shared/ui/components/charts/line-chart";
 import { buildSmoothSvgAreaAndPath } from "../../utils/prediction-visual-theme";
+import { analyzeBroadcastTelemetry } from "../../utils/broadcast-chart-telemetry";
 
 // Polymarket 스타일 컬러 팔레트
 const POLY_COLORS = [
@@ -23,6 +24,8 @@ interface ProbabilityLineChartProps {
   }>;
   lines?: LineConfig[];
   isDarkMode?: boolean;
+  /** 한국 선거 개표방송 스타일 골든크로스·선두 마커 연출 여부 */
+  broadcastMode?: boolean;
 }
 
 const PolyLegend = ({
@@ -80,6 +83,7 @@ export const ProbabilityLineChart = ({
   data,
   lines,
   isDarkMode = true,
+  broadcastMode = true,
 }: ProbabilityLineChartProps) => {
   const uid = useId().replace(/:/g, "");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -176,6 +180,21 @@ export const ProbabilityLineChart = ({
     const idx = Math.round(ratio * (normalizedPoints.length - 1));
     setHoverIdx(idx);
   };
+
+  const broadcastInfo = useMemo(() => {
+    if (!broadcastMode || normalizedPoints.length === 0) return null;
+    const latest = normalizedPoints[normalizedPoints.length - 1];
+    const snaps = chartLines.map((l) => {
+      const raw = Number(latest[l.dataKey]);
+      return {
+        id: l.dataKey,
+        label: l.name ?? l.dataKey,
+        pct: Number.isFinite(raw) ? raw : 0,
+        color: l.color || "#38bdf8",
+      };
+    });
+    return analyzeBroadcastTelemetry(snaps, normalizedPoints);
+  }, [broadcastMode, normalizedPoints, chartLines]);
 
   const activePoint = hoverIdx !== null ? normalizedPoints[hoverIdx] : null;
   const activeX =
@@ -280,6 +299,52 @@ export const ProbabilityLineChart = ({
           {seriesPaths[0] && (
             <path d={seriesPaths[0].areaPath} fill={`url(#prob-area-${uid})`} />
           )}
+
+          {/* 개표방송 모드: 골든크로스(역전) 발생 시점 수직 하이라이트 & 별 마커 */}
+          {broadcastMode &&
+            broadcastInfo?.crossoverIndex !== null &&
+            broadcastInfo?.crossoverIndex !== undefined &&
+            seriesPaths[0]?.coords[broadcastInfo.crossoverIndex] && (() => {
+              const cx = seriesPaths[0].coords[broadcastInfo.crossoverIndex].x;
+              const cy = seriesPaths[0].coords[broadcastInfo.crossoverIndex].y;
+              return (
+                <g>
+                  <line
+                    x1={cx}
+                    y1={PAD_T}
+                    x2={cx}
+                    y2={PAD_T + plotH}
+                    stroke="#f59e0b"
+                    strokeOpacity={0.55}
+                    strokeDasharray="3 2"
+                  />
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={6.5}
+                    fill="#f59e0b"
+                    fillOpacity={0.25}
+                  />
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={3.5}
+                    fill="#fbbf24"
+                    stroke="#090b12"
+                    strokeWidth={1.2}
+                  />
+                  <text
+                    x={Math.min(W - PAD_R - 46, Math.max(PAD_L + 4, cx - 20))}
+                    y={PAD_T + 10}
+                    fill="#fcd34d"
+                    fontSize="9"
+                    fontWeight="800"
+                  >
+                    ⚡역전
+                  </text>
+                </g>
+              );
+            })()}
 
           {/* 옵션별 확률 추이 곡선 + 끝점/호버 포인트 */}
           {seriesPaths.map(({ line, coords, d, last }, sIdx) => {

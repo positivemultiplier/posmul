@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { balancedBriefingService } from "@/bounded-contexts/prediction/application/services/balanced-briefing.service";
+import { predictionBackdropService } from "@/bounded-contexts/prediction/application/services/prediction-backdrop.service";
 import { settlementOrchestrator } from "@/bounded-contexts/prediction/application/services/settlement-orchestrator.service";
 import { resolveNormalizedRegion } from "@/bounded-contexts/prediction/domain/value-objects/region-hierarchy";
 import type { SettlementSourceType } from "@/bounded-contexts/prediction/domain/value-objects/settlement-types";
@@ -227,9 +228,23 @@ export async function POST(req: NextRequest) {
           timeoutMs: 12000,
         });
         briefingGenerated = true;
-      } catch {
+      } catch (briefErr) {
+        void briefErr;
         briefingGenerated = false;
       }
+    }
+
+    // 이슈 맞춤 현실 에디토리얼 배경 이미지 자동 생성
+    let backdropGenerated = false;
+    try {
+      const imgRes = await predictionBackdropService.generateAndAttachBackdropForGame(
+        createdGameId,
+        { timeoutMs: 22000 }
+      );
+      backdropGenerated = imgRes.generated;
+    } catch (imgErr) {
+      void imgErr;
+      backdropGenerated = false;
     }
 
     return NextResponse.json({
@@ -237,6 +252,7 @@ export async function POST(req: NextRequest) {
       game: newGame,
       oracleRegistered,
       briefingGenerated,
+      backdropGenerated,
     });
   } catch (err: unknown) {
     return NextResponse.json(

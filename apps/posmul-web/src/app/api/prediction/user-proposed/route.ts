@@ -8,6 +8,7 @@ import {
   type UserProposedPredictionGameRequest,
 } from "../../../../bounded-contexts/prediction/application/dto/user-proposed-prediction-game.dto";
 import { resolveNormalizedRegion } from "../../../../bounded-contexts/prediction/domain/value-objects/region-hierarchy";
+import { predictionBackdropService } from "../../../../bounded-contexts/prediction/application/services/prediction-backdrop.service";
 
 
 const normalizeSlug = (value: string): string => {
@@ -89,12 +90,13 @@ export async function POST(request: Request): Promise<NextResponse> {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const slugSuffix = attempt === 0 ? "" : `-${Math.random().toString(36).slice(2, 8)}`;
       const slug = `${baseSlug}-${Date.now().toString(36)}${slugSuffix}`;
+      const newGameId = crypto.randomUUID();
 
       const { data, error } = await admin
         .schema("prediction")
         .from("prediction_games")
         .insert({
-          game_id: crypto.randomUUID(),
+          game_id: newGameId,
           creator_id: user.id,
           title: body.title,
           description: body.description,
@@ -130,6 +132,10 @@ export async function POST(request: Request): Promise<NextResponse> {
         .single();
 
       if (!error && data) {
+        // 시민 제안 게임 생성 직후 이슈 맞춤 현실 배경 자동 생성 (실패해도 응답 비차단)
+        await predictionBackdropService
+          .generateAndAttachBackdropForGame(newGameId, { timeoutMs: 18000 })
+          .catch(() => undefined);
         return NextResponse.json({ success: true, data }, { status: 201 });
       }
 

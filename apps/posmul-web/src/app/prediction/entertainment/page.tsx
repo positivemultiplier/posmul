@@ -71,7 +71,7 @@ export default async function PredictionEntertainmentPage() {
             domain="prediction"
             title="엔터테인먼트 예측 마켓"
             subtitle="영화 흥행, 드라마 시청률, 음악 차트, 글로벌 시상식 결과를 예측하세요"
-            backdropSrc="/images/prediction/v2/illust-entertainment-3d.png"
+            backdropSrc="/images/prediction/backdrop-entertainment.png"
             metrics={[
               {
                 label: "엔터 상금풀",

@@ -11,6 +11,7 @@
  */
 
 import { balancedBriefingService } from "./balanced-briefing.service";
+import { predictionBackdropService } from "./prediction-backdrop.service";
 import { CreatePredictionGameUseCase } from "../use-cases/create-prediction-game.use-case";
 import { EarningsCalendarSchedulerService } from "./earnings-calendar-scheduler.service";
 import { FootballMatchSchedulerService } from "./football-match-scheduler.service";
@@ -224,11 +225,14 @@ export class MasterGameSchedulerService {
         }
         const batch = createdGameIds.slice(i, i + batchSize);
         await Promise.allSettled(
-          batch.map((gameId) =>
-            balancedBriefingService.getOrCreateForGameId(gameId, {
+          batch.map(async (gameId) => {
+            await balancedBriefingService.getOrCreateForGameId(gameId, {
               timeoutMs: 16000,
-            }),
-          ),
+            });
+            await predictionBackdropService.generateAndAttachBackdropForGame(gameId, {
+              timeoutMs: 24000,
+            });
+          }),
         );
       }
     }

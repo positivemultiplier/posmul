@@ -27,8 +27,11 @@ import {
   Coins,
   Clock,
   Plus,
+  Tv,
+  BarChart2,
 } from "lucide-react";
 import { resolvePredictionBackdropTheme } from "../../../bounded-contexts/prediction/presentation/utils/prediction-visual-theme";
+import { ElectionBroadcastBar } from "../../../bounded-contexts/prediction/presentation/components/charts/ElectionBroadcastBar";
 
 export interface PredictionGame {
   id: string;
@@ -40,6 +43,7 @@ export interface PredictionGame {
   category?: string;
   subcategory?: string;
   dataSource?: string;
+  backdropImageUrl?: string;
   regionLevel?: "NATION" | "REGION" | "LOCAL" | "DONG";
   regionName?: string;
   options: Array<{
@@ -199,6 +203,7 @@ export function ClientPredictionGamesGrid({
   const [spotlightIndex, setSpotlightIndex] = useState<number>(0);
   const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(true);
   const [isSpotlightHovered, setIsSpotlightHovered] = useState<boolean>(false);
+  const [broadcastMode, setBroadcastMode] = useState<boolean>(true);
 
   useEffect(() => {
     setSortBy(initialSort);
@@ -421,57 +426,49 @@ export function ClientPredictionGamesGrid({
                 category: featuredGame.category,
                 subcategory: featuredGame.subcategory,
                 title: featuredGame.title,
+                customBackdropUrl: featuredGame.backdropImageUrl,
               });
+              const broadcastOptions = topOptions.map((opt, idx) => ({
+                id: opt.id || `opt-${idx}`,
+                label: opt.text,
+                pct: pcts[idx] ?? 0,
+                color: seriesColors[idx] || "#38bdf8",
+              }));
 
               return (
                 <div
                   className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${backdropTheme.cardSurfaceClass} backdrop-blur-md border ${backdropTheme.cardBorderClass} p-5 sm:p-6 shadow-2xl flex flex-col justify-between h-full`}
                 >
-                  {/* 최상단 1px 에디토리얼 유리 하이라이트 */}
+                  {/* 최상단 1px 유리 하이라이트 */}
                   <div
                     aria-hidden="true"
-                    className={`pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent ${backdropTheme.topEdgeLineClass} to-transparent z-20`}
+                    className={`pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent ${backdropTheme.topEdgeLineClass} to-transparent z-20`}
                   />
-                  {/* 카테고리 3D 글래스 일러스트 백드롭 + 우측 오픈 컬러 비네팅 */}
+                  {/* 아주 연한 현실 실사 에디토리얼 백드롭 */}
                   <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
                     <div
-                      className="absolute inset-0 bg-cover bg-right bg-no-repeat opacity-[0.54] scale-105 transition-all duration-700"
+                      className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-[0.23] scale-105 transition-all duration-700"
                       style={{ backgroundImage: `url('${backdropTheme.backdropSrc}')` }}
                     />
-                    <div
-                      className={`absolute -top-12 -right-12 w-64 h-64 rounded-full bg-gradient-to-bl ${backdropTheme.cardAuraClass} blur-3xl`}
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-r from-[#0b1022]/94 via-[#0e152b]/72 to-transparent" />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0b1022]/92 via-transparent to-[#0b1022]/30" />
+                    <div className="absolute inset-0 bg-gradient-to-r from-[#0b101d]/93 via-[#0d1322]/82 to-[#0b101d]/62" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0b101d]/92 via-transparent to-[#0b101d]/40" />
                   </div>
 
                   {/* 스포트라이트 상단 헤더 */}
                   <div className="relative z-10 flex items-start justify-between gap-4 mb-5">
                     <Link href={targetHref} className="flex items-center gap-3.5 group">
-                      <div className="relative w-12 h-12 rounded-2xl border border-white/20 bg-slate-950/70 shadow-lg shrink-0 overflow-visible">
-                        <div
-                          className="absolute inset-0 rounded-2xl bg-cover bg-right"
-                          style={{ backgroundImage: `url('${backdropTheme.backdropSrc}')` }}
-                        />
-                        <div className="absolute inset-0 rounded-2xl bg-gradient-to-t from-slate-950/65 via-transparent to-white/10" />
-                        <div className="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-slate-950/90 border border-white/25 p-0.5 shadow-md">
-                          <Image
-                            src={backdropTheme.friendAvatarSrc}
-                            alt={backdropTheme.friendName}
-                            width={22}
-                            height={22}
-                            unoptimized
-                            className="w-full h-full object-contain"
-                          />
-                        </div>
+                      <div
+                        className={`w-12 h-12 rounded-xl ${meta.bgClass} border ${meta.borderClass} flex flex-col items-center justify-center shrink-0 shadow-md`}
+                      >
+                        <span className={meta.textClass}>{meta.symbol}</span>
+                        {meta.subLabel && (
+                          <span className="text-[9px] font-bold text-white/85 leading-none mt-0.5">
+                            {meta.subLabel}
+                          </span>
+                        )}
                       </div>
                       <div>
                         <div className="flex flex-wrap items-center gap-2 text-xs text-sky-300 font-bold mb-0.5">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-extrabold ${backdropTheme.badgeGlowClass}`}
-                          >
-                            <span>{backdropTheme.friendBadgeLabel}</span>
-                          </span>
                           <span>{prefixTag || meta.categoryLabel}</span>
                           <span className="text-slate-500">·</span>
                           <span className="text-slate-300 font-medium">{meta.sourceLabel}</span>
@@ -620,28 +617,60 @@ export function ClientPredictionGamesGrid({
                       </div>
                     </div>
 
-                    {/* 우측 7 cols: 실시간 확률 추이 라인 차트 (시간의 흐름 X축 정확 정렬) */}
-                    <div className="md:col-span-7 flex flex-col justify-between bg-[#0a0e18]/80 backdrop-blur-md rounded-xl p-4 border border-white/[0.08]">
-                      {/* 상단 차트 범례 */}
-                      <div className="flex flex-wrap items-center gap-3 text-xs mb-2">
-                        {topOptions.map((opt, idx) => (
-                          <span
-                            key={opt.id || idx}
-                            className={`inline-flex items-center gap-1.5 font-semibold ${
-                              idx === 0 ? "text-slate-100" : "text-slate-400"
-                            }`}
-                          >
+                    {/* 우측 7 cols: 실시간 확률 추이 차트 + 한국 개표방송 중계 모드 토글 */}
+                    <div className="md:col-span-7 flex flex-col justify-between gap-3 bg-[#0a0e18]/80 backdrop-blur-md rounded-xl p-4 border border-white/[0.08]">
+                      {/* 상단 차트 범례 + 방송 중계 모드 토글 */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-3">
+                          {topOptions.map((opt, idx) => (
                             <span
-                              className="w-2 h-2 rounded-full shrink-0"
-                              style={{ backgroundColor: seriesColors[idx] || "#38bdf8" }}
-                            />
-                            <span className="truncate max-w-[125px]">{opt.text}</span>
-                            <strong className={idx === 0 ? "text-white" : "text-slate-200"}>
-                              {pcts[idx] ?? 0}%
-                            </strong>
-                          </span>
-                        ))}
+                              key={opt.id || idx}
+                              className={`inline-flex items-center gap-1.5 font-semibold ${
+                                idx === 0 ? "text-slate-100" : "text-slate-400"
+                              }`}
+                            >
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: seriesColors[idx] || "#38bdf8" }}
+                              />
+                              <span className="truncate max-w-[110px]">{opt.text}</span>
+                              <strong className={idx === 0 ? "text-white" : "text-slate-200"}>
+                                {pcts[idx] ?? 0}%
+                              </strong>
+                            </span>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setBroadcastMode((prev) => !prev)}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] font-extrabold transition shrink-0 ${
+                            broadcastMode
+                              ? "bg-amber-500/18 text-amber-200 border-amber-400/40"
+                              : "bg-slate-900/80 text-slate-400 border-white/10 hover:text-white"
+                          }`}
+                          title="개표방송 중계 연출 ON/OFF"
+                        >
+                          {broadcastMode ? (
+                            <>
+                              <Tv className="w-3 h-3" />
+                              <span>개표방송 중계</span>
+                            </>
+                          ) : (
+                            <>
+                              <BarChart2 className="w-3 h-3" />
+                              <span>심플 차트</span>
+                            </>
+                          )}
+                        </button>
                       </div>
+
+                      {broadcastMode && (
+                        <ElectionBroadcastBar
+                          mode={isBinary ? "binary" : isWdl ? "wdl" : "ranking"}
+                          options={broadcastOptions}
+                          compact={true}
+                        />
+                      )}
 
                       {/* SVG 시계열 차트 */}
                       <div className="relative h-[190px] w-full my-auto">

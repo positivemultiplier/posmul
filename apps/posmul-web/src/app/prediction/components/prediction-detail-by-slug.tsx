@@ -331,6 +331,13 @@ export async function fetchPredictionDetailDataBySlug(slug: string): Promise<{
   const gameMetadata = (
     dbGame as { metadata?: Record<string, unknown> | null }
   ).metadata;
+  const customBackdropUrl =
+    gameMetadata &&
+    gameMetadata.image_takedown_status !== "REPLACED_BY_FALLBACK" &&
+    typeof gameMetadata.backdrop_image_url === "string" &&
+    gameMetadata.backdrop_image_url.trim().length > 0
+      ? gameMetadata.backdrop_image_url.trim()
+      : undefined;
   const isBeforeRegistrationEnd =
     !dbGame.registration_end ||
     new Date(dbGame.registration_end).getTime() > Date.now();
@@ -402,6 +409,7 @@ export async function fetchPredictionDetailDataBySlug(slug: string): Promise<{
     category: typeof dbGame.category === "string" ? dbGame.category : "예측",
     subcategory: typeof dbGame.subcategory === "string" ? dbGame.subcategory : undefined,
     dataSource: typeof dbGame.data_source === "string" ? dbGame.data_source : "kosis",
+    backdropImageUrl: customBackdropUrl,
     externalId: typeof dbGame.external_id === "string" ? dbGame.external_id : undefined,
     settlementType:
       typeof dbGame.settlement_type === "string" ? dbGame.settlement_type : "auto",

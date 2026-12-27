@@ -70,7 +70,7 @@ export default async function PredictionPoliticsPage() {
             domain="prediction"
             title="정치·선거 예측 마켓"
             subtitle="국가·지역 선거 결과와 핵심 법안·정책 변화를 집단지성으로 예측하세요"
-            backdropSrc="/images/prediction/v2/illust-politics-agora-3d.png"
+            backdropSrc="/images/prediction/backdrop-politics.png"
             metrics={[
               {
                 label: "정치 상금풀",

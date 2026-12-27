@@ -1,12 +1,14 @@
 /**
- * PosMul 예측 도메인 3D 오로라 글래스 비주얼 테마 v2 & 포스멀 프렌즈 큐레이터 매핑
+ * PosMul 예측 도메인 현실적 시네마틱 에디토리얼 백드롭 테마 & SVG 곡선 헬퍼
+ * - 3D CGI 대신 현실적 보도/야경 보케 사진을 아주 연하게 배경에 깔아 품격과 가독성을 동시에 유지합니다.
+ * - 게임별 AI 맞춤 생성 이미지(customBackdropUrl)가 있으면 최우선 적용하고,
+ *   없거나 권리신고(Takedown) 교체 시 안전한 카테고리 기본 실사로 즉시 폴백합니다.
  */
 
-export const PREDICTION_AMBIENT_BG = "/images/prediction/v2/aurora-cosmos-hero.png";
+export const PREDICTION_AMBIENT_BG = "/images/prediction/bg-ambient-aurora.png";
 
 export type PredictionBackdropThemeKey =
   | "economy"
-  | "crypto_tech"
   | "entertainment"
   | "consume"
   | "politics"
@@ -15,6 +17,7 @@ export type PredictionBackdropThemeKey =
 export interface PredictionBackdropTheme {
   readonly themeKey: PredictionBackdropThemeKey;
   readonly backdropSrc: string;
+  readonly isCustomBackdrop: boolean;
   readonly cardSurfaceClass: string;
   readonly cardBorderClass: string;
   readonly cardAuraClass: string;
@@ -28,90 +31,76 @@ export interface PredictionBackdropTheme {
 
 const BACKDROP_THEME_MAP: Record<
   PredictionBackdropThemeKey,
-  PredictionBackdropTheme
+  Omit<PredictionBackdropTheme, "isCustomBackdrop">
 > = {
   economy: {
     themeKey: "economy",
-    backdropSrc: "/images/prediction/v2/illust-economy-3d.png",
-    cardSurfaceClass: "from-[#111b36]/95 via-[#0f172c]/90 to-[#0c1222]/95",
+    backdropSrc: "/images/prediction/backdrop-economy.png",
+    cardSurfaceClass: "from-[#101522]/94 via-[#0e131f]/92 to-[#0b0f19]/96",
     cardBorderClass:
-      "border-sky-400/20 hover:border-sky-300/55 hover:shadow-[0_12px_34px_rgba(56,189,248,0.18)]",
-    cardAuraClass: "from-sky-400/28 via-amber-400/10 to-transparent",
-    topEdgeLineClass: "via-sky-300/75",
-    badgeGlowClass: "text-sky-200 border-sky-400/40 bg-sky-500/18",
+      "border-white/[0.09] hover:border-sky-400/45 hover:shadow-[0_10px_28px_rgba(14,165,233,0.14)]",
+    cardAuraClass: "from-sky-500/14 via-amber-500/5 to-transparent",
+    topEdgeLineClass: "via-sky-300/45",
+    badgeGlowClass: "text-sky-200 border-sky-400/35 bg-sky-500/12",
     accentHex: "#38bdf8",
     friendName: "웨이비",
-    friendBadgeLabel: "웨이비 경제픽",
+    friendBadgeLabel: "웨이비 경제중계",
     friendAvatarSrc: "/images/characters/sprites/wavy/expr-1.png",
-  },
-  crypto_tech: {
-    themeKey: "crypto_tech",
-    backdropSrc: "/images/prediction/v2/illust-crypto-tech-3d.png",
-    cardSurfaceClass: "from-[#17163a]/95 via-[#12152e]/90 to-[#0d1122]/95",
-    cardBorderClass:
-      "border-indigo-400/22 hover:border-cyan-300/55 hover:shadow-[0_12px_34px_rgba(129,140,248,0.2)]",
-    cardAuraClass: "from-cyan-400/28 via-violet-500/14 to-transparent",
-    topEdgeLineClass: "via-cyan-300/80",
-    badgeGlowClass: "text-cyan-200 border-cyan-400/40 bg-cyan-500/18",
-    accentHex: "#22d3ee",
-    friendName: "프레디",
-    friendBadgeLabel: "프레디 테크픽",
-    friendAvatarSrc: "/images/characters/sprites/ollie/expr-1.png",
   },
   entertainment: {
     themeKey: "entertainment",
-    backdropSrc: "/images/prediction/v2/illust-entertainment-3d.png",
-    cardSurfaceClass: "from-[#211538]/95 via-[#17122b]/90 to-[#100e20]/95",
+    backdropSrc: "/images/prediction/backdrop-entertainment.png",
+    cardSurfaceClass: "from-[#151223]/94 via-[#11101d]/92 to-[#0c0d18]/96",
     cardBorderClass:
-      "border-fuchsia-400/22 hover:border-pink-300/55 hover:shadow-[0_12px_34px_rgba(232,121,249,0.2)]",
-    cardAuraClass: "from-fuchsia-400/28 via-amber-400/12 to-transparent",
-    topEdgeLineClass: "via-fuchsia-300/75",
-    badgeGlowClass: "text-fuchsia-200 border-fuchsia-400/40 bg-fuchsia-500/18",
-    accentHex: "#e879f9",
+      "border-white/[0.09] hover:border-purple-400/45 hover:shadow-[0_10px_28px_rgba(168,85,247,0.14)]",
+    cardAuraClass: "from-purple-500/14 via-amber-500/5 to-transparent",
+    topEdgeLineClass: "via-purple-300/45",
+    badgeGlowClass: "text-purple-200 border-purple-400/35 bg-purple-500/12",
+    accentHex: "#a855f7",
     friendName: "루미",
-    friendBadgeLabel: "루미 엔터픽",
+    friendBadgeLabel: "루미 엔터중계",
     friendAvatarSrc: "/images/characters/sprites/roomie/expr-1.png",
   },
   consume: {
     themeKey: "consume",
-    backdropSrc: "/images/prediction/v2/illust-consume-3d.png",
-    cardSurfaceClass: "from-[#23182e]/95 via-[#181426]/90 to-[#11101d]/95",
+    backdropSrc: "/images/prediction/backdrop-consume.png",
+    cardSurfaceClass: "from-[#161420]/94 via-[#12121d]/92 to-[#0d0e17]/96",
     cardBorderClass:
-      "border-amber-400/22 hover:border-rose-300/55 hover:shadow-[0_12px_34px_rgba(251,146,60,0.2)]",
-    cardAuraClass: "from-amber-400/28 via-rose-400/12 to-transparent",
-    topEdgeLineClass: "via-amber-300/75",
-    badgeGlowClass: "text-amber-200 border-amber-400/40 bg-amber-500/18",
-    accentHex: "#fb923c",
+      "border-white/[0.09] hover:border-amber-400/45 hover:shadow-[0_10px_28px_rgba(245,158,11,0.14)]",
+    cardAuraClass: "from-amber-500/14 via-rose-500/5 to-transparent",
+    topEdgeLineClass: "via-amber-300/45",
+    badgeGlowClass: "text-amber-200 border-amber-400/35 bg-amber-500/12",
+    accentHex: "#f59e0b",
     friendName: "모아",
-    friendBadgeLabel: "모아 트렌드픽",
+    friendBadgeLabel: "모아 트렌드중계",
     friendAvatarSrc: "/images/characters/sprites/moa/expr-3.png",
   },
   politics: {
     themeKey: "politics",
-    backdropSrc: "/images/prediction/v2/illust-politics-agora-3d.png",
-    cardSurfaceClass: "from-[#141c33]/95 via-[#11182b]/90 to-[#0d1220]/95",
+    backdropSrc: "/images/prediction/backdrop-politics.png",
+    cardSurfaceClass: "from-[#111624]/94 via-[#0f1420]/92 to-[#0b0f18]/96",
     cardBorderClass:
-      "border-blue-300/22 hover:border-sky-300/55 hover:shadow-[0_12px_34px_rgba(147,197,253,0.18)]",
-    cardAuraClass: "from-sky-300/24 via-indigo-400/12 to-transparent",
-    topEdgeLineClass: "via-blue-200/75",
-    badgeGlowClass: "text-blue-200 border-blue-300/40 bg-blue-400/18",
-    accentHex: "#93c5fd",
+      "border-white/[0.09] hover:border-slate-300/40 hover:shadow-[0_10px_28px_rgba(148,163,184,0.12)]",
+    cardAuraClass: "from-slate-300/12 via-sky-400/5 to-transparent",
+    topEdgeLineClass: "via-slate-300/40",
+    badgeGlowClass: "text-slate-200 border-slate-400/35 bg-slate-500/15",
+    accentHex: "#94a3b8",
     friendName: "아고",
-    friendBadgeLabel: "아고 공론픽",
+    friendBadgeLabel: "아고 공론중계",
     friendAvatarSrc: "/images/characters/sprites/ago/expr-1.png",
   },
   sports: {
     themeKey: "sports",
-    backdropSrc: "/images/prediction/v2/illust-sports-3d.png",
-    cardSurfaceClass: "from-[#0f232c]/95 via-[#0e1b26]/90 to-[#0b141e]/95",
+    backdropSrc: "/images/prediction/backdrop-sports.png",
+    cardSurfaceClass: "from-[#0e1920]/94 via-[#0d161d]/92 to-[#0a1017]/96",
     cardBorderClass:
-      "border-emerald-400/22 hover:border-emerald-300/55 hover:shadow-[0_12px_34px_rgba(16,185,129,0.2)]",
-    cardAuraClass: "from-emerald-400/28 via-cyan-400/12 to-transparent",
-    topEdgeLineClass: "via-emerald-300/75",
-    badgeGlowClass: "text-emerald-200 border-emerald-400/40 bg-emerald-500/18",
-    accentHex: "#34d399",
+      "border-white/[0.09] hover:border-emerald-400/45 hover:shadow-[0_10px_28px_rgba(16,185,129,0.14)]",
+    cardAuraClass: "from-emerald-500/14 via-sky-500/5 to-transparent",
+    topEdgeLineClass: "via-emerald-300/45",
+    badgeGlowClass: "text-emerald-200 border-emerald-400/35 bg-emerald-500/12",
+    accentHex: "#10b981",
     friendName: "챔피",
-    friendBadgeLabel: "챔피 매치픽",
+    friendBadgeLabel: "챔피 매치중계",
     friendAvatarSrc: "/images/characters/sprites/beomi/expr-1.png",
   },
 };
@@ -120,22 +109,23 @@ export function resolvePredictionBackdropTheme(input: {
   category?: string;
   subcategory?: string;
   title?: string;
+  customBackdropUrl?: string | null;
 }): PredictionBackdropTheme {
   const cat = (input.category || "").toUpperCase();
   const sub = (input.subcategory || "").toLowerCase();
   const title = (input.title || "").toUpperCase();
+
+  let base = BACKDROP_THEME_MAP.consume;
 
   if (
     cat.includes("SPORT") ||
     sub.includes("soccer") ||
     sub.includes("baseball") ||
     sub.includes("esport") ||
-    /EPL|KBO|LCK|K리그|손흥민|챔피언스|프리미어리그|야구|축구|농구/.test(title)
+    /EPL|KBO|LCK|K리그|손흥민|챔피언스|프리미어리그|야구|축구|농구|감독/.test(title)
   ) {
-    return BACKDROP_THEME_MAP.sports;
-  }
-
-  if (
+    base = BACKDROP_THEME_MAP.sports;
+  } else if (
     cat.includes("ENTER") ||
     cat.includes("CULTURE") ||
     sub.includes("movie") ||
@@ -143,51 +133,48 @@ export function resolvePredictionBackdropTheme(input: {
     sub.includes("music") ||
     /박스오피스|넷플릭스|OTT|시청률|드라마|K-POP|음원|멜론|예능|영화/.test(title)
   ) {
-    return BACKDROP_THEME_MAP.entertainment;
-  }
-
-  if (
-    sub.includes("crypto") ||
-    sub.includes("ai") ||
-    sub.includes("tech") ||
-    /비트코인|BTC|이더리움|ETH|AI|엔비디아|NVIDIA|반도체|HBM|오픈AI|제미나이|테슬라/.test(
-      title
-    )
-  ) {
-    return BACKDROP_THEME_MAP.crypto_tech;
-  }
-
-  if (
+    base = BACKDROP_THEME_MAP.entertainment;
+  } else if (
     cat.includes("POLITIC") ||
     cat.includes("POLICY") ||
     cat.includes("USER_PROPOSED") ||
     sub.includes("legislation") ||
-    /국회|법안|정책|본회의|예산|시민제안|조례/.test(title)
+    /국회|법안|정책|본회의|예산|시민제안|조례|날씨/.test(title)
   ) {
-    return BACKDROP_THEME_MAP.politics;
-  }
-
-  if (
+    base = BACKDROP_THEME_MAP.politics;
+  } else if (
     cat.includes("CONSUME") ||
     sub.includes("time") ||
     sub.includes("money") ||
     sub.includes("cloud") ||
     /스폰서|신제품|소비|브랜드|트렌드|크라우드|매출|가맹점/.test(title)
   ) {
-    return BACKDROP_THEME_MAP.consume;
-  }
-
-  if (
+    base = BACKDROP_THEME_MAP.consume;
+  } else if (
     cat.includes("ECON") ||
     cat.includes("INVEST") ||
-    /코스피|나스닥|삼성전자|하이닉스|금리|환율|GDP|실적|금통위|한국은행/.test(
+    /코스피|나스닥|비트코인|BTC|삼성전자|하이닉스|금리|환율|GDP|실적|금통위|한국은행|자산군|물가|수지/.test(
       title
     )
   ) {
-    return BACKDROP_THEME_MAP.economy;
+    base = BACKDROP_THEME_MAP.economy;
   }
 
-  return BACKDROP_THEME_MAP.consume;
+  const trimmedCustom =
+    typeof input.customBackdropUrl === "string" ? input.customBackdropUrl.trim() : "";
+
+  if (trimmedCustom) {
+    return {
+      ...base,
+      backdropSrc: trimmedCustom,
+      isCustomBackdrop: true,
+    };
+  }
+
+  return {
+    ...base,
+    isCustomBackdrop: false,
+  };
 }
 
 /**

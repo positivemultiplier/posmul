@@ -54,13 +54,13 @@ export function DomainContextHeader({
       >
         {backdropSrc && (
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
-            <div className="absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-sky-300/60 to-transparent" />
+            <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/25 to-transparent" />
             <div
-              className="absolute inset-0 bg-cover bg-right bg-no-repeat opacity-[0.48] scale-105"
+              className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-[0.24] scale-105"
               style={{ backgroundImage: `url('${backdropSrc}')` }}
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#0b101d]/94 via-[#0d1424]/72 to-transparent" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0b101d]/80 via-transparent to-[#0b101d]/25" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0b101d]/92 via-[#0d1424]/82 to-[#0b101d]/60" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0b101d]/85 via-transparent to-[#0b101d]/35" />
           </div>
         )}
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">

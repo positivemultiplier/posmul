@@ -102,20 +102,20 @@ export function PredictionMascotLoungeBar({
   const current = MASCOT_STEPS[stepIdx % MASCOT_STEPS.length];
 
   return (
-    <section className="relative overflow-hidden rounded-2xl border border-sky-400/30 bg-gradient-to-r from-[#121936]/92 via-[#151a38]/88 to-[#1c1638]/92 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_12px_40px_rgba(56,189,248,0.14)] backdrop-blur-xl">
-      {/* 오로라 배경 & 상단 1px 무지개빛 유리 반사광 */}
+    <section className="relative overflow-hidden rounded-2xl border border-white/[0.1] bg-gradient-to-r from-[#101524]/92 via-[#111728]/88 to-[#131526]/92 px-4 py-3.5 sm:px-5 sm:py-4 shadow-xl backdrop-blur-xl">
+      {/* 은은한 상단 유리 반사광 */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-sky-300/80 via-50% to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-sky-300/45 to-transparent"
       />
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
         <div
-          className="absolute inset-0 bg-cover bg-center opacity-[0.46] scale-105"
+          className="absolute inset-0 bg-cover bg-center opacity-[0.22] scale-105"
           style={{ backgroundImage: `url('${PREDICTION_AMBIENT_BG}')` }}
         />
-        <div className="absolute -left-10 -top-12 h-36 w-52 rounded-full bg-sky-400/20 blur-3xl" />
-        <div className="absolute -right-8 -bottom-10 h-36 w-56 rounded-full bg-fuchsia-400/18 blur-3xl" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#0d1329]/85 via-[#111731]/65 to-[#16132d]/78" />
+        <div className="absolute -left-10 -top-12 h-32 w-48 rounded-full bg-sky-400/10 blur-3xl" />
+        <div className="absolute -right-8 -bottom-10 h-32 w-48 rounded-full bg-amber-400/10 blur-3xl" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#0d1221]/88 via-[#101526]/78 to-[#111524]/85" />
       </div>
 
       <div className="relative z-10 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">

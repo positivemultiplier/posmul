@@ -101,7 +101,7 @@ export default async function PredictionSportsPage({
             domain="prediction"
             title="스포츠 예측 마켓"
             subtitle="축구, 야구, 농구, e스포츠 경기 결과를 예측하고 MoneyWave PMC를 획득하세요"
-            backdropSrc="/images/prediction/v2/illust-sports-3d.png"
+            backdropSrc="/images/prediction/backdrop-sports.png"
             metrics={[
               { label: "스포츠 상금풀", value: sportsPool || 15200, unit: "PMC" },
               { label: "진행 중 게임", value: visibleGames.length, unit: "개" },

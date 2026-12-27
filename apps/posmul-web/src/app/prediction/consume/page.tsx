@@ -72,7 +72,7 @@ export default async function PredictionConsumePage() {
             domain="prediction"
             title="소비·임팩트 예측 마켓"
             subtitle="시간(Time)·지역소비(Money)·크라우드펀딩(Cloud) 영역의 시민 참여 성과를 예측합니다"
-            backdropSrc="/images/prediction/v2/illust-consume-3d.png"
+            backdropSrc="/images/prediction/backdrop-consume.png"
             metrics={[
               {
                 label: "소비예측 상금풀",

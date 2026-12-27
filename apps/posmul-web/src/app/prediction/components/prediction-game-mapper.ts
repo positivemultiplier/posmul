@@ -17,6 +17,7 @@ export type PredictionGameCardModel = {
   category?: string;
   subcategory?: string;
   dataSource?: string;
+  backdropImageUrl?: string;
   regionLevel?: RegionHierarchyLevel;
   regionName?: string;
   predictionType: PredictionType;
@@ -424,6 +425,24 @@ function resolveRegionMetadata(row: PredictionGameRow): {
   };
 }
 
+function extractCustomBackdropUrl(row: PredictionGameRow): string | undefined {
+  let metaObj = row.metadata;
+  if (typeof metaObj === "string") {
+    try {
+      metaObj = JSON.parse(metaObj);
+    } catch (err) {
+      void err;
+      metaObj = null;
+    }
+  }
+  if (!isRecord(metaObj)) return undefined;
+  if (metaObj.image_takedown_status === "REPLACED_BY_FALLBACK") {
+    return undefined;
+  }
+  const url = metaObj.backdrop_image_url;
+  return typeof url === "string" && url.trim().length > 0 ? url.trim() : undefined;
+}
+
 export const mapPredictionGameRowToCardModel = (
   row: PredictionGameRow
 ): PredictionGameCardModel => {
@@ -452,6 +471,7 @@ export const mapPredictionGameRowToCardModel = (
 
   const options = mapGameOptions(row.game_options, row.game_id);
   const { regionLevel, regionName } = resolveRegionMetadata(row);
+  const backdropImageUrl = extractCustomBackdropUrl(row);
 
   return {
     id: row.game_id,
@@ -462,6 +482,7 @@ export const mapPredictionGameRowToCardModel = (
     category: typeof row.category === "string" ? row.category : undefined,
     subcategory: typeof row.subcategory === "string" ? row.subcategory : undefined,
     dataSource: typeof row.data_source === "string" ? row.data_source : undefined,
+    backdropImageUrl,
     regionLevel,
     regionName,
     predictionType: mapDbPredictionType(row.prediction_type, options.length),

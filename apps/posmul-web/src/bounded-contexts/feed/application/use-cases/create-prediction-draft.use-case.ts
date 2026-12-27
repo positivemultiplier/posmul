@@ -14,6 +14,7 @@ import type { SettlementSourceType } from "@/bounded-contexts/prediction/domain/
 import { resolveNormalizedRegion } from "@/shared/domain/region/region-hierarchy";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { balancedBriefingService } from "../../../prediction/application/services/balanced-briefing.service";
+import { predictionBackdropService } from "../../../prediction/application/services/prediction-backdrop.service";
 
 import { IFeedItemRepository } from "../../domain/repositories/feed.repository";
 import {
@@ -327,6 +328,18 @@ async function insertPredictionGameFromDraft(
         briefingError,
       );
     }
+  }
+
+  // 이슈 맞춤 현실 에디토리얼 배경 이미지 자동 생성 (실패해도 게임 생성 흐름 비차단)
+  try {
+    await predictionBackdropService.generateAndAttachBackdropForGame(createdGameId, {
+      timeoutMs: 24000,
+    });
+  } catch (backdropError) {
+    console.warn(
+      "[CreatePredictionDraft] 이슈 맞춤 배경 이미지 자동 생성 건너뜀:",
+      backdropError,
+    );
   }
 
   return createdGameId;

@@ -18,6 +18,8 @@ import {
 } from "@/bounded-contexts/prediction/domain/value-objects/decision-telemetry.types";
 import { resolvePredictionBackdropTheme } from "@/bounded-contexts/prediction/presentation/utils/prediction-visual-theme";
 import { ConvictionStakeSelector } from "@/bounded-contexts/prediction/presentation/components/ConvictionStakeSelector";
+import { ElectionBroadcastBar } from "@/bounded-contexts/prediction/presentation/components/charts/ElectionBroadcastBar";
+import { ImageTakedownModal } from "@/bounded-contexts/prediction/presentation/components/ImageTakedownModal";
 import { useRouter } from "next/navigation";
 import { openLiveRoomForGameAction } from "@/app/live/actions/live.actions";
 import { ProbabilityLineChart } from "@/bounded-contexts/prediction/presentation/components/charts/ProbabilityLineChart";
@@ -72,6 +74,8 @@ import {
   Trophy,
   Scale,
   Layers,
+  Tv,
+  BarChart2,
 } from "lucide-react";
 import Link from "next/link";
 import { Card } from "@/shared/ui/components/base";
@@ -119,6 +123,7 @@ export interface PredictionGameDetail {
   category: string;
   subcategory?: string;
   dataSource?: string;
+  backdropImageUrl?: string;
   externalId?: string;
   settlementType?: string;
   liveRoom?: {
@@ -393,6 +398,7 @@ export function UniversalPredictionDetailClient({
     allowBetting: featureFlags?.allowBetting ?? true,
   };
   const [chartTab, setChartTab] = useState<ChartTabType>("trend");
+  const [broadcastMode, setBroadcastMode] = useState<boolean>(true);
   const [isPending, startTransition] = useTransition();
 
   // 무자각 의사결정 텔레메트리 추적용 Refs (단순 스크롤 스침 제외 · 누적 3.5초 이상 정독 또는 클릭 시 인정)
@@ -575,6 +581,7 @@ export function UniversalPredictionDetailClient({
     category: game.category,
     subcategory: game.subcategory,
     title: game.title,
+    customBackdropUrl: game.backdropImageUrl,
   });
   const oracleSpec = getOracleSpecInfo(game.dataSource, game.title);
 
@@ -1194,28 +1201,25 @@ export function UniversalPredictionDetailClient({
           </div>
         ) : null}
 
-        {/* 상세페이지 메인 헤더: 3D 글래스 카테고리 백드롭 + 3D 썸네일 & 프렌즈 + 제목 + 분류별 전용 게이지 */}
+        {/* 상세페이지 메인 헤더: 아주 연한 현실 실사 백드롭 + 심볼 + 제목 + 분류별 전용 게이지 + 이미지 교체 요청 */}
         <div
           className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${backdropTheme.cardSurfaceClass} backdrop-blur-md border ${backdropTheme.cardBorderClass} p-5 md:p-6 shadow-2xl`}
         >
           <div
             aria-hidden="true"
-            className={`pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent ${backdropTheme.topEdgeLineClass} to-transparent z-20`}
+            className={`pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent ${backdropTheme.topEdgeLineClass} to-transparent z-20`}
           />
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
             <div
-              className="absolute inset-0 bg-cover bg-right bg-no-repeat opacity-[0.52] scale-105"
+              className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-[0.25] scale-105"
               style={{ backgroundImage: `url('${backdropTheme.backdropSrc}')` }}
             />
-            <div
-              className={`absolute -top-12 -right-12 w-60 h-60 rounded-full bg-gradient-to-bl ${backdropTheme.cardAuraClass} blur-3xl`}
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#0b1022]/94 via-[#0e152b]/74 to-transparent" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0b1022]/88 via-transparent to-[#0b1022]/30" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0b101d]/93 via-[#0d1423]/82 to-[#0b101d]/62" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0b101d]/90 via-transparent to-[#0b101d]/40" />
           </div>
           <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-start gap-4">
-              {/* 메인 피드 카드와 일치하는 스포츠 팀 컬러 SVG 배지 또는 3D 오브제 썸네일 + 담당 프렌즈 */}
+              {/* 메인 피드 카드와 일치하는 스포츠 팀 컬러 SVG 배지 또는 마이크로 심볼 아바타 */}
               {(() => {
                 const sportsMatchup = flags.sportsBadge
                   ? extractSportsMatchupBadges({
@@ -1229,25 +1233,15 @@ export function UniversalPredictionDetailClient({
                   return <SportsMatchupBadgeCluster matchup={sportsMatchup} variant="detail" />;
                 }
                 return (
-                  <div className="relative w-14 h-14 rounded-2xl border border-white/20 bg-slate-950/70 shrink-0 shadow-lg overflow-visible">
-                    <div
-                      className="absolute inset-0 rounded-2xl bg-cover bg-right"
-                      style={{ backgroundImage: `url('${backdropTheme.backdropSrc}')` }}
-                    />
-                    <div className="absolute inset-0 rounded-2xl bg-gradient-to-t from-slate-950/60 via-transparent to-white/15" />
-                    <div
-                      title={backdropTheme.friendBadgeLabel}
-                      className="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-slate-950/90 border border-white/25 p-0.5 shadow-md"
-                    >
-                      <Image
-                        src={backdropTheme.friendAvatarSrc}
-                        alt={backdropTheme.friendName}
-                        width={22}
-                        height={22}
-                        unoptimized
-                        className="w-full h-full object-contain"
-                      />
-                    </div>
+                  <div
+                    className={`w-14 h-14 rounded-2xl ${meta.bgClass} border ${meta.borderClass} flex flex-col items-center justify-center shrink-0 shadow-lg`}
+                  >
+                    <span className={`${meta.textClass} text-2xl`}>{meta.symbol}</span>
+                    {meta.subLabel && (
+                      <span className="text-[9px] font-black opacity-85 text-white leading-none mt-0.5">
+                        {meta.subLabel}
+                      </span>
+                    )}
                   </div>
                 );
               })()}
@@ -1275,8 +1269,11 @@ export function UniversalPredictionDetailClient({
               </div>
             </div>
 
-            {/* 우측 헤더: Binary / WDL / Ranking 전용 게이지 */}
-            {renderHeaderGauge()}
+            {/* 우측 헤더: Binary / WDL / Ranking 전용 게이지 + 권리신고/이미지 교체 요청 */}
+            <div className="flex flex-col items-end gap-2 shrink-0">
+              {renderHeaderGauge()}
+              <ImageTakedownModal gameId={game.id} gameTitle={cleanTitle} />
+            </div>
           </div>
         </div>
 
@@ -1333,10 +1330,10 @@ export function UniversalPredictionDetailClient({
                 </div>
               </div>
 
-              {/* 탭 1: 실시간 시계열 확률 추이 차트 (안전한 opt.id dataKey 사용) */}
+              {/* 탭 1: 실시간 시계열 확률 추이 차트 + 한국 개표방송 중계 연출 */}
               {chartTab === "trend" && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs text-slate-400 px-1">
+                <div className="space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 px-1">
                     <span>
                       {effectiveType === "ranking"
                         ? "후보별 실시간 지지율 순위 경쟁 추이"
@@ -1344,11 +1341,50 @@ export function UniversalPredictionDetailClient({
                         ? "3대 선택지 실시간 여론 밸런스 추이"
                         : "시간대별 찬/반 확률 변동 추이"}
                     </span>
-                    <span className="text-emerald-400 font-bold inline-flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                      <span>실시간 마켓 데이터</span>
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setBroadcastMode((prev) => !prev)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-extrabold transition ${
+                          broadcastMode
+                            ? "bg-amber-500/18 text-amber-200 border-amber-400/40"
+                            : "bg-slate-900/80 text-slate-400 border-white/10 hover:text-white"
+                        }`}
+                      >
+                        {broadcastMode ? (
+                          <>
+                            <Tv className="w-3.5 h-3.5" />
+                            <span>개표방송 중계 ON</span>
+                          </>
+                        ) : (
+                          <>
+                            <BarChart2 className="w-3.5 h-3.5" />
+                            <span>심플 차트</span>
+                          </>
+                        )}
+                      </button>
+                      <span className="text-emerald-400 font-bold inline-flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                        <span>LIVE</span>
+                      </span>
+                    </div>
                   </div>
+
+                  {broadcastMode && (
+                    <ElectionBroadcastBar
+                      mode={effectiveType}
+                      options={game.options.map((opt, idx) => ({
+                        id: opt.id,
+                        label: opt.label,
+                        pct: Math.round((opt.probability || 0) * 100),
+                        color:
+                          optionThemeMap[opt.id]?.hex ||
+                          RANKING_THEMES[idx % RANKING_THEMES.length].hex,
+                      }))}
+                      timeline={lineChartData}
+                    />
+                  )}
+
                   <div className="min-h-[260px] w-full flex flex-col justify-end">
                     <ProbabilityLineChart
                       data={lineChartData}
@@ -1359,6 +1395,7 @@ export function UniversalPredictionDetailClient({
                         strokeWidth: 2.5,
                       }))}
                       isDarkMode={true}
+                      broadcastMode={broadcastMode}
                     />
                   </div>
                 </div>
