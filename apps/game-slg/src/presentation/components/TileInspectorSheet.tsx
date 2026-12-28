@@ -81,6 +81,11 @@ import { soundEngine } from "../assets/sound-engine";
 import { getTerritoryStyle } from "../canvas/territory-palette";
 import type { CreateRallyInput } from "./ChronicleAndBossModal";
 import { TileBossCard } from "./TileBossCard";
+import {
+  isAdjacentToRiver,
+  isTileFlammable,
+  type BattlefieldTerrainTactic,
+} from "@/domain/services/battlefield-terrain-tactics";
 import { computeSupplyNetwork } from "@/domain/services/supply-network-policy";
 import { TileOwnedActionsPanel } from "./TileOwnedActionsPanel";
 import { TileBookmarkButton, TileRoadAndReplaceNotice, TileScoutCard } from "./TileScoutAndBookmarkBar";
@@ -163,6 +168,7 @@ interface TileInspectorSheetProps {
   readonly onQuickHealWounded?: () => void;
   readonly onOpenMyCastle?: () => void;
   readonly onOpenMySquad?: () => void;
+  readonly onCastTerrainTactic?: (tactic: BattlefieldTerrainTactic, tile: HexTileEntity) => void;
   readonly onClose: () => void;
 }
 
@@ -200,7 +206,7 @@ export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   overrideHomeCoord = null, roadStepCount = 0, autoReplaceVictim = null,
   developedLandCount = 0, isLogisticsProfession = false, onDevelopLand,
-  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onConvertTileToRoad, onCancelTileRoad, tileBattleReports = [], onOpenTileBattleReport, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, autoRefillOnDispatch = true, onToggleAutoRefillOnDispatch, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onClose,
+  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onConvertTileToRoad, onCancelTileRoad, tileBattleReports = [], onOpenTileBattleReport, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, autoRefillOnDispatch = true, onToggleAutoRefillOnDispatch, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onCastTerrainTactic, onClose,
 }: TileInspectorSheetProps) {
   const captureNowMs = useSharedNowMs(500, Boolean(capturingTile));
   const protectedUntilMs = tile.protectedUntil ? Date.parse(tile.protectedUntil) : 0;
@@ -1996,6 +2002,56 @@ export function TileInspectorSheet({
           )}
         />
       )}
+
+      {/* sanguo-slg 전장 지형 계략 원클릭 시전 바 (화공 · 수공 · 매복) */}
+      {onCastTerrainTactic && (() => {
+        const tilesMap = new Map(allTiles.map((t) => [`${t.q},${t.r}`, t]));
+        const canFire = isTileFlammable(tile);
+        const canFlood = isAdjacentToRiver(tile, tilesMap);
+        const canAmbush = tile.terrain === "FOREST";
+        if (!canFire && !canFlood && !canAmbush) return null;
+        return (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-[#4A5B6E]/40 pt-2">
+            <span className="text-[10px] font-black text-amber-200/90">전장 계략</span>
+            {canFire && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playWarDrum();
+                  onCastTerrainTactic("FIRE", tile);
+                }}
+                className="rounded border border-orange-400/70 bg-orange-950/75 px-2 py-0.5 text-[10.5px] font-black text-orange-100 hover:bg-orange-900/90"
+              >
+                🔥 화공
+              </button>
+            )}
+            {canFlood && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playWarDrum();
+                  onCastTerrainTactic("FLOOD", tile);
+                }}
+                className="rounded border border-cyan-400/70 bg-cyan-950/75 px-2 py-0.5 text-[10.5px] font-black text-cyan-100 hover:bg-cyan-900/90"
+              >
+                🌊 수공
+              </button>
+            )}
+            {canAmbush && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onCastTerrainTactic("AMBUSH", tile);
+                }}
+                className="rounded border border-emerald-400/70 bg-emerald-950/75 px-2 py-0.5 text-[10.5px] font-black text-emerald-100 hover:bg-emerald-900/90"
+              >
+                🌿 매복
+              </button>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -258,6 +258,11 @@ import { SiegeVictoryBannerOverlay } from "./SiegeVictoryBannerOverlay";
 import { SLG_MILESTONES_STORAGE_KEY, SlgMilestoneHud } from "./SlgMilestoneHud";
 import type { Season3DayWarTab } from "./Season3DayWarModal";
 import type { ThreeLaneCommandTab } from "./ThreeLaneCommandModal";
+import {
+  evaluateTerrainTacticCast,
+  type ActiveTerrainTacticState,
+  type BattlefieldTerrainTactic,
+} from "@/domain/services/battlefield-terrain-tactics";
 import { TileInspectorSheet } from "./TileInspectorSheet";
 import { TopResourceBar } from "./TopResourceBar";
 
@@ -803,6 +808,9 @@ export function GameViewportClient({
   localCapturingTilesRef.current = localCapturingTiles;
   const [localFloatingTexts, setLocalFloatingTexts] = useState<
     ReadonlyArray<ReturnType<typeof guestTickCapturingTiles>["floatingTexts"][number]>
+  >([]);
+  const [activeTerrainTactics, setActiveTerrainTactics] = useState<
+    ReadonlyArray<ActiveTerrainTacticState>
   >([]);
   const [professionId, setProfessionId] = useState<SlgProfessionId | null>(() => {
     if (typeof window === "undefined") return null;
@@ -4222,6 +4230,10 @@ export function GameViewportClient({
               }
             : null
         }
+        activeTerrainTactics={activeTerrainTactics}
+        onMapDragStart={() => {
+          if (selectedCoord) setSelectedCoord(null);
+        }}
         zoomCommand={zoomCommand}
         onSelectTile={handleWorldTileSelect}
         onCameraCoordChange={(q, r) => setWorldCameraCoord({ q, r })}
@@ -5291,6 +5303,48 @@ export function GameViewportClient({
               );
             }}
             onStaminaShortToast={(msg) => showToast("err", msg)}
+            onCastTerrainTactic={(tactic: BattlefieldTerrainTactic, targetTile) => {
+              const now = Date.now();
+              const tilesByKey = new Map(threeLaneStreamedTiles.map((t) => [`${t.q},${t.r}`, t]));
+              const floodedKeys = new Set(
+                activeTerrainTactics
+                  .filter((t) => t.tactic === "FLOOD" && t.expiresAtMs > now)
+                  .map((t) => t.key)
+              );
+              const res = evaluateTerrainTacticCast({
+                tactic,
+                targetTile,
+                tilesByKey,
+                weather: atmosphere === "NIGHT" ? "SOUTHEAST_WIND" : "WIND",
+                floodedKeys,
+              });
+              if (!res.ok) {
+                showToast("err", res.reason ?? "계략을 시전할 수 없습니다.");
+                return;
+              }
+              const casterId = snapshot.myPlayer?.id ?? "me";
+              const added: ActiveTerrainTacticState[] = res.affectedKeys.map((k) => {
+                const [qs, rs] = k.split(",");
+                return {
+                  key: k,
+                  q: Number(qs),
+                  r: Number(rs),
+                  tactic,
+                  casterPlayerId: casterId,
+                  expiresAtMs: now + res.durationMs,
+                };
+              });
+              setActiveTerrainTactics((prev) => [
+                ...prev.filter(
+                  (p) =>
+                    p.expiresAtMs > now &&
+                    !(tactic === "FLOOD" && p.tactic === "FIRE" && res.affectedKeys.includes(p.key)) &&
+                    !res.affectedKeys.includes(p.key)
+                ),
+                ...added,
+              ]);
+              showToast("ok", res.highlightMessage);
+            }}
             commandQueues={
               isGuestPreview ? guestPlay.commandQueues : (snapshot.serverCommandQueues ?? {})
             }

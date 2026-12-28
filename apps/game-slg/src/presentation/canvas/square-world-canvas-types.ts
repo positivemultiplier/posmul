@@ -11,6 +11,7 @@ import type {
   WorldKillStreakEntity,
 } from "@/domain/entities/game-models";
 import type { AiBattlefieldRole } from "@/domain/services/ai-ambient-battlefield.service";
+import type { ActiveTerrainTacticState } from "@/domain/services/battlefield-terrain-tactics";
 import type { CastleExtraLevels } from "@/domain/services/castle-buildings-policy";
 import {
   findOccupyingCity,
@@ -85,9 +86,11 @@ export interface SquareWorldCanvasProps {
     readonly subLabel: string;
   } | null;
   readonly activeRelocationPlot?: RelocationPlotCanvasMarker | null;
+  readonly activeTerrainTactics?: ReadonlyArray<ActiveTerrainTacticState>;
   readonly zoomCommand?: ZoomCommand | null;
   readonly mapSize?: number;
   readonly onSelectTile: (q: number, r: number) => void;
+  readonly onMapDragStart?: () => void;
   readonly onCameraCoordChange?: (q: number, r: number) => void;
   readonly onViewportBoundsChange?: (bounds: ViewportTileBounds) => void;
   readonly onStrategicZoomChange?: (isStrategic: boolean) => void;

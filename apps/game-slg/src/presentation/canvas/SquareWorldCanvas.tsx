@@ -497,6 +497,7 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
         latest.activeMarches.some((m) => m.status === "MARCHING") ||
         (latest.liveMarchArrows?.length ?? 0) > 0 ||
         (latest.liveClashBursts?.length ?? 0) > 0 ||
+        (latest.activeTerrainTactics?.length ?? 0) > 0 ||
         (latest.extraInWorldStreaks?.length ?? 0) > 0 ||
         (latest.worldKillStreaks?.length ?? 0) > 0 ||
         Object.keys(latest.capturingTiles ?? {}).length > 0 ||
@@ -644,6 +645,7 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
         seasonDay: latest.seasonDay ?? 1,
         castleExtraLevels: latest.castleExtraLevels ?? null,
         activeRelocationPlot: latest.activeRelocationPlot ?? null,
+        activeTerrainTactics: latest.activeTerrainTactics,
         onRecordMyHomeLabelRect: (r) => {
           myHomeLabelRectRef.current = r;
         },
@@ -752,7 +754,13 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
     }
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
-    if (Math.hypot(dx, dy) > 5) drag.moved = true;
+    const dragDist = Math.hypot(dx, dy);
+    if (dragDist > 5) {
+      if (!drag.moved && dragDist > 16) {
+        renderPropsRef.current.onMapDragStart?.();
+      }
+      drag.moved = true;
+    }
     const stepX = e.clientX - drag.lastX;
     const stepY = e.clientY - drag.lastY;
     drag.lastX = e.clientX;

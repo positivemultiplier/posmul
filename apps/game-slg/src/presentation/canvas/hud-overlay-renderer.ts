@@ -10,6 +10,7 @@ import type {
   WorldFloatingTextEvent,
   WorldKillStreakEntity,
 } from "@/domain/entities/game-models";
+import type { ActiveTerrainTacticState } from "@/domain/services/battlefield-terrain-tactics";
 import { classifyChokepointTile } from "@/domain/services/strategic-terrain-policy";
 import { computeSupplyNetwork } from "@/domain/services/supply-network-policy";
 import type { AiBattlefieldRole } from "@/domain/services/ai-ambient-battlefield.service";
@@ -91,6 +92,8 @@ import {
 } from "./map-projection";
 import { getTerritoryStyle } from "./territory-palette";
 import { drawWorldAtlasOverlay } from "./world-atlas-overlay";
+import { drawWispyFogOfWarOverlay } from "./fog-of-war-overlay";
+import { drawTerrainTacticsVfxOverlay } from "./terrain-tactics-vfx-overlay";
 import { drawAtmosphereLighting, drawBattlefieldParticles, drawStrategicMacroOverlay, type AtmosphereMode } from "./world-atmosphere-overlay";
 import { VIS_ALL, VIS_ATMOSPHERE, VIS_PARTICLES } from "./visibility-bitmask";
 
@@ -204,6 +207,7 @@ export interface RenderTopOverlayParams {
     readonly subLabel: string;
   } | null;
   readonly activeRelocationPlot?: RelocationPlotCanvasMarker | null;
+  readonly activeTerrainTactics?: ReadonlyArray<ActiveTerrainTacticState>;
   readonly visibilityMask?: number;
   readonly skipClear?: boolean;
   readonly nowMs: number;
@@ -276,6 +280,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     seasonDay = 1,
     castleExtraLevels = null,
     activeRelocationPlot = null,
+    activeTerrainTactics = [],
     onRecordMyHomeLabelRect,
     firstGoalTarget = null,
     visibilityMask = VIS_ALL,
@@ -2162,6 +2167,37 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       }
     }
     ctx.restore();
+  }
+
+  // === PASS 4-E: 화공·수공·매복 실시간 지형 계략 VFX & 전장 안개(Wispy Fog of War) ===
+  if (!isWorldAtlas && activeTerrainTactics.length > 0) {
+    drawTerrainTacticsVfxOverlay({
+      ctx,
+      hexSize: HEX_SIZE,
+      activeTactics: activeTerrainTactics,
+      myPlayerId,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      nowMs,
+    });
+  }
+  if (!isWorldAtlas && (visibilityMask & VIS_ATMOSPHERE) !== 0) {
+    drawWispyFogOfWarOverlay({
+      ctx,
+      hexSize: HEX_SIZE,
+      tiles,
+      cities,
+      activeMarches,
+      myPlayer: myPlayerId ? playersById.get(myPlayerId) ?? null : null,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      nowMs,
+      intensityScale: isStrategic ? 0.55 : 1,
+    });
   }
 
   // === PASS 5 (월드 최상단): 인-월드 연참/천하무쌍 카운터 + #14 타 플레이어 공유 연참 배너 ===
