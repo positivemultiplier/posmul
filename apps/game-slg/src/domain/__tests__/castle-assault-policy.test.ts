@@ -1,6 +1,7 @@
 import type { GeneralEntity, PlayerEntity, SquadEntity } from "../entities/game-models";
 import {
   buildEnemyCastleDefenseOrder,
+  buildServerCastleFallMutationPlan,
   calculateEnemyCastleFallRewards,
   calculateEnemyCastleMaxDurability,
   calculateInnerCastleGarrisonTroops,
@@ -306,5 +307,41 @@ describe("상대 성 공격 4단계 공식 (castle-assault-policy)", () => {
     expect(briefingCav.recommendsSiegeUnit).toBe(true);
     expect(briefingSiege.recommendsSiegeUnit).toBe(false);
     expect(briefingSiege.estimatedStage3SquadCount).toBe(5);
+  });
+
+  test("서버 주성 함락 영속화 계획(buildServerCastleFallMutationPlan)이 2×2 함락·유배·보호막·전리품을 일관 산출한다", () => {
+    const defender = makePlayer({ id: "p-def", nickname: "원소", homeQ: 10, homeR: 10 });
+    const tiles = [
+      { q: 10, r: 10, terrain: "PLAIN" as const, ownerPlayerId: "p-def", cityId: null },
+      { q: 11, r: 10, terrain: "PLAIN" as const, ownerPlayerId: "p-def", cityId: null },
+      { q: 10, r: 11, terrain: "PLAIN" as const, ownerPlayerId: "p-def", cityId: null },
+      { q: 11, r: 11, terrain: "PLAIN" as const, ownerPlayerId: "p-def", cityId: null },
+      // 외곽 안전 유배지 2×2
+      { q: 30, r: 30, terrain: "PLAIN" as const, ownerPlayerId: null, cityId: null },
+      { q: 31, r: 30, terrain: "PLAIN" as const, ownerPlayerId: null, cityId: null },
+      { q: 30, r: 31, terrain: "PLAIN" as const, ownerPlayerId: null, cityId: null },
+      { q: 31, r: 31, terrain: "PLAIN" as const, ownerPlayerId: null, cityId: null },
+    ];
+    const nowMs = Date.UTC(2026, 11, 28, 9, 0, 0);
+
+    const plan = buildServerCastleFallMutationPlan({
+      defender,
+      attackerPlayerId: "p-atk",
+      attackerAllianceId: "ally-shu",
+      tiles,
+      cities: [],
+      players: [
+        { id: "p-def", homeQ: 10, homeR: 10 },
+        { id: "p-atk", homeQ: 14, homeR: 10 },
+      ],
+      nowMs,
+    });
+
+    expect(plan.fallenFootprintCoords).toHaveLength(4);
+    expect(plan.exilePlan.status).toBe("CAPTIVE_AND_EXILED");
+    expect(plan.exilePlan.exileCoord).toEqual({ q: 30, r: 30 });
+    expect(plan.exileFootprintCoords).toHaveLength(4);
+    expect(plan.fallRewards.merit).toBeGreaterThan(0);
+    expect(plan.reportSummarySuffix).toContain("[주성 함락]");
   });
 });

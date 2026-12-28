@@ -32,9 +32,11 @@ import type { IDonationBridgePort, IPredictionBridgePort } from "@/domain/ports/
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import {
   buildEnemyCastleDefenseOrder,
+  buildServerCastleFallMutationPlan,
   executeEnemyCastleAssaultSequence,
   findEnemyHomeCastleAtCoord,
 } from "@/domain/services/castle-assault-policy";
+import { addResourceRespectingCap } from "@/domain/services/resource-sync.service";
 import { selectNewPlayerSpawnCoord } from "@/domain/services/new-player-spawn-policy";
 import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter";
 import { calculateMarchMorale } from "@/domain/services/morale-and-wounded";
@@ -303,8 +305,110 @@ export class ResolvePendingEventsUseCase {
 
       if (!res.alreadyResolved) {
         resolvedMarches += 1;
-        // 일반 토지 점령 시 영지 상한을 넘겼다면 낮은 레벨 토지 1칸 자동 교체
-        if (res.captured && !tile.cityId) {
+
+        // 정통 SLG 서버 권위 상대 주성(2×2) 함락 · 낙함(포로) · 외곽 안전지대 유배 · 전리품 DB 영속화
+        if (enemyHomeCastle && battle.outcome === "VICTORY") {
+          const db = getGameAdminClient();
+          const [allTiles, allCities, allPlayers] = await Promise.all([
+            this.worldRepo.getTilesBySeason(seasonId),
+            this.worldRepo.getCitiesBySeason(seasonId),
+            this.worldRepo.getAllPlayersInSeason(seasonId),
+          ]);
+          const plan = buildServerCastleFallMutationPlan({
+            defender: enemyHomeCastle,
+            attackerPlayerId: march.playerId,
+            attackerAllianceId: atkPlayer?.allianceId ?? null,
+            tiles: allTiles,
+            cities: allCities,
+            players: allPlayers,
+            nowMs: now.getTime(),
+          });
+
+          // 1) 함락된 상대 주성 2×2 풋프린트 타일 소유권 공격자 이전
+          for (const pt of plan.fallenFootprintCoords) {
+            await db
+              .schema("vertical_game")
+              .from("hex_tiles")
+              .update({
+                owner_player_id: march.playerId,
+                owner_alliance_id: atkPlayer?.allianceId ?? null,
+                captured_at: now.toISOString(),
+                updated_at: now.toISOString(),
+              })
+              .eq("season_id", seasonId)
+              .eq("q", pt.q)
+              .eq("r", pt.r)
+              .is("city_id", null);
+          }
+
+          // 2) 패배 군주 외곽 안전지대 유배 좌표 + 60분 재기 보호막 반영 및 유배 2×2 부지 귀속
+          if (plan.exilePlan.status === "CAPTIVE_AND_EXILED" && plan.exilePlan.exileCoord) {
+            await db
+              .schema("vertical_game")
+              .from("players")
+              .update({
+                home_q: plan.exilePlan.exileCoord.q,
+                home_r: plan.exilePlan.exileCoord.r,
+                newbie_shield_until: plan.exilePlan.exileShieldUntilIso,
+              })
+              .eq("id", enemyHomeCastle.id);
+
+            for (const pt of plan.exileFootprintCoords) {
+              await db
+                .schema("vertical_game")
+                .from("hex_tiles")
+                .update({
+                  owner_player_id: enemyHomeCastle.id,
+                  owner_alliance_id: enemyHomeCastle.allianceId,
+                  captured_at: now.toISOString(),
+                  updated_at: now.toISOString(),
+                })
+                .eq("season_id", seasonId)
+                .eq("q", pt.q)
+                .eq("r", pt.r)
+                .is("owner_player_id", null)
+                .is("city_id", null);
+            }
+          } else {
+            await db
+              .schema("vertical_game")
+              .from("players")
+              .update({
+                newbie_shield_until: plan.exilePlan.exileShieldUntilIso,
+              })
+              .eq("id", enemyHomeCastle.id);
+          }
+
+          // 3) 공격자 약탈 전리품(창고 상한 내) + 보너스 전공 영속화
+          if (atkPlayer) {
+            const cap = atkPlayer.storageCap;
+            await db
+              .schema("vertical_game")
+              .from("players")
+              .update({
+                food: addResourceRespectingCap(atkPlayer.resources.food, plan.fallRewards.food, cap).next,
+                wood: addResourceRespectingCap(atkPlayer.resources.wood, plan.fallRewards.wood, cap).next,
+                iron: addResourceRespectingCap(atkPlayer.resources.iron, plan.fallRewards.iron, cap).next,
+                stone: addResourceRespectingCap(atkPlayer.resources.stone, plan.fallRewards.stone, cap).next,
+                merit_points: (atkPlayer.meritPoints ?? 0) + plan.fallRewards.merit,
+              })
+              .eq("id", atkPlayer.id);
+          }
+
+          // 4) 전투 리포트 요약에 함락·유배·전리품 결과 기록
+          if (res.reportId) {
+            await db
+              .schema("vertical_game")
+              .from("battle_reports")
+              .update({
+                summary: `${battleWithCompare.summary}${plan.reportSummarySuffix}`,
+              })
+              .eq("id", res.reportId);
+          }
+        }
+
+        // 일반 토지 점령 시 영지 상한을 넘겼다면 낮은 레벨 토지 1칸 자동 교체 (주성 함락 시 방금 뺏은 2×2 부지 보호)
+        if (res.captured && !tile.cityId && !enemyHomeCastle) {
           await this.deepRepo.autoAbandonLowestTileIfFullAtomic({
             playerId: march.playerId,
             excludeQ: tile.q,

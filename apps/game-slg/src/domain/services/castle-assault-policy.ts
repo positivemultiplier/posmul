@@ -1,6 +1,8 @@
 import type {
   BattleOutcome,
+  CityEntity,
   GeneralEntity,
+  HexTileEntity,
   PlayerEntity,
   SquadEntity,
 } from "../entities/game-models";
@@ -9,6 +11,10 @@ import type { TroopType } from "../value-objects/troop-type";
 import { simulateBattleWithV3 } from "./combat-v3-battle-adapter";
 
 type BattleSimResult = ReturnType<typeof simulateBattleWithV3>;
+import {
+  resolveCastleFallAndExile,
+  type CastleFallExilePlan,
+} from "./castle-fall-exile-policy";
 import {
   findOccupyingHomeCastle,
   getMainCastleFootprintCoords,
@@ -734,5 +740,66 @@ export function getEnemyCastleAssaultBriefing(params: {
     estimatedHitsToFall,
     fallRewards,
     recommendsSiegeUnit: troopType !== "SIEGE" && estimatedHitsToFall >= 2,
+  };
+}
+
+export interface ServerCastleFallMutationPlan {
+  readonly fallenFootprintCoords: ReadonlyArray<{ readonly q: number; readonly r: number }>;
+  readonly exilePlan: CastleFallExilePlan;
+  readonly exileFootprintCoords: ReadonlyArray<{ readonly q: number; readonly r: number }>;
+  readonly fallRewards: {
+    readonly food: number;
+    readonly wood: number;
+    readonly iron: number;
+    readonly stone: number;
+    readonly merit: number;
+  };
+  readonly reportSummarySuffix: string;
+}
+
+/**
+ * 서버·게스트 공용 상대 주성(2×2) 함락 영속화 계획 SSOT
+ * - 함락 2×2 풋프린트 공격자 귀속 + 패배 군주 외곽 안전지대 유배 및 60분 보호막 + 약탈 전리품·전공
+ */
+export function buildServerCastleFallMutationPlan(params: {
+  readonly defender: Pick<PlayerEntity, "id" | "nickname" | "homeQ" | "homeR" | "buildings" | "aiTier">;
+  readonly attackerPlayerId: string;
+  readonly attackerAllianceId: string | null;
+  readonly tiles: ReadonlyArray<Pick<HexTileEntity, "q" | "r" | "terrain" | "ownerPlayerId" | "cityId">>;
+  readonly cities: ReadonlyArray<Pick<CityEntity, "centerQ" | "centerR">>;
+  readonly players: ReadonlyArray<Pick<PlayerEntity, "id" | "homeQ" | "homeR">>;
+  readonly nowMs: number;
+}): ServerCastleFallMutationPlan {
+  const { defender, attackerPlayerId, attackerAllianceId, tiles, cities, players, nowMs } = params;
+  const fallenFootprintCoords = getMainCastleFootprintCoords(defender.homeQ, defender.homeR);
+  const fallRewards = calculateEnemyCastleFallRewards(defender);
+  const exilePlan = resolveCastleFallAndExile({
+    defender: {
+      id: defender.id,
+      nickname: defender.nickname,
+      homeQ: defender.homeQ,
+      homeR: defender.homeR,
+      mainHallLevel: defender.buildings?.hall ?? 1,
+    },
+    attackerPlayerId,
+    attackerAllianceId,
+    tiles,
+    cities,
+    players,
+    nowMs,
+  });
+  const exileFootprintCoords =
+    exilePlan.status === "CAPTIVE_AND_EXILED" && exilePlan.exileCoord
+      ? getMainCastleFootprintCoords(exilePlan.exileCoord.q, exilePlan.exileCoord.r)
+      : [];
+
+  const reportSummarySuffix = ` | [주성 함락] ${exilePlan.summary} | 전리품 식/목+${fallRewards.food.toLocaleString()}·철+${fallRewards.iron.toLocaleString()}·석+${fallRewards.stone.toLocaleString()}·전공+${fallRewards.merit.toLocaleString()}`;
+
+  return {
+    fallenFootprintCoords,
+    exilePlan,
+    exileFootprintCoords,
+    fallRewards,
+    reportSummarySuffix,
   };
 }
