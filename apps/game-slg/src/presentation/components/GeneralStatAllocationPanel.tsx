@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Moon, RotateCcw, Sliders } from "lucide-react";
+import { Moon, RotateCcw, Sliders, Sparkles } from "lucide-react";
 import type { PlayerGeneralEntity } from "@/domain/entities/game-models";
 import {
   calculateAvailableStatPoints,
@@ -11,6 +11,7 @@ import {
   type AllocatedGeneralStats,
   type OfficialStatKey,
 } from "@/domain/services/cheongyeol-combat-depth";
+import { recommendGeneralStatAllocation } from "@/domain/services/general-stat-allocation-policy";
 import { soundEngine } from "../assets/sound-engine";
 
 const STORAGE_KEY = "posmul_slg_general_stat_alloc_v1";
@@ -41,7 +42,7 @@ interface GeneralStatAllocationPanelProps {
 }
 
 /**
- * 《삼국지: 천하결전》 무장 10레벨 자유 속성 분배(+10pt) + 야간/심야 전투 보호 상태 바
+ * 《삼국지: 천하결전》 무장 10레벨 자유 속성 분배(+1/+5/+10 + 원클릭 추천 자동 배분) + 야간/심야 전투 보호 상태 바
  */
 export function GeneralStatAllocationPanel({ commander }: GeneralStatAllocationPanelProps) {
   const [expanded, setExpanded] = useState(false);
@@ -54,6 +55,7 @@ export function GeneralStatAllocationPanel({ commander }: GeneralStatAllocationP
   const usedPoints = current.FORCE + current.INTELLIGENCE + current.COMMAND + current.INITIATIVE;
   const remainingPoints = Math.max(0, totalPoints - usedPoints);
   const bonus = evaluateAllocatedStatsBonus(current);
+  const recommendation = recommendGeneralStatAllocation(commander.general, totalPoints);
   const nightState = evaluateNightBattleProtection(new Date().getHours());
 
   const saveStats = (next: AllocatedGeneralStats) => {
@@ -74,6 +76,12 @@ export function GeneralStatAllocationPanel({ commander }: GeneralStatAllocationP
     saveStats({ ...current, [key]: Math.max(0, current[key] + delta) });
   };
 
+  const applyRecommended = () => {
+    if (totalPoints <= 0) return;
+    soundEngine.playClick();
+    saveStats(recommendation.recommendedAllocation);
+  };
+
   return (
     <div className="rounded-[3px] border border-[#4A5B6E]/65 bg-[#141B24]/95 p-2.5 text-[11px]">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -83,12 +91,20 @@ export function GeneralStatAllocationPanel({ commander }: GeneralStatAllocationP
             soundEngine.playClick();
             setExpanded((v) => !v);
           }}
-          className="flex items-center gap-1.5 font-black text-[#E8CFA0] hover:text-white"
+          className="flex flex-wrap items-center gap-1.5 font-black text-[#E8CFA0] hover:text-white"
         >
           <Sliders className="h-3.5 w-3.5 text-sky-300" />
           <span>
             무장 속성 분배 ({commander.general.name} · 잔여 {remainingPoints}/{totalPoints}pt)
           </span>
+          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
+            추천: {recommendation.primaryLabel}
+          </span>
+          {remainingPoints > 0 && (
+            <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-200">
+              +{remainingPoints}pt 미배분
+            </span>
+          )}
         </button>
         <div className="flex items-center gap-1.5 text-[9.5px]">
           <span
@@ -118,37 +134,83 @@ export function GeneralStatAllocationPanel({ commander }: GeneralStatAllocationP
 
       {expanded && (
         <div className="mt-2 space-y-2 border-t border-white/10 pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-400/25 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-100">
+            <span>
+              <Sparkles className="mr-1 inline h-3 w-3 text-amber-300" />
+              정석 가이드: <strong>{recommendation.rationale}</strong>
+            </span>
+            <button
+              type="button"
+              disabled={totalPoints <= 0}
+              onClick={applyRecommended}
+              className="flex items-center gap-1 rounded bg-amber-400 px-2 py-0.5 text-[10px] font-black text-stone-950 hover:bg-amber-300 disabled:opacity-40"
+            >
+              <Sparkles className="h-2.5 w-2.5" />
+              추천 자동 배분
+            </button>
+          </div>
+
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-            {STAT_META.map((s) => (
-              <div
-                key={s.key}
-                className="flex flex-col justify-between rounded border border-white/10 bg-[#10161E] p-1.5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-[#F3E2BA]">{s.label}</span>
-                  <span className="font-mono text-xs font-black text-amber-300">+{current[s.key]}</span>
+            {STAT_META.map((s) => {
+              const isPrimary = recommendation.primaryStat === s.key;
+              const isSecondary = recommendation.secondaryStat === s.key;
+              return (
+                <div
+                  key={s.key}
+                  className={`flex flex-col justify-between rounded border p-1.5 ${
+                    isPrimary
+                      ? "border-amber-400/70 bg-amber-950/25"
+                      : isSecondary
+                        ? "border-sky-400/45 bg-[#101824]"
+                        : "border-white/10 bg-[#10161E]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center gap-1">
+                      <span className="font-bold text-[#F3E2BA]">{s.label}</span>
+                      {isPrimary && (
+                        <span className="rounded bg-amber-400/25 px-1 text-[8.5px] font-black text-amber-200">
+                          추천
+                        </span>
+                      )}
+                      {isSecondary && (
+                        <span className="rounded bg-sky-400/20 px-1 text-[8.5px] font-bold text-sky-200">
+                          보조
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono text-xs font-black text-amber-300">+{current[s.key]}</span>
+                  </div>
+                  <span className="text-[9px] text-slate-400">{s.tip}</span>
+                  <div className="mt-1.5 flex gap-1">
+                    <button
+                      type="button"
+                      disabled={remainingPoints < 1}
+                      onClick={() => addPoint(s.key, 1)}
+                      className="flex-1 rounded bg-slate-700/85 py-0.5 text-[9.5px] font-bold text-slate-100 hover:bg-slate-600 disabled:opacity-35"
+                    >
+                      +1
+                    </button>
+                    <button
+                      type="button"
+                      disabled={remainingPoints < 5}
+                      onClick={() => addPoint(s.key, 5)}
+                      className="flex-1 rounded bg-sky-900/75 py-0.5 text-[9.5px] font-bold text-sky-100 hover:bg-sky-800 disabled:opacity-35"
+                    >
+                      +5
+                    </button>
+                    <button
+                      type="button"
+                      disabled={remainingPoints < 10}
+                      onClick={() => addPoint(s.key, 10)}
+                      className="flex-1 rounded bg-amber-700/80 py-0.5 text-[9.5px] font-bold text-stone-950 hover:bg-amber-600 disabled:opacity-35"
+                    >
+                      +10
+                    </button>
+                  </div>
                 </div>
-                <span className="text-[9px] text-slate-400">{s.tip}</span>
-                <div className="mt-1.5 flex gap-1">
-                  <button
-                    type="button"
-                    disabled={remainingPoints < 5}
-                    onClick={() => addPoint(s.key, 5)}
-                    className="flex-1 rounded bg-sky-900/75 py-0.5 text-[9.5px] font-bold text-sky-100 hover:bg-sky-800 disabled:opacity-35"
-                  >
-                    +5
-                  </button>
-                  <button
-                    type="button"
-                    disabled={remainingPoints < 10}
-                    onClick={() => addPoint(s.key, 10)}
-                    className="flex-1 rounded bg-amber-700/80 py-0.5 text-[9.5px] font-bold text-stone-950 hover:bg-amber-600 disabled:opacity-35"
-                  >
-                    +10
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-[9.5px] text-emerald-300">

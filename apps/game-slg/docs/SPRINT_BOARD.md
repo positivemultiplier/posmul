@@ -1,6 +1,6 @@
 # PosMul SLG 자율 개발 스튜디오 스프린트 보드 (`SPRINT_BOARD.md`)
 
-> 최종 갱신: 2026-12-28 · 라이브 URL: `https://game.posmul.com` · 테스트 기준: **79/79 suites · 389/389 tests PASS**
+> 최종 갱신: 2026-12-28 · 라이브 URL: `https://game.posmul.com` · 테스트 기준: **80/80 suites · 394/394 tests PASS**
 > **운영 방식**: 5-스킬 자율형 SLG 개발 스튜디오 (`posmul-slg-studio` 총괄 + `posmul-slg-division` 기획/레드팀 + `posmul-slg-art-pipeline` 아트 + `posmul-slg-engineering` 엔지니어링 + `posmul-slg-qa-release` QA/배포)
 
 ## 1. 최신 타일형 삼국지 SLG 벤치마크 기준 (2026)
@@ -34,7 +34,8 @@
 | `deploy-383` | `860a1dd7` | 월드맵 좌측 실시간 작전 HUD(`ActiveMarchesHud`) 동맹 집결 경보 통합(`alliance-rally-hud-policy.ts` SSOT: 만료 유령 차단 · 내 동맹/임박 순 정렬 · 실시간 `MM:SS` · 원클릭 좌표 점프 & 합류) |
 | `deploy-384` | `718e6447` | 원거리 자동 길작(연지 개척) 다단계 체력 완주 진단 SSOT(`auto-road-stamina-policy.ts`) 신설 및 `TileRoadAndReplaceNotice` · `TileInspectorSheet` 사전 경고 직결 |
 | `deploy-385` | `e980a629` | 6대 직업 전장 스킬 실시간 쿨타임·시전 가능 배지 SSOT(`profession-skill-hud-policy.ts`) 신설 및 `ProfessionAndStratagemBar` 1초 실시간 카운트다운 직결 |
-| `deploy-386` | `pending` | 개척 마일스톤 목표·보상 가시화 & 5장 완료 후 1→2→3존 패권 진행 배지 SSOT(`hegemony-milestone-policy.ts`) 신설 및 `SlgMilestoneHud` 직결 |
+| `deploy-386` | `64dc8f08` | 개척 마일스톤 목표·보상 가시화 & 5장 완료 후 1→2→3존 패권 진행 배지 SSOT(`hegemony-milestone-policy.ts`) 신설 및 `SlgMilestoneHud` 직결 |
+| `deploy-387` | `pending` | 무장 자유 속성 분배 추천 가이드 & 원클릭 자동 배분 SSOT(`general-stat-allocation-policy.ts`) 신설 및 `GeneralStatAllocationPanel` `+1` 사각지대 해소·추천 자동 배분 직결 |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 
