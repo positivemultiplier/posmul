@@ -81,6 +81,7 @@ import { soundEngine } from "../assets/sound-engine";
 import { getTerritoryStyle } from "../canvas/territory-palette";
 import type { CreateRallyInput } from "./ChronicleAndBossModal";
 import { TileBossCard } from "./TileBossCard";
+import { computeSupplyNetwork } from "@/domain/services/supply-network-policy";
 import { TileOwnedActionsPanel } from "./TileOwnedActionsPanel";
 import { TileBookmarkButton, TileRoadAndReplaceNotice, TileScoutCard } from "./TileScoutAndBookmarkBar";
 
@@ -1986,6 +1987,13 @@ export function TileInspectorSheet({
           onConvertTileToRoad={onConvertTileToRoad}
           onCancelTileRoad={onCancelTileRoad}
           onAbandonTile={onAbandonTile}
+          isSupplyIsolated={Boolean(
+            allTiles &&
+              myPlayer &&
+              computeSupplyNetwork({ tiles: allTiles, player: myPlayer }).isolatedKeys.has(
+                `${tile.q},${tile.r}`
+              )
+          )}
         />
       )}
     </div>

@@ -11,6 +11,7 @@ import type {
   WorldKillStreakEntity,
 } from "@/domain/entities/game-models";
 import { classifyChokepointTile } from "@/domain/services/strategic-terrain-policy";
+import { computeSupplyNetwork } from "@/domain/services/supply-network-policy";
 import type { AiBattlefieldRole } from "@/domain/services/ai-ambient-battlefield.service";
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import { getCheonhaS1Gates } from "@/domain/services/cheonha-s1-world.service";
@@ -2062,50 +2063,102 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     }
   }
 
-  // === PASS 4-D: 방금 점령한 타일 면전(전쟁보호) 방패 + 카운트다운 (llr104/BuildTipsLogic.ts + sanguo-slg LOD 패턴) ===
+  // === PASS 4-D: 방금 점령한 타일 면전(전쟁보호) 방패 + 점령 파동 + 실제 BFS 보급선 차단 경고 ===
   if (!isStrategic && !isWorldAtlas) {
+    const meForSupply = myPlayerId ? playersById.get(myPlayerId) ?? null : null;
+    const supplyNet = meForSupply
+      ? computeSupplyNetwork({ tiles, player: meForSupply, cities })
+      : null;
+
     ctx.save();
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.lineJoin = "round";
     for (const tile of tiles) {
-      if (!tile.protectedUntil || !tile.ownerPlayerId) continue;
+      if (!tile.ownerPlayerId) continue;
+      const tileKey = `${tile.q},${tile.r}`;
       const remMs = getTileProtectionRemainingMs(tile.protectedUntil, nowMs);
-      if (remMs <= 0) continue;
+      const isIsolated = Boolean(supplyNet && supplyNet.isolatedKeys.has(tileKey));
+      if (remMs <= 0 && !isIsolated) continue;
+
       const { x, y } = new HexCoord(tile.q, tile.r).toPixel(HEX_SIZE);
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
-      const isMineTile = tile.ownerPlayerId === myPlayerId;
-      const pulse = 0.5 + 0.5 * Math.sin(nowMs / 360);
-      const shieldX = x + HEX_SIZE * 0.34;
-      const shieldY = y + HEX_SIZE * 0.14;
+      // 1) 실제 BFS 보급선 차단(고립) 경고: 붉은 점선 내부 마름모 + '보급단절' 마이크로 배지 (sanguo-slg supply.go 이식)
+      if (isIsolated) {
+        const warnPulse = 0.5 + 0.5 * Math.sin(nowMs / 240);
+        const isoVerts = getHexVertices(x, y, HEX_SIZE * 0.78);
+        ctx.save();
+        ctx.strokeStyle = `rgba(248, 113, 113, ${(0.45 + warnPulse * 0.45).toFixed(2)})`;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        isoVerts.forEach((v, idx) => {
+          if (idx === 0) ctx.moveTo(v.x, v.y);
+          else ctx.lineTo(v.x, v.y);
+        });
+        ctx.closePath();
+        ctx.stroke();
+        ctx.setLineDash([]);
 
-      // 소형 면전 방패 배지 (내 영토: 청록/금, 타 세력: 은빛)
-      ctx.fillStyle = isMineTile ? "rgba(6, 78, 59, 0.92)" : "rgba(30, 41, 59, 0.88)";
-      ctx.strokeStyle = isMineTile
-        ? `rgba(110, 231, 183, ${(0.72 + pulse * 0.25).toFixed(2)})`
-        : "rgba(148, 163, 184, 0.82)";
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(shieldX, shieldY - 6);
-      ctx.lineTo(shieldX + 5.5, shieldY - 3.6);
-      ctx.lineTo(shieldX + 4.4, shieldY + 3.2);
-      ctx.lineTo(shieldX, shieldY + 6.4);
-      ctx.lineTo(shieldX - 4.4, shieldY + 3.2);
-      ctx.lineTo(shieldX - 5.5, shieldY - 3.6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+        ctx.font = "900 8px sans-serif";
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = "rgba(15, 6, 6, 0.95)";
+        ctx.strokeText("보급단절", x, y + HEX_SIZE * 0.24);
+        ctx.fillStyle = "#FCA5A5";
+        ctx.fillText("보급단절", x, y + HEX_SIZE * 0.24);
+        ctx.restore();
+      }
 
-      // 내 영토 면전은 1초 단위 카운트다운 표시
-      if (isMineTile) {
-        const protTxt = formatCountdownMMSS(remMs);
-        ctx.font = "bold 8px monospace";
-        ctx.lineWidth = 2.4;
-        ctx.strokeStyle = "rgba(6, 10, 16, 0.94)";
-        ctx.strokeText(protTxt, shieldX, shieldY + 12.5);
-        ctx.fillStyle = "#A7F3D0";
-        ctx.fillText(protTxt, shieldX, shieldY + 12.5);
+      // 2) 방금 점령한 타일 면전(전쟁보호) 방패 + 점령 확장 파동
+      if (remMs > 0) {
+        const isMineTile = tile.ownerPlayerId === myPlayerId;
+        const pulse = 0.5 + 0.5 * Math.sin(nowMs / 360);
+        const shieldX = x + HEX_SIZE * 0.34;
+        const shieldY = y + HEX_SIZE * 0.14;
+
+        // 내 영토 점령 직후 은은한 황금·청록 영토 확장 파동 링
+        if (isMineTile) {
+          const rippleP = (nowMs / 1800) % 1;
+          const rVerts = getHexVertices(x, y, HEX_SIZE * (0.72 + rippleP * 0.34));
+          ctx.save();
+          ctx.strokeStyle = `rgba(52, 211, 153, ${((1 - rippleP) * 0.55).toFixed(2)})`;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          rVerts.forEach((v, idx) => {
+            if (idx === 0) ctx.moveTo(v.x, v.y);
+            else ctx.lineTo(v.x, v.y);
+          });
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.fillStyle = isMineTile ? "rgba(6, 78, 59, 0.92)" : "rgba(30, 41, 59, 0.88)";
+        ctx.strokeStyle = isMineTile
+          ? `rgba(110, 231, 183, ${(0.72 + pulse * 0.25).toFixed(2)})`
+          : "rgba(148, 163, 184, 0.82)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(shieldX, shieldY - 6);
+        ctx.lineTo(shieldX + 5.5, shieldY - 3.6);
+        ctx.lineTo(shieldX + 4.4, shieldY + 3.2);
+        ctx.lineTo(shieldX, shieldY + 6.4);
+        ctx.lineTo(shieldX - 4.4, shieldY + 3.2);
+        ctx.lineTo(shieldX - 5.5, shieldY - 3.6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        if (isMineTile) {
+          const protTxt = formatCountdownMMSS(remMs);
+          ctx.font = "bold 8px monospace";
+          ctx.lineWidth = 2.4;
+          ctx.strokeStyle = "rgba(6, 10, 16, 0.94)";
+          ctx.strokeText(protTxt, shieldX, shieldY + 12.5);
+          ctx.fillStyle = "#A7F3D0";
+          ctx.fillText(protTxt, shieldX, shieldY + 12.5);
+        }
       }
     }
     ctx.restore();

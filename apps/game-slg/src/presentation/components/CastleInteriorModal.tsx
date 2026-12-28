@@ -517,21 +517,30 @@ export function CastleInteriorModal({
                   setSelectedPanoramaPlotId(null);
                   setSelectedKey(b.key);
                 }}
-                className={`group absolute -translate-x-1/2 -translate-y-1/2 rounded-[4px] border px-3 py-1.5 text-xs font-black shadow-[0_6px_20px_rgba(0,0,0,0.72)] backdrop-blur-md transition-all ${
+                className={`group absolute -translate-x-1/2 -translate-y-1/2 rounded-[3px] border-2 px-3 py-1.5 text-xs font-black transition-all ${
                   isSelected
-                    ? "tactics-btn-gold scale-110 border-[#FFF3C4] ring-2 ring-[#FACC15]/70"
+                    ? "scale-110 border-[#FFEBBA] bg-gradient-to-b from-[#4A2B12] via-[#2B170A] to-[#1A0D06] shadow-[0_0_22px_rgba(250,204,21,0.55)] ring-2 ring-[#FACC15]/75"
                     : isUpgradingThis
-                      ? "border-amber-400 bg-amber-950/92 text-amber-100"
-                      : "border-[#DFC186]/75 bg-[#121822]/88 text-[#FFF7E2] hover:scale-105 hover:border-[#FACC15]"
+                      ? "border-amber-400 bg-gradient-to-b from-[#3B230B]/95 to-[#1D1105]/95 shadow-[0_6px_20px_rgba(0,0,0,0.82)]"
+                      : "border-[#B9853B]/90 bg-gradient-to-b from-[#2F1C0E]/95 via-[#1C1008]/95 to-[#120A05]/95 shadow-[0_8px_22px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,235,186,0.28)] hover:scale-105 hover:border-[#FFEBBA]"
                 } ${canUp && !isSelected ? "animate-castle-hotspot-pulse" : ""}`}
               >
+                {/* 주금(鑄金) 현판 사방 황동 리벳 장식 (sanguo-slg MainCityPlaqueLabels 스타일) */}
+                <span className="pointer-events-none absolute left-1 top-1 h-1 w-1 rounded-full bg-[#E5B869]/85" />
+                <span className="pointer-events-none absolute right-1 top-1 h-1 w-1 rounded-full bg-[#E5B869]/85" />
+                <span className="pointer-events-none absolute bottom-1 left-1 h-1 w-1 rounded-full bg-[#A8712A]/85" />
+                <span className="pointer-events-none absolute bottom-1 right-1 h-1 w-1 rounded-full bg-[#A8712A]/85" />
                 <span className="flex items-center gap-1.5 whitespace-nowrap">
-                  <span>{b.shortName}</span>
-                  <span className={`rounded px-1.5 py-px font-mono text-[10.5px] ${isSelected ? "bg-black/25 text-slate-950" : "bg-[#2B2418] text-[#F0D395]"}`}>
+                  <span
+                    className="bg-gradient-to-b from-[#FFEBBA] via-[#E8BE6E] to-[#BE8232] bg-clip-text font-serif tracking-wide text-transparent drop-shadow-[0_1.5px_1.5px_rgba(18,9,3,0.98)]"
+                  >
+                    {b.shortName}
+                  </span>
+                  <span className="rounded border border-[#B9853B]/60 bg-[#120A05]/85 px-1.5 py-px font-mono text-[10px] font-bold text-[#F5D692]">
                     Lv.{lv}
                   </span>
                   {canUp && (
-                    <ArrowUp className={`h-3.5 w-3.5 ${isSelected ? "text-slate-950" : "text-emerald-300"}`} />
+                    <ArrowUp className="h-3.5 w-3.5 text-emerald-300 drop-shadow-[0_0_6px_rgba(52,211,153,0.75)]" />
                   )}
                   {isUpgradingThis && (
                     <span className="font-mono text-[10px] text-amber-300">{activeUpgradeRemSec}s</span>

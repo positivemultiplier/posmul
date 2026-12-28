@@ -45,6 +45,8 @@ interface TileOwnedActionsPanelProps {
   readonly onConvertTileToRoad?: (q: number, r: number) => void;
   readonly onCancelTileRoad?: (q: number, r: number) => void;
   readonly onAbandonTile: (q: number, r: number) => void;
+  /** 실제 BFS 보급선 차단 여부 (sanguo-slg supply.go 이식) */
+  readonly isSupplyIsolated?: boolean;
 }
 
 /**
@@ -75,14 +77,38 @@ export function TileOwnedActionsPanel({
   onConvertTileToRoad,
   onCancelTileRoad,
   onAbandonTile,
+  isSupplyIsolated = false,
 }: TileOwnedActionsPanelProps) {
   const tileKey = `${tile.q},${tile.r}`;
   const [confirmAbandonKey, setConfirmAbandonKey] = useState<string | null>(null);
   const isConfirmingAbandon = confirmAbandonKey === tileKey;
   const hasActiveSquadTroops = Boolean(activeSquad && activeSquad.troopsCount > 0);
+  const protRemainMs = tile.protectedUntil
+    ? Math.max(0, new Date(tile.protectedUntil).getTime() - Date.now())
+    : 0;
+  const protMin = Math.floor(Math.ceil(protRemainMs / 1000) / 60);
+  const protSec = Math.ceil(protRemainMs / 1000) % 60;
 
   return (
     <div className="mt-2.5 space-y-2 border-t border-[#4A5B6E]/45 pt-2.5">
+      {/* llr104 면전 보호 + sanguo-slg 보급선 연결 상태 배지 바 */}
+      <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
+        <span
+          className={`rounded border px-2 py-0.5 ${
+            isSupplyIsolated
+              ? "border-rose-400/70 bg-rose-950/75 text-rose-200"
+              : "border-emerald-400/55 bg-emerald-950/65 text-emerald-200"
+          }`}
+        >
+          {isSupplyIsolated ? "⚠️ 보급선 차단 (고립 · 전투력 -20%)" : "🔗 보급선 연결 (정상)"}
+        </span>
+        {protRemainMs > 0 && (
+          <span className="rounded border border-teal-400/60 bg-teal-950/70 px-2 py-0.5 font-mono text-teal-200">
+            🛡️ 면전 보호 {String(protMin).padStart(2, "0")}:{String(protSec).padStart(2, "0")}
+          </span>
+        )}
+      </div>
+
       {dispatchableSquads.length > 0 && (
         <select
           value={activeSquad?.id ?? ""}
