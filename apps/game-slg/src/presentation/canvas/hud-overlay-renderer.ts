@@ -968,15 +968,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         ctx.save();
         ctx.globalAlpha = zoomLod.propDetailAlpha;
         if (homeImg) {
-          // AI 주성(square-world-structures-2d.ts)과 동일한 2:1 접지 그림자 적용
-          ctx.save();
-          ctx.globalAlpha = zoomLod.propDetailAlpha * 0.24;
-          ctx.fillStyle = "#0F172A";
-          ctx.beginPath();
-          ctx.ellipse(hx + 3, hy + HEX_SIZE * 0.34, HEX_SIZE * 0.72, HEX_SIZE * 0.36, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-
+          // 내 주성: 붕 뜨는 타원 그림자 제거 → 2:1 석조 기단 위 직접 안착
           ctx.drawImage(
             homeImg,
             hx - drawSize / 2,

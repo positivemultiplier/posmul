@@ -348,15 +348,7 @@ export function renderWorldStructures2D(params: {
 
     ctx.globalAlpha = structAlpha;
     if (homeImg && hasHomeImg) {
-      // 2×2 AI 주성 하단 접지 그림자
-      ctx.save();
-      ctx.globalAlpha = structAlpha * 0.24;
-      ctx.fillStyle = "#0F172A";
-      ctx.beginPath();
-      ctx.ellipse(cx + 3, cy + TILE_H * 0.34, TILE_W * 0.72, TILE_H * 0.36, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
+      // 2×2 AI 주성: 붕 뜨는 타원 그림자 제거 → 2:1 석조 기단 위 직접 안착
       drawAnchoredSprite2D({
         ctx,
         img: homeImg,
@@ -399,15 +391,7 @@ export function renderWorldStructures2D(params: {
         : bt === "WATCHTOWER"
           ? 0.94 * LOW_PROFILE_FILL_RATIO
           : 0.62;
-    // 야전 축성물 하단 2:1 접지 그림자 (자원 프롭과 일관된 착지감)
-    ctx.save();
-    ctx.globalAlpha = structAlpha * 0.24;
-    ctx.fillStyle = "#0F172A";
-    ctx.beginPath();
-    ctx.ellipse(x + 2, y + TILE_H * 0.14, TILE_W * span * 0.34, TILE_H * span * 0.17, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
+    // 야전 축성물: 붕 뜨는 타원 그림자 제거 → 2:1 바닥 직접 안착
     drawAnchoredSprite2D({
       ctx,
       img,

@@ -183,8 +183,9 @@ export class SquareWorld2DEngine {
   } | null {
     const terrain: TerrainType = tile.terrain;
     const lv = Math.max(1, Math.min(10, tile.resourceLevel || 1));
-    const widthMult = RESOURCE_SCALE_BY_LEVEL[lv] ?? 0.74;
-    const groundOffsetRatio = lv <= 3 ? 0.22 : lv <= 6 ? 0.30 : 0.38;
+    const widthMult = Math.max(0.88, RESOURCE_SCALE_BY_LEVEL[lv] ?? 0.92);
+    // 2:1 다이아몬드 바닥 정밀 정착 (붕 떠 보이는 오프셋 제거 → 남쪽 꼭짓점 0.49 밀착)
+    const groundOffsetRatio = 0.49;
 
     const pickTier = (
       t1?: HTMLImageElement,
@@ -473,12 +474,7 @@ export class SquareWorld2DEngine {
         const prop = this.resolveProp(tile, riverKeySet);
         if (!prop) continue;
         const hash = Math.abs(tile.q * 31 + tile.r * 17);
-        const shadowRx = TILE_W * prop.widthMult * 0.28;
-        const shadowRy = shadowRx * 0.46;
-        ctx.fillStyle = "rgba(10, 16, 12, 0.24)";
-        ctx.beginPath();
-        ctx.ellipse(x, y + TILE_H * (prop.groundOffsetRatio * 0.68), shadowRx, shadowRy, 0, 0, Math.PI * 2);
-        ctx.fill();
+        // 자원지·산맥 하단 붕 뜨는 타원 그림자 제거 → 2:1 타일 바닥에 직접 안착
         drawAnchoredSprite2D({
           ctx,
           img: prop.img,
