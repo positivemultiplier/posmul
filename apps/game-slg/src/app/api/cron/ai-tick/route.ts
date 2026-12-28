@@ -44,7 +44,7 @@ async function runAiTick(request: Request): Promise<NextResponse> {
   const { data: season, error: seasonErr } = await db
     .schema("vertical_game")
     .from("seasons")
-    .select("id, code, speed_multiplier, is_test_sandbox, active_user_override")
+    .select("id, code, map_size, speed_multiplier, is_test_sandbox, active_user_override")
     .eq("status", "ACTIVE")
     .order("created_at", { ascending: false })
     .limit(1)
@@ -165,10 +165,11 @@ async function runAiTick(request: Request): Promise<NextResponse> {
     const maxTilesForFaction = faction.tier === "L2_WARLORD" ? 14 : 24;
 
     if (ownedTiles && ownedTiles.length > 0 && tileCount < maxTilesForFaction) {
+      const mapSize = Math.max(40, Number(season.map_size ?? 120));
       const anchor = ownedTiles[Math.floor(Math.random() * ownedTiles.length)];
       if (anchor) {
         const candidates = HEX_DIRS.map(([dq, dr]) => ({ q: anchor.q + dq, r: anchor.r + dr })).filter(
-          (c) => c.q >= 0 && c.q < 40 && c.r >= 0 && c.r < 40
+          (c) => c.q >= 0 && c.q < mapSize && c.r >= 0 && c.r < mapSize
         );
         for (const cand of candidates) {
           const { data: tile } = await db
@@ -186,7 +187,8 @@ async function runAiTick(request: Request): Promise<NextResponse> {
             row.owner_player_id === null &&
             row.terrain !== "MOUNTAIN" &&
             row.terrain !== "RIVER" &&
-            row.terrain !== "CITY"
+            row.terrain !== "CITY" &&
+            row.terrain !== "PASS"
           ) {
             await db
               .schema("vertical_game")

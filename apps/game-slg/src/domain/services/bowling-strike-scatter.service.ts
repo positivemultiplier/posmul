@@ -105,7 +105,7 @@ export function generateSurroundingForwardCamps(params: {
   readonly tiles?: ReadonlyArray<Pick<HexTileEntity, "q" | "r" | "terrain" | "cityId">>;
 }): ReadonlyArray<ForwardCampNode> {
   const count = Math.max(5, Math.min(9, params.count ?? 9));
-  const mapSize = params.mapSize ?? 40;
+  const mapSize = params.mapSize ?? 120;
   const centerPx = new HexCoord(params.centerQ, params.centerR).toPixel(44);
   const usedKeys = new Set<string>([`${params.centerQ},${params.centerR}`]);
   const tileMap = params.tiles

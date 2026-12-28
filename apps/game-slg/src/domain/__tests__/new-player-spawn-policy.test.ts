@@ -5,6 +5,8 @@ import {
   selectNewPlayerSpawnCoord,
 } from "../services/new-player-spawn-policy";
 import { CHEONHA_FACTION_SPAWN_COORDS, CHEONHA_MAP_SIZE } from "../services/cheonha-s1-world.service";
+import { generateSurroundingForwardCamps } from "../services/bowling-strike-scatter.service";
+import { getProvinceForCoord } from "../services/map-footprint-policy";
 import { resolveProvinceZoneAtCoord } from "../services/s1-province-map";
 import type { TerrainType } from "../entities/game-models";
 
@@ -138,5 +140,11 @@ describe("new-player-spawn-policy (신규 유저 1존 출생주 2×2 주성 배�
     expect(formatNewbieShieldRemaining(activeHour, nowMs)).toBe("5시간");
     expect(isPlayerUnderNewbieShield(expired, nowMs)).toBe(false);
     expect(formatNewbieShieldRemaining(expired, nowMs)).toBeNull();
+  });
+
+  test("120×120 월드맵 중앙 낙양(60,60)에서 전방 막사 9개 및 주(SILI) 판정이 40×40 잘림 없이 동작한다", () => {
+    const camps = generateSurroundingForwardCamps({ centerQ: 60, centerR: 60, count: 9 });
+    expect(camps.length).toBe(9);
+    expect(getProvinceForCoord(60, 60).code).toBe("SILI");
   });
 });

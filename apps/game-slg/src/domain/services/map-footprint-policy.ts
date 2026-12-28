@@ -175,7 +175,7 @@ export function isFriendlyAdjacentToCityFootprint(
 }
 
 /** 주어진 좌표가 속한 9개 주(州) 판별 (최근접 주 중심 보로노이 구획) */
-export function getProvinceForCoord(q: number, r: number, mapSize = 40): ProvinceSpec {
+export function getProvinceForCoord(q: number, r: number, mapSize = 120): ProvinceSpec {
   const safeSize = Math.max(10, mapSize);
   const nq = q / safeSize;
   const nr = r / safeSize;

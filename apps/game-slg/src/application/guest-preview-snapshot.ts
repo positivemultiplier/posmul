@@ -340,7 +340,7 @@ export function applyGuestPreviewSnapshot(snapshot: WorldSnapshotDto): WorldSnap
     lastExpeditionAt: null,
     tacticPoints: 2400,
     lastSyncedAt: nowIso,
-    newbieShieldUntil: nowIso,
+    newbieShieldUntil: new Date(Date.now() + 60 * 60_000).toISOString(),
   };
 
   const roster27 = ensureSeason1Roster27(snapshot.allGenerals);
