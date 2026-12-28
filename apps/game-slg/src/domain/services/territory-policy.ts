@@ -4,6 +4,7 @@ import { TROOP_SPEED_FACTOR, type TroopType } from "../value-objects/troop-type"
 import {
   calculateLoopMarchDurationSeconds,
   calculateLoopStaminaCost,
+  PLAYER_LOOP_NUMBERS,
 } from "./player-loop-config";
 
 /** 통행 가능 지형 여부 (산맥·강은 장애물, 관문·성채·자원지는 통행 가능) */
@@ -116,7 +117,10 @@ export function validateMarchTarget(params: {
     distanceTiles: Math.max(1, Math.round(distanceTiles)),
     includeBattle: true,
   });
-  const staminaCost = nightActive ? baseStamina * 2 : baseStamina;
+  const staminaCost = Math.min(
+    PLAYER_LOOP_NUMBERS.MAX_STAMINA,
+    nightActive ? baseStamina * 2 : baseStamina
+  );
 
   return { ok: true, staminaCost };
 }

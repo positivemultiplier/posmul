@@ -15,6 +15,7 @@ import { HexCoord } from "../value-objects/hex-coord";
 import {
   calculateLoopStaminaCost,
   calculateUnifiedMarchDurationSeconds,
+  PLAYER_LOOP_NUMBERS,
 } from "./player-loop-config";
 
 export const MAX_COMMAND_QUEUE_LENGTH = 3;
@@ -145,7 +146,7 @@ export function calculateQueueStepStaminaCost(
     commandType === "MINE" ||
     commandType === "MOBILIZE";
   return Math.min(
-    35,
+    PLAYER_LOOP_NUMBERS.MAX_MARCH_STAMINA_COST,
     calculateLoopStaminaCost({
       distanceTiles: Math.max(1, Math.round(distanceTiles)),
       includeBattle: !isNonCombat,

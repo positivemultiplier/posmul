@@ -14,10 +14,12 @@ export const PLAYER_LOOP_NUMBERS = {
   MARCH_SEC_PER_TILE_ROAD: 5,
   MARCH_SEC_PER_TILE_DEFEAT_RETURN: 6,
 
-  // 2. 체력 (최대 100 통일 · 전방 막사 회복 분당 30 통일 · 모든 정비 최대 90초 상한)
+  // 2. 체력 (최대 100 통일 · 전방 막사 회복 분당 30 통일 · 원거리 출진 상한 35로 100/100 불가 현상 원천 차단)
   MAX_STAMINA: 100,
   STAMINA_COST_PER_TILE: 2,
   STAMINA_COST_PER_BATTLE: 15,
+  MAX_MARCH_STAMINA_COST: 35,
+  MAX_MOVE_STAMINA_COST: 20,
   BARRACKS_STAMINA_RECOVERY_PER_MIN: 30,
   MAX_PREP_WAIT_SECONDS: 90,
 
@@ -225,14 +227,18 @@ export function formatMarchSecondsLabel(sec: number): string {
   return Number.isInteger(rounded) ? `${rounded}초` : `${rounded.toFixed(1)}초`;
 }
 
-/** 행군 + 전투 체력 소모 산출 (100 기준: 타일당 2 + 전투당 15) */
+/** 행군 + 전투 체력 소모 산출 (100 기준: 타일당 2 + 전투당 15 · 원거리 상한 35 / 비전투 이동 상한 20) */
 export function calculateLoopStaminaCost(params: {
   readonly distanceTiles: number;
   readonly includeBattle?: boolean;
 }): number {
   const dist = Math.max(0, Math.round(params.distanceTiles));
-  const battleCost = params.includeBattle === false ? 0 : PLAYER_LOOP_NUMBERS.STAMINA_COST_PER_BATTLE;
-  return dist * PLAYER_LOOP_NUMBERS.STAMINA_COST_PER_TILE + battleCost;
+  const isBattle = params.includeBattle !== false;
+  const battleCost = isBattle ? PLAYER_LOOP_NUMBERS.STAMINA_COST_PER_BATTLE : 0;
+  const cap = isBattle
+    ? PLAYER_LOOP_NUMBERS.MAX_MARCH_STAMINA_COST
+    : PLAYER_LOOP_NUMBERS.MAX_MOVE_STAMINA_COST;
+  return Math.min(cap, dist * PLAYER_LOOP_NUMBERS.STAMINA_COST_PER_TILE + battleCost);
 }
 
 /** 막사 체력 회복 시간(초) 산출 (전방 막사 분당 30 회복 = 1체력당 2초, 상한 90초) */
