@@ -36,8 +36,10 @@ import {
 import {
   calculateInnerCastleGarrisonTroops,
   getEnemyCastleAssaultBriefing,
+  getSiegeDamageMultiplierForTroopType,
   isFriendlyAdjacentToMainCastleFootprint,
 } from "@/domain/services/castle-assault-policy";
+import { evaluateNightBattleProtection } from "@/domain/services/cheongyeol-combat-depth";
 import {
   evaluateMainCastleEligibility,
   getMainCastleFootprintCoords,
@@ -692,26 +694,42 @@ export function TileInspectorSheet({
               </span>
             )}
           </p>
-          {city && (
-            <div className="mt-1.5 space-y-1 rounded-[2px] border border-amber-400/40 bg-[#141A24]/90 px-2.5 py-1.5 text-[10.5px]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-amber-200">
-                  {city.garrisonPower > 0 ? "⚔️ 1단계: 성채 수비군 격파" : "🧱 2단계: 성벽 내구도 공성"}
-                </span>
-                <span className="font-mono font-bold text-[#F0D395]">
-                  내구 {city.currentDurability.toLocaleString()} / {city.maxDurability.toLocaleString()}
-                </span>
+          {city && (() => {
+            const nightState = evaluateNightBattleProtection(new Date().getHours());
+            const siegeMult = activeSquad ? getSiegeDamageMultiplierForTroopType(activeSquad.troopType) : 1.0;
+            return (
+              <div className="mt-1.5 space-y-1 rounded-[2px] border border-amber-400/40 bg-[#141A24]/90 px-2.5 py-1.5 text-[10.5px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-amber-200">
+                    {city.garrisonPower > 0 ? "⚔️ 1단계: 성채 수비군 격파" : "🧱 2단계: 성벽 내구도 공성"}
+                  </span>
+                  <span className="font-mono font-bold text-[#F0D395]">
+                    내구 {city.currentDurability.toLocaleString()} / {city.maxDurability.toLocaleString()}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className={`h-full transition-all ${city.garrisonPower > 0 ? "bg-amber-400" : "bg-rose-400"}`}
+                    style={{
+                      width: `${Math.min(100, Math.max(0, Math.round((city.currentDurability / Math.max(1, city.maxDurability)) * 100)))}%`,
+                    }}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[9.5px]">
+                  <span className={`font-bold ${activeSquad?.troopType === "SIEGE" ? "text-emerald-300" : "text-amber-200/90"}`}>
+                    철거 배율 {siegeMult.toFixed(2)}×{activeSquad && activeSquad.troopType !== "SIEGE" ? " (공성기 2.4× 추천)" : ""}
+                  </span>
+                  {nightState.phase !== "DAYTIME" && (
+                    <span className="rounded border border-indigo-400/55 bg-indigo-950/75 px-1.5 py-0.5 font-bold text-indigo-200">
+                      {nightState.phase === "DEEP_NIGHT"
+                        ? "🌙 심야 보호 · 체력×2 · 수비+25%"
+                        : "🌆 야간 경계 · 체력×1.5 · 수비+10%"}
+                    </span>
+                  )}
+                </div>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className={`h-full transition-all ${city.garrisonPower > 0 ? "bg-amber-400" : "bg-rose-400"}`}
-                  style={{
-                    width: `${Math.min(100, Math.max(0, Math.round((city.currentDurability / Math.max(1, city.maxDurability)) * 100)))}%`,
-                  }}
-                />
-              </div>
-            </div>
-          )}
+            );
+          })()}
           {garrisonPreset && !isMyTile && !isAllyTile && (showGarrisonInfo || isScouted) && (
             <div className="mt-1.5 space-y-1 rounded-[2px] border border-amber-400/50 bg-[#121822]/95 px-2.5 py-2 text-[11px] text-[#C8D4E0]">
               <div className="flex flex-wrap items-center gap-1.5">

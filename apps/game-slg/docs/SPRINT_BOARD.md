@@ -24,7 +24,8 @@
 | `deploy-371` | `pending` | 상대 주성(2×2) 공성 내구도·병종 공성 배율(공성기 2.4×)·함락 전리품 SSOT 추가, `resolveCastleFallAndExile` 실전 연결(2×2 소유권 이전·외곽 유배·보호막·전리품·전공), `TileInspectorSheet` 상대 주성 공성 브리핑 UI 고도화 |
 | `deploy-372 ~ 374` | `deployed` | 신규 유저 1존(출생주) 진영별 `2×2` 부지 검증·스폰 SSOT(`new-player-spawn-policy.ts`) 신설, `JoinSeasonUseCase` 연동, DB 초기 영토 `isInsideMap(40)` 하드코딩 버그 제거 및 `2×2` 본체+발판 귀속 수정, 월드맵 신규/유배 주성 2:1 등각 보호막 돔 링·배지 연출 추가 |
 | `deploy-375` | `deployed` | 전수 감사 회귀 패치: `ai-tick` 크론 `q,r < 40` 하드코딩 제거(`season.map_size` + `PASS` 보호), `bowling-strike-scatter`·`getProvinceForCoord` 기본 맵 크기 `40 → 120` 통일, 게스트 체험 내 주성 60분 신규 보호막 활성화 |
-| `deploy-376` | `pending` | 서버 권위 상대 주성 함락·유배 DB 영속화 (`buildServerCastleFallMutationPlan` SSOT + `world-session.use-cases.ts` 2×2 영토 이전·외곽 유배·60분 보호막·약탈 전리품·전공·전보 요약 반영) |
+| `deploy-376` | `deployed` | 서버 권위 상대 주성 함락·유배 DB 영속화 (`buildServerCastleFallMutationPlan` SSOT + `world-session.use-cases.ts` 2×2 영토 이전·외곽 유배·60분 보호막·약탈 전리품·전공·전보 요약 반영) |
+| `deploy-377` | `pending` | 공성 Zero-Burnout 가시성 강화: `TileInspectorSheet`·`NpcCityInspectorOverlay`에 야간/심야 수면 보호(01~02시/02~08시) 경고 배지 및 현재 부대 병종별 철거 배율(`공성기 2.4× 추천`)·예상 성벽 피해 직결 |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 

@@ -35,6 +35,11 @@ import {
   getRemainingHoldSeconds,
   resolveCityDonationInfo,
 } from "@/domain/services/city-siege-policy";
+import {
+  estimateEnemyCastleSiegeDamage,
+  getSiegeDamageMultiplierForTroopType,
+} from "@/domain/services/castle-assault-policy";
+import { evaluateNightBattleProtection } from "@/domain/services/cheongyeol-combat-depth";
 import { getCityFootprintRadius } from "@/domain/services/map-footprint-policy";
 import { SIEGE_DAY2_SINK_COSTS } from "@/domain/services/player-loop-config";
 import { calculateMarchDurationSeconds } from "@/domain/services/territory-policy";
@@ -390,15 +395,46 @@ export function NpcCityInspectorOverlay({
                   );
                 })()}
               </div>
-              {!isOwnerMine && (
-                <p className="font-mono text-[10px] font-semibold text-emerald-300">
-                  {isAdjacentToCity
-                    ? "✓ 인접 · 즉시 공성"
-                    : roadStepCount > 0
-                      ? `🛣️ 도로 ${roadStepCount}칸 자동 연결`
-                      : "⚠ 인접 영토 필요"}
-                </p>
-              )}
+              {!isOwnerMine && (() => {
+                const nightState = evaluateNightBattleProtection(new Date().getHours());
+                const siegeMult = activeSquad ? getSiegeDamageMultiplierForTroopType(activeSquad.troopType) : 1.0;
+                const estDmg = activeSquad
+                  ? estimateEnemyCastleSiegeDamage({
+                      troopType: activeSquad.troopType,
+                      remainingTroops: activeSquad.troopsCount,
+                    })
+                  : 0;
+                return (
+                  <div className="space-y-1 pt-0.5">
+                    {activeSquad && (
+                      <div className="flex flex-wrap items-center justify-between gap-1 rounded border border-amber-400/30 bg-black/35 px-1.5 py-0.5 text-[9.5px]">
+                        <span className="font-bold text-amber-200">
+                          철거 예상 {estDmg.toLocaleString()} ({siegeMult.toFixed(2)}×)
+                        </span>
+                        <span
+                          className={`font-black ${
+                            activeSquad.troopType === "SIEGE" ? "text-emerald-300" : "text-amber-300/90"
+                          }`}
+                        >
+                          {activeSquad.troopType === "SIEGE" ? "공성기 최적" : "공성기(2.4×) 추천"}
+                        </span>
+                      </div>
+                    )}
+                    {nightState.phase !== "DAYTIME" && (
+                      <div className="rounded border border-indigo-400/55 bg-indigo-950/75 px-1.5 py-0.5 text-[9.5px] font-bold text-indigo-200">
+                        {nightState.badgeLabel}
+                      </div>
+                    )}
+                    <p className="font-mono text-[10px] font-semibold text-emerald-300">
+                      {isAdjacentToCity
+                        ? "✓ 인접 · 즉시 공성"
+                        : roadStepCount > 0
+                          ? `🛣️ 도로 ${roadStepCount}칸 자동 연결`
+                          : "⚠ 인접 영토 필요"}
+                    </p>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* 점령 상태 + 성채 전보 바로가기 */}
