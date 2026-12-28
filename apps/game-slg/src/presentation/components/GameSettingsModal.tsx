@@ -297,28 +297,28 @@ export function GameSettingsModal({
                       onClick={() => soundEngine.playGachaLegendReveal()}
                       className="rounded border border-amber-400/50 bg-amber-950/35 px-2.5 py-2 text-[11px] font-bold text-amber-200 transition hover:border-amber-300 hover:bg-amber-900/50"
                     >
-                      🎵 고쟁 전설 강림
+                      🎺 심포니 전설 강림
                     </button>
                     <button
                       type="button"
                       onClick={() => soundEngine.playGachaBlazeImpact()}
                       className="rounded border border-orange-400/50 bg-orange-950/35 px-2.5 py-2 text-[11px] font-bold text-orange-200 transition hover:border-orange-300 hover:bg-orange-900/50"
                     >
-                      🔥 용문장 충격파
+                      🔥 대고·청동징 충격파
                     </button>
                     <button
                       type="button"
-                      onClick={() => soundEngine.playWarDrum()}
-                      className="rounded border border-rose-400/50 bg-rose-950/35 px-2.5 py-2 text-[11px] font-bold text-rose-200 transition hover:border-rose-300 hover:bg-rose-900/50"
+                      onClick={() => soundEngine.playBuildingGrandComplete()}
+                      className="rounded border border-emerald-400/50 bg-emerald-950/35 px-2.5 py-2 text-[11px] font-bold text-emerald-200 transition hover:border-emerald-300 hover:bg-emerald-900/50"
                     >
-                      🥁 출진 전고
+                      🏰 내성 증축 호른
                     </button>
                     <button
                       type="button"
                       onClick={() => soundEngine.playSwordClash()}
                       className="rounded border border-sky-400/50 bg-sky-950/35 px-2.5 py-2 text-[11px] font-bold text-sky-200 transition hover:border-sky-300 hover:bg-sky-900/50"
                     >
-                      ⚔️ 전투 검격
+                      ⚔️ 콘서트홀 검격
                     </button>
                   </div>
                 </div>

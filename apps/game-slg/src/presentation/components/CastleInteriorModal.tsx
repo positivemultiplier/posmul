@@ -351,6 +351,7 @@ export function CastleInteriorModal({
     if (affairsPlan.actionKind === "UPGRADE_BUILDING" && affairsPlan.targetBuildingKey) {
       const targetSpec = CASTLE_SIX_BUILDINGS.find((b) => b.key === affairsPlan.targetBuildingKey);
       if (targetSpec) {
+        soundEngine.playBuildingGrandComplete();
         setSelectedKey(targetSpec.key);
         if (onStartCastleSixUpgrade) {
           onStartCastleSixUpgrade(targetSpec.key);
@@ -1009,6 +1010,7 @@ export function CastleInteriorModal({
                       type="button"
                       disabled={isPending || isMax || Boolean(activeCastleUpgrade) || !canAffordSelectedBuilding}
                       onClick={() => {
+                        soundEngine.playBuildingGrandComplete();
                         if (onStartCastleSixUpgrade) {
                           onStartCastleSixUpgrade(selectedKey);
                         } else {

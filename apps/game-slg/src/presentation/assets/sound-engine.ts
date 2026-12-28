@@ -1,10 +1,21 @@
 /**
- * 삼국지 천하결전 Artlist 드롭인 + 듀얼데크 크로스페이드 + 하이브리드 오케스트라 오디오 엔진 v4
- * - 최우선 음원: `/assets/audio/artlist/manifest.json`에 등록된 Artlist.io 정품 음원 자동 로드
- * - 폴백 음원: Artlist 미등록 슬롯은 `/assets/audio/*.mp3`로 안전 폴백
+ * 삼국지 천하결전 콘서트홀 심포니 마스터링 + 듀얼데크 크로스페이드 오디오 엔진 v5
+ * - 2.6초 스테레오 콘서트홀 컨볼루션 리버브 + 웜 저역 EQ + 컴프레서 마스터 버스
+ * - 모든 BGM/SFX MP3 및 멀티보이스 금관·현악·대고·청동징·고쟁 합성을 콘서트홀 버스로 통합 라우팅
  * - 듀얼데크 크로스페이드(850ms) + 첫 상호작용 자동 BGM 페이드인 + 화면 맥락별 동적 BGM 전환
- * - Web Audio 절차적 국악/오케스트라 레이어(고쟁 아르페지오·북소리·징 충격파·영웅패 스냅)
  */
+
+import {
+  attachMediaElementToOrchestralBus,
+  createOrchestralMasterBus,
+  triggerBronzeGong,
+  triggerGrandGuzhengCascade,
+  triggerGrandSealSlam,
+  triggerOrchestralBrass,
+  triggerSymphonicStrings,
+  triggerTaikoDrum,
+  type OrchestralMasterBus,
+} from "./orchestral-synth-bus";
 
 export type BgmTrackMode = "OFF" | "PEACE" | "WAR" | "CALM" | "LAST_STAND";
 
@@ -77,6 +88,7 @@ const DEFAULT_SFX_URLS: Record<SfxKey, string> = {
 
 class SlgSoundEngine {
   private ctx: AudioContext | null = null;
+  private masterBus: OrchestralMasterBus | null = null;
   private muted = false;
   private userUnlocked = false;
   private bgmVolume = 0.5;
@@ -331,11 +343,21 @@ class SlgSoundEngine {
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
+      this.masterBus = createOrchestralMasterBus(this.ctx);
     }
     if (this.ctx.state === "suspended") {
       void this.ctx.resume();
     }
     return this.ctx;
+  }
+
+  private getOrchestralBus(): { ctx: AudioContext; bus: OrchestralMasterBus } | null {
+    const ctx = this.getContext();
+    if (!ctx) return null;
+    if (!this.masterBus) {
+      this.masterBus = createOrchestralMasterBus(ctx);
+    }
+    return { ctx, bus: this.masterBus };
   }
 
   private async loadSfxBuffer(key: SfxKey): Promise<AudioBuffer | null> {
@@ -373,29 +395,34 @@ class SlgSoundEngine {
   }
 
   private playSample(key: SfxKey, volume = 0.72): void {
-    const ctx = this.getContext();
-    if (!ctx) return;
+    const rig = this.getOrchestralBus();
+    if (!rig) return;
+    const { ctx, bus } = rig;
     const scaled = Math.max(0, Math.min(1, volume * this.sfxVolume));
+    const addHallReverb = key !== "click";
+
+    const routeBuffer = (buf: AudioBuffer) => {
+      const src = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      src.buffer = buf;
+      gain.gain.value = scaled;
+      src.connect(gain);
+      gain.connect(bus.sfxDry);
+      if (addHallReverb) {
+        gain.connect(bus.sfxReverbSend);
+      }
+      src.start();
+    };
 
     const cached = this.sfxBuffers.get(key);
     if (cached) {
-      const src = ctx.createBufferSource();
-      const gain = ctx.createGain();
-      src.buffer = cached;
-      gain.gain.value = scaled;
-      src.connect(gain).connect(ctx.destination);
-      src.start();
+      routeBuffer(cached);
       return;
     }
 
     void this.loadSfxBuffer(key).then((buf) => {
       if (!buf || this.muted || !this.ctx) return;
-      const src = this.ctx.createBufferSource();
-      const gain = this.ctx.createGain();
-      src.buffer = buf;
-      gain.gain.value = scaled;
-      src.connect(gain).connect(this.ctx.destination);
-      src.start();
+      routeBuffer(buf);
     });
   }
 
@@ -520,6 +547,10 @@ class SlgSoundEngine {
     nextAudio.loop = true;
     nextAudio.volume = 0;
     nextAudio.muted = this.muted;
+    const bgmRig = this.getOrchestralBus();
+    if (bgmRig) {
+      attachMediaElementToOrchestralBus(bgmRig.ctx, bgmRig.bus, nextAudio);
+    }
 
     if (targetUrl !== fallbackUrl) {
       nextAudio.addEventListener(
@@ -566,6 +597,10 @@ class SlgSoundEngine {
     } else {
       if (this.gachaAudio) this.gachaAudio.pause();
       const audio = new Audio(targetUrl);
+      const rig = this.getOrchestralBus();
+      if (rig) {
+        attachMediaElementToOrchestralBus(rig.ctx, rig.bus, audio);
+      }
       if (targetUrl !== DEFAULT_GACHA_URL) {
         audio.addEventListener(
           "error",
@@ -628,135 +663,96 @@ class SlgSoundEngine {
   }
 
   // =========================================================================
-  // 절차적 Web Audio 하이브리드 가챠·전장 연출 사운드 (0ms 레이턴시)
+  // 콘서트홀 심포니 오케스트라 멀티보이스 연출 사운드 (얇은 단일파형 전면 제거)
   // =========================================================================
 
-  /** 20연차 용문장 응집(CHARGING): 저음 대고 롤 + 상승 청동 징 배음 스웰 */
+  /** 용문장 응집(CHARGING): 3연타 제국 대고 크레센도 + 저역 금관·현악 웅장한 빌드업 */
   playGachaChargeRise(): void {
     this.playSample("warDrum", 0.72);
-    const ctx = this.getContext();
-    if (!ctx) return;
+    const rig = this.getOrchestralBus();
+    if (!rig) return;
+    const { ctx, bus } = rig;
     const now = ctx.currentTime;
-    const master = ctx.createGain();
-    master.gain.setValueAtTime(0.001, now);
-    master.gain.exponentialRampToValueAtTime(0.24 * this.sfxVolume, now + 0.44);
-    master.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
-    master.connect(ctx.destination);
+    const vol = this.sfxVolume;
 
-    // 저음 텐션 라이저 (68Hz -> 136Hz)
-    const sub = ctx.createOscillator();
-    sub.type = "triangle";
-    sub.frequency.setValueAtTime(68, now);
-    sub.frequency.exponentialRampToValueAtTime(136, now + 0.48);
-    sub.connect(master);
-    sub.start(now);
-    sub.stop(now + 0.56);
-
-    // 청동 징 배음 쉬머 (220Hz -> 440Hz)
-    const shimmer = ctx.createOscillator();
-    shimmer.type = "sine";
-    shimmer.frequency.setValueAtTime(220, now);
-    shimmer.frequency.exponentialRampToValueAtTime(440, now + 0.48);
-    const shimmerGain = ctx.createGain();
-    shimmerGain.gain.value = 0.45;
-    shimmer.connect(shimmerGain).connect(master);
-    shimmer.start(now);
-    shimmer.stop(now + 0.56);
+    triggerTaikoDrum(ctx, bus, now, 0.55 * vol);
+    triggerTaikoDrum(ctx, bus, now + 0.18, 0.72 * vol);
+    triggerTaikoDrum(ctx, bus, now + 0.34, 0.92 * vol);
+    triggerOrchestralBrass(ctx, bus, now + 0.04, [73.42, 110.0, 146.83], 0.56, 0.65 * vol);
+    triggerSymphonicStrings(ctx, bus, now, [146.83, 220.0, 293.66], 0.62, 0.55 * vol);
   }
 
-  /** 20연차 용문장 폭발(BLAZE): 서브베이스 충격파 + D장조 웅장한 브라스/징 파워코드 */
+  /** 용문장 폭발(BLAZE): 흉부 타격 대고 + 황실 청동 징 + 풀 브라스 심포니 파워코드 */
   playGachaBlazeImpact(): void {
     this.playSample("warDrum", 0.92);
-    const ctx = this.getContext();
-    if (!ctx) return;
+    const rig = this.getOrchestralBus();
+    if (!rig) return;
+    const { ctx, bus } = rig;
     const now = ctx.currentTime;
+    const vol = this.sfxVolume;
 
-    // 서브베이스 충격파 (115Hz -> 38Hz 급강하)
-    const boom = ctx.createOscillator();
-    const boomGain = ctx.createGain();
-    boom.type = "sine";
-    boom.frequency.setValueAtTime(115, now);
-    boom.frequency.exponentialRampToValueAtTime(38, now + 0.42);
-    boomGain.gain.setValueAtTime(0.42 * this.sfxVolume, now);
-    boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
-    boom.connect(boomGain).connect(ctx.destination);
-    boom.start(now);
-    boom.stop(now + 0.6);
-
-    // 웅장한 동양 5음계 브라스·징 화음 (D3, A3, D4, F#4, A4)
-    const chord = [146.83, 220.0, 293.66, 369.99, 440.0];
-    chord.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = i < 2 ? "sawtooth" : "triangle";
-      osc.frequency.setValueAtTime(freq, now);
-
-      const filter = ctx.createBiquadFilter();
-      filter.type = "lowpass";
-      filter.frequency.setValueAtTime(1800, now);
-      filter.frequency.exponentialRampToValueAtTime(520, now + 0.95);
-
-      const amp = (i < 2 ? 0.08 : 0.06) * this.sfxVolume;
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(amp, now + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
-
-      osc.connect(filter).connect(gain).connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 1.08);
-    });
+    triggerTaikoDrum(ctx, bus, now, 1.0 * vol);
+    triggerBronzeGong(ctx, bus, now + 0.015, 0.85 * vol);
+    triggerOrchestralBrass(
+      ctx,
+      bus,
+      now + 0.02,
+      [73.42, 110.0, 146.83, 220.0, 293.66, 369.99, 440.0],
+      1.35,
+      0.9 * vol
+    );
   }
 
-  /** 5★ 전설 명장 강림: 국악 고쟁(Guzheng) 5음계 아르페지오 글리산도 + 오케스트라 팡파르 */
+  /** 5★ 전설 명장 강림: 제국 대고 + 심포니 현악·금관 풀코러스 + 풍성한 고쟁 아르페지오 + 팡파르 */
   playGachaLegendReveal(): void {
-    this.playSample("fanfare", 0.86);
-    const ctx = this.getContext();
-    if (!ctx) return;
+    this.playSample("fanfare", 0.9);
+    const rig = this.getOrchestralBus();
+    if (!rig) return;
+    const { ctx, bus } = rig;
     const now = ctx.currentTime;
+    const vol = this.sfxVolume;
 
-    // D 장조 동양 5음계(궁상각치우) 상승 고쟁 아르페지오
-    const pentatonic = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0];
-    pentatonic.forEach((freq, idx) => {
-      const t = now + idx * 0.042;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(freq, t);
-
-      gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.11 * this.sfxVolume, t + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.72);
-
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.75);
-    });
+    triggerTaikoDrum(ctx, bus, now, 0.95 * vol);
+    triggerBronzeGong(ctx, bus, now + 0.02, 0.72 * vol);
+    triggerSymphonicStrings(
+      ctx,
+      bus,
+      now + 0.03,
+      [146.83, 220.0, 293.66, 369.99, 440.0, 587.33],
+      1.85,
+      0.8 * vol
+    );
+    triggerOrchestralBrass(
+      ctx,
+      bus,
+      now + 0.05,
+      [73.42, 146.83, 220.0, 293.66, 369.99],
+      1.5,
+      0.78 * vol
+    );
+    triggerGrandGuzhengCascade(ctx, bus, now + 0.08, 0.82 * vol);
   }
 
-  /** 5×4 결과판 영웅패 착지 스냅 (5★ 황금종 / 4★ 옥패 차임 / 3★ 목탁 스냅) */
+  /** 5×4 결과판 영웅패 착지 스냅 (묵직한 석재/목탁 타격 + 4★/5★ 금관·하프 공명) */
   playGachaCardSlam(index: number, rarity: number): void {
-    const ctx = this.getContext();
-    if (!ctx) return;
+    const rig = this.getOrchestralBus();
+    if (!rig) return;
+    triggerGrandSealSlam(rig.ctx, rig.bus, rig.ctx.currentTime, index, rarity, this.sfxVolume);
+  }
+
+  /** 내성 건물 증축·군사 시설 완성: 따뜻한 호른 5도 상승 화음 + 제국 대고 + 레벨업 차임 */
+  playBuildingGrandComplete(): void {
+    this.playSample("levelupChime", 0.78);
+    const rig = this.getOrchestralBus();
+    if (!rig) return;
+    const { ctx, bus } = rig;
     const now = ctx.currentTime;
+    const vol = this.sfxVolume;
 
-    const baseFreq = rarity >= 5 ? 880 : rarity === 4 ? 659.25 : 340 + (index % 5) * 24;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = rarity >= 5 ? "sine" : "triangle";
-    osc.frequency.setValueAtTime(baseFreq, now);
-    if (rarity < 4) {
-      osc.frequency.exponentialRampToValueAtTime(160, now + 0.055);
-    }
-
-    const peak = (rarity >= 5 ? 0.14 : rarity === 4 ? 0.09 : 0.055) * this.sfxVolume;
-    const decay = rarity >= 5 ? 0.45 : rarity === 4 ? 0.22 : 0.065;
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(peak, now + 0.005);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + decay);
-
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + decay + 0.02);
+    triggerTaikoDrum(ctx, bus, now, 0.65 * vol);
+    triggerOrchestralBrass(ctx, bus, now + 0.02, [146.83, 220.0], 0.45, 0.62 * vol);
+    triggerOrchestralBrass(ctx, bus, now + 0.22, [220.0, 293.66, 369.99], 0.85, 0.72 * vol);
+    triggerSymphonicStrings(ctx, bus, now + 0.18, [146.83, 293.66, 440.0], 1.1, 0.55 * vol);
   }
 
   playClick(): void {
