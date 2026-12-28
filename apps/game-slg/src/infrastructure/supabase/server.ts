@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { resolveCrossSubdomainCookieDomain } from "./sso-cookie";
 
 export async function createServerSupabaseClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -9,6 +10,10 @@ export async function createServerSupabaseClient() {
   }
 
   const cookieStore = await cookies();
+  const headerStore = await headers();
+  const host = headerStore.get("x-forwarded-host") || headerStore.get("host");
+  const ssoDomain = resolveCrossSubdomainCookieDomain(host);
+
   return createServerClient(url, anonKey, {
     cookies: {
       getAll() {
@@ -17,10 +22,13 @@ export async function createServerSupabaseClient() {
       setAll(cookiesToSet) {
         try {
           for (const { name, value, options } of cookiesToSet) {
-            cookieStore.set(name, value, options);
+            cookieStore.set(name, value, {
+              ...options,
+              ...(ssoDomain ? { domain: ssoDomain } : {}),
+            });
           }
         } catch {
-          // Server Component 렌더링 중 쿠키 설정은 미들웨어에서 갱신됨
+          // Server Component 렌더링 중 쿠키 설정은 미들웨어/액션에서 갱신됨
         }
       },
     },

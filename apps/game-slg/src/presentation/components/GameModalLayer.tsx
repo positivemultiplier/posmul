@@ -227,6 +227,7 @@ interface GameModalLayerProps {
   readonly onJoinSeason: (payload: JoinSeasonFormPayload) => void;
   readonly onShareReportToAllianceChat?: (report: BattleReportEntity) => void;
   readonly onAuthSuccess: () => void;
+  readonly onAuthSnapshotReady?: (snapshot: WorldSnapshotDto, email: string | null) => void;
   readonly showTileLevels?: boolean;
   readonly showSupplyRange?: boolean;
   readonly mySelectedRole?: SeasonRoleId | null;
@@ -338,6 +339,7 @@ export function GameModalLayer({
   onJoinSeason,
   onShareReportToAllianceChat,
   onAuthSuccess,
+  onAuthSnapshotReady,
   showTileLevels = true,
   showSupplyRange = true,
   mySelectedRole = null,
@@ -749,6 +751,7 @@ export function GameModalLayer({
           isPending={isPending}
           onJoinSeason={onJoinSeason}
           onAuthSuccess={onAuthSuccess}
+          onAuthSnapshotReady={onAuthSnapshotReady}
           onClose={isAuth && Boolean(snapshot.myPlayer) ? onCloseModal : undefined}
         />
       )}

@@ -46,14 +46,13 @@ import {
 } from "@/app/actions/multiplayer.actions";
 import {
   devGrantResourcesServerAction,
+  devQuickEnterAction,
   devRestoreAllStaminaServerAction,
   setSeasonSpeedAction,
 } from "@/app/actions/dev-harness.actions";
-import { createBrowserSupabaseClient } from "@/infrastructure/supabase/client";
 import type { PolicyCode, WorldFloatingTextEvent } from "@/domain/entities/game-models";
 import type { SquadQueueCommandItem } from "@/domain/services/command-queue-policy";
 import {
-  buildQuickDevTestJoinPayload,
   resolveEffectiveServerSpeedMultiplier,
   type ServerDevSpeedPreset,
 } from "@/domain/services/runtime-mode-policy";
@@ -321,6 +320,7 @@ export function GameViewportClient({
 }: GameViewportClientProps) {
   const [snapshot, setSnapshot] = useState<WorldSnapshotDto>(initialSnapshot);
   const [isAuth, setIsAuth] = useState<boolean>(initialAuth);
+  const [actorEmail, setActorEmail] = useState<string | null>(initialActorEmail);
   const [selectedCoord, setSelectedCoord] = useState<{ q: number; r: number } | null>(null);
   const [focusCoord, setFocusCoord] = useState<{
     q: number;
@@ -626,40 +626,24 @@ export function GameViewportClient({
     if (quickDevEntering) return;
     setQuickDevEntering(true);
     try {
-      if (!isAuth) {
-        const supabase = createBrowserSupabaseClient();
-        const { error } = await supabase.auth.signInAnonymously();
-        if (error) {
-          showToast(
-            "err",
-            "익명 빠른 입장이 비활성화되어 있습니다. 로그인 모달에서 PosMul 계정으로 입장해 주세요."
-          );
-          setModal("AUTH");
-          return;
-        }
-        setIsAuth(true);
-      }
-      const payload = buildQuickDevTestJoinPayload(Date.now());
-      const res = await joinSeasonAction({
-        nickname: payload.nickname,
-        loungeFaction: payload.loungeFaction,
-        loungeRole: payload.loungeRole,
-        starterGeneralCode: payload.starterGeneralCode,
-      });
+      const res = await devQuickEnterAction();
       if (!res.ok) {
         showToast("err", res.error);
+        setModal("AUTH");
         return;
       }
-      setSnapshot(res.data);
+      setIsAuth(true);
+      setActorEmail(res.data.email);
+      setSnapshot(res.data.snapshot);
       setModal("NONE");
       setLoopStep("FIRST_TARGET");
-      showToast("ok", `⚡ 실서버 DEV 테스트 입장 완료! (${payload.nickname} · 배속 전환 가능)`);
+      showToast("ok", `⚡ 실서버 DEV 테스트 입장 완료! (${res.data.nickname} · 배속 전환 가능)`);
     } catch (err) {
       showToast("err", err instanceof Error ? err.message : "실서버 DEV 입장 중 오류가 발생했습니다.");
     } finally {
       setQuickDevEntering(false);
     }
-  }, [quickDevEntering, isAuth, showToast]);
+  }, [quickDevEntering, showToast]);
 
   const season1Snapshot = useMemo<WorldSnapshotDto>(() => {
     const base: WorldSnapshotDto = {
@@ -3479,7 +3463,7 @@ export function GameViewportClient({
           loungeSelection={loungeSelection}
           seasonPreviewElapsedSec={seasonPreviewElapsedSec}
           isAuthenticated={isAuth}
-          actorEmail={initialActorEmail}
+          actorEmail={actorEmail}
           onlineUserCount={
             snapshot.players.filter((p) => {
               if (p.factionType !== "USER") return false;
@@ -5223,7 +5207,7 @@ export function GameViewportClient({
         snapshot={season1Snapshot}
         playersById={playersById}
         isAuth={isAuth}
-        actorEmail={initialActorEmail}
+        actorEmail={actorEmail}
         isPending={isPending}
         castleDefaultTab={castleDefaultTab}
         squadDefaultViewMode={squadDefaultViewMode}
@@ -5497,6 +5481,17 @@ export function GameViewportClient({
           );
         }}
         onAuthSuccess={() => { setIsAuth(true); window.location.reload(); }}
+        onAuthSnapshotReady={(nextSnapshot, nextEmail) => {
+          setIsAuth(true);
+          if (nextEmail) setActorEmail(nextEmail);
+          setSnapshot(nextSnapshot);
+          if (nextSnapshot.myPlayer) {
+            setModal("NONE");
+            setLoopStep("FIRST_TARGET");
+            focusMap(nextSnapshot.myPlayer.homeQ, nextSnapshot.myPlayer.homeR, 1.15, true);
+            showToast("ok", `⚡ ${nextSnapshot.myPlayer.nickname} 군주님, 실서버 전장에 입장했습니다!`);
+          }
+        }}
         showTileLevels={showTileLevels}
         showSupplyRange={showSupplyRange}
         mySelectedRole={loungeSelection?.roleId ?? null}

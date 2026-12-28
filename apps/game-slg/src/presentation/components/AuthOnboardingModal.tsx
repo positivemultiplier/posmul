@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { AlertCircle, Crown, LogIn, LogOut, ShieldCheck, Sparkles, Swords, X } from "lucide-react";
+import { devQuickEnterAction, emailAuthServerAction } from "@/app/actions/dev-harness.actions";
+import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import { STARTER_GENERAL_CHOICES } from "@/domain/services/player-loop-config";
 import {
   SEASON_FACTION_CHOICES,
@@ -9,7 +11,10 @@ import {
   type SeasonFactionId,
   type SeasonRoleId,
 } from "@/domain/services/season-macro-policy";
-import { createBrowserSupabaseClient } from "@/infrastructure/supabase/client";
+import {
+  createBrowserSupabaseClient,
+  purgeDuplicateHostOnlySupabaseCookies,
+} from "@/infrastructure/supabase/client";
 
 export interface JoinSeasonFormPayload {
   readonly nickname: string;
@@ -26,6 +31,7 @@ interface AuthOnboardingModalProps {
   readonly isPending: boolean;
   readonly onJoinSeason: (payload: JoinSeasonFormPayload) => void;
   readonly onAuthSuccess: () => void;
+  readonly onAuthSnapshotReady?: (snapshot: WorldSnapshotDto, email: string | null) => void;
   readonly onClose?: () => void;
 }
 
@@ -60,6 +66,7 @@ export function AuthOnboardingModal({
   isPending,
   onJoinSeason,
   onAuthSuccess,
+  onAuthSnapshotReady,
   onClose,
 }: AuthOnboardingModalProps) {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
@@ -78,25 +85,24 @@ export function AuthOnboardingModal({
     setInfoMsg(null);
     setAuthLoading("email");
     try {
-      const supabase = createBrowserSupabaseClient();
-      if (mode === "signin") {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (error) throw error;
-        onAuthSuccess();
+      purgeDuplicateHostOnlySupabaseCookies();
+      const res = await emailAuthServerAction({
+        mode,
+        email: email.trim(),
+        password,
+      });
+      if (!res.ok) {
+        setErrorMsg(mapSupabaseAuthError(res.error));
+        return;
+      }
+      if (res.data.needsEmailConfirm) {
+        setInfoMsg("가입 확인 메일이 발송되었습니다. 이메일 인증 후 로그인해 주세요.");
+        return;
+      }
+      if (res.data.snapshot && onAuthSnapshotReady) {
+        onAuthSnapshotReady(res.data.snapshot, res.data.email);
       } else {
-        const { data, error } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-        });
-        if (error) throw error;
-        if (data.session) {
-          onAuthSuccess();
-        } else {
-          setInfoMsg("가입 확인 메일이 발송되었습니다. 이메일 인증 후 로그인해 주세요.");
-        }
+        onAuthSuccess();
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "알 수 없는 오류";
@@ -111,10 +117,24 @@ export function AuthOnboardingModal({
     setInfoMsg(null);
     setAuthLoading("anon");
     try {
-      const supabase = createBrowserSupabaseClient();
-      const { error } = await supabase.auth.signInAnonymously();
-      if (error) throw error;
-      onAuthSuccess();
+      purgeDuplicateHostOnlySupabaseCookies();
+      const devRes = await devQuickEnterAction();
+      if (devRes.ok) {
+        if (onAuthSnapshotReady) {
+          onAuthSnapshotReady(devRes.data.snapshot, devRes.data.email);
+        } else {
+          onAuthSuccess();
+        }
+        return;
+      }
+      if (devRes.error.includes("라이브 프로덕션")) {
+        const supabase = createBrowserSupabaseClient();
+        const { error } = await supabase.auth.signInAnonymously();
+        if (error) throw error;
+        onAuthSuccess();
+        return;
+      }
+      setErrorMsg(mapSupabaseAuthError(devRes.error));
     } catch (err) {
       const msg = err instanceof Error ? err.message : "알 수 없는 오류";
       setErrorMsg(mapSupabaseAuthError(msg));
@@ -127,9 +147,11 @@ export function AuthOnboardingModal({
     setErrorMsg(null);
     setAuthLoading("logout");
     try {
+      purgeDuplicateHostOnlySupabaseCookies();
       const supabase = createBrowserSupabaseClient();
       const { error } = await supabase.auth.signOut();
       if (error) throw error;
+      purgeDuplicateHostOnlySupabaseCookies();
       onAuthSuccess();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "로그아웃 중 오류가 발생했습니다.");
