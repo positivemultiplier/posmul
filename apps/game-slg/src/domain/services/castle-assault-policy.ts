@@ -598,3 +598,141 @@ export function executeEnemyCastleAssaultSequence(params: {
     summaryLine,
   };
 }
+
+/**
+ * 병종별 성벽/주성 공성 철거 배율 (정통 삼국지 SLG: 공성병기 최강 · 기병/궁병 취약)
+ */
+export function getSiegeDamageMultiplierForTroopType(troopType: TroopType): number {
+  switch (troopType) {
+    case "SIEGE":
+      return 2.4;
+    case "SHIELD":
+      return 1.15;
+    case "SPEAR":
+      return 1.0;
+    case "CAVALRY":
+      return 0.75;
+    case "ARCHER":
+      return 0.65;
+    default:
+      return 1.0;
+  }
+}
+
+/** 상대 주성(2×2) 성벽 최대 내구도 산출 (군왕전·성벽 레벨 + AI 티어) */
+export function calculateEnemyCastleMaxDurability(
+  defenderPlayer: Pick<PlayerEntity, "buildings" | "aiTier">
+): number {
+  const hallLv = Math.max(1, defenderPlayer.buildings?.hall ?? 1);
+  const wallLv = Math.max(1, defenderPlayer.buildings?.wall ?? 1);
+  const tierBonus =
+    defenderPlayer.aiTier === "L1_EMPIRE"
+      ? 1600
+      : defenderPlayer.aiTier === "L2_WARLORD"
+        ? 800
+        : 0;
+  return 1200 + hallLv * 300 + wallLv * 450 + tierBonus;
+}
+
+/** 주성 공성 1회 승리 시 예상 성벽 내구도 피해 */
+export function estimateEnemyCastleSiegeDamage(params: {
+  readonly troopType: TroopType;
+  readonly remainingTroops: number;
+  readonly siegeBonusMult?: number;
+}): number {
+  const troops = Math.max(0, Math.round(params.remainingTroops));
+  if (troops <= 0) return 0;
+  const troopMult = getSiegeDamageMultiplierForTroopType(params.troopType);
+  const bonusMult = Math.max(0.5, params.siegeBonusMult ?? 1);
+  const baseDamage = 180 + Math.sqrt(troops) * 14.5;
+  return Math.max(90, Math.round(baseDamage * troopMult * bonusMult));
+}
+
+/** 상대 주성 함락 시 전리품 약탈 자원 & 보너스 전공 산출 */
+export function calculateEnemyCastleFallRewards(
+  defenderPlayer: Pick<PlayerEntity, "buildings" | "aiTier">
+): {
+  readonly food: number;
+  readonly wood: number;
+  readonly iron: number;
+  readonly stone: number;
+  readonly merit: number;
+} {
+  const hallLv = Math.max(1, defenderPlayer.buildings?.hall ?? 1);
+  const tierMult =
+    defenderPlayer.aiTier === "L1_EMPIRE"
+      ? 1.8
+      : defenderPlayer.aiTier === "L2_WARLORD"
+        ? 1.35
+        : 1.0;
+  const base = Math.round((1800 + hallLv * 650) * tierMult);
+  return {
+    food: base,
+    wood: base,
+    iron: Math.round(base * 0.85),
+    stone: Math.round(base * 0.95),
+    merit: Math.round((600 + hallLv * 140) * tierMult),
+  };
+}
+
+export interface EnemyCastleAssaultBriefing {
+  readonly maxDurability: number;
+  readonly innerGuardTroops: number;
+  readonly estimatedStage3SquadCount: number;
+  readonly estimatedSiegeDamage: number;
+  readonly siegeMultiplier: number;
+  readonly estimatedHitsToFall: number;
+  readonly fallRewards: {
+    readonly food: number;
+    readonly wood: number;
+    readonly iron: number;
+    readonly stone: number;
+    readonly merit: number;
+  };
+  readonly recommendsSiegeUnit: boolean;
+}
+
+/** UI·엔진 공용 상대 주성 공성 브리핑 SSOT */
+export function getEnemyCastleAssaultBriefing(params: {
+  readonly defenderPlayer: Pick<PlayerEntity, "buildings" | "aiTier">;
+  readonly activeSquadTroopType?: TroopType;
+  readonly activeSquadTroops?: number;
+  readonly siegeBonusMult?: number;
+}): EnemyCastleAssaultBriefing {
+  const maxDurability = calculateEnemyCastleMaxDurability(params.defenderPlayer);
+  const innerGuardTroops = calculateInnerCastleGarrisonTroops(params.defenderPlayer);
+  const hallLv = Math.max(1, params.defenderPlayer.buildings?.hall ?? 1);
+  const estimatedStage3SquadCount = Math.min(
+    5,
+    Math.max(
+      1,
+      params.defenderPlayer.aiTier === "L1_EMPIRE"
+        ? 5
+        : params.defenderPlayer.aiTier === "L2_WARLORD"
+          ? 3
+          : Math.min(5, Math.ceil(hallLv / 2))
+    )
+  );
+  const troopType = params.activeSquadTroopType ?? "SHIELD";
+  const troops = params.activeSquadTroops ?? 3000;
+  const siegeMultiplier = getSiegeDamageMultiplierForTroopType(troopType);
+  const estimatedSiegeDamage = estimateEnemyCastleSiegeDamage({
+    troopType,
+    remainingTroops: troops,
+    siegeBonusMult: params.siegeBonusMult,
+  });
+  const estimatedHitsToFall =
+    estimatedSiegeDamage > 0 ? Math.max(1, Math.ceil(maxDurability / estimatedSiegeDamage)) : 99;
+  const fallRewards = calculateEnemyCastleFallRewards(params.defenderPlayer);
+
+  return {
+    maxDurability,
+    innerGuardTroops,
+    estimatedStage3SquadCount,
+    estimatedSiegeDamage,
+    siegeMultiplier,
+    estimatedHitsToFall,
+    fallRewards,
+    recommendsSiegeUnit: troopType !== "SIEGE" && estimatedHitsToFall >= 2,
+  };
+}

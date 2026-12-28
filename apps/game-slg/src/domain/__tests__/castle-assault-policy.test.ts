@@ -1,9 +1,14 @@
 import type { GeneralEntity, PlayerEntity, SquadEntity } from "../entities/game-models";
 import {
   buildEnemyCastleDefenseOrder,
+  calculateEnemyCastleFallRewards,
+  calculateEnemyCastleMaxDurability,
   calculateInnerCastleGarrisonTroops,
+  estimateEnemyCastleSiegeDamage,
   executeEnemyCastleAssaultSequence,
   findEnemyHomeCastleAtCoord,
+  getEnemyCastleAssaultBriefing,
+  getSiegeDamageMultiplierForTroopType,
   isFriendlyAdjacentToMainCastleFootprint,
   validateEnemyCastleAssaultAdjacency,
 } from "../services/castle-assault-policy";
@@ -253,5 +258,53 @@ describe("상대 성 공격 4단계 공식 (castle-assault-policy)", () => {
     expect(result.summaryLine).toContain("①주둔·동맹군");
     expect(result.summaryLine).toContain("②내성 수비병");
     expect(result.summaryLine).toContain("③상대 1~2부대");
+  });
+
+  test("성벽 내구도·병종 공성 배율(공성기>방패>기병>궁병)·함락 전리품·브리핑 SSOT 검증", () => {
+    const weakCastle = makePlayer({
+      buildings: { hall: 2, farm: 1, lumber: 1, iron_mine: 1, quarry: 1, barracks: 1, warehouse: 1, wall: 1 },
+      aiTier: undefined,
+    });
+    const strongCastle = makePlayer({
+      buildings: { hall: 7, farm: 5, lumber: 5, iron_mine: 5, quarry: 5, barracks: 5, warehouse: 4, wall: 6 },
+      aiTier: "L1_EMPIRE",
+    });
+
+    expect(calculateEnemyCastleMaxDurability(strongCastle)).toBeGreaterThan(
+      calculateEnemyCastleMaxDurability(weakCastle)
+    );
+    expect(getSiegeDamageMultiplierForTroopType("SIEGE")).toBeGreaterThan(
+      getSiegeDamageMultiplierForTroopType("SHIELD")
+    );
+    expect(getSiegeDamageMultiplierForTroopType("SHIELD")).toBeGreaterThan(
+      getSiegeDamageMultiplierForTroopType("CAVALRY")
+    );
+    expect(getSiegeDamageMultiplierForTroopType("CAVALRY")).toBeGreaterThan(
+      getSiegeDamageMultiplierForTroopType("ARCHER")
+    );
+
+    const siegeDmg = estimateEnemyCastleSiegeDamage({ troopType: "SIEGE", remainingTroops: 3000 });
+    const cavDmg = estimateEnemyCastleSiegeDamage({ troopType: "CAVALRY", remainingTroops: 3000 });
+    expect(siegeDmg).toBeGreaterThan(cavDmg * 2.5);
+
+    const rewardsStrong = calculateEnemyCastleFallRewards(strongCastle);
+    const rewardsWeak = calculateEnemyCastleFallRewards(weakCastle);
+    expect(rewardsStrong.merit).toBeGreaterThan(rewardsWeak.merit);
+    expect(rewardsStrong.food).toBeGreaterThan(rewardsWeak.food);
+
+    const briefingCav = getEnemyCastleAssaultBriefing({
+      defenderPlayer: strongCastle,
+      activeSquadTroopType: "CAVALRY",
+      activeSquadTroops: 2500,
+    });
+    const briefingSiege = getEnemyCastleAssaultBriefing({
+      defenderPlayer: strongCastle,
+      activeSquadTroopType: "SIEGE",
+      activeSquadTroops: 2500,
+    });
+    expect(briefingSiege.estimatedHitsToFall).toBeLessThanOrEqual(briefingCav.estimatedHitsToFall);
+    expect(briefingCav.recommendsSiegeUnit).toBe(true);
+    expect(briefingSiege.recommendsSiegeUnit).toBe(false);
+    expect(briefingSiege.estimatedStage3SquadCount).toBe(5);
   });
 });

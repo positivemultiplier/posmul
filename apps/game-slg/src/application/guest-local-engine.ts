@@ -20,10 +20,14 @@ import type {
 import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter";
 import {
   buildEnemyCastleDefenseOrder,
+  calculateEnemyCastleFallRewards,
+  calculateEnemyCastleMaxDurability,
+  estimateEnemyCastleSiegeDamage,
   executeEnemyCastleAssaultSequence,
   findEnemyHomeCastleAtCoord,
   validateEnemyCastleAssaultAdjacency,
 } from "@/domain/services/castle-assault-policy";
+import { resolveCastleFallAndExile } from "@/domain/services/castle-fall-exile-policy";
 import {
   BARRACKS_RESERVE_TROOPS_PER_LEVEL,
   calculateSquadMaxTroopsBreakdown,
@@ -1906,6 +1910,7 @@ export function guestResolveArrivedMarches(params: {
   let nextSquads = [...params.snapshot.mySquads];
   let nextTiles = [...params.snapshot.tiles];
   let nextCities = [...params.snapshot.cities];
+  let nextPlayers = [...params.snapshot.players];
   let nextReports = [...params.snapshot.myBattleReports];
   const nextTilePatches: Record<string, GuestTilePatch> = { ...params.tilePatches };
   const nextCityPatches: Record<string, GuestCityPatch> = { ...params.cityPatches };
@@ -2568,6 +2573,105 @@ export function guestResolveArrivedMarches(params: {
             });
           }
         }
+      } else if (enemyHomeCastle) {
+        // 정통 SLG 상대 주성(2×2) 함락 · 낙함(포로) · 외곽 안전지대 자동 유배(Exile) 실전 반영!
+        const castleMaxDurability = calculateEnemyCastleMaxDurability(enemyHomeCastle);
+        const estimatedSiegeDmg = estimateEnemyCastleSiegeDamage({
+          troopType: squad.troopType,
+          remainingTroops,
+        });
+        const fallRewards = calculateEnemyCastleFallRewards(enemyHomeCastle);
+        const exilePlan = resolveCastleFallAndExile({
+          defender: {
+            id: enemyHomeCastle.id,
+            nickname: enemyHomeCastle.nickname,
+            homeQ: enemyHomeCastle.homeQ,
+            homeR: enemyHomeCastle.homeR,
+            mainHallLevel: enemyHomeCastle.buildings?.hall ?? 1,
+          },
+          attackerPlayerId: nextPlayer.id,
+          attackerAllianceId: nextPlayer.allianceId,
+          tiles: nextTiles,
+          cities: nextCities,
+          players: nextPlayers,
+          nowMs,
+        });
+
+        // 전리품 약탈 자원 및 보너스 전공 지급
+        nextPlayer = {
+          ...nextPlayer,
+          resources: {
+            ...nextPlayer.resources,
+            food: addResourceRespectingCap(nextPlayer.resources.food, fallRewards.food, nextPlayer.storageCap).next,
+            wood: addResourceRespectingCap(nextPlayer.resources.wood, fallRewards.wood, nextPlayer.storageCap).next,
+            iron: addResourceRespectingCap(nextPlayer.resources.iron, fallRewards.iron, nextPlayer.storageCap).next,
+            stone: addResourceRespectingCap(nextPlayer.resources.stone, fallRewards.stone, nextPlayer.storageCap).next,
+          },
+          meritPoints: (nextPlayer.meritPoints ?? 0) + fallRewards.merit,
+        };
+
+        // 함락된 상대 주성 2×2 풋프린트 타일 소유권 이전
+        const fallenKeys = new Set([
+          `${enemyHomeCastle.homeQ},${enemyHomeCastle.homeR}`,
+          `${enemyHomeCastle.homeQ + 1},${enemyHomeCastle.homeR}`,
+          `${enemyHomeCastle.homeQ},${enemyHomeCastle.homeR + 1}`,
+          `${enemyHomeCastle.homeQ + 1},${enemyHomeCastle.homeR + 1}`,
+        ]);
+        nextTiles = nextTiles.map((t) => {
+          const tk = `${t.q},${t.r}`;
+          if (!fallenKeys.has(tk)) return t;
+          nextTilePatches[tk] = {
+            ...(nextTilePatches[tk] ?? {}),
+            ownerPlayerId: nextPlayer.id,
+            ownerAllianceId: nextPlayer.allianceId,
+          };
+          return {
+            ...t,
+            ownerPlayerId: nextPlayer.id,
+            ownerAllianceId: nextPlayer.allianceId,
+          };
+        });
+
+        // 상대 군주 외곽 안전지대 자동 유배 좌표 이전 및 보호막 적용
+        if (exilePlan.status === "CAPTIVE_AND_EXILED" && exilePlan.exileCoord) {
+          const targetExile = exilePlan.exileCoord;
+          nextPlayers = nextPlayers.map((p) =>
+            p.id === enemyHomeCastle.id
+              ? {
+                  ...p,
+                  homeQ: targetExile.q,
+                  homeR: targetExile.r,
+                  newbieShieldUntil: exilePlan.exileShieldUntilIso,
+                }
+              : p
+          );
+        }
+
+        // 전보 요약에 성벽 철거·함락·유배·전리품 결과 기록
+        nextReports = nextReports.map((r, i) =>
+          i === 0
+            ? {
+                ...r,
+                siegeDamage: Math.max(castleMaxDurability, estimatedSiegeDmg),
+                summary: `${r.summary} | [주성 함락] ${exilePlan.summary} | 전리품 식/목+${fallRewards.food.toLocaleString()}·철+${fallRewards.iron.toLocaleString()}·석+${fallRewards.stone.toLocaleString()}·전공+${fallRewards.merit.toLocaleString()}`,
+              }
+            : r
+        );
+
+        const exileTag =
+          exilePlan.status === "CAPTIVE_AND_EXILED" && exilePlan.exileCoord
+            ? `외곽 유배(${exilePlan.exileCoord.q},${exilePlan.exileCoord.r})`
+            : "낙함(포로)";
+        summaryToast = `👑 [${enemyHomeCastle.nickname}] 주성 함락! (${exileTag}) · 성벽 철거 ${estimatedSiegeDmg.toLocaleString()}/${castleMaxDurability.toLocaleString()} · 전공+${fallRewards.merit.toLocaleString()}`;
+        floatingTexts.push({
+          id: `ft-castle-fall-${enemyHomeCastle.id}-${nowMs}`,
+          q: enemyHomeCastle.homeQ,
+          r: enemyHomeCastle.homeR,
+          text: `👑 ${enemyHomeCastle.nickname} 주성 함락!`,
+          color: "#FDE047",
+          startMs: nowMs,
+          endMs: nowMs + 3200,
+        });
       } else if (params.enableClashAndCapturePhases) {
         // ★ 전장 손맛 핵심 2: 일반 토지는 0초 즉시 점령 금지!
         // 수비군 격파 → 1x 기준 3분(180초, 배속 연동) 점령 진행 중 + 적 AI 방해 부대 난입 가능!
@@ -2785,7 +2889,7 @@ export function guestResolveArrivedMarches(params: {
       ...params.snapshot,
       tiles: nextTiles,
       cities: nextCities,
-      players: [...params.snapshot.players.filter((p) => p.id !== nextPlayer.id), nextPlayer],
+      players: [...nextPlayers.filter((p) => p.id !== nextPlayer.id), nextPlayer],
       activeMarches: [...remainingMarches, ...newlySpawnedMarches],
       myPlayer: nextPlayer,
       myGenerals: nextGenerals,

@@ -35,6 +35,7 @@ import {
 } from "@/domain/services/command-queue-policy";
 import {
   calculateInnerCastleGarrisonTroops,
+  getEnemyCastleAssaultBriefing,
   isFriendlyAdjacentToMainCastleFootprint,
 } from "@/domain/services/castle-assault-policy";
 import {
@@ -846,11 +847,16 @@ export function TileInspectorSheet({
           friendlyKeys
         );
         const innerGuardTroops = calculateInnerCastleGarrisonTroops(occupyingHomeOwner);
+        const castleBriefing = getEnemyCastleAssaultBriefing({
+          defenderPlayer: occupyingHomeOwner,
+          activeSquadTroopType: activeSquad?.troopType,
+          activeSquadTroops: activeSquad?.troopsCount,
+        });
         return (
           <div className="mt-2.5 rounded-[3px] border border-amber-500/45 bg-gradient-to-br from-[#231912]/95 to-[#131924]/95 px-3 py-2 text-[11px]">
             <div className="flex items-center justify-between gap-2">
               <span className="font-black text-amber-200">
-                ⚔️ 상대 성 공성 규칙 ({occupyingHomeOwner.nickname})
+                ⚔️ 상대 성 공성 브리핑 ({occupyingHomeOwner.nickname})
               </span>
               <span
                 className={`rounded px-1.5 py-0.5 text-[10px] font-black ${
@@ -874,12 +880,34 @@ export function TileInspectorSheet({
               </div>
               <div className="rounded border border-amber-400/35 bg-amber-950/45 px-1.5 py-1 text-center">
                 <div className="font-black text-amber-200">② 2순위</div>
-                <div className="text-amber-100/85">내성 수비병 {innerGuardTroops.toLocaleString()}</div>
+                <div className="text-amber-100/85">성방군 {innerGuardTroops.toLocaleString()}</div>
               </div>
               <div className="rounded border border-rose-400/35 bg-rose-950/45 px-1.5 py-1 text-center">
                 <div className="font-black text-rose-200">③ 3순위</div>
-                <div className="text-rose-100/85">상대 1~5부대</div>
+                <div className="text-rose-100/85">대기 {castleBriefing.estimatedStage3SquadCount}부대</div>
               </div>
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 rounded border border-orange-400/35 bg-black/35 px-2 py-1 text-[10px]">
+              <span className="font-bold text-orange-200">
+                🧱 내구도 {castleBriefing.maxDurability.toLocaleString()} · 예상 철거 {castleBriefing.estimatedSiegeDamage.toLocaleString()} ({castleBriefing.siegeMultiplier.toFixed(2)}×)
+              </span>
+              <span
+                className={`rounded px-1.5 py-0.5 text-[9.5px] font-black ${
+                  castleBriefing.recommendsSiegeUnit
+                    ? "bg-amber-900/75 text-amber-200"
+                    : "bg-emerald-950/75 text-emerald-200"
+                }`}
+              >
+                {castleBriefing.recommendsSiegeUnit
+                  ? `공성기(2.4×) 추천 · 약 ${castleBriefing.estimatedHitsToFall}회`
+                  : `단숨 함락 유력`}
+              </span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[10px] text-[#E6D4B2]">
+              <span>👑 함락 시: 낙함(포로) · 외곽 안전지대 유배</span>
+              <span className="font-mono text-amber-200">
+                전리품 식/목+{castleBriefing.fallRewards.food.toLocaleString()} · 전공+{castleBriefing.fallRewards.merit.toLocaleString()}
+              </span>
             </div>
           </div>
         );
