@@ -27,26 +27,80 @@ export function drawTileBattleClash(params: {
 
   ctx.save();
 
-  // 1. 타일 충격파 링 + 1단계/3단계 백색-황금 타격 섬광
+  // 1. 2:1 등각 바닥 충격파 링 2겹 + 1단계/3단계 백색-황금 타격 섬광 + 전장 먼지 연기
   ctx.strokeStyle =
     stage === 1
       ? `rgba(254, 240, 138, ${Math.min(0.95, ringAlpha + 0.25).toFixed(2)})`
       : `rgba(248, 113, 113, ${(ringAlpha * 0.85).toFixed(2)})`;
-  ctx.lineWidth = stage === 1 ? 3.8 : 2.6;
+  ctx.lineWidth = stage === 1 ? 3.4 : 2.4;
+  const isoR = ringR * (stage === 1 ? 1.32 : 1.08);
   ctx.beginPath();
-  ctx.arc(x, y, ringR * (stage === 1 ? 1.25 : 1), 0, Math.PI * 2);
+  ctx.ellipse(x, y + 6, isoR, isoR * 0.5, 0, 0, Math.PI * 2);
   ctx.stroke();
+
+  // 보조 내측 잔향 링
+  const innerP = ((nowMs / 420) + 0.48) % 1;
+  const innerR = 10 + innerP * 20;
+  ctx.strokeStyle = `rgba(251, 146, 60, ${((1 - innerP) * 0.55).toFixed(2)})`;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.ellipse(x, y + 6, innerR, innerR * 0.5, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 전장 먼지·화염 연기 기둥 (바닥에서 은은히 피어오름)
+  for (let s = 0; s < 4; s++) {
+    const sp = ((nowMs / 680) + s * 0.25) % 1;
+    const sx = x + Math.sin(s * 2.1 + sp * 2.4) * (10 + sp * 10);
+    const sy = y + 4 - sp * 24;
+    const sr = 5 + sp * 9;
+    ctx.fillStyle = `rgba(45, 38, 32, ${((1 - sp) * 0.34).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   if (stage === 1 || stage === 3) {
     const flashAlpha = stage === 1 ? 0.35 + clashImpulse * 0.45 : 0.28 + 0.25 * Math.sin(nowMs / 65);
-    const flashGrad = ctx.createRadialGradient(x + 2, y - 2, 2, x + 2, y - 2, 26);
+    const flashGrad = ctx.createRadialGradient(x + 2, y - 2, 2, x + 2, y - 2, 28);
     flashGrad.addColorStop(0, `rgba(255, 255, 255, ${flashAlpha.toFixed(2)})`);
     flashGrad.addColorStop(0.45, `rgba(253, 224, 71, ${(flashAlpha * 0.75).toFixed(2)})`);
     flashGrad.addColorStop(1, "rgba(251, 146, 60, 0)");
     ctx.fillStyle = flashGrad;
     ctx.beginPath();
-    ctx.arc(x + 2, y - 2, 26, 0, Math.PI * 2);
+    ctx.arc(x + 2, y - 2, 28, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  // 1.5 포물선 화살비 아크 (개전/난전 구간 양측 교차 사격)
+  if (stage <= 2) {
+    ctx.lineCap = "round";
+    for (let a = 0; a < 4; a++) {
+      const ap = ((nowMs / 440) + a * 0.24) % 1;
+      const dir = a % 2 === 0 ? 1 : -1;
+      const sx = x - dir * 30;
+      const exA = x + dir * 16;
+      const sy = y - 6 + (a - 1.5) * 3;
+      const eyA = y + 2 + (a - 1.5) * 2;
+      const cxA = (sx + exA) * 0.5;
+      const cyA = Math.min(sy, eyA) - 26 - (a % 2) * 6;
+      const t0 = Math.max(0, ap - 0.16);
+      const t1 = ap;
+      const pt = (t: number) => ({
+        px: (1 - t) * (1 - t) * sx + 2 * (1 - t) * t * cxA + t * t * exA,
+        py: (1 - t) * (1 - t) * sy + 2 * (1 - t) * t * cyA + t * t * eyA,
+      });
+      const p0 = pt(t0);
+      const p1 = pt(t1);
+      const arrowAlpha = Math.sin(ap * Math.PI) * 0.88;
+      ctx.strokeStyle = dir > 0
+        ? `rgba(254, 240, 138, ${arrowAlpha.toFixed(2)})`
+        : `rgba(252, 165, 165, ${arrowAlpha.toFixed(2)})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(p0.px, p0.py);
+      ctx.lineTo(p1.px, p1.py);
+      ctx.stroke();
+    }
   }
 
   // 2. 좌우 양쪽 부대 충돌 돌진 모션
@@ -116,21 +170,27 @@ export function drawTileBattleClash(params: {
     ctx.restore();
   }
 
-  // 4. 번쩍이는 검기 슬래시 & 14개 불꽃 스파크 파티클
+  // 4. 번쩍이는 검기 슬래시 & 14개 방향성 고속 불꽃 스파크 스트릭
   ctx.strokeStyle = `rgba(254, 240, 138, ${Math.min(1, (1 - slashPhase) + 0.18).toFixed(2)})`;
   ctx.lineWidth = 3.8 * (1 - slashPhase * 0.7);
   ctx.beginPath();
   ctx.arc(x + 2, y - 4, 21, -0.9 + slashPhase * 1.6, 0.8 + slashPhase * 1.6);
   ctx.stroke();
 
+  ctx.lineCap = "round";
   for (let i = 0; i < 14; i++) {
     const p = ((nowMs / 320) + i * 0.11) % 1;
     const ang = i * 0.48 + 0.2;
-    const dist = 5 + p * 26;
-    ctx.fillStyle = i % 2 === 0 ? `rgba(251, 146, 60, ${1 - p})` : `rgba(254, 240, 138, ${1 - p})`;
+    const d0 = 4 + p * 22;
+    const d1 = d0 + 6.5 * (1 - p * 0.5);
+    ctx.strokeStyle = i % 2 === 0
+      ? `rgba(251, 146, 60, ${(1 - p).toFixed(2)})`
+      : `rgba(254, 240, 138, ${(1 - p).toFixed(2)})`;
+    ctx.lineWidth = Math.max(1.0, 2.4 * (1 - p * 0.6));
     ctx.beginPath();
-    ctx.arc(x + 2 + Math.cos(ang) * dist, y - 4 + Math.sin(ang) * dist, 2.5 * (1 - p * 0.45), 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(x + 2 + Math.cos(ang) * d0, y - 4 + Math.sin(ang) * d0);
+    ctx.lineTo(x + 2 + Math.cos(ang) * d1, y - 4 + Math.sin(ang) * d1);
+    ctx.stroke();
   }
 
   // 5. 실시간 아군 vs 적군 병력(HP) 감소 바

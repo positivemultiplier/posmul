@@ -315,32 +315,56 @@ export function drawLiveBattleMarchEvents(params: {
     const { x, y } = new HexCoord(clash.q, clash.r).toPixel(hexSize);
 
     ctx.save();
-    // 퍼져나가는 충격파 링 2겹
-    const ringR = 16 + p * (clash.isMusou ? 72 : 48);
+    // 퍼져나가는 2:1 등각 바닥 충격파 링 2겹
+    const ringR = 18 + p * (clash.isMusou ? 76 : 52);
     ctx.strokeStyle = clash.isMusou
       ? `rgba(250, 204, 21, ${(1 - p).toFixed(2)})`
       : `rgba(251, 146, 60, ${(1 - p).toFixed(2)})`;
-    ctx.lineWidth = clash.isMusou ? 4.5 * (1 - p * 0.6) : 3.2 * (1 - p * 0.6);
+    ctx.lineWidth = clash.isMusou ? 4.4 * (1 - p * 0.6) : 3.0 * (1 - p * 0.6);
     ctx.beginPath();
-    ctx.arc(x, y, ringR, 0, Math.PI * 2);
+    ctx.ellipse(x, y + 6, ringR, ringR * 0.5, 0, 0, Math.PI * 2);
     ctx.stroke();
+
+    const innerRingR = ringR * 0.64;
+    ctx.strokeStyle = `rgba(254, 240, 138, ${((1 - p) * 0.65).toFixed(2)})`;
+    ctx.lineWidth = 1.8 * (1 - p * 0.5);
+    ctx.beginPath();
+    ctx.ellipse(x, y + 6, innerRingR, innerRingR * 0.5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 사방으로 뻗어 나가는 고속 불꽃 스파크 스트릭 (10방향)
+    const sparkCount = clash.isMusou ? 12 : 8;
+    ctx.lineCap = "round";
+    for (let s = 0; s < sparkCount; s++) {
+      const ang = (s / sparkCount) * Math.PI * 2 + 0.35;
+      const r0 = 8 + p * (clash.isMusou ? 46 : 32);
+      const r1 = r0 + (clash.isMusou ? 14 : 9) * (1 - p * 0.65);
+      ctx.strokeStyle = s % 2 === 0
+        ? `rgba(254, 240, 138, ${(1 - p).toFixed(2)})`
+        : `rgba(251, 146, 60, ${(1 - p).toFixed(2)})`;
+      ctx.lineWidth = clash.isMusou ? 2.4 * (1 - p * 0.5) : 1.8 * (1 - p * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(ang) * r0, y + Math.sin(ang) * r0 * 0.68);
+      ctx.lineTo(x + Math.cos(ang) * r1, y + Math.sin(ang) * r1 * 0.68);
+      ctx.stroke();
+    }
 
     // 중앙 화염 광구 + X자 참격 섬광
     const flashAlpha = Math.max(0, 1 - p * 1.35);
     if (flashAlpha > 0) {
-      const grad = ctx.createRadialGradient(x, y, 2, x, y, clash.isMusou ? 44 : 30);
+      const grad = ctx.createRadialGradient(x, y, 2, x, y, clash.isMusou ? 46 : 32);
       grad.addColorStop(0, `rgba(255, 251, 224, ${(flashAlpha * 0.95).toFixed(2)})`);
       grad.addColorStop(0.45, `rgba(251, 146, 60, ${(flashAlpha * 0.72).toFixed(2)})`);
       grad.addColorStop(1, "rgba(220, 38, 38, 0)");
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(x, y, clash.isMusou ? 44 : 30, 0, Math.PI * 2);
+      ctx.arc(x, y, clash.isMusou ? 46 : 32, 0, Math.PI * 2);
       ctx.fill();
 
       // X자 황금 쌍검 참격
-      const slashLen = (clash.isMusou ? 32 : 22) * (0.6 + p * 0.8);
+      const slashLen = (clash.isMusou ? 34 : 24) * (0.6 + p * 0.8);
       ctx.strokeStyle = `rgba(254, 240, 138, ${flashAlpha.toFixed(2)})`;
-      ctx.lineWidth = clash.isMusou ? 4.0 : 2.8;
+      ctx.lineWidth = clash.isMusou ? 4.2 : 2.8;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(x - slashLen, y - slashLen * 0.7);

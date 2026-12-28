@@ -154,7 +154,7 @@ export class SquareWorld2DEngine {
       this.groundImg = img;
       this.groundPattern = null;
     });
-    loadImg("/assets/map/water-seamless.jpg?v=2", (img) => {
+    loadImg("/assets/map/water-seamless.jpg?v=3", (img) => {
       this.waterImg = img;
       this.waterPattern = null;
     });
