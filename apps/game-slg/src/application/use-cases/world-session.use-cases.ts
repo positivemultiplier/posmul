@@ -354,7 +354,24 @@ export class ResolvePendingEventsUseCase {
               .is("city_id", null);
           }
 
-          // 2) 패배 군주 외곽 안전지대 유배 좌표 + 60분 재기 보호막 반영 및 유배 2×2 부지 귀속
+          // 1-B) 함락 주성 반경 3칸 내 패배자 영토 중립화 (원거리 자원지는 보존)
+          for (const pt of plan.neutralizedSurroundingCoords) {
+            await db
+              .schema("vertical_game")
+              .from("hex_tiles")
+              .update({
+                owner_player_id: null,
+                owner_alliance_id: null,
+                updated_at: now.toISOString(),
+              })
+              .eq("season_id", seasonId)
+              .eq("q", pt.q)
+              .eq("r", pt.r)
+              .eq("owner_player_id", enemyHomeCastle.id)
+              .is("city_id", null);
+          }
+
+          // 2) 패배 군주 외곽 안전지대 유배 좌표 + 60분 재기 보호막 + 예비병 50% 복구 반영 및 유배 2×2 부지 귀속
           if (plan.exilePlan.status === "CAPTIVE_AND_EXILED" && plan.exilePlan.exileCoord) {
             await db
               .schema("vertical_game")
@@ -363,6 +380,7 @@ export class ResolvePendingEventsUseCase {
                 home_q: plan.exilePlan.exileCoord.q,
                 home_r: plan.exilePlan.exileCoord.r,
                 newbie_shield_until: plan.exilePlan.exileShieldUntilIso,
+                reserve_troops: plan.defenderRestoredReserveTroops,
               })
               .eq("id", enemyHomeCastle.id);
 
@@ -388,6 +406,7 @@ export class ResolvePendingEventsUseCase {
               .from("players")
               .update({
                 newbie_shield_until: plan.exilePlan.exileShieldUntilIso,
+                reserve_troops: plan.defenderRestoredReserveTroops,
               })
               .eq("id", enemyHomeCastle.id);
           }

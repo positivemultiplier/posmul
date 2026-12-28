@@ -838,6 +838,59 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.restore();
   }
 
+  // 주성 함락 15분 불탄 폐허 + 점령 승리 깃발 (초경량 플랫 벡터 · 그라데이션/파티클 0회)
+  if (!isWorldAtlas) {
+    for (const tile of tiles) {
+      if (!tile.castleRuinUntil) continue;
+      if (Date.parse(tile.castleRuinUntil) <= nowMs) continue;
+      const p0 = new HexCoord(tile.q, tile.r).toPixel(HEX_SIZE);
+      const p1 = new HexCoord(tile.q + 1, tile.r + 1).toPixel(HEX_SIZE);
+      const rx = (p0.x + p1.x) * 0.5;
+      const ry = (p0.y + p1.y) * 0.5;
+      if (rx < minX || rx > maxX || ry < minY || ry > maxY) continue;
+
+      ctx.save();
+      // 2:1 등각 그을린 폐허 바닥 타원
+      ctx.fillStyle = "rgba(24, 20, 18, 0.72)";
+      ctx.strokeStyle = "rgba(234, 88, 12, 0.65)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(rx, ry, HEX_SIZE * 0.92, HEX_SIZE * 0.46, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 점령군 황금-적색 승리 깃발
+      ctx.strokeStyle = "#FDE68A";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry + 4);
+      ctx.lineTo(rx, ry - 26);
+      ctx.stroke();
+
+      ctx.fillStyle = "#DC2626";
+      ctx.beginPath();
+      ctx.moveTo(rx, ry - 26);
+      ctx.lineTo(rx + 18, ry - 20);
+      ctx.lineTo(rx, ry - 14);
+      ctx.closePath();
+      ctx.fill();
+
+      // 폐허 점령 라벨
+      const label = tile.castleRuinBannerLabel
+        ? `폐허 · ${tile.castleRuinBannerLabel}`
+        : "함락 폐허";
+      ctx.font = "900 9.5px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(10, 12, 16, 0.92)";
+      ctx.strokeText(label, rx, ry + 14);
+      ctx.fillStyle = "#FDE68A";
+      ctx.fillText(label, rx, ry + 14);
+      ctx.restore();
+    }
+  }
+
   // === PASS 1: 이름표 우선순위 등록 (좌측 원형 아이콘·우측 무장 열·상/하단 메뉴 여백 확보! — H-22) ===
   const labelRegistry = new LabelCollisionRegistry();
   const safeLeft = 74;

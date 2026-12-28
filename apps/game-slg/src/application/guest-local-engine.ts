@@ -21,14 +21,13 @@ import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter
 import { calculateHoldConfirmedAtWithNightFreeze } from "@/domain/services/season-clock.service";
 import {
   buildEnemyCastleDefenseOrder,
-  calculateEnemyCastleFallRewards,
+  buildServerCastleFallMutationPlan,
   calculateEnemyCastleMaxDurability,
   estimateEnemyCastleSiegeDamage,
   executeEnemyCastleAssaultSequence,
   findEnemyHomeCastleAtCoord,
   validateEnemyCastleAssaultAdjacency,
 } from "@/domain/services/castle-assault-policy";
-import { resolveCastleFallAndExile } from "@/domain/services/castle-fall-exile-policy";
 import {
   BARRACKS_RESERVE_TROOPS_PER_LEVEL,
   calculateSquadMaxTroopsBreakdown,
@@ -2597,31 +2596,36 @@ export function guestResolveArrivedMarches(params: {
           }
         }
       } else if (enemyHomeCastle) {
-        // 정통 SLG 상대 주성(2×2) 함락 · 낙함(포로) · 외곽 안전지대 자동 유배(Exile) 실전 반영!
+        // 정통 SLG 상대 주성(2×2) 함락 5단계 SSOT: 15분 폐허·승리깃발 · 반경 3칸 중립화 · 외곽 자동 천도(60분 보호막·예비병 50% 복구) · 24시간 약탈 쿨타임
         const castleMaxDurability = calculateEnemyCastleMaxDurability(enemyHomeCastle);
         const estimatedSiegeDmg = estimateEnemyCastleSiegeDamage({
           troopType: squad.troopType,
           remainingTroops,
           siegeBonusMult: roleBonuses.siegeMult,
         });
-        const fallRewards = calculateEnemyCastleFallRewards(enemyHomeCastle);
-        const exilePlan = resolveCastleFallAndExile({
-          defender: {
-            id: enemyHomeCastle.id,
-            nickname: enemyHomeCastle.nickname,
-            homeQ: enemyHomeCastle.homeQ,
-            homeR: enemyHomeCastle.homeR,
-            mainHallLevel: enemyHomeCastle.buildings?.hall ?? 1,
-          },
+        const priorCastleFallReport = nextReports
+          .slice(1)
+          .find(
+            (r) =>
+              r.summary.includes("[주성 함락]") &&
+              r.summary.includes(enemyHomeCastle.nickname)
+          );
+        const lastLootedAtMs = priorCastleFallReport
+          ? Date.parse(priorCastleFallReport.createdAt)
+          : null;
+        const plan = buildServerCastleFallMutationPlan({
+          defender: enemyHomeCastle,
           attackerPlayerId: nextPlayer.id,
           attackerAllianceId: nextPlayer.allianceId,
           tiles: nextTiles,
           cities: nextCities,
           players: nextPlayers,
+          lastLootedAtMs,
           nowMs,
         });
+        const { exilePlan, fallRewards } = plan;
 
-        // 전리품 약탈 자원 및 보너스 전공 지급
+        // 1) 전리품 약탈 자원 및 보너스 전공 지급 (동일 대상 24시간 쿨타임 시 0)
         nextPlayer = {
           ...nextPlayer,
           resources: {
@@ -2634,59 +2638,78 @@ export function guestResolveArrivedMarches(params: {
           meritPoints: (nextPlayer.meritPoints ?? 0) + fallRewards.merit,
         };
 
-        // 함락된 상대 주성 2×2 풋프린트 타일 소유권 이전
-        const fallenKeys = new Set([
-          `${enemyHomeCastle.homeQ},${enemyHomeCastle.homeR}`,
-          `${enemyHomeCastle.homeQ + 1},${enemyHomeCastle.homeR}`,
-          `${enemyHomeCastle.homeQ},${enemyHomeCastle.homeR + 1}`,
-          `${enemyHomeCastle.homeQ + 1},${enemyHomeCastle.homeR + 1}`,
-        ]);
+        // 2) 함락 2×2 공격자 귀속(15분 폐허·승리 깃발) + 반경 3칸 패배자 영토 중립화 + 유배 2×2 귀속
+        const fallenKeys = new Set(plan.fallenFootprintCoords.map((pt) => `${pt.q},${pt.r}`));
+        const anchorKey = `${enemyHomeCastle.homeQ},${enemyHomeCastle.homeR}`;
+        const neutralizeKeys = new Set(plan.neutralizedSurroundingCoords.map((pt) => `${pt.q},${pt.r}`));
+        const exileKeys = new Set(plan.exileFootprintCoords.map((pt) => `${pt.q},${pt.r}`));
         nextTiles = nextTiles.map((t) => {
           const tk = `${t.q},${t.r}`;
-          if (!fallenKeys.has(tk)) return t;
-          nextTilePatches[tk] = {
-            ...(nextTilePatches[tk] ?? {}),
-            ownerPlayerId: nextPlayer.id,
-            ownerAllianceId: nextPlayer.allianceId,
-          };
-          return {
-            ...t,
-            ownerPlayerId: nextPlayer.id,
-            ownerAllianceId: nextPlayer.allianceId,
-          };
+          if (fallenKeys.has(tk)) {
+            const isAnchor = tk === anchorKey;
+            const patch = {
+              ownerPlayerId: nextPlayer.id,
+              ownerAllianceId: nextPlayer.allianceId,
+              ...(isAnchor
+                ? {
+                    castleRuinUntil: plan.ruinUntilIso,
+                    castleRuinBannerLabel: nextPlayer.nickname,
+                  }
+                : {}),
+            };
+            nextTilePatches[tk] = { ...(nextTilePatches[tk] ?? {}), ...patch };
+            return { ...t, ...patch };
+          }
+          if (neutralizeKeys.has(tk)) {
+            const patch = { ownerPlayerId: null, ownerAllianceId: null };
+            nextTilePatches[tk] = { ...(nextTilePatches[tk] ?? {}), ...patch };
+            return { ...t, ...patch };
+          }
+          if (exileKeys.has(tk)) {
+            const patch = {
+              ownerPlayerId: enemyHomeCastle.id,
+              ownerAllianceId: enemyHomeCastle.allianceId,
+            };
+            nextTilePatches[tk] = { ...(nextTilePatches[tk] ?? {}), ...patch };
+            return { ...t, ...patch };
+          }
+          return t;
         });
 
-        // 상대 군주 외곽 안전지대 자동 유배 좌표 이전 및 보호막 적용
-        if (exilePlan.status === "CAPTIVE_AND_EXILED" && exilePlan.exileCoord) {
-          const targetExile = exilePlan.exileCoord;
-          nextPlayers = nextPlayers.map((p) =>
-            p.id === enemyHomeCastle.id
-              ? {
-                  ...p,
-                  homeQ: targetExile.q,
-                  homeR: targetExile.r,
-                  newbieShieldUntil: exilePlan.exileShieldUntilIso,
-                }
-              : p
-          );
-        }
+        // 3) 상대 군주 외곽 안전지대 자동 천도 + 60분 보호막 + 예비병 50% 복구 (내성·장수 100% 보존)
+        nextPlayers = nextPlayers.map((p) =>
+          p.id === enemyHomeCastle.id
+            ? {
+                ...p,
+                ...(exilePlan.status === "CAPTIVE_AND_EXILED" && exilePlan.exileCoord
+                  ? { homeQ: exilePlan.exileCoord.q, homeR: exilePlan.exileCoord.r }
+                  : {}),
+                newbieShieldUntil: exilePlan.exileShieldUntilIso,
+                reserveTroops: plan.defenderRestoredReserveTroops,
+              }
+            : p
+        );
 
-        // 전보 요약에 성벽 철거·함락·유배·전리품 결과 기록
+        // 4) 전보 요약에 함락·폐허·주변 중립화·유배·전리품 결과 기록
         nextReports = nextReports.map((r, i) =>
           i === 0
             ? {
                 ...r,
                 siegeDamage: Math.max(castleMaxDurability, estimatedSiegeDmg),
-                summary: `${r.summary} | [주성 함락] ${exilePlan.summary} | 전리품 식/목+${fallRewards.food.toLocaleString()}·철+${fallRewards.iron.toLocaleString()}·석+${fallRewards.stone.toLocaleString()}·전공+${fallRewards.merit.toLocaleString()}`,
+                summary: `${r.summary}${plan.reportSummarySuffix}`,
               }
             : r
         );
 
         const exileTag =
           exilePlan.status === "CAPTIVE_AND_EXILED" && exilePlan.exileCoord
-            ? `외곽 유배(${exilePlan.exileCoord.q},${exilePlan.exileCoord.r})`
-            : "낙함(포로)";
-        summaryToast = `👑 [${enemyHomeCastle.nickname}] 주성 함락! (${exileTag}) · 성벽 철거 ${estimatedSiegeDmg.toLocaleString()}/${castleMaxDurability.toLocaleString()} · 전공+${fallRewards.merit.toLocaleString()}`;
+            ? `외곽 천도(${exilePlan.exileCoord.q},${exilePlan.exileCoord.r})`
+            : "재기 보호막";
+        const neutTag =
+          plan.neutralizedSurroundingCoords.length > 0
+            ? ` · 주변 ${plan.neutralizedSurroundingCoords.length}칸 중립화`
+            : "";
+        summaryToast = `👑 [${enemyHomeCastle.nickname}] 주성 함락! (${exileTag}${neutTag}) · 15분 폐허 점령 · 전공+${fallRewards.merit.toLocaleString()}`;
         floatingTexts.push({
           id: `ft-castle-fall-${enemyHomeCastle.id}-${nowMs}`,
           q: enemyHomeCastle.homeQ,

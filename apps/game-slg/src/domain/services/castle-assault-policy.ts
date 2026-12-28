@@ -12,6 +12,9 @@ import { simulateBattleWithV3 } from "./combat-v3-battle-adapter";
 
 type BattleSimResult = ReturnType<typeof simulateBattleWithV3>;
 import {
+  applyCastleFallLootCooldown,
+  calculateExileRestoredReserveTroops,
+  findSurroundingTilesToNeutralize,
   resolveCastleFallAndExile,
   type CastleFallExilePlan,
 } from "./castle-fall-exile-policy";
@@ -745,8 +748,12 @@ export function getEnemyCastleAssaultBriefing(params: {
 
 export interface ServerCastleFallMutationPlan {
   readonly fallenFootprintCoords: ReadonlyArray<{ readonly q: number; readonly r: number }>;
+  readonly neutralizedSurroundingCoords: ReadonlyArray<{ readonly q: number; readonly r: number }>;
   readonly exilePlan: CastleFallExilePlan;
   readonly exileFootprintCoords: ReadonlyArray<{ readonly q: number; readonly r: number }>;
+  readonly ruinUntilIso: string;
+  readonly lootBlockedByCooldown: boolean;
+  readonly defenderRestoredReserveTroops: number;
   readonly fallRewards: {
     readonly food: number;
     readonly wood: number;
@@ -759,20 +766,45 @@ export interface ServerCastleFallMutationPlan {
 
 /**
  * 서버·게스트 공용 상대 주성(2×2) 함락 영속화 계획 SSOT
- * - 함락 2×2 풋프린트 공격자 귀속 + 패배 군주 외곽 안전지대 유배 및 60분 보호막 + 약탈 전리품·전공
+ * - 함락 2×2 풋프린트 공격자 귀속(15분 폐허·승리 깃발) + 반경 3칸 패배자 영토 중립화
+ * - 패배 군주 외곽 안전지대 자동 천도 + 60분 보호막 + 예비병 50% 복구(내성·장수·원거리 자원지 보존)
+ * - 동일 대상 24시간 약탈/전공 어뷰징 제한
  */
 export function buildServerCastleFallMutationPlan(params: {
-  readonly defender: Pick<PlayerEntity, "id" | "nickname" | "homeQ" | "homeR" | "buildings" | "aiTier">;
+  readonly defender: Pick<PlayerEntity, "id" | "nickname" | "homeQ" | "homeR" | "buildings" | "aiTier"> & {
+    readonly reserveTroops?: number;
+  };
   readonly attackerPlayerId: string;
   readonly attackerAllianceId: string | null;
   readonly tiles: ReadonlyArray<Pick<HexTileEntity, "q" | "r" | "terrain" | "ownerPlayerId" | "cityId">>;
   readonly cities: ReadonlyArray<Pick<CityEntity, "centerQ" | "centerR">>;
   readonly players: ReadonlyArray<Pick<PlayerEntity, "id" | "homeQ" | "homeR">>;
+  readonly lastLootedAtMs?: number | null;
   readonly nowMs: number;
 }): ServerCastleFallMutationPlan {
-  const { defender, attackerPlayerId, attackerAllianceId, tiles, cities, players, nowMs } = params;
+  const {
+    defender,
+    attackerPlayerId,
+    attackerAllianceId,
+    tiles,
+    cities,
+    players,
+    lastLootedAtMs = null,
+    nowMs,
+  } = params;
   const fallenFootprintCoords = getMainCastleFootprintCoords(defender.homeQ, defender.homeR);
-  const fallRewards = calculateEnemyCastleFallRewards(defender);
+  const neutralizedSurroundingCoords = findSurroundingTilesToNeutralize({
+    oldHomeQ: defender.homeQ,
+    oldHomeR: defender.homeR,
+    defenderId: defender.id,
+    tiles,
+  });
+  const baseRewards = calculateEnemyCastleFallRewards(defender);
+  const { rewards: fallRewards, lootBlockedByCooldown } = applyCastleFallLootCooldown({
+    baseRewards,
+    lastLootedAtMs,
+    nowMs,
+  });
   const exilePlan = resolveCastleFallAndExile({
     defender: {
       id: defender.id,
@@ -792,13 +824,27 @@ export function buildServerCastleFallMutationPlan(params: {
     exilePlan.status === "CAPTIVE_AND_EXILED" && exilePlan.exileCoord
       ? getMainCastleFootprintCoords(exilePlan.exileCoord.q, exilePlan.exileCoord.r)
       : [];
+  const defenderRestoredReserveTroops = calculateExileRestoredReserveTroops({
+    currentReserveTroops: defender.reserveTroops,
+  });
 
-  const reportSummarySuffix = ` | [주성 함락] ${exilePlan.summary} | 전리품 식/목+${fallRewards.food.toLocaleString()}·철+${fallRewards.iron.toLocaleString()}·석+${fallRewards.stone.toLocaleString()}·전공+${fallRewards.merit.toLocaleString()}`;
+  const neutralizeTag =
+    neutralizedSurroundingCoords.length > 0
+      ? ` · 주변 영토 ${neutralizedSurroundingCoords.length}칸 중립화`
+      : "";
+  const rewardTag = lootBlockedByCooldown
+    ? "동일 대상 24시간 약탈 쿨타임 적용(전술 점령만 반영)"
+    : `전리품 식/목+${fallRewards.food.toLocaleString()}·철+${fallRewards.iron.toLocaleString()}·석+${fallRewards.stone.toLocaleString()}·전공+${fallRewards.merit.toLocaleString()}`;
+  const reportSummarySuffix = ` | [주성 함락] ${exilePlan.summary}${neutralizeTag} | ${rewardTag}`;
 
   return {
     fallenFootprintCoords,
+    neutralizedSurroundingCoords,
     exilePlan,
     exileFootprintCoords,
+    ruinUntilIso: exilePlan.ruinUntilIso,
+    lootBlockedByCooldown,
+    defenderRestoredReserveTroops,
     fallRewards,
     reportSummarySuffix,
   };

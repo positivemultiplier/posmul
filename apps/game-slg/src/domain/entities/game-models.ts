@@ -197,6 +197,10 @@ export interface HexTileEntity {
   readonly isRoad?: boolean;
   /** 《삼국지: 천하결전》 토지 점령 직후 면전(보호) 만료 시각 ISO (기본 10분) */
   readonly protectedUntil?: string | null;
+  /** 주성 함락 직후 불탄 폐허 + 승리 깃발 표시 만료 시각 ISO (기본 15분) */
+  readonly castleRuinUntil?: string | null;
+  /** 폐허 위 승리 깃발에 표기할 점령 군주명 */
+  readonly castleRuinBannerLabel?: string | null;
 }
 
 export interface CityDonationBountyEntity {
