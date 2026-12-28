@@ -36,6 +36,7 @@ import {
   executeEnemyCastleAssaultSequence,
   findEnemyHomeCastleAtCoord,
 } from "@/domain/services/castle-assault-policy";
+import { resolveEffectiveServerSpeedMultiplier } from "@/domain/services/runtime-mode-policy";
 import { addResourceRespectingCap } from "@/domain/services/resource-sync.service";
 import { selectNewPlayerSpawnCoord } from "@/domain/services/new-player-spawn-policy";
 import { getSeasonRoleCombatBonuses } from "@/domain/services/season-macro-policy";
@@ -512,6 +513,8 @@ export class ResolvePendingEventsUseCase {
       .eq("status", "RUNNING");
     if (!queues || queues.length === 0) return;
 
+    const activeSeason = await this.worldRepo.getActiveSeason();
+    const queueSpeedMult = resolveEffectiveServerSpeedMultiplier(activeSeason);
     for (const qRow of queues as Array<{
       squad_id: string;
       player_id: string;
@@ -552,7 +555,7 @@ export class ResolvePendingEventsUseCase {
       const durationSec = calculateUnifiedMarchDurationSeconds({
         distanceTiles: dist,
         onRoad: Boolean(nextCmd.onRoad),
-        speedMultiplier: 1,
+        speedMultiplier: queueSpeedMult,
       });
 
       try {

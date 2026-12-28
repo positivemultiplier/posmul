@@ -22,6 +22,7 @@ import {
   findEnemyHomeCastleAtCoord,
   validateEnemyCastleAssaultAdjacency,
 } from "@/domain/services/castle-assault-policy";
+import { resolveEffectiveServerSpeedMultiplier } from "@/domain/services/runtime-mode-policy";
 import {
   findOccupyingCity,
   isFriendlyAdjacentToCityFootprint,
@@ -324,11 +325,12 @@ export class DispatchMarchUseCase {
       const myAlliance = alliances.find((a) => a.id === player.allianceId);
       allianceSpeedMult = getAllianceTechBonuses(myAlliance?.techLevels).marchSpeedMultiplier;
     }
-    // 로그인 실시즌 공정성: 배속 1x 고정 (일반 8초/칸 · 도로 5초/칸 단일 출처)
+    // 실서버 단일 엔진 배속 SSOT: 정식 시즌은 1× 고정, DEV 테스트 샌드박스 시즌은 설정 배속(1~30×) 반영
+    const effectiveSpeedMult = resolveEffectiveServerSpeedMultiplier(season);
     const rawDurationSec = calculateUnifiedMarchDurationSeconds({
       distanceTiles,
       onRoad,
-      speedMultiplier: 1,
+      speedMultiplier: effectiveSpeedMult,
     });
     const durationSec = Math.max(
       1,
@@ -360,7 +362,7 @@ export class DispatchMarchUseCase {
       effectiveAttackPower: odds.effectiveAttackPower,
       defenderPower,
       onRoad,
-      speedMultiplier: 1,
+      speedMultiplier: effectiveSpeedMult,
     });
 
     return this.marchRepo.createMarch({

@@ -45,7 +45,13 @@ import {
   startServerCommandQueueAction,
 } from "@/app/actions/multiplayer.actions";
 import { setSeasonSpeedAction } from "@/app/actions/dev-harness.actions";
+import { createBrowserSupabaseClient } from "@/infrastructure/supabase/client";
 import type { PolicyCode, TileCaptureProgressEntity } from "@/domain/entities/game-models";
+import {
+  buildQuickDevTestJoinPayload,
+  resolveEffectiveServerSpeedMultiplier,
+  type ServerDevSpeedPreset,
+} from "@/domain/services/runtime-mode-policy";
 import { buildAmbientAiBattlefield } from "@/domain/services/ai-ambient-battlefield.service";
 import {
   aggregateRoleContributions,
@@ -678,12 +684,54 @@ export function GameViewportClient({
   });
 
   // P3.6 + Sprint 32: 내성 자원지 오버레이를 먼저 적용한 뒤 loopResourceDelta(직업 시전·성지 공건 등 소모)와 동맹 창고 상한을 반영해 상단 자원바 즉시 차감 보장
+  const [quickDevEntering, setQuickDevEntering] = useState(false);
+  const handleQuickDevServerEnter = useCallback(async () => {
+    if (isGuestPreview || quickDevEntering) return;
+    setQuickDevEntering(true);
+    try {
+      if (!isAuth) {
+        const supabase = createBrowserSupabaseClient();
+        const { error } = await supabase.auth.signInAnonymously();
+        if (error) {
+          showToast(
+            "err",
+            "익명 빠른 입장이 비활성화되어 있습니다. 로그인 모달에서 PosMul 계정으로 입장해 주세요."
+          );
+          setModal("AUTH");
+          return;
+        }
+        setIsAuth(true);
+      }
+      const payload = buildQuickDevTestJoinPayload(Date.now());
+      const res = await joinSeasonAction({
+        nickname: payload.nickname,
+        loungeFaction: payload.loungeFaction,
+        loungeRole: payload.loungeRole,
+        starterGeneralCode: payload.starterGeneralCode,
+      });
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(res.data);
+      setModal("NONE");
+      setLoopStep("FIRST_TARGET");
+      showToast("ok", `⚡ 실서버 DEV 테스트 입장 완료! (${payload.nickname} · 배속 전환 가능)`);
+    } catch (err) {
+      showToast("err", err instanceof Error ? err.message : "실서버 DEV 입장 중 오류가 발생했습니다.");
+    } finally {
+      setQuickDevEntering(false);
+    }
+  }, [isGuestPreview, quickDevEntering, isAuth, showToast]);
+
   const season1Snapshot = useMemo<WorldSnapshotDto>(() => {
     const base: WorldSnapshotDto = {
       ...snapshot,
       season: {
         ...snapshot.season,
-        speedMultiplier: isGuestPreview ? Math.max(1, snapshot.season.speedMultiplier ?? 1) : 1,
+        speedMultiplier: isGuestPreview
+          ? Math.max(1, snapshot.season.speedMultiplier ?? 1)
+          : resolveEffectiveServerSpeedMultiplier(snapshot.season),
       },
       allGenerals: [...filterSeason1ThreeKingdomsGenerals(snapshot.allGenerals)],
       myGenerals: snapshot.myGenerals.filter((pg) =>
@@ -4273,6 +4321,17 @@ export function GameViewportClient({
               : (snapshot.myPlayer?.roomCode ?? snapshot.currentPrivateRoom?.code ?? null)
           }
           onChangeGuestSpeed={isGuestPreview ? guestPlay.handleChangeSpeed : undefined}
+          onChangeServerSpeed={
+            !isGuestPreview
+              ? (spd: ServerDevSpeedPreset) =>
+                  runAction(
+                    () => setSeasonSpeedAction({ speedMultiplier: spd }),
+                    `⚡ 실서버 DEV 배속을 ${spd}×로 전환했습니다.`
+                  )
+              : undefined
+          }
+          onQuickDevServerEnter={!isGuestPreview ? () => void handleQuickDevServerEnter() : undefined}
+          isQuickDevEntering={quickDevEntering}
           onOpenMultiplayerRoom={() => setMultiplayerRoomOpen(true)}
           resourceDelta={undefined}
           onOpenSeasonModal={(tab) => {

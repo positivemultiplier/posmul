@@ -30,6 +30,12 @@ import { W2_ENGAGEMENT_TIMELINE } from "@/domain/services/cheongyeol-advanced-tr
 import { CAFE_CONVENIENCE_RULES } from "@/domain/services/cheongyeol-cafe-decks";
 import { evaluateTwoStageNightPhase } from "@/domain/services/cheongyeol-combat-glossary";
 import { BGM_TRACK_META } from "@/domain/services/bgm-context-policy";
+import {
+  resolveEffectiveServerSpeedMultiplier,
+  resolveRuntimeModeBadge,
+  SERVER_DEV_SPEED_PRESETS,
+  type ServerDevSpeedPreset,
+} from "@/domain/services/runtime-mode-policy";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine, type BgmTrackMode } from "../assets/sound-engine";
 import { useSharedNowMs } from "../hooks/useSharedClock";
@@ -49,6 +55,9 @@ interface TopResourceBarProps {
   readonly onlineUserCount?: number;
   readonly activeRoomCode?: string | null;
   readonly onChangeGuestSpeed?: (spd: 1 | 3 | 5 | 30) => void;
+  readonly onChangeServerSpeed?: (spd: ServerDevSpeedPreset) => void;
+  readonly onQuickDevServerEnter?: () => void;
+  readonly isQuickDevEntering?: boolean;
   readonly onOpenMultiplayerRoom?: () => void;
   readonly resourceDelta?: {
     readonly food: number;
@@ -90,6 +99,9 @@ export function TopResourceBar({
   onlineUserCount = 0,
   activeRoomCode = null,
   onChangeGuestSpeed,
+  onChangeServerSpeed,
+  onQuickDevServerEnter,
+  isQuickDevEntering = false,
   onOpenMultiplayerRoom,
   resourceDelta,
   onOpenSeasonModal,
@@ -138,12 +150,18 @@ export function TopResourceBar({
     }
   };
 
-  // 19차 #1 · #2 · #12 · #13 단일 출처:
-  // - 로그인·실시즌은 공정성을 위해 1x 고정, 게스트 DEMO에서만 체험 배속(1x/5x/30x) 반영!
+  // 실서버 단일 엔진 SSOT:
+  // - 정식 시즌(isTestSandbox=false)은 공정성 1× 고정, 실서버 DEV 샌드박스는 설정 배속(1/5/10/30×) 반영
   // - 자원 상한은 창고 레벨 단일 공식(기본 3만 + 창고Lv×1만)으로 통일해 분해 표시!
   const effectiveResourceSpeed = isGuestPreview
     ? Math.max(1, season.speedMultiplier ?? 1)
-    : 1;
+    : resolveEffectiveServerSpeedMultiplier(season);
+  const runtimeModeBadge = resolveRuntimeModeBadge({
+    isGuestPreview,
+    isAuthenticated,
+    isTestSandbox: season.isTestSandbox,
+    speedMultiplier: season.speedMultiplier,
+  });
   const storageBreakdown = resolveStorageCapBreakdown(player?.buildings?.warehouse ?? 2);
   const storageCap = Math.max(storageBreakdown.totalCap, player?.storageCap ?? 0);
   const normalizedPlayerForSync = player
@@ -251,6 +269,18 @@ export function TopResourceBar({
             <span className="truncate text-[12.5px] font-black tracking-tight text-[#FFF3B0]">
               {player ? player.nickname : "관전 모드"}
             </span>
+            <span
+              title={runtimeModeBadge.tooltip}
+              className={`rounded border px-1.5 py-px text-[9.5px] font-black tracking-tight ${
+                runtimeModeBadge.tone === "emerald"
+                  ? "border-emerald-400/70 bg-emerald-950/85 text-emerald-200"
+                  : runtimeModeBadge.tone === "sky"
+                    ? "border-sky-400/70 bg-sky-950/85 text-sky-200"
+                    : "border-amber-400/70 bg-amber-950/85 text-amber-200"
+              }`}
+            >
+              {runtimeModeBadge.label}
+            </span>
             <span className="rounded border border-amber-400/55 bg-amber-950/70 px-1.5 py-px font-mono text-[10.5px] font-black text-amber-100">
               번영 {prosperityScore.toLocaleString()}
             </span>
@@ -343,14 +373,31 @@ export function TopResourceBar({
           </span>
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={onOpenAuth}
-          className="flex items-center gap-1.5 rounded border border-[#E8C56E]/60 bg-[#2C2416] px-3 py-1 text-xs font-bold text-[#FEF08A] hover:bg-[#3A2F1C]"
-        >
-          <Shield className="h-3.5 w-3.5" />
-          군주 참전하기
-        </button>
+        <div className="flex items-center gap-1.5">
+          {!isGuestPreview && season.isTestSandbox !== false && onQuickDevServerEnter && (
+            <button
+              type="button"
+              disabled={isQuickDevEntering}
+              onClick={() => {
+                soundEngine.playClick();
+                onQuickDevServerEnter();
+              }}
+              title="로그인 절차 없이 1클릭으로 실서버 DEV 테스트 시즌(배속 지원)에 즉시 참전합니다."
+              className="flex items-center gap-1.5 rounded border border-emerald-400/80 bg-gradient-to-b from-emerald-800 to-emerald-950 px-3 py-1 text-xs font-black text-emerald-100 shadow hover:brightness-110 disabled:opacity-50"
+            >
+              <Gauge className="h-3.5 w-3.5 text-emerald-300" />
+              {isQuickDevEntering ? "실서버 DEV 입장 중..." : "⚡ 1클릭 실서버 DEV 입장"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            className="flex items-center gap-1.5 rounded border border-[#E8C56E]/60 bg-[#2C2416] px-3 py-1 text-xs font-bold text-[#FEF08A] hover:bg-[#3A2F1C]"
+          >
+            <Shield className="h-3.5 w-3.5" />
+            군주 참전하기
+          </button>
+        </div>
       )}
 
       {/* A-3. 우상단: 옥벽 · 금화 · 시즌 카운트다운 · 계정/멀티 (《삼국지: 천하결전》 미니멀 아이콘 우선) */}
@@ -395,10 +442,40 @@ export function TopResourceBar({
           </span>
         </button>
 
-        {/* 게스트 DEMO 체험 배속 (실시즌 1x 고정일 때는 불필요한 배지 숨김) */}
+        {/* 실서버 DEV 테스트 배속 토글 (정식 LIVE 시즌 isTestSandbox=false에서는 자동 숨김) */}
+        {!isGuestPreview && season.isTestSandbox !== false && onChangeServerSpeed && (
+          <div
+            title="실서버 DEV 테스트 샌드박스 배속 (행군·명령 대기열·자원 생산에 실제 서버 배속 적용 · 정식 LIVE 시즌은 1× 고정)"
+            className="flex h-7 shrink-0 items-center gap-0.5 whitespace-nowrap rounded border border-emerald-400/55 bg-emerald-950/85 px-1 font-mono text-[10px]"
+          >
+            <Gauge className="mr-0.5 h-3 w-3 text-emerald-300" />
+            {SERVER_DEV_SPEED_PRESETS.map((spd) => {
+              const active = Math.round(effectiveResourceSpeed) === spd;
+              return (
+                <button
+                  key={spd}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onChangeServerSpeed(spd);
+                  }}
+                  className={`rounded px-1.5 py-0.5 font-black transition ${
+                    active
+                      ? "bg-emerald-400 text-ink-950"
+                      : "text-emerald-100/80 hover:bg-emerald-900 hover:text-white"
+                  }`}
+                >
+                  {spd}x
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 게스트 DEMO 체험 배속 (동결된 로컬 체험 폴백 전용) */}
         {isGuestPreview && onChangeGuestSpeed && (
           <div
-            title="게스트 DEMO 체험 배속 (진행 중 행군·교전·점령·생산 즉시 가속 · 로그인 실시즌 1x 고정)"
+            title="로컬 게스트 체험 배속 (신규 기능 동결 폴백)"
             className="flex h-7 shrink-0 items-center gap-0.5 whitespace-nowrap rounded border border-amber-400/45 bg-slate-950/90 px-1 font-mono text-[10px]"
           >
             <Gauge className="mr-0.5 h-3 w-3 text-amber-300" />

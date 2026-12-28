@@ -1,3 +1,8 @@
+/**
+ * @deprecated FREEZE (2026-12-29 SLG 사업부 단일 엔진 헌법)
+ * - 신규 기능 및 밸런스 규칙은 이 파일에 추가하지 않고 `domain/services` (SSOT) + 실서버 `application/use-cases` 단일 엔진에만 구현합니다.
+ * - 이 파일은 기존 단위 테스트 및 완전 오프라인/비로그인 데모 폴백 용도로만 동결 유지합니다.
+ */
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import type {
   AllianceEntity,
