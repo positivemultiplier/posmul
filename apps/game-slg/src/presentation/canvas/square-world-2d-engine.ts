@@ -63,16 +63,16 @@ const TILE_H = TILE_SIZE;
 const ISO_Y = MAP_ISO_Y;
 
 const RESOURCE_SCALE_BY_LEVEL: Readonly<Record<number, number>> = {
-  1: 0.58,
-  2: 0.63,
-  3: 0.68,
-  4: 0.74,
-  5: 0.80,
-  6: 0.86,
-  7: 0.92,
-  8: 0.96,
-  9: 1.00,
-  10: 1.04,
+  1: 0.46,
+  2: 0.49,
+  3: 0.52,
+  4: 0.56,
+  5: 0.60,
+  6: 0.64,
+  7: 0.68,
+  8: 0.72,
+  9: 0.75,
+  10: 0.78,
 };
 
 const WORLD_ASSET_KEYS: ReadonlyArray<MuseSquareAssetKey> = [
@@ -183,9 +183,9 @@ export class SquareWorld2DEngine {
   } | null {
     const terrain: TerrainType = tile.terrain;
     const lv = Math.max(1, Math.min(10, tile.resourceLevel || 1));
-    const widthMult = Math.max(0.88, RESOURCE_SCALE_BY_LEVEL[lv] ?? 0.92);
-    // 2:1 다이아몬드 바닥 정밀 정착 (붕 떠 보이는 오프셋 제거 → 남쪽 꼭짓점 0.49 밀착)
-    const groundOffsetRatio = 0.49;
+    const widthMult = RESOURCE_SCALE_BY_LEVEL[lv] ?? 0.56;
+    // 경량 오픈에어 자원 프롭: 영지 색상(파랑/초록/빨강) 투과 + 이웃 타일 침범 없는 바닥 정착
+    const groundOffsetRatio = 0.34;
 
     const pickTier = (
       t1?: HTMLImageElement,
