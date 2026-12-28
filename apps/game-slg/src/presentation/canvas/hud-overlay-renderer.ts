@@ -58,6 +58,15 @@ import {
   type LiveClashBurstEvent,
   type LiveMarchArrowEvent,
 } from "./live-battle-march-overlay";
+import {
+  computeCastleGatePoint,
+  computeDynamicMarchArrowSegment,
+  computeGateExitEmergence,
+  computeTroopStrideKinematics,
+  formatCountdownMMSS,
+  getTileProtectionRemainingMs,
+  type GateExitEmergence,
+} from "./march-motion-kinematics";
 import { drawMacroCityRegionColors, drawRoadsAndPreviewPath } from "./macro-region-and-road-overlay";
 import {
   drawRelocationPlotOverlay,
@@ -203,6 +212,8 @@ interface ComputedMarchRender {
   readonly march: MarchEntity;
   readonly originPx: { readonly x: number; readonly y: number };
   readonly targetPx: { readonly x: number; readonly y: number };
+  readonly isCastleGateOrigin: boolean;
+  readonly emergence: GateExitEmergence;
   readonly isMine: boolean;
   readonly isReturn: boolean;
   readonly isRematch: boolean;
@@ -306,8 +317,25 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   // 행군 데이터 사전 계산 (내 부대 우선 정렬)
   const computedMarches: ComputedMarchRender[] = prioritizedMarches
     .map((march) => {
-      const originPx = new HexCoord(march.originQ, march.originR).toPixel(HEX_SIZE);
-      const targetPx = new HexCoord(march.targetQ, march.targetR).toPixel(HEX_SIZE);
+      const rawOriginPx = new HexCoord(march.originQ, march.originR).toPixel(HEX_SIZE);
+      const rawTargetPx = new HexCoord(march.targetQ, march.targetR).toPixel(HEX_SIZE);
+      // 2×2 주성 출진·귀환 시 지붕 중앙이 아닌 목표 방향 성문 외곽선에서 출격·입성
+      const originGate = computeCastleGatePoint({
+        q: march.originQ,
+        r: march.originR,
+        towardPx: rawTargetPx,
+        players,
+        hexSize: HEX_SIZE,
+      });
+      const targetGate = computeCastleGatePoint({
+        q: march.targetQ,
+        r: march.targetR,
+        towardPx: rawOriginPx,
+        players,
+        hexSize: HEX_SIZE,
+      });
+      const originPx = { x: originGate.x, y: originGate.y };
+      const targetPx = { x: targetGate.x, y: targetGate.y };
       const startMs = new Date(march.departedAt).getTime();
       const battleEndsMs = march.battleEndsAt ? new Date(march.battleEndsAt).getTime() : startMs;
       const endMs = new Date(march.arrivesAt).getTime();
@@ -326,6 +354,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const moveStartMs = isReturn ? battleEndsMs : startMs;
       const progress = Math.max(0, Math.min(1, (nowMs - moveStartMs) / Math.max(1, endMs - moveStartMs)));
       const remainSec = Math.max(0, Math.ceil((endMs - nowMs) / 1000));
+      const emergence = computeGateExitEmergence(progress, originGate.isCastleGate);
 
       const dxLine = targetPx.x - originPx.x;
       const dyLine = targetPx.y - originPx.y;
@@ -353,6 +382,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         march,
         originPx,
         targetPx,
+        isCastleGateOrigin: originGate.isCastleGate,
+        emergence,
         isMine,
         isReturn,
         isRematch,
@@ -576,52 +607,81 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         const bucket = isIncomingThreat ? 2 : cm.isMine ? 1 : 0;
         if (bucket !== passIdx) continue;
 
-        drawAnimatedMarchArrowPath({
-          ctx,
-          x1: cm.originPx.x,
-          y1: cm.originPx.y,
-          x2: cm.targetPx.x,
-          y2: cm.targetPx.y,
-          strokeColor: isIncomingThreat
-            ? "#EF4444"
-            : cm.isDefeatReturn
-              ? "#FB923C"
-              : cm.isReturn && cm.isMine
-                ? "#34D399"
-                : cm.isMine
-                  ? "#3B82F6"
-                  : cm.styleHex,
-          glowColor: isIncomingThreat
-            ? "#FECACA"
-            : cm.isDefeatReturn
-              ? "#FDE68A"
-              : cm.isReturn && cm.isMine
-                ? "#A7F3D0"
-                : cm.isMine
-                  ? "#DBEAFE"
-                  : "#E2E8F0",
-          lineWidth: isIncomingThreat
-            ? zoomLod.useThickRouteOnly
-              ? 3.6
-              : 2.6
-            : zoomLod.useThickRouteOnly
-              ? cm.isMine
-                ? 3.2
-                : 1.8
+        const routeStrokeColor = isIncomingThreat
+          ? "#EF4444"
+          : cm.isDefeatReturn
+            ? "#FB923C"
+            : cm.isReturn && cm.isMine
+              ? "#34D399"
               : cm.isMine
-                ? 2.0
-                : 1.2,
-          dashed: (isIncomingThreat || cm.isDefeatReturn) && !zoomLod.useThickRouteOnly,
-          nowMs,
-          speedDivisor: isIncomingThreat ? 14 : cm.isReturn ? 16 : 24,
-          opacity: isIncomingThreat
-            ? 0.92
+                ? "#3B82F6"
+                : cm.styleHex;
+        const routeGlowColor = isIncomingThreat
+          ? "#FECACA"
+          : cm.isDefeatReturn
+            ? "#FDE68A"
+            : cm.isReturn && cm.isMine
+              ? "#A7F3D0"
+              : cm.isMine
+                ? "#DBEAFE"
+                : "#E2E8F0";
+
+        // 지나온 경로는 내 부대만 극히 은은한 잔상 점선으로 남겨 출발점 감각 유지 (화살표 꼬리 제거)
+        if (cm.isMine && !zoomLod.useThickRouteOnly && cm.progress > 0.05) {
+          ctx.save();
+          ctx.globalAlpha = zoomLod.routeAlpha * 0.18;
+          ctx.strokeStyle = routeGlowColor;
+          ctx.lineWidth = 1.1;
+          ctx.setLineDash([3, 5]);
+          ctx.beginPath();
+          ctx.moveTo(cm.originPx.x, cm.originPx.y);
+          ctx.lineTo(cm.curX, cm.curY);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 동적 축소 행군 화살표 (llr104/slgclient ArmyLogic.ts 패턴): 현재 부대 앞에서 목표 타일까지만 렌더링!
+        const dynArrow = computeDynamicMarchArrowSegment({
+          curX: cm.curX,
+          curY: cm.curY,
+          targetX: cm.targetPx.x,
+          targetY: cm.targetPx.y,
+          leadOffsetPx: zoomLod.useThickRouteOnly ? 4 : 12,
+        });
+        if (dynArrow.shouldDraw) {
+          const baseOpacity = isIncomingThreat
+            ? 0.94
             : cm.isMine
-              ? 0.92
+              ? 0.94
               : zoomLod.useThickRouteOnly
                 ? 0.38
-                : 0.26,
-        });
+                : 0.26;
+          drawAnimatedMarchArrowPath({
+            ctx,
+            x1: dynArrow.startX,
+            y1: dynArrow.startY,
+            x2: dynArrow.endX,
+            y2: dynArrow.endY,
+            strokeColor: routeStrokeColor,
+            glowColor: routeGlowColor,
+            lineWidth: isIncomingThreat
+              ? zoomLod.useThickRouteOnly
+                ? 3.6
+                : 2.6
+              : zoomLod.useThickRouteOnly
+                ? cm.isMine
+                  ? 3.2
+                  : 1.8
+                : cm.isMine
+                  ? 2.2
+                  : 1.25,
+            dashed: (isIncomingThreat || cm.isDefeatReturn) && !zoomLod.useThickRouteOnly,
+            nowMs,
+            speedDivisor: isIncomingThreat ? 14 : cm.isReturn ? 16 : 22,
+            opacity: baseOpacity * dynArrow.fadeAlpha,
+            showTargetReticle: (cm.isMine || isIncomingThreat) && !zoomLod.useThickRouteOnly,
+          });
+        }
 
         if (isIncomingThreat && !isStrategic) {
           const threatPulse = 0.5 + 0.5 * Math.sin(nowMs / 170);
@@ -1265,32 +1325,42 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     const unitSz = Math.round(HEX_SIZE * 1.14);
     const unitGroundY = cm.curY + Math.round(HEX_SIZE * 0.25);
 
-    // 23차 #5: 병종별 행군 움직임(기병 질주 / 보병 행진 / 궁병 경보 / 공병·운송 느린 이동) + 진행 방향 좌우 플립!
-    const motion =
-      troopType === "CAVALRY"
-        ? {
-            bounceY: -Math.abs(Math.sin(nowMs / 58)) * 4.4,
-            tilt: (dxLine < 0 ? -1 : 1) * 0.14 + Math.sin(nowMs / 65) * 0.06,
-            speedLines: true,
-          }
-        : troopType === "SIEGE"
-          ? {
-              bounceY: Math.sin(nowMs / 230) * 1.1,
-              tilt: Math.sin(nowMs / 250) * 0.03,
-              speedLines: false,
-            }
-          : troopType === "ARCHER"
-            ? {
-                bounceY: -Math.abs(Math.sin(nowMs / 95)) * 2.5,
-                tilt: Math.sin(nowMs / 110) * 0.05,
-                speedLines: false,
-              }
-            : {
-                bounceY: -Math.abs(Math.sin(nowMs / 130)) * 2.1,
-                tilt: Math.sin(nowMs / 145) * 0.08,
-                speedLines: false,
-              };
-    const facingLeft = dxLine < 0;
+    // Pass 30: 8방향 방위 + 병종별 행군 키네마틱스 + 주성 성문 출격 이징!
+    const stride = computeTroopStrideKinematics({
+      troopType,
+      dx: dxLine,
+      dy: dyLine,
+      nowMs,
+      phaseSeed: march.id.charCodeAt(march.id.length - 1) || 0,
+    });
+    const motion = {
+      bounceY: stride.bounceY,
+      tilt: stride.tiltRad,
+      speedLines: stride.speedLines,
+    };
+    const facingLeft = stride.facingLeft;
+
+    // 주성 성문 출격 초반 흙먼지 버스트 (성문 밖으로 박차고 나오는 손맛!)
+    if (cm.emergence.dustBurstAlpha > 0.04 && !isStrategic) {
+      ctx.save();
+      ctx.globalAlpha = zoomLod.unitSpriteAlpha * cm.emergence.dustBurstAlpha;
+      const burstR = 10 + (1 - cm.emergence.scale) * 28;
+      const gateGrad = ctx.createRadialGradient(
+        originPx.x,
+        originPx.y + 4,
+        2,
+        originPx.x,
+        originPx.y + 4,
+        burstR
+      );
+      gateGrad.addColorStop(0, "rgba(245, 222, 179, 0.72)");
+      gateGrad.addColorStop(1, "rgba(245, 222, 179, 0)");
+      ctx.fillStyle = gateGrad;
+      ctx.beginPath();
+      ctx.ellipse(originPx.x, originPx.y + 4, burstR, burstR * 0.52, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     // 23차 #6 · 24차 #8: 행군 먼지 & 발자국/말굽 이동 흔적 — 기본 줌에서 행군 방향이 바로 읽히도록 대비 보강 (줌아웃 시 자연 소멸!)
     if (!isStrategic && zoomLod.unitSpriteAlpha > 0.15) {
@@ -1394,11 +1464,56 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         ctx.restore();
       }
 
+      // 지면 접지 그림자 (부대가 공중에 떠 보이지 않도록 발밑 아이소메트릭 그림자 밀착)
+      if (!isStrategic) {
+        ctx.save();
+        ctx.globalAlpha = zoomLod.unitSpriteAlpha * cm.emergence.alpha * 0.34;
+        ctx.fillStyle = "#05080F";
+        ctx.beginPath();
+        ctx.ellipse(
+          cm.curX,
+          unitGroundY + 1,
+          12 * cm.emergence.scale,
+          5.5 * cm.emergence.scale,
+          0,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 진행 방향 반대로 나부끼는 소형 세력 깃발(Pennant) — 8방향 행군 방향성 즉각 인지
+      if (!isStrategic && cm.emergence.alpha > 0.45) {
+        ctx.save();
+        ctx.globalAlpha = zoomLod.unitSpriteAlpha * cm.emergence.alpha * 0.92;
+        const flagBaseX = cm.curX - (dxLine / lenLine) * 6;
+        const flagBaseY = unitGroundY - unitSz * 0.42 + motion.bounceY;
+        const waveX = Math.cos(stride.pennantAngleRad) * 11;
+        const waveY = Math.sin(stride.pennantAngleRad) * 6;
+        ctx.strokeStyle = "rgba(248, 250, 252, 0.82)";
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(flagBaseX, flagBaseY + 11);
+        ctx.lineTo(flagBaseX, flagBaseY - 4);
+        ctx.stroke();
+        ctx.fillStyle = isMine ? "#3B82F6" : cm.styleHex;
+        ctx.beginPath();
+        ctx.moveTo(flagBaseX, flagBaseY - 4);
+        ctx.lineTo(flagBaseX + waveX, flagBaseY - 1 + waveY * 0.4);
+        ctx.lineTo(flagBaseX, flagBaseY + 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
       ctx.save();
+      ctx.globalAlpha = (isDefeatReturn ? 0.85 : 1) * cm.emergence.alpha;
       ctx.translate(cm.curX, unitGroundY + motion.bounceY);
-      if (facingLeft) ctx.scale(-1, 1);
+      const sx = (facingLeft ? -1 : 1) * stride.scaleX * cm.emergence.scale;
+      const sy = stride.scaleY * cm.emergence.scale;
+      ctx.scale(sx, sy);
       ctx.rotate(facingLeft ? -motion.tilt : motion.tilt);
-      if (isDefeatReturn) ctx.globalAlpha = 0.85;
       ctx.drawImage(
         marchUnitImg,
         -unitSz / 2,
@@ -1777,20 +1892,42 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const remRem = remSec % 60;
       const timeLabel = `${String(remMin).padStart(2, "0")}:${String(remRem).padStart(2, "0")}`;
 
-      // 1) 타일 점령 진행 원형 링
+      // 1) 아이소메트릭 지면 밀착 2:1 점령 진행 링 + 서서히 올라가는 점령 깃발!
+      const isContested = Boolean(cap.interceptor && !cap.interceptor.resolved);
+      const capColor = isContested ? "#FACC15" : "#34D399";
+      const ringRx = HEX_SIZE * 0.64;
+      const ringRy = HEX_SIZE * 0.33;
       ctx.save();
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
-      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.62)";
+      ctx.lineWidth = 3.6;
       ctx.beginPath();
-      ctx.arc(x, y, HEX_SIZE * 0.54, 0, Math.PI * 2);
+      ctx.ellipse(x, y + 2, ringRx, ringRy, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.strokeStyle = cap.interceptor && !cap.interceptor.resolved ? "#FACC15" : "#34D399";
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = capColor;
+      ctx.lineWidth = 2.8;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.arc(x, y, HEX_SIZE * 0.54, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * capPct);
+      ctx.ellipse(x, y + 2, ringRx, ringRy, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * capPct);
       ctx.stroke();
+
+      // 점령 진척도(0%→100%)에 맞춰 깃대를 타고 올라가는 점령 깃발
+      const poleBaseY = y + 3;
+      const poleHeight = 20;
+      const flagY = poleBaseY - 4 - capPct * (poleHeight - 6);
+      ctx.strokeStyle = "#E2E8F0";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x + 11, poleBaseY);
+      ctx.lineTo(x + 11, poleBaseY - poleHeight);
+      ctx.stroke();
+      ctx.fillStyle = capColor;
+      ctx.beginPath();
+      ctx.moveTo(x + 11, flagY - 4);
+      ctx.lineTo(x + 21, flagY - 1 + Math.sin(nowMs / 150) * 1.4);
+      ctx.lineTo(x + 11, flagY + 3);
+      ctx.closePath();
+      ctx.fill();
 
       // 2) 레퍼런스 스타일: 박스 없이 외곽선 숫자 "02:44"만 깔끔하게!
       ctx.font = "bold 9.5px monospace";
@@ -1799,9 +1936,9 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       ctx.lineJoin = "round";
       ctx.lineWidth = 2.8;
       ctx.strokeStyle = "rgba(6, 10, 16, 0.94)";
-      ctx.strokeText(timeLabel, x, y - HEX_SIZE * 0.62);
+      ctx.strokeText(timeLabel, x, y - HEX_SIZE * 0.52);
       ctx.fillStyle = "#F8FAFC";
-      ctx.fillText(timeLabel, x, y - HEX_SIZE * 0.62);
+      ctx.fillText(timeLabel, x, y - HEX_SIZE * 0.52);
       ctx.restore();
 
       // 3) 적 AI 방해 부대 난입 연출 (빨간 점선 접근 → 도착 시 쌍검 방어 교전!)
@@ -1862,20 +1999,30 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
           const icY = origPx.y + (y - origPx.y) * prog;
           const icRemSec = Math.max(0, Math.ceil((ic.arrivesAtMs - nowMs) / 1000));
 
-          drawAnimatedMarchArrowPath({
-            ctx,
-            x1: origPx.x,
-            y1: origPx.y,
-            x2: x,
-            y2: y,
-            strokeColor: "#EF4444",
-            glowColor: "#FECACA",
-            lineWidth: 3.4,
-            dashed: true,
-            nowMs,
-            speedDivisor: 15,
-            opacity: 0.95,
+          const icDyn = computeDynamicMarchArrowSegment({
+            curX: icX,
+            curY: icY,
+            targetX: x,
+            targetY: y,
+            leadOffsetPx: 10,
           });
+          if (icDyn.shouldDraw) {
+            drawAnimatedMarchArrowPath({
+              ctx,
+              x1: icDyn.startX,
+              y1: icDyn.startY,
+              x2: icDyn.endX,
+              y2: icDyn.endY,
+              strokeColor: "#EF4444",
+              glowColor: "#FECACA",
+              lineWidth: 3.2,
+              dashed: true,
+              nowMs,
+              speedDivisor: 15,
+              opacity: 0.95 * icDyn.fadeAlpha,
+              showTargetReticle: true,
+            });
+          }
 
           // 점령 타일 붉은 경고 맥동 링
           const warnPulse = 0.5 + 0.5 * Math.sin(nowMs / 150);
@@ -1913,6 +2060,55 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         }
       }
     }
+  }
+
+  // === PASS 4-D: 방금 점령한 타일 면전(전쟁보호) 방패 + 카운트다운 (llr104/BuildTipsLogic.ts + sanguo-slg LOD 패턴) ===
+  if (!isStrategic && !isWorldAtlas) {
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    for (const tile of tiles) {
+      if (!tile.protectedUntil || !tile.ownerPlayerId) continue;
+      const remMs = getTileProtectionRemainingMs(tile.protectedUntil, nowMs);
+      if (remMs <= 0) continue;
+      const { x, y } = new HexCoord(tile.q, tile.r).toPixel(HEX_SIZE);
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
+
+      const isMineTile = tile.ownerPlayerId === myPlayerId;
+      const pulse = 0.5 + 0.5 * Math.sin(nowMs / 360);
+      const shieldX = x + HEX_SIZE * 0.34;
+      const shieldY = y + HEX_SIZE * 0.14;
+
+      // 소형 면전 방패 배지 (내 영토: 청록/금, 타 세력: 은빛)
+      ctx.fillStyle = isMineTile ? "rgba(6, 78, 59, 0.92)" : "rgba(30, 41, 59, 0.88)";
+      ctx.strokeStyle = isMineTile
+        ? `rgba(110, 231, 183, ${(0.72 + pulse * 0.25).toFixed(2)})`
+        : "rgba(148, 163, 184, 0.82)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(shieldX, shieldY - 6);
+      ctx.lineTo(shieldX + 5.5, shieldY - 3.6);
+      ctx.lineTo(shieldX + 4.4, shieldY + 3.2);
+      ctx.lineTo(shieldX, shieldY + 6.4);
+      ctx.lineTo(shieldX - 4.4, shieldY + 3.2);
+      ctx.lineTo(shieldX - 5.5, shieldY - 3.6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 내 영토 면전은 1초 단위 카운트다운 표시
+      if (isMineTile) {
+        const protTxt = formatCountdownMMSS(remMs);
+        ctx.font = "bold 8px monospace";
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = "rgba(6, 10, 16, 0.94)";
+        ctx.strokeText(protTxt, shieldX, shieldY + 12.5);
+        ctx.fillStyle = "#A7F3D0";
+        ctx.fillText(protTxt, shieldX, shieldY + 12.5);
+      }
+    }
+    ctx.restore();
   }
 
   // === PASS 5 (월드 최상단): 인-월드 연참/천하무쌍 카운터 + #14 타 플레이어 공유 연참 배너 ===

@@ -1,4 +1,5 @@
 import { HexCoord } from "@/domain/value-objects/hex-coord";
+import { computeDynamicMarchArrowSegment } from "./march-motion-kinematics";
 
 /** 월드맵 위 실시간 연출용 행군 화살표 (아군 돌격 · 패배 적군 본성 강제 귀환 · 아군 개선 귀환) */
 export interface LiveMarchArrowEvent {
@@ -29,7 +30,7 @@ export interface LiveClashBurstEvent {
 
 /**
  * 경로를 따라 흐르는 방향 셰브론(>>>)과 목표 지점 굵은 화살촉(Arrowhead) 공용 헬퍼
- * - 일반 행군(activeMarches)과 연참 돌격·적군 퇴각(liveArrows) 모두에서 선명한 방향성 제공!
+ * - llr104/slgclient ArmyLogic.ts의 동적 축소 화살표 + sanguo-slg 경로 가시성 패턴 적용
  */
 export function drawAnimatedMarchArrowPath(params: {
   readonly ctx: CanvasRenderingContext2D;
@@ -44,6 +45,7 @@ export function drawAnimatedMarchArrowPath(params: {
   readonly nowMs: number;
   readonly speedDivisor?: number;
   readonly opacity?: number;
+  readonly showTargetReticle?: boolean;
 }): void {
   const {
     ctx,
@@ -58,69 +60,109 @@ export function drawAnimatedMarchArrowPath(params: {
     nowMs,
     speedDivisor = 22,
     opacity = 1,
+    showTargetReticle = false,
   } = params;
 
   const dx = x2 - x1;
   const dy = y2 - y1;
   const dist = Math.hypot(dx, dy);
-  if (dist < 4) return;
+  if (dist < 6) return;
   const angle = Math.atan2(dy, dx);
+  const ux = dx / dist;
+  const uy = dy / dist;
+
+  // 화살촉 바로 앞까지만 샤프트 선 연결 (화살촉 뒤쪽 뭉개짐 방지)
+  const tipOffset = Math.min(9, dist * 0.28);
+  const shaftEndX = x2 - ux * tipOffset;
+  const shaftEndY = y2 - uy * tipOffset;
 
   ctx.save();
   ctx.globalAlpha = Math.max(0.12, Math.min(1, opacity));
-  // 레퍼런스 스타일: 과한 검정 외곽선·촘촘한 셰브론 제거 → 얇고 세련된 실선 + 깔끔한 화살촉 1개!
-  ctx.strokeStyle = "rgba(8, 12, 18, 0.36)";
-  ctx.lineWidth = lineWidth + 1.4;
+
+  // 1) 어두운 외곽 림(Rim) — 밝은 설원/초원/사막 지형 어디서든 선명한 대비 확보
+  ctx.strokeStyle = "rgba(8, 12, 18, 0.44)";
+  ctx.lineWidth = lineWidth + 2.0;
   ctx.lineCap = "round";
   ctx.beginPath();
   ctx.moveTo(x1, y1);
-  ctx.lineTo(x2, y2);
+  ctx.lineTo(shaftEndX, shaftEndY);
   ctx.stroke();
 
-  ctx.strokeStyle = strokeColor;
+  // 2) 꼬리(부대 앞)→머리(목표) 방향 그라데이션 샤프트 (부대 앞에서 부드럽게 시작해 목표로 갈수록 선명)
+  const shaftGrad = ctx.createLinearGradient(x1, y1, shaftEndX, shaftEndY);
+  shaftGrad.addColorStop(0, glowColor);
+  shaftGrad.addColorStop(0.25, strokeColor);
+  shaftGrad.addColorStop(1, strokeColor);
+
+  ctx.strokeStyle = shaftGrad;
   ctx.lineWidth = lineWidth;
   if (dashed) {
-    ctx.setLineDash([7, 5]);
-    ctx.lineDashOffset = -(nowMs / speedDivisor) % 12;
+    ctx.setLineDash([8, 5]);
+    ctx.lineDashOffset = -(nowMs / speedDivisor) % 13;
   }
   ctx.beginPath();
   ctx.moveTo(x1, y1);
-  ctx.lineTo(x2, y2);
+  ctx.lineTo(shaftEndX, shaftEndY);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // 경로 중간 은은한 방향 화살촉 1개 (거리가 충분할 때만)
-  if (dist >= 48) {
-    const midPhase = 0.25 + ((nowMs / (speedDivisor * 35)) % 0.55);
-    const mx = x1 + dx * midPhase;
-    const my = y1 + dy * midPhase;
+  // 3) 흐르는 방향 셰브론(>>) 펄스 — 거리에 비례해 1~2개만 절제되게 표시
+  if (dist >= 34) {
+    const chevronCount = dist >= 110 ? 2 : 1;
+    const basePhase = (nowMs / (speedDivisor * 32)) % 1;
+    for (let i = 0; i < chevronCount; i++) {
+      const p = (basePhase + i / chevronCount) % 1;
+      const clampedP = 0.16 + p * 0.66;
+      const mx = x1 + dx * clampedP;
+      const my = y1 + dy * clampedP;
+      const chevAlpha = Math.sin(p * Math.PI);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.12, Math.min(1, opacity)) * chevAlpha * 0.92;
+      ctx.translate(mx, my);
+      ctx.rotate(angle);
+      ctx.strokeStyle = glowColor;
+      ctx.lineWidth = Math.max(1.5, lineWidth * 0.65);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(-4.2, -3.8);
+      ctx.lineTo(2.4, 0);
+      ctx.lineTo(-4.2, 3.8);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 4) 목표 지점 아이소메트릭 조준 링 (선택적)
+  if (showTargetReticle) {
+    const pulse = 0.5 + 0.5 * Math.sin(nowMs / 210);
     ctx.save();
-    ctx.translate(mx, my);
-    ctx.rotate(angle);
     ctx.strokeStyle = glowColor;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.4;
+    ctx.globalAlpha = Math.max(0.12, Math.min(1, opacity)) * (0.42 + pulse * 0.34);
     ctx.beginPath();
-    ctx.moveTo(-4, -3.5);
-    ctx.lineTo(2, 0);
-    ctx.lineTo(-4, 3.5);
+    ctx.ellipse(x2, y2, 11 + pulse * 3, 5.5 + pulse * 1.5, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
 
-  // 목표 지점 슬림 화살촉
-  const tipDist = Math.max(0, dist - 10);
-  const tipX = x1 + (dx / dist) * tipDist;
-  const tipY = y1 + (dy / dist) * tipDist;
+  // 5) 날렵한 삼국지 전략판 스타일 화살촉 (테두리 림 + 발광 코어)
+  const tipX = x2 - ux * Math.min(6, dist * 0.18);
+  const tipY = y2 - uy * Math.min(6, dist * 0.18);
+  const headScale = Math.max(0.82, Math.min(1.25, lineWidth / 2.2));
   ctx.save();
   ctx.translate(tipX, tipY);
   ctx.rotate(angle);
-  ctx.fillStyle = strokeColor;
   ctx.beginPath();
-  ctx.moveTo(7, 0);
-  ctx.lineTo(-5, -4.8);
-  ctx.lineTo(-2.5, 0);
-  ctx.lineTo(-5, 4.8);
+  ctx.moveTo(7.8 * headScale, 0);
+  ctx.lineTo(-5.2 * headScale, -5.0 * headScale);
+  ctx.lineTo(-2.4 * headScale, 0);
+  ctx.lineTo(-5.2 * headScale, 5.0 * headScale);
   ctx.closePath();
+  ctx.strokeStyle = "rgba(8, 12, 18, 0.55)";
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.fillStyle = strokeColor;
   ctx.fill();
   ctx.restore();
 
@@ -153,26 +195,37 @@ export function drawLiveBattleMarchEvents(params: {
     const strokeColor = isCharge ? "#FACC15" : isEnemyRetreat ? "#F87171" : "#34D399";
     const glowColor = isCharge ? "#FEF9C3" : isEnemyRetreat ? "#FED7AA" : "#A7F3D0";
 
-    // 화살표 경로 + 셰브론 + 목표 화살촉
-    drawAnimatedMarchArrowPath({
-      ctx,
-      x1: p1.x,
-      y1: p1.y,
-      x2: p2.x,
-      y2: p2.y,
-      strokeColor,
-      glowColor,
-      lineWidth: isCharge ? 4.2 : 3.2,
-      dashed: !isCharge,
-      nowMs,
-      speedDivisor: isCharge ? 14 : 18,
-    });
-
     // 이동 중인 부대 현재 위치 (살짝 통통 튀는 말발굽 리듬!)
     const curX = p1.x + (p2.x - p1.x) * progress;
     const curY = p1.y + (p2.y - p1.y) * progress - Math.abs(Math.sin(nowMs / 110)) * 3.5;
     const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
     const avatarR = isCharge ? 20 : 16;
+
+    // 동적 축소 화살표: 현재 부대 위치 앞에서 목표 지점까지만 렌더링
+    const dynArrow = computeDynamicMarchArrowSegment({
+      curX,
+      curY: p1.y + (p2.y - p1.y) * progress,
+      targetX: p2.x,
+      targetY: p2.y,
+      leadOffsetPx: avatarR * 0.7,
+    });
+    if (dynArrow.shouldDraw) {
+      drawAnimatedMarchArrowPath({
+        ctx,
+        x1: dynArrow.startX,
+        y1: dynArrow.startY,
+        x2: dynArrow.endX,
+        y2: dynArrow.endY,
+        strokeColor,
+        glowColor,
+        lineWidth: isCharge ? 3.8 : 2.8,
+        dashed: !isCharge,
+        nowMs,
+        speedDivisor: isCharge ? 14 : 18,
+        opacity: dynArrow.fadeAlpha,
+        showTargetReticle: isCharge,
+      });
+    }
 
     // 고속 잔상(트레일)
     for (const off of [0.05, 0.1, 0.15]) {
