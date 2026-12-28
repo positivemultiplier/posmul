@@ -18,6 +18,7 @@ import type {
   WorldFloatingTextEvent,
 } from "@/domain/entities/game-models";
 import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter";
+import { calculateHoldConfirmedAtWithNightFreeze } from "@/domain/services/season-clock.service";
 import {
   buildEnemyCastleDefenseOrder,
   calculateEnemyCastleFallRewards,
@@ -161,6 +162,7 @@ export interface GuestCityPatch {
   readonly ownerPlayerId?: string | null;
   readonly ownerAllianceId?: string | null;
   readonly occupiedAt?: string | null;
+  readonly holdConfirmedAt?: string | null;
   readonly status?: CityEntity["status"];
   readonly convoyProgress?: number;
   readonly convoyTarget?: number;
@@ -2531,6 +2533,16 @@ export function guestResolveArrivedMarches(params: {
             summaryToast = `🏹 성벽 5% 이하(${clampedDur}/${city.maxDurability})! 원거리로 마무리 불가 — 근접 부대를 투입하세요!`;
           } else if (rawNextDur <= 0) {
             const don = resolveCityDonationInfo(city);
+            const occupiedAtIso = new Date(nowMs).toISOString();
+            const holdConfirmedAtIso = new Date(
+              calculateHoldConfirmedAtWithNightFreeze({
+                occupiedAtMs: nowMs,
+                baseHoldSeconds: params.snapshot.season.holdDurationSeconds || 43200,
+                speedMultiplier: params.snapshot.season.speedMultiplier || 1,
+                nightStartHourKst: params.snapshot.season.nightShieldStartHour,
+                nightEndHourKst: params.snapshot.season.nightShieldEndHour,
+              })
+            ).toISOString();
             cityCapturedName = city.name;
             donationNote = `${don.recipientLabel} · ${don.itemLabel}`;
             nextCities[cityIdx] = {
@@ -2538,17 +2550,19 @@ export function guestResolveArrivedMarches(params: {
               currentDurability: 0,
               garrisonPower: 0,
               ownerPlayerId: nextPlayer.id,
-              occupiedAt: new Date(nowMs).toISOString(),
+              occupiedAt: occupiedAtIso,
+              holdConfirmedAt: holdConfirmedAtIso,
               status: "HOLDING",
             };
             nextCityPatches[city.id] = {
               currentDurability: 0,
               garrisonPower: 0,
               ownerPlayerId: nextPlayer.id,
-              occupiedAt: new Date(nowMs).toISOString(),
+              occupiedAt: occupiedAtIso,
+              holdConfirmedAt: holdConfirmedAtIso,
               status: "HOLDING",
             };
-            summaryToast = `👑 [${city.name}] 함락 완료! 기부 개시: ${donationNote}`;
+            summaryToast = `👑 [${city.name}] 함락 완료! 수성 카운트다운 개시 · 기부 대상: ${donationNote}`;
             floatingTexts.push({
               id: `ft-city-${city.id}-${nowMs}`,
               q: tile.q,

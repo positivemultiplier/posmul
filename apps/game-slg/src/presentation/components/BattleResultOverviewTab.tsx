@@ -7,6 +7,7 @@ import type {
   BattleUnitTelemetry,
   GeneralEntity,
 } from "@/domain/entities/game-models";
+import { buildBattleReportThreeSecVerdict } from "@/domain/services/battle-report-verdict";
 import { resolveBattleCasualtySummary } from "@/domain/services/morale-and-wounded";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
@@ -251,6 +252,7 @@ export function BattleResultOverviewTab({
   const defUnits = telemetry.units.filter((u) => u.side === "DEFENDER");
 
   const atkCasualty = resolveBattleCasualtySummary(telemetry.attacker.losses);
+  const verdict = buildBattleReportThreeSecVerdict({ outcome, telemetry, siegeDamage });
   const atkPct =
     telemetry.attacker.initialTroops > 0
       ? Math.round((telemetry.attacker.remainingTroops / telemetry.attacker.initialTroops) * 100)
@@ -339,6 +341,40 @@ export function BattleResultOverviewTab({
             </span>
           </div>
         </div>
+      </div>
+
+      {/* 3초 전략 진단 스트립: 병종 상성 · 전과 교환비 · 즉각 처방 */} 
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[#3B4A5D]/80 bg-[#121923]/95 px-3 py-1.5 text-[11px]">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span
+            className={`rounded-[2px] border px-2 py-0.5 font-bold ${
+              verdict.counterRelation === "ADVANTAGE"
+                ? "border-emerald-400/55 bg-emerald-950/60 text-emerald-200"
+                : verdict.counterRelation === "DISADVANTAGE" ||
+                    verdict.counterRelation === "SIEGE_MISMATCH"
+                  ? "border-rose-400/55 bg-rose-950/60 text-rose-200"
+                  : "border-slate-500/50 bg-slate-800/60 text-slate-200"
+            }`}
+          >
+            {verdict.counterBadgeText}
+          </span>
+          <span
+            className={`rounded-[2px] border px-2 py-0.5 font-mono font-bold ${
+              verdict.exchangeGrade === "PERFECT" || verdict.exchangeGrade === "DOMINANT"
+                ? "border-[#E5C277]/65 bg-[#332712] text-[#FDE68A]"
+                : verdict.exchangeGrade === "FAVORABLE"
+                  ? "border-sky-400/50 bg-sky-950/55 text-sky-200"
+                  : "border-rose-400/50 bg-rose-950/55 text-rose-200"
+            }`}
+          >
+            {verdict.exchangeBadgeText}
+          </span>
+        </div>
+        {verdict.actionHint && (
+          <span className="text-[10.5px] font-medium text-amber-200/95">
+            💡 {verdict.actionHint}
+          </span>
+        )}
       </div>
 
       {/* 메인 3vs3 카드 + 중앙 전투 결과 보상 컬럼 */}
