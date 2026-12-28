@@ -6,7 +6,7 @@ import type {
 } from "@/domain/entities/game-models";
 import type { IPlayerRepository } from "@/domain/ports/repositories";
 import type { SquadActiveCommandQueue, SquadQueueCommandItem } from "@/domain/services/command-queue-policy";
-import { HexCoord } from "@/domain/value-objects/hex-coord";
+import { buildStarterTerritoryCoords } from "@/domain/services/new-player-spawn-policy";
 import type { BuildingKey, ResourceValues } from "@/domain/value-objects/resource-bundle";
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import type { QuestRewardSpec } from "@/domain/services/quest-policy";
@@ -67,6 +67,7 @@ export class SupabasePlayerRepository implements IPlayerRepository {
     readonly colorHex: string;
     readonly homeQ: number;
     readonly homeR: number;
+    readonly mapSize?: number;
     readonly loungeFaction?: "WEI" | "SHU" | "WU" | null;
     readonly loungeRole?: "VANGUARD" | "ENGINEER" | "LOGISTICS" | "DEFENDER" | null;
     readonly starterGeneralCode?: string | null;
@@ -101,9 +102,8 @@ export class SupabasePlayerRepository implements IPlayerRepository {
 
     const player = mapPlayer(created as DbPlayerRow);
 
-    // 2. 본성 및 인접 통행 가능 타일(최대 7칸) 초기 영토 귀속
-    const home = new HexCoord(params.homeQ, params.homeR);
-    const starterCoords = [home, ...home.neighbors()].filter((c) => c.isInsideMap(40));
+    // 2. 2×2 본성 부지 4칸 + 외곽 인접 개척 발판 초기 영토 귀속 (mapSize 기준 — 기존 40 하드코딩 제거)
+    const starterCoords = buildStarterTerritoryCoords(params.homeQ, params.homeR, params.mapSize ?? 120);
 
     for (const c of starterCoords) {
       await db

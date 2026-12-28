@@ -60,6 +60,7 @@ export interface IPlayerRepository {
     readonly colorHex: string;
     readonly homeQ: number;
     readonly homeR: number;
+    readonly mapSize?: number;
     readonly loungeFaction?: "WEI" | "SHU" | "WU" | null;
     readonly loungeRole?: "VANGUARD" | "ENGINEER" | "LOGISTICS" | "DEFENDER" | null;
     readonly starterGeneralCode?: string | null;

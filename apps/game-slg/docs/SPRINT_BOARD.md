@@ -22,6 +22,7 @@
 | `deploy-368` | `5cc22868` | 남은 야전 축성물 3종(`wall`, `camp-construction`, `camp-destroyed`) + 특수 유닛 3종(`scout`, `convoy`, `engineer`) AAA 리마스터 완주(`v2.7.0`), 천하지도(`WORLD_ATLAS`) 1·2·3존 동심원 링·10주 권역명·9대 관문 이름표·벡터 성곽 심볼 적용 |
 | `deploy-369 ~ 370` | `54d89471` | 심리스 대륙 초원(`v6`) & 4방향 무이음새 옥빛 강물 수면(`v3`) 텍스처 교체, 타일 교전·연참 2:1 등각 바닥 충격파·화살비 아크·전장 연기·고속 스파크 스트릭 VFX 고도화 |
 | `deploy-371` | `pending` | 상대 주성(2×2) 공성 내구도·병종 공성 배율(공성기 2.4×)·함락 전리품 SSOT 추가, `resolveCastleFallAndExile` 실전 연결(2×2 소유권 이전·외곽 유배·보호막·전리품·전공), `TileInspectorSheet` 상대 주성 공성 브리핑 UI 고도화 |
+| `deploy-372` | `pending` | 신규 유저 1존(출생주) 진영별 `2×2` 부지 검증·스폰 SSOT(`new-player-spawn-policy.ts`) 신설, `JoinSeasonUseCase` 연동, DB 초기 영토 `isInsideMap(40)` 하드코딩 버그 제거 및 `2×2` 본체+발판 귀속 수정, 월드맵 신규/유배 주성 2:1 등각 보호막 돔 링·배지 연출 추가 |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 

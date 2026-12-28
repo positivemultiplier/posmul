@@ -28,6 +28,10 @@ import {
   getCastleBuildingLevel,
   type CastleExtraLevels,
 } from "@/domain/services/castle-buildings-policy";
+import {
+  formatNewbieShieldRemaining,
+  isPlayerUnderNewbieShield,
+} from "@/domain/services/new-player-spawn-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import {
   LOW_PROFILE_ANCHOR_Y,
@@ -850,12 +854,42 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       .replace(/^\[DEMO\]\s*/i, "")
       .replace(/\s*\([^)]*\)$/, "")
       .trim();
-    // 레퍼런스 스타일 초슬림 본성 이름표: 괄호 잘림 없이 최대 7자까지 깔끔하게 표시
-    const tag = isPrioritySelf
+    const underShield = isPlayerUnderNewbieShield(p, nowMs);
+    const shieldRemainLabel = underShield ? formatNewbieShieldRemaining(p, nowMs) : null;
+    // 레퍼런스 스타일 초슬림 본성 이름표: 괄호 잘림 없이 최대 7자까지 깔끔하게 표시 (+ 보호막 배지)
+    const baseTag = isPrioritySelf
       ? `내 주성`
       : compactNick.length > 7
         ? `${compactNick.slice(0, 6)}…`
         : compactNick;
+    const tag = shieldRemainLabel ? `🛡️ ${baseTag} (${shieldRemainLabel})` : baseTag;
+
+    if (underShield) {
+      // 신규 진입·유배 재기 주성: 2:1 등각 반투명 보호막 돔 + 맥동 링 연출
+      const pulse = 0.5 + 0.5 * Math.sin(nowMs / 460);
+      const rx = HEX_SIZE * (1.72 + pulse * 0.08);
+      const ry = rx * 0.5;
+      ctx.save();
+      const domeGrad = ctx.createRadialGradient(x, y - rx * 0.12, rx * 0.12, x, y, rx);
+      domeGrad.addColorStop(0, "rgba(110, 231, 183, 0.04)");
+      domeGrad.addColorStop(0.7, "rgba(52, 211, 153, 0.14)");
+      domeGrad.addColorStop(1, "rgba(250, 204, 21, 0.24)");
+      ctx.fillStyle = domeGrad;
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = isPrioritySelf
+        ? `rgba(250, 204, 21, ${(0.55 + pulse * 0.3).toFixed(2)})`
+        : `rgba(52, 211, 153, ${(0.48 + pulse * 0.28).toFixed(2)})`;
+      ctx.lineWidth = isPrioritySelf ? 2.0 : 1.5;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
 
     if (isPrioritySelf) {
       ctx.save();

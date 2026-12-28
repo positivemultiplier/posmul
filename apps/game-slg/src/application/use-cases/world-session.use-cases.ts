@@ -35,6 +35,7 @@ import {
   executeEnemyCastleAssaultSequence,
   findEnemyHomeCastleAtCoord,
 } from "@/domain/services/castle-assault-policy";
+import { selectNewPlayerSpawnCoord } from "@/domain/services/new-player-spawn-policy";
 import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter";
 import { calculateMarchMorale } from "@/domain/services/morale-and-wounded";
 import {
@@ -567,36 +568,22 @@ export class JoinSeasonUseCase {
     const existing = await this.playerRepo.findByUserInSeason(season.id, params.userId);
     if (existing) return existing;
 
-    const [tiles, players] = await Promise.all([
+    const [tiles, players, cities] = await Promise.all([
       this.worldRepo.getTilesBySeason(season.id),
       this.worldRepo.getAllPlayersInSeason(season.id),
+      this.worldRepo.getCitiesBySeason(season.id),
     ]);
 
-    const occupiedHomes = players.map((p) => new HexCoord(p.homeQ, p.homeR));
-    const candidates = tiles.filter(
-      (t) =>
-        t.ownerPlayerId === null &&
-        t.cityId === null &&
-        t.terrain !== "MOUNTAIN" &&
-        t.terrain !== "RIVER" &&
-        t.q >= 4 &&
-        t.q <= season.mapSize - 5 &&
-        t.r >= 4 &&
-        t.r <= season.mapSize - 5 &&
-        occupiedHomes.every((h) => h.distanceTo(new HexCoord(t.q, t.r)) >= 6)
-    );
+    const chosen = selectNewPlayerSpawnCoord({
+      tiles,
+      players,
+      cities,
+      mapSize: season.mapSize,
+      loungeFaction: params.loungeFaction ?? null,
+      seedKey: `${params.userId}:${players.length}`,
+    });
 
-    const chosen =
-      candidates[Math.floor((params.userId.charCodeAt(0) + players.length * 17) % Math.max(1, candidates.length))] ??
-      tiles.find(
-        (t) =>
-          t.ownerPlayerId === null &&
-          t.cityId === null &&
-          t.terrain === "PLAIN" &&
-          occupiedHomes.every((h) => h.distanceTo(new HexCoord(t.q, t.r)) >= 4)
-      );
-
-    if (!chosen) throw new Error("배정 가능한 빈 영토가 없습니다.");
+    if (!chosen) throw new Error("배정 가능한 2×2 빈 영토가 없습니다.");
 
     const colorHex =
       params.loungeFaction === "WEI"
@@ -613,6 +600,7 @@ export class JoinSeasonUseCase {
       colorHex,
       homeQ: chosen.q,
       homeR: chosen.r,
+      mapSize: season.mapSize,
       loungeFaction: params.loungeFaction ?? null,
       loungeRole: params.loungeRole ?? null,
       starterGeneralCode: params.starterGeneralCode ?? null,
