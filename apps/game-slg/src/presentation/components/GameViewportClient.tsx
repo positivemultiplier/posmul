@@ -306,7 +306,6 @@ import {
 import {
   buildAutoPaveWaypoints,
   findSmartResourceTile,
-  planAutoReplenishAllSquads,
   swapGeneralLevelsZeroLoss,
   type SmartResourcePreference,
 } from "@/domain/services/cheongyeol-qol-depth";
@@ -1474,31 +1473,6 @@ export function GameViewportClient({
     [snapshot.mySquads]
   );
 
-  const handleAutoReplenishAllSquads = () => {
-    if (!snapshot.myPlayer) return;
-    const plan = planAutoReplenishAllSquads(snapshot.mySquads, snapshot.myPlayer.reserveTroops);
-    if (plan.totalAdded <= 0) {
-      showToast("ok", plan.summary);
-      return;
-    }
-    for (const sq of plan.updatedSquads) {
-      threeLaneLocalOverlayRef.current.squadTroopsById[sq.id] = sq.troopsCount;
-    }
-    persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer.id);
-    setSnapshot((prev) => {
-      if (!prev.myPlayer) return prev;
-      return {
-        ...prev,
-        myPlayer: {
-          ...prev.myPlayer,
-          reserveTroops: plan.remainingReserve,
-        },
-        mySquads: [...plan.updatedSquads],
-      };
-    });
-    soundEngine.playFanfare(false);
-    showToast("ok", `⚡ ${plan.summary}`);
-  };
 
   /** 《삼국지: 천하결전》 S1 10대 주부(낙양 Lv.20 · 자원 3주부 Lv.15 · 출생 6주부 Lv.10) 단일 진실 */
   const threeLaneCityEntities = useMemo(
@@ -3403,7 +3377,7 @@ export function GameViewportClient({
             onSelectProfession={handleSelectProfession}
             onUseStratagem={handleUseStratagem}
             onCastFieldSkill={handleCastProfessionFieldSkill}
-            onAutoReplenishAll={handleAutoReplenishAllSquads}
+            onAutoReplenishAll={handleUnifiedRefillAllSquads}
             onFindResourceTile={handleFindSmartResourceTile}
           />
           <ServerHeatPill heatScore={serverHeatScore} />
@@ -3867,8 +3841,6 @@ export function GameViewportClient({
               vice2PgId: squad.vice2PgId ?? null,
               assignTroops: targetTroops,
             };
-            threeLaneLocalOverlayRef.current.squadTroopsById[params.squadId] = params.assignTroops;
-            persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer?.id);
             runAction(
               () => configureSquadAction(params),
               `⚡ ${squad.slotIndex}군 병력 +${added.toLocaleString()}명 즉시 보충 완료!`
@@ -3878,10 +3850,6 @@ export function GameViewportClient({
             const reserve = Math.max(0, season1Snapshot.myPlayer?.reserveTroops ?? 0);
             const plan = computeBatchReserveReplenishPlan(targetSquads, reserve);
             if (plan.allocations.length === 0) return;
-            for (const alloc of plan.allocations) {
-              threeLaneLocalOverlayRef.current.squadTroopsById[alloc.squad.id] = alloc.targetTroops;
-            }
-            persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer?.id);
             runAction(
               async () => {
                 let lastRes: Awaited<ReturnType<typeof configureSquadAction>> | null = null;
@@ -5502,8 +5470,6 @@ export function GameViewportClient({
         onDonateAllianceTech={s5.handleDonateAllianceTech}
         onUpdateAllianceNotice={s5.handleUpdateAllianceNotice}
         onSaveSquad={(params) => {
-          threeLaneLocalOverlayRef.current.squadTroopsById[params.squadId] = params.assignTroops;
-          persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer?.id);
           runAction(
             () => configureSquadAction(params),
             "부대 편성 및 전술 진형이 저장되었습니다."

@@ -18,10 +18,7 @@ import {
   Trophy,
   X,
 } from "lucide-react";
-import {
-  GUEST_START_PRESETS,
-  type GuestStartPresetId,
-} from "@/application/guest-local-engine";
+
 import {
   calculateDefeatRecoveryPlan,
   CONVOY_ESCORT_OPTIONS,
@@ -119,8 +116,7 @@ interface FirstSessionLoopOverlayProps {
   readonly onPickStarter: (
     choice: StarterGeneralChoice,
     factionId: SeasonFactionId,
-    roleId: SeasonRoleId,
-    startPresetId?: GuestStartPresetId
+    roleId: SeasonRoleId
   ) => void;
   readonly onOpenSeasonFinale?: () => void;
   readonly onFocusFirstTarget: () => void;
@@ -176,7 +172,6 @@ export function FirstSessionLoopOverlay({
   primaryDonationRecipient,
   initialLoungeSelection = null,
   participantSummary = null,
-  isGuestPreview = false,
   seenSiegeShowcase,
   seenStreakShowcase,
   onPickStarter,
@@ -215,7 +210,6 @@ export function FirstSessionLoopOverlay({
     initialLoungeSelection?.roleId ?? "ENGINEER"
   );
   const draftGeneralCode = initialLoungeSelection?.starterGeneralCode ?? STARTER_GENERAL_CHOICES[0]!.code;
-  const [selectedStartPreset, setSelectedStartPreset] = useState<GuestStartPresetId>("DAY1_START");
 
   const dist = firstTarget?.distance ?? PLAYER_LOOP_NUMBERS.FIRST_TARGET_IDEAL_DISTANCE;
   const routePlans = useMemo(
@@ -274,41 +268,6 @@ export function FirstSessionLoopOverlay({
           </div>
 
           <div className="space-y-3 overflow-y-auto p-3.5">
-            {/* 게스트 DEMO 전용: 테스트 시작 지점 선택 (Day 1 / Day 2 공성 준비 / Day 3 최종 공성 직전) */}
-            {isGuestPreview && (
-              <div>
-                <div className="mb-1.5 flex items-center justify-between gap-1">
-                  <p className="text-[11px] font-black text-sky-300">🎯 테스트 시작 지점 (게스트 전용)</p>
-                  <span className="font-mono text-[9.5px] text-slate-400">플레이 중 언제든 리셋 가능</span>
-                </div>
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
-                  {GUEST_START_PRESETS.map((preset) => {
-                    const active = selectedStartPreset === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playClick();
-                          setSelectedStartPreset(preset.id);
-                        }}
-                        className={`rounded-[4px] border p-2 text-left transition ${
-                          active
-                            ? "border-sky-300 bg-sky-950/55 shadow-[0_0_14px_rgba(56,189,248,0.2)]"
-                            : "border-slate-700/80 bg-[#18202C] hover:border-slate-500"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-black text-white">{preset.title}</span>
-                          {active && <span className="text-[10px] font-black text-sky-300">✓</span>}
-                        </div>
-                        <p className="mt-0.5 font-mono text-[9.5px] text-sky-200/90">{preset.summary}</p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
 
             {/* ① 세력 선택 */}
             <div>
@@ -415,8 +374,7 @@ export function FirstSessionLoopOverlay({
                 onPickStarter(
                   pickedGeneral,
                   selectedFactionId,
-                  selectedRoleId,
-                  isGuestPreview ? selectedStartPreset : undefined
+                  selectedRoleId
                 );
               }}
               className="tactics-btn-gold flex items-center gap-1.5 rounded-[4px] px-5 py-1.5 text-xs font-black"

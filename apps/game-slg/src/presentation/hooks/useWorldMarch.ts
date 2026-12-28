@@ -77,7 +77,8 @@ export function useWorldMarch(params: UseWorldMarchParams) {
     const overlay = threeLaneLocalOverlayRef.current;
     return mergePersistedOverlayIntoSnapshot(fresh, {
       tilesByKey: overlay.tilesByKey,
-      squadTroopsById: overlay.squadTroopsById,
+      // 실서버 DB 병력이 단일 권위(SSOT) — 로컬 캐시로 덮어쓰지 않음
+      squadTroopsById: {},
       generalProgressById: overlay.generalProgressById,
       citiesById: overlay.citiesById,
       battleReports: overlay.battleReports,
@@ -116,7 +117,6 @@ export function useWorldMarch(params: UseWorldMarchParams) {
     if (!saved) return;
     const overlay = threeLaneLocalOverlayRef.current;
     overlay.tilesByKey = { ...saved.tilesByKey, ...overlay.tilesByKey };
-    overlay.squadTroopsById = { ...saved.squadTroopsById, ...overlay.squadTroopsById };
     overlay.generalProgressById = { ...(saved.generalProgressById ?? {}), ...overlay.generalProgressById };
     overlay.citiesById = { ...(saved.citiesById ?? {}), ...overlay.citiesById };
     if (saved.battleReports && saved.battleReports.length > 0) {
@@ -131,12 +131,13 @@ export function useWorldMarch(params: UseWorldMarchParams) {
     }
     if (
       Object.keys(saved.tilesByKey).length > 0 ||
-      Object.keys(saved.squadTroopsById).length > 0 ||
       Object.keys(saved.generalProgressById ?? {}).length > 0 ||
       Object.keys(saved.citiesById ?? {}).length > 0 ||
       (saved.battleReports?.length ?? 0) > 0
     ) {
-      setSnapshot((prev) => mergePersistedOverlayIntoSnapshot(prev, saved));
+      setSnapshot((prev) =>
+        mergePersistedOverlayIntoSnapshot(prev, { ...saved, squadTroopsById: {} })
+      );
     }
   }, [isGuestPreview, setLoopBuiltRoadCount, setSnapshot, snapshot.season.id, snapshot.myPlayer?.id]);
 
@@ -158,7 +159,6 @@ export function useWorldMarch(params: UseWorldMarchParams) {
       const saved = loadThreeLaneOverlayState(res.data.season.id, res.data.myPlayer.id);
       if (saved) {
         overlay.tilesByKey = { ...saved.tilesByKey, ...overlay.tilesByKey };
-        overlay.squadTroopsById = { ...saved.squadTroopsById, ...overlay.squadTroopsById };
         overlay.generalProgressById = { ...(saved.generalProgressById ?? {}), ...overlay.generalProgressById };
         overlay.citiesById = { ...(saved.citiesById ?? {}), ...overlay.citiesById };
         if (saved.battleReports && saved.battleReports.length > 0) {
@@ -172,7 +172,6 @@ export function useWorldMarch(params: UseWorldMarchParams) {
     }
     const localTileEntries = Object.entries(overlay.tilesByKey);
     const hasCapturingSquads = Object.keys(overlay.capturingSquadCoords).length > 0;
-    const hasLocalTroops = Object.keys(overlay.squadTroopsById).length > 0;
     const hasLocalGenerals = Object.keys(overlay.generalProgressById).length > 0;
     const hasLocalCities = Object.keys(overlay.citiesById).length > 0;
     const hasLocalReports = overlay.battleReports.length > 0;
@@ -181,7 +180,6 @@ export function useWorldMarch(params: UseWorldMarchParams) {
       overlay.marches.length === 0 &&
       overlay.marchingSquadIds.size === 0 &&
       !hasCapturingSquads &&
-      !hasLocalTroops &&
       !hasLocalGenerals &&
       !hasLocalCities &&
       !hasLocalReports
@@ -217,9 +215,8 @@ export function useWorldMarch(params: UseWorldMarchParams) {
       const preservedAutoReturn = hasPendingAutoRoad
         ? false
         : (overlay.squadAutoReturnById[sq.id] ?? sq.autoReturn);
-      const preservedTroops = Math.min(sq.maxTroops, Math.max(0, overlay.squadTroopsById[sq.id] ?? sq.troopsCount));
       if (overlay.marchingSquadIds.has(sq.id)) {
-        return { ...sq, status: "MARCHING" as const, autoReturn: preservedAutoReturn, troopsCount: preservedTroops };
+        return { ...sq, status: "MARCHING" as const, autoReturn: preservedAutoReturn };
       }
       const capCoord = overlay.capturingSquadCoords[sq.id];
       if (capCoord) {
@@ -229,10 +226,9 @@ export function useWorldMarch(params: UseWorldMarchParams) {
           currentQ: capCoord.q,
           currentR: capCoord.r,
           autoReturn: preservedAutoReturn,
-          troopsCount: preservedTroops,
         };
       }
-      return { ...sq, troopsCount: preservedTroops };
+      return sq;
     });
     const mergedCities = hasLocalCities
       ? res.data.cities.map((c) => {

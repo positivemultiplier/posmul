@@ -28,8 +28,6 @@ import { calculateMarchDurationSeconds } from "@/domain/services/territory-polic
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { soundEngine } from "../assets/sound-engine";
 import { AiWarlordDiplomacyPanel } from "./AiWarlordDiplomacyPanel";
-import type { GuestAiWarlordTrustState } from "@/application/guest-local-engine";
-import type { AiDiplomacyCardType } from "@/domain/services/ai-ecosystem-policy";
 import { AllianceCityBuildingsPanel } from "./AllianceCityBuildingsPanel";
 import { AllianceDiplomacyPanel } from "./AllianceDiplomacyPanel";
 import { AllianceTechPanel } from "./AllianceTechPanel";
@@ -52,12 +50,6 @@ interface AllianceModalProps {
     targetKey: string,
     targetLabel: string
   ) => void;
-  readonly isGuestPreview?: boolean;
-  readonly aiDiplomacyState?: GuestAiWarlordTrustState;
-  readonly onGuestDiplomacyCard?: (
-    aiFactionId: string,
-    card: AiDiplomacyCardType
-  ) => { readonly ok: true; readonly accepted: boolean; readonly nextTrust: number; readonly letter: string } | { readonly ok: false; readonly error: string };
   readonly isPending: boolean;
   readonly onCreate: (params: { name: string; tag: string; bannerColor: string }) => void;
   readonly onJoin: (allianceId: string) => void;
@@ -107,9 +99,6 @@ export function AllianceModal({
   stratagemLastUsedAtMs = null,
   activeStratagems = [],
   onUseStratagem,
-  isGuestPreview = false,
-  aiDiplomacyState,
-  onGuestDiplomacyCard,
   isPending,
   onCreate,
   onJoin,
@@ -150,46 +139,6 @@ export function AllianceModal({
           engineerRoadScore: loopBuiltRoadCount * 180 + (myRoleId === "ENGINEER" ? 360 : 120),
           logisticsConvoyScore: (loopConvoyCompleted ? 500 : 180) + (myRoleId === "LOGISTICS" ? 320 : 100),
         },
-        ...(isGuestPreview
-          ? [
-              {
-                id: "m-zhuge",
-                nickname: "[AI] 제갈량 · 맹주",
-                roleId: "ENGINEER" as const,
-                isMe: false,
-                combatScore: 820,
-                engineerRoadScore: 960,
-                logisticsConvoyScore: 420,
-              },
-              {
-                id: "m-guanyu",
-                nickname: "[AI] 관우 · 선봉장",
-                roleId: "VANGUARD" as const,
-                isMe: false,
-                combatScore: 1480,
-                engineerRoadScore: 180,
-                logisticsConvoyScore: 160,
-              },
-              {
-                id: "m-mifang",
-                nickname: "[AI] 조운 · 치중대장",
-                roleId: "LOGISTICS" as const,
-                isMe: false,
-                combatScore: 760,
-                engineerRoadScore: 340,
-                logisticsConvoyScore: 980,
-              },
-              {
-                id: "m-zhangfei",
-                nickname: "[AI] 장비 · 성문수비",
-                roleId: "DEFENDER" as const,
-                isMe: false,
-                combatScore: 910,
-                engineerRoadScore: 220,
-                logisticsConvoyScore: 280,
-              },
-            ]
-          : []),
       ]
     : [];
 
@@ -781,10 +730,7 @@ export function AllianceModal({
 
           {((!myAlliance && unjoinedTab === "AI_DIPLOMACY") || (myAlliance && allianceTab === "DIPLOMACY")) && (
             <AiWarlordDiplomacyPanel
-              isGuestPreview={isGuestPreview}
               myFactionId={player?.loungeFaction ?? null}
-              aiDiplomacyState={aiDiplomacyState}
-              onGuestDiplomacyCard={onGuestDiplomacyCard}
             />
           )}
 

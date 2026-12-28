@@ -7,21 +7,11 @@ import {
   sendAiDiplomacyCardAction,
   type AiFactionDiplomacyView,
 } from "@/app/actions/ai-diplomacy.actions";
-import {
-  DEFAULT_GUEST_AI_WARLORDS,
-  type GuestAiWarlordTrustState,
-} from "@/application/guest-local-engine";
 import type { AiDiplomacyCardType } from "@/domain/services/ai-ecosystem-policy";
 import { soundEngine } from "../assets/sound-engine";
 
 export interface AiWarlordDiplomacyPanelProps {
-  readonly isGuestPreview?: boolean;
   readonly myFactionId?: string | null;
-  readonly aiDiplomacyState?: GuestAiWarlordTrustState;
-  readonly onGuestDiplomacyCard?: (
-    aiFactionId: string,
-    card: AiDiplomacyCardType
-  ) => { readonly ok: true; readonly accepted: boolean; readonly nextTrust: number; readonly letter: string } | { readonly ok: false; readonly error: string };
 }
 
 const CARD_BUTTONS: ReadonlyArray<{
@@ -41,13 +31,10 @@ const CARD_BUTTONS: ReadonlyArray<{
  * - L1 역사 대적 AI (보라 · 타협 불가) vs L2 외교 중립 군벌 (호박색 · 4종 카드 외교 가능)
  */
 export function AiWarlordDiplomacyPanel({
-  isGuestPreview = false,
   myFactionId = null,
-  aiDiplomacyState,
-  onGuestDiplomacyCard,
 }: AiWarlordDiplomacyPanelProps = {}) {
   const [serverFactions, setServerFactions] = useState<ReadonlyArray<AiFactionDiplomacyView>>([]);
-  const [loading, setLoading] = useState(!isGuestPreview);
+  const [loading, setLoading] = useState(true);
   const [lastLetter, setLastLetter] = useState<{
     readonly title: string;
     readonly accepted: boolean;
@@ -57,10 +44,6 @@ export function AiWarlordDiplomacyPanel({
   const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
-    if (isGuestPreview) {
-      setLoading(false);
-      return;
-    }
     let active = true;
     void getAiWarlordDiplomacyStateAction().then((res) => {
       if (!active) return;
@@ -71,40 +54,13 @@ export function AiWarlordDiplomacyPanel({
     return () => {
       active = false;
     };
-  }, [isGuestPreview]);
+  }, []);
 
-  const factions: ReadonlyArray<AiFactionDiplomacyView> = isGuestPreview
-    ? DEFAULT_GUEST_AI_WARLORDS.map((w) => ({
-        id: w.id,
-        playerId: w.id,
-        factionCode: w.factionCode,
-        tier: w.tier,
-        displayTitle: w.displayTitle,
-        diplomacyOpen: w.tier === "L2_WARLORD",
-        trustScore: aiDiplomacyState?.trustByFactionId[w.id] ?? w.trustScore,
-        betrayalCount: 0,
-        activePactCode: aiDiplomacyState?.pactByFactionId[w.id] ?? w.activePactCode,
-        isRetired: w.isRetired,
-        latestProclamation: w.latestProclamation,
-      }))
-    : serverFactions;
+  const factions: ReadonlyArray<AiFactionDiplomacyView> = serverFactions;
 
   const handleSendCard = (faction: AiFactionDiplomacyView, card: AiDiplomacyCardType) => {
     soundEngine.playClick();
     setErrorText(null);
-    if (isGuestPreview && onGuestDiplomacyCard) {
-      const res = onGuestDiplomacyCard(faction.id, card);
-      if (!res.ok) {
-        setErrorText(res.error);
-        return;
-      }
-      setLastLetter({
-        title: `${faction.displayTitle} 회신 서신 (신뢰도 ${res.nextTrust}/100)`,
-        accepted: res.accepted,
-        text: res.letter,
-      });
-      return;
-    }
     startTransition(async () => {
       const res = await sendAiDiplomacyCardAction({
         aiFactionId: faction.id,

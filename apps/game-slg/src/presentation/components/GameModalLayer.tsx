@@ -16,8 +16,6 @@ import type {
 } from "@/domain/services/castle-inner-land-policy";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
-import type { GuestAiWarlordTrustState } from "@/application/guest-local-engine";
-import type { AiDiplomacyCardType } from "@/domain/services/ai-ecosystem-policy";
 import type {
   SquadActiveCommandQueue,
   SquadQueueCommandItem,
@@ -172,11 +170,6 @@ interface GameModalLayerProps {
     targetKey: string,
     targetLabel: string
   ) => void;
-  readonly aiDiplomacyState?: GuestAiWarlordTrustState;
-  readonly onGuestDiplomacyCard?: (
-    aiFactionId: string,
-    card: AiDiplomacyCardType
-  ) => { readonly ok: true; readonly accepted: boolean; readonly nextTrust: number; readonly letter: string } | { readonly ok: false; readonly error: string };
   readonly commandQueues?: Readonly<Record<string, SquadActiveCommandQueue>>;
   readonly commandQueueDrafts?: Readonly<Record<string, ReadonlyArray<SquadQueueCommandItem>>>;
   readonly onAbortCommandQueue?: (squadId: string) => void;
@@ -314,8 +307,6 @@ export function GameModalLayer({
   stratagemLastUsedAtMs = null,
   activeStratagems = [],
   onUseStratagem,
-  aiDiplomacyState,
-  onGuestDiplomacyCard,
   commandQueues,
   commandQueueDrafts,
   onAbortCommandQueue,
@@ -539,9 +530,6 @@ export function GameModalLayer({
           stratagemLastUsedAtMs={stratagemLastUsedAtMs}
           activeStratagems={activeStratagems}
           onUseStratagem={onUseStratagem}
-          isGuestPreview={isGuestPreview}
-          aiDiplomacyState={aiDiplomacyState}
-          onGuestDiplomacyCard={onGuestDiplomacyCard}
           isPending={isPending}
           onCreate={onCreateAlliance}
           onJoin={onJoinAlliance}
@@ -629,7 +617,7 @@ export function GameModalLayer({
           activeExpedition={activeExpedition}
           incomingEnemyMarches={incomingEnemyMarches}
           activeStratagems={activeStratagems}
-          speedMultiplier={isGuestPreview ? snapshot.season.speedMultiplier : 1}
+          speedMultiplier={snapshot.season.speedMultiplier}
           commandQueues={commandQueues}
           commandQueueDrafts={commandQueueDrafts}
           onAbortCommandQueue={onAbortCommandQueue}

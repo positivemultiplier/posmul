@@ -2,6 +2,7 @@ import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use
 import type {
   BattleOutcome,
   BattleReportEntity,
+  PlayerEntity,
   PlayerGeneralEntity,
   SquadEntity,
 } from "@/domain/entities/game-models";
@@ -23,8 +24,29 @@ import {
   type InnerLandResourceType,
 } from "@/domain/services/castle-inner-land-policy";
 import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter";
-import { addResourceRespectingCap } from "@/domain/services/resource-sync.service";
-import { syncGuestPlayerResources } from "./guest-local-engine";
+import {
+  addResourceRespectingCap,
+  computeSyncedResources,
+} from "@/domain/services/resource-sync.service";
+
+function syncPlayerResources(
+  player: PlayerEntity,
+  nowMs: number,
+  speedMultiplier: number
+): PlayerEntity {
+  const synced = computeSyncedResources(player, Math.max(1, speedMultiplier), nowMs);
+  return {
+    ...player,
+    resources: {
+      food: synced.food,
+      wood: synced.wood,
+      iron: synced.iron,
+      stone: synced.stone,
+      gold: synced.gold,
+    },
+    lastSyncedAt: new Date(nowMs).toISOString(),
+  };
+}
 
 export interface InnerLandGeneralGrowthItem {
   readonly pgId: string;
@@ -237,7 +259,7 @@ export function resolveInnerCastleLandBattle(params: {
   }
 
   const speedMult = Math.max(1, params.snapshot.season.speedMultiplier ?? 1);
-  let nextPlayer = syncGuestPlayerResources(basePlayer, nowMs, speedMult);
+  let nextPlayer = syncPlayerResources(basePlayer, nowMs, speedMult);
 
   const sim = simulateBattleWithV3({
     attacker: {
@@ -416,7 +438,7 @@ export function executeInnerCastleLandTuntian(params: {
   }
 
   const speedMult = Math.max(1, params.snapshot.season.speedMultiplier ?? 1);
-  let nextPlayer = syncGuestPlayerResources(basePlayer, nowMs, speedMult);
+  let nextPlayer = syncPlayerResources(basePlayer, nowMs, speedMult);
   const reward = getInnerLandTuntianReward(curLv);
   const resApplied = addResourceByType(
     nextPlayer.resources,
@@ -489,7 +511,7 @@ export function convertInnerCastleLandResource(params: {
   }
 
   const speedMult = Math.max(1, params.snapshot.season.speedMultiplier ?? 1);
-  const syncedPlayer = syncGuestPlayerResources(basePlayer, nowMs, speedMult);
+  const syncedPlayer = syncPlayerResources(basePlayer, nowMs, speedMult);
   if (syncedPlayer.resources.gold < INNER_LAND_CONVERT_GOLD_COST) {
     return {
       ok: false,
