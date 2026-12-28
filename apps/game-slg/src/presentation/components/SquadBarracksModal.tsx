@@ -25,6 +25,7 @@ import {
   MAX_TROOPS_PER_SQUAD,
   TROOPS_PER_GENERAL_LEVEL,
 } from "@/domain/services/troop-capacity-policy";
+import { computeSquadTacticalSummary } from "@/domain/services/squad-tactical-summary";
 import { getRecommendedSubTactics } from "@/domain/services/tactics-catalog";
 import { TROOP_LABELS, TROOP_SPEED_FACTOR, type TroopType } from "@/domain/value-objects/troop-type";
 import { soundEngine } from "../assets/sound-engine";
@@ -649,6 +650,45 @@ export function SquadBarracksModal({
 
                   {/* 천하결전 공식 10레벨 자유 속성 배분(+10pt) + 야간/심야 전투 보호 */}
                   <GeneralStatAllocationPanel commander={slotGenerals[0] ?? null} />
+
+                  {/* llr104 CityArmySettingLogic 스타일 4대 전술 요약 바 (통솔 코스트 · 행군 속도 · 공성치 · 진영 결속) */}
+                  {(() => {
+                    const pgMap = new Map(generals.map((g) => [g.id, g]));
+                    const summary = computeSquadTacticalSummary({
+                      squad: {
+                        commanderPgId: slotGenerals[0]?.id ?? null,
+                        vice1PgId: slotGenerals[1]?.id ?? null,
+                        vice2PgId: slotGenerals[2]?.id ?? null,
+                        troopType: current.troopType,
+                        troopsCount: assignTroops,
+                      },
+                      generalsById: pgMap,
+                    });
+                    if (summary.memberCount === 0) return null;
+                    return (
+                      <div className="grid grid-cols-3 gap-1.5 rounded-[3px] border border-[#B9853B]/45 bg-[#121822]/90 px-2.5 py-2 text-center">
+                        <div>
+                          <div className="text-[9.5px] font-bold text-[#9FB1C4]">통솔 코스트</div>
+                          <div className={`font-mono text-xs font-black ${summary.costExceeded ? "text-rose-300" : "text-[#FFEBBA]"}`}>
+                            {summary.totalCost}/{summary.maxCost}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[9.5px] font-bold text-[#9FB1C4]">행군 속도</div>
+                          <div className="font-mono text-xs font-black text-sky-200">{summary.marchSpeed}</div>
+                        </div>
+                        <div>
+                          <div className="text-[9.5px] font-bold text-[#9FB1C4]">공성치</div>
+                          <div className="font-mono text-xs font-black text-amber-200">{summary.siegeValue}</div>
+                        </div>
+                        {summary.sameFactionBonusLabel && (
+                          <div className="col-span-3 mt-0.5 rounded border border-emerald-400/50 bg-emerald-950/60 py-0.5 text-[10px] font-black text-emerald-200">
+                            ⚔️ {summary.sameFactionBonusLabel}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* 병력 슬라이더 + 전투력 프리뷰 */}
                   <div className="border-y border-[#4A5B6E]/45 py-2.5">

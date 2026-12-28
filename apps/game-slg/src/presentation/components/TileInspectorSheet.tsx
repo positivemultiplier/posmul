@@ -81,9 +81,11 @@ import { soundEngine } from "../assets/sound-engine";
 import { getTerritoryStyle } from "../canvas/territory-palette";
 import type { CreateRallyInput } from "./ChronicleAndBossModal";
 import { TileBossCard } from "./TileBossCard";
+import { evaluateCombinedBattlefieldModifiers } from "@/domain/services/battlefield-modifiers-bridge";
 import {
   isAdjacentToRiver,
   isTileFlammable,
+  type ActiveTerrainTacticState,
   type BattlefieldTerrainTactic,
 } from "@/domain/services/battlefield-terrain-tactics";
 import { computeSupplyNetwork } from "@/domain/services/supply-network-policy";
@@ -168,6 +170,7 @@ interface TileInspectorSheetProps {
   readonly onQuickHealWounded?: () => void;
   readonly onOpenMyCastle?: () => void;
   readonly onOpenMySquad?: () => void;
+  readonly activeTerrainTactics?: ReadonlyArray<ActiveTerrainTacticState>;
   readonly onCastTerrainTactic?: (tactic: BattlefieldTerrainTactic, tile: HexTileEntity) => void;
   readonly onClose: () => void;
 }
@@ -206,7 +209,7 @@ export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   overrideHomeCoord = null, roadStepCount = 0, autoReplaceVictim = null,
   developedLandCount = 0, isLogisticsProfession = false, onDevelopLand,
-  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onConvertTileToRoad, onCancelTileRoad, tileBattleReports = [], onOpenTileBattleReport, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, autoRefillOnDispatch = true, onToggleAutoRefillOnDispatch, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, onCastTerrainTactic, onClose,
+  onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onConvertTileToRoad, onCancelTileRoad, tileBattleReports = [], onOpenTileBattleReport, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, autoRefillOnDispatch = true, onToggleAutoRefillOnDispatch, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, activeTerrainTactics = [], onCastTerrainTactic, onClose,
 }: TileInspectorSheetProps) {
   const captureNowMs = useSharedNowMs(500, Boolean(capturingTile));
   const protectedUntilMs = tile.protectedUntil ? Date.parse(tile.protectedUntil) : 0;
@@ -2002,6 +2005,37 @@ export function TileInspectorSheet({
           )}
         />
       )}
+
+      {/* 실시간 보급선 + 전장 계략 전투 보정 배지 (battlefield-modifiers-bridge) */}
+      {(() => {
+        const mod = evaluateCombinedBattlefieldModifiers({
+          targetQ: tile.q,
+          targetR: tile.r,
+          tiles: allTiles,
+          attackerPlayer: myPlayer,
+          activeTerrainTactics,
+          nowMs: Date.now(),
+        });
+        if (mod.activeBadges.length === 0) return null;
+        return (
+          <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-[#4A5B6E]/35 pt-2 text-[10px] font-black">
+            {mod.activeBadges.map((b) => (
+              <span
+                key={b.label}
+                className={`rounded border px-1.5 py-0.5 ${
+                  b.kind === "BUFF"
+                    ? "border-emerald-400/60 bg-emerald-950/75 text-emerald-200"
+                    : b.kind === "WARNING"
+                      ? "border-amber-400/65 bg-amber-950/75 text-amber-200"
+                      : "border-rose-400/65 bg-rose-950/75 text-rose-200"
+                }`}
+              >
+                {b.label}
+              </span>
+            ))}
+          </div>
+        );
+      })()}
 
       {/* sanguo-slg 전장 지형 계략 원클릭 시전 바 (화공 · 수공 · 매복) */}
       {onCastTerrainTactic && (() => {

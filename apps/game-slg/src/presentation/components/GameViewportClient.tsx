@@ -5303,6 +5303,7 @@ export function GameViewportClient({
               );
             }}
             onStaminaShortToast={(msg) => showToast("err", msg)}
+            activeTerrainTactics={activeTerrainTactics}
             onCastTerrainTactic={(tactic: BattlefieldTerrainTactic, targetTile) => {
               const now = Date.now();
               const tilesByKey = new Map(threeLaneStreamedTiles.map((t) => [`${t.q},${t.r}`, t]));
