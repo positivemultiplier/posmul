@@ -414,6 +414,11 @@ class SlgSoundEngine {
     return this.bgmMode;
   }
 
+  /** 화면 맥락별 자동 크로스페이드 BGM 활성화 여부 */
+  isAutoSceneBgmEnabled(): boolean {
+    return !this.bgmDisabledByUser && !this.manualBgmPinned;
+  }
+
   /** 화면 맥락(내성·월드·전장·배수진) 변화 시 자동 BGM 크로스페이드 요청 */
   setSceneBgm(mode: Exclude<BgmTrackMode, "OFF">): void {
     this.desiredSceneBgm = mode;

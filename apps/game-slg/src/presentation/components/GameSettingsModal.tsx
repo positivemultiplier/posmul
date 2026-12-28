@@ -51,9 +51,22 @@ export function GameSettingsModal({
 }: GameSettingsModalProps) {
   const [section, setSection] = useState<"AUDIO" | "DISPLAY" | "QOL">("AUDIO");
   const [bgmMode, setBgmMode] = useState<BgmTrackMode>(() => soundEngine.getBgmMode());
+  const [autoSceneBgm, setAutoSceneBgm] = useState<boolean>(() => soundEngine.isAutoSceneBgmEnabled());
   const [muted, setMuted] = useState<boolean>(() => soundEngine.isMuted());
   const [bgmVol, setBgmVol] = useState<number>(() => Math.round(soundEngine.getBgmVolume() * 100));
   const [sfxVol, setSfxVol] = useState<number>(() => Math.round(soundEngine.getSfxVolume() * 100));
+
+  useEffect(() => {
+    const sync = () => {
+      setBgmMode(soundEngine.getBgmMode());
+      setAutoSceneBgm(soundEngine.isAutoSceneBgmEnabled());
+      setMuted(soundEngine.isMuted());
+      setBgmVol(Math.round(soundEngine.getBgmVolume() * 100));
+      setSfxVol(Math.round(soundEngine.getSfxVolume() * 100));
+    };
+    sync();
+    return soundEngine.subscribe(sync);
+  }, []);
   const [screenShake, setScreenShake] = useState(true);
   const [autoSkipWeakAnim, setAutoSkipWeakAnim] = useState(false);
   const [perfPref, setPerfPref] = useState<ClientPerfPreference>(() => loadPerfPreference());
@@ -223,9 +236,33 @@ export function GameSettingsModal({
                   </div>
                 </div>
 
-                {/* 오케스트라 BGM 4트랙 선택 */}
+                {/* 동적 BGM 자동 크로스페이드 + 수동 트랙 선택 */}
                 <div className="rounded border border-[#465567]/60 bg-[#151C24] p-4">
-                  <h3 className="mb-3 text-sm font-bold text-[#F0D395]">오케스트라 BGM 트랙 선택</h3>
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-[#F0D395]">오케스트라 BGM 트랙</h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        soundEngine.enableAutoSceneBgm();
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-black transition ${
+                        autoSceneBgm
+                          ? "border-amber-300 bg-amber-500/25 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.28)]"
+                          : "border-[#4B5C70] bg-[#1A222C] text-slate-300 hover:border-[#DFC186] hover:text-amber-200"
+                      }`}
+                    >
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          autoSceneBgm ? "animate-pulse bg-emerald-400" : "bg-slate-500"
+                        }`}
+                      />
+                      장면별 자동 크로스페이드 {autoSceneBgm ? "ON" : "켜기"}
+                    </button>
+                  </div>
+                  <p className="mb-3 text-[11px] text-slate-400">
+                    자동 모드에서는 내성(평온) · 월드맵(중원 서사) · 교전/공성(전장 군악) · Day 3(배수진)에 맞춰 850ms 크로스페이드로 자동 전환됩니다.
+                  </p>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {BGM_OPTIONS.map((opt) => (
                       <button
@@ -245,6 +282,44 @@ export function GameSettingsModal({
                         <p className="mt-0.5 text-[10px] text-slate-400">{opt.desc}</p>
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                {/* 국악·오케스트라 효과음 미리듣기 테스트 보드 */}
+                <div className="rounded border border-[#465567]/60 bg-[#151C24] p-4">
+                  <h3 className="mb-2 text-sm font-bold text-[#F0D395]">효과음 미리듣기</h3>
+                  <p className="mb-3 text-[11px] text-slate-400">
+                    등용·전투 시 재생되는 국악 고쟁·전고·오케스트라 레이어 밸런스를 즉시 확인할 수 있습니다.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <button
+                      type="button"
+                      onClick={() => soundEngine.playGachaLegendReveal()}
+                      className="rounded border border-amber-400/50 bg-amber-950/35 px-2.5 py-2 text-[11px] font-bold text-amber-200 transition hover:border-amber-300 hover:bg-amber-900/50"
+                    >
+                      🎵 고쟁 전설 강림
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => soundEngine.playGachaBlazeImpact()}
+                      className="rounded border border-orange-400/50 bg-orange-950/35 px-2.5 py-2 text-[11px] font-bold text-orange-200 transition hover:border-orange-300 hover:bg-orange-900/50"
+                    >
+                      🔥 용문장 충격파
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => soundEngine.playWarDrum()}
+                      className="rounded border border-rose-400/50 bg-rose-950/35 px-2.5 py-2 text-[11px] font-bold text-rose-200 transition hover:border-rose-300 hover:bg-rose-900/50"
+                    >
+                      🥁 출진 전고
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => soundEngine.playSwordClash()}
+                      className="rounded border border-sky-400/50 bg-sky-950/35 px-2.5 py-2 text-[11px] font-bold text-sky-200 transition hover:border-sky-300 hover:bg-sky-900/50"
+                    >
+                      ⚔️ 전투 검격
+                    </button>
                   </div>
                 </div>
               </>

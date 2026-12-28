@@ -17,6 +17,7 @@ import {
 } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { GachaBatch20RevealView } from "./GachaBatch20RevealView";
+import { GachaTabletopBackdrop } from "./GachaTabletopBackdrop";
 import { SeamlessCinematicPlayer } from "./SeamlessCinematicPlayer";
 
 const FACTION_ICON: Readonly<
@@ -240,7 +241,7 @@ function GachaTabletopRevealStage({
       // 3★: 지체 없이 경쾌하게 즉시 공개
       if (timing.chargeMs === 0 && timing.flashMs === 0) {
         setCardStateAt(cursorIdx, "OPEN");
-        soundEngine.playClick();
+        soundEngine.playGachaCardSlam(cursorIdx, rarity);
         scheduleTimer(() => {
           setCursorIdx(cursorIdx + 1);
         }, timing.postOpenGapMs);
@@ -253,14 +254,12 @@ function GachaTabletopRevealStage({
         setFakeOutPurpleIdx(cursorIdx);
         scheduleTimer(() => {
           setFakeOutPurpleIdx(null);
-          if (!soundEngine.isMuted()) {
-            soundEngine.playWallBreach();
-            soundEngine.playWarDrum();
-          }
+          soundEngine.playWallBreach();
+          soundEngine.playGachaChargeRise();
           triggerShake();
         }, Math.round(timing.chargeMs * 0.52));
-      } else if (rarity >= 5 && !soundEngine.isMuted()) {
-        soundEngine.playWarDrum();
+      } else if (rarity >= 5) {
+        soundEngine.playGachaChargeRise();
       }
 
       // 카드 전면 빛벽 폭발 (FLASHING)
@@ -269,19 +268,21 @@ function GachaTabletopRevealStage({
         setCardStateAt(cursorIdx, "FLASHING");
         if (rarity >= 5) {
           triggerShake();
-          soundEngine.playFanfare(true);
+          soundEngine.playGachaBlazeImpact();
           soundEngine.playTreasureDrop();
         } else {
+          soundEngine.playGachaCardSlam(cursorIdx, rarity);
           soundEngine.playLevelupChime();
         }
 
-        // 카드 공개 (OPEN) + 5★ 신규/시뮬은 풀스크린 강림 컷인으로 일시 정지
+        // 카드 공개 (OPEN) + 5★ 신규/시뮬은 강림 쇼케이스 컷인으로 일시 정지
         scheduleTimer(() => {
           setCardStateAt(cursorIdx, "OPEN");
           setBurstMap((prev) => ({ ...prev, [cursorIdx]: Date.now() }));
 
           if (timing.interruptForCutin) {
             setPausedByCutin(true);
+            soundEngine.playGachaLegendReveal();
             setActiveCutin({ item, resumeNextIdx: cursorIdx + 1 });
           } else {
             scheduleTimer(() => {
@@ -373,7 +374,7 @@ function GachaTabletopRevealStage({
     }
 
     if (item.general.rarity >= 5) {
-      soundEngine.playFanfare(true);
+      soundEngine.playGachaLegendReveal();
       setActiveCutin({ item, resumeNextIdx: null });
     }
   };
@@ -384,34 +385,9 @@ function GachaTabletopRevealStage({
   );
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex flex-col justify-between overflow-hidden text-stone-100 select-none"
-      style={{
-        background:
-          "radial-gradient(ellipse at 50% 45%, #463727 0%, #2B2117 38%, #16110C 74%, #0B0806 100%)",
-      }}
-    >
-      {/* 따뜻한 테이블탑 미세 격자/양피지 광원 + 하단 고전 동전 장식 */}
-      <div
-        className="pointer-events-none absolute inset-0 opacity-35"
-        style={{
-          backgroundImage:
-            "radial-gradient(circle at 50% 44%, rgba(251,191,36,0.16) 0%, transparent 56%)",
-        }}
-      />
-      <div className="pointer-events-none absolute bottom-16 right-[14%] hidden opacity-40 sm:block" aria-hidden="true">
-        <div className="relative h-14 w-28">
-          <div className="absolute left-0 top-3 h-7 w-7 rounded-full border-2 border-[#B89763] bg-[#5C472D]/80 shadow-lg">
-            <div className="mx-auto mt-[7px] h-2.5 w-2.5 border border-[#B89763] bg-[#1A130D]" />
-          </div>
-          <div className="absolute left-6 top-5 h-7 w-7 rounded-full border-2 border-[#C8A76E] bg-[#6B5335]/85 shadow-lg">
-            <div className="mx-auto mt-[7px] h-2.5 w-2.5 border border-[#C8A76E] bg-[#1A130D]" />
-          </div>
-          <div className="absolute left-16 top-1 h-7 w-7 rounded-full border-2 border-[#A68754] bg-[#4F3D26]/75 shadow-lg">
-            <div className="mx-auto mt-[7px] h-2.5 w-2.5 border border-[#A68754] bg-[#1A130D]" />
-          </div>
-        </div>
-      </div>
+    <div className="fixed inset-0 z-[70] flex flex-col justify-between overflow-hidden bg-[#120D09] text-stone-100 select-none">
+      {/* 20연차와 통일된 전용 목탁 테이블탑 + 청동 테두리 + 엽전 배경 */}
+      <GachaTabletopBackdrop intensity={hasFiveStar && allOpen ? "IGNITED" : "NORMAL"} />
 
       {/* 상단 바: 좌측 ‹ 모집 결과 / 우측 스킵·닫기 */}
       <header className="relative z-30 flex items-center justify-between px-4 py-3.5 sm:px-7 sm:py-4">

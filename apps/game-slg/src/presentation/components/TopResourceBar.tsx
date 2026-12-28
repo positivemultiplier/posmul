@@ -103,6 +103,7 @@ export function TopResourceBar({
   const nowMs = useSharedNowMs(1000);
   const [audioMuted, setAudioMuted] = useState<boolean>(false);
   const [bgmMode, setBgmMode] = useState<BgmTrackMode>("OFF");
+  const [autoBgm, setAutoBgm] = useState<boolean>(true);
   const [readabilityMode, setReadabilityMode] = useState<ReadabilityMode>("standard");
   const [showConvenienceGuide, setShowConvenienceGuide] = useState<boolean>(false);
   const [glossaryTab, setGlossaryTab] = useState<CombatGlossaryTabId | null>(null);
@@ -111,6 +112,7 @@ export function TopResourceBar({
     const syncAudio = () => {
       setAudioMuted(soundEngine.isMuted());
       setBgmMode(soundEngine.getBgmMode());
+      setAutoBgm(soundEngine.isAutoSceneBgmEnabled());
     };
     syncAudio();
     const unsubscribe = soundEngine.subscribe(syncAudio);
@@ -591,7 +593,7 @@ export function TopResourceBar({
             setBgmMode(next);
             soundEngine.playClick();
           }}
-          title={`현재 BGM: ${BGM_TRACK_META[bgmMode].fullLabel} (클릭해 트랙 순환 전환)`}
+          title={`현재 BGM: ${BGM_TRACK_META[bgmMode].fullLabel}${autoBgm ? " [장면 자동]" : " [수동 고정]"} (클릭해 트랙 순환)`}
           aria-label="배경음악 트랙 전환"
           className={`hidden h-7 items-center gap-1 rounded border px-2 text-[10.5px] font-bold transition sm:inline-flex ${
             bgmMode === "OFF" || audioMuted
@@ -603,6 +605,9 @@ export function TopResourceBar({
         >
           <Music className={`h-3 w-3 ${bgmMode !== "OFF" && !audioMuted ? "animate-pulse" : ""}`} />
           <span className="max-w-[68px] truncate">{BGM_TRACK_META[bgmMode].shortLabel}</span>
+          {autoBgm && bgmMode !== "OFF" && !audioMuted && (
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" title="장면별 자동 전환 활성" />
+          )}
         </button>
 
         {/* 23차 #17: 효과음·BGM 음소거 토글 버튼 */}
