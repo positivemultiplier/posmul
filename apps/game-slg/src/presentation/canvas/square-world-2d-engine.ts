@@ -6,7 +6,13 @@ import type {
 } from "@/domain/entities/game-models";
 import { getCheonhaS1Gates } from "@/domain/services/cheonha-s1-world.service";
 import { buildReservedStructureFootprintKeys } from "@/domain/services/map-footprint-policy";
+import { resolveProvinceZoneAtCoord } from "@/domain/services/s1-province-map";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
+import {
+  collectRiverShorelineEdgeIndices,
+  resolveMountainPropVariant,
+  resolveProvinceBiomeTint,
+} from "./biome-and-shoreline-policy";
 import {
   LOW_PROFILE_ANCHOR_Y,
   LOW_PROFILE_FILL_RATIO,
@@ -18,6 +24,7 @@ import { slgClientApm } from "./client-apm-telemetry";
 import type { ClientPerfConfig } from "./client-perf-profile";
 import {
   colorNumToRgba,
+  DIR_TO_SQUARE_EDGE,
   drawImperialRoadNetwork2D,
   getSquareDiamondVertices,
   MAP_ISO_Y,
@@ -166,9 +173,8 @@ export class SquareWorld2DEngine {
     slgClientApm.markPhase("textures_ready");
   }
 
-  private resolveTileImg(tile: HexTileEntity): HTMLImageElement | null {
-    // 도로는 이름/배지·영지 상한 예외 상태일 뿐, 원본 지형/자원 이미지를 변경하지 않는다.
-    if (tile.terrain === "RIVER") return this.assets.terrainRiver ?? null;
+  private resolveTileImg(_tile: HexTileEntity): HTMLImageElement | null {
+    // 강물(RIVER)은 패스 4에서 다이아몬드 클리핑 + 흐르는 수면 + 외곽 호안 제방으로 단일 렌더링한다.
     return null;
   }
 
@@ -225,12 +231,12 @@ export class SquareWorld2DEngine {
         : null;
     }
     if (terrain === "MOUNTAIN" && this.assets.terrainMountain) {
-      const sizeJitter = 0.94 + (((tile.q * 11 + tile.r * 17) & 3) * 0.05);
+      const variant = resolveMountainPropVariant(tile.q, tile.r);
       return {
         img: this.assets.terrainMountain,
-        widthMult: sizeJitter,
+        widthMult: variant.widthMult,
         anchorY: MUSE_PROP_ANCHOR_Y,
-        groundOffsetRatio: 0.32,
+        groundOffsetRatio: variant.groundOffsetRatio,
       };
     }
     return null;
@@ -337,13 +343,20 @@ export class SquareWorld2DEngine {
         ctx.stroke();
       } else if (tileImg && tileImg.complete && tileImg.naturalWidth > 0) {
         ctx.drawImage(tileImg, x - TILE_W * 0.5 - 0.75, y - TILE_H * 0.5 - 0.5, TILE_W + 1.5, TILE_H + 1.0);
-      } else if (!reserved) {
+      } else if (!reserved && tile.terrain !== "RIVER") {
         const tint = TERRAIN_GROUND_TINTS[tile.terrain];
         traceDiamond2D(ctx, verts);
         ctx.fillStyle = tint
           ? colorNumToRgba(tint.color, Math.max(0.14, tint.alpha * 0.32))
           : colorNumToRgba((tile.q + tile.r) % 2 === 0 ? 0x4b6a37 : 0x3f5b2e, 0.11);
         ctx.fill();
+        if (isCheonhaS1) {
+          const biome = resolveProvinceBiomeTint(resolveProvinceZoneAtCoord(tile.q, tile.r, 120).region.id);
+          if (biome) {
+            ctx.fillStyle = colorNumToRgba(biome.color, biome.alpha);
+            ctx.fill();
+          }
+        }
       }
     }
 
@@ -376,18 +389,32 @@ export class SquareWorld2DEngine {
       }
     }
 
-    // 4. 황하·장강 수로 제방 & 흐르는 수면 마스킹
+    // 4. 황하·장강 연속 수면 마스킹 & 육지 경계(Shoreline) 전용 제방·음영
     const visibleRivers = visibleTiles.filter((item) => item.tile.terrain === "RIVER");
     if (visibleRivers.length > 0) {
-      ctx.fillStyle = colorNumToRgba(0x7c7252, 0.45);
-      for (const { x, y } of visibleRivers) {
-        traceDiamond2D(ctx, getSquareDiamondVertices(x, y, TILE_SIZE * 1.03));
-        ctx.fill();
+      // 외곽 호안(강-육지 경계선)에만 사질 제방선 렌더링 (강 내부 바둑판 격자 완전 제거)
+      ctx.save();
+      ctx.strokeStyle = colorNumToRgba(0x8c7f5b, 0.62);
+      ctx.lineWidth = 4.2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (const { tile, x, y } of visibleRivers) {
+        const shoreEdges = collectRiverShorelineEdgeIndices(tile.q, tile.r, riverKeySet);
+        if (shoreEdges.length === 0) continue;
+        const v = getSquareDiamondVertices(x, y, TILE_SIZE * 1.01);
+        for (const dirIdx of shoreEdges) {
+          const [aIdx, bIdx] = DIR_TO_SQUARE_EDGE[dirIdx]!;
+          ctx.moveTo(v[aIdx]!.x, v[aIdx]!.y);
+          ctx.lineTo(v[bIdx]!.x, v[bIdx]!.y);
+        }
       }
+      ctx.stroke();
+      ctx.restore();
+
       ctx.save();
       ctx.beginPath();
       for (const { x, y } of visibleRivers) {
-        const v = getSquareDiamondVertices(x, y, TILE_SIZE * 0.92);
+        const v = getSquareDiamondVertices(x, y, TILE_SIZE * 1.01);
         ctx.moveTo(v[0]!.x, v[0]!.y);
         ctx.lineTo(v[1]!.x, v[1]!.y);
         ctx.lineTo(v[2]!.x, v[2]!.y);
@@ -430,14 +457,23 @@ export class SquareWorld2DEngine {
       }
       ctx.restore();
 
-      // 수로 내측 얕은 음영 림
+      // 외곽 호안 내측 얕은 음영 림 (강-육지 경계에만 적용)
       ctx.save();
-      ctx.strokeStyle = colorNumToRgba(0x0f172a, 0.24);
-      ctx.lineWidth = 1.1;
-      for (const { x, y } of visibleRivers) {
-        traceDiamond2D(ctx, getSquareDiamondVertices(x, y, TILE_SIZE * 0.92));
-        ctx.stroke();
+      ctx.strokeStyle = colorNumToRgba(0x0f172a, 0.3);
+      ctx.lineWidth = 1.35;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (const { tile, x, y } of visibleRivers) {
+        const shoreEdges = collectRiverShorelineEdgeIndices(tile.q, tile.r, riverKeySet);
+        if (shoreEdges.length === 0) continue;
+        const v = getSquareDiamondVertices(x, y, TILE_SIZE * 0.97);
+        for (const dirIdx of shoreEdges) {
+          const [aIdx, bIdx] = DIR_TO_SQUARE_EDGE[dirIdx]!;
+          ctx.moveTo(v[aIdx]!.x, v[aIdx]!.y);
+          ctx.lineTo(v[bIdx]!.x, v[bIdx]!.y);
+        }
       }
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -475,6 +511,10 @@ export class SquareWorld2DEngine {
         if (!prop) continue;
         const hash = Math.abs(tile.q * 31 + tile.r * 17);
         // 자원지·산맥 하단 붕 뜨는 타원 그림자 제거 → 2:1 타일 바닥에 직접 안착
+        const flipX =
+          tile.terrain === "MOUNTAIN"
+            ? resolveMountainPropVariant(tile.q, tile.r).flipX
+            : tile.terrain !== "PASS" && hash % 2 === 1;
         drawAnchoredSprite2D({
           ctx,
           img: prop.img,
@@ -482,7 +522,7 @@ export class SquareWorld2DEngine {
           groundY: y + TILE_H * prop.groundOffsetRatio,
           drawW: TILE_W * prop.widthMult,
           anchorY: prop.anchorY,
-          flipX: tile.terrain !== "PASS" && tile.terrain !== "MOUNTAIN" && hash % 2 === 1,
+          flipX,
         });
       }
       ctx.restore();
