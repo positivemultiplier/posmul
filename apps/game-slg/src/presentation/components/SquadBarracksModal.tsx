@@ -25,6 +25,8 @@ import {
   MAX_TROOPS_PER_SQUAD,
   TROOPS_PER_GENERAL_LEVEL,
 } from "@/domain/services/troop-capacity-policy";
+import { getSeasonRoleCombatBonuses } from "@/domain/services/season-macro-policy";
+import { evaluateSquadTroopAptitude } from "@/domain/services/squad-aptitude-coach";
 import { computeSquadTacticalSummary } from "@/domain/services/squad-tactical-summary";
 import { getRecommendedSubTactics } from "@/domain/services/tactics-catalog";
 import { TROOP_LABELS, TROOP_SPEED_FACTOR, type TroopType } from "@/domain/value-objects/troop-type";
@@ -139,6 +141,14 @@ export function SquadBarracksModal({
   const missingSynergyHints = useMemo(
     () => suggestMissingSynergyHints({ slotGenerals, ownedGenerals: generals }),
     [slotGenerals, generals]
+  );
+  const aptitudeReport = useMemo(
+    () => evaluateSquadTroopAptitude({ slotGenerals, currentTroop: troopType }),
+    [slotGenerals, troopType]
+  );
+  const seasonRoleBonus = useMemo(
+    () => getSeasonRoleCombatBonuses(player.loungeRole),
+    [player.loungeRole]
   );
 
   const barracksLevel = player.buildings?.barracks ?? 1;
@@ -747,6 +757,11 @@ export function SquadBarracksModal({
                         <span className="text-emerald-300">
                           COST {liveCombatPreview.totalCost}/19
                         </span>
+                        {seasonRoleBonus.roleId && (
+                          <span className="rounded border border-amber-400/45 bg-amber-950/60 px-1.5 py-0.5 font-sans text-[10px] font-bold text-amber-200">
+                            {seasonRoleBonus.shortBadge}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -759,6 +774,36 @@ export function SquadBarracksModal({
                     activeSynergyTitle={activeSynergies[0]?.title ?? null}
                     onChangeTroopType={setTroopType}
                   />
+
+                  {/* 병종 적성(S/A/B/C) 효율 코칭 & 최적 병종 원클릭 전환 배너 */}
+                  {aptitudeReport.items.length > 0 && (
+                    <div
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-[2px] border px-2.5 py-1.5 text-[11px] ${
+                        aptitudeReport.shouldSuggestSwitch
+                          ? "border-rose-400/60 bg-rose-950/45 text-rose-100"
+                          : aptitudeReport.isSiegeMode
+                            ? "border-amber-400/50 bg-amber-950/40 text-amber-100"
+                            : "border-emerald-400/45 bg-emerald-950/35 text-emerald-100"
+                      }`}
+                    >
+                      <span className="font-semibold">
+                        {aptitudeReport.shouldSuggestSwitch ? "⚠️ " : aptitudeReport.isSiegeMode ? "🧱 " : "✅ "}
+                        {aptitudeReport.statusLabel}
+                      </span>
+                      {aptitudeReport.shouldSuggestSwitch && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            setTroopType(aptitudeReport.bestFieldTroop);
+                          }}
+                          className="rounded-[2px] border border-[#F0D395]/80 bg-[#3B2E14] px-2 py-0.5 text-[10.5px] font-black text-[#FFF3D1] transition hover:bg-[#523F1A]"
+                        >
+                          ⚡ {TROOP_LABELS[aptitudeReport.bestFieldTroop]}(평균 {aptitudeReport.bestFieldAvgPct}%) 원클릭 전환
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {/* 3인 부대 종합 시너지 & 부장 추천 코칭 보드 */}
                   <SquadSynergyBoard

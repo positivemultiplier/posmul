@@ -28,7 +28,8 @@
 | `deploy-377` | `deployed` | 공성 Zero-Burnout 가시성 강화: `TileInspectorSheet`·`NpcCityInspectorOverlay`에 야간/심야 수면 보호(01~02시/02~08시) 경고 배지 및 현재 부대 병종별 철거 배율(`공성기 2.4× 추천`)·예상 성벽 피해 직결 |
 | `deploy-378` | `deployed` | 4대 시즌 역할 실전 전투·공성·보급 패시브 SSOT(`getSeasonRoleCombatBonuses`: 주력 공격+8% · 공병 철거+25% · 운송 자원+15%/회수+5% · 수비 방어+10%/회수+10%) 신설 및 서버·게스트 엔진·공성 UI 전면 직결 |
 | `deploy-379` | `37e3db77` | 동맹 집결 만료 자동 정산 엔진(`guestResolveDueRallies`) 신설 및 틱 루프 연결(목표 성채 합동 타격·공병 1.25×·동맹 전공·채팅 공지), 캔버스 만료 유령 집결 마커 이중 차단 |
-| `deploy-380` | `pending` | 3초 전투 리포트 전략 진단 SSOT(`battle-report-verdict.ts`: 병종 상성·전과 교환비·카운터 병종/사기 즉각 처방) 및 `BattleResultOverviewTab` 직결, 게스트 NPC 성채 함락 시 야간 동결 반영 수성 타이머(`holdConfirmedAt`) 누락 수정 |
+| `deploy-380` | `fcbdab96` | 3초 전투 리포트 전략 진단 SSOT(`battle-report-verdict.ts`: 병종 상성·전과 교환비·카운터 병종/사기 즉각 처방) 및 `BattleResultOverviewTab` 직결, 게스트 NPC 성채 함락 시 야간 동결 반영 수성 타이머(`holdConfirmedAt`) 누락 수정 |
+| `deploy-381` | `pending` | 부대 편성 병종 적성(S/A/B/C) 코칭 SSOT(`squad-aptitude-coach.ts`) 신설 및 `SquadBarracksModal` 저적성 경고·최적 병종 원클릭 전환·활성 시즌 역할군 패시브 배지 직결 |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 
