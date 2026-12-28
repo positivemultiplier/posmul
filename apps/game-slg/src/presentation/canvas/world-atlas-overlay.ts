@@ -1,5 +1,6 @@
 import type { CityEntity, HexTileEntity, PlayerEntity } from "@/domain/entities/game-models";
 import { getCheonhaS1Gates } from "@/domain/services/cheonha-s1-world.service";
+import { S1_PROVINCE_REGIONS, S1_TIER_RADIUS_RATIOS } from "@/domain/services/s1-province-map";
 import { HexCoord, SQUARE_DIRECTIONS } from "@/domain/value-objects/hex-coord";
 import { resolveAtlasCityDisplayLevel } from "./hud-overlay-helpers";
 import { DIR_TO_SQUARE_EDGE, getHexVertices } from "./map-projection";
@@ -108,7 +109,76 @@ export function drawWorldAtlasOverlay(params: DrawWorldAtlasOverlayParams): void
     ctx.setLineDash([]);
   }
 
-  // 2) 세력색 성 아이콘 + 레벨 숫자만 (거점/도시 이름표 완전 제거)
+  // 1.5) 천하결전 S1 1존·2존·3존 동심원 권역 경계선 & 10주 권역명 · 자원 레벨대 워터마크
+  const isCheonhaS1 = cities.some((c) => c.code.startsWith("S1_"));
+  if (isCheonhaS1) {
+    const half = mapSize / 2;
+    const drawTierRing = (radiusRatio: number, stroke: string, dash: number[]) => {
+      const rTiles = radiusRatio * half;
+      ctx.save();
+      ctx.beginPath();
+      const steps = 64;
+      for (let i = 0; i <= steps; i++) {
+        const angle = (i / steps) * Math.PI * 2;
+        const rq = half + Math.cos(angle) * rTiles;
+        const rr = half + Math.sin(angle) * rTiles;
+        const pt = new HexCoord(rq, rr).toPixel(hexSize);
+        if (i === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3.2;
+      ctx.setLineDash(dash);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    // 3존(사예) · 2존(자원주) 경계 동심원
+    ctx.globalAlpha = alpha * 0.72;
+    drawTierRing(S1_TIER_RADIUS_RATIOS.SILI_CORE, "rgba(251, 191, 36, 0.85)", [14, 10]);
+    drawTierRing(S1_TIER_RADIUS_RATIOS.RESOURCE, "rgba(52, 211, 153, 0.72)", [12, 10]);
+
+    // 10주 권역명 + 존/자원 레벨대 배지
+    ctx.globalAlpha = alpha * 0.94;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const region of S1_PROVINCE_REGIONS) {
+      const rq = Math.round(region.centerRatioQ * (mapSize - 1));
+      const rr = Math.round(region.centerRatioR * (mapSize - 1));
+      const { x, y } = new HexCoord(rq, rr).toPixel(hexSize);
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
+
+      const zoneMeta =
+        region.tier === "SILI_CORE"
+          ? "3존 · Lv.6~10"
+          : region.tier === "RESOURCE"
+            ? "2존 · Lv.4~9"
+            : "1존 · Lv.1~7";
+      const labelY = y - 34;
+
+      ctx.font = region.tier === "SILI_CORE" ? "900 22px serif" : "900 18px serif";
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = "rgba(8, 12, 20, 0.92)";
+      ctx.strokeText(region.name, x, labelY);
+      ctx.fillStyle = region.accentColor;
+      ctx.fillText(region.name, x, labelY);
+
+      ctx.font = "800 11px sans-serif";
+      const metaW = Math.ceil(ctx.measureText(zoneMeta).width) + 14;
+      ctx.fillStyle = "rgba(10, 14, 22, 0.82)";
+      ctx.beginPath();
+      ctx.roundRect(x - metaW / 2, labelY + 13, metaW, 16, 4);
+      ctx.fill();
+      ctx.strokeStyle = region.accentColor;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.fillStyle = "#F8FAFC";
+      ctx.fillText(zoneMeta, x, labelY + 21);
+    }
+  }
+
+  // 2) 세력색 벡터 성곽 심볼 + 레벨 숫자 (OS 이모지 제거 → 전 플랫폼 일관 렌더링)
   ctx.globalAlpha = alpha;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -141,9 +211,19 @@ export function drawWorldAtlasOverlay(params: DrawWorldAtlasOverlayParams): void
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
+    // 깔끔한 벡터 성곽 지붕 + 성문 실루엣
     ctx.fillStyle = "#0B1120";
-    ctx.font = "900 13px sans-serif";
-    ctx.fillText("🏯", x, y - 5);
+    ctx.beginPath();
+    ctx.moveTo(x, y - 12);
+    ctx.lineTo(x + 9, y - 6);
+    ctx.lineTo(x + 6, y - 6);
+    ctx.lineTo(x + 7, y + 1);
+    ctx.lineTo(x - 7, y + 1);
+    ctx.lineTo(x - 6, y - 6);
+    ctx.lineTo(x - 9, y - 6);
+    ctx.closePath();
+    ctx.fill();
+
     ctx.fillStyle = "#FFFFFF";
     ctx.font = "900 12px monospace";
     ctx.lineWidth = 2.6;
@@ -152,8 +232,8 @@ export function drawWorldAtlasOverlay(params: DrawWorldAtlasOverlayParams): void
     ctx.fillText(`${lv}`, x, y + 10);
   }
 
-  // 3) 천하결전 S1 9대 관문(전략 요충지) 다이아몬드 마커
-  if (cities.some((c) => c.code.startsWith("S1_"))) {
+  // 3) 천하결전 S1 9대 관문(전략 요충지) 다이아몬드 마커 + 관문 이름표
+  if (isCheonhaS1) {
     const gates = getCheonhaS1Gates(mapSize);
     for (const gate of gates) {
       const { x, y } = new HexCoord(gate.q, gate.r).toPixel(hexSize);
@@ -165,11 +245,25 @@ export function drawWorldAtlasOverlay(params: DrawWorldAtlasOverlayParams): void
       ctx.lineTo(x, y + gr);
       ctx.lineTo(x - gr, y);
       ctx.closePath();
-      ctx.fillStyle = "rgba(245, 158, 11, 0.92)";
+      ctx.fillStyle = "rgba(245, 158, 11, 0.94)";
       ctx.fill();
       ctx.strokeStyle = "#0F172A";
       ctx.lineWidth = 2.4;
       ctx.stroke();
+
+      // 관문 이름표 (호로관·동관·양평관 등)
+      ctx.font = "800 10.5px sans-serif";
+      const gLabel = `${gate.name}`;
+      const gw = Math.ceil(ctx.measureText(gLabel).width) + 10;
+      ctx.fillStyle = "rgba(15, 12, 8, 0.86)";
+      ctx.beginPath();
+      ctx.roundRect(x - gw / 2, y + 12, gw, 15, 3.5);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(245, 158, 11, 0.78)";
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+      ctx.fillStyle = "#FDE68A";
+      ctx.fillText(gLabel, x, y + 19.5);
     }
   }
 

@@ -43,11 +43,11 @@ export const MUSE_SQUARE_ASSETS = {
   cityStandard: "/assets/hybrid-25d/regional-fortress.png?v=2.1.0",
   castle: "/assets/hybrid-25d/regional-fortress.png?v=2.1.0",
   gate: "/assets/hybrid-25d/season-gate.png?v=2.2.0",
-  wall: "/assets/muse-square/wall.png",
+  wall: "/assets/muse-square/wall.png?v=2.7.0",
   beacon: "/assets/hybrid-25d/arrow-tower.png?v=2.2.0",
   campTile: "/assets/hybrid-25d/player-fort.png?v=2.2.0",
-  campConstruction: "/assets/muse-square/camp-construction.png",
-  campDestroyed: "/assets/muse-square/camp-destroyed.png",
+  campConstruction: "/assets/muse-square/camp-construction.png?v=2.7.0",
+  campDestroyed: "/assets/muse-square/camp-destroyed.png?v=2.7.0",
 
   // 3. AAA 3티어 경량 오픈에어 자원지 (v2.6.0, T1 Lv.1~3 · T2 Lv.4~6 · T3 Lv.7~10 단계별 외형 + 영지 색상 투과) · 촌락 · 수상 거점
   grainT1: "/assets/hybrid-25d/grain-t1.png?v=2.6.0",
@@ -70,15 +70,15 @@ export const MUSE_SQUARE_ASSETS = {
   bridge: "/assets/muse-square/bridge.png?v=2.4.0",
   port: "/assets/muse-square/port.png?v=2.4.0",
 
-  // 4. 공성병기 · 병종 · 운송 · 정찰 유닛 8종 (512×512, 앵커 y=0.825)
+  // 4. 공성병기 · 병종 · 운송 · 정찰 유닛 8종 (v2.7.0 100% AAA 리마스터 완료, 512×512, 앵커 y=0.825)
   ram: "/assets/muse-square/ram.png?v=2.2.0",
   catapult: "/assets/muse-square/catapult.png?v=2.2.0",
   cavalry: "/assets/muse-square/cavalry.png?v=2.0.0",
   infantry: "/assets/muse-square/infantry.png?v=2.0.0",
   archer: "/assets/muse-square/archer.png?v=2.2.0",
-  engineer: "/assets/muse-square/engineer.png",
-  convoy: "/assets/muse-square/convoy.png",
-  scout: "/assets/muse-square/scout.png",
+  engineer: "/assets/muse-square/engineer.png?v=2.7.0",
+  convoy: "/assets/muse-square/convoy.png?v=2.7.0",
+  scout: "/assets/muse-square/scout.png?v=2.7.0",
 } as const;
 
 export type MuseSquareAssetKey = keyof typeof MUSE_SQUARE_ASSETS;
