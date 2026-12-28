@@ -4555,12 +4555,16 @@ export function GameViewportClient({
         />
       )}
 
-      {/* 좌측 상단 여백 내 실시간 출진 행군 HUD (활성 행군·교전·점령 중 슬림 표시) */}
-      {(snapshot.activeMarches.length > 0 || Object.keys(isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles).length > 0) && (
+      {/* 좌측 상단 여백 내 실시간 출진 행군·동맹 집결 HUD */}
+      {(snapshot.activeMarches.length > 0 ||
+        Object.keys(isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles).length > 0 ||
+        snapshot.activeRallies.length > 0) && (
         <div className="pointer-events-none fixed left-[76px] top-[126px] z-20 sm:left-[84px] sm:top-[130px]">
           <ActiveMarchesHud
             marches={snapshot.activeMarches}
             capturingTiles={isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles}
+            activeRallies={snapshot.activeRallies}
+            myAllianceId={snapshot.myPlayer?.allianceId ?? null}
             myPlayerId={snapshot.myPlayer?.id ?? null}
             myHomeCoord={
               relocationState.homeCoord ??
@@ -4570,6 +4574,7 @@ export function GameViewportClient({
             cities={snapshot.cities}
             isPending={isPending}
             onFocusCoord={(q, r) => focusMap(q, r)}
+            onOpenAllianceModal={() => setModal("ALLIANCE")}
             onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
             onRecallAllSquads={isGuestPreview ? guestPlay.handleRecallAllSquads : handleRecallAllSquads}
             onAbortTileCapture={isGuestPreview ? guestPlay.handleAbortTileCapture : handleAbortLocalTileCapture}

@@ -1,12 +1,14 @@
 "use client";
 
-import { AlertTriangle, Flame, Navigation, RotateCcw, Swords } from "lucide-react";
+import { AlertTriangle, Flag, Flame, Navigation, RotateCcw, Swords } from "lucide-react";
 import type {
+  AllianceRallyEntity,
   CityEntity,
   HexTileEntity,
   MarchEntity,
   TileCaptureProgressEntity,
 } from "@/domain/entities/game-models";
+import { selectLiveHudRallies } from "@/domain/services/alliance-rally-hud-policy";
 import { soundEngine } from "../assets/sound-engine";
 import { isMarchTargetingMyAssets } from "../canvas/hud-overlay-renderer";
 import { useSharedNowMs } from "../hooks/useSharedClock";
@@ -14,33 +16,42 @@ import { useSharedNowMs } from "../hooks/useSharedClock";
 interface ActiveMarchesHudProps {
   readonly marches: ReadonlyArray<MarchEntity>;
   readonly capturingTiles?: Readonly<Record<string, TileCaptureProgressEntity>>;
+  readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
+  readonly myAllianceId?: string | null;
   readonly myPlayerId: string | null;
   readonly myHomeCoord?: { readonly q: number; readonly r: number } | null;
   readonly tiles?: ReadonlyArray<HexTileEntity>;
   readonly cities?: ReadonlyArray<CityEntity>;
   readonly isPending?: boolean;
   readonly onFocusCoord: (q: number, r: number) => void;
+  readonly onOpenAllianceModal?: () => void;
   readonly onRecallSquad?: (squadId: string) => void;
   readonly onRecallAllSquads?: (squadIds: ReadonlyArray<string>) => void;
   readonly onAbortTileCapture?: (tileKey: string) => void;
 }
 
-/** 좌측 실시간 행군·교전·점령·침공경보 HUD (적 침공 경보 · 출진 · 쌍검 교전 · 3분 점령 · 본성 귀환) */
+/** 좌측 실시간 행군·교전·점령·침공경보·동맹집결 HUD */
 export function ActiveMarchesHud({
   marches,
   capturingTiles,
+  activeRallies = [],
+  myAllianceId = null,
   myPlayerId,
   myHomeCoord = null,
   tiles = [],
   cities = [],
   isPending = false,
   onFocusCoord,
+  onOpenAllianceModal,
   onRecallSquad,
   onRecallAllSquads,
   onAbortTileCapture,
 }: ActiveMarchesHudProps) {
   const capList = capturingTiles ? Object.values(capturingTiles) : [];
-  const nowMs = useSharedNowMs(500, marches.length > 0 || capList.length > 0);
+  const nowMs = useSharedNowMs(
+    500,
+    marches.length > 0 || capList.length > 0 || activeRallies.length > 0
+  );
 
   const myMarches = marches.filter((m) => m.playerId === myPlayerId);
 
@@ -70,12 +81,88 @@ export function ActiveMarchesHud({
       )
     : [];
 
-  if (myMarches.length === 0 && capList.length === 0 && incomingThreatMarches.length === 0) return null;
+  const liveRallies = selectLiveHudRallies({
+    activeRallies,
+    myAllianceId,
+    myPlayerId,
+    nowMs,
+    maxItems: 3,
+  });
+
+  if (
+    myMarches.length === 0 &&
+    capList.length === 0 &&
+    incomingThreatMarches.length === 0 &&
+    liveRallies.length === 0
+  ) {
+    return null;
+  }
 
   const outgoingMarches = myMarches.filter((m) => m.actionType !== "RETURN");
 
   return (
     <div className="slg-frame pointer-events-auto w-68 max-w-[276px] space-y-1.5 rounded-[3px] border border-[#BDA06E]/45 p-2.5">
+      {liveRallies.length > 0 && (
+        <div className="space-y-1 rounded-[2px] border border-amber-400/75 bg-[#2A1E0D]/90 p-2 shadow-[0_0_12px_rgba(245,158,11,0.22)]">
+          <div className="flex items-center justify-between text-[11px] font-black text-[#FDE68A]">
+            <span className="flex items-center gap-1">
+              <Flag className="h-3.5 w-3.5 text-amber-300" />
+              동맹 집결 ({liveRallies.length})
+            </span>
+            <span className="font-mono text-[9.5px] text-amber-200/85">출발 카운트다운</span>
+          </div>
+          {liveRallies.map(({ rally, formattedCountdown, alreadyJoined, isUrgent }) => (
+            <div
+              key={rally.id}
+              className={`flex items-center justify-between gap-1.5 rounded-[2px] border px-2 py-1 text-[10px] ${
+                isUrgent
+                  ? "border-amber-300/85 bg-amber-950/75"
+                  : "border-amber-500/35 bg-[#1B140A]/80"
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onFocusCoord(rally.targetQ, rally.targetR);
+                }}
+                className="min-w-0 flex-1 text-left"
+              >
+                <div className="flex items-center gap-1 truncate font-bold text-[#FFF7E2]">
+                  <span className="rounded bg-amber-500/25 px-1 text-[9px] text-amber-200">
+                    {rally.allianceTag}
+                  </span>
+                  <span className="truncate">{rally.targetName}</span>
+                </div>
+                <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[9.5px] text-amber-200/90">
+                  <span className={isUrgent ? "animate-pulse font-black text-rose-300" : "font-bold text-amber-300"}>
+                    ⏱ {formattedCountdown}
+                  </span>
+                  <span>
+                    {rally.memberCount}부대 · {rally.totalTroops.toLocaleString()}
+                  </span>
+                </div>
+              </button>
+              {onOpenAllianceModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onOpenAllianceModal();
+                  }}
+                  className={`shrink-0 rounded border px-1.5 py-0.5 text-[9.5px] font-black transition ${
+                    alreadyJoined
+                      ? "border-emerald-400/60 bg-emerald-950/70 text-emerald-200 hover:bg-emerald-900/80"
+                      : "border-amber-300/80 bg-amber-500/25 text-[#FEF08A] hover:bg-amber-500/40"
+                  }`}
+                >
+                  {alreadyJoined ? "참가중" : "합류"}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       {incomingThreatMarches.length > 0 && (
         <div className="space-y-1 rounded-[2px] border border-red-400/80 bg-red-950/75 p-2 shadow-[0_0_12px_rgba(239,68,68,0.28)]">
           <div className="flex items-center justify-between text-[11px] font-black text-red-200">
