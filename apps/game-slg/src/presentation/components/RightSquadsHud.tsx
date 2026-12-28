@@ -8,6 +8,10 @@ import {
   type ActiveExpeditionRun,
 } from "@/domain/services/operations-and-events-policy";
 import { PLAYER_LOOP_NUMBERS } from "@/domain/services/player-loop-config";
+import {
+  evaluateSquadHudReadiness,
+  getTroopHudBadgeMeta,
+} from "@/domain/services/squad-hud-badge-policy";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { resolveLiveMarchFocusCoord } from "../canvas/hud-overlay-renderer";
@@ -170,7 +174,15 @@ export function RightSquadsHud({
         const maxTroops = Math.max(1, squad?.maxTroops ?? 1000);
         const troopsPct = Math.max(0, Math.min(100, Math.round((troopsCount / maxTroops) * 100)));
         const isDamaged = Boolean(squad?.commanderPgId) && troopsCount < maxTroops;
-        const isWounded = Boolean(squad?.commanderPgId) && troopsPct < 50;
+        const troopBadge = getTroopHudBadgeMeta(squad?.troopType);
+        const readiness = evaluateSquadHudReadiness({
+          hasCommander: Boolean(squad?.commanderPgId),
+          troopsCount,
+          maxTroops,
+          stamina,
+          isIdle: unifiedState === "IDLE",
+        });
+        const isWounded = readiness.isWounded;
         const isDefeatRetreating = Boolean(
           march && march.actionType === "RETURN" && march.battleOutcome === "DEFEAT"
         );
@@ -205,20 +217,22 @@ export function RightSquadsHud({
                       ? { text: "탐방", cls: "bg-amber-700/95 text-amber-100" }
                       : isWounded
                         ? { text: "중상", cls: "bg-rose-700/95 text-rose-100" }
-                        : null;
+                        : readiness.isLowStamina
+                          ? { text: "저체력", cls: "bg-amber-800/95 text-amber-100" }
+                          : null;
 
         return (
           <div key={key} className="flex flex-col items-center">
             <button
               type="button"
               onClick={handlePortraitClick}
-              aria-label={`${squad.slotIndex}군 ${displayName} · 병력 ${troopsCount}/${maxTroops} · 체력 ${stamina}/100 · ${statusLabel}`}
+              aria-label={`${squad.slotIndex}군 ${displayName} (${troopBadge.fullLabel}) · 병력 ${troopsCount}/${maxTroops} · 체력 ${stamina}/100 · ${statusLabel}`}
               className="group relative flex flex-col items-center focus:outline-none"
             >
               <span className="pointer-events-none invisible absolute right-full top-1/2 z-50 mr-2 -translate-y-1/2 whitespace-nowrap rounded border border-[#DFC186]/70 bg-[#0E141D]/95 px-2 py-1 text-[10px] font-bold text-[#FFF7E2] opacity-0 shadow-[0_4px_16px_rgba(0,0,0,0.85)] transition-opacity duration-150 group-hover:visible group-hover:opacity-100">
                 {squad && !squad.commanderPgId
                   ? `${squad.slotIndex}군 ${displayName} · 미편성 · 클릭해 부대 편성`
-                  : `${squad.slotIndex}군 ${displayName} · ⚔${troopsCount.toLocaleString()}/${maxTroops.toLocaleString()} · ⚡${stamina} · ${statusLabel}`}
+                  : `${squad.slotIndex}군 ${displayName} [${troopBadge.fullLabel}] · ⚔${troopsCount.toLocaleString()}/${maxTroops.toLocaleString()} · ⚡${stamina} · ${statusLabel}${readiness.tooltipWarning ? ` · ⚠️ ${readiness.tooltipWarning}` : ""}`}
               </span>
               <div className="relative">
                 <div
@@ -260,6 +274,15 @@ export function RightSquadsHud({
                 <span className="absolute -left-1 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-[#F3D185]/80 bg-[#141A24] font-mono text-[8.5px] font-black text-[#F5D68E] shadow">
                   {squad.slotIndex}
                 </span>
+                {/* 5병종 1글자 컬러 배지 (기/방/궁/창/공) */}
+                {squad?.commanderPgId && (
+                  <span
+                    title={troopBadge.fullLabel}
+                    className={`absolute -bottom-0.5 -right-1 flex h-4 w-4 items-center justify-center rounded-full border text-[8.5px] font-black shadow ${troopBadge.badgeClass}`}
+                  >
+                    {troopBadge.shortChar}
+                  </span>
+                )}
                 {/* 《삼국지: 천하결전》 실시간 전투 교전 중 쌍검(⚔️) 배지 */}
                 {isInCombat && (
                   <span
