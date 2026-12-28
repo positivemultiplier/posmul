@@ -486,16 +486,35 @@ export function resolveCheonhaS1Tile(
     else terrain = "QUARRY";
   }
 
-  // 12) 3계층 천하결전 공식 자원 레벨 배정
+  // 12) 3존(출생주·자원주·사예) 정통 SLG 가중 자원 레벨 분포
+  const lvRoll = hLv % 100;
   let resourceLevel = 1;
   if (isSpawnSafe) {
-    resourceLevel = 1 + (hLv % 3); // Lv.1~3 초보자 개척 보장
+    resourceLevel = 1 + (hLv % 3); // 스폰 인접: Lv.1~3 초보자 개척 보장
   } else if (zone.region.tier === "SILI_CORE") {
-    resourceLevel = 6 + (hLv % 5); // 사예 핵심주: Lv.6~10
+    // 3존(사예·낙양): Lv.6(8%) · Lv.7(20%) · Lv.8(30%) · Lv.9(26%) · Lv.10(16%) — 고레벨(Lv.8~10) 72% 집중
+    if (lvRoll < 8) resourceLevel = 6;
+    else if (lvRoll < 28) resourceLevel = 7;
+    else if (lvRoll < 58) resourceLevel = 8;
+    else if (lvRoll < 84) resourceLevel = 9;
+    else resourceLevel = 10;
   } else if (zone.region.tier === "RESOURCE") {
-    resourceLevel = 4 + (hLv % 5); // 자원 3주: Lv.4~8
+    // 2존(자원 3주): Lv.4(10%) · Lv.5(24%) · Lv.6(28%) · Lv.7(22%) · Lv.8(12%) · Lv.9(4%) — Lv.1~3·Lv.10 없음
+    if (lvRoll < 10) resourceLevel = 4;
+    else if (lvRoll < 34) resourceLevel = 5;
+    else if (lvRoll < 62) resourceLevel = 6;
+    else if (lvRoll < 84) resourceLevel = 7;
+    else if (lvRoll < 96) resourceLevel = 8;
+    else resourceLevel = 9;
   } else {
-    resourceLevel = 1 + (hLv % 6); // 출생 6주: Lv.1~6
+    // 1존(출생 6주): Lv.1(14%) · Lv.2(18%) · Lv.3(22%) · Lv.4(22%) · Lv.5(15%) · Lv.6(7%) · 희귀 Lv.7(2%) — Lv.8~10 없음
+    if (lvRoll < 14) resourceLevel = 1;
+    else if (lvRoll < 32) resourceLevel = 2;
+    else if (lvRoll < 54) resourceLevel = 3;
+    else if (lvRoll < 76) resourceLevel = 4;
+    else if (lvRoll < 91) resourceLevel = 5;
+    else if (lvRoll < 98) resourceLevel = 6;
+    else resourceLevel = 7;
   }
 
   return {

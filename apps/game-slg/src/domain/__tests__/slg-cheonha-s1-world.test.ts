@@ -155,4 +155,55 @@ describe("《삼국지: 천하결전》 S1 10주·9대 전략 관문 120×120 �
     expect(shu.region.name).toBe("익주");
     expect(shu.nearestGate.name).toBe("양평관");
   });
+
+  it("1존(출생주)·2존(자원주)·3존(사예)별로 자원 레벨 범위와 고레벨 토지 밀도가 뚜렷하게 차등 분포한다", () => {
+    const RESOURCE_TERRAINS = new Set(["FARM", "FOREST", "IRON", "QUARRY"]);
+    const stats = {
+      STARTING: { total: 0, sumLv: 0, lv1to3: 0, lv7plus: 0, lv8plus: 0, lv10: 0 },
+      RESOURCE: { total: 0, sumLv: 0, lv1to3: 0, lv7plus: 0, lv8plus: 0, lv10: 0 },
+      SILI_CORE: { total: 0, sumLv: 0, lv1to3: 0, lv7plus: 0, lv8plus: 0, lv10: 0 },
+    };
+
+    for (let r = 0; r < CHEONHA_MAP_SIZE; r++) {
+      for (let q = 0; q < CHEONHA_MAP_SIZE; q++) {
+        const t = resolveCheonhaS1Tile(q, r, CHEONHA_MAP_SIZE);
+        if (!RESOURCE_TERRAINS.has(t.terrain)) continue;
+        const bucket = stats[t.region.tier];
+        bucket.total += 1;
+        bucket.sumLv += t.resourceLevel;
+        if (t.resourceLevel <= 3) bucket.lv1to3 += 1;
+        if (t.resourceLevel >= 7) bucket.lv7plus += 1;
+        if (t.resourceLevel >= 8) bucket.lv8plus += 1;
+        if (t.resourceLevel === 10) bucket.lv10 += 1;
+      }
+    }
+
+    const avg1 = stats.STARTING.sumLv / stats.STARTING.total;
+    const avg2 = stats.RESOURCE.sumLv / stats.RESOURCE.total;
+    const avg3 = stats.SILI_CORE.sumLv / stats.SILI_CORE.total;
+    const high1 = stats.STARTING.lv7plus / stats.STARTING.total;
+    const high2 = stats.RESOURCE.lv7plus / stats.RESOURCE.total;
+    const high3 = stats.SILI_CORE.lv7plus / stats.SILI_CORE.total;
+
+    // 1존(출생주): Lv.8~10 전무, Lv.7+ 초희귀(<5%)
+    expect(stats.STARTING.lv8plus).toBe(0);
+    expect(high1).toBeLessThan(0.05);
+
+    // 2존(자원주): Lv.1~3 전무, Lv.10 전무, Lv.7+ 핵심 분포(30~46%)
+    expect(stats.RESOURCE.lv1to3).toBe(0);
+    expect(stats.RESOURCE.lv10).toBe(0);
+    expect(high2).toBeGreaterThan(0.30);
+    expect(high2).toBeLessThan(0.46);
+
+    // 3존(사예·낙양): Lv.1~3 전무, Lv.7+ 압도적 밀집(>=85%) 및 Lv.10 다수 존재
+    expect(stats.SILI_CORE.lv1to3).toBe(0);
+    expect(high3).toBeGreaterThanOrEqual(0.85);
+    expect(stats.SILI_CORE.lv10).toBeGreaterThan(10);
+
+    // 1존 < 2존 < 3존 엄격한 계층 상승
+    expect(avg1).toBeLessThan(avg2);
+    expect(avg2).toBeLessThan(avg3);
+    expect(high1).toBeLessThan(high2);
+    expect(high2).toBeLessThan(high3);
+  });
 });
