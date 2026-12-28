@@ -36,6 +36,7 @@ export function validateMarchTarget(params: {
   readonly ownedTileCount: number;
   readonly allowAutoRoad?: boolean;
   readonly canAutoReplaceLowest?: boolean;
+  readonly isEnemyHomeCastle?: boolean;
   readonly defenderPlayer?: PlayerEntity | null;
   readonly distanceTiles?: number;
   readonly season: SeasonConfig;
@@ -48,21 +49,22 @@ export function validateMarchTarget(params: {
     ownedTileCount,
     allowAutoRoad = false,
     canAutoReplaceLowest = false,
+    isEnemyHomeCastle = false,
     defenderPlayer,
     distanceTiles = 1,
     season,
     now,
   } = params;
 
-  if (!isPassableTerrain(targetTile.terrain)) {
+  if (!isEnemyHomeCastle && !isPassableTerrain(targetTile.terrain)) {
     return { ok: false, reason: "산맥이나 강은 행군할 수 없습니다. 관문을 통해 우회하세요." };
   }
 
-  if (targetTile.ownerPlayerId === player.id) {
+  if (!isEnemyHomeCastle && targetTile.ownerPlayerId === player.id) {
     return { ok: false, reason: "이미 아군이 점령한 영토입니다." };
   }
 
-  if (player.allianceId && targetTile.ownerAllianceId === player.allianceId) {
+  if (!isEnemyHomeCastle && player.allianceId && targetTile.ownerAllianceId === player.allianceId) {
     return { ok: false, reason: "같은 연맹의 영토는 공격할 수 없습니다." };
   }
 
@@ -79,8 +81,8 @@ export function validateMarchTarget(params: {
     };
   }
 
-  // 일반 자원지 점령 시 영토 상한(명성) 체크 (자동 저레벨 교체가 가능하면 출진 허용!)
-  if (!targetTile.cityId && ownedTileCount >= player.fameMaxTiles && !canAutoReplaceLowest) {
+  // 일반 자원지 점령 시 영토 상한(명성) 체크 (성채·적 주성 공성 또는 자동 저레벨 교체가 가능하면 출진 허용!)
+  if (!targetTile.cityId && !isEnemyHomeCastle && ownedTileCount >= player.fameMaxTiles && !canAutoReplaceLowest) {
     return {
       ok: false,
       reason: `영토 상한(${player.fameMaxTiles}칸)에 도달했습니다. 군왕전을 증축하거나 기존 타일을 정리하세요.`,

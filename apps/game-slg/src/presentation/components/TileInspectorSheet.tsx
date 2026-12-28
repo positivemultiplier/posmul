@@ -472,7 +472,10 @@ export function TileInspectorSheet({
   const isEnemyHomeCluster = Boolean(
     occupyingHomeOwner && myPlayer && occupyingHomeOwner.id !== myPlayer.id
   );
-  const isMyTile = Boolean(isMyHome || (myPlayer && tile.ownerPlayerId === myPlayer.id));
+  // 적 군주 주성이 서 있는 2×2 부지는 타일 ownerPlayerId가 우연히 내 소유라도 절대 내 토지 액션(소탕/토전/포기)으로 취급하지 않고 공성 출진을 노출
+  const isMyTile = Boolean(
+    isMyHome || (!isEnemyHomeCluster && myPlayer && tile.ownerPlayerId === myPlayer.id)
+  );
   const castleEligibility = useMemo(() => {
     if (!myPlayer || !isMyTile || isMyHome || allTiles.length === 0) return null;
     const tilesByKey = new Map(allTiles.map((t) => [`${t.q},${t.r}`, t]));

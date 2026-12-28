@@ -1,6 +1,6 @@
 # PosMul SLG 자율 개발 스튜디오 스프린트 보드 (`SPRINT_BOARD.md`)
 
-> 최종 갱신: 2026-12-28 · 라이브 URL: `https://game.posmul.com` · 테스트 기준: **85/85 suites · 417/417 tests PASS**
+> 최종 갱신: 2026-12-29 · 라이브 URL: `https://game.posmul.com` · 테스트 기준: **85/85 suites · 418/418 tests PASS**
 > **운영 방식**: 5-스킬 자율형 SLG 개발 스튜디오 (`posmul-slg-studio` 총괄 + `posmul-slg-division` 기획/레드팀 + `posmul-slg-art-pipeline` 아트 + `posmul-slg-engineering` 엔지니어링 + `posmul-slg-qa-release` QA/배포)
 
 ## 1. 최신 타일형 삼국지 SLG 벤치마크 기준 (2026)
@@ -42,7 +42,8 @@
 | `deploy-391` | `dad5cc09` | 게임성 우선 초경량화: 월드맵 구름·전장의 안개(`drawWispyFogOfWarOverlay`), 화염·연기·불티·말발굽 먼지 파티클, 주간/야간 풀스크린 그라데이션·비네팅·야전 횃불 14,400타일 스캔, 내성↔월드맵 3겹 blur 구름 전환(`CloudMistTransition`) 전면 제거 및 즉시 전환·대기 렌더 주기 최적화 |
 | `deploy-392` | `68100e68` | 부대 편성·장수 육성·3초 전투 리포트 게임성 고도화: `squad-readiness-audit.ts` SSOT 신설, 부대 편성 출진 전 육성 누락 진단 바 & 장수 육성 원클릭 점프, 장수 육성 `[육성 필요]` 필터·우선순위 배지, 3초 전보 아군 3장수 기여도(%) 비교 바 및 캐리/저활약 식별 직결 |
 | `deploy-393` | `f9f31079` | P0 상대 주성 원거리 공격 시 100/100 풀체력에서도 '체력 부족'으로 영구 차단되던 버그 수정: `calculateLoopStaminaCost`에 `MAX_MARCH_STAMINA_COST=35`·`MAX_MOVE_STAMINA_COST=20` 상한 단일 출처(SSOT) 적용 및 `command-queue-policy`·`territory-policy`·UI·서버 출진 전면 통일 |
-| `deploy-394` | `pending` | 상대 주성 함락 5단계 표준 규칙 구현(`castle-fall-exile-policy.ts`·`castle-assault-policy.ts`·`guest-local-engine.ts`·`world-session.use-cases.ts`·`hud-overlay-renderer.ts`): 15분 불탄 폐허·승리 깃발 초경량 렌더, 반경 3칸 영토 중립화(원거리 자원지 보존), 유배 2×2 귀속·예비병 50% 복구, 동일 대상 24시간 약탈/전공 어뷰징 쿨타임 |
+| `deploy-394` | `9a5c5cd3` | 상대 주성 함락 5단계 표준 규칙 구현(`castle-fall-exile-policy.ts`·`castle-assault-policy.ts`·`guest-local-engine.ts`·`world-session.use-cases.ts`·`hud-overlay-renderer.ts`): 15분 불탄 폐허·승리 깃발 초경량 렌더, 반경 3칸 영토 중립화(원거리 자원지 보존), 유배 2×2 귀속·예비병 50% 복구, 동일 대상 24시간 약탈/전공 어뷰징 쿨타임 |
+| `deploy-395` | `pending` | P0 실서버 상대 주성 공격 시 일반 토지로 점령되고 주성이 날아가지 않던 치명 버그 수정(`world-session.use-cases.ts`·`command.use-cases.ts`·`territory-policy.ts`·`TileInspectorSheet.tsx`·`guest-local-engine.ts`): 타일 `ownerPlayerId` 대신 전체 시즌 군주 목록(`allPlayers`)의 2×2 `homeQ,homeR`로 적 주성 판정, 이미 선점된 적 주성 타일도 내 토지 UI로 오인하지 않고 즉시 `공성 출진` 및 5단계 함락·천도 실행 |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 

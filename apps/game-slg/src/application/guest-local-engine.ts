@@ -1490,7 +1490,18 @@ export function guestDispatchMarch(
       }
     : existingTargetTile ?? matchingFallbackTile;
   if (!targetTile) return { ok: false, error: "선택한 좌표의 타일을 찾을 수 없습니다." };
-  if (!isPassableTerrain(targetTile.terrain)) {
+
+  const targetEnemyCastle = !targetTile.cityId
+    ? findEnemyHomeCastleAtCoord({
+        q: params.targetQ,
+        r: params.targetR,
+        players: snapshot.players,
+        attackerPlayerId: player.id,
+        attackerAllianceId: player.allianceId,
+      })
+    : null;
+
+  if (!targetEnemyCastle && !isPassableTerrain(targetTile.terrain)) {
     return { ok: false, error: "산맥이나 강은 행군할 수 없습니다. 다른 타일을 선택하세요." };
   }
 
@@ -1514,6 +1525,7 @@ export function guestDispatchMarch(
   if (
     targetTile.ownerPlayerId === player.id &&
     !targetTile.cityId &&
+    !targetEnemyCastle &&
     !params.isIntercept &&
     !params.allowOwnTile &&
     !isNonCombatCommand
@@ -1536,16 +1548,6 @@ export function guestDispatchMarch(
       : [...snapshot.tiles, targetTile];
   const steppingRoadPatches: Record<string, GuestTilePatch> = {};
   let steppingRoadCount = 0;
-
-  const targetEnemyCastle = !targetTile.cityId
-    ? findEnemyHomeCastleAtCoord({
-        q: params.targetQ,
-        r: params.targetR,
-        players: snapshot.players,
-        attackerPlayerId: player.id,
-        attackerAllianceId: player.allianceId,
-      })
-    : null;
 
   // 정통 SLG 상대 성 공격 규칙 #1: 타일 직접 연결(연지) 필수 (자동 디딤돌 점프 불가)
   if (targetEnemyCastle && !isNonCombatCommand && !params.isIntercept) {

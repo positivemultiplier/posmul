@@ -9,7 +9,12 @@ import {
   findSurroundingTilesToNeutralize,
   resolveCastleFallAndExile,
 } from "../services/castle-fall-exile-policy";
-import { buildServerCastleFallMutationPlan } from "../services/castle-assault-policy";
+import {
+  buildServerCastleFallMutationPlan,
+  findEnemyHomeCastleAtCoord,
+} from "../services/castle-assault-policy";
+import { validateMarchTarget } from "../services/territory-policy";
+import type { HexTileEntity, PlayerEntity, SeasonConfig } from "../entities/game-models";
 
 describe("castle-fall-exile-policy (5단계 상대 주성 함락·폐허·반경3칸 중립화·24시간 어뷰징 방어)", () => {
   const makeTile = (q: number, r: number, ownerPlayerId: string | null = null, cityId: string | null = null) => ({
@@ -184,5 +189,78 @@ describe("castle-fall-exile-policy (5단계 상대 주성 함락·폐허·반경
     );
     expect(plan.defenderRestoredReserveTroops).toBeGreaterThanOrEqual(2500);
     expect(new Date(plan.ruinUntilIso).getTime()).toBe(nowMs + CASTLE_RUIN_DURATION_MS);
+  });
+
+  it("AI 군주 주성 타일의 ownerPlayerId가 null이거나 선점된 상태여도 전체 군주 목록으로 적 주성을 정확히 감지하고 공성 출진을 허용한다", () => {
+    const enemyAi = {
+      id: "ai-zhouyu",
+      nickname: "[연합군·신행] 주유 Lv.1",
+      homeQ: 18,
+      homeR: 84,
+      allianceId: "ally-coalition",
+    };
+    // 타일 ownerPlayerId와 무관하게 전체 군주 목록(allPlayers)에서 2×2 부지 4칸 모두 적 주성으로 감지
+    for (const [q, r] of [
+      [18, 84],
+      [19, 84],
+      [18, 85],
+      [19, 85],
+    ]) {
+      const found = findEnemyHomeCastleAtCoord({
+        q,
+        r,
+        players: [enemyAi],
+        attackerPlayerId: "player-test",
+        attackerAllianceId: "ally-dong",
+      });
+      expect(found?.id).toBe("ai-zhouyu");
+    }
+
+    // 이미 선점(ownerPlayerId === player.id)되고 영토 상한에 도달한 상태에서도 isEnemyHomeCastle=true이면 공성 출진 허용
+    const attacker = {
+      id: "player-test",
+      seasonId: "s1",
+      userId: "u1",
+      nickname: "test",
+      factionType: "USER",
+      allianceId: "ally-dong",
+      homeQ: 10,
+      homeR: 80,
+      fameMaxTiles: 25,
+      newbieShieldUntil: "2020-01-01T00:00:00.000Z",
+      peaceShieldUntil: null,
+      reserveTroops: 3000,
+      storageCap: 70000,
+      resources: { food: 1000, wood: 1000, iron: 1000, stone: 1000, gold: 1000 },
+      hourlyRates: { food: 100, wood: 100, iron: 100, stone: 100, gold: 100 },
+      buildings: { hall: 5, farm: 1, lumber: 1, iron_mine: 1, quarry: 1, warehouse: 1, barracks: 1, wall: 1 },
+    } as unknown as PlayerEntity;
+    const glitchedCastleTile = {
+      q: 18,
+      r: 84,
+      terrain: "PLAIN",
+      ownerPlayerId: "player-test",
+      ownerAllianceId: "ally-dong",
+      cityId: null,
+      resourceLevel: 1,
+    } as unknown as HexTileEntity;
+    const season = {
+      id: "s1",
+      speedMultiplier: 1,
+      nightShieldStartHour: 2,
+      nightShieldEndHour: 8,
+    } as unknown as SeasonConfig;
+
+    const check = validateMarchTarget({
+      player: attacker,
+      targetTile: glitchedCastleTile,
+      friendlyTileKeys: new Set(["17,84"]),
+      ownedTileCount: 25,
+      isEnemyHomeCastle: true,
+      distanceTiles: 8,
+      season,
+      now: new Date("2026-12-28T06:00:00.000Z"),
+    });
+    expect(check.ok).toBe(true);
   });
 });

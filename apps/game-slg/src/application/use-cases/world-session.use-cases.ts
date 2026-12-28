@@ -103,6 +103,7 @@ export class ResolvePendingEventsUseCase {
     const arrived = await this.marchRepo.getArrivedMarches(seasonId, nowIso);
     let resolvedMarches = 0;
     let cachedTiles: HexTileEntity[] | null = null;
+    let cachedPlayers: PlayerEntity[] | null = null;
 
     for (const march of arrived) {
       // 고속 귀환 행군 본성 도착 완료 처리
@@ -123,6 +124,9 @@ export class ResolvePendingEventsUseCase {
 
       if (!cachedTiles) {
         cachedTiles = await this.worldRepo.getTilesBySeason(seasonId);
+      }
+      if (!cachedPlayers) {
+        cachedPlayers = await this.worldRepo.getAllPlayersInSeason(seasonId);
       }
 
       const targetCoord = new HexCoord(march.targetQ, march.targetR);
@@ -212,15 +216,12 @@ export class ResolvePendingEventsUseCase {
         : [];
 
       const seed = Array.from(march.id).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 17);
-      const defenderOwner =
-        !targetCity && tile.ownerPlayerId && tile.ownerPlayerId !== march.playerId
-          ? await this.playerRepo.findById(tile.ownerPlayerId)
-          : null;
-      const enemyHomeCastle = defenderOwner
+      // 전체 시즌 군주 목록에서 2×2 주성 좌표 기준으로 적 주성 판정 (AI 군주 타일 owner_player_id가 null이거나 선점된 경우 포함)
+      const enemyHomeCastle: PlayerEntity | null = !targetCity
         ? findEnemyHomeCastleAtCoord({
             q: tile.q,
             r: tile.r,
-            players: [defenderOwner],
+            players: cachedPlayers,
             attackerPlayerId: march.playerId,
             attackerAllianceId: atkPlayer?.allianceId ?? null,
           })
@@ -373,12 +374,24 @@ export class ResolvePendingEventsUseCase {
 
           // 2) 패배 군주 외곽 안전지대 유배 좌표 + 60분 재기 보호막 + 예비병 50% 복구 반영 및 유배 2×2 부지 귀속
           if (plan.exilePlan.status === "CAPTIVE_AND_EXILED" && plan.exilePlan.exileCoord) {
+            const exiledCoord = plan.exilePlan.exileCoord;
+            cachedPlayers = cachedPlayers.map((p): PlayerEntity =>
+              p.id === enemyHomeCastle.id
+                ? {
+                    ...p,
+                    homeQ: exiledCoord.q,
+                    homeR: exiledCoord.r,
+                    newbieShieldUntil: plan.exilePlan.exileShieldUntilIso,
+                    reserveTroops: plan.defenderRestoredReserveTroops,
+                  }
+                : p
+            );
             await db
               .schema("vertical_game")
               .from("players")
               .update({
-                home_q: plan.exilePlan.exileCoord.q,
-                home_r: plan.exilePlan.exileCoord.r,
+                home_q: exiledCoord.q,
+                home_r: exiledCoord.r,
                 newbie_shield_until: plan.exilePlan.exileShieldUntilIso,
                 reserve_troops: plan.defenderRestoredReserveTroops,
               })

@@ -228,19 +228,23 @@ export class DispatchMarchUseCase {
       if (centerNeighbors[0]) friendlyKeys.add(centerNeighbors[0].key());
     }
 
-    const defenderPlayer = targetTile.ownerPlayerId
-      ? await this.playerRepo.findById(targetTile.ownerPlayerId)
+    // 전체 시즌 군주 목록에서 2×2 주성 좌표 기준으로 적 주성 판정 (타일 owner_player_id가 null이거나 기존 점령 상태여도 정확히 감지)
+    const allPlayers = await this.worldRepo.getAllPlayersInSeason(season.id);
+    const enemyHomeCastle = !occupyingCity
+      ? findEnemyHomeCastleAtCoord({
+          q: targetTile.q,
+          r: targetTile.r,
+          players: allPlayers,
+          attackerPlayerId: player.id,
+          attackerAllianceId: player.allianceId,
+        })
       : null;
-    const enemyHomeCastle =
-      !occupyingCity && defenderPlayer
-        ? findEnemyHomeCastleAtCoord({
-            q: targetTile.q,
-            r: targetTile.r,
-            players: [defenderPlayer],
-            attackerPlayerId: player.id,
-            attackerAllianceId: player.allianceId,
-          })
-        : null;
+    const defenderPlayer =
+      enemyHomeCastle ??
+      (targetTile.ownerPlayerId
+        ? allPlayers.find((p) => p.id === targetTile.ownerPlayerId) ??
+          (await this.playerRepo.findById(targetTile.ownerPlayerId))
+        : null);
 
     // 정통 SLG 상대 성 공격 규칙 #1: 타일 직접 연결(연지) 필수 (자동 도로 점프 불가)
     if (enemyHomeCastle) {
@@ -286,6 +290,7 @@ export class DispatchMarchUseCase {
       ownedTileCount: ownedCount,
       allowAutoRoad: !enemyHomeCastle && roadPath.reachable && roadPath.roadSteps.length > 0,
       canAutoReplaceLowest: Boolean(autoReplaceVictim),
+      isEnemyHomeCastle: Boolean(enemyHomeCastle),
       defenderPlayer,
       distanceTiles,
       season,
