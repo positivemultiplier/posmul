@@ -202,15 +202,21 @@ export function renderWorldStructures2D(params: {
     if (lod.propDetailAlpha > 0.02) {
       ctx.globalAlpha = lod.propDetailAlpha;
       if (hasLoadedImg) {
-        // 천하결전 스타일: 중복 벡터 성벽·망루 제거, 5×5 / 3×3 외곽 경계에 1줄 슬림 테두리만 깔끔하게 표시
+        // 천하결전식 주성막기·점유 가독성: 5×5 / 3×3 실점유 석조 기단 패드 + 4꼭짓점 봉쇄 마커
         const borderVerts = getSquareDiamondVertices(x, y, TILE_SIZE * footprintTiles);
+        const edgeColorNum = isUnderSiege ? 0xf97316 : city.ownerPlayerId ? style.borderNum : 0xf59e0b;
         traceDiamond2D(ctx, borderVerts);
-        ctx.strokeStyle = colorNumToRgba(
-          isUnderSiege ? 0xf97316 : city.ownerPlayerId ? style.borderNum : 0xf59e0b,
-          0.62
-        );
-        ctx.lineWidth = isImperial ? 2.0 : 1.6;
+        ctx.fillStyle = "rgba(24, 32, 28, 0.34)";
+        ctx.fill();
+        ctx.strokeStyle = colorNumToRgba(edgeColorNum, 0.78);
+        ctx.lineWidth = isImperial ? 2.2 : 1.8;
         ctx.stroke();
+        ctx.fillStyle = colorNumToRgba(edgeColorNum, 0.92);
+        for (const v of borderVerts) {
+          ctx.beginPath();
+          ctx.arc(v.x, v.y, isImperial ? 3.2 : 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else {
         drawSquareClusterFortressWall2D({
           ctx,
@@ -292,14 +298,22 @@ export function renderWorldStructures2D(params: {
     const hasHomeImg = Boolean(homeImg && homeImg.complete && homeImg.naturalWidth > 0);
 
     if (p.id === myPlayerId) {
-      // 내 주성: 중복 벡터 성벽·이중 4px 후광 제거 → 2×2 정확 경계에 1줄 슬림 황금 테두리만 표시
+      // 내 주성: 천하결전식 2×2 주성막기(길막) 정밀 석조 기단 패드 + 4꼭짓점 봉쇄 앵커
       if (lod.propDetailAlpha > 0.02) {
         ctx.globalAlpha = lod.propDetailAlpha;
         const myBorderVerts = getSquareDiamondVertices(cx, cy, TILE_SIZE * 2.0);
         traceDiamond2D(ctx, myBorderVerts);
-        ctx.strokeStyle = colorNumToRgba(0x38bdf8, 0.72);
-        ctx.lineWidth = 1.8;
+        ctx.fillStyle = "rgba(14, 34, 48, 0.34)";
+        ctx.fill();
+        ctx.strokeStyle = colorNumToRgba(0x38bdf8, 0.88);
+        ctx.lineWidth = 2.1;
         ctx.stroke();
+        ctx.fillStyle = "rgba(125, 211, 252, 0.95)";
+        for (const v of myBorderVerts) {
+          ctx.beginPath();
+          ctx.arc(v.x, v.y, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       continue;
     }
@@ -309,9 +323,17 @@ export function renderWorldStructures2D(params: {
       if (hasHomeImg) {
         const borderVerts = getSquareDiamondVertices(cx, cy, TILE_SIZE * 2.0);
         traceDiamond2D(ctx, borderVerts);
-        ctx.strokeStyle = colorNumToRgba(pStyle.borderNum, 0.65);
-        ctx.lineWidth = 1.5;
+        ctx.fillStyle = "rgba(24, 30, 28, 0.32)";
+        ctx.fill();
+        ctx.strokeStyle = colorNumToRgba(pStyle.borderNum, 0.78);
+        ctx.lineWidth = 1.8;
         ctx.stroke();
+        ctx.fillStyle = colorNumToRgba(pStyle.borderNum, 0.9);
+        for (const v of borderVerts) {
+          ctx.beginPath();
+          ctx.arc(v.x, v.y, 2.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else {
         drawSquareClusterFortressWall2D({
           ctx,

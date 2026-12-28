@@ -33,15 +33,15 @@ export const MUSE_SQUARE_ASSETS = {
   terrainDesert: "/assets/muse-square/terrain-desert.png",
   terrainSnow: "/assets/muse-square/terrain-snow.png",
 
-  // 2. 저상형 성채 · 주성 · 관문 · 막사 · 망루 (v2.0.0 AAA 리마스터 Wave 1 적용)
-  mainCastle: "/assets/hybrid-25d/main-castle.png?v=2.0.0",
+  // 2. 저상형 성채 · 주성 · 관문 · 막사 · 망루 (v2.1.0 2:1 다이아몬드 정밀 기하 보정 완료)
+  mainCastle: "/assets/hybrid-25d/main-castle.png?v=2.1.0",
   mainCastleElite: "/assets/hybrid-25d/main-castle-lv3.png?v=1.6.2",
   relocationPlot2x2: "/assets/muse-square/relocation-plot-2x2.png",
   chokepointFortress2x2: "/assets/hybrid-25d/keypoint-fort.png?v=1.6.1",
-  cityLuoyang: "/assets/hybrid-25d/imperial-capital.png?v=2.0.0",
+  cityLuoyang: "/assets/hybrid-25d/imperial-capital.png?v=2.1.0",
   cityBuff: "/assets/hybrid-25d/buff-fortress.png?v=1.6.1",
-  cityStandard: "/assets/hybrid-25d/regional-fortress.png?v=2.0.0",
-  castle: "/assets/hybrid-25d/regional-fortress.png?v=2.0.0",
+  cityStandard: "/assets/hybrid-25d/regional-fortress.png?v=2.1.0",
+  castle: "/assets/hybrid-25d/regional-fortress.png?v=2.1.0",
   gate: "/assets/hybrid-25d/season-gate.png?v=1.6.1",
   wall: "/assets/muse-square/wall.png",
   beacon: "/assets/hybrid-25d/arrow-tower.png?v=1.6.1",

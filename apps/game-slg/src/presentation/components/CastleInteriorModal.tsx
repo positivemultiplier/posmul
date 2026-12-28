@@ -118,14 +118,14 @@ const TRADE_RESOURCES: ReadonlyArray<{
   { key: "STONE", label: "석재" },
 ];
 
-/** 신규 천하결전식 16:9 풀스크린 내성 파노라마(castle-interior.jpg?v=4) 위 전각 6종 실좌표(%) */
+/** 신규 AAA 16:9 풀스크린 내성 파노라마(castle-interior.jpg?v=5) 위 전각 6종 실측 좌표(%) */
 const PANORAMA_BUILDING_POS: Readonly<Record<CastleSixBuildingKey, { readonly x: number; readonly y: number }>> = {
-  hall: { x: 41, y: 22 },
-  barracks: { x: 17, y: 40 },
-  academy: { x: 75, y: 22 },
-  warehouse: { x: 18, y: 71 },
-  market: { x: 38, y: 72 },
-  wall: { x: 80, y: 69 },
+  hall: { x: 62, y: 19 },
+  barracks: { x: 20, y: 50 },
+  academy: { x: 78, y: 23 },
+  warehouse: { x: 78, y: 52 },
+  market: { x: 85, y: 71 },
+  wall: { x: 24, y: 77 },
 };
 
 function activeUpgradeUpgradeLabel(u: ActiveCastleUpgrade): string {
