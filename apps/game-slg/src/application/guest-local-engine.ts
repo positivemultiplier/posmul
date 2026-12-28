@@ -5365,6 +5365,134 @@ export function guestJoinRally(
   };
 }
 
+/**
+ * 만료된 게스트 동맹 집결 자동 정산 (서버 resolveDueRallies와 1:1 동등 루프)
+ * - launchesAt <= nowMs인 집결을 일제 정산: 목표 NPC 성채 합동 피해(공병 1.25× 반영) · 동맹 협동 전공 지급 · 동맹 채팅 공지 · 유령 집결 정리
+ */
+export function guestResolveDueRallies(params: {
+  readonly snapshot: WorldSnapshotDto;
+  readonly cityPatches: Record<string, GuestCityPatch>;
+  readonly loungeSelection?: SeasonLoungeSelection | null;
+  readonly nowMs?: number;
+}): {
+  readonly snapshot: WorldSnapshotDto;
+  readonly cityPatches: Record<string, GuestCityPatch>;
+  readonly notifications: Array<{ readonly type: "ok" | "err"; readonly text: string }>;
+  readonly floatingTexts: WorldFloatingTextEvent[];
+  readonly resolvedCount: number;
+  readonly changed: boolean;
+} {
+  const nowMs = params.nowMs ?? Date.now();
+  const dueRallies = params.snapshot.activeRallies.filter(
+    (r) => r.status === "GATHERING" && new Date(r.launchesAt).getTime() <= nowMs
+  );
+  if (dueRallies.length === 0) {
+    return {
+      snapshot: params.snapshot,
+      cityPatches: params.cityPatches,
+      notifications: [],
+      floatingTexts: [],
+      resolvedCount: 0,
+      changed: false,
+    };
+  }
+
+  const dueIdSet = new Set(dueRallies.map((r) => r.id));
+  let nextPlayer = params.snapshot.myPlayer;
+  const nextCities = [...params.snapshot.cities];
+  const nextCityPatches: Record<string, GuestCityPatch> = { ...params.cityPatches };
+  const extraNotices: ChatMessageEntity[] = [];
+  const notifications: Array<{ readonly type: "ok" | "err"; readonly text: string }> = [];
+  const floatingTexts: WorldFloatingTextEvent[] = [];
+  const roleBonuses = getSeasonRoleCombatBonuses(
+    params.loungeSelection?.roleId ?? nextPlayer?.loungeRole
+  );
+
+  for (const rally of dueRallies) {
+    const meritBonus = 150 * Math.max(1, rally.memberCount);
+    if (nextPlayer && (rally.memberPlayerIds.includes(nextPlayer.id) || rally.leaderPlayerId === nextPlayer.id)) {
+      nextPlayer = {
+        ...nextPlayer,
+        meritPoints: (nextPlayer.meritPoints ?? 0) + meritBonus,
+      };
+    }
+
+    let impactSummary = `동맹 합동 화력 투사 완료 · 협동 전공 +${meritBonus.toLocaleString()}`;
+    const cityIdx = rally.targetCityId
+      ? nextCities.findIndex((c) => c.id === rally.targetCityId)
+      : nextCities.findIndex((c) => c.centerQ === rally.targetQ && c.centerR === rally.targetR);
+
+    if (cityIdx >= 0) {
+      const targetCity = nextCities[cityIdx]!;
+      const isMine = nextPlayer && targetCity.ownerPlayerId === nextPlayer.id;
+      if (!isMine && targetCity.currentDurability > 0) {
+        const rawPower = Math.max(250, Math.round(rally.totalTroops * 0.22 * roleBonuses.siegeMult));
+        if ((targetCity.garrisonPower ?? 0) > 0) {
+          const nextGarrison = Math.max(0, targetCity.garrisonPower - rawPower);
+          nextCities[cityIdx] = { ...targetCity, garrisonPower: nextGarrison };
+          nextCityPatches[targetCity.id] = {
+            currentDurability: targetCity.currentDurability,
+            garrisonPower: nextGarrison,
+          };
+          impactSummary = `수비군 -${(targetCity.garrisonPower - nextGarrison).toLocaleString()}명 (잔여 ${nextGarrison.toLocaleString()}) · 전공 +${meritBonus}`;
+        } else {
+          const wallDmg = Math.max(180, Math.round(rawPower * 0.85));
+          const nextDur = Math.max(1, targetCity.currentDurability - wallDmg);
+          nextCities[cityIdx] = { ...targetCity, currentDurability: nextDur };
+          nextCityPatches[targetCity.id] = {
+            currentDurability: nextDur,
+            garrisonPower: 0,
+          };
+          impactSummary = `성벽 내구도 -${wallDmg.toLocaleString()} (잔여 ${nextDur.toLocaleString()}/${targetCity.maxDurability.toLocaleString()}) · 전공 +${meritBonus}`;
+        }
+      }
+    }
+
+    extraNotices.push({
+      id: `guest-rally-done-${rally.id}-${nowMs}`,
+      seasonId: params.snapshot.season.id,
+      channel: "ALLIANCE",
+      allianceId: rally.allianceId,
+      senderPlayerId: rally.leaderPlayerId,
+      senderNickname: rally.leaderNickname,
+      senderTag: rally.allianceTag,
+      message: `[집결 완료] ${rally.targetName} (${rally.targetQ}, ${rally.targetR}) 합동 집결(${rally.memberCount}명 · ${rally.totalTroops.toLocaleString()}병력) 정산: ${impactSummary}`,
+      createdAt: new Date(nowMs).toISOString(),
+    });
+    notifications.push({
+      type: "ok",
+      text: `🚩 [${rally.targetName}] 동맹 집결 완료! ${impactSummary}`,
+    });
+    floatingTexts.push({
+      id: `ft-rally-done-${rally.id}-${nowMs}`,
+      q: rally.targetQ,
+      r: rally.targetR,
+      text: `🚩 ${rally.targetName} 집결 타격!`,
+      color: "#FDE047",
+      startMs: nowMs,
+      endMs: nowMs + 2600,
+    });
+  }
+
+  return {
+    snapshot: {
+      ...params.snapshot,
+      myPlayer: nextPlayer,
+      cities: nextCities,
+      players: nextPlayer
+        ? [...params.snapshot.players.filter((p) => p.id !== nextPlayer!.id), nextPlayer]
+        : params.snapshot.players,
+      activeRallies: params.snapshot.activeRallies.filter((r) => !dueIdSet.has(r.id)),
+      chatMessages: [...params.snapshot.chatMessages, ...extraNotices],
+    },
+    cityPatches: nextCityPatches,
+    notifications,
+    floatingTexts,
+    resolvedCount: dueRallies.length,
+    changed: true,
+  };
+}
+
 /* ===================== B-5~7. 탐방 (부대 체력을 쓰는 짧은 원정) ===================== */
 export function guestStartExpedition(params: {
   readonly snapshot: WorldSnapshotDto;

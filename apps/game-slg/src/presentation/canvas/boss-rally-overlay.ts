@@ -475,6 +475,7 @@ export function drawAllianceRallyMarkers(
 
   for (const rally of activeRallies) {
     if (rally.status !== "GATHERING") continue;
+    if (new Date(rally.launchesAt).getTime() <= nowMs) continue;
 
     const { x, y } = new HexCoord(rally.targetQ, rally.targetR).toPixel(hexSize);
     if (x < minX || x > maxX || y < minY || y > maxY) continue;

@@ -26,7 +26,8 @@
 | `deploy-375` | `deployed` | 전수 감사 회귀 패치: `ai-tick` 크론 `q,r < 40` 하드코딩 제거(`season.map_size` + `PASS` 보호), `bowling-strike-scatter`·`getProvinceForCoord` 기본 맵 크기 `40 → 120` 통일, 게스트 체험 내 주성 60분 신규 보호막 활성화 |
 | `deploy-376` | `deployed` | 서버 권위 상대 주성 함락·유배 DB 영속화 (`buildServerCastleFallMutationPlan` SSOT + `world-session.use-cases.ts` 2×2 영토 이전·외곽 유배·60분 보호막·약탈 전리품·전공·전보 요약 반영) |
 | `deploy-377` | `deployed` | 공성 Zero-Burnout 가시성 강화: `TileInspectorSheet`·`NpcCityInspectorOverlay`에 야간/심야 수면 보호(01~02시/02~08시) 경고 배지 및 현재 부대 병종별 철거 배율(`공성기 2.4× 추천`)·예상 성벽 피해 직결 |
-| `deploy-378` | `pending` | 4대 시즌 역할 실전 전투·공성·보급 패시브 SSOT(`getSeasonRoleCombatBonuses`: 주력 공격+8% · 공병 철거+25% · 운송 자원+15%/회수+5% · 수비 방어+10%/회수+10%) 신설 및 서버·게스트 엔진·공성 UI 전면 직결 |
+| `deploy-378` | `deployed` | 4대 시즌 역할 실전 전투·공성·보급 패시브 SSOT(`getSeasonRoleCombatBonuses`: 주력 공격+8% · 공병 철거+25% · 운송 자원+15%/회수+5% · 수비 방어+10%/회수+10%) 신설 및 서버·게스트 엔진·공성 UI 전면 직결 |
+| `deploy-379` | `pending` | 동맹 집결 만료 자동 정산 엔진(`guestResolveDueRallies`) 신설 및 틱 루프 연결(목표 성채 합동 타격·공병 1.25×·동맹 전공·채팅 공지), 캔버스 만료 유령 집결 마커 이중 차단 |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 

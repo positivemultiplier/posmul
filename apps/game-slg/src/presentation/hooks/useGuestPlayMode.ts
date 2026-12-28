@@ -44,6 +44,7 @@ import {
   guestRecruitTroops,
   guestRescaleTimersForSpeedChange,
   guestResolveArrivedMarches,
+  guestResolveDueRallies,
   guestResolveExpeditionChoice,
   guestResolveIncomingBorderInvasion,
   guestRespondIncomingEnemyMarch,
@@ -761,6 +762,30 @@ export function useGuestPlayMode({
                 })
               );
             }
+          }
+        }
+      }
+
+      if (workingSnapshot.activeRallies.length > 0) {
+        const rallyTick = guestResolveDueRallies({
+          snapshot: workingSnapshot,
+          cityPatches: workingCityPatches,
+          loungeSelection: loungeRef.current,
+          nowMs,
+        });
+        if (rallyTick.changed) {
+          anyMutated = true;
+          workingSnapshot = rallyTick.snapshot;
+          workingCityPatches = rallyTick.cityPatches;
+          if (rallyTick.resolvedCount > 0) {
+            soundEngine.playFanfare(false);
+            setAllianceContributionPoints((prev) => prev + rallyTick.resolvedCount * 100);
+          }
+          if (rallyTick.floatingTexts.length > 0) {
+            pushFloatingTexts(rallyTick.floatingTexts);
+          }
+          for (const n of rallyTick.notifications) {
+            showToast(n.type, n.text);
           }
         }
       }
