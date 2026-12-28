@@ -34,6 +34,10 @@ import {
   type SquadQueueCommandType,
 } from "@/domain/services/command-queue-policy";
 import {
+  calculateInnerCastleGarrisonTroops,
+  isFriendlyAdjacentToMainCastleFootprint,
+} from "@/domain/services/castle-assault-policy";
+import {
   evaluateMainCastleEligibility,
   getMainCastleFootprintCoords,
 } from "@/domain/services/map-footprint-policy";
@@ -807,6 +811,69 @@ export function TileInspectorSheet({
           </button>
         </div>
       </div>
+
+      {/* 상대 군주 본성 클릭 시: 정통 SLG 4단계 공성 공식 + 타일 연결(연지) 상태 카드 */}
+      {occupyingHomeOwner && !isMyHome && !(myPlayer?.allianceId && occupyingHomeOwner.allianceId === myPlayer.allianceId) && (() => {
+        const friendlyKeys = new Set<string>();
+        if (myPlayer) {
+          const myHomeQ = overrideHomeCoord?.q ?? myPlayer.homeQ;
+          const myHomeR = overrideHomeCoord?.r ?? myPlayer.homeR;
+          for (const pt of getMainCastleFootprintCoords(myHomeQ, myHomeR)) {
+            friendlyKeys.add(`${pt.q},${pt.r}`);
+          }
+          for (const t of allTiles ?? []) {
+            if (
+              t.ownerPlayerId === myPlayer.id ||
+              (myPlayer.allianceId && t.ownerAllianceId === myPlayer.allianceId)
+            ) {
+              friendlyKeys.add(`${t.q},${t.r}`);
+            }
+          }
+        }
+        const isConnected = isFriendlyAdjacentToMainCastleFootprint(
+          occupyingHomeOwner.homeQ,
+          occupyingHomeOwner.homeR,
+          friendlyKeys
+        );
+        const innerGuardTroops = calculateInnerCastleGarrisonTroops(occupyingHomeOwner);
+        return (
+          <div className="mt-2.5 rounded-[3px] border border-amber-500/45 bg-gradient-to-br from-[#231912]/95 to-[#131924]/95 px-3 py-2 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-black text-amber-200">
+                ⚔️ 상대 성 공성 규칙 ({occupyingHomeOwner.nickname})
+              </span>
+              <span
+                className={`rounded px-1.5 py-0.5 text-[10px] font-black ${
+                  isConnected
+                    ? "border border-emerald-400/50 bg-emerald-950/75 text-emerald-200"
+                    : "border border-rose-400/50 bg-rose-950/75 text-rose-200"
+                }`}
+              >
+                {isConnected ? "✓ 타일 연결됨" : "🔒 타일 미연결"}
+              </span>
+            </div>
+            <p className="mt-1 text-[10.5px] leading-snug text-[#D7C4A3]">
+              {isConnected
+                ? "인접 타일이 연결되어 공성 출진이 가능합니다."
+                : "내 영토 또는 동맹 영토 타일을 상대 성 외곽과 먼저 연결해야 공격할 수 있습니다."}
+            </p>
+            <div className="mt-1.5 grid grid-cols-3 gap-1 text-[10px]">
+              <div className="rounded border border-sky-400/35 bg-sky-950/45 px-1.5 py-1 text-center">
+                <div className="font-black text-sky-200">① 1순위</div>
+                <div className="text-sky-100/85">주둔·동맹군</div>
+              </div>
+              <div className="rounded border border-amber-400/35 bg-amber-950/45 px-1.5 py-1 text-center">
+                <div className="font-black text-amber-200">② 2순위</div>
+                <div className="text-amber-100/85">내성 수비병 {innerGuardTroops.toLocaleString()}</div>
+              </div>
+              <div className="rounded border border-rose-400/35 bg-rose-950/45 px-1.5 py-1 text-center">
+                <div className="font-black text-rose-200">③ 3순위</div>
+                <div className="text-rose-100/85">상대 1~5부대</div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 이동 불가 천연 장벽(산맥·대하) 직접 클릭 시 명확한 차단 안내 및 관문/나루터 우회 가이드 */}
       {(tile.terrain === "MOUNTAIN" || tile.terrain === "RIVER") && !occupyingHomeOwner && !city && !isMyTile && (

@@ -19,6 +19,12 @@ import type {
 } from "@/domain/entities/game-models";
 import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter";
 import {
+  buildEnemyCastleDefenseOrder,
+  executeEnemyCastleAssaultSequence,
+  findEnemyHomeCastleAtCoord,
+  validateEnemyCastleAssaultAdjacency,
+} from "@/domain/services/castle-assault-policy";
+import {
   BARRACKS_RESERVE_TROOPS_PER_LEVEL,
   calculateSquadMaxTroopsBreakdown,
   recalculateSquadsMaxTroops,
@@ -1525,7 +1531,33 @@ export function guestDispatchMarch(
   const steppingRoadPatches: Record<string, GuestTilePatch> = {};
   let steppingRoadCount = 0;
 
-  if (params.enforceAdjacencyRule && !isNonCombatCommand && !params.isIntercept) {
+  const targetEnemyCastle = !targetTile.cityId
+    ? findEnemyHomeCastleAtCoord({
+        q: params.targetQ,
+        r: params.targetR,
+        players: snapshot.players,
+        attackerPlayerId: player.id,
+        attackerAllianceId: player.allianceId,
+      })
+    : null;
+
+  // 정통 SLG 상대 성 공격 규칙 #1: 타일 직접 연결(연지) 필수 (자동 디딤돌 점프 불가)
+  if (targetEnemyCastle && !isNonCombatCommand && !params.isIntercept) {
+    const castleFriendlyKeys = buildFriendlyFrontierKeySet(
+      snapshot,
+      params.capturingTiles,
+      params.overrideHomeCoord
+    );
+    const castleAdjCheck = validateEnemyCastleAssaultAdjacency({
+      defenderPlayer: targetEnemyCastle,
+      friendlyTileKeys: castleFriendlyKeys,
+    });
+    if (!castleAdjCheck.ok) {
+      return { ok: false, error: castleAdjCheck.reason };
+    }
+  }
+
+  if (params.enforceAdjacencyRule && !isNonCombatCommand && !params.isIntercept && !targetEnemyCastle) {
     const friendlyKeys = buildFriendlyFrontierKeySet(snapshot, params.capturingTiles, params.overrideHomeCoord);
     const targetCity = targetTile.cityId
       ? snapshot.cities.find((c) => c.id === targetTile.cityId) ?? null
@@ -2093,7 +2125,16 @@ export function guestResolveArrivedMarches(params: {
     }).direct;
 
     const battleSeed = march.battlePreview?.seed ?? (nowMs + tile.q * 31 + tile.r * 17);
-    const waveCount = resolveTileGarrisonWaveCount(tile, city);
+    const enemyHomeCastle = !city
+      ? findEnemyHomeCastleAtCoord({
+          q: tile.q,
+          r: tile.r,
+          players: params.snapshot.players,
+          attackerPlayerId: nextPlayer.id,
+          attackerAllianceId: nextPlayer.allianceId,
+        })
+      : null;
+    const waveCount = enemyHomeCastle ? 1 : resolveTileGarrisonWaveCount(tile, city);
     const attackerGeneralInputs = squadMembers.map((pg) => ({
       level: pg.level,
       bonusMight: pg.bonusMight ?? 0,
@@ -2105,42 +2146,92 @@ export function guestResolveArrivedMarches(params: {
       equippedTactics: [pg.equippedTactic1, pg.equippedTactic2].filter((t): t is string => Boolean(t)),
       general: pg.general,
     }));
-    const sim1 = simulateBattleWithV3({
-      seed: battleSeed,
-      isCitySiege: Boolean(city),
-      isEarlySession: true,
-      unifiedAttackPower: finalUnifiedAttackPower,
-      unifiedDefenderPower: finalUnifiedDefenderPower,
-      attacker: {
-        name: squad.name,
-        troopType: squad.troopType,
-        formation: squad.formation,
-        policyCode: nextPlayer.policyCode,
-        morale,
-        externalOffenseMult: tacticalAtkMult,
-        troops: Math.max(1, squad.troopsCount),
-        generals: attackerGeneralInputs,
-      },
-      defender: {
-        name: city ? `${city.name} 수비군` : waveCount >= 2 ? `${garrisonInfo.defenderName} 1부대` : garrisonInfo.defenderName,
-        troopType: garrisonInfo.troopType,
-        formation: "BALANCED",
-        morale: 100,
-        externalOffenseMult: tacticalDefMult,
-        troops: defenderPower,
-        generals: [
-          {
-            level: Math.max(10, (tile.resourceLevel || 1) * 5),
-            general: defenderGeneral,
-          },
-        ],
-      },
-    });
 
-    // Lv.6 이상 토지: 2부대 연속전투 — 1차 수비군 격파 후 깎인 잔여 병력으로 2차 수비군 교전!
-    let sim = sim1;
+    let sim: ReturnType<typeof simulateBattleWithV3>;
     let waveSummaryNote = "";
-    if (waveCount >= 2) {
+    let castleTotalDefenderStart: number | null = null;
+
+    if (enemyHomeCastle) {
+      // 정통 SLG 상대 성 3단계 공성: ① 주둔·동맹군 → ② 내성 수비병 → ③ 상대 1~5부대
+      const castleCoords = new Set([
+        `${enemyHomeCastle.homeQ},${enemyHomeCastle.homeR}`,
+        `${enemyHomeCastle.homeQ + 1},${enemyHomeCastle.homeR}`,
+        `${enemyHomeCastle.homeQ},${enemyHomeCastle.homeR + 1}`,
+        `${enemyHomeCastle.homeQ + 1},${enemyHomeCastle.homeR + 1}`,
+      ]);
+      const alliedReinforcements = params.snapshot.activeMarches
+        .filter(
+          (m) =>
+            m.actionType === "REINFORCE" &&
+            m.playerId !== nextPlayer.id &&
+            castleCoords.has(`${m.targetQ},${m.targetR}`)
+        )
+        .map((m, idx) => {
+          const owner = params.snapshot.players.find((p) => p.id === m.playerId);
+          return {
+            id: m.id,
+            ownerNickname: owner?.nickname ?? "동맹 군주",
+            name: `지원군 ${idx + 1}부대`,
+            troopType: "SHIELD" as const,
+            troopsCount: 1800,
+          };
+        });
+      const castleWaves = buildEnemyCastleDefenseOrder({
+        defenderPlayer: enemyHomeCastle,
+        alliedGarrisonSquads: alliedReinforcements,
+        allGenerals: params.snapshot.allGenerals,
+      });
+      castleTotalDefenderStart = castleWaves.reduce((sum, w) => sum + w.troops, 0);
+      const assaultRes = executeEnemyCastleAssaultSequence({
+        seed: battleSeed,
+        attackerName: squad.name,
+        attackerTroopType: squad.troopType,
+        attackerFormation: squad.formation,
+        attackerPolicyCode: nextPlayer.policyCode,
+        attackerMorale: morale,
+        attackerOffenseMult: tacticalAtkMult,
+        attackerInitialTroops: Math.max(1, squad.troopsCount),
+        attackerGenerals: attackerGeneralInputs,
+        defenderDefenseMult: tacticalDefMult,
+        waves: castleWaves,
+      });
+      sim = assaultRes.battle;
+      waveSummaryNote = ` ${assaultRes.summaryLine}`;
+    } else {
+      const sim1 = simulateBattleWithV3({
+        seed: battleSeed,
+        isCitySiege: Boolean(city),
+        isEarlySession: true,
+        unifiedAttackPower: finalUnifiedAttackPower,
+        unifiedDefenderPower: finalUnifiedDefenderPower,
+        attacker: {
+          name: squad.name,
+          troopType: squad.troopType,
+          formation: squad.formation,
+          policyCode: nextPlayer.policyCode,
+          morale,
+          externalOffenseMult: tacticalAtkMult,
+          troops: Math.max(1, squad.troopsCount),
+          generals: attackerGeneralInputs,
+        },
+        defender: {
+          name: city ? `${city.name} 수비군` : waveCount >= 2 ? `${garrisonInfo.defenderName} 1부대` : garrisonInfo.defenderName,
+          troopType: garrisonInfo.troopType,
+          formation: "BALANCED",
+          morale: 100,
+          externalOffenseMult: tacticalDefMult,
+          troops: defenderPower,
+          generals: [
+            {
+              level: Math.max(10, (tile.resourceLevel || 1) * 5),
+              general: defenderGeneral,
+            },
+          ],
+        },
+      });
+      sim = sim1;
+      // Lv.6 이상 토지: 2부대 연속전투 — 1차 수비군 격파 후 깎인 잔여 병력으로 2차 수비군 교전!
+      if (waveCount >= 2) {
       if (sim1.outcome === "VICTORY" && sim1.remainingAttackerTroops > 0) {
         const wave2AttackerTroops = Math.max(1, sim1.remainingAttackerTroops);
         const wave2Ratio = wave2AttackerTroops / Math.max(1, squad.troopsCount);
@@ -2200,28 +2291,36 @@ export function guestResolveArrivedMarches(params: {
         waveSummaryNote = " [2부대 연전: 1차 수비군 돌파 실패]";
       }
     }
+    }
 
     // ★ 전장 손맛 핵심 1 (enableClashAndCapturePhases === true): 도착 직후 0초 즉석 정산 금지 → 10초 쌍검 교전 모션 개시!
     if (params.enableClashAndCapturePhases && !march.battleEndsAt) {
       const clashMs = calculateEffectiveClashDurationMs(seasonSpeed);
       const skillName = commanderPg?.general.skillName ?? "돌격 진군";
-      const totalDefenderStart = defenderPower * waveCount;
+      const totalDefenderStart = castleTotalDefenderStart ?? defenderPower * waveCount;
+      const previewDefenderName = enemyHomeCastle
+        ? `${enemyHomeCastle.nickname} 본성 (주둔·내성·1~5부대)`
+        : city
+          ? `${city.name} 수비군`
+          : waveCount >= 2
+            ? `${garrisonInfo.defenderName} (2부대)`
+            : garrisonInfo.defenderName;
       newlySpawnedMarches.push({
         ...march,
         arrivesAt: new Date(nowMs).toISOString(),
         battleEndsAt: new Date(nowMs + clashMs).toISOString(),
         battleOutcome: sim.outcome,
         battlePreview: {
-          defenderName: city
-            ? `${city.name} 수비군`
-            : waveCount >= 2
-              ? `${garrisonInfo.defenderName} (2부대)`
-              : garrisonInfo.defenderName,
+          defenderName: previewDefenderName,
           attackerStartTroops: Math.max(100, squad.troopsCount),
           attackerEndTroops: Math.max(0, sim.remainingAttackerTroops),
           defenderStartTroops: totalDefenderStart,
           defenderEndTroops: Math.max(0, totalDefenderStart - sim.defenderLosses),
-          skillCallout: waveCount >= 2 ? `${commanderName} · 2부대 연전 돌격!` : `${commanderName} · ${skillName}!`,
+          skillCallout: enemyHomeCastle
+            ? `${commanderName} · 상대 성 3단계 공성 개시!`
+            : waveCount >= 2
+              ? `${commanderName} · 2부대 연전 돌격!`
+              : `${commanderName} · ${skillName}!`,
           outcome: sim.outcome,
           seed: battleSeed,
         },
@@ -2229,7 +2328,7 @@ export function guestResolveArrivedMarches(params: {
       battleStartedAlerts.push({
         q: tile.q,
         r: tile.r,
-        text: `⚔️ (${tile.q},${tile.r}) ${commanderName} vs ${city ? city.name : garrisonInfo.defenderName}${waveCount >= 2 ? " (2부대 연전)" : ""} 교전 개시! (출전 ${Math.max(100, squad.troopsCount).toLocaleString()}명)`,
+        text: `⚔️ (${tile.q},${tile.r}) ${commanderName} vs ${previewDefenderName} 교전 개시! (출전 ${Math.max(100, squad.troopsCount).toLocaleString()}명)`,
       });
       continue;
     }

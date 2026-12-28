@@ -19,6 +19,10 @@ import {
 } from "@/domain/services/synergy-and-formation";
 import { canAttackCity } from "@/domain/services/city-siege-policy";
 import {
+  findEnemyHomeCastleAtCoord,
+  validateEnemyCastleAssaultAdjacency,
+} from "@/domain/services/castle-assault-policy";
+import {
   findOccupyingCity,
   isFriendlyAdjacentToCityFootprint,
 } from "@/domain/services/map-footprint-policy";
@@ -224,22 +228,46 @@ export class DispatchMarchUseCase {
       if (centerNeighbors[0]) friendlyKeys.add(centerNeighbors[0].key());
     }
 
-    const roadPath = adjacentToCityPerimeter
-      ? { reachable: true, roadSteps: [] }
-      : findAutoRoadPath({
-          allTiles: tiles,
-          friendlyTileKeys: friendlyKeys,
-          targetQ: targetTile.q,
-          targetR: targetTile.r,
-        });
+    const defenderPlayer = targetTile.ownerPlayerId
+      ? await this.playerRepo.findById(targetTile.ownerPlayerId)
+      : null;
+    const enemyHomeCastle =
+      !occupyingCity && defenderPlayer
+        ? findEnemyHomeCastleAtCoord({
+            q: targetTile.q,
+            r: targetTile.r,
+            players: [defenderPlayer],
+            attackerPlayerId: player.id,
+            attackerAllianceId: player.allianceId,
+          })
+        : null;
+
+    // 정통 SLG 상대 성 공격 규칙 #1: 타일 직접 연결(연지) 필수 (자동 도로 점프 불가)
+    if (enemyHomeCastle) {
+      const castleAdjCheck = validateEnemyCastleAssaultAdjacency({
+        defenderPlayer: enemyHomeCastle,
+        friendlyTileKeys: friendlyKeys,
+      });
+      if (!castleAdjCheck.ok) {
+        throw new Error(castleAdjCheck.reason);
+      }
+      const castleNeighbors = new HexCoord(targetTile.q, targetTile.r).neighbors();
+      if (castleNeighbors[0]) friendlyKeys.add(castleNeighbors[0].key());
+    }
+
+    const roadPath =
+      adjacentToCityPerimeter || Boolean(enemyHomeCastle)
+        ? { reachable: true, roadSteps: [] }
+        : findAutoRoadPath({
+            allTiles: tiles,
+            friendlyTileKeys: friendlyKeys,
+            targetQ: targetTile.q,
+            targetR: targetTile.r,
+          });
     const autoReplaceVictim =
       (player.autoAbandonLowest ?? true)
         ? findLowestAbandonableTile({ allTiles: tiles, player, squads })
         : null;
-
-    const defenderPlayer = targetTile.ownerPlayerId
-      ? await this.playerRepo.findById(targetTile.ownerPlayerId)
-      : null;
 
     const dispatchOrigin = getSquadDispatchOrigin(squad, player);
     const origin = new HexCoord(dispatchOrigin.q, dispatchOrigin.r);
@@ -256,7 +284,7 @@ export class DispatchMarchUseCase {
       targetTile,
       friendlyTileKeys: friendlyKeys,
       ownedTileCount: ownedCount,
-      allowAutoRoad: roadPath.reachable && roadPath.roadSteps.length > 0,
+      allowAutoRoad: !enemyHomeCastle && roadPath.reachable && roadPath.roadSteps.length > 0,
       canAutoReplaceLowest: Boolean(autoReplaceVictim),
       defenderPlayer,
       distanceTiles,

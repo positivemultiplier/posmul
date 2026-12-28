@@ -30,6 +30,11 @@ import type {
 } from "@/domain/ports/repositories";
 import type { IDonationBridgePort, IPredictionBridgePort } from "@/domain/ports/posmul-bridges";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
+import {
+  buildEnemyCastleDefenseOrder,
+  executeEnemyCastleAssaultSequence,
+  findEnemyHomeCastleAtCoord,
+} from "@/domain/services/castle-assault-policy";
 import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter";
 import { calculateMarchMorale } from "@/domain/services/morale-and-wounded";
 import {
@@ -203,29 +208,81 @@ export class ResolvePendingEventsUseCase {
         : [];
 
       const seed = Array.from(march.id).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 17);
-      const battle = simulateBattleWithV3({
-        seed,
-        attacker: {
-          name: squad.name,
-          troopType: squad.troopType,
-          formation: squad.formation,
-          policyCode: atkPlayer?.policyCode ?? "FARM_ARMY",
-          morale,
-          externalOffenseMult: scoutMult * structMods.attackerWatchtowerMult * academyBonus.offenseMult * diplomacyAtkMult,
-          externalDefenseMult: academyBonus.defenseMult,
-          externalSiegeMult: allianceSiegeMult,
-          troops: Math.max(100, squad.troopsCount),
-          generals: squadGenerals,
-        },
-        defender: {
-          name: targetCity ? `${targetCity.name} 수비군` : garrisonInfo.defenderName,
-          troopType: targetCity ? "SHIELD" : garrisonInfo.troopType,
-          externalDefenseMult: structMods.defenderBarricadeMult,
-          troops: cityDefenderTroops,
-          generals: cityDefenderGenerals,
-        },
-        isCitySiege: Boolean(tile.cityId),
-      });
+      const defenderOwner =
+        !targetCity && tile.ownerPlayerId && tile.ownerPlayerId !== march.playerId
+          ? await this.playerRepo.findById(tile.ownerPlayerId)
+          : null;
+      const enemyHomeCastle = defenderOwner
+        ? findEnemyHomeCastleAtCoord({
+            q: tile.q,
+            r: tile.r,
+            players: [defenderOwner],
+            attackerPlayerId: march.playerId,
+            attackerAllianceId: atkPlayer?.allianceId ?? null,
+          })
+        : null;
+
+      let battle: ReturnType<typeof simulateBattleWithV3>;
+      if (enemyHomeCastle) {
+        // 정통 SLG 상대 성 3단계 공성: ① 주둔·동맹군 → ② 내성 수비병 → ③ 상대 1~5부대
+        const defenderSquads = await this.playerRepo.getPlayerSquads(enemyHomeCastle.id);
+        const castleKeySet = new Set([
+          `${enemyHomeCastle.homeQ},${enemyHomeCastle.homeR}`,
+          `${enemyHomeCastle.homeQ + 1},${enemyHomeCastle.homeR}`,
+          `${enemyHomeCastle.homeQ},${enemyHomeCastle.homeR + 1}`,
+          `${enemyHomeCastle.homeQ + 1},${enemyHomeCastle.homeR + 1}`,
+        ]);
+        const garrisonedDefenderSquads = defenderSquads.filter(
+          (sq) => sq.status === "GARRISONED" && castleKeySet.has(`${sq.currentQ},${sq.currentR}`)
+        );
+        const defenderHomeSquads = defenderSquads.filter(
+          (sq) => sq.status === "IDLE" && sq.slotIndex >= 1 && sq.slotIndex <= 5
+        );
+        const waves = buildEnemyCastleDefenseOrder({
+          defenderPlayer: enemyHomeCastle,
+          garrisonedDefenderSquads,
+          defenderHomeSquads: defenderSquads.length > 0 ? defenderHomeSquads : undefined,
+        });
+        battle = executeEnemyCastleAssaultSequence({
+          seed,
+          attackerName: squad.name,
+          attackerTroopType: squad.troopType,
+          attackerFormation: squad.formation,
+          attackerPolicyCode: atkPlayer?.policyCode ?? "FARM_ARMY",
+          attackerMorale: morale,
+          attackerOffenseMult: scoutMult * structMods.attackerWatchtowerMult * academyBonus.offenseMult * diplomacyAtkMult,
+          attackerDefenseMult: academyBonus.defenseMult,
+          attackerSiegeMult: allianceSiegeMult,
+          attackerInitialTroops: Math.max(100, squad.troopsCount),
+          attackerGenerals: squadGenerals,
+          defenderDefenseMult: structMods.defenderBarricadeMult,
+          waves,
+        }).battle;
+      } else {
+        battle = simulateBattleWithV3({
+          seed,
+          attacker: {
+            name: squad.name,
+            troopType: squad.troopType,
+            formation: squad.formation,
+            policyCode: atkPlayer?.policyCode ?? "FARM_ARMY",
+            morale,
+            externalOffenseMult: scoutMult * structMods.attackerWatchtowerMult * academyBonus.offenseMult * diplomacyAtkMult,
+            externalDefenseMult: academyBonus.defenseMult,
+            externalSiegeMult: allianceSiegeMult,
+            troops: Math.max(100, squad.troopsCount),
+            generals: squadGenerals,
+          },
+          defender: {
+            name: targetCity ? `${targetCity.name} 수비군` : garrisonInfo.defenderName,
+            troopType: targetCity ? "SHIELD" : garrisonInfo.troopType,
+            externalDefenseMult: structMods.defenderBarricadeMult,
+            troops: cityDefenderTroops,
+            generals: cityDefenderGenerals,
+          },
+          isCitySiege: Boolean(tile.cityId),
+        });
+      }
 
       const pred = march.predictedJson;
       const predictionCompareSuffix =
