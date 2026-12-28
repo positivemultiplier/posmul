@@ -50,7 +50,8 @@ import {
   setSeasonSpeedAction,
 } from "@/app/actions/dev-harness.actions";
 import { createBrowserSupabaseClient } from "@/infrastructure/supabase/client";
-import type { PolicyCode, TileCaptureProgressEntity } from "@/domain/entities/game-models";
+import type { PolicyCode, WorldFloatingTextEvent } from "@/domain/entities/game-models";
+import type { SquadQueueCommandItem } from "@/domain/services/command-queue-policy";
 import {
   buildQuickDevTestJoinPayload,
   resolveEffectiveServerSpeedMultiplier,
@@ -176,7 +177,7 @@ import {
   type PmpHookAuditRecord,
   type PmpHookCode,
 } from "@/domain/services/user-persistence-policy";
-import { resolveBattleCasualtySummary } from "@/domain/services/morale-and-wounded";
+
 import {
   computeAwayReconnectSummary,
   type AwayReconnectSummary,
@@ -205,22 +206,7 @@ import {
 import type { InWorldKillStreakEvent } from "../canvas/inworld-killstreak-vfx";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "../canvas/live-battle-march-overlay";
 
-import {
-  convertLowestLevelTileToRoad,
-  guestAbandonTile,
-  guestAbortTileCapture,
-  guestDispatchMarch,
-  guestResolveArrivedMarches,
-  guestSmartRefillSquad,
-  guestTickStaminaRecovery,
-  guestTickCapturingTiles,
-  guestTileAction,
-  planSequentialAutoRoadSteps,
-  type GuestBattleResolvedEvent,
-  type GuestLoopPersistedState,
-} from "@/application/guest-local-engine";
 import { useCoreGameActions } from "../hooks/useCoreGameActions";
-import { useGuestPlayMode } from "../hooks/useGuestPlayMode";
 import { subscribeSharedClock, useSharedNowMs } from "../hooks/useSharedClock";
 import { useSiegeBowlingArena } from "../hooks/useSiegeBowlingArena";
 import { useSocialActions } from "../hooks/useSocialActions";
@@ -261,7 +247,7 @@ import { NpcCityInspectorOverlay } from "./NpcCityInspectorOverlay";
 import { RightSquadsHud } from "./RightSquadsHud";
 import type { SeasonThreeDayTab } from "./SeasonThreeDayModal";
 import { SiegeVictoryBannerOverlay } from "./SiegeVictoryBannerOverlay";
-import { SLG_MILESTONES_STORAGE_KEY, SlgMilestoneHud } from "./SlgMilestoneHud";
+
 import type { Season3DayWarTab } from "./Season3DayWarModal";
 import type { ThreeLaneCommandTab } from "./ThreeLaneCommandModal";
 import {
@@ -339,7 +325,6 @@ export function GameViewportClient({
   initialSnapshot,
   initialActorEmail,
   isAuthenticated: initialAuth,
-  isGuestPreview = false,
 }: GameViewportClientProps) {
   const [snapshot, setSnapshot] = useState<WorldSnapshotDto>(initialSnapshot);
   const [isAuth, setIsAuth] = useState<boolean>(initialAuth);
@@ -393,17 +378,12 @@ export function GameViewportClient({
   const [devTestOptions, setDevTestOptions] = useState<SlgDevTestOptions>(DEFAULT_DEV_TEST_OPTIONS);
   const devTestOptionsRef = useRef<SlgDevTestOptions>(devTestOptions);
   devTestOptionsRef.current = devTestOptions;
-  const localStaminaTickMsRef = useRef<number>(Date.now());
-  const localStaminaCarryRef = useRef<Record<string, number>>({});
   useEffect(() => {
     setDevTestOptions(loadDevTestOptionsFromStorage());
   }, []);
   const [loopStep, setLoopStep] = useState<FirstSessionStep>(() => {
     const mp = initialSnapshot.myPlayer;
-    if (
-      !isGuestPreview &&
-      ((mp?.loungeFaction && mp?.loungeRole) || initialSnapshot.myBattleReports.length > 0)
-    ) {
+    if ((mp?.loungeFaction && mp?.loungeRole) || initialSnapshot.myBattleReports.length > 0) {
       return "COMPLETED";
     }
     return "PICK_STARTER";
@@ -443,7 +423,7 @@ export function GameViewportClient({
   const [loopSeenStreak, setLoopSeenStreak] = useState<boolean>(false);
   const [loungeSelection, setLoungeSelection] = useState<SeasonLoungeSelection | null>(() => {
     const mp = initialSnapshot.myPlayer;
-    if (!isGuestPreview && mp?.loungeFaction && mp?.loungeRole) {
+    if (mp?.loungeFaction && mp?.loungeRole) {
       return {
         factionId: mp.loungeFaction,
         roleId: mp.loungeRole,
@@ -498,8 +478,6 @@ export function GameViewportClient({
   const [worldAtlasOpen, setWorldAtlasOpen] = useState<boolean>(false);
   const [multiplayerRoomOpen, setMultiplayerRoomOpen] = useState<boolean>(false);
   const [awaySummary, setAwaySummary] = useState<AwayReconnectSummary | null>(null);
-  const [resetConfirmOpen, setResetConfirmOpen] = useState<boolean>(false);
-  const [milestoneResetNonce, setMilestoneResetNonce] = useState<number>(0);
   const [mapZoomTier, setMapZoomTier] = useState<MapZoomTier>("DEFAULT");
   const [currentZoomPct, setCurrentZoomPct] = useState<number>(100);
   const [atHomeCastleView, setAtHomeCastleView] = useState<boolean>(false);
@@ -509,7 +487,7 @@ export function GameViewportClient({
   }, []);
   const [seasonPreviewElapsedSec, setSeasonPreviewElapsedSec] = useState<number | null>(null);
   const [isNextSeasonPreRegistered, setIsNextSeasonPreRegistered] = useState<boolean>(() =>
-    !isGuestPreview ? Boolean(initialSnapshot.myPlayer?.nextSeasonPreregistered) : false
+    Boolean(initialSnapshot.myPlayer?.nextSeasonPreregistered)
   );
   const loopTimerRef = useRef<number | null>(null);
   const ambientNowMs = useSharedNowMs(3500);
@@ -522,40 +500,21 @@ export function GameViewportClient({
     };
   }, []);
 
-  const myPlayerIdForScope = snapshot.myPlayer?.id ?? null;
-  const loungeStorageKey = buildScopedStorageKey({
-    baseKey: "posmul_slg_lounge_selection_v1",
-    isGuestPreview,
-    playerId: myPlayerIdForScope,
-  });
-  const preRegStorageKey = buildScopedStorageKey({
-    baseKey: "posmul_slg_next_season_prereg_v1",
-    isGuestPreview,
-    playerId: myPlayerIdForScope,
-  });
-
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem("posmul_slg_enemy_garrison_stacks_v1");
       if (raw) setEnemyStacksByKey(JSON.parse(raw) as Record<string, TileGarrisonStack>);
-      // #4: 로그인 실시즌은 DB 컬럼(loungeFaction/loungeRole/nextSeasonPreregistered)만 사용, 로컬 스토리지 의존 제거!
-      if (isGuestPreview) {
-        const rawLounge = window.localStorage.getItem(loungeStorageKey);
-        if (rawLounge) setLoungeSelection(JSON.parse(rawLounge) as SeasonLoungeSelection);
-        const rawPreReg = window.localStorage.getItem(preRegStorageKey);
-        if (rawPreReg === "1") setIsNextSeasonPreRegistered(true);
-      }
     } catch {
       // 무시
     }
-  }, [isGuestPreview, loungeStorageKey, preRegStorageKey]);
+  }, []);
 
   // #17: 재접속 시 부재 중 일어난 행군 도착·전투·대열 진행 요약 배너 산출 & 마지막 확인 시각 기록
   useEffect(() => {
     if (typeof window === "undefined") return;
     const seenKey = buildScopedStorageKey({
       baseKey: "posmul_slg_last_seen_ms_v1",
-      isGuestPreview,
+      isGuestPreview: false,
       playerId: snapshot.myPlayer?.id ?? null,
     });
     try {
@@ -564,9 +523,7 @@ export function GameViewportClient({
       if (prevMs && Number.isFinite(prevMs) && Date.now() - prevMs >= 15_000) {
         const summary = computeAwayReconnectSummary({
           reports: snapshot.myBattleReports,
-          serverCommandQueues: isGuestPreview
-            ? undefined
-            : snapshot.serverCommandQueues,
+          serverCommandQueues: snapshot.serverCommandQueues,
           lastSeenMs: prevMs,
         });
         if (summary) setAwaySummary(summary);
@@ -583,11 +540,10 @@ export function GameViewportClient({
       }
     }, 10_000);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isGuestPreview, snapshot.myPlayer?.id]);
+  }, [snapshot.myPlayer?.id]);
 
   // #4 · #6: 로그인 상태에서 서버 스냅샷이 갱신될 때 DB 라운지·사전등록 상태를 동기화
   useEffect(() => {
-    if (isGuestPreview) return;
     const mp = snapshot.myPlayer;
     if (!mp) return;
     if (mp.loungeFaction && mp.loungeRole) {
@@ -602,7 +558,6 @@ export function GameViewportClient({
       setIsNextSeasonPreRegistered(mp.nextSeasonPreregistered);
     }
   }, [
-    isGuestPreview,
     snapshot.myPlayer?.loungeFaction,
     snapshot.myPlayer?.loungeRole,
     snapshot.myPlayer?.starterGeneralCode,
@@ -635,28 +590,20 @@ export function GameViewportClient({
     setZoomCommand({ toggleStrategic: true, nonce: Date.now() });
   };
 
-  const showToast = useCallback(
-    (type: "ok" | "err", text: string) => {
-      const normalized =
-        isGuestPreview && type === "err" && text.includes("로그인이 필요합니다")
-          ? "해당 서버 기능은 로그인 후 이용할 수 있습니다. 게스트 플레이에서는 전투·편성·막사·도로·공성을 로컬에서 플레이하세요."
-          : text;
-      setToast({ type, text: normalized });
-      window.setTimeout(() => setToast((cur) => (cur?.text === normalized ? null : cur)), 3800);
-    },
-    [isGuestPreview]
-  );
+  const showToast = useCallback((type: "ok" | "err", text: string) => {
+    setToast({ type, text });
+    window.setTimeout(() => setToast((cur) => (cur?.text === text ? null : cur)), 3800);
+  }, []);
 
-  // 기둥 C 리팩터링: 외성 행군·점령·성채 공성·전보 로컬 오버레이 + 3초 폴링/Realtime 동기화 훅
+  // 기둥 C 리팩터링: 외성 행군·점령·성채 공성·전보 + 3초 폴링/Realtime 동기화 훅
   const {
     threeLaneLocalOverlayRef,
-    localAutoRoadChainsRef,
     mergeOverlayIntoSnapshot,
     persistThreeLaneOverlay,
     refreshWorld,
   } = useWorldMarch({
     snapshot,
-    isGuestPreview,
+    isGuestPreview: false,
     loopBuiltRoadCount,
     setLoopBuiltRoadCount,
     setSnapshot,
@@ -675,7 +622,7 @@ export function GameViewportClient({
   } = useInnerCastleLand({
     initialSnapshot,
     snapshot,
-    isGuestPreview,
+    isGuestPreview: false,
     isAuth,
     getSeason1Snapshot: useCallback(() => season1SnapshotRef.current, []),
     mergeOverlayIntoSnapshot,
@@ -686,7 +633,7 @@ export function GameViewportClient({
   // P3.6 + Sprint 32: 내성 자원지 오버레이를 먼저 적용한 뒤 loopResourceDelta(직업 시전·성지 공건 등 소모)와 동맹 창고 상한을 반영해 상단 자원바 즉시 차감 보장
   const [quickDevEntering, setQuickDevEntering] = useState(false);
   const handleQuickDevServerEnter = useCallback(async () => {
-    if (isGuestPreview || quickDevEntering) return;
+    if (quickDevEntering) return;
     setQuickDevEntering(true);
     try {
       if (!isAuth) {
@@ -722,16 +669,14 @@ export function GameViewportClient({
     } finally {
       setQuickDevEntering(false);
     }
-  }, [isGuestPreview, quickDevEntering, isAuth, showToast]);
+  }, [quickDevEntering, isAuth, showToast]);
 
   const season1Snapshot = useMemo<WorldSnapshotDto>(() => {
     const base: WorldSnapshotDto = {
       ...snapshot,
       season: {
         ...snapshot.season,
-        speedMultiplier: isGuestPreview
-          ? Math.max(1, snapshot.season.speedMultiplier ?? 1)
-          : resolveEffectiveServerSpeedMultiplier(snapshot.season),
+        speedMultiplier: resolveEffectiveServerSpeedMultiplier(snapshot.season),
       },
       allGenerals: [...filterSeason1ThreeKingdomsGenerals(snapshot.allGenerals)],
       myGenerals: snapshot.myGenerals.filter((pg) =>
@@ -743,11 +688,10 @@ export function GameViewportClient({
     if (!overlaid.myPlayer) return overlaid;
     const effectiveCap = overlaid.myPlayer.storageCap + cityBuffs.storageCapBonus;
     const hasDelta =
-      !isGuestPreview &&
-      (loopResourceDelta.food !== 0 ||
-        loopResourceDelta.wood !== 0 ||
-        loopResourceDelta.iron !== 0 ||
-        loopResourceDelta.stone !== 0);
+      loopResourceDelta.food !== 0 ||
+      loopResourceDelta.wood !== 0 ||
+      loopResourceDelta.iron !== 0 ||
+      loopResourceDelta.stone !== 0;
     if (!hasDelta && cityBuffs.storageCapBonus === 0) return overlaid;
     const baseFood = Math.min(overlaid.myPlayer.storageCap, overlaid.myPlayer.resources.food);
     const baseWood = Math.min(overlaid.myPlayer.storageCap, overlaid.myPlayer.resources.wood);
@@ -767,7 +711,7 @@ export function GameViewportClient({
         },
       },
     };
-  }, [snapshot, isGuestPreview, loopResourceDelta, builtCityBuildings, innerLandLevels, innerLandTypes, innerLandLedger]);
+  }, [snapshot, loopResourceDelta, builtCityBuildings, innerLandLevels, innerLandTypes, innerLandLedger]);
   season1SnapshotRef.current = season1Snapshot;
 
   // 전투 종료 직후 신규 전보 감지 → 1클릭 [전보·리플레이] 플로팅 결과 카드 표시 (9초 자동 닫힘)
@@ -792,7 +736,7 @@ export function GameViewportClient({
   const liveCastleUpgradeCompletingRef = useRef<boolean>(false);
 
   useEffect(() => {
-    if (isGuestPreview || !snapshot.myPlayer?.id) return;
+    if (!snapshot.myPlayer?.id) return;
     try {
       const raw = window.localStorage.getItem(liveCastleUpgStorageKey);
       if (!raw) return;
@@ -803,7 +747,7 @@ export function GameViewportClient({
     } catch {
       // ignore
     }
-  }, [isGuestPreview, liveCastleUpgStorageKey, snapshot.myPlayer?.id]);
+  }, [liveCastleUpgStorageKey, snapshot.myPlayer?.id]);
 
   const persistLiveCastleUpgrade = useCallback(
     (next: ActiveCastleUpgrade | null) => {
@@ -820,7 +764,7 @@ export function GameViewportClient({
 
   // 건설 카운트다운 만료 시 자동 완공 처리
   useEffect(() => {
-    if (isGuestPreview || !liveCastleUpgrade) return;
+    if (!liveCastleUpgrade) return;
     return subscribeSharedClock(() => {
       if (liveCastleUpgradeCompletingRef.current) return;
       if (Date.now() < liveCastleUpgrade.endsAtMs) return;
@@ -849,14 +793,35 @@ export function GameViewportClient({
         }
       })();
     }, 1000);
-  }, [isGuestPreview, liveCastleUpgrade, mergeOverlayIntoSnapshot, persistLiveCastleUpgrade, showToast]);
+  }, [liveCastleUpgrade, mergeOverlayIntoSnapshot, persistLiveCastleUpgrade, showToast]);
 
-  const [localCapturingTiles, setLocalCapturingTiles] = useState<Record<string, TileCaptureProgressEntity>>({});
-  const localCapturingTilesRef = useRef(localCapturingTiles);
-  localCapturingTilesRef.current = localCapturingTiles;
-  const [localFloatingTexts, setLocalFloatingTexts] = useState<
-    ReadonlyArray<ReturnType<typeof guestTickCapturingTiles>["floatingTexts"][number]>
-  >([]);
+  const [localFloatingTexts, setLocalFloatingTexts] = useState<ReadonlyArray<WorldFloatingTextEvent>>([]);
+  const [commandQueueDrafts, setCommandQueueDrafts] = useState<
+    Record<string, ReadonlyArray<SquadQueueCommandItem>>
+  >({});
+  const handleAppendQueueDraft = useCallback(
+    (squadId: string, item: Omit<SquadQueueCommandItem, "id">) => {
+      setCommandQueueDrafts((prev) => {
+        const list = prev[squadId] ?? [];
+        if (list.length >= 5) return prev;
+        const nextItem: SquadQueueCommandItem = {
+          ...item,
+          id: `cmd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        };
+        return { ...prev, [squadId]: [...list, nextItem] };
+      });
+    },
+    []
+  );
+  const handleRemoveQueueDraft = useCallback((squadId: string, index: number) => {
+    setCommandQueueDrafts((prev) => ({
+      ...prev,
+      [squadId]: (prev[squadId] ?? []).filter((_, idx) => idx !== index),
+    }));
+  }, []);
+  const handleClearCommandQueueDrafts = useCallback(() => {
+    setCommandQueueDrafts({});
+  }, []);
   const [activeTerrainTactics, setActiveTerrainTactics] = useState<
     ReadonlyArray<ActiveTerrainTacticState>
   >([]);
@@ -1814,237 +1779,13 @@ export function GameViewportClient({
       setLastPull,
       setLastExpedition,
       showToast,
-      isGuestPreview,
+      isGuestPreview: false,
     });
 
   const { handleSendChat, handleAttackBoss, handleClaimChronicle, handleCreateRally, handleJoinRally, handleRecallSquad, handleRecallAllSquads, handleUpdateQol } =
     useSocialActions({ startTransition, setSnapshot, showToast });
   const s5 = useSprint5Actions({ startTransition, setSnapshot, showToast });
   const s6 = useSprint6Actions({ startTransition, setSnapshot, showToast });
-
-  const loopPersistedState = useMemo<GuestLoopPersistedState>(
-    () => ({
-      loopStep,
-      starterGeneralCode: starterGeneral?.code ?? null,
-      loopStamina,
-      loopTroops,
-      loopTotalBattles,
-      loopTotalLosses,
-      loopBuiltRoadCount,
-      loopDetourRoadSecured,
-      loopInvestment,
-      loopSeenSiege,
-      loopSeenStreak,
-      loopAmbushCleared,
-      loopLastResourceReceipt,
-    }),
-    [
-      loopStep,
-      starterGeneral?.code,
-      loopStamina,
-      loopTroops,
-      loopTotalBattles,
-      loopTotalLosses,
-      loopBuiltRoadCount,
-      loopDetourRoadSecured,
-      loopInvestment,
-      loopSeenSiege,
-      loopSeenStreak,
-      loopAmbushCleared,
-      loopLastResourceReceipt,
-    ]
-  );
-
-  const handleHydrateGuestExtras = useCallback(
-    (extras: {
-      readonly loungeSelection: SeasonLoungeSelection | null;
-      readonly loopState: GuestLoopPersistedState | null;
-    }) => {
-      if (extras.loungeSelection) {
-        setLoungeSelection(extras.loungeSelection);
-      }
-      const ls = extras.loopState;
-      if (ls) {
-        // v1 Core 기둥 A: 세력·역할 선택(PICK_STARTER) 이후 다단계 튜토리얼 오버레이 없이 바로 전장 진입
-        const safeStep: FirstSessionStep =
-          ls.loopStep === "PICK_STARTER" ? "PICK_STARTER" : "COMPLETED";
-        setLoopStep(safeStep);
-        if (ls.starterGeneralCode) {
-          const matched = STARTER_GENERAL_CHOICES.find((c) => c.code === ls.starterGeneralCode) ?? null;
-          if (matched) setStarterGeneral(matched);
-        }
-        setLoopStamina(ls.loopStamina);
-        setLoopTroops(ls.loopTroops);
-        setLoopTotalBattles(ls.loopTotalBattles);
-        setLoopTotalLosses(ls.loopTotalLosses);
-        setLoopBuiltRoadCount(ls.loopBuiltRoadCount);
-        setLoopDetourRoadSecured(ls.loopDetourRoadSecured);
-        setLoopInvestment(ls.loopInvestment);
-        setLoopSeenSiege(ls.loopSeenSiege);
-        setLoopSeenStreak(ls.loopSeenStreak);
-        setLoopAmbushCleared(ls.loopAmbushCleared);
-        setLoopLastResourceReceipt(ls.loopLastResourceReceipt);
-      }
-    },
-    []
-  );
-
-  const handleResetGuestExtras = useCallback(() => {
-    if (loopTimerRef.current !== null) {
-      window.clearTimeout(loopTimerRef.current);
-      loopTimerRef.current = null;
-    }
-    setLoungeSelection(null);
-    setStarterGeneral(null);
-    setLoopStep("PICK_STARTER");
-    setLoopStamina(PLAYER_LOOP_NUMBERS.MAX_STAMINA);
-    setLoopTroops(PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER);
-    setLoopBattleSummary(null);
-    setLoopPhaseEndsAtMs(null);
-    setLoopDefeatReturnEndsAtMs(null);
-    setLoopInvestment(null);
-    setLoopTotalBattles(0);
-    setLoopTotalLosses(0);
-    setLoopBuiltRoadCount(0);
-    setLoopDetourRoadSecured(false);
-    setLoopResourceDelta({ food: 0, wood: 0, iron: 0, stone: 0 });
-    setLoopLastResourceReceipt(null);
-    setLoopOneTickFeedback(null);
-    setLoopAmbushCleared(false);
-    setLoopPrepCompletedReady(false);
-    setLoopSelectedRoad(null);
-    setLoopSelectedEscort(null);
-    setLoopSeenSiege(false);
-    setLoopSeenStreak(false);
-    setIsNextSeasonPreRegistered(false);
-    setEnemyStacksByKey({});
-    setExtraInWorldStreaks([]);
-    setLiveMarchArrows([]);
-    setLiveClashBursts([]);
-    setSelectedCoord(null);
-    try {
-      window.localStorage.removeItem(SLG_MILESTONES_STORAGE_KEY);
-    } catch {
-      // 무시
-    }
-    setMilestoneResetNonce((n) => n + 1);
-  }, []);
-
-  const handleGuestBattleResolvedEvents = useCallback(
-    (events: ReadonlyArray<GuestBattleResolvedEvent>) => {
-      const now = Date.now();
-      for (const ev of events) {
-        soundEngine.playSwordClash();
-        if (ev.outcome === "VICTORY") {
-          soundEngine.playFanfare(ev.isMusou || Boolean(ev.cityCapturedName));
-        }
-
-        // 교전 타일 위 실시간 쌍검 불꽃 & 손실/연참 텍스트
-        setLiveClashBursts((prev) => [
-          ...prev.filter((c) => c.endMs > now),
-          {
-            id: `guest-clash-${ev.report.id}`,
-            q: ev.targetQ,
-            r: ev.targetR,
-            startMs: now,
-            endMs: now + 1500,
-            damageText:
-              ev.outcome === "VICTORY"
-                ? `승리! -${ev.report.attackerLosses}`
-                : `패배 -${ev.report.attackerLosses}`,
-            streakText: ev.isMusou
-              ? "👑 천하무쌍(天下無雙)!!"
-              : ev.streakCount >= 3
-                ? `🔥 ${ev.streakCount}연참! 일기당천!!`
-                : ev.cityCapturedName
-                  ? `🏯 ${ev.cityCapturedName} 함락!`
-                  : ev.outcome === "VICTORY"
-                    ? "⚔️ 점령 승리!"
-                    : "↩ 산개 귀환!",
-            isMusou: ev.isMusou || ev.streakCount >= 3,
-          },
-        ]);
-
-        // B-5: 패배 시 산개 귀환 화살표 연출
-        if (ev.scatterReturnOrigin && ev.scatterReturnTarget) {
-          setLiveMarchArrows((prev) => [
-            ...prev.filter((e) => e.endMs > now),
-            {
-              id: `guest-scatter-${ev.report.id}`,
-              kind: "ENEMY_RETREAT",
-              originQ: ev.scatterReturnOrigin!.q,
-              originR: ev.scatterReturnOrigin!.r,
-              targetQ: ev.scatterReturnTarget!.q,
-              targetR: ev.scatterReturnTarget!.r,
-              startMs: now,
-              endMs: now + Math.min(ev.scatterReturnSec * 1000, 6500),
-              commanderName: ev.commanderName,
-              portraitUrl: ev.commanderPortraitUrl,
-              badgeText: `↩ 산개 귀환 (${ev.scatterReturnSec}초)`,
-            },
-          ]);
-        }
-
-        // B-8 + 23차 #9 · #10 · #17 + 24차 #9 PMP 훅 출처 기록 (TILE_OCCUPY / CITY_SIEGE)
-        if (ev.report.cityId || ev.cityCapturedName) {
-          recordPmpHookSource(
-            "CITY_SIEGE",
-            `${ev.cityCapturedName ? `${ev.cityCapturedName} 공성 함락` : `성채 (${ev.targetQ},${ev.targetR}) 공성 참여`}`
-          );
-        } else if (ev.outcome === "VICTORY") {
-          recordPmpHookSource("TILE_OCCUPY", `영지 (${ev.targetQ},${ev.targetR}) 점령 승리`);
-        }
-        if (ev.cityCapturedName || ev.rangedFinalTickBlocked) {
-          soundEngine.playSiegeImpact(Boolean(ev.cityCapturedName));
-        }
-        if (ev.shutdownByName && (ev.shutdownStreakCount ?? 0) >= 3) {
-          soundEngine.playShutdownReverse();
-          setExtraInWorldStreaks([
-            {
-              id: `guest-shutdown-${ev.report.id}`,
-              q: ev.targetQ,
-              r: ev.targetR,
-              startMs: now,
-              endMs: now + 3400,
-              streakCount: ev.shutdownStreakCount ?? 3,
-              playerNickname: ev.commanderName,
-              portraitUrl: ev.commanderPortraitUrl,
-              skinId: siegeArena.killStreakSkin,
-              kind: "SHUTDOWN",
-              stoppedByNickname: ev.shutdownByName,
-              stoppedStreakCount: ev.shutdownStreakCount ?? 3,
-            },
-          ]);
-        } else if (ev.streakCount >= 3 || ev.isMusou) {
-          soundEngine.playKillStreak(ev.streakCount, ev.isMusou);
-          setExtraInWorldStreaks([
-            {
-              id: `guest-real-streak-${ev.report.id}`,
-              q: ev.targetQ,
-              r: ev.targetR,
-              startMs: now,
-              endMs: now + (ev.isMusou ? 3200 : 2200),
-              streakCount: Math.max(3, ev.streakCount),
-              meritEarned: ev.streakMerit,
-              isMusou: ev.isMusou,
-              playerNickname: ev.commanderName,
-              portraitUrl: ev.commanderPortraitUrl,
-              skinId: "DEFAULT_FLAME",
-              tauntMessage:
-                ev.streakCount >= 5 ? "연전연승! 내 앞을 막을 자 누구냐!" : undefined,
-            },
-          ]);
-          const cleanupId = window.setTimeout(() => {
-            setExtraInWorldStreaks([]);
-          }, 3300);
-          actionTimersRef.current.push(cleanupId);
-        }
-
-        showToast(ev.rangedFinalTickBlocked ? "err" : "ok", ev.summaryToast);
-      }
-    },
-    [showToast]
-  );
 
   const seasonPhaseSummary = useMemo(() => {
     const elapsedSec = computeDisplay72hElapsedSeconds({
@@ -2102,29 +1843,7 @@ export function GameViewportClient({
     [season3DayElapsedHours, coreSiegeState.capturedBySide]
   );
 
-  const guestPlay = useGuestPlayMode({
-    isGuestPreview,
-    currentSeasonDay: seasonPhaseSummary.currentDay,
-    initialSnapshot,
-    snapshot,
-    setSnapshot,
-    loungeSelection,
-    onUpdateLoungeSelection: (nextSel) => {
-      setLoungeSelection(nextSel);
-      try {
-        window.localStorage.setItem(loungeStorageKey, JSON.stringify(nextSel));
-      } catch {
-        // 무시
-      }
-    },
-    loopPersistedState,
-    onHydrateGuestExtras: handleHydrateGuestExtras,
-    onResetExtras: handleResetGuestExtras,
-    onBattleResolvedEvents: handleGuestBattleResolvedEvents,
-    showToast,
-    overrideHomeCoord: relocationState.homeCoord,
-    devTestOptions,
-  });
+
 
   const playersById = useMemo(() => new Map(snapshot.players.map((p) => [p.id, p])), [snapshot.players]);
   const tileMap = useMemo(() => new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t])), [snapshot.tiles]);
@@ -2204,15 +1923,11 @@ export function GameViewportClient({
     setLoopTotalLosses((prev) => prev + lossRes.losses);
 
     if (outcome === "VICTORY") {
-      if (isGuestPreview) {
-        guestPlay.syncLoopResourceDelta({ food: 1200, wood: 1200 });
-      } else {
-        setLoopResourceDelta((prev) => ({
-          ...prev,
-          food: prev.food + 1200,
-          wood: prev.wood + 1200,
-        }));
-      }
+      setLoopResourceDelta((prev) => ({
+        ...prev,
+        food: prev.food + 1200,
+        wood: prev.wood + 1200,
+      }));
       setLoopLastResourceReceipt("첫 전투 승리 보상: 식량 +1,200 · 목재 +1,200");
     }
 
@@ -2361,7 +2076,6 @@ export function GameViewportClient({
         if (!loopDetourRoadSecured) {
           setLoopDetourRoadSecured(true);
           setLoopBuiltRoadCount((prev) => prev + 2);
-          if (isGuestPreview) guestPlay.syncLoopRoadBuild(2);
           setLoopMidDecisionNote("측면 우회 도로 2칸 사전 확보 완료 (상단 도로 +2 반영 · 예상 손실 -20%)");
           showToast("ok", "🛣️ 측면 우회 도로 2칸 확보 완료! 상단 헤더 도로 수치가 +2 반영되었습니다.");
         } else {
@@ -2387,21 +2101,13 @@ export function GameViewportClient({
       setLoopInvestment(choice);
       if (choice === "RECRUIT_BOOST") {
         setLoopTroops((prev) => Math.min(1150, prev + 200));
-        if (isGuestPreview) {
-          guestPlay.syncLoopResourceDelta({ food: -600, wood: -400 });
-        } else {
-          setLoopResourceDelta((prev) => ({ ...prev, food: prev.food - 600, wood: prev.wood - 400 }));
-        }
+        setLoopResourceDelta((prev) => ({ ...prev, food: prev.food - 600, wood: prev.wood - 400 }));
         setLoopLastResourceReceipt("즉시 징병 증강 소비: 식량 -600 · 목재 -400");
         showToast("ok", "⚔️ [즉시 징병 증강] 선택! 병력 +200 보충 (식량 -600 · 목재 -400).");
       } else {
         setLoopStamina(PLAYER_LOOP_NUMBERS.MAX_STAMINA);
         setLoopTroops(PLAYER_LOOP_NUMBERS.MAIN_SQUAD_POWER);
-        if (isGuestPreview) {
-          guestPlay.syncLoopResourceDelta({ wood: -700, stone: -500 });
-        } else {
-          setLoopResourceDelta((prev) => ({ ...prev, wood: prev.wood - 700, stone: prev.stone - 500 }));
-        }
+        setLoopResourceDelta((prev) => ({ ...prev, wood: prev.wood - 700, stone: prev.stone - 500 }));
         setLoopLastResourceReceipt("전방 막사 건설 소비: 목재 -700 · 석재 -500");
         showToast("ok", "⛺ [전방 막사 전진 건설] 선택! 전선 거리 6→2타일 단축 (목재 -700 · 석재 -500).");
       }
@@ -2471,20 +2177,12 @@ export function GameViewportClient({
       // B-12: 정비 대기 실제 적용 (즉시 적용 금지! 표시된 시간만큼 실제 카운트다운 대기 + 대기 중 결정 제시)
       const now = Date.now();
       const waitSec = Math.max(5, plan.effectiveFullPrepSeconds);
-      if (isGuestPreview) {
-        guestPlay.syncLoopResourceDelta({
-          food: -plan.refillFoodCost,
-          wood: -plan.refillWoodCost,
-          iron: -plan.refillIronCost,
-        });
-      } else {
-        setLoopResourceDelta((prev) => ({
-          ...prev,
-          food: prev.food - plan.refillFoodCost,
-          wood: prev.wood - plan.refillWoodCost,
-          iron: prev.iron - plan.refillIronCost,
-        }));
-      }
+      setLoopResourceDelta((prev) => ({
+        ...prev,
+        food: prev.food - plan.refillFoodCost,
+        wood: prev.wood - plan.refillWoodCost,
+        iron: prev.iron - plan.refillIronCost,
+      }));
       setLoopLastResourceReceipt(
         `패배 예비병 보충 소비: 식량 -${plan.refillFoodCost} · 목재 -${plan.refillWoodCost} · 철광 -${plan.refillIronCost}`
       );
@@ -2568,13 +2266,10 @@ export function GameViewportClient({
     const pgById = new Map(snapshot.myGenerals.map((pg) => [pg.id, pg]));
     const generalByCode = new Map(snapshot.allGenerals.map((g) => [g.code, g]));
     // A-1 단일 출처: classifySquadDeployments에서 state === "GARRISONED"인 부대만 지도 주둔 표시!
-    const expSet = guestPlay.activeExpedition
-      ? new Set([guestPlay.activeExpedition.squadId])
-      : new Set<string>();
     const deployment = classifySquadDeployments({
       squads: snapshot.mySquads,
       activeMarches: snapshot.activeMarches,
-      activeExpeditionSquadIds: expSet,
+      activeExpeditionSquadIds: new Set<string>(),
       nowMs: ambientNowMs,
     });
     const friendlyMarkers: GarrisonedSquadMarker[] = deployment.rows
@@ -2617,29 +2312,7 @@ export function GameViewportClient({
       .filter((m): m is NonNullable<typeof m> => Boolean(m));
 
     return [...friendlyMarkers, ...enemyMarkers];
-  }, [snapshot.mySquads, snapshot.activeMarches, snapshot.myGenerals, snapshot.allGenerals, enemyStacksByKey, guestPlay.activeExpedition, ambientNowMs]);
-
-  // C-9: 시즌 종료 도달 시 달성했으나 미수령한 이벤트 보상 자동 수령!
-  useEffect(() => {
-    if (isGuestPreview && seasonPhaseSummary.isSeasonEnded) {
-      guestPlay.handleAutoClaimSeasonEndEvents();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isGuestPreview, seasonPhaseSummary.isSeasonEnded]);
-
-  // C-12 단일 출처: 게스트 제1군 주장 체력 변동(행군·전투·탐방·회복)을 loopStamina와 동기화!
-  const leadSquadCommanderStamina = useMemo(() => {
-    const firstSq = snapshot.mySquads[0];
-    if (!firstSq?.commanderPgId) return null;
-    const cmd = snapshot.myGenerals.find((pg) => pg.id === firstSq.commanderPgId);
-    return cmd ? cmd.stamina : null;
-  }, [snapshot.mySquads, snapshot.myGenerals]);
-
-  useEffect(() => {
-    if (isGuestPreview && leadSquadCommanderStamina !== null && leadSquadCommanderStamina !== loopStamina) {
-      setLoopStamina(leadSquadCommanderStamina);
-    }
-  }, [isGuestPreview, leadSquadCommanderStamina, loopStamina]);
+  }, [snapshot.mySquads, snapshot.activeMarches, snapshot.myGenerals, snapshot.allGenerals, enemyStacksByKey, ambientNowMs]);
 
   const { territoryCount: ownedTileCount, roadCount } = useMemo(
     () => countOwnedTilesAndRoads(snapshot.tiles, snapshot.myPlayer?.id),
@@ -3018,13 +2691,9 @@ export function GameViewportClient({
     });
   }, [showToast]);
 
-  // 게스트·로그인 공통 원클릭 스마트 만충 (예비병 → 부상병 치료 → 부족분 즉시 징병 1회 처리)
+  // 실서버 단일 원클릭 스마트 만충 (예비병 → 부족분 즉시 징병 → 부대 배치)
   const handleUnifiedSmartRefillSquad = useCallback(
     (squadId: string) => {
-      if (isGuestPreview) {
-        guestPlay.handleQuickRefillSquad(squadId);
-        return;
-      }
       const player = snapshot.myPlayer;
       const squad = snapshot.mySquads.find((s) => s.id === squadId);
       if (!player || !squad) return;
@@ -3054,14 +2723,10 @@ export function GameViewportClient({
         () => soundEngine.playConscriptDone()
       );
     },
-    [isGuestPreview, guestPlay, snapshot.myPlayer, snapshot.mySquads, runAction, showToast]
+    [snapshot.myPlayer, snapshot.mySquads, runAction, showToast]
   );
 
   const handleUnifiedRefillAllSquads = useCallback(() => {
-    if (isGuestPreview) {
-      guestPlay.handleRefillAllSquads();
-      return;
-    }
     const player = snapshot.myPlayer;
     if (!player) return;
     const idleNeedSquads = snapshot.mySquads
@@ -3095,9 +2760,9 @@ export function GameViewportClient({
       `⚡ 전 부대(${idleNeedSquads.length}개) 일괄 만충 완료!`,
       () => soundEngine.playConscriptDone()
     );
-  }, [isGuestPreview, guestPlay, snapshot.myPlayer, snapshot.mySquads, runAction, showToast]);
+  }, [snapshot, runAction, showToast]);
 
-  // 게스트·로그인(익명) 공통: 3라인 120×120 좌표(서버 40×40 DB 범위 밖) 포함 모든 점령·행군을 끊김 없이 실행
+  // 실서버 단일 출진 엔진 (guest-* 로컬 우회 제거)
   const dispatchUnifiedMarch = useCallback(
     (
       squadId: string,
@@ -3106,115 +2771,9 @@ export function GameViewportClient({
       autoReturn: boolean | undefined,
       successMsg: string,
       onSuccess?: () => void,
-      onRoadOverride?: boolean,
-      routeMeta?: { readonly distanceTiles: number; readonly routeLabel: string; readonly requiredStamina: number }
+      _onRoadOverride?: boolean,
+      _routeMeta?: { readonly distanceTiles: number; readonly routeLabel: string; readonly requiredStamina: number }
     ) => {
-      const marchCtx = resolveThreeLaneMarchContext(q, r);
-      if (isGuestPreview) {
-        guestPlay.handleDispatchMarch(
-          squadId,
-          q,
-          r,
-          autoReturn,
-          onSuccess,
-          onRoadOverride,
-          routeMeta,
-          marchCtx,
-          autoRefillOnDispatch
-        );
-        return;
-      }
-      const mapSize = snapshot.season.mapSize || 40;
-      const isOutOfDbGrid = q < 0 || q >= mapSize || r < 0 || r >= mapSize || !snapshotTileByKey.has(`${q},${r}`);
-      if (isOutOfDbGrid) {
-        delete localAutoRoadChainsRef.current[squadId];
-        let workingSnapshot = snapshot;
-        if (autoRefillOnDispatch) {
-          const refillRes = guestSmartRefillSquad(workingSnapshot, squadId);
-          if (refillRes.ok && refillRes.preview.totalAdded > 0) {
-            workingSnapshot = refillRes.snapshot;
-          }
-        }
-        const roadPlan = planSequentialAutoRoadSteps({
-          snapshot: workingSnapshot,
-          targetQ: q,
-          targetR: r,
-          extraAllTiles: marchCtx.extraAllTiles,
-          capturingTiles: localCapturingTilesRef.current,
-          overrideHomeCoord: relocationState.homeCoord,
-          maxRoadSteps: 12,
-        });
-        if (!roadPlan.reachable || roadPlan.steps.length === 0) {
-          showToast(
-            "err",
-            `(${q}, ${r})까지 연결 가능한 자동 도로 경로가 없습니다. (산맥·강·타인 영지 우회 또는 12칸 이내 확인)`
-          );
-          return;
-        }
-        const isMultiStep = roadPlan.steps.length > 1;
-        const firstStep = roadPlan.steps[0]!;
-        const firstCtx = isMultiStep
-          ? resolveThreeLaneMarchContext(firstStep.q, firstStep.r)
-          : marchCtx;
-        const res = guestDispatchMarch(workingSnapshot, {
-          squadId,
-          targetQ: firstStep.q,
-          targetR: firstStep.r,
-          autoReturn: isMultiStep ? false : autoReturn,
-          onRoadOverride: isMultiStep ? false : onRoadOverride,
-          effectiveDistanceTiles: isMultiStep ? undefined : routeMeta?.distanceTiles,
-          routeLabel: isMultiStep
-            ? `자동도로 1/${roadPlan.steps.length} → (${q},${r})`
-            : routeMeta?.routeLabel,
-          enforceAdjacencyRule: true,
-          allowAutoSteppingRoad: false,
-          capturingTiles: localCapturingTilesRef.current,
-          overrideHomeCoord: relocationState.homeCoord,
-          fallbackTile: firstCtx.fallbackTile,
-          extraAllTiles: firstCtx.extraAllTiles,
-          ignoreStaminaCost: devTestOptionsRef.current.infiniteStamina,
-          marchSpeedMultiplierOverride: devTestOptionsRef.current.marchSpeedMultiplier,
-        });
-        if (res.ok) {
-          const overlay = threeLaneLocalOverlayRef.current;
-          const targetTileAfter = res.snapshot.tiles.find(
-            (t) => t.q === firstStep.q && t.r === firstStep.r
-          );
-          if (targetTileAfter) {
-            overlay.tilesByKey[`${firstStep.q},${firstStep.r}`] = targetTileAfter;
-            persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer?.id);
-          }
-          overlay.marches = [...overlay.marches.filter((m) => m.id !== res.march.id), res.march];
-          overlay.marchingSquadIds.add(squadId);
-          overlay.squadAutoReturnById[squadId] = isMultiStep ? false : (autoReturn ?? true);
-          if (isMultiStep) {
-            localAutoRoadChainsRef.current[squadId] = {
-              remainingSteps: roadPlan.steps.slice(1),
-              finalAutoReturn: Boolean(autoReturn),
-              finalTarget: { q, r },
-              totalSteps: roadPlan.steps.length,
-              completedSteps: 0,
-            };
-          }
-          setSnapshot(res.snapshot);
-          soundEngine.playWarDrum();
-          onSuccess?.();
-          if (isMultiStep) {
-            showToast(
-              "ok",
-              `🛣️ (${q}, ${r}) 자동 도로 개척 개시! 총 ${roadPlan.steps.length}칸 중 1/${roadPlan.steps.length} (${firstStep.q}, ${firstStep.r}) 출진 · 도착 ${res.durationSec}초 (점령 후 저레벨 토지부터 도로 자동 전환)`
-            );
-          } else {
-            showToast(
-              "ok",
-              `⚔️ (${q}, ${r}) 출진 개시! 도착까지 ${res.durationSec}초 (체력 -${res.staminaSpent})`
-            );
-          }
-        } else {
-          showToast("err", res.error);
-        }
-        return;
-      }
       setIsDispatchingMarch(true);
       void dispatchMarchAction({ squadId, targetQ: q, targetR: r, autoReturn })
         .then((res) => {
@@ -3234,327 +2793,8 @@ export function GameViewportClient({
           setIsDispatchingMarch(false);
         });
     },
-    [
-      isGuestPreview,
-      guestPlay,
-      resolveThreeLaneMarchContext,
-      snapshot,
-      snapshotTileByKey,
-      relocationState.homeCoord,
-      runAction,
-      showToast,
-    ]
+    [showToast]
   );
-
-  const handleAbortLocalTileCapture = useCallback(
-    (tileKey: string) => {
-      const abortedCap = localCapturingTilesRef.current[tileKey];
-      if (abortedCap) {
-        delete localAutoRoadChainsRef.current[abortedCap.squadId];
-      }
-      const res = guestAbortTileCapture({
-        snapshot,
-        capturingTiles: localCapturingTilesRef.current,
-        tileKey,
-        overrideHomeCoord: relocationState.homeCoord,
-        nowMs: Date.now(),
-      });
-      if (!res.ok) {
-        showToast("err", res.message);
-        return;
-      }
-      const overlay = threeLaneLocalOverlayRef.current;
-      const remainingLocalMarches = res.snapshot.activeMarches.filter((m) => m.id.startsWith("guest-"));
-      overlay.marches = remainingLocalMarches;
-      overlay.marchingSquadIds = new Set(remainingLocalMarches.map((m) => m.squadId));
-      const nextCapCoords: Record<string, { readonly q: number; readonly r: number }> = {};
-      for (const cap of Object.values(res.capturingTiles)) {
-        nextCapCoords[cap.squadId] = { q: cap.q, r: cap.r };
-      }
-      overlay.capturingSquadCoords = nextCapCoords;
-      localCapturingTilesRef.current = res.capturingTiles;
-      setLocalCapturingTiles(res.capturingTiles);
-      setSnapshot(res.snapshot);
-      showToast("ok", res.message);
-    },
-    [snapshot, relocationState.homeCoord, showToast]
-  );
-
-  // 로그인/익명 세션에서 3라인 확장 좌표로 출진한 모든 로컬 행군(출진·쌍검 교전·타일 점령 타이머·귀환) 정통 SLG 실시간 정산
-  const hasLocalThreeLaneActivity =
-    !isGuestPreview &&
-    (snapshot.activeMarches.some((m) => m.id.startsWith("guest-")) ||
-      Object.keys(localCapturingTiles).length > 0);
-  useEffect(() => {
-    if (!hasLocalThreeLaneActivity) return;
-    return subscribeSharedClock(() => {
-      const nowMs = Date.now();
-      setSnapshot((prev) => {
-        const hasLocalMarches = prev.activeMarches.some((m) => m.id.startsWith("guest-"));
-        let workingCapturing = localCapturingTilesRef.current;
-        const hasCapturing = Object.keys(workingCapturing).length > 0;
-        if (!hasLocalMarches && !hasCapturing) return prev;
-
-        let workingSnapshot = prev;
-        let changed = false;
-        const newFloatTexts: Array<ReturnType<typeof guestTickCapturingTiles>["floatingTexts"][number]> = [];
-        const mergedTilePatches: Record<string, Partial<WorldSnapshotDto["tiles"][number]>> = {};
-        const mergedCityPatches: Record<string, { readonly currentDurability: number; readonly garrisonPower: number; readonly ownerPlayerId?: string | null; readonly status?: WorldSnapshotDto["cities"][number]["status"]; readonly occupiedAt?: string | null }> = {};
-
-        if (hasLocalMarches) {
-          const resolved = guestResolveArrivedMarches({
-            snapshot: workingSnapshot,
-            tilePatches: {},
-            cityPatches: {},
-            squadStreaks: {},
-            capturingTiles: workingCapturing,
-            enableClashAndCapturePhases: true,
-            overrideHomeCoord: relocationState.homeCoord,
-            instantCapture: devTestOptionsRef.current.instantCapture,
-            nowMs,
-          });
-          if (resolved.changed) {
-            changed = true;
-            workingSnapshot = resolved.snapshot;
-            workingCapturing = resolved.capturingTiles;
-            Object.assign(mergedTilePatches, resolved.tilePatches);
-            for (const [cityId, patch] of Object.entries(resolved.cityPatches)) {
-              const updatedCity = workingSnapshot.cities.find((c) => c.id === cityId);
-              mergedCityPatches[cityId] = {
-                currentDurability: patch.currentDurability ?? updatedCity?.currentDurability ?? 0,
-                garrisonPower: patch.garrisonPower ?? updatedCity?.garrisonPower ?? 0,
-                ...(patch.ownerPlayerId !== undefined ? { ownerPlayerId: patch.ownerPlayerId } : {}),
-                ...(patch.status !== undefined ? { status: patch.status } : {}),
-                ...(patch.occupiedAt !== undefined ? { occupiedAt: patch.occupiedAt } : {}),
-              };
-            }
-            if (resolved.floatingTexts.length > 0) newFloatTexts.push(...resolved.floatingTexts);
-            for (const alert of resolved.battleStartedAlerts) {
-              soundEngine.playSwordClash();
-              showToast("ok", alert.text);
-            }
-            for (const ev of resolved.events) {
-              if (ev.outcome === "VICTORY") {
-                soundEngine.playFanfare(false);
-                showToast("ok", ev.summaryToast || `🚩 (${ev.targetQ}, ${ev.targetR}) 수비군 격파! 점령을 시작합니다.`);
-              } else {
-                delete localAutoRoadChainsRef.current[ev.squadId];
-                soundEngine.playSwordClash();
-                showToast("err", ev.summaryToast || `⚔️ (${ev.targetQ}, ${ev.targetR}) 교전 패배 — 부대가 복귀합니다.`);
-              }
-            }
-          }
-        }
-
-        if (Object.keys(workingCapturing).length > 0) {
-          const prevCapturingBySquad = new Map<string, string>();
-          for (const [tk, cap] of Object.entries(workingCapturing)) {
-            prevCapturingBySquad.set(cap.squadId, tk);
-          }
-          const capTick = guestTickCapturingTiles({
-            snapshot: workingSnapshot,
-            tilePatches: {},
-            squadStreaks: {},
-            capturingTiles: workingCapturing,
-            overrideHomeCoord: relocationState.homeCoord,
-            nowMs,
-          });
-          if (capTick.changed) {
-            changed = true;
-            workingSnapshot = capTick.snapshot;
-            workingCapturing = capTick.capturingTiles;
-            Object.assign(mergedTilePatches, capTick.tilePatches);
-            if (capTick.floatingTexts.length > 0) newFloatTexts.push(...capTick.floatingTexts);
-            if (capTick.clashStarted) {
-              soundEngine.playSwordClash();
-              soundEngine.playWarDrum();
-            }
-            if (capTick.captureCompletedCount > 0) {
-              soundEngine.playFanfare(false);
-            }
-            for (const n of capTick.notifications) {
-              showToast(n.type, n.text);
-            }
-            if (capTick.captureCompletedCount > 0) {
-              const stillCapturingSquadIds = new Set(
-                Object.values(workingCapturing).map((c) => c.squadId)
-              );
-              for (const [sqId, completedKey] of prevCapturingBySquad.entries()) {
-                if (stillCapturingSquadIds.has(sqId)) continue;
-                const chain = localAutoRoadChainsRef.current[sqId];
-                if (!chain) continue;
-                const sq = workingSnapshot.mySquads.find((s) => s.id === sqId);
-                if (!sq || sq.status !== "GARRISONED") {
-                  delete localAutoRoadChainsRef.current[sqId];
-                  continue;
-                }
-                chain.completedSteps += 1;
-                const excludeKeys = new Set<string>(Object.keys(workingCapturing));
-                excludeKeys.add(`${chain.finalTarget.q},${chain.finalTarget.r}`);
-                const finalTargetCtx = resolveThreeLaneMarchContextRef.current(
-                  chain.finalTarget.q,
-                  chain.finalTarget.r
-                );
-                const finalTargetLevel =
-                  finalTargetCtx.fallbackTile?.resourceLevel ??
-                  workingSnapshot.tiles.find(
-                    (t) => t.q === chain.finalTarget.q && t.r === chain.finalTarget.r
-                  )?.resourceLevel ??
-                  0;
-                const conv = convertLowestLevelTileToRoad({
-                  snapshot: workingSnapshot,
-                  excludeKeys,
-                  preferredKey: completedKey,
-                  overrideHomeCoord: relocationState.homeCoord,
-                  onlyWhenCapFullOrLowerThanLevel: finalTargetLevel,
-                });
-                if (conv.converted) {
-                  workingSnapshot = conv.snapshot;
-                  mergedTilePatches[conv.tileKey] = {
-                    ...(mergedTilePatches[conv.tileKey] ?? {}),
-                    ...conv.patch,
-                  };
-                  showToast("ok", conv.message);
-                }
-                if (chain.remainingSteps.length > 0) {
-                  const nextStep = chain.remainingSteps[0]!;
-                  const isLastStep = chain.remainingSteps.length === 1;
-                  const nextCtx = resolveThreeLaneMarchContextRef.current(nextStep.q, nextStep.r);
-                  const nextRes = guestDispatchMarch(workingSnapshot, {
-                    squadId: sqId,
-                    targetQ: nextStep.q,
-                    targetR: nextStep.r,
-                    autoReturn: isLastStep ? chain.finalAutoReturn : false,
-                    enforceAdjacencyRule: true,
-                    allowAutoSteppingRoad: false,
-                    capturingTiles: workingCapturing,
-                    overrideHomeCoord: relocationState.homeCoord,
-                    routeLabel: `자동도로 ${chain.completedSteps + 1}/${chain.totalSteps} → (${chain.finalTarget.q},${chain.finalTarget.r})`,
-                    fallbackTile: nextCtx.fallbackTile,
-                    extraAllTiles: nextCtx.extraAllTiles,
-                    ignoreStaminaCost: devTestOptionsRef.current.infiniteStamina,
-                    marchSpeedMultiplierOverride: devTestOptionsRef.current.marchSpeedMultiplier,
-                    nowMs,
-                  });
-                  if (nextRes.ok) {
-                    workingSnapshot = nextRes.snapshot;
-                    const stepTileAfter = nextRes.snapshot.tiles.find(
-                      (t) => t.q === nextStep.q && t.r === nextStep.r
-                    );
-                    if (stepTileAfter) {
-                      mergedTilePatches[`${nextStep.q},${nextStep.r}`] = stepTileAfter;
-                    }
-                    threeLaneLocalOverlayRef.current.squadAutoReturnById[sqId] = isLastStep
-                      ? chain.finalAutoReturn
-                      : false;
-                    chain.remainingSteps = chain.remainingSteps.slice(1);
-                    if (chain.remainingSteps.length === 0) {
-                      delete localAutoRoadChainsRef.current[sqId];
-                    }
-                    soundEngine.playWarDrum();
-                    showToast(
-                      "ok",
-                      `🛣️ 자동 도로 연결 ${chain.completedSteps + 1}/${chain.totalSteps}: (${nextStep.q}, ${nextStep.r}) 출진! (도착 ${nextRes.durationSec}초)`
-                    );
-                  } else {
-                    delete localAutoRoadChainsRef.current[sqId];
-                    showToast(
-                      "err",
-                      `🛣️ 자동 도로 연결 중단 (${nextStep.q}, ${nextStep.r}): ${nextRes.error}`
-                    );
-                  }
-                } else {
-                  delete localAutoRoadChainsRef.current[sqId];
-                }
-              }
-            }
-          }
-        }
-
-        if (!changed) return prev;
-
-        const overlay = threeLaneLocalOverlayRef.current;
-        const remainingLocalMarches = workingSnapshot.activeMarches.filter((m) =>
-          m.id.startsWith("guest-")
-        );
-        overlay.marches = remainingLocalMarches;
-        overlay.marchingSquadIds = new Set(remainingLocalMarches.map((m) => m.squadId));
-        for (const sq of workingSnapshot.mySquads) {
-          overlay.squadTroopsById[sq.id] = sq.troopsCount;
-        }
-        for (const g of workingSnapshot.myGenerals) {
-          const prevProg = overlay.generalProgressById[g.id];
-          if (!prevProg || g.level > prevProg.level || (g.level === prevProg.level && g.exp >= prevProg.exp)) {
-            overlay.generalProgressById[g.id] = { level: g.level, exp: g.exp };
-          }
-        }
-        if (workingSnapshot.myBattleReports.length > 0) {
-          const seenIds = new Set<string>();
-          const mergedLocalReports: WorldSnapshotDto["myBattleReports"] = [];
-          for (const rep of [...workingSnapshot.myBattleReports, ...overlay.battleReports]) {
-            if (seenIds.has(rep.id)) continue;
-            seenIds.add(rep.id);
-            mergedLocalReports.push(rep);
-            if (mergedLocalReports.length >= 30) break;
-          }
-          overlay.battleReports = mergedLocalReports;
-        }
-        const nextCapCoords: Record<string, { readonly q: number; readonly r: number }> = {};
-        for (const cap of Object.values(workingCapturing)) {
-          nextCapCoords[cap.squadId] = { q: cap.q, r: cap.r };
-        }
-        overlay.capturingSquadCoords = nextCapCoords;
-        for (const [tk, patch] of Object.entries(mergedTilePatches)) {
-          const updatedTile = workingSnapshot.tiles.find((t) => `${t.q},${t.r}` === tk);
-          if (updatedTile) overlay.tilesByKey[tk] = { ...updatedTile, ...patch };
-        }
-        for (const [cityId, patch] of Object.entries(mergedCityPatches)) {
-          overlay.citiesById[cityId] = patch;
-        }
-        persistThreeLaneOverlay(workingSnapshot.season.id, workingSnapshot.myPlayer?.id);
-
-        localCapturingTilesRef.current = workingCapturing;
-        setLocalCapturingTiles(workingCapturing);
-        if (newFloatTexts.length > 0) {
-          setLocalFloatingTexts((curr) => [...curr.filter((ft) => ft.endMs > nowMs), ...newFloatTexts]);
-        }
-        // 로그인 세션의 자원·금화는 서버 DB 스냅샷을 단일 출처로 유지해 로컬 틱 직후 50,000 점프·롤백 현상 방지
-        return {
-          ...workingSnapshot,
-          myPlayer: prev.myPlayer,
-        };
-      });
-    }, 500);
-  }, [hasLocalThreeLaneActivity, relocationState.homeCoord, showToast]);
-
-  // 로그인 세션(3라인 월드) 실시간 체력 자동 회복 틱 (본성/막사 분당 +30, 야외 주둔 분당 +10 · DEV 배속 연동)
-  const hasRecoverableLoggedInGeneral =
-    !isGuestPreview && snapshot.myGenerals.some((g) => (g.stamina ?? 100) < 100);
-  useEffect(() => {
-    if (!hasRecoverableLoggedInGeneral) return;
-    localStaminaTickMsRef.current = Date.now();
-    return subscribeSharedClock(() => {
-      const nowMs = Date.now();
-      const elapsedSec = Math.max(0, (nowMs - localStaminaTickMsRef.current) / 1000);
-      if (elapsedSec < 0.8) return;
-      localStaminaTickMsRef.current = nowMs;
-      setSnapshot((prev) => {
-        const effectiveMult = Math.max(
-          1,
-          (prev.season.speedMultiplier ?? 1) * devTestOptionsRef.current.staminaRecoveryMultiplier
-        );
-        const stamRes = guestTickStaminaRecovery({
-          snapshot: prev,
-          elapsedSec,
-          carryByGeneralId: localStaminaCarryRef.current,
-          staminaRecoveryMultiplier: effectiveMult,
-          overrideHomeCoord: relocationState.homeCoord,
-        });
-        localStaminaCarryRef.current = stamRes.carryByGeneralId;
-        return stamRes.changed ? stamRes.snapshot : prev;
-      });
-    }, 1000);
-  }, [hasRecoverableLoggedInGeneral, relocationState.homeCoord]);
 
   const selectedTile = useMemo(() => {
     if (!selectedCoord) return null;
@@ -3709,16 +2949,12 @@ export function GameViewportClient({
       const ironCost = opt.ironCost;
       setLoopSelectedRoad(opt);
       setLoopMidDecisionNote(null);
-      if (isGuestPreview) {
-        guestPlay.syncLoopResourceDelta({ wood: -woodCost, stone: -stoneCost, iron: -ironCost });
-      } else {
-        setLoopResourceDelta((prev) => ({
-          ...prev,
-          wood: prev.wood - woodCost,
-          stone: prev.stone - stoneCost,
-          iron: prev.iron - ironCost,
-        }));
-      }
+      setLoopResourceDelta((prev) => ({
+        ...prev,
+        wood: prev.wood - woodCost,
+        stone: prev.stone - stoneCost,
+        iron: prev.iron - ironCost,
+      }));
       setLoopLastResourceReceipt(
         `공성 도로 건설 소비(${opt.label}): 목재 -${woodCost.toLocaleString()} · 석재 -${stoneCost.toLocaleString()} · 철광 -${ironCost.toLocaleString()}`
       );
@@ -3729,7 +2965,6 @@ export function GameViewportClient({
       loopTimerRef.current = window.setTimeout(() => {
         setLoopPhaseEndsAtMs(null);
         setLoopBuiltRoadCount((prev) => Math.max(prev, 4));
-        if (isGuestPreview) guestPlay.syncLoopRoadBuild(4);
         recordPmpHookSource("ROAD_BUILD", `공성 도로 4칸 개척 완성 (${opt.label})`);
         siegeArena.visualizeSecondChainStage("ROAD_DONE");
         showToast("ok", "✓ 공성 도로 4칸 완성! 상단 헤더 도로 4/16이 갱신되었습니다.");
@@ -3748,21 +2983,12 @@ export function GameViewportClient({
       const totalStone = ramCraft.stone;
       setLoopSelectedEscort(opt);
       setLoopStamina((prev) => Math.max(0, prev - opt.staminaExtraCost));
-      if (isGuestPreview) {
-        guestPlay.syncLoopResourceDelta({
-          food: -totalFood,
-          wood: -totalWood,
-          iron: -totalIron,
-          stone: -totalStone,
-        });
-      } else {
-        setLoopResourceDelta((prev) => ({
-          food: prev.food - totalFood,
-          wood: prev.wood - totalWood,
-          iron: prev.iron - totalIron,
-          stone: prev.stone - totalStone,
-        }));
-      }
+      setLoopResourceDelta((prev) => ({
+        food: prev.food - totalFood,
+        wood: prev.wood - totalWood,
+        iron: prev.iron - totalIron,
+        stone: prev.stone - totalStone,
+      }));
       setLoopLastResourceReceipt(
         `충차 제작+호위 보급(${opt.label}): 식량 -${totalFood.toLocaleString()} · 목재 -${totalWood.toLocaleString()} · 철광 -${totalIron.toLocaleString()} · 석재 -${totalStone.toLocaleString()}`
       );
@@ -3778,7 +3004,6 @@ export function GameViewportClient({
         // A-6 & A-4: 병목 습격 격파 성공 문구 표시 후 플레이어가 다음 버튼 클릭 시 성벽 1틱 공방으로 이동!
         setLoopPhaseEndsAtMs(null);
         setLoopAmbushCleared(true);
-        if (isGuestPreview) guestPlay.recordConvoyEscort();
         recordPmpHookSource("CONVOY_ESCORT", `충차 호위 · 관문 병목 AI 습격 격파 (${opt.label})`);
         soundEngine.playFanfare(false);
         showToast("ok", "🏆 관문 병목 AI 습격 격파 성공! [다음: 성벽 1틱 공방 돌입]을 눌러 진행하세요!");
@@ -3805,7 +3030,6 @@ export function GameViewportClient({
     if (loopStep === "SECOND_CHAIN_ROAD_BUILDING") {
       setLoopPhaseEndsAtMs(null);
       setLoopBuiltRoadCount((prev) => Math.max(prev, 4));
-      if (isGuestPreview) guestPlay.syncLoopRoadBuild(4);
       recordPmpHookSource("ROAD_BUILD", "공성 도로 4칸 완공 확인");
       siegeArena.visualizeSecondChainStage("ROAD_DONE");
       showToast("ok", "✓ 공성 도로 4칸 완성! 상단 헤더 도로 4/16이 갱신되었습니다.");
@@ -3814,7 +3038,6 @@ export function GameViewportClient({
     if (loopStep === "SECOND_CHAIN_AMBUSH") {
       setLoopPhaseEndsAtMs(null);
       setLoopAmbushCleared(true);
-      if (isGuestPreview) guestPlay.recordConvoyEscort();
       recordPmpHookSource("CONVOY_ESCORT", "관문 병목 AI 습격 격파 및 충차 호위 완주");
       soundEngine.playFanfare(false);
       showToast("ok", "🏆 관문 병목 AI 습격 격파 성공! [다음: 성벽 1틱 공방 돌입]을 눌러 진행하세요!");
@@ -4147,20 +3370,7 @@ export function GameViewportClient({
     setModal("CHRONICLE");
   };
 
-  // 잔여 #2: 게스트 새로고침 직후 기본값(상한 50,000·체력 100) 깜빡임 방지 — 저장값 로딩 전 로딩 화면 표시!
-  if (isGuestPreview && !guestPlay.hydrated) {
-    return (
-      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-[#0B1018] text-[#EFE7D6]">
-        <div className="h-9 w-9 animate-spin rounded-full border-2 border-[#E8C56E]/30 border-t-[#E8C56E]" />
-        <p className="font-serif text-sm font-bold tracking-wider text-[#F0D395]">
-          저장된 전장 상태를 불러오는 중...
-        </p>
-        <p className="text-[11px] text-[#9EB0C4]">
-          배속 · 자원 상한 · 부대 체력 · 지령대열 동기화 중
-        </p>
-      </div>
-    );
-  }
+
 
   const handleWorldTileSelect = (q: number, r: number) => {
     soundEngine.playClick();
@@ -4242,8 +3452,8 @@ export function GameViewportClient({
         extraInWorldStreaks={extraInWorldStreaks}
         worldKillStreaks={snapshot.worldKillStreaks}
         roadProjects={snapshot.roadProjects}
-        capturingTiles={isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles}
-        floatingTexts={isGuestPreview ? guestPlay.floatingTexts : localFloatingTexts}
+        capturingTiles={{}}
+        floatingTexts={localFloatingTexts}
         siegeBowlingOverlay={siegeArena.overlay}
         previewRoadSteps={previewRoadSteps}
         worldBosses={snapshot.worldBosses}
@@ -4255,7 +3465,7 @@ export function GameViewportClient({
         showSupplyRange={showSupplyRange}
         atmosphere={atmosphere}
         seasonDay={seasonPhaseSummary.currentDay}
-        castleExtraLevels={guestPlay.castleExtraLevels}
+        castleExtraLevels={{}}
         firstGoalTarget={
           loopStep === "FIRST_TARGET" && firstLoopTarget
             ? {
@@ -4301,10 +3511,10 @@ export function GameViewportClient({
           player={season1Snapshot.myPlayer}
           myGenerals={season1Snapshot.myGenerals}
           ownedTileCount={ownedTileCount}
-          roadCount={isGuestPreview ? Math.max(roadCount, loopBuiltRoadCount) : roadCount + loopBuiltRoadCount}
+          roadCount={roadCount + loopBuiltRoadCount}
           loungeSelection={loungeSelection}
           seasonPreviewElapsedSec={seasonPreviewElapsedSec}
-          isGuestPreview={isGuestPreview}
+          isGuestPreview={false}
           isAuthenticated={isAuth}
           actorEmail={initialActorEmail}
           onlineUserCount={
@@ -4316,21 +3526,18 @@ export function GameViewportClient({
             }).length
           }
           activeRoomCode={
-            isGuestPreview || !isAuth
+            !isAuth
               ? null
               : (snapshot.myPlayer?.roomCode ?? snapshot.currentPrivateRoom?.code ?? null)
           }
-          onChangeGuestSpeed={isGuestPreview ? guestPlay.handleChangeSpeed : undefined}
-          onChangeServerSpeed={
-            !isGuestPreview
-              ? (spd: ServerDevSpeedPreset) =>
-                  runAction(
-                    () => setSeasonSpeedAction({ speedMultiplier: spd }),
-                    `⚡ 실서버 DEV 배속을 ${spd}×로 전환했습니다.`
-                  )
-              : undefined
+          onChangeGuestSpeed={undefined}
+          onChangeServerSpeed={(spd: ServerDevSpeedPreset) =>
+            runAction(
+              () => setSeasonSpeedAction({ speedMultiplier: spd }),
+              `⚡ 실서버 DEV 배속을 ${spd}×로 전환했습니다.`
+            )
           }
-          onQuickDevServerEnter={!isGuestPreview ? () => void handleQuickDevServerEnter() : undefined}
+          onQuickDevServerEnter={() => void handleQuickDevServerEnter()}
           isQuickDevEntering={quickDevEntering}
           onOpenMultiplayerRoom={() => setMultiplayerRoomOpen(true)}
           resourceDelta={undefined}
@@ -4347,7 +3554,7 @@ export function GameViewportClient({
           onOpenSettings={() => setModal("SETTINGS")}
           onOpenAuth={() => { setSelectedCoord(null); setModal("AUTH"); }}
           onOpenDevLab={handleToggleDevLab}
-          onOpenResetGuest={isGuestPreview ? () => setResetConfirmOpen(true) : undefined}
+          onOpenResetGuest={undefined}
           onFocusHome={() => focusMap(relocationState.homeCoord.q, relocationState.homeCoord.r, 1.15, true)}
         />
 
@@ -4367,19 +3574,6 @@ export function GameViewportClient({
             </button>
           );
         })()}
-
-        {/* 초슬림 목표 알약 칩 (좌상단 소형, 지도 가림 최소화) */}
-        {isGuestPreview && snapshot.myPlayer && (
-          <SlgMilestoneHud
-            player={snapshot.myPlayer}
-            tiles={snapshot.tiles}
-            cities={snapshot.cities}
-            reports={snapshot.myBattleReports}
-            ownedTileCount={ownedTileCount}
-            resetNonce={milestoneResetNonce}
-            onClaimReward={guestPlay.handleClaimMilestoneReward}
-          />
-        )}
 
         {/* #17: 재접속 시 부재 중 일어난 행군 도착·전투·대열 진행 요약 배너 */}
         {awaySummary && (
@@ -4575,12 +3769,8 @@ export function GameViewportClient({
             open={siegeCampModalOpen}
             availableIron={season1Snapshot.myPlayer?.resources.iron ?? 12000}
             mySquads={snapshot.mySquads}
-            isGuestMode={isGuestPreview}
+            isGuestMode={false}
             onSpendIron={(amount) => {
-              if (isGuestPreview) {
-                guestPlay.syncLoopResourceDelta({ iron: -amount });
-                return;
-              }
               setLoopResourceDelta((prev) => ({ ...prev, iron: prev.iron - amount }));
             }}
             onCityBuildingsChange={setBuiltCityBuildings}
@@ -4616,12 +3806,11 @@ export function GameViewportClient({
 
       {/* 좌측 상단 여백 내 실시간 출진 행군·동맹 집결 HUD */}
       {(snapshot.activeMarches.length > 0 ||
-        Object.keys(isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles).length > 0 ||
         snapshot.activeRallies.length > 0) && (
         <div className="pointer-events-none fixed left-[76px] top-[126px] z-20 sm:left-[84px] sm:top-[130px]">
           <ActiveMarchesHud
             marches={snapshot.activeMarches}
-            capturingTiles={isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles}
+            capturingTiles={{}}
             activeRallies={snapshot.activeRallies}
             myAllianceId={snapshot.myPlayer?.allianceId ?? null}
             myPlayerId={snapshot.myPlayer?.id ?? null}
@@ -4634,9 +3823,9 @@ export function GameViewportClient({
             isPending={isPending}
             onFocusCoord={(q, r) => focusMap(q, r)}
             onOpenAllianceModal={() => setModal("ALLIANCE")}
-            onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
-            onRecallAllSquads={isGuestPreview ? guestPlay.handleRecallAllSquads : handleRecallAllSquads}
-            onAbortTileCapture={isGuestPreview ? guestPlay.handleAbortTileCapture : handleAbortLocalTileCapture}
+            onRecallSquad={handleRecallSquad}
+            onRecallAllSquads={handleRecallAllSquads}
+            onAbortTileCapture={undefined}
           />
         </div>
       )}
@@ -4649,8 +3838,8 @@ export function GameViewportClient({
           squads={season1Snapshot.mySquads}
           myGenerals={season1Snapshot.myGenerals}
           activeMarches={snapshot.activeMarches}
-          capturingSquadIds={Object.values(isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles).map((c) => c.squadId)}
-          activeExpedition={guestPlay.activeExpedition}
+          capturingSquadIds={[]}
+          activeExpedition={null}
           isPending={isPending}
           onFocusCoord={(q, r) => {
             const isHome = q === relocationState.homeCoord.q && r === relocationState.homeCoord.r;
@@ -4663,7 +3852,7 @@ export function GameViewportClient({
             }
           }}
           onOpenSquadModal={() => setModal("SQUAD")}
-          onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
+          onRecallSquad={handleRecallSquad}
           onReplenishSquad={(squad) => {
             const reserve = Math.max(0, season1Snapshot.myPlayer?.reserveTroops ?? 0);
             if (reserve <= 0 || squad.troopsCount >= squad.maxTroops) return;
@@ -4678,11 +3867,6 @@ export function GameViewportClient({
               vice2PgId: squad.vice2PgId ?? null,
               assignTroops: targetTroops,
             };
-            if (isGuestPreview) {
-              guestPlay.handleSaveSquad(params);
-              showToast("ok", `⚡ ${squad.slotIndex}군 병력 +${added.toLocaleString()}명 즉시 보충 완료 (${targetTroops.toLocaleString()}/${squad.maxTroops.toLocaleString()})`);
-              return;
-            }
             threeLaneLocalOverlayRef.current.squadTroopsById[params.squadId] = params.assignTroops;
             persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer?.id);
             runAction(
@@ -4694,24 +3878,6 @@ export function GameViewportClient({
             const reserve = Math.max(0, season1Snapshot.myPlayer?.reserveTroops ?? 0);
             const plan = computeBatchReserveReplenishPlan(targetSquads, reserve);
             if (plan.allocations.length === 0) return;
-            if (isGuestPreview) {
-              for (const alloc of plan.allocations) {
-                guestPlay.handleSaveSquad({
-                  squadId: alloc.squad.id,
-                  troopType: alloc.squad.troopType,
-                  formation: alloc.squad.formation,
-                  commanderPgId: alloc.squad.commanderPgId ?? null,
-                  vice1PgId: alloc.squad.vice1PgId ?? null,
-                  vice2PgId: alloc.squad.vice2PgId ?? null,
-                  assignTroops: alloc.targetTroops,
-                });
-              }
-              showToast(
-                "ok",
-                `⚡ ${plan.allocations.length}개 부대 병력 총 +${plan.totalAdded.toLocaleString()}명 일괄 보충 완료!`
-              );
-              return;
-            }
             for (const alloc of plan.allocations) {
               threeLaneLocalOverlayRef.current.squadTroopsById[alloc.squad.id] = alloc.targetTroops;
             }
@@ -4834,135 +4000,13 @@ export function GameViewportClient({
           messages={snapshot.chatMessages}
           myPlayer={snapshot.myPlayer}
           isPending={isPending}
-          onSendMessage={isGuestPreview ? guestPlay.handleSendChat : handleSendChat}
+          onSendMessage={handleSendChat}
           onJumpToCoord={(q, r) => {
             setModal("NONE");
             focusMap(q, r);
           }}
         />
       )}
-
-      {/* A-3: 인앱 게스트 기록 초기화 확인 모달 (window.confirm 무반응 차단 방지 · 확인 후 라운지부터 재시작!) */}
-      {isGuestPreview && resetConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="slg-frame w-full max-w-md rounded-lg border border-rose-400/60 bg-[#141A24] p-5 text-xs shadow-2xl">
-            <h3 className="text-base font-black text-rose-200">
-              ↺ 게스트 플레이 기록을 초기화할까요?
-            </h3>
-            <p className="mt-2 leading-relaxed text-slate-300">
-              이 기기에 저장된 <strong className="text-white">내성 건물 · 직업 역할 · 동맹 · 부대 편성 · 점령 영지 · 전보 · 라운지 선택</strong>이
-              모두 초기 상태로 되돌아가며, <strong className="text-[#F0D395]">시즌 라운지(세력·역할·무장 3택 1)</strong>부터 다시 플레이할 수 있습니다.
-            </p>
-            <p className="mt-1.5 text-[11px] text-emerald-300">
-              * 서버 및 로그인 계정 데이터에는 영향을 주지 않습니다.
-            </p>
-            <div className="mt-3 space-y-1.5">
-              <p className="text-[11px] font-black text-sky-300">🎯 시작 지점 바로 리셋</p>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(
-                  [
-                    { id: "DAY1_START", label: "Day 1", sub: "처음 (72h)" },
-                    { id: "DAY2_SIEGE_PREP", label: "Day 2", sub: "공성 준비" },
-                    { id: "DAY3_FINAL_SIEGE", label: "Day 3", sub: "최종 공성" },
-                  ] as const
-                ).map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      if (p.id === "DAY1_START") {
-                        guestPlay.resetGuestData();
-                      } else {
-                        guestPlay.applyStartPreset(p.id);
-                      }
-                      setResetConfirmOpen(false);
-                      setModal("NONE");
-                      setSeasonModalTab(null);
-                      setDevLabOpen(false);
-                      setWorldAtlasOpen(false);
-                    }}
-                    className="rounded border border-sky-400/55 bg-sky-950/60 px-2 py-2 text-center hover:bg-sky-900/75"
-                  >
-                    <p className="font-black text-white">{p.label}</p>
-                    <p className="text-[9.5px] text-sky-200">{p.sub}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setResetConfirmOpen(false);
-                }}
-                className="rounded border border-slate-600 bg-slate-800 px-3.5 py-2 font-bold text-slate-200 hover:bg-slate-700"
-              >
-                취소
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  guestPlay.resetGuestData();
-                  setResetConfirmOpen(false);
-                  setModal("NONE");
-                  setSeasonModalTab(null);
-                  setDevLabOpen(false);
-                  setWorldAtlasOpen(false);
-                }}
-                className="rounded border border-rose-400/70 bg-rose-600 px-4 py-2 font-black text-white hover:bg-rose-500"
-              >
-                라운지부터 재시작
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 게스트 직접 출진 전투 결과 즉시 확인 바 (#6: 이번 전투 단일 값 라벨 명시!) */}
-      {isGuestPreview && guestPlay.lastBattleEvent && (() => {
-        const lastCasualty = resolveBattleCasualtySummary(
-          guestPlay.lastBattleEvent.report.attackerLosses
-        );
-        return (
-          <div className="fixed left-1/2 top-[154px] z-40 flex max-w-[92vw] -translate-x-1/2 flex-wrap items-center gap-2 rounded-xl border border-[#DFC186]/70 bg-[#141A24]/95 px-3.5 py-2 text-[11px] text-[#FFF7E2] shadow-2xl backdrop-blur-md">
-            <span
-              className={`rounded px-1.5 py-0.5 text-[10px] font-black ${
-                guestPlay.lastBattleEvent.outcome === "VICTORY"
-                  ? "bg-emerald-500 text-ink-950"
-                  : "bg-rose-600 text-white"
-              }`}
-            >
-              {guestPlay.lastBattleEvent.outcome === "VICTORY" ? "전투 승리" : "전투 패배 · 산개 귀환"}
-            </span>
-            <span className="font-semibold">
-              ({guestPlay.lastBattleEvent.targetQ}, {guestPlay.lastBattleEvent.targetR}) 이번 전투 손실 -
-              {lastCasualty.totalLosses.toLocaleString()}명 · 이번 전투 부상 회수 +
-              {lastCasualty.woundedRecovered.toLocaleString()}명
-              {guestPlay.lastBattleEvent.streakCount >= 2
-                ? ` · 🔥 누적 ${guestPlay.lastBattleEvent.streakCount}연승`
-                : ""}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setModal("REPORTS");
-                guestPlay.clearLastBattleEvent();
-              }}
-              className="tactics-btn-gold rounded px-2.5 py-0.5 text-[10.5px] font-black"
-            >
-              상세 전보 보기
-            </button>
-            <button
-              type="button"
-              onClick={guestPlay.clearLastBattleEvent}
-              className="rounded border border-slate-600 px-1.5 py-0.5 text-[10px] text-slate-300 hover:text-white"
-            >
-              닫기
-            </button>
-          </div>
-        );
-      })()}
 
       {/* #9 PMP 훅 5곳 발동 출처 표시 배지 (실제 PMP 미지급 · 플랫폼 배치 연동 예정 · PMC 직접 지급 금지) */}
       {recentPmpHook && (
@@ -5012,7 +4056,7 @@ export function GameViewportClient({
             city={buffCityNode}
             state={buffState}
             mySide="BLUE"
-            allowSimulationCapture={isGuestPreview || devLabOpen}
+            allowSimulationCapture={devLabOpen}
             onCapture={(cityId, side) => {
               const res = captureBuffCity({ states: buffCityStates, cityId, newOwnerSide: side });
               if (!res.ok) {
@@ -5089,47 +4133,28 @@ export function GameViewportClient({
             );
           }}
           onCreateRally={(input) => {
-            if (isGuestPreview) guestPlay.handleCreateRally(input);
-            else handleCreateRally(input);
+            handleCreateRally(input);
             setSelectedCoord(null);
           }}
-          onCraftSiegeRam={
-            isGuestPreview
-              ? () => {
-                  const ok = guestPlay.handleExecuteDay2SiegePrep({ kind: "CRAFT_RAM", count: 1 });
-                  if (ok) recordPmpHookSource("CONVOY_ESCORT", `${selectedCity.name} 보강 충차 제작`);
-                }
-              : undefined
-          }
-          onContributeCityConvoy={
-            isGuestPreview
-              ? (cityId) => {
-                  const ok = guestPlay.handleExecuteDay2SiegePrep({
-                    kind: "ESCORT_SUPPLY",
-                    optionId: "LIGHT_ESCORT",
-                    cityId,
-                  });
-                  if (ok) recordPmpHookSource("CONVOY_ESCORT", `${selectedCity.name} 충차 호위 보급`);
-                }
-              : (cityId) => {
-                  startTransition(async () => {
-                    const res = await contributeCitySiegeConvoyAction({ cityId, points: 35 });
-                    if (!res.ok) {
-                      showToast("err", res.error);
-                      return;
-                    }
-                    setSnapshot(res.data.snapshot);
-                    recordPmpHookSource("CONVOY_ESCORT", `${selectedCity.name} 충차 호위 보급`);
-                    showToast(
-                      "ok",
-                      res.data.oneTickReady
-                        ? `🪵 충차 호위 완료 (${res.data.convoyProgress}/${res.data.convoyTarget})! 1틱 공방 준비 완료!`
-                        : `🪵 충차 운송·호위 +${res.data.addedPoints}pt (${res.data.convoyProgress}/${res.data.convoyTarget})`
-                    );
-                  });
-                }
-          }
-          onFieldSupply={isGuestPreview ? guestPlay.handleFieldSupply : s6.handleFieldSupply}
+          onCraftSiegeRam={undefined}
+          onContributeCityConvoy={(cityId) => {
+            startTransition(async () => {
+              const res = await contributeCitySiegeConvoyAction({ cityId, points: 35 });
+              if (!res.ok) {
+                showToast("err", res.error);
+                return;
+              }
+              setSnapshot(res.data.snapshot);
+              recordPmpHookSource("CONVOY_ESCORT", `${selectedCity.name} 충차 호위 보급`);
+              showToast(
+                "ok",
+                res.data.oneTickReady
+                  ? `🪵 충차 호위 완료 (${res.data.convoyProgress}/${res.data.convoyTarget})! 1틱 공방 준비 완료!`
+                  : `🪵 충차 운송·호위 +${res.data.addedPoints}pt (${res.data.convoyProgress}/${res.data.convoyTarget})`
+              );
+            });
+          }}
+          onFieldSupply={s6.handleFieldSupply}
           onOpenRecruit={() => {
             setCastleDefaultTab("CASTLE");
             setModal("CASTLE");
@@ -5153,7 +4178,7 @@ export function GameViewportClient({
             setSelectedReportIdForModal(reportId);
             setModal("REPORTS");
           }}
-          onToggleBookmark={isGuestPreview ? guestPlay.handleToggleBookmark : s5.handleToggleBookmark}
+          onToggleBookmark={s5.handleToggleBookmark}
           onClose={() => setSelectedCoord(null)}
         />
       )}
@@ -5196,7 +4221,7 @@ export function GameViewportClient({
                 () => setSelectedCoord(null)
               );
             }}
-            onToggleBookmark={isGuestPreview ? guestPlay.handleToggleBookmark : s5.handleToggleBookmark}
+            onToggleBookmark={s5.handleToggleBookmark}
             onCopyCoord={(label) => {
               if (typeof navigator !== "undefined" && navigator.clipboard) {
                 navigator.clipboard.writeText(label).catch(() => undefined);
@@ -5234,7 +4259,7 @@ export function GameViewportClient({
             infiniteStamina={devTestOptions.infiniteStamina}
             onToggleAutoRefillOnDispatch={toggleAutoRefillOnDispatch}
             onQuickRefillSquad={handleUnifiedSmartRefillSquad}
-            onQuickChangeSquadTroop={isGuestPreview ? guestPlay.handleQuickChangeSquadTroop : undefined}
+            onQuickChangeSquadTroop={undefined}
             plotCooldownLabel={(() => {
               const last = relocationState.lastPlotBuiltAtMs;
               if (!last) return null;
@@ -5296,9 +4321,9 @@ export function GameViewportClient({
               );
             }}
             onStartPlot={handleStartRelocationPlot}
-            onScoutTile={isGuestPreview ? guestPlay.handleScoutTile : s5.handleScoutTile}
+            onScoutTile={s5.handleScoutTile}
             onOpenFullDetail={() => setShowFullTileDetail(true)}
-            onToggleBookmark={isGuestPreview ? guestPlay.handleToggleBookmark : s5.handleToggleBookmark}
+            onToggleBookmark={s5.handleToggleBookmark}
             onCopyCoord={(label) => {
               if (typeof navigator !== "undefined" && navigator.clipboard) {
                 navigator.clipboard.writeText(label).catch(() => undefined);
@@ -5333,27 +4358,20 @@ export function GameViewportClient({
             overrideHomeCoord={relocationState.homeCoord}
             roadStepCount={previewRoadSteps.length}
             autoReplaceVictim={autoReplaceVictim}
-            capturingTile={(isGuestPreview ? guestPlay.capturingTiles : localCapturingTiles)[`${selectedTile.q},${selectedTile.r}`] ?? null}
-            onAbortTileCapture={isGuestPreview ? guestPlay.handleAbortTileCapture : handleAbortLocalTileCapture}
+            capturingTile={null}
+            onAbortTileCapture={undefined}
             autoRefillOnDispatch={autoRefillOnDispatch}
             onToggleAutoRefillOnDispatch={toggleAutoRefillOnDispatch}
-            onQuickChangeSquadTroop={isGuestPreview ? guestPlay.handleQuickChangeSquadTroop : undefined}
+            onQuickChangeSquadTroop={undefined}
             onQuickRefillSquad={handleUnifiedSmartRefillSquad}
-            onQuickRecruit300={
-              isGuestPreview
-                ? () => guestPlay.handleRecruitTroops(300)
-                : () =>
-                    runAction(
-                      () => recruitTroopsAction({ amount: 300 }),
-                      "예비병 300명을 징병했습니다.",
-                      () => soundEngine.playWarDrum()
-                    )
+            onQuickRecruit300={() =>
+              runAction(
+                () => recruitTroopsAction({ amount: 300 }),
+                "예비병 300명을 징병했습니다.",
+                () => soundEngine.playWarDrum()
+              )
             }
-            onQuickHealWounded={
-              isGuestPreview
-                ? () => guestPlay.handleHealWounded(snapshot.myPlayer?.woundedTroops ?? 0)
-                : undefined
-            }
+            onQuickHealWounded={undefined}
             onDispatchMarch={(squadId, q, r, autoReturn, onRoadOverride, routeMeta) => {
               dispatchUnifiedMarch(
                 squadId,
@@ -5410,18 +4428,12 @@ export function GameViewportClient({
               ]);
               showToast("ok", res.highlightMessage);
             }}
-            commandQueues={
-              isGuestPreview ? guestPlay.commandQueues : (snapshot.serverCommandQueues ?? {})
-            }
-            commandQueueDrafts={guestPlay.commandQueueDrafts}
-            onAppendQueueDraft={guestPlay.handleAppendQueueDraft}
-            onRemoveQueueDraft={guestPlay.handleRemoveQueueDraft}
+            commandQueues={snapshot.serverCommandQueues ?? {}}
+            commandQueueDrafts={commandQueueDrafts}
+            onAppendQueueDraft={handleAppendQueueDraft}
+            onRemoveQueueDraft={handleRemoveQueueDraft}
             onStartCommandQueue={(squadId) => {
-              if (isGuestPreview) {
-                guestPlay.handleStartCommandQueue(squadId, () => setSelectedCoord(null));
-                return;
-              }
-              const draft = guestPlay.commandQueueDrafts[squadId] ?? [];
+              const draft = commandQueueDrafts[squadId] ?? [];
               if (draft.length === 0) return;
               runAction(
                 () => startServerCommandQueueAction({ squadId, commands: draft }),
@@ -5430,10 +4442,6 @@ export function GameViewportClient({
               );
             }}
             onAbortCommandQueue={(squadId) => {
-              if (isGuestPreview) {
-                guestPlay.handleAbortCommandQueue(squadId);
-                return;
-              }
               runAction(
                 () => abortServerCommandQueueAction({ squadId }),
                 "서버 지령대열을 중단했습니다."
@@ -5444,86 +4452,54 @@ export function GameViewportClient({
                 (rp) => rp.q === selectedTile.q && rp.r === selectedTile.r
               ) ?? null
             }
-            onContributeRoad={
-              isGuestPreview
-                ? (q, r) => {
-                    const ok = guestPlay.handleExecuteDay2SiegePrep({
-                      kind: "ROAD_TILE",
-                      tileCount: 1,
-                      planId: "SMALL_ENG",
-                      targetQ: q,
-                      targetR: r,
-                    });
-                    if (ok) recordPmpHookSource("ROAD_BUILD", `(${q},${r}) 공성 도로 1칸 건설`);
-                  }
-                : (q, r) => {
-                    startTransition(async () => {
-                      const res = await contributeRoadProjectAction({ q, r, points: 50 });
-                      if (!res.ok) {
-                        showToast("err", res.error);
-                        return;
-                      }
-                      setSnapshot(res.data.snapshot);
-                      recordPmpHookSource("ROAD_BUILD", `(${q},${r}) 공유 도로 건설 기여`);
-                      showToast(
-                        "ok",
-                        res.data.completed
-                          ? `🛣️ (${q},${r}) 공유 도로가 완공되었습니다! 모든 군주가 사용할 수 있습니다.`
-                          : `🛣️ (${q},${r}) 도로 건설 +${res.data.addedPoints}pt (${res.data.currentPoints}/${res.data.requiredPoints}pt)`
-                      );
-                    });
-                  }
-            }
-            onCraftSiegeRam={
-              isGuestPreview
-                ? () => {
-                    const ok = guestPlay.handleExecuteDay2SiegePrep({ kind: "CRAFT_RAM", count: 1 });
-                    if (ok) recordPmpHookSource("CONVOY_ESCORT", "보강 충차 1대 제작");
-                  }
-                : undefined
-            }
-            onContributeCityConvoy={
-              isGuestPreview
-                ? (cityId) => {
-                    const ok = guestPlay.handleExecuteDay2SiegePrep({
-                      kind: "ESCORT_SUPPLY",
-                      optionId: "LIGHT_ESCORT",
-                      cityId,
-                    });
-                    if (ok) recordPmpHookSource("CONVOY_ESCORT", "충차 운송·호위 보급");
-                  }
-                : (cityId) => {
-                    startTransition(async () => {
-                      const res = await contributeCitySiegeConvoyAction({ cityId, points: 35 });
-                      if (!res.ok) {
-                        showToast("err", res.error);
-                        return;
-                      }
-                      setSnapshot(res.data.snapshot);
-                      recordPmpHookSource("CONVOY_ESCORT", "충차 운송·호위 보급");
-                      showToast(
-                        "ok",
-                        res.data.oneTickReady
-                          ? `🪵 충차 호위 완료 (${res.data.convoyProgress}/${res.data.convoyTarget})! 1틱 공방 준비 완료!`
-                          : `🪵 충차 운송·호위 +${res.data.addedPoints}pt (${res.data.convoyProgress}/${res.data.convoyTarget})`
-                      );
-                    });
-                  }
-            }
-            onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
-            onFieldSupply={isGuestPreview ? guestPlay.handleFieldSupply : s6.handleFieldSupply}
+            onContributeRoad={(q, r) => {
+              startTransition(async () => {
+                const res = await contributeRoadProjectAction({ q, r, points: 50 });
+                if (!res.ok) {
+                  showToast("err", res.error);
+                  return;
+                }
+                setSnapshot(res.data.snapshot);
+                recordPmpHookSource("ROAD_BUILD", `(${q},${r}) 공유 도로 건설 기여`);
+                showToast(
+                  "ok",
+                  res.data.completed
+                    ? `🛣️ (${q},${r}) 공유 도로가 완공되었습니다! 모든 군주가 사용할 수 있습니다.`
+                    : `🛣️ (${q},${r}) 도로 건설 +${res.data.addedPoints}pt (${res.data.currentPoints}/${res.data.requiredPoints}pt)`
+                );
+              });
+            }}
+            onCraftSiegeRam={undefined}
+            onContributeCityConvoy={(cityId) => {
+              startTransition(async () => {
+                const res = await contributeCitySiegeConvoyAction({ cityId, points: 35 });
+                if (!res.ok) {
+                  showToast("err", res.error);
+                  return;
+                }
+                setSnapshot(res.data.snapshot);
+                recordPmpHookSource("CONVOY_ESCORT", "충차 운송·호위 보급");
+                showToast(
+                  "ok",
+                  res.data.oneTickReady
+                    ? `🪵 충차 호위 완료 (${res.data.convoyProgress}/${res.data.convoyTarget})! 1틱 공방 준비 완료!`
+                    : `🪵 충차 운송·호위 +${res.data.addedPoints}pt (${res.data.convoyProgress}/${res.data.convoyTarget})`
+                );
+              });
+            }}
+            onRecallSquad={handleRecallSquad}
+            onFieldSupply={s6.handleFieldSupply}
             onRelocateCapital={(q, r) => { s6.handleRelocateCapital(q, r); setSelectedCoord(null); }}
             onStartRelocationPlot={handleStartRelocationPlot}
             onOpenRelocationModal={(tab) => { setSelectedCoord(null); setRelocationModalTab(tab); }}
             activeRelocationPlot={relocationState.activePlot ? { q: relocationState.activePlot.q, r: relocationState.activePlot.r, ready: isPlotReady(relocationState.activePlot, Date.now()) } : null}
-            onScoutTile={isGuestPreview ? guestPlay.handleScoutTile : s5.handleScoutTile}
-            onToggleBookmark={isGuestPreview ? guestPlay.handleToggleBookmark : s5.handleToggleBookmark}
+            onScoutTile={s5.handleScoutTile}
+            onToggleBookmark={s5.handleToggleBookmark}
             onAttackBoss={(bossId, squadId) => { handleAttackBoss(bossId, squadId); setSelectedCoord(null); }}
             onBreakthroughStack={handleBreakthroughStack}
             onSpawnAiStackAtTile={(q, r) => handleSpawnEnemyGarrisonAt(q, r, "STANDARD")}
             onCreateRally={(input) => {
-              if (isGuestPreview) guestPlay.handleCreateRally(input);
-              else handleCreateRally(input);
+              handleCreateRally(input);
               setSelectedCoord(null);
             }}
             developedLandCount={threeLaneStreamedTiles.filter((t) => snapshot.myPlayer && t.ownerPlayerId === snapshot.myPlayer.id && !t.cityId && t.resourceLevel >= 7).length}
@@ -5602,43 +4578,8 @@ export function GameViewportClient({
                 showToast("err", `⚔️ (${q},${r}) Lv.${result.targetLevel} 수비군 격파 실패 (손실 ${result.attackerLoss.toLocaleString()}명 · 전보 확인)`);
               }
             }}
-            onTileAction={(params) => {
-              if (isGuestPreview) {
-                guestPlay.handleTileAction(params);
-                return;
-              }
-              const mapSize = snapshot.season.mapSize;
-              const isLocalTile =
-                params.q < 0 ||
-                params.q >= mapSize ||
-                params.r < 0 ||
-                params.r >= mapSize ||
-                Boolean(threeLaneLocalOverlayRef.current.tilesByKey[`${params.q},${params.r}`]);
-              if (isLocalTile) {
-                const res = guestTileAction(snapshot, {}, params);
-                if (res.ok) {
-                  const overlay = threeLaneLocalOverlayRef.current;
-                  const updatedTile = res.snapshot.tiles.find((t) => t.q === params.q && t.r === params.r);
-                  if (updatedTile) overlay.tilesByKey[`${params.q},${params.r}`] = updatedTile;
-                  for (const g of res.snapshot.myGenerals) {
-                    overlay.generalProgressById[g.id] = { level: g.level, exp: g.exp };
-                  }
-                  persistThreeLaneOverlay(res.snapshot.season.id, res.snapshot.myPlayer?.id);
-                  setSnapshot(res.snapshot);
-                  soundEngine.playClick();
-                  showToast("ok", res.summary);
-                } else {
-                  showToast("err", res.error);
-                }
-                return;
-              }
-              handleTileAction(params);
-            }}
+            onTileAction={handleTileAction}
             onConvertTileToRoad={(q, r) => {
-              if (isGuestPreview) {
-                guestPlay.handleConvertTileToRoad(q, r, () => setSelectedCoord(null));
-                return;
-              }
               runAction(
                 () => setTileRoadModeAction({ q, r, isRoad: true }),
                 `🛣️ (${q}, ${r}) 영토를 실서버 도로로 전환했습니다.`,
@@ -5649,10 +4590,6 @@ export function GameViewportClient({
               );
             }}
             onCancelTileRoad={(q, r) => {
-              if (isGuestPreview) {
-                guestPlay.handleCancelTileRoad(q, r, () => setSelectedCoord(null));
-                return;
-              }
               runAction(
                 () => setTileRoadModeAction({ q, r, isRoad: false }),
                 `🌾 (${q}, ${r}) 도로를 일반 자원지로 복원했습니다.`,
@@ -5663,36 +4600,6 @@ export function GameViewportClient({
               );
             }}
             onAbandonTile={(q, r) => {
-              if (isGuestPreview) {
-                guestPlay.handleAbandonTile(q, r, () => setSelectedCoord(null));
-                return;
-              }
-              const mapSize = snapshot.season.mapSize;
-              const isLocalTile =
-                q < 0 ||
-                q >= mapSize ||
-                r < 0 ||
-                r >= mapSize ||
-                Boolean(threeLaneLocalOverlayRef.current.tilesByKey[`${q},${r}`]);
-              if (isLocalTile) {
-                const res = guestAbandonTile(snapshot, {}, q, r, {
-                  fallbackTile: selectedTile,
-                  overrideHomeCoord: relocationState.homeCoord,
-                });
-                if (res.ok) {
-                  const overlay = threeLaneLocalOverlayRef.current;
-                  const updatedTile = res.snapshot.tiles.find((t) => t.q === q && t.r === r);
-                  if (updatedTile) overlay.tilesByKey[`${q},${r}`] = updatedTile;
-                  persistThreeLaneOverlay(res.snapshot.season.id, res.snapshot.myPlayer?.id);
-                  setSnapshot(res.snapshot);
-                  soundEngine.playClick();
-                  setSelectedCoord(null);
-                  showToast("ok", `(${q}, ${r}) 영토를 포기했습니다.`);
-                } else {
-                  showToast("err", res.error);
-                }
-                return;
-              }
               runAction(() => abandonTileAction({ q, r }), `(${q}, ${r}) 영토를 포기했습니다.`, () => setSelectedCoord(null));
             }}
             tileBattleReports={season1Snapshot.myBattleReports.filter(
@@ -5774,10 +4681,10 @@ export function GameViewportClient({
               shuCount: snapshot.players.filter((p) => p.factionType === "USER" && p.loungeFaction === "SHU").length,
               wuCount: snapshot.players.filter((p) => p.factionType === "USER" && p.loungeFaction === "WU").length,
             }}
-            isGuestPreview={isGuestPreview}
+            isGuestPreview={false}
             seenSiegeShowcase={loopSeenSiege}
             seenStreakShowcase={loopSeenStreak}
-            onPickStarter={(choice, factionId, roleId, startPresetId) => {
+            onPickStarter={(choice, factionId, roleId) => {
               const nextSel: SeasonLoungeSelection = {
                 factionId,
                 roleId,
@@ -5785,25 +4692,16 @@ export function GameViewportClient({
                 selectedAtIso: new Date().toISOString(),
               };
               setLoungeSelection(nextSel);
-              if (isGuestPreview) {
-                try {
-                  window.localStorage.setItem(loungeStorageKey, JSON.stringify(nextSel));
-                } catch {
-                  // 무시
-                }
-                guestPlay.applyLoungeSelection(nextSel, choice, startPresetId);
-              } else {
-                // #4: 로그인 실시즌은 DB 컬럼(vertical_game.players)에 영속 저장!
-                runAction(
-                  () =>
-                    saveLoungeSelectionAction({
-                      factionId,
-                      roleId,
-                      starterGeneralCode: choice.code,
-                    }),
-                  `[${getSeasonFactionSpec(factionId).shortName} · ${getSeasonRoleSpec(roleId).name}] 세력·역할로 참전 준비를 마쳤습니다.`
-                );
-              }
+              // #4: 로그인 실시즌은 DB 컬럼(vertical_game.players)에 영속 저장!
+              runAction(
+                () =>
+                  saveLoungeSelectionAction({
+                    factionId,
+                    roleId,
+                    starterGeneralCode: choice.code,
+                  }),
+                `[${getSeasonFactionSpec(factionId).shortName} · ${getSeasonRoleSpec(roleId).name}] 세력·역할로 참전 준비를 마쳤습니다.`
+              );
               setStarterGeneral(choice);
               setLoopStamina(choice.startingStamina);
               setLoopTroops(choice.startingPower);
@@ -5834,33 +4732,16 @@ export function GameViewportClient({
                 relocatedToSpawn = true;
               }
 
-              if (isGuestPreview && startPresetId === "DAY2_SIEGE_PREP") {
-                setLoopBuiltRoadCount(4);
-                if (relocatedToSpawn && factionSpawn) {
-                  setFocusCoord({
-                    q: factionSpawn.q,
-                    r: factionSpawn.r,
-                    centerSpan2x2: true,
-                    targetZoom: CHEONHA_INITIAL_FOCUS.zoom,
-                    nonce: Date.now(),
-                  });
-                }
-              } else if (isGuestPreview && startPresetId === "DAY3_FINAL_SIEGE") {
-                setLoopBuiltRoadCount(8);
-                const pCity = threeLaneCityEntities.find((c) => c.tier === 1) ?? threeLaneCityEntities[0];
-                if (pCity) setFocusCoord({ q: pCity.centerQ, r: pCity.centerR, nonce: Date.now() });
-              } else {
-                if (relocatedToSpawn && factionSpawn) {
-                  setFocusCoord({
-                    q: factionSpawn.q,
-                    r: factionSpawn.r,
-                    centerSpan2x2: true,
-                    targetZoom: CHEONHA_INITIAL_FOCUS.zoom,
-                    nonce: Date.now(),
-                  });
-                } else if (firstLoopTarget) {
-                  setFocusCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r, nonce: Date.now() });
-                }
+              if (relocatedToSpawn && factionSpawn) {
+                setFocusCoord({
+                  q: factionSpawn.q,
+                  r: factionSpawn.r,
+                  centerSpan2x2: true,
+                  targetZoom: CHEONHA_INITIAL_FOCUS.zoom,
+                  nonce: Date.now(),
+                });
+              } else if (firstLoopTarget) {
+                setFocusCoord({ q: firstLoopTarget.q, r: firstLoopTarget.r, nonce: Date.now() });
               }
               // v1 Core 기둥 A: 참전 완료 즉시 다단계 오버레이 대신 1줄 핵심 가이드 바만 표시
               setLoopStep("COMPLETED");
@@ -6035,7 +4916,7 @@ export function GameViewportClient({
         coreSiege={coreSiegeState}
         donationLedger={donationLedger}
         lastPersonalReward={lastSeasonReward}
-        isSandboxMode={isGuestPreview || devLabOpen}
+        isSandboxMode={devLabOpen}
         onWarpElapsedHours={(hours) => {
           setSeason3DayWarpHours(hours);
           setSeasonPreviewElapsedSec(Math.min(72 * 3600 - 1, Math.max(0, Math.round(hours * 3600))));
@@ -6124,7 +5005,7 @@ export function GameViewportClient({
         allGenerals={season1Snapshot.allGenerals}
         myGenerals={season1Snapshot.myGenerals}
         defaultTab={arenaModalTab ?? "ARENA"}
-        isSandboxMode={isGuestPreview || devLabOpen}
+        isSandboxMode={devLabOpen}
         onNotify={(kind, message) => showToast(kind, message)}
         onClose={() => setArenaModalTab(null)}
       />
@@ -6139,7 +5020,7 @@ export function GameViewportClient({
         deployments={factionDeployments}
         scoutedLanes={scoutedEnemyLanes}
         mySide="BLUE"
-        allowSimulationCapture={isGuestPreview || devLabOpen}
+        allowSimulationCapture={devLabOpen}
         onFocusCity={(city) => {
           focusMap(city.q, city.r, 0.86);
           showToast(
@@ -6239,13 +5120,13 @@ export function GameViewportClient({
       <MultiplayerRoomModal
         open={multiplayerRoomOpen}
         isAuthenticated={isAuth}
-        isGuestPreview={isGuestPreview}
+        isGuestPreview={false}
         myPlayer={snapshot.myPlayer}
         players={snapshot.players}
         currentRoom={snapshot.currentPrivateRoom ?? null}
         isPending={isPending}
         onCreateRoom={(name) => {
-          if (!isAuth || isGuestPreview) {
+          if (!isAuth) {
             showToast("err", "🔒 비공개 전장방 코드 발급은 PosMul 로그인 후 이용할 수 있습니다.");
             setMultiplayerRoomOpen(false);
             setModal("AUTH");
@@ -6262,7 +5143,7 @@ export function GameViewportClient({
           });
         }}
         onJoinRoom={(code) => {
-          if (!isAuth || isGuestPreview) {
+          if (!isAuth) {
             showToast("err", "🔒 비공개 전장방 참가는 PosMul 로그인 후 이용할 수 있습니다.");
             setMultiplayerRoomOpen(false);
             setModal("AUTH");
@@ -6333,70 +5214,36 @@ export function GameViewportClient({
         loopConvoyCompleted={loopAmbushCleared || loopSeenSiege}
         isNextSeasonPreRegistered={isNextSeasonPreRegistered}
         seasonSettlement={snapshot.seasonSettlement ?? null}
-        onFinalizeSeasonSettlement={
-          !isGuestPreview
-            ? () => {
-                startTransition(async () => {
-                  const res = await finalizeSeasonSettlementAction();
-                  if (!res.ok) {
-                    showToast("err", res.error);
-                    return;
-                  }
-                  setSnapshot(res.data.snapshot);
-                  showToast("ok", `🏆 ${res.data.summary}`);
-                });
-              }
-            : undefined
-        }
+        onFinalizeSeasonSettlement={() => {
+          startTransition(async () => {
+            const res = await finalizeSeasonSettlementAction();
+            if (!res.ok) {
+              showToast("err", res.error);
+              return;
+            }
+            setSnapshot(res.data.snapshot);
+            showToast("ok", `🏆 ${res.data.summary}`);
+          });
+        }}
         persistenceSummary={buildUserPersistenceSummary({
           isAuthenticated: isAuth,
-          isGuestPreview,
+          isGuestPreview: false,
           season: snapshot.season,
           player: snapshot.myPlayer,
           myGenerals: season1Snapshot.myGenerals,
           loungeSelection,
         })}
-        onExecuteDay2SiegePrep={
-          isGuestPreview
-            ? (action) => {
-                const ok = guestPlay.handleExecuteDay2SiegePrep(action);
-                if (!ok) return;
-                if (action.kind === "ROAD_TILE") {
-                  recordPmpHookSource("ROAD_BUILD", "Day 2 패널 공성 도로 건설");
-                } else if (action.kind === "ESCORT_SUPPLY") {
-                  recordPmpHookSource("CONVOY_ESCORT", "Day 2 패널 충차 호위 보급");
-                }
-              }
-            : undefined
-        }
+        onExecuteDay2SiegePrep={undefined}
         onChangePreviewElapsedSec={(sec) => {
           setSeason3DayWarpHours(null);
           setSeasonPreviewElapsedSec(sec);
         }}
         onTogglePreRegister={() => {
-          if (!isGuestPreview) {
-            runAction(
-              () => preregisterNextSeasonAction(),
-              "🔔 다음 시즌 사전 등록이 서버 계정에 저장되었습니다!",
-              () => setIsNextSeasonPreRegistered(true)
-            );
-            return;
-          }
-          setIsNextSeasonPreRegistered((prev) => {
-            const next = !prev;
-            try {
-              window.localStorage.setItem(preRegStorageKey, next ? "1" : "0");
-            } catch {
-              // 무시
-            }
-            showToast(
-              "ok",
-              next
-                ? "🔔 시즌 2 · 호로관 72시간 3일천하 사전 등록이 완료되었습니다!"
-                : "시즌 2 사전 등록을 취소했습니다."
-            );
-            return next;
-          });
+          runAction(
+            () => preregisterNextSeasonAction(),
+            "🔔 다음 시즌 사전 등록이 서버 계정에 저장되었습니다!",
+            () => setIsNextSeasonPreRegistered(true)
+          );
         }}
         onOpenLoungeDraft={() => {
           setSeasonModalTab(null);
@@ -6418,11 +5265,6 @@ export function GameViewportClient({
           devTestOptions={devTestOptions}
           onUpdateDevTestOptions={handleUpdateDevTestOptions}
           onDevRestoreAllStamina={() => {
-            if (isGuestPreview) {
-              guestPlay.handleDevRestoreAllStamina();
-              return;
-            }
-            localStaminaCarryRef.current = {};
             runAction(
               () => devRestoreAllStaminaServerAction(),
               "💚 [실서버 DEV] 전 무장 체력 100/100 DB 회복 완료!",
@@ -6430,10 +5272,6 @@ export function GameViewportClient({
             );
           }}
           onDevGrantResources={() => {
-            if (isGuestPreview) {
-              guestPlay.handleDevGrantResources(50000, 5000);
-              return;
-            }
             runAction(
               () => devGrantResourcesServerAction({ resourceAmount: 50000, reserveTroops: 5000 }),
               "💰 [실서버 DEV] 전 자원 +50,000 · 예비병 +5,000 DB 지급 완료!",
@@ -6442,10 +5280,6 @@ export function GameViewportClient({
           }}
           onDevRefillAllSquads={handleUnifiedRefillAllSquads}
           onChangeSpeed={(spd) => {
-            if (isGuestPreview) {
-              guestPlay.handleChangeSpeed(spd);
-              return;
-            }
             runAction(
               () => setSeasonSpeedAction({ speedMultiplier: spd }),
               `시즌 가상 시계 배속을 ${spd}x로 전환했습니다.`
@@ -6490,85 +5324,60 @@ export function GameViewportClient({
           if (cTab) setCastleDefaultTab(cTab);
           setModal(next);
         }}
-        sprint6={
-          isGuestPreview
-            ? {
-                ...s6,
-                handleFieldSupply: guestPlay.handleFieldSupply,
-                handleEmergencyDraft: guestPlay.handleEmergencyDraft,
-              }
-            : s6
-        }
+        sprint6={s6}
         chronicleDefaultTab={chronicleDefaultTab}
         lastExpedition={lastExpedition}
         lastPull={lastPull}
         onUpgradeBuilding={(buildingKey: BuildingKey) =>
-          isGuestPreview
-            ? guestPlay.handleUpgradeBuilding(buildingKey)
-            : runAction(() => upgradeBuildingAction({ buildingKey }), "건물 증축이 완료되었습니다.", () => soundEngine.playFanfare(false))
+          runAction(() => upgradeBuildingAction({ buildingKey }), "건물 증축이 완료되었습니다.", () => soundEngine.playFanfare(false))
         }
-        castleExtraLevels={guestPlay.castleExtraLevels}
-        activeCastleUpgrade={isGuestPreview ? guestPlay.activeCastleUpgrade : liveCastleUpgrade}
+        activeCastleUpgrade={liveCastleUpgrade}
         innerLandLevels={innerLandLevels}
         innerLandTypes={innerLandTypes}
         tuntianUsed={innerLandTuntianUsed}
         onBattleInnerLand={handleBattleInnerLand}
         onExecuteInnerLandTuntian={handleExecuteInnerLandTuntian}
         onConvertInnerLand={handleConvertInnerLand}
-        onStartCastleSixUpgrade={
-          isGuestPreview
-            ? guestPlay.handleStartCastleUpgrade
-            : (buildingKey: CastleSixBuildingKey) => {
-                const player = season1Snapshot.myPlayer;
-                if (!player) return;
-                if (liveCastleUpgrade) {
-                  showToast("err", "이미 진행 중인 내성 건설이 있습니다. 완료 후 진행하세요.");
-                  return;
-                }
-                const spec = CASTLE_SIX_BUILDINGS.find((b) => b.key === buildingKey);
-                if (!spec) return;
-                const curLv = getCastleBuildingLevel(player, buildingKey, guestPlay.castleExtraLevels);
-                if (curLv >= spec.maxLevel) {
-                  showToast("err", `${spec.name}은(는) 이미 최고 레벨(Lv.${spec.maxLevel})입니다.`);
-                  return;
-                }
-                const plan = getCastleBuildingUpgradePlan(buildingKey, curLv);
-                const timing = getEffectiveCastleUpgradeDurationSeconds(plan.durationSec, 1);
-                const nowMs = Date.now();
-                persistLiveCastleUpgrade({
-                  buildingKey,
-                  fromLevel: curLv,
-                  targetLevel: curLv + 1,
-                  startedAtMs: nowMs,
-                  endsAtMs: nowMs + Math.round(timing.effectiveSec * 1000),
-                });
-                soundEngine.playClick();
-                showToast("ok", `🏗️ ${spec.name} Lv.${curLv + 1} 건설 시작! (${timing.effectiveSec}초 후 완공)`);
-              }
-        }
-        onInstantFinishCastleUpgrade={
-          isGuestPreview
-            ? guestPlay.handleInstantFinishCastleUpgrade
-            : () => {
-                if (!liveCastleUpgrade) return;
-                const spec = CASTLE_SIX_BUILDINGS.find((b) => b.key === liveCastleUpgrade.buildingKey);
-                if (!spec) return;
-                persistLiveCastleUpgrade(null);
-                runAction(
-                  () => upgradeBuildingAction({ buildingKey: spec.dbBuildingKey }),
-                  `⚡ ${spec.name} Lv.${liveCastleUpgrade.targetLevel} 가속 완공!`,
-                  () => soundEngine.playFanfare(false)
-                );
-              }
-        }
-        loungeSelection={loungeSelection}
-        professionTiers={guestPlay.professionTiers}
-        roleLastChangedAtMs={guestPlay.roleLastChangedAtMs}
-        onChangeProfessionRole={(roleId) => {
-          if (isGuestPreview) {
-            guestPlay.handleChangeProfessionRole(roleId);
+        onStartCastleSixUpgrade={(buildingKey: CastleSixBuildingKey) => {
+          const player = season1Snapshot.myPlayer;
+          if (!player) return;
+          if (liveCastleUpgrade) {
+            showToast("err", "이미 진행 중인 내성 건설이 있습니다. 완료 후 진행하세요.");
             return;
           }
+          const spec = CASTLE_SIX_BUILDINGS.find((b) => b.key === buildingKey);
+          if (!spec) return;
+          const curLv = getCastleBuildingLevel(player, buildingKey, {});
+          if (curLv >= spec.maxLevel) {
+            showToast("err", `${spec.name}은(는) 이미 최고 레벨(Lv.${spec.maxLevel})입니다.`);
+            return;
+          }
+          const plan = getCastleBuildingUpgradePlan(buildingKey, curLv);
+          const timing = getEffectiveCastleUpgradeDurationSeconds(plan.durationSec, 1);
+          const nowMs = Date.now();
+          persistLiveCastleUpgrade({
+            buildingKey,
+            fromLevel: curLv,
+            targetLevel: curLv + 1,
+            startedAtMs: nowMs,
+            endsAtMs: nowMs + Math.round(timing.effectiveSec * 1000),
+          });
+          soundEngine.playClick();
+          showToast("ok", `🏗️ ${spec.name} Lv.${curLv + 1} 건설 시작! (${timing.effectiveSec}초 후 완공)`);
+        }}
+        onInstantFinishCastleUpgrade={() => {
+          if (!liveCastleUpgrade) return;
+          const spec = CASTLE_SIX_BUILDINGS.find((b) => b.key === liveCastleUpgrade.buildingKey);
+          if (!spec) return;
+          persistLiveCastleUpgrade(null);
+          runAction(
+            () => upgradeBuildingAction({ buildingKey: spec.dbBuildingKey }),
+            `⚡ ${spec.name} Lv.${liveCastleUpgrade.targetLevel} 가속 완공!`,
+            () => soundEngine.playFanfare(false)
+          );
+        }}
+        loungeSelection={loungeSelection}
+        onChangeProfessionRole={(roleId) => {
           const nextFaction = loungeSelection?.factionId ?? "SHU";
           const nextStarter = loungeSelection?.starterGeneralCode ?? "ZHAO_YUN";
           runAction(
@@ -6581,9 +5390,7 @@ export function GameViewportClient({
             `역할을 [${getSeasonRoleSpec(roleId).name}]으로 변경해 DB에 저장했습니다.`
           );
         }}
-        onUpgradeProfessionTier={
-          isGuestPreview ? guestPlay.handleUpgradeProfessionTier : undefined
-        }
+        onUpgradeProfessionTier={undefined}
         onOpenLoungeFromProfession={() => {
           setModal("NONE");
           setLoopStep("PICK_STARTER");
@@ -6601,62 +5408,37 @@ export function GameViewportClient({
         seasonCountdownLabel={seasonPhaseSummary.countdownLabel}
         nextDayCountdownLabel={seasonPhaseSummary.nextDayLabel}
         isSeasonEnded={seasonPhaseSummary.isSeasonEnded}
-        expeditionUsage={guestPlay.expeditionUsage}
-        activeExpedition={guestPlay.activeExpedition}
-        onStartExpedition={guestPlay.handleStartExpedition}
-        onResolveExpeditionChoice={guestPlay.handleResolveExpeditionChoice}
-        eventLedger={guestPlay.eventLedger}
-        eventLedgerByDay={guestPlay.eventLedgerByDay}
-        claimedEventIds={guestPlay.claimedEventIds}
-        unlockedCosmetics={guestPlay.unlockedCosmetics}
-        onClaimSeasonEvent={(eventId) =>
-          guestPlay.handleClaimSeasonEvent(
-            eventId,
-            seasonPhaseSummary.currentDay,
-            seasonPhaseSummary.isSeasonEnded
-          )
-        }
-        onAutoClaimSeasonEnd={guestPlay.handleAutoClaimSeasonEndEvents}
-        incomingEnemyMarches={
-          isGuestPreview
-            ? guestPlay.incomingEnemyMarches
-            : snapshot.activeMarches
-                .filter((m) => {
-                  if (!snapshot.myPlayer) return false;
-                  if (m.playerId === snapshot.myPlayer.id) return false;
-                  if (m.status !== "MARCHING" || m.actionType === "RETURN") return false;
-                  const targetTile = snapshot.tiles.find(
-                    (t) => t.q === m.targetQ && t.r === m.targetR
-                  );
-                  const isTargetingMe =
-                    (m.targetQ === relocationState.homeCoord.q && m.targetR === relocationState.homeCoord.r) ||
-                    targetTile?.ownerPlayerId === snapshot.myPlayer.id;
-                  return isTargetingMe;
-                })
-                .map<IncomingEnemyMarch>((m) => {
-                  const attacker = playersById.get(m.playerId);
-                  return {
-                    id: m.id,
-                    attackerName: attacker?.nickname ?? "적 군주",
-                    attackerTroops: Number(m.predictedJson?.attackerPower ?? 1000),
-                    originQ: m.originQ,
-                    originR: m.originR,
-                    targetQ: m.targetQ,
-                    targetR: m.targetR,
-                    targetLabel: `(${m.targetQ}, ${m.targetR})`,
-                    startedAtMs: Date.parse(m.departedAt) || Date.now(),
-                    arrivesAtMs: Date.parse(m.arrivesAt),
-                    status: "INCOMING",
-                    defenseBonusTroops: 0,
-                  };
-                })
-        }
-        onSpawnIncomingEnemy={guestPlay.handleSpawnIncomingEnemy}
+        incomingEnemyMarches={snapshot.activeMarches
+          .filter((m) => {
+            if (!snapshot.myPlayer) return false;
+            if (m.playerId === snapshot.myPlayer.id) return false;
+            if (m.status !== "MARCHING" || m.actionType === "RETURN") return false;
+            const targetTile = snapshot.tiles.find(
+              (t) => t.q === m.targetQ && t.r === m.targetR
+            );
+            const isTargetingMe =
+              (m.targetQ === relocationState.homeCoord.q && m.targetR === relocationState.homeCoord.r) ||
+              targetTile?.ownerPlayerId === snapshot.myPlayer.id;
+            return isTargetingMe;
+          })
+          .map<IncomingEnemyMarch>((m) => {
+            const attacker = playersById.get(m.playerId);
+            return {
+              id: m.id,
+              attackerName: attacker?.nickname ?? "적 군주",
+              attackerTroops: Number(m.predictedJson?.attackerPower ?? 1000),
+              originQ: m.originQ,
+              originR: m.originR,
+              targetQ: m.targetQ,
+              targetR: m.targetR,
+              targetLabel: `(${m.targetQ}, ${m.targetR})`,
+              startedAtMs: Date.parse(m.departedAt) || Date.now(),
+              arrivesAtMs: Date.parse(m.arrivesAt),
+              status: "INCOMING",
+              defenseBonusTroops: 0,
+            };
+          })}
         onRespondIncomingEnemy={(marchId, mode: EnemyResponseMode) => {
-          if (isGuestPreview) {
-            guestPlay.handleRespondIncomingEnemy(marchId, mode);
-            return;
-          }
           if (mode === "INTERCEPT") {
             const readySquad = snapshot.mySquads.find(
               (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.troopsCount >= 100
@@ -6686,34 +5468,18 @@ export function GameViewportClient({
               : "🏃 막사 후퇴 지령: 부대를 본성으로 안전 귀환시킬 수 있습니다."
           );
         }}
-        onRecallSquad={isGuestPreview ? guestPlay.handleRecallSquad : handleRecallSquad}
-        allianceContributionPoints={guestPlay.allianceContributionPoints}
-        stratagemLastUsedAtMs={guestPlay.stratagemLastUsedAtMs}
-        activeStratagems={guestPlay.activeStratagems}
-        onUseStratagem={guestPlay.handleUseAllianceStratagem}
-        aiDiplomacyState={guestPlay.aiDiplomacyState}
-        onGuestDiplomacyCard={guestPlay.handleSendAiDiplomacyCard}
-        commandQueues={
-          isGuestPreview ? guestPlay.commandQueues : (snapshot.serverCommandQueues ?? {})
-        }
-        commandQueueDrafts={guestPlay.commandQueueDrafts}
+        onRecallSquad={handleRecallSquad}
+        commandQueues={snapshot.serverCommandQueues ?? {}}
+        commandQueueDrafts={commandQueueDrafts}
         onAbortCommandQueue={(squadId) => {
-          if (isGuestPreview) {
-            guestPlay.handleAbortCommandQueue(squadId);
-            return;
-          }
           runAction(
             () => abortServerCommandQueueAction({ squadId }),
             "서버 지령대열을 중단했습니다."
           );
         }}
-        onClearCommandQueueDrafts={guestPlay.handleClearCommandQueueDrafts}
+        onClearCommandQueueDrafts={handleClearCommandQueueDrafts}
         onStartCommandQueue={(squadId) => {
-          if (isGuestPreview) {
-            guestPlay.handleStartCommandQueue(squadId);
-            return;
-          }
-          const draft = guestPlay.commandQueueDrafts[squadId] ?? [];
+          const draft = commandQueueDrafts[squadId] ?? [];
           if (draft.length === 0) return;
           runAction(
             () => startServerCommandQueueAction({ squadId, commands: draft }),
@@ -6721,35 +5487,21 @@ export function GameViewportClient({
           );
         }}
         onRecruitTroops={(amount: number) =>
-          isGuestPreview
-            ? guestPlay.handleRecruitTroops(amount)
-            : runAction(() => recruitTroopsAction({ amount }), `예비병 ${amount.toLocaleString()}명을 징병했습니다.`, () => soundEngine.playWarDrum())
+          runAction(() => recruitTroopsAction({ amount }), `예비병 ${amount.toLocaleString()}명을 징병했습니다.`, () => soundEngine.playWarDrum())
         }
         onRefillAllSquads={handleUnifiedRefillAllSquads}
-        onHealWounded={isGuestPreview ? guestPlay.handleHealWounded : handleHealWounded}
-        onMarketTrade={isGuestPreview ? guestPlay.handleMarketTrade : handleMarketTrade}
-        onRunExpedition={
-          isGuestPreview
-            ? () => guestPlay.handleRunExpedition(setLastExpedition)
-            : handleRunExpedition
-        }
+        onHealWounded={handleHealWounded}
+        onMarketTrade={handleMarketTrade}
+        onRunExpedition={handleRunExpedition}
         onSetPolicy={(policyCode: PolicyCode) =>
-          isGuestPreview
-            ? guestPlay.handleSetPolicy(policyCode)
-            : runAction(() => setPolicyAction({ policyCode }), "군주 치세 정책이 변경되었습니다.")
+          runAction(() => setPolicyAction({ policyCode }), "군주 치세 정책이 변경되었습니다.")
         }
-        onCollectTax={isGuestPreview ? guestPlay.handleCollectTax : s5.handleCollectTax}
+        onCollectTax={s5.handleCollectTax}
         onAssignOfficer={s5.handleAssignOfficer}
         onAwakenOrUpgradeTactic={s5.handleAwakenOrUpgradeTactic}
-        onDonateAllianceTech={
-          isGuestPreview ? guestPlay.handleDonateAllianceTech : s5.handleDonateAllianceTech
-        }
+        onDonateAllianceTech={s5.handleDonateAllianceTech}
         onUpdateAllianceNotice={s5.handleUpdateAllianceNotice}
         onSaveSquad={(params) => {
-          if (isGuestPreview) {
-            guestPlay.handleSaveSquad(params);
-            return;
-          }
           threeLaneLocalOverlayRef.current.squadTroopsById[params.squadId] = params.assignTroops;
           persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer?.id);
           runAction(
@@ -6758,10 +5510,6 @@ export function GameViewportClient({
           );
         }}
         onUpgradeGeneral={(params) => {
-          if (isGuestPreview) {
-            guestPlay.handleUpgradeGeneral(params);
-            return;
-          }
           // 1) UI 즉시 낙관적 반영 + 토스트 노출 (전법 장착 체감 지연 0ms & 글로벌 isPending 미잠금)
           setSnapshot((prev) => ({
             ...prev,
@@ -6799,24 +5547,18 @@ export function GameViewportClient({
         onGachaPull={handleGachaPull}
         onFreeGachaPull={handleFreeGachaPull}
         onCreateAlliance={(p) =>
-          isGuestPreview
-            ? guestPlay.handleCreateAlliance(p)
-            : runAction(() => createAllianceAction(p), `[${p.tag}] ${p.name} 연맹이 창설되었습니다!`)
+          runAction(() => createAllianceAction(p), `[${p.tag}] ${p.name} 연맹이 창설되었습니다!`)
         }
         onJoinAlliance={(allianceId) =>
-          isGuestPreview
-            ? guestPlay.handleJoinAlliance(allianceId)
-            : runAction(() => joinAllianceAction({ allianceId }), "연맹에 가입했습니다! 연맹원 영토 연지가 공유됩니다.")
+          runAction(() => joinAllianceAction({ allianceId }), "연맹에 가입했습니다! 연맹원 영토 연지가 공유됩니다.")
         }
         onLeaveAlliance={() =>
-          isGuestPreview
-            ? guestPlay.handleLeaveAlliance()
-            : runAction(() => leaveAllianceAction(), "연맹에서 탈퇴했습니다.")
+          runAction(() => leaveAllianceAction(), "연맹에서 탈퇴했습니다.")
         }
         onClaimChronicle={handleClaimChronicle}
         onAttackBoss={handleAttackBoss}
-        onCreateRally={isGuestPreview ? guestPlay.handleCreateRally : handleCreateRally}
-        onJoinRally={isGuestPreview ? guestPlay.handleJoinRally : handleJoinRally}
+        onCreateRally={handleCreateRally}
+        onJoinRally={handleJoinRally}
         onFocusCoord={(q, r) => focusMap(q, r)}
         onJoinSeason={(payload) =>
           runAction(
@@ -6841,17 +5583,12 @@ export function GameViewportClient({
           const cleanSummary = report.summary.split("| [예측 vs 실제]")[0]?.trim() ?? report.summary;
           const shortSummary = cleanSummary.length > 90 ? `${cleanSummary.slice(0, 89).trimEnd()}…` : cleanSummary;
           const msg = `[전보 공유] (${report.targetQ}, ${report.targetR}) ${outcomeKr} · 아군 -${report.attackerLosses.toLocaleString()}명 / 적군 -${report.defenderLosses.toLocaleString()}명 — ${shortSummary}`;
-          if (isGuestPreview) {
-            guestPlay.handleSendChat("ALLIANCE", msg);
-            showToast("ok", `📢 (${report.targetQ}, ${report.targetR}) 전보를 동맹 채팅에 좌표 링크와 함께 공유했습니다!`);
-          } else {
-            const channel = snapshot.myPlayer?.allianceId ? "ALLIANCE" : "WORLD";
-            handleSendChat(channel, msg);
-            showToast(
-              "ok",
-              `📢 (${report.targetQ}, ${report.targetR}) 전보를 ${channel === "ALLIANCE" ? "동맹" : "세계"} 채팅에 공유했습니다!`
-            );
-          }
+          const channel = snapshot.myPlayer?.allianceId ? "ALLIANCE" : "WORLD";
+          handleSendChat(channel, msg);
+          showToast(
+            "ok",
+            `📢 (${report.targetQ}, ${report.targetR}) 전보를 ${channel === "ALLIANCE" ? "동맹" : "세계"} 채팅에 공유했습니다!`
+          );
         }}
         onAuthSuccess={() => { setIsAuth(true); window.location.reload(); }}
         showTileLevels={showTileLevels}
@@ -6867,9 +5604,8 @@ export function GameViewportClient({
         onLaunchBrandPreviewOnMap={() => siegeArena.launchBowlingStrikeDemo("ROAD_CONSTRUCTION")}
         onToggleTileLevels={() => setShowTileLevels((v) => !v)}
         onToggleSupplyRange={() => setShowSupplyRange((v) => !v)}
-        onUpdateQol={isGuestPreview ? guestPlay.handleUpdateQol : handleUpdateQol}
-        isGuestPreview={isGuestPreview}
-        onResetGuestData={() => setResetConfirmOpen(true)}
+        onUpdateQol={handleUpdateQol}
+        isGuestPreview={false}
         onOpenRelocation={(tab) => {
           setReturnToCastleAfterRelocation(modal === "CASTLE");
           setModal("NONE");
