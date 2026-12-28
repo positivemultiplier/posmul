@@ -1,6 +1,7 @@
 import {
   collectFriendlyVisionSources,
   computeTileFogOpacity,
+  filterVisionSourcesForBounds,
 } from "../fog-of-war-overlay";
 
 describe("fog-of-war-overlay (sanguo-slg WispyFog port)", () => {
@@ -28,5 +29,25 @@ describe("fog-of-war-overlay (sanguo-slg WispyFog port)", () => {
     const edgeAlpha = computeTileFogOpacity(15, 10, sources); // dist=5, radius=4 -> feather ~0.55
     expect(edgeAlpha).toBeGreaterThan(0);
     expect(edgeAlpha).toBeLessThan(1);
+  });
+
+  it("returns full fog (1) when no vision sources overlap the viewport bounds", () => {
+    expect(computeTileFogOpacity(80, 80, [])).toBe(1);
+  });
+
+  it("filters out far-offscreen vision sources before per-tile fog checks", () => {
+    const filtered = filterVisionSourcesForBounds({
+      sources: [
+        { q: 10, r: 10, radius: 3.4 },
+        { q: 110, r: 110, radius: 3.4 },
+      ],
+      hexSize: 44,
+      minX: -400,
+      maxX: 400,
+      minY: 0,
+      maxY: 900,
+    });
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]?.q).toBe(10);
   });
 });

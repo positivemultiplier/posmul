@@ -722,11 +722,12 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     ctx.globalAlpha = zoomLod.strategicBlockAlpha;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+    const diamondMarkersByColor = new Map<string, Array<{ readonly x: number; readonly y: number }>>();
     for (const tile of tiles) {
       const { x, y } = new HexCoord(tile.q, tile.r).toPixel(HEX_SIZE);
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
-      // B-3: 소유된 일반 영지 타일을 세력 색 다이아몬드(◆) 마커 점으로 교체!
+      // B-3: 소유된 일반 영지 타일을 세력 색 다이아몬드(◆) 마커 점으로 교체 (색상별 단일 배치 Path)
       if (tile.ownerPlayerId && tile.terrain !== "CITY" && tile.buildingType === "NONE" && tile.terrain !== "PASS") {
         const owner = playersById.get(tile.ownerPlayerId);
         const st = getTerritoryStyle({
@@ -737,18 +738,12 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
           myPlayerId,
           myAllianceId,
         });
-        const dr = 5.6;
-        ctx.fillStyle = st.hex;
-        ctx.beginPath();
-        ctx.moveTo(x, y - dr);
-        ctx.lineTo(x + dr * 1.25, y);
-        ctx.lineTo(x, y + dr);
-        ctx.lineTo(x - dr * 1.25, y);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = "rgba(10, 15, 24, 0.85)";
-        ctx.lineWidth = 1.1;
-        ctx.stroke();
+        let bucket = diamondMarkersByColor.get(st.hex);
+        if (!bucket) {
+          bucket = [];
+          diamondMarkersByColor.set(st.hex, bucket);
+        }
+        bucket.push({ x, y });
         continue;
       }
 
@@ -785,6 +780,25 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
           ctx.fillText(statusText, x, y - 16);
         }
       }
+    }
+
+    // 색상별 단일 배치 Path로 다이아몬드(◆) 마커 일괄 드로우 (수백~수천 회 → 색상 수만큼 압축)
+    const dr = 5.6;
+    ctx.strokeStyle = "rgba(10, 15, 24, 0.85)";
+    ctx.lineWidth = 1.1;
+    for (const [hexColor, pts] of diamondMarkersByColor) {
+      ctx.fillStyle = hexColor;
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const pt = pts[i]!;
+        ctx.moveTo(pt.x, pt.y - dr);
+        ctx.lineTo(pt.x + dr * 1.25, pt.y);
+        ctx.lineTo(pt.x, pt.y + dr);
+        ctx.lineTo(pt.x - dr * 1.25, pt.y);
+        ctx.closePath();
+      }
+      ctx.fill();
+      ctx.stroke();
     }
 
     // B-5: 활성 연맹 집결(집결 중) 및 내 본성 부지 상태 문구 색 글자 잔존!
