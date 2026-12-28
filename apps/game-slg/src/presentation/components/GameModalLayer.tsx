@@ -241,8 +241,6 @@ interface GameModalLayerProps {
   readonly onToggleTileLevels?: () => void;
   readonly onToggleSupplyRange?: () => void;
   readonly onUpdateQol?: (input: QolUpdatePayload) => void;
-  readonly isGuestPreview?: boolean;
-  readonly onResetGuestData?: () => void;
   readonly onOpenRelocation?: (tab: "RELOCATE" | "RESURGENCE") => void;
   readonly onOpenSquadBarracks?: () => void;
   readonly onOpenBattleReports?: () => void;
@@ -354,8 +352,6 @@ export function GameModalLayer({
   onToggleTileLevels,
   onToggleSupplyRange,
   onUpdateQol,
-  isGuestPreview = false,
-  onResetGuestData,
   onOpenRelocation,
   onOpenSquadBarracks,
   onOpenBattleReports,
@@ -737,8 +733,6 @@ export function GameModalLayer({
           showTileLevels={showTileLevels}
           showSupplyRange={showSupplyRange}
           isPending={isPending}
-          isGuestPreview={isGuestPreview}
-          onResetGuestData={onResetGuestData}
           onToggleTileLevels={() => onToggleTileLevels?.()}
           onToggleSupplyRange={() => onToggleSupplyRange?.()}
           onUpdateQol={onUpdateQol}

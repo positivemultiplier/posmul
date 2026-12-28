@@ -110,7 +110,6 @@ interface FirstSessionLoopOverlayProps {
     readonly shuCount: number;
     readonly wuCount: number;
   } | null;
-  readonly isGuestPreview?: boolean;
   readonly seenSiegeShowcase: boolean;
   readonly seenStreakShowcase: boolean;
   readonly onPickStarter: (

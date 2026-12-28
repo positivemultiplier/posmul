@@ -2,6 +2,11 @@
 
 import { z } from "zod";
 import { createGameContainer } from "@/application/composition-root";
+import {
+  estimateArrivalSupply,
+  resolveLandDevelopmentBattle,
+  resolveLandDevelopmentPlan,
+} from "@/domain/services/cheongyeol-rules";
 import { validateTileRoadToggle } from "@/domain/services/runtime-mode-policy";
 import { getGameAdminClient } from "@/infrastructure/supabase/admin";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
@@ -544,6 +549,156 @@ export async function setTileRoadModeAction(input: {
 
     if (error) return { ok: false, error: `도로 전환 DB 반영 실패: ${error.message}` };
     return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+/**
+ * 실서버 단일 엔진: 보유 토지 Lv.7~8 개발 전투 판정 및 DB 영속화
+ * (hex_tiles.resource_level + squads.troops_count + battle_reports)
+ */
+export async function developLandAction(input: {
+  readonly squadId: string;
+  readonly q: number;
+  readonly r: number;
+  readonly isLogisticsProfession?: boolean;
+}): Promise<
+  ActionResult<{
+    readonly snapshot: WorldSnapshotDto;
+    readonly won: boolean;
+    readonly beforeLevel: number;
+    readonly targetLevel: 7 | 8;
+    readonly attackerLoss: number;
+  }>
+> {
+  try {
+    const parsed = z
+      .object({
+        squadId: z.string().uuid(),
+        q: z.number().int(),
+        r: z.number().int(),
+        isLogisticsProfession: z.boolean().optional(),
+      })
+      .safeParse(input);
+    if (!parsed.success) return { ok: false, error: "토지 개발 요청 형식이 올바르지 않습니다." };
+
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+
+    const snapshot = await container.getWorldSnapshot.execute(actor.userId);
+    const player = snapshot.myPlayer;
+    if (!player) return { ok: false, error: "시즌에 참전한 군주 정보를 찾을 수 없습니다." };
+
+    const squad = snapshot.mySquads.find((s) => s.id === parsed.data.squadId) ?? null;
+    if (!squad) return { ok: false, error: "선택한 부대를 찾을 수 없습니다." };
+    if (squad.status !== "IDLE" && squad.status !== "GARRISONED") {
+      return { ok: false, error: "대기 또는 주둔 중인 부대만 토지 개발에 투입할 수 있습니다." };
+    }
+    if (squad.troopsCount <= 0) {
+      return { ok: false, error: "병력이 없는 부대는 토지 개발을 수행할 수 없습니다." };
+    }
+
+    const tile = snapshot.tiles.find((t) => t.q === parsed.data.q && t.r === parsed.data.r) ?? null;
+    if (!tile || tile.ownerPlayerId !== player.id || tile.cityId) {
+      return { ok: false, error: "내가 보유한 일반 자원지만 토지 개발할 수 있습니다." };
+    }
+
+    const devCount = snapshot.tiles.filter(
+      (t) => t.ownerPlayerId === player.id && !t.cityId && t.resourceLevel >= 7
+    ).length;
+    const plan = resolveLandDevelopmentPlan({
+      resourceLevel: tile.resourceLevel,
+      isInnerCity: false,
+      currentDevelopedCount: devCount,
+      isLogisticsProfession: Boolean(parsed.data.isLogisticsProfession),
+    });
+    if (!plan.canDevelop || !plan.targetLevel) {
+      return { ok: false, error: plan.reason ?? "토지 개발 조건을 충족하지 못했습니다." };
+    }
+
+    const distFromHome = Math.abs(parsed.data.q - player.homeQ) + Math.abs(parsed.data.r - player.homeR);
+    const supplyPoints = estimateArrivalSupply({ distanceFromSupplyOrigin: distFromHome });
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const result = resolveLandDevelopmentBattle({
+      q: parsed.data.q,
+      r: parsed.data.r,
+      plan,
+      myPlayerId: player.id,
+      myPlayerName: player.nickname ?? "주공",
+      squadName: squad.name,
+      squadTroops: squad.troopsCount,
+      squadMaxTroops: Math.max(squad.troopsCount, squad.maxTroops || 3000),
+      squadTroopType: squad.troopType,
+      supplyPoints,
+      nowMs,
+    });
+
+    const nextSquadTroops = Math.max(200, squad.troopsCount - result.attackerLoss);
+    const db = getGameAdminClient();
+
+    if (result.won) {
+      const { error: tileErr } = await db
+        .schema("vertical_game")
+        .from("hex_tiles")
+        .update({
+          resource_level: result.targetLevel,
+          updated_at: nowIso,
+        })
+        .eq("season_id", snapshot.season.id)
+        .eq("q", parsed.data.q)
+        .eq("r", parsed.data.r)
+        .eq("owner_player_id", player.id)
+        .is("city_id", null);
+      if (tileErr) return { ok: false, error: `토지 등급 DB 반영 실패: ${tileErr.message}` };
+    }
+
+    const { error: squadErr } = await db
+      .schema("vertical_game")
+      .from("squads")
+      .update({
+        troops_count: nextSquadTroops,
+        updated_at: nowIso,
+      })
+      .eq("id", squad.id)
+      .eq("player_id", player.id);
+    if (squadErr) return { ok: false, error: `부대 병력 DB 반영 실패: ${squadErr.message}` };
+
+    const { error: reportErr } = await db
+      .schema("vertical_game")
+      .from("battle_reports")
+      .insert({
+        season_id: snapshot.season.id,
+        attacker_player_id: player.id,
+        defender_player_id: null,
+        target_q: parsed.data.q,
+        target_r: parsed.data.r,
+        city_id: null,
+        outcome: result.battleReport.outcome,
+        attacker_losses: result.attackerLoss,
+        defender_losses: result.battleReport.defenderLosses,
+        siege_damage: 0,
+        rounds_json: {
+          rounds: result.battleReport.rounds,
+          telemetry: result.battleReport.telemetry ?? null,
+        },
+        summary: result.battleReport.summary,
+      });
+    if (reportErr) return { ok: false, error: `토지 개발 전보 DB 저장 실패: ${reportErr.message}` };
+
+    const freshSnapshot = await container.getWorldSnapshot.execute(actor.userId);
+    return {
+      ok: true,
+      data: {
+        snapshot: freshSnapshot,
+        won: result.won,
+        beforeLevel: tile.resourceLevel,
+        targetLevel: result.targetLevel,
+        attackerLoss: result.attackerLoss,
+      },
+    };
   } catch (err) {
     return { ok: false, error: toErrorMessage(err) };
   }

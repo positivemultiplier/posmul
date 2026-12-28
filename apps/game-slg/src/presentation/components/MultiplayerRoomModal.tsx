@@ -20,7 +20,6 @@ import { soundEngine } from "../assets/sound-engine";
 interface MultiplayerRoomModalProps {
   readonly open: boolean;
   readonly isAuthenticated: boolean;
-  readonly isGuestPreview: boolean;
   readonly myPlayer: PlayerEntity | null;
   readonly players: ReadonlyArray<PlayerEntity>;
   readonly currentRoom: PrivateRoomEntity | null;
@@ -83,7 +82,6 @@ const TWO_BROWSER_GUIDE_STEPS: ReadonlyArray<{
 export function MultiplayerRoomModal({
   open,
   isAuthenticated,
-  isGuestPreview,
   myPlayer,
   players,
   currentRoom,
@@ -101,10 +99,9 @@ export function MultiplayerRoomModal({
   const [copied, setCopied] = useState(false);
 
   const nowMs = Date.now();
-  const activeRoomCode =
-    !isAuthenticated || isGuestPreview
-      ? null
-      : (myPlayer?.roomCode ?? currentRoom?.code ?? null);
+  const activeRoomCode = !isAuthenticated
+    ? null
+    : (myPlayer?.roomCode ?? currentRoom?.code ?? null);
 
   const participantRows = useMemo(() => {
     const humans = players.filter((p) => p.factionType === "USER");
@@ -215,7 +212,7 @@ export function MultiplayerRoomModal({
           {tab === "ROOM" ? (
             <>
               {/* 비공개 전장방 생성 / 참가 패널 */}
-              {!isAuthenticated || isGuestPreview ? (
+              {!isAuthenticated ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/50 bg-amber-950/35 p-3">
                   <div>
                     <p className="font-black text-amber-200">

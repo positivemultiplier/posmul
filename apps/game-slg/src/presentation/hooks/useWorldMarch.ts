@@ -43,7 +43,6 @@ export interface LocalAutoRoadChainState {
 
 export interface UseWorldMarchParams {
   readonly snapshot: WorldSnapshotDto;
-  readonly isGuestPreview: boolean;
   readonly loopBuiltRoadCount: number;
   readonly setLoopBuiltRoadCount: Dispatch<SetStateAction<number>>;
   readonly setSnapshot: Dispatch<SetStateAction<WorldSnapshotDto>>;
@@ -54,7 +53,7 @@ export interface UseWorldMarchParams {
  * (서버 40×40 폴링이 120×120/256×256 로컬 행군·점령·병력·무장 성장 결과를 덮어쓰는 현상 방지)
  */
 export function useWorldMarch(params: UseWorldMarchParams) {
-  const { snapshot, isGuestPreview, loopBuiltRoadCount, setLoopBuiltRoadCount, setSnapshot } = params;
+  const { snapshot, loopBuiltRoadCount, setLoopBuiltRoadCount, setSnapshot } = params;
 
   const threeLaneLocalOverlayRef = useRef<ThreeLaneLocalOverlayState>({
     tilesByKey: {},
@@ -89,7 +88,6 @@ export function useWorldMarch(params: UseWorldMarchParams) {
 
   const persistThreeLaneOverlay = useCallback(
     (seasonId: string, playerId: string | null | undefined, roadCountOverride?: number) => {
-      if (isGuestPreview) return;
       const overlay = threeLaneLocalOverlayRef.current;
       saveThreeLaneOverlayState(seasonId, playerId, {
         tilesByKey: overlay.tilesByKey,
@@ -101,12 +99,11 @@ export function useWorldMarch(params: UseWorldMarchParams) {
         updatedAt: Date.now(),
       });
     },
-    [isGuestPreview]
+    []
   );
 
   // 새로고침 시 120×120/256×256 점령 타일·도로·병력·무장 경험치·성채 공성·전보 로컬 오버레이 자동 복원
   useEffect(() => {
-    if (isGuestPreview) return;
     const seasonId = snapshot.season.id;
     const playerId = snapshot.myPlayer?.id ?? null;
     if (!seasonId || !playerId) return;
@@ -139,18 +136,16 @@ export function useWorldMarch(params: UseWorldMarchParams) {
         mergePersistedOverlayIntoSnapshot(prev, { ...saved, squadTroopsById: {} })
       );
     }
-  }, [isGuestPreview, setLoopBuiltRoadCount, setSnapshot, snapshot.season.id, snapshot.myPlayer?.id]);
+  }, [setLoopBuiltRoadCount, setSnapshot, snapshot.season.id, snapshot.myPlayer?.id]);
 
   // 도로 수 증가 시에도 즉시 영속화
   useEffect(() => {
-    if (isGuestPreview || loopBuiltRoadCount <= 0) return;
+    if (loopBuiltRoadCount <= 0) return;
     if (!snapshot.season.id || !snapshot.myPlayer?.id) return;
     persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer.id, loopBuiltRoadCount);
-  }, [isGuestPreview, loopBuiltRoadCount, persistThreeLaneOverlay, snapshot.season.id, snapshot.myPlayer?.id]);
+  }, [loopBuiltRoadCount, persistThreeLaneOverlay, snapshot.season.id, snapshot.myPlayer?.id]);
 
   const refreshWorld = useCallback(async () => {
-    // 게스트 프리뷰에서는 메모리 시드 자원이 서버 빈 스냅샷으로 덮여 줄어드는 현상 원천 차단
-    if (isGuestPreview) return;
     const res = await getWorldSnapshotAction();
     if (!res.ok) return;
     const overlay = threeLaneLocalOverlayRef.current;
@@ -258,7 +253,7 @@ export function useWorldMarch(params: UseWorldMarchParams) {
       myGenerals: mergedGenerals,
       myBattleReports: mergedReports,
     });
-  }, [isGuestPreview, setSnapshot]);
+  }, [setSnapshot]);
 
   // Supabase Realtime 구독 (채팅·보스·연맹집결·행군 변경 시 450ms 디바운스 동기화)
   useWorldRealtime({
@@ -272,17 +267,11 @@ export function useWorldMarch(params: UseWorldMarchParams) {
   const hasActiveMarches = snapshot.activeMarches.length > 0;
   const hasMyPlayer = Boolean(snapshot.myPlayer);
   useEffect(() => {
-    const intervalMs = isGuestPreview
-      ? 15000
-      : hasActiveMarches
-        ? 2000
-        : hasMyPlayer
-          ? 3000
-          : 8000;
+    const intervalMs = hasActiveMarches ? 2000 : hasMyPlayer ? 3000 : 8000;
     return subscribeSharedClock(() => {
       void refreshWorld();
     }, intervalMs);
-  }, [refreshWorld, hasActiveMarches, hasMyPlayer, isGuestPreview]);
+  }, [refreshWorld, hasActiveMarches, hasMyPlayer]);
 
   return {
     threeLaneLocalOverlayRef,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarClock, Gauge, Gem, LogIn, Music, RotateCcw, Settings, Shield, ShieldCheck, UserCheck, Users, Volume2, VolumeX, Wrench } from "lucide-react";
+import { CalendarClock, Gauge, Gem, LogIn, Music, Settings, Shield, ShieldCheck, UserCheck, Users, Volume2, VolumeX, Wrench } from "lucide-react";
 import type {
   PlayerEntity,
   PlayerGeneralEntity,
@@ -49,12 +49,10 @@ interface TopResourceBarProps {
   readonly roadCount?: number;
   readonly loungeSelection?: SeasonLoungeSelection | null;
   readonly seasonPreviewElapsedSec?: number | null;
-  readonly isGuestPreview?: boolean;
   readonly isAuthenticated?: boolean;
   readonly actorEmail?: string | null;
   readonly onlineUserCount?: number;
   readonly activeRoomCode?: string | null;
-  readonly onChangeGuestSpeed?: (spd: 1 | 3 | 5 | 30) => void;
   readonly onChangeServerSpeed?: (spd: ServerDevSpeedPreset) => void;
   readonly onQuickDevServerEnter?: () => void;
   readonly isQuickDevEntering?: boolean;
@@ -70,7 +68,6 @@ interface TopResourceBarProps {
   readonly onOpenSettings?: () => void;
   readonly onOpenAuth: () => void;
   readonly onOpenDevLab?: () => void;
-  readonly onOpenResetGuest?: () => void;
   readonly onFocusHome?: () => void;
 }
 
@@ -93,12 +90,10 @@ export function TopResourceBar({
   roadCount = 0,
   loungeSelection = null,
   seasonPreviewElapsedSec = null,
-  isGuestPreview = false,
   isAuthenticated = false,
   actorEmail = null,
   onlineUserCount = 0,
   activeRoomCode = null,
-  onChangeGuestSpeed,
   onChangeServerSpeed,
   onQuickDevServerEnter,
   isQuickDevEntering = false,
@@ -109,7 +104,6 @@ export function TopResourceBar({
   onOpenSettings,
   onOpenAuth,
   onOpenDevLab,
-  onOpenResetGuest,
   onFocusHome,
 }: TopResourceBarProps) {
   const nowMs = useSharedNowMs(1000);
@@ -153,11 +147,9 @@ export function TopResourceBar({
   // 실서버 단일 엔진 SSOT:
   // - 정식 시즌(isTestSandbox=false)은 공정성 1× 고정, 실서버 DEV 샌드박스는 설정 배속(1/5/10/30×) 반영
   // - 자원 상한은 창고 레벨 단일 공식(기본 3만 + 창고Lv×1만)으로 통일해 분해 표시!
-  const effectiveResourceSpeed = isGuestPreview
-    ? Math.max(1, season.speedMultiplier ?? 1)
-    : resolveEffectiveServerSpeedMultiplier(season);
+  const effectiveResourceSpeed = resolveEffectiveServerSpeedMultiplier(season);
   const runtimeModeBadge = resolveRuntimeModeBadge({
-    isGuestPreview,
+    isGuestPreview: false,
     isAuthenticated,
     isTestSandbox: season.isTestSandbox,
     speedMultiplier: season.speedMultiplier,
@@ -374,7 +366,7 @@ export function TopResourceBar({
         </div>
       ) : (
         <div className="flex items-center gap-1.5">
-          {!isGuestPreview && season.isTestSandbox !== false && onQuickDevServerEnter && (
+          {season.isTestSandbox !== false && onQuickDevServerEnter && (
             <button
               type="button"
               disabled={isQuickDevEntering}
@@ -443,7 +435,7 @@ export function TopResourceBar({
         </button>
 
         {/* 실서버 DEV 테스트 배속 토글 (정식 LIVE 시즌 isTestSandbox=false에서는 자동 숨김) */}
-        {!isGuestPreview && season.isTestSandbox !== false && onChangeServerSpeed && (
+        {season.isTestSandbox !== false && onChangeServerSpeed && (
           <div
             title="실서버 DEV 테스트 샌드박스 배속 (행군·명령 대기열·자원 생산에 실제 서버 배속 적용 · 정식 LIVE 시즌은 1× 고정)"
             className="flex h-7 shrink-0 items-center gap-0.5 whitespace-nowrap rounded border border-emerald-400/55 bg-emerald-950/85 px-1 font-mono text-[10px]"
@@ -472,36 +464,6 @@ export function TopResourceBar({
           </div>
         )}
 
-        {/* 게스트 DEMO 체험 배속 (동결된 로컬 체험 폴백 전용) */}
-        {isGuestPreview && onChangeGuestSpeed && (
-          <div
-            title="로컬 게스트 체험 배속 (신규 기능 동결 폴백)"
-            className="flex h-7 shrink-0 items-center gap-0.5 whitespace-nowrap rounded border border-amber-400/45 bg-slate-950/90 px-1 font-mono text-[10px]"
-          >
-            <Gauge className="mr-0.5 h-3 w-3 text-amber-300" />
-            {([1, 3, 5, 30] as const).map((spd) => {
-              const active = Math.round(effectiveResourceSpeed) === spd;
-              return (
-                <button
-                  key={spd}
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    onChangeGuestSpeed(spd);
-                  }}
-                  className={`rounded px-1.5 py-0.5 font-black transition ${
-                    active
-                      ? "bg-amber-400 text-ink-950"
-                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                  }`}
-                >
-                  {spd}x
-                </button>
-              );
-            })}
-          </div>
-        )}
-
         {/* 계정 버튼 (로그인 시 좌측 닉네임과 중복 제거 → 아이콘 컴팩트) */}
         <button
           type="button"
@@ -510,17 +472,17 @@ export function TopResourceBar({
             onOpenAuth();
           }}
           title={
-            isAuthenticated && !isGuestPreview
+            isAuthenticated
               ? `로그인 계정: ${player?.nickname ?? actorEmail?.trim() ?? "군주"} · 클릭하여 계정 정보·로그아웃`
               : "입장 전 · 클릭하여 빠른 참전 또는 PosMul 계정으로 입장"
           }
           className={`flex h-7 items-center gap-1 rounded border px-2 text-[10px] font-black transition ${
-            isAuthenticated && !isGuestPreview
+            isAuthenticated
               ? "border-emerald-400/65 bg-emerald-950/75 text-emerald-200 hover:bg-emerald-900/80"
               : "border-sky-400/75 bg-sky-950/80 text-sky-100 hover:bg-sky-900/85"
           }`}
         >
-          {isAuthenticated && !isGuestPreview ? (
+          {isAuthenticated ? (
             <UserCheck className="h-3.5 w-3.5 text-emerald-300" />
           ) : (
             <>
@@ -717,21 +679,6 @@ export function TopResourceBar({
             className="flex h-7 w-7 items-center justify-center rounded border border-slate-600/70 bg-[#151D27] text-slate-300 hover:border-[#DFC186] hover:text-white"
           >
             <Settings className="h-3.5 w-3.5" />
-          </button>
-        )}
-
-        {isGuestPreview && onOpenResetGuest && (
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onOpenResetGuest();
-            }}
-            title="게스트 로컬 기록 초기화 (Day 1/2/3 프리셋 선택)"
-            aria-label="게스트 기록 초기화"
-            className="flex h-7 w-7 items-center justify-center rounded border border-rose-400/55 bg-rose-950/60 text-rose-200 hover:bg-rose-900/75"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
           </button>
         )}
 

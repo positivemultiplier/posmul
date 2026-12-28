@@ -13,7 +13,6 @@ export default async function HomePage() {
       initialSnapshot={snapshot}
       initialActorEmail={actor?.email ?? null}
       isAuthenticated={Boolean(actor)}
-      isGuestPreview={false}
     />
   );
 }

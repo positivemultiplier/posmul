@@ -27,7 +27,7 @@ import {
   type CastleSixBuildingKey,
 } from "@/domain/services/castle-buildings-policy";
 import {
-  abandonTileAction, configureSquadAction, createAllianceAction, dispatchMarchAction, equipItemAction,
+  abandonTileAction, configureSquadAction, createAllianceAction, developLandAction, dispatchMarchAction, equipItemAction,
   getWorldSnapshotAction, joinAllianceAction, joinSeasonAction, leaveAllianceAction, recruitTroopsAction,
   setPolicyAction, setTileRoadModeAction, upgradeBuildingAction, upgradeGeneralAction,
 } from "@/app/actions/game.actions";
@@ -92,11 +92,6 @@ import {
 } from "@/domain/services/siege-donation-ledger.service";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import { resolveCityDonationInfo } from "@/domain/services/city-siege-policy";
-import {
-  estimateArrivalSupply,
-  resolveLandDevelopmentBattle,
-  resolveLandDevelopmentPlan,
-} from "@/domain/services/cheongyeol-rules";
 import { resolveBattlefieldShortcut } from "@/domain/services/cheongyeol-endgame-polish";
 import {
   buildSurroundingTacticalStructures,
@@ -317,7 +312,6 @@ interface GameViewportClientProps {
   readonly initialSnapshot: WorldSnapshotDto;
   readonly initialActorEmail: string | null;
   readonly isAuthenticated: boolean;
-  readonly isGuestPreview?: boolean;
 }
 
 export function GameViewportClient({
@@ -598,11 +592,9 @@ export function GameViewportClient({
   const {
     threeLaneLocalOverlayRef,
     mergeOverlayIntoSnapshot,
-    persistThreeLaneOverlay,
     refreshWorld,
   } = useWorldMarch({
     snapshot,
-    isGuestPreview: false,
     loopBuiltRoadCount,
     setLoopBuiltRoadCount,
     setSnapshot,
@@ -621,7 +613,6 @@ export function GameViewportClient({
   } = useInnerCastleLand({
     initialSnapshot,
     snapshot,
-    isGuestPreview: false,
     isAuth,
     getSeason1Snapshot: useCallback(() => season1SnapshotRef.current, []),
     mergeOverlayIntoSnapshot,
@@ -1753,7 +1744,6 @@ export function GameViewportClient({
       setLastPull,
       setLastExpedition,
       showToast,
-      isGuestPreview: false,
     });
 
   const { handleSendChat, handleAttackBoss, handleClaimChronicle, handleCreateRally, handleJoinRally, handleRecallSquad, handleRecallAllSquads, handleUpdateQol } =
@@ -3488,7 +3478,6 @@ export function GameViewportClient({
           roadCount={roadCount + loopBuiltRoadCount}
           loungeSelection={loungeSelection}
           seasonPreviewElapsedSec={seasonPreviewElapsedSec}
-          isGuestPreview={false}
           isAuthenticated={isAuth}
           actorEmail={initialActorEmail}
           onlineUserCount={
@@ -3504,7 +3493,6 @@ export function GameViewportClient({
               ? null
               : (snapshot.myPlayer?.roomCode ?? snapshot.currentPrivateRoom?.code ?? null)
           }
-          onChangeGuestSpeed={undefined}
           onChangeServerSpeed={(spd: ServerDevSpeedPreset) =>
             runAction(
               () => setSeasonSpeedAction({ speedMultiplier: spd }),
@@ -3528,7 +3516,6 @@ export function GameViewportClient({
           onOpenSettings={() => setModal("SETTINGS")}
           onOpenAuth={() => { setSelectedCoord(null); setModal("AUTH"); }}
           onOpenDevLab={handleToggleDevLab}
-          onOpenResetGuest={undefined}
           onFocusHome={() => focusMap(relocationState.homeCoord.q, relocationState.homeCoord.r, 1.15, true)}
         />
 
@@ -3743,7 +3730,6 @@ export function GameViewportClient({
             open={siegeCampModalOpen}
             availableIron={season1Snapshot.myPlayer?.resources.iron ?? 12000}
             mySquads={snapshot.mySquads}
-            isGuestMode={false}
             onSpendIron={(amount) => {
               setLoopResourceDelta((prev) => ({ ...prev, iron: prev.iron - amount }));
             }}
@@ -4474,77 +4460,33 @@ export function GameViewportClient({
             isLogisticsProfession={professionId === "LOGISTICS"}
             onDevelopLand={(squadId, q, r) => {
               if (!snapshot.myPlayer) return;
-              const squad = snapshot.mySquads.find((s) => s.id === squadId);
-              const tile = threeLaneStreamedTiles.find((t) => t.q === q && t.r === r);
-              if (!squad || !tile) return;
-              const devCount = threeLaneStreamedTiles.filter(
-                (t) => snapshot.myPlayer && t.ownerPlayerId === snapshot.myPlayer.id && !t.cityId && t.resourceLevel >= 7
-              ).length;
-              const plan = resolveLandDevelopmentPlan({
-                resourceLevel: tile.resourceLevel,
-                isInnerCity: false,
-                currentDevelopedCount: devCount,
-                isLogisticsProfession: professionId === "LOGISTICS",
+              startTransition(async () => {
+                const res = await developLandAction({
+                  squadId,
+                  q,
+                  r,
+                  isLogisticsProfession: professionId === "LOGISTICS",
+                });
+                if (!res.ok) {
+                  showToast("err", res.error);
+                  return;
+                }
+                delete threeLaneLocalOverlayRef.current.tilesByKey[`${q},${r}`];
+                setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+                if (res.data.won) {
+                  soundEngine.playWarDrum();
+                  showToast(
+                    "ok",
+                    `🌾 (${q},${r}) 토지 개발 성공! Lv.${res.data.beforeLevel} → Lv.${res.data.targetLevel} 승급 (DB 영속화·전보 기록)`
+                  );
+                  setSelectedCoord(null);
+                } else {
+                  showToast(
+                    "err",
+                    `⚔️ (${q},${r}) Lv.${res.data.targetLevel} 수비군 격파 실패 (손실 ${res.data.attackerLoss.toLocaleString()}명 · 전보 확인)`
+                  );
+                }
               });
-              if (!plan.canDevelop || !plan.targetLevel) {
-                showToast("err", plan.reason ?? "토지 개발 조건을 충족하지 못했습니다.");
-                return;
-              }
-              const distFromHome = Math.abs(q - snapshot.myPlayer.homeQ) + Math.abs(r - snapshot.myPlayer.homeR);
-              const supplyPoints = estimateArrivalSupply({ distanceFromSupplyOrigin: distFromHome });
-              const result = resolveLandDevelopmentBattle({
-                q,
-                r,
-                plan,
-                myPlayerId: snapshot.myPlayer.id,
-                myPlayerName: snapshot.myPlayer.nickname ?? "주공",
-                squadName: squad.name,
-                squadTroops: squad.troopsCount,
-                squadMaxTroops: Math.max(squad.troopsCount, squad.maxTroops || 3000),
-                squadTroopType: squad.troopType,
-                supplyPoints,
-                nowMs: Date.now(),
-              });
-              const upgradedTile = result.won ? { ...tile, resourceLevel: result.targetLevel } : tile;
-              const nextSquadTroops = Math.max(200, squad.troopsCount - result.attackerLoss);
-              threeLaneLocalOverlayRef.current = {
-                ...threeLaneLocalOverlayRef.current,
-                tilesByKey: result.won
-                  ? {
-                      ...threeLaneLocalOverlayRef.current.tilesByKey,
-                      [`${q},${r}`]: upgradedTile,
-                    }
-                  : threeLaneLocalOverlayRef.current.tilesByKey,
-                squadTroopsById: {
-                  ...threeLaneLocalOverlayRef.current.squadTroopsById,
-                  [squadId]: nextSquadTroops,
-                },
-                battleReports: [
-                  result.battleReport,
-                  ...threeLaneLocalOverlayRef.current.battleReports.filter((b) => b.id !== result.battleReport.id),
-                ].slice(0, 40),
-              };
-              persistThreeLaneOverlay(snapshot.season.id, snapshot.myPlayer?.id);
-              setSnapshot((prev) => ({
-                ...prev,
-                tiles: result.won
-                  ? prev.tiles.map((t) => (t.q === q && t.r === r ? upgradedTile : t))
-                  : prev.tiles,
-                mySquads: prev.mySquads.map((s) =>
-                  s.id === squadId ? { ...s, troopsCount: nextSquadTroops } : s
-                ),
-                myBattleReports: [
-                  result.battleReport,
-                  ...prev.myBattleReports.filter((b) => b.id !== result.battleReport.id),
-                ].slice(0, 40),
-              }));
-              if (result.won) {
-                soundEngine.playWarDrum();
-                showToast("ok", `🌾 (${q},${r}) 토지 개발 성공! Lv.${tile.resourceLevel} → Lv.${result.targetLevel} 승급 (전보 기록)`);
-                setSelectedCoord(null);
-              } else {
-                showToast("err", `⚔️ (${q},${r}) Lv.${result.targetLevel} 수비군 격파 실패 (손실 ${result.attackerLoss.toLocaleString()}명 · 전보 확인)`);
-              }
             }}
             onTileAction={handleTileAction}
             onConvertTileToRoad={(q, r) => {
@@ -4649,7 +4591,6 @@ export function GameViewportClient({
               shuCount: snapshot.players.filter((p) => p.factionType === "USER" && p.loungeFaction === "SHU").length,
               wuCount: snapshot.players.filter((p) => p.factionType === "USER" && p.loungeFaction === "WU").length,
             }}
-            isGuestPreview={false}
             seenSiegeShowcase={loopSeenSiege}
             seenStreakShowcase={loopSeenStreak}
             onPickStarter={(choice, factionId, roleId) => {
@@ -5088,7 +5029,6 @@ export function GameViewportClient({
       <MultiplayerRoomModal
         open={multiplayerRoomOpen}
         isAuthenticated={isAuth}
-        isGuestPreview={false}
         myPlayer={snapshot.myPlayer}
         players={snapshot.players}
         currentRoom={snapshot.currentPrivateRoom ?? null}
@@ -5571,7 +5511,6 @@ export function GameViewportClient({
         onToggleTileLevels={() => setShowTileLevels((v) => !v)}
         onToggleSupplyRange={() => setShowSupplyRange((v) => !v)}
         onUpdateQol={handleUpdateQol}
-        isGuestPreview={false}
         onOpenRelocation={(tab) => {
           setReturnToCastleAfterRelocation(modal === "CASTLE");
           setModal("NONE");

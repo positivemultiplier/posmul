@@ -25,7 +25,6 @@ import { soundEngine } from "../assets/sound-engine";
 export interface UseInnerCastleLandParams {
   readonly initialSnapshot: WorldSnapshotDto;
   readonly snapshot: WorldSnapshotDto;
-  readonly isGuestPreview: boolean;
   readonly isAuth: boolean;
   readonly getSeason1Snapshot: () => WorldSnapshotDto;
   readonly mergeOverlayIntoSnapshot: (fresh: WorldSnapshotDto) => WorldSnapshotDto;
@@ -37,7 +36,6 @@ export function useInnerCastleLand(params: UseInnerCastleLandParams) {
   const {
     initialSnapshot,
     snapshot,
-    isGuestPreview,
     isAuth,
     getSeason1Snapshot,
     mergeOverlayIntoSnapshot,
@@ -46,17 +44,17 @@ export function useInnerCastleLand(params: UseInnerCastleLandParams) {
   } = params;
 
   const [innerLandLevels, setInnerLandLevels] = useState<CastleInnerLandLevels>(() =>
-    !isGuestPreview && initialSnapshot.myPlayer?.innerLand?.levels
+    initialSnapshot.myPlayer?.innerLand?.levels
       ? normalizeInnerLandLevels(initialSnapshot.myPlayer.innerLand.levels)
       : DEFAULT_INNER_LAND_LEVELS
   );
   const [innerLandTypes, setInnerLandTypes] = useState<CastleInnerLandTypes>(() =>
-    !isGuestPreview && initialSnapshot.myPlayer?.innerLand?.types
+    initialSnapshot.myPlayer?.innerLand?.types
       ? normalizeInnerLandTypes(initialSnapshot.myPlayer.innerLand.types)
       : DEFAULT_INNER_LAND_TYPES
   );
   const [innerLandTuntianUsed, setInnerLandTuntianUsed] = useState<number>(() => {
-    if (isGuestPreview || !initialSnapshot.myPlayer?.innerLand) return 0;
+    if (!initialSnapshot.myPlayer?.innerLand) return 0;
     const todayKey = new Date().toISOString().slice(0, 10);
     return initialSnapshot.myPlayer.innerLand.tuntianDayKey === todayKey
       ? Math.max(0, Number(initialSnapshot.myPlayer.innerLand.tuntianUsed ?? 0))
@@ -68,7 +66,7 @@ export function useInnerCastleLand(params: UseInnerCastleLandParams) {
 
   useEffect(() => {
     const todayKey = new Date().toISOString().slice(0, 10);
-    const dbInner = !isGuestPreview ? snapshot.myPlayer?.innerLand : undefined;
+    const dbInner = snapshot.myPlayer?.innerLand;
     try {
       const raw = window.localStorage.getItem(innerLandStorageKey);
       const parsed = raw
@@ -127,7 +125,7 @@ export function useInnerCastleLand(params: UseInnerCastleLandParams) {
       setInnerLandLedger(EMPTY_INNER_LAND_LEDGER);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [innerLandStorageKey, isGuestPreview]);
+  }, [innerLandStorageKey]);
 
   const persistInnerLandState = useCallback(
     (persistParams: {
@@ -154,7 +152,7 @@ export function useInnerCastleLand(params: UseInnerCastleLandParams) {
       } catch {
         // ignore storage errors
       }
-      if (isGuestPreview || !isAuth || !persistParams.nextSnapshot?.myPlayer) return;
+      if (!isAuth || !persistParams.nextSnapshot?.myPlayer) return;
       const nextPlayer = persistParams.nextSnapshot.myPlayer;
       const generalUpdates = (persistParams.touchedGeneralIds ?? [])
         .map((pgId) => persistParams.nextSnapshot?.myGenerals.find((g) => g.id === pgId))
@@ -215,7 +213,7 @@ export function useInnerCastleLand(params: UseInnerCastleLandParams) {
           innerLandSyncInFlightRef.current = false;
         });
     },
-    [innerLandStorageKey, isAuth, isGuestPreview, mergeOverlayIntoSnapshot, setSnapshot]
+    [innerLandStorageKey, isAuth, mergeOverlayIntoSnapshot, setSnapshot]
   );
 
   const handleBattleInnerLand = useCallback(

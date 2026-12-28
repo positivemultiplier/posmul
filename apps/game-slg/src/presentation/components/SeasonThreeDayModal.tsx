@@ -25,6 +25,7 @@ import { resolveCityDonationInfo } from "@/domain/services/city-siege-policy";
 import { resolveStorageCapBreakdown } from "@/domain/services/castle-buildings-policy";
 import { SIEGE_DAY2_SINK_COSTS } from "@/domain/services/player-loop-config";
 import { computeSyncedResources } from "@/domain/services/resource-sync.service";
+import { resolveEffectiveServerSpeedMultiplier } from "@/domain/services/runtime-mode-policy";
 import type { Day2SiegePrepAction } from "@/application/guest-local-engine";
 import {
   computeDisplay72hElapsedSeconds,
@@ -145,7 +146,6 @@ export function SeasonThreeDayModal({
 
   const selectedFaction = loungeSelection ? getSeasonFactionSpec(loungeSelection.factionId) : null;
   const selectedRole = loungeSelection ? getSeasonRoleSpec(loungeSelection.roleId) : null;
-  const isGuestMode = persistenceSummary?.storageMode === "GUEST_DEMO";
 
   // #3 오래된 스냅샷 숫자 정리: 상단바(TopResourceBar)와 100% 동일한 실시간 동기화 자원 숫자 사용!
   // (주의: React Hook 규칙 준수 — 반드시 early return(`if (!open) return null`) 위에 배치!)
@@ -153,10 +153,10 @@ export function SeasonThreeDayModal({
   const liveResourcesLabel = useMemo(() => {
     if (!myPlayer) return persistenceSummary?.resourcesSummary ?? "미생성";
     const cap = resolveStorageCapBreakdown(myPlayer.buildings?.warehouse ?? 2).totalCap;
-    const speed = isGuestMode ? Math.max(1, season.speedMultiplier ?? 1) : 1;
+    const speed = resolveEffectiveServerSpeedMultiplier(season);
     const synced = computeSyncedResources({ ...myPlayer, storageCap: cap }, speed, nowMs);
     return `식량 ${synced.food.toLocaleString()} · 목재 ${synced.wood.toLocaleString()} · 철광 ${synced.iron.toLocaleString()} · 석재 ${synced.stone.toLocaleString()} (상한 ${cap.toLocaleString()})`;
-  }, [myPlayer, isGuestMode, season.speedMultiplier, nowMs, persistenceSummary?.resourcesSummary]);
+  }, [myPlayer, season, nowMs, persistenceSummary?.resourcesSummary]);
 
   if (!open) return null;
 
@@ -490,7 +490,7 @@ export function SeasonThreeDayModal({
                   ) : (
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-slate-300">시즌 종료 시 일괄 정산 (AI 제외)</span>
-                      {onFinalizeSeasonSettlement && !isGuestMode && (
+                      {onFinalizeSeasonSettlement && (
                         <button
                           type="button"
                           onClick={() => {
@@ -630,7 +630,7 @@ export function SeasonThreeDayModal({
                 <summary className="flex cursor-pointer items-center justify-between font-black text-[#F0D395]">
                   <span>📢 공지 · 패치 노트 ({OFFICIAL_LOUNGE_NOTICES.length})</span>
                   <span className="font-mono text-[10px] font-normal text-slate-400">
-                    {isGuestMode ? "데모" : "라이브"}
+                    라이브
                   </span>
                 </summary>
                 <div className="mt-2 space-y-1.5">

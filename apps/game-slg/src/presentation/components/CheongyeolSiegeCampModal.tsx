@@ -45,7 +45,6 @@ interface CheongyeolSiegeCampModalProps {
   readonly open: boolean;
   readonly availableIron: number;
   readonly mySquads: ReadonlyArray<SiegeModalSquadInput>;
-  readonly isGuestMode?: boolean;
   readonly onSpendIron?: (amount: number) => void;
   readonly onSiegeStatusChange?: (status: {
     readonly builtDirs: ReadonlyArray<GateDirection>;
@@ -59,21 +58,6 @@ interface CheongyeolSiegeCampModalProps {
 
 const SIEGE_STORAGE_KEY = "slg-cheongyeol-siege-v1";
 const CITY_BUILDING_IRON_COST = 1200;
-
-const ALLIED_CO_DELEGATION_POOL: ReadonlyArray<{
-  readonly squadId: string;
-  readonly playerId: string;
-  readonly commanderName: string;
-  readonly role: SiegeRallyRole;
-  readonly troops: number;
-}> = [
-  { squadId: "ally-guanyu", playerId: "ally-1", commanderName: "[AI 동맹] 관우 선봉대", role: "ASSAULT_MAIN", troops: 18500 },
-  { squadId: "ally-zhugeliang", playerId: "ally-2", commanderName: "[AI 동맹] 제갈량 공성대", role: "SIEGE_DEMOLITION", troops: 15200 },
-  { squadId: "ally-zhaoyun", playerId: "ally-3", commanderName: "[AI 동맹] 조운 기병대", role: "ASSAULT_MAIN", troops: 17400 },
-  { squadId: "ally-zhangfei", playerId: "ally-4", commanderName: "[AI 동맹] 장비 돌격대", role: "ASSAULT_MAIN", troops: 16800 },
-  { squadId: "ally-zhouyu", playerId: "ally-5", commanderName: "[AI 동맹] 주유 화공대", role: "SIEGE_DEMOLITION", troops: 14900 },
-  { squadId: "ally-huangzhong", playerId: "ally-6", commanderName: "[AI 동맹] 황충 철거대", role: "SIEGE_DEMOLITION", troops: 14600 },
-];
 
 interface PersistedSiegeState {
   readonly tick: number;
@@ -99,7 +83,6 @@ export function CheongyeolSiegeCampModal({
   open,
   availableIron,
   mySquads,
-  isGuestMode = false,
   onSpendIron,
   onSiegeStatusChange,
   onSiegeWaveTriggered,
@@ -286,35 +269,6 @@ export function CheongyeolSiegeCampModal({
     }
     setCampByDir((prev) => ({ ...prev, [selectedDir]: res.camp }));
     pushLog(`${squadName} 위탁 집결 철회 완료`);
-  };
-
-  const handleAlliedCoDelegation = () => {
-    if (!activeCamp) return;
-    let current = activeCamp;
-    let addedCount = 0;
-    for (const ally of ALLIED_CO_DELEGATION_POOL) {
-      if (addedCount >= 3) break;
-      if (current.delegatedSquads.some((d) => d.squadId === ally.squadId)) continue;
-      const res = delegateSquadToSiegeCamp(current, {
-        squadId: ally.squadId,
-        playerId: ally.playerId,
-        commanderName: ally.commanderName,
-        role: ally.role,
-        power: Math.round(ally.troops * 2.3),
-        siegeValue: ally.role === "SIEGE_DEMOLITION" ? Math.round(ally.troops * 0.45) : Math.round(ally.troops * 0.15),
-        troops: ally.troops,
-      });
-      if (res.ok) {
-        current = res.camp;
-        addedCount += 1;
-      }
-    }
-    if (addedCount === 0) {
-      pushLog("현재 합류 가능한 동맹원 군단이 모두 위탁 집결 완료 상태입니다.");
-      return;
-    }
-    setCampByDir((prev) => ({ ...prev, [selectedDir]: current }));
-    pushLog(`동맹원 ${addedCount}군단 공동 위탁 합류! (총 집결 ${current.delegatedSquads.length}/${current.maxSquadSlots})`);
   };
 
   const handleDelegateAllMySquads = () => {
@@ -704,15 +658,6 @@ export function CheongyeolSiegeCampModal({
                         <Users className="h-3.5 w-3.5 text-sky-300" />
                         위탁 집결 부대 배치 ({activeCamp.delegatedSquads.length} / {activeCamp.maxSquadSlots})
                       </span>
-                      {isGuestMode && (
-                        <button
-                          type="button"
-                          onClick={handleAlliedCoDelegation}
-                          className="rounded-lg border border-sky-400/50 bg-sky-500/20 px-2.5 py-1 text-[11px] font-black text-sky-200 hover:bg-sky-500/35"
-                        >
-                          + AI 동맹 지원군 합류 (3군단)
-                        </button>
-                      )}
                     </div>
                     {fallbackSquads.length === 0 ? (
                       <p className="rounded-lg border border-stone-800 bg-stone-950/75 px-3 py-3 text-center text-xs text-stone-400">
