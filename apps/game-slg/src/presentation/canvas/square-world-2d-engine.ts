@@ -150,11 +150,11 @@ export class SquareWorld2DEngine {
       img.src = url;
     };
 
-    loadImg("/assets/map/ground-seamless.jpg?v=5", (img) => {
+    loadImg("/assets/map/ground-seamless.jpg?v=6", (img) => {
       this.groundImg = img;
       this.groundPattern = null;
     });
-    loadImg("/assets/map/water-seamless.jpg?v=1", (img) => {
+    loadImg("/assets/map/water-seamless.jpg?v=2", (img) => {
       this.waterImg = img;
       this.waterPattern = null;
     });
