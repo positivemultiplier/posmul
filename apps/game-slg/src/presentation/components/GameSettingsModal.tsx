@@ -285,11 +285,11 @@ export function GameSettingsModal({
                   </div>
                 </div>
 
-                {/* 국악·오케스트라 효과음 미리듣기 테스트 보드 */}
+                {/* 서양 심포니 오케스트라 효과음 미리듣기 테스트 보드 */}
                 <div className="rounded border border-[#465567]/60 bg-[#151C24] p-4">
                   <h3 className="mb-2 text-sm font-bold text-[#F0D395]">효과음 미리듣기</h3>
                   <p className="mb-3 text-[11px] text-slate-400">
-                    등용·전투 시 재생되는 국악 고쟁·전고·오케스트라 레이어 밸런스를 즉시 확인할 수 있습니다.
+                    등용·전투·내성 증축 시 재생되는 콘서트홀 금관·현악·팀파니 심포니 밸런스를 즉시 확인할 수 있습니다.
                   </p>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <button

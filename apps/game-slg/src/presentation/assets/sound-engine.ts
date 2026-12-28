@@ -9,7 +9,7 @@ import {
   attachMediaElementToOrchestralBus,
   createOrchestralMasterBus,
   triggerBronzeGong,
-  triggerGrandGuzhengCascade,
+  triggerGrandHarpAndStringsFlourish,
   triggerGrandSealSlam,
   triggerOrchestralBrass,
   triggerSymphonicStrings,
@@ -61,13 +61,13 @@ export interface ArtlistAudioStatus {
 const ARTLIST_MANIFEST_URL = "/assets/audio/artlist/manifest.json";
 
 const DEFAULT_BGM_URLS: Record<Exclude<BgmTrackMode, "OFF">, string> = {
-  PEACE: "/assets/audio/bgm-middle-plains.mp3?v=4",
-  WAR: "/assets/audio/bgm-war-siege.mp3?v=4",
-  CALM: "/assets/audio/bgm-castle-calm.mp3?v=4",
-  LAST_STAND: "/assets/audio/bgm-last-stand.mp3?v=4",
+  PEACE: "/assets/audio/bgm-middle-plains.mp3?v=5",
+  WAR: "/assets/audio/bgm-war-siege.mp3?v=5",
+  CALM: "/assets/audio/bgm-castle-calm.mp3?v=5",
+  LAST_STAND: "/assets/audio/bgm-last-stand.mp3?v=5",
 };
 
-const DEFAULT_GACHA_URL = "/assets/audio/gacha-summon-epic.mp3?v=4";
+const DEFAULT_GACHA_URL = "/assets/audio/gacha-summon-epic.mp3?v=5";
 
 const DEFAULT_SFX_URLS: Record<SfxKey, string> = {
   click: "/assets/audio/sfx-click-jade.mp3?v=4",
@@ -730,7 +730,7 @@ class SlgSoundEngine {
       1.5,
       0.78 * vol
     );
-    triggerGrandGuzhengCascade(ctx, bus, now + 0.08, 0.82 * vol);
+    triggerGrandHarpAndStringsFlourish(ctx, bus, now + 0.08, 0.84 * vol);
   }
 
   /** 5×4 결과판 영웅패 착지 스냅 (묵직한 석재/목탁 타격 + 4★/5★ 금관·하프 공명) */

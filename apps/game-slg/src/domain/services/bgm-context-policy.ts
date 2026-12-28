@@ -29,7 +29,7 @@ export const BGM_TRACK_META: Readonly<Record<SceneBgmTrack, BgmTrackMeta>> = {
   CALM: {
     mode: "CALM",
     shortLabel: "주성 평온",
-    fullLabel: "내성 평온 (고쟁·피리)",
+    fullLabel: "내성 장엄 평온 (호른·현악 심포니)",
     icon: "calm",
   },
   PEACE: {

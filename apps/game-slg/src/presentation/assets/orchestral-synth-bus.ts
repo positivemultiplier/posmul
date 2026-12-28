@@ -319,47 +319,46 @@ export function triggerBronzeGong(
   src.start(startTime);
 }
 
-/** 5. 풍성한 국악 고쟁(Guzheng) + 첼로 저음 드론 아르페지오 (절대 얇지 않은 울림) */
-export function triggerGrandGuzhengCascade(
+/** 5. 웅장한 서양 오케스트라 콘서트 하프 + 심포니 바이올린 상승 아르페지오 (아시아 전통악기 전면 배제) */
+export function triggerGrandHarpAndStringsFlourish(
   ctx: AudioContext,
   bus: OrchestralMasterBus,
   startTime: number,
-  volume = 0.75
+  volume = 0.78
 ): void {
-  // D 장조 5음계 (저역 D3부터 A5까지 풍성한 음역)
-  const notes = [146.83, 220.0, 293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 880.0];
+  // 서양 교향곡 D 장조 웅장한 아르페지오 (D3-F#3-A3-D4-F#4-A4-D5-F#5-A5)
+  const notes = [146.83, 185.0, 220.0, 293.66, 369.99, 440.0, 587.33, 739.99, 880.0];
   notes.forEach((freq, idx) => {
-    const t = startTime + idx * 0.044;
+    const t = startTime + idx * 0.048;
     const lp = ctx.createBiquadFilter();
     lp.type = "lowpass";
-    lp.frequency.setValueAtTime(Math.min(3400, freq * 6), t);
-    lp.frequency.exponentialRampToValueAtTime(Math.max(480, freq * 1.6), t + 0.65);
+    lp.frequency.setValueAtTime(Math.min(3200, freq * 5.2), t);
+    lp.frequency.exponentialRampToValueAtTime(Math.max(520, freq * 1.5), t + 0.85);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.001, t);
-    gain.gain.linearRampToValueAtTime(0.1 * volume, t + 0.007);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.95);
+    gain.gain.linearRampToValueAtTime(0.095 * volume, t + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 1.15);
 
     lp.connect(gain);
     gain.connect(bus.sfxDry);
     gain.connect(bus.sfxReverbSend);
 
-    // 기본음(톱니파 필터링) + 따뜻한 옥타브 배음
     const osc1 = ctx.createOscillator();
-    osc1.type = "sawtooth";
+    osc1.type = "triangle";
     osc1.frequency.setValueAtTime(freq, t);
     osc1.connect(lp);
     osc1.start(t);
-    osc1.stop(t + 1.0);
+    osc1.stop(t + 1.2);
 
     const osc2 = ctx.createOscillator();
-    osc2.type = "triangle";
+    osc2.type = "sine";
     osc2.frequency.setValueAtTime(freq * 2, t);
     const overtoneGain = ctx.createGain();
-    overtoneGain.gain.value = 0.35;
+    overtoneGain.gain.value = 0.28;
     osc2.connect(overtoneGain).connect(lp);
     osc2.start(t);
-    osc2.stop(t + 0.85);
+    osc2.stop(t + 0.95);
   });
 }
 
