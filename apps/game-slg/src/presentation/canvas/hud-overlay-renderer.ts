@@ -96,7 +96,7 @@ import {
 } from "./map-projection";
 import { getTerritoryStyle } from "./territory-palette";
 import { drawWorldAtlasOverlay } from "./world-atlas-overlay";
-import { drawWispyFogOfWarOverlay } from "./fog-of-war-overlay";
+
 import { drawTerrainTacticsVfxOverlay } from "./terrain-tactics-vfx-overlay";
 import { drawAtmosphereLighting, drawBattlefieldParticles, drawStrategicMacroOverlay, type AtmosphereMode } from "./world-atmosphere-overlay";
 import { VIS_ALL, VIS_ATMOSPHERE, VIS_PARTICLES } from "./visibility-bitmask";
@@ -2257,22 +2257,6 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       nowMs,
     });
   }
-  if (!isWorldAtlas && (visibilityMask & VIS_ATMOSPHERE) !== 0) {
-    drawWispyFogOfWarOverlay({
-      ctx,
-      hexSize: HEX_SIZE,
-      tiles,
-      cities,
-      activeMarches,
-      myPlayer: myPlayerId ? playersById.get(myPlayerId) ?? null : null,
-      minX,
-      maxX,
-      minY,
-      maxY,
-      nowMs,
-      intensityScale: isStrategic ? 0.55 : 1,
-    });
-  }
 
   // === PASS 5 (월드 최상단): 인-월드 연참/천하무쌍 카운터 + #14 타 플레이어 공유 연참 배너 ===
   const sharedStreakEvents: InWorldKillStreakEvent[] = worldKillStreaks
@@ -2351,19 +2335,4 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     });
   }
 
-  if (
-    siegeBowlingOverlay &&
-    (siegeBowlingOverlay.siegeSites.length > 0 || allStreaks.length > 0)
-  ) {
-    const cx = width / 2;
-    const cy = height / 2;
-    const innerR = Math.min(width, height) * 0.28;
-    const outerR = Math.max(width, height) * 0.68;
-    const spot = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
-    spot.addColorStop(0, "rgba(0, 0, 0, 0)");
-    spot.addColorStop(0.62, "rgba(4, 8, 16, 0.22)");
-    spot.addColorStop(1, "rgba(2, 6, 14, 0.52)");
-    ctx.fillStyle = spot;
-    ctx.fillRect(0, 0, width, height);
-  }
 }

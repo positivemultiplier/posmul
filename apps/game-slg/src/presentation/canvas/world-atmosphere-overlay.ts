@@ -50,167 +50,34 @@ export interface AtmosphereLightingParams {
   readonly nowMs: number;
 }
 
-/** 채워진 원형 파티클 헬퍼 */
-function fillCircle(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  r: number,
-  fillStyle: string | CanvasGradient
-): void {
-  ctx.fillStyle = fillStyle;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fill();
-}
-
 /**
- * Pass 5 전장 파티클 렌더러 (결정론적 위상 순환 — 매 프레임 힙 할당 0)
- * - 공성/수성 중(HOLDING) 성채 주변: 타오르는 황금/주황 불티 + 위로 피어오르는 회색 전장 연기
- * - 이동 중인 행군(교전 단계 제외) 바로 뒤: 흩날리는 말발굽 먼지 구름
+ * 게임성 우선 초경량 공성 전술 표시기
+ * - 기존 다중 화염/연기/불티/말발굽 먼지 파티클과 radialGradient를 전부 제거.
+ * - 공성 중인 성채에만 가벼운 단색 전술 경고 링 1개만 표시(프레임당 그라데이션·파티클 0회).
  */
 export function drawBattlefieldParticles(params: BattlefieldParticlesParams): void {
   const { ctx, hexSize, cities, activeMarches, minX, maxX, minY, maxY, nowMs } = params;
+  if (cities.length === 0) return;
 
-  // 1. 공성 중(행군/교전 중 · 성벽 피해 · 수성 중) 대형 성채 다중 화염 기둥 & 전장 흑연 & 불티!
+  const pulse = 0.5 + 0.5 * Math.sin(nowMs / 240);
+
   for (const city of cities) {
     const status = getCityGarrisonStatus({ city, activeMarches });
     if (!status.isUnderSiege) continue;
+
     const { x, y } = new HexCoord(city.centerQ, city.centerR).toPixel(hexSize);
     if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
     const isImperial = city.tier <= 1;
-    const scale = isImperial ? 1.55 : city.tier === 2 ? 1.25 : 1.0;
-    const pulse = 0.5 + 0.5 * Math.sin(nowMs / 180 + city.centerQ);
-    const damageIntensity = Math.max(0.55, 1 - status.durabilityPct / 140);
-    ctx.save();
-
-    // 대형 성채 전역 붉은 공성 맥동 오라 (2:1 등각 지면 타원 투영)
-    const outerRadius = (isImperial ? 112 : 72) * (0.94 + pulse * 0.08);
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(1, 0.5);
-    const siegeAura = ctx.createRadialGradient(0, 0, 8, 0, 0, outerRadius);
-    siegeAura.addColorStop(0, `rgba(251, 146, 60, ${(0.34 * damageIntensity + pulse * 0.12).toFixed(3)})`);
-    siegeAura.addColorStop(0.55, `rgba(220, 38, 38, ${(0.22 * damageIntensity + pulse * 0.08).toFixed(3)})`);
-    siegeAura.addColorStop(1, "rgba(0, 0, 0, 0)");
-    fillCircle(ctx, 0, 0, outerRadius, siegeAura);
-    ctx.restore();
-
-    // 19타일 황성은 5개 성벽 지점, 7타일 주부는 3개 성문 지점에서 동시 발화!
-    const fireAnchors: ReadonlyArray<readonly [number, number, number]> = isImperial
-      ? [
-          [0, -8, 1.15],
-          [-56, -14, 0.92],
-          [56, -12, 0.92],
-          [-34, 34, 0.85],
-          [36, 30, 0.85],
-        ]
-      : [
-          [0, -6, 1.05],
-          [-38, 8, 0.82],
-          [38, 6, 0.82],
-        ];
-
-    for (let a = 0; a < fireAnchors.length; a++) {
-      const [ox, oy, aScale] = fireAnchors[a]!;
-      const fx = x + ox;
-      const fy = y + oy;
-      const localFlicker = 0.82 + 0.32 * Math.sin(nowMs / 110 + a * 2.1 + city.centerQ);
-
-      // 1) 일렁이는 불기둥 코어 (주황 → 밝은 황금 중심)
-      const flameH = 26 * aScale * localFlicker;
-      const flameW = 13 * aScale;
-      const flameGrad = ctx.createRadialGradient(fx, fy - 4, 1.5, fx, fy - flameH * 0.35, flameH);
-      flameGrad.addColorStop(0, "rgba(255, 251, 204, 0.92)");
-      flameGrad.addColorStop(0.35, "rgba(251, 146, 60, 0.78)");
-      flameGrad.addColorStop(0.75, "rgba(220, 38, 38, 0.42)");
-      flameGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-      ctx.fillStyle = flameGrad;
-      ctx.beginPath();
-      ctx.ellipse(fx, fy - flameH * 0.38, flameW, flameH * 0.75, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 2) 검은 전장 연기 기둥 (지점당 4개 순환 입자)
-      for (let i = 0; i < 4; i++) {
-        const p = (nowMs / 2100 + i * 0.25 + a * 0.17) % 1;
-        const alpha = Math.sin(p * Math.PI) * 0.44;
-        const sx = fx + Math.sin(p * 4.8 + i + a) * 10 * aScale + p * 12;
-        const sy = fy - 12 - p * 56 * scale * aScale;
-        fillCircle(
-          ctx,
-          sx,
-          sy,
-          (5.5 + p * 13.5) * aScale,
-          i % 2 === 0
-            ? `rgba(24, 28, 36, ${alpha.toFixed(3)})`
-            : `rgba(55, 62, 74, ${(alpha * 0.85).toFixed(3)})`
-        );
-      }
-    }
-
-    // 3) 성채 전역으로 흩날리는 불티 (24개 순환 입자)
-    for (let i = 0; i < 24; i++) {
-      const p = (nowMs / 1050 + i * 0.0416) % 1;
-      const alpha = (1 - p) * (0.72 + 0.28 * Math.sin(p * Math.PI));
-      const spread = isImperial ? 68 : 44;
-      const ex = x + (((i * 37) % 100) / 50 - 1) * spread + Math.sin(p * 8.4 + i * 1.9) * 10;
-      const ey = y + 14 - p * 64 * scale;
-      const color =
-        p < 0.3
-          ? `rgba(254, 240, 138, ${alpha.toFixed(3)})`
-          : p < 0.7
-            ? `rgba(251, 146, 60, ${alpha.toFixed(3)})`
-            : `rgba(239, 68, 68, ${alpha.toFixed(3)})`;
-      fillCircle(ctx, ex, ey, Math.max(1.0, (2.8 - p * 1.6) * scale * 0.8), color);
-    }
-    ctx.restore();
-  }
-
-  // 2. 이동 중인 행군 바로 뒤 말발굽 먼지 구름 (교전 단계 제외)
-  for (const march of activeMarches) {
-    const isReturn = march.actionType === "RETURN";
-    const startMs = Date.parse(march.departedAt);
-    const battleEndsMs = march.battleEndsAt ? Date.parse(march.battleEndsAt) : startMs;
-    const endMs = Date.parse(march.arrivesAt);
-    if (isReturn && nowMs < battleEndsMs) continue;
-
-    const moveStartMs = isReturn ? battleEndsMs : startMs;
-    const progress = Math.max(
-      0,
-      Math.min(1, (nowMs - moveStartMs) / Math.max(1, endMs - moveStartMs))
-    );
-    if (progress <= 0.01 || progress >= 0.995) continue;
-
-    const originPx = new HexCoord(march.originQ, march.originR).toPixel(hexSize);
-    const targetPx = new HexCoord(march.targetQ, march.targetR).toPixel(hexSize);
-    const dx = targetPx.x - originPx.x;
-    const dy = targetPx.y - originPx.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 1) continue;
-
-    const curX = originPx.x + dx * progress;
-    const curY = originPx.y + dy * progress;
-    if (curX < minX || curX > maxX || curY < minY || curY > maxY) continue;
-
-    const ux = dx / dist;
-    const uy = dy / dist;
-    const cycleMs = isReturn ? 420 : 620;
+    const radiusX = (isImperial ? 92 : city.tier === 2 ? 66 : 48) * (0.96 + pulse * 0.06);
+    const radiusY = radiusX * 0.5;
 
     ctx.save();
-    for (let i = 0; i < 6; i++) {
-      const p = (nowMs / cycleMs + i * 0.1667) % 1;
-      const trailDist = 14 + p * 28;
-      const sway = (i % 2 === 0 ? 1 : -1) * (2.5 + p * 6.5) * Math.sin(p * 4.5 + i);
-      const mx = curX - ux * trailDist - uy * sway;
-      const my = curY - uy * trailDist + ux * sway;
-      const alpha = (1 - p) * (isReturn ? 0.36 : 0.44);
-      const color =
-        i % 2 === 0
-          ? `rgba(214, 198, 165, ${alpha.toFixed(3)})`
-          : `rgba(184, 164, 128, ${(alpha * 0.85).toFixed(3)})`;
-      fillCircle(ctx, mx, my, 2.6 + p * 5.8, color);
-    }
+    ctx.strokeStyle = `rgba(239, 68, 68, ${(0.58 + pulse * 0.28).toFixed(2)})`;
+    ctx.lineWidth = isImperial ? 2.8 : 2.1;
+    ctx.beginPath();
+    ctx.ellipse(x, y, radiusX, radiusY, 0, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
   }
 }
@@ -223,178 +90,20 @@ export function drawStrategicMacroOverlay(params: StrategicMacroParams): void {
   void params;
 }
 
-/** 야전 황금 성화(城火) 등불 글로우 헬퍼 (스크린 좌표계 + 뷰포트 컬링) */
-function drawNightTorchAtCoord(params: {
-  readonly ctx: CanvasRenderingContext2D;
-  readonly q: number;
-  readonly r: number;
-  readonly hexSize: number;
-  readonly isoY: number;
-  readonly width: number;
-  readonly height: number;
-  readonly camera: WorldCameraState;
-  readonly baseRadius: number;
-  readonly intensity: number;
-  readonly flicker: number;
-}): void {
-  const { ctx, q, r, hexSize, isoY, width, height, camera, baseRadius, intensity, flicker } = params;
-  const px = new HexCoord(q, r).toPixel(hexSize);
-  const sx = width / 2 + camera.x + px.x * camera.zoom;
-  const sy = height / 2 + camera.y + px.y * camera.zoom * isoY;
-  const radius = baseRadius * camera.zoom * flicker;
-  if (sx < -radius || sx > width + radius || sy < -radius || sy > height + radius) return;
-
-  const grad = ctx.createRadialGradient(sx, sy, 1, sx, sy, radius);
-  grad.addColorStop(0, `rgba(254, 243, 199, ${(0.55 * intensity).toFixed(3)})`);
-  grad.addColorStop(0.28, `rgba(251, 191, 36, ${(0.34 * intensity).toFixed(3)})`);
-  grad.addColorStop(0.65, `rgba(234, 88, 12, ${(0.14 * intensity).toFixed(3)})`);
-  grad.addColorStop(1, "rgba(0, 0, 0, 0)");
-  fillCircle(ctx, sx, sy, radius, grad);
-}
-
 /**
- * 스크린 공간 주간(DAY) · 황혼(DUSK) · 야전(NIGHT) 시네마틱 라이팅 & 비네팅
- * - DAY: 맑은 중원 햇살 비네팅 + 은은한 공기 입자
- * - DUSK: 따뜻한 석양 황금/크림슨 대기 오버레이
- * - NIGHT: 청남빛 야전 달빛 필터 + 화면 내 성채·본성·전진 요새(FORT) 황금 성화 등불 글로우
+ * 초경량 시간대 틴트 (게임성 우선 · 그라데이션/비네팅/공기 입자/불티/야전 횃불 스캔 전면 제거)
+ * - DAY: 0 draw calls (즉시 반환)
+ * - DUSK / NIGHT: 단색 사각형 fillRect 1회만 적용
  */
 export function drawAtmosphereLighting(params: AtmosphereLightingParams): void {
-  const { ctx, width, height, hexSize, isoY, camera, atmosphere, seasonDay = 1, tiles, cities, players, nowMs } = params;
-  const maxDim = Math.max(width, height);
+  const { ctx, width, height, atmosphere } = params;
+  if (atmosphere === "DAY") return;
+
   ctx.save();
-
-  if (atmosphere === "DAY") {
-    const sun = ctx.createRadialGradient(width * 0.16, height * 0.12, 10, width * 0.16, height * 0.12, maxDim * 0.72);
-    sun.addColorStop(0, "rgba(255, 250, 224, 0.12)");
-    sun.addColorStop(0.5, "rgba(254, 243, 199, 0.04)");
-    sun.addColorStop(1, "rgba(0, 0, 0, 0)");
-    ctx.fillStyle = sun;
-    ctx.fillRect(0, 0, width, height);
-
-    for (let i = 0; i < 20; i++) {
-      const mx = ((i * 197 + nowMs * (0.012 + (i % 3) * 0.004)) % (width + 40)) - 20;
-      const my = (i * 131 + Math.sin(nowMs / 1800 + i * 1.3) * 28 + height) % height;
-      const alpha = 0.18 + 0.18 * Math.sin(nowMs / 950 + i * 2.1);
-      fillCircle(ctx, mx, my, 1.1 + (i % 3) * 0.45, `rgba(255, 251, 235, ${alpha.toFixed(3)})`);
-    }
-  } else if (atmosphere === "DUSK") {
-    const duskSky = ctx.createLinearGradient(0, 0, 0, height);
-    duskSky.addColorStop(0, "rgba(217, 119, 6, 0.2)");
-    duskSky.addColorStop(0.48, "rgba(180, 83, 9, 0.1)");
-    duskSky.addColorStop(1, "rgba(127, 29, 29, 0.22)");
-    ctx.fillStyle = duskSky;
-    ctx.fillRect(0, 0, width, height);
-
-    const sunset = ctx.createRadialGradient(width * 0.82, height * 0.18, 12, width * 0.82, height * 0.18, maxDim * 0.68);
-    sunset.addColorStop(0, "rgba(251, 146, 60, 0.22)");
-    sunset.addColorStop(0.45, "rgba(239, 68, 68, 0.08)");
-    sunset.addColorStop(1, "rgba(0, 0, 0, 0)");
-    ctx.fillStyle = sunset;
-    ctx.fillRect(0, 0, width, height);
-
-    for (let i = 0; i < 16; i++) {
-      const mx = ((i * 211 + nowMs * 0.015) % (width + 40)) - 20;
-      const my = (i * 149 + Math.cos(nowMs / 1600 + i) * 24 + height) % height;
-      const alpha = 0.22 + 0.18 * Math.sin(nowMs / 820 + i);
-      fillCircle(ctx, mx, my, 1.3 + (i % 2) * 0.5, `rgba(253, 224, 71, ${alpha.toFixed(3)})`);
-    }
-  } else {
-    // NIGHT: 짙은 청남빛 야전 달빛 필터 + 성채/본성/전진요새 황금 성화 등불 글로우
-    ctx.fillStyle = "rgba(8, 16, 36, 0.34)";
-    ctx.fillRect(0, 0, width, height);
-
-    const moon = ctx.createRadialGradient(width * 0.5, height * 0.08, 10, width * 0.5, height * 0.08, maxDim * 0.72);
-    moon.addColorStop(0, "rgba(147, 197, 253, 0.11)");
-    moon.addColorStop(1, "rgba(0, 0, 0, 0)");
-    ctx.fillStyle = moon;
-    ctx.fillRect(0, 0, width, height);
-
-    ctx.save();
-    ctx.globalCompositeOperation = "screen";
-    for (const city of cities) {
-      drawNightTorchAtCoord({
-        ctx, q: city.centerQ, r: city.centerR, hexSize, isoY, width, height, camera,
-        baseRadius: city.tier === 1 ? 82 : city.tier === 2 ? 64 : 52,
-        intensity: 1.0,
-        flicker: 0.88 + 0.12 * Math.sin(nowMs / 170 + city.centerQ) * Math.cos(nowMs / 290 + city.centerR),
-      });
-    }
-    for (const p of players) {
-      drawNightTorchAtCoord({
-        ctx, q: p.homeQ, r: p.homeR, hexSize, isoY, width, height, camera,
-        baseRadius: 46,
-        intensity: 0.85,
-        flicker: 0.88 + 0.12 * Math.sin(nowMs / 190 + p.homeQ * 2 + p.homeR),
-      });
-    }
-    for (const tile of tiles) {
-      if (tile.buildingType !== "FORT") continue;
-      drawNightTorchAtCoord({
-        ctx, q: tile.q, r: tile.r, hexSize, isoY, width, height, camera,
-        baseRadius: 34,
-        intensity: 0.78,
-        flicker: 0.86 + 0.14 * Math.sin(nowMs / 160 + tile.q * 3 + tile.r),
-      });
-    }
-    ctx.restore();
-  }
-
-  // 23차 #16: Day 1·2·3 시간대 분위기 차별화 (특히 Day 3 최종 공성 진홍/불씨 결전 톤!)
-  if (seasonDay === 1) {
-    // Day 1 진출: 맑고 청량한 아침 황금빛 햇살 톤
-    const d1 = ctx.createLinearGradient(0, 0, width, height);
-    d1.addColorStop(0, "rgba(254, 249, 195, 0.06)");
-    d1.addColorStop(1, "rgba(56, 189, 248, 0.03)");
-    ctx.fillStyle = d1;
-    ctx.fillRect(0, 0, width, height);
-  } else if (seasonDay === 2) {
-    // Day 2 공성 준비: 묵직한 석양 호박빛 전운 톤
-    const d2 = ctx.createLinearGradient(0, 0, 0, height);
-    d2.addColorStop(0, "rgba(217, 119, 6, 0.11)");
-    d2.addColorStop(1, "rgba(120, 53, 15, 0.10)");
-    ctx.fillStyle = d2;
-    ctx.fillRect(0, 0, width, height);
-  } else {
-    // Day 3 최종 공성: 강렬한 진홍 결전 톤 + 상공 불씨 입자!
-    const d3 = ctx.createRadialGradient(
-      width * 0.5,
-      height * 0.45,
-      Math.min(width, height) * 0.22,
-      width * 0.5,
-      height * 0.5,
-      maxDim * 0.78
-    );
-    d3.addColorStop(0, "rgba(251, 146, 60, 0.06)");
-    d3.addColorStop(0.6, "rgba(185, 28, 28, 0.14)");
-    d3.addColorStop(1, "rgba(69, 10, 10, 0.34)");
-    ctx.fillStyle = d3;
-    ctx.fillRect(0, 0, width, height);
-
-    for (let i = 0; i < 14; i++) {
-      const ex = ((i * 223 + nowMs * (0.025 + (i % 3) * 0.008)) % (width + 40)) - 20;
-      const ey = (height - ((nowMs * (0.032 + (i % 4) * 0.007) + i * 97) % (height + 40)));
-      const eAlpha = 0.35 + 0.35 * Math.sin(nowMs / 260 + i * 1.7);
-      fillCircle(ctx, ex, ey, 1.5 + (i % 2) * 0.8, `rgba(253, 186, 116, ${eAlpha.toFixed(2)})`);
-    }
-  }
-
-  // 공통 시네마틱 비네팅
-  const vigColor =
-    seasonDay === 3
-      ? "rgba(42, 8, 12, 0.62)"
-      : atmosphere === "NIGHT"
-        ? "rgba(4, 9, 22, 0.62)"
-        : atmosphere === "DUSK"
-          ? "rgba(28, 12, 18, 0.54)"
-          : "rgba(10, 15, 20, 0.44)";
-  const vig = ctx.createRadialGradient(
-    width / 2, height / 2, Math.min(width, height) * 0.36,
-    width / 2, height / 2, maxDim * 0.82
-  );
-  vig.addColorStop(0, "rgba(0,0,0,0)");
-  vig.addColorStop(1, vigColor);
-  ctx.fillStyle = vig;
+  ctx.fillStyle =
+    atmosphere === "NIGHT"
+      ? "rgba(10, 18, 38, 0.22)"
+      : "rgba(180, 83, 9, 0.08)";
   ctx.fillRect(0, 0, width, height);
-
   ctx.restore();
 }

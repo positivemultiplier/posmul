@@ -514,7 +514,7 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
       );
       const elapsed = lastRenderMsRef.current > 0 ? nowMs - lastRenderMsRef.current : 1000;
       const shouldRender =
-        dirtyRef.current || hasFastAnim || (hasMediumAnim && elapsed >= 200) || elapsed >= 1000;
+        dirtyRef.current || hasFastAnim || (hasMediumAnim && elapsed >= 350) || elapsed >= 1000;
 
       if (
         !shouldRender ||

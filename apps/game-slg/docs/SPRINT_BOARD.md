@@ -1,6 +1,6 @@
 # PosMul SLG 자율 개발 스튜디오 스프린트 보드 (`SPRINT_BOARD.md`)
 
-> 최종 갱신: 2026-12-28 · 라이브 URL: `https://game.posmul.com` · 테스트 기준: **82/82 suites · 403/403 tests PASS**
+> 최종 갱신: 2026-12-28 · 라이브 URL: `https://game.posmul.com` · 테스트 기준: **83/83 suites · 406/406 tests PASS**
 > **운영 방식**: 5-스킬 자율형 SLG 개발 스튜디오 (`posmul-slg-studio` 총괄 + `posmul-slg-division` 기획/레드팀 + `posmul-slg-art-pipeline` 아트 + `posmul-slg-engineering` 엔지니어링 + `posmul-slg-qa-release` QA/배포)
 
 ## 1. 최신 타일형 삼국지 SLG 벤치마크 기준 (2026)
@@ -38,7 +38,8 @@
 | `deploy-387` | `963e87d0` | 무장 자유 속성 분배 추천 가이드 & 원클릭 자동 배분 SSOT(`general-stat-allocation-policy.ts`) 신설 및 `GeneralStatAllocationPanel` `+1` 사각지대 해소·추천 자동 배분 직결 |
 | `deploy-388` | `bd407913` | 월드맵 2D 엔진 리마스터(`biome-and-shoreline-policy.ts`): 황하·장강 이중 렌더링 및 내부 격자 제거(외곽 호안 전용 제방), 10주 대륙 바이옴 색조, 산맥 실루엣 다양화, `MapControlWidget` 4단 원클릭 줌 프리셋 직결 |
 | `deploy-389` | `6c2bb02b` | P0 최대 줌아웃(`WORLD_ATLAS`) 프리즈 긴급 수정(`square-world-2d-engine`·`world-atlas-overlay`·`macro-region-and-road-overlay` 단일 배치 Path 최적화) + 클라이언트 에러/250ms 프리즈 서버 로그 수집(`/api/telemetry/client-error` · `client-error-reporter.ts`) |
-| `deploy-390` | `pending` | P0 전장의 안개(`fog-of-war-overlay.ts`) O(N×M) 연산·createRadialGradient 폭탄 제거(뷰포트 선행 컬링·시야원 사전 필터링·4버킷 배치 Path) + 전략 줌아웃 다이아몬드 마커(`hud-overlay-renderer.ts`) 색상별 배치화 |
+| `deploy-390` | `f0d42fc8` | P0 전장의 안개(`fog-of-war-overlay.ts`) O(N×M) 연산·createRadialGradient 폭탄 제거(뷰포트 선행 컬링·시야원 사전 필터링·4버킷 배치 Path) + 전략 줌아웃 다이아몬드 마커(`hud-overlay-renderer.ts`) 색상별 배치화 |
+| `deploy-391` | `pending` | 게임성 우선 초경량화: 월드맵 구름·전장의 안개(`drawWispyFogOfWarOverlay`), 화염·연기·불티·말발굽 먼지 파티클, 주간/야간 풀스크린 그라데이션·비네팅·야전 횃불 14,400타일 스캔, 내성↔월드맵 3겹 blur 구름 전환(`CloudMistTransition`) 전면 제거 및 즉시 전환·대기 렌더 주기 최적화 |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 
