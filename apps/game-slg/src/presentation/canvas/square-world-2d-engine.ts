@@ -322,39 +322,55 @@ export class SquareWorld2DEngine {
       const { x, y } = new HexCoord(t.q, t.r).toPixel(TILE_SIZE);
       if (inView(x, y)) visibleTiles.push({ tile: t, x, y });
     }
-    visibleTiles.sort((a, b) => a.tile.q + a.tile.r - (b.tile.q + b.tile.r) || a.tile.q - b.tile.q);
+    const isMacroAtlas = lod.tier === "WORLD_ATLAS";
+    if (lod.propDetailAlpha > 0.02) {
+      visibleTiles.sort((a, b) => a.tile.q + a.tile.r - (b.tile.q + b.tile.r) || a.tile.q - b.tile.q);
+    }
 
-    // 2. 사각 다이아몬드 지형 바닥 & 초미세 격자선
-    for (const { tile, x, y } of visibleTiles) {
-      const reserved = allReservedKeys.has(`${tile.q},${tile.r}`);
-      const tileImg = !reserved ? this.resolveTileImg(tile) : null;
-      const verts = getSquareDiamondVertices(x, y, TILE_SIZE);
-
-      if (tile.terrain === "MOUNTAIN" && !reserved) {
-        traceDiamond2D(ctx, verts);
-        ctx.fillStyle = colorNumToRgba(0x26332c, 0.42);
-        ctx.fill();
-      } else if (tile.terrain === "PASS" && !reserved && !s1GateKeySet?.has(`${tile.q},${tile.r}`)) {
-        traceDiamond2D(ctx, verts);
-        ctx.fillStyle = colorNumToRgba(0x92400e, 0.34);
-        ctx.fill();
-        ctx.strokeStyle = colorNumToRgba(0xf59e0b, 0.56);
-        ctx.lineWidth = 1.0;
-        ctx.stroke();
-      } else if (tileImg && tileImg.complete && tileImg.naturalWidth > 0) {
-        ctx.drawImage(tileImg, x - TILE_W * 0.5 - 0.75, y - TILE_H * 0.5 - 0.5, TILE_W + 1.5, TILE_H + 1.0);
-      } else if (!reserved && tile.terrain !== "RIVER") {
-        const tint = TERRAIN_GROUND_TINTS[tile.terrain];
-        traceDiamond2D(ctx, verts);
-        ctx.fillStyle = tint
-          ? colorNumToRgba(tint.color, Math.max(0.14, tint.alpha * 0.32))
-          : colorNumToRgba((tile.q + tile.r) % 2 === 0 ? 0x4b6a37 : 0x3f5b2e, 0.11);
-        ctx.fill();
-        if (isCheonhaS1) {
-          const biome = resolveProvinceBiomeTint(resolveProvinceZoneAtCoord(tile.q, tile.r, 120).region.id);
-          if (biome) {
-            ctx.fillStyle = colorNumToRgba(biome.color, biome.alpha);
-            ctx.fill();
+    // 2. 사각 다이아몬드 지형 바닥 (최대 축소 WORLD_ATLAS에서는 산맥 단일 배치만 그려 2만회 fill 프리즈 차단)
+    if (isMacroAtlas) {
+      ctx.fillStyle = colorNumToRgba(0x26332c, 0.48);
+      ctx.beginPath();
+      for (const { tile, x, y } of visibleTiles) {
+        if (tile.terrain !== "MOUNTAIN" || allReservedKeys.has(`${tile.q},${tile.r}`)) continue;
+        const v = getSquareDiamondVertices(x, y, TILE_SIZE);
+        ctx.moveTo(v[0]!.x, v[0]!.y);
+        ctx.lineTo(v[1]!.x, v[1]!.y);
+        ctx.lineTo(v[2]!.x, v[2]!.y);
+        ctx.lineTo(v[3]!.x, v[3]!.y);
+        ctx.closePath();
+      }
+      ctx.fill();
+    } else {
+      const applyBiome = isCheonhaS1 && lod.propDetailAlpha > 0.02;
+      for (const { tile, x, y } of visibleTiles) {
+        const reserved = allReservedKeys.has(`${tile.q},${tile.r}`);
+        if (reserved || tile.terrain === "RIVER") continue;
+        const verts = getSquareDiamondVertices(x, y, TILE_SIZE);
+        if (tile.terrain === "MOUNTAIN") {
+          traceDiamond2D(ctx, verts);
+          ctx.fillStyle = colorNumToRgba(0x26332c, 0.42);
+          ctx.fill();
+        } else if (tile.terrain === "PASS" && !s1GateKeySet?.has(`${tile.q},${tile.r}`)) {
+          traceDiamond2D(ctx, verts);
+          ctx.fillStyle = colorNumToRgba(0x92400e, 0.34);
+          ctx.fill();
+          ctx.strokeStyle = colorNumToRgba(0xf59e0b, 0.56);
+          ctx.lineWidth = 1.0;
+          ctx.stroke();
+        } else {
+          const tint = TERRAIN_GROUND_TINTS[tile.terrain];
+          traceDiamond2D(ctx, verts);
+          ctx.fillStyle = tint
+            ? colorNumToRgba(tint.color, Math.max(0.14, tint.alpha * 0.32))
+            : colorNumToRgba((tile.q + tile.r) % 2 === 0 ? 0x4b6a37 : 0x3f5b2e, 0.11);
+          ctx.fill();
+          if (applyBiome) {
+            const biome = resolveProvinceBiomeTint(resolveProvinceZoneAtCoord(tile.q, tile.r, 120).region.id);
+            if (biome) {
+              ctx.fillStyle = colorNumToRgba(biome.color, biome.alpha);
+              ctx.fill();
+            }
           }
         }
       }
@@ -391,8 +407,19 @@ export class SquareWorld2DEngine {
 
     // 4. 황하·장강 연속 수면 마스킹 & 육지 경계(Shoreline) 전용 제방·음영
     const visibleRivers = visibleTiles.filter((item) => item.tile.terrain === "RIVER");
-    if (visibleRivers.length > 0) {
-      // 외곽 호안(강-육지 경계선)에만 사질 제방선 렌더링 (강 내부 바둑판 격자 완전 제거)
+    if (visibleRivers.length > 0 && isMacroAtlas) {
+      ctx.fillStyle = colorNumToRgba(0x1f5a6e, 0.84);
+      ctx.beginPath();
+      for (const { x, y } of visibleRivers) {
+        const v = getSquareDiamondVertices(x, y, TILE_SIZE * 1.02);
+        ctx.moveTo(v[0]!.x, v[0]!.y);
+        ctx.lineTo(v[1]!.x, v[1]!.y);
+        ctx.lineTo(v[2]!.x, v[2]!.y);
+        ctx.lineTo(v[3]!.x, v[3]!.y);
+        ctx.closePath();
+      }
+      ctx.fill();
+    } else if (visibleRivers.length > 0) {
       ctx.save();
       ctx.strokeStyle = colorNumToRgba(0x8c7f5b, 0.62);
       ctx.lineWidth = 4.2;

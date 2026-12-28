@@ -62,6 +62,13 @@ export function drawWorldAtlasOverlay(params: DrawWorldAtlasOverlayParams): void
     ownerGroupByCoord.set(`${tile.q},${tile.r}`, grp);
   }
 
+  // 세력 색상별 단일 배치 Path로 합쳐 WORLD_ATLAS 최대 축소 시 수천 회 drawCall 프리즈 제거
+  const fillByColor = new Map<string, Array<{ readonly x: number; readonly y: number }>>();
+  const borderByColor = new Map<
+    string,
+    Array<readonly [number, number, number, number]>
+  >();
+
   for (const tile of tiles) {
     if (!tile.ownerPlayerId) continue;
     const { x, y } = new HexCoord(tile.q, tile.r).toPixel(hexSize);
@@ -75,23 +82,16 @@ export function drawWorldAtlasOverlay(params: DrawWorldAtlasOverlayParams): void
       myPlayerId,
       myAllianceId,
     });
-    const verts = getHexVertices(x, y, hexSize);
-    ctx.fillStyle = st.hex;
-    ctx.globalAlpha = alpha * 0.42;
-    ctx.beginPath();
-    verts.forEach((v, idx) => {
-      if (idx === 0) ctx.moveTo(v.x, v.y);
-      else ctx.lineTo(v.x, v.y);
-    });
-    ctx.closePath();
-    ctx.fill();
 
-    // 외곽 변에 세력 점선 경계선 표시
+    let fillBucket = fillByColor.get(st.hex);
+    if (!fillBucket) {
+      fillBucket = [];
+      fillByColor.set(st.hex, fillBucket);
+    }
+    fillBucket.push({ x, y });
+
     const myGrp = ownerGroupByCoord.get(`${tile.q},${tile.r}`);
-    ctx.globalAlpha = alpha * 0.95;
-    ctx.strokeStyle = st.hex;
-    ctx.lineWidth = 3.2;
-    ctx.setLineDash([7, 5]);
+    const verts = getHexVertices(x, y, hexSize);
     for (let i = 0; i < SQUARE_DIRECTIONS.length; i++) {
       const d = SQUARE_DIRECTIONS[i]!;
       const nGrp = ownerGroupByCoord.get(`${tile.q + d.dq},${tile.r + d.dr}`);
@@ -101,13 +101,43 @@ export function drawWorldAtlasOverlay(params: DrawWorldAtlasOverlayParams): void
       const p1 = verts[edge[0]];
       const p2 = verts[edge[1]];
       if (!p1 || !p2) continue;
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.stroke();
+      let edgeBucket = borderByColor.get(st.hex);
+      if (!edgeBucket) {
+        edgeBucket = [];
+        borderByColor.set(st.hex, edgeBucket);
+      }
+      edgeBucket.push([p1.x, p1.y, p2.x, p2.y]);
     }
-    ctx.setLineDash([]);
   }
+
+  ctx.globalAlpha = alpha * 0.42;
+  for (const [hexColor, points] of fillByColor) {
+    ctx.fillStyle = hexColor;
+    ctx.beginPath();
+    for (const pt of points) {
+      const verts = getHexVertices(pt.x, pt.y, hexSize);
+      ctx.moveTo(verts[0]!.x, verts[0]!.y);
+      ctx.lineTo(verts[1]!.x, verts[1]!.y);
+      ctx.lineTo(verts[2]!.x, verts[2]!.y);
+      ctx.lineTo(verts[3]!.x, verts[3]!.y);
+      ctx.closePath();
+    }
+    ctx.fill();
+  }
+
+  ctx.globalAlpha = alpha * 0.95;
+  ctx.lineWidth = 3.2;
+  ctx.setLineDash([7, 5]);
+  for (const [hexColor, segments] of borderByColor) {
+    ctx.strokeStyle = hexColor;
+    ctx.beginPath();
+    for (const [x1, y1, x2, y2] of segments) {
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+    }
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
 
   // 1.5) 천하결전 S1 1존·2존·3존 동심원 권역 경계선 & 10주 권역명 · 자원 레벨대 워터마크
   const isCheonhaS1 = cities.some((c) => c.code.startsWith("S1_"));

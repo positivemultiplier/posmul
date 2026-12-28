@@ -8,6 +8,10 @@ import type {
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { slgClientApm } from "./client-apm-telemetry";
 import {
+  installClientErrorReporter,
+  reportClientTelemetryEvent,
+} from "./client-error-reporter";
+import {
   beginRenderCrashGuard,
   detectHardwarePerfTier,
   loadPerfPreference,
@@ -171,6 +175,9 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
     targetCamRef.current = null;
     dirtyRef.current = true;
   }, [myPlayerId, players]);
+
+  // 0. 전역 클라이언트 에러·Promise 거부 자동 수집기 등록
+  useEffect(() => installClientErrorReporter(), []);
 
   // 1. 순수 HTML5 2D 엔진 부팅 & 성능 프로파일·리사이즈 리스너
   useEffect(() => {
@@ -592,8 +599,10 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
       }
 
       // 단일 2D Canvas: Pass 1(지형·강·영토·프롭·성채) → Pass 2(부대·행군·교전·명패·조명)
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      worldEngineRef.current?.render({
+      const frameStartMs = typeof performance !== "undefined" ? performance.now() : nowMs;
+      try {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        worldEngineRef.current?.render({
         ctx,
         width: rect.width,
         height: rect.height,
@@ -654,6 +663,28 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
         skipClear: true,
         nowMs,
       });
+      } catch (err) {
+        reportClientTelemetryEvent({
+          kind: "CANVAS_RENDER_ERROR",
+          message: err instanceof Error ? err.message : String(err),
+          stack: err instanceof Error ? err.stack : undefined,
+          zoom: renderCam.zoom,
+          tier: liveTier,
+          visibleTiles: latest.tiles.length,
+        });
+      }
+
+      const frameMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - frameStartMs;
+      if (frameMs >= 250) {
+        reportClientTelemetryEvent({
+          kind: "FRAME_FREEZE",
+          message: `World map frame stall (${Math.round(frameMs)}ms at ${liveTier})`,
+          frameMs,
+          zoom: renderCam.zoom,
+          tier: liveTier,
+          visibleTiles: latest.tiles.length,
+        });
+      }
 
       animId = window.requestAnimationFrame(tick);
     };

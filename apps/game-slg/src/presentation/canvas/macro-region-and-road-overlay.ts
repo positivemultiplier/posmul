@@ -94,7 +94,8 @@ export function drawMacroCityRegionColors(params: {
   }
   if (colorByRegion.size === 0) return;
 
-  ctx.save();
+  // 색상별 단일 배치 Path로 합쳐 10,000회 fill() 호출을 <= 10회로 압축 (최대 줌아웃 프리즈 제거)
+  const coordsByColor = new Map<string, Array<{ readonly x: number; readonly y: number }>>();
   for (const tile of tiles) {
     if (tile.terrain === "MOUNTAIN" || tile.terrain === "RIVER") continue;
     const { x, y } = new HexCoord(tile.q, tile.r).toPixel(hexSize);
@@ -104,9 +105,27 @@ export function drawMacroCityRegionColors(params: {
     const regionColor = colorByRegion.get(regionKey);
     if (!regionColor) continue;
 
-    traceHex(ctx, x, y, hexSize + 0.5);
+    let bucket = coordsByColor.get(regionColor);
+    if (!bucket) {
+      bucket = [];
+      coordsByColor.set(regionColor, bucket);
+    }
+    bucket.push({ x, y });
+  }
+
+  ctx.save();
+  ctx.globalAlpha = 0.14 * macroAlpha;
+  for (const [regionColor, points] of coordsByColor) {
     ctx.fillStyle = regionColor;
-    ctx.globalAlpha = 0.14 * macroAlpha;
+    ctx.beginPath();
+    for (const pt of points) {
+      const verts = getHexVertices(pt.x, pt.y, hexSize + 0.5);
+      ctx.moveTo(verts[0]!.x, verts[0]!.y);
+      ctx.lineTo(verts[1]!.x, verts[1]!.y);
+      ctx.lineTo(verts[2]!.x, verts[2]!.y);
+      ctx.lineTo(verts[3]!.x, verts[3]!.y);
+      ctx.closePath();
+    }
     ctx.fill();
   }
 

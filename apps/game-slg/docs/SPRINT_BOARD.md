@@ -1,6 +1,6 @@
 # PosMul SLG 자율 개발 스튜디오 스프린트 보드 (`SPRINT_BOARD.md`)
 
-> 최종 갱신: 2026-12-28 · 라이브 URL: `https://game.posmul.com` · 테스트 기준: **81/81 suites · 399/399 tests PASS**
+> 최종 갱신: 2026-12-28 · 라이브 URL: `https://game.posmul.com` · 테스트 기준: **82/82 suites · 401/401 tests PASS**
 > **운영 방식**: 5-스킬 자율형 SLG 개발 스튜디오 (`posmul-slg-studio` 총괄 + `posmul-slg-division` 기획/레드팀 + `posmul-slg-art-pipeline` 아트 + `posmul-slg-engineering` 엔지니어링 + `posmul-slg-qa-release` QA/배포)
 
 ## 1. 최신 타일형 삼국지 SLG 벤치마크 기준 (2026)
@@ -36,7 +36,8 @@
 | `deploy-385` | `e980a629` | 6대 직업 전장 스킬 실시간 쿨타임·시전 가능 배지 SSOT(`profession-skill-hud-policy.ts`) 신설 및 `ProfessionAndStratagemBar` 1초 실시간 카운트다운 직결 |
 | `deploy-386` | `64dc8f08` | 개척 마일스톤 목표·보상 가시화 & 5장 완료 후 1→2→3존 패권 진행 배지 SSOT(`hegemony-milestone-policy.ts`) 신설 및 `SlgMilestoneHud` 직결 |
 | `deploy-387` | `963e87d0` | 무장 자유 속성 분배 추천 가이드 & 원클릭 자동 배분 SSOT(`general-stat-allocation-policy.ts`) 신설 및 `GeneralStatAllocationPanel` `+1` 사각지대 해소·추천 자동 배분 직결 |
-| `deploy-388` | `pending` | 월드맵 2D 엔진 리마스터(`biome-and-shoreline-policy.ts`): 황하·장강 이중 렌더링 및 내부 격자 제거(외곽 호안 전용 제방), 10주 대륙 바이옴 색조, 산맥 실루엣 다양화, `MapControlWidget` 4단 원클릭 줌 프리셋 직결 |
+| `deploy-388` | `bd407913` | 월드맵 2D 엔진 리마스터(`biome-and-shoreline-policy.ts`): 황하·장강 이중 렌더링 및 내부 격자 제거(외곽 호안 전용 제방), 10주 대륙 바이옴 색조, 산맥 실루엣 다양화, `MapControlWidget` 4단 원클릭 줌 프리셋 직결 |
+| `deploy-389` | `pending` | P0 최대 줌아웃(`WORLD_ATLAS`) 프리즈 긴급 수정(`square-world-2d-engine`·`world-atlas-overlay`·`macro-region-and-road-overlay` 단일 배치 Path 최적화) + 클라이언트 에러/250ms 프리즈 서버 로그 수집(`/api/telemetry/client-error` · `client-error-reporter.ts`) |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 
