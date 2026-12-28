@@ -38,6 +38,7 @@ import {
 } from "@/domain/services/castle-assault-policy";
 import { addResourceRespectingCap } from "@/domain/services/resource-sync.service";
 import { selectNewPlayerSpawnCoord } from "@/domain/services/new-player-spawn-policy";
+import { getSeasonRoleCombatBonuses } from "@/domain/services/season-macro-policy";
 import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter";
 import { calculateMarchMorale } from "@/domain/services/morale-and-wounded";
 import {
@@ -225,6 +226,8 @@ export class ResolvePendingEventsUseCase {
           })
         : null;
 
+      const atkRoleBonuses = getSeasonRoleCombatBonuses(atkPlayer?.loungeRole);
+
       let battle: ReturnType<typeof simulateBattleWithV3>;
       if (enemyHomeCastle) {
         // 정통 SLG 상대 성 3단계 공성: ① 주둔·동맹군 → ② 내성 수비병 → ③ 상대 1~5부대
@@ -253,9 +256,14 @@ export class ResolvePendingEventsUseCase {
           attackerFormation: squad.formation,
           attackerPolicyCode: atkPlayer?.policyCode ?? "FARM_ARMY",
           attackerMorale: morale,
-          attackerOffenseMult: scoutMult * structMods.attackerWatchtowerMult * academyBonus.offenseMult * diplomacyAtkMult,
-          attackerDefenseMult: academyBonus.defenseMult,
-          attackerSiegeMult: allianceSiegeMult,
+          attackerOffenseMult:
+            scoutMult *
+            structMods.attackerWatchtowerMult *
+            academyBonus.offenseMult *
+            diplomacyAtkMult *
+            atkRoleBonuses.offenseMult,
+          attackerDefenseMult: academyBonus.defenseMult * atkRoleBonuses.defenseMult,
+          attackerSiegeMult: allianceSiegeMult * atkRoleBonuses.siegeMult,
           attackerInitialTroops: Math.max(100, squad.troopsCount),
           attackerGenerals: squadGenerals,
           defenderDefenseMult: structMods.defenderBarricadeMult,
@@ -270,9 +278,14 @@ export class ResolvePendingEventsUseCase {
             formation: squad.formation,
             policyCode: atkPlayer?.policyCode ?? "FARM_ARMY",
             morale,
-            externalOffenseMult: scoutMult * structMods.attackerWatchtowerMult * academyBonus.offenseMult * diplomacyAtkMult,
-            externalDefenseMult: academyBonus.defenseMult,
-            externalSiegeMult: allianceSiegeMult,
+            externalOffenseMult:
+              scoutMult *
+              structMods.attackerWatchtowerMult *
+              academyBonus.offenseMult *
+              diplomacyAtkMult *
+              atkRoleBonuses.offenseMult,
+            externalDefenseMult: academyBonus.defenseMult * atkRoleBonuses.defenseMult,
+            externalSiegeMult: allianceSiegeMult * atkRoleBonuses.siegeMult,
             troops: Math.max(100, squad.troopsCount),
             generals: squadGenerals,
           },

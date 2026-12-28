@@ -40,6 +40,7 @@ import {
   getSiegeDamageMultiplierForTroopType,
 } from "@/domain/services/castle-assault-policy";
 import { evaluateNightBattleProtection } from "@/domain/services/cheongyeol-combat-depth";
+import { getSeasonRoleCombatBonuses } from "@/domain/services/season-macro-policy";
 import { getCityFootprintRadius } from "@/domain/services/map-footprint-policy";
 import { SIEGE_DAY2_SINK_COSTS } from "@/domain/services/player-loop-config";
 import { calculateMarchDurationSeconds } from "@/domain/services/territory-policy";
@@ -397,11 +398,13 @@ export function NpcCityInspectorOverlay({
               </div>
               {!isOwnerMine && (() => {
                 const nightState = evaluateNightBattleProtection(new Date().getHours());
+                const roleBonuses = getSeasonRoleCombatBonuses(myPlayer?.loungeRole);
                 const siegeMult = activeSquad ? getSiegeDamageMultiplierForTroopType(activeSquad.troopType) : 1.0;
                 const estDmg = activeSquad
                   ? estimateEnemyCastleSiegeDamage({
                       troopType: activeSquad.troopType,
                       remainingTroops: activeSquad.troopsCount,
+                      siegeBonusMult: roleBonuses.siegeMult,
                     })
                   : 0;
                 return (
@@ -409,7 +412,7 @@ export function NpcCityInspectorOverlay({
                     {activeSquad && (
                       <div className="flex flex-wrap items-center justify-between gap-1 rounded border border-amber-400/30 bg-black/35 px-1.5 py-0.5 text-[9.5px]">
                         <span className="font-bold text-amber-200">
-                          철거 예상 {estDmg.toLocaleString()} ({siegeMult.toFixed(2)}×)
+                          철거 예상 {estDmg.toLocaleString()} ({(siegeMult * roleBonuses.siegeMult).toFixed(2)}×)
                         </span>
                         <span
                           className={`font-black ${
@@ -418,6 +421,11 @@ export function NpcCityInspectorOverlay({
                         >
                           {activeSquad.troopType === "SIEGE" ? "공성기 최적" : "공성기(2.4×) 추천"}
                         </span>
+                      </div>
+                    )}
+                    {roleBonuses.roleId && (
+                      <div className="rounded border border-sky-400/40 bg-sky-950/55 px-1.5 py-0.5 text-[9.5px] font-bold text-sky-200">
+                        활성 역할 · {roleBonuses.shortBadge}
                       </div>
                     )}
                     {nightState.phase !== "DAYTIME" && (

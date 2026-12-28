@@ -108,6 +108,7 @@ import {
 } from "@/domain/services/profession-tree-policy";
 import {
   getSeasonFactionSpec,
+  getSeasonRoleCombatBonuses,
   getSeasonRoleSpec,
   type SeasonLoungeSelection,
   type SeasonRoleId,
@@ -2152,6 +2153,9 @@ export function guestResolveArrivedMarches(params: {
       general: pg.general,
     }));
 
+    const roleBonuses = getSeasonRoleCombatBonuses(
+      params.loungeSelection?.roleId ?? nextPlayer.loungeRole
+    );
     let sim: ReturnType<typeof simulateBattleWithV3>;
     let waveSummaryNote = "";
     let castleTotalDefenderStart: number | null = null;
@@ -2194,7 +2198,9 @@ export function guestResolveArrivedMarches(params: {
         attackerFormation: squad.formation,
         attackerPolicyCode: nextPlayer.policyCode,
         attackerMorale: morale,
-        attackerOffenseMult: tacticalAtkMult,
+        attackerOffenseMult: tacticalAtkMult * roleBonuses.offenseMult,
+        attackerDefenseMult: roleBonuses.defenseMult,
+        attackerSiegeMult: roleBonuses.siegeMult,
         attackerInitialTroops: Math.max(1, squad.troopsCount),
         attackerGenerals: attackerGeneralInputs,
         defenderDefenseMult: tacticalDefMult,
@@ -2215,7 +2221,9 @@ export function guestResolveArrivedMarches(params: {
           formation: squad.formation,
           policyCode: nextPlayer.policyCode,
           morale,
-          externalOffenseMult: tacticalAtkMult,
+          externalOffenseMult: tacticalAtkMult * roleBonuses.offenseMult,
+          externalDefenseMult: roleBonuses.defenseMult,
+          externalSiegeMult: roleBonuses.siegeMult,
           troops: Math.max(1, squad.troopsCount),
           generals: attackerGeneralInputs,
         },
@@ -2343,9 +2351,10 @@ export function guestResolveArrivedMarches(params: {
 
     const isVictory = sim.outcome === "VICTORY";
     const remainingTroops = Math.max(100, sim.remainingAttackerTroops);
-    // A-2 단일 출처: 토스트 · 전보 · 의관/막사 패널 모두 resolveBattleCasualtySummary(50% 회수) 동일 수치!
+    // A-2 단일 출처: 토스트 · 전보 · 의관/막사 패널 모두 resolveBattleCasualtySummary(50% 회수) + 역할 추가 회수(운송+5%/수비+10%)
     const casualty = resolveBattleCasualtySummary(sim.attackerLosses);
-    const woundedAdded = casualty.woundedRecovered;
+    const extraWounded = Math.round(sim.attackerLosses * roleBonuses.extraWoundedRecoveryRatio);
+    const woundedAdded = Math.min(sim.attackerLosses, casualty.woundedRecovered + extraWounded);
     nextPlayer = {
       ...nextPlayer,
       woundedTroops: (nextPlayer.woundedTroops ?? 0) + woundedAdded,
@@ -2501,7 +2510,7 @@ export function guestResolveArrivedMarches(params: {
         } else {
           // ②단계: 수비군 전멸(또는 이미 0) → 성벽 내구도 공략! (수비군을 방금 전멸시켰으면 50% 돌파 피해 적용)
           const threshold = Math.max(1, Math.ceil(city.maxDurability * 0.05));
-          const fullSiegeDmg = Math.max(120, Math.round(sim.siegeDamage * 1.4));
+          const fullSiegeDmg = Math.max(120, Math.round(sim.siegeDamage * 1.4 * roleBonuses.siegeMult));
           const justClearedGarrison = prevGarrison > 0 && nextGarrison === 0;
           const siegeDmg = justClearedGarrison ? Math.max(80, Math.round(fullSiegeDmg * 0.5)) : fullSiegeDmg;
           const rawNextDur = Math.max(0, city.currentDurability - siegeDmg);
@@ -2579,6 +2588,7 @@ export function guestResolveArrivedMarches(params: {
         const estimatedSiegeDmg = estimateEnemyCastleSiegeDamage({
           troopType: squad.troopType,
           remainingTroops,
+          siegeBonusMult: roleBonuses.siegeMult,
         });
         const fallRewards = calculateEnemyCastleFallRewards(enemyHomeCastle);
         const exilePlan = resolveCastleFallAndExile({

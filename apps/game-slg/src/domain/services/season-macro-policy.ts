@@ -160,6 +160,77 @@ export function getSeasonRoleSpec(roleId: SeasonRoleId): SeasonRoleChoice {
   return SEASON_ROLE_CHOICES.find((r) => r.id === roleId) ?? SEASON_ROLE_CHOICES[0]!;
 }
 
+export interface SeasonRoleCombatBonuses {
+  readonly roleId: SeasonRoleId | null;
+  readonly offenseMult: number;
+  readonly defenseMult: number;
+  readonly siegeMult: number;
+  readonly lootMult: number;
+  readonly extraWoundedRecoveryRatio: number;
+  readonly shortBadge: string;
+}
+
+/**
+ * 4대 시즌 역할(주력·공병·운송·수비) 실전 전투·공성·보급 패시브 SSOT
+ * - 서버(world-session.use-cases) · 게스트(guest-local-engine) · 출진 UI가 동일 배율을 공유
+ */
+export function getSeasonRoleCombatBonuses(
+  roleId: SeasonRoleId | null | undefined
+): SeasonRoleCombatBonuses {
+  switch (roleId) {
+    case "VANGUARD":
+      return {
+        roleId,
+        offenseMult: 1.08,
+        defenseMult: 1.0,
+        siegeMult: 1.0,
+        lootMult: 1.0,
+        extraWoundedRecoveryRatio: 0,
+        shortBadge: "⚔️ 주력: 공격 +8%",
+      };
+    case "ENGINEER":
+      return {
+        roleId,
+        offenseMult: 1.0,
+        defenseMult: 1.0,
+        siegeMult: 1.25,
+        lootMult: 1.0,
+        extraWoundedRecoveryRatio: 0,
+        shortBadge: "🧱 공병: 공성 철거 +25%",
+      };
+    case "LOGISTICS":
+      return {
+        roleId,
+        offenseMult: 1.0,
+        defenseMult: 1.0,
+        siegeMult: 1.0,
+        lootMult: 1.15,
+        extraWoundedRecoveryRatio: 0.05,
+        shortBadge: "🌾 운송: 자원 +15% · 회수 +5%",
+      };
+    case "DEFENDER":
+      return {
+        roleId,
+        offenseMult: 1.0,
+        defenseMult: 1.1,
+        siegeMult: 1.0,
+        lootMult: 1.0,
+        extraWoundedRecoveryRatio: 0.1,
+        shortBadge: "🛡️ 수비: 방어 +10% · 회수 +10%",
+      };
+    default:
+      return {
+        roleId: null,
+        offenseMult: 1.0,
+        defenseMult: 1.0,
+        siegeMult: 1.0,
+        lootMult: 1.0,
+        extraWoundedRecoveryRatio: 0,
+        shortBadge: "역할 미지정",
+      };
+  }
+}
+
 export function getSeasonFactionSpec(factionId: SeasonFactionId): SeasonFactionChoice {
   return SEASON_FACTION_CHOICES.find((f) => f.id === factionId) ?? SEASON_FACTION_CHOICES[1]!;
 }

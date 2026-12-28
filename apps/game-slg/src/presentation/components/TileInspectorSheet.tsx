@@ -40,6 +40,7 @@ import {
   isFriendlyAdjacentToMainCastleFootprint,
 } from "@/domain/services/castle-assault-policy";
 import { evaluateNightBattleProtection } from "@/domain/services/cheongyeol-combat-depth";
+import { getSeasonRoleCombatBonuses } from "@/domain/services/season-macro-policy";
 import {
   evaluateMainCastleEligibility,
   getMainCastleFootprintCoords,
@@ -865,10 +866,12 @@ export function TileInspectorSheet({
           friendlyKeys
         );
         const innerGuardTroops = calculateInnerCastleGarrisonTroops(occupyingHomeOwner);
+        const roleBonuses = getSeasonRoleCombatBonuses(myPlayer?.loungeRole);
         const castleBriefing = getEnemyCastleAssaultBriefing({
           defenderPlayer: occupyingHomeOwner,
           activeSquadTroopType: activeSquad?.troopType,
           activeSquadTroops: activeSquad?.troopsCount,
+          siegeBonusMult: roleBonuses.siegeMult,
         });
         return (
           <div className="mt-2.5 rounded-[3px] border border-amber-500/45 bg-gradient-to-br from-[#231912]/95 to-[#131924]/95 px-3 py-2 text-[11px]">
