@@ -1,5 +1,7 @@
 "use client";
 
+import { evaluateAutoRoadStaminaPlan } from "@/domain/services/auto-road-stamina-policy";
+
 import { ArrowRight, Bookmark, Eye, RefreshCw, Shield, Target } from "lucide-react";
 import type {
   BookmarkKind,
@@ -278,20 +280,39 @@ export function FieldStructuresBar({
   );
 }
 
-/** 원거리 자동 도로 개척 안내 + 영지 만석 저레벨 자동 교체 예고 배너 */
+/** 원거리 자동 도로 개척 안내(총 체력 완주 진단 포함) + 영지 만석 저레벨 자동 교체 예고 배너 */
 export function TileRoadAndReplaceNotice({
   roadStepCount,
   autoReplaceVictim,
+  currentStamina = null,
 }: {
   readonly roadStepCount: number;
   readonly autoReplaceVictim: HexTileEntity | null;
+  readonly currentStamina?: number | null;
 }) {
   if (roadStepCount <= 0 && !autoReplaceVictim) return null;
+  const staminaPlan =
+    roadStepCount > 0 && currentStamina !== null
+      ? evaluateAutoRoadStaminaPlan({ roadStepCount, currentStamina })
+      : null;
   return (
     <div className="space-y-1 text-[11px]">
       {roadStepCount > 0 && (
-        <div className="rounded-[2px] border border-amber-400/55 bg-amber-950/45 px-2.5 py-1.5 font-semibold text-amber-200">
-          자동 도로 개척 경로: 중간 {roadStepCount}칸에 도로를 자동으로 채우며 즉시 출진합니다! (식량 {roadStepCount * 30})
+        <div className="space-y-1 rounded-[2px] border border-amber-400/55 bg-amber-950/45 px-2.5 py-1.5 font-semibold text-amber-200">
+          <div>
+            자동 도로 개척 경로: 중간 {roadStepCount}칸에 도로를 자동으로 채우며 즉시 출진합니다! (식량 {roadStepCount * 30})
+          </div>
+          {staminaPlan && (
+            <div
+              className={`rounded-[2px] border px-2 py-0.5 text-[10.5px] ${
+                staminaPlan.canCompleteFullChain
+                  ? "border-emerald-400/45 bg-emerald-950/45 text-emerald-200"
+                  : "border-rose-400/60 bg-rose-950/55 text-rose-200"
+              }`}
+            >
+              {staminaPlan.summaryText}
+            </div>
+          )}
         </div>
       )}
       {autoReplaceVictim && (

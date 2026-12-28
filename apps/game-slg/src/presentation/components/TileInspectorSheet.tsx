@@ -1703,7 +1703,11 @@ export function TileInspectorSheet({
                 </button>
               </div>
 
-              <TileRoadAndReplaceNotice roadStepCount={roadStepCount} autoReplaceVictim={autoReplaceVictim} />
+              <TileRoadAndReplaceNotice
+                roadStepCount={roadStepCount}
+                autoReplaceVictim={autoReplaceVictim}
+                currentStamina={activeCommanderPg?.stamina ?? null}
+              />
 
               {!isAdjacentToFriendly && roadStepCount === 0 && !tile.isRoad && (
                 <div className="rounded-[2px] border border-amber-500/50 bg-amber-950/45 px-2.5 py-1.5 text-[10.5px] font-semibold text-amber-200">

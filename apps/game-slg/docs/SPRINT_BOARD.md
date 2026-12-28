@@ -31,7 +31,8 @@
 | `deploy-380` | `fcbdab96` | 3초 전투 리포트 전략 진단 SSOT(`battle-report-verdict.ts`: 병종 상성·전과 교환비·카운터 병종/사기 즉각 처방) 및 `BattleResultOverviewTab` 직결, 게스트 NPC 성채 함락 시 야간 동결 반영 수성 타이머(`holdConfirmedAt`) 누락 수정 |
 | `deploy-381` | `cd082137` | 부대 편성 병종 적성(S/A/B/C) 코칭 SSOT(`squad-aptitude-coach.ts`) 신설 및 `SquadBarracksModal` 저적성 경고·최적 병종 원클릭 전환·활성 시즌 역할군 패시브 배지 직결 |
 | `deploy-382` | `17a103a3` | 월드맵 우측 부대 퀵 HUD 병종 1글자 컬러 배지(`기/방/궁/창/공`) · 저체력(`<20` 출진 불가) 경고 · 출진 준비 상태 SSOT(`squad-hud-badge-policy.ts`) 신설 및 `RightSquadsHud` 직결 |
-| `deploy-383` | `pending` | 월드맵 좌측 실시간 작전 HUD(`ActiveMarchesHud`) 동맹 집결 경보 통합(`alliance-rally-hud-policy.ts` SSOT: 만료 유령 차단 · 내 동맹/임박 순 정렬 · 실시간 `MM:SS` · 원클릭 좌표 점프 & 합류) |
+| `deploy-383` | `860a1dd7` | 월드맵 좌측 실시간 작전 HUD(`ActiveMarchesHud`) 동맹 집결 경보 통합(`alliance-rally-hud-policy.ts` SSOT: 만료 유령 차단 · 내 동맹/임박 순 정렬 · 실시간 `MM:SS` · 원클릭 좌표 점프 & 합류) |
+| `deploy-384` | `pending` | 원거리 자동 길작(연지 개척) 다단계 체력 완주 진단 SSOT(`auto-road-stamina-policy.ts`) 신설 및 `TileRoadAndReplaceNotice` · `TileInspectorSheet` 사전 경고 직결 |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 
