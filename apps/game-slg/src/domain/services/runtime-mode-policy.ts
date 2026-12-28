@@ -97,3 +97,47 @@ export function buildQuickDevTestJoinPayload(nowMs: number = Date.now()): QuickD
     starterGeneralCode: "ZHAO_YUN",
   };
 }
+
+/**
+ * 실서버 타일 도로 전환/해제 검증 단일 출처(SSOT)
+ * - 본인 소유 + 비성채 + 본인 2×2 주성 부지 외 일반 토지만 전환 가능
+ */
+export function validateTileRoadToggle(params: {
+  readonly tile: {
+    readonly q: number;
+    readonly r: number;
+    readonly ownerPlayerId: string | null;
+    readonly cityId: string | null;
+    readonly isRoad?: boolean;
+  } | null;
+  readonly playerId: string;
+  readonly playerHomeQ: number;
+  readonly playerHomeR: number;
+  readonly nextIsRoad: boolean;
+}): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+  const { tile, playerId, playerHomeQ, playerHomeR, nextIsRoad } = params;
+  if (!tile) {
+    return { ok: false, reason: "선택한 좌표의 타일을 찾을 수 없습니다." };
+  }
+  if (tile.ownerPlayerId !== playerId) {
+    return { ok: false, reason: "본인이 점령한 영토만 도로로 전환하거나 해제할 수 있습니다." };
+  }
+  if (tile.cityId) {
+    return { ok: false, reason: "성채 타일은 도로로 전환할 수 없습니다." };
+  }
+  const inHomeFootprint =
+    tile.q >= playerHomeQ &&
+    tile.q <= playerHomeQ + 1 &&
+    tile.r >= playerHomeR &&
+    tile.r <= playerHomeR + 1;
+  if (inHomeFootprint) {
+    return { ok: false, reason: "본성 2×2 부지는 도로로 전환할 수 없습니다." };
+  }
+  if (Boolean(tile.isRoad) === nextIsRoad) {
+    return {
+      ok: false,
+      reason: nextIsRoad ? "이미 도로로 지정된 타일입니다." : "이미 일반 자원지 상태입니다.",
+    };
+  }
+  return { ok: true };
+}

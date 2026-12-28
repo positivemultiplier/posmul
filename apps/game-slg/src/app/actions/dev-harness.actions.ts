@@ -105,3 +105,127 @@ export async function warpSeasonTimeAction(input: {
     return { ok: false, error: toErrorMessage(err) };
   }
 }
+
+const DevGrantResourcesSchema = z.object({
+  resourceAmount: z.number().int().min(1000).max(500000).default(50000),
+  reserveTroops: z.number().int().min(0).max(100000).default(5000),
+});
+
+/**
+ * 실서버 DEV 테스트 샌드박스 전용: 전 자원 + 예비병 DB 직접 지급 (새로고침해도 100% 영속화)
+ */
+export async function devGrantResourcesServerAction(input?: {
+  readonly resourceAmount?: number;
+  readonly reserveTroops?: number;
+}): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = DevGrantResourcesSchema.parse(input ?? {});
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+
+    const worldRepo = new SupabaseGameWorldRepository();
+    const season = await worldRepo.getActiveSeason();
+    if (!season) return { ok: false, error: "활성화된 시즌을 찾을 수 없습니다." };
+    if (season.isTestSandbox === false) {
+      return { ok: false, error: "라이브 프로덕션 시즌에서는 DEV 자원 지급을 사용할 수 없습니다." };
+    }
+
+    const db = getGameAdminClient();
+    const { data: playerRow, error: fetchErr } = await db
+      .schema("vertical_game")
+      .from("players")
+      .select("id, food, wood, iron, stone, reserve_troops, max_reserve_troops, storage_cap")
+      .eq("season_id", season.id)
+      .eq("user_id", actor.userId)
+      .maybeSingle();
+
+    if (fetchErr || !playerRow) {
+      return { ok: false, error: "시즌에 참전한 군주 정보를 찾을 수 없습니다." };
+    }
+
+    const row = playerRow as {
+      id: string;
+      food: number;
+      wood: number;
+      iron: number;
+      stone: number;
+      reserve_troops: number;
+      max_reserve_troops: number;
+      storage_cap: number;
+    };
+    const cap = Math.max(Number(row.storage_cap ?? 70000), Number(row.food ?? 0) + parsed.resourceAmount);
+    const maxReserve = Math.max(
+      Number(row.max_reserve_troops ?? 6000),
+      Number(row.reserve_troops ?? 0) + parsed.reserveTroops
+    );
+    const { error: updErr } = await db
+      .schema("vertical_game")
+      .from("players")
+      .update({
+        food: Math.min(cap, Number(row.food ?? 0) + parsed.resourceAmount),
+        wood: Math.min(cap, Number(row.wood ?? 0) + parsed.resourceAmount),
+        iron: Math.min(cap, Number(row.iron ?? 0) + parsed.resourceAmount),
+        stone: Math.min(cap, Number(row.stone ?? 0) + parsed.resourceAmount),
+        reserve_troops: Math.min(maxReserve, Number(row.reserve_troops ?? 0) + parsed.reserveTroops),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", row.id);
+
+    if (updErr) {
+      return { ok: false, error: `DEV 자원 지급 실패: ${updErr.message}` };
+    }
+
+    const snapshot = await container.getWorldSnapshot.execute(actor.userId);
+    return { ok: true, data: snapshot };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+/**
+ * 실서버 DEV 테스트 샌드박스 전용: 보유 전 무장 체력 100/100 DB 직접 회복
+ */
+export async function devRestoreAllStaminaServerAction(): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+
+    const worldRepo = new SupabaseGameWorldRepository();
+    const season = await worldRepo.getActiveSeason();
+    if (!season) return { ok: false, error: "활성화된 시즌을 찾을 수 없습니다." };
+    if (season.isTestSandbox === false) {
+      return { ok: false, error: "라이브 프로덕션 시즌에서는 DEV 체력 회복을 사용할 수 없습니다." };
+    }
+
+    const db = getGameAdminClient();
+    const { data: playerRow, error: fetchErr } = await db
+      .schema("vertical_game")
+      .from("players")
+      .select("id")
+      .eq("season_id", season.id)
+      .eq("user_id", actor.userId)
+      .maybeSingle();
+
+    if (fetchErr || !playerRow) {
+      return { ok: false, error: "시즌에 참전한 군주 정보를 찾을 수 없습니다." };
+    }
+
+    const playerId = (playerRow as { id: string }).id;
+    const { error: updErr } = await db
+      .schema("vertical_game")
+      .from("player_generals")
+      .update({ stamina: 100 })
+      .eq("player_id", playerId);
+
+    if (updErr) {
+      return { ok: false, error: `DEV 체력 회복 실패: ${updErr.message}` };
+    }
+
+    const snapshot = await container.getWorldSnapshot.execute(actor.userId);
+    return { ok: true, data: snapshot };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}

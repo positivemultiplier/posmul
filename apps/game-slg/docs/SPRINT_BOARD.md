@@ -1,6 +1,6 @@
 # PosMul SLG 자율 개발 스튜디오 스프린트 보드 (`SPRINT_BOARD.md`)
 
-> 최종 갱신: 2026-12-29 · 라이브 URL: `https://game.posmul.com` · 테스트 기준: **86/86 suites · 422/422 tests PASS**
+> 최종 갱신: 2026-12-29 · 라이브 URL: `https://game.posmul.com` · 테스트 기준: **86/86 suites · 423/423 tests PASS**
 > **단일 엔진 운영 헌법**: 모든 신규 기능·규칙은 `domain/services` (SSOT) + **실서버 권위 엔진(`use-cases` + Supabase)** 1곳에만 구현하고, 로컬 `guest-local-engine.ts`는 신규 기능 동결(Freeze)합니다. 개발/테스트는 상단 `⚡ 1클릭 실서버 DEV 입장` + 실서버 DEV 배속(`1×/5×/10×/30×`)으로 진행합니다.
 > **운영 방식**: 5-스킬 자율형 SLG 개발 스튜디오 (`posmul-slg-studio` 총괄 + `posmul-slg-division` 기획/레드팀 + `posmul-slg-art-pipeline` 아트 + `posmul-slg-engineering` 엔지니어링 + `posmul-slg-qa-release` QA/배포)
 
@@ -45,7 +45,8 @@
 | `deploy-393` | `f9f31079` | P0 상대 주성 원거리 공격 시 100/100 풀체력에서도 '체력 부족'으로 영구 차단되던 버그 수정: `calculateLoopStaminaCost`에 `MAX_MARCH_STAMINA_COST=35`·`MAX_MOVE_STAMINA_COST=20` 상한 단일 출처(SSOT) 적용 및 `command-queue-policy`·`territory-policy`·UI·서버 출진 전면 통일 |
 | `deploy-394` | `9a5c5cd3` | 상대 주성 함락 5단계 표준 규칙 구현(`castle-fall-exile-policy.ts`·`castle-assault-policy.ts`·`guest-local-engine.ts`·`world-session.use-cases.ts`·`hud-overlay-renderer.ts`): 15분 불탄 폐허·승리 깃발 초경량 렌더, 반경 3칸 영토 중립화(원거리 자원지 보존), 유배 2×2 귀속·예비병 50% 복구, 동일 대상 24시간 약탈/전공 어뷰징 쿨타임 |
 | `deploy-395` | `cc0190fa` | P0 실서버 상대 주성 공격 시 일반 토지로 점령되고 주성이 날아가지 않던 치명 버그 수정(`world-session.use-cases.ts`·`command.use-cases.ts`·`territory-policy.ts`·`TileInspectorSheet.tsx`·`guest-local-engine.ts`): 타일 `ownerPlayerId` 대신 전체 시즌 군주 목록(`allPlayers`)의 2×2 `homeQ,homeR`로 적 주성 판정, 이미 선점된 적 주성 타일도 내 토지 UI로 오인하지 않고 즉시 `공성 출진` 및 5단계 함락·천도 실행 |
-| `deploy-396` | `pending` | SLG 단일 서버 엔진 전환(`runtime-mode-policy.ts` SSOT·`command.use-cases.ts`·`world-session.use-cases.ts`·`TopResourceBar.tsx`·`GameViewportClient.tsx`): 상단 `실서버 DEV / 실서버 LIVE / 로컬 체험(동결)` 구분 배지, `⚡ 1클릭 실서버 DEV 입장`, 실서버 DEV 테스트 샌드박스 배속(`1×/5×/10×/30×`) 실제 행군·대기열·자원 반영, `guest-local-engine.ts` 신규 기능 동결 선언 |
+| `deploy-396` | `43e34c81` | SLG 단일 서버 엔진 전환(`runtime-mode-policy.ts` SSOT·`command.use-cases.ts`·`world-session.use-cases.ts`·`TopResourceBar.tsx`·`GameViewportClient.tsx`): 상단 `실서버 DEV / 실서버 LIVE / 로컬 체험(동결)` 구분 배지, `⚡ 1클릭 실서버 DEV 입장`, 실서버 DEV 테스트 샌드박스 배속(`1×/5×/10×/30×`) 실제 행군·대기열·자원 반영, `guest-local-engine.ts` 신규 기능 동결 선언 |
+| `deploy-397` | `pending` | 실서버 내부 숨은 게스트·로컬 우회 제거 1차(`dev-harness.actions.ts`·`game.actions.ts`·`runtime-mode-policy.ts`·`GameViewportClient.tsx`): DEV 자원 지급(+50,000)·예비병(+5,000)·전 무장 체력 100/100 회복 및 타일 도로 전환/해제를 Supabase DB 실서버 액션으로 직결(새로고침 영속화), `guestGrantDevResources`·`guestInstantRestoreAllStamina`·`guestConvertTileToRoad`·`guestCancelTileRoad` 프로덕션 호출 완전 제거 |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 

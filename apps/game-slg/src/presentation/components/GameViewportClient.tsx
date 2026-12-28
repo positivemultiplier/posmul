@@ -29,7 +29,7 @@ import {
 import {
   abandonTileAction, configureSquadAction, createAllianceAction, dispatchMarchAction, equipItemAction,
   getWorldSnapshotAction, joinAllianceAction, joinSeasonAction, leaveAllianceAction, recruitTroopsAction,
-  setPolicyAction, upgradeBuildingAction, upgradeGeneralAction,
+  setPolicyAction, setTileRoadModeAction, upgradeBuildingAction, upgradeGeneralAction,
 } from "@/app/actions/game.actions";
 import {
   abortServerCommandQueueAction,
@@ -44,7 +44,11 @@ import {
   saveLoungeSelectionAction,
   startServerCommandQueueAction,
 } from "@/app/actions/multiplayer.actions";
-import { setSeasonSpeedAction } from "@/app/actions/dev-harness.actions";
+import {
+  devGrantResourcesServerAction,
+  devRestoreAllStaminaServerAction,
+  setSeasonSpeedAction,
+} from "@/app/actions/dev-harness.actions";
 import { createBrowserSupabaseClient } from "@/infrastructure/supabase/client";
 import type { PolicyCode, TileCaptureProgressEntity } from "@/domain/entities/game-models";
 import {
@@ -205,14 +209,10 @@ import {
   convertLowestLevelTileToRoad,
   guestAbandonTile,
   guestAbortTileCapture,
-  guestCancelTileRoad,
-  guestConvertTileToRoad,
   guestDispatchMarch,
   guestResolveArrivedMarches,
   guestSmartRefillSquad,
   guestTickStaminaRecovery,
-  guestInstantRestoreAllStamina,
-  guestGrantDevResources,
   guestTickCapturingTiles,
   guestTileAction,
   planSequentialAutoRoadSteps,
@@ -5639,43 +5639,28 @@ export function GameViewportClient({
                 guestPlay.handleConvertTileToRoad(q, r, () => setSelectedCoord(null));
                 return;
               }
-              const res = guestConvertTileToRoad(snapshot, {}, q, r, {
-                fallbackTile: selectedTile,
-                overrideHomeCoord: relocationState.homeCoord,
-              });
-              if (res.ok) {
-                const overlay = threeLaneLocalOverlayRef.current;
-                const updatedTile = res.snapshot.tiles.find((t) => t.q === q && t.r === r);
-                if (updatedTile) overlay.tilesByKey[`${q},${r}`] = updatedTile;
-                persistThreeLaneOverlay(res.snapshot.season.id, res.snapshot.myPlayer?.id);
-                setSnapshot(res.snapshot);
-                soundEngine.playClick();
-                setSelectedCoord(null);
-                showToast("ok", res.message);
-              } else {
-                showToast("err", res.error);
-              }
+              runAction(
+                () => setTileRoadModeAction({ q, r, isRoad: true }),
+                `🛣️ (${q}, ${r}) 영토를 실서버 도로로 전환했습니다.`,
+                () => {
+                  delete threeLaneLocalOverlayRef.current.tilesByKey[`${q},${r}`];
+                  setSelectedCoord(null);
+                }
+              );
             }}
             onCancelTileRoad={(q, r) => {
               if (isGuestPreview) {
                 guestPlay.handleCancelTileRoad(q, r, () => setSelectedCoord(null));
                 return;
               }
-              const res = guestCancelTileRoad(snapshot, {}, q, r, {
-                fallbackTile: selectedTile,
-              });
-              if (res.ok) {
-                const overlay = threeLaneLocalOverlayRef.current;
-                const updatedTile = res.snapshot.tiles.find((t) => t.q === q && t.r === r);
-                if (updatedTile) overlay.tilesByKey[`${q},${r}`] = updatedTile;
-                persistThreeLaneOverlay(res.snapshot.season.id, res.snapshot.myPlayer?.id);
-                setSnapshot(res.snapshot);
-                soundEngine.playClick();
-                setSelectedCoord(null);
-                showToast("ok", res.message);
-              } else {
-                showToast("err", res.error);
-              }
+              runAction(
+                () => setTileRoadModeAction({ q, r, isRoad: false }),
+                `🌾 (${q}, ${r}) 도로를 일반 자원지로 복원했습니다.`,
+                () => {
+                  delete threeLaneLocalOverlayRef.current.tilesByKey[`${q},${r}`];
+                  setSelectedCoord(null);
+                }
+              );
             }}
             onAbandonTile={(q, r) => {
               if (isGuestPreview) {
@@ -6438,26 +6423,22 @@ export function GameViewportClient({
               return;
             }
             localStaminaCarryRef.current = {};
-            let msg = "💚 모든 장수 체력이 이미 100/100입니다.";
-            setSnapshot((prev) => {
-              const res = guestInstantRestoreAllStamina(prev);
-              msg = res.message;
-              return res.snapshot;
-            });
-            soundEngine.playConscriptDone();
-            showToast("ok", msg);
+            runAction(
+              () => devRestoreAllStaminaServerAction(),
+              "💚 [실서버 DEV] 전 무장 체력 100/100 DB 회복 완료!",
+              () => soundEngine.playConscriptDone()
+            );
           }}
           onDevGrantResources={() => {
             if (isGuestPreview) {
               guestPlay.handleDevGrantResources(50000, 5000);
               return;
             }
-            setSnapshot((prev) => {
-              const res = guestGrantDevResources(prev, 50000, 5000);
-              return res.ok ? res.snapshot : prev;
-            });
-            soundEngine.playFanfare(false);
-            showToast("ok", "💰 [DEV] 전 자원 +50,000 · 예비병 +5,000 지급 완료!");
+            runAction(
+              () => devGrantResourcesServerAction({ resourceAmount: 50000, reserveTroops: 5000 }),
+              "💰 [실서버 DEV] 전 자원 +50,000 · 예비병 +5,000 DB 지급 완료!",
+              () => soundEngine.playFanfare(false)
+            );
           }}
           onDevRefillAllSquads={handleUnifiedRefillAllSquads}
           onChangeSpeed={(spd) => {

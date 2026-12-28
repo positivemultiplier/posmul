@@ -2,6 +2,8 @@
 
 import { z } from "zod";
 import { createGameContainer } from "@/application/composition-root";
+import { validateTileRoadToggle } from "@/domain/services/runtime-mode-policy";
+import { getGameAdminClient } from "@/infrastructure/supabase/admin";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
@@ -484,6 +486,63 @@ export async function equipItemAction(input: {
       equipmentId: parsed.data.equipmentId,
       pgId: parsed.data.pgId,
     });
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+/**
+ * 실서버 단일 엔진: 보유 일반 영토를 도로로 전환하거나 일반 자원지로 복원 (hex_tiles.is_road DB 영속화)
+ */
+export async function setTileRoadModeAction(input: {
+  readonly q: number;
+  readonly r: number;
+  readonly isRoad: boolean;
+}): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const parsed = z
+      .object({
+        q: z.number().int(),
+        r: z.number().int(),
+        isRoad: z.boolean(),
+      })
+      .safeParse(input);
+    if (!parsed.success) return { ok: false, error: "도로 전환 좌표가 올바르지 않습니다." };
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+
+    const snapshot = await container.getWorldSnapshot.execute(actor.userId);
+    const player = snapshot.myPlayer;
+    if (!player) return { ok: false, error: "시즌에 참전한 군주 정보를 찾을 수 없습니다." };
+
+    const tile =
+      snapshot.tiles.find((t) => t.q === parsed.data.q && t.r === parsed.data.r) ?? null;
+    const check = validateTileRoadToggle({
+      tile,
+      playerId: player.id,
+      playerHomeQ: player.homeQ,
+      playerHomeR: player.homeR,
+      nextIsRoad: parsed.data.isRoad,
+    });
+    if (!check.ok) return { ok: false, error: check.reason };
+
+    const db = getGameAdminClient();
+    const { error } = await db
+      .schema("vertical_game")
+      .from("hex_tiles")
+      .update({
+        is_road: parsed.data.isRoad,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("season_id", snapshot.season.id)
+      .eq("q", parsed.data.q)
+      .eq("r", parsed.data.r)
+      .eq("owner_player_id", player.id)
+      .is("city_id", null);
+
+    if (error) return { ok: false, error: `도로 전환 DB 반영 실패: ${error.message}` };
     return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
   } catch (err) {
     return { ok: false, error: toErrorMessage(err) };

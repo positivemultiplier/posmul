@@ -3,6 +3,7 @@ import {
   resolveEffectiveServerSpeedMultiplier,
   resolveRuntimeModeBadge,
   SERVER_DEV_SPEED_PRESETS,
+  validateTileRoadToggle,
 } from "../services/runtime-mode-policy";
 
 describe("runtime-mode-policy (실서버 단일 엔진 · DEV 배속 · 모드 배지 SSOT)", () => {
@@ -67,5 +68,44 @@ describe("runtime-mode-policy (실서버 단일 엔진 · DEV 배속 · 모드 �
     expect(payload.loungeFaction).toBe("SHU");
     expect(payload.loungeRole).toBe("ENGINEER");
     expect(payload.starterGeneralCode).toBe("ZHAO_YUN");
+  });
+
+  it("validateTileRoadToggle이 본인 일반 영토만 도로 전환·해제를 허용하고 본성 2×2·성채·타인 영토를 차단한다", () => {
+    expect(
+      validateTileRoadToggle({
+        tile: { q: 12, r: 10, ownerPlayerId: "p1", cityId: null, isRoad: false },
+        playerId: "p1",
+        playerHomeQ: 10,
+        playerHomeR: 10,
+        nextIsRoad: true,
+      }).ok
+    ).toBe(true);
+    expect(
+      validateTileRoadToggle({
+        tile: { q: 12, r: 10, ownerPlayerId: "p1", cityId: null, isRoad: true },
+        playerId: "p1",
+        playerHomeQ: 10,
+        playerHomeR: 10,
+        nextIsRoad: false,
+      }).ok
+    ).toBe(true);
+    expect(
+      validateTileRoadToggle({
+        tile: { q: 11, r: 11, ownerPlayerId: "p1", cityId: null, isRoad: false },
+        playerId: "p1",
+        playerHomeQ: 10,
+        playerHomeR: 10,
+        nextIsRoad: true,
+      }).ok
+    ).toBe(false);
+    expect(
+      validateTileRoadToggle({
+        tile: { q: 15, r: 15, ownerPlayerId: "p2", cityId: null, isRoad: false },
+        playerId: "p1",
+        playerHomeQ: 10,
+        playerHomeR: 10,
+        nextIsRoad: true,
+      }).ok
+    ).toBe(false);
   });
 });
