@@ -12,6 +12,7 @@ import type {
 import { getEquipmentByCode, sumEquipmentBonuses } from "@/domain/services/equipment-catalog";
 import { getGeneralBuildProfile } from "@/domain/services/general-build-guide";
 import { getGeneralStatPoints } from "@/domain/services/policy-and-tactics";
+import { auditGeneralReadiness } from "@/domain/services/squad-readiness-audit";
 import {
   AWAKEN_MIN_LEVEL,
   getTacticUpgradeCost,
@@ -84,12 +85,23 @@ export function GeneralTrainingPanel({
     null;
   const [selectedPgId, setSelectedPgId] = useState<string>(initialPg?.id ?? "");
   const [factionFilter, setFactionFilter] = useState<"ALL" | GeneralEntity["faction"]>("ALL");
+  const [onlyNeedsUpgrade, setOnlyNeedsUpgrade] = useState<boolean>(false);
+  const readinessById = useMemo(
+    () => new Map(generals.map((pg) => [pg.id, auditGeneralReadiness(pg)])),
+    [generals]
+  );
+  const needsUpgradeTotal = useMemo(
+    () => generals.filter((pg) => readinessById.get(pg.id)?.hasGap).length,
+    [generals, readinessById]
+  );
   const filteredGenerals = useMemo(
     () =>
-      factionFilter === "ALL"
-        ? generals
-        : generals.filter((pg) => pg.general.faction === factionFilter),
-    [generals, factionFilter]
+      generals.filter((pg) => {
+        if (factionFilter !== "ALL" && pg.general.faction !== factionFilter) return false;
+        if (onlyNeedsUpgrade && !readinessById.get(pg.id)?.hasGap) return false;
+        return true;
+      }),
+    [generals, factionFilter, onlyNeedsUpgrade, readinessById]
   );
   const current =
     generals.find((pg) => pg.id === selectedPgId) ?? filteredGenerals[0] ?? generals[0] ?? null;
@@ -209,21 +221,31 @@ export function GeneralTrainingPanel({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setOnlyNeedsUpgrade((v) => !v);
+            }}
+            className={`ml-auto inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[10.5px] font-bold transition ${
+              onlyNeedsUpgrade
+                ? "border-amber-300 bg-amber-900/75 text-amber-100"
+                : "border-amber-500/45 bg-[#1B1812] text-amber-200 hover:border-amber-300"
+            }`}
+          >
+            <span>육성 필요</span>
+            <span className="font-mono text-[9.5px]">{needsUpgradeTotal}</span>
+          </button>
         </div>
 
         <div className="flex gap-1.5 overflow-x-auto pb-1">
           {filteredGenerals.length === 0 ? (
-            <span className="py-1 text-[11px] text-[#8FA2B6]">해당 진영 보유 무장이 없습니다.</span>
+            <span className="py-1 text-[11px] text-[#8FA2B6]">
+              {onlyNeedsUpgrade ? "육성 누락된 무장이 없습니다." : "해당 진영 보유 무장이 없습니다."}
+            </span>
           ) : (
             filteredGenerals.map((pg) => {
-              const pts = getGeneralStatPoints({
-                level: pg.level,
-                stars: pg.stars,
-                bonusMight: pg.bonusMight ?? 0,
-                bonusIntellect: pg.bonusIntellect ?? 0,
-                bonusLeadership: pg.bonusLeadership ?? 0,
-                bonusSpeed: pg.bonusSpeed ?? 0,
-              }).remainingPoints;
+              const audit = readinessById.get(pg.id);
               const facDot =
                 FACTION_TABS.find((t) => t.id === pg.general.faction)?.dot ?? "bg-[#DFC186]";
               return (
@@ -238,12 +260,17 @@ export function GeneralTrainingPanel({
                   }`}
                 >
                   <span className={`h-1.5 w-1.5 rounded-full ${facDot}`} />
-                  Lv.{pg.level} {pg.general.name}
-                  {pts > 0 && (
+                  <span>Lv.{pg.level} {pg.general.name}</span>
+                  {audit && audit.priorityBadges.length > 0 && (
                     <span
-                      title={`잔여 배점 ${pts}pt`}
-                      className="h-1.5 w-1.5 rounded-full bg-emerald-400"
-                    />
+                      className={`rounded px-1 py-px font-mono text-[9px] font-black ${
+                        pg.id === current.id
+                          ? "bg-[#1A1308]/85 text-[#FDE68A]"
+                          : "bg-amber-950/90 text-amber-300"
+                      }`}
+                    >
+                      {audit.priorityBadges[0]}
+                    </span>
                   )}
                 </button>
               );

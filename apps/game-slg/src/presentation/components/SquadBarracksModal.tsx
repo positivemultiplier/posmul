@@ -27,6 +27,7 @@ import {
 } from "@/domain/services/troop-capacity-policy";
 import { getSeasonRoleCombatBonuses } from "@/domain/services/season-macro-policy";
 import { evaluateSquadTroopAptitude } from "@/domain/services/squad-aptitude-coach";
+import { auditSquadReadiness } from "@/domain/services/squad-readiness-audit";
 import { computeSquadTacticalSummary } from "@/domain/services/squad-tactical-summary";
 import { getRecommendedSubTactics } from "@/domain/services/tactics-catalog";
 import { TROOP_LABELS, TROOP_SPEED_FACTOR, type TroopType } from "@/domain/value-objects/troop-type";
@@ -145,6 +146,10 @@ export function SquadBarracksModal({
   const aptitudeReport = useMemo(
     () => evaluateSquadTroopAptitude({ slotGenerals, currentTroop: troopType }),
     [slotGenerals, troopType]
+  );
+  const readinessAudit = useMemo(
+    () => auditSquadReadiness(slotGenerals),
+    [slotGenerals]
   );
   const seasonRoleBonus = useMemo(
     () => getSeasonRoleCombatBonuses(player.loungeRole),
@@ -615,6 +620,41 @@ export function SquadBarracksModal({
                         ))}
                       </div>
                     </div>
+                  )}
+
+                  {/* 출진 전 장수 육성 누락 1줄 진단 바 (전법 빈칸 · 미배분 스탯 · 각성 가능 즉시 점프) */}
+                  {readinessAudit.filledCount > 0 && (
+                    readinessAudit.needsAttentionMembers.length > 0 ? (
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-[2px] border border-amber-400/55 bg-amber-950/35 px-2.5 py-1.5 text-[11px]">
+                        <span className="font-bold text-amber-200">
+                          ⚠ 출진 전 육성 보강 ({readinessAudit.readinessPct}% · 누락 {readinessAudit.totalGapCount}건)
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {readinessAudit.needsAttentionMembers.map((m) => (
+                            <button
+                              key={m.pgId}
+                              type="button"
+                              onClick={() => {
+                                soundEngine.playClick();
+                                setSelectedTrainingPgId(m.pgId);
+                                setViewMode("TRAINING");
+                              }}
+                              className="inline-flex items-center gap-1 rounded-[2px] border border-amber-300/65 bg-[#2A1F10] px-2 py-0.5 text-[10.5px] font-bold text-amber-100 transition hover:bg-amber-900/70"
+                            >
+                              <span>{m.generalName}</span>
+                              <span className="font-mono text-[9.5px] text-amber-300">
+                                {m.priorityBadges.join(" · ")}
+                              </span>
+                              <span className="text-[9.5px] text-[#FDE68A]">→ 육성</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between rounded-[2px] border border-emerald-500/40 bg-emerald-950/25 px-2.5 py-1 text-[10.5px] font-bold text-emerald-200">
+                        <span>✓ 출진 준비 100% — 편성 장수 전법·스탯·각성 누락 없음</span>
+                      </div>
+                    )
                   )}
 
                   {/* 천하결전 공식 1~5군 중복 장수·전법 자원 잠금 실시간 검증 배지 */}

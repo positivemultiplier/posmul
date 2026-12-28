@@ -9,6 +9,7 @@ import type {
 } from "@/domain/entities/game-models";
 import { buildBattleReportThreeSecVerdict } from "@/domain/services/battle-report-verdict";
 import { resolveBattleCasualtySummary } from "@/domain/services/morale-and-wounded";
+import { computeBattleUnitContributions } from "@/domain/services/squad-readiness-audit";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 
@@ -253,6 +254,7 @@ export function BattleResultOverviewTab({
 
   const atkCasualty = resolveBattleCasualtySummary(telemetry.attacker.losses);
   const verdict = buildBattleReportThreeSecVerdict({ outcome, telemetry, siegeDamage });
+  const atkContributions = computeBattleUnitContributions(atkUnits);
   const atkPct =
     telemetry.attacker.initialTroops > 0
       ? Math.round((telemetry.attacker.remainingTroops / telemetry.attacker.initialTroops) * 100)
@@ -376,6 +378,46 @@ export function BattleResultOverviewTab({
           </span>
         )}
       </div>
+
+      {/* 아군 장수별 3초 기여도 비교 바 (딜+힐 비중 % · 캐리/저활약 즉시 식별) */}
+      {atkContributions.length > 0 && (
+        <div className="grid grid-cols-1 gap-1.5 rounded-[2px] border border-[#2F3D4E]/80 bg-[#10161F]/95 px-2.5 py-1.5 sm:grid-cols-3">
+          {atkContributions.map((c) => (
+            <div key={c.unitKey} className="space-y-0.5">
+              <div className="flex items-center justify-between gap-1 text-[10px]">
+                <span className="flex items-center gap-1 truncate font-bold text-[#EFE7D6]">
+                  <span className="truncate">{dedupeLevelPrefix(c.name)}</span>
+                  {c.isCarry && (
+                    <span className="shrink-0 rounded bg-amber-900/80 px-1 py-px text-[8.5px] font-black text-[#FDE68A]">
+                      캐리
+                    </span>
+                  )}
+                  {c.isUnderperforming && (
+                    <span className="shrink-0 rounded bg-rose-950/90 px-1 py-px text-[8.5px] font-black text-rose-300">
+                      저활약
+                    </span>
+                  )}
+                </span>
+                <span className="shrink-0 font-mono text-[9.5px] font-bold text-[#C8D4E0]">
+                  {c.sharePct}% ({c.totalImpact.toLocaleString()})
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-[1px] bg-[#1D2633]">
+                <div
+                  className={`h-full ${
+                    c.isCarry
+                      ? "bg-[#F0D395]"
+                      : c.isUnderperforming
+                        ? "bg-rose-500/80"
+                        : "bg-sky-400/85"
+                  }`}
+                  style={{ width: `${Math.max(c.sharePct, c.totalImpact > 0 ? 4 : 0)}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* 메인 3vs3 카드 + 중앙 전투 결과 보상 컬럼 */}
       {(() => {
