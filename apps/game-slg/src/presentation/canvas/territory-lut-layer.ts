@@ -185,25 +185,43 @@ export class TerritoryLutLayer {
       ctx.closePath();
 
       if (tile.isRoad) {
-        ctx.fillStyle = colorNumToRgba(style.roadFillNum, 0.2);
+        ctx.fillStyle = colorNumToRgba(style.roadFillNum, 0.24);
         ctx.fill();
-        ctx.strokeStyle = colorNumToRgba(0xfde68a, 0.68);
+        ctx.strokeStyle = colorNumToRgba(0xfde68a, 0.72);
         ctx.lineWidth = 1.3;
         ctx.stroke();
       } else {
         ctx.fillStyle = colorNumToRgba(style.fillNum, style.fillAlpha);
         ctx.fill();
-        ctx.strokeStyle = colorNumToRgba(style.borderNum, 0.22);
-        ctx.lineWidth = 0.75;
+        // 적군/AI 영지 대각선 경고 빗금 (고대비 피아 식별)
+        if (style.hatch) {
+          ctx.save();
+          ctx.clip();
+          ctx.strokeStyle = colorNumToRgba(style.borderNum, 0.2);
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          const span = TILE_SIZE * 1.1;
+          for (let offset = -span; offset <= span; offset += 12) {
+            ctx.moveTo(x - span + offset, y + span * 0.55);
+            ctx.lineTo(x + span + offset, y - span * 0.55);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.strokeStyle = colorNumToRgba(style.borderNum, 0.26);
+        ctx.lineWidth = 0.8;
         ctx.stroke();
       }
 
-      const myGroup = ownerGroupByCoord.get(`${tile.q},${tile.r}`);
+      const myKey = `${tile.q},${tile.r}`;
+      const myGroup = ownerGroupByCoord.get(myKey);
+      const isMyFriendly = friendlyKeys.has(myKey);
       ctx.lineCap = "round";
       for (let i = 0; i < SQUARE_DIRECTIONS.length; i += 1) {
         const d = SQUARE_DIRECTIONS[i];
         if (!d) continue;
-        const nGroup = ownerGroupByCoord.get(`${tile.q + d.dq},${tile.r + d.dr}`);
+        const nKey = `${tile.q + d.dq},${tile.r + d.dr}`;
+        const nGroup = ownerGroupByCoord.get(nKey);
         if (nGroup === myGroup) continue;
         const edge = DIR_TO_SQUARE_EDGE[i];
         if (!edge) continue;
@@ -211,18 +229,37 @@ export class TerritoryLutLayer {
         const p2 = verts[edge[1]];
         if (!p1 || !p2) continue;
 
+        const isContestedFrontline =
+          Boolean(nGroup) && (isMyFriendly !== friendlyKeys.has(nKey));
+
+        // 1) 외곽 다크 림 (배경 지형과 완벽 분리)
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y);
         ctx.lineTo(p2.x, p2.y);
-        ctx.strokeStyle = colorNumToRgba(style.borderNum, 0.34);
-        ctx.lineWidth = 4.8;
+        ctx.strokeStyle = colorNumToRgba(style.outerBorderNum, 0.62);
+        ctx.lineWidth = isContestedFrontline ? 6.2 : 5.2;
         ctx.stroke();
 
+        // 2) 미드 글로우
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y);
         ctx.lineTo(p2.x, p2.y);
-        ctx.strokeStyle = colorNumToRgba(style.borderNum, 0.94);
-        ctx.lineWidth = 1.9;
+        ctx.strokeStyle = colorNumToRgba(
+          isContestedFrontline ? 0xf59e0b : style.borderNum,
+          isContestedFrontline ? 0.52 : 0.36
+        );
+        ctx.lineWidth = isContestedFrontline ? 4.4 : 3.6;
+        ctx.stroke();
+
+        // 3) 코어 국경선 (아군-적군 교전 전선은 황금빛 대치선으로 강조)
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.strokeStyle = colorNumToRgba(
+          isContestedFrontline ? 0xfef08a : style.borderNum,
+          0.96
+        );
+        ctx.lineWidth = isContestedFrontline ? 2.2 : 2.0;
         ctx.stroke();
       }
     }

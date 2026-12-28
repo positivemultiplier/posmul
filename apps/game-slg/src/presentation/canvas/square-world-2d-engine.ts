@@ -441,8 +441,8 @@ export class SquareWorld2DEngine {
       ctx.restore();
     }
 
-    // 5. 점령 영토 오프스크린 2D LUT (단 1회 drawImage)
-    const territoryAlpha = lod.tier === "WORLD_ATLAS" ? 0 : lod.tier === "STRATEGIC" ? 0.18 : 1;
+    // 5. 점령 영토 오프스크린 2D LUT (단 1회 drawImage — 전략 줌에서도 영지 판도 선명 유지)
+    const territoryAlpha = lod.tier === "WORLD_ATLAS" ? 0 : lod.tier === "STRATEGIC" ? 0.78 : 1;
     if (territoryAlpha > 0) {
       const lut = this.territoryLut.update({
         tiles,

@@ -1220,30 +1220,64 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       if (allReservedKeys.has(tileKey)) continue;
       if (occupiedUnitKeys.has(tileKey)) continue;
 
-      const text = `${tile.resourceLevel}`;
+      const lv = tile.resourceLevel;
+      const text = `${lv}`;
       const chosenX = x;
       const chosenY = y + HEX_SIZE * 0.34;
-      const boxW = tile.resourceLevel >= 7 ? 24 : 20;
-      const boxH = 15;
+      const boxW = lv >= 9 ? 26 : lv >= 7 ? 24 : lv >= 4 ? 20 : 18;
+      const boxH = lv >= 9 ? 16 : 15;
       const placedLvl = labelRegistry.tryPlace(chosenX - boxW / 2, chosenY - boxH / 2, boxW, boxH, {
-        priority: tile.resourceLevel >= 7 ? 1 : 0,
+        priority: lv >= 9 ? 3 : lv >= 7 ? 2 : lv >= 4 ? 1 : 0,
         maxShiftSteps: 0,
         hideOnOverlap: true,
       });
       if (!placedLvl) continue;
 
-      if (tile.resourceLevel >= 7) {
-        ctx.fillStyle = "rgba(10, 14, 22, 0.72)";
+      const lvColor = resolveResourceLevelColor(tile.terrain, lv);
+      if (lv >= 9) {
+        // 황실 최상급(Lv.9~10): 적흑 필 + 밝은 금테 + 상단 다이아 포인트
+        ctx.fillStyle = "rgba(44, 10, 14, 0.92)";
         ctx.beginPath();
-        ctx.roundRect(chosenX - 10, chosenY - 6.5, 20, 13, 4);
+        ctx.roundRect(chosenX - 12, chosenY - 7.5, 24, 15, 4.5);
         ctx.fill();
+        ctx.strokeStyle = "#FDE047";
+        ctx.lineWidth = 1.35;
+        ctx.stroke();
+        // 상단 중앙 황금 다이아 포인트
+        ctx.fillStyle = "#FEF08A";
+        ctx.beginPath();
+        ctx.moveTo(chosenX, chosenY - 10.5);
+        ctx.lineTo(chosenX + 2.4, chosenY - 8.1);
+        ctx.lineTo(chosenX, chosenY - 5.7);
+        ctx.lineTo(chosenX - 2.4, chosenY - 8.1);
+        ctx.closePath();
+        ctx.fill();
+      } else if (lv >= 7) {
+        // 고레벨(Lv.7~8): 흑금 필 + 황금 테두리
+        ctx.fillStyle = "rgba(18, 15, 10, 0.86)";
+        ctx.beginPath();
+        ctx.roundRect(chosenX - 10.5, chosenY - 7, 21, 14, 4);
+        ctx.fill();
+        ctx.strokeStyle = "#F59E0B";
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      } else if (lv >= 4) {
+        // 중급(Lv.4~6): 슬림 다크 필 + 미세 테두리
+        ctx.fillStyle = "rgba(10, 14, 22, 0.68)";
+        ctx.beginPath();
+        ctx.roundRect(chosenX - 9, chosenY - 6.5, 18, 13, 3.5);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+        ctx.lineWidth = 0.75;
+        ctx.stroke();
       }
-      ctx.font = tile.resourceLevel >= 8 ? "900 11px sans-serif" : "bold 10.5px sans-serif";
+
+      ctx.font = lv >= 9 ? "900 11.5px sans-serif" : lv >= 7 ? "900 11px sans-serif" : "bold 10px sans-serif";
       ctx.lineJoin = "round";
-      ctx.lineWidth = 2.8;
-      ctx.strokeStyle = "rgba(6, 10, 16, 0.92)";
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = "rgba(6, 10, 16, 0.94)";
       ctx.strokeText(text, chosenX, chosenY);
-      ctx.fillStyle = resolveResourceLevelColor(tile.terrain, tile.resourceLevel);
+      ctx.fillStyle = lvColor;
       ctx.fillText(text, chosenX, chosenY);
     }
     ctx.restore();
