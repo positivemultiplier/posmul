@@ -35,6 +35,10 @@ import {
   type UnitV3,
 } from "./combat-v3-helpers";
 import {
+  computeActualLifestealHeal,
+  computeScaleInvariantDefenseMultiplier,
+} from "./combat-v3-damage-curve";
+import {
   triggerAntiHealTrapReaction,
   triggerIronMaidenReaction,
   triggerOnTakeDamageReaction,
@@ -144,6 +148,17 @@ export function dealDamage(params: {
   if (target.keystone === "GLASS_CANNON_COC") dmg *= 1.3;
 
   if (!isTrueDamage) {
+    // 스케일 불변 방어 곡선 적용 (sanguo-slg formula.go 원리: 공격 스탯 대비 방어·관통 비선형 정규화)
+    const armorPen =
+      (hasItem(source, "ARMOR_BREAKER_AWL") ? 0.28 : 0) +
+      (getStatus(target, "NEG_PENETRATION") > 0 ? 0.25 : 0) +
+      (hasCommonTactic(source, "ARMOR_BREAKER_FOLLOW") ? 0.18 : 0);
+    const defenseCurve = computeScaleInvariantDefenseMultiplier({
+      attackStat: isIntellect ? source.intellect : source.might,
+      defenseStat: isIntellect ? target.intellect : target.leadership,
+      armorPenetration: armorPen,
+    });
+    dmg *= defenseCurve.relativeDamageMultiplier;
     const evasionRates: number[] = [];
     if (getStatus(target, "EVASION") > 0) evasionRates.push(0.25);
     if (target.spec.code === "ZHAO_YUN" && target.awakening !== "C") evasionRates.push(0.25);
@@ -237,7 +252,10 @@ export function dealDamage(params: {
   const finalDmg = applyFinalHpLoss(target, Math.max(1, Math.round(dmg)), ctx, source, allies, enemies, isFire, chainDepth);
   recordDamageTrace({ ctx, target, source, skillLabel, damage: finalDmg });
   if (finalDmg > 0 && source.slotIndex === 0 && sideHasCommonTactic(allies, "BLOOD_SYPHON_CMD")) {
-    healUnit(source, finalDmg * 0.25, false, allies, enemies, ctx, Math.max(1, chainDepth), "전혈회수");
+    const syphonHeal = computeActualLifestealHeal({ actualHpLoss: finalDmg, lifestealRatio: 0.25 });
+    if (syphonHeal > 0) {
+      healUnit(source, syphonHeal, false, allies, enemies, ctx, Math.max(1, chainDepth), "전혈회수");
+    }
   }
   if (!isAoe && finalDmg > 0 && canTriggerNextChain(chainDepth)) {
     triggerIronMaidenReaction({
