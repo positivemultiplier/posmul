@@ -374,7 +374,7 @@ export function CastleInteriorModal({
       <div className="absolute inset-0">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/assets/scenes/castle-interior.jpg?v=4"
+          src="/assets/scenes/castle-interior.jpg?v=5"
           alt="주성 내성 전경"
           className={`h-full w-full object-cover transition duration-300 ${tab === "CASTLE" ? "brightness-100" : "scale-[1.02] brightness-[0.38] blur-[2px]"}`}
         />
