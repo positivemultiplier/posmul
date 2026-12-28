@@ -42,10 +42,10 @@ export const MUSE_SQUARE_ASSETS = {
   cityBuff: "/assets/hybrid-25d/buff-fortress.png?v=1.6.1",
   cityStandard: "/assets/hybrid-25d/regional-fortress.png?v=2.1.0",
   castle: "/assets/hybrid-25d/regional-fortress.png?v=2.1.0",
-  gate: "/assets/hybrid-25d/season-gate.png?v=1.6.1",
+  gate: "/assets/hybrid-25d/season-gate.png?v=2.2.0",
   wall: "/assets/muse-square/wall.png",
-  beacon: "/assets/hybrid-25d/arrow-tower.png?v=1.6.1",
-  campTile: "/assets/hybrid-25d/player-fort.png?v=1.7.0",
+  beacon: "/assets/hybrid-25d/arrow-tower.png?v=2.2.0",
+  campTile: "/assets/hybrid-25d/player-fort.png?v=2.2.0",
   campConstruction: "/assets/muse-square/camp-construction.png",
   campDestroyed: "/assets/muse-square/camp-destroyed.png",
 
@@ -71,11 +71,11 @@ export const MUSE_SQUARE_ASSETS = {
   port: "/assets/muse-square/port.png",
 
   // 4. 공성병기 · 병종 · 운송 · 정찰 유닛 8종 (512×512, 앵커 y=0.825)
-  ram: "/assets/muse-square/ram.png",
-  catapult: "/assets/muse-square/catapult.png",
+  ram: "/assets/muse-square/ram.png?v=2.2.0",
+  catapult: "/assets/muse-square/catapult.png?v=2.2.0",
   cavalry: "/assets/muse-square/cavalry.png?v=2.0.0",
   infantry: "/assets/muse-square/infantry.png?v=2.0.0",
-  archer: "/assets/muse-square/archer.png",
+  archer: "/assets/muse-square/archer.png?v=2.2.0",
   engineer: "/assets/muse-square/engineer.png",
   convoy: "/assets/muse-square/convoy.png",
   scout: "/assets/muse-square/scout.png",
