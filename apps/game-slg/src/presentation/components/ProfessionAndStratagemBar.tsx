@@ -13,8 +13,10 @@ import {
   getFieldSkillsForProfession,
   type ProfessionFieldSkillId,
 } from "@/domain/services/profession-field-skills";
+import { summarizeProfessionFieldSkillHud } from "@/domain/services/profession-skill-hud-policy";
 import type { SmartResourcePreference } from "@/domain/services/cheongyeol-qol-depth";
 import { soundEngine } from "../assets/sound-engine";
+import { useSharedNowMs } from "../hooks/useSharedClock";
 
 interface ProfessionAndStratagemBarProps {
   readonly professionId: SlgProfessionId | null;
@@ -52,6 +54,13 @@ export function ProfessionAndStratagemBar({
   const [openResourceFinder, setOpenResourceFinder] = useState(false);
   const activeProf = getProfessionById(professionId);
   const fieldSkills = getFieldSkillsForProfession(professionId);
+  const hasAnyRecordedCooldown = fieldSkills.some((sk) => (fieldSkillCooldowns[sk.id] ?? 0) > 0);
+  const nowMs = useSharedNowMs(1000, hasAnyRecordedCooldown || openFieldSkillMenu);
+  const fieldSkillHud = summarizeProfessionFieldSkillHud({
+    fieldSkills,
+    cooldowns: fieldSkillCooldowns,
+    nowMs,
+  });
   const totalChargesLeft = PERSONAL_STRATAGEMS.reduce(
     (sum, st) => sum + (stratagemCharges[st.id] ?? st.maxDailyCharges),
     0
@@ -128,6 +137,17 @@ export function ProfessionAndStratagemBar({
           >
             <span>🎯</span>
             <span>직업 시전</span>
+            {activeProf && fieldSkillHud.pillBadgeText && (
+              <span
+                className={`rounded px-1 font-mono text-[9.5px] ${
+                  fieldSkillHud.readyCount > 0
+                    ? "bg-emerald-500/25 text-emerald-200"
+                    : "bg-amber-500/25 text-amber-200"
+                }`}
+              >
+                {fieldSkillHud.pillBadgeText}
+              </span>
+            )}
           </button>
 
           {/* 《삼국지: 천하결전》 감부 편의성: 원클릭 전 부대 일괄 보충 (一键补兵) */}
@@ -220,8 +240,7 @@ export function ProfessionAndStratagemBar({
               </span>
             </div>
             {fieldSkills.map((sk) => {
-              const lastMs = fieldSkillCooldowns[sk.id] ?? 0;
-              const remainSec = lastMs > 0 ? Math.max(0, Math.ceil((lastMs + sk.cooldownSec * 1000 - Date.now()) / 1000)) : 0;
+              const remainSec = fieldSkillHud.remainSecById[sk.id] ?? 0;
               const costParts = [
                 sk.cost.food > 0 ? `식량 ${sk.cost.food}` : null,
                 sk.cost.wood > 0 ? `목재 ${sk.cost.wood}` : null,
