@@ -202,7 +202,23 @@ interface GameModalLayerProps {
     vice1PgId: string | null;
     vice2PgId: string | null;
     assignTroops: number;
+    commanderTroops?: number;
+    vice1Troops?: number;
+    vice2Troops?: number;
+    autoRefill?: boolean;
   }) => void;
+  readonly onExecuteMultiSwap?: (mutations: ReadonlyArray<{
+    squadId: string;
+    troopType: TroopType;
+    formation: FormationType;
+    commanderPgId: string | null;
+    vice1PgId: string | null;
+    vice2PgId: string | null;
+    commanderTroops: number;
+    vice1Troops: number;
+    vice2Troops: number;
+    assignTroops: number;
+  }>) => void;
   readonly onUpgradeGeneral: (params: {
     pgId: string;
     tactic1: string | null;
@@ -323,6 +339,7 @@ export function GameModalLayer({
   onDonateAllianceTech,
   onUpdateAllianceNotice,
   onSaveSquad,
+  onExecuteMultiSwap,
   onUpgradeGeneral,
   onSwapGeneralLevels,
   onEquipItem,
@@ -471,6 +488,7 @@ export function GameModalLayer({
           defaultViewMode={squadDefaultViewMode}
           isPending={isPending}
           onSaveSquad={onSaveSquad}
+          onExecuteMultiSwap={onExecuteMultiSwap}
           onUpgradeGeneral={onUpgradeGeneral}
           onEquipItem={onEquipItem}
           onAwakenOrUpgradeTactic={onAwakenOrUpgradeTactic}

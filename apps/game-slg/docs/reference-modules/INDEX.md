@@ -6,6 +6,7 @@
 | ID | 모듈명 | 레퍼런스 출처 | 상태 | 연결 주요 파일 |
 | :--- | :--- | :--- | :--- | :--- |
 | **MOD-01** | [하단 가로 부대 선택 & 예비군 충원 출정 도크](./MOD-01-dispatch-squad-dock.md) | 《삼국지: 천하결전》 토지 클릭→부대 선택→빠른 보충→출정 영상 (15초) | 구현 완료 (`5103cf1d`) | `DispatchSquadDock.tsx`, `smart-refill-plan.ts`, `GameViewportClient.tsx`, `EmptyTileQuickOverlay.tsx`, `command.use-cases.ts` |
+| **MOD-02** | [전체화면 부대 편성실 (개별 병력·5×3 스왑·팝업 진형·하단 트레이)](./MOD-02-squad-editor-overhaul.md) | 《삼국지: 천하결전》 부대 편집 모드 영상 (78초) | 구현 중 (`deploy-408`) | `squad-member-troops-policy.ts`, `SquadBarracksModal.tsx`, `SquadFormationModal.tsx`, `SquadOverviewSwapModal.tsx`, `SquadGeneralPickerTray.tsx`, `SquadSynergyPopover.tsx` |
 
 ## 운영 규칙
 1. **1 기능 흐름 = 1 모듈 문서** (`MOD-XX-<kebab-slug>.md`, 50~80줄 이내 핵심 유지).

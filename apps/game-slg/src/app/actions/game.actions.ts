@@ -35,7 +35,7 @@ const UpgradeBuildingSchema = z.object({
 });
 
 const RecruitTroopsSchema = z.object({
-  amount: z.number().int().min(100).max(2000),
+  amount: z.number().int().min(1).max(30000),
 });
 
 const ConfigureSquadSchema = z.object({
@@ -45,7 +45,11 @@ const ConfigureSquadSchema = z.object({
   commanderPgId: z.string().uuid().nullable(),
   vice1PgId: z.string().uuid().nullable(),
   vice2PgId: z.string().uuid().nullable(),
-  assignTroops: z.number().int().min(0).max(10000),
+  assignTroops: z.number().int().min(0).max(30000),
+  commanderTroops: z.number().int().min(0).max(10000).optional(),
+  vice1Troops: z.number().int().min(0).max(10000).optional(),
+  vice2Troops: z.number().int().min(0).max(10000).optional(),
+  autoRefill: z.boolean().optional(),
 });
 
 const DispatchMarchSchema = z.object({
@@ -153,6 +157,10 @@ export async function configureSquadAction(input: {
   vice1PgId: string | null;
   vice2PgId: string | null;
   assignTroops: number;
+  commanderTroops?: number;
+  vice1Troops?: number;
+  vice2Troops?: number;
+  autoRefill?: boolean;
 }): Promise<ActionResult<WorldSnapshotDto>> {
   try {
     const parsed = ConfigureSquadSchema.safeParse(input);

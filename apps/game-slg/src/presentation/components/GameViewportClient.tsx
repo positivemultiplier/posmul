@@ -5530,8 +5530,21 @@ export function GameViewportClient({
         onSaveSquad={(params) => {
           runAction(
             () => configureSquadAction(params),
-            "부대 편성 및 전술 진형이 저장되었습니다."
+            "부대 편성 및 개별 병력이 저장되었습니다."
           );
+        }}
+        onExecuteMultiSwap={(mutations) => {
+          runAction(async () => {
+            let lastRes: Awaited<ReturnType<typeof configureSquadAction>> = {
+              ok: true,
+              data: snapshot,
+            };
+            for (const m of mutations) {
+              lastRes = await configureSquadAction(m);
+              if (!lastRes.ok) return lastRes;
+            }
+            return lastRes;
+          }, "부대 간 장수 배치가 변경되었습니다.");
         }}
         onUpgradeGeneral={(params) => {
           // 1) UI 즉시 낙관적 반영 + 토스트 노출 (전법 장착 체감 지연 0ms & 글로벌 isPending 미잠금)

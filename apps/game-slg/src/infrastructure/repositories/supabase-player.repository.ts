@@ -1,3 +1,9 @@
+import {
+  distributeTotalTroopsByCaps,
+  evaluateSquadMemberTroopChange,
+  isNewbiePeriodActive,
+  resolveSquadMemberTroops,
+} from "@/domain/services/squad-member-troops-policy";
 import { calculateSquadMaxTroopsBreakdown } from "@/domain/services/troop-capacity-policy";
 import type {
   PlayerEntity,
@@ -320,6 +326,10 @@ export class SupabasePlayerRepository implements IPlayerRepository {
     readonly vice1PgId: string | null;
     readonly vice2PgId: string | null;
     readonly assignTroops: number;
+    readonly commanderTroops?: number;
+    readonly vice1Troops?: number;
+    readonly vice2Troops?: number;
+    readonly autoRefill?: boolean;
   }): Promise<SquadEntity> {
     const db = getGameAdminClient();
 
@@ -340,72 +350,169 @@ export class SupabasePlayerRepository implements IPlayerRepository {
     const { data: playerRow } = await db
       .schema("vertical_game")
       .from("players")
-      .select("reserve_troops, max_reserve_troops, buildings")
+      .select("reserve_troops, max_reserve_troops, buildings_json, food, storage_cap, newbie_shield_until")
       .eq("id", params.playerId)
       .single();
 
-    const reserve = Number((playerRow as { reserve_troops: number } | null)?.reserve_troops ?? 0);
-    const maxReserve = Number(
-      (playerRow as { max_reserve_troops: number } | null)?.max_reserve_troops ?? 6000
-    );
-    const buildingsObj = (playerRow as { buildings?: Record<string, number> } | null)?.buildings ?? {};
-    const barracksLevel = Number(buildingsObj.barracks ?? 1);
-    const assignedIds = [params.commanderPgId, params.vice1PgId, params.vice2PgId].filter(
-      (id): id is string => Boolean(id)
+    const pData = playerRow as {
+      reserve_troops?: number;
+      max_reserve_troops?: number;
+      buildings_json?: Record<string, number> | null;
+      food?: number | string;
+      storage_cap?: number;
+      newbie_shield_until?: string | null;
+    } | null;
+    const reserve = Number(pData?.reserve_troops ?? 0);
+    const maxReserve = Number(pData?.max_reserve_troops ?? 6000);
+    const currentFood = Number(pData?.food ?? 0);
+    const storageCap = Number(pData?.storage_cap ?? 500000);
+    const barracksLevel = Number(pData?.buildings_json?.barracks ?? 1);
+    const isNewbiePeriod = isNewbiePeriodActive(pData?.newbie_shield_until);
+
+    const allGeneralIds = Array.from(
+      new Set(
+        [
+          squad.commander_pg_id,
+          squad.vice1_pg_id,
+          squad.vice2_pg_id,
+          params.commanderPgId,
+          params.vice1PgId,
+          params.vice2PgId,
+        ].filter((id): id is string => Boolean(id))
+      )
     );
     const generalsById = new Map<string, { readonly id: string; readonly level: number }>();
-    if (assignedIds.length > 0) {
+    if (allGeneralIds.length > 0) {
       const { data: pgRows } = await db
         .schema("vertical_game")
         .from("player_generals")
         .select("id, level")
-        .in("id", assignedIds);
+        .in("id", allGeneralIds);
       for (const row of (pgRows ?? []) as Array<{ id: string; level: number }>) {
         generalsById.set(row.id, { id: row.id, level: Number(row.level ?? 1) });
       }
     }
-    const capBreakdown = calculateSquadMaxTroopsBreakdown({
+
+    const prevCapBd = calculateSquadMaxTroopsBreakdown({
+      commanderPgId: squad.commander_pg_id,
+      vice1PgId: squad.vice1_pg_id,
+      vice2PgId: squad.vice2_pg_id,
+      generalsById,
+      barracksLevel,
+    });
+    const nextCapBd = calculateSquadMaxTroopsBreakdown({
       commanderPgId: params.commanderPgId,
       vice1PgId: params.vice1PgId,
       vice2PgId: params.vice2PgId,
       generalsById,
       barracksLevel,
     });
-    const effectiveMaxTroops = capBreakdown.assignedCount > 0 ? capBreakdown.totalMaxTroops : 0;
+    const effectiveMaxTroops = nextCapBd.assignedCount > 0 ? nextCapBd.totalMaxTroops : 0;
 
-    const desired = Math.max(0, Math.min(effectiveMaxTroops, Math.floor(params.assignTroops)));
-    const delta = desired - squad.troops_count;
-    if (delta > reserve) {
-      throw new Error(`예비병이 부족합니다. (보유 예비병: ${reserve}명)`);
+    const prevMemberTroops = resolveSquadMemberTroops({
+      squad: mapSquad(squad),
+      caps: {
+        commander: prevCapBd.commanderMax,
+        vice1: prevCapBd.vice1Max,
+        vice2: prevCapBd.vice2Max,
+      },
+    });
+
+    const hasExplicitMemberInputs =
+      params.commanderTroops !== undefined ||
+      params.vice1Troops !== undefined ||
+      params.vice2Troops !== undefined;
+    const desiredMemberTroops = hasExplicitMemberInputs
+      ? {
+          commander: params.commanderTroops ?? 0,
+          vice1: params.vice1Troops ?? 0,
+          vice2: params.vice2Troops ?? 0,
+        }
+      : distributeTotalTroopsByCaps(params.assignTroops, {
+          commander: nextCapBd.commanderMax,
+          vice1: nextCapBd.vice1Max,
+          vice2: nextCapBd.vice2Max,
+        });
+
+    const change = evaluateSquadMemberTroopChange({
+      prevSlots: [squad.commander_pg_id, squad.vice1_pg_id, squad.vice2_pg_id],
+      nextSlots: [params.commanderPgId, params.vice1PgId, params.vice2PgId],
+      prevTroops: prevMemberTroops,
+      desiredTroops: desiredMemberTroops,
+      nextCaps: {
+        commander: nextCapBd.commanderMax,
+        vice1: nextCapBd.vice1Max,
+        vice2: nextCapBd.vice2Max,
+      },
+      currentReserve: reserve,
+      maxReserve,
+      isNewbiePeriod,
+    });
+    if (!change.ok) {
+      throw new Error(change.error ?? `예비병이 부족합니다. (보유 예비병: ${reserve}명)`);
     }
 
-    const newReserve = Math.min(maxReserve, reserve - delta);
-
+    const playerPatch: Record<string, unknown> = {
+      reserve_troops: change.newReserve,
+      updated_at: new Date().toISOString(),
+    };
+    if (change.foodRefund > 0) {
+      playerPatch.food = Math.min(Math.max(storageCap, currentFood), currentFood + change.foodRefund);
+    }
     await db
       .schema("vertical_game")
       .from("players")
-      .update({ reserve_troops: newReserve, updated_at: new Date().toISOString() })
+      .update(playerPatch)
       .eq("id", params.playerId);
 
-    const { data: updated, error: uErr } = await db
+    const baseSquadPatch: Record<string, unknown> = {
+      troop_type: params.troopType,
+      formation: params.formation,
+      commander_pg_id: params.commanderPgId,
+      vice1_pg_id: params.vice1PgId,
+      vice2_pg_id: params.vice2PgId,
+      troops_count: change.totalFinalTroops,
+      max_troops: effectiveMaxTroops,
+      updated_at: new Date().toISOString(),
+    };
+    if (params.autoRefill !== undefined) {
+      baseSquadPatch.auto_refill = params.autoRefill;
+    }
+
+    // 장수별 개별 병력 3컬럼 저장 시도 → 마이그레이션 미적용 실서버 환경에서는 즉시 기존 컬럼으로 Graceful Fallback
+    let { data: updated, error: uErr } = await db
       .schema("vertical_game")
       .from("squads")
       .update({
-        troop_type: params.troopType,
-        formation: params.formation,
-        commander_pg_id: params.commanderPgId,
-        vice1_pg_id: params.vice1PgId,
-        vice2_pg_id: params.vice2PgId,
-        troops_count: desired,
-        max_troops: effectiveMaxTroops,
-        updated_at: new Date().toISOString(),
+        ...baseSquadPatch,
+        commander_troops: change.finalTroops.commander,
+        vice1_troops: change.finalTroops.vice1,
+        vice2_troops: change.finalTroops.vice2,
       })
       .eq("id", params.squadId)
       .select("*")
       .single();
 
+    if (uErr && /commander_troops|vice1_troops|vice2_troops|column|schema cache/i.test(uErr.message)) {
+      const fallback = await db
+        .schema("vertical_game")
+        .from("squads")
+        .update(baseSquadPatch)
+        .eq("id", params.squadId)
+        .select("*")
+        .single();
+      updated = fallback.data;
+      uErr = fallback.error;
+    }
+
     if (uErr || !updated) throw new Error(`부대 편성 저장 실패: ${uErr?.message ?? "unknown"}`);
-    return mapSquad(updated as DbSquadRow);
+    const mapped = mapSquad(updated as DbSquadRow);
+    return {
+      ...mapped,
+      commanderTroops: mapped.commanderTroops ?? change.finalTroops.commander,
+      vice1Troops: mapped.vice1Troops ?? change.finalTroops.vice1,
+      vice2Troops: mapped.vice2Troops ?? change.finalTroops.vice2,
+    };
   }
 
   async syncAndSpendResourcesAtomic(params: {

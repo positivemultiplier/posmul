@@ -130,6 +130,10 @@ export class ConfigureSquadUseCase {
     readonly vice1PgId: string | null;
     readonly vice2PgId: string | null;
     readonly assignTroops: number;
+    readonly commanderTroops?: number;
+    readonly vice1Troops?: number;
+    readonly vice2Troops?: number;
+    readonly autoRefill?: boolean;
   }): Promise<SquadEntity> {
     const season = await this.worldRepo.getActiveSeason();
     if (!season) throw new Error("활성 시즌이 없습니다.");
@@ -153,6 +157,10 @@ export class ConfigureSquadUseCase {
       vice1PgId: params.vice1PgId,
       vice2PgId: params.vice2PgId,
       assignTroops: params.assignTroops,
+      commanderTroops: params.commanderTroops,
+      vice1Troops: params.vice1Troops,
+      vice2Troops: params.vice2Troops,
+      autoRefill: params.autoRefill,
     });
   }
 }

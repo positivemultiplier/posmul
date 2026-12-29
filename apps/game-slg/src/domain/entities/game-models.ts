@@ -296,6 +296,9 @@ export interface SquadEntity {
   readonly vice1PgId: string | null;
   readonly vice2PgId: string | null;
   readonly troopsCount: number;
+  readonly commanderTroops?: number;
+  readonly vice1Troops?: number;
+  readonly vice2Troops?: number;
   readonly maxTroops: number;
   readonly status: "IDLE" | "MARCHING" | "GARRISONED";
   readonly currentQ: number;

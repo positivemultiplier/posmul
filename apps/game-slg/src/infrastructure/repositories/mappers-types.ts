@@ -233,6 +233,9 @@ export interface DbSquadRow {
   vice1_pg_id: string | null;
   vice2_pg_id: string | null;
   troops_count: number;
+  commander_troops?: number | null;
+  vice1_troops?: number | null;
+  vice2_troops?: number | null;
   max_troops: number;
   status: "IDLE" | "MARCHING" | "GARRISONED";
   current_q: number;

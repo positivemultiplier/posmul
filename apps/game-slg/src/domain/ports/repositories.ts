@@ -77,6 +77,10 @@ export interface IPlayerRepository {
     readonly vice1PgId: string | null;
     readonly vice2PgId: string | null;
     readonly assignTroops: number;
+    readonly commanderTroops?: number;
+    readonly vice1Troops?: number;
+    readonly vice2Troops?: number;
+    readonly autoRefill?: boolean;
   }): Promise<SquadEntity>;
   syncAndSpendResourcesAtomic(params: {
     readonly playerId: string;

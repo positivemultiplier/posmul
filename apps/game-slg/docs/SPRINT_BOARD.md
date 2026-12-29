@@ -53,7 +53,8 @@
 | `deploy-401` | `7e17ceff` | P0 빠른 로그인·계정 로그인 차단 긴급 수정(`sso-cookie.ts`·`client.ts`·`server.ts`·`dev-harness.actions.ts`·`AuthOnboardingModal.tsx`·`GameModalLayer.tsx`·`GameViewportClient.tsx`): `game.posmul.com` Host-Only 쿠키와 `.posmul.com` SSO 쿠키 충돌 제거(`posmul-web`과 동일 `Domain=.posmul.com` + 중복 Host-Only `sb-*` 자동 삭제), 익명 로그인 비활성화/Rate Limit 우회 서버 권위 1클릭 DEV 입장(`devQuickEnterAction`) 및 서버 Set-Cookie 이메일 로그인(`emailAuthServerAction`) 직결 |
 | `deploy-402` | `9572ff6b` | `AuthOnboardingModal` Google·네이버 소셜 로그인 추가 (`sso-cookie.ts` `buildPosmulSocialLoginUrl`로 PosMul 통합 `.posmul.com` SSO OAuth 연동 및 리다이렉트 전 중복 Host-Only 쿠키 정리) |
 | `deploy-406` | `5103cf1d` | `MOD-01` 하단 가로 부대 선택 & 예비군 충원 출정 도크(`DispatchSquadDock.tsx`) + 서버 스마트 충원 순수 계획(`planServerSmartRefill` · 5건 단위 테스트, `RecruitTroopsUseCase` 최소 징병 `100→1`명, `healWoundedAction` 연동), `posmul-slg-module-analyzer` 4단계 모듈화 워크플로우 구축 |
-| `deploy-407` | `pending` | 월드맵 주성·성채·관문 레거시 선화/와이어프레임 폴백(`hud-overlay-renderer.ts` 2단 기와 집 그림, `square-world-structures-2d.ts` `drawSquareClusterFortressWall2D`·갈색 사각형) 및 영구 2×2/3×3/5×5 다이아몬드 테두리·4꼭짓점 점 전면 제거 |
+| `deploy-407` | `42d92d0d` | 월드맵 주성·성채·관문 레거시 선화/와이어프레임 폴백(`hud-overlay-renderer.ts` 2단 기와 집 그림, `square-world-structures-2d.ts` `drawSquareClusterFortressWall2D`·갈색 사각형) 및 영구 2×2/3×3/5×5 다이아몬드 테두리·4꼭짓점 점 전면 제거 |
+| `deploy-408` | `pending` | `MOD-02` 전체화면 4구역 부대 편성실 전면 개편: 장수별 개별 병력(`commanderTroops/vice1Troops/vice2Troops`, SQL 마이그레이션+무중단 폴백), 초보자 기간 외 퇴진 시 예비병 미반환·징병 군량 80% 반환(B안), `[전체보기]` 5×3 부대 일괄 스왑 보드, 팝업 진형/조합 보너스, 하단 3인 개별 슬라이더↔4축 필터 무장 트레이 전환 (`SquadEditorWorkspace` 외 4개 수직 분리 모듈, 단위 테스트 7건 추가) |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 
