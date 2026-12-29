@@ -11,6 +11,10 @@ import type {
   WorldKillStreakEntity,
 } from "@/domain/entities/game-models";
 import type { IGameWorldRepository } from "@/domain/ports/repositories";
+import {
+  buildProceduralHexTileSeed,
+  CHEONHA_MAP_SIZE,
+} from "@/domain/services/cheonha-s1-world.service";
 import { getGameAdminClient } from "../supabase/admin";
 import {
   mapAlliance,
@@ -55,30 +59,31 @@ export class SupabaseGameWorldRepository implements IGameWorldRepository {
 
   async getTilesBySeason(seasonId: string): Promise<HexTileEntity[]> {
     const db = getGameAdminClient();
-    // 1,600칸 전체 조회 (Supabase 기본 1000행 제한 우회 위해 2페이지 분할 조회)
-    const [page1, page2] = await Promise.all([
-      db
+    // MOD-03 Sparse Delta 경량 조회: 무주지 기본 타일 제외, 점유·성채·도로·축성 델타 행만 동적 페이징
+    const PAGE_SIZE = 1000;
+    const MAX_PAGES = 20;
+    const deltaRows: DbHexTileRow[] = [];
+
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const from = page * PAGE_SIZE;
+      const to = from + PAGE_SIZE - 1;
+      const { data, error } = await db
         .schema("vertical_game")
         .from("hex_tiles")
         .select("*")
         .eq("season_id", seasonId)
-        .range(0, 999),
-      db
-        .schema("vertical_game")
-        .from("hex_tiles")
-        .select("*")
-        .eq("season_id", seasonId)
-        .range(1000, 1999),
-    ]);
+        .or(
+          "owner_player_id.not.is.null,owner_alliance_id.not.is.null,city_id.not.is.null,is_road.eq.true,building_type.not.is.null"
+        )
+        .range(from, to);
 
-    if (page1.error) throw new Error(`타일 조회 실패(1): ${page1.error.message}`);
-    if (page2.error) throw new Error(`타일 조회 실패(2): ${page2.error.message}`);
+      if (error) throw new Error(`타일 델타 조회 실패(${page + 1}): ${error.message}`);
+      const batch = (data ?? []) as DbHexTileRow[];
+      deltaRows.push(...batch);
+      if (batch.length < PAGE_SIZE) break;
+    }
 
-    const rows = [
-      ...((page1.data ?? []) as DbHexTileRow[]),
-      ...((page2.data ?? []) as DbHexTileRow[]),
-    ];
-    return rows.map(mapTile);
+    return deltaRows.map(mapTile);
   }
 
   async getTile(seasonId: string, q: number, r: number): Promise<HexTileEntity | null> {
@@ -93,7 +98,44 @@ export class SupabaseGameWorldRepository implements IGameWorldRepository {
       .maybeSingle();
 
     if (error) throw new Error(`타일 단건 조회 실패: ${error.message}`);
-    return data ? mapTile(data as DbHexTileRow) : null;
+    if (data) return mapTile(data as DbHexTileRow);
+
+    // MOD-03 지연 실체화(Lazy Materialization): 120×120 절차적 대륙 좌표면 멱등 UPSERT 후 반환
+    const seed = buildProceduralHexTileSeed(seasonId, q, r, CHEONHA_MAP_SIZE);
+    if (!seed) return null;
+
+    const { error: upsertErr } = await db
+      .schema("vertical_game")
+      .from("hex_tiles")
+      .upsert(
+        {
+          season_id: seed.seasonId,
+          q: seed.q,
+          r: seed.r,
+          terrain: seed.terrain,
+          resource_type: seed.resourceType,
+          resource_level: seed.resourceLevel,
+          garrison_power: seed.garrisonPower,
+          is_road: Boolean(seed.isRoad),
+        },
+        { onConflict: "season_id,q,r", ignoreDuplicates: true }
+      );
+
+    if (upsertErr) {
+      throw new Error(`타일 지연 실체화 실패: ${upsertErr.message}`);
+    }
+
+    const { data: materialized, error: refetchErr } = await db
+      .schema("vertical_game")
+      .from("hex_tiles")
+      .select("*")
+      .eq("season_id", seasonId)
+      .eq("q", q)
+      .eq("r", r)
+      .maybeSingle();
+
+    if (refetchErr) throw new Error(`실체화 타일 재조회 실패: ${refetchErr.message}`);
+    return materialized ? mapTile(materialized as DbHexTileRow) : seed;
   }
 
   async getCitiesBySeason(seasonId: string): Promise<CityEntity[]> {

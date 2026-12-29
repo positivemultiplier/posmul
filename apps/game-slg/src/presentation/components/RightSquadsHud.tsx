@@ -1,6 +1,7 @@
 "use client";
 
-import { RotateCcw, Swords, Zap } from "lucide-react";
+import { useState } from "react";
+import { Compass, RotateCcw, Settings2, Swords, Zap } from "lucide-react";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import type { MarchEntity, PlayerEntity, PlayerGeneralEntity, SquadEntity } from "@/domain/entities/game-models";
 import {
@@ -60,6 +61,7 @@ export function RightSquadsHud({
   onReplenishAllSquads,
 }: RightSquadsHudProps) {
   const nowMs = useSharedNowMs(500);
+  const [openMenuSquadId, setOpenMenuSquadId] = useState<string | null>(null);
 
   const pgById = new Map(myGenerals.map((pg) => [pg.id, pg]));
   const activeExpSet = activeExpedition ? new Set([activeExpedition.squadId]) : new Set<string>();
@@ -148,14 +150,22 @@ export function RightSquadsHud({
         const portraitUrl = commander?.general ? resolveGeneralPortraitUrl(commander.general) : null;
         const displayName = commander?.general.name ?? (squad ? `${squad.slotIndex}군` : "무장");
 
+        const isIdleAtCastle = unifiedState === "IDLE" && Boolean(squad?.commanderPgId);
+        const isMenuOpen = openMenuSquadId === squad.id && isIdleAtCastle;
+        const effectiveHomeQ = homeCoord?.q ?? myPlayer?.homeQ;
+        const effectiveHomeR = homeCoord?.r ?? myPlayer?.homeR;
+
         const handlePortraitClick = () => {
           soundEngine.playClick();
           if (!squad || !squad.commanderPgId) {
             onOpenSquadModal();
             return;
           }
-          const effectiveHomeQ = homeCoord?.q ?? myPlayer?.homeQ;
-          const effectiveHomeR = homeCoord?.r ?? myPlayer?.homeR;
+          if (isIdleAtCastle) {
+            setOpenMenuSquadId((prev) => (prev === squad.id ? null : squad.id));
+            return;
+          }
+          setOpenMenuSquadId(null);
           if (march) {
             const livePt = resolveLiveMarchFocusCoord(march, nowMs);
             onFocusCoord(livePt.q, livePt.r);
@@ -222,7 +232,55 @@ export function RightSquadsHud({
                           : null;
 
         return (
-          <div key={key} className="flex flex-col items-center">
+          <div key={key} className="relative flex flex-col items-center">
+            {isMenuOpen && (
+              <div className="absolute right-full top-1 z-50 mr-2.5 flex w-28 flex-col gap-1 rounded-[5px] border border-[#DFC186]/75 bg-[#121822]/96 p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.85)] backdrop-blur-sm">
+                <div className="border-b border-white/10 px-1.5 pb-1 text-center text-[10px] font-black text-[#F5DFA4]">
+                  {squad.slotIndex}군 · {displayName}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setOpenMenuSquadId(null);
+                    if (effectiveHomeQ !== undefined && effectiveHomeR !== undefined) {
+                      onFocusCoord(effectiveHomeQ, effectiveHomeR);
+                    }
+                  }}
+                  className="flex items-center gap-1.5 rounded bg-[#1B2432] px-2 py-1 text-[10.5px] font-bold text-[#DCE6F2] transition hover:bg-[#2A374B]"
+                >
+                  <Compass className="h-3 w-3 text-sky-300" />
+                  주성 이동
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setOpenMenuSquadId(null);
+                    onOpenSquadModal();
+                  }}
+                  className="flex items-center gap-1.5 rounded bg-[#2B2316] px-2 py-1 text-[10.5px] font-bold text-[#FFE5A3] transition hover:bg-[#3E321F]"
+                >
+                  <Settings2 className="h-3 w-3 text-[#F5C96B]" />
+                  재편성
+                </button>
+                {onReplenishSquad && isDamaged && reserveTroops > 0 && (
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setOpenMenuSquadId(null);
+                      onReplenishSquad(squad);
+                    }}
+                    className="flex items-center gap-1.5 rounded bg-emerald-950/90 px-2 py-1 text-[10.5px] font-bold text-emerald-200 transition hover:bg-emerald-900 disabled:opacity-45"
+                  >
+                    <Zap className="h-3 w-3 text-amber-300" />
+                    빠른 보충
+                  </button>
+                )}
+              </div>
+            )}
             <button
               type="button"
               onClick={handlePortraitClick}

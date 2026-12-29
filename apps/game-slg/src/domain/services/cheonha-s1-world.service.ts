@@ -1,4 +1,5 @@
-import type { TerrainType } from "@/domain/entities/game-models";
+import type { HexTileEntity, ResourceKind, TerrainType } from "@/domain/entities/game-models";
+import { DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL } from "./player-loop-config";
 import {
   resolveProvinceZoneAtCoord,
   S1_PROVINCE_REGIONS,
@@ -527,5 +528,54 @@ export function resolveCheonhaS1Tile(
     region: zone.region,
     capital: null,
     gate: null,
+  };
+}
+
+/**
+ * MOD-03 Sparse Delta 지연 실체화용 결정론적 단일 타일 시드 산출 (서버·클라이언트 SSOT)
+ * - 유효 좌표(0 <= q,r < mapSize 정수) 밖이면 null 반환
+ * - 클라이언트 resolveSingleCheonhaS1HexTile과 100% 동일한 지형·자원·수비력 산출
+ */
+export function buildProceduralHexTileSeed(
+  seasonId: string,
+  q: number,
+  r: number,
+  mapSize = CHEONHA_MAP_SIZE
+): HexTileEntity | null {
+  if (!Number.isInteger(q) || !Number.isInteger(r)) return null;
+  if (q < 0 || r < 0 || q >= mapSize || r >= mapSize) return null;
+
+  const spec = resolveCheonhaS1Tile(q, r, mapSize);
+  const resourceType: ResourceKind | null =
+    spec.terrain === "FARM"
+      ? "FOOD"
+      : spec.terrain === "FOREST"
+        ? "WOOD"
+        : spec.terrain === "IRON"
+          ? "IRON"
+          : spec.terrain === "QUARRY"
+            ? "STONE"
+            : null;
+  const lv = Math.max(1, Math.min(10, spec.resourceLevel));
+  const garrisonPower = !spec.passable
+    ? 0
+    : spec.gate
+      ? spec.gate.level >= 16
+        ? 18000
+        : 10000
+      : (DEFAULT_TILE_DEFENDER_POWER_BY_LEVEL[lv] ?? 1200);
+
+  return {
+    seasonId,
+    q: spec.q,
+    r: spec.r,
+    terrain: spec.terrain,
+    resourceType,
+    resourceLevel: lv,
+    ownerPlayerId: null,
+    ownerAllianceId: null,
+    cityId: null,
+    garrisonPower,
+    isRoad: spec.isRoad,
   };
 }

@@ -108,6 +108,7 @@ export function SquadEditorWorkspace({
   const [autoRefill, setAutoRefill] = useState<boolean>(current?.autoRefill ?? true);
   const [bottomMode, setBottomMode] = useState<"TROOPS" | "PICKER">("TROOPS");
   const [pickingSlot, setPickingSlot] = useState<0 | 1 | 2>(0);
+  const [dragOverSlot, setDragOverSlot] = useState<0 | 1 | 2 | null>(null);
   const [formationModalOpen, setFormationModalOpen] = useState(false);
   const [synergyModalOpen, setSynergyModalOpen] = useState(false);
   const [overviewModalOpen, setOverviewModalOpen] = useState(false);
@@ -270,34 +271,42 @@ export function SquadEditorWorkspace({
     });
   };
 
+  const serverTroopArr: [number, number, number] = [
+    serverPrevTroops.commander,
+    serverPrevTroops.vice1,
+    serverPrevTroops.vice2,
+  ];
+  const stagedDeltas: [number, number, number] = [
+    memberTroops[0] - serverTroopArr[0],
+    memberTroops[1] - serverTroopArr[1],
+    memberTroops[2] - serverTroopArr[2],
+  ];
+  const hasPendingTroopChange =
+    stagedDeltas[0] !== 0 || stagedDeltas[1] !== 0 || stagedDeltas[2] !== 0;
+
+  /** 빠른 분배: 즉시 확정 저장하지 않고, 풀 분배 시 슬라이더/예비병 미리보기만 계산해 표시 (병력 분배 클릭 시 확정) */
   const handleQuickDistribute = () => {
     if (isLocked || isPending) return;
     soundEngine.playClick();
-    const reservePool = liveChangePreview?.ok ? liveChangePreview.newReserve : player.reserveTroops;
     const plan = planQuickDistributeTroops({
       currentTroops: {
-        commander: memberTroops[0],
-        vice1: memberTroops[1],
-        vice2: memberTroops[2],
+        commander: serverTroopArr[0],
+        vice1: serverTroopArr[1],
+        vice2: serverTroopArr[2],
       },
       caps: {
         commander: memberCaps[0],
         vice1: memberCaps[1],
         vice2: memberCaps[2],
       },
-      availableReserve: reservePool,
+      availableReserve: player.reserveTroops,
     });
-    const nextArr: [number, number, number] = [
+    setMemberTroops([
       plan.nextTroops.commander,
       plan.nextTroops.vice1,
       plan.nextTroops.vice2,
-    ];
-    setMemberTroops(nextArr);
-    commitSave({
-      commanderTroops: nextArr[0],
-      vice1Troops: nextArr[1],
-      vice2Troops: nextArr[2],
-    });
+    ]);
+    setFeedbackError(null);
   };
 
   const handleConfirmRetire = (slotIdx: 0 | 1 | 2) => {
@@ -321,10 +330,11 @@ export function SquadEditorWorkspace({
     });
   };
 
-  const handlePickGeneral = (pgId: string) => {
+  const handlePickGeneral = (pgId: string, targetSlot?: 0 | 1 | 2) => {
     if (isLocked) return;
+    const slotToFill = targetSlot ?? pickingSlot;
     const nextSlots: [string | null, string | null, string | null] = [...slots];
-    nextSlots[pickingSlot] = pgId;
+    nextSlots[slotToFill] = pgId;
     const nextBd = calculateSquadMaxTroopsBreakdown({
       commanderPgId: nextSlots[0],
       vice1PgId: nextSlots[1],
@@ -334,11 +344,10 @@ export function SquadEditorWorkspace({
     });
     const nextCapsArr = [nextBd.commanderMax, nextBd.vice1Max, nextBd.vice2Max];
     const nextTroops: [number, number, number] = [...memberTroops];
-    // 새로 배치된 슬롯은 예비병이 있으면 최소 1명(또는 기존 유지)으로 즉시 편성
-    if (nextTroops[pickingSlot] === 0 && nextCapsArr[pickingSlot]! > 0 && player.reserveTroops > 0) {
-      nextTroops[pickingSlot] = 1;
+    if (nextTroops[slotToFill] === 0 && nextCapsArr[slotToFill]! > 0 && player.reserveTroops > 0) {
+      nextTroops[slotToFill] = 1;
     } else {
-      nextTroops[pickingSlot] = Math.min(nextTroops[pickingSlot]!, nextCapsArr[pickingSlot]!);
+      nextTroops[slotToFill] = Math.min(nextTroops[slotToFill]!, nextCapsArr[slotToFill]!);
     }
 
     setSlots(nextSlots);
@@ -517,21 +526,36 @@ export function SquadEditorWorkspace({
                       setPickingSlot(slotIdx);
                       setBottomMode("PICKER");
                     }}
+                    onDragOver={(e) => {
+                      if (isLocked) return;
+                      e.preventDefault();
+                      setDragOverSlot(slotIdx);
+                    }}
+                    onDragLeave={() => setDragOverSlot(null)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOverSlot(null);
+                      const draggedPgId = e.dataTransfer.getData("text/posmul-pg-id");
+                      if (draggedPgId) handlePickGeneral(draggedPgId, slotIdx);
+                    }}
                     className={`flex min-h-[270px] flex-col items-center justify-center gap-2 rounded-[5px] border-2 border-dashed transition ${
-                      isPickingThis
-                        ? "border-[#F5D68E] bg-[#262013]/85 text-[#FFE7A8]"
-                        : "border-[#3B4A5D] bg-[#121821]/85 text-[#8899AE] hover:border-[#C9A86A]/70 hover:text-[#E7D4A8]"
+                      dragOverSlot === slotIdx
+                        ? "scale-[1.01] border-[#FFE29A] bg-[#362A14]/90 text-[#FFF0B8] shadow-[0_0_18px_rgba(245,214,142,0.4)]"
+                        : isPickingThis
+                          ? "border-[#F5D68E] bg-[#262013]/85 text-[#FFE7A8]"
+                          : "border-[#3B4A5D] bg-[#121821]/85 text-[#8899AE] hover:border-[#C9A86A]/70 hover:text-[#E7D4A8]"
                     }`}
                   >
                     <span className="text-3xl font-light leading-none">+</span>
                     <span className="text-xs font-black">미출전 ({slotLabel})</span>
-                    <span className="text-[10px] opacity-75">클릭해 무장 배치</span>
+                    <span className="text-[10px] opacity-75">클릭 또는 드래그해 배치</span>
                   </button>
                 );
               }
 
               const factionInfo = FACTION_TAG[pg.general.faction];
               const apt = pg.general.aptitudes[troopType] ?? "B";
+              const deltaVal = stagedDeltas[slotIdx]!;
 
               return (
                 <div
@@ -542,12 +566,26 @@ export function SquadEditorWorkspace({
                     setPickingSlot(slotIdx);
                     setBottomMode("PICKER");
                   }}
+                  onDragOver={(e) => {
+                    if (isLocked) return;
+                    e.preventDefault();
+                    setDragOverSlot(slotIdx);
+                  }}
+                  onDragLeave={() => setDragOverSlot(null)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOverSlot(null);
+                    const draggedPgId = e.dataTransfer.getData("text/posmul-pg-id");
+                    if (draggedPgId) handlePickGeneral(draggedPgId, slotIdx);
+                  }}
                   className={`group relative min-h-[270px] cursor-pointer overflow-hidden rounded-[5px] border-2 transition ${
-                    isPickingThis
-                      ? "border-[#FFE19E] shadow-[0_0_16px_rgba(230,196,126,0.35)]"
-                      : slotIdx === 0
-                        ? "border-[#D7B36D]/85 hover:border-[#FFE19E]"
-                        : "border-[#63748A]/75 hover:border-[#D7B36D]"
+                    dragOverSlot === slotIdx
+                      ? "scale-[1.01] border-[#FFE29A] shadow-[0_0_18px_rgba(245,214,142,0.45)]"
+                      : isPickingThis
+                        ? "border-[#FFE19E] shadow-[0_0_16px_rgba(230,196,126,0.35)]"
+                        : slotIdx === 0
+                          ? "border-[#D7B36D]/85 hover:border-[#FFE19E]"
+                          : "border-[#63748A]/75 hover:border-[#D7B36D]"
                   }`}
                 >
                   <div
@@ -610,7 +648,12 @@ export function SquadEditorWorkspace({
                       <div className="flex items-center justify-between text-[#E3EAF3]">
                         <span className="text-[#9FB0C4]">병력</span>
                         <span className="font-bold text-[#FFF3D1]">
-                          {memberTroops[slotIdx]!.toLocaleString()}/{memberCaps[slotIdx]!.toLocaleString()}
+                          {serverTroopArr[slotIdx]!.toLocaleString()}/{memberCaps[slotIdx]!.toLocaleString()}
+                          {deltaVal !== 0 && (
+                            <span className={`ml-1 text-[10px] ${deltaVal > 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                              ({deltaVal > 0 ? `+${deltaVal.toLocaleString()}` : deltaVal.toLocaleString()})
+                            </span>
+                          )}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-[#E3EAF3]">
@@ -800,8 +843,19 @@ export function SquadEditorWorkspace({
                       </div>
                     )}
                   </div>
-                  <div className="w-24 shrink-0 font-mono text-[11px] font-bold text-[#F2E7CE]">
-                    {pg ? `${val.toLocaleString()}/${cap.toLocaleString()}` : "미출전"}
+                  <div className="w-28 shrink-0 font-mono text-[11px] font-bold text-[#F2E7CE]">
+                    {pg ? (
+                      <>
+                        <span>{val.toLocaleString()}</span>
+                        {stagedDeltas[slotIdx]! !== 0 ? (
+                          <span className={`ml-1 text-[10px] ${stagedDeltas[slotIdx]! > 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                            ({stagedDeltas[slotIdx]! > 0 ? `+${stagedDeltas[slotIdx]!.toLocaleString()}` : stagedDeltas[slotIdx]!.toLocaleString()})
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-[#9FB0C4]">/{cap.toLocaleString()}</span>
+                        )}
+                      </>
+                    ) : "미출전"}
                   </div>
                   <input
                     type="range"
@@ -862,14 +916,18 @@ export function SquadEditorWorkspace({
               </button>
               <button
                 type="button"
-                disabled={isLocked || isPending || Boolean(liveChangePreview && !liveChangePreview.ok)}
+                disabled={isLocked || isPending || !hasPendingTroopChange || Boolean(liveChangePreview && !liveChangePreview.ok)}
                 onClick={() => {
                   soundEngine.playClick();
                   commitSave();
                 }}
-                className="rounded-[3px] border border-[#C9A86A]/75 bg-[#2A2215] py-2 text-xs font-black text-[#F5DFA4] transition hover:bg-[#3B301E] disabled:opacity-40"
+                className={`rounded-[3px] border py-2 text-xs font-black transition disabled:opacity-40 ${
+                  hasPendingTroopChange
+                    ? "border-[#FFE29A] bg-gradient-to-b from-[#C7A055] to-[#987432] text-[#1B1408] shadow-[0_0_12px_rgba(230,196,126,0.45)] hover:brightness-110"
+                    : "border-[#C9A86A]/75 bg-[#2A2215] text-[#F5DFA4] hover:bg-[#3B301E]"
+                }`}
               >
-                병력 분배
+                {hasPendingTroopChange ? "병력 분배 확정" : "병력 분배"}
               </button>
             </div>
           </div>

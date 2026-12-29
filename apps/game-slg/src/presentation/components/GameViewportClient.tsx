@@ -3967,6 +3967,11 @@ export function GameViewportClient({
         {/* 실시간 현재 카메라 좌표 · 천하결전 10주 행정 구역 · 10주 천하지도/낙양/주성 원클릭 바 */}
         {(() => {
           const z = describeCheonhaZoneAtCoord(worldCameraCoord.q, worldCameraCoord.r, 120);
+          const homeZ = describeCheonhaZoneAtCoord(
+            relocationState.homeCoord.q,
+            relocationState.homeCoord.r,
+            120
+          );
           return (
             <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-[3px] border border-[#D4AF37]/65 bg-[#101824]/92 px-2 py-1 text-[10px] shadow-lg backdrop-blur-sm">
               <span className="font-black text-[#FDE68A]">
@@ -3994,9 +3999,10 @@ export function GameViewportClient({
                 onClick={() =>
                   focusMap(relocationState.homeCoord.q, relocationState.homeCoord.r, 1.15, true)
                 }
+                title={`내 주성: ${homeZ.regionName}(${homeZ.tierLabel}) · (${relocationState.homeCoord.q},${relocationState.homeCoord.r})`}
                 className="rounded border border-sky-400/55 bg-sky-950/65 px-1.5 py-0.5 font-bold text-sky-200 hover:bg-sky-900/75"
               >
-                내 주성
+                내 주성 · {homeZ.regionName}({relocationState.homeCoord.q},{relocationState.homeCoord.r})
               </button>
             </div>
           );

@@ -45,6 +45,7 @@ export function findAutoRoadPath(params: {
   readonly targetQ: number;
   readonly targetR: number;
   readonly maxRoadSteps?: number;
+  readonly resolveTileFallback?: (q: number, r: number) => HexTileEntity | null;
 }): AutoRoadPathResult {
   const {
     allTiles,
@@ -52,6 +53,7 @@ export function findAutoRoadPath(params: {
     targetQ,
     targetR,
     maxRoadSteps = MAX_AUTO_ROAD_STEPS,
+    resolveTileFallback,
   } = params;
 
   const targetKey = `${targetQ},${targetR}`;
@@ -63,19 +65,32 @@ export function findAutoRoadPath(params: {
   }
 
   const tileByKey = new Map(allTiles.map((t) => [`${t.q},${t.r}`, t]));
-  const targetTile = tileByKey.get(targetKey);
+  const lookupTile = (q: number, r: number): HexTileEntity | null => {
+    const existing = tileByKey.get(`${q},${r}`);
+    if (existing) return existing;
+    return resolveTileFallback ? resolveTileFallback(q, r) : null;
+  };
+
+  const targetTile = lookupTile(targetQ, targetR);
   if (!targetTile || targetTile.terrain === "MOUNTAIN" || targetTile.terrain === "RIVER") {
     return { isAdjacent: false, roadSteps: [], reachable: false };
   }
 
-  // 2. 멀티-소스 BFS (모든 아군/연맹 영토·도로에서 동시 출발)
+  // 2. 멀티-소스 BFS (모든 아군/연맹 영토·도로·주성 2×2에서 동시 출발)
   const visited = new Set<string>(friendlyTileKeys);
   const parent = new Map<string, string>();
   const queue: Array<{ q: number; r: number; depth: number }> = [];
 
   for (const fk of friendlyTileKeys) {
     const t = tileByKey.get(fk);
-    if (t) queue.push({ q: t.q, r: t.r, depth: 0 });
+    if (t) {
+      queue.push({ q: t.q, r: t.r, depth: 0 });
+    } else if (resolveTileFallback) {
+      const [fq, fr] = fk.split(",").map(Number);
+      if (Number.isInteger(fq) && Number.isInteger(fr)) {
+        queue.push({ q: fq, r: fr, depth: 0 });
+      }
+    }
   }
 
   let head = 0;
@@ -96,7 +111,7 @@ export function findAutoRoadPath(params: {
       if (visited.has(nk)) continue;
       if (cur.depth >= maxRoadSteps) continue;
 
-      const nt = tileByKey.get(nk);
+      const nt = lookupTile(n.q, n.r);
       if (!nt) continue;
       // 중간 도로로 깔 수 있는 타일 조건: 통행 가능 & 무주지 & 비성채
       if (nt.terrain === "MOUNTAIN" || nt.terrain === "RIVER") continue;

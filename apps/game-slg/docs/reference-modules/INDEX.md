@@ -1,14 +1,16 @@
 # PosMul SLG 레퍼런스 모듈 인덱스 (`docs/reference-modules/INDEX.md`)
 
-> 게임 플레이 스샷·영상을 `posmul-slg-module-analyzer` 4단계 루프(① 팩트 분해+코드 실측 → ② 3인 미니 검증 회의 → ③ 대표님 확인 게이트 → ④ 문서 확정 후 별도 구현)로 정리한 단일 설계도(SSOT) 목록입니다.
-> 새 대화에서 `"MOD-XX 구현해"` 또는 `"이 스샷/영상 모듈로 분석해"`라고 요청하면 이 인덱스를 기준으로 작업합니다.
+> 게임 플레이 스샷·영상 및 핵심 시스템 규약을 단일 목차(SSOT)로 관리합니다.
+> - **규칙·화면·시스템 흐름** → 이 폴더(`reference-modules/MOD-XX.md`, 50~80줄 압축)
+> - **무장·전법 개별 수치 데이터** → `docs/master-db/` (표/CSV/JSON)
 
-| ID | 모듈명 | 레퍼런스 출처 | 상태 | 연결 주요 파일 |
-| :--- | :--- | :--- | :--- | :--- |
-| **MOD-01** | [하단 가로 부대 선택 & 예비군 충원 출정 도크](./MOD-01-dispatch-squad-dock.md) | 《삼국지: 천하결전》 토지 클릭→부대 선택→빠른 보충→출정 영상 (15초) | 구현 완료 (`5103cf1d`) | `DispatchSquadDock.tsx`, `smart-refill-plan.ts`, `GameViewportClient.tsx`, `EmptyTileQuickOverlay.tsx`, `command.use-cases.ts` |
-| **MOD-02** | [전체화면 부대 편성실 (개별 병력·5×3 스왑·팝업 진형·하단 트레이)](./MOD-02-squad-editor-overhaul.md) | 《삼국지: 천하결전》 부대 편집 모드 영상 (78초) | 구현 중 (`deploy-408`) | `squad-member-troops-policy.ts`, `SquadBarracksModal.tsx`, `SquadFormationModal.tsx`, `SquadOverviewSwapModal.tsx`, `SquadGeneralPickerTray.tsx`, `SquadSynergyPopover.tsx` |
+| ID | 영역 | 모듈명 | 레퍼런스 출처 | 상태 | 연결 주요 파일 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **MOD-01** | `[출정/UI]` | [하단 가로 부대 선택 & 예비군 충원 출정 도크](./MOD-01-dispatch-squad-dock.md) | 《삼국지: 천하결전》 토지 클릭→부대 선택→빠른 보충→출정 영상 (15초) | 구현 완료 (`5103cf1d`) | `DispatchSquadDock.tsx`, `smart-refill-plan.ts`, `GameViewportClient.tsx`, `EmptyTileQuickOverlay.tsx`, `command.use-cases.ts` |
+| **MOD-02** | `[편성/UI]` | [전체화면 부대 편성실 (개별 병력·5×3 스왑·팝업 진형·하단 트레이·빠른 분배 프리뷰·드래그)](./MOD-02-squad-editor-overhaul.md) | 《삼국지: 천하결전》 부대 편집 모드 & 사이드 부대 팝오버 영상 | 구현 완료 (`deploy-410`) | `squad-member-troops-policy.ts`, `SquadBarracksModal.tsx`, `SquadEditorWorkspace.tsx`, `SquadGeneralPickerTray.tsx`, `RightSquadsHud.tsx` |
+| **MOD-03** | `[월드맵]` | [120×120 천하결전 월드맵 · Sparse Delta 지연 실체화 & 주성 연지 규약](./MOD-03-worldmap-sparse-delta.md) | Travian 좌표/경량 웹 SLG + 《삼국지 전략판·천하결전》 120×120 연지 개척 | 구현 완료 (`deploy-410`) | `cheonha-s1-world.service.ts`, `road-and-region-policy.ts`, `supabase-game-world.repository.ts`, `supabase-player.repository.ts`, `command.use-cases.ts`, `GameViewportClient.tsx` |
 
 ## 운영 규칙
-1. **1 기능 흐름 = 1 모듈 문서** (`MOD-XX-<kebab-slug>.md`, 50~80줄 이내 핵심 유지).
+1. **1 기능 흐름 = 1 모듈 문서** (`MOD-XX-<kebab-slug>.md`, 50~80줄 이내 핵심 유지). 폴더를 영역별로 쪼개지 않고 `영역` 컬럼으로만 분류한다.
 2. **분석·회의·문서화**와 **코딩·배포**는 반드시 턴을 분리하고, 대표님 확인(OK) 전에는 코딩하지 않는다.
 3. 구현 완료 및 `STATUS: SUCCESS` 배포 확인 후 이 인덱스의 `상태` 컬럼을 `구현 완료 (배포 커밋 해시)`로 갱신한다.

@@ -24,7 +24,12 @@ import {
 } from "@/domain/services/castle-assault-policy";
 import { resolveEffectiveServerSpeedMultiplier } from "@/domain/services/runtime-mode-policy";
 import {
+  buildProceduralHexTileSeed,
+  CHEONHA_MAP_SIZE,
+} from "@/domain/services/cheonha-s1-world.service";
+import {
   findOccupyingCity,
+  getMainCastleFootprintCoords,
   isFriendlyAdjacentToCityFootprint,
 } from "@/domain/services/map-footprint-policy";
 import {
@@ -226,6 +231,10 @@ export class DispatchMarchUseCase {
       if (isMine && !t.isRoad) ownedCount += 1;
       if (isMine || isAlly) friendlyKeys.add(`${t.q},${t.r}`);
     }
+    // MOD-03: Sparse Delta 환경에서 기존 계정의 2×2 주성 좌표도 항상 아군 연지 기점으로 보장
+    for (const pt of getMainCastleFootprintCoords(player.homeQ, player.homeR)) {
+      friendlyKeys.add(`${pt.q},${pt.r}`);
+    }
 
     // 멀티타일 성채(19/7타일) 외곽에 이미 아군 영토가 맞닿아 있으면 인접 공성 인정!
     const adjacentToCityPerimeter = occupyingCity
@@ -268,6 +277,7 @@ export class DispatchMarchUseCase {
       if (castleNeighbors[0]) friendlyKeys.add(castleNeighbors[0].key());
     }
 
+    const effectiveMapSize = Math.max(CHEONHA_MAP_SIZE, season.mapSize ?? CHEONHA_MAP_SIZE);
     const roadPath =
       adjacentToCityPerimeter || Boolean(enemyHomeCastle)
         ? { reachable: true, roadSteps: [] }
@@ -276,6 +286,7 @@ export class DispatchMarchUseCase {
             friendlyTileKeys: friendlyKeys,
             targetQ: targetTile.q,
             targetR: targetTile.r,
+            resolveTileFallback: (q, r) => buildProceduralHexTileSeed(season.id, q, r, effectiveMapSize),
           });
     const autoReplaceVictim =
       (player.autoAbandonLowest ?? true)
@@ -309,8 +320,11 @@ export class DispatchMarchUseCase {
       throw new Error(validation.reason);
     }
 
-    // 원거리 목표일 경우 경로상 무주지 일반 타일에 자동 도로 개척 실행
+    // 원거리 목표일 경우 경로상 무주지 일반 타일을 먼저 지연 실체화한 뒤 자동 도로 개척 실행
     if (roadPath.roadSteps.length > 0) {
+      await Promise.all(
+        roadPath.roadSteps.map((step) => this.worldRepo.getTile(season.id, step.q, step.r))
+      );
       await this.deepRepo.paveRoadPathAtomic({
         playerId: player.id,
         coords: roadPath.roadSteps,

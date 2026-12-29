@@ -248,6 +248,12 @@ export function SquadGeneralPickerTray({
                 key={pg.id}
                 type="button"
                 disabled={Boolean(otherSquadName)}
+                draggable={!otherSquadName}
+                onDragStart={(e) => {
+                  if (otherSquadName) return;
+                  e.dataTransfer.setData("text/posmul-pg-id", pg.id);
+                  e.dataTransfer.effectAllowed = "move";
+                }}
                 onClick={() => {
                   soundEngine.playClick();
                   onPickGeneral(pg.id);
@@ -255,7 +261,7 @@ export function SquadGeneralPickerTray({
                 className={`group relative h-[122px] w-[88px] shrink-0 overflow-hidden rounded-[4px] border text-left transition ${
                   otherSquadName
                     ? "cursor-not-allowed border-slate-700/70 opacity-50"
-                    : "border-[#C9A86A]/65 hover:-translate-y-0.5 hover:border-[#FFE19E]"
+                    : "cursor-grab border-[#C9A86A]/65 hover:-translate-y-0.5 hover:border-[#FFE19E] active:cursor-grabbing"
                 }`}
               >
                 <div

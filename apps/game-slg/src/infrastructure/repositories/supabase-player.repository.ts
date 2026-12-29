@@ -12,6 +12,7 @@ import type {
 } from "@/domain/entities/game-models";
 import type { IPlayerRepository } from "@/domain/ports/repositories";
 import type { SquadActiveCommandQueue, SquadQueueCommandItem } from "@/domain/services/command-queue-policy";
+import { buildProceduralHexTileSeed, CHEONHA_MAP_SIZE } from "@/domain/services/cheonha-s1-world.service";
 import { buildStarterTerritoryCoords } from "@/domain/services/new-player-spawn-policy";
 import type { BuildingKey, ResourceValues } from "@/domain/value-objects/resource-bundle";
 import type { TroopType } from "@/domain/value-objects/troop-type";
@@ -108,8 +109,28 @@ export class SupabasePlayerRepository implements IPlayerRepository {
 
     const player = mapPlayer(created as DbPlayerRow);
 
-    // 2. 2×2 본성 부지 4칸 + 외곽 인접 개척 발판 초기 영토 귀속 (mapSize 기준 — 기존 40 하드코딩 제거)
-    const starterCoords = buildStarterTerritoryCoords(params.homeQ, params.homeR, params.mapSize ?? 120);
+    // 2. 2×2 본성 부지 4칸 + 외곽 인접 개척 발판 초기 영토 귀속 (MOD-03: 지연 실체화 선행 후 귀속)
+    const effectiveMapSize = Math.max(CHEONHA_MAP_SIZE, params.mapSize ?? CHEONHA_MAP_SIZE);
+    const starterCoords = buildStarterTerritoryCoords(params.homeQ, params.homeR, effectiveMapSize);
+    const starterSeedRows = starterCoords
+      .map((c) => buildProceduralHexTileSeed(params.seasonId, c.q, c.r, effectiveMapSize))
+      .filter((seed): seed is NonNullable<typeof seed> => Boolean(seed))
+      .map((seed) => ({
+        season_id: seed.seasonId,
+        q: seed.q,
+        r: seed.r,
+        terrain: seed.terrain,
+        resource_type: seed.resourceType,
+        resource_level: seed.resourceLevel,
+        garrison_power: seed.garrisonPower,
+        is_road: Boolean(seed.isRoad),
+      }));
+    if (starterSeedRows.length > 0) {
+      await db
+        .schema("vertical_game")
+        .from("hex_tiles")
+        .upsert(starterSeedRows, { onConflict: "season_id,q,r", ignoreDuplicates: true });
+    }
 
     for (const c of starterCoords) {
       await db
