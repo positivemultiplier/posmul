@@ -843,13 +843,21 @@ export function GameViewportClient({
   const [soloAiAutoActive, setSoloAiAutoActive] = useState<boolean>(true);
   const [soloAiSpeed, setSoloAiSpeed] = useState<1 | 3 | 5>(1);
   const [dongZhuoLords, setDongZhuoLords] = useState<ReadonlyArray<DongZhuoAiLordState>>(() =>
-    createLive30v30WorldLords(CHEONHA_INITIAL_FOCUS.q, CHEONHA_INITIAL_FOCUS.r, 120)
+    createLive30v30WorldLords(
+      initialSnapshot.myPlayer?.homeQ ?? CHEONHA_INITIAL_FOCUS.q,
+      initialSnapshot.myPlayer?.homeR ?? CHEONHA_INITIAL_FOCUS.r,
+      120
+    )
   );
   const [soloAiExpansionMarches, setSoloAiExpansionMarches] = useState<ReadonlyArray<DongZhuoExpansionMarch>>([]);
   const [soloEnemyTileKeys, setSoloEnemyTileKeys] = useState<
     Record<string, { readonly q: number; readonly r: number; readonly ownerId?: string; readonly garrisonPower?: number }>
   >(() => {
-    const initialLords = createLive30v30WorldLords(CHEONHA_INITIAL_FOCUS.q, CHEONHA_INITIAL_FOCUS.r, 120);
+    const initialLords = createLive30v30WorldLords(
+      initialSnapshot.myPlayer?.homeQ ?? CHEONHA_INITIAL_FOCUS.q,
+      initialSnapshot.myPlayer?.homeR ?? CHEONHA_INITIAL_FOCUS.r,
+      120
+    );
     const initMap: Record<string, { readonly q: number; readonly r: number; readonly ownerId?: string; readonly garrisonPower?: number }> = {};
     for (const lord of initialLords) {
       for (const pt of lord.ownedTiles) {
@@ -862,8 +870,8 @@ export function GameViewportClient({
   const [soloAiLogs, setSoloAiLogs] = useState<ReadonlyArray<SoloAiLogEntry>>([]);
   const [soloAiNowMs, setSoloAiNowMs] = useState<number>(() => Date.now());
   const [worldCameraCoord, setWorldCameraCoord] = useState<{ readonly q: number; readonly r: number }>(() => ({
-    q: CHEONHA_INITIAL_FOCUS.q,
-    r: CHEONHA_INITIAL_FOCUS.r,
+    q: initialSnapshot.myPlayer?.homeQ ?? CHEONHA_INITIAL_FOCUS.q,
+    r: initialSnapshot.myPlayer?.homeR ?? CHEONHA_INITIAL_FOCUS.r,
   }));
   const soloRaidSeqRef = useRef<number>(0);
   const soloGrowthSeqRef = useRef<number>(0);
@@ -2295,12 +2303,12 @@ export function GameViewportClient({
   const threeLaneStreamWindow = useMemo(() => {
     const centerQ = viewportBounds
       ? Math.round((viewportBounds.minQ + viewportBounds.maxQ) / 2)
-      : CHEONHA_INITIAL_FOCUS.q;
+      : relocationState.homeCoord.q;
     const centerR = viewportBounds
       ? Math.round((viewportBounds.minR + viewportBounds.maxR) / 2)
-      : CHEONHA_INITIAL_FOCUS.r;
+      : relocationState.homeCoord.r;
     return computeCheonhaStreamWindow({ centerQ, centerR, halfSpan: 22, mapSize: 120 });
-  }, [viewportBounds]);
+  }, [viewportBounds, relocationState.homeCoord.q, relocationState.homeCoord.r]);
 
   const relocationStorageKey = useMemo(
     () => `posmul_slg_reloc_v1_${snapshot.season.id}_${snapshot.myPlayer?.id ?? "guest"}`,
@@ -4754,10 +4762,12 @@ export function GameViewportClient({
               setLoopStamina(choice.startingStamina);
               setLoopTroops(choice.startingPower);
 
-              // 세력별 천하결전 출생주 명당으로 주성·전술구조물·카메라 동기화 (이전 이주 이력 없을 때)
+              // 세력별 천하결전 출생주 명당으로 주성·전술구조물·카메라 동기화 (게스트 체험 전용; 실서버 유저는 DB homeQ/homeR 유지)
+              const isRealServerPlayer = Boolean(snapshot.myPlayer && !snapshot.myPlayer.id.startsWith("guest-"));
               const factionSpawn = CHEONHA_FACTION_SPAWN_COORDS[factionId];
               let relocatedToSpawn = false;
               if (
+                !isRealServerPlayer &&
                 factionSpawn &&
                 relocationState.lastRelocationAtMs === null &&
                 relocationState.lastResurgenceAtMs === null
@@ -4784,6 +4794,14 @@ export function GameViewportClient({
                 setFocusCoord({
                   q: factionSpawn.q,
                   r: factionSpawn.r,
+                  centerSpan2x2: true,
+                  targetZoom: CHEONHA_INITIAL_FOCUS.zoom,
+                  nonce: Date.now(),
+                });
+              } else if (isRealServerPlayer && snapshot.myPlayer) {
+                setFocusCoord({
+                  q: snapshot.myPlayer.homeQ,
+                  r: snapshot.myPlayer.homeR,
                   centerSpan2x2: true,
                   targetZoom: CHEONHA_INITIAL_FOCUS.zoom,
                   nonce: Date.now(),
