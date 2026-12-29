@@ -311,35 +311,48 @@ export function EmptyTileQuickOverlay({
             </button>
           </div>
 
-          {/* 우측 2단 핵심 명령: 미점령 타일 = [점령] / [행군] */}
+          {/* 우측 2단 핵심 명령: 미점령 타일 = [점령] / [행군] (산맥/강은 불가 안내) */}
           <div className="flex flex-col gap-2 sm:col-span-5">
-            <button
-              type="button"
-              disabled={isPending || !myPlayer}
-              onClick={() => {
-                soundEngine.playClick();
-                if (activeSquad) onOccupyTile(activeSquad.id, tile.q, tile.r);
-                else onOpenFullDetail();
-              }}
-              className="flex items-center justify-center gap-2 rounded-[3px] border border-rose-400/75 bg-gradient-to-r from-[#5B211E] via-[#732A26] to-[#5B211E] px-4 py-2.5 text-sm font-black text-[#FFF1DC] shadow-[0_6px_18px_rgba(0,0,0,0.6)] hover:brightness-110 disabled:opacity-45"
-            >
-              <Swords className="h-4 w-4 text-rose-200" />
-              <span>점령</span>
-            </button>
+            {tile.terrain === "MOUNTAIN" || tile.terrain === "RIVER" ? (
+              <div className="flex flex-col items-center justify-center rounded-[3px] border border-slate-600/80 bg-[#151C26]/95 px-3 py-3 text-center">
+                <span className="text-xs font-black text-slate-200">
+                  {tile.terrain === "MOUNTAIN" ? "⛰️ 험준한 산맥" : "🌊 대하(강)"}
+                </span>
+                <span className="mt-1 text-[10.5px] font-bold text-slate-400">
+                  이동·점령 불가 지형
+                </span>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={isPending || !myPlayer}
+                  onClick={() => {
+                    soundEngine.playClick();
+                    if (activeSquad) onOccupyTile(activeSquad.id, tile.q, tile.r);
+                    else onOpenFullDetail();
+                  }}
+                  className="flex items-center justify-center gap-2 rounded-[3px] border border-rose-400/75 bg-gradient-to-r from-[#5B211E] via-[#732A26] to-[#5B211E] px-4 py-2.5 text-sm font-black text-[#FFF1DC] shadow-[0_6px_18px_rgba(0,0,0,0.6)] hover:brightness-110 disabled:opacity-45"
+                >
+                  <Swords className="h-4 w-4 text-rose-200" />
+                  <span>점령</span>
+                </button>
 
-            <button
-              type="button"
-              disabled={isPending || !myPlayer}
-              onClick={() => {
-                soundEngine.playMarchCavalry();
-                if (activeSquad) onMarchTile(activeSquad.id, tile.q, tile.r);
-                else onOpenFullDetail();
-              }}
-              className="flex items-center justify-center gap-2 rounded-[3px] border border-[#6E8096]/70 bg-gradient-to-r from-[#1C2532]/95 via-[#253142]/95 to-[#1B2330]/95 px-4 py-2.5 text-sm font-black text-[#F5EBD4] shadow hover:border-[#D4AF37]/80 hover:brightness-110 disabled:opacity-45"
-            >
-              <Shield className="h-4 w-4 text-[#DFC186]" />
-              <span>행군</span>
-            </button>
+                <button
+                  type="button"
+                  disabled={isPending || !myPlayer}
+                  onClick={() => {
+                    soundEngine.playMarchCavalry();
+                    if (activeSquad) onMarchTile(activeSquad.id, tile.q, tile.r);
+                    else onOpenFullDetail();
+                  }}
+                  className="flex items-center justify-center gap-2 rounded-[3px] border border-[#6E8096]/70 bg-gradient-to-r from-[#1C2532]/95 via-[#253142]/95 to-[#1B2330]/95 px-4 py-2.5 text-sm font-black text-[#F5EBD4] shadow hover:border-[#D4AF37]/80 hover:brightness-110 disabled:opacity-45"
+                >
+                  <Shield className="h-4 w-4 text-[#DFC186]" />
+                  <span>행군</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
 

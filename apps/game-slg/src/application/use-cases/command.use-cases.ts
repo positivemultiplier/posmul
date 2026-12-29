@@ -186,6 +186,8 @@ export class DispatchMarchUseCase {
     readonly targetR: number;
     readonly autoReturn?: boolean;
     readonly commandType?: "OCCUPY" | "MARCH" | "GARRISON";
+    readonly devInfiniteStamina?: boolean;
+    readonly devMarchSpeedMultiplier?: number;
   }): Promise<MarchEntity> {
     const season = await this.worldRepo.getActiveSeason();
     if (!season) throw new Error("활성 시즌이 없습니다.");
@@ -358,8 +360,11 @@ export class DispatchMarchUseCase {
       const myAlliance = alliances.find((a) => a.id === player.allianceId);
       allianceSpeedMult = getAllianceTechBonuses(myAlliance?.techLevels).marchSpeedMultiplier;
     }
-    // 실서버 단일 엔진 배속 SSOT: 정식 시즌은 1× 고정, DEV 테스트 샌드박스 시즌은 설정 배속(1~30×) 반영
-    const effectiveSpeedMult = resolveEffectiveServerSpeedMultiplier(season);
+    // 실서버 단일 엔진 배속 SSOT + DEV 모드 배속/무한 체력 오버라이드 반영
+    const devSpeed = params.devMarchSpeedMultiplier && params.devMarchSpeedMultiplier > 1
+      ? Math.min(30, params.devMarchSpeedMultiplier)
+      : 1;
+    const effectiveSpeedMult = resolveEffectiveServerSpeedMultiplier(season) * devSpeed;
     const rawDurationSec = calculateUnifiedMarchDurationSeconds({
       distanceTiles,
       onRoad,
@@ -369,7 +374,9 @@ export class DispatchMarchUseCase {
       1,
       Number((rawDurationSec / (policySpeedMult * allianceSpeedMult)).toFixed(1))
     );
-    const staminaCost = calculateLoopStaminaCost({ distanceTiles, includeBattle: !isMoveOnly });
+    const staminaCost = params.devInfiniteStamina
+      ? 0
+      : calculateLoopStaminaCost({ distanceTiles, includeBattle: !isMoveOnly });
     const arrivesAt = new Date(now.getTime() + durationSec * 1000).toISOString();
 
     // #11: 출진 전 단일 출처 승률·예상 손실을 서버 행군 레코드에 기록해 전보에서 비교 가능하게!

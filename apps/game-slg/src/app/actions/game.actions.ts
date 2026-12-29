@@ -58,6 +58,8 @@ const DispatchMarchSchema = z.object({
   targetR: z.number().int().min(0).max(119),
   autoReturn: z.boolean().optional(),
   commandType: z.enum(["OCCUPY", "MARCH", "GARRISON"]).optional(),
+  devInfiniteStamina: z.boolean().optional(),
+  devMarchSpeedMultiplier: z.number().min(1).max(30).optional(),
 });
 
 const BannerEnum = z.enum(GACHA_BANNER_IDS);
@@ -182,6 +184,8 @@ export async function dispatchMarchAction(input: {
   targetR: number;
   autoReturn?: boolean;
   commandType?: "OCCUPY" | "MARCH" | "GARRISON";
+  devInfiniteStamina?: boolean;
+  devMarchSpeedMultiplier?: number;
 }): Promise<ActionResult<WorldSnapshotDto>> {
   try {
     const parsed = DispatchMarchSchema.safeParse(input);

@@ -313,6 +313,12 @@ import {
 } from "@/domain/services/cosmetics-catalog";
 import { generateDeterministicGarrisonInfo } from "@/domain/services/slg-depth-systems";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
+import {
+  getQaMonitorErrorCount,
+  installGlobalQaErrorMonitor,
+  recordQaMonitorEvent,
+  subscribeQaMonitor,
+} from "../canvas/qa-action-monitor";
 import { ProfessionAndStratagemBar } from "./ProfessionAndStratagemBar";
 
 interface GameViewportClientProps {
@@ -599,7 +605,17 @@ export function GameViewportClient({
     setZoomCommand({ toggleStrategic: true, nonce: Date.now() });
   };
 
+  const [qaErrorCount, setQaErrorCount] = useState<number>(0);
+  useEffect(() => {
+    installGlobalQaErrorMonitor();
+    setQaErrorCount(getQaMonitorErrorCount());
+    return subscribeQaMonitor(() => setQaErrorCount(getQaMonitorErrorCount()));
+  }, []);
+
   const showToast = useCallback((type: "ok" | "err", text: string) => {
+    if (type === "err") {
+      recordQaMonitorEvent("TOAST_ERR", "toast", text);
+    }
     setToast({ type, text });
     window.setTimeout(() => setToast((cur) => (cur?.text === text ? null : cur)), 3800);
   }, []);
@@ -2868,20 +2884,40 @@ export function GameViewportClient({
       _routeMeta?: { readonly distanceTiles: number; readonly routeLabel: string; readonly requiredStamina: number },
       commandType?: "OCCUPY" | "MARCH" | "GARRISON"
     ) => {
+      const devOpts = devTestOptionsRef.current;
+      const startedAt = Date.now();
+      recordQaMonitorEvent(
+        "ACTION",
+        `dispatch_${commandType ?? "OCCUPY"}`,
+        `target=(${q},${r}) autoReturn=${String(autoReturn ?? true)} devInfStam=${String(devOpts.infiniteStamina)} devSpd=${devOpts.marchSpeedMultiplier}x`
+      );
       setIsDispatchingMarch(true);
-      void dispatchMarchAction({ squadId, targetQ: q, targetR: r, autoReturn, commandType })
+      void dispatchMarchAction({
+        squadId,
+        targetQ: q,
+        targetR: r,
+        autoReturn,
+        commandType,
+        devInfiniteStamina: devOpts.infiniteStamina,
+        devMarchSpeedMultiplier: devOpts.marchSpeedMultiplier,
+      })
         .then((res) => {
+          const elapsed = Date.now() - startedAt;
           if (res.ok) {
+            recordQaMonitorEvent("SERVER_OK", `dispatch_${commandType ?? "OCCUPY"}`, `(${q},${r}) 성공 (${elapsed}ms)`);
             setSnapshot(res.data);
             soundEngine.playWarDrum();
             onSuccess?.();
             showToast("ok", successMsg);
           } else {
+            recordQaMonitorEvent("SERVER_ERR", `dispatch_${commandType ?? "OCCUPY"}`, `(${q},${r}) 실패: ${res.error}`);
             showToast("err", res.error);
           }
         })
         .catch((err) => {
-          showToast("err", err instanceof Error ? err.message : "출진 처리 중 오류가 발생했습니다.");
+          const msg = err instanceof Error ? err.message : "출진 처리 중 오류가 발생했습니다.";
+          recordQaMonitorEvent("SERVER_ERR", `dispatch_${commandType ?? "OCCUPY"}`, `(${q},${r}) 예외: ${msg}`);
+          showToast("err", msg);
         })
         .finally(() => {
           setIsDispatchingMarch(false);
@@ -3651,19 +3687,29 @@ export function GameViewportClient({
           onFocusHome={() => focusMap(relocationState.homeCoord.q, relocationState.homeCoord.r, 1.15, true)}
         />
 
-        {/* 활성화된 DEV 테스트 옵션 요약 배지 (실제 기본 1× 상태에서는 미노출) */}
+        {/* 상시 DEV 개발자 모드 ON/OFF + 실시간 에러 카운트 버튼 */}
         {(() => {
           const devBadge = formatActiveDevTestBadge(devTestOptions);
-          if (!devBadge) return null;
           return (
             <button
               type="button"
               data-testid="active-dev-options-badge"
               onClick={handleToggleDevLab}
-              className="pointer-events-auto fixed right-3 top-14 z-30 rounded-full border border-amber-400/80 bg-amber-950/90 px-2.5 py-1 text-[10px] font-black text-amber-200 shadow-lg backdrop-blur-sm hover:bg-amber-900"
-              title="클릭하여 DEV 통합 테스트실 열기"
+              className={`pointer-events-auto fixed right-3 top-14 z-30 flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-black shadow-lg backdrop-blur-sm transition ${
+                qaErrorCount > 0
+                  ? "border-rose-400/90 bg-rose-950/95 text-rose-100 hover:bg-rose-900"
+                  : devBadge
+                    ? "border-amber-400/85 bg-amber-950/90 text-amber-200 hover:bg-amber-900"
+                    : "border-slate-500/75 bg-slate-900/85 text-slate-200 hover:border-amber-400/70 hover:text-amber-200"
+              }`}
+              title="클릭하여 개발자 모드 · 무한 체력 · 실시간 에러 감시 열기"
             >
-              🛠️ {devBadge}
+              <span>🛠️ {devBadge ? `DEV · ${devBadge}` : "DEV"}</span>
+              {qaErrorCount > 0 && (
+                <span className="rounded-full bg-rose-500 px-1.5 py-0.2 font-mono text-[9px] text-white">
+                  ⚠ {qaErrorCount}
+                </span>
+              )}
             </button>
           );
         })()}
@@ -5356,8 +5402,8 @@ export function GameViewportClient({
         onClose={() => setSeasonModalTab(null)}
       />
 
-      {/* 개발·테스트 전용 단일 통합 드로어 (실제 게임 HUD와 완벽 격리!) */}
-      {snapshot.season.isTestSandbox !== false && (
+      {/* 개발·테스트 전용 단일 통합 드로어 (언제든 우상단 DEV 버튼으로 ON/OFF 가능) */}
+      {(
         <DevTestSuiteDrawer
           open={devLabOpen}
           speedMultiplier={snapshot.season.speedMultiplier}

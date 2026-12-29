@@ -1,9 +1,12 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  Activity,
   Castle,
   Clock,
+  Copy,
   Flame,
   Shield,
   Sparkles,
@@ -13,6 +16,14 @@ import {
   Wrench,
   X,
 } from "lucide-react";
+import {
+  clearQaMonitorEntries,
+  formatQaMonitorReport,
+  getQaMonitorEntries,
+  getQaMonitorErrorCount,
+  subscribeQaMonitor,
+  type QaMonitorEntry,
+} from "../canvas/qa-action-monitor";
 import type { BowlingStrikeScenario } from "@/domain/services/bowling-strike-scatter.service";
 import {
   DEFAULT_DEV_TEST_OPTIONS,
@@ -92,8 +103,21 @@ export function DevTestSuiteDrawer({
   onClearArena,
   onClose,
 }: DevTestSuiteDrawerProps) {
+  const [qaEntries, setQaEntries] = useState<ReadonlyArray<QaMonitorEntry>>(() => getQaMonitorEntries());
+  const [qaOnlyErrors, setQaOnlyErrors] = useState<boolean>(false);
+  const [qaCopied, setQaCopied] = useState<boolean>(false);
+
+  useEffect(() => {
+    setQaEntries(getQaMonitorEntries());
+    return subscribeQaMonitor(() => setQaEntries([...getQaMonitorEntries()]));
+  }, []);
+
   if (!open) return null;
   const devBoostActive = isAnyDevTestOptionActive(devTestOptions);
+  const qaErrorCount = getQaMonitorErrorCount();
+  const visibleQaEntries = qaOnlyErrors
+    ? qaEntries.filter((e) => e.kind === "SERVER_ERR" || e.kind === "TOAST_ERR" || e.kind === "RUNTIME_ERR")
+    : qaEntries;
 
   return (
     <div className="pointer-events-none fixed inset-y-0 right-0 z-40 flex items-start justify-end p-3 pt-16 sm:pt-14">
@@ -127,6 +151,82 @@ export function DevTestSuiteDrawer({
               {activeStatusText}
             </div>
           )}
+
+          {/* 실시간 액션 · 에러 감시 모니터 */}
+          <section className="space-y-2 rounded border border-sky-500/45 bg-slate-950/85 p-2.5">
+            <div className="flex items-center justify-between gap-1">
+              <div className="flex items-center gap-1.5 text-[10.5px] font-black text-sky-200">
+                <Activity className="h-3.5 w-3.5 text-sky-400" />
+                <span>실시간 액션 · 에러 감시</span>
+                {qaErrorCount > 0 && (
+                  <span className="rounded-full bg-rose-600 px-1.5 py-0.2 font-mono text-[9px] font-black text-white">
+                    에러 {qaErrorCount}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setQaOnlyErrors((v) => !v)}
+                  className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
+                    qaOnlyErrors
+                      ? "border-rose-400/70 bg-rose-950/80 text-rose-200"
+                      : "border-slate-700 bg-slate-900 text-slate-300"
+                  }`}
+                >
+                  {qaOnlyErrors ? "에러만" : "전체"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof navigator !== "undefined" && navigator.clipboard) {
+                      navigator.clipboard.writeText(formatQaMonitorReport(qaOnlyErrors)).catch(() => undefined);
+                    }
+                    setQaCopied(true);
+                    window.setTimeout(() => setQaCopied(false), 1500);
+                  }}
+                  className="inline-flex items-center gap-0.5 rounded border border-sky-500/50 bg-sky-950/70 px-1.5 py-0.5 text-[9px] font-bold text-sky-200 hover:bg-sky-900"
+                >
+                  <Copy className="h-2.5 w-2.5" />
+                  {qaCopied ? "복사됨" : "복사"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => clearQaMonitorEntries()}
+                  className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[9px] font-bold text-slate-400 hover:text-white"
+                >
+                  지우기
+                </button>
+              </div>
+            </div>
+            <div className="max-h-36 space-y-1 overflow-y-auto rounded bg-black/50 p-1.5 font-mono text-[9.5px]">
+              {visibleQaEntries.length === 0 ? (
+                <div className="py-2 text-center text-slate-500">
+                  클릭·출진·서버 에러가 실시간 기록됩니다.
+                </div>
+              ) : (
+                visibleQaEntries.slice(0, 25).map((entry) => {
+                  const isErr =
+                    entry.kind === "SERVER_ERR" || entry.kind === "TOAST_ERR" || entry.kind === "RUNTIME_ERR";
+                  return (
+                    <div
+                      key={entry.id}
+                      className={`rounded px-1.5 py-1 leading-snug ${
+                        isErr
+                          ? "border border-rose-500/40 bg-rose-950/55 text-rose-200"
+                          : entry.kind === "SERVER_OK"
+                            ? "bg-emerald-950/35 text-emerald-200"
+                            : "bg-slate-900/70 text-slate-300"
+                      }`}
+                    >
+                      <span className="text-slate-400">[{entry.timeLabel}]</span>{" "}
+                      <span className="font-black">{entry.action}</span>: {entry.detail}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
 
           {/* 섹션 0: 실제 기본(1x) ↔ DEV 속도·체력·점령·자원 테스트 옵션 */}
           {onUpdateDevTestOptions && (

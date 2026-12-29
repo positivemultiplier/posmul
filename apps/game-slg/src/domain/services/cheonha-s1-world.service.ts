@@ -460,20 +460,7 @@ export function resolveCheonhaS1Tile(
       };
     }
 
-    // 10) 주 내부 자연 풍경용 산봉우리 (3% 소량만 배치해 시원한 평원 유지)
-    if (h % 100 < 3) {
-      return {
-        q: safeQ,
-        r: safeR,
-        terrain: "MOUNTAIN",
-        passable: false,
-        resourceLevel: 1,
-        isRoad: false,
-        region: zone.region,
-        capital: null,
-        gate: null,
-      };
-    }
+    // 10) 주 내부 개활지 확보: 랜덤 산봉우리 제거(0%) — 천험 방어선·관문 협곡만 유지해 개척 편의성 확보
   }
 
   // 11) 주 내부 개활지 (평야 36% + 4대 자원지 64% 균등 분포)
