@@ -46,6 +46,37 @@ export const STAR_THROTTLE_TOAST_MESSAGE =
   "조작이 너무 빈번합니다! 잠시 쉬었다가 다시 시도해 주세요.";
 
 /**
+ * 전보 목록을 최신 전투 시간순(내림차순)으로 안정 정렬한다.
+ * 유효하지 않은 시각은 최하단으로 배치한다.
+ */
+export function sortBattleReportsChronologically(
+  reports: ReadonlyArray<BattleReportEntity>
+): ReadonlyArray<BattleReportEntity> {
+  return reports
+    .map((report, index) => {
+      const parsed = Date.parse(report.createdAt);
+      const timeMs = Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+      return { report, index, timeMs };
+    })
+    .sort((a, b) => {
+      if (b.timeMs !== a.timeMs) return b.timeMs - a.timeMs;
+      return a.index - b.index;
+    })
+    .map((entry) => entry.report);
+}
+
+/**
+ * 전보 생성 시각을 읽기 쉬운 고정폭 문자열(MM-DD HH:mm:ss)로 포맷한다.
+ */
+export function formatBattleReportTime(createdAt: string): string {
+  const parsed = Date.parse(createdAt);
+  if (!Number.isFinite(parsed)) return "시간 미상";
+  const d = new Date(parsed);
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+/**
  * 전보 분류 SSOT
  * - defenderPlayerId === null -> 개척(PIONEER): 중립 토지·NPC 수비군·중립 성채
  * - defenderPlayerId !== null -> 교전(PVP): 타 군주·연맹 교전
@@ -91,7 +122,7 @@ export interface FilterBattleReportsParams {
 }
 
 /**
- * [전체/개척/교전/즐겨찾기] + 좌표 드롭다운 + 키워드 검색 통합 필터
+ * [전체/개척/교전/즐겨찾기] + 좌표 드롭다운 + 키워드 검색 통합 필터 (항상 최신 시간순 반환)
  */
 export function filterBattleReports({
   reports,
@@ -101,8 +132,9 @@ export function filterBattleReports({
   starredIds,
 }: FilterBattleReportsParams): ReadonlyArray<BattleReportEntity> {
   const q = searchQuery.trim().toLowerCase();
+  const sorted = sortBattleReportsChronologically(reports);
 
-  return reports.filter((rep) => {
+  return sorted.filter((rep) => {
     if (category === "PIONEER" && classifyBattleReportCategory(rep) !== "PIONEER") {
       return false;
     }
@@ -135,15 +167,16 @@ export function filterBattleReports({
 }
 
 /**
- * 동일 좌표에서 일정 시간(기본 10분) 내 연속 발생한 전보를 연전 아코디언 그룹으로 묶는다.
+ * 동일 좌표에서 일정 시간(기본 10분) 내 연속 발생한 전보를 최신 시간순 연전 아코디언 그룹으로 묶는다.
  */
 export function groupConsecutiveBattleReports(
   reports: ReadonlyArray<BattleReportEntity>,
   windowMs: number = DEFAULT_CHAIN_WINDOW_MS
 ): ReadonlyArray<BattleReportChainGroup> {
+  const ordered = sortBattleReportsChronologically(reports);
   const groups: BattleReportChainGroup[] = [];
 
-  for (const rep of reports) {
+  for (const rep of ordered) {
     const coordKey = `${rep.targetQ},${rep.targetR}`;
     const repTime = Date.parse(rep.createdAt);
     const prevGroup = groups[groups.length - 1];
@@ -195,7 +228,6 @@ export function extractBestTurnHighlight(
 
   for (let i = 0; i < rounds.length; i += 1) {
     const log = rounds[i]!;
-    // 준비 회합(round === 0)보다 실전 회합(round >= 1)을 우선
     const roundBonus = log.round >= 1 ? 100_000 : 0;
     const comboBonus = log.isKeyTacticCombo || log.comboLabel ? 500 : 0;
     const skillBonus = log.skillTriggered ? 150 : 0;

@@ -262,6 +262,7 @@ interface GameModalLayerProps {
   readonly onOpenSquadBarracks?: () => void;
   readonly onOpenBattleReports?: () => void;
   readonly initialReportId?: string | null;
+  readonly initialCoordFilter?: { readonly q: number; readonly r: number } | null;
   readonly onCloseCastle: () => void;
   readonly onCloseModal: () => void;
 }
@@ -270,6 +271,7 @@ interface GameModalLayerProps {
 export function GameModalLayer({
   modal,
   initialReportId = null,
+  initialCoordFilter = null,
   snapshot,
   playersById,
   isAuth,
@@ -713,6 +715,7 @@ export function GameModalLayer({
         <BattleReportModal
           reports={snapshot.myBattleReports}
           initialReportId={initialReportId}
+          initialCoordFilter={initialCoordFilter}
           generals={snapshot.allGenerals}
           cities={snapshot.cities}
           onShareReportToAllianceChat={onShareReportToAllianceChat}

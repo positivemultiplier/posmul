@@ -7,7 +7,9 @@ import {
   extractBestTurnHighlight,
   extractUniqueReportCoords,
   filterBattleReports,
+  formatBattleReportTime,
   groupConsecutiveBattleReports,
+  sortBattleReportsChronologically,
 } from "../services/battle-report-inbox-policy";
 
 function makeReport(
@@ -49,6 +51,26 @@ function makeRound(
 }
 
 describe("battle-report-inbox-policy (MOD-04)", () => {
+  it("sorts battle reports newest-first and formats timestamps safely", () => {
+    const unsorted = [
+      makeReport({ id: "old", createdAt: "2026-12-30T01:00:00.000Z" }),
+      makeReport({ id: "invalid", createdAt: "not-a-date" }),
+      makeReport({ id: "newest", createdAt: "2026-12-30T03:15:42.000Z" }),
+      makeReport({ id: "mid", createdAt: "2026-12-30T02:10:05.000Z" }),
+    ];
+
+    expect(sortBattleReportsChronologically(unsorted).map((r) => r.id)).toEqual([
+      "newest",
+      "mid",
+      "old",
+      "invalid",
+    ]);
+    expect(formatBattleReportTime("2026-12-30T03:15:42.000Z")).toMatch(
+      /^\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/
+    );
+    expect(formatBattleReportTime("invalid-date")).toBe("시간 미상");
+  });
+
   it("classifies neutral/NPC battles as PIONEER and player battles as PVP", () => {
     expect(
       classifyBattleReportCategory(makeReport({ id: "r1", defenderPlayerId: null }))
@@ -73,14 +95,15 @@ describe("battle-report-inbox-policy (MOD-04)", () => {
     ]);
   });
 
-  it("filters by category, coordinate, search query, and starredIds", () => {
+  it("filters by category, coordinate, search query, and starredIds in chronological order", () => {
     const reports = [
       makeReport({
-        id: "pioneer-1",
+        id: "pioneer-old",
         defenderPlayerId: null,
         targetQ: 8,
         targetR: 15,
         summary: "Lv.4 철광 개척 승리",
+        createdAt: "2026-12-30T01:00:00.000Z",
       }),
       makeReport({
         id: "pvp-1",
@@ -88,13 +111,15 @@ describe("battle-report-inbox-policy (MOD-04)", () => {
         targetQ: 8,
         targetR: 15,
         summary: "동탁군 선봉대 교전 승리",
+        createdAt: "2026-12-30T02:00:00.000Z",
       }),
       makeReport({
-        id: "pioneer-2",
+        id: "pioneer-new",
         defenderPlayerId: null,
         targetQ: 20,
         targetR: 25,
         summary: "Lv.5 목재소 개척 무승부",
+        createdAt: "2026-12-30T03:00:00.000Z",
       }),
     ];
 
@@ -106,7 +131,7 @@ describe("battle-report-inbox-policy (MOD-04)", () => {
         searchQuery: "",
         starredIds: new Set(),
       }).map((r) => r.id)
-    ).toEqual(["pioneer-1", "pioneer-2"]);
+    ).toEqual(["pioneer-new", "pioneer-old"]);
 
     expect(
       filterBattleReports({
@@ -124,24 +149,24 @@ describe("battle-report-inbox-policy (MOD-04)", () => {
         category: "STARRED",
         coordFilter: null,
         searchQuery: "",
-        starredIds: new Set(["pioneer-2"]),
+        starredIds: new Set(["pioneer-new"]),
       }).map((r) => r.id)
-    ).toEqual(["pioneer-2"]);
+    ).toEqual(["pioneer-new"]);
   });
 
-  it("groups consecutive reports at the same coord within 10 minutes into a chain accordion", () => {
+  it("auto-sorts and groups consecutive reports at the same coord within 10 minutes", () => {
     const reports = [
-      makeReport({
-        id: "b3",
-        targetQ: 8,
-        targetR: 15,
-        createdAt: "2026-12-30T02:35:00.000Z",
-      }),
       makeReport({
         id: "b2",
         targetQ: 8,
         targetR: 15,
         createdAt: "2026-12-30T02:32:00.000Z",
+      }),
+      makeReport({
+        id: "b3",
+        targetQ: 8,
+        targetR: 15,
+        createdAt: "2026-12-30T02:35:00.000Z",
       }),
       makeReport({
         id: "b1-old",
@@ -160,6 +185,7 @@ describe("battle-report-inbox-policy (MOD-04)", () => {
     const groups = groupConsecutiveBattleReports(reports);
     expect(groups).toHaveLength(3);
     expect(groups[0]?.isChain).toBe(true);
+    expect(groups[0]?.primary.id).toBe("b3");
     expect(groups[0]?.reports.map((r) => r.id)).toEqual(["b3", "b2"]);
     expect(groups[1]?.isChain).toBe(false);
     expect(groups[1]?.primary.id).toBe("b1-old");

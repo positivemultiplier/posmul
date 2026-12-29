@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronRight, MapPin, Star } from "lucide-react";
+import { ChevronDown, ChevronRight, Clock, MapPin, Star } from "lucide-react";
 import type { BattleReportEntity } from "@/domain/entities/game-models";
 import {
   classifyBattleReportCategory,
+  formatBattleReportTime,
   type BattleReportChainGroup,
   type ReportCoordFilter,
   type ReportCoordOption,
@@ -182,6 +183,10 @@ export function BattleReportInboxList({
                       <span className="text-sky-200">격파 {rep.defenderLosses.toLocaleString()}</span>
                       <span className="text-rose-200">손실 -{rep.attackerLosses.toLocaleString()}</span>
                     </div>
+                    <div className="mt-1 flex items-center gap-1 font-mono text-[9.5px] text-[#8EA2B8]">
+                      <Clock className="h-2.5 w-2.5 shrink-0 text-[#BDA06E]/80" />
+                      <span>{formatBattleReportTime(rep.createdAt)}</span>
+                    </div>
                   </button>
 
                   <button
@@ -250,6 +255,10 @@ export function BattleReportInboxList({
                               <span className="font-mono text-[9.5px] text-[#9EB0C4]">
                                 +{child.defenderLosses.toLocaleString()} / -{child.attackerLosses.toLocaleString()}
                               </span>
+                            </div>
+                            <div className="mt-0.5 flex items-center gap-1 font-mono text-[9px] text-[#8EA2B8]">
+                              <Clock className="h-2.5 w-2.5 shrink-0 text-[#BDA06E]/75" />
+                              <span>{formatBattleReportTime(child.createdAt)}</span>
                             </div>
                           </button>
                           <button

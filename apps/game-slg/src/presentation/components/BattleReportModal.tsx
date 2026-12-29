@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCheck, Flame, ScrollText, Search, Share2, Users, X } from "lucide-react";
+import { CheckCheck, Clock, Flame, ScrollText, Search, Share2, Users, X } from "lucide-react";
 import type {
   BattleReportEntity,
   CityEntity,
@@ -11,7 +11,9 @@ import {
   classifyBattleReportCategory,
   extractUniqueReportCoords,
   filterBattleReports,
+  formatBattleReportTime,
   groupConsecutiveBattleReports,
+  sortBattleReportsChronologically,
   STAR_THROTTLE_TOAST_MESSAGE,
   STAR_TOGGLE_THROTTLE_MS,
   type BattleReportCategoryFilter,
@@ -83,10 +85,18 @@ export function BattleReportModal({
   onJumpToCoord,
   onClose,
 }: BattleReportModalProps) {
+  const sortedPersonalReports = useMemo(
+    () => sortBattleReportsChronologically(reports),
+    [reports]
+  );
+  const sortedAllianceReports = useMemo(
+    () => sortBattleReportsChronologically(allianceReports),
+    [allianceReports]
+  );
   const resolvedInitialId =
-    initialReportId && reports.some((r) => r.id === initialReportId)
+    initialReportId && sortedPersonalReports.some((r) => r.id === initialReportId)
       ? initialReportId
-      : (reports[0]?.id ?? "");
+      : (sortedPersonalReports[0]?.id ?? "");
 
   const [scope, setScope] = useState<BattleReportScope>("PERSONAL");
   const [category, setCategory] = useState<BattleReportCategoryFilter>("ALL");
@@ -141,7 +151,8 @@ export function BattleReportModal({
     }
   }, [initialReportId, reports]);
 
-  const activeReports = scope === "ALLIANCE" ? allianceReports : reports;
+  const activeReports =
+    scope === "ALLIANCE" ? sortedAllianceReports : sortedPersonalReports;
   const inboxMetrics = useMemo(
     () => computeBattleInboxMetrics(activeReports),
     [activeReports]
@@ -500,15 +511,21 @@ export function BattleReportModal({
 
                 return (
                   <div className="min-h-0 space-y-2 overflow-y-auto pr-1 lg:col-span-9 lg:max-h-[70vh]">
-                    {/* 1초 판독 아군 vs 적군 교환비 비교 스트립 */}
+                    {/* 1초 판독 아군 vs 적군 교환비 비교 스트립 + 전투 시각 */}
                     <div className="rounded-[2px] border border-[#BDA06E]/55 bg-[#141C27] px-3 py-2 text-[12px]">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-black text-sky-200">
                           ⚔️ 아군 격파(적 손실) {selected.defenderLosses.toLocaleString()}명
                         </span>
-                        <span className="rounded border border-amber-400/55 bg-amber-950/60 px-2 py-0.5 font-mono text-[11px] font-black text-amber-100">
-                          교환비 {exchangeRatio}:1 · 처치 비중 {dealSharePct}%
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 rounded border border-[#4A5B6E]/80 bg-[#0F151E] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#C7D4E2]">
+                            <Clock className="h-3 w-3 text-[#DFC186]" />
+                            {formatBattleReportTime(selected.createdAt)}
+                          </span>
+                          <span className="rounded border border-amber-400/55 bg-amber-950/60 px-2 py-0.5 font-mono text-[11px] font-black text-amber-100">
+                            교환비 {exchangeRatio}:1 · 처치 비중 {dealSharePct}%
+                          </span>
+                        </div>
                         <span className="font-black text-rose-200">
                           아군 손실 {selected.attackerLosses.toLocaleString()}명 🛡️
                         </span>

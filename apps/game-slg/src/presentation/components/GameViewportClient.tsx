@@ -342,6 +342,10 @@ export function GameViewportClient({
     !initialAuth || !initialSnapshot.myPlayer ? "AUTH" : "NONE"
   );
   const [selectedReportIdForModal, setSelectedReportIdForModal] = useState<string | null>(null);
+  const [reportCoordFilterForModal, setReportCoordFilterForModal] = useState<{
+    readonly q: number;
+    readonly r: number;
+  } | null>(null);
   const [latestBattleBanner, setLatestBattleBanner] = useState<WorldSnapshotDto["myBattleReports"][number] | null>(null);
   const lastSeenBattleReportIdRef = useRef<string | null>(initialSnapshot.myBattleReports[0]?.id ?? null);
   const [relocationModalTab, setRelocationModalTab] = useState<RelocationModalTab | null>(null);
@@ -4322,6 +4326,15 @@ export function GameViewportClient({
             hybridSupplyDistance={null}
             autoRefillOnDispatch={autoRefillOnDispatch}
             infiniteStamina={devTestOptions.infiniteStamina}
+            coordReportCount={season1Snapshot.myBattleReports.filter(
+              (rep) => rep.targetQ === selectedTile.q && rep.targetR === selectedTile.r
+            ).length}
+            onOpenCoordReports={(q, r) => {
+              setSelectedReportIdForModal(null);
+              setReportCoordFilterForModal({ q, r });
+              setSelectedCoord(null);
+              setModal("REPORTS");
+            }}
             onToggleAutoRefillOnDispatch={toggleAutoRefillOnDispatch}
             onQuickRefillSquad={handleUnifiedSmartRefillSquad}
             onQuickChangeSquadTroop={handleUnifiedQuickChangeTroop}
@@ -5377,6 +5390,7 @@ export function GameViewportClient({
       <GameModalLayer
         modal={modal}
         initialReportId={selectedReportIdForModal}
+        initialCoordFilter={reportCoordFilterForModal}
         snapshot={season1Snapshot}
         playersById={playersById}
         isAuth={isAuth}
@@ -5703,7 +5717,10 @@ export function GameViewportClient({
         }}
         onOpenBattleReports={() => setModal("REPORTS")}
         onCloseCastle={() => { setCastleDefaultTab("CASTLE"); setModal("NONE"); }}
-        onCloseModal={() => setModal("NONE")}
+        onCloseModal={() => {
+          setReportCoordFilterForModal(null);
+          setModal("NONE");
+        }}
       />
       {relocationModalTab && snapshot.myPlayer && (
         <CastleRelocationModal
