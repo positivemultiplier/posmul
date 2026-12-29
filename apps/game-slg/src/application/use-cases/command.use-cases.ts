@@ -356,14 +356,20 @@ export class DispatchMarchUseCase {
     const effectiveTarget = new HexCoord(effectiveTargetTile.q, effectiveTargetTile.r);
     const effectiveDistanceTiles = Math.max(1, origin.distanceTo(effectiveTarget));
 
+    const chainRemaining =
+      isSequentialAdvance &&
+      !(effectiveTargetTile.q === targetTile.q && effectiveTargetTile.r === targetTile.r)
+        ? [...roadPath.roadSteps.slice(1), { q: target.q, r: target.r }]
+        : [];
+
     const db = getGameAdminClient();
     const desiredFinalAutoReturn = params.autoReturn ?? true;
-    if (isSequentialAdvance) {
+    if (!isMoveOnly) {
       // 중간 앞 타일 점령 후 귀환하지 않고 그 자리에 주둔(GARRISONED) → 즉시 다음 타일로 연속 전진
       await db
         .schema("vertical_game")
         .from("squads")
-        .update({ auto_return: false })
+        .update({ auto_return: chainRemaining.length > 0 ? false : desiredFinalAutoReturn })
         .eq("id", squad.id);
     }
 
@@ -453,31 +459,17 @@ export class DispatchMarchUseCase {
         attackerPower: odds.effectiveAttackPower,
         defenderPower: odds.effectiveDefenderPower,
         devTiming,
+        autoChain:
+          chainRemaining.length > 0
+            ? {
+                remaining: chainRemaining,
+                finalAutoReturn: desiredFinalAutoReturn,
+                finalTargetIsCity: Boolean(targetTile.cityId),
+                devTiming,
+              }
+            : undefined,
       },
     });
-
-    if (isSequentialAdvance) {
-      const chainCoords = [...roadPath.roadSteps, { q: target.q, r: target.r }];
-      const queuedCommands = chainCoords.map((pt, idx) => ({
-        id: `auto-seq-${Date.now()}-${idx}`,
-        type: idx === chainCoords.length - 1 && targetTile.cityId ? "SIEGE" : "OCCUPY",
-        targetQ: pt.q,
-        targetR: pt.r,
-        targetLabel: `(${pt.q},${pt.r})`,
-        onRoad: false,
-        finalAutoReturn: desiredFinalAutoReturn,
-        devTiming,
-      }));
-      await db.schema("vertical_game").from("squad_command_queues").upsert({
-        squad_id: squad.id,
-        season_id: season.id,
-        player_id: player.id,
-        commands_json: queuedCommands,
-        current_index: 0,
-        status: "RUNNING",
-        updated_at: now.toISOString(),
-      });
-    }
 
     return createdMarch;
   }

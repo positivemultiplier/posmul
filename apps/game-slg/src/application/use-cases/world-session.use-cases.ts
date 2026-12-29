@@ -484,24 +484,31 @@ export class ResolvePendingEventsUseCase {
           }
         }
 
-        // 일반 토지 점령 시 도로 플래그 해제 + 원거리 지연 도로 일괄 연결 + 영지 상한 초과 시 낮은 레벨 토지 1칸 자동 교체
+        // ★ 연속 점령(autoChain) 파싱
+        const rawAutoChain = (pred?.autoChain ?? null) as {
+          readonly remaining?: ReadonlyArray<{ readonly q?: unknown; readonly r?: unknown }>;
+          readonly finalAutoReturn?: unknown;
+          readonly finalTargetIsCity?: unknown;
+          readonly devTiming?: {
+            readonly marchSpeedMultiplier?: number;
+            readonly battleDurationSec?: number;
+            readonly minOutboundSec?: number;
+            readonly syncReturnSpeed?: boolean;
+            readonly infiniteStamina?: boolean;
+          };
+        } | null;
+        const remainingChainSteps = Array.isArray(rawAutoChain?.remaining)
+          ? rawAutoChain.remaining
+              .filter((s) => typeof s?.q === "number" && typeof s?.r === "number")
+              .map((s) => ({ q: s.q as number, r: s.r as number }))
+          : [];
+        const hasNextAutoChain = remainingChainSteps.length > 0;
+        const finalAutoReturn = rawAutoChain?.finalAutoReturn !== false;
+
+        // 일반 토지 점령 시: 토지 꽉 참(fameMaxTiles 초과)이면 포기 대신 도로(is_road=true)로 자동 변환!
         if (res.captured && !tile.cityId && !enemyHomeCastle) {
-          const rawRoadSteps = Array.isArray(pred?.pendingRoadSteps)
-            ? (pred.pendingRoadSteps as Array<{ q?: unknown; r?: unknown }>)
-                .filter((s) => typeof s?.q === "number" && typeof s?.r === "number")
-                .map((s) => ({ q: s.q as number, r: s.r as number }))
-            : [];
-          if (rawRoadSteps.length > 0) {
-            await Promise.all(
-              rawRoadSteps.map((step) => this.worldRepo.getTile(seasonId, step.q, step.r))
-            );
-            await this.deepRepo.paveRoadPathAtomic({
-              playerId: march.playerId,
-              coords: rawRoadSteps,
-            });
-          }
+          const db = getGameAdminClient();
           if (tile.isRoad) {
-            const db = getGameAdminClient();
             await db
               .schema("vertical_game")
               .from("hex_tiles")
@@ -510,15 +517,158 @@ export class ResolvePendingEventsUseCase {
               .eq("q", tile.q)
               .eq("r", tile.r);
           }
-          await this.deepRepo.autoAbandonLowestTileIfFullAtomic({
-            playerId: march.playerId,
-            excludeQ: tile.q,
-            excludeR: tile.r,
-          });
+
+          const latestTiles = await this.worldRepo.getTilesBySeason(seasonId);
+          const myOwnedNonRoad = latestTiles.filter(
+            (t) => t.ownerPlayerId === march.playerId && !t.isRoad && !t.cityId
+          );
+          const myRoadCount = latestTiles.filter(
+            (t) => t.ownerPlayerId === march.playerId && t.isRoad
+          ).length;
+          const fameMax = atkPlayer?.fameMaxTiles ?? 15;
+          const maxRoads = atkPlayer?.maxRoads ?? 16;
+
+          if (myOwnedNonRoad.length > fameMax) {
+            if (hasNextAutoChain && myRoadCount < maxRoads) {
+              // 연속 전진 중간 경유 타일은 토지가 꽉 찼을 때 즉시 도로(is_road=true)로 변환해 연지 유지!
+              await db
+                .schema("vertical_game")
+                .from("hex_tiles")
+                .update({ is_road: true, updated_at: now.toISOString() })
+                .eq("season_id", seasonId)
+                .eq("q", tile.q)
+                .eq("r", tile.r);
+            } else if (myRoadCount < maxRoads) {
+              // 최종 타일 점령으로 토지가 꽉 차면 가장 낮은 레벨 비본성 타일 1칸을 도로(is_road=true)로 자동 변환
+              const homeFootprint = new Set(
+                atkPlayer
+                  ? [
+                      `${atkPlayer.homeQ},${atkPlayer.homeR}`,
+                      `${atkPlayer.homeQ + 1},${atkPlayer.homeR}`,
+                      `${atkPlayer.homeQ},${atkPlayer.homeR + 1}`,
+                      `${atkPlayer.homeQ + 1},${atkPlayer.homeR + 1}`,
+                    ]
+                  : []
+              );
+              const convertible = myOwnedNonRoad
+                .filter(
+                  (t) =>
+                    !(t.q === tile.q && t.r === tile.r) &&
+                    !homeFootprint.has(`${t.q},${t.r}`)
+                )
+                .sort((a, b) => a.resourceLevel - b.resourceLevel)[0];
+              if (convertible) {
+                await db
+                  .schema("vertical_game")
+                  .from("hex_tiles")
+                  .update({ is_road: true, updated_at: now.toISOString() })
+                  .eq("season_id", seasonId)
+                  .eq("q", convertible.q)
+                  .eq("r", convertible.r);
+              } else {
+                await this.deepRepo.autoAbandonLowestTileIfFullAtomic({
+                  playerId: march.playerId,
+                  excludeQ: tile.q,
+                  excludeR: tile.r,
+                });
+              }
+            } else {
+              await this.deepRepo.autoAbandonLowestTileIfFullAtomic({
+                playerId: march.playerId,
+                excludeQ: tile.q,
+                excludeR: tile.r,
+              });
+            }
+          }
+        }
+
+        // ★ 연속 순차 점령 자동 전진 (autoChain): 앞 타일 점령 성공 시 즉시 다음 타일로 자동 출진!
+        let dispatchedNextChain = false;
+        if (hasNextAutoChain) {
+          const db = getGameAdminClient();
+          if (res.captured) {
+            const nextPt = remainingChainSteps[0]!;
+            const restSteps = remainingChainSteps.slice(1);
+            const isFinalStep = restSteps.length === 0;
+            const chainTiming = rawAutoChain?.devTiming;
+            const devSpeed =
+              typeof chainTiming?.marchSpeedMultiplier === "number" && chainTiming.marchSpeedMultiplier > 1
+                ? Math.min(100, chainTiming.marchSpeedMultiplier)
+                : 1;
+            const minOutboundSec =
+              typeof chainTiming?.minOutboundSec === "number"
+                ? Math.max(0, Math.min(10, chainTiming.minOutboundSec))
+                : 3;
+            const currentSeason = await this.worldRepo.getActiveSeason();
+            const seasonSpeed = resolveEffectiveServerSpeedMultiplier(currentSeason);
+            const stepDist = Math.max(1, Math.abs(nextPt.q - tile.q) + Math.abs(nextPt.r - tile.r));
+            const rawStepSec = calculateUnifiedMarchDurationSeconds({
+              distanceTiles: stepDist,
+              onRoad: false,
+              speedMultiplier: seasonSpeed * devSpeed,
+            });
+            const stepDurationSec = Math.max(minOutboundSec > 0 ? minOutboundSec : 0.8, rawStepSec);
+            const stepStaminaCost = chainTiming?.infiniteStamina
+              ? 0
+              : calculateLoopStaminaCost({ distanceTiles: stepDist, includeBattle: true });
+
+            try {
+              // 다음 목표 타일 실체화 + 마지막 단계면 원래 auto_return 복원
+              await this.worldRepo.getTile(seasonId, nextPt.q, nextPt.r);
+              await db
+                .schema("vertical_game")
+                .from("squads")
+                .update({ auto_return: isFinalStep ? finalAutoReturn : false })
+                .eq("id", march.squadId);
+
+              const nextActionType =
+                isFinalStep && rawAutoChain?.finalTargetIsCity ? "SIEGE" : "OCCUPY";
+              await this.marchRepo.createMarch({
+                seasonId,
+                playerId: march.playerId,
+                squadId: march.squadId,
+                actionType: nextActionType,
+                commandType: nextActionType,
+                originQ: tile.q,
+                originR: tile.r,
+                targetQ: nextPt.q,
+                targetR: nextPt.r,
+                arrivesAt: new Date(Date.now() + stepDurationSec * 1000).toISOString(),
+                staminaCost: stepStaminaCost,
+                durationSec: stepDurationSec,
+                predictedJson: {
+                  devTiming: chainTiming,
+                  autoChain: !isFinalStep
+                    ? {
+                        remaining: restSteps,
+                        finalAutoReturn,
+                        finalTargetIsCity: Boolean(rawAutoChain?.finalTargetIsCity),
+                        devTiming: chainTiming,
+                      }
+                    : undefined,
+                },
+              });
+              dispatchedNextChain = true;
+            } catch {
+              // 병력 부족/체력 부족 등으로 다음 전진 불가 시 auto_return 원복
+              await db
+                .schema("vertical_game")
+                .from("squads")
+                .update({ auto_return: finalAutoReturn })
+                .eq("id", march.squadId);
+            }
+          } else {
+            // 중간 단계 패배/무승부 시 auto_return 원복
+            await db
+              .schema("vertical_game")
+              .from("squads")
+              .update({ auto_return: finalAutoReturn })
+              .eq("id", march.squadId);
+          }
         }
 
         // ★ 출진·교전·귀환 시간축 단일화: DB 고정 20~30초 교전 및 1배속 귀환을 DEV/기본 타이밍 설정과 동기화
-        {
+        if (!dispatchedNextChain) {
           const rawTiming = (pred?.devTiming ?? null) as {
             readonly marchSpeedMultiplier?: unknown;
             readonly battleDurationSec?: unknown;

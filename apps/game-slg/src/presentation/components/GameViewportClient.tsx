@@ -53,6 +53,7 @@ import {
   devRestoreAllStaminaServerAction,
   setSeasonSpeedAction,
 } from "@/app/actions/dev-harness.actions";
+import { buildThreeLaneOverlayStorageKey } from "@/presentation/hooks/three-lane-overlay-storage";
 import type { PolicyCode, WorldFloatingTextEvent } from "@/domain/entities/game-models";
 import type { SquadQueueCommandItem } from "@/domain/services/command-queue-policy";
 import {
@@ -5443,6 +5444,17 @@ export function GameViewportClient({
             }
             void devResetWorldAndRespawnAction().then((res) => {
               if (res.ok) {
+                // 구버전 로컬 오버레이 캐시도 함께 완전 초기화해 이전 타일이 되살아나지 않게 차단
+                threeLaneLocalOverlayRef.current.tilesByKey = {};
+                threeLaneLocalOverlayRef.current.marches = [];
+                threeLaneLocalOverlayRef.current.marchingSquadIds.clear();
+                threeLaneLocalOverlayRef.current.capturingSquadCoords = {};
+                threeLaneLocalOverlayRef.current.battleReports = [];
+                if (typeof window !== "undefined") {
+                  window.localStorage.removeItem(
+                    buildThreeLaneOverlayStorageKey(res.data.season.id, res.data.myPlayer?.id ?? null)
+                  );
+                }
                 setSnapshot(res.data);
                 soundEngine.playFanfare(false);
                 if (res.data.myPlayer) {
