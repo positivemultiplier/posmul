@@ -57,6 +57,7 @@ interface DevTestSuiteDrawerProps {
   readonly onDevRestoreAllStamina?: () => void;
   readonly onDevGrantResources?: () => void;
   readonly onDevRefillAllSquads?: () => void;
+  readonly onDevResetWorldAndRespawn?: () => void;
   readonly onChangeSpeed: (speed: AllowedSpeedMultiplier) => void;
   readonly onTriggerAiTick: () => void;
   readonly onSpawnFrontlineGarrison: () => void;
@@ -92,6 +93,7 @@ export function DevTestSuiteDrawer({
   onDevRestoreAllStamina,
   onDevGrantResources,
   onDevRefillAllSquads,
+  onDevResetWorldAndRespawn,
   onChangeSpeed,
   onTriggerAiTick,
   onSpawnFrontlineGarrison,
@@ -495,6 +497,18 @@ export function DevTestSuiteDrawer({
                   </button>
                 )}
               </div>
+              {onDevResetWorldAndRespawn && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onDevResetWorldAndRespawn();
+                  }}
+                  className="w-full rounded-[3px] border border-rose-400/75 bg-rose-950/80 px-2 py-2 text-[10.5px] font-black text-rose-100 hover:bg-rose-900/90"
+                >
+                  🔄 월드 전체 리셋 · 현재 지형 기준 깨끗하게 재배치
+                </button>
+              )}
             </section>
           )}
 

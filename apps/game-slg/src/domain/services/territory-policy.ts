@@ -56,7 +56,8 @@ export function validateMarchTarget(params: {
     now,
   } = params;
 
-  if (!isEnemyHomeCastle && !isPassableTerrain(targetTile.terrain)) {
+  // 이미 타 군주/AI가 소유한 적군 타일은 구버전 DB 지형 불일치여도 공격·점령 허용
+  if (!isEnemyHomeCastle && !targetTile.ownerPlayerId && !isPassableTerrain(targetTile.terrain)) {
     return { ok: false, reason: "산맥이나 강은 행군할 수 없습니다. 관문을 통해 우회하세요." };
   }
 

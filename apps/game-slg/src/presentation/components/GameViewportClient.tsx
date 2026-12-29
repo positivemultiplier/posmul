@@ -30,7 +30,7 @@ import {
   type CastleSixBuildingKey,
 } from "@/domain/services/castle-buildings-policy";
 import {
-  abandonTileAction, configureSquadAction, createAllianceAction, developLandAction, dispatchMarchAction, equipItemAction,
+  abandonTileAction, configureSquadAction, createAllianceAction, developLandAction, devResetWorldAndRespawnAction, dispatchMarchAction, equipItemAction,
   getWorldSnapshotAction, healWoundedAction, joinAllianceAction, joinSeasonAction, leaveAllianceAction, recruitTroopsAction,
   setPolicyAction, setTileRoadModeAction, upgradeBuildingAction, upgradeGeneralAction,
 } from "@/app/actions/game.actions";
@@ -5432,6 +5432,34 @@ export function GameViewportClient({
             );
           }}
           onDevRefillAllSquads={handleUnifiedRefillAllSquads}
+          onDevResetWorldAndRespawn={() => {
+            if (
+              typeof window !== "undefined" &&
+              !window.confirm(
+                "현재 시즌의 구버전 타일·행군을 모두 초기화하고 현재 지형 기준으로 주성과 AI를 깨끗하게 재배치할까요?"
+              )
+            ) {
+              return;
+            }
+            void devResetWorldAndRespawnAction().then((res) => {
+              if (res.ok) {
+                setSnapshot(res.data);
+                soundEngine.playFanfare(false);
+                if (res.data.myPlayer) {
+                  setSelectedCoord({ q: res.data.myPlayer.homeQ, r: res.data.myPlayer.homeR });
+                  setFocusCoord({
+                    q: res.data.myPlayer.homeQ,
+                    r: res.data.myPlayer.homeR,
+                    centerSpan2x2: true,
+                    nonce: Date.now(),
+                  });
+                }
+                showToast("ok", "🔄 월드 전체 리셋 및 깨끗한 개활지 재배치 완료!");
+              } else {
+                showToast("err", res.error);
+              }
+            });
+          }}
           onChangeSpeed={(spd) => {
             runAction(
               () => setSeasonSpeedAction({ speedMultiplier: spd }),

@@ -8,6 +8,11 @@ import {
   resolveLandDevelopmentPlan,
 } from "@/domain/services/cheongyeol-rules";
 import { validateTileRoadToggle } from "@/domain/services/runtime-mode-policy";
+import {
+  buildProceduralHexTileSeed,
+  CHEONHA_FACTION_SPAWN_COORDS,
+  CHEONHA_MAP_SIZE,
+} from "@/domain/services/cheonha-s1-world.service";
 import { getGameAdminClient } from "@/infrastructure/supabase/admin";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
@@ -719,6 +724,167 @@ export async function developLandAction(input: {
         attackerLoss: result.attackerLoss,
       },
     };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+/**
+ * DEV 전용: 현재 시즌의 구버전 타일·행군·대열을 모두 초기화하고
+ * 현재 120×120 절차적 지형 기준으로 모든 유저·AI 주성을 통행 가능한 개활지에 깨끗하게 재배치
+ */
+export async function devResetWorldAndRespawnAction(): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+
+    const preSnap = await container.getWorldSnapshot.execute(actor.userId);
+    const season = preSnap.season;
+    const allPlayers = preSnap.players;
+    const allCities = preSnap.cities;
+
+    const db = getGameAdminClient();
+    const nowIso = new Date().toISOString();
+
+    // 1) 진행 중 행군·지령대열 및 성채 외 구버전 hex_tiles 전면 삭제 (구버전 산맥/강 잔재 100% 제거)
+    await db.schema("vertical_game").from("squad_command_queues").delete().eq("season_id", season.id);
+    await db.schema("vertical_game").from("marches").delete().eq("season_id", season.id);
+    await db
+      .schema("vertical_game")
+      .from("hex_tiles")
+      .delete()
+      .eq("season_id", season.id)
+      .is("city_id", null);
+
+    const mapSize = Math.max(CHEONHA_MAP_SIZE, season.mapSize ?? CHEONHA_MAP_SIZE);
+    const placedHomes: Array<{ q: number; r: number }> = [];
+    const factionAnchors = [
+      CHEONHA_FACTION_SPAWN_COORDS.SHU,
+      CHEONHA_FACTION_SPAWN_COORDS.WEI,
+      CHEONHA_FACTION_SPAWN_COORDS.WU,
+    ];
+
+    const isCleanSpawnSpot = (q: number, r: number): boolean => {
+      if (q < 6 || r < 6 || q > mapSize - 8 || r > mapSize - 8) return false;
+      // 2×2 주성 + 인접 1칸 링(4×4) 전체가 산맥·강·성채 없는 개활지인지 검증
+      for (let dq = -1; dq <= 2; dq += 1) {
+        for (let dr = -1; dr <= 2; dr += 1) {
+          const seed = buildProceduralHexTileSeed(season.id, q + dq, r + dr, mapSize);
+          if (!seed || seed.terrain === "MOUNTAIN" || seed.terrain === "RIVER" || seed.terrain === "PASS" || seed.terrain === "CITY") {
+            return false;
+          }
+        }
+      }
+      if (allCities.some((c) => Math.hypot(q - c.centerQ, r - c.centerR) < 6)) return false;
+      if (placedHomes.some((h) => Math.abs(q - h.q) + Math.abs(r - h.r) < 9)) return false;
+      return true;
+    };
+
+    const pickOpenCoordNear = (anchorQ: number, anchorR: number): { q: number; r: number } => {
+      for (let radius = 0; radius <= 36; radius += 1) {
+        for (let dq = -radius; dq <= radius; dq += 1) {
+          const drs = radius === 0 ? [0] : [radius - Math.abs(dq), -(radius - Math.abs(dq))];
+          for (const dr of drs) {
+            const cq = anchorQ + dq;
+            const cr = anchorR + dr;
+            if (isCleanSpawnSpot(cq, cr)) return { q: cq, r: cr };
+          }
+        }
+      }
+      return { q: Math.max(6, Math.min(mapSize - 8, anchorQ)), r: Math.max(6, Math.min(mapSize - 8, anchorR)) };
+    };
+
+    // 유저 군주 우선 배치 후 AI 군주 순차 배치
+    const orderedPlayers = [...allPlayers].sort((a, b) => {
+      const aUser = a.factionType === "USER" ? 0 : 1;
+      const bUser = b.factionType === "USER" ? 0 : 1;
+      return aUser - bUser;
+    });
+
+    const homeTilesToInsert: Array<Record<string, unknown>> = [];
+
+    for (let i = 0; i < orderedPlayers.length; i += 1) {
+      const pl = orderedPlayers[i]!;
+      const anchor =
+        pl.loungeFaction === "WEI"
+          ? CHEONHA_FACTION_SPAWN_COORDS.WEI
+          : pl.loungeFaction === "WU"
+            ? CHEONHA_FACTION_SPAWN_COORDS.WU
+            : pl.loungeFaction === "SHU"
+              ? CHEONHA_FACTION_SPAWN_COORDS.SHU
+              : factionAnchors[i % factionAnchors.length]!;
+      const spot = pickOpenCoordNear(anchor.q, anchor.r);
+      placedHomes.push(spot);
+
+      await db
+        .schema("vertical_game")
+        .from("players")
+        .update({
+          home_q: spot.q,
+          home_r: spot.r,
+          food: Math.max(20000, pl.resources.food),
+          wood: Math.max(20000, pl.resources.wood),
+          iron: Math.max(20000, pl.resources.iron),
+          stone: Math.max(20000, pl.resources.stone),
+          gold: Math.max(10000, pl.resources.gold),
+          reserve_troops: Math.max(pl.maxReserveTroops ?? 10000, pl.reserveTroops),
+          updated_at: nowIso,
+        })
+        .eq("id", pl.id);
+
+      // 2×2 주성 풋프린트 타일 깨끗하게 생성
+      for (const [dq, dr] of [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [1, 1],
+      ] as const) {
+        homeTilesToInsert.push({
+          season_id: season.id,
+          q: spot.q + dq,
+          r: spot.r + dr,
+          terrain: "PLAIN",
+          resource_type: "NONE",
+          resource_level: 1,
+          garrison_power: 1200,
+          owner_player_id: pl.id,
+          owner_alliance_id: pl.allianceId,
+          is_road: false,
+          building_type: "NONE",
+          captured_at: nowIso,
+          updated_at: nowIso,
+        });
+      }
+
+      // 부대 본성 귀환·대기(IDLE) 및 장수 체력 100 복구
+      await db
+        .schema("vertical_game")
+        .from("squads")
+        .update({
+          status: "IDLE",
+          current_q: spot.q,
+          current_r: spot.r,
+          auto_return: true,
+          updated_at: nowIso,
+        })
+        .eq("player_id", pl.id);
+
+      await db
+        .schema("vertical_game")
+        .from("player_generals")
+        .update({ stamina: 100 })
+        .eq("player_id", pl.id);
+    }
+
+    if (homeTilesToInsert.length > 0) {
+      await db
+        .schema("vertical_game")
+        .from("hex_tiles")
+        .upsert(homeTilesToInsert, { onConflict: "season_id,q,r" });
+    }
+
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
   } catch (err) {
     return { ok: false, error: toErrorMessage(err) };
   }

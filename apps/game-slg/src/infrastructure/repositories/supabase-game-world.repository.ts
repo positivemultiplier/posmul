@@ -98,7 +98,35 @@ export class SupabaseGameWorldRepository implements IGameWorldRepository {
       .maybeSingle();
 
     if (error) throw new Error(`타일 단건 조회 실패: ${error.message}`);
-    if (data) return mapTile(data as DbHexTileRow);
+    if (data) {
+      const mapped = mapTile(data as DbHexTileRow);
+      // 구버전 DB에 남아 있는 산맥/강 잔재가 현재 120×120 절차적 지형과 충돌하면 즉시 자동 치유
+      if (!mapped.cityId && (mapped.terrain === "MOUNTAIN" || mapped.terrain === "RIVER")) {
+        const freshSeed = buildProceduralHexTileSeed(seasonId, q, r, CHEONHA_MAP_SIZE);
+        if (freshSeed && freshSeed.terrain !== "MOUNTAIN" && freshSeed.terrain !== "RIVER") {
+          await db
+            .schema("vertical_game")
+            .from("hex_tiles")
+            .update({
+              terrain: freshSeed.terrain,
+              resource_type: freshSeed.resourceType,
+              resource_level: freshSeed.resourceLevel,
+              garrison_power: freshSeed.garrisonPower,
+            })
+            .eq("season_id", seasonId)
+            .eq("q", q)
+            .eq("r", r);
+          return {
+            ...mapped,
+            terrain: freshSeed.terrain,
+            resourceType: freshSeed.resourceType,
+            resourceLevel: freshSeed.resourceLevel,
+            garrisonPower: freshSeed.garrisonPower,
+          };
+        }
+      }
+      return mapped;
+    }
 
     // MOD-03 지연 실체화(Lazy Materialization): 120×120 절차적 대륙 좌표면 멱등 UPSERT 후 반환
     const seed = buildProceduralHexTileSeed(seasonId, q, r, CHEONHA_MAP_SIZE);

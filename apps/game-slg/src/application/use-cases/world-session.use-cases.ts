@@ -654,7 +654,16 @@ export class ResolvePendingEventsUseCase {
         continue;
       }
 
-      const nextCmd = commands[nextIdx]!;
+      const nextCmd = commands[nextIdx] as SquadQueueCommandItem & {
+        readonly finalAutoReturn?: boolean;
+        readonly devTiming?: {
+          readonly marchSpeedMultiplier?: number;
+          readonly battleDurationSec?: number;
+          readonly minOutboundSec?: number;
+          readonly syncReturnSpeed?: boolean;
+          readonly infiniteStamina?: boolean;
+        };
+      };
       const dist = Math.max(
         1,
         Math.abs(squad.currentQ - nextCmd.targetQ) + Math.abs(squad.currentR - nextCmd.targetR)
@@ -668,15 +677,38 @@ export class ResolvePendingEventsUseCase {
         continue;
       }
 
+      const isLastStep = nextIdx >= commands.length - 1;
+      const cmdTiming = nextCmd.devTiming;
+      const devSpeed =
+        typeof cmdTiming?.marchSpeedMultiplier === "number" && cmdTiming.marchSpeedMultiplier > 1
+          ? Math.min(100, cmdTiming.marchSpeedMultiplier)
+          : 1;
+      const minOutboundSec =
+        typeof cmdTiming?.minOutboundSec === "number"
+          ? Math.max(0, Math.min(10, cmdTiming.minOutboundSec))
+          : 3;
       const isBattleStep = nextCmd.type === "OCCUPY" || nextCmd.type === "SIEGE";
-      const staminaCost = calculateLoopStaminaCost({ distanceTiles: dist, includeBattle: isBattleStep });
-      const durationSec = calculateUnifiedMarchDurationSeconds({
+      const staminaCost = cmdTiming?.infiniteStamina
+        ? 0
+        : calculateLoopStaminaCost({ distanceTiles: dist, includeBattle: isBattleStep });
+      const rawDurationSec = calculateUnifiedMarchDurationSeconds({
         distanceTiles: dist,
         onRoad: Boolean(nextCmd.onRoad),
-        speedMultiplier: queueSpeedMult,
+        speedMultiplier: queueSpeedMult * devSpeed,
       });
+      const durationSec = Math.max(minOutboundSec > 0 ? minOutboundSec : 0.8, rawDurationSec);
 
       try {
+        // 다음 목표 타일 지연 실체화 + 마지막 단계면 원래 auto_return 복원
+        await this.worldRepo.getTile(seasonId, nextCmd.targetQ, nextCmd.targetR);
+        if (isLastStep) {
+          await db
+            .schema("vertical_game")
+            .from("squads")
+            .update({ auto_return: nextCmd.finalAutoReturn ?? true })
+            .eq("id", squad.id);
+        }
+
         await this.marchRepo.createMarch({
           seasonId,
           playerId: qRow.player_id,
@@ -690,10 +722,11 @@ export class ResolvePendingEventsUseCase {
           arrivesAt: new Date(Date.now() + durationSec * 1000).toISOString(),
           staminaCost,
           durationSec,
+          predictedJson: cmdTiming ? { devTiming: cmdTiming } : {},
         });
 
         // 마지막 명령이 시작되면 대열 상태 종료 (E-15), 아니면 인덱스 전진
-        if (nextIdx >= commands.length - 1) {
+        if (isLastStep) {
           await db
             .schema("vertical_game")
             .from("squad_command_queues")

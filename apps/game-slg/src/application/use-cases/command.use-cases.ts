@@ -1,4 +1,5 @@
 import type { MarchEntity, SquadEntity } from "@/domain/entities/game-models";
+import { getGameAdminClient } from "@/infrastructure/supabase/admin";
 import type {
   IDeepGameplayRepository,
   IGameWorldRepository,
@@ -310,7 +311,7 @@ export class DispatchMarchUseCase {
           });
 
     if (isMoveOnly) {
-      if (targetTile.terrain === "MOUNTAIN" || targetTile.terrain === "RIVER") {
+      if (!targetTile.ownerPlayerId && (targetTile.terrain === "MOUNTAIN" || targetTile.terrain === "RIVER")) {
         throw new Error("산맥이나 강은 행군할 수 없습니다. 관문을 통해 우회하세요.");
       }
     } else {
@@ -335,8 +336,6 @@ export class DispatchMarchUseCase {
         throw new Error(validation.reason);
       }
 
-      // ★ 원거리 중간 경로 타일은 출발 전 선점하지 않고 도착·점령 성공 시점에 일괄 반영 (클릭 즉시 타일 색 변경 버그 제거)
-
       if (targetTile.cityId) {
         const city = await this.worldRepo.getCityById(targetTile.cityId);
         if (city) {
@@ -346,7 +345,29 @@ export class DispatchMarchUseCase {
       }
     }
 
-    const onRoad = Boolean(targetTile.isRoad || roadPath.roadSteps.length > 0);
+    // ★ 앞 타일 건너뛰기 방지 (정통 연지 순차 점령):
+    // 원거리 점령(roadSteps.length > 0) 시 미점령 앞 타일을 뛰어넘지 않고,
+    // 1단계로 가장 앞 타일(roadSteps[0])부터 출진·점령하고 나머지는 서버 지령대열로 자동 순차 전진!
+    const isSequentialAdvance = !isMoveOnly && roadPath.roadSteps.length > 0;
+    const firstStepCoord = isSequentialAdvance ? roadPath.roadSteps[0]! : { q: target.q, r: target.r };
+    const effectiveTargetTile = isSequentialAdvance
+      ? (await this.worldRepo.getTile(season.id, firstStepCoord.q, firstStepCoord.r)) ?? targetTile
+      : targetTile;
+    const effectiveTarget = new HexCoord(effectiveTargetTile.q, effectiveTargetTile.r);
+    const effectiveDistanceTiles = Math.max(1, origin.distanceTo(effectiveTarget));
+
+    const db = getGameAdminClient();
+    const desiredFinalAutoReturn = params.autoReturn ?? true;
+    if (isSequentialAdvance) {
+      // 중간 앞 타일 점령 후 귀환하지 않고 그 자리에 주둔(GARRISONED) → 즉시 다음 타일로 연속 전진
+      await db
+        .schema("vertical_game")
+        .from("squads")
+        .update({ auto_return: false })
+        .eq("id", squad.id);
+    }
+
+    const onRoad = Boolean(effectiveTargetTile.isRoad);
     const policySpeedMult = player.policyCode === "EXPEDITION" ? 1.2 : 1.0;
     let allianceSpeedMult = 1.0;
     if (player.allianceId) {
@@ -363,7 +384,7 @@ export class DispatchMarchUseCase {
     const syncReturnSpeed = params.devSyncReturnSpeed !== false;
     const effectiveSpeedMult = resolveEffectiveServerSpeedMultiplier(season) * devSpeed;
     const rawDurationSec = calculateUnifiedMarchDurationSeconds({
-      distanceTiles,
+      distanceTiles: effectiveDistanceTiles,
       onRoad,
       speedMultiplier: effectiveSpeedMult,
     });
@@ -374,7 +395,7 @@ export class DispatchMarchUseCase {
     );
     const staminaCost = params.devInfiniteStamina
       ? 0
-      : calculateLoopStaminaCost({ distanceTiles, includeBattle: !isMoveOnly });
+      : calculateLoopStaminaCost({ distanceTiles: effectiveDistanceTiles, includeBattle: !isMoveOnly });
     const arrivesAt = new Date(now.getTime() + durationSec * 1000).toISOString();
 
     // #11: 출진 전 단일 출처 승률·예상 손실을 서버 행군 레코드에 기록해 전보에서 비교 가능하게!
@@ -383,19 +404,19 @@ export class DispatchMarchUseCase {
     const squadGenerals = [squad.commanderPgId, squad.vice1PgId, squad.vice2PgId]
       .map((id) => (id ? pgMap.get(id) : undefined))
       .filter((pg): pg is NonNullable<typeof pg> => Boolean(pg));
-    const targetCity = targetTile.cityId
-      ? await this.worldRepo.getCityById(targetTile.cityId)
+    const targetCity = effectiveTargetTile.cityId
+      ? await this.worldRepo.getCityById(effectiveTargetTile.cityId)
       : null;
-    const defenderPower = resolveEffectiveDefenderPower(targetTile, targetCity);
+    const defenderPower = resolveEffectiveDefenderPower(effectiveTargetTile, targetCity);
     const odds = estimateBattleOdds({
       squad,
       squadGenerals,
-      targetTile,
+      targetTile: effectiveTargetTile,
       targetCity,
       morale: 100,
     });
     const routePlans = predictMarchRoutePlans({
-      distanceTiles,
+      distanceTiles: effectiveDistanceTiles,
       attackerTroops: squad.troopsCount,
       effectiveAttackPower: odds.effectiveAttackPower,
       defenderPower,
@@ -403,16 +424,24 @@ export class DispatchMarchUseCase {
       speedMultiplier: effectiveSpeedMult,
     });
 
-    return this.marchRepo.createMarch({
+    const devTiming = {
+      marchSpeedMultiplier: devSpeed,
+      battleDurationSec,
+      minOutboundSec,
+      syncReturnSpeed,
+      infiniteStamina: Boolean(params.devInfiniteStamina),
+    };
+
+    const createdMarch = await this.marchRepo.createMarch({
       seasonId: season.id,
       playerId: player.id,
       squadId: squad.id,
-      actionType: isMoveOnly ? "REINFORCE" : targetTile.cityId ? "SIEGE" : "OCCUPY",
-      commandType: isMoveOnly ? requestedCommand : targetTile.cityId ? "SIEGE" : "OCCUPY",
+      actionType: isMoveOnly ? "REINFORCE" : effectiveTargetTile.cityId ? "SIEGE" : "OCCUPY",
+      commandType: isMoveOnly ? requestedCommand : effectiveTargetTile.cityId ? "SIEGE" : "OCCUPY",
       originQ: origin.q,
       originR: origin.r,
-      targetQ: target.q,
-      targetR: target.r,
+      targetQ: effectiveTarget.q,
+      targetR: effectiveTarget.r,
       arrivesAt,
       staminaCost,
       durationSec,
@@ -423,13 +452,33 @@ export class DispatchMarchUseCase {
         expectedLossMax: routePlans.direct.expectedLossMax,
         attackerPower: odds.effectiveAttackPower,
         defenderPower: odds.effectiveDefenderPower,
-        pendingRoadSteps: roadPath.roadSteps.length > 0 ? roadPath.roadSteps : undefined,
-        devTiming: {
-          marchSpeedMultiplier: devSpeed,
-          battleDurationSec,
-          syncReturnSpeed,
-        },
+        devTiming,
       },
     });
+
+    if (isSequentialAdvance) {
+      const chainCoords = [...roadPath.roadSteps, { q: target.q, r: target.r }];
+      const queuedCommands = chainCoords.map((pt, idx) => ({
+        id: `auto-seq-${Date.now()}-${idx}`,
+        type: idx === chainCoords.length - 1 && targetTile.cityId ? "SIEGE" : "OCCUPY",
+        targetQ: pt.q,
+        targetR: pt.r,
+        targetLabel: `(${pt.q},${pt.r})`,
+        onRoad: false,
+        finalAutoReturn: desiredFinalAutoReturn,
+        devTiming,
+      }));
+      await db.schema("vertical_game").from("squad_command_queues").upsert({
+        squad_id: squad.id,
+        season_id: season.id,
+        player_id: player.id,
+        commands_json: queuedCommands,
+        current_index: 0,
+        status: "RUNNING",
+        updated_at: now.toISOString(),
+      });
+    }
+
+    return createdMarch;
   }
 }
