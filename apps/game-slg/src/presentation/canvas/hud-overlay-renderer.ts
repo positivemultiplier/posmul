@@ -12,7 +12,7 @@ import type {
 } from "@/domain/entities/game-models";
 import type { ActiveTerrainTacticState } from "@/domain/services/battlefield-terrain-tactics";
 import { classifyChokepointTile } from "@/domain/services/strategic-terrain-policy";
-import { computeSupplyNetwork } from "@/domain/services/supply-network-policy";
+
 import type { AiBattlefieldRole } from "@/domain/services/ai-ambient-battlefield.service";
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import { getCheonhaS1Gates } from "@/domain/services/cheonha-s1-world.service";
@@ -2168,54 +2168,21 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     }
   }
 
-  // === PASS 4-D: 방금 점령한 타일 면전(전쟁보호) 방패 + 점령 파동 + 실제 BFS 보급선 차단 경고 ===
+  // === PASS 4-D: 방금 점령한 타일 면전(전쟁보호) 방패 + 점령 파동 ===
   if (!isStrategic && !isWorldAtlas) {
-    const meForSupply = myPlayerId ? playersById.get(myPlayerId) ?? null : null;
-    const supplyNet = meForSupply
-      ? computeSupplyNetwork({ tiles, player: meForSupply, cities })
-      : null;
-
     ctx.save();
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.lineJoin = "round";
     for (const tile of tiles) {
       if (!tile.ownerPlayerId) continue;
-      const tileKey = `${tile.q},${tile.r}`;
       const remMs = getTileProtectionRemainingMs(tile.protectedUntil, nowMs);
-      const isIsolated = Boolean(supplyNet && supplyNet.isolatedKeys.has(tileKey));
-      if (remMs <= 0 && !isIsolated) continue;
+      if (remMs <= 0) continue;
 
       const { x, y } = new HexCoord(tile.q, tile.r).toPixel(HEX_SIZE);
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
-      // 1) 실제 BFS 보급선 차단(고립) 경고: 붉은 점선 내부 마름모 + '보급단절' 마이크로 배지 (sanguo-slg supply.go 이식)
-      if (isIsolated) {
-        const warnPulse = 0.5 + 0.5 * Math.sin(nowMs / 240);
-        const isoVerts = getHexVertices(x, y, HEX_SIZE * 0.78);
-        ctx.save();
-        ctx.strokeStyle = `rgba(248, 113, 113, ${(0.45 + warnPulse * 0.45).toFixed(2)})`;
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([4, 3]);
-        ctx.beginPath();
-        isoVerts.forEach((v, idx) => {
-          if (idx === 0) ctx.moveTo(v.x, v.y);
-          else ctx.lineTo(v.x, v.y);
-        });
-        ctx.closePath();
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        ctx.font = "900 8px sans-serif";
-        ctx.lineWidth = 2.6;
-        ctx.strokeStyle = "rgba(15, 6, 6, 0.95)";
-        ctx.strokeText("보급단절", x, y + HEX_SIZE * 0.24);
-        ctx.fillStyle = "#FCA5A5";
-        ctx.fillText("보급단절", x, y + HEX_SIZE * 0.24);
-        ctx.restore();
-      }
-
-      // 2) 방금 점령한 타일 면전(전쟁보호) 방패 + 점령 확장 파동
+      // 방금 점령한 타일 면전(전쟁보호) 방패 + 점령 확장 파동
       if (remMs > 0) {
         const isMineTile = tile.ownerPlayerId === myPlayerId;
         const pulse = 0.5 + 0.5 * Math.sin(nowMs / 360);

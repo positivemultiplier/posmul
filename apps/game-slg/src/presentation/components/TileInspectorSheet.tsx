@@ -92,7 +92,6 @@ import {
   type ActiveTerrainTacticState,
   type BattlefieldTerrainTactic,
 } from "@/domain/services/battlefield-terrain-tactics";
-import { computeSupplyNetwork } from "@/domain/services/supply-network-policy";
 import { TileOwnedActionsPanel } from "./TileOwnedActionsPanel";
 import { TileBookmarkButton, TileRoadAndReplaceNotice, TileScoutCard } from "./TileScoutAndBookmarkBar";
 
@@ -174,6 +173,7 @@ interface TileInspectorSheetProps {
   readonly onQuickHealWounded?: () => void;
   readonly onOpenMyCastle?: () => void;
   readonly onOpenMySquad?: () => void;
+  readonly onMarchMoveOnly?: (squadId: string, q: number, r: number, mode: "MARCH" | "GARRISON") => void;
   readonly activeTerrainTactics?: ReadonlyArray<ActiveTerrainTacticState>;
   readonly onCastTerrainTactic?: (tactic: BattlefieldTerrainTactic, tile: HexTileEntity) => void;
   readonly onClose: () => void;
@@ -212,7 +212,7 @@ function formatTileHourlyYield(tile: HexTileEntity): string | null {
 export function TileInspectorSheet({
   tile, allTiles = [], city, occupyingHomeOwner = null, enemyGarrisonStack = null, boss = null, owner, myPlayer, mySquads, myGenerals, season, isPending,
   overrideHomeCoord = null, roadStepCount = 0, autoReplaceVictim = null,
-  developedLandCount = 0, isLogisticsProfession = false, onDevelopLand,
+  developedLandCount = 0, isLogisticsProfession = false, onDevelopLand, onMarchMoveOnly,
   onDispatchMarch, onStaminaShortToast, commandQueues, commandQueueDrafts, onAppendQueueDraft, onRemoveQueueDraft, onStartCommandQueue, onAbortCommandQueue, onRecallSquad, onFieldSupply, onRelocateCapital, onStartRelocationPlot, onOpenRelocationModal, activeRelocationPlot = null, onScoutTile, onToggleBookmark, onAttackBoss, onBreakthroughStack, onSpawnAiStackAtTile: _onSpawnAiStackAtTile, onCreateRally, onTileAction, onAbandonTile, onConvertTileToRoad, onCancelTileRoad, tileBattleReports = [], onOpenTileBattleReport, roadProject = null, onContributeRoad, onContributeCityConvoy, onCraftSiegeRam, capturingTile = null, onAbortTileCapture, autoRefillOnDispatch = true, onToggleAutoRefillOnDispatch, onQuickChangeSquadTroop, onQuickRefillSquad, onQuickRecruit300, onQuickHealWounded, onOpenMyCastle, onOpenMySquad, activeTerrainTactics = [], onCastTerrainTactic, onClose,
 }: TileInspectorSheetProps) {
   const captureNowMs = useSharedNowMs(500, Boolean(capturingTile));
@@ -969,7 +969,7 @@ export function TileInspectorSheet({
         </div>
       )}
 
-      {/* 삼국지: 천하결전 1단계 슬림 퀵 액션 바 — 난이도·상성 배지 + 예약 공성 1클릭 */}
+      {/* 적군/미점령 타일 핵심 명령: [점령] · [행군] (+ 정찰) */}
       {actionPanel === "QUICK" && canAttackTile && (
         <div className="mt-2.5 grid grid-cols-3 gap-1.5 border-t border-[#4A5B6E]/40 pt-2.5">
           <button
@@ -978,30 +978,35 @@ export function TileInspectorSheet({
               soundEngine.playClick();
               setActionPanel("DISPATCH");
             }}
-            className={`flex flex-col items-center justify-center gap-0.5 rounded-[3px] border px-2 py-2 text-xs font-black shadow hover:brightness-110 ${
-              !isAdjacentToFriendly && roadStepCount === 0 && !tile.isRoad
-                ? "border-slate-500/70 bg-slate-800/90 text-slate-200"
-                : "border-[#F0D395]/75 bg-gradient-to-b from-[#8E2A22] to-[#581914] text-[#FFF4D6]"
-            }`}
+            className="flex flex-col items-center justify-center gap-0.5 rounded-[3px] border border-[#F0D395]/75 bg-gradient-to-b from-[#8E2A22] to-[#581914] px-2 py-2 text-xs font-black text-[#FFF4D6] shadow hover:brightness-110"
           >
             <Swords className="h-4 w-4 text-amber-200" />
-            <span>
-              {!isAdjacentToFriendly && roadStepCount === 0 && !tile.isRoad
-                ? "연지 필요"
-                : city || isEnemyHomeCluster
-                  ? "공성 출진"
-                  : "출진·점령"}
-            </span>
+            <span>{city || isEnemyHomeCluster ? "공성 점령" : "점령"}</span>
             <span className="font-mono text-[9.5px] font-normal text-amber-200/90">
-              {!isAdjacentToFriendly && roadStepCount === 0 && !tile.isRoad
-                ? "인접 영토 필요"
-                : isFoggedTarget
-                  ? "미정찰 (매복 -10%)"
-                  : scout
-                    ? `${scoutDifficultyBadge.label} ${scout.winRatePercent}%${estSeconds !== null ? ` · ${formatMarchSecondsLabel(estSeconds)}` : ""}`
-                    : "부대 선택"}
+              {scout
+                ? `${scoutDifficultyBadge.label} ${scout.winRatePercent}%${estSeconds !== null ? ` · ${formatMarchSecondsLabel(estSeconds)}` : ""}`
+                : "부대 선택"}
             </span>
           </button>
+
+          {onMarchMoveOnly && (
+            <button
+              type="button"
+              disabled={isPending || !activeSquad}
+              onClick={() => {
+                if (!activeSquad) return;
+                soundEngine.playMarchCavalry();
+                onMarchMoveOnly(activeSquad.id, tile.q, tile.r, "MARCH");
+              }}
+              className="flex flex-col items-center justify-center gap-0.5 rounded-[3px] border border-sky-400/55 bg-[#152030] px-2 py-2 text-xs font-black text-sky-100 hover:bg-[#1C2C42] disabled:opacity-45"
+            >
+              <Flag className="h-4 w-4 text-sky-300" />
+              <span>행군</span>
+              <span className="font-mono text-[9.5px] font-normal text-sky-200/85">
+                이동 후 대기
+              </span>
+            </button>
+          )}
 
           {onScoutTile && (
             <button
@@ -2052,13 +2057,16 @@ export function TileInspectorSheet({
           onConvertTileToRoad={onConvertTileToRoad}
           onCancelTileRoad={onCancelTileRoad}
           onAbandonTile={onAbandonTile}
-          isSupplyIsolated={Boolean(
-            allTiles &&
-              myPlayer &&
-              computeSupplyNetwork({ tiles: allTiles, player: myPlayer }).isolatedKeys.has(
-                `${tile.q},${tile.r}`
-              )
-          )}
+          onMarchToTile={
+            onMarchMoveOnly
+              ? (squadId, q, r) => onMarchMoveOnly(squadId, q, r, "MARCH")
+              : undefined
+          }
+          onGarrisonTile={
+            onMarchMoveOnly
+              ? (squadId, q, r) => onMarchMoveOnly(squadId, q, r, "GARRISON")
+              : undefined
+          }
         />
       )}
 

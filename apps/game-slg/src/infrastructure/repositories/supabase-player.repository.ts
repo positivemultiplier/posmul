@@ -582,6 +582,29 @@ export class SupabasePlayerRepository implements IPlayerRepository {
       if (error.message.includes("NOT_TILE_OWNER")) throw new Error("본인 소유 영토만 포기할 수 있습니다.");
       throw new Error(`영토 포기 실패: ${error.message}`);
     }
+    // 포기 후 is_road/building_type 잔존으로 재점령·델타 조회가 꼬이지 않도록 완전 중립화 보장
+    const { data: playerRow } = await db
+      .schema("vertical_game")
+      .from("players")
+      .select("season_id")
+      .eq("id", params.playerId)
+      .maybeSingle();
+    if (playerRow?.season_id) {
+      await db
+        .schema("vertical_game")
+        .from("hex_tiles")
+        .update({
+          owner_player_id: null,
+          owner_alliance_id: null,
+          is_road: false,
+          building_type: "NONE",
+          captured_at: null,
+        })
+        .eq("season_id", playerRow.season_id)
+        .eq("q", params.q)
+        .eq("r", params.r)
+        .is("city_id", null);
+    }
   }
 
   async gachaRecruitAtomic(params: {

@@ -301,7 +301,6 @@ import {
   type ProfessionFieldSkillId,
 } from "@/domain/services/profession-field-skills";
 import {
-  buildAutoPaveWaypoints,
   findSmartResourceTile,
   swapGeneralLevelsZeroLoss,
   type SmartResourcePreference,
@@ -2845,10 +2844,11 @@ export function GameViewportClient({
       successMsg: string,
       onSuccess?: () => void,
       _onRoadOverride?: boolean,
-      _routeMeta?: { readonly distanceTiles: number; readonly routeLabel: string; readonly requiredStamina: number }
+      _routeMeta?: { readonly distanceTiles: number; readonly routeLabel: string; readonly requiredStamina: number },
+      commandType?: "OCCUPY" | "MARCH" | "GARRISON"
     ) => {
       setIsDispatchingMarch(true);
-      void dispatchMarchAction({ squadId, targetQ: q, targetR: r, autoReturn })
+      void dispatchMarchAction({ squadId, targetQ: q, targetR: r, autoReturn, commandType })
         .then((res) => {
           if (res.ok) {
             setSnapshot(res.data);
@@ -4369,33 +4369,16 @@ export function GameViewportClient({
               setSelectedCoord(null);
             }}
             onStartAutoPave={(squadId, q, r) => {
-              const pavePlan = buildAutoPaveWaypoints({
-                fromQ: relocationState.homeCoord.q,
-                fromR: relocationState.homeCoord.r,
-                targetQ: q,
-                targetR: r,
-                maxSteps: 5,
-              });
-              const nowMs = Date.now();
-              setLocalFloatingTexts((curr) => [
-                ...curr.filter((ft) => ft.endMs > nowMs),
-                {
-                  id: `autopave-${nowMs}`,
-                  q,
-                  r,
-                  text: `🛤️ 자동 길뚫기 ${pavePlan.totalSteps}칸 출진!`,
-                  color: "#67E8F9",
-                  startMs: nowMs,
-                  endMs: nowMs + 2600,
-                },
-              ]);
               dispatchUnifiedMarch(
                 squadId,
                 q,
                 r,
                 true,
-                `🛤️ 자동 길뚫기 출진! 경로 ${pavePlan.previewLabel} → (${q}, ${r}) 점령 개시`,
-                () => setSelectedCoord(null)
+                `(${q}, ${r}) 점령 출정했습니다!`,
+                () => setSelectedCoord(null),
+                undefined,
+                undefined,
+                "OCCUPY"
               );
             }}
             onStartPlot={handleStartRelocationPlot}
@@ -4434,14 +4417,19 @@ export function GameViewportClient({
             setModal("CASTLE");
           }}
           onConfirmDispatch={(squadId, q, r, autoReturnFlag) => {
-            const label = dispatchDockTarget.mode === "OCCUPY" ? "점령" : "행군";
+            const isMarchOnly = dispatchDockTarget.mode === "MARCH";
             dispatchUnifiedMarch(
               squadId,
               q,
               r,
-              autoReturnFlag,
-              `(${q}, ${r}) ${label} 출정했습니다!`,
-              () => setDispatchDockTarget(null)
+              isMarchOnly ? false : autoReturnFlag,
+              isMarchOnly
+                ? `(${q}, ${r}) 행군 출정했습니다! 도착 후 해당 위치에서 대기합니다.`
+                : `(${q}, ${r}) 점령 출정했습니다!`,
+              () => setDispatchDockTarget(null),
+              undefined,
+              undefined,
+              isMarchOnly ? "MARCH" : "OCCUPY"
             );
           }}
           onClose={() => setDispatchDockTarget(null)}
@@ -4492,10 +4480,25 @@ export function GameViewportClient({
                 q,
                 r,
                 autoReturn,
-                `(${q}, ${r}) 목표로 출진했습니다!`,
+                `(${q}, ${r}) 점령 출정했습니다!`,
                 () => setSelectedCoord(null),
                 onRoadOverride,
-                routeMeta
+                routeMeta,
+                "OCCUPY"
+              );
+            }}
+            onMarchMoveOnly={(squadId, q, r, mode) => {
+              const label = mode === "GARRISON" ? "주둔" : "행군";
+              dispatchUnifiedMarch(
+                squadId,
+                q,
+                r,
+                false,
+                `(${q}, ${r}) ${label} 출정했습니다! 도착 후 해당 위치에서 대기합니다.`,
+                () => setSelectedCoord(null),
+                undefined,
+                undefined,
+                mode
               );
             }}
             onStaminaShortToast={(msg) => showToast("err", msg)}

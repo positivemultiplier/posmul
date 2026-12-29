@@ -83,7 +83,7 @@ export function DispatchSquadDock({
   onConfirmDispatch,
   onClose,
 }: DispatchSquadDockProps) {
-  const { tile, mode, autoRoadStepCount, regionLabel } = target;
+  const { tile, mode, regionLabel } = target;
 
   const sortedSquads = useMemo(
     () => [...mySquads].sort((a, b) => a.slotIndex - b.slotIndex),
@@ -220,11 +220,6 @@ export function DispatchSquadDock({
             <span className="hidden text-[11px] text-slate-300 md:inline">
               {regionLabel}
             </span>
-            {autoRoadStepCount > 0 && (
-              <span className="rounded-[2px] border border-sky-400/50 bg-sky-950/65 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
-                자동 도로 +{autoRoadStepCount}칸
-              </span>
-            )}
             {marchMeta && mode === "OCCUPY" && (
               <span
                 className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[10.5px] font-black ${
@@ -414,16 +409,22 @@ export function DispatchSquadDock({
                   {marchMeta ? formatMarchSecondsLabel(marchMeta.marchSeconds) : "--"}
                 </strong>
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setAutoReturn((prev) => !prev);
-                }}
-                className="rounded border border-slate-600/70 bg-slate-900/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 hover:border-[#D4AF37]/70"
-              >
-                {autoReturn ? "🏠 점령 후 귀환" : "⛺ 현지 주둔"}
-              </button>
+              {mode === "OCCUPY" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setAutoReturn((prev) => !prev);
+                  }}
+                  className="rounded border border-slate-600/70 bg-slate-900/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 hover:border-[#D4AF37]/70"
+                >
+                  {autoReturn ? "🏠 점령 후 귀환" : "⛺ 현지 주둔"}
+                </button>
+              ) : (
+                <span className="rounded border border-sky-500/45 bg-sky-950/70 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+                  ⛺ 도착 후 대기
+                </span>
+              )}
             </div>
 
             <div className="flex items-stretch gap-2">

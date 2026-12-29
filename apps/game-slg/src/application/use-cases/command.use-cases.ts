@@ -185,6 +185,7 @@ export class DispatchMarchUseCase {
     readonly targetQ: number;
     readonly targetR: number;
     readonly autoReturn?: boolean;
+    readonly commandType?: "OCCUPY" | "MARCH" | "GARRISON";
   }): Promise<MarchEntity> {
     const season = await this.worldRepo.getActiveSeason();
     if (!season) throw new Error("활성 시즌이 없습니다.");
@@ -202,9 +203,10 @@ export class DispatchMarchUseCase {
     const occupyingCity = findOccupyingCity(params.targetQ, params.targetR, cities);
     const resolvedQ = occupyingCity ? occupyingCity.centerQ : params.targetQ;
     const resolvedR = occupyingCity ? occupyingCity.centerR : params.targetR;
+    // 방금 포기/자동교체된 타일 상태 오판 방지를 위해 목표 타일은 항상 최신 DB 행을 우선 조회
     const targetTile =
-      tiles.find((t) => t.q === resolvedQ && t.r === resolvedR) ??
-      (await this.worldRepo.getTile(season.id, resolvedQ, resolvedR));
+      (await this.worldRepo.getTile(season.id, resolvedQ, resolvedR)) ??
+      tiles.find((t) => t.q === resolvedQ && t.r === resolvedR);
 
     const squad = squads.find((s) => s.id === params.squadId);
     if (!squad) throw new Error("부대를 찾을 수 없습니다.");
@@ -277,21 +279,8 @@ export class DispatchMarchUseCase {
       if (castleNeighbors[0]) friendlyKeys.add(castleNeighbors[0].key());
     }
 
-    const effectiveMapSize = Math.max(CHEONHA_MAP_SIZE, season.mapSize ?? CHEONHA_MAP_SIZE);
-    const roadPath =
-      adjacentToCityPerimeter || Boolean(enemyHomeCastle)
-        ? { reachable: true, roadSteps: [] }
-        : findAutoRoadPath({
-            allTiles: tiles,
-            friendlyTileKeys: friendlyKeys,
-            targetQ: targetTile.q,
-            targetR: targetTile.r,
-            resolveTileFallback: (q, r) => buildProceduralHexTileSeed(season.id, q, r, effectiveMapSize),
-          });
-    const autoReplaceVictim =
-      (player.autoAbandonLowest ?? true)
-        ? findLowestAbandonableTile({ allTiles: tiles, player, squads })
-        : null;
+    const requestedCommand = params.commandType ?? "OCCUPY";
+    const isMoveOnly = requestedCommand === "MARCH" || requestedCommand === "GARRISON";
 
     const dispatchOrigin = getSquadDispatchOrigin(squad, player);
     const origin = new HexCoord(dispatchOrigin.q, dispatchOrigin.r);
@@ -301,41 +290,63 @@ export class DispatchMarchUseCase {
       throw new Error("현재 부대가 위치한 타일로는 행군할 수 없습니다.");
     }
     const distanceTiles = Math.max(1, origin.distanceTo(target));
-
     const now = new Date();
-    const validation = validateMarchTarget({
-      player,
-      targetTile,
-      friendlyTileKeys: friendlyKeys,
-      ownedTileCount: ownedCount,
-      allowAutoRoad: !enemyHomeCastle && roadPath.reachable && roadPath.roadSteps.length > 0,
-      canAutoReplaceLowest: Boolean(autoReplaceVictim),
-      isEnemyHomeCastle: Boolean(enemyHomeCastle),
-      defenderPlayer,
-      distanceTiles,
-      season,
-      now,
-    });
-    if (!validation.ok) {
-      throw new Error(validation.reason);
-    }
 
-    // 원거리 목표일 경우 경로상 무주지 일반 타일을 먼저 지연 실체화한 뒤 자동 도로 개척 실행
-    if (roadPath.roadSteps.length > 0) {
-      await Promise.all(
-        roadPath.roadSteps.map((step) => this.worldRepo.getTile(season.id, step.q, step.r))
-      );
-      await this.deepRepo.paveRoadPathAtomic({
-        playerId: player.id,
-        coords: roadPath.roadSteps,
+    const effectiveMapSize = Math.max(CHEONHA_MAP_SIZE, season.mapSize ?? CHEONHA_MAP_SIZE);
+    const roadPath =
+      isMoveOnly || adjacentToCityPerimeter || Boolean(enemyHomeCastle)
+        ? { reachable: true, roadSteps: [] }
+        : findAutoRoadPath({
+            allTiles: tiles,
+            friendlyTileKeys: friendlyKeys,
+            targetQ: targetTile.q,
+            targetR: targetTile.r,
+            resolveTileFallback: (q, r) => buildProceduralHexTileSeed(season.id, q, r, effectiveMapSize),
+          });
+
+    if (isMoveOnly) {
+      if (targetTile.terrain === "MOUNTAIN" || targetTile.terrain === "RIVER") {
+        throw new Error("산맥이나 강은 행군할 수 없습니다. 관문을 통해 우회하세요.");
+      }
+    } else {
+      const autoReplaceVictim =
+        (player.autoAbandonLowest ?? true)
+          ? findLowestAbandonableTile({ allTiles: tiles, player, squads })
+          : null;
+      const validation = validateMarchTarget({
+        player,
+        targetTile,
+        friendlyTileKeys: friendlyKeys,
+        ownedTileCount: ownedCount,
+        allowAutoRoad: !enemyHomeCastle && roadPath.reachable && roadPath.roadSteps.length > 0,
+        canAutoReplaceLowest: Boolean(autoReplaceVictim),
+        isEnemyHomeCastle: Boolean(enemyHomeCastle),
+        defenderPlayer,
+        distanceTiles,
+        season,
+        now,
       });
-    }
+      if (!validation.ok) {
+        throw new Error(validation.reason);
+      }
 
-    if (targetTile.cityId) {
-      const city = await this.worldRepo.getCityById(targetTile.cityId);
-      if (city) {
-        const cityCheck = canAttackCity(city, now.getTime());
-        if (!cityCheck.ok) throw new Error(cityCheck.reason);
+      // 원거리 점령 시 경로상 무주지 일반 타일을 먼저 지연 실체화한 뒤 자동 연결
+      if (roadPath.roadSteps.length > 0) {
+        await Promise.all(
+          roadPath.roadSteps.map((step) => this.worldRepo.getTile(season.id, step.q, step.r))
+        );
+        await this.deepRepo.paveRoadPathAtomic({
+          playerId: player.id,
+          coords: roadPath.roadSteps,
+        });
+      }
+
+      if (targetTile.cityId) {
+        const city = await this.worldRepo.getCityById(targetTile.cityId);
+        if (city) {
+          const cityCheck = canAttackCity(city, now.getTime());
+          if (!cityCheck.ok) throw new Error(cityCheck.reason);
+        }
       }
     }
 
@@ -358,7 +369,7 @@ export class DispatchMarchUseCase {
       1,
       Number((rawDurationSec / (policySpeedMult * allianceSpeedMult)).toFixed(1))
     );
-    const staminaCost = calculateLoopStaminaCost({ distanceTiles, includeBattle: true });
+    const staminaCost = calculateLoopStaminaCost({ distanceTiles, includeBattle: !isMoveOnly });
     const arrivesAt = new Date(now.getTime() + durationSec * 1000).toISOString();
 
     // #11: 출진 전 단일 출처 승률·예상 손실을 서버 행군 레코드에 기록해 전보에서 비교 가능하게!
@@ -391,8 +402,8 @@ export class DispatchMarchUseCase {
       seasonId: season.id,
       playerId: player.id,
       squadId: squad.id,
-      actionType: targetTile.cityId ? "SIEGE" : "OCCUPY",
-      commandType: targetTile.cityId ? "SIEGE" : "OCCUPY",
+      actionType: isMoveOnly ? "REINFORCE" : targetTile.cityId ? "SIEGE" : "OCCUPY",
+      commandType: isMoveOnly ? requestedCommand : targetTile.cityId ? "SIEGE" : "OCCUPY",
       originQ: origin.q,
       originR: origin.r,
       targetQ: target.q,

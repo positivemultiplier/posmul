@@ -60,7 +60,8 @@ export function validateMarchTarget(params: {
     return { ok: false, reason: "산맥이나 강은 행군할 수 없습니다. 관문을 통해 우회하세요." };
   }
 
-  if (!isEnemyHomeCastle && targetTile.ownerPlayerId === player.id) {
+  // 아군 일반 영토는 재점령 불가 (단, 자동 도로(isRoad=true) 타일은 자원지로 정식 점령 허용)
+  if (!isEnemyHomeCastle && targetTile.ownerPlayerId === player.id && !targetTile.isRoad) {
     return { ok: false, reason: "이미 아군이 점령한 영토입니다." };
   }
 

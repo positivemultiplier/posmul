@@ -114,6 +114,37 @@ export class ResolvePendingEventsUseCase {
         continue;
       }
 
+      // 순수 행군(MARCH) / 주둔(GARRISON): 교전·점령 없이 목표 좌표에 도착해 대기(GARRISONED)
+      if (
+        march.actionType === "REINFORCE" ||
+        march.commandType === "MARCH" ||
+        march.commandType === "GARRISON"
+      ) {
+        const db = getGameAdminClient();
+        const { data: updatedMarch } = await db
+          .schema("vertical_game")
+          .from("marches")
+          .update({ status: "RESOLVED" })
+          .eq("id", march.id)
+          .eq("status", "MARCHING")
+          .select("id")
+          .maybeSingle();
+        if (updatedMarch) {
+          await db
+            .schema("vertical_game")
+            .from("squads")
+            .update({
+              status: "GARRISONED",
+              current_q: march.targetQ,
+              current_r: march.targetR,
+              updated_at: nowIso,
+            })
+            .eq("id", march.squadId);
+          resolvedMarches += 1;
+        }
+        continue;
+      }
+
       const [tile, squads, pGenerals, atkPlayer] = await Promise.all([
         this.worldRepo.getTile(seasonId, march.targetQ, march.targetR),
         this.playerRepo.getPlayerSquads(march.playerId),
@@ -453,8 +484,18 @@ export class ResolvePendingEventsUseCase {
           }
         }
 
-        // 일반 토지 점령 시 영지 상한을 넘겼다면 낮은 레벨 토지 1칸 자동 교체 (주성 함락 시 방금 뺏은 2×2 부지 보호)
+        // 일반 토지 점령 시 도로 플래그 해제 + 영지 상한 초과 시 낮은 레벨 토지 1칸 자동 교체
         if (res.captured && !tile.cityId && !enemyHomeCastle) {
+          if (tile.isRoad) {
+            const db = getGameAdminClient();
+            await db
+              .schema("vertical_game")
+              .from("hex_tiles")
+              .update({ is_road: false })
+              .eq("season_id", seasonId)
+              .eq("q", tile.q)
+              .eq("r", tile.r);
+          }
           await this.deepRepo.autoAbandonLowestTileIfFullAtomic({
             playerId: march.playerId,
             excludeQ: tile.q,

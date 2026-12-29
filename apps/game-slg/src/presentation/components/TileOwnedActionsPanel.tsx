@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Castle, Flag, ScrollText, Sprout, Swords, Trash2 } from "lucide-react";
+import { Castle, Flag, Navigation, ScrollText, Shield, Sprout, Swords, Trash2 } from "lucide-react";
 import type {
   BattleReportEntity,
   HexTileEntity,
@@ -45,8 +45,8 @@ interface TileOwnedActionsPanelProps {
   readonly onConvertTileToRoad?: (q: number, r: number) => void;
   readonly onCancelTileRoad?: (q: number, r: number) => void;
   readonly onAbandonTile: (q: number, r: number) => void;
-  /** 실제 BFS 보급선 차단 여부 (sanguo-slg supply.go 이식) */
-  readonly isSupplyIsolated?: boolean;
+  readonly onMarchToTile?: (squadId: string, q: number, r: number) => void;
+  readonly onGarrisonTile?: (squadId: string, q: number, r: number) => void;
 }
 
 /**
@@ -77,7 +77,8 @@ export function TileOwnedActionsPanel({
   onConvertTileToRoad,
   onCancelTileRoad,
   onAbandonTile,
-  isSupplyIsolated = false,
+  onMarchToTile,
+  onGarrisonTile,
 }: TileOwnedActionsPanelProps) {
   const tileKey = `${tile.q},${tile.r}`;
   const [confirmAbandonKey, setConfirmAbandonKey] = useState<string | null>(null);
@@ -91,23 +92,13 @@ export function TileOwnedActionsPanel({
 
   return (
     <div className="mt-2.5 space-y-2 border-t border-[#4A5B6E]/45 pt-2.5">
-      {/* llr104 면전 보호 + sanguo-slg 보급선 연결 상태 배지 바 */}
-      <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
-        <span
-          className={`rounded border px-2 py-0.5 ${
-            isSupplyIsolated
-              ? "border-rose-400/70 bg-rose-950/75 text-rose-200"
-              : "border-emerald-400/55 bg-emerald-950/65 text-emerald-200"
-          }`}
-        >
-          {isSupplyIsolated ? "⚠️ 보급선 차단 (고립 · 전투력 -20%)" : "🔗 보급선 연결 (정상)"}
-        </span>
-        {protRemainMs > 0 && (
+      {protRemainMs > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
           <span className="rounded border border-teal-400/60 bg-teal-950/70 px-2 py-0.5 font-mono text-teal-200">
             🛡️ 면전 보호 {String(protMin).padStart(2, "0")}:{String(protSec).padStart(2, "0")}
           </span>
-        )}
-      </div>
+        </div>
+      )}
 
       {dispatchableSquads.length > 0 && (
         <select
@@ -124,7 +115,23 @@ export function TileOwnedActionsPanel({
         </select>
       )}
 
-      <div className="grid grid-cols-4 gap-1.5">
+      {/* 아군 타일 핵심 3단 명령: [행군] · [소탕] · [주둔] */}
+      <div className="grid grid-cols-3 gap-1.5">
+        <button
+          type="button"
+          disabled={isPending || !hasActiveSquadTroops || !onMarchToTile}
+          onClick={() => {
+            if (!activeSquad || !onMarchToTile) return;
+            soundEngine.playMarchCavalry();
+            onMarchToTile(activeSquad.id, tile.q, tile.r);
+          }}
+          className="flex flex-col items-center gap-0.5 rounded-[2px] border border-sky-400/55 bg-[#162231] px-2 py-2 text-xs font-black text-sky-100 hover:bg-[#1E2F44] disabled:opacity-40"
+        >
+          <Navigation className="h-3.5 w-3.5 text-sky-300" />
+          <span>행군</span>
+          <span className="text-[9px] font-normal text-sky-200/80">이동 후 대기</span>
+        </button>
+
         <button
           type="button"
           disabled={isPending || !hasActiveSquadTroops}
@@ -140,14 +147,33 @@ export function TileOwnedActionsPanel({
             activeSquad.troopsCount > 0 &&
             onTileAction({ q: tile.q, r: tile.r, action: "SWEEP", squadId: activeSquad.id })
           }
-          className="flex flex-col items-center gap-0.5 rounded-[2px] border border-[#DFC186]/55 bg-[#2A2418] px-1.5 py-1.5 text-[11px] font-bold text-[#F0D395] hover:bg-[#383020] disabled:opacity-40"
+          className="flex flex-col items-center gap-0.5 rounded-[2px] border border-[#DFC186]/65 bg-[#2A2418] px-2 py-2 text-xs font-black text-[#F0D395] hover:bg-[#383020] disabled:opacity-40"
         >
           <Swords className="h-3.5 w-3.5" />
           <span>소탕</span>
           <span className="font-mono text-[9px] font-normal text-[#C4D0DC]">
-            +{tile.resourceLevel * 15}
+            경험치 +{tile.resourceLevel * 15}
           </span>
         </button>
+
+        <button
+          type="button"
+          disabled={isPending || !hasActiveSquadTroops || !onGarrisonTile}
+          onClick={() => {
+            if (!activeSquad || !onGarrisonTile) return;
+            soundEngine.playClick();
+            onGarrisonTile(activeSquad.id, tile.q, tile.r);
+          }}
+          className="flex flex-col items-center gap-0.5 rounded-[2px] border border-emerald-400/55 bg-emerald-950/55 px-2 py-2 text-xs font-black text-emerald-100 hover:bg-emerald-900/60 disabled:opacity-40"
+        >
+          <Shield className="h-3.5 w-3.5 text-emerald-300" />
+          <span>주둔</span>
+          <span className="text-[9px] font-normal text-emerald-200/80">방어 배치</span>
+        </button>
+      </div>
+
+      {/* 보조 내정·축성 버튼 */}
+      <div className="grid grid-cols-3 gap-1.5">
 
         <button
           type="button"
