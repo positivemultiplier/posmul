@@ -40,6 +40,8 @@ export function drawAnimatedMarchArrowPath(params: {
   readonly y2: number;
   readonly strokeColor: string;
   readonly glowColor: string;
+  readonly chevronColor?: string;
+  readonly chevronSpacingPx?: number;
   readonly lineWidth: number;
   readonly dashed: boolean;
   readonly nowMs: number;
@@ -55,6 +57,8 @@ export function drawAnimatedMarchArrowPath(params: {
     y2,
     strokeColor,
     glowColor,
+    chevronColor,
+    chevronSpacingPx = 22,
     lineWidth,
     dashed,
     nowMs,
@@ -71,34 +75,23 @@ export function drawAnimatedMarchArrowPath(params: {
   const ux = dx / dist;
   const uy = dy / dist;
 
-  // 화살촉 바로 앞까지만 샤프트 선 연결 (화살촉 뒤쪽 뭉개짐 방지)
-  const tipOffset = Math.min(9, dist * 0.28);
+  // 화살촉 바로 앞까지만 경로 연결
+  const tipOffset = Math.min(8, dist * 0.25);
   const shaftEndX = x2 - ux * tipOffset;
   const shaftEndY = y2 - uy * tipOffset;
+  const safeAlpha = Math.max(0.14, Math.min(1, opacity));
 
   ctx.save();
-  ctx.globalAlpha = Math.max(0.12, Math.min(1, opacity));
+  ctx.globalAlpha = safeAlpha;
 
-  // 1) 어두운 외곽 림(Rim) — 밝은 설원/초원/사막 지형 어디서든 선명한 대비 확보
-  ctx.strokeStyle = "rgba(8, 12, 18, 0.44)";
-  ctx.lineWidth = lineWidth + 2.0;
+  // 1) 레퍼런스 스타일(삼국지 천하결전): 지면 위 얇고 정갈한 기본 가이드선 (과도한 검정 림 제거)
+  ctx.strokeStyle = strokeColor;
+  ctx.globalAlpha = safeAlpha * 0.34;
+  ctx.lineWidth = Math.max(1.2, lineWidth * 0.72);
   ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(x1, y1);
-  ctx.lineTo(shaftEndX, shaftEndY);
-  ctx.stroke();
-
-  // 2) 꼬리(부대 앞)→머리(목표) 방향 그라데이션 샤프트 (부대 앞에서 부드럽게 시작해 목표로 갈수록 선명)
-  const shaftGrad = ctx.createLinearGradient(x1, y1, shaftEndX, shaftEndY);
-  shaftGrad.addColorStop(0, glowColor);
-  shaftGrad.addColorStop(0.25, strokeColor);
-  shaftGrad.addColorStop(1, strokeColor);
-
-  ctx.strokeStyle = shaftGrad;
-  ctx.lineWidth = lineWidth;
   if (dashed) {
-    ctx.setLineDash([8, 5]);
-    ctx.lineDashOffset = -(nowMs / speedDivisor) % 13;
+    ctx.setLineDash([6, 5]);
+    ctx.lineDashOffset = -(nowMs / speedDivisor) % 11;
   }
   ctx.beginPath();
   ctx.moveTo(x1, y1);
@@ -106,65 +99,153 @@ export function drawAnimatedMarchArrowPath(params: {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // 3) 흐르는 방향 셰브론(>>) 펄스 — 거리에 비례해 1~2개만 절제되게 표시
-  if (dist >= 34) {
-    const chevronCount = dist >= 110 ? 2 : 1;
-    const basePhase = (nowMs / (speedDivisor * 32)) % 1;
-    for (let i = 0; i < chevronCount; i++) {
-      const p = (basePhase + i / chevronCount) % 1;
-      const clampedP = 0.16 + p * 0.66;
-      const mx = x1 + dx * clampedP;
-      const my = y1 + dy * clampedP;
-      const chevAlpha = Math.sin(p * Math.PI);
-      ctx.save();
-      ctx.globalAlpha = Math.max(0.12, Math.min(1, opacity)) * chevAlpha * 0.92;
-      ctx.translate(mx, my);
-      ctx.rotate(angle);
-      ctx.strokeStyle = glowColor;
-      ctx.lineWidth = Math.max(1.5, lineWidth * 0.65);
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      ctx.moveTo(-4.2, -3.8);
-      ctx.lineTo(2.4, 0);
-      ctx.lineTo(-4.2, 3.8);
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  // 4) 목표 지점 아이소메트릭 조준 링 (선택적)
-  if (showTargetReticle) {
-    const pulse = 0.5 + 0.5 * Math.sin(nowMs / 210);
+  // 2) 등간격 연속 방향 화살표 체인(> > >) — 깔끔하고 통일감 있는 기본 행군선 코어
+  const spacing = Math.max(14, chevronSpacingPx);
+  const flowOffset = ((nowMs / (speedDivisor * 2.2)) % spacing);
+  const chevSize = Math.max(3.6, Math.min(6.2, lineWidth * 2.15));
+  const chevColor = chevronColor ?? glowColor;
+  for (let d = flowOffset; d < dist - 10; d += spacing) {
+    if (d < 4) continue;
+    const mx = x1 + ux * d;
+    const my = y1 + uy * d;
+    const edgeFade = Math.min(1, d / 16) * Math.min(1, (dist - d) / 16);
     ctx.save();
-    ctx.strokeStyle = glowColor;
-    ctx.lineWidth = 1.4;
-    ctx.globalAlpha = Math.max(0.12, Math.min(1, opacity)) * (0.42 + pulse * 0.34);
+    ctx.globalAlpha = safeAlpha * (0.52 + 0.42 * edgeFade);
+    ctx.translate(mx, my);
+    ctx.rotate(angle);
+    ctx.strokeStyle = "rgba(8, 12, 18, 0.45)";
+    ctx.lineWidth = Math.max(2.2, lineWidth * 0.95);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
     ctx.beginPath();
-    ctx.ellipse(x2, y2, 11 + pulse * 3, 5.5 + pulse * 1.5, 0, 0, Math.PI * 2);
+    ctx.moveTo(-chevSize, -chevSize * 0.76);
+    ctx.lineTo(chevSize * 0.42, 0);
+    ctx.lineTo(-chevSize, chevSize * 0.76);
+    ctx.stroke();
+
+    ctx.strokeStyle = chevColor;
+    ctx.lineWidth = Math.max(1.4, lineWidth * 0.62);
+    ctx.beginPath();
+    ctx.moveTo(-chevSize, -chevSize * 0.76);
+    ctx.lineTo(chevSize * 0.42, 0);
+    ctx.lineTo(-chevSize, chevSize * 0.76);
     ctx.stroke();
     ctx.restore();
   }
 
-  // 5) 날렵한 삼국지 전략판 스타일 화살촉 (테두리 림 + 발광 코어)
-  const tipX = x2 - ux * Math.min(6, dist * 0.18);
-  const tipY = y2 - uy * Math.min(6, dist * 0.18);
-  const headScale = Math.max(0.82, Math.min(1.25, lineWidth / 2.2));
+  // 3) 목표 지점 절제된 접지 링 (행군 깃발이 꽂힐 자리 표시)
+  if (showTargetReticle) {
+    const pulse = 0.5 + 0.5 * Math.sin(nowMs / 260);
+    ctx.save();
+    ctx.strokeStyle = glowColor;
+    ctx.lineWidth = 1.25;
+    ctx.globalAlpha = safeAlpha * (0.35 + pulse * 0.25);
+    ctx.beginPath();
+    ctx.ellipse(x2, y2 + 2, 10 + pulse * 2.2, 5 + pulse * 1.1, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 4) 날렵한 종단 화살촉
+  const tipX = x2 - ux * Math.min(5, dist * 0.16);
+  const tipY = y2 - uy * Math.min(5, dist * 0.16);
+  const headScale = Math.max(0.78, Math.min(1.15, lineWidth / 2.2));
   ctx.save();
+  ctx.globalAlpha = safeAlpha;
   ctx.translate(tipX, tipY);
   ctx.rotate(angle);
   ctx.beginPath();
-  ctx.moveTo(7.8 * headScale, 0);
-  ctx.lineTo(-5.2 * headScale, -5.0 * headScale);
-  ctx.lineTo(-2.4 * headScale, 0);
-  ctx.lineTo(-5.2 * headScale, 5.0 * headScale);
+  ctx.moveTo(7.2 * headScale, 0);
+  ctx.lineTo(-4.8 * headScale, -4.4 * headScale);
+  ctx.lineTo(-2.0 * headScale, 0);
+  ctx.lineTo(-4.8 * headScale, 4.4 * headScale);
   ctx.closePath();
-  ctx.strokeStyle = "rgba(8, 12, 18, 0.55)";
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = "rgba(8, 12, 18, 0.5)";
+  ctx.lineWidth = 1.2;
   ctx.stroke();
   ctx.fillStyle = strokeColor;
   ctx.fill();
   ctx.restore();
+
+  ctx.restore();
+}
+
+/**
+ * MOD-06: 목표 타일 지점에 꽂히는 행군 깃발 (기본 적기 + 무지개 하늘/금빛 난세 치장 지원)
+ */
+export function drawMarchDestinationFlag(params: {
+  readonly ctx: CanvasRenderingContext2D;
+  readonly x: number;
+  readonly y: number;
+  readonly poleColor: string;
+  readonly clothPrimary: string;
+  readonly clothSecondary: string;
+  readonly trimColor: string;
+  readonly emblemText: string;
+  readonly nowMs: number;
+  readonly opacity?: number;
+}): void {
+  const {
+    ctx,
+    x,
+    y,
+    poleColor,
+    clothPrimary,
+    clothSecondary,
+    trimColor,
+    emblemText,
+    nowMs,
+    opacity = 1,
+  } = params;
+  const wave = Math.sin(nowMs / 240) * 1.8;
+
+  ctx.save();
+  ctx.globalAlpha = Math.max(0.2, Math.min(1, opacity));
+
+  // 지면 접지 그림자
+  ctx.fillStyle = "rgba(8, 12, 18, 0.42)";
+  ctx.beginPath();
+  ctx.ellipse(x, y + 2, 7.5, 3.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 깃대
+  const poleTopY = y - 24;
+  ctx.strokeStyle = poleColor;
+  ctx.lineWidth = 2.0;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(x, y + 1);
+  ctx.lineTo(x, poleTopY);
+  ctx.stroke();
+
+  // 깃대 상단 금구슬
+  ctx.fillStyle = trimColor;
+  ctx.beginPath();
+  ctx.arc(x, poleTopY - 1.5, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 나부끼는 삼각/직사각 군기 천
+  const clothGrad = ctx.createLinearGradient(x, poleTopY, x + 18, poleTopY + 11);
+  clothGrad.addColorStop(0, clothPrimary);
+  clothGrad.addColorStop(1, clothSecondary);
+  ctx.fillStyle = clothGrad;
+  ctx.beginPath();
+  ctx.moveTo(x + 1, poleTopY + 1);
+  ctx.quadraticCurveTo(x + 10, poleTopY + 2 + wave, x + 19, poleTopY + 5.5 - wave * 0.6);
+  ctx.quadraticCurveTo(x + 10, poleTopY + 11 + wave * 0.5, x + 1, poleTopY + 13);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = trimColor;
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+
+  // 군기 중앙 한자 문양
+  ctx.fillStyle = trimColor;
+  ctx.font = "900 7.5px serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(emblemText, x + 7.5, poleTopY + 7 + wave * 0.25);
 
   ctx.restore();
 }

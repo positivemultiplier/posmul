@@ -305,6 +305,12 @@ import {
   swapGeneralLevelsZeroLoss,
   type SmartResourcePreference,
 } from "@/domain/services/cheongyeol-qol-depth";
+import {
+  COSMETICS_CHANGE_EVENT,
+  createDefaultCosmeticsLoadout,
+  loadCosmeticsLoadoutFromStorage,
+  type PlayerCosmeticsLoadout,
+} from "@/domain/services/cosmetics-catalog";
 import { generateDeterministicGarrisonInfo } from "@/domain/services/slg-depth-systems";
 import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { ProfessionAndStratagemBar } from "./ProfessionAndStratagemBar";
@@ -2177,6 +2183,21 @@ export function GameViewportClient({
     setLoopStep("PATROL_VICTORY_NEXT");
   }, []);
 
+  const [cosmeticsLoadout, setCosmeticsLoadout] = useState<PlayerCosmeticsLoadout>(() =>
+    createDefaultCosmeticsLoadout()
+  );
+  useEffect(() => {
+    setCosmeticsLoadout(loadCosmeticsLoadoutFromStorage());
+    const onCosmeticsChanged = () => setCosmeticsLoadout(loadCosmeticsLoadoutFromStorage());
+    window.addEventListener(COSMETICS_CHANGE_EVENT, onCosmeticsChanged);
+    return () => window.removeEventListener(COSMETICS_CHANGE_EVENT, onCosmeticsChanged);
+  }, []);
+
+  const squadSlotById = useMemo(
+    () => new Map(snapshot.mySquads.map((sq) => [sq.id, sq.slotIndex])),
+    [snapshot.mySquads]
+  );
+
   const squadTroopById = useMemo(() => {
     const map = new Map(snapshot.mySquads.map((sq) => [sq.id, sq.troopType]));
     for (const m of soloAiExpansionMarches) {
@@ -3519,6 +3540,8 @@ export function GameViewportClient({
         activeMarches={combinedActiveMarches}
         garrisonedSquads={garrisonedSquads}
         squadTroopById={squadTroopById}
+        squadSlotById={squadSlotById}
+        cosmeticsLoadout={cosmeticsLoadout}
         marchRoleById={undefined}
         liveMarchArrows={liveMarchArrows}
         liveClashBursts={combinedClashBursts}

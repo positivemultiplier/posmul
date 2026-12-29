@@ -11,6 +11,7 @@
 | **MOD-03** | `[월드맵]` | [120×120 천하결전 월드맵 · Sparse Delta 지연 실체화 & 주성 연지 규약](./MOD-03-worldmap-sparse-delta.md) | Travian 좌표/경량 웹 SLG + 《삼국지 전략판·천하결전》 120×120 연지 개척 | 구현 완료 (`deploy-410`) | `cheonha-s1-world.service.ts`, `road-and-region-policy.ts`, `supabase-game-world.repository.ts`, `supabase-player.repository.ts`, `command.use-cases.ts`, `GameViewportClient.tsx` |
 | **MOD-04** | `[전보/UI]` | [정통 [전황] 전보함 (개인·동맹 2축·시간순·좌표 필터·연전 아코디언) & 하단 4탭 뷰어](./MOD-04-war-report-inbox-and-4tab.md) | 《삼국지: 천하결전》 전황 인박스 & 4탭 전투 분석 영상 (00:08~01:17) | 구현 완료 (`deploy-414`) | `battle-report-inbox-policy.ts`, `BattleReportModal.tsx`, `BattleReportInboxList.tsx`, `BattleWarReportView.tsx`, `BattleTwoColumnLogTab.tsx`, `BattleChartsTab.tsx` |
 | **MOD-05** | `[토지/UI]` | [토지 정보 미니 카드 다이어트 & [전황] 직행](./MOD-05-tile-mini-card-and-report-shortcut.md) | 《삼국지: 천하결전》 토지 클릭 정보 팝업 영상 (00:00~00:08) | 구현 완료 (`deploy-414`) | `EmptyTileQuickOverlay.tsx`, `GameViewportClient.tsx`, `GameModalLayer.tsx`, `BattleReportModal.tsx` |
+| **MOD-06** | `[치장/연출]` | [외형(치장) 시스템 · 기본 행군선/깃발/주성/연참 통일 규약](./MOD-06-cosmetics-and-march-style.md) | 《삼국지: 천하결전》 외형(치장) 메뉴 영상 (53초) | 구현 완료 (`deploy-416`) | `cosmetics-catalog.ts`, `AppearanceModal.tsx`, `live-battle-march-overlay.ts`, `hud-overlay-renderer.ts`, `macro-region-and-road-overlay.ts` |
 
 ## 운영 규칙
 1. **1 기능 흐름 = 1 모듈 문서** (`MOD-XX-<kebab-slug>.md`, 50~80줄 이내 핵심 유지). 폴더를 영역별로 쪼개지 않고 `영역` 컬럼으로만 분류한다.

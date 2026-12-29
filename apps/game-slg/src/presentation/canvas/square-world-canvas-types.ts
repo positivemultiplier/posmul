@@ -13,6 +13,7 @@ import type {
 import type { AiBattlefieldRole } from "@/domain/services/ai-ambient-battlefield.service";
 import type { ActiveTerrainTacticState } from "@/domain/services/battlefield-terrain-tactics";
 import type { CastleExtraLevels } from "@/domain/services/castle-buildings-policy";
+import type { PlayerCosmeticsLoadout } from "@/domain/services/cosmetics-catalog";
 import {
   findOccupyingCity,
   findOccupyingHomeCastle,
@@ -55,6 +56,8 @@ export interface SquareWorldCanvasProps {
   readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
   readonly garrisonedSquads?: ReadonlyArray<GarrisonedSquadMarker>;
   readonly squadTroopById?: ReadonlyMap<string, TroopType>;
+  readonly squadSlotById?: ReadonlyMap<string, number>;
+  readonly cosmeticsLoadout?: PlayerCosmeticsLoadout | null;
   readonly marchRoleById?: ReadonlyMap<string, AiBattlefieldRole>;
   readonly liveMarchArrows?: ReadonlyArray<LiveMarchArrowEvent>;
   readonly liveClashBursts?: ReadonlyArray<LiveClashBurstEvent>;

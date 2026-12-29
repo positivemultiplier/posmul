@@ -635,6 +635,8 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
         activeRallies: latest.activeRallies ?? EMPTY_ACTIVE_RALLIES,
         garrisonedSquads: latest.garrisonedSquads ?? EMPTY_GARRISONED_SQUADS,
         squadTroopById: latest.squadTroopById,
+        squadSlotById: latest.squadSlotById,
+        cosmeticsLoadout: latest.cosmeticsLoadout ?? null,
         marchRoleById: latest.marchRoleById,
         liveMarchArrows: latest.liveMarchArrows,
         liveClashBursts: latest.liveClashBursts,

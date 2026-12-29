@@ -59,8 +59,15 @@ import {
 } from "./label-layout";
 import { computeZoomLodState } from "./map-zoom-lod";
 import {
+  resolveCastleSkinAssetUrl,
+  resolveMarchFlagSpec,
+  resolveMarchLineSpecForSlot,
+  type PlayerCosmeticsLoadout,
+} from "@/domain/services/cosmetics-catalog";
+import {
   drawAnimatedMarchArrowPath,
   drawLiveBattleMarchEvents,
+  drawMarchDestinationFlag,
   type LiveClashBurstEvent,
   type LiveMarchArrowEvent,
 } from "./live-battle-march-overlay";
@@ -181,6 +188,8 @@ export interface RenderTopOverlayParams {
   readonly activeRallies?: ReadonlyArray<AllianceRallyEntity>;
   readonly garrisonedSquads?: ReadonlyArray<GarrisonedSquadMarker>;
   readonly squadTroopById?: ReadonlyMap<string, TroopType>;
+  readonly squadSlotById?: ReadonlyMap<string, number>;
+  readonly cosmeticsLoadout?: PlayerCosmeticsLoadout | null;
   readonly marchRoleById?: ReadonlyMap<string, AiBattlefieldRole>;
   readonly liveMarchArrows?: ReadonlyArray<LiveMarchArrowEvent>;
   readonly liveClashBursts?: ReadonlyArray<LiveClashBurstEvent>;
@@ -265,6 +274,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     activeRallies = EMPTY_ACTIVE_RALLIES,
     garrisonedSquads = EMPTY_GARRISONED_SQUADS,
     squadTroopById,
+    squadSlotById,
+    cosmeticsLoadout = null,
     marchRoleById,
     liveMarchArrows = EMPTY_LIVE_ARROWS,
     liveClashBursts = EMPTY_LIVE_CLASHES,
@@ -352,14 +363,20 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       const isMine = march.playerId === myPlayerId;
       const isReturn = march.actionType === "RETURN";
       const isRematch = march.actionType === "REMATCH";
+      const isMoveOnly =
+        march.actionType === "REINFORCE" ||
+        march.commandType === "MARCH" ||
+        march.commandType === "GARRISON";
       const isDefeatReturn = isReturn && march.battleOutcome === "DEFEAT";
-      // ★ 전장 손맛 핵심 1: 일반 출진(OCCUPY/SIEGE)도 도착 직후 battleEndsAt까지 목표 타일에서 쌍검 교전 모션 실행!
+      // ★ 도착→교전 자연 연결: 점령/공성(OCCUPY/SIEGE) 도착 시 서버 결산 대기 중에도 목표 타일에서 쌍검 교전 모션 유지 (행군/주둔 전용은 제외)
+      const virtualClashEndMs = march.battleEndsAt ? battleEndsMs : endMs + 4200;
       const isEngageClash =
-        !isReturn && Boolean(march.battleEndsAt) && nowMs >= endMs && nowMs < battleEndsMs;
+        !isReturn && !isMoveOnly && nowMs >= endMs && nowMs < virtualClashEndMs;
       const isClashPhase = isEngageClash || ((isReturn || isRematch) && nowMs < battleEndsMs);
       const clashStartMs = isEngageClash ? endMs : startMs;
+      const clashEndMs = isEngageClash ? virtualClashEndMs : battleEndsMs;
       const clashProgress = isClashPhase
-        ? Math.max(0, Math.min(1, (nowMs - clashStartMs) / Math.max(1, battleEndsMs - clashStartMs)))
+        ? Math.max(0, Math.min(1, (nowMs - clashStartMs) / Math.max(1, clashEndMs - clashStartMs)))
         : 0;
       const moveStartMs = isReturn ? battleEndsMs : startMs;
       const progress = Math.max(0, Math.min(1, (nowMs - moveStartMs) / Math.max(1, endMs - moveStartMs)));
@@ -617,55 +634,52 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         const bucket = isIncomingThreat ? 2 : cm.isMine ? 1 : 0;
         if (bucket !== passIdx) continue;
 
+        const mySlotIdx = cm.isMine ? squadSlotById?.get(cm.march.squadId) : undefined;
+        const myLineSpec = cm.isMine && !cm.isReturn
+          ? resolveMarchLineSpecForSlot(cosmeticsLoadout, mySlotIdx)
+          : null;
         const routeStrokeColor = isIncomingThreat
           ? "#EF4444"
           : cm.isDefeatReturn
             ? "#FB923C"
             : cm.isReturn && cm.isMine
               ? "#34D399"
-              : cm.isMine
-                ? "#3B82F6"
-                : cm.styleHex;
+              : myLineSpec
+                ? myLineSpec.strokeHex
+                : cm.isMine
+                  ? "#38BDF8"
+                  : cm.styleHex;
         const routeGlowColor = isIncomingThreat
           ? "#FECACA"
           : cm.isDefeatReturn
             ? "#FDE68A"
             : cm.isReturn && cm.isMine
               ? "#A7F3D0"
-              : cm.isMine
-                ? "#DBEAFE"
-                : "#E2E8F0";
+              : myLineSpec
+                ? myLineSpec.glowHex
+                : cm.isMine
+                  ? "#E0F2FE"
+                  : "#E2E8F0";
+        const routeChevronColor = myLineSpec ? myLineSpec.chevronHex : routeGlowColor;
+        const routeSpacing = myLineSpec ? myLineSpec.chevronSpacingPx : 22;
+        const widthScale = myLineSpec ? myLineSpec.lineWidthScale : 1.0;
 
-        // 지나온 경로는 내 부대만 극히 은은한 잔상 점선으로 남겨 출발점 감각 유지 (화살표 꼬리 제거)
-        if (cm.isMine && !zoomLod.useThickRouteOnly && cm.progress > 0.05) {
-          ctx.save();
-          ctx.globalAlpha = zoomLod.routeAlpha * 0.18;
-          ctx.strokeStyle = routeGlowColor;
-          ctx.lineWidth = 1.1;
-          ctx.setLineDash([3, 5]);
-          ctx.beginPath();
-          ctx.moveTo(cm.originPx.x, cm.originPx.y);
-          ctx.lineTo(cm.curX, cm.curY);
-          ctx.stroke();
-          ctx.restore();
-        }
-
-        // 동적 축소 행군 화살표 (llr104/slgclient ArmyLogic.ts 패턴): 현재 부대 앞에서 목표 타일까지만 렌더링!
+        // 동적 축소 행군 화살표 체인: 현재 부대 앞에서 목표 타일까지만 깔끔하게 렌더링 (뒤쪽 잔상 점선 제거)
         const dynArrow = computeDynamicMarchArrowSegment({
           curX: cm.curX,
           curY: cm.curY,
           targetX: cm.targetPx.x,
           targetY: cm.targetPx.y,
-          leadOffsetPx: zoomLod.useThickRouteOnly ? 4 : 12,
+          leadOffsetPx: zoomLod.useThickRouteOnly ? 4 : 10,
         });
         if (dynArrow.shouldDraw) {
           const baseOpacity = isIncomingThreat
             ? 0.94
             : cm.isMine
-              ? 0.94
+              ? 0.95
               : zoomLod.useThickRouteOnly
-                ? 0.38
-                : 0.26;
+                ? 0.36
+                : 0.24;
           drawAnimatedMarchArrowPath({
             ctx,
             x1: dynArrow.startX,
@@ -674,22 +688,41 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
             y2: dynArrow.endY,
             strokeColor: routeStrokeColor,
             glowColor: routeGlowColor,
-            lineWidth: isIncomingThreat
+            chevronColor: routeChevronColor,
+            chevronSpacingPx: routeSpacing,
+            lineWidth: (isIncomingThreat
               ? zoomLod.useThickRouteOnly
-                ? 3.6
-                : 2.6
+                ? 3.4
+                : 2.4
               : zoomLod.useThickRouteOnly
                 ? cm.isMine
-                  ? 3.2
-                  : 1.8
+                  ? 3.0
+                  : 1.7
                 : cm.isMine
-                  ? 2.2
-                  : 1.25,
+                  ? 2.1
+                  : 1.25) * widthScale,
             dashed: (isIncomingThreat || cm.isDefeatReturn) && !zoomLod.useThickRouteOnly,
             nowMs,
-            speedDivisor: isIncomingThreat ? 14 : cm.isReturn ? 16 : 22,
+            speedDivisor: isIncomingThreat ? 14 : cm.isReturn ? 16 : 20,
             opacity: baseOpacity * dynArrow.fadeAlpha,
             showTargetReticle: (cm.isMine || isIncomingThreat) && !zoomLod.useThickRouteOnly,
+          });
+        }
+
+        // MOD-06: 내 부대 출진 목적지에 행군 깃발 착지 (기본 적기 또는 장착된 치장 군기)
+        if (cm.isMine && !cm.isReturn && !isStrategic && !zoomLod.useThickRouteOnly) {
+          const flagSpec = resolveMarchFlagSpec(cosmeticsLoadout?.marchFlagId);
+          drawMarchDestinationFlag({
+            ctx,
+            x: cm.targetPx.x,
+            y: cm.targetPx.y,
+            poleColor: flagSpec.poleColor,
+            clothPrimary: flagSpec.clothPrimary,
+            clothSecondary: flagSpec.clothSecondary,
+            trimColor: flagSpec.trimColor,
+            emblemText: flagSpec.emblemText,
+            nowMs,
+            opacity: zoomLod.routeAlpha * 0.96,
           });
         }
 
@@ -1065,7 +1098,12 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         // 저상형 v1.6.1 2×2 다이아몬드(폭 176px, 중심 hy, 남쪽 꼭짓점 hy+44px) 정중앙에 1:1 비율 정밀 착지 (486px→100%, 침범 0px)
         const drawSize = HEX_SIZE * 2 * 2.0 * LOW_PROFILE_FILL_RATIO;
         const homeAnchorY = hy + HEX_SIZE * 1.0;
-        const homeImg = getCachedHomeCastleSprite(me.buildings?.hall);
+        const cosmeticCastleUrl = cosmeticsLoadout?.castleSkinId
+          ? resolveCastleSkinAssetUrl(cosmeticsLoadout.castleSkinId, me.buildings?.hall ?? 1)
+          : null;
+        const homeImg =
+          (cosmeticCastleUrl ? getCachedPortrait(cosmeticCastleUrl) : null) ??
+          getCachedHomeCastleSprite(me.buildings?.hall);
         if (homeImg) {
           ctx.save();
           ctx.globalAlpha = zoomLod.propDetailAlpha;
@@ -1468,47 +1506,20 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       ctx.restore();
     }
 
-    // 23차 #6 · 24차 #8: 행군 먼지 & 발자국/말굽 이동 흔적 — 기본 줌에서 행군 방향이 바로 읽히도록 대비 보강 (줌아웃 시 자연 소멸!)
-    if (!isStrategic && zoomLod.unitSpriteAlpha > 0.15) {
+    // MOD-06: 행군선 가독성을 해치지 않는 절제된 발밑 흙먼지 2퍼프 (굵은 갈색 줄·점 도배 제거)
+    if (!isStrategic && zoomLod.unitSpriteAlpha > 0.2) {
       ctx.save();
       ctx.globalAlpha = zoomLod.unitSpriteAlpha;
       const ux = dxLine / lenLine;
       const uy = dyLine / lenLine;
-      // 방향성 먼지 꼬리 (부대 뒤쪽에서 퍼지는 황토빛 기류)
-      const tailLen = troopType === "CAVALRY" ? 28 : 20;
-      const dustGrad = ctx.createLinearGradient(
-        cm.curX - ux * 4,
-        unitGroundY - uy * 4,
-        cm.curX - ux * tailLen,
-        unitGroundY - uy * tailLen
-      );
-      dustGrad.addColorStop(0, "rgba(226, 206, 168, 0.54)");
-      dustGrad.addColorStop(1, "rgba(226, 206, 168, 0)");
-      ctx.strokeStyle = dustGrad;
-      ctx.lineWidth = troopType === "CAVALRY" ? 8.5 : 6.2;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(cm.curX - ux * 4, unitGroundY - 2);
-      ctx.lineTo(cm.curX - ux * tailLen, unitGroundY - uy * tailLen);
-      ctx.stroke();
-
-      for (let i = 1; i <= 5; i++) {
-        const tp = Math.max(0, cm.progress - i * 0.032);
-        const fx = originPx.x + dxLine * tp;
-        const fy = originPx.y + dyLine * tp;
-        const perpX = -uy * (i % 2 === 0 ? 3.2 : -3.2);
-        const perpY = ux * (i % 2 === 0 ? 3.2 : -3.2);
-        // 발자국 / 말굽 점 (방향성 명확하게)
-        ctx.fillStyle = `rgba(92, 68, 42, ${Math.max(0.18, 0.72 - i * 0.11).toFixed(2)})`;
+      for (let i = 1; i <= 2; i++) {
+        const puffP = (nowMs / 640 + i * 0.45) % 1;
+        const puffR = (troopType === "CAVALRY" ? 3.4 : 2.6) + puffP * 4.2;
+        const px = cm.curX - ux * (6 + puffP * 12);
+        const py = unitGroundY - uy * (4 + puffP * 7) - puffP * 3.5;
+        ctx.fillStyle = `rgba(228, 212, 178, ${((1 - puffP) * 0.34).toFixed(2)})`;
         ctx.beginPath();
-        ctx.ellipse(fx + perpX, fy + 10 + perpY, troopType === "CAVALRY" ? 3.0 : 2.2, 1.5, cm.angle, 0, Math.PI * 2);
-        ctx.fill();
-        // 흩날리는 모래먼지 퍼프
-        const puffP = (nowMs / 560 + i * 0.20) % 1;
-        const puffR = (troopType === "CAVALRY" ? 4.8 : 3.6) + puffP * 6.8;
-        ctx.fillStyle = `rgba(228, 212, 178, ${((1 - puffP) * 0.56).toFixed(2)})`;
-        ctx.beginPath();
-        ctx.arc(fx - ux * (puffP * 11), fy + 8 - puffP * 5.5, puffR, 0, Math.PI * 2);
+        ctx.arc(px, py, puffR, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();

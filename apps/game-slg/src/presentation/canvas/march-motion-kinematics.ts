@@ -89,12 +89,12 @@ export function computeCastleGatePoint(params: {
     return { x: cx, y: cy + hexSize * 0.48, isCastleGate: true };
   }
 
-  // 아이소메트릭 2:1 성문 둘레 반경 (지붕 바깥쪽 성문 아치 앞)
+  // 아이소메트릭 2:1 성문 둘레 반경 (인접 1~2칸 점령 시 목표 코앞으로 과도하게 밀리지 않도록 완만하게 클램프)
   const angle = Math.atan2(dy, dx);
-  const gateRx = hexSize * 1.05;
-  const gateRy = hexSize * 0.54;
-  // 목표가 성문 반경보다 가까우면 과도하게 넘치지 않도록 제한
-  const clampedScale = Math.min(1, (dist * 0.45) / Math.max(1, Math.hypot(Math.cos(angle) * gateRx, Math.sin(angle) * gateRy)));
+  const gateRx = hexSize * 0.78;
+  const gateRy = hexSize * 0.42;
+  const rawGateDist = Math.max(1, Math.hypot(Math.cos(angle) * gateRx, Math.sin(angle) * gateRy));
+  const clampedScale = Math.min(1, (dist * 0.24) / rawGateDist);
 
   return {
     x: cx + Math.cos(angle) * gateRx * clampedScale,

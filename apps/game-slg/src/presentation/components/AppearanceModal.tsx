@@ -1,34 +1,50 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  Castle,
   Check,
-  Crown,
   Flag,
   Flame,
-  Medal,
+  Navigation,
   Palette,
-  Scale,
   ShieldCheck,
   Sparkles,
-  Tent,
   X,
 } from "lucide-react";
 import {
-  clampSquadPowerToSeasonCap,
-  COMMANDER_SUBSCRIPTION_SPECS,
-  DEFEAT_BRAND_SKINS,
-  FORWARD_CAMP_SKINS,
-  KILL_STREAK_SKINS,
-  resolveRoleAndSubscriptionRankingMultiplier,
+  CASTLE_SKIN_CATALOG,
+  COSMETICS_CHANGE_EVENT,
+  equipKillStreakForAllSquads,
+  equipMarchLineForAllSquads,
+  KILL_STREAK_COSMETIC_CATALOG,
+  loadCosmeticsLoadoutFromStorage,
+  MARCH_FLAG_CATALOG,
+  MARCH_LINE_CATALOG,
+  resolveCastleSkinAssetUrl,
+  resolveKillStreakSpecForSlot,
+  resolveMarchFlagSpec,
+  resolveMarchLineSpecForSlot,
+  saveCosmeticsLoadoutToStorage,
+  type CastleSkinId,
+  type CosmeticCategoryId,
+  type KillStreakCosmeticId,
+  type MarchFlagSkinId,
+  type MarchLineSkinId,
+  type PlayerCosmeticsLoadout,
+} from "@/domain/services/cosmetics-catalog";
+import {
   SEASON1_FAIR_POWER_CAP,
-  SUBSCRIPTION_ROLE_OVERLAP_RULES,
   type CommanderSubscriptionTier,
   type DefeatBrandSkinId,
   type ForwardCampSkinId,
   type KillStreakSkinId,
 } from "@/domain/services/siege-convoy-and-limit.service";
 import { soundEngine } from "../assets/sound-engine";
+import {
+  drawAnimatedMarchArrowPath,
+  drawMarchDestinationFlag,
+} from "../canvas/live-battle-march-overlay";
 
 export type AppearanceModalTab = "SUBSCRIPTION" | "COSMETICS" | "LORD_STYLE";
 
@@ -40,43 +56,7 @@ export interface LordAppearancePrefs {
   readonly previewSubscriptionTier?: CommanderSubscriptionTier;
 }
 
-const STORAGE_KEY = "posmul_slg_appearance_v1";
-
-const CASTLE_SKINS: ReadonlyArray<{
-  readonly id: LordAppearancePrefs["castleSkin"];
-  readonly name: string;
-  readonly desc: string;
-  readonly previewBg: string;
-}> = [
-  { id: "CLASSIC", name: "중원 정통 석성", desc: "균형 잡힌 회석 성곽과 청동 기와", previewBg: "from-stone-700 to-stone-900" },
-  { id: "DONATION_GOLD", name: "황금 기부 성채", desc: "공익 성채 수성 영웅을 상징하는 황금 오라", previewBg: "from-amber-600 to-amber-950" },
-  { id: "IRON_FORTRESS", name: "흑철 배수진 요새", desc: "끝까지 관문을 지키는 강철 방어선 외형", previewBg: "from-slate-600 to-slate-950" },
-  { id: "JADE_CITADEL", name: "청룡 비취 궁성", desc: "우아한 비취빛 성루와 은빛 깃발", previewBg: "from-emerald-700 to-teal-950" },
-];
-
-const BANNERS: ReadonlyArray<{
-  readonly id: LordAppearancePrefs["bannerIcon"];
-  readonly label: string;
-  readonly src: string;
-}> = [
-  { id: "WEI", label: "위(魏) 깃발", src: "/assets/ui/factions/faction-wei.svg" },
-  { id: "SHU", label: "촉(蜀) 깃발", src: "/assets/ui/factions/faction-shu.svg" },
-  { id: "WU", label: "오(吳) 깃발", src: "/assets/ui/factions/faction-wu.svg" },
-  { id: "QUN", label: "군웅(群) 깃발", src: "/assets/ui/factions/faction-qun.svg" },
-  { id: "DONATION", label: "기부 성채 인장", src: "/assets/ui/system/badge-donation-city.svg" },
-];
-
-const TITLES = [
-  "중원 개척자",
-  "배수진의 수호자",
-  "천하 기부 영웅",
-  "명장 수집가",
-  "난세의 전략가",
-];
-
-const STREAK_LIST = Object.values(KILL_STREAK_SKINS);
-const CAMP_LIST = Object.values(FORWARD_CAMP_SKINS);
-const BRAND_LIST = Object.values(DEFEAT_BRAND_SKINS);
+type StudioTab = CosmeticCategoryId | "FAIR_CAP";
 
 interface AppearanceModalProps {
   readonly nickname: string;
@@ -89,665 +69,708 @@ interface AppearanceModalProps {
   readonly onClose: () => void;
 }
 
+function mapInitialTab(initialTab?: AppearanceModalTab): StudioTab {
+  if (initialTab === "SUBSCRIPTION") return "CASTLE_SKIN";
+  if (initialTab === "COSMETICS") return "KILL_STREAK";
+  return "CASTLE_SKIN";
+}
+
+function LiveCosmeticCanvasPreview({
+  category,
+  marchFlagId,
+  marchLineId,
+  killStreakId,
+}: {
+  readonly category: Exclude<CosmeticCategoryId, "CASTLE_SKIN">;
+  readonly marchFlagId: MarchFlagSkinId;
+  readonly marchLineId: MarchLineSkinId;
+  readonly killStreakId: KillStreakCosmeticId;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let rafId = 0;
+    const render = () => {
+      const nowMs = Date.now();
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // 통일된 월드맵 초원 배경 그리드
+      const bgGrad = ctx.createLinearGradient(0, 0, w, h);
+      bgGrad.addColorStop(0, "#3A4E31");
+      bgGrad.addColorStop(0.55, "#4E6138");
+      bgGrad.addColorStop(1, "#35442A");
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "rgba(255, 248, 220, 0.08)";
+      ctx.lineWidth = 1;
+      for (let gx = -h; gx < w + h; gx += 44) {
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx + h * 1.4, h);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(gx + h * 1.4, 0);
+        ctx.lineTo(gx, h);
+        ctx.stroke();
+      }
+
+      if (category === "MARCH_FLAG") {
+        const flagSpec = resolveMarchFlagSpec(marchFlagId);
+        // 중앙 깃발 줌인 프리뷰
+        ctx.save();
+        ctx.translate(w * 0.5, h * 0.6);
+        ctx.scale(2.4, 2.4);
+        drawMarchDestinationFlag({
+          ctx,
+          x: 0,
+          y: 0,
+          poleColor: flagSpec.poleColor,
+          clothPrimary: flagSpec.clothPrimary,
+          clothSecondary: flagSpec.clothSecondary,
+          trimColor: flagSpec.trimColor,
+          emblemText: flagSpec.emblemText,
+          nowMs,
+          opacity: 1,
+        });
+        ctx.restore();
+      } else if (category === "MARCH_LINE") {
+        const lineSpec = MARCH_LINE_CATALOG.find((c) => c.id === marchLineId) ?? MARCH_LINE_CATALOG[0]!;
+        const flagSpec = resolveMarchFlagSpec(marchFlagId);
+        const startX = w * 0.16;
+        const startY = h * 0.68;
+        const endX = w * 0.82;
+        const endY = h * 0.34;
+
+        drawAnimatedMarchArrowPath({
+          ctx,
+          x1: startX,
+          y1: startY,
+          x2: endX,
+          y2: endY,
+          strokeColor: lineSpec.strokeHex,
+          glowColor: lineSpec.glowHex,
+          chevronColor: lineSpec.chevronHex,
+          chevronSpacingPx: lineSpec.chevronSpacingPx,
+          lineWidth: 2.6 * lineSpec.lineWidthScale,
+          dashed: false,
+          nowMs,
+          speedDivisor: 18,
+          opacity: 0.96,
+          showTargetReticle: true,
+        });
+
+        drawMarchDestinationFlag({
+          ctx,
+          x: endX,
+          y: endY,
+          poleColor: flagSpec.poleColor,
+          clothPrimary: flagSpec.clothPrimary,
+          clothSecondary: flagSpec.clothSecondary,
+          trimColor: flagSpec.trimColor,
+          emblemText: flagSpec.emblemText,
+          nowMs,
+          opacity: 0.98,
+        });
+
+        // 출발 측 아군 부대 마커
+        ctx.fillStyle = "#1E3A5F";
+        ctx.strokeStyle = "#FDE68A";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(startX, startY, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#FFF7E2";
+        ctx.font = "900 10px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("군", startX, startY + 0.5);
+      } else {
+        const streakSpec =
+          KILL_STREAK_COSMETIC_CATALOG.find((c) => c.id === killStreakId) ??
+          KILL_STREAK_COSMETIC_CATALOG[0]!;
+        const cx = w * 0.5;
+        const cy = h * 0.54;
+        const pulse = 0.5 + 0.5 * Math.sin(nowMs / 260);
+
+        // 바닥 광휘 링
+        const auraGrad = ctx.createRadialGradient(cx, cy + 18, 6, cx, cy + 18, 72);
+        auraGrad.addColorStop(0, `${streakSpec.primaryHex}88`);
+        auraGrad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = auraGrad;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 18, 72 + pulse * 10, 30 + pulse * 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 연참 캘리그라피 배너
+        ctx.save();
+        ctx.font = "900 28px serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = streakSpec.secondaryHex;
+        ctx.strokeText(streakSpec.badgeTitle, cx, cy - 22);
+        ctx.fillStyle = streakSpec.glowHex;
+        ctx.fillText(streakSpec.badgeTitle, cx, cy - 22);
+
+        ctx.font = "800 12px sans-serif";
+        ctx.fillStyle = streakSpec.primaryHex;
+        ctx.fillText("🔥 5연참 · 천하무쌍", cx, cy + 6);
+
+        // 대사 말풍선
+        ctx.fillStyle = "rgba(15, 23, 36, 0.88)";
+        ctx.strokeStyle = `${streakSpec.primaryHex}99`;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(cx - 110, cy + 28, 220, 26, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#F8FAFC";
+        ctx.font = "700 11px sans-serif";
+        ctx.fillText(`"${streakSpec.calloutQuote}"`, cx, cy + 41.5);
+        ctx.restore();
+      }
+
+      rafId = window.requestAnimationFrame(render);
+    };
+    rafId = window.requestAnimationFrame(render);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [category, marchFlagId, marchLineId, killStreakId]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={520}
+      height={260}
+      className="h-full w-full rounded-[3px] border border-[#BDA06E]/35 object-cover"
+    />
+  );
+}
+
 /**
- * 72시간 3일천하 구독 등급(사단장/연대장/소대장)·공정 상한·치장 스킨 미리보기 통합 모달
- * - 결제 미연동 · 목록 & 미리보기 전용 (P2W 0% · 시즌 1 삼국지 정통 테마)
+ * MOD-06: 외형(치장) 통합 스튜디오 모달
+ * - 레퍼런스 3단 구조: 좌측 카테고리 탭 | 중앙 실시간 월드 프리뷰 + 하단 정보 | 우측 보유 카드 리스트
+ * - 기본(Default)을 충실히 기준점으로 두고, 그 위에 순수 치장(P2W 0%)을 통일감 있게 적용
  */
 export function AppearanceModal({
   nickname,
-  initialTab = "SUBSCRIPTION",
-  activeKillStreakSkin = "DEFAULT_FLAME",
-  activeDefeatBrandSkin = "FLAME_BRAND",
-  onSelectKillStreakSkin,
-  onSelectDefeatBrandSkin,
-  onLaunchBrandPreviewOnMap,
+  initialTab,
   onClose,
 }: AppearanceModalProps) {
-  const [tab, setTab] = useState<AppearanceModalTab>(initialTab);
-  const [prefs, setPrefs] = useState<LordAppearancePrefs>({
-    castleSkin: "CLASSIC",
-    bannerIcon: "DONATION",
-    title: "중원 개척자",
-    forwardCampSkin: "DEFAULT_CAMP",
-    previewSubscriptionTier: "NONE",
-  });
-  const [previewStreak, setPreviewStreak] = useState<KillStreakSkinId>(activeKillStreakSkin);
-  const [previewBrand, setPreviewBrand] = useState<DefeatBrandSkinId>(activeDefeatBrandSkin);
-  const [brandPreviewPlaying, setBrandPreviewPlaying] = useState<boolean>(false);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<StudioTab>(() => mapInitialTab(initialTab));
+  const [loadout, setLoadout] = useState<PlayerCosmeticsLoadout>(() => loadCosmeticsLoadoutFromStorage());
+  const [selectedSquadSlot, setSelectedSquadSlot] = useState<number>(1);
+  const [previewCastleId, setPreviewCastleId] = useState<CastleSkinId>(loadout.castleSkinId);
+  const [previewFlagId, setPreviewFlagId] = useState<MarchFlagSkinId>(loadout.marchFlagId);
+  const [previewLineId, setPreviewLineId] = useState<MarchLineSkinId>(
+    resolveMarchLineSpecForSlot(loadout, 1).id
+  );
+  const [previewStreakId, setPreviewStreakId] = useState<KillStreakCosmeticId>(
+    resolveKillStreakSpecForSlot(loadout, 1).id
+  );
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
-
-  useEffect(() => {
-    setPreviewStreak(activeKillStreakSkin);
-  }, [activeKillStreakSkin]);
-
-  useEffect(() => {
-    setPreviewBrand(activeDefeatBrandSkin);
-  }, [activeDefeatBrandSkin]);
-
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<LordAppearancePrefs>;
-        setPrefs((prev) => ({ ...prev, ...parsed }));
-      }
-    } catch {
-      // 기본값 유지
-    }
+    const sync = () => setLoadout(loadCosmeticsLoadoutFromStorage());
+    window.addEventListener(COSMETICS_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(COSMETICS_CHANGE_EVENT, sync);
   }, []);
 
+  useEffect(() => {
+    setPreviewLineId(resolveMarchLineSpecForSlot(loadout, selectedSquadSlot).id);
+    setPreviewStreakId(resolveKillStreakSpecForSlot(loadout, selectedSquadSlot).id);
+  }, [selectedSquadSlot, loadout]);
+
   const flashNotice = (msg: string) => {
-    setSavedNotice(msg);
-    window.setTimeout(() => setSavedNotice((cur) => (cur === msg ? null : cur)), 2000);
+    setNotice(msg);
+    window.setTimeout(() => setNotice((cur) => (cur === msg ? null : cur)), 1800);
   };
 
-  const updatePrefs = (patch: Partial<LordAppearancePrefs>, notice = "미리보기 적용 완료!") => {
+  const commitLoadout = (next: PlayerCosmeticsLoadout, msg: string) => {
     soundEngine.playClick();
-    setPrefs((prev) => {
-      const next = { ...prev, ...patch };
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-        window.dispatchEvent(new CustomEvent("posmul-slg-appearance-changed", { detail: next }));
-      } catch {
-        // 스토리지 제한 무시
-      }
-      return next;
-    });
-    flashNotice(notice);
+    const saved = saveCosmeticsLoadoutToStorage(next);
+    setLoadout(saved);
+    flashNotice(msg);
   };
 
-  const activeBanner = BANNERS.find((b) => b.id === prefs.bannerIcon) ?? BANNERS[0]!;
-  const activeSkin = CASTLE_SKINS.find((s) => s.id === prefs.castleSkin) ?? CASTLE_SKINS[0]!;
-  const activeCampSkin =
-    FORWARD_CAMP_SKINS[prefs.forwardCampSkin ?? "DEFAULT_CAMP"] ?? FORWARD_CAMP_SKINS.DEFAULT_CAMP;
-  const activeStreakSpec = KILL_STREAK_SKINS[previewStreak] ?? KILL_STREAK_SKINS.DEFAULT_FLAME;
-  const activeBrandSpec = DEFEAT_BRAND_SKINS[previewBrand] ?? DEFEAT_BRAND_SKINS.FLAME_BRAND;
-  const selectedTier: CommanderSubscriptionTier = prefs.previewSubscriptionTier ?? "NONE";
+  const activeCastleSpec =
+    CASTLE_SKIN_CATALOG.find((c) => c.id === previewCastleId) ?? CASTLE_SKIN_CATALOG[0]!;
+  const activeFlagSpec = resolveMarchFlagSpec(previewFlagId);
+  const activeLineSpec =
+    MARCH_LINE_CATALOG.find((c) => c.id === previewLineId) ?? MARCH_LINE_CATALOG[0]!;
+  const activeStreakSpec =
+    KILL_STREAK_COSMETIC_CATALOG.find((c) => c.id === previewStreakId) ??
+    KILL_STREAK_COSMETIC_CATALOG[0]!;
 
-  // 사단장 4성 대여 무장을 시뮬레이션해도 시즌 1 공정 상한(2★ · 병력 1,000 · Lv.30)으로 자동 클램프됨을 실증
-  const clampedDivisionDemo = clampSquadPowerToSeasonCap({
-    rawTroops: 1400,
-    rawGeneralLevel: 40,
-    rawTacticLevel: 8,
-    rawStars: 4,
-    subscriptionTier: "DIVISION",
-  });
-  const overlapCheck = resolveRoleAndSubscriptionRankingMultiplier({
-    roleId: "ENGINEER",
-    subscriptionTier: selectedTier === "NONE" ? "DIVISION" : selectedTier,
-  });
+  const equippedLineForSlot = resolveMarchLineSpecForSlot(loadout, selectedSquadSlot).id;
+  const equippedStreakForSlot = resolveKillStreakSpecForSlot(loadout, selectedSquadSlot).id;
+
+  const isCurrentEquipped =
+    activeTab === "CASTLE_SKIN"
+      ? loadout.castleSkinId === previewCastleId
+      : activeTab === "MARCH_FLAG"
+        ? loadout.marchFlagId === previewFlagId
+        : activeTab === "MARCH_LINE"
+          ? equippedLineForSlot === previewLineId
+          : activeTab === "KILL_STREAK"
+            ? equippedStreakForSlot === previewStreakId
+            : false;
+
+  const handleEquipCurrent = () => {
+    if (activeTab === "CASTLE_SKIN") {
+      commitLoadout({ ...loadout, castleSkinId: previewCastleId }, `주성 외형 [${activeCastleSpec.name}] 적용!`);
+    } else if (activeTab === "MARCH_FLAG") {
+      commitLoadout({ ...loadout, marchFlagId: previewFlagId }, `행군 깃발 [${activeFlagSpec.name}] 적용!`);
+    } else if (activeTab === "MARCH_LINE") {
+      commitLoadout(
+        {
+          ...loadout,
+          bySquadSlot: {
+            ...loadout.bySquadSlot,
+            [selectedSquadSlot]: { ...loadout.bySquadSlot[selectedSquadSlot], marchLineId: previewLineId },
+          },
+        },
+        `부대 ${selectedSquadSlot} 행군선 [${activeLineSpec.name}] 적용!`
+      );
+    } else if (activeTab === "KILL_STREAK") {
+      commitLoadout(
+        {
+          ...loadout,
+          bySquadSlot: {
+            ...loadout.bySquadSlot,
+            [selectedSquadSlot]: { ...loadout.bySquadSlot[selectedSquadSlot], killStreakId: previewStreakId },
+          },
+        },
+        `부대 ${selectedSquadSlot} 연참 외형 [${activeStreakSpec.name}] 적용!`
+      );
+    }
+  };
+
+  const handleEquipAllSquads = () => {
+    if (activeTab === "MARCH_LINE") {
+      commitLoadout(
+        equipMarchLineForAllSquads(loadout, previewLineId),
+        `전 부대 행군선 [${activeLineSpec.name}] 일괄 장착!`
+      );
+    } else if (activeTab === "KILL_STREAK") {
+      commitLoadout(
+        equipKillStreakForAllSquads(loadout, previewStreakId),
+        `전 부대 연참 외형 [${activeStreakSpec.name}] 일괄 장착!`
+      );
+    }
+  };
+
+  const navItems: ReadonlyArray<{
+    readonly id: StudioTab;
+    readonly label: string;
+    readonly icon: typeof Castle;
+  }> = [
+    { id: "CASTLE_SKIN", label: "주성 외형", icon: Castle },
+    { id: "MARCH_FLAG", label: "행군 깃발", icon: Flag },
+    { id: "MARCH_LINE", label: "행군선", icon: Navigation },
+    { id: "KILL_STREAK", label: "연참 외형", icon: Flame },
+    { id: "FAIR_CAP", label: "공정 상한", icon: ShieldCheck },
+  ];
+
+  const currentSpec =
+    activeTab === "CASTLE_SKIN"
+      ? activeCastleSpec
+      : activeTab === "MARCH_FLAG"
+        ? activeFlagSpec
+        : activeTab === "MARCH_LINE"
+          ? activeLineSpec
+          : activeStreakSpec;
+
+  const isSquadScoped = activeTab === "MARCH_LINE" || activeTab === "KILL_STREAK";
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-2.5 backdrop-blur-md">
-      <div className="slg-frame slg-modal-shell flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-[4px] border-2 border-[#D4AF37]/80 bg-[#101620]/98">
-        {/* 수묵 황실 의상각 키아트 헤더 */}
-        <div
-          className="relative overflow-hidden border-b border-[#BDA06E]/45 bg-[#121822] px-4 py-3"
-          style={{
-            backgroundImage: "url('/assets/scenes/appearance-pavilion-bg.jpg')",
-            backgroundSize: "cover",
-            backgroundPosition: "center 52%",
-          }}
-        >
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B101A]/54 via-[#121926]/16 to-[#1B1510]/46" />
-          <div className="relative z-10 flex items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-              <Palette className="h-4 w-4 shrink-0 text-[#F0D395] drop-shadow" />
-              <h2 className="text-sm font-black tracking-wide text-[#FFF7E2] drop-shadow">
-                구독 등급 · 공정 상한 &amp; 치장 스킨 미리보기
-              </h2>
-              <span className="rounded border border-[#DFC186]/60 bg-[#241E14]/85 px-2 py-0.5 text-[10px] font-black text-[#F0D395]">
-                {activeSkin.name} · 「{prefs.title}」
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-2 backdrop-blur-md">
+      <div className="slg-frame slg-modal-shell flex h-[86vh] max-h-[680px] w-full max-w-5xl flex-col overflow-hidden rounded-[4px] border-2 border-[#D4AF37]/80 bg-[#101620]/98">
+        {/* 상단 헤더 */}
+        <div className="flex items-center justify-between border-b border-[#BDA06E]/45 bg-gradient-to-r from-[#1A202C] via-[#171D28] to-[#1D1812] px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <Palette className="h-4 w-4 text-[#F0D395]" />
+            <h2 className="text-sm font-black tracking-wide text-[#FFF7E2]">외형</h2>
+            <span className="rounded border border-[#DFC186]/50 bg-[#241E14]/85 px-2 py-0.5 text-[10px] font-bold text-[#F0D395]">
+              {nickname}
+            </span>
+            <span className="rounded border border-emerald-400/50 bg-emerald-950/75 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+              P2W 0% · 순수 치장
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {notice && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/95 px-2.5 py-0.5 text-[10.5px] font-bold text-white shadow">
+                <Check className="h-3 w-3" /> {notice}
               </span>
-              <span className="rounded border border-emerald-400/55 bg-emerald-950/80 px-2 py-0.5 text-[10px] font-black text-emerald-200">
-                P2W 0% · 미리보기 전용
-              </span>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              {savedNotice && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/95 px-2.5 py-0.5 text-[10.5px] font-bold text-white shadow">
-                  <Check className="h-3 w-3" /> {savedNotice}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={onClose}
-                className="shrink-0 rounded border border-[#BDA06E]/40 bg-black/45 p-1 text-[#E6CFA0] backdrop-blur-sm hover:bg-slate-800 hover:text-white"
-                aria-label="닫기"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded border border-[#BDA06E]/40 bg-black/45 p-1 text-[#E6CFA0] hover:bg-slate-800 hover:text-white"
+              aria-label="닫기"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         </div>
 
-        {/* 탭 바 */}
-        <div className="flex flex-wrap gap-1.5 border-b border-slate-700/70 bg-[#141B26] px-4 py-2">
-          {(
-            [
-              { id: "SUBSCRIPTION", label: "구독 등급 & 공정 상한", icon: ShieldCheck },
-              { id: "COSMETICS", label: "연참 · 막사 · 낙인 스킨 미리보기", icon: Flame },
-              { id: "LORD_STYLE", label: "주성 외형 · 깃발 · 칭호", icon: Crown },
-            ] as const
-          ).map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setTab(item.id);
-                }}
-                className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-black transition ${
-                  tab === item.id
-                    ? "tactics-btn-gold"
-                    : "border border-slate-600/60 bg-slate-900/75 text-slate-300 hover:text-white"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* 3단 본문 (좌측 탭 | 중앙 라이브 프리뷰 | 우측 아이템 리스트) */}
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {/* 좌측 카테고리 네비게이션 */}
+          <aside className="flex w-[124px] shrink-0 flex-col border-r border-[#BDA06E]/30 bg-[#0D131C]/95 p-2 sm:w-[144px]">
+            <div className="space-y-1">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setActiveTab(item.id);
+                    }}
+                    className={`flex w-full items-center gap-2 rounded-[3px] px-2.5 py-2 text-left text-[11.5px] font-black transition ${
+                      active
+                        ? "border border-[#E7C67E]/85 bg-gradient-to-r from-[#8A6D3B]/90 to-[#5E4724]/80 text-[#FFF8E4] shadow"
+                        : "border border-transparent text-slate-300 hover:bg-slate-800/70 hover:text-white"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-        {/* 본문 */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-4 text-slate-100">
-          {/* 탭 1: 구독 등급(사단장/연대장/소대장) & 시즌 공정 전력 상한 & 역할 우대 중복 규칙 */}
-          {tab === "SUBSCRIPTION" && (
-            <>
-              {/* B-4: 시즌 1 공정 전력 상한 명시 박스 */}
-              <div className="rounded-[4px] border-2 border-amber-400/55 bg-gradient-to-r from-[#241D11] via-[#171E2A] to-[#122026] p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-1.5 text-xs font-black text-[#FEF08A]">
-                    <Scale className="h-4 w-4 text-amber-300" />
-                    시즌 1 공정 전력 상한 (구독 대여 무장 포함 예외 없이 동일 적용)
-                  </h3>
-                  <span className="rounded bg-amber-400 px-2 py-0.5 font-mono text-[10px] font-black text-slate-950">
-                    구독 전력 우위 상한 +0%
-                  </span>
+            <div className="mt-auto rounded border border-slate-700/60 bg-slate-900/60 p-2 text-[9.5px] leading-relaxed text-slate-400">
+              <div className="font-bold text-amber-200/90">2차 확장 예정</div>
+              <div>행군 이펙트 · 진법 외형 · 문양 · 이모티콘</div>
+            </div>
+          </aside>
+
+          {/* 중앙 + 우측 */}
+          {activeTab === "FAIR_CAP" ? (
+            <div className="flex-1 overflow-y-auto p-4 text-xs text-slate-200">
+              <div className="rounded border border-emerald-500/40 bg-emerald-950/25 p-4">
+                <div className="flex items-center gap-2 text-sm font-black text-emerald-200">
+                  <ShieldCheck className="h-4 w-4" /> PosMul SLG 공정 상한 &amp; P2W 0% 헌장
                 </div>
-                <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  <div className="rounded border border-slate-700/80 bg-slate-950/75 px-2.5 py-2 text-center">
-                    <p className="text-[10px] text-slate-400">부대 최대 병력</p>
-                    <p className="font-mono text-sm font-black text-white">
-                      {SEASON1_FAIR_POWER_CAP.maxSquadTroops.toLocaleString()}명
-                    </p>
-                  </div>
-                  <div className="rounded border border-slate-700/80 bg-slate-950/75 px-2.5 py-2 text-center">
-                    <p className="text-[10px] text-slate-400">무장 레벨 상한</p>
-                    <p className="font-mono text-sm font-black text-white">
-                      Lv.{SEASON1_FAIR_POWER_CAP.maxGeneralLevel}
-                    </p>
-                  </div>
-                  <div className="rounded border border-slate-700/80 bg-slate-950/75 px-2.5 py-2 text-center">
-                    <p className="text-[10px] text-slate-400">전법 레벨 상한</p>
-                    <p className="font-mono text-sm font-black text-white">
-                      Lv.{SEASON1_FAIR_POWER_CAP.maxTacticLevel}
-                    </p>
-                  </div>
-                  <div className="rounded border border-slate-700/80 bg-slate-950/75 px-2.5 py-2 text-center">
-                    <p className="text-[10px] text-slate-400">실전 초월 상한</p>
-                    <p className="font-mono text-sm font-black text-amber-300">
-                      최대 {SEASON1_FAIR_POWER_CAP.maxEffectiveStars}★
-                    </p>
-                  </div>
-                  <div className="rounded border border-slate-700/80 bg-slate-950/75 px-2.5 py-2 text-center">
-                    <p className="text-[10px] text-slate-400">부대 통솔 상한</p>
-                    <p className="font-mono text-sm font-black text-emerald-300">
-                      {SEASON1_FAIR_POWER_CAP.maxSquadCost}코스트
-                    </p>
-                  </div>
-                </div>
-                <p className="mt-2 text-[10.5px] text-amber-100/90">
-                  예시 자동 보정: 사단장 4성 대여 무장(가정: 병력 1,400 · Lv.40 · 4★) 출전 시에도 시즌 1 전장에서는{" "}
-                  <strong className="text-[#FEF08A]">
-                    병력 {clampedDivisionDemo.effectiveTroops.toLocaleString()}명 · Lv.{clampedDivisionDemo.effectiveGeneralLevel} · 전법 Lv.{clampedDivisionDemo.effectiveTacticLevel} · {clampedDivisionDemo.effectiveStars}★
-                  </strong>
-                  로 자동 클램프됩니다.
+                <p className="mt-2 leading-relaxed text-slate-300">
+                  모든 외형(주성·행군 깃발·행군선·연참 배너)은 전투력·자원·행군 속도에 0%의 영향만 미칩니다.
+                  기본 외형을 가장 깔끔하고 통일감 있게 유지한 위에서 개성을 표현할 수 있습니다.
                 </p>
-              </div>
-
-              {/* B-3: 사단장 / 연대장 / 소대장 구독 혜택 카드 (결제 미연동) */}
-              <div>
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-black text-[#F0D395]">
-                    지휘관 구독 등급 안내 (사단장 · 연대장 · 소대장 — 치장 과금 중심 · 결제 미연동)
-                  </h3>
-                  <span className="text-[10px] text-slate-400">
-                    ※ 장비 미제공 · PMC 직접 지급 0건 · 세후 순이익(EAT)만 기부 풀·MoneyWave 분배
-                  </span>
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className="rounded border border-slate-700/70 bg-slate-900/80 p-2.5">
+                    <div className="text-[10px] text-slate-400">시즌 1 부대 병력 상한</div>
+                    <div className="mt-0.5 font-mono text-sm font-black text-amber-200">
+                      {SEASON1_FAIR_POWER_CAP.maxSquadTroops.toLocaleString()}명/장수
+                    </div>
+                  </div>
+                  <div className="rounded border border-slate-700/70 bg-slate-900/80 p-2.5">
+                    <div className="text-[10px] text-slate-400">무장 레벨 상한</div>
+                    <div className="mt-0.5 font-mono text-sm font-black text-amber-200">
+                      Lv.{SEASON1_FAIR_POWER_CAP.maxGeneralLevel}
+                    </div>
+                  </div>
+                  <div className="rounded border border-slate-700/70 bg-slate-900/80 p-2.5">
+                    <div className="text-[10px] text-slate-400">전법 레벨 상한</div>
+                    <div className="mt-0.5 font-mono text-sm font-black text-amber-200">
+                      Lv.{SEASON1_FAIR_POWER_CAP.maxTacticLevel}
+                    </div>
+                  </div>
+                  <div className="rounded border border-slate-700/70 bg-slate-900/80 p-2.5">
+                    <div className="text-[10px] text-slate-400">치장 전투 보너스</div>
+                    <div className="mt-0.5 font-mono text-sm font-black text-emerald-300">0% (순수 외형)</div>
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
-                  {COMMANDER_SUBSCRIPTION_SPECS.map((tier) => {
-                    const isPreviewSelected = selectedTier === tier.tier;
-                    return (
+              </div>
+            </div>
+          ) : (
+            <div className="flex min-w-0 flex-1 flex-col sm:flex-row">
+              {/* 중앙 라이브 프리뷰 스테이지 */}
+              <div className="relative flex min-h-[260px] flex-1 flex-col justify-between overflow-hidden bg-[#151D26] p-3">
+                <div className="relative flex flex-1 items-center justify-center overflow-hidden rounded-[3px] border border-[#BDA06E]/35 bg-gradient-to-b from-[#2A3928] via-[#3A4D31] to-[#232F21]">
+                  {activeTab === "CASTLE_SKIN" ? (
+                    <div className="relative flex h-full w-full flex-col items-center justify-center p-4">
                       <div
-                        key={tier.tier}
-                        className={`flex flex-col justify-between rounded-[4px] border p-3.5 ${
-                          isPreviewSelected
-                            ? "border-[#FACC15] bg-amber-950/30 shadow-[0_0_24px_rgba(250,204,21,0.16)]"
-                            : "border-[#BDA06E]/45 bg-[#151C26]"
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="font-serif text-base font-black text-[#FEF08A]">
-                              {tier.title}
-                            </span>
-                            <span className="rounded border border-slate-600 bg-slate-900 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-slate-300">
-                              Star {tier.requiredStars.toLocaleString()}
-                            </span>
-                          </div>
-                          <p className="mt-1 font-mono text-[11px] font-bold text-sky-300">
-                            {tier.monthlyPriceLabel}
-                          </p>
-                          <div className="mt-2.5 space-y-1.5 text-[10.5px]">
-                            <p className="rounded border border-slate-700/70 bg-slate-900/75 px-2 py-1.5 text-slate-100">
-                              🎖️ <strong>대여 구성:</strong> {tier.rentalSummary}
-                            </p>
-                            <p className="rounded border border-emerald-500/35 bg-emerald-950/30 px-2 py-1.5 text-emerald-200">
-                              ✨ <strong>치장 혜택:</strong> {tier.cosmeticPerks}
-                            </p>
-                            <p className="rounded border border-amber-400/40 bg-amber-950/35 px-2 py-1.5 font-bold text-amber-200">
-                              ⚖️ <strong>공정 상한:</strong> {tier.fairCapNotice}
-                            </p>
-                            <p className="text-[10px] text-slate-400">• {tier.permanentUpgradeNote}</p>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updatePrefs(
-                              { previewSubscriptionTier: tier.tier },
-                              `${tier.title} 혜택 미리보기 선택 (결제 미연동)`
-                            )
-                          }
-                          className={`mt-3 w-full rounded-[3px] py-1.5 text-[11px] font-black transition ${
-                            isPreviewSelected
-                              ? "tactics-btn-gold"
-                              : "border border-slate-600 bg-slate-900 text-slate-200 hover:border-amber-400"
-                          }`}
-                        >
-                          {isPreviewSelected ? `✓ ${tier.title} 미리보기 중` : `${tier.title} 구성 미리보기 (결제 없음)`}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* B-5: 무과금 역할 우대(공병·운송 ×1.5)와 구독 혜택 중복 시 규칙 명시 */}
-              <div className="rounded-[4px] border border-emerald-400/50 bg-emerald-950/25 p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="flex items-center gap-1.5 text-xs font-black text-emerald-200">
-                    <Medal className="h-4 w-4 text-emerald-300" />
-                    무과금 역할 우대(공병·운송 ×1.5) × 구독 혜택 중복 시 규칙
-                  </h4>
-                  <span className="rounded border border-emerald-400/60 bg-emerald-900/70 px-2 py-0.5 font-mono text-[10px] font-black text-emerald-100">
-                    최종 배율 상한 ×{overlapCheck.finalMultiplier.toFixed(1)} (구독 추가 +{overlapCheck.subscriptionBonusMultiplier}%)
-                  </span>
-                </div>
-                <ul className="mt-2 space-y-1.5 text-[11px] text-slate-200">
-                  {SUBSCRIPTION_ROLE_OVERLAP_RULES.map((rule, idx) => (
-                    <li key={rule} className="flex items-start gap-2">
-                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/25 font-mono text-[9.5px] font-black text-emerald-200">
-                        {idx + 1}
+                        className="pointer-events-none absolute h-40 w-64 rounded-full blur-2xl"
+                        style={{ backgroundColor: `${activeCastleSpec.accentHex}28` }}
+                      />
+                      <img
+                        src={resolveCastleSkinAssetUrl(activeCastleSpec.id, 1)}
+                        alt={activeCastleSpec.name}
+                        className="relative z-10 max-h-[220px] w-auto object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.65)]"
+                      />
+                      <span className="relative z-10 mt-2 rounded border border-[#D4AF37]/60 bg-[#121822]/85 px-2.5 py-0.5 text-[10.5px] font-black text-[#FEF08A]">
+                        👑 {nickname} · {activeCastleSpec.name}
                       </span>
-                      <span className="leading-snug">{rule}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </>
-          )}
-
-          {/* 탭 2: 치장 과금 목록 & 미리보기 (연참·천하무쌍 / 전방 막사 / 패배 낙인 — 결제 미연동) */}
-          {tab === "COSMETICS" && (
-            <>
-              <div className="rounded border border-sky-400/45 bg-sky-950/35 px-3 py-2 text-[11px] text-sky-100">
-                🎨 <strong>치장 과금 중심 (P2W 0% · 결제 미연동):</strong> 아래 모든 연참·천하무쌍, 전방 막사, 패배 낙인 스킨은
-                전투력·병력·회복속도 변화가 전혀 없는 순수 시각 치장이며 현재 <strong>목록 열람 및 미리보기 적용</strong>만 제공됩니다.
-              </div>
-
-              {/* C-6: 연참·천하무쌍 테마 스킨 라이브 미리보기 스테이지 + 목록 */}
-              <div className="space-y-2.5 rounded-[4px] border border-[#BDA06E]/45 bg-[#151C27] p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-1.5 text-xs font-black text-[#FEF08A]">
-                    <Flame className="h-4 w-4 text-orange-400" />
-                    1. 연참 · 천하무쌍 테마 스킨 (삼국지 정통 5종)
-                  </h3>
-                  <span className="text-[10px] text-slate-400">클릭 시 아래 라이브 미리보기 &amp; 전장 연출에 즉시 반영</span>
+                    </div>
+                  ) : (
+                    <LiveCosmeticCanvasPreview
+                      category={activeTab}
+                      marchFlagId={previewFlagId}
+                      marchLineId={previewLineId}
+                      killStreakId={previewStreakId}
+                    />
+                  )}
                 </div>
 
-                {/* 라이브 미리보기 박스 */}
-                <div
-                  className="relative overflow-hidden rounded-[4px] border-2 px-4 py-4 text-center"
-                  style={{
-                    borderColor: activeStreakSpec.primaryColor,
-                    background: `radial-gradient(circle at center, ${activeStreakSpec.glowColor.replace(/0\.\d+\)/, "0.28)")}, #0E131B 75%)`,
-                  }}
-                >
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-black"
-                    style={{
-                      borderColor: activeStreakSpec.primaryColor,
-                      color: activeStreakSpec.secondaryColor,
-                      backgroundColor: "rgba(15,23,42,0.75)",
-                    }}
-                  >
-                    {activeStreakSpec.emblemText} 미리보기 · {activeStreakSpec.label} ({activeStreakSpec.tierLabel})
-                  </span>
-                  <p
-                    className="mt-2 font-serif text-3xl font-black tracking-[0.2em]"
-                    style={{
-                      color: activeStreakSpec.secondaryColor,
-                      textShadow: `0 0 22px ${activeStreakSpec.glowColor}`,
-                    }}
-                  >
-                    천하무쌍 · 10연참
-                  </p>
-                  <p className="mt-1.5 inline-block rounded-md border border-white/20 bg-black/60 px-3 py-1 text-xs font-bold text-white">
-                    “{activeStreakSpec.defaultTaunt}” — {nickname}
-                  </p>
-                </div>
+                {/* 중앙 하단 상세 정보 바 */}
+                <div className="mt-2.5 rounded-[3px] border border-[#BDA06E]/40 bg-[#0D131B]/95 px-3.5 py-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-black text-[#FFF7E2]">{currentSpec.name}</span>
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
+                        {currentSpec.isDefault ? "기본 외형" : "치장 외형"}
+                      </span>
+                      <span className="text-[10px] text-slate-400">{currentSpec.acquireLabel}</span>
+                    </div>
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {STREAK_LIST.map((s) => {
-                    const active = previewStreak === s.id;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playClick();
-                          setPreviewStreak(s.id);
-                          onSelectKillStreakSkin?.(s.id);
-                          flashNotice(`${s.label} 미리보기 적용`);
-                        }}
-                        className={`rounded border p-2.5 text-left transition ${
-                          active
-                            ? "border-[#FACC15] bg-amber-950/35"
-                            : "border-slate-700/80 bg-[#1A222E] hover:border-slate-500"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-black text-white">
-                            {s.emblemText} {s.label}
-                          </span>
-                          <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
-                            {s.tierLabel}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-[10px] text-slate-300">도발: “{s.defaultTaunt}”</p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* C-7: 전방 막사 스킨 목록 (4종) */}
-              <div className="space-y-2.5 rounded-[4px] border border-[#BDA06E]/45 bg-[#151C27] p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-1.5 text-xs font-black text-[#FEF08A]">
-                    <Tent className="h-4 w-4 text-amber-300" />
-                    2. 전방 막사 스킨 목록 (4종 · 회복 분당 30 동일 · 치장 전용)
-                  </h3>
-                  <span className="rounded bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                    현재 미리보기: {activeCampSkin.icon} {activeCampSkin.label}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {CAMP_LIST.map((camp) => {
-                    const active = (prefs.forwardCampSkin ?? "DEFAULT_CAMP") === camp.id;
-                    return (
-                      <button
-                        key={camp.id}
-                        type="button"
-                        onClick={() =>
-                          updatePrefs({ forwardCampSkin: camp.id }, `${camp.label} 미리보기 적용`)
-                        }
-                        className={`flex items-center gap-3 rounded border p-2.5 text-left transition ${
-                          active
-                            ? "border-[#FACC15] bg-amber-950/30"
-                            : "border-slate-700/80 bg-[#1A222E] hover:border-slate-500"
-                        }`}
-                      >
-                        <div
-                          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded border border-white/20 bg-gradient-to-br ${camp.previewGradient} text-xl`}
+                    {isSquadScoped && (
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          aria-label="부대 선택"
+                          value={selectedSquadSlot}
+                          onChange={(e) => setSelectedSquadSlot(Number(e.target.value))}
+                          className="rounded border border-[#BDA06E]/55 bg-[#192230] px-2 py-1 text-[11px] font-bold text-[#F8E7BF]"
                         >
-                          {camp.icon}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-1">
-                            <p className="text-xs font-black text-white">{camp.label}</p>
-                            <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
-                              {camp.tierLabel}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 text-[10px] leading-snug text-slate-300">
-                            {camp.description}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* C-7 & B-7: 패배 낙인 스킨 목록 (5종) + 전용 미리보기 실행 버튼 */}
-              <div className="space-y-2.5 rounded-[4px] border border-[#BDA06E]/45 bg-[#151C27] p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-1.5 text-xs font-black text-[#FEF08A]">
-                    <Sparkles className="h-4 w-4 text-rose-300" />
-                    3. 산개 퇴각 패배 낙인 스킨 목록 (5종 · 치장 전용)
-                  </h3>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playSwordClash();
-                        setBrandPreviewPlaying(true);
-                        flashNotice(`${activeBrandSpec.label} 산개 퇴각 미리보기 재생!`);
-                        window.setTimeout(() => setBrandPreviewPlaying(false), 3200);
-                      }}
-                      className="tactics-btn-gold rounded px-2.5 py-1 text-[10.5px] font-black"
-                    >
-                      👁️ 패배 낙인 미리보기 실행
-                    </button>
-                    {onLaunchBrandPreviewOnMap && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playWarDrum();
-                          onSelectDefeatBrandSkin?.(previewBrand);
-                          onClose();
-                          onLaunchBrandPreviewOnMap();
-                        }}
-                        className="rounded border border-rose-400/65 bg-rose-950/70 px-2.5 py-1 text-[10.5px] font-black text-rose-200 hover:bg-rose-900/80"
-                      >
-                        🗺️ 전장 산개 연출로 바로 보기
-                      </button>
+                          {[1, 2, 3, 4, 5].map((slot) => (
+                            <option key={slot} value={slot}>
+                              부대 {slot}
+                            </option>
+                          ))}
+                        </select>
+                        {isCurrentEquipped && (
+                          <span className="rounded border border-emerald-400/55 bg-emerald-950/75 px-2 py-1 text-[10px] font-black text-emerald-200">
+                            장착 중
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-300">{currentSpec.desc}</p>
+                </div>
+              </div>
+
+              {/* 우측 아이템 카드 리스트 + 장착 CTA */}
+              <div className="flex w-full shrink-0 flex-col border-t border-[#BDA06E]/30 bg-[#111722]/98 p-3 sm:w-[244px] sm:border-l sm:border-t-0">
+                <div className="mb-2 flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-slate-300">보유 외형</span>
+                  <span className="font-mono font-bold text-amber-200">
+                    획득 완료{" "}
+                    {activeTab === "CASTLE_SKIN"
+                      ? `${CASTLE_SKIN_CATALOG.length}/${CASTLE_SKIN_CATALOG.length}`
+                      : activeTab === "MARCH_FLAG"
+                        ? `${MARCH_FLAG_CATALOG.length}/${MARCH_FLAG_CATALOG.length}`
+                        : activeTab === "MARCH_LINE"
+                          ? `${MARCH_LINE_CATALOG.length}/${MARCH_LINE_CATALOG.length}`
+                          : `${KILL_STREAK_COSMETIC_CATALOG.length}/${KILL_STREAK_COSMETIC_CATALOG.length}`}
+                  </span>
                 </div>
 
-                {/* B-7: 패배 낙인 산개 퇴각 라이브 미리보기 스테이지 */}
-                <div
-                  className="rounded-[4px] border px-3.5 py-3"
-                  style={{
-                    borderColor: activeBrandSpec.color,
-                    background: "linear-gradient(135deg, rgba(18,24,36,0.96), rgba(32,16,24,0.88))",
-                  }}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-slate-200">
-                      선택 낙인:{" "}
-                      <strong style={{ color: activeBrandSpec.color }}>
-                        {activeBrandSpec.icon} {activeBrandSpec.label}
-                      </strong>{" "}
-                      ({activeBrandSpec.tagText})
-                    </span>
-                    <span className="font-mono text-[10px] text-slate-400">
-                      {brandPreviewPlaying ? "⚡ 360° 막사 산개 퇴각 재생 중..." : "미리보기 대기 중 (버튼 클릭 시 재생)"}
-                    </span>
-                  </div>
-                  <div className="mt-2 grid grid-cols-3 gap-2 text-center text-[10px]">
-                    {["↖ 북서 막사 귀환", "↑ 중앙 교전 격파", "↗ 북동 막사 귀환"].map((dir, i) => (
-                      <div
-                        key={dir}
-                        className={`rounded border px-2 py-2 transition-all duration-500 ${
-                          brandPreviewPlaying
-                            ? i === 1
-                              ? "scale-105 border-amber-300 bg-amber-950/55"
-                              : "translate-y-[-3px] border-rose-400/80 bg-rose-950/45"
-                            : "border-slate-700/70 bg-slate-900/60"
-                        }`}
-                      >
-                        <p className="font-black" style={{ color: activeBrandSpec.color }}>
-                          {activeBrandSpec.icon} {activeBrandSpec.tagText}
-                        </p>
-                        <p className="mt-0.5 text-[9.5px] text-slate-300">{dir}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <div className="flex-1 space-y-2 overflow-y-auto pr-0.5">
+                  {activeTab === "CASTLE_SKIN" &&
+                    CASTLE_SKIN_CATALOG.map((item) => {
+                      const selected = previewCastleId === item.id;
+                      const equipped = loadout.castleSkinId === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            setPreviewCastleId(item.id);
+                          }}
+                          className={`relative flex w-full items-center gap-2.5 rounded-[3px] border p-2 text-left transition ${
+                            selected
+                              ? "border-[#F0D395] bg-[#262015]"
+                              : "border-slate-700/80 bg-[#161E2B] hover:border-slate-500"
+                          }`}
+                        >
+                          <img
+                            src={item.assetUrl}
+                            alt={item.name}
+                            className="h-12 w-12 shrink-0 rounded border border-slate-700/70 bg-slate-900/80 object-contain p-0.5"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-black text-[#FFF7E2]">{item.name}</div>
+                            <div className="mt-0.5 text-[10px] text-slate-400">
+                              {item.isDefault ? "기본" : "치장"}
+                            </div>
+                          </div>
+                          {equipped && (
+                            <span className="rounded bg-emerald-700/90 px-1.5 py-0.5 text-[9.5px] font-black text-white">
+                              사용 중
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {BRAND_LIST.map((b) => {
-                    const active = previewBrand === b.id;
-                    return (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playClick();
-                          setPreviewBrand(b.id);
-                          onSelectDefeatBrandSkin?.(b.id);
-                          setBrandPreviewPlaying(true);
-                          window.setTimeout(() => setBrandPreviewPlaying(false), 2600);
-                          flashNotice(`${b.label} 미리보기 적용`);
-                        }}
-                        className={`rounded border p-2.5 text-left transition ${
-                          active
-                            ? "border-[#FACC15] bg-amber-950/35"
-                            : "border-slate-700/80 bg-[#1A222E] hover:border-slate-500"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-black text-white">
-                            {b.icon} {b.label}
-                          </span>
-                          <span
-                            className="rounded px-1.5 py-0.5 text-[9px] font-black"
-                            style={{ color: b.color, backgroundColor: "rgba(15,23,42,0.9)" }}
+                  {activeTab === "MARCH_FLAG" &&
+                    MARCH_FLAG_CATALOG.map((item) => {
+                      const selected = previewFlagId === item.id;
+                      const equipped = loadout.marchFlagId === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            setPreviewFlagId(item.id);
+                          }}
+                          className={`relative flex w-full items-center gap-2.5 rounded-[3px] border p-2 text-left transition ${
+                            selected
+                              ? "border-[#F0D395] bg-[#262015]"
+                              : "border-slate-700/80 bg-[#161E2B] hover:border-slate-500"
+                          }`}
+                        >
+                          <div
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded border text-sm font-black shadow-inner"
+                            style={{
+                              background: `linear-gradient(135deg, ${item.clothPrimary}, ${item.clothSecondary})`,
+                              borderColor: item.trimColor,
+                              color: item.trimColor,
+                            }}
                           >
-                            {b.tagText}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-[10px] leading-snug text-slate-300">{b.description}</p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </>
-          )}
+                            {item.emblemText}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-black text-[#FFF7E2]">{item.name}</div>
+                            <div className="mt-0.5 text-[10px] text-slate-400">
+                              {item.isDefault ? "기본 군기" : "치장 군기"}
+                            </div>
+                          </div>
+                          {equipped && (
+                            <span className="rounded bg-emerald-700/90 px-1.5 py-0.5 text-[9.5px] font-black text-white">
+                              사용 중
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
 
-          {/* 탭 3: 주성 외형 · 행군 깃발 · 군주 칭호 */}
-          {tab === "LORD_STYLE" && (
-            <>
-              <div
-                className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-400/50 bg-gradient-to-r ${activeSkin.previewBg} p-4`}
-              >
-                <div className="flex items-center gap-3">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={activeBanner.src} alt={activeBanner.label} className="h-14 w-14 rounded-lg shadow-lg" />
-                  <div>
-                    <span className="inline-flex items-center gap-1 rounded bg-black/50 px-2 py-0.5 text-[10px] font-bold text-amber-300">
-                      <Crown className="h-3 w-3" /> {prefs.title}
-                    </span>
-                    <p className="mt-1 text-lg font-black text-white">{nickname}</p>
-                    <p className="text-xs text-amber-100/85">적용 스킨: {activeSkin.name}</p>
-                  </div>
-                </div>
-              </div>
+                  {activeTab === "MARCH_LINE" &&
+                    MARCH_LINE_CATALOG.map((item) => {
+                      const selected = previewLineId === item.id;
+                      const equipped = equippedLineForSlot === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            setPreviewLineId(item.id);
+                          }}
+                          className={`relative flex w-full items-center gap-2.5 rounded-[3px] border p-2 text-left transition ${
+                            selected
+                              ? "border-[#F0D395] bg-[#262015]"
+                              : "border-slate-700/80 bg-[#161E2B] hover:border-slate-500"
+                          }`}
+                        >
+                          <div
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded border border-slate-700 bg-slate-950 font-mono text-xs font-black"
+                            style={{ color: item.chevronHex }}
+                          >
+                            &gt;&gt;&gt;
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-black text-[#FFF7E2]">{item.name}</div>
+                            <div className="mt-0.5 text-[10px] text-slate-400">
+                              {item.isDefault ? "기본 화살표" : "치장 행군선"}
+                            </div>
+                          </div>
+                          {equipped && (
+                            <span className="rounded bg-emerald-700/90 px-1.5 py-0.5 text-[9.5px] font-black text-white">
+                              사용 중
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
 
-              <div>
-                <h3 className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[#F0D395]">
-                  <Sparkles className="h-3.5 w-3.5" /> 주성 외형 스킨 (치장 전용 · 능력치 변화 없음)
-                </h3>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {CASTLE_SKINS.map((s) => (
+                  {activeTab === "KILL_STREAK" &&
+                    KILL_STREAK_COSMETIC_CATALOG.map((item) => {
+                      const selected = previewStreakId === item.id;
+                      const equipped = equippedStreakForSlot === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playClick();
+                            setPreviewStreakId(item.id);
+                          }}
+                          className={`relative flex w-full items-center gap-2.5 rounded-[3px] border p-2 text-left transition ${
+                            selected
+                              ? "border-[#F0D395] bg-[#262015]"
+                              : "border-slate-700/80 bg-[#161E2B] hover:border-slate-500"
+                          }`}
+                        >
+                          <div
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded border text-[10px] font-black"
+                            style={{
+                              background: `linear-gradient(135deg, ${item.primaryHex}44, ${item.secondaryHex})`,
+                              borderColor: item.primaryHex,
+                              color: item.glowHex,
+                            }}
+                          >
+                            <Sparkles className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-black text-[#FFF7E2]">{item.name}</div>
+                            <div className="mt-0.5 text-[10px] text-slate-400">{item.badgeTitle}</div>
+                          </div>
+                          {equipped && (
+                            <span className="rounded bg-emerald-700/90 px-1.5 py-0.5 text-[9.5px] font-black text-white">
+                              사용 중
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                </div>
+
+                {/* 하단 장착 / 일괄 장착 버튼 */}
+                <div className="mt-2.5 flex flex-col gap-1.5 border-t border-slate-700/70 pt-2.5">
+                  <button
+                    type="button"
+                    disabled={isCurrentEquipped}
+                    onClick={handleEquipCurrent}
+                    className={`w-full rounded-[3px] py-2 text-xs font-black transition ${
+                      isCurrentEquipped
+                        ? "border border-slate-600/70 bg-slate-800/80 text-slate-400"
+                        : "tactics-btn-gold text-[#1A1205] hover:brightness-110"
+                    }`}
+                  >
+                    {isCurrentEquipped
+                      ? "사용 중"
+                      : isSquadScoped
+                        ? `부대 ${selectedSquadSlot} 장착`
+                        : "장착하기"}
+                  </button>
+                  {isSquadScoped && (
                     <button
-                      key={s.id}
                       type="button"
-                      onClick={() => updatePrefs({ castleSkin: s.id })}
-                      className={`rounded border p-3 text-left transition ${
-                        prefs.castleSkin === s.id
-                          ? "border-[#E8CFA0] bg-[#2B2418]"
-                          : "border-[#465567]/60 bg-[#151C24] hover:border-[#BDA06E]/60"
-                      }`}
+                      onClick={handleEquipAllSquads}
+                      className="w-full rounded-[3px] border border-[#DFC186]/70 bg-[#2C2314] py-1.5 text-[11px] font-black text-[#F6DFAA] hover:bg-[#3A2E1A]"
                     >
-                      <p className="text-xs font-bold text-[#FFF7E2]">{s.name}</p>
-                      <p className="mt-0.5 text-[10px] text-slate-300">{s.desc}</p>
+                      전 부대 일괄 장착
                     </button>
-                  ))}
+                  )}
                 </div>
               </div>
-
-              <div>
-                <h3 className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[#F0D395]">
-                  <Flag className="h-3.5 w-3.5" /> 행군 · 영토 깃발 문장
-                </h3>
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                  {BANNERS.map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => updatePrefs({ bannerIcon: b.id })}
-                      className={`flex flex-col items-center rounded border p-2.5 transition ${
-                        prefs.bannerIcon === b.id
-                          ? "border-[#E8CFA0] bg-[#2B2418]"
-                          : "border-[#465567]/60 bg-[#151C24] hover:border-[#BDA06E]/60"
-                      }`}
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={b.src} alt={b.label} className="h-10 w-10" />
-                      <span className="mt-1.5 text-[10px] font-bold text-[#EFE7D6]">{b.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <h3 className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[#F0D395]">
-                  <Crown className="h-3.5 w-3.5" /> 군주 명예 칭호
-                </h3>
-                <div className="flex flex-wrap gap-2">
-                  {TITLES.map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => updatePrefs({ title: t })}
-                      className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
-                        prefs.title === t
-                          ? "tactics-btn-gold border-[#E8CFA0]"
-                          : "border-[#465567] bg-[#151C24] text-slate-300 hover:border-[#BDA06E]"
-                      }`}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </>
+            </div>
           )}
         </div>
       </div>
