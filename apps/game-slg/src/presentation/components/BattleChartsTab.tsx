@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { CheckSquare, ChevronDown, ChevronUp, Square } from "lucide-react";
 import type {
   BattleTelemetry,
+  BattleTurnUnitPoint,
   BattleUnitTelemetry,
   GeneralEntity,
 } from "@/domain/entities/game-models";
@@ -23,7 +24,12 @@ const SERIES_COLORS: readonly string[] = [
   "#60A5FA", // 적군 부장2 (스카이)
 ];
 
-type ChartMetricKey = "remainingTroops" | "damageDealt" | "damageTaken" | "healed";
+type ChartMetricKey =
+  | "remainingTroops"
+  | "damageDealt"
+  | "damageTaken"
+  | "healed"
+  | "skillsCastCount";
 
 interface LineChartSpec {
   readonly key: ChartMetricKey;
@@ -35,7 +41,17 @@ const CHART_SPECS: readonly LineChartSpec[] = [
   { key: "damageDealt", title: "가한 피해 통계" },
   { key: "damageTaken", title: "받은 피해 통계" },
   { key: "healed", title: "치유 통계" },
+  { key: "skillsCastCount", title: "전법 시전 횟수 통계" },
 ];
+
+function getTurnMetricValue(
+  point: BattleTurnUnitPoint | undefined,
+  metricKey: ChartMetricKey
+): number {
+  if (!point) return 0;
+  if (metricKey === "skillsCastCount") return point.skillsCast.length;
+  return point[metricKey] ?? 0;
+}
 
 function SvgTurnLineChart({
   title,
@@ -62,12 +78,15 @@ function SvgTurnLineChart({
     let m = 0;
     for (const t of turns) {
       for (const k of activeKeys) {
-        const v = t.units[k]?.[metricKey] ?? 0;
+        const v = getTurnMetricValue(t.units[k], metricKey);
         if (v > m) m = v;
       }
     }
+    if (metricKey === "skillsCastCount") {
+      return Math.max(4, Math.ceil(m));
+    }
     if (m <= 0) return 100;
-    // 깔끔한 8단계 눈금용 올림
+    // 깔끔한 눈금용 올림
     const step = Math.pow(10, Math.floor(Math.log10(m))) / 2;
     return Math.ceil(m / step) * step;
   }, [turns, activeKeys, metricKey]);
@@ -155,7 +174,7 @@ function SvgTurnLineChart({
                 const color = colorByUnitKey.get(unitKey) ?? "#FDE047";
                 const uName = nameByUnitKey.get(unitKey) ?? unitKey;
                 const pts = turns.map((t, idx) => {
-                  const val = t.units[unitKey]?.[metricKey] ?? 0;
+                  const val = getTurnMetricValue(t.units[unitKey], metricKey);
                   return { x: xAt(idx), y: yAt(val), val, round: t.round };
                 });
                 const polyPoints = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");

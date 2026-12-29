@@ -5,12 +5,16 @@ import { CheckSquare, Flame, Square, Zap } from "lucide-react";
 import type {
   BattleLogTacticCategory,
   BattleRoundLog,
+  GeneralEntity,
 } from "@/domain/entities/game-models";
+import { extractBestTurnHighlight } from "@/domain/services/battle-report-inbox-policy";
+import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { STATUS_BADGE_STYLES } from "./BattleReplayStage";
 
 interface BattleTwoColumnLogTabProps {
   readonly rounds: ReadonlyArray<BattleRoundLog>;
+  readonly generals?: ReadonlyArray<GeneralEntity>;
   readonly highlightStepIdx?: number;
   readonly onSelectStep?: (idx: number) => void;
 }
@@ -33,6 +37,7 @@ const CAT_CHIP: Record<BattleLogTacticCategory, string> = {
  */
 export function BattleTwoColumnLogTab({
   rounds,
+  generals = [],
   highlightStepIdx = -1,
   onSelectStep,
 }: BattleTwoColumnLogTabProps) {
@@ -46,12 +51,24 @@ export function BattleTwoColumnLogTab({
     return Array.from(s).sort((a, b) => a - b);
   }, [rounds]);
 
+  const bestTurn = useMemo(
+    () => extractBestTurnHighlight(rounds, highlightStepIdx),
+    [rounds, highlightStepIdx]
+  );
+
+  const bestTurnPortraitUrl = useMemo(() => {
+    if (!bestTurn) return null;
+    const matched = generals.find((g) => g.name === bestTurn.generalName);
+    return matched ? resolveGeneralPortraitUrl(matched) : null;
+  }, [bestTurn, generals]);
+
   const highlightRound = useMemo(() => {
+    if (bestTurn) return bestTurn.round;
     if (highlightStepIdx >= 0 && rounds[highlightStepIdx]) {
       return rounds[highlightStepIdx]!.round;
     }
     return availableRounds.find((r) => r >= 1) ?? 0;
-  }, [highlightStepIdx, rounds, availableRounds]);
+  }, [bestTurn, highlightStepIdx, rounds, availableRounds]);
 
   const grouped = useMemo(() => {
     const map = new Map<number, Array<{ readonly log: BattleRoundLog; readonly idx: number }>>();
@@ -123,6 +140,63 @@ export function BattleTwoColumnLogTab({
 
         {/* 우측 좌(아군) vs 우(적군) 2컬럼 본문 */}
         <div className="flex min-w-0 flex-1 flex-col">
+          {/* 주요 전투 턴 컷인 배너 (레퍼런스 MOD-04) */}
+          {bestTurn && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setSelectedRound(bestTurn.round);
+                setCollapsed(false);
+                onSelectStep?.(bestTurn.stepIdx);
+              }}
+              className={`flex items-center justify-between gap-2.5 border-b border-[#BDA06E]/45 px-3 py-2 text-left transition hover:brightness-110 ${
+                bestTurn.actor === "ATTACKER"
+                  ? "bg-gradient-to-r from-[#1A2C44] via-[#272219] to-[#171E28]"
+                  : "bg-gradient-to-r from-[#381B22] via-[#272219] to-[#171E28]"
+              }`}
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#F0D395]/80 bg-[#0F141B] text-xs font-black text-[#FFF2CF]">
+                  {bestTurnPortraitUrl ? (
+                    <img
+                      src={bestTurnPortraitUrl}
+                      alt={bestTurn.generalName}
+                      className="h-full w-full object-cover object-top"
+                    />
+                  ) : (
+                    bestTurn.generalName.slice(0, 1)
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-0.5 rounded-[2px] border border-amber-400/75 bg-amber-950/85 px-1.5 py-0.2 text-[9.5px] font-black text-amber-200">
+                      <Zap className="h-2.5 w-2.5 text-amber-300" />
+                      주요 전투 턴 · {bestTurn.round === 0 ? "포진" : `제${bestTurn.round}회합`}
+                    </span>
+                    <span className="text-[11px] font-black text-[#FFF3D1]">
+                      [{bestTurn.generalName}] {bestTurn.skillName}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate text-[10px] text-[#CBD7E6]">
+                    {bestTurn.note}
+                  </p>
+                </div>
+              </div>
+              <div className="shrink-0 text-right font-mono">
+                {bestTurn.damage > 0 ? (
+                  <div className="rounded border border-rose-400/60 bg-rose-950/75 px-2 py-0.5 text-[10.5px] font-black text-rose-200">
+                    막대한 피해 {bestTurn.damage.toLocaleString()}
+                  </div>
+                ) : bestTurn.healed > 0 ? (
+                  <div className="rounded border border-emerald-400/60 bg-emerald-950/75 px-2 py-0.5 text-[10.5px] font-black text-emerald-200">
+                    전황 치유 +{bestTurn.healed.toLocaleString()}
+                  </div>
+                ) : null}
+              </div>
+            </button>
+          )}
+
           {/* 고정 2컬럼 아군/적군 헤더 */}
           <div className="grid grid-cols-2 border-b border-[#344253] text-center text-xs font-black">
             <div className="bg-gradient-to-r from-[#1A3352] to-[#1A2636] py-1.5 text-sky-300">

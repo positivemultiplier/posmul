@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { MapPin, PlayCircle } from "lucide-react";
+import { MapPin, PlayCircle, Star } from "lucide-react";
 import type { BattleReportEntity, GeneralEntity } from "@/domain/entities/game-models";
 import { analyzeBattleReport } from "@/domain/services/battle-analytics.service";
 import { resolveBattleTelemetry } from "@/domain/services/battle-telemetry-fallback";
@@ -20,6 +20,9 @@ interface BattleWarReportViewProps {
   readonly generals: ReadonlyArray<GeneralEntity>;
   readonly cityBountyTitle?: string | null;
   readonly defaultTab?: WarReportTab;
+  readonly isStarred?: boolean;
+  readonly onToggleStar?: () => void;
+  readonly onJumpToCoord?: (q: number, r: number) => void;
 }
 
 const TABS: ReadonlyArray<{ readonly id: Exclude<WarReportTab, "REPLAY">; readonly label: string }> = [
@@ -30,17 +33,21 @@ const TABS: ReadonlyArray<{ readonly id: Exclude<WarReportTab, "REPLAY">; readon
 ];
 
 /**
- * 정통 AAA 삼국지 SLG [전황] 4탭 통합 뷰어
- * - 하단 고정 4탭: [전투 결과] | [통계] | [정보] | [도표] + 우측 [다시 보기] [좌표]
+ * MOD-04: 《삼국지: 천하결전》 정통 [전황] 4탭 통합 뷰어
+ * - 하단 고정 4탭 바: [전투 결과] | [통계] | [정보] | [도표] + 우측 [다시 보기] [좌표(확인 팝업)] [★ 즐겨찾기]
  */
 export function BattleWarReportView({
   report,
   generals,
   cityBountyTitle = null,
   defaultTab = "RESULT",
+  isStarred = false,
+  onToggleStar,
+  onJumpToCoord,
 }: BattleWarReportViewProps) {
   const [tab, setTab] = useState<WarReportTab>(defaultTab);
   const [v3TheaterOpen, setV3TheaterOpen] = useState<boolean>(false);
+  const [coordConfirmOpen, setCoordConfirmOpen] = useState<boolean>(false);
   const [stepIdx, setStepIdx] = useState<number>(0);
   const [playing, setPlaying] = useState<boolean>(false);
   const [speed, setSpeed] = useState<1 | 2>(2);
@@ -82,63 +89,7 @@ export function BattleWarReportView({
   }, [tab, playing, effectiveIdx, rounds, speed]);
 
   return (
-    <div className="flex flex-col rounded-[2px] border border-[#BDA06E]/55 bg-[#121720]">
-      {/* 상단 고정 정통 4탭 바: 스크롤이 긴 통계·도표 탭에서도 언제든 즉시 탭 전환 */}
-      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-[#BDA06E]/45 bg-[#181F29]/95 px-2 py-1.5 backdrop-blur-sm">
-        <div className="flex items-center gap-1">
-          {TABS.map((t) => {
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setPlaying(false);
-                  setTab(t.id);
-                }}
-                className={`min-w-[78px] rounded-[2px] border px-3.5 py-1.5 text-xs font-black tracking-wide focus:outline-none ${
-                  active
-                    ? "tactics-btn-gold border-[#DFC186] shadow"
-                    : "border-transparent text-[#B4C2D1] hover:border-[#4E5E70] hover:bg-[#222C38] hover:text-white"
-                }`}
-              >
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-2 text-xs">
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playWarDrum();
-              if (telemetry.v3Replay) {
-                setPlaying(false);
-                setV3TheaterOpen(true);
-              } else {
-                setTab("REPLAY");
-                setStepIdx(0);
-                setPlaying(true);
-              }
-            }}
-            className={`flex items-center gap-1 rounded-[2px] border px-2.5 py-1.5 font-black ${
-              tab === "REPLAY" || v3TheaterOpen
-                ? "tactics-btn-gold border-[#DFC186] shadow"
-                : "border-[#4A5B6E] bg-[#1E2733] text-[#EFE7D6] hover:border-[#DFC186]"
-            }`}
-          >
-            <PlayCircle className="h-3.5 w-3.5 text-[#F0D395]" />
-            {telemetry.v3Replay ? "다시 보기 (v3 극장)" : "다시 보기"}
-          </button>
-          <span className="inline-flex items-center gap-1 rounded-[2px] border border-[#3B4A5B] bg-[#131922] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#C4D0DC]">
-            <MapPin className="h-3.5 w-3.5 text-[#DFC186]" />
-            좌표 ({report.targetQ}, {report.targetR})
-          </span>
-        </div>
-      </div>
-
+    <div className="relative flex flex-col rounded-[2px] border border-[#BDA06E]/55 bg-[#121720]">
       {/* 탭 본문 영역 */}
       <div className="p-3">
         {tab === "RESULT" && (
@@ -158,6 +109,7 @@ export function BattleWarReportView({
         {tab === "INFO" && (
           <BattleTwoColumnLogTab
             rounds={rounds}
+            generals={generals}
             highlightStepIdx={analytics.highlightStepIdx}
             onSelectStep={(idx) => {
               setStepIdx(idx);
@@ -208,6 +160,135 @@ export function BattleWarReportView({
           />
         )}
       </div>
+
+      {/* 하단 고정 정통 4탭 바 (레퍼런스 MOD-04): 좌 4탭 + 우 [다시 보기 | 좌표 | 즐겨찾기] */}
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-[#BDA06E]/45 bg-[#181F29]/95 px-2.5 py-1.5 backdrop-blur-sm">
+        <div className="flex flex-wrap items-center gap-1">
+          {TABS.map((t) => {
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setPlaying(false);
+                  setTab(t.id);
+                }}
+                className={`min-w-[74px] rounded-[2px] border px-3 py-1.5 text-xs font-black tracking-wide focus:outline-none ${
+                  active
+                    ? "tactics-btn-gold border-[#DFC186] shadow"
+                    : "border-transparent text-[#B4C2D1] hover:border-[#4E5E70] hover:bg-[#222C38] hover:text-white"
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playWarDrum();
+              if (telemetry.v3Replay) {
+                setPlaying(false);
+                setV3TheaterOpen(true);
+              } else {
+                setTab("REPLAY");
+                setStepIdx(0);
+                setPlaying(true);
+              }
+            }}
+            className={`flex items-center gap-1 rounded-[2px] border px-2.5 py-1.5 font-black ${
+              tab === "REPLAY" || v3TheaterOpen
+                ? "tactics-btn-gold border-[#DFC186] shadow"
+                : "border-[#4A5B6E] bg-[#1E2733] text-[#EFE7D6] hover:border-[#DFC186]"
+            }`}
+          >
+            <PlayCircle className="h-3.5 w-3.5 text-[#F0D395]" />
+            {telemetry.v3Replay ? "다시 보기 (v3 극장)" : "다시 보기"}
+          </button>
+
+          {onJumpToCoord ? (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setCoordConfirmOpen(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-[2px] border border-emerald-400/55 bg-emerald-950/65 px-2.5 py-1.5 font-mono text-[11px] font-bold text-emerald-200 transition hover:bg-emerald-900/80"
+              title="해당 전투 좌표로 카메라 이동"
+            >
+              <MapPin className="h-3.5 w-3.5 text-emerald-300" />
+              좌표 ({report.targetQ}, {report.targetR})
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-[2px] border border-[#3B4A5B] bg-[#131922] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#C4D0DC]">
+              <MapPin className="h-3.5 w-3.5 text-[#DFC186]" />
+              좌표 ({report.targetQ}, {report.targetR})
+            </span>
+          )}
+
+          {onToggleStar && (
+            <button
+              type="button"
+              onClick={onToggleStar}
+              aria-label={isStarred ? "즐겨찾기 해제" : "즐겨찾기 추가"}
+              className={`inline-flex items-center gap-1 rounded-[2px] border px-2.5 py-1.5 text-[11px] font-black transition ${
+                isStarred
+                  ? "border-amber-300 bg-amber-900/75 text-amber-100"
+                  : "border-[#4A5B6E] bg-[#1E2733] text-[#D7E2EE] hover:border-amber-300/65"
+              }`}
+            >
+              <Star className={`h-3.5 w-3.5 ${isStarred ? "fill-amber-300 text-amber-300" : ""}`} />
+              {isStarred ? "즐겨찾기됨" : "즐겨찾기"}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 좌표 이동 확인 팝업 (레퍼런스 MOD-04) */}
+      {coordConfirmOpen && onJumpToCoord && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/65 p-4 backdrop-blur-[1px]">
+          <div className="w-full max-w-xs rounded-[3px] border border-[#DFC186]/70 bg-[#151C26] p-4 shadow-2xl">
+            <div className="flex items-center gap-2 text-sm font-black text-[#FFF3D1]">
+              <MapPin className="h-4 w-4 text-emerald-300" />
+              좌표 이동 확인
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-[#D2DFED]">
+              좌표로 이동하시겠습니까?{" "}
+              <span className="font-mono font-bold text-amber-200">
+                ({report.targetQ}, {report.targetR})
+              </span>
+            </p>
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setCoordConfirmOpen(false);
+                }}
+                className="rounded-[2px] border border-[#4A5B6E] bg-[#1E2733] px-3 py-1.5 text-xs font-bold text-[#C8D4E0] hover:text-white"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setCoordConfirmOpen(false);
+                  onJumpToCoord(report.targetQ, report.targetR);
+                }}
+                className="tactics-btn-gold rounded-[2px] border border-[#DFC186] px-3.5 py-1.5 text-xs font-black"
+              >
+                확인
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {telemetry.v3Replay && (
         <BattleReplayTheaterModal
