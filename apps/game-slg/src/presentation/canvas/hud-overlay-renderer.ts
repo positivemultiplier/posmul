@@ -1066,10 +1066,10 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         const drawSize = HEX_SIZE * 2 * 2.0 * LOW_PROFILE_FILL_RATIO;
         const homeAnchorY = hy + HEX_SIZE * 1.0;
         const homeImg = getCachedHomeCastleSprite(me.buildings?.hall);
-        ctx.save();
-        ctx.globalAlpha = zoomLod.propDetailAlpha;
         if (homeImg) {
-          // 내 주성: 붕 뜨는 타원 그림자 제거 → 2:1 석조 기단 위 직접 안착
+          ctx.save();
+          ctx.globalAlpha = zoomLod.propDetailAlpha;
+          // 내 주성: 붕 뜨는 타원 그림자·레거시 선화 폴백 제거 → PNG 로딩 완료 시에만 안착
           ctx.drawImage(
             homeImg,
             hx - drawSize / 2,
@@ -1077,35 +1077,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
             drawSize,
             drawSize
           );
-        } else {
-          // 이미지 로딩 직전 프레임용 2단 기와 주성 즉시 폴백
-          ctx.fillStyle = "#4B3D2A";
-          ctx.strokeStyle = "#FACC15";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.roundRect(hx - 36, hy - 12, 72, 32, 4);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = "#1D4ED8";
-          ctx.strokeStyle = "#FEF08A";
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.moveTo(hx - 44, hy - 8);
-          ctx.lineTo(hx, hy - 34);
-          ctx.lineTo(hx + 44, hy - 8);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = "#D97706";
-          ctx.beginPath();
-          ctx.moveTo(hx - 26, hy - 22);
-          ctx.lineTo(hx, hy - 44);
-          ctx.lineTo(hx + 26, hy - 22);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
+          ctx.restore();
         }
-        ctx.restore();
         // 주성 스프라이트 실루엣 전체를 labelRegistry.reserve로 무조건 예약 → 지붕·성벽 위 타일 레벨 숫자 겹침 원천 차단
         labelRegistry.reserve(
           hx - drawSize * 0.48,

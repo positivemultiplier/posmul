@@ -7,7 +7,6 @@ import { getCheonhaS1Gates } from "@/domain/services/cheonha-s1-world.service";
 import {
   doesMainCastleOverlapAnyCity,
   getCityFootprintRadius,
-  MAIN_CASTLE_FOOTPRINT_RADIUS,
 } from "@/domain/services/map-footprint-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import {
@@ -17,13 +16,7 @@ import {
   MUSE_PROP_ANCHOR_Y,
   type MuseSquareAssetKey,
 } from "../assets/muse-square-assets";
-import {
-  colorNumToRgba,
-  drawSquareClusterFortressWall2D,
-  getSquareDiamondVertices,
-  MAP_TILE_SIZE,
-} from "./map-projection";
-import { getTerritoryStyle } from "./territory-palette";
+import { MAP_TILE_SIZE } from "./map-projection";
 
 const TILE_SIZE = MAP_TILE_SIZE;
 const TILE_W = TILE_SIZE * 2;
@@ -160,9 +153,7 @@ export function renderWorldStructures2D(params: {
     assets,
     cities,
     players,
-    playersById,
     myPlayerId,
-    myAllianceId,
     visibleTiles,
     allReservedKeys,
     lod,
@@ -181,54 +172,13 @@ export function renderWorldStructures2D(params: {
   for (const city of sortedCities) {
     const { x, y } = new HexCoord(city.centerQ, city.centerR).toPixel(TILE_SIZE);
     if (!inView(x, y, TILE_SIZE * 6)) continue;
-    const owner = city.ownerPlayerId ? playersById.get(city.ownerPlayerId) : null;
-    const style = getTerritoryStyle({
-      ownerPlayerId: city.ownerPlayerId,
-      ownerAllianceId: city.ownerAllianceId ?? owner?.allianceId,
-      ownerFactionType: owner?.factionType,
-      ownerAiTier: owner?.aiTier,
-      myPlayerId,
-      myAllianceId,
-    });
     const radius = getCityFootprintRadius(city.tier);
-    const isUnderSiege = city.status === "HOLDING" || city.currentDurability < city.maxDurability;
     const isImperial = city.tier === 1 || radius >= 2;
     const footprintTiles = radius >= 2 ? 5.0 : 3.0;
     const img = isImperial
       ? assets.cityLuoyang ?? assets.mainCastle
       : assets.cityStandard ?? assets.castle ?? assets.mainCastle;
     const hasLoadedImg = Boolean(img && img.complete && img.naturalWidth > 0);
-
-    if (lod.propDetailAlpha > 0.02) {
-      ctx.globalAlpha = lod.propDetailAlpha;
-      if (hasLoadedImg) {
-        // 천하결전식 주성막기·점유 가독성: 5×5 / 3×3 실점유 석조 기단 패드 + 4꼭짓점 봉쇄 마커
-        const borderVerts = getSquareDiamondVertices(x, y, TILE_SIZE * footprintTiles);
-        const edgeColorNum = isUnderSiege ? 0xf97316 : city.ownerPlayerId ? style.borderNum : 0xf59e0b;
-        traceDiamond2D(ctx, borderVerts);
-        ctx.fillStyle = "rgba(24, 32, 28, 0.34)";
-        ctx.fill();
-        ctx.strokeStyle = colorNumToRgba(edgeColorNum, 0.78);
-        ctx.lineWidth = isImperial ? 2.2 : 1.8;
-        ctx.stroke();
-        ctx.fillStyle = colorNumToRgba(edgeColorNum, 0.92);
-        for (const v of borderVerts) {
-          ctx.beginPath();
-          ctx.arc(v.x, v.y, isImperial ? 3.2 : 2.6, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else {
-        drawSquareClusterFortressWall2D({
-          ctx,
-          centerQ: city.centerQ,
-          centerR: city.centerR,
-          radius,
-          bannerColorNum: city.ownerPlayerId ? style.borderNum : 0xf59e0b,
-          kind: radius >= 2 ? "IMPERIAL_CITY" : "PROVINCIAL_CITY",
-          isUnderSiege,
-        });
-      }
-    }
 
     if (img && hasLoadedImg) {
       ctx.globalAlpha = structAlpha;
@@ -243,21 +193,13 @@ export function renderWorldStructures2D(params: {
     }
   }
 
-  // 2) 천하결전 9대 전략 관문 (저상형 season-gate.png 1:1 비율 + 2×2 슬림 황금 다이아몬드 경계)
+  // 2) 천하결전 9대 전략 관문 (저상형 season-gate.png 1:1 비율, 외곽 테두리 잔재 제거)
   const isCheonhaS1 = cities.some((c) => c.code.startsWith("S1_LV"));
   const gateImg = assets.gate ?? assets.chokepointFortress2x2 ?? null;
   if (isCheonhaS1 && gateImg) {
     for (const gate of getCheonhaS1Gates()) {
       const { x, y } = new HexCoord(gate.q, gate.r).toPixel(TILE_SIZE);
       if (!inView(x, y, TILE_SIZE * 4)) continue;
-      if (lod.propDetailAlpha > 0.02) {
-        ctx.globalAlpha = lod.propDetailAlpha;
-        const gateBorderVerts = getSquareDiamondVertices(x, y, TILE_SIZE * 2.0);
-        traceDiamond2D(ctx, gateBorderVerts);
-        ctx.strokeStyle = colorNumToRgba(0xf59e0b, 0.52);
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-      }
       ctx.globalAlpha = structAlpha;
       drawAnchoredSprite2D({
         ctx,
@@ -277,7 +219,11 @@ export function renderWorldStructures2D(params: {
     (a, b) => a.homeQ + a.homeR - (b.homeQ + b.homeR) || a.homeQ - b.homeQ
   );
   for (const p of sortedPlayers) {
-    if (p.id !== myPlayerId && doesMainCastleOverlapAnyCity(p.homeQ, p.homeR, cities, 1)) {
+    // 내 주성 스프라이트는 hud-overlay-renderer PASS 2.5에서 단일 렌더링 (레거시 2×2 테두리·점 제거)
+    if (p.id === myPlayerId) {
+      continue;
+    }
+    if (doesMainCastleOverlapAnyCity(p.homeQ, p.homeR, cities, 1)) {
       continue;
     }
     const p0 = new HexCoord(p.homeQ, p.homeR).toPixel(TILE_SIZE);
@@ -286,69 +232,12 @@ export function renderWorldStructures2D(params: {
     const cy = (p0.y + p1.y) * 0.5;
     if (!inView(cx, cy, TILE_SIZE * 4)) continue;
 
-    const pStyle = getTerritoryStyle({
-      ownerPlayerId: p.id,
-      ownerAllianceId: p.allianceId,
-      ownerFactionType: p.factionType,
-      ownerAiTier: p.aiTier,
-      myPlayerId,
-      myAllianceId,
-    });
     const homeImg = (p.buildings?.hall ?? 1) >= 6 ? eliteHomeImg : defaultHomeImg;
     const hasHomeImg = Boolean(homeImg && homeImg.complete && homeImg.naturalWidth > 0);
 
-    if (p.id === myPlayerId) {
-      // 내 주성: 천하결전식 2×2 주성막기(길막) 정밀 석조 기단 패드 + 4꼭짓점 봉쇄 앵커
-      if (lod.propDetailAlpha > 0.02) {
-        ctx.globalAlpha = lod.propDetailAlpha;
-        const myBorderVerts = getSquareDiamondVertices(cx, cy, TILE_SIZE * 2.0);
-        traceDiamond2D(ctx, myBorderVerts);
-        ctx.fillStyle = "rgba(14, 34, 48, 0.34)";
-        ctx.fill();
-        ctx.strokeStyle = colorNumToRgba(0x38bdf8, 0.88);
-        ctx.lineWidth = 2.1;
-        ctx.stroke();
-        ctx.fillStyle = "rgba(125, 211, 252, 0.95)";
-        for (const v of myBorderVerts) {
-          ctx.beginPath();
-          ctx.arc(v.x, v.y, 2.8, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      continue;
-    }
-
-    if (lod.propDetailAlpha > 0.02) {
-      ctx.globalAlpha = lod.propDetailAlpha;
-      if (hasHomeImg) {
-        const borderVerts = getSquareDiamondVertices(cx, cy, TILE_SIZE * 2.0);
-        traceDiamond2D(ctx, borderVerts);
-        ctx.fillStyle = "rgba(24, 30, 28, 0.32)";
-        ctx.fill();
-        ctx.strokeStyle = colorNumToRgba(pStyle.borderNum, 0.78);
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
-        ctx.fillStyle = colorNumToRgba(pStyle.borderNum, 0.9);
-        for (const v of borderVerts) {
-          ctx.beginPath();
-          ctx.arc(v.x, v.y, 2.4, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else {
-        drawSquareClusterFortressWall2D({
-          ctx,
-          centerQ: p.homeQ,
-          centerR: p.homeR,
-          radius: MAIN_CASTLE_FOOTPRINT_RADIUS,
-          bannerColorNum: pStyle.borderNum,
-          kind: "HOME_CASTLE",
-        });
-      }
-    }
-
-    ctx.globalAlpha = structAlpha;
     if (homeImg && hasHomeImg) {
-      // 2×2 AI 주성: 붕 뜨는 타원 그림자 제거 → 2:1 석조 기단 위 직접 안착
+      ctx.globalAlpha = structAlpha;
+      // 2×2 AI 주성: 레거시 테두리·와이어프레임 폴백 제거 → PNG 로딩 완료 시에만 직접 안착
       drawAnchoredSprite2D({
         ctx,
         img: homeImg,
@@ -357,14 +246,6 @@ export function renderWorldStructures2D(params: {
         drawW: TILE_W * 2.0 * LOW_PROFILE_FILL_RATIO,
         anchorY: LOW_PROFILE_ANCHOR_Y.mainCastle,
       });
-    } else {
-      ctx.fillStyle = "#4B3D2A";
-      ctx.strokeStyle = colorNumToRgba(pStyle.borderNum, 1);
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(cx - 28, cy - 12, 56, 26, 4);
-      ctx.fill();
-      ctx.stroke();
     }
   }
 
