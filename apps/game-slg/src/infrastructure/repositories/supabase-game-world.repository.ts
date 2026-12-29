@@ -73,7 +73,7 @@ export class SupabaseGameWorldRepository implements IGameWorldRepository {
         .select("*")
         .eq("season_id", seasonId)
         .or(
-          "owner_player_id.not.is.null,owner_alliance_id.not.is.null,city_id.not.is.null,is_road.eq.true,building_type.not.is.null"
+          "owner_player_id.not.is.null,owner_alliance_id.not.is.null,city_id.not.is.null,is_road.eq.true,building_type.neq.NONE"
         )
         .range(from, to);
 

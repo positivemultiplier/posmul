@@ -332,8 +332,8 @@ export function GameViewportClient({
     targetZoom?: number;
     nonce: number;
   } | null>(() => ({
-    q: CHEONHA_INITIAL_FOCUS.q,
-    r: CHEONHA_INITIAL_FOCUS.r,
+    q: initialSnapshot.myPlayer?.homeQ ?? CHEONHA_INITIAL_FOCUS.q,
+    r: initialSnapshot.myPlayer?.homeR ?? CHEONHA_INITIAL_FOCUS.r,
     centerSpan2x2: true,
     targetZoom: CHEONHA_INITIAL_FOCUS.zoom,
     nonce: 1,
@@ -348,7 +348,11 @@ export function GameViewportClient({
   const [returnToCastleAfterRelocation, setReturnToCastleAfterRelocation] = useState(false);
   const [showFullTileDetail, setShowFullTileDetail] = useState<boolean>(false);
   const [relocationState, setRelocationState] = useState<CastleRelocationState>(() =>
-    createInitialCastleRelocationState(CHEONHA_MY_HOME_COORD)
+    createInitialCastleRelocationState(
+      initialSnapshot.myPlayer
+        ? { q: initialSnapshot.myPlayer.homeQ, r: initialSnapshot.myPlayer.homeR }
+        : CHEONHA_MY_HOME_COORD
+    )
   );
   const [siegeCampModalOpen, setSiegeCampModalOpen] = useState(false);
   const [builtCityBuildings, setBuiltCityBuildings] = useState<ReadonlyArray<AllianceCityBuildingId>>([]);
@@ -828,8 +832,8 @@ export function GameViewportClient({
   const [chargeBoostActive, setChargeBoostActive] = useState(false);
   const [tacticalStructures, setTacticalStructures] = useState<ReadonlyArray<TacticalStructureEntity>>(() =>
     buildSurroundingTacticalStructures(
-      CHEONHA_MY_HOME_COORD.q,
-      CHEONHA_MY_HOME_COORD.r,
+      initialSnapshot.myPlayer?.homeQ ?? CHEONHA_MY_HOME_COORD.q,
+      initialSnapshot.myPlayer?.homeR ?? CHEONHA_MY_HOME_COORD.r,
       0,
       120
     )
@@ -2305,6 +2309,17 @@ export function GameViewportClient({
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    const mp = snapshot.myPlayer;
+    // MOD-03 서버 권위 SSOT: 실서버 유저는 하드코딩 기본값(24,84)이나 구 localStorage가 아닌 DB homeQ/homeR에 강제 동기화
+    if (mp && !mp.id.startsWith("guest-")) {
+      const serverHome = { q: mp.homeQ, r: mp.homeR };
+      setRelocationState((prev) => {
+        if (prev.homeCoord.q === serverHome.q && prev.homeCoord.r === serverHome.r) return prev;
+        return { ...prev, homeCoord: serverHome };
+      });
+      setTacticalStructures(buildSurroundingTacticalStructures(serverHome.q, serverHome.r, 0, 120));
+      return;
+    }
     try {
       const raw = window.localStorage.getItem(relocationStorageKey);
       if (raw) {
@@ -2354,7 +2369,7 @@ export function GameViewportClient({
     } catch {
       // ignore storage read errors
     }
-  }, [relocationStorageKey, loungeSelection?.factionId]);
+  }, [relocationStorageKey, loungeSelection?.factionId, snapshot.myPlayer?.id, snapshot.myPlayer?.homeQ, snapshot.myPlayer?.homeR]);
 
   const persistRelocationState = useCallback(
     (next: CastleRelocationState) => {
