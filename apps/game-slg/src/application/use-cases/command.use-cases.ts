@@ -188,6 +188,9 @@ export class DispatchMarchUseCase {
     readonly commandType?: "OCCUPY" | "MARCH" | "GARRISON";
     readonly devInfiniteStamina?: boolean;
     readonly devMarchSpeedMultiplier?: number;
+    readonly devBattleDurationSec?: number;
+    readonly devMinOutboundSec?: number;
+    readonly devSyncReturnSpeed?: boolean;
   }): Promise<MarchEntity> {
     const season = await this.worldRepo.getActiveSeason();
     if (!season) throw new Error("활성 시즌이 없습니다.");
@@ -332,16 +335,7 @@ export class DispatchMarchUseCase {
         throw new Error(validation.reason);
       }
 
-      // 원거리 점령 시 경로상 무주지 일반 타일을 먼저 지연 실체화한 뒤 자동 연결
-      if (roadPath.roadSteps.length > 0) {
-        await Promise.all(
-          roadPath.roadSteps.map((step) => this.worldRepo.getTile(season.id, step.q, step.r))
-        );
-        await this.deepRepo.paveRoadPathAtomic({
-          playerId: player.id,
-          coords: roadPath.roadSteps,
-        });
-      }
+      // ★ 원거리 중간 경로 타일은 출발 전 선점하지 않고 도착·점령 성공 시점에 일괄 반영 (클릭 즉시 타일 색 변경 버그 제거)
 
       if (targetTile.cityId) {
         const city = await this.worldRepo.getCityById(targetTile.cityId);
@@ -360,18 +354,22 @@ export class DispatchMarchUseCase {
       const myAlliance = alliances.find((a) => a.id === player.allianceId);
       allianceSpeedMult = getAllianceTechBonuses(myAlliance?.techLevels).marchSpeedMultiplier;
     }
-    // 실서버 단일 엔진 배속 SSOT + DEV 모드 배속/무한 체력 오버라이드 반영
+    // 실서버 단일 엔진 배속 SSOT + DEV 모드 배속/최소 표시 시간/교전 시간 오버라이드 반영
     const devSpeed = params.devMarchSpeedMultiplier && params.devMarchSpeedMultiplier > 1
-      ? Math.min(30, params.devMarchSpeedMultiplier)
+      ? Math.min(100, params.devMarchSpeedMultiplier)
       : 1;
+    const minOutboundSec = Math.max(0, Math.min(10, params.devMinOutboundSec ?? 3));
+    const battleDurationSec = Math.max(1, Math.min(30, Math.round(params.devBattleDurationSec ?? 4)));
+    const syncReturnSpeed = params.devSyncReturnSpeed !== false;
     const effectiveSpeedMult = resolveEffectiveServerSpeedMultiplier(season) * devSpeed;
     const rawDurationSec = calculateUnifiedMarchDurationSeconds({
       distanceTiles,
       onRoad,
       speedMultiplier: effectiveSpeedMult,
     });
+    const floorSec = minOutboundSec > 0 ? minOutboundSec : 0.8;
     const durationSec = Math.max(
-      1,
+      floorSec,
       Number((rawDurationSec / (policySpeedMult * allianceSpeedMult)).toFixed(1))
     );
     const staminaCost = params.devInfiniteStamina
@@ -425,6 +423,12 @@ export class DispatchMarchUseCase {
         expectedLossMax: routePlans.direct.expectedLossMax,
         attackerPower: odds.effectiveAttackPower,
         defenderPower: odds.effectiveDefenderPower,
+        pendingRoadSteps: roadPath.roadSteps.length > 0 ? roadPath.roadSteps : undefined,
+        devTiming: {
+          marchSpeedMultiplier: devSpeed,
+          battleDurationSec,
+          syncReturnSpeed,
+        },
       },
     });
   }

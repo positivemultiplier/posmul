@@ -2889,7 +2889,7 @@ export function GameViewportClient({
       recordQaMonitorEvent(
         "ACTION",
         `dispatch_${commandType ?? "OCCUPY"}`,
-        `target=(${q},${r}) autoReturn=${String(autoReturn ?? true)} devInfStam=${String(devOpts.infiniteStamina)} devSpd=${devOpts.marchSpeedMultiplier}x`
+        `target=(${q},${r}) autoReturn=${String(autoReturn ?? true)} devSpd=${devOpts.marchSpeedMultiplier}x minOut=${devOpts.minOutboundSec}s battle=${devOpts.battleDurationSec}s syncRet=${String(devOpts.syncReturnSpeed)}`
       );
       setIsDispatchingMarch(true);
       void dispatchMarchAction({
@@ -2900,6 +2900,9 @@ export function GameViewportClient({
         commandType,
         devInfiniteStamina: devOpts.infiniteStamina,
         devMarchSpeedMultiplier: devOpts.marchSpeedMultiplier,
+        devBattleDurationSec: devOpts.battleDurationSec,
+        devMinOutboundSec: devOpts.minOutboundSec,
+        devSyncReturnSpeed: devOpts.syncReturnSpeed,
       })
         .then((res) => {
           const elapsed = Date.now() - startedAt;

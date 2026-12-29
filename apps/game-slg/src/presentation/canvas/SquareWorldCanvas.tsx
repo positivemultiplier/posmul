@@ -599,6 +599,33 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
       }
 
       // 단일 2D Canvas: Pass 1(지형·강·영토·프롭·성채) → Pass 2(부대·행군·교전·명패·조명)
+      // ★ 타일 색 변경 시점 동기화: 쌍검 교전(battleEndsAt 이전) 진행 중인 타일은 교전이 끝난 순간에 아군 색으로 전환
+      let tilesForTerrain = latest.tiles;
+      if (latest.activeMarches.length > 0) {
+        const clashingOwnersByCoord = new Map<string, string>();
+        for (const m of latest.activeMarches) {
+          if (
+            m.status === "MARCHING" &&
+            (m.actionType === "RETURN" || m.actionType === "REMATCH") &&
+            m.battleEndsAt
+          ) {
+            const bEnd = Date.parse(m.battleEndsAt);
+            if (!Number.isNaN(bEnd) && nowMs < bEnd) {
+              clashingOwnersByCoord.set(`${m.originQ},${m.originR}`, m.playerId);
+            }
+          }
+        }
+        if (clashingOwnersByCoord.size > 0) {
+          tilesForTerrain = latest.tiles.map((t) => {
+            const clashingPid = clashingOwnersByCoord.get(`${t.q},${t.r}`);
+            if (clashingPid && t.ownerPlayerId === clashingPid && !t.cityId) {
+              return { ...t, ownerPlayerId: null, ownerAllianceId: null };
+            }
+            return t;
+          });
+        }
+      }
+
       const frameStartMs = typeof performance !== "undefined" ? performance.now() : nowMs;
       try {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -608,7 +635,7 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
         height: rect.height,
         camera: renderCam,
         world: {
-          tiles: latest.tiles,
+          tiles: tilesForTerrain,
           cities: latest.cities,
           players: latest.players,
           myPlayerId: latest.myPlayerId,

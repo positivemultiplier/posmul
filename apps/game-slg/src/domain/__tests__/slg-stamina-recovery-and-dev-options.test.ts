@@ -194,6 +194,26 @@ describe("실제 기본 체력 자동 회복 & DEV 통합 테스트 옵션", () 
       ...DEFAULT_DEV_TEST_OPTIONS,
       infiniteStamina: true,
     });
+    expect(
+      sanitizeDevTestOptions({
+        battleDurationSec: 10,
+        minOutboundSec: 5,
+        syncReturnSpeed: false,
+      })
+    ).toEqual({
+      ...DEFAULT_DEV_TEST_OPTIONS,
+      battleDurationSec: 10,
+      minOutboundSec: 5,
+      syncReturnSpeed: false,
+    });
+    expect(
+      formatActiveDevTestBadge({
+        ...DEFAULT_DEV_TEST_OPTIONS,
+        battleDurationSec: 10,
+        minOutboundSec: 5,
+        syncReturnSpeed: false,
+      })
+    ).toBe("DEV · 교전10초 · 출진≥5초 · 귀환1×");
 
     const base = buildSnapshot();
     const lowSnap: WorldSnapshotDto = {

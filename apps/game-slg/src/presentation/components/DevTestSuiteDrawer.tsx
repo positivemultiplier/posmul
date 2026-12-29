@@ -29,7 +29,9 @@ import {
   DEFAULT_DEV_TEST_OPTIONS,
   FAST_QA_DEV_TEST_OPTIONS,
   isAnyDevTestOptionActive,
+  type DevBattleDurationSec,
   type DevMarchSpeedMultiplier,
+  type DevMinOutboundSec,
   type DevStaminaRecoveryMultiplier,
   type SlgDevTestOptions,
 } from "@/domain/services/dev-test-options";
@@ -301,6 +303,89 @@ export function DevTestSuiteDrawer({
                   })}
                 </div>
               </div>
+
+              {/* 갈 때(출진) 최소 화면 표시 시간 */}
+              <div>
+                <p className="mb-1 text-[9.5px] font-bold text-slate-300">
+                  갈 때(출진) 최소 표시 시간 (기본: 3초 보장)
+                </p>
+                <div className="grid grid-cols-4 gap-1">
+                  {([0, 2, 3, 5] as readonly DevMinOutboundSec[]).map((sec) => {
+                    const active = devTestOptions.minOutboundSec === sec;
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          onUpdateDevTestOptions({ ...devTestOptions, minOutboundSec: sec });
+                        }}
+                        className={`rounded-[3px] border py-1 font-mono text-[10px] font-black transition ${
+                          active
+                            ? sec === 3
+                              ? "border-emerald-300 bg-emerald-500 text-slate-950"
+                              : "border-amber-300 bg-amber-500 text-slate-950"
+                            : "border-slate-700 bg-slate-950/85 text-slate-300 hover:border-slate-500"
+                        }`}
+                      >
+                        {sec === 0 ? "0초(즉시)" : sec === 3 ? "3초(기본)" : `${sec}초`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 쌍검 교전 연출 시간 */}
+              <div>
+                <p className="mb-1 text-[9.5px] font-bold text-slate-300">
+                  쌍검 교전 시간 · 타일 색 전환 시점 (기본: 4초)
+                </p>
+                <div className="grid grid-cols-4 gap-1">
+                  {([1, 4, 10, 20] as readonly DevBattleDurationSec[]).map((sec) => {
+                    const active = devTestOptions.battleDurationSec === sec;
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          onUpdateDevTestOptions({ ...devTestOptions, battleDurationSec: sec });
+                        }}
+                        className={`rounded-[3px] border py-1 font-mono text-[10px] font-black transition ${
+                          active
+                            ? sec === 4
+                              ? "border-emerald-300 bg-emerald-500 text-slate-950"
+                              : "border-amber-300 bg-amber-500 text-slate-950"
+                            : "border-slate-700 bg-slate-950/85 text-slate-300 hover:border-slate-500"
+                        }`}
+                      >
+                        {sec === 4 ? "4초(기본)" : `${sec}초`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 귀환 속도 동기화 토글 */}
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onUpdateDevTestOptions({
+                    ...devTestOptions,
+                    syncReturnSpeed: !devTestOptions.syncReturnSpeed,
+                  });
+                }}
+                className={`w-full rounded-[3px] border px-2 py-1.5 text-[10px] font-black transition ${
+                  devTestOptions.syncReturnSpeed
+                    ? "border-sky-300 bg-sky-600/80 text-white"
+                    : "border-slate-700 bg-slate-950/85 text-slate-300 hover:border-slate-500"
+                }`}
+              >
+                {devTestOptions.syncReturnSpeed
+                  ? "🔁 귀환(올 때) 속도도 행군 배속과 통일 ON"
+                  : "🔁 귀환(올 때) 속도 1× 고정 (비동기)"}
+              </button>
 
               {/* 체력 회복 속도 배속 */}
               <div>

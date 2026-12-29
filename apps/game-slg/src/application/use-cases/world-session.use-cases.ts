@@ -484,8 +484,22 @@ export class ResolvePendingEventsUseCase {
           }
         }
 
-        // 일반 토지 점령 시 도로 플래그 해제 + 영지 상한 초과 시 낮은 레벨 토지 1칸 자동 교체
+        // 일반 토지 점령 시 도로 플래그 해제 + 원거리 지연 도로 일괄 연결 + 영지 상한 초과 시 낮은 레벨 토지 1칸 자동 교체
         if (res.captured && !tile.cityId && !enemyHomeCastle) {
+          const rawRoadSteps = Array.isArray(pred?.pendingRoadSteps)
+            ? (pred.pendingRoadSteps as Array<{ q?: unknown; r?: unknown }>)
+                .filter((s) => typeof s?.q === "number" && typeof s?.r === "number")
+                .map((s) => ({ q: s.q as number, r: s.r as number }))
+            : [];
+          if (rawRoadSteps.length > 0) {
+            await Promise.all(
+              rawRoadSteps.map((step) => this.worldRepo.getTile(seasonId, step.q, step.r))
+            );
+            await this.deepRepo.paveRoadPathAtomic({
+              playerId: march.playerId,
+              coords: rawRoadSteps,
+            });
+          }
           if (tile.isRoad) {
             const db = getGameAdminClient();
             await db
@@ -501,6 +515,69 @@ export class ResolvePendingEventsUseCase {
             excludeQ: tile.q,
             excludeR: tile.r,
           });
+        }
+
+        // ★ 출진·교전·귀환 시간축 단일화: DB 고정 20~30초 교전 및 1배속 귀환을 DEV/기본 타이밍 설정과 동기화
+        {
+          const rawTiming = (pred?.devTiming ?? null) as {
+            readonly marchSpeedMultiplier?: unknown;
+            readonly battleDurationSec?: unknown;
+            readonly syncReturnSpeed?: unknown;
+          } | null;
+          const devSpeed =
+            typeof rawTiming?.marchSpeedMultiplier === "number" && rawTiming.marchSpeedMultiplier > 1
+              ? Math.min(100, rawTiming.marchSpeedMultiplier)
+              : 1;
+          const battleSec =
+            typeof rawTiming?.battleDurationSec === "number" && rawTiming.battleDurationSec >= 1
+              ? Math.min(30, Math.round(rawTiming.battleDurationSec))
+              : 4;
+          const syncReturnSpeed = rawTiming?.syncReturnSpeed !== false;
+          const db = getGameAdminClient();
+          const { data: followMarches } = await db
+            .schema("vertical_game")
+            .from("marches")
+            .select("id, action_type, origin_q, origin_r, target_q, target_r")
+            .eq("squad_id", march.squadId)
+            .eq("status", "MARCHING")
+            .in("action_type", ["RETURN", "REMATCH"])
+            .order("departed_at", { ascending: false })
+            .limit(1);
+          const follow = (followMarches ?? [])[0] as
+            | {
+                id: string;
+                action_type: string;
+                origin_q: number;
+                origin_r: number;
+                target_q: number;
+                target_r: number;
+              }
+            | undefined;
+          if (follow) {
+            const nowMs = Date.now();
+            const battleEndsMs = nowMs + battleSec * 1000;
+            let nextArrivesMs = battleEndsMs + 5000;
+            if (follow.action_type === "RETURN") {
+              const retDist = Math.max(
+                1,
+                Math.abs(follow.target_q - follow.origin_q) + Math.abs(follow.target_r - follow.origin_r)
+              );
+              const basePerTile = battle.outcome === "DEFEAT" ? 6 : 5;
+              const currentSeason = await this.worldRepo.getActiveSeason();
+              const seasonSpeed = resolveEffectiveServerSpeedMultiplier(currentSeason);
+              const speedDiv = syncReturnSpeed ? Math.max(1, seasonSpeed * devSpeed) : Math.max(1, seasonSpeed);
+              const retSec = Math.max(1.5, Number(((retDist * basePerTile) / speedDiv).toFixed(1)));
+              nextArrivesMs = battleEndsMs + Math.round(retSec * 1000);
+            }
+            await db
+              .schema("vertical_game")
+              .from("marches")
+              .update({
+                battle_ends_at: new Date(battleEndsMs).toISOString(),
+                arrives_at: new Date(nextArrivesMs).toISOString(),
+              })
+              .eq("id", follow.id);
+          }
         }
         // #14: 승리 전투 누적 시 3연참 이상 / 천하무쌍을 타 플레이어 화면 인월드 배너로 자동 브로드캐스트!
         if (battle.outcome === "VICTORY") {
