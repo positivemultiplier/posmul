@@ -90,7 +90,7 @@ export class RecruitTroopsUseCase {
     const player = await this.playerRepo.findByUserInSeason(season.id, params.userId);
     if (!player) throw new Error("먼저 시즌에 군주를 생성해 주세요.");
 
-    const safeAmount = Math.max(100, Math.min(10000, Math.floor(params.amount)));
+    const safeAmount = Math.max(1, Math.min(10000, Math.floor(params.amount)));
     const baseCost = getRecruitTroopsCost(safeAmount);
     let discountMult = 1.0;
     const recruitOfficerPgId = player.officers?.RECRUIT;

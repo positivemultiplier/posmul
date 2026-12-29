@@ -172,7 +172,6 @@ export function EmptyTileQuickOverlay({
     rankedSquads.find((r) => r.squad.id === selectedSquadId) ?? rankedSquads[0] ?? null;
   const activeSquad = activeRank?.squad ?? null;
   const [copied, setCopied] = useState(false);
-  const [confirmForceOccupy, setConfirmForceOccupy] = useState(false);
   const [showGarrisonInfo, setShowGarrisonInfo] = useState(false);
 
   // 타일이 바뀌면 상성 최우선 추천 부대로 자동 전환 및 수비군 상세 정보 다시 숨김
@@ -180,10 +179,6 @@ export function EmptyTileQuickOverlay({
     setSelectedSquadId(recommendedSquadId);
     setShowGarrisonInfo(false);
   }, [tile.q, tile.r, recommendedSquadId]);
-
-  useEffect(() => {
-    setConfirmForceOccupy(false);
-  }, [tile.q, tile.r, activeSquad?.id]);
 
   const supplyEffect = useMemo(
     () => evaluateSupplyLineEffect(hybridSupplyDistance),
@@ -359,22 +354,7 @@ export function EmptyTileQuickOverlay({
         ? lv * 50
         : 20;
   const canBuildPlot = tile.terrain !== "MOUNTAIN" && tile.terrain !== "RIVER" && !plotCooldownLabel;
-  const activeSquadMembers = activeSquad
-    ? [activeSquad.commanderPgId, activeSquad.vice1PgId, activeSquad.vice2PgId]
-        .map((id) => (id ? generalById.get(id) : null))
-        .filter((g): g is PlayerGeneralEntity => Boolean(g))
-    : [];
-  const activeMinStamina =
-    activeSquadMembers.length > 0
-      ? Math.min(...activeSquadMembers.map((g) => Math.max(0, Math.min(100, g.stamina ?? 100))))
-      : 100;
-  const isLowStaminaForOccupy = Boolean(
-    !infiniteStamina &&
-      activeSquad &&
-      staminaEval &&
-      staminaEval.staminaCost > 0 &&
-      activeMinStamina < staminaEval.staminaCost
-  );
+  void infiniteStamina;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-[30] flex flex-col items-center px-3 pb-1 md:pr-44">
@@ -830,45 +810,21 @@ export function EmptyTileQuickOverlay({
           <div className="flex flex-col gap-1.5 sm:col-span-6">
             <button
               type="button"
-              disabled={isPending || !myPlayer || isLowStaminaForOccupy}
+              disabled={isPending || !myPlayer}
               onClick={() => {
-                if (activeSquad && combatPrediction?.isWipeoutRisk && !confirmForceOccupy) {
-                  soundEngine.playClick();
-                  setConfirmForceOccupy(true);
-                  return;
-                }
-                soundEngine.playMarchCavalry();
-                setConfirmForceOccupy(false);
+                soundEngine.playClick();
                 if (activeSquad) {
                   onOccupyTile(activeSquad.id, tile.q, tile.r);
                 } else {
                   onOpenFullDetail();
                 }
               }}
-              className={`flex items-center justify-between gap-2 rounded-[3px] border px-4 py-2.5 text-sm font-black shadow-[0_6px_18px_rgba(0,0,0,0.6)] hover:brightness-110 disabled:opacity-45 ${
-                combatPrediction?.isWipeoutRisk
-                  ? confirmForceOccupy
-                    ? "border-rose-300 bg-gradient-to-r from-[#8C1D18] via-[#B42318] to-[#8C1D18] text-white"
-                    : "border-rose-400/80 bg-gradient-to-r from-[#4C181B] via-[#662024] to-[#4C181B] text-rose-100"
-                  : "border-rose-400/70 bg-gradient-to-r from-[#5B211E] via-[#732A26] to-[#5B211E] text-[#FFF1DC]"
-              }`}
+              className="flex items-center justify-between gap-2 rounded-[3px] border border-rose-400/70 bg-gradient-to-r from-[#5B211E] via-[#732A26] to-[#5B211E] px-4 py-2.5 text-sm font-black text-[#FFF1DC] shadow-[0_6px_18px_rgba(0,0,0,0.6)] hover:brightness-110 disabled:opacity-45"
             >
               <span className="flex items-center gap-2.5">
-                {combatPrediction?.isWipeoutRisk || isLowStaminaForOccupy ? (
-                  <AlertTriangle className="h-4 w-4 text-rose-200" />
-                ) : (
-                  <Swords className="h-4 w-4 text-rose-200" />
-                )}
+                <Swords className="h-4 w-4 text-rose-200" />
                 <span>
-                  {isLowStaminaForOccupy && staminaEval
-                    ? `체력 부족 (${activeMinStamina}/${staminaEval.staminaCost})`
-                    : combatPrediction?.isWipeoutRisk
-                      ? confirmForceOccupy
-                        ? "전멸 위험 확인 · 강행 출진"
-                        : "강행 점령 (전멸 위험)"
-                      : autoRoadStepCount > 0
-                        ? "자동 도로 점령"
-                        : "점령"}
+                  {autoRoadStepCount > 0 ? "자동 도로 점령" : "점령"}
                 </span>
               </span>
               <span className="flex items-center gap-1">

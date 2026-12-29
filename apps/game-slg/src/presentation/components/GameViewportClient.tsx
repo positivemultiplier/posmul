@@ -3,6 +3,9 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { CheongyeolSiegeCampModal } from "./CheongyeolSiegeCampModal";
+import { DispatchSquadDock, type DispatchDockTarget } from "./DispatchSquadDock";
+import { planServerSmartRefill } from "@/domain/services/smart-refill-plan";
+import type { TroopType } from "@/domain/value-objects/troop-type";
 import { Live30v30BattlefieldHud } from "./Live30v30BattlefieldHud";
 import { auditLiveWorldEngineState, createLive30v30WorldLords } from "@/domain/services/live-30v30-world-ai";
 import { computeBatchReserveReplenishPlan } from "@/domain/services/troop-capacity-policy";
@@ -28,7 +31,7 @@ import {
 } from "@/domain/services/castle-buildings-policy";
 import {
   abandonTileAction, configureSquadAction, createAllianceAction, developLandAction, dispatchMarchAction, equipItemAction,
-  getWorldSnapshotAction, joinAllianceAction, joinSeasonAction, leaveAllianceAction, recruitTroopsAction,
+  getWorldSnapshotAction, healWoundedAction, joinAllianceAction, joinSeasonAction, leaveAllianceAction, recruitTroopsAction,
   setPolicyAction, setTileRoadModeAction, upgradeBuildingAction, upgradeGeneralAction,
 } from "@/app/actions/game.actions";
 import {
@@ -2622,11 +2625,14 @@ export function GameViewportClient({
   const resolveThreeLaneMarchContextRef = useRef(resolveThreeLaneMarchContext);
   resolveThreeLaneMarchContextRef.current = resolveThreeLaneMarchContext;
 
-  // 천하결전식 출진 시 자동 만충 토글 (기본 ON · 로컬 저장 유지)
+  // 천하결전식 하단 가로 부대 선택 & 예비군 충원 출정 도크 상태
+  const [dispatchDockTarget, setDispatchDockTarget] = useState<DispatchDockTarget | null>(null);
+
+  // 천하결전식 출진 시 자동 만충 토글 (로컬 저장 유지)
   const [autoRefillOnDispatch, setAutoRefillOnDispatch] = useState<boolean>(() => {
-    if (typeof window === "undefined") return true;
+    if (typeof window === "undefined") return false;
     const saved = window.localStorage.getItem("posmul_slg_auto_refill_dispatch");
-    return saved === null ? true : saved === "1";
+    return saved === "1";
   });
   const toggleAutoRefillOnDispatch = useCallback(() => {
     setAutoRefillOnDispatch((prev) => {
@@ -2634,29 +2640,78 @@ export function GameViewportClient({
       if (typeof window !== "undefined") {
         window.localStorage.setItem("posmul_slg_auto_refill_dispatch", next ? "1" : "0");
       }
-      showToast("ok", next ? "⚡ 출진 시 자동 만충 ON (출병 직전 자동 보충)" : "출진 시 자동 만충 OFF");
+      showToast("ok", next ? "⚡ 출진 시 자동 만충 ON" : "출진 시 자동 만충 OFF (도크에서 예비군 충원 버튼 사용)");
       return next;
     });
   }, [showToast]);
 
-  // 실서버 단일 원클릭 스마트 만충 (예비병 → 부족분 즉시 징병 → 부대 배치)
+  // 실서버 단일 원클릭 스마트 보충 (예비병 무료 투입 → 부상병 치료 → 자원 허용 범위 즉시 징병 → 부분/완전 배치)
   const handleUnifiedSmartRefillSquad = useCallback(
     (squadId: string) => {
       const player = snapshot.myPlayer;
       const squad = snapshot.mySquads.find((s) => s.id === squadId);
       if (!player || !squad) return;
-      const need = Math.max(0, squad.maxTroops - squad.troopsCount);
-      if (need <= 0) {
+      const plan = planServerSmartRefill({
+        squadTroops: squad.troopsCount,
+        squadMaxTroops: squad.maxTroops,
+        reserveTroops: player.reserveTroops,
+        woundedTroops: player.woundedTroops ?? 0,
+        resources: {
+          food: player.resources.food,
+          wood: player.resources.wood,
+          iron: player.resources.iron,
+        },
+      });
+      if (plan.isAlreadyFull) {
         showToast("ok", `${squad.name}은(는) 이미 만충 상태입니다.`);
         return;
       }
-      const deficit = Math.max(0, need - player.reserveTroops);
+      if (!plan.canRefillAny) {
+        showToast(
+          "err",
+          `예비병과 자원(${plan.shortageResources.join("·") || "식량·목재·철광"})이 부족합니다. 내성 징병 또는 둔전으로 확보하세요.`
+        );
+        return;
+      }
+      const parts: string[] = [];
+      if (plan.fromReserve > 0) parts.push(`예비병 ${plan.fromReserve.toLocaleString()}`);
+      if (plan.healWounded > 0) parts.push(`치료 ${plan.healWounded.toLocaleString()}`);
+      if (plan.recruitAmount > 0) parts.push(`징병 ${plan.recruitAmount.toLocaleString()}`);
+      const suffix = plan.willBeFull
+        ? "만충 완료!"
+        : `부분 충원 (${plan.shortageResources.join("·")} 부족)`;
       runAction(
         async () => {
-          if (deficit > 0) {
-            const recRes = await recruitTroopsAction({ amount: deficit });
-            if (!recRes.ok && player.reserveTroops <= 0) return recRes;
+          // 예비병 상한 초과 방지: 기존 예비병 + 신규 충원량이 상한을 넘으면 먼저 보유 예비병을 부대에 투입해 공간 확보
+          if (
+            plan.fromReserve > 0 &&
+            (plan.healWounded > 0 || plan.recruitAmount > 0) &&
+            player.reserveTroops + plan.healWounded + plan.recruitAmount > player.maxReserveTroops
+          ) {
+            const preRes = await configureSquadAction({
+              squadId: squad.id,
+              troopType: squad.troopType,
+              formation: squad.formation ?? "BALANCED",
+              commanderPgId: squad.commanderPgId,
+              vice1PgId: squad.vice1PgId,
+              vice2PgId: squad.vice2PgId,
+              assignTroops: squad.troopsCount + plan.fromReserve,
+            });
+            if (!preRes.ok) return preRes;
           }
+          let actualAddedExtra = 0;
+          if (plan.healWounded > 0) {
+            const healRes = await healWoundedAction({ amount: plan.healWounded });
+            if (healRes.ok) actualAddedExtra += plan.healWounded;
+          }
+          if (plan.recruitAmount > 0) {
+            const recRes = await recruitTroopsAction({ amount: plan.recruitAmount });
+            if (recRes.ok) actualAddedExtra += plan.recruitAmount;
+          }
+          const safeTargetTroops = Math.min(
+            squad.maxTroops,
+            squad.troopsCount + plan.fromReserve + actualAddedExtra
+          );
           return configureSquadAction({
             squadId: squad.id,
             troopType: squad.troopType,
@@ -2664,15 +2719,58 @@ export function GameViewportClient({
             commanderPgId: squad.commanderPgId,
             vice1PgId: squad.vice1PgId,
             vice2PgId: squad.vice2PgId,
-            assignTroops: squad.maxTroops,
+            assignTroops: safeTargetTroops,
           });
         },
-        `⚡ ${squad.name} 원클릭 만충 완료!`,
+        `🪖 ${squad.name} +${plan.totalAdded.toLocaleString()}명 ${suffix} (${parts.join(" · ")})`,
         () => soundEngine.playConscriptDone()
       );
     },
     [snapshot.myPlayer, snapshot.mySquads, runAction, showToast]
   );
+
+  const handleUnifiedQuickChangeTroop = useCallback(
+    (squadId: string, troopType: TroopType) => {
+      const squad = snapshot.mySquads.find((s) => s.id === squadId);
+      if (!squad || squad.status !== "IDLE") return;
+      runAction(
+        () =>
+          configureSquadAction({
+            squadId: squad.id,
+            troopType,
+            formation: squad.formation ?? "BALANCED",
+            commanderPgId: squad.commanderPgId,
+            vice1PgId: squad.vice1PgId,
+            vice2PgId: squad.vice2PgId,
+            assignTroops: squad.troopsCount,
+          }),
+        `${squad.name} 병종을 변경했습니다.`,
+        () => soundEngine.playClick()
+      );
+    },
+    [snapshot.mySquads, runAction]
+  );
+
+  const handleUnifiedHealWounded = useCallback(() => {
+    const wounded = snapshot.myPlayer?.woundedTroops ?? 0;
+    if (wounded <= 0) {
+      showToast("ok", "치료할 부상병이 없습니다.");
+      return;
+    }
+    const affordable = Math.min(wounded, Math.floor(snapshot.myPlayer?.resources.food ?? 0));
+    if (affordable <= 0) {
+      showToast("err", "부상병 치료에 필요한 식량이 부족합니다.");
+      return;
+    }
+    runAction(
+      async () => {
+        const res = await healWoundedAction({ amount: affordable });
+        return res.ok ? { ok: true as const, data: res.data.snapshot } : res;
+      },
+      `💊 부상병 ${affordable.toLocaleString()}명을 치료해 예비병으로 복귀시켰습니다!`,
+      () => soundEngine.playConscriptDone()
+    );
+  }, [snapshot.myPlayer, runAction, showToast]);
 
   const handleUnifiedRefillAllSquads = useCallback(() => {
     const player = snapshot.myPlayer;
@@ -4197,7 +4295,7 @@ export function GameViewportClient({
             infiniteStamina={devTestOptions.infiniteStamina}
             onToggleAutoRefillOnDispatch={toggleAutoRefillOnDispatch}
             onQuickRefillSquad={handleUnifiedSmartRefillSquad}
-            onQuickChangeSquadTroop={undefined}
+            onQuickChangeSquadTroop={handleUnifiedQuickChangeTroop}
             plotCooldownLabel={(() => {
               const last = relocationState.lastPlotBuiltAtMs;
               if (!last) return null;
@@ -4208,25 +4306,25 @@ export function GameViewportClient({
               const m = mins % 60;
               return h > 0 ? `${h}시간 ${m}분` : `${m}분`;
             })()}
-            onOccupyTile={(squadId, q, r) => {
-              dispatchUnifiedMarch(
-                squadId,
-                q,
-                r,
-                true,
-                `(${q}, ${r}) 점령 출진했습니다.`,
-                () => setSelectedCoord(null)
-              );
+            onOccupyTile={(_squadId, _q, _r) => {
+              const z = describeCheonhaZoneAtCoord(selectedTile.q, selectedTile.r, 120);
+              setDispatchDockTarget({
+                tile: selectedTile,
+                mode: "OCCUPY",
+                autoRoadStepCount: previewRoadSteps.length,
+                regionLabel: `${z.regionName}(${z.tierLabel}) · ◆${z.nearestGateName}`,
+              });
+              setSelectedCoord(null);
             }}
-            onMarchTile={(squadId, q, r) => {
-              dispatchUnifiedMarch(
-                squadId,
-                q,
-                r,
-                false,
-                `(${q}, ${r}) 행군 출진했습니다.`,
-                () => setSelectedCoord(null)
-              );
+            onMarchTile={(_squadId, _q, _r) => {
+              const z = describeCheonhaZoneAtCoord(selectedTile.q, selectedTile.r, 120);
+              setDispatchDockTarget({
+                tile: selectedTile,
+                mode: "MARCH",
+                autoRoadStepCount: previewRoadSteps.length,
+                regionLabel: `${z.regionName}(${z.tierLabel}) · ◆${z.nearestGateName}`,
+              });
+              setSelectedCoord(null);
             }}
             onStartAutoPave={(squadId, q, r) => {
               const pavePlan = buildAutoPaveWaypoints({
@@ -4272,6 +4370,42 @@ export function GameViewportClient({
           />
         )}
 
+      {modal === "NONE" && dispatchDockTarget && snapshot.myPlayer && (
+        <DispatchSquadDock
+          target={dispatchDockTarget}
+          myPlayer={snapshot.myPlayer}
+          mySquads={snapshot.mySquads}
+          myGenerals={snapshot.myGenerals}
+          speedMultiplier={resolveEffectiveServerSpeedMultiplier(snapshot.season)}
+          isPending={isPending || isDispatchingMarch}
+          infiniteStamina={devTestOptions.infiniteStamina}
+          onQuickRefillSquad={handleUnifiedSmartRefillSquad}
+          onQuickChangeSquadTroop={handleUnifiedQuickChangeTroop}
+          onOpenSquadModal={() => {
+            setDispatchDockTarget(null);
+            setSquadDefaultViewMode("SQUAD");
+            setModal("SQUAD");
+          }}
+          onOpenCastleModal={() => {
+            setDispatchDockTarget(null);
+            setCastleDefaultTab("CASTLE");
+            setModal("CASTLE");
+          }}
+          onConfirmDispatch={(squadId, q, r, autoReturnFlag) => {
+            const label = dispatchDockTarget.mode === "OCCUPY" ? "점령" : "행군";
+            dispatchUnifiedMarch(
+              squadId,
+              q,
+              r,
+              autoReturnFlag,
+              `(${q}, ${r}) ${label} 출정했습니다!`,
+              () => setDispatchDockTarget(null)
+            );
+          }}
+          onClose={() => setDispatchDockTarget(null)}
+        />
+      )}
+
       {modal === "NONE" &&
         selectedTile &&
         !selectedCity &&
@@ -4300,7 +4434,7 @@ export function GameViewportClient({
             onAbortTileCapture={undefined}
             autoRefillOnDispatch={autoRefillOnDispatch}
             onToggleAutoRefillOnDispatch={toggleAutoRefillOnDispatch}
-            onQuickChangeSquadTroop={undefined}
+            onQuickChangeSquadTroop={handleUnifiedQuickChangeTroop}
             onQuickRefillSquad={handleUnifiedSmartRefillSquad}
             onQuickRecruit300={() =>
               runAction(
@@ -4309,7 +4443,7 @@ export function GameViewportClient({
                 () => soundEngine.playWarDrum()
               )
             }
-            onQuickHealWounded={undefined}
+            onQuickHealWounded={handleUnifiedHealWounded}
             onDispatchMarch={(squadId, q, r, autoReturn, onRoadOverride, routeMeta) => {
               dispatchUnifiedMarch(
                 squadId,
