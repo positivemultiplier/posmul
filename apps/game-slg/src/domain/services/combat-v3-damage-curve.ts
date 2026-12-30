@@ -178,3 +178,88 @@ export function resolveEnemyCastleDurabilityAndCaptive(params: {
     summaryNote: `${params.defenderNickname} 본성 내구도 -${durabilityDamage.toLocaleString()} (잔여 ${remainingDurability.toLocaleString()})`,
   };
 }
+
+/**
+ * 천하방주·《삼국지: 천하결전》 공식 5단계 턴 발동 순서 (지휘 → 패시브 → 액티브 → 일반 공격 → 추격)
+ */
+export const COMBAT_TURN_PHASE_ORDER = [
+  "COMMAND",
+  "PASSIVE",
+  "ACTIVE",
+  "NORMAL_ATTACK",
+  "PURSUIT",
+] as const;
+
+export type CombatTurnPhase = (typeof COMBAT_TURN_PHASE_ORDER)[number];
+
+/**
+ * 천하방주·《삼국지: 천하결전》 공식 전투 전 효과 적용 8단계 순서
+ */
+export const COMBAT_PRE_BATTLE_MODIFIER_ORDER = [
+  "SUPPLY",
+  "FACTION",
+  "TROOP_TYPE",
+  "RESEARCH",
+  "BOND",
+  "FORMATION",
+  "BINGFA",
+  "TACTIC",
+] as const;
+
+const INITIATIVE_ANCHORS: ReadonlyArray<readonly [number, number]> = [
+  [0, 0.5],
+  [10, 0.63],
+  [20, 0.74],
+  [30, 0.84],
+  [40, 0.91],
+  [50, 0.96],
+  [60, 0.99],
+  [70, 1.0],
+];
+
+/**
+ * 천하방주 실측 선공(Initiative) 선제 행동 확률 곡선
+ * - 두 부대 간 선공 차이(speedDiff = mySpeed - enemySpeed)가 +70 이상이면 100% 선제 행동
+ * - 음수 차이는 대칭(1 - P(|diff|))으로 계산
+ */
+export function computeInitiativeWinProbability(speedDiff: number): number {
+  if (!Number.isFinite(speedDiff) || speedDiff === 0) return 0.5;
+  const absDiff = Math.abs(speedDiff);
+  let prob = 1.0;
+  if (absDiff < 70) {
+    for (let i = 0; i < INITIATIVE_ANCHORS.length - 1; i++) {
+      const [d0, p0] = INITIATIVE_ANCHORS[i]!;
+      const [d1, p1] = INITIATIVE_ANCHORS[i + 1]!;
+      if (absDiff >= d0 && absDiff <= d1) {
+        const t = (absDiff - d0) / (d1 - d0);
+        prob = p0 + (p1 - p0) * t;
+        break;
+      }
+    }
+  }
+  const signedProb = speedDiff > 0 ? prob : 1 - prob;
+  return Math.round(signedProb * 1000) / 1000;
+}
+
+/**
+ * 천하방주 실측 피해 보정 공식: 증가는 합산(덧셈), 감소는 곱연산(multiplicative)
+ * - 예: 증가 [+15%, +10%] → ×1.25 / 감소 [-20%, -20%] → ×0.64 → 최종 ×0.80 (최소 하한 0.10)
+ */
+export function computeAdditiveBuffMultiplicativeReduction(
+  increaseRatios: ReadonlyArray<number>,
+  decreaseRatios: ReadonlyArray<number>
+): number {
+  let totalIncrease = 0;
+  for (const inc of increaseRatios) {
+    if (Number.isFinite(inc) && inc > 0) totalIncrease += inc;
+  }
+  let reductionFactor = 1.0;
+  for (const dec of decreaseRatios) {
+    if (Number.isFinite(dec) && dec > 0) {
+      const clamped = Math.min(0.9, dec);
+      reductionFactor *= 1 - clamped;
+    }
+  }
+  const finalMult = Math.max(0.1, (1 + totalIncrease) * reductionFactor);
+  return Math.round(finalMult * 1000) / 1000;
+}

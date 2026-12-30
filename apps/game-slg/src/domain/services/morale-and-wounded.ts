@@ -60,6 +60,34 @@ export function resolveBattleCasualtySummary(totalLosses: number): BattleCasualt
   };
 }
 
+export const FIELD_BATTLE_DEATH_RATE = 0.25;
+export const INNER_LAND_DEATH_RATE = 0.1;
+
+export type BattleCasualtyContext = "FIELD" | "INNER_LAND";
+
+/**
+ * 천하방주 실측 전투 종료 후 부상병 사망률 차등 공식
+ * - 외성 야전/공성(FIELD): 부상병 25% 사망 · 75% 회수
+ * - 내성 개간(INNER_LAND): 부상병 10% 사망 · 90% 회수 (초반 개척 Zero-Burnout 보호)
+ */
+export function resolveOfficialCasualtyByBattleContext(
+  totalLosses: number,
+  context: BattleCasualtyContext = "FIELD"
+): BattleCasualtySummary & { readonly deathRate: number } {
+  const safeLosses = Math.max(0, Math.round(totalLosses));
+  const deathRate = context === "INNER_LAND" ? INNER_LAND_DEATH_RATE : FIELD_BATTLE_DEATH_RATE;
+  const deadTroops = Math.floor(safeLosses * deathRate);
+  const woundedRecovered = Math.max(0, safeLosses - deadTroops);
+  const healFoodCost = getHealWoundedFoodCost(woundedRecovered);
+  return {
+    totalLosses: safeLosses,
+    woundedRecovered,
+    deadTroops,
+    healFoodCost,
+    deathRate,
+  };
+}
+
 /**
  * 부상병 치료에 필요한 식량 비용 (부상병 1명당 식량 1)
  */

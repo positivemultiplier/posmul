@@ -52,6 +52,41 @@ export function FormationStagePanel({
   const activeLegacyId = OFFICIAL_TO_LEGACY_FORMATION[selectedOfficialId];
   const isEquipped = activeLegacyId === formation;
 
+  // 천하결전 공식 진영 시너지 (동일 진영 2인 +5% / 3인 +10%) 및 부대 내 선공 행동 순서 산출
+  const factionCounts = new Map<string, number>();
+  for (const pg of slotGenerals) {
+    if (!pg) continue;
+    factionCounts.set(pg.general.faction, (factionCounts.get(pg.general.faction) ?? 0) + 1);
+  }
+  let topFaction: string | null = null;
+  let topFactionCount = 0;
+  for (const [fac, cnt] of factionCounts.entries()) {
+    if (cnt > topFactionCount) {
+      topFaction = fac;
+      topFactionCount = cnt;
+    }
+  }
+  const factionBonusPct = topFactionCount >= 3 ? 10 : topFactionCount === 2 ? 5 : 0;
+  const factionLabelMap: Record<string, string> = {
+    WEI: "위(魏)",
+    SHU: "촉(蜀)",
+    WU: "오(吳)",
+    QUN: "군웅",
+  };
+  const initiativeRankBySlot = new Map<number, number>();
+  const initiativeOrder = slotGenerals
+    .map((pg, idx) => ({
+      idx,
+      name: pg?.general.name ?? "",
+      speed: pg ? pg.general.speed + (pg.bonusSpeed ?? 0) : -1,
+      hasGeneral: Boolean(pg),
+    }))
+    .filter((item) => item.hasGeneral)
+    .sort((a, b) => b.speed - a.speed || a.idx - b.idx);
+  initiativeOrder.forEach((item, orderIdx) => {
+    initiativeRankBySlot.set(item.idx, orderIdx + 1);
+  });
+
   const renderGridRow = (row: "FRONT" | "BACK") => (
     <div className="grid grid-cols-3 gap-1.5">
       {([0, 1, 2] as const).map((col) => {
@@ -69,6 +104,8 @@ export function FormationStagePanel({
         const slotSpec = activeSpec.slots[slotIdx];
         const pg = slotGenerals[slotIdx] ?? null;
         const portraitUrl = pg ? resolveGeneralPortraitUrl(pg.general) : null;
+        const isFactionLinked = Boolean(pg && factionBonusPct > 0 && pg.general.faction === topFaction);
+        const initRank = initiativeRankBySlot.get(slotIdx);
         return (
           <button
             key={`${row}-${col}`}
@@ -78,11 +115,18 @@ export function FormationStagePanel({
               onSelectSlot(slotIdx as 0 | 1 | 2);
             }}
             className={`group relative flex h-[86px] flex-col items-center justify-center gap-0.5 rounded-[3px] border px-1 py-1.5 transition ${
-              slotIdx === 0
-                ? "border-[#E8CFA0]/85 bg-[#262015]/90 hover:border-[#FFF2CF]"
-                : "border-[#5D7086]/75 bg-[#19232F]/90 hover:border-[#DFC186]/80"
+              isFactionLinked
+                ? "border-emerald-300/90 bg-[#1B2A26]/92 shadow-[0_0_10px_rgba(52,211,153,0.28)] hover:border-emerald-200"
+                : slotIdx === 0
+                  ? "border-[#E8CFA0]/85 bg-[#262015]/90 hover:border-[#FFF2CF]"
+                  : "border-[#5D7086]/75 bg-[#19232F]/90 hover:border-[#DFC186]/80"
             }`}
           >
+            {initRank && (
+              <span className="absolute left-1 top-0.5 rounded bg-sky-950/90 px-1 py-px font-mono text-[7.5px] font-black leading-none text-sky-200">
+                {initRank}선공
+              </span>
+            )}
             <span className="absolute right-1 top-0.5 rounded bg-black/70 px-1 py-px text-[7.5px] font-bold leading-none text-amber-200">
               {row === "FRONT" ? "전열" : "후열"}
             </span>
@@ -184,6 +228,21 @@ export function FormationStagePanel({
               <div className="rounded bg-sky-950/55 px-1.5 py-1 text-sky-200">
                 방어 ×{combatMult.defenseMult.toFixed(2)}
               </div>
+            </div>
+            <div className="mt-2 space-y-1 rounded border border-white/10 bg-black/35 px-2 py-1.5 text-[9.5px]">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">진영 시너지</span>
+                <span className={factionBonusPct > 0 ? "font-black text-emerald-300" : "text-slate-500"}>
+                  {factionBonusPct > 0 && topFaction
+                    ? `✨ ${factionLabelMap[topFaction] ?? topFaction} ${topFactionCount}인 (+${factionBonusPct}%)`
+                    : "미발동 (동일 진영 2인+ 필요)"}
+                </span>
+              </div>
+              {initiativeOrder.length > 0 && (
+                <div className="truncate text-sky-200">
+                  ⚡ 선공: {initiativeOrder.map((o) => `${o.name}(${o.speed})`).join(" → ")}
+                </div>
+              )}
             </div>
           </div>
 
