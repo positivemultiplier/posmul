@@ -14,10 +14,16 @@ import {
 } from "lucide-react";
 import type { PlayerEntity } from "@/domain/entities/game-models";
 import { SIEGE_CAMP_IRON_COST } from "@/domain/services/cheongyeol-siege-camp";
-import { getCityDefenseForceSpec } from "@/domain/services/city-siege-policy";
 import {
+  evaluateCityNightTruce,
+  getCityDefenseForceSpec,
+} from "@/domain/services/city-siege-policy";
+import {
+  getSiegeCampEngineBonuses,
+  SIEGE_ENGINE_SPECS,
   WORLD_SIEGE_COUNTDOWN_PRESETS_SEC,
   type WorldSiegeCampState,
+  type WorldSiegeEngineKind,
   type WorldSiegeRallyLiveSummary,
 } from "@/domain/services/npc-city-siege-camp.service";
 import { soundEngine } from "../assets/sound-engine";
@@ -36,6 +42,7 @@ interface SiegeCampQuickOverlayProps {
   readonly onDeclareSiege: (camp: WorldSiegeCampState, countdownSeconds: number) => void;
   readonly onCancelSiege: (camp: WorldSiegeCampState) => void;
   readonly onDelegateSquad: (camp: WorldSiegeCampState, role: "ASSAULT_MAIN" | "SIEGE_DEMOLITION") => void;
+  readonly onDeploySiegeEngine?: (camp: WorldSiegeCampState, kind: WorldSiegeEngineKind) => void;
   readonly onExecuteWaveNow: (camp: WorldSiegeCampState) => void;
   readonly onOpenRelocation?: () => void;
   readonly onClose: () => void;
@@ -69,6 +76,7 @@ export function SiegeCampQuickOverlay({
   onDeclareSiege,
   onCancelSiege,
   onDelegateSquad,
+  onDeploySiegeEngine,
   onExecuteWaveNow,
   onOpenRelocation,
   onClose,
@@ -91,6 +99,8 @@ export function SiegeCampQuickOverlay({
   const mainCount = camp.delegatedSquads.filter((s) => s.role === "ASSAULT_MAIN").length;
   const demoCount = camp.delegatedSquads.filter((s) => s.role === "SIEGE_DEMOLITION").length;
   const defenseSpec = getCityDefenseForceSpec(camp.cityTier);
+  const engineBonuses = getSiegeCampEngineBonuses(camp);
+  const nightTruce = evaluateCityNightTruce(nowMs, { bypassForDev: freeForDev });
   const aliveWaves =
     camp.gateGarrisonTroops <= 0
       ? 0
@@ -184,6 +194,62 @@ export function SiegeCampQuickOverlay({
                 {camp.gateGarrisonTroops > 0
                   ? `🛡️ 1단계 성벽 주둔부대(${aliveWaves}/${defenseSpec.wallGarrisonWaveCount}부대) 격파 필요 · 주력 공견대 선투입!`
                   : `🔨 2단계 주둔부대 전멸 · 성방군(${defenseSpec.wallDefenseCorpsTroops.toLocaleString()}명) 격파 가능 철거대로 성벽 파괴!`}
+              </div>
+            )}
+
+            {(camp.phase === "CAMP_BUILT" || camp.phase === "DECLARED_COUNTDOWN") && (
+              <div className="space-y-1 rounded-[2px] border border-amber-400/35 bg-slate-950/75 px-2 py-1.5 text-[10px]">
+                <div className="flex items-center justify-between text-amber-200">
+                  <span className="font-black">
+                    🪨 공성 병기 ({engineBonuses.totalCount}/{engineBonuses.maxEngines}기)
+                  </span>
+                  <span className="font-mono text-emerald-300">
+                    내구 ×{engineBonuses.wallDamageMultiplier.toFixed(2)}
+                    {engineBonuses.wallDefenseCorpsReductionRatio > 0
+                      ? ` · 성방군 -${Math.round(engineBonuses.wallDefenseCorpsReductionRatio * 100)}%`
+                      : ""}
+                  </span>
+                </div>
+                {isMine && onDeploySiegeEngine && engineBonuses.totalCount < engineBonuses.maxEngines && (
+                  <div className="grid grid-cols-2 gap-1 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      title={SIEGE_ENGINE_SPECS.CATAPULT.description}
+                      onClick={() => {
+                        soundEngine.playWarDrum();
+                        onDeploySiegeEngine(camp, "CATAPULT");
+                      }}
+                      className="rounded-[2px] border border-amber-400/60 bg-amber-950/60 px-1.5 py-0.5 font-bold text-amber-100 hover:bg-amber-900/70 disabled:opacity-40"
+                    >
+                      🪨 투석차 ({freeForDev ? "무료" : "철 2.5k"})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      title={SIEGE_ENGINE_SPECS.BATTERING_RAM.description}
+                      onClick={() => {
+                        soundEngine.playWarDrum();
+                        onDeploySiegeEngine(camp, "BATTERING_RAM");
+                      }}
+                      className="rounded-[2px] border border-orange-400/60 bg-orange-950/60 px-1.5 py-0.5 font-bold text-orange-100 hover:bg-orange-900/70 disabled:opacity-40"
+                    >
+                      🪵 충차 ({freeForDev ? "무료" : "철 2.0k"})
+                    </button>
+                  </div>
+                )}
+                <div
+                  className={`flex items-center justify-between border-t border-white/10 pt-1 text-[9.5px] font-bold ${
+                    nightTruce.isBlocked
+                      ? "text-indigo-200"
+                      : nightTruce.bypassedByDev
+                        ? "text-amber-300"
+                        : "text-slate-400"
+                  }`}
+                >
+                  <span>{nightTruce.badgeLabel}</span>
+                  <span>투석 {engineBonuses.catapultCount} · 충차 {engineBonuses.ramCount}</span>
+                </div>
               </div>
             )}
 
@@ -327,7 +393,8 @@ export function SiegeCampQuickOverlay({
             ) : camp.phase === "CAMP_BUILT" && isMine ? (
               <button
                 type="button"
-                disabled={isPending || !myPlayer || cooldownRemainSec > 0}
+                disabled={isPending || !myPlayer || cooldownRemainSec > 0 || nightTruce.isBlocked}
+                title={nightTruce.reason}
                 onClick={() => {
                   soundEngine.playWarDrum();
                   onDeclareSiege(camp, selectedCountdownSec);

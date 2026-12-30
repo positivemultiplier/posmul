@@ -13,6 +13,7 @@ import {
   getCheonhaS1Gates,
   resolveCheonhaS1Tile,
 } from "@/domain/services/cheonha-s1-world.service";
+import { getGateSealStageMeta } from "@/domain/services/city-siege-policy";
 import { S1_PROVINCE_REGIONS } from "@/domain/services/s1-province-map";
 import { soundEngine } from "../assets/sound-engine";
 import {
@@ -239,9 +240,9 @@ export function WorldAtlasModal({
             } else if (terrain === "CITY") {
               fill = "#8F632C";
             } else if (sparse.region.tier === "SILI_CORE") {
-              fill = terrain === "FARM" ? "#506D38" : terrain === "FOREST" ? "#365432" : "#425B33";
+              fill = terrain === "FARM" ? "#9C592A" : terrain === "FOREST" ? "#78421F" : "#884B24";
             } else if (sparse.region.tier === "RESOURCE") {
-              fill = terrain === "FARM" ? "#3E6B3A" : terrain === "FOREST" ? "#2A5132" : "#325B37";
+              fill = terrain === "FARM" ? "#7D6938" : terrain === "FOREST" ? "#5B4D29" : "#6B5A31";
             } else if (terrain === "FOREST") {
               fill = "#213E29";
             } else if (terrain === "FARM") {
@@ -559,12 +560,43 @@ export function WorldAtlasModal({
                     );
                   })}
 
-                {/* 필터 체크된 실제 거점 아이콘 + 레벨 숫자 */}
+                {/* 필터 체크된 실제 거점 아이콘 + 레벨 숫자 (관문은 천하결전 봉인 단계별 네모 마커) */}
                 {visibleLandmarks.map((lm) => {
                   const meta = filterMetaByKey.get(lm.key);
+                  const isPass = lm.key === "PASS";
                   const isMajor = lm.key === "PROVINCE_CAPITAL" || lm.key === "COMMANDERY";
                   const p = projectIsoMapCoord(lm.q, lm.r, atlasVp);
+                  if (isPass) {
+                    const seal = getGateSealStageMeta(lm.level);
+                    const half = seal.stage >= 3 ? 6.5 : 5.5;
+                    return (
+                      <g key={lm.id}>
+                        <title>{`${lm.label} Lv.${lm.level} · ${seal.unlockDayLabel} 봉인 해제 (${seal.stageLabel}) · 점령 시 동맹 자원 +${seal.allianceResourcePerHour}/h`}</title>
+                        <rect
+                          x={p.x - half}
+                          y={p.y - half}
+                          width={half * 2}
+                          height={half * 2}
+                          rx={1.5}
+                          fill="#0F172A"
+                          stroke={seal.colorHex}
+                          strokeWidth={1.8}
+                        />
+                        <text
+                          x={p.x}
+                          y={p.y + 2.8}
+                          textAnchor="middle"
+                          fontSize={7}
+                          fontWeight="bold"
+                          fill={seal.colorHex}
+                        >
+                          {lm.level}
+                        </text>
+                      </g>
+                    );
+                  }
                   const r = isMajor ? 8 : 5.5;
+                  const strokeColor = isMajor ? "#FACC15" : "#F8FAFC";
                   return (
                     <g key={lm.id}>
                       <circle
@@ -572,7 +604,7 @@ export function WorldAtlasModal({
                         cy={p.y}
                         r={r}
                         fill="#0F172A"
-                        stroke={meta?.colorHex ?? "#FACC15"}
+                        stroke={meta?.colorHex ?? strokeColor}
                         strokeWidth={1.8}
                       />
                       <text
@@ -581,7 +613,7 @@ export function WorldAtlasModal({
                         textAnchor="middle"
                         fontSize={isMajor ? 8.5 : 7}
                         fontWeight="bold"
-                        fill={meta?.colorHex ?? "#FEF08A"}
+                        fill={isMajor ? "#FEF08A" : "#F8FAFC"}
                       >
                         {lm.level}
                       </text>
@@ -665,6 +697,23 @@ export function WorldAtlasModal({
                   </g>
                 )}
               </svg>
+            </div>
+
+            {/* 천하방주식 3계층 지역 · 관문 봉인 해제 단계 범례 바 */}
+            <div className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-slate-700/70 bg-[#0D131C]/90 px-2.5 py-1 text-[10px] text-slate-300">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-[#2D5E38]" />시작주</span>
+                <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-[#756235]" />자원주</span>
+                <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-[#925127]" />사예·낙양</span>
+                <span className="text-slate-600">|</span>
+                <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-full border border-amber-300 bg-slate-900" />주부·황성</span>
+                <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-full border border-slate-100 bg-slate-900" />군·현성</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 font-mono">
+                <span className="inline-flex items-center gap-1 text-sky-300"><span className="inline-block h-2.5 w-2.5 rounded-[2px] border border-sky-400 bg-slate-950" />4일차 관문(+450/h)</span>
+                <span className="inline-flex items-center gap-1 text-orange-300"><span className="inline-block h-2.5 w-2.5 rounded-[2px] border border-orange-400 bg-slate-950" />6일차 관문(+750/h)</span>
+                <span className="inline-flex items-center gap-1 text-rose-300"><span className="inline-block h-2.5 w-2.5 rounded-[2px] border border-rose-400 bg-slate-950" />8일차 관문(+1,000/h)</span>
+              </div>
             </div>
 
             {/* 천하결전 핵심 주부 & 사예 관문 원클릭 점프 바 */}

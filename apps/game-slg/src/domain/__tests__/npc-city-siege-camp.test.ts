@@ -5,6 +5,8 @@ import {
   cancelWorldCitySiege,
   declareWorldCitySiege,
   delegateSquadToWorldSiegeCamp,
+  deploySiegeEngineAtCamp,
+  getSiegeCampEngineBonuses,
   isCoordCitySiegeFoundation,
   occupySiegeFoundation,
   resolveDelegatedSquadStatuses,
@@ -14,7 +16,13 @@ import {
   WORLD_SIEGE_CANCEL_COOLDOWN_MS,
   WORLD_SIEGE_FOUNDATION_EXPIRE_MS,
 } from "../services/npc-city-siege-camp.service";
-import { getCityDefenseForceSpec, getCityGarrisonStatus } from "../services/city-siege-policy";
+import {
+  evaluateCityNightTruce,
+  getCityAllianceResourceBonus,
+  getCityDefenseForceSpec,
+  getCityGarrisonStatus,
+  getGateSealStageMeta,
+} from "../services/city-siege-policy";
 
 describe("MOD-07 NPC 성 공성 대영 · 선전포고 · 4성문 공성 엔진", () => {
   const sampleCities = [
@@ -389,5 +397,71 @@ describe("MOD-07 NPC 성 공성 대영 · 선전포고 · 4성문 공성 엔진"
     });
     expect(clearedGarrison.aliveWallGarrisonWaves).toBe(0);
     expect(clearedGarrison.wallDefenseCorpsTroops).toBe(1000);
+  });
+
+  it("관문 4단계 봉인 해제 메타(+450/+750/+1000/+1500/h), 야간 휴전(01~09시 KST) 및 공성 병기(투석차·충차 최대 2기)를 검증한다", () => {
+    expect(getGateSealStageMeta(9)).toMatchObject({ stage: 1, unlockDayLabel: "4일 차", allianceResourcePerHour: 450 });
+    expect(getGateSealStageMeta(11)).toMatchObject({ stage: 2, unlockDayLabel: "6일 차", allianceResourcePerHour: 750 });
+    expect(getGateSealStageMeta(16)).toMatchObject({ stage: 3, unlockDayLabel: "8일 차", allianceResourcePerHour: 1000 });
+    expect(getGateSealStageMeta(18)).toMatchObject({ stage: 4, unlockDayLabel: "10일 차", allianceResourcePerHour: 1500 });
+    expect(getCityAllianceResourceBonus(1)).toBe(1500);
+
+    // 2026-12-30 03:00 KST (= 2026-12-29 18:00 UTC) -> 야간 휴전 차단 / DEV 우회 허용
+    const kst03Ms = Date.UTC(2026, 11, 29, 18, 0, 0);
+    const kst14Ms = Date.UTC(2026, 11, 30, 5, 0, 0);
+    expect(evaluateCityNightTruce(kst03Ms).isBlocked).toBe(true);
+    expect(evaluateCityNightTruce(kst03Ms, { bypassForDev: true }).isBlocked).toBe(false);
+    expect(evaluateCityNightTruce(kst14Ms).isBlocked).toBe(false);
+
+    const camps = buildWorldSiegeFoundations(sampleCities);
+    const jiNorth = camps.find((c) => c.id === "city-ji:NORTH")!;
+    const occ = occupySiegeFoundation(jiNorth, myPlayer, kst14Ms);
+    const built = buildSiegeCampOnOccupiedFoundation({
+      camp: occ.camp,
+      player: myPlayer,
+      availableIron: 10000,
+    });
+
+    // 야간 휴전 중 선전포고 차단 확인
+    const blockedNight = declareWorldCitySiege({
+      camp: built.camp,
+      player: myPlayer,
+      countdownSeconds: 10,
+      nowMs: kst03Ms,
+      enforceNightTruce: true,
+    });
+    expect(blockedNight.ok).toBe(false);
+
+    // 공성 병기: 투석차 + 충차 최대 2기 배치, 3기째 레드팀 차단
+    const e1 = deploySiegeEngineAtCamp({
+      camp: built.camp,
+      player: myPlayer,
+      kind: "CATAPULT",
+      availableIron: 5000,
+      nowMs: kst14Ms,
+    });
+    expect(e1.ok).toBe(true);
+    const e2 = deploySiegeEngineAtCamp({
+      camp: e1.camp,
+      player: myPlayer,
+      kind: "BATTERING_RAM",
+      availableIron: 5000,
+      nowMs: kst14Ms,
+    });
+    expect(e2.ok).toBe(true);
+    const e3 = deploySiegeEngineAtCamp({
+      camp: e2.camp,
+      player: myPlayer,
+      kind: "CATAPULT",
+      availableIron: 5000,
+      nowMs: kst14Ms,
+    });
+    expect(e3.ok).toBe(false);
+
+    const bonuses = getSiegeCampEngineBonuses(e2.camp);
+    expect(bonuses.catapultCount).toBe(1);
+    expect(bonuses.ramCount).toBe(1);
+    expect(bonuses.wallDamageMultiplier).toBe(1.95);
+    expect(bonuses.wallDefenseCorpsReductionRatio).toBe(0.25);
   });
 });

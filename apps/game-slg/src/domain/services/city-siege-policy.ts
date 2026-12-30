@@ -425,3 +425,117 @@ export function resolveCityDonationInfo(city: Pick<CityEntity, "name" | "regionN
   const valueKrw = city.bounty?.estimatedValueKrw ?? 0;
   return { itemLabel, recipientLabel, valueKrw };
 }
+
+export interface GateSealStageMeta {
+  readonly stage: 1 | 2 | 3 | 4;
+  readonly unlockDayLabel: string;
+  readonly stageLabel: string;
+  readonly colorHex: string;
+  readonly allianceResourcePerHour: number;
+}
+
+/**
+ * 천하방주·《삼국지: 천하결전》 공식 전략 지도 기반 관문 4단계 봉인 해제 & 동맹 자원 버프 메타
+ * - 1단계(파랑, 4일 차): 시작주 ↔ 자원주 관문 (+450/h)
+ * - 2단계(주황, 6일 차): 자원주 ↔ 사예/경기 관문 (+750/h, 함곡관 Lv.11 기준)
+ * - 3단계(빨강, 8일 차): 사예·낙양 외곽 관문/성문 (+1,000/h)
+ * - 4단계(보라, 10일 차): 낙양 핵심 성문 (+1,500/h)
+ */
+export function getGateSealStageMeta(gateLevel: number): GateSealStageMeta {
+  if (gateLevel >= 18) {
+    return {
+      stage: 4,
+      unlockDayLabel: "10일 차",
+      stageLabel: "낙양 핵심 성문",
+      colorHex: "#A855F7",
+      allianceResourcePerHour: 1500,
+    };
+  }
+  if (gateLevel >= 15) {
+    return {
+      stage: 3,
+      unlockDayLabel: "8일 차",
+      stageLabel: "사예·낙양 외곽 관문",
+      colorHex: "#F43F5E",
+      allianceResourcePerHour: 1000,
+    };
+  }
+  if (gateLevel >= 11) {
+    return {
+      stage: 2,
+      unlockDayLabel: "6일 차",
+      stageLabel: "자원주 ↔ 사예 관문",
+      colorHex: "#F97316",
+      allianceResourcePerHour: 750,
+    };
+  }
+  return {
+    stage: 1,
+    unlockDayLabel: "4일 차",
+    stageLabel: "시작주 ↔ 자원주 관문",
+    colorHex: "#38BDF8",
+    allianceResourcePerHour: 450,
+  };
+}
+
+/** 성채 등급별 점령 시 동맹 전체 시간당 자원 보너스 */
+export function getCityAllianceResourceBonus(tier: number): number {
+  if (tier <= 1) return 1500;
+  if (tier === 2) return 1000;
+  return 600;
+}
+
+export interface CityNightTruceStatus {
+  readonly isActive: boolean;
+  readonly isBlocked: boolean;
+  readonly bypassedByDev: boolean;
+  readonly kstHour: number;
+  readonly windowLabel: string;
+  readonly badgeLabel: string;
+  readonly reason?: string;
+}
+
+/**
+ * 천하결전 비각·Zero-Burnout 심야 휴전 규칙 (01:00 ~ 09:00 KST 공성 선포/공격 보호)
+ * - 실서버에서는 새벽 01:00~09:00 KST 사이 NPC 성채 선전포고를 보호하며, DEV 모드에서는 토글로 우회 가능
+ */
+export function evaluateCityNightTruce(
+  nowMs: number = Date.now(),
+  options?: { readonly bypassForDev?: boolean }
+): CityNightTruceStatus {
+  const bypassForDev = Boolean(options?.bypassForDev);
+  const kstDate = new Date(nowMs + 9 * 60 * 60 * 1000);
+  const kstHour = kstDate.getUTCHours();
+  const isActive = kstHour >= 1 && kstHour < 9;
+  const isBlocked = isActive && !bypassForDev;
+
+  if (isBlocked) {
+    return {
+      isActive: true,
+      isBlocked: true,
+      bypassedByDev: false,
+      kstHour,
+      windowLabel: "01:00~09:00 KST",
+      badgeLabel: "🌙 야간 휴전 중 (01:00~09:00)",
+      reason: "심야 번아웃 방지(야간 휴전 01:00~09:00 KST) 중에는 성채 선전포고가 제한됩니다.",
+    };
+  }
+  if (isActive && bypassForDev) {
+    return {
+      isActive: true,
+      isBlocked: false,
+      bypassedByDev: true,
+      kstHour,
+      windowLabel: "01:00~09:00 KST",
+      badgeLabel: "⚡ DEV 야간 휴전 해제",
+    };
+  }
+  return {
+    isActive: false,
+    isBlocked: false,
+    bypassedByDev: false,
+    kstHour,
+    windowLabel: "01:00~09:00 KST",
+    badgeLabel: "⚔️ 주간 공성 가능 (야간 휴전 01~09시)",
+  };
+}

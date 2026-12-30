@@ -8,6 +8,7 @@ import {
   getCheonhaS1Gates,
   resolveCheonhaS1Tile,
 } from "@/domain/services/cheonha-s1-world.service";
+import { getGateSealStageMeta } from "@/domain/services/city-siege-policy";
 import type { SoloAiRaidMarch } from "@/domain/services/solo-sparring-ai";
 import { soundEngine } from "../assets/sound-engine";
 import {
@@ -151,11 +152,11 @@ export function TacticalBattlefieldMinimap({
             } else if (sp.terrain === "CITY") {
               octx.fillStyle = "#8f632c";
             } else if (sp.region.tier === "SILI_CORE") {
-              octx.fillStyle = sp.terrain === "FARM" ? "#506c38" : "#405931";
+              octx.fillStyle = sp.terrain === "FARM" ? "#9c592a" : "#834822";
             } else if (sp.region.tier === "RESOURCE") {
-              octx.fillStyle = sp.terrain === "FARM" ? "#3f693b" : "#315835";
+              octx.fillStyle = sp.terrain === "FARM" ? "#7c6838" : "#66562f";
             } else {
-              octx.fillStyle = sp.terrain === "FARM" ? "#365f37" : "#274a30";
+              octx.fillStyle = sp.terrain === "FARM" ? "#33663e" : "#254f31";
             }
             octx.fillRect(px, py, step, step);
           }
@@ -209,22 +210,17 @@ export function TacticalBattlefieldMinimap({
       ctx.fillRect(p.x - tileDot * 0.5, p.y - tileDot * 0.5, tileDot, tileDot);
     }
 
-    // 3) 천하결전 9대 전략 관문 (황금 다이아몬드 ◆)
+    // 3) 천하결전 9대 전략 관문 (봉인 해제 단계별 사각 마커: 4일차 파랑 / 6일차 주황 / 8일차 빨강 / 10일차 보라)
     for (const g of getCheonhaS1Gates(mapSize)) {
       const p = toPx(g.q, g.r);
       if (!inCanvas(p.x, p.y)) continue;
-      const d = g.level >= 16 ? (localZoom ? 4.4 : 3.3) : localZoom ? 3.5 : 2.5;
-      ctx.fillStyle = g.level >= 16 ? "#fde047" : "#f59e0b";
+      const seal = getGateSealStageMeta(g.level);
+      const half = seal.stage >= 3 ? (localZoom ? 3.8 : 2.9) : localZoom ? 3.2 : 2.4;
+      ctx.fillStyle = seal.colorHex;
       ctx.strokeStyle = "#0f172a";
       ctx.lineWidth = 0.9;
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y - d);
-      ctx.lineTo(p.x + d, p.y);
-      ctx.lineTo(p.x, p.y + d);
-      ctx.lineTo(p.x - d, p.y);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      ctx.fillRect(p.x - half, p.y - half, half * 2, half * 2);
+      ctx.strokeRect(p.x - half, p.y - half, half * 2, half * 2);
     }
 
     // 4) 천하결전 10대 주부 (사예 낙양 황금 강조 · 자원주부 에메랄드 · 출생주부 스카이)

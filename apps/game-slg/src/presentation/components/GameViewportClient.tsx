@@ -244,6 +244,7 @@ import {
   cancelWorldCitySiege,
   declareWorldCitySiege,
   delegateSquadToWorldSiegeCamp,
+  deploySiegeEngineAtCamp,
   resolveDelegatedSquadStatuses,
   sweepExpiredSiegeFoundations,
   type WorldSiegeCampState,
@@ -4712,6 +4713,8 @@ export function GameViewportClient({
                 player: snapshot.myPlayer,
                 countdownSeconds,
                 nowMs: Date.now(),
+                enforceNightTruce: true,
+                bypassNightTruceForDev: devTestOptions.infiniteStamina,
               });
               if (!res.ok) {
                 showToast("err", res.reason ?? "선전포고를 할 수 없습니다.");
@@ -4722,6 +4725,24 @@ export function GameViewportClient({
                 "ok",
                 `⚔️ ${camp.cityName} ${camp.gateLabel} 선전포고 발령! (${countdownSeconds < 60 ? `${countdownSeconds}초` : `${Math.round(countdownSeconds / 60)}분`} 후 자동 일제 출진 — 지금 부대를 위탁하세요!)`
               );
+            }}
+            onDeploySiegeEngine={(camp, kind) => {
+              if (!snapshot.myPlayer) return;
+              const res = deploySiegeEngineAtCamp({
+                camp,
+                player: snapshot.myPlayer,
+                kind,
+                availableIron: snapshot.myPlayer.resources.iron,
+                freeForDev: devTestOptions.infiniteStamina,
+                nowMs: Date.now(),
+              });
+              if (!res.ok) {
+                showToast("err", res.reason ?? "공성 병기를 배치할 수 없습니다.");
+                return;
+              }
+              persistSiegeCampOverride(res.camp);
+              const label = kind === "CATAPULT" ? "🪨 투석차(벽력차)" : "🪵 충차(공성추)";
+              showToast("ok", `${label}를 ${camp.cityName} ${camp.gateLabel} 공성 대영에 배치했습니다!`);
             }}
             onCancelSiege={(camp) => {
               if (!snapshot.myPlayer) return;

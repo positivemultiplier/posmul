@@ -10,6 +10,7 @@ import {
   type GateDirection,
   type SiegeRallyRole,
 } from "./cheongyeol-siege-camp";
+import { evaluateCityNightTruce } from "./city-siege-policy";
 
 export type WorldSiegeCampPhase =
   | "FOUNDATION_NEUTRAL"
@@ -27,6 +28,41 @@ export interface WorldDelegatedSiegeSquad {
   readonly siegeValue: number;
   readonly troops: number;
 }
+
+export type WorldSiegeEngineKind = "CATAPULT" | "BATTERING_RAM";
+
+export interface WorldSiegeEngineEntry {
+  readonly id: string;
+  readonly kind: WorldSiegeEngineKind;
+  readonly label: string;
+  readonly deployedByPlayerId: string;
+  readonly deployedAtMs: number;
+}
+
+export const MAX_SIEGE_ENGINES_PER_CAMP = 2;
+
+export const SIEGE_ENGINE_SPECS: Readonly<Record<WorldSiegeEngineKind, {
+  readonly label: string;
+  readonly ironCost: number;
+  readonly wallDamageBonusRatio: number;
+  readonly wallDefenseCorpsReductionRatio: number;
+  readonly description: string;
+}>> = {
+  CATAPULT: {
+    label: "투석차(벽력차)",
+    ironCost: 2500,
+    wallDamageBonusRatio: 0.4,
+    wallDefenseCorpsReductionRatio: 0.25,
+    description: "성벽 내구 피해 +40% · 성방군 사전 포격 -25%",
+  },
+  BATTERING_RAM: {
+    label: "충차(공성추)",
+    ironCost: 2000,
+    wallDamageBonusRatio: 0.55,
+    wallDefenseCorpsReductionRatio: 0,
+    description: "주둔부대 전멸 후 성벽 내구 피해 +55%",
+  },
+};
 
 export interface WorldSiegeCampState {
   readonly id: string;
@@ -49,6 +85,7 @@ export interface WorldSiegeCampState {
   readonly cancelCooldownUntilMs: number;
   readonly maxSquadSlots: number;
   readonly delegatedSquads: ReadonlyArray<WorldDelegatedSiegeSquad>;
+  readonly deployedEngines?: ReadonlyArray<WorldSiegeEngineEntry>;
   readonly gateMaxDurability: number;
   readonly gateCurrentDurability: number;
   readonly gateMaxGarrisonTroops: number;
@@ -621,14 +658,23 @@ export function buildSiegeCampOnOccupiedFoundation(params: {
   };
 }
 
-/** 3단계: 공성 대영 완성 후 [선전포고] + 예약 카운트다운 설정 */
+/** 3단계: 공성 대영 완성 후 [선전포고] + 예약 카운트다운 설정 (야간 휴전 01~09시 보호 지원) */
 export function declareWorldCitySiege(params: {
   readonly camp: WorldSiegeCampState;
   readonly player: Pick<PlayerEntity, "id" | "allianceId">;
   readonly countdownSeconds: number;
   readonly nowMs: number;
+  readonly enforceNightTruce?: boolean;
+  readonly bypassNightTruceForDev?: boolean;
 }): { readonly ok: boolean; readonly camp: WorldSiegeCampState; readonly reason?: string } {
-  const { camp, player, countdownSeconds, nowMs } = params;
+  const {
+    camp,
+    player,
+    countdownSeconds,
+    nowMs,
+    enforceNightTruce = false,
+    bypassNightTruceForDev = false,
+  } = params;
   if (camp.phase !== "CAMP_BUILT") {
     return { ok: false, camp, reason: "공성 대영이 완성된 상태에서만 선전포고할 수 있습니다." };
   }
@@ -637,6 +683,12 @@ export function declareWorldCitySiege(params: {
     (Boolean(player.allianceId) && camp.ownerAllianceId === player.allianceId);
   if (!sameSide) {
     return { ok: false, camp, reason: "본인 또는 소속 연맹의 공성 대영에서만 선전포고할 수 있습니다." };
+  }
+  if (enforceNightTruce) {
+    const truce = evaluateCityNightTruce(nowMs, { bypassForDev: bypassNightTruceForDev });
+    if (truce.isBlocked) {
+      return { ok: false, camp, reason: truce.reason };
+    }
   }
   if (nowMs < camp.cancelCooldownUntilMs) {
     const remainSec = Math.ceil((camp.cancelCooldownUntilMs - nowMs) / 1000);
@@ -795,12 +847,14 @@ export function resolveWorldSiegeCampWave(params: {
   const defendersKilled = Math.min(camp.gateGarrisonTroops, Math.round(totalAntiGarrison * 0.95));
   const nextGarrison = Math.max(0, camp.gateGarrisonTroops - defendersKilled);
 
+  const engineBonuses = getSiegeCampEngineBonuses(camp);
   let wallDamageDealt = 0;
   if (nextGarrison === 0) {
-    // 수비군 전멸 시 철거대 100% + 주력대 잔여 화력으로 성문 내구도 집중 파괴
+    // 수비군 전멸 시 철거대 100% + 주력대 잔여 화력에 배치된 투석차/충차 배율 반영
     const demoSiege = demoSquads.reduce((acc, s) => acc + s.siegeValue, 0);
     const mainOverflowSiege = mainSquads.reduce((acc, s) => acc + Math.round(s.siegeValue * 0.75), 0);
-    wallDamageDealt = Math.min(camp.gateCurrentDurability, demoSiege + mainOverflowSiege);
+    const boostedWallDamage = Math.round((demoSiege + mainOverflowSiege) * engineBonuses.wallDamageMultiplier);
+    wallDamageDealt = Math.min(camp.gateCurrentDurability, boostedWallDamage);
   }
   const nextDurability = Math.max(0, camp.gateCurrentDurability - wallDamageDealt);
   const captured = nextDurability <= 0;
@@ -854,4 +908,107 @@ export function sweepExpiredSiegeFoundations(
     next[id] = camp;
   }
   return { next, expiredCount };
+}
+
+/** 공성 대영에 배치된 투석차·충차 보너스 집계 (레드팀 방어: 대영당 최대 2기, 성방군 감소 최대 50%) */
+export function getSiegeCampEngineBonuses(
+  camp: Pick<WorldSiegeCampState, "deployedEngines">
+): {
+  readonly catapultCount: number;
+  readonly ramCount: number;
+  readonly totalCount: number;
+  readonly maxEngines: number;
+  readonly wallDamageMultiplier: number;
+  readonly wallDefenseCorpsReductionRatio: number;
+} {
+  const engines = camp.deployedEngines ?? [];
+  let catapultCount = 0;
+  let ramCount = 0;
+  let wallDamageBonus = 0;
+  let corpsReduction = 0;
+  for (const eng of engines) {
+    const spec = SIEGE_ENGINE_SPECS[eng.kind];
+    if (eng.kind === "CATAPULT") catapultCount += 1;
+    else ramCount += 1;
+    wallDamageBonus += spec.wallDamageBonusRatio;
+    corpsReduction += spec.wallDefenseCorpsReductionRatio;
+  }
+  return {
+    catapultCount,
+    ramCount,
+    totalCount: engines.length,
+    maxEngines: MAX_SIEGE_ENGINES_PER_CAMP,
+    wallDamageMultiplier: Number((1 + wallDamageBonus).toFixed(2)),
+    wallDefenseCorpsReductionRatio: Math.min(0.5, Number(corpsReduction.toFixed(2))),
+  };
+}
+
+/** 공성 대영에 투석차(벽력차) 또는 충차(공성추) 배치 (대영당 최대 2기 제한) */
+export function deploySiegeEngineAtCamp(params: {
+  readonly camp: WorldSiegeCampState;
+  readonly player: Pick<PlayerEntity, "id" | "allianceId">;
+  readonly kind: WorldSiegeEngineKind;
+  readonly availableIron: number;
+  readonly freeForDev?: boolean;
+  readonly nowMs: number;
+}): {
+  readonly ok: boolean;
+  readonly camp: WorldSiegeCampState;
+  readonly ironCost: number;
+  readonly reason?: string;
+} {
+  const { camp, player, kind, availableIron, freeForDev = false, nowMs } = params;
+  if (camp.phase !== "CAMP_BUILT" && camp.phase !== "DECLARED_COUNTDOWN") {
+    return {
+      ok: false,
+      camp,
+      ironCost: 0,
+      reason: "공성 대영이 축성된 상태에서만 투석차·충차를 배치할 수 있습니다.",
+    };
+  }
+  const sameSide =
+    camp.ownerPlayerId === player.id ||
+    (Boolean(player.allianceId) && camp.ownerAllianceId === player.allianceId);
+  if (!sameSide) {
+    return {
+      ok: false,
+      camp,
+      ironCost: 0,
+      reason: "아군 공성 대영에만 공성 병기를 배치할 수 있습니다.",
+    };
+  }
+  const currentEngines = camp.deployedEngines ?? [];
+  if (currentEngines.length >= MAX_SIEGE_ENGINES_PER_CAMP) {
+    return {
+      ok: false,
+      camp,
+      ironCost: 0,
+      reason: `공성 대영당 공성 병기는 최대 ${MAX_SIEGE_ENGINES_PER_CAMP}기까지 배치할 수 있습니다.`,
+    };
+  }
+  const spec = SIEGE_ENGINE_SPECS[kind];
+  const ironCost = freeForDev ? 0 : spec.ironCost;
+  if (availableIron < ironCost) {
+    return {
+      ok: false,
+      camp,
+      ironCost,
+      reason: `철광이 부족합니다 (필요 ${ironCost.toLocaleString()}, 보유 ${availableIron.toLocaleString()}).`,
+    };
+  }
+  const nextEngine: WorldSiegeEngineEntry = {
+    id: `${camp.id}:${kind}:${currentEngines.length + 1}`,
+    kind,
+    label: spec.label,
+    deployedByPlayerId: player.id,
+    deployedAtMs: nowMs,
+  };
+  return {
+    ok: true,
+    ironCost,
+    camp: {
+      ...camp,
+      deployedEngines: [...currentEngines, nextEngine],
+    },
+  };
 }
