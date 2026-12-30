@@ -155,6 +155,7 @@ interface CheonhaLayoutCache {
   readonly gates: ReadonlyArray<CheonhaGateNode>;
   readonly capitalByKey: ReadonlyMap<string, CheonhaCapitalNode>;
   readonly capitalProtectedKeys: ReadonlySet<string>;
+  readonly siegeFoundationKeys: ReadonlySet<string>;
   readonly gateByKey: ReadonlyMap<string, CheonhaGateNode>;
   readonly gateRoadKeys: ReadonlySet<string>;
   readonly canyonWallKeys: ReadonlySet<string>;
@@ -173,6 +174,7 @@ function getOrBuildLayout(mapSize: number): CheonhaLayoutCache {
 
   const capitalByKey = new Map<string, CheonhaCapitalNode>();
   const capitalProtectedKeys = new Set<string>();
+  const siegeFoundationKeys = new Set<string>();
   for (const c of capitals) {
     capitalByKey.set(`${c.q},${c.r}`, c);
     const pad = c.tier === 1 ? 3 : 2;
@@ -181,7 +183,7 @@ function getOrBuildLayout(mapSize: number): CheonhaLayoutCache {
         capitalProtectedKeys.add(`${c.q + dq},${c.r + dr}`);
       }
     }
-    // MOD-07: 4방위 공성 부지 중심(±4, 낙양 ±5) 및 인접 1칸을 평지 안전 구역으로 보호 (강·산맥 겹침 차단)
+    // MOD-07: 4방위 공성 부지 중심(±4, 낙양 ±5)은 Lv.1 실타일로 고정하고 인접 1칸을 평지 안전 구역으로 보호
     const fDist = c.tier === 1 ? 5 : 4;
     for (const [fdq, fdr] of [
       [0, -fDist],
@@ -189,8 +191,9 @@ function getOrBuildLayout(mapSize: number): CheonhaLayoutCache {
       [-fDist, 0],
       [fDist, 0],
     ] as const) {
-      const fq = c.q + fdq;
-      const fr = c.r + fdr;
+      const fq = clampIdx(c.q + fdq, mapSize);
+      const fr = clampIdx(c.r + fdr, mapSize);
+      siegeFoundationKeys.add(`${fq},${fr}`);
       for (let dr = -1; dr <= 1; dr++) {
         for (let dq = -1; dq <= 1; dq++) {
           capitalProtectedKeys.add(`${fq + dq},${fr + dr}`);
@@ -289,6 +292,7 @@ function getOrBuildLayout(mapSize: number): CheonhaLayoutCache {
     gates,
     capitalByKey,
     capitalProtectedKeys,
+    siegeFoundationKeys,
     gateByKey,
     gateRoadKeys,
     canyonWallKeys,
@@ -369,6 +373,21 @@ export function resolveCheonhaS1Tile(
       passable: true,
       resourceLevel: zone.region.tier === "SILI_CORE" ? 6 : zone.region.tier === "RESOURCE" ? 4 : 2,
       isRoad: true,
+      region: zone.region,
+      capital: null,
+      gate: null,
+    };
+  }
+
+  // 3-B) MOD-07 NPC 성채 4방위 공성 부지 중심: 실타일 점령 대상(Lv.1 평야, 수비군 최소화)
+  if (layout.siegeFoundationKeys.has(key)) {
+    return {
+      q: safeQ,
+      r: safeR,
+      terrain: "PLAIN",
+      passable: true,
+      resourceLevel: 1,
+      isRoad: false,
       region: zone.region,
       capital: null,
       gate: null,

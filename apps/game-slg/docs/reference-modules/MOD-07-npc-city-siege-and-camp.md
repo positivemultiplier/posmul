@@ -15,28 +15,28 @@
 
 ---
 
-## 2. 6단계 공성 상태 머신 (서버 권위)
+## 2. 6단계 실타일·실행군 공성 상태 머신 (SSOT)
 
-1. **`FOUNDATION_NEUTRAL` (공성 부지 중심)**: 수비군 `100×1`. 누구나(개인·연맹) 클릭 시 `MOD-05` 미니카드(`[점령]` / `[행군]`) → `MOD-01` 도크로 출정해 점령한다.
-2. **`FOUNDATION_OCCUPIED` (부지 점령 완료)**: 점령 주체가 부지를 클릭해 자원(정철 `4,000`, DEV/초기 테스트 할인 가능)을 투입해 **`[공성 대영]`**을 축성한다.
-3. **`CAMP_BUILT` (공성 대영 완성)**: 해당 성채의 성문 또는 성채를 클릭하면 `MOD-05` 미니카드에 **`[⚔ 선전포고]`**가 활성화된다. 예약 카운트다운 프리셋(`즉시 10초` / `5분` / `15분` / `30분`)을 선택해 선포한다.
-4. **`DECLARED_COUNTDOWN` (선전포고 · 위탁 집결 중)**: 공성 대영 클릭 시 `MOD-01` 하단 부대 도크에서 **`[주력 공견대]`**(수비군 격파) 또는 **`[공성 철거대]`**(성문 내구도 파괴) 역할을 선택해 부대를 위탁 집결한다.
-5. **`SIEGE_ACTIVE` (일제 출진 & 4성문 교전)**: `now >= launchAtMs` 도달 시(폴링·액션·크론 중 최초 트리거 시 서버가 자동 결산) 위탁된 모든 부대가 일제 공성 웨이브를 실행한다. 주력대가 성문 수비군을 전멸시키면 철거대가 성문 내구도를 깎으며, **4성문 중 1개 성문 내구도가 0이 되는 즉시 성채 전체를 점령**한다.
-6. **`CAPTURED` (성채 점령 완료)**: 성채 소유권(플레이어/연맹) 갱신, 전투·철거 기여도 전보 발행, 외곽 `[전출가능]` 구역 해금 및 PosMul 단방향 기부 트리거(`DonationSiegeModal`) 활성화.
+1. **`FOUNDATION_NEUTRAL` (공성 부지 중심 — Lv.1 실타일)**: 실제 월드맵 타일(`PLAIN`, Lv.1)이다. `[부지 점령]` 시 실제 부대가 `OCCUPY` 행군(연지 순차 점령 + 교전)으로 출진해 타일을 점령해야 하며, 실제 DB 타일 소유권(`tile.ownerPlayerId`)이 확보되는 즉시 `FOUNDATION_OCCUPIED`로 자동 동기화된다.
+2. **`FOUNDATION_OCCUPIED` (부지 점령 완료)**: 점령 주체가 부지를 클릭해 정철(`4,000`, DEV 무료)을 투입해 **`[공성 대영]`**을 축성한다. 타일이 포기되거나 적군에게 탈취되면 대영도 즉시 동기화·초기화된다.
+3. **`CAMP_BUILT` (공성 대영 완성)**: **`[⚔ 선전포고]`** 및 예약 카운트다운 프리셋(`즉시 10초` / `5분` / `15분` / `30분`)을 선택해 선포한다.
+4. **`DECLARED_COUNTDOWN` (선전포고 · 실부대 행군 집결)**: **`[주력 공견대 위탁]`** 또는 **`[공성 철거대 위탁]`** 시 해당 부대가 실제로 `공성 대영` 좌표 `(camp.q, camp.r)`로 **`GARRISON` 행군**을 출진한다. 캔버스와 퀵 오버레이에서 `🏃 이동 중(도착 ETA)` → `✅ 집결 완료(GARRISONED)` 상태를 실시간 표시한다.
+5. **`SIEGE_ACTIVE` (일제 실서버 공성 출진)**: 카운트다운 `00:00` 도달(이동 중인 부대가 남아 있으면 가장 빠른 도착 시점까지 자동 유예) 또는 **`[즉시 개시]`** 시, 공성 대영에 실제로 도착(`GARRISONED`)한 부대들이 **1진 주력 공견대 → 2진 공성 철거대(0.7초 간격)** 순서로 대영에서 성채 중심으로 **실서버 `SIEGE` 행군**을 발진한다. `command.use-cases.ts`는 `isCoordCitySiegeFoundation`을 통해 대영 주둔 부대의 성채 직접 공성을 허용한다.
+6. **`CAPTURED` (성채 점령 완료)**: 실서버 성채 수비군·내구도가 0이 되어 함락되면 `CAPTURED`로 자동 전환되며 외곽 `[전출가능]` 구역이 해금된다.
 
 ---
 
 ## 3. 레드팀 방어 규칙 (4대 원칙)
 
-1. **부지 알박기 방지**: `FOUNDATION_OCCUPIED` 상태에서 1시간 내 `공성 대영` 미건설 시 자동 중립화하며, 타 세력은 적 점령 공성 부지를 공격·탈취할 수 있다.
-2. **선전포고 취소 스팸 차단**: 선전포고 취소 시 서버가 **5분 재선포 쿨다운**(`cancelCooldownUntilMs`)을 강제한다.
-3. **오프라인·새로고침 정산 보장**: 예약 시각(`launchAtMs`)과 위탁 부대 목록은 서버 DB(`cities` / `season` 상태)에 저장되며, 클라이언트가 닫혀 있어도 다음 스냅샷 조회 또는 서버 틱 시 자동 결산된다.
-4. **1인·소규모 테스트 보장**: 연맹이 없는 무소속 군주도 본인 소유 `공성 대영`을 세우고 `[즉시 개시(10초)]`로 저레벨 성채·관문 공성 루프를 완주할 수 있다.
+1. **부지 알박기·가짜 상태 방지**: 실제 타일 소유권(`tile.ownerPlayerId`)과 100% 동기화되며, 1시간 내 대영 미건설 시 자동 중립화한다. 적군이 부지 타일을 빼앗으면 대영도 즉시 초기화된다.
+2. **선전포고 취소 스팸 차단**: 선전포고 취소 시 **5분 재선포 쿨다운**(`cancelCooldownUntilMs`)을 강제한다.
+3. **미도착 부대 허위 공성 차단**: 대영에 아직 이동 중(`EN_ROUTE`)인 부대는 공성 발진 대상에서 제외되며, 도착 완료(`ARRIVED`) 부대가 1부대 이상일 때만 `[즉시 개시]`가 활성화된다.
+4. **1인·소규모 테스트 보장**: 무소속 군주도 공성 부지 타일을 점령하고 `즉시 10초` 선전포고로 전체 공성 루프를 완주할 수 있다.
 
 ---
 
 ## 4. 구현 파일 매핑
 
-- **도메인**: `src/domain/services/npc-city-siege-camp.service.ts` (월드맵 4성문·공성 부지 좌표 SSOT + 상태 머신 + 웨이브 결산), `src/domain/services/cheongyeol-siege-camp.ts` (기존 공성 룰 재사용), `src/domain/services/cheonha-s1-world.service.ts` (성채 주변 공성 부지 지형 보호)
-- **애플리케이션 / DB**: `src/app/actions/siege-camp.actions.ts` (부지 점령·대영 건설·선전포고·위탁·자동 결산 서버 액션), `src/application/use-cases/world-session.use-cases.ts` (스냅샷 로드 시 만기 공성 자동 결산)
-- **UI / 캔버스**: `src/presentation/components/EmptyTileQuickOverlay.tsx` (공성 부지·성문 `MOD-05` 미니카드), `src/presentation/components/DispatchSquadDock.tsx` (`SIEGE_DELEGATE` 주력/철거 역할 선택), `src/presentation/components/NpcCityInspectorOverlay.tsx` (구형 `<select>` 제거 및 `MOD-01` 연동), `src/presentation/canvas/hud-overlay-renderer.ts` (월드맵 공성 부지·대영·선전포고 카운트다운 렌더링)
+- **도메인**: `src/domain/services/npc-city-siege-camp.service.ts` (`buildWorldSiegeFoundations` 실타일 동기화 + `isCoordCitySiegeFoundation` + `resolveDelegatedSquadStatuses`), `src/domain/services/cheonha-s1-world.service.ts` (4방위 공성 부지 Lv.1 실타일 고정)
+- **애플리케이션**: `src/application/use-cases/command.use-cases.ts` (`isOriginAtCitySiegeCamp` — 공성 대영 주둔 부대의 성채 직접 `SIEGE` 행군 허용)
+- **UI / 캔버스**: `src/presentation/components/SiegeCampQuickOverlay.tsx` (집결 완료·이동 중 실시간 표시), `src/presentation/canvas/siege-camp-canvas-overlay.ts` (캔버스 실시간 집결 배지), `src/presentation/components/GameViewportClient.tsx` (실타일 `OCCUPY` · 집결 `GARRISON` · 일제 `SIEGE` 발진 연동), `src/presentation/components/NpcCityInspectorOverlay.tsx` (구형 `<select>` 제거)

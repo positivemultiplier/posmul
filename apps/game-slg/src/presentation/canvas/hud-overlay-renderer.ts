@@ -2045,6 +2045,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       ctx,
       camps: worldSiegeCamps,
       myPlayerId,
+      activeMarches,
+      garrisonedSquads,
       minX,
       maxX,
       minY,

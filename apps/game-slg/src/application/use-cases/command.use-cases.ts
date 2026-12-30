@@ -19,6 +19,7 @@ import {
   type FormationType,
 } from "@/domain/services/synergy-and-formation";
 import { canAttackCity } from "@/domain/services/city-siege-policy";
+import { isCoordCitySiegeFoundation } from "@/domain/services/npc-city-siege-camp.service";
 import {
   findEnemyHomeCastleAtCoord,
   validateEnemyCastleAssaultAdjacency,
@@ -244,11 +245,19 @@ export class DispatchMarchUseCase {
       friendlyKeys.add(`${pt.q},${pt.r}`);
     }
 
-    // 멀티타일 성채(19/7타일) 외곽에 이미 아군 영토가 맞닿아 있으면 인접 공성 인정!
+    const dispatchOrigin = getSquadDispatchOrigin(squad, player);
+    const effectiveMapSize = Math.max(CHEONHA_MAP_SIZE, season.mapSize ?? CHEONHA_MAP_SIZE);
+
+    // 멀티타일 성채(19/7타일) 외곽에 이미 아군 영토가 맞닿아 있거나,
+    // MOD-07: 해당 성채의 4방위 [공성 대영]에 주둔(GARRISONED) 중인 부대라면 직접 공성 출진 인정!
     const adjacentToCityPerimeter = occupyingCity
       ? isFriendlyAdjacentToCityFootprint(occupyingCity, friendlyKeys)
       : false;
-    if (adjacentToCityPerimeter && occupyingCity) {
+    const isOriginAtCitySiegeCamp =
+      Boolean(occupyingCity) &&
+      squad.status === "GARRISONED" &&
+      isCoordCitySiegeFoundation(dispatchOrigin.q, dispatchOrigin.r, occupyingCity!, effectiveMapSize);
+    if ((adjacentToCityPerimeter || isOriginAtCitySiegeCamp) && occupyingCity) {
       // validateMarchTarget의 중심 인접 검사를 자연스럽게 통과하도록 인접 1칸 가상 연결
       const centerNeighbors = new HexCoord(targetTile.q, targetTile.r).neighbors();
       if (centerNeighbors[0]) friendlyKeys.add(centerNeighbors[0].key());
@@ -288,7 +297,6 @@ export class DispatchMarchUseCase {
     const requestedCommand = params.commandType ?? "OCCUPY";
     const isMoveOnly = requestedCommand === "MARCH" || requestedCommand === "GARRISON";
 
-    const dispatchOrigin = getSquadDispatchOrigin(squad, player);
     const origin = new HexCoord(dispatchOrigin.q, dispatchOrigin.r);
     const target = new HexCoord(targetTile.q, targetTile.r);
     // #3: 현재 부대가 위치한 타일로 행군 금지
@@ -298,9 +306,8 @@ export class DispatchMarchUseCase {
     const distanceTiles = Math.max(1, origin.distanceTo(target));
     const now = new Date();
 
-    const effectiveMapSize = Math.max(CHEONHA_MAP_SIZE, season.mapSize ?? CHEONHA_MAP_SIZE);
     const roadPath =
-      isMoveOnly || adjacentToCityPerimeter || Boolean(enemyHomeCastle)
+      isMoveOnly || adjacentToCityPerimeter || isOriginAtCitySiegeCamp || Boolean(enemyHomeCastle)
         ? { reachable: true, roadSteps: [] }
         : findAutoRoadPath({
             allTiles: tiles,

@@ -244,8 +244,7 @@ import {
   cancelWorldCitySiege,
   declareWorldCitySiege,
   delegateSquadToWorldSiegeCamp,
-  occupySiegeFoundation,
-  resolveWorldSiegeCampWave,
+  resolveDelegatedSquadStatuses,
   sweepExpiredSiegeFoundations,
   type WorldSiegeCampState,
 } from "@/domain/services/npc-city-siege-camp.service";
@@ -3044,8 +3043,12 @@ export function GameViewportClient({
   );
 
   const worldSiegeCamps = useMemo(
-    () => buildWorldSiegeFoundations(threeLaneCityEntities, siegeCampOverrides, 120),
-    [threeLaneCityEntities, siegeCampOverrides]
+    () =>
+      buildWorldSiegeFoundations(threeLaneCityEntities, siegeCampOverrides, 120, {
+        tilesByKey: tileMap,
+        playersById,
+      }),
+    [threeLaneCityEntities, siegeCampOverrides, tileMap, playersById]
   );
 
   const worldSiegeCampByKey = useMemo(
@@ -3057,6 +3060,125 @@ export function GameViewportClient({
     if (!selectedTile || selectedCity) return null;
     return worldSiegeCampByKey.get(`${selectedTile.q},${selectedTile.r}`) ?? null;
   }, [selectedTile, selectedCity, worldSiegeCampByKey]);
+
+  const selectedSiegeCampRallySummary = useMemo(() => {
+    if (!selectedSiegeCamp) {
+      return {
+        items: [],
+        arrivedCount: 0,
+        enRouteCount: 0,
+        attackingCount: 0,
+        arrivedMainSquadIds: [],
+        arrivedDemoSquadIds: [],
+      };
+    }
+    return resolveDelegatedSquadStatuses(selectedSiegeCamp, snapshot.mySquads, snapshot.activeMarches);
+  }, [selectedSiegeCamp, snapshot.mySquads, snapshot.activeMarches]);
+
+  const launchingSiegeCampIdsRef = useRef<Set<string>>(new Set());
+
+  // MOD-07 실서버 일제 공성 출진: 공성 대영에 실제 주둔(GARRISONED) 도착한 부대들을 성채 중심으로 출진!
+  const launchRealSiegeWaveFromCamp = useCallback(
+    async (camp: WorldSiegeCampState, forceNow: boolean) => {
+      if (launchingSiegeCampIdsRef.current.has(camp.id)) return;
+      const targetCity = threeLaneCityEntities.find((c) => c.id === camp.cityId);
+      if (!targetCity) {
+        showToast("err", "대상 NPC 성채를 찾을 수 없습니다.");
+        return;
+      }
+      const rally = resolveDelegatedSquadStatuses(camp, snapshot.mySquads, snapshot.activeMarches);
+      const waveOrder: ReadonlyArray<{ readonly squadId: string; readonly role: "ASSAULT_MAIN" | "SIEGE_DEMOLITION" }> = [
+        ...rally.arrivedMainSquadIds.map((squadId) => ({ squadId, role: "ASSAULT_MAIN" as const })),
+        ...rally.arrivedDemoSquadIds.map((squadId) => ({ squadId, role: "SIEGE_DEMOLITION" as const })),
+      ];
+
+      if (waveOrder.length === 0) {
+        if (rally.enRouteCount > 0) {
+          if (forceNow) {
+            showToast(
+              "err",
+              `아직 공성 대영에 도착한 부대가 없습니다 (집결 이동 중 ${rally.enRouteCount}부대). 부대가 도착한 뒤 개시하세요.`
+            );
+          } else {
+            // 자동 출진 시각 도래 시 이동 중인 집결 부대가 있으면 가장 빠른 도착 시각 + 2초로 자동 유예
+            const earliestEtaMs = rally.items
+              .filter((i) => i.status === "EN_ROUTE" && i.arrivesAtIso)
+              .reduce((min, i) => Math.min(min, new Date(i.arrivesAtIso!).getTime()), Number.POSITIVE_INFINITY);
+            const nextLaunchAtMs = Number.isFinite(earliestEtaMs) ? earliestEtaMs + 2000 : Date.now() + 8000;
+            persistSiegeCampOverride({ ...camp, launchAtMs: nextLaunchAtMs });
+            showToast("ok", `🏃 집결 이동 중인 ${rally.enRouteCount}부대 도착까지 일제 공성을 자동 유예합니다.`);
+          }
+          return;
+        }
+        persistSiegeCampOverride({
+          ...camp,
+          phase: "CAMP_BUILT",
+          declaredAtMs: null,
+          launchAtMs: null,
+          delegatedSquads: [],
+        });
+        showToast("err", `${camp.cityName} ${camp.gateLabel} 대영에 집결한 부대가 없어 선전포고가 해제되었습니다.`);
+        return;
+      }
+
+      launchingSiegeCampIdsRef.current.add(camp.id);
+      const launchedSet = new Set(waveOrder.map((w) => w.squadId));
+      // 중복 발사 방지를 위해 먼저 카운트다운 종료 처리
+      persistSiegeCampOverride({
+        ...camp,
+        phase: "CAMP_BUILT",
+        declaredAtMs: null,
+        launchAtMs: null,
+        delegatedSquads: camp.delegatedSquads.filter((s) => !launchedSet.has(s.squadId)),
+      });
+
+      const devOpts = devTestOptionsRef.current;
+      let launchedMain = 0;
+      let launchedDemo = 0;
+      let lastError: string | null = null;
+      try {
+        for (let idx = 0; idx < waveOrder.length; idx += 1) {
+          const step = waveOrder[idx]!;
+          // 1진 주력 공견대 -> 2진 공성 철거대 웨이브 간격(0.7초) 연출
+          if (idx > 0 && step.role === "SIEGE_DEMOLITION" && waveOrder[idx - 1]?.role === "ASSAULT_MAIN") {
+            await new Promise((resolve) => window.setTimeout(resolve, 700));
+          }
+          const res = await dispatchMarchAction({
+            squadId: step.squadId,
+            targetQ: targetCity.centerQ,
+            targetR: targetCity.centerR,
+            autoReturn: false,
+            commandType: "OCCUPY",
+            devInfiniteStamina: devOpts.infiniteStamina,
+            devMarchSpeedMultiplier: devOpts.marchSpeedMultiplier,
+            devBattleDurationSec: devOpts.battleDurationSec,
+            devMinOutboundSec: devOpts.minOutboundSec,
+            devSyncReturnSpeed: devOpts.syncReturnSpeed,
+          });
+          if (res.ok) {
+            setSnapshot(res.data);
+            if (step.role === "ASSAULT_MAIN") launchedMain += 1;
+            else launchedDemo += 1;
+          } else {
+            lastError = res.error;
+          }
+        }
+        const totalLaunched = launchedMain + launchedDemo;
+        if (totalLaunched > 0) {
+          soundEngine.playWarDrum();
+          showToast(
+            "ok",
+            `⚔️ ${camp.cityName} ${camp.gateLabel} 일제 공성 출진! 주력 ${launchedMain}부대 → 철거 ${launchedDemo}부대 실서버 진격 개시!`
+          );
+        } else {
+          showToast("err", lastError ?? "공성 출진에 실패했습니다.");
+        }
+      } finally {
+        launchingSiegeCampIdsRef.current.delete(camp.id);
+      }
+    },
+    [threeLaneCityEntities, snapshot.mySquads, snapshot.activeMarches, persistSiegeCampOverride, showToast]
+  );
 
   const hasDeclaredWorldSiege = useMemo(
     () => worldSiegeCamps.some((c) => c.phase === "DECLARED_COUNTDOWN"),
@@ -3072,19 +3194,11 @@ export function GameViewportClient({
       );
       if (dueCamps.length === 0) return;
       for (const camp of dueCamps) {
-        const res = resolveWorldSiegeCampWave({ camp, nowMs: now });
-        if (!res.ok) continue;
-        persistSiegeCampOverride(res.camp);
-        if (res.captured) {
-          soundEngine.playWarDrum();
-          showToast("ok", res.summary);
-        } else {
-          showToast(res.totalSquadsLaunched > 0 ? "ok" : "err", res.summary);
-        }
+        void launchRealSiegeWaveFromCamp(camp, false);
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [hasDeclaredWorldSiege, worldSiegeCamps, persistSiegeCampOverride, showToast]);
+  }, [hasDeclaredWorldSiege, worldSiegeCamps, launchRealSiegeWaveFromCamp]);
 
   const selectedCityCenterTile = useMemo(() => {
     if (!selectedCity) return null;
@@ -4544,6 +4658,7 @@ export function GameViewportClient({
         !showFullTileDetail && (
           <SiegeCampQuickOverlay
             camp={selectedSiegeCamp}
+            rallySummary={selectedSiegeCampRallySummary}
             regionName={(() => {
               const z = describeCheonhaZoneAtCoord(selectedTile.q, selectedTile.r, 120);
               return `${z.regionName}(${z.tierLabel}) · ◆${z.nearestGateName}`;
@@ -4556,7 +4671,7 @@ export function GameViewportClient({
               setDispatchDockTarget({
                 tile: selectedTile,
                 mode: "SIEGE_FOUNDATION",
-                autoRoadStepCount: 0,
+                autoRoadStepCount: previewRoadSteps.length,
                 regionLabel: `${z.regionName}(${z.tierLabel}) · ${camp.cityName} ${camp.gateLabel}`,
                 siegeCampId: camp.id,
               });
@@ -4634,13 +4749,7 @@ export function GameViewportClient({
               setSelectedCoord(null);
             }}
             onExecuteWaveNow={(camp) => {
-              const res = resolveWorldSiegeCampWave({ camp, nowMs: Date.now(), forceNow: true });
-              if (!res.ok) {
-                showToast("err", res.reason ?? "공성 개시에 실패했습니다.");
-                return;
-              }
-              persistSiegeCampOverride(res.camp);
-              showToast(res.totalSquadsLaunched > 0 ? "ok" : "err", res.summary);
+              void launchRealSiegeWaveFromCamp(camp, true);
             }}
             onOpenRelocation={() => {
               setSelectedCoord(null);
@@ -4846,19 +4955,19 @@ export function GameViewportClient({
             const dockMode = dispatchDockTarget.mode;
             if (dockMode === "SIEGE_FOUNDATION" && dispatchDockTarget.siegeCampId && snapshot.myPlayer) {
               const targetCamp = worldSiegeCamps.find((c) => c.id === dispatchDockTarget.siegeCampId);
-              if (targetCamp) {
-                const res = occupySiegeFoundation(targetCamp, snapshot.myPlayer, Date.now());
-                if (!res.ok) {
-                  showToast("err", res.reason ?? "공성 부지를 점령할 수 없습니다.");
-                } else {
-                  persistSiegeCampOverride(res.camp);
-                  soundEngine.playWarDrum();
-                  showToast(
-                    "ok",
-                    `🚩 ${targetCamp.cityName} ${targetCamp.gateLabel} 공성 부지를 점령했습니다! 부지를 클릭해 [공성 대영 축성]을 진행하세요.`
-                  );
-                }
-              }
+              const campLabel = targetCamp ? `${targetCamp.cityName} ${targetCamp.gateLabel}` : `(${q},${r})`;
+              // 공성 부지 중심도 실제 월드 타일! 실서버 OCCUPY 출진(연지 순차 점령 + 교전)으로 점령
+              dispatchUnifiedMarch(
+                squadId,
+                q,
+                r,
+                false,
+                `⚔️ ${campLabel} 공성 부지(${q},${r}) 점령 출진! (타일 점령 완료 시 공성 대영 축성 가능)`,
+                undefined,
+                undefined,
+                undefined,
+                "OCCUPY"
+              );
               setDispatchDockTarget(null);
               return;
             }
@@ -4873,6 +4982,7 @@ export function GameViewportClient({
                   ? snapshot.myGenerals.find((g) => g.id === sq.commanderPgId)
                   : null;
                 const role = dockMode === "SIEGE_MAIN" ? "ASSAULT_MAIN" : "SIEGE_DEMOLITION";
+                const roleLabel = role === "ASSAULT_MAIN" ? "⚔️ 주력 공견대" : "🔨 공성 철거대";
                 const res = delegateSquadToWorldSiegeCamp({
                   camp: targetCamp,
                   squad: sq,
@@ -4881,12 +4991,34 @@ export function GameViewportClient({
                 });
                 if (!res.ok) {
                   showToast("err", res.reason ?? "부대 위탁에 실패했습니다.");
-                } else {
+                  setDispatchDockTarget(null);
+                  return;
+                }
+                const alreadyAtCamp =
+                  sq.status === "GARRISONED" &&
+                  sq.currentQ === targetCamp.q &&
+                  sq.currentR === targetCamp.r;
+                if (alreadyAtCamp) {
                   persistSiegeCampOverride(res.camp);
                   soundEngine.playWarDrum();
                   showToast(
                     "ok",
-                    `${role === "ASSAULT_MAIN" ? "⚔️ 주력 공견대" : "🔨 공성 철거대"} 위탁 완료! (${targetCamp.cityName} ${targetCamp.gateLabel} · 총 ${res.camp.delegatedSquads.length}부대 집결)`
+                    `${roleLabel} 집결 완료! (이미 ${targetCamp.cityName} ${targetCamp.gateLabel} 공성 대영에 주둔 중)`
+                  );
+                } else {
+                  // 실제 부대를 공성 대영 좌표(camp.q, camp.r)로 GARRISON 행군 출진!
+                  dispatchUnifiedMarch(
+                    squadId,
+                    targetCamp.q,
+                    targetCamp.r,
+                    false,
+                    `${roleLabel} 집결 출진! (${targetCamp.cityName} ${targetCamp.gateLabel} 공성 대영으로 행군 중 — 도착 후 일제 공성 참가)`,
+                    () => {
+                      persistSiegeCampOverride(res.camp);
+                    },
+                    undefined,
+                    undefined,
+                    "GARRISON"
                   );
                 }
               }

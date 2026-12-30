@@ -4,7 +4,9 @@ import {
   cancelWorldCitySiege,
   declareWorldCitySiege,
   delegateSquadToWorldSiegeCamp,
+  isCoordCitySiegeFoundation,
   occupySiegeFoundation,
+  resolveDelegatedSquadStatuses,
   resolveWorldSiegeCampWave,
   sweepExpiredSiegeFoundations,
   WORLD_SIEGE_CANCEL_COOLDOWN_MS,
@@ -184,5 +186,81 @@ describe("MOD-07 NPC 성 공성 대영 · 선전포고 · 4성문 공성 엔진"
     );
     expect(afterExpire.expiredCount).toBe(1);
     expect(afterExpire.next[jiNorth.id]).toBeUndefined();
+  });
+
+  it("공성 부지는 실제 타일 소유권(tilesByKey)을 단일 출처로 동기화한다", () => {
+    const jiCity = sampleCities[1]!;
+    // 계(60,21) 북쪽 공성 부지는 (60,17)
+    expect(isCoordCitySiegeFoundation(60, 17, jiCity)).toBe(true);
+    expect(isCoordCitySiegeFoundation(60, 18, jiCity)).toBe(false);
+
+    const emptyTiles = new Map<string, { ownerPlayerId: string | null; ownerAllianceId: string | null }>();
+    const playersById = new Map([
+      ["player-1", { id: "player-1", nickname: "유비", allianceId: "ally-1" }],
+      ["player-2", { id: "player-2", nickname: "조조", allianceId: "ally-2" }],
+    ]);
+
+    // 1) 타일이 중립이면 구 오버라이드가 있어도 반드시 FOUNDATION_NEUTRAL
+    const baseCamps = buildWorldSiegeFoundations([jiCity]);
+    const staleOccupied = occupySiegeFoundation(baseCamps[0]!, myPlayer, 1000).camp;
+    const syncedNeutral = buildWorldSiegeFoundations([jiCity], { [staleOccupied.id]: staleOccupied }, 120, {
+      tilesByKey: emptyTiles,
+      playersById,
+    });
+    expect(syncedNeutral[0]?.phase).toBe("FOUNDATION_NEUTRAL");
+
+    // 2) 실제 타일을 점령(ownerPlayerId=player-1)하면 자동으로 FOUNDATION_OCCUPIED
+    const ownedTiles = new Map([["60,17", { ownerPlayerId: "player-1", ownerAllianceId: "ally-1" }]]);
+    const syncedOwned = buildWorldSiegeFoundations([jiCity], {}, 120, {
+      tilesByKey: ownedTiles,
+      playersById,
+    });
+    const jiNorthOwned = syncedOwned.find((c) => c.id === "city-ji:NORTH")!;
+    expect(jiNorthOwned.phase).toBe("FOUNDATION_OCCUPIED");
+    expect(jiNorthOwned.ownerNickname).toBe("유비");
+
+    // 3) 적군(player-2)이 타일을 탈취하면 기존 아군 대영은 초기화되고 적군 FOUNDATION_OCCUPIED로 전환
+    const built = buildSiegeCampOnOccupiedFoundation({
+      camp: jiNorthOwned,
+      player: myPlayer,
+      availableIron: 5000,
+    }).camp;
+    const enemyTiles = new Map([["60,17", { ownerPlayerId: "player-2", ownerAllianceId: "ally-2" }]]);
+    const syncedStolen = buildWorldSiegeFoundations([jiCity], { [built.id]: built }, 120, {
+      tilesByKey: enemyTiles,
+      playersById,
+    });
+    const stolenNorth = syncedStolen.find((c) => c.id === "city-ji:NORTH")!;
+    expect(stolenNorth.phase).toBe("FOUNDATION_OCCUPIED");
+    expect(stolenNorth.ownerPlayerId).toBe("player-2");
+    expect(stolenNorth.ownerNickname).toBe("조조");
+  });
+
+  it("집결 위탁 부대의 실제 물리 상태(이동 중 EN_ROUTE vs 주둔 도착 ARRIVED vs 공성 출진 ATTACKING)를 정확히 판정한다", () => {
+    const camp = {
+      q: 60,
+      r: 17,
+      delegatedSquads: [
+        { squadId: "sq-1", playerId: "p1", commanderName: "여포", role: "ASSAULT_MAIN" as const, power: 10000, siegeValue: 2000, troops: 10000 },
+        { squadId: "sq-2", playerId: "p1", commanderName: "관우", role: "SIEGE_DEMOLITION" as const, power: 8000, siegeValue: 4000, troops: 8000 },
+        { squadId: "sq-3", playerId: "p1", commanderName: "장비", role: "ASSAULT_MAIN" as const, power: 9000, siegeValue: 1800, troops: 9000 },
+      ],
+    };
+    const squads = [
+      { id: "sq-1", status: "GARRISONED" as const, currentQ: 60, currentR: 17 },
+      { id: "sq-2", status: "MARCHING" as const, currentQ: 60, currentR: 25 },
+      { id: "sq-3", status: "MARCHING" as const, currentQ: 60, currentR: 17 },
+    ];
+    const activeMarches = [
+      { squadId: "sq-2", status: "MARCHING" as const, targetQ: 60, targetR: 17, arrivesAt: "2026-12-30T12:00:10Z", actionType: "REINFORCE" as const },
+      { squadId: "sq-3", status: "MARCHING" as const, targetQ: 60, targetR: 21, arrivesAt: "2026-12-30T12:00:15Z", actionType: "SIEGE" as const },
+    ];
+
+    const summary = resolveDelegatedSquadStatuses(camp, squads, activeMarches);
+    expect(summary.arrivedCount).toBe(1);
+    expect(summary.enRouteCount).toBe(1);
+    expect(summary.attackingCount).toBe(1);
+    expect(summary.arrivedMainSquadIds).toEqual(["sq-1"]);
+    expect(summary.arrivedDemoSquadIds).toEqual([]);
   });
 });

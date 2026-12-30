@@ -1,4 +1,10 @@
-import type { CityEntity, PlayerEntity, SquadEntity } from "@/domain/entities/game-models";
+import type {
+  CityEntity,
+  HexTileEntity,
+  MarchEntity,
+  PlayerEntity,
+  SquadEntity,
+} from "@/domain/entities/game-models";
 import {
   SIEGE_CAMP_IRON_COST,
   type GateDirection,
@@ -96,17 +102,75 @@ export function resolveCityGateAndFoundationOffsets(tier: number): {
 }
 
 /**
+ * 주어진 좌표 (q, r)가 특정 NPC 성채의 4방위 [공성 부지 중심] 좌표 중 하나인지 판정
+ * - 서버 행군 검증(command.use-cases.ts)에서 공성 대영 주둔 부대의 성채 직접 공성 출진을 허용하는 데 사용
+ */
+export function isCoordCitySiegeFoundation(
+  q: number,
+  r: number,
+  city: Pick<CityEntity, "tier" | "centerQ" | "centerR">,
+  mapSize = 120
+): boolean {
+  const spec = resolveCityGateAndFoundationOffsets(city.tier);
+  for (const dir of GATE_SPECS) {
+    const fq = Math.max(0, Math.min(mapSize - 1, city.centerQ + dir.dq * spec.foundationDist));
+    const fr = Math.max(0, Math.min(mapSize - 1, city.centerR + dir.dr * spec.foundationDist));
+    if (fq === q && fr === r) return true;
+  }
+  return false;
+}
+
+export interface BuildWorldSiegeFoundationsOptions {
+  readonly tilesByKey?: ReadonlyMap<string, Pick<HexTileEntity, "ownerPlayerId" | "ownerAllianceId">>;
+  readonly playersById?: ReadonlyMap<string, Pick<PlayerEntity, "id" | "nickname" | "allianceId">>;
+}
+
+/**
  * 월드맵 모든 NPC 성채에 대해 4방위(북/남/서/동성문) 공성 부지 중심(攻城大营地基) 생성
- * - 기존 저장된 오버라이드(overridesById)가 있으면 상태를 병합한다.
+ * - 실제 월드맵 타일 소유권(tilesByKey)과 성채 실서버 수비군/내구도(city)를 SSOT로 동기화한다.
  */
 export function buildWorldSiegeFoundations(
-  cities: ReadonlyArray<Pick<CityEntity, "id" | "name" | "tier" | "centerQ" | "centerR" | "status" | "ownerPlayerId" | "ownerAllianceId">>,
+  cities: ReadonlyArray<
+    Pick<
+      CityEntity,
+      | "id"
+      | "name"
+      | "tier"
+      | "centerQ"
+      | "centerR"
+      | "status"
+      | "ownerPlayerId"
+      | "ownerAllianceId"
+    > & {
+      readonly garrisonPower?: number;
+      readonly currentDurability?: number;
+      readonly maxDurability?: number;
+    }
+  >,
   overridesById: Readonly<Record<string, WorldSiegeCampState>> = {},
-  mapSize = 120
+  mapSize = 120,
+  options?: BuildWorldSiegeFoundationsOptions
 ): ReadonlyArray<WorldSiegeCampState> {
   const result: WorldSiegeCampState[] = [];
+  const tilesByKey = options?.tilesByKey;
+  const playersById = options?.playersById;
+
   for (const city of cities) {
     const spec = resolveCityGateAndFoundationOffsets(city.tier);
+    const liveMaxDurability = city.maxDurability ?? spec.gateMaxDurability;
+    const liveCurDurability =
+      city.status === "DONATED"
+        ? 0
+        : city.currentDurability !== undefined
+          ? city.currentDurability
+          : spec.gateMaxDurability;
+    const liveGarrison =
+      city.status === "DONATED"
+        ? 0
+        : city.garrisonPower !== undefined
+          ? city.garrisonPower
+          : spec.gateMaxGarrisonTroops;
+
     for (const dir of GATE_SPECS) {
       const gateQ = Math.max(0, Math.min(mapSize - 1, city.centerQ + dir.dq * spec.gateDist));
       const gateR = Math.max(0, Math.min(mapSize - 1, city.centerR + dir.dr * spec.gateDist));
@@ -114,6 +178,135 @@ export function buildWorldSiegeFoundations(
       const r = Math.max(0, Math.min(mapSize - 1, city.centerR + dir.dr * spec.foundationDist));
       const id = `${city.id}:${dir.direction}`;
       const existing = overridesById[id];
+
+      if (city.status === "DONATED") {
+        result.push({
+          id,
+          cityId: city.id,
+          cityName: city.name,
+          cityTier: city.tier,
+          direction: dir.direction,
+          gateLabel: dir.label,
+          gateQ,
+          gateR,
+          q,
+          r,
+          phase: "CAPTURED",
+          ownerPlayerId: city.ownerPlayerId,
+          ownerNickname: city.ownerPlayerId ? (playersById?.get(city.ownerPlayerId)?.nickname ?? null) : null,
+          ownerAllianceId: city.ownerAllianceId,
+          occupiedAtMs: existing?.occupiedAtMs ?? null,
+          declaredAtMs: null,
+          launchAtMs: null,
+          cancelCooldownUntilMs: 0,
+          maxSquadSlots: 30,
+          delegatedSquads: [],
+          gateMaxDurability: liveMaxDurability,
+          gateCurrentDurability: 0,
+          gateMaxGarrisonTroops: Math.max(spec.gateMaxGarrisonTroops, liveGarrison),
+          gateGarrisonTroops: 0,
+        });
+        continue;
+      }
+
+      // 실타일 소유권 동기화: tilesByKey가 주어지면 실제 타일 점령 여부로 부지 소유권 판정!
+      if (tilesByKey) {
+        const liveTile = tilesByKey.get(`${q},${r}`);
+        const liveOwnerId = liveTile?.ownerPlayerId ?? null;
+        const liveAllianceId = liveTile?.ownerAllianceId ?? null;
+        if (!liveOwnerId) {
+          // 타일이 중립이면 공성 부지도 반드시 중립 (월드 리셋/토지 포기 시 자동 초기화)
+          result.push({
+            id,
+            cityId: city.id,
+            cityName: city.name,
+            cityTier: city.tier,
+            direction: dir.direction,
+            gateLabel: dir.label,
+            gateQ,
+            gateR,
+            q,
+            r,
+            phase: "FOUNDATION_NEUTRAL",
+            ownerPlayerId: null,
+            ownerNickname: null,
+            ownerAllianceId: null,
+            occupiedAtMs: null,
+            declaredAtMs: null,
+            launchAtMs: null,
+            cancelCooldownUntilMs: 0,
+            maxSquadSlots: 30,
+            delegatedSquads: [],
+            gateMaxDurability: liveMaxDurability,
+            gateCurrentDurability: liveCurDurability,
+            gateMaxGarrisonTroops: Math.max(spec.gateMaxGarrisonTroops, liveGarrison),
+            gateGarrisonTroops: liveGarrison,
+          });
+          continue;
+        }
+
+        const sameOwnerAsExisting =
+          Boolean(existing) &&
+          (existing!.ownerPlayerId === liveOwnerId ||
+            (Boolean(liveAllianceId) && existing!.ownerAllianceId === liveAllianceId));
+        const liveOwnerNickname =
+          playersById?.get(liveOwnerId)?.nickname ??
+          (sameOwnerAsExisting ? existing?.ownerNickname : null) ??
+          "군주";
+
+        if (
+          sameOwnerAsExisting &&
+          existing &&
+          (existing.phase === "CAMP_BUILT" || existing.phase === "DECLARED_COUNTDOWN")
+        ) {
+          result.push({
+            ...existing,
+            cityName: city.name,
+            cityTier: city.tier,
+            gateQ,
+            gateR,
+            q,
+            r,
+            ownerPlayerId: liveOwnerId,
+            ownerNickname: liveOwnerNickname,
+            ownerAllianceId: liveAllianceId,
+            gateMaxDurability: liveMaxDurability,
+            gateCurrentDurability: liveCurDurability,
+            gateMaxGarrisonTroops: Math.max(spec.gateMaxGarrisonTroops, liveGarrison),
+            gateGarrisonTroops: liveGarrison,
+          });
+        } else {
+          // 실타일을 방금 점령했거나(또는 적군이 빼앗음) -> FOUNDATION_OCCUPIED 상태!
+          result.push({
+            id,
+            cityId: city.id,
+            cityName: city.name,
+            cityTier: city.tier,
+            direction: dir.direction,
+            gateLabel: dir.label,
+            gateQ,
+            gateR,
+            q,
+            r,
+            phase: "FOUNDATION_OCCUPIED",
+            ownerPlayerId: liveOwnerId,
+            ownerNickname: liveOwnerNickname,
+            ownerAllianceId: liveAllianceId,
+            occupiedAtMs: sameOwnerAsExisting ? existing?.occupiedAtMs ?? null : null,
+            declaredAtMs: null,
+            launchAtMs: null,
+            cancelCooldownUntilMs: sameOwnerAsExisting ? existing?.cancelCooldownUntilMs ?? 0 : 0,
+            maxSquadSlots: 30,
+            delegatedSquads: [],
+            gateMaxDurability: liveMaxDurability,
+            gateCurrentDurability: liveCurDurability,
+            gateMaxGarrisonTroops: Math.max(spec.gateMaxGarrisonTroops, liveGarrison),
+            gateGarrisonTroops: liveGarrison,
+          });
+        }
+        continue;
+      }
+
       if (existing) {
         result.push({
           ...existing,
@@ -123,6 +316,10 @@ export function buildWorldSiegeFoundations(
           gateR,
           q,
           r,
+          gateMaxDurability: liveMaxDurability,
+          gateCurrentDurability: liveCurDurability,
+          gateMaxGarrisonTroops: Math.max(spec.gateMaxGarrisonTroops, liveGarrison),
+          gateGarrisonTroops: liveGarrison,
         });
       } else {
         result.push({
@@ -136,25 +333,96 @@ export function buildWorldSiegeFoundations(
           gateR,
           q,
           r,
-          phase: city.status === "DONATED" ? "CAPTURED" : "FOUNDATION_NEUTRAL",
-          ownerPlayerId: city.status === "DONATED" ? city.ownerPlayerId : null,
+          phase: "FOUNDATION_NEUTRAL",
+          ownerPlayerId: null,
           ownerNickname: null,
-          ownerAllianceId: city.status === "DONATED" ? city.ownerAllianceId : null,
+          ownerAllianceId: null,
           occupiedAtMs: null,
           declaredAtMs: null,
           launchAtMs: null,
           cancelCooldownUntilMs: 0,
           maxSquadSlots: 30,
           delegatedSquads: [],
-          gateMaxDurability: spec.gateMaxDurability,
-          gateCurrentDurability: city.status === "DONATED" ? 0 : spec.gateMaxDurability,
-          gateMaxGarrisonTroops: spec.gateMaxGarrisonTroops,
-          gateGarrisonTroops: city.status === "DONATED" ? 0 : spec.gateMaxGarrisonTroops,
+          gateMaxDurability: liveMaxDurability,
+          gateCurrentDurability: liveCurDurability,
+          gateMaxGarrisonTroops: Math.max(spec.gateMaxGarrisonTroops, liveGarrison),
+          gateGarrisonTroops: liveGarrison,
         });
       }
     }
   }
   return result;
+}
+
+export type DelegatedSquadLiveStatus = "ARRIVED" | "EN_ROUTE" | "ATTACKING" | "AWAY";
+
+export interface ResolvedDelegatedSquadStatus {
+  readonly entry: WorldDelegatedSiegeSquad;
+  readonly status: DelegatedSquadLiveStatus;
+  readonly arrivesAtIso: string | null;
+}
+
+export interface WorldSiegeRallyLiveSummary {
+  readonly items: ReadonlyArray<ResolvedDelegatedSquadStatus>;
+  readonly arrivedCount: number;
+  readonly enRouteCount: number;
+  readonly attackingCount: number;
+  readonly arrivedMainSquadIds: ReadonlyArray<string>;
+  readonly arrivedDemoSquadIds: ReadonlyArray<string>;
+}
+
+/**
+ * 공성 대영에 위탁된 부대들의 실제 물리적 집결 상태(이동 중 / 대영 도착·주둔 완료 / 공성 출진 중) 판정
+ */
+export function resolveDelegatedSquadStatuses(
+  camp: Pick<WorldSiegeCampState, "q" | "r" | "delegatedSquads">,
+  squads: ReadonlyArray<Pick<SquadEntity, "id" | "status" | "currentQ" | "currentR">>,
+  activeMarches: ReadonlyArray<
+    Pick<MarchEntity, "squadId" | "status" | "targetQ" | "targetR" | "arrivesAt" | "actionType">
+  >
+): WorldSiegeRallyLiveSummary {
+  const squadById = new Map(squads.map((s) => [s.id, s]));
+  const activeMarchBySquadId = new Map(
+    activeMarches
+      .filter((m) => m.status === "MARCHING")
+      .map((m) => [m.squadId, m])
+  );
+
+  const items: ResolvedDelegatedSquadStatus[] = [];
+  let arrivedCount = 0;
+  let enRouteCount = 0;
+  let attackingCount = 0;
+  const arrivedMainSquadIds: string[] = [];
+  const arrivedDemoSquadIds: string[] = [];
+
+  for (const entry of camp.delegatedSquads) {
+    const sq = squadById.get(entry.squadId);
+    const march = activeMarchBySquadId.get(entry.squadId);
+
+    if (march && march.targetQ === camp.q && march.targetR === camp.r) {
+      enRouteCount += 1;
+      items.push({ entry, status: "EN_ROUTE", arrivesAtIso: march.arrivesAt });
+    } else if (march && march.actionType === "SIEGE") {
+      attackingCount += 1;
+      items.push({ entry, status: "ATTACKING", arrivesAtIso: march.arrivesAt });
+    } else if (sq && sq.status === "GARRISONED" && sq.currentQ === camp.q && sq.currentR === camp.r) {
+      arrivedCount += 1;
+      if (entry.role === "ASSAULT_MAIN") arrivedMainSquadIds.push(entry.squadId);
+      else arrivedDemoSquadIds.push(entry.squadId);
+      items.push({ entry, status: "ARRIVED", arrivesAtIso: null });
+    } else {
+      items.push({ entry, status: "AWAY", arrivesAtIso: null });
+    }
+  }
+
+  return {
+    items,
+    arrivedCount,
+    enRouteCount,
+    attackingCount,
+    arrivedMainSquadIds,
+    arrivedDemoSquadIds,
+  };
 }
 
 /** 1단계: 공성 부지 중심(수비군 100×1) 점령 */

@@ -17,12 +17,14 @@ import { SIEGE_CAMP_IRON_COST } from "@/domain/services/cheongyeol-siege-camp";
 import {
   WORLD_SIEGE_COUNTDOWN_PRESETS_SEC,
   type WorldSiegeCampState,
+  type WorldSiegeRallyLiveSummary,
 } from "@/domain/services/npc-city-siege-camp.service";
 import { soundEngine } from "../assets/sound-engine";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 
 interface SiegeCampQuickOverlayProps {
   readonly camp: WorldSiegeCampState;
+  readonly rallySummary: WorldSiegeRallyLiveSummary;
   readonly regionName: string;
   readonly myPlayer: PlayerEntity | null;
   readonly isPending: boolean;
@@ -55,6 +57,7 @@ function formatCountdownMMSS(remainMs: number): string {
  */
 export function SiegeCampQuickOverlay({
   camp,
+  rallySummary,
   regionName,
   myPlayer,
   isPending,
@@ -70,7 +73,11 @@ export function SiegeCampQuickOverlay({
   onClose,
 }: SiegeCampQuickOverlayProps) {
   const [selectedCountdownSec, setSelectedCountdownSec] = useState<number>(10);
-  const nowMs = useSharedNowMs(1000, camp.phase === "DECLARED_COUNTDOWN" || camp.cancelCooldownUntilMs > Date.now());
+  const hasEnRoute = rallySummary.enRouteCount > 0;
+  const nowMs = useSharedNowMs(
+    1000,
+    camp.phase === "DECLARED_COUNTDOWN" || camp.cancelCooldownUntilMs > Date.now() || hasEnRoute
+  );
 
   const isMine = Boolean(
     myPlayer &&
@@ -174,17 +181,52 @@ export function SiegeCampQuickOverlay({
             )}
 
             {camp.phase === "DECLARED_COUNTDOWN" && (
-              <div className="space-y-1 rounded-[2px] border border-rose-400/55 bg-rose-950/55 px-2 py-1.5 text-[10.5px]">
+              <div className="space-y-1.5 rounded-[2px] border border-rose-400/55 bg-rose-950/55 px-2 py-1.5 text-[10.5px]">
                 <div className="flex items-center justify-between font-black text-rose-100">
                   <span>⚔️ 자동 일제 출진까지</span>
                   <span className="font-mono text-xs text-amber-200">
                     {formatCountdownMMSS(remainLaunchMs)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-[10px] text-rose-200/90">
-                  <span>주력 공견대 {mainCount}부대</span>
-                  <span>공성 철거대 {demoCount}부대</span>
+                <div className="flex items-center justify-between text-[10px] text-rose-200/95">
+                  <span>주력 {mainCount} · 철거 {demoCount}</span>
+                  <span className="font-mono font-bold text-emerald-300">
+                    집결 완료 {rallySummary.arrivedCount} · 이동 중 {rallySummary.enRouteCount}
+                  </span>
                 </div>
+                {rallySummary.items.length > 0 && (
+                  <div className="max-h-20 space-y-0.5 overflow-y-auto border-t border-rose-400/25 pt-1 text-[10px]">
+                    {rallySummary.items.map((item) => {
+                      const etaMs = item.arrivesAtIso
+                        ? Math.max(0, new Date(item.arrivesAtIso).getTime() - nowMs)
+                        : 0;
+                      const statusBadge =
+                        item.status === "ARRIVED"
+                          ? "✅ 집결 완료"
+                          : item.status === "EN_ROUTE"
+                            ? `🏃 이동 중 ${formatCountdownMMSS(etaMs)}`
+                            : item.status === "ATTACKING"
+                              ? "⚔️ 공성 진격 중"
+                              : "⏸ 미집결";
+                      const statusColor =
+                        item.status === "ARRIVED"
+                          ? "text-emerald-300"
+                          : item.status === "EN_ROUTE"
+                            ? "text-amber-200"
+                            : item.status === "ATTACKING"
+                              ? "text-rose-200"
+                              : "text-slate-400";
+                      return (
+                        <div key={item.entry.squadId} className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[#F5E6C4]">
+                            {item.entry.role === "ASSAULT_MAIN" ? "⚔️" : "🔨"} {item.entry.commanderName}
+                          </span>
+                          <span className={`shrink-0 font-mono font-bold ${statusColor}`}>{statusBadge}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
@@ -289,7 +331,8 @@ export function SiegeCampQuickOverlay({
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    disabled={isPending || camp.delegatedSquads.length === 0}
+                    disabled={isPending || rallySummary.arrivedCount === 0}
+                    title={rallySummary.arrivedCount === 0 ? "집결 완료된 부대가 도착하면 즉시 개시할 수 있습니다" : "집결 완료 부대 일제 공성 출진"}
                     onClick={() => {
                       soundEngine.playWarDrum();
                       onExecuteWaveNow(camp);
@@ -297,7 +340,7 @@ export function SiegeCampQuickOverlay({
                     className="flex items-center justify-center gap-1 rounded-[2px] border border-emerald-400/70 bg-emerald-950/75 px-2 py-1 text-[10.5px] font-black text-emerald-200 hover:bg-emerald-900/80 disabled:opacity-40"
                   >
                     <Zap className="h-3 w-3" />
-                    즉시 개시
+                    즉시 개시 ({rallySummary.arrivedCount})
                   </button>
                   <button
                     type="button"

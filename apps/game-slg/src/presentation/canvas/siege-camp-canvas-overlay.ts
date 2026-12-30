@@ -1,3 +1,4 @@
+import type { MarchEntity } from "@/domain/entities/game-models";
 import type { WorldSiegeCampState } from "@/domain/services/npc-city-siege-camp.service";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { getHexVertices, MAP_HEX_SIZE } from "./map-projection";
@@ -18,6 +19,8 @@ export function drawWorldSiegeCampMarkers(params: {
   readonly ctx: CanvasRenderingContext2D;
   readonly camps: ReadonlyArray<WorldSiegeCampState>;
   readonly myPlayerId: string | null;
+  readonly activeMarches?: ReadonlyArray<Pick<MarchEntity, "squadId" | "status" | "targetQ" | "targetR">>;
+  readonly garrisonedSquads?: ReadonlyArray<{ readonly id: string; readonly q: number; readonly r: number }>;
   readonly minX: number;
   readonly maxX: number;
   readonly minY: number;
@@ -25,7 +28,19 @@ export function drawWorldSiegeCampMarkers(params: {
   readonly zoom: number;
   readonly nowMs: number;
 }): void {
-  const { ctx, camps, myPlayerId, minX, maxX, minY, maxY, zoom, nowMs } = params;
+  const {
+    ctx,
+    camps,
+    myPlayerId,
+    activeMarches = [],
+    garrisonedSquads = [],
+    minX,
+    maxX,
+    minY,
+    maxY,
+    zoom,
+    nowMs,
+  } = params;
   if (camps.length === 0) return;
 
   ctx.save();
@@ -103,7 +118,7 @@ export function drawWorldSiegeCampMarkers(params: {
       ctx.restore();
     }
 
-    // 3) 중앙 라벨 배지
+    // 3) 중앙 라벨 배지 (실제 집결 완료 / 이동 중 실시간 집계)
     let label = `⛺ 공성 부지`;
     let bg = "rgba(22, 29, 40, 0.88)";
     let border = "rgba(223, 193, 134, 0.75)";
@@ -111,7 +126,16 @@ export function drawWorldSiegeCampMarkers(params: {
 
     if (isDeclared) {
       const remainMs = camp.launchAtMs ? Math.max(0, camp.launchAtMs - nowMs) : 0;
-      label = `⚔️ 공성 ${formatRemainMMSS(remainMs)} (${camp.delegatedSquads.length}부대)`;
+      const delegatedIds = new Set(camp.delegatedSquads.map((s) => s.squadId));
+      const arrivedCnt = garrisonedSquads.filter(
+        (g) => g.q === camp.q && g.r === camp.r && delegatedIds.has(g.id)
+      ).length;
+      const enRouteCnt = activeMarches.filter(
+        (m) => m.status === "MARCHING" && m.targetQ === camp.q && m.targetR === camp.r && delegatedIds.has(m.squadId)
+      ).length;
+      const countText =
+        enRouteCnt > 0 ? `집결 ${arrivedCnt} · 이동 ${enRouteCnt}` : `집결 ${arrivedCnt}부대`;
+      label = `⚔️ 공성 ${formatRemainMMSS(remainMs)} (${countText})`;
       bg = "rgba(127, 29, 29, 0.94)";
       border = "#FCA5A5";
       textColor = "#FFF1F2";
