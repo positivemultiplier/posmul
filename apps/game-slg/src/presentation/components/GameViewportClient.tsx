@@ -5497,9 +5497,14 @@ export function GameViewportClient({
             ) {
               return;
             }
-            void devResetWorldAndRespawnAction().then((res) => {
-              if (res.ok) {
-                // 구버전 로컬 오버레이 캐시도 함께 완전 초기화해 이전 타일이 되살아나지 않게 차단
+            showToast("ok", "🔄 월드 전체 리셋 진행 중...");
+            void devResetWorldAndRespawnAction()
+              .then((res) => {
+                if (!res.ok) {
+                  showToast("err", `월드 리셋 실패: ${res.error}`);
+                  return;
+                }
+                // 1) 구버전 로컬 오버레이 캐시 완전 초기화
                 threeLaneLocalOverlayRef.current.tilesByKey = {};
                 threeLaneLocalOverlayRef.current.marches = [];
                 threeLaneLocalOverlayRef.current.marchingSquadIds.clear();
@@ -5510,22 +5515,33 @@ export function GameViewportClient({
                     buildThreeLaneOverlayStorageKey(res.data.season.id, res.data.myPlayer?.id ?? null)
                   );
                 }
-                setSnapshot(res.data);
-                soundEngine.playFanfare(false);
+                // 2) 천도 로컬 상태(relocationState) + AI 영토 오버레이 + 30v30 AI 군주 좌표까지 새 주성 기준으로 즉시 동기화
+                setSoloEnemyTileKeys({});
                 if (res.data.myPlayer) {
-                  setSelectedCoord({ q: res.data.myPlayer.homeQ, r: res.data.myPlayer.homeR });
+                  const newHome = { q: res.data.myPlayer.homeQ, r: res.data.myPlayer.homeR };
+                  persistRelocationState(createInitialCastleRelocationState(newHome));
+                  setDongZhuoLords(
+                    createLive30v30WorldLords(newHome.q, newHome.r, res.data.season.mapSize ?? 120)
+                  );
+                  setSelectedCoord(newHome);
                   setFocusCoord({
-                    q: res.data.myPlayer.homeQ,
-                    r: res.data.myPlayer.homeR,
+                    q: newHome.q,
+                    r: newHome.r,
                     centerSpan2x2: true,
                     nonce: Date.now(),
                   });
                 }
+                setSnapshot(res.data);
+                setDevLabOpen(false);
+                soundEngine.playFanfare(false);
                 showToast("ok", "🔄 월드 전체 리셋 및 깨끗한 개활지 재배치 완료!");
-              } else {
-                showToast("err", res.error);
-              }
-            });
+              })
+              .catch((err: unknown) => {
+                showToast(
+                  "err",
+                  `월드 리셋 오류: ${err instanceof Error ? err.message : "서버 요청 실패"}`
+                );
+              });
           }}
           onChangeSpeed={(spd) => {
             runAction(

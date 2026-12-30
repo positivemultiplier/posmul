@@ -534,7 +534,7 @@ export class ResolvePendingEventsUseCase {
               await db
                 .schema("vertical_game")
                 .from("hex_tiles")
-                .update({ is_road: true, updated_at: now.toISOString() })
+                .update({ is_road: true })
                 .eq("season_id", seasonId)
                 .eq("q", tile.q)
                 .eq("r", tile.r);
@@ -561,7 +561,7 @@ export class ResolvePendingEventsUseCase {
                 await db
                   .schema("vertical_game")
                   .from("hex_tiles")
-                  .update({ is_road: true, updated_at: now.toISOString() })
+                  .update({ is_road: true })
                   .eq("season_id", seasonId)
                   .eq("q", convertible.q)
                   .eq("r", convertible.r);

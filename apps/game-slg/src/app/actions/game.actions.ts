@@ -749,13 +749,20 @@ export async function devResetWorldAndRespawnAction(): Promise<ActionResult<Worl
 
     // 1) 진행 중 행군·지령대열 및 성채 외 구버전 hex_tiles 전면 삭제 (구버전 산맥/강 잔재 100% 제거)
     await db.schema("vertical_game").from("squad_command_queues").delete().eq("season_id", season.id);
-    await db.schema("vertical_game").from("marches").delete().eq("season_id", season.id);
-    await db
+    const { error: delMarchErr } = await db
+      .schema("vertical_game")
+      .from("marches")
+      .delete()
+      .eq("season_id", season.id);
+    if (delMarchErr) throw new Error(`행군 초기화 실패: ${delMarchErr.message}`);
+
+    const { error: delTileErr } = await db
       .schema("vertical_game")
       .from("hex_tiles")
       .delete()
       .eq("season_id", season.id)
       .is("city_id", null);
+    if (delTileErr) throw new Error(`구버전 타일 초기화 실패: ${delTileErr.message}`);
 
     const mapSize = Math.max(CHEONHA_MAP_SIZE, season.mapSize ?? CHEONHA_MAP_SIZE);
     const placedHomes: Array<{ q: number; r: number }> = [];
@@ -810,6 +817,10 @@ export async function devResetWorldAndRespawnAction(): Promise<ActionResult<Worl
       return aUser - bUser;
     });
 
+    const assignments: Array<{
+      readonly pl: (typeof orderedPlayers)[number];
+      readonly spot: { readonly q: number; readonly r: number };
+    }> = [];
     const homeTilesToInsert: Array<Record<string, unknown>> = [];
 
     for (let i = 0; i < orderedPlayers.length; i += 1) {
@@ -824,24 +835,9 @@ export async function devResetWorldAndRespawnAction(): Promise<ActionResult<Worl
               : factionAnchors[i % factionAnchors.length]!;
       const spot = pickOpenCoordNear(anchor.q, anchor.r);
       placedHomes.push(spot);
+      assignments.push({ pl, spot });
 
-      await db
-        .schema("vertical_game")
-        .from("players")
-        .update({
-          home_q: spot.q,
-          home_r: spot.r,
-          food: Math.max(20000, pl.resources.food),
-          wood: Math.max(20000, pl.resources.wood),
-          iron: Math.max(20000, pl.resources.iron),
-          stone: Math.max(20000, pl.resources.stone),
-          gold: Math.max(10000, pl.resources.gold),
-          reserve_troops: Math.max(pl.maxReserveTroops ?? 10000, pl.reserveTroops),
-          updated_at: nowIso,
-        })
-        .eq("id", pl.id);
-
-      // 2×2 주성 풋프린트 타일 깨끗하게 생성
+      // 2×2 주성 풋프린트 타일 깨끗하게 생성 (DB 스키마 일치: resource_type=null, updated_at 컬럼 없음)
       for (const [dq, dr] of [
         [0, 0],
         [1, 0],
@@ -853,7 +849,7 @@ export async function devResetWorldAndRespawnAction(): Promise<ActionResult<Worl
           q: spot.q + dq,
           r: spot.r + dr,
           terrain: "PLAIN",
-          resource_type: "NONE",
+          resource_type: null,
           resource_level: 1,
           garrison_power: 1200,
           owner_player_id: pl.id,
@@ -861,35 +857,64 @@ export async function devResetWorldAndRespawnAction(): Promise<ActionResult<Worl
           is_road: false,
           building_type: "NONE",
           captured_at: nowIso,
-          updated_at: nowIso,
         });
       }
+    }
 
-      // 부대 본성 귀환·대기(IDLE) 및 장수 체력 100 복구
-      await db
-        .schema("vertical_game")
-        .from("squads")
-        .update({
-          status: "IDLE",
-          current_q: spot.q,
-          current_r: spot.r,
-          auto_return: true,
-          updated_at: nowIso,
+    // 2) 플레이어 주성 좌표·자원·예비병 및 부대 복귀를 10명 단위 병렬 배치로 고속 갱신 (타임아웃 방지 + 에러 전수 검사)
+    for (let offset = 0; offset < assignments.length; offset += 10) {
+      const chunk = assignments.slice(offset, offset + 10);
+      await Promise.all(
+        chunk.map(async ({ pl, spot }) => {
+          const { error: plErr } = await db
+            .schema("vertical_game")
+            .from("players")
+            .update({
+              home_q: spot.q,
+              home_r: spot.r,
+              food: Math.max(20000, pl.resources.food),
+              wood: Math.max(20000, pl.resources.wood),
+              iron: Math.max(20000, pl.resources.iron),
+              stone: Math.max(20000, pl.resources.stone),
+              gold: Math.max(10000, pl.resources.gold),
+              reserve_troops: Math.max(pl.maxReserveTroops ?? 10000, pl.reserveTroops),
+            })
+            .eq("id", pl.id);
+          if (plErr) throw new Error(`군주(${pl.nickname}) 주성 재배치 실패: ${plErr.message}`);
+
+          const { error: sqErr } = await db
+            .schema("vertical_game")
+            .from("squads")
+            .update({
+              status: "IDLE",
+              current_q: spot.q,
+              current_r: spot.r,
+              auto_return: true,
+            })
+            .eq("player_id", pl.id);
+          if (sqErr) throw new Error(`부대 복귀 초기화 실패: ${sqErr.message}`);
         })
-        .eq("player_id", pl.id);
+      );
+    }
 
-      await db
+    // 3) 전 장수 체력 100 일괄 복구 (단일 쿼리)
+    const allPlayerIds = assignments.map((a) => a.pl.id);
+    if (allPlayerIds.length > 0) {
+      const { error: genErr } = await db
         .schema("vertical_game")
         .from("player_generals")
         .update({ stamina: 100 })
-        .eq("player_id", pl.id);
+        .in("player_id", allPlayerIds);
+      if (genErr) throw new Error(`장수 체력 초기화 실패: ${genErr.message}`);
     }
 
+    // 4) 새 2×2 주성 타일 일괄 생성
     if (homeTilesToInsert.length > 0) {
-      await db
+      const { error: upsertErr } = await db
         .schema("vertical_game")
         .from("hex_tiles")
         .upsert(homeTilesToInsert, { onConflict: "season_id,q,r" });
+      if (upsertErr) throw new Error(`주성 타일 재생성 실패: ${upsertErr.message}`);
     }
 
     return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
