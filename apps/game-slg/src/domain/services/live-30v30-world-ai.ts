@@ -92,27 +92,38 @@ export function createLive30v30WorldLords(
   homeR: number,
   mapSize = 120
 ): ReadonlyArray<DongZhuoAiLordState> {
-  const maxIdx = Math.max(1, mapSize - 1);
-  const clamp = (v: number) => Math.max(2, Math.min(maxIdx - 2, Math.round(v)));
-  const usedCoords = new Set<string>([`${homeQ},${homeR}`]);
+  const minIdx = 4;
+  const maxIdx = Math.max(minIdx + 1, mapSize - 6);
+  const clamp = (v: number) => Math.max(minIdx, Math.min(maxIdx, Math.round(v)));
+  // ★ 성 중복 건설(2×2 겹침) 원천 차단: 모든 주성 간 체비쇼프 거리 >= 4칸 (사이에 최소 2칸 개활지) 보장
+  const MIN_CASTLE_GAP = 4;
+  const placedHomes: Array<{ readonly q: number; readonly r: number }> = [{ q: homeQ, r: homeR }];
+
+  const isTooClose = (cq: number, cr: number): boolean =>
+    placedHomes.some((h) => Math.max(Math.abs(cq - h.q), Math.abs(cr - h.r)) < MIN_CASTLE_GAP);
 
   const pickFreeCoord = (targetQ: number, targetR: number): { readonly q: number; readonly r: number } => {
     const baseQ = clamp(targetQ);
     const baseR = clamp(targetR);
-    for (let radius = 0; radius <= 10; radius += 1) {
+    if (!isTooClose(baseQ, baseR)) {
+      placedHomes.push({ q: baseQ, r: baseR });
+      return { q: baseQ, r: baseR };
+    }
+    for (let radius = 1; radius <= 44; radius += 1) {
       for (let dq = -radius; dq <= radius; dq += 1) {
         for (let dr = -radius; dr <= radius; dr += 1) {
-          const cq = clamp(baseQ + dq);
-          const cr = clamp(baseR + dr);
-          if (Math.abs(cq - homeQ) <= 2 && Math.abs(cr - homeR) <= 2) continue;
-          const k = `${cq},${cr}`;
-          if (!usedCoords.has(k)) {
-            usedCoords.add(k);
+          if (Math.max(Math.abs(dq), Math.abs(dr)) !== radius) continue;
+          const cq = baseQ + dq;
+          const cr = baseR + dr;
+          if (cq < minIdx || cr < minIdx || cq > maxIdx || cr > maxIdx) continue;
+          if (!isTooClose(cq, cr)) {
+            placedHomes.push({ q: cq, r: cr });
             return { q: cq, r: cr };
           }
         }
       }
     }
+    placedHomes.push({ q: baseQ, r: baseR });
     return { q: baseQ, r: baseR };
   };
 

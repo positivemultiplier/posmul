@@ -27,6 +27,7 @@ interface ActiveMarchesHudProps {
   readonly onOpenAllianceModal?: () => void;
   readonly onRecallSquad?: (squadId: string) => void;
   readonly onRecallAllSquads?: (squadIds: ReadonlyArray<string>) => void;
+  readonly onCancelAutoChain?: (marchId: string) => void;
   readonly onAbortTileCapture?: (tileKey: string) => void;
 }
 
@@ -45,6 +46,7 @@ export function ActiveMarchesHud({
   onOpenAllianceModal,
   onRecallSquad,
   onRecallAllSquads,
+  onCancelAutoChain,
   onAbortTileCapture,
 }: ActiveMarchesHudProps) {
   const capList = capturingTiles ? Object.values(capturingTiles) : [];
@@ -326,6 +328,12 @@ export function ActiveMarchesHud({
         const pct = Math.max(0, Math.min(100, ((nowMs - segStart) / Math.max(1, segEnd - segStart)) * 100));
         const remainSec = Math.max(0, Math.ceil((segEnd - nowMs) / 1000));
 
+        const rawChain = (m.predictedJson?.autoChain ?? null) as {
+          readonly remaining?: ReadonlyArray<{ readonly q?: unknown; readonly r?: unknown }>;
+        } | null;
+        const chainRemainingCount = Array.isArray(rawChain?.remaining)
+          ? rawChain.remaining.filter((s) => typeof s?.q === "number" && typeof s?.r === "number").length
+          : 0;
         const rematchRound = (m.rematchCount ?? 1) + 1;
         const statusLabel = isRematch
           ? `연속 전투 ${rematchRound}차 (${remainSec}초)`
@@ -337,7 +345,9 @@ export function ActiveMarchesHud({
                 : "🏠 본성 귀환"
               : m.actionType === "SIEGE"
                 ? "공성 출진"
-                : "토지 출진";
+                : chainRemainingCount > 0
+                  ? `연속 점령 (+${chainRemainingCount}칸)`
+                  : "토지 출진";
 
         const barClass =
           isRematch || isClashing
@@ -414,6 +424,20 @@ export function ActiveMarchesHud({
 
             {!isReturn && (
               <div className="flex shrink-0 flex-col gap-1">
+                {chainRemainingCount > 0 && onCancelAutoChain && (
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onCancelAutoChain(m.id);
+                    }}
+                    title="현재 타일만 점령하고 후속 연속 전진을 중단합니다"
+                    className="rounded-[2px] border border-cyan-400/70 bg-cyan-950/75 px-1.5 py-0.5 text-[9px] font-black text-cyan-200 hover:bg-cyan-900/80 disabled:opacity-45"
+                  >
+                    연속중단
+                  </button>
+                )}
                 {onRecallSquad && (
                   <button
                     type="button"

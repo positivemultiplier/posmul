@@ -51,11 +51,92 @@ function isFootprintClearForMainCastle(params: {
   return true;
 }
 
+/** 2×2 주성 간 최소 체비쇼프 거리(4칸 = 2×2 본체 사이 최소 2칸 개활지 여백 보장, 성벽·지붕 겹침 0%) */
+export const MIN_CASTLE_CENTER_CHEBYSHEV_DIST = 4;
+/** 2×2 주성과 3×3/5×5 NPC 성채·관문 간 최소 안전 거리 */
+export const MIN_CASTLE_TO_CITY_DIST = 5;
+
+/** 특정 주성 좌표 (q,r)가 기존 주성 또는 NPC 성채와 겹치거나 과밀 인접하는지 SSOT 검증 */
+export function doesCastleCoordOverlap(params: {
+  readonly q: number;
+  readonly r: number;
+  readonly existingHomes: ReadonlyArray<{ readonly q: number; readonly r: number }>;
+  readonly cities?: ReadonlyArray<Pick<CityEntity, "centerQ" | "centerR">>;
+  readonly minCastleDist?: number;
+  readonly minCityDist?: number;
+}): boolean {
+  const {
+    q,
+    r,
+    existingHomes,
+    cities = [],
+    minCastleDist = MIN_CASTLE_CENTER_CHEBYSHEV_DIST,
+    minCityDist = MIN_CASTLE_TO_CITY_DIST,
+  } = params;
+  for (const h of existingHomes) {
+    if (Math.max(Math.abs(q - h.q), Math.abs(r - h.r)) < minCastleDist) {
+      return true;
+    }
+  }
+  for (const c of cities) {
+    if (Math.hypot(q - c.centerQ, r - c.centerR) < minCityDist) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 겹치는 주성 좌표를 나선 탐색으로 가장 가까운 비겹침 안전 좌표로 재배치 (SSOT) */
+export function relocateOverlappingCastleCoord(params: {
+  readonly q: number;
+  readonly r: number;
+  readonly existingHomes: ReadonlyArray<{ readonly q: number; readonly r: number }>;
+  readonly cities?: ReadonlyArray<Pick<CityEntity, "centerQ" | "centerR">>;
+  readonly mapSize?: number;
+  readonly minCastleDist?: number;
+  readonly minCityDist?: number;
+  readonly maxRadius?: number;
+}): { readonly q: number; readonly r: number } | null {
+  const {
+    q,
+    r,
+    existingHomes,
+    cities = [],
+    mapSize = CHEONHA_MAP_SIZE,
+    minCastleDist = MIN_CASTLE_CENTER_CHEBYSHEV_DIST,
+    minCityDist = MIN_CASTLE_TO_CITY_DIST,
+    maxRadius = 36,
+  } = params;
+  const minBound = 4;
+  const maxBound = Math.max(minBound, mapSize - 6);
+  const baseQ = Math.max(minBound, Math.min(maxBound, Math.round(q)));
+  const baseR = Math.max(minBound, Math.min(maxBound, Math.round(r)));
+
+  if (!doesCastleCoordOverlap({ q: baseQ, r: baseR, existingHomes, cities, minCastleDist, minCityDist })) {
+    return { q: baseQ, r: baseR };
+  }
+
+  for (let radius = 1; radius <= maxRadius; radius += 1) {
+    for (let dq = -radius; dq <= radius; dq += 1) {
+      for (let dr = -radius; dr <= radius; dr += 1) {
+        if (Math.max(Math.abs(dq), Math.abs(dr)) !== radius) continue;
+        const cq = baseQ + dq;
+        const cr = baseR + dr;
+        if (cq < minBound || cr < minBound || cq > maxBound || cr > maxBound) continue;
+        if (!doesCastleCoordOverlap({ q: cq, r: cr, existingHomes, cities, minCastleDist, minCityDist })) {
+          return { q: cq, r: cr };
+        }
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * 신규 군주 진입 시 정통 SLG 주성(2×2) 자동 배정 SSOT
  * 1. 2×2 주성 풋프린트 4칸 전체가 통행 가능 평야/자원지·무주지·비성채인지 엄격 검증
  * 2. 위·촉·오 진영별 1존(출생주) 우선 배정 (2존·3존 난입 방지)
- * 3. 기존 주성 최소 안전거리(6칸 → 완화 4칸) 및 NPC 성채 거리(>= 3칸) 확보
+ * 3. 기존 주성 최소 안전거리(체비쇼프 6칸 → 완화 4칸, 겹침 절대 금지) 및 NPC 성채 거리(>= 5칸) 확보
  * 4. 주변 반경 2칸 내 초보자용 Lv.1~3 자원지가 풍부한 좌표 우선 선정
  */
 export function selectNewPlayerSpawnCoord(params: {
@@ -72,12 +153,13 @@ export function selectNewPlayerSpawnCoord(params: {
   if (tiles.length === 0) return null;
 
   const tileMap = new Map(tiles.map((t) => [`${t.q},${t.r}`, t]));
-  const occupiedHomes = players.map((p) => new HexCoord(p.homeQ, p.homeR));
+  const occupiedHomes = players.map((p) => ({ q: p.homeQ, r: p.homeR }));
   let seedHash = 0;
   for (let i = 0; i < seedKey.length; i += 1) {
     seedHash = (seedHash * 31 + seedKey.charCodeAt(i)) | 0;
   }
   const anchor = getScaledFactionAnchor(loungeFaction, mapSize, seedHash);
+  const effectiveCityDist = mapSize <= 40 ? 3 : MIN_CASTLE_TO_CITY_DIST;
 
   const searchPass = (requireBirthZone: boolean, minHomeDist: number): NewPlayerSpawnSelection | null => {
     let best: NewPlayerSpawnSelection | null = null;
@@ -99,9 +181,18 @@ export function selectNewPlayerSpawnCoord(params: {
       const isBirth = zone.region.tier === "STARTING";
       if (requireBirthZone && !isBirth) continue;
 
-      const curCoord = new HexCoord(tile.q, tile.r);
-      if (occupiedHomes.some((h) => h.distanceTo(curCoord) < minHomeDist)) continue;
-      if (cities.some((c) => Math.hypot(tile.q - c.centerQ, tile.r - c.centerR) < 3)) continue;
+      if (
+        doesCastleCoordOverlap({
+          q: tile.q,
+          r: tile.r,
+          existingHomes: occupiedHomes,
+          cities,
+          minCastleDist: minHomeDist,
+          minCityDist: effectiveCityDist,
+        })
+      ) {
+        continue;
+      }
 
       // 주변 반경 2칸 내 초보자용 Lv.1~3 개척 가능 토지 수 집계
       let nearbyBeginnerTileCount = 0;
@@ -146,10 +237,9 @@ export function selectNewPlayerSpawnCoord(params: {
 
   return (
     searchPass(true, 6) ??
-    searchPass(true, 4) ??
+    searchPass(true, MIN_CASTLE_CENTER_CHEBYSHEV_DIST) ??
     searchPass(false, 6) ??
-    searchPass(false, 4) ??
-    searchPass(false, 2)
+    searchPass(false, MIN_CASTLE_CENTER_CHEBYSHEV_DIST)
   );
 }
 

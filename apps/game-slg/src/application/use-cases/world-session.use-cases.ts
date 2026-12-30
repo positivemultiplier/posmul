@@ -587,75 +587,94 @@ export class ResolvePendingEventsUseCase {
         if (hasNextAutoChain) {
           const db = getGameAdminClient();
           if (res.captured) {
-            const nextPt = remainingChainSteps[0]!;
-            const restSteps = remainingChainSteps.slice(1);
-            const isFinalStep = restSteps.length === 0;
-            const chainTiming = rawAutoChain?.devTiming;
-            const devSpeed =
-              typeof chainTiming?.marchSpeedMultiplier === "number" && chainTiming.marchSpeedMultiplier > 1
-                ? Math.min(100, chainTiming.marchSpeedMultiplier)
-                : 1;
-            const minOutboundSec =
-              typeof chainTiming?.minOutboundSec === "number"
-                ? Math.max(0, Math.min(10, chainTiming.minOutboundSec))
-                : 3;
-            const currentSeason = await this.worldRepo.getActiveSeason();
-            const seasonSpeed = resolveEffectiveServerSpeedMultiplier(currentSeason);
-            const stepDist = Math.max(1, Math.abs(nextPt.q - tile.q) + Math.abs(nextPt.r - tile.r));
-            const rawStepSec = calculateUnifiedMarchDurationSeconds({
-              distanceTiles: stepDist,
-              onRoad: false,
-              speedMultiplier: seasonSpeed * devSpeed,
-            });
-            const stepDurationSec = Math.max(minOutboundSec > 0 ? minOutboundSec : 0.8, rawStepSec);
-            const stepStaminaCost = chainTiming?.infiniteStamina
-              ? 0
-              : calculateLoopStaminaCost({ distanceTiles: stepDist, includeBattle: true });
+            // ★ 레드팀 안전장치: 연속 전진 중 잔여 병력이 30% 미만이면 강제 자살 돌격 방지(자동 중단 + auto_return 원복)
+            const { data: freshSquad } = await db
+              .schema("vertical_game")
+              .from("squads")
+              .select("troops_count, max_troops")
+              .eq("id", march.squadId)
+              .maybeSingle();
+            const remainTroops = Number(freshSquad?.troops_count ?? 0);
+            const squadMaxTroops = Math.max(1, Number(freshSquad?.max_troops ?? 1));
+            const lowTroopSafetyStop = remainTroops <= 0 || remainTroops / squadMaxTroops < 0.3;
 
-            try {
-              // 다음 목표 타일 실체화 + 마지막 단계면 원래 auto_return 복원
-              await this.worldRepo.getTile(seasonId, nextPt.q, nextPt.r);
-              await db
-                .schema("vertical_game")
-                .from("squads")
-                .update({ auto_return: isFinalStep ? finalAutoReturn : false })
-                .eq("id", march.squadId);
-
-              const nextActionType =
-                isFinalStep && rawAutoChain?.finalTargetIsCity ? "SIEGE" : "OCCUPY";
-              await this.marchRepo.createMarch({
-                seasonId,
-                playerId: march.playerId,
-                squadId: march.squadId,
-                actionType: nextActionType,
-                commandType: nextActionType,
-                originQ: tile.q,
-                originR: tile.r,
-                targetQ: nextPt.q,
-                targetR: nextPt.r,
-                arrivesAt: new Date(Date.now() + stepDurationSec * 1000).toISOString(),
-                staminaCost: stepStaminaCost,
-                durationSec: stepDurationSec,
-                predictedJson: {
-                  devTiming: chainTiming,
-                  autoChain: !isFinalStep
-                    ? {
-                        remaining: restSteps,
-                        finalAutoReturn,
-                        finalTargetIsCity: Boolean(rawAutoChain?.finalTargetIsCity),
-                        devTiming: chainTiming,
-                      }
-                    : undefined,
-                },
-              });
-              dispatchedNextChain = true;
-            } catch {
-              // 병력 부족/체력 부족 등으로 다음 전진 불가 시 auto_return 원복
+            if (lowTroopSafetyStop) {
               await db
                 .schema("vertical_game")
                 .from("squads")
                 .update({ auto_return: finalAutoReturn })
                 .eq("id", march.squadId);
+            } else {
+              const nextPt = remainingChainSteps[0]!;
+              const restSteps = remainingChainSteps.slice(1);
+              const isFinalStep = restSteps.length === 0;
+              const chainTiming = rawAutoChain?.devTiming;
+              const devSpeed =
+                typeof chainTiming?.marchSpeedMultiplier === "number" && chainTiming.marchSpeedMultiplier > 1
+                  ? Math.min(100, chainTiming.marchSpeedMultiplier)
+                  : 1;
+              const minOutboundSec =
+                typeof chainTiming?.minOutboundSec === "number"
+                  ? Math.max(0, Math.min(10, chainTiming.minOutboundSec))
+                  : 3;
+              const currentSeason = await this.worldRepo.getActiveSeason();
+              const seasonSpeed = resolveEffectiveServerSpeedMultiplier(currentSeason);
+              const stepDist = Math.max(1, Math.abs(nextPt.q - tile.q) + Math.abs(nextPt.r - tile.r));
+              const rawStepSec = calculateUnifiedMarchDurationSeconds({
+                distanceTiles: stepDist,
+                onRoad: false,
+                speedMultiplier: seasonSpeed * devSpeed,
+              });
+              const stepDurationSec = Math.max(minOutboundSec > 0 ? minOutboundSec : 0.8, rawStepSec);
+              const stepStaminaCost = chainTiming?.infiniteStamina
+                ? 0
+                : calculateLoopStaminaCost({ distanceTiles: stepDist, includeBattle: true });
+
+              try {
+                // 다음 목표 타일 실체화 + 마지막 단계면 원래 auto_return 복원
+                await this.worldRepo.getTile(seasonId, nextPt.q, nextPt.r);
+                await db
+                  .schema("vertical_game")
+                  .from("squads")
+                  .update({ auto_return: isFinalStep ? finalAutoReturn : false })
+                  .eq("id", march.squadId);
+
+                const nextActionType =
+                  isFinalStep && rawAutoChain?.finalTargetIsCity ? "SIEGE" : "OCCUPY";
+                await this.marchRepo.createMarch({
+                  seasonId,
+                  playerId: march.playerId,
+                  squadId: march.squadId,
+                  actionType: nextActionType,
+                  commandType: nextActionType,
+                  originQ: tile.q,
+                  originR: tile.r,
+                  targetQ: nextPt.q,
+                  targetR: nextPt.r,
+                  arrivesAt: new Date(Date.now() + stepDurationSec * 1000).toISOString(),
+                  staminaCost: stepStaminaCost,
+                  durationSec: stepDurationSec,
+                  predictedJson: {
+                    devTiming: chainTiming,
+                    autoChain: !isFinalStep
+                      ? {
+                          remaining: restSteps,
+                          finalAutoReturn,
+                          finalTargetIsCity: Boolean(rawAutoChain?.finalTargetIsCity),
+                          devTiming: chainTiming,
+                        }
+                      : undefined,
+                  },
+                });
+                dispatchedNextChain = true;
+              } catch {
+                // 병력 부족/체력 부족 등으로 다음 전진 불가 시 auto_return 원복
+                await db
+                  .schema("vertical_game")
+                  .from("squads")
+                  .update({ auto_return: finalAutoReturn })
+                  .eq("id", march.squadId);
+              }
             }
           } else {
             // 중간 단계 패배/무승부 시 auto_return 원복

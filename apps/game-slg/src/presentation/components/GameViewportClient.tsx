@@ -30,10 +30,11 @@ import {
   type CastleSixBuildingKey,
 } from "@/domain/services/castle-buildings-policy";
 import {
-  abandonTileAction, configureSquadAction, createAllianceAction, developLandAction, devResetWorldAndRespawnAction, dispatchMarchAction, equipItemAction,
+  abandonTileAction, cancelAutoChainAction, configureSquadAction, createAllianceAction, developLandAction, devResetWorldAndRespawnAction, dispatchMarchAction, equipItemAction,
   getWorldSnapshotAction, healWoundedAction, joinAllianceAction, joinSeasonAction, leaveAllianceAction, recruitTroopsAction,
   setPolicyAction, setTileRoadModeAction, upgradeBuildingAction, upgradeGeneralAction,
 } from "@/app/actions/game.actions";
+import { relocateOverlappingCastleCoord } from "@/domain/services/new-player-spawn-policy";
 import {
   abortServerCommandQueueAction,
   contributeCitySiegeConvoyAction,
@@ -212,6 +213,7 @@ import { useSprint5Actions } from "../hooks/useSprint5Actions";
 import { useSprint6Actions } from "../hooks/useSprint6Actions";
 
 import { ActiveMarchesHud } from "./ActiveMarchesHud";
+import { EarlyPioneeringMissionBar } from "./EarlyPioneeringMissionBar";
 import type { AppearanceModalTab } from "./AppearanceModal";
 import { BottomCommandDock } from "./BottomCommandDock";
 import { BuffCityQuickSheet } from "./BuffCityQuickSheet";
@@ -2554,10 +2556,42 @@ export function GameViewportClient({
     });
     const template = base[0];
     if (!template) return base;
-    const existingIds = new Set(base.map((p) => p.id));
+    // ★ 성 중복 건설(2×2 겹침) 100% 차단: 내 주성 → 실서버 군주 → 30v30 AI 군주 순으로 체비쇼프 4칸+성채 5칸 안전 간격 강제
+    const mapSize = snapshot.season.mapSize ?? 120;
+    const acceptedHomes: Array<{ readonly q: number; readonly r: number }> = [];
+    const dedupedBase = [...base]
+      .sort((a, b) => (a.id === snapshot.myPlayer?.id ? -1 : b.id === snapshot.myPlayer?.id ? 1 : 0))
+      .map((p) => {
+        if (p.id === snapshot.myPlayer?.id) {
+          acceptedHomes.push({ q: p.homeQ, r: p.homeR });
+          return p;
+        }
+        const safe = relocateOverlappingCastleCoord({
+          q: p.homeQ,
+          r: p.homeR,
+          existingHomes: acceptedHomes,
+          cities: threeLaneCityEntities,
+          mapSize,
+        });
+        if (!safe) return null;
+        acceptedHomes.push(safe);
+        return safe.q === p.homeQ && safe.r === p.homeR ? p : { ...p, homeQ: safe.q, homeR: safe.r };
+      })
+      .filter((p): p is NonNullable<typeof p> => p !== null);
+
+    const existingIds = new Set(dedupedBase.map((p) => p.id));
     const dongPlayers = dongZhuoLords
       .filter((l) => !existingIds.has(l.id))
       .map((l) => {
+        const safe = relocateOverlappingCastleCoord({
+          q: l.baseQ,
+          r: l.baseR,
+          existingHomes: acceptedHomes,
+          cities: threeLaneCityEntities,
+          mapSize,
+        });
+        if (!safe) return null;
+        acceptedHomes.push(safe);
         const isBlue = l.side === "BLUE";
         const roleTag = l.classRole ? `·${l.classRole}` : "";
         return {
@@ -2568,14 +2602,15 @@ export function GameViewportClient({
           nickname: `[${isBlue ? "연합군" : "동탁군"}${roleTag}] ${l.commanderName} Lv.${l.level}`,
           allianceId: isBlue ? (snapshot.myPlayer?.allianceId ?? "ai-alliance-han") : "ai-alliance-dongzhuo",
           colorHex: isBlue ? "#38bdf8" : "#ef4444",
-          homeQ: l.baseQ,
-          homeR: l.baseR,
+          homeQ: safe.q,
+          homeR: safe.r,
           powerScore: l.powerScore,
           isBot: true,
         };
-      });
-    return [...base, ...dongPlayers];
-  }, [snapshot.players, snapshot.myPlayer, snapshot.season.id, relocationState.homeCoord, dongZhuoLords]);
+      })
+      .filter((p): p is NonNullable<typeof p> => p !== null);
+    return [...dedupedBase, ...dongPlayers];
+  }, [snapshot.players, snapshot.myPlayer, snapshot.season.id, snapshot.season.mapSize, relocationState.homeCoord, dongZhuoLords, threeLaneCityEntities]);
 
   const snapshotTileByKey = useMemo(
     () => new Map(snapshot.tiles.map((t) => [`${t.q},${t.r}`, t])),
@@ -3946,10 +3981,20 @@ export function GameViewportClient({
         />
       )}
 
-      {/* 좌측 상단 여백 내 실시간 출진 행군·동맹 집결 HUD */}
-      {(snapshot.activeMarches.length > 0 ||
-        snapshot.activeRallies.length > 0) && (
-        <div className="pointer-events-none fixed left-[76px] top-[126px] z-20 sm:left-[84px] sm:top-[130px]">
+      {/* 좌측 상단 1줄 초반 개척 미션 바 + 실시간 출진 행군·동맹 집결 HUD */}
+      <div className="pointer-events-none fixed left-[76px] top-[126px] z-20 flex flex-col items-start gap-1.5 sm:left-[84px] sm:top-[130px]">
+        <EarlyPioneeringMissionBar
+          snapshot={season1Snapshot}
+          homeCoord={relocationState.homeCoord}
+          onFocusCoord={(q, r) => focusMap(q, r)}
+          onOpenCastleView={() => {
+            setCastleDefaultTab("CASTLE");
+            setModal("CASTLE");
+          }}
+          onOpenSquadModal={() => setModal("SQUAD")}
+        />
+        {(snapshot.activeMarches.length > 0 ||
+          snapshot.activeRallies.length > 0) && (
           <ActiveMarchesHud
             marches={snapshot.activeMarches}
             capturingTiles={{}}
@@ -3967,10 +4012,20 @@ export function GameViewportClient({
             onOpenAllianceModal={() => setModal("ALLIANCE")}
             onRecallSquad={handleRecallSquad}
             onRecallAllSquads={handleRecallAllSquads}
+            onCancelAutoChain={(marchId) => {
+              void cancelAutoChainAction(marchId).then((res) => {
+                if (res.ok) {
+                  setSnapshot(res.data);
+                  showToast("ok", "🛑 연속 점령 후속 경로를 중단했습니다.");
+                } else {
+                  showToast("err", res.error);
+                }
+              });
+            }}
             onAbortTileCapture={undefined}
           />
-        </div>
-      )}
+        )}
+      </div>
 
       {/* C-6 & C-7: 우측 보유 무장 초상 세로 열 (체력바 · 상태 · 클릭 시 부대 이동) */}
       <div className="pointer-events-none fixed right-2 top-[108px] z-20 flex flex-col items-end sm:right-3 sm:top-[112px]">

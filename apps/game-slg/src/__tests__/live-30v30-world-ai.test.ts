@@ -21,6 +21,18 @@ describe("본게임 2.5D 월드맵 실시간 30 vs 30 AI 군단 & 실엔진 버�
       expect(l.baseR).toBeLessThan(120);
       expect(l.classRole).toBeDefined();
     }
+
+    // ★ 성 중복 건설(2×2 겹침) 0건 검증: 플레이어 주성 및 60명 AI 군주 상호 간 체비쇼프 거리 >= 4칸
+    const allHomes = [{ q: 16, r: 102 }, ...lords.map((l) => ({ q: l.baseQ, r: l.baseR }))];
+    for (let i = 0; i < allHomes.length; i += 1) {
+      for (let j = i + 1; j < allHomes.length; j += 1) {
+        const cheb = Math.max(
+          Math.abs(allHomes[i]!.q - allHomes[j]!.q),
+          Math.abs(allHomes[i]!.r - allHomes[j]!.r)
+        );
+        expect(cheb).toBeGreaterThanOrEqual(4);
+      }
+    }
   });
 
   it("60명 라이브 AI 군단에서 실제 거리 비례 행군을 정상 출진시킨다", () => {

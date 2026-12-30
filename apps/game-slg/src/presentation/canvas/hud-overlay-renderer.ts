@@ -724,6 +724,48 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
             nowMs,
             opacity: zoomLod.routeAlpha * 0.96,
           });
+
+          // ★ 연속 점령(autoChain) 후속 예정 경로 점선 + 순번 뱃지(2, 3, 4...) 표시
+          const rawAutoChain = (cm.march.predictedJson?.autoChain ?? null) as {
+            readonly remaining?: ReadonlyArray<{ readonly q?: unknown; readonly r?: unknown }>;
+          } | null;
+          const chainPts = Array.isArray(rawAutoChain?.remaining)
+            ? rawAutoChain.remaining
+                .filter((s) => typeof s?.q === "number" && typeof s?.r === "number")
+                .map((s) => new HexCoord(s.q as number, s.r as number).toPixel(HEX_SIZE))
+            : [];
+          if (chainPts.length > 0) {
+            ctx.save();
+            ctx.globalAlpha = zoomLod.routeAlpha * 0.9;
+            ctx.strokeStyle = "#38BDF8";
+            ctx.lineWidth = 2.2;
+            ctx.setLineDash([7, 5]);
+            ctx.lineDashOffset = -((nowMs / 36) % 24);
+            ctx.beginPath();
+            ctx.moveTo(cm.targetPx.x, cm.targetPx.y);
+            for (const pt of chainPts) {
+              ctx.lineTo(pt.x, pt.y);
+            }
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            chainPts.forEach((pt, idx) => {
+              const isFinal = idx === chainPts.length - 1;
+              ctx.beginPath();
+              ctx.arc(pt.x, pt.y, isFinal ? 9.5 : 8, 0, Math.PI * 2);
+              ctx.fillStyle = isFinal ? "#D97706" : "#0284C7";
+              ctx.fill();
+              ctx.lineWidth = 1.6;
+              ctx.strokeStyle = "#FEF08A";
+              ctx.stroke();
+              ctx.fillStyle = "#FFFBEB";
+              ctx.font = "900 10px ui-monospace, SFMono-Regular, monospace";
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillText(String(idx + 2), pt.x, pt.y + 0.5);
+            });
+            ctx.restore();
+          }
         }
 
         if (isIncomingThreat && !isStrategic) {

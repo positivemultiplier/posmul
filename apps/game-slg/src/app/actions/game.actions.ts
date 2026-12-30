@@ -777,18 +777,26 @@ export async function devResetWorldAndRespawnAction(): Promise<ActionResult<Worl
         }
       }
       if (allCities.some((c) => Math.hypot(q - c.centerQ, r - c.centerR) < 6)) return false;
-      if (placedHomes.some((h) => Math.abs(q - h.q) + Math.abs(r - h.r) < 9)) return false;
+      if (placedHomes.some((h) => Math.max(Math.abs(q - h.q), Math.abs(r - h.r)) < 4 || Math.abs(q - h.q) + Math.abs(r - h.r) < 8)) return false;
       return true;
     };
 
     const pickOpenCoordNear = (anchorQ: number, anchorR: number): { q: number; r: number } => {
-      for (let radius = 0; radius <= 36; radius += 1) {
+      for (let radius = 0; radius <= 56; radius += 1) {
         for (let dq = -radius; dq <= radius; dq += 1) {
           const drs = radius === 0 ? [0] : [radius - Math.abs(dq), -(radius - Math.abs(dq))];
           for (const dr of drs) {
             const cq = anchorQ + dq;
             const cr = anchorR + dr;
             if (isCleanSpawnSpot(cq, cr)) return { q: cq, r: cr };
+          }
+        }
+      }
+      // 최후 폴백에서도 절대 기존 주성과 체비쇼프 4칸 미만 중복 배치 금지
+      for (let cq = 6; cq <= mapSize - 8; cq += 4) {
+        for (let cr = 6; cr <= mapSize - 8; cr += 4) {
+          if (placedHomes.every((h) => Math.max(Math.abs(cq - h.q), Math.abs(cr - h.r)) >= 4)) {
+            return { q: cq, r: cr };
           }
         }
       }
@@ -882,6 +890,49 @@ export async function devResetWorldAndRespawnAction(): Promise<ActionResult<Worl
         .schema("vertical_game")
         .from("hex_tiles")
         .upsert(homeTilesToInsert, { onConflict: "season_id,q,r" });
+    }
+
+    return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+/**
+ * 진행 중인 원거리 연속 점령(autoChain)의 후속 경로를 즉시 취소하고 현재 단계 완료 후 정지/귀환하도록 전환
+ */
+export async function cancelAutoChainAction(marchId: string): Promise<ActionResult<WorldSnapshotDto>> {
+  try {
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+
+    const db = getGameAdminClient();
+    const { data: marchRow } = await db
+      .schema("vertical_game")
+      .from("marches")
+      .select("id, player_id, squad_id, predicted_json")
+      .eq("id", marchId)
+      .maybeSingle();
+
+    if (marchRow) {
+      const pred = (marchRow.predicted_json ?? {}) as Record<string, unknown>;
+      const rawChain = (pred.autoChain ?? null) as { readonly finalAutoReturn?: unknown } | null;
+      const finalAutoReturn = rawChain?.finalAutoReturn !== false;
+      const nextPred = { ...pred };
+      delete nextPred.autoChain;
+      await db
+        .schema("vertical_game")
+        .from("marches")
+        .update({ predicted_json: nextPred })
+        .eq("id", marchId);
+      if (marchRow.squad_id) {
+        await db
+          .schema("vertical_game")
+          .from("squads")
+          .update({ auto_return: finalAutoReturn })
+          .eq("id", marchRow.squad_id);
+      }
     }
 
     return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
