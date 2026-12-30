@@ -4433,13 +4433,11 @@ export function GameViewportClient({
           />
         )}
 
-      {/* 천하결전 공터(무귀속 토지) 클릭 시 3단 퀵 오버레이 (점령 / 행군 / 부지) */}
+      {/* MOD-05 통합 타일·주성 초경량 미니 카드 (공터 · 내 영토 · 내 주성 · 적군/동맹 영토 · 적군 주성) */}
       {modal === "NONE" &&
         selectedTile &&
         !selectedCity &&
         !selectedBoss &&
-        !selectedHomeOwner &&
-        !selectedOwner &&
         !showFullTileDetail &&
         !(relocationState.activePlot &&
           selectedTile.q === relocationState.activePlot.q &&
@@ -4450,10 +4448,12 @@ export function GameViewportClient({
               const z = describeCheonhaZoneAtCoord(selectedTile.q, selectedTile.r, 120);
               return `${z.regionName}(${z.tierLabel}) · ◆${z.nearestGateName}`;
             })()}
+            owner={selectedOwner}
+            occupyingHomeOwner={selectedHomeOwner}
             myPlayer={snapshot.myPlayer}
             mySquads={snapshot.mySquads}
             myGenerals={snapshot.myGenerals}
-            isPending={isDispatchingMarch}
+            isPending={isPending || isDispatchingMarch}
             autoRoadStepCount={previewRoadSteps.length}
             hybridSupplyDistance={null}
             autoRefillOnDispatch={autoRefillOnDispatch}
@@ -4461,6 +4461,10 @@ export function GameViewportClient({
             coordReportCount={season1Snapshot.myBattleReports.filter(
               (rep) => rep.targetQ === selectedTile.q && rep.targetR === selectedTile.r
             ).length}
+            developedLandCount={threeLaneStreamedTiles.filter(
+              (t) => snapshot.myPlayer && t.ownerPlayerId === snapshot.myPlayer.id && !t.cityId && t.resourceLevel >= 7
+            ).length}
+            isLogisticsProfession={professionId === "LOGISTICS"}
             onOpenCoordReports={(q, r) => {
               setSelectedReportIdForModal(null);
               setReportCoordFilterForModal({ q, r });
@@ -4480,24 +4484,96 @@ export function GameViewportClient({
               const m = mins % 60;
               return h > 0 ? `${h}시간 ${m}분` : `${m}분`;
             })()}
-            onOccupyTile={(_squadId, _q, _r) => {
-              const z = describeCheonhaZoneAtCoord(selectedTile.q, selectedTile.r, 120);
+            onOccupyTile={(_squadId, q, r) => {
+              const z = describeCheonhaZoneAtCoord(q, r, 120);
               setDispatchDockTarget({
-                tile: selectedTile,
+                tile: { ...selectedTile, q, r },
                 mode: "OCCUPY",
                 autoRoadStepCount: previewRoadSteps.length,
                 regionLabel: `${z.regionName}(${z.tierLabel}) · ◆${z.nearestGateName}`,
               });
               setSelectedCoord(null);
             }}
-            onMarchTile={(_squadId, _q, _r) => {
-              const z = describeCheonhaZoneAtCoord(selectedTile.q, selectedTile.r, 120);
+            onMarchTile={(_squadId, q, r) => {
+              const z = describeCheonhaZoneAtCoord(q, r, 120);
               setDispatchDockTarget({
-                tile: selectedTile,
+                tile: { ...selectedTile, q, r },
                 mode: "MARCH",
                 autoRoadStepCount: previewRoadSteps.length,
                 regionLabel: `${z.regionName}(${z.tierLabel}) · ◆${z.nearestGateName}`,
               });
+              setSelectedCoord(null);
+            }}
+            onSiegeTile={(q, r) => {
+              const z = describeCheonhaZoneAtCoord(q, r, 120);
+              setDispatchDockTarget({
+                tile: { ...selectedTile, q, r },
+                mode: "SIEGE",
+                autoRoadStepCount: previewRoadSteps.length,
+                regionLabel: `${z.regionName}(${z.tierLabel}) · ◆${z.nearestGateName}`,
+              });
+              setSelectedCoord(null);
+            }}
+            onSweepTile={(q, r) => {
+              const z = describeCheonhaZoneAtCoord(q, r, 120);
+              setDispatchDockTarget({
+                tile: { ...selectedTile, q, r },
+                mode: "SWEEP",
+                autoRoadStepCount: 0,
+                regionLabel: `${z.regionName}(${z.tierLabel}) · ◆${z.nearestGateName}`,
+              });
+              setSelectedCoord(null);
+            }}
+            onGarrisonTile={(q, r) => {
+              const z = describeCheonhaZoneAtCoord(q, r, 120);
+              setDispatchDockTarget({
+                tile: { ...selectedTile, q, r },
+                mode: "GARRISON",
+                autoRoadStepCount: 0,
+                regionLabel: `${z.regionName}(${z.tierLabel}) · ◆${z.nearestGateName}`,
+              });
+              setSelectedCoord(null);
+            }}
+            onDevelopLand={(q, r) => {
+              const z = describeCheonhaZoneAtCoord(q, r, 120);
+              setDispatchDockTarget({
+                tile: { ...selectedTile, q, r },
+                mode: "DEVELOP",
+                autoRoadStepCount: 0,
+                regionLabel: `${z.regionName}(${z.tierLabel}) · ◆${z.nearestGateName}`,
+              });
+              setSelectedCoord(null);
+            }}
+            onTuntianTile={(q, r) => {
+              handleTileAction({ q, r, action: "TUNTIAN" });
+            }}
+            onToggleRoadTile={(q, r, nextIsRoad) => {
+              runAction(
+                () => setTileRoadModeAction({ q, r, isRoad: nextIsRoad }),
+                nextIsRoad
+                  ? `🛣️ (${q}, ${r}) 영토를 실서버 도로로 전환했습니다.`
+                  : `🌾 (${q}, ${r}) 도로를 일반 자원지로 복원했습니다.`,
+                () => {
+                  delete threeLaneLocalOverlayRef.current.tilesByKey[`${q},${r}`];
+                  setSelectedCoord(null);
+                }
+              );
+            }}
+            onAbandonTile={(q, r) => {
+              runAction(
+                () => abandonTileAction({ q, r }),
+                `(${q}, ${r}) 영토를 포기했습니다.`,
+                () => setSelectedCoord(null)
+              );
+            }}
+            onOpenMyCastle={() => {
+              setCastleDefaultTab("CASTLE");
+              setModal("CASTLE");
+              setSelectedCoord(null);
+            }}
+            onOpenMySquad={() => {
+              setSquadDefaultViewMode("SQUAD");
+              setModal("SQUAD");
               setSelectedCoord(null);
             }}
             onStartAutoPave={(squadId, q, r) => {
@@ -4549,7 +4625,57 @@ export function GameViewportClient({
             setModal("CASTLE");
           }}
           onConfirmDispatch={(squadId, q, r, autoReturnFlag) => {
-            const isMarchOnly = dispatchDockTarget.mode === "MARCH";
+            const dockMode = dispatchDockTarget.mode;
+            if (dockMode === "SWEEP") {
+              handleTileAction({ q, r, action: "SWEEP", squadId });
+              setDispatchDockTarget(null);
+              return;
+            }
+            if (dockMode === "DEVELOP") {
+              startTransition(async () => {
+                const res = await developLandAction({
+                  squadId,
+                  q,
+                  r,
+                  isLogisticsProfession: professionId === "LOGISTICS",
+                });
+                if (!res.ok) {
+                  showToast("err", res.error);
+                  return;
+                }
+                delete threeLaneLocalOverlayRef.current.tilesByKey[`${q},${r}`];
+                setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+                setDispatchDockTarget(null);
+                if (res.data.won) {
+                  soundEngine.playWarDrum();
+                  showToast(
+                    "ok",
+                    `🌾 (${q},${r}) 토지 개발 성공! Lv.${res.data.beforeLevel} → Lv.${res.data.targetLevel} 승급 (DB 영속화·전보 기록)`
+                  );
+                } else {
+                  showToast(
+                    "err",
+                    `⚔️ (${q},${r}) Lv.${res.data.targetLevel} 수비군 격파 실패 (손실 ${res.data.attackerLoss.toLocaleString()}명 · 전보 확인)`
+                  );
+                }
+              });
+              return;
+            }
+            if (dockMode === "GARRISON") {
+              dispatchUnifiedMarch(
+                squadId,
+                q,
+                r,
+                false,
+                `(${q}, ${r}) 주둔 출정했습니다! 도착 후 해당 영토를 방어합니다.`,
+                () => setDispatchDockTarget(null),
+                undefined,
+                undefined,
+                "GARRISON"
+              );
+              return;
+            }
+            const isMarchOnly = dockMode === "MARCH";
             dispatchUnifiedMarch(
               squadId,
               q,
@@ -4557,7 +4683,9 @@ export function GameViewportClient({
               isMarchOnly ? false : autoReturnFlag,
               isMarchOnly
                 ? `(${q}, ${r}) 행군 출정했습니다! 도착 후 해당 위치에서 대기합니다.`
-                : `(${q}, ${r}) 점령 출정했습니다!`,
+                : dockMode === "SIEGE"
+                  ? `(${q}, ${r}) 주성 공성 출정했습니다!`
+                  : `(${q}, ${r}) 점령 출정했습니다!`,
               () => setDispatchDockTarget(null),
               undefined,
               undefined,
@@ -4574,7 +4702,7 @@ export function GameViewportClient({
         !(relocationState.activePlot &&
           selectedTile.q === relocationState.activePlot.q &&
           selectedTile.r === relocationState.activePlot.r) &&
-        (showFullTileDetail || Boolean(selectedBoss) || Boolean(selectedHomeOwner) || Boolean(selectedOwner)) && (
+        (showFullTileDetail || Boolean(selectedBoss)) && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[68px] z-[29] flex justify-center px-3">
           <TileInspectorSheet
             tile={selectedTile}

@@ -22,9 +22,11 @@ import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type"
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 
+export type DispatchDockMode = "OCCUPY" | "MARCH" | "SWEEP" | "GARRISON" | "DEVELOP" | "SIEGE";
+
 export interface DispatchDockTarget {
   readonly tile: HexTileEntity;
-  readonly mode: "OCCUPY" | "MARCH";
+  readonly mode: DispatchDockMode;
   readonly autoRoadStepCount: number;
   readonly regionLabel: string;
 }
@@ -98,7 +100,7 @@ export function DispatchSquadDock({
   }, [sortedSquads]);
 
   const [selectedSquadId, setSelectedSquadId] = useState<string>(defaultSquadId);
-  const [autoReturn, setAutoReturn] = useState<boolean>(mode === "OCCUPY");
+  const [autoReturn, setAutoReturn] = useState<boolean>(mode === "OCCUPY" || mode === "SIEGE");
 
   const activeSquad = useMemo(
     () => sortedSquads.find((s) => s.id === selectedSquadId) ?? sortedSquads[0] ?? null,
@@ -154,7 +156,7 @@ export function DispatchSquadDock({
     });
     const staminaCost = calculateLoopStaminaCost({
       distanceTiles: dist,
-      includeBattle: mode === "OCCUPY",
+      includeBattle: mode === "OCCUPY" || mode === "SIEGE" || mode === "SWEEP" || mode === "DEVELOP",
     });
     const squadGeneralIds = [
       activeSquad.commanderPgId,
@@ -215,12 +217,23 @@ export function DispatchSquadDock({
               출정할 부대를 선택하세요.
             </span>
             <span className="rounded-[2px] border border-[#D4AF37]/45 bg-[#231B0E]/90 px-2 py-0.5 text-[11px] font-bold text-[#F3D28B]">
-              {mode === "OCCUPY" ? "⚔️ 점령" : "🚩 행군"} · {tileTitle}
+              {mode === "OCCUPY"
+                ? "⚔️ 점령"
+                : mode === "SIEGE"
+                  ? "🔥 공성"
+                  : mode === "SWEEP"
+                    ? "⚔️ 소탕"
+                    : mode === "GARRISON"
+                      ? "🛡️ 주둔"
+                      : mode === "DEVELOP"
+                        ? "🌾 토지 개발"
+                        : "🚩 행군"}{" "}
+              · {tileTitle}
             </span>
             <span className="hidden text-[11px] text-slate-300 md:inline">
               {regionLabel}
             </span>
-            {marchMeta && mode === "OCCUPY" && (
+            {marchMeta && (mode === "OCCUPY" || mode === "SIEGE" || mode === "DEVELOP") && (
               <span
                 className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[10.5px] font-black ${
                   marchMeta.odds.winRatePercent >= 70
@@ -409,7 +422,7 @@ export function DispatchSquadDock({
                   {marchMeta ? formatMarchSecondsLabel(marchMeta.marchSeconds) : "--"}
                 </strong>
               </span>
-              {mode === "OCCUPY" ? (
+              {mode === "OCCUPY" || mode === "SIEGE" ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -418,8 +431,20 @@ export function DispatchSquadDock({
                   }}
                   className="rounded border border-slate-600/70 bg-slate-900/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 hover:border-[#D4AF37]/70"
                 >
-                  {autoReturn ? "🏠 점령 후 귀환" : "⛺ 현지 주둔"}
+                  {autoReturn ? (mode === "SIEGE" ? "🏠 공성 후 귀환" : "🏠 점령 후 귀환") : "⛺ 현지 주둔"}
                 </button>
+              ) : mode === "SWEEP" ? (
+                <span className="rounded border border-amber-500/45 bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                  ✨ 경험치 +{Math.max(1, tile.resourceLevel) * 15} · 자동 귀환
+                </span>
+              ) : mode === "GARRISON" ? (
+                <span className="rounded border border-emerald-500/45 bg-emerald-950/70 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                  🛡️ 해당 영토 방어 배치
+                </span>
+              ) : mode === "DEVELOP" ? (
+                <span className="rounded border border-amber-500/45 bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                  🌾 승급 전투 · 자동 귀환
+                </span>
               ) : (
                 <span className="rounded border border-sky-500/45 bg-sky-950/70 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
                   ⛺ 도착 후 대기
@@ -492,7 +517,17 @@ export function DispatchSquadDock({
                       ? "체력 부족"
                       : !isSquadDispatchable
                         ? "출정 불가"
-                        : "출정"}
+                        : mode === "SWEEP"
+                          ? "소탕 출정"
+                          : mode === "GARRISON"
+                            ? "주둔 출정"
+                            : mode === "DEVELOP"
+                              ? "개발 출정"
+                              : mode === "SIEGE"
+                                ? "공성 출정"
+                                : mode === "MARCH"
+                                  ? "행군 출정"
+                                  : "출정"}
                 </span>
                 {activeSquad && (
                   <span className="text-[10px] font-bold opacity-85">
