@@ -219,7 +219,23 @@ export class ResolvePendingEventsUseCase {
       const targetCity = tile.cityId
         ? await this.worldRepo.getCityById(tile.cityId)
         : null;
-      const cityDefenderTroops = resolveEffectiveDefenderPower(tile, targetCity);
+      // 성을 지키는 플레이어/연맹 부대가 성벽(반경 내)에 주둔(GARRISONED) 중이면 성벽 방어전 병력에 합류!
+      let wallGarrisonedPlayerSquadCount = 0;
+      let wallGarrisonedPlayerTroops = 0;
+      if (targetCity && targetCity.ownerPlayerId && targetCity.ownerPlayerId !== march.playerId) {
+        const cityOwnerSquads = await this.playerRepo.getPlayerSquads(targetCity.ownerPlayerId);
+        const wallRadius = targetCity.tier <= 1 ? 3 : 2;
+        const wallSquads = cityOwnerSquads.filter(
+          (sq) =>
+            sq.status === "GARRISONED" &&
+            sq.troopsCount > 0 &&
+            Math.max(Math.abs(sq.currentQ - targetCity.centerQ), Math.abs(sq.currentR - targetCity.centerR)) <= wallRadius
+        );
+        wallGarrisonedPlayerSquadCount = wallSquads.length;
+        wallGarrisonedPlayerTroops = wallSquads.reduce((acc, sq) => acc + sq.troopsCount, 0);
+      }
+      const baseCityDefenderTroops = resolveEffectiveDefenderPower(tile, targetCity);
+      const cityDefenderTroops = baseCityDefenderTroops + wallGarrisonedPlayerTroops;
       const cityDefenderGenerals = targetCity
         ? [
             {
@@ -323,7 +339,11 @@ export class ResolvePendingEventsUseCase {
             generals: squadGenerals,
           },
           defender: {
-            name: targetCity ? `${targetCity.name} 수비군` : garrisonInfo.defenderName,
+            name: targetCity
+              ? wallGarrisonedPlayerSquadCount > 0
+                ? `${targetCity.name} 성벽 주둔군(수성 ${wallGarrisonedPlayerSquadCount}부대 합류)`
+                : `${targetCity.name} 성벽 수비군`
+              : garrisonInfo.defenderName,
             troopType: targetCity ? "SHIELD" : garrisonInfo.troopType,
             externalDefenseMult: structMods.defenderBarricadeMult,
             troops: cityDefenderTroops,
@@ -334,13 +354,21 @@ export class ResolvePendingEventsUseCase {
       }
 
       const pred = march.predictedJson;
+      const siegeGateCoord = (pred?.siegeGateCoord ?? null) as { readonly gateLabel?: string } | null;
+      const siegeWallStageSuffix = targetCity
+        ? baseCityDefenderTroops > 0
+          ? battle.remainingDefenderTroops === 0
+            ? ` | 🛡️ [${targetCity.name} ${siegeGateCoord?.gateLabel ?? "성벽"} 수비군 전멸 → 공성 철거대 성벽 내구도 파괴 개시!]`
+            : ` | 🛡️ [${targetCity.name} ${siegeGateCoord?.gateLabel ?? "성벽"} 주둔 수비군 교전 · 잔여 ${battle.remainingDefenderTroops.toLocaleString()}명]`
+          : ` | 🔨 [${targetCity.name} ${siegeGateCoord?.gateLabel ?? "성벽"} 성벽 내구도 파괴]`
+        : "";
       const predictionCompareSuffix =
         pred && typeof pred.winChancePct === "number"
           ? ` | [예측 vs 실제] 승률 ${pred.winChancePct}%(${pred.verdictLabel ?? "-"}) · 예상 손실 ${pred.expectedLossMin ?? 0}~${pred.expectedLossMax ?? 0}명 → 실제 ${battle.outcome === "VICTORY" ? "승리" : battle.outcome === "DEFEAT" ? "패배" : "무승부"}(손실 ${battle.attackerLosses}명)`
           : "";
       const battleWithCompare = {
         ...battle,
-        summary: `${battle.summary}${predictionCompareSuffix}`,
+        summary: `${battle.summary}${siegeWallStageSuffix}${predictionCompareSuffix}`,
       };
 
       const res = await this.marchRepo.applyBattleAndCaptureAtomic({

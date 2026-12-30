@@ -1,4 +1,5 @@
 import {
+  buildCityWallGarrisonState,
   buildSiegeCampOnOccupiedFoundation,
   buildWorldSiegeFoundations,
   cancelWorldCitySiege,
@@ -7,6 +8,7 @@ import {
   isCoordCitySiegeFoundation,
   occupySiegeFoundation,
   resolveDelegatedSquadStatuses,
+  resolveSiegeGateForFoundationCoord,
   resolveWorldSiegeCampWave,
   sweepExpiredSiegeFoundations,
   WORLD_SIEGE_CANCEL_COOLDOWN_MS,
@@ -262,5 +264,57 @@ describe("MOD-07 NPC 성 공성 대영 · 선전포고 · 4성문 공성 엔진"
     expect(summary.attackingCount).toBe(1);
     expect(summary.arrivedMainSquadIds).toEqual(["sq-1"]);
     expect(summary.arrivedDemoSquadIds).toEqual([]);
+  });
+
+  it("공성 시작 시 성벽 주둔 전개(1단계 수비군 생존 -> 2단계 수비군 전멸 내구도 파괴 -> 3단계 돌파)와 성문 좌표 매핑을 계산한다", () => {
+    const jiCity = sampleCities[1]!;
+    const northGate = resolveSiegeGateForFoundationCoord(60, 17, jiCity);
+    expect(northGate).toEqual({ direction: "NORTH", gateLabel: "북성문", gateQ: 60, gateR: 19 });
+    expect(resolveSiegeGateForFoundationCoord(60, 18, jiCity)).toBeNull();
+
+    const stage1 = buildCityWallGarrisonState({
+      camp: {
+        cityId: jiCity.id,
+        cityName: jiCity.name,
+        cityTier: jiCity.tier,
+        gateQ: 60,
+        gateR: 19,
+        gateLabel: "북성문",
+        gateGarrisonTroops: 8000,
+        gateCurrentDurability: 3000,
+      },
+      playerWallSquads: [{ id: "def-1", name: "조조 수성군", troopsCount: 5000 }],
+    });
+    expect(stage1.stage).toBe("WALL_GARRISON_ACTIVE");
+    expect(stage1.totalWallTroops).toBe(13000);
+    expect(stage1.wallSquadCount).toBe(2);
+
+    const stage2 = buildCityWallGarrisonState({
+      camp: {
+        cityId: jiCity.id,
+        cityName: jiCity.name,
+        cityTier: jiCity.tier,
+        gateQ: 60,
+        gateR: 19,
+        gateLabel: "북성문",
+        gateGarrisonTroops: 0,
+        gateCurrentDurability: 1800,
+      },
+    });
+    expect(stage2.stage).toBe("WALL_GARRISON_CLEARED");
+
+    const stage3 = buildCityWallGarrisonState({
+      camp: {
+        cityId: jiCity.id,
+        cityName: jiCity.name,
+        cityTier: jiCity.tier,
+        gateQ: 60,
+        gateR: 19,
+        gateLabel: "북성문",
+        gateGarrisonTroops: 0,
+        gateCurrentDurability: 0,
+      },
+    });
+    expect(stage3.stage).toBe("WALL_BREACHED");
   });
 });

@@ -342,8 +342,17 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
   // 행군 데이터 사전 계산 (내 부대 우선 정렬)
   const computedMarches: ComputedMarchRender[] = prioritizedMarches
     .map((march) => {
+      // MOD-07: 공성 주둔지에서 출진한 SIEGE 행군은 성채 중앙이 아닌 성벽(성문)에서 주둔 수비군과 직접 교전!
+      const siegeGateCoord =
+        march.actionType === "SIEGE" && march.predictedJson?.siegeGateCoord
+          ? (march.predictedJson.siegeGateCoord as { readonly q?: unknown; readonly r?: unknown })
+          : null;
+      const visualTargetQ =
+        siegeGateCoord && typeof siegeGateCoord.q === "number" ? siegeGateCoord.q : march.targetQ;
+      const visualTargetR =
+        siegeGateCoord && typeof siegeGateCoord.r === "number" ? siegeGateCoord.r : march.targetR;
       const rawOriginPx = new HexCoord(march.originQ, march.originR).toPixel(HEX_SIZE);
-      const rawTargetPx = new HexCoord(march.targetQ, march.targetR).toPixel(HEX_SIZE);
+      const rawTargetPx = new HexCoord(visualTargetQ, visualTargetR).toPixel(HEX_SIZE);
       // 2×2 주성 출진·귀환 시 지붕 중앙이 아닌 목표 방향 성문 외곽선에서 출격·입성
       const originGate = computeCastleGatePoint({
         q: march.originQ,
@@ -353,8 +362,8 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
         hexSize: HEX_SIZE,
       });
       const targetGate = computeCastleGatePoint({
-        q: march.targetQ,
-        r: march.targetR,
+        q: visualTargetQ,
+        r: visualTargetR,
         towardPx: rawOriginPx,
         players,
         hexSize: HEX_SIZE,
@@ -2039,11 +2048,12 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     });
   }
 
-  // === PASS 4-B3: MOD-07 NPC 성채 4성문 [공성 부지 중심] · [공성 대영] · [선전포고 카운트다운] ===
+  // === PASS 4-B3: MOD-07 NPC 성채 4성문 [공성 부지 중심] · [공성 대영] · [성벽 주둔 방어선] ===
   if (worldSiegeCamps.length > 0 && !isWorldAtlas) {
     drawWorldSiegeCampMarkers({
       ctx,
       camps: worldSiegeCamps,
+      cities,
       myPlayerId,
       activeMarches,
       garrisonedSquads,

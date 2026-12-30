@@ -140,12 +140,26 @@ export function SiegeCampQuickOverlay({
             <div className="flex items-center justify-between text-[11.5px]">
               <span className="flex items-center gap-1.5 text-[#C7D1DC]">
                 <Hammer className="h-3.5 w-3.5 text-sky-300" />
-                성문 내구도
+                성벽 내구도
               </span>
               <span className="font-mono font-bold text-[#FFF3D1]">
                 {camp.gateCurrentDurability.toLocaleString()} / {camp.gateMaxDurability.toLocaleString()}
               </span>
             </div>
+
+            {(camp.phase === "CAMP_BUILT" || camp.phase === "DECLARED_COUNTDOWN") && (
+              <div
+                className={`rounded-[2px] border px-2 py-1 text-[10px] font-bold ${
+                  camp.gateGarrisonTroops > 0
+                    ? "border-sky-400/45 bg-sky-950/55 text-sky-200"
+                    : "border-amber-400/55 bg-amber-950/55 text-amber-200"
+                }`}
+              >
+                {camp.gateGarrisonTroops > 0
+                  ? `🛡️ 1단계 성벽 주둔 전개 · ${camp.gateLabel}(${camp.gateQ},${camp.gateR}) 수비군 먼저 격파 필요 (주력 선투입)`
+                  : `🔨 2단계 성벽 수비군 전멸 · 공성 철거대(충차)로 성벽 내구도 집중 파괴!`}
+              </div>
+            )}
 
             {camp.phase === "CAMP_BUILT" && isMine && (
               <div className="space-y-1 border-t border-white/10 pt-1.5">

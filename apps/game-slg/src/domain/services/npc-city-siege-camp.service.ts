@@ -101,6 +101,38 @@ export function resolveCityGateAndFoundationOffsets(tier: number): {
   };
 }
 
+export interface ResolvedSiegeGateInfo {
+  readonly direction: GateDirection;
+  readonly gateLabel: string;
+  readonly gateQ: number;
+  readonly gateR: number;
+}
+
+/**
+ * 공성 부지/공성 대영 좌표 (q, r)에 대응하는 성벽(성문) 좌표와 방향을 반환한다.
+ */
+export function resolveSiegeGateForFoundationCoord(
+  q: number,
+  r: number,
+  city: Pick<CityEntity, "tier" | "centerQ" | "centerR">,
+  mapSize = 120
+): ResolvedSiegeGateInfo | null {
+  const spec = resolveCityGateAndFoundationOffsets(city.tier);
+  for (const dir of GATE_SPECS) {
+    const fq = Math.max(0, Math.min(mapSize - 1, city.centerQ + dir.dq * spec.foundationDist));
+    const fr = Math.max(0, Math.min(mapSize - 1, city.centerR + dir.dr * spec.foundationDist));
+    if (fq === q && fr === r) {
+      return {
+        direction: dir.direction,
+        gateLabel: dir.label,
+        gateQ: Math.max(0, Math.min(mapSize - 1, city.centerQ + dir.dq * spec.gateDist)),
+        gateR: Math.max(0, Math.min(mapSize - 1, city.centerR + dir.dr * spec.gateDist)),
+      };
+    }
+  }
+  return null;
+}
+
 /**
  * 주어진 좌표 (q, r)가 특정 NPC 성채의 4방위 [공성 부지 중심] 좌표 중 하나인지 판정
  * - 서버 행군 검증(command.use-cases.ts)에서 공성 대영 주둔 부대의 성채 직접 공성 출진을 허용하는 데 사용
@@ -111,13 +143,95 @@ export function isCoordCitySiegeFoundation(
   city: Pick<CityEntity, "tier" | "centerQ" | "centerR">,
   mapSize = 120
 ): boolean {
-  const spec = resolveCityGateAndFoundationOffsets(city.tier);
-  for (const dir of GATE_SPECS) {
-    const fq = Math.max(0, Math.min(mapSize - 1, city.centerQ + dir.dq * spec.foundationDist));
-    const fr = Math.max(0, Math.min(mapSize - 1, city.centerR + dir.dr * spec.foundationDist));
-    if (fq === q && fr === r) return true;
+  return resolveSiegeGateForFoundationCoord(q, r, city, mapSize) !== null;
+}
+
+export type CityWallDefenseStage =
+  | "WALL_GARRISON_ACTIVE"
+  | "WALL_GARRISON_CLEARED"
+  | "WALL_BREACHED";
+
+export interface CityWallGarrisonUnit {
+  readonly id: string;
+  readonly label: string;
+  readonly troops: number;
+  readonly isPlayerSquad: boolean;
+}
+
+export interface CityWallGarrisonState {
+  readonly stage: CityWallDefenseStage;
+  readonly gateQ: number;
+  readonly gateR: number;
+  readonly gateLabel: string;
+  readonly totalWallTroops: number;
+  readonly wallSquadCount: number;
+  readonly units: ReadonlyArray<CityWallGarrisonUnit>;
+}
+
+/**
+ * 공성 시작/선전포고 시 성을 지키는 수비부대(NPC 수성 도위 + 성벽 주둔 유저/연맹 부대)의
+ * 성벽 주둔 전개 상태를 계산한다.
+ * - 1단계(WALL_GARRISON_ACTIVE): 성벽 수비군 생존 -> 주력 공견대로 먼저 격파 필요
+ * - 2단계(WALL_GARRISON_CLEARED): 성벽 수비군 전멸 -> 공성 철거대(충차)로 성벽 내구도 집중 파괴
+ * - 3단계(WALL_BREACHED): 성벽 내구도 0 -> 성채 함락
+ */
+export function buildCityWallGarrisonState(params: {
+  readonly camp: Pick<
+    WorldSiegeCampState,
+    "cityId" | "cityName" | "cityTier" | "gateQ" | "gateR" | "gateLabel" | "gateGarrisonTroops" | "gateCurrentDurability"
+  >;
+  readonly playerWallSquads?: ReadonlyArray<Pick<SquadEntity, "id" | "name" | "troopsCount">>;
+}): CityWallGarrisonState {
+  const { camp, playerWallSquads = [] } = params;
+  const units: CityWallGarrisonUnit[] = [];
+
+  for (const sq of playerWallSquads) {
+    if (sq.troopsCount <= 0) continue;
+    units.push({
+      id: sq.id,
+      label: `${sq.name} (성벽 주둔)`,
+      troops: sq.troopsCount,
+      isPlayerSquad: true,
+    });
   }
-  return false;
+
+  if (camp.gateGarrisonTroops > 0) {
+    const npcWaveCount = camp.cityTier <= 1 ? 3 : camp.cityTier === 2 ? 2 : 1;
+    const perWave = Math.floor(camp.gateGarrisonTroops / npcWaveCount);
+    const remainder = camp.gateGarrisonTroops - perWave * npcWaveCount;
+    const titles =
+      camp.cityTier <= 1
+        ? [`${camp.cityName} 금군 제1수비대`, `${camp.cityName} 성벽 궁노수대`, `${camp.cityName} 황성 근위대`]
+        : [`${camp.cityName} ${camp.gateLabel} 수성 도위`, `${camp.cityName} 성벽 수비대`];
+    for (let i = 0; i < npcWaveCount; i += 1) {
+      const troops = perWave + (i === 0 ? remainder : 0);
+      if (troops <= 0) continue;
+      units.push({
+        id: `npc-wall-${camp.cityId}-${i + 1}`,
+        label: titles[i] ?? `${camp.cityName} 성벽 수비 제${i + 1}대`,
+        troops,
+        isPlayerSquad: false,
+      });
+    }
+  }
+
+  const totalWallTroops = units.reduce((acc, u) => acc + u.troops, 0);
+  const stage: CityWallDefenseStage =
+    camp.gateCurrentDurability <= 0
+      ? "WALL_BREACHED"
+      : totalWallTroops > 0
+        ? "WALL_GARRISON_ACTIVE"
+        : "WALL_GARRISON_CLEARED";
+
+  return {
+    stage,
+    gateQ: camp.gateQ,
+    gateR: camp.gateR,
+    gateLabel: camp.gateLabel,
+    totalWallTroops,
+    wallSquadCount: units.length,
+    units,
+  };
 }
 
 export interface BuildWorldSiegeFoundationsOptions {

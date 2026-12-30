@@ -19,7 +19,7 @@ import {
   type FormationType,
 } from "@/domain/services/synergy-and-formation";
 import { canAttackCity } from "@/domain/services/city-siege-policy";
-import { isCoordCitySiegeFoundation } from "@/domain/services/npc-city-siege-camp.service";
+import { resolveSiegeGateForFoundationCoord } from "@/domain/services/npc-city-siege-camp.service";
 import {
   findEnemyHomeCastleAtCoord,
   validateEnemyCastleAssaultAdjacency,
@@ -206,10 +206,13 @@ export class DispatchMarchUseCase {
       this.worldRepo.getCitiesBySeason(season.id),
     ]);
 
-    // 19타일 황성 / 7타일 주부 어느 칸을 클릭해 출진해도 자동으로 해당 성채 중심 좌표로 정규화!
+    const requestedCommand = params.commandType ?? "OCCUPY";
+    const isMoveOnly = requestedCommand === "MARCH" || requestedCommand === "GARRISON";
+
+    // 19타일 황성 / 7타일 주부 어느 칸을 클릭해 공성(OCCUPY)해도 해당 성채 중심 타일로 정규화 (성벽 주둔 GARRISON/MARCH는 선택한 성벽 좌표 유지!)
     const occupyingCity = findOccupyingCity(params.targetQ, params.targetR, cities);
-    const resolvedQ = occupyingCity ? occupyingCity.centerQ : params.targetQ;
-    const resolvedR = occupyingCity ? occupyingCity.centerR : params.targetR;
+    const resolvedQ = occupyingCity && !isMoveOnly ? occupyingCity.centerQ : params.targetQ;
+    const resolvedR = occupyingCity && !isMoveOnly ? occupyingCity.centerR : params.targetR;
     // 방금 포기/자동교체된 타일 상태 오판 방지를 위해 목표 타일은 항상 최신 DB 행을 우선 조회
     const targetTile =
       (await this.worldRepo.getTile(season.id, resolvedQ, resolvedR)) ??
@@ -253,10 +256,11 @@ export class DispatchMarchUseCase {
     const adjacentToCityPerimeter = occupyingCity
       ? isFriendlyAdjacentToCityFootprint(occupyingCity, friendlyKeys)
       : false;
-    const isOriginAtCitySiegeCamp =
-      Boolean(occupyingCity) &&
-      squad.status === "GARRISONED" &&
-      isCoordCitySiegeFoundation(dispatchOrigin.q, dispatchOrigin.r, occupyingCity!, effectiveMapSize);
+    const siegeCampGate =
+      occupyingCity && squad.status === "GARRISONED"
+        ? resolveSiegeGateForFoundationCoord(dispatchOrigin.q, dispatchOrigin.r, occupyingCity, effectiveMapSize)
+        : null;
+    const isOriginAtCitySiegeCamp = Boolean(siegeCampGate);
     if ((adjacentToCityPerimeter || isOriginAtCitySiegeCamp) && occupyingCity) {
       // validateMarchTarget의 중심 인접 검사를 자연스럽게 통과하도록 인접 1칸 가상 연결
       const centerNeighbors = new HexCoord(targetTile.q, targetTile.r).neighbors();
@@ -293,9 +297,6 @@ export class DispatchMarchUseCase {
       const castleNeighbors = new HexCoord(targetTile.q, targetTile.r).neighbors();
       if (castleNeighbors[0]) friendlyKeys.add(castleNeighbors[0].key());
     }
-
-    const requestedCommand = params.commandType ?? "OCCUPY";
-    const isMoveOnly = requestedCommand === "MARCH" || requestedCommand === "GARRISON";
 
     const origin = new HexCoord(dispatchOrigin.q, dispatchOrigin.r);
     const target = new HexCoord(targetTile.q, targetTile.r);
@@ -466,6 +467,9 @@ export class DispatchMarchUseCase {
         attackerPower: odds.effectiveAttackPower,
         defenderPower: odds.effectiveDefenderPower,
         devTiming,
+        siegeGateCoord: siegeCampGate
+          ? { q: siegeCampGate.gateQ, r: siegeCampGate.gateR, gateLabel: siegeCampGate.gateLabel }
+          : undefined,
         autoChain:
           chainRemaining.length > 0
             ? {

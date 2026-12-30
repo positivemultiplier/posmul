@@ -1,4 +1,4 @@
-import type { MarchEntity } from "@/domain/entities/game-models";
+import type { CityEntity, MarchEntity } from "@/domain/entities/game-models";
 import type { WorldSiegeCampState } from "@/domain/services/npc-city-siege-camp.service";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { getHexVertices, MAP_HEX_SIZE } from "./map-projection";
@@ -13,13 +13,16 @@ function formatRemainMMSS(remainMs: number): string {
 }
 
 /**
- * MOD-07: 월드맵 2D 캔버스 위 4성문 [공성 부지 중심] · [공성 대영] · [선전포고 카운트다운] 렌더링
+ * MOD-07: 월드맵 2D 캔버스 위 4성문 [공성 부지 중심] · [공성 대영] · [성벽 주둔 방어선] · [공성전 교전 연출]
  */
 export function drawWorldSiegeCampMarkers(params: {
   readonly ctx: CanvasRenderingContext2D;
   readonly camps: ReadonlyArray<WorldSiegeCampState>;
+  readonly cities?: ReadonlyArray<Pick<CityEntity, "id" | "centerQ" | "centerR">>;
   readonly myPlayerId: string | null;
-  readonly activeMarches?: ReadonlyArray<Pick<MarchEntity, "squadId" | "status" | "targetQ" | "targetR">>;
+  readonly activeMarches?: ReadonlyArray<
+    Pick<MarchEntity, "squadId" | "status" | "actionType" | "originQ" | "originR" | "targetQ" | "targetR">
+  >;
   readonly garrisonedSquads?: ReadonlyArray<{ readonly id: string; readonly q: number; readonly r: number }>;
   readonly minX: number;
   readonly maxX: number;
@@ -31,6 +34,7 @@ export function drawWorldSiegeCampMarkers(params: {
   const {
     ctx,
     camps,
+    cities = [],
     myPlayerId,
     activeMarches = [],
     garrisonedSquads = [],
@@ -43,37 +47,144 @@ export function drawWorldSiegeCampMarkers(params: {
   } = params;
   if (camps.length === 0) return;
 
+  const cityById = new Map(cities.map((c) => [c.id, c]));
+
   ctx.save();
   for (const camp of camps) {
     const { x, y } = new HexCoord(camp.q, camp.r).toPixel(HEX_SIZE);
     if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
-    // 줌아웃 시에는 중립 부지는 생략하고 활성 대영/선전포고만 노출해 시인성 유지
-    if (zoom < 0.48 && camp.phase === "FOUNDATION_NEUTRAL") continue;
-
-    const verts = getHexVertices(x, y, HEX_SIZE * 0.92);
     const isMine = Boolean(myPlayerId && camp.ownerPlayerId === myPlayerId);
     const isDeclared = camp.phase === "DECLARED_COUNTDOWN";
     const isCampBuilt = camp.phase === "CAMP_BUILT";
     const isOccupied = camp.phase === "FOUNDATION_OCCUPIED";
     const isCaptured = camp.phase === "CAPTURED";
 
-    // 1) 선전포고 중: 공성 대영 -> 성문으로 향하는 붉은-황금 공성 진격선
-    if (isDeclared) {
-      const gatePt = new HexCoord(camp.gateQ, camp.gateR).toPixel(HEX_SIZE);
+    const activeSiegeFromCamp = activeMarches.filter(
+      (m) =>
+        m.status === "MARCHING" &&
+        m.actionType === "SIEGE" &&
+        m.originQ === camp.q &&
+        m.originR === camp.r
+    );
+    const isWallBattleActive = activeSiegeFromCamp.length > 0;
+
+    // 줌아웃 시에는 중립 부지는 생략하고 활성 대영/선전포고/교전 중만 노출해 시인성 유지
+    if (zoom < 0.48 && camp.phase === "FOUNDATION_NEUTRAL" && !isWallBattleActive) continue;
+
+    const gatePt = new HexCoord(camp.gateQ, camp.gateR).toPixel(HEX_SIZE);
+
+    // 1) 선전포고 또는 실공성 교전 중:
+    //    (A) 성채 본성 -> 성벽(성문) 수비군 주둔 전개선 (파란 강철 점선)
+    //    (B) 공성 주둔지 -> 성벽(성문) 공성 진격선 (붉은-황금 점선)
+    //    (C) 성벽(성문) 위 [🛡️ 성벽 주둔 수비군] 마커 + 듀얼 게이지(수비군/내구도)
+    if (isDeclared || isWallBattleActive) {
+      const city = cityById.get(camp.cityId);
+      if (city) {
+        const cityPt = new HexCoord(city.centerQ, city.centerR).toPixel(HEX_SIZE);
+        ctx.save();
+        ctx.beginPath();
+        ctx.setLineDash([5, 4]);
+        ctx.lineDashOffset = -((nowMs / 55) % 18);
+        ctx.moveTo(cityPt.x, cityPt.y);
+        ctx.lineTo(gatePt.x, gatePt.y);
+        ctx.strokeStyle = "rgba(96, 165, 250, 0.85)";
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+        ctx.restore();
+      }
+
       ctx.save();
       ctx.beginPath();
       ctx.setLineDash([7, 5]);
-      ctx.lineDashOffset = -((nowMs / 45) % 24);
+      ctx.lineDashOffset = -((nowMs / 40) % 24);
       ctx.moveTo(x, y);
       ctx.lineTo(gatePt.x, gatePt.y);
-      ctx.strokeStyle = "rgba(251, 113, 133, 0.92)";
-      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = isWallBattleActive ? "rgba(248, 113, 113, 0.98)" : "rgba(251, 113, 133, 0.9)";
+      ctx.lineWidth = isWallBattleActive ? 3.8 : 3.0;
       ctx.stroke();
+      ctx.restore();
+
+      // 성벽 주둔 타일 하이라이트 + 수비군/내구도 듀얼 배지
+      const wallVerts = getHexVertices(gatePt.x, gatePt.y, HEX_SIZE * 0.9);
+      const wallHasGarrison = camp.gateGarrisonTroops > 0;
+      const wallPlayerGarrisonCount = garrisonedSquads.filter(
+        (g) => g.q === camp.gateQ && g.r === camp.gateR
+      ).length;
+      const wallPulse = 0.55 + 0.35 * Math.sin(nowMs / 180);
+
+      ctx.save();
+      ctx.beginPath();
+      wallVerts.forEach((v, idx) => {
+        if (idx === 0) ctx.moveTo(v.x, v.y);
+        else ctx.lineTo(v.x, v.y);
+      });
+      ctx.closePath();
+      ctx.fillStyle = wallHasGarrison
+        ? `rgba(37, 99, 235, ${0.22 + wallPulse * 0.14})`
+        : `rgba(234, 88, 12, ${0.26 + wallPulse * 0.16})`;
+      ctx.fill();
+      ctx.strokeStyle = isWallBattleActive
+        ? "#FDE047"
+        : wallHasGarrison
+          ? "#93C5FD"
+          : "#FDBA74";
+      ctx.lineWidth = isWallBattleActive ? 2.8 : 2.1;
+      ctx.stroke();
+
+      // 성벽 교전 중이면 쌍검/충격 링 연출
+      if (isWallBattleActive) {
+        ctx.beginPath();
+        ctx.arc(gatePt.x, gatePt.y, 16 + wallPulse * 8, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(253, 224, 71, ${0.85 - wallPulse * 0.35})`;
+        ctx.lineWidth = 2.0;
+        ctx.stroke();
+      }
+
+      const wallLabel = wallHasGarrison
+        ? isWallBattleActive
+          ? `⚔️ 성벽 교전 · 수비 ${camp.gateGarrisonTroops.toLocaleString()}`
+          : wallPlayerGarrisonCount > 0
+            ? `🛡️ 성벽 주둔 · 수비 ${camp.gateGarrisonTroops.toLocaleString()} (+${wallPlayerGarrisonCount}부대)`
+            : `🛡️ 성벽 주둔 · 수비 ${camp.gateGarrisonTroops.toLocaleString()}`
+        : `🔨 수비 전멸 · 성벽 내구 ${camp.gateCurrentDurability.toLocaleString()}`;
+
+      ctx.font = "700 10px system-ui, -apple-system, sans-serif";
+      const wTextW = ctx.measureText(wallLabel).width;
+      const wPillW = wTextW + 12;
+      const wPillH = 22;
+      const wPillX = gatePt.x - wPillW / 2;
+      const wPillY = gatePt.y - 26;
+
+      ctx.fillStyle = wallHasGarrison ? "rgba(15, 23, 42, 0.94)" : "rgba(67, 20, 7, 0.94)";
+      ctx.strokeStyle = wallHasGarrison ? "#60A5FA" : "#FB923C";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(wPillX, wPillY, wPillW, wPillH, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = wallHasGarrison ? "#DBEAFE" : "#FFEDD5";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(wallLabel, gatePt.x, wPillY + 8);
+
+      // 하단 미니 수비군/내구도 바
+      const barW = wPillW - 10;
+      const barX = wPillX + 5;
+      const barY = wPillY + 16;
+      const barRatio = wallHasGarrison
+        ? Math.max(0, Math.min(1, camp.gateGarrisonTroops / Math.max(1, camp.gateMaxGarrisonTroops)))
+        : Math.max(0, Math.min(1, camp.gateCurrentDurability / Math.max(1, camp.gateMaxDurability)));
+      ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+      ctx.fillRect(barX, barY, barW, 3);
+      ctx.fillStyle = wallHasGarrison ? "#38BDF8" : "#F59E0B";
+      ctx.fillRect(barX, barY, Math.round(barW * barRatio), 3);
       ctx.restore();
     }
 
-    // 2) 아이소메트릭 다이아몬드 바닥 마커
+    // 2) 공성 부지 / 공성 대영 아이소메트릭 다이아몬드 바닥 마커
+    const verts = getHexVertices(x, y, HEX_SIZE * 0.92);
     ctx.beginPath();
     verts.forEach((v, idx) => {
       if (idx === 0) ctx.moveTo(v.x, v.y);
@@ -81,7 +192,7 @@ export function drawWorldSiegeCampMarkers(params: {
     });
     ctx.closePath();
 
-    if (isDeclared) {
+    if (isDeclared || isWallBattleActive) {
       const pulse = 0.55 + 0.35 * Math.sin(nowMs / 220);
       ctx.fillStyle = `rgba(190, 18, 60, ${0.26 + pulse * 0.14})`;
       ctx.fill();
@@ -118,13 +229,18 @@ export function drawWorldSiegeCampMarkers(params: {
       ctx.restore();
     }
 
-    // 3) 중앙 라벨 배지 (실제 집결 완료 / 이동 중 실시간 집계)
+    // 3) 중앙 라벨 배지 (실제 집결 완료 / 이동 중 / 성벽 교전 실시간 집계)
     let label = `⛺ 공성 부지`;
     let bg = "rgba(22, 29, 40, 0.88)";
     let border = "rgba(223, 193, 134, 0.75)";
     let textColor = "#F5E6C4";
 
-    if (isDeclared) {
+    if (isWallBattleActive) {
+      label = `⚔️ 성벽 공성 중 (${activeSiegeFromCamp.length}부대 진격)`;
+      bg = "rgba(153, 27, 27, 0.96)";
+      border = "#FDE047";
+      textColor = "#FEF9C3";
+    } else if (isDeclared) {
       const remainMs = camp.launchAtMs ? Math.max(0, camp.launchAtMs - nowMs) : 0;
       const delegatedIds = new Set(camp.delegatedSquads.map((s) => s.squadId));
       const arrivedCnt = garrisonedSquads.filter(
@@ -156,9 +272,10 @@ export function drawWorldSiegeCampMarkers(params: {
       textColor = "#FEF9C3";
     }
 
-    ctx.font = isDeclared
-      ? "700 11px system-ui, -apple-system, sans-serif"
-      : "600 10px system-ui, -apple-system, sans-serif";
+    ctx.font =
+      isDeclared || isWallBattleActive
+        ? "700 11px system-ui, -apple-system, sans-serif"
+        : "600 10px system-ui, -apple-system, sans-serif";
     const textWidth = ctx.measureText(label).width;
     const pillW = textWidth + 12;
     const pillH = 18;
