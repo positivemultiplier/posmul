@@ -202,6 +202,7 @@ import {
   computeCheonhaStreamWindow,
   resolveSingleCheonhaS1HexTile,
 } from "../canvas/cheonha-s1-world-adapter";
+import { buildProceduralHexTileSeed } from "@/domain/services/cheonha-s1-world.service";
 import type { InWorldKillStreakEvent } from "../canvas/inworld-killstreak-vfx";
 import type { LiveClashBurstEvent, LiveMarchArrowEvent } from "../canvas/live-battle-march-overlay";
 
@@ -1502,10 +1503,25 @@ export function GameViewportClient({
     [snapshot.season.id, snapshot.cities]
   );
 
+  /** 강·산맥·관문·성채 위 유령 막사/구조물 차단: 통행 가능 평지 위 전술 구조물만 렌더 인덱스에 반영 */
+  const validTacticalStructures = useMemo(() => {
+    const mapSize = snapshot.season.mapSize ?? 120;
+    return tacticalStructures.filter((st) => {
+      const seed = buildProceduralHexTileSeed(snapshot.season.id, st.q, st.r, mapSize);
+      if (!seed) return false;
+      return (
+        seed.terrain !== "RIVER" &&
+        seed.terrain !== "MOUNTAIN" &&
+        seed.terrain !== "PASS" &&
+        seed.terrain !== "CITY"
+      );
+    });
+  }, [tacticalStructures, snapshot.season.id, snapshot.season.mapSize]);
+
   /** 전술 구조물(요충지·화살탑·거마·요새) 좌표 인덱스 — SquareWorld2DEngine 2D Canvas 프롭 자동 연동 */
   const tacticalStructureByKey = useMemo(
-    () => new Map(tacticalStructures.map((st) => [`${st.q},${st.r}`, st] as const)),
-    [tacticalStructures]
+    () => new Map(validTacticalStructures.map((st) => [`${st.q},${st.r}`, st] as const)),
+    [validTacticalStructures]
   );
 
   /** 내 주성 주변 45×45 천하결전 실제 타일 스냅샷 — 자원 탐색·첫 목표·주변 AI 단일 출처 */
@@ -2556,28 +2572,16 @@ export function GameViewportClient({
     });
     const template = base[0];
     if (!template) return base;
-    // ★ 성 중복 건설(2×2 겹침) 100% 차단: 내 주성 → 실서버 군주 → 30v30 AI 군주 순으로 체비쇼프 4칸+성채 5칸 안전 간격 강제
+    // ★ 실서버 DB 군주(base)는 DB의 2×2 영토 타일과 1:1 고정 일치시켜 빈 2×2 '유령 터' 생성을 원천 차단하고,
+    // 절차적 30v30 AI 군주(dongPlayers)만 실서버 군주·성채와 겹치지 않게 체비쇼프 4칸+성채 5칸 자동 이격!
     const mapSize = snapshot.season.mapSize ?? 120;
-    const acceptedHomes: Array<{ readonly q: number; readonly r: number }> = [];
-    const dedupedBase = [...base]
-      .sort((a, b) => (a.id === snapshot.myPlayer?.id ? -1 : b.id === snapshot.myPlayer?.id ? 1 : 0))
-      .map((p) => {
-        if (p.id === snapshot.myPlayer?.id) {
-          acceptedHomes.push({ q: p.homeQ, r: p.homeR });
-          return p;
-        }
-        const safe = relocateOverlappingCastleCoord({
-          q: p.homeQ,
-          r: p.homeR,
-          existingHomes: acceptedHomes,
-          cities: threeLaneCityEntities,
-          mapSize,
-        });
-        if (!safe) return null;
-        acceptedHomes.push(safe);
-        return safe.q === p.homeQ && safe.r === p.homeR ? p : { ...p, homeQ: safe.q, homeR: safe.r };
-      })
-      .filter((p): p is NonNullable<typeof p> => p !== null);
+    const dedupedBase = [...base].sort((a, b) =>
+      a.id === snapshot.myPlayer?.id ? -1 : b.id === snapshot.myPlayer?.id ? 1 : 0
+    );
+    const acceptedHomes: Array<{ readonly q: number; readonly r: number }> = dedupedBase.map((p) => ({
+      q: p.homeQ,
+      r: p.homeR,
+    }));
 
     const existingIds = new Set(dedupedBase.map((p) => p.id));
     const dongPlayers = dongZhuoLords
@@ -4171,7 +4175,7 @@ export function GameViewportClient({
           homeCoord={relocationState.homeCoord}
           cameraCoord={worldCameraCoord}
           viewportBounds={viewportBounds}
-          tacticalStructures={tacticalStructures}
+          tacticalStructures={validTacticalStructures}
           activeMarches={combinedActiveMarches}
           activeRaids={soloAiRaids}
           latestBattleCoord={soloAiLogs[0] ? { q: soloAiLogs[0].q, r: soloAiLogs[0].r } : null}
@@ -5519,10 +5523,10 @@ export function GameViewportClient({
                 setSoloEnemyTileKeys({});
                 if (res.data.myPlayer) {
                   const newHome = { q: res.data.myPlayer.homeQ, r: res.data.myPlayer.homeR };
+                  const resetMapSize = res.data.season.mapSize ?? 120;
                   persistRelocationState(createInitialCastleRelocationState(newHome));
-                  setDongZhuoLords(
-                    createLive30v30WorldLords(newHome.q, newHome.r, res.data.season.mapSize ?? 120)
-                  );
+                  setDongZhuoLords(createLive30v30WorldLords(newHome.q, newHome.r, resetMapSize));
+                  setTacticalStructures(buildSurroundingTacticalStructures(newHome.q, newHome.r, 0, resetMapSize));
                   setSelectedCoord(newHome);
                   setFocusCoord({
                     q: newHome.q,
