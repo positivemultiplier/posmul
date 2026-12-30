@@ -12,6 +12,8 @@ import {
   buildProceduralHexTileSeed,
   CHEONHA_FACTION_SPAWN_COORDS,
   CHEONHA_MAP_SIZE,
+  getCheonhaS1Capitals,
+  getCheonhaS1Gates,
 } from "@/domain/services/cheonha-s1-world.service";
 import { getGameAdminClient } from "@/infrastructure/supabase/admin";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
@@ -772,6 +774,13 @@ export async function devResetWorldAndRespawnAction(): Promise<ActionResult<Worl
       CHEONHA_FACTION_SPAWN_COORDS.WU,
     ];
 
+    // DB 성채 + 천하결전 S1 절차적 10대 주부(계·낙양 등) + 9대 관문을 모두 장애물 목록에 통합
+    const allMajorNodes: Array<{ readonly q: number; readonly r: number }> = [
+      ...allCities.map((c) => ({ q: c.centerQ, r: c.centerR })),
+      ...getCheonhaS1Capitals(mapSize).map((c) => ({ q: c.q, r: c.r })),
+      ...getCheonhaS1Gates(mapSize).map((g) => ({ q: g.q, r: g.r })),
+    ];
+
     const isCleanSpawnSpot = (q: number, r: number): boolean => {
       if (q < 6 || r < 6 || q > mapSize - 8 || r > mapSize - 8) return false;
       // 2×2 주성 + 인접 1칸 링(4×4) 전체가 산맥·강·성채 없는 개활지인지 검증
@@ -783,8 +792,8 @@ export async function devResetWorldAndRespawnAction(): Promise<ActionResult<Worl
           }
         }
       }
-      if (allCities.some((c) => Math.hypot(q - c.centerQ, r - c.centerR) < 6)) return false;
-      if (placedHomes.some((h) => Math.max(Math.abs(q - h.q), Math.abs(r - h.r)) < 4 || Math.abs(q - h.q) + Math.abs(r - h.r) < 8)) return false;
+      if (allMajorNodes.some((c) => Math.hypot(q - c.q, r - c.r) < 7)) return false;
+      if (placedHomes.some((h) => Math.max(Math.abs(q - h.q), Math.abs(r - h.r)) < 5 || Math.abs(q - h.q) + Math.abs(r - h.r) < 9)) return false;
       return true;
     };
 
