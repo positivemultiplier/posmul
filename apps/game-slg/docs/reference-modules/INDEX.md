@@ -12,6 +12,7 @@
 | **MOD-04** | `[전보/UI]` | [정통 [전황] 전보함 (개인·동맹 2축·시간순·좌표 필터·연전 아코디언) & 하단 4탭 뷰어](./MOD-04-war-report-inbox-and-4tab.md) | 《삼국지: 천하결전》 전황 인박스 & 4탭 전투 분석 영상 (00:08~01:17) | 구현 완료 (`deploy-414`) | `battle-report-inbox-policy.ts`, `BattleReportModal.tsx`, `BattleReportInboxList.tsx`, `BattleWarReportView.tsx`, `BattleTwoColumnLogTab.tsx`, `BattleChartsTab.tsx` |
 | **MOD-05** | `[토지/UI]` | [토지 정보 미니 카드 다이어트 & [전황] 직행](./MOD-05-tile-mini-card-and-report-shortcut.md) | 《삼국지: 천하결전》 토지 클릭 정보 팝업 영상 (00:00~00:08) | 구현 완료 (`deploy-414`) | `EmptyTileQuickOverlay.tsx`, `GameViewportClient.tsx`, `GameModalLayer.tsx`, `BattleReportModal.tsx` |
 | **MOD-06** | `[치장/연출]` | [외형(치장) 시스템 · 기본 행군선/깃발/주성/연참 통일 규약](./MOD-06-cosmetics-and-march-style.md) | 《삼국지: 천하결전》 외형(치장) 메뉴 영상 (53초) | 구현 완료 (`deploy-416`) | `cosmetics-catalog.ts`, `AppearanceModal.tsx`, `live-battle-march-overlay.ts`, `hud-overlay-renderer.ts`, `macro-region-and-road-overlay.ts` |
+| **MOD-07** | `[공성/월드맵]` | [NPC 성 공성 대영 · 선전포고 · 4성문 공성 & 전출 루프](./MOD-07-npc-city-siege-and-camp.md) | 《삼국지: 천하결전》 15 형양 공성 부지·북성문 선전포고 & 11 평동 전출 영상 (29초) | 구현 완료 (`Phase 1`) | `npc-city-siege-camp.service.ts`, `SiegeCampQuickOverlay.tsx`, `siege-camp-canvas-overlay.ts`, `DispatchSquadDock.tsx`, `NpcCityInspectorOverlay.tsx`, `GameViewportClient.tsx` |
 
 ## 운영 규칙
 1. **1 기능 흐름 = 1 모듈 문서** (`MOD-XX-<kebab-slug>.md`, 50~80줄 이내 핵심 유지). 폴더를 영역별로 쪼개지 않고 `영역` 컬럼으로만 분류한다.

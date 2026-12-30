@@ -45,9 +45,9 @@ import { getCityFootprintRadius } from "@/domain/services/map-footprint-policy";
 import { SIEGE_DAY2_SINK_COSTS } from "@/domain/services/player-loop-config";
 import { calculateMarchDurationSeconds } from "@/domain/services/territory-policy";
 import { HexCoord } from "@/domain/value-objects/hex-coord";
-import { TROOP_LABELS } from "@/domain/value-objects/troop-type";
 import { MUSE_SQUARE_ASSETS } from "../assets/muse-square-assets";
 import { soundEngine } from "../assets/sound-engine";
+import type { WorldSiegeCampState } from "@/domain/services/npc-city-siege-camp.service";
 import type { CreateRallyInput } from "./ChronicleAndBossModal";
 import { TileBookmarkButton } from "./TileScoutAndBookmarkBar";
 
@@ -64,6 +64,9 @@ interface NpcCityInspectorOverlayProps {
   readonly myPlayer: PlayerEntity | null;
   readonly mySquads: ReadonlyArray<SquadEntity>;
   readonly isPending: boolean;
+  readonly citySiegeCamps?: ReadonlyArray<WorldSiegeCampState>;
+  readonly onFocusSiegeCamp?: (q: number, r: number) => void;
+  readonly onOpenCityDispatchDock?: (mode: "SIEGE" | "MARCH") => void;
   readonly onDispatchMarch: (squadId: string, q: number, r: number, autoReturn?: boolean) => void;
   readonly onCreateRally?: (input: CreateRallyInput) => void;
   readonly onContributeCityConvoy?: (cityId: string) => void;
@@ -105,6 +108,9 @@ export function NpcCityInspectorOverlay({
   myPlayer,
   mySquads,
   isPending,
+  citySiegeCamps = [],
+  onFocusSiegeCamp,
+  onOpenCityDispatchDock,
   onDispatchMarch,
   onCreateRally,
   onContributeCityConvoy,
@@ -122,9 +128,7 @@ export function NpcCityInspectorOverlay({
   const dispatchableSquads = mySquads.filter(
     (s) => (s.status === "IDLE" || s.status === "GARRISONED") && s.commanderPgId && s.troopsCount >= 100
   );
-  const [selectedSquadId, setSelectedSquadId] = useState<string>(dispatchableSquads[0]?.id ?? "");
-  const activeSquad =
-    dispatchableSquads.find((s) => s.id === selectedSquadId) ?? dispatchableSquads[0] ?? null;
+  const activeSquad = dispatchableSquads[0] ?? null;
 
   const profile = useMemo(() => getNpcCityProfile(city), [city]);
   const garrisonStatus = useMemo(
@@ -602,35 +606,47 @@ export function NpcCityInspectorOverlay({
             )}
           </div>
 
-          {/* 출진할 부대 빠른 선택 바 */}
-          {myPlayer && (
-            <div className="slg-frame rounded-[3px] border border-[#465567]/70 p-2 text-[11px]">
-              {dispatchableSquads.length > 0 ? (
-                <div className="flex items-center gap-2">
-                  <span className="shrink-0 font-bold text-[#DFC186]">출진 부대</span>
-                  <select
-                    value={activeSquad?.id ?? ""}
-                    onChange={(e) => setSelectedSquadId(e.target.value)}
-                    className="w-full rounded border border-[#516174] bg-[#121820] px-2 py-1 text-[11px] font-semibold text-[#FFF7E2]"
-                  >
-                    {dispatchableSquads.map((sq) => (
-                      <option key={sq.id} value={sq.id}>
-                        {sq.name} ({TROOP_LABELS[sq.troopType]} · {sq.troopsCount.toLocaleString()}명)
-                      </option>
-                    ))}
-                  </select>
+          {/* MOD-07 공성 대영 현황 & 1클릭 공성 부지 이동 바 (구형 <select> 완전 제거) */}
+          {myPlayer && (() => {
+            const declaredCamp = citySiegeCamps.find((c) => c.phase === "DECLARED_COUNTDOWN");
+            const builtCamp = citySiegeCamps.find((c) => c.phase === "CAMP_BUILT");
+            const occupiedCamp = citySiegeCamps.find((c) => c.phase === "FOUNDATION_OCCUPIED");
+            const focusCamp = declaredCamp ?? builtCamp ?? occupiedCamp ?? citySiegeCamps[0] ?? null;
+            return (
+              <div className="slg-frame flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-[#BDA06E]/65 bg-[#1B222D]/95 p-2 text-[11px]">
+                <div className="flex flex-col">
+                  <span className="font-black text-[#F5D68E]">
+                    {declaredCamp
+                      ? `⚔️ ${declaredCamp.gateLabel} 선전포고 진행 중 (위탁 ${declaredCamp.delegatedSquads.length}부대)`
+                      : builtCamp
+                        ? `🏕️ ${builtCamp.gateLabel} 공성 대영 완성 · 선전포고 가능`
+                        : occupiedCamp
+                          ? `🚩 ${occupiedCamp.gateLabel} 공성 부지 점령됨 · 대영 축성 필요`
+                          : "⛺ 공성 절차: 외곽 [공성 부지] 점령 → 대영 축성 → 선전포고"}
+                  </span>
+                  <span className="text-[10px] text-slate-300">
+                    출정 가능 부대 {dispatchableSquads.length}개 · 우측 [공성/행군] 클릭 시 하단 부대 도크 오픈
+                  </span>
                 </div>
-              ) : (
-                <p className="text-center text-[10px] text-amber-200/90">
-                  출진 가능한 부대가 없습니다 (편성에서 병력 100+ 배치 필요)
-                </p>
-              )}
-            </div>
-          )}
+                {focusCamp && onFocusSiegeCamp && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onFocusSiegeCamp(focusCamp.q, focusCamp.r);
+                    }}
+                    className="shrink-0 rounded-[2px] border border-amber-400/75 bg-amber-950/75 px-2.5 py-1 text-[10.5px] font-black text-amber-100 hover:bg-amber-900/80"
+                  >
+                    {declaredCamp || builtCamp ? "🏕️ 공성 대영 이동" : "🎯 공성 부지 이동"}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         </section>
 
         {/* ============================================================
-            우측: 5대 성 전용 세로 명령 스택 [행군 · 동원 · 징병 · 보급품 생산 · 위탁]
+            우측: 5대 성 전용 세로 명령 스택 [공성/행군 · 호위 · 집결 · 징병 · 위탁]
            ============================================================ */}
         <section className="flex flex-row gap-1.5 overflow-x-auto md:col-span-3 md:flex-col">
           <CityCommandButton
@@ -643,21 +659,24 @@ export function NpcCityInspectorOverlay({
             }
             label={isOwnerMine ? "행군" : "공성"}
             sub={
-              !activeSquad
-                ? "부대 없음"
-                : isOwnerMine
-                  ? `${cityMarchDist}칸 · ⏱${cityMarchSec}초`
-                  : !attackCheck.ok
-                    ? "보호 대기"
-                    : cannotReachCity
-                      ? "인접 영토 필요"
-                      : `${cityMarchDist}칸 · ⏱${cityMarchSec}초`
+              isOwnerMine
+                ? `${cityMarchDist}칸 · ⏱${cityMarchSec}초`
+                : !attackCheck.ok
+                  ? "보호 대기"
+                  : cannotReachCity
+                    ? "인접 영토 필요"
+                    : `${cityMarchDist}칸 · ⏱${cityMarchSec}초`
             }
-            disabled={isPending || !activeSquad || (!isOwnerMine && !attackCheck.ok) || cannotReachCity}
+            disabled={isPending || (!isOwnerMine && !attackCheck.ok) || cannotReachCity}
             highlight
             onClick={() => {
-              if (!activeSquad || cannotReachCity) return;
+              if (cannotReachCity) return;
               soundEngine.playMarchCavalry();
+              if (onOpenCityDispatchDock) {
+                onOpenCityDispatchDock(isOwnerMine ? "MARCH" : "SIEGE");
+                return;
+              }
+              if (!activeSquad) return;
               onDispatchMarch(activeSquad.id, city.centerQ, city.centerR, false);
             }}
           />

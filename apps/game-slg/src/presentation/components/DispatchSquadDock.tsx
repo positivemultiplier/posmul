@@ -22,13 +22,23 @@ import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type"
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 
-export type DispatchDockMode = "OCCUPY" | "MARCH" | "SWEEP" | "GARRISON" | "DEVELOP" | "SIEGE";
+export type DispatchDockMode =
+  | "OCCUPY"
+  | "MARCH"
+  | "SWEEP"
+  | "GARRISON"
+  | "DEVELOP"
+  | "SIEGE"
+  | "SIEGE_FOUNDATION"
+  | "SIEGE_MAIN"
+  | "SIEGE_DEMO";
 
 export interface DispatchDockTarget {
   readonly tile: HexTileEntity;
   readonly mode: DispatchDockMode;
   readonly autoRoadStepCount: number;
   readonly regionLabel: string;
+  readonly siegeCampId?: string;
 }
 
 interface DispatchSquadDockProps {
@@ -221,13 +231,19 @@ export function DispatchSquadDock({
                 ? "⚔️ 점령"
                 : mode === "SIEGE"
                   ? "🔥 공성"
-                  : mode === "SWEEP"
-                    ? "⚔️ 소탕"
-                    : mode === "GARRISON"
-                      ? "🛡️ 주둔"
-                      : mode === "DEVELOP"
-                        ? "🌾 토지 개발"
-                        : "🚩 행군"}{" "}
+                  : mode === "SIEGE_FOUNDATION"
+                    ? "⛺ 공성 부지 점령"
+                    : mode === "SIEGE_MAIN"
+                      ? "⚔️ 주력 공견대 위탁"
+                      : mode === "SIEGE_DEMO"
+                        ? "🔨 공성 철거대 위탁"
+                        : mode === "SWEEP"
+                          ? "⚔️ 소탕"
+                          : mode === "GARRISON"
+                            ? "🛡️ 주둔"
+                            : mode === "DEVELOP"
+                              ? "🌾 토지 개발"
+                              : "🚩 행군"}{" "}
               · {tileTitle}
             </span>
             <span className="hidden text-[11px] text-slate-300 md:inline">
@@ -445,6 +461,18 @@ export function DispatchSquadDock({
                 <span className="rounded border border-amber-500/45 bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
                   🌾 승급 전투 · 자동 귀환
                 </span>
+              ) : mode === "SIEGE_FOUNDATION" ? (
+                <span className="rounded border border-amber-500/50 bg-amber-950/75 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                  ⛺ 수비군 100×1 · 점령 후 대영 축성
+                </span>
+              ) : mode === "SIEGE_MAIN" ? (
+                <span className="rounded border border-rose-500/50 bg-rose-950/75 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+                  ⚔️ 성문 수비군 우선 격파 위탁
+                </span>
+              ) : mode === "SIEGE_DEMO" ? (
+                <span className="rounded border border-amber-500/50 bg-amber-950/75 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                  🔨 성문 내구도 집중 철거 위탁
+                </span>
               ) : (
                 <span className="rounded border border-sky-500/45 bg-sky-950/70 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
                   ⛺ 도착 후 대기
@@ -525,9 +553,15 @@ export function DispatchSquadDock({
                               ? "개발 출정"
                               : mode === "SIEGE"
                                 ? "공성 출정"
-                                : mode === "MARCH"
-                                  ? "행군 출정"
-                                  : "출정"}
+                                : mode === "SIEGE_FOUNDATION"
+                                  ? "부지 점령"
+                                  : mode === "SIEGE_MAIN"
+                                    ? "주력 위탁"
+                                    : mode === "SIEGE_DEMO"
+                                      ? "철거 위탁"
+                                      : mode === "MARCH"
+                                        ? "행군 출정"
+                                        : "출정"}
                 </span>
                 {activeSquad && (
                   <span className="text-[10px] font-bold opacity-85">

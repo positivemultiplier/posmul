@@ -14,6 +14,7 @@ import type { AiBattlefieldRole } from "@/domain/services/ai-ambient-battlefield
 import type { ActiveTerrainTacticState } from "@/domain/services/battlefield-terrain-tactics";
 import type { CastleExtraLevels } from "@/domain/services/castle-buildings-policy";
 import type { PlayerCosmeticsLoadout } from "@/domain/services/cosmetics-catalog";
+import type { WorldSiegeCampState } from "@/domain/services/npc-city-siege-camp.service";
 import {
   findOccupyingCity,
   findOccupyingHomeCastle,
@@ -89,6 +90,7 @@ export interface SquareWorldCanvasProps {
     readonly subLabel: string;
   } | null;
   readonly activeRelocationPlot?: RelocationPlotCanvasMarker | null;
+  readonly worldSiegeCamps?: ReadonlyArray<WorldSiegeCampState>;
   readonly activeTerrainTactics?: ReadonlyArray<ActiveTerrainTacticState>;
   readonly zoomCommand?: ZoomCommand | null;
   readonly mapSize?: number;

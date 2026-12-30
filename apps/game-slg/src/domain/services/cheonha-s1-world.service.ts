@@ -181,6 +181,22 @@ function getOrBuildLayout(mapSize: number): CheonhaLayoutCache {
         capitalProtectedKeys.add(`${c.q + dq},${c.r + dr}`);
       }
     }
+    // MOD-07: 4방위 공성 부지 중심(±4, 낙양 ±5) 및 인접 1칸을 평지 안전 구역으로 보호 (강·산맥 겹침 차단)
+    const fDist = c.tier === 1 ? 5 : 4;
+    for (const [fdq, fdr] of [
+      [0, -fDist],
+      [0, fDist],
+      [-fDist, 0],
+      [fDist, 0],
+    ] as const) {
+      const fq = c.q + fdq;
+      const fr = c.r + fdr;
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dq = -1; dq <= 1; dq++) {
+          capitalProtectedKeys.add(`${fq + dq},${fr + dr}`);
+        }
+      }
+    }
   }
 
   const gateByKey = new Map<string, CheonhaGateNode>();

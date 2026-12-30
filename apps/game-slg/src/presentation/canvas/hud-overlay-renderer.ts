@@ -85,6 +85,8 @@ import {
   drawRelocationPlotOverlay,
   type RelocationPlotCanvasMarker,
 } from "./relocation-plot-overlay";
+import { drawWorldSiegeCampMarkers } from "./siege-camp-canvas-overlay";
+import type { WorldSiegeCampState } from "@/domain/services/npc-city-siege-camp.service";
 import {
   drawSiegeAndBowlingOverlay,
   type SiegeBowlingOverlayData,
@@ -220,6 +222,7 @@ export interface RenderTopOverlayParams {
     readonly subLabel: string;
   } | null;
   readonly activeRelocationPlot?: RelocationPlotCanvasMarker | null;
+  readonly worldSiegeCamps?: ReadonlyArray<WorldSiegeCampState>;
   readonly activeTerrainTactics?: ReadonlyArray<ActiveTerrainTacticState>;
   readonly visibilityMask?: number;
   readonly skipClear?: boolean;
@@ -295,6 +298,7 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
     seasonDay = 1,
     castleExtraLevels = null,
     activeRelocationPlot = null,
+    worldSiegeCamps = [],
     activeTerrainTactics = [],
     onRecordMyHomeLabelRect,
     firstGoalTarget = null,
@@ -2031,6 +2035,21 @@ export function renderTopWorldOverlay(params: RenderTopOverlayParams): void {
       maxX,
       minY,
       maxY,
+      nowMs,
+    });
+  }
+
+  // === PASS 4-B3: MOD-07 NPC 성채 4성문 [공성 부지 중심] · [공성 대영] · [선전포고 카운트다운] ===
+  if (worldSiegeCamps.length > 0 && !isWorldAtlas) {
+    drawWorldSiegeCampMarkers({
+      ctx,
+      camps: worldSiegeCamps,
+      myPlayerId,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      zoom: camera.zoom,
       nowMs,
     });
   }

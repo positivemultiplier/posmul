@@ -238,8 +238,20 @@ import {
   type ResurgenceMode,
   type StartRegionId,
 } from "@/domain/services/castle-relocation-policy";
+import {
+  buildSiegeCampOnOccupiedFoundation,
+  buildWorldSiegeFoundations,
+  cancelWorldCitySiege,
+  declareWorldCitySiege,
+  delegateSquadToWorldSiegeCamp,
+  occupySiegeFoundation,
+  resolveWorldSiegeCampWave,
+  sweepExpiredSiegeFoundations,
+  type WorldSiegeCampState,
+} from "@/domain/services/npc-city-siege-camp.service";
 import { CastleRelocationModal, type RelocationModalTab } from "./CastleRelocationModal";
 import { EmptyTileQuickOverlay } from "./EmptyTileQuickOverlay";
+import { SiegeCampQuickOverlay } from "./SiegeCampQuickOverlay";
 import { GameModalLayer, type ActiveModal } from "./GameModalLayer";
 import { RelocationPlotInspectorOverlay } from "./RelocationPlotInspectorOverlay";
 import { LeftRailIconsHud } from "./LeftRailIconsHud";
@@ -3000,6 +3012,80 @@ export function GameViewportClient({
     return findOccupyingCity(selectedCoord.q, selectedCoord.r, threeLaneCityEntities);
   }, [selectedCoord, threeLaneCityEntities]);
 
+  // MOD-07: 월드맵 NPC 성채 4성문 공성 부지 중심 · 공성 대영 · 선전포고 영속 상태 & 자동 결산
+  const siegeCampStorageKey = `posmul_slg_world_siege_camps_${snapshot.season.id}`;
+  const [siegeCampOverrides, setSiegeCampOverrides] = useState<Record<string, WorldSiegeCampState>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = window.localStorage.getItem(`posmul_slg_world_siege_camps_${initialSnapshot.season.id}`);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Record<string, WorldSiegeCampState>;
+      return sweepExpiredSiegeFoundations(parsed, Date.now()).next;
+    } catch {
+      return {};
+    }
+  });
+
+  const persistSiegeCampOverride = useCallback(
+    (nextCamp: WorldSiegeCampState) => {
+      setSiegeCampOverrides((prev) => {
+        const next = { ...prev, [nextCamp.id]: nextCamp };
+        if (typeof window !== "undefined") {
+          try {
+            window.localStorage.setItem(siegeCampStorageKey, JSON.stringify(next));
+          } catch {
+            // ignore storage quota errors
+          }
+        }
+        return next;
+      });
+    },
+    [siegeCampStorageKey]
+  );
+
+  const worldSiegeCamps = useMemo(
+    () => buildWorldSiegeFoundations(threeLaneCityEntities, siegeCampOverrides, 120),
+    [threeLaneCityEntities, siegeCampOverrides]
+  );
+
+  const worldSiegeCampByKey = useMemo(
+    () => new Map(worldSiegeCamps.map((c) => [`${c.q},${c.r}`, c])),
+    [worldSiegeCamps]
+  );
+
+  const selectedSiegeCamp = useMemo(() => {
+    if (!selectedTile || selectedCity) return null;
+    return worldSiegeCampByKey.get(`${selectedTile.q},${selectedTile.r}`) ?? null;
+  }, [selectedTile, selectedCity, worldSiegeCampByKey]);
+
+  const hasDeclaredWorldSiege = useMemo(
+    () => worldSiegeCamps.some((c) => c.phase === "DECLARED_COUNTDOWN"),
+    [worldSiegeCamps]
+  );
+
+  useEffect(() => {
+    if (!hasDeclaredWorldSiege) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const dueCamps = worldSiegeCamps.filter(
+        (c) => c.phase === "DECLARED_COUNTDOWN" && c.launchAtMs !== null && now >= c.launchAtMs
+      );
+      if (dueCamps.length === 0) return;
+      for (const camp of dueCamps) {
+        const res = resolveWorldSiegeCampWave({ camp, nowMs: now });
+        if (!res.ok) continue;
+        persistSiegeCampOverride(res.camp);
+        if (res.captured) {
+          soundEngine.playWarDrum();
+          showToast("ok", res.summary);
+        } else {
+          showToast(res.totalSquadsLaunched > 0 ? "ok" : "err", res.summary);
+        }
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasDeclaredWorldSiege, worldSiegeCamps, persistSiegeCampOverride, showToast]);
+
   const selectedCityCenterTile = useMemo(() => {
     if (!selectedCity) return null;
     return resolveSingleCheonhaS1HexTile({
@@ -3663,6 +3749,7 @@ export function GameViewportClient({
               }
             : null
         }
+        worldSiegeCamps={worldSiegeCamps}
         activeTerrainTactics={activeTerrainTactics}
         onMapDragStart={() => {
           if (selectedCoord) setSelectedCoord(null);
@@ -4323,6 +4410,21 @@ export function GameViewportClient({
           myPlayer={snapshot.myPlayer}
           mySquads={snapshot.mySquads}
           isPending={isDispatchingMarch}
+          citySiegeCamps={worldSiegeCamps.filter((c) => c.cityId === selectedCity.id)}
+          onFocusSiegeCamp={(q, r) => {
+            setSelectedCoord({ q, r });
+            setFocusCoord({ q, r, nonce: Date.now() });
+          }}
+          onOpenCityDispatchDock={(dockMode) => {
+            const z = describeCheonhaZoneAtCoord(selectedCity.centerQ, selectedCity.centerR, 120);
+            setDispatchDockTarget({
+              tile: selectedCityCenterTile,
+              mode: dockMode,
+              autoRoadStepCount: previewRoadSteps.length,
+              regionLabel: `${z.regionName}(${z.tierLabel}) · ◆${z.nearestGateName}`,
+            });
+            setSelectedCoord(null);
+          }}
           onDispatchMarch={(squadId, q, r, autoReturn) => {
             dispatchUnifiedMarch(
               squadId,
@@ -4433,9 +4535,125 @@ export function GameViewportClient({
           />
         )}
 
+      {/* MOD-07 NPC 성채 4성문 [공성 부지 중심] · [공성 대영] · [선전포고] 전용 MOD-05 미니카드 */}
+      {modal === "NONE" &&
+        selectedTile &&
+        selectedSiegeCamp &&
+        !selectedCity &&
+        !selectedBoss &&
+        !showFullTileDetail && (
+          <SiegeCampQuickOverlay
+            camp={selectedSiegeCamp}
+            regionName={(() => {
+              const z = describeCheonhaZoneAtCoord(selectedTile.q, selectedTile.r, 120);
+              return `${z.regionName}(${z.tierLabel}) · ◆${z.nearestGateName}`;
+            })()}
+            myPlayer={snapshot.myPlayer}
+            isPending={isPending || isDispatchingMarch}
+            freeForDev={devTestOptions.infiniteStamina}
+            onOccupyFoundation={(camp) => {
+              const z = describeCheonhaZoneAtCoord(camp.q, camp.r, 120);
+              setDispatchDockTarget({
+                tile: selectedTile,
+                mode: "SIEGE_FOUNDATION",
+                autoRoadStepCount: 0,
+                regionLabel: `${z.regionName}(${z.tierLabel}) · ${camp.cityName} ${camp.gateLabel}`,
+                siegeCampId: camp.id,
+              });
+              setSelectedCoord(null);
+            }}
+            onMarchToFoundation={(camp) => {
+              const z = describeCheonhaZoneAtCoord(camp.q, camp.r, 120);
+              setDispatchDockTarget({
+                tile: selectedTile,
+                mode: "MARCH",
+                autoRoadStepCount: previewRoadSteps.length,
+                regionLabel: `${z.regionName}(${z.tierLabel}) · ${camp.cityName} ${camp.gateLabel}`,
+              });
+              setSelectedCoord(null);
+            }}
+            onBuildCamp={(camp) => {
+              if (!snapshot.myPlayer) return;
+              const res = buildSiegeCampOnOccupiedFoundation({
+                camp,
+                player: snapshot.myPlayer,
+                availableIron: snapshot.myPlayer.resources.iron,
+                freeForDev: devTestOptions.infiniteStamina,
+              });
+              if (!res.ok) {
+                showToast("err", res.reason ?? "공성 대영을 건설할 수 없습니다.");
+                return;
+              }
+              persistSiegeCampOverride(res.camp);
+              showToast(
+                "ok",
+                `🏕️ ${camp.cityName} ${camp.gateLabel} 공성 대영이 완성되었습니다! 이제 [선전포고]를 진행하세요.`
+              );
+            }}
+            onDeclareSiege={(camp, countdownSeconds) => {
+              if (!snapshot.myPlayer) return;
+              const res = declareWorldCitySiege({
+                camp,
+                player: snapshot.myPlayer,
+                countdownSeconds,
+                nowMs: Date.now(),
+              });
+              if (!res.ok) {
+                showToast("err", res.reason ?? "선전포고를 할 수 없습니다.");
+                return;
+              }
+              persistSiegeCampOverride(res.camp);
+              showToast(
+                "ok",
+                `⚔️ ${camp.cityName} ${camp.gateLabel} 선전포고 발령! (${countdownSeconds < 60 ? `${countdownSeconds}초` : `${Math.round(countdownSeconds / 60)}분`} 후 자동 일제 출진 — 지금 부대를 위탁하세요!)`
+              );
+            }}
+            onCancelSiege={(camp) => {
+              if (!snapshot.myPlayer) return;
+              const res = cancelWorldCitySiege({
+                camp,
+                player: snapshot.myPlayer,
+                nowMs: Date.now(),
+              });
+              if (!res.ok) {
+                showToast("err", res.reason ?? "선전포고를 취소할 수 없습니다.");
+                return;
+              }
+              persistSiegeCampOverride(res.camp);
+              showToast("ok", `${camp.cityName} ${camp.gateLabel} 선전포고를 취소했습니다 (5분 재선포 쿨다운 적용).`);
+            }}
+            onDelegateSquad={(camp, role) => {
+              const z = describeCheonhaZoneAtCoord(camp.q, camp.r, 120);
+              setDispatchDockTarget({
+                tile: selectedTile,
+                mode: role === "ASSAULT_MAIN" ? "SIEGE_MAIN" : "SIEGE_DEMO",
+                autoRoadStepCount: 0,
+                regionLabel: `${z.regionName}(${z.tierLabel}) · ${camp.cityName} ${camp.gateLabel}`,
+                siegeCampId: camp.id,
+              });
+              setSelectedCoord(null);
+            }}
+            onExecuteWaveNow={(camp) => {
+              const res = resolveWorldSiegeCampWave({ camp, nowMs: Date.now(), forceNow: true });
+              if (!res.ok) {
+                showToast("err", res.reason ?? "공성 개시에 실패했습니다.");
+                return;
+              }
+              persistSiegeCampOverride(res.camp);
+              showToast(res.totalSquadsLaunched > 0 ? "ok" : "err", res.summary);
+            }}
+            onOpenRelocation={() => {
+              setSelectedCoord(null);
+              setRelocationModalTab("RELOCATE");
+            }}
+            onClose={() => setSelectedCoord(null)}
+          />
+        )}
+
       {/* MOD-05 통합 타일·주성 초경량 미니 카드 (공터 · 내 영토 · 내 주성 · 적군/동맹 영토 · 적군 주성) */}
       {modal === "NONE" &&
         selectedTile &&
+        !selectedSiegeCamp &&
         !selectedCity &&
         !selectedBoss &&
         !showFullTileDetail &&
@@ -4626,6 +4844,55 @@ export function GameViewportClient({
           }}
           onConfirmDispatch={(squadId, q, r, autoReturnFlag) => {
             const dockMode = dispatchDockTarget.mode;
+            if (dockMode === "SIEGE_FOUNDATION" && dispatchDockTarget.siegeCampId && snapshot.myPlayer) {
+              const targetCamp = worldSiegeCamps.find((c) => c.id === dispatchDockTarget.siegeCampId);
+              if (targetCamp) {
+                const res = occupySiegeFoundation(targetCamp, snapshot.myPlayer, Date.now());
+                if (!res.ok) {
+                  showToast("err", res.reason ?? "공성 부지를 점령할 수 없습니다.");
+                } else {
+                  persistSiegeCampOverride(res.camp);
+                  soundEngine.playWarDrum();
+                  showToast(
+                    "ok",
+                    `🚩 ${targetCamp.cityName} ${targetCamp.gateLabel} 공성 부지를 점령했습니다! 부지를 클릭해 [공성 대영 축성]을 진행하세요.`
+                  );
+                }
+              }
+              setDispatchDockTarget(null);
+              return;
+            }
+            if (
+              (dockMode === "SIEGE_MAIN" || dockMode === "SIEGE_DEMO") &&
+              dispatchDockTarget.siegeCampId
+            ) {
+              const targetCamp = worldSiegeCamps.find((c) => c.id === dispatchDockTarget.siegeCampId);
+              const sq = snapshot.mySquads.find((s) => s.id === squadId);
+              if (targetCamp && sq) {
+                const cmd = sq.commanderPgId
+                  ? snapshot.myGenerals.find((g) => g.id === sq.commanderPgId)
+                  : null;
+                const role = dockMode === "SIEGE_MAIN" ? "ASSAULT_MAIN" : "SIEGE_DEMOLITION";
+                const res = delegateSquadToWorldSiegeCamp({
+                  camp: targetCamp,
+                  squad: sq,
+                  commanderName: cmd?.general.name ?? sq.name,
+                  role,
+                });
+                if (!res.ok) {
+                  showToast("err", res.reason ?? "부대 위탁에 실패했습니다.");
+                } else {
+                  persistSiegeCampOverride(res.camp);
+                  soundEngine.playWarDrum();
+                  showToast(
+                    "ok",
+                    `${role === "ASSAULT_MAIN" ? "⚔️ 주력 공견대" : "🔨 공성 철거대"} 위탁 완료! (${targetCamp.cityName} ${targetCamp.gateLabel} · 총 ${res.camp.delegatedSquads.length}부대 집결)`
+                  );
+                }
+              }
+              setDispatchDockTarget(null);
+              return;
+            }
             if (dockMode === "SWEEP") {
               handleTileAction({ q, r, action: "SWEEP", squadId });
               setDispatchDockTarget(null);

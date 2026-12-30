@@ -683,6 +683,7 @@ export function SquareWorldCanvas(props: SquareWorldCanvasProps) {
         seasonDay: latest.seasonDay ?? 1,
         castleExtraLevels: latest.castleExtraLevels ?? null,
         activeRelocationPlot: latest.activeRelocationPlot ?? null,
+        worldSiegeCamps: latest.worldSiegeCamps,
         activeTerrainTactics: latest.activeTerrainTactics,
         onRecordMyHomeLabelRect: (r) => {
           myHomeLabelRectRef.current = r;

@@ -1,0 +1,188 @@
+import {
+  buildSiegeCampOnOccupiedFoundation,
+  buildWorldSiegeFoundations,
+  cancelWorldCitySiege,
+  declareWorldCitySiege,
+  delegateSquadToWorldSiegeCamp,
+  occupySiegeFoundation,
+  resolveWorldSiegeCampWave,
+  sweepExpiredSiegeFoundations,
+  WORLD_SIEGE_CANCEL_COOLDOWN_MS,
+  WORLD_SIEGE_FOUNDATION_EXPIRE_MS,
+} from "../services/npc-city-siege-camp.service";
+
+describe("MOD-07 NPC 성 공성 대영 · 선전포고 · 4성문 공성 엔진", () => {
+  const sampleCities = [
+    {
+      id: "city-luoyang",
+      name: "낙양",
+      tier: 1,
+      centerQ: 60,
+      centerR: 60,
+      status: "OPEN" as const,
+      ownerPlayerId: null,
+      ownerAllianceId: null,
+    },
+    {
+      id: "city-ji",
+      name: "계",
+      tier: 3,
+      centerQ: 60,
+      centerR: 21,
+      status: "OPEN" as const,
+      ownerPlayerId: null,
+      ownerAllianceId: null,
+    },
+  ];
+
+  const myPlayer = {
+    id: "player-1",
+    nickname: "유비",
+    allianceId: "ally-1",
+  };
+
+  it("모든 성채에 대해 4방위 공성 부지 중심을 성채 등급별 반경(낙양 ±5, 주부 ±4)에 결정론적으로 배치한다", () => {
+    const camps = buildWorldSiegeFoundations(sampleCities);
+    expect(camps).toHaveLength(8);
+
+    const luoyangNorth = camps.find((c) => c.id === "city-luoyang:NORTH");
+    expect(luoyangNorth).toBeDefined();
+    expect(luoyangNorth?.q).toBe(60);
+    expect(luoyangNorth?.r).toBe(55);
+    expect(luoyangNorth?.gateQ).toBe(60);
+    expect(luoyangNorth?.gateR).toBe(57);
+
+    const jiEast = camps.find((c) => c.id === "city-ji:EAST");
+    expect(jiEast).toBeDefined();
+    expect(jiEast?.q).toBe(64);
+    expect(jiEast?.r).toBe(21);
+    expect(jiEast?.gateQ).toBe(62);
+    expect(jiEast?.gateR).toBe(21);
+  });
+
+  it("부지 점령 -> 공성 대영 축성 -> 선전포고 -> 주력/철거 위탁 -> 일제 공성 -> 성문 함락 6단계를 완주한다", () => {
+    const camps = buildWorldSiegeFoundations(sampleCities);
+    const jiNorth = camps.find((c) => c.id === "city-ji:NORTH")!;
+    const t0 = 1_700_000_000_000;
+
+    // 1. 공성 부지 중심 점령
+    const occ = occupySiegeFoundation(jiNorth, myPlayer, t0);
+    expect(occ.ok).toBe(true);
+    expect(occ.camp.phase).toBe("FOUNDATION_OCCUPIED");
+
+    // 2. 공성 대영 축성 (정철 부족 시 거절 -> 충분 시 성공)
+    const builtFail = buildSiegeCampOnOccupiedFoundation({
+      camp: occ.camp,
+      player: myPlayer,
+      availableIron: 1000,
+    });
+    expect(builtFail.ok).toBe(false);
+
+    const builtOk = buildSiegeCampOnOccupiedFoundation({
+      camp: occ.camp,
+      player: myPlayer,
+      availableIron: 10000,
+    });
+    expect(builtOk.ok).toBe(true);
+    expect(builtOk.camp.phase).toBe("CAMP_BUILT");
+
+    // 3. 선전포고 (10초 예약)
+    const dec = declareWorldCitySiege({
+      camp: builtOk.camp,
+      player: myPlayer,
+      countdownSeconds: 10,
+      nowMs: t0 + 1000,
+    });
+    expect(dec.ok).toBe(true);
+    expect(dec.camp.phase).toBe("DECLARED_COUNTDOWN");
+    expect(dec.camp.launchAtMs).toBe(t0 + 11000);
+
+    // 4. 주력 공견대 + 공성 철거대 위탁 (같은 부대 중복 위탁 시 역할만 교체)
+    const d1 = delegateSquadToWorldSiegeCamp({
+      camp: dec.camp,
+      squad: { id: "sq-1", playerId: "player-1", name: "제1군", troopsCount: 15000, troopType: "CAVALRY" },
+      commanderName: "여포",
+      role: "ASSAULT_MAIN",
+    });
+    expect(d1.ok).toBe(true);
+    const d2 = delegateSquadToWorldSiegeCamp({
+      camp: d1.camp,
+      squad: { id: "sq-2", playerId: "player-1", name: "제2군", troopsCount: 12000, troopType: "SIEGE" },
+      commanderName: "관우",
+      role: "SIEGE_DEMOLITION",
+    });
+    expect(d2.ok).toBe(true);
+    expect(d2.camp.delegatedSquads).toHaveLength(2);
+
+    // 5. 카운트다운 도달 전 조기 결산 차단 -> 도달 후 함락!
+    const tooEarly = resolveWorldSiegeCampWave({ camp: d2.camp, nowMs: t0 + 5000 });
+    expect(tooEarly.ok).toBe(false);
+
+    const wave = resolveWorldSiegeCampWave({ camp: d2.camp, nowMs: t0 + 12000 });
+    expect(wave.ok).toBe(true);
+    expect(wave.captured).toBe(true);
+    expect(wave.camp.phase).toBe("CAPTURED");
+    expect(wave.camp.gateGarrisonTroops).toBe(0);
+    expect(wave.camp.gateCurrentDurability).toBe(0);
+  });
+
+  it("레드팀 방어: 선전포고 취소 시 5분 재선포 쿨다운을 강제한다", () => {
+    const camps = buildWorldSiegeFoundations(sampleCities);
+    const jiNorth = camps.find((c) => c.id === "city-ji:NORTH")!;
+    const t0 = 1_700_000_000_000;
+
+    const occ = occupySiegeFoundation(jiNorth, myPlayer, t0);
+    const built = buildSiegeCampOnOccupiedFoundation({
+      camp: occ.camp,
+      player: myPlayer,
+      availableIron: 5000,
+    });
+    const dec = declareWorldCitySiege({
+      camp: built.camp,
+      player: myPlayer,
+      countdownSeconds: 300,
+      nowMs: t0,
+    });
+    const canceled = cancelWorldCitySiege({
+      camp: dec.camp,
+      player: myPlayer,
+      nowMs: t0 + 5000,
+    });
+    expect(canceled.ok).toBe(true);
+    expect(canceled.camp.phase).toBe("CAMP_BUILT");
+
+    const redeclareBlocked = declareWorldCitySiege({
+      camp: canceled.camp,
+      player: myPlayer,
+      countdownSeconds: 10,
+      nowMs: t0 + 60_000,
+    });
+    expect(redeclareBlocked.ok).toBe(false);
+
+    const redeclareAllowed = declareWorldCitySiege({
+      camp: canceled.camp,
+      player: myPlayer,
+      countdownSeconds: 10,
+      nowMs: t0 + 5000 + WORLD_SIEGE_CANCEL_COOLDOWN_MS + 1000,
+    });
+    expect(redeclareAllowed.ok).toBe(true);
+  });
+
+  it("레드팀 방어: 부지 점령 후 1시간 내 대영 미건설 시 자동 중립화한다", () => {
+    const camps = buildWorldSiegeFoundations(sampleCities);
+    const jiNorth = camps.find((c) => c.id === "city-ji:NORTH")!;
+    const t0 = 1_700_000_000_000;
+
+    const occ = occupySiegeFoundation(jiNorth, myPlayer, t0);
+    const beforeExpire = sweepExpiredSiegeFoundations({ [jiNorth.id]: occ.camp }, t0 + 1000);
+    expect(beforeExpire.expiredCount).toBe(0);
+    expect(beforeExpire.next[jiNorth.id]).toBeDefined();
+
+    const afterExpire = sweepExpiredSiegeFoundations(
+      { [jiNorth.id]: occ.camp },
+      t0 + WORLD_SIEGE_FOUNDATION_EXPIRE_MS + 1
+    );
+    expect(afterExpire.expiredCount).toBe(1);
+    expect(afterExpire.next[jiNorth.id]).toBeUndefined();
+  });
+});
