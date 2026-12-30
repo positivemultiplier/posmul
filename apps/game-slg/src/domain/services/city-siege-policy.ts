@@ -15,10 +15,55 @@ export type CitySiegePhase =
   | "HOLDING"
   | "DONATED";
 
+export interface CityDefenseForceSpec {
+  /** 1차 방어선: 성지 주둔부대 총 편제 수 (황성 24 / 주부 12 / 군부 8부대) */
+  readonly wallGarrisonWaveCount: number;
+  /** 주둔부대 1개 부대당 병력 */
+  readonly troopsPerWave: number;
+  /** 1차 주둔부대 총 병력 */
+  readonly totalWallGarrisonTroops: number;
+  /** 2차 방어선: 성방군(城防军) 병력 — 주둔부대 전멸 후에도 매 성벽 타격 시 자동 방어 출격 */
+  readonly wallDefenseCorpsTroops: number;
+}
+
+/**
+ * 정통 삼국지 SLG(천하결전·전략판) 2중 성채 방어 편제: ① 성지 주둔부대(驻守部队) + ② 성방군(城防军)
+ */
+export function getCityDefenseForceSpec(tier: number): CityDefenseForceSpec {
+  if (tier <= 1) {
+    return {
+      wallGarrisonWaveCount: 24,
+      troopsPerWave: 1500,
+      totalWallGarrisonTroops: 36000,
+      wallDefenseCorpsTroops: 3000,
+    };
+  }
+  if (tier === 2) {
+    return {
+      wallGarrisonWaveCount: 12,
+      troopsPerWave: 1500,
+      totalWallGarrisonTroops: 18000,
+      wallDefenseCorpsTroops: 1800,
+    };
+  }
+  return {
+    wallGarrisonWaveCount: 8,
+    troopsPerWave: 1000,
+    totalWallGarrisonTroops: 8000,
+    wallDefenseCorpsTroops: 1000,
+  };
+}
+
 export interface CityGarrisonStatus {
   readonly totalSquads: number;
   readonly aliveSquads: number;
   readonly troopsPerSquad: number;
+  /** 1차 성벽 주둔부대 총 편제 수 (24 / 12 / 8부대) */
+  readonly wallGarrisonWaveCount: number;
+  /** 1차 성벽 주둔부대 잔여 부대 수 */
+  readonly aliveWallGarrisonWaves: number;
+  /** 2차 성방군(城防军) 병력 (주둔부대 전멸 후에도 성벽 내구도 방어 출격) */
+  readonly wallDefenseCorpsTroops: number;
   readonly maxTroops: number;
   readonly currentTroops: number;
   readonly commanderTitle: string;
@@ -81,10 +126,21 @@ export function getCityGarrisonStatus(params: {
     currentTroops = rawGarrison > 0 ? Math.min(maxTroops, rawGarrison) : maxTroops;
   }
 
+  const defenseSpec = getCityDefenseForceSpec(city.tier);
   const aliveSquads =
     currentTroops <= 0
       ? 0
       : Math.max(1, Math.min(totalSquads, Math.ceil(currentTroops / troopsPerSquad)));
+  const aliveWallGarrisonWaves =
+    currentTroops <= 0
+      ? 0
+      : Math.max(
+          1,
+          Math.min(
+            defenseSpec.wallGarrisonWaveCount,
+            Math.ceil((currentTroops / Math.max(1, maxTroops)) * defenseSpec.wallGarrisonWaveCount)
+          )
+        );
 
   const isUnderSiege =
     activeSiegeMarchCount > 0 ||
@@ -102,19 +158,22 @@ export function getCityGarrisonStatus(params: {
     phaseLabel = "수성 카운트다운 교전 중";
   } else if (aliveSquads === 0 || city.currentDurability < city.maxDurability) {
     phase = "WALL_BREACHING";
-    phaseLabel = "② 성벽 파괴 공성 중";
+    phaseLabel = `② 성방군(${defenseSpec.wallDefenseCorpsTroops.toLocaleString()}) 방어 · 성벽 파괴 중`;
   } else if (activeSiegeMarchCount > 0 || currentTroops < maxTroops) {
     phase = "GARRISON_FIGHT";
-    phaseLabel = `① 수비군 교전 중 (${aliveSquads}/${totalSquads}부대)`;
+    phaseLabel = `① 주둔부대 교전 (${aliveWallGarrisonWaves}/${defenseSpec.wallGarrisonWaveCount}부대)`;
   } else {
     phase = "PEACE";
-    phaseLabel = `수비군 ${totalSquads}부대 주둔 중`;
+    phaseLabel = `주둔부대 ${defenseSpec.wallGarrisonWaveCount}부대 · 성방군 ${defenseSpec.wallDefenseCorpsTroops.toLocaleString()} 배치`;
   }
 
   return {
     totalSquads,
     aliveSquads,
     troopsPerSquad,
+    wallGarrisonWaveCount: defenseSpec.wallGarrisonWaveCount,
+    aliveWallGarrisonWaves,
+    wallDefenseCorpsTroops: defenseSpec.wallDefenseCorpsTroops,
     maxTroops,
     currentTroops,
     commanderTitle: isTier1 ? "황성 금군 도위" : isTier2 ? "주부 수성 도위" : "군부 수비 대장",

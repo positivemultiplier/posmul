@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { PlayerEntity } from "@/domain/entities/game-models";
 import { SIEGE_CAMP_IRON_COST } from "@/domain/services/cheongyeol-siege-camp";
+import { getCityDefenseForceSpec } from "@/domain/services/city-siege-policy";
 import {
   WORLD_SIEGE_COUNTDOWN_PRESETS_SEC,
   type WorldSiegeCampState,
@@ -89,6 +90,20 @@ export function SiegeCampQuickOverlay({
   const cooldownRemainSec = Math.max(0, Math.ceil((camp.cancelCooldownUntilMs - nowMs) / 1000));
   const mainCount = camp.delegatedSquads.filter((s) => s.role === "ASSAULT_MAIN").length;
   const demoCount = camp.delegatedSquads.filter((s) => s.role === "SIEGE_DEMOLITION").length;
+  const defenseSpec = getCityDefenseForceSpec(camp.cityTier);
+  const aliveWaves =
+    camp.gateGarrisonTroops <= 0
+      ? 0
+      : Math.max(
+          1,
+          Math.min(
+            defenseSpec.wallGarrisonWaveCount,
+            Math.ceil(
+              (camp.gateGarrisonTroops / Math.max(1, camp.gateMaxGarrisonTroops)) *
+                defenseSpec.wallGarrisonWaveCount
+            )
+          )
+        );
 
   const phaseTitle =
     camp.phase === "FOUNDATION_NEUTRAL"
@@ -128,18 +143,29 @@ export function SiegeCampQuickOverlay({
             <div className="flex items-center justify-between text-[11.5px]">
               <span className="flex items-center gap-1.5 text-[#C7D1DC]">
                 <Shield className="h-3.5 w-3.5 text-amber-300" />
-                {camp.phase === "FOUNDATION_NEUTRAL" ? "부지 수비군" : `${camp.gateLabel} 수비군`}
+                {camp.phase === "FOUNDATION_NEUTRAL" ? "부지 수비군" : `① ${camp.gateLabel} 주둔부대`}
               </span>
               <span className="font-mono font-bold text-[#FFF3D1]">
                 {camp.phase === "FOUNDATION_NEUTRAL"
                   ? "100×1"
-                  : `${camp.gateGarrisonTroops.toLocaleString()} / ${camp.gateMaxGarrisonTroops.toLocaleString()}`}
+                  : `${aliveWaves}/${defenseSpec.wallGarrisonWaveCount}부대 (${camp.gateGarrisonTroops.toLocaleString()}명)`}
               </span>
             </div>
 
+            {camp.phase !== "FOUNDATION_NEUTRAL" && (
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="flex items-center gap-1.5 text-sky-300">
+                  🏰 ② 성방군(城防军)
+                </span>
+                <span className="font-mono font-bold text-sky-200">
+                  {defenseSpec.wallDefenseCorpsTroops.toLocaleString()}명 (매 공성 방어)
+                </span>
+              </div>
+            )}
+
             <div className="flex items-center justify-between text-[11.5px]">
               <span className="flex items-center gap-1.5 text-[#C7D1DC]">
-                <Hammer className="h-3.5 w-3.5 text-sky-300" />
+                <Hammer className="h-3.5 w-3.5 text-amber-300" />
                 성벽 내구도
               </span>
               <span className="font-mono font-bold text-[#FFF3D1]">
@@ -156,8 +182,8 @@ export function SiegeCampQuickOverlay({
                 }`}
               >
                 {camp.gateGarrisonTroops > 0
-                  ? `🛡️ 1단계 성벽 주둔 전개 · ${camp.gateLabel}(${camp.gateQ},${camp.gateR}) 수비군 먼저 격파 필요 (주력 선투입)`
-                  : `🔨 2단계 성벽 수비군 전멸 · 공성 철거대(충차)로 성벽 내구도 집중 파괴!`}
+                  ? `🛡️ 1단계 성벽 주둔부대(${aliveWaves}/${defenseSpec.wallGarrisonWaveCount}부대) 격파 필요 · 주력 공견대 선투입!`
+                  : `🔨 2단계 주둔부대 전멸 · 성방군(${defenseSpec.wallDefenseCorpsTroops.toLocaleString()}명) 격파 가능 철거대로 성벽 파괴!`}
               </div>
             )}
 

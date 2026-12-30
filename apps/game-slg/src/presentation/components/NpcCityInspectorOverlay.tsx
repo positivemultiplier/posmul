@@ -354,10 +354,10 @@ export function NpcCityInspectorOverlay({
 
               <div className="flex items-center justify-between text-[10.5px]">
                 <span className="flex items-center gap-1 font-black text-orange-200">
-                  <Shield className="h-3.5 w-3.5 text-rose-400" /> ① 수비군
+                  <Shield className="h-3.5 w-3.5 text-rose-400" /> ① 주둔부대
                 </span>
                 <span className="font-mono font-bold text-rose-200">
-                  {garrisonStatus.aliveSquads}/{garrisonStatus.totalSquads}부대 · {garrisonStatus.currentTroops.toLocaleString()}
+                  {garrisonStatus.aliveWallGarrisonWaves}/{garrisonStatus.wallGarrisonWaveCount}부대 · {garrisonStatus.currentTroops.toLocaleString()}
                 </span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/65">
@@ -370,6 +370,12 @@ export function NpcCityInspectorOverlay({
                     )}%`,
                   }}
                 />
+              </div>
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="font-bold text-sky-300">🏰 성방군(城防军)</span>
+                <span className="font-mono font-bold text-sky-200">
+                  {garrisonStatus.wallDefenseCorpsTroops.toLocaleString()}명 (성벽 상시 방어)
+                </span>
               </div>
 
               <div className="flex items-center justify-between pt-0.5 text-[10.5px]">

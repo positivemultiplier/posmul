@@ -14,6 +14,7 @@ import {
   WORLD_SIEGE_CANCEL_COOLDOWN_MS,
   WORLD_SIEGE_FOUNDATION_EXPIRE_MS,
 } from "../services/npc-city-siege-camp.service";
+import { getCityDefenseForceSpec, getCityGarrisonStatus } from "../services/city-siege-policy";
 
 describe("MOD-07 NPC 성 공성 대영 · 선전포고 · 4성문 공성 엔진", () => {
   const sampleCities = [
@@ -316,5 +317,77 @@ describe("MOD-07 NPC 성 공성 대영 · 선전포고 · 4성문 공성 엔진"
       },
     });
     expect(stage3.stage).toBe("WALL_BREACHED");
+  });
+
+  it("성채 등급별 2중 방어선(① 성지 주둔부대 24/12/8부대 + ② 성방군 3,000/1,800/1,000명)을 정확히 계산한다", () => {
+    const t1 = getCityDefenseForceSpec(1);
+    expect(t1.wallGarrisonWaveCount).toBe(24);
+    expect(t1.troopsPerWave).toBe(1500);
+    expect(t1.wallDefenseCorpsTroops).toBe(3000);
+
+    const t2 = getCityDefenseForceSpec(2);
+    expect(t2.wallGarrisonWaveCount).toBe(12);
+    expect(t2.troopsPerWave).toBe(1500);
+    expect(t2.wallDefenseCorpsTroops).toBe(1800);
+
+    const t3 = getCityDefenseForceSpec(3);
+    expect(t3.wallGarrisonWaveCount).toBe(8);
+    expect(t3.troopsPerWave).toBe(1000);
+    expect(t3.wallDefenseCorpsTroops).toBe(1000);
+
+    const luoyangGarrison = getCityGarrisonStatus({
+      city: {
+        id: "city-luoyang",
+        seasonId: "s1",
+        code: "LUOYANG",
+        name: "낙양",
+        regionName: "사예",
+        tier: 1,
+        centerQ: 60,
+        centerR: 60,
+        maxDurability: 10000,
+        currentDurability: 10000,
+        garrisonPower: 36000,
+        maxGarrisonPower: 36000,
+        ownerAllianceId: null,
+        ownerPlayerId: null,
+        status: "OPEN",
+        siegeOpensAt: "2026-12-10T00:00:00Z",
+        occupiedAt: null,
+        holdConfirmedAt: null,
+        bounty: null,
+      },
+      centerTile: { garrisonPower: 36000 },
+    });
+    expect(luoyangGarrison.wallGarrisonWaveCount).toBe(24);
+    expect(luoyangGarrison.aliveWallGarrisonWaves).toBe(24);
+    expect(luoyangGarrison.wallDefenseCorpsTroops).toBe(3000);
+
+    const clearedGarrison = getCityGarrisonStatus({
+      city: {
+        id: "city-ji",
+        seasonId: "s1",
+        code: "JI",
+        name: "계",
+        regionName: "유주",
+        tier: 3,
+        centerQ: 60,
+        centerR: 21,
+        maxDurability: 3000,
+        currentDurability: 1500,
+        garrisonPower: 0,
+        maxGarrisonPower: 8000,
+        ownerAllianceId: null,
+        ownerPlayerId: null,
+        status: "OPEN",
+        siegeOpensAt: "2026-12-10T00:00:00Z",
+        occupiedAt: null,
+        holdConfirmedAt: null,
+        bounty: null,
+      },
+      centerTile: { garrisonPower: 0 },
+    });
+    expect(clearedGarrison.aliveWallGarrisonWaves).toBe(0);
+    expect(clearedGarrison.wallDefenseCorpsTroops).toBe(1000);
   });
 });

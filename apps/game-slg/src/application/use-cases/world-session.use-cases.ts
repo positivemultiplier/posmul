@@ -36,6 +36,7 @@ import {
   executeEnemyCastleAssaultSequence,
   findEnemyHomeCastleAtCoord,
 } from "@/domain/services/castle-assault-policy";
+import { getCityDefenseForceSpec } from "@/domain/services/city-siege-policy";
 import { resolveEffectiveServerSpeedMultiplier } from "@/domain/services/runtime-mode-policy";
 import { addResourceRespectingCap } from "@/domain/services/resource-sync.service";
 import { selectNewPlayerSpawnCoord } from "@/domain/services/new-player-spawn-policy";
@@ -235,7 +236,18 @@ export class ResolvePendingEventsUseCase {
         wallGarrisonedPlayerTroops = wallSquads.reduce((acc, sq) => acc + sq.troopsCount, 0);
       }
       const baseCityDefenderTroops = resolveEffectiveDefenderPower(tile, targetCity);
-      const cityDefenderTroops = baseCityDefenderTroops + wallGarrisonedPlayerTroops;
+      const cityDefenseSpec = targetCity ? getCityDefenseForceSpec(targetCity.tier) : null;
+      // 정통 2중 방어선:
+      // ① 1차 성지 주둔부대(驻守部队) 생존 시: 한 번에 최대 2개 수비 편대(troopsPerWave×2)가 성벽에서 순차 교전!
+      // ② 주둔부대 0부대 전멸 시: 2차 성방군(城防军, 1,000~3,000명)이 성벽에서 자동 방어 출격(100병력 꼼수 철거 차단)!
+      const isWallDefenseCorpsPhase = Boolean(targetCity && baseCityDefenderTroops <= 0);
+      const engagedCityGarrisonWaveTroops =
+        targetCity && cityDefenseSpec
+          ? isWallDefenseCorpsPhase
+            ? cityDefenseSpec.wallDefenseCorpsTroops
+            : Math.min(baseCityDefenderTroops, cityDefenseSpec.troopsPerWave * 2)
+          : baseCityDefenderTroops;
+      const cityDefenderTroops = engagedCityGarrisonWaveTroops + wallGarrisonedPlayerTroops;
       const cityDefenderGenerals = targetCity
         ? [
             {
@@ -340,9 +352,11 @@ export class ResolvePendingEventsUseCase {
           },
           defender: {
             name: targetCity
-              ? wallGarrisonedPlayerSquadCount > 0
-                ? `${targetCity.name} 성벽 주둔군(수성 ${wallGarrisonedPlayerSquadCount}부대 합류)`
-                : `${targetCity.name} 성벽 수비군`
+              ? isWallDefenseCorpsPhase
+                ? `${targetCity.name} 성방군(城防军)`
+                : wallGarrisonedPlayerSquadCount > 0
+                  ? `${targetCity.name} 성벽 주둔부대(수성 ${wallGarrisonedPlayerSquadCount}부대 합류)`
+                  : `${targetCity.name} 성벽 주둔부대`
               : garrisonInfo.defenderName,
             troopType: targetCity ? "SHIELD" : garrisonInfo.troopType,
             externalDefenseMult: structMods.defenderBarricadeMult,
@@ -353,14 +367,25 @@ export class ResolvePendingEventsUseCase {
         });
       }
 
+      // 웨이브 교전 잔여 성채 수비 병력 계산: 1차 주둔부대는 남은 후속 편대 합산, 2차 성방군 단계는 0 유지
+      const remainingCityGarrisonAfterBattle = targetCity
+        ? isWallDefenseCorpsPhase
+          ? 0
+          : Math.max(0, baseCityDefenderTroops - engagedCityGarrisonWaveTroops) +
+            Math.min(engagedCityGarrisonWaveTroops, battle.remainingDefenderTroops)
+        : battle.remainingDefenderTroops;
+
       const pred = march.predictedJson;
       const siegeGateCoord = (pred?.siegeGateCoord ?? null) as { readonly gateLabel?: string } | null;
+      const gateName = siegeGateCoord?.gateLabel ?? "성벽";
       const siegeWallStageSuffix = targetCity
-        ? baseCityDefenderTroops > 0
-          ? battle.remainingDefenderTroops === 0
-            ? ` | 🛡️ [${targetCity.name} ${siegeGateCoord?.gateLabel ?? "성벽"} 수비군 전멸 → 공성 철거대 성벽 내구도 파괴 개시!]`
-            : ` | 🛡️ [${targetCity.name} ${siegeGateCoord?.gateLabel ?? "성벽"} 주둔 수비군 교전 · 잔여 ${battle.remainingDefenderTroops.toLocaleString()}명]`
-          : ` | 🔨 [${targetCity.name} ${siegeGateCoord?.gateLabel ?? "성벽"} 성벽 내구도 파괴]`
+        ? !isWallDefenseCorpsPhase
+          ? remainingCityGarrisonAfterBattle === 0
+            ? ` | 🛡️ [${targetCity.name} ${gateName} 주둔부대 전멸! 이제 2차 성방군(${cityDefenseSpec?.wallDefenseCorpsTroops.toLocaleString() ?? "1,000"}명) 격파 및 성벽 내구도 파괴 개시!]`
+            : ` | 🛡️ [${targetCity.name} ${gateName} 주둔부대 교전 · 잔여 주둔군 ${remainingCityGarrisonAfterBattle.toLocaleString()}명]`
+          : battle.outcome === "VICTORY"
+            ? ` | 🔨 [${targetCity.name} ${gateName} 성방군(${cityDefenseSpec?.wallDefenseCorpsTroops.toLocaleString() ?? "1,000"}명) 격파 → 성벽 내구도 파괴!]`
+            : ` | 🏰 [${targetCity.name} ${gateName} 성방군(${cityDefenseSpec?.wallDefenseCorpsTroops.toLocaleString() ?? "1,000"}명) 방어 성공! 철거대 병력을 보강하세요]`
         : "";
       const predictionCompareSuffix =
         pred && typeof pred.winChancePct === "number"
@@ -374,7 +399,7 @@ export class ResolvePendingEventsUseCase {
       const res = await this.marchRepo.applyBattleAndCaptureAtomic({
         marchId: march.id,
         battle: battleWithCompare,
-        newGarrisonPower: battle.remainingDefenderTroops,
+        newGarrisonPower: remainingCityGarrisonAfterBattle,
       });
 
       if (!res.alreadyResolved) {
