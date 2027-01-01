@@ -233,6 +233,17 @@ export interface PlayerEntity {
   } | null;
   /** MOD-17: 월드맵 NPC 성채 공성 대영 · 선전포고 영속 상태 (buildings_json.siege_camps) */
   readonly siegeCamps?: Readonly<Record<string, unknown>> | null;
+  /** MOD-18: 연무대회(Bo3·예측주화) & 공적 상점 주간 구매 영속 상태 (buildings_json.yanwu_and_merit_shop) */
+  readonly yanwuAndMeritShop?: {
+    readonly rankPoints: number;
+    readonly predictionCoins: number;
+    readonly dailyMatchesUsed: number;
+    readonly dayKey: string;
+    readonly weekKey: string;
+    readonly weeklyBought: Readonly<Record<string, number>>;
+    readonly totalWins: number;
+    readonly totalMatches: number;
+  } | null;
 }
 
 export interface PlayerRelocationServerState {

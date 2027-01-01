@@ -322,7 +322,7 @@ export function ArenaAndStrategistModal({
               onApplyDeckToArena={handleApplyStrategistDeck}
             />
           ) : tab === "REWARDS" ? (
-            <YanwuArenaAndMeritShopPanel />
+            <YanwuArenaAndMeritShopPanel player={player} />
           ) : (
             <div className="space-y-3.5">
               {/* 단계 표시바 */}

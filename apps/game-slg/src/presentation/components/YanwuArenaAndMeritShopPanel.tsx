@@ -1,40 +1,63 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { CloudRain, ShoppingBag, Swords, Trophy } from "lucide-react";
+import type { PlayerEntity } from "@/domain/entities/game-models";
+import {
+  buyMeritShopItemAction,
+  placeYanwuPredictionAction,
+  runYanwuBo3MatchAction,
+} from "@/app/actions/cheonha-mod18.actions";
 import {
   evaluateWeatherAndTerrainModifiers,
   OFFICIAL_MERIT_SHOP_ITEMS,
   OFFICIAL_TERRAIN_CATALOG,
   OFFICIAL_WEATHER_CATALOG,
-  purchaseMeritShopItem,
-  resolveYanwuPrediction,
-  simulateYanwuBo3Match,
   YANWU_BROCADE_OPTIONS,
-  YANWU_INITIAL_PREDICTION_COINS,
   type CheongyeolTerrainId,
   type CheongyeolWeatherId,
   type YanwuBo3Result,
   type YanwuBrocadeId,
 } from "@/domain/services/cheongyeol-arena-merit-weather";
+import {
+  hydrateYanwuAndMeritShopState,
+  YANWU_DAILY_MATCH_LIMIT,
+  type PlayerYanwuAndMeritShopState,
+} from "@/domain/services/cheonha-yanwu-and-merit-shop-policy";
 import { soundEngine } from "../assets/sound-engine";
 
+interface YanwuArenaAndMeritShopPanelProps {
+  readonly player?: PlayerEntity | null;
+}
+
 /**
- * 《삼국지: 천하결전》 공식 연무대회(3전 2선승 · 금낭 · 예측 주화) · 공적(전공) 상점 · 전장 날씨/지형 보정 패널
+ * MOD-18: 《삼국지: 천하결전》 공식 연무대회(3전 2선승 · 금낭 · 예측 주화) · 공적(전공) 상점 · 전장 날씨/지형 보정 실서버 패널
  */
-export function YanwuArenaAndMeritShopPanel() {
+export function YanwuArenaAndMeritShopPanel({ player }: YanwuArenaAndMeritShopPanelProps) {
   const [subTab, setSubTab] = useState<"YANWU" | "MERIT" | "WEATHER">("YANWU");
-  const [merit, setMerit] = useState<number>(2400);
-  const [boughtMap, setBoughtMap] = useState<Record<string, number>>({});
+  const [merit, setMerit] = useState<number>(() => player?.meritPoints ?? 0);
+  const [yanwuState, setYanwuState] = useState<PlayerYanwuAndMeritShopState>(() =>
+    hydrateYanwuAndMeritShopState(player?.yanwuAndMeritShop)
+  );
   const [shopMsg, setShopMsg] = useState<string | null>(null);
-  const [rankPoints, setRankPoints] = useState<number>(1260);
   const [brocadeId, setBrocadeId] = useState<YanwuBrocadeId>("HERO_TACTIC_SLOT");
-  const [predictionCoins, setPredictionCoins] = useState<number>(YANWU_INITIAL_PREDICTION_COINS);
   const [predictionStake, setPredictionStake] = useState<number>(1000);
   const [predictionLog, setPredictionLog] = useState<string | null>(null);
   const [lastMatch, setLastMatch] = useState<YanwuBo3Result | null>(null);
   const [weather, setWeather] = useState<CheongyeolWeatherId>("RAIN");
   const [terrain, setTerrain] = useState<CheongyeolTerrainId>("MOUNTAIN");
+  const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (typeof player?.meritPoints === "number") setMerit(player.meritPoints);
+    if (player?.yanwuAndMeritShop) {
+      setYanwuState(hydrateYanwuAndMeritShopState(player.yanwuAndMeritShop));
+    }
+  }, [player?.meritPoints, player?.yanwuAndMeritShop]);
+
+  const rankPoints = yanwuState.rankPoints;
+  const predictionCoins = yanwuState.predictionCoins;
+  const boughtMap = yanwuState.weeklyBought;
 
   const weatherEval = evaluateWeatherAndTerrainModifiers({
     weather,
@@ -43,63 +66,49 @@ export function YanwuArenaAndMeritShopPanel() {
   });
 
   const handleRunYanwu = () => {
-    const res = simulateYanwuBo3Match({
-      playerDecks: [
-        { name: "1군 도원결의 (창병)", power: 18500, troop: "SPEAR" },
-        { name: "2군 조곽순 (방패)", power: 17900, troop: "SHIELD" },
-        { name: "3군 오나라 화공 (궁병)", power: 17200, troop: "ARCHER" },
-      ],
-      enemyDecks: [
-        { name: "적 1군 여포·초선 (기병)", power: 18400, troop: "CAVALRY" },
-        { name: "적 2군 주유 화공 (궁병)", power: 17600, troop: "ARCHER" },
-        { name: "적 3군 촉한 지략 (창병)", power: 17500, troop: "SPEAR" },
-      ],
-      currentRankPoints: rankPoints,
-      brocadeId,
+    startTransition(async () => {
+      const res = await runYanwuBo3MatchAction({ brocadeId });
+      if (!res.ok) {
+        setPredictionLog(res.error);
+        return;
+      }
+      setLastMatch(res.data.matchResult);
+      setYanwuState(res.data.state);
+      setMerit(res.data.meritBalance);
+      if (res.data.matchResult.wonMatch) soundEngine.playFanfare(false);
+      else soundEngine.playClick();
     });
-    setLastMatch(res);
-    setMerit((m) => m + res.rewardMerit);
-    setRankPoints((p) => p + (res.wonMatch ? 40 : 10));
-    if (res.wonMatch) soundEngine.playFanfare(false);
-    else soundEngine.playClick();
   };
 
   const handlePredict = (pickLabel: string, winOddsPct: number) => {
-    if (predictionCoins < 100) {
-      setPredictionLog("보유 예측 주화가 부족합니다.");
-      return;
-    }
-    const stake = Math.min(predictionCoins, Math.max(100, predictionStake));
-    const seed = (predictionCoins + rankPoints + pickLabel.length * 17) % 100;
-    const didWin = seed < winOddsPct;
-    const settled = resolveYanwuPrediction({
-      currentCoins: predictionCoins,
-      stake,
-      didWin,
+    startTransition(async () => {
+      const res = await placeYanwuPredictionAction({
+        pickLabel,
+        winOddsPct,
+        stake: predictionStake,
+      });
+      if (!res.ok) {
+        setPredictionLog(res.error);
+        return;
+      }
+      soundEngine.playClick();
+      setYanwuState(res.data.state);
+      setPredictionLog(res.data.note);
     });
-    setPredictionCoins(settled.nextCoins);
-    setPredictionLog(
-      didWin
-        ? `🎯 [${pickLabel}] 예측 적중! ×1.5 정산 → +${settled.delta.toLocaleString()} 주화 (보유 ${settled.nextCoins.toLocaleString()})`
-        : `💨 [${pickLabel}] 예측 실패 (×0.7 환급) → ${settled.delta.toLocaleString()} 주화 (보유 ${settled.nextCoins.toLocaleString()})`
-    );
-    soundEngine.playClick();
   };
 
   const handleBuy = (itemId: string) => {
-    const res = purchaseMeritShopItem({
-      itemId,
-      currentMerit: merit,
-      purchasedSoFar: boughtMap[itemId] ?? 0,
+    startTransition(async () => {
+      const res = await buyMeritShopItemAction({ itemId });
+      if (!res.ok) {
+        setShopMsg(res.error);
+        return;
+      }
+      soundEngine.playClick();
+      setYanwuState(res.data.state);
+      setMerit(res.data.meritBalance);
+      setShopMsg(res.data.note);
     });
-    if (!res.ok) {
-      setShopMsg(res.reason);
-      return;
-    }
-    soundEngine.playClick();
-    setMerit(res.meritLeft);
-    setBoughtMap((prev) => ({ ...prev, [itemId]: res.nextPurchased }));
-    setShopMsg(`교환 완료: ${res.item.name} (잔여 전공 ${res.meritLeft.toLocaleString()})`);
   };
 
   return (
@@ -139,18 +148,19 @@ export function YanwuArenaAndMeritShopPanel() {
           <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#465567]/60 bg-[#151D27] p-2.5">
             <div>
               <p className="font-bold text-[#FFF7E2]">
-                현재 연무 점수 {rankPoints}점 · 3개 공존덱 Bo3 (3:0=10점 · 2:1=9점 · 1:2=1점 · 0:3=0점)
+                현재 연무 점수 {rankPoints}점 · 오늘 출전 {yanwuState.dailyMatchesUsed}/{YANWU_DAILY_MATCH_LIMIT}회 · 3개 공존덱 Bo3
               </p>
               <p className="text-[10px] text-slate-300">
-                #1032 공식: 모든 무장·전법 최고 레벨 자동 보정(병법 미적용) · 승리 시 전공 +450 · 황금 +120
+                #1032 공식: 3:0=10점 · 2:1=9점 · 1:2=1점 · 승리 시 전공 +450 · 황금 +120 (실서버 DB 영속)
               </p>
             </div>
             <button
               type="button"
+              disabled={isPending || yanwuState.dailyMatchesUsed >= YANWU_DAILY_MATCH_LIMIT}
               onClick={handleRunYanwu}
-              className="tactics-btn-gold rounded-[2px] px-3 py-1.5 text-[10.5px] font-black"
+              className="tactics-btn-gold rounded-[2px] px-3 py-1.5 text-[10.5px] font-black disabled:opacity-50"
             >
-              연무대회 3전 2선승 출전
+              {isPending ? "대전 정산 중..." : "연무대회 3전 2선승 출전"}
             </button>
           </div>
 
@@ -226,15 +236,17 @@ export function YanwuArenaAndMeritShopPanel() {
                 </select>
                 <button
                   type="button"
+                  disabled={isPending}
                   onClick={() => handlePredict("촉한 제갈·강유 4강전", 62)}
-                  className="rounded border border-emerald-400/50 bg-emerald-950/40 px-2 py-1 text-[10px] font-bold text-emerald-200 hover:bg-emerald-900/50"
+                  className="rounded border border-emerald-400/50 bg-emerald-950/40 px-2 py-1 text-[10px] font-bold text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-50"
                 >
                   정배 예측 (62%)
                 </button>
                 <button
                   type="button"
+                  disabled={isPending}
                   onClick={() => handlePredict("여포·초선 이변픽", 44)}
-                  className="rounded border border-amber-400/50 bg-amber-950/40 px-2 py-1 text-[10px] font-bold text-amber-200 hover:bg-amber-900/50"
+                  className="rounded border border-amber-400/50 bg-amber-950/40 px-2 py-1 text-[10px] font-bold text-amber-200 hover:bg-amber-900/50 disabled:opacity-50"
                 >
                   역배 예측 (44%)
                 </button>
@@ -267,8 +279,9 @@ export function YanwuArenaAndMeritShopPanel() {
                   </div>
                   <button
                     type="button"
+                    disabled={isPending || bought >= item.weeklyLimit || merit < item.meritCost}
                     onClick={() => handleBuy(item.id)}
-                    className="tactics-btn-gold mt-2 w-full rounded-[2px] py-1 text-[10px] font-black"
+                    className="tactics-btn-gold mt-2 w-full rounded-[2px] py-1 text-[10px] font-black disabled:opacity-45"
                   >
                     전공 {item.meritCost} ({bought}/{item.weeklyLimit})
                   </button>

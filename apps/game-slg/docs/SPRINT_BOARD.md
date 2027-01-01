@@ -66,7 +66,8 @@
 | `deploy-20270102-012` | `c24d5141` | **MOD-14** 모듈 문서(`MOD-14`, `INDEX.md`) 및 실서버 DB 영속화 완결: **동맹 4대 순환 루프** — **보급품 운송**(`dispatchAllianceSupplyAction`), **반란군 숙청·옥석 경매 배당**(`executeRebelPurgeAction`), **48h 동맹 원정**(`executeAllianceExpeditionAction`), **5인 결의 승급/오프라인 2부대 위탁**(`saveSwornBrotherhoodAction`), **건국(국책) 선포**(`foundAllianceNationAction`) |
 | `deploy-20270102-014` | `22fadf0b` | **MOD-15** 모듈 문서(`MOD-15`, `INDEX.md`) 및 실서버 DB 영속화 완결: **대장간(제련·5회 연속 제련·연마)** & **말 시장(상마사 1~10급 상마·명마 번식·재료 동전 보충)** 클라이언트 목 제거 → Supabase `buildings_json.forge_and_stable` 실서버 영속화(`cheonha-mod15.actions.ts`, `cheonha-forge-and-stable-policy.ts`) |
 | `deploy-20270102-016` | `19d2f1de` | **MOD-16** 모듈 문서(`MOD-16`, `INDEX.md`) 및 실서버 DB 영속화 완결: **무장 1~5홍성 돌파**(`breakthroughGeneralAction`, `vertical_game.player_generals.stars` + 자유스탯 `+10`/성 · 피해 `±2%`/성), **역사 인연 12종 실시간 보유 판정**, **공식 선공 70차 확정 선행 지표**(`GeneralBreakthroughAndBondsSection.tsx` → `GeneralTrainingPanel.tsx`) |
-| `deploy-20270102-017` | `pending` | **MOD-17** 모듈 문서(`MOD-17`, `INDEX.md`) 및 실서버 DB 영속화 완결: **내성 6대 건물 실시간 건설 큐**(`saveLiveCastleUpgradeAction`) & **월드맵 NPC 성채 공성 대영·선전포고**(`saveWorldSiegeCampAction`) `localStorage` 단독 의존 제거 → Supabase `buildings_json.(live_castle_upgrade, siege_camps)` 실서버 영속화 |
+| `deploy-20270102-018` | `7ec818b3` | **MOD-17** 모듈 문서(`MOD-17`, `INDEX.md`) 및 실서버 DB 영속화 완결: **내성 6대 건물 실시간 건설 큐**(`saveLiveCastleUpgradeAction`) & **월드맵 NPC 성채 공성 대영·선전포고**(`saveWorldSiegeCampAction`) `localStorage` 단독 의존 제거 → Supabase `buildings_json.(live_castle_upgrade, siege_camps)` 실서버 영속화 |
+| `deploy-20270102-019` | `pending` | **MOD-18** 모듈 문서(`MOD-18`, `INDEX.md`) 및 실서버 DB 영속화 완결: **연무대회 3전 2선승(일 5회)·금낭 3종·예측 주화 정산**(`runYanwuBo3MatchAction`, `placeYanwuPredictionAction`) & **공적(전공) 상점 8종 주간 한도·실제 자원/대장간 재료 지급**(`buyMeritShopItemAction`) 클라이언트 목 제거 → Supabase DB 영속화 |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 
