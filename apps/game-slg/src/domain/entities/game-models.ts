@@ -177,6 +177,33 @@ export interface PlayerEntity {
   readonly professionServerState?: PlayerProfessionServerState | null;
   /** MOD-11: 동맹 일일 봉록 · 성지 점령 보상 수령 DB 영속 상태 (buildings_json.alliance_benefits) */
   readonly allianceBenefits?: PlayerAllianceBenefitsState | null;
+  /** MOD-12: 주성 이전(부지 건설·천도) & 재기(36h 정돈) DB 영속 상태 (buildings_json.relocation_state) */
+  readonly relocationState?: PlayerRelocationServerState | null;
+  /** MOD-12: 6대 직업 선택 DB 영속 상태 (buildings_json.profession_id) */
+  readonly professionId?: string | null;
+  /** MOD-12: 개인 계책 5종 일일 횟수 DB 영속 상태 (buildings_json.personal_stratagems) */
+  readonly personalStratagems?: PlayerPersonalStratagemsState | null;
+}
+
+export interface PlayerRelocationServerState {
+  readonly homeCoord: { readonly q: number; readonly r: number };
+  readonly startRegionId: "BLUE_MID_HOME" | "BLUE_TOP_HOME" | "BLUE_BOT_HOME";
+  readonly activePlot: {
+    readonly q: number;
+    readonly r: number;
+    readonly startedAtMs: number;
+    readonly completesAtMs: number;
+  } | null;
+  readonly lastPlotBuiltAtMs: number | null;
+  readonly lastRelocationAtMs: number | null;
+  readonly lastResurgenceAtMs: number | null;
+  readonly reorgUntilMs: number | null;
+}
+
+export interface PlayerPersonalStratagemsState {
+  readonly dayKey: string;
+  readonly charges: Readonly<Record<string, number>>;
+  readonly chargeBoostActive?: boolean;
 }
 
 export interface PlayerAllianceBenefitsState {

@@ -48,6 +48,19 @@ import {
   claimAllianceCityRewardAction,
   claimAllianceDailyStipendAction,
 } from "@/app/actions/cheonha-mod11.actions";
+import {
+  cancelRelocationPlotAction,
+  executeCastleRelocationAction,
+  executeCastleResurgenceAction,
+  instantFinishRelocationPlotAction,
+  selectProfessionAction,
+  startRelocationPlotAction,
+  usePersonalStratagemAction,
+} from "@/app/actions/cheonha-mod12.actions";
+import {
+  computePersonalStratagemCharges,
+  type PersonalStratagemServerState,
+} from "@/domain/services/cheonha-personal-stratagem-policy";
 import { relocateOverlappingCastleCoord } from "@/domain/services/new-player-spawn-policy";
 import {
   abortServerCommandQueueAction,
@@ -240,14 +253,8 @@ import {
   type FirstSessionStep,
 } from "./FirstSessionLoopOverlay";
 import {
-  cancelRelocationPlot,
-  completePlotImmediately,
   createInitialCastleRelocationState,
-  executeCastleRelocation,
-  executeResurgence,
   isPlotReady,
-  startRelocationPlot,
-  validatePlotSite,
   type CastleRelocationState,
   type ResurgenceMode,
   type StartRegionId,
@@ -318,7 +325,6 @@ const WorldAtlasModal = dynamic(
   { ssr: false }
 );
 import {
-  getProfessionById,
   type PersonalStratagemId,
   type SlgProfessionId,
 } from "@/domain/services/pioneering-rules";
@@ -858,29 +864,51 @@ export function GameViewportClient({
     ReadonlyArray<ActiveTerrainTacticState>
   >([]);
   const [professionId, setProfessionId] = useState<SlgProfessionId | null>(() => {
-    if (typeof window === "undefined") return null;
-    const saved = window.localStorage.getItem("slg-profession-v1");
+    const serverProf = initialSnapshot.myPlayer?.professionId;
     if (
-      saved === "LOGISTICS" ||
-      saved === "VANGUARD" ||
-      saved === "STRATEGIST" ||
-      saved === "ENGINEER" ||
-      saved === "HEALER" ||
-      saved === "RANGER"
+      serverProf === "LOGISTICS" ||
+      serverProf === "VANGUARD" ||
+      serverProf === "STRATEGIST" ||
+      serverProf === "ENGINEER" ||
+      serverProf === "HEALER" ||
+      serverProf === "RANGER"
     ) {
-      return saved;
+      return serverProf;
     }
     return null;
   });
   const [fieldSkillCooldowns, setFieldSkillCooldowns] = useState<Readonly<Record<string, number>>>({});
-  const [stratagemCharges, setStratagemCharges] = useState<Record<PersonalStratagemId, number>>({
-    SPY: 3,
-    CHARGE: 2,
-    RAPID_RECRUIT: 2,
-    HARVEST: 2,
-    REINFORCE: 2,
-  });
-  const [chargeBoostActive, setChargeBoostActive] = useState(false);
+  const [stratagemCharges, setStratagemCharges] = useState<Record<PersonalStratagemId, number>>(() => ({
+    ...computePersonalStratagemCharges({
+      stored: (initialSnapshot.myPlayer?.personalStratagems ?? null) as Partial<PersonalStratagemServerState> | null,
+      todayKey: new Date().toISOString().slice(0, 10),
+    }),
+  }));
+  const [chargeBoostActive, setChargeBoostActive] = useState<boolean>(() =>
+    Boolean(initialSnapshot.myPlayer?.personalStratagems?.chargeBoostActive)
+  );
+  useEffect(() => {
+    const mp = snapshot.myPlayer;
+    if (!mp) return;
+    if (
+      mp.professionId === "LOGISTICS" ||
+      mp.professionId === "VANGUARD" ||
+      mp.professionId === "STRATEGIST" ||
+      mp.professionId === "ENGINEER" ||
+      mp.professionId === "HEALER" ||
+      mp.professionId === "RANGER"
+    ) {
+      setProfessionId(mp.professionId);
+    }
+    const hydratedCharges = computePersonalStratagemCharges({
+      stored: (mp.personalStratagems ?? null) as Partial<PersonalStratagemServerState> | null,
+      todayKey: new Date().toISOString().slice(0, 10),
+    });
+    setStratagemCharges({ ...hydratedCharges });
+    if (typeof mp.personalStratagems?.chargeBoostActive === "boolean") {
+      setChargeBoostActive(mp.personalStratagems.chargeBoostActive);
+    }
+  }, [snapshot.myPlayer?.professionId, snapshot.myPlayer?.personalStratagems]);
   const [tacticalStructures, setTacticalStructures] = useState<ReadonlyArray<TacticalStructureEntity>>(() =>
     buildSurroundingTacticalStructures(
       initialSnapshot.myPlayer?.homeQ ?? CHEONHA_MY_HOME_COORD.q,
@@ -1381,127 +1409,89 @@ export function GameViewportClient({
     }
   }, [snapshot.myPlayer?.id, snapshot.tiles, soloEnemyTileKeys]);
 
+  /** MOD-12: 6대 직업 선택 실서버 DB 영속화 */
   const handleSelectProfession = (nextId: SlgProfessionId) => {
-    setProfessionId(nextId);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem("slg-profession-v1", nextId);
-    }
-    const prof = getProfessionById(nextId);
-    if (prof) {
-      showToast("ok", `${prof.icon} 직업 [${prof.name}] 선택 완료! (${prof.roleTag})`);
-    }
+    startTransition(async () => {
+      const res = await selectProfessionAction({ professionId: nextId });
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(res.data.snapshot);
+      setProfessionId(nextId);
+      showToast("ok", res.data.note);
+    });
   };
 
+  /** MOD-12: 개인 계책 5종 실서버 DB 영속 실행 */
   const handleUseStratagem = (id: PersonalStratagemId) => {
     const left = stratagemCharges[id] ?? 0;
     if (left <= 0) {
       showToast("err", "오늘 해당 개인 계책 사용 횟수를 모두 소진했습니다.");
       return;
     }
-    const prof = getProfessionById(professionId);
-    setStratagemCharges((prev) => ({ ...prev, [id]: Math.max(0, (prev[id] ?? 0) - 1) }));
-    setServerHeatScore((prev) => prev + 350_000);
-
-    if (id === "HARVEST") {
-      const gain = prof?.id === "LOGISTICS" ? 1500 : 1200;
-      setSnapshot((prev) => {
-        if (!prev.myPlayer) return prev;
-        return {
-          ...prev,
-          myPlayer: {
-            ...prev.myPlayer,
-            resources: {
-              ...prev.myPlayer.resources,
-              food: prev.myPlayer.resources.food + gain,
-              wood: prev.myPlayer.resources.wood + gain,
-              iron: prev.myPlayer.resources.iron + gain,
-              stone: prev.myPlayer.resources.stone + gain,
-            },
-          },
-        };
-      });
-      soundEngine.playFanfare(false);
-      showToast("ok", `🌾 풍작 발동! 4자원 각 +${gain.toLocaleString()} 즉시 획득`);
-      return;
-    }
-    if (id === "RAPID_RECRUIT") {
-      const gain = prof?.id === "VANGUARD" ? 1875 : 1500;
-      setSnapshot((prev) => {
-        if (!prev.myPlayer) return prev;
-        return {
-          ...prev,
-          myPlayer: {
-            ...prev.myPlayer,
-            reserveTroops: prev.myPlayer.reserveTroops + gain,
-          },
-        };
-      });
-      soundEngine.playWarDrum();
-      showToast("ok", `🪖 긴급 징병 발동! 예비병 +${gain.toLocaleString()} 즉시 충원`);
-      return;
-    }
-    if (id === "REINFORCE") {
-      const gain = prof?.id === "HEALER" ? 650 : 500;
-      setSnapshot((prev) => {
-        if (prev.mySquads.length === 0) return prev;
-        const nextSquads = prev.mySquads.map((sq, idx) =>
-          idx === 0 ? { ...sq, troopsCount: Math.min(sq.maxTroops, sq.troopsCount + gain) } : sq
-        );
-        return { ...prev, mySquads: nextSquads };
-      });
-      soundEngine.playFanfare(false);
-      showToast("ok", `🛡️ 모병 발동! 제1부대 병력 +${gain.toLocaleString()} 즉시 보충`);
-      return;
-    }
-    if (id === "CHARGE") {
-      setChargeBoostActive(true);
-      soundEngine.playWarDrum();
-      showToast("ok", `⚡ 돌진 발동! 다음 출진/점령 행군 속도 +${prof?.id === "RANGER" ? 55 : 40}% 가속`);
-      return;
-    }
-    if (id === "SPY") {
-      const homeQ = snapshot.myPlayer?.homeQ ?? 60;
-      const homeR = snapshot.myPlayer?.homeR ?? 60;
-      const targets = selectedCoord
-        ? [selectedCoord]
-        : [
-            { q: Math.min(119, homeQ + 2), r: homeR },
-            { q: homeQ, r: Math.min(119, homeR + 2) },
-            { q: Math.max(0, homeQ - 2), r: Math.min(119, homeR + 1) },
-          ];
-      const nowIso = new Date().toISOString();
-      const added: Record<string, ReturnType<typeof generateDeterministicGarrisonInfo> & { scoutedAt: string }> = {};
-      const summaries: string[] = [];
-      for (const pt of targets) {
-        const tile = threeLaneStreamedTiles.find((t) => t.q === pt.q && t.r === pt.r) ?? {
-          seasonId: snapshot.season.id,
-          q: pt.q,
-          r: pt.r,
-          terrain: "PLAIN" as const,
-          resourceType: null,
-          resourceLevel: 2,
-          ownerPlayerId: null,
-          ownerAllianceId: null,
-          cityId: null,
-          garrisonPower: 600,
-        };
-        const info = generateDeterministicGarrisonInfo({ seasonId: snapshot.season.id, tile });
-        added[`${pt.q},${pt.r}`] = { ...info, scoutedAt: nowIso };
-        summaries.push(`(${pt.q},${pt.r}) ${TROOP_LABELS[info.counterTroop]}유리`);
+    startTransition(async () => {
+      const res = await usePersonalStratagemAction({ stratagemId: id });
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
       }
-      setSnapshot((prev) => {
-        if (!prev.myPlayer) return prev;
-        return {
-          ...prev,
-          myPlayer: {
-            ...prev.myPlayer,
-            scoutedTiles: { ...(prev.myPlayer.scoutedTiles ?? {}), ...added },
-          },
-        };
-      });
-      soundEngine.playClick();
-      showToast("ok", `🕵️ 첩자 무료 정찰 완료! ${summaries.join(" · ")}`);
-    }
+      setServerHeatScore((prev) => prev + 350_000);
+      if (res.data.activateChargeBoost) {
+        setChargeBoostActive(true);
+      }
+      if (id === "SPY") {
+        const homeQ = res.data.snapshot.myPlayer?.homeQ ?? 60;
+        const homeR = res.data.snapshot.myPlayer?.homeR ?? 60;
+        const targets = selectedCoord
+          ? [selectedCoord]
+          : [
+              { q: Math.min(119, homeQ + 2), r: homeR },
+              { q: homeQ, r: Math.min(119, homeR + 2) },
+              { q: Math.max(0, homeQ - 2), r: Math.min(119, homeR + 1) },
+            ];
+        const nowIso = new Date().toISOString();
+        const added: Record<string, ReturnType<typeof generateDeterministicGarrisonInfo> & { scoutedAt: string }> = {};
+        const summaries: string[] = [];
+        for (const pt of targets) {
+          const tile = threeLaneStreamedTiles.find((t) => t.q === pt.q && t.r === pt.r) ?? {
+            seasonId: res.data.snapshot.season.id,
+            q: pt.q,
+            r: pt.r,
+            terrain: "PLAIN" as const,
+            resourceType: null,
+            resourceLevel: 2,
+            ownerPlayerId: null,
+            ownerAllianceId: null,
+            cityId: null,
+            garrisonPower: 600,
+          };
+          const info = generateDeterministicGarrisonInfo({ seasonId: res.data.snapshot.season.id, tile });
+          added[`${pt.q},${pt.r}`] = { ...info, scoutedAt: nowIso };
+          summaries.push(`(${pt.q},${pt.r}) ${TROOP_LABELS[info.counterTroop]}유리`);
+        }
+        const mergedSnapshot: WorldSnapshotDto = res.data.snapshot.myPlayer
+          ? {
+              ...res.data.snapshot,
+              myPlayer: {
+                ...res.data.snapshot.myPlayer,
+                scoutedTiles: { ...(res.data.snapshot.myPlayer.scoutedTiles ?? {}), ...added },
+              },
+            }
+          : res.data.snapshot;
+        setSnapshot(mergedSnapshot);
+        soundEngine.playClick();
+        showToast("ok", `🕵️ 첩자 무료 정찰 완료! ${summaries.join(" · ")}`);
+        return;
+      }
+      setSnapshot(res.data.snapshot);
+      if (id === "RAPID_RECRUIT" || id === "CHARGE") {
+        soundEngine.playWarDrum();
+      } else {
+        soundEngine.playFanfare(false);
+      }
+      showToast("ok", res.data.note);
+    });
   };
 
   /** Sprint 32 감부 편의성: 원클릭 전 부대 일괄 보충 (一键补兵) */
@@ -2513,13 +2503,13 @@ export function GameViewportClient({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const mp = snapshot.myPlayer;
-    // MOD-03 서버 권위 SSOT: 실서버 유저는 하드코딩 기본값(24,84)이나 구 localStorage가 아닌 DB homeQ/homeR에 강제 동기화
+    // MOD-12 서버 권위 SSOT: 실서버 유저는 DB homeQ/homeR 및 buildings_json.relocation_state에 강제 동기화
     if (mp && !mp.id.startsWith("guest-")) {
       const serverHome = { q: mp.homeQ, r: mp.homeR };
-      setRelocationState((prev) => {
-        if (prev.homeCoord.q === serverHome.q && prev.homeCoord.r === serverHome.r) return prev;
-        return { ...prev, homeCoord: serverHome };
-      });
+      const serverReloc: CastleRelocationState = mp.relocationState
+        ? { ...mp.relocationState, homeCoord: serverHome }
+        : createInitialCastleRelocationState(serverHome);
+      setRelocationState(serverReloc);
       setTacticalStructures(buildSurroundingTacticalStructures(serverHome.q, serverHome.r, 0, 120));
       return;
     }
@@ -2572,7 +2562,7 @@ export function GameViewportClient({
     } catch {
       // ignore storage read errors
     }
-  }, [relocationStorageKey, loungeSelection?.factionId, snapshot.myPlayer?.id, snapshot.myPlayer?.homeQ, snapshot.myPlayer?.homeR]);
+  }, [relocationStorageKey, loungeSelection?.factionId, snapshot.myPlayer?.id, snapshot.myPlayer?.homeQ, snapshot.myPlayer?.homeR, snapshot.myPlayer?.relocationState]);
 
   const persistRelocationState = useCallback(
     (next: CastleRelocationState) => {
@@ -2588,115 +2578,101 @@ export function GameViewportClient({
     [relocationStorageKey]
   );
 
+  /** MOD-12: 주성 이전 부지 건설 시작 (실서버 DB 영속화) */
   const handleStartRelocationPlot = useCallback(
     (q: number, r: number) => {
       if (!snapshot.myPlayer) return;
-      const nowMs = Date.now();
-      const foundTile = snapshot.tiles.find((t) => t.q === q && t.r === r) ?? {
-        q,
-        r,
-        terrain: "PLAIN" as const,
-        ownerPlayerId: null,
-      };
-      const neighborTiles = snapshot.tiles.filter((t) => {
-        const dq = t.q - q;
-        const dr = t.r - r;
-        const dist = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
-        return dist === 1;
+      startTransition(async () => {
+        const res = await startRelocationPlotAction({ q, r });
+        if (!res.ok) {
+          showToast("err", res.error);
+          return;
+        }
+        setSnapshot(res.data.snapshot);
+        setSelectedCoord({ q, r });
+        setShowFullTileDetail(false);
+        showToast("ok", res.data.note);
       });
-      const check = validatePlotSite({
-        tile: foundTile,
-        myPlayerId: snapshot.myPlayer.id,
-        state: relocationState,
-        nowMs,
-        neighborTiles,
-      });
-      if (!check.ok) {
-        showToast("err", check.reason);
-        return;
-      }
-      const next = startRelocationPlot({
-        state: relocationState,
-        q,
-        r,
-        nowMs,
-        speedMultiplier: snapshot.season.speedMultiplier,
-      });
-      persistRelocationState(next);
-      setSelectedCoord({ q, r });
-      setShowFullTileDetail(false);
-      showToast("ok", `(${q}, ${r})에 주성 이전 부지 건설을 시작했습니다. (30분 소요)`);
     },
-    [snapshot.myPlayer, snapshot.tiles, snapshot.season.id, snapshot.season.speedMultiplier, relocationState, persistRelocationState, showToast]
+    [snapshot.myPlayer, showToast]
   );
 
+  /** MOD-12: 이전 부지 즉시 완공 (실서버 DB 영속화) */
   const handleInstantFinishPlot = useCallback(() => {
-    const next = completePlotImmediately(relocationState, Date.now());
-    persistRelocationState(next);
-    showToast("ok", "부지 건설이 완료되었습니다! 지금 바로 [이전]을 누를 수 있습니다.");
-  }, [relocationState, persistRelocationState, showToast]);
-
-  const handleCancelRelocationPlot = useCallback(() => {
-    const next = cancelRelocationPlot(relocationState);
-    persistRelocationState(next);
-    setSelectedCoord(null);
-    showToast("ok", "건설 중인 이전 부지를 철거했습니다.");
-  }, [relocationState, persistRelocationState, showToast]);
-
-  const handleExecuteRelocate = useCallback(() => {
-    const res = executeCastleRelocation({ state: relocationState, nowMs: Date.now() });
-    if (!res.ok) {
-      showToast("err", res.reason);
-      return;
-    }
-    persistRelocationState(res.nextState);
-    setRelocationModalTab(null);
-    setModal("NONE");
-    setSelectedCoord(null);
-    setFocusCoord({
-      q: res.destination.q,
-      r: res.destination.r,
-      centerSpan2x2: true,
-      targetZoom: 1.45,
-      nonce: Date.now(),
-    });
-    setAtHomeCastleView(true);
-    showToast("ok", `주성이 (${res.destination.q}, ${res.destination.r})로 이전되었습니다! (이전 쿨타임 24시간)`);
-  }, [relocationState, persistRelocationState, showToast]);
-
-  const handleExecuteResurgence = useCallback(
-    (mode: ResurgenceMode, targetRegionId?: StartRegionId) => {
-      const res = executeResurgence({
-        state: relocationState,
-        mode,
-        hasAlliance: Boolean(snapshot.myPlayer?.allianceId),
-        targetRegionId,
-        nowMs: Date.now(),
-      });
+    startTransition(async () => {
+      const res = await instantFinishRelocationPlotAction();
       if (!res.ok) {
-        showToast("err", res.reason);
+        showToast("err", res.error);
         return;
       }
-      persistRelocationState(res.nextState);
+      setSnapshot(res.data.snapshot);
+      showToast("ok", res.data.note);
+    });
+  }, [showToast]);
+
+  /** MOD-12: 이전 부지 철거 (실서버 DB 영속화) */
+  const handleCancelRelocationPlot = useCallback(() => {
+    startTransition(async () => {
+      const res = await cancelRelocationPlotAction();
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(res.data.snapshot);
+      setSelectedCoord(null);
+      showToast("ok", res.data.note);
+    });
+  }, [showToast]);
+
+  /** MOD-12: 완공된 부지로 주성 천도 (실서버 DB home_q/home_r 영속화) */
+  const handleExecuteRelocate = useCallback(() => {
+    startTransition(async () => {
+      const res = await executeCastleRelocationAction();
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(res.data.snapshot);
       setRelocationModalTab(null);
       setModal("NONE");
       setSelectedCoord(null);
       setFocusCoord({
-        q: res.destination.q,
-        r: res.destination.r,
+        q: res.data.destination.q,
+        r: res.data.destination.r,
         centerSpan2x2: true,
         targetZoom: 1.45,
         nonce: Date.now(),
       });
       setAtHomeCastleView(true);
-      showToast(
-        "ok",
-        res.enteredReorg
-          ? `${res.regionName} (${res.destination.q}, ${res.destination.r})로 재기 완료! 36시간 정돈 상태에 진입했습니다.`
-          : `${res.regionName} (${res.destination.q}, ${res.destination.r})로 본 지역 재기를 완료했습니다!`
-      );
+      showToast("ok", res.data.note);
+    });
+  }, [showToast]);
+
+  /** MOD-12: 주성 재기(본 지역/지역 선택 + 36h 정돈) 실서버 DB 영속화 */
+  const handleExecuteResurgence = useCallback(
+    (mode: ResurgenceMode, targetRegionId?: StartRegionId) => {
+      startTransition(async () => {
+        const res = await executeCastleResurgenceAction({ mode, targetRegionId });
+        if (!res.ok) {
+          showToast("err", res.error);
+          return;
+        }
+        setSnapshot(res.data.snapshot);
+        setRelocationModalTab(null);
+        setModal("NONE");
+        setSelectedCoord(null);
+        setFocusCoord({
+          q: res.data.destination.q,
+          r: res.data.destination.r,
+          centerSpan2x2: true,
+          targetZoom: 1.45,
+          nonce: Date.now(),
+        });
+        setAtHomeCastleView(true);
+        showToast("ok", res.data.note);
+      });
     },
-    [relocationState, snapshot.myPlayer?.allianceId, persistRelocationState, showToast]
+    [showToast]
   );
 
   const threeLaneWorldPlayers = useMemo(() => {

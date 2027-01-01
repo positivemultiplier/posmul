@@ -190,6 +190,21 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).alliance_benefits === "object" && (b as Record<string, unknown>).alliance_benefits !== null
         ? ((b as Record<string, unknown>).alliance_benefits as PlayerEntity["allianceBenefits"])
         : null,
+    relocationState:
+      b && typeof (b as Record<string, unknown>).relocation_state === "object" && (b as Record<string, unknown>).relocation_state !== null
+        ? ({
+            ...((b as Record<string, unknown>).relocation_state as NonNullable<PlayerEntity["relocationState"]>),
+            homeCoord: { q: row.home_q, r: row.home_r },
+          } as PlayerEntity["relocationState"])
+        : null,
+    professionId:
+      b && typeof (b as Record<string, unknown>).profession_id === "string"
+        ? ((b as Record<string, unknown>).profession_id as string)
+        : null,
+    personalStratagems:
+      b && typeof (b as Record<string, unknown>).personal_stratagems === "object" && (b as Record<string, unknown>).personal_stratagems !== null
+        ? ((b as Record<string, unknown>).personal_stratagems as PlayerEntity["personalStratagems"])
+        : null,
   };
 }
 
