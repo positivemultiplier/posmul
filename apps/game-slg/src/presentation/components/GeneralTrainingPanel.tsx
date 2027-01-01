@@ -21,6 +21,7 @@ import {
 import { soundEngine } from "../assets/sound-engine";
 import { EQUIPMENT_SLOT_META, formatEquipmentStats } from "./EquipmentSlotBadges";
 import { GeneralBingfaSection } from "./GeneralBingfaSection";
+import { GeneralBreakthroughAndBondsSection } from "./GeneralBreakthroughAndBondsSection";
 import { GeneralTacticSlotsCard } from "./GeneralTacticSlotsCard";
 import { GeneralTrainingHeaderAndStats } from "./GeneralTrainingHeaderAndStats";
 import { TacticsHeroCard } from "./TacticsHeroCard";
@@ -442,6 +443,16 @@ export function GeneralTrainingPanel({
             goldBalance={player.resources.gold}
             isPending={isPending}
             onResearchBingfa={onResearchBingfa}
+          />
+
+          {/* MOD-16: 무장 1~5홍성 돌파(실서버 DB) · 역사 인연 12종 보유 판정 · 공식 선공(70차 확정선행) */}
+          <GeneralBreakthroughAndBondsSection
+            current={current}
+            allGenerals={generals}
+            equipSpeedBonus={equipBonus.speedBonus}
+            goldBalance={player.resources.gold}
+            tacticPointsBalance={player.tacticPoints}
+            isPending={isPending}
           />
 
           {/* 보물 3슬롯 (무기 · 명마 · 병서) 실전 장착 */}
