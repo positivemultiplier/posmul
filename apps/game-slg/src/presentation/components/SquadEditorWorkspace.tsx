@@ -37,6 +37,7 @@ import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type"
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
 import { OfficialDeckPresetModal } from "./OfficialDeckPresetModal";
+import { SquadAdvancedTroopServerPanel } from "./SquadAdvancedTroopServerPanel";
 import { SquadFormationModal } from "./SquadFormationModal";
 import { SquadGeneralPickerTray } from "./SquadGeneralPickerTray";
 import { SquadOverviewSwapModal } from "./SquadOverviewSwapModal";
@@ -840,6 +841,15 @@ export function SquadEditorWorkspace({
                 ))}
               </div>
             </div>
+            {current && (
+              <SquadAdvancedTroopServerPanel
+                player={player}
+                squadId={current.id}
+                troopType={troopType}
+                slotGenerals={slotGenerals}
+                disabled={isLocked || isPending}
+              />
+            )}
           </div>
 
           {/* 원형 황금 시너지 엠블럼 2종 (클릭 시 조합 보너스 팝업) */}

@@ -68,7 +68,8 @@
 | `deploy-20270102-016` | `19d2f1de` | **MOD-16** 모듈 문서(`MOD-16`, `INDEX.md`) 및 실서버 DB 영속화 완결: **무장 1~5홍성 돌파**(`breakthroughGeneralAction`, `vertical_game.player_generals.stars` + 자유스탯 `+10`/성 · 피해 `±2%`/성), **역사 인연 12종 실시간 보유 판정**, **공식 선공 70차 확정 선행 지표**(`GeneralBreakthroughAndBondsSection.tsx` → `GeneralTrainingPanel.tsx`) |
 | `deploy-20270102-018` | `7ec818b3` | **MOD-17** 모듈 문서(`MOD-17`, `INDEX.md`) 및 실서버 DB 영속화 완결: **내성 6대 건물 실시간 건설 큐**(`saveLiveCastleUpgradeAction`) & **월드맵 NPC 성채 공성 대영·선전포고**(`saveWorldSiegeCampAction`) `localStorage` 단독 의존 제거 → Supabase `buildings_json.(live_castle_upgrade, siege_camps)` 실서버 영속화 |
 | `deploy-20270102-019` | `a2a6efb8` | **MOD-18** 모듈 문서(`MOD-18`, `INDEX.md`) 및 실서버 DB 영속화 완결: **연무대회 3전 2선승(일 5회)·금낭 3종·예측 주화 정산**(`runYanwuBo3MatchAction`, `placeYanwuPredictionAction`) & **공적(전공) 상점 8종 주간 한도·실제 자원/대장간 재료 지급**(`buyMeritShopItemAction`) 클라이언트 목 제거 → Supabase DB 영속화 |
-| `deploy-20270102-020` | `pending` | **MOD-19** 모듈 문서(`MOD-19`, `INDEX.md`) 및 실서버 DB 영속화 완결: **사창점병 1~10장 최초 클리어 보상**(`attemptBattleDrillStageAction`), **군략대 6종 전략 카드 쿨타임 발동**(`activateStrategyBoardCardAction`), **연의 역사 사건 4종 보상 수령**(`claimRomanceEventAction`) 클라이언트 목 제거 → Supabase `buildings_json.drill_strategy_romance` 영속화 |
+| `deploy-20270102-020` | `1853b23d` | **MOD-19** 모듈 문서(`MOD-19`, `INDEX.md`) 및 실서버 DB 영속화 완결: **사창점병 1~10장 최초 클리어 보상**(`attemptBattleDrillStageAction`), **군략대 6종 전략 카드 쿨타임 발동**(`activateStrategyBoardCardAction`), **연의 역사 사건 4종 보상 수령**(`claimRomanceEventAction`) 클라이언트 목 제거 → Supabase `buildings_json.drill_strategy_romance` 영속화 |
+| `deploy-20270102-021` | `pending` | **MOD-20** 모듈 문서(`MOD-20`, `INDEX.md`) 및 실서버 DB 영속화 완결: **S2 8대 고급 병종 진급(Lv.35·동전5만)**(`promoteSquadAdvancedTroopAction`) & **병종 정통 장착(전용 1종+일반 5종 · Lv.40·동전3만)**(`equipSquadTroopMasteryAction`) → Supabase `buildings_json.advanced_troops_by_squad` 실서버 영속화 (`SquadAdvancedTroopServerPanel.tsx` → `SquadEditorWorkspace.tsx`) |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 

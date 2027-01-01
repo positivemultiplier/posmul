@@ -251,6 +251,17 @@ export interface PlayerEntity {
     readonly strategyCooldownUntilById: Readonly<Record<string, number>>;
     readonly claimedRomanceIds: ReadonlyArray<string>;
   } | null;
+  /** MOD-20: S2 8대 고급 병종 진급 & 병종 정통 부대별 DB 영속 상태 (buildings_json.advanced_troops_by_squad) */
+  readonly advancedTroopsBySquad?: Readonly<
+    Record<
+      string,
+      {
+        readonly advancedTroopId: string;
+        readonly masteryName: string | null;
+        readonly promotedAtMs: number;
+      }
+    >
+  > | null;
 }
 
 export interface PlayerRelocationServerState {
