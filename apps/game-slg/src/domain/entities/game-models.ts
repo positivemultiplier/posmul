@@ -223,6 +223,16 @@ export interface PlayerEntity {
     readonly masterLevel: number;
     readonly rollCount: number;
   } | null;
+  /** MOD-17: 내성 6대 건물 실시간 건설 큐 (buildings_json.live_castle_upgrade) */
+  readonly liveCastleUpgrade?: {
+    readonly buildingKey: string;
+    readonly fromLevel: number;
+    readonly targetLevel: number;
+    readonly startedAtMs: number;
+    readonly endsAtMs: number;
+  } | null;
+  /** MOD-17: 월드맵 NPC 성채 공성 대영 · 선전포고 영속 상태 (buildings_json.siege_camps) */
+  readonly siegeCamps?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface PlayerRelocationServerState {

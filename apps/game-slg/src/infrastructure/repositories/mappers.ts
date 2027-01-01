@@ -221,6 +221,14 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).forge_and_stable === "object" && (b as Record<string, unknown>).forge_and_stable !== null
         ? ((b as Record<string, unknown>).forge_and_stable as PlayerEntity["forgeAndStable"])
         : null,
+    liveCastleUpgrade:
+      b && typeof (b as Record<string, unknown>).live_castle_upgrade === "object" && (b as Record<string, unknown>).live_castle_upgrade !== null
+        ? ((b as Record<string, unknown>).live_castle_upgrade as PlayerEntity["liveCastleUpgrade"])
+        : null,
+    siegeCamps:
+      b && typeof (b as Record<string, unknown>).siege_camps === "object" && (b as Record<string, unknown>).siege_camps !== null
+        ? ((b as Record<string, unknown>).siege_camps as PlayerEntity["siegeCamps"])
+        : null,
   };
 }
 

@@ -49,6 +49,14 @@ import {
   claimAllianceDailyStipendAction,
 } from "@/app/actions/cheonha-mod11.actions";
 import {
+  saveLiveCastleUpgradeAction,
+  saveWorldSiegeCampAction,
+} from "@/app/actions/cheonha-mod17.actions";
+import {
+  hydrateLiveCastleUpgrade,
+  hydrateWorldSiegeCamps,
+} from "@/domain/services/cheonha-queue-and-siege-camp-policy";
+import {
   cancelRelocationPlotAction,
   executeCastleRelocationAction,
   executeCastleResurgenceAction,
@@ -787,17 +795,20 @@ export function GameViewportClient({
 
   useEffect(() => {
     if (!snapshot.myPlayer?.id) return;
+    const fromServer = hydrateLiveCastleUpgrade(snapshot.myPlayer.liveCastleUpgrade);
+    if (fromServer) {
+      setLiveCastleUpgrade(fromServer);
+      return;
+    }
     try {
       const raw = window.localStorage.getItem(liveCastleUpgStorageKey);
       if (!raw) return;
-      const parsed = JSON.parse(raw) as ActiveCastleUpgrade | null;
-      if (parsed && typeof parsed.buildingKey === "string" && typeof parsed.endsAtMs === "number") {
-        setLiveCastleUpgrade(parsed);
-      }
+      const parsed = hydrateLiveCastleUpgrade(JSON.parse(raw));
+      if (parsed) setLiveCastleUpgrade(parsed);
     } catch {
       // ignore
     }
-  }, [liveCastleUpgStorageKey, snapshot.myPlayer?.id]);
+  }, [liveCastleUpgStorageKey, snapshot.myPlayer?.id, snapshot.myPlayer?.liveCastleUpgrade]);
 
   const persistLiveCastleUpgrade = useCallback(
     (next: ActiveCastleUpgrade | null) => {
@@ -808,6 +819,7 @@ export function GameViewportClient({
       } catch {
         // ignore
       }
+      void saveLiveCastleUpgradeAction({ upgrade: next });
     },
     [liveCastleUpgStorageKey]
   );
@@ -3208,6 +3220,8 @@ export function GameViewportClient({
   // MOD-07: 월드맵 NPC 성채 4성문 공성 부지 중심 · 공성 대영 · 선전포고 영속 상태 & 자동 결산
   const siegeCampStorageKey = `posmul_slg_world_siege_camps_${snapshot.season.id}`;
   const [siegeCampOverrides, setSiegeCampOverrides] = useState<Record<string, WorldSiegeCampState>>(() => {
+    const fromServer = hydrateWorldSiegeCamps(initialSnapshot.myPlayer?.siegeCamps, Date.now());
+    if (Object.keys(fromServer).length > 0) return fromServer;
     if (typeof window === "undefined") return {};
     try {
       const raw = window.localStorage.getItem(`posmul_slg_world_siege_camps_${initialSnapshot.season.id}`);
@@ -3218,6 +3232,14 @@ export function GameViewportClient({
       return {};
     }
   });
+
+  useEffect(() => {
+    if (!snapshot.myPlayer?.siegeCamps) return;
+    const hydrated = hydrateWorldSiegeCamps(snapshot.myPlayer.siegeCamps, Date.now());
+    if (Object.keys(hydrated).length > 0) {
+      setSiegeCampOverrides((prev) => ({ ...prev, ...hydrated }));
+    }
+  }, [snapshot.myPlayer?.siegeCamps]);
 
   const persistSiegeCampOverride = useCallback(
     (nextCamp: WorldSiegeCampState) => {
@@ -3232,6 +3254,7 @@ export function GameViewportClient({
         }
         return next;
       });
+      void saveWorldSiegeCampAction({ camp: nextCamp });
     },
     [siegeCampStorageKey]
   );
