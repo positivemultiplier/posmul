@@ -37,6 +37,13 @@ import {
   findEnemyHomeCastleAtCoord,
 } from "@/domain/services/castle-assault-policy";
 import { getCityDefenseForceSpec } from "@/domain/services/city-siege-policy";
+import { evaluateSevereInjuryAndRestStacks } from "@/domain/services/cheongyeol-combat-depth";
+import {
+  evaluateBeiguyizhanPolicy,
+  evaluateOfficialTileStaminaCost,
+} from "@/domain/services/cheonha-official-guide-policy";
+import { resolveProvinceZoneAtCoord } from "@/domain/services/s1-province-map";
+import { isNewbiePeriodActive } from "@/domain/services/squad-member-troops-policy";
 import { resolveEffectiveServerSpeedMultiplier } from "@/domain/services/runtime-mode-policy";
 import { addResourceRespectingCap } from "@/domain/services/resource-sync.service";
 import { selectNewPlayerSpawnCoord } from "@/domain/services/new-player-spawn-policy";
@@ -405,6 +412,101 @@ export class ResolvePendingEventsUseCase {
       if (!res.alreadyResolved) {
         resolvedMarches += 1;
 
+        // ★ 실서버 PvP 공식 규칙: 열세 동맹 [배구일전](손실 50% 군량 반환) & PvP 패배 휴군 스택 DB 영속화
+        const isRealPvpBattle = Boolean(
+          (enemyHomeCastle || (tile.ownerPlayerId && tile.ownerPlayerId !== march.playerId)) && atkPlayer
+        );
+        if (isRealPvpBattle && atkPlayer) {
+          const db = getGameAdminClient();
+          const extraSummaryNotes: string[] = [];
+
+          // 1) 열세 동맹 보호 계책 [배구일전]: 동맹 패업 < 150 & 시작주 교전 시 손실 병력 50% 군량 DB 반환
+          if (battle.attackerLosses > 0 && atkPlayer.allianceId) {
+            const [allCities, allAlliances, activeSeason] = await Promise.all([
+              this.worldRepo.getCitiesBySeason(seasonId),
+              this.worldRepo.getAlliancesBySeason(seasonId),
+              this.worldRepo.getActiveSeason(),
+            ]);
+            const myAlly = allAlliances.find((a) => a.id === atkPlayer.allianceId);
+            const ownedCities = allCities.filter((c) => c.ownerAllianceId === atkPlayer.allianceId);
+            const hegemonyScore =
+              ownedCities.reduce((sum, c) => sum + (c.tier === 1 ? 200 : c.tier === 2 ? 100 : 50), 0) +
+              Math.max(0, myAlly?.memberCount ?? 0) * 10;
+            const provLookup = resolveProvinceZoneAtCoord(tile.q, tile.r, activeSeason?.mapSize ?? 120);
+            const beigu = evaluateBeiguyizhanPolicy({
+              allianceHegemonyScore: hegemonyScore,
+              isInStartingProvince: provLookup.region.tier === "STARTING",
+              lostTroops: battle.attackerLosses,
+            });
+            if (beigu.isActive && beigu.refundedFood > 0) {
+              const nextFood = addResourceRespectingCap(
+                atkPlayer.resources.food,
+                beigu.refundedFood,
+                atkPlayer.storageCap
+              ).next;
+              await db
+                .schema("vertical_game")
+                .from("players")
+                .update({ food: Math.floor(nextFood) })
+                .eq("id", atkPlayer.id);
+              extraSummaryNotes.push(
+                `🔥 [배구일전] 시작주 교전 손실 50% 군량 +${beigu.refundedFood.toLocaleString()} 반환`
+              );
+            }
+          }
+
+          // 2) PvP 패배 시 휴군 스택(+3스택, 최대 20스택) & 중상 회복 시각 DB 영속화
+          if (battle.outcome === "DEFEAT") {
+            const { data: pRow } = await db
+              .schema("vertical_game")
+              .from("players")
+              .select("buildings_json")
+              .eq("id", atkPlayer.id)
+              .maybeSingle();
+            const prevBuildings =
+              pRow?.buildings_json && typeof pRow.buildings_json === "object"
+                ? (pRow.buildings_json as Record<string, unknown>)
+                : {};
+            const prevRest = (prevBuildings.pvp_rest_fatigue ?? null) as {
+              stacks?: number;
+              updatedAtMs?: number;
+            } | null;
+            const elapsedMin = prevRest?.updatedAtMs
+              ? Math.floor((now.getTime() - prevRest.updatedAtMs) / 60000)
+              : 0;
+            const decayedStacks = Math.max(0, Number(prevRest?.stacks ?? 0) - Math.floor(elapsedMin / 10));
+            const injury = evaluateSevereInjuryAndRestStacks({
+              isNewbiePeriod: isNewbiePeriodActive(atkPlayer.newbieShieldUntil),
+              isLuoyangSiegePhase: true,
+              isPvpBattle: true,
+              currentRestStacks: decayedStacks,
+            });
+            await db
+              .schema("vertical_game")
+              .from("players")
+              .update({
+                buildings_json: {
+                  ...prevBuildings,
+                  pvp_rest_fatigue: {
+                    stacks: injury.nextRestStacks,
+                    updatedAtMs: now.getTime(),
+                    injuredUntil: new Date(now.getTime() + injury.totalDurationMinutes * 60000).toISOString(),
+                  },
+                },
+              })
+              .eq("id", atkPlayer.id);
+            extraSummaryNotes.push(injury.badgeLabel);
+          }
+
+          if (extraSummaryNotes.length > 0 && res.reportId) {
+            await db
+              .schema("vertical_game")
+              .from("battle_reports")
+              .update({ summary: `${battleWithCompare.summary} | ${extraSummaryNotes.join(" · ")}` })
+              .eq("id", res.reportId);
+          }
+        }
+
         // 정통 SLG 서버 권위 상대 주성(2×2) 함락 · 낙함(포로) · 외곽 안전지대 유배 · 전리품 DB 영속화
         if (enemyHomeCastle && battle.outcome === "VICTORY") {
           const db = getGameAdminClient();
@@ -679,9 +781,21 @@ export class ResolvePendingEventsUseCase {
                 speedMultiplier: seasonSpeed * devSpeed,
               });
               const stepDurationSec = Math.max(minOutboundSec > 0 ? minOutboundSec : 0.8, rawStepSec);
-              const stepStaminaCost = chainTiming?.infiniteStamina
-                ? 0
-                : calculateLoopStaminaCost({ distanceTiles: stepDist, includeBattle: true });
+              const nextTilePreview = await this.worldRepo.getTile(seasonId, nextPt.q, nextPt.r);
+              const chainMinLv =
+                squadGenerals.length > 0 ? Math.min(...squadGenerals.map((pg) => pg.level)) : 1;
+              const isChainFreeRoadPave =
+                !nextTilePreview?.ownerPlayerId &&
+                !nextTilePreview?.cityId &&
+                evaluateOfficialTileStaminaCost({
+                  minGeneralLevel: chainMinLv,
+                  targetTileLevel: nextTilePreview?.resourceLevel ?? 1,
+                  isPvp: false,
+                }).isFreeRoadPave;
+              const stepStaminaCost =
+                chainTiming?.infiniteStamina || isChainFreeRoadPave
+                  ? 0
+                  : calculateLoopStaminaCost({ distanceTiles: stepDist, includeBattle: true });
 
               try {
                 // 다음 목표 타일 실체화 + 마지막 단계면 원래 auto_return 복원

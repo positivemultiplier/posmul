@@ -19,6 +19,7 @@ import {
   type FormationType,
 } from "@/domain/services/synergy-and-formation";
 import { canAttackCity } from "@/domain/services/city-siege-policy";
+import { evaluateOfficialTileStaminaCost } from "@/domain/services/cheonha-official-guide-policy";
 import { resolveSiegeGateForFoundationCoord } from "@/domain/services/npc-city-siege-camp.service";
 import {
   findEnemyHomeCastleAtCoord,
@@ -407,9 +408,6 @@ export class DispatchMarchUseCase {
       floorSec,
       Number((rawDurationSec / (policySpeedMult * allianceSpeedMult)).toFixed(1))
     );
-    const staminaCost = params.devInfiniteStamina
-      ? 0
-      : calculateLoopStaminaCost({ distanceTiles: effectiveDistanceTiles, includeBattle: !isMoveOnly });
     const arrivesAt = new Date(now.getTime() + durationSec * 1000).toISOString();
 
     // #11: 출진 전 단일 출처 승률·예상 손실을 서버 행군 레코드에 기록해 전보에서 비교 가능하게!
@@ -418,6 +416,21 @@ export class DispatchMarchUseCase {
     const squadGenerals = [squad.commanderPgId, squad.vice1PgId, squad.vice2PgId]
       .map((id) => (id ? pgMap.get(id) : undefined))
       .filter((pg): pg is NonNullable<typeof pg> => Boolean(pg));
+    const minSquadLevel =
+      squadGenerals.length > 0 ? Math.min(...squadGenerals.map((pg) => pg.level)) : 1;
+    const isLowLevelFreeRoadPave =
+      !isMoveOnly &&
+      !effectiveTargetTile.ownerPlayerId &&
+      !effectiveTargetTile.cityId &&
+      evaluateOfficialTileStaminaCost({
+        minGeneralLevel: minSquadLevel,
+        targetTileLevel: effectiveTargetTile.resourceLevel || 1,
+        isPvp: false,
+      }).isFreeRoadPave;
+    const staminaCost =
+      params.devInfiniteStamina || isLowLevelFreeRoadPave
+        ? 0
+        : calculateLoopStaminaCost({ distanceTiles: effectiveDistanceTiles, includeBattle: !isMoveOnly });
     const targetCity = effectiveTargetTile.cityId
       ? await this.worldRepo.getCityById(effectiveTargetTile.cityId)
       : null;

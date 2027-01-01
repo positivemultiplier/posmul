@@ -32,7 +32,7 @@ import {
 import {
   abandonTileAction, cancelAutoChainAction, configureSquadAction, createAllianceAction, developLandAction, devResetWorldAndRespawnAction, dispatchMarchAction, equipItemAction,
   getWorldSnapshotAction, healWoundedAction, joinAllianceAction, joinSeasonAction, leaveAllianceAction, recruitTroopsAction,
-  setPolicyAction, setTileRoadModeAction, upgradeBuildingAction, upgradeGeneralAction,
+  setPolicyAction, setTileRoadModeAction, swapGeneralLevelsAction, upgradeBuildingAction, upgradeGeneralAction, useStaminaRecoveryItemAction,
 } from "@/app/actions/game.actions";
 import { relocateOverlappingCastleCoord } from "@/domain/services/new-player-spawn-policy";
 import {
@@ -1595,19 +1595,35 @@ export function GameViewportClient({
     showToast("ok", `🔍 ${found.summary}`);
   };
 
-  /** Sprint 32 감부 편의성: 무장 레벨·경험치·체력 무손실 치환 (武将无损置换) */
+  /** 실서버 DB 영속 무장 레벨·경험치 치환 (공식 규칙: 레벨·경험치 교환 + 두 무장 중 낮은 체력 승계) */
   const handleSwapGeneralLevels = (sourcePgId: string, targetPgId: string) => {
-    const result = swapGeneralLevelsZeroLoss(snapshot.myGenerals, sourcePgId, targetPgId);
-    if (!result.ok) {
-      showToast("err", result.summary);
-      return;
-    }
-    setSnapshot((prev) => ({
-      ...prev,
-      myGenerals: [...result.nextGenerals],
-    }));
-    soundEngine.playFanfare(false);
-    showToast("ok", `🔄 ${result.summary}`);
+    startTransition(async () => {
+      const res = await swapGeneralLevelsAction({ sourcePgId, targetPgId });
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+      soundEngine.playFanfare(false);
+      showToast("ok", `🔄 ${res.data.note}`);
+    });
+  };
+
+  /** 실서버 DB 영속 체력 회복 아이템 사용 (닭구이 +60 / 오미자 일 3회) */
+  const handleUseStaminaItem = (
+    squadId: string,
+    itemKind: "ROAST_CHICKEN" | "OMIZA_NORMAL" | "OMIZA_FINE"
+  ) => {
+    startTransition(async () => {
+      const res = await useStaminaRecoveryItemAction({ squadId, itemKind });
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+      soundEngine.playClick();
+      showToast("ok", `🍗 ${res.data.note}`);
+    });
   };
 
   const handleCastProfessionFieldSkill = (skillId: ProfessionFieldSkillId) => {
@@ -6371,6 +6387,7 @@ export function GameViewportClient({
             });
         }}
         onSwapGeneralLevels={handleSwapGeneralLevels}
+        onUseStaminaItem={handleUseStaminaItem}
         onEquipItem={(equipmentId, pgId) => runAction(() => equipItemAction({ equipmentId, pgId }), pgId ? "장수 보물을 장착했습니다." : "장수 보물을 해제했습니다.", () => soundEngine.playFanfare(false))}
         onGachaPull={handleGachaPull}
         onFreeGachaPull={handleFreeGachaPull}

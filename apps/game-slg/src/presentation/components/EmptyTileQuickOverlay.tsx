@@ -31,6 +31,10 @@ import type {
 } from "@/domain/entities/game-models";
 import { resolveLandDevelopmentPlan } from "@/domain/services/cheongyeol-rules";
 import {
+  evaluateOfficialTileStaminaCost,
+  evaluateTileReadinessGuide,
+} from "@/domain/services/cheonha-official-guide-policy";
+import {
   resolveEffectiveDefenderPower,
   resolveTileGarrisonWaveCount,
 } from "@/domain/services/player-loop-config";
@@ -146,7 +150,6 @@ export function EmptyTileQuickOverlay({
   onCopyCoord,
   onClose,
 }: EmptyTileQuickOverlayProps) {
-  void myGenerals;
   void autoRoadStepCount;
   void hybridSupplyDistance;
   void autoRefillOnDispatch;
@@ -213,6 +216,7 @@ export function EmptyTileQuickOverlay({
 
   const [pioneerTableOpen, setPioneerTableOpen] = useState(false);
   const [showGarrisonInfo, setShowGarrisonInfo] = useState(false);
+  const [showImproveTips, setShowImproveTips] = useState(false);
   const [copied, setCopied] = useState(false);
   const [confirmAbandonKey, setConfirmAbandonKey] = useState<string | null>(null);
 
@@ -221,6 +225,7 @@ export function EmptyTileQuickOverlay({
 
   useEffect(() => {
     setShowGarrisonInfo(false);
+    setShowImproveTips(false);
     setConfirmAbandonKey(null);
   }, [tile.q, tile.r]);
 
@@ -228,6 +233,42 @@ export function EmptyTileQuickOverlay({
   const garrisonTroops = Math.round(baseGarrisonTroops * garrisonProfile.powerModifier);
   const garrisonSquads = resolveTileGarrisonWaveCount(tile, null);
   const prosperityBonus = getTileProsperityBonus(tile.resourceLevel);
+
+  const activeSquadLevels = useMemo(() => {
+    if (!activeSquad) return [];
+    const pgById = new Map(myGenerals.map((g) => [g.id, g]));
+    return [activeSquad.commanderPgId, activeSquad.vice1PgId, activeSquad.vice2PgId]
+      .map((id) => (id ? pgById.get(id)?.level : undefined))
+      .filter((lv): lv is number => typeof lv === "number");
+  }, [activeSquad, myGenerals]);
+
+  const avgSquadLevel =
+    activeSquadLevels.length > 0
+      ? Math.round(activeSquadLevels.reduce((a, b) => a + b, 0) / activeSquadLevels.length)
+      : 1;
+  const minSquadLevel =
+    activeSquadLevels.length > 0 ? Math.min(...activeSquadLevels) : 1;
+
+  const readinessGuide = useMemo(
+    () =>
+      evaluateTileReadinessGuide({
+        targetTileLevel: tile.resourceLevel || 1,
+        squadAvgLevel: avgSquadLevel,
+        squadTroops: activeSquad?.troopsCount ?? 0,
+        defenderTroops: garrisonTroops,
+      }),
+    [tile.resourceLevel, avgSquadLevel, activeSquad?.troopsCount, garrisonTroops]
+  );
+
+  const staminaCostEval = useMemo(
+    () =>
+      evaluateOfficialTileStaminaCost({
+        minGeneralLevel: minSquadLevel,
+        targetTileLevel: tile.resourceLevel || 1,
+        isPvp: isEnemyOwnedTile || isEnemyHome,
+      }),
+    [minSquadLevel, tile.resourceLevel, isEnemyOwnedTile, isEnemyHome]
+  );
 
   const baseTitleLabel =
     tile.terrain === "PLAIN" && tile.resourceLevel <= 3
@@ -437,6 +478,66 @@ export function EmptyTileQuickOverlay({
                     <span className="font-mono">
                       {String(protMin).padStart(2, "0")}:{String(protSec).padStart(2, "0")}
                     </span>
+                  </div>
+                )}
+
+                {!isMyOwnedTile && !isAllyTile && (
+                  <div className="flex flex-wrap items-center justify-between gap-1 rounded-[2px] border border-slate-700/75 bg-[#111722]/90 px-2 py-1 text-[10px]">
+                    <span className="font-bold text-[#DFC186]">
+                      권장 Lv.{readinessGuide.recommendedLevel}
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-px font-black ${
+                        staminaCostEval.isFreeRoadPave
+                          ? "bg-emerald-950/90 text-emerald-200"
+                          : staminaCostEval.staminaCost === 10
+                            ? "bg-sky-950/90 text-sky-200"
+                            : "bg-slate-800/90 text-slate-200"
+                      }`}
+                    >
+                      {staminaCostEval.badgeLabel}
+                    </span>
+                  </div>
+                )}
+
+                {!isMyOwnedTile && !isAllyTile && readinessGuide.isTooStrong && (
+                  <div className="space-y-1 rounded-[2px] border border-rose-500/60 bg-rose-950/45 px-2 py-1.5 text-[10px]">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-black text-rose-200">
+                        ⚠️ {readinessGuide.warningTitle}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setShowImproveTips((v) => !v);
+                        }}
+                        className="rounded border border-rose-400/60 bg-rose-900/70 px-1.5 py-0.5 text-[9.5px] font-black text-rose-100 hover:bg-rose-800"
+                      >
+                        {showImproveTips ? "닫기" : "향상 방법"}
+                      </button>
+                    </div>
+                    {showImproveTips && (
+                      <div className="space-y-1 border-t border-rose-500/30 pt-1 text-[9.5px] text-rose-100/90">
+                        {readinessGuide.improvementActions.slice(0, 3).map((act) => (
+                          <p key={act.id}>
+                            <strong className="text-amber-200">· {act.label}:</strong> {act.detail}
+                          </p>
+                        ))}
+                        {onOpenMySquad && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playClick();
+                              onOpenMySquad();
+                            }}
+                            className="mt-1 w-full rounded border border-amber-400/60 bg-amber-950/80 py-1 text-[10px] font-black text-amber-100 hover:bg-amber-900"
+                          >
+                            부대 편성 · 장수 육성 바로가기
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 

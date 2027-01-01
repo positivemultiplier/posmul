@@ -9,6 +9,14 @@ import {
 } from "@/domain/services/cheongyeol-rules";
 import { validateTileRoadToggle } from "@/domain/services/runtime-mode-policy";
 import {
+  evaluateGeneralLevelSwap,
+  evaluateStaminaRecoveryItem,
+  evaluateTacticResetRefund,
+  getOfficialMaxStamina,
+  type StaminaRecoveryItemKind,
+} from "@/domain/services/cheonha-official-guide-policy";
+import { isNewbiePeriodActive } from "@/domain/services/squad-member-troops-policy";
+import {
   buildProceduralHexTileSeed,
   CHEONHA_FACTION_SPAWN_COORDS,
   CHEONHA_MAP_SIZE,
@@ -970,6 +978,253 @@ export async function cancelAutoChainAction(marchId: string): Promise<ActionResu
     }
 
     return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+/**
+ * 실서버 DB 영속 무장 레벨·경험치 치환 (공식 규칙: 레벨/경험치 교환 + 두 무장 중 낮은 체력 승계)
+ */
+export async function swapGeneralLevelsAction(input: {
+  readonly sourcePgId: string;
+  readonly targetPgId: string;
+}): Promise<ActionResult<{ readonly snapshot: WorldSnapshotDto; readonly note: string }>> {
+  try {
+    const parsed = z
+      .object({
+        sourcePgId: z.string().uuid(),
+        targetPgId: z.string().uuid(),
+      })
+      .safeParse(input);
+    if (!parsed.success || parsed.data.sourcePgId === parsed.data.targetPgId) {
+      return { ok: false, error: "서로 다른 두 무장을 선택하세요." };
+    }
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    const currentSnap = await container.getWorldSnapshot.execute(actor.userId);
+    const player = currentSnap.myPlayer;
+    if (!player) return { ok: false, error: "시즌에 참여한 군주 정보를 찾을 수 없습니다." };
+
+    const db = getGameAdminClient();
+    const { data: rows, error: loadErr } = await db
+      .schema("vertical_game")
+      .from("player_generals")
+      .select("id, player_id, level, exp, stamina")
+      .in("id", [parsed.data.sourcePgId, parsed.data.targetPgId])
+      .eq("player_id", player.id);
+    if (loadErr || !rows || rows.length !== 2) {
+      return { ok: false, error: "치환할 보유 무장 2명을 찾을 수 없습니다." };
+    }
+    const rowA = rows.find((r) => r.id === parsed.data.sourcePgId)!;
+    const rowB = rows.find((r) => r.id === parsed.data.targetPgId)!;
+
+    const isNewbie = isNewbiePeriodActive(player.newbieShieldUntil);
+    const swapped = evaluateGeneralLevelSwap({
+      generalA: {
+        level: Number(rowA.level ?? 1),
+        exp: Number(rowA.exp ?? 0),
+        stamina: Number(rowA.stamina ?? 100),
+      },
+      generalB: {
+        level: Number(rowB.level ?? 1),
+        exp: Number(rowB.exp ?? 0),
+        stamina: Number(rowB.stamina ?? 100),
+      },
+      isNewbiePeriod: isNewbie,
+    });
+
+    if (swapped.goldCost > 0 && player.resources.gold < swapped.goldCost) {
+      return { ok: false, error: `초보자 보호 기간 외 무장 치환에는 금화 ${swapped.goldCost}이 필요합니다.` };
+    }
+
+    await Promise.all([
+      db
+        .schema("vertical_game")
+        .from("player_generals")
+        .update({
+          level: swapped.nextA.level,
+          exp: swapped.nextA.exp,
+          stamina: swapped.nextA.stamina,
+        })
+        .eq("id", rowA.id),
+      db
+        .schema("vertical_game")
+        .from("player_generals")
+        .update({
+          level: swapped.nextB.level,
+          exp: swapped.nextB.exp,
+          stamina: swapped.nextB.stamina,
+        })
+        .eq("id", rowB.id),
+      swapped.goldCost > 0
+        ? db
+            .schema("vertical_game")
+            .from("players")
+            .update({ gold: Math.max(0, Math.floor(player.resources.gold - swapped.goldCost)) })
+            .eq("id", player.id)
+        : Promise.resolve(),
+    ]);
+
+    const snapshot = await container.getWorldSnapshot.execute(actor.userId);
+    return { ok: true, data: { snapshot, note: swapped.note } };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+/**
+ * 실서버 DB 영속 체력 회복 아이템 사용 (닭구이 +60 / 오미자 일 3회, 진군 240 · 일반 200 상한)
+ */
+export async function useStaminaRecoveryItemAction(input: {
+  readonly squadId: string;
+  readonly itemKind: StaminaRecoveryItemKind;
+}): Promise<ActionResult<{ readonly snapshot: WorldSnapshotDto; readonly note: string }>> {
+  try {
+    const parsed = z
+      .object({
+        squadId: z.string().uuid(),
+        itemKind: z.enum(["ROAST_CHICKEN", "OMIZA_NORMAL", "OMIZA_FINE"]),
+      })
+      .safeParse(input);
+    if (!parsed.success) return { ok: false, error: "체력 회복 요청값이 올바르지 않습니다." };
+
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    const currentSnap = await container.getWorldSnapshot.execute(actor.userId);
+    const player = currentSnap.myPlayer;
+    if (!player) return { ok: false, error: "군주 정보를 찾을 수 없습니다." };
+
+    const db = getGameAdminClient();
+    const { data: sqRow } = await db
+      .schema("vertical_game")
+      .from("squads")
+      .select("id, commander_pg_id, vice1_pg_id, vice2_pg_id")
+      .eq("id", parsed.data.squadId)
+      .eq("player_id", player.id)
+      .maybeSingle();
+    if (!sqRow) return { ok: false, error: "부대를 찾을 수 없습니다." };
+
+    const pgIds = [sqRow.commander_pg_id, sqRow.vice1_pg_id, sqRow.vice2_pg_id].filter(
+      (id): id is string => Boolean(id)
+    );
+    if (pgIds.length === 0) return { ok: false, error: "부대에 배치된 무장이 없습니다." };
+
+    const [{ data: genRows }, { data: playerRow }] = await Promise.all([
+      db
+        .schema("vertical_game")
+        .from("player_generals")
+        .select("id, level, stamina")
+        .in("id", pgIds)
+        .eq("player_id", player.id),
+      db
+        .schema("vertical_game")
+        .from("players")
+        .select("buildings_json")
+        .eq("id", player.id)
+        .maybeSingle(),
+    ]);
+    const members = genRows ?? [];
+    if (members.length === 0) return { ok: false, error: "무장 정보를 찾을 수 없습니다." };
+
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const prevBuildings =
+      playerRow?.buildings_json && typeof playerRow.buildings_json === "object"
+        ? (playerRow.buildings_json as Record<string, unknown>)
+        : {};
+    const prevOmiza = (prevBuildings.omiza_daily ?? null) as { dayKey?: string; used?: number } | null;
+    const dailyOmizaUsed = prevOmiza?.dayKey === todayKey ? Number(prevOmiza.used ?? 0) : 0;
+
+    const check = evaluateStaminaRecoveryItem({
+      itemKind: parsed.data.itemKind,
+      squadGeneralLevels: members.map((m) => Number(m.level ?? 1)),
+      dailyOmizaUsed,
+    });
+    if (!check.ok) return { ok: false, error: check.reason };
+
+    const maxStamina = getOfficialMaxStamina(
+      typeof prevBuildings.profession_id === "string" ? prevBuildings.profession_id : null
+    );
+
+    await Promise.all([
+      ...members.map((m) => {
+        const nextStamina = Math.min(maxStamina, Math.max(0, Number(m.stamina ?? 0)) + check.restoreAmount);
+        return db
+          .schema("vertical_game")
+          .from("player_generals")
+          .update({ stamina: nextStamina })
+          .eq("id", m.id);
+      }),
+      parsed.data.itemKind !== "ROAST_CHICKEN"
+        ? db
+            .schema("vertical_game")
+            .from("players")
+            .update({
+              buildings_json: {
+                ...prevBuildings,
+                omiza_daily: { dayKey: todayKey, used: dailyOmizaUsed + 1 },
+              },
+            })
+            .eq("id", player.id)
+        : Promise.resolve(),
+    ]);
+
+    const snapshot = await container.getWorldSnapshot.execute(actor.userId);
+    return { ok: true, data: { snapshot, note: check.reason } };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+/**
+ * 실서버 DB 영속 전법 초기화 (보조 전법 2슬롯 탈착 + 투자 동전 100% 반환)
+ */
+export async function resetGeneralTacticsAction(input: {
+  readonly pgId: string;
+}): Promise<ActionResult<{ readonly snapshot: WorldSnapshotDto; readonly note: string }>> {
+  try {
+    const parsed = z.object({ pgId: z.string().uuid() }).safeParse(input);
+    if (!parsed.success) return { ok: false, error: "무장 ID가 올바르지 않습니다." };
+
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    const currentSnap = await container.getWorldSnapshot.execute(actor.userId);
+    const player = currentSnap.myPlayer;
+    if (!player) return { ok: false, error: "군주 정보를 찾을 수 없습니다." };
+
+    const db = getGameAdminClient();
+    const { data: pgRow } = await db
+      .schema("vertical_game")
+      .from("player_generals")
+      .select("id, equipped_tactic_1, equipped_tactic_2")
+      .eq("id", parsed.data.pgId)
+      .eq("player_id", player.id)
+      .maybeSingle();
+    if (!pgRow) return { ok: false, error: "보유 무장을 찾을 수 없습니다." };
+
+    const equippedCount = [pgRow.equipped_tactic_1, pgRow.equipped_tactic_2].filter(Boolean).length;
+    const refund = evaluateTacticResetRefund(equippedCount * 500);
+
+    await Promise.all([
+      db
+        .schema("vertical_game")
+        .from("player_generals")
+        .update({ equipped_tactic_1: null, equipped_tactic_2: null })
+        .eq("id", pgRow.id),
+      refund.refundCoins > 0
+        ? db
+            .schema("vertical_game")
+            .from("players")
+            .update({ gold: Math.floor(player.resources.gold + refund.refundCoins) })
+            .eq("id", player.id)
+        : Promise.resolve(),
+    ]);
+
+    const snapshot = await container.getWorldSnapshot.execute(actor.userId);
+    return { ok: true, data: { snapshot, note: refund.badgeLabel } };
   } catch (err) {
     return { ok: false, error: toErrorMessage(err) };
   }

@@ -51,6 +51,7 @@ export interface InnerLandGarrisonSpec {
 
 export const MAX_INNER_LAND_LEVEL = 6;
 export const MAX_DAILY_INNER_LAND_TUNTIAN = 5;
+export const MAX_ACCUMULATED_INNER_LAND_TUNTIAN = 20;
 export const INNER_LAND_CONVERT_GOLD_COST = 50;
 
 export const DEFAULT_INNER_LAND_LEVELS: CastleInnerLandLevels = {

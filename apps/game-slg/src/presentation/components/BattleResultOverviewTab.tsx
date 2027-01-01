@@ -419,6 +419,22 @@ export function BattleResultOverviewTab({
         </div>
       )}
 
+      {outcome === "DEFEAT" && (
+        <div className="rounded-[2px] border border-rose-500/55 bg-rose-950/35 px-3 py-2 text-[10.5px] text-rose-100">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <span className="font-black text-rose-200">
+              ⚠️ 적군이 너무 강합니다! · 향상 방법
+            </span>
+            <span className="font-mono text-[9.5px] text-amber-200">
+              전법 초기화 동전 100% 반환 · PvP 중상 시 휴군 3스택(스택당 +1분)
+            </span>
+          </div>
+          <p className="mt-1 leading-relaxed text-slate-200">
+            권장 레벨까지 내성 개간·소탕으로 육성하거나, 약점 병종·전열 탱커 진형으로 재편성해 보세요. 열세 동맹(패업 150 미만)은 시작주 교전 시 <strong className="text-amber-200">[배구일전]</strong>으로 손실 병력 50% 군량이 반환됩니다.
+          </p>
+        </div>
+      )}
+
       {/* 메인 3vs3 카드 + 중앙 전투 결과 보상 컬럼 */}
       {(() => {
         const mvpPool = outcome === "DEFEAT" && defUnits.length > 0 ? defUnits : atkUnits;

@@ -36,6 +36,7 @@ import { calculateSquadMaxTroopsBreakdown } from "@/domain/services/troop-capaci
 import { TROOP_LABELS, type TroopType } from "@/domain/value-objects/troop-type";
 import { resolveGeneralPortraitUrl } from "../assets/portrait-resolver";
 import { soundEngine } from "../assets/sound-engine";
+import { OfficialDeckPresetModal } from "./OfficialDeckPresetModal";
 import { SquadFormationModal } from "./SquadFormationModal";
 import { SquadGeneralPickerTray } from "./SquadGeneralPickerTray";
 import { SquadOverviewSwapModal } from "./SquadOverviewSwapModal";
@@ -63,6 +64,10 @@ interface SquadEditorWorkspaceProps {
   readonly onSaveSquad: (params: SquadSavePayload) => void;
   readonly onExecuteMultiSwap: (mutations: ReadonlyArray<CrossSquadSwapMutation>) => void;
   readonly onOpenTrainingForGeneral: (pgId: string) => void;
+  readonly onUseStaminaItem?: (
+    squadId: string,
+    itemKind: "ROAST_CHICKEN" | "OMIZA_NORMAL" | "OMIZA_FINE"
+  ) => void;
 }
 
 const FACTION_TAG: Record<"WEI" | "SHU" | "WU" | "QUN", { label: string; cls: string }> = {
@@ -89,6 +94,7 @@ export function SquadEditorWorkspace({
   onSaveSquad,
   onExecuteMultiSwap,
   onOpenTrainingForGeneral,
+  onUseStaminaItem,
 }: SquadEditorWorkspaceProps) {
   const [selectedId, setSelectedId] = useState<string>(squads[0]?.id ?? "");
   const current = squads.find((s) => s.id === selectedId) ?? squads[0] ?? null;
@@ -112,6 +118,7 @@ export function SquadEditorWorkspace({
   const [formationModalOpen, setFormationModalOpen] = useState(false);
   const [synergyModalOpen, setSynergyModalOpen] = useState(false);
   const [overviewModalOpen, setOverviewModalOpen] = useState(false);
+  const [officialDeckModalOpen, setOfficialDeckModalOpen] = useState(false);
   const [retireConfirmSlot, setRetireConfirmSlot] = useState<0 | 1 | 2 | null>(null);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
 
@@ -407,6 +414,42 @@ export function SquadEditorWorkspace({
     });
   };
 
+  const handleApplyOfficialDeck = (preset: {
+    readonly slots: readonly [string | null, string | null, string | null];
+    readonly troopType: TroopType;
+  }) => {
+    if (isLocked) return;
+    const nextSlots: [string | null, string | null, string | null] = [
+      preset.slots[0],
+      preset.slots[1],
+      preset.slots[2],
+    ];
+    const nextBd = calculateSquadMaxTroopsBreakdown({
+      commanderPgId: nextSlots[0],
+      vice1PgId: nextSlots[1],
+      vice2PgId: nextSlots[2],
+      generalsById: pgById,
+      barracksLevel,
+    });
+    const plan = planQuickDistributeTroops({
+      currentTroops: { commander: 0, vice1: 0, vice2: 0 },
+      caps: { commander: nextBd.commanderMax, vice1: nextBd.vice1Max, vice2: nextBd.vice2Max },
+      availableReserve: Math.max(0, player.reserveTroops + (isNewbie ? current.troopsCount : 0)),
+    });
+    setTroopType(preset.troopType);
+    setSlots(nextSlots);
+    setMemberTroops([plan.nextTroops.commander, plan.nextTroops.vice1, plan.nextTroops.vice2]);
+    commitSave({
+      troopType: preset.troopType,
+      commanderPgId: nextSlots[0],
+      vice1PgId: nextSlots[1],
+      vice2PgId: nextSlots[2],
+      commanderTroops: plan.nextTroops.commander,
+      vice1Troops: plan.nextTroops.vice1,
+      vice2Troops: plan.nextTroops.vice2,
+    });
+  };
+
   const factionCounts = new Map<string, number>();
   for (const pg of slotGenerals) {
     if (pg) factionCounts.set(pg.general.faction, (factionCounts.get(pg.general.faction) ?? 0) + 1);
@@ -476,6 +519,45 @@ export function SquadEditorWorkspace({
               <Sparkles className="h-3.5 w-3.5" />
               추천 편성
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setOfficialDeckModalOpen(true);
+              }}
+              className="col-span-2 flex items-center justify-center gap-1.5 rounded-[3px] border border-amber-400/55 bg-amber-950/50 px-2 py-1.5 text-[11px] font-black text-amber-200 transition hover:bg-amber-900/60 lg:col-span-1"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              공식 7대덱
+            </button>
+            {onUseStaminaItem && (
+              <div className="col-span-2 grid grid-cols-2 gap-1 lg:col-span-1">
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onUseStaminaItem(current.id, "ROAST_CHICKEN");
+                  }}
+                  title="30레벨 미만 부대 전원 체력 +60 (실서버 DB 반영)"
+                  className="rounded-[3px] border border-orange-400/55 bg-orange-950/50 px-1.5 py-1 text-[10px] font-black text-orange-200 hover:bg-orange-900/60 disabled:opacity-40"
+                >
+                  🍗 닭구이
+                </button>
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onUseStaminaItem(current.id, "OMIZA_FINE");
+                  }}
+                  title="청낭 정품 오미자 +60 (일 최대 3회 · 실서버 DB 반영)"
+                  className="rounded-[3px] border border-teal-400/55 bg-teal-950/50 px-1.5 py-1 text-[10px] font-black text-teal-200 hover:bg-teal-900/60 disabled:opacity-40"
+                >
+                  💊 오미자
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1034,6 +1116,15 @@ export function SquadEditorWorkspace({
           onClose={() => setOverviewModalOpen(false)}
         />
       )}
+
+      {/* 천하결전 S1 공식 인기 부대 조합 7선 도감 */}
+      <OfficialDeckPresetModal
+        open={officialDeckModalOpen}
+        generals={generals}
+        isLocked={isLocked}
+        onApplyDeck={handleApplyOfficialDeck}
+        onClose={() => setOfficialDeckModalOpen(false)}
+      />
     </div>
   );
 }

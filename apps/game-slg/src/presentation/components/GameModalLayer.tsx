@@ -229,6 +229,10 @@ interface GameModalLayerProps {
     addSpeed: number;
   }) => void;
   readonly onSwapGeneralLevels?: (sourcePgId: string, targetPgId: string) => void;
+  readonly onUseStaminaItem?: (
+    squadId: string,
+    itemKind: "ROAST_CHICKEN" | "OMIZA_NORMAL" | "OMIZA_FINE"
+  ) => void;
   readonly onEquipItem: (equipmentId: string, pgId: string | null) => void;
   readonly onGachaPull: (rolls: 1 | 5 | 20, bannerId: GachaBannerId) => void;
   readonly onFreeGachaPull: (bannerId: GachaBannerId) => void;
@@ -344,6 +348,7 @@ export function GameModalLayer({
   onExecuteMultiSwap,
   onUpgradeGeneral,
   onSwapGeneralLevels,
+  onUseStaminaItem,
   onEquipItem,
   onGachaPull,
   onFreeGachaPull,
@@ -496,6 +501,7 @@ export function GameModalLayer({
           onAwakenOrUpgradeTactic={onAwakenOrUpgradeTactic}
           onTrainGeneralExp={sprint6.handleTrainGeneralExp}
           onSwapGeneralLevels={onSwapGeneralLevels}
+          onUseStaminaItem={onUseStaminaItem}
           onOpenTacticsCodex={() => onSwitchModal?.("TACTICS")}
           onGoSelectTarget={onGoSelectTarget}
           onClose={onCloseModal}

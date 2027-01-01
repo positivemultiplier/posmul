@@ -447,7 +447,7 @@ export async function syncInnerCastleLandAction(input: {
       .object({
         levels: z.record(z.string(), z.number().int().min(0).max(6)),
         types: z.record(z.string(), z.enum(["FOOD", "WOOD", "STONE", "IRON"])),
-        tuntianUsed: z.number().int().min(0).max(10),
+        tuntianUsed: z.number().int().min(0).max(20),
         tuntianDayKey: z.string().min(8).max(16),
         resources: z
           .object({
@@ -473,7 +473,7 @@ export async function syncInnerCastleLandAction(input: {
               pgId: z.string().uuid(),
               level: z.number().int().min(1).max(50),
               exp: z.number().int().min(0),
-              stamina: z.number().int().min(0).max(200),
+              stamina: z.number().int().min(0).max(240),
             })
           )
           .max(6)

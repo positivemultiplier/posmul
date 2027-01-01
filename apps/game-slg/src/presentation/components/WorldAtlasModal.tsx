@@ -13,6 +13,7 @@ import {
   getCheonhaS1Gates,
   resolveCheonhaS1Tile,
 } from "@/domain/services/cheonha-s1-world.service";
+import { buildServerChronicleEvents } from "@/domain/services/cheonha-official-guide-policy";
 import { getGateSealStageMeta } from "@/domain/services/city-siege-policy";
 import { S1_PROVINCE_REGIONS } from "@/domain/services/s1-province-map";
 import { soundEngine } from "../assets/sound-engine";
@@ -101,6 +102,10 @@ export function WorldAtlasModal({
   const playersById = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
   const alliancesById = useMemo(() => new Map(alliances.map((a) => [a.id, a])), [alliances]);
   const gates = useMemo(() => getCheonhaS1Gates(safeSize), [safeSize]);
+  const chronicleEvents = useMemo(
+    () => buildServerChronicleEvents({ cities, alliances, activeMarches }),
+    [cities, alliances, activeMarches]
+  );
 
   // 천하결전 10대 주부 + 9대 전략 관문 단일 진실 거점 목록
   const landmarks = useMemo<ReadonlyArray<AtlasLandmark>>(() => {
@@ -811,6 +816,50 @@ export function WorldAtlasModal({
                 onJumpToCoord={onJumpToCoord}
                 onClose={onClose}
               />
+              <div className="mt-2.5 rounded border border-amber-500/35 bg-[#0F1622]/90 p-2">
+                <div className="mb-1.5 flex items-center justify-between text-[10.5px] font-black text-[#F0D395]">
+                  <span>📜 사건 회고</span>
+                  <span className="font-mono text-[9.5px] text-slate-400">{chronicleEvents.length}건</span>
+                </div>
+                <div className="max-h-28 space-y-1 overflow-y-auto pr-0.5">
+                  {chronicleEvents.map((ev) => (
+                    <button
+                      key={ev.id}
+                      type="button"
+                      disabled={ev.q === undefined || ev.r === undefined}
+                      onClick={() => {
+                        if (ev.q === undefined || ev.r === undefined) return;
+                        soundEngine.playClick();
+                        onJumpToCoord(ev.q, ev.r);
+                        onClose();
+                      }}
+                      className="block w-full rounded border border-slate-700/70 bg-slate-900/75 px-1.5 py-1 text-left transition hover:border-amber-400/60 disabled:cursor-default disabled:hover:border-slate-700/70"
+                    >
+                      <div className="flex items-center justify-between gap-1 text-[9.5px]">
+                        <span
+                          className={`rounded px-1 py-px font-black ${
+                            ev.kind === "UNDERDOG_BUFF"
+                              ? "bg-rose-950 text-rose-200"
+                              : ev.kind === "CITY_CAPTURE"
+                                ? "bg-amber-950 text-amber-200"
+                                : "bg-sky-950 text-sky-200"
+                          }`}
+                        >
+                          {ev.badge}
+                        </span>
+                        {ev.q !== undefined && ev.r !== undefined && (
+                          <span className="font-mono text-[9px] text-emerald-300">
+                            ({ev.q},{ev.r})
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 truncate text-[10px] font-bold text-slate-100">
+                        {ev.title}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="mt-3 space-y-1.5 border-t border-slate-700/70 pt-2 text-[10px] text-slate-400">
