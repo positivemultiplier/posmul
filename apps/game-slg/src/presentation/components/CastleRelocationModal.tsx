@@ -15,8 +15,10 @@ import {
   type ResurgenceMode,
   type StartRegionId,
 } from "@/domain/services/castle-relocation-policy";
+import type { CityEntity, PlayerFiefRelocationState } from "@/domain/entities/game-models";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import { soundEngine } from "../assets/sound-engine";
+import { AllianceFiefRelocationSection } from "./AllianceFiefRelocationSection";
 
 export type RelocationModalTab = "RELOCATE" | "RESURGENCE";
 
@@ -24,6 +26,12 @@ interface CastleRelocationModalProps {
   readonly defaultTab?: RelocationModalTab;
   readonly state: CastleRelocationState;
   readonly hasAlliance: boolean;
+  readonly allianceCities?: ReadonlyArray<CityEntity>;
+  readonly fiefState?: PlayerFiefRelocationState | null;
+  readonly goldBalance?: number;
+  readonly isPending?: boolean;
+  readonly onRelocateToAllianceCity?: (cityId: string) => void;
+  readonly onDonateGreenTile?: () => void;
   readonly onExecuteRelocate: () => void;
   readonly onInstantFinishPlot: () => void;
   readonly onFocusPlot: (q: number, r: number) => void;
@@ -38,6 +46,12 @@ export function CastleRelocationModal({
   defaultTab = "RESURGENCE",
   state,
   hasAlliance,
+  allianceCities = [],
+  fiefState = null,
+  goldBalance = 0,
+  isPending = false,
+  onRelocateToAllianceCity,
+  onDonateGreenTile,
   onExecuteRelocate,
   onInstantFinishPlot,
   onFocusPlot,
@@ -246,6 +260,16 @@ export function CastleRelocationModal({
                   )}
                 </div>
               </div>
+
+              {/* MOD-09: 동맹 성지 6칸 내 천도 · 봉읍 해금 · 녹와 기부 실서버 패널 */}
+              <AllianceFiefRelocationSection
+                allianceCities={allianceCities}
+                fiefState={fiefState}
+                goldBalance={goldBalance}
+                isPending={isPending}
+                onRelocateToAllianceCity={onRelocateToAllianceCity}
+                onDonateGreenTile={onDonateGreenTile}
+              />
 
               {/* 원작 동일 규칙 안내 ([이전 방법] / [이전 쿨타임]) */}
               <div className="space-y-3 rounded-[3px] border border-[#4A5B6E]/45 bg-[#151A22]/85 p-4 text-[13px] leading-relaxed text-[#D7DEE7]">

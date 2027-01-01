@@ -240,6 +240,14 @@ interface GameModalLayerProps {
     squadId: string,
     itemKind: "ROAST_CHICKEN" | "OMIZA_NORMAL" | "OMIZA_FINE"
   ) => void;
+  readonly onSaveSiegeDelegation?: (input: {
+    readonly cityId: string;
+    readonly delayMinutes: number;
+    readonly squadIds: ReadonlyArray<string>;
+    readonly garrisonDelegated: boolean;
+    readonly recruitDelegated: boolean;
+  }) => void;
+  readonly onCancelSiegeDelegation?: () => void;
   readonly onEquipItem: (equipmentId: string, pgId: string | null) => void;
   readonly onGachaPull: (rolls: 1 | 5 | 20, bannerId: GachaBannerId) => void;
   readonly onFreeGachaPull: (bannerId: GachaBannerId) => void;
@@ -358,6 +366,8 @@ export function GameModalLayer({
   onResetGeneralTactics,
   onResearchBingfa,
   onUseStaminaItem,
+  onSaveSiegeDelegation,
+  onCancelSiegeDelegation,
   onEquipItem,
   onGachaPull,
   onFreeGachaPull,
@@ -685,6 +695,11 @@ export function GameModalLayer({
         <DonationSiegeModal
           cities={snapshot.cities}
           playersById={playersById}
+          myPlayer={snapshot.myPlayer}
+          mySquads={snapshot.mySquads}
+          isPending={isPending}
+          onSaveSiegeDelegation={onSaveSiegeDelegation}
+          onCancelSiegeDelegation={onCancelSiegeDelegation}
           onFocusCity={onFocusCoord}
           onClose={onCloseModal}
         />

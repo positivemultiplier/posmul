@@ -13,7 +13,7 @@ import {
   Trophy,
   X,
 } from "lucide-react";
-import type { CityEntity, PlayerEntity } from "@/domain/entities/game-models";
+import type { CityEntity, PlayerEntity, SquadEntity } from "@/domain/entities/game-models";
 import {
   getCityGarrisonStatus,
   getRemainingHoldSeconds,
@@ -21,10 +21,22 @@ import {
 } from "@/domain/services/city-siege-policy";
 import { soundEngine } from "../assets/sound-engine";
 import { useSharedNowMs } from "../hooks/useSharedClock";
+import { SiegeDelegationPanel } from "./SiegeDelegationPanel";
 
 interface DonationSiegeModalProps {
   readonly cities: ReadonlyArray<CityEntity>;
   readonly playersById: ReadonlyMap<string, PlayerEntity>;
+  readonly myPlayer?: PlayerEntity | null;
+  readonly mySquads?: ReadonlyArray<SquadEntity>;
+  readonly isPending?: boolean;
+  readonly onSaveSiegeDelegation?: (input: {
+    readonly cityId: string;
+    readonly delayMinutes: number;
+    readonly squadIds: ReadonlyArray<string>;
+    readonly garrisonDelegated: boolean;
+    readonly recruitDelegated: boolean;
+  }) => void;
+  readonly onCancelSiegeDelegation?: () => void;
   readonly onFocusCity: (q: number, r: number) => void;
   readonly onClose: () => void;
 }
@@ -50,6 +62,11 @@ function resolveWinnerCategory(city: CityEntity, owner: PlayerEntity | null): Pr
 export function DonationSiegeModal({
   cities,
   playersById,
+  myPlayer = null,
+  mySquads = [],
+  isPending = false,
+  onSaveSiegeDelegation,
+  onCancelSiegeDelegation,
   onFocusCity,
   onClose,
 }: DonationSiegeModalProps) {
@@ -207,6 +224,18 @@ export function DonationSiegeModal({
               </p>
             </div>
           </div>
+
+          {/* MOD-09: 예약 공성(60분 전 자동 출진) & 부대/징병 위탁 실서버 패널 */}
+          {myPlayer && (
+            <SiegeDelegationPanel
+              cities={cities}
+              squads={mySquads}
+              activeDelegation={myPlayer.siegeDelegation ?? null}
+              isPending={isPending}
+              onSaveSiegeDelegation={onSaveSiegeDelegation}
+              onCancelSiegeDelegation={onCancelSiegeDelegation}
+            />
+          )}
 
           {/* 성채 상태 필터 바 */}
           <div className="flex flex-wrap items-center gap-1.5">

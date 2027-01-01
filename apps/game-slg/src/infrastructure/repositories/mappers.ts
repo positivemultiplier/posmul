@@ -170,6 +170,14 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).bingfa_by_pg === "object" && (b as Record<string, unknown>).bingfa_by_pg !== null
         ? ((b as Record<string, unknown>).bingfa_by_pg as PlayerEntity["bingfaByPg"])
         : null,
+    siegeDelegation:
+      b && typeof (b as Record<string, unknown>).siege_delegation === "object" && (b as Record<string, unknown>).siege_delegation !== null
+        ? ((b as Record<string, unknown>).siege_delegation as PlayerEntity["siegeDelegation"])
+        : null,
+    fiefRelocation:
+      b && typeof (b as Record<string, unknown>).fief_relocation === "object" && (b as Record<string, unknown>).fief_relocation !== null
+        ? ((b as Record<string, unknown>).fief_relocation as PlayerEntity["fiefRelocation"])
+        : null,
   };
 }
 

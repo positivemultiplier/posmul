@@ -167,6 +167,10 @@ export interface PlayerEntity {
   } | null;
   /** 천하결전식 무장 병법 3슬롯 DB 영속 상태 (buildings_json.bingfa_by_pg) */
   readonly bingfaByPg?: Readonly<Record<string, PlayerGeneralBingfaRecord>> | null;
+  /** MOD-09: 예약 공성 & 부대/징병 위탁 DB 영속 상태 (buildings_json.siege_delegation) */
+  readonly siegeDelegation?: PlayerSiegeDelegationState | null;
+  /** MOD-09: 동맹 성지 6칸 천도 · 봉읍 · 녹와 기부 DB 영속 상태 (buildings_json.fief_relocation) */
+  readonly fiefRelocation?: PlayerFiefRelocationState | null;
 }
 
 export interface PlayerGeneralBingfaRecord {
@@ -174,6 +178,32 @@ export interface PlayerGeneralBingfaRecord {
   readonly pendingChoices?: ReadonlyArray<string>;
   readonly pendingSlotIndex?: 0 | 1 | 2 | null;
   readonly rerollCount: number;
+}
+
+export interface PlayerSiegeDelegationState {
+  readonly cityId: string;
+  readonly cityName: string;
+  readonly cityQ: number;
+  readonly cityR: number;
+  readonly rallyAtIso: string;
+  readonly autoMarchAtIso: string;
+  readonly squadIds: ReadonlyArray<string>;
+  readonly garrisonDelegated: boolean;
+  readonly recruitDelegated: boolean;
+  readonly updatedAtIso: string;
+}
+
+export interface PlayerFiefRelocationState {
+  readonly fiefUnlocked: boolean;
+  readonly cityId: string | null;
+  readonly cityName: string | null;
+  readonly targetQ: number;
+  readonly targetR: number;
+  readonly completesAtIso: string | null;
+  readonly greenTileDaily?: {
+    readonly dayKey: string;
+    readonly used: number;
+  } | null;
 }
 
 export interface AllianceEntity {

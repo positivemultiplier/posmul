@@ -34,6 +34,12 @@ import {
   getWorldSnapshotAction, healWoundedAction, joinAllianceAction, joinSeasonAction, leaveAllianceAction, recruitTroopsAction,
   researchGeneralBingfaAction, resetGeneralTacticsAction, setPolicyAction, setTileRoadModeAction, swapGeneralLevelsAction, upgradeBuildingAction, upgradeGeneralAction, useStaminaRecoveryItemAction,
 } from "@/app/actions/game.actions";
+import {
+  cancelSiegeDelegationAction,
+  donateFiefGreenTileAction,
+  relocateToAllianceCityFiefAction,
+  saveSiegeDelegationAction,
+} from "@/app/actions/cheonha-mod09.actions";
 import { relocateOverlappingCastleCoord } from "@/domain/services/new-player-spawn-policy";
 import {
   abortServerCommandQueueAction,
@@ -1655,6 +1661,64 @@ export function GameViewportClient({
       setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
       soundEngine.playFanfare(false);
       showToast("ok", `📜 ${res.data.note}`);
+    });
+  };
+
+  const handleSaveSiegeDelegation = (input: {
+    readonly cityId: string;
+    readonly delayMinutes: number;
+    readonly squadIds: ReadonlyArray<string>;
+    readonly garrisonDelegated: boolean;
+    readonly recruitDelegated: boolean;
+  }) => {
+    startTransition(async () => {
+      const res = await saveSiegeDelegationAction(input);
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+      soundEngine.playFanfare(false);
+      showToast("ok", `🎯 ${res.data.note}`);
+    });
+  };
+
+  const handleCancelSiegeDelegation = () => {
+    startTransition(async () => {
+      const res = await cancelSiegeDelegationAction();
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+      soundEngine.playClick();
+      showToast("ok", `✅ ${res.data.note}`);
+    });
+  };
+
+  const handleRelocateToAllianceCityFief = (cityId: string) => {
+    startTransition(async () => {
+      const res = await relocateToAllianceCityFiefAction({ cityId });
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+      soundEngine.playFanfare(true);
+      showToast("ok", `🏯 ${res.data.note}`);
+    });
+  };
+
+  const handleDonateFiefGreenTile = () => {
+    startTransition(async () => {
+      const res = await donateFiefGreenTileAction();
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+      soundEngine.playFanfare(false);
+      showToast("ok", `🎁 ${res.data.note}`);
     });
   };
 
@@ -6422,6 +6486,8 @@ export function GameViewportClient({
         onResetGeneralTactics={handleResetGeneralTactics}
         onResearchBingfa={handleResearchBingfa}
         onUseStaminaItem={handleUseStaminaItem}
+        onSaveSiegeDelegation={handleSaveSiegeDelegation}
+        onCancelSiegeDelegation={handleCancelSiegeDelegation}
         onEquipItem={(equipmentId, pgId) => runAction(() => equipItemAction({ equipmentId, pgId }), pgId ? "장수 보물을 장착했습니다." : "장수 보물을 해제했습니다.", () => soundEngine.playFanfare(false))}
         onGachaPull={handleGachaPull}
         onFreeGachaPull={handleFreeGachaPull}
@@ -6516,6 +6582,12 @@ export function GameViewportClient({
           defaultTab={relocationModalTab}
           state={relocationState}
           hasAlliance={Boolean(snapshot.myPlayer.allianceId)}
+          allianceCities={snapshot.cities.filter((c) => Boolean(snapshot.myPlayer?.allianceId) && c.ownerAllianceId === snapshot.myPlayer?.allianceId)}
+          fiefState={snapshot.myPlayer.fiefRelocation ?? null}
+          goldBalance={snapshot.myPlayer.resources.gold}
+          isPending={isPending}
+          onRelocateToAllianceCity={handleRelocateToAllianceCityFief}
+          onDonateGreenTile={handleDonateFiefGreenTile}
           onExecuteRelocate={handleExecuteRelocate}
           onInstantFinishPlot={handleInstantFinishPlot}
           onFocusPlot={(q, r) => {
