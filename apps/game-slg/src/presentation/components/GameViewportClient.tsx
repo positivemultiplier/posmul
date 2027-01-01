@@ -40,6 +40,14 @@ import {
   relocateToAllianceCityFiefAction,
   saveSiegeDelegationAction,
 } from "@/app/actions/cheonha-mod09.actions";
+import {
+  castProfessionFieldSkillAction,
+  executeBanditSubjugationAction,
+} from "@/app/actions/cheonha-mod10.actions";
+import {
+  claimAllianceCityRewardAction,
+  claimAllianceDailyStipendAction,
+} from "@/app/actions/cheonha-mod11.actions";
 import { relocateOverlappingCastleCoord } from "@/domain/services/new-player-spawn-policy";
 import {
   abortServerCommandQueueAction,
@@ -318,10 +326,7 @@ import {
   computeAllianceCityBuildingBuffs,
   type AllianceCityBuildingId,
 } from "@/domain/services/cheongyeol-alliance-buildings";
-import {
-  castProfessionFieldSkill,
-  type ProfessionFieldSkillId,
-} from "@/domain/services/profession-field-skills";
+import { type ProfessionFieldSkillId } from "@/domain/services/profession-field-skills";
 import {
   findSmartResourceTile,
   type SmartResourcePreference,
@@ -1722,72 +1727,79 @@ export function GameViewportClient({
     });
   };
 
+  const handleExecuteBanditSubjugation = (squadId: string, tier: 1 | 2 | 3 | 4 | 5) => {
+    startTransition(async () => {
+      const res = await executeBanditSubjugationAction({ squadId, tier });
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+      soundEngine.playFanfare(false);
+      showToast("ok", `🔥 ${res.data.note}`);
+    });
+  };
+
+  const handleClaimAllianceDailyStipend = () => {
+    startTransition(async () => {
+      const res = await claimAllianceDailyStipendAction();
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+      soundEngine.playFanfare(false);
+      showToast("ok", `💰 ${res.data.note}`);
+    });
+  };
+
+  const handleClaimAllianceCityReward = (cityId: string) => {
+    startTransition(async () => {
+      const res = await claimAllianceCityRewardAction({ cityId });
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+      soundEngine.playFanfare(false);
+      showToast("ok", `🏆 ${res.data.note}`);
+    });
+  };
+
   const handleCastProfessionFieldSkill = (skillId: ProfessionFieldSkillId) => {
+    if (!professionId) {
+      showToast("err", "먼저 6대 직업 중 하나를 선택하세요.");
+      return;
+    }
     const nowMs = Date.now();
     const homeQ = relocationState.homeCoord.q;
     const homeR = relocationState.homeCoord.r;
     const target = selectedCoord ?? { q: Math.min(119, homeQ + 2), r: homeR };
-    const curRes = season1Snapshot.myPlayer?.resources ?? snapshot.myPlayer?.resources;
-    if (!curRes) return;
-    const result = castProfessionFieldSkill({
-      professionId,
-      skillId,
-      targetQ: target.q,
-      targetR: target.r,
-      resources: {
-        food: curRes.food,
-        wood: curRes.wood,
-        iron: curRes.iron,
-        stone: curRes.stone,
-      },
-      lastCastAtMs: fieldSkillCooldowns[skillId] ?? 0,
-      nowMs,
-      mapSize: 120,
-      occupiedCoords: new Set(tacticalStructures.map((s) => `${s.q},${s.r}`)),
-    });
-    if (!result.ok) {
-      showToast("err", result.toastMessage);
-      return;
-    }
-    setFieldSkillCooldowns((prev) => ({ ...prev, [skillId]: nowMs }));
-    setLoopResourceDelta((prev) => ({
-      food: prev.food + result.resourceDelta.food,
-      wood: prev.wood + result.resourceDelta.wood,
-      iron: prev.iron + result.resourceDelta.iron,
-      stone: prev.stone + result.resourceDelta.stone,
-    }));
-    if (result.spawnedStructure) {
-      const spawned = result.spawnedStructure;
-      setTacticalStructures((prev) => [...prev, spawned]);
-      setFocusCoord({ q: spawned.q, r: spawned.r, nonce: nowMs });
-    }
-    if (result.troopBonus > 0) {
-      setSnapshot((prev) => {
-        if (prev.mySquads.length === 0) return prev;
-        const nextSquads = prev.mySquads.map((sq, idx) =>
-          idx === 0 ? { ...sq, troopsCount: Math.min(sq.maxTroops, sq.troopsCount + result.troopBonus) } : sq
-        );
-        return { ...prev, mySquads: nextSquads };
+    startTransition(async () => {
+      const res = await castProfessionFieldSkillAction({
+        professionId,
+        skillId,
+        targetQ: target.q,
+        targetR: target.r,
+        occupiedCoordKeys: tacticalStructures.map((s) => `${s.q},${s.r}`),
       });
-    }
-    if (result.activateChargeBoost) {
-      setChargeBoostActive(true);
-    }
-    setLocalFloatingTexts((curr) => [
-      ...curr.filter((ft) => ft.endMs > nowMs),
-      {
-        id: `prof-skill-${nowMs}-${skillId}`,
-        q: target.q,
-        r: target.r,
-        text: result.floatingText,
-        color: result.skill.floatingColor,
-        startMs: nowMs,
-        endMs: nowMs + 2800,
-      },
-    ]);
-    setServerHeatScore((prev) => prev + 420_000);
-    soundEngine.playWarDrum();
-    showToast("ok", result.toastMessage);
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+      setFieldSkillCooldowns((prev) => ({ ...prev, [skillId]: nowMs }));
+      if (res.data.spawnedStructure) {
+        const spawned = res.data.spawnedStructure;
+        setTacticalStructures((prev) => [...prev, spawned]);
+        setFocusCoord({ q: spawned.q, r: spawned.r, nonce: nowMs });
+      }
+      if (res.data.activateChargeBoost) {
+        setChargeBoostActive(true);
+      }
+      soundEngine.playWarDrum();
+      showToast("ok", res.data.note);
+    });
   };
 
 
@@ -6488,6 +6500,9 @@ export function GameViewportClient({
         onUseStaminaItem={handleUseStaminaItem}
         onSaveSiegeDelegation={handleSaveSiegeDelegation}
         onCancelSiegeDelegation={handleCancelSiegeDelegation}
+        onExecuteBandit={handleExecuteBanditSubjugation}
+        onClaimAllianceDailyStipend={handleClaimAllianceDailyStipend}
+        onClaimAllianceCityReward={handleClaimAllianceCityReward}
         onEquipItem={(equipmentId, pgId) => runAction(() => equipItemAction({ equipmentId, pgId }), pgId ? "장수 보물을 장착했습니다." : "장수 보물을 해제했습니다.", () => soundEngine.playFanfare(false))}
         onGachaPull={handleGachaPull}
         onFreeGachaPull={handleFreeGachaPull}

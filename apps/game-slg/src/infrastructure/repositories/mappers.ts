@@ -178,6 +178,18 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).fief_relocation === "object" && (b as Record<string, unknown>).fief_relocation !== null
         ? ((b as Record<string, unknown>).fief_relocation as PlayerEntity["fiefRelocation"])
         : null,
+    banditSubjugation:
+      b && typeof (b as Record<string, unknown>).bandit_subjugation === "object" && (b as Record<string, unknown>).bandit_subjugation !== null
+        ? ((b as Record<string, unknown>).bandit_subjugation as PlayerEntity["banditSubjugation"])
+        : null,
+    professionServerState:
+      b && typeof (b as Record<string, unknown>).profession_state === "object" && (b as Record<string, unknown>).profession_state !== null
+        ? ((b as Record<string, unknown>).profession_state as PlayerEntity["professionServerState"])
+        : null,
+    allianceBenefits:
+      b && typeof (b as Record<string, unknown>).alliance_benefits === "object" && (b as Record<string, unknown>).alliance_benefits !== null
+        ? ((b as Record<string, unknown>).alliance_benefits as PlayerEntity["allianceBenefits"])
+        : null,
   };
 }
 

@@ -28,6 +28,7 @@ import { calculateMarchDurationSeconds } from "@/domain/services/territory-polic
 import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { soundEngine } from "../assets/sound-engine";
 import { AiWarlordDiplomacyPanel } from "./AiWarlordDiplomacyPanel";
+import { AllianceBenefitsPanel } from "./AllianceBenefitsPanel";
 import { AllianceCityBuildingsPanel } from "./AllianceCityBuildingsPanel";
 import { AllianceDiplomacyPanel } from "./AllianceDiplomacyPanel";
 import { AllianceTechPanel } from "./AllianceTechPanel";
@@ -70,6 +71,8 @@ interface AllianceModalProps {
   }) => void;
   readonly onUpdateNotice?: (notice: string) => void;
   readonly onSetDiplomacy?: (targetAllianceId: string, stance: DiplomacyStance) => void;
+  readonly onClaimDailyStipend?: () => void;
+  readonly onClaimCityReward?: (cityId: string) => void;
   readonly onClose: () => void;
 }
 
@@ -109,6 +112,8 @@ export function AllianceModal({
   onDonateTech,
   onUpdateNotice,
   onSetDiplomacy,
+  onClaimDailyStipend,
+  onClaimCityReward,
   onClose,
 }: AllianceModalProps) {
   const [name, setName] = useState("");
@@ -320,6 +325,14 @@ export function AllianceModal({
             <>
             {allianceTab === "CITY" && (
               <div className="space-y-3">
+                {/* MOD-11: 실서버 동맹 혜택 (일일 봉록 · 성지 점령 보상) */}
+                <AllianceBenefitsPanel
+                  allianceCities={cities.filter((c) => c.ownerAllianceId === myAlliance.id)}
+                  benefitsState={player.allianceBenefits ?? null}
+                  isPending={isPending}
+                  onClaimDailyStipend={onClaimDailyStipend}
+                  onClaimCityReward={onClaimCityReward}
+                />
                 {/* 천하결전 공식 동맹 성지 건물 12종 · 보급 운송 · 숙청 경매 배당 · 원정 48h */}
                 <AllianceCityBuildingsPanel />
                 {onDonateTech && onUpdateNotice && (

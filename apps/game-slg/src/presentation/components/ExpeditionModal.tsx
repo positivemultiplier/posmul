@@ -21,6 +21,7 @@ import {
   type ExpeditionSiteId,
 } from "@/domain/services/operations-and-events-policy";
 import { soundEngine } from "../assets/sound-engine";
+import { BanditSubjugationPanel } from "./BanditSubjugationPanel";
 import { BattleDrillAndStrategyPanel } from "./BattleDrillAndStrategyPanel";
 
 interface ExpeditionModalProps {
@@ -32,6 +33,8 @@ interface ExpeditionModalProps {
   readonly nextDayCountdownLabel: string;
   readonly usage: ExpeditionDayUsageState;
   readonly activeExpedition: ActiveExpeditionRun | null;
+  readonly isPending?: boolean;
+  readonly onExecuteBandit?: (squadId: string, tier: 1 | 2 | 3 | 4 | 5) => void;
   readonly onStartExpedition: (siteId: ExpeditionSiteId, squadId: string, currentDay: 1 | 2 | 3) => void;
   readonly onResolveChoice: (choice: ExpeditionChoiceMode) => void;
   readonly onClose: () => void;
@@ -52,6 +55,8 @@ export function ExpeditionModal({
   nextDayCountdownLabel,
   usage,
   activeExpedition,
+  isPending = false,
+  onExecuteBandit,
   onStartExpedition,
   onResolveChoice,
   onClose,
@@ -153,6 +158,16 @@ export function ExpeditionModal({
               )}
             </div>
           </div>
+
+          {/* MOD-10: 실서버 도적 토벌 (일 +2 · 최대 6회 누적 충전) */}
+          {player && (
+            <BanditSubjugationPanel
+              squads={squads}
+              banditState={player.banditSubjugation ?? null}
+              isPending={isPending}
+              onExecuteBandit={onExecuteBandit}
+            />
+          )}
 
           {/* 진행 중인 탐방 선택 */}
           {activeExpedition && activeSite && (() => {

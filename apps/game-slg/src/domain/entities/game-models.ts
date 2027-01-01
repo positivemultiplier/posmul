@@ -171,6 +171,27 @@ export interface PlayerEntity {
   readonly siegeDelegation?: PlayerSiegeDelegationState | null;
   /** MOD-09: 동맹 성지 6칸 천도 · 봉읍 · 녹와 기부 DB 영속 상태 (buildings_json.fief_relocation) */
   readonly fiefRelocation?: PlayerFiefRelocationState | null;
+  /** MOD-10: 도적 토벌 6회 누적 DB 영속 상태 (buildings_json.bandit_subjugation) */
+  readonly banditSubjugation?: PlayerBanditSubjugationState | null;
+  /** MOD-10: 6대 직업 전장 스킬 쿨타임 DB 영속 상태 (buildings_json.profession_state) */
+  readonly professionServerState?: PlayerProfessionServerState | null;
+  /** MOD-11: 동맹 일일 봉록 · 성지 점령 보상 수령 DB 영속 상태 (buildings_json.alliance_benefits) */
+  readonly allianceBenefits?: PlayerAllianceBenefitsState | null;
+}
+
+export interface PlayerAllianceBenefitsState {
+  readonly lastStipendDayKey?: string | null;
+  readonly claimedCityRewardIds?: ReadonlyArray<string>;
+}
+
+export interface PlayerBanditSubjugationState {
+  readonly storedCharges: number;
+  readonly lastRechargeDayKey: string;
+  readonly totalClears: number;
+}
+
+export interface PlayerProfessionServerState {
+  readonly cooldowns: Readonly<Record<string, number>>;
 }
 
 export interface PlayerGeneralBingfaRecord {

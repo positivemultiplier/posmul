@@ -248,6 +248,9 @@ interface GameModalLayerProps {
     readonly recruitDelegated: boolean;
   }) => void;
   readonly onCancelSiegeDelegation?: () => void;
+  readonly onExecuteBandit?: (squadId: string, tier: 1 | 2 | 3 | 4 | 5) => void;
+  readonly onClaimAllianceDailyStipend?: () => void;
+  readonly onClaimAllianceCityReward?: (cityId: string) => void;
   readonly onEquipItem: (equipmentId: string, pgId: string | null) => void;
   readonly onGachaPull: (rolls: 1 | 5 | 20, bannerId: GachaBannerId) => void;
   readonly onFreeGachaPull: (bannerId: GachaBannerId) => void;
@@ -368,6 +371,9 @@ export function GameModalLayer({
   onUseStaminaItem,
   onSaveSiegeDelegation,
   onCancelSiegeDelegation,
+  onExecuteBandit,
+  onClaimAllianceDailyStipend,
+  onClaimAllianceCityReward,
   onEquipItem,
   onGachaPull,
   onFreeGachaPull,
@@ -585,6 +591,8 @@ export function GameModalLayer({
           onDonateTech={onDonateAllianceTech}
           onUpdateNotice={onUpdateAllianceNotice}
           onSetDiplomacy={sprint6.handleSetDiplomacy}
+          onClaimDailyStipend={onClaimAllianceDailyStipend}
+          onClaimCityReward={onClaimAllianceCityReward}
           onClose={onCloseModal}
         />
       )}
@@ -622,6 +630,8 @@ export function GameModalLayer({
             }
           }
           activeExpedition={activeExpedition}
+          isPending={isPending}
+          onExecuteBandit={onExecuteBandit}
           onStartExpedition={(siteId, squadId, day) =>
             onStartExpedition?.(siteId, squadId, day)
           }
