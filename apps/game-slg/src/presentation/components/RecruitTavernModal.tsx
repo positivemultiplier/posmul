@@ -798,8 +798,8 @@ export function RecruitTavernModal({
                 </div>
               </div>
 
-              {/* 천하결전 공식 S1 패업 한정 카드팩 6종 · 20회 5성 천장 */}
-              <HegemonyGachaPacksPanel />
+              {/* 천하결전 공식 S1 패업 한정 카드팩 6종 · 20회 5성 천장 (MOD-21 실서버 DB) */}
+              <HegemonyGachaPacksPanel player={player} />
             </>
           ) : (
             <div className="space-y-3">

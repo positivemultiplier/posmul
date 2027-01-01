@@ -262,6 +262,17 @@ export interface PlayerEntity {
       }
     >
   > | null;
+  /** MOD-21: S1 패업 한정 카드팩 6종 · 20회 5★ 천장 · 일일 무료/반값 DB 영속 상태 (buildings_json.hegemony_packs) */
+  readonly hegemonyPacks?: {
+    readonly pityCounter: number;
+    readonly rollSeq: number;
+    readonly dayKey: string;
+    readonly dailyFreeUsed: boolean;
+    readonly dailyHalfUsed: boolean;
+    readonly totalRolls: number;
+    readonly totalFiveStars: number;
+    readonly recentFiveStars: ReadonlyArray<string>;
+  } | null;
 }
 
 export interface PlayerRelocationServerState {

@@ -1,31 +1,46 @@
 "use client";
 
-import { useState } from "react";
-import { Crown, Gift, Sparkles } from "lucide-react";
+import { useState, useTransition } from "react";
+import { Crown, Gift, Loader2, Sparkles } from "lucide-react";
+import { rollHegemonyPackAction } from "@/app/actions/cheonha-mod21.actions";
+import type { PlayerEntity } from "@/domain/entities/game-models";
 import {
-  OFFICIAL_FIVE_PULL_GOLD_COST,
   OFFICIAL_FIVE_STAR_PITY,
   OFFICIAL_HALF_PRICE_GOLD_COST,
-  rollOfficialHegemonyPack,
   S1_HEGEMONY_CARD_PACKS,
   type PityRollOutcome,
 } from "@/domain/services/cheongyeol-gacha-packs";
+import {
+  hydrateHegemonyPackState,
+  resolveHegemonyPullCost,
+  type HegemonyPackServerState,
+} from "@/domain/services/cheonha-hegemony-packs-policy";
 import { soundEngine } from "../assets/sound-engine";
 
+interface HegemonyGachaPacksPanelProps {
+  readonly player?: PlayerEntity | null;
+}
+
 /**
- * 《삼국지: 천하결전》 공식 S1 패업 한정 카드팩 6종 · 20회 5성 천장 · 일일 무료/반값 모집 패널
+ * MOD-21: 《삼국지: 천하결전》 공식 S1 패업 한정 카드팩 6종 · 20회 5★ 천장 · 일일 무료/반값/단차/5연차 실서버 DB 영속 패널
  */
-export function HegemonyGachaPacksPanel() {
+export function HegemonyGachaPacksPanel({ player }: HegemonyGachaPacksPanelProps) {
   const [selectedPackId, setSelectedPackId] = useState<string>(S1_HEGEMONY_CARD_PACKS[0]!.id);
-  const [pityCounter, setPityCounter] = useState<number>(14);
-  const [rollSeq, setRollSeq] = useState<number>(1);
+  const [serverState, setServerState] = useState<HegemonyPackServerState>(() =>
+    hydrateHegemonyPackState(player?.hegemonyPacks ?? null)
+  );
+  const [goldBalance, setGoldBalance] = useState<number>(player?.resources.gold ?? 0);
   const [excludedGeneral, setExcludedGeneral] = useState<string | null>(null);
   const [excludedTactic, setExcludedTactic] = useState<string | null>(null);
   const [lastResults, setLastResults] = useState<ReadonlyArray<PityRollOutcome>>([]);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [isPending, startTransition] = useTransition();
 
   const selectedPack =
     S1_HEGEMONY_CARD_PACKS.find((p) => p.id === selectedPackId) ?? S1_HEGEMONY_CARD_PACKS[0]!;
-  const rollsUntilPity = Math.max(1, OFFICIAL_FIVE_STAR_PITY - pityCounter);
+  const rollsUntilPity = Math.max(1, OFFICIAL_FIVE_STAR_PITY - serverState.pityCounter);
+  const singleCost = resolveHegemonyPullCost(serverState, 1);
+  const fiveCost = resolveHegemonyPullCost(serverState, 5);
 
   const handleSelectPack = (packId: string) => {
     setSelectedPackId(packId);
@@ -35,23 +50,26 @@ export function HegemonyGachaPacksPanel() {
 
   const handleRoll = (count: 1 | 5) => {
     soundEngine.playClick();
-    const res = rollOfficialHegemonyPack({
-      packId: selectedPack.id,
-      currentPityCounter: pityCounter,
-      rollCount: count,
-      seed: `pack-${rollSeq}`,
-      excludedGeneral,
-      excludedTactic,
-    });
-    setRollSeq((s) => s + 1);
-    setLastResults(res);
-    const last = res[res.length - 1];
-    if (last) {
-      setPityCounter(last.nextPityCounter);
-      if (res.some((r) => r.rarity === 5)) {
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await rollHegemonyPackAction({
+        packId: selectedPack.id,
+        rollCount: count,
+        excludedGeneral,
+        excludedTactic,
+      });
+      if (!res.ok) {
+        setFeedback({ ok: false, text: res.error });
+        return;
+      }
+      setServerState(res.data.state);
+      setGoldBalance(res.data.snapshot.myPlayer?.resources.gold ?? Math.max(0, goldBalance - res.data.goldCost));
+      setLastResults(res.data.outcomes);
+      setFeedback({ ok: true, text: res.data.note });
+      if (res.data.outcomes.some((r) => r.rarity === 5)) {
         soundEngine.playFanfare(false);
       }
-    }
+    });
   };
 
   return (
@@ -59,11 +77,19 @@ export function HegemonyGachaPacksPanel() {
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#465567]/50 pb-2">
         <span className="flex items-center gap-1.5 font-black text-[#F0D395]">
           <Crown className="h-4 w-4" />
-          천하결전 S1 패업 한정 카드팩 6종 · 20회 5★ 천장 (무료 · 반값 {OFFICIAL_HALF_PRICE_GOLD_COST}금)
+          천하결전 S1 패업 한정 카드팩 6종 · 20회 5★ 천장 (무료 · 반값 {OFFICIAL_HALF_PRICE_GOLD_COST}금 · 실서버 DB)
         </span>
-        <span className="rounded border border-amber-400/50 bg-amber-950/60 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-200">
-          천장 스택 {pityCounter}/{OFFICIAL_FIVE_STAR_PITY} (5★ 확정까지 {rollsUntilPity}회)
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+          <span className="rounded border border-emerald-400/40 bg-emerald-950/60 px-2 py-0.5 font-bold text-emerald-200">
+            보유 황금 {goldBalance.toLocaleString()}
+          </span>
+          <span className="rounded border border-amber-400/50 bg-amber-950/60 px-2 py-0.5 font-bold text-amber-200">
+            천장 {serverState.pityCounter}/{OFFICIAL_FIVE_STAR_PITY} (5★ 확정까지 {rollsUntilPity}회)
+          </span>
+          <span className="rounded border border-slate-600 bg-slate-900/70 px-2 py-0.5 text-slate-300">
+            누적 {serverState.totalRolls}회 · 5★ {serverState.totalFiveStars}건
+          </span>
+        </div>
       </div>
 
       {/* 패업 카드팩 6종 선택 */}
@@ -93,14 +119,14 @@ export function HegemonyGachaPacksPanel() {
         })}
       </div>
 
-      {/* 선택된 카드팩 상세 및 1/5연차 테스트 */}
+      {/* 선택된 카드팩 상세 및 실서버 1/5연차 모집 */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#465567]/50 bg-[#151D27] p-2.5">
         <div className="space-y-1.5">
           <div className="font-bold text-[#FFF7E2]">
             {selectedPack.name} ({selectedPack.durationHours}시간 한정)
           </div>
           <div className="flex flex-wrap items-center gap-1 text-[10px]">
-            <span className="font-bold text-rose-300">🚫 W2 제외(밴) 장수 1명:</span>
+            <span className="font-bold text-rose-300">W2 제외(밴) 장수 1명:</span>
             {selectedPack.featuredGenerals.map((g) => {
               const banned = excludedGeneral === g;
               return (
@@ -123,7 +149,7 @@ export function HegemonyGachaPacksPanel() {
             })}
           </div>
           <div className="flex flex-wrap items-center gap-1 text-[10px]">
-            <span className="font-bold text-rose-300">🚫 W2 제외(밴) 전법 1개:</span>
+            <span className="font-bold text-rose-300">W2 제외(밴) 전법 1개:</span>
             {selectedPack.featuredTactics.map((t) => {
               const banned = excludedTactic === t;
               return (
@@ -149,20 +175,36 @@ export function HegemonyGachaPacksPanel() {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            disabled={isPending || goldBalance < singleCost.goldCost}
             onClick={() => handleRoll(1)}
-            className="inline-flex items-center gap-1 rounded-[2px] border border-emerald-400/50 bg-emerald-950/60 px-2.5 py-1.5 text-[10px] font-bold text-emerald-200 hover:bg-emerald-900/60"
+            className="inline-flex items-center gap-1 rounded-[2px] border border-emerald-400/50 bg-emerald-950/60 px-2.5 py-1.5 text-[10px] font-bold text-emerald-200 hover:bg-emerald-900/60 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Gift className="h-3.5 w-3.5" /> 반값 1회 ({OFFICIAL_HALF_PRICE_GOLD_COST}금)
+            {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Gift className="h-3.5 w-3.5" />}
+            {singleCost.label}
           </button>
           <button
             type="button"
+            disabled={isPending || goldBalance < fiveCost.goldCost}
             onClick={() => handleRoll(5)}
-            className="tactics-btn-gold inline-flex items-center gap-1 rounded-[2px] px-3 py-1.5 text-[10px] font-black"
+            className="tactics-btn-gold inline-flex items-center gap-1 rounded-[2px] px-3 py-1.5 text-[10px] font-black disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Sparkles className="h-3.5 w-3.5" /> 5연차 ({OFFICIAL_FIVE_PULL_GOLD_COST.toLocaleString()}금)
+            {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+            {fiveCost.label}
           </button>
         </div>
       </div>
+
+      {feedback && (
+        <div
+          className={`rounded border px-2.5 py-1.5 text-[10.5px] font-bold ${
+            feedback.ok
+              ? "border-emerald-400/50 bg-emerald-950/60 text-emerald-200"
+              : "border-rose-400/50 bg-rose-950/60 text-rose-200"
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
 
       {lastResults.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
@@ -180,6 +222,20 @@ export function HegemonyGachaPacksPanel() {
               {r.rarity}★ {r.pulledName}
               {r.isTactic ? " (전법)" : ""}
               {r.wasPityTriggered ? " [천장확정!]" : ""}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {serverState.recentFiveStars.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 border-t border-[#465567]/40 pt-2 text-[9.5px] text-amber-200/90">
+          <span className="font-bold text-amber-300">최근 5★ 기록:</span>
+          {serverState.recentFiveStars.slice(0, 6).map((name, idx) => (
+            <span
+              key={`${name}-${idx}`}
+              className="rounded border border-amber-400/40 bg-amber-950/50 px-1.5 py-0.5 font-semibold"
+            >
+              {name}
             </span>
           ))}
         </div>
