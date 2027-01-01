@@ -28,6 +28,7 @@ import type {
 } from "@/domain/services/castle-buildings-policy";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import type { GachaBannerId } from "@/domain/services/gacha-policy";
+import type { AllianceCityBuildingId } from "@/domain/services/cheongyeol-alliance-buildings";
 import type {
   ActiveExpeditionRun,
   ActiveStratagemEffect,
@@ -251,6 +252,7 @@ interface GameModalLayerProps {
   readonly onExecuteBandit?: (squadId: string, tier: 1 | 2 | 3 | 4 | 5) => void;
   readonly onClaimAllianceDailyStipend?: () => void;
   readonly onClaimAllianceCityReward?: (cityId: string) => void;
+  readonly onConstructCityBuilding?: (cityId: string, buildingId: AllianceCityBuildingId) => void;
   readonly onEquipItem: (equipmentId: string, pgId: string | null) => void;
   readonly onGachaPull: (rolls: 1 | 5 | 20, bannerId: GachaBannerId) => void;
   readonly onFreeGachaPull: (bannerId: GachaBannerId) => void;
@@ -374,6 +376,7 @@ export function GameModalLayer({
   onExecuteBandit,
   onClaimAllianceDailyStipend,
   onClaimAllianceCityReward,
+  onConstructCityBuilding,
   onEquipItem,
   onGachaPull,
   onFreeGachaPull,
@@ -593,6 +596,7 @@ export function GameModalLayer({
           onSetDiplomacy={sprint6.handleSetDiplomacy}
           onClaimDailyStipend={onClaimAllianceDailyStipend}
           onClaimCityReward={onClaimAllianceCityReward}
+          onConstructCityBuilding={onConstructCityBuilding}
           onClose={onCloseModal}
         />
       )}

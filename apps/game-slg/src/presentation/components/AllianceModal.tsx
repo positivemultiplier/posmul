@@ -30,6 +30,7 @@ import { soundEngine } from "../assets/sound-engine";
 import { AiWarlordDiplomacyPanel } from "./AiWarlordDiplomacyPanel";
 import { AllianceBenefitsPanel } from "./AllianceBenefitsPanel";
 import { AllianceCityBuildingsPanel } from "./AllianceCityBuildingsPanel";
+import type { AllianceCityBuildingId } from "@/domain/services/cheongyeol-alliance-buildings";
 import { AllianceDiplomacyPanel } from "./AllianceDiplomacyPanel";
 import { AllianceTechPanel } from "./AllianceTechPanel";
 
@@ -73,6 +74,7 @@ interface AllianceModalProps {
   readonly onSetDiplomacy?: (targetAllianceId: string, stance: DiplomacyStance) => void;
   readonly onClaimDailyStipend?: () => void;
   readonly onClaimCityReward?: (cityId: string) => void;
+  readonly onConstructCityBuilding?: (cityId: string, buildingId: AllianceCityBuildingId) => void;
   readonly onClose: () => void;
 }
 
@@ -114,6 +116,7 @@ export function AllianceModal({
   onSetDiplomacy,
   onClaimDailyStipend,
   onClaimCityReward,
+  onConstructCityBuilding,
   onClose,
 }: AllianceModalProps) {
   const [name, setName] = useState("");
@@ -333,8 +336,14 @@ export function AllianceModal({
                   onClaimDailyStipend={onClaimDailyStipend}
                   onClaimCityReward={onClaimCityReward}
                 />
-                {/* 천하결전 공식 동맹 성지 건물 12종 · 보급 운송 · 숙청 경매 배당 · 원정 48h */}
-                <AllianceCityBuildingsPanel />
+                {/* MOD-13: 천하결전 공식 동맹 성지 건물 12종(실서버 DB 건설) · 보급 운송 · 숙청 경매 배당 · 원정 48h */}
+                <AllianceCityBuildingsPanel
+                  allianceCities={cities.filter((c) => c.ownerAllianceId === myAlliance.id)}
+                  builtBuildingsByCity={player.allianceCityBuildings ?? null}
+                  goldBalance={player.resources.gold}
+                  isPending={isPending}
+                  onConstructBuilding={onConstructCityBuilding}
+                />
                 {onDonateTech && onUpdateNotice && (
                   <AllianceTechPanel
                     alliance={myAlliance}

@@ -19,18 +19,51 @@ import {
   type SwornSquadAvailability,
 } from "@/domain/services/cheongyeol-alliance-buildings";
 
+import type { CityEntity } from "@/domain/entities/game-models";
+import {
+  ALLIANCE_CITY_BUILDING_GOLD_COST,
+  resolveOfficialCityLevelFromTier,
+} from "@/domain/services/cheonha-alliance-stratagem-and-buildings-policy";
+import type { AllianceCityBuildingId } from "@/domain/services/cheongyeol-alliance-buildings";
+
+interface AllianceCityBuildingsPanelProps {
+  readonly allianceCities?: ReadonlyArray<CityEntity>;
+  readonly builtBuildingsByCity?: Readonly<Record<string, ReadonlyArray<string>>> | null;
+  readonly goldBalance?: number;
+  readonly isPending?: boolean;
+  readonly onConstructBuilding?: (cityId: string, buildingId: AllianceCityBuildingId) => void;
+}
+
 /**
- * 《삼국지: 천하결전》 공식 동맹 성지 건물 12종 · 보급품 운송 · 반란군 숙청/옥석 경매 배당 · 원정 · 5인 결의 위탁 · 건국/토지개발 패널
+ * 《삼국지: 천하결전》 공식 동맹 성지 건물 12종(실서버 DB 건설 영속화) · 보급품 운송 · 반란군 숙청/옥석 경매 배당 · 원정 · 5인 결의 위탁 · 건국/토지개발 패널
  */
-export function AllianceCityBuildingsPanel() {
-  const [cityLevel, setCityLevel] = useState<number>(10);
-  const [isLuoyang, setIsLuoyang] = useState<boolean>(false);
+export function AllianceCityBuildingsPanel({
+  allianceCities = [],
+  builtBuildingsByCity = null,
+  goldBalance = 0,
+  isPending = false,
+  onConstructBuilding,
+}: AllianceCityBuildingsPanelProps = {}) {
+  const [selectedCityId, setSelectedCityId] = useState<string>(() => allianceCities[0]?.id ?? "");
+  const [simCityLevel, setSimCityLevel] = useState<number>(10);
+  const [simIsLuoyang, setSimIsLuoyang] = useState<boolean>(false);
   const [jadePool, setJadePool] = useState<number>(12000);
   const [participants, setParticipants] = useState<number>(30);
   const [swornLevel, setSwornLevel] = useState<1 | 2 | 3>(2);
   const [offlineMinutes, setOfflineMinutes] = useState<number>(20);
   const [primarySquadStatus, setPrimarySquadStatus] = useState<SwornSquadAvailability>("WOUNDED");
   const [devTileLevel, setDevTileLevel] = useState<number>(4);
+
+  const activeCity =
+    allianceCities.find((c) => c.id === selectedCityId) ?? allianceCities[0] ?? null;
+  const resolved = activeCity
+    ? resolveOfficialCityLevelFromTier(activeCity.tier, activeCity.name)
+    : { cityLevel: simCityLevel, isLuoyang: simIsLuoyang };
+  const cityLevel = resolved.cityLevel;
+  const isLuoyang = resolved.isLuoyang;
+  const builtIdsInActiveCity: ReadonlyArray<string> = activeCity
+    ? (builtBuildingsByCity?.[activeCity.id] ?? [])
+    : [];
 
   const unlocked = getUnlockedCityBuildings(cityLevel, isLuoyang);
   const unlockedIds = new Set(unlocked.map((b) => b.id));
@@ -66,33 +99,52 @@ export function AllianceCityBuildingsPanel() {
           천하결전 공식 성지 건물 12종 · 보급 운송 · 숙청 경매 · 원정
         </div>
         <div className="flex items-center gap-2 text-[10px]">
-          <label className="flex items-center gap-1 text-slate-300">
-            성지 Lv.
-            <select
-              value={cityLevel}
-              onChange={(e) => {
-                const lv = Number(e.target.value);
-                setCityLevel(lv);
-                if (lv < 20) setIsLuoyang(false);
-              }}
-              className="rounded border border-[#465567] bg-[#161F2A] px-1.5 py-0.5 text-white"
-            >
-              {[4, 8, 9, 10, 13, 14, 15, 20].map((lv) => (
-                <option key={lv} value={lv}>
-                  Lv.{lv}
-                </option>
-              ))}
-            </select>
-          </label>
-          {cityLevel === 20 && (
-            <label className="flex items-center gap-1 text-amber-300">
-              <input
-                type="checkbox"
-                checked={isLuoyang}
-                onChange={(e) => setIsLuoyang(e.target.checked)}
-              />
-              낙양(제단)
+          {allianceCities.length > 0 ? (
+            <label className="flex items-center gap-1 text-emerald-200">
+              점령 성지
+              <select
+                value={activeCity?.id ?? ""}
+                onChange={(e) => setSelectedCityId(e.target.value)}
+                className="rounded border border-emerald-500/60 bg-[#161F2A] px-1.5 py-0.5 text-white"
+              >
+                {allianceCities.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} (T{c.tier} · Lv.{resolveOfficialCityLevelFromTier(c.tier, c.name).cityLevel})
+                  </option>
+                ))}
+              </select>
             </label>
+          ) : (
+            <>
+              <label className="flex items-center gap-1 text-slate-300">
+                성지 Lv.
+                <select
+                  value={simCityLevel}
+                  onChange={(e) => {
+                    const lv = Number(e.target.value);
+                    setSimCityLevel(lv);
+                    if (lv < 20) setSimIsLuoyang(false);
+                  }}
+                  className="rounded border border-[#465567] bg-[#161F2A] px-1.5 py-0.5 text-white"
+                >
+                  {[4, 8, 9, 10, 13, 14, 15, 20].map((lv) => (
+                    <option key={lv} value={lv}>
+                      Lv.{lv}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {simCityLevel === 20 && (
+                <label className="flex items-center gap-1 text-amber-300">
+                  <input
+                    type="checkbox"
+                    checked={simIsLuoyang}
+                    onChange={(e) => setSimIsLuoyang(e.target.checked)}
+                  />
+                  낙양(제단)
+                </label>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -113,23 +165,46 @@ export function AllianceCityBuildingsPanel() {
       <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4">
         {OFFICIAL_ALLIANCE_CITY_BUILDINGS.map((b) => {
           const ok = unlockedIds.has(b.id);
+          const maxCount = b.recommendedCount ?? 1;
+          const builtCount = builtIdsInActiveCity.filter((id) => id === b.id).length;
+          const isMaxed = builtCount >= maxCount;
+          const canConstruct = Boolean(
+            activeCity && onConstructBuilding && ok && !isMaxed && goldBalance >= ALLIANCE_CITY_BUILDING_GOLD_COST && !isPending
+          );
           return (
             <div
               key={b.id}
-              className={`rounded border p-2 ${
-                ok
-                  ? "border-emerald-400/45 bg-emerald-950/25 text-[#EFE7D6]"
-                  : "border-[#465567]/40 bg-[#151C26]/70 text-slate-500"
+              className={`flex flex-col justify-between rounded border p-2 ${
+                builtCount > 0
+                  ? "border-amber-400/70 bg-amber-950/30 text-[#FFF4D2]"
+                  : ok
+                    ? "border-emerald-400/45 bg-emerald-950/25 text-[#EFE7D6]"
+                    : "border-[#465567]/40 bg-[#151C26]/70 text-slate-500"
               }`}
             >
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-bold">{b.name}</span>
-                <span className="font-mono text-[9.5px]">
-                  Lv.{b.minCityLevel}
-                  {b.luoyangOnly ? " 낙양" : "+"}
-                </span>
+              <div>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-bold">{b.name}</span>
+                  <span className="font-mono text-[9.5px]">
+                    {builtCount > 0
+                      ? maxCount > 1
+                        ? `✓ ${builtCount}/${maxCount}`
+                        : "✓ 건설됨"
+                      : `Lv.${b.minCityLevel}${b.luoyangOnly ? " 낙양" : "+"}`}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[9.5px] leading-snug opacity-90">{b.effectSummary}</p>
               </div>
-              <p className="mt-0.5 text-[9.5px] leading-snug opacity-90">{b.effectSummary}</p>
+              {activeCity && onConstructBuilding && ok && !isMaxed && (
+                <button
+                  type="button"
+                  disabled={!canConstruct}
+                  onClick={() => onConstructBuilding(activeCity.id, b.id)}
+                  className="mt-1.5 w-full rounded border border-[#D4AF37]/60 bg-[#2A2215] px-1.5 py-0.5 text-[9.5px] font-bold text-[#F6DA99] transition hover:bg-[#3A2E1B] disabled:opacity-40"
+                >
+                  건설 (-{ALLIANCE_CITY_BUILDING_GOLD_COST}동전)
+                </button>
+              )}
             </div>
           );
         })}

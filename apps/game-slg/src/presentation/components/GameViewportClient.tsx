@@ -58,6 +58,11 @@ import {
   usePersonalStratagemAction,
 } from "@/app/actions/cheonha-mod12.actions";
 import {
+  constructAllianceCityBuildingAction,
+  useAllianceStratagemAction,
+} from "@/app/actions/cheonha-mod13.actions";
+import type { AllianceStratagemId } from "@/domain/services/operations-and-events-policy";
+import {
   computePersonalStratagemCharges,
   type PersonalStratagemServerState,
 } from "@/domain/services/cheonha-personal-stratagem-policy";
@@ -1753,6 +1758,38 @@ export function GameViewportClient({
       setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
       soundEngine.playFanfare(false);
       showToast("ok", `🏆 ${res.data.note}`);
+    });
+  };
+
+  /** MOD-13: 동맹 계책 4종 실서버 DB 발동 */
+  const handleUseAllianceStratagem = (
+    stratagemId: AllianceStratagemId,
+    targetKey: string,
+    targetLabel: string
+  ) => {
+    startTransition(async () => {
+      const res = await useAllianceStratagemAction({ stratagemId, targetKey, targetLabel });
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+      soundEngine.playWarDrum();
+      showToast("ok", res.data.note);
+    });
+  };
+
+  /** MOD-13: 동맹 점령 성지 12종 건물 건설 실서버 DB 영속화 */
+  const handleConstructCityBuilding = (cityId: string, buildingId: AllianceCityBuildingId) => {
+    startTransition(async () => {
+      const res = await constructAllianceCityBuildingAction({ cityId, buildingId });
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+      soundEngine.playFanfare(false);
+      showToast("ok", res.data.note);
     });
   };
 
@@ -6477,6 +6514,11 @@ export function GameViewportClient({
         onSaveSiegeDelegation={handleSaveSiegeDelegation}
         onCancelSiegeDelegation={handleCancelSiegeDelegation}
         onExecuteBandit={handleExecuteBanditSubjugation}
+        allianceContributionPoints={snapshot.myPlayer?.meritPoints ?? 0}
+        stratagemLastUsedAtMs={snapshot.myPlayer?.allianceStratagems?.lastUsedAtMs ?? null}
+        activeStratagems={snapshot.myPlayer?.allianceStratagems?.activeEffects ?? []}
+        onUseStratagem={handleUseAllianceStratagem}
+        onConstructCityBuilding={handleConstructCityBuilding}
         onClaimAllianceDailyStipend={handleClaimAllianceDailyStipend}
         onClaimAllianceCityReward={handleClaimAllianceCityReward}
         onEquipItem={(equipmentId, pgId) => runAction(() => equipItemAction({ equipmentId, pgId }), pgId ? "장수 보물을 장착했습니다." : "장수 보물을 해제했습니다.", () => soundEngine.playFanfare(false))}

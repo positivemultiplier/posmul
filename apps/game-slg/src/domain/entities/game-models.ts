@@ -183,6 +183,20 @@ export interface PlayerEntity {
   readonly professionId?: string | null;
   /** MOD-12: 개인 계책 5종 일일 횟수 DB 영속 상태 (buildings_json.personal_stratagems) */
   readonly personalStratagems?: PlayerPersonalStratagemsState | null;
+  /** MOD-13: 동맹 계책 4종 쿨타임 · 활성 효과 DB 영속 상태 (buildings_json.alliance_stratagems) */
+  readonly allianceStratagems?: {
+    readonly lastUsedAtMs: number | null;
+    readonly activeEffects: ReadonlyArray<{
+      readonly id: string;
+      readonly stratagemId: "AMBUSH" | "FIRE_ATTACK" | "CUT_SUPPLY" | "RAPID_MARCH";
+      readonly targetKey: string;
+      readonly targetLabel: string;
+      readonly appliedAtMs: number;
+      readonly expiresAtMs: number;
+    }>;
+  } | null;
+  /** MOD-13: 동맹 점령 성지별 건설 완료 건물 맵 (buildings_json.alliance_city_buildings) */
+  readonly allianceCityBuildings?: Readonly<Record<string, ReadonlyArray<string>>> | null;
 }
 
 export interface PlayerRelocationServerState {
