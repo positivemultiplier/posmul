@@ -1,14 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { BookOpen, CheckCircle2, Shield, Swords } from "lucide-react";
+import type { PlayerEntity } from "@/domain/entities/game-models";
 import type { TroopType } from "@/domain/value-objects/troop-type";
 import {
-  evaluateBattleDrillAttempt,
+  activateStrategyBoardCardAction,
+  attemptBattleDrillStageAction,
+  claimRomanceEventAction,
+} from "@/app/actions/cheonha-mod19.actions";
+import {
   OFFICIAL_BATTLE_DRILL_STAGES,
   OFFICIAL_ROMANCE_EVENTS,
   OFFICIAL_STRATEGY_BOARD_CARDS,
 } from "@/domain/services/cheongyeol-battle-drill-and-strategy";
+import {
+  hydrateDrillStrategyRomanceState,
+  type PlayerDrillStrategyRomanceState,
+} from "@/domain/services/cheonha-drill-strategy-romance-policy";
 import { soundEngine } from "../assets/sound-engine";
 
 const TROOP_CHOICES: ReadonlyArray<{ readonly id: TroopType; readonly label: string }> = [
@@ -20,36 +29,83 @@ const TROOP_CHOICES: ReadonlyArray<{ readonly id: TroopType; readonly label: str
 
 const FORMATION_CHOICES = ["일자진", "기형진", "안형진", "방원진", "추행진", "어린진", "구행진", "언월진"];
 
+interface BattleDrillAndStrategyPanelProps {
+  readonly player?: PlayerEntity | null;
+}
+
 /**
- * 《삼국지: 천하결전》 공식 사창점병(병력 지휘 1~10장) · 군략대(전략 카드 6종) · 연의(역사 사건 4종) 패널
+ * MOD-19: 《삼국지: 천하결전》 공식 사창점병(병력 지휘 1~10장) · 군략대(전략 카드 6종) · 연의(역사 사건 4종) 실서버 DB 패널
  */
-export function BattleDrillAndStrategyPanel() {
+export function BattleDrillAndStrategyPanel({ player }: BattleDrillAndStrategyPanelProps) {
   const [subTab, setSubTab] = useState<"DRILL" | "STRATEGY" | "ROMANCE">("DRILL");
   const [selectedChapter, setSelectedChapter] = useState<number>(1);
   const [playerTroop, setPlayerTroop] = useState<TroopType>("CAVALRY");
   const [playerFormation, setPlayerFormation] = useState<string>("추행진");
-  const [clearedChapters, setClearedChapters] = useState<number[]>([]);
-  const [drillMsg, setDrillMsg] = useState<string | null>(null);
-  const [activeStratId, setActiveStratId] = useState<string>(OFFICIAL_STRATEGY_BOARD_CARDS[0]!.id);
+  const [serverState, setServerState] = useState<PlayerDrillStrategyRomanceState>(() =>
+    hydrateDrillStrategyRomanceState(player?.drillStrategyRomance)
+  );
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (player?.drillStrategyRomance) {
+      setServerState(hydrateDrillStrategyRomanceState(player.drillStrategyRomance));
+    }
+  }, [player?.drillStrategyRomance]);
+
+  const clearedChapters = serverState.clearedChapters;
+  const activeStratId = serverState.activeStrategyCardId;
+  const claimedRomanceIds = serverState.claimedRomanceIds;
 
   const stage =
     OFFICIAL_BATTLE_DRILL_STAGES.find((s) => s.chapter === selectedChapter) ??
     OFFICIAL_BATTLE_DRILL_STAGES[0]!;
 
   const handleAttempt = () => {
-    const res = evaluateBattleDrillAttempt({
-      chapter: stage.chapter,
-      playerTroop,
-      playerFormation,
+    startTransition(async () => {
+      const res = await attemptBattleDrillStageAction({
+        chapter: stage.chapter,
+        playerTroop,
+        playerFormation,
+      });
+      if (!res.ok) {
+        setStatusMsg(res.error);
+        return;
+      }
+      setServerState(res.data.state);
+      setStatusMsg(res.data.note);
+      if (res.data.cleared) soundEngine.playFanfare(false);
+      else soundEngine.playClick();
     });
-    setDrillMsg(res.feedback);
-    if (res.cleared) {
-      soundEngine.playFanfare(false);
-      setClearedChapters((prev) => (prev.includes(stage.chapter) ? prev : [...prev, stage.chapter]));
-    } else {
-      soundEngine.playClick();
-    }
   };
+
+  const handleActivateStrategy = (cardId: string) => {
+    startTransition(async () => {
+      const res = await activateStrategyBoardCardAction({ cardId });
+      if (!res.ok) {
+        setStatusMsg(res.error);
+        return;
+      }
+      soundEngine.playClick();
+      setServerState(res.data.state);
+      setStatusMsg(res.data.note);
+    });
+  };
+
+  const handleClaimRomance = (eventId: string) => {
+    startTransition(async () => {
+      const res = await claimRomanceEventAction({ eventId });
+      if (!res.ok) {
+        setStatusMsg(res.error);
+        return;
+      }
+      soundEngine.playFanfare(false);
+      setServerState(res.data.state);
+      setStatusMsg(res.data.note);
+    });
+  };
+
+  const nowMs = Date.now();
 
   return (
     <div className="space-y-3 rounded-[3px] border border-[#BDA06E]/45 bg-[#121923] p-3 text-[11px]">
@@ -63,7 +119,7 @@ export function BattleDrillAndStrategyPanel() {
             [
               { id: "DRILL", label: `사창점병 (${clearedChapters.length}/10)` },
               { id: "STRATEGY", label: "군략대 6종" },
-              { id: "ROMANCE", label: "연의 사건 4종" },
+              { id: "ROMANCE", label: `연의 사건 (${claimedRomanceIds.length}/4)` },
             ] as const
           ).map((t) => (
             <button
@@ -79,6 +135,12 @@ export function BattleDrillAndStrategyPanel() {
           ))}
         </div>
       </div>
+
+      {statusMsg && (
+        <div className="rounded border border-amber-400/40 bg-amber-950/35 px-2.5 py-1.5 text-[10.5px] font-semibold text-amber-200">
+          {statusMsg}
+        </div>
+      )}
 
       {subTab === "DRILL" && (
         <div className="space-y-2.5">
@@ -141,13 +203,13 @@ export function BattleDrillAndStrategyPanel() {
               </select>
               <button
                 type="button"
+                disabled={isPending}
                 onClick={handleAttempt}
-                className="tactics-btn-gold rounded-[2px] px-3 py-1 text-[10.5px] font-black"
+                className="tactics-btn-gold rounded-[2px] px-3 py-1 text-[10.5px] font-black disabled:opacity-50"
               >
-                전술 돌파 도전
+                {isPending ? "전술 판정 중..." : "전술 돌파 도전"}
               </button>
             </div>
-            {drillMsg && <p className="mt-2 text-[10.5px] font-semibold text-emerald-300">{drillMsg}</p>}
           </div>
         </div>
       )}
@@ -156,25 +218,28 @@ export function BattleDrillAndStrategyPanel() {
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {OFFICIAL_STRATEGY_BOARD_CARDS.map((card) => {
             const on = activeStratId === card.id;
+            const cdUntil = serverState.strategyCooldownUntilById[card.id] ?? 0;
+            const onCooldown = cdUntil > nowMs;
+            const remHours = onCooldown ? Math.ceil((cdUntil - nowMs) / (60 * 60 * 1000)) : 0;
             return (
               <button
                 key={card.id}
                 type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setActiveStratId(card.id);
-                }}
-                className={`rounded border p-2.5 text-left transition ${
+                disabled={isPending || onCooldown}
+                onClick={() => handleActivateStrategy(card.id)}
+                className={`rounded border p-2.5 text-left transition disabled:opacity-60 ${
                   on
                     ? "border-[#F0D395] bg-[#222B38] text-[#FFF7E2]"
-                    : "border-[#465567]/60 bg-[#151D27] text-slate-300"
+                    : "border-[#465567]/60 bg-[#151D27] text-slate-300 hover:border-amber-400/50"
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1 font-bold">
                     <Shield className="h-3.5 w-3.5 text-amber-300" /> {card.name}
                   </span>
-                  <span className="font-mono text-[9.5px] text-slate-400">쿨 {card.cooldownHours}h</span>
+                  <span className="font-mono text-[9.5px] text-amber-200">
+                    {onCooldown ? `쿨 ${remHours}h 남음` : `쿨 ${card.cooldownHours}h`}
+                  </span>
                 </div>
                 <p className="mt-1 text-[10px] leading-snug">{card.effectText}</p>
               </button>
@@ -185,17 +250,34 @@ export function BattleDrillAndStrategyPanel() {
 
       {subTab === "ROMANCE" && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {OFFICIAL_ROMANCE_EVENTS.map((ev) => (
-            <div key={ev.id} className="rounded border border-[#465567]/60 bg-[#151D27] p-2.5">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1 font-black text-[#FFF7E2]">
-                  <BookOpen className="h-3.5 w-3.5 text-[#F0D395]" /> [{ev.eraLabel}] {ev.title}
-                </span>
-                <span className="font-mono text-[10px] text-amber-300">+{ev.rewardGold} 황금</span>
+          {OFFICIAL_ROMANCE_EVENTS.map((ev) => {
+            const claimed = claimedRomanceIds.includes(ev.id);
+            return (
+              <div key={ev.id} className="flex flex-col justify-between rounded border border-[#465567]/60 bg-[#151D27] p-2.5">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1 font-black text-[#FFF7E2]">
+                      <BookOpen className="h-3.5 w-3.5 text-[#F0D395]" /> [{ev.eraLabel}] {ev.title}
+                    </span>
+                    <span className="font-mono text-[10px] text-amber-300">+{ev.rewardGold} 황금</span>
+                  </div>
+                  <p className="mt-1 text-[10px] text-emerald-300">{ev.buffSummary}</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isPending || claimed}
+                  onClick={() => handleClaimRomance(ev.id)}
+                  className={`mt-2 w-full rounded-[2px] py-1 text-[10px] font-black ${
+                    claimed
+                      ? "border border-emerald-400/40 bg-emerald-950/35 text-emerald-300"
+                      : "tactics-btn-gold"
+                  } disabled:opacity-60`}
+                >
+                  {claimed ? "보상 수령 완료 ✓" : `황금 +${ev.rewardGold} 수령`}
+                </button>
               </div>
-              <p className="mt-1 text-[10px] text-emerald-300">{ev.buffSummary}</p>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

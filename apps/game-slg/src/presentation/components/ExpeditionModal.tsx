@@ -339,8 +339,8 @@ export function ExpeditionModal({
             </p>
           </details>
 
-          {/* 천하결전 공식 사창점병(1~10장) · 군략대(전략 카드 6종) · 연의(역사 사건 4종) */}
-          <BattleDrillAndStrategyPanel />
+          {/* MOD-19: 천하결전 공식 사창점병(1~10장) · 군략대(전략 카드 6종) · 연의(역사 사건 4종) 실서버 DB */}
+          <BattleDrillAndStrategyPanel player={player} />
         </div>
       </div>
     </div>

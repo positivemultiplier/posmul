@@ -244,6 +244,13 @@ export interface PlayerEntity {
     readonly totalWins: number;
     readonly totalMatches: number;
   } | null;
+  /** MOD-19: 사창점병(1~10장)·군략대(6종 쿨타임)·연의(4종 보상) DB 영속 상태 (buildings_json.drill_strategy_romance) */
+  readonly drillStrategyRomance?: {
+    readonly clearedChapters: ReadonlyArray<number>;
+    readonly activeStrategyCardId: string | null;
+    readonly strategyCooldownUntilById: Readonly<Record<string, number>>;
+    readonly claimedRomanceIds: ReadonlyArray<string>;
+  } | null;
 }
 
 export interface PlayerRelocationServerState {
