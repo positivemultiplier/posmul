@@ -273,6 +273,11 @@ export interface PlayerEntity {
     readonly totalFiveStars: number;
     readonly recentFiveStars: ReadonlyArray<string>;
   } | null;
+  /** MOD-22: 기부 성채 수성 승자 예측 투표 & 적중 보상 DB 영속 상태 (buildings_json.city_predictions) */
+  readonly cityPredictions?: {
+    readonly picksByCityId: Readonly<Record<string, "USER" | "AI_WEI" | "AI_WU" | "NEUTRAL">>;
+    readonly claimedCityIds: ReadonlyArray<string>;
+  } | null;
 }
 
 export interface PlayerRelocationServerState {

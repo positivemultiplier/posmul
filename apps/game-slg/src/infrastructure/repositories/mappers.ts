@@ -245,6 +245,10 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).hegemony_packs === "object" && (b as Record<string, unknown>).hegemony_packs !== null
         ? ((b as Record<string, unknown>).hegemony_packs as PlayerEntity["hegemonyPacks"])
         : null,
+    cityPredictions:
+      b && typeof (b as Record<string, unknown>).city_predictions === "object" && (b as Record<string, unknown>).city_predictions !== null
+        ? ((b as Record<string, unknown>).city_predictions as PlayerEntity["cityPredictions"])
+        : null,
   };
 }
 

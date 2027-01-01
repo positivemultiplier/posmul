@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import {
   CheckCircle2,
   Flame,
   Gift,
   HeartHandshake,
+  Loader2,
   MapPin,
   Shield,
   Sparkles,
@@ -13,7 +14,17 @@ import {
   Trophy,
   X,
 } from "lucide-react";
+import {
+  claimCityPredictionRewardAction,
+  voteCityPredictionAction,
+} from "@/app/actions/cheonha-mod22.actions";
 import type { CityEntity, PlayerEntity, SquadEntity } from "@/domain/entities/game-models";
+import {
+  CITY_PREDICTION_HIT_GOLD_REWARD,
+  CITY_PREDICTION_HIT_MERIT_REWARD,
+  hydrateCityPredictionsState,
+  type CityPredictionsServerState,
+} from "@/domain/services/cheonha-city-prediction-policy";
 import {
   getCityGarrisonStatus,
   getRemainingHoldSeconds,
@@ -40,8 +51,6 @@ interface DonationSiegeModalProps {
   readonly onFocusCity: (q: number, r: number) => void;
   readonly onClose: () => void;
 }
-
-const PREDICTION_STORAGE_KEY = "posmul_slg_city_predictions_v1";
 
 const PREDICTION_FACTIONS = [
   { key: "USER", label: "우리 연맹 · 유저 군주", tone: "border-sky-400/60 bg-sky-950/60 text-sky-200" },
@@ -71,28 +80,42 @@ export function DonationSiegeModal({
   onClose,
 }: DonationSiegeModalProps) {
   const nowMs = useSharedNowMs(1000);
-  const [predictions, setPredictions] = useState<Record<string, PredictionChoiceKey>>({});
+  const [predictionState, setPredictionState] = useState<CityPredictionsServerState>(() =>
+    hydrateCityPredictionsState(myPlayer?.cityPredictions ?? null)
+  );
+  const [predictionNote, setPredictionNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [isPredictionPending, startPredictionTransition] = useTransition();
   const [statusFilter, setStatusFilter] = useState<"ALL" | "HOLDING" | "OPEN" | "DONATED">("ALL");
 
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(PREDICTION_STORAGE_KEY);
-      if (raw) setPredictions(JSON.parse(raw) as Record<string, PredictionChoiceKey>);
-    } catch {
-      // 무시
-    }
-  }, []);
+  const predictions = predictionState.picksByCityId;
+  const claimedSet = useMemo(() => new Set(predictionState.claimedCityIds), [predictionState.claimedCityIds]);
 
   const handleVotePrediction = (cityId: string, choice: PredictionChoiceKey) => {
     soundEngine.playClick();
-    setPredictions((prev) => {
-      const next = { ...prev, [cityId]: choice };
-      try {
-        window.localStorage.setItem(PREDICTION_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // 무시
+    setPredictionNote(null);
+    startPredictionTransition(async () => {
+      const res = await voteCityPredictionAction({ cityId, choice });
+      if (!res.ok) {
+        setPredictionNote({ ok: false, text: res.error });
+        return;
       }
-      return next;
+      setPredictionState(res.data.state);
+      setPredictionNote({ ok: true, text: res.data.note });
+    });
+  };
+
+  const handleClaimPredictionReward = (cityId: string) => {
+    soundEngine.playClick();
+    setPredictionNote(null);
+    startPredictionTransition(async () => {
+      const res = await claimCityPredictionRewardAction({ cityId });
+      if (!res.ok) {
+        setPredictionNote({ ok: false, text: res.error });
+        return;
+      }
+      setPredictionState(res.data.state);
+      setPredictionNote({ ok: true, text: res.data.note });
+      soundEngine.playFanfare(false);
     });
   };
 
@@ -266,6 +289,18 @@ export function DonationSiegeModal({
             })}
           </div>
 
+          {predictionNote && (
+            <div
+              className={`rounded-lg border px-3 py-1.5 text-[11px] font-bold ${
+                predictionNote.ok
+                  ? "border-emerald-400/50 bg-emerald-950/60 text-emerald-200"
+                  : "border-rose-400/50 bg-rose-950/60 text-rose-200"
+              }`}
+            >
+              {predictionNote.text}
+            </div>
+          )}
+
           {filteredCities.length === 0 ? (
             <p className="rounded-lg border border-slate-700/60 bg-ink-950/70 py-6 text-center text-xs text-slate-400">
               해당 조건의 기부 성채가 없습니다.
@@ -373,14 +408,30 @@ export function DonationSiegeModal({
                           {isPredictionClosed ? "🔒 공성 개시 전 마감 완료" : "⏱ 공성 개시 전 마감"}
                         </span>
                         {isPredictionHit && (
-                          <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-300">
-                            <CheckCircle2 className="h-3 w-3" />
-                            예측 적중! (+명예)
-                          </span>
+                          claimedSet.has(city.id) ? (
+                            <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-300">
+                              <CheckCircle2 className="h-3 w-3" />
+                              예측 적중 · 보상 수령 완료
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isPredictionPending}
+                              onClick={() => handleClaimPredictionReward(city.id)}
+                              className="inline-flex items-center gap-1 rounded border border-emerald-400/70 bg-emerald-900/70 px-2 py-0.5 text-[10px] font-black text-emerald-100 hover:bg-emerald-800/80 disabled:opacity-50"
+                            >
+                              {isPredictionPending ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Gift className="h-3 w-3" />
+                              )}
+                              적중 보상 수령 (+{CITY_PREDICTION_HIT_GOLD_REWARD}금 · +{CITY_PREDICTION_HIT_MERIT_REWARD}전공)
+                            </button>
+                          )
                         )}
                         {myPick && city.status !== "DONATED" && (
                           <span className="font-semibold text-amber-200">
-                            선택 완료: {PREDICTION_FACTIONS.find((f) => f.key === myPick)?.label}
+                            서버 저장 완료: {PREDICTION_FACTIONS.find((f) => f.key === myPick)?.label}
                           </span>
                         )}
                       </div>
@@ -391,7 +442,7 @@ export function DonationSiegeModal({
                             <button
                               key={`${city.id}-${fac.key}`}
                               type="button"
-                              disabled={isPredictionClosed}
+                              disabled={isPredictionClosed || isPredictionPending}
                               onClick={() => handleVotePrediction(city.id, fac.key)}
                               className={`rounded border px-2 py-1 text-[10px] font-bold transition ${
                                 picked
