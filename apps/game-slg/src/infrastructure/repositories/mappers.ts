@@ -213,6 +213,10 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).alliance_city_buildings === "object" && (b as Record<string, unknown>).alliance_city_buildings !== null
         ? ((b as Record<string, unknown>).alliance_city_buildings as PlayerEntity["allianceCityBuildings"])
         : null,
+    allianceLoops:
+      b && typeof (b as Record<string, unknown>).alliance_loops === "object" && (b as Record<string, unknown>).alliance_loops !== null
+        ? ((b as Record<string, unknown>).alliance_loops as PlayerEntity["allianceLoops"])
+        : null,
   };
 }
 

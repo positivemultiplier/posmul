@@ -61,6 +61,13 @@ import {
   constructAllianceCityBuildingAction,
   useAllianceStratagemAction,
 } from "@/app/actions/cheonha-mod13.actions";
+import {
+  dispatchAllianceSupplyAction,
+  executeAllianceExpeditionAction,
+  executeRebelPurgeAction,
+  foundAllianceNationAction,
+  saveSwornBrotherhoodAction,
+} from "@/app/actions/cheonha-mod14.actions";
 import type { AllianceStratagemId } from "@/domain/services/operations-and-events-policy";
 import {
   computePersonalStratagemCharges,
@@ -1791,6 +1798,55 @@ export function GameViewportClient({
       soundEngine.playFanfare(false);
       showToast("ok", res.data.note);
     });
+  };
+
+  /** MOD-14: 동맹 4대 순환 루프(보급·숙청·원정·5인결의·건국) 실서버 핸들러 */
+  const allianceLoopActions = {
+    onDispatchSupply: () => {
+      startTransition(async () => {
+        const res = await dispatchAllianceSupplyAction();
+        if (!res.ok) { showToast("err", res.error); return; }
+        setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+        soundEngine.playFanfare(false);
+        showToast("ok", res.data.note);
+      });
+    },
+    onExecuteRebelPurge: () => {
+      startTransition(async () => {
+        const res = await executeRebelPurgeAction();
+        if (!res.ok) { showToast("err", res.error); return; }
+        setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+        soundEngine.playWarDrum();
+        showToast("ok", res.data.note);
+      });
+    },
+    onExecuteExpedition: () => {
+      startTransition(async () => {
+        const res = await executeAllianceExpeditionAction();
+        if (!res.ok) { showToast("err", res.error); return; }
+        setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+        soundEngine.playFanfare(false);
+        showToast("ok", res.data.note);
+      });
+    },
+    onSaveSworn: (params: { targetLevel: 1 | 2 | 3; swornName: string; delegatedSquadIds: ReadonlyArray<string> }) => {
+      startTransition(async () => {
+        const res = await saveSwornBrotherhoodAction(params);
+        if (!res.ok) { showToast("err", res.error); return; }
+        setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+        soundEngine.playClick();
+        showToast("ok", res.data.note);
+      });
+    },
+    onFoundNation: (nationTitle: string) => {
+      startTransition(async () => {
+        const res = await foundAllianceNationAction({ nationTitle });
+        if (!res.ok) { showToast("err", res.error); return; }
+        setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+        soundEngine.playFanfare(true);
+        showToast("ok", res.data.note);
+      });
+    },
   };
 
   const handleCastProfessionFieldSkill = (skillId: ProfessionFieldSkillId) => {
@@ -6519,6 +6575,7 @@ export function GameViewportClient({
         activeStratagems={snapshot.myPlayer?.allianceStratagems?.activeEffects ?? []}
         onUseStratagem={handleUseAllianceStratagem}
         onConstructCityBuilding={handleConstructCityBuilding}
+        allianceLoopActions={allianceLoopActions}
         onClaimAllianceDailyStipend={handleClaimAllianceDailyStipend}
         onClaimAllianceCityReward={handleClaimAllianceCityReward}
         onEquipItem={(equipmentId, pgId) => runAction(() => equipItemAction({ equipmentId, pgId }), pgId ? "장수 보물을 장착했습니다." : "장수 보물을 해제했습니다.", () => soundEngine.playFanfare(false))}

@@ -19,19 +19,35 @@ import {
   type SwornSquadAvailability,
 } from "@/domain/services/cheongyeol-alliance-buildings";
 
-import type { CityEntity } from "@/domain/entities/game-models";
+import type { CityEntity, PlayerEntity, SquadEntity } from "@/domain/entities/game-models";
 import {
   ALLIANCE_CITY_BUILDING_GOLD_COST,
   resolveOfficialCityLevelFromTier,
 } from "@/domain/services/cheonha-alliance-stratagem-and-buildings-policy";
+import { SWORN_UPGRADE_GOLD_COSTS } from "@/domain/services/cheonha-alliance-loops-policy";
 import type { AllianceCityBuildingId } from "@/domain/services/cheongyeol-alliance-buildings";
+
+export interface AllianceLoopCallbacks {
+  readonly onDispatchSupply: () => void;
+  readonly onExecuteRebelPurge: () => void;
+  readonly onExecuteExpedition: () => void;
+  readonly onSaveSworn: (params: {
+    targetLevel: 1 | 2 | 3;
+    swornName: string;
+    delegatedSquadIds: ReadonlyArray<string>;
+  }) => void;
+  readonly onFoundNation: (nationTitle: string) => void;
+}
 
 interface AllianceCityBuildingsPanelProps {
   readonly allianceCities?: ReadonlyArray<CityEntity>;
   readonly builtBuildingsByCity?: Readonly<Record<string, ReadonlyArray<string>>> | null;
+  readonly allianceLoops?: PlayerEntity["allianceLoops"];
+  readonly mySquads?: ReadonlyArray<SquadEntity>;
   readonly goldBalance?: number;
   readonly isPending?: boolean;
   readonly onConstructBuilding?: (cityId: string, buildingId: AllianceCityBuildingId) => void;
+  readonly loopActions?: AllianceLoopCallbacks;
 }
 
 /**
@@ -40,19 +56,27 @@ interface AllianceCityBuildingsPanelProps {
 export function AllianceCityBuildingsPanel({
   allianceCities = [],
   builtBuildingsByCity = null,
+  allianceLoops = null,
+  mySquads = [],
   goldBalance = 0,
   isPending = false,
   onConstructBuilding,
+  loopActions,
 }: AllianceCityBuildingsPanelProps = {}) {
   const [selectedCityId, setSelectedCityId] = useState<string>(() => allianceCities[0]?.id ?? "");
   const [simCityLevel, setSimCityLevel] = useState<number>(10);
   const [simIsLuoyang, setSimIsLuoyang] = useState<boolean>(false);
   const [jadePool, setJadePool] = useState<number>(12000);
   const [participants, setParticipants] = useState<number>(30);
-  const [swornLevel, setSwornLevel] = useState<1 | 2 | 3>(2);
+  const [swornLevel, setSwornLevel] = useState<1 | 2 | 3>(() => (allianceLoops?.swornLevel ?? 1) as 1 | 2 | 3);
+  const [swornNameInput, setSwornNameInput] = useState<string>(() => allianceLoops?.swornName ?? "도원결의");
+  const [nationTitleInput, setNationTitleInput] = useState<string>(() => allianceLoops?.nationTitle ?? "촉한");
   const [offlineMinutes, setOfflineMinutes] = useState<number>(20);
   const [primarySquadStatus, setPrimarySquadStatus] = useState<SwornSquadAvailability>("WOUNDED");
   const [devTileLevel, setDevTileLevel] = useState<number>(4);
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const purgeDoneToday = allianceLoops?.lastRebelPurgeDayKey === todayKey;
+  const ownsCapitalCity = allianceCities.some((c) => c.tier <= 2);
 
   const activeCity =
     allianceCities.find((c) => c.id === selectedCityId) ?? allianceCities[0] ?? null;
@@ -212,50 +236,88 @@ export function AllianceCityBuildingsPanel({
 
       {/* 하단 3대 동맹 순환 루프 요약 (보급 운송 / 반란군 숙청 경매 배당 / 원정 48h) */}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <div className="rounded border border-sky-400/35 bg-sky-950/25 p-2.5">
-          <div className="flex items-center gap-1 font-bold text-sky-200">
-            <Truck className="h-3.5 w-3.5" /> 보급품 운송 (12칸 기준)
+        <div className="flex flex-col justify-between rounded border border-sky-400/35 bg-sky-950/25 p-2.5">
+          <div>
+            <div className="flex items-center justify-between gap-1 font-bold text-sky-200">
+              <span className="flex items-center gap-1"><Truck className="h-3.5 w-3.5" /> 보급품 운송</span>
+              <span className="font-mono text-[9.5px] text-sky-300">누적 {allianceLoops?.supplyCount ?? 0}회</span>
+            </div>
+            <p className="mt-1 text-[10px] text-slate-300">
+              소요 <strong>{supplyPlan.etaMinutes}분</strong> (관청 +{supplyPlan.speedBonusPct}%) · 저장 상한{" "}
+              <strong>{supplyPlan.maxSupplyCap.toLocaleString()}</strong>
+            </p>
           </div>
-          <p className="mt-1 text-[10px] text-slate-300">
-            소요 <strong>{supplyPlan.etaMinutes}분</strong> (관청 +{supplyPlan.speedBonusPct}%) · 저장 상한{" "}
-            <strong>{supplyPlan.maxSupplyCap.toLocaleString()}</strong>
-          </p>
+          {loopActions && (
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={loopActions.onDispatchSupply}
+              className="mt-2 w-full rounded border border-sky-400/60 bg-sky-900/50 px-2 py-1 text-[10px] font-bold text-sky-100 hover:bg-sky-800/70 disabled:opacity-40"
+            >
+              보급품 운송 실행 (4자원+전공80)
+            </button>
+          )}
         </div>
 
-        <div className="rounded border border-amber-400/35 bg-amber-950/25 p-2.5">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1 font-bold text-amber-200">
-              <Coins className="h-3.5 w-3.5" /> 반란군 숙청 · 옥석 경매
-            </span>
+        <div className="flex flex-col justify-between rounded border border-amber-400/35 bg-amber-950/25 p-2.5">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1 font-bold text-amber-200">
+                <Coins className="h-3.5 w-3.5" /> 반란군 숙청 · 옥석 경매
+              </span>
+              <span className="font-mono text-[9.5px] text-amber-300">누적 {allianceLoops?.rebelPurgeCount ?? 0}회</span>
+            </div>
+            <div className="mt-1 flex items-center gap-1 text-[10px] text-slate-300">
+              <span>옥석</span>
+              <input
+                type="number"
+                value={jadePool}
+                onChange={(e) => setJadePool(Math.max(0, Number(e.target.value)))}
+                className="w-14 rounded border border-[#465567] bg-[#161F2A] px-1 py-0.5 font-mono text-white"
+              />
+              <span>÷</span>
+              <input
+                type="number"
+                value={participants}
+                onChange={(e) => setParticipants(Math.max(1, Number(e.target.value)))}
+                className="w-9 rounded border border-[#465567] bg-[#161F2A] px-1 py-0.5 font-mono text-white"
+              />
+              <span>→</span>
+              <strong className="text-emerald-300">+{auction.goldDividendPerMember}</strong>
+            </div>
           </div>
-          <div className="mt-1 flex items-center gap-1.5 text-[10px] text-slate-300">
-            <span>총 옥석</span>
-            <input
-              type="number"
-              value={jadePool}
-              onChange={(e) => setJadePool(Math.max(0, Number(e.target.value)))}
-              className="w-16 rounded border border-[#465567] bg-[#161F2A] px-1 py-0.5 font-mono text-white"
-            />
-            <span>÷</span>
-            <input
-              type="number"
-              value={participants}
-              onChange={(e) => setParticipants(Math.max(1, Number(e.target.value)))}
-              className="w-10 rounded border border-[#465567] bg-[#161F2A] px-1 py-0.5 font-mono text-white"
-            />
-            <span>명 →</span>
-            <strong className="text-emerald-300">+{auction.goldDividendPerMember} 황금</strong>
-          </div>
+          {loopActions && (
+            <button
+              type="button"
+              disabled={isPending || purgeDoneToday}
+              onClick={loopActions.onExecuteRebelPurge}
+              className="mt-2 w-full rounded border border-amber-400/60 bg-amber-900/50 px-2 py-1 text-[10px] font-bold text-amber-100 hover:bg-amber-800/70 disabled:opacity-40"
+            >
+              {purgeDoneToday ? "✓ 오늘 숙청 · 배당 수령 완료" : "반란군 숙청 · 경매 배당 수령"}
+            </button>
+          )}
         </div>
 
-        <div className="rounded border border-purple-400/35 bg-purple-950/25 p-2.5">
-          <div className="flex items-center gap-1 font-bold text-purple-200">
-            <Compass className="h-3.5 w-3.5" /> 원정 (48시간 1회 회복)
+        <div className="flex flex-col justify-between rounded border border-purple-400/35 bg-purple-950/25 p-2.5">
+          <div>
+            <div className="flex items-center justify-between gap-1 font-bold text-purple-200">
+              <span className="flex items-center gap-1"><Compass className="h-3.5 w-3.5" /> 원정 (48h 회복)</span>
+              <span className="font-mono text-[9.5px] text-purple-300">누적 {allianceLoops?.expeditionCount ?? 0}회</span>
+            </div>
+            <p className="mt-1 text-[10px] text-slate-300">
+              {expedition.rewardSummary} · 주성 예비병 손실 0
+            </p>
           </div>
-          <p className="mt-1 text-[10px] text-slate-300">
-            출전 가능 <strong>{expedition.chargesReady}회</strong> (다음 회복 {expedition.nextChargeInHours}h · 08:00) ·{" "}
-            {expedition.rewardSummary} · 주성 예비병 손실 0
-          </p>
+          {loopActions && (
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={loopActions.onExecuteExpedition}
+              className="mt-2 w-full rounded border border-purple-400/60 bg-purple-900/50 px-2 py-1 text-[10px] font-bold text-purple-100 hover:bg-purple-800/70 disabled:opacity-40"
+            >
+              동맹 원정 출전 (+900동전 · 전공180)
+            </button>
+          )}
         </div>
       </div>
 
@@ -309,6 +371,32 @@ export function AllianceCityBuildingsPanel({
           <p className={`text-[10px] font-bold ${swornDispatch.ok ? "text-emerald-300" : "text-amber-300"}`}>
             → {swornDispatch.reason}
           </p>
+          {loopActions && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <input
+                type="text"
+                value={swornNameInput}
+                onChange={(e) => setSwornNameInput(e.target.value)}
+                maxLength={20}
+                placeholder="결의명"
+                className="w-24 rounded border border-[#465567] bg-[#161F2A] px-1.5 py-0.5 text-[10px] text-white"
+              />
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() =>
+                  loopActions.onSaveSworn({
+                    targetLevel: swornLevel,
+                    swornName: swornNameInput,
+                    delegatedSquadIds: mySquads.slice(0, 2).map((s) => s.id),
+                  })
+                }
+                className="rounded border border-emerald-400/60 bg-emerald-900/60 px-2 py-0.5 text-[10px] font-bold text-emerald-100 hover:bg-emerald-800/70 disabled:opacity-40"
+              >
+                결의 저장·승급 ({SWORN_UPGRADE_GOLD_COSTS[swornLevel] > 0 && swornLevel > (allianceLoops?.swornLevel ?? 1) ? `-${SWORN_UPGRADE_GOLD_COSTS[swornLevel]}동전` : "무료"})
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="rounded border border-amber-400/35 bg-amber-950/20 p-2.5 space-y-1.5">
@@ -316,11 +404,31 @@ export function AllianceCityBuildingsPanel({
             <span className="flex items-center gap-1 font-bold text-amber-200">
               <Crown className="h-3.5 w-3.5" /> 건국(국책) · DAY3 토지 개발 (#1513)
             </span>
-            <span className={`rounded px-1.5 py-0.5 text-[9.5px] font-black ${nationStatus.eligible ? "bg-emerald-900/60 text-emerald-200" : "bg-slate-800 text-slate-300"}`}>
-              {nationStatus.policyTier}
+            <span className={`rounded px-1.5 py-0.5 text-[9.5px] font-black ${allianceLoops?.nationFounded || nationStatus.eligible ? "bg-emerald-900/60 text-emerald-200" : "bg-slate-800 text-slate-300"}`}>
+              {allianceLoops?.nationFounded ? `국호: ${allianceLoops.nationTitle ?? "한"}` : nationStatus.policyTier}
             </span>
           </div>
           <p className="text-[10px] text-slate-300">{nationStatus.summary}</p>
+          {loopActions && !allianceLoops?.nationFounded && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="text"
+                value={nationTitleInput}
+                onChange={(e) => setNationTitleInput(e.target.value)}
+                maxLength={10}
+                placeholder="국호 입력"
+                className="w-20 rounded border border-[#465567] bg-[#161F2A] px-1.5 py-0.5 text-[10px] text-white"
+              />
+              <button
+                type="button"
+                disabled={isPending || !ownsCapitalCity}
+                onClick={() => loopActions.onFoundNation(nationTitleInput)}
+                className="rounded border border-amber-400/60 bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-100 hover:bg-amber-800/70 disabled:opacity-40"
+              >
+                {ownsCapitalCity ? "건국 선포 (+전공500)" : "주부급(T1/T2) 성지 필요"}
+              </button>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] text-slate-300">
             <span>점령 토지 개발 시뮬:</span>
             <select

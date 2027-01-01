@@ -197,6 +197,22 @@ export interface PlayerEntity {
   } | null;
   /** MOD-13: 동맹 점령 성지별 건설 완료 건물 맵 (buildings_json.alliance_city_buildings) */
   readonly allianceCityBuildings?: Readonly<Record<string, ReadonlyArray<string>>> | null;
+  /** MOD-14: 동맹 4대 순환 루프(보급·숙청·원정·5인결의·건국) DB 영속 상태 (buildings_json.alliance_loops) */
+  readonly allianceLoops?: {
+    readonly lastSupplyAtMs?: number | null;
+    readonly supplyCount?: number;
+    readonly lastRebelPurgeDayKey?: string | null;
+    readonly rebelPurgeCount?: number;
+    readonly totalAuctionGoldEarned?: number;
+    readonly lastExpeditionAtMs?: number | null;
+    readonly expeditionCount?: number;
+    readonly swornLevel?: 1 | 2 | 3;
+    readonly swornName?: string | null;
+    readonly swornFriendship?: number;
+    readonly swornDelegatedSquadIds?: ReadonlyArray<string>;
+    readonly nationFounded?: boolean;
+    readonly nationTitle?: string | null;
+  } | null;
 }
 
 export interface PlayerRelocationServerState {

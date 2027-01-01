@@ -29,7 +29,7 @@ import { HexCoord } from "@/domain/value-objects/hex-coord";
 import { soundEngine } from "../assets/sound-engine";
 import { AiWarlordDiplomacyPanel } from "./AiWarlordDiplomacyPanel";
 import { AllianceBenefitsPanel } from "./AllianceBenefitsPanel";
-import { AllianceCityBuildingsPanel } from "./AllianceCityBuildingsPanel";
+import { AllianceCityBuildingsPanel, type AllianceLoopCallbacks } from "./AllianceCityBuildingsPanel";
 import type { AllianceCityBuildingId } from "@/domain/services/cheongyeol-alliance-buildings";
 import { AllianceDiplomacyPanel } from "./AllianceDiplomacyPanel";
 import { AllianceTechPanel } from "./AllianceTechPanel";
@@ -75,6 +75,7 @@ interface AllianceModalProps {
   readonly onClaimDailyStipend?: () => void;
   readonly onClaimCityReward?: (cityId: string) => void;
   readonly onConstructCityBuilding?: (cityId: string, buildingId: AllianceCityBuildingId) => void;
+  readonly allianceLoopActions?: AllianceLoopCallbacks;
   readonly onClose: () => void;
 }
 
@@ -117,6 +118,7 @@ export function AllianceModal({
   onClaimDailyStipend,
   onClaimCityReward,
   onConstructCityBuilding,
+  allianceLoopActions,
   onClose,
 }: AllianceModalProps) {
   const [name, setName] = useState("");
@@ -340,9 +342,12 @@ export function AllianceModal({
                 <AllianceCityBuildingsPanel
                   allianceCities={cities.filter((c) => c.ownerAllianceId === myAlliance.id)}
                   builtBuildingsByCity={player.allianceCityBuildings ?? null}
+                  allianceLoops={player.allianceLoops ?? null}
+                  mySquads={mySquads}
                   goldBalance={player.resources.gold}
                   isPending={isPending}
                   onConstructBuilding={onConstructCityBuilding}
+                  loopActions={allianceLoopActions}
                 />
                 {onDonateTech && onUpdateNotice && (
                   <AllianceTechPanel

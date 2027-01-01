@@ -29,6 +29,7 @@ import type {
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import type { GachaBannerId } from "@/domain/services/gacha-policy";
 import type { AllianceCityBuildingId } from "@/domain/services/cheongyeol-alliance-buildings";
+import type { AllianceLoopCallbacks } from "./AllianceCityBuildingsPanel";
 import type {
   ActiveExpeditionRun,
   ActiveStratagemEffect,
@@ -253,6 +254,7 @@ interface GameModalLayerProps {
   readonly onClaimAllianceDailyStipend?: () => void;
   readonly onClaimAllianceCityReward?: (cityId: string) => void;
   readonly onConstructCityBuilding?: (cityId: string, buildingId: AllianceCityBuildingId) => void;
+  readonly allianceLoopActions?: AllianceLoopCallbacks;
   readonly onEquipItem: (equipmentId: string, pgId: string | null) => void;
   readonly onGachaPull: (rolls: 1 | 5 | 20, bannerId: GachaBannerId) => void;
   readonly onFreeGachaPull: (bannerId: GachaBannerId) => void;
@@ -377,6 +379,7 @@ export function GameModalLayer({
   onClaimAllianceDailyStipend,
   onClaimAllianceCityReward,
   onConstructCityBuilding,
+  allianceLoopActions,
   onEquipItem,
   onGachaPull,
   onFreeGachaPull,
@@ -597,6 +600,7 @@ export function GameModalLayer({
           onClaimDailyStipend={onClaimAllianceDailyStipend}
           onClaimCityReward={onClaimAllianceCityReward}
           onConstructCityBuilding={onConstructCityBuilding}
+          allianceLoopActions={allianceLoopActions}
           onClose={onCloseModal}
         />
       )}
