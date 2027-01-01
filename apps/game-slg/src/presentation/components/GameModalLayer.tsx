@@ -229,6 +229,13 @@ interface GameModalLayerProps {
     addSpeed: number;
   }) => void;
   readonly onSwapGeneralLevels?: (sourcePgId: string, targetPgId: string) => void;
+  readonly onResetGeneralTactics?: (pgId: string) => void;
+  readonly onResearchBingfa?: (params: {
+    readonly pgId: string;
+    readonly slotIndex: 0 | 1 | 2;
+    readonly mode: "ROLL" | "EQUIP";
+    readonly bingfaId?: string;
+  }) => void;
   readonly onUseStaminaItem?: (
     squadId: string,
     itemKind: "ROAST_CHICKEN" | "OMIZA_NORMAL" | "OMIZA_FINE"
@@ -348,6 +355,8 @@ export function GameModalLayer({
   onExecuteMultiSwap,
   onUpgradeGeneral,
   onSwapGeneralLevels,
+  onResetGeneralTactics,
+  onResearchBingfa,
   onUseStaminaItem,
   onEquipItem,
   onGachaPull,
@@ -501,6 +510,8 @@ export function GameModalLayer({
           onAwakenOrUpgradeTactic={onAwakenOrUpgradeTactic}
           onTrainGeneralExp={sprint6.handleTrainGeneralExp}
           onSwapGeneralLevels={onSwapGeneralLevels}
+          onResetGeneralTactics={onResetGeneralTactics}
+          onResearchBingfa={onResearchBingfa}
           onUseStaminaItem={onUseStaminaItem}
           onOpenTacticsCodex={() => onSwitchModal?.("TACTICS")}
           onGoSelectTarget={onGoSelectTarget}

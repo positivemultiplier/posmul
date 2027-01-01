@@ -14,6 +14,7 @@ import {
   getInnerLandTuntianReward,
   INNER_LAND_CONVERT_GOLD_COST,
   INNER_LAND_RESOURCE_META,
+  MAX_ACCUMULATED_INNER_LAND_TUNTIAN,
   MAX_DAILY_INNER_LAND_TUNTIAN,
   MAX_INNER_LAND_LEVEL,
   normalizeInnerLandLevels,
@@ -415,10 +416,11 @@ export function executeInnerCastleLandTuntian(params: {
   if (!basePlayer) return { ok: false, error: "플레이어 정보를 찾을 수 없습니다." };
 
   const used = Math.max(0, Math.floor(params.tuntianUsed ?? 0));
-  if (used >= MAX_DAILY_INNER_LAND_TUNTIAN) {
+  const effectiveCap = Math.max(MAX_DAILY_INNER_LAND_TUNTIAN, MAX_ACCUMULATED_INNER_LAND_TUNTIAN);
+  if (used >= effectiveCap) {
     return {
       ok: false,
-      error: `오늘 둔전 횟수(${MAX_DAILY_INNER_LAND_TUNTIAN}회)를 모두 사용했습니다.`,
+      error: `내성 둔전 누적 횟수(${effectiveCap}회)를 모두 사용했습니다.`,
     };
   }
 

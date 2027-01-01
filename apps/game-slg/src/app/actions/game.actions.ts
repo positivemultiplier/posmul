@@ -15,6 +15,11 @@ import {
   getOfficialMaxStamina,
   type StaminaRecoveryItemKind,
 } from "@/domain/services/cheonha-official-guide-policy";
+import {
+  BINGFA_POOL,
+  canUnlockBingfaSlot,
+  rollBingfaChoices,
+} from "@/domain/services/cheongyeol-bingfa";
 import { isNewbiePeriodActive } from "@/domain/services/squad-member-troops-policy";
 import {
   buildProceduralHexTileSeed,
@@ -1225,6 +1230,172 @@ export async function resetGeneralTacticsAction(input: {
 
     const snapshot = await container.getWorldSnapshot.execute(actor.userId);
     return { ok: true, data: { snapshot, note: refund.badgeLabel } };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+/**
+ * 실서버 DB 영속 무장 병법 3슬롯 해금 · 3지선다 재연구(10회 전용 천장) · 장착
+ */
+export async function researchGeneralBingfaAction(input: {
+  readonly pgId: string;
+  readonly slotIndex: 0 | 1 | 2;
+  readonly mode: "ROLL" | "EQUIP";
+  readonly bingfaId?: string;
+}): Promise<ActionResult<{ readonly snapshot: WorldSnapshotDto; readonly note: string }>> {
+  try {
+    const parsed = z
+      .object({
+        pgId: z.string().uuid(),
+        slotIndex: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+        mode: z.enum(["ROLL", "EQUIP"]),
+        bingfaId: z.string().max(40).optional(),
+      })
+      .safeParse(input);
+    if (!parsed.success) return { ok: false, error: "병법 연구 입력값이 올바르지 않습니다." };
+
+    const container = createGameContainer();
+    const actor = await container.authPort.getCurrentActor();
+    if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+    const currentSnap = await container.getWorldSnapshot.execute(actor.userId);
+    const player = currentSnap.myPlayer;
+    if (!player) return { ok: false, error: "군주 정보를 찾을 수 없습니다." };
+
+    const general = currentSnap.myGenerals.find((g) => g.id === parsed.data.pgId);
+    if (!general) return { ok: false, error: "보유 무장을 찾을 수 없습니다." };
+
+    const db = getGameAdminClient();
+    const { data: playerRow } = await db
+      .schema("vertical_game")
+      .from("players")
+      .select("buildings_json, gold")
+      .eq("id", player.id)
+      .maybeSingle();
+
+    const prevBuildings =
+      playerRow?.buildings_json && typeof playerRow.buildings_json === "object"
+        ? (playerRow.buildings_json as Record<string, unknown>)
+        : {};
+    const prevMap =
+      prevBuildings.bingfa_by_pg && typeof prevBuildings.bingfa_by_pg === "object"
+        ? ({ ...(prevBuildings.bingfa_by_pg as Record<string, unknown>) } as Record<
+            string,
+            {
+              slots: [string | null, string | null, string | null];
+              pendingChoices?: string[];
+              pendingSlotIndex?: 0 | 1 | 2 | null;
+              rerollCount: number;
+            }
+          >)
+        : {};
+
+    const curRec = prevMap[parsed.data.pgId] ?? {
+      slots: [null, null, null] as [string | null, string | null, string | null],
+      pendingChoices: [],
+      pendingSlotIndex: null,
+      rerollCount: 0,
+    };
+    const slots: [string | null, string | null, string | null] = [
+      curRec.slots?.[0] ?? null,
+      curRec.slots?.[1] ?? null,
+      curRec.slots?.[2] ?? null,
+    ];
+    const currentGold = Math.floor(Number(playerRow?.gold ?? player.resources.gold));
+
+    if (parsed.data.mode === "EQUIP") {
+      const targetEntry = BINGFA_POOL.find((e) => e.id === parsed.data.bingfaId);
+      if (!targetEntry) return { ok: false, error: "선택한 병법 정보를 찾을 수 없습니다." };
+      slots[parsed.data.slotIndex] = targetEntry.id;
+      prevMap[parsed.data.pgId] = {
+        slots,
+        pendingChoices: [],
+        pendingSlotIndex: null,
+        rerollCount: Number(curRec.rerollCount ?? 0),
+      };
+      await db
+        .schema("vertical_game")
+        .from("players")
+        .update({
+          buildings_json: {
+            ...prevBuildings,
+            bingfa_by_pg: prevMap,
+          },
+        })
+        .eq("id", player.id);
+
+      const snapshot = await container.getWorldSnapshot.execute(actor.userId);
+      return {
+        ok: true,
+        data: {
+          snapshot,
+          note: `${general.general.name} 병법 ${parsed.data.slotIndex + 1} 슬롯에 [${targetEntry.name}] 장착 완료`,
+        },
+      };
+    }
+
+    const unlockedCount = slots.filter(Boolean).length;
+    const isInitialUnlock = !slots[parsed.data.slotIndex];
+    let copperCost = 5_000;
+    if (isInitialUnlock) {
+      const check = canUnlockBingfaSlot({
+        slotIndex: parsed.data.slotIndex,
+        generalLevel: general.level,
+        unlockedSlotCount: unlockedCount,
+        copperBalance: currentGold,
+      });
+      if (!check.canUnlock) {
+        return { ok: false, error: check.reason ?? "병법 슬롯 해금 조건이 부족합니다." };
+      }
+      copperCost = check.requirement.copperCost;
+    } else if (currentGold < copperCost) {
+      return { ok: false, error: `병법 재연구에는 동전 ${copperCost.toLocaleString()}이 필요합니다.` };
+    }
+
+    const nextRerollCount = Number(curRec.rerollCount ?? 0) + 1;
+    const equippedIds = slots.filter((id): id is string => Boolean(id));
+    const hasExclusiveEquipped = equippedIds.some(
+      (id) => BINGFA_POOL.find((e) => e.id === id)?.grade === "EXCLUSIVE"
+    );
+    const seed =
+      Date.now() +
+      parsed.data.slotIndex * 97 +
+      nextRerollCount * 31 +
+      general.level * 13;
+    const choices = rollBingfaChoices({
+      seed,
+      researchCount: nextRerollCount,
+      equippedIds,
+      hasExclusiveEquipped,
+    });
+
+    prevMap[parsed.data.pgId] = {
+      slots,
+      pendingChoices: choices.map((c) => c.id),
+      pendingSlotIndex: parsed.data.slotIndex,
+      rerollCount: nextRerollCount,
+    };
+
+    await db
+      .schema("vertical_game")
+      .from("players")
+      .update({
+        gold: Math.max(0, currentGold - copperCost),
+        buildings_json: {
+          ...prevBuildings,
+          bingfa_by_pg: prevMap,
+        },
+      })
+      .eq("id", player.id);
+
+    const snapshot = await container.getWorldSnapshot.execute(actor.userId);
+    return {
+      ok: true,
+      data: {
+        snapshot,
+        note: `${general.general.name} 병법 ${parsed.data.slotIndex + 1} ${isInitialUnlock ? "해금" : "재연구"} 완료 (${nextRerollCount}회차 · 3종 중 택1)`,
+      },
+    };
   } catch (err) {
     return { ok: false, error: toErrorMessage(err) };
   }

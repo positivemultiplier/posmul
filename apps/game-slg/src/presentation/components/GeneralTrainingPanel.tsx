@@ -20,6 +20,7 @@ import {
 } from "@/domain/services/slg-depth-systems";
 import { soundEngine } from "../assets/sound-engine";
 import { EQUIPMENT_SLOT_META, formatEquipmentStats } from "./EquipmentSlotBadges";
+import { GeneralBingfaSection } from "./GeneralBingfaSection";
 import { GeneralTacticSlotsCard } from "./GeneralTacticSlotsCard";
 import { GeneralTrainingHeaderAndStats } from "./GeneralTrainingHeaderAndStats";
 import { TacticsHeroCard } from "./TacticsHeroCard";
@@ -55,6 +56,13 @@ interface GeneralTrainingPanelProps {
   readonly onAwakenOrUpgradeTactic?: (pgId: string, mode: "AWAKEN" | "UPGRADE_TACTIC") => void;
   readonly onTrainGeneralExp?: (pgId: string) => void;
   readonly onSwapGeneralLevels?: (sourcePgId: string, targetPgId: string) => void;
+  readonly onResetGeneralTactics?: (pgId: string) => void;
+  readonly onResearchBingfa?: (params: {
+    readonly pgId: string;
+    readonly slotIndex: 0 | 1 | 2;
+    readonly mode: "ROLL" | "EQUIP";
+    readonly bingfaId?: string;
+  }) => void;
   readonly onOpenTacticsCodex?: () => void;
   readonly onBack: () => void;
 }
@@ -76,6 +84,8 @@ export function GeneralTrainingPanel({
   onAwakenOrUpgradeTactic,
   onTrainGeneralExp,
   onSwapGeneralLevels,
+  onResetGeneralTactics,
+  onResearchBingfa,
   onOpenTacticsCodex,
   onBack,
 }: GeneralTrainingPanelProps) {
@@ -382,7 +392,7 @@ export function GeneralTrainingPanel({
               </button>
               <button
                 type="button"
-                disabled={isPending || (!tactic1 && !tactic2 && pendingAdd === 0)}
+                disabled={isPending || (!tactic1 && !tactic2 && !current.equippedTactic1 && !current.equippedTactic2 && pendingAdd === 0)}
                 onClick={() => {
                   soundEngine.playClick();
                   setTactic1("");
@@ -391,10 +401,13 @@ export function GeneralTrainingPanel({
                   setAddIntellect(0);
                   setAddLeadership(0);
                   setAddSpeed(0);
+                  if (onResetGeneralTactics && (current.equippedTactic1 || current.equippedTactic2)) {
+                    onResetGeneralTactics(current.id);
+                  }
                 }}
                 className="rounded-[2px] border border-sky-400/60 bg-sky-950/60 px-2 py-0.5 text-[10.5px] font-bold text-sky-200 hover:bg-sky-900/75 disabled:opacity-40"
               >
-                ♻️ 전법 무료 초기화
+                ♻️ 전법 초기화 (동전 100% 반환)
               </button>
             </div>
           </div>
@@ -420,6 +433,15 @@ export function GeneralTrainingPanel({
             isPending={isPending}
             availableTacticPoints={player.tacticPoints}
             onOpenTacticsCodex={onOpenTacticsCodex}
+          />
+
+          {/* 《삼국지: 천하결전》 공식 병법(兵法) 3슬롯 실서버 연구 · 재연구 천장 */}
+          <GeneralBingfaSection
+            current={current}
+            record={player.bingfaByPg?.[current.id] ?? null}
+            goldBalance={player.resources.gold}
+            isPending={isPending}
+            onResearchBingfa={onResearchBingfa}
           />
 
           {/* 보물 3슬롯 (무기 · 명마 · 병서) 실전 장착 */}

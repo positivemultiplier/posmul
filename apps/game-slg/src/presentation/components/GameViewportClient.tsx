@@ -32,7 +32,7 @@ import {
 import {
   abandonTileAction, cancelAutoChainAction, configureSquadAction, createAllianceAction, developLandAction, devResetWorldAndRespawnAction, dispatchMarchAction, equipItemAction,
   getWorldSnapshotAction, healWoundedAction, joinAllianceAction, joinSeasonAction, leaveAllianceAction, recruitTroopsAction,
-  setPolicyAction, setTileRoadModeAction, swapGeneralLevelsAction, upgradeBuildingAction, upgradeGeneralAction, useStaminaRecoveryItemAction,
+  researchGeneralBingfaAction, resetGeneralTacticsAction, setPolicyAction, setTileRoadModeAction, swapGeneralLevelsAction, upgradeBuildingAction, upgradeGeneralAction, useStaminaRecoveryItemAction,
 } from "@/app/actions/game.actions";
 import { relocateOverlappingCastleCoord } from "@/domain/services/new-player-spawn-policy";
 import {
@@ -318,7 +318,6 @@ import {
 } from "@/domain/services/profession-field-skills";
 import {
   findSmartResourceTile,
-  swapGeneralLevelsZeroLoss,
   type SmartResourcePreference,
 } from "@/domain/services/cheongyeol-qol-depth";
 import {
@@ -1623,6 +1622,39 @@ export function GameViewportClient({
       setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
       soundEngine.playClick();
       showToast("ok", `🍗 ${res.data.note}`);
+    });
+  };
+
+  /** 실서버 DB 영속 전법 초기화 (보조 전법 2슬롯 해제 + 동전 100% 반환) */
+  const handleResetGeneralTactics = (pgId: string) => {
+    startTransition(async () => {
+      const res = await resetGeneralTacticsAction({ pgId });
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+      soundEngine.playClick();
+      showToast("ok", `♻️ ${res.data.note}`);
+    });
+  };
+
+  /** 실서버 DB 영속 무장 병법 3슬롯 연구 · 재연구 천장 · 장착 */
+  const handleResearchBingfa = (params: {
+    readonly pgId: string;
+    readonly slotIndex: 0 | 1 | 2;
+    readonly mode: "ROLL" | "EQUIP";
+    readonly bingfaId?: string;
+  }) => {
+    startTransition(async () => {
+      const res = await researchGeneralBingfaAction(params);
+      if (!res.ok) {
+        showToast("err", res.error);
+        return;
+      }
+      setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+      soundEngine.playFanfare(false);
+      showToast("ok", `📜 ${res.data.note}`);
     });
   };
 
@@ -6387,6 +6419,8 @@ export function GameViewportClient({
             });
         }}
         onSwapGeneralLevels={handleSwapGeneralLevels}
+        onResetGeneralTactics={handleResetGeneralTactics}
+        onResearchBingfa={handleResearchBingfa}
         onUseStaminaItem={handleUseStaminaItem}
         onEquipItem={(equipmentId, pgId) => runAction(() => equipItemAction({ equipmentId, pgId }), pgId ? "장수 보물을 장착했습니다." : "장수 보물을 해제했습니다.", () => soundEngine.playFanfare(false))}
         onGachaPull={handleGachaPull}

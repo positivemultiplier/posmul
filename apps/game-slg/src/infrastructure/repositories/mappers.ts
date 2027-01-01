@@ -166,6 +166,10 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).inner_land === "object" && (b as Record<string, unknown>).inner_land !== null
         ? ((b as Record<string, unknown>).inner_land as PlayerEntity["innerLand"])
         : null,
+    bingfaByPg:
+      b && typeof (b as Record<string, unknown>).bingfa_by_pg === "object" && (b as Record<string, unknown>).bingfa_by_pg !== null
+        ? ((b as Record<string, unknown>).bingfa_by_pg as PlayerEntity["bingfaByPg"])
+        : null,
   };
 }
 

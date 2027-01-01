@@ -9,6 +9,7 @@ import {
   type SquadQueueCommandItem,
 } from "@/domain/services/command-queue-policy";
 import { calculateUnifiedMarchDurationSeconds } from "@/domain/services/player-loop-config";
+import { evaluateSeasonSettlementScore } from "@/domain/services/cheonha-official-guide-policy";
 import { getGameAdminClient } from "@/infrastructure/supabase/admin";
 import type { ActionResult } from "./game.actions";
 
@@ -384,11 +385,32 @@ export async function finalizeSeasonSettlementAction(): Promise<
     if (error) return { ok: false, error: error.message };
 
     const payload = (data ?? {}) as { summary?: string };
+    const snapshot = await container.getWorldSnapshot.execute(actor.userId);
+    const me = snapshot.myPlayer;
+    let officialBreakdown = "";
+    if (me) {
+      const myAlliance = me.allianceId
+        ? snapshot.alliances.find((a) => a.id === me.allianceId) ?? null
+        : null;
+      const allianceScore = myAlliance
+        ? snapshot.cities
+            .filter((c) => c.ownerAllianceId === myAlliance.id)
+            .reduce((sum, c) => sum + (c.tier === 1 ? 200 : c.tier === 2 ? 100 : 50), 0) +
+          myAlliance.memberCount * 10
+        : 0;
+      const settlement = evaluateSeasonSettlementScore({
+        personalRawScore: Math.max(0, Number(me.meritPoints ?? 0)),
+        allianceRawScore: allianceScore,
+        leftAlliance: !myAlliance,
+      });
+      officialBreakdown = ` · [80:20 정산] 총점 ${settlement.totalScore.toLocaleString()} (개인 80% ${settlement.personalWeighted.toLocaleString()} + 동맹 20% ${settlement.allianceWeighted.toLocaleString()})`;
+    }
+
     return {
       ok: true,
       data: {
-        summary: payload.summary ?? "시즌 종료 정산이 완료되었습니다.",
-        snapshot: await container.getWorldSnapshot.execute(actor.userId),
+        summary: `${payload.summary ?? "시즌 종료 정산이 완료되었습니다."}${officialBreakdown}`,
+        snapshot,
       },
     };
   } catch (err) {

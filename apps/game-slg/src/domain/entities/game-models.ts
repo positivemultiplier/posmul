@@ -165,6 +165,15 @@ export interface PlayerEntity {
     readonly tuntianUsed: number;
     readonly tuntianDayKey: string;
   } | null;
+  /** 천하결전식 무장 병법 3슬롯 DB 영속 상태 (buildings_json.bingfa_by_pg) */
+  readonly bingfaByPg?: Readonly<Record<string, PlayerGeneralBingfaRecord>> | null;
+}
+
+export interface PlayerGeneralBingfaRecord {
+  readonly slots: readonly [string | null, string | null, string | null];
+  readonly pendingChoices?: ReadonlyArray<string>;
+  readonly pendingSlotIndex?: 0 | 1 | 2 | null;
+  readonly rerollCount: number;
 }
 
 export interface AllianceEntity {

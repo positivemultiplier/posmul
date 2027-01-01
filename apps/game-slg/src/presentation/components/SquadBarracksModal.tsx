@@ -40,6 +40,13 @@ interface SquadBarracksModalProps {
   readonly onAwakenOrUpgradeTactic?: (pgId: string, mode: "AWAKEN" | "UPGRADE_TACTIC") => void;
   readonly onTrainGeneralExp?: (pgId: string) => void;
   readonly onSwapGeneralLevels?: (sourcePgId: string, targetPgId: string) => void;
+  readonly onResetGeneralTactics?: (pgId: string) => void;
+  readonly onResearchBingfa?: (params: {
+    readonly pgId: string;
+    readonly slotIndex: 0 | 1 | 2;
+    readonly mode: "ROLL" | "EQUIP";
+    readonly bingfaId?: string;
+  }) => void;
   readonly onUseStaminaItem?: (
     squadId: string,
     itemKind: "ROAST_CHICKEN" | "OMIZA_NORMAL" | "OMIZA_FINE"
@@ -69,6 +76,8 @@ export function SquadBarracksModal({
   onAwakenOrUpgradeTactic,
   onTrainGeneralExp,
   onSwapGeneralLevels,
+  onResetGeneralTactics,
+  onResearchBingfa,
   onUseStaminaItem,
   onOpenTacticsCodex,
   onClose,
@@ -212,6 +221,8 @@ export function SquadBarracksModal({
               onAwakenOrUpgradeTactic={onAwakenOrUpgradeTactic}
               onTrainGeneralExp={onTrainGeneralExp}
               onSwapGeneralLevels={onSwapGeneralLevels}
+              onResetGeneralTactics={onResetGeneralTactics}
+              onResearchBingfa={onResearchBingfa}
               onOpenTacticsCodex={onOpenTacticsCodex}
               onBack={() => setViewMode("SQUAD")}
             />
