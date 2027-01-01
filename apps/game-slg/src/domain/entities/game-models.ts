@@ -213,6 +213,16 @@ export interface PlayerEntity {
     readonly nationFounded?: boolean;
     readonly nationTitle?: string | null;
   } | null;
+  /** MOD-15: 대장간(제련·연마) & 말 시장(상마·번식) DB 영속 상태 (buildings_json.forge_and_stable) */
+  readonly forgeAndStable?: {
+    readonly gearList: ReadonlyArray<unknown>;
+    readonly stable: ReadonlyArray<unknown>;
+    readonly ironSand: number;
+    readonly polishStone: number;
+    readonly horseTokens: number;
+    readonly masterLevel: number;
+    readonly rollCount: number;
+  } | null;
 }
 
 export interface PlayerRelocationServerState {

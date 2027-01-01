@@ -80,6 +80,7 @@ export function AcademyTechPanel({ player, isPending, onResearchAcademy }: Acade
 }
 
 interface BlacksmithForgePanelProps {
+  readonly player?: PlayerEntity;
   readonly equipments: ReadonlyArray<PlayerEquipmentEntity>;
   readonly isPending: boolean;
   readonly onForgeOrEnhance: (params: {
@@ -90,7 +91,7 @@ interface BlacksmithForgePanelProps {
 }
 
 /** 성내 [대장간] 보물 슬롯 지정 단조 · +1~+5 제련 강화 · 분해 패널 */
-export function BlacksmithForgePanel({ equipments, isPending, onForgeOrEnhance }: BlacksmithForgePanelProps) {
+export function BlacksmithForgePanel({ player, equipments, isPending, onForgeOrEnhance }: BlacksmithForgePanelProps) {
   const [forgeSlot, setForgeSlot] = useState<EquipmentSlot>("WEAPON");
 
   return (
@@ -213,8 +214,8 @@ export function BlacksmithForgePanel({ equipments, isPending, onForgeOrEnhance }
         )}
       </div>
 
-      {/* 천하결전 공식 대장간(연속 제련·연마) · 말 시장(상마·번식) · #5281 역할군별 추천 세팅 */}
-      <EquipmentForgeAndHorsesPanel />
+      {/* MOD-15: 천하결전 공식 대장간(연속 제련·연마) · 말 시장(상마·번식) 실서버 DB 영속 패널 */}
+      <EquipmentForgeAndHorsesPanel initialForgeState={player?.forgeAndStable} />
     </div>
   );
 }

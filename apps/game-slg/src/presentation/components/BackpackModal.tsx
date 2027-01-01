@@ -211,8 +211,8 @@ export function BackpackModal({
                 </div>
               )}
 
-              {/* 천하결전 공식 대장간(제련·연마) & 말 시장(상마·번식) */}
-              <EquipmentForgeAndHorsesPanel />
+              {/* MOD-15: 천하결전 공식 대장간(제련·연마) & 말 시장(상마·번식) 실서버 DB 영속 패널 */}
+              <EquipmentForgeAndHorsesPanel initialForgeState={player.forgeAndStable} />
             </>
           )}
 

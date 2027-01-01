@@ -1145,7 +1145,7 @@ export function CastleInteriorModal({
             <AcademyTechPanel player={player} isPending={isPending} onResearchAcademy={onResearchAcademy} />
           )}
           {tab === "FORGE" && onForgeOrEnhance && (
-            <BlacksmithForgePanel equipments={equipments} isPending={isPending} onForgeOrEnhance={onForgeOrEnhance} />
+            <BlacksmithForgePanel player={player} equipments={equipments} isPending={isPending} onForgeOrEnhance={onForgeOrEnhance} />
           )}
 
           {tab === "MARKET" && (

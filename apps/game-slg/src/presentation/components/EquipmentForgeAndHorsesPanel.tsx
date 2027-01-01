@@ -1,160 +1,131 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { Flame, Hammer, Lock, Sparkles } from "lucide-react";
 import {
-  appraiseHorse,
-  breedHorses,
-  continuousRefineGear,
-  EXCLUSIVE_GEAR_SKILLS,
-  GEAR_EFFECTS,
+  appraiseStableHorseAction,
+  breedStableHorsesAction,
+  buyForgeMaterialsAction,
+  polishForgeGearAction,
+  refineForgeGearAction,
+} from "@/app/actions/cheonha-mod15.actions";
+import {
   getCarryoverWarehouseCapacity,
   getHorseMasterOdds,
-  polishGearTraits,
-  refineGearBaseStat,
   ROLE_GEAR_MOUNT_PRESETS,
-  type ForgedGearItem,
 } from "@/domain/services/cheongyeol-equipment-horses";
+import {
+  FORGE_MATERIAL_BUNDLE_GOLD_COST,
+  hydrateForgeAndStableState,
+  type ForgeMaterialBundleId,
+  type PlayerForgeAndStableState,
+} from "@/domain/services/cheonha-forge-and-stable-policy";
 import { soundEngine } from "../assets/sound-engine";
 
-const INITIAL_GEAR: ForgedGearItem[] = [
-  {
-    id: "eq-qinglong-1",
-    name: "청룡언월도",
-    slot: "WEAPON",
-    rarity: "PEERLESS",
-    baseStatLabel: "무력",
-    baseStatValue: 22,
-    specialSkill: EXCLUSIVE_GEAR_SKILLS[1]!, // 무성 (관우 전용)
-    effect: GEAR_EFFECTS[0]!, // 연마
-    isCarryover: false,
-  },
-  {
-    id: "eq-goldarmor-1",
-    name: "황금중갑",
-    slot: "ARMOR",
-    rarity: "LEGENDARY",
-    baseStatLabel: "통솔",
-    baseStatValue: 18,
-    specialSkill: EXCLUSIVE_GEAR_SKILLS[0]!, // 반석
-    effect: GEAR_EFFECTS[7]!, // 철벽
-    isCarryover: false,
-  },
-];
+interface EquipmentForgeAndHorsesPanelProps {
+  readonly initialForgeState?: unknown;
+}
 
 /**
- * 《삼국지: 천하결전》 공식 대장간(제련·연마·전용 특기) + 말 시장(상마사 1~10급·번식) + 시즌 이월 창고
+ * 《삼국지: 천하결전》 MOD-15 공식 대장간(제련·연속제련·연마) + 말 시장(상마사 1~10급·번식) 실서버 DB 영속 패널
  */
-export function EquipmentForgeAndHorsesPanel() {
+export function EquipmentForgeAndHorsesPanel({
+  initialForgeState,
+}: EquipmentForgeAndHorsesPanelProps = {}) {
   const [subTab, setSubTab] = useState<"FORGE" | "HORSES" | "PRESETS">("FORGE");
-  const [gearList, setGearList] = useState<ForgedGearItem[]>(INITIAL_GEAR);
-  const [selectedGearId, setSelectedGearId] = useState<string>(INITIAL_GEAR[0]!.id);
-  const [ironSand, setIronSand] = useState<number>(12);
-  const [polishStone, setPolishStone] = useState<number>(10);
-  const [rollCount, setRollCount] = useState<number>(1);
+  const [forgeState, setForgeState] = useState<PlayerForgeAndStableState>(() =>
+    hydrateForgeAndStableState(initialForgeState)
+  );
+  const [selectedGearId, setSelectedGearId] = useState<string>(
+    () => hydrateForgeAndStableState(initialForgeState).gearList[0]!.id
+  );
+  const [masterLevel, setMasterLevel] = useState<number>(
+    () => hydrateForgeAndStableState(initialForgeState).masterLevel
+  );
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
 
-  const [masterLevel, setMasterLevel] = useState<number>(8);
-  const [horseTokens, setHorseTokens] = useState<number>(6);
-  const [stable, setStable] = useState<ForgedGearItem[]>([]);
-
+  const { gearList, stable, ironSand, polishStone, horseTokens } = forgeState;
   const selectedGear = gearList.find((g) => g.id === selectedGearId) ?? gearList[0]!;
   const odds = getHorseMasterOdds(masterLevel);
   const carryoverCap = getCarryoverWarehouseCapacity(true);
 
   const handleRefine = () => {
-    const res = refineGearBaseStat({
-      item: selectedGear,
-      ironSandCount: ironSand,
-      seed: `ref-${rollCount}`,
+    startTransition(async () => {
+      const res = await refineForgeGearAction({ gearId: selectedGear.id, continuous: false });
+      if (!res.ok) {
+        setStatusMsg(res.error);
+        return;
+      }
+      soundEngine.playClick();
+      setForgeState(res.data.forgeState);
+      setStatusMsg(res.data.note);
     });
-    setRollCount((c) => c + 1);
-    if (!res.ok) {
-      setStatusMsg(res.reason);
-      return;
-    }
-    soundEngine.playClick();
-    setIronSand(res.ironSandLeft);
-    setGearList((prev) => prev.map((g) => (g.id === selectedGear.id ? res.updated : g)));
-    setStatusMsg(`제련 완료: ${res.updated.name} ${res.updated.baseStatLabel} +${res.updated.baseStatValue}`);
   };
 
   const handleContinuousRefine = () => {
-    const res = continuousRefineGear({
-      item: selectedGear,
-      ironSandCount: ironSand,
-      maxRolls: 5,
-      seed: `cref-${rollCount}`,
+    startTransition(async () => {
+      const res = await refineForgeGearAction({ gearId: selectedGear.id, continuous: true });
+      if (!res.ok) {
+        setStatusMsg(res.error);
+        return;
+      }
+      soundEngine.playFanfare(false);
+      setForgeState(res.data.forgeState);
+      setStatusMsg(res.data.note);
     });
-    setRollCount((c) => c + 1);
-    if (!res.ok) {
-      setStatusMsg(res.reason);
-      return;
-    }
-    soundEngine.playFanfare(false);
-    setIronSand(res.ironSandLeft);
-    setGearList((prev) => prev.map((g) => (g.id === selectedGear.id ? res.updated : g)));
-    setStatusMsg(
-      `연속 제련 ${res.rollsUsed}회 완료 (자동 유지 ${res.keptCount} · 자동 포기 ${res.discardedCount}) → ${res.updated.name} ${res.updated.baseStatLabel} +${res.updated.baseStatValue}`
-    );
   };
 
   const handlePolish = () => {
-    const res = polishGearTraits({
-      item: selectedGear,
-      polishStoneCount: polishStone,
-      seed: `pol-${rollCount}`,
+    startTransition(async () => {
+      const res = await polishForgeGearAction({ gearId: selectedGear.id });
+      if (!res.ok) {
+        setStatusMsg(res.error);
+        return;
+      }
+      soundEngine.playClick();
+      setForgeState(res.data.forgeState);
+      setStatusMsg(res.data.note);
     });
-    setRollCount((c) => c + 1);
-    if (!res.ok) {
-      setStatusMsg(res.reason);
-      return;
-    }
-    soundEngine.playClick();
-    setPolishStone(res.polishStoneLeft);
-    setGearList((prev) => prev.map((g) => (g.id === selectedGear.id ? res.updated : g)));
-    setStatusMsg(
-      `연마 완료: 특기 [${res.updated.specialSkill?.name ?? "없음"}] · 이펙트 [${res.updated.effect?.name ?? "없음"}]`
-    );
   };
 
   const handleAppraiseHorse = () => {
-    const res = appraiseHorse({
-      masterLevel,
-      horseTokenCount: horseTokens,
-      seed: `app-${rollCount}`,
+    startTransition(async () => {
+      const res = await appraiseStableHorseAction({ masterLevel });
+      if (!res.ok) {
+        setStatusMsg(res.error);
+        return;
+      }
+      soundEngine.playClick();
+      setForgeState(res.data.forgeState);
+      setStatusMsg(res.data.note);
     });
-    setRollCount((c) => c + 1);
-    if (!res.ok) {
-      setStatusMsg(res.reason);
-      return;
-    }
-    soundEngine.playClick();
-    setHorseTokens(res.horseTokenLeft);
-    setStable((prev) => [res.horse, ...prev].slice(0, 8));
-    setStatusMsg(`상마 획득: [${res.horse.rarity}] ${res.horse.name} (선공 +${res.horse.baseStatValue})`);
   };
 
   const handleBreed = () => {
-    const eligible = stable.filter((h) => h.rarity === "EPIC" || h.rarity === "LEGENDARY");
-    if (eligible.length < 2) {
-      setStatusMsg("영웅 또는 전설 등급 탈것 2마리가 필요합니다.");
-      return;
-    }
-    const res = breedHorses({
-      parentA: eligible[0]!,
-      parentB: eligible[1]!,
-      seed: `breed-${rollCount}`,
+    startTransition(async () => {
+      const res = await breedStableHorsesAction();
+      if (!res.ok) {
+        setStatusMsg(res.error);
+        return;
+      }
+      soundEngine.playFanfare(false);
+      setForgeState(res.data.forgeState);
+      setStatusMsg(res.data.note);
     });
-    setRollCount((c) => c + 1);
-    if (!res.ok) {
-      setStatusMsg(res.reason);
-      return;
-    }
-    soundEngine.playFanfare(false);
-    const consumedIds = new Set([eligible[0]!.id, eligible[1]!.id]);
-    setStable((prev) => [res.offspring, ...prev.filter((h) => !consumedIds.has(h.id))]);
-    setStatusMsg(`번식 성공: [${res.offspring.rarity}] ${res.offspring.name} 탄생!`);
+  };
+
+  const handleBuyMaterial = (bundle: ForgeMaterialBundleId) => {
+    startTransition(async () => {
+      const res = await buyForgeMaterialsAction({ bundle });
+      if (!res.ok) {
+        setStatusMsg(res.error);
+        return;
+      }
+      soundEngine.playClick();
+      setForgeState(res.data.forgeState);
+      setStatusMsg(res.data.note);
+    });
   };
 
   return (
@@ -205,9 +176,27 @@ export function EquipmentForgeAndHorsesPanel() {
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-300">
             <span>장착 해금: 무장 Lv.15 · 최대 특기 1 + 이펙트 1 · 이월 창고 {carryoverCap}칸(천하유람)</span>
-            <span className="font-mono text-amber-200">
-              철영사 {ironSand} · 연마석 {polishStone}
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-amber-200">
+                철영사 {ironSand} · 연마석 {polishStone}
+              </span>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => handleBuyMaterial("IRON_SAND")}
+                className="rounded border border-amber-400/50 bg-amber-950/60 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200 hover:bg-amber-900/70 disabled:opacity-50"
+              >
+                +철영사5 ({FORGE_MATERIAL_BUNDLE_GOLD_COST}동전)
+              </button>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => handleBuyMaterial("POLISH_STONE")}
+                className="rounded border border-sky-400/50 bg-sky-950/60 px-1.5 py-0.5 text-[9.5px] font-bold text-sky-200 hover:bg-sky-900/70 disabled:opacity-50"
+              >
+                +연마석5 ({FORGE_MATERIAL_BUNDLE_GOLD_COST}동전)
+              </button>
+            </div>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {gearList.map((g) => (
@@ -247,22 +236,25 @@ export function EquipmentForgeAndHorsesPanel() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              disabled={isPending}
               onClick={handleRefine}
-              className="tactics-btn-gold inline-flex items-center gap-1 rounded-[2px] px-3 py-1.5 text-[10.5px] font-black"
+              className="tactics-btn-gold inline-flex items-center gap-1 rounded-[2px] px-3 py-1.5 text-[10.5px] font-black disabled:opacity-50"
             >
-              <Flame className="h-3.5 w-3.5" /> 제련 (철영사 1)
+              <Flame className="h-3.5 w-3.5" /> {isPending ? "처리 중..." : "제련 (철영사 1)"}
             </button>
             <button
               type="button"
+              disabled={isPending}
               onClick={handleContinuousRefine}
-              className="inline-flex items-center gap-1 rounded-[2px] border border-emerald-400/65 bg-emerald-950/65 px-3 py-1.5 text-[10.5px] font-black text-emerald-200 hover:bg-emerald-900/80"
+              className="inline-flex items-center gap-1 rounded-[2px] border border-emerald-400/65 bg-emerald-950/65 px-3 py-1.5 text-[10.5px] font-black text-emerald-200 hover:bg-emerald-900/80 disabled:opacity-50"
             >
               ⚡ 연속 제련 (최대 5회 · 자동 유지/포기)
             </button>
             <button
               type="button"
+              disabled={isPending}
               onClick={handlePolish}
-              className="inline-flex items-center gap-1 rounded-[2px] border border-sky-400/50 bg-sky-950/50 px-3 py-1.5 text-[10.5px] font-bold text-sky-200 hover:bg-sky-900/60"
+              className="inline-flex items-center gap-1 rounded-[2px] border border-sky-400/50 bg-sky-950/50 px-3 py-1.5 text-[10.5px] font-bold text-sky-200 hover:bg-sky-900/60 disabled:opacity-50"
             >
               <Sparkles className="h-3.5 w-3.5" /> 연마 (연마석 1 · 특기/이펙트 교체)
             </button>
@@ -320,17 +312,27 @@ export function EquipmentForgeAndHorsesPanel() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={isPending}
               onClick={handleAppraiseHorse}
-              className="tactics-btn-gold rounded-[2px] px-3 py-1.5 text-[10.5px] font-black"
+              className="tactics-btn-gold rounded-[2px] px-3 py-1.5 text-[10.5px] font-black disabled:opacity-50"
             >
               상마 실행 (상마령 {horseTokens}개 보유)
             </button>
             <button
               type="button"
+              disabled={isPending}
               onClick={handleBreed}
-              className="rounded-[2px] border border-emerald-400/50 bg-emerald-950/50 px-3 py-1.5 text-[10.5px] font-bold text-emerald-200 hover:bg-emerald-900/60"
+              className="rounded-[2px] border border-emerald-400/50 bg-emerald-950/50 px-3 py-1.5 text-[10.5px] font-bold text-emerald-200 hover:bg-emerald-900/60 disabled:opacity-50"
             >
               말 번식 (영웅/전설 2마리 → 새 탈것)
+            </button>
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => handleBuyMaterial("HORSE_TOKEN")}
+              className="rounded-[2px] border border-amber-400/50 bg-amber-950/60 px-2.5 py-1.5 text-[10px] font-bold text-amber-200 hover:bg-amber-900/70 disabled:opacity-50"
+            >
+              +상마령3 ({FORGE_MATERIAL_BUNDLE_GOLD_COST}동전)
             </button>
           </div>
           {stable.length > 0 && (
