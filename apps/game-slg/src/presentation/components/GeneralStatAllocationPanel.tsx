@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { Moon, RotateCcw, Sliders, Sparkles } from "lucide-react";
+import { useState, useTransition } from "react";
+import { Loader2, Moon, RotateCcw, Sliders, Sparkles } from "lucide-react";
+import { saveGeneralStatAllocationAction } from "@/app/actions/cheonha-mod23.actions";
 import type { PlayerGeneralEntity } from "@/domain/entities/game-models";
 import {
   calculateAvailableStatPoints,
@@ -11,20 +12,12 @@ import {
   type AllocatedGeneralStats,
   type OfficialStatKey,
 } from "@/domain/services/cheongyeol-combat-depth";
+import {
+  hydrateGeneralStatAllocByPg,
+  type GeneralStatAllocByPg,
+} from "@/domain/services/cheonha-stat-allocation-policy";
 import { recommendGeneralStatAllocation } from "@/domain/services/general-stat-allocation-policy";
 import { soundEngine } from "../assets/sound-engine";
-
-const STORAGE_KEY = "posmul_slg_general_stat_alloc_v1";
-
-function loadAllStats(): Record<string, AllocatedGeneralStats> {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, AllocatedGeneralStats>) : {};
-  } catch {
-    return {};
-  }
-}
 
 const STAT_META: ReadonlyArray<{
   readonly key: OfficialStatKey;
@@ -39,18 +32,29 @@ const STAT_META: ReadonlyArray<{
 
 interface GeneralStatAllocationPanelProps {
   readonly commander: PlayerGeneralEntity | null;
+  readonly initialMap?: GeneralStatAllocByPg | null;
 }
 
 /**
- * 《삼국지: 천하결전》 무장 10레벨 자유 속성 분배(+1/+5/+10 + 원클릭 추천 자동 배분) + 야간/심야 전투 보호 상태 바
+ * MOD-23: 《삼국지: 천하결전》 무장 자유 속성 분배(10레벨 +10pt · 1~5홍성 +10pt · 추천 자동 배분 · 무료 초기화) 실서버 DB 영속 패널
  */
-export function GeneralStatAllocationPanel({ commander }: GeneralStatAllocationPanelProps) {
+export function GeneralStatAllocationPanel({
+  commander,
+  initialMap = null,
+}: GeneralStatAllocationPanelProps) {
   const [expanded, setExpanded] = useState(false);
-  const [allocMap, setAllocMap] = useState<Record<string, AllocatedGeneralStats>>(() => loadAllStats());
+  const [allocMap, setAllocMap] = useState<GeneralStatAllocByPg>(() =>
+    hydrateGeneralStatAllocByPg(initialMap)
+  );
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [isPending, startTransition] = useTransition();
 
   if (!commander) return null;
 
-  const totalPoints = calculateAvailableStatPoints({ level: commander.level, promotionTier: 1 });
+  const totalPoints = calculateAvailableStatPoints({
+    level: commander.level,
+    promotionTier: commander.stars ?? 0,
+  });
   const current: AllocatedGeneralStats = allocMap[commander.id] ?? ZERO_ALLOCATED_STATS;
   const usedPoints = current.FORCE + current.INTELLIGENCE + current.COMMAND + current.INITIATIVE;
   const remainingPoints = Math.max(0, totalPoints - usedPoints);
@@ -58,28 +62,32 @@ export function GeneralStatAllocationPanel({ commander }: GeneralStatAllocationP
   const recommendation = recommendGeneralStatAllocation(commander.general, totalPoints);
   const nightState = evaluateNightBattleProtection(new Date().getHours());
 
-  const saveStats = (next: AllocatedGeneralStats) => {
-    const updated = { ...allocMap, [commander.id]: next };
-    setAllocMap(updated);
-    if (typeof window !== "undefined") {
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-      } catch {
-        // ignore storage errors
+  const persistStats = (next: AllocatedGeneralStats) => {
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await saveGeneralStatAllocationAction({
+        playerGeneralId: commander.id,
+        allocation: next,
+      });
+      if (!res.ok) {
+        setFeedback({ ok: false, text: res.error });
+        return;
       }
-    }
+      setAllocMap(res.data.map);
+      setFeedback({ ok: true, text: res.data.note });
+    });
   };
 
   const addPoint = (key: OfficialStatKey, delta: number) => {
     if (delta > 0 && remainingPoints < delta) return;
     soundEngine.playClick();
-    saveStats({ ...current, [key]: Math.max(0, current[key] + delta) });
+    persistStats({ ...current, [key]: Math.max(0, current[key] + delta) });
   };
 
   const applyRecommended = () => {
     if (totalPoints <= 0) return;
     soundEngine.playClick();
-    saveStats(recommendation.recommendedAllocation);
+    persistStats(recommendation.recommendedAllocation);
   };
 
   return (
@@ -95,7 +103,7 @@ export function GeneralStatAllocationPanel({ commander }: GeneralStatAllocationP
         >
           <Sliders className="h-3.5 w-3.5 text-sky-300" />
           <span>
-            무장 속성 분배 ({commander.general.name} · 잔여 {remainingPoints}/{totalPoints}pt)
+            무장 자유 속성 분배 ({commander.general.name} · 잔여 {remainingPoints}/{totalPoints}pt · 실서버 DB)
           </span>
           <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
             추천: {recommendation.primaryLabel}
@@ -141,14 +149,26 @@ export function GeneralStatAllocationPanel({ commander }: GeneralStatAllocationP
             </span>
             <button
               type="button"
-              disabled={totalPoints <= 0}
+              disabled={isPending || totalPoints <= 0}
               onClick={applyRecommended}
               className="flex items-center gap-1 rounded bg-amber-400 px-2 py-0.5 text-[10px] font-black text-stone-950 hover:bg-amber-300 disabled:opacity-40"
             >
-              <Sparkles className="h-2.5 w-2.5" />
+              {isPending ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <Sparkles className="h-2.5 w-2.5" />}
               추천 자동 배분
             </button>
           </div>
+
+          {feedback && (
+            <div
+              className={`rounded border px-2 py-1 text-[10px] font-bold ${
+                feedback.ok
+                  ? "border-emerald-400/50 bg-emerald-950/60 text-emerald-200"
+                  : "border-rose-400/50 bg-rose-950/60 text-rose-200"
+              }`}
+            >
+              {feedback.text}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
             {STAT_META.map((s) => {
@@ -185,7 +205,7 @@ export function GeneralStatAllocationPanel({ commander }: GeneralStatAllocationP
                   <div className="mt-1.5 flex gap-1">
                     <button
                       type="button"
-                      disabled={remainingPoints < 1}
+                      disabled={isPending || remainingPoints < 1}
                       onClick={() => addPoint(s.key, 1)}
                       className="flex-1 rounded bg-slate-700/85 py-0.5 text-[9.5px] font-bold text-slate-100 hover:bg-slate-600 disabled:opacity-35"
                     >
@@ -193,7 +213,7 @@ export function GeneralStatAllocationPanel({ commander }: GeneralStatAllocationP
                     </button>
                     <button
                       type="button"
-                      disabled={remainingPoints < 5}
+                      disabled={isPending || remainingPoints < 5}
                       onClick={() => addPoint(s.key, 5)}
                       className="flex-1 rounded bg-sky-900/75 py-0.5 text-[9.5px] font-bold text-sky-100 hover:bg-sky-800 disabled:opacity-35"
                     >
@@ -201,7 +221,7 @@ export function GeneralStatAllocationPanel({ commander }: GeneralStatAllocationP
                     </button>
                     <button
                       type="button"
-                      disabled={remainingPoints < 10}
+                      disabled={isPending || remainingPoints < 10}
                       onClick={() => addPoint(s.key, 10)}
                       className="flex-1 rounded bg-amber-700/80 py-0.5 text-[9.5px] font-bold text-stone-950 hover:bg-amber-600 disabled:opacity-35"
                     >
@@ -220,11 +240,12 @@ export function GeneralStatAllocationPanel({ commander }: GeneralStatAllocationP
             </span>
             <button
               type="button"
+              disabled={isPending || usedPoints === 0}
               onClick={() => {
                 soundEngine.playClick();
-                saveStats(ZERO_ALLOCATED_STATS);
+                persistStats(ZERO_ALLOCATED_STATS);
               }}
-              className="flex items-center gap-1 rounded border border-white/15 bg-white/5 px-2 py-0.5 text-[9.5px] font-bold text-slate-300 hover:text-white"
+              className="flex items-center gap-1 rounded border border-white/15 bg-white/5 px-2 py-0.5 text-[9.5px] font-bold text-slate-300 hover:text-white disabled:opacity-40"
             >
               <RotateCcw className="h-2.5 w-2.5" />
               무료 초기화

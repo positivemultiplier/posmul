@@ -22,6 +22,7 @@ import { soundEngine } from "../assets/sound-engine";
 import { EQUIPMENT_SLOT_META, formatEquipmentStats } from "./EquipmentSlotBadges";
 import { GeneralBingfaSection } from "./GeneralBingfaSection";
 import { GeneralBreakthroughAndBondsSection } from "./GeneralBreakthroughAndBondsSection";
+import { GeneralStatAllocationPanel } from "./GeneralStatAllocationPanel";
 import { GeneralTacticSlotsCard } from "./GeneralTacticSlotsCard";
 import { GeneralTrainingHeaderAndStats } from "./GeneralTrainingHeaderAndStats";
 import { TacticsHeroCard } from "./TacticsHeroCard";
@@ -453,6 +454,12 @@ export function GeneralTrainingPanel({
             goldBalance={player.resources.gold}
             tacticPointsBalance={player.tacticPoints}
             isPending={isPending}
+          />
+
+          {/* MOD-23: 무장 자유 속성 분배(무력·지력·통솔·선공 · 10레벨 +10pt · 홍성 +10pt · 무료 초기화) 실서버 DB */}
+          <GeneralStatAllocationPanel
+            commander={current}
+            initialMap={player.generalStatAllocByPg ?? null}
           />
 
           {/* 보물 3슬롯 (무기 · 명마 · 병서) 실전 장착 */}

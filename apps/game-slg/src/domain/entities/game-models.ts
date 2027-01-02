@@ -278,6 +278,18 @@ export interface PlayerEntity {
     readonly picksByCityId: Readonly<Record<string, "USER" | "AI_WEI" | "AI_WU" | "NEUTRAL">>;
     readonly claimedCityIds: ReadonlyArray<string>;
   } | null;
+  /** MOD-23: 무장 자유 스탯 분배(무력·지력·통솔·선공) DB 영속 상태 (buildings_json.general_stat_alloc_by_pg) */
+  readonly generalStatAllocByPg?: Readonly<
+    Record<
+      string,
+      {
+        readonly FORCE: number;
+        readonly INTELLIGENCE: number;
+        readonly COMMAND: number;
+        readonly INITIATIVE: number;
+      }
+    >
+  > | null;
 }
 
 export interface PlayerRelocationServerState {

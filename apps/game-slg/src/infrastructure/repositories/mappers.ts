@@ -249,6 +249,10 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).city_predictions === "object" && (b as Record<string, unknown>).city_predictions !== null
         ? ((b as Record<string, unknown>).city_predictions as PlayerEntity["cityPredictions"])
         : null,
+    generalStatAllocByPg:
+      b && typeof (b as Record<string, unknown>).general_stat_alloc_by_pg === "object" && (b as Record<string, unknown>).general_stat_alloc_by_pg !== null
+        ? ((b as Record<string, unknown>).general_stat_alloc_by_pg as PlayerEntity["generalStatAllocByPg"])
+        : null,
   };
 }
 
