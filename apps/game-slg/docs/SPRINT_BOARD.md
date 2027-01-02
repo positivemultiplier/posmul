@@ -82,7 +82,8 @@
 | `deploy-20270102-032` | `4decf7f4` | **MOD-31 · MOD-32** 실서버 DB 영속화 완결: **1일 연무전 Bo3 전적·예측 적중·일일 보상**(`recordDailyArenaMatchAction`, `buildings_json.daily_arena_state`) 및 **「천하의 명성」 서버 열기치 5단계 마일스톤 보상 수령**(`claimServerHeatTierRewardAction`, `buildings_json.server_heat_claimed_tiers`) |
 | `deploy-20270102-033` | `8de5899f` | **MOD-33 · MOD-34** 실서버 엔진·DB 영속화 완결: **`combat-v3` 시즌 신규 전법 4대 훅(누적 피해·출혈 스택·속성 탈취·지연 폭딜)**(`evaluateSeasonTacticHooks` → `combat-v3-battle-adapter.ts`) 및 **경기 전용 동맹 계책 5종 · 난세의 봉화 개인 능력 4종**(`cheonha-mod34.actions.ts`, `buildings_json.scenario_stratagems`, `ScenarioStratagemsPanel.tsx` → `ArenaAndStrategistModal.tsx`) |
 | `deploy-20270102-034` | `d2059605` | **MOD-35 · CLEAN-01** 실서버 DB 영속화 및 레거시 정리 완결: **성지 연소·폐허 30분 타임어택(`[부흥의 시작]` 징병+20%/동원+40%) & 중립 요충지/화살탑/거마 실서버 DB 영속화**(`cheonha-mod35.actions.ts`, `buildings_json.city_burn_and_structures`, `NpcCityInspectorOverlay.tsx`, `GameViewportClient.tsx` 클라이언트 목 제거) + 미사용 `BingfaResearchPanel.tsx` 삭제 |
-| `deploy-20270102-035` | `pending` | **MOD-36 · QA-01** 2차 가이드 심화 감사 & 실서버 QA 보강: **`combat-v3` 시즌 전법 6대 훅 완전화**(전열 조건부 회복/방어 `FRONTLINE_SUSTAIN_GUARD` · 피신/연타/제어 추격 `EVASION_COMBO_PURSUIT`) 및 **실서버 권위 서버 열기치 산출(`computeAuthoritativeServerHeatScore`)** 적용(클라이언트 위변조 및 새로고침 리셋 원천 차단) |
+| `deploy-20270102-035` | `4d414d1e` | **MOD-36 · QA-01** 2차 가이드 심화 감사 & 실서버 QA 보강: **`combat-v3` 시즌 전법 6대 훅 완전화**(전열 조건부 회복/방어 `FRONTLINE_SUSTAIN_GUARD` · 피신/연타/제어 추격 `EVASION_COMBO_PURSUIT`) 및 **실서버 권위 서버 열기치 산출(`computeAuthoritativeServerHeatScore`)** 적용(클라이언트 위변조 및 새로고침 리셋 원천 차단) |
+| `deploy-20270102-036` | `pending` | **QA-02** 실서버 인게임 에러 감시 중복 카운트 해소 & 공성 수비군 출격/연참 수정: `qa-action-monitor.ts` 400ms 중복 집계 제거(`SERVER_ERR`+`TOAST_ERR` 이중 카운트 방지), `useSiegeBowlingArena.ts` 40×40 좌표 클램핑 23곳 → 120×120 수정 및 `triggerLiveCitySiegeClash` 신설, `GameViewportClient.tsx` 실서버 공성 전보 도착 시 성방군 출격·2~3연참·성벽 타격 연출 자동 직결 |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 

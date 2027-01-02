@@ -3687,6 +3687,110 @@ export function GameViewportClient({
     onToast: showToast,
   });
 
+  // 실서버 공성 전보 도착 시 성문 수비군 출격 + 연참·성벽 타격 인-월드 연출 자동 실행 (TDZ 회피: siegeArena 직후 배치)
+  const lastLiveSiegeAnimReportIdRef = useRef<string | null>(
+    initialSnapshot.myBattleReports[0]?.id ?? null
+  );
+  const liveSiegeBurstTimersRef = useRef<number[]>([]);
+  const newestBattleReportRef = useRef(newestBattleReport);
+  newestBattleReportRef.current = newestBattleReport;
+  const triggerLiveCitySiegeClashRef = useRef(siegeArena.triggerLiveCitySiegeClash);
+  triggerLiveCitySiegeClashRef.current = siegeArena.triggerLiveCitySiegeClash;
+
+  useEffect(() => {
+    return () => {
+      liveSiegeBurstTimersRef.current.forEach((id) => window.clearTimeout(id));
+      liveSiegeBurstTimersRef.current = [];
+    };
+  }, []);
+
+  const newestBattleReportId = newestBattleReport?.id ?? null;
+  useEffect(() => {
+    const report = newestBattleReportRef.current;
+    if (!newestBattleReportId || !report) return;
+    if (lastLiveSiegeAnimReportIdRef.current === newestBattleReportId) return;
+    lastLiveSiegeAnimReportIdRef.current = newestBattleReportId;
+
+    const matchedCity =
+      (report.cityId
+        ? season1SnapshotRef.current.cities.find((c) => c.id === report.cityId)
+        : undefined) ??
+      season1SnapshotRef.current.cities.find(
+        (c) =>
+          Math.max(
+            Math.abs(c.centerQ - report.targetQ),
+            Math.abs(c.centerR - report.targetR)
+          ) <= 3
+      );
+
+    if (!matchedCity) return;
+
+    liveSiegeBurstTimersRef.current.forEach((id) => window.clearTimeout(id));
+    liveSiegeBurstTimersRef.current = [];
+
+    const { targetQ, targetR, outcome, siegeDamage, defenderLosses } = report;
+    triggerLiveCitySiegeClashRef.current({
+      city: matchedCity,
+      targetQ,
+      targetR,
+      outcome,
+      wallDamage: siegeDamage,
+    });
+
+    const isWin = outcome === "VICTORY";
+    const burstSteps = isWin
+      ? [
+          {
+            delayMs: 360,
+            damageText: `-${Math.max(120, Math.round(defenderLosses * 0.35)).toLocaleString()}`,
+            streakText: `⚔️ ${matchedCity.name} 성방군 1차 격파!`,
+            isMusou: false,
+          },
+          {
+            delayMs: 1120,
+            damageText: `-${Math.max(160, Math.round(defenderLosses * 0.4)).toLocaleString()}`,
+            streakText: "💥 2연참! 성문 수비대 돌파!",
+            isMusou: false,
+          },
+          {
+            delayMs: 1880,
+            damageText:
+              siegeDamage > 0
+                ? `성벽 -${siegeDamage.toLocaleString()}`
+                : `-${Math.max(180, Math.round(defenderLosses * 0.25)).toLocaleString()}`,
+            streakText: "🔥 3연참! 공성 수비군 전멸!",
+            isMusou: true,
+          },
+        ]
+      : [
+          {
+            delayMs: 420,
+            damageText: `-${Math.max(80, defenderLosses).toLocaleString()}`,
+            streakText: `🛡️ ${matchedCity.name} 수비군 출격 교전!`,
+            isMusou: false,
+          },
+        ];
+
+    liveSiegeBurstTimersRef.current = burstSteps.map((step, idx) =>
+      window.setTimeout(() => {
+        const now = Date.now();
+        setLiveClashBursts((prev) => [
+          ...prev.filter((c) => c.endMs > now),
+          {
+            id: `live-siege-clash-${newestBattleReportId}-${idx}-${now}`,
+            q: targetQ,
+            r: targetR,
+            startMs: now,
+            endMs: now + 1150,
+            damageText: step.damageText,
+            streakText: step.streakText,
+            isMusou: step.isMusou,
+          },
+        ]);
+      }, step.delayMs)
+    );
+  }, [newestBattleReportId]);
+
   const handleStartRoadConstruction = useCallback(
     (opt: RoadEngineerPlanOption) => {
       const now = Date.now();

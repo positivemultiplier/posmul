@@ -42,6 +42,17 @@ export function recordQaMonitorEvent(
   detail: string
 ): QaMonitorEntry {
   const now = Date.now();
+  // SERVER_ERR 직후(400ms 이내) 동일 사유의 TOAST_ERR 중복 카운트 방지
+  if (kind === "TOAST_ERR" && entries.length > 0) {
+    const latest = entries[0]!;
+    if (
+      latest.kind === "SERVER_ERR" &&
+      now - latest.timestampMs < 400 &&
+      latest.detail.includes(detail.slice(0, 24))
+    ) {
+      return latest;
+    }
+  }
   const entry: QaMonitorEntry = {
     id: nextEntryId++,
     timestampMs: now,

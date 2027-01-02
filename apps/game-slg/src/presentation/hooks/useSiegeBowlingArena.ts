@@ -128,8 +128,8 @@ export function useSiegeBowlingArena({
       setVictorySummary(null);
       const hero = resolveMyHero();
       const targetCity = cities[0];
-      const anchorQ = targetCity ? Math.max(5, targetCity.centerQ - 3) : Math.min(35, hero.homeQ + 3);
-      const anchorR = targetCity ? Math.max(5, targetCity.centerR + 2) : Math.min(35, hero.homeR + 1);
+      const anchorQ = targetCity ? Math.max(5, targetCity.centerQ - 3) : Math.min(115, hero.homeQ + 3);
+      const anchorR = targetCity ? Math.max(5, targetCity.centerR + 2) : Math.min(115, hero.homeR + 1);
       // 부두 병목 시연은 실제 강물(RIVER) 타일에 정확히 부두와 전선을 배치!
       const pierSpot =
         siteKind === "PIER_CHOKE"
@@ -187,8 +187,8 @@ export function useSiegeBowlingArena({
           const jitterR = (Math.floor(k / 3) - 1) * 1;
           additiveRays.push({
             id: `ray-${t0}-${idx}-${k}`,
-            originQ: Math.max(1, Math.min(39, camp.q + jitterQ)),
-            originR: Math.max(1, Math.min(39, camp.r + jitterR)),
+            originQ: Math.max(1, Math.min(119, camp.q + jitterQ)),
+            originR: Math.max(1, Math.min(119, camp.r + jitterR)),
             targetQ: baseQ,
             targetR: baseR,
             colorHex: k < 2 ? "#F87171" : siteKind === "PIER_CHOKE" ? "#38BDF8" : "#2DD4BF",
@@ -222,8 +222,8 @@ export function useSiegeBowlingArena({
         },
       ];
       if (siteKind === "PIER_CHOKE") {
-        const river1 = pierSpot?.adjacentRiverTiles[0] ?? { q: Math.min(39, baseQ + 1), r: Math.max(1, baseR - 1) };
-        const river2 = pierSpot?.adjacentRiverTiles[1] ?? { q: Math.max(1, baseQ - 1), r: Math.min(39, baseR + 1) };
+        const river1 = pierSpot?.adjacentRiverTiles[0] ?? { q: Math.min(119, baseQ + 1), r: Math.max(1, baseR - 1) };
+        const river2 = pierSpot?.adjacentRiverTiles[1] ?? { q: Math.max(1, baseQ - 1), r: Math.min(119, baseR + 1) };
         initialSites.push(
           {
             id: `site-warship-1-${t0}`,
@@ -379,11 +379,11 @@ export function useSiegeBowlingArena({
 
     const center = new HexCoord(targetCity.centerQ, targetCity.centerR);
     const siegeQ = Math.max(2, targetCity.centerQ - 2);
-    const siegeR = Math.min(38, targetCity.centerR + 1);
+    const siegeR = Math.min(118, targetCity.centerR + 1);
     const trebQ = Math.max(2, targetCity.centerQ - 3);
-    const trebR = Math.min(38, targetCity.centerR + 2);
+    const trebR = Math.min(118, targetCity.centerR + 2);
     const roadQ = Math.max(2, targetCity.centerQ - 4);
-    const roadR = Math.min(38, targetCity.centerR + 3);
+    const roadR = Math.min(118, targetCity.centerR + 3);
 
     onFocusCoord(targetCity.centerQ, targetCity.centerR);
     onZoomTo(1.38);
@@ -398,7 +398,7 @@ export function useSiegeBowlingArena({
     // 1단계(도로 건설) → 2단계(충차 운송) → 3단계(1틱 공방 임계선 대기) → 4단계(플레이어 근접 투입 막타 함락)
     // 즉시 완료 모달 금지! 반드시 4단계를 화면에서 순차 체험하고 플레이어 근접 막타 버튼으로 함락!
     const roadChainInitial: SiegeRoadTileNode[] = [
-      { q: Math.max(1, roadQ - 1), r: Math.min(39, roadR + 1), completed: false },
+      { q: Math.max(1, roadQ - 1), r: Math.min(119, roadR + 1), completed: false },
       { q: roadQ, r: roadR, completed: false },
       { q: trebQ, r: trebR, completed: false },
       { q: siegeQ, r: siegeR, completed: false },
@@ -409,8 +409,8 @@ export function useSiegeBowlingArena({
     for (let i = 0; i < 48; i++) {
       const ang = Math.PI * 0.48 + (i / 48) * Math.PI * 0.88;
       const dist = 5 + (i % 3);
-      const oq = Math.max(1, Math.min(39, Math.round(targetCity.centerQ + Math.cos(ang) * dist)));
-      const or = Math.max(1, Math.min(39, Math.round(targetCity.centerR + Math.sin(ang) * dist)));
+      const oq = Math.max(1, Math.min(119, Math.round(targetCity.centerQ + Math.cos(ang) * dist)));
+      const or = Math.max(1, Math.min(119, Math.round(targetCity.centerR + Math.sin(ang) * dist)));
       additiveRays.push({
         id: `siege-ray-${t0}-${i}`,
         originQ: oq,
@@ -482,7 +482,7 @@ export function useSiegeBowlingArena({
         ownerNickname: "전위",
         factionTag: "[호표기]",
         q: Math.max(1, roadQ - 1),
-        r: Math.min(39, roadR + 1),
+        r: Math.min(119, roadR + 1),
         skinId: "DEFAULT_CAMP" as const,
         side: "FRIENDLY" as const,
       },
@@ -492,8 +492,8 @@ export function useSiegeBowlingArena({
         label: "막사 3",
         ownerNickname: "산군",
         factionTag: "[호표기]",
-        q: Math.min(39, targetCity.centerQ + 2),
-        r: Math.min(39, targetCity.centerR + 3),
+        q: Math.min(119, targetCity.centerQ + 2),
+        r: Math.min(119, targetCity.centerR + 3),
         skinId: "DEFAULT_CAMP" as const,
         side: "FRIENDLY" as const,
       },
@@ -587,9 +587,9 @@ export function useSiegeBowlingArena({
     const npcFrontlineSpots: ReadonlyArray<{ readonly q: number; readonly r: number; readonly label: string }> = [
       { q: siegeQ, r: siegeR, label: "금군 선봉 수비대" },
       { q: Math.max(1, center.q - 2), r: center.r, label: "서성문 철갑 창병대" },
-      { q: Math.max(1, center.q - 1), r: Math.min(39, center.r + 2), label: "남성문 궁노 수비대" },
+      { q: Math.max(1, center.q - 1), r: Math.min(119, center.r + 2), label: "남성문 궁노 수비대" },
       { q: trebQ, r: trebR, label: "외성 기동 순찰대" },
-      { q: Math.max(1, center.q - 2), r: Math.min(39, center.r + 2), label: "근위 방패 수성대" },
+      { q: Math.max(1, center.q - 2), r: Math.min(119, center.r + 2), label: "근위 방패 수성대" },
       { q: siegeQ, r: siegeR, label: "최후 결사 수문장대" },
     ];
 
@@ -865,18 +865,18 @@ export function useSiegeBowlingArena({
       if (!targetCity) return;
       const now = Date.now();
       const siegeQ = Math.max(2, targetCity.centerQ - 2);
-      const siegeR = Math.min(38, targetCity.centerR + 1);
+      const siegeR = Math.min(118, targetCity.centerR + 1);
       const trebQ = Math.max(2, targetCity.centerQ - 3);
-      const trebR = Math.min(38, targetCity.centerR + 2);
+      const trebR = Math.min(118, targetCity.centerR + 2);
       const roadQ = Math.max(2, targetCity.centerQ - 4);
-      const roadR = Math.min(38, targetCity.centerR + 3);
+      const roadR = Math.min(118, targetCity.centerR + 3);
       const maxDur = 4_000_000;
       const limitFloor = getSiegeLastTickLimitFloor(maxDur);
 
       onFocusCoord(stage === "ONE_TICK_LOCKED" ? targetCity.centerQ : siegeQ, stage === "ONE_TICK_LOCKED" ? targetCity.centerR : siegeR);
 
       const roadNodes: SiegeRoadTileNode[] = [
-        { q: Math.max(1, roadQ - 1), r: Math.min(39, roadR + 1), completed: true },
+        { q: Math.max(1, roadQ - 1), r: Math.min(119, roadR + 1), completed: true },
         { q: roadQ, r: roadR, completed: stage !== "ROAD_BUILDING" },
         { q: trebQ, r: trebR, completed: stage !== "ROAD_BUILDING" },
         { q: siegeQ, r: siegeR, completed: stage !== "ROAD_BUILDING" },
@@ -967,8 +967,8 @@ export function useSiegeBowlingArena({
       setVictorySummary(null);
       const hero = resolveMyHero();
       const targetCity = cities[0];
-      const baseQ = targetCity ? Math.max(5, targetCity.centerQ - 3) : Math.min(35, hero.homeQ + 3);
-      const baseR = targetCity ? Math.max(5, targetCity.centerR + 2) : Math.min(35, hero.homeR + 1);
+      const baseQ = targetCity ? Math.max(5, targetCity.centerQ - 3) : Math.min(115, hero.homeQ + 3);
+      const baseR = targetCity ? Math.max(5, targetCity.centerR + 2) : Math.min(115, hero.homeR + 1);
       const skin = KILL_STREAK_SKINS[killStreakSkin];
       const now = Date.now();
       const isMusou = moment === "MUSOU";
@@ -1040,6 +1040,133 @@ export function useSiegeBowlingArena({
     [clearTimers, resolveMyHero, cities, killStreakSkin, onFocusCoord, onZoomTo, onToast]
   );
 
+  /**
+   * 4. [실서버 공성 교전 즉시 연동] — 실제 NPC 성채 공성 도착 시 성문에서 공성 수비군이 출격하고 연참·패퇴 귀환 연출 실행
+   */
+  const triggerLiveCitySiegeClash = useCallback(
+    (params: {
+      readonly city: CityEntity;
+      readonly targetQ: number;
+      readonly targetR: number;
+      readonly outcome: "VICTORY" | "DEFEAT" | "DRAW";
+      readonly wallDamage: number;
+    }) => {
+      const { city, targetQ, targetR, outcome, wallDamage } = params;
+      clearTimers();
+      const hero = resolveMyHero();
+      const skin = KILL_STREAK_SKINS[killStreakSkin];
+      const center = { q: city.centerQ, r: city.centerR };
+      const spots = [
+        { q: targetQ, r: targetR, label: `${city.name} 선봉 수비대` },
+        { q: Math.max(1, Math.min(119, targetQ + (targetQ >= center.q ? 0 : -1))), r: Math.max(1, Math.min(119, targetR + 1)), label: `${city.name} 성벽 철갑대` },
+        { q: Math.max(1, Math.min(119, targetQ + (targetQ >= center.q ? 1 : 0))), r: Math.max(1, Math.min(119, targetR - 1)), label: `${city.name} 성방군 결사대` },
+      ];
+      const waveCount = outcome === "VICTORY" ? 3 : 2;
+      const activeSpots = spots.slice(0, waveCount);
+
+      soundEngine.playWarDrum();
+      activeSpots.forEach((spot, idx) => {
+        const sortieTimer = window.setTimeout(() => {
+          const now = Date.now();
+          const sortieEv: SpriteUnitMovementEvent = {
+            id: `live-npc-sortie-${idx}-${now}`,
+            spriteKind: "GARRISON_NPC",
+            mode: "NPC_SORTIE",
+            originQ: center.q,
+            originR: center.r,
+            targetQ: spot.q,
+            targetR: spot.r,
+            startMs: now,
+            endMs: now + 750,
+            badgeText: `⚔ ${spot.label} 출격!`,
+            hpRatio: 1.0,
+            curveOffset: (idx % 2 === 0 ? 1 : -1) * 16,
+            defeatBrand: "NONE",
+          };
+          setOverlay((prev) => ({
+            ...prev,
+            spriteMovements: [...prev.spriteMovements.filter((m) => m.endMs > now), sortieEv],
+          }));
+        }, idx * 360);
+        timersRef.current.push(sortieTimer);
+
+        const clashTimer = window.setTimeout(() => {
+          const now = Date.now();
+          const streakCount = idx + 1;
+          soundEngine.playSwordClash();
+          if (outcome === "VICTORY" && streakCount >= 3) soundEngine.playWarDrum();
+
+          const retreatEv: SpriteUnitMovementEvent | null =
+            outcome === "VICTORY"
+              ? {
+                  id: `live-npc-retreat-${idx}-${now}`,
+                  spriteKind: "GARRISON_NPC",
+                  mode: "NPC_RETREAT_HOME",
+                  originQ: spot.q,
+                  originR: spot.r,
+                  targetQ: center.q,
+                  targetR: center.r,
+                  startMs: now,
+                  endMs: now + 1800,
+                  badgeText: `🏠 ${city.name} 성내 패퇴!`,
+                  speechBubble: NPC_RETREAT_LINES[idx % NPC_RETREAT_LINES.length],
+                  curveOffset: (idx % 2 === 0 ? 1 : -1) * 22,
+                  defeatBrand: defeatBrandSkin,
+                }
+              : null;
+
+          const streakEv: InWorldKillStreakEvent | null =
+            outcome === "VICTORY" && streakCount >= 2
+              ? {
+                  id: `live-city-streak-${streakCount}-${now}`,
+                  q: spot.q,
+                  r: spot.r,
+                  startMs: now,
+                  endMs: now + 1900,
+                  streakCount,
+                  playerNickname: hero.nickname,
+                  portraitUrl: hero.portraitUrl,
+                  skinId: killStreakSkin,
+                  tauntMessage: streakCount >= 3 ? skin.defaultTaunt : undefined,
+                }
+              : null;
+
+          const wallPop: SiegeWallTickPopEvent | null =
+            idx === activeSpots.length - 1 && wallDamage > 0
+              ? {
+                  id: `live-wall-pop-${now}`,
+                  q: center.q,
+                  r: center.r,
+                  startMs: now,
+                  endMs: now + 1700,
+                  damageValue: wallDamage,
+                  sourceLabel: `${city.name} 성벽 타격`,
+                  isLimitWarning: false,
+                }
+              : null;
+
+          setOverlay((prev) => ({
+            ...prev,
+            spriteMovements: retreatEv
+              ? [...prev.spriteMovements.filter((m) => m.endMs > now), retreatEv]
+              : prev.spriteMovements.filter((m) => m.endMs > now),
+            inWorldStreaks: streakEv ? [streakEv] : prev.inWorldStreaks.filter((s) => s.endMs > now),
+            wallTickPops: wallPop ? [...prev.wallTickPops.filter((w) => w.endMs > now), wallPop] : prev.wallTickPops,
+            shakeUntilMs: now + 220,
+            shakeIntensity: streakCount >= 3 ? 5.5 : 3,
+          }));
+        }, 760 + idx * 520);
+        timersRef.current.push(clashTimer);
+      });
+
+      const cleanupTimer = window.setTimeout(() => {
+        setOverlay(EMPTY_OVERLAY);
+      }, 4800);
+      timersRef.current.push(cleanupTimer);
+    },
+    [clearTimers, resolveMyHero, killStreakSkin, defeatBrandSkin]
+  );
+
   return {
     overlay,
     siegeStage,
@@ -1048,6 +1175,7 @@ export function useSiegeBowlingArena({
     defeatBrandSkin,
     setDefeatBrandSkin,
     activeStatusText,
+    triggerLiveCitySiegeClash,
     victorySummary,
     closeVictorySummary: () => setVictorySummary(null),
     launchBowlingStrikeDemo,
