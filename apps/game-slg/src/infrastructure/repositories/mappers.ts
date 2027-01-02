@@ -305,6 +305,14 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).season_settlement === "object" && (b as Record<string, unknown>).season_settlement !== null
         ? ((b as Record<string, unknown>).season_settlement as PlayerEntity["seasonSettlement"])
         : null,
+    pvpRestFatigue:
+      b && typeof (b as Record<string, unknown>).pvp_rest_fatigue === "object" && (b as Record<string, unknown>).pvp_rest_fatigue !== null
+        ? ((b as Record<string, unknown>).pvp_rest_fatigue as PlayerEntity["pvpRestFatigue"])
+        : null,
+    dailyFoodShop:
+      b && typeof (b as Record<string, unknown>).daily_food_shop === "object" && (b as Record<string, unknown>).daily_food_shop !== null
+        ? ((b as Record<string, unknown>).daily_food_shop as PlayerEntity["dailyFoodShop"])
+        : null,
   };
 }
 

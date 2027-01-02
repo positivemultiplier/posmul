@@ -13,8 +13,10 @@ import type {
   SquadEntity,
 } from "@/domain/entities/game-models";
 import {
+  canConvertInnerLandToResource,
   CASTLE_INNER_LAND_PLOTS,
   computeInnerLandTotalHourlyRates,
+  countInnerLandByResourceType,
   DEFAULT_INNER_LAND_TYPES,
   evaluateInnerLandDispatchReadiness,
   getInnerLandGarrisonSpec,
@@ -25,6 +27,7 @@ import {
   INNER_LAND_RESOURCE_META,
   MAX_DAILY_INNER_LAND_TUNTIAN,
   MAX_INNER_LAND_LEVEL,
+  MAX_INNER_LAND_SAME_RESOURCE_PLOTS,
   normalizeInnerLandLevels,
   normalizeInnerLandTypes,
   pickNextRecommendedInnerLandPlot,
@@ -535,38 +538,50 @@ export function CastleInnerLandPanel({
               </div>
             )}
 
-            {curLv > 0 && onConvertInnerLand && (
-              <div className="rounded border border-[#D4AF37]/40 bg-[#18202B] px-2.5 py-2">
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="inline-flex items-center gap-1 text-[11px] font-black text-[#FEF08A]">
-                    <ArrowRightLeft className="h-3.5 w-3.5" />
-                    토지 자원 변환 (Lv.{curLv} 유지 · 금화 {INNER_LAND_CONVERT_GOLD_COST})
-                  </span>
+            {curLv > 0 && onConvertInnerLand && (() => {
+              const typeCounts = countInnerLandByResourceType(types);
+              return (
+                <div className="rounded border border-[#D4AF37]/40 bg-[#18202B] px-2.5 py-2 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-black text-[#FEF08A]">
+                      <ArrowRightLeft className="h-3.5 w-3.5" />
+                      개간지 즉시 변환 (Lv.{curLv} 유지 · 금화 {INNER_LAND_CONVERT_GOLD_COST} · 동일 유형 최대 {MAX_INNER_LAND_SAME_RESOURCE_PLOTS}개)
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-300">
+                      🌾{typeCounts.FOOD}/{MAX_INNER_LAND_SAME_RESOURCE_PLOTS} · 🪵{typeCounts.WOOD}/{MAX_INNER_LAND_SAME_RESOURCE_PLOTS} · 🪨{typeCounts.STONE}/{MAX_INNER_LAND_SAME_RESOURCE_PLOTS} · ⛏{typeCounts.IRON}/{MAX_INNER_LAND_SAME_RESOURCE_PLOTS}
+                    </span>
+                  </div>
                   <div className="flex flex-wrap gap-1">
                     {(["FOOD", "WOOD", "STONE", "IRON"] as const)
                       .filter((r) => r !== selectedPlot.resourceType)
                       .map((r) => {
                         const meta = INNER_LAND_RESOURCE_META[r];
-                        const canAfford = playerGold >= INNER_LAND_CONVERT_GOLD_COST;
+                        const check = canConvertInnerLandToResource({
+                          types,
+                          plotId: selectedPlot.id,
+                          targetType: r,
+                        });
+                        const canAfford = playerGold >= INNER_LAND_CONVERT_GOLD_COST && check.ok;
                         return (
                           <button
                             key={r}
                             type="button"
                             disabled={!canAfford}
+                            title={check.reason ?? `${meta.label}으로 즉시 변환`}
                             onClick={() => {
                               soundEngine.playClick();
                               onConvertInnerLand(selectedPlot.id, r);
                             }}
                             className="rounded border border-[#BDA06E]/55 bg-[#121924] px-2 py-1 text-[10.5px] font-bold text-[#F5ECD8] transition hover:border-[#FACC15] hover:bg-[#242016] disabled:opacity-40"
                           >
-                            {meta.icon} {meta.label}으로
+                            {meta.icon} {meta.label}으로 ({check.currentCount}/{check.maxCount})
                           </button>
                         );
                       })}
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

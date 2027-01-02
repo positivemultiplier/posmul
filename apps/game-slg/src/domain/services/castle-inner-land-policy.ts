@@ -50,9 +50,53 @@ export interface InnerLandGarrisonSpec {
 }
 
 export const MAX_INNER_LAND_LEVEL = 6;
+export const MAX_INNER_LAND_SAME_RESOURCE_PLOTS = 20;
 export const MAX_DAILY_INNER_LAND_TUNTIAN = 5;
 export const MAX_ACCUMULATED_INNER_LAND_TUNTIAN = 20;
 export const INNER_LAND_CONVERT_GOLD_COST = 50;
+
+export function countInnerLandByResourceType(
+  types?: Partial<CastleInnerLandTypes> | null
+): Readonly<Record<InnerLandResourceType, number>> {
+  const norm = normalizeInnerLandTypes(types);
+  const counts: Record<InnerLandResourceType, number> = { FOOD: 0, WOOD: 0, STONE: 0, IRON: 0 };
+  for (const res of Object.values(norm)) {
+    counts[res] += 1;
+  }
+  return counts;
+}
+
+export function canConvertInnerLandToResource(params: {
+  readonly types?: Partial<CastleInnerLandTypes> | null;
+  readonly plotId: InnerLandPlotId;
+  readonly targetType: InnerLandResourceType;
+}): { readonly ok: boolean; readonly currentCount: number; readonly maxCount: number; readonly reason?: string } {
+  const norm = normalizeInnerLandTypes(params.types);
+  const currentType = norm[params.plotId];
+  const counts = countInnerLandByResourceType(norm);
+  const targetCount = counts[params.targetType];
+  if (currentType === params.targetType) {
+    return {
+      ok: false,
+      currentCount: targetCount,
+      maxCount: MAX_INNER_LAND_SAME_RESOURCE_PLOTS,
+      reason: "이미 동일한 자원 유형입니다.",
+    };
+  }
+  if (targetCount >= MAX_INNER_LAND_SAME_RESOURCE_PLOTS) {
+    return {
+      ok: false,
+      currentCount: targetCount,
+      maxCount: MAX_INNER_LAND_SAME_RESOURCE_PLOTS,
+      reason: `동일 자원 개간지는 최대 ${MAX_INNER_LAND_SAME_RESOURCE_PLOTS}개까지 보유할 수 있습니다.`,
+    };
+  }
+  return {
+    ok: true,
+    currentCount: targetCount,
+    maxCount: MAX_INNER_LAND_SAME_RESOURCE_PLOTS,
+  };
+}
 
 export const DEFAULT_INNER_LAND_LEVELS: CastleInnerLandLevels = {
   food_1: 0,

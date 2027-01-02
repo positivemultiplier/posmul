@@ -37,7 +37,10 @@ import {
   findEnemyHomeCastleAtCoord,
 } from "@/domain/services/castle-assault-policy";
 import { getCityDefenseForceSpec } from "@/domain/services/city-siege-policy";
-import { evaluateSevereInjuryAndRestStacks } from "@/domain/services/cheongyeol-combat-depth";
+import {
+  evaluateSevereInjuryAndRestStacks,
+  hydrateRestFatigueState,
+} from "@/domain/services/cheongyeol-combat-depth";
 import {
   evaluateBeiguyizhanPolicy,
   evaluateOfficialTileStaminaCost,
@@ -525,19 +528,20 @@ export class ResolvePendingEventsUseCase {
               pRow?.buildings_json && typeof pRow.buildings_json === "object"
                 ? (pRow.buildings_json as Record<string, unknown>)
                 : {};
-            const prevRest = (prevBuildings.pvp_rest_fatigue ?? null) as {
-              stacks?: number;
-              updatedAtMs?: number;
-            } | null;
-            const elapsedMin = prevRest?.updatedAtMs
-              ? Math.floor((now.getTime() - prevRest.updatedAtMs) / 60000)
-              : 0;
-            const decayedStacks = Math.max(0, Number(prevRest?.stacks ?? 0) - Math.floor(elapsedMin / 10));
+            const hydratedRest = hydrateRestFatigueState(prevBuildings.pvp_rest_fatigue, now.getTime());
+            const prof = String(atkPlayer.professionId ?? "").toUpperCase();
+            const isJinJunRole = prof === "ZHENJUN" || prof === "JINJUN" || prof === "VANGUARD";
+            const hasJinJunXuanWei = isJinJunRole || hydratedRest.xuanweiActive;
+            const hasQishengBuff = Boolean(
+              hydratedRest.qishengBuffUntilMs && hydratedRest.qishengBuffUntilMs > now.getTime()
+            );
             const injury = evaluateSevereInjuryAndRestStacks({
               isNewbiePeriod: isNewbiePeriodActive(atkPlayer.newbieShieldUntil),
               isLuoyangSiegePhase: true,
               isPvpBattle: true,
-              currentRestStacks: decayedStacks,
+              currentRestStacks: hydratedRest.stacks,
+              hasJinJunXuanWei,
+              hasQishengBuff,
             });
             await db
               .schema("vertical_game")
@@ -546,6 +550,7 @@ export class ResolvePendingEventsUseCase {
                 buildings_json: {
                   ...prevBuildings,
                   pvp_rest_fatigue: {
+                    ...hydratedRest,
                     stacks: injury.nextRestStacks,
                     updatedAtMs: now.getTime(),
                     injuredUntil: new Date(now.getTime() + injury.totalDurationMinutes * 60000).toISOString(),

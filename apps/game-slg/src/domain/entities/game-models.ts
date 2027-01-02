@@ -338,6 +338,10 @@ export interface PlayerEntity {
   readonly romanceTactics?: Readonly<Record<string, unknown>> | null;
   /** MOD-41: S1~W3 시즌 결산 · 계승 장비 저장(최대 2점) · 개인 점수 마일스톤 DB 영속 상태 (buildings_json.season_settlement) */
   readonly seasonSettlement?: Readonly<Record<string, unknown>> | null;
+  /** MOD-42: PvP 휴군 상태 · 청낭 기사회생 30분 버프 · 진군 선위 DB 영속 상태 (buildings_json.pvp_rest_fatigue) */
+  readonly pvpRestFatigue?: Readonly<Record<string, unknown>> | null;
+  /** MOD-42: 군량 일일 상점 교환 & 자원 선택상자 인벤토리 DB 영속 상태 (buildings_json.daily_food_shop) */
+  readonly dailyFoodShop?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface PlayerRelocationServerState {
