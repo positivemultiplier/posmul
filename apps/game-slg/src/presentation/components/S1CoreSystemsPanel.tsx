@@ -336,12 +336,12 @@ export function S1CoreSystemsPanel({ player, isAllianceLeader }: S1CoreSystemsPa
               직업 변경 실행
             </button>
           </div>
-          <div className="flex items-center justify-between border-t border-[#465567]/40 pt-1 text-[9.5px] text-slate-300">
-            <span>성지 연결 경유 중립성지:</span>
+          <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[#465567]/40 pt-1.5 text-[9.5px] text-slate-300">
+            <span className="shrink-0 whitespace-nowrap">성지 연결 경유 중립성지:</span>
             <select
               value={neutralHops}
               onChange={(e) => setNeutralHops(Number(e.target.value))}
-              className="rounded border border-[#465567] bg-[#101722] px-1.5 py-0.5 text-[9.5px] text-white"
+              className="shrink-0 rounded border border-[#465567] bg-[#101722] px-1.5 py-0.5 text-[9.5px] text-white"
             >
               {[0, 1, 2, 3].map((n) => (
                 <option key={n} value={n}>

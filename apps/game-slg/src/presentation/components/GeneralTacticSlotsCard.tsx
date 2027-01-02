@@ -204,16 +204,16 @@ export function GeneralTacticSlotsCard({
         </div>
 
         {/* 슬롯 2 & 슬롯 3: 보조 전법 2종 선택 + 실시간 설명 */}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
           {(
             [
               { label: "보조 전법 1", value: tactic1, spec: spec1, onChange: onChangeTactic1 },
               { label: "보조 전법 2", value: tactic2, spec: spec2, onChange: onChangeTactic2 },
             ] as const
           ).map((slot) => (
-            <div key={slot.label} className="space-y-1.5 rounded-[2px] border border-[#3E4C5C] bg-[#1A222C] p-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold text-[#DFC186]">{slot.label}</span>
+            <div key={slot.label} className="min-w-0 space-y-1.5 rounded-[2px] border border-[#3E4C5C] bg-[#1A222C] p-2">
+              <div className="flex items-center justify-between gap-1">
+                <span className="shrink-0 text-[10px] font-bold text-[#DFC186]">{slot.label}</span>
                 {slot.spec && (
                   <div className="flex items-center gap-1">
                     <span className={`rounded-[2px] border px-1 text-[9px] font-bold ${TACTIC_CATEGORY_META[slot.spec.category].badgeCls}`}>
@@ -228,14 +228,14 @@ export function GeneralTacticSlotsCard({
               <select
                 value={slot.value}
                 onChange={(e) => slot.onChange(e.target.value)}
-                className="w-full rounded-[2px] border border-[#536478] bg-[#121820] px-2 py-1.5 text-xs text-[#FFF7E2]"
+                className="w-full min-w-0 truncate rounded-[2px] border border-[#536478] bg-[#121820] px-2 py-1.5 text-[11.5px] text-[#FFF7E2]"
               >
                 <option value="">-- 미장착 --</option>
                 {sortedTactics.map((t) => {
                   const isBest = profile.bestTactics.includes(t.name);
                   return (
                     <option key={t.id} value={t.name}>
-                      {isBest ? "★추천 " : ""}[{t.category}·{TACTIC_SCALING_META[t.scaling].label}] {t.name} ({t.triggerRate}%)
+                      {isBest ? "★ " : ""}[{t.category}] {t.name} ({t.triggerRate}%)
                     </option>
                   );
                 })}

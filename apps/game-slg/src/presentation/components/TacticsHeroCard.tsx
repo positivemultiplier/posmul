@@ -360,7 +360,7 @@ export function TacticsHeroCard({
         <div className="flex items-baseline justify-center gap-1 truncate text-center leading-tight">
           {typeof level === "number" && (
             <span className="font-mono text-[10px] font-bold text-[#F6DC9F] drop-shadow-[0_1px_3px_rgba(0,0,0,1)]">
-              Lv.{Math.min(30, level)}
+              Lv.{level}
             </span>
           )}
           <span

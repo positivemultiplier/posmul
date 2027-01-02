@@ -142,17 +142,19 @@ export function SquadBarracksModal({
                     { id: "SPAR", label: "모의전" },
                   ] as const
                 ).map((tab) => (
-                  <button
+                    <button
                     key={tab.id}
                     type="button"
+                    role="tab"
+                    aria-selected={viewMode === tab.id}
                     onClick={() => {
                       soundEngine.playClick();
                       setViewMode(tab.id);
                     }}
                     className={`rounded-[2px] border px-2.5 py-1 text-[11px] font-black transition ${
                       viewMode === tab.id
-                        ? "border-[#E6C47E] bg-[#3A2D15]/95 text-[#FFEAB0]"
-                        : "border-white/15 bg-black/40 text-slate-300 hover:border-[#C9A86A]/60 hover:text-white"
+                        ? "border-[#F5D384] bg-gradient-to-b from-[#6A4E1D] to-[#443110] text-[#FFF8DC] shadow-[0_0_10px_rgba(245,211,132,0.35)]"
+                        : "border-white/15 bg-black/45 text-slate-300 hover:border-[#C9A86A]/60 hover:text-white"
                     }`}
                   >
                     {tab.label}

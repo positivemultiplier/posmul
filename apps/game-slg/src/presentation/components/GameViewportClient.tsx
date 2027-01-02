@@ -4440,9 +4440,9 @@ export function GameViewportClient({
           );
         })()}
 
-        {/* #17: 재접속 시 부재 중 일어난 행군 도착·전투·대열 진행 요약 배너 */}
+        {/* #17: 재접속 시 부재 중 일어난 행군 도착·전투·대열 진행 요약 배너 (좌·우 HUD 비침범 중앙 플로팅) */}
         {awaySummary && (
-          <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-sky-400/50 bg-[#0F1F34]/95 px-3 py-1.5 text-[11px] text-sky-100 backdrop-blur-md">
+          <div className="pointer-events-auto mx-auto mt-1.5 flex max-w-[min(680px,calc(100vw-340px))] flex-wrap items-center justify-between gap-2 rounded-full border border-sky-400/55 bg-[#0F1F34]/95 px-3.5 py-1 text-[11px] text-sky-100 shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-md">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded bg-sky-400 px-1.5 py-0.5 text-[9.5px] font-black text-slate-950">
                 재접속 요약
@@ -4915,10 +4915,12 @@ export function GameViewportClient({
 
       {/* 연참·천하무쌍은 화면 전체 팝업(MusouStreakBanner) 대신 교전 타일 위 인-월드 VFX로만 렌더링! */}
 
-      {/* 토스트 알림 (z-[90] · 상단 30v30 HUD·탐색 알약 아래 배치로 전 해상도 겹침 0%) */}
+      {/* 토스트 알림 (모달 오픈 시 하단 배치해 타이틀 바 가림 방지) */}
       {toast && (
         <div
-          className={`pointer-events-auto fixed left-1/2 top-[174px] z-[90] max-w-[82vw] -translate-x-1/2 truncate rounded-full border px-3.5 py-1.5 text-[11.5px] font-bold shadow-xl backdrop-blur-md xl:top-[98px] xl:max-w-[46vw] ${
+          className={`pointer-events-auto fixed left-1/2 z-[90] max-w-[82vw] -translate-x-1/2 truncate rounded-full border px-3.5 py-1.5 text-[11.5px] font-bold shadow-xl backdrop-blur-md xl:max-w-[46vw] ${
+            modal !== "NONE" ? "bottom-5" : "top-[174px] xl:top-[98px]"
+          } ${
             toast.type === "ok"
               ? "border-emerald-400/50 bg-emerald-950/92 text-emerald-200"
               : "border-red-400/50 bg-red-950/92 text-red-200"

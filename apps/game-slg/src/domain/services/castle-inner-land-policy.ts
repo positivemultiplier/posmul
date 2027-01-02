@@ -163,8 +163,8 @@ export const CASTLE_INNER_LAND_PLOTS: ReadonlyArray<InnerLandPlotSpec> = [
     resourceType: "FOOD",
     resourceLabel: "식량",
     icon: "🌾",
-    panoramaX: 74,
-    panoramaY: 55,
+    panoramaX: 65,
+    panoramaY: 61,
     maxLevel: MAX_INNER_LAND_LEVEL,
   },
   {

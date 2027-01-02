@@ -371,11 +371,20 @@ export function CastleInteriorModal({
   return (
     <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#0E131B] select-none">
       {/* 풀스크린 내성 파노라마 배경 (100vw × 100vh) */}
-      <div className="absolute inset-0">
+      <div
+        className="absolute inset-0 bg-[#1B222C]"
+        style={{
+          backgroundImage:
+            "radial-gradient(circle at 50% 35%, rgba(212,175,55,0.16), rgba(14,19,27,0.95) 75%)",
+        }}
+      >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/assets/scenes/castle-interior.jpg?v=5"
           alt="주성 내성 전경"
+          loading="eager"
+          decoding="sync"
+          fetchPriority="high"
           className={`h-full w-full object-cover transition duration-300 ${tab === "CASTLE" ? "brightness-100" : "scale-[1.02] brightness-[0.38] blur-[2px]"}`}
         />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0C121A]/75 via-transparent to-[#0C121A]/85" />

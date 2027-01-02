@@ -257,13 +257,13 @@ export function TopResourceBar({
         </button>
 
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-nowrap items-center gap-1.5">
             <span className="truncate text-[12.5px] font-black tracking-tight text-[#FFF3B0]">
               {player ? player.nickname : "관전 모드"}
             </span>
             <span
               title={runtimeModeBadge.tooltip}
-              className={`rounded border px-1.5 py-px text-[9.5px] font-black tracking-tight ${
+              className={`shrink-0 whitespace-nowrap rounded border px-1.5 py-px text-[9.5px] font-black tracking-tight ${
                 runtimeModeBadge.tone === "emerald"
                   ? "border-emerald-400/70 bg-emerald-950/85 text-emerald-200"
                   : runtimeModeBadge.tone === "sky"

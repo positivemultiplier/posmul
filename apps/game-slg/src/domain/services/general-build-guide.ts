@@ -194,15 +194,28 @@ const GENERAL_PROFILES_BY_CODE: Readonly<Record<string, GeneralBuildProfile>> = 
   },
 };
 
+/** 한글 받침 여부에 따라 자연스러운 주격 조사('은'/'는') 부착 */
+function withTopicParticle(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return "무장은";
+  const lastCode = trimmed.charCodeAt(trimmed.length - 1);
+  if (lastCode >= 0xac00 && lastCode <= 0xd7a3) {
+    const hasBatchim = (lastCode - 0xac00) % 28 !== 0;
+    return `${trimmed}${hasBatchim ? "은" : "는"}`;
+  }
+  return `${trimmed}은`;
+}
+
 /** 무장 코드(또는 능력치 폴백)에 따른 상세 프로필 + 정답 추천 조합 반환 */
 export function getGeneralBuildProfile(general: GeneralEntity): GeneralBuildProfile {
   const known = GENERAL_PROFILES_BY_CODE[general.code];
   if (known) return known;
 
+  const subject = withTopicParticle(general.name);
   if (general.intellect >= general.might && general.intellect >= 80) {
     return {
       roleTitle: "지력 책사 · 책략/혼란 주력",
-      loreDesc: `${general.name}은(는) 높은 지력을 바탕으로 책략 피해와 상태이상을 주도하는 모사형 무장입니다.`,
+      loreDesc: `${subject} 높은 지력을 바탕으로 책략 피해와 상태이상을 주도하는 모사형 무장입니다.`,
       primaryScaling: "INTELLECT",
       preferredCategories: ["지휘", "액티브"],
       bestTactics: ["황천 뇌법", "맹렬한 화염"],
@@ -212,7 +225,7 @@ export function getGeneralBuildProfile(general: GeneralEntity): GeneralBuildProf
   if (general.might >= 85) {
     return {
       roleTitle: "무력 맹장 · 돌파/추격 딜러",
-      loreDesc: `${general.name}은(는) 압도적인 무력으로 적 전열을 돌파하는 물리 공격 특화 무장입니다.`,
+      loreDesc: `${subject} 압도적인 무력으로 적 전열을 돌파하는 물리 공격 특화 무장입니다.`,
       primaryScaling: "MIGHT",
       preferredCategories: ["추격", "액티브"],
       bestTactics: ["천군돌파", "결사 돌진"],
@@ -221,7 +234,7 @@ export function getGeneralBuildProfile(general: GeneralEntity): GeneralBuildProf
   }
   return {
     roleTitle: "통솔 지휘관 · 수호/지원 주력",
-    loreDesc: `${general.name}은(는) 뛰어난 통솔력으로 아군 부대의 생존과 균형을 책임지는 지휘형 무장입니다.`,
+    loreDesc: `${subject} 뛰어난 통솔력으로 아군 부대의 생존과 균형을 책임지는 지휘형 무장입니다.`,
     primaryScaling: "SUPPORT",
     preferredCategories: ["지휘", "패시브"],
     bestTactics: ["제왕 어영진", "선봉의 사수"],

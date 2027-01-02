@@ -456,7 +456,7 @@ export function CastleInnerLandPanel({
                     }`}
                   >
                     <Info className="h-3.5 w-3.5" />
-                    <span>{showGarrisonInfo ? "수비군 숨기기" : "ⓘ 수비군 정보"}</span>
+                    <span>{showGarrisonInfo ? "수비군 숨기기" : "수비군 정보"}</span>
                   </button>
                 </div>
                 {showGarrisonInfo ? (

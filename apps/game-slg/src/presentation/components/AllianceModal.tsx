@@ -626,8 +626,20 @@ export function AllianceModal({
                       <span className="rounded border border-emerald-400/45 bg-emerald-950/55 px-2 py-0.5 font-bold text-emerald-200">
                         기여 {allianceContributionPoints.toLocaleString()}
                       </span>
-                      <span className="rounded border border-purple-400/45 bg-purple-950/55 px-2 py-0.5 font-bold text-purple-200">
-                        {cdSec > 0 ? `⏱ ${cdMin}:${String(cdRemS).padStart(2, "0")}` : "가능"}
+                      <span
+                        className={`rounded border px-2 py-0.5 font-bold ${
+                          cdSec > 0
+                            ? "border-amber-400/45 bg-amber-950/55 text-amber-200"
+                            : allianceContributionPoints < ALLIANCE_STRATAGEM_CONTRIBUTION_COST
+                              ? "border-rose-400/45 bg-rose-950/55 text-rose-200"
+                              : "border-purple-400/45 bg-purple-950/55 text-purple-200"
+                        }`}
+                      >
+                        {cdSec > 0
+                          ? `⏱ ${cdMin}:${String(cdRemS).padStart(2, "0")}`
+                          : allianceContributionPoints < ALLIANCE_STRATAGEM_CONTRIBUTION_COST
+                            ? "기여 부족"
+                            : "가능"}
                       </span>
                     </div>
                   </div>
