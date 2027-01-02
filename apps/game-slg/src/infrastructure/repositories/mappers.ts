@@ -281,6 +281,14 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).season_3day_ops === "object" && (b as Record<string, unknown>).season_3day_ops !== null
         ? ((b as Record<string, unknown>).season_3day_ops as PlayerEntity["season3DayOps"])
         : null,
+    dailyArenaState:
+      b && typeof (b as Record<string, unknown>).daily_arena_state === "object" && (b as Record<string, unknown>).daily_arena_state !== null
+        ? ((b as Record<string, unknown>).daily_arena_state as PlayerEntity["dailyArenaState"])
+        : null,
+    serverHeatClaimedTiers:
+      b && Array.isArray((b as Record<string, unknown>).server_heat_claimed_tiers)
+        ? ((b as Record<string, unknown>).server_heat_claimed_tiers as ReadonlyArray<number>)
+        : null,
   };
 }
 

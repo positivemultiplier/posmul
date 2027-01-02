@@ -26,7 +26,9 @@
 | PVE/군략대/연의 | 사창점병 1~10장 · 군략대 6종 · 연의 역사 사건 4종 | `cheonha-mod19.actions.ts`, `BattleDrillAndStrategyPanel.tsx` | ✅ 실서버 완료 | `MOD-19` (`1853b23d`) |
 | 패업/카드팩/예측 | S1 패업 한정 카드팩 6종(20회 천장) · 기부성채 승자예측 · S1 성지 15종 첫점령 보상 | `cheonha-mod21.actions.ts`, `cheonha-mod22.actions.ts`, `cheonha-mod26.actions.ts` | ✅ 실서버 완료 | `MOD-21, 22, 26` (`6f44718a`) |
 | 3라인 전장 | 버프성 점령 · 4종 진영 버프 · 5연맹 배치 · 적 라인 정찰 | `cheonha-three-lane-ops-policy.ts`, `cheonha-mod29.actions.ts`, `GameViewportClient.tsx` | ✅ 실서버 완료 | `MOD-29` (`525bb5b4`) |
-| 3일천하 전쟁 | 관료 보급·공병 · 핵심성 공성 · 공익 기부 약정 원장 | `cheonha-season-3day-ops-policy.ts`, `cheonha-mod30.actions.ts`, `GameViewportClient.tsx` | ✅ 실서버 완료 | `MOD-30` (`deploy-20270102-031`) |
+| 3일천하 전쟁 | 관료 보급·공병 · 핵심성 공성 · 공익 기부 약정 원장 | `cheonha-season-3day-ops-policy.ts`, `cheonha-mod30.actions.ts`, `GameViewportClient.tsx` | ✅ 실서버 완료 | `MOD-30` (`e38f69f2`) |
+| 1일 연무전 | 블라인드 덱 · 3분 예측 · Bo3 전적 & 일일 보상 | `cheonha-daily-arena-policy.ts`, `cheonha-mod31.actions.ts`, `ArenaAndStrategistModal.tsx` | ✅ 실서버 완료 | `MOD-31` (`deploy-20270102-032`) |
+| 서버 열기치 | 「천하의 명성」 5단계(2,000만~1억) 보상 실서버 수령 | `cheonha-server-heat-reward-policy.ts`, `cheonha-mod32.actions.ts`, `ServerHeatAndStructureModal.tsx` | ✅ 실서버 완료 | `MOD-32` (`deploy-20270102-032`) |
 
 ---
 
@@ -36,9 +38,7 @@
 
 | 우선순위 | 예정 ID | 영역 | 기능 / 공식 가이드 항목 | 코드 근거 (현재 파일·라인) | 상태 | 구현 목표 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1순위** | **MOD-31** | `[연무전/예측]` | **1일 연무전 블라인드 덱 제출 · 3분 승자 예측 티켓 · Bo3 경기 전적** | `ArenaAndStrategistModal.tsx:78-200` (`setBlindHash`, `setTicket`, `setSeriesResult` 클라이언트 `useState` 전용) | 🟠 로컬목 | `buildings_json.daily_arena_state` 실서버 DB 영속화 (`cheonha-mod31.actions.ts`) |
-| **2순위** | **MOD-32** | `[서버열기치]` | **서버 열기치(「천하의 명성」 5단계 2,000만~1억) & PosMul 기부 마일스톤 연동** | `CHEONHA_BENCHMARK_DEV_SPEC.md:85` · `ServerHeatAndStructureModal.tsx` 실서버 누적 미연동 | ❌ 미구현 | `buildings_json.server_heat_progress` 실서버 영속화 + 5단계 명예 보너스 실지급 |
-| **3순위** | **MOD-32** | `[전투훅/메타]` | **`combat-v3` 시즌 신규 전법 4대 훅 (누적 피해 트리거 · 출혈 스택 결산 · 속성 탈취 · 지연 폭딜)** | `CHEONHA_BENCHMARK_DEV_SPEC.md:73-79` · `combat-v3-battle-adapter.ts` 미반영 | ❌ 미구현 | 신규 전법 메커니즘 4종 엔진 훅 + 결정론 단위 테스트 |
-| **4순위** | **MOD-33** | `[계책/경기]` | **경기 전용 동맹 계책 5종 (`급행군·침략의 불길·빠른 건설·절대 반격·긴급 징병`) & 개인 능력 4종 확장 (`질주·연합·터득·재편성`)** | `CHEONHA_BENCHMARK_DEV_SPEC.md:61-67` (기존 MOD-12/13은 기본 5종/4종만 포함) | ❌ 미구현 | `cheonha-mod12/13` 확장 또는 `MOD-33` 실서버 영속화 |
-| **5순위** | **MOD-34** | `[시나리오/전장]` | **중립 요충지(무선포 보급 거점) & 성지 연소·폐허 타임어택 (`[부흥의 시작]`)** | `CHEONHA_BENCHMARK_DEV_SPEC.md:18` | ❌ 미구현 | 도메인 정책 + 실서버 상태 + 월드맵 인스펙터 연동 |
+| **1순위** | **MOD-33** | `[전투훅/메타]` | **`combat-v3` 시즌 신규 전법 4대 훅 (누적 피해 트리거 · 출혈 스택 결산 · 속성 탈취 · 지연 폭딜)** | `CHEONHA_BENCHMARK_DEV_SPEC.md:73-79` · `combat-v3-battle-adapter.ts` 미반영 | ❌ 미구현 | 신규 전법 메커니즘 4종 엔진 훅 + 결정론 단위 테스트 |
+| **2순위** | **MOD-34** | `[계책/경기]` | **경기 전용 동맹 계책 5종 (`급행군·침략의 불길·빠른 건설·절대 반격·긴급 징병`) & 개인 능력 4종 확장 (`질주·연합·터득·재편성`)** | `CHEONHA_BENCHMARK_DEV_SPEC.md:61-67` (기존 MOD-12/13은 기본 5종/4종만 포함) | ❌ 미구현 | `cheonha-mod34` 실서버 영속화 + UI 바인딩 |
+| **3순위** | **MOD-35** | `[시나리오/전장]` | **성지 연소·폐허 타임어택 (`[부흥의 시작]`) & 중립 요충지 실서버 DB 연동** | `battlefield-structures.ts:195-233` (도메인만 존재, `src/app/actions/` 실서버 DB 영속화 미연결) | 🟡 미연결 | 성지 연소/부흥 상태 실서버 DB 저장 + 인스펙터 연결 |
 | **정리** | **CLEAN-01** | `[데드코드]` | 미사용 레거시 `BingfaResearchPanel.tsx` (`localStorage` 잔재, import 0건) | `src/presentation/components/BingfaResearchPanel.tsx` | 🧹 데드코드 | MOD-08 `GeneralBingfaSection.tsx`로 완전 대체됨 → 삭제 대상 |

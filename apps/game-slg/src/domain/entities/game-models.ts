@@ -326,6 +326,10 @@ export interface PlayerEntity {
   readonly threeLaneOps?: Readonly<Record<string, unknown>> | null;
   /** MOD-30: 72시간 3일천하 관료 보급·공병·핵심성 공성·기부 원장 실서버 DB 영속 상태 (buildings_json.season_3day_ops) */
   readonly season3DayOps?: Readonly<Record<string, unknown>> | null;
+  /** MOD-31: 1일 연무전 Bo3 전적·예측 적중·일일 보상 실서버 DB 영속 상태 (buildings_json.daily_arena_state) */
+  readonly dailyArenaState?: Readonly<Record<string, unknown>> | null;
+  /** MOD-32: 천하의 명성 서버 열기치 5단계 보상 수령 완료 티어 목록 (buildings_json.server_heat_claimed_tiers) */
+  readonly serverHeatClaimedTiers?: ReadonlyArray<number> | null;
 }
 
 export interface PlayerRelocationServerState {

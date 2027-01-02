@@ -13,7 +13,13 @@ import {
   Trophy,
   X,
 } from "lucide-react";
+import { recordDailyArenaMatchAction } from "@/app/actions/cheonha-mod31.actions";
+import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
 import type { GeneralEntity, PlayerEntity, PlayerGeneralEntity } from "@/domain/entities/game-models";
+import {
+  DAILY_ARENA_MAX_REWARDS_PER_DAY,
+  hydrateDailyArenaState,
+} from "@/domain/services/cheonha-daily-arena-policy";
 import type { StrategistRecommendation } from "@/domain/services/ai-strategist.service";
 import {
   ARENA_FAIR_CAP_LEVEL,
@@ -47,6 +53,7 @@ interface ArenaAndStrategistModalProps {
   readonly defaultTab?: "ARENA" | "STRATEGIST";
   readonly isSandboxMode?: boolean;
   readonly onNotify?: (kind: "ok" | "err", message: string) => void;
+  readonly onSnapshotUpdated?: (snapshot: WorldSnapshotDto) => void;
   readonly onClose: () => void;
 }
 
@@ -70,9 +77,14 @@ export function ArenaAndStrategistModal({
   defaultTab = "ARENA",
   isSandboxMode = false,
   onNotify,
+  onSnapshotUpdated,
   onClose,
 }: ArenaAndStrategistModalProps) {
   const [tab, setTab] = useState<"ARENA" | "REWARDS" | "STRATEGIST">(defaultTab);
+  const serverArenaState = useMemo(
+    () => hydrateDailyArenaState(player?.dailyArenaState ?? null),
+    [player?.dailyArenaState]
+  );
   const opponents = useMemo(() => createDailyArenaOpponents(), []);
   const [opponentId, setOpponentId] = useState<string>(opponents[0]?.id ?? "");
   const [phase, setPhase] = useState<ArenaPhase>("BLIND_SUBMIT");
@@ -224,6 +236,23 @@ export function ArenaAndStrategistModal({
     } else {
       soundEngine.playWarDrum();
     }
+    if (player) {
+      void recordDailyArenaMatchAction({
+        matchId,
+        opponentName: opponent.name,
+        winnerSide: result.winnerSide === "BLUE" ? "BLUE" : "RED",
+        blueWins: result.blueWins,
+        redWins: result.redWins,
+        predictedSide: ticket?.pickedSide ?? null,
+      }).then((res) => {
+        if (res.ok) {
+          onSnapshotUpdated?.(res.data.snapshot);
+          onNotify?.("ok", res.data.note);
+        } else {
+          onNotify?.("err", res.error);
+        }
+      });
+    }
   };
 
   const resetMatch = () => {
@@ -258,6 +287,9 @@ export function ArenaAndStrategistModal({
               </h2>
               <span className="rounded-[2px] border border-emerald-400/55 bg-emerald-950/75 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
                 공정 상한 · Lv.{ARENA_FAIR_CAP_LEVEL} · {ARENA_FAIR_CAP_TROOPS.toLocaleString()}명 · P2W 0%
+              </span>
+              <span className="rounded-[2px] border border-amber-400/55 bg-amber-950/75 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+                실서버 전적 {serverArenaState.wins}승 {serverArenaState.losses}패 · 예측적중 {serverArenaState.predictionHits} · 일일보상 {serverArenaState.dailyRewardCount}/{DAILY_ARENA_MAX_REWARDS_PER_DAY}
               </span>
             </div>
             <div className="flex items-center gap-2">

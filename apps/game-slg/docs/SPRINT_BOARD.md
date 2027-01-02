@@ -78,7 +78,8 @@
 | `deploy-20270102-027` | `6f44718a` | **MOD-26** 모듈 문서(`MOD-26`, `INDEX.md`) 및 실서버 DB 영속화 완결: **S1 성지 15종 패업표 실서버 결산 & 첫 점령 보상 수령**(`claimS1CityFirstCaptureRewardAction`) 하드코딩 기본값 제거 → 실시간 점령 현황·황금/전법점/전공 멱등 실지급 (`buildings_json.s1_city_first_capture_claimed`, `S1HegemonyAndSiegeBoard.tsx`) |
 | `deploy-20270102-029` | `07a4ac53` | **MOD-27** 모듈 문서(`MOD-27`, `INDEX.md`) 및 실서버 전투 엔진 브리지 완결: **4대 육성 보너스(MOD-16 홍성 · MOD-19 군략대 · MOD-20 고급병종/정통 · MOD-23 자유스탯) 실전 전투 직결**(`resolveSquadProgressionCombatBonus` → `world-session.use-cases.ts` 공성/야전 양쪽 반영) |
 | `deploy-20270102-030` | `525bb5b4` | **MOD-28 · MOD-29** 잔여 클라이언트 목/localStorage 실서버 DB 전환 완결: **외형(치장) 로드아웃**(`saveCosmeticsLoadoutAction`, `buildings_json.cosmetics_loadout`) 및 **3라인 산맥 전장 버프성·5연맹 배치·적 라인 정찰**(`executeThreeLaneOpsAction`, `buildings_json.three_lane_ops`) 실서버 영속화 |
-| `deploy-20270102-031` | `pending` | **MOD-30** + **1:1 갭 매트릭스(`CHEONHA_GAP_MATRIX.md`)** 구축 및 실서버 전환: **72시간 3일천하 관료 보급·공병 · 핵심성 공성 · 공익 기부 원장**(`executeSeason3DayOpsAction`, `buildings_json.season_3day_ops`) 실서버 DB 영속화 |
+| `deploy-20270102-031` | `e38f69f2` | **MOD-30** + **1:1 갭 매트릭스(`CHEONHA_GAP_MATRIX.md`)** 구축 및 실서버 전환: **72시간 3일천하 관료 보급·공병 · 핵심성 공성 · 공익 기부 원장**(`executeSeason3DayOpsAction`, `buildings_json.season_3day_ops`) 실서버 DB 영속화 |
+| `deploy-20270102-032` | `pending` | **MOD-31 · MOD-32** 실서버 DB 영속화 완결: **1일 연무전 Bo3 전적·예측 적중·일일 보상**(`recordDailyArenaMatchAction`, `buildings_json.daily_arena_state`) 및 **「천하의 명성」 서버 열기치 5단계 마일스톤 보상 수령**(`claimServerHeatTierRewardAction`, `buildings_json.server_heat_claimed_tiers`) |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 

@@ -7,18 +7,31 @@ import {
   SERVER_HEAT_TIERS,
   type TacticalStructureEntity,
 } from "@/domain/services/battlefield-structures";
+import {
+  hydrateClaimedServerHeatTiers,
+  SERVER_HEAT_TIER_REWARDS,
+} from "@/domain/services/cheonha-server-heat-reward-policy";
 import { soundEngine } from "../assets/sound-engine";
 
 interface ServerHeatPillProps {
   readonly heatScore: number;
+  readonly claimedTiers?: ReadonlyArray<number> | null;
+  readonly claimingTier?: number | null;
+  readonly onClaimTier?: (tier: number) => void;
 }
 
 /**
- * 「천하의 명성」 서버 열기치 + PosMul PMC 기부 마일스톤 HUD 필 & 모달
+ * 「천하의 명성」 서버 열기치 + PosMul PMC 기부 마일스톤 HUD 필 & 모달 (MOD-32 실서버 보상 수령 연동)
  */
-export function ServerHeatPill({ heatScore }: ServerHeatPillProps) {
+export function ServerHeatPill({
+  heatScore,
+  claimedTiers,
+  claimingTier = null,
+  onClaimTier,
+}: ServerHeatPillProps) {
   const [open, setOpen] = useState(false);
   const evalHeat = evaluateServerHeatMilestone(heatScore);
+  const claimedSet = new Set(hydrateClaimedServerHeatTiers(claimedTiers ?? null));
 
   return (
     <>
@@ -99,21 +112,53 @@ export function ServerHeatPill({ heatScore }: ServerHeatPillProps) {
             <div className="mt-3 space-y-1.5">
               {SERVER_HEAT_TIERS.map((tier) => {
                 const reached = evalHeat.heatScore >= tier.threshold;
+                const isClaimed = claimedSet.has(tier.tier);
+                const rewardSpec = SERVER_HEAT_TIER_REWARDS.find((r) => r.tier === tier.tier);
                 return (
                   <div
                     key={tier.tier}
-                    className={`flex items-center justify-between rounded border px-3 py-1.5 text-xs ${
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded border px-3 py-1.5 text-xs ${
                       reached
                         ? "border-emerald-400/60 bg-emerald-950/40 text-emerald-100"
                         : "border-white/10 bg-slate-900/70 text-slate-300"
                     }`}
                   >
-                    <span className="font-bold">
-                      {reached ? "✅" : "⬜"} {tier.tier}단계 · {tier.label}
-                    </span>
-                    <span className="font-mono text-[11px]">
-                      동맹 명예 +{tier.allianceHonorBonusPct}% · 기부 {tier.pmcDonationPool.toLocaleString()} PMC
-                    </span>
+                    <div className="flex flex-col">
+                      <span className="font-bold">
+                        {reached ? "✅" : "⬜"} {tier.tier}단계 · {tier.label}
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-300">
+                        동맹 명예 +{tier.allianceHonorBonusPct}% · 기부 {tier.pmcDonationPool.toLocaleString()} PMC
+                        {rewardSpec
+                          ? ` · 보상 황금+${rewardSpec.goldReward}/전법+${rewardSpec.tacticPointsReward}/전공+${rewardSpec.meritReward}`
+                          : ""}
+                      </span>
+                    </div>
+                    {onClaimTier && (
+                      <button
+                        type="button"
+                        disabled={!reached || isClaimed || claimingTier === tier.tier}
+                        onClick={() => {
+                          soundEngine.playClick();
+                          onClaimTier(tier.tier);
+                        }}
+                        className={`rounded px-2.5 py-1 text-[10.5px] font-black transition ${
+                          isClaimed
+                            ? "border border-emerald-500/40 bg-emerald-950/60 text-emerald-300"
+                            : reached
+                              ? "border border-amber-300/80 bg-amber-600/90 text-stone-950 hover:bg-amber-500"
+                              : "border border-white/10 bg-slate-800/70 text-slate-500"
+                        }`}
+                      >
+                        {isClaimed
+                          ? "수령 완료"
+                          : claimingTier === tier.tier
+                            ? "수령 중..."
+                            : reached
+                              ? "보상 수령"
+                              : "미달성"}
+                      </button>
+                    )}
                   </div>
                 );
               })}

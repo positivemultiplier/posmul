@@ -131,6 +131,7 @@ import {
   DEFAULT_3LANE_CONFIG,
 } from "@/domain/services/mountain-3lane-map.service";
 import { executeSeason3DayOpsAction } from "@/app/actions/cheonha-mod30.actions";
+import { claimServerHeatTierRewardAction } from "@/app/actions/cheonha-mod32.actions";
 import {
   applySeason3DayOpsMutation,
   hydrateSeason3DayOpsState,
@@ -2578,6 +2579,30 @@ export function GameViewportClient({
     [coreSiegeState, donationLedger, isAuth, lastSeasonReward, mergeOverlayIntoSnapshot, officerLogistics, recordPmpHookSource, showToast]
   );
 
+  const [claimingHeatTier, setClaimingHeatTier] = useState<number | null>(null);
+  const handleClaimServerHeatTier = useCallback(
+    (tier: number, currentHeatScore: number) => {
+      if (!isAuth) {
+        showToast("err", "로그인 후 서버 열기치 보상을 수령할 수 있습니다.");
+        return;
+      }
+      setClaimingHeatTier(tier);
+      void claimServerHeatTierRewardAction({ tier, heatScore: currentHeatScore })
+        .then((res) => {
+          if (res.ok) {
+            setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+            showToast("ok", res.data.note);
+          } else {
+            showToast("err", res.error);
+          }
+        })
+        .finally(() => {
+          setClaimingHeatTier(null);
+        });
+    },
+    [isAuth, mergeOverlayIntoSnapshot, showToast]
+  );
+
   const squadSlotById = useMemo(
     () => new Map(snapshot.mySquads.map((sq) => [sq.id, sq.slotIndex])),
     [snapshot.mySquads]
@@ -4115,7 +4140,12 @@ export function GameViewportClient({
             onAutoReplenishAll={handleUnifiedRefillAllSquads}
             onFindResourceTile={handleFindSmartResourceTile}
           />
-          <ServerHeatPill heatScore={serverHeatScore} />
+          <ServerHeatPill
+            heatScore={serverHeatScore}
+            claimedTiers={snapshot.myPlayer?.serverHeatClaimedTiers ?? null}
+            claimingTier={claimingHeatTier}
+            onClaimTier={(tier) => handleClaimServerHeatTier(tier, serverHeatScore)}
+          />
           <SoloSparringDirectorPanel
             autoActive={soloAiAutoActive}
             speedMultiplier={soloAiSpeed}
@@ -6029,6 +6059,7 @@ export function GameViewportClient({
         defaultTab={arenaModalTab ?? "ARENA"}
         isSandboxMode={devLabOpen}
         onNotify={(kind, message) => showToast(kind, message)}
+        onSnapshotUpdated={(fresh) => setSnapshot(mergeOverlayIntoSnapshot(fresh))}
         onClose={() => setArenaModalTab(null)}
       />
 
