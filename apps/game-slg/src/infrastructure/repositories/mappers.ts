@@ -277,6 +277,10 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).three_lane_ops === "object" && (b as Record<string, unknown>).three_lane_ops !== null
         ? ((b as Record<string, unknown>).three_lane_ops as PlayerEntity["threeLaneOps"])
         : null,
+    season3DayOps:
+      b && typeof (b as Record<string, unknown>).season_3day_ops === "object" && (b as Record<string, unknown>).season_3day_ops !== null
+        ? ((b as Record<string, unknown>).season_3day_ops as PlayerEntity["season3DayOps"])
+        : null,
   };
 }
 

@@ -130,14 +130,17 @@ import {
   createMountain3LaneCities,
   DEFAULT_3LANE_CONFIG,
 } from "@/domain/services/mountain-3lane-map.service";
-import { resolveSeason3DayTimeline } from "@/domain/services/season-3day-timeline.service";
+import { executeSeason3DayOpsAction } from "@/app/actions/cheonha-mod30.actions";
 import {
-  createInitialCoreSiegeState,
-  createInitialDonationLedger,
-  executeCoreCitySiegeAttack,
-  type CoreCitySiegeState,
-  type DonationPledgeRecord,
-  type PersonalSeasonReward,
+  applySeason3DayOpsMutation,
+  hydrateSeason3DayOpsState,
+  type Season3DayOpsMutationInput,
+} from "@/domain/services/cheonha-season-3day-ops-policy";
+import { resolveSeason3DayTimeline } from "@/domain/services/season-3day-timeline.service";
+import type {
+  CoreCitySiegeState,
+  DonationPledgeRecord,
+  PersonalSeasonReward,
 } from "@/domain/services/siege-donation-ledger.service";
 import { evaluateChronicles } from "@/domain/services/chronicle-and-boss";
 import { resolveCityDonationInfo } from "@/domain/services/city-siege-policy";
@@ -521,25 +524,28 @@ export function GameViewportClient({
     () => new Set(initialThreeLaneOps.scoutedEnemyLanes)
   );
   const [selectedBuffCityId, setSelectedBuffCityId] = useState<string | null>(null);
-  // Phase C: 72시간 3일천하 타임라인 · 구단/용병 역할 · 관료 보급/공병 · 핵심성 공성 & 기부 원장
+  // Phase C: 72시간 3일천하 타임라인 · 구단/용병 역할 · 관료 보급/공병 · 핵심성 공성 & 기부 원장 (MOD-30 실서버 영속화)
   const [season3DayWarTab, setSeason3DayWarTab] = useState<Season3DayWarTab | null>(null);
   const [season3DayWarpHours, setSeason3DayWarpHours] = useState<number | null>(null);
-  const [officerLogistics, setOfficerLogistics] = useState<OfficerLogisticsStatus>({
-    supplyActive: true,
-    engineersDeployed: true,
-    scoutIntelFresh: false,
-    buffCityMaintained: true,
-  });
+  const initialSeason3DayOps = useMemo(
+    () => hydrateSeason3DayOpsState(initialSnapshot.myPlayer?.season3DayOps),
+    [initialSnapshot.myPlayer?.season3DayOps]
+  );
+  const [officerLogistics, setOfficerLogistics] = useState<OfficerLogisticsStatus>(
+    () => initialSeason3DayOps.logistics
+  );
   const [clubRoster] = useState<ReadonlyArray<ClubRoleMember>>(() =>
     createInitialClubRoster(initialSnapshot.myPlayer?.nickname ?? "주군")
   );
-  const [coreSiegeState, setCoreSiegeState] = useState<CoreCitySiegeState>(() =>
-    createInitialCoreSiegeState()
+  const [coreSiegeState, setCoreSiegeState] = useState<CoreCitySiegeState>(
+    () => initialSeason3DayOps.coreSiegeState
   );
-  const [donationLedger, setDonationLedger] = useState<ReadonlyArray<DonationPledgeRecord>>(() =>
-    createInitialDonationLedger()
+  const [donationLedger, setDonationLedger] = useState<ReadonlyArray<DonationPledgeRecord>>(
+    () => initialSeason3DayOps.donationLedger
   );
-  const [lastSeasonReward, setLastSeasonReward] = useState<PersonalSeasonReward | null>(null);
+  const [lastSeasonReward, setLastSeasonReward] = useState<PersonalSeasonReward | null>(
+    () => initialSeason3DayOps.lastSeasonReward
+  );
   const blueActiveAttackBuffPct = useMemo(
     () => summarizeActiveFactionBuffs(buffCityStates, "BLUE").attackBonusPct,
     [buffCityStates]
@@ -2524,6 +2530,52 @@ export function GameViewportClient({
       });
     },
     [buffCityStates, factionDeployments, isAuth, mergeOverlayIntoSnapshot, scoutedEnemyLanes, showToast, threeLaneCityOwners]
+  );
+
+  useEffect(() => {
+    if (!snapshot.myPlayer?.season3DayOps) return;
+    const hydrated = hydrateSeason3DayOpsState(snapshot.myPlayer.season3DayOps);
+    setOfficerLogistics(hydrated.logistics);
+    setCoreSiegeState(hydrated.coreSiegeState);
+    setDonationLedger(hydrated.donationLedger);
+    setLastSeasonReward(hydrated.lastSeasonReward);
+  }, [snapshot.myPlayer?.season3DayOps]);
+
+  const handleSeason3DayOpsMutation = useCallback(
+    (mutation: Season3DayOpsMutationInput) => {
+      const currentState = {
+        logistics: officerLogistics,
+        coreSiegeState,
+        donationLedger,
+        lastSeasonReward,
+        updatedAtIso: new Date().toISOString(),
+      };
+      const localRes = applySeason3DayOpsMutation({
+        state: currentState,
+        mutation,
+      });
+      if (!localRes.ok) {
+        showToast("err", localRes.reason);
+        return;
+      }
+      setOfficerLogistics(localRes.nextState.logistics);
+      setCoreSiegeState(localRes.nextState.coreSiegeState);
+      setDonationLedger(localRes.nextState.donationLedger);
+      setLastSeasonReward(localRes.nextState.lastSeasonReward);
+      if (localRes.capturedNow) {
+        recordPmpHookSource("SEASON_COMPLETE", "3일천하 핵심성 함락 & 기부 약정 확정");
+      }
+      showToast(localRes.toastKind, localRes.note);
+      if (!isAuth) return;
+      void executeSeason3DayOpsAction(mutation).then((res) => {
+        if (res.ok) {
+          setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+        } else {
+          showToast("err", res.error);
+        }
+      });
+    },
+    [coreSiegeState, donationLedger, isAuth, lastSeasonReward, mergeOverlayIntoSnapshot, officerLogistics, recordPmpHookSource, showToast]
   );
 
   const squadSlotById = useMemo(
@@ -5945,70 +5997,21 @@ export function GameViewportClient({
           });
           showToast("ok", `⏱️ 시점 전환: ${nextTl.spec.title} (${nextTl.countdownLabel})`);
         }}
-        onToggleSupply={() => {
-          setOfficerLogistics((prev) => {
-            const nextVal = !prev.supplyActive;
-            showToast(
-              nextVal ? "ok" : "err",
-              nextVal
-                ? "📦 관료 보급선 정상 복구 — 아군 사기·공격력 100% 회복!"
-                : "⚠️ 보급선 차단됨 — 아군 사기·공격력 -20% 페널티 적용!"
-            );
-            return { ...prev, supplyActive: nextVal };
-          });
-        }}
-        onToggleEngineers={() => {
-          setOfficerLogistics((prev) => {
-            const nextVal = !prev.engineersDeployed;
-            showToast(
-              nextVal ? "ok" : "err",
-              nextVal
-                ? "🛠️ 관료 공병대 투입 완료 — 핵심성 성벽 피해 100% 정상화!"
-                : "⚠️ 공병 미투입 — 성벽 파괴 피해 -70% 페널티 적용!"
-            );
-            return { ...prev, engineersDeployed: nextVal };
-          });
-        }}
+        onToggleSupply={() => handleSeason3DayOpsMutation({ kind: "TOGGLE_SUPPLY" })}
+        onToggleEngineers={() => handleSeason3DayOpsMutation({ kind: "TOGGLE_ENGINEERS" })}
         onExecuteCoreSiege={() => {
           const contrib = aggregateRoleContributions(clubRoster);
-          const res = executeCoreCitySiegeAttack({
-            siegeState: coreSiegeState,
+          handleSeason3DayOpsMutation({
+            kind: "EXECUTE_CORE_SIEGE",
             elapsedHours: season3DayElapsedHours,
-            attackerSide: "BLUE",
-            baseSiegePower: 2600,
-            logistics: officerLogistics,
             factionAttackBuffPct: blueActiveAttackBuffPct,
             seasonNumber: snapshot.season.seasonNumber ?? 1,
             seasonCode: snapshot.season.code,
             mvpVanguardName: contrib.topVanguard?.nickname ?? snapshot.myPlayer?.nickname ?? "기록 없음",
             mvpOfficerName: contrib.topOfficer?.nickname ?? "기록 없음",
-            nowIso: new Date().toISOString(),
           });
-          if (!res.ok) {
-            showToast("err", res.reason ?? "핵심성 공성 불가");
-            return;
-          }
-          setCoreSiegeState(res.nextSiegeState);
-          if (res.capturedNow && res.confirmedPledge) {
-            setDonationLedger((prev) => [res.confirmedPledge!, ...prev]);
-            setLastSeasonReward(res.personalReward);
-            recordPmpHookSource("SEASON_COMPLETE", "3일천하 핵심성 함락 & 기부 약정 확정");
-            showToast(
-              "ok",
-              `🏆 핵심성 함락! 공익 기부 약정 ₩${res.confirmedPledge.pledgeBudgetKrw.toLocaleString()} 확정 (개인 보상 +${res.personalReward?.pmpReward ?? 0} PMP · 0 PMC)`
-            );
-          } else {
-            showToast(
-              "ok",
-              `⚔️ 적 핵심성 공성 타격 -${res.damageDealt.toLocaleString()} (잔여 내구도 ${res.nextSiegeState.currentDurability.toLocaleString()})`
-            );
-          }
         }}
-        onResetCoreSiege={() => {
-          setCoreSiegeState(createInitialCoreSiegeState());
-          setLastSeasonReward(null);
-          showToast("ok", "🔄 핵심성 공성 시뮬레이션을 초기화했습니다.");
-        }}
+        onResetCoreSiege={() => handleSeason3DayOpsMutation({ kind: "RESET_CORE_SIEGE" })}
         onOpenArenaModal={() => handleOpenArenaStrategist("ARENA")}
         onOpenThreeLaneModal={(t) => {
           setDevLabOpen(false);

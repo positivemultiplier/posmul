@@ -324,6 +324,8 @@ export interface PlayerEntity {
   readonly cosmeticsLoadout?: Readonly<Record<string, unknown>> | null;
   /** MOD-29: 3라인 산맥 전장 버프성·5연맹 배치·적 라인 정찰 실서버 DB 영속 상태 (buildings_json.three_lane_ops) */
   readonly threeLaneOps?: Readonly<Record<string, unknown>> | null;
+  /** MOD-30: 72시간 3일천하 관료 보급·공병·핵심성 공성·기부 원장 실서버 DB 영속 상태 (buildings_json.season_3day_ops) */
+  readonly season3DayOps?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface PlayerRelocationServerState {
