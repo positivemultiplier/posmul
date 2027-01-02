@@ -344,6 +344,8 @@ export interface PlayerEntity {
   readonly dailyFoodShop?: Readonly<Record<string, unknown>> | null;
   /** MOD-43: 동맹 국도 천도(48h)·S1 건국 축제·성주 임명/군단 컨트롤·천호 봉읍·동맹원 직업 지원 DB 영속 상태 (buildings_json.alliance_governance) */
   readonly allianceGovernance?: Readonly<Record<string, unknown>> | null;
+  /** MOD-45: S1 핵심 6종(동맹 연합·직업 변경·탈퇴 복구·성지 연결·빠른 징병·동탁 부대 주간 무훈 40k) DB 영속 상태 (buildings_json.s1_core_systems) */
+  readonly s1CoreSystems?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface PlayerRelocationServerState {

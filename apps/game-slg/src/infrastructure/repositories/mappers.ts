@@ -317,6 +317,10 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).alliance_governance === "object" && (b as Record<string, unknown>).alliance_governance !== null
         ? ((b as Record<string, unknown>).alliance_governance as PlayerEntity["allianceGovernance"])
         : null,
+    s1CoreSystems:
+      b && typeof (b as Record<string, unknown>).s1_core_systems === "object" && (b as Record<string, unknown>).s1_core_systems !== null
+        ? ((b as Record<string, unknown>).s1_core_systems as PlayerEntity["s1CoreSystems"])
+        : null,
   };
 }
 
