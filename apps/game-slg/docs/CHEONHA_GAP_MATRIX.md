@@ -5,7 +5,7 @@
 
 ---
 
-## 1. 실서버 완료 모듈 현황 (`MOD-01 ~ MOD-35`)
+## 1. 실서버 완료 모듈 현황 (`MOD-01 ~ MOD-36`)
 
 | 영역 | 시스템 / 공식 가이드 항목 | 우리 소스 (도메인 · 액션 · UI) | 상태 | 비고 / 커밋 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -31,7 +31,8 @@
 | 서버 열기치 | 「천하의 명성」 5단계(2,000만~1억) 보상 실서버 수령 | `cheonha-server-heat-reward-policy.ts`, `cheonha-mod32.actions.ts`, `ServerHeatAndStructureModal.tsx` | ✅ 실서버 완료 | `MOD-32` (`4decf7f4`) |
 | 시즌 전법 훅 | 누적 피해 트리거 · 출혈 스택 결산 · 속성 탈취 · 지연 폭딜 4대 훅 | `cheonha-season-tactic-hooks.ts`, `combat-v3-battle-adapter.ts` | ✅ 실서버 완료 | `MOD-33` (`8de5899f`) |
 | 시나리오 계책 | 경기 전용 동맹 계책 5종 & 난세의 봉화 개인 능력 4종 | `cheonha-scenario-stratagems-policy.ts`, `cheonha-mod34.actions.ts`, `ScenarioStratagemsPanel.tsx` | ✅ 실서버 완료 | `MOD-34` (`8de5899f`) |
-| 성지 연소/요충지 | 성지 연소·폐허 30분 타임어택 (`[부흥의 시작]`) & 중립 요충지/화살탑/거마 실서버 영속화 | `cheonha-city-burn-and-structures-policy.ts`, `cheonha-mod35.actions.ts`, `NpcCityInspectorOverlay.tsx`, `GameViewportClient.tsx` | ✅ 실서버 완료 | `MOD-35` (`deploy-20270102-034`) |
+| 성지 연소/요충지 | 성지 연소·폐허 30분 타임어택 (`[부흥의 시작]`) & 중립 요충지/화살탑/거마 실서버 영속화 | `cheonha-city-burn-and-structures-policy.ts`, `cheonha-mod35.actions.ts`, `NpcCityInspectorOverlay.tsx`, `GameViewportClient.tsx` | ✅ 실서버 완료 | `MOD-35` (`d2059605`) |
+| 시즌 6대 훅 & QA-01 | `combat-v3` 시즌 전법 6대 훅 완전화(전열수호·피신연타추격) & 실서버 권위 열기치 산출(클라 위변조 차단) | `cheonha-season-tactic-hooks.ts`, `cheonha-server-heat-reward-policy.ts`, `cheonha-mod32.actions.ts`, `GameViewportClient.tsx` | ✅ 실서버 완료 | `MOD-36 / QA-01` (`deploy-20270102-035`) |
 
 ---
 

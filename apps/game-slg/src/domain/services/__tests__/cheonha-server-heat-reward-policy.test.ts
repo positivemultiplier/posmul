@@ -1,12 +1,37 @@
 import {
+  computeAuthoritativeServerHeatScore,
   evaluateServerHeatTierClaim,
   hydrateClaimedServerHeatTiers,
 } from "../cheonha-server-heat-reward-policy";
 
-describe("cheonha-server-heat-reward-policy (MOD-32)", () => {
+describe("cheonha-server-heat-reward-policy (MOD-32 + QA-01)", () => {
   it("hydrates valid claimed tiers and strips duplicates or out-of-range values", () => {
     expect(hydrateClaimedServerHeatTiers([2, 1, 2, 99, "bad"])).toEqual([1, 2]);
     expect(hydrateClaimedServerHeatTiers(null)).toEqual([]);
+  });
+
+  it("computes deterministic authoritative server heat score from DB world metrics", () => {
+    const base = computeAuthoritativeServerHeatScore({
+      occupiedTileCount: 0,
+      capturedCityCount: 0,
+      battleReportCount: 0,
+      totalMerit: 0,
+      capturedKeypointCount: 0,
+      destroyedStructureCount: 0,
+      revivedCityCount: 0,
+    });
+    expect(base).toBe(20_000_000);
+
+    const active = computeAuthoritativeServerHeatScore({
+      occupiedTileCount: 25,
+      capturedCityCount: 2,
+      battleReportCount: 10,
+      totalMerit: 1000,
+      capturedKeypointCount: 2,
+      destroyedStructureCount: 3,
+      revivedCityCount: 1,
+    });
+    expect(active).toBeGreaterThan(40_000_000);
   });
 
   it("blocks unreached tiers, grants rewards on reached tiers, and prevents duplicate claims", () => {

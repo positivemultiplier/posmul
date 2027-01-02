@@ -36,6 +36,31 @@ export function hydrateClaimedServerHeatTiers(raw: unknown): ReadonlyArray<numbe
   return Array.from(dedup).sort((a, b) => a - b);
 }
 
+/**
+ * QA-01: 실서버 권위 「천하의 명성」 서버 열기치 산출 (SSOT)
+ * - 클라이언트 임의 주입/새로고침 리셋 차단 · 실제 DB 월드 스냅샷 지표 기반 결정론 합산
+ */
+export function computeAuthoritativeServerHeatScore(input: {
+  readonly occupiedTileCount: number;
+  readonly capturedCityCount: number;
+  readonly battleReportCount: number;
+  readonly totalMerit: number;
+  readonly capturedKeypointCount: number;
+  readonly destroyedStructureCount: number;
+  readonly revivedCityCount: number;
+}): number {
+  const baseHeat = 20_000_000; // 시즌 오픈 1단계 기준선
+  const delta =
+    Math.max(0, Math.floor(input.occupiedTileCount)) * 120_000 +
+    Math.max(0, Math.floor(input.capturedCityCount)) * 3_500_000 +
+    Math.max(0, Math.floor(input.battleReportCount)) * 450_000 +
+    Math.max(0, Math.floor(input.totalMerit)) * 2_500 +
+    Math.max(0, Math.floor(input.capturedKeypointCount)) * 1_500_000 +
+    Math.max(0, Math.floor(input.destroyedStructureCount)) * 800_000 +
+    Math.max(0, Math.floor(input.revivedCityCount)) * 2_500_000;
+  return Math.min(200_000_000, baseHeat + delta);
+}
+
 export function evaluateServerHeatTierClaim(params: {
   readonly claimedTiers: ReadonlyArray<number>;
   readonly tier: number;

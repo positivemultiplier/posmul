@@ -85,6 +85,7 @@ import {
   applyServerStateToTacticalStructures,
   hydrateCityBurnAndStructuresState,
 } from "@/domain/services/cheonha-city-burn-and-structures-policy";
+import { computeAuthoritativeServerHeatScore } from "@/domain/services/cheonha-server-heat-reward-policy";
 import type { AllianceStratagemId } from "@/domain/services/operations-and-events-policy";
 import {
   computePersonalStratagemCharges,
@@ -970,7 +971,24 @@ export function GameViewportClient({
     setTacticalStructures((prev) => applyServerStateToTacticalStructures(prev, state));
   }, [snapshot.myPlayer?.cityBurnAndStructures]);
   const [selectedStructure, setSelectedStructure] = useState<TacticalStructureEntity | null>(null);
-  const [serverHeatScore, setServerHeatScore] = useState<number>(24_500_000);
+  const [serverHeatScore, setServerHeatScore] = useState<number>(20_000_000);
+  const authoritativeServerHeatScore = useMemo(() => {
+    const burnState = hydrateCityBurnAndStructuresState(snapshot.myPlayer?.cityBurnAndStructures ?? null);
+    const revivedCityCount = Object.values(burnState.cityBurnByCityId).filter(
+      (entry) => entry.capturedAtMs !== null
+    ).length;
+    const totalMerit = snapshot.players.reduce((sum, p) => sum + Number(p.meritPoints ?? 0), 0);
+    return computeAuthoritativeServerHeatScore({
+      occupiedTileCount: snapshot.tiles.filter((t) => Boolean(t.ownerPlayerId)).length,
+      capturedCityCount: snapshot.cities.filter((c) => Boolean(c.ownerAllianceId || c.ownerPlayerId)).length,
+      battleReportCount: snapshot.myBattleReports.length,
+      totalMerit,
+      capturedKeypointCount: burnState.capturedKeypointIds.length,
+      destroyedStructureCount: burnState.destroyedStructureIds.length,
+      revivedCityCount,
+    });
+  }, [snapshot]);
+  const effectiveServerHeatScore = Math.max(serverHeatScore, authoritativeServerHeatScore);
   const [soloAiAutoActive, setSoloAiAutoActive] = useState<boolean>(true);
   const [soloAiSpeed, setSoloAiSpeed] = useState<1 | 3 | 5>(1);
   const [dongZhuoLords, setDongZhuoLords] = useState<ReadonlyArray<DongZhuoAiLordState>>(() =>
@@ -4135,10 +4153,10 @@ export function GameViewportClient({
             onFindResourceTile={handleFindSmartResourceTile}
           />
           <ServerHeatPill
-            heatScore={serverHeatScore}
+            heatScore={effectiveServerHeatScore}
             claimedTiers={snapshot.myPlayer?.serverHeatClaimedTiers ?? null}
             claimingTier={claimingHeatTier}
-            onClaimTier={(tier) => handleClaimServerHeatTier(tier, serverHeatScore)}
+            onClaimTier={(tier) => handleClaimServerHeatTier(tier, effectiveServerHeatScore)}
           />
           <SoloSparringDirectorPanel
             autoActive={soloAiAutoActive}

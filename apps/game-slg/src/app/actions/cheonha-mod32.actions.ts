@@ -3,7 +3,9 @@
 import { z } from "zod";
 import { createGameContainer } from "@/application/composition-root";
 import type { WorldSnapshotDto } from "@/application/use-cases/world-session.use-cases";
+import { hydrateCityBurnAndStructuresState } from "@/domain/services/cheonha-city-burn-and-structures-policy";
 import {
+  computeAuthoritativeServerHeatScore,
   evaluateServerHeatTierClaim,
   hydrateClaimedServerHeatTiers,
 } from "@/domain/services/cheonha-server-heat-reward-policy";
@@ -12,7 +14,7 @@ import type { ActionResult } from "./game.actions";
 
 const ClaimServerHeatSchema = z.object({
   tier: z.number().int().min(1).max(5),
-  heatScore: z.number().min(0).max(1_000_000_000),
+  heatScore: z.number().min(0).max(1_000_000_000).optional(),
 });
 
 function toErrorMessage(err: unknown): string {
@@ -58,10 +60,24 @@ export async function claimServerHeatTierRewardAction(
         : {};
 
     const claimedTiers = hydrateClaimedServerHeatTiers(prevBuildings.server_heat_claimed_tiers);
+    const burnState = hydrateCityBurnAndStructuresState(prevBuildings.city_burn_and_structures);
+    const revivedCityCount = Object.values(burnState.cityBurnByCityId).filter(
+      (entry) => entry.capturedAtMs !== null
+    ).length;
+    const totalMerit = snapshot.players.reduce((sum, p) => sum + Number(p.meritPoints ?? 0), 0);
+    const authoritativeHeatScore = computeAuthoritativeServerHeatScore({
+      occupiedTileCount: snapshot.tiles.filter((t) => Boolean(t.ownerPlayerId)).length,
+      capturedCityCount: snapshot.cities.filter((c) => Boolean(c.ownerAllianceId || c.ownerPlayerId)).length,
+      battleReportCount: snapshot.myBattleReports.length,
+      totalMerit,
+      capturedKeypointCount: burnState.capturedKeypointIds.length,
+      destroyedStructureCount: burnState.destroyedStructureIds.length,
+      revivedCityCount,
+    });
     const evalRes = evaluateServerHeatTierClaim({
       claimedTiers,
       tier: parsed.data.tier,
-      heatScore: parsed.data.heatScore,
+      heatScore: authoritativeHeatScore,
     });
     if (!evalRes.ok) return { ok: false, error: evalRes.reason };
 

@@ -66,4 +66,18 @@ describe("cheonha-season-tactic-hooks (MOD-33)", () => {
     expect(res.attackerHooks).toContain("LATE_TURN_BURST");
     expect(res.attackerMult).toBeCloseTo(1.13, 2);
   });
+
+  it("applies MOD-36 frontline sustain guard and evasion/combo pursuit hooks", () => {
+    const res = evaluateSeasonTacticHooks({
+      attacker: makeUnit(["용맹한 약진", "천군돌파"]),
+      defender: makeUnit(["선봉의 사수"]),
+    });
+    expect(res.attackerHooks).toContain("EVASION_COMBO_PURSUIT");
+    expect(res.defenderHooks).toContain("FRONTLINE_SUSTAIN_GUARD");
+    // attacker: +7% (evasion) - 6% (defender frontline guard) = +1% -> 1.01
+    expect(res.attackerMult).toBeCloseTo(1.01, 2);
+    // defender: +4% (frontline guard) - 3% (attacker evasion pursuit) = +1% -> 1.01
+    expect(res.defenderMult).toBeCloseTo(1.01, 2);
+    expect(res.badgeLabels).toContain("연타·피신추격 +7%");
+  });
 });
