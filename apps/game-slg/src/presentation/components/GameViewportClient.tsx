@@ -4369,6 +4369,7 @@ export function GameViewportClient({
             open={siegeCampModalOpen}
             availableIron={season1Snapshot.myPlayer?.resources.iron ?? 12000}
             mySquads={snapshot.mySquads}
+            initialSiegeOps={season1Snapshot.myPlayer?.luoyangSiegeOps ?? null}
             onSpendIron={(amount) => {
               setLoopResourceDelta((prev) => ({ ...prev, iron: prev.iron - amount }));
             }}

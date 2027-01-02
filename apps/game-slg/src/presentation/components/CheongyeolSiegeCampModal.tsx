@@ -1,17 +1,20 @@
 "use client";
 
 import { Building2, Castle, Flame, Flag, Shield, Swords, Users, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { saveLuoyangSiegeOpsAction } from "@/app/actions/cheonha-mod25.actions";
 import {
   computeAllianceCityBuildingBuffs,
   OFFICIAL_ALLIANCE_CITY_BUILDINGS,
   type AllianceCityBuildingId,
 } from "@/domain/services/cheongyeol-alliance-buildings";
 import {
+  hydrateLuoyangSiegeOpsState,
+  type LuoyangSiegeOpsState,
+} from "@/domain/services/cheonha-luoyang-siege-ops-policy";
+import {
   buildSiegeCampOnFoundation,
   cancelScheduledSiege,
-  createAllianceForwardCamp,
-  createFourGateCitySiege,
   declareScheduledSiege,
   delegateSquadToSiegeCamp,
   resolveAutoSiegeWave,
@@ -45,6 +48,7 @@ interface CheongyeolSiegeCampModalProps {
   readonly open: boolean;
   readonly availableIron: number;
   readonly mySquads: ReadonlyArray<SiegeModalSquadInput>;
+  readonly initialSiegeOps?: Readonly<Record<string, unknown>> | null;
   readonly onSpendIron?: (amount: number) => void;
   readonly onSiegeStatusChange?: (status: {
     readonly builtDirs: ReadonlyArray<GateDirection>;
@@ -56,33 +60,13 @@ interface CheongyeolSiegeCampModalProps {
   readonly onClose: () => void;
 }
 
-const SIEGE_STORAGE_KEY = "slg-cheongyeol-siege-v1";
 const CITY_BUILDING_IRON_COST = 1200;
-
-interface PersistedSiegeState {
-  readonly tick: number;
-  readonly gates: ReadonlyArray<CityGateSiegeState>;
-  readonly campByDir: Partial<Record<GateDirection, SiegeCampEntity>>;
-  readonly allianceCamps: ReadonlyArray<AllianceForwardCampEntity>;
-  readonly builtCityBuildings: ReadonlyArray<AllianceCityBuildingId>;
-  readonly battleLog: ReadonlyArray<string>;
-}
-
-function loadPersistedSiegeState(): PersistedSiegeState | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(SIEGE_STORAGE_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as PersistedSiegeState;
-  } catch {
-    return null;
-  }
-}
 
 export function CheongyeolSiegeCampModal({
   open,
   availableIron,
   mySquads,
+  initialSiegeOps = null,
   onSpendIron,
   onSiegeStatusChange,
   onSiegeWaveTriggered,
@@ -91,61 +75,42 @@ export function CheongyeolSiegeCampModal({
   onClose,
 }: CheongyeolSiegeCampModalProps) {
   const [tab, setTab] = useState<"SIEGE_CAMP" | "ALLIANCE_CAMP" | "CITY_BUILDINGS">("SIEGE_CAMP");
-  const [persistedInit] = useState<PersistedSiegeState | null>(() => loadPersistedSiegeState());
-  const [tick, setTick] = useState<number>(() => persistedInit?.tick ?? 10);
-  const [gates, setGates] = useState<ReadonlyArray<CityGateSiegeState>>(() =>
-    persistedInit?.gates?.length ? persistedInit.gates : createFourGateCitySiege(512, 512, "LUOYANG")
-  );
+  const [persistedInit] = useState<LuoyangSiegeOpsState>(() => hydrateLuoyangSiegeOpsState(initialSiegeOps));
+  const [tick, setTick] = useState<number>(() => persistedInit.tick);
+  const [gates, setGates] = useState<ReadonlyArray<CityGateSiegeState>>(() => persistedInit.gates);
   const [selectedDir, setSelectedDir] = useState<GateDirection>("WEST");
   const [campByDir, setCampByDir] = useState<Partial<Record<GateDirection, SiegeCampEntity>>>(
-    () => persistedInit?.campByDir ?? {}
+    () => persistedInit.campByDir
   );
-  const [allianceCamps, setAllianceCamps] = useState<ReadonlyArray<AllianceForwardCampEntity>>(() =>
-    persistedInit?.allianceCamps?.length
-      ? persistedInit.allianceCamps
-      : [
-          createAllianceForwardCamp({
-            id: "ally-camp-dongguan",
-            allianceSide: "BLUE",
-            name: "동관 전진 동맹 주둔지",
-            gx: 486,
-            gz: 512,
-          }),
-          createAllianceForwardCamp({
-            id: "ally-camp-hulao",
-            allianceSide: "BLUE",
-            name: "호로관 전진 동맹 주둔지",
-            gx: 536,
-            gz: 518,
-          }),
-        ]
+  const [allianceCamps, setAllianceCamps] = useState<ReadonlyArray<AllianceForwardCampEntity>>(
+    () => persistedInit.allianceCamps
   );
   const [builtCityBuildings, setBuiltCityBuildings] = useState<ReadonlyArray<AllianceCityBuildingId>>(
-    () => persistedInit?.builtCityBuildings ?? []
+    () => persistedInit.builtCityBuildings
   );
-  const [battleLog, setBattleLog] = useState<ReadonlyArray<string>>(() =>
-    persistedInit?.battleLog?.length
-      ? persistedInit.battleLog
-      : ["낙양 4성문(북·남·서·동문) 외곽 공성 대영 지기가 탐지되었습니다. 지기를 점령해 공성 주둔지를 건설하세요."]
-  );
+  const [battleLog, setBattleLog] = useState<ReadonlyArray<string>>(() => persistedInit.battleLog);
+  const didHydrateRef = useRef(false);
+  const pendingIronCostRef = useRef(0);
 
   const cityBuffs = computeAllianceCityBuildingBuffs(builtCityBuildings);
 
+  // MOD-25: 상태 변경 시 Supabase buildings_json.luoyang_siege_ops + 정철 실서버 DB 영속화
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      const payload: PersistedSiegeState = {
-        tick,
-        gates,
-        campByDir,
-        allianceCamps,
-        builtCityBuildings,
-        battleLog,
-      };
-      window.localStorage.setItem(SIEGE_STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // ignore storage quota errors
+    if (!didHydrateRef.current) {
+      didHydrateRef.current = true;
+      return;
     }
+    const ironCost = pendingIronCostRef.current;
+    pendingIronCostRef.current = 0;
+    const payload: LuoyangSiegeOpsState = {
+      tick,
+      gates,
+      campByDir,
+      allianceCamps,
+      builtCityBuildings,
+      battleLog,
+    };
+    void saveLuoyangSiegeOpsAction({ state: payload, ironCost });
   }, [tick, gates, campByDir, allianceCamps, builtCityBuildings, battleLog]);
 
   useEffect(() => {
@@ -208,6 +173,7 @@ export function CheongyeolSiegeCampModal({
       pushLog(`건설 실패: ${res.reason ?? "자원 부족"}`);
       return;
     }
+    pendingIronCostRef.current += res.camp.ironCostPaid;
     onSpendIron?.(res.camp.ironCostPaid);
     const nextMap = { ...campByDir, [selectedDir]: res.camp };
     setCampByDir(nextMap);
@@ -308,6 +274,7 @@ export function CheongyeolSiegeCampModal({
       pushLog(`성지 공건 [${name}] 건설 실패: 정철 ${discountedCost.toLocaleString()} 필요`);
       return;
     }
+    pendingIronCostRef.current += discountedCost;
     onSpendIron?.(discountedCost);
     setBuiltCityBuildings((prev) => [...prev, buildingId]);
     pushLog(`성지 공건 [${name}] 완공! (정철 -${discountedCost.toLocaleString()}) · 전 동맹 버프 즉시 적용`);

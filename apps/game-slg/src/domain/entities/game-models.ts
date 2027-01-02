@@ -316,6 +316,8 @@ export interface PlayerEntity {
     readonly autoDismantle4Star: boolean;
     readonly autoPromoteDuplicates: boolean;
   } | null;
+  /** MOD-25: 낙양 4성문 공성 대영·전진 동맹 주둔지·성지 건물 DB 영속 상태 (buildings_json.luoyang_siege_ops) */
+  readonly luoyangSiegeOps?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface PlayerRelocationServerState {

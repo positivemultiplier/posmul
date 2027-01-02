@@ -261,6 +261,10 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).gacha_recruit_settings === "object" && (b as Record<string, unknown>).gacha_recruit_settings !== null
         ? ((b as Record<string, unknown>).gacha_recruit_settings as PlayerEntity["gachaRecruitSettings"])
         : null,
+    luoyangSiegeOps:
+      b && typeof (b as Record<string, unknown>).luoyang_siege_ops === "object" && (b as Record<string, unknown>).luoyang_siege_ops !== null
+        ? ((b as Record<string, unknown>).luoyang_siege_ops as PlayerEntity["luoyangSiegeOps"])
+        : null,
   };
 }
 
