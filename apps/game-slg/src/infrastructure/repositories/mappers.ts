@@ -325,6 +325,10 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).s1_finishing === "object" && (b as Record<string, unknown>).s1_finishing !== null
         ? ((b as Record<string, unknown>).s1_finishing as PlayerEntity["s1Finishing"])
         : null,
+    basicGuide100:
+      b && typeof (b as Record<string, unknown>).basic_guide_100 === "object" && (b as Record<string, unknown>).basic_guide_100 !== null
+        ? ((b as Record<string, unknown>).basic_guide_100 as PlayerEntity["basicGuide100"])
+        : null,
   };
 }
 

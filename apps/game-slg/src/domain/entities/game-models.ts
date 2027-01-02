@@ -348,6 +348,8 @@ export interface PlayerEntity {
   readonly s1CoreSystems?: Readonly<Record<string, unknown>> | null;
   /** MOD-46: S1 95% 마무리(토지개발 5분 타이머·청낭 오미자 등급 조제·성 밖 군량지 약탈·S1→S2 경기 구역 매칭) DB 영속 상태 (buildings_json.s1_finishing) */
   readonly s1Finishing?: Readonly<Record<string, unknown>> | null;
+  /** MOD-47: 기초 가이드 100% 완결(3분 자연회복·마이너스 체력·공성예약 60분·군사훈련 4/9관문·역도6/둔전20/군둔·동맹경매 배당) DB 영속 상태 (buildings_json.basic_guide_100) */
+  readonly basicGuide100?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface PlayerRelocationServerState {

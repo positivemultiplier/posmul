@@ -32,6 +32,7 @@ import { AllianceBenefitsPanel } from "./AllianceBenefitsPanel";
 import { AllianceCityBuildingsPanel, type AllianceLoopCallbacks } from "./AllianceCityBuildingsPanel";
 import { AllianceGovernanceAndNationPanel } from "./AllianceGovernanceAndNationPanel";
 import { S1CoreSystemsPanel } from "./S1CoreSystemsPanel";
+import { BasicGuideCompletePanel } from "./BasicGuideCompletePanel";
 import type { AllianceCityBuildingId } from "@/domain/services/cheongyeol-alliance-buildings";
 import { AllianceDiplomacyPanel } from "./AllianceDiplomacyPanel";
 import { AllianceTechPanel } from "./AllianceTechPanel";
@@ -357,11 +358,13 @@ export function AllianceModal({
                   allianceCities={cities.filter((c) => c.ownerAllianceId === myAlliance.id)}
                   nationFounded={Boolean((player.allianceLoops as { nationFounded?: boolean } | null)?.nationFounded)}
                 />
-                {/* MOD-45: S1 · 신규 S1 핵심 6종(동탁 부대·동맹 연합·직업 변경·빠른 징병·성지 연결) */}
+                {/* MOD-45 · MOD-46: S1 · 신규 S1 핵심 작전 및 마무리 4대 디테일 */}
                 <S1CoreSystemsPanel
                   player={player}
                   isAllianceLeader={myAlliance.leaderPlayerId === player.id}
                 />
+                {/* MOD-47: 기초 가이드 100% 완결 6대 마무리 작전실 */}
+                <BasicGuideCompletePanel player={player} />
                 {onDonateTech && onUpdateNotice && (
                   <AllianceTechPanel
                     alliance={myAlliance}

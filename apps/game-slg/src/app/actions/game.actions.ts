@@ -42,6 +42,10 @@ import {
   enqueueLandDevelopmentTimer,
   hydrateS1FinishingState,
 } from "@/domain/services/cheonha-s1-finishing-policy";
+import {
+  hydrateBasicGuide100State,
+  isTileProtectedByLandDevelopment,
+} from "@/domain/services/cheonha-basic-guide-100-policy";
 
 export type ActionResult<T> =
   | { readonly ok: true; readonly data: T }
@@ -223,6 +227,44 @@ export async function dispatchMarchAction(input: {
     const container = createGameContainer();
     const actor = await container.authPort.getCurrentActor();
     if (!actor) return { ok: false, error: "로그인이 필요합니다." };
+
+    // MOD-47: 마이너스(-) 체력 행동 잠금 & 개발 중 타 플레이어 토지 공격 면역 검증
+    const preSnap = await container.getWorldSnapshot.execute(actor.userId);
+    const me = preSnap.myPlayer;
+    if (me) {
+      const bg100 = hydrateBasicGuide100State(me.basicGuide100, Date.now());
+      if (bg100.negativeStaminaPenalty < 0) {
+        return {
+          ok: false,
+          error: `마이너스 체력(${bg100.negativeStaminaPenalty}) 상태에서는 귀환 외 모든 행군·동원이 불가합니다.`,
+        };
+      }
+      const targetTile = preSnap.tiles.find(
+        (t) => t.q === parsed.data.targetQ && t.r === parsed.data.targetR
+      );
+      if (targetTile?.ownerPlayerId && targetTile.ownerPlayerId !== me.id) {
+        const db = getGameAdminClient();
+        const { data: ownerRow } = await db
+          .schema("vertical_game")
+          .from("players")
+          .select("buildings_json")
+          .eq("id", targetTile.ownerPlayerId)
+          .maybeSingle();
+        const prot = isTileProtectedByLandDevelopment({
+          ownerBuildingsJson: ownerRow?.buildings_json,
+          q: parsed.data.targetQ,
+          r: parsed.data.targetR,
+          nowMs: Date.now(),
+        });
+        if (prot.protected) {
+          return {
+            ok: false,
+            error: `해당 토지는 5분 토지 개발 보호 중(잔여 ${prot.remainingSec}초)이라 공격할 수 없습니다.`,
+          };
+        }
+      }
+    }
+
     await container.dispatchMarch.execute({ userId: actor.userId, ...parsed.data });
     return { ok: true, data: await container.getWorldSnapshot.execute(actor.userId) };
   } catch (err) {
