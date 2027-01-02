@@ -346,6 +346,8 @@ export interface PlayerEntity {
   readonly allianceGovernance?: Readonly<Record<string, unknown>> | null;
   /** MOD-45: S1 핵심 6종(동맹 연합·직업 변경·탈퇴 복구·성지 연결·빠른 징병·동탁 부대 주간 무훈 40k) DB 영속 상태 (buildings_json.s1_core_systems) */
   readonly s1CoreSystems?: Readonly<Record<string, unknown>> | null;
+  /** MOD-46: S1 95% 마무리(토지개발 5분 타이머·청낭 오미자 등급 조제·성 밖 군량지 약탈·S1→S2 경기 구역 매칭) DB 영속 상태 (buildings_json.s1_finishing) */
+  readonly s1Finishing?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface PlayerRelocationServerState {

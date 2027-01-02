@@ -38,6 +38,10 @@ import {
   isGachaBannerUnlocked,
   type GachaBannerId,
 } from "@/domain/services/gacha-policy";
+import {
+  enqueueLandDevelopmentTimer,
+  hydrateS1FinishingState,
+} from "@/domain/services/cheonha-s1-finishing-policy";
 
 export type ActionResult<T> =
   | { readonly ok: true; readonly data: T }
@@ -680,19 +684,32 @@ export async function developLandAction(input: {
     const db = getGameAdminClient();
 
     if (result.won) {
-      const { error: tileErr } = await db
+      // MOD-46A: 공식 가이드 규칙 — 토지 개발 승리 후 5분 대기 타이머 경과 시 승급 확정
+      const { data: pRow } = await db
         .schema("vertical_game")
-        .from("hex_tiles")
-        .update({
-          resource_level: result.targetLevel,
-          updated_at: nowIso,
-        })
-        .eq("season_id", snapshot.season.id)
-        .eq("q", parsed.data.q)
-        .eq("r", parsed.data.r)
-        .eq("owner_player_id", player.id)
-        .is("city_id", null);
-      if (tileErr) return { ok: false, error: `토지 등급 DB 반영 실패: ${tileErr.message}` };
+        .from("players")
+        .select("buildings_json")
+        .eq("id", player.id)
+        .maybeSingle();
+      const prevBuildings =
+        pRow?.buildings_json && typeof pRow.buildings_json === "object"
+          ? ({ ...(pRow.buildings_json as Record<string, unknown>) } as Record<string, unknown>)
+          : {};
+      const prevFinishing = hydrateS1FinishingState(prevBuildings.s1_finishing, nowMs);
+      const nextFinishing = enqueueLandDevelopmentTimer({
+        state: prevFinishing,
+        q: parsed.data.q,
+        r: parsed.data.r,
+        fromLevel: tile.resourceLevel,
+        targetLevel: result.targetLevel === 8 ? 8 : 7,
+        nowMs,
+      });
+      const { error: devErr } = await db
+        .schema("vertical_game")
+        .from("players")
+        .update({ buildings_json: { ...prevBuildings, s1_finishing: nextFinishing } })
+        .eq("id", player.id);
+      if (devErr) return { ok: false, error: `토지 개발 5분 타이머 등록 실패: ${devErr.message}` };
     }
 
     const { error: squadErr } = await db
