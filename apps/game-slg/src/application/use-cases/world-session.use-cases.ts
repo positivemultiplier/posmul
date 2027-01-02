@@ -49,6 +49,10 @@ import { addResourceRespectingCap } from "@/domain/services/resource-sync.servic
 import { selectNewPlayerSpawnCoord } from "@/domain/services/new-player-spawn-policy";
 import { getSeasonRoleCombatBonuses } from "@/domain/services/season-macro-policy";
 import { resolveSquadProgressionCombatBonus } from "@/domain/services/cheonha-progression-combat-bonus";
+import {
+  computeRecoveredWoundedTroops,
+  resolveLiveScenarioModifiers,
+} from "@/domain/services/cheonha-live-scenario-modifiers";
 import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter";
 import { calculateMarchMorale } from "@/domain/services/morale-and-wounded";
 import {
@@ -306,6 +310,11 @@ export class ResolvePendingEventsUseCase {
         : null;
 
       const atkRoleBonuses = getSeasonRoleCombatBonuses(atkPlayer?.loungeRole);
+      const scenarioMods = resolveLiveScenarioModifiers({
+        player: atkPlayer ?? null,
+        nowMs: now.getTime(),
+        isCitySiege: Boolean(tile.cityId || enemyHomeCastle),
+      });
 
       let battle: ReturnType<typeof simulateBattleWithV3>;
       if (enemyHomeCastle) {
@@ -343,8 +352,12 @@ export class ResolvePendingEventsUseCase {
             atkRoleBonuses.offenseMult *
             progressionBonus.offenseMult,
           attackerDefenseMult:
-            academyBonus.defenseMult * atkRoleBonuses.defenseMult * progressionBonus.defenseMult,
-          attackerSiegeMult: allianceSiegeMult * atkRoleBonuses.siegeMult,
+            academyBonus.defenseMult *
+            atkRoleBonuses.defenseMult *
+            progressionBonus.defenseMult *
+            scenarioMods.defenseMult,
+          attackerSiegeMult:
+            allianceSiegeMult * atkRoleBonuses.siegeMult * scenarioMods.siegeDamageMult,
           attackerInitialTroops: Math.max(100, squad.troopsCount),
           attackerGenerals: squadGenerals,
           defenderDefenseMult: structMods.defenderBarricadeMult,
@@ -367,8 +380,12 @@ export class ResolvePendingEventsUseCase {
               atkRoleBonuses.offenseMult *
               progressionBonus.offenseMult,
             externalDefenseMult:
-              academyBonus.defenseMult * atkRoleBonuses.defenseMult * progressionBonus.defenseMult,
-            externalSiegeMult: allianceSiegeMult * atkRoleBonuses.siegeMult,
+              academyBonus.defenseMult *
+              atkRoleBonuses.defenseMult *
+              progressionBonus.defenseMult *
+              scenarioMods.defenseMult,
+            externalSiegeMult:
+              allianceSiegeMult * atkRoleBonuses.siegeMult * scenarioMods.siegeDamageMult,
             troops: Math.max(100, squad.troopsCount),
             generals: squadGenerals,
           },
@@ -413,9 +430,18 @@ export class ResolvePendingEventsUseCase {
         pred && typeof pred.winChancePct === "number"
           ? ` | [예측 vs 실제] 승률 ${pred.winChancePct}%(${pred.verdictLabel ?? "-"}) · 예상 손실 ${pred.expectedLossMin ?? 0}~${pred.expectedLossMax ?? 0}명 → 실제 ${battle.outcome === "VICTORY" ? "승리" : battle.outcome === "DEFEAT" ? "패배" : "무승부"}(손실 ${battle.attackerLosses}명)`
           : "";
+      const recoveredWounded = computeRecoveredWoundedTroops({
+        attackerLosses: battle.attackerLosses,
+        woundedRecoveryRatio: scenarioMods.woundedRecoveryRatio,
+      });
+      const woundedText = recoveredWounded > 0 ? ` · 부상병 +${recoveredWounded.toLocaleString()}명 회수` : "";
+      const scenarioBuffSuffix =
+        scenarioMods.activeBadges.length > 0
+          ? ` | ⚡ [시나리오 버프: ${scenarioMods.activeBadges.join(" · ")}${woundedText}]`
+          : "";
       const battleWithCompare = {
         ...battle,
-        summary: `${battle.summary}${siegeWallStageSuffix}${predictionCompareSuffix}`,
+        summary: `${battle.summary}${siegeWallStageSuffix}${predictionCompareSuffix}${scenarioBuffSuffix}`,
       };
 
       const res = await this.marchRepo.applyBattleAndCaptureAtomic({
@@ -426,6 +452,23 @@ export class ResolvePendingEventsUseCase {
 
       if (!res.alreadyResolved) {
         resolvedMarches += 1;
+
+        // MOD-38: 시나리오 계책(절대 반격)·부흥의 시작·연의 전법(인덕 구휼) 부상병 예비병 실서버 DB 즉시 회수
+        if (recoveredWounded > 0 && atkPlayer) {
+          const db = getGameAdminClient();
+          const { data: rRow } = await db
+            .schema("vertical_game")
+            .from("players")
+            .select("reserve_troops")
+            .eq("id", atkPlayer.id)
+            .maybeSingle();
+          const curReserve = Math.max(0, Number(rRow?.reserve_troops ?? atkPlayer.reserveTroops ?? 0));
+          await db
+            .schema("vertical_game")
+            .from("players")
+            .update({ reserve_troops: curReserve + recoveredWounded })
+            .eq("id", atkPlayer.id);
+        }
 
         // ★ 실서버 PvP 공식 규칙: 열세 동맹 [배구일전](손실 50% 군량 반환) & PvP 패배 휴군 스택 DB 영속화
         const isRealPvpBattle = Boolean(

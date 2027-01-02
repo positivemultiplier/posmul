@@ -20,6 +20,7 @@ import {
 } from "@/domain/services/synergy-and-formation";
 import { canAttackCity } from "@/domain/services/city-siege-policy";
 import { evaluateOfficialTileStaminaCost } from "@/domain/services/cheonha-official-guide-policy";
+import { resolveLiveScenarioModifiers } from "@/domain/services/cheonha-live-scenario-modifiers";
 import { resolveSiegeGateForFoundationCoord } from "@/domain/services/npc-city-siege-camp.service";
 import {
   findEnemyHomeCastleAtCoord,
@@ -403,10 +404,15 @@ export class DispatchMarchUseCase {
       onRoad,
       speedMultiplier: effectiveSpeedMult,
     });
+    const scenarioMods = resolveLiveScenarioModifiers({
+      player,
+      nowMs: now.getTime(),
+      isCitySiege: Boolean(effectiveTargetTile.cityId),
+    });
     const floorSec = minOutboundSec > 0 ? minOutboundSec : 0.8;
     const durationSec = Math.max(
       floorSec,
-      Number((rawDurationSec / (policySpeedMult * allianceSpeedMult)).toFixed(1))
+      Number((rawDurationSec / (policySpeedMult * allianceSpeedMult * scenarioMods.marchSpeedMult)).toFixed(1))
     );
     const arrivesAt = new Date(now.getTime() + durationSec * 1000).toISOString();
 

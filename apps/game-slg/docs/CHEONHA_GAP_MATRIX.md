@@ -34,6 +34,7 @@
 | 성지 연소/요충지 | 성지 연소·폐허 30분 타임어택 (`[부흥의 시작]`) & 중립 요충지/화살탑/거마 실서버 영속화 | `cheonha-city-burn-and-structures-policy.ts`, `cheonha-mod35.actions.ts`, `NpcCityInspectorOverlay.tsx`, `GameViewportClient.tsx` | ✅ 실서버 완료 | `MOD-35` (`d2059605`) |
 | 시즌 6대 훅 & QA-01 | `combat-v3` 시즌 전법 6대 훅 완전화(전열수호·피신연타추격) & 실서버 권위 열기치 산출(클라 위변조 차단) | `cheonha-season-tactic-hooks.ts`, `cheonha-server-heat-reward-policy.ts`, `cheonha-mod32.actions.ts`, `GameViewportClient.tsx` | ✅ 실서버 완료 | `MOD-36 / QA-01` (`4d414d1e`) |
 | 연의 전법 | 「한실의 융성」 연의 전법 6종(최대 4종 장착 · 특성 포인트 8~12pt 분배 · 무료 초기화) & 야전/공성 실전 보너스 직결 | `cheonha-romance-tactics-policy.ts`, `cheonha-mod37.actions.ts`, `cheonha-progression-combat-bonus.ts`, `RomanceTacticsPanel.tsx` | ✅ 실서버 완료 | `MOD-37` (`deploy-20270102-037`) |
+| 시나리오 전투·행군 브리지 | MOD-34 계책(급행군·침략의 불길·절대 반격·질주) · MOD-35 요충지/부흥 · MOD-37 인덕 구휼을 실서버 행군 속도·공성/방어 배율·전투 후 예비병 회수 DB 반영까지 완전 직결 | `cheonha-live-scenario-modifiers.ts`, `command.use-cases.ts`, `world-session.use-cases.ts` | ✅ 실서버 완료 | `MOD-38` (`deploy-20270102-038`) |
 
 ---
 
