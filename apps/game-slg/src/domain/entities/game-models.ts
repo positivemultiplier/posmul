@@ -330,6 +330,8 @@ export interface PlayerEntity {
   readonly dailyArenaState?: Readonly<Record<string, unknown>> | null;
   /** MOD-32: 천하의 명성 서버 열기치 5단계 보상 수령 완료 티어 목록 (buildings_json.server_heat_claimed_tiers) */
   readonly serverHeatClaimedTiers?: ReadonlyArray<number> | null;
+  /** MOD-34: 시나리오 경기 동맹 계책 5종 & 난세의 봉화 개인 능력 4종 DB 영속 상태 (buildings_json.scenario_stratagems) */
+  readonly scenarioStratagems?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface PlayerRelocationServerState {

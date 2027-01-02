@@ -43,6 +43,7 @@ import { soundEngine } from "../assets/sound-engine";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import { AiStrategistPanel } from "./AiStrategistPanel";
 import { BattleWarReportView } from "./BattleWarReportView";
+import { ScenarioStratagemsPanel } from "./ScenarioStratagemsPanel";
 import { YanwuArenaAndMeritShopPanel } from "./YanwuArenaAndMeritShopPanel";
 
 interface ArenaAndStrategistModalProps {
@@ -348,11 +349,18 @@ export function ArenaAndStrategistModal({
         {/* 본문 */}
         <div className="flex-1 overflow-y-auto p-3.5">
           {tab === "STRATEGIST" ? (
-            <AiStrategistPanel
-              allGenerals={allGenerals}
-              myGenerals={myGenerals}
-              onApplyDeckToArena={handleApplyStrategistDeck}
-            />
+            <div className="space-y-4">
+              <AiStrategistPanel
+                allGenerals={allGenerals}
+                myGenerals={myGenerals}
+                onApplyDeckToArena={handleApplyStrategistDeck}
+              />
+              <ScenarioStratagemsPanel
+                player={player}
+                onNotify={onNotify}
+                onSnapshotUpdated={onSnapshotUpdated}
+              />
+            </div>
           ) : tab === "REWARDS" ? (
             <YanwuArenaAndMeritShopPanel player={player} />
           ) : (

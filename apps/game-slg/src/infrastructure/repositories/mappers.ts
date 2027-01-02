@@ -289,6 +289,10 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && Array.isArray((b as Record<string, unknown>).server_heat_claimed_tiers)
         ? ((b as Record<string, unknown>).server_heat_claimed_tiers as ReadonlyArray<number>)
         : null,
+    scenarioStratagems:
+      b && typeof (b as Record<string, unknown>).scenario_stratagems === "object" && (b as Record<string, unknown>).scenario_stratagems !== null
+        ? ((b as Record<string, unknown>).scenario_stratagems as PlayerEntity["scenarioStratagems"])
+        : null,
   };
 }
 

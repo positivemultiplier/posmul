@@ -12,6 +12,7 @@ import type {
   BattleSimulationResult,
   BattleUnitInput,
 } from "./battle-simulator.service";
+import { evaluateSeasonTacticHooks } from "./cheonha-season-tactic-hooks";
 import { evaluateWeatherAndTerrainModifiers } from "./cheongyeol-arena-merit-weather";
 import { evaluateNightBattleProtection } from "./cheongyeol-combat-depth";
 import { evaluateStatusCombatModifiers } from "./cheongyeol-status-effects";
@@ -565,18 +566,24 @@ export function simulateBattleWithV3(input: BattleSimulationInput): BattleSimula
           attackerTroop: input.attacker.troopType,
         })
       : null;
+  const seasonHooksEval = evaluateSeasonTacticHooks({
+    attacker: input.attacker,
+    defender: input.defender,
+  });
 
   const atkFinalMult =
     (input.attacker.externalOffenseMult ?? 1) *
     atkSupplyMult *
     (atkStatusEval ? atkStatusEval.outgoingDamageMult : 1.0) *
-    (weatherEval ? weatherEval.attackerMult : 1.0);
+    (weatherEval ? weatherEval.attackerMult : 1.0) *
+    seasonHooksEval.attackerMult;
   const defFinalMult =
     (input.defender.externalOffenseMult ?? 1) *
     defSupplyMult *
     (defStatusEval ? defStatusEval.outgoingDamageMult : 1.0) *
     nightDefenderMult *
-    (weatherEval ? weatherEval.defenderMult : 1.0);
+    (weatherEval ? weatherEval.defenderMult : 1.0) *
+    seasonHooksEval.defenderMult;
 
   const v3 = simulateCombatV3({
     seed: input.seed,
@@ -605,6 +612,9 @@ export function simulateBattleWithV3(input: BattleSimulationInput): BattleSimula
     ruleNotes.push(`상태배율 ×${atkStatusEval.outgoingDamageMult}`);
   }
   if (weatherEval) ruleNotes.push(weatherEval.badgeLabel);
+  if (seasonHooksEval.badgeLabels.length > 0) {
+    ruleNotes.push(...seasonHooksEval.badgeLabels);
+  }
   const mapped: BattleSimulationResult =
     ruleNotes.length > 0
       ? { ...baseMapped, summary: `${baseMapped.summary} · [${ruleNotes.join(" / ")}]` }
