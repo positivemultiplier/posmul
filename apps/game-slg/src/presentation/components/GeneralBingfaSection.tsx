@@ -131,7 +131,7 @@ export function GeneralBingfaSection({
                 className="mt-2 flex items-center justify-center gap-1 rounded-[2px] border border-violet-400/60 bg-violet-950/60 px-2 py-1 text-[10px] font-bold text-violet-100 hover:bg-violet-900/80 disabled:opacity-40"
               >
                 <RefreshCw className="h-3 w-3" />
-                {equipped ? "재연구 (5,000)" : `해금 연구 (${req.copperCost.toLocaleString()})`}
+                {equipped ? "재연구 (책자4 / 5,000)" : `해금 연구 (${req.copperCost.toLocaleString()})`}
               </button>
             </div>
           );

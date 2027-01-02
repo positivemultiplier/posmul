@@ -313,6 +313,10 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).daily_food_shop === "object" && (b as Record<string, unknown>).daily_food_shop !== null
         ? ((b as Record<string, unknown>).daily_food_shop as PlayerEntity["dailyFoodShop"])
         : null,
+    allianceGovernance:
+      b && typeof (b as Record<string, unknown>).alliance_governance === "object" && (b as Record<string, unknown>).alliance_governance !== null
+        ? ((b as Record<string, unknown>).alliance_governance as PlayerEntity["allianceGovernance"])
+        : null,
   };
 }
 

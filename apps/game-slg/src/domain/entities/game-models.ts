@@ -342,6 +342,8 @@ export interface PlayerEntity {
   readonly pvpRestFatigue?: Readonly<Record<string, unknown>> | null;
   /** MOD-42: 군량 일일 상점 교환 & 자원 선택상자 인벤토리 DB 영속 상태 (buildings_json.daily_food_shop) */
   readonly dailyFoodShop?: Readonly<Record<string, unknown>> | null;
+  /** MOD-43: 동맹 국도 천도(48h)·S1 건국 축제·성주 임명/군단 컨트롤·천호 봉읍·동맹원 직업 지원 DB 영속 상태 (buildings_json.alliance_governance) */
+  readonly allianceGovernance?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface PlayerRelocationServerState {

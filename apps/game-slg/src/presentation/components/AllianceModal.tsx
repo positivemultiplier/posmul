@@ -30,6 +30,7 @@ import { soundEngine } from "../assets/sound-engine";
 import { AiWarlordDiplomacyPanel } from "./AiWarlordDiplomacyPanel";
 import { AllianceBenefitsPanel } from "./AllianceBenefitsPanel";
 import { AllianceCityBuildingsPanel, type AllianceLoopCallbacks } from "./AllianceCityBuildingsPanel";
+import { AllianceGovernanceAndNationPanel } from "./AllianceGovernanceAndNationPanel";
 import type { AllianceCityBuildingId } from "@/domain/services/cheongyeol-alliance-buildings";
 import { AllianceDiplomacyPanel } from "./AllianceDiplomacyPanel";
 import { AllianceTechPanel } from "./AllianceTechPanel";
@@ -348,6 +349,12 @@ export function AllianceModal({
                   isPending={isPending}
                   onConstructBuilding={onConstructCityBuilding}
                   loopActions={allianceLoopActions}
+                />
+                {/* MOD-43: 국도 천도(48h)·S1 건국 축제·성주 임명/성지 군단 컨트롤·천호 봉읍·동맹원 직업 지원 3종 */}
+                <AllianceGovernanceAndNationPanel
+                  player={player}
+                  allianceCities={cities.filter((c) => c.ownerAllianceId === myAlliance.id)}
+                  nationFounded={Boolean((player.allianceLoops as { nationFounded?: boolean } | null)?.nationFounded)}
                 />
                 {onDonateTech && onUpdateNotice && (
                   <AllianceTechPanel
