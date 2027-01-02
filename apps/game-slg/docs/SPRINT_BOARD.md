@@ -86,7 +86,8 @@
 | `deploy-20270102-036` | `deployed` | **QA-02** 실서버 인게임 에러 감시 중복 카운트 해소 & 공성 수비군 출격/연참 수정: `qa-action-monitor.ts` 400ms 중복 집계 제거(`SERVER_ERR`+`TOAST_ERR` 이중 카운트 방지), `useSiegeBowlingArena.ts` 40×40 좌표 클램핑 23곳 → 120×120 수정 및 `triggerLiveCitySiegeClash` 신설, `GameViewportClient.tsx` 실서버 공성 전보 도착 시 성방군 출격·2~3연참·성벽 타격 연출 자동 직결 |
 | `deploy-20270102-037` | `deployed` | **MOD-37** 「한실의 융성」 연의 전법 6종(최대 4종 장착 · 특성 포인트 8~12pt 분배 · 무료 초기화) 실서버 DB 영속화(`buildings_json.romance_tactics`) 및 실전 전투(공격/방어/파성 공성 피해) 직결 (`cheonha-romance-tactics-policy.ts`, `cheonha-mod37.actions.ts`, `cheonha-progression-combat-bonus.ts`, `world-session.use-cases.ts`, `RomanceTacticsPanel.tsx`) |
 | `deploy-20270102-038` | `deployed` | **MOD-38** 실서버 시나리오 계책(MOD-34 급행군·침략의 불길·절대 반격·질주) · 요충지/부흥(MOD-35) · 연의 구휼(MOD-37) 전투·행군 통합 브리지: `cheonha-live-scenario-modifiers.ts` 신설, `command.use-cases.ts`(행군 가속) 및 `world-session.use-cases.ts`(공성/방어 배율 · 전투 후 `reserve_troops` 부상병 DB 즉시 회수 · 전보 버프 요약) 완전 직결 |
-| `deploy-20270102-039` | `pending` | **MOD-39** 시즌 신규 메타 전법 7종(`검소한 소복`·`사생결의`·`자오의 묘책`·`권력의 상징`·`남방의 칼날`·`용맹한 약진`·`맹호의 걸음`) `TACTICS_CATALOG` 등재(`35→42종`)로 6대 시즌 전투 훅 100% 실전 장착 개방 및 `TacticsCodexModal`·`GeneralTacticSlotsCard` `⚡ 시즌 훅` 배지 직결 |
+| `deploy-20270102-039` | `deployed` | **MOD-39** 시즌 신규 메타 전법 7종(`검소한 소복`·`사생결의`·`자오의 묘책`·`권력의 상징`·`남방의 칼날`·`용맹한 약진`·`맹호의 걸음`) `TACTICS_CATALOG` 등재(`35→42종`)로 6대 시즌 전투 훅 100% 실전 장착 개방 및 `TacticsCodexModal`·`GeneralTacticSlotsCard` `⚡ 시즌 훅` 배지 직결 |
+| `deploy-20270102-040` | `pending` | **MOD-40 · MOD-41** 참고사이트(`gameguide/h5`) 브라우저 전수 감사 1차 반영(구현률 **72% → 81%** 돌파): **S1~W3 공식 부대 조합 도감(15종·무장검색·보유매칭·원클릭 덱적용)** 및 **개인 시즌 점수·패업/축록 정원 판정·다음 시즌 계승 장비 2점 저장(`buildings_json.season_settlement`)·결산 마일스톤 보상 멱등 실지급** 완결 |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 

@@ -336,6 +336,8 @@ export interface PlayerEntity {
   readonly cityBurnAndStructures?: Readonly<Record<string, unknown>> | null;
   /** MOD-37: 《한실의 융성》 연의 전법 6종(최대 4종 장착 · 특성 포인트 분배) DB 영속 상태 (buildings_json.romance_tactics) */
   readonly romanceTactics?: Readonly<Record<string, unknown>> | null;
+  /** MOD-41: S1~W3 시즌 결산 · 계승 장비 저장(최대 2점) · 개인 점수 마일스톤 DB 영속 상태 (buildings_json.season_settlement) */
+  readonly seasonSettlement?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface PlayerRelocationServerState {

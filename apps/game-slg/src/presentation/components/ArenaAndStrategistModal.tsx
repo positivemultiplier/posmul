@@ -43,8 +43,10 @@ import { soundEngine } from "../assets/sound-engine";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import { AiStrategistPanel } from "./AiStrategistPanel";
 import { BattleWarReportView } from "./BattleWarReportView";
+import { OfficialFormationCodexPanel } from "./OfficialFormationCodexPanel";
 import { RomanceTacticsPanel } from "./RomanceTacticsPanel";
 import { ScenarioStratagemsPanel } from "./ScenarioStratagemsPanel";
+import { SeasonSettlementAndHeirloomPanel } from "./SeasonSettlementAndHeirloomPanel";
 import { YanwuArenaAndMeritShopPanel } from "./YanwuArenaAndMeritShopPanel";
 
 interface ArenaAndStrategistModalProps {
@@ -355,6 +357,44 @@ export function ArenaAndStrategistModal({
                 allGenerals={allGenerals}
                 myGenerals={myGenerals}
                 onApplyDeckToArena={handleApplyStrategistDeck}
+              />
+              <OfficialFormationCodexPanel
+                allGenerals={allGenerals}
+                myGenerals={myGenerals}
+                onApplyDeck={(deck) => {
+                  const matched = deck.generals
+                    .map((n) => allGenerals.find((g) => g.name === n))
+                    .filter((g): g is GeneralEntity => Boolean(g));
+                  const filled: GeneralEntity[] = [...matched];
+                  for (const g of allGenerals) {
+                    if (filled.length >= 3) break;
+                    if (!filled.some((m) => m.id === g.id)) filled.push(g);
+                  }
+                  if (filled.length >= 3) {
+                    const appliedSlot: ArenaDeckSlot = {
+                      slotIndex: 0,
+                      label: `${deck.seasonLabel} · ${deck.title}`,
+                      troopType: deck.troopType,
+                      formation: deck.formation,
+                      generals: [filled[0]!, filled[1]!, filled[2]!],
+                      levels: [ARENA_FAIR_CAP_LEVEL, ARENA_FAIR_CAP_LEVEL, ARENA_FAIR_CAP_LEVEL],
+                    };
+                    setPlayerDecks((prev) => (prev.length === 0 ? [appliedSlot] : [appliedSlot, ...prev.slice(1)]));
+                    setPhase("BLIND_SUBMIT");
+                    setSeriesResult(null);
+                    setTicket(null);
+                    setTab("ARENA");
+                    onNotify?.("ok", `✓ [${deck.title}] 조합을 1세트 연무 덱에 적용했습니다! (추천 전법: ${deck.recommendedTactics.join(", ")})`);
+                  } else {
+                    onNotify?.("ok", `[${deck.title}] 추천 전법: ${deck.recommendedTactics.join(", ")}`);
+                  }
+                }}
+              />
+              <SeasonSettlementAndHeirloomPanel
+                player={player}
+                myGenerals={myGenerals}
+                onNotify={onNotify}
+                onSnapshotUpdated={onSnapshotUpdated}
               />
               <RomanceTacticsPanel
                 player={player}
