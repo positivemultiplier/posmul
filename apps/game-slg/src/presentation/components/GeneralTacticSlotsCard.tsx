@@ -6,6 +6,7 @@ import {
   evaluateGeneralTacticBuild,
   getGeneralBuildProfile,
 } from "@/domain/services/general-build-guide";
+import { getSeasonHookBadgesForTacticName } from "@/domain/services/cheonha-season-tactic-hooks";
 import {
   getKeyTacticForGeneral,
   getTacticByName,
@@ -239,6 +240,18 @@ export function GeneralTacticSlotsCard({
                   );
                 })}
               </select>
+              {slot.spec && getSeasonHookBadgesForTacticName(slot.spec.name).length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {getSeasonHookBadgesForTacticName(slot.spec.name).map((badge) => (
+                    <span
+                      key={badge}
+                      className="rounded-[2px] border border-amber-400/55 bg-amber-950/60 px-1.5 py-0.5 text-[9px] font-bold text-amber-200"
+                    >
+                      ⚡ 시즌 훅: {badge}
+                    </span>
+                  ))}
+                </div>
+              )}
               <p className="min-h-[30px] text-[10px] leading-snug text-[#AEB9C6]">
                 {slot.spec
                   ? `${slot.spec.description}`

@@ -35,6 +35,7 @@
 | 시즌 6대 훅 & QA-01 | `combat-v3` 시즌 전법 6대 훅 완전화(전열수호·피신연타추격) & 실서버 권위 열기치 산출(클라 위변조 차단) | `cheonha-season-tactic-hooks.ts`, `cheonha-server-heat-reward-policy.ts`, `cheonha-mod32.actions.ts`, `GameViewportClient.tsx` | ✅ 실서버 완료 | `MOD-36 / QA-01` (`4d414d1e`) |
 | 연의 전법 | 「한실의 융성」 연의 전법 6종(최대 4종 장착 · 특성 포인트 8~12pt 분배 · 무료 초기화) & 야전/공성 실전 보너스 직결 | `cheonha-romance-tactics-policy.ts`, `cheonha-mod37.actions.ts`, `cheonha-progression-combat-bonus.ts`, `RomanceTacticsPanel.tsx` | ✅ 실서버 완료 | `MOD-37` (`deploy-20270102-037`) |
 | 시나리오 전투·행군 브리지 | MOD-34 계책(급행군·침략의 불길·절대 반격·질주) · MOD-35 요충지/부흥 · MOD-37 인덕 구휼을 실서버 행군 속도·공성/방어 배율·전투 후 예비병 회수 DB 반영까지 완전 직결 | `cheonha-live-scenario-modifiers.ts`, `command.use-cases.ts`, `world-session.use-cases.ts` | ✅ 실서버 완료 | `MOD-38` (`deploy-20270102-038`) |
+| 시즌 신규 전법 7종 | 시즌 메타 전법 7종(`검소한 소복`·`사생결의`·`자오의 묘책`·`권력의 상징`·`남방의 칼날`·`용맹한 약진`·`맹호의 걸음`) 카탈로그 등재(`35→42종`), 6대 특수 훅 실전 장착 & 도감/편성 UI 배지 직결 | `tactics-catalog.ts`, `cheonha-season-tactic-hooks.ts`, `TacticsCodexModal.tsx`, `GeneralTacticSlotsCard.tsx` | ✅ 실서버 완료 | `MOD-39` (`deploy-20270102-039`) |
 
 ---
 

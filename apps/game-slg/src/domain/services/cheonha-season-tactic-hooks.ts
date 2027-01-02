@@ -44,6 +44,20 @@ const HOOK_BADGE_KR: Readonly<Record<SeasonTacticHookId, string>> = {
   EVASION_COMBO_PURSUIT: "연타·피신추격 +7%",
 };
 
+/**
+ * MOD-39: 전법명 단일 입력 시 해당 전법이 발동하는 시즌 특수 훅 배지 목록 반환 (도감·편성 UI 직결)
+ */
+export function getSeasonHookBadgesForTacticName(tacticName: string): ReadonlyArray<string> {
+  if (!tacticName) return [];
+  const badges: string[] = [];
+  (Object.keys(HOOK_KEYWORDS) as SeasonTacticHookId[]).forEach((hookId) => {
+    if (HOOK_KEYWORDS[hookId].some((kw) => tacticName.includes(kw))) {
+      badges.push(HOOK_BADGE_KR[hookId]);
+    }
+  });
+  return badges;
+}
+
 function detectHooksForUnit(unit: BattleUnitInput): ReadonlyArray<SeasonTacticHookId> {
   const texts: string[] = [];
   for (const g of unit.generals) {

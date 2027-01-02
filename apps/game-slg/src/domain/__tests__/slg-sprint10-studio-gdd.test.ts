@@ -271,8 +271,8 @@ describe("Sprint 10-B: 4계층 AI 생태계 · 반학살/반허수아비 · 협�
 });
 
 describe("Sprint 10-C: PosMul 독자 35종 전법 · 상용 전법명 0건 가드 · 주인공 규칙 B", () => {
-  test("카탈로그 35종 완비 및 타 상용 게임 금지 전법명 5종이 0건이다", () => {
-    expect(TACTICS_CATALOG.length).toBe(35);
+  test("카탈로그 42종(기본 35 + MOD-39 시즌 7종) 완비 및 타 상용 게임 금지 전법명 5종이 0건이다", () => {
+    expect(TACTICS_CATALOG.length).toBe(42);
 
     const catalogNames = new Set(TACTICS_CATALOG.map((t) => t.name));
     for (const forbidden of FORBIDDEN_COMMERCIAL_TACTIC_NAMES) {

@@ -85,7 +85,8 @@
 | `deploy-20270102-035` | `4d414d1e` | **MOD-36 · QA-01** 2차 가이드 심화 감사 & 실서버 QA 보강: **`combat-v3` 시즌 전법 6대 훅 완전화**(전열 조건부 회복/방어 `FRONTLINE_SUSTAIN_GUARD` · 피신/연타/제어 추격 `EVASION_COMBO_PURSUIT`) 및 **실서버 권위 서버 열기치 산출(`computeAuthoritativeServerHeatScore`)** 적용(클라이언트 위변조 및 새로고침 리셋 원천 차단) |
 | `deploy-20270102-036` | `deployed` | **QA-02** 실서버 인게임 에러 감시 중복 카운트 해소 & 공성 수비군 출격/연참 수정: `qa-action-monitor.ts` 400ms 중복 집계 제거(`SERVER_ERR`+`TOAST_ERR` 이중 카운트 방지), `useSiegeBowlingArena.ts` 40×40 좌표 클램핑 23곳 → 120×120 수정 및 `triggerLiveCitySiegeClash` 신설, `GameViewportClient.tsx` 실서버 공성 전보 도착 시 성방군 출격·2~3연참·성벽 타격 연출 자동 직결 |
 | `deploy-20270102-037` | `deployed` | **MOD-37** 「한실의 융성」 연의 전법 6종(최대 4종 장착 · 특성 포인트 8~12pt 분배 · 무료 초기화) 실서버 DB 영속화(`buildings_json.romance_tactics`) 및 실전 전투(공격/방어/파성 공성 피해) 직결 (`cheonha-romance-tactics-policy.ts`, `cheonha-mod37.actions.ts`, `cheonha-progression-combat-bonus.ts`, `world-session.use-cases.ts`, `RomanceTacticsPanel.tsx`) |
-| `deploy-20270102-038` | `pending` | **MOD-38** 실서버 시나리오 계책(MOD-34 급행군·침략의 불길·절대 반격·질주) · 요충지/부흥(MOD-35) · 연의 구휼(MOD-37) 전투·행군 통합 브리지: `cheonha-live-scenario-modifiers.ts` 신설, `command.use-cases.ts`(행군 가속) 및 `world-session.use-cases.ts`(공성/방어 배율 · 전투 후 `reserve_troops` 부상병 DB 즉시 회수 · 전보 버프 요약) 완전 직결 |
+| `deploy-20270102-038` | `deployed` | **MOD-38** 실서버 시나리오 계책(MOD-34 급행군·침략의 불길·절대 반격·질주) · 요충지/부흥(MOD-35) · 연의 구휼(MOD-37) 전투·행군 통합 브리지: `cheonha-live-scenario-modifiers.ts` 신설, `command.use-cases.ts`(행군 가속) 및 `world-session.use-cases.ts`(공성/방어 배율 · 전투 후 `reserve_troops` 부상병 DB 즉시 회수 · 전보 버프 요약) 완전 직결 |
+| `deploy-20270102-039` | `pending` | **MOD-39** 시즌 신규 메타 전법 7종(`검소한 소복`·`사생결의`·`자오의 묘책`·`권력의 상징`·`남방의 칼날`·`용맹한 약진`·`맹호의 걸음`) `TACTICS_CATALOG` 등재(`35→42종`)로 6대 시즌 전투 훅 100% 실전 장착 개방 및 `TacticsCodexModal`·`GeneralTacticSlotsCard` `⚡ 시즌 훅` 배지 직결 |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 

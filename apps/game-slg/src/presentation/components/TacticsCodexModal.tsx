@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { BookOpen, Search, Sparkles, Swords, X } from "lucide-react";
 import type { PlayerGeneralEntity } from "@/domain/entities/game-models";
+import { getSeasonHookBadgesForTacticName } from "@/domain/services/cheonha-season-tactic-hooks";
 import {
   TACTIC_CATEGORY_META,
   TACTIC_SCALING_META,
@@ -211,6 +212,14 @@ export function TacticsCodexModal({
                 <span className="rounded-[2px] border border-[#536478] bg-[#1A222C] px-1.5 py-0.5 font-mono text-[10px] text-[#DCE6F0]">
                   발동 {selected.triggerRate}% · 계수 {selected.powerPct}%
                 </span>
+                {getSeasonHookBadgesForTacticName(selected.name).map((badge) => (
+                  <span
+                    key={badge}
+                    className="rounded-[2px] border border-amber-400/60 bg-amber-950/65 px-1.5 py-0.5 text-[10px] font-bold text-amber-200"
+                  >
+                    ⚡ 시즌 훅: {badge}
+                  </span>
+                ))}
               </div>
               <p className="text-xs leading-relaxed text-[#E4ECF4]">{selected.description}</p>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
