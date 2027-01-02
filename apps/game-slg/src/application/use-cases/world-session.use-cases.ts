@@ -48,6 +48,7 @@ import { resolveEffectiveServerSpeedMultiplier } from "@/domain/services/runtime
 import { addResourceRespectingCap } from "@/domain/services/resource-sync.service";
 import { selectNewPlayerSpawnCoord } from "@/domain/services/new-player-spawn-policy";
 import { getSeasonRoleCombatBonuses } from "@/domain/services/season-macro-policy";
+import { resolveSquadProgressionCombatBonus } from "@/domain/services/cheonha-progression-combat-bonus";
 import { simulateBattleWithV3 } from "@/domain/services/combat-v3-battle-adapter";
 import { calculateMarchMorale } from "@/domain/services/morale-and-wounded";
 import {
@@ -181,10 +182,15 @@ export class ResolvePendingEventsUseCase {
       const morale = calculateMarchMorale(dist, hasNearbyFort);
 
       const pgMap = new Map(pGenerals.map((pg) => [pg.id, pg]));
-      const squadGenerals = [squad.commanderPgId, squad.vice1PgId, squad.vice2PgId]
+      const rawSquadPlayerGenerals = [squad.commanderPgId, squad.vice1PgId, squad.vice2PgId]
         .map((id) => (id ? pgMap.get(id) : undefined))
-        .filter((pg): pg is PlayerGeneralEntity => Boolean(pg))
-        .map((pg) => ({
+        .filter((pg): pg is PlayerGeneralEntity => Boolean(pg));
+      const progressionBonus = resolveSquadProgressionCombatBonus({
+        player: atkPlayer ?? null,
+        squadId: squad.id,
+        generals: rawSquadPlayerGenerals,
+      });
+      const squadGenerals = progressionBonus.enrichedGenerals.map((pg) => ({
           level: pg.level,
           bonusMight: pg.bonusMight ?? 0,
           bonusIntellect: pg.bonusIntellect ?? 0,
@@ -329,8 +335,10 @@ export class ResolvePendingEventsUseCase {
             structMods.attackerWatchtowerMult *
             academyBonus.offenseMult *
             diplomacyAtkMult *
-            atkRoleBonuses.offenseMult,
-          attackerDefenseMult: academyBonus.defenseMult * atkRoleBonuses.defenseMult,
+            atkRoleBonuses.offenseMult *
+            progressionBonus.offenseMult,
+          attackerDefenseMult:
+            academyBonus.defenseMult * atkRoleBonuses.defenseMult * progressionBonus.defenseMult,
           attackerSiegeMult: allianceSiegeMult * atkRoleBonuses.siegeMult,
           attackerInitialTroops: Math.max(100, squad.troopsCount),
           attackerGenerals: squadGenerals,
@@ -351,8 +359,10 @@ export class ResolvePendingEventsUseCase {
               structMods.attackerWatchtowerMult *
               academyBonus.offenseMult *
               diplomacyAtkMult *
-              atkRoleBonuses.offenseMult,
-            externalDefenseMult: academyBonus.defenseMult * atkRoleBonuses.defenseMult,
+              atkRoleBonuses.offenseMult *
+              progressionBonus.offenseMult,
+            externalDefenseMult:
+              academyBonus.defenseMult * atkRoleBonuses.defenseMult * progressionBonus.defenseMult,
             externalSiegeMult: allianceSiegeMult * atkRoleBonuses.siegeMult,
             troops: Math.max(100, squad.troopsCount),
             generals: squadGenerals,
