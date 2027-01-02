@@ -318,6 +318,8 @@ export interface PlayerEntity {
   } | null;
   /** MOD-25: 낙양 4성문 공성 대영·전진 동맹 주둔지·성지 건물 DB 영속 상태 (buildings_json.luoyang_siege_ops) */
   readonly luoyangSiegeOps?: Readonly<Record<string, unknown>> | null;
+  /** MOD-26: S1 성지 15종 패업표 첫 점령 보상 수령 완료 ID 목록 (buildings_json.s1_city_first_capture_claimed) */
+  readonly s1CityFirstCaptureClaimed?: ReadonlyArray<string> | null;
 }
 
 export interface PlayerRelocationServerState {

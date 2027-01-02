@@ -265,6 +265,10 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).luoyang_siege_ops === "object" && (b as Record<string, unknown>).luoyang_siege_ops !== null
         ? ((b as Record<string, unknown>).luoyang_siege_ops as PlayerEntity["luoyangSiegeOps"])
         : null,
+    s1CityFirstCaptureClaimed:
+      b && Array.isArray((b as Record<string, unknown>).s1_city_first_capture_claimed)
+        ? ((b as Record<string, unknown>).s1_city_first_capture_claimed as ReadonlyArray<string>)
+        : null,
   };
 }
 

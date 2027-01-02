@@ -240,7 +240,15 @@ export function ChronicleAndBossModal({
                 })}
               </div>
 
-              {chronicleSubTab === "SIEGE_RULES" && <S1HegemonyAndSiegeBoard />}
+              {chronicleSubTab === "SIEGE_RULES" && (
+                <S1HegemonyAndSiegeBoard
+                  myPlayer={myPlayer}
+                  cities={cities}
+                  ownedTileCount={
+                    myPlayer ? tiles.filter((t) => t.ownerPlayerId === myPlayer.id).length : 0
+                  }
+                />
+              )}
               {chronicleSubTab === "META" && <S1MetaAndPioneeringPanel />}
 
               {chronicleSubTab === "CHAPTERS" && (
