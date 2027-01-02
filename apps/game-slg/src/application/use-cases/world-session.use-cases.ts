@@ -216,13 +216,18 @@ export class ResolvePendingEventsUseCase {
         attackerPlayerId: march.playerId,
         attackerAllianceId: atkPlayer?.allianceId ?? null,
       });
-      let allianceSiegeMult = 1.0;
+      let allianceSiegeMult = progressionBonus.siegeMult;
       let diplomacyAtkMult = 1.0;
       if (atkPlayer?.allianceId) {
         const allAlliances = await this.worldRepo.getAlliancesBySeason(seasonId);
         const atkAlliance = allAlliances.find((a) => a.id === atkPlayer.allianceId);
         if (tile.cityId) {
-          allianceSiegeMult = getAllianceTechBonuses(atkAlliance?.techLevels).siegeDamageMultiplier;
+          allianceSiegeMult = Number(
+            (
+              getAllianceTechBonuses(atkAlliance?.techLevels).siegeDamageMultiplier *
+              progressionBonus.siegeMult
+            ).toFixed(4)
+          );
         }
         if (tile.ownerAllianceId && atkAlliance?.diplomacy) {
           diplomacyAtkMult = getDiplomacyAttackMultiplier(atkAlliance.diplomacy[tile.ownerAllianceId]);

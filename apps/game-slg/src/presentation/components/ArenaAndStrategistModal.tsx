@@ -43,6 +43,7 @@ import { soundEngine } from "../assets/sound-engine";
 import { useSharedNowMs } from "../hooks/useSharedClock";
 import { AiStrategistPanel } from "./AiStrategistPanel";
 import { BattleWarReportView } from "./BattleWarReportView";
+import { RomanceTacticsPanel } from "./RomanceTacticsPanel";
 import { ScenarioStratagemsPanel } from "./ScenarioStratagemsPanel";
 import { YanwuArenaAndMeritShopPanel } from "./YanwuArenaAndMeritShopPanel";
 
@@ -354,6 +355,11 @@ export function ArenaAndStrategistModal({
                 allGenerals={allGenerals}
                 myGenerals={myGenerals}
                 onApplyDeckToArena={handleApplyStrategistDeck}
+              />
+              <RomanceTacticsPanel
+                player={player}
+                onNotify={onNotify}
+                onSnapshotUpdated={onSnapshotUpdated}
               />
               <ScenarioStratagemsPanel
                 player={player}

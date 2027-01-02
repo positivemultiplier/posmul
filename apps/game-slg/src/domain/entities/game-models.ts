@@ -334,6 +334,8 @@ export interface PlayerEntity {
   readonly scenarioStratagems?: Readonly<Record<string, unknown>> | null;
   /** MOD-35: 성지 연소·부흥 타임어택 & 중립 요충지/야외 전술 구조물 DB 영속 상태 (buildings_json.city_burn_and_structures) */
   readonly cityBurnAndStructures?: Readonly<Record<string, unknown>> | null;
+  /** MOD-37: 《한실의 융성》 연의 전법 6종(최대 4종 장착 · 특성 포인트 분배) DB 영속 상태 (buildings_json.romance_tactics) */
+  readonly romanceTactics?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface PlayerRelocationServerState {

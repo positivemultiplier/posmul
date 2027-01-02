@@ -1,17 +1,23 @@
 import type { PlayerEntity, PlayerGeneralEntity } from "../entities/game-models";
 import { evaluateAllocatedStatsBonus } from "./cheongyeol-combat-depth";
+import {
+  evaluateRomanceTacticsCombatBonus,
+  hydrateRomanceTacticsState,
+} from "./cheonha-romance-tactics-policy";
 
 /**
- * MOD-27: 《삼국지: 천하결전》 실서버 전투 4대 육성 보너스 합산 브리지
+ * MOD-27 + MOD-37: 《삼국지: 천하결전》 실서버 전투 육성·연의전법 보너스 합산 브리지
  * - MOD-16 (1~5홍성 돌파: 성당 피해 +2% / 피감 +2%)
  * - MOD-19 (군략대 활성 전략 카드: 공방 +4%)
  * - MOD-20 (S2 8대 고급 병종 진급 +6%/+5% · 병종 정통 +4%/+3%)
  * - MOD-23 (무장 자유 스탯 분배: 무력/지력/통솔/선공 실전 스탯 합산)
+ * - MOD-37 (한실의 융성 연의 전법 6종 중 4종 · 특성 포인트: 공격/방어/공성/회수 보너스 직결)
  */
 
 export interface SquadProgressionCombatBonus {
   readonly offenseMult: number;
   readonly defenseMult: number;
+  readonly siegeMult: number;
   readonly enrichedGenerals: ReadonlyArray<PlayerGeneralEntity>;
   readonly summaryBadges: ReadonlyArray<string>;
 }
@@ -26,6 +32,7 @@ export function resolveSquadProgressionCombatBonus(params: {
     return {
       offenseMult: 1,
       defenseMult: 1,
+      siegeMult: 1,
       enrichedGenerals: generals,
       summaryBadges: [],
     };
@@ -99,9 +106,24 @@ export function resolveSquadProgressionCombatBonus(params: {
     badges.push(`자유스탯 +${avgOff}%`);
   }
 
+  // 5. MOD-37: 《한실의 융성》 연의 전법 6종(최대 4종 장착 · 특성 포인트 분배) 실전 직결
+  let siegeBonusPct = 0;
+  if (player.romanceTactics) {
+    const rtBonus = evaluateRomanceTacticsCombatBonus(
+      hydrateRomanceTacticsState(player.romanceTactics)
+    );
+    if (rtBonus.activeCount > 0) {
+      offenseBonusPct += rtBonus.offenseBonusPct;
+      defenseBonusPct += rtBonus.defenseBonusPct;
+      siegeBonusPct += rtBonus.siegeDamageBonusPct;
+      badges.push(...rtBonus.summaryBadges);
+    }
+  }
+
   return {
-    offenseMult: Number((1 + Math.min(0.45, offenseBonusPct / 100)).toFixed(4)),
-    defenseMult: Number((1 + Math.min(0.4, defenseBonusPct / 100)).toFixed(4)),
+    offenseMult: Number((1 + Math.min(0.55, offenseBonusPct / 100)).toFixed(4)),
+    defenseMult: Number((1 + Math.min(0.5, defenseBonusPct / 100)).toFixed(4)),
+    siegeMult: Number((1 + Math.min(0.3, siegeBonusPct / 100)).toFixed(4)),
     enrichedGenerals,
     summaryBadges: badges,
   };
