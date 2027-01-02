@@ -76,6 +76,15 @@ import {
   foundAllianceNationAction,
   saveSwornBrotherhoodAction,
 } from "@/app/actions/cheonha-mod14.actions";
+import {
+  completeCityBurnCaptureAction,
+  declareCityBurnAction,
+  resolveTacticalStructureAction,
+} from "@/app/actions/cheonha-mod35.actions";
+import {
+  applyServerStateToTacticalStructures,
+  hydrateCityBurnAndStructuresState,
+} from "@/domain/services/cheonha-city-burn-and-structures-policy";
 import type { AllianceStratagemId } from "@/domain/services/operations-and-events-policy";
 import {
   computePersonalStratagemCharges,
@@ -942,14 +951,24 @@ export function GameViewportClient({
       setChargeBoostActive(mp.personalStratagems.chargeBoostActive);
     }
   }, [snapshot.myPlayer?.professionId, snapshot.myPlayer?.personalStratagems]);
-  const [tacticalStructures, setTacticalStructures] = useState<ReadonlyArray<TacticalStructureEntity>>(() =>
-    buildSurroundingTacticalStructures(
+  const [tacticalStructures, setTacticalStructures] = useState<ReadonlyArray<TacticalStructureEntity>>(() => {
+    const base = buildSurroundingTacticalStructures(
       initialSnapshot.myPlayer?.homeQ ?? CHEONHA_MY_HOME_COORD.q,
       initialSnapshot.myPlayer?.homeR ?? CHEONHA_MY_HOME_COORD.r,
       0,
       120
-    )
-  );
+    );
+    return applyServerStateToTacticalStructures(
+      base,
+      hydrateCityBurnAndStructuresState(initialSnapshot.myPlayer?.cityBurnAndStructures ?? null)
+    );
+  });
+  useEffect(() => {
+    const mp = snapshot.myPlayer;
+    if (!mp?.cityBurnAndStructures) return;
+    const state = hydrateCityBurnAndStructuresState(mp.cityBurnAndStructures);
+    setTacticalStructures((prev) => applyServerStateToTacticalStructures(prev, state));
+  }, [snapshot.myPlayer?.cityBurnAndStructures]);
   const [selectedStructure, setSelectedStructure] = useState<TacticalStructureEntity | null>(null);
   const [serverHeatScore, setServerHeatScore] = useState<number>(24_500_000);
   const [soloAiAutoActive, setSoloAiAutoActive] = useState<boolean>(true);
@@ -996,61 +1015,36 @@ export function GameViewportClient({
   const soloAiExpansionMarchesRef = useRef(soloAiExpansionMarches);
   soloAiExpansionMarchesRef.current = soloAiExpansionMarches;
 
-  const handleTacticalStructureAction = (structure: TacticalStructureEntity) => {
-    if (structure.kind === "KEYPOINT" && structure.owner !== "MINE") {
-      setTacticalStructures((prev) =>
-        prev.map((st) => (st.id === structure.id ? { ...st, owner: "MINE" } : st))
-      );
-      setSnapshot((prev) => {
-        if (!prev.myPlayer) return prev;
-        return {
-          ...prev,
-          myPlayer: {
-            ...prev.myPlayer,
-            resources: {
-              ...prev.myPlayer.resources,
-              food: prev.myPlayer.resources.food + structure.rewardAmount,
-              wood: prev.myPlayer.resources.wood + structure.rewardAmount,
-              iron: prev.myPlayer.resources.iron + structure.rewardAmount,
-              stone: prev.myPlayer.resources.stone + structure.rewardAmount,
-            },
-          },
-        };
-      });
-      setServerHeatScore((prev) => prev + 1_500_000);
-      setSelectedStructure(null);
-      soundEngine.playFanfare(false);
-      showToast(
-        "ok",
-        `🏯 ${structure.name} 점령 완료! 보급권 6칸(+15% 사기) 확장 · 4자원 +${structure.rewardAmount.toLocaleString()} · 서버 열기 +150만`
-      );
+  const handleTacticalStructureAction = async (structure: TacticalStructureEntity) => {
+    if (
+      structure.kind !== "KEYPOINT" &&
+      structure.kind !== "ARROW_TOWER" &&
+      structure.kind !== "CHEVAUX"
+    ) {
       return;
     }
-    if (structure.kind === "ARROW_TOWER" || structure.kind === "CHEVAUX") {
-      setTacticalStructures((prev) => prev.filter((st) => st.id !== structure.id));
-      setSnapshot((prev) => {
-        if (!prev.myPlayer) return prev;
-        return {
-          ...prev,
-          myPlayer: {
-            ...prev.myPlayer,
-            resources: {
-              ...prev.myPlayer.resources,
-              wood: prev.myPlayer.resources.wood + structure.rewardAmount,
-              iron: prev.myPlayer.resources.iron + structure.rewardAmount,
-              stone: prev.myPlayer.resources.stone + structure.rewardAmount,
-            },
-          },
-        };
-      });
-      setServerHeatScore((prev) => prev + 1_000_000);
-      setSelectedStructure(null);
-      soundEngine.playWarDrum();
-      showToast(
-        "ok",
-        `💥 ${structure.name} 철거 완료! 전리품 목재·철광·석재 +${structure.rewardAmount.toLocaleString()} · 서버 열기 +100만`
-      );
+    if (structure.kind === "KEYPOINT" && structure.owner === "MINE") return;
+
+    const res = await resolveTacticalStructureAction({
+      structureId: structure.id,
+      kind: structure.kind,
+      name: structure.name,
+      rewardAmount: structure.rewardAmount,
+    });
+    if (!res.ok) {
+      showToast("err", res.error);
+      return;
     }
+    setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+    setTacticalStructures((prev) => applyServerStateToTacticalStructures(prev, res.data.state));
+    setServerHeatScore((prev) => prev + res.data.heatDelta);
+    setSelectedStructure(null);
+    if (structure.kind === "KEYPOINT") {
+      soundEngine.playFanfare(false);
+    } else {
+      soundEngine.playWarDrum();
+    }
+    showToast("ok", res.data.note);
   };
 
   const handleExpandSoloEnemyTerritory = useCallback(
@@ -4865,6 +4859,24 @@ export function GameViewportClient({
           mySquads={snapshot.mySquads}
           isPending={isDispatchingMarch}
           citySiegeCamps={worldSiegeCamps.filter((c) => c.cityId === selectedCity.id)}
+          onDeclareCityBurn={async (cityId, cityName) => {
+            const res = await declareCityBurnAction({ cityId, cityName });
+            if (!res.ok) {
+              showToast("err", res.error);
+              return;
+            }
+            setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+            showToast("ok", res.data.note);
+          }}
+          onCompleteCityBurn={async (cityId, cityName) => {
+            const res = await completeCityBurnCaptureAction({ cityId, cityName });
+            if (!res.ok) {
+              showToast("err", res.error);
+              return;
+            }
+            setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+            showToast("ok", res.data.note);
+          }}
           onFocusSiegeCamp={(q, r) => {
             setSelectedCoord({ q, r });
             setFocusCoord({ q, r, nonce: Date.now() });

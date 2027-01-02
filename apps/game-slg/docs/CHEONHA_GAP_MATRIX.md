@@ -5,7 +5,7 @@
 
 ---
 
-## 1. 실서버 완료 모듈 현황 (`MOD-01 ~ MOD-34`)
+## 1. 실서버 완료 모듈 현황 (`MOD-01 ~ MOD-35`)
 
 | 영역 | 시스템 / 공식 가이드 항목 | 우리 소스 (도메인 · 액션 · UI) | 상태 | 비고 / 커밋 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -29,8 +29,9 @@
 | 3일천하 전쟁 | 관료 보급·공병 · 핵심성 공성 · 공익 기부 약정 원장 | `cheonha-season-3day-ops-policy.ts`, `cheonha-mod30.actions.ts`, `GameViewportClient.tsx` | ✅ 실서버 완료 | `MOD-30` (`e38f69f2`) |
 | 1일 연무전 | 블라인드 덱 · 3분 예측 · Bo3 전적 & 일일 보상 | `cheonha-daily-arena-policy.ts`, `cheonha-mod31.actions.ts`, `ArenaAndStrategistModal.tsx` | ✅ 실서버 완료 | `MOD-31` (`4decf7f4`) |
 | 서버 열기치 | 「천하의 명성」 5단계(2,000만~1억) 보상 실서버 수령 | `cheonha-server-heat-reward-policy.ts`, `cheonha-mod32.actions.ts`, `ServerHeatAndStructureModal.tsx` | ✅ 실서버 완료 | `MOD-32` (`4decf7f4`) |
-| 시즌 전법 훅 | 누적 피해 트리거 · 출혈 스택 결산 · 속성 탈취 · 지연 폭딜 4대 훅 | `cheonha-season-tactic-hooks.ts`, `combat-v3-battle-adapter.ts` | ✅ 실서버 완료 | `MOD-33` (`deploy-20270102-033`) |
-| 시나리오 계책 | 경기 전용 동맹 계책 5종 & 난세의 봉화 개인 능력 4종 | `cheonha-scenario-stratagems-policy.ts`, `cheonha-mod34.actions.ts`, `ScenarioStratagemsPanel.tsx` | ✅ 실서버 완료 | `MOD-34` (`deploy-20270102-033`) |
+| 시즌 전법 훅 | 누적 피해 트리거 · 출혈 스택 결산 · 속성 탈취 · 지연 폭딜 4대 훅 | `cheonha-season-tactic-hooks.ts`, `combat-v3-battle-adapter.ts` | ✅ 실서버 완료 | `MOD-33` (`8de5899f`) |
+| 시나리오 계책 | 경기 전용 동맹 계책 5종 & 난세의 봉화 개인 능력 4종 | `cheonha-scenario-stratagems-policy.ts`, `cheonha-mod34.actions.ts`, `ScenarioStratagemsPanel.tsx` | ✅ 실서버 완료 | `MOD-34` (`8de5899f`) |
+| 성지 연소/요충지 | 성지 연소·폐허 30분 타임어택 (`[부흥의 시작]`) & 중립 요충지/화살탑/거마 실서버 영속화 | `cheonha-city-burn-and-structures-policy.ts`, `cheonha-mod35.actions.ts`, `NpcCityInspectorOverlay.tsx`, `GameViewportClient.tsx` | ✅ 실서버 완료 | `MOD-35` (`deploy-20270102-034`) |
 
 ---
 
@@ -40,5 +41,4 @@
 
 | 우선순위 | 예정 ID | 영역 | 기능 / 공식 가이드 항목 | 코드 근거 (현재 파일·라인) | 상태 | 구현 목표 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1순위** | **MOD-35** | `[시나리오/전장]` | **성지 연소·폐허 타임어택 (`[부흥의 시작]`) & 중립 요충지 실서버 DB 연동** | `battlefield-structures.ts:195-233` (도메인만 존재, `src/app/actions/` 실서버 DB 영속화 미연결) | 🟡 미연결 | 성지 연소/부흥 상태 실서버 DB 저장 + 인스펙터 연결 |
-| **정리** | **CLEAN-01** | `[데드코드]` | 미사용 레거시 `BingfaResearchPanel.tsx` (`localStorage` 잔재, import 0건) | `src/presentation/components/BingfaResearchPanel.tsx` | 🧹 데드코드 | MOD-08 `GeneralBingfaSection.tsx`로 완전 대체됨 → 삭제 대상 |
+| **완료** | **ALL CLEAR** | `[감사완료]` | `CHEONHA_BENCHMARK_DEV_SPEC.md` 및 공식 가이드 핵심 시스템 1차 전수 구현·실서버 DB 영속화 완료 (`MOD-01 ~ MOD-35`, `CLEAN-01` 레거시 제거 완료) | `apps/game-slg/src/` 전수 대조 완료 | ✅ 완료 | 신규 공식 가이드 업데이트·시즌 확장 시 2차 감사 후 `MOD-36+` 등록 |

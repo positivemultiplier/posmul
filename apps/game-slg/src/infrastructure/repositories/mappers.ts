@@ -293,6 +293,10 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).scenario_stratagems === "object" && (b as Record<string, unknown>).scenario_stratagems !== null
         ? ((b as Record<string, unknown>).scenario_stratagems as PlayerEntity["scenarioStratagems"])
         : null,
+    cityBurnAndStructures:
+      b && typeof (b as Record<string, unknown>).city_burn_and_structures === "object" && (b as Record<string, unknown>).city_burn_and_structures !== null
+        ? ((b as Record<string, unknown>).city_burn_and_structures as PlayerEntity["cityBurnAndStructures"])
+        : null,
   };
 }
 

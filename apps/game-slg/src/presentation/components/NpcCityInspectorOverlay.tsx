@@ -40,6 +40,10 @@ import {
   getSiegeDamageMultiplierForTroopType,
 } from "@/domain/services/castle-assault-policy";
 import { evaluateNightBattleProtection } from "@/domain/services/cheongyeol-combat-depth";
+import {
+  getCityBurnStatusFromServerState,
+  hydrateCityBurnAndStructuresState,
+} from "@/domain/services/cheonha-city-burn-and-structures-policy";
 import { getSeasonRoleCombatBonuses } from "@/domain/services/season-macro-policy";
 import { getCityFootprintRadius } from "@/domain/services/map-footprint-policy";
 import { SIEGE_DAY2_SINK_COSTS } from "@/domain/services/player-loop-config";
@@ -76,6 +80,8 @@ interface NpcCityInspectorOverlayProps {
   readonly onOpenEntrust: () => void;
   readonly onOpenRallyModal: () => void;
   readonly onOpenCityRelocation?: () => void;
+  readonly onDeclareCityBurn?: (cityId: string, cityName: string) => void;
+  readonly onCompleteCityBurn?: (cityId: string, cityName: string) => void;
   readonly onOpenCityBattleReport?: (reportId: string) => void;
   readonly onToggleBookmark?: (
     current: ReadonlyArray<MapBookmark>,
@@ -108,6 +114,8 @@ export function NpcCityInspectorOverlay({
   myPlayer,
   mySquads,
   isPending,
+  onDeclareCityBurn,
+  onCompleteCityBurn,
   citySiegeCamps = [],
   onFocusSiegeCamp,
   onOpenCityDispatchDock,
@@ -169,6 +177,14 @@ export function NpcCityInspectorOverlay({
     [activeMarches, city.centerQ, city.centerR]
   );
   const cityDonationInfo = useMemo(() => resolveCityDonationInfo(city), [city]);
+  const cityBurnStatus = useMemo(() => {
+    const burnState = hydrateCityBurnAndStructuresState(myPlayer?.cityBurnAndStructures ?? null);
+    return getCityBurnStatusFromServerState({
+      state: burnState,
+      cityId: city.id,
+      nowMs: Date.now(),
+    });
+  }, [myPlayer?.cityBurnAndStructures, city.id]);
 
   const squadOriginQ = activeSquad?.currentQ ?? myPlayer?.homeQ ?? city.centerQ;
   const squadOriginR = activeSquad?.currentR ?? myPlayer?.homeR ?? city.centerR;
@@ -227,12 +243,51 @@ export function NpcCityInspectorOverlay({
     <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-[29] flex flex-col items-center justify-end gap-2 px-3 pb-1 md:pr-44">
       {/* 천하결전 성 클릭 상단 중앙 배너 + 원형 [성지] 버튼 */}
       <div className="pointer-events-auto flex items-center gap-3">
-        <div className="flex items-center gap-2 rounded-[3px] border border-[#D4AF37]/75 bg-gradient-to-r from-[#1A212B]/95 via-[#283242]/98 to-[#1A212B]/95 px-6 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.75)]">
+        <div className="flex flex-wrap items-center gap-2 rounded-[3px] border border-[#D4AF37]/75 bg-gradient-to-r from-[#1A212B]/95 via-[#283242]/98 to-[#1A212B]/95 px-5 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.75)]">
           <span className="font-mono text-xs font-black text-amber-300">{profile.level}</span>
           <span className="text-sm font-black tracking-wide text-[#FFF3D1]">{city.name}</span>
           <span className="rounded border border-sky-400/50 bg-sky-950/75 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
             {profile.gradeLabel}
           </span>
+          <span
+            className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+              cityBurnStatus.phase === "REVIVED"
+                ? "border-emerald-400/60 bg-emerald-950/80 text-emerald-200"
+                : cityBurnStatus.phase === "BURNING"
+                  ? "border-orange-400/70 bg-orange-950/80 text-orange-200"
+                  : cityBurnStatus.phase === "RUINED"
+                    ? "border-rose-400/60 bg-rose-950/80 text-rose-200"
+                    : "border-slate-500/50 bg-slate-900/70 text-slate-300"
+            }`}
+          >
+            {cityBurnStatus.badgeLabel}
+          </span>
+          {cityBurnStatus.phase === "IDLE" && onDeclareCityBurn && (
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => {
+                soundEngine.playClick();
+                onDeclareCityBurn(city.id, city.name);
+              }}
+              className="rounded border border-orange-400/70 bg-orange-900/80 px-2 py-0.5 text-[10px] font-black text-orange-100 hover:bg-orange-800 disabled:opacity-50"
+            >
+              🔥 연소 선전포고
+            </button>
+          )}
+          {cityBurnStatus.phase === "BURNING" && onCompleteCityBurn && (
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => {
+                soundEngine.playClick();
+                onCompleteCityBurn(city.id, city.name);
+              }}
+              className="rounded border border-emerald-400/70 bg-emerald-800/85 px-2 py-0.5 text-[10px] font-black text-emerald-100 hover:bg-emerald-700 disabled:opacity-50"
+            >
+              ✨ 부흥 확정
+            </button>
+          )}
         </div>
         {onOpenCityRelocation && (
           <button

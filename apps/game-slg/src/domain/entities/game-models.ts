@@ -332,6 +332,8 @@ export interface PlayerEntity {
   readonly serverHeatClaimedTiers?: ReadonlyArray<number> | null;
   /** MOD-34: 시나리오 경기 동맹 계책 5종 & 난세의 봉화 개인 능력 4종 DB 영속 상태 (buildings_json.scenario_stratagems) */
   readonly scenarioStratagems?: Readonly<Record<string, unknown>> | null;
+  /** MOD-35: 성지 연소·부흥 타임어택 & 중립 요충지/야외 전술 구조물 DB 영속 상태 (buildings_json.city_burn_and_structures) */
+  readonly cityBurnAndStructures?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface PlayerRelocationServerState {
