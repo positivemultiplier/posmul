@@ -2,6 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Castle, Clock, Compass, Flame, Flag, RotateCcw, ShieldAlert, Swords, X } from "lucide-react";
+import {
+  cancelScheduledTileSiegeAction,
+  saveScheduledTileSiegeAction,
+} from "@/app/actions/cheonha-mod24.actions";
+import { hydrateScheduledTileSieges } from "@/domain/services/cheonha-qol-persistence-policy";
 import type {
   BattleReportEntity,
   BookmarkKind,
@@ -266,18 +271,12 @@ export function TileInspectorSheet({
   // 삼국지: 천하결전 2단계 슬림 퀵메뉴 (기본 QUICK 1줄 버튼 → 출진/도로/축성 클릭 시 상세 패널 펼침)
   const [actionPanel, setActionPanel] = useState<"QUICK" | "DISPATCH" | "ROAD" | "FORTIFY">("QUICK");
   const [showGarrisonInfo, setShowGarrisonInfo] = useState(false);
-  // 천하결전식 예약 공성 (로컬 스토리지 유지 + 카운트다운 00:00 시 자동 출진)
+  // MOD-24: 천하결전식 예약 공성 (실서버 DB 영속화 + 카운트다운 00:00 시 자동 출진)
   const [siegePickerOpen, setSiegePickerOpen] = useState(false);
   const [siegeDelaySec, setSiegeDelaySec] = useState<number>(180);
-  const [scheduledSieges, setScheduledSieges] = useState<Record<string, ScheduledSiegeReservation>>(() => {
-    if (typeof window === "undefined") return {};
-    try {
-      const raw = window.localStorage.getItem("posmul_slg_scheduled_siege_v1");
-      return raw ? (JSON.parse(raw) as Record<string, ScheduledSiegeReservation>) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [scheduledSieges, setScheduledSieges] = useState<Record<string, ScheduledSiegeReservation>>(() => ({
+    ...hydrateScheduledTileSieges(myPlayer?.scheduledTileSieges ?? null),
+  }));
 
   useEffect(() => {
     setActionPanel("QUICK");
@@ -285,15 +284,6 @@ export function TileInspectorSheet({
     setSiegePickerOpen(false);
     setSelectedSquadId(recommendedSquadId);
   }, [tile.q, tile.r, recommendedSquadId]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem("posmul_slg_scheduled_siege_v1", JSON.stringify(scheduledSieges));
-    } catch {
-      // 스토리지 용량 무시
-    }
-  }, [scheduledSieges]);
 
   const activeSquad =
     dispatchableSquads.find((s) => s.id === selectedSquadId) ??
@@ -593,6 +583,7 @@ export function TileInspectorSheet({
       delete next[siegeTileKey];
       return next;
     });
+    void cancelScheduledTileSiegeAction({ tileKey: siegeTileKey });
     soundEngine.playRallyHorn();
     onDispatchMarch(due.squadId, due.targetQ, due.targetR, due.autoReturn, due.onRoad, {
       distanceTiles: due.distanceTiles,
@@ -625,6 +616,7 @@ export function TileInspectorSheet({
     soundEngine.playRallyHorn();
     setScheduledSieges((prev) => ({ ...prev, [siegeTileKey]: res }));
     setSiegePickerOpen(false);
+    void saveScheduledTileSiegeAction({ tileKey: siegeTileKey, reservation: res });
   };
 
   const handleCancelScheduledSiege = () => {
@@ -634,6 +626,7 @@ export function TileInspectorSheet({
       delete next[siegeTileKey];
       return next;
     });
+    void cancelScheduledTileSiegeAction({ tileKey: siegeTileKey });
   };
 
   return (

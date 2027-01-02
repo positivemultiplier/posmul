@@ -290,6 +290,32 @@ export interface PlayerEntity {
       }
     >
   > | null;
+  /** MOD-24: 타일별 예약 공성 타이머 DB 영속 상태 (buildings_json.scheduled_tile_sieges) */
+  readonly scheduledTileSieges?: Readonly<
+    Record<
+      string,
+      {
+        readonly id: string;
+        readonly targetQ: number;
+        readonly targetR: number;
+        readonly targetLabel: string;
+        readonly squadId: string;
+        readonly squadName: string;
+        readonly launchAtMs: number;
+        readonly autoReturn: boolean;
+        readonly onRoad: boolean;
+        readonly distanceTiles: number;
+        readonly routeLabel: string;
+        readonly requiredStamina: number;
+      }
+    >
+  > | null;
+  /** MOD-24: 모집 주점 자동 분해/중복 승급 설정 DB 영속 상태 (buildings_json.gacha_recruit_settings) */
+  readonly gachaRecruitSettings?: {
+    readonly autoDismantle3Star: boolean;
+    readonly autoDismantle4Star: boolean;
+    readonly autoPromoteDuplicates: boolean;
+  } | null;
 }
 
 export interface PlayerRelocationServerState {

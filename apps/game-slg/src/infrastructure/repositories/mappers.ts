@@ -253,6 +253,14 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && typeof (b as Record<string, unknown>).general_stat_alloc_by_pg === "object" && (b as Record<string, unknown>).general_stat_alloc_by_pg !== null
         ? ((b as Record<string, unknown>).general_stat_alloc_by_pg as PlayerEntity["generalStatAllocByPg"])
         : null,
+    scheduledTileSieges:
+      b && typeof (b as Record<string, unknown>).scheduled_tile_sieges === "object" && (b as Record<string, unknown>).scheduled_tile_sieges !== null
+        ? ((b as Record<string, unknown>).scheduled_tile_sieges as PlayerEntity["scheduledTileSieges"])
+        : null,
+    gachaRecruitSettings:
+      b && typeof (b as Record<string, unknown>).gacha_recruit_settings === "object" && (b as Record<string, unknown>).gacha_recruit_settings !== null
+        ? ((b as Record<string, unknown>).gacha_recruit_settings as PlayerEntity["gachaRecruitSettings"])
+        : null,
   };
 }
 

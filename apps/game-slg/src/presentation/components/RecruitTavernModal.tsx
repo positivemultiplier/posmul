@@ -20,8 +20,10 @@ import {
   Wand2,
   X,
 } from "lucide-react";
+import { saveGachaRecruitSettingsAction } from "@/app/actions/cheonha-mod24.actions";
 import type { GachaPullResponseDto } from "@/application/use-cases/progression.use-cases";
 import type { GeneralEntity, PlayerEntity, PlayerGeneralEntity, SeasonConfig } from "@/domain/entities/game-models";
+import { hydrateGachaRecruitSettings } from "@/domain/services/cheonha-qol-persistence-policy";
 import type { ChronicleEvaluation } from "@/domain/services/chronicle-and-boss";
 import {
   GACHA_BANNERS,
@@ -34,10 +36,7 @@ import {
   type GachaBannerId,
   type GachaRollCount,
 } from "@/domain/services/gacha-policy";
-import {
-  DEFAULT_GACHA_RECRUIT_SETTINGS,
-  type GachaRecruitSettings,
-} from "@/domain/services/gacha-reveal-choreography";
+import type { GachaRecruitSettings } from "@/domain/services/gacha-reveal-choreography";
 import { resolveStorageCapBreakdown } from "@/domain/services/castle-buildings-policy";
 import { getFreeSummonCooldownSeconds } from "@/domain/services/quest-policy";
 import { computeSyncedResources } from "@/domain/services/resource-sync.service";
@@ -91,21 +90,9 @@ export function RecruitTavernModal({
   const [fastMode, setFastMode] = useState(false);
   const [multiMode, setMultiMode] = useState<5 | 20>(20);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [recruitSettings, setRecruitSettings] = useState<GachaRecruitSettings>(() => {
-    if (typeof window === "undefined") return DEFAULT_GACHA_RECRUIT_SETTINGS;
-    try {
-      const raw = window.localStorage.getItem("posmul_slg_gacha_recruit_settings_v1");
-      if (!raw) return DEFAULT_GACHA_RECRUIT_SETTINGS;
-      const parsed = JSON.parse(raw) as Partial<GachaRecruitSettings>;
-      return {
-        autoDismantle3Star: Boolean(parsed.autoDismantle3Star),
-        autoDismantle4Star: Boolean(parsed.autoDismantle4Star),
-        autoPromoteDuplicates: parsed.autoPromoteDuplicates ?? true,
-      };
-    } catch {
-      return DEFAULT_GACHA_RECRUIT_SETTINGS;
-    }
-  });
+  const [recruitSettings, setRecruitSettings] = useState<GachaRecruitSettings>(() =>
+    hydrateGachaRecruitSettings(player.gachaRecruitSettings ?? null)
+  );
   const [simPull, setSimPull] = useState<GachaPullResponseDto | null>(null);
   const [simRolls, setSimRolls] = useState<5 | 20>(5);
   const [showcaseIdx, setShowcaseIdx] = useState(0);
@@ -209,11 +196,7 @@ export function RecruitTavernModal({
   const updateRecruitSettings = (patch: Partial<GachaRecruitSettings>) => {
     setRecruitSettings((prev) => {
       const next = { ...prev, ...patch };
-      try {
-        window.localStorage.setItem("posmul_slg_gacha_recruit_settings_v1", JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
-      }
+      void saveGachaRecruitSettingsAction(next);
       return next;
     });
   };
