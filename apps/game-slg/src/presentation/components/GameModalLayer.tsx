@@ -49,6 +49,7 @@ import type { DefeatBrandSkinId, KillStreakSkinId } from "@/domain/services/sieg
 import type { FormationType } from "@/domain/services/synergy-and-formation";
 import type { BuildingKey } from "@/domain/value-objects/resource-bundle";
 import type { TroopType } from "@/domain/value-objects/troop-type";
+import type { PlayerCosmeticsLoadout } from "@/domain/services/cosmetics-catalog";
 import type { AppearanceModalTab } from "./AppearanceModal";
 import type { JoinSeasonFormPayload } from "./AuthOnboardingModal";
 import type { ChronicleModalTab, CreateRallyInput } from "./ChronicleAndBossModal";
@@ -276,6 +277,8 @@ interface GameModalLayerProps {
   readonly myLoopRoadBuiltCount?: number;
   readonly myLoopConvoyCompleted?: boolean;
   readonly appearanceDefaultTab?: AppearanceModalTab;
+  readonly cosmeticsLoadout?: PlayerCosmeticsLoadout;
+  readonly onSaveCosmeticsLoadout?: (next: PlayerCosmeticsLoadout) => void;
   readonly activeKillStreakSkin?: KillStreakSkinId;
   readonly activeDefeatBrandSkin?: DefeatBrandSkinId;
   readonly onSelectKillStreakSkin?: (id: KillStreakSkinId) => void;
@@ -401,6 +404,8 @@ export function GameModalLayer({
   myLoopRoadBuiltCount = 0,
   myLoopConvoyCompleted = false,
   appearanceDefaultTab = "SUBSCRIPTION",
+  cosmeticsLoadout,
+  onSaveCosmeticsLoadout,
   activeKillStreakSkin = "DEFAULT_FLAME",
   activeDefeatBrandSkin = "FLAME_BRAND",
   onSelectKillStreakSkin,
@@ -791,6 +796,8 @@ export function GameModalLayer({
         <AppearanceModal
           nickname={snapshot.myPlayer?.nickname ?? "중원 군주"}
           initialTab={appearanceDefaultTab}
+          initialCosmeticsLoadout={cosmeticsLoadout}
+          onSaveCosmeticsLoadout={onSaveCosmeticsLoadout}
           activeKillStreakSkin={activeKillStreakSkin}
           activeDefeatBrandSkin={activeDefeatBrandSkin}
           onSelectKillStreakSkin={onSelectKillStreakSkin}

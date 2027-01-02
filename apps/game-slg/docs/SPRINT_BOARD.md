@@ -76,7 +76,8 @@
 | `deploy-20270102-025` | `2f803911` | **MOD-24** 모듈 문서(`MOD-24`, `INDEX.md`) 및 실서버 DB 영속화 완결: **타일별 예약 공성 타이머(최대 10건)**(`saveScheduledTileSiegeAction`, `cancelScheduledTileSiegeAction`) & **모집 주점 3★/4★ 자동 분해·중복 승급 설정**(`saveGachaRecruitSettingsAction`) `localStorage` 제거 → Supabase `buildings_json.(scheduled_tile_sieges, gacha_recruit_settings)` 영속화 |
 | `deploy-20270102-026` | `a4c92503` | **MOD-25** 모듈 문서(`MOD-25`, `INDEX.md`) 및 실서버 DB 영속화 완결: **낙양 4성문 공성 대영 · 전진 동맹 주둔지 · 성지 건물**(`saveLuoyangSiegeOpsAction`) `localStorage` 제거 + 정철 실서버 차감 → Supabase `buildings_json.luoyang_siege_ops` 영속화 (`CheongyeolSiegeCampModal.tsx`, `GameViewportClient.tsx`) |
 | `deploy-20270102-027` | `6f44718a` | **MOD-26** 모듈 문서(`MOD-26`, `INDEX.md`) 및 실서버 DB 영속화 완결: **S1 성지 15종 패업표 실서버 결산 & 첫 점령 보상 수령**(`claimS1CityFirstCaptureRewardAction`) 하드코딩 기본값 제거 → 실시간 점령 현황·황금/전법점/전공 멱등 실지급 (`buildings_json.s1_city_first_capture_claimed`, `S1HegemonyAndSiegeBoard.tsx`) |
-| `deploy-20270102-028` | `pending` | **MOD-27** 모듈 문서(`MOD-27`, `INDEX.md`) 및 실서버 전투 엔진 브리지 완결: **4대 육성 보너스(MOD-16 홍성 · MOD-19 군략대 · MOD-20 고급병종/정통 · MOD-23 자유스탯) 실전 전투 직결**(`resolveSquadProgressionCombatBonus` → `world-session.use-cases.ts` 공성/야전 양쪽 반영) |
+| `deploy-20270102-029` | `07a4ac53` | **MOD-27** 모듈 문서(`MOD-27`, `INDEX.md`) 및 실서버 전투 엔진 브리지 완결: **4대 육성 보너스(MOD-16 홍성 · MOD-19 군략대 · MOD-20 고급병종/정통 · MOD-23 자유스탯) 실전 전투 직결**(`resolveSquadProgressionCombatBonus` → `world-session.use-cases.ts` 공성/야전 양쪽 반영) |
+| `deploy-20270102-030` | `pending` | **MOD-28 · MOD-29** 잔여 클라이언트 목/localStorage 실서버 DB 전환 완결: **외형(치장) 로드아웃**(`saveCosmeticsLoadoutAction`, `buildings_json.cosmetics_loadout`) 및 **3라인 산맥 전장 버프성·5연맹 배치·적 라인 정찰**(`executeThreeLaneOpsAction`, `buildings_json.three_lane_ops`) 실서버 영속화 |
 
 ## 3. 다음 자율 스프린트 백로그 (우선순위순)
 

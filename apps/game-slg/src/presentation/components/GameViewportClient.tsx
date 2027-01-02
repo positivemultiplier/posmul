@@ -116,15 +116,13 @@ import {
   type OfficerLogisticsStatus,
 } from "@/domain/services/alliance-role-merc.service";
 import type { BuffCityOption, BuffCityState, FactionSide, LaneId } from "@/domain/services/arena-tournament.service";
+import { executeThreeLaneOpsAction } from "@/app/actions/cheonha-mod29.actions";
 import {
-  assignFlexAllianceLane,
-  BUFF_CITY_SPECS,
-  captureBuffCity,
-  createInitialBuffCityStates,
-  createInitialFactionDeployments,
-  LANE_LABELS,
-  scoutEnemyLaneDeployments,
-  selectBuffCityOption,
+  applyThreeLaneOpsMutation,
+  hydrateThreeLaneOpsState,
+  type ThreeLaneOpsMutationInput,
+} from "@/domain/services/cheonha-three-lane-ops-policy";
+import {
   summarizeActiveFactionBuffs,
   type ManagedAllianceDeployment,
 } from "@/domain/services/faction-lane-buff.service";
@@ -357,6 +355,8 @@ import {
   findSmartResourceTile,
   type SmartResourcePreference,
 } from "@/domain/services/cheongyeol-qol-depth";
+import { saveCosmeticsLoadoutAction } from "@/app/actions/cheonha-mod28.actions";
+import { hydrateServerCosmeticsLoadout } from "@/domain/services/cheonha-cosmetics-persistence-policy";
 import {
   COSMETICS_CHANGE_EVENT,
   createDefaultCosmeticsLoadout,
@@ -504,20 +504,22 @@ export function GameViewportClient({
   const [arenaModalTab, setArenaModalTab] = useState<"ARENA" | "STRATEGIST" | null>(null);
   const [threeLaneModalTab, setThreeLaneModalTab] = useState<ThreeLaneCommandTab | null>(null);
   const threeLaneCities = useMemo(() => createMountain3LaneCities(DEFAULT_3LANE_CONFIG), []);
-  const [threeLaneCityOwners, setThreeLaneCityOwners] = useState<Record<string, FactionSide | null>>(() => {
-    const map: Record<string, FactionSide | null> = {};
-    for (const c of createMountain3LaneCities(DEFAULT_3LANE_CONFIG)) {
-      map[c.id] = c.initialOwnerSide;
-    }
-    return map;
-  });
-  const [buffCityStates, setBuffCityStates] = useState<ReadonlyArray<BuffCityState>>(() =>
-    createInitialBuffCityStates(createMountain3LaneCities(DEFAULT_3LANE_CONFIG))
+  const initialThreeLaneOps = useMemo(
+    () => hydrateThreeLaneOpsState(initialSnapshot.myPlayer?.threeLaneOps),
+    [initialSnapshot.myPlayer?.threeLaneOps]
   );
-  const [factionDeployments, setFactionDeployments] = useState<ReadonlyArray<ManagedAllianceDeployment>>(() =>
-    createInitialFactionDeployments()
+  const [threeLaneCityOwners, setThreeLaneCityOwners] = useState<Record<string, FactionSide | null>>(() => ({
+    ...initialThreeLaneOps.cityOwners,
+  }));
+  const [buffCityStates, setBuffCityStates] = useState<ReadonlyArray<BuffCityState>>(
+    () => initialThreeLaneOps.buffCityStates
   );
-  const [scoutedEnemyLanes, setScoutedEnemyLanes] = useState<ReadonlySet<LaneId>>(() => new Set());
+  const [factionDeployments, setFactionDeployments] = useState<ReadonlyArray<ManagedAllianceDeployment>>(
+    () => initialThreeLaneOps.deployments
+  );
+  const [scoutedEnemyLanes, setScoutedEnemyLanes] = useState<ReadonlySet<LaneId>>(
+    () => new Set(initialThreeLaneOps.scoutedEnemyLanes)
+  );
   const [selectedBuffCityId, setSelectedBuffCityId] = useState<string | null>(null);
   // Phase C: 72시간 3일천하 타임라인 · 구단/용병 역할 · 관료 보급/공병 · 핵심성 공성 & 기부 원장
   const [season3DayWarTab, setSeason3DayWarTab] = useState<Season3DayWarTab | null>(null);
@@ -2450,14 +2452,79 @@ export function GameViewportClient({
   }, []);
 
   const [cosmeticsLoadout, setCosmeticsLoadout] = useState<PlayerCosmeticsLoadout>(() =>
-    createDefaultCosmeticsLoadout()
+    initialSnapshot.myPlayer?.cosmeticsLoadout
+      ? hydrateServerCosmeticsLoadout(initialSnapshot.myPlayer.cosmeticsLoadout)
+      : createDefaultCosmeticsLoadout()
   );
   useEffect(() => {
-    setCosmeticsLoadout(loadCosmeticsLoadoutFromStorage());
+    if (snapshot.myPlayer?.cosmeticsLoadout) {
+      setCosmeticsLoadout(hydrateServerCosmeticsLoadout(snapshot.myPlayer.cosmeticsLoadout));
+    } else {
+      setCosmeticsLoadout(loadCosmeticsLoadoutFromStorage());
+    }
     const onCosmeticsChanged = () => setCosmeticsLoadout(loadCosmeticsLoadoutFromStorage());
     window.addEventListener(COSMETICS_CHANGE_EVENT, onCosmeticsChanged);
     return () => window.removeEventListener(COSMETICS_CHANGE_EVENT, onCosmeticsChanged);
-  }, []);
+  }, [snapshot.myPlayer?.cosmeticsLoadout]);
+
+  const handleSaveCosmeticsLoadout = useCallback(
+    (next: PlayerCosmeticsLoadout) => {
+      setCosmeticsLoadout(next);
+      if (!isAuth) return;
+      void saveCosmeticsLoadoutAction({ loadout: next }).then((res) => {
+        if (res.ok) {
+          setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+        } else {
+          showToast("err", res.error);
+        }
+      });
+    },
+    [isAuth, mergeOverlayIntoSnapshot, showToast]
+  );
+
+  useEffect(() => {
+    if (!snapshot.myPlayer?.threeLaneOps) return;
+    const hydrated = hydrateThreeLaneOpsState(snapshot.myPlayer.threeLaneOps);
+    setThreeLaneCityOwners({ ...hydrated.cityOwners });
+    setBuffCityStates(hydrated.buffCityStates);
+    setFactionDeployments(hydrated.deployments);
+    setScoutedEnemyLanes(new Set(hydrated.scoutedEnemyLanes));
+  }, [snapshot.myPlayer?.threeLaneOps]);
+
+  const handleThreeLaneOpsMutation = useCallback(
+    (mutation: ThreeLaneOpsMutationInput) => {
+      const currentState = {
+        cityOwners: threeLaneCityOwners,
+        buffCityStates,
+        deployments: factionDeployments,
+        scoutedEnemyLanes: Array.from(scoutedEnemyLanes),
+        updatedAtIso: new Date().toISOString(),
+      };
+      const localRes = applyThreeLaneOpsMutation({
+        state: currentState,
+        mutation,
+        actorSide: "BLUE",
+      });
+      if (!localRes.ok) {
+        showToast("err", localRes.reason);
+        return;
+      }
+      setThreeLaneCityOwners({ ...localRes.nextState.cityOwners });
+      setBuffCityStates(localRes.nextState.buffCityStates);
+      setFactionDeployments(localRes.nextState.deployments);
+      setScoutedEnemyLanes(new Set(localRes.nextState.scoutedEnemyLanes));
+      showToast("ok", localRes.note);
+      if (!isAuth) return;
+      void executeThreeLaneOpsAction(mutation).then((res) => {
+        if (res.ok) {
+          setSnapshot(mergeOverlayIntoSnapshot(res.data.snapshot));
+        } else {
+          showToast("err", res.error);
+        }
+      });
+    },
+    [buffCityStates, factionDeployments, isAuth, mergeOverlayIntoSnapshot, scoutedEnemyLanes, showToast, threeLaneCityOwners]
+  );
 
   const squadSlotById = useMemo(
     () => new Map(snapshot.mySquads.map((sq) => [sq.id, sq.slotIndex])),
@@ -4677,39 +4744,12 @@ export function GameViewportClient({
             state={buffState}
             mySide="BLUE"
             allowSimulationCapture={devLabOpen}
-            onCapture={(cityId, side) => {
-              const res = captureBuffCity({ states: buffCityStates, cityId, newOwnerSide: side });
-              if (!res.ok) {
-                showToast("err", res.reason ?? "버프성 점령 변경 실패");
-                return;
-              }
-              setBuffCityStates(res.states);
-              setThreeLaneCityOwners((prev) => ({ ...prev, [cityId]: side }));
-              showToast(
-                "ok",
-                side === "BLUE"
-                  ? `🏰 ${buffCityNode.name} 청진영 점령! 아래에서 4종 버프 중 1종을 활성화하세요.`
-                  : `⚠️ ${buffCityNode.name}을 홍진영에 빼앗겨 기존 버프가 즉시 해제(OFF)되었습니다.`
-              );
-            }}
-            onSelectBuff={(cityId, opt) => {
-              const res = selectBuffCityOption({
-                states: buffCityStates,
-                cityId,
-                actorSide: "BLUE",
-                option: opt,
-                nowIso: new Date().toISOString(),
-              });
-              if (!res.ok) {
-                showToast("err", res.reason ?? "버프 선택 불가");
-                return;
-              }
-              setBuffCityStates(res.states);
-              showToast(
-                "ok",
-                `★ ${buffCityNode.name} 버프 [${BUFF_CITY_SPECS[opt].label}] 활성화! (4시간 고정 · 상실 시 즉시 해제)`
-              );
-            }}
+            onCapture={(cityId, side) =>
+              handleThreeLaneOpsMutation({ kind: "CAPTURE_BUFF_CITY", cityId, newOwnerSide: side })
+            }
+            onSelectBuff={(cityId, opt) =>
+              handleThreeLaneOpsMutation({ kind: "SELECT_BUFF_OPTION", cityId, option: opt })
+            }
             onOpenCommandModal={() => {
               setSelectedBuffCityId(null);
               setThreeLaneModalTab("CITIES");
@@ -6007,73 +6047,18 @@ export function GameViewportClient({
             `🗺️ ${city.name} (${city.q}, ${city.r})로 메인 맵 카메라를 이동했습니다.`
           );
         }}
-        onCaptureBuffCity={(cityId, newOwnerSide) => {
-          const res = captureBuffCity({ states: buffCityStates, cityId, newOwnerSide });
-          if (!res.ok) {
-            showToast("err", res.reason ?? "버프성 점령 변경 실패");
-            return;
-          }
-          setBuffCityStates(res.states);
-          setThreeLaneCityOwners((prev) => ({ ...prev, [cityId]: newOwnerSide }));
-          const cityName = threeLaneCities.find((c) => c.id === cityId)?.name ?? cityId;
-          showToast(
-            "ok",
-            newOwnerSide === "BLUE"
-              ? `🏰 ${cityName} 청진영 점령! 이제 4종 버프 중 1종을 활성화할 수 있습니다.`
-              : `⚠️ ${cityName}을 홍진영에 빼앗겨 기존 진영 버프가 즉시 해제(OFF)되었습니다.`
-          );
-        }}
-        onSelectBuffOption={(cityId, option: BuffCityOption) => {
-          const res = selectBuffCityOption({
-            states: buffCityStates,
-            cityId,
-            actorSide: "BLUE",
-            option,
-            nowIso: new Date().toISOString(),
-          });
-          if (!res.ok) {
-            showToast("err", res.reason ?? "버프 선택 불가");
-            return;
-          }
-          setBuffCityStates(res.states);
-          const cityName = threeLaneCities.find((c) => c.id === cityId)?.name ?? cityId;
-          showToast(
-            "ok",
-            `★ ${cityName} 버프 [${BUFF_CITY_SPECS[option].label}] 활성화! (4시간 고정 · 상실 시 즉시 해제)`
-          );
-        }}
-        onAssignFlexLane={(allianceId, lane) => {
-          const res = assignFlexAllianceLane({
-            deployments: factionDeployments,
-            allianceId,
-            actorSide: "BLUE",
-            targetLane: lane,
-          });
-          if (!res.ok) {
-            showToast("err", res.reason ?? "자유 연맹 배치 실패");
-            return;
-          }
-          setFactionDeployments(res.deployments);
-          showToast(
-            "ok",
-            `🕵️ 아군 자유 전략 연맹을 ${LANE_LABELS[lane]}에 비공개 배치했습니다 (상대에게는 안개 처리).`
-          );
-        }}
-        onScoutEnemyLane={(lane) => {
-          const res = scoutEnemyLaneDeployments({
-            deployments: factionDeployments,
-            scoutSide: "BLUE",
-            targetLane: lane,
-            actorRole: "OFFICER",
-          });
-          if (!res.ok) {
-            showToast("err", res.reason ?? "정찰 실패");
-            return;
-          }
-          setFactionDeployments(res.deployments);
-          setScoutedEnemyLanes((prev) => new Set([...prev, lane]));
-          showToast("ok", res.summary);
-        }}
+        onCaptureBuffCity={(cityId, newOwnerSide) =>
+          handleThreeLaneOpsMutation({ kind: "CAPTURE_BUFF_CITY", cityId, newOwnerSide })
+        }
+        onSelectBuffOption={(cityId, option: BuffCityOption) =>
+          handleThreeLaneOpsMutation({ kind: "SELECT_BUFF_OPTION", cityId, option })
+        }
+        onAssignFlexLane={(allianceId, lane) =>
+          handleThreeLaneOpsMutation({ kind: "ASSIGN_FLEX_LANE", allianceId, lane })
+        }
+        onScoutEnemyLane={(lane) =>
+          handleThreeLaneOpsMutation({ kind: "SCOUT_ENEMY_LANE", lane })
+        }
         onClose={() => setThreeLaneModalTab(null)}
       />
 
@@ -6667,6 +6652,8 @@ export function GameViewportClient({
         myLoopRoadBuiltCount={loopBuiltRoadCount}
         myLoopConvoyCompleted={loopAmbushCleared || loopSeenSiege}
         appearanceDefaultTab={appearanceDefaultTab}
+        cosmeticsLoadout={cosmeticsLoadout}
+        onSaveCosmeticsLoadout={handleSaveCosmeticsLoadout}
         activeKillStreakSkin={siegeArena.killStreakSkin}
         activeDefeatBrandSkin={siegeArena.defeatBrandSkin}
         onSelectKillStreakSkin={siegeArena.setKillStreakSkin}

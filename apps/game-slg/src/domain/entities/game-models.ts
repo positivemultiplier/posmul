@@ -320,6 +320,10 @@ export interface PlayerEntity {
   readonly luoyangSiegeOps?: Readonly<Record<string, unknown>> | null;
   /** MOD-26: S1 성지 15종 패업표 첫 점령 보상 수령 완료 ID 목록 (buildings_json.s1_city_first_capture_claimed) */
   readonly s1CityFirstCaptureClaimed?: ReadonlyArray<string> | null;
+  /** MOD-28: 외형(치장) 로드아웃 실서버 DB 영속 상태 (buildings_json.cosmetics_loadout) */
+  readonly cosmeticsLoadout?: Readonly<Record<string, unknown>> | null;
+  /** MOD-29: 3라인 산맥 전장 버프성·5연맹 배치·적 라인 정찰 실서버 DB 영속 상태 (buildings_json.three_lane_ops) */
+  readonly threeLaneOps?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface PlayerRelocationServerState {

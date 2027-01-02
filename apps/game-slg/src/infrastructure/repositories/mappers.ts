@@ -269,6 +269,14 @@ export function mapPlayer(row: DbPlayerRow): PlayerEntity {
       b && Array.isArray((b as Record<string, unknown>).s1_city_first_capture_claimed)
         ? ((b as Record<string, unknown>).s1_city_first_capture_claimed as ReadonlyArray<string>)
         : null,
+    cosmeticsLoadout:
+      b && typeof (b as Record<string, unknown>).cosmetics_loadout === "object" && (b as Record<string, unknown>).cosmetics_loadout !== null
+        ? ((b as Record<string, unknown>).cosmetics_loadout as PlayerEntity["cosmeticsLoadout"])
+        : null,
+    threeLaneOps:
+      b && typeof (b as Record<string, unknown>).three_lane_ops === "object" && (b as Record<string, unknown>).three_lane_ops !== null
+        ? ((b as Record<string, unknown>).three_lane_ops as PlayerEntity["threeLaneOps"])
+        : null,
   };
 }
 

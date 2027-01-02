@@ -61,6 +61,8 @@ type StudioTab = CosmeticCategoryId | "FAIR_CAP";
 interface AppearanceModalProps {
   readonly nickname: string;
   readonly initialTab?: AppearanceModalTab;
+  readonly initialCosmeticsLoadout?: PlayerCosmeticsLoadout | null;
+  readonly onSaveCosmeticsLoadout?: (next: PlayerCosmeticsLoadout) => void;
   readonly activeKillStreakSkin?: KillStreakSkinId;
   readonly activeDefeatBrandSkin?: DefeatBrandSkinId;
   readonly onSelectKillStreakSkin?: (id: KillStreakSkinId) => void;
@@ -263,10 +265,14 @@ function LiveCosmeticCanvasPreview({
 export function AppearanceModal({
   nickname,
   initialTab,
+  initialCosmeticsLoadout,
+  onSaveCosmeticsLoadout,
   onClose,
 }: AppearanceModalProps) {
   const [activeTab, setActiveTab] = useState<StudioTab>(() => mapInitialTab(initialTab));
-  const [loadout, setLoadout] = useState<PlayerCosmeticsLoadout>(() => loadCosmeticsLoadoutFromStorage());
+  const [loadout, setLoadout] = useState<PlayerCosmeticsLoadout>(
+    () => initialCosmeticsLoadout ?? loadCosmeticsLoadoutFromStorage()
+  );
   const [selectedSquadSlot, setSelectedSquadSlot] = useState<number>(1);
   const [previewCastleId, setPreviewCastleId] = useState<CastleSkinId>(loadout.castleSkinId);
   const [previewFlagId, setPreviewFlagId] = useState<MarchFlagSkinId>(loadout.marchFlagId);
@@ -277,6 +283,14 @@ export function AppearanceModal({
     resolveKillStreakSpecForSlot(loadout, 1).id
   );
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialCosmeticsLoadout) {
+      setLoadout(initialCosmeticsLoadout);
+      setPreviewCastleId(initialCosmeticsLoadout.castleSkinId);
+      setPreviewFlagId(initialCosmeticsLoadout.marchFlagId);
+    }
+  }, [initialCosmeticsLoadout]);
 
   useEffect(() => {
     const sync = () => setLoadout(loadCosmeticsLoadoutFromStorage());
@@ -298,6 +312,7 @@ export function AppearanceModal({
     soundEngine.playClick();
     const saved = saveCosmeticsLoadoutToStorage(next);
     setLoadout(saved);
+    onSaveCosmeticsLoadout?.(saved);
     flashNotice(msg);
   };
 
